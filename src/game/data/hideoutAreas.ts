@@ -11,6 +11,7 @@ type SiteNode = Site['nodes'][string];
  *
  * Authored in compound-local metres: u runs along the road fence, v runs from the road fence inward. Each unit is its
  * own garage bay (bayIndex 9 on), so a raid on one unit leaves its neighbours alone (#99), and `&bay=N` starts there.
+ * A compound can stand on a raised podium (`level`), or back onto the water with a jetty (`jetty`).
  */
 interface LocalBox {
   id: string;
@@ -50,9 +51,15 @@ interface HideoutArea {
   cover: LocalBox[];
   street?: RoadDef;
   landmark?: BuildingDef;
+  /** a raised podium: the whole compound stands this high on posts, reached by a car ramp up to the gate */
+  level?: number;
+  /** a boardwalk behind the units with a slip out over the water from each one */
+  jetty?: boolean;
 }
 
 const FENCE = 0x8a9396;
+/** the sea's surface, where the boats at the jetty float */
+const WATER_Y = -1.8;
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 const box = (id: string, kind: PropDef['kind'], u: number, v: number, du: number, dv: number, height: number, color: number): LocalBox =>
   ({ id, kind, u, v, du, dv, height, color });
@@ -102,6 +109,34 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
     ],
     street: { id: 'salvage_shed_street', name: 'Midtown Street', x: 233, z: -44, width: 70, depth: 18, orientation: 'ew' },
   },
+  {
+    // on the South Marsh shore past the County Hangars: boathouses with their backs to the sea and a slip behind each
+    id: 'marsh_boathouse', name: 'Marsh Point Boathouses', unitName: 'Boathouse', district: 'South Marsh', zone: 'outskirts', x: 458, z: 318, road: 'west',
+    roadNode: 'county_airstrip_access', roadVia: [[451, 190], [451, 310]], units: 3, unitW: 14, unitD: 16, unitH: 6, yard: 22, gateU: 8,
+    color: 0x8a7a62, roofColor: 0x5e5a50, accents: [0x3f9fb0, 0xd9a03a, 0x7aa84a], jetty: true,
+    cover: [
+      ...car('pickup', -14, 8, true, 0x5a6b4a),
+      box('trailer', 'crate', 2, 9, 2.4, 6.4, 1.2, 0x9aa3a6),
+      box('net_crates', 'crate', -18, 2.5, 3, 1.6, 1.3, 0x7a6448),
+      box('bait_freezer', 'counter', 14, 19, 1.6, 1.2, 1.4, 0xdde4e6),
+      ...barriers('barrier', -2, 2.5, 2),
+    ],
+    street: { id: 'marsh_boathouse_lane', name: 'Boathouse Lane', x: 451, z: 249, width: 7, depth: 126, orientation: 'ns', surface: 'dirt' },
+  },
+  {
+    // east of the financial core, off East Coast Road: lofts on a podium deck over a car park, reached by a ramp
+    id: 'rooftop_loft', name: 'Coast Road Lofts', unitName: 'Loft', district: 'North Exchange', zone: 'city', x: 270, z: -200, road: 'north',
+    roadNode: 'exchange_coast_junction', roadVia: [[272, -224]], units: 4, unitW: 14, unitD: 16, unitH: 6, yard: 22, gateU: 2, level: 4,
+    color: 0xb7b9b4, roofColor: 0x5d6266, accents: [0xd04a8a, 0x3fb0c8, 0xe0a030, 0x8a6ad0],
+    cover: [
+      ...car('car_a', -18, 8, false, 0x2f3a4a),
+      ...car('car_b', 14, 9, true, 0x8a2f2f),
+      box('planter_a', 'planter', -9, 2.5, 3.2, 1.1, 0.9, 0x6b6a62),
+      box('planter_b', 'planter', 12, 2.5, 3.2, 1.1, 0.9, 0x6b6a62),
+      box('vent_stack', 'crate', -26, 18, 2.2, 2.2, 2.2, 0xa9aca6),
+      ...barriers('barrier', 24, 2.5, 3),
+    ],
+  },
 ];
 
 /** The first upgrade unit's bay number, after the eight starter garages */
@@ -111,11 +146,13 @@ function build(area: HideoutArea, firstBay: number) {
   const [nx, nz] = NORMAL[area.road];
   const [rx, rz] = [-nz, nx];
   const at = (u: number, v: number) => ({ x: area.x + u * rx - v * nx, z: area.z + u * rz - v * nz });
-  const p3 = (u: number, v: number, y = 0) => ({ ...at(u, v), y });
+  /** the compound's ground: the podium deck when it is raised */
+  const G = area.level ?? 0;
+  const p3 = (u: number, v: number, y = G) => ({ ...at(u, v), y });
   const yaw = (dx: number, dz: number) => Math.atan2(dx, dz);
   const inward = yaw(-nx, -nz);
   const outward = yaw(nx, nz);
-  const prop = (b: LocalBox, baseY = 0): PropDef => ({
+  const prop = (b: LocalBox, baseY = G): PropDef => ({
     id: `${area.id}_${b.id}`, kind: b.kind, ...at(b.u, b.v), baseY, yaw: 0, solid: b.solid ?? true, height: b.height, color: b.color,
     width: Math.abs(rx) * b.du + Math.abs(nx) * b.dv, depth: Math.abs(rz) * b.du + Math.abs(nz) * b.dv,
   });
@@ -127,7 +164,7 @@ function build(area: HideoutArea, firstBay: number) {
 
   const { units: n, unitW: W, unitD: D, yard: Y, gateU } = area;
   /** the roof walk's surface: its slab sits 5 cm above the units' own roofs, so the two never fight */
-  const H = area.unitH + 0.05;
+  const H = G + area.unitH + 0.05;
   const rowW = n * W;
   const u0 = -(rowW + 5) / 2;
   const laneU = u0 + rowW;
@@ -139,19 +176,22 @@ function build(area: HideoutArea, firstBay: number) {
 
   const buildings: BuildingDef[] = Array.from({ length: n }, (_, i) => ({
     id: `${area.id}_unit_${i + 1}`, name: `${area.unitName} ${i + 1}`, district: area.district,
-    ...at(u0 + W * (i + 0.5), Y + D / 2), baseY: 0,
+    ...at(u0 + W * (i + 0.5), Y + D / 2), baseY: G,
     width: Math.abs(rx) * W + Math.abs(nx) * D, depth: Math.abs(rz) * W + Math.abs(nz) * D, height: area.unitH,
     color: area.color, accentColor: area.accents[i % area.accents.length], noRoofBeacon: true,
     interior: { doorSide: area.road, doorWidth: 7, doorHeight: 4.2, wallThickness: 0.6, floorColor: 0x5c6066, role: 'hideout',
       label: `${area.unitName.toUpperCase()} ${i + 1} — HIDEOUT` },
   }));
 
-  const intoYard = [...area.roadVia.map(([x, z]) => ({ x, y: 0, z })), p3(gateU, -4), p3(gateU, 4)];
+  /** a raised compound's car ramp runs from the kerb straight up to the gate */
+  const RAMP = 16;
+  const intoYard = [...area.roadVia.map(([x, z]) => ({ x, y: 0, z })),
+    ...(G ? [p3(gateU, -RAMP - 2, 0), p3(gateU, -RAMP, 0), p3(gateU, 0), p3(gateU, 4)] : [p3(gateU, -4), p3(gateU, 4)])];
   /** the drive lane along the units' doors, kept clear of cover */
   const lane = Y - 8;
   const sites: Site[] = buildings.map((b, i) => {
     const uc = u0 + W * (i + 0.5);
-    const node = (v: number, y: number, approach?: SiteNode['approach']): SiteNode => ({ ...at(uc, v), baseY: 0, yaw: y, ...(approach ? { approach } : {}) });
+    const node = (v: number, y: number, approach?: SiteNode['approach']): SiteNode => ({ ...at(uc, v), baseY: G, yaw: y, ...(approach ? { approach } : {}) });
     return {
       id: b.id, district: area.district, tierHint: 'full_interior',
       nodes: {
@@ -166,13 +206,22 @@ function build(area: HideoutArea, firstBay: number) {
   const roofV = Y + 1.2;
   const roofRoute = [...intoYard, p3(stairU, Y - 12), p3(stairU, Y - 9.6), p3(stairU, Y + 4.6, H), p3(stairU, Y + 7, H),
     p3(laneU - 2, Y + 7, H), p3(laneU - 2, roofV, H)];
+  /** the jetty: a boardwalk along the units' backs, and a slip out over the water behind each unit */
+  const WALK = 4;
+  const SLIP = 14;
+  const JETTY_Y = 0.35;
+  const slipUs = buildings.map((_, i) => u0 + W * (i + 0.5));
+  const jettyRoute = [...intoYard, p3(gateU, Y - 12), p3(hw - 1.25, Y - 12), p3(hw - 1.25, back - 0.3, 0), p3(hw - 1.25, back + 0.3, JETTY_Y),
+    p3(hw - 1.25, back + WALK / 2, JETTY_Y), p3(slipUs[0], back + WALK / 2, JETTY_Y)];
+  const far = back + (area.jetty ? WALK + SLIP : 0);
   sites.push({
     id: area.id, district: area.district, tierHint: 'exterior',
     nodes: {
-      gate: { ...at(gateU, 0), baseY: 0, yaw: inward, approach: { roadNodeId: area.roadNode, via: intoYard.slice(0, -1) } },
-      side_gate: { ...at(-hw, (sideGate.v0 + sideGate.v1) / 2), baseY: 0, yaw: yaw(rx, rz) },
+      gate: { ...at(gateU, 0), baseY: G, yaw: inward, approach: { roadNodeId: area.roadNode, via: intoYard.slice(0, -1) } },
+      side_gate: { ...at(-hw, (sideGate.v0 + sideGate.v1) / 2), baseY: G, yaw: yaw(rx, rz) },
       overwatch: { ...at(laneU - 2, roofV), baseY: H, yaw: outward, approach: { roadNodeId: area.roadNode, via: roofRoute } },
       overwatch_west: { ...at(u0 + 3, roofV), baseY: H, yaw: outward },
+      ...(area.jetty ? { jetty: { ...at(slipUs[0], far - 1.5), baseY: JETTY_Y, yaw: inward, approach: { roadNodeId: area.roadNode, via: jettyRoute } } } : {}),
     },
   });
 
@@ -181,13 +230,14 @@ function build(area: HideoutArea, firstBay: number) {
   const props: PropDef[] = [
     fence('fence_road_a', -hw, gateU - gate / 2, 0, 0),
     fence('fence_road_b', gateU + gate / 2, hw, 0, 0),
+    // a jetty's fences run on down the boardwalk to the water, and leave its back open
     fence('fence_side_a', -hw, -hw, 0, sideGate.v0),
-    fence('fence_side_b', -hw, -hw, sideGate.v1, back),
-    fence('fence_side_c', hw, hw, 0, back),
-    fence('fence_back', laneU, hw, back, back),
+    fence('fence_side_b', -hw, -hw, sideGate.v1, area.jetty ? back + WALK : back),
+    fence('fence_side_c', hw, hw, 0, area.jetty ? back + WALK : back),
+    ...(area.jetty ? [] : [fence('fence_back', laneU, hw, back, back)]),
     { ...prop(box('yard_paving', 'rack_pad', 0, Y / 2, hw * 2 - 0.3, Y - 0.3, 0.04, 0x7c7d78)), solid: false },
     // the driveway in through the gate, darker than the yard, so the way in reads from the road
-    { ...prop(box('driveway', 'rack_pad', gateU, (lane - 2.5) / 2, gate - 0.4, lane + 2.5, 0.05, 0x3e4046)), solid: false },
+    { ...prop(box('driveway', 'rack_pad', gateU, (lane - (G ? 0 : 2.5)) / 2, gate - 0.4, lane + (G ? 0 : 2.5), 0.05, 0x3e4046)), solid: false },
     ...[-1, 1].map((side) => prop(box(`gatepost_${side}`, 'bollard', gateU + side * (gate / 2 + 0.25), 0, 0.5, 0.5, 2.4, 0xd9b23c))),
     // the sliding gate, run back open along the inside of the fence
     prop(box('gate_leaf', 'partition', gateU + gate, 0.45, gate, 0.1, 2.1, 0x6e7a70)),
@@ -209,28 +259,65 @@ function build(area: HideoutArea, firstBay: number) {
     deck('stair_head', `${area.name} roof walk`, laneU, hw - 0.3, Y + 4.6, back, H, 0.35, 0x5f6466),
   ];
   const ramps: RampDef[] = [{
-    id: `${area.id}_roof_stair`, name: `${area.name} roof stair`, category: 'return', ...at(stairU, Y - 2.5), baseY: 0, topY: H,
+    id: `${area.id}_roof_stair`, name: `${area.name} roof stair`, category: 'return', ...at(stairU, Y - 2.5), baseY: G, topY: H,
     length: 14.2, width: 3, dirX: -nx, dirZ: -nz, launchImpulse: 1, solidBase: false, stairs: true,
     color: 0x6c7173, stripeColor: area.accents[0], approachClearance: 3.2, landingTargetId: `${area.id}_stair_head`,
   }];
   const pillars: PillarDef[] = [
-    { id: `${area.id}_stair_post`, ...at(hw - 0.5, back - 0.5), baseY: 0, topY: H - 0.35, width: 0.35, depth: 0.35, color: 0x4b5153 },
+    { id: `${area.id}_stair_post`, ...at(hw - 0.5, back - 0.5), baseY: G, topY: H - 0.35, width: 0.35, depth: 0.35, color: 0x4b5153 },
   ];
-  const [c0, c1] = [at(-hw - 2, -2), at(hw + 2, back + 2)];
+  const post = (id: string, u: number, v: number, topY: number, size = 0.6): PillarDef =>
+    ({ id: `${area.id}_${id}`, ...at(u, v), baseY: 0, topY, width: size, depth: size, color: 0x8d8b84 });
+  if (G) {
+    // the podium: one deck over the whole compound on a grid of columns, a car ramp up to the gate, and a stair
+    // up the outside to the side gate
+    const landing = { v0: sideGate.v0 - 1, v1: sideGate.v1 + 0.6 };
+    decks.push(deck('podium', `${area.name} podium`, -hw, hw, 0, back, G, 0.5, 0x8f8e88),
+      deck('side_landing', `${area.name} side stair`, -hw - 3.2, -hw, landing.v0, landing.v1, G, 0.25, 0x5f6466));
+    ramps.push({
+      id: `${area.id}_ramp`, name: `${area.name} ramp`, category: 'garage', ...at(gateU, -RAMP / 2), baseY: 0, topY: G, length: RAMP,
+      width: 6.4, dirX: -nx, dirZ: -nz, launchImpulse: 1, solidBase: true, color: 0x7c7a75, stripeColor: 0xe6b43c, approachClearance: 10,
+      landingTargetId: `${area.id}_podium`,
+    }, {
+      id: `${area.id}_side_stair`, name: `${area.name} side stair`, category: 'return', ...at(-hw - 1.6, landing.v0 - 6), baseY: 0, topY: G,
+      length: 12, width: 2.4, dirX: -nx, dirZ: -nz, launchImpulse: 1, solidBase: false, stairs: true, color: 0x6c7173,
+      stripeColor: area.accents[0], approachClearance: 3.2, landingTargetId: `${area.id}_side_landing`,
+    });
+    const cols = 6;
+    const rows = 3;
+    for (let i = 0; i <= cols; i++) {
+      for (let j = 0; j <= rows; j++) pillars.push(post(`column_${i}_${j}`, -hw + 0.6 + (2 * hw - 1.2) * i / cols, 0.6 + (back - 1.2) * j / rows, G - 0.5));
+    }
+    pillars.push(post('side_landing_post', -hw - 2.9, landing.v1 - 0.3, G - 0.25, 0.3));
+  }
+  if (area.jetty) {
+    decks.push(deck('boardwalk', `${area.name} boardwalk`, -hw, hw, back, back + WALK, JETTY_Y, 0.3, 0x8e7453),
+      ...slipUs.map((u, i) => deck(`slip_${i + 1}`, `${area.name} slip ${i + 1}`, u - 1.2, u + 1.2, back + WALK, far, JETTY_Y, 0.3, 0x8e7453)));
+    // a boat tied up alongside each slip: a hull on the water with a wheelhouse on top
+    props.push(...slipUs.flatMap((u, i) => [
+      prop(box(`boat_${i + 1}_hull`, 'crate', u + 3.2, back + WALK + SLIP / 2, 2.6, 8, 1.75, [0xe8e4da, 0x2f5f8a, 0xb94a3a][i % 3]), WATER_Y),
+      // the wheelhouse rises out of the hull from the waterline
+      { ...prop(box(`boat_${i + 1}_cabin`, 'crate', u + 3.2, back + WALK + SLIP / 2 + 1, 2, 2.6, 2.9, 0xd9d6cc), WATER_Y), solid: false },
+      prop(box(`slip_${i + 1}_post`, 'bollard', u + 1, far - 0.4, 0.35, 0.35, 0.9, 0x5a4a38), JETTY_Y),
+    ]));
+  }
+  const [c0, c1] = [at(-hw - 2 - (G ? 4 : 0), G ? -RAMP - 2 : -2), at(hw + 2, far + 2)];
   const district: DistrictDef = {
     id: `dist_${area.id}`, name: area.name, zone: area.zone, color: '#c9a36a',
     minX: Math.min(c0.x, c1.x), maxX: Math.max(c0.x, c1.x), minZ: Math.min(c0.z, c1.z), maxZ: Math.max(c0.z, c1.z),
   };
   const bays = buildings.map((_, i) => {
     const { x, z, yaw: y } = sites[i].nodes.return_parking;
-    return { bayIndex: firstBay + i, x, z, yaw: y, siteId: sites[i].id };
+    return { bayIndex: firstBay + i, x, z, yaw: y, baseY: G, siteId: sites[i].id };
   });
-  const sign = { label: area.name.toUpperCase(), sublabel: `UNITS 1–${n}`, pos: { ...p3(gateU + gate / 2 + 2.2, -0.6, 3.2) }, baseY: 0,
+  // a raised compound's sign stands at the foot of its ramp
+  const sign = { label: area.name.toUpperCase(), sublabel: `UNITS 1–${n}`,
+    pos: G ? p3(gateU + 5, -RAMP + 1, 3.2) : p3(gateU + gate / 2 + 2.2, -0.6, 3.2), baseY: 0,
     yaw: outward, width: 3.6, color: '#2b3a3f' };
   // a number plate over each door; a unit whose door faces south already has its name in neon there
   const plates = area.road === 'south' ? [] : buildings.map((b, i) => ({
-    label: `${area.unitName.toUpperCase()} ${i + 1}`, sublabel: area.name.toUpperCase(), pos: p3(u0 + W * (i + 0.5), Y - 0.2, 4.9),
-    baseY: 4.9 - 0.6, yaw: outward, width: 4.2, color: '#2b3a3f',
+    label: `${area.unitName.toUpperCase()} ${i + 1}`, sublabel: area.name.toUpperCase(), pos: p3(u0 + W * (i + 0.5), Y - 0.2, G + 4.9),
+    baseY: G + 4.9 - 0.6, yaw: outward, width: 4.2, color: '#2b3a3f',
   }));
   return { buildings: area.landmark ? [...buildings, area.landmark] : buildings, sites, props, decks, ramps, pillars, district, bays, signs: [sign, ...plates] };
 }

@@ -78,7 +78,10 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
   for (let i = 0; i < city.buildings.length; i++) {
     const b = city.buildings[i];
     const groundY = terrain ? sampleHeightfield(terrain, b.x, b.z)?.y : 0;
-    if (groundY === undefined || (terrain && groundY < city.waterY) || Math.abs(b.baseY - groundY) > TOLERANCE) {
+    // or it stands on a raised deck (a podium) that carries its whole footprint at its base (#196)
+    const onDeck = b.baseY > TOLERANCE && city.decks.some((d) => Math.abs(d.topY - b.baseY) <= TOLERANCE &&
+      Math.abs(b.x - d.x) <= (d.width - b.width) / 2 + TOLERANCE && Math.abs(b.z - d.z) <= (d.depth - b.depth) / 2 + TOLERANCE);
+    if (!onDeck && (groundY === undefined || (terrain && groundY < city.waterY) || Math.abs(b.baseY - groundY) > TOLERANCE)) {
       issues.push({ severity: 'error', code: 'BUILDING_NOT_GROUNDED', entityId: b.id, message: `Building ${b.id} baseY=${b.baseY} does not meet dry ground at ${groundY}` });
     }
     // Must not intrude into harbor canal

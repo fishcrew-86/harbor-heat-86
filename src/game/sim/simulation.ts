@@ -765,7 +765,7 @@ export class GameSimulation {
       playerCar.lastSafePos = { ...playerCar.pos };
       playerCar.lastSafeYaw = playerCar.yaw;
     } else if (bay) {
-      playerCar.pos = { x: bay.x, y: 0, z: bay.z };
+      playerCar.pos = { x: bay.x, y: bay.baseY ?? 0, z: bay.z };
       playerCar.yaw = bay.yaw;
       playerCar.lastSafePos = { ...playerCar.pos };
       playerCar.lastSafeYaw = playerCar.yaw;

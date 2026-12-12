@@ -417,7 +417,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'hideout areas (#108): drive through each gate into every unit, pick a unit as home, and climb to the overwatch',
+    name: 'hideout areas (#108, #196): drive through each gate into every unit, pick a unit as home, climb to the overwatch, walk the jetty',
     run: (h) => {
       const city = h.sim.city;
       const colliders = buildSolidColliders(city);
@@ -447,19 +447,23 @@ const scenarios: Scenario[] = [
           const inUnit = Math.abs(car.pos.x - unit.x) < unit.width / 2 - 1 && Math.abs(car.pos.z - unit.z) < unit.depth / 2 - 1;
           expect(inUnit, `the car should end up inside ${unit.id} (at ${car.pos.x.toFixed(1)}, ${car.pos.z.toFixed(1)})`);
         }
-        // the roof walk: up the stair to the parapet over the gate
-        const watch = city.sites.find(({ id }) => id === area.id)!.nodes.overwatch;
-        foot.vehicleId = null;
-        const [first, ...steps] = watch.approach!.via;
-        foot.pos = { x: first.x, y: 0, z: first.z };
-        for (const p of [...steps, watch]) {
-          for (let i = 0; i < 900 && Math.hypot(p.x - foot.pos.x, p.z - foot.pos.z) > 0.4; i++) {
-            foot.yaw = Math.atan2(p.x - foot.pos.x, p.z - foot.pos.z);
-            stepAgentOnFoot(foot, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+        // on foot: up the stair to the parapet over the gate, and out along a boathouse's jetty (#196)
+        const { overwatch, jetty } = city.sites.find(({ id }) => id === area.id)!.nodes;
+        expect(!area.jetty || !!jetty, `${area.id} should have a jetty`);
+        for (const [what, goal] of [['overwatch on the roof', overwatch], ['end of the jetty', jetty]] as const) {
+          if (!goal) continue;
+          foot.vehicleId = null;
+          const [first, ...steps] = goal.approach!.via;
+          foot.pos = { x: first.x, y: 0, z: first.z };
+          for (const p of [...steps, goal]) {
+            for (let i = 0; i < 900 && Math.hypot(p.x - foot.pos.x, p.z - foot.pos.z) > 0.4; i++) {
+              foot.yaw = Math.atan2(p.x - foot.pos.x, p.z - foot.pos.z);
+              stepAgentOnFoot(foot, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+            }
           }
+          expect(Math.hypot(goal.x - foot.pos.x, goal.z - foot.pos.z) < 0.8 && Math.abs(foot.pos.y - goal.baseY) < 0.2,
+            `${area.id}: the way should lead to the ${what} (at ${foot.pos.x.toFixed(1)}, ${foot.pos.y.toFixed(1)}, ${foot.pos.z.toFixed(1)})`);
         }
-        expect(Math.hypot(watch.x - foot.pos.x, watch.z - foot.pos.z) < 0.8 && Math.abs(foot.pos.y - watch.baseY) < 0.2,
-          `${area.id}: the stair should lead to the overwatch on the roof (at ${foot.pos.x.toFixed(1)}, ${foot.pos.y.toFixed(1)}, ${foot.pos.z.toFixed(1)})`);
       }
       // every unit is its own home bay: picking one starts you there, with the GPS pin on it
       for (const bay of city.garageBays.filter(({ bayIndex }) => bayIndex >= FIRST_UNIT_BAY)) {
@@ -467,7 +471,8 @@ const scenarios: Scenario[] = [
         try {
           const home = sim.city.placements.hideout.siteId;
           const spawned = sim.getLocalVehicle()!;
-          expect(home.includes('_unit_') && spawned.pos.x === bay.x && spawned.pos.z === bay.z, `bay ${bay.bayIndex} should start at its unit (${home})`);
+          expect(home.includes('_unit_') && spawned.pos.x === bay.x && spawned.pos.z === bay.z && spawned.pos.y === (bay.baseY ?? 0),
+            `bay ${bay.bayIndex} should start at its unit, on its floor (${home})`);
         } finally {
           sim.dispose();
         }
