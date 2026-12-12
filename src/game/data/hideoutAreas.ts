@@ -121,12 +121,12 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       box('bait_freezer', 'counter', 14, 19, 1.6, 1.2, 1.4, 0xdde4e6),
       ...barriers('barrier', -2, 2.5, 2),
     ],
-    street: { id: 'marsh_boathouse_lane', name: 'Boathouse Lane', x: 451, z: 249, width: 7, depth: 126, orientation: 'ns', surface: 'dirt' },
+    street: { id: 'marsh_boathouse_lane', name: 'Boathouse Lane', x: 451, z: 249, width: 7, depth: 126, orientation: 'ns' },
   },
   {
     // east of the financial core, off East Coast Road: lofts on a podium deck over a car park, reached by a ramp
     id: 'rooftop_loft', name: 'Coast Road Lofts', unitName: 'Loft', district: 'North Exchange', zone: 'city', x: 270, z: -200, road: 'north',
-    roadNode: 'exchange_coast_junction', roadVia: [[272, -224]], units: 4, unitW: 14, unitD: 16, unitH: 6, yard: 22, gateU: 2, level: 4,
+    roadNode: 'exchange_coast_junction', roadVia: [[272, -224]], units: 4, unitW: 14, unitD: 16, unitH: 8, yard: 22, gateU: 2, level: 4,
     color: 0xb7b9b4, roofColor: 0x5d6266, accents: [0xd04a8a, 0x3fb0c8, 0xe0a030, 0x8a6ad0],
     cover: [
       ...car('car_a', -18, 8, false, 0x2f3a4a),
@@ -135,6 +135,8 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       box('planter_b', 'planter', 12, 2.5, 3.2, 1.1, 0.9, 0x6b6a62),
       box('vent_stack', 'crate', -26, 18, 2.2, 2.2, 2.2, 0xa9aca6),
       ...barriers('barrier', 24, 2.5, 3),
+      ...barriers('barrier_mid', -5, 9, 2),
+      box('crates', 'crate', -26, 4, 2.4, 1.6, 1.4, 0x8a6a4a),
     ],
   },
 ];
@@ -178,7 +180,8 @@ function build(area: HideoutArea, firstBay: number) {
     id: `${area.id}_unit_${i + 1}`, name: `${area.unitName} ${i + 1}`, district: area.district,
     ...at(u0 + W * (i + 0.5), Y + D / 2), baseY: G,
     width: Math.abs(rx) * W + Math.abs(nx) * D, depth: Math.abs(rz) * W + Math.abs(nz) * D, height: area.unitH,
-    color: area.color, accentColor: area.accents[i % area.accents.length], noRoofBeacon: true,
+    // a boathouse's back faces the water, so its name goes on the door plate, not in neon on the back
+    color: area.color, accentColor: area.accents[i % area.accents.length], noRoofBeacon: true, ...(area.jetty ? { noNeonSign: true } : {}),
     interior: { doorSide: area.road, doorWidth: 7, doorHeight: 4.2, wallThickness: 0.6, floorColor: 0x5c6066, role: 'hideout',
       label: `${area.unitName.toUpperCase()} ${i + 1} — HIDEOUT` },
   }));
@@ -239,8 +242,13 @@ function build(area: HideoutArea, firstBay: number) {
     // the driveway in through the gate, darker than the yard, so the way in reads from the road
     { ...prop(box('driveway', 'rack_pad', gateU, (lane - (G ? 0 : 2.5)) / 2, gate - 0.4, lane + (G ? 0 : 2.5), 0.05, 0x3e4046)), solid: false },
     ...[-1, 1].map((side) => prop(box(`gatepost_${side}`, 'bollard', gateU + side * (gate / 2 + 0.25), 0, 0.5, 0.5, 2.4, 0xd9b23c))),
-    // the sliding gate, run back open along the inside of the fence
-    prop(box('gate_leaf', 'partition', gateU + gate, 0.45, gate, 0.1, 2.1, 0x6e7a70)),
+    // the sliding gate, in hazard yellow, run most of the way back along the inside of the fence: its end still
+    // shows across the opening, so the way in reads as a gate that can shut
+    prop(box('gate_leaf', 'partition', gateU + gate / 2 + 2.6, 0.45, gate, 0.1, 2.1, 0xd9b23c)),
+    // yard lamps in the road-side corners, lighting the yard at night
+    ...[-1, 1].map((side) => prop(box(`yard_lamp_${side}`, 'lamp', side * (hw - 0.6), 1, 0.3, 0.3, 4.6, 0x3a3f44))),
+    // the side gate's posts, so the way in on foot reads from the street
+    ...[sideGate.v0 - 0.25, sideGate.v1 + 0.25].map((v, i) => prop(box(`side_gatepost_${i}`, 'bollard', -hw, v, 0.4, 0.4, 2.4, 0xd9b23c))),
     ...area.cover.map((c) => prop(c)),
     // the roof walk: a parapet along the front and the far end (cover for overwatch), a railing round the stair head
     prop(box('parapet_front', 'partition', u0 + rowW / 2, Y + 0.15, rowW, 0.3, 1.05, 0x9d998f), H),
@@ -249,8 +257,9 @@ function build(area: HideoutArea, firstBay: number) {
     prop(box('rail_stair_head', 'railing', hw - 0.4, Y + 4.6 + (D - 4.6) / 2, 0.15, D - 4.6, 1.1, 0x4b5153), H),
     prop(box('rail_stair_back', 'railing', (laneU + hw - 0.4) / 2, back - 0.1, hw - 0.4 - laneU, 0.15, 1.1, 0x4b5153), H),
     prop(box('roof_unit', 'crate', u0 + W * 1.5, Y + D * 0.6, 2.4, 1.8, 1.2, 0xb9bcb8), H),
-    // floodlights on the roof walk, trained on the yard and the gate: the overwatch posts
-    ...[laneU - 5, u0 + 6].map((u, i) => prop(box(`roof_flood_${i}`, 'lamp', u, Y + 0.9, 0.3, 0.3, 3.4, 0x3a3f44), H)),
+    // a sandbag nest at each overwatch post: low walls either side of the firing spot behind the parapet
+    ...[laneU - 2, u0 + 3].flatMap((u, i) => [-1, 1].map((side) =>
+      prop(box(`sandbags_${i}_${side}`, 'partition', u + side * 1.6, roofV + 0.9, 0.7, 1.8, 0.95, 0xb8a47a), H))),
     // plant boxes behind the front parapet: cover along the roof walk
     ...[0.5, 2.5].map((k) => prop(box(`roof_plant_${k}`, 'crate', u0 + W * k, Y + 3, 2.2, 1.4, 1.1, 0xa9aca6), H)),
   ];
@@ -289,17 +298,28 @@ function build(area: HideoutArea, firstBay: number) {
       for (let j = 0; j <= rows; j++) pillars.push(post(`column_${i}_${j}`, -hw + 0.6 + (2 * hw - 1.2) * i / cols, 0.6 + (back - 1.2) * j / rows, G - 0.5));
     }
     pillars.push(post('side_landing_post', -hw - 2.9, landing.v1 - 0.3, G - 0.25, 0.3));
+    // residents' cars parked under the podium, between the columns
+    props.push(...[-15.7, 5.2, 26].flatMap((u, i) => car(`under_car_${i}`, u, 6.5, false, [0x6b2f2f, 0x2f4a6b, 0x8a8478][i]).map((b) => prop(b, 0))));
   }
   if (area.jetty) {
     decks.push(deck('boardwalk', `${area.name} boardwalk`, -hw, hw, back, back + WALK, JETTY_Y, 0.3, 0x8e7453),
       ...slipUs.map((u, i) => deck(`slip_${i + 1}`, `${area.name} slip ${i + 1}`, u - 1.2, u + 1.2, back + WALK, far, JETTY_Y, 0.3, 0x8e7453)));
-    // a boat tied up alongside each slip: a hull on the water with a wheelhouse on top
+    // a boat tied up alongside each slip: a hull on the water with a wheelhouse on top; and each unit's boat door
+    // in its back wall, opening onto its slip
     props.push(...slipUs.flatMap((u, i) => [
+      prop(box(`boat_door_${i + 1}`, 'partition', u, back + 0.08, W - 5, 0.16, 4.4, 0x5f6e74), JETTY_Y),
+      ...[-1, 1].map((side) => prop(box(`boat_door_${i + 1}_jamb_${side}`, 'partition', u + side * ((W - 5) / 2 + 0.25), back + 0.15, 0.5, 0.3, 4.8,
+        area.accents[i % area.accents.length]), JETTY_Y)),
       prop(box(`boat_${i + 1}_hull`, 'crate', u + 3.2, back + WALK + SLIP / 2, 2.6, 8, 1.75, [0xe8e4da, 0x2f5f8a, 0xb94a3a][i % 3]), WATER_Y),
       // the wheelhouse rises out of the hull from the waterline
       { ...prop(box(`boat_${i + 1}_cabin`, 'crate', u + 3.2, back + WALK + SLIP / 2 + 1, 2, 2.6, 2.9, 0xd9d6cc), WATER_Y), solid: false },
       prop(box(`slip_${i + 1}_post`, 'bollard', u + 1, far - 0.4, 0.35, 0.35, 0.9, 0x5a4a38), JETTY_Y),
-    ]));
+      // a dock lamp at the end of each slip
+      prop(box(`slip_${i + 1}_lamp`, 'lamp', u - 1, far - 0.4, 0.25, 0.25, 3.2, 0x3a3f44), JETTY_Y),
+    ]),
+    // lamps along the boardwalk's water edge, between the slips and at either end
+    ...Array.from({ length: n + 1 }, (_, i) =>
+      prop(box(`boardwalk_lamp_${i}`, 'lamp', u0 + 0.6 + (rowW - 1.2) * i / n, back + WALK - 0.4, 0.25, 0.25, 3.6, 0x3a3f44), JETTY_Y)));
   }
   const [c0, c1] = [at(-hw - 2 - (G ? 4 : 0), G ? -RAMP - 2 : -2), at(hw + 2, far + 2)];
   const district: DistrictDef = {
@@ -319,7 +339,11 @@ function build(area: HideoutArea, firstBay: number) {
     label: `${area.unitName.toUpperCase()} ${i + 1}`, sublabel: area.name.toUpperCase(), pos: p3(u0 + W * (i + 0.5), Y - 0.2, G + 4.9),
     baseY: G + 4.9 - 0.6, yaw: outward, width: 4.2, color: '#2b3a3f',
   }));
-  return { buildings: area.landmark ? [...buildings, area.landmark] : buildings, sites, props, decks, ramps, pillars, district, bays, signs: [sign, ...plates] };
+  // a sign at the side gate for people on foot (on a raised compound, at the foot of its outside stair)
+  const sideSign = { label: 'SIDE GATE', sublabel: area.name.toUpperCase(),
+    pos: G ? p3(-hw - 3.6, sideGate.v0 - 14, 2.4) : p3(-hw - 0.6, sideGate.v0 - 1.4, 2.4), baseY: 0, yaw: G ? outward : yaw(-rx, -rz), width: 2.6, color: '#2b3a3f' };
+  const signs = [sign, ...plates, sideSign];
+  return { buildings: area.landmark ? [...buildings, area.landmark] : buildings, sites, props, decks, ramps, pillars, district, bays, signs };
 }
 
 export function addHideoutAreas(city: CityConfig): CityConfig {

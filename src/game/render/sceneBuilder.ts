@@ -378,7 +378,7 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   }
   // Facade sign on the south (+z) face and, for wide towers, the east face.
   const signW = Math.min(b.width - 2, 14);
-  if (signW >= 5 && b.height >= 6) {
+  if (signW >= 5 && b.height >= 6 && !b.noNeonSign) {
     const sign = createNeonSign(b.name, col, signW);
     sign.position.set(0, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4), b.depth / 2 + 0.15);
     group.add(sign);
