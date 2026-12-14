@@ -18,7 +18,8 @@ export function dressArmoredDepot(group: THREE.Group): void {
   const coinBag = std(0x8a7a5a, 0.9);
   const truckGreen = std(0x74806f, 0.6, 0.25);
   const glassDark = std(0x1c2a30, 0.15, 0.4);
-  const boxCream = std(0xd8d0bc, 0.6, 0.15);
+  const boxCream = std(0x465460, 0.55, 0.35);
+  const chrome = std(0xc8d2d8, 0.22, 0.85);
   const hazard = [std(0xe0b429, 0.6), std(0x1d1d1d, 0.6)];
   const led = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
   const readerGlow = new THREE.MeshBasicMaterial({ color: 0x46ff8c });
@@ -200,12 +201,37 @@ export function dressArmoredDepot(group: THREE.Group): void {
     box(truckGreen, 2.7, 0.5, 0.25, cx, 0.75, nose + 0.12);
     box(darkSteel, 2.75, 0.3, 0.2, cx, 0.45, nose + 0.22);
     for (let i = 0; i < 6; i++) box(darkSteel, 0.06, 0.3, 0.02, cx - 0.5 + i * 0.2, 1.15, nose + 0.02);
-    // the cash box: cream upper armour over the green, so it reads as its own body behind the cab; a dark seam
-    // where the two meet and a marker-lamp row on the box's front face above the cab roof
+    // the cash box: deep steel-slate armour with a navy roof cap, bold front HARBORLINE header plate above the cab,
+    // twin chrome exhaust stacks, roof AC unit, and bright amber clearance lamps so cab + box read unmistakably from afar
     box(boxCream, 2.64, 1.25, 4.42, cx, 2.58, boxZ);
-    box(black, 2.66, 0.06, 4.44, cx, 1.96, boxZ);
-    box(black, 2.62, 2.4, 0.1, cx, 1.2, cz + 1.2);
-    for (const dx of [-0.8, 0, 0.8]) box(amberLamp, 0.18, 0.08, 0.04, cx + dx, 2.95, cz + 1.17);
+    box(navy, 2.68, 0.22, 4.48, cx, 3.24, boxZ);
+    box(black, 2.66, 0.08, 4.44, cx, 1.96, boxZ);
+    box(black, 2.62, 2.4, 0.12, cx, 1.2, cz + 1.2);
+    // roof AC pod on the cash box
+    box(darkSteel, 1.1, 0.26, 1.3, cx, 3.46, boxZ - 0.3);
+    box(steel, 0.9, 0.06, 0.9, cx, 3.6, boxZ - 0.3);
+    // bold front header sign on the cash box above the cab roof
+    canvasFace((ctx) => {
+      const h = ctx.canvas.height;
+      ctx.fillStyle = '#1a273d';
+      ctx.fillRect(0, 0, 512, h);
+      ctx.strokeStyle = '#e0b429';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(8, 8, 496, h - 16);
+      ctx.fillStyle = '#ffc46a';
+      ctx.font = `bold ${Math.round(h * 0.54)}px Arial Black, Arial`;
+      ctx.textAlign = 'center';
+      ctx.fillText('HARBORLINE', 256, h * 0.68, 460);
+    }, 2.2, 0.48, cx, 2.58, cz + 1.18, 0);
+    for (const dx of [-0.95, -0.48, 0, 0.48, 0.95]) box(amberLamp, 0.16, 0.09, 0.06, cx + dx, 3.04, cz + 1.18);
+    // twin chrome vertical exhaust stacks behind the cab + radiator grille surround + chrome bumper strip
+    for (const s of [-1, 1]) {
+      cyl(chrome, 0.065, 2.2, cx + s * 1.32, 2.15, cz + 1.28, 'y', 10);
+      cyl(darkSteel, 0.09, 0.9, cx + s * 1.32, 1.85, cz + 1.28, 'y', 10);
+    }
+    box(chrome, 1.32, 0.05, 0.05, cx, 1.34, nose + 0.03);
+    box(chrome, 1.32, 0.05, 0.05, cx, 0.96, nose + 0.03);
+    box(chrome, 2.78, 0.08, 0.06, cx, 0.56, nose + 0.31);
     for (const s of [-1, 1]) {
       box(glassDark, 0.04, 0.42, 0.95, cx + s * 1.22, 1.78, nose - 0.75);
       box(headlamp, 0.32, 0.22, 0.04, cx + s * 0.95, 1.2, nose + 0.03);
@@ -234,7 +260,7 @@ export function dressArmoredDepot(group: THREE.Group): void {
       canvasFace((ctx) => {
         const h = ctx.canvas.height;
         ctx.clearRect(0, 0, 512, h);
-        ctx.fillStyle = '#1e2c44';
+        ctx.fillStyle = '#ffc46a';
         ctx.font = `bold ${Math.round(h * 0.62)}px Arial Black, Arial`;
         ctx.textAlign = 'center';
         ctx.fillText('HARBORLINE', 256, h * 0.72, 490);
@@ -301,13 +327,15 @@ export function dressArmoredDepot(group: THREE.Group): void {
   }
   box(navy, 2.2, 0.25, 6, 19.1, 3.45, 0);
   box(amber, 0.06, 0.25, 6, 20.22, 3.45, 0);
+  box(signTube, 0.05, 0.07, 6.04, 20.25, 3.32, 0);
   for (const z of [-2.9, 2.9]) box(darkSteel, 2.2, 0.1, 0.1, 19.1, 3.62, z);
   frame(darkSteel, false, -1.86, 1.86, 17.86);
-  box(opal, 1.6, 0.03, 0.3, 19.1, 3.31, 0);
-  light(0xfff0d0, 6, 9, 19.6, 3.0, 0);
-  // the lobby's windows either side: thick glass behind steel bars
+  box(tubeGlow, 1.6, 0.04, 3.6, 19.1, 3.31, 0);
+  light(0xfff0d0, 8, 12, 19.8, 3.1, 0);
+  // the lobby's windows either side: thick glass behind steel bars + interior horizontal blind slats for night depth
   for (const z of [-6.5, 6.5]) {
     box(lobbyGlass, 0.06, 2.0, 4, 18.04, 1.8, z);
+    for (let s = 0; s < 5; s++) box(darkSteel, 0.03, 0.05, 3.9, 17.98, 2.55 - s * 0.22, z);
     box(darkSteel, 0.2, 0.14, 4.3, 18.1, 2.85, z);
     box(darkSteel, 0.2, 0.14, 4.3, 18.1, 0.75, z);
     for (let i = 0; i < 9; i++) box(steel, 0.05, 2.0, 0.05, 18.22, 1.8, z - 2 + i * 0.5);
@@ -322,10 +350,17 @@ export function dressArmoredDepot(group: THREE.Group): void {
       ctx.fillText(t, 256, h * 0.74, 480);
     }, 3.9, 0.75, 18.26, 2.3, z, Math.PI / 2, true);
   }
-  // anti-ram bollards along the forecourt, the walk to the door left clear
+  // anti-ram bollards along the forecourt with high-vis reflective amber caps & bands
   for (const z of [-9, -7, -5, -3, 3, 5, 7, 9]) {
     cyl(amber, 0.16, 1.0, 21.5, 0.5, z, 'y', 10);
-    box(black, 0.34, 0.06, 0.34, 21.5, 0.85, z);
+    box(black, 0.34, 0.08, 0.34, 21.5, 0.78, z);
+    cyl(amberLamp, 0.168, 0.08, 21.5, 0.94, z, 'y', 10);
+  }
+  // upward architectural wall-wash sconces on the front pilasters
+  for (const z of [-9, 9]) {
+    box(darkSteel, 0.26, 0.34, 0.26, 18.35, 5.2, z);
+    box(amberLamp, 0.2, 0.14, 0.2, 18.38, 5.42, z);
+    light(0xffe0a8, 5, 10, 19.2, 5.8, z);
   }
   decal('NO PARKING', '#e0b429', 4, 1, 24.5, -6, Math.PI / 2, 'bold 120px Arial');
 
@@ -348,7 +383,17 @@ export function dressArmoredDepot(group: THREE.Group): void {
   box(amber, 7.6, 0.18, 0.05, 0, 4.85, 14.46);
   for (const x of [-3.7, 3.7]) box(darkSteel, 0.08, 0.08, 2.4, x, 5.0, 13.25);
   box(amberLamp, 0.5, 0.18, 0.25, 0, 4.68, 13.8);
-  light(0xffe0b0, 7, 11, 0, 4.3, 13.8);
+  box(tubeGlow, 4.8, 0.06, 0.2, 0, 4.73, 13.25);
+  light(0xffe0b0, 9, 13, 0, 4.3, 13.8);
+  // dock red/green traffic signal box + protective yellow crash bollards flanking the dock
+  box(darkSteel, 0.32, 0.78, 0.26, 3.85, 2.8, 12.28);
+  box(led, 0.18, 0.18, 0.04, 3.85, 2.98, 12.42);
+  box(readerGlow, 0.18, 0.18, 0.04, 3.85, 2.62, 12.42);
+  for (const x of [-4.05, 4.05]) {
+    cyl(amber, 0.16, 1.15, x, 0.575, 13.25, 'y', 10);
+    box(black, 0.34, 0.1, 0.34, x, 0.88, 13.25);
+    cyl(amberLamp, 0.165, 0.08, x, 1.08, 13.25, 'y', 10);
+  }
   sign('DOCK 1', 'ARMORED VEHICLES ONLY  ·  ENGINE OFF', 4.6, 1.1, 0, 5.8, 12.22, 0);
   floorStripes(12, 6.4, 0, 12.6, 0.5);
   // the company's name painted big across the yard face, either side of the dock
@@ -559,14 +604,34 @@ export function dressArmoredDepot(group: THREE.Group): void {
   const paver = std(0xa7a59c, 0.9);
   for (let z = -11.3; z <= -10.4; z += 0.9) for (let x = -12.9; x <= -0.5; x += 1) box(paver, 0.9, 0.03, 0.8, x, 9.015, z);
   for (let z = -10.5; z <= -5.6; z += 1) box(paver, 0.9, 0.03, 0.9, 11, 9.015, z);
-  // where the fire stair's walk meets the roof: a hazard-nosed threshold plate, gate posts with lamps either
-  // side of the parapet gap, and the walk's grating
-  box(steel, 2.6, 0.04, 0.7, -13.3, 9.02, -12);
-  for (let i = 0; i < 8; i++) box(hazard[i % 2], 0.325, 0.045, 0.12, -14.44 + i * 0.325, 9.045, -12.3);
+  // where the fire stair's walk meets the roof: a hazard-nosed threshold plate, full-height steel gate archway,
+  // continuous handrail tie-in, inward-open safety swing gate, and coping trim
+  box(steel, 2.9, 0.05, 0.9, -13.3, 9.025, -12.05);
+  for (let i = 0; i < 8; i++) box(hazard[i % 2], 0.325, 0.055, 0.14, -14.44 + i * 0.325, 9.05, -12.35);
   for (const x of [-14.75, -11.85]) {
-    box(amber, 0.22, 1.3, 0.22, x, 9.65, -12);
-    box(amberLamp, 0.26, 0.12, 0.26, x, 10.36, -12);
+    box(amber, 0.24, 1.45, 0.24, x, 9.72, -12);
+    box(amberLamp, 0.28, 0.14, 0.28, x, 10.52, -12);
+    // tie-in sleeves connecting the fire-stair handrails cleanly into the roof gate posts
+    box(darkSteel, 0.12, 0.08, 0.9, x, 10.05, -12.45);
+    box(darkSteel, 0.12, 0.08, 0.9, x, 9.52, -12.45);
   }
+  // steel safety swing gate held open inward onto the roof + parapet coping trim
+  const roofGate = new THREE.Group();
+  roofGate.position.set(-11.95, 9.05, -11.9);
+  roofGate.rotation.y = 1.25;
+  for (const y of [0.25, 0.95]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.07, 0.07), amber);
+    rail.position.set(-0.7, y, 0);
+    roofGate.add(rail);
+  }
+  for (const gx of [-0.08, -0.7, -1.35]) {
+    const stile = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.05, 0.07), darkSteel);
+    stile.position.set(gx, 0.55, 0);
+    roofGate.add(stile);
+  }
+  group.add(roofGate);
+  box(darkSteel, 3.6, 0.1, 0.58, -16.3, 9.78, -11.85);
+  box(darkSteel, 30.2, 0.1, 0.58, 3, 9.78, -11.85);
   for (let i = 0; i < 12; i++) box(darkSteel, 2.5, 0.01, 0.05, -13.3, 9.005, -19.6 + i * 0.6);
   placard('ROOF', 'FIRE STAIR  ·  KEEP CLEAR', 1.6, -16.3, 9.35, -12.06, Math.PI, '#20282a');
   for (const x of [4, 8]) {
@@ -688,8 +753,22 @@ export function dressArmoredDepot(group: THREE.Group): void {
   for (const [x, z, h] of [[-1.8, -3.6, 1.0], [-1.8, -2.1, 1.3], [5.75, -1.5, 1.2], [5.6, 4.0, 1.0]] as const) {
     box(std(0x7a5f3e, 0.9), 1.34, 0.14, 1.14, x, 0.07, z);
     for (const dx of [-0.35, 0.35]) box(hazard[0], 0.08, h + 0.02, 1.14, x + dx, h / 2, z);
+    // reinforced steel corner brackets + stenciled crate top straps for richer bay cover
+    for (const [cx, cz] of [[-0.64, -0.54], [0.64, -0.54], [-0.64, 0.54], [0.64, 0.54]] as const) {
+      box(darkSteel, 0.08, h + 0.02, 0.08, x + cx, h / 2, z + cz);
+    }
     box(darkSteel, 0.02, 0.36, 0.9, x + 0.66, h * 0.6, z);
   }
+  // industrial steel ceiling trusses, back-wall columns flanking the fleet bay mural & breaker cabinet
+  for (const z of [-6, 1, 7]) box(darkSteel, 18.6, 0.24, 0.28, 2.5, 8.6, z);
+  for (const x of [-5.6, 4.6, 10.5]) box(darkSteel, 0.32, 8.6, 0.28, x, 4.3, -11.55);
+  sign('HARBORLINE FLEET BAY', 'ARMORED DISPATCH  ·  LOADING ZONE', 9.2, 1.4, -0.5, 6.2, -11.46, 0);
+  box(std(0x4b555c, 0.5, 0.5), 1.2, 1.6, 0.26, -5.2, 2.1, -11.55);
+  box(std(0xb82924, 0.5), 0.42, 0.85, 0.22, -6.1, 1.9, -11.55);
+  // amber safety kick-plates along the upper level deck edge & crew-quarters placard
+  box(amber, 0.08, 0.16, 23.2, -6.78, UPPER_Y + 0.08, 0);
+  box(amber, 0.08, 0.16, 23.2, 11.78, UPPER_Y + 0.08, 0);
+  placard('CREW QUARTERS', 'LOCKERS  ·  BREAK ROOM', 2.4, -6.82, 7.6, -2.5, Math.PI / 2, '#1e2c44');
   for (let i = 0; i < 2; i++) sack(canvasBag, -2.05 + i * 0.5, 1.0, -3.6, 0.85);
   // a pallet of strongboxes, the bench's bag scale
   box(std(0x9a7a52, 0.9), 1.6, 0.14, 1.2, 5, 1.17, 8.5);
@@ -755,18 +834,23 @@ export function dressArmoredDepot(group: THREE.Group): void {
   placard('COUNT ROOM', 'CAMERAS RECORDING', 2.2, -11, 3.45, -1.78, 0, '#20282a');
   box(opal, 2.4, 0.03, 0.2, -12.5, 4.2, -7);
   light(0xf4f8ff, 9, 9, -12.5, 3.6, -7);
-  // the vault: a square blast door a foot thick, swung open into the vault on its hinge, its wheel and bolts on
-  // show; a heavy frame round the opening, hazard paint, the VAULT plate
+  // the vault: a square blast door a foot thick, swung open into the vault on its hinge (angle 1.02 so its machined
+  // edge, double rows of bolts & amber wheel are clearly visible from the corridor), heavy steel frame + header plate
   const VA = -14;
   const VB = -11.6;
   for (const x of [VA - 0.16, VB + 0.16]) box(darkSteel, 0.34, 3.3, 0.62, x, 1.65, 2);
   box(darkSteel, VB - VA + 0.6, 0.35, 0.6, (VA + VB) / 2, 3.3, 2);
+  box(steel, VB - VA + 0.1, 0.04, 0.72, (VA + VB) / 2, 0.07, 2);
   for (let i = 0; i < 8; i++) box(hazard[i % 2], 0.04, 0.4, 0.3, VA - 0.32, 0.2 + i * 0.4, 1.75);
+  reader(VA - 0.48, 1.45, 1.72, 0, -1);
+  box(beacon, 0.22, 0.22, 0.22, VB + 0.45, 3.25, 1.68);
+  // centered VAULT header placard directly over the vault doorway so it reads immediately from the corridor
+  placard('MAIN VAULT', 'TIME LOCK  ·  AUTHORIZED ONLY', 2.8, (VA + VB) / 2, 3.68, 1.68, Math.PI, '#1e2c44');
   // the door: a 0.8 m slab, a stepped plug on its inner face, a lighter machined edge band so its thickness shows
   // edge-on, two columns of locking bolts out of the free edge and a row out of the top, a hinge barrel
   const hinge = new THREE.Group();
   hinge.position.set(VB - 0.05, 0, 2.3);
-  hinge.rotation.y = 1.35;
+  hinge.rotation.y = 1.02;
   const doorPart = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
@@ -802,7 +886,7 @@ export function dressArmoredDepot(group: THREE.Group): void {
     hinge.add(spoke);
   }
   group.add(hinge);
-  placard('VAULT', 'TIME LOCK  ·  AUTHORIZED ONLY', 2.6, -9.3, 3.2, 1.72, Math.PI, '#20282a');
+  light(0xfff0cc, 8, 9, -12.8, 3.1, 3.4);
   // inside: steel shelving of sealed cash bags and coin sacks facing the aisle, a cart of cash cassettes
   box(std(0x585c5e, 0.7), 10.7, 0.02, 9.4, -12.3, 0.06, 7);
   for (const [lx, face] of [[-16, 1], [-9.6, -1]] as const) {
@@ -934,34 +1018,58 @@ export function dressArmoredDepot(group: THREE.Group): void {
   // the ceiling each one hangs from (the upper floors' underside, the dock canopy), or 0 for a wall bracket only
   const UNDER = UPPER_Y - 0.25;
   for (const [x, y, z, yaw, ceiling] of [[17.3, 3.4, -11.3, -0.75, UNDER], [11.6, 3.2, -11.3, -0.25, UNDER], [-17.3, 3.2, -1.6, 0.5, UNDER],
-    [-12.8, 3.4, 1.6, 1, UNDER], [-17.3, 3.6, 11.3, 0.75, UNDER], [4.3, 3.6, 12.4, 0, 4.76], [-3.9, 2.6, 37.3, 1, 0], [-18.4, 3.4, -2.6, -0.5, 0],
+    [-10.6, 3.45, 1.35, -0.78, UNDER], [-17.3, 3.6, 11.3, 0.75, UNDER], [4.3, 3.6, 12.4, 0, 4.76], [-3.9, 2.6, 37.3, 1, 0], [-18.4, 3.4, -2.6, -0.5, 0],
     [18.4, 3.9, -4.2, 0.5, 0]] as const) {
     if (ceiling) {
-      box(darkSteel, 0.2, ceiling - y - 0.05, 0.2, x, (ceiling + y + 0.05) / 2, z);
-      box(darkSteel, 0.55, 0.08, 0.55, x, ceiling - 0.04, z);
-      for (const [dx, dz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]] as const) box(steel, 0.06, 0.03, 0.06, x + dx, ceiling - 0.09, z + dz);
-      box(darkSteel, 0.3, 0.12, 0.3, x, y + 0.12, z);
+      // bolted steel flange, tapered collar, tubular drop conduit, junction box & U-yoke cradle
+      box(darkSteel, 0.58, 0.08, 0.58, x, ceiling - 0.04, z);
+      for (const [dx, dz] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]] as const) {
+        cyl(chrome, 0.035, 0.05, x + dx, ceiling - 0.09, z + dz, 'y', 8);
+      }
+      cyl(steel, 0.14, 0.12, x, ceiling - 0.14, z, 'y', 12);
+      cyl(darkSteel, 0.07, Math.max(0.12, ceiling - y - 0.18), x, (ceiling - 0.12 + y + 0.12) / 2, z, 'y', 12);
+      // U-yoke swivel cradle rotated to match the camera yaw, gripping cleanly outside the housing
+      const yoke = new THREE.Group();
+      yoke.position.set(x, y, z);
+      yoke.rotation.y = yaw * Math.PI;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.07, 0.12), steel);
+      bar.position.y = 0.28;
+      yoke.add(bar);
+      for (const sx of [-0.27, 0.27]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.12), steel);
+        arm.position.set(sx, 0.14, 0);
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.09, 8), chrome);
+        bolt.rotation.z = Math.PI / 2;
+        bolt.position.set(sx + Math.sign(sx) * 0.02, 0.02, 0);
+        yoke.add(arm, bolt);
+      }
+      group.add(yoke);
+    } else {
+      const back = new THREE.Group();
+      back.position.set(x, y + 0.32, z);
+      back.rotation.y = yaw * Math.PI;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.35), steel);
+      arm.position.z = -0.18;
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.05), steel);
+      plate.position.z = -0.36;
+      back.add(arm, plate);
+      group.add(back);
     }
-    const back = new THREE.Group();
-    back.position.set(x, y + 0.5, z);
-    back.rotation.y = yaw * Math.PI;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.35), steel);
-    arm.position.z = -0.18;
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.04), steel);
-    plate.position.z = -0.36;
-    back.add(arm, plate);
-    group.add(back);
     const cam = new THREE.Group();
     cam.position.set(x, y, z);
     cam.rotation.y = yaw * Math.PI;
     cam.rotation.x = -0.35;
     cam.scale.setScalar(1.35);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.8), camWhite);
-    const camLens = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.06), std(0x111111, 0.2));
-    camLens.position.z = 0.42;
-    const tally = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), led);
-    tally.position.set(0.12, 0.12, 0.3);
-    cam.add(body, camLens, tally);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.78), camWhite);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.05, 0.92), steel);
+    hood.position.set(0, 0.16, 0.08);
+    const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.05), darkSteel);
+    bezel.position.z = 0.4;
+    const camLens = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.04), std(0x111111, 0.15));
+    camLens.position.z = 0.43;
+    const tally = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), led);
+    tally.position.set(0.11, 0.1, 0.42);
+    cam.add(body, hood, bezel, camLens, tally);
     group.add(cam);
   }
 }
