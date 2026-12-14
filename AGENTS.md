@@ -59,10 +59,10 @@
    - **Cover the angles:** for 3D work use approach/chase, side profile, low ground-contact and elevated overview; for motion use a recording, not stills; check day and night when lighting is involved.
    - **Cap the loop at 5 rounds.** If it hasn't passed by then, ship the improvement that *did* pass (or ask the human), and file the remaining gap as a follow-up issue rather than holding the PR.
    - **Record it in the PR:** a short table of each question, the reviewer's pick, confidence and round count.
-8. **In-Game Screenshots Required on Every Visual PR:**
-   - Any PR that adds or changes anything visible in-game (models, buildings, interiors, map/terrain, lighting, HUD/UI, effects, camera framing) **must attach in-game screenshots** in the PR description (captured via `npm run look` or the real browser).
-   - For changes to existing visuals or areas, include **before and after** shots from matching angles (plus day and night when lighting is involved). For new additions, include enough angles to judge the result clearly.
-   - Do **not** commit screenshot files into the repo (`agent-captures/` is gitignored) and never paste local machine paths (Rule 4) — attach or link uploaded images directly in the PR body.
+8. **In-Game Screenshots & Audio Previews Required on Every Visual/Audio PR:**
+   - **Visuals:** Any PR that adds or changes anything visible in-game (models, buildings, interiors, map/terrain, lighting, HUD/UI, effects, camera framing) **must attach in-game screenshots** in the PR description (captured via `npm run look` or the real browser). For changes to existing visuals or areas, include **before and after** shots from matching angles (plus day and night when lighting is involved). For new additions, include enough angles to judge the result clearly.
+   - **Audio:** Any PR that adds or changes anything audible in-game (SFX, engine/vehicle audio, ambience, music, UI sounds) **must attach or link a playable audio file** (e.g., the `.wav` rendered by `npm run look -- sound ...` or an `.mp3`/`.ogg` preview; before and after for edits) directly in the PR description so an approver can listen easily before approving.
+   - **No repo bloat or local paths:** Do **not** commit screenshot or preview audio files into the repo (`agent-captures/` is gitignored) and never paste local machine paths (Rule 4) — attach or link uploaded media directly in the PR body.
 
 ---
 
