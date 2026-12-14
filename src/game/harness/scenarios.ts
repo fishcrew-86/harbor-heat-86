@@ -1345,17 +1345,19 @@ const scenarios: Scenario[] = [
     name: 'placements: the simulation resolves features against the running map',
     run: () => {
       const base = HARBOR_CITY;
-      const source = base.sites.find((site) => site.id === base.placements.spawn_burner_1.siteId)!.nodes[base.placements.spawn_burner_1.nodeId];
+      const source = base.sites.find((site) => site.id === base.placements.fleet_outskirts.siteId)!.nodes[base.placements.fleet_outskirts.nodeId];
       const moved = { ...source, x: source.x + 3, z: source.z - 2 };
       const city = {
         ...base,
-        sites: [...base.sites, { id: 'scenario_burner_site', district: 'Scenario', tierHint: 'exterior' as const, nodes: { spot: moved } }],
-        placements: { ...base.placements, spawn_burner_1: { siteId: 'scenario_burner_site', nodeId: 'spot' } },
+        sites: [...base.sites, { id: 'scenario_fleet_site', district: 'Scenario', tierHint: 'exterior' as const, nodes: { spot: moved } }],
+        placements: { ...base.placements, fleet_outskirts: { siteId: 'scenario_fleet_site', nodeId: 'spot' } },
       };
       const sim = new GameSimulation('scenario-running-map', undefined, city);
-      const at = (p: { x: number; z: number }) => sim.vehicles.some((v) => v.id === 'spawn_burner_1' && Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < 0.01);
-      expect(at(moved), 'burner vehicle should spawn at the running map\'s placement');
-      expect(!at(source), 'burner vehicle should not fall back to the default Site');
+      sim.career.cleanCash = 50000;
+      sim.hideoutHireAiFleet();
+      const at = (p: { x: number; z: number }) => sim.vehicles.some((v) => v.id.startsWith('fleet_') && Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < 0.01);
+      expect(at(moved), 'fleet van should spawn at the running map\'s placement');
+      expect(!at(source), 'fleet van should not fall back to the default Site');
     },
   },
   {
