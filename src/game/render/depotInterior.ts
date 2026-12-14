@@ -424,36 +424,84 @@ export function dressArmoredDepot(group: THREE.Group): void {
   group.add(boom);
   floorStripes(12, 7, 0, 36.8, 0.4);
   decal('STOP', '#f1efe8', 2.4, 0.8, 0, 35.6, Math.PI, 'bold 110px Arial');
-  // the guard tower: a cabin with windows on its deck, a roof, a searchlight, braces and a ladder
+  // the guard tower: braced lattice legs, wrap-around catwalk with railings, inset glazed lookout cab (clear
+  // sightlines so guards inside are visible and can shoot out), pitched roof with corner floodlights, and ladder
   const TX = 18.5;
   const TZ = 31.5;
-  for (const [x, z] of [[16.8, 29.8], [20.2, 29.8], [16.8, 33.2], [20.2, 33.2]] as const) {
-    const brace = box(steel, 0.06, 4.2, 0.06, x + (x < TX ? 0.8 : -0.8), 1.9, z);
-    brace.rotation.z = x < TX ? 0.4 : -0.4;
+  // X-braces on all four leg bays
+  for (const z of [29.8, 33.2]) {
+    for (const s of [-1, 1]) {
+      const b = box(steel, 0.07, 4.6, 0.07, TX, 1.9, z);
+      b.rotation.z = s * 0.68;
+    }
+    box(steel, 3.4, 0.08, 0.08, TX, 1.9, z);
   }
-  for (const [w, d, x, z] of [[4, 0.1, TX, 29.55], [4, 0.1, TX, 33.45], [0.1, 3.9, 16.55, TZ], [0.1, 3.9, 20.45, TZ]] as const) {
-    box(navy, w, 0.9, d, x, 4.45, z);
-    box(glassDark, w > d ? w - 0.3 : d + 0.02, 0.85, w > d ? d + 0.02 : d - 0.3, x, 5.33, z);
+  for (const x of [16.8, 20.2]) {
+    for (const s of [-1, 1]) {
+      const b = box(steel, 0.07, 4.6, 0.07, x, 1.9, TZ);
+      b.rotation.x = s * 0.68;
+    }
+    box(steel, 0.08, 0.08, 3.4, x, 1.9, TZ);
   }
-  for (const [x, z] of [[16.6, 29.6], [20.4, 29.6], [16.6, 33.4], [20.4, 33.4]] as const) box(darkSteel, 0.12, 2.1, 0.12, x, 5.05, z);
-  box(navy, 4.6, 0.2, 4.6, TX, 6.2, TZ);
-  const towerRoof = new THREE.Mesh(new THREE.ConeGeometry(3.3, 1.2, 4), navy);
-  towerRoof.position.set(TX, 6.9, TZ);
+  // wrap-around catwalk railings on the 4 m x 4 m deck (gap on east side for ladder access)
+  for (const [x, z] of [[16.58, 29.58], [20.42, 29.58], [16.58, 33.42], [20.42, 33.42], [TX, 29.58], [TX, 33.42], [16.58, TZ]] as const) {
+    box(darkSteel, 0.08, 1.05, 0.08, x, 4.52, z);
+  }
+  for (const y of [4.55, 5.02]) {
+    box(darkSteel, 3.9, 0.06, 0.06, TX, y, 29.58);
+    box(darkSteel, 3.9, 0.06, 0.06, TX, y, 33.42);
+    box(darkSteel, 0.06, 0.06, 3.9, 16.58, y, TZ);
+    // east side splits around the ladder opening (TZ - 0.45 .. TZ + 0.45)
+    box(darkSteel, 0.06, 0.06, 1.5, 20.42, y, 30.3);
+    box(darkSteel, 0.06, 0.06, 1.5, 20.42, y, 32.7);
+  }
+  // inset guard cab (2.4 m x 2.4 m) with waist-high armour and clear-tinted glazing all round
+  const cabGlass = new THREE.MeshStandardMaterial({
+    color: eraGrade(0x9ec0d4),
+    roughness: 0.15,
+    metalness: 0.25,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+  });
+  const CAB = 1.2;
+  for (const [w, d, x, z] of [
+    [2.4, 0.1, TX, TZ - CAB],
+    [2.4, 0.1, TX, TZ + CAB],
+    [0.1, 2.4, TX - CAB, TZ],
+    [0.1, 2.4, TX + CAB, TZ],
+  ] as const) {
+    box(navy, w, 0.85, d, x, 4.42, z);
+    const gx = w > d ? w - 0.18 : 0.05;
+    const gz = w > d ? 0.05 : d - 0.18;
+    box(cabGlass, gx, 1.05, gz, x, 5.38, z);
+  }
+  // corner mullions and window header
+  for (const sx of [-CAB, CAB]) {
+    for (const sz of [-CAB, CAB]) {
+      box(darkSteel, 0.12, 2.05, 0.12, TX + sx, 5.02, TZ + sz);
+    }
+  }
+  // overhanging roof eaves, pitched pyramid roof, red beacon, and corner floodlights
+  box(navy, 3.4, 0.16, 3.4, TX, 6.08, TZ);
+  box(amber, 3.44, 0.09, 3.44, TX, 5.96, TZ);
+  const towerRoof = new THREE.Mesh(new THREE.ConeGeometry(2.45, 1.05, 4), navy);
+  towerRoof.position.set(TX, 6.68, TZ);
   towerRoof.rotation.y = Math.PI / 4;
   group.add(towerRoof);
-  box(beacon, 0.25, 0.25, 0.25, TX, 7.6, TZ);
-  box(amber, 4.62, 0.12, 4.62, TX, 6.06, TZ);
-  const searchlight = new THREE.Group();
-  searchlight.position.set(TX - 1.4, 6.6, TZ + 1.6);
-  searchlight.rotation.y = Math.PI * 0.85;
-  searchlight.rotation.x = 0.25;
-  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.6, 14), darkSteel);
-  can.rotation.x = Math.PI / 2;
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.26, 14), headlamp);
-  lens.position.z = 0.31;
-  searchlight.add(can, lens);
-  group.add(searchlight);
-  box(darkSteel, 0.1, 0.35, 0.1, TX - 1.4, 6.4, TZ + 1.6);
+  box(beacon, 0.22, 0.22, 0.22, TX, 7.3, TZ);
+  for (const [sx, sz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]] as const) {
+    const lamp = new THREE.Group();
+    lamp.position.set(TX + sx, 6.32, TZ + sz);
+    lamp.rotation.y = Math.atan2(sx, sz);
+    lamp.rotation.x = 0.28;
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.38, 10), darkSteel);
+    can.rotation.x = Math.PI / 2;
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.16, 10), headlamp);
+    lens.position.z = 0.2;
+    lamp.add(can, lens);
+    group.add(lamp);
+  }
   for (const dz of [-0.25, 0.25]) box(steel, 0.05, 4.1, 0.05, 20.6, 2.05, TZ + dz);
   for (let i = 0; i < 12; i++) box(steel, 0.05, 0.04, 0.55, 20.6, 0.3 + i * 0.33, TZ);
   light(0xfff0d0, 4, 8, TX, 5.6, TZ);

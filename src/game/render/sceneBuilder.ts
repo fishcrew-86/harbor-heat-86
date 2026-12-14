@@ -31,6 +31,8 @@ export interface BuiltCityScene {
   updateRacks: (racks: HideoutRackState[]) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
+  /** Hide street litter patches that have been scooped into a garbage bag */
+  updateLitter: (collectedIds: readonly string[]) => void;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -1249,5 +1251,12 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   };
 
-  return { root, secretBeacons, updateNodeRings, bridgeHandles, rackGroup, updateRacks, updateProps };
+  const updateLitter = (collectedIds: readonly string[]) => {
+    const set = new Set(collectedIds);
+    for (const [id, g] of dressing.litterGroups) {
+      g.visible = !set.has(id);
+    }
+  };
+
+  return { root, secretBeacons, updateNodeRings, bridgeHandles, rackGroup, updateRacks, updateProps, updateLitter };
 }

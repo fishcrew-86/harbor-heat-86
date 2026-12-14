@@ -1048,11 +1048,11 @@ const scenarios: Scenario[] = [
       walk('side', [[14.6, 0], ...floorToVault]);
       expect(atLoot(), 'the side route should reach the vault');
 
-      // 3. Service door (quiet): the yard, straight through the count room to the blast door
+      // 3. Service door (quiet): the yard, through the deliveries vestibule around the screen wall to the blast door
       place(-14.5, -16);
-      walk('service', [[-14.5, -12], [-14.5, -9]]);
-      expect(local.insideBuildingId === site.id, 'the service door should lead into the count room');
-      walk('service', [[-14.5, 3], [-12, 5]]);
+      walk('service', [[-14.5, -12], [-14.5, -8.5]]);
+      expect(local.insideBuildingId === site.id, 'the service door should lead into the deliveries vestibule');
+      walk('service', [[-12.9, -5.2], [-15.1, -2.0], [-14.5, 3], [-12, 5]]);
       expect(atLoot(), 'the service route should reach the vault');
 
       // 4. Roof (quiet): the west fire stair, the hatch into the security hub, the keycard door onto the mezzanine,
@@ -1072,7 +1072,7 @@ const scenarios: Scenario[] = [
       // 5. Carry-out: a heavy bag through the blast door and the count room, out to the van bay in the yard
       const bagId = h.cheatGiveItem('vault_duffel');
       expect(bagId !== null, 'the bag should go into your hands');
-      walk('carry-out', [[-14.5, 3], [-14.5, -9], [-14.5, -12], [-14.5, -18], [-6, -18]]);
+      walk('carry-out', [[-14.5, 3], [-15.1, -2.0], [-12.9, -5.2], [-14.5, -8.5], [-14.5, -12], [-14.5, -18], [-6, -18]]);
       const getaway = resolveCityPlacementVec3(city, 'casino_getaway');
       expect(local.slots.includes(bagId!) && Math.hypot(local.pos.x - getaway.x, local.pos.z - getaway.z) < 0.5,
         'the bag should reach the van bay still in your hands');
@@ -1345,18 +1345,17 @@ const scenarios: Scenario[] = [
     name: 'placements: the simulation resolves features against the running map',
     run: () => {
       const base = HARBOR_CITY;
-      const source = base.sites.find((site) => site.id === base.placements.litter_waterfront.siteId)!.nodes.pickup;
+      const source = base.sites.find((site) => site.id === base.placements.spawn_burner_1.siteId)!.nodes[base.placements.spawn_burner_1.nodeId];
       const moved = { ...source, x: source.x + 3, z: source.z - 2 };
       const city = {
         ...base,
-        sites: [...base.sites, { id: 'scenario_litter_site', district: 'Scenario', tierHint: 'exterior' as const, nodes: { pickup: moved } }],
-        placements: { ...base.placements, litter_waterfront: { siteId: 'scenario_litter_site', nodeId: 'pickup' } },
+        sites: [...base.sites, { id: 'scenario_burner_site', district: 'Scenario', tierHint: 'exterior' as const, nodes: { spot: moved } }],
+        placements: { ...base.placements, spawn_burner_1: { siteId: 'scenario_burner_site', nodeId: 'spot' } },
       };
       const sim = new GameSimulation('scenario-running-map', undefined, city);
-      const bags = sim.items.filter((item) => item.kind === 'garbage_bag');
-      const at = (p: { x: number; z: number }) => bags.some((bag) => Math.hypot(bag.pos.x - p.x, bag.pos.z - p.z) < 0.01);
-      expect(at(moved), 'litter should spawn at the running map\'s placement');
-      expect(!at(source), 'litter should not fall back to the default Site');
+      const at = (p: { x: number; z: number }) => sim.vehicles.some((v) => v.id === 'spawn_burner_1' && Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < 0.01);
+      expect(at(moved), 'burner vehicle should spawn at the running map\'s placement');
+      expect(!at(source), 'burner vehicle should not fall back to the default Site');
     },
   },
   {
@@ -1380,23 +1379,47 @@ const scenarios: Scenario[] = [
   {
     name: 'recycling: grab bag, scoop litter, cash in for clean cash',
     run: (h) => {
+      // No garbage bags spawn loose around the world — only City Hall issues them.
+      expect(
+        h.sim.items.every((i) => i.kind !== 'garbage_bag'),
+        'garbage bags should only be issued at City Hall, not spawned loose around the world'
+      );
       arrived(h, 'recycling');
-      h.press('enter_exit');
-      h.press('interact'); // free garbage bag
+      h.press('interact'); // unified [E] exits vehicle
+      expect(!h.observe().player.mode.includes('driving'), 'expected unified [E] interact to exit vehicle');
+      h.press('interact'); // free garbage bag at City Hall
       let o = h.observe();
       const bagSlot = o.player.hands.findIndex((s) => s.includes('Scrap Bag'));
       expect(bagSlot >= 0, `no garbage bag in hands: ${o.player.hands}`);
       h.press(`slot_${bagSlot + 1}` as 'slot_1'); // free bag lands in an empty slot — make it the active hand
-      const litter = h.sim.items.find((i) => i.kind === 'garbage_bag' && !i.consumed && !i.holderId && (i.trashCount ?? 0) > 0 && i.pos.z > 100);
-      expect(litter, 'no outskirts litter bag found');
-      arrived(h, litter.id, { radius: 2 });
+      const litter = streetLayout(h.sim.city).props.find((p) => p.asset === 'litter' && p.z > 100)
+        ?? streetLayout(h.sim.city).props.find((p) => p.asset === 'litter');
+      expect(litter, 'no visible street litter prop found');
+      h.cheatTeleport(litter.x, litter.z);
       h.press('interact');
       o = h.observe();
       expect(o.events.some((e) => e.includes('Collected city litter')), `scoop failed: ${o.events}`);
+      expect(h.sim.getSnapshot().collectedLitterIds.includes(litter.id), 'collected litter prop id should be recorded for hiding');
       arrived(h, 'recycling');
       const before = h.sim.career.cleanCash;
       h.press('interact');
       expect(h.sim.career.cleanCash === before + 600, `expected +$600 clean, got ${h.sim.career.cleanCash - before}`);
+    },
+  },
+  {
+    name: 'bulk crate: switching slots drops a held crate on the ground instead of floating',
+    run: (h) => {
+      h.press('interact'); // exit vehicle with unified [E]
+      h.cheatGiveItem('freight_pallet');
+      const o1 = h.observe();
+      const crateSlot = o1.player.hands.findIndex((s) => s.includes('Freight') || s.includes('Crate') || s.includes('Pallet'));
+      expect(crateSlot >= 0, `expected freight pallet in hands: ${o1.player.hands}`);
+      h.press(`slot_${crateSlot + 1}` as 'slot_1');
+      // Switch back to slot 1 (9mm sidearm) — should physically drop the bulk crate
+      const otherSlot = crateSlot === 0 ? 2 : 1;
+      h.press(`slot_${otherSlot}` as 'slot_1');
+      const crate = h.sim.items.find((i) => i.kind === 'freight_pallet');
+      expect(crate && crate.holderId === null, 'switching away from a bulk crate should drop it on the ground');
     },
   },
   {
