@@ -94,3 +94,58 @@ export function getHideoutStorageWorldPos(b: BuildingDef): Vec3 {
   }
   return hideoutLocalToWorld(b, -hw + 3.4, 0, hd - 2.2);
 }
+
+export interface HideoutPlacementSlot {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/**
+ * Clean floor & workbench snap slots inside a hideout (#220, ADR-022), aligned with `dressHideoutInterior`.
+ * Local +Z is the back wall opposite the doorway; east wall (+X) carries the Item Placement Workbench.
+ */
+export function getHideoutPlacementSlots(b: BuildingDef): HideoutPlacementSlot[] {
+  const doorSide = b.interior?.doorSide ?? 'north';
+  const alongZ = doorSide === 'north' || doorSide === 'south';
+  const spanW = alongZ ? b.width : b.depth;
+  const spanD = alongZ ? b.depth : b.width;
+  const hw = spanW / 2;
+  const hd = spanD / 2;
+  const wallT = b.interior?.wallThickness ?? 0.6;
+  const sideWallX = hw - wallT - 0.08;
+  const baseYaw = hideoutBackYaw(doorSide);
+
+  const slots: HideoutPlacementSlot[] = [];
+  const add = (id: string, label: string, lx: number, ly: number, lz: number, localYaw = 0) => {
+    const p = hideoutLocalToWorld(b, lx, ly, lz);
+    slots.push({ id, label, x: p.x, y: p.y, z: p.z, yaw: baseYaw + localYaw });
+  };
+
+  // 3 elevated workbench slots along the east Item Bench (bench top is y = 0.98)
+  const benchX = sideWallX - 0.7;
+  add('bench_1', 'Workbench North', benchX, 0.98, -0.6, -Math.PI / 2);
+  add('bench_2', 'Workbench Center', benchX, 0.98, 0.8, -Math.PI / 2);
+  add('bench_3', 'Workbench South', benchX, 0.98, 2.2, -Math.PI / 2);
+
+  // 4 clean floor stations in the main bay clear of the doorway, desk, and safe
+  add('floor_1', 'Bay Floor West 1', -hw + 2.0, 0.02, -1.0, Math.PI / 2);
+  add('floor_2', 'Bay Floor West 2', -hw + 2.0, 0.02, 0.8, Math.PI / 2);
+  add('floor_3', 'Bay Floor Center 1', 0.2, 0.02, -0.6, 0);
+  add('floor_4', 'Bay Floor Center 2', 0.2, 0.02, 1.4, 0);
+
+  return slots;
+}
+
+/** True when world (x, z) sits cleanly inside the hideout's walkable interior walls with `margin` clearance. */
+export function isPointInsideHideoutPlacementBounds(b: BuildingDef, x: number, z: number, margin = 0.75): boolean {
+  const wallT = b.interior?.wallThickness ?? 0.6;
+  const pad = wallT + margin;
+  return (
+    Math.abs(x - b.x) <= Math.max(0.5, b.width / 2 - pad) &&
+    Math.abs(z - b.z) <= Math.max(0.5, b.depth / 2 - pad)
+  );
+}

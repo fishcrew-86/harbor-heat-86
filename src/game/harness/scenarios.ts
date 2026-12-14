@@ -2766,6 +2766,60 @@ const scenarios: Scenario[] = [
       expect(h.sim.career.hiddenItems.length === hiddenBefore, 'expected [E] at Secret Hidden Room to retrieve stored item');
     },
   },
+  {
+    name: 'hideout placement mode (#220): stow to Placeable Inventory, snap/rotate ghost with 3m cooler ring, confirm & block non-owner',
+    run: (h) => {
+      const me = h.sim.getLocalAgent();
+      const home = h.sim.city.buildings.find((b) => b.id === h.sim.career.activeHideoutId);
+      const preview = () => h.sim.placementPreview;
+      const pinv = () => h.sim.career.placeableInventory;
+      expect(!!home && home.interior?.role === 'hideout', 'starter hideout missing');
+
+      // Step out on foot inside owned starter hideout
+      h.press('enter_exit');
+      h.cheatTeleport(home!.x, home!.z, home!.baseY, 0);
+      h.wait(0.1);
+
+      // Give a Power Cooler, stow it into Placeable Inventory
+      const coolerId = h.cheatGiveItem('power_cooler');
+      expect(!!coolerId, 'failed to give power_cooler');
+      me.activeSlot = me.slots.indexOf(coolerId);
+      expect(h.sim.hideoutStowHeldItem(), 'stow should succeed inside owned hideout');
+      expect(pinv().length === 1 && pinv()[0].kind === 'power_cooler', 'cooler should be in placeableInventory');
+
+      // Enter Placement Mode from Placeable Inventory -> 3m cooler range ring + soft snap active
+      expect(h.sim.hideoutTogglePlacementMode(), 'placement mode should start from placeableInventory');
+      expect(preview()?.active === true && preview()?.rangeRadiusM === 3.0, 'Power Cooler preview must show 3m range ring');
+
+      // Rotate 45 deg with [R] (recover) and toggle snap with [G] (drop)
+      const yawBefore = preview()!.yaw;
+      h.press('recover');
+      expect(Math.abs(preview()!.yaw - yawBefore) > 0.5, '[R] should rotate placement preview by 45 deg');
+      expect(preview()!.snapEnabled === true, 'soft snap should default to ON');
+      h.press('drop');
+      expect(preview()!.snapEnabled === false, '[G] should toggle to FREE placement');
+      h.press('drop');
+      expect(preview()!.snapEnabled === true, '[G] again should re-enable SNAP');
+
+      // Confirm placement with [E] -> item leaves placeableInventory, lands in placedHideoutItems & world
+      h.press('interact');
+      expect(preview() === null, 'placement preview should close after confirming');
+      expect(pinv().length === 0, 'placeableInventory should be empty after placing');
+      expect(
+        h.sim.career.placedHideoutItems.some((p) => p.hideoutId === home!.id && p.kind === 'power_cooler'),
+        'placed Power Cooler must persist in placedHideoutItems'
+      );
+
+      // Non-owner guard: stepping into an unowned hideout blocks Placement Mode
+      const other = h.sim.city.buildings.find((b) => b.interior?.role === 'hideout' && b.id !== home!.id);
+      expect(!!other, 'expected another hideout building on map');
+      h.cheatTeleport(other!.x, other!.z, other!.baseY, 0);
+      h.wait(0.1);
+      h.sim.career.placeableInventory.push({ id: 'pinv_test_guard', kind: 'cyber_stash', value: 9500 });
+      expect(!h.sim.hideoutTogglePlacementMode(), 'Placement Mode must be blocked inside unowned hideouts');
+      expect(h.sim.placementPreview === null, 'preview must remain null inside unowned hideout');
+    },
+  },
 ];
 
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {

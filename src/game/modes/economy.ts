@@ -27,6 +27,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     ownedHideoutIds: [],
     activeHideoutId: null,
     placedHideoutItems: [],
+    placeableInventory: [],
     ownedFrontIds: [],
     racks: [],
     powerCapacity: REAL_ESTATE_TIERS[1].powerCap,

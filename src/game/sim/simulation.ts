@@ -3,7 +3,12 @@ import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
 import { LITTER_PLACEMENTS } from '../data/placements';
-import { getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import {
+  getHideoutListing,
+  getHideoutPlacementSlots,
+  getHideoutStorageWorldPos,
+  isPointInsideHideoutPlacementBounds,
+} from '../data/hideoutCatalog';
 import { GANGS, ITEM_TEMPLATES, PLAYER_CREW_COLORS, RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
@@ -15,6 +20,7 @@ import type {
   GangId,
   ItemEntity,
   ItemKind,
+  PlacementPreviewState,
   SandboxHUDState,
   PlayerInput,
   SpatialValidationReport,
@@ -159,6 +165,10 @@ export class GameSimulation {
   public agents: AgentState[] = [];
   public items: ItemEntity[] = [];
   public activeHeist: ActiveHeistProgress | null = null;
+  /** Live ghost preview while the player is in Hideout Placement Mode (#220, ADR-022) */
+  public placementPreview: PlacementPreviewState | null = null;
+  private placementYawOffset = 0;
+  private placementSnapEnabled = true;
   public elapsedSec = 0;
   /** Recent pistol shots (newest last, capped) for the renderer: tracer, muzzle flash, impact, sound */
   public shotEvents: ShotEvent[] = [];
@@ -581,6 +591,223 @@ export class GameSimulation {
     this.career.hiddenItems.pop();
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(`Took the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? item.label} out of ${storageLabel}.`, 'success');
+  }
+
+  /** Stow the active held placeable item into the Hideout's Placeable Inventory (#220, ADR-022). */
+  public hideoutStowHeldItem(): boolean {
+    const local = this.getLocalAgent();
+    const hideout = this.currentHideoutBuilding(local);
+    if (!hideout || !this.isOwnedHideout(hideout.id)) {
+      this.sandbox.pushEvent('You can only stow items into your own hideout.', 'info');
+      return false;
+    }
+    const activeId = local.slots[local.activeSlot];
+    const item = activeId ? this.items.find((i) => i.id === activeId && !i.consumed) : null;
+    if (!item || item.kind === 'sidearm' || item.kind === 'cash_dirty') {
+      this.sandbox.pushEvent('Hold a placeable item (crate, duffel, cooler, etc.) to stow it.', 'info');
+      return false;
+    }
+    local.slots[local.activeSlot] = null;
+    item.holderId = null;
+    item.consumed = true;
+    const invId = `pinv_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    this.career.placeableInventory.push({ id: invId, kind: item.kind, value: item.value });
+    saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(`Stowed ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} in Placeable Inventory.`, 'success');
+    return true;
+  }
+
+  /** Toggle Hideout Placement Mode ([B]): places the active held item, or the first Placeable Inventory item (#220). */
+  public hideoutTogglePlacementMode(): boolean {
+    if (this.placementPreview?.active) {
+      this.hideoutCancelPlacement();
+      return false;
+    }
+    const local = this.getLocalAgent();
+    const hideout = this.currentHideoutBuilding(local);
+    if (!hideout || !this.isOwnedHideout(hideout.id) || local.vehicleId) {
+      this.sandbox.pushEvent('You can only enter Placement Mode on foot inside your own hideout.', 'info');
+      return false;
+    }
+    const activeId = local.slots[local.activeSlot];
+    const held = activeId ? this.items.find((i) => i.id === activeId && !i.consumed) : null;
+    if (held && held.kind !== 'sidearm' && held.kind !== 'cash_dirty') {
+      return this.beginPlacement('hand', held.id, held.kind, hideout);
+    }
+    const firstInv = this.career.placeableInventory[0];
+    if (firstInv) {
+      return this.beginPlacement('inventory', firstInv.id, firstInv.kind, hideout);
+    }
+    this.sandbox.pushEvent('No placeable item in hands or Placeable Inventory.', 'info');
+    return false;
+  }
+
+  /** Enter Placement Mode for a specific item from the Hideout Placeable Inventory (#220, ADR-022). */
+  public hideoutStartPlacementFromInventory(invId: string): boolean {
+    const local = this.getLocalAgent();
+    const hideout = this.currentHideoutBuilding(local);
+    if (!hideout || !this.isOwnedHideout(hideout.id) || local.vehicleId) {
+      this.sandbox.pushEvent('Step inside your own hideout on foot to place items.', 'info');
+      return false;
+    }
+    const inv = this.career.placeableInventory.find((x) => x.id === invId);
+    if (!inv) return false;
+    return this.beginPlacement('inventory', inv.id, inv.kind, hideout);
+  }
+
+  private beginPlacement(source: 'inventory' | 'hand', sourceId: string, kind: ItemKind, hideout: BuildingDef): boolean {
+    const local = this.getLocalAgent();
+    const spec = ITEM_TEMPLATES[kind];
+    this.placementYawOffset = 0;
+    this.placementPreview = {
+      active: true,
+      source,
+      sourceId,
+      kind,
+      label: spec?.shortLabel ?? spec?.label ?? kind,
+      hideoutId: hideout.id,
+      x: local.pos.x,
+      y: hideout.baseY + 0.02,
+      z: local.pos.z,
+      yaw: local.yaw,
+      valid: true,
+      snappedSlotLabel: null,
+      snapEnabled: this.placementSnapEnabled,
+      rangeRadiusM: kind === 'power_cooler' ? 3.0 : null,
+    };
+    this.updatePlacementPreview(local);
+    return true;
+  }
+
+  public hideoutCancelPlacement(): void {
+    this.placementPreview = null;
+  }
+
+  public hideoutRotatePlacement(): void {
+    if (!this.placementPreview?.active) return;
+    this.placementYawOffset = (this.placementYawOffset + Math.PI / 4) % (Math.PI * 2);
+    this.updatePlacementPreview(this.getLocalAgent());
+  }
+
+  public hideoutTogglePlacementSnap(): void {
+    if (!this.placementPreview?.active) return;
+    this.placementSnapEnabled = !this.placementSnapEnabled;
+    this.placementPreview.snapEnabled = this.placementSnapEnabled;
+    this.updatePlacementPreview(this.getLocalAgent());
+  }
+
+  public hideoutConfirmPlacement(): boolean {
+    const p = this.placementPreview;
+    if (!p?.active) return false;
+    const local = this.getLocalAgent();
+    this.updatePlacementPreview(local);
+    if (!p.valid) {
+      this.sandbox.pushEvent('Blocked — move or rotate to a clear spot inside your hideout.', 'alert');
+      return false;
+    }
+    const hideout = this.city.buildings.find((b) => b.id === p.hideoutId);
+    if (!hideout || !this.isOwnedHideout(hideout.id)) {
+      this.placementPreview = null;
+      return false;
+    }
+    const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    let placedValue = ITEM_TEMPLATES[p.kind]?.value ?? 0;
+
+    if (p.source === 'inventory') {
+      const idx = this.career.placeableInventory.findIndex((x) => x.id === p.sourceId);
+      if (idx < 0) {
+        this.placementPreview = null;
+        return false;
+      }
+      const [inv] = this.career.placeableInventory.splice(idx, 1);
+      placedValue = inv.value;
+      const entity = createItem(p.kind, { x: p.x, y: p.y, z: p.z });
+      entity.value = placedValue;
+      entity.yaw = p.yaw;
+      entity.placedHideoutItemId = pid;
+      this.items.push(entity);
+    } else {
+      const entity = this.items.find((i) => i.id === p.sourceId && i.holderId === local.id && !i.consumed);
+      if (!entity) {
+        this.placementPreview = null;
+        return false;
+      }
+      const slotIdx = local.slots.indexOf(entity.id);
+      if (slotIdx >= 0) local.slots[slotIdx] = null;
+      entity.holderId = null;
+      entity.pos = { x: p.x, y: p.y, z: p.z };
+      entity.vel = { x: 0, y: 0, z: 0 };
+      entity.yaw = p.yaw;
+      entity.grounded = true;
+      entity.placedHideoutItemId = pid;
+      placedValue = entity.value;
+    }
+
+    this.career.placedHideoutItems.push({
+      id: pid,
+      hideoutId: hideout.id,
+      kind: p.kind,
+      value: placedValue,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      yaw: p.yaw,
+    });
+    saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(
+      `Placed ${p.label}${p.snappedSlotLabel ? ` on ${p.snappedSlotLabel}` : ''} in ${hideout.name}.`,
+      'success'
+    );
+    this.placementPreview = null;
+    return true;
+  }
+
+  private updatePlacementPreview(local: AgentState): void {
+    const p = this.placementPreview;
+    if (!p?.active) return;
+    const hideout = this.currentHideoutBuilding(local);
+    if (!hideout || hideout.id !== p.hideoutId || !this.isOwnedHideout(hideout.id) || local.vehicleId) {
+      this.placementPreview = null;
+      return;
+    }
+    const aimDist = 2.2;
+    let tx = local.pos.x + Math.sin(local.yaw) * aimDist;
+    let tz = local.pos.z + Math.cos(local.yaw) * aimDist;
+    let ty = hideout.baseY + 0.02;
+    let yaw = local.yaw + this.placementYawOffset;
+    let snappedLabel: string | null = null;
+
+    if (this.placementSnapEnabled) {
+      const slots = getHideoutPlacementSlots(hideout);
+      let bestDist = 1.35;
+      for (const s of slots) {
+        const occupied = this.career.placedHideoutItems.some(
+          (existing) => existing.hideoutId === hideout.id && Math.hypot(existing.x - s.x, existing.z - s.z) < 0.55
+        );
+        if (occupied) continue;
+        const d = Math.hypot(s.x - tx, s.z - tz);
+        if (d < bestDist) {
+          bestDist = d;
+          tx = s.x;
+          ty = s.y;
+          tz = s.z;
+          yaw = s.yaw + this.placementYawOffset;
+          snappedLabel = s.label;
+        }
+      }
+    }
+
+    const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, 0.7);
+    const overlaps = this.career.placedHideoutItems.some(
+      (existing) => existing.hideoutId === hideout.id && Math.hypot(existing.x - tx, existing.z - tz) < 0.65
+    );
+    p.x = tx;
+    p.y = ty;
+    p.z = tz;
+    p.yaw = yaw;
+    p.snappedSlotLabel = snappedLabel;
+    p.snapEnabled = this.placementSnapEnabled;
+    p.valid = inBounds && !overlaps;
   }
 
   public payDebt(): void {
@@ -1022,44 +1249,50 @@ export class GameSimulation {
       }
     }
 
-    if (input.drop) {
-      const dropped = dropActiveItem(local, this.items);
-      if (dropped) {
-        const hideout = this.currentHideoutBuilding(local);
-        if (hideout && this.isOwnedHideout(hideout.id)) {
-          const listing = getHideoutListing(hideout);
-          const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-          dropped.placedHideoutItemId = pid;
-          this.career.placedHideoutItems.push({
-            id: pid,
-            hideoutId: hideout.id,
-            kind: dropped.kind,
-            value: dropped.value,
-            x: dropped.pos.x,
-            y: dropped.pos.y,
-            z: dropped.pos.z,
-            yaw: dropped.yaw,
-          });
-          saveCareerToStorage(this.career);
-          this.sandbox.pushEvent(
-            `Placed ${dropped.label} in ${hideout.name} (saved${listing ? ` · store in ${listing.storageLabel} to hide from raids` : ''}).`,
-            'success'
-          );
-        } else {
-          this.sandbox.pushEvent(`Dropped ${dropped.label}`, 'info');
+    if (this.placementPreview?.active) {
+      if (input.recover) this.hideoutRotatePlacement();
+      if (input.drop) this.hideoutTogglePlacementSnap();
+      if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
+    } else {
+      if (input.drop) {
+        const dropped = dropActiveItem(local, this.items);
+        if (dropped) {
+          const hideout = this.currentHideoutBuilding(local);
+          if (hideout && this.isOwnedHideout(hideout.id)) {
+            const listing = getHideoutListing(hideout);
+            const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+            dropped.placedHideoutItemId = pid;
+            this.career.placedHideoutItems.push({
+              id: pid,
+              hideoutId: hideout.id,
+              kind: dropped.kind,
+              value: dropped.value,
+              x: dropped.pos.x,
+              y: dropped.pos.y,
+              z: dropped.pos.z,
+              yaw: dropped.yaw,
+            });
+            saveCareerToStorage(this.career);
+            this.sandbox.pushEvent(
+              `Placed ${dropped.label} in ${hideout.name} (saved${listing ? ` · store in ${listing.storageLabel} to hide from raids` : ''}).`,
+              'success'
+            );
+          } else {
+            this.sandbox.pushEvent(`Dropped ${dropped.label}`, 'info');
+          }
         }
       }
-    }
 
-    if (input.interact) {
-      this.handleLocalInteract(local);
+      if (input.interact) {
+        this.handleLocalInteract(local);
+      }
     }
 
     if (input.trade) {
       this.handleLocalHandOff(local);
     }
 
-    if (local.vehicleId) {
+    if (local.vehicleId || this.placementPreview?.active) {
       this.fireBufferSec = 0;
     } else if (input.fireSidearm) {
       this.fireBufferSec = 0.18;
@@ -1195,6 +1428,7 @@ export class GameSimulation {
         }
       }
     }
+    this.updatePlacementPreview(local);
 
     // Tick heist cooldowns & dead police unit respawns
     for (const [id, rem] of this.heistCooldowns) {
@@ -2062,6 +2296,12 @@ export class GameSimulation {
   }
 
   private computeContextPrompt(local: AgentState): string | null {
+    if (this.placementPreview?.active) {
+      const p = this.placementPreview;
+      const snapTxt = p.snapEnabled ? (p.snappedSlotLabel ? `SNAP: ${p.snappedSlotLabel}` : 'SNAP ON') : 'FREE';
+      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [B]/Esc Cancel`;
+    }
+
     if (this.activeHeist) {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
@@ -2104,7 +2344,7 @@ export class GameSimulation {
         const lastLabel = ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind;
         return `[E] Retrieve ${lastLabel} from ${storageLabel} (${this.career.hiddenItems.length}/${cap}) · [U] Terminal`;
       }
-      return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [Q] Place held item · [U] Hideout Terminal`;
+      return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Placement Mode · [U] Hideout Terminal`;
     }
 
     const front = this.ownedFrontAt(local);

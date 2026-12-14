@@ -16,7 +16,7 @@ export type HarnessCommand =
   | ({ cmd: 'goto'; target: string } & GotoOptions)
   | { cmd: 'menu'; action: MenuAction }
   | { cmd: 'reset'; seed?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId };
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind };
 
 export interface CommandResponse {
   ok: boolean;
@@ -106,6 +106,12 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
           h.cheatGiveTool(c.giveTool);
           done.push(`tool:${c.giveTool}`);
         }
+        if (c.placePreview) {
+          const id = `pinv_cheat_${Date.now()}`;
+          h.sim.career.placeableInventory.push({ id, kind: c.placePreview, value: 3200 });
+          const started = h.sim.hideoutStartPlacementFromInventory(id);
+          done.push(`placePreview:${started ? c.placePreview : 'blocked'}`);
+        }
         result = done;
         break;
       }
@@ -191,6 +197,7 @@ export function parseWords(words: string[]): HarnessCommand {
         giveItem: typeof flags.give === 'string' ? (flags.give as ItemKind) : undefined,
         giveTool: typeof flags.tool === 'string' ? (flags.tool as UtilityToolId) : undefined,
         giveVehicle: typeof flags.vehicle === 'string' ? (flags.vehicle as VehicleArchetypeId) : undefined,
+        placePreview: typeof flags.place_preview === 'string' ? (flags.place_preview as ItemKind) : undefined,
       };
     }
     default:

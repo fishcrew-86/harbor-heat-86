@@ -16,6 +16,7 @@ import {
   type VehicleRig,
 } from './render/entityMeshes';
 import { GameHUD } from './render/hud';
+import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
@@ -162,6 +163,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onPayDebt: () => sim.payDebt(),
       onTakeStash: () => sim.hideoutTakeStash(),
       onTakeHidden: () => sim.hideoutTakeHidden(),
+      onStowHeldItem: () => sim.hideoutStowHeldItem(),
+      onPlaceFromInventory: (invId) => sim.hideoutStartPlacementFromInventory(invId),
       onEndDay: () => sim.hideoutEndDayAndPayRent(),
     },
     showDebug
@@ -172,6 +175,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
+  const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
   bindAudioUnlock();
 
@@ -264,7 +268,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (code === 'KeyV') hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyU') hud.toggleHideout();
+      if (code === 'KeyB') sim.hideoutTogglePlacementMode();
       if (code === 'Escape') {
+        sim.hideoutCancelPlacement();
         hud.togglePhone(false);
         hud.toggleHideout(false);
       }
@@ -501,6 +507,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     // Sync 3D Modular Hideout Racks inside Bay 1
     cityScene.updateRacks(snap.career.racks);
     cityScene.updateProps(sim.props.bodies);
+    placementPreviewMesh.update(sim.placementPreview);
 
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
 

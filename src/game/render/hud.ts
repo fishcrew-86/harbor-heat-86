@@ -29,7 +29,9 @@ export interface HudCallbacks {
   onEquipRamBumper: () => void;
   onPayDebt: () => void;
   onTakeStash: () => void;
-  onTakeHidden: () => void;
+  onTakeHidden: () => void;
+  onStowHeldItem: () => void;
+  onPlaceFromInventory: (invId: string) => void;
   onEndDay: () => void;
 }
 
@@ -493,7 +495,21 @@ export class GameHUD {
         ${nextEstate ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-estate">Upgrade -> ${nextEstate.name} ($${nextEstate.costClean.toLocaleString()}C)</button>` : ''}
         ${c.hideoutDirtyCash > 0 ? `<button class="sr-btn sr-btn-sm" id="sr-hq-stash">Take $${c.hideoutDirtyCash.toLocaleString()} Dirty Cash from the stash</button>` : ''}
         ${c.loanSharkDebt > 0 ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-debt">Pay Loan Shark Debt ($${c.loanSharkDebt.toLocaleString()}C)</button>` : ''}
-        <button class="sr-btn sr-btn-sm" id="sr-hq-day">SLEEP / PAY DAY ${c.day} RENT ($${c.dailyRent.toLocaleString()}C)</button>
+        <button class="sr-btn sr-btn-sm" id="sr-hq-stow">Stow Held Item -&gt; Placeable Inventory</button>
+        <button class="sr-btn sr-btn-sm" id="sr-hq-day">SLEEP / PAY DAY ${c.day} RENT ($${c.dailyRent.toLocaleString()}C)</button>
+      </div>
+      <div class="sr-hq-section">
+        <div class="sr-hq-title">PLACEABLE INVENTORY (${c.placeableInventory.length}) · [B] PLACEMENT MODE</div>
+        ${
+          c.placeableInventory.length === 0
+            ? '<div style="font-size:11px;opacity:.7;padding:4px 0">No unplaced items stored. Hold an item inside your Hideout and click Stow above, or press [B] to place from hands.</div>'
+            : `<div class="sr-action-row">${c.placeableInventory
+                .map((it) => {
+                  const lbl = ITEM_TEMPLATES[it.kind]?.shortLabel ?? it.kind;
+                  return `<button class="sr-btn sr-btn-sm" data-place-inv="${esc(it.id)}">Place ${esc(lbl)}</button>`;
+                })
+                .join('')}</div>`
+        }
       </div>
     `;
 
@@ -515,7 +531,14 @@ export class GameHUD {
     this.hideoutModal.querySelector('#sr-hq-estate')?.addEventListener('click', this.callbacks.onUpgradeEstate);
     this.hideoutModal.querySelector('#sr-hq-debt')?.addEventListener('click', this.callbacks.onPayDebt);
     this.hideoutModal.querySelector('#sr-hq-stash')?.addEventListener('click', this.callbacks.onTakeStash);
-    this.hideoutModal.querySelector('#sr-hq-hidden')?.addEventListener('click', this.callbacks.onTakeHidden);
+    this.hideoutModal.querySelector('#sr-hq-hidden')?.addEventListener('click', this.callbacks.onTakeHidden);
+    this.hideoutModal.querySelector('#sr-hq-stow')?.addEventListener('click', this.callbacks.onStowHeldItem);
+    this.hideoutModal.querySelectorAll('[data-place-inv]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.callbacks.onPlaceFromInventory(el.getAttribute('data-place-inv')!);
+        this.toggleHideout(false);
+      });
+    });
     this.hideoutModal.querySelector('#sr-hq-day')?.addEventListener('click', this.callbacks.onEndDay);
   }
 
@@ -759,7 +782,7 @@ export class GameHUD {
       const c = snap.career;
       const beltSig = Object.values(snap.localAgent.utilityBelt).join('');
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
-      const sig = `${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.racks.length}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${beltSig}|${raidSec}`;
+      const sig = `${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.racks.length}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
       if (sig !== this.lastModalSig) {
         this.lastModalSig = sig;
         if (this.hideoutOpen) this.renderHideoutModal(snap);
