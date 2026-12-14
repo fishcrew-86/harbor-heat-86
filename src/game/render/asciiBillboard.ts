@@ -10,7 +10,7 @@ import { eraGrade, glowsAtNight, neonMaterial } from './atmosphere';
  * `stackedlol/ascii-sharks` (MIT).
  */
 
-export type AsciiAnimalTheme = 'jellyfish' | 'koi' | 'crane' | 'dragonfly';
+export type AsciiAnimalTheme = 'jellyfish' | 'koi' | 'crane' | 'dragonfly' | 'butterfly';
 
 export interface AsciiBillboardSpec {
   buildingId: string;
@@ -79,6 +79,14 @@ const THEME_PALETTES: Record<AsciiAnimalTheme, ThemePalette> = {
     subCss: '#67e8f9',
     trailRgb: [52, 211, 153],
   },
+  butterfly: {
+    bg: '#04081a',
+    grid: 'rgba(56, 189, 248, 0.09)',
+    accentHex: 0x2563eb,
+    accentCss: '#60a5fa',
+    subCss: '#c084fc',
+    trailRgb: [56, 189, 248],
+  },
 };
 
 export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
@@ -139,6 +147,17 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
     mount: 'roof_west',
     width: 16,
     height: 8,
+  },
+  {
+    buildingId: 'bldg_auto_tower',
+    theme: 'butterfly',
+    headline: 'BLUE MORPHO · BOTANICAL DOME',
+    subline: 'EXOTIC MIGRATION · HARBOR CONSERVATORY',
+    mount: 'facade_south',
+    width: 17.3,
+    height: 20.3, // aligns cleanly to window piers/spandrels (10.5m..31.5m), covering cols 3-8 & rows 3-8
+    centerY: 21.0,
+    offsetX: 0.48,
   },
 ];
 
@@ -405,6 +424,38 @@ class AsciiBillboardAnimator {
           return isDarkEdge
             ? { r: 56, g: 74, b: 108, shade: 0.75 }
             : { r: 238, g: 248, b: 255, shade: 0.35 + (1 - Math.abs(v)) * 0.45 };
+        }
+        return null;
+      });
+      return;
+    }
+
+    if (theme === 'butterfly') {
+      // Blue Morpho butterflies on migration: flutter bursts, zigzag, and flat-wing glides
+      const glide = Math.sin(t * 0.9 * m.speed + m.phase) > 0.45;
+      const flutter = glide ? 0.88 : 0.25 + 0.75 * Math.abs(Math.sin(t * 7.5 * m.speed + m.phase));
+      cx = ((m.x + t * 2.1 * m.speed) % (cols + 12) + (cols + 12)) % (cols + 12) - 6;
+      cy = ((m.y - t * 0.55 * m.speed + Math.sin(t * 2.4 * m.speed + m.phase) * 2.0) % (rows + 8) + (rows + 8)) % (rows + 8) - 4;
+      heading = -0.22 + Math.cos(t * 2.4 * m.speed + m.phase) * 0.35;
+      const shimmer = 0.72 + 0.28 * Math.sin(t * 9 + m.phase);
+      this.depositTrail(cx - span * 0.42, cy, 0.34 * fade);
+      this.drawSupersampled(g, cx, cy, heading, span * 0.92, fade, m, (u, v) => {
+        // Dark slender body + antennae
+        if (u > -0.35 && u < 0.38 && Math.abs(v) < 0.07) {
+          return { r: 28, g: 38, b: 68, shade: 0.85 };
+        }
+        const av = Math.abs(v) / Math.max(0.22, flutter);
+        // Forewing (upper lobe) & Hindwing (lower rounded lobe)
+        const fore = Math.pow((u - 0.16) / 0.38, 2) + Math.pow((av - 0.38) / 0.42, 2);
+        const hind = Math.pow((u + 0.22) / 0.34, 2) + Math.pow((av - 0.28) / 0.34, 2);
+        const d = Math.min(fore, hind);
+        if (d <= 1.0 && av > 0.05) {
+          // Dark velvet outer wing rim with iridescent electric blue morpho interior
+          if (d > 0.72) {
+            const spot = Math.sin(u * 22 + av * 18) > 0.65;
+            return spot ? { r: 230, g: 245, b: 255, shade: 0.9 } : { r: 18, g: 26, b: 56, shade: 0.8 };
+          }
+          return { r: 38 + 42 * shimmer, g: 165 + 75 * shimmer, b: 255, shade: 0.35 + (1 - d) * 0.55 };
         }
         return null;
       });
