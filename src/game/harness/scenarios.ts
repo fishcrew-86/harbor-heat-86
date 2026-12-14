@@ -1364,6 +1364,97 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'spatial coverage (#111): validator catches bad crossings, jump landings, and overlapping hideout bays',
+    run: () => {
+      const base = HARBOR_CITY;
+      expect(validateCitySpatialInvariants(base).passed, 'Harbor City should pass all #111 spatial coverage checks');
+      // 1. Road over open water should fail ROAD_OVER_WATER
+      const offshoreX = base.worldHalfX - 100;
+      const offshoreZ = base.canalMinZ;
+      const wetRoad = {
+        ...base,
+        roads: [...base.roads, { id: 'bad_wet_road', name: 'Bad Wet Road', x: offshoreX, z: offshoreZ, width: 40, depth: 10, orientation: 'ew' as const }],
+      };
+      expect(validateCitySpatialInvariants(wetRoad).issues.some((i) => i.code === 'ROAD_OVER_WATER'), 'expected ROAD_OVER_WATER for submerged road');
+      // 2. Stunt ramp aimed into open water with no dry landing should fail RAMP_NO_SAFE_LANDING
+      const badRamp = {
+        ...base,
+        ramps: [
+          ...base.ramps,
+          { id: 'bad_water_ramp', name: 'Bad Water Ramp', category: 'stunt' as const, x: offshoreX - 20, z: offshoreZ, baseY: 0, topY: 3, width: 5, length: 8, dirX: 1, dirZ: 0, approachClearance: 4, launchImpulse: 1, color: 0x888888, stripeColor: 0xff0000, solidBase: true },
+        ],
+      };
+      expect(validateCitySpatialInvariants(badRamp).issues.some((i) => i.code === 'RAMP_NO_SAFE_LANDING'), 'expected RAMP_NO_SAFE_LANDING for ramp into open water');
+      // 3. Overlapping starter hideout bays should fail HIDEOUT_BAY_OVERLAP
+      const dupBay = {
+        ...base,
+        placements: { ...base.placements, starter_bay_2_entry: base.placements.starter_bay_1_entry },
+      };
+      expect(validateCitySpatialInvariants(dupBay).issues.some((i) => i.code === 'HIDEOUT_BAY_OVERLAP'), 'expected HIDEOUT_BAY_OVERLAP for duplicate starter bay entry');
+    },
+  },
+  {
+    name: 'save migration (#111): existing save loads on Harbor City with fronts, hideout, job, impound, hidden storage, and migrated waypoints',
+    run: () => {
+      const store = new Map<string, string>();
+      const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+      (globalThis as { localStorage?: Storage }).localStorage = {
+        get length() { return store.size; },
+        clear: () => store.clear(),
+        getItem: (k: string) => store.get(k) ?? null,
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        removeItem: (k: string) => { store.delete(k); },
+        setItem: (k: string, v: string) => { store.set(k, v); },
+      };
+      try {
+        const pickup = HARBOR_CITY.freightNodes.find((n) => n.id === 'freight_outskirts_yard')!;
+        const dropoff = HARBOR_CITY.freightNodes.find((n) => n.id === 'freight_dock_bay')!;
+        const legacySave = {
+          week: 2,
+          day: 3,
+          cleanCash: 12000,
+          bankCash: 25000,
+          dirtyCash: 4000,
+          hideoutDirtyCash: 18000,
+          realEstateTier: 2,
+          bayIndex: 2,
+          ownedFrontIds: ['front_laundromat', 'front_deleted_legacy'],
+          launderedTodayByFront: { front_laundromat: 3000, front_deleted_legacy: 1000 },
+          hiddenItems: [{ kind: 'cyber_stash', value: 18000 }, { kind: 'nonexistent_item', value: 0 }],
+          impoundedVehicleIds: ['spawn_player_sedan'],
+          activeFreightJob: {
+            id: 'job_legacy',
+            title: 'Legacy Freight',
+            pickupNodeId: pickup.id,
+            dropoffNodeId: dropoff.id,
+            rewardClean: 4800,
+            pickedUp: false,
+            palletItemId: null,
+          },
+          pinnedWaypoint: { label: `PICKUP: ${pickup.name}`, x: pickup.x - 120, z: pickup.z - 120 },
+        };
+        store.set('harbor_heat_save_v1:migrate-test', JSON.stringify(legacySave));
+        const sim = new GameSimulation('scenario-migrate', undefined, HARBOR_CITY, 'migrate-test');
+        expect(sim.career.ownedFrontIds.length === 1 && sim.career.ownedFrontIds[0] === 'front_laundromat', `expected valid owned fronts kept: ${sim.career.ownedFrontIds}`);
+        expect(sim.career.launderedTodayByFront.front_deleted_legacy === undefined, 'stale front laundering entry should be pruned');
+        expect(sim.career.realEstateTier === 2 && sim.career.hideoutDirtyCash === 18000, 'hideout tier and stashed dirty cash should survive migration');
+        expect(sim.career.hiddenItems.length === 1 && sim.career.hiddenItems[0].kind === 'cyber_stash', `hidden storage should keep valid items: ${JSON.stringify(sim.career.hiddenItems)}`);
+        expect(sim.career.activeFreightJob?.pickupNodeId === pickup.id, 'valid active freight job should survive migration');
+        expect(sim.career.impoundedVehicleIds.includes('spawn_player_sedan'), 'impounded vehicle id should survive migration');
+        expect(sim.vehicles.find((v) => v.id === 'spawn_player_sedan')?.impounded === true, 'impounded vehicle should be placed in the precinct impound lot');
+        expect(
+          sim.career.pinnedWaypoint !== null &&
+          Math.abs(sim.career.pinnedWaypoint.x - pickup.x) < 0.01 &&
+          Math.abs(sim.career.pinnedWaypoint.z - pickup.z) < 0.01,
+          `stale pickup waypoint should migrate to current map coordinates, got ${JSON.stringify(sim.career.pinnedWaypoint)}`
+        );
+      } finally {
+        if (prevStorage === undefined) delete (globalThis as { localStorage?: Storage }).localStorage;
+        else (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+      }
+    },
+  },
+  {
     name: 'boot: fresh career, spatial OK, starter kit',
     run: (h) => {
       expect(h.sim.spatialReport.passed, 'spatial validation failed at boot');
