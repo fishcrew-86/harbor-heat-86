@@ -22,6 +22,8 @@ export interface AsciiBillboardSpec {
   height: number;
   /** Center Y for facade mounts (ignored for roof mounts, which anchor onto `b.height`) */
   centerY?: number;
+  /** Optional horizontal offset along the facade (to align cleanly with building window piers) */
+  offsetX?: number;
 }
 
 export interface AsciiBillboardHandle {
@@ -86,9 +88,10 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
     headline: "CHROME ALLEY · SYNTH-TECH '86",
     subline: 'OPTICAL CYBERWARE & NEURAL RIGS',
     mount: 'facade_south',
-    width: 16,
-    height: 19, // spans 25% (9.5m) to 75% (28.5m) of bldg_lab_spire's 38m height
-    centerY: 19,
+    width: 17.6,
+    height: 23.4, // aligns cleanly to window piers/spandrels (7.25m..31.35m), covering cols 2-7 & rows 2-8 with zero half-covered windows
+    centerY: 19.3,
+    offsetX: -0.5,
   },
   {
     buildingId: 'bldg_front_pawn',
@@ -595,7 +598,7 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
           rig.add(bracket);
         }
       }
-      rig.position.set(b.x, b.baseY + (spec.centerY ?? b.height * 0.55), b.z + b.depth / 2 + 0.65);
+      rig.position.set(b.x + (spec.offsetX ?? 0), b.baseY + (spec.centerY ?? b.height * 0.55), b.z + b.depth / 2 + 0.65);
       rig.rotation.y = 0;
     } else {
       for (const sx of [-w * 0.36, w * 0.36]) {
