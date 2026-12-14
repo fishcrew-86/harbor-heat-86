@@ -101,6 +101,34 @@ _Avoid_: Power capacity, power grid
 A device placed beside **Money Printers** that raises their **Daily Max**.
 _Avoid_: Cooler rack, power splitter
 
+**Starter Bay**:
+A player's initial Tier 1 garage **Hideout** assigned at the start of play before purchasing an upgrade property.
+_Avoid_: Spawn garage, starter unit
+
+**For Sale Keypad**:
+The exterior sign and keypad on an unowned **Hideout** where a player visits in person to inspect its tier, **Power Limit**, and **Hidden Storage** before buying.
+_Avoid_: Real estate terminal, property menu
+
+**Hidden Safe**:
+The concealed compartment in a Tier 1 or Tier 2 **Hideout** that acts as **Hidden Storage**. Items stored inside are inactive and cannot run while hidden.
+_Avoid_: Stash box, lockbox
+
+**Hidden Room**:
+A walk-in concealed chamber behind an auto-closing secret door in a Tier 3 **Hideout**. Acts as **Hidden Storage** and allows live **Money Printers** and **Power Coolers** to run inside under the Hideout's shared **Power Limit**.
+_Avoid_: Secret vault, bunker room
+
+**Placeable Inventory**:
+A **Hideout**'s list of all items a player owns and has stored that are not currently placed in the world, from which they can pick an item to enter **Placement Mode**.
+_Avoid_: Furniture menu, stash list
+
+**Placement Mode**:
+The interactive mode inside a **Hideout** for positioning physical items with a ghost preview, rotation, cooler range ring, soft magnetic slot snapping, and a free-placement toggle.
+_Avoid_: Build mode, drop mode
+
+**Moving Box / Moving Crate**:
+Physical transport containers automatically packed with a player's gear when relocating to a new **Hideout** — **Moving Boxes** for small items and **Moving Crates** for larger equipment — staged for the player to haul to their new place.
+_Avoid_: Relocation bag, auto-transfer crate
+
 ## Map
 
 **Site**:

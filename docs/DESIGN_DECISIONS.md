@@ -267,3 +267,33 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Considered Options:**
   - Real gravity with the old ramps' launch boost, kept so cars still reached the old landing zones (rejected: low, flat arcs that blind review rated worse than the old jumps).
   - Real gravity where every ramp launches at its full angle (rejected after driving it: ordinary garage ramps threw cars into the air).
+
+---
+
+## ADR-022: Hideout Ownership, Moving Day, Item Placement & Hidden Rooms
+- **Status:** Proposed
+- **Decision:**
+  - **Single-Hideout Ownership & Permanent Reservation:** Each player owns **at most one Hideout at a time**. Purchasing a Hideout permanently reserves it for that player even while offline; other players cannot purchase another player's Hideout or another crew's Starter Bay.
+  - **Visit-to-Purchase:** Players browse and purchase an unowned Hideout by physically visiting its **For Sale Keypad** and pressing `[E]` to inspect tier, Power Limit, and Hidden Storage specs (For Sale properties are pinned on the GPS/map). Remote purchase via `[U]` is not allowed.
+  - **Full Sticker Price & "Moving Day" Logistics:** Buying a new Hideout costs its full sticker price (no trade-in discount). **No items are lost or force-refunded:** everything from the previous Hideout (placed items and Hidden Storage contents) is automatically packed into physical **Moving Boxes** (small items) and **Moving Crates** (larger equipment like Money Printers and Power Coolers) for the player to load into a vehicle and haul to the new Hideout.
+  - **Placeable Inventory & Placement Mode:**
+    - Each Hideout exposes a **Placeable Inventory** listing all items the player owns and has stored that are not currently placed.
+    - Selecting an item (or holding a placeable item inside the Hideout) enters **Placement Mode** with a green/red ghost preview, `[R]` 45°/90° rotation, and a 3 m Power Cooler range ring.
+    - Placement uses **soft magnetic snapping** to clean floor/wall slots, with a toggle key for free placement anywhere inside the Hideout.
+  - **Hidden Storage vs. Live Equipment (resolves ADR-019 open question):**
+    - **Tier 1 & Tier 2 Hidden Safes** are inactive storage only — printers and coolers cannot run inside a safe.
+    - **Tier 3 Hidden Rooms** are walk-in concealed chambers where players can place and run live Money Printers and Power Coolers.
+    - **Secret Door & Raids:** A Tier 3 Hidden Room's secret door opens with `[E]` and **auto-closes after 10 seconds**, keeping everything inside permanently raid-proof.
+    - **Shared Power Limit:** Live equipment inside a Tier 3 Hidden Room shares the Hideout's single Power Limit (4 / 8 / 14 by tier, per ADR-019) — anything that physically fits draws from the same Hideout power budget.
+  - **Visiting Friends' Hideouts:** Hideout interactions (placing, picking up, collecting, opening Hidden Storage) are **owner-only by default**. Friends can visit and walk inside, but cannot move or take the owner's gear (an optional co-op permission toggle may be added later).
+- **Rationale:**
+  - Physically visiting For Sale properties and hauling Moving Boxes/Crates on "Moving Day" ties Hideout upgrades directly into Harbor Heat '86's driving, hauling, and neighborhood-exploration loops ("Play Your Way") without punishing players with lost or force-refunded gear.
+  - Combining a Placeable Inventory with soft-snapping Placement Mode makes decorating and optimizing printer/cooler layouts clean and readable without locking players into rigid fixed slots.
+  - Differentiating Tier 1–2 Safes (inactive raid-proof stash) from Tier 3 Hidden Rooms (live raid-proof operations sharing the Hideout Power Limit) gives Tier 3 real gameplay identity while preserving ADR-019's power-budget ceiling.
+- **Considered Options:**
+  - 50% trade-in credit and auto-teleporting all placed gear to the new Hideout (rejected: skips the physical hauling loop and makes moving feel menu-driven).
+  - Force-refunding un-hauled leftovers at 50–100% (rejected: players shouldn't lose or liquidate equipment just for moving).
+  - Releasing a player's Hideout when they go offline (rejected: friends in a <8-player persistent town expect their Hideout to stay theirs).
+  - Exposing the Tier 3 Hidden Room to raids if the secret door is left open (rejected: auto-closing after 10 seconds avoids frustrating accidental losses while keeping the physical secret door).
+  - Separate or bonus power circuit for the Tier 3 Hidden Room (rejected: a single shared Hideout Power Limit keeps Tier 3 balanced with ADR-019).
+
