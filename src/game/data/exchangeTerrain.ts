@@ -13,6 +13,7 @@ const WATER_BED = -8;
 const CELL = 4;
 
 function height(x: number, z: number, canalMinZ: number, canalMaxZ: number): number {
+  if (x >= MAINLAND.maxX && x <= ISLANDS[0].x && Math.abs(z - ISLANDS[0].z) <= 8) return 0;
   const island = ISLANDS.find((area) => Math.abs(x - area.x) <= area.halfX && Math.abs(z - area.z) <= area.halfZ);
   if (island) {
     const u = Math.abs(x - island.x) / island.halfX;
@@ -33,7 +34,6 @@ function height(x: number, z: number, canalMinZ: number, canalMaxZ: number): num
     const bank = Math.min(1, Math.max(0, (pool - 0.55) / 0.45));
     return -2.8 + (highGround + 2.8) * bank;
   }
-  if (x >= MAINLAND.maxX && x <= ISLANDS[0].x && Math.abs(z - ISLANDS[0].z) <= 8) return 0;
   return WATER_BED;
 }
 

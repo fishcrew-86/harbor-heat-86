@@ -43,6 +43,7 @@ import {
   FRONT_REFUSES_AT_HEAT,
   launderAtFront,
   loadCareerFromStorage,
+  migrateCareerForCity,
   payClean,
   payLoanSharkDebt,
   saveCareerToStorage,
@@ -212,6 +213,7 @@ export class GameSimulation {
     );
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
+    migrateCareerForCity(this.career, this.city);
     this.resetWorld();
   }
 
@@ -252,6 +254,7 @@ export class GameSimulation {
     this.triggeredSecrets.clear();
     this.activeHeist = null;
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
+    migrateCareerForCity(this.career, this.city);
     if (this.starterBayIndex && this.career.pinnedWaypoint?.label === 'Your Hideout') {
       const { x, z } = resolveCityPlacementVec3(this.city, 'hideout');
       this.career.pinnedWaypoint = { label: 'Your Hideout', x, z };
