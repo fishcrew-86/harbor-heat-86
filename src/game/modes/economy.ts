@@ -1,5 +1,6 @@
 import { ITEM_TEMPLATES, RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
+import { findPlacement } from '../data/sites';
 import type { CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
 
 const STORAGE_KEY = 'harbor_heat_save_v1';
@@ -74,6 +75,73 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
     };
   } catch {
     return createInitialCareerState(bayIndex);
+  }
+}
+
+/**
+ * Migrates a loaded career save onto the active map (#111): preserves owned fronts, hideout bay/tier,
+ * active jobs, impounded vehicles (#82), hidden storage (#45), and re-resolves pinned waypoints whose
+ * target moved on the new map.
+ */
+export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig): void {
+  // 1. Hideout bay & real-estate power capacity (preserve bays 1..N that exist on this city)
+  const bay = Math.max(1, Math.round(state.bayIndex || 1));
+  const hasBay = Boolean(city.placements[`starter_bay_${bay}_entry`] ?? city.placements[`starter_bay_${bay}`]);
+  state.bayIndex = hasBay || bay <= 8 ? bay : 1;
+  const tierSpec = REAL_ESTATE_TIERS[state.realEstateTier] ?? REAL_ESTATE_TIERS[1];
+  state.powerCapacity = tierSpec.powerCap;
+
+  // 2. Owned fronts & daily laundering counters
+  const validFrontIds = new Set(city.frontBusinesses.map((f) => f.id));
+  state.ownedFrontIds = Array.from(new Set(state.ownedFrontIds.filter((id) => validFrontIds.has(id))));
+  for (const id of Object.keys(state.launderedTodayByFront)) {
+    if (!validFrontIds.has(id)) delete state.launderedTodayByFront[id];
+  }
+
+  // 3. Hidden storage (#45): drop any unknown item kinds, keep valid stashed items
+  state.hiddenItems = (state.hiddenItems ?? []).filter((entry) => Boolean(entry && ITEM_TEMPLATES[entry.kind]));
+
+  // 4. Impounded vehicles (#82): deduplicate valid vehicle IDs
+  state.impoundedVehicleIds = Array.from(new Set((state.impoundedVehicleIds ?? []).filter((id) => typeof id === 'string' && id.length > 0)));
+
+  // 5. Active freight job: verify pickup and dropoff nodes exist on this map
+  if (state.activeFreightJob) {
+    const pickup = city.freightNodes.find((n) => n.id === state.activeFreightJob!.pickupNodeId);
+    const dropoff = city.freightNodes.find((n) => n.id === state.activeFreightJob!.dropoffNodeId);
+    if (!pickup || !dropoff) {
+      state.activeFreightJob = null;
+    }
+  }
+
+  // 6. Pinned waypoint: re-resolve known labels to their coordinates on this map
+  if (state.pinnedWaypoint) {
+    const wp = state.pinnedWaypoint;
+    if (wp.label === 'Your Hideout') {
+      const bayFeature = `starter_bay_${state.bayIndex}`;
+      const placement = city.placements[bayFeature] ?? city.placements.hideout;
+      const resolved = placement ? findPlacement(city.sites, placement) : null;
+      if (resolved) state.pinnedWaypoint = { label: wp.label, x: resolved.node.x, z: resolved.node.z };
+    } else if (wp.label.startsWith('PICKUP: ') || wp.label.startsWith('DELIVER: ') || wp.label.startsWith('TAXI DROP: ')) {
+      const name = wp.label.replace(/^(PICKUP|DELIVER|TAXI DROP):\s*/, '');
+      const node =
+        city.freightNodes.find((n) => n.name === name) ??
+        (state.activeFreightJob
+          ? city.freightNodes.find((n) => n.id === (wp.label.startsWith('PICKUP:') ? state.activeFreightJob!.pickupNodeId : state.activeFreightJob!.dropoffNodeId))
+          : undefined);
+      if (node) state.pinnedWaypoint = { label: wp.label, x: node.x, z: node.z };
+    } else {
+      const named =
+        city.freightNodes.find((n) => n.name === wp.label) ??
+        city.frontBusinesses.find((f) => f.name === wp.label) ??
+        city.heistNodes.find((h) => h.name === wp.label);
+      if (named) state.pinnedWaypoint = { label: wp.label, x: named.x, z: named.z };
+    }
+    if (
+      state.pinnedWaypoint &&
+      (Math.abs(state.pinnedWaypoint.x) > city.worldHalfX || Math.abs(state.pinnedWaypoint.z) > city.worldHalfZ)
+    ) {
+      state.pinnedWaypoint = null;
+    }
   }
 }
 
