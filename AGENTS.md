@@ -59,6 +59,10 @@
    - **Cover the angles:** for 3D work use approach/chase, side profile, low ground-contact and elevated overview; for motion use a recording, not stills; check day and night when lighting is involved.
    - **Cap the loop at 5 rounds.** If it hasn't passed by then, ship the improvement that *did* pass (or ask the human), and file the remaining gap as a follow-up issue rather than holding the PR.
    - **Record it in the PR:** a short table of each question, the reviewer's pick, confidence and round count.
+8. **In-Game Screenshots Required on Every Visual PR:**
+   - Any PR that adds or changes anything visible in-game (models, buildings, interiors, map/terrain, lighting, HUD/UI, effects, camera framing) **must attach in-game screenshots** in the PR description (captured via `npm run look` or the real browser).
+   - For changes to existing visuals or areas, include **before and after** shots from matching angles (plus day and night when lighting is involved). For new additions, include enough angles to judge the result clearly.
+   - Do **not** commit screenshot files into the repo (`agent-captures/` is gitignored) and never paste local machine paths (Rule 4) — attach or link uploaded images directly in the PR body.
 
 ---
 
