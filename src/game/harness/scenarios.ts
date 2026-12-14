@@ -17,7 +17,7 @@ import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
-import { getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { getHideoutKeypadWorldPos, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { giveItemToAgent } from '../sim/itemSystem';
 import { stepAgentOnFoot } from '../sim/agentPhysics';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -2770,20 +2770,33 @@ const scenarios: Scenario[] = [
       const shed = h.sim.city.buildings.find((b) => b.id === 'salvage_shed_unit_1');
       expect(shed?.interior?.role === 'hideout', 'Tier 3 salvage_shed_unit_1 hideout missing');
       h.press('enter_exit'); // step out on foot
-      h.cheatCash(1000, 0);
+      // Away from the doorway keypad inside an unowned hideout, [E] must NOT accidentally buy it
+      h.cheatCash(50000, 0);
       h.cheatTeleport(shed!.x, shed!.z, 0);
       h.wait(0.1);
       expect(h.observe().player.inside === shed!.id, `expected inside ${shed!.id}, got ${h.observe().player.inside}`);
+      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'pressing [E] away from doorway keypad must not buy hideout');
+
+      // Step to the doorway For Sale Keypad: 1st [E] inspects & asks to confirm; 2nd [E] buys
+      const keypadPos = getHideoutKeypadWorldPos(shed!);
+      h.cheatCash(1000, 0);
+      h.cheatTeleport(keypadPos.x, keypadPos.z, 0);
+      h.wait(0.1);
       const buyPrompt = h.observe().prompt ?? '';
       expect(
-        buyPrompt.includes('Purchase') && buyPrompt.includes('Tier 3') && buyPrompt.includes('Secret Hidden Room'),
-        `expected Tier 3 purchase prompt, got "${buyPrompt}"`
+        buyPrompt.includes('For Sale Keypad') && buyPrompt.includes('Tier 3') && buyPrompt.includes('Secret Hidden Room'),
+        `expected Tier 3 For Sale Keypad prompt, got "${buyPrompt}"`
       );
-      // Not enough Clean Cash yet -> purchase refused
+      // 1st [E] inspects & arms 2-step confirmation (does not purchase yet)
+      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), '1st [E] should only arm confirmation');
+      // 2nd [E] without enough Clean Cash -> purchase refused
       h.press('interact');
       expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'should not own hideout without funds');
-      // Pay Clean Cash -> purchase succeeds, replaces previous hideout (single-hideout rule), unlocks Tier 3
+      // Pay Clean Cash -> 1st [E] arms confirm, 2nd [E] completes purchase (single-hideout rule), unlocks Tier 3
       h.cheatCash(50000, 0);
+      h.press('interact');
       h.press('interact');
       expect(
         h.sim.career.ownedHideoutIds.length === 1 && h.sim.career.ownedHideoutIds[0] === shed!.id,
@@ -2795,7 +2808,8 @@ const scenarios: Scenario[] = [
       // Cannot purchase another player's starter bay or a hideout claimed by a remote peer
       const otherBay = h.sim.city.buildings.find((b) => b.garageBayNumber === 2);
       expect(otherBay, 'Bay 2 missing');
-      h.cheatTeleport(otherBay!.x, otherBay!.z, 0);
+      const otherBayKp = getHideoutKeypadWorldPos(otherBay!);
+      h.cheatTeleport(otherBayKp.x, otherBayKp.z, 0);
       h.wait(0.1);
       expect(h.observe().prompt?.includes('Owned by'), `expected other crew bay prompt, got "${h.observe().prompt}"`);
       h.press('interact');
@@ -2818,7 +2832,8 @@ const scenarios: Scenario[] = [
         heat: 0,
         ts: Date.now(),
       });
-      h.cheatTeleport(peerHideout.x, peerHideout.z, 0);
+      const peerKp = getHideoutKeypadWorldPos(peerHideout);
+      h.cheatTeleport(peerKp.x, peerKp.z, 0);
       h.wait(0.1);
       expect(h.observe().prompt?.includes('Owned by Alex'), `expected peer-owned prompt, got "${h.observe().prompt}"`);
       h.press('interact');
