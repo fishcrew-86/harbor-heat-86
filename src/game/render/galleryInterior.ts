@@ -162,7 +162,8 @@ export function dressArtGallery(group: THREE.Group): void {
   box(granite, 34.4, 0.6, 0.3, 0, 0.3, -8.12);
   box(warmGlow, 33, 0.14, 0.08, 0, 7.75, -8.1);
   box(glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0xf3efe6), emissive: 0xfff6e8, roughness: 0.85 }), 'emissiveIntensity', 0.28, 0.04), 34, 4.0, 0.01, 0, 5.8, -8.012);
-  for (const [w, d, x, z] of [[34.6, 0.6, 0, -8.2], [34.6, 0.6, 0, 8.2], [0.6, 16.6, -17.2, 0], [0.6, 16.6, 17.2, 0]] as const) box(stone, w, 0.45, d, x, 8.3, z);
+  // roof cornice all round, split at the west fire-escape gate (z = -7.82..-4.98) so the threshold sits flush (#191)
+  for (const [w, d, x, z] of [[34.6, 0.6, 0, -8.2], [34.6, 0.6, 0, 8.2], [0.6, 13.28, -17.2, 1.66], [0.6, 0.48, -17.2, -8.06], [0.6, 16.6, 17.2, 0]] as const) box(stone, w, 0.45, d, x, 8.3, z);
   // a frieze under the cornice, proud of the wall, so the roof slab's edge doesn't fight the facade (#161)
   for (const [w, d, x, z] of [[34.12, 0.06, 0, -8.03], [34.12, 0.06, 0, 8.03], [0.06, 16.12, -17.03, 0], [0.06, 16.12, 17.03, 0]] as const) box(stone, w, 0.42, d, x, 7.82, z);
 
@@ -213,18 +214,37 @@ export function dressArtGallery(group: THREE.Group): void {
     brace.rotation.z = -0.65;
   }
   for (let x = -21.6; x <= -17.4; x += 1.4) box(steel, 0.08, 1.1, 0.08, x, 8.55, -6.08);
-  box(steel, 4.6, 0.08, 0.08, -19.6, 9.08, -6.08);
-  box(steel, 4.6, 0.06, 0.06, -19.6, 8.6, -6.08);
-  // both railings stand on a curb with the roof parapet's coping, so the walk reads as the roof carried out
-  box(stone, 4.9, 0.2, 0.3, -19.45, 8.1, -6.15);
-  box(stone, 8, 0.2, 0.3, -21, 8.1, -8.45);
-  for (const z of [-7.82, -4.98]) box(steel, 0.22, 2.6, 0.22, -16.85, 9.3, z);
+  box(steel, 0.08, 1.1, 0.08, -16.85, 8.55, -6.08);
+  box(steel, 5.15, 0.08, 0.08, -19.42, 9.08, -6.08);
+  box(steel, 5.15, 0.06, 0.06, -19.42, 8.6, -6.08);
+  // return rail closing the stair-side railing straight into the south gate post / parapet
+  box(steel, 0.08, 0.08, 1.18, -16.85, 9.08, -5.53);
+  box(steel, 0.06, 0.06, 1.18, -16.85, 8.6, -5.53);
+  // both railings stand on a curb with the roof parapet's coping, carried cleanly into the roof parapet
+  box(stone, 5.3, 0.22, 0.32, -19.35, 8.11, -6.15);
+  box(stone, 0.34, 0.22, 1.5, -16.85, 8.11, -5.55); // south return curb into parapet_west
+  box(stone, 8.3, 0.22, 0.32, -20.85, 8.11, -8.45);
+  box(stone, 0.34, 0.22, 0.9, -16.85, 8.11, -8.15); // north return curb into parapet_north
+  // steel gate frame bolted to the roof with baseplates and a threshold plate bridging the parapet step
+  for (const z of [-7.82, -4.98]) {
+    box(steel, 0.22, 2.6, 0.22, -16.85, 9.3, z);
+    box(steel, 0.38, 0.06, 0.38, -16.85, 8.03, z);
+  }
   box(steel, 0.26, 0.3, 3.06, -16.85, 10.75, -6.4);
+  box(steel, 0.64, 0.08, 2.68, -16.92, 8.06, -6.4); // steel threshold sill across the parapet join
   placard('ROOF', 'FIRE ESCAPE', 2.2, -17.05, 10.75, -6.4, -Math.PI / 2);
-  box(steel, 2.6, 1.0, 0.06, -15.5, 8.55, -4.9); // the parapet gate, swung open against the roof
+  // framed security gate leaf swung open against the roof, hinged directly onto the south gate post
+  for (const y of [8.14, 9.14]) box(steel, 2.45, 0.08, 0.08, -15.58, y, -4.98); // top & bottom rails
+  for (const x of [-16.72, -14.38]) box(steel, 0.08, 1.06, 0.08, x, 8.64, -4.98); // hinge & latch stiles
+  for (let x = -16.38; x <= -14.72; x += 0.33) box(steel, 0.04, 0.94, 0.04, x, 8.64, -4.98); // pickets
+  box(steel, 2.42, 0.26, 0.05, -15.58, 8.27, -4.98); // bottom kick-plate
+  for (const y of [8.32, 8.96]) box(steel, 0.14, 0.12, 0.14, -16.76, y, -4.98); // barrel hinges on post
   // the walk's edges are steel channels; its deck is roofing, so it reads as the roof carried out to the stair
   for (const z of [-8.65, -5.95]) box(steel, 8.1, 0.24, 0.1, -21, 7.89, z);
-  box(steel, 0.08, 0.08, 1.3, -16.85, 9.08, -8.1);
+  // north return post and rails tying the north walk railing cleanly into the north gate post
+  box(steel, 0.08, 1.1, 0.08, -16.85, 8.55, -8.5);
+  box(steel, 0.08, 0.08, 0.76, -16.85, 9.08, -8.16);
+  box(steel, 0.06, 0.06, 0.76, -16.85, 8.6, -8.16);
   placard('FIRE ESCAPE', 'ROOF ACCESS', 2.8, -17.14, 2.4, -3.5, -Math.PI / 2);
 
   /* ---------------- outside: the east yard (service door, van bay) ---------------- */
