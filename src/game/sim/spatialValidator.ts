@@ -218,6 +218,28 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
       if (Math.abs(exitSurf.y - r.topY) > TOLERANCE) {
         issues.push({ severity: 'error', code: 'RAMP_EXIT_MISMATCH', entityId: r.id, message: `Ramp ${r.id} topY=${r.topY} != exit y=${exitSurf.y}` });
       }
+    } else {
+      // Stunt ramps must have a dry, collider-free recovery landing zone ahead of the lip
+      const minDist = r.category === 'canal_stunt' ? 18 : 4;
+      const maxDist = r.category === 'canal_stunt' ? 56 : 28;
+      let hasSafeLanding = false;
+      for (let d = minDist; d <= maxDist; d += 2) {
+        const lx = r.x + r.dirX * (r.length * 0.5 + d);
+        const lz = r.z + r.dirZ * (r.length * 0.5 + d);
+        const landing = querySupportSurface(city, lx, lz, r.topY + 1);
+        if (landing.isWater) continue;
+        const blocked = colliders.some(
+          (box) => landing.y + 1.8 > box.minY && landing.y + 0.4 < box.maxY &&
+            lx >= box.minX - 1.0 && lx <= box.maxX + 1.0 && lz >= box.minZ - 1.0 && lz <= box.maxZ + 1.0
+        );
+        if (!blocked) {
+          hasSafeLanding = true;
+          break;
+        }
+      }
+      if (!hasSafeLanding) {
+        issues.push({ severity: 'error', code: 'RAMP_NO_SAFE_LANDING', entityId: r.id, message: `Stunt ramp ${r.id} has no dry, unobstructed landing recovery zone` });
+      }
     }
     const probeDist = Math.min(r.approachClearance, 7.0);
     for (let d = 2.0; d <= probeDist; d += 2.5) {
@@ -256,6 +278,48 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
       if (Math.abs(br.topY) > TOLERANCE) {
         issues.push({ severity: 'error', code: 'EXIT_BRIDGE_ELEVATION', entityId: br.id, message: `Exit bridge ${br.id} topY=${br.topY} != 0` });
       }
+      // Verify north and south approaches land on dry, level ground
+      for (const zProbe of [minZ - 0.5, maxZ + 0.5]) {
+        const surf = querySupportSurface(city, br.x, zProbe, br.topY + 0.25);
+        if (surf.isWater || Math.abs(surf.y - br.topY) > 0.25) {
+          issues.push({ severity: 'error', code: 'EXIT_BRIDGE_APPROACH_INVALID', entityId: br.id, message: `Exit bridge ${br.id} approach at z=${zProbe.toFixed(1)} lacks dry level ground` });
+        }
+      }
+    }
+  }
+
+  // 5b. Road crossings: every road centerline stays on dry support (never submerged in water)
+  for (const r of city.roads) {
+    const alongNS = r.orientation === 'ns';
+    const halfLen = (alongNS ? r.depth : r.width) * 0.5;
+    for (let s = -halfLen + 1; s <= halfLen - 1; s += 4) {
+      const rx = r.x + (alongNS ? 0 : s);
+      const rz = r.z + (alongNS ? s : 0);
+      const surf = querySupportSurface(city, rx, rz, 2);
+      if (surf.isWater) {
+        issues.push({ severity: 'error', code: 'ROAD_OVER_WATER', entityId: r.id, message: `Road ${r.id} has submerged water gap at (${rx.toFixed(1)}, ${rz.toFixed(1)})` });
+        break;
+      }
+    }
+  }
+
+  // 5c. Neighbouring starter hideout bays: grounded on dry surface and non-overlapping between distinct bays
+  const starterBays: Array<{ id: string; x: number; z: number }> = [];
+  for (const [feature, placement] of Object.entries(city.placements)) {
+    if (!feature.startsWith('starter_bay_')) continue;
+    const resolved = findPlacement(city.sites, placement);
+    if (!resolved) continue;
+    const surf = querySupportSurface(city, resolved.node.x, resolved.node.z, resolved.node.baseY + 0.25);
+    if (surf.isWater || Math.abs(surf.y - resolved.node.baseY) > 0.25) {
+      issues.push({ severity: 'error', code: 'HIDEOUT_BAY_INVALID', entityId: feature, message: `Hideout bay ${feature} is not on dry level ground` });
+    }
+    if (/^starter_bay_\d+_entry$/.test(feature)) {
+      for (const prev of starterBays) {
+        if (Math.hypot(resolved.node.x - prev.x, resolved.node.z - prev.z) < 4.5) {
+          issues.push({ severity: 'error', code: 'HIDEOUT_BAY_OVERLAP', entityId: feature, message: `Hideout bay ${feature} overlaps ${prev.id}` });
+        }
+      }
+      starterBays.push({ id: feature, x: resolved.node.x, z: resolved.node.z });
     }
   }
 

@@ -4,13 +4,14 @@ import { dressArtGallery } from './galleryInterior';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
+import { dressPrison } from './prisonInterior';
 import { streetLayout } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { buildAsciiBillboards } from './asciiBillboard';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, neonMaterial, eraGrade } from './atmosphere';
+import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, HideoutRackState, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -291,7 +292,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
 
   // Role-specific interior landmarks
   if (intr.role === 'quick_stop') {
-    // The storefront (canopy, sign, windows) is built facing local +z, then turned to face the shop's door side.
+    // The storefront (canopy, fascia sign, projecting blade sign, framed glass windows) faces local +z.
     const storefront = new THREE.Group();
     storefront.rotation.y = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[intr.doorSide];
     group.add(storefront);
@@ -299,32 +300,157 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     const faceW = alongZ ? b.width : b.depth; // width of the shop front
     const frontHalf = alongZ ? hd : hw; // centre to the front (and back) wall
     const sideHalf = alongZ ? hw : hd; // centre to each side wall
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(faceW - 1.2, 0.25, 2), flatMat(b.accentColor ?? b.color, 0.72));
+    const accent = b.accentColor ?? b.color;
+    const accentHex = `#${accent.toString(16).padStart(6, '0')}`;
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(faceW - 1.0, 0.25, 2.0), flatMat(accent, 0.72));
     canopy.position.set(0, intr.doorHeight + 0.46, frontHalf + 0.85);
     canopy.castShadow = true;
     storefront.add(canopy);
-    const signWidth = Math.min(7.2, faceW - 2);
-    const paintedTexture = b.paintedShopSign ? createSignTexture(b.name.toUpperCase(), undefined, '#39312a', 54) : null;
-    const sign = paintedTexture
-      // lit from inside: the colour lifts above 1 so the painted sign glows at night like its neighbours' neon
-      ? new THREE.Mesh(new THREE.PlaneGeometry(signWidth, signWidth / 4), new THREE.MeshBasicMaterial({ map: paintedTexture, color: new THREE.Color(1.4, 1.4, 1.4) }))
-      : createNeonSign(b.name, b.accentColor ?? b.color, signWidth);
-    sign.position.set(0, canopy.position.y + 0.15 + signWidth / 8, frontHalf + 0.15);
-    storefront.add(sign);
+
+    // High-contrast fascia sign (dark backing + bright text so it never washes out at night)
+    const signWidth = Math.min(8.4, faceW - 1.2);
+    const signHeight = Math.min(2.1, signWidth / 4);
+    const signY = canopy.position.y + 0.16 + signHeight / 2;
+    const paintedTexture = b.paintedShopSign ? createSignTexture(b.name.toUpperCase(), undefined, '#141821', 58) : null;
+    if (paintedTexture) {
+      const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(signWidth + 0.2, signHeight + 0.2, 0.22), flatMat(0x1f242d, 0.6, 0.35));
+      boxMesh.position.set(0, signY, frontHalf + 0.12);
+      const face = new THREE.Mesh(
+        new THREE.PlaneGeometry(signWidth, signHeight),
+        new THREE.MeshBasicMaterial({ map: paintedTexture, color: new THREE.Color(1.2, 1.2, 1.2) })
+      );
+      face.position.set(0, signY, frontHalf + 0.24);
+      const trimMat = glowsAtNight(new THREE.MeshStandardMaterial({ color: accent, emissive: accent, roughness: 0.35 }), 'emissiveIntensity', 0.35, 1.9);
+      for (const dy of [-signHeight / 2 - 0.11, signHeight / 2 + 0.11]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(signWidth + 0.24, 0.06, 0.26), trimMat);
+        bar.position.set(0, signY + dy, frontHalf + 0.13);
+        storefront.add(bar);
+      }
+      storefront.add(boxMesh, face);
+    } else {
+      const sign = createNeonSign(b.name, accent, signWidth);
+      sign.position.set(0, signY, frontHalf + 0.15);
+      storefront.add(sign);
+    }
+
+    // Double-sided projecting blade sign perpendicular to the street so the shop reads from 50 m down the road (#189)
+    const bladeTex = (() => {
+      if (typeof document === 'undefined') return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#12161f';
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(10, 10, 492, 236);
+      ctx.fillStyle = '#fff9eb';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const words = b.name.toUpperCase().split(/\s+/);
+      if (words.length >= 2) {
+        const mid = Math.ceil(words.length / 2);
+        const line1 = words.slice(0, mid).join(' ');
+        const line2 = words.slice(mid).join(' ');
+        ctx.font = 'bold 66px monospace';
+        ctx.fillText(line1, 256, 92, 452);
+        ctx.fillText(line2, 256, 170, 452);
+      } else {
+        ctx.font = 'bold 74px monospace';
+        ctx.fillText(b.name.toUpperCase(), 256, 128, 452);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.needsUpdate = true;
+      return tex;
+    })();
+    if (bladeTex) {
+      const bladeW = 1.95;
+      const bladeH = 1.05;
+      const bladeX = faceW * 0.5 - 0.35;
+      const bladeY = canopy.position.y + 0.95;
+      const bladeZ = frontHalf + 1.15;
+      const bracketMat = flatMat(0x22262e, 0.5, 0.6);
+      const bladeHousing = new THREE.Mesh(new THREE.BoxGeometry(0.14, bladeH + 0.08, bladeW + 0.08), bracketMat);
+      bladeHousing.position.set(bladeX, bladeY, bladeZ);
+      storefront.add(bladeHousing);
+      for (const dy of [-0.36, 0.36]) {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.95), bracketMat);
+        strut.position.set(bladeX, bladeY + dy, frontHalf + 0.48);
+        storefront.add(strut);
+      }
+      const bladeFaceMat = new THREE.MeshBasicMaterial({ map: bladeTex, color: new THREE.Color(1.25, 1.25, 1.25) });
+      for (const side of [-1, 1]) {
+        const face = new THREE.Mesh(new THREE.PlaneGeometry(bladeW, bladeH), bladeFaceMat);
+        face.position.set(bladeX + side * 0.08, bladeY, bladeZ);
+        face.rotation.y = side * Math.PI / 2;
+        storefront.add(face);
+      }
+    }
+
+    // Framed, sky-reflective glass storefront windows by day + warm interior glow at night (#189)
     const windowWidth = (faceW - intr.doorWidth) * 0.5 - 1.1;
-    // shop windows show a lit interior (warm glow), so a Quick Stop reads as open at night
-    const glass = new THREE.MeshStandardMaterial({ color: 0x30495a, roughness: 0.2, metalness: 0.45, emissive: 0xffb36a, emissiveIntensity: 0.055, flatShading: true });
+    const glass = glowsAtNight(
+      new THREE.MeshStandardMaterial({
+        color: 0x4b7896,
+        roughness: 0.12,
+        metalness: 0.55,
+        emissive: 0xffbe73,
+        flatShading: true,
+      }),
+      'emissiveIntensity',
+      0.02,
+      0.72
+    );
+    const frameMat = flatMat(0x28303a, 0.45, 0.55);
+    const sillMat = flatMat(0xd6d2c8, 0.7, 0.1);
+    const sheenMat = new THREE.MeshBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: 0.24, depthWrite: false });
+    const addFramedWindow = (w: number, h: number, cx: number, cy: number, cz: number, rotY: number) => {
+      const wg = new THREE.Group();
+      wg.position.set(cx, cy, cz);
+      wg.rotation.y = rotY;
+      // Glass pane
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), glass);
+      wg.add(pane);
+      // Outer metallic frame (top, bottom, left, right) + transom bar + vertical mullion(s)
+      const ft = 0.09;
+      const fd = 0.16;
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(w + ft * 2, ft, fd), frameMat);
+      topBar.position.set(0, h / 2, 0.02);
+      const botBar = new THREE.Mesh(new THREE.BoxGeometry(w + ft * 2, ft, fd), frameMat);
+      botBar.position.set(0, -h / 2, 0.02);
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(w + ft * 2.6, 0.08, 0.24), sillMat);
+      sill.position.set(0, -h / 2 - 0.06, 0.05);
+      const leftBar = new THREE.Mesh(new THREE.BoxGeometry(ft, h + ft, fd), frameMat);
+      leftBar.position.set(-w / 2, 0, 0.02);
+      const rightBar = new THREE.Mesh(new THREE.BoxGeometry(ft, h + ft, fd), frameMat);
+      rightBar.position.set(w / 2, 0, 0.02);
+      const transom = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, 0.13), frameMat);
+      transom.position.set(0, h * 0.24, 0.02);
+      wg.add(topBar, botBar, sill, leftBar, rightBar, transom);
+      const mullions = w > 2.6 ? [-w / 6, w / 6] : [0];
+      for (const mx of mullions) {
+        const mul = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, 0.13), frameMat);
+        mul.position.set(mx, 0, 0.02);
+        wg.add(mul);
+      }
+      // Subtle angled glass reflection streaks so windows unmistakably read as glass in daylight
+      for (const [sx, sw] of [[-w * 0.22, 0.22], [-w * 0.08, 0.09], [w * 0.2, 0.18]] as const) {
+        const streak = new THREE.Mesh(new THREE.PlaneGeometry(sw, h * 0.78), sheenMat);
+        streak.position.set(sx, 0, 0.055);
+        streak.rotation.z = -0.35;
+        wg.add(streak);
+      }
+      storefront.add(wg);
+    };
     for (const side of [-1, 1]) {
-      const window = new THREE.Mesh(new THREE.BoxGeometry(windowWidth, 1.7, 0.14), glass);
-      window.position.set(side * (intr.doorWidth / 2 + (windowWidth + 1.1) / 2), 1.7, frontHalf + 0.02);
-      storefront.add(window);
+      addFramedWindow(windowWidth, 1.7, side * (intr.doorWidth / 2 + (windowWidth + 1.1) / 2), 1.7, frontHalf + 0.02, 0);
     }
     // a side window toward the front of each side wall, so a Quick Stop seen down the street isn't a blank box
     const sideDepth = Math.min(4, frontHalf * 2 * 0.35);
     for (const side of [-1, 1]) {
-      const window = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, sideDepth), glass);
-      window.position.set(side * (sideHalf + 0.02), 1.8, frontHalf - 1.2 - sideDepth / 2);
-      storefront.add(window);
+      addFramedWindow(sideDepth, 1.5, side * (sideHalf + 0.02), 1.8, frontHalf - 1.2 - sideDepth / 2, side * Math.PI / 2);
     }
   } else if (intr.detailedBank) {
     dressHarborBank(group);
@@ -338,6 +464,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     dressArmoredDepot(group);
   } else if (intr.dressing === 'evidence_lockup') {
     dressEvidenceLockup(group);
+  } else if (intr.dressing === 'prison') {
+    dressPrison(group);
   } else if (intr.role === 'bank_vault') {
     const vaultDoor = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 0.6), flatMat(0x475569, 0.35, 0.75));
     vaultDoor.position.set(0, 1.7, -hd + 2.2);

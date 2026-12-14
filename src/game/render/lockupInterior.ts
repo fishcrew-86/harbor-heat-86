@@ -337,11 +337,21 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   reader(2.4, 1.4, -13.25, 0, -1);
   const backLeaf = box(std(0x56606a, 0.5, 0.5), 1.7, 2.9, 0.07, 1.1, 1.45, -12.1);
   backLeaf.rotation.y = -0.9;
-  sign('SALLY PORT', 'PRISONER TRANSFER  ·  STAFF ONLY', 4.4, 0.85, 0, 3.9, -13.22, Math.PI);
+  sign('SALLY PORT', 'PRISONER TRANSFER  ·  STAFF ONLY', 4.4, 0.85, 0, 4.15, -13.22, Math.PI);
   placard('CCTV IN OPERATION', 'THIS DOOR IS MONITORED', 1.9, -3.2, 2.2, -13.24, Math.PI, '#20282a');
-  box(darkSteel, 1.2, 0.1, 0.5, 0, 3.25, -13.45);
-  box(warmGlow, 0.5, 0.08, 0.3, 0, 3.17, -13.6);
-  light(0xffe0b0, 4, 8, 0, 3.2, -14.4);
+  // steel canopy awning, yellow-black bollards, and bay traffic light at the sally port door (#194)
+  box(darkSteel, 5.2, 0.16, 1.4, 0, 3.32, -13.8);
+  for (const x of [-2.35, 2.35]) {
+    const strut = box(darkSteel, 0.1, 1.3, 0.1, x, 3.7, -13.65);
+    strut.rotation.x = 0.65;
+    cyl(hazard[0], 0.12, 1.05, x, 0.52, -13.85, 'y', 10);
+    cyl(hazard[1], 0.125, 0.16, x, 0.88, -13.85, 'y', 10);
+  }
+  box(darkSteel, 0.3, 0.72, 0.24, 2.55, 2.65, -13.3);
+  box(led, 0.14, 0.14, 0.06, 2.55, 2.82, -13.43);
+  box(readerGlow, 0.14, 0.14, 0.06, 2.55, 2.48, -13.43);
+  box(warmGlow, 2.6, 0.08, 0.28, 0, 3.2, -13.85);
+  light(0xffe0b0, 5, 10, 0, 3.2, -14.4);
 
   /* ---------------- the sally port ---------------- */
   for (const [x0, z0, x1, z1] of [[-22, -40, 18, -40], [18, -40, 18, -13], [-22, -40, -22, -31], [-22, -25, -22, -13], [-22, -13, -16, -13], [16, -13, 18, -13]] as const) {
@@ -443,10 +453,14 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   }
   light(0xffe0b0, 3, 7, 19, 6.4, 8);
   for (const z of [-8.4, -6.2]) {
-    box(darkSteel, 8, 0.3, 0.1, 20, 8.72, z);
-    const brace = box(steel, 4, 0.14, 0.14, 17.8, 7.55, z);
-    brace.rotation.z = 0.6;
-    box(darkSteel, 0.1, 0.8, 0.4, 16.12, 6.4, z);
+    box(darkSteel, 8, 0.34, 0.14, 20, 8.72, z);
+    // heavy cantilevered knee-brace truss from the east brick wall out to the top walk's outer girder (#194)
+    const longBrace = box(darkSteel, 7.6, 0.22, 0.18, 19.65, 7.05, z);
+    longBrace.rotation.z = 0.44;
+    const innerBrace = box(steel, 4.1, 0.16, 0.16, 17.85, 7.55, z);
+    innerBrace.rotation.z = 0.62;
+    box(darkSteel, 0.14, 1.5, 0.52, 16.12, 5.55, z);
+    box(darkSteel, 0.14, 0.8, 0.44, 16.12, 6.65, z);
   }
   box(darkSteel, 0.1, 0.3, 2.4, 23.95, 8.72, -7.3);
   box(steel, 0.26, 0.4, 2.8, 16.13, 8.45, -7.3);
@@ -684,9 +698,13 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       box(black, 0.5, 0.5, 0.08, x - s * 0.7, 0.8, z + s * 1.28);
       box(steel, 0.06, 0.45, 0.06, x - s * 0.7, 0.24, z + s * 1.05);
     }
-    box(std(0x8a9096, 0.7), 2.8, 0.5, 0.06, x, 1.56, z);
+    box(std(0x8a9096, 0.7), 2.8, 0.56, 0.08, x, 1.59, z);
+    box(darkSteel, 2.86, 0.06, 0.11, x, 1.88, z); // crisp top trim cap on desk divider (#194)
     for (const s of [-1, 1]) {
-      box(std(0x3a3a3a, 0.5), 0.45, 0.18, 0.4, x + s * 0.8, 1.4, z + s * 0.35);
+      // CRT monitor with glowing green/cyan screen + keyboard + desk lamp (#194)
+      box(std(0xd6d2c6, 0.5), 0.46, 0.36, 0.38, x + s * 0.78, 1.49, z + s * 0.28);
+      box(glowsAtNight(new THREE.MeshStandardMaterial({ color: 0x3b6e6c, emissive: 0x52c4b0, roughness: 0.2 }), 'emissiveIntensity', 0.35, 1.1), 0.36, 0.26, 0.03, x + s * 0.78, 1.5, z + s * 0.475);
+      box(black, 0.42, 0.04, 0.16, x + s * 0.78, 1.33, z + s * 0.56);
       box(black, 0.22, 0.12, 0.2, x - s * 0.9, 1.37, z - s * 0.4);
       box(white, 0.3, 0.06, 0.22, x + s * 0.2, 1.34, z - s * 0.4);
     }
@@ -697,11 +715,29 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       const h = ctx.canvas.height;
       ctx.fillStyle = '#f4f4ee';
       ctx.fillRect(0, 0, 512, h);
+      ctx.fillStyle = '#1c2c4a';
+      ctx.fillRect(0, 0, 512, 46);
+      ctx.fillStyle = '#f8d26a';
+      ctx.font = 'bold 26px Arial';
+      ctx.fillText('OLD TOWN PRECINCT  ·  SHIFT BRIEFING', 18, 32, 476);
+      ctx.strokeStyle = '#9aa3b0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(270, 56);
+      ctx.lineTo(270, h - 18);
+      ctx.stroke();
+      ctx.fillStyle = '#2f5fa0';
+      ctx.font = 'bold 20px Arial';
+      ctx.fillText('ACTIVE WARRANTS', 20, 76);
+      ctx.fillText('PATROL SECTORS', 290, 76);
       ctx.strokeStyle = '#2f5fa0';
       ctx.lineWidth = 5;
-      for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(30, 40 + i * 40); ctx.lineTo(200 + (i % 3) * 70, 40 + i * 40); ctx.stroke(); }
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(24, 102 + i * 34); ctx.lineTo(175 + (i % 3) * 30, 102 + i * 34); ctx.stroke(); }
       ctx.strokeStyle = '#c0281e';
-      ctx.strokeRect(330, 30, 140, 120);
+      ctx.lineWidth = 4;
+      ctx.strokeRect(294, 92, 190, 120);
+      ctx.fillStyle = '#c0281e';
+      for (const [px, py] of [[330, 130], [390, 165], [445, 120]]) { ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill(); }
     }, 1.9, 1.0, 4.4, 1.25, -0.6 + s * 0.11, s > 0 ? 0 : Math.PI);
   }
   for (const dx of [-0.95, 0.95]) for (const dz of [-0.25, 0.25]) cyl(rubber, 0.06, 0.05, 4.4 + dx, 0.06, -0.6 + dz, 'x', 8);
@@ -763,7 +799,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     ctx.fillText('ACTIVE CASES', 20, h - 14);
   }, 4.4, 1.9, 2.5, 2.1, -12.6, 0);
   sign('SQUAD ROOM', 'OLD TOWN DETECTIVES', 4, 0.8, 9.5, 3.4, -12.6, 0);
-  sign('HCPD', 'TO PROTECT AND SERVE  ·  OLD TOWN', 7, 1.6, 4, 7, -12.6, 0);
+  sign('HCPD', 'TO PROTECT AND SERVE  ·  OLD TOWN', 7, 1.6, 4, 7.35, -12.6, 0);
   for (const x of [-2, 8, 12]) {
     box(std(0x7d8a8c, 0.6, 0.3), 0.9, 1.3, 0.45, x, 5.15, -12.35);
     box(steel, 0.5, 0.04, 0.02, x, 5.45, -12.12);
@@ -976,17 +1012,28 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   const camWhite = std(0xece8df, 0.45);
   for (const [x, y, z, yaw] of [[5.4, 3.2, 12.3, -0.75], [1.9, 3.3, 5.5, 0.25], [-4.5, 3.4, -12.3, -0.25], [-15.3, 3.4, -12.3, 0.25],
     [-15.3, 3.2, 12.3, 0.75], [4.8, 3.8, 13.4, 0], [-16.4, 3.4, 3.4, -0.5], [3.4, 3.6, -13.4, 1], [-21.6, 2.8, -39.6, 0.75]] as const) {
-    box(steel, 0.1, 1.1, 0.1, x, y + 0.6, z);
+    const outside = Math.abs(x) > 16 || Math.abs(z) > 13;
+    // Only interior cameras positioned beneath the y = 4.5 upper deck hang from ceiling poles;
+    // lobby/desk cameras (under the 9 m roof) and exterior wall cameras mount on horizontal wall brackets (#194).
+    const underUpperDeck = !outside && (x <= -6 || z <= -8.6);
+    if (underUpperDeck) {
+      const poleH = Math.max(0.4, 4.25 - y);
+      box(steel, 0.1, poleH, 0.1, x, y + poleH / 2, z);
+    } else if (!outside) {
+      // Mount flush to the adjacent interior wall/header (south lobby wall at z=12.64 or front-desk header at z=5.1)
+      const wallZ = Math.abs(z - 12.3) < 1 ? 12.62 : 5.1;
+      const dz = wallZ - z;
+      box(steel, 0.08, 0.08, Math.abs(dz) + 0.1, x, y + 0.12, (z + wallZ) / 2);
+      box(darkSteel, 0.28, 0.28, 0.05, x, y + 0.12, wallZ);
+    }
     const back = new THREE.Group();
-    back.position.set(x, y + 0.5, z);
+    back.position.set(x, y + 0.14, z);
     back.rotation.y = yaw * Math.PI;
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.35), steel);
     arm.position.z = -0.18;
     const plateB = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.04), steel);
     plateB.position.z = -0.36;
     back.add(arm, plateB);
-    const outside = Math.abs(x) > 16 || Math.abs(z) > 13;
-    // wall plates only on the outside cameras, which hang off the walls; inside ones hang from their poles
     if (outside) group.add(back);
     const camScale = outside ? 2.0 : 1.35;
     back.scale.setScalar(camScale);
