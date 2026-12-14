@@ -561,37 +561,47 @@ export function upgradeRealEstate(state: CareerEconomyState): { ok: boolean; msg
   return { ok: true, msg: `Upgraded HQ to ${spec.name}! (${spec.maxRacks} rack slots, ${spec.maxAiFleet} AI Fleet slots)` };
 }
 
-/** Purchase a hideout building when visiting it (#217), unlocking its tier, power cap & Hidden Safe / Hidden Room. */
+/**
+ * Purchase & relocate to a new hideout when visiting it (#217).
+ * - Players cannot buy another player's hideout or another crew's starter bay.
+ * - Players can own at most ONE hideout at a time: purchasing a new one replaces your previous HQ and moves your
+ *   hidden items & stash over with you.
+ */
 export function purchaseHideout(
   state: CareerEconomyState,
-  building: BuildingDef
+  building: BuildingDef,
+  claimedByOtherPlayerName?: string | null
 ): { ok: boolean; msg: string; listing?: HideoutListing } {
   const listing = getHideoutListing(building);
   if (!listing) return { ok: false, msg: 'This building is not a purchasable hideout.' };
-  if (state.ownedHideoutIds.includes(building.id)) {
-    state.activeHideoutId = building.id;
-    saveCareerToStorage(state);
-    return { ok: true, listing, msg: `Active hideout set to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).` };
+  if (claimedByOtherPlayerName) {
+    return { ok: false, listing, msg: `You can't buy ${listing.name} — it belongs to ${claimedByOtherPlayerName}.` };
+  }
+  if (building.garageBayNumber !== undefined && building.garageBayNumber !== state.bayIndex) {
+    return { ok: false, listing, msg: `Bay ${building.garageBayNumber} is reserved for another crew.` };
+  }
+  if (state.activeHideoutId === building.id) {
+    return { ok: true, listing, msg: `${listing.name} is already your active hideout.` };
   }
   const paid = payClean(state, listing.costClean);
   if (!paid) {
     return {
       ok: false,
       listing,
-      msg: `Need $${listing.costClean.toLocaleString()} Clean Cash to buy ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).`,
+      msg: `Need $${listing.costClean.toLocaleString()} Clean Cash to move HQ to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).`,
     };
   }
-  state.ownedHideoutIds.push(building.id);
+  // Single-hideout ownership: buying a new hideout replaces the previous one and migrates hidden items over
+  state.ownedHideoutIds = [building.id];
   state.activeHideoutId = building.id;
-  if (listing.tier > state.realEstateTier) {
-    state.realEstateTier = listing.tier;
-  }
+  state.realEstateTier = listing.tier;
   state.powerCapacity = Math.max(state.powerCapacity, listing.powerCap);
+  for (const item of state.hiddenItems) item.hideoutId = building.id;
   saveCareerToStorage(state);
   return {
     ok: true,
     listing,
-    msg: `Purchased ${listing.name} for $${listing.costClean.toLocaleString()} (${paid})! Tier ${listing.tier} unlocked: ${listing.storageLabel} (${listing.hiddenSlots} raid-proof slots, $${listing.hiddenCash.toLocaleString()} hidden cash).`,
+    msg: `Moved HQ to ${listing.name} for $${listing.costClean.toLocaleString()} (${paid})! Previous hideout released · Tier ${listing.tier} ${listing.storageLabel} (${listing.hiddenSlots} raid-proof slots, $${listing.hiddenCash.toLocaleString()} hidden cash).`,
   };
 }
 

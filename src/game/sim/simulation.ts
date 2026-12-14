@@ -493,7 +493,20 @@ export class GameSimulation {
 
   private isOwnedHideout(buildingId: string | null): boolean {
     if (!buildingId) return false;
-    return this.career.ownedHideoutIds.includes(buildingId) || buildingId === this.city.placements.hideout?.siteId;
+    const active = this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null;
+    return buildingId === active;
+  }
+
+  /** Returns the owning crew/player name if another player owns this hideout (cannot be purchased). */
+  private hideoutOwnerOtherThanLocal(b: BuildingDef): string | null {
+    for (const peer of this.roomSync.peers.values()) {
+      if (peer.activeHideoutId && peer.activeHideoutId === b.id) return peer.name;
+      if (b.garageBayNumber !== undefined && peer.bayIndex === b.garageBayNumber) return peer.name;
+    }
+    if (b.garageBayNumber !== undefined && b.garageBayNumber !== this.career.bayIndex) {
+      return `Crew Bay ${b.garageBayNumber}`;
+    }
+    return null;
   }
 
   private nearHideoutHiddenStorage(local: AgentState, b: BuildingDef): boolean {
@@ -501,15 +514,16 @@ export class GameSimulation {
   }
 
   private ensureStarterHideoutOwned(): void {
-    const starterId = this.city.placements.hideout?.siteId;
-    if (starterId && !this.career.ownedHideoutIds.includes(starterId)) {
-      this.career.ownedHideoutIds.push(starterId);
-    }
+    const starterId = this.city.placements.hideout?.siteId ?? null;
     if (!this.career.activeHideoutId && starterId) {
       this.career.activeHideoutId = starterId;
     }
-    if (this.career.activeHideoutId && this.career.activeHideoutId !== this.city.placements.hideout?.siteId) {
-      this.syncActiveHideoutPlacement(this.career.activeHideoutId);
+    // Enforce single-hideout ownership on load
+    if (this.career.activeHideoutId) {
+      this.career.ownedHideoutIds = [this.career.activeHideoutId];
+      if (this.career.activeHideoutId !== this.city.placements.hideout?.siteId) {
+        this.syncActiveHideoutPlacement(this.career.activeHideoutId);
+      }
     }
   }
 
@@ -1246,6 +1260,7 @@ export class GameSimulation {
       {
         name: local.name,
         bayIndex: this.career.bayIndex,
+        activeHideoutId: this.career.activeHideoutId,
         archetype: lv?.archetype ?? 'sedan',
         inVehicle: lv !== null,
         pos: { ...local.pos },
@@ -1564,8 +1579,21 @@ export class GameSimulation {
     // 6a. Visit-to-purchase unowned hideouts OR use owned hideout Hidden Safe / Hidden Room & stash (#45, #217)
     const hideoutBldg = this.currentHideoutBuilding(local);
     if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id)) {
-      const res = purchaseHideout(this.career, hideoutBldg);
-      if (res.ok) this.syncActiveHideoutPlacement(hideoutBldg.id);
+      const otherOwner = this.hideoutOwnerOtherThanLocal(hideoutBldg);
+      const res = purchaseHideout(this.career, hideoutBldg, otherOwner);
+      if (res.ok) {
+        this.syncActiveHideoutPlacement(hideoutBldg.id);
+        // Relocate any previously placed items from the old hideout into the new hideout's floor
+        this.career.placedHideoutItems.forEach((placed, idx) => {
+          placed.hideoutId = hideoutBldg.id;
+          placed.x = hideoutBldg.x - 1.5 + (idx % 4) * 1.0;
+          placed.y = hideoutBldg.baseY + 0.25;
+          placed.z = hideoutBldg.z + Math.floor(idx / 4) * 1.0;
+          const entity = this.items.find((i) => i.placedHideoutItemId === placed.id);
+          if (entity) entity.pos = { x: placed.x, y: placed.y, z: placed.z };
+        });
+        saveCareerToStorage(this.career);
+      }
       this.sandbox.pushEvent(res.msg, res.ok ? 'gold' : 'alert');
       return;
     }
@@ -2043,9 +2071,13 @@ export class GameSimulation {
 
     const hideoutBldg = this.currentHideoutBuilding(local);
     if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id)) {
+      const otherOwner = this.hideoutOwnerOtherThanLocal(hideoutBldg);
+      if (otherOwner) {
+        return `${hideoutBldg.name.toUpperCase()} — Owned by ${otherOwner} (not for sale)`;
+      }
       const listing = getHideoutListing(hideoutBldg);
       if (listing) {
-        return `[E] Purchase ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel} · ${listing.hiddenSlots} slots) — $${listing.costClean.toLocaleString()} Clean`;
+        return `[E] Purchase & Move HQ to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel} · ${listing.hiddenSlots} slots) — $${listing.costClean.toLocaleString()} Clean (replaces current hideout)`;
       }
     }
 

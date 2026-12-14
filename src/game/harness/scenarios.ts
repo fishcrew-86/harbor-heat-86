@@ -2687,12 +2687,52 @@ const scenarios: Scenario[] = [
       // Not enough Clean Cash yet -> purchase refused
       h.press('interact');
       expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'should not own hideout without funds');
-      // Pay Clean Cash -> purchase succeeds and unlocks Tier 3 Secret Hidden Room (8 slots)
+      // Pay Clean Cash -> purchase succeeds, replaces previous hideout (single-hideout rule), unlocks Tier 3
       h.cheatCash(50000, 0);
       h.press('interact');
-      expect(h.sim.career.ownedHideoutIds.includes(shed!.id), 'should own salvage_shed_unit_1 after purchase');
+      expect(
+        h.sim.career.ownedHideoutIds.length === 1 && h.sim.career.ownedHideoutIds[0] === shed!.id,
+        `expected single-hideout ownership [${shed!.id}], got ${JSON.stringify(h.sim.career.ownedHideoutIds)}`
+      );
       expect(h.sim.career.realEstateTier === 3, `expected Tier 3, got ${h.sim.career.realEstateTier}`);
       expect(h.sim.career.activeHideoutId === shed!.id, 'activeHideoutId should switch to purchased hideout');
+
+      // Cannot purchase another player's starter bay or a hideout claimed by a remote peer
+      const otherBay = h.sim.city.buildings.find((b) => b.garageBayNumber === 2);
+      expect(otherBay, 'Bay 2 missing');
+      h.cheatTeleport(otherBay!.x, otherBay!.z, 0);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('Owned by'), `expected other crew bay prompt, got "${h.observe().prompt}"`);
+      h.press('interact');
+      expect(h.sim.career.activeHideoutId === shed!.id, 'must not be able to purchase another crew bay');
+
+      const peerHideout = h.sim.city.buildings.find((b) => b.id === 'motel_annex_unit_1')!;
+      h.sim.roomSync.peers.set('peer_alex', {
+        peerId: 'peer_alex',
+        name: 'Alex',
+        archetype: 'sedan',
+        bayIndex: 2,
+        activeHideoutId: peerHideout.id,
+        inVehicle: false,
+        pos: { x: peerHideout.x, y: 0, z: peerHideout.z },
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        speed: 0,
+        heldItemLabel: null,
+        heat: 0,
+        ts: Date.now(),
+      });
+      h.cheatTeleport(peerHideout.x, peerHideout.z, 0);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('Owned by Alex'), `expected peer-owned prompt, got "${h.observe().prompt}"`);
+      h.press('interact');
+      expect(h.sim.career.activeHideoutId === shed!.id, 'must not be able to purchase a remote peer hideout');
+      h.sim.roomSync.peers.delete('peer_alex');
+
+      // Return to our owned Tier 3 hideout to test item placement & Secret Hidden Room storage
+      h.cheatTeleport(shed!.x, shed!.z, 0);
+      h.wait(0.1);
 
       // Place a physical item inside the owned hideout via [Q] -> persists in career.placedHideoutItems
       const me = h.sim.getLocalAgent();
