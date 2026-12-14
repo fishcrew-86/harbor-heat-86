@@ -87,8 +87,8 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
     subline: 'OPTICAL CYBERWARE & NEURAL RIGS',
     mount: 'facade_south',
     width: 16,
-    height: 8,
-    centerY: 14,
+    height: 19, // spans 25% (9.5m) to 75% (28.5m) of bldg_lab_spire's 38m height
+    centerY: 19,
   },
   {
     buildingId: 'bldg_front_pawn',
@@ -170,7 +170,7 @@ class AsciiBillboardAnimator {
   readonly texture: THREE.CanvasTexture;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly cols = 58;
-  private readonly rows = 22;
+  private readonly rows: number;
   private readonly cw = 10;
   private readonly ch = 12;
   private readonly topMargin = 34;
@@ -181,13 +181,17 @@ class AsciiBillboardAnimator {
 
   constructor(private readonly spec: AsciiBillboardSpec, seedOffset: number) {
     this.pal = THEME_PALETTES[spec.theme];
+    const canvasW = this.cols * this.cw; // 580
+    const targetH = Math.round(canvasW * (spec.height / spec.width));
+    this.rows = Math.max(20, Math.round((targetH - this.topMargin - 26) / this.ch));
     this.canvas = document.createElement('canvas');
-    this.canvas.width = this.cols * this.cw; // 580
-    this.canvas.height = this.rows * this.ch + this.topMargin + 26; // 324
+    this.canvas.width = canvasW;
+    this.canvas.height = this.rows * this.ch + this.topMargin + 26;
     this.ctx = this.canvas.getContext('2d')!;
     this.trail = new Float32Array(this.cols * this.rows);
 
-    const count = spec.theme === 'jellyfish' ? 7 : spec.theme === 'crane' ? 8 : 9;
+    const baseCount = spec.theme === 'jellyfish' ? 7 : spec.theme === 'crane' ? 8 : 9;
+    const count = Math.round(baseCount * Math.max(1, this.rows / 22));
     for (let i = 0; i < count; i++) {
       const h1 = hash2(i + seedOffset * 17, 1);
       const h2 = hash2(i + seedOffset * 17, 2);
