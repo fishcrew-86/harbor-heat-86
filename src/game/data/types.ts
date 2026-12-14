@@ -65,6 +65,8 @@ export interface BuildingDef {
   crownHeight?: number;
   /** no red beacon on the roof: it's a walkable roof (#108) */
   noRoofBeacon?: boolean;
+  /** no neon name sign on the facade (the name is on a door plate instead) */
+  noNeonSign?: boolean;
   crownInset?: number;
   /** If defined, building has hollow navigable walls with an open doorway and FPS interior trigger */
   interior?: InteriorDef;
@@ -314,7 +316,8 @@ export interface CityConfig {
   props: PropDef[];
   spawns: SpawnPointDef[];
   roadGraph: RoadGraphNode[];
-  garageBays: { bayIndex: number; x: number; z: number; yaw: number }[];
+  /** baseY: the bay's floor, for one up on a raised deck (#196) */
+  garageBays: { bayIndex: number; x: number; z: number; yaw: number; baseY?: number }[];
 }
 
 export interface VehicleArchetypeSpec {
