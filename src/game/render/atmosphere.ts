@@ -229,7 +229,7 @@ export function createNeonSign(text: string, colorHex: number, width: number): T
 
 let radialTex: THREE.CanvasTexture | null = null;
 /** Soft inverse-square style falloff blob (no hard edge). */
-function radialTexture(): THREE.CanvasTexture {
+export function radialTexture(): THREE.CanvasTexture {
   if (radialTex) return radialTex;
   const c = document.createElement('canvas');
   c.width = c.height = 128;
