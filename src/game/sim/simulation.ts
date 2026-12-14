@@ -3,10 +3,12 @@ import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
 import { LITTER_PLACEMENTS } from '../data/placements';
+import { getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { GANGS, ITEM_TEMPLATES, PLAYER_CREW_COLORS, RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
   AgentState,
+  BuildingDef,
   ShotEvent,
   CareerEconomyState,
   CityConfig,
@@ -45,6 +47,7 @@ import {
   loadCareerFromStorage,
   payClean,
   payLoanSharkDebt,
+  purchaseHideout,
   saveCareerToStorage,
   startNextFreightJob,
   tickCareerEconomy,
@@ -482,9 +485,45 @@ export class GameSimulation {
     this.sandbox.pushEvent(`${v.label} repaired & resprayed for $${cost} (${paid})!`, 'success');
   }
 
-  /** Hideout terminal: take the whole dirty-cash stash back onto you (only inside your hideout) */
+  private currentHideoutBuilding(local: AgentState): BuildingDef | null {
+    if (!local.insideBuildingId) return null;
+    const b = this.city.buildings.find((x) => x.id === local.insideBuildingId);
+    return b?.interior?.role === 'hideout' ? b : null;
+  }
+
+  private isOwnedHideout(buildingId: string | null): boolean {
+    if (!buildingId) return false;
+    return this.career.ownedHideoutIds.includes(buildingId) || buildingId === this.city.placements.hideout?.siteId;
+  }
+
+  private nearHideoutHiddenStorage(local: AgentState, b: BuildingDef): boolean {
+    return distXZ(local.pos, getHideoutStorageWorldPos(b)) < 4.8;
+  }
+
+  private ensureStarterHideoutOwned(): void {
+    const starterId = this.city.placements.hideout?.siteId;
+    if (starterId && !this.career.ownedHideoutIds.includes(starterId)) {
+      this.career.ownedHideoutIds.push(starterId);
+    }
+    if (!this.career.activeHideoutId && starterId) {
+      this.career.activeHideoutId = starterId;
+    }
+    if (this.career.activeHideoutId && this.career.activeHideoutId !== this.city.placements.hideout?.siteId) {
+      this.syncActiveHideoutPlacement(this.career.activeHideoutId);
+    }
+  }
+
+  private syncActiveHideoutPlacement(buildingId: string): void {
+    const site = this.city.sites.find((s) => s.id === buildingId);
+    if (!site?.nodes.front_entry) return;
+    this.city.placements.hideout = { siteId: buildingId, nodeId: 'front_entry' };
+    if (site.nodes.return_parking) this.city.placements.hideout_vehicle_return = { siteId: buildingId, nodeId: 'return_parking' };
+    if (site.nodes.return_walkway) this.city.placements.hideout_agent_return = { siteId: buildingId, nodeId: 'return_walkway' };
+  }
+
+  /** Hideout terminal: take the whole dirty-cash stash back onto you (only inside an owned hideout) */
   public hideoutTakeStash(): void {
-    if (this.getLocalAgent().insideBuildingId !== this.city.placements.hideout?.siteId) {
+    if (!this.isOwnedHideout(this.getLocalAgent().insideBuildingId)) {
       this.sandbox.pushEvent('The stash is at your hideout.', 'info');
       return;
     }
@@ -504,16 +543,18 @@ export class GameSimulation {
     return held.find((i) => i.id === active) ?? held[0] ?? null;
   }
 
-  /** Hideout terminal: take the last hidden item back into your hands (#45) */
+  /** Hideout terminal / safe: take the last hidden item back into your hands (#45, #217) */
   public hideoutTakeHidden(): void {
     const local = this.getLocalAgent();
-    if (local.insideBuildingId !== this.city.placements.hideout?.siteId) {
+    if (!this.isOwnedHideout(local.insideBuildingId)) {
       this.sandbox.pushEvent('Hidden storage is at your hideout.', 'info');
       return;
     }
+    const b = this.currentHideoutBuilding(local);
+    const storageLabel = (b && getHideoutListing(b)?.storageLabel) ?? 'hidden storage';
     const last = this.career.hiddenItems.at(-1);
     if (!last) {
-      this.sandbox.pushEvent('Hidden storage is empty.', 'info');
+      this.sandbox.pushEvent(`${storageLabel} is empty.`, 'info');
       return;
     }
     const item = createItem(last.kind as keyof typeof ITEM_TEMPLATES, { ...local.pos });
@@ -525,7 +566,7 @@ export class GameSimulation {
     this.items.push(item);
     this.career.hiddenItems.pop();
     saveCareerToStorage(this.career);
-    this.sandbox.pushEvent(`Took the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? item.label} out of hidden storage.`, 'success');
+    this.sandbox.pushEvent(`Took the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? item.label} out of ${storageLabel}.`, 'success');
   }
 
   public payDebt(): void {
@@ -588,6 +629,9 @@ export class GameSimulation {
       item.consumed = true;
       item.holderId = null;
       item.inVehicleTrunkId = null;
+      if (item.placedHideoutItemId) {
+        this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== item.placedHideoutItemId);
+      }
       took.push(item.kind);
       return true;
     };
@@ -869,6 +913,17 @@ export class GameSimulation {
       return true;
     });
 
+    // Ensure starter hideout is owned and restore any physically placed hideout items (#217)
+    this.ensureStarterHideoutOwned();
+    for (const placed of this.career.placedHideoutItems) {
+      if (!this.city.buildings.some((b) => b.id === placed.hideoutId)) continue;
+      const item = createItem(placed.kind, { x: placed.x, y: placed.y, z: placed.z });
+      item.value = placed.value;
+      item.yaw = placed.yaw;
+      item.placedHideoutItemId = placed.id;
+      this.items.push(item);
+    }
+
     // Starter Physical Item: 9mm Street Sidearm (starter $5k Dirty Cash lives in the wallet only — no duplicate cash item)
     const pistol = createItem('sidearm', localAgent.pos);
     this.items.push(pistol);
@@ -955,7 +1010,31 @@ export class GameSimulation {
 
     if (input.drop) {
       const dropped = dropActiveItem(local, this.items);
-      if (dropped) this.sandbox.pushEvent(`Dropped ${dropped.label}`, 'info');
+      if (dropped) {
+        const hideout = this.currentHideoutBuilding(local);
+        if (hideout && this.isOwnedHideout(hideout.id)) {
+          const listing = getHideoutListing(hideout);
+          const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+          dropped.placedHideoutItemId = pid;
+          this.career.placedHideoutItems.push({
+            id: pid,
+            hideoutId: hideout.id,
+            kind: dropped.kind,
+            value: dropped.value,
+            x: dropped.pos.x,
+            y: dropped.pos.y,
+            z: dropped.pos.z,
+            yaw: dropped.yaw,
+          });
+          saveCareerToStorage(this.career);
+          this.sandbox.pushEvent(
+            `Placed ${dropped.label} in ${hideout.name} (saved${listing ? ` · store in ${listing.storageLabel} to hide from raids` : ''}).`,
+            'success'
+          );
+        } else {
+          this.sandbox.pushEvent(`Dropped ${dropped.label}`, 'info');
+        }
+      }
     }
 
     if (input.interact) {
@@ -1482,27 +1561,44 @@ export class GameSimulation {
       }
     }
 
-    // 6a. Bank loose Dirty Cash stacks inside your Hideout Bay
-    if (local.insideBuildingId === this.city.placements.hideout?.siteId) {
-      // Hidden Storage first (#45): an illicit crate or duffel in your hands goes where a raid won't look
+    // 6a. Visit-to-purchase unowned hideouts OR use owned hideout Hidden Safe / Hidden Room & stash (#45, #217)
+    const hideoutBldg = this.currentHideoutBuilding(local);
+    if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id)) {
+      const res = purchaseHideout(this.career, hideoutBldg);
+      if (res.ok) this.syncActiveHideoutPlacement(hideoutBldg.id);
+      this.sandbox.pushEvent(res.msg, res.ok ? 'gold' : 'alert');
+      return;
+    }
+    if (hideoutBldg && this.isOwnedHideout(hideoutBldg.id)) {
+      const listing = getHideoutListing(hideoutBldg);
+      const storageLabel = listing?.storageLabel ?? 'hidden storage';
+      if (this.career.activeHideoutId !== hideoutBldg.id) {
+        this.career.activeHideoutId = hideoutBldg.id;
+        this.syncActiveHideoutPlacement(hideoutBldg.id);
+        saveCareerToStorage(this.career);
+      }
+      // Hidden Storage first (#45, #217): an illicit crate or duffel in your hands goes into the Safe / Hidden Room
       const hide = this.hideableInHands(local);
-      const hideCap = hiddenSlotCap(this.career);
+      const hideCap = Math.max(hiddenSlotCap(this.career), listing?.hiddenSlots ?? 0);
       if (hide && this.career.hiddenItems.length < hideCap) {
         const cap = hideCap;
         const label = ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label;
         local.slots[local.slots.indexOf(hide.id)] = null;
         hide.holderId = null;
         hide.consumed = true;
-        this.career.hiddenItems.push({ kind: hide.kind, value: hide.value });
+        this.career.hiddenItems.push({ kind: hide.kind, value: hide.value, hideoutId: hideoutBldg.id });
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`Hid the ${label} in hidden storage (${this.career.hiddenItems.length}/${cap}). A raid won't find it.`, 'success');
+        this.sandbox.pushEvent(
+          `Stored ${label} in ${storageLabel} (${this.career.hiddenItems.length}/${cap}). A raid won't find it.`,
+          'success'
+        );
         return;
       }
       const res = cashInCarriedItems(local, this.items, ['cash_dirty']);
       if (res.total > 0) {
         this.career.hideoutDirtyCash += res.total;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`Stashed $${res.total.toLocaleString()} Dirty Cash at the hideout. ${stashSplitText(this.career)}`, 'success');
+        this.sandbox.pushEvent(`Stashed $${res.total.toLocaleString()} Dirty Cash at ${hideoutBldg.name}. ${stashSplitText(this.career)}`, 'success');
         return;
       }
       if (this.career.dirtyCash > 0) {
@@ -1511,7 +1607,12 @@ export class GameSimulation {
         return;
       }
       if (hide) {
-        this.sandbox.pushEvent(`Hidden storage is full (${hideCap}/${hideCap}). A bigger hideout has more room.`, 'alert');
+        this.sandbox.pushEvent(`${storageLabel} is full (${hideCap}/${hideCap}). Visit a higher-tier hideout for more room.`, 'alert');
+        return;
+      }
+      // Standing at the Hidden Safe / Hidden Room with no item to store: [E] retrieves the last stored item directly!
+      if (this.nearHideoutHiddenStorage(local, hideoutBldg) && this.career.hiddenItems.length > 0) {
+        this.hideoutTakeHidden();
         return;
       }
     }
@@ -1554,6 +1655,11 @@ export class GameSimulation {
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     const picked = tryPickupNearestItem(local, this.items, 3.6);
     if (picked) {
+      if (picked.placedHideoutItemId) {
+        this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== picked.placedHideoutItemId);
+        picked.placedHideoutItemId = undefined;
+        saveCareerToStorage(this.career);
+      }
       this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
     } else if (local.vehicleId) {
       this.sandbox.pushEvent('Step out of vehicle [F] to pick up items or load trunk.', 'info');
@@ -1935,19 +2041,38 @@ export class GameSimulation {
     const leftInVan = this.freightLeftInVan(local);
     if (leftInVan) return leftInVan;
 
-    if (local.insideBuildingId === this.city.placements.hideout?.siteId) {
+    const hideoutBldg = this.currentHideoutBuilding(local);
+    if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id)) {
+      const listing = getHideoutListing(hideoutBldg);
+      if (listing) {
+        return `[E] Purchase ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel} · ${listing.hiddenSlots} slots) — $${listing.costClean.toLocaleString()} Clean`;
+      }
+    }
+
+    if (hideoutBldg && this.isOwnedHideout(hideoutBldg.id)) {
+      const listing = getHideoutListing(hideoutBldg);
+      const storageLabel = listing?.storageLabel ?? 'hidden storage';
       const ready = this.career.racks.reduce((acc, r) => acc + r.outputReady, 0);
       if (ready > 0) return `[E] Collect ${ready} ready Rack Output(s) · [U] Hideout Terminal`;
       const hide = this.hideableInHands(local);
+      const cap = Math.max(hiddenSlotCap(this.career), listing?.hiddenSlots ?? 0);
       if (hide) {
-        const cap = hiddenSlotCap(this.career);
         const label = ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label;
-        if (this.career.hiddenItems.length < cap) return `[E] Hide the ${label} in hidden storage (${this.career.hiddenItems.length}/${cap}) · [U] Hideout Terminal`;
-        if (!this.isHoldingKind(local, 'cash_dirty') && this.career.dirtyCash <= 0) return `Hidden storage full (${cap}/${cap}) · [U] Hideout Terminal`;
+        if (this.career.hiddenItems.length < cap) {
+          return `[E] Store ${label} in ${storageLabel} (${this.career.hiddenItems.length}/${cap}) · [Q] Place on floor · [U] Terminal`;
+        }
+        if (!this.isHoldingKind(local, 'cash_dirty') && this.career.dirtyCash <= 0) {
+          return `${storageLabel} full (${cap}/${cap}) · [Q] Place on floor · [U] Hideout Terminal`;
+        }
       }
-      if (this.isHoldingKind(local, 'cash_dirty')) return '[E] Stash held Dirty Cash · [U] Hideout Terminal';
+      if (this.isHoldingKind(local, 'cash_dirty')) return `[E] Stash held Dirty Cash · [Q] Place on floor · [U] Hideout Terminal`;
       if (this.career.dirtyCash > 0) return `[E] Stash $${this.career.dirtyCash.toLocaleString()} Dirty Cash · [U] Hideout Terminal`;
-      return '[U] Open Hideout Shop, Racks & Freight Dispatch Terminal';
+      if (this.nearHideoutHiddenStorage(local, hideoutBldg) && this.career.hiddenItems.length > 0) {
+        const last = this.career.hiddenItems.at(-1)!;
+        const lastLabel = ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind;
+        return `[E] Retrieve ${lastLabel} from ${storageLabel} (${this.career.hiddenItems.length}/${cap}) · [U] Terminal`;
+      }
+      return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [Q] Place held item · [U] Hideout Terminal`;
     }
 
     const front = this.ownedFrontAt(local);

@@ -17,6 +17,8 @@ import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
+import { getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { giveItemToAgent } from '../sim/itemSystem';
 import { stepAgentOnFoot } from '../sim/agentPhysics';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { validateCitySpatialInvariants } from '../sim/spatialValidator';
@@ -2665,6 +2667,63 @@ const scenarios: Scenario[] = [
       h.hold({ throttle: 1 }, 2);
       const into = me.pos.z - body.box.minZ;
       expect(into < 0, `the player should stop at the bench, not walk through it (${into.toFixed(2)} m in)`);
+    },
+  },
+  {
+    name: 'hideout systems (#217): visit-to-purchase Tier 3 hideout, place items persistently, store & retrieve in Secret Hidden Room',
+    run: (h) => {
+      const shed = h.sim.city.buildings.find((b) => b.id === 'salvage_shed_unit_1');
+      expect(shed?.interior?.role === 'hideout', 'Tier 3 salvage_shed_unit_1 hideout missing');
+      h.press('enter_exit'); // step out on foot
+      h.cheatCash(1000, 0);
+      h.cheatTeleport(shed!.x, shed!.z, 0);
+      h.wait(0.1);
+      expect(h.observe().player.inside === shed!.id, `expected inside ${shed!.id}, got ${h.observe().player.inside}`);
+      const buyPrompt = h.observe().prompt ?? '';
+      expect(
+        buyPrompt.includes('Purchase') && buyPrompt.includes('Tier 3') && buyPrompt.includes('Secret Hidden Room'),
+        `expected Tier 3 purchase prompt, got "${buyPrompt}"`
+      );
+      // Not enough Clean Cash yet -> purchase refused
+      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'should not own hideout without funds');
+      // Pay Clean Cash -> purchase succeeds and unlocks Tier 3 Secret Hidden Room (8 slots)
+      h.cheatCash(50000, 0);
+      h.press('interact');
+      expect(h.sim.career.ownedHideoutIds.includes(shed!.id), 'should own salvage_shed_unit_1 after purchase');
+      expect(h.sim.career.realEstateTier === 3, `expected Tier 3, got ${h.sim.career.realEstateTier}`);
+      expect(h.sim.career.activeHideoutId === shed!.id, 'activeHideoutId should switch to purchased hideout');
+
+      // Place a physical item inside the owned hideout via [Q] -> persists in career.placedHideoutItems
+      const me = h.sim.getLocalAgent();
+      const stashCrate = createItem('cyber_stash', { ...me.pos });
+      expect(giveItemToAgent(me, stashCrate), 'failed to give cyber_stash to player');
+      h.sim.items.push(stashCrate);
+      me.activeSlot = me.slots.indexOf(stashCrate.id);
+      h.press('drop');
+      expect(
+        h.sim.career.placedHideoutItems.some((p) => p.hideoutId === shed!.id && p.kind === 'cyber_stash'),
+        `expected placedHideoutItems to persist cyber_stash in ${shed!.id}`
+      );
+      // Pick the placed item back up -> removed from placedHideoutItems
+      h.cheatTeleport(stashCrate.pos.x, stashCrate.pos.z, 0);
+      h.wait(0.1);
+      h.press('interact');
+      expect(h.sim.career.placedHideoutItems.length === 0, 'picking up placed item should clear it from placedHideoutItems');
+
+      // Store illicit item in Tier 3 Secret Hidden Room with [E] -> raid-proof, then retrieve directly at the room
+      const hiddenBefore = h.sim.career.hiddenItems.length;
+      h.press('interact');
+      expect(
+        h.sim.career.hiddenItems.length === hiddenBefore + 1 && h.sim.career.hiddenItems.at(-1)?.hideoutId === shed!.id,
+        'expected cyber_stash stored in Tier 3 Secret Hidden Room'
+      );
+      // Move into the Secret Hidden Room alcove and press [E] to retrieve
+      const roomPos = getHideoutStorageWorldPos(shed!);
+      h.cheatTeleport(roomPos.x, roomPos.z, 0);
+      h.wait(0.1);
+      h.press('interact');
+      expect(h.sim.career.hiddenItems.length === hiddenBefore, 'expected [E] at Secret Hidden Room to retrieve stored item');
     },
   },
 ];

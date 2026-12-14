@@ -1,6 +1,7 @@
 import { ITEM_TEMPLATES, RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
-import type { CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
+import { getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
+import type { BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
 
 const STORAGE_KEY = 'harbor_heat_save_v1';
 const careerStorageKeys = new WeakMap<CareerEconomyState, string>();
@@ -23,6 +24,9 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     loanSharkDebt: 0,
     dailyRent: WORK_WEEK_RENT[1],
     realEstateTier: 1,
+    ownedHideoutIds: [],
+    activeHideoutId: null,
+    placedHideoutItems: [],
     ownedFrontIds: [],
     racks: [],
     powerCapacity: REAL_ESTATE_TIERS[1].powerCap,
@@ -555,6 +559,40 @@ export function upgradeRealEstate(state: CareerEconomyState): { ok: boolean; msg
   state.powerCapacity = Math.max(state.powerCapacity, spec.powerCap);
   saveCareerToStorage(state);
   return { ok: true, msg: `Upgraded HQ to ${spec.name}! (${spec.maxRacks} rack slots, ${spec.maxAiFleet} AI Fleet slots)` };
+}
+
+/** Purchase a hideout building when visiting it (#217), unlocking its tier, power cap & Hidden Safe / Hidden Room. */
+export function purchaseHideout(
+  state: CareerEconomyState,
+  building: BuildingDef
+): { ok: boolean; msg: string; listing?: HideoutListing } {
+  const listing = getHideoutListing(building);
+  if (!listing) return { ok: false, msg: 'This building is not a purchasable hideout.' };
+  if (state.ownedHideoutIds.includes(building.id)) {
+    state.activeHideoutId = building.id;
+    saveCareerToStorage(state);
+    return { ok: true, listing, msg: `Active hideout set to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).` };
+  }
+  const paid = payClean(state, listing.costClean);
+  if (!paid) {
+    return {
+      ok: false,
+      listing,
+      msg: `Need $${listing.costClean.toLocaleString()} Clean Cash to buy ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).`,
+    };
+  }
+  state.ownedHideoutIds.push(building.id);
+  state.activeHideoutId = building.id;
+  if (listing.tier > state.realEstateTier) {
+    state.realEstateTier = listing.tier;
+  }
+  state.powerCapacity = Math.max(state.powerCapacity, listing.powerCap);
+  saveCareerToStorage(state);
+  return {
+    ok: true,
+    listing,
+    msg: `Purchased ${listing.name} for $${listing.costClean.toLocaleString()} (${paid})! Tier ${listing.tier} unlocked: ${listing.storageLabel} (${listing.hiddenSlots} raid-proof slots, $${listing.hiddenCash.toLocaleString()} hidden cash).`,
+  };
 }
 
 export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg: string } {

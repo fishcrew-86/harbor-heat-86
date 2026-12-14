@@ -4,6 +4,7 @@ import { dressArtGallery } from './galleryInterior';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
+import { dressHideoutInterior } from './hideoutInterior';
 import { streetLayout } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
@@ -357,15 +358,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
       group.add(washer);
     }
   } else if (intr.role === 'hideout') {
-    // Stash Vault & Terminal inside Hideout Garage Bay 1
-    const desk = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.1, 1.4), flatMat(0x334155, 0.6, 0.3));
-    desk.position.set(0, 0.55, hd - 2.6);
-    const monitor = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 0.75, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.75 })
-    );
-    monitor.position.set(0, 1.45, hd - 2.6);
-    group.add(desk, monitor);
+    dressHideoutInterior(group, b);
   }
 
   return group;
