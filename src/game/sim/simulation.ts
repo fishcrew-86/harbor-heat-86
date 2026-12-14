@@ -1607,7 +1607,7 @@ export class GameSimulation {
         return;
       }
       if (hide) {
-        this.sandbox.pushEvent(`${storageLabel} is full (${hideCap}/${hideCap}). Visit a higher-tier hideout for more room.`, 'alert');
+        this.sandbox.pushEvent(`Hidden storage is full (${storageLabel} ${hideCap}/${hideCap}). Visit a higher-tier hideout for more room.`, 'alert');
         return;
       }
       // Standing at the Hidden Safe / Hidden Room with no item to store: [E] retrieves the last stored item directly!
@@ -2059,7 +2059,7 @@ export class GameSimulation {
       if (hide) {
         const label = ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label;
         if (this.career.hiddenItems.length < cap) {
-          return `[E] Store ${label} in ${storageLabel} (${this.career.hiddenItems.length}/${cap}) · [Q] Place on floor · [U] Terminal`;
+          return `[E] Hide the ${label} in ${storageLabel} (${this.career.hiddenItems.length}/${cap}) · [Q] Place on floor · [U] Terminal`;
         }
         if (!this.isHoldingKind(local, 'cash_dirty') && this.career.dirtyCash <= 0) {
           return `${storageLabel} full (${cap}/${cap}) · [Q] Place on floor · [U] Hideout Terminal`;
