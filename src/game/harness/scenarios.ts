@@ -2762,6 +2762,34 @@ const scenarios: Scenario[] = [
       expect(into < 0, `the player should stop at the bench, not walk through it (${into.toFixed(2)} m in)`);
     },
   },
+  {
+    name: 'harbor county prison (#213): walk from sally port through intake, cellblocks, and out to exercise yard',
+    run: (h) => {
+      const shell = h.sim.city.buildings.find((b) => b.id === 'bldg_harbor_prison');
+      expect(shell?.interior?.dressing === 'prison', 'Harbor County Prison building/dressing missing');
+      const front = resolveCityPlacementVec3(h.sim.city, 'prison_front');
+      const intake = resolveCityPlacementVec3(h.sim.city, 'prison_intake');
+      const control = resolveCityPlacementVec3(h.sim.city, 'prison_control_booth');
+      const blockA = resolveCityPlacementVec3(h.sim.city, 'prison_cellblock_a');
+      const blockB = resolveCityPlacementVec3(h.sim.city, 'prison_cellblock_b');
+      const yard = resolveCityPlacementVec3(h.sim.city, 'prison_yard');
+      h.press('enter_exit');
+      h.cheatTeleport(front.x, front.z, 0);
+      arrived(h, `${intake.x}, ${intake.z}`, { radius: 1.8 });
+      expect(h.observe().player.inside === shell!.id, `expected inside ${shell!.id}, got ${h.observe().player.inside}`);
+      arrived(h, `${control.x}, ${control.z}`, { radius: 1.8 });
+      arrived(h, `${blockA.x}, ${control.z}`, { radius: 1.8 });
+      arrived(h, `${blockA.x}, ${blockA.z}`, { radius: 2.0 });
+      expect(h.observe().player.inside === shell!.id, 'should remain inside at Cell Block A');
+      arrived(h, `${blockA.x}, ${control.z}`, { radius: 1.8 });
+      arrived(h, `${blockB.x}, ${control.z}`, { radius: 1.8 });
+      arrived(h, `${blockB.x}, ${blockB.z}`, { radius: 2.0 });
+      expect(h.observe().player.inside === shell!.id, 'should remain inside at Cell Block B');
+      arrived(h, `${control.x}, ${blockB.z - 5}`, { radius: 2.0 });
+      arrived(h, `${yard.x}, ${yard.z}`, { radius: 2.5 });
+      expect(h.observe().player.inside === null, `expected outside in exercise yard, got ${h.observe().player.inside}`);
+    },
+  },
 ];
 
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {
