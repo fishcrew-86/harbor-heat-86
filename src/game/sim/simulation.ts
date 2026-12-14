@@ -167,6 +167,7 @@ export class GameSimulation {
 
   private triggeredSecrets: Set<string> = new Set();
   private collectedLitterIds: Set<string> = new Set();
+  private lastLitterResetDay = 1;
   private heistCooldowns: Map<string, number> = new Map();
   private policeRespawnTimers: Map<string, number> = new Map();
   private raidHoldSec = 0;
@@ -876,6 +877,7 @@ export class GameSimulation {
     this.items.push(pistol);
     giveItemToAgent(localAgent, pistol);
     this.collectedLitterIds.clear();
+    this.lastLitterResetDay = this.career.day;
 
     // Rooftop & Mezzanine Secret Stash Items
     const rooftopSecret = this.city.secretTriggers.find((s) => s.id === 'secret_rooftop_stash');
@@ -930,6 +932,11 @@ export class GameSimulation {
           : 'MASK OFF · Your crimes give full heat and can be traced to you',
         local.masked ? 'gold' : 'info'
       );
+    }
+
+    if (this.career.day !== this.lastLitterResetDay) {
+      this.collectedLitterIds.clear();
+      this.lastLitterResetDay = this.career.day;
     }
 
     if (input.enterExitVehicle) {
@@ -1437,6 +1444,13 @@ export class GameSimulation {
       }
     }
 
+    // 4b. Cab/driver-door priority: when on foot beside a vehicle's cab (facing it or closest to it, not behind the trunk),
+    // let unified [E] enter the vehicle win over nearby heist nodes or loose items (#202 review).
+    if (!local.vehicleId && this.nearVehicleCabDoor(local)) {
+      this.toggleLocalEnterExit(local);
+      return;
+    }
+
     // 5. Start Tiered Heist / Street Hustle Node (Lockpick / Extort / Keycard / Timed Bank Drill)
     if (!local.vehicleId && !this.activeHeist) {
       for (const hn of this.city.heistNodes) {
@@ -1545,6 +1559,36 @@ export class GameSimulation {
 
     // 8. Unified [E] interact: enter nearby vehicle when on foot
     this.toggleLocalEnterExit(local);
+  }
+
+  private nearVehicleCabDoor(local: AgentState): VehicleState | null {
+    if (local.vehicleId) return null;
+    if (this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))) return null;
+    if (findNearestVehicleRearTrunk(local, this.vehicles)) return null;
+    let best: VehicleState | null = null;
+    let bestD = 3.8;
+    const fx = Math.sin(local.yaw);
+    const fz = Math.cos(local.yaw);
+    for (const v of this.vehicles) {
+      if (v.driverId || v.impounded) continue;
+      const dx = v.pos.x - local.pos.x;
+      const dz = v.pos.z - local.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= bestD) continue;
+      const facing = d > 0.01 ? (dx * fx + dz * fz) / d : 1;
+      if (d < 2.6 || facing > 0.35) {
+        best = v;
+        bestD = d;
+      }
+    }
+    if (!best) return null;
+    // If a loose item is strictly closer than the car (and the player isn't right up against the cab), let pickup win.
+    for (const it of this.items) {
+      if (it.holderId || it.inVehicleTrunkId || it.consumed) continue;
+      const idist = distXZ(local.pos, it.pos);
+      if (idist < 2.2 && idist + 0.4 < bestD && Math.abs(local.pos.y - it.pos.y) < 2.0) return null;
+    }
+    return best;
   }
 
   private toggleLocalEnterExit(local: AgentState): void {
@@ -2012,11 +2056,13 @@ export class GameSimulation {
             : trunkCar.trunkSlots.length > 0
               ? 'Unload'
               : `Close ${trunkCar.label} Trunk`;
-        // loaded and hands free: the next step is the driver's seat; taking the load back out is the side option
+        // loaded and hands free: step to the cab to drive, or press [E] at the rear doors to unload
         if (!inHand && trunkCar.trunkOpen && trunkCar.trunkSlots.length > 0 && !trunkCar.driverId)
-          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
+          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · step to cab [E] to drive`;
         return `[E] ${action} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
       }
+      const cabCar = this.nearVehicleCabDoor(local);
+      if (cabCar) return `[E] Enter ${cabCar.label}`;
       const heldBag = getActiveItem(local, this.items);
       if (heldBag && heldBag.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
         const nearLitter = streetLayout(this.city).props.some(
