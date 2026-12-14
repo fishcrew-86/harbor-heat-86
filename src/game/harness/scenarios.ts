@@ -1194,7 +1194,11 @@ const scenarios: Scenario[] = [
       const route = gpsRoute(city, { ...shore, y: 0 }, island, []);
       expect(route.length === 2 && route[1].id === island.id, 'GPS should connect the causeway to the island');
       for (let x = shore.x; x <= island.x; x++) {
-        expect(!querySupportSurface(city, x, shore.z, 0).isWater, 'the causeway should have continuous support');
+        for (const dz of [-5, 0, 5]) {
+          const surf = querySupportSurface(city, x, shore.z + dz, 0);
+          expect(!surf.isWater, 'the causeway should have continuous support');
+          expect(Math.abs(surf.y) <= 0.05, `causeway road at (${x}, ${shore.z + dz}) should stay level at y=0, got ${surf.y.toFixed(2)}`);
+        }
       }
       expect(city.landingStrips?.length === 4, 'expect the public airstrip and three island strips');
       const dry = { ...island, y: 0 };
