@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getHideoutListing, hideoutBackYaw } from '../data/hideoutCatalog';
+import { getHideoutListing, hideoutBackYaw, hideoutHasRearDoor } from '../data/hideoutCatalog';
 import type { BuildingDef } from '../data/types';
 import { eraGrade, glowsAtNight } from './atmosphere';
 
@@ -129,7 +129,14 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
   root.add(mainLight);
 
   /* ---------------- Tiered Hidden Storage Visuals ---------------- */
-  if (listing?.storageKind === 'hidden_room') {
+  // Doorway For Sale / Access Keypad beside the primary entrance (ADR-022)
+  const kpX = -Math.min(hw - 1.2, 3.2);
+  const kpZ = -hd + wallT + 0.14;
+  box(darkSteel, 0.42, 0.56, 0.12, kpX, 1.45, kpZ);
+  box(keypadGlow, 0.26, 0.18, 0.04, kpX, 1.56, kpZ + 0.06);
+
+  const rearOpen = hideoutHasRearDoor(b);
+  if (listing?.storageKind === 'hidden_room' && !rearOpen) {
     // TIER 3: Secret False-Wall Hidden Room in the back-west corner (walkable open sliding panel doorway!)
     const roomW = 5.6;
     const roomD = 4.6;

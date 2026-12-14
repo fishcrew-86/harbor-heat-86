@@ -4,6 +4,7 @@ import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
 import { LITTER_PLACEMENTS } from '../data/placements';
 import {
+  getHideoutKeypadWorldPos,
   getHideoutListing,
   getHideoutPlacementSlots,
   getHideoutStorageWorldPos,
@@ -51,6 +52,7 @@ import {
   FRONT_REFUSES_AT_HEAT,
   launderAtFront,
   loadCareerFromStorage,
+  migrateCareerForCity,
   payClean,
   payLoanSharkDebt,
   purchaseHideout,
@@ -184,6 +186,9 @@ export class GameSimulation {
   private chopShopCooldownSec = 0;
   /** Sim time until which a second Accept replaces the active contract (asked to confirm first) */
   private replaceContractUntil = 0;
+  /** Two-step confirmation for purchasing a new hideout at its For Sale Keypad (#217 review, ADR-022) */
+  private confirmHideoutPurchaseId: string | null = null;
+  private confirmHideoutPurchaseUntil = 0;
   private freightJobIdx = 0;
 
   private readonly starterBayIndex?: number;
@@ -207,7 +212,7 @@ export class GameSimulation {
         hideout_vehicle_return: city.placements[ids.parking],
         hideout_agent_return: city.placements[ids.returnWalkway],
       },
-    } : city;
+    } : { ...city, placements: { ...city.placements } };
     this.staticColliders = buildSolidColliders(this.city);
     this.props = new PropField(this.city);
     this.shotColliders = [...this.staticColliders, ...buildShotFloorBoxes(this.city)];
@@ -225,6 +230,7 @@ export class GameSimulation {
     );
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
+    migrateCareerForCity(this.career, this.city);
     this.resetWorld();
   }
 
@@ -265,6 +271,7 @@ export class GameSimulation {
     this.triggeredSecrets.clear();
     this.activeHeist = null;
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
+    migrateCareerForCity(this.career, this.city);
     if (this.starterBayIndex && this.career.pinnedWaypoint?.label === 'Your Hideout') {
       const { x, z } = resolveCityPlacementVec3(this.city, 'hideout');
       this.career.pinnedWaypoint = { label: 'Your Hideout', x, z };
@@ -523,14 +530,24 @@ export class GameSimulation {
     return distXZ(local.pos, getHideoutStorageWorldPos(b)) < 4.8;
   }
 
+  private nearHideoutKeypad(local: AgentState, b: BuildingDef): boolean {
+    return distXZ(local.pos, getHideoutKeypadWorldPos(b)) < 3.6;
+  }
+
   private ensureStarterHideoutOwned(): void {
     const starterId = this.city.placements.hideout?.siteId ?? null;
     if (!this.career.activeHideoutId && starterId) {
       this.career.activeHideoutId = starterId;
     }
-    // Enforce single-hideout ownership on load
+    // Enforce single-hideout ownership & align tier/power with the active home building (#217 review)
     if (this.career.activeHideoutId) {
       this.career.ownedHideoutIds = [this.career.activeHideoutId];
+      const activeBldg = this.city.buildings.find((b) => b.id === this.career.activeHideoutId);
+      const listing = activeBldg ? getHideoutListing(activeBldg) : null;
+      if (listing) {
+        this.career.realEstateTier = Math.max(this.career.realEstateTier, listing.tier) as 1 | 2 | 3;
+        this.career.powerCapacity = Math.max(this.career.powerCapacity, listing.powerCap);
+      }
       if (this.career.activeHideoutId !== this.city.placements.hideout?.siteId) {
         this.syncActiveHideoutPlacement(this.career.activeHideoutId);
       }
@@ -593,7 +610,12 @@ export class GameSimulation {
     this.sandbox.pushEvent(`Took the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? item.label} out of ${storageLabel}.`, 'success');
   }
 
-  /** Stow the active held placeable item into the Hideout's Placeable Inventory (#220, ADR-022). */
+  /** Only Hideout furniture & equipment (never illicit loot crates/duffels) may be stowed in Placeable Inventory (#220 review). */
+  private isPlaceableEquipment(kind: ItemKind): boolean {
+    return kind === 'power_cooler';
+  }
+
+  /** Stow the active held Hideout equipment item into the Hideout's Placeable Inventory (#220, ADR-022). */
   public hideoutStowHeldItem(): boolean {
     const local = this.getLocalAgent();
     const hideout = this.currentHideoutBuilding(local);
@@ -603,8 +625,11 @@ export class GameSimulation {
     }
     const activeId = local.slots[local.activeSlot];
     const item = activeId ? this.items.find((i) => i.id === activeId && !i.consumed) : null;
-    if (!item || item.kind === 'sidearm' || item.kind === 'cash_dirty') {
-      this.sandbox.pushEvent('Hold a placeable item (crate, duffel, cooler, etc.) to stow it.', 'info');
+    if (!item || !this.isPlaceableEquipment(item.kind)) {
+      this.sandbox.pushEvent(
+        'Placeable Inventory only stores Hideout equipment (Power Coolers, printers, benches). Use Hidden Storage [E] for illicit loot.',
+        'info'
+      );
       return false;
     }
     local.slots[local.activeSlot] = null;
@@ -1810,10 +1835,27 @@ export class GameSimulation {
       }
     }
 
-    // 6a. Visit-to-purchase unowned hideouts OR use owned hideout Hidden Safe / Hidden Room & stash (#45, #217)
+    // 6a. Visit-to-purchase unowned hideouts (gated at the doorway For Sale Keypad + 2-press confirm, #217 review)
     const hideoutBldg = this.currentHideoutBuilding(local);
-    if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id)) {
+    if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id) && this.nearHideoutKeypad(local, hideoutBldg)) {
       const otherOwner = this.hideoutOwnerOtherThanLocal(hideoutBldg);
+      if (otherOwner) {
+        this.sandbox.pushEvent(`${hideoutBldg.name} is owned by ${otherOwner} and cannot be purchased.`, 'alert');
+        return;
+      }
+      const listing = getHideoutListing(hideoutBldg);
+      const confirmed =
+        this.confirmHideoutPurchaseId === hideoutBldg.id && this.elapsedSec <= this.confirmHideoutPurchaseUntil;
+      if (listing && !confirmed) {
+        this.confirmHideoutPurchaseId = hideoutBldg.id;
+        this.confirmHideoutPurchaseUntil = this.elapsedSec + 6;
+        this.sandbox.pushEvent(
+          `FOR SALE: ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel} · ${listing.hiddenSlots} slots) — $${listing.costClean.toLocaleString()} Clean. Press [E] again within 6s to buy & replace your current hideout.`,
+          'info'
+        );
+        return;
+      }
+      this.confirmHideoutPurchaseId = null;
       const res = purchaseHideout(this.career, hideoutBldg, otherOwner);
       if (res.ok) {
         this.syncActiveHideoutPlacement(hideoutBldg.id);
@@ -2310,14 +2352,18 @@ export class GameSimulation {
     if (leftInVan) return leftInVan;
 
     const hideoutBldg = this.currentHideoutBuilding(local);
-    if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id)) {
+    if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id) && this.nearHideoutKeypad(local, hideoutBldg)) {
       const otherOwner = this.hideoutOwnerOtherThanLocal(hideoutBldg);
       if (otherOwner) {
         return `${hideoutBldg.name.toUpperCase()} — Owned by ${otherOwner} (not for sale)`;
       }
       const listing = getHideoutListing(hideoutBldg);
       if (listing) {
-        return `[E] Purchase & Move HQ to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel} · ${listing.hiddenSlots} slots) — $${listing.costClean.toLocaleString()} Clean (replaces current hideout)`;
+        const confirming =
+          this.confirmHideoutPurchaseId === hideoutBldg.id && this.elapsedSec <= this.confirmHideoutPurchaseUntil;
+        return confirming
+          ? `[E] CONFIRM Purchase ${listing.name} ($${listing.costClean.toLocaleString()} Clean · replaces current hideout)`
+          : `[E] Inspect For Sale Keypad: ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel} · ${listing.hiddenSlots} slots) — $${listing.costClean.toLocaleString()} Clean`;
       }
     }
 

@@ -77,6 +77,35 @@ export function hideoutLocalToWorld(b: BuildingDef, lx: number, ly: number, lz: 
   };
 }
 
+/** Opposite wall of a doorway side. */
+function oppositeSide(side: DoorSide): DoorSide {
+  switch (side) {
+    case 'north': return 'south';
+    case 'south': return 'north';
+    case 'east': return 'west';
+    case 'west': return 'east';
+  }
+}
+
+/** True when a hideout has a rear door opposite its primary door (e.g. Marsh Point Boathouse boat door). */
+export function hideoutHasRearDoor(b: BuildingDef): boolean {
+  const intr = b.interior;
+  if (!intr) return false;
+  const back = oppositeSide(intr.doorSide);
+  return intr.secondaryDoorSide === back || Boolean(intr.additionalDoorSides?.includes(back));
+}
+
+/** World position of the For Sale Keypad mounted beside a hideout's primary doorway (#217 review, ADR-022). */
+export function getHideoutKeypadWorldPos(b: BuildingDef): Vec3 {
+  const doorSide = b.interior?.doorSide ?? 'north';
+  const alongZ = doorSide === 'north' || doorSide === 'south';
+  const spanW = alongZ ? b.width : b.depth;
+  const spanD = alongZ ? b.depth : b.width;
+  const hw = spanW / 2;
+  const hd = spanD / 2;
+  return hideoutLocalToWorld(b, -Math.min(hw - 1.2, 3.2), 0, -hd + 1.4);
+}
+
 /** World position of the Hidden Safe (Tier 1/2) or Secret Hidden Room interior (Tier 3) inside a hideout. */
 export function getHideoutStorageWorldPos(b: BuildingDef): Vec3 {
   const listing = getHideoutListing(b);
@@ -86,13 +115,14 @@ export function getHideoutStorageWorldPos(b: BuildingDef): Vec3 {
   const spanD = alongZ ? b.depth : b.width;
   const hw = spanW / 2;
   const hd = spanD / 2;
+  const rearOpen = hideoutHasRearDoor(b);
   if (listing?.storageKind === 'hidden_room') {
-    return hideoutLocalToWorld(b, -hw + 3.2, 0, hd - 2.6);
+    return hideoutLocalToWorld(b, -hw + 3.2, 0, rearOpen ? 0.2 : hd - 2.6);
   }
   if (listing?.storageKind === 'wall_safe') {
-    return hideoutLocalToWorld(b, -hw + 2.4, 0, hd - 1.8);
+    return hideoutLocalToWorld(b, -hw + 2.4, 0, rearOpen ? 0.2 : hd - 1.8);
   }
-  return hideoutLocalToWorld(b, -hw + 3.4, 0, hd - 2.2);
+  return hideoutLocalToWorld(b, -hw + 3.4, 0, rearOpen ? 0.2 : hd - 2.2);
 }
 
 export interface HideoutPlacementSlot {

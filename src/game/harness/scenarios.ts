@@ -17,7 +17,7 @@ import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
-import { getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { getHideoutKeypadWorldPos, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { giveItemToAgent } from '../sim/itemSystem';
 import { stepAgentOnFoot } from '../sim/agentPhysics';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -1196,7 +1196,11 @@ const scenarios: Scenario[] = [
       const route = gpsRoute(city, { ...shore, y: 0 }, island, []);
       expect(route.length === 2 && route[1].id === island.id, 'GPS should connect the causeway to the island');
       for (let x = shore.x; x <= island.x; x++) {
-        expect(!querySupportSurface(city, x, shore.z, 0).isWater, 'the causeway should have continuous support');
+        for (const dz of [-5, 0, 5]) {
+          const surf = querySupportSurface(city, x, shore.z + dz, 0);
+          expect(!surf.isWater, 'the causeway should have continuous support');
+          expect(Math.abs(surf.y) <= 0.05, `causeway road at (${x}, ${shore.z + dz}) should stay level at y=0, got ${surf.y.toFixed(2)}`);
+        }
       }
       expect(city.landingStrips?.length === 4, 'expect the public airstrip and three island strips');
       const dry = { ...island, y: 0 };
@@ -1359,6 +1363,97 @@ const scenarios: Scenario[] = [
       const at = (p: { x: number; z: number }) => bags.some((bag) => Math.hypot(bag.pos.x - p.x, bag.pos.z - p.z) < 0.01);
       expect(at(moved), 'litter should spawn at the running map\'s placement');
       expect(!at(source), 'litter should not fall back to the default Site');
+    },
+  },
+  {
+    name: 'spatial coverage (#111): validator catches bad crossings, jump landings, and overlapping hideout bays',
+    run: () => {
+      const base = HARBOR_CITY;
+      expect(validateCitySpatialInvariants(base).passed, 'Harbor City should pass all #111 spatial coverage checks');
+      // 1. Road over open water should fail ROAD_OVER_WATER
+      const offshoreX = base.worldHalfX - 100;
+      const offshoreZ = base.canalMinZ;
+      const wetRoad = {
+        ...base,
+        roads: [...base.roads, { id: 'bad_wet_road', name: 'Bad Wet Road', x: offshoreX, z: offshoreZ, width: 40, depth: 10, orientation: 'ew' as const }],
+      };
+      expect(validateCitySpatialInvariants(wetRoad).issues.some((i) => i.code === 'ROAD_OVER_WATER'), 'expected ROAD_OVER_WATER for submerged road');
+      // 2. Stunt ramp aimed into open water with no dry landing should fail RAMP_NO_SAFE_LANDING
+      const badRamp = {
+        ...base,
+        ramps: [
+          ...base.ramps,
+          { id: 'bad_water_ramp', name: 'Bad Water Ramp', category: 'stunt' as const, x: offshoreX - 20, z: offshoreZ, baseY: 0, topY: 3, width: 5, length: 8, dirX: 1, dirZ: 0, approachClearance: 4, launchImpulse: 1, color: 0x888888, stripeColor: 0xff0000, solidBase: true },
+        ],
+      };
+      expect(validateCitySpatialInvariants(badRamp).issues.some((i) => i.code === 'RAMP_NO_SAFE_LANDING'), 'expected RAMP_NO_SAFE_LANDING for ramp into open water');
+      // 3. Overlapping starter hideout bays should fail HIDEOUT_BAY_OVERLAP
+      const dupBay = {
+        ...base,
+        placements: { ...base.placements, starter_bay_2_entry: base.placements.starter_bay_1_entry },
+      };
+      expect(validateCitySpatialInvariants(dupBay).issues.some((i) => i.code === 'HIDEOUT_BAY_OVERLAP'), 'expected HIDEOUT_BAY_OVERLAP for duplicate starter bay entry');
+    },
+  },
+  {
+    name: 'save migration (#111): existing save loads on Harbor City with fronts, hideout, job, impound, hidden storage, and migrated waypoints',
+    run: () => {
+      const store = new Map<string, string>();
+      const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+      (globalThis as { localStorage?: Storage }).localStorage = {
+        get length() { return store.size; },
+        clear: () => store.clear(),
+        getItem: (k: string) => store.get(k) ?? null,
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        removeItem: (k: string) => { store.delete(k); },
+        setItem: (k: string, v: string) => { store.set(k, v); },
+      };
+      try {
+        const pickup = HARBOR_CITY.freightNodes.find((n) => n.id === 'freight_outskirts_yard')!;
+        const dropoff = HARBOR_CITY.freightNodes.find((n) => n.id === 'freight_dock_bay')!;
+        const legacySave = {
+          week: 2,
+          day: 3,
+          cleanCash: 12000,
+          bankCash: 25000,
+          dirtyCash: 4000,
+          hideoutDirtyCash: 18000,
+          realEstateTier: 2,
+          bayIndex: 2,
+          ownedFrontIds: ['front_laundromat', 'front_deleted_legacy'],
+          launderedTodayByFront: { front_laundromat: 3000, front_deleted_legacy: 1000 },
+          hiddenItems: [{ kind: 'cyber_stash', value: 18000 }, { kind: 'nonexistent_item', value: 0 }],
+          impoundedVehicleIds: ['spawn_player_sedan'],
+          activeFreightJob: {
+            id: 'job_legacy',
+            title: 'Legacy Freight',
+            pickupNodeId: pickup.id,
+            dropoffNodeId: dropoff.id,
+            rewardClean: 4800,
+            pickedUp: false,
+            palletItemId: null,
+          },
+          pinnedWaypoint: { label: `PICKUP: ${pickup.name}`, x: pickup.x - 120, z: pickup.z - 120 },
+        };
+        store.set('harbor_heat_save_v1:migrate-test', JSON.stringify(legacySave));
+        const sim = new GameSimulation('scenario-migrate', undefined, HARBOR_CITY, 'migrate-test');
+        expect(sim.career.ownedFrontIds.length === 1 && sim.career.ownedFrontIds[0] === 'front_laundromat', `expected valid owned fronts kept: ${sim.career.ownedFrontIds}`);
+        expect(sim.career.launderedTodayByFront.front_deleted_legacy === undefined, 'stale front laundering entry should be pruned');
+        expect(sim.career.realEstateTier === 2 && sim.career.hideoutDirtyCash === 18000, 'hideout tier and stashed dirty cash should survive migration');
+        expect(sim.career.hiddenItems.length === 1 && sim.career.hiddenItems[0].kind === 'cyber_stash', `hidden storage should keep valid items: ${JSON.stringify(sim.career.hiddenItems)}`);
+        expect(sim.career.activeFreightJob?.pickupNodeId === pickup.id, 'valid active freight job should survive migration');
+        expect(sim.career.impoundedVehicleIds.includes('spawn_player_sedan'), 'impounded vehicle id should survive migration');
+        expect(sim.vehicles.find((v) => v.id === 'spawn_player_sedan')?.impounded === true, 'impounded vehicle should be placed in the precinct impound lot');
+        expect(
+          sim.career.pinnedWaypoint !== null &&
+          Math.abs(sim.career.pinnedWaypoint.x - pickup.x) < 0.01 &&
+          Math.abs(sim.career.pinnedWaypoint.z - pickup.z) < 0.01,
+          `stale pickup waypoint should migrate to current map coordinates, got ${JSON.stringify(sim.career.pinnedWaypoint)}`
+        );
+      } finally {
+        if (prevStorage === undefined) delete (globalThis as { localStorage?: Storage }).localStorage;
+        else (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+      }
     },
   },
   {
@@ -2675,20 +2770,33 @@ const scenarios: Scenario[] = [
       const shed = h.sim.city.buildings.find((b) => b.id === 'salvage_shed_unit_1');
       expect(shed?.interior?.role === 'hideout', 'Tier 3 salvage_shed_unit_1 hideout missing');
       h.press('enter_exit'); // step out on foot
-      h.cheatCash(1000, 0);
+      // Away from the doorway keypad inside an unowned hideout, [E] must NOT accidentally buy it
+      h.cheatCash(50000, 0);
       h.cheatTeleport(shed!.x, shed!.z, 0);
       h.wait(0.1);
       expect(h.observe().player.inside === shed!.id, `expected inside ${shed!.id}, got ${h.observe().player.inside}`);
+      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'pressing [E] away from doorway keypad must not buy hideout');
+
+      // Step to the doorway For Sale Keypad: 1st [E] inspects & asks to confirm; 2nd [E] buys
+      const keypadPos = getHideoutKeypadWorldPos(shed!);
+      h.cheatCash(1000, 0);
+      h.cheatTeleport(keypadPos.x, keypadPos.z, 0);
+      h.wait(0.1);
       const buyPrompt = h.observe().prompt ?? '';
       expect(
-        buyPrompt.includes('Purchase') && buyPrompt.includes('Tier 3') && buyPrompt.includes('Secret Hidden Room'),
-        `expected Tier 3 purchase prompt, got "${buyPrompt}"`
+        buyPrompt.includes('For Sale Keypad') && buyPrompt.includes('Tier 3') && buyPrompt.includes('Secret Hidden Room'),
+        `expected Tier 3 For Sale Keypad prompt, got "${buyPrompt}"`
       );
-      // Not enough Clean Cash yet -> purchase refused
+      // 1st [E] inspects & arms 2-step confirmation (does not purchase yet)
+      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), '1st [E] should only arm confirmation');
+      // 2nd [E] without enough Clean Cash -> purchase refused
       h.press('interact');
       expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'should not own hideout without funds');
-      // Pay Clean Cash -> purchase succeeds, replaces previous hideout (single-hideout rule), unlocks Tier 3
+      // Pay Clean Cash -> 1st [E] arms confirm, 2nd [E] completes purchase (single-hideout rule), unlocks Tier 3
       h.cheatCash(50000, 0);
+      h.press('interact');
       h.press('interact');
       expect(
         h.sim.career.ownedHideoutIds.length === 1 && h.sim.career.ownedHideoutIds[0] === shed!.id,
@@ -2700,7 +2808,8 @@ const scenarios: Scenario[] = [
       // Cannot purchase another player's starter bay or a hideout claimed by a remote peer
       const otherBay = h.sim.city.buildings.find((b) => b.garageBayNumber === 2);
       expect(otherBay, 'Bay 2 missing');
-      h.cheatTeleport(otherBay!.x, otherBay!.z, 0);
+      const otherBayKp = getHideoutKeypadWorldPos(otherBay!);
+      h.cheatTeleport(otherBayKp.x, otherBayKp.z, 0);
       h.wait(0.1);
       expect(h.observe().prompt?.includes('Owned by'), `expected other crew bay prompt, got "${h.observe().prompt}"`);
       h.press('interact');
@@ -2723,7 +2832,8 @@ const scenarios: Scenario[] = [
         heat: 0,
         ts: Date.now(),
       });
-      h.cheatTeleport(peerHideout.x, peerHideout.z, 0);
+      const peerKp = getHideoutKeypadWorldPos(peerHideout);
+      h.cheatTeleport(peerKp.x, peerKp.z, 0);
       h.wait(0.1);
       expect(h.observe().prompt?.includes('Owned by Alex'), `expected peer-owned prompt, got "${h.observe().prompt}"`);
       h.press('interact');
@@ -2767,7 +2877,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'hideout placement mode (#220): stow to Placeable Inventory, snap/rotate ghost with 3m cooler ring, confirm & block non-owner',
+    name: 'hideout placement mode (#220): stow equipment to Placeable Inventory (reject illicit loot), snap/rotate ghost with 3m cooler ring, confirm & block non-owner',
     run: (h) => {
       const me = h.sim.getLocalAgent();
       const home = h.sim.city.buildings.find((b) => b.id === h.sim.career.activeHideoutId);
@@ -2779,6 +2889,15 @@ const scenarios: Scenario[] = [
       h.press('enter_exit');
       h.cheatTeleport(home!.x, home!.z, home!.baseY, 0);
       h.wait(0.1);
+
+      // Illicit loot (e.g. cyber_stash) must NOT be stowable in Placeable Inventory (cannot bypass Hidden Storage)
+      const illicitId = h.cheatGiveItem('cyber_stash');
+      expect(!!illicitId, 'failed to give cyber_stash');
+      me.activeSlot = me.slots.indexOf(illicitId);
+      expect(!h.sim.hideoutStowHeldItem(), 'illicit loot must be rejected from Placeable Inventory');
+      expect(pinv().length === 0, 'placeableInventory must remain empty after rejecting illicit loot');
+      // Drop the illicit crate to free slot, then stow a Power Cooler (allowed equipment)
+      h.press('drop');
 
       // Give a Power Cooler, stow it into Placeable Inventory
       const coolerId = h.cheatGiveItem('power_cooler');
@@ -2815,9 +2934,37 @@ const scenarios: Scenario[] = [
       expect(!!other, 'expected another hideout building on map');
       h.cheatTeleport(other!.x, other!.z, other!.baseY, 0);
       h.wait(0.1);
-      h.sim.career.placeableInventory.push({ id: 'pinv_test_guard', kind: 'cyber_stash', value: 9500 });
+      h.sim.career.placeableInventory.push({ id: 'pinv_test_guard', kind: 'power_cooler', value: 3200 });
       expect(!h.sim.hideoutTogglePlacementMode(), 'Placement Mode must be blocked inside unowned hideouts');
       expect(h.sim.placementPreview === null, 'preview must remain null inside unowned hideout');
+    },
+  },
+  {
+    name: 'harbor county prison (#213): walk from sally port through intake, cellblocks, and out to exercise yard',
+    run: (h) => {
+      const shell = h.sim.city.buildings.find((b) => b.id === 'bldg_harbor_prison');
+      expect(shell?.interior?.dressing === 'prison', 'Harbor County Prison building/dressing missing');
+      const front = resolveCityPlacementVec3(h.sim.city, 'prison_front');
+      const intake = resolveCityPlacementVec3(h.sim.city, 'prison_intake');
+      const control = resolveCityPlacementVec3(h.sim.city, 'prison_control_booth');
+      const blockA = resolveCityPlacementVec3(h.sim.city, 'prison_cellblock_a');
+      const blockB = resolveCityPlacementVec3(h.sim.city, 'prison_cellblock_b');
+      const yard = resolveCityPlacementVec3(h.sim.city, 'prison_yard');
+      h.press('enter_exit');
+      h.cheatTeleport(front.x, front.z, 0);
+      arrived(h, `${intake.x}, ${intake.z}`, { radius: 1.8 });
+      expect(h.observe().player.inside === shell!.id, `expected inside ${shell!.id}, got ${h.observe().player.inside}`);
+      arrived(h, `${control.x}, ${control.z}`, { radius: 1.8 });
+      arrived(h, `${blockA.x}, ${control.z}`, { radius: 1.8 });
+      arrived(h, `${blockA.x}, ${blockA.z}`, { radius: 2.0 });
+      expect(h.observe().player.inside === shell!.id, 'should remain inside at Cell Block A');
+      arrived(h, `${blockA.x}, ${control.z}`, { radius: 1.8 });
+      arrived(h, `${blockB.x}, ${control.z}`, { radius: 1.8 });
+      arrived(h, `${blockB.x}, ${blockB.z}`, { radius: 2.0 });
+      expect(h.observe().player.inside === shell!.id, 'should remain inside at Cell Block B');
+      arrived(h, `${control.x}, ${blockB.z - 5}`, { radius: 2.0 });
+      arrived(h, `${yard.x}, ${yard.z}`, { radius: 2.5 });
+      expect(h.observe().player.inside === null, `expected outside in exercise yard, got ${h.observe().player.inside}`);
     },
   },
 ];
