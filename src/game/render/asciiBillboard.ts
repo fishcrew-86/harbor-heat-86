@@ -80,12 +80,12 @@ const THEME_PALETTES: Record<AsciiAnimalTheme, ThemePalette> = {
     trailRgb: [52, 211, 153],
   },
   butterfly: {
-    bg: '#04081a',
-    grid: 'rgba(56, 189, 248, 0.09)',
-    accentHex: 0x2563eb,
-    accentCss: '#60a5fa',
-    subCss: '#c084fc',
-    trailRgb: [56, 189, 248],
+    bg: '#140412',
+    grid: 'rgba(244, 114, 182, 0.09)',
+    accentHex: 0xff3ea5,
+    accentCss: '#ff6ec7',
+    subCss: '#fde047',
+    trailRgb: [255, 110, 199],
   },
 };
 
@@ -151,7 +151,7 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
   {
     buildingId: 'bldg_auto_tower',
     theme: 'butterfly',
-    headline: 'BLUE MORPHO · BOTANICAL DOME',
+    headline: 'NEON BUTTERFLY · BOTANICAL DOME',
     subline: 'EXOTIC MIGRATION · HARBOR CONSERVATORY',
     mount: 'facade_south',
     width: 17.3,
@@ -442,7 +442,7 @@ class AsciiBillboardAnimator {
       this.drawSupersampled(g, cx, cy, heading, span * 0.92, fade, m, (u, v) => {
         // Dark slender body + antennae
         if (u > -0.35 && u < 0.38 && Math.abs(v) < 0.07) {
-          return { r: 28, g: 38, b: 68, shade: 0.85 };
+          return { r: 64, g: 22, b: 54, shade: 0.85 };
         }
         const av = Math.abs(v) / Math.max(0.22, flutter);
         // Forewing (upper lobe) & Hindwing (lower rounded lobe)
@@ -450,12 +450,12 @@ class AsciiBillboardAnimator {
         const hind = Math.pow((u + 0.22) / 0.34, 2) + Math.pow((av - 0.28) / 0.34, 2);
         const d = Math.min(fore, hind);
         if (d <= 1.0 && av > 0.05) {
-          // Dark velvet outer wing rim with iridescent electric blue morpho interior
+          // Deep velvet plum outer wing rim with iridescent neon pink interior
           if (d > 0.72) {
             const spot = Math.sin(u * 22 + av * 18) > 0.65;
-            return spot ? { r: 230, g: 245, b: 255, shade: 0.9 } : { r: 18, g: 26, b: 56, shade: 0.8 };
+            return spot ? { r: 255, g: 235, b: 248, shade: 0.9 } : { r: 68, g: 16, b: 48, shade: 0.8 };
           }
-          return { r: 38 + 42 * shimmer, g: 165 + 75 * shimmer, b: 255, shade: 0.35 + (1 - d) * 0.55 };
+          return { r: 255, g: 72 + 78 * shimmer, b: 175 + 55 * shimmer, shade: 0.35 + (1 - d) * 0.55 };
         }
         return null;
       });
