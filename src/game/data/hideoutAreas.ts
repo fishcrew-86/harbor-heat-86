@@ -139,6 +139,21 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       box('crates', 'crate', -26, 4, 2.4, 1.6, 1.4, 0x8a6a4a),
     ],
   },
+  {
+    // on Lighthouse Island, across the causeway: the old coastguard station on the east shore, its roof looking out
+    // over the landing strip, reached by a short lane off the end of the causeway (#232)
+    id: 'lighthouse_station', name: 'Old Coastguard Station', unitName: 'Unit', district: 'Lighthouse Island', zone: 'city', x: 640, z: -196, road: 'west',
+    roadNode: 'lighthouse_strip_junction', roadVia: [[634.5, -224], [634.5, -212]], units: 3, unitW: 14, unitD: 16, unitH: 6, yard: 22, gateU: 14,
+    color: 0xd9d4c4, roofColor: 0x6b6f72, accents: [0xc0392b, 0x2f5f8a, 0xd9b23c],
+    cover: [
+      ...car('car_a', -12, 8, true, 0x2f5f8a),
+      box('fuel_tank', 'container', -19, 3.5, 6, 2.4, 2.4, 0xd9d4c4),
+      box('crates', 'crate', 4, 3, 2.4, 1.6, 1.4, 0x8a6a4a),
+      box('dumpster', 'dumpster', -22, 19, 3.2, 1.6, 1.5, 0x3d6f8f),
+      ...barriers('barrier', 0, 2.5, 2),
+    ],
+    street: { id: 'lighthouse_station_lane', name: 'Coastguard Lane', x: 634.5, z: -211, width: 7, depth: 14, orientation: 'ns' },
+  },
 ];
 
 /** The first upgrade unit's bay number, after the eight starter garages */
