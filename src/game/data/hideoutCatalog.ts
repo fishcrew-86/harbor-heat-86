@@ -1,0 +1,181 @@
+import { REAL_ESTATE_TIERS } from './economyConfig';
+import type { BuildingDef, DoorSide, Vec3 } from './types';
+
+export type HideoutTier = 1 | 2 | 3;
+export type HiddenStorageKind = 'floor_safe' | 'wall_safe' | 'hidden_room';
+
+export interface HideoutListing {
+  id: string;
+  name: string;
+  district: string;
+  tier: HideoutTier;
+  costClean: number;
+  storageKind: HiddenStorageKind;
+  storageLabel: string;
+  hiddenSlots: number;
+  hiddenCash: number;
+  maxRacks: number;
+  maxAiFleet: number;
+  powerCap: number;
+}
+
+const STORAGE_BY_TIER: Record<HideoutTier, { kind: HiddenStorageKind; label: string }> = {
+  1: { kind: 'floor_safe', label: 'Floorboard Safe' },
+  2: { kind: 'wall_safe', label: 'Concealed Wall Safe' },
+  3: { kind: 'hidden_room', label: 'Secret Hidden Room' },
+};
+
+/** Classify any `role === 'hideout'` building into a purchasable tier & hidden-storage type (#217). */
+export function getHideoutListing(b: BuildingDef): HideoutListing | null {
+  if (b.interior?.role !== 'hideout') return null;
+  let tier: HideoutTier = 3;
+  let costClean = REAL_ESTATE_TIERS[3].costClean;
+  if (b.garageBayNumber !== undefined && b.garageBayNumber <= 8) {
+    tier = 1;
+    costClean = 8000;
+  } else if (b.id.startsWith('motel_annex_')) {
+    tier = 2;
+    costClean = REAL_ESTATE_TIERS[2].costClean;
+  }
+  const spec = REAL_ESTATE_TIERS[tier];
+  const storage = STORAGE_BY_TIER[tier];
+  return {
+    id: b.id,
+    name: b.name,
+    district: b.district,
+    tier,
+    costClean,
+    storageKind: storage.kind,
+    storageLabel: storage.label,
+    hiddenSlots: spec.hiddenSlots,
+    hiddenCash: spec.hiddenCash,
+    maxRacks: spec.maxRacks,
+    maxAiFleet: spec.maxAiFleet,
+    powerCap: spec.powerCap,
+  };
+}
+
+/** Rotation (around Y) that aligns local -Z with the doorway side and local +Z with the back wall. */
+export function hideoutBackYaw(doorSide: DoorSide): number {
+  switch (doorSide) {
+    case 'north': return 0;
+    case 'south': return Math.PI;
+    case 'east': return -Math.PI / 2;
+    case 'west': return Math.PI / 2;
+  }
+}
+
+/** Convert a local point (lx right, lz toward back wall) inside a hideout into world coordinates. */
+export function hideoutLocalToWorld(b: BuildingDef, lx: number, ly: number, lz: number): Vec3 {
+  const yaw = hideoutBackYaw(b.interior?.doorSide ?? 'north');
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  return {
+    x: b.x + lx * cos + lz * sin,
+    y: b.baseY + ly,
+    z: b.z - lx * sin + lz * cos,
+  };
+}
+
+/** Opposite wall of a doorway side. */
+function oppositeSide(side: DoorSide): DoorSide {
+  switch (side) {
+    case 'north': return 'south';
+    case 'south': return 'north';
+    case 'east': return 'west';
+    case 'west': return 'east';
+  }
+}
+
+/** True when a hideout has a rear door opposite its primary door (e.g. Marsh Point Boathouse boat door). */
+export function hideoutHasRearDoor(b: BuildingDef): boolean {
+  const intr = b.interior;
+  if (!intr) return false;
+  const back = oppositeSide(intr.doorSide);
+  return intr.secondaryDoorSide === back || Boolean(intr.additionalDoorSides?.includes(back));
+}
+
+/** World position of the For Sale Keypad mounted beside a hideout's primary doorway (#217 review, ADR-022). */
+export function getHideoutKeypadWorldPos(b: BuildingDef): Vec3 {
+  const doorSide = b.interior?.doorSide ?? 'north';
+  const alongZ = doorSide === 'north' || doorSide === 'south';
+  const spanW = alongZ ? b.width : b.depth;
+  const spanD = alongZ ? b.depth : b.width;
+  const hw = spanW / 2;
+  const hd = spanD / 2;
+  return hideoutLocalToWorld(b, -Math.min(hw - 1.2, 3.2), 0, -hd + 1.4);
+}
+
+/** World position of the Hidden Safe (Tier 1/2) or Secret Hidden Room interior (Tier 3) inside a hideout. */
+export function getHideoutStorageWorldPos(b: BuildingDef): Vec3 {
+  const listing = getHideoutListing(b);
+  const doorSide = b.interior?.doorSide ?? 'north';
+  const alongZ = doorSide === 'north' || doorSide === 'south';
+  const spanW = alongZ ? b.width : b.depth;
+  const spanD = alongZ ? b.depth : b.width;
+  const hw = spanW / 2;
+  const hd = spanD / 2;
+  const rearOpen = hideoutHasRearDoor(b);
+  if (listing?.storageKind === 'hidden_room') {
+    return hideoutLocalToWorld(b, -hw + 3.2, 0, rearOpen ? 0.2 : hd - 2.6);
+  }
+  if (listing?.storageKind === 'wall_safe') {
+    return hideoutLocalToWorld(b, -hw + 2.4, 0, rearOpen ? 0.2 : hd - 1.8);
+  }
+  return hideoutLocalToWorld(b, -hw + 3.4, 0, rearOpen ? 0.2 : hd - 2.2);
+}
+
+export interface HideoutPlacementSlot {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/**
+ * Clean floor & workbench snap slots inside a hideout (#220, ADR-022), aligned with `dressHideoutInterior`.
+ * Local +Z is the back wall opposite the doorway; east wall (+X) carries the Item Placement Workbench.
+ */
+export function getHideoutPlacementSlots(b: BuildingDef): HideoutPlacementSlot[] {
+  const doorSide = b.interior?.doorSide ?? 'north';
+  const alongZ = doorSide === 'north' || doorSide === 'south';
+  const spanW = alongZ ? b.width : b.depth;
+  const spanD = alongZ ? b.depth : b.width;
+  const hw = spanW / 2;
+  const hd = spanD / 2;
+  const wallT = b.interior?.wallThickness ?? 0.6;
+  const sideWallX = hw - wallT - 0.08;
+  const baseYaw = hideoutBackYaw(doorSide);
+
+  const slots: HideoutPlacementSlot[] = [];
+  const add = (id: string, label: string, lx: number, ly: number, lz: number, localYaw = 0) => {
+    const p = hideoutLocalToWorld(b, lx, ly, lz);
+    slots.push({ id, label, x: p.x, y: p.y, z: p.z, yaw: baseYaw + localYaw });
+  };
+
+  // 3 elevated workbench slots along the east Item Bench (bench top is y = 0.98)
+  const benchX = sideWallX - 0.7;
+  add('bench_1', 'Workbench North', benchX, 0.98, -0.6, -Math.PI / 2);
+  add('bench_2', 'Workbench Center', benchX, 0.98, 0.8, -Math.PI / 2);
+  add('bench_3', 'Workbench South', benchX, 0.98, 2.2, -Math.PI / 2);
+
+  // 4 clean floor stations in the main bay clear of the doorway, desk, and safe
+  add('floor_1', 'Bay Floor West 1', -hw + 2.0, 0.02, -1.0, Math.PI / 2);
+  add('floor_2', 'Bay Floor West 2', -hw + 2.0, 0.02, 0.8, Math.PI / 2);
+  add('floor_3', 'Bay Floor Center 1', 0.2, 0.02, -0.6, 0);
+  add('floor_4', 'Bay Floor Center 2', 0.2, 0.02, 1.4, 0);
+
+  return slots;
+}
+
+/** True when world (x, z) sits cleanly inside the hideout's walkable interior walls with `margin` clearance. */
+export function isPointInsideHideoutPlacementBounds(b: BuildingDef, x: number, z: number, margin = 0.75): boolean {
+  const wallT = b.interior?.wallThickness ?? 0.6;
+  const pad = wallT + margin;
+  return (
+    Math.abs(x - b.x) <= Math.max(0.5, b.width / 2 - pad) &&
+    Math.abs(z - b.z) <= Math.max(0.5, b.depth / 2 - pad)
+  );
+}
