@@ -119,7 +119,7 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
   return {
     ...city, terrain, worldHalfX, worldHalfZ, roadGraph,
     wayfindingSigns: [...(city.wayfindingSigns ?? []), ...drops.map(({ x, z, name }) => ({
-      label: 'AIR DROP', sublabel: name.toUpperCase(), pos: { x: x - 3.2, y: 2.2, z: z + 2.8 }, baseY: 0, yaw: Math.PI / 2, width: 2.6, color: '#2b3a3f',
+      label: 'AIR DROP', sublabel: name.toUpperCase(), pos: { x: x - 3.2, y: 2.2, z: z + 2.8 }, baseY: 0, yaw: -Math.PI / 2, width: 2.6, color: '#2b3a3f',
     }))],
     landingStrips: airportRoads,
     buildings: [...city.buildings, ...islandBuildings, ...hangars, lighthouse],
@@ -159,7 +159,7 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
     props: [...city.props,
       // each air drop: a dark pad to set the crates on, a lamp over it, and a pile of empty crates beside it
       ...drops.flatMap(({ id, x, z }) => [
-        { id: `${id}_pad`, kind: 'rack_pad' as const, x, z, baseY: 0, width: 5, depth: 5, height: 0.04, yaw: 0, color: 0x3e4046, solid: false },
+        { id: `${id}_pad`, kind: 'rack_pad' as const, x, z, baseY: 0, width: 5, depth: 5, height: 0.04, yaw: 0, color: 0xb8973a, solid: false },
         { id: `${id}_lamp`, kind: 'lamp' as const, x: x + 3.4, z: z - 2.6, baseY: 0, width: 0.3, depth: 0.3, height: 5, yaw: 0, color: 0x3a3f44, solid: true },
         { id: `${id}_empties`, kind: 'crate' as const, x: x + 3.4, z: z + 1.6, baseY: 0, width: 1.6, depth: 1.2, height: 1, yaw: 0, color: 0x7a6448, solid: true },
       ]),
