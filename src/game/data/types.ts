@@ -171,6 +171,7 @@ export interface StreetGantryDef {
 }
 
 export interface DistrictDef {
+  isolatedIsland?: boolean;
   naturalGround?: boolean;
   id: string;
   name: string;

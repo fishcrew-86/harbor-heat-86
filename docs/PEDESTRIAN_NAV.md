@@ -6,7 +6,11 @@ Open `agent-captures/nav.svg` in a browser and zoom in to inspect the bake. Gree
 
 ## Coverage
 
-The half-metre grid covers generated sidewalk runs and crossing corridors. It excludes water, road surfaces outside crossings, buildings and solid street furniture. Separate regions produce a warning while the map is under development. A broken crossing fails validation. Expect gaps where the map has no authored pedestrian connection, including bridges, plazas and passages.
+The half-metre grid follows sidewalks, dry verges, street corners, bridge shoulders and the path around the Lighthouse runway. It excludes open water, roads outside crossings, buildings and solid street furniture. Use `pedestrianCrossings(city)` for the complete ordered crossing list, including the mid-block and bridge approach strips. These are navigation data only. Road paint and moving pedestrians are separate work.
+
+Spatial validation requires one region to contain at least 95% of mainland cells and reach every land-linked district. Each district must contain a cell centre in that region. Lighthouse counts because it has a causeway. Smugglers’ Cay and Rocky Island have no land connection and carry the `isolatedIsland` flag. Remove that flag when adding a permanent walking route.
+
+A broken crossing fails validation. The debug map rings the first cell of each disconnected region in pink. Amber dots mark cells with at most one exit. Hover over a ring for its region size. Run `npm run test:scenarios -- pedestrians` to check both shoulders on each canal bridge and verify that road cells stay within crossing bounds.
 
 ## Using the provider
 
