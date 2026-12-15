@@ -269,8 +269,6 @@ function build(area: HideoutArea, firstBay: number) {
       prop(box(`sandbags_${i}_${side}`, 'partition', u + side * 1.6, roofV + 0.9, 0.7, 1.8, 0.95, 0xb8a47a), H))),
     // plant boxes behind the front parapet: cover along the roof walk
     ...[0.5, 2.5].map((k) => prop(box(`roof_plant_${k}`, 'planter', u0 + W * k, Y + 3, 2.2, 1.4, 1.1, 0x8f8c84), H)),
-    // a floodlight mast at the back corner of the stair head, its heads aimed down over the yard at the gate
-    prop(box('floodlight', 'lamp', laneU + 0.5, back - 0.6, 0.3, 0.3, 5.4, 0x3a3f44), H),
   ];
   const decks: DeckSlabDef[] = [
     deck('roof', `${area.name} roof`, u0, laneU, Y, back, H, 0.35, area.roofColor),
@@ -306,8 +304,8 @@ function build(area: HideoutArea, firstBay: number) {
     for (let i = 0; i <= cols; i++) {
       for (let j = 0; j <= rows; j++) pillars.push(post(`column_${i}_${j}`, -hw + 0.6 + (2 * hw - 1.2) * i / cols, 0.6 + (back - 1.2) * j / rows, G - 0.5));
     }
-    // a guard booth inside the gate at the top of the ramp: the way in is watched
-    props.push(prop(box('booth', 'crate', gateU - gate / 2 - 2, 1.9, 2.2, 2.2, 2.7, 0xc9c6bd)));
+    // a guard booth at the foot of the ramp, beside its boom: the only way in for cars is watched
+    props.push(prop(box('booth', 'crate', gateU - 6, -RAMP + 1.6, 2.2, 2.2, 2.7, 0xc9c6bd), 0));
     pillars.push(post('side_landing_post', -hw - 2.9, landing.v1 - 0.3, G - 0.25, 0.3));
     // residents' cars parked under the podium, between the columns
     props.push(...[-15.7, 5.2, 26].flatMap((u, i) => car(`under_car_${i}`, u, 6.5, false, [0x6b2f2f, 0x2f4a6b, 0x8a8478][i]).map((b) => prop(b, 0))));
