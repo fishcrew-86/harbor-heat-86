@@ -17,6 +17,7 @@ import { buildGarageDoors } from '../../sim/doors';
  *   npm run record -- freight           # -> agent-captures/video/freight.webm
  *   npm run record -- freight --headed
  *   npm run record -- jumps --fps60 --clip --gpu   # the crew sedan off each stunt ramp (jump feel)
+ *   npm run record -- doors --hour=8   # time of day at the start (the clock keeps running)
  *   npm run record -- freight --stills=agent-captures/stills   # also save PNG frames at the key beats
  *   npm run record -- freight --fps60      # true 60 fps: one rendered frame per 1/60 s of sim time (960x540 low-memory; --full for 1280x720)
  *                                          #   -> agent-captures/review-videos/freight-60fps.webm (needs ffmpeg)
@@ -457,8 +458,8 @@ async function doors(d: Driver): Promise<string[]> {
     const side = door.kind === 'slide' ? 1 : -1;
     for (const view of ['chase', 'front', 'inside'] as const) {
       d.rec(false);
-      // wait out of reach until the door has shut again, but near enough to keep the sun's shadows on the building
-      const [wx, wy, wz] = at(45, 0, door.baseY);
+      // wait out of reach until the door has shut again, but near enough (95 m) to keep the sun's shadows on the building
+      const [wx, wy, wz] = door.kind === 'slide' ? at(45, 0, door.baseY) : [0, 0, 60]; // 45 m out from the bays is the canal
       await d.placeCar(wx, wy, wz, 0);
       await d.wait(14);
       const [x, y, z] = at(back, 0, door.baseY);
@@ -500,6 +501,7 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const name = argv.find((a) => !a.startsWith('--')) ?? 'freight';
   const headed = argv.includes('--headed');
+  const hourArg = argv.find((a) => a.startsWith('--hour='));
   const stillsArg = argv.find((a) => a.startsWith('--stills='));
   const stillsDir = stillsArg ? path.resolve(stillsArg.slice('--stills='.length)) : null;
   const fps60 = argv.includes('--fps60');
@@ -533,7 +535,7 @@ async function main(): Promise<void> {
     const page = await ctx.newPage();
     page.on('pageerror', (e) => console.error('pageerror:', e.message));
     // (a cold dev server can take well over 30 s to serve the first load on a busy machine)
-    await page.goto(`${base}/?paused=1&room=rec-${Date.now()}`, { timeout: 120_000 });
+    await page.goto(`${base}/?paused=1&room=rec-${Date.now()}${hourArg ? `&hour=${Number(hourArg.slice('--hour='.length))}` : ''}`, { timeout: 120_000 });
     await page.waitForFunction(() => Boolean(window.__HARBOR_HEAT_DEBUG__), null, { timeout: 60_000 });
     await page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.renderNow());
     const d = new Driver(page, stillsDir, framesDir);
