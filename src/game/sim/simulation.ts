@@ -1286,14 +1286,19 @@ export class GameSimulation {
             const listing = getHideoutListing(hideout);
             const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
             dropped.placedHideoutItemId = pid;
+            // Save the landing even if the player quits mid-toss. Leave the live trajectory alone.
+            const landing = { ...dropped, pos: { ...dropped.pos }, vel: { ...dropped.vel } };
+            for (let tick = 0; tick < 180 && !landing.grounded; tick++) {
+              stepWorldItems([landing], [], this.city, 1 / 60);
+            }
             this.career.placedHideoutItems.push({
               id: pid,
               hideoutId: hideout.id,
               kind: dropped.kind,
               value: dropped.value,
-              x: dropped.pos.x,
-              y: dropped.pos.y,
-              z: dropped.pos.z,
+              x: landing.pos.x,
+              y: landing.pos.y,
+              z: landing.pos.z,
               yaw: dropped.yaw,
             });
             saveCareerToStorage(this.career);

@@ -12,6 +12,7 @@ import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { HARBOR_CITY } from '../data/harborCity';
+import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
@@ -1985,6 +1986,18 @@ const scenarios: Scenario[] = [
         h.menu('take_hidden');
         const back = h.sim.items.find((i) => i.kind === 'cyber_stash' && i.holderId === h.sim.getLocalAgent().id && !i.consumed);
         expect(back && back.value === crateValue && c().hiddenItems.length === 1, `take_hidden should give back a crate worth ${crateValue}: ${back?.value}, ${c().hiddenItems.length} left`);
+        const player = h.sim.getLocalAgent();
+        player.activeSlot = player.slots.indexOf(back!.id);
+        h.press('drop');
+        const placedId = back!.placedHideoutItemId;
+        expect(!!placedId, 'drop should register a placement immediately');
+        h.wait(3);
+        const landed = { ...back!.pos };
+        expect(back!.grounded, 'crate should settle before comparison');
+        h.sim.resetWorld();
+        const restored = h.sim.items.find((item) => item.placedHideoutItemId === placedId);
+        expect(restored?.grounded && Math.hypot(restored.pos.x - landed.x, restored.pos.y - landed.y,
+          restored.pos.z - landed.z) < 0.001, 'reload should restore the actual landing position');
       } finally {
         if (real) Object.defineProperty(globalThis, 'localStorage', real);
         else delete g.localStorage;
@@ -2990,6 +3003,19 @@ const scenarios: Scenario[] = [
       h.wait(0.1);
       h.press('interact');
       expect(h.sim.career.hiddenItems.length === hiddenBefore, 'expected [E] at Secret Hidden Room to retrieve stored item');
+
+      const career = h.sim.career;
+      const starter = h.sim.city.buildings.find((b) => b.garageBayNumber === career.bayIndex)!;
+      career.hiddenItems = Array.from({ length: 3 }, () => ({
+        kind: 'cyber_stash' as const, value: 9500, hideoutId: shed!.id,
+      }));
+      const before = JSON.stringify(career);
+      const blocked = purchaseHideout(career, starter);
+      expect(!blocked.ok && blocked.msg.includes('Retrieve 1 hidden item') && JSON.stringify(career) === before,
+        'an over-capacity move must leave ownership, cash and storage unchanged');
+      career.hiddenItems.pop();
+      expect(purchaseHideout(career, starter).ok && career.hiddenItems.every((item) => item.hideoutId === starter.id),
+        'a move at exact capacity should transfer both items');
     },
   },
   {

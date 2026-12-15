@@ -652,6 +652,14 @@ export function purchaseHideout(
   if (state.activeHideoutId === building.id) {
     return { ok: true, listing, msg: `${listing.name} is already your active hideout.` };
   }
+  const overflow = state.hiddenItems.length - listing.hiddenSlots;
+  if (overflow > 0) {
+    return {
+      ok: false,
+      listing,
+      msg: `Retrieve ${overflow} hidden item${overflow === 1 ? '' : 's'} before moving. This hideout has ${listing.hiddenSlots} hidden slots.`,
+    };
+  }
   const paid = payClean(state, listing.costClean);
   if (!paid) {
     return {
