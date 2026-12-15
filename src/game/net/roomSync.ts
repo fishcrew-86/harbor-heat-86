@@ -5,6 +5,7 @@ export interface PeerStatePacket {
   name: string;
   archetype: VehicleArchetypeId;
   bayIndex: number;
+  activeHideoutId?: string | null;
   inVehicle: boolean;
   pos: Vec3;
   yaw: number;

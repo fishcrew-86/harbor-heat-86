@@ -17,7 +17,8 @@ export type ItemKind =
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
-  | 'sidearm';
+  | 'sidearm'
+  | 'power_cooler';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill';
 
@@ -348,6 +349,8 @@ export interface ItemEntity {
   /** If stowed in a vehicle trunk */
   inVehicleTrunkId: string | null;
   holderId: string | null;
+  /** When physically placed inside an owned hideout, links back to CareerEconomyState.placedHideoutItems (#217) */
+  placedHideoutItemId?: string;
   /** For sidearm: remaining magazine rounds */
   ammo?: number;
   /** For garbage bag: collected litter pieces (0..5) */
@@ -482,6 +485,44 @@ export interface FreightJobState {
   pickedUp: boolean;
 }
 
+export interface PlacedHideoutItem {
+  id: string;
+  hideoutId: string;
+  kind: ItemKind;
+  value: number;
+  /** World-space position inside the hideout */
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
+export interface PlaceableInventoryItem {
+  id: string;
+  kind: ItemKind;
+  value: number;
+}
+
+/** Live ghost preview state while the player is in Hideout Placement Mode (#220, ADR-022). */
+export interface PlacementPreviewState {
+  active: boolean;
+  source: 'inventory' | 'hand';
+  sourceId: string;
+  kind: ItemKind;
+  label: string;
+  hideoutId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  valid: boolean;
+  snappedSlotLabel: string | null;
+  snapEnabled: boolean;
+  /** Non-null when placing a Power Cooler (shows 3 m radius range ring) */
+  rangeRadiusM: number | null;
+}
+
 export interface CareerEconomyState {
   week: number;
   day: number; // 1..5
@@ -502,6 +543,14 @@ export interface CareerEconomyState {
   loanSharkDebt: number;
   dailyRent: number;
   realEstateTier: 1 | 2 | 3; // 1=Outskirts Garage, 2=Waterfront Depot, 3=Hillside Estate
+  /** IDs of `role: 'hideout'` buildings owned by this crew (#217) */
+  ownedHideoutIds: string[];
+  /** Currently active hideout building ID (#217) */
+  activeHideoutId: string | null;
+  /** Physical items placed inside owned hideouts, persisted across saves (#217) */
+  placedHideoutItems: PlacedHideoutItem[];
+  /** Owned items stored in the Hideout Placeable Inventory (not yet placed, #220, ADR-022) */
+  placeableInventory: PlaceableInventoryItem[];
   ownedFrontIds: string[];
   racks: HideoutRackState[];
   powerCapacity: number;
@@ -514,8 +563,8 @@ export interface CareerEconomyState {
   exposure: number;
   /** An unmasked crime raised Exposure today, so it doesn't drop at the next day rollover (#45) */
   exposureRaisedToday: boolean;
-  /** Illicit items in the hideout's Hidden Storage (#45); saved, since world items aren't */
-  hiddenItems: { kind: ItemKind; value: number }[];
+  /** Illicit items in the hideout's Hidden Storage (#45, #217); saved, since world items aren't */
+  hiddenItems: { kind: ItemKind; value: number; hideoutId?: string }[];
   /** A tipped-off Hideout Raid lands when the day clock reaches this (#45); null when none is coming */
   hideoutRaidAtSec: number | null;
   heatClearTimer: number;
