@@ -340,6 +340,8 @@ export interface VehicleArchetypeSpec {
   water?: boolean;
   /** A plane (#255): it taxis on the ground and flies */
   air?: boolean;
+  /** A plane's wingspan, for its model; `width` stays the fuselage, which is what people bump into and shoot */
+  span?: number;
 }
 
 export interface ItemEntity {

@@ -765,7 +765,7 @@ export class GameHUD {
           <span class="sr-unit">KM/H</span>
           ${spec.air
             ? `<span class="sr-gear"><small>ALT M</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>${
-              !v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-tag-gold">${v.grounded ? 'GROUND' : 'AIRBORNE'}</span>`}`
+              !v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : ''}`
             : `<span class="sr-gear"><small>GEAR</small>${gearLabel}</span>`}
           ${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}
           ${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}

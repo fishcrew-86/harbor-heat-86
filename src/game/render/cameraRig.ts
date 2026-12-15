@@ -879,8 +879,10 @@ export class CameraRig {
         const sk = this.chaseSpeedK;
         const sk2 = sk * sk;
         // GTA-style: at speed the lens trails a little further back and settles slightly lower; no tuck-in.
-        const dist = 3.6 + vehL * 0.95 + sk2 * 0.9;
-        const height = vehH + 1.95 + vehL * 0.2 - sk2 * 0.35;
+        // a plane (#255) is framed by its wingspan: the lens sits further back and higher so the wings fit
+        const span = spec?.air ? spec.span ?? spec.width : 0;
+        const dist = 3.6 + vehL * 0.95 + sk2 * 0.9 + span * 0.85;
+        const height = vehH + 1.95 + vehL * 0.2 - sk2 * 0.35 + span * 0.2;
         const ahead = 12 + vehL * 0.6 + sk * 12;
         // Alt free-look (#138): once Alt is released the lens eases back behind the car.
         if (prevFrame !== 'chase') this.carLookYaw = this.carLookPitch = 0;

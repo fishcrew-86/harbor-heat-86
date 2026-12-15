@@ -15,7 +15,7 @@ const mat = (color: number, roughness = 0.6, metalness = 0.2) => new THREE.MeshS
 export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor'>): VehicleRig {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   const L = spec.length;
-  const span = spec.width;
+  const span = spec.span ?? spec.width;
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
