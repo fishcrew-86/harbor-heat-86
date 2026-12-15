@@ -6,6 +6,7 @@ import { findConnectedRoadPath } from './pathfinding';
 import { buildSolidColliders, querySupportSurface, sampleRampSurface, type SolidBox } from './math';
 import { streetLayout } from '../data/streetLayout';
 import { propColliderBox } from '../data/propLibrary';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 
 const TOLERANCE = 0.025;
 
@@ -357,7 +358,14 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
   for (let i = 0; i < city.spawns.length; i++) {
     const sp = city.spawns[i];
     const surf = querySupportSurface(city, sp.x, sp.z, sp.baseY + 0.2);
-    if (Math.abs(surf.y - sp.baseY) > TOLERANCE || surf.isWater) {
+    // a boat (#233) spawns floating on open water, clear of land under its bow and stern
+    if (VEHICLE_ARCHETYPES[sp.archetype]?.water) {
+      const half = VEHICLE_ARCHETYPES[sp.archetype].length / 2;
+      const ends = [-half, half].map((d) => querySupportSurface(city, sp.x + Math.sin(sp.yaw) * d, sp.z + Math.cos(sp.yaw) * d, city.waterY));
+      if (!surf.isWater || ends.some((e) => !e.isWater)) {
+        issues.push({ severity: 'error', code: 'BOAT_SPAWN_AGROUND', entityId: sp.id, message: `Boat spawn ${sp.id} is not on open water` });
+      }
+    } else if (Math.abs(surf.y - sp.baseY) > TOLERANCE || surf.isWater) {
       issues.push({ severity: 'error', code: 'SPAWN_FLOATING', entityId: sp.id, message: `Spawn ${sp.id} invalid surface y=${surf.y}` });
     }
     for (const box of colliders) {

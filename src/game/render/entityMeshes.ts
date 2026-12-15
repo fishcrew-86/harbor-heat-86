@@ -5,6 +5,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { buildCarBody, type CarBody } from './vehicleBodies';
+import { createBoatRig } from './boatMesh';
 
 /** Lamp materials shared by every car (one glow-registry entry each, however many cars spawn). */
 let sharedLamps: { head: THREE.MeshStandardMaterial; tail: THREE.MeshStandardMaterial; white: THREE.MeshStandardMaterial; grille: THREE.MeshStandardMaterial } | null = null;
@@ -48,6 +49,8 @@ export interface VehicleRig {
   rearWheelLocal: THREE.Vector3[];
   /** Painted, self-lit cargo-hold interior behind the barn doors (null for lid cars); feedbackFx pulses it. */
   holdMat: THREE.MeshBasicMaterial | null;
+  /** A boat's foam wake (#233), stretched behind it with speed */
+  wake?: THREE.Mesh;
 }
 
 export interface AgentRig {
@@ -85,6 +88,7 @@ function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshSta
  */
 export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>): VehicleRig {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
+  if (spec.water) return createBoatRig(v);
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
@@ -622,6 +626,15 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // landing thump (#135): the body sinks on its springs, wheels stay on the road
   rig.bodyGroup.position.y = -v.suspension;
   rig.ramBumperMesh.visible = v.hasRamBumper;
+  if (rig.wake) {
+    const s = Math.abs(v.speed);
+    rig.wake.visible = s > 1.2;
+    rig.wake.scale.set(0.7 + Math.min(1, s / 20) * 0.6, 1, Math.max(0.01, s * 0.45));
+    // white water at the transom once it's moving
+    for (const c of rig.root.children) {
+      if (c.userData.foam === 'boil') c.visible = s > 1.2;
+    }
+  }
 
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? -1.05 : 0;

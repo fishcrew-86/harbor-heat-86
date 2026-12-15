@@ -7,7 +7,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'boat';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -335,6 +335,8 @@ export interface VehicleArchetypeSpec {
   canHoldBulk: boolean;
   canEquipRamBumper: boolean;
   costClean: number;
+  /** A boat (#233): it floats on the sea and the canal, and can't drive onto land */
+  water?: boolean;
 }
 
 export interface ItemEntity {
