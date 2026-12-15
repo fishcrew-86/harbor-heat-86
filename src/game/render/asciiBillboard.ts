@@ -595,7 +595,8 @@ class KoiPondAnimator implements BillboardAnimator {
     this.pond = new KoiPond(this.pondCanvas, KOI_POND_WIDTH, pondH / dpr, dpr);
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.minFilter = THREE.LinearFilter;
+    this.texture.minFilter = THREE.LinearMipmapLinearFilter; // smooth when shrunk, or the lettering breaks up from the street
+    this.texture.anisotropy = 8;
     this.texture.magFilter = THREE.LinearFilter;
     this.draw();
   }
