@@ -191,7 +191,6 @@ export class GameSimulation {
   private fireBufferInput: { origin: PlayerInput['aimOrigin']; dir: PlayerInput['aimDir'] } | null = null;
 
   private triggeredSecrets: Set<string> = new Set();
-  private smuggleRunIdx = 0;
   private collectedLitterIds: Set<string> = new Set();
   private lastLitterResetDay = 1;
   private heistCooldowns: Map<string, number> = new Map();
@@ -477,22 +476,39 @@ export class GameSimulation {
     const hangar = this.city.buildings.find((b) => b.id === local.insideBuildingId && b.interior?.role === 'hangar');
     const office = hangar && this.city.sites.find(({ id }) => id === hangar.id)?.nodes.office;
     if (!hangar || !office || distXZ(local.pos, { x: office.x, y: 0, z: office.z }) > 3.5) return false;
+    const stand = this.city.sites.find(({ id }) => id === hangar.id)?.nodes.plane_stand;
+    const base = stand ?? { x: hangar.x, z: hangar.z };
+    const stock = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        // stacked behind the plane's tail (clear of its hold's [E] reach), ready to carry over and load
+        this.items.push(createItem('smuggle_crate', { x: base.x - 9, y: hangar.baseY + 0.14, z: base.z - 2 + i * 1.6 }));
+      }
+    };
     const run = this.career.activeSmuggleRun;
     if (run) {
-      this.sandbox.pushEvent(`Smuggling run in progress: ${run.delivered}/${run.crates} crates delivered to the ${run.dropName}.`, 'info');
+      // crates lost to a reload, a bust or a raid are replaced, so a run can always be finished; delivered ones are
+      // already paid and never come back
+      const live = this.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed).length;
+      const missing = Math.max(0, run.crates - run.delivered - live);
+      if (missing > 0) {
+        stock(missing);
+        const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
+        if (drop) this.career.pinnedWaypoint = { label: `AIR DROP: ${run.dropName}`, x: drop.x, z: drop.z };
+        saveCareerToStorage(this.career);
+        this.sandbox.pushEvent(`The office restocks ${missing} crate${missing > 1 ? 's' : ''} for your run to the ${run.dropName} (${run.delivered}/${run.crates} delivered).`, 'gold');
+      } else {
+        this.sandbox.pushEvent(`Smuggling run in progress: ${run.delivered}/${run.crates} crates delivered to the ${run.dropName}.`, 'info');
+      }
       return true;
     }
     const drops = this.city.sites.filter(({ id }) => id.startsWith('smuggle_drop_'));
     if (!drops.length) return false;
-    const drop = drops[this.smuggleRunIdx++ % drops.length];
+    const idx = this.career.smuggleRunIdx ?? 0;
+    this.career.smuggleRunIdx = idx + 1;
+    const drop = drops[idx % drops.length];
     const dropNode = drop.nodes.drop;
     const dropName = SMUGGLE_DROP_NAMES[drop.id] ?? 'island drop';
-    const stand = this.city.sites.find(({ id }) => id === hangar.id)?.nodes.plane_stand;
-    const base = stand ?? { x: hangar.x, z: hangar.z };
-    for (let i = 0; i < SMUGGLE_CRATES; i++) {
-      // stacked behind the plane's tail (clear of its hold's [E] reach), ready to carry over and load
-      this.items.push(createItem('smuggle_crate', { x: base.x - 9, y: hangar.baseY + 0.14, z: base.z - 2 + i * 1.6 }));
-    }
+    stock(SMUGGLE_CRATES);
     this.career.activeSmuggleRun = { dropSiteId: drop.id, dropName, crates: SMUGGLE_CRATES, delivered: 0, payPerCrate: SMUGGLE_PAY_PER_CRATE };
     this.career.pinnedWaypoint = { label: `AIR DROP: ${dropName}`, x: dropNode.x, z: dropNode.z };
     saveCareerToStorage(this.career);
@@ -523,7 +539,8 @@ export class GameSimulation {
     if (!landed) return;
     if (run.delivered >= run.crates) {
       this.career.activeSmuggleRun = null;
-      this.career.pinnedWaypoint = null;
+      // only clear the run's own pin, not one the player has set since
+      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = null;
       this.sandbox.pushEvent(`SMUGGLING RUN COMPLETE: all ${run.crates} crates landed at the ${run.dropName}. Fly home for another.`, 'success');
     }
     saveCareerToStorage(this.career);
