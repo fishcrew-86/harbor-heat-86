@@ -92,6 +92,16 @@ function rollupDoor(ctx: BaseAudioContext, out: AudioNode, t0: number, run: numb
   noise(ctx, out, t0 + run, 0.14, 'lowpass', dir > 0 ? 1300 : 700, 0.4);
 }
 
+/** A hand on a push bar and the leaf giving way: a soft clunk, a hinge creak and the air moving */
+function pushDoor(ctx: BaseAudioContext, out: AudioNode, t0: number, weight: number): void {
+  noise(ctx, out, t0, 0.05, 'bandpass', 1500 / weight, 0.5, 1.2); // bar going in
+  const clunk = tone(ctx, out, 'sine', 170 / weight, t0 + 0.01, 0.003, 0.32 * weight, 0.12);
+  clunk.frequency.exponentialRampToValueAtTime(80 / weight, t0 + 0.1);
+  noise(ctx, out, t0 + 0.05, 0.4, 'lowpass', 520, 0.16 * weight); // air
+  const creak = tone(ctx, out, 'triangle', 310 / weight, t0 + 0.09, 0.05, 0.035, 0.24);
+  creak.frequency.linearRampToValueAtTime(390 / weight, t0 + 0.3);
+}
+
 export const SFX_BANK: Record<string, SfxDef> = {
   ui_click: {
     description: 'Short neon UI blip for HUD buttons and phone menus',
@@ -153,6 +163,33 @@ export const SFX_BANK: Record<string, SfxDef> = {
     description: 'Roll-up garage door closing: the slats rattle down, then a rubber-edged thud on the concrete',
     durationSec: 2.7,
     render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1),
+  },
+  shop_door_push: {
+    description: 'Pushing through a glass shop door: the bar clunks, the hinge gives and a small brass bell jingles overhead',
+    durationSec: 1.3,
+    render: (ctx, out, t0) => {
+      pushDoor(ctx, out, t0, 1);
+      for (const [at, f, g] of [[0.1, 2350, 0.11], [0.24, 2420, 0.08], [0.41, 2350, 0.045]]) {
+        tone(ctx, out, 'sine', f, t0 + at, 0.002, g, 0.75);
+        tone(ctx, out, 'sine', f * 2.76, t0 + at, 0.001, g * 0.35, 0.22); // a bell's clang is not a whole multiple
+      }
+    },
+  },
+  swing_door_push: {
+    description: 'Pushing through a heavy public-building door: a deep bar clunk, a low creak and a push of air',
+    durationSec: 0.55,
+    render: (ctx, out, t0) => pushDoor(ctx, out, t0, 1.5),
+  },
+  swing_door_shut: {
+    description: 'A sprung door settling shut: a soft double bump of rubber against the frame',
+    durationSec: 0.35,
+    render: (ctx, out, t0) => {
+      for (const [at, g] of [[0, 0.3], [0.11, 0.13]]) {
+        const bump = tone(ctx, out, 'sine', 130, t0 + at, 0.003, g, 0.12);
+        bump.frequency.exponentialRampToValueAtTime(62, t0 + at + 0.09);
+        noise(ctx, out, t0 + at, 0.07, 'lowpass', 800, g * 0.9);
+      }
+    },
   },
   hangar_door_slide: {
     description: 'Heavy hangar door panels rolling along a steel track, ending in a low boom against the stops',

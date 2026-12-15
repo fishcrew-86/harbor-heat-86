@@ -96,7 +96,7 @@ import {
   isInOutskirts,
   type SolidBox,
 } from './math';
-import { buildDoorColliders, buildGarageDoors, doorInReach, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSwingDoors, doorInReach, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import {
   recoverVehicle,
@@ -160,7 +160,7 @@ export class GameSimulation {
   public readonly props: PropField;
   /** Static colliders plus deck and bridge floor slabs: everything a bullet can hit that never moves */
   private readonly shotColliders: SolidBox[];
-  /** Working garage and hangar doors (#273), and what they block right now (a new array whenever one moves) */
+  /** Working doors: garages and hangars (#273), shops and public buildings (#280). And what they block right now (a new array whenever that changes) */
   public readonly doors: DoorState[];
   public doorColliders: SolidBox[];
   /** The static colliders and the doors together, rebuilt only when a door moves */
@@ -235,7 +235,7 @@ export class GameSimulation {
     this.staticColliders = buildSolidColliders(this.city);
     this.props = new PropField(this.city);
     this.shotColliders = [...this.staticColliders, ...buildShotFloorBoxes(this.city)];
-    this.doors = buildGarageDoors(this.city).map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
+    this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
     this.doorColliders = buildDoorColliders(this.doors);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders];
     this.spatialReport = validateCitySpatialInvariants(this.city);
@@ -541,7 +541,7 @@ export class GameSimulation {
   }
 
   /** Open doors for whoever they sense, close them behind, and never on a person, a vehicle or an item (#273) */
-  private stepGarageDoors(local: AgentState, dt: number): void {
+  private stepWorldDoors(local: AgentState, dt: number): void {
     const peers = [...this.roomSync.peers.values()];
     const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id);
     const users: DoorUser[] = [
@@ -550,9 +550,10 @@ export class GameSimulation {
       ...bots.map((v) => ({ pos: v.pos, yaw: v.yaw, speed: v.speed, driving: true, ownsBuildingId: null })),
     ];
     const bodies: DoorBody[] = [
-      ...this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => ({ pos: a.pos, radius: 0.5 })),
-      ...this.vehicles.map((v) => ({ pos: v.pos, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 })),
-      ...peers.map((p) => ({ pos: p.pos, radius: p.inVehicle ? VEHICLE_ARCHETYPES[p.archetype].length / 2 : 0.5 })),
+      ...this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => ({ pos: a.pos, radius: 0.5, vel: a.vel })),
+      ...this.vehicles.map((v) => ({ pos: v.pos, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2, vel: v.vel })),
+      ...peers.map((p) => ({ pos: p.pos, radius: p.inVehicle ? VEHICLE_ARCHETYPES[p.archetype].length / 2 : 0.5,
+        vel: { x: Math.sin(p.yaw) * p.speed, z: Math.cos(p.yaw) * p.speed } })),
       ...this.items.filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed).map((i) => ({ pos: i.pos, radius: 0.5 })),
     ];
     if (!stepDoors(this.doors, users, bodies, dt)) return;
@@ -1285,7 +1286,7 @@ export class GameSimulation {
     });
     this.props.knockByVehicles(carBodies, this.elapsedSec, dt);
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
-    this.stepGarageDoors(local, dt);
+    this.stepWorldDoors(local, dt);
     const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
     const footColliders = [...activeColliders, ...this.props.solid()];
 

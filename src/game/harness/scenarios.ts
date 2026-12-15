@@ -1582,6 +1582,48 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'shop doors (#280): swing away from whoever walks in, either way, never slow them down, and fall shut',
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      const car = sim.getLocalVehicle();
+      if (car) car.driverId = null;
+      me.vehicleId = null;
+      const doors = sim.doors.filter((d) => d.def.kind === 'swing');
+      const roles = new Set(['quick_stop', 'front_shop']);
+      for (const b of sim.city.buildings.filter((x) => x.interior)) {
+        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops and public buildings have swing doors`);
+      }
+      doors.forEach((door, i) => {
+        const { def } = door;
+        const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
+        const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
+        const stand = (out: number) => {
+          me.pos = { x: def.x + def.nx * out, y: def.baseY, z: def.z + def.nz * out };
+          me.vel = { x: 0, y: 0, z: 0 };
+          me.yaw = Math.atan2(-def.nx * from, -def.nz * from);
+        };
+        stand(3 * from);
+        h.wait(0.5);
+        expect(door.open === 0, `${def.id} should stay shut with nobody walking, open ${door.open}`);
+        expect(!(h.observe().prompt ?? '').includes('Open the'), `${def.id} should need no button`);
+        let widest = 0;
+        let atDoor = 0;
+        for (let sec = 0; sec < 3 && depth() > -1.4; sec += 0.05) {
+          h.hold({ throttle: 1 }, 0.05);
+          if (Math.abs(door.open) > Math.abs(widest)) widest = door.open;
+          if (depth() > 0.2) atDoor = door.open;
+        }
+        expect(depth() <= -1.4, `${def.id} should let you through, got ${(-depth()).toFixed(1)} m past it`);
+        expect(widest * from < -0.9, `${def.id} should swing away from the walker, swung ${widest.toFixed(2)} from side ${from}`);
+        expect(atDoor * from < -0.5, `${def.id} should be well open before you reach it, ${atDoor.toFixed(2)}`);
+        stand(9); // out in the street: 9 m inside can be the far doorway
+        h.wait(3.2);
+        expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
+      });
+    },
+  },
+  {
     name: 'placements: spatial validation rejects blocked and disconnected entries',
     run: (h) => {
       const city = h.sim.city;
