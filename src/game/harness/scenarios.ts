@@ -5,7 +5,7 @@ import { PROP_ASSETS, propColliderBox, type PropAssetId, type PropInstance } fro
 import { RESPAWN_SEC } from '../sim/propCollision';
 import { corners } from '../sim/propPhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { streetLayout } from '../data/streetLayout';
+import { SIDEWALK_W, streetLayout } from '../data/streetLayout';
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
@@ -2871,6 +2871,47 @@ const scenarios: Scenario[] = [
             : onLine(Math.abs(p.z - r.z), r.depth / 2) && Math.abs(p.x - r.x) <= r.width / 2 + 13));
         expect(!offKerb, `${city.name}: ${offKerb?.id} at ${offKerb?.x},${offKerb?.z} has left its kerb`);
       }
+    },
+  },
+  {
+    name: 'pedestrians (#162): crossings join dry sidewalk ends across one paved road, with clear landings',
+    run: (h) => {
+      const city = h.sim.city;
+      const { crosswalks, sidewalkRuns, keep, props } = streetLayout(city);
+      expect(crosswalks.length > 0, 'Harbor City needs crossings');
+      expect(JSON.stringify(crosswalks) === JSON.stringify(streetLayout({ ...city }).crosswalks),
+        'rebuilding the same city should produce the same crossings');
+      const ends = sidewalkRuns.flatMap(({ road, side, a, b }) => {
+        const ns = road.orientation === 'ns';
+        const offset = side * ((ns ? road.width : road.depth) + SIDEWALK_W) / 2;
+        return [a, b].map((t) => ({ x: road.x + (ns ? offset : t), z: road.z + (ns ? t : offset) }));
+      });
+      const axes = new Set<string>();
+      const solids = props.map(propColliderBox);
+      for (const { roadId, from, to, strip } of crosswalks) {
+        const road = city.roads.find((r) => r.id === roadId)!;
+        axes.add(road.orientation);
+        expect(road.surface !== 'dirt' && road.shape !== 'circle' && !city.landingStrips?.some((r) => r.id === roadId),
+          `invalid crossing road ${roadId}`);
+        for (const p of [from, to]) {
+          expect(!keep.inRoad(p.x, p.z) && ends.some((e) => e.x === p.x && e.z === p.z),
+            `missing sidewalk landing at ${roadId}`);
+        }
+        expect(road.orientation === 'ns'
+          ? from.x < strip.x0 && to.x > strip.x1 && strip.x1 - strip.x0 === road.width
+          : from.z < strip.z0 && to.z > strip.z1 && strip.z1 - strip.z0 === road.depth,
+          `crossing must span the full road at ${roadId}`);
+        const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) * 2);
+        for (let i = 0; i <= steps; i++) {
+          const x = from.x + (to.x - from.x) * i / steps;
+          const z = from.z + (to.z - from.z) * i / steps;
+          expect(!querySupportSurface(city, x, z, 0).isWater, `wet crossing at ${roadId}`);
+          expect(!city.roads.some((r) => r !== road && isInsideRoad(r, x, z)), `second road at ${roadId}`);
+          expect(!solids.some((box) => box && x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ),
+            `street furniture blocks ${roadId}`);
+        }
+      }
+      expect(axes.has('ns') && axes.has('ew'), 'crossings must serve both road orientations');
     },
   },
   {
