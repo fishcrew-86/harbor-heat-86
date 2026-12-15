@@ -431,7 +431,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'hideout areas (#108, #196, #232): drive through each gate into every unit, pick a unit as home, climb to the overwatch, walk the jetty',
+    name: 'hideout areas (#108, #196, #232, #109): drive through each gate into every unit, pick a unit as home, climb to the overwatch, walk the jetty, a boat at each island dock',
     run: (h) => {
       const city = h.sim.city;
       const colliders = buildSolidColliders(city);
@@ -460,6 +460,12 @@ const scenarios: Scenario[] = [
           driveThrough([...via, door, inside]);
           const inUnit = Math.abs(car.pos.x - unit.x) < unit.width / 2 - 1 && Math.abs(car.pos.z - unit.z) < unit.depth / 2 - 1;
           expect(inUnit, `the car should end up inside ${unit.id} (at ${car.pos.x.toFixed(1)}, ${car.pos.z.toFixed(1)})`);
+        }
+        // an island compound is reached by boat: its dock keeps a speedboat moored, so you can always leave (#109)
+        if (area.dock) {
+          const mooring = city.sites.find(({ id }) => id === area.dock)!.nodes.mooring;
+          expect(h.sim.vehicles.some((v) => VEHICLE_ARCHETYPES[v.archetype].water && Math.hypot(v.pos.x - mooring.x, v.pos.z - mooring.z) < 1),
+            `${area.id}: a speedboat should be moored at its dock`);
         }
         // on foot: up the stair to the parapet over the gate, and out along a boathouse's jetty (#196)
         const { overwatch, jetty } = city.sites.find(({ id }) => id === area.id)!.nodes;
