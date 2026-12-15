@@ -1,0 +1,166 @@
+import type { CityConfig, DoorSide, Vec3 } from '../data/types';
+import type { SolidBox } from './math';
+
+/**
+ * Working doors (#273). A door sits in a building's opening and has one number, `open` (0 shut .. 1 open), that
+ * the simulation steps, the colliders follow and the renderer draws. Garage doors come first: roll-up doors on the
+ * hideout units and sliding doors on the hangars. They are derived from each building's `interior`, so a new hideout
+ * or hangar gets its door without extra data.
+ */
+export interface DoorDef {
+  id: string;
+  buildingId: string;
+  kind: 'rollup' | 'slide';
+  label: string;
+  /** Centre of the opening on the door's own plane, at floor level */
+  x: number;
+  z: number;
+  baseY: number;
+  /** Outward normal of the wall; the opening runs along (-nz, nx) */
+  nx: number;
+  nz: number;
+  width: number;
+  height: number;
+  wallThickness: number;
+  accent: number;
+}
+
+export interface DoorState {
+  def: DoorDef;
+  /** 0 shut .. 1 open */
+  open: number;
+  /** Seconds the door still wants to stay open */
+  hold: number;
+  /** Which way it last moved, for sound and the button lamp */
+  moving: -1 | 0 | 1;
+}
+
+/** Someone a door can react to. Parked vehicles are bodies that only stop a door from closing. */
+export interface DoorUser {
+  pos: Vec3;
+  yaw: number;
+  speed: number;
+  driving: boolean;
+  /** Doors of this building open by themselves as the user arrives */
+  ownsBuildingId: string | null;
+}
+
+export interface DoorBody {
+  pos: Vec3;
+  /** Distance from `pos` that must be clear of the door */
+  radius: number;
+}
+
+const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+const OPEN_SEC = { rollup: 1.6, slide: 3 };
+const CLOSE_SEC = { rollup: 2.2, slide: 3.6 };
+/** How long a door waits after the last person near it has gone, and after someone presses its button */
+const LINGER_SEC = 1.5;
+const BUTTON_HOLD_SEC = 6;
+const PANEL_DEPTH = 0.16;
+/** Sliding doors hang on the outside of the wall: two panels a side, one in front of the other */
+export const SLIDE_PANEL_OFFSETS = [0.14, 0.32];
+
+export function buildGarageDoors(city: CityConfig): DoorDef[] {
+  return city.buildings.flatMap((b) => {
+    const intr = b.interior;
+    if (!intr || (intr.role !== 'hideout' && intr.role !== 'hangar')) return [];
+    const kind = intr.role === 'hangar' ? 'slide' as const : 'rollup' as const;
+    const [nx, nz] = NORMAL[intr.doorSide];
+    const off = intr.doorOffsets?.[intr.doorSide] ?? 0;
+    const size = intr.doorSizes?.[intr.doorSide] ?? { width: intr.doorWidth, height: intr.doorHeight };
+    // a roll-up door runs in the middle of the wall, so its slats disappear up into the lintel
+    const out = (nx ? b.width : b.depth) / 2 - (kind === 'rollup' ? intr.wallThickness / 2 : 0);
+    return [{
+      id: `${b.id}_door`, buildingId: b.id, kind, label: kind === 'slide' ? 'hangar door' : 'garage door',
+      x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
+      width: size.width, height: size.height, wallThickness: intr.wallThickness, accent: b.accentColor ?? b.color,
+    }];
+  });
+}
+
+/** A point in door space: `out` metres in front of the door (negative inside), `along` metres from its centre */
+function toDoor(d: DoorDef, p: Vec3): { out: number; along: number } {
+  const dx = p.x - d.x;
+  const dz = p.z - d.z;
+  return { out: dx * d.nx + dz * d.nz, along: -dx * d.nz + dz * d.nx };
+}
+
+const levelWith = (d: DoorDef, p: Vec3) => p.y > d.baseY - 1.5 && p.y < d.baseY + d.height;
+
+/** True while the user is heading (or, stopped, pointing) at the door */
+function facing(d: DoorDef, u: DoorUser, out: number): boolean {
+  const toward = -Math.sign(out) * (Math.sin(u.yaw) * d.nx + Math.cos(u.yaw) * d.nz);
+  return (u.driving && u.speed < -0.5 ? -toward : toward) > 0.5; // reversing in counts
+}
+
+/** The door's own sensor: anyone leaving, and the owner arriving */
+function sensed(d: DoorDef, u: DoorUser): boolean {
+  if (!levelWith(d, u.pos)) return false;
+  const { out, along } = toDoor(d, u.pos);
+  if (Math.abs(along) > d.width / 2 + (u.driving ? 2.5 : 1)) return false;
+  if (out < 0) return u.driving ? out > -11 && facing(d, u, out) : out > -3.2;
+  if (u.ownsBuildingId !== d.buildingId) return false;
+  return u.driving ? out < 14 + Math.abs(u.speed) * 0.9 && facing(d, u, out) : out < 5;
+}
+
+/** A shut door the user could open with [E]: from outside, close by on foot or lined up in front of it in a car */
+export function doorInReach(doors: readonly DoorState[], u: DoorUser): DoorState | null {
+  return doors.find(({ def, open, hold }) => {
+    if (open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
+    const { out, along } = toDoor(def, u.pos);
+    if (out < 0 || out > (u.driving ? 14 : 3.5) || Math.abs(along) > def.width / 2 + (u.driving ? 0 : 1.5)) return false;
+    return facing(def, u, out);
+  }) ?? null;
+}
+
+export function pressDoor(door: DoorState): void {
+  door.hold = Math.max(door.hold, BUTTON_HOLD_SEC);
+}
+
+/** Steps every door; true when any of them moved, so the caller knows to rebuild the colliders. */
+export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[], bodies: readonly DoorBody[], dt: number): boolean {
+  let moved = false;
+  for (const door of doors) {
+    const { def } = door;
+    door.hold = Math.max(0, door.hold - dt);
+    if (users.some((u) => sensed(def, u))) door.hold = Math.max(door.hold, LINGER_SEC);
+    // never close on someone or something: reopen and wait for the way to clear
+    if (door.hold === 0 && door.open > 0 && bodies.some((b) => {
+      if (!levelWith(def, b.pos)) return false;
+      const { out, along } = toDoor(def, b.pos);
+      return Math.abs(out) < b.radius + 0.5 && Math.abs(along) < def.width / 2 + b.radius;
+    })) door.hold = LINGER_SEC;
+    const before = door.open;
+    door.open = door.hold > 0
+      ? Math.min(1, before + dt / OPEN_SEC[def.kind])
+      : Math.max(0, before - dt / CLOSE_SEC[def.kind]);
+    door.moving = Math.sign(door.open - before) as DoorState['moving'];
+    moved ||= door.moving !== 0;
+  }
+  return moved;
+}
+
+/** Where a sliding door's four panels are: centre along the opening, and how far out from the wall */
+export function slidePanels(def: DoorDef, open: number): { along: number; out: number; width: number }[] {
+  const w = def.width / 4;
+  return [-1, 1].flatMap((s) => [
+    { along: s * (w * 0.5 + 2 * w * open), out: SLIDE_PANEL_OFFSETS[1], width: w },
+    { along: s * (w * 1.5 + w * open), out: SLIDE_PANEL_OFFSETS[0], width: w },
+  ]);
+}
+
+/** What the doors block right now. A roll-up's box rises with its bottom edge; a sliding door's panels part. */
+export function buildDoorColliders(doors: readonly DoorState[]): SolidBox[] {
+  return doors.flatMap(({ def, open }) => {
+    const box = (id: string, along: number, out: number, width: number, minY: number): SolidBox => {
+      const cx = def.x + def.nx * out - def.nz * along;
+      const cz = def.z + def.nz * out + def.nx * along;
+      const hx = def.nx ? PANEL_DEPTH / 2 : width / 2;
+      const hz = def.nx ? width / 2 : PANEL_DEPTH / 2;
+      return { id, minX: cx - hx, maxX: cx + hx, minZ: cz - hz, maxZ: cz + hz, minY, maxY: def.baseY + def.height };
+    };
+    if (def.kind === 'slide') return slidePanels(def, open).map((p, i) => box(`${def.id}_${i}`, p.along, p.out, p.width, def.baseY));
+    return open >= 0.98 ? [] : [box(def.id, 0, 0, def.width, def.baseY + def.height * open)];
+  });
+}

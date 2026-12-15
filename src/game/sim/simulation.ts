@@ -96,6 +96,7 @@ import {
   isInOutskirts,
   type SolidBox,
 } from './math';
+import { buildDoorColliders, buildGarageDoors, doorInReach, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import {
   recoverVehicle,
@@ -159,6 +160,11 @@ export class GameSimulation {
   public readonly props: PropField;
   /** Static colliders plus deck and bridge floor slabs: everything a bullet can hit that never moves */
   private readonly shotColliders: SolidBox[];
+  /** Working garage and hangar doors (#273), and what they block right now (a new array whenever one moves) */
+  public readonly doors: DoorState[];
+  public doorColliders: SolidBox[];
+  /** The static colliders and the doors together, rebuilt only when a door moves */
+  private solidColliders: SolidBox[];
   public readonly spatialReport: SpatialValidationReport;
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
@@ -229,6 +235,9 @@ export class GameSimulation {
     this.staticColliders = buildSolidColliders(this.city);
     this.props = new PropField(this.city);
     this.shotColliders = [...this.staticColliders, ...buildShotFloorBoxes(this.city)];
+    this.doors = buildGarageDoors(this.city).map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
+    this.doorColliders = buildDoorColliders(this.doors);
+    this.solidColliders = [...this.staticColliders, ...this.doorColliders];
     this.spatialReport = validateCitySpatialInvariants(this.city);
 
     this.roomSync = new RoomSyncAdapter(
@@ -237,6 +246,10 @@ export class GameSimulation {
         onRemoteEvent: (text) => this.sandbox.pushEvent(text, 'info'),
         onHostWorldSync: (blockedBridgeIds) => {
           this.career.blockedBridgeIds = blockedBridgeIds;
+        },
+        onDoorPressed: (doorId) => {
+          const door = this.doors.find(({ def }) => def.id === doorId);
+          if (door) pressDoor(door);
         },
       },
       wsUrl
@@ -519,6 +532,32 @@ export class GameSimulation {
     if (!local.insideBuildingId) return null;
     const b = this.city.buildings.find((x) => x.id === local.insideBuildingId);
     return b?.interior?.role === 'hideout' ? b : null;
+  }
+
+  private localDoorUser(local: AgentState): DoorUser {
+    const lv = this.getLocalVehicle();
+    return { pos: local.pos, yaw: lv?.yaw ?? local.yaw, speed: lv?.speed ?? 0, driving: lv !== null,
+      ownsBuildingId: this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null };
+  }
+
+  /** Open doors for whoever they sense, close them behind, and never on a person, a vehicle or an item (#273) */
+  private stepGarageDoors(local: AgentState, dt: number): void {
+    const peers = [...this.roomSync.peers.values()];
+    const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id);
+    const users: DoorUser[] = [
+      this.localDoorUser(local),
+      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null })),
+      ...bots.map((v) => ({ pos: v.pos, yaw: v.yaw, speed: v.speed, driving: true, ownsBuildingId: null })),
+    ];
+    const bodies: DoorBody[] = [
+      ...this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => ({ pos: a.pos, radius: 0.5 })),
+      ...this.vehicles.map((v) => ({ pos: v.pos, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 })),
+      ...peers.map((p) => ({ pos: p.pos, radius: p.inVehicle ? VEHICLE_ARCHETYPES[p.archetype].length / 2 : 0.5 })),
+      ...this.items.filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed).map((i) => ({ pos: i.pos, radius: 0.5 })),
+    ];
+    if (!stepDoors(this.doors, users, bodies, dt)) return;
+    this.doorColliders = buildDoorColliders(this.doors);
+    this.solidColliders = [...this.staticColliders, ...this.doorColliders];
   }
 
   private isOwnedHideout(buildingId: string | null): boolean {
@@ -1246,7 +1285,8 @@ export class GameSimulation {
     });
     this.props.knockByVehicles(carBodies, this.elapsedSec, dt);
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
-    const activeColliders = barricadeColliders.length > 0 ? [...this.staticColliders, ...barricadeColliders] : this.staticColliders;
+    this.stepGarageDoors(local, dt);
+    const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
     const footColliders = [...activeColliders, ...this.props.solid()];
 
     // 1. Discrete local player actions
@@ -1592,7 +1632,7 @@ export class GameSimulation {
 
     const barricades = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
     const rayWorld = {
-      colliders: barricades.length > 0 ? [...this.shotColliders, ...barricades] : this.shotColliders,
+      colliders: [...this.shotColliders, ...this.doorColliders, ...barricades],
       ramps: this.city.ramps,
       vehicles: this.vehicles,
       agents: this.agents,
@@ -1679,6 +1719,12 @@ export class GameSimulation {
   }
 
   private handleLocalInteract(local: AgentState): void {
+    const door = doorInReach(this.doors, this.localDoorUser(local));
+    if (door) {
+      pressDoor(door);
+      this.roomSync.sendDoorPressed(door.def.id);
+      return;
+    }
     // 1. Outskirts Chop Shop Carjacking Delivery (eject player AT Outskirts BEFORE relocating burner!)
     const lv = this.getLocalVehicle();
     if (lv) {
@@ -2426,6 +2472,9 @@ export class GameSimulation {
     if (this.activeHeist) {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
+
+    const door = doorInReach(this.doors, this.localDoorUser(local));
+    if (door) return `[E] Open the ${door.def.label}`;
 
     const leftInVan = this.freightLeftInVan(local);
     if (leftInVan) return leftInVan;

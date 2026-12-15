@@ -9,6 +9,7 @@ import type { VehicleArchetypeId } from '../../data/types';
 import { HARBOR_CITY } from '../../data/harborCity';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
+import { buildGarageDoors } from '../../sim/doors';
 
 /**
  * Record a video of the AI agent playing a gameplay loop in the real, rendered game.
@@ -16,6 +17,7 @@ import { streetLayout } from '../../data/streetLayout';
  *   npm run record -- freight           # -> agent-captures/video/freight.webm
  *   npm run record -- freight --headed
  *   npm run record -- jumps --fps60 --clip --gpu   # the crew sedan off each stunt ramp (jump feel)
+ *   npm run record -- doors --hour=8   # time of day at the start (the clock keeps running)
  *   npm run record -- freight --stills=agent-captures/stills   # also save PNG frames at the key beats
  *   npm run record -- freight --fps60      # true 60 fps: one rendered frame per 1/60 s of sim time (960x540 low-memory; --full for 1280x720)
  *                                          #   -> agent-captures/review-videos/freight-60fps.webm (needs ffmpeg)
@@ -441,12 +443,65 @@ async function jumps(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps };
+/** Working doors (#273): the owner's door opens by itself, another bay's and a hangar's on [E], each from two views */
+async function doors(d: Driver): Promise<string[]> {
+  const defs = buildGarageDoors(HARBOR_CITY);
+  const clips: [string, string, number, boolean][] = [
+    ['bldg_hideout_bay1_door', 'Your own bay: opens as you arrive', 26, false],
+    ['bldg_hideout_bay3_door', 'Another bay: [E] from the car', 9, true],
+    ['private_hangar_1_door', 'Hangar: [E] from the car', 9, true],
+  ];
+  for (const [id, label, back, press] of clips) {
+    const door = defs.find((def) => def.id === id)!;
+    const at = (out: number, along: number, y: number) => [door.x + door.nx * out - door.nz * along, y, door.z + door.nz * out + door.nx * along];
+    const stop = door.kind === 'slide' ? 1.5 : -3.5; // a hangar has a plane parked just inside
+    const side = door.kind === 'slide' ? 1 : -1;
+    for (const view of ['chase', 'front', 'inside'] as const) {
+      d.rec(false);
+      // wait out of reach until the door has shut again, but near enough (95 m) to keep the sun's shadows on the building
+      const [wx, wy, wz] = door.kind === 'slide' ? at(45, 0, door.baseY) : [0, 0, 60]; // 45 m out from the bays is the canal
+      await d.placeCar(wx, wy, wz, 0);
+      await d.wait(14);
+      const [x, y, z] = at(back, 0, door.baseY);
+      await d.freeCam(view === 'chase' ? null : view === 'front'
+        ? [...at(door.width * 0.6 + 6, side * door.width * 0.5, 2.6), ...at(0, 0, 2)]
+        : [...at(-door.width * 0.4 - 6, door.width * -0.4 * side, 2.6), ...at(0, 0, 2)]);
+      await d.placeCar(x, y, z, Math.atan2(-door.nx, -door.nz));
+      await d.caption(`${label} (${view})`);
+      await d.hud(view === 'chase');
+      await d.wait(0.5);
+      d.rec(true);
+      await d.wait(0.5);
+      if (press) {
+        await d.run({ cmd: 'press', button: 'interact' });
+        await d.wait(0.9);
+        await d.still(`${id}_${view}_opening`);
+        await d.wait(door.kind === 'slide' ? 1.8 : 0.5);
+      }
+      for (let t = 0; t < 4; t += d.slice) { // roll in at walking-the-car pace and stop inside
+        const { obs } = await d.run({ cmd: 'observe' });
+        const out = (obs!.player.pos.x - door.x) * door.nx + (obs!.player.pos.z - door.z) * door.nz;
+        const speed = (obs!.vehicle?.speedKmh ?? 0) / 3.6;
+        await d.run({ cmd: 'hold', input: { throttle: out < stop ? (speed > 0.5 ? -1 : 0) : speed < 8 ? 0.6 : 0 }, seconds: d.slice });
+        await d.frame();
+      }
+      await d.still(`${id}_${view}_in`);
+      await d.wait(view === 'chase' ? 1 : 4);
+      await d.still(`${id}_${view}_end`);
+    }
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return [];
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const name = argv.find((a) => !a.startsWith('--')) ?? 'freight';
   const headed = argv.includes('--headed');
+  const hourArg = argv.find((a) => a.startsWith('--hour='));
   const stillsArg = argv.find((a) => a.startsWith('--stills='));
   const stillsDir = stillsArg ? path.resolve(stillsArg.slice('--stills='.length)) : null;
   const fps60 = argv.includes('--fps60');
@@ -480,7 +535,7 @@ async function main(): Promise<void> {
     const page = await ctx.newPage();
     page.on('pageerror', (e) => console.error('pageerror:', e.message));
     // (a cold dev server can take well over 30 s to serve the first load on a busy machine)
-    await page.goto(`${base}/?paused=1&room=rec-${Date.now()}`, { timeout: 120_000 });
+    await page.goto(`${base}/?paused=1&room=rec-${Date.now()}${hourArg ? `&hour=${Number(hourArg.slice('--hour='.length))}` : ''}`, { timeout: 120_000 });
     await page.waitForFunction(() => Boolean(window.__HARBOR_HEAT_DEBUG__), null, { timeout: 60_000 });
     await page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.renderNow());
     const d = new Driver(page, stillsDir, framesDir);

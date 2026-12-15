@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getHideoutListing, hideoutBackYaw, hideoutHasRearDoor } from '../data/hideoutCatalog';
+import { getHideoutListing, hideoutBackYaw, hideoutHasRearDoor, hideoutKeypadLocal } from '../data/hideoutCatalog';
 import type { BuildingDef } from '../data/types';
 import { eraGrade, glowsAtNight } from './atmosphere';
 
@@ -130,8 +130,7 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
 
   /* ---------------- Tiered Hidden Storage Visuals ---------------- */
   // Doorway For Sale / Access Keypad beside the primary entrance (ADR-022)
-  const kpX = -Math.min(hw - 1.2, 3.2);
-  const kpZ = -hd + wallT + 0.14;
+  const { lx: kpX, lz: kpZ } = hideoutKeypadLocal(b);
   box(darkSteel, 0.42, 0.56, 0.12, kpX, 1.45, kpZ);
   box(keypadGlow, 0.26, 0.18, 0.04, kpX, 1.56, kpZ + 0.06);
 
