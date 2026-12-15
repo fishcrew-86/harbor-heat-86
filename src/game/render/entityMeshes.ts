@@ -937,6 +937,26 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   }
 }
 
+/**
+ * The pilot standing at an open boat's helm (#233): the boat has no cabin to hide them in, so the driver is drawn
+ * at the wheel, riding the hull's pitch and roll, hands forward on the wheel.
+ */
+export function poseAtHelm(rig: AgentRig, boat: VehicleRig): void {
+  rig.root.visible = true;
+  boat.bodyGroup.updateWorldMatrix(true, false);
+  const p = boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, 0.32, -1.05));
+  rig.root.position.copy(p);
+  rig.root.rotation.set(0, boat.root.rotation.y, 0);
+  rig.body.position.y = 0;
+  rig.body.rotation.set(0, 0, 0);
+  for (const leg of [rig.leftLeg, rig.rightLeg]) {
+    leg.rotation.set(0, 0, 0);
+    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(0.12, 0, 0);
+  }
+  rig.rightArm.rotation.set(-1.05, 0.15, -0.05);
+  rig.leftArm.rotation.set(-1.05, -0.15, 0.05);
+}
+
 export function createItemRig(item: ItemEntity): ItemRig {
   const root = new THREE.Group();
 
