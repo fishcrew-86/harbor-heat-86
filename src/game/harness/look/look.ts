@@ -12,6 +12,7 @@ import { parseWords } from '../commands';
  *   npm run look -- ui phone hideout top-right --do "cheat dirty=25000 heat=2"
  *   npm run look -- scene --view exit_bridges:approach --view car:side --hide-hud
  *   npm run look -- scene --do "goto fence --fast"
+ *   npm run look -- batch path/to/shots.json
  *   npm run look -- sound sfx:cash_in path/to/new_sound.wav
  *
  * Output: PNG contact sheets / screenshots (+ .wav renders for sounds) in agent-captures/<mode>/,
@@ -21,7 +22,7 @@ import { parseWords } from '../commands';
  * Options: --size 1280x720  --do "<harness cmd>" (repeatable, runs before ui/scene captures)
  *          --view <target>:<angle> (scene, repeatable)  --hour <0-24> (pin lighting clock)  --hide-hud  --out <dir>  --headed
  *          --browser chromium|msedge|chrome
- *          --gpu (render on the machine's GPU instead of SwiftShader: SwiftShader leaks far geometry through near walls, #118)
+ *          --gpu / --swiftshader (defaults to hardware GPU on Windows/macOS, SwiftShader on CI/Linux)
  *          --query <k=v> (repeatable: extra game URL query, e.g. sessions=3 for a returning player's HUD)
  */
 
@@ -64,7 +65,8 @@ interface Args {
 }
 
 function parseArgs(argv: string[]): Args {
-  const a: Args = { mode: argv[0] ?? 'help', targets: [], doCmds: [], views: [], hideHud: false, headed: false, gpu: false, query: [], size: { width: 1280, height: 720 }, out: resolve(ROOT, 'agent-captures') };
+  const defaultGpu = !process.env.CI && (process.platform === 'win32' || process.platform === 'darwin');
+  const a: Args = { mode: argv[0] ?? 'help', targets: [], doCmds: [], views: [], hideHud: false, headed: false, gpu: defaultGpu, query: [], size: { width: 1280, height: 720 }, out: resolve(ROOT, 'agent-captures') };
   for (let i = 1; i < argv.length; i++) {
     const w = argv[i];
     if (w === '--do') a.doCmds.push(argv[++i]);
@@ -75,6 +77,7 @@ function parseArgs(argv: string[]): Args {
     else if (w === '--query') a.query.push(argv[++i]);
     else if (w === '--headed') a.headed = true;
     else if (w === '--gpu') a.gpu = true;
+    else if (w === '--swiftshader') a.gpu = false;
     else if (w === '--browser') a.browser = argv[++i];
     else if (w === '--out') a.out = resolve(argv[++i]);
     else if (w === '--size') {
@@ -91,8 +94,9 @@ async function launch(args: Args): Promise<Browser> {
   // Swiftshader keeps WebGL working on machines/CI runners without a GPU
   // SwiftShader needs no GPU, but at the horizon it lets far geometry through near walls as stray dots (#118), so
   // judge interiors with --gpu on a machine that has one.
+  const angleBackend = process.platform === 'darwin' ? 'metal' : process.platform === 'win32' ? 'd3d11' : 'default';
   const gl = args.gpu
-    ? [`--use-angle=${process.platform === 'darwin' ? 'metal' : 'default'}`, '--enable-gpu']
+    ? [`--use-angle=${angleBackend}`, '--enable-gpu', '--enable-gpu-rasterization']
     : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   const opts = { headless: !args.headed, args: [...gl, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] };
   const order = args.browser ? [args.browser] : ['chromium', 'msedge', 'chrome'];
@@ -114,8 +118,7 @@ async function startVite(): Promise<{ server: ViteDevServer; url: string }> {
   return { server, url: url.replace(/\/$/, '') };
 }
 
-function collectErrors(page: Page): string[] {
-  const errs: string[] = [];
+function collectErrors(page: Page, errs: string[] = []): string[] {
   page.on('pageerror', (e) => errs.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !/favicon|Failed to load resource.*404/.test(m.text() + (m.location()?.url ?? ''))) errs.push(`console: ${m.text()}`);
@@ -140,9 +143,44 @@ async function settle(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
+async function captureSceneViews(
+  page: Page,
+  url: string,
+  args: Args,
+  outDir: string,
+  report: Record<string, unknown>[],
+  prefix = ''
+): Promise<void> {
+  mkdirSync(outDir, { recursive: true });
+  const setup = await openGame(page, url, args);
+  if (setup.length) report.push({ setup });
+  for (const v of args.views.length ? args.views : ['play']) {
+    if (v.startsWith('pose:')) {
+      const pose = v.slice(5).split(',').map(Number);
+      await page.evaluate((p) => window.__HARBOR_HEAT_DEBUG__!.setFreePose(p), pose);
+      await settle(page);
+      const image = resolve(outDir, `${prefix}pose_${pose.slice(0, 3).join('_')}.png`);
+      await page.screenshot({ path: image });
+      report.push({ view: v, image });
+      continue;
+    }
+    const [target, angle = 'approach'] = v.split(':');
+    if (v !== 'play' && (!SCENE_TARGETS.includes(target) || !SCENE_ANGLES.includes(angle))) {
+      report.push({ view: v, error: `Unknown view. Targets: ${SCENE_TARGETS.join(', ')}; angles: ${SCENE_ANGLES.join(', ')}` });
+      continue;
+    }
+    await page.evaluate(([t, a]) => window.__HARBOR_HEAT_DEBUG__!.setVerificationView((t === 'play' ? null : t) as never, a as never), [target, angle]);
+    await settle(page);
+    const image = resolve(outDir, `${prefix}${slug(v)}.png`);
+    await page.screenshot({ path: image });
+    const state = await page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.getStateSummary());
+    report.push({ view: v, image, state });
+  }
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  if (!['list', 'model', 'ui', 'scene', 'sound'].includes(args.mode)) {
+  if (!['list', 'model', 'ui', 'scene', 'sound', 'batch'].includes(args.mode)) {
     console.log(readFileSync(new URL(import.meta.url), 'utf-8').split('*/')[0].replace(/^[\s\S]*?\/\*\*/, '').replace(/^ \* ?/gm, ''));
     return;
   }
@@ -230,29 +268,40 @@ async function main(): Promise<void> {
     }
 
     if (args.mode === 'scene') {
-      const setup = await openGame(page, url, args);
-      if (setup.length) report.push({ setup });
-      for (const v of args.views.length ? args.views : ['play']) {
-        if (v.startsWith('pose:')) {
-          const pose = v.slice(5).split(',').map(Number);
-          await page.evaluate((p) => window.__HARBOR_HEAT_DEBUG__!.setFreePose(p), pose);
-          await settle(page);
-          const image = resolve(outDir, `pose_${pose.slice(0, 3).join('_')}.png`);
-          await page.screenshot({ path: image });
-          report.push({ view: v, image });
-          continue;
+      await captureSceneViews(page, url, args, outDir, report);
+    }
+
+    if (args.mode === 'batch') {
+      interface BatchShot {
+        name?: string;
+        hour?: number;
+        hideHud?: boolean;
+        query?: string[];
+        doCmds?: string[];
+        views?: string[];
+        outDir?: string;
+      }
+      const specPath = resolve(args.targets[0] ?? '');
+      const spec = JSON.parse(readFileSync(specPath, 'utf8')) as { shots: BatchShot[] };
+      for (const shot of spec.shots) {
+        const shotArgs: Args = {
+          ...args,
+          hour: shot.hour ?? args.hour,
+          hideHud: shot.hideHud ?? args.hideHud,
+          query: shot.query ?? args.query,
+          doCmds: shot.doCmds ?? args.doCmds,
+          views: shot.views ?? args.views,
+        };
+        const targetDir = shot.outDir ? resolve(shot.outDir) : outDir;
+        const prefix = shot.name ? `${slug(shot.name)}_` : '';
+        // A fresh context per shot: localStorage (career save, session count) must not leak between shots
+        const shotPage = await browser.newPage({ viewport: args.size });
+        collectErrors(shotPage, pageErrors);
+        try {
+          await captureSceneViews(shotPage, url, shotArgs, targetDir, report, prefix);
+        } finally {
+          await shotPage.close();
         }
-        const [target, angle = 'approach'] = v.split(':');
-        if (v !== 'play' && (!SCENE_TARGETS.includes(target) || !SCENE_ANGLES.includes(angle))) {
-          report.push({ view: v, error: `Unknown view. Targets: ${SCENE_TARGETS.join(', ')}; angles: ${SCENE_ANGLES.join(', ')}` });
-          continue;
-        }
-        await page.evaluate(([t, a]) => window.__HARBOR_HEAT_DEBUG__!.setVerificationView((t === 'play' ? null : t) as never, a as never), [target, angle]);
-        await settle(page);
-        const image = resolve(outDir, `${slug(v)}.png`);
-        await page.screenshot({ path: image });
-        const state = await page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.getStateSummary());
-        report.push({ view: v, image, state });
       }
     }
   } finally {
