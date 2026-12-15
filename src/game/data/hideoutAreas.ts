@@ -36,9 +36,12 @@ export interface HideoutArea {
   x: number;
   z: number;
   road: DoorSide;
-  roadNode: string;
-  /** world points (x, z) from the road node to the road outside the gate */
-  roadVia: [number, number][];
+  /** the road-graph node the way in starts from; an island compound starts from its `dock` instead (#109) */
+  roadNode?: string;
+  /** an island compound's dock Site: its `landing` node starts the way in, and a boat waits at its `berth` */
+  dock?: string;
+  /** world points (x, z, and y where it isn't the ground) from the road node or dock to the road outside the gate */
+  roadVia: [number, number, number?][];
   units: number;
   unitW: number;
   unitD: number;
@@ -156,6 +159,34 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
     ],
     street: { id: 'lighthouse_station_lane', name: 'Coastguard Lane', x: 634.5, z: -211, width: 7, depth: 14, orientation: 'ns' },
   },
+  {
+    // Smugglers' Cay (#109): weathered net sheds beside the dirt strip, reached by boat — a track runs up from the
+    // dock at the cay's south tip to the gate, and the roof looks out over the strip
+    id: 'cay_sheds', name: 'Cay Net Sheds', unitName: 'Shed', district: "Smugglers' Cay", zone: 'city', x: 640, z: 340, road: 'west',
+    dock: 'smugglers_cay_dock', roadVia: [[626, 406.3, 0.35], [626, 405.7], [634.5, 397], [634.5, 354]], units: 3, unitW: 14, unitD: 16, unitH: 6,
+    yard: 22, gateU: -14, color: 0x9c7862, roofColor: 0x5e5a50, accents: [0xd9a03a, 0x3f9fb0, 0xb94a3a],
+    cover: [
+      ...car('jeep', -2, 9, true, 0x5a6b4a),
+      box('net_crates', 'crate', 16, 3, 3, 1.6, 1.3, 0x7a6448),
+      box('tyres', 'crate', 8, 3, 2, 2, 1.1, 0x2a2a2a),
+      box('bait_freezer', 'counter', -22, 19, 1.6, 1.2, 1.4, 0xdde4e6),
+      ...barriers('barrier', 22, 2.5, 2),
+    ],
+    street: { id: 'cay_sheds_track', name: 'Cay Track', x: 634.5, z: 377, width: 6, depth: 46, orientation: 'ns', surface: 'dirt' },
+  },
+  {
+    // Rocky Island (#109): concrete bunkers on the island's east shoulder, a short walk up from the new dock
+    id: 'rocky_bunkers', name: 'Rocky Point Bunkers', unitName: 'Bunker', district: 'Rocky Island', zone: 'city', x: -615, z: -226, road: 'north',
+    dock: 'rocky_island_dock', roadVia: [[-591.7, -236, 0.35], [-592.3, -236], [-601, -236]], units: 3, unitW: 14, unitD: 16, unitH: 5.5,
+    yard: 22, gateU: 14, color: 0x919c9e, roofColor: 0x5d6266, accents: [0xc0392b, 0xd9b23c, 0x3f8fa8],
+    cover: [
+      ...car('car_a', -12, 8, true, 0x6a4a36),
+      box('container', 'container', -21, 5, 2.6, 6, 2.6, 0x5a6a3a),
+      box('crates', 'crate', 4, 3, 2.4, 1.6, 1.4, 0x8a6a4a),
+      box('dumpster', 'dumpster', -22, 19, 3.2, 1.6, 1.5, 0x3d6f8f),
+      ...barriers('barrier', 24, 2.5, 2),
+    ],
+  },
 ];
 
 /** The first upgrade unit's bay number, after the eight starter garages */
@@ -213,8 +244,11 @@ function build(area: HideoutArea, firstBay: number) {
       label: `${area.unitName.toUpperCase()} ${i + 1} — HIDEOUT` },
   }));
 
-  const intoYard = [...area.roadVia.map(([x, z]) => ({ x, y: 0, z })),
+  const intoYard = [...area.roadVia.map(([x, z, y = 0]) => ({ x, y, z })),
     ...(G ? [p3(gateU, -RAMP - 2, 0), p3(gateU, -RAMP, 0), p3(gateU, 0), p3(gateU, 4)] : [p3(gateU, -4), p3(gateU, 4)])];
+  /** the way in from the road, or from the island's dock (#109) */
+  const approach = (via: { x: number; y: number; z: number }[]): NonNullable<SiteNode['approach']> =>
+    area.dock ? { dock: { siteId: area.dock, nodeId: 'landing' }, via } : { roadNodeId: area.roadNode, via };
   /** the drive lane along the units' doors, kept clear of cover */
   const lane = Y - 8;
   const sites: Site[] = buildings.map((b, i) => {
@@ -223,7 +257,7 @@ function build(area: HideoutArea, firstBay: number) {
     return {
       id: b.id, district: area.district, tierHint: 'full_interior',
       nodes: {
-        front_entry: node(Y, inward, { roadNodeId: area.roadNode, via: [...intoYard, p3(gateU, lane), p3(uc, lane)] }),
+        front_entry: node(Y, inward, approach([...intoYard, p3(gateU, lane), p3(uc, lane)])),
         return_parking: node(Y - 8, outward),
         return_walkway: node(Y + 4, inward),
         starter_parking: node(Y - 6, outward),
@@ -244,11 +278,11 @@ function build(area: HideoutArea, firstBay: number) {
   sites.push({
     id: area.id, district: area.district, tierHint: 'exterior',
     nodes: {
-      gate: { ...at(gateU, 0), baseY: G, yaw: inward, approach: { roadNodeId: area.roadNode, via: intoYard.slice(0, -1) } },
+      gate: { ...at(gateU, 0), baseY: G, yaw: inward, approach: approach(intoYard.slice(0, -1)) },
       side_gate: { ...at(-hw, (sideGate.v0 + sideGate.v1) / 2), baseY: G, yaw: yaw(rx, rz) },
-      overwatch: { ...at(laneU - 2, roofV), baseY: H, yaw: outward, approach: { roadNodeId: area.roadNode, via: roofRoute } },
+      overwatch: { ...at(laneU - 2, roofV), baseY: H, yaw: outward, approach: approach(roofRoute) },
       overwatch_west: { ...at(u0 + 3, roofV), baseY: H, yaw: outward },
-      ...(area.jetty ? { jetty: { ...at(slipUs[0], far - 1.5), baseY: JETTY_Y, yaw: inward, approach: { roadNodeId: area.roadNode, via: jettyRoute } } } : {}),
+      ...(area.jetty ? { jetty: { ...at(slipUs[0], far - 1.5), baseY: JETTY_Y, yaw: inward, approach: approach(jettyRoute) } } : {}),
     },
   });
 
@@ -397,13 +431,16 @@ export function addHideoutAreas(city: CityConfig): CityConfig {
       placements[ids.returnWalkway] = { siteId, nodeId: 'return_walkway' };
     }
   }
-  const boats = areas.flatMap(({ boats }) => boats);
+  // an island compound's dock keeps a speedboat at its berth, so a crew whose home is out there can always get off it
+  const islandBoats = HIDEOUT_AREAS.filter(({ dock }) => dock && city.sites.some(({ id }) => id === dock))
+    .map((area) => ({ placementId: `${area.dock}_boat`, siteId: area.dock!, nodeId: 'mooring', label: `${area.district} Speedboat` }));
+  const boats = [...areas.flatMap(({ boats }) => boats), ...islandBoats];
   for (const b of boats) placements[b.placementId] = { siteId: b.siteId, nodeId: b.nodeId };
   const sites = areas.flatMap(({ sites }) => sites);
   return {
     ...city,
     spawns: [...city.spawns, ...boats.map((b) => {
-      const node = sites.find(({ id }) => id === b.siteId)!.nodes[b.nodeId];
+      const node = [...sites, ...city.sites].find(({ id }) => id === b.siteId)!.nodes[b.nodeId];
       return { id: `spawn_${b.placementId}`, kind: 'vehicle' as const, archetype: 'boat' as const, x: node.x, z: node.z, baseY: node.baseY, yaw: node.yaw, label: b.label };
     })],
     roads: [...city.roads, ...HIDEOUT_AREAS.flatMap(({ street }) => street ? [street] : [])],
