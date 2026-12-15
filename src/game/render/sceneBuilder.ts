@@ -8,6 +8,7 @@ import { dressHideoutInterior } from './hideoutInterior';
 import { dressPoliceStation } from './policeStationInterior';
 import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
+import { dressLaundromat } from './laundromatInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { streetLayout } from '../data/streetLayout';
@@ -296,7 +297,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   // a hangar is lit by its own white striplights, not tinted by its trim colour (#234)
   const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
-  group.add(interiorLight);
+  if (intr.dressing !== 'laundromat') group.add(interiorLight); // its ceiling hangs at this height, lit by its own tubes
 
   // Role-specific interior landmarks
   if (intr.role === 'quick_stop') {
@@ -478,6 +479,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     dressCityHall(group);
   } else if (intr.dressing === 'prison') {
     dressPrison(group);
+  } else if (intr.dressing === 'laundromat') {
+    dressLaundromat(group);
   } else if (intr.role === 'bank_vault') {
     const vaultDoor = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 0.6), flatMat(0x475569, 0.35, 0.75));
     vaultDoor.position.set(0, 1.7, -hd + 2.2);
