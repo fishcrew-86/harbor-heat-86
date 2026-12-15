@@ -1,3 +1,7 @@
+import type { Vec3 } from '../data/types';
+import { readFileSync } from 'node:fs';
+import { navFile, navHash } from './bakeNav';
+import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
 import { findStreetLampPositions, isInsideRoad } from '../data/streetLamps';
 import { findConnectedRoadPath } from '../sim/pathfinding';
 import { CameraRig } from '../render/cameraRig';
@@ -2818,6 +2822,48 @@ const scenarios: Scenario[] = [
             : onLine(Math.abs(p.z - r.z), r.depth / 2) && Math.abs(p.x - r.x) <= r.width / 2 + 13));
         expect(!offKerb, `${city.name}: ${offKerb?.id} at ${offKerb?.x},${offKerb?.z} has left its kerb`);
       }
+    },
+  },
+  {
+    name: 'pedestrians (#244): baked paths stay on crossings, reject disconnected trips and detect stale maps',
+    run: (h) => {
+      const city = h.sim.city;
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const nav = gridProvider(data);
+      const path = (a: Vec3, b: Vec3) => {
+        const query = nav.requestPath(a, b);
+        let result = query.next();
+        while (!result.done) result = query.next();
+        return result.value;
+      };
+      for (const { from, to, roadId } of streetLayout(city).crosswalks) {
+        const a = nav.nearestWalkable({ ...from, y: 0 }, 0.6)!;
+        const b = nav.nearestWalkable({ ...to, y: 0 }, 0.6)!;
+        const route = a && b && path(a, b);
+        expect(route && route.length > 1, `no path across ${roadId}`);
+        let crossed = false;
+        for (let j = 1; j < route!.length; j++) {
+          const p = route![j - 1], q = route![j];
+          const n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) * 8);
+          for (let k = 0; k <= n; k++) {
+            const x = p.x + (q.x - p.x) * k / n, z = p.z + (q.z - p.z) * k / n;
+            expect(nav.isWalkable(x, z), `route leaves walkable cells at ${roadId}`);
+            if (streetLayout(city).keep.inRoad(x, z)) {
+              const strip = streetLayout(city).crosswalks[(nav.crossingAt(x, z) ?? 0) - 1]?.strip;
+              expect(strip && x >= strip.x0 && x <= strip.x1 && z >= strip.z0 && z <= strip.z1,
+                `jaywalking at ${roadId} (${x}, ${z})`);
+              crossed = true;
+            }
+          }
+        }
+        expect(crossed, `missing crossing on ${roadId}`);
+      }
+      const start = centre(data.width, data.runs[0][0]);
+      const isolated = data.runs.find((run) => run[2] !== data.runs[0][2]);
+      if (isolated) expect(!path(start, centre(data.width, isolated[0])), 'cannot route between islands');
+      const goal = nav.randomReachablePoint(start, 0, Infinity, () => 0);
+      expect(goal && path(start, goal), 'wandering must choose a reachable goal');
+      expect(navHash({ ...city, roads: city.roads.slice(1) }) !== data.hash, 'removing a road must invalidate the bake');
     },
   },
   {
