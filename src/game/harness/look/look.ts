@@ -118,8 +118,7 @@ async function startVite(): Promise<{ server: ViteDevServer; url: string }> {
   return { server, url: url.replace(/\/$/, '') };
 }
 
-function collectErrors(page: Page): string[] {
-  const errs: string[] = [];
+function collectErrors(page: Page, errs: string[] = []): string[] {
   page.on('pageerror', (e) => errs.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !/favicon|Failed to load resource.*404/.test(m.text() + (m.location()?.url ?? ''))) errs.push(`console: ${m.text()}`);
@@ -295,7 +294,14 @@ async function main(): Promise<void> {
         };
         const targetDir = shot.outDir ? resolve(shot.outDir) : outDir;
         const prefix = shot.name ? `${slug(shot.name)}_` : '';
-        await captureSceneViews(page, url, shotArgs, targetDir, report, prefix);
+        // A fresh context per shot: localStorage (career save, session count) must not leak between shots
+        const shotPage = await browser.newPage({ viewport: args.size });
+        collectErrors(shotPage, pageErrors);
+        try {
+          await captureSceneViews(shotPage, url, shotArgs, targetDir, report, prefix);
+        } finally {
+          await shotPage.close();
+        }
       }
     }
   } finally {

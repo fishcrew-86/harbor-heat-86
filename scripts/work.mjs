@@ -126,7 +126,10 @@ async function ready(args) {
   if (unticked.length) fail(`PR template has unticked boxes (tick them, or delete lines that don't apply):\n${unticked.join('\n')}`);
 
   if (!args.includes('--skip-gates')) {
-    await Promise.all(['typecheck', 'verify:spatial', 'build:bundle', 'test:scenarios'].map(runGateAsync));
+    // Let every gate finish, so none keeps running in the background and all failures show at once
+    const results = await Promise.allSettled(['typecheck', 'verify:spatial', 'build:bundle', 'test:scenarios'].map(runGateAsync));
+    const failures = results.filter((r) => r.status === 'rejected').map((r) => r.reason.message);
+    if (failures.length) fail(failures.join('\n\n'));
   }
   if (pr.isDraft) gh('pr', 'ready', String(pr.number));
   // The author lands their own PR: it merges itself once approved and CI passes. Reviewers only approve.

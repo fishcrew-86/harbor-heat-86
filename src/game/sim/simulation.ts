@@ -158,6 +158,7 @@ interface CachedCityColliders {
   parapets: CityConfig['parapets'];
   decks: CityConfig['decks'];
   bridges: CityConfig['bridges'];
+  props: CityConfig['props'];
   staticColliders: SolidBox[];
   shotColliders: SolidBox[];
 }
@@ -170,7 +171,8 @@ function getCityColliders(city: CityConfig): { staticColliders: SolidBox[]; shot
     hit.pillars === city.pillars &&
     hit.parapets === city.parapets &&
     hit.decks === city.decks &&
-    hit.bridges === city.bridges
+    hit.bridges === city.bridges &&
+    hit.props === city.props
   ) {
     return hit;
   }
@@ -181,6 +183,7 @@ function getCityColliders(city: CityConfig): { staticColliders: SolidBox[]; shot
     parapets: city.parapets,
     decks: city.decks,
     bridges: city.bridges,
+    props: city.props,
     staticColliders,
     shotColliders,
   };

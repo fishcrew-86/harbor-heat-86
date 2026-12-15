@@ -4,15 +4,17 @@
  *
  * Usage:
  *   node scripts/pr-media.mjs capture --spec shots.json --out agent-captures/issue-123 [--refresh-before]
- *     - Captures `before/` once from a temporary `origin/main` git worktree (cached for subsequent rounds).
+ *     - Captures `before/` once from a temporary `origin/main` git worktree (cached until the spec or
+ *       origin/main changes).
  *     - Captures `after/` from the current working tree using `npm run look -- batch`.
  *   node scripts/pr-media.mjs blind --before <dir> --after <dir> --out <dir>
- *     - Shuffles matching filenames into randomized X / Y pairs and writes `key.json` separately.
+ *     - Shuffles matching filenames into randomized X / Y pairs. The answer key goes to `<out>-key.json`, beside
+ *       the folder and not in it, so a reviewer pointed at the folder can't see it.
  *   node scripts/pr-media.mjs gist --dir <dir> [--gist <id>] [--tag <prefix>] [--no-webp]
  *     - Optionally converts static PNGs to compact WebP via ffmpeg, pushes to a GitHub Gist,
  *       resolves the full 40-char commit SHA, verifies HTTP 200, and prints ready-to-paste Markdown.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -52,6 +54,10 @@ function parseFlags(argv) {
   return flags;
 }
 
+const clearImages = (dir) => {
+  for (const f of fs.readdirSync(dir)) if (/\.(png|webp|jpg|gif)$/i.test(f)) fs.rmSync(path.join(dir, f));
+};
+
 function captureCmd(flags) {
   const specPath = path.resolve(flags.spec ?? fail('--spec <shots.json> is required'));
   const outRoot = path.resolve(flags.out ?? fail('--out <dir> is required'));
@@ -70,32 +76,47 @@ function captureCmd(flags) {
     return p;
   };
 
-  // Capture `before/` once from origin/main via a temporary worktree unless --refresh-before is set
+  // Capture `before/` from origin/main via a temporary worktree. The stamp is written only after a capture succeeds,
+  // so a changed spec, a newer main or an interrupted run all recapture.
+  run('git', ['fetch', '-q', 'origin', 'main']);
+  const baseSha = run('git', ['rev-parse', 'origin/main']);
+  const stampFile = path.join(outRoot, '.before-stamp');
+  const stamp = crypto.createHash('sha256').update(`${baseSha}\n${JSON.stringify(baseSpec)}`).digest('hex');
+  const cached = fs.existsSync(stampFile) && fs.readFileSync(stampFile, 'utf8') === stamp;
   const existingBefore = fs.readdirSync(beforeDir).filter((f) => /\.(png|webp|jpg|gif)$/i.test(f));
-  if (flags['refresh-before'] || existingBefore.length === 0) {
+  if (flags['refresh-before'] || !cached || existingBefore.length === 0) {
+    fs.rmSync(stampFile, { force: true });
+    clearImages(beforeDir);
     const wtDir = path.join(os.tmpdir(), `hh-before-${Date.now()}`);
     const beforeSpec = writeSpecFor(beforeDir, '.before-spec.json');
+    const wtModules = path.join(wtDir, 'node_modules');
+    let linked = false;
     try {
-      run('git', ['fetch', '-q', 'origin', 'main']);
-      run('git', ['worktree', 'add', '-q', '--detach', wtDir, 'origin/main']);
+      run('git', ['worktree', 'add', '-q', '--detach', wtDir, baseSha]);
       // Reuse node_modules from main checkout if missing in worktree
-      const wtModules = path.join(wtDir, 'node_modules');
       const rootModules = path.resolve('node_modules');
       if (!fs.existsSync(wtModules) && fs.existsSync(rootModules)) {
         fs.symlinkSync(rootModules, wtModules, 'junction');
+        linked = true;
       }
       execFileSync('npm run look -- batch ' + JSON.stringify(beforeSpec), { cwd: wtDir, shell: true, stdio: 'inherit' });
     } finally {
+      // Drop the link first: `git worktree remove --force` follows a junction and empties the real node_modules.
+      // If this throws, the worktree is left in place on purpose.
+      if (linked) fs.unlinkSync(wtModules);
       try {
         run('git', ['worktree', 'remove', '--force', wtDir]);
       } catch {
         fs.rmSync(wtDir, { recursive: true, force: true });
       }
     }
+    if (!fs.readdirSync(beforeDir).some((f) => /\.png$/i.test(f))) fail('No before/ images were captured from origin/main; see the output above.');
+    fs.writeFileSync(stampFile, stamp);
   } else {
     console.log(`✓ Reusing ${existingBefore.length} cached before/ capture(s) in ${beforeDir}`);
   }
 
+  clearImages(afterDir); // no leftovers from shots that were since renamed or removed
   const afterSpec = writeSpecFor(afterDir, '.after-spec.json');
   execFileSync('npm run look -- batch ' + JSON.stringify(afterSpec), { shell: true, stdio: 'inherit' });
   console.log(`✓ Capture complete:\n  before: ${beforeDir}\n  after:  ${afterDir}`);
@@ -109,7 +130,9 @@ function blindCmd(flags) {
 
   const mediaRe = /\.(png|webp|jpg|jpeg|gif|webm|mp4)$/i;
   const beforeFiles = new Set(fs.readdirSync(beforeDir).filter((f) => mediaRe.test(f)));
-  const common = fs.readdirSync(afterDir).filter((f) => mediaRe.test(f) && beforeFiles.has(f)).sort();
+  const afterFiles = new Set(fs.readdirSync(afterDir).filter((f) => mediaRe.test(f)));
+  const common = [...afterFiles].filter((f) => beforeFiles.has(f)).sort();
+  const unmatched = [...[...beforeFiles].filter((f) => !afterFiles.has(f)).map((f) => `before/${f}`), ...[...afterFiles].filter((f) => !beforeFiles.has(f)).map((f) => `after/${f}`)];
   if (!common.length) fail('No matching before/after media files found.');
 
   const key = {};
@@ -127,12 +150,14 @@ function blindCmd(flags) {
     key[stem] = { X: flip ? 'after' : 'before', Y: flip ? 'before' : 'after' };
     pairs.push({ view: stem, X: xPath, Y: yPath });
   }
-  const keyFile = path.join(outDir, 'blind-key.json');
+  const keyFile = `${outDir}-key.json`;
   fs.writeFileSync(keyFile, JSON.stringify(key, null, 2));
-  console.log(JSON.stringify({ outDir, keyFile, pairs }, null, 2));
+  console.log(JSON.stringify({ outDir, pairs }, null, 2));
+  console.log(`\nAnswer key (keep it out of the reviewer's prompt): ${keyFile}`);
+  if (unmatched.length) console.error(`\n⚠ Not in the review, no matching before/after file:\n${unmatched.map((f) => `  ${f}`).join('\n')}`);
 }
 
-function gistCmd(flags) {
+async function gistCmd(flags) {
   const dir = path.resolve(flags.dir ?? fail('--dir <dir> is required'));
   const gistId = flags.gist ?? 'a52ad97c31862e2c3dcddc3b8f5d6a0f';
   const tag = flags.tag ? `${flags.tag.replace(/[^a-z0-9._-]+/gi, '_')}_` : '';
@@ -165,21 +190,23 @@ function gistCmd(flags) {
   }
 
   run('git', ['-C', cloneDir, 'add', ...uploaded.map((u) => u.name)]);
-  try {
-    run('git', ['-C', cloneDir, 'commit', '-m', `Upload PR media (${tag || 'batch'})`]);
-    run('git', ['-C', cloneDir, 'push']);
-  } catch {
-    /* already up to date */
-  }
+  const staged = spawnSync('git', ['-C', cloneDir, 'diff', '--cached', '--quiet']).status !== 0;
+  if (staged) run('git', ['-C', cloneDir, 'commit', '-m', `Upload PR media (${tag || 'batch'})`]);
+  run('git', ['-C', cloneDir, 'push']); // always: an earlier run may have committed and then failed to push
   const fullSha = run('git', ['-C', cloneDir, 'rev-parse', 'HEAD']);
   const user = run('gh', ['api', 'user', '--jq', '.login']);
 
-  const urls = uploaded.map((u) => {
+  const urls = [];
+  for (const u of uploaded) {
     const url = `https://gist.githubusercontent.com/${user}/${gistId}/raw/${fullSha}/${u.name}`;
-    const status = execFileSync('curl.exe', ['-s', '-o', os.platform() === 'win32' ? 'NUL' : '/dev/null', '-w', '%{http_code}', '-I', url], { encoding: 'utf8' }).trim();
-    if (status !== '200') fail(`Gist URL returned HTTP ${status}: ${url}`);
-    return { ...u, url };
-  });
+    const { status } = await fetch(url, { method: 'HEAD' });
+    if (status !== 200) {
+      console.error(`✗ Gist URL returned HTTP ${status}: ${url}`);
+      process.exitCode = 1; // not process.exit(): right after a fetch it crashes Node on Windows
+      return;
+    }
+    urls.push({ ...u, url });
+  }
 
   console.log('\nVerified Gist URLs (40-char SHA, HTTP 200):');
   for (const u of urls) console.log(`- ${u.source} -> ${u.url}`);
@@ -190,5 +217,5 @@ const [cmd, ...rest] = process.argv.slice(2);
 const flags = parseFlags(rest);
 if (cmd === 'capture') captureCmd(flags);
 else if (cmd === 'blind') blindCmd(flags);
-else if (cmd === 'gist') gistCmd(flags);
+else if (cmd === 'gist') await gistCmd(flags);
 else fail('usage: node scripts/pr-media.mjs <capture|blind|gist> [options]');

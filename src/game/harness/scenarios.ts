@@ -3043,7 +3043,7 @@ const scenarios: Scenario[] = [
       const city = h.sim.city;
       const { crosswalks, sidewalkRuns, keep, props } = streetLayout(city);
       expect(crosswalks.length > 0, 'Harbor City needs crossings');
-      expect(JSON.stringify(crosswalks) === JSON.stringify(streetLayout({ ...city }).crosswalks),
+      expect(JSON.stringify(crosswalks) === JSON.stringify(streetLayout({ ...city, buildings: [...city.buildings] }).crosswalks),
         'rebuilding the same city should produce the same crossings');
       const ends = sidewalkRuns.flatMap(({ road, side, a, b }) => {
         const ns = road.orientation === 'ns';
@@ -3085,7 +3085,8 @@ const scenarios: Scenario[] = [
       const props = streetLayout(city).props;
       expect(props.length > 100, `expected a dressed town, got ${props.length} props`);
       // a fresh copy of the city lays out the same props (same ids, same spots) for every player
-      const again = streetLayout({ ...city });
+      // (the layout cache is keyed on the buildings array, so that has to be a copy too)
+      const again = streetLayout({ ...city, buildings: [...city.buildings] });
       expect(again.props.length === props.length && again.props.every((p, i) => p.id === props[i].id && p.x === props[i].x && p.z === props[i].z), 'the street layout should be identical on every build');
       for (const p of props) {
         const asset = PROP_ASSETS[p.asset];
@@ -3662,6 +3663,7 @@ if (!isMainThread && parentPort) {
     const workerCount = Math.min(queue.length, Math.max(1, Math.min(maxWorkers, 12)));
     const entryFile = fileURLToPath(import.meta.url);
 
+    process.exitCode = 1; // only finish() may report success
     const tAll = Date.now();
     let failed = 0;
     let remaining = queue.length;
@@ -3679,18 +3681,22 @@ if (!isMainThread && parentPort) {
     };
 
     const workers: Worker[] = [];
-    for (let i = 0; i < workerCount; i++) {
+    const startWorker = () => {
       const w = new Worker(entryFile);
       workers.push(w);
+      let current: string | null = null; // the scenario this worker is running
       const dispatchNext = () => {
         if (nextPos < queue.length) {
-          w.postMessage({ type: 'run', index: queue[nextPos++].index });
+          const next = queue[nextPos++];
+          current = next.sc.name;
+          w.postMessage({ type: 'run', index: next.index });
         } else {
           w.postMessage({ type: 'exit' });
         }
       };
       w.on('message', (msg: { type: string; index: number; ok: boolean; output: string; ms: number }) => {
         if (msg.type !== 'done') return;
+        current = null;
         console.log(msg.output);
         if (!msg.ok) failed++;
         newTimings[scenarios[msg.index].name] = msg.ms;
@@ -3702,13 +3708,18 @@ if (!isMainThread && parentPort) {
           dispatchNext();
         }
       });
-      w.on('error', (err) => {
-        console.error(`Worker error: ${err.message}`);
+      w.on('error', (err) => console.error(`Worker error: ${err.message}`));
+      // 'exit' also follows every 'error': fail the scenario the worker died on and let a new worker take the rest
+      w.on('exit', () => {
+        if (current === null) return;
+        console.log(`FAIL  ${current}\n      its worker crashed`);
         failed++;
         remaining--;
         if (remaining === 0) finish();
+        else if (nextPos < queue.length) startWorker();
       });
       dispatchNext();
-    }
+    };
+    for (let i = 0; i < workerCount; i++) startWorker();
   }
 }

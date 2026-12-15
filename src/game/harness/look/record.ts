@@ -76,11 +76,17 @@ class Driver {
     return this.videoPipe && !this.capture ? 0.25 : SLICE_SEC;
   }
 
-  /** Render the current sim state; in --fps60 mode pipe the frame straight into ffmpeg stdin. */
+  /**
+   * Show the current sim state. --fps60 draws it at once and pipes it into ffmpeg; otherwise wait two display
+   * frames, because Playwright records the screen in real time and needs that pacing.
+   */
   async frame(): Promise<void> {
     if (this.videoPipe && !this.capture) return; // fast-forwarding between clips: nothing to draw or save
+    if (!this.videoPipe) {
+      await this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
+      return;
+    }
     await this.page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.renderNow());
-    if (!this.videoPipe) return;
     const buf = await this.page.screenshot(LITE ? { type: 'jpeg', quality: 90 } : undefined);
     this.frameN++;
     if (!this.videoPipe.proc.stdin!.write(buf)) {
