@@ -342,8 +342,7 @@ export class GameHUD {
         <div><b>F11</b></div><div>Full screen: keeps browser shortcuts (Ctrl+W, Alt, Tab) out of the game. Hold Esc to leave</div>
         <div><b>SPACE / SHIFT</b></div><div>Handbrake Drift (Shift does nothing in a car) · On foot: Jump / Sprint</div>
         <div><b>Left / Right Mouse</b></div><div>On foot: Fire 9mm Sidearm (draws it from another slot) / Hold to Aim over the shoulder</div>
-        <div><b>F</b></div><div>Exit / Enter Vehicle (Coupe, Sedan, Armored Van, Box Truck)</div>
-        <div><b>E</b></div><div>Interact: Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, Racks, Hideout Cash Drop, Fence</div>
+                <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, Racks, Hideout Cash Drop, Fence</div>
         <div><b>G</b></div><div>Drop / Toss held item</div>
         <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
         <div><b>X</b></div><div>Toggle Ski Mask (hides your face; Police flag masked suspects in the City)</div>

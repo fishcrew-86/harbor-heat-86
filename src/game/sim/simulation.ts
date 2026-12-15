@@ -2,8 +2,8 @@ import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
-import { LITTER_PLACEMENTS } from '../data/placements';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { streetLayout } from '../data/streetLayout';
 import { GANGS, ITEM_TEMPLATES, PLAYER_CREW_COLORS, RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
@@ -114,6 +114,7 @@ export interface SimSnapshot {
   isHost: boolean;
   wsConnected: boolean;
   shotEvents: ShotEvent[];
+  collectedLitterIds: string[];
 }
 
 const LOCAL_AGENT_ID = 'local_runner';
@@ -169,6 +170,8 @@ export class GameSimulation {
   private fireBufferInput: { origin: PlayerInput['aimOrigin']; dir: PlayerInput['aimDir'] } | null = null;
 
   private triggeredSecrets: Set<string> = new Set();
+  private collectedLitterIds: Set<string> = new Set();
+  private lastLitterResetDay = 1;
   private heistCooldowns: Map<string, number> = new Map();
   private policeRespawnTimers: Map<string, number> = new Map();
   private raidHoldSec = 0;
@@ -839,7 +842,7 @@ export class GameSimulation {
       playerCar.lastSafePos = { ...playerCar.pos };
       playerCar.lastSafeYaw = playerCar.yaw;
     } else if (bay) {
-      playerCar.pos = { x: bay.x, y: 0, z: bay.z };
+      playerCar.pos = { x: bay.x, y: bay.baseY ?? 0, z: bay.z };
       playerCar.yaw = bay.yaw;
       playerCar.lastSafePos = { ...playerCar.pos };
       playerCar.lastSafeYaw = playerCar.yaw;
@@ -958,13 +961,8 @@ export class GameSimulation {
     const pistol = createItem('sidearm', localAgent.pos);
     this.items.push(pistol);
     giveItemToAgent(localAgent, pistol);
-
-    // World E-Waste Scrap Bags around City & Outskirts
-    for (const feature of LITTER_PLACEMENTS) {
-      const bag = createItem('garbage_bag', resolveCityPlacementVec3(this.city, feature));
-      bag.trashCount = 1;
-      this.items.push(bag);
-    }
+    this.collectedLitterIds.clear();
+    this.lastLitterResetDay = this.career.day;
 
     // Rooftop & Mezzanine Secret Stash Items
     const rooftopSecret = this.city.secretTriggers.find((s) => s.id === 'secret_rooftop_stash');
@@ -1001,6 +999,13 @@ export class GameSimulation {
 
     // 1. Discrete local player actions
     if (input.selectSlot !== null && input.selectSlot >= 0 && input.selectSlot <= 2) {
+      if (input.selectSlot !== local.activeSlot) {
+        const current = getActiveItem(local, this.items);
+        if (current && current.category === 'bulk') {
+          dropActiveItem(local, this.items, 1.5);
+          this.sandbox.pushEvent(`Set down ${current.label}`, 'info');
+        }
+      }
       local.activeSlot = input.selectSlot;
     }
 
@@ -1014,19 +1019,13 @@ export class GameSimulation {
       );
     }
 
+    if (this.career.day !== this.lastLitterResetDay) {
+      this.collectedLitterIds.clear();
+      this.lastLitterResetDay = this.career.day;
+    }
+
     if (input.enterExitVehicle) {
-      const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items);
-      if (res.action === 'entered' && res.vehicle) {
-        this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
-      } else if (res.action === 'exited') {
-        this.sandbox.pushEvent('On foot — [E] interact/trunk/heist, [G] drop, [X] mask, [F] car', 'info');
-      } else if (res.action === 'locked') {
-        this.sandbox.pushEvent('Vehicle is locked!', 'alert');
-      } else if (res.action === 'impounded' && res.vehicle) {
-        this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk to get it back.`, 'alert');
-      } else if (res.action === 'bulk' && res.item) {
-        this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
-      }
+      this.toggleLocalEnterExit(local);
     }
 
     if (input.lockCar) {
@@ -1251,17 +1250,6 @@ export class GameSimulation {
     // 8. Check Police Criminal Mask spotting & Busted box-in stakes inside City Limits
     this.stepPoliceDetectionAndBust(local, inOutskirts, dt);
 
-    // 8b. Respawn E-Waste Scrap Bags when fewer than 3 remain
-    const activeLitter = this.items.filter(
-      (it) => it.kind === 'garbage_bag' && !it.holderId && !it.consumed && (it.trashCount ?? 0) > 0
-    ).length;
-    if (activeLitter < 3) {
-      const feature = LITTER_PLACEMENTS[Math.floor(this.elapsedSec) % LITTER_PLACEMENTS.length];
-      const bag = createItem('garbage_bag', resolveCityPlacementVec3(this.city, feature));
-      bag.trashCount = 1;
-      this.items.push(bag);
-    }
-
     // 9. Tick Sandbox Economy (Day Clock, Hideout Benches, AI Fleet, Raids, Heat Cooling)
     tickCareerEconomy(this.career, this.city, inOutskirts, dt, this.sandbox.pushEvent, this.hideoutRaidRoll);
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
@@ -1303,6 +1291,10 @@ export class GameSimulation {
     if (!held || held.kind !== 'sidearm') {
       const gunSlot = local.slots.findIndex((id) => id !== null && this.items.find((i) => i.id === id)?.kind === 'sidearm');
       if (gunSlot >= 0) {
+        if (held && held.category === 'bulk') {
+          dropActiveItem(local, this.items, 1.5);
+          this.sandbox.pushEvent(`Set down ${held.label}`, 'info');
+        }
         local.activeSlot = gunSlot;
         local.shootCooldown = 0.25; // draw time
         this.sandbox.pushEvent('Drew the 9mm Sidearm.', 'info');
@@ -1449,6 +1441,10 @@ export class GameSimulation {
         this.hideoutRepairAndRespray();
         return;
       }
+
+      // Unified [E] interact: exit vehicle when not at a drive-in station
+      this.toggleLocalEnterExit(local);
+      return;
     }
 
     // 2. Collect output from 3D Modular Hideout Racks inside Bay 1
@@ -1511,23 +1507,19 @@ export class GameSimulation {
       }
     }
 
-    // 3b. Scoop loose city litter into held Garbage Bag (up to 5 per bag!)
+    // 3b. Scoop visible street litter into held Garbage Bag (up to 5 per bag!)
     if (!local.vehicleId) {
       const held = getActiveItem(local, this.items);
       if (held && held.kind === 'garbage_bag' && (held.trashCount ?? 0) < 5) {
-        const litter = this.items.find(
-          (it) =>
-            it.kind === 'garbage_bag' &&
-            it.id !== held.id &&
-            (it.trashCount ?? 0) > 0 &&
-            !it.holderId &&
-            !it.inVehicleTrunkId &&
-            !it.consumed &&
-            distXZ(local.pos, it.pos) < 3.6
+        const streetLitter = streetLayout(this.city).props.find(
+          (p) =>
+            p.asset === 'litter' &&
+            !this.collectedLitterIds.has(p.id) &&
+            distXZ(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
         );
-        if (litter) {
-          litter.consumed = true;
-          held.trashCount = Math.min(5, (held.trashCount ?? 0) + (litter.trashCount ?? 0));
+        if (streetLitter) {
+          this.collectedLitterIds.add(streetLitter.id);
+          held.trashCount = Math.min(5, (held.trashCount ?? 0) + 1);
           held.label = `Garbage Bag (${held.trashCount}/5)`;
           this.sandbox.pushEvent(`Collected city litter! Bag now ${held.trashCount}/5—return to City Hall for Clean Cash.`, 'success');
           return;
@@ -1560,6 +1552,13 @@ export class GameSimulation {
         this.sandbox.pushEvent(res.message, res.ok ? 'gold' : 'alert');
         return;
       }
+    }
+
+    // 4b. Cab/driver-door priority: when on foot beside a vehicle's cab (facing it or closest to it, not behind the trunk),
+    // let unified [E] enter the vehicle win over nearby heist nodes or loose items (#202 review).
+    if (!local.vehicleId && this.nearVehicleCabDoor(local)) {
+      this.toggleLocalEnterExit(local);
+      return;
     }
 
     // 5. Start Tiered Heist / Street Hustle Node (Lockpick / Extort / Keycard / Timed Bank Drill)
@@ -1722,8 +1721,55 @@ export class GameSimulation {
         saveCareerToStorage(this.career);
       }
       this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
-    } else if (local.vehicleId) {
-      this.sandbox.pushEvent('Step out of vehicle [F] to pick up items or load trunk.', 'info');
+      return;
+    }
+
+    // 8. Unified [E] interact: enter nearby vehicle when on foot
+    this.toggleLocalEnterExit(local);
+  }
+
+  private nearVehicleCabDoor(local: AgentState): VehicleState | null {
+    if (local.vehicleId) return null;
+    if (this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))) return null;
+    if (findNearestVehicleRearTrunk(local, this.vehicles)) return null;
+    let best: VehicleState | null = null;
+    let bestD = 3.8;
+    const fx = Math.sin(local.yaw);
+    const fz = Math.cos(local.yaw);
+    for (const v of this.vehicles) {
+      if (v.driverId || v.impounded) continue;
+      const dx = v.pos.x - local.pos.x;
+      const dz = v.pos.z - local.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= bestD) continue;
+      const facing = d > 0.01 ? (dx * fx + dz * fz) / d : 1;
+      if (d < 2.6 || facing > 0.35) {
+        best = v;
+        bestD = d;
+      }
+    }
+    if (!best) return null;
+    // If a loose item is strictly closer than the car (and the player isn't right up against the cab), let pickup win.
+    for (const it of this.items) {
+      if (it.holderId || it.inVehicleTrunkId || it.consumed) continue;
+      const idist = distXZ(local.pos, it.pos);
+      if (idist < 2.2 && idist + 0.4 < bestD && Math.abs(local.pos.y - it.pos.y) < 2.0) return null;
+    }
+    return best;
+  }
+
+  private toggleLocalEnterExit(local: AgentState): void {
+    const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items);
+    if (res.action === 'entered' && res.vehicle) {
+      this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
+    } else if (res.action === 'exited') {
+      this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, [X] mask', 'info');
+    } else if (res.action === 'locked') {
+      this.sandbox.pushEvent('Vehicle is locked!', 'alert');
+    } else if (res.action === 'impounded' && res.vehicle) {
+      this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk to get it back.`, 'alert');
+    } else if (res.action === 'bulk' && res.item) {
+      this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
     }
   }
 
@@ -2204,10 +2250,19 @@ export class GameSimulation {
             : trunkCar.trunkSlots.length > 0
               ? 'Unload'
               : `Close ${trunkCar.label} Trunk`;
-        // loaded and hands free: the next step is the driver's seat; taking the load back out is the side option
+        // loaded and hands free: step to the cab to drive, or press [E] at the rear doors to unload
         if (!inHand && trunkCar.trunkOpen && trunkCar.trunkSlots.length > 0 && !trunkCar.driverId)
-          return `[F] Get in and drive · [E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
+          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · step to cab [E] to drive`;
         return `[E] ${action} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
+      }
+      const cabCar = this.nearVehicleCabDoor(local);
+      if (cabCar) return `[E] Enter ${cabCar.label}`;
+      const heldBag = getActiveItem(local, this.items);
+      if (heldBag && heldBag.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
+        const nearLitter = streetLayout(this.city).props.some(
+          (p) => p.asset === 'litter' && !this.collectedLitterIds.has(p.id) && distXZ(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+        );
+        if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
       }
       for (const hn of this.city.heistNodes) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
@@ -2220,7 +2275,7 @@ export class GameSimulation {
           return `[E] Pick up ${it.label}`;
         }
       }
-      // [F] is refused while any bulk cargo is carried (agentPhysics), so never offer it then
+      // [E] enter is refused while any bulk cargo is carried (agentPhysics), so never offer it then
       const carryingBulk = this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id));
       for (const v of this.vehicles) {
         if (v.driverId || distXZ(local.pos, v.pos) >= 4.2) continue;
@@ -2229,7 +2284,7 @@ export class GameSimulation {
             ? `Too big for the cabin · [E] Load it at the ${v.label} rear doors`
             : `Too big for the cabin · load it into a van or truck`;
         }
-        return `[F] Enter ${v.label}`;
+        return `[E] Enter ${v.label}`;
       }
     }
 
@@ -2268,6 +2323,7 @@ export class GameSimulation {
       isHost: this.roomSync.isHost,
       wsConnected: this.roomSync.wsConnected,
       shotEvents: this.shotEvents,
+      collectedLitterIds: [...this.collectedLitterIds],
     };
   }
 
