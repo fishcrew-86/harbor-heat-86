@@ -673,6 +673,69 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'smuggling run (#256): take a run at a hangar office, load the crates into the plane, fly to the island drop, carry them onto the pad for Dirty Cash',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const site = city.sites.find(({ id }) => id === 'private_hangar_2')!;
+      const office = site.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      expect(agent.insideBuildingId === 'private_hangar_2', `the pilot should be inside the hangar (${agent.insideBuildingId})`);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun;
+      expect(run && run.crates === 2 && run.delivered === 0, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run!.dropSiteId)!.nodes.drop;
+      expect(sim.career.pinnedWaypoint?.label.startsWith('AIR DROP'), 'the drop should be pinned on the GPS');
+      const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+      expect(crates.length === 2, `two crates should be waiting in the hangar (${crates.length})`);
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      const rearOf = () => {
+        const back = VEHICLE_ARCHETYPES[plane.archetype].length * 0.5 + 1;
+        return { x: plane.pos.x - Math.sin(plane.yaw) * back, z: plane.pos.z - Math.cos(plane.yaw) * back };
+      };
+      // carry each crate over and load it into the plane's hold at its tail
+      for (const crate of crates) {
+        h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, plane.pos.y);
+        h.press('interact');
+        expect(crate.holderId === agent.id, 'the pilot should pick up a crate');
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, plane.pos.y, plane.yaw);
+        // the first press swings the hold open, the next one loads the crate (as with a van)
+        if (!plane.trunkOpen) h.press('interact');
+        h.press('interact');
+        expect(crate.inVehicleTrunkId === plane.id, `the crate should go into the plane's hold (${crate.inVehicleTrunkId})`);
+      }
+      // the flight itself is covered by the bush plane scenario: set the loaded plane down on the drop's island
+      const near = { x: drop.x - 12, z: drop.z };
+      plane.pos = { x: near.x, y: 0, z: near.z };
+      plane.yaw = 0;
+      plane.speed = 0;
+      plane.grounded = true;
+      // unload each crate at the tail and carry it onto the pad
+      const before = sim.career.dirtyCash;
+      for (let i = 0; i < 2; i++) {
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, 0, plane.yaw);
+        h.press('interact');
+        const held = sim.items.find((it) => it.kind === 'smuggle_crate' && it.holderId === agent.id && !it.consumed);
+        expect(held, `the pilot should unload crate ${i + 1} from the hold`);
+        h.cheatTeleport(drop.x, drop.z, drop.baseY);
+        h.wait(0.1);
+      }
+      expect(sim.career.dirtyCash === before + 2 * 6000, `two delivered crates should pay $12,000 Dirty (got ${sim.career.dirtyCash - before})`);
+      expect(!sim.career.activeSmuggleRun && !sim.career.pinnedWaypoint, 'the run should be complete and the pin cleared');
+      // the next run goes to a different island
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const next = (): { dropSiteId: string } | null | undefined => sim.career.activeSmuggleRun;
+      expect(next()?.dropSiteId !== undefined && next()?.dropSiteId !== run!.dropSiteId, 'the next run should go to another island');
+    },
+  },
+  {
     name: 'old town: the pawn shop and quick stops have working front and stockroom doors',
     run: (h) => {
       const city = h.sim.city;

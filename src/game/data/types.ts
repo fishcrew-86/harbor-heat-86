@@ -18,7 +18,8 @@ export type ItemKind =
   | 'freight_pallet'
   | 'garbage_bag'
   | 'sidearm'
-  | 'power_cooler';
+  | 'power_cooler'
+  | 'smuggle_crate';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill';
 
@@ -481,6 +482,15 @@ export interface ActiveRaidState {
   stakeClean?: number;
 }
 
+/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
+export interface SmuggleRunState {
+  dropSiteId: string;
+  dropName: string;
+  crates: number;
+  delivered: number;
+  payPerCrate: number;
+}
+
 export interface FreightJobState {
   id: string;
   kind: 'pallet' | 'taxi';
@@ -578,6 +588,8 @@ export interface CareerEconomyState {
   blockedBridgeIds: string[];
   activeRaid: ActiveRaidState | null;
   activeFreightJob: FreightJobState | null;
+  /** the smuggling run in progress, if any (#256) */
+  activeSmuggleRun?: SmuggleRunState | null;
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
