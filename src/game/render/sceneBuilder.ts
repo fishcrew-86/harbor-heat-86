@@ -13,6 +13,7 @@ import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
+import { buildAsciiBillboards } from './asciiBillboard';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, HideoutRackState, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
@@ -33,6 +34,8 @@ export interface BuiltCityScene {
   bridgeHandles: Map<string, BridgeVisualHandle>;
   rackGroup: THREE.Group;
   updateRacks: (racks: HideoutRackState[]) => void;
+  billboardGroup: THREE.Group;
+  updateBillboards: (elapsedSec: number) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
   /** Hide street litter patches that have been scooped into a garbage bag */
@@ -1389,6 +1392,9 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   };
 
+  const asciiBillboards = buildAsciiBillboards(city.buildings);
+  root.add(asciiBillboards.group);
+
   const updateLitter = (collectedIds: readonly string[]) => {
     const set = new Set(collectedIds);
     for (const [id, g] of dressing.litterGroups) {
@@ -1396,5 +1402,16 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   };
 
-  return { root, secretBeacons, updateNodeRings, bridgeHandles, rackGroup, updateRacks, updateProps, updateLitter };
+  return {
+    root,
+    secretBeacons,
+    updateNodeRings,
+    bridgeHandles,
+    rackGroup,
+    updateRacks,
+    billboardGroup: asciiBillboards.group,
+    updateBillboards: asciiBillboards.update,
+    updateProps,
+    updateLitter,
+  };
 }
