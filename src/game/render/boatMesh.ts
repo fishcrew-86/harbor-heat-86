@@ -74,6 +74,12 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.03, 5, 10), trimMat);
   wheel.position.set(-0.4, 0.86, -0.75);
   wheel.rotation.x = -0.9;
+  // the helm seat the pilot sits on, behind the wheel
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.45), accentMat);
+  seat.position.set(-0.4, 0.55, -1.3);
+  const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 0.08), accentMat);
+  seatBack.position.set(-0.4, 0.97, -1.52);
+  body.add(seat, seatBack);
   const bench = new THREE.Mesh(new THREE.BoxGeometry(W * 0.8, 0.3, 0.6), accentMat);
   bench.position.set(0, 0.5, -L * 0.33);
   body.add(screen, frame, helm, wheel, bench);

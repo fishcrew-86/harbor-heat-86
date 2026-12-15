@@ -443,7 +443,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       // an open boat has no cabin: its driver stands at the helm (#233)
       const boat = a.vehicleId ? snap.vehicles.find((v) => v.id === a.vehicleId) : undefined;
       const boatRig = boat && VEHICLE_ARCHETYPES[boat.archetype].water ? vehicleRigs.get(boat.id) : undefined;
-      if (boatRig && a.alive && !(a.isLocal && cameraRig.hidesLocalBody)) poseAtHelm(rig, boatRig);
+      if (boatRig && boat && a.alive && !(a.isLocal && cameraRig.hidesLocalBody)) poseAtHelm(rig, boatRig, a, boat.steerAngle);
     }
 
     // Sync physical items
