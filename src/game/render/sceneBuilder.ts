@@ -288,7 +288,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
       group.add(plate);
     }
   }
-  const interiorLight = new THREE.PointLight(b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
+  // a hangar is lit by its own white striplights, not tinted by its trim colour (#234)
+  const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
   group.add(interiorLight);
 

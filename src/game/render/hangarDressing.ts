@@ -84,7 +84,7 @@ export function dressHangars(city: CityConfig): THREE.Group {
     // the hangar's number painted big over the door
     const tex = numberTexture(i + 1, b.accentColor ?? 0xd9822b);
     if (tex) {
-      const sign = add(new THREE.PlaneGeometry(6.4, 2), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9 }),
+      const sign = add(new THREE.PlaneGeometry(6.4, 2), glowsAtNight(new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, transparent: true, roughness: 0.9 }), 'emissiveIntensity', 0, 0.55),
         front + 0.06, b.baseY + dh + 1.4, b.z, false);
       sign.rotation.y = Math.PI / 2;
     }
@@ -94,6 +94,34 @@ export function dressHangars(city: CityConfig): THREE.Group {
     // ceiling lights inside
     for (const dx of [-5, 0, 5]) {
       add(new THREE.BoxGeometry(0.4, 0.1, b.depth - 6), lampGlass, b.x + dx, b.baseY + dh + 0.6, b.z, false);
+    }
+    // a floodlight over the door, lighting the apron in front of it
+    add(new THREE.BoxGeometry(0.5, 0.3, 1.4), lampGlass, front + 0.4, b.baseY + dh + 0.5, b.z, false);
+    flat(16, 16, poolMat, front + 6, b.baseY + 0.06, b.z);
+    // the workshop wall: a pegboard of tools over the workbench, and an engine on a stand beside it
+    const north = b.z - b.depth / 2 + 0.3;
+    add(new THREE.BoxGeometry(4, 1.6, 0.06), mat(0xb59a72, 0.9), b.x - 2, b.baseY + 2.1, north + 0.05, false);
+    for (let k = 0; k < 9; k++) {
+      add(new THREE.BoxGeometry(0.08, 0.3 + (k % 3) * 0.15, 0.05), mat(k % 2 ? 0x4b5153 : 0xc0392b, 0.5, 0.6),
+        b.x - 3.6 + k * 0.4, b.baseY + 2.3 - (k % 2) * 0.35, north + 0.1, false);
+    }
+    const ex = b.x - 6;
+    const ez = north + 1.6;
+    for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.08, 0.9, 0.08), mat(0xc0392b, 0.6), ex + s * 0.5, b.baseY + 0.45, ez);
+    add(new THREE.BoxGeometry(1.2, 0.08, 0.6), mat(0xc0392b, 0.6), ex, b.baseY + 0.9, ez);
+    const engine = add(new THREE.CylinderGeometry(0.4, 0.45, 1, 10), mat(0x6b7174, 0.4, 0.7), ex, b.baseY + 1.3, ez);
+    engine.rotation.z = Math.PI / 2;
+    const prop = add(new THREE.BoxGeometry(0.06, 1.8, 0.16), mat(0x2b2d30, 0.6), ex + 0.55, b.baseY + 1.3, ez);
+    prop.rotation.x = 0.4;
+    // the office: a window into the hangar and a sign over its door
+    const ox1 = b.x - b.width / 2 + 6.3;
+    const oz0 = b.z + b.depth / 2 - 6.3;
+    add(new THREE.BoxGeometry(0.06, 1, 2.6), glowsAtNight(new THREE.MeshStandardMaterial({ color: 0x31424c, emissive: 0xffd9a0, roughness: 0.2,
+      flatShading: true }), 'emissiveIntensity', 0.15, 0.9), ox1 + 0.12, b.baseY + 1.6, oz0 + 4, false);
+    const officeTex = labelTexture('OFFICE');
+    if (officeTex) {
+      const plate = add(new THREE.PlaneGeometry(1.6, 0.4), new THREE.MeshStandardMaterial({ map: officeTex, roughness: 0.9 }), ox1 + 0.13, b.baseY + 2.4, oz0 + 1, false);
+      plate.rotation.y = Math.PI / 2;
     }
     // the apron lamps' light, and a pool inside the door
     for (const s of [-1, 1]) {
@@ -138,6 +166,22 @@ export function dressHangars(city: CityConfig): THREE.Group {
     root.add(g);
   }
   return root;
+}
+
+function labelTexture(text: string): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 32;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#2b3036';
+  g.fillRect(0, 0, 128, 32);
+  g.fillStyle = '#f2efe6';
+  g.font = 'bold 22px monospace';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 64, 17);
+  return new THREE.CanvasTexture(c);
 }
 
 function numberTexture(n: number, color: number): THREE.Texture | null {

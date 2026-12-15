@@ -55,10 +55,10 @@ function lot(i: number) {
     box('tarp_load', 'crate', HANGAR.x + 0.5, z + HANGAR.d / 2 - 2.4, 3, 2, 1.6, 0x6b6a4a),
     // the lot's fence: down each side to the strip, and along the back
     box('fence_back', 'railing', FENCE_X0, z, 0.12, LOT_LEN, 2.4, 0x8a9396),
-    // a lamp beside each front corner of the hangar, lighting the apron, and a fuel bowser parked at its north edge
+    // a lamp beside each front corner of the hangar, lighting the apron, and a fuel bowser parked out by the strip
     box('apron_lamp_n', 'lamp', APRON.x0 - 0.6, z - HANGAR.d / 2 - 1.6, 0.3, 0.3, 6, 0x3a3f44),
     box('apron_lamp_s', 'lamp', APRON.x0 - 0.6, z + HANGAR.d / 2 + 1.6, 0.3, 0.3, 6, 0x3a3f44),
-    { ...box('bowser', 'crate', APRON.x0 + 3.5, z - LOT_LEN / 2 + 2.2, 5, 2.2, 2.2, 0xd9b23c), baseY: 0.03 },
+    { ...box('bowser', 'crate', TAXI_X - 2.6, z - 9, 2.2, 5, 2.2, 0xd9b23c), baseY: 0.03 },
   ];
   const apron: DeckSlabDef = {
     id: `${id}_apron`, label: `Private Hangar ${i + 1} apron`, x: (APRON.x0 + APRON.x1) / 2, z, width: APRON.x1 - APRON.x0, depth: LOT_LEN - 0.4,
