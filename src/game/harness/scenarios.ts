@@ -534,6 +534,45 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'private hangar lots (#234): taxi off the airstrip into each hangar, and walk to its office',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const car = h.sim.getLocalVehicle()!;
+      const input = { ...createEmptyPlayerInput(), throttle: 0.45 };
+      const hangars = city.buildings.filter(({ id }) => id.startsWith('private_hangar_'));
+      expect(hangars.length === 3 && hangars.every((b) => b.interior?.role === 'hangar'), 'the airstrip should have three private hangars');
+      for (const hangar of hangars) {
+        const { hangar_door: door, hangar_floor: floor, office } = city.sites.find(({ id }) => id === hangar.id)!.nodes;
+        const [start, ...via] = door.approach!.via;
+        car.pos = { x: start.x, y: 0, z: start.z };
+        for (const p of [...via, door, floor]) {
+          const [dx, dz] = [p.x - car.pos.x, p.z - car.pos.z];
+          if (Math.hypot(dx, dz) < 0.5) continue;
+          car.yaw = Math.atan2(dx, dz);
+          car.vel = { x: 0, y: 0, z: 0 };
+          let i = 0;
+          for (; i < 900 && (p.x - car.pos.x) * dx + (p.z - car.pos.z) * dz > 0; i++) stepVehiclePhysics(car, input, city, colliders, 1 / 60);
+          expect(i < 900, `car stalled at ${car.pos.x.toFixed(1)}, ${car.pos.z.toFixed(1)} short of ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
+        }
+        const inside = Math.abs(car.pos.x - hangar.x) < hangar.width / 2 - 1 && Math.abs(car.pos.z - hangar.z) < hangar.depth / 2 - 1;
+        expect(inside, `the car should end up inside ${hangar.id} (at ${car.pos.x.toFixed(1)}, ${car.pos.z.toFixed(1)})`);
+        const foot = h.sim.getLocalAgent();
+        foot.vehicleId = null;
+        const [first, ...steps] = office.approach!.via;
+        foot.pos = { x: first.x, y: 0, z: first.z };
+        for (const p of [...steps, office]) {
+          for (let i = 0; i < 900 && Math.hypot(p.x - foot.pos.x, p.z - foot.pos.z) > 0.4; i++) {
+            foot.yaw = Math.atan2(p.x - foot.pos.x, p.z - foot.pos.z);
+            stepAgentOnFoot(foot, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+          }
+        }
+        expect(Math.hypot(office.x - foot.pos.x, office.z - foot.pos.z) < 0.8, `${hangar.id}: the way should lead into the office (at ${foot.pos.x.toFixed(1)}, ${foot.pos.z.toFixed(1)})`);
+        expect(city.placements[`${hangar.id}_apron`]?.siteId === hangar.id, `${hangar.id} should have an apron placement`);
+      }
+    },
+  },
+  {
     name: 'old town: the pawn shop and quick stops have working front and stockroom doors',
     run: (h) => {
       const city = h.sim.city;
