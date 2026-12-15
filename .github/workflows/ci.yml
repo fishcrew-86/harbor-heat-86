@@ -34,4 +34,4 @@ jobs:
         run: npm run test:scenarios
 
       - name: Production build
-        run: npm run build
+        run: npm run build:bundle
