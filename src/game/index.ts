@@ -243,14 +243,18 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         document.exitPointerLock?.();
         hud.togglePhone(false);
         hud.toggleHideout(false);
+        gps.toggleOverlay(true);
+      } else {
+        gps.toggleOverlay(false);
+        renderer.domElement.requestPointerLock?.();
       }
-      gps.toggleOverlay();
       return;
     }
     if (gps.open) {
       if (code === 'Escape') {
         e.preventDefault();
         gps.toggleOverlay(false);
+        renderer.domElement.requestPointerLock?.();
       } else if (sim.getLocalVehicle() && drivingKeys.has(code)) {
         e.preventDefault();
         keys.add(code);
@@ -349,7 +353,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
       inp.shiftUp = edgePress.has('KeyQ');
       inp.shiftDown = edgePress.has('KeyZ');
-      inp.enterExitVehicle = edgePress.has('KeyF');
+      inp.enterExitVehicle = false;
       inp.interact = edgePress.has('KeyE');
       inp.drop = edgePress.has('KeyG');
       inp.trade = edgePress.has('KeyT');
@@ -501,6 +505,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     // Sync 3D Modular Hideout Racks inside Bay 1
     cityScene.updateRacks(snap.career.racks);
     cityScene.updateProps(sim.props.bodies);
+    cityScene.updateLitter(snap.collectedLitterIds);
 
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
 
