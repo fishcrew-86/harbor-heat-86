@@ -21,7 +21,7 @@ function box(color: number, w: number, h: number, d: number, x: number, y: numbe
   // edges a few centimetres deep are drawn dark: lit, they break up into bright specks at a distance
   const { normal } = geo.attributes;
   geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: normal.count }, (_, i) => {
-    const k = Math.abs(normal.getZ(i)) > 0.5 ? 1 : 0.2;
+    const k = Math.abs(normal.getZ(i)) > 0.5 ? 1 : 0.05;
     return [c.r * k, c.g * k, c.b * k];
   }).flat(), 3));
   return geo;
@@ -53,13 +53,14 @@ function hangarPanel(def: DoorDef): THREE.BufferGeometry {
     ...[0.2, h * 0.5, h - 0.12].map((y) => box(0x5b6468, w, 0.22, 0.16, 0, y, 0)),
     ...[-1, 1].map((s) => box(0x5b6468, 0.14, h - 0.1, 0.16, s * (w / 2 - 0.07), h / 2 + 0.05, 0)),
     box(def.accent, w - 0.28, 0.4, 0.155, 0, h * 0.5 + 0.35, 0),
+    ...[-1, 0, 1].map((s) => box(0x2c3a42, w * 0.24, 0.6, 0.165, s * w * 0.3, h * 0.78, 0)),
   ]);
 }
 
-/** The panel's strip of small windows: dark by day, lit from inside at night */
+/** The outside of the panel's windows: dark by day, lit from inside at night */
 function hangarWindows(def: DoorDef): THREE.BufferGeometry {
   const w = def.width / 4;
-  return mergeGeometries([-1, 0, 1].map((s) => new THREE.BoxGeometry(w * 0.24, 0.6, 0.165).translate(s * w * 0.3, def.height * 0.78, 0)));
+  return mergeGeometries([-1, 0, 1].map((s) => new THREE.PlaneGeometry(w * 0.24, 0.6).translate(s * w * 0.3, def.height * 0.78, 0.1)));
 }
 
 function frame(def: DoorDef): THREE.BufferGeometry {
@@ -71,23 +72,25 @@ function frame(def: DoorDef): THREE.BufferGeometry {
     parts.push(box(0x24282b, def.width, 0.03, 0.4, 0, 0.1, 0)); // the sill it shuts onto
   } else {
     const reach = half * 3;
-    parts.push(box(0x3a3f44, reach, 0.28, 0.5, 0, def.height + 0.2, 0.24)); // top track and floor guide
+    parts.push(box(0x3a3f44, reach, 0.55, 0.5, 0, def.height + 0.07, 0.24)); // top track, over the panels' heads, and floor guide
     parts.push(box(0x3a3f44, reach, 0.03, 0.4, 0, 0.05, 0.23));
   }
   for (const [z, side] of buttonSpots(def, t)) {
+    if (def.kind === 'slide' && side > 0) parts.push(box(0x3a3f44, 0.12, 1.3, 0.12, half + 0.55, 0.65, z - 0.02)); // its post
     parts.push(box(0xd9b23c, 0.3, 0.42, 0.1, half + 0.55, 1.35, z), box(0x1f2124, 0.12, 0.12, 0.06, half + 0.55, 1.26, z + side * 0.06));
   }
   return mergeGeometries(parts);
 }
 
-/** Either face of the wall beside the opening: [z in door space, which way it faces] */
+/** Beside the opening, inside and out: [z in door space, which way it faces]. A hangar's panels slide over the wall,
+ *  so its outside button stands on a post in front of them. */
 function buttonSpots(def: DoorDef, t: number): [number, number][] {
-  return def.kind === 'rollup' ? [[t / 2 + 0.05, 1], [-t / 2 - 0.05, -1]] : [[SLIDE_PANEL_OFFSETS[1] + 0.2, 1], [-t - 0.05, -1]];
+  return def.kind === 'rollup' ? [[t / 2 + 0.05, 1], [-t / 2 - 0.05, -1]] : [[SLIDE_PANEL_OFFSETS[1] + 0.7, 1], [-t - 0.05, -1]];
 }
 
 export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Group; update: (doors: readonly DoorState[], ear: Vec3) => void } {
   const root = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.08, flatShading: true });
+  const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
   const lamp = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1 });
   const shut = lamp(0xd8432f);
   const opened = lamp(0x4fc06a);
