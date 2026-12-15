@@ -220,15 +220,19 @@ export function findNearestVehicleRearTrunk(agent: AgentState, vehicles: Vehicle
 export function tryToggleEnterExitVehicle(
   agent: AgentState,
   vehicles: VehicleState[],
-  items: ItemEntity[] = []
-): { action: 'entered' | 'exited' | 'locked' | 'impounded' | 'bulk' | 'none'; vehicle?: VehicleState; item?: ItemEntity } {
+  items: ItemEntity[] = [],
+  city?: CityConfig
+): { action: 'entered' | 'exited' | 'locked' | 'impounded' | 'bulk' | 'no_landing' | 'none'; vehicle?: VehicleState; item?: ItemEntity } {
   if (agent.vehicleId) {
     const v = vehicles.find((c) => c.id === agent.vehicleId);
     if (v) {
+      // a boat (#233) only lets you off where there's something to stand on: a dock or the shore alongside
+      const landing = VEHICLE_ARCHETYPES[v.archetype].water && city ? findBoatLanding(city, v) : null;
+      if (VEHICLE_ARCHETYPES[v.archetype].water && city && !landing) return { action: 'no_landing', vehicle: v };
       v.driverId = null;
       const sideX = Math.cos(v.yaw);
       const sideZ = -Math.sin(v.yaw);
-      agent.pos = { x: v.pos.x - sideX * 2.2, y: v.pos.y, z: v.pos.z - sideZ * 2.2 };
+      agent.pos = landing ?? { x: v.pos.x - sideX * 2.2, y: v.pos.y, z: v.pos.z - sideZ * 2.2 };
       agent.vel = { x: 0, y: 0, z: 0 };
       agent.yaw = v.yaw;
       agent.pitch = 0;
@@ -268,4 +272,25 @@ export function tryToggleEnterExitVehicle(
   agent.pos = { ...best.pos };
   agent.yaw = best.yaw;
   return { action: 'entered', vehicle: best };
+}
+
+/** The nearest dry spot beside a boat to step off onto (a dock or the shore), or null out in open water (#233). */
+export function findBoatLanding(city: CityConfig, v: VehicleState): { x: number; y: number; z: number } | null {
+  let best: { x: number; y: number; z: number } | null = null;
+  let bestD = Infinity;
+  for (const r of [2.2, 3, 3.8, 4.6]) {
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      const x = v.pos.x + Math.sin(a) * r;
+      const z = v.pos.z + Math.cos(a) * r;
+      const s = querySupportSurface(city, x, z, 1.5);
+      if (s.isWater || s.y < city.waterY + 1.2 || s.isRamp) continue;
+      if (r < bestD) {
+        bestD = r;
+        best = { x, y: s.y, z };
+      }
+    }
+    if (best) return best;
+  }
+  return best;
 }

@@ -1,6 +1,7 @@
 import type { CityConfig, PlayerInput, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
+import { stepBoatPhysics } from './boatPhysics';
 
 export interface VehicleCollisionEvent {
   attackerId: string;
@@ -48,6 +49,15 @@ export function stepVehiclePhysics(
   callbacks?: VehicleStepCallbacks
 ): void {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
+  // a boat rides the water by its own rules (#233); recovering one puts it back on its last stretch of water
+  if (spec.water) {
+    if (input.recover && canFreeRecover && !v.disabled) {
+      recoverVehicle(v);
+      return;
+    }
+    stepBoatPhysics(v, input, city, colliders, dt);
+    return;
+  }
   v.impactFlash = Math.max(0, v.impactFlash - dt * 3.5);
   // Landing thump: the body sinks on its springs and bounces back once (visual only).
   v.suspensionVel += (-SUSP_K * v.suspension - SUSP_D * v.suspensionVel) * dt;
