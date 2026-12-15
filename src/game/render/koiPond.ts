@@ -5,6 +5,20 @@ import '../../vendor/ascii-koi/pond.js'; // sets globalThis.AsciiKoi
  * Has no three.js dependency, so scenarios can run the real engine headlessly.
  */
 
+interface Koi {
+  /** Head, as fractions of the pond. */
+  nx: number;
+  ny: number;
+  /** Heading, radians. */
+  a: number;
+  /** Spine points as x, y pairs from the head, before KOI_SCALE. */
+  nodes: Float32Array;
+  /** 0 (not drawn) to 1. */
+  seen: number;
+  /** Above 0 while bolting from the paw. */
+  flee: number;
+}
+
 interface PondEngine {
   size(w: number, h: number): void;
   reset(): void;
@@ -13,7 +27,7 @@ interface PondEngine {
   render(): void;
   feed(x: number, y: number): boolean;
   paw(x: number, y: number): boolean;
-  readonly fish: { nx: number; ny: number; seen: number }[];
+  readonly fish: Koi[];
 }
 
 declare global {
@@ -22,6 +36,7 @@ declare global {
       canvas: HTMLCanvasElement;
       palette: () => { water: string; ink: string; accent: string; koiLight: string; koiDark: string; dark: boolean };
       dpr: () => number;
+      most: number;
     }): PondEngine;
   };
 }
@@ -30,8 +45,15 @@ declare global {
 export const KOI_WATER = '#0d1315';
 const PALETTE = { water: KOI_WATER, ink: '#ebe6dc', accent: '#e8784f', koiLight: '#ece6da', koiDark: '#3a3632', dark: true };
 
-/** Koi in the pond. The engine would pick three for a board this size, which often leaves it empty. */
-export const KOI_COUNT = 5;
+/**
+ * Koi in the pond, and its width in its own units. The engine draws three koi at this width, and any beyond that
+ * would still swim and eat unseen, so the two go together. Wider means more koi and smaller characters, but 740
+ * with four koi took over twice as long to draw (#282).
+ */
+export const KOI_COUNT = 3;
+export const KOI_POND_WIDTH = 580;
+/** How much the engine enlarges its koi at that width (`K` in pond.js). */
+export const KOI_SCALE = 1.85 * 0.62;
 
 /** Seconds between events: a feeding, then the cat paw, then a feeding… */
 export const KOI_EVENT_SEC = 20;
@@ -67,10 +89,10 @@ export class KoiPond {
 
   /** `width` x `height` are the pond's own units (they set the character size); `dpr` scales them to canvas pixels. */
   constructor(canvas: HTMLCanvasElement, private readonly width: number, private readonly height: number, dpr: number) {
-    this.engine = globalThis.AsciiKoi.createPond({ canvas, palette: () => PALETTE, dpr: () => dpr });
+    this.engine = globalThis.AsciiKoi.createPond({ canvas, palette: () => PALETTE, dpr: () => dpr, most: KOI_COUNT });
     this.engine.size(width, height);
     this.engine.reset();
-    this.draw();
+    this.engine.render();
   }
 
   /** Seconds this pond has been swimming. */
@@ -87,13 +109,29 @@ export class KoiPond {
     this.pondSec += step;
     for (const e of events) this.engine[e.kind](e.u * this.width, e.v * this.height);
     this.engine.seek(this.pondSec, false);
-    this.draw();
+    this.keepInView();
+    this.engine.render();
     return events;
   }
 
-  private draw(): void {
-    // the engine fades out koi beyond its own count on every step, so bring ours back before drawing
-    for (const f of this.engine.fish.slice(0, KOI_COUNT)) f.seen = 1;
-    this.engine.render();
+  /**
+   * Left alone, koi spend almost half their time out of sight beyond the sides, or skimming the top and bottom edges.
+   * Bring each one back in on the far side as soon as it has fully left, and ease it off those edges.
+   */
+  private keepInView(): void {
+    const pad = 20 / this.width; // body half-width and fins
+    for (const f of this.engine.fish) {
+      let back = 0;
+      let front = 0;
+      for (let n = 0; n < f.nodes.length; n += 2) {
+        const x = (f.nodes[n] * KOI_SCALE) / this.width;
+        back = Math.min(back, x);
+        front = Math.max(front, x);
+      }
+      const right = Math.cos(f.a) > 0;
+      if (right && f.nx + back > 1 + pad) f.nx = -front - pad;
+      else if (!right && f.nx + front < -pad) f.nx = 1 - back + pad;
+      f.ny += (Math.min(0.8, Math.max(0.2, f.ny)) - f.ny) * 0.12;
+    }
   }
 }

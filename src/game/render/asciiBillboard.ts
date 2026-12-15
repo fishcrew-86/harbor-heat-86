@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BuildingDef } from '../data/types';
 import { eraGrade, glowsAtNight, neonMaterial } from './atmosphere';
-import { KOI_WATER, KoiPond } from './koiPond';
+import { KOI_POND_WIDTH, KOI_WATER, KoiPond } from './koiPond';
 
 /**
  * Animated 1980s neon ASCII billboards for Harbor City (#224).
@@ -577,9 +577,6 @@ class AsciiBillboardAnimator implements BillboardAnimator {
   }
 }
 
-/** Pond width in its own units. Smaller means bigger characters, fewer koi and a cheaper frame: 840 cost twice as much (#282). */
-const POND_WIDTH = 580;
-
 /** The live ASCII Koi pond between the ad bars, at twice the other boards' resolution (#282). */
 class KoiPondAnimator implements BillboardAnimator {
   readonly texture: THREE.CanvasTexture;
@@ -594,8 +591,8 @@ class KoiPondAnimator implements BillboardAnimator {
     this.canvas.height = 600;
     this.ctx = this.canvas.getContext('2d')!;
     const pondH = this.canvas.height - (AD_TOP + AD_BOTTOM) * 2;
-    const dpr = this.canvas.width / POND_WIDTH;
-    this.pond = new KoiPond(this.pondCanvas, POND_WIDTH, pondH / dpr, dpr);
+    const dpr = this.canvas.width / KOI_POND_WIDTH;
+    this.pond = new KoiPond(this.pondCanvas, KOI_POND_WIDTH, pondH / dpr, dpr);
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.minFilter = THREE.LinearFilter;
