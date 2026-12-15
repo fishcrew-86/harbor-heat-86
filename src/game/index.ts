@@ -129,7 +129,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
   // game animates at runtime (beacons, waypoint, racks, bridge gantries) stays a separate object.
   if (params.get('batch') !== '0') {
-    const stats = batchStaticMeshes(cityScene.root, [cityScene.secretBeacons, cityScene.rackGroup, cityScene.bridgeHandles]);
+    const stats = batchStaticMeshes(cityScene.root, [
+      cityScene.secretBeacons,
+      cityScene.rackGroup,
+      cityScene.billboardGroup,
+      cityScene.bridgeHandles,
+    ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
   }
   // Interior point lights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
@@ -247,14 +252,18 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         document.exitPointerLock?.();
         hud.togglePhone(false);
         hud.toggleHideout(false);
+        gps.toggleOverlay(true);
+      } else {
+        gps.toggleOverlay(false);
+        renderer.domElement.requestPointerLock?.();
       }
-      gps.toggleOverlay();
       return;
     }
     if (gps.open) {
       if (code === 'Escape') {
         e.preventDefault();
         gps.toggleOverlay(false);
+        renderer.domElement.requestPointerLock?.();
       } else if (sim.getLocalVehicle() && drivingKeys.has(code)) {
         e.preventDefault();
         keys.add(code);
@@ -355,7 +364,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
       inp.shiftUp = edgePress.has('KeyQ');
       inp.shiftDown = edgePress.has('KeyZ');
-      inp.enterExitVehicle = edgePress.has('KeyF');
+      inp.enterExitVehicle = false;
       inp.interact = edgePress.has('KeyE');
       inp.drop = edgePress.has('KeyG');
       inp.trade = edgePress.has('KeyT');
@@ -504,10 +513,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
     }
 
-    // Sync 3D Modular Hideout Racks inside Bay 1
+    // Sync 3D Modular Hideout Racks inside Bay 1 & animated ASCII billboards (#224)
     cityScene.updateRacks(snap.career.racks);
+    cityScene.updateBillboards(sim.elapsedSec);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
+    cityScene.updateLitter(snap.collectedLitterIds);
 
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
 

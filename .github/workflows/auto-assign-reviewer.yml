@@ -1,0 +1,58 @@
+# Automatically requests the mapped reviewer(s) from .github/work.json whenever a non-draft PR is
+# opened, reopened, or marked ready for review (covers PRs created/readied outside `npm run work:ready`).
+name: Auto-assign reviewer
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: auto-assign-reviewer-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  assign:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout work config
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          sparse-checkout: |
+            .github/work.json
+
+      - name: Request reviewer from .github/work.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          REPO: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { execFileSync } = require("node:child_process");
+            const config = JSON.parse(fs.readFileSync(".github/work.json", "utf8"));
+            const wanted = config.reviewers?.[process.env.PR_AUTHOR] ?? [];
+            if (!wanted.length) {
+              console.log(`No mapped reviewers for @${process.env.PR_AUTHOR}; skipping.`);
+              process.exit(0);
+            }
+            const pr = JSON.parse(
+              execFileSync("gh", ["pr", "view", process.env.PR_NUMBER, "--repo", process.env.REPO, "--json", "reviewRequests"], { encoding: "utf8" })
+            );
+            const already = new Set((pr.reviewRequests ?? []).map((r) => r.login));
+            const toAdd = wanted.filter((u) => !already.has(u));
+            if (!toAdd.length) {
+              console.log(`Reviewer(s) already requested: ${wanted.join(", ")}`);
+              process.exit(0);
+            }
+            execFileSync("gh", ["pr", "edit", process.env.PR_NUMBER, "--repo", process.env.REPO, "--add-reviewer", toAdd.join(",")], { stdio: "inherit" });
+            console.log(`Requested reviewer(s): ${toAdd.join(", ")}`);
+          '
