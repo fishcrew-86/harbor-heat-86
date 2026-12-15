@@ -161,7 +161,7 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       ...drops.flatMap(({ id, x, z }) => [
         { id: `${id}_pad`, kind: 'rack_pad' as const, x, z, baseY: 0, width: 5, depth: 5, height: 0.04, yaw: 0, color: 0xb8973a, solid: false },
         { id: `${id}_lamp`, kind: 'lamp' as const, x: x + 3.4, z: z - 2.6, baseY: 0, width: 0.3, depth: 0.3, height: 5, yaw: 0, color: 0x3a3f44, solid: true },
-        { id: `${id}_empties`, kind: 'crate' as const, x: x + 3.4, z: z + 1.6, baseY: 0, width: 1.6, depth: 1.2, height: 1, yaw: 0, color: 0x7a6448, solid: true },
+        { id: `${id}_empties`, kind: 'crate' as const, x: x + 4.8, z: z + 1.6, baseY: 0, width: 1.6, depth: 1.2, height: 1, yaw: 0, color: 0x7a6448, solid: true },
       ]),
       { id: 'port_refrigerated_container', kind: 'container', x: 272, z: 22, width: 11, depth: 3, baseY: 0, height: 3, yaw: 0, color: 0x789982, solid: true },
       { id: 'port_red_container', kind: 'container', x: 288, z: 22, width: 11, depth: 3, baseY: 0, height: 3, yaw: 0, color: 0xb05b44, solid: true },
