@@ -152,6 +152,42 @@ export function repairCost(v: { health: number; maxHealth: number; disabled: boo
   return Math.max(REPAIR_MIN_COST, Math.min(REPAIR_FULL_COST, Math.round((REPAIR_FULL_COST * damage) / 10) * 10));
 }
 
+/** Cached immutable static colliders per city geometry (survives shallow city clones in GameSimulation). */
+interface CachedCityColliders {
+  pillars: CityConfig['pillars'];
+  parapets: CityConfig['parapets'];
+  decks: CityConfig['decks'];
+  bridges: CityConfig['bridges'];
+  staticColliders: SolidBox[];
+  shotColliders: SolidBox[];
+}
+const cityCollidersCache = new WeakMap<CityConfig['buildings'], CachedCityColliders>();
+
+function getCityColliders(city: CityConfig): { staticColliders: SolidBox[]; shotColliders: SolidBox[] } {
+  const hit = cityCollidersCache.get(city.buildings);
+  if (
+    hit &&
+    hit.pillars === city.pillars &&
+    hit.parapets === city.parapets &&
+    hit.decks === city.decks &&
+    hit.bridges === city.bridges
+  ) {
+    return hit;
+  }
+  const staticColliders = buildSolidColliders(city);
+  const shotColliders = [...staticColliders, ...buildShotFloorBoxes(city)];
+  const entry: CachedCityColliders = {
+    pillars: city.pillars,
+    parapets: city.parapets,
+    decks: city.decks,
+    bridges: city.bridges,
+    staticColliders,
+    shotColliders,
+  };
+  cityCollidersCache.set(city.buildings, entry);
+  return entry;
+}
+
 export class GameSimulation {
   public readonly city: CityConfig;
   public readonly staticColliders: SolidBox[];
@@ -159,7 +195,11 @@ export class GameSimulation {
   public readonly props: PropField;
   /** Static colliders plus deck and bridge floor slabs: everything a bullet can hit that never moves */
   private readonly shotColliders: SolidBox[];
-  public readonly spatialReport: SpatialValidationReport;
+  private _spatialReport: SpatialValidationReport | undefined;
+  /** Lazy spatial validation report so scenario runs don't re-raycast the static city 85+ times (#269). */
+  public get spatialReport(): SpatialValidationReport {
+    return (this._spatialReport ??= validateCitySpatialInvariants(this.city));
+  }
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
   public career: CareerEconomyState;
@@ -226,10 +266,10 @@ export class GameSimulation {
         hideout_agent_return: city.placements[ids.returnWalkway],
       },
     } : { ...city, placements: { ...city.placements } };
-    this.staticColliders = buildSolidColliders(this.city);
+    const cachedColliders = getCityColliders(this.city);
+    this.staticColliders = cachedColliders.staticColliders;
     this.props = new PropField(this.city);
-    this.shotColliders = [...this.staticColliders, ...buildShotFloorBoxes(this.city)];
-    this.spatialReport = validateCitySpatialInvariants(this.city);
+    this.shotColliders = cachedColliders.shotColliders;
 
     this.roomSync = new RoomSyncAdapter(
       roomId,

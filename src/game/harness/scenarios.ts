@@ -1,5 +1,9 @@
 import type { Vec3 } from '../data/types';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
 import { findStreetLampPositions, isInsideRoad } from '../data/streetLamps';
@@ -3572,25 +3576,133 @@ function checkImpound(h: AgentHarness): void {
   expect(car.impounded && van.impounded && gap(car, van) > 5, `two impounded cars should not share a bay: ${gap(car, van).toFixed(1)} m apart`);
 }
 
-const filter = process.argv.slice(2).join(' ').toLowerCase();
-let failed = 0;
-for (const sc of scenarios.filter((s) => !filter || s.name.toLowerCase().includes(filter))) {
+interface ScenarioResult {
+  ok: boolean;
+  output: string;
+  ms: number;
+}
+
+function runSingleScenario(sc: Scenario): ScenarioResult {
   const roomId = `scenario-${sc.name.length}`;
   const sim = sc.city ? new GameSimulation(roomId, undefined, sc.city()) : undefined;
   const h = new AgentHarness({ seed: sc.seed ?? 1337, roomId, sim });
   const t0 = Date.now();
   try {
     sc.run(h);
-    console.log(`PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${Date.now() - t0}ms)`);
+    const ms = Date.now() - t0;
+    return { ok: true, output: `PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${ms}ms)`, ms };
   } catch (err) {
-    failed++;
+    const ms = Date.now() - t0;
     const o = h.observe();
-    console.log(`FAIL  ${sc.name}\n      ${err instanceof Error ? err.message : String(err)}`);
-    console.log(`      at ${JSON.stringify(o.player.pos)} ${o.player.mode} inside=${o.player.inside} heat=${o.heat}`);
-    console.log(`      recent events: ${h.sim.sandbox.eventLog.slice(0, 4).map((e) => e.text).join(' | ')}`);
+    const lines = [
+      `FAIL  ${sc.name}`,
+      `      ${err instanceof Error ? err.message : String(err)}`,
+      `      at ${JSON.stringify(o.player.pos)} ${o.player.mode} inside=${o.player.inside} heat=${o.heat}`,
+      `      recent events: ${h.sim.sandbox.eventLog.slice(0, 4).map((e) => e.text).join(' | ')}`,
+    ];
+    return { ok: false, output: lines.join('\n'), ms };
   } finally {
     h.dispose();
   }
 }
-console.log(failed ? `\n${failed} scenario(s) failed.` : '\nAll scenarios passed.');
-process.exit(failed ? 1 : 0);
+
+const TIMINGS_FILE = path.join(os.tmpdir(), 'harbor-heat-scenario-timings.json');
+const HEAVY_HINTS = ['racks: one printer', 'racks:', 'hideout', 'starter garages', 'prop physics', 'prison', 'shakedown', 'big score', 'freight', 'night-cab', 'plane', 'npc'];
+
+function estimateWeight(name: string, cached: Record<string, number>): number {
+  if (typeof cached[name] === 'number') return cached[name];
+  const lower = name.toLowerCase();
+  const idx = HEAVY_HINTS.findIndex((h) => lower.includes(h));
+  return idx >= 0 ? 50000 - idx * 2000 : 100;
+}
+
+if (!isMainThread && parentPort) {
+  parentPort.on('message', (msg: { type: string; index?: number }) => {
+    if (msg.type === 'run' && typeof msg.index === 'number') {
+      const res = runSingleScenario(scenarios[msg.index]);
+      parentPort!.postMessage({ type: 'done', index: msg.index, ...res });
+    } else if (msg.type === 'exit') {
+      process.exit(0);
+    }
+  });
+} else {
+  const rawArgs = process.argv.slice(2);
+  const serial = rawArgs.includes('--serial');
+  const filter = rawArgs.filter((a) => a !== '--serial').join(' ').toLowerCase();
+  const selected = scenarios
+    .map((sc, index) => ({ sc, index }))
+    .filter(({ sc }) => !filter || sc.name.toLowerCase().includes(filter));
+
+  if (serial || selected.length <= 2) {
+    let failed = 0;
+    for (const { sc } of selected) {
+      const res = runSingleScenario(sc);
+      console.log(res.output);
+      if (!res.ok) failed++;
+    }
+    console.log(failed ? `\n${failed} scenario(s) failed.` : '\nAll scenarios passed.');
+    process.exit(failed ? 1 : 0);
+  } else {
+    let cachedTimings: Record<string, number> = {};
+    try {
+      if (existsSync(TIMINGS_FILE)) cachedTimings = JSON.parse(readFileSync(TIMINGS_FILE, 'utf8'));
+    } catch {
+      cachedTimings = {};
+    }
+
+    // LPT (Longest-Processing-Time-first) so heavy sim scenarios start immediately on separate workers
+    const queue = [...selected].sort((a, b) => estimateWeight(b.sc.name, cachedTimings) - estimateWeight(a.sc.name, cachedTimings));
+    const maxWorkers = Number(process.env.SCENARIO_WORKERS) || Math.max(2, (os.availableParallelism?.() ?? os.cpus().length) - 1);
+    const workerCount = Math.min(queue.length, Math.max(1, Math.min(maxWorkers, 12)));
+    const entryFile = fileURLToPath(import.meta.url);
+
+    const tAll = Date.now();
+    let failed = 0;
+    let remaining = queue.length;
+    let nextPos = 0;
+    const newTimings: Record<string, number> = { ...cachedTimings };
+
+    const finish = () => {
+      try {
+        writeFileSync(TIMINGS_FILE, JSON.stringify(newTimings));
+      } catch {
+        /* non-fatal */
+      }
+      console.log(failed ? `\n${failed} scenario(s) failed (${((Date.now() - tAll) / 1000).toFixed(1)}s).` : `\nAll ${selected.length} scenarios passed (${((Date.now() - tAll) / 1000).toFixed(1)}s, ${workerCount} workers).`);
+      process.exit(failed ? 1 : 0);
+    };
+
+    const workers: Worker[] = [];
+    for (let i = 0; i < workerCount; i++) {
+      const w = new Worker(entryFile);
+      workers.push(w);
+      const dispatchNext = () => {
+        if (nextPos < queue.length) {
+          w.postMessage({ type: 'run', index: queue[nextPos++].index });
+        } else {
+          w.postMessage({ type: 'exit' });
+        }
+      };
+      w.on('message', (msg: { type: string; index: number; ok: boolean; output: string; ms: number }) => {
+        if (msg.type !== 'done') return;
+        console.log(msg.output);
+        if (!msg.ok) failed++;
+        newTimings[scenarios[msg.index].name] = msg.ms;
+        remaining--;
+        if (remaining === 0) {
+          for (const wk of workers) wk.terminate();
+          finish();
+        } else {
+          dispatchNext();
+        }
+      });
+      w.on('error', (err) => {
+        console.error(`Worker error: ${err.message}`);
+        failed++;
+        remaining--;
+        if (remaining === 0) finish();
+      });
+      dispatchNext();
+    }
+  }
+}
