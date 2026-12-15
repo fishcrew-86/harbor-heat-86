@@ -162,3 +162,27 @@ _Avoid_: Sell points
 **Drop-Down Recovery**:
 A lower route that lets a player rejoin the street after falling short of a jump.
 _Avoid_: Fail path, safety net
+
+**Elevator (OTIS)**:
+A 1980s passenger or service elevator (subtly styled with classic OTIS brass hardware) connecting floors in multi-story Big Scores and skyscrapers. Operates freely at **Heat** 0–2 and enters safety lockdown at **Heat** 3+.
+_Avoid_: Teleporter, warp pad
+
+**Verticality Tier**:
+A building's vertical play classification from Tier 1 (`F1 + Roof`) through Tier 4 (`F1–F4/Roof` and skyscraper `F10` express). See ADR-023 and `docs/VERTICALITY_SPEC.md`.
+_Avoid_: Floor tier, height class
+
+**Grand Heist Footprint**:
+The 50%–75% share of a city block dedicated to a major **Big Score** or heist warehouse, leaving 25%–50% of the block for flanking alleys, loading bays, and escape routes.
+_Avoid_: Mega lot, full-block building
+
+**Express Shaft**:
+A skyscraper **OTIS Elevator** shaft that connects **F1** Ground Lobby directly to **F10** Penthouse and the **Rooftop**, skipping middle floors `F2–F9`.
+_Avoid_: Fast elevator, skip shaft
+
+**Penthouse Hideout**:
+One of only 1–2 exclusive high-rise **Hideouts** located on a skyscraper's panoramic **F10** floor with private rooftop helipad access.
+_Avoid_: Sky hideout, tower base
+
+**Skybridge**:
+An elevated enclosed or open walkway connecting upper floors (`F2–F4`) or rooftops between neighbouring buildings.
+_Avoid_: Catwalk bridge, air tunnel
