@@ -276,23 +276,37 @@ export function dressPrison(group: THREE.Group): void {
   }
   signFace('CENTRAL CONTROL', 'CELLBLOCK COMMAND', 4.2, 0.72, 0, 3.65, cbZ + 1.75, 0);
 
-  // Barred cell fronts for Cell Block A (west, x = -11.3) and Cell Block B (east, x = +11.3)
+  // Barred cell fronts, full enclosure ceiling/bulkhead & cell lighting for Cell Block A (west) and Cell Block B (east) (#230)
   for (const side of [-1, 1] as const) {
     const barX = side * 11.3;
+    // Heavy steel end-posts & divider mullions anchoring the bars into the north/south end walls & concrete partitions
+    for (const pz of [-10.0, -6.0, -2.0, 2.0, 6.4]) {
+      box(darkSteel, 0.22, 5.6, 0.22, barX, 2.8, pz);
+    }
     for (let i = 0; i < 48; i++) {
       box(steel, 0.055, 3.6, 0.055, barX, 1.8, -9.8 + i * 0.34);
     }
     for (const y of [0.15, 1.8, 3.55]) {
-      box(darkSteel, 0.12, 0.09, 16.4, barX, y, -1.8);
+      box(darkSteel, 0.14, 0.11, 16.5, barX, y, -1.8);
     }
+    // Concrete cellblock ceiling slab & upper security bulkhead closing the top from y=3.6 to the 5.6m soffit
+    box(darkConcrete, 7.55, 0.28, 16.2, side * 14.95, 3.74, -1.8);
+    box(concrete, 0.32, 1.88, 16.4, side * 11.42, 4.74, -1.8);
+    // Steel header trim stripe along the bulkhead fascia
+    box(darkSteel, 0.16, 0.14, 16.72, barX - side * 0.04, 3.76, -1.8);
     const label = side < 0 ? 'CELL BLOCK A' : 'CELL BLOCK B';
     const yaw = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-    signFace(label, 'CELLS 1 – 4  ·  RESTRICTED', 5.6, 0.85, barX + side * -0.05, 4.35, -1.8, yaw);
-    // Mattresses & stainless toilets in each of the 4 cells
+    signFace(label, 'CELLS 1 – 4  ·  RESTRICTED', 5.6, 0.85, barX - side * 0.14, 4.65, -1.8, yaw);
+    // Mattresses, stainless toilets & overhead cell fluorescent strip in each of the 4 cells
     for (const cz of [-8.0, -4.0, 0.0, 4.0]) {
       box(mattress, 0.82, 0.12, 2.0, side * 17.3, 0.62, cz);
       box(steel, 0.46, 0.44, 0.46, side * 17.3, 0.22, cz + 1.45);
+      box(darkSteel, 0.26, 0.06, 1.2, side * 14.8, 3.56, cz);
+      box(tubeGlow, 0.18, 0.04, 1.05, side * 14.8, 3.52, cz);
     }
+    // Cellblock interior point lights so cells & concrete walls read crisply at dusk and night
+    light(0xfff1dc, 8, 14, side * 14.5, 3.2, -6.0);
+    light(0xfff1dc, 8, 14, side * 14.5, 3.2, 2.0);
   }
 
   // Interior ceiling fluorescent troffers & warm-cool institutional lighting
