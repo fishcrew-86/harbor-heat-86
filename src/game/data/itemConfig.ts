@@ -142,4 +142,12 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 750,
     shortLabel: 'Pistol',
   },
+  power_cooler: {
+    kind: 'power_cooler',
+    category: 'bulk',
+    label: 'Power Cooler (3m Range)',
+    value: 3200,
+    colorHex: 0x38bdf8,
+    shortLabel: 'Power Cooler',
+  },
 };

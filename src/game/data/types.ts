@@ -17,7 +17,8 @@ export type ItemKind =
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
-  | 'sidearm';
+  | 'sidearm'
+  | 'power_cooler';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill';
 
@@ -494,6 +495,32 @@ export interface PlacedHideoutItem {
   yaw: number;
 }
 
+/** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
+export interface PlaceableInventoryItem {
+  id: string;
+  kind: ItemKind;
+  value: number;
+}
+
+/** Live ghost preview state while the player is in Hideout Placement Mode (#220, ADR-022). */
+export interface PlacementPreviewState {
+  active: boolean;
+  source: 'inventory' | 'hand';
+  sourceId: string;
+  kind: ItemKind;
+  label: string;
+  hideoutId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  valid: boolean;
+  snappedSlotLabel: string | null;
+  snapEnabled: boolean;
+  /** Non-null when placing a Power Cooler (shows 3 m radius range ring) */
+  rangeRadiusM: number | null;
+}
+
 export interface CareerEconomyState {
   week: number;
   day: number; // 1..5
@@ -520,6 +547,8 @@ export interface CareerEconomyState {
   activeHideoutId: string | null;
   /** Physical items placed inside owned hideouts, persisted across saves (#217) */
   placedHideoutItems: PlacedHideoutItem[];
+  /** Owned items stored in the Hideout Placeable Inventory (not yet placed, #220, ADR-022) */
+  placeableInventory: PlaceableInventoryItem[];
   ownedFrontIds: string[];
   racks: HideoutRackState[];
   powerCapacity: number;
