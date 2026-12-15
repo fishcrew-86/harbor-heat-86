@@ -170,7 +170,10 @@ export class GameHUD {
   private bannerEl: HTMLDivElement;
   private edgeArrow: HTMLDivElement;
   private bannerSig = '';
-  private readonly projVec = new Vector3();
+  private readonly projVec = new Vector3();
+  private lastPinnedKey = '';
+  private pinPulseUntil = 0;
+  private wasPinInView = false;
   private topLeft: HTMLDivElement;
   private topRight: HTMLDivElement;
   private bottomLeft: HTMLDivElement;
@@ -804,39 +807,56 @@ export class GameHUD {
       this.edgeArrow.style.display = 'none';
       return;
     }
-    const dist = Math.hypot(wp.x - snap.localAgent.pos.x, wp.z - snap.localAgent.pos.z);
-    if (dist < 6) {
-      // Already on top of it: the job prompt takes over
-      this.edgeArrow.style.display = 'none';
-      return;
-    }
-    const W = host.clientWidth;
-    const H = host.clientHeight;
-    camera.updateMatrixWorld();
-    const view = this.projVec.set(wp.x, 1.5, wp.z).applyMatrix4(camera.matrixWorldInverse);
-    const behind = view.z > -0.5;
-    let nx: number;
-    let ny: number;
-    if (!behind) {
-      const ndc = this.projVec.set(wp.x, 1.5, wp.z).project(camera);
-      if (Math.abs(ndc.x) < 0.92 && Math.abs(ndc.y) < 0.9) {
-        // In view: a pin over the spot (the 3D waypoint beam is gone, ADR-011)
-        const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
-        this.edgeArrow.classList.add('sr-edge-pin');
-        this.edgeArrow.style.display = 'flex';
-        this.edgeArrow.style.left = `${(((ndc.x + 1) / 2) * W).toFixed(0)}px`;
-        this.edgeArrow.style.top = `${(((1 - ndc.y) / 2) * H).toFixed(0)}px`;
-        setHtml(this.edgeArrow, `<span class="sr-edge-arrow"><svg viewBox="0 0 24 24"><path d="M12 22 L3 5 L12 9.5 L21 5 Z" fill="currentColor"/></svg></span><span class="sr-edge-dist"><span class="sr-edge-name">${esc(wp.label.replace(/^[A-Z ]+:\s*/, ''))}</span> · ${distStr}</span>`);
-        return;
-      }
-      nx = ndc.x;
-      ny = ndc.y;
-    } else {
-      // Behind the camera: push it to the side it is on (or straight down when dead behind)
-      const sx = view.x;
-      nx = Math.abs(sx) < 0.01 ? 0 : Math.sign(sx) * 2;
-      ny = Math.abs(sx) < 0.01 ? -2 : -0.4;
-    }
+    const pinKey = `${wp.label}|${wp.x.toFixed(1)}|${wp.z.toFixed(1)}`;
+    const now = performance.now();
+    if (pinKey !== this.lastPinnedKey) {
+      this.lastPinnedKey = pinKey;
+      this.pinPulseUntil = now + 1800;
+      this.wasPinInView = false;
+    }
+    const dist = Math.hypot(wp.x - snap.localAgent.pos.x, wp.z - snap.localAgent.pos.z);
+    if (dist < 6) {
+      this.edgeArrow.style.display = 'none';
+      this.wasPinInView = false;
+      return;
+    }
+    const W = host.clientWidth;
+    const H = host.clientHeight;
+    camera.updateMatrixWorld();
+    const view = this.projVec.set(wp.x, 1.5, wp.z).applyMatrix4(camera.matrixWorldInverse);
+    const behind = view.z > -0.5;
+    let nx: number;
+    let ny: number;
+    if (!behind) {
+      const ndc = this.projVec.set(wp.x, 1.5, wp.z).project(camera);
+      if (Math.abs(ndc.x) < 0.92 && Math.abs(ndc.y) < 0.9) {
+        if (!this.wasPinInView) {
+          this.wasPinInView = true;
+          this.pinPulseUntil = now + 1500;
+        }
+        const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
+        const scale = Math.max(0.84, Math.min(1.32, 0.8 + (dist / 160) * 0.52));
+        const nearCenter = Math.abs(ndc.x) < 0.24 && Math.abs(ndc.y) < 0.24;
+        const pulsing = now < this.pinPulseUntil;
+        this.edgeArrow.classList.add('sr-edge-pin');
+        this.edgeArrow.classList.toggle('sr-edge-side', nearCenter);
+        this.edgeArrow.classList.toggle('sr-edge-pulse', pulsing);
+        this.edgeArrow.style.display = 'flex';
+        this.edgeArrow.style.left = `${(((ndc.x + 1) / 2) * W).toFixed(0)}px`;
+        this.edgeArrow.style.top = `${(((1 - ndc.y) / 2) * H).toFixed(0)}px`;
+        this.edgeArrow.style.setProperty('--pin-scale', scale.toFixed(2));
+        setHtml(this.edgeArrow, `<span class="sr-edge-arrow"><svg viewBox="0 0 24 24"><path d="M12 22 L3 5 L12 9.5 L21 5 Z" fill="currentColor"/></svg></span><span class="sr-edge-dist"><span class="sr-edge-name">${esc(wp.label.replace(/^[A-Z ]+:\s*/, ''))}</span> · ${distStr}</span>`);
+        return;
+      }
+      this.wasPinInView = false;
+      nx = ndc.x;
+      ny = ndc.y;
+    } else {
+      this.wasPinInView = false;
+      const sx = view.x;
+      nx = Math.abs(sx) < 0.01 ? 0 : Math.sign(sx) * 2;
+      ny = Math.abs(sx) < 0.01 ? -2 : -0.4;
+    }
     // Clamp onto an inset rectangle that keeps clear of the compass (top) and the bottom panels
     const left = 46;
     const right = W - 46;
@@ -856,7 +876,8 @@ export class GameHUD {
     const py = cy + uy * t;
     const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
     const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
-    this.edgeArrow.classList.remove('sr-edge-pin');
+    this.edgeArrow.classList.remove('sr-edge-pin', 'sr-edge-side', 'sr-edge-pulse');
+    this.edgeArrow.style.removeProperty('--pin-scale');
     this.edgeArrow.style.display = 'flex';
     this.edgeArrow.style.left = `${px.toFixed(0)}px`;
     this.edgeArrow.style.top = `${py.toFixed(0)}px`;
@@ -923,7 +944,7 @@ export class GameHUD {
       .sr-banner-head { padding: 7px 12px 6px; background: #e0173f; color: #fff; font: italic 900 17px/1 var(--hh-display); letter-spacing: 0.06em; text-shadow: 2px 2px 0 #5c0718; }
       .sr-banner-tail { padding: 7px 12px 6px; background: #160b24; color: var(--hh-gold); font: 700 14px/1.15 var(--hh-label); letter-spacing: 0.12em; display: flex; align-items: center; }
       .sr-edge { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; color: var(--hh-pink); }
-      .sr-edge-pin { transform: translate(-50%, -100%); flex-direction: column-reverse; } .sr-edge-name { color: var(--hh-gold); text-transform: uppercase; } .sr-edge-pin .sr-edge-dist { font-size: 14px; padding: 4px 7px 3px; } .sr-edge-pin .sr-edge-arrow { color: var(--hh-gold); width: 44px; height: 44px; filter: drop-shadow(0 0 0 #160b24) drop-shadow(0 0 2px #160b24) drop-shadow(0 0 6px rgba(255,210,63,0.9)) drop-shadow(2px 2px 0 #160b24); } .sr-edge-pin .sr-edge-dist { border-left-color: var(--hh-gold); }
+      .sr-edge-pin { transform: translate(-50%, -100%) scale(var(--pin-scale, 1)); transform-origin: 50% 100%; flex-direction: column-reverse; } .sr-edge-pin.sr-edge-side { flex-direction: row; transform: translate(-22px, -100%) scale(var(--pin-scale, 1)); gap: 6px; align-items: flex-start; } .sr-edge-pin.sr-edge-side .sr-edge-dist { opacity: 0.85; } .sr-edge-pin.sr-edge-pulse .sr-edge-arrow { animation: sr-pin-pop 0.55s ease-in-out infinite; } @keyframes sr-pin-pop { 50% { transform: scale(1.18); filter: drop-shadow(0 0 12px rgba(255,210,63,1)) drop-shadow(2px 2px 0 #160b24); } } .sr-edge-name { color: var(--hh-gold); text-transform: uppercase; } .sr-edge-pin .sr-edge-dist { font-size: 14px; padding: 4px 7px 3px; } .sr-edge-pin .sr-edge-arrow { color: var(--hh-gold); width: 44px; height: 44px; filter: drop-shadow(0 0 0 #160b24) drop-shadow(0 0 2px #160b24) drop-shadow(0 0 6px rgba(255,210,63,0.9)) drop-shadow(2px 2px 0 #160b24); } .sr-edge-pin .sr-edge-dist { border-left-color: var(--hh-gold); }
       .sr-edge-arrow { display: block; width: 38px; height: 38px; filter: drop-shadow(0 0 4px rgba(255,79,154,0.95)) drop-shadow(2px 2px 0 #160b24); animation: sr-pulse 1s ease-in-out infinite; }
       .sr-edge-arrow svg { display: block; width: 100%; height: 100%; }
       .sr-edge-dist { white-space: nowrap; font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #fff; background: rgba(22,11,36,0.92); border-left: 3px solid var(--hh-pink); padding: 3px 5px 2px; }
