@@ -1369,6 +1369,49 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'city hall (#209): front and side entries reach the City Clerk counter and Harbor County Courtroom',
+    run: (h) => {
+      const city = h.sim.city;
+      const site = city.sites.find(({ id }) => id === 'bldg_city_hall')!;
+      const shell = city.buildings.find(({ id }) => id === site.id)!;
+      expect(Boolean(site && shell), 'City Hall building and Site should exist');
+      const local = h.sim.getLocalAgent();
+      const car = h.sim.getLocalVehicle()!;
+      car.driverId = null;
+      local.vehicleId = null;
+      const colliders = buildSolidColliders(city);
+      const input = { ...createEmptyPlayerInput(), throttle: 1 };
+      const L = (lx: number, lz: number) => ({ x: shell.x + lx, z: shell.z + lz });
+      const place = (lx: number, lz: number) => {
+        local.pos = { ...L(lx, lz), y: 0 };
+        local.vel = { x: 0, y: 0, z: 0 };
+      };
+      const walk = (label: string, path: [number, number][]) => {
+        for (const [lx, lz] of path) {
+          const to = L(lx, lz);
+          let tick = 0;
+          for (; tick < 1500 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.35; tick++) {
+            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
+            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
+          }
+          expect(tick < 1500, `${label}: stalled heading for (${lx}, ${lz})`);
+          local.vel = { x: 0, y: 0, z: 0 };
+        }
+      };
+      // 1. North portico entrance -> rotunda lobby -> City Clerk counter -> central archway -> Courtroom
+      place(0, -16);
+      walk('front to clerk', [[0, -12], [0, -7.8], [-5.2, -5.8]]);
+      expect(local.insideBuildingId === site.id, 'front portico should lead inside City Hall');
+      walk('clerk to courtroom', [[0, -5.8], [0, -1.5], [0, 2.0]]);
+      const court = site.nodes.courtroom;
+      expect(Math.hypot(local.pos.x - court.x, local.pos.z - court.z) < 0.6, 'should reach Harbor County Courtroom');
+      // 2. East side entrance -> courtroom
+      place(17.5, 0);
+      walk('side to courtroom', [[12, 0], [10, 2.0], [0, 2.0]]);
+      expect(local.insideBuildingId === site.id, 'east side entrance should lead inside City Hall');
+    },
+  },
+  {
     name: 'spatial coverage (#111): validator catches bad crossings, jump landings, and overlapping hideout bays',
     run: () => {
       const base = HARBOR_CITY;
