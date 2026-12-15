@@ -7,7 +7,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -336,6 +336,12 @@ export interface VehicleArchetypeSpec {
   canHoldBulk: boolean;
   canEquipRamBumper: boolean;
   costClean: number;
+  /** A boat (#233): it floats on the sea and the canal, and can't drive onto land */
+  water?: boolean;
+  /** A plane (#255): it taxis on the ground and flies */
+  air?: boolean;
+  /** A plane's wingspan, for its model; `width` stays the fuselage, which is what people bump into and shoot */
+  span?: number;
 }
 
 export interface ItemEntity {
@@ -406,6 +412,8 @@ export interface VehicleState {
   lastSafePos: Vec3;
   lastSafeYaw: number;
   impactFlash: number;
+  /** A plane's engine power setting, 0..1, which the throttle keys raise and lower (#255) */
+  power?: number;
 }
 
 export interface AgentState {
@@ -611,6 +619,8 @@ export interface PlayerInput {
   recover: boolean;
   lockCar: boolean;
   selectSlot: number | null;
+  /** A plane's pitch (#255): +1 pulls the nose up, -1 pushes it down (mouse up/down, or R/F) */
+  flightPitch?: number;
 }
 
 /** One pistol shot (or dry-fire click) for the renderer to play back: tracer, muzzle flash, impact, sound. */

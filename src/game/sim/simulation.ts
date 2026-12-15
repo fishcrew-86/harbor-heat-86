@@ -1373,6 +1373,11 @@ export class GameSimulation {
             this.sandbox.pushEvent('SPLASHED IN HARBOR CANAL! Heavy vehicles cannot clear the 32m gap—recovered to shore.', 'alert');
           }
         },
+        onPlaneCrash: (veh: VehicleState, why: string) => {
+          if (veh.id === local.vehicleId) {
+            this.sandbox.pushEvent(`CRASHED: the ${veh.label} ${why}. Recovered to your last safe ground (-45 airframe).`, 'alert');
+          }
+        },
       };
 
       if (v.driverId === local.id) {
@@ -2027,7 +2032,7 @@ export class GameSimulation {
   }
 
   private toggleLocalEnterExit(local: AgentState): void {
-    const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items);
+    const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city);
     if (res.action === 'entered' && res.vehicle) {
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
     } else if (res.action === 'exited') {
@@ -2036,6 +2041,9 @@ export class GameSimulation {
       this.sandbox.pushEvent('Vehicle is locked!', 'alert');
     } else if (res.action === 'impounded' && res.vehicle) {
       this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk to get it back.`, 'alert');
+    } else if (res.action === 'no_landing') {
+      this.sandbox.pushEvent(res.vehicle && VEHICLE_ARCHETYPES[res.vehicle.archetype].air
+        ? 'Land first: you can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
     } else if (res.action === 'bulk' && res.item) {
       this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
     }

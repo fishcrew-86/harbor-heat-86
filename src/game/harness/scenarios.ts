@@ -20,11 +20,13 @@ import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
+import type { PlayerInput } from '../data/types';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { getHideoutKeypadWorldPos, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { giveItemToAgent } from '../sim/itemSystem';
-import { stepAgentOnFoot } from '../sim/agentPhysics';
+import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
+import { isNavigableWater } from '../sim/boatPhysics';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { validateCitySpatialInvariants } from '../sim/spatialValidator';
 import { ITEM_TEMPLATES, RACK_CATALOG } from '../data/itemConfig';
@@ -488,6 +490,58 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'drivable boat (#233): board at Marsh Point, cross to Smugglers\' Cay and Rocky Island, step off at each dock, never beach',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const boat = h.sim.vehicles.find((v) => v.id === 'spawn_marsh_boathouse_boat_1');
+      expect(boat && VEHICLE_ARCHETYPES[boat.archetype].water, 'Marsh Point should have a drivable speedboat at its first slip');
+      const agent = h.sim.getLocalAgent();
+      if (agent.vehicleId) tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      // board from the slip beside it
+      agent.pos = { x: boat!.pos.x - 2.2, y: 0.35, z: boat!.pos.z + 3.2 };
+      const boarded = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      expect(boarded.action === 'entered' && boarded.vehicle === boat, `the player should board the boat from its slip (${boarded.action})`);
+      const sail = (points: [number, number][]) => {
+        for (const [x, z] of points) {
+          const [dx, dz] = [x - boat!.pos.x, z - boat!.pos.z];
+          boat!.yaw = Math.atan2(dx, dz);
+          boat!.vel = { x: 0, y: 0, z: 0 };
+          let i = 0;
+          for (; i < 6000 && (x - boat!.pos.x) * dx + (z - boat!.pos.z) * dz > 0; i++) {
+            stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: Math.hypot(x - boat!.pos.x, z - boat!.pos.z) < 12 ? 0.35 : 1 }, city, colliders, 1 / 60);
+          }
+          expect(i < 6000, `the boat stalled at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)} short of ${x}, ${z}`);
+          expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat left the water at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)}`);
+        }
+      };
+      const stepOff = (where: string) => {
+        boat!.vel = { x: 0, y: 0, z: 0 };
+        const res = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+        expect(res.action === 'exited' && Math.abs(agent.pos.y - 0.35) < 0.05, `the player should step off onto the ${where} dock (${res.action}, y ${agent.pos.y.toFixed(2)})`);
+        const back = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+        expect(back.action === 'entered', `the player should get back aboard at the ${where} dock (${back.action}; boat at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.y.toFixed(2)}, ${boat!.pos.z.toFixed(1)})`);
+      };
+      // out to sea, then no stepping off in open water
+      sail([[530, boat!.pos.z], [560, 445]]);
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).action === 'no_landing', 'there is nowhere to step off in open water');
+      // Smugglers' Cay
+      const cay = city.sites.find(({ id }) => id === 'smugglers_cay_dock')!.nodes.berth;
+      sail([[cay.x, 445], [cay.x, cay.z]]);
+      stepOff('Smugglers\' Cay');
+      // round the south of the mainland and up the west side to Rocky Island
+      const rocky = city.sites.find(({ id }) => id === 'rocky_island_dock')!.nodes.berth;
+      sail([[cay.x, 445], [400, 410], [-530, 410], [-530, rocky.z], [rocky.x, rocky.z]]);
+      stepOff('Rocky Island');
+      // full throttle at a beach: the boat stops at the waterline instead of driving up it
+      boat!.yaw = Math.PI / 2;
+      for (let i = 0; i < 600; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+      boat!.yaw = -Math.PI / 2;
+      for (let i = 0; i < 900; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+      expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat should stop at the shore, not beach (at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)})`);
+    },
+  },
+  {
     name: 'private hangar lots (#234): taxi off the airstrip into each hangar, and walk to its office',
     run: (h) => {
       const city = h.sim.city;
@@ -524,6 +578,98 @@ const scenarios: Scenario[] = [
         expect(Math.hypot(office.x - foot.pos.x, office.z - foot.pos.z) < 0.8, `${hangar.id}: the way should lead into the office (at ${foot.pos.x.toFixed(1)}, ${foot.pos.z.toFixed(1)})`);
         expect(city.placements[`${hangar.id}_apron`]?.siteId === hangar.id, `${hangar.id} should have an apron placement`);
       }
+    },
+  },
+  {
+    name: 'bush plane (#255): taxi out of a private hangar, take off from the County Airstrip, fly to Lighthouse Island, land, climb out; crashes recover',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const planes = h.sim.vehicles.filter((v) => VEHICLE_ARCHETYPES[v.archetype].air);
+      expect(planes.length === 3, `each private hangar should have a bush plane (${planes.length})`);
+      const p = planes.find((v) => v.id === 'spawn_private_hangar_2_plane')!;
+      const hangar = city.buildings.find(({ id }) => id === 'private_hangar_2')!;
+      expect(Math.abs(p.pos.x - hangar.x) < hangar.width / 2 && Math.abs(p.pos.z - hangar.z) < hangar.depth / 2, 'the plane should be parked inside its hangar');
+      const agent = h.sim.getLocalAgent();
+      if (agent.vehicleId) tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      agent.pos = { x: p.pos.x - 3, y: 0, z: p.pos.z + 2 };
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).vehicle === p, 'the pilot should climb in on the hangar floor');
+      const crash = { count: 0 };
+      const crashes = (): number => crash.count;
+      const step = (inp: Partial<PlayerInput>) => stepVehiclePhysics(p, { ...createEmptyPlayerInput(), ...inp }, city, colliders, 1 / 60, false,
+        { onPlaneCrash: () => { crash.count++; } });
+      const angTo = (x: number, z: number) => {
+        let d = Math.atan2(x - p.pos.x, z - p.pos.z) - p.yaw;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return d;
+      };
+      const clamp1 = (n: number) => Math.max(-1, Math.min(1, n));
+      // taxi slowly, braking for the turns
+      const taxi = (x: number, z: number) => {
+        let i = 0;
+        for (; i < 3000 && Math.hypot(x - p.pos.x, z - p.pos.z) > 2; i++) {
+          const d = angTo(x, z);
+          const fast = p.speed > (Math.abs(d) > 0.3 ? 3 : 7);
+          step({ throttle: fast ? -1 : (p.power ?? 0) < 0.35 ? 1 : 0, steer: clamp1(-d * 3), handbrake: fast });
+        }
+        expect(i < 3000 && p.grounded, `the plane should taxi to ${x}, ${z} (at ${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)})`);
+      };
+      taxi(418, p.pos.z);
+      taxi(436, p.pos.z);
+      taxi(436, 192);
+      for (let i = 0; i < 1500 && Math.abs(angTo(436, 330)) > 0.05; i++) {
+        const fast = p.speed > 3;
+        step({ throttle: fast ? -1 : (p.power ?? 0) < 0.3 ? 1 : 0, steer: clamp1(-angTo(436, 330) * 3), handbrake: fast });
+      }
+      // the take-off roll: full power, pull up past rotation speed
+      let roll = 0;
+      for (; roll < 1500 && p.grounded; roll++) step({ throttle: 1, steer: -angTo(436, 330) * 2, flightPitch: p.speed > 23 ? 1 : 0 });
+      expect(!p.grounded && p.pos.z < 324, `the plane should lift off before the end of the strip (at z ${p.pos.z.toFixed(1)})`);
+      const fly = (x: number, z: number, alt: number, near = 30) => {
+        let i = 0;
+        for (; i < 6000 && Math.hypot(x - p.pos.x, z - p.pos.z) > near; i++) {
+          step({ throttle: (p.power ?? 0) < 0.65 ? 1 : -1, steer: clamp1(-angTo(x, z) * 2), flightPitch: clamp1((alt - p.pos.y) * 0.05) });
+        }
+        expect(i < 6000 && !p.grounded && crashes() === 0, `the plane should fly to ${x}, ${z} (at ${p.pos.x.toFixed(0)}, ${p.pos.y.toFixed(0)}, ${p.pos.z.toFixed(0)}; crash.count ${crash.count})`);
+      };
+      fly(436, 360, 50);
+      // no climbing out in mid-air
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).action === 'no_landing', 'the pilot cannot climb out in flight');
+      fly(624, 60, 40);
+      fly(624, -20, 22, 12);
+      // the approach: glide down the Lighthouse Island strip on low power, easing on at the bottom
+      for (let i = 0; i < 4000 && !p.grounded; i++) {
+        const target = Math.max(0, (p.pos.z + 205) * 0.12);
+        step({ throttle: (p.power ?? 0) > 0.3 ? -1 : 0, steer: clamp1(-angTo(624, -300) * 2),
+          flightPitch: p.pos.y < 4 ? -0.12 : clamp1((target - p.pos.y) * 0.1) });
+      }
+      for (let i = 0; i < 900 && p.speed > 0.3; i++) step({ throttle: -1, handbrake: true });
+      const strip = city.landingStrips!.find(({ id }) => id === 'lighthouse_strip')!;
+      expect(crashes() === 0 && p.grounded && Math.abs(p.pos.x - strip.x) < strip.width && Math.abs(p.pos.z - strip.z) < strip.depth / 2 + 8,
+        `the plane should land and stop on the Lighthouse Island strip (at ${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)}; crash.count ${crash.count})`);
+      const out = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      expect(out.action === 'exited' && Math.abs(agent.pos.y) < 0.5, 'the pilot should climb out on the island');
+      // a nose-first dive into the ground is a crash that sets the plane back down on its last safe ground, damaged
+      tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      const safe = { ...p.lastSafePos };
+      p.grounded = false;
+      p.pos = { x: strip.x, y: 8, z: strip.z + 24 };
+      p.speed = 40;
+      p.pitch = 0.6;
+      const before = p.health;
+      for (let i = 0; i < 300 && crashes() === 0; i++) step({ flightPitch: -1 });
+      expect(crashes() === 1 && p.grounded && p.health < before && Math.hypot(p.pos.x - safe.x, p.pos.z - safe.z) < 0.5,
+        'a nose-first dive should crash and recover to the last safe ground');
+      // and so is putting down on the water
+      p.grounded = false;
+      // out over the sea east of the island
+      p.pos = { x: strip.x + 80, y: 3, z: strip.z };
+      p.yaw = Math.PI / 2;
+      p.speed = 30;
+      p.pitch = 0;
+      for (let i = 0; i < 600 && crashes() === 1; i++) step({ flightPitch: -0.2 });
+      expect(crashes() === 2 && p.grounded && !isNavigableWater(city, p.pos.x, p.pos.z), 'ditching in the sea should crash and recover on dry ground');
     },
   },
   {

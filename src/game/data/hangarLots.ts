@@ -71,6 +71,8 @@ function lot(i: number) {
       apron: { x: (APRON.x0 + APRON.x1) / 2, z, baseY: 0, yaw: -Math.PI / 2, approach: { roadNodeId: ROAD, via: via.slice(0, -1) } },
       hangar_door: { x: doorX, z, baseY: 0, yaw: -Math.PI / 2, approach: { roadNodeId: ROAD, via } },
       hangar_floor: { x: HANGAR.x + 2, z: z + 1, baseY: 0, yaw: Math.PI / 2 },
+      // where the hangar's plane is parked, nose out towards the door (#255)
+      plane_stand: { x: HANGAR.x + 2.5, z: z + 0.5, baseY: 0, yaw: Math.PI / 2 },
       office: { x: ox0 + 2.6, z: oz0 + 2.6, baseY: 0, yaw: Math.PI / 2,
         approach: { roadNodeId: ROAD, via: [...via, { x: doorX - 3, y: 0, z }, { x: ox1 + 1.5, y: 0, z: oz0 + 1 }, { x: ox1 - 1.2, y: 0, z: oz0 + 1 }] } },
     },
@@ -96,8 +98,15 @@ export function addHangarLots(city: CityConfig): CityConfig {
       ...Object.fromEntries(lots.flatMap(({ site }, i) => [
         [`private_hangar_${i + 1}_apron`, { siteId: site.id, nodeId: 'apron' }],
         [`private_hangar_${i + 1}_office`, { siteId: site.id, nodeId: 'office' }],
+        [`private_hangar_${i + 1}_plane`, { siteId: site.id, nodeId: 'plane_stand' }],
       ])),
     },
+    // a bush plane parked in each hangar, nose to the door (#255): free to fly until buying a lot is wired up
+    spawns: [...city.spawns, ...lots.map(({ site }, i) => {
+      const stand = site.nodes.plane_stand;
+      return { id: `spawn_private_hangar_${i + 1}_plane`, kind: 'vehicle' as const, archetype: 'plane' as const, x: stand.x, z: stand.z,
+        baseY: stand.baseY, yaw: stand.yaw, label: `Bush Plane ${i + 1}` };
+    })],
     wayfindingSigns: [...(city.wayfindingSigns ?? []), ...lots.map(({ building }, i) => ({
       label: `PRIVATE HANGAR ${i + 1}`, sublabel: 'HARBOR COUNTY AIRSTRIP', pos: { x: APRON.x1 - 0.6, y: 3, z: building.z - LOT_LEN / 2 + 3.4 },
       baseY: 0, yaw: Math.PI / 2, width: 3.4, color: '#2b3a3f',
