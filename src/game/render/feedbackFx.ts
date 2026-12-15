@@ -627,12 +627,13 @@ export class FeedbackFx {
           if (open) glow = 0.05;
         }
       } else if (item.holderId) {
-        if (inHand) {
+        const isSelected = holder?.slots[holder.activeSlot] === item.id;
+        if (!holder || holder.vehicleId || !isSelected) {
+          visible = false; // riding along in the cab or stowed in a non-active hand slot
+        } else if (inHand) {
           // GunFx already supplied the live hand pose for the end of the pickup animation.
           placed = true;
-        } else if (holder && holder.vehicleId) {
-          visible = false; // riding along in the cab: nothing to draw
-        } else if (holder && item.category === 'bulk') {
+        } else if (item.category === 'bulk') {
           // Held in front of the body, the hands gripping its sides (the arm pose in syncAgentRig puts them in
           // the pallet's fork pockets); the load rides the same walk bob as the body so the hands stay on it.
           const fx = Math.sin(holder.yaw);

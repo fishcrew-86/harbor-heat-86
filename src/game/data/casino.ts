@@ -57,9 +57,12 @@ const props: PropDef[] = [
   solid('wall_staff_mid', 'partition', -6, -6.3, 0.3, 2.6, UNDER_DECK, WALL),
   solid('cage_counter', 'counter', -6, -2.5, 0.5, 5, 1.15, 0x5a2a36),
   solid('wall_vault_e', 'partition', -6, 5.5, 0.45, 11, UNDER_DECK, STEEL),
-  // cage | count room (lx -12, a door), count room and cage | vault (lz 1, the blast door off the count room)
+  // cage | count room (lx -12, a door), deliveries vestibule + baffle (screens the vault completely from the service door),
+  // count room and cage | vault (lz 1, the blast door off the count room)
   solid('wall_count_n', 'partition', -12, -7.5, 0.3, 7, UNDER_DECK, WALL),
   solid('wall_count_s', 'partition', -12, -0.3, 0.3, 2.6, UNDER_DECK, WALL),
+  solid('wall_deliveries_vestibule', 'partition', -15.12, -5.2, 3.04, 0.3, UNDER_DECK, WALL),
+  solid('wall_deliveries_baffle', 'partition', -13.1, -2.0, 2.2, 0.3, UNDER_DECK, WALL),
   solid('wall_vault_n_w', 'partition', -16.25, 1, 1.5, 0.45, UNDER_DECK, STEEL),
   solid('wall_vault_n_e', 'partition', -9.75, 1, 7.5, 0.45, UNDER_DECK, STEEL),
   // upstairs: balcony | staff floor (a keycard door off the mezzanine), security hub | hotel suite
@@ -88,8 +91,8 @@ const props: PropDef[] = [
   solid('under_stair', 'partition', 0.3, STAIR_Z, 5.6, 2.4, 1.9, 0x7a5266),
   // the staff side: the cage's cash drawers and safes, the count room's tables, vault cash racks (cover)
   solid('cage_drawers', 'counter', -9.5, -6, 0.9, 4, 1.1, 0x7d8a8c),
-  solid('count_table', 'table', -16, -6.5, 1, 3, 0.9, 0x5a5f62),
-  solid('count_cart', 'crate', -16, -2, 0.9, 1.2, 1.1, 0x7d8a8c),
+  solid('count_table', 'table', -16, -7.5, 1, 2.6, 0.9, 0x5a5f62),
+  solid('count_cart', 'crate', -16, -0.4, 0.9, 1.2, 1.1, 0x7d8a8c),
   ...[-15.5, -8.5].map((lx) => solid(`vault_rack_${lx}`, 'partition', lx, 7, 1, 5, 2.4, 0x8a9394)),
   solid('vault_cart', 'crate', -12, 9.5, 1.4, 0.9, 1, 0x7d8a8c),
   // upstairs: the security consoles, the suite's bed and sofa, the mezzanine's high-limit tables
@@ -186,7 +189,7 @@ const site: Site = {
     getaway: node(-6, -18, Math.PI / 2, 0, { roadNodeId: YARD_ROAD, via: [GATE, IN_GATE] }),
     counter: node(-5.4, -2.5, -Math.PI / 2),
     breach: node(-14.5, 1, Math.PI),
-    vault: node(-12, 5, 0, 0, { roadNodeId: YARD_ROAD, via: [...yardIn, p3(SERVICE_DOOR_X, -9), p3(SERVICE_DOOR_X, 3)] }),
+    vault: node(-12, 5, 0, 0, { roadNodeId: YARD_ROAD, via: [...yardIn, p3(SERVICE_DOOR_X, -8.5), p3(-12.9, -5.2), p3(-15.1, -2.0), p3(SERVICE_DOOR_X, 3)] }),
     security_office: node(-12, -6, -Math.PI / 2, UPPER),
     hotel_suite: node(-11, 6, Math.PI, UPPER),
     mezzanine: node(5, -8.5, Math.PI, UPPER, { roadNodeId: FRONT_ROAD, via: [...frontIn, p3(17, 0), p3(14.8, 0), p3(14.8, STAIR_Z),

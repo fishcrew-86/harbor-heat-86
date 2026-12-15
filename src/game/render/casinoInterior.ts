@@ -122,11 +122,23 @@ export function dressCasino(group: THREE.Group): void {
   };
 
   /* ---------------- outside ---------------- */
-  // stone base and cornice all round, upper-floor windows (the hotel), lit at night
+  // cornice all round, and stone base split around every exterior doorway (front, hotel side, deliveries north)
   for (const [w, d, x, z] of [[34.4, 0.3, 0, -11.12], [34.4, 0.3, 0, 11.12], [0.3, 22.4, -17.12, 0], [0.3, 22.4, 17.12, 0]] as const) {
-    box(granite, w, 0.6, d, x, 0.3, z);
     box(stone, w + 0.3, 0.45, d + 0.3, x, 8.85, z);
   }
+  const plinthX = (x0: number, x1: number, z: number) => box(granite, x1 - x0, 0.6, 0.3, (x0 + x1) / 2, 0.3, z);
+  const plinthZ = (z0: number, z1: number, x: number) => box(granite, 0.3, 0.6, z1 - z0, x, 0.3, (z0 + z1) / 2);
+  // west wall (no doors)
+  plinthZ(-11.2, 11.2, -17.12);
+  // east front wall (split around main entrance z = -1.86..1.86)
+  plinthZ(-11.2, -1.96, 17.12);
+  plinthZ(1.96, 11.2, 17.12);
+  // south hotel wall (split around SIDE_A..SIDE_B)
+  plinthX(-17.2, SIDE_A - 0.1, 11.12);
+  plinthX(SIDE_B + 0.1, 17.2, 11.12);
+  // north service wall (split around SERVICE_A..SERVICE_B)
+  plinthX(-17.2, SERVICE_A - 0.1, -11.12);
+  plinthX(SERVICE_B + 0.1, 17.2, -11.12);
   const blindGlow = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0xd9c8a6), emissive: 0xffc98a, roughness: 0.9 }), 'emissiveIntensity', 0.2, 0.45);
   for (const z of [-11.05, 11.05]) {
     for (const x of [-14, -9.5, -1, 4, 9, 14]) {
@@ -319,9 +331,10 @@ export function dressCasino(group: THREE.Group): void {
   // the west fire stair: posts and beams tying both flights to the wall, a lamp on the landing
   for (const [x, z, top] of [[-18.3, 9.7, 4.25], [-24.7, 6.2, 4.25], [-18.3, -8.3, 8.65], [-24.7, -6.2, 8.65]] as const) box(steel, 0.18, top, 0.18, x, top / 2, z);
   for (const [y, z] of [[1.6, -3], [3.9, 3], [6.2, -1], [8.3, -5]] as const) box(steel, 8, 0.14, 0.14, -21, y, z);
-  box(steel, 0.4, 0.2, 0.3, -18, 6.6, 8);
+  box(steel, 0.36, 0.2, 0.3, -17.18, 6.6, 8);
+  box(opal, 0.24, 0.05, 0.2, -17.22, 6.49, 8);
   placard('FIRE STAIR', 'ROOF ACCESS  ·  KEEP CLEAR', 2.6, -17.13, 2.4, -9.2, -Math.PI / 2, '#20282a');
-  light(0xffe0b0, 3, 7, -19, 6.4, 8);
+  light(0xffe0b0, 3, 7, -17.8, 6.3, 8);
 
   /* ---------------- the roof ---------------- */
   // the hatch over the security hub: a hazard-striped kerb, a raised lid, a beacon and a sign
