@@ -1,5 +1,6 @@
 import type { BuildingDef, CityConfig, RoadDef } from './types';
-import type { PropAssetId, PropInstance } from './propLibrary';
+import { propColliderBox, type PropAssetId, type PropInstance } from './propLibrary';
+import { querySupportSurface } from '../sim/math';
 import { findStreetLampPositions, isInsideRoad } from './streetLamps';
 
 /**
@@ -68,9 +69,64 @@ export interface Doorway {
 export interface StreetLayout {
   keep: KeepClear;
   sidewalkRuns: SidewalkRun[];
+  crosswalks: Crosswalk[];
   entrances: Entrance[];
   doorways: Doorway[];
   props: PropInstance[];
+}
+
+/** The navigation bake and road paint share the same kerb-to-kerb strip and landings. */
+export interface Crosswalk {
+  roadId: string;
+  strip: Rect;
+  from: { x: number; z: number };
+  to: { x: number; z: number };
+}
+
+function generateCrosswalks(city: CityConfig, runs: SidewalkRun[], keep: KeepClear, props: PropInstance[]) {
+  const obstacles = [...keep.blockers, ...keep.buildingRects];
+  for (const prop of props) {
+    const box = propColliderBox(prop);
+    if (box) obstacles.push({ x0: box.minX, x1: box.maxX, z0: box.minZ, z1: box.maxZ });
+  }
+  const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
+  const result: Crosswalk[] = [];
+  const strips = new Set(city.landingStrips?.map((r) => r.id));
+  // Runs are emitted in increasing distance along each side of each road.
+  for (let i = 1; i < runs.length; i++) {
+    const { road, side, a } = runs[i];
+    const previous = runs[i - 1];
+    if (previous.road !== road || previous.side !== side) continue;
+    const ns = road.orientation === 'ns';
+    const offset = side * ((ns ? road.width : road.depth) + SIDEWALK_W) / 2;
+    const point = (t: number, shift = 0) => ns
+      ? { x: road.x + offset + shift, z: road.z + t }
+      : { x: road.x + t, z: road.z + offset + shift };
+    const from = point(previous.b);
+    const to = point(a);
+    const mid = point((previous.b + a) / 2);
+    const crossed = city.roads.find((r) => r.orientation !== road.orientation && isInsideRoad(r, mid.x, mid.z));
+    if (!crossed || crossed.shape === 'circle' || crossed.surface === 'dirt' || strips.has(crossed.id)) continue;
+    // Each sampled run stops half a pavement width plus at most one sample from the kerb.
+    const span = ns ? crossed.depth : crossed.width;
+    const centre = ns ? crossed.z - road.z : crossed.x - road.x;
+    const margin = SIDEWALK_W / 2 + 1.001;
+    if (centre - span / 2 - previous.b > margin || a - centre - span / 2 > margin) continue;
+    const strip = ns ? rectOf(mid.x, crossed.z, 2, span) : rectOf(crossed.x, mid.z, span, 2);
+    if (result.some((other) => overlaps(other.strip, strip))) continue;
+    const corridor = rectOf(mid.x, mid.z, ns ? 2 : a - previous.b, ns ? a - previous.b : 2);
+    if (obstacles.some((box) => overlaps(box, corridor))) continue;
+    if (city.roads.some((r) => r !== crossed && overlaps(corridor, rectOf(r.x, r.z, r.width, r.depth)))) continue;
+    let dry = true;
+    for (let t = previous.b; dry && t <= a; t += 0.5) {
+      for (const shift of [-1, 0, 1]) {
+        const p = point(t, shift);
+        if (querySupportSurface(city, p.x, p.z, 0).isWater) dry = false;
+      }
+    }
+    if (dry) result.push({ roadId: crossed.id, strip, from, to });
+  }
+  return result;
 }
 
 const cache = new WeakMap<CityConfig, StreetLayout>();
@@ -370,5 +426,11 @@ function buildLayout(city: CityConfig): StreetLayout {
     }
   }
 
-  return { keep: { inRoad, inCanal, inWorld, buildingRects, blockers, circles }, sidewalkRuns, entrances, doorways, props };
+  const keep = { inRoad, inCanal, inWorld, buildingRects, blockers, circles };
+  // Only bake and validation consumers need crossing geometry during this phase.
+  let crossings: Crosswalk[] | undefined;
+  return {
+    keep, sidewalkRuns, entrances, doorways, props,
+    get crosswalks() { return crossings ??= generateCrosswalks(city, sidewalkRuns, keep, props); },
+  };
 }
