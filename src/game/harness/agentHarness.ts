@@ -40,6 +40,8 @@ export type ButtonAction =
 /** Continuous input held for a duration (W/S = throttle, A/D = steer in a vehicle / strafe on foot, +strafe = right) */
 export interface HoldInput {
   throttle?: number;
+  /** a plane's pitch: +1 nose up, -1 nose down (#255) */
+  pitch?: number;
   steer?: number;
   strafe?: number;
   handbrake?: boolean;
@@ -221,6 +223,7 @@ export class AgentHarness {
       inp.handbrake = Boolean(input.handbrake);
       inp.sprint = Boolean(input.sprint);
       inp.aim = Boolean(input.aim);
+      if (input.pitch !== undefined) inp.flightPitch = input.pitch;
       // On foot, yaw -= lookDeltaX * 0.0026 (mouse look). Clockwise = yaw decreasing.
       if (turnPerTick) inp.lookDeltaX = turnPerTick / 0.0026;
       this.sim.step(inp, TICK_DT);

@@ -6,6 +6,7 @@ import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { buildCarBody, type CarBody } from './vehicleBodies';
 import { createBoatRig } from './boatMesh';
+import { createPlaneRig } from './planeMesh';
 
 /** Lamp materials shared by every car (one glow-registry entry each, however many cars spawn). */
 let sharedLamps: { head: THREE.MeshStandardMaterial; tail: THREE.MeshStandardMaterial; white: THREE.MeshStandardMaterial; grille: THREE.MeshStandardMaterial } | null = null;
@@ -89,6 +90,7 @@ function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshSta
 export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>): VehicleRig {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   if (spec.water) return createBoatRig(v);
+  if (spec.air) return createPlaneRig(v);
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
