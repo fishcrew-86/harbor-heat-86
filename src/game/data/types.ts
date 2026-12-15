@@ -39,7 +39,7 @@ export interface InteriorDef {
   doorHeight: number;
   wallThickness: number;
   floorColor: number;
-  role: 'hideout' | 'bank_vault' | 'fence' | 'lab' | 'front_shop' | 'quick_stop' | 'big_score';
+  role: 'hideout' | 'bank_vault' | 'fence' | 'lab' | 'front_shop' | 'quick_stop' | 'big_score' | 'hangar';
   label: string;
 }
 

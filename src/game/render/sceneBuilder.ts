@@ -7,6 +7,7 @@ import { dressEvidenceLockup } from './lockupInterior';
 import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
+import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { streetLayout } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
@@ -277,7 +278,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   if (openings.includes('east')) addDoorWallEW(hw - t * 0.5, doorOff('east'), doorW('east'), doorH('east'));
   else addWall(hw - t * 0.5, h * 0.5, 0, t, h, b.depth);
 
-  if (intr.role !== 'quick_stop' && !intr.dressing) addNeonDressing(group, b);
+  if (intr.role !== 'quick_stop' && intr.role !== 'hangar' && !intr.dressing) addNeonDressing(group, b);
   if (b.garageBayNumber !== undefined) {
     const texture = createSignTexture(`BAY ${b.garageBayNumber}`, undefined, '#302e29', 58);
     if (texture) {
@@ -1225,7 +1226,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   // 11. Props
   for (const prop of city.props) {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
-    if (isDressedHideoutProp(prop.id)) continue;
+    if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id)) continue;
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1319,6 +1320,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   root.add(dressHideoutAreas(city));
+  root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
   const lighting = createStreetLighting(city);
   root.add(lighting.group);
   root.add(createDistantSkyline(city));
