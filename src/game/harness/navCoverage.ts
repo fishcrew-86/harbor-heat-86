@@ -5,7 +5,10 @@ import { centre, type Bake } from '../sim/pedestrianNav';
  * offshore districts without a land connection are outside the denominator. */
 export function navCoverage(city: CityConfig, data: Bake) {
   const islands = city.districts.filter((d) => d.isolatedIsland);
-  const areas = city.districts.filter((d) => !d.isolatedIsland);
+  // Hideout subdistricts wholly inside an island share its land access.
+  const areas = city.districts.filter((d) => !islands.some((island) =>
+    d.minX >= island.minX && d.maxX <= island.maxX &&
+    d.minZ >= island.minZ && d.maxZ <= island.maxZ));
   const sizes = new Map<number, number>();
   const districts = new Map<number, Set<string>>();
   const ends: number[] = [];
