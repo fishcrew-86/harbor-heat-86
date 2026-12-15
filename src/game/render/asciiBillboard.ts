@@ -577,8 +577,8 @@ class AsciiBillboardAnimator implements BillboardAnimator {
   }
 }
 
-/** Pond width in its own units: smaller means bigger characters and fewer koi. */
-const POND_WIDTH = 840;
+/** Pond width in its own units. Smaller means bigger characters, fewer koi and a cheaper frame: 840 cost twice as much (#282). */
+const POND_WIDTH = 580;
 
 /** The live ASCII Koi pond between the ad bars, at twice the other boards' resolution (#282). */
 class KoiPondAnimator implements BillboardAnimator {

@@ -8,10 +8,12 @@ import '../../vendor/ascii-koi/pond.js'; // sets globalThis.AsciiKoi
 interface PondEngine {
   size(w: number, h: number): void;
   reset(): void;
-  /** Steps the pond forward to time T in fixed 1/60 s steps, then draws it. */
-  seek(T: number): void;
+  /** Steps the pond forward to time T in fixed 1/60 s steps. */
+  seek(T: number, draw: boolean): void;
+  render(): void;
   feed(x: number, y: number): boolean;
   paw(x: number, y: number): boolean;
+  readonly fish: { nx: number; ny: number; seen: number }[];
 }
 
 declare global {
@@ -27,6 +29,9 @@ declare global {
 /** Upstream's "black" water. */
 export const KOI_WATER = '#0d1315';
 const PALETTE = { water: KOI_WATER, ink: '#ebe6dc', accent: '#e8784f', koiLight: '#ece6da', koiDark: '#3a3632', dark: true };
+
+/** Koi in the pond. The engine would pick three for a board this size, which often leaves it empty. */
+export const KOI_COUNT = 5;
 
 /** Seconds between events: a feeding, then the cat paw, then a feeding… */
 export const KOI_EVENT_SEC = 20;
@@ -65,7 +70,7 @@ export class KoiPond {
     this.engine = globalThis.AsciiKoi.createPond({ canvas, palette: () => PALETTE, dpr: () => dpr });
     this.engine.size(width, height);
     this.engine.reset();
-    this.engine.seek(0); // draw the first frame
+    this.draw();
   }
 
   /** Seconds this pond has been swimming. */
@@ -81,7 +86,14 @@ export class KoiPond {
     const events = koiEventsBetween(this.pondSec, this.pondSec + step);
     this.pondSec += step;
     for (const e of events) this.engine[e.kind](e.u * this.width, e.v * this.height);
-    this.engine.seek(this.pondSec);
+    this.engine.seek(this.pondSec, false);
+    this.draw();
     return events;
+  }
+
+  private draw(): void {
+    // the engine fades out koi beyond its own count on every step, so bring ours back before drawing
+    for (const f of this.engine.fish.slice(0, KOI_COUNT)) f.seen = 1;
+    this.engine.render();
   }
 }
