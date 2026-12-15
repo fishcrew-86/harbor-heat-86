@@ -4,7 +4,9 @@ import { dressArtGallery } from './galleryInterior';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
+import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
+import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { streetLayout } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
@@ -32,6 +34,8 @@ export interface BuiltCityScene {
   updateRacks: (racks: HideoutRackState[]) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
+  /** Hide street litter patches that have been scooped into a garbage bag */
+  updateLitter: (collectedIds: readonly string[]) => void;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -461,6 +465,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     dressArmoredDepot(group);
   } else if (intr.dressing === 'evidence_lockup') {
     dressEvidenceLockup(group);
+  } else if (intr.dressing === 'city_hall') {
+    dressCityHall(group);
   } else if (intr.dressing === 'prison') {
     dressPrison(group);
   } else if (intr.role === 'bank_vault') {
@@ -1218,6 +1224,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 11. Props
   for (const prop of city.props) {
+    // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
+    if (isDressedHideoutProp(prop.id)) continue;
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1310,6 +1318,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   }
 
+  root.add(dressHideoutAreas(city));
   const lighting = createStreetLighting(city);
   root.add(lighting.group);
   root.add(createDistantSkyline(city));
@@ -1377,5 +1386,12 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   };
 
-  return { root, secretBeacons, updateNodeRings, bridgeHandles, rackGroup, updateRacks, updateProps };
+  const updateLitter = (collectedIds: readonly string[]) => {
+    const set = new Set(collectedIds);
+    for (const [id, g] of dressing.litterGroups) {
+      g.visible = !set.has(id);
+    }
+  };
+
+  return { root, secretBeacons, updateNodeRings, bridgeHandles, rackGroup, updateRacks, updateProps, updateLitter };
 }

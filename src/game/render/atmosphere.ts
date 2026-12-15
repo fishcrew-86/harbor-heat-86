@@ -229,7 +229,7 @@ export function createNeonSign(text: string, colorHex: number, width: number): T
 
 let radialTex: THREE.CanvasTexture | null = null;
 /** Soft inverse-square style falloff blob (no hard edge). */
-function radialTexture(): THREE.CanvasTexture {
+export function radialTexture(): THREE.CanvasTexture {
   if (radialTex) return radialTex;
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -560,11 +560,12 @@ class AtmospherePass extends Pass {
         void main(){
           vec3 col = finite(texture2D(tColor, vUv).rgb);
           float d = texture2D(tDepth, vUv).x;
-          if (d >= 0.99999) { gl_FragColor = vec4(col, 1.0); return; }
+          if (d >= 0.999999) { gl_FragColor = vec4(col, 1.0); return; }
           vec3 P = worldAt(vUv, d);
           vec3 ray = P - camPos;
-          float dist = length(ray);
-          vec3 rd = ray / dist;
+          float rawDist = length(ray);
+          float dist = min(rawDist, 1500.0);
+          vec3 rd = rawDist > 1e-4 ? ray / rawDist : vec3(0.0, 0.0, -1.0);
           float a = 0.0032 * density, b = 0.03;
           float k = b * rd.y * dist;
           float integ = abs(b * rd.y) < 1e-4 ? dist : (1. - exp(-k)) / (b * rd.y);

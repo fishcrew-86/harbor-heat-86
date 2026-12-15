@@ -16,8 +16,12 @@
 - [ ] Scoped to **one issue** (`Closes #N` above); follow-ups go in a new PR
 - [ ] The developer saw the result and approved it (or moved on without tweaks) before this was marked ready
 - [ ] Player-facing change (visuals, HUD, motion, sound, feel, map): **blind reviewer** picked it, ≥90% confidence, no regressions (table below), or N/A for pure logic
+- [ ] In-game screenshots attached below for anything visible added/changed (before/after where applicable), and playable audio file(s) attached/linked for anything audible added/changed, or N/A for pure logic
 - [ ] Navigation changes follow ADR-011 (corner GPS minimap replaces `[M]` map + 3D waypoint beam)
 - [ ] No secrets or local machine paths (`C:\Users\...`) committed
+
+## Screenshots & Audio Previews
+<!-- Attach/link in-game screenshots (before/after for visual edits, key angles for new additions) and playable audio files (e.g. .wav from `npm run look -- sound ...`, before/after for sound edits) so approvers can see and listen directly. Write "N/A: logic only" if neither applies. Never commit capture files or paste local paths. -->
 
 ## Blind Review
 <!-- | Question | Picked ours? | Confidence | Rounds | — or "N/A: logic only, covered by scenario <name>" -->

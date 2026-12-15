@@ -115,6 +115,8 @@ export class CameraRig {
   /** On-foot framing state: smoothed orbit around the player, its target, near-car rise and wall-squeeze climb. */
   private footYawOffset = 0;
   private footOrbitTarget = 0;
+  private lastFootYaw: number | null = null;
+  private footTurnHoldSec = 0;
   private nearCarRaise = 0;
   /** Smoothed sideways boom shift (metres, + = right) that slides the lens away from a car beside the player. */
   private nearCarShift = 0;
@@ -176,7 +178,7 @@ export class CameraRig {
   private resolvedPos = new THREE.Vector3();
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.18, 680);
+    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.25, 1600);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
   }
@@ -615,12 +617,25 @@ export class CameraRig {
     if (hasFocus) this.focusPos.lerp(this.scratch3, this.focusK > 0.02 && continuous ? ease(5, true) : 1);
     this.focusK = continuous ? this.focusK + (focusTarget - this.focusK) * ease(focusTarget > this.focusK ? 2.5 : 1.8, true) : focusTarget;
 
+    // Track active player turning so automatic wall-orbit and shoulder swaps never fight mouse look on narrow stairs.
+    if (continuous && this.lastFootYaw !== null) {
+      let dyaw = agent.yaw - this.lastFootYaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      if (Math.abs(dyaw) > 0.012) this.footTurnHoldSec = 0.55;
+      else this.footTurnHoldSec = Math.max(0, this.footTurnHoldSec - dt);
+    } else {
+      this.footTurnHoldSec = 0;
+    }
+    this.lastFootYaw = agent.yaw;
+    const activelyTurning = this.footTurnHoldSec > 0;
+
     // 4. Shoulder: favor the right in the open and move left only for wall clearance.
     let wallTarget = 0;
     if (world) {
       const here = this.sideRoom(agent, this.footShoulder, 2.2, world);
       const there = this.sideRoom(agent, -this.footShoulder, 2.2, world);
-      const canSwap = !aimWanted;
+      const canSwap = !aimWanted && !activelyTurning;
       if (canSwap && here < 1.3 && there > here + 0.5) {
         this.footShoulder = -this.footShoulder;
       } else if (canSwap && here >= 1.3 && there >= 1.3) {
@@ -644,14 +659,14 @@ export class CameraRig {
     const height = freeHeight + (AIM_BOOM_UP - agent.pitch * 0.7 - freeHeight) * aimK;
     let orbitTarget = 0;
     // Backed against a wall the straight-behind boom is mostly blocked: orbit along the wall instead of
-    // collapsing onto the back of the head.
+    // collapsing onto the back of the head (suppressed while actively turning so narrow stairs stay steady).
     let wallBlocked = false;
-    if (world && nearGap >= 7) {
+    if (world && !activelyTurning && nearGap >= 7) {
       const head = this.scratch2.set(agent.pos.x, agent.pos.y + 1.65, agent.pos.z);
       const hit = castCameraBoom(world, head, this.footBoomPos(agent, 0, height, this.scratch3));
       wallBlocked = hit.len > 1e-3 && hit.dist / hit.len < 0.7;
     }
-    if (world && !aimWanted && (nearGap < 7 || wallBlocked || this.footOrbitTarget !== 0)) {
+    if (world && !aimWanted && !activelyTurning && (nearGap < 7 || wallBlocked || this.footOrbitTarget !== 0)) {
       const probe = this.scratch3;
       // The boom swings right with a positive offset, away from a car on the left.
       const sign = Math.sign(this.footOrbitTarget) || (this.nearestCarLateral(agent, world) > 0 ? -1 : 1);
