@@ -1,3 +1,7 @@
+import type { Vec3 } from '../data/types';
+import { readFileSync } from 'node:fs';
+import { navFile, navHash } from './bakeNav';
+import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
 import { findStreetLampPositions, isInsideRoad } from '../data/streetLamps';
 import { findConnectedRoadPath } from '../sim/pathfinding';
 import { CameraRig } from '../render/cameraRig';
@@ -5,7 +9,7 @@ import { PROP_ASSETS, propColliderBox, type PropAssetId, type PropInstance } fro
 import { RESPAWN_SEC } from '../sim/propCollision';
 import { corners } from '../sim/propPhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { streetLayout } from '../data/streetLayout';
+import { SIDEWALK_W, streetLayout } from '../data/streetLayout';
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
@@ -2818,6 +2822,89 @@ const scenarios: Scenario[] = [
             : onLine(Math.abs(p.z - r.z), r.depth / 2) && Math.abs(p.x - r.x) <= r.width / 2 + 13));
         expect(!offKerb, `${city.name}: ${offKerb?.id} at ${offKerb?.x},${offKerb?.z} has left its kerb`);
       }
+    },
+  },
+  {
+    name: 'pedestrians (#244): baked paths stay on crossings, reject disconnected trips and detect stale maps',
+    run: (h) => {
+      const city = h.sim.city;
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const nav = gridProvider(data);
+      const path = (a: Vec3, b: Vec3) => {
+        const query = nav.requestPath(a, b);
+        let result = query.next();
+        while (!result.done) result = query.next();
+        return result.value;
+      };
+      for (const { from, to, roadId } of streetLayout(city).crosswalks) {
+        const a = nav.nearestWalkable({ ...from, y: 0 }, 0.6)!;
+        const b = nav.nearestWalkable({ ...to, y: 0 }, 0.6)!;
+        const route = a && b && path(a, b);
+        expect(route && route.length > 1, `no path across ${roadId}`);
+        let crossed = false;
+        for (let j = 1; j < route!.length; j++) {
+          const p = route![j - 1], q = route![j];
+          const n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) * 8);
+          for (let k = 0; k <= n; k++) {
+            const x = p.x + (q.x - p.x) * k / n, z = p.z + (q.z - p.z) * k / n;
+            expect(nav.isWalkable(x, z), `route leaves walkable cells at ${roadId}`);
+            if (streetLayout(city).keep.inRoad(x, z)) {
+              const strip = streetLayout(city).crosswalks[(nav.crossingAt(x, z) ?? 0) - 1]?.strip;
+              expect(strip && x >= strip.x0 && x <= strip.x1 && z >= strip.z0 && z <= strip.z1,
+                `jaywalking at ${roadId} (${x}, ${z})`);
+              crossed = true;
+            }
+          }
+        }
+        expect(crossed, `missing crossing on ${roadId}`);
+      }
+      const start = centre(data.width, data.runs[0][0]);
+      const isolated = data.runs.find((run) => run[2] !== data.runs[0][2]);
+      if (isolated) expect(!path(start, centre(data.width, isolated[0])), 'cannot route between islands');
+      const goal = nav.randomReachablePoint(start, 0, Infinity, () => 0);
+      expect(goal && path(start, goal), 'wandering must choose a reachable goal');
+      expect(navHash({ ...city, roads: city.roads.slice(1) }) !== data.hash, 'removing a road must invalidate the bake');
+    },
+  },
+  {
+    name: 'pedestrians (#162): crossings join dry sidewalk ends across one paved road, with clear landings',
+    run: (h) => {
+      const city = h.sim.city;
+      const { crosswalks, sidewalkRuns, keep, props } = streetLayout(city);
+      expect(crosswalks.length > 0, 'Harbor City needs crossings');
+      expect(JSON.stringify(crosswalks) === JSON.stringify(streetLayout({ ...city }).crosswalks),
+        'rebuilding the same city should produce the same crossings');
+      const ends = sidewalkRuns.flatMap(({ road, side, a, b }) => {
+        const ns = road.orientation === 'ns';
+        const offset = side * ((ns ? road.width : road.depth) + SIDEWALK_W) / 2;
+        return [a, b].map((t) => ({ x: road.x + (ns ? offset : t), z: road.z + (ns ? t : offset) }));
+      });
+      const axes = new Set<string>();
+      const solids = props.map(propColliderBox);
+      for (const { roadId, from, to, strip } of crosswalks) {
+        const road = city.roads.find((r) => r.id === roadId)!;
+        axes.add(road.orientation);
+        expect(road.surface !== 'dirt' && road.shape !== 'circle' && !city.landingStrips?.some((r) => r.id === roadId),
+          `invalid crossing road ${roadId}`);
+        for (const p of [from, to]) {
+          expect(!keep.inRoad(p.x, p.z) && ends.some((e) => e.x === p.x && e.z === p.z),
+            `missing sidewalk landing at ${roadId}`);
+        }
+        expect(road.orientation === 'ns'
+          ? from.x < strip.x0 && to.x > strip.x1 && strip.x1 - strip.x0 === road.width
+          : from.z < strip.z0 && to.z > strip.z1 && strip.z1 - strip.z0 === road.depth,
+          `crossing must span the full road at ${roadId}`);
+        const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) * 2);
+        for (let i = 0; i <= steps; i++) {
+          const x = from.x + (to.x - from.x) * i / steps;
+          const z = from.z + (to.z - from.z) * i / steps;
+          expect(!querySupportSurface(city, x, z, 0).isWater, `wet crossing at ${roadId}`);
+          expect(!city.roads.some((r) => r !== road && isInsideRoad(r, x, z)), `second road at ${roadId}`);
+          expect(!solids.some((box) => box && x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ),
+            `street furniture blocks ${roadId}`);
+        }
+      }
+      expect(axes.has('ns') && axes.has('ew'), 'crossings must serve both road orientations');
     },
   },
   {

@@ -1,0 +1,55 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { HARBOR_CITY as city } from '../data/harborCity';
+import { streetLayout } from '../data/streetLayout';
+import { cell, centre, step } from '../sim/pedestrianNav';
+import { bakeNav, navFile } from './bakeNav';
+
+const data = bakeNav(city);
+const bytes = JSON.stringify(data);
+if (process.argv.includes('--check')) {
+  if (!existsSync(navFile) || readFileSync(navFile, 'utf8') !== bytes)
+    throw new Error('Missing or stale pedestrian grid. Run npm run bake:nav and commit public/pedestrians.json.');
+} else {
+  mkdirSync(new URL('.', navFile), { recursive: true });
+  writeFileSync(navFile, bytes);
+}
+const sizes = new Map<number, number>();
+const regions = new Map<number, number>();
+for (const [start, length, region] of data.runs) {
+  sizes.set(region, (sizes.get(region) ?? 0) + length);
+  for (let i = 0; i < length; i++) regions.set(start + i, region);
+}
+const main = [...sizes].sort((a, b) => b[1] - a[1])[0];
+const broken = streetLayout(city).crosswalks.filter(({ from, to }) => {
+  const region = regions.get(cell(data.width, from.x, from.z));
+  return !region || region !== regions.get(cell(data.width, to.x, to.z));
+});
+console.log(`Pedestrians: ${regions.size} cells, ${sizes.size} regions, ${main[1]} cells in largest. ${bytes.length} bytes.`);
+if (sizes.size > 1) console.warn(`Disconnected from largest sidewalk region: ${sizes.size - 1}. Run npm run bake:nav for the region map.`);
+if (broken.length) {
+  console.error('Unreachable crosswalk landings:', broken.map((c) => c.roadId));
+  process.exitCode = 1;
+}
+if (!process.argv.includes('--check')) {
+  const { worldHalfX: x, worldHalfZ: z } = city;
+  const svg = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-x} ${-z} ${2*x} ${2*z}" width="${4*x}" style="background:#102435">`];
+  svg.push(`<g font-family="sans-serif" fill="white" transform="translate(${20-x} ${26-z})">
+    <text font-size="15">HARBOR CITY  /  Pedestrian navigation</text>
+    <text y="16" font-size="9">${regions.size} cells · ${sizes.size} regions · ${streetLayout(city).crosswalks.length} crossings</text>
+    <text y="32" font-size="9"><tspan fill="#29edbb">Largest region</tspan> · <tspan fill="#ffb05b">Disconnected regions</tspan> · Crossings</text></g>`);
+  for (const road of city.roads) svg.push(road.shape === 'circle'
+    ? `<circle cx="${road.x}" cy="${road.z}" r="${road.width/2}" fill="#314358"/>`
+    : `<rect x="${road.x-road.width/2}" y="${road.z-road.depth/2}" width="${road.width}" height="${road.depth}" fill="#314358"/>`);
+  const paths = new Map<number, string[]>();
+  for (const [id, length, region, crossing] of data.runs) {
+    const pos = centre(data.width, id), key = crossing ? 0 : region;
+    if (!paths.has(key)) paths.set(key, []);
+    paths.get(key)!.push(`M${pos.x-step/2} ${pos.z}h${length*step}`);
+  }
+  for (const [key, lines] of paths) {
+    const colour = !key ? '#fff' : key === main[0] ? '#29edbb' : `hsl(${(key*137)%90},95%,65%)`;
+    svg.push(`<path stroke="${colour}" stroke-width="${step}" d="${lines.join('')}"><title>${key ? 'Region '+key : 'Crossings'}</title></path>`);
+  }
+  mkdirSync('agent-captures', { recursive: true });
+  writeFileSync('agent-captures/nav.svg', svg.join('\n') + '</svg>');
+}
