@@ -102,7 +102,8 @@ function swingFrame(def: DoorDef): THREE.BufferGeometry {
   const bar = (y: number, h: number, d: number) => box(c, def.width, h, d, 0, y, 0);
   return mergeGeometries([
     ...[-1, 1].map((s) => box(c, JAMB, def.height, 0.16, s * (def.width - JAMB) / 2, def.height / 2, 0)),
-    bar(LEAF_HEIGHT + 0.06, 0.1, 0.16), bar(def.height - 0.05, 0.1, 0.16), bar(0.07, 0.02, 0.3),
+    bar(LEAF_HEIGHT + 0.04, 0.14, 0.16), // laps over the leaves' top edge, so no light shows above them
+    bar(def.height - 0.05, 0.1, 0.16), bar(0.07, 0.02, 0.3),
   ]);
 }
 
@@ -116,6 +117,7 @@ function swingLeaf(def: DoorDef): THREE.BufferGeometry {
   return mergeGeometries([
     at(0, post, 0.1, LEAF_HEIGHT, c), at(w - post, w, 0.1, LEAF_HEIGHT, c),
     at(post, w - post, 0.1, sill, c), at(post, w - post, LEAF_HEIGHT - post, LEAF_HEIGHT, c),
+    at(w - 0.025, w, 0.1, LEAF_HEIGHT, 0x15181a, 0.066), // a dark rubber edge where the leaves meet
     ...(def.solid ? [at(0.12, w - 0.12, 0.14, 0.42, 0xb8a36a, 0.07)] : []),
     ...[-1, 1].flatMap((s) => [
       box(def.solid ? 0xb8a36a : def.accent, w - 0.3, 0.07, 0.04, -w / 2, 1.08, s * 0.1),
