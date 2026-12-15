@@ -1,7 +1,8 @@
 import { ITEM_TEMPLATES, RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
+import { getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
-import type { CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
+import type { BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
 
 const STORAGE_KEY = 'harbor_heat_save_v1';
 const careerStorageKeys = new WeakMap<CareerEconomyState, string>();
@@ -24,6 +25,10 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     loanSharkDebt: 0,
     dailyRent: WORK_WEEK_RENT[1],
     realEstateTier: 1,
+    ownedHideoutIds: [],
+    activeHideoutId: null,
+    placedHideoutItems: [],
+    placeableInventory: [],
     ownedFrontIds: [],
     racks: [],
     powerCapacity: REAL_ESTATE_TIERS[1].powerCap,
@@ -623,6 +628,61 @@ export function upgradeRealEstate(state: CareerEconomyState): { ok: boolean; msg
   state.powerCapacity = Math.max(state.powerCapacity, spec.powerCap);
   saveCareerToStorage(state);
   return { ok: true, msg: `Upgraded HQ to ${spec.name}! (${spec.maxRacks} rack slots, ${spec.maxAiFleet} AI Fleet slots)` };
+}
+
+/**
+ * Purchase & relocate to a new hideout when visiting it (#217).
+ * - Players cannot buy another player's hideout or another crew's starter bay.
+ * - Players can own at most ONE hideout at a time: purchasing a new one replaces your previous HQ and moves your
+ *   hidden items & stash over with you.
+ */
+export function purchaseHideout(
+  state: CareerEconomyState,
+  building: BuildingDef,
+  claimedByOtherPlayerName?: string | null
+): { ok: boolean; msg: string; listing?: HideoutListing } {
+  const listing = getHideoutListing(building);
+  if (!listing) return { ok: false, msg: 'This building is not a purchasable hideout.' };
+  if (claimedByOtherPlayerName) {
+    return { ok: false, listing, msg: `You can't buy ${listing.name} — it belongs to ${claimedByOtherPlayerName}.` };
+  }
+  if (building.garageBayNumber !== undefined && building.garageBayNumber !== state.bayIndex) {
+    return { ok: false, listing, msg: `Bay ${building.garageBayNumber} is reserved for another crew.` };
+  }
+  if (state.activeHideoutId === building.id) {
+    return { ok: true, listing, msg: `${listing.name} is already your active hideout.` };
+  }
+  const overflow = state.hiddenItems.length - listing.hiddenSlots;
+  if (overflow > 0) {
+    return {
+      ok: false,
+      listing,
+      msg: `Retrieve ${overflow} hidden item${overflow === 1 ? '' : 's'} before moving. This hideout has ${listing.hiddenSlots} hidden slots.`,
+    };
+  }
+  const isOwnStarterBay = building.garageBayNumber !== undefined && building.garageBayNumber === state.bayIndex;
+  const cost = isOwnStarterBay ? 0 : listing.costClean;
+  const paid = cost === 0 ? 'starter bay' : payClean(state, cost);
+  if (!paid) {
+    return {
+      ok: false,
+      listing,
+      msg: `Need $${cost.toLocaleString()} Clean Cash to move HQ to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).`,
+    };
+  }
+  // Single-hideout ownership: buying a new hideout replaces the previous one and migrates hidden items over.
+  // Never downgrade paid realEstateTier or powerCapacity when relocating (#218 review).
+  state.ownedHideoutIds = [building.id];
+  state.activeHideoutId = building.id;
+  state.realEstateTier = Math.max(state.realEstateTier, listing.tier) as 1 | 2 | 3;
+  state.powerCapacity = Math.max(state.powerCapacity, listing.powerCap);
+  for (const item of state.hiddenItems) item.hideoutId = building.id;
+  saveCareerToStorage(state);
+  return {
+    ok: true,
+    listing,
+    msg: `Moved HQ to ${listing.name} for $${cost.toLocaleString()} (${paid})! Previous hideout released · Tier ${listing.tier} ${listing.storageLabel} (${listing.hiddenSlots} raid-proof slots, $${listing.hiddenCash.toLocaleString()} hidden cash).`,
+  };
 }
 
 export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg: string } {

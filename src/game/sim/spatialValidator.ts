@@ -6,6 +6,7 @@ import { findConnectedRoadPath } from './pathfinding';
 import { buildSolidColliders, querySupportSurface, sampleRampSurface, type SolidBox } from './math';
 import { streetLayout } from '../data/streetLayout';
 import { propColliderBox } from '../data/propLibrary';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 
 const TOLERANCE = 0.025;
 
@@ -174,11 +175,25 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
   for (const site of city.sites) {
     for (const [nodeId, node] of Object.entries(site.nodes)) {
       if (!node.approach) continue;
-      const road = city.roadGraph.find(({ id }) => id === node.approach?.roadNodeId);
-      const roadPoint = road && { x: road.x, y: 0, z: road.z };
-      if (!roadPoint || !roadOrigin || !findConnectedRoadPath(city, { ...roadOrigin, y: 0 }, roadPoint)) {
-        issues.push({ severity: 'error', code: 'SITE_ENTRY_UNREACHABLE', entityId: site.id, message: `${nodeId} has no connected road approach` });
-        continue;
+      let roadPoint: { x: number; y: number; z: number } | undefined;
+      const dock = node.approach.dock;
+      if (dock) {
+        // reached by boat (#109): the way in starts at a dock's landing, and the dock needs a berth on open water
+        const dockSite = city.sites.find(({ id }) => id === dock.siteId);
+        const landing = dockSite?.nodes[dock.nodeId];
+        const berth = dockSite?.nodes.berth;
+        if (!landing || !berth || !querySupportSurface(city, berth.x, berth.z, city.waterY).isWater) {
+          issues.push({ severity: 'error', code: 'SITE_ENTRY_UNREACHABLE', entityId: site.id, message: `${nodeId} has no dock with a berth on open water` });
+          continue;
+        }
+        roadPoint = { x: landing.x, y: landing.baseY, z: landing.z };
+      } else {
+        const road = city.roadGraph.find(({ id }) => id === node.approach?.roadNodeId);
+        roadPoint = road && { x: road.x, y: 0, z: road.z };
+        if (!roadPoint || !roadOrigin || !findConnectedRoadPath(city, { ...roadOrigin, y: 0 }, roadPoint)) {
+          issues.push({ severity: 'error', code: 'SITE_ENTRY_UNREACHABLE', entityId: site.id, message: `${nodeId} has no connected road approach` });
+          continue;
+        }
       }
       const points = [roadPoint, ...node.approach.via, { x: node.x, y: node.baseY, z: node.z }];
       let blocked = false;
@@ -357,7 +372,14 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
   for (let i = 0; i < city.spawns.length; i++) {
     const sp = city.spawns[i];
     const surf = querySupportSurface(city, sp.x, sp.z, sp.baseY + 0.2);
-    if (Math.abs(surf.y - sp.baseY) > TOLERANCE || surf.isWater) {
+    // a boat (#233) spawns floating on open water, clear of land under its bow and stern
+    if (VEHICLE_ARCHETYPES[sp.archetype]?.water) {
+      const half = VEHICLE_ARCHETYPES[sp.archetype].length / 2;
+      const ends = [-half, half].map((d) => querySupportSurface(city, sp.x + Math.sin(sp.yaw) * d, sp.z + Math.cos(sp.yaw) * d, city.waterY));
+      if (!surf.isWater || ends.some((e) => !e.isWater)) {
+        issues.push({ severity: 'error', code: 'BOAT_SPAWN_AGROUND', entityId: sp.id, message: `Boat spawn ${sp.id} is not on open water` });
+      }
+    } else if (Math.abs(surf.y - sp.baseY) > TOLERANCE || surf.isWater) {
       issues.push({ severity: 'error', code: 'SPAWN_FLOATING', entityId: sp.id, message: `Spawn ${sp.id} invalid surface y=${surf.y}` });
     }
     for (const box of colliders) {

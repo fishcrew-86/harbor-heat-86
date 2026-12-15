@@ -58,13 +58,8 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
     ...(id === 'smugglers_cay' ? { surface: 'dirt' as const } : {}),
   }));
   airportRoads.push({ id: 'public_airstrip', name: 'Harbor County Airstrip', x: 436, z: 254, width: 15, depth: 140, orientation: 'ns' });
-  // Lighthouse Island's hideout area is the Old Coastguard Station (#232, hideoutAreas.ts); the other two islands
-  // keep their placeholder shells until a boat can reach them (#233)
-  const islandBuildings: BuildingDef[] = ISLANDS.filter(({ id }) => id !== 'lighthouse').flatMap(({ id, x, z }, i) => [0, 1, 2].map((unit) => ({
-    id: `${id}_hideout_${unit + 1}`, name: `Island Hideout ${unit + 1}`, district: id,
-    x: x + 24 + unit * 12, z: z + 28, baseY: 0, width: 9, depth: 13, height: 5,
-    color: [0x9c7862, 0x919c9e][i],
-  })));
+  // each island's hideout area is built by hideoutAreas.ts: the Old Coastguard Station (#232), the Cay Net Sheds and
+  // the Rocky Point Bunkers (#109), the last two reached by boat from their docks
   const lighthouse: BuildingDef = {
     id: 'lighthouse_tower', name: 'North Light', district: 'lighthouse', x: 590, z: lighthouseZ - 50, baseY: 0,
     width: 12, depth: 12, height: 23, color: 0xe6dfc9, accentColor: 0xcf5546, hasRoofDetails: true,
@@ -73,10 +68,24 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
     id: `public_airstrip_hangar_${unit + 1}`, name: `County Hangar ${unit + 1}`, district: 'Harbor County Airstrip',
     x: 472, z: 220 + unit * 27, baseY: 0, width: 24, depth: 20, height: 8, color: 0xaab3b7,
   }));
-  const sites: Site[] = [...islandBuildings, ...hangars, lighthouse].map((building) => ({
+  const sites: Site[] = [...hangars, lighthouse].map((building) => ({
     id: building.id, district: building.district, tierHint: 'exterior',
     nodes: { apron: { x: building.x, z: building.z + building.depth / 2 + 3, baseY: 0, yaw: Math.PI } },
   }));
+  // the island docks a boat ties up at (#233): a landing on the deck to step off onto, and a berth alongside
+  sites.push(
+    { id: 'smugglers_cay_dock', district: 'smugglers_cay', tierHint: 'exterior', nodes: {
+      landing: { x: 626, z: 424, baseY: 0.35, yaw: Math.PI },
+      berth: { x: 632.6, z: 424, baseY: city.waterY + 0.05, yaw: Math.PI },
+      // the other side of the dock, where the cay's own boat waits, leaving the berth free for arrivals (#109)
+      mooring: { x: 619.4, z: 424, baseY: city.waterY + 0.05, yaw: Math.PI },
+    } },
+    { id: 'rocky_island_dock', district: 'rocky_island', tierHint: 'exterior', nodes: {
+      landing: { x: -572, z: -236, baseY: 0.35, yaw: -Math.PI / 2 },
+      berth: { x: -572, z: -229.4, baseY: city.waterY + 0.05, yaw: -Math.PI / 2 },
+      mooring: { x: -572, z: -242.6, baseY: city.waterY + 0.05, yaw: -Math.PI / 2 },
+    } },
+  );
   sites.push({
     id: 'port_buyer_berth', district: 'Container Port', tierHint: 'exterior',
     nodes: { freighter_apron: { x: 341, z: 68, baseY: 0.4, yaw: 0 } },
@@ -99,11 +108,13 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
   return {
     ...city, terrain, worldHalfX, worldHalfZ, roadGraph,
     landingStrips: airportRoads,
-    buildings: [...city.buildings, ...islandBuildings, ...hangars, lighthouse],
+    buildings: [...city.buildings, ...hangars, lighthouse],
     sites: [...city.sites, ...sites],
     placements: {
       ...city.placements,
       night_dockside_buyer: { siteId: 'port_buyer_berth', nodeId: 'freighter_apron' },
+      smugglers_cay_berth: { siteId: 'smugglers_cay_dock', nodeId: 'berth' },
+      rocky_island_berth: { siteId: 'rocky_island_dock', nodeId: 'berth' },
     },
     roads: [...city.roads, ...airportRoads,
       { id: 'exchange_coast_road', name: 'East Coast Road', x: 344, z: lighthouseZ, width: 332, depth: 12, orientation: 'ew' },
@@ -114,6 +125,7 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
     ],
     decks: [...city.decks,
       { id: 'smugglers_cay_dock', label: 'Smugglers’ Cay Dock', x: 626, z: 418, width: 8, depth: 24, topY: 0.35, thickness: 0.25, color: 0x8e7453 },
+      { id: 'rocky_island_dock', label: 'Rocky Island Dock', x: -580, z: -236, width: 24, depth: 8, topY: 0.35, thickness: 0.25, color: 0x8e7453 },
       { id: 'port_crane_catwalk', label: 'Container Crane Catwalk', x: 280, z: 32, width: 52, depth: 9, topY: 5, thickness: 0.45, color: 0x777f83 },
       { id: 'port_buyer_berth', label: 'Freighter Berth', x: 341, z: 68, width: 54, depth: 14, topY: 0.4, thickness: 0.4, color: 0x8b8b83 },
     ],

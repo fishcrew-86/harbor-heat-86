@@ -6,7 +6,9 @@ interface SiteNode {
   z: number;
   yaw: number;
   approach?: {
-    roadNodeId: string;
+    /** the road-graph node the way in starts from; or, for a place reached by boat, the dock it starts from (#109) */
+    roadNodeId?: string;
+    dock?: { siteId: string; nodeId: string };
     via: { x: number; y: number; z: number }[];
   };
 }

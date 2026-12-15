@@ -5,6 +5,8 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { buildCarBody, type CarBody } from './vehicleBodies';
+import { createBoatRig } from './boatMesh';
+import { createPlaneRig } from './planeMesh';
 
 /** Lamp materials shared by every car (one glow-registry entry each, however many cars spawn). */
 let sharedLamps: { head: THREE.MeshStandardMaterial; tail: THREE.MeshStandardMaterial; white: THREE.MeshStandardMaterial; grille: THREE.MeshStandardMaterial } | null = null;
@@ -48,6 +50,8 @@ export interface VehicleRig {
   rearWheelLocal: THREE.Vector3[];
   /** Painted, self-lit cargo-hold interior behind the barn doors (null for lid cars); feedbackFx pulses it. */
   holdMat: THREE.MeshBasicMaterial | null;
+  /** A boat's foam wake (#233), stretched behind it with speed */
+  wake?: THREE.Mesh;
 }
 
 export interface AgentRig {
@@ -85,6 +89,8 @@ function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshSta
  */
 export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>): VehicleRig {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
+  if (spec.water) return createBoatRig(v);
+  if (spec.air) return createPlaneRig(v);
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
@@ -622,6 +628,15 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // landing thump (#135): the body sinks on its springs, wheels stay on the road
   rig.bodyGroup.position.y = -v.suspension;
   rig.ramBumperMesh.visible = v.hasRamBumper;
+  if (rig.wake) {
+    const s = Math.abs(v.speed);
+    rig.wake.visible = s > 1.2;
+    rig.wake.scale.set(0.7 + Math.min(1, s / 20) * 0.6, 1, Math.max(0.01, s * 0.45));
+    // white water at the transom once it's moving
+    for (const c of rig.root.children) {
+      if (c.userData.foam === 'boil') c.visible = s > 1.2;
+    }
+  }
 
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? -1.05 : 0;
@@ -924,6 +939,29 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   }
 }
 
+/**
+ * The pilot seated at an open boat's helm (#233): the boat has no cabin to hide them in, so the driver is drawn on
+ * the helm seat with hands on the wheel. They take the hull's full orientation, so they pitch onto the plane, bob on
+ * the swell and lean into turns with it, and lean a little further into the steer themselves.
+ */
+export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
+  rig.root.visible = true;
+  rig.maskMesh.visible = a.masked;
+  boat.bodyGroup.updateWorldMatrix(true, false);
+  // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
+  rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));
+  boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
+  rig.body.position.y = 0;
+  rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  for (const leg of [rig.leftLeg, rig.rightLeg]) {
+    leg.rotation.set(-1.45, 0, 0);
+    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);
+  }
+  // hands forward and down onto the wheel, turning it with the steer
+  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
+  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
+}
+
 export function createItemRig(item: ItemEntity): ItemRig {
   const root = new THREE.Group();
 
@@ -1019,6 +1057,24 @@ export function createItemRig(item: ItemEntity): ItemRig {
     const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.08), flatMat(0x3f3f46, 0.8));
     grip.position.set(0, -0.1, -0.08);
     root.add(slide, grip);
+  } else if (item.kind === 'power_cooler') {
+    // Low-poly industrial 1980s Power Cooler unit (ADR-019 / ADR-022): brushed steel housing, twin fan vents, cyan power bar
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.42), flatMat(0x334155, 0.42, 0.65));
+    body.position.y = 0.34;
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.46), flatMat(0x1e293b, 0.5, 0.6));
+    trim.position.y = 0.69;
+    const fanGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.05, 12);
+    fanGeo.rotateX(Math.PI / 2);
+    const fanMat = flatMat(0x0f172a, 0.5, 0.7);
+    const fanTop = new THREE.Mesh(fanGeo, fanMat);
+    fanTop.position.set(0, 0.48, 0.21);
+    const fanBot = new THREE.Mesh(fanGeo, fanMat);
+    fanBot.position.set(0, 0.2, 0.21);
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.045, 0.44), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    led.position.set(0, 0.63, 0);
+    const topVent = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 12), fanMat);
+    topVent.position.set(0, 0.72, 0);
+    root.add(body, trim, fanTop, fanBot, led, topVent);
   }
 
   return { root, bounds: new THREE.Box3().setFromObject(root) };

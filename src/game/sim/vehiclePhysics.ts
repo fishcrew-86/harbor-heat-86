@@ -1,6 +1,8 @@
 import type { CityConfig, PlayerInput, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
+import { stepBoatPhysics } from './boatPhysics';
+import { recoverPlane, stepPlanePhysics } from './planePhysics';
 
 export interface VehicleCollisionEvent {
   attackerId: string;
@@ -21,6 +23,8 @@ export interface VehicleStepCallbacks {
   onStuntLanding?: (ev: StuntLandingEvent) => void;
   onBarricadeSmash?: (vehicle: VehicleState, bridgeId: string) => void;
   onCanalSplash?: (vehicle: VehicleState) => void;
+  /** a plane came down too hard, nose first, on water or into a building (#255) */
+  onPlaneCrash?: (vehicle: VehicleState, why: string) => void;
 }
 
 /** Real gravity (#135, was 22): GTA-style hang time off ramps and crests. */
@@ -40,7 +44,7 @@ const SUSP_D = 10;
 
 export function stepVehiclePhysics(
   v: VehicleState,
-  input: Pick<PlayerInput, 'throttle' | 'steer' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'recover'>,
+  input: Pick<PlayerInput, 'throttle' | 'steer' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'recover' | 'flightPitch'>,
   city: CityConfig,
   colliders: SolidBox[],
   dt: number,
@@ -48,6 +52,24 @@ export function stepVehiclePhysics(
   callbacks?: VehicleStepCallbacks
 ): void {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
+  // a plane flies by its own rules (#255); recovering one sets it down on its last safe ground
+  if (spec.air) {
+    if (input.recover && canFreeRecover && !v.disabled) {
+      recoverPlane(v, city);
+      return;
+    }
+    stepPlanePhysics(v, input, city, colliders, dt, { onCrash: callbacks?.onPlaneCrash });
+    return;
+  }
+  // a boat rides the water by its own rules (#233); recovering one puts it back on its last stretch of water
+  if (spec.water) {
+    if (input.recover && canFreeRecover && !v.disabled) {
+      recoverVehicle(v);
+      return;
+    }
+    stepBoatPhysics(v, input, city, colliders, dt);
+    return;
+  }
   v.impactFlash = Math.max(0, v.impactFlash - dt * 3.5);
   // Landing thump: the body sinks on its springs and bounces back once (visual only).
   v.suspensionVel += (-SUSP_K * v.suspension - SUSP_D * v.suspensionVel) * dt;
