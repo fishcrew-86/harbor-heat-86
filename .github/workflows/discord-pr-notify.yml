@@ -1,0 +1,48 @@
+# Zero-AI automation: posts a PR's summary and attached media files (images, GIFs,
+# videos, audio previews) to a Discord channel via `secrets.DISCORD_WEBHOOK_URL`.
+name: Discord PR media summary
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened, closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR number to post to Discord'
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: discord-pr-notify-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        !github.event.pull_request.draft &&
+        (
+          github.event.action != 'closed' ||
+          github.event.pull_request.merged == true
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout notifier script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/notify-discord-pr.mjs
+
+      - name: Post PR summary & media to Discord webhook
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          REPO: ${{ github.repository }}
+        run: node scripts/notify-discord-pr.mjs
