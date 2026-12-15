@@ -6,6 +6,7 @@ import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
 import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
+import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { streetLayout } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
@@ -1223,6 +1224,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 11. Props
   for (const prop of city.props) {
+    // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
+    if (isDressedHideoutProp(prop.id)) continue;
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1315,6 +1318,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   }
 
+  root.add(dressHideoutAreas(city));
   const lighting = createStreetLighting(city);
   root.add(lighting.group);
   root.add(createDistantSkyline(city));
