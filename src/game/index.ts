@@ -1,3 +1,4 @@
+import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { createPopulation } from './sim/pedestrians';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
@@ -148,6 +149,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Interior point lights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
   const interiorLights = params.get('lightpool') === '0' ? null : createInteriorLightPool(cityScene.root);
   scene.add(cityScene.root);
+  const crowd = new PedestrianMeshes();
+  scene.add(crowd.root);
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
@@ -404,6 +407,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const syncSceneMeshes = () => {
     const snap = sim.getSnapshot();
+    crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT);
 
     // Sync vehicles
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
@@ -733,6 +737,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     captureHint.remove();
     window.removeEventListener('resize', onResize);
     sim.dispose();
+    crowd.dispose();
     renderer.dispose();
     container.innerHTML = '';
   };
