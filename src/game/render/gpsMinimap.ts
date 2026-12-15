@@ -380,29 +380,49 @@ export class GpsMinimap {
       }
       const wx = mapX(waypoint.x);
       const wz = mapZ(waypoint.z);
-      const inset = 10;
+      const inset = 14;
       if (!this.open && (wx < inset || wz < inset || wx > width - inset || wz > height - inset)) {
-        // destination beyond the corner map: a gold arrow on the edge, pointing at it
+        // destination beyond the corner map: a bold gold arrow + distance badge on the edge (#67)
         const cx = width / 2;
         const cz = height / 2;
         const dx = wx - cx;
         const dz = wz - cz;
         const t = Math.min((width / 2 - inset) / Math.max(1e-6, Math.abs(dx)), (height / 2 - inset) / Math.max(1e-6, Math.abs(dz)));
+        const ax = cx + dx * t;
+        const az = cz + dz * t;
         ctx.save();
-        ctx.translate(cx + dx * t, cz + dz * t);
+        ctx.translate(ax, az);
         ctx.rotate(Math.atan2(dz, dx));
         ctx.beginPath();
-        ctx.moveTo(8, 0);
-        ctx.lineTo(-6, -7);
-        ctx.lineTo(-2, 0);
-        ctx.lineTo(-6, 7);
+        ctx.moveTo(11, 0);
+        ctx.lineTo(-8, -8.5);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-8, 8.5);
         ctx.closePath();
         ctx.fillStyle = '#ffd15b';
         ctx.strokeStyle = '#202524';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.5;
         ctx.fill();
         ctx.stroke();
         ctx.restore();
+
+        // Compact distance pill tucked just inward from the edge arrow
+        const distM = Math.hypot(waypoint.x - player.x, waypoint.z - player.z);
+        const distTag = distM >= 1000 ? `${(distM / 1000).toFixed(1)}K` : `${Math.round(distM)}M`;
+        const len = Math.hypot(dx, dz) || 1;
+        const bx = Math.max(22, Math.min(width - 22, ax - (dx / len) * 22));
+        const bz = Math.max(12, Math.min(height - 12, az - (dz / len) * 18));
+        ctx.font = 'bold 10px monospace';
+        const tw = ctx.measureText(distTag).width + 8;
+        ctx.fillStyle = 'rgba(22, 11, 36, 0.9)';
+        ctx.fillRect(bx - tw / 2, bz - 7, tw, 14);
+        ctx.strokeStyle = '#ffd15b';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx - tw / 2, bz - 7, tw, 14);
+        ctx.fillStyle = '#ffd15b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(distTag, bx, bz + 0.5);
       }
       ctx.beginPath();
       ctx.arc(wx, wz, this.open ? 9 : 4.5, 0, Math.PI * 2);
