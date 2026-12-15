@@ -226,6 +226,8 @@ export function tryToggleEnterExitVehicle(
   if (agent.vehicleId) {
     const v = vehicles.find((c) => c.id === agent.vehicleId);
     if (v) {
+      // a plane (#255) only lets you out on the ground
+      if (VEHICLE_ARCHETYPES[v.archetype].air && !v.grounded) return { action: 'no_landing', vehicle: v };
       // a boat (#233) only lets you off where there's something to stand on: a dock or the shore alongside
       const landing = VEHICLE_ARCHETYPES[v.archetype].water && city ? findBoatLanding(city, v) : null;
       if (VEHICLE_ARCHETYPES[v.archetype].water && city && !landing) return { action: 'no_landing', vehicle: v };

@@ -126,7 +126,7 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
 
 /**
  * Parse CLI-style words into a command, e.g.
- *   goto fence --fast           press interact          hold throttle=1 steer=0.3 for=2
+ *   goto fence --fast           press interact          hold throttle=1 steer=0.3 [pitch=1] for=2
  *   wait 5                      menu buy_tool:drill     cheat dirty=20000 heat=3 give=cyber_stash
  *   reset 42                    observe                 pois
  */
@@ -164,6 +164,7 @@ export function parseWords(words: string[]): HarnessCommand {
         input: {
           throttle: num(flags.throttle),
           steer: num(flags.steer),
+          pitch: num(flags.pitch),
           strafe: num(flags.strafe),
           turnDeg: num(flags.turn),
           handbrake: bool(flags.handbrake),
