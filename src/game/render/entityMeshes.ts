@@ -940,23 +940,26 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
 }
 
 /**
- * The pilot standing at an open boat's helm (#233): the boat has no cabin to hide them in, so the driver is drawn
- * at the wheel, riding the hull's pitch and roll, hands forward on the wheel.
+ * The pilot seated at an open boat's helm (#233): the boat has no cabin to hide them in, so the driver is drawn on
+ * the helm seat with hands on the wheel. They take the hull's full orientation, so they pitch onto the plane, bob on
+ * the swell and lean into turns with it, and lean a little further into the steer themselves.
  */
-export function poseAtHelm(rig: AgentRig, boat: VehicleRig): void {
+export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
   rig.root.visible = true;
+  rig.maskMesh.visible = a.masked;
   boat.bodyGroup.updateWorldMatrix(true, false);
-  const p = boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, 0.32, -1.05));
-  rig.root.position.copy(p);
-  rig.root.rotation.set(0, boat.root.rotation.y, 0);
+  // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
+  rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));
+  boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
   rig.body.position.y = 0;
-  rig.body.rotation.set(0, 0, 0);
+  rig.body.rotation.set(0.12, 0, -steer * 0.16);
   for (const leg of [rig.leftLeg, rig.rightLeg]) {
-    leg.rotation.set(0, 0, 0);
-    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(0.12, 0, 0);
+    leg.rotation.set(-1.45, 0, 0);
+    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);
   }
-  rig.rightArm.rotation.set(-1.05, 0.15, -0.05);
-  rig.leftArm.rotation.set(-1.05, -0.15, 0.05);
+  // hands forward and down onto the wheel, turning it with the steer
+  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
+  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
 }
 
 export function createItemRig(item: ItemEntity): ItemRig {
