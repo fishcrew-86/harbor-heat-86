@@ -65,18 +65,22 @@ const props: PropDef[] = [
   // Dayroom steel mess tables (north side)
   prop('dayroom_table_w', 'table', -6.5, -7.5, 3.2, 1.2, 0.85, 0x5c6670),
   prop('dayroom_table_e', 'table', 6.5, -7.5, 3.2, 1.2, 0.85, 0x5c6670),
-  // Cell Block A (west) concrete cell dividers & bunks
-  prop('cell_a_div_1', 'partition', -14.8, -6.0, 7.0, 0.28, 3.6, 0x7f868d),
-  prop('cell_a_div_2', 'partition', -14.8, -2.0, 7.0, 0.28, 3.6, 0x7f868d),
-  prop('cell_a_div_3', 'partition', -14.8, 2.0, 7.0, 0.28, 3.6, 0x7f868d),
+  // Cell Block A (west) solid north/south end walls, concrete cell dividers, barred-front collider & bunks (#230)
+  prop('cell_a_end_n', 'partition', -14.95, -10.0, 7.35, 0.32, 5.6, 0x767d85),
+  prop('cell_a_end_s', 'partition', -14.95, 6.4, 7.35, 0.32, 5.6, 0x767d85),
+  prop('cell_a_div_1', 'partition', -14.95, -6.0, 7.35, 0.28, 3.6, 0x7f868d),
+  prop('cell_a_div_2', 'partition', -14.95, -2.0, 7.35, 0.28, 3.6, 0x7f868d),
+  prop('cell_a_div_3', 'partition', -14.95, 2.0, 7.35, 0.28, 3.6, 0x7f868d),
   prop('cell_a_bunk_1', 'table', -17.3, -8.0, 0.85, 2.1, 0.55, 0x4b5563),
   prop('cell_a_bunk_2', 'table', -17.3, -4.0, 0.85, 2.1, 0.55, 0x4b5563),
   prop('cell_a_bunk_3', 'table', -17.3, 0.0, 0.85, 2.1, 0.55, 0x4b5563),
   prop('cell_a_bunk_4', 'table', -17.3, 4.0, 0.85, 2.1, 0.55, 0x4b5563),
-  // Cell Block B (east) concrete cell dividers & bunks
-  prop('cell_b_div_1', 'partition', 14.8, -6.0, 7.0, 0.28, 3.6, 0x7f868d),
-  prop('cell_b_div_2', 'partition', 14.8, -2.0, 7.0, 0.28, 3.6, 0x7f868d),
-  prop('cell_b_div_3', 'partition', 14.8, 2.0, 7.0, 0.28, 3.6, 0x7f868d),
+  // Cell Block B (east) solid north/south end walls, concrete cell dividers & bunks (#230)
+  prop('cell_b_end_n', 'partition', 14.95, -10.0, 7.35, 0.32, 5.6, 0x767d85),
+  prop('cell_b_end_s', 'partition', 14.95, 6.4, 7.35, 0.32, 5.6, 0x767d85),
+  prop('cell_b_div_1', 'partition', 14.95, -6.0, 7.35, 0.28, 3.6, 0x7f868d),
+  prop('cell_b_div_2', 'partition', 14.95, -2.0, 7.35, 0.28, 3.6, 0x7f868d),
+  prop('cell_b_div_3', 'partition', 14.95, 2.0, 7.35, 0.28, 3.6, 0x7f868d),
   prop('cell_b_bunk_1', 'table', 17.3, -8.0, 0.85, 2.1, 0.55, 0x4b5563),
   prop('cell_b_bunk_2', 'table', 17.3, -4.0, 0.85, 2.1, 0.55, 0x4b5563),
   prop('cell_b_bunk_3', 'table', 17.3, 0.0, 0.85, 2.1, 0.55, 0x4b5563),
