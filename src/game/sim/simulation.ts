@@ -152,6 +152,16 @@ export function repairCost(v: { health: number; maxHealth: number; disabled: boo
   return Math.max(REPAIR_MIN_COST, Math.min(REPAIR_FULL_COST, Math.round((REPAIR_FULL_COST * damage) / 10) * 10));
 }
 
+/** A smuggling run (#256): crates per run, the Dirty Cash each pays, and how close to the drop's pad counts */
+const SMUGGLE_CRATES = 2;
+const SMUGGLE_PAY_PER_CRATE = 6000;
+const SMUGGLE_DROP_RADIUS = 3.4;
+const SMUGGLE_DROP_NAMES: Record<string, string> = {
+  smuggle_drop_lighthouse: 'Lighthouse Island drop',
+  smuggle_drop_cay: "Smugglers' Cay drop",
+  smuggle_drop_rocky: 'Rocky Island drop',
+};
+
 export class GameSimulation {
   public readonly city: CityConfig;
   public readonly staticColliders: SolidBox[];
@@ -181,6 +191,7 @@ export class GameSimulation {
   private fireBufferInput: { origin: PlayerInput['aimOrigin']; dir: PlayerInput['aimDir'] } | null = null;
 
   private triggeredSecrets: Set<string> = new Set();
+  private smuggleRunIdx = 0;
   private collectedLitterIds: Set<string> = new Set();
   private lastLitterResetDay = 1;
   private heistCooldowns: Map<string, number> = new Map();
@@ -455,6 +466,67 @@ export class GameSimulation {
     };
     this.vehicles.push(car);
     return car;
+  }
+
+  /**
+   * A smuggling run (#256): at a private hangar's office, take a run to one of the island air drops. Crates appear
+   * on the hangar floor beside the plane; load them into its hold, fly out, land, and carry each one onto the drop's
+   * pad for Dirty Cash. The drops take turns, so runs go to all three islands.
+   */
+  private tryTakeSmuggleRun(local: AgentState): boolean {
+    const hangar = this.city.buildings.find((b) => b.id === local.insideBuildingId && b.interior?.role === 'hangar');
+    const office = hangar && this.city.sites.find(({ id }) => id === hangar.id)?.nodes.office;
+    if (!hangar || !office || distXZ(local.pos, { x: office.x, y: 0, z: office.z }) > 3.5) return false;
+    const run = this.career.activeSmuggleRun;
+    if (run) {
+      this.sandbox.pushEvent(`Smuggling run in progress: ${run.delivered}/${run.crates} crates delivered to the ${run.dropName}.`, 'info');
+      return true;
+    }
+    const drops = this.city.sites.filter(({ id }) => id.startsWith('smuggle_drop_'));
+    if (!drops.length) return false;
+    const drop = drops[this.smuggleRunIdx++ % drops.length];
+    const dropNode = drop.nodes.drop;
+    const dropName = SMUGGLE_DROP_NAMES[drop.id] ?? 'island drop';
+    const stand = this.city.sites.find(({ id }) => id === hangar.id)?.nodes.plane_stand;
+    const base = stand ?? { x: hangar.x, z: hangar.z };
+    for (let i = 0; i < SMUGGLE_CRATES; i++) {
+      // stacked behind the plane's tail (clear of its hold's [E] reach), ready to carry over and load
+      this.items.push(createItem('smuggle_crate', { x: base.x - 9, y: hangar.baseY + 0.14, z: base.z - 2 + i * 1.6 }));
+    }
+    this.career.activeSmuggleRun = { dropSiteId: drop.id, dropName, crates: SMUGGLE_CRATES, delivered: 0, payPerCrate: SMUGGLE_PAY_PER_CRATE };
+    this.career.pinnedWaypoint = { label: `AIR DROP: ${dropName}`, x: dropNode.x, z: dropNode.z };
+    saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(
+      `SMUGGLING RUN: load the ${SMUGGLE_CRATES} crates into the plane's hold [E at its tail], fly to the ${dropName} and carry them onto the pad. $${SMUGGLE_PAY_PER_CRATE.toLocaleString()} Dirty each.`,
+      'gold'
+    );
+    return true;
+  }
+
+  private tickSmuggleRun(local: AgentState): void {
+    const run = this.career.activeSmuggleRun;
+    if (!run || local.vehicleId) return;
+    const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
+    if (!drop || distXZ(local.pos, { x: drop.x, y: 0, z: drop.z }) > SMUGGLE_DROP_RADIUS) return;
+    let landed = false;
+    for (let slot = 0; slot < local.slots.length; slot++) {
+      const crate = this.items.find((it) => it.id === local.slots[slot] && it.kind === 'smuggle_crate' && !it.consumed);
+      if (!crate) continue;
+      local.slots[slot] = null;
+      crate.holderId = null;
+      crate.consumed = true;
+      run.delivered++;
+      landed = true;
+      this.career.dirtyCash += run.payPerCrate;
+      this.sandbox.pushEvent(`AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${run.payPerCrate.toLocaleString()} Dirty Cash.`, 'gold');
+    }
+    if (!landed) return;
+    if (run.delivered >= run.crates) {
+      this.career.activeSmuggleRun = null;
+      this.career.pinnedWaypoint = null;
+      this.sandbox.pushEvent(`SMUGGLING RUN COMPLETE: all ${run.crates} crates landed at the ${run.dropName}. Fly home for another.`, 'success');
+    }
+    saveCareerToStorage(this.career);
   }
 
   public hideoutAcceptFreightJob(): void {
@@ -1373,6 +1445,11 @@ export class GameSimulation {
             this.sandbox.pushEvent('SPLASHED IN HARBOR CANAL! Heavy vehicles cannot clear the 32m gap—recovered to shore.', 'alert');
           }
         },
+        onPlaneCrash: (veh: VehicleState, why: string) => {
+          if (veh.id === local.vehicleId) {
+            this.sandbox.pushEvent(`CRASHED: the ${veh.label} ${why}. Recovered to your last safe ground (-45 airframe).`, 'alert');
+          }
+        },
       };
 
       if (v.driverId === local.id) {
@@ -1711,6 +1788,9 @@ export class GameSimulation {
       return;
     }
 
+    // 1b. A private hangar's office takes smuggling runs by air (#256)
+    if (!local.vehicleId && this.tryTakeSmuggleRun(local)) return;
+
     // 2. Collect output from 3D Modular Hideout Racks inside Bay 1
     if (local.insideBuildingId === this.city.placements.hideout?.siteId) {
       let collectedCash = 0;
@@ -2027,7 +2107,7 @@ export class GameSimulation {
   }
 
   private toggleLocalEnterExit(local: AgentState): void {
-    const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items);
+    const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city);
     if (res.action === 'entered' && res.vehicle) {
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
     } else if (res.action === 'exited') {
@@ -2036,6 +2116,9 @@ export class GameSimulation {
       this.sandbox.pushEvent('Vehicle is locked!', 'alert');
     } else if (res.action === 'impounded' && res.vehicle) {
       this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk to get it back.`, 'alert');
+    } else if (res.action === 'no_landing') {
+      this.sandbox.pushEvent(res.vehicle && VEHICLE_ARCHETYPES[res.vehicle.archetype].air
+        ? 'Land first: you can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
     } else if (res.action === 'bulk' && res.item) {
       this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
     }
@@ -2222,6 +2305,9 @@ export class GameSimulation {
         this.sandbox.pushEvent(`SECRET ROUTE DISCOVERED: ${st.name}! +$${st.rewardCash.toLocaleString()} Dirty Cash!`, 'gold');
       }
     }
+
+    // A smuggling run (#256): each crate carried onto the island drop's pad is paid in Dirty Cash
+    this.tickSmuggleRun(local);
 
     // Active Motor Town Freight / Night-Cab Contract completion!
     const fj = this.career.activeFreightJob;
