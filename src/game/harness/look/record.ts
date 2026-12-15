@@ -9,6 +9,7 @@ import type { VehicleArchetypeId } from '../../data/types';
 import { HARBOR_CITY } from '../../data/harborCity';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
+import { buildGarageDoors } from '../../sim/doors';
 
 /**
  * Record a video of the AI agent playing a gameplay loop in the real, rendered game.
@@ -441,7 +442,58 @@ async function jumps(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps };
+/** Working doors (#273): the owner's door opens by itself, another bay's and a hangar's on [E], each from two views */
+async function doors(d: Driver): Promise<string[]> {
+  const defs = buildGarageDoors(HARBOR_CITY);
+  const clips: [string, string, number, boolean][] = [
+    ['bldg_hideout_bay1_door', 'Your own bay: opens as you arrive', 26, false],
+    ['bldg_hideout_bay3_door', 'Another bay: [E] from the car', 9, true],
+    ['private_hangar_1_door', 'Hangar: [E] from the car', 9, true],
+  ];
+  for (const [id, label, back, press] of clips) {
+    const door = defs.find((def) => def.id === id)!;
+    const at = (out: number, along: number, y: number) => [door.x + door.nx * out - door.nz * along, y, door.z + door.nz * out + door.nx * along];
+    const stop = door.kind === 'slide' ? 1.5 : -3.5; // a hangar has a plane parked just inside
+    const side = door.kind === 'slide' ? 1 : -1;
+    for (const view of ['chase', 'front', 'inside'] as const) {
+      d.rec(false);
+      // wait far off until the door has shut again
+      await d.placeCar(0, 0, 60, 0);
+      await d.wait(14);
+      const [x, y, z] = at(back, 0, door.baseY);
+      await d.freeCam(view === 'chase' ? null : view === 'front'
+        ? [...at(door.width * 0.6 + 6, side * door.width * 0.5, 2.6), ...at(0, 0, 2)]
+        : [...at(-door.width * 0.4 - 6, door.width * -0.4 * side, 2.6), ...at(0, 0, 2)]);
+      await d.placeCar(x, y, z, Math.atan2(-door.nx, -door.nz));
+      await d.caption(`${label} (${view})`);
+      await d.hud(view === 'chase');
+      await d.wait(0.5);
+      d.rec(true);
+      await d.wait(0.5);
+      if (press) {
+        await d.run({ cmd: 'press', button: 'interact' });
+        await d.wait(0.9);
+        await d.still(`${id}_${view}_opening`);
+        await d.wait(door.kind === 'slide' ? 1.8 : 0.5);
+      }
+      for (let t = 0; t < 4; t += d.slice) { // roll in at walking-the-car pace and stop inside
+        const { obs } = await d.run({ cmd: 'observe' });
+        const out = (obs!.player.pos.x - door.x) * door.nx + (obs!.player.pos.z - door.z) * door.nz;
+        const speed = (obs!.vehicle?.speedKmh ?? 0) / 3.6;
+        await d.run({ cmd: 'hold', input: { throttle: out < stop ? (speed > 0.5 ? -1 : 0) : speed < 8 ? 0.6 : 0 }, seconds: d.slice });
+        await d.frame();
+      }
+      await d.still(`${id}_${view}_in`);
+      await d.wait(view === 'chase' ? 1 : 4);
+      await d.still(`${id}_${view}_end`);
+    }
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return [];
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

@@ -26,6 +26,8 @@ export function buildCameraSlabColliders(city: CityConfig): SolidBox[] {
   return out;
 }
 
+const NO_DOORS: readonly SolidBox[] = [];
+
 /**
  * The play camera's view of the world: the sim's solids plus the overhead slabs and any raised bridge
  * barricades, live vehicles, and the ground under the lens. Shared by the game and the camera scenarios.
@@ -34,19 +36,23 @@ export function createCameraCollisionWorld(
   city: CityConfig,
   staticColliders: readonly SolidBox[],
   getVehicles: () => readonly VehicleState[],
-  getBlockedBridgeIds: () => readonly string[]
+  getBlockedBridgeIds: () => readonly string[],
+  /** Working doors (#273): a new array whenever one moves */
+  getDoors: () => readonly SolidBox[] = () => NO_DOORS
 ): CameraCollisionWorld {
   const base = [...staticColliders, ...buildCameraSlabColliders(city)];
   let key = '';
+  let doors: readonly SolidBox[] = NO_DOORS;
   let colliders: readonly SolidBox[] = base;
   return {
     getColliders: () => {
       const ids = getBlockedBridgeIds();
       const k = ids.join('|');
-      if (k !== key) {
+      if (k !== key || doors !== getDoors()) {
         key = k;
+        doors = getDoors();
         const barricades = buildBridgeBarricadeColliders(city, [...ids]);
-        colliders = barricades.length > 0 ? [...base, ...barricades] : base;
+        colliders = [...base, ...doors, ...barricades];
       }
       return colliders;
     },

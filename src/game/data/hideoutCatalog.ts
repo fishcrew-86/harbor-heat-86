@@ -95,15 +95,20 @@ export function hideoutHasRearDoor(b: BuildingDef): boolean {
   return intr.secondaryDoorSide === back || Boolean(intr.additionalDoorSides?.includes(back));
 }
 
-/** World position of the For Sale Keypad mounted beside a hideout's primary doorway (#217 review, ADR-022). */
-export function getHideoutKeypadWorldPos(b: BuildingDef): Vec3 {
+/** The For Sale Keypad's spot in hideout space: on the front wall, clear of the garage door and its button (#273) */
+export function hideoutKeypadLocal(b: BuildingDef): { lx: number; lz: number } {
   const doorSide = b.interior?.doorSide ?? 'north';
   const alongZ = doorSide === 'north' || doorSide === 'south';
-  const spanW = alongZ ? b.width : b.depth;
-  const spanD = alongZ ? b.depth : b.width;
-  const hw = spanW / 2;
-  const hd = spanD / 2;
-  return hideoutLocalToWorld(b, -Math.min(hw - 1.2, 3.2), 0, -hd + 1.4);
+  const hw = (alongZ ? b.width : b.depth) / 2;
+  const hd = (alongZ ? b.depth : b.width) / 2;
+  const { doorWidth = 7, wallThickness = 0.6 } = b.interior ?? {};
+  return { lx: -Math.min(hw - wallThickness - 0.4, doorWidth / 2 + 1.3), lz: -hd + wallThickness + 0.14 };
+}
+
+/** World position of the For Sale Keypad mounted beside a hideout's primary doorway (#217 review, ADR-022). */
+export function getHideoutKeypadWorldPos(b: BuildingDef): Vec3 {
+  const { lx, lz } = hideoutKeypadLocal(b);
+  return hideoutLocalToWorld(b, lx, 0, lz);
 }
 
 /** World position of the Hidden Safe (Tier 1/2) or Secret Hidden Room interior (Tier 3) inside a hideout. */

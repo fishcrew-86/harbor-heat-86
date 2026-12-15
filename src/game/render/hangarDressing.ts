@@ -3,8 +3,8 @@ import type { BuildingDef, CityConfig } from '../data/types';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
 
 /**
- * Dressing for the private hangars at the County Airstrip (#234): an arched metal roof, sliding doors run back
- * either side of the opening with hazard-striped jambs, the hangar's number painted over the door, a taxi line out
+ * Dressing for the private hangars at the County Airstrip (#234): an arched metal roof, hazard-striped jambs round
+ * the sliding doors (drawn by doorMeshes.ts, #273), the hangar's number painted over the door, a taxi line out
  * across the apron to the strip, a windsock, ceiling lights, a fuel bowser drawn as a truck, and pools of light from
  * the apron lamps at night.
  */
@@ -66,21 +66,14 @@ export function dressHangars(city: CityConfig): THREE.Group {
       end.rotation.y = s > 0 ? 0 : Math.PI;
       (end.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     }
-    // sliding doors run back along the front wall either side of the opening, on a top track
     const door = b.interior!.doorWidth;
     const dh = b.interior!.doorHeight;
-    const panelM = mat(0x9aa1a4, 0.5, 0.5);
     for (const s of [-1, 1]) {
-      for (let k = 0; k < 2; k++) {
-        const pz = b.z + s * (door / 2 + 1 + k * 0.25 + 1.0);
-        add(new THREE.BoxGeometry(0.12, dh, 2), panelM, front + 0.12 + k * 0.14, b.baseY + dh / 2, pz + s * k * 0.3);
-      }
       // hazard-striped jamb
       for (let k = 0; k < 8; k++) {
         add(new THREE.BoxGeometry(0.16, dh / 8, 0.3), k % 2 ? hazardK : hazardY, front + 0.05, b.baseY + dh * (k + 0.5) / 8, b.z + s * (door / 2 + 0.15));
       }
     }
-    add(new THREE.BoxGeometry(0.2, 0.25, b.depth - 1), mat(0x3a3f44, 0.5, 0.6), front + 0.2, b.baseY + dh + 0.25, b.z);
     // the hangar's number painted big over the door
     const tex = numberTexture(i + 1, b.accentColor ?? 0xd9822b);
     if (tex) {
