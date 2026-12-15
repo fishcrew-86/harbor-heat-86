@@ -58,10 +58,12 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
     ...(id === 'smugglers_cay' ? { surface: 'dirt' as const } : {}),
   }));
   airportRoads.push({ id: 'public_airstrip', name: 'Harbor County Airstrip', x: 436, z: 254, width: 15, depth: 140, orientation: 'ns' });
-  const islandBuildings: BuildingDef[] = ISLANDS.flatMap(({ id, x, z }, islandIndex) => [0, 1, 2].map((unit) => ({
+  // Lighthouse Island's hideout area is the Old Coastguard Station (#232, hideoutAreas.ts); the other two islands
+  // keep their placeholder shells until a boat can reach them (#233)
+  const islandBuildings: BuildingDef[] = ISLANDS.filter(({ id }) => id !== 'lighthouse').flatMap(({ id, x, z }, i) => [0, 1, 2].map((unit) => ({
     id: `${id}_hideout_${unit + 1}`, name: `Island Hideout ${unit + 1}`, district: id,
     x: x + 24 + unit * 12, z: z + 28, baseY: 0, width: 9, depth: 13, height: 5,
-    color: [0xb9a77d, 0x9c7862, 0x919c9e][islandIndex],
+    color: [0x9c7862, 0x919c9e][i],
   })));
   const lighthouse: BuildingDef = {
     id: 'lighthouse_tower', name: 'North Light', district: 'lighthouse', x: 590, z: lighthouseZ - 50, baseY: 0,

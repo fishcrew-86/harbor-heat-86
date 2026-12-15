@@ -25,7 +25,7 @@ interface LocalBox {
   solid?: boolean;
 }
 
-interface HideoutArea {
+export interface HideoutArea {
   id: string;
   name: string;
   /** what each unit is called, numbered: its neon sign or door plate */
@@ -139,19 +139,56 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       box('crates', 'crate', -26, 4, 2.4, 1.6, 1.4, 0x8a6a4a),
     ],
   },
+  {
+    // on Lighthouse Island, across the causeway: the old coastguard station on the east shore, its roof looking out
+    // over the landing strip, reached by a short lane off the end of the causeway (#232)
+    id: 'lighthouse_station', name: 'Old Coastguard Station', unitName: 'Unit', district: 'Lighthouse Island', zone: 'city', x: 640, z: -196, road: 'west',
+    roadNode: 'lighthouse_strip_junction', roadVia: [[634.5, -224], [634.5, -212]], units: 3, unitW: 14, unitD: 16, unitH: 6, yard: 22, gateU: 14,
+    color: 0xd9d4c4, roofColor: 0x6b6f72, accents: [0xc0392b, 0x2f5f8a, 0xd9b23c],
+    cover: [
+      ...car('car_a', -12, 8, true, 0x2f5f8a),
+      box('fuel_tank', 'container', -19, 3.5, 6, 2.4, 2.4, 0xd9d4c4),
+      box('crates', 'crate', 4, 3, 2.4, 1.6, 1.4, 0x8a6a4a),
+      box('dumpster', 'dumpster', -22, 19, 3.2, 1.6, 1.5, 0x3d6f8f),
+      ...barriers('barrier', 0, 2.5, 2),
+    ],
+    street: { id: 'lighthouse_station_lane', name: 'Coastguard Lane', x: 634.5, z: -211, width: 7, depth: 14, orientation: 'ns' },
+  },
 ];
 
 /** The first upgrade unit's bay number, after the eight starter garages */
 export const FIRST_UNIT_BAY = 9;
 
-function build(area: HideoutArea, firstBay: number) {
+/** A compound's frame and measurements, shared by the map data and its render dressing */
+export function hideoutAreaFrame(area: HideoutArea) {
   const [nx, nz] = NORMAL[area.road];
   const [rx, rz] = [-nz, nx];
   const at = (u: number, v: number) => ({ x: area.x + u * rx - v * nx, z: area.z + u * rz - v * nz });
   /** the compound's ground: the podium deck when it is raised */
   const G = area.level ?? 0;
+  const { units: n, unitW: W, unitD: D, yard: Y, gateU } = area;
+  /** the roof walk's surface: its slab sits 5 cm above the units' own roofs, so the two never fight */
+  const H = G + area.unitH + 0.05;
+  const rowW = n * W;
+  const u0 = -(rowW + 5) / 2;
+  const laneU = u0 + rowW;
+  return {
+    nx, nz, rx, rz, at, G, n, W, D, Y, gateU, H, rowW, u0, laneU,
+    stairU: laneU + 2.5,
+    hw: (rowW + 5) / 2 + 1.5,
+    back: Y + D,
+    gate: 8,
+    sideGate: { v0: Y - 5, v1: Y - 3.4 },
+    roofV: Y + 1.2,
+    /** a raised compound's car ramp runs from the kerb straight up to the gate */
+    RAMP: 16,
+    yaw: (dx: number, dz: number) => Math.atan2(dx, dz),
+  };
+}
+
+function build(area: HideoutArea, firstBay: number) {
+  const { nx, nz, rx, rz, at, G, n, W, D, Y, gateU, H, rowW, u0, laneU, stairU, hw, back, gate, sideGate, roofV, RAMP, yaw } = hideoutAreaFrame(area);
   const p3 = (u: number, v: number, y = G) => ({ ...at(u, v), y });
-  const yaw = (dx: number, dz: number) => Math.atan2(dx, dz);
   const inward = yaw(-nx, -nz);
   const outward = yaw(nx, nz);
   const prop = (b: LocalBox, baseY = G): PropDef => ({
@@ -164,18 +201,6 @@ function build(area: HideoutArea, firstBay: number) {
       depth: Math.abs(rz) * (u1 - u0) + Math.abs(nz) * (v1 - v0), topY, thickness, color };
   };
 
-  const { units: n, unitW: W, unitD: D, yard: Y, gateU } = area;
-  /** the roof walk's surface: its slab sits 5 cm above the units' own roofs, so the two never fight */
-  const H = G + area.unitH + 0.05;
-  const rowW = n * W;
-  const u0 = -(rowW + 5) / 2;
-  const laneU = u0 + rowW;
-  const stairU = laneU + 2.5;
-  const hw = (rowW + 5) / 2 + 1.5;
-  const back = Y + D;
-  const gate = 8;
-  const sideGate = { v0: Y - 5, v1: Y - 3.4 };
-
   const buildings: BuildingDef[] = Array.from({ length: n }, (_, i) => ({
     id: `${area.id}_unit_${i + 1}`, name: `${area.unitName} ${i + 1}`, district: area.district,
     ...at(u0 + W * (i + 0.5), Y + D / 2), baseY: G,
@@ -186,8 +211,6 @@ function build(area: HideoutArea, firstBay: number) {
       label: `${area.unitName.toUpperCase()} ${i + 1} — HIDEOUT` },
   }));
 
-  /** a raised compound's car ramp runs from the kerb straight up to the gate */
-  const RAMP = 16;
   const intoYard = [...area.roadVia.map(([x, z]) => ({ x, y: 0, z })),
     ...(G ? [p3(gateU, -RAMP - 2, 0), p3(gateU, -RAMP, 0), p3(gateU, 0), p3(gateU, 4)] : [p3(gateU, -4), p3(gateU, 4)])];
   /** the drive lane along the units' doors, kept clear of cover */
@@ -206,7 +229,6 @@ function build(area: HideoutArea, firstBay: number) {
       },
     };
   });
-  const roofV = Y + 1.2;
   const roofRoute = [...intoYard, p3(stairU, Y - 12), p3(stairU, Y - 9.6), p3(stairU, Y + 4.6, H), p3(stairU, Y + 7, H),
     p3(laneU - 2, Y + 7, H), p3(laneU - 2, roofV, H)];
   /** the jetty: a boardwalk along the units' backs, and a slip out over the water behind each unit */
@@ -261,7 +283,7 @@ function build(area: HideoutArea, firstBay: number) {
     ...[laneU - 2, u0 + 3].flatMap((u, i) => [-1, 1].map((side) =>
       prop(box(`sandbags_${i}_${side}`, 'partition', u + side * 1.6, roofV + 0.9, 0.7, 1.8, 0.95, 0xb8a47a), H))),
     // plant boxes behind the front parapet: cover along the roof walk
-    ...[0.5, 2.5].map((k) => prop(box(`roof_plant_${k}`, 'crate', u0 + W * k, Y + 3, 2.2, 1.4, 1.1, 0xa9aca6), H)),
+    ...[0.5, 2.5].map((k) => prop(box(`roof_plant_${k}`, 'planter', u0 + W * k, Y + 3, 2.2, 1.4, 1.1, 0x8f8c84), H)),
   ];
   const decks: DeckSlabDef[] = [
     deck('roof', `${area.name} roof`, u0, laneU, Y, back, H, 0.35, area.roofColor),
@@ -297,6 +319,8 @@ function build(area: HideoutArea, firstBay: number) {
     for (let i = 0; i <= cols; i++) {
       for (let j = 0; j <= rows; j++) pillars.push(post(`column_${i}_${j}`, -hw + 0.6 + (2 * hw - 1.2) * i / cols, 0.6 + (back - 1.2) * j / rows, G - 0.5));
     }
+    // a guard booth at the foot of the ramp, beside its boom: the only way in for cars is watched
+    props.push(prop(box('booth', 'crate', gateU - 6, -RAMP + 1.6, 2.2, 2.2, 2.7, 0xc9c6bd), 0));
     pillars.push(post('side_landing_post', -hw - 2.9, landing.v1 - 0.3, G - 0.25, 0.3));
     // residents' cars parked under the podium, between the columns
     props.push(...[-15.7, 5.2, 26].flatMap((u, i) => car(`under_car_${i}`, u, 6.5, false, [0x6b2f2f, 0x2f4a6b, 0x8a8478][i]).map((b) => prop(b, 0))));
