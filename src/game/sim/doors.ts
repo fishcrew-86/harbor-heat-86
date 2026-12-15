@@ -56,8 +56,10 @@ export interface DoorBody {
   pos: Vec3;
   /** Distance from `pos` that must be clear of the door */
   radius: number;
-  /** How it is moving, for anything that can push a swing door; items lying about have none */
+  /** How it is moving, for anything that can push a swing door. Without it a body only keeps an open one from closing. */
   vel?: { x: number; z: number };
+  /** The player's chase camera, which only swing doors wait for: the others are solid, and the camera stays clear of them */
+  camera?: boolean;
 }
 
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
@@ -72,8 +74,8 @@ export const SLIDE_PANEL_OFFSETS = [0.14, 0.32];
 /** A swing door's spring, pushed and let go: stiffness and damping. Let go, it swings a little past shut and settles. */
 const PUSH_SPRING = [180, 25];
 const RETURN_SPRING = [26, 5.4];
-/** How long it hangs open after the last push: long enough for the chase camera to follow the player through */
-const SWING_LINGER_SEC = 0.7;
+/** How long it hangs open after the last push */
+const SWING_LINGER_SEC = 0.4;
 
 /** Painted steel for the police and the prison, oak for City Hall */
 const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c };
@@ -171,7 +173,7 @@ function push({ def, open }: DoorState, b: DoorBody): number {
   const v = b.vel.x * def.nx + b.vel.z * def.nz;
   if (Math.abs(out) < reach) return Math.abs(v) > 0.3 ? Math.sign(v) : -Math.sign(out) || 1;
   // walking up to it: the faster they come, the sooner it gives way
-  return v * out < 0 && Math.abs(v) > 0.3 && Math.abs(out) < reach + 0.5 + Math.abs(v) * 0.25 ? Math.sign(v) : 0;
+  return v * out < 0 && Math.abs(v) > 0.3 && Math.abs(out) < reach + 0.4 + Math.abs(v) * 0.22 ? Math.sign(v) : 0;
 }
 
 function stepSwing(door: DoorState, bodies: readonly DoorBody[], dt: number): void {
@@ -202,7 +204,7 @@ export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[
     if (users.some((u) => sensed(def, u))) door.hold = Math.max(door.hold, LINGER_SEC);
     // never close on someone or something: reopen and wait for the way to clear
     if (door.hold === 0 && door.open > 0 && bodies.some((b) => {
-      if (!levelWith(def, b.pos)) return false;
+      if (b.camera || !levelWith(def, b.pos)) return false;
       const { out, along } = toDoor(def, b.pos);
       return Math.abs(out) < b.radius + 0.5 && Math.abs(along) < def.width / 2 + b.radius;
     })) door.hold = LINGER_SEC;

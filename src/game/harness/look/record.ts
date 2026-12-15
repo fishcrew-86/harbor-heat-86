@@ -513,8 +513,8 @@ async function shopdoors(d: Driver): Promise<string[]> {
         await d.hud(view === 'walking');
         await d.wait(1);
         d.rec(true);
-        await d.hold({ throttle: 1 }, 1.7);
-        await d.wait(1.8);
+        await d.hold({ throttle: 1 }, from > 0 ? 1.7 : 2.8); // on out into the street, taking the camera clear of the doors
+        await d.wait(1.6);
       }
     }
   }

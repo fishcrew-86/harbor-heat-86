@@ -153,6 +153,9 @@ export function repairCost(v: { health: number; maxHealth: number; disabled: boo
   return Math.max(REPAIR_MIN_COST, Math.min(REPAIR_FULL_COST, Math.round((REPAIR_FULL_COST * damage) / 10) * 10));
 }
 
+/** Metres the on-foot camera sits behind the player (cameraRig.ts FOOT_BOOM_BACK) */
+const CHASE_CAMERA_BACK = 4.4;
+
 export class GameSimulation {
   public readonly city: CityConfig;
   public readonly staticColliders: SolidBox[];
@@ -556,6 +559,14 @@ export class GameSimulation {
         vel: { x: Math.sin(p.yaw) * p.speed, z: Math.cos(p.yaw) * p.speed } })),
       ...this.items.filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed).map((i) => ({ pos: i.pos, radius: 0.5 })),
     ];
+    // out on the street an open swing door also waits for the chase camera: it must not close across it, or between it
+    // and the player (indoors the view is first person)
+    if (!local.vehicleId && !local.insideBuildingId) {
+      for (const k of [0.25, 0.5, 0.75, 1]) {
+        const back = CHASE_CAMERA_BACK * k;
+        bodies.push({ pos: { x: local.pos.x - Math.sin(local.yaw) * back, y: local.pos.y, z: local.pos.z - Math.cos(local.yaw) * back }, radius: 0.9, camera: true });
+      }
+    }
     if (!stepDoors(this.doors, users, bodies, dt)) return;
     this.doorColliders = buildDoorColliders(this.doors);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders];

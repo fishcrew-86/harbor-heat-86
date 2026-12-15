@@ -108,7 +108,7 @@ function swingFrame(def: DoorDef): THREE.BufferGeometry {
 
 /** One leaf, from its hinge at x = 0 towards -x: a metal surround, a kick plate (or a solid lower half) and a push bar each side */
 function swingLeaf(def: DoorDef): THREE.BufferGeometry {
-  const w = def.width / 2 - JAMB - 0.01;
+  const w = def.width / 2 - JAMB - 0.002;
   const c = def.solid ? def.accent : 0xa3abae;
   const post = def.solid ? 0.24 : 0.09;
   const sill = def.solid ? 1.3 : 0.32; // where the glass starts
@@ -136,9 +136,9 @@ function panes(...rects: [number, number, number, number][]): THREE.BufferGeomet
     };
     const w = x1 - x0;
     const lean = Math.min(w * 0.12, (y1 - y0) * 0.15);
-    const streak = [0.9, 0.96, 1, 0.3];
+    const streak = [0.9, 0.96, 1, 0.2];
     return [
-      pane(w, (x0 + x1) / 2, 0, 0, [0.5, 0.68, 0.76, 0.24]),
+      pane(w, (x0 + x1) / 2, 0, 0, [0.42, 0.64, 0.74, 0.17]),
       pane(w * 0.14, x0 + w * 0.34, lean, 0.004, streak), pane(w * 0.05, x0 + w * 0.5, lean, 0.004, streak),
     ];
   }));
@@ -158,10 +158,9 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
   const opened = lamp(0x4fc06a);
   const glass = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0x2c3a42), emissive: 0xffd9a0, roughness: 0.3 }), 'emissiveIntensity', 0, 0.9);
 
-  // clear glass; a shop's picks up a little of the light inside at night, so its doors still read from the street
-  const clear = () => new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.2, metalness: 0, emissive: 0xffbe73, emissiveIntensity: 0 });
-  const publicPane = clear();
-  const shopPane = glowsAtNight(clear(), 'emissiveIntensity', 0, 0.6);
+  const pane = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.2, metalness: 0 });
+  // a shop door's bright metal catches a little light at night, so it still reads from the street
+  const shopMetal = glowsAtNight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true, emissive: 0xc9d2d6 }), 'emissiveIntensity', 0, 0.12);
 
   const rigs = doors.map(({ def }) => {
     const g = new THREE.Group();
@@ -176,13 +175,13 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
     if (def.kind === 'swing') {
       const half = def.width / 2 - JAMB;
       const post = def.solid ? 0.24 : 0.09;
-      const pane = def.solid ? publicPane : shopPane;
-      mesh(swingFrame(def), steel);
+      const metal = def.solid ? steel : shopMetal;
+      mesh(swingFrame(def), metal);
       g.add(new THREE.Mesh(panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane));
       const leafGeo = swingLeaf(def);
       const leafGlass = panes([post - half + 0.01, -post, def.solid ? 1.3 : 0.32, LEAF_HEIGHT - post]);
       const panels = [1, -1].map((s) => {
-        const leaf = mesh(leafGeo, steel);
+        const leaf = mesh(leafGeo, metal);
         leaf.position.x = s * half;
         leaf.add(new THREE.Mesh(leafGlass, pane));
         return leaf;

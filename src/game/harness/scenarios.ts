@@ -1617,6 +1617,12 @@ const scenarios: Scenario[] = [
         expect(depth() <= -1.4, `${def.id} should let you through, got ${(-depth()).toFixed(1)} m past it`);
         expect(widest * from < -0.9, `${def.id} should swing away from the walker, swung ${widest.toFixed(2)} from side ${from}`);
         expect(atDoor * from < -0.5, `${def.id} should be well open before you reach it, ${atDoor.toFixed(2)}`);
+        // stopping just outside: it waits, open, for the camera behind the player, then shuts once they walk on
+        const passed = -2.6 * from;
+        me.pos = { x: def.x + def.nx * passed, y: def.baseY, z: def.z + def.nz * passed };
+        me.vel = { x: 0, y: 0, z: 0 };
+        h.wait(1.5);
+        if (from < 0) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
         stand(9); // out in the street: 9 m inside can be the far doorway
         h.wait(3.2);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
