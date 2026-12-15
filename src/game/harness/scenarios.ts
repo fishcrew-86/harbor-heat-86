@@ -1,5 +1,9 @@
 import type { Vec3 } from '../data/types';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
 import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
@@ -677,6 +681,143 @@ const scenarios: Scenario[] = [
       p.pitch = 0;
       for (let i = 0; i < 600 && crashes() === 1; i++) step({ flightPitch: -0.2 });
       expect(crashes() === 2 && p.grounded && !isNavigableWater(city, p.pos.x, p.pos.z), 'ditching in the sea should crash and recover on dry ground');
+    },
+  },
+  {
+    name: 'smuggling run (#256): take a run at a hangar office, load the crates into the plane, fly to the island drop, carry them onto the pad for Dirty Cash',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const site = city.sites.find(({ id }) => id === 'private_hangar_2')!;
+      const office = site.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      expect(agent.insideBuildingId === 'private_hangar_2', `the pilot should be inside the hangar (${agent.insideBuildingId})`);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun;
+      expect(run && run.crates === 2 && run.delivered === 0, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run!.dropSiteId)!.nodes.drop;
+      expect(sim.career.pinnedWaypoint?.label.startsWith('AIR DROP'), 'the drop should be pinned on the GPS');
+      const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+      expect(crates.length === 2, `two crates should be waiting in the hangar (${crates.length})`);
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      const rearOf = () => {
+        const back = VEHICLE_ARCHETYPES[plane.archetype].length * 0.5 + 1;
+        return { x: plane.pos.x - Math.sin(plane.yaw) * back, z: plane.pos.z - Math.cos(plane.yaw) * back };
+      };
+      // carry each crate over and load it into the plane's hold at its tail
+      for (const crate of crates) {
+        h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, plane.pos.y);
+        h.press('interact');
+        expect(crate.holderId === agent.id, 'the pilot should pick up a crate');
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, plane.pos.y, plane.yaw);
+        // the first press swings the hold open, the next one loads the crate (as with a van)
+        if (!plane.trunkOpen) h.press('interact');
+        h.press('interact');
+        expect(crate.inVehicleTrunkId === plane.id, `the crate should go into the plane's hold (${crate.inVehicleTrunkId})`);
+      }
+      // the flight itself is covered by the bush plane scenario: set the loaded plane down on the drop's island
+      const near = { x: drop.x - 12, z: drop.z };
+      plane.pos = { x: near.x, y: 0, z: near.z };
+      plane.yaw = 0;
+      plane.speed = 0;
+      plane.grounded = true;
+      // unload each crate at the tail and carry it onto the pad
+      const before = sim.career.dirtyCash;
+      for (let i = 0; i < 2; i++) {
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, 0, plane.yaw);
+        h.press('interact');
+        const held = sim.items.find((it) => it.kind === 'smuggle_crate' && it.holderId === agent.id && !it.consumed);
+        expect(held, `the pilot should unload crate ${i + 1} from the hold`);
+        h.cheatTeleport(drop.x, drop.z, drop.baseY);
+        h.wait(0.1);
+      }
+      expect(sim.career.dirtyCash === before + 2 * 6000, `two delivered crates should pay $12,000 Dirty (got ${sim.career.dirtyCash - before})`);
+      expect(!sim.career.activeSmuggleRun && !sim.career.pinnedWaypoint, 'the run should be complete and the pin cleared');
+      // the next run goes to a different island
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const next = (): { dropSiteId: string } | null | undefined => sim.career.activeSmuggleRun;
+      expect(next()?.dropSiteId !== undefined && next()?.dropSiteId !== run!.dropSiteId, 'the next run should go to another island');
+    },
+  },
+  {
+    name: 'smuggling run (#256): crates lost to a reload or a bust are restocked at the office, delivered ones never pay twice, and the run can still be finished',
+    run: (h) => {
+      // a reload reads the save, so give the headless run somewhere to keep it
+      const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+      const store = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
+      });
+      try {
+        const sim = h.sim;
+        const agent = sim.getLocalAgent();
+        if (agent.vehicleId) h.press('enter_exit');
+        const office = sim.city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+        const atOffice = () => {
+          h.cheatTeleport(office.x, office.z, office.baseY);
+          h.wait(0.2);
+          h.press('interact');
+        };
+        const live = () => sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+        // a reload respawns the player (in a car) and drops everything not in the save
+        const reload = () => {
+          sim.resetWorld();
+          if (sim.getLocalAgent().vehicleId) h.press('enter_exit');
+        };
+        const run = () => sim.career.activeSmuggleRun;
+        const pickUp = () => {
+          const crate = live().find((it) => !it.holderId && !it.inVehicleTrunkId)!;
+          h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, crate.pos.y);
+          h.press('interact');
+          expect(crate.holderId === sim.getLocalAgent().id, 'the pilot should pick up a crate');
+          return crate;
+        };
+        const deliver = () => {
+          const drop = sim.city.sites.find(({ id }) => id === run()!.dropSiteId)!.nodes.drop;
+          h.cheatTeleport(drop.x, drop.z, drop.baseY);
+          h.wait(0.1);
+        };
+        atOffice();
+        expect(run()?.delivered === 0 && live().length === 2, 'the office should hand out a run with two crates');
+        const start = sim.career.dirtyCash;
+        // reload at 0/2: the run is saved but the crates are not; the office puts both back
+        reload();
+        expect(run()?.delivered === 0 && live().length === 0, `after a reload the run should still be on with no crates (${live().length})`);
+        atOffice();
+        expect(live().length === 2, `the office should restock both crates (${live().length})`);
+        // deliver one, then reload at 1/2: only the undelivered crate comes back
+        pickUp();
+        deliver();
+        expect(run()?.delivered === 1 && sim.career.dirtyCash === start + 6000, 'one crate should be delivered and paid');
+        reload();
+        atOffice();
+        expect(live().length === 1 && run()?.delivered === 1, `after a reload at 1/2 only one crate should be restocked (${live().length})`);
+        expect(sim.career.dirtyCash === start + 6000, 'a reload and a restock should not pay the delivered crate again');
+        // busted holding it: the crate is seized, and the office replaces it
+        const seized = pickUp();
+        (sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(sim.getLocalAgent());
+        expect(seized.consumed && live().length === 0, 'a bust should seize the crate');
+        atOffice();
+        expect(live().length === 1, `the office should replace the seized crate (${live().length})`);
+        // finish the run: a pin the player set since is left alone
+        sim.career.pinnedWaypoint = { label: 'MY PIN', x: 0, z: 0 };
+        pickUp();
+        const beforeLast = sim.career.dirtyCash;
+        deliver();
+        expect(!run() && sim.career.dirtyCash === beforeLast + 6000, `the last crate should pay $6,000 and finish the run (got ${sim.career.dirtyCash - beforeLast})`);
+        expect(sim.career.pinnedWaypoint?.label === 'MY PIN', 'finishing the run should not clear a pin the player set');
+      } finally {
+        if (real) Object.defineProperty(globalThis, 'localStorage', real);
+        else delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
     },
   },
   {
@@ -3193,7 +3334,7 @@ const scenarios: Scenario[] = [
       const city = h.sim.city;
       const { crosswalks, sidewalkRuns, keep, props } = streetLayout(city);
       expect(crosswalks.length > 0, 'Harbor City needs crossings');
-      expect(JSON.stringify(crosswalks) === JSON.stringify(streetLayout({ ...city }).crosswalks),
+      expect(JSON.stringify(crosswalks) === JSON.stringify(streetLayout({ ...city, buildings: [...city.buildings] }).crosswalks),
         'rebuilding the same city should produce the same crossings');
       const ends = sidewalkRuns.flatMap(({ road, side, a, b }) => {
         const ns = road.orientation === 'ns';
@@ -3235,7 +3376,8 @@ const scenarios: Scenario[] = [
       const props = streetLayout(city).props;
       expect(props.length > 100, `expected a dressed town, got ${props.length} props`);
       // a fresh copy of the city lays out the same props (same ids, same spots) for every player
-      const again = streetLayout({ ...city });
+      // (the layout cache is keyed on the buildings array, so that has to be a copy too)
+      const again = streetLayout({ ...city, buildings: [...city.buildings] });
       expect(again.props.length === props.length && again.props.every((p, i) => p.id === props[i].id && p.x === props[i].x && p.z === props[i].z), 'the street layout should be identical on every build');
       for (const p of props) {
         const asset = PROP_ASSETS[p.asset];
@@ -3732,25 +3874,143 @@ function checkImpound(h: AgentHarness): void {
   expect(car.impounded && van.impounded && gap(car, van) > 5, `two impounded cars should not share a bay: ${gap(car, van).toFixed(1)} m apart`);
 }
 
-const filter = process.argv.slice(2).join(' ').toLowerCase();
-let failed = 0;
-for (const sc of scenarios.filter((s) => !filter || s.name.toLowerCase().includes(filter))) {
+interface ScenarioResult {
+  ok: boolean;
+  output: string;
+  ms: number;
+}
+
+function runSingleScenario(sc: Scenario): ScenarioResult {
   const roomId = `scenario-${sc.name.length}`;
   const sim = sc.city ? new GameSimulation(roomId, undefined, sc.city()) : undefined;
   const h = new AgentHarness({ seed: sc.seed ?? 1337, roomId, sim });
   const t0 = Date.now();
   try {
     sc.run(h);
-    console.log(`PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${Date.now() - t0}ms)`);
+    const ms = Date.now() - t0;
+    return { ok: true, output: `PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${ms}ms)`, ms };
   } catch (err) {
-    failed++;
+    const ms = Date.now() - t0;
     const o = h.observe();
-    console.log(`FAIL  ${sc.name}\n      ${err instanceof Error ? err.message : String(err)}`);
-    console.log(`      at ${JSON.stringify(o.player.pos)} ${o.player.mode} inside=${o.player.inside} heat=${o.heat}`);
-    console.log(`      recent events: ${h.sim.sandbox.eventLog.slice(0, 4).map((e) => e.text).join(' | ')}`);
+    const lines = [
+      `FAIL  ${sc.name}`,
+      `      ${err instanceof Error ? err.message : String(err)}`,
+      `      at ${JSON.stringify(o.player.pos)} ${o.player.mode} inside=${o.player.inside} heat=${o.heat}`,
+      `      recent events: ${h.sim.sandbox.eventLog.slice(0, 4).map((e) => e.text).join(' | ')}`,
+    ];
+    return { ok: false, output: lines.join('\n'), ms };
   } finally {
     h.dispose();
   }
 }
-console.log(failed ? `\n${failed} scenario(s) failed.` : '\nAll scenarios passed.');
-process.exit(failed ? 1 : 0);
+
+const TIMINGS_FILE = path.join(os.tmpdir(), 'harbor-heat-scenario-timings.json');
+const HEAVY_HINTS = ['racks: one printer', 'racks:', 'hideout', 'starter garages', 'prop physics', 'prison', 'shakedown', 'big score', 'freight', 'night-cab', 'plane', 'npc'];
+
+function estimateWeight(name: string, cached: Record<string, number>): number {
+  if (typeof cached[name] === 'number') return cached[name];
+  const lower = name.toLowerCase();
+  const idx = HEAVY_HINTS.findIndex((h) => lower.includes(h));
+  return idx >= 0 ? 50000 - idx * 2000 : 100;
+}
+
+if (!isMainThread && parentPort) {
+  parentPort.on('message', (msg: { type: string; index?: number }) => {
+    if (msg.type === 'run' && typeof msg.index === 'number') {
+      const res = runSingleScenario(scenarios[msg.index]);
+      parentPort!.postMessage({ type: 'done', index: msg.index, ...res });
+    } else if (msg.type === 'exit') {
+      process.exit(0);
+    }
+  });
+} else {
+  const rawArgs = process.argv.slice(2);
+  const serial = rawArgs.includes('--serial');
+  const filter = rawArgs.filter((a) => a !== '--serial').join(' ').toLowerCase();
+  const selected = scenarios
+    .map((sc, index) => ({ sc, index }))
+    .filter(({ sc }) => !filter || sc.name.toLowerCase().includes(filter));
+
+  if (serial || selected.length <= 2) {
+    let failed = 0;
+    for (const { sc } of selected) {
+      const res = runSingleScenario(sc);
+      console.log(res.output);
+      if (!res.ok) failed++;
+    }
+    console.log(failed ? `\n${failed} scenario(s) failed.` : '\nAll scenarios passed.');
+    process.exit(failed ? 1 : 0);
+  } else {
+    let cachedTimings: Record<string, number> = {};
+    try {
+      if (existsSync(TIMINGS_FILE)) cachedTimings = JSON.parse(readFileSync(TIMINGS_FILE, 'utf8'));
+    } catch {
+      cachedTimings = {};
+    }
+
+    // LPT (Longest-Processing-Time-first) so heavy sim scenarios start immediately on separate workers
+    const queue = [...selected].sort((a, b) => estimateWeight(b.sc.name, cachedTimings) - estimateWeight(a.sc.name, cachedTimings));
+    const maxWorkers = Number(process.env.SCENARIO_WORKERS) || Math.max(2, (os.availableParallelism?.() ?? os.cpus().length) - 1);
+    const workerCount = Math.min(queue.length, Math.max(1, Math.min(maxWorkers, 12)));
+    const entryFile = fileURLToPath(import.meta.url);
+
+    process.exitCode = 1; // only finish() may report success
+    const tAll = Date.now();
+    let failed = 0;
+    let remaining = queue.length;
+    let nextPos = 0;
+    const newTimings: Record<string, number> = { ...cachedTimings };
+
+    const finish = () => {
+      try {
+        writeFileSync(TIMINGS_FILE, JSON.stringify(newTimings));
+      } catch {
+        /* non-fatal */
+      }
+      console.log(failed ? `\n${failed} scenario(s) failed (${((Date.now() - tAll) / 1000).toFixed(1)}s).` : `\nAll ${selected.length} scenarios passed (${((Date.now() - tAll) / 1000).toFixed(1)}s, ${workerCount} workers).`);
+      process.exit(failed ? 1 : 0);
+    };
+
+    const workers: Worker[] = [];
+    const startWorker = () => {
+      const w = new Worker(entryFile);
+      workers.push(w);
+      let current: string | null = null; // the scenario this worker is running
+      const dispatchNext = () => {
+        if (nextPos < queue.length) {
+          const next = queue[nextPos++];
+          current = next.sc.name;
+          w.postMessage({ type: 'run', index: next.index });
+        } else {
+          w.postMessage({ type: 'exit' });
+        }
+      };
+      w.on('message', (msg: { type: string; index: number; ok: boolean; output: string; ms: number }) => {
+        if (msg.type !== 'done') return;
+        current = null;
+        console.log(msg.output);
+        if (!msg.ok) failed++;
+        newTimings[scenarios[msg.index].name] = msg.ms;
+        remaining--;
+        if (remaining === 0) {
+          for (const wk of workers) wk.terminate();
+          finish();
+        } else {
+          dispatchNext();
+        }
+      });
+      w.on('error', (err) => console.error(`Worker error: ${err.message}`));
+      // 'exit' also follows every 'error': fail the scenario the worker died on and let a new worker take the rest
+      w.on('exit', () => {
+        if (current === null) return;
+        console.log(`FAIL  ${current}\n      its worker crashed`);
+        failed++;
+        remaining--;
+        if (remaining === 0) finish();
+        else if (nextPos < queue.length) startWorker();
+      });
+      dispatchNext();
+    };
+    for (let i = 0; i < workerCount; i++) startWorker();
+  }
+}

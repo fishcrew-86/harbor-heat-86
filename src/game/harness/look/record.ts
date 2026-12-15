@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, readdirSync, renameSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -41,10 +41,11 @@ async function launch(headed: boolean): Promise<Browser> {
   const lean = LITE
     ? ['--renderer-process-limit=1', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-gpu-shader-disk-cache', '--disable-dev-shm-usage']
     : [];
+  const angleBackend = process.platform === 'darwin' ? 'metal' : process.platform === 'win32' ? 'd3d11' : 'default';
   const opts = GPU
-    ? { headless: false, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu-rasterization', `--window-size=${W},${H + 120}`, ...lean] }
+    ? { headless: !headed, args: [`--use-angle=${angleBackend}`, '--ignore-gpu-blocklist', '--enable-gpu', '--enable-gpu-rasterization', `--window-size=${W},${H + 120}`, ...lean] }
     : { headless: !headed, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', ...lean] };
-  for (const channel of (GPU ? ['msedge', 'chrome', undefined] : [undefined, 'msedge', 'chrome']) as (string | undefined)[]) {
+  for (const channel of (GPU ? [undefined, 'msedge', 'chrome'] : [undefined, 'msedge', 'chrome']) as (string | undefined)[]) {
     try {
       return await chromium.launch(channel ? { ...opts, channel } : opts);
     } catch {
@@ -54,12 +55,18 @@ async function launch(headed: boolean): Promise<Browser> {
   throw new Error('No browser could be launched. Run "npx playwright install chromium".');
 }
 
+interface VideoPipe {
+  proc: ChildProcess;
+  file: string;
+  done: Promise<void>;
+}
+
 class Driver {
   private stillN = 0;
-  private frameN = 0;
+  public frameN = 0;
   /** In --clip mode frames are only captured while this is on (loops switch it with rec()). */
   private capture = !CLIP;
-  constructor(private page: Page, private stillsDir: string | null = null, private framesDir: string | null = null) {}
+  constructor(private page: Page, private stillsDir: string | null = null, private videoPipe: VideoPipe | null = null) {}
 
   /** Start/stop capturing frames (only matters with --clip; otherwise every frame is captured). */
   rec(on: boolean): void {
@@ -68,16 +75,25 @@ class Driver {
 
   /** Sim seconds per step: 1/60 while capturing 60 fps frames, coarse while fast-forwarding. */
   get slice(): number {
-    return this.framesDir && !this.capture ? 0.25 : SLICE_SEC;
+    return this.videoPipe && !this.capture ? 0.25 : SLICE_SEC;
   }
 
-  /** Wait for the browser to render the current sim state; in --fps60 mode also save it as the next video frame. */
+  /**
+   * Show the current sim state. --fps60 draws it at once and pipes it into ffmpeg; otherwise wait two display
+   * frames, because Playwright records the screen in real time and needs that pacing.
+   */
   async frame(): Promise<void> {
-    if (this.framesDir && !this.capture) return; // fast-forwarding between clips: nothing to draw or save
-    await this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
-    if (!this.framesDir) return;
-    const f = path.join(this.framesDir, `f${String(this.frameN++).padStart(6, '0')}.${LITE ? 'jpg' : 'png'}`);
-    await this.page.screenshot(LITE ? { path: f, type: 'jpeg', quality: 88 } : { path: f });
+    if (this.videoPipe && !this.capture) return; // fast-forwarding between clips: nothing to draw or save
+    if (!this.videoPipe) {
+      await this.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
+      return;
+    }
+    await this.page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.renderNow());
+    const buf = await this.page.screenshot(LITE ? { type: 'jpeg', quality: 90 } : undefined);
+    this.frameN++;
+    if (!this.videoPipe.proc.stdin!.write(buf)) {
+      await new Promise<void>((r) => this.videoPipe!.proc.stdin!.once('drain', r));
+    }
   }
 
   /** Save the current rendered frame as a PNG (only with --stills=<dir>). */
@@ -533,18 +549,30 @@ async function main(): Promise<void> {
   const stillsArg = argv.find((a) => a.startsWith('--stills='));
   const stillsDir = stillsArg ? path.resolve(stillsArg.slice('--stills='.length)) : null;
   const fps60 = argv.includes('--fps60');
-  GPU = argv.includes('--gpu');
+  const defaultGpu = !process.env.CI && (process.platform === 'win32' || process.platform === 'darwin');
+  GPU = argv.includes('--swiftshader') ? false : argv.includes('--gpu') || defaultGpu;
   CLIP = fps60 && argv.includes('--clip');
   LITE = argv.includes('--lite') || (fps60 && !argv.includes('--full'));
   if (LITE) {
     W = 960;
     H = 540;
   }
-  const framesDir = fps60 ? path.join(os.tmpdir(), `hh-frames-${name}-${process.pid}`) : null;
-  if (framesDir) {
+  let videoPipe: VideoPipe | null = null;
+  if (fps60) {
     SLICE_SEC = 1 / 60;
-    rmSync(framesDir, { recursive: true, force: true });
-    mkdirSync(framesDir, { recursive: true });
+    const reviewDir = path.resolve('agent-captures', 'review-videos');
+    mkdirSync(reviewDir, { recursive: true });
+    const file = path.join(reviewDir, `${name}-60fps.webm`);
+    const proc = spawn(
+      findFfmpeg(),
+      ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-vcodec', LITE ? 'mjpeg' : 'png', '-framerate', '60', '-i', '-', '-c:v', 'libvpx-vp9', '-b:v', '4M', '-deadline', 'realtime', '-cpu-used', '6', '-pix_fmt', 'yuv420p', file],
+      { stdio: ['pipe', 'ignore', 'inherit'] }
+    );
+    const done = new Promise<void>((resolve, reject) => {
+      proc.on('error', reject);
+      proc.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited with code ${code}`))));
+    });
+    videoPipe = { proc, file, done };
   }
   if (stillsDir) mkdirSync(stillsDir, { recursive: true });
   const loop = LOOPS[name];
@@ -566,21 +594,17 @@ async function main(): Promise<void> {
     await page.goto(`${base}/?paused=1&room=rec-${Date.now()}${hourArg ? `&hour=${Number(hourArg.slice('--hour='.length))}` : ''}`, { timeout: 120_000 });
     await page.waitForFunction(() => Boolean(window.__HARBOR_HEAT_DEBUG__), null, { timeout: 60_000 });
     await page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.renderNow());
-    const d = new Driver(page, stillsDir, framesDir);
+    const d = new Driver(page, stillsDir, videoPipe);
     await d.caption(`AI agent plays: ${name}`);
     await d.wait(1.5);
     const log = await loop(d);
     const video = page.video();
     await ctx.close();
     console.log(log.join('\n'));
-    if (framesDir) {
-      const reviewDir = path.resolve('agent-captures', 'review-videos');
-      mkdirSync(reviewDir, { recursive: true });
-      const file = path.join(reviewDir, `${name}-60fps.webm`);
-      const n = readdirSync(framesDir).length;
-      execFileSync(findFfmpeg(), ['-y', '-loglevel', 'error', '-framerate', '60', '-i', path.join(framesDir, LITE ? 'f%06d.jpg' : 'f%06d.png'), '-c:v', 'libvpx-vp9', '-b:v', '4M', '-deadline', 'realtime', '-cpu-used', '6', '-pix_fmt', 'yuv420p', file]);
-      rmSync(framesDir, { recursive: true, force: true });
-      console.log(`video (60 fps, ${n} frames, ${(n / 60).toFixed(1)} s): ${file}`);
+    if (videoPipe) {
+      videoPipe.proc.stdin!.end();
+      await videoPipe.done;
+      console.log(`video (60 fps, ${d.frameN} frames, ${(d.frameN / 60).toFixed(1)} s): ${videoPipe.file}`);
     } else {
       const file = path.join(outDir, `${name}.webm`);
       if (video) renameSync(await video.path(), file);

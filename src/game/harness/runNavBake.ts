@@ -1,18 +1,39 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { HARBOR_CITY as city } from '../data/harborCity';
 import { pedestrianCrossings } from '../data/streetLayout';
 import { cell, centre, step } from '../sim/pedestrianNav';
-import { bakeNav, navFile } from './bakeNav';
+import { bakeNav, navFile, navHash } from './bakeNav';
 import { navCoverage } from './navCoverage';
+
+// public/pedestrians.json is generated, not committed (#278):
+//   (no flag)   bake, validate and draw agent-captures/nav.svg
+//   --check     bake and validate (verify:spatial)
+//   --if-stale  do nothing when the file matches the current map and bake code (dev, build, look, scenarios)
+const ifStale = process.argv.includes('--if-stale');
+const saved = (() => {
+  try {
+    return readFileSync(navFile, 'utf8');
+  } catch {
+    return '';
+  }
+})();
+if (ifStale && saved) {
+  try {
+    if (JSON.parse(saved).hash === navHash(city)) process.exit(0);
+  } catch {
+    /* damaged file: bake it again */
+  }
+}
 
 const data = bakeNav(city);
 const bytes = JSON.stringify(data);
-if (process.argv.includes('--check')) {
-  if (!existsSync(navFile) || readFileSync(navFile, 'utf8') !== bytes)
-    throw new Error('Missing or stale pedestrian grid. Run npm run bake:nav and commit public/pedestrians.json.');
-} else {
+if (saved !== bytes) {
+  // Write beside it and rename, so a build or test running at the same time never reads half a file
   mkdirSync(new URL('.', navFile), { recursive: true });
-  writeFileSync(navFile, bytes);
+  const temp = `${fileURLToPath(navFile)}.${process.pid}.tmp`;
+  writeFileSync(temp, bytes);
+  renameSync(temp, navFile);
 }
 const sizes = new Map<number, number>();
 const regions = new Map<number, number>();
@@ -37,7 +58,8 @@ if (broken.length) {
   console.error('Unreachable crosswalk landings:', broken.map((c) => [c.roadId, c.from, c.to]));
   process.exitCode = 1;
 }
-if (!process.argv.includes('--check')) {
+if (ifStale) process.exitCode = 0; // problems are printed above; verify:spatial is what fails on them
+else if (!process.argv.includes('--check')) {
   const { worldHalfX: x, worldHalfZ: z } = city;
   const svg = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-x} ${-z} ${2*x} ${2*z}" width="${4*x}" style="background:#102435">`];
   svg.push(`<g font-family="sans-serif" fill="white" transform="translate(${20-x} ${26-z})">
