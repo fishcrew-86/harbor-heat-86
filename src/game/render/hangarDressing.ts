@@ -90,9 +90,12 @@ export function dressHangars(city: CityConfig): THREE.Group {
     }
     // a floodlight over the door, lighting the apron in front of it
     add(new THREE.BoxGeometry(0.5, 0.3, 1.4), lampGlass, front + 0.4, b.baseY + dh + 0.5, b.z, false);
-    const flood = new THREE.PointLight(0xfff1dc, 40, 15, 1.4); // so the shut doors read at night (#273); above the ceiling, which it would light through the wall
-    flood.position.set(front + 6, b.baseY + b.height + 0.3, b.z);
-    root.add(flood);
+    // its light, so the shut doors read at night (#273): shining down, so it misses the sign over the door, and from
+    // above the ceiling, which it would otherwise light through the wall
+    const flood = new THREE.SpotLight(0xfff1dc, 70, 24, 1.28, 0.25, 1.4);
+    flood.position.set(front + 10, b.baseY + b.height + 0.3, b.z);
+    flood.target.position.set(front + 10, b.baseY, b.z);
+    root.add(flood, flood.target);
     flat(16, 16, poolMat, front + 6, b.baseY + 0.06, b.z);
     // the workshop wall: a pegboard of tools over the workbench, and an engine on a stand beside it
     const north = b.z - b.depth / 2 + 0.3;

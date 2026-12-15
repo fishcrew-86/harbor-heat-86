@@ -18,12 +18,20 @@ const EARSHOT = 45;
 function box(color: number, w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
   const geo = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
   const c = new THREE.Color(eraGrade(color));
-  // edges a few centimetres deep are drawn dark: lit, they break up into bright specks at a distance
+  // edges a few centimetres deep are drawn dark, not lit
   const { normal } = geo.attributes;
   geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: normal.count }, (_, i) => {
     const k = Math.abs(normal.getZ(i)) > 0.5 ? 1 : 0.05;
     return [c.r * k, c.g * k, c.b * k];
   }).flat(), 3));
+  return geo;
+}
+
+/** A box with only its front and back drawn, for trim standing a few centimetres proud: from a distance edges that
+ *  thin break up into dashes and glints. Keeps a box's index count, so draw ranges still count in boxes. */
+function trim(...args: Parameters<typeof box>): THREE.BufferGeometry {
+  const geo = box(...args);
+  for (let i = 0; i < 24; i++) geo.index!.setX(i, 0); // BoxGeometry lists its four side faces first
   return geo;
 }
 
@@ -37,7 +45,7 @@ function curtain(def: DoorDef): THREE.BufferGeometry {
     ...Array.from({ length: n }, (_, i) => [
       // two painted slats in the unit's colour, and a dark rib along every joint (slats touch, so no light shows through)
       box(i === 3 || i === 4 ? def.accent : i % 2 ? 0xd9d8cf : 0xcccbc2, w, SLAT, 0.07, 0, 0.12 + (i + 0.5) * SLAT, 0),
-      box(0x6d7474, w, 0.05, 0.1, 0, 0.12 + (i + 1) * SLAT, 0),
+      trim(0x6d7474, w, 0.05, 0.1, 0, 0.12 + (i + 1) * SLAT, 0),
     ]).flat(),
   ]);
 }
@@ -49,11 +57,11 @@ function hangarPanel(def: DoorDef): THREE.BufferGeometry {
   const ribs = Math.round(w / 0.4);
   return mergeGeometries([
     box(0x9aa1a4, w, h - 0.1, 0.08, 0, h / 2 + 0.05, 0),
-    ...Array.from({ length: ribs }, (_, i) => box(0x838b8f, 0.12, h - 0.5, 0.14, (i + 0.5) * (w / ribs) - w / 2, h / 2 + 0.05, 0)),
-    ...[0.2, h * 0.5, h - 0.12].map((y) => box(0x5b6468, w, 0.22, 0.16, 0, y, 0)),
+    ...Array.from({ length: ribs }, (_, i) => trim(0x838b8f, 0.12, h - 0.5, 0.14, (i + 0.5) * (w / ribs) - w / 2, h / 2 + 0.05, 0)),
+    ...[0.2, h * 0.5, h - 0.12].map((y) => trim(0x5b6468, w, 0.22, 0.16, 0, y, 0)),
     ...[-1, 1].map((s) => box(0x5b6468, 0.14, h - 0.1, 0.16, s * (w / 2 - 0.07), h / 2 + 0.05, 0)),
-    box(def.accent, w - 0.28, 0.4, 0.155, 0, h * 0.5 + 0.35, 0),
-    ...[-1, 0, 1].map((s) => box(0x2c3a42, w * 0.24, 0.6, 0.165, s * w * 0.3, h * 0.78, 0)),
+    trim(def.accent, w - 0.28, 0.4, 0.155, 0, h * 0.5 + 0.35, 0),
+    ...[-1, 0, 1].map((s) => trim(0x2c3a42, w * 0.24, 0.6, 0.165, s * w * 0.3, h * 0.78, 0)),
   ]);
 }
 

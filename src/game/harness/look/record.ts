@@ -457,8 +457,9 @@ async function doors(d: Driver): Promise<string[]> {
     const side = door.kind === 'slide' ? 1 : -1;
     for (const view of ['chase', 'front', 'inside'] as const) {
       d.rec(false);
-      // wait far off until the door has shut again
-      await d.placeCar(0, 0, 60, 0);
+      // wait out of reach until the door has shut again, but near enough to keep the sun's shadows on the building
+      const [wx, wy, wz] = at(45, 0, door.baseY);
+      await d.placeCar(wx, wy, wz, 0);
       await d.wait(14);
       const [x, y, z] = at(back, 0, door.baseY);
       await d.freeCam(view === 'chase' ? null : view === 'front'
