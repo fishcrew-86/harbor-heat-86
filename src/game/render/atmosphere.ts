@@ -179,6 +179,21 @@ export function neonMaterial(color: number, intensity = 2.4): THREE.MeshStandard
 }
 
 const signCache = new Map<string, THREE.CanvasTexture>();
+const signFont = (px: number) => `bold ${px}px Impact, "Arial Black", sans-serif`;
+/** The whole name on one line or two, whichever lets the letters be bigger on the 512x128 board. */
+function fitSignLabel(g: CanvasRenderingContext2D, label: string): { lines: string[]; px: number } {
+  const words = label.split(/\s+/);
+  const layouts = [[label], ...words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')])];
+  g.font = signFont(64);
+  let best = { lines: [label], px: 0 };
+  for (const lines of layouts) {
+    const widest = Math.max(...lines.map((l) => g.measureText(l).width));
+    const px = Math.floor(Math.min(lines.length === 1 ? 64 : 46, (64 * 464) / widest));
+    if (px > best.px) best = { lines, px };
+  }
+  return best;
+}
+
 /** Glowing neon text sign texture (black bg; use as emissiveMap). */
 export function createNeonSignTexture(text: string, colorHex: number): THREE.CanvasTexture {
   const key = `${text}|${colorHex}`;
@@ -191,24 +206,25 @@ export function createNeonSignTexture(text: string, colorHex: number): THREE.Can
   g.fillStyle = '#000';
   g.fillRect(0, 0, 512, 128);
   const col = '#' + colorHex.toString(16).padStart(6, '0');
-  g.font = 'bold 64px Impact, "Arial Black", sans-serif';
+  const { lines, px } = fitSignLabel(g, text.toUpperCase());
+  g.font = signFont(px);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  let label = text.toUpperCase();
-  while (g.measureText(label).width > 470 && label.length > 4) label = label.slice(0, -1);
+  const drawLabel = () => lines.forEach((l, i) => g.fillText(l, 256, 67 + (i - (lines.length - 1) / 2) * (px + 4)));
   g.strokeStyle = col;
   g.lineWidth = 4;
   g.strokeRect(8, 8, 496, 112);
   g.shadowColor = col;
-  g.shadowBlur = 18;
+  g.shadowBlur = 8;
   g.fillStyle = col;
-  g.fillText(label, 256, 68);
+  drawLabel();
   g.shadowBlur = 0;
   g.fillStyle = '#ffffff';
-  g.globalAlpha = 0.55;
-  g.fillText(label, 256, 68);
+  g.globalAlpha = 0.35;
+  drawLabel();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8; // signs are mostly read at an angle from the street
   signCache.set(key, t);
   return t;
 }
@@ -216,12 +232,14 @@ export function createNeonSignTexture(text: string, colorHex: number): THREE.Can
 export function createNeonSign(text: string, colorHex: number, width: number): THREE.Mesh {
   const tex = createNeonSignTexture(text, colorHex);
   const mat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, emissive: 0xffffff, emissiveMap: tex });
-  glowsAtNight(mat, 'emissiveIntensity', 0.55, 2.2);
+  // Bright enough to read as lit, but near the night bloom threshold: any hotter and the letters smear into a white blob.
+  glowsAtNight(mat, 'emissiveIntensity', 0.6, 1.45);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), mat);
   const haloMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: new THREE.Color(colorHex).multiplyScalar(0.9), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  glowsAtNight(haloMat, 'opacity', 0, 0.3);
+  glowsAtNight(haloMat, 'opacity', 0, 0.5);
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(width * 2.1, width * 0.95), haloMat);
-  halo.position.z = 0.06;
+  // Behind the board, so the glow spills onto the wall around it and the board stays dark behind the letters.
+  halo.position.z = -0.06;
   halo.renderOrder = 3;
   sign.add(halo);
   return sign;
