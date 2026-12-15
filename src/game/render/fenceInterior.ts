@@ -323,7 +323,7 @@ export function dressFenceShop(group: THREE.Group): void {
     part(darkWood, 0.07, 1.9, 0.14, 0);
   }
   // the shopfront: a faded sign, a striped awning, sets in the windows
-  for (const z of [-2.05, 2.05]) box(dark, 0.95, 3, 0.1, -8.6, 1.5, z);
+  for (const z of [-2.02, 2.02]) box(dark, 0.95, 3, 0.1, -8.6, 1.5, z); // proud of the wall's cut end, so the two never fight
   sign("AL'S TV & RADIO REPAIR", 'SETS MENDED  ·  SINCE 1961', 8, 1.05, -9.28, 4.35, 0, -Math.PI / 2, DULL, steel);
   for (let i = 0; i < 17; i++) box(i % 2 ? paper : dado, 1.3, 0.05, 0.98, -9.7, 3.42, -7.84 + i * 0.98).rotation.z = 0.22;
   for (const s of [-1, 1]) {
