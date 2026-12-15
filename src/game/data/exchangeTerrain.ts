@@ -138,6 +138,7 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       id: 'container_port', name: 'CONTAINER PORT', zone: 'city', minX: 204, maxX: 394, minZ: 12, maxZ: 72, color: '#c18d38',
     }, ...ISLANDS.map((island) => ({
       id: island.id,
+      isolatedIsland: island.id !== 'lighthouse',
       name: island.name,
       zone: 'city' as const,
       minX: island.x - island.halfX,

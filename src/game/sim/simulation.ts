@@ -20,6 +20,7 @@ import type {
   VehicleArchetypeId,
   VehicleState,
 } from '../data/types';
+import { type Pedestrian, type PedestrianPopulation } from './pedestrians';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   advanceWorkDay,
@@ -94,6 +95,7 @@ import {
 } from './vehiclePhysics';
 
 export interface SimSnapshot {
+  pedestrians: readonly Pedestrian[];
   vehicles: VehicleState[];
   agents: AgentState[];
   items: ItemEntity[];
@@ -156,6 +158,7 @@ export class GameSimulation {
 
   public vehicles: VehicleState[] = [];
   public agents: AgentState[] = [];
+  public population?: PedestrianPopulation;
   public items: ItemEntity[] = [];
   public activeHeist: ActiveHeistProgress | null = null;
   public elapsedSec = 0;
@@ -1134,6 +1137,20 @@ export class GameSimulation {
 
     // 5. Step world items
     stepWorldItems(this.items, this.agents, this.city, dt);
+    if (this.population && this.roomSync.isHost) {
+      const peers = [...this.roomSync.peers.values()];
+      const observers = [local.pos, ...peers.map((p) => p.pos)];
+      const bodies = this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => a.pos);
+      bodies.push(...peers.filter((p) => !p.inVehicle).map((p) => p.pos));
+      const cars = this.vehicles.filter((v) => !v.impounded).map((v) => ({
+        pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 + 0.35,
+      }));
+      for (const p of peers) if (p.inVehicle) cars.push({
+        pos: p.pos, radius: VEHICLE_ARCHETYPES[p.archetype].length / 2 + 0.35,
+        vel: { x: Math.sin(p.yaw) * p.speed, y: 0, z: Math.cos(p.yaw) * p.speed },
+      });
+      this.population.step(dt, observers, bodies, cars);
+    }
 
     // 6. Step active timed Heist (Lockpick / Keycard / Bank Vault Drill)
     this.stepActiveHeist(local, dt);
@@ -2115,6 +2132,7 @@ export class GameSimulation {
   public getSnapshot(): SimSnapshot {
     const local = this.getLocalAgent();
     return {
+      pedestrians: this.population?.people ?? [],
       vehicles: this.vehicles,
       agents: this.agents,
       items: this.items,
