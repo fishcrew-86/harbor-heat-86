@@ -8,6 +8,7 @@ import { dressHideoutInterior } from './hideoutInterior';
 import { dressPoliceStation } from './policeStationInterior';
 import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
+import { dressLaundromat } from './laundromatInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { streetLayout } from '../data/streetLayout';
@@ -478,6 +479,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     dressCityHall(group);
   } else if (intr.dressing === 'prison') {
     dressPrison(group);
+  } else if (intr.dressing === 'laundromat') {
+    dressLaundromat(group);
   } else if (intr.role === 'bank_vault') {
     const vaultDoor = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 0.6), flatMat(0x475569, 0.35, 0.75));
     vaultDoor.position.set(0, 1.7, -hd + 2.2);

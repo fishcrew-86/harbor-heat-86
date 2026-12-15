@@ -1,0 +1,240 @@
+import * as THREE from 'three';
+import { LAUNDROMAT_CEILING as CEIL } from '../data/laundromat';
+import { createInteriorKit } from './interiorKit';
+
+/** Spin-Cycle Laundromat (#267) dressing, in the building's local metres (solid props: data/laundromat.ts). */
+export function dressLaundromat(group: THREE.Group): void {
+  const { std, glow, box, cyl, light, paint, face, sign } = createInteriorKit(group);
+  const cream = std(0xece4d0, 0.9);
+  const teal = std(0x3f8f95, 0.55);
+  const orange = std(0xd9772f, 0.6);
+  const chrome = std(0xb9c2c6, 0.25, 0.7);
+  const steel = std(0x707b80, 0.4, 0.5);
+  const dark = std(0x24292d, 0.5, 0.3);
+  const enamel = std(0xe9ebe6, 0.4);
+  const wood = std(0x6b4a34, 0.65);
+  const paper = std(0xf3f0e6, 0.9);
+  const cash = std(0x6d9a5a, 0.8);
+  const canvasBag = std(0xb9a67e, 0.95);
+  const glass = new THREE.MeshStandardMaterial({ color: 0x2c4550, roughness: 0.08, metalness: 0.5 });
+  const pane = glow(0x6f9db0, 0xd8f0ff, 0.05, 0.7);
+  const tube = glow(0xf6faff, 0xe8f2ff, 0.7, 1.5);
+  const neon = glow(0x7fd4ff, 0x38bdf8, 0.8, 2.4);
+  const amber = glow(0xffc45a, 0xffa020, 0.7, 1.5);
+  const green = glow(0x58d68a, 0x2fd070, 0.6, 1.3);
+  const cloth = [std(0xb8433c, 0.95), std(0x3f6ea8, 0.95), std(0xe2c65a, 0.95), std(0xf0ede4, 0.95), std(0x6a8f5c, 0.95)];
+  const COOL = { bg: '#12404a', fg: '#ffffff', trim: '#f2b84b' };
+  const WARM = { bg: '#f3e7c6', fg: '#a5381f', trim: '#2f7f86' };
+
+  /* ---------------- the room: tiled floor, two-tone walls, dropped ceiling ---------------- */
+  const tiles = paint((ctx) => {
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = i === 0 || i === 3 ? '#d8d6c8' : '#7fa3a3';
+      ctx.fillRect((i % 2) * 64, Math.floor(i / 2) * 64, 64, 64);
+    }
+    ctx.strokeStyle = 'rgba(60,70,70,0.45)';
+    ctx.lineWidth = 2;
+    for (const v of [0, 64]) { ctx.strokeRect(v, 0, 64, 64); ctx.strokeRect(v, 64, 64, 64); }
+  }, 128, 128);
+  if (tiles) {
+    tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping;
+    tiles.repeat.set(12.2 / 1.2, 14.4 / 1.2);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 14.4), new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.55 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(2.1, 0.07, 0);
+    floor.receiveShadow = true;
+    group.add(floor);
+  }
+  // wall linings: teal tile below a chrome rail, cream above (the east wall is split round the street door)
+  const lining = (w: number, d: number, x: number, z: number) => {
+    box(teal, w, 1.3, d, x, 0.65, z);
+    box(cream, w, CEIL - 1.3, d, x, 1.3 + (CEIL - 1.3) / 2, z);
+    box(chrome, w + 0.03, 0.06, d + 0.03, x, 1.3, z);
+  };
+  lining(16.4, 0.06, 0, -7.17);
+  lining(16.4, 0.06, 0, 7.17);
+  lining(0.06, 14.4, -8.17, 0);
+  for (const s of [-1, 1]) lining(0.06, 4.8, 8.17, s * 4.8);
+  for (const x of [-3.98, -4.22]) {
+    lining(0.04, 10.7, x, -1.85); // both faces of the office partition
+    lining(0.04, 1.7, x, 6.35);
+  }
+  box(cream, 0.06, CEIL - 3.4, 4.8, 8.17, (CEIL + 3.4) / 2, 0);
+  box(std(0xe8e6dc, 0.95), 16.4, 0.1, 14.4, 0, CEIL + 0.05, 0);
+  for (let i = -6; i <= 6; i++) box(steel, 0.035, 0.02, 14.4, i * 1.2, CEIL - 0.01, 0);
+  for (let i = -5; i <= 5; i++) box(steel, 16.4, 0.02, 0.035, 0, CEIL - 0.01, i * 1.2);
+  for (const [x, z] of [[-0.6, -4.2], [4.2, -4.2], [-0.6, 0], [4.2, 0], [-0.6, 4.2], [4.2, 4.2], [-6.2, -3], [-6.2, 3]] as const) {
+    box(steel, 2.3, 0.07, 0.5, x, CEIL - 0.05, z);
+    for (const dz of [-0.13, 0.13]) box(tube, 2.1, 0.06, 0.09, x, CEIL - 0.11, z + dz);
+  }
+  for (const z of [-3.6, 3.6]) for (const x of [0, 5]) light(0xf2f7ff, 11, 13, x, 3.2, z);
+  light(0xffe2b4, 8, 9, -6.2, 3.1, 2.5);
+  light(0xffe2b4, 9, 9, -6, 3.1, -4);
+
+  /* ---------------- washers (north wall) and stacked dryers (south wall) ---------------- */
+  const PITCH = 1.2;
+  const port = (x: number, y: number, z: number, out: 1 | -1, r: number, load: number) => {
+    cyl(chrome, r, 0.08, x, y, z + out * 0.04, 'z', 24);
+    cyl(glass, r * 0.78, 0.1, x, y, z + out * 0.045, 'z', 24);
+    if (load >= 0) cyl(cloth[load % 5], r * 0.5, 0.11, x + r * 0.12, y - r * 0.22, z + out * 0.045, 'z', 7);
+    box(chrome, 0.06, 0.16, 0.08, x + r * 0.92, y, z + out * 0.1);
+  };
+  for (let i = 0; i < 8; i++) {
+    const x = -2 + PITCH / 2 + i * PITCH;
+    // washer: control panel with dial and coin slide, a lid line, the porthole
+    port(x, 0.5, -6.2, 1, 0.34, i % 3 === 1 ? -1 : i);
+    box(dark, 0.03, 1.05, 0.02, x + PITCH / 2, 0.525, -6.195);
+    box(enamel, PITCH - 0.04, 0.34, 0.3, x, 1.22, -7);
+    box(teal, PITCH - 0.14, 0.2, 0.02, x, 1.24, -6.84);
+    cyl(chrome, 0.065, 0.05, x - 0.3, 1.24, -6.82, 'z', 12);
+    box(dark, 0.2, 0.08, 0.05, x + 0.05, 1.22, -6.82);
+    box(i % 3 === 1 ? green : amber, 0.07, 0.05, 0.03, x + 0.36, 1.25, -6.82);
+    // dryer: two drums, a coin box between them
+    for (const y of [0.62, 1.68]) port(x, y, 6.2, -1, 0.38, (i + (y > 1 ? 2 : 0)) % 4 === 0 ? -1 : i + 2);
+    box(dark, 0.03, 2.2, 0.02, x + PITCH / 2, 1.1, 6.195);
+    box(teal, PITCH - 0.14, 0.14, 0.03, x, 1.14, 6.185);
+    box(i % 2 ? amber : green, 0.07, 0.05, 0.03, x + 0.36, 1.14, 6.165);
+    box(dark, 0.16, 0.06, 0.04, x - 0.2, 1.14, 6.165);
+  }
+  box(chrome, 9.6, 0.06, 0.06, 2.8, 1.08, -6.22);
+  box(chrome, 9.7, 0.4, 0.5, 2.8, 2.45, 6.9); // the dryers' lint duct
+  box(teal, 9.6, 0.1, 1.02, 2.8, 2.22, 6.69);
+  sign('WASHERS', '50¢  ·  QUARTERS ONLY', 3.4, 0.7, 2.8, 2.7, -7.1, 0, COOL, dark);
+  sign('DRYERS', '10¢  ·  EIGHT MINUTES', 3.4, 0.7, 2.8, 3.2, 6.6, Math.PI, COOL, dark);
+  const poster = (title: string, lines: string[], x: number, y: number, z: number, yaw: number, w = 1, h = 1.3) => face((ctx, cw, ch) => {
+    ctx.fillStyle = '#f6f0dc';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.fillStyle = '#b8432c';
+    ctx.fillRect(0, 0, cw, ch * 0.22);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 74px Arial';
+    ctx.fillText(title, cw / 2, ch * 0.16, cw - 40);
+    ctx.fillStyle = '#2b3a40';
+    ctx.font = 'bold 46px Arial';
+    lines.forEach((l, i) => ctx.fillText(l, cw / 2, ch * (0.38 + i * 0.15), cw - 50));
+  }, w, h, x, y, z, yaw);
+  poster('HOUSE RULES', ['NO DYEING', 'NO RUGS', 'NO SLEEPING', 'NO QUESTIONS'], -0.6, 2.4, -7.12, 0);
+  poster('LOST SOCKS', ['47 SINGLES', 'ASK AT DESK'], 6.6, 2.4, -7.12, 0);
+
+  /* ---------------- the shop floor ---------------- */
+  // folding table: stacks of folded clothes, a basket, a detergent box
+  for (const [k, x] of [0.9, 1.6, 3.3].entries()) for (let i = 0; i < 4 - (k % 2); i++) {
+    box(cloth[(i + k * 2) % 5], 0.5, 0.07, 0.4, x, 0.96 + i * 0.075, 3.35 + (k % 2) * 0.1);
+  }
+  const basket = (x: number, y: number, z: number, c: number) => {
+    for (const s of [-1, 1]) {
+      box(orange, 0.62, 0.3, 0.03, x, y + 0.15, z + s * 0.21);
+      box(orange, 0.03, 0.3, 0.42, x + s * 0.3, y + 0.15, z);
+    }
+    for (let i = 0; i < 3; i++) box(cloth[(c + i) % 5], 0.3, 0.16, 0.3, x - 0.14 + i * 0.14, y + 0.2 + (i % 2) * 0.08, z).rotation.y = i * 0.6;
+  };
+  basket(4.3, 0.92, 3.3, 1);
+  basket(5.6, 0.07, 5.5, 3);
+  basket(0.2, 0.07, -5.5, 0);
+  box(orange, 0.26, 0.36, 0.14, 2.45, 1.1, 3.1);
+  // moulded seats on a steel beam, magazines on one
+  for (let i = 0; i < 6; i++) {
+    const x = 0.78 + i * 0.73;
+    box(i % 2 ? orange : teal, 0.62, 0.06, 0.56, x, 0.48, -3.3);
+    box(i % 2 ? orange : teal, 0.62, 0.5, 0.06, x, 0.78, -3.03).rotation.x = 0.14;
+  }
+  box(paper, 0.3, 0.03, 0.22, 2.24, 0.53, -3.35).rotation.y = 0.3;
+  box(cloth[1], 0.3, 0.03, 0.22, 2.26, 0.56, -3.33).rotation.y = -0.2;
+  // a soda machine and a change machine by the door
+  face((ctx, w, h) => {
+    ctx.fillStyle = '#b5302a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'italic bold 150px Georgia';
+    ctx.textAlign = 'center';
+    ctx.fillText('Fizz', w / 2, h * 0.28, w - 40);
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = ['#f2d15a', '#e8772e', '#5aa0d8', '#6ab06a', '#ffffff'][i];
+      ctx.fillRect(w * 0.6, h * (0.4 + i * 0.07), w * 0.28, h * 0.05);
+    }
+    ctx.fillStyle = '#1c1c1f';
+    ctx.fillRect(w * 0.12, h * 0.78, w * 0.76, h * 0.14);
+  }, 1, 1.8, 7.28, 1.0, -4.4, -Math.PI / 2, true);
+  sign('CHANGE', '$1 · $5', 0.72, 0.36, 7.44, 1.4, 4.2, -Math.PI / 2, WARM, dark);
+  box(dark, 0.04, 0.1, 0.3, 7.48, 1.05, 4.2);
+  box(chrome, 0.1, 0.12, 0.4, 7.46, 0.7, 4.2);
+
+  /* ---------------- the service counter ---------------- */
+  box(std(0xd9c9a4, 0.5), 0.95, 0.07, 4.5, -2.6, 1.13, -1.8);
+  for (let i = 0; i < 5; i++) box(teal, 0.03, 0.8, 0.7, -2.19, 0.55, -3.56 + i * 0.88);
+  box(dark, 0.5, 0.2, 0.46, -2.6, 1.27, -0.4); // the till
+  box(steel, 0.3, 0.2, 0.44, -2.72, 1.46, -0.4);
+  box(green, 0.02, 0.09, 0.3, -2.56, 1.5, -0.4);
+  cyl(chrome, 0.07, 0.06, -2.35, 1.2, -1.3, 'y', 12); // the bell
+  box(paper, 0.3, 0.03, 0.4, -2.55, 1.19, -2);
+  box(chrome, 0.4, 0.14, 0.4, -2.6, 1.24, -3.1); // scales with a wash-and-fold bundle on them
+  box(cloth[3], 0.42, 0.28, 0.42, -2.6, 1.45, -3.1);
+  box(cloth[1], 0.44, 0.04, 0.08, -2.6, 1.5, -3.1);
+  for (const y of [1.5, 2.05]) {
+    box(wood, 0.3, 0.05, 4.2, -3.82, y, -1.8);
+    for (let i = 0; i < 9; i++) box(i % 3 ? cloth[(i + (y > 2 ? 2 : 0)) % 5] : orange, 0.18, 0.3, 0.26, -3.8, y + 0.18, -3.6 + i * 0.45);
+  }
+  sign('SERVICE WASH', 'DROP OFF BY 9  ·  READY BY 5', 3.8, 0.75, -3.94, 3.0, -1.8, Math.PI / 2, WARM, wood);
+  sign('STAFF ONLY', '', 1.5, 0.34, -3.94, 2.85, 4.5, Math.PI / 2, { bg: '#a5281f', fg: '#ffffff', trim: '#ffffff' }, dark);
+  for (const z of [3.55, 5.45]) box(wood, 0.3, 2.6, 0.12, -4.1, 1.3, z);
+  box(wood, 0.3, 0.12, 2.02, -4.1, 2.62, 4.5);
+  box(cream, 0.2, CEIL - 2.66, 1.8, -4.1, (CEIL + 2.68) / 2, 4.5);
+
+  /* ---------------- the back office: the other laundry ---------------- */
+  box(std(0x5c4a3c, 0.95), 4, 0.02, 14.4, -6.2, 0.07, 0);
+  const brick = (x: number, y: number, z: number) => {
+    box(cash, 0.32, 0.09, 0.16, x, y, z);
+    box(paper, 0.06, 0.095, 0.165, x, y, z);
+  };
+  for (let i = 0; i < 12; i++) brick(-7.5 + (i % 2) * 0.36, 0.91 + Math.floor(i / 4) * 0.095, -1.7 + (Math.floor(i / 2) % 2) * 0.2);
+  box(steel, 0.36, 0.22, 0.34, -7.3, 0.97, -0.9); // the note counter
+  box(green, 0.02, 0.06, 0.16, -7.11, 1.02, -0.9);
+  box(paper, 0.36, 0.05, 0.28, -7.1, 0.88, -0.3); // two sets of books
+  box(cloth[0], 0.36, 0.05, 0.28, -7.14, 0.93, -0.28).rotation.y = 0.2;
+  cyl(dark, 0.09, 0.04, -7.6, 0.87, 0.4);
+  cyl(chrome, 0.02, 0.45, -7.6, 1.08, 0.4);
+  cyl(green, 0.13, 0.12, -7.5, 1.3, 0.4);
+  box(dark, 0.55, 0.08, 0.55, -5.9, 0.5, -0.6); // the chair
+  box(dark, 0.08, 0.65, 0.55, -5.62, 0.85, -0.6);
+  cyl(chrome, 0.04, 0.45, -5.9, 0.25, -0.6);
+  // the safe, ajar, with money inside
+  box(dark, 0.04, 1.15, 1, -6.88, 0.72, -6.4);
+  for (let i = 0; i < 9; i++) brick(-6.92, 0.35 + Math.floor(i / 3) * 0.1, -6.75 + (i % 3) * 0.3);
+  box(steel, 0.95, 1.2, 0.1, -6.4, 0.72, -6.98);
+  cyl(chrome, 0.14, 0.06, -6.3, 0.75, -6.9, 'z', 8);
+  // shelving with laundry sacks, the tagged ones showing notes at the neck
+  for (const y of [0.42, 1.25, 2.05]) box(steel, 0.7, 0.05, 4.2, -4.6, y, -3.6);
+  for (const z of [-5.66, -1.54]) for (const x of [-4.9, -4.3]) box(steel, 0.05, 2.1, 0.05, x, 1.05, z);
+  for (let i = 0; i < 10; i++) {
+    const [y, z] = [i < 5 ? 0.72 : 1.55, -5.2 + (i % 5) * 0.8];
+    cyl(canvasBag, 0.26, 0.5, -4.6, y, z, 'y', 9);
+    cyl(i % 3 === 0 ? cash : canvasBag, 0.11, 0.16, -4.6, y + 0.32, z, 'y', 7);
+  }
+  // the staff washer: its drum is full of notes
+  port(-7.6, 0.5, 5.95, -1, 0.36, -1);
+  for (let i = 0; i < 5; i++) box(cash, 0.2, 0.1, 0.02, -7.72 + (i % 3) * 0.12, 0.36 + Math.floor(i / 2) * 0.09, 5.85).rotation.z = i * 0.7;
+  box(enamel, 1.1, 0.3, 0.3, -7.6, 1.2, 6.9);
+  box(wood, 0.06, 1.3, 2.4, -8.1, 2.1, -0.6); // a pinboard over the desk
+  for (let i = 0; i < 7; i++) box(i % 3 ? paper : cloth[2], 0.02, 0.3, 0.24, -8.06, 1.8 + (i % 2) * 0.5, -1.5 + i * 0.3).rotation.x = (i % 3) * 0.06;
+
+  /* ---------------- outside: the shopfront ---------------- */
+  for (const s of [-1, 1]) {
+    for (const x of [9.03, 8.12]) {
+      box(pane, 0.06, 1.9, 4, x, 1.95, s * 5);
+      for (const z of [-2, -0.67, 0.67, 2]) box(dark, 0.12, 2, 0.08, x, 1.95, s * 5 + z);
+      for (const y of [0.97, 2.93]) box(dark, 0.14, 0.09, 4.1, x, y, s * 5);
+    }
+    box(teal, 0.1, 0.85, 5.4, 9.04, 0.45, s * 5.1);
+    box(dark, 0.95, 3.4, 0.1, 8.6, 1.7, s * 2.3);
+  }
+  box(teal, 1.5, 0.16, 15.6, 9.7, 3.85, 0);
+  box(neon, 0.06, 0.08, 15.6, 10.47, 3.85, 0);
+  sign('SPIN-CYCLE', 'COIN LAUNDROMAT  ·  OPEN 24 HOURS', 9, 1.9, 9.1, 5.4, 0, Math.PI / 2, COOL, steel);
+  for (const y of [4.35, 6.45]) box(neon, 0.12, 0.07, 9.2, 9.14, y, 0);
+  sign('SPIN-CYCLE', 'COIN LAUNDROMAT', 7, 1.5, 0, 5.4, 8.06, 0, COOL, steel);
+  for (const [w, d, x, z] of [[18.3, 0.2, 0, -8.06], [18.3, 0.2, 0, 8.06], [0.2, 16.3, -9.06, 0], [0.2, 16.3, 9.06, 0]] as const) {
+    box(teal, w, 0.4, d, x, 7.8, z);
+  }
+  light(0xbfe8ff, 6, 10, 10.5, 3.2, 0);
+}
