@@ -1452,6 +1452,49 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'police station (#211): east and north entries reach booking desk, holding cells, and dispatch while preserving impound',
+    run: (h) => {
+      const city = h.sim.city;
+      const site = city.sites.find(({ id }) => id === 'bldg_police_hq')!;
+      const shell = city.buildings.find(({ id }) => id === site.id)!;
+      expect(Boolean(site && shell && shell.interior), 'Metro Police Precinct should have a playable interior');
+      expect(Boolean(site.nodes.impound_counter && site.nodes.impound_lot), 'existing impound nodes must remain intact');
+      const local = h.sim.getLocalAgent();
+      const car = h.sim.getLocalVehicle()!;
+      car.driverId = null;
+      local.vehicleId = null;
+      const colliders = buildSolidColliders(city);
+      const input = { ...createEmptyPlayerInput(), throttle: 1 };
+      const L = (lx: number, lz: number) => ({ x: shell.x + lx, z: shell.z + lz });
+      const place = (lx: number, lz: number) => {
+        local.pos = { ...L(lx, lz), y: 0 };
+        local.vel = { x: 0, y: 0, z: 0 };
+      };
+      const walk = (label: string, path: [number, number][]) => {
+        for (const [lx, lz] of path) {
+          const to = L(lx, lz);
+          let tick = 0;
+          for (; tick < 1500 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.35; tick++) {
+            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
+            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
+          }
+          expect(tick < 1500, `${label}: stalled heading for (${lx}, ${lz})`);
+          local.vel = { x: 0, y: 0, z: 0 };
+        }
+      };
+      // 1. East main entrance -> booking desk -> dispatch -> holding cells
+      place(18, 0);
+      walk('east to booking', [[12, 0], [7.5, 1.5]]);
+      expect(local.insideBuildingId === site.id, 'east entrance should lead inside Metro Police Precinct');
+      walk('booking to dispatch', [[7.5, -4.5], [-7.5, -4.5]]);
+      walk('dispatch to cells', [[0, -4.5], [0, 3.6], [-4.0, 3.6]]);
+      // 2. North staff/booking entrance -> dispatch
+      place(0, -15);
+      walk('north to dispatch', [[0, -9.5], [-7.5, -4.5]]);
+      expect(local.insideBuildingId === site.id, 'north entrance should lead inside Metro Police Precinct');
+    },
+  },
+  {
     name: 'spatial coverage (#111): validator catches bad crossings, jump landings, and overlapping hideout bays',
     run: () => {
       const base = HARBOR_CITY;
