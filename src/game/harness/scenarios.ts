@@ -685,6 +685,143 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'smuggling run (#256): take a run at a hangar office, load the crates into the plane, fly to the island drop, carry them onto the pad for Dirty Cash',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const site = city.sites.find(({ id }) => id === 'private_hangar_2')!;
+      const office = site.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      expect(agent.insideBuildingId === 'private_hangar_2', `the pilot should be inside the hangar (${agent.insideBuildingId})`);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun;
+      expect(run && run.crates === 2 && run.delivered === 0, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run!.dropSiteId)!.nodes.drop;
+      expect(sim.career.pinnedWaypoint?.label.startsWith('AIR DROP'), 'the drop should be pinned on the GPS');
+      const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+      expect(crates.length === 2, `two crates should be waiting in the hangar (${crates.length})`);
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      const rearOf = () => {
+        const back = VEHICLE_ARCHETYPES[plane.archetype].length * 0.5 + 1;
+        return { x: plane.pos.x - Math.sin(plane.yaw) * back, z: plane.pos.z - Math.cos(plane.yaw) * back };
+      };
+      // carry each crate over and load it into the plane's hold at its tail
+      for (const crate of crates) {
+        h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, plane.pos.y);
+        h.press('interact');
+        expect(crate.holderId === agent.id, 'the pilot should pick up a crate');
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, plane.pos.y, plane.yaw);
+        // the first press swings the hold open, the next one loads the crate (as with a van)
+        if (!plane.trunkOpen) h.press('interact');
+        h.press('interact');
+        expect(crate.inVehicleTrunkId === plane.id, `the crate should go into the plane's hold (${crate.inVehicleTrunkId})`);
+      }
+      // the flight itself is covered by the bush plane scenario: set the loaded plane down on the drop's island
+      const near = { x: drop.x - 12, z: drop.z };
+      plane.pos = { x: near.x, y: 0, z: near.z };
+      plane.yaw = 0;
+      plane.speed = 0;
+      plane.grounded = true;
+      // unload each crate at the tail and carry it onto the pad
+      const before = sim.career.dirtyCash;
+      for (let i = 0; i < 2; i++) {
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, 0, plane.yaw);
+        h.press('interact');
+        const held = sim.items.find((it) => it.kind === 'smuggle_crate' && it.holderId === agent.id && !it.consumed);
+        expect(held, `the pilot should unload crate ${i + 1} from the hold`);
+        h.cheatTeleport(drop.x, drop.z, drop.baseY);
+        h.wait(0.1);
+      }
+      expect(sim.career.dirtyCash === before + 2 * 6000, `two delivered crates should pay $12,000 Dirty (got ${sim.career.dirtyCash - before})`);
+      expect(!sim.career.activeSmuggleRun && !sim.career.pinnedWaypoint, 'the run should be complete and the pin cleared');
+      // the next run goes to a different island
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const next = (): { dropSiteId: string } | null | undefined => sim.career.activeSmuggleRun;
+      expect(next()?.dropSiteId !== undefined && next()?.dropSiteId !== run!.dropSiteId, 'the next run should go to another island');
+    },
+  },
+  {
+    name: 'smuggling run (#256): crates lost to a reload or a bust are restocked at the office, delivered ones never pay twice, and the run can still be finished',
+    run: (h) => {
+      // a reload reads the save, so give the headless run somewhere to keep it
+      const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+      const store = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
+      });
+      try {
+        const sim = h.sim;
+        const agent = sim.getLocalAgent();
+        if (agent.vehicleId) h.press('enter_exit');
+        const office = sim.city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+        const atOffice = () => {
+          h.cheatTeleport(office.x, office.z, office.baseY);
+          h.wait(0.2);
+          h.press('interact');
+        };
+        const live = () => sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+        // a reload respawns the player (in a car) and drops everything not in the save
+        const reload = () => {
+          sim.resetWorld();
+          if (sim.getLocalAgent().vehicleId) h.press('enter_exit');
+        };
+        const run = () => sim.career.activeSmuggleRun;
+        const pickUp = () => {
+          const crate = live().find((it) => !it.holderId && !it.inVehicleTrunkId)!;
+          h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, crate.pos.y);
+          h.press('interact');
+          expect(crate.holderId === sim.getLocalAgent().id, 'the pilot should pick up a crate');
+          return crate;
+        };
+        const deliver = () => {
+          const drop = sim.city.sites.find(({ id }) => id === run()!.dropSiteId)!.nodes.drop;
+          h.cheatTeleport(drop.x, drop.z, drop.baseY);
+          h.wait(0.1);
+        };
+        atOffice();
+        expect(run()?.delivered === 0 && live().length === 2, 'the office should hand out a run with two crates');
+        const start = sim.career.dirtyCash;
+        // reload at 0/2: the run is saved but the crates are not; the office puts both back
+        reload();
+        expect(run()?.delivered === 0 && live().length === 0, `after a reload the run should still be on with no crates (${live().length})`);
+        atOffice();
+        expect(live().length === 2, `the office should restock both crates (${live().length})`);
+        // deliver one, then reload at 1/2: only the undelivered crate comes back
+        pickUp();
+        deliver();
+        expect(run()?.delivered === 1 && sim.career.dirtyCash === start + 6000, 'one crate should be delivered and paid');
+        reload();
+        atOffice();
+        expect(live().length === 1 && run()?.delivered === 1, `after a reload at 1/2 only one crate should be restocked (${live().length})`);
+        expect(sim.career.dirtyCash === start + 6000, 'a reload and a restock should not pay the delivered crate again');
+        // busted holding it: the crate is seized, and the office replaces it
+        const seized = pickUp();
+        (sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(sim.getLocalAgent());
+        expect(seized.consumed && live().length === 0, 'a bust should seize the crate');
+        atOffice();
+        expect(live().length === 1, `the office should replace the seized crate (${live().length})`);
+        // finish the run: a pin the player set since is left alone
+        sim.career.pinnedWaypoint = { label: 'MY PIN', x: 0, z: 0 };
+        pickUp();
+        const beforeLast = sim.career.dirtyCash;
+        deliver();
+        expect(!run() && sim.career.dirtyCash === beforeLast + 6000, `the last crate should pay $6,000 and finish the run (got ${sim.career.dirtyCash - beforeLast})`);
+        expect(sim.career.pinnedWaypoint?.label === 'MY PIN', 'finishing the run should not clear a pin the player set');
+      } finally {
+        if (real) Object.defineProperty(globalThis, 'localStorage', real);
+        else delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
+    },
+  },
+  {
     name: 'old town: the pawn shop and quick stops have working front and stockroom doors',
     run: (h) => {
       const city = h.sim.city;
