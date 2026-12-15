@@ -250,7 +250,8 @@ export function tryToggleEnterExitVehicle(
   for (const v of vehicles) {
     if (v.driverId) continue;
     const d = distXZ(agent.pos, v.pos);
-    if (d < bestDist && Math.abs(agent.pos.y - v.pos.y) < 2.2) {
+    // a boat bobs on the swell a couple of metres below its dock, so it can be boarded from a little higher up
+    if (d < bestDist && Math.abs(agent.pos.y - v.pos.y) < (VEHICLE_ARCHETYPES[v.archetype].water ? 2.8 : 2.2)) {
       bestDist = d;
       best = v;
     }

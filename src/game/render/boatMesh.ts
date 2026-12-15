@@ -121,25 +121,18 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   wakeGeo.setIndex(idx);
   const foam = new THREE.MeshBasicMaterial({ map: foamTexture(), color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const wake = new THREE.Mesh(wakeGeo, foam);
-  wake.position.set(0, 0.06, -L / 2);
+  // the rig rides 0.22 m below the surface (the boat's draft), so the foam lies just above that
+  wake.position.set(0, 0.36, -L / 2);
   wake.renderOrder = 3;
   wake.visible = false;
-  // white water churned up right behind the transom, and spray thrown off either side of the bow
-  const boil = new THREE.Mesh(new THREE.CircleGeometry(0.9, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }));
+  // white water churned up right behind the transom
+  const boil = new THREE.Mesh(new THREE.CircleGeometry(0.75, 10), new THREE.MeshBasicMaterial({ map: foamTexture(), color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false }));
   boil.rotation.x = -Math.PI / 2;
   boil.scale.set(1.3, 1.6, 1);
-  boil.position.set(0, 0.07, -L / 2 - 0.7);
+  boil.position.set(0, 0.37, -L / 2 - 0.7);
   boil.userData.foam = 'boil';
   boil.visible = false;
   root.add(boil);
-  for (const s of [-1, 1]) {
-    const spray = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.5), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }));
-    spray.position.set(s * (W / 2 + 0.25), 0.25, L * 0.12);
-    spray.rotation.set(0, s * 0.5, s * 0.5);
-    spray.userData.foam = 'spray';
-    spray.visible = false;
-    root.add(spray);
-  }
   root.add(wake);
 
   const none = new THREE.Group();

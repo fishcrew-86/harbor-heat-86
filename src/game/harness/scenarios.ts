@@ -512,7 +512,7 @@ const scenarios: Scenario[] = [
         const res = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
         expect(res.action === 'exited' && Math.abs(agent.pos.y - 0.35) < 0.05, `the player should step off onto the ${where} dock (${res.action}, y ${agent.pos.y.toFixed(2)})`);
         const back = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
-        expect(back.action === 'entered', `the player should get back aboard at the ${where} dock`);
+        expect(back.action === 'entered', `the player should get back aboard at the ${where} dock (${back.action}; boat at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.y.toFixed(2)}, ${boat!.pos.z.toFixed(1)})`);
       };
       // out to sea, then no stepping off in open water
       sail([[530, boat!.pos.z], [560, 445]]);

@@ -10,6 +10,8 @@ import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type Sol
 const WATER_DRAG = 0.55;
 const COAST_DRAG = 4.5;
 const REVERSE_MAX = 7;
+/** where the boat's waterline origin rides relative to the sea's surface */
+const DRAFT = -0.22;
 /** each boat's own clock for the swell it bobs on (deterministic: it advances with the sim's steps) */
 const swellClock = new Map<string, number>();
 
@@ -88,7 +90,8 @@ export function stepBoatPhysics(
 
   // other solid things standing in the water (moored hulls, pilings) knock it back like a car hits a wall
   const swell = Math.sin(elapsed * 1.7 + v.pos.x * 0.11) * 0.06 + Math.sin(elapsed * 2.6 + v.pos.z * 0.09) * 0.04;
-  v.pos.y = city.waterY + 0.05 + swell;
+  // the hull sits down in the water: about half its depth below the surface, keel out of sight
+  v.pos.y = city.waterY + DRAFT + swell;
   const col = resolveHorizontalCollisions(v.pos, spec.radius, spec.height, colliders);
   if (col.hit) {
     const vn = v.vel.x * col.normalX + v.vel.z * col.normalZ;
@@ -102,7 +105,7 @@ export function stepBoatPhysics(
   v.grounded = true;
   v.airTime = 0;
   v.lastLaunchPos = null;
-  v.lastSafePos = { x: v.pos.x, y: city.waterY + 0.05, z: v.pos.z };
+  v.lastSafePos = { x: v.pos.x, y: city.waterY + DRAFT, z: v.pos.z };
   v.lastSafeYaw = v.yaw;
 
   const speed = v.vel.x * nFwdX + v.vel.z * nFwdZ;

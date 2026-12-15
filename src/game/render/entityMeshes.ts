@@ -630,10 +630,9 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
     const s = Math.abs(v.speed);
     rig.wake.visible = s > 1.2;
     rig.wake.scale.set(0.7 + Math.min(1, s / 20) * 0.6, 1, Math.max(0.01, s * 0.45));
-    // white water at the transom once it's moving, and spray off the bow at speed
+    // white water at the transom once it's moving
     for (const c of rig.root.children) {
       if (c.userData.foam === 'boil') c.visible = s > 1.2;
-      if (c.userData.foam === 'spray') c.visible = s > 8;
     }
   }
 
