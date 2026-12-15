@@ -1354,6 +1354,22 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   };
 
+  // Ground-level destination pad at the pinned waypoint (#67, ADR-011: painted flat pad, no vertical light beam)
+  const waypointPad = new THREE.Group();
+  const padOuter = new THREE.Mesh(
+    new THREE.RingGeometry(2.1, 2.55, 48),
+    overlay(new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false }), 2)
+  );
+  padOuter.rotation.x = -Math.PI / 2;
+  const padInner = new THREE.Mesh(
+    new THREE.RingGeometry(1.15, 1.42, 36),
+    overlay(new THREE.MeshBasicMaterial({ color: 0xff8a3d, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false }), 2)
+  );
+  padInner.rotation.x = -Math.PI / 2;
+  waypointPad.add(padOuter, padInner);
+  waypointPad.visible = false;
+  root.add(waypointPad);
+
   // A ring at the pinned destination, one you are standing on, or one a vehicle is parked over steps aside:
   // a ring half-hidden under a car body reads as a rendering glitch, not a marker.
   const updateNodeRings = (
@@ -1366,6 +1382,15 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
         (!wp || Math.hypot(ring.position.x - wp.x, ring.position.z - wp.z) > 1.5) &&
         Math.hypot(ring.position.x - from.x, ring.position.z - from.z) > 4.5 &&
         !vehicles.some((v) => Math.hypot(ring.position.x - v.pos.x, ring.position.z - v.pos.z) < 7);
+
+    if (wp) {
+      const playerDist = Math.hypot(wp.x - from.x, wp.z - from.z);
+      const carOnTop = vehicles.some((v) => Math.hypot(wp.x - v.pos.x, wp.z - v.pos.z) < 4.5);
+      waypointPad.visible = playerDist > 3.0 && !carOnTop;
+      waypointPad.position.set(wp.x, 0.05, wp.z);
+    } else {
+      waypointPad.visible = false;
+    }
   };
 
   const dressing = buildStreetDressing(city);
