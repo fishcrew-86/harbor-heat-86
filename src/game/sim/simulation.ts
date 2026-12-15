@@ -195,6 +195,8 @@ export class GameSimulation {
   private freightJobIdx = 0;
 
   private readonly starterBayIndex?: number;
+  private readonly explicitPreferredBay: boolean;
+  private readonly homeBayByBuildingId: Map<string, number> = new Map();
 
   constructor(
     roomId = 'harbor-heat-01',
@@ -206,6 +208,14 @@ export class GameSimulation {
     const selectedBay = city.garageBays.find((bay) => bay.bayIndex === preferredBay)?.bayIndex ?? 1;
     const ids = starterBayPlacementIds(selectedBay);
     this.starterBayIndex = city.placements[ids.entry] ? selectedBay : undefined;
+    this.explicitPreferredBay = preferredBay !== undefined && preferredBay === selectedBay;
+    for (const [key, placement] of Object.entries(city.placements)) {
+      const m = /^starter_bay_(\d+)_entry$/.exec(key);
+      if (m) this.homeBayByBuildingId.set(placement.siteId, Number(m[1]));
+    }
+    for (const b of city.buildings) {
+      if (b.garageBayNumber !== undefined) this.homeBayByBuildingId.set(b.id, b.garageBayNumber);
+    }
     this.city = this.starterBayIndex ? {
       ...city,
       initialDrivePlacementId: preferredBay === selectedBay ? undefined : city.initialDrivePlacementId,
@@ -519,9 +529,10 @@ export class GameSimulation {
 
   /** Returns the owning crew/player name if another player owns this hideout (cannot be purchased). */
   private hideoutOwnerOtherThanLocal(b: BuildingDef): string | null {
+    const homeBay = b.garageBayNumber ?? this.homeBayByBuildingId.get(b.id);
     for (const peer of this.roomSync.peers.values()) {
       if (peer.activeHideoutId && peer.activeHideoutId === b.id) return peer.name;
-      if (b.garageBayNumber !== undefined && peer.bayIndex === b.garageBayNumber) return peer.name;
+      if (homeBay !== undefined && peer.bayIndex === homeBay) return peer.name;
     }
     if (b.garageBayNumber !== undefined && b.garageBayNumber !== this.career.bayIndex) {
       return `Crew Bay ${b.garageBayNumber}`;
@@ -539,8 +550,12 @@ export class GameSimulation {
 
   private ensureStarterHideoutOwned(): void {
     const starterId = this.city.placements.hideout?.siteId ?? null;
-    if (!this.career.activeHideoutId && starterId) {
-      this.career.activeHideoutId = starterId;
+    const savedId = this.career.activeHideoutId;
+    const savedBldg = savedId ? this.city.buildings.find((b) => b.id === savedId) : undefined;
+    const isOtherStarterBay = savedBldg?.garageBayNumber !== undefined && savedBldg.garageBayNumber !== this.career.bayIndex;
+    const overriddenByBayPicker = this.explicitPreferredBay && !!starterId && savedId !== starterId;
+    if (!savedId || !savedBldg || isOtherStarterBay || overriddenByBayPicker) {
+      if (starterId) this.career.activeHideoutId = starterId;
     }
     // Enforce single-hideout ownership & align tier/power with the active home building (#217 review)
     if (this.career.activeHideoutId) {
@@ -1185,6 +1200,7 @@ export class GameSimulation {
     // Ensure starter hideout is owned and restore any physically placed hideout items (#217)
     this.ensureStarterHideoutOwned();
     for (const placed of this.career.placedHideoutItems) {
+      if (placed.kind === 'sidearm') continue;
       if (!this.city.buildings.some((b) => b.id === placed.hideoutId)) continue;
       const item = createItem(placed.kind, { x: placed.x, y: placed.y, z: placed.z });
       item.value = placed.value;
@@ -1282,7 +1298,7 @@ export class GameSimulation {
         const dropped = dropActiveItem(local, this.items);
         if (dropped) {
           const hideout = this.currentHideoutBuilding(local);
-          if (hideout && this.isOwnedHideout(hideout.id)) {
+          if (hideout && this.isOwnedHideout(hideout.id) && dropped.kind !== 'sidearm') {
             const listing = getHideoutListing(hideout);
             const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
             dropped.placedHideoutItemId = pid;
@@ -1842,6 +1858,10 @@ export class GameSimulation {
     // 6a. Visit-to-purchase unowned hideouts (gated at the doorway For Sale Keypad + 2-press confirm, #217 review)
     const hideoutBldg = this.currentHideoutBuilding(local);
     if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id) && this.nearHideoutKeypad(local, hideoutBldg)) {
+      if (hideoutBldg.garageBayNumber === this.career.bayIndex) {
+        this.sandbox.pushEvent(`${hideoutBldg.name} is your crew's starter bay (not for sale).`, 'info');
+        return;
+      }
       const otherOwner = this.hideoutOwnerOtherThanLocal(hideoutBldg);
       if (otherOwner) {
         this.sandbox.pushEvent(`${hideoutBldg.name} is owned by ${otherOwner} and cannot be purchased.`, 'alert');
@@ -2404,6 +2424,9 @@ export class GameSimulation {
 
     const hideoutBldg = this.currentHideoutBuilding(local);
     if (hideoutBldg && !this.isOwnedHideout(hideoutBldg.id) && this.nearHideoutKeypad(local, hideoutBldg)) {
+      if (hideoutBldg.garageBayNumber === this.career.bayIndex) {
+        return `${hideoutBldg.name.toUpperCase()} — Your starter bay (not for sale)`;
+      }
       const otherOwner = this.hideoutOwnerOtherThanLocal(hideoutBldg);
       if (otherOwner) {
         return `${hideoutBldg.name.toUpperCase()} — Owned by ${otherOwner} (not for sale)`;

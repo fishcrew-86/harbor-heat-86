@@ -3016,6 +3016,85 @@ const scenarios: Scenario[] = [
       career.hiddenItems.pop();
       expect(purchaseHideout(career, starter).ok && career.hiddenItems.every((item) => item.hideoutId === starter.id),
         'a move at exact capacity should transfer both items');
+      // Regression (#218 review): moving to a lower-tier hideout never lowers paid realEstateTier
+      expect(career.realEstateTier === 3, `expected realEstateTier to stay 3 after moving back, got ${career.realEstateTier}`);
+
+      // Regression (#218 review): own starter bay keypad is never offered For Sale after moving away
+      const motel1 = h.sim.city.buildings.find((b) => b.id === 'motel_annex_unit_1')!;
+      career.cleanCash += 50000;
+      expect(purchaseHideout(career, motel1).ok, 'should be able to buy motel_annex_unit_1');
+      expect(career.realEstateTier === 3, 'buying Tier 2 motel while at Tier 3 must keep Tier 3');
+      const starterKp = getHideoutKeypadWorldPos(starter);
+      h.cheatTeleport(starterKp.x, starterKp.z, 0);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('not for sale'), `own starter bay must not be offered For Sale, got "${h.observe().prompt}"`);
+
+      // Regression (#218 review): a remote peer on hideout-area bay 9 (motel_annex_unit_1) blocks buying even without activeHideoutId
+      const motel2 = h.sim.city.buildings.find((b) => b.id === 'motel_annex_unit_2')!;
+      h.sim.roomSync.peers.set('peer_bay10', {
+        peerId: 'peer_bay10',
+        name: 'BayTenPeer',
+        archetype: 'sedan',
+        bayIndex: 10,
+        inVehicle: false,
+        pos: { x: motel2.x, y: 0, z: motel2.z },
+        yaw: 0, pitch: 0, roll: 0, speed: 0,
+        heldItemLabel: null, heat: 0, ts: Date.now(),
+      });
+      const motel2Kp = getHideoutKeypadWorldPos(motel2);
+      h.cheatTeleport(motel2Kp.x, motel2Kp.z, 0);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('Owned by BayTenPeer'), `expected bay-10 home unit reserved for peer, got "${h.observe().prompt}"`);
+      h.sim.roomSync.peers.delete('peer_bay10');
+
+      // Regression (#218 review): dropping the starter sidearm inside your hideout must not duplicate it on reload
+      h.cheatTeleport(motel1.x, motel1.z, 0);
+      h.wait(0.1);
+      const agent = h.sim.getLocalAgent();
+      const pistol = h.sim.items.find((i) => i.kind === 'sidearm' && i.holderId === agent.id);
+      if (pistol) {
+        agent.activeSlot = agent.slots.indexOf(pistol.id);
+        h.press('drop');
+        expect(
+          !h.sim.career.placedHideoutItems.some((p) => p.kind === 'sidearm'),
+          'sidearm must not be persisted in placedHideoutItems'
+        );
+        h.sim.resetWorld();
+        const pistolCount = h.sim.items.filter((i) => i.kind === 'sidearm' && !i.consumed).length;
+        expect(pistolCount === 1, `expected exactly 1 starter sidearm after reload, got ${pistolCount}`);
+      }
+
+      // Regression (#218 review): saved Bay 1 profile reloaded with preferredBay=3 must honor Bay 3
+      const g = globalThis as { localStorage?: Storage };
+      const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+      const mem = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: (k: string) => mem.get(k) ?? null,
+          setItem: (k: string, v: string) => { mem.set(k, v); },
+          removeItem: (k: string) => { mem.delete(k); },
+          clear: () => { mem.clear(); },
+          key: (i: number) => Array.from(mem.keys())[i] ?? null,
+          get length() { return mem.size; },
+        },
+      });
+      try {
+        const sim1 = new GameSimulation('bay-picker-test', undefined, HARBOR_CITY, 'bay_picker_prof', 1);
+        expect(sim1.career.activeHideoutId === 'bldg_hideout_bay1', 'bay 1 save should own bldg_hideout_bay1');
+        sim1.dispose();
+        const sim3 = new GameSimulation('bay-picker-test', undefined, HARBOR_CITY, 'bay_picker_prof', 3);
+        expect(
+          sim3.career.bayIndex === 3 &&
+          sim3.career.activeHideoutId === 'bldg_hideout_bay3' &&
+          sim3.city.placements.hideout?.siteId === 'bldg_hideout_bay3',
+          `preferredBay=3 should own bldg_hideout_bay3, got bay=${sim3.career.bayIndex}, active=${sim3.career.activeHideoutId}, placement=${sim3.city.placements.hideout?.siteId}`
+        );
+        sim3.dispose();
+      } finally {
+        if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage);
+        else delete g.localStorage;
+      }
     },
   },
   {

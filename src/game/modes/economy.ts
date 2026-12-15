@@ -660,25 +660,28 @@ export function purchaseHideout(
       msg: `Retrieve ${overflow} hidden item${overflow === 1 ? '' : 's'} before moving. This hideout has ${listing.hiddenSlots} hidden slots.`,
     };
   }
-  const paid = payClean(state, listing.costClean);
+  const isOwnStarterBay = building.garageBayNumber !== undefined && building.garageBayNumber === state.bayIndex;
+  const cost = isOwnStarterBay ? 0 : listing.costClean;
+  const paid = cost === 0 ? 'starter bay' : payClean(state, cost);
   if (!paid) {
     return {
       ok: false,
       listing,
-      msg: `Need $${listing.costClean.toLocaleString()} Clean Cash to move HQ to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).`,
+      msg: `Need $${cost.toLocaleString()} Clean Cash to move HQ to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).`,
     };
   }
-  // Single-hideout ownership: buying a new hideout replaces the previous one and migrates hidden items over
+  // Single-hideout ownership: buying a new hideout replaces the previous one and migrates hidden items over.
+  // Never downgrade paid realEstateTier or powerCapacity when relocating (#218 review).
   state.ownedHideoutIds = [building.id];
   state.activeHideoutId = building.id;
-  state.realEstateTier = listing.tier;
+  state.realEstateTier = Math.max(state.realEstateTier, listing.tier) as 1 | 2 | 3;
   state.powerCapacity = Math.max(state.powerCapacity, listing.powerCap);
   for (const item of state.hiddenItems) item.hideoutId = building.id;
   saveCareerToStorage(state);
   return {
     ok: true,
     listing,
-    msg: `Moved HQ to ${listing.name} for $${listing.costClean.toLocaleString()} (${paid})! Previous hideout released · Tier ${listing.tier} ${listing.storageLabel} (${listing.hiddenSlots} raid-proof slots, $${listing.hiddenCash.toLocaleString()} hidden cash).`,
+    msg: `Moved HQ to ${listing.name} for $${cost.toLocaleString()} (${paid})! Previous hideout released · Tier ${listing.tier} ${listing.storageLabel} (${listing.hiddenSlots} raid-proof slots, $${listing.hiddenCash.toLocaleString()} hidden cash).`,
   };
 }
 
