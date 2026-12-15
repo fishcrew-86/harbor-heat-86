@@ -717,6 +717,8 @@ export class AgentHarness {
     if (v) {
       v.pos = { x, y, z };
       v.vel = { x: 0, y: 0, z: 0 };
+      // a driven vehicle turns to the requested heading too (used to line a plane up on a runway, #255)
+      if (yaw !== undefined && me.vehicleId === v.id) v.yaw = yaw;
     }
     me.pos = { x, y, z };
     me.vel = { x: 0, y: 0, z: 0 };
