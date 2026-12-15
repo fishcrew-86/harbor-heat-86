@@ -1,6 +1,7 @@
 import type { Vec3 } from '../data/types';
 import { readFileSync } from 'node:fs';
 import { navFile, navHash } from './bakeNav';
+import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
 import { findStreetLampPositions, isInsideRoad } from '../data/streetLamps';
 import { findConnectedRoadPath } from '../sim/pathfinding';
@@ -9,7 +10,7 @@ import { PROP_ASSETS, propColliderBox, type PropAssetId, type PropInstance } fro
 import { RESPAWN_SEC } from '../sim/propCollision';
 import { corners } from '../sim/propPhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { SIDEWALK_W, streetLayout } from '../data/streetLayout';
+import { SIDEWALK_W, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
@@ -2825,6 +2826,42 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'pedestrians (#248): mainland districts, bridge shoulders and road clearance',
+    run: (h) => {
+      const city = h.sim.city;
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const { fraction, missing, islands, main } = navCoverage(city, data);
+      expect(fraction >= 0.95 && !missing.length, `coverage ${fraction}, missing ${missing}`);
+      expect(islands.map((d) => d.id).sort().join() === 'rocky_island,smugglers_cay', 'only offshore islands excluded');
+      const { keep } = streetLayout(city);
+      const crossings = pedestrianCrossings(city);
+      const bridges = city.bridges.filter((b) => b.kind === 'city_exit');
+      for (const [id, length, region, crossing, , cm] of data.runs) {
+        for (let i = 0; i < length; i++) {
+          const { x, z } = centre(data.width, id + i);
+          if (keep.inRoad(x, z)) {
+            const strip = crossings[crossing - 1]?.strip;
+            expect(strip && x >= strip.x0 && x <= strip.x1 && z >= strip.z0 && z <= strip.z1,
+              `road cell outside crossing at ${x}, ${z}`);
+          }
+          if (keep.inCanal(z, 0)) {
+            expect(region === main[0] && bridges.some((b) => Math.abs(z - b.z) <= b.widthZ / 2 &&
+              Math.abs(Math.abs(x - b.x) - (b.lengthX / 2 - 1.75)) < 0.8 && cm === b.topY * 100),
+              `unsupported or isolated canal cell at ${x}, ${z}`);
+          }
+        }
+      }
+      const nav = gridProvider(data);
+      for (const b of bridges) for (const side of [-1, 1]) {
+        const x = b.x + side * (b.lengthX / 2 - 1.75);
+        const trip = nav.requestPath({ x, y: b.topY, z: city.canalMinZ - 1 }, { x, y: b.topY, z: city.canalMaxZ + 1 });
+        let result = trip.next();
+        while (!result.done) result = trip.next();
+        expect(result.value && result.value.every((p) => Math.abs(p.x - x) < 1), `broken shoulder at ${b.id}`);
+      }
+    },
+  },
+  {
     name: 'pedestrians (#244): baked paths stay on crossings, reject disconnected trips and detect stale maps',
     run: (h) => {
       const city = h.sim.city;
@@ -2836,7 +2873,8 @@ const scenarios: Scenario[] = [
         while (!result.done) result = query.next();
         return result.value;
       };
-      for (const { from, to, roadId } of streetLayout(city).crosswalks) {
+      const crossings = pedestrianCrossings(city);
+      for (const { from, to, roadId } of crossings) {
         const a = nav.nearestWalkable({ ...from, y: 0 }, 0.6)!;
         const b = nav.nearestWalkable({ ...to, y: 0 }, 0.6)!;
         const route = a && b && path(a, b);
@@ -2849,7 +2887,7 @@ const scenarios: Scenario[] = [
             const x = p.x + (q.x - p.x) * k / n, z = p.z + (q.z - p.z) * k / n;
             expect(nav.isWalkable(x, z), `route leaves walkable cells at ${roadId}`);
             if (streetLayout(city).keep.inRoad(x, z)) {
-              const strip = streetLayout(city).crosswalks[(nav.crossingAt(x, z) ?? 0) - 1]?.strip;
+              const strip = crossings[(nav.crossingAt(x, z) ?? 0) - 1]?.strip;
               expect(strip && x >= strip.x0 && x <= strip.x1 && z >= strip.z0 && z <= strip.z1,
                 `jaywalking at ${roadId} (${x}, ${z})`);
               crossed = true;
