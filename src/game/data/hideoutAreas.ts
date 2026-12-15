@@ -186,6 +186,7 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       box('dumpster', 'dumpster', -22, 19, 3.2, 1.6, 1.5, 0x3d6f8f),
       ...barriers('barrier', 24, 2.5, 2),
     ],
+    street: { id: 'rocky_bunkers_track', name: 'Bunker Track', x: -597, z: -235, width: 11, depth: 6, orientation: 'ew', surface: 'dirt' },
   },
 ];
 
