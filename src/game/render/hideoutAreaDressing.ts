@@ -9,7 +9,7 @@ import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
  * unit, a guard booth and boom at a raised compound's ramp, a gate leaf at the
  * side gate, each unit's colour carried up onto its own stretch of roof, and pools of light under the lamps.
  */
-const DRESSED = /_(body|cabin|barrier(_mid)?_\d+|sandbags_\d+_-?1|roof_unit|tyres|booth)$/;
+const DRESSED = /_(body|cabin|barrier(_mid)?_\d+|sandbags_\d+_-?1|roof_unit|tyres|booth|gate_leaf)$/;
 
 export function isDressedHideoutProp(id: string): boolean {
   return DRESSED.test(id) && HIDEOUT_AREAS.some((area) => id.startsWith(`${area.id}_`));
@@ -22,7 +22,7 @@ function litMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshSt
   let m = mats.get(key);
   if (!m) {
     m = new THREE.MeshStandardMaterial({ color: eraGrade(color), emissive: eraGrade(color), roughness, metalness, flatShading: true });
-    mats.set(key, glowsAtNight(m, 'emissiveIntensity', 0, 0.22));
+    mats.set(key, glowsAtNight(m, 'emissiveIntensity', 0, 0.34));
   }
   return m;
 }
@@ -261,9 +261,42 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
       }
     }
 
+    /* ---------------- the vehicle gate's leaf: a barred steel gate, slid back along the fence ---------------- */
+    const leafProp = P('gate_leaf');
+    if (leafProp) {
+      const { len, rotY } = axes(leafProp);
+      const g = new THREE.Group();
+      g.position.set(leafProp.x, leafProp.baseY, leafProp.z);
+      g.rotation.y = rotY;
+      for (const y of [0.12, leafProp.height - 0.06]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.1), hazardLit);
+        rail.position.y = y;
+        g.add(rail);
+      }
+      const bars = Math.round(len / 0.32);
+      for (let k = 0; k <= bars; k++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(k % 8 === 0 ? 0.12 : 0.05, leafProp.height - 0.1, 0.05), hazardLit);
+        bar.position.set(-len / 2 + (len * k) / bars, leafProp.height / 2, 0);
+        g.add(bar);
+      }
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(len / 2, leafProp.height - 0.3), 0.08, 0.06), hazardLit);
+      brace.position.set(-len / 4, leafProp.height / 2, 0);
+      brace.rotation.z = Math.atan2(leafProp.height - 0.3, len / 2);
+      g.add(brace);
+      root.add(g);
+    }
+
     /* ---------------- the gate stands in the yard lamps' light ---------------- */
     const gateSpot = f.at(f.gateU, 5);
     pool(gateSpot.x, f.G, gateSpot.z, 16);
+    // a soft fill over the middle of the yard, so the units' doors and the cover between them never sink to black
+    for (const k of [0.25, 0.5, 0.75]) {
+      const fill = f.at(-f.hw + 2 * f.hw * k, f.Y * 0.55);
+      pool(fill.x, f.G, fill.z, f.hw * 1.1);
+    }
+    // and the way in from the road is lit too, so the gate reads from the street at night
+    const gateOut = f.at(f.gateU, -4);
+    pool(gateOut.x, 0, gateOut.z, 16);
 
     /* ---------------- lamps in the compound: pools of light under them at night ---------------- */
     for (const lamp of areaProps.filter((p) => p.kind === 'lamp')) {

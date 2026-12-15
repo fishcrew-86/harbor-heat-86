@@ -418,7 +418,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'hideout areas (#108, #196): drive through each gate into every unit, pick a unit as home, climb to the overwatch, walk the jetty',
+    name: 'hideout areas (#108, #196, #232): drive through each gate into every unit, pick a unit as home, climb to the overwatch, walk the jetty',
     run: (h) => {
       const city = h.sim.city;
       const colliders = buildSolidColliders(city);
