@@ -985,6 +985,30 @@ export function createItemRig(item: ItemEntity): ItemRig {
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));
     goldTop.position.y = 0.18;
     root.add(bag, goldTop);
+  } else if (item.kind === 'smuggle_crate') {
+    // a rough plank crate with corner battens, a rope sling and a stencilled band: contraband for an air run (#256)
+    const plank = flatMat(0x7a6448, 0.95, 0.02);
+    const batten = flatMat(0x4e3f2c, 0.95, 0.02);
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.8), plank);
+    crate.position.y = 0.16;
+    crate.castShadow = true;
+    root.add(crate);
+    for (const x of [-0.39, 0.39]) for (const z of [-0.39, 0.39]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 0.06), batten);
+      b.position.set(x, 0.16, z);
+      root.add(b);
+    }
+    for (const y of [-0.05, 0.37]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.05, 0.82), batten);
+      band.position.y = y;
+      root.add(band);
+    }
+    const stencil = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.81), flatMat(0xd0392b, 0.7, 0));
+    stencil.position.y = 0.2;
+    const rope = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 4, 10), flatMat(0xc8b48a, 0.9, 0));
+    rope.rotation.x = Math.PI / 2;
+    rope.position.y = 0.48;
+    root.add(stencil, rope);
   } else if (item.kind === 'freight_pallet') {
     // Block pallet (pale deck slats with gaps, nine blocks, open fork pockets) carrying a stepped stack of kraft
     // cartons under orange straps, so it reads as "a pallet of goods" from any side. Pivot sits 0.14 m above
