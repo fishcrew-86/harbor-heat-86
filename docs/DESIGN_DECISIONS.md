@@ -297,3 +297,28 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Exposing the Tier 3 Hidden Room to raids if the secret door is left open (rejected: auto-closing after 10 seconds avoids frustrating accidental losses while keeping the physical secret door).
   - Separate or bonus power circuit for the Tier 3 Hidden Room (rejected: a single shared Hideout Power Limit keeps Tier 3 balanced with ADR-019).
 
+---
+
+## ADR-023: 4-Tier Verticality, Mega-Scale Heist Buildings & OTIS Elevators
+- **Status:** Proposed
+- **Decision:**
+  - **Grand Heist Footprint Scale:** Major heist locations (Casino-Hotel, Art Gallery, Armored-Car Depot, Bank, Jewelry Exchange, Evidence Lockup) and major warehouses are scaled to occupy **50%–75% of their city block**, reserving the remaining 25%–50% for flanking alleys, loading/getaway bays, exterior fire escapes, and street cover (preserving ADR-020's four entries).
+  - **4-Tier Verticality Ladder (`docs/VERTICALITY_SPEC.md`):**
+    - **Tier 1 (`F1 + Roof`):** Quick Stops, small shops, starter bays.
+    - **Tier 2 (`F1 → F2 + Roof`):** Mid-size interiors and warehouses (stairs, mezzanines/catwalks, roof hatch).
+    - **Tier 3 (`F1 → F2 → F3/Roof`):** Large Big Scores (stairs + **OTIS** elevator + skybridge/roof-jump links).
+    - **Tier 4 (`F1 → F2 → F3 → F4/Roof` + Skyscraper `F10` Express):** Mega Big Scores and Downtown Skyscrapers (**OTIS** elevators, grand staircases, elevated skybridges, rooftop helipads/sky-ramps).
+  - **Skyscraper Playable Interiors:** Tall downtown skyscrapers feature **3 playable OTIS stops** — **F1 Ground Lobby**, **F10 Panoramic Penthouse / Top Floor** (floor-to-ceiling city overlooks), and **Rooftop / Helipad** — with `F2–F9` skipped via an Express Shaft. Across the city, **only 1–2 skyscrapers offer buyable Penthouse Hideouts**; other skyscrapers serve as High-Stakes Penthouse Heist Targets or Public Overlooks / Helipads / Sky-Ramps.
+  - **Elevators (1980s OTIS Flavor):** All in-game elevators are subtly styled as classic **OTIS** lifts (understated brass `OTIS` nameplate on the transom/panel, brass/steel bi-parting doors, floor-indicator strip, soft chime). Riding uses animated doors + a ~1.5 s floor-counter transit beat transitioning cleanly to the destination cab (zero physics clipping with carried loot or multiplayer crewmates).
+  - **Heat & Lockdown Behavior:** Elevators work freely with carried loot and bulk bags at **Heat 0–2**, and enter **safety lockdown at Heat 3+**, forcing players onto stairs, fire escapes, roof hatches, or rooftop escapes during hot pursuits.
+- **Rationale:**
+  - Current Big Scores (e.g. Pierlight Casino at 34×22 m and Tideline Art Gallery at 34×16 m) read too small for multi-stage heists, and Harbor City's skyline skyscrapers currently lack interior payoff. Dedicating 50%–75% of a block to grand heist locations and connecting F1–F4 + F10 skyscraper penthouses via OTIS elevators gives Harbor City real vertical depth and memorable skyline vistas while keeping performance clean by skipping middle skyscraper floors.
+  - Limiting buyable Penthouse Hideouts to 1–2 exclusive towers keeps them prestigious while freeing other skyscrapers for heist targets and public overlooks/helipads.
+  - Animated-door OTIS transitions (~1.5 s chime + floor counter) avoid moving-platform physics bugs with bulk bags and networked peers while preserving tactile 1980s flavor.
+- **Considered Options:**
+  - Physically moving 3D elevator cabs with real-time platform physics (rejected: high risk of clipping/jitter with bulk loot and multiplayer sync).
+  - Making every floor F1–F10 playable on every skyscraper (rejected: bloated geometry and repetitive office floors).
+  - Keeping existing 34×22 m Big Score footprints and only growing upward (rejected: Casino and Art Gallery need genuine grand-hall / warehouse floorplans).
+  - Locking OTIS elevators at any Heat > 0 or never locking them down (rejected: Heat 0–2 free use + Heat 3+ safety lockdown balances everyday convenience with high-heat escape tension).
+
+
