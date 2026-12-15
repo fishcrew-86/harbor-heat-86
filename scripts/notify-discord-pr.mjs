@@ -194,7 +194,7 @@ async function main() {
 
   const ghArgs = [
     'pr', 'view', String(args.pr),
-    '--json', 'number,title,url,author,baseRefName,headRefName,state,mergedAt,isDraft,body,additions,deletions,changedFiles',
+    '--json', 'number,title,url,author,baseRefName,headRefName,state,mergedAt,isDraft,body,additions,deletions,changedFiles,reviewRequests,reviews,reviewDecision',
   ];
   if (args.repo) ghArgs.push('--repo', args.repo);
 
@@ -206,21 +206,59 @@ async function main() {
   const attached = downloads.filter((d) => d.ok);
   const skipped = downloads.filter((d) => !d.ok);
 
+  const authorLogin = pr.author?.login ?? 'unknown';
+  const requestedLogins = (pr.reviewRequests ?? []).map((r) => r.login).filter(Boolean);
+
+  // Track each reviewer's latest decisive review (CHANGES_REQUESTED or APPROVED)
+  const latestByReviewer = new Map();
+  for (const rev of pr.reviews ?? []) {
+    const login = rev.author?.login;
+    if (!login || (rev.state !== 'CHANGES_REQUESTED' && rev.state !== 'APPROVED')) continue;
+    latestByReviewer.set(login, rev.state);
+  }
+  const changeRequesters = [...latestByReviewer.entries()]
+    .filter(([, state]) => state === 'CHANGES_REQUESTED')
+    .map(([login]) => `@${login}`);
+
   const isMerged = Boolean(pr.mergedAt) || pr.state === 'MERGED';
-  const statusLabel = isMerged ? 'Merged' : pr.isDraft ? 'Draft' : 'Ready for Review';
-  const color = isMerged ? 0x22c55e : pr.isDraft ? 0x94a3b8 : 0x5865f2;
+  let statusLabel = 'Pending Review';
+  let waitingOn = requestedLogins.length
+    ? requestedLogins.map((u) => `@${u}`).join(', ')
+    : `@${authorLogin} (needs reviewer)`;
+  let color = 0x5865f2; // blurple: pending review
+
+  if (isMerged) {
+    statusLabel = 'Merged';
+    waitingOn = 'Done (Landed)';
+    color = 0x22c55e;
+  } else if (pr.isDraft) {
+    statusLabel = 'Draft (In Progress)';
+    waitingOn = `@${authorLogin} (finish draft)`;
+    color = 0x94a3b8;
+  } else if (pr.reviewDecision === 'CHANGES_REQUESTED' || changeRequesters.length > 0) {
+    statusLabel = changeRequesters.length
+      ? `Changes Requested (by ${changeRequesters.join(', ')})`
+      : 'Changes Requested';
+    waitingOn = `@${authorLogin} (address feedback)`;
+    color = 0xef4444; // red: action needed by author
+  } else if (pr.reviewDecision === 'APPROVED') {
+    statusLabel = 'Approved';
+    waitingOn = `@${authorLogin} (ready to merge)`;
+    color = 0x10b981; // emerald: approved
+  }
 
   const closesMatches = [...(pr.body || '').matchAll(/\b(?:Closes|Fixes|Resolves)\s+#(\d+)/gi)].map((m) => `#${m[1]}`);
   const closesText = closesMatches.length ? [...new Set(closesMatches)].join(', ') : 'None';
 
   const embed = {
-    title: `PR #${pr.number}: ${pr.title}`.slice(0, 256),
+    title: `[${statusLabel.split(' (')[0]}] PR #${pr.number}: ${pr.title}`.slice(0, 256),
     url: pr.url,
     color,
     description: summary,
     fields: [
-      { name: 'Author', value: `@${pr.author?.login ?? 'unknown'}`, inline: true },
+      { name: 'Waiting On', value: waitingOn, inline: true },
       { name: 'Status', value: statusLabel, inline: true },
+      { name: 'Author', value: `@${authorLogin}`, inline: true },
       { name: 'Changes', value: `${pr.changedFiles ?? 0} files (+${pr.additions ?? 0}/-${pr.deletions ?? 0})`, inline: true },
       { name: 'Branch', value: `\`${pr.headRefName}\` -> \`${pr.baseRefName}\``, inline: true },
       { name: 'Issues', value: closesText, inline: true },

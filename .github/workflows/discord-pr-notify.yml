@@ -5,6 +5,8 @@ name: Discord PR media summary
 on:
   pull_request:
     types: [opened, ready_for_review, reopened, closed]
+  pull_request_review:
+    types: [submitted, dismissed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -27,8 +29,8 @@ jobs:
       (
         !github.event.pull_request.draft &&
         (
-          github.event.action != 'closed' ||
-          github.event.pull_request.merged == true
+          (github.event_name == 'pull_request' && (github.event.action != 'closed' || github.event.pull_request.merged == true)) ||
+          (github.event_name == 'pull_request_review' && github.event.review.state != 'commented')
         )
       )
     runs-on: ubuntu-latest
