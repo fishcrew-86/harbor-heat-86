@@ -41,6 +41,7 @@ import { findNearestRoadNode } from '../sim/pathfinding';
 import * as THREE from 'three';
 import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
+import { KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
 import { BUST_FINE_PER_HEAT, buyFrontBusiness, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
@@ -3507,6 +3508,31 @@ const scenarios: Scenario[] = [
       arrived(h, `${control.x}, ${blockB.z - 5}`, { radius: 2.0 });
       arrived(h, `${yard.x}, ${yard.z}`, { radius: 2.5 });
       expect(h.observe().player.inside === null, `expected outside in exercise yard, got ${h.observe().player.inside}`);
+    },
+  },
+  {
+    name: 'casino koi billboard (#282): the pond keeps game time, never races to catch up, and alternates feeding and paw',
+    run: () => {
+      expect(koiEventsBetween(0, 20).map((e) => e.kind).join() === 'feed', 'first event is a feeding at 20 s');
+      expect(koiEventsBetween(20, 40).map((e) => e.kind).join() === 'paw', 'an event on the boundary fires once, then the paw');
+      expect(koiEventsBetween(0, 80).every((e) => e.u >= 0.2 && e.u <= 0.8 && e.v >= 0.25 && e.v <= 0.75), 'events land well inside the board');
+      // a canvas whose drawing calls do nothing: the pond engine itself is the real one
+      const noop = () => new Proxy({} as Record<PropertyKey, unknown>, { get: (o, k) => o[k] ?? (() => undefined), set: (o, k, v) => { o[k] = v; return true; } });
+      const ctx = noop();
+      (globalThis as { Path2D?: unknown }).Path2D ??= function () { return noop(); }; // browser-only; the paw is drawn with it
+      const pond = new KoiPond({ width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement, 840, 348, 1);
+      pond.advanceTo(5000); // the first call only sets the baseline
+      expect(pond.time === 0, 'joining late does not fast-forward');
+      pond.advanceTo(5000.1);
+      expect(Math.abs(pond.time - 0.1) < 1e-6, 'follows game time');
+      pond.advanceTo(5600);
+      expect(Math.abs(pond.time - 0.35) < 1e-6, 'a long gap moves it on by at most 0.25 s');
+      pond.advanceTo(5600);
+      pond.advanceTo(10);
+      expect(Math.abs(pond.time - 0.35) < 1e-6, 'a pause or a clock reset holds it still');
+      const seen: string[] = [];
+      for (let s = 10; s <= 51; s += 0.1) seen.push(...pond.advanceTo(s).map((e) => e.kind));
+      expect(seen.join() === 'feed,paw', `expected feed,paw, got ${seen.join()}`);
     },
   },
 ];
