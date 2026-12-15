@@ -5,6 +5,7 @@ import { easeObjectFade, OCCLUDER_ALPHA } from './render/occlusionFade';
 import {
   addOccludedSilhouette,
   createAgentRig,
+  poseAtHelm,
   createItemRig,
   createRemotePeerRig,
   createVehicleRig,
@@ -15,6 +16,7 @@ import {
   type ItemRig,
   type VehicleRig,
 } from './render/entityMeshes';
+import { VEHICLE_ARCHETYPES } from './data/vehicleConfig';
 import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
@@ -444,6 +446,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, held !== null && bulkIds.has(held), gunFx.gunPose(a, snap, sim.elapsedSec));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
+      // an open boat has no cabin: its driver stands at the helm (#233)
+      const boat = a.vehicleId ? snap.vehicles.find((v) => v.id === a.vehicleId) : undefined;
+      const boatRig = boat && VEHICLE_ARCHETYPES[boat.archetype].water ? vehicleRigs.get(boat.id) : undefined;
+      if (boatRig && a.alive && !(a.isLocal && cameraRig.hidesLocalBody)) poseAtHelm(rig, boatRig);
     }
 
     // Sync physical items

@@ -60,6 +60,8 @@ export interface HideoutArea {
 const FENCE = 0x8a9396;
 /** the sea's surface, where the boats at the jetty float */
 const WATER_Y = -1.8;
+/** how many of a jetty's slips hold a drivable speedboat (#233) */
+const DRIVABLE_BOATS = 2;
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 const box = (id: string, kind: PropDef['kind'], u: number, v: number, du: number, dv: number, height: number, color: number): LocalBox =>
   ({ id, kind, u, v, du, dv, height, color });
@@ -334,9 +336,12 @@ function build(area: HideoutArea, firstBay: number) {
       prop(box(`boat_door_${i + 1}`, 'partition', u, back + 0.08, W - 5, 0.16, 4.4, 0x5f6e74), JETTY_Y),
       ...[-1, 1].map((side) => prop(box(`boat_door_${i + 1}_jamb_${side}`, 'partition', u + side * ((W - 5) / 2 + 0.25), back + 0.15, 0.5, 0.3, 4.8,
         area.accents[i % area.accents.length]), JETTY_Y)),
-      prop(box(`boat_${i + 1}_hull`, 'crate', u + 3.2, back + WALK + SLIP / 2, 2.6, 8, 1.75, [0xe8e4da, 0x2f5f8a, 0xb94a3a][i % 3]), WATER_Y),
-      // the wheelhouse rises out of the hull from the waterline
-      { ...prop(box(`boat_${i + 1}_cabin`, 'crate', u + 3.2, back + WALK + SLIP / 2 + 1, 2, 2.6, 2.9, 0xd9d6cc), WATER_Y), solid: false },
+      // the first slips' boats are real speedboats you can take out (#233); the rest stay tied up
+      ...(i < DRIVABLE_BOATS ? [] : [
+        prop(box(`boat_${i + 1}_hull`, 'crate', u + 3.2, back + WALK + SLIP / 2, 2.6, 8, 1.75, [0xe8e4da, 0x2f5f8a, 0xb94a3a][i % 3]), WATER_Y),
+        // the wheelhouse rises out of the hull from the waterline
+        { ...prop(box(`boat_${i + 1}_cabin`, 'crate', u + 3.2, back + WALK + SLIP / 2 + 1, 2, 2.6, 2.9, 0xd9d6cc), WATER_Y), solid: false },
+      ]),
       prop(box(`slip_${i + 1}_post`, 'bollard', u + 1, far - 0.4, 0.35, 0.35, 0.9, 0x5a4a38), JETTY_Y),
       // a dock lamp at the end of each slip
       prop(box(`slip_${i + 1}_lamp`, 'lamp', u - 1, far - 0.4, 0.25, 0.25, 3.2, 0x3a3f44), JETTY_Y),
@@ -367,7 +372,13 @@ function build(area: HideoutArea, firstBay: number) {
   const sideSign = { label: 'SIDE GATE', sublabel: area.name.toUpperCase(),
     pos: G ? p3(-hw - 3.6, sideGate.v0 - 14, 2.4) : p3(-hw - 0.6, sideGate.v0 - 1.4, 2.4), baseY: 0, yaw: G ? outward : yaw(-rx, -rz), width: 2.6, color: '#2b3a3f' };
   const signs = [sign, ...plates, sideSign];
-  return { buildings: area.landmark ? [...buildings, area.landmark] : buildings, sites, props, decks, ramps, pillars, district, bays, signs };
+  // each drivable boat's berth beside its slip, bow out to sea: a Site node, so its spawn goes through a Placement
+  const boats = area.jetty ? slipUs.slice(0, DRIVABLE_BOATS).map((u, i) => {
+    const nodeId = `boat_berth_${i + 1}`;
+    sites.find(({ id }) => id === area.id)!.nodes[nodeId] = { ...at(u + 3.2, back + WALK + SLIP / 2), baseY: WATER_Y + 0.05, yaw: inward };
+    return { placementId: `${area.id}_boat_${i + 1}`, siteId: area.id, nodeId, label: `${area.name.split(' ')[0]} Speedboat ${i + 1}` };
+  }) : [];
+  return { buildings: area.landmark ? [...buildings, area.landmark] : buildings, sites, props, decks, ramps, pillars, district, bays, signs, boats };
 }
 
 export function addHideoutAreas(city: CityConfig): CityConfig {
@@ -386,8 +397,15 @@ export function addHideoutAreas(city: CityConfig): CityConfig {
       placements[ids.returnWalkway] = { siteId, nodeId: 'return_walkway' };
     }
   }
+  const boats = areas.flatMap(({ boats }) => boats);
+  for (const b of boats) placements[b.placementId] = { siteId: b.siteId, nodeId: b.nodeId };
+  const sites = areas.flatMap(({ sites }) => sites);
   return {
     ...city,
+    spawns: [...city.spawns, ...boats.map((b) => {
+      const node = sites.find(({ id }) => id === b.siteId)!.nodes[b.nodeId];
+      return { id: `spawn_${b.placementId}`, kind: 'vehicle' as const, archetype: 'boat' as const, x: node.x, z: node.z, baseY: node.baseY, yaw: node.yaw, label: b.label };
+    })],
     roads: [...city.roads, ...HIDEOUT_AREAS.flatMap(({ street }) => street ? [street] : [])],
     districts: [...city.districts, ...areas.map(({ district }) => district)],
     buildings: [...city.buildings, ...areas.flatMap(({ buildings }) => buildings)],

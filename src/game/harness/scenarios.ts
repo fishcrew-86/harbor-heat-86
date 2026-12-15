@@ -24,7 +24,8 @@ import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { getHideoutKeypadWorldPos, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { giveItemToAgent } from '../sim/itemSystem';
-import { stepAgentOnFoot } from '../sim/agentPhysics';
+import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
+import { isNavigableWater } from '../sim/boatPhysics';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { validateCitySpatialInvariants } from '../sim/spatialValidator';
 import { ITEM_TEMPLATES, RACK_CATALOG } from '../data/itemConfig';
@@ -485,6 +486,58 @@ const scenarios: Scenario[] = [
           sim.dispose();
         }
       }
+    },
+  },
+  {
+    name: 'drivable boat (#233): board at Marsh Point, cross to Smugglers\' Cay and Rocky Island, step off at each dock, never beach',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const boat = h.sim.vehicles.find((v) => v.id === 'spawn_marsh_boathouse_boat_1');
+      expect(boat && VEHICLE_ARCHETYPES[boat.archetype].water, 'Marsh Point should have a drivable speedboat at its first slip');
+      const agent = h.sim.getLocalAgent();
+      if (agent.vehicleId) tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      // board from the slip beside it
+      agent.pos = { x: boat!.pos.x - 2.2, y: 0.35, z: boat!.pos.z + 3.2 };
+      const boarded = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      expect(boarded.action === 'entered' && boarded.vehicle === boat, `the player should board the boat from its slip (${boarded.action})`);
+      const sail = (points: [number, number][]) => {
+        for (const [x, z] of points) {
+          const [dx, dz] = [x - boat!.pos.x, z - boat!.pos.z];
+          boat!.yaw = Math.atan2(dx, dz);
+          boat!.vel = { x: 0, y: 0, z: 0 };
+          let i = 0;
+          for (; i < 6000 && (x - boat!.pos.x) * dx + (z - boat!.pos.z) * dz > 0; i++) {
+            stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: Math.hypot(x - boat!.pos.x, z - boat!.pos.z) < 12 ? 0.35 : 1 }, city, colliders, 1 / 60);
+          }
+          expect(i < 6000, `the boat stalled at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)} short of ${x}, ${z}`);
+          expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat left the water at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)}`);
+        }
+      };
+      const stepOff = (where: string) => {
+        boat!.vel = { x: 0, y: 0, z: 0 };
+        const res = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+        expect(res.action === 'exited' && Math.abs(agent.pos.y - 0.35) < 0.05, `the player should step off onto the ${where} dock (${res.action}, y ${agent.pos.y.toFixed(2)})`);
+        const back = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+        expect(back.action === 'entered', `the player should get back aboard at the ${where} dock (${back.action}; boat at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.y.toFixed(2)}, ${boat!.pos.z.toFixed(1)})`);
+      };
+      // out to sea, then no stepping off in open water
+      sail([[530, boat!.pos.z], [560, 445]]);
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).action === 'no_landing', 'there is nowhere to step off in open water');
+      // Smugglers' Cay
+      const cay = city.sites.find(({ id }) => id === 'smugglers_cay_dock')!.nodes.berth;
+      sail([[cay.x, 445], [cay.x, cay.z]]);
+      stepOff('Smugglers\' Cay');
+      // round the south of the mainland and up the west side to Rocky Island
+      const rocky = city.sites.find(({ id }) => id === 'rocky_island_dock')!.nodes.berth;
+      sail([[cay.x, 445], [400, 410], [-530, 410], [-530, rocky.z], [rocky.x, rocky.z]]);
+      stepOff('Rocky Island');
+      // full throttle at a beach: the boat stops at the waterline instead of driving up it
+      boat!.yaw = Math.PI / 2;
+      for (let i = 0; i < 600; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+      boat!.yaw = -Math.PI / 2;
+      for (let i = 0; i < 900; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+      expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat should stop at the shore, not beach (at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)})`);
     },
   },
   {
