@@ -86,6 +86,15 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       mooring: { x: -572, z: -242.6, baseY: city.waterY + 0.05, yaw: -Math.PI / 2 },
     } },
   );
+  // an air drop beside each island strip (#256): where a smuggling run's crates are carried from the plane
+  const drops = [
+    { id: 'smuggle_drop_lighthouse', island: 'lighthouse', name: 'Lighthouse Island drop', x: 634, z: -262 },
+    { id: 'smuggle_drop_cay', island: 'smugglers_cay', name: "Smugglers' Cay drop", x: 614, z: 300 },
+    { id: 'smuggle_drop_rocky', island: 'rocky_island', name: 'Rocky Island drop', x: -644, z: -282 },
+  ];
+  sites.push(...drops.map(({ id, island, x, z }) => ({ id, district: island, tierHint: 'exterior' as const, nodes: {
+    drop: { x, z, baseY: 0, yaw: 0 },
+  } })));
   sites.push({
     id: 'port_buyer_berth', district: 'Container Port', tierHint: 'exterior',
     nodes: { freighter_apron: { x: 341, z: 68, baseY: 0.4, yaw: 0 } },
@@ -107,12 +116,16 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
   );
   return {
     ...city, terrain, worldHalfX, worldHalfZ, roadGraph,
+    wayfindingSigns: [...(city.wayfindingSigns ?? []), ...drops.map(({ x, z, name }) => ({
+      label: 'AIR DROP', sublabel: name.toUpperCase(), pos: { x: x - 3.2, y: 2.2, z: z + 2.8 }, baseY: 0, yaw: -Math.PI / 2, width: 2.6, color: '#2b3a3f',
+    }))],
     landingStrips: airportRoads,
     buildings: [...city.buildings, ...hangars, lighthouse],
     sites: [...city.sites, ...sites],
     placements: {
       ...city.placements,
       night_dockside_buyer: { siteId: 'port_buyer_berth', nodeId: 'freighter_apron' },
+      ...Object.fromEntries(drops.map(({ id }) => [id, { siteId: id, nodeId: 'drop' }])),
       smugglers_cay_berth: { siteId: 'smugglers_cay_dock', nodeId: 'berth' },
       rocky_island_berth: { siteId: 'rocky_island_dock', nodeId: 'berth' },
     },
@@ -142,6 +155,12 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       { id: 'port_crane_return', name: 'Container Yard Return', category: 'return', x: 317, z: 32, width: 7, length: 22, dirX: -1, dirZ: 0, baseY: 0, topY: 5, launchImpulse: 1, solidBase: true, color: 0x777f83, stripeColor: 0xc18d38, approachClearance: 7, landingTargetId: 'port_crane_catwalk' },
     ],
     props: [...city.props,
+      // each air drop: a dark pad to set the crates on, a lamp over it, and a pile of empty crates beside it
+      ...drops.flatMap(({ id, x, z }) => [
+        { id: `${id}_pad`, kind: 'rack_pad' as const, x, z, baseY: 0, width: 5, depth: 5, height: 0.04, yaw: 0, color: 0xb8973a, solid: false },
+        { id: `${id}_lamp`, kind: 'lamp' as const, x: x + 3.4, z: z - 2.6, baseY: 0, width: 0.3, depth: 0.3, height: 5, yaw: 0, color: 0x3a3f44, solid: true },
+        { id: `${id}_empties`, kind: 'crate' as const, x: x + 3.4, z: z + 1.6, baseY: 0, width: 1.6, depth: 1.2, height: 1, yaw: 0, color: 0x7a6448, solid: true },
+      ]),
       { id: 'port_refrigerated_container', kind: 'container', x: 272, z: 22, width: 11, depth: 3, baseY: 0, height: 3, yaw: 0, color: 0x789982, solid: true },
       { id: 'port_red_container', kind: 'container', x: 288, z: 22, width: 11, depth: 3, baseY: 0, height: 3, yaw: 0, color: 0xb05b44, solid: true },
       { id: 'port_red_top_container', kind: 'container', x: 288, z: 22, width: 11, depth: 3, baseY: 3, height: 3, yaw: 0, color: 0x946a4e, solid: true },
@@ -150,6 +169,7 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       id: 'container_port', name: 'CONTAINER PORT', zone: 'city', minX: 204, maxX: 394, minZ: 12, maxZ: 72, color: '#c18d38',
     }, ...ISLANDS.map((island) => ({
       id: island.id,
+      isolatedIsland: island.id !== 'lighthouse',
       name: island.name,
       zone: 'city' as const,
       minX: island.x - island.halfX,
