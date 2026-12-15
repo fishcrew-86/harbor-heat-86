@@ -1009,6 +1009,22 @@ export function createItemRig(item: ItemEntity): ItemRig {
     rope.rotation.x = Math.PI / 2;
     rope.position.y = 0.48;
     root.add(stencil, rope);
+    // the parachute it falls under after being kicked out of a plane (#257): a striped canopy on four lines
+    const chute = new THREE.Group();
+    chute.name = 'chute';
+    chute.visible = false;
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2.4),
+      new THREE.MeshStandardMaterial({ color: 0xe0703a, roughness: 0.8, side: THREE.DoubleSide, flatShading: true }));
+    canopy.scale.y = 0.55;
+    canopy.position.y = 3.1;
+    chute.add(canopy);
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.02, 2.8, 0.02), flatMat(0xe8e2d0, 0.8, 0));
+      line.position.set(x * 0.55, 1.95, z * 0.55);
+      line.rotation.set(z * 0.36, 0, -x * 0.36);
+      chute.add(line);
+    }
+    root.add(chute);
   } else if (item.kind === 'freight_pallet') {
     // Block pallet (pale deck slats with gaps, nine blocks, open fork pockets) carrying a stepped stack of kraft
     // cartons under orange straps, so it reads as "a pallet of goods" from any side. Pivot sits 0.14 m above
@@ -1111,6 +1127,8 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
 
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
+  const chute = rig.root.getObjectByName('chute');
+  if (chute) chute.visible = Boolean(item.chute);
 }
 
 export function createRemotePeerRig(peer: PeerStatePacket): THREE.Group {
