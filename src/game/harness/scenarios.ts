@@ -20,11 +20,13 @@ import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
+import type { PlayerInput } from '../data/types';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { getHideoutKeypadWorldPos, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { giveItemToAgent } from '../sim/itemSystem';
-import { stepAgentOnFoot } from '../sim/agentPhysics';
+import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
+import { isNavigableWater } from '../sim/boatPhysics';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { validateCitySpatialInvariants } from '../sim/spatialValidator';
 import { ITEM_TEMPLATES, RACK_CATALOG } from '../data/itemConfig';
@@ -488,6 +490,58 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'drivable boat (#233): board at Marsh Point, cross to Smugglers\' Cay and Rocky Island, step off at each dock, never beach',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const boat = h.sim.vehicles.find((v) => v.id === 'spawn_marsh_boathouse_boat_1');
+      expect(boat && VEHICLE_ARCHETYPES[boat.archetype].water, 'Marsh Point should have a drivable speedboat at its first slip');
+      const agent = h.sim.getLocalAgent();
+      if (agent.vehicleId) tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      // board from the slip beside it
+      agent.pos = { x: boat!.pos.x - 2.2, y: 0.35, z: boat!.pos.z + 3.2 };
+      const boarded = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      expect(boarded.action === 'entered' && boarded.vehicle === boat, `the player should board the boat from its slip (${boarded.action})`);
+      const sail = (points: [number, number][]) => {
+        for (const [x, z] of points) {
+          const [dx, dz] = [x - boat!.pos.x, z - boat!.pos.z];
+          boat!.yaw = Math.atan2(dx, dz);
+          boat!.vel = { x: 0, y: 0, z: 0 };
+          let i = 0;
+          for (; i < 6000 && (x - boat!.pos.x) * dx + (z - boat!.pos.z) * dz > 0; i++) {
+            stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: Math.hypot(x - boat!.pos.x, z - boat!.pos.z) < 12 ? 0.35 : 1 }, city, colliders, 1 / 60);
+          }
+          expect(i < 6000, `the boat stalled at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)} short of ${x}, ${z}`);
+          expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat left the water at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)}`);
+        }
+      };
+      const stepOff = (where: string) => {
+        boat!.vel = { x: 0, y: 0, z: 0 };
+        const res = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+        expect(res.action === 'exited' && Math.abs(agent.pos.y - 0.35) < 0.05, `the player should step off onto the ${where} dock (${res.action}, y ${agent.pos.y.toFixed(2)})`);
+        const back = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+        expect(back.action === 'entered', `the player should get back aboard at the ${where} dock (${back.action}; boat at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.y.toFixed(2)}, ${boat!.pos.z.toFixed(1)})`);
+      };
+      // out to sea, then no stepping off in open water
+      sail([[530, boat!.pos.z], [560, 445]]);
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).action === 'no_landing', 'there is nowhere to step off in open water');
+      // Smugglers' Cay
+      const cay = city.sites.find(({ id }) => id === 'smugglers_cay_dock')!.nodes.berth;
+      sail([[cay.x, 445], [cay.x, cay.z]]);
+      stepOff('Smugglers\' Cay');
+      // round the south of the mainland and up the west side to Rocky Island
+      const rocky = city.sites.find(({ id }) => id === 'rocky_island_dock')!.nodes.berth;
+      sail([[cay.x, 445], [400, 410], [-530, 410], [-530, rocky.z], [rocky.x, rocky.z]]);
+      stepOff('Rocky Island');
+      // full throttle at a beach: the boat stops at the waterline instead of driving up it
+      boat!.yaw = Math.PI / 2;
+      for (let i = 0; i < 600; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+      boat!.yaw = -Math.PI / 2;
+      for (let i = 0; i < 900; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+      expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat should stop at the shore, not beach (at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)})`);
+    },
+  },
+  {
     name: 'private hangar lots (#234): taxi off the airstrip into each hangar, and walk to its office',
     run: (h) => {
       const city = h.sim.city;
@@ -524,6 +578,220 @@ const scenarios: Scenario[] = [
         expect(Math.hypot(office.x - foot.pos.x, office.z - foot.pos.z) < 0.8, `${hangar.id}: the way should lead into the office (at ${foot.pos.x.toFixed(1)}, ${foot.pos.z.toFixed(1)})`);
         expect(city.placements[`${hangar.id}_apron`]?.siteId === hangar.id, `${hangar.id} should have an apron placement`);
       }
+    },
+  },
+  {
+    name: 'bush plane (#255): taxi out of a private hangar, take off from the County Airstrip, fly to Lighthouse Island, land, climb out; crashes recover',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const planes = h.sim.vehicles.filter((v) => VEHICLE_ARCHETYPES[v.archetype].air);
+      expect(planes.length === 3, `each private hangar should have a bush plane (${planes.length})`);
+      const p = planes.find((v) => v.id === 'spawn_private_hangar_2_plane')!;
+      const hangar = city.buildings.find(({ id }) => id === 'private_hangar_2')!;
+      expect(Math.abs(p.pos.x - hangar.x) < hangar.width / 2 && Math.abs(p.pos.z - hangar.z) < hangar.depth / 2, 'the plane should be parked inside its hangar');
+      const agent = h.sim.getLocalAgent();
+      if (agent.vehicleId) tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      agent.pos = { x: p.pos.x - 3, y: 0, z: p.pos.z + 2 };
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).vehicle === p, 'the pilot should climb in on the hangar floor');
+      const crash = { count: 0 };
+      const crashes = (): number => crash.count;
+      const step = (inp: Partial<PlayerInput>) => stepVehiclePhysics(p, { ...createEmptyPlayerInput(), ...inp }, city, colliders, 1 / 60, false,
+        { onPlaneCrash: () => { crash.count++; } });
+      const angTo = (x: number, z: number) => {
+        let d = Math.atan2(x - p.pos.x, z - p.pos.z) - p.yaw;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return d;
+      };
+      const clamp1 = (n: number) => Math.max(-1, Math.min(1, n));
+      // taxi slowly, braking for the turns
+      const taxi = (x: number, z: number) => {
+        let i = 0;
+        for (; i < 3000 && Math.hypot(x - p.pos.x, z - p.pos.z) > 2; i++) {
+          const d = angTo(x, z);
+          const fast = p.speed > (Math.abs(d) > 0.3 ? 3 : 7);
+          step({ throttle: fast ? -1 : (p.power ?? 0) < 0.35 ? 1 : 0, steer: clamp1(-d * 3), handbrake: fast });
+        }
+        expect(i < 3000 && p.grounded, `the plane should taxi to ${x}, ${z} (at ${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)})`);
+      };
+      taxi(418, p.pos.z);
+      taxi(436, p.pos.z);
+      taxi(436, 192);
+      for (let i = 0; i < 1500 && Math.abs(angTo(436, 330)) > 0.05; i++) {
+        const fast = p.speed > 3;
+        step({ throttle: fast ? -1 : (p.power ?? 0) < 0.3 ? 1 : 0, steer: clamp1(-angTo(436, 330) * 3), handbrake: fast });
+      }
+      // the take-off roll: full power, pull up past rotation speed
+      let roll = 0;
+      for (; roll < 1500 && p.grounded; roll++) step({ throttle: 1, steer: -angTo(436, 330) * 2, flightPitch: p.speed > 23 ? 1 : 0 });
+      expect(!p.grounded && p.pos.z < 324, `the plane should lift off before the end of the strip (at z ${p.pos.z.toFixed(1)})`);
+      const fly = (x: number, z: number, alt: number, near = 30) => {
+        let i = 0;
+        for (; i < 6000 && Math.hypot(x - p.pos.x, z - p.pos.z) > near; i++) {
+          step({ throttle: (p.power ?? 0) < 0.65 ? 1 : -1, steer: clamp1(-angTo(x, z) * 2), flightPitch: clamp1((alt - p.pos.y) * 0.05) });
+        }
+        expect(i < 6000 && !p.grounded && crashes() === 0, `the plane should fly to ${x}, ${z} (at ${p.pos.x.toFixed(0)}, ${p.pos.y.toFixed(0)}, ${p.pos.z.toFixed(0)}; crash.count ${crash.count})`);
+      };
+      fly(436, 360, 50);
+      // no climbing out in mid-air
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).action === 'no_landing', 'the pilot cannot climb out in flight');
+      fly(624, 60, 40);
+      fly(624, -20, 22, 12);
+      // the approach: glide down the Lighthouse Island strip on low power, easing on at the bottom
+      for (let i = 0; i < 4000 && !p.grounded; i++) {
+        const target = Math.max(0, (p.pos.z + 205) * 0.12);
+        step({ throttle: (p.power ?? 0) > 0.3 ? -1 : 0, steer: clamp1(-angTo(624, -300) * 2),
+          flightPitch: p.pos.y < 4 ? -0.12 : clamp1((target - p.pos.y) * 0.1) });
+      }
+      for (let i = 0; i < 900 && p.speed > 0.3; i++) step({ throttle: -1, handbrake: true });
+      const strip = city.landingStrips!.find(({ id }) => id === 'lighthouse_strip')!;
+      expect(crashes() === 0 && p.grounded && Math.abs(p.pos.x - strip.x) < strip.width && Math.abs(p.pos.z - strip.z) < strip.depth / 2 + 8,
+        `the plane should land and stop on the Lighthouse Island strip (at ${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)}; crash.count ${crash.count})`);
+      const out = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      expect(out.action === 'exited' && Math.abs(agent.pos.y) < 0.5, 'the pilot should climb out on the island');
+      // a nose-first dive into the ground is a crash that sets the plane back down on its last safe ground, damaged
+      tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      const safe = { ...p.lastSafePos };
+      p.grounded = false;
+      p.pos = { x: strip.x, y: 8, z: strip.z + 24 };
+      p.speed = 40;
+      p.pitch = 0.6;
+      const before = p.health;
+      for (let i = 0; i < 300 && crashes() === 0; i++) step({ flightPitch: -1 });
+      expect(crashes() === 1 && p.grounded && p.health < before && Math.hypot(p.pos.x - safe.x, p.pos.z - safe.z) < 0.5,
+        'a nose-first dive should crash and recover to the last safe ground');
+      // and so is putting down on the water
+      p.grounded = false;
+      // out over the sea east of the island
+      p.pos = { x: strip.x + 80, y: 3, z: strip.z };
+      p.yaw = Math.PI / 2;
+      p.speed = 30;
+      p.pitch = 0;
+      for (let i = 0; i < 600 && crashes() === 1; i++) step({ flightPitch: -0.2 });
+      expect(crashes() === 2 && p.grounded && !isNavigableWater(city, p.pos.x, p.pos.z), 'ditching in the sea should crash and recover on dry ground');
+    },
+  },
+  {
+    name: 'smuggling run (#256): take a run at a hangar office, load the crates into the plane, fly to the island drop, carry them onto the pad for Dirty Cash',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const site = city.sites.find(({ id }) => id === 'private_hangar_2')!;
+      const office = site.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      expect(agent.insideBuildingId === 'private_hangar_2', `the pilot should be inside the hangar (${agent.insideBuildingId})`);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun;
+      expect(run && run.crates === 2 && run.delivered === 0, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run!.dropSiteId)!.nodes.drop;
+      expect(sim.career.pinnedWaypoint?.label.startsWith('AIR DROP'), 'the drop should be pinned on the GPS');
+      const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+      expect(crates.length === 2, `two crates should be waiting in the hangar (${crates.length})`);
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      const rearOf = () => {
+        const back = VEHICLE_ARCHETYPES[plane.archetype].length * 0.5 + 1;
+        return { x: plane.pos.x - Math.sin(plane.yaw) * back, z: plane.pos.z - Math.cos(plane.yaw) * back };
+      };
+      // carry each crate over and load it into the plane's hold at its tail
+      for (const crate of crates) {
+        h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, plane.pos.y);
+        h.press('interact');
+        expect(crate.holderId === agent.id, 'the pilot should pick up a crate');
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, plane.pos.y, plane.yaw);
+        // the first press swings the hold open, the next one loads the crate (as with a van)
+        if (!plane.trunkOpen) h.press('interact');
+        h.press('interact');
+        expect(crate.inVehicleTrunkId === plane.id, `the crate should go into the plane's hold (${crate.inVehicleTrunkId})`);
+      }
+      // the flight itself is covered by the bush plane scenario: set the loaded plane down on the drop's island
+      const near = { x: drop.x - 12, z: drop.z };
+      plane.pos = { x: near.x, y: 0, z: near.z };
+      plane.yaw = 0;
+      plane.speed = 0;
+      plane.grounded = true;
+      // unload each crate at the tail and carry it onto the pad
+      const before = sim.career.dirtyCash;
+      for (let i = 0; i < 2; i++) {
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, 0, plane.yaw);
+        h.press('interact');
+        const held = sim.items.find((it) => it.kind === 'smuggle_crate' && it.holderId === agent.id && !it.consumed);
+        expect(held, `the pilot should unload crate ${i + 1} from the hold`);
+        h.cheatTeleport(drop.x, drop.z, drop.baseY);
+        h.wait(0.1);
+      }
+      expect(sim.career.dirtyCash === before + 2 * 6000, `two delivered crates should pay $12,000 Dirty (got ${sim.career.dirtyCash - before})`);
+      expect(!sim.career.activeSmuggleRun && !sim.career.pinnedWaypoint, 'the run should be complete and the pin cleared');
+      // the next run goes to a different island
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const next = (): { dropSiteId: string } | null | undefined => sim.career.activeSmuggleRun;
+      expect(next()?.dropSiteId !== undefined && next()?.dropSiteId !== run!.dropSiteId, 'the next run should go to another island');
+    },
+  },
+  {
+    name: 'air-drops (#257): low and slow over the island drop, [G] kicks a crate out under a parachute; on the drop it pays, in the sea it is lost, too fast is refused',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const office = city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun!;
+      expect(run, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run.dropSiteId)!.nodes.drop;
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      // load both crates straight into the hold (carrying them there is covered by the smuggling-run scenario)
+      for (const crate of sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed)) {
+        crate.inVehicleTrunkId = plane.id;
+        plane.trunkSlots.push(crate.id);
+      }
+      h.cheatTeleport(plane.pos.x, plane.pos.z + 1.5, plane.pos.y);
+      h.press('enter_exit');
+      expect(agent.vehicleId === plane.id, 'the pilot should board the plane');
+      const inHold = (): number => plane.trunkSlots.length;
+      const dropped = () => sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.inVehicleTrunkId && !it.consumed && !it.holderId);
+      const fly = (seconds: number, release?: () => boolean) => {
+        for (let i = 0; i < Math.round(seconds * 60); i++) {
+          const inp = { ...createEmptyPlayerInput(), drop: release ? release() : false };
+          sim.step(inp, 1 / 60);
+          if (inp.drop) release = undefined;
+        }
+      };
+      const airborne = (x: number, z: number, yaw: number, speed: number) => {
+        plane.grounded = false;
+        plane.pos = { x, y: 40, z };
+        plane.yaw = yaw;
+        plane.speed = speed;
+        plane.pitch = 0;
+        plane.roll = 0;
+        plane.power = 0.45;
+      };
+      // too fast: refused, and the crate stays in the hold
+      airborne(drop.x, drop.z + 160, Math.PI, 60);
+      fly(0.2, () => true);
+      expect(inHold() === 2, 'a drop at 60 m/s should be refused');
+      // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
+      const before = sim.career.dirtyCash;
+      airborne(drop.x, drop.z + 120, Math.PI, 34);
+      fly(14, () => plane.pos.z - drop.z <= 64);
+      expect(inHold() === 1, 'one crate should have left the hold');
+      expect(run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate,
+        `the crate should land on the drop and pay (delivered ${run.delivered}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
+      // out over the sea: the second crate is lost and pays nothing
+      airborne(drop.x + 400, drop.z, Math.PI / 2, 34);
+      fly(14, () => true);
+      const lost = sim.items.find((it) => it.kind === 'smuggle_crate' && it.consumed && !it.inVehicleTrunkId && it.pos.x > drop.x + 200);
+      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate, 'a crate dropped into the sea should be lost, unpaid');
     },
   },
   {

@@ -7,7 +7,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -18,7 +18,8 @@ export type ItemKind =
   | 'freight_pallet'
   | 'garbage_bag'
   | 'sidearm'
-  | 'power_cooler';
+  | 'power_cooler'
+  | 'smuggle_crate';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill';
 
@@ -336,6 +337,12 @@ export interface VehicleArchetypeSpec {
   canHoldBulk: boolean;
   canEquipRamBumper: boolean;
   costClean: number;
+  /** A boat (#233): it floats on the sea and the canal, and can't drive onto land */
+  water?: boolean;
+  /** A plane (#255): it taxis on the ground and flies */
+  air?: boolean;
+  /** A plane's wingspan, for its model; `width` stays the fuselage, which is what people bump into and shoot */
+  span?: number;
 }
 
 export interface ItemEntity {
@@ -360,6 +367,8 @@ export interface ItemEntity {
   vel: Vec3;
   yaw: number;
   grounded: boolean;
+  /** Falling under a parachute after being kicked out of a plane (#257) */
+  chute?: boolean;
   /** True once the item is spent (sold, banked, delivered, confiscated); it leaves the world */
   consumed: boolean;
 }
@@ -406,6 +415,8 @@ export interface VehicleState {
   lastSafePos: Vec3;
   lastSafeYaw: number;
   impactFlash: number;
+  /** A plane's engine power setting, 0..1, which the throttle keys raise and lower (#255) */
+  power?: number;
 }
 
 export interface AgentState {
@@ -471,6 +482,15 @@ export interface ActiveRaidState {
   active: boolean;
   /** A raid brought on by a laundering drop: the clean cash that drop made, seized from the Bank if the raid succeeds */
   stakeClean?: number;
+}
+
+/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
+export interface SmuggleRunState {
+  dropSiteId: string;
+  dropName: string;
+  crates: number;
+  delivered: number;
+  payPerCrate: number;
 }
 
 export interface FreightJobState {
@@ -570,6 +590,8 @@ export interface CareerEconomyState {
   blockedBridgeIds: string[];
   activeRaid: ActiveRaidState | null;
   activeFreightJob: FreightJobState | null;
+  /** the smuggling run in progress, if any (#256) */
+  activeSmuggleRun?: SmuggleRunState | null;
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
@@ -611,6 +633,8 @@ export interface PlayerInput {
   recover: boolean;
   lockCar: boolean;
   selectSlot: number | null;
+  /** A plane's pitch (#255): +1 pulls the nose up, -1 pushes it down (mouse up/down, or R/F) */
+  flightPitch?: number;
 }
 
 /** One pistol shot (or dry-fire click) for the renderer to play back: tracer, muzzle flash, impact, sound. */

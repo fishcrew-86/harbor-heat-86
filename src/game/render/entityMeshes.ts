@@ -5,6 +5,8 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { buildCarBody, type CarBody } from './vehicleBodies';
+import { createBoatRig } from './boatMesh';
+import { createPlaneRig } from './planeMesh';
 
 /** Lamp materials shared by every car (one glow-registry entry each, however many cars spawn). */
 let sharedLamps: { head: THREE.MeshStandardMaterial; tail: THREE.MeshStandardMaterial; white: THREE.MeshStandardMaterial; grille: THREE.MeshStandardMaterial } | null = null;
@@ -48,6 +50,8 @@ export interface VehicleRig {
   rearWheelLocal: THREE.Vector3[];
   /** Painted, self-lit cargo-hold interior behind the barn doors (null for lid cars); feedbackFx pulses it. */
   holdMat: THREE.MeshBasicMaterial | null;
+  /** A boat's foam wake (#233), stretched behind it with speed */
+  wake?: THREE.Mesh;
 }
 
 export interface AgentRig {
@@ -85,6 +89,8 @@ function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshSta
  */
 export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>): VehicleRig {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
+  if (spec.water) return createBoatRig(v);
+  if (spec.air) return createPlaneRig(v);
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
@@ -622,6 +628,15 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // landing thump (#135): the body sinks on its springs, wheels stay on the road
   rig.bodyGroup.position.y = -v.suspension;
   rig.ramBumperMesh.visible = v.hasRamBumper;
+  if (rig.wake) {
+    const s = Math.abs(v.speed);
+    rig.wake.visible = s > 1.2;
+    rig.wake.scale.set(0.7 + Math.min(1, s / 20) * 0.6, 1, Math.max(0.01, s * 0.45));
+    // white water at the transom once it's moving
+    for (const c of rig.root.children) {
+      if (c.userData.foam === 'boil') c.visible = s > 1.2;
+    }
+  }
 
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? -1.05 : 0;
@@ -924,6 +939,29 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   }
 }
 
+/**
+ * The pilot seated at an open boat's helm (#233): the boat has no cabin to hide them in, so the driver is drawn on
+ * the helm seat with hands on the wheel. They take the hull's full orientation, so they pitch onto the plane, bob on
+ * the swell and lean into turns with it, and lean a little further into the steer themselves.
+ */
+export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
+  rig.root.visible = true;
+  rig.maskMesh.visible = a.masked;
+  boat.bodyGroup.updateWorldMatrix(true, false);
+  // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
+  rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));
+  boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
+  rig.body.position.y = 0;
+  rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  for (const leg of [rig.leftLeg, rig.rightLeg]) {
+    leg.rotation.set(-1.45, 0, 0);
+    (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);
+  }
+  // hands forward and down onto the wheel, turning it with the steer
+  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
+  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
+}
+
 export function createItemRig(item: ItemEntity): ItemRig {
   const root = new THREE.Group();
 
@@ -947,6 +985,46 @@ export function createItemRig(item: ItemEntity): ItemRig {
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));
     goldTop.position.y = 0.18;
     root.add(bag, goldTop);
+  } else if (item.kind === 'smuggle_crate') {
+    // a rough plank crate with corner battens, a rope sling and a stencilled band: contraband for an air run (#256)
+    const plank = flatMat(0x7a6448, 0.95, 0.02);
+    const batten = flatMat(0x4e3f2c, 0.95, 0.02);
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.8), plank);
+    crate.position.y = 0.16;
+    crate.castShadow = true;
+    root.add(crate);
+    for (const x of [-0.39, 0.39]) for (const z of [-0.39, 0.39]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 0.06), batten);
+      b.position.set(x, 0.16, z);
+      root.add(b);
+    }
+    for (const y of [-0.05, 0.37]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.05, 0.82), batten);
+      band.position.y = y;
+      root.add(band);
+    }
+    const stencil = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.81), flatMat(0xd0392b, 0.7, 0));
+    stencil.position.y = 0.2;
+    const rope = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 4, 10), flatMat(0xc8b48a, 0.9, 0));
+    rope.rotation.x = Math.PI / 2;
+    rope.position.y = 0.48;
+    root.add(stencil, rope);
+    // the parachute it falls under after being kicked out of a plane (#257): a striped canopy on four lines
+    const chute = new THREE.Group();
+    chute.name = 'chute';
+    chute.visible = false;
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2.4),
+      new THREE.MeshStandardMaterial({ color: 0xe0703a, roughness: 0.8, side: THREE.DoubleSide, flatShading: true }));
+    canopy.scale.y = 0.55;
+    canopy.position.y = 3.1;
+    chute.add(canopy);
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.02, 2.8, 0.02), flatMat(0xe8e2d0, 0.8, 0));
+      line.position.set(x * 0.55, 1.95, z * 0.55);
+      line.rotation.set(z * 0.36, 0, -x * 0.36);
+      chute.add(line);
+    }
+    root.add(chute);
   } else if (item.kind === 'freight_pallet') {
     // Block pallet (pale deck slats with gaps, nine blocks, open fork pockets) carrying a stepped stack of kraft
     // cartons under orange straps, so it reads as "a pallet of goods" from any side. Pivot sits 0.14 m above
@@ -1049,6 +1127,8 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
 
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
+  const chute = rig.root.getObjectByName('chute');
+  if (chute) chute.visible = Boolean(item.chute);
 }
 
 export function createRemotePeerRig(peer: PeerStatePacket): THREE.Group {
