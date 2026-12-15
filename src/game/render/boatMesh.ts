@@ -86,7 +86,8 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   cowl.position.set(0, 1.12, -L / 2 - 0.25);
   body.add(motor, leg, cowl);
   // a nav light on each side of the bow
-  for (const [s, c] of [[-1, 0xff3030], [1, 0x30ff60]] as const) {
+  // the bow points along +z, so port (left) is +x: red to port, green to starboard
+  for (const [s, c] of [[1, 0xff3030], [-1, 0x30ff60]] as const) {
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.16), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2.4 }));
     lamp.position.set(s * W * 0.32, 0.68, L * 0.3);
     body.add(lamp);
