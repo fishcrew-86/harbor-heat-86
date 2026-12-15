@@ -76,6 +76,8 @@ export interface StreetDressing {
   group: THREE.Group;
   /** The prop-library instances (street furniture, dumpsters, dock clutter), poseable one by one */
   props: PropMeshes;
+  /** Collectible street litter patches, keyed by prop id */
+  litterGroups: Map<string, THREE.Group>;
 }
 
 export function buildStreetDressing(city: CityConfig): StreetDressing {
@@ -176,10 +178,14 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const props = buildPropMeshes(layout.props, M);
   root.add(props.group);
 
-  /* ---------------- litter (decoration only) ---------------- */
+  /* ---------------- litter (collectible street patches + decorative dirt-lot scatter) ---------------- */
   type PropFn = (x: number, z: number, yaw: number) => void;
   const local = localToWorld;
   const y0 = SIDEWALK_TOP;
+  const paperGeo = new THREE.BoxGeometry(0.22, 0.01, 0.16);
+  const canGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.12, 6);
+  canGeo.rotateZ(Math.PI / 2);
+  const litterGroups = new Map<string, THREE.Group>();
   const litter: PropFn = (x, z, yaw) => {
     for (let i = 0; i < 3; i++) {
       const [px, pz] = local(x, z, yaw, (rand() - 0.5) * 1.6, (rand() - 0.5) * 1.2);
@@ -187,7 +193,20 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       else b.add(UNIT_CYL, M.can, px, y0 + 0.035, pz, rand() * 6, 0.07, 0.12, 0.07, Math.PI / 2);
     }
   };
-  for (const p of layout.props) if (p.asset === 'litter') litter(p.x, p.z, p.yaw);
+  for (const p of layout.props) {
+    if (p.asset !== 'litter') continue;
+    const g = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const [px, pz] = local(p.x, p.z, p.yaw, (rand() - 0.5) * 1.6, (rand() - 0.5) * 1.2);
+      const isPaper = rand() < 0.6;
+      const mesh = new THREE.Mesh(isPaper ? paperGeo : canGeo, isPaper ? M.paper : M.can);
+      mesh.position.set(px, y0 + (isPaper ? 0.006 : 0.035), pz);
+      mesh.rotation.y = rand() * 6;
+      g.add(mesh);
+    }
+    root.add(g);
+    litterGroups.set(p.id, g);
+  }
 
   /* ---------------- building entrances and awnings ---------------- */
   for (const e of layout.entrances) {
@@ -278,5 +297,5 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   }
 
   b.build(root);
-  return { group: root, props };
+  return { group: root, props, litterGroups };
 }

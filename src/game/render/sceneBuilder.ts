@@ -4,6 +4,7 @@ import { dressArtGallery } from './galleryInterior';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
+import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
 import { streetLayout } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
@@ -35,6 +36,8 @@ export interface BuiltCityScene {
   updateBillboards: (elapsedSec: number) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
+  /** Hide street litter patches that have been scooped into a garbage bag */
+  updateLitter: (collectedIds: readonly string[]) => void;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -464,6 +467,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     dressArmoredDepot(group);
   } else if (intr.dressing === 'evidence_lockup') {
     dressEvidenceLockup(group);
+  } else if (intr.dressing === 'city_hall') {
+    dressCityHall(group);
   } else if (intr.dressing === 'prison') {
     dressPrison(group);
   } else if (intr.role === 'bank_vault') {
@@ -517,7 +522,7 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   }
   // Facade sign on the south (+z) face and, for wide towers, the east face.
   const signW = Math.min(b.width - 2, 14);
-  if (signW >= 5 && b.height >= 6) {
+  if (signW >= 5 && b.height >= 6 && !b.noNeonSign) {
     const sign = createNeonSign(b.name, col, signW);
     sign.position.set(0, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4), b.depth / 2 + 0.15);
     group.add(sign);
@@ -1383,6 +1388,13 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const asciiBillboards = buildAsciiBillboards(city.buildings);
   root.add(asciiBillboards.group);
 
+  const updateLitter = (collectedIds: readonly string[]) => {
+    const set = new Set(collectedIds);
+    for (const [id, g] of dressing.litterGroups) {
+      g.visible = !set.has(id);
+    }
+  };
+
   return {
     root,
     secretBeacons,
@@ -1393,5 +1405,6 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     billboardGroup: asciiBillboards.group,
     updateBillboards: asciiBillboards.update,
     updateProps,
+    updateLitter,
   };
 }
