@@ -18,13 +18,13 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-003: Setting & Theme — Low-Poly Cyberpunk Port Town (*Chrome Harbor*)
-- **Status:** Locked
-- **Decision:** Re-theme the existing Two-Zone Bay Map from corporate office towers into a gritty, low-poly **Cyberpunk Port Town**:
-  - **South (Outskirts Settlement):** Up to **8 personal Garage/Hideout Bays**, Chop Shop, E-Waste/Scrap Recycling Yard, Neon Freight Depot, and **Harbor Smuggler Airstrip/Pier**.
+## ADR-003: Harbor City Map Layout
+- **Status:** Locked (the art style is ADR-012)
+- **Decision:**
+  - **South (Outskirts Settlement):** up to **8 personal Garage/Hideout Bays**, Chop Shop, E-Waste/Scrap Recycling Yard, Neon Freight Depot, and **Harbor Smuggler Airstrip/Pier**.
   - **Center (Harbor Canal & Crossings):** 3 City Exit Bridges with skyline Green/Red Lockdown Gantries + 1 Secret Canal Stunt Crossing.
   - **North (City Core):** **Neon Pier**, **Chrome Alley / Laundromat Row**, **Harbor Credit Bank**, **Scrapyard & Auto District**, and the **Multi-Level Parking Garage → Yellow Scaffolding Bridge → Rooftop Sky-Ramp**.
-  - **Offshore (Added in Milestone 1):** 2–3 offshore smuggler islands/barges and rooftop drop zones reachable by smuggler aircraft.
+  - **Offshore:** 2–3 smuggler islands/barges and rooftop drop zones reachable by smuggler aircraft.
 
 ---
 
@@ -35,11 +35,9 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-005: Sightline-First Navigation & Automated Spatial Validation
-- **Status:** Locked — *the "NO corner GPS minimap" rule is Superseded by ADR-011*; the spatial-validation gate below still stands.
-- **Decision:** **NO permanent corner GPS minimap.** Players read the 3D world directly using named districts, bold neon signage, skyline Bridge Status Gantries, a subtle Top Compass Bar, and the diegetic folded-paper `[M]` Scouting Map (hold-to-glance while driving/flying).
-- **Engineering Gate:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`, and stunt ramps remain parameterized (`launchImpulse`, `landingZone`, `recoveryDrop`).
-- **Note (M1 cleanup):** The unused `secretRoutes`, `recoveryDrop`, and `expectedLanding` config data was removed because no code read it. Re-add it together with the feature (or validator check) that consumes it.
+## ADR-005: Automated Spatial Validation
+- **Status:** Locked (navigation is ADR-011)
+- **Decision:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`. Add route or ramp config only together with the feature or check that reads it.
 
 ---
 
@@ -85,31 +83,13 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-010: File-by-File Legacy Cut List & Migration Guide (For Agents)
-
-> **CRITICAL FOR AGENTS:** Do NOT add new features to files marked `REMOVE`.
-
-| File | Status | Action Required in Milestone 1 |
-|---|---|---|
-| `src/game/modes/dealMode.ts` | **REMOVE** | Delete Sub Rosa 3-way corporate Deal Match mode. |
-| `src/game/modes/eliminatorMode.ts` | **REMOVE** | Delete Sub Rosa Eliminator mode. |
-| `src/game/data/modeConfig.ts` | **SIMPLIFY** | Collapse to single unified `sandbox` mode config. |
-| `src/game/modes/modeManager.ts` | **SIMPLIFY** | Remove Deal/Eliminator dispatch; drive unified Sandbox. |
-| `src/game/data/cityConfig.ts` | **RETHEME & EXPAND** | Rename Goldmen/Monsota/OXS districts to Chrome Harbor districts; expand Outskirts to 8 Garage Bays; add Harbor Airstrip + 2–3 offshore islands/barges. |
-| `src/game/data/itemConfig.ts` | **RETHEME & EXPAND** | Remove `disk_*`, `decoy_disk`, `gps_cash`, corporate briefcases; add cyberpunk black-market crates, dead-drop cash bags, and hustle goods. |
-| `src/game/data/vehicleConfig.ts` | **KEEP & EXPAND** | Keep Coupe, Sedan, Van, Box Truck, Police; add `cargoWeightKg` stats and Smuggler Bush Plane / Cyber-Hopper archetype. |
-| `src/game/sim/vehiclePhysics.ts` | **KEEP & EXPAND** | Add cargo weight/handling modifiers + arcade flight physics for smuggler aircraft. |
-| `src/game/sim/botAI.ts` | **CLEAN & EXPAND** | Remove rival-corp 3-way deal ambushes; keep police patrols, roadblocks, raids, and add nighttime curfew sweep behavior + street runners. |
-| `src/game/sim/simulation.ts` | **CLEAN & EXPAND** | Remove corporate faction trust, briefcase inspection, GPS corp cash; wire Burner-Deck orders, dead-drops, curfew bonus, laundering, and flight. |
-| `src/game/modes/economy.ts` | **KEEP & EXPAND** | Keep Clean/Dirty cash, bills, fronts, `localStorage`; add per-player bay ownership (1–8), daily physical laundering drops, NPC runner/tech payroll. |
-| `src/game/render/sceneBuilder.ts` | **RETHEME & EXPAND** | Apply cyberpunk neon-grit palette, harbor airstrip, offshore islands, alley dead-drop props. |
-| `src/game/render/hud.ts` | **CLEAN & EXPAND** | Remove Deal/Eliminator switcher & corp faction UI; add Curfew indicator, Burner-Deck text order inbox, and flight telemetry (airspeed/altitude/load). |
-| `src/game/net/roomSync.ts` | **KEEP & EXPAND** | Support up to 8 personal bay assignments & multi-crew vehicle/aircraft seat sync. |
-| `src/game/sim/spatialValidator.ts` | **KEEP & EXPAND** | Add airstrip runway clearance & offshore landing pad checks. |
+## ADR-010: Legacy Cuts
+- **Status:** Locked (the cleanup is finished)
+- **Decision:** The Deal and Eliminator modes, the mode switcher, corporate factions and their lore, disks, briefcases and GPS-tracked cash are gone (ADR-001). Don't bring them back.
 
 ---
 
-## ADR-011: Corner GPS Minimap (Supersedes ADR-005's No-Minimap Rule)
+## ADR-011: Corner GPS Minimap
 - **Status:** Locked
 - **Decision:** Add a **corner GPS minimap** as a quality-of-life feature. Players set a **waypoint on the minimap**, and the minimap draws a **pathfinding route** to it. The minimap **replaces** the diegetic folded-paper `[M]` Scouting Map **and** the 3D waypoint light-beam; both are removed in the same PR that ships the minimap (not before, so navigation never has a gap). The Top Compass Bar, neon landmarks, and Bridge Status Gantries stay.
 - **Rationale:** GPS-style navigation is expected quality of life in a cyberpunk driving/heist game, and the crew preferred it over sightline-only navigation.
@@ -117,7 +97,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-012: 1980s Crime Style & *Harbor Heat '86* Name (Supersedes ADR-003's Art Direction and Name)
+## ADR-012: 1980s Crime Style & *Harbor Heat '86* Name
 - **Status:** Proposed
 - **Decision:** The game is renamed **Harbor Heat '86** (the town is **Harbor City**; the GitHub repo is renamed `harbor-heat-86`). Its look becomes a **low-poly 1980s harbor town** instead of cyberpunk: pastel facades, period storefront neon, sodium-vapour street lamps, 1980s wardrobe (sport jackets over tees, jeans, aviators) and a full **day/night cycle** driven by the in-game clock (pastel morning, hard noon, golden hour, magenta sunset, navy night). No flying traffic, rain-slick chrome or cyberware visuals. ADR-003's **map layout** (Outskirts / Canal & Crossings / City Core / Offshore) is unchanged; only the art direction changes.
 - **Rationale:** A convincing cyberpunk look needs a large asset and VFX budget the crew can't emulate with procedural low-poly geometry. A 1980s style reads well with simple shapes, flat colours and good lighting, and is far cheaper to build and keep consistent.
@@ -125,7 +105,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-013: Hosted Persistent Town & Join-Code Multiplayer (Supersedes ADR-010's `roomSync.ts` Row)
+## ADR-013: Hosted Persistent Town & Join-Code Multiplayer
 - **Status:** Proposed
 - **Decision:** Friends play together by opening the game's URL in a browser and entering the **crew code**. There is no download, install or account. One **game server** (Node + Colyseus, the pattern used in *Clutch Up*) serves the built game and the multiplayer from a single address, and it hosts **one persistent Harbor City per server**. There are no rooms to browse, no matchmaking and no game modes: the crew code only keeps strangers out.
   - **Ownership split:**
@@ -134,7 +114,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Code layout:** the repo becomes `client` / `server` / `shared` packages. The simulation and the message protocol live in `shared`, so the same code runs in the browser, on the server and in the headless harness. The server rejects any message that fails the shared validators.
   - **Join and leave:** a late joiner gets a full world snapshot. A dropped player keeps their slot for a short reconnect window, after which anything they were carrying drops in the world.
   - **Hosting:** a crew member hosts the server (a Docker image is provided). Where it runs is the host's choice and is not part of this decision.
-  - **Removed:** `net/roomSync.ts` (BroadcastChannel and the `?ws=` URL relay), the browser-elected host, and `localStorage` as the save of record (each player's existing save is imported once). Once this ADR is Locked, ADR-010's `roomSync.ts` row ("KEEP & EXPAND") is marked superseded.
+  - **Removed:** `net/roomSync.ts` (BroadcastChannel and the `?ws=` URL relay), the browser-elected host, and `localStorage` as the save of record (each player's existing save is imported once).
   - **Local testing stays one step:**
     1. `npm run dev` starts the game server and Vite together. Every browser tab on that URL is another player in a local town. There is no crew code, account or secret, and saves go to a git-ignored `data/` folder.
     2. `launch-harbor-heat.cmd` stays double-click. It runs the **same game server** on `127.0.0.1`, so a local game takes the same code path as the hosted one.
