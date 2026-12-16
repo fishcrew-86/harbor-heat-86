@@ -1,6 +1,7 @@
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { createPopulation } from './sim/pedestrians';
 import { TrafficFleet } from './sim/traffic';
+import { TrafficMeshes } from './render/trafficMeshes';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
 import type { DebugAngleId, DebugTargetId, PlayerInput } from './data/types';
@@ -109,9 +110,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     .then((data) => {
       const crossings = pedestrianCrossings(sim.city);
       sim.population = createPopulation(data, crossings);
-      // Simulation profiling only until civilian rendering lands.
+      // Opt in while traffic has no physical collision response or peer replication.
       const count = Number(params.get('traffic'));
-      if ([5, 15, 25].includes(count)) sim.traffic = new TrafficFleet(data.lanes, crossings, count);
+      if ([5, 15, 25].includes(count) && !disposed) {
+        sim.traffic = new TrafficFleet(data.lanes, crossings, count);
+        traffic = new TrafficMeshes(count);
+        scene.add(traffic.root);
+      }
     })
     .catch((error) => console.error('Could not load pedestrian population', error));
 
@@ -128,6 +133,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
+  let traffic: TrafficMeshes | undefined;
+  let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
   const lighting = createTimeOfDayLighting(scene, renderer, skyDome);
@@ -440,6 +447,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const syncSceneMeshes = () => {
     const snap = sim.getSnapshot();
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT);
+    if (traffic && sim.traffic) {
+      traffic.root.visible = snap.isHost;
+      if (snap.isHost) traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career));
+    }
 
     // Sync vehicles
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
@@ -777,6 +788,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     window.removeEventListener('resize', onResize);
     sim.dispose();
     crowd.dispose();
+    disposed = true;
+    traffic?.dispose();
     renderer.dispose();
     container.innerHTML = '';
   };
