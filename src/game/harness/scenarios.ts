@@ -3499,6 +3499,30 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'traffic (#296): bumpers match speed, sides slide, reversing and overpasses stay free',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, [], 1);
+      const car = fleet.cars[0], player = h.sim.getLocalVehicle()!;
+      car.yaw = player.yaw = 0;
+      const cruisingSpeed = 4;
+      car.vel.z = cruisingSpeed;
+      const place = (x: number, y: number, z: number, vx: number, vz: number) => {
+        Object.assign(player.pos, { x: car.pos.x+x, y, z: car.pos.z+z });
+        Object.assign(player.vel, { x: vx, z: vz });
+        fleet.resolveContact(player);
+      };
+      place(0, 0, -3, 1, 15);
+      expect(player.pos.z < car.pos.z-3 && player.speed === cruisingSpeed && Math.abs(player.vel.x-1) < 1e-6, 'rear contact');
+      place(0, 0, -3, 0, -5);
+      expect(Math.abs(player.vel.z+5) < 1e-6, 'allow reversing out');
+      place(1.4, 0, 0, -3, 10);
+      expect(player.pos.x > car.pos.x+1.4 && player.vel.x === 0 && player.vel.z === 10, 'slide');
+      place(0, 5, -3, 0, 15);
+      expect(Math.abs(player.vel.z-15) < 1e-6 && player.pos.z === car.pos.z-3, 'bridge clearance');
+    },
+  },
+  {
     name: 'traffic (#292): car instances interpolate between fixed steps and keep four wheels per driver',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
