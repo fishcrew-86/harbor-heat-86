@@ -234,6 +234,7 @@ export class GameSimulation {
   public vehicles: VehicleState[] = [];
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
+  public traffic?: import('./traffic').TrafficFleet;
   public items: ItemEntity[] = [];
   public activeHeist: ActiveHeistProgress | null = null;
   /** Live ghost preview while the player is in Hideout Placement Mode (#220, ADR-022) */
@@ -1777,6 +1778,13 @@ export class GameSimulation {
         pos: p.pos, radius: VEHICLE_ARCHETYPES[p.archetype].length / 2 + 0.35,
         vel: { x: Math.sin(p.yaw) * p.speed, y: 0, z: Math.cos(p.yaw) * p.speed },
       });
+      if (this.traffic) {
+        const walkers = this.population.people.map(p => p.pos);
+        this.traffic.step(dt, walkers.concat(bodies), cars.concat(bodies.map(pos => ({
+          pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
+        }))));
+        cars.push(...this.traffic.cars);
+      }
       this.population.step(dt, observers, bodies, cars);
     }
 

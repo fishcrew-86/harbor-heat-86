@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
+import { TrafficFleet } from '../sim/traffic';
 import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
@@ -3416,6 +3417,57 @@ const scenarios: Scenario[] = [
       const before = people.map((p) => p.pos);
       h.wait(1);
       expect(h.sim.getSnapshot().pedestrians.some((p) => p.pos !== before[p.id]), 'host tick must advance the crowd');
+    },
+  },
+  {
+    name: 'traffic (#290): crosswalk priority, blocked exits and queue recovery',
+    run: () => {
+      const lanes: Bake['lanes'] = [0, 1].map(i => ({
+        roadId: 'test', heading: 'east', index: 0, junction: 'shared',
+        start: { x: 0, z: i*4 }, end: { x: 40, z: i*4 }, // synthetic fixture: incoming lane
+        stops: [{ crossing: 1, distance: 26 }],
+        exits: [{ next: i+2, control: { x: 50, z: i*4 } }], // synthetic fixture: straight through
+      }));
+      for (const i of [0, 1]) lanes.push({ ...lanes[i], junction: 'next', stops: [],
+        start: { x: 60, z: i*4 }, end: { x: 660, z: i*4 } }); // synthetic fixture: outgoing lane
+      const strip = { x0: 28, x1: 30, z0: -2, z1: 10 }; // synthetic fixture on the two test lanes
+      const x = (strip.x0 + strip.x1) / 2;
+      const fleet = new TrafficFleet(lanes, [{
+        roadId: 'test', strip, from: { x, z: strip.z0 }, to: { x, z: strip.z1 },
+      }], 4);
+      const [a, b] = fleet.cars.filter(car => car.lane < 2);
+      const pedestrian = { x, y: 0, z: (strip.z0 + strip.z1) / 2 };
+      for (let i = 0; i < 300; i++) fleet.step(1/60, [pedestrian]);
+      expect(a.speed === 0 && a.s === 26 && b.s === 26, 'both cars should wait upstream of the crossing');
+      const parked = { pos: { ...lanes[a.path.next].start, y: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 1 };
+      for (let i = 0; i < 240; i++) fleet.step(1/60, [], [parked]);
+      expect(a.s <= 37 && b.s > 40, 'blocked exit must yield the shared junction');
+      for (let i = 0; i < 900; i++) fleet.step(1/60, []);
+      expect(a.trips > 0 && b.trips > 0, 'both cars should continue after the blockage clears');
+    },
+  },
+  {
+    name: 'traffic (#290): five minutes of stable IDs, safe queues and exclusive junctions at 5, 15 and 25 cars',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      for (const count of [5, 15, 25]) {
+        const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), count);
+        const original = [...fleet.cars];
+        for (let tick = 0; tick < 300*60; tick++) {
+          fleet.step(1/60, []);
+          const occupied = new Set<string>();
+          for (const car of fleet.cars) {
+            const junction = data.lanes[car.lane].junction;
+            if (car.s > car.path.length) {
+              expect(!occupied.has(junction), 'conflicting junction reservations');
+              occupied.add(junction);
+            }
+            for (const other of fleet.cars) if (car.lane === other.lane && car.id < other.id)
+              expect(Math.abs(car.s-other.s) >= 5.99, 'maintain six metres in a queue');
+          }
+        }
+        expect(original.every((c,i) => fleet.cars[i] === c && c.trips > 10), 'every driver must continue making progress');
+      }
     },
   },
   {
