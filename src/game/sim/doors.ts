@@ -71,8 +71,11 @@ const BUTTON_HOLD_SEC = 6;
 const PANEL_DEPTH = 0.16;
 /** Sliding doors hang on the outside of the wall: two panels a side, one in front of the other */
 export const SLIDE_PANEL_OFFSETS = [0.14, 0.32];
-/** A swing door's spring, pushed and let go: stiffness and damping. Let go, it swings a little past shut and settles. */
-const PUSH_SPRING = [180, 25];
+/** How far a swing door's leaves turn, in radians: fully open they stop just short of square to the wall */
+export const SWING_ANGLE = 1.45;
+/** A swing door's spring, pushed and let go: stiffness and damping. Pushed, it only carries the leaves on after the
+ *  shove; let go, it swings a little past shut and settles. */
+const PUSH_SPRING = [85, 15];
 const RETURN_SPRING = [26, 5.4];
 /** How long it hangs open after the last push */
 const SWING_LINGER_SEC = 0.4;
@@ -158,6 +161,9 @@ export function pressDoor(door: DoorState): void {
   door.hold = Math.max(door.hold, BUTTON_HOLD_SEC);
 }
 
+/** How far ahead of its centre a moving body touches a door: a walker's hand or leading foot, a car's bumper */
+const touch = (b: DoorBody) => b.radius + (b.radius > 1 ? 0 : 0.2);
+
 /** Which way a body is pushing a swing door: 1 outward, -1 inward, 0 not at all */
 function push({ def, open }: DoorState, b: DoorBody): number {
   if (!levelWith(def, b.pos)) return 0;
@@ -171,14 +177,35 @@ function push({ def, open }: DoorState, b: DoorBody): number {
   }
   if (!b.vel) return 0;
   const v = b.vel.x * def.nx + b.vel.z * def.nz;
-  if (Math.abs(out) < reach) return Math.abs(v) > 0.3 ? Math.sign(v) : -Math.sign(out) || 1;
-  // walking up to it: the faster they come, the sooner it gives way
-  return v * out < 0 && Math.abs(v) > 0.3 && Math.abs(out) < reach + 0.4 + Math.abs(v) * 0.22 ? Math.sign(v) : 0;
+  // shut until it is touched: no sensor, so it never opens ahead of anyone
+  if (Math.abs(v) > 0.3) return Math.abs(out) < touch(b) && (v * out < 0 || Math.abs(out) < 0.1) ? Math.sign(v) : 0;
+  return Math.abs(out) < reach ? -Math.sign(out) || 1 : 0;
+}
+
+/** Moves the leaves with the body shoving them: at least as far as it has come, and no faster than it is going */
+function shove(door: DoorState, b: DoorBody, side: number, dt: number): void {
+  const { def } = door;
+  const v = b.vel ? (b.vel.x * def.nx + b.vel.z * def.nz) * side : 0;
+  if (v <= 0.3) return;
+  const { out, along } = toDoor(def, b.pos);
+  const halfBody = b.radius > 1 ? 0.9 : 0.25;
+  const lever = Math.max(0.4, def.width / 2 - 0.1 - Math.abs(along) - halfBody);
+  const rate = v / lever / SWING_ANGLE;
+  const open = door.open * side;
+  const reached = Math.min(1, Math.atan2(out * side + touch(b), lever) / SWING_ANGLE);
+  if (reached <= open) return;
+  door.open = Math.min(reached, Math.max(0, open) + rate * 1.2 * dt) * side;
+  door.swing = Math.max((door.swing ?? 0) * side, rate) * side;
 }
 
 function stepSwing(door: DoorState, bodies: readonly DoorBody[], dt: number): void {
   let to = 0;
-  for (const b of bodies) if ((to = push(door, b))) break;
+  for (const b of bodies) {
+    const side = push(door, b);
+    if (!side || (to && side !== to)) continue;
+    to = side;
+    shove(door, b, side, dt);
+  }
   door.hold = to ? SWING_LINGER_SEC : Math.max(0, door.hold - dt);
   if (!to && door.hold > 0) to = Math.sign(door.open);
   if (!to && door.open === 0) return;

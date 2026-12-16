@@ -1,3 +1,4 @@
+import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -1723,7 +1724,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'shop doors (#280): swing away from whoever walks in, either way, never slow them down, and fall shut',
+    name: 'shop doors (#280): stay shut until touched, swing away from whoever walks in, never slow them down, and fall shut',
     run: (h) => {
       const { sim } = h;
       const me = sim.getLocalAgent();
@@ -1749,15 +1750,21 @@ const scenarios: Scenario[] = [
         expect(door.open === 0, `${def.id} should stay shut with nobody walking, open ${door.open}`);
         expect(!(h.observe().prompt ?? '').includes('Open the'), `${def.id} should need no button`);
         let widest = 0;
-        let atDoor = 0;
-        for (let sec = 0; sec < 3 && depth() > -1.4; sec += 0.05) {
-          h.hold({ throttle: 1 }, 0.05);
+        let early = 0;
+        let clipped = 0;
+        for (let sec = 0; sec < 3 && depth() > -1.4; sec += 1 / 60) {
+          h.hold({ throttle: 1 }, 1 / 60);
           if (Math.abs(door.open) > Math.abs(widest)) widest = door.open;
-          if (depth() > 0.2) atDoor = door.open;
+          if (depth() > 0.75) early = Math.max(early, Math.abs(door.open));
+          // the leaf in front of the walker's shoulder must stay ahead of their hands until its edge has swung clear of them
+          const angle = Math.max(0, -door.open * from) * SWING_ANGLE;
+          const leaf = def.width / 2 - 0.1;
+          if (leaf * (1 - Math.cos(angle)) < 0.25) clipped = Math.max(clipped, 0.4 - depth() - (leaf - 0.25) * Math.tan(angle));
         }
         expect(depth() <= -1.4, `${def.id} should let you through, got ${(-depth()).toFixed(1)} m past it`);
         expect(widest * from < -0.9, `${def.id} should swing away from the walker, swung ${widest.toFixed(2)} from side ${from}`);
-        expect(atDoor * from < -0.5, `${def.id} should be well open before you reach it, ${atDoor.toFixed(2)}`);
+        expect(early === 0, `${def.id} should stay shut until it is touched, open ${early.toFixed(2)} before that`);
+        expect(clipped <= 0, `${def.id} should keep ahead of the walker, cut ${clipped.toFixed(2)} m into them`);
         // stopping just outside: it waits, open, for the camera behind the player, then shuts once they walk on
         const passed = -2.6 * from;
         me.pos = { x: def.x + def.nx * passed, y: def.baseY, z: def.z + def.nz * passed };

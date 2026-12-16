@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { playGameSfx } from '../audio/sfxPlayer';
 import type { Vec3 } from '../data/types';
-import { SLIDE_PANEL_OFFSETS, slidePanels, type DoorDef, type DoorState } from '../sim/doors';
+import { SLIDE_PANEL_OFFSETS, SWING_ANGLE, slidePanels, type DoorDef, type DoorState } from '../sim/doors';
 import { eraGrade, glowsAtNight } from './atmosphere';
 
 /**
@@ -18,7 +18,6 @@ const EARSHOT = 45;
 const SWING_EARSHOT = 18;
 /** A swing door's leaves are person-sized, under a fixed pane; fully open they stop just short of square to the wall */
 const LEAF_HEIGHT = 2.35;
-const SWING_ANGLE = 1.45;
 const JAMB = 0.1;
 
 function box(color: number, w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
