@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { propColliderBox } from '../data/propLibrary';
-import { SIDEWALK_TOP, SIDEWALK_W, rectOf, streetLayout, type Rect } from '../data/streetLayout';
+import { SIDEWALK_TOP, SIDEWALK_W, rectOf, streetLayout, pedestrianCrossings, type Rect } from '../data/streetLayout';
 import { sampleHeightfield } from '../data/terrain';
 import type { CityConfig } from '../data/types';
-import { isOverCanalWater } from '../sim/math';
+import { buildSolidColliders, isOverCanalWater } from '../sim/math';
 import { cell, offsets, step, type Bake } from '../sim/pedestrianNav';
 
 export const navFile = new URL('../../../public/pedestrians.json', import.meta.url);
@@ -21,7 +21,8 @@ export function navHash(city: CityConfig) {
 
 export function bakeNav(city: CityConfig): Bake {
   const width = 2 * (Math.ceil(city.worldHalfX / step) + 2);
-  const { sidewalkRuns, crosswalks, props, keep } = streetLayout(city);
+  const { props, keep } = streetLayout(city);
+  const crosswalks = pedestrianCrossings(city);
   const grid = new Map<number, { crossing: number; cm: number; links: number; region: number }>();
   function raster(box: Rect, visit: (id: number, x: number, z: number) => void) {
     for (let j = Math.ceil(box.z0 / step - 0.5); j < box.z1 / step - 0.5; j++) {
@@ -33,6 +34,7 @@ export function bakeNav(city: CityConfig): Bake {
   }
   function paint(box: Rect, crossing = 0) {
     raster(box, (id, x, z) => {
+      if (keep.inCanal(z, 0)) return;
       const road = keep.inRoad(x, z);
       if (!crossing && (road || keep.inRoad(x, z, step / 2 - 1e-6))) return;
       const land = city.terrain && sampleHeightfield(city.terrain, x, z);
@@ -42,21 +44,51 @@ export function bakeNav(city: CityConfig): Bake {
       grid.set(id, { crossing, cm, links: 0, region: 0 });
     });
   }
-  for (const { road, side, a, b } of sidewalkRuns) {
-    const ns = road.orientation === 'ns';
-    const off = side * ((ns ? road.width : road.depth) + SIDEWALK_W) / 2;
-    const mid = (a + b) / 2;
-    paint(rectOf(road.x + (ns ? off : mid), road.z + (ns ? mid : off),
-      ns ? SIDEWALK_W : b - a, ns ? b - a : SIDEWALK_W));
+  // Continue the pavement around street ends and across short gaps at corners.
+  // Cut the same road, water and obstacle footprints out of these verges below.
+  for (const road of city.roads) {
+    if (road.shape === 'circle' || city.landingStrips?.some((s) => s.id === road.id)) continue;
+    const { x, z, width: w, depth: d } = road;
+    for (const side of [-1, 1]) {
+      paint(rectOf(x + side * (w + SIDEWALK_W) / 2, z, SIDEWALK_W, d + 2 * SIDEWALK_W));
+      paint(rectOf(x, z + side * (d + SIDEWALK_W) / 2, w, SIDEWALK_W));
+    }
+  }
+  // Continue the causeway footpath around the north end of the island runway.
+  const runway = city.landingStrips?.find((s) => s.id === 'lighthouse_strip');
+  if (runway) {
+    const { x, z, width: w, depth: d } = runway;
+    for (const side of [-1, 1]) {
+      paint(rectOf(x + side * (w / 2 + 2), z - d / 4, 3, d / 2 + 24));
+    }
+    paint(rectOf(x, z - d / 2 - 4, w + 7, 3));
   }
   crosswalks.forEach(({ from, to, strip }, i) => {
     // Include both approaches across the gap left by the sidewalk sampler.
     paint({ x0: Math.min(strip.x0, from.x), x1: Math.max(strip.x1, to.x),
       z0: Math.min(strip.z0, from.z), z1: Math.max(strip.z1, to.z) }, i + 1);
   });
+  // Walk on the deck shoulders, inside the concrete barriers. Continue only
+  // into a marked landing on the approach road, never into a traffic lane.
+  for (const b of city.bridges) {
+    if (b.kind !== 'city_exit') continue;
+    for (const side of [-1, 1]) {
+      const x = b.x + side * (b.lengthX / 2 - 1.75);
+      raster(rectOf(x, b.z, 1.5, b.widthZ), (id, px, pz) => {
+        if (keep.inRoad(px, pz) || !keep.inCanal(pz, 0)) return;
+        grid.set(id, { crossing: 0, cm: Math.round(b.topY * 100), links: 0, region: 0 });
+      });
+    }
+  }
   const clear = (box: Rect) => raster({ x0: box.x0 - 0.35, x1: box.x1 + 0.35,
     z0: box.z0 - 0.35, z1: box.z1 + 0.35 }, (id) => grid.delete(id));
   for (const box of [...keep.buildingRects, ...keep.blockers]) clear(box);
+  for (const b of buildSolidColliders(city)) {
+    raster({ x0: b.minX - 0.35, x1: b.maxX + 0.35, z0: b.minZ - 0.35, z1: b.maxZ + 0.35 }, (id) => {
+      const tile = grid.get(id);
+      if (tile && tile.cm / 100 < b.maxY && tile.cm / 100 + 1.8 > b.minY) grid.delete(id);
+    });
+  }
   for (const prop of props) {
     const b = propColliderBox(prop);
     if (b) clear({ x0: b.minX, x1: b.maxX, z0: b.minZ, z1: b.maxZ });

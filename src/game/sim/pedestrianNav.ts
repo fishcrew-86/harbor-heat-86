@@ -36,6 +36,7 @@ export function gridProvider(data: Bake): NavProvider {
   const cells = new Map<number, typeof runs[number]>();
   for (const run of runs) for (let i = 0; i < run[1]; i++) cells.set(run[0] + i, run);
   const point = (id: number) => centre(width, id, cells.get(id)![5]);
+  const ids = [...cells.keys()];
   const key = (p: Vec3) => cell(width, p.x, p.z);
   const deltas = offsets(width);
   const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -55,9 +56,18 @@ export function gridProvider(data: Bake): NavProvider {
     },
     randomReachablePoint(p, min, max, random) {
       const region = cells.get(key(p))?.[2];
+      // Rejection sampling avoids scanning the city for typical local trips.
+      // Keep the exact reservoir fallback for small or isolated regions.
+      for (let i = 0; i < 512; i++) {
+        const id = ids[Math.floor(random() * ids.length)];
+        const run = cells.get(id);
+        if (!run || run[2] !== region || run[3]) continue;
+        const q = point(id), d = distance(p, q);
+        if (d >= min && d <= max) return q;
+      }
       let count = 0, chosen = null;
       for (const run of runs) {
-        if (run[2] !== region) continue;
+        if (run[2] !== region || run[3]) continue;
         for (let i = 0; i < run[1]; i++) {
           const q = point(run[0] + i), d = distance(p, q);
           if (d >= min && d <= max && random() * ++count < 1) chosen = q;

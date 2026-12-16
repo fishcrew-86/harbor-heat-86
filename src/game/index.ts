@@ -1,3 +1,6 @@
+import { PedestrianMeshes } from './render/pedestrianMeshes';
+import { createPopulation } from './sim/pedestrians';
+import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
 import type { DebugAngleId, DebugTargetId, PlayerInput } from './data/types';
 import { CameraRig } from './render/cameraRig';
@@ -96,6 +99,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // 1. Initialize Simulation
   const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
   const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
+  fetch(new URL('pedestrians.json', document.baseURI))
+    .then((response) => {
+      if (!response.ok) throw new Error(String(response.status));
+      return response.json();
+    })
+    .then((data) => { sim.population = createPopulation(data, pedestrianCrossings(sim.city)); })
+    .catch((error) => console.error('Could not load pedestrian population', error));
 
   // 2. Three.js WebGL Renderer with warm golden-hour harbor atmosphere
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -142,6 +152,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Interior point lights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
   const interiorLights = params.get('lightpool') === '0' ? null : createInteriorLightPool(cityScene.root);
   scene.add(cityScene.root);
+  const crowd = new PedestrianMeshes();
+  scene.add(crowd.root);
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
@@ -417,6 +429,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const syncSceneMeshes = () => {
     const snap = sim.getSnapshot();
+    crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT);
 
     // Sync vehicles
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
@@ -649,6 +662,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         spatialPassed: sim.spatialReport.passed,
         vehicles: s.vehicles.length,
         agents: s.agents.length,
+        pedestrians: s.pedestrians.length,
+        walking: s.pedestrians.filter((p) => p.speed > 0).length,
         items: s.items.length,
         district: s.currentDistrict,
         heat: s.career.heat,
@@ -749,6 +764,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     captureHint.remove();
     window.removeEventListener('resize', onResize);
     sim.dispose();
+    crowd.dispose();
     renderer.dispose();
     container.innerHTML = '';
   };

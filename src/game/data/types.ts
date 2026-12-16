@@ -36,7 +36,7 @@ export interface InteriorDef {
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat';
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -171,6 +171,7 @@ export interface StreetGantryDef {
 }
 
 export interface DistrictDef {
+  isolatedIsland?: boolean;
   naturalGround?: boolean;
   id: string;
   name: string;
@@ -592,6 +593,8 @@ export interface CareerEconomyState {
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;
+  /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
+  smuggleRunIdx?: number;
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
