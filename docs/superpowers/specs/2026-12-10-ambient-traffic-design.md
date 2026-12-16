@@ -1,7 +1,7 @@
 # Ambient Traffic: GTA-Style Cars on Generated Lanes
 
 - **Issue:** #165
-- **Status:** Design, waiting for Noah's approval before the plan
+- **Status:** Proposed for #165. The pedestrian grid, crossings and host simulation have landed.
 - **Date:** 2026-12-10
 - **Companion:** pedestrians (#162, `2026-12-10-pedestrian-pathfinding-design.md`). The two share one navigation bake, one multiplayer model and the crosswalks.
 
@@ -58,6 +58,26 @@ The map isn't complete until the bake can produce traffic lanes:
   - roads traffic must not use, such as service lanes, ramps, stunt routes and private yards.
 - The bake passes with no lane errors: every lane leads somewhere, and every junction has turn paths.
 
+### Proposed map fields for #40
+
+Keep the exceptions on `RoadDef` so moving a street also moves its restrictions.
+An optional `traffic` field contains these two settings.
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| `access` | `both` | Use `none` to exclude a road, or a single compass direction to make it one-way. |
+| `forbiddenTurns` | Empty | Each entry identifies an incoming travel direction on this road, the intersecting road ID and the outgoing direction. |
+
+For example, forbidding eastbound traffic from turning north still lets westbound
+cars turn north at the same intersection. Validate the directions against each
+road's axis. Reject unknown IDs, nonintersecting pairs and restrictions that
+remove the final exit. Report the road IDs with each failure. Roads on separate
+decks need a driveable connection before the bake can generate a turn.
+
+Test a four-way junction, a one-way T junction, a private driveway, a closed
+bridge and a grade-separated crossing. Check that removing an exit cannot
+strand a car in a one-way loop outside its intended route network.
+
 ## Constraints
 
 - **Roads are rectangles** (`RoadDef`: x, z, width, depth, orientation `ns` or `ew`). The new map adds circles (cul-de-sacs) and dirt surfaces. Junctions are where rectangles overlap. Bridges have their own road-graph nodes.
@@ -100,7 +120,7 @@ The map isn't complete until the bake can produce traffic lanes:
 - **Crosswalk links:** each crosswalk from the pedestrian bake is recorded on the lanes it crosses, with a stop line before it.
 - **Bridges:** lanes on bridge roads are tagged with their bridge id, so a lockdown can close them.
 - **Errors:** a dead-end lane (except at a cul-de-sac turnaround), a junction with an incoming lane and no way out, or a turn path that leaves the road.
-- **Staleness:** the bake is stamped with the map-inputs hash, and CI fails if it's stale (shared with pedestrians).
+- **Regeneration:** use the shared generated navigation file introduced by #279. Include lane generation code in `navHash`. A clean build and a road restriction edit must both produce current lanes. Spatial verification always rebuilds and checks the graph. Keep generated JSON out of Git.
 
 ### 2. The fleet (persistent, two tiers)
 
@@ -179,7 +199,7 @@ No chases, no fleeing, no drivers getting out (non-goals).
 4. **Rendering and sound:** civilian looks, brake lights, indicators and horns, with a blind review.
 5. **With #25:** syncing.
 
-**Order with pedestrians:** pedestrian PR 1 (crosswalk data plus the bake) comes before traffic PR 1, because traffic builds on that bake and reads its crosswalks.
+**Dependencies:** use the merged pedestrian crossing strips and the existing navigation bake. Verify that each stop line lies upstream of its strip in the lane's travel direction.
 
 ## Left to the builder
 
