@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
+import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
 import { findStreetLampPositions, isInsideRoad } from '../data/streetLamps';
@@ -1864,6 +1865,41 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'laundromat (#267): the street door reaches the machines, service desk and back office, and the purchase spot stays put',
+    run: (h) => {
+      const city = h.sim.city;
+      const site = city.sites.find(({ id }) => id === 'bldg_front_laundromat')!;
+      const shell = city.buildings.find(({ id }) => id === site.id)!;
+      const front = city.frontBusinesses.find(({ id }) => id === 'front_laundromat')!;
+      expect(front.x === -76 && front.z === -16, `the purchase spot should stay on the pavement, got ${front.x},${front.z}`);
+      const local = h.sim.getLocalAgent();
+      h.sim.getLocalVehicle()!.driverId = null;
+      local.vehicleId = null;
+      const colliders = buildSolidColliders(city);
+      const input = { ...createEmptyPlayerInput(), throttle: 1 };
+      const walk = (path: [number, number][], blocked = false) => {
+        for (const [lx, lz] of path) {
+          const to = { x: shell.x + lx, z: shell.z + lz };
+          let tick = 0;
+          for (; tick < 600 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.35; tick++) {
+            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
+            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
+          }
+          expect(blocked === (tick === 600), `(${lx}, ${lz}) should be ${blocked ? 'blocked' : 'reachable'}`);
+          local.vel = { x: 0, y: 0, z: 0 };
+        }
+      };
+      local.pos = { x: shell.x + 11, y: 0, z: shell.z };
+      local.vel = { x: 0, y: 0, z: 0 };
+      walk([[6.5, 0]]);
+      expect(local.insideBuildingId === site.id, 'the street door should lead inside the laundromat');
+      walk([[6.2, -5.2], [0, -5.2], [-0.8, -2], [-0.8, 4.9], [5.8, 4.9], [-0.8, 4.9]]);
+      walk([[-5.6, 4.5], [-5.8, 2.6]]);
+      // the partition is solid: no walking straight from the office to the service desk
+      walk([[-1.4, 1.5]], true);
+    },
+  },
+  {
     name: 'spatial coverage (#111): validator catches bad crossings, jump landings, and overlapping hideout bays',
     run: () => {
       const base = HARBOR_CITY;
@@ -3199,6 +3235,81 @@ const scenarios: Scenario[] = [
             : onLine(Math.abs(p.z - r.z), r.depth / 2) && Math.abs(p.x - r.x) <= r.width / 2 + 13));
         expect(!offKerb, `${city.name}: ${offKerb?.id} at ${offKerb?.x},${offKerb?.z} has left its kerb`);
       }
+    },
+  },
+  {
+    name: 'pedestrians (#251): yield to approaching cars, then pass oncoming people and the player',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const nav = gridProvider(data), crossings = pedestrianCrossings(h.sim.city);
+      const index = crossings.findIndex((c) => c.from.x === c.to.x);
+      const crossing = crossings[index], { strip } = crossing;
+      const x = (strip.x0 + strip.x1) / 2, z = (strip.z0 + strip.z1) / 2;
+      const start = nav.nearestWalkable({ x, z: crossing.from.z - 2, y: 0 }, 1)!;
+      const end = nav.nearestWalkable({ x, z: crossing.to.z + 2, y: 0 }, 1)!;
+      const forced = { ...nav, randomReachablePoint: (p: Vec3) => p.z < z ? end : start };
+      const speed = 10, secondsToCrossing = 1.5;
+      const car = { pos: { x: x - speed * secondsToCrossing, z, y: 0 }, vel: { x: speed, y: 0, z: 0 }, radius: 2 };
+      expect(crossingBusy(crossing, [car], 0), 'approaching traffic should reserve the crossing');
+      const solo = new PedestrianPopulation(forced, crossings, [start]);
+      const person = solo.people[0];
+      for (let i = 0; i < 150; i++) solo.step(1 / 60, [start], [], [car]);
+      expect(person.state === 'waiting' && person.pos.z < strip.z0, 'wait on the pavement');
+      const player = { x: start.x, z: strip.z0 + 3, y: start.y };
+      for (let i = 0; i < 1200 && person.pos.z < strip.z1; i++) {
+        solo.step(1 / 60, [start], [player], []);
+        expect(Math.hypot(player.x - person.pos.x, player.z - person.pos.z) >= 0.84, 'player overlap');
+      }
+      expect(person.pos.z >= strip.z1, 'resume after the car passes and sidestep the player');
+      const pair = new PedestrianPopulation(forced, crossings, [start, end]);
+      const [a, b] = pair.people;
+      for (let i = 0; i < 1200 && a.pos.z < b.pos.z + 1; i++) {
+        pair.step(1 / 60, [start], [], []);
+        expect(Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) >= 0.74, 'pedestrian overlap');
+      }
+      expect(a.pos.z > b.pos.z, 'oncoming pedestrians must pass each other');
+    },
+  },
+  {
+    name: 'pedestrians (#251): stable population wanders for five minutes on the baked grid',
+    run: (h) => {
+      const city = h.sim.city;
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(city), nav = gridProvider(data);
+      const pop = h.sim.population = createPopulation(data, crossings);
+      const people = h.sim.getSnapshot().pedestrians;
+      expect(people.length === 50 && new Set(people.map((p) => p.id)).size === 50, 'expected 50 stable people');
+      const starts = people.map((p) => ({ ...p.pos }));
+      const origin = starts[0], travel = people.map(() => 0);
+      const last = people.map((p) => p.pos);
+      const anchors = people.map((p) => p.pos);
+      const since = people.map(() => 0);
+      let changes = 0;
+      for (let tick = 0; tick < 5 * 60 * 60; tick++) {
+        const near = people[0].near;
+        pop.step(1 / 60, tick % 1200 < 600 ? [origin] : [], [], []);
+        if (near !== people[0].near) changes++;
+        for (const [i, person] of people.entries()) {
+          if (Math.hypot(anchors[i].x - person.pos.x, anchors[i].z - person.pos.z) > 0.6) {
+            anchors[i] = person.pos;
+            since[i] = tick;
+          }
+          if (tick - since[i] >= 6 * 60) throw new Error(
+            `pedestrian ${i} stalled at tick ${tick}, state ${person.state}, position ${JSON.stringify(person.pos)}`);
+          if (last[i] === person.pos) continue;
+          const { x, z } = person.pos;
+          const delta = Math.hypot(last[i].x - x, last[i].z - z);
+          expect(delta < (person.near ? 0.04 : 0.5) && person.id === i && nav.isWalkable(x, z),
+            'teleport, ID change or invalid step');
+          travel[i] += delta;
+          last[i] = person.pos;
+        }
+      }
+      expect(changes > 1 && pop.people.length === 50, 'population should survive tier changes');
+      expect(Math.min(...travel) > 100, `shortest trip total: ${Math.min(...travel)}`);
+      const before = people.map((p) => p.pos);
+      h.wait(1);
+      expect(h.sim.getSnapshot().pedestrians.some((p) => p.pos !== before[p.id]), 'host tick must advance the crowd');
     },
   },
   {
