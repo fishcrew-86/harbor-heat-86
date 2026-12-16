@@ -42,6 +42,7 @@ interface Driver extends TrafficBody {
   s: number;
   speed: number;
   yaw: number;
+  blockedSeconds?: number;
   ticket: number;
   trips: number;
   previous: { x: number; z: number; yaw: number };
@@ -101,8 +102,7 @@ export class TrafficFleet {
     return choices[Math.floor(this.random()*choices.length)];
   }
 
-  private exitClear(car: Driver, obstacles: readonly TrafficBody[]) {
-    const next = car.path.next;
+  private exitClear(next: number, obstacles: readonly TrafficBody[]) {
     const mouth = this.lanes[next].start;
     if (obstacles.some(b => Math.abs(b.pos.y) < 2 && distance(b.pos, mouth) < b.radius + 2.5)) return false;
     return !this.cars.some(c => c.lane === next && c.s < GAP + 3) &&
@@ -125,8 +125,19 @@ export class TrafficFleet {
       if (remaining > 12 || remaining < 0) continue;
       if (!car.ticket) car.ticket = ++this.sequence;
       const lane = this.lanes[car.lane];
-      const blocked = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing)) ||
-        !this.exitClear(car, obstacles);
+      const crossing = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing));
+      let blocked = crossing || !this.exitClear(car.path.next, obstacles);
+      // Change intent only while stopped at the line, never mid-turn or for a pedestrian.
+      const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
+      car.blockedSeconds = blocked && !crossing && atLine ? (car.blockedSeconds ?? 0) + dt : 0;
+      if (car.blockedSeconds >= 3) {
+        const alternate = this.paths[car.lane].find(path => this.exitClear(path.next, obstacles));
+        if (alternate) {
+          car.path = alternate;
+          car.blockedSeconds = 0;
+          blocked = false;
+        }
+      }
       if (blocked && junctionLine(lane, car.path.length) - car.s >= car.speed*car.speed/(2*BRAKE) &&
           this.owners.get(lane.junction) === car) this.owners.delete(lane.junction);
       if (!blocked && !this.cars.some(c => c.lane === car.lane && c.s > car.s)) waiting.push(car);
