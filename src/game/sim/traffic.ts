@@ -48,6 +48,7 @@ interface Driver extends TrafficBody {
   previous: { x: number; z: number; yaw: number };
   braking: boolean;
   travel: number;
+  obstructed: number;
 }
 
 function pose(car: Driver) {
@@ -89,7 +90,7 @@ export class TrafficFleet {
       const [lane] = pool.splice(Math.floor(this.random()*pool.length), 1);
       const path = this.choose(lane);
       const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, ticket: 0, trips: 0,
-        previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0,
+        previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0, obstructed: 0,
         pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
       pose(car);
       Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
@@ -173,12 +174,16 @@ export class TrafficFleet {
         if (other.lane === path.next) gap = Math.min(gap, path.total-car.s+other.s-GAP);
       }
       const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+      let vehicleBlock = false;
       for (const body of obstacles) {
+        const previousGap = gap;
         const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
         const ahead = dx*fx + dz*fz;
         if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < body.radius+1)
           gap = Math.min(gap, ahead-body.radius-car.radius-1);
+        if (gap < previousGap) vehicleBlock = !!body.vehicle && Math.hypot(body.vel.x, body.vel.z) < 0.1;
       }
+      car.obstructed = vehicleBlock && gap < 0.1 && car.speed < 0.1 ? car.obstructed+dt : 0;
       // Leave enough distance after this step to brake from the new speed.
       const decel = BRAKE * dt;
       const target = Math.min(remaining < 12 ? 6 : 12,

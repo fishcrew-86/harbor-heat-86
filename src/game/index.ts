@@ -27,7 +27,7 @@ import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
-import { bindAudioUnlock } from './audio/sfxPlayer';
+import { bindAudioUnlock, createTrafficAudio } from './audio/sfxPlayer';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createInteriorLightPool } from './render/interiorLightPool';
@@ -134,6 +134,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const scene = new THREE.Scene();
   let traffic: TrafficMeshes | undefined;
+  let trafficAudio: ReturnType<typeof createTrafficAudio>;
+  const silenceTraffic = () => trafficAudio?.stop();
+  document.addEventListener('visibilitychange', silenceTraffic);
   let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
@@ -760,6 +763,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
+    if (sim.traffic && sim.roomSync.isHost && !paused && !document.hidden) {
+      trafficAudio ??= createTrafficAudio();
+      const camera = cameraRig.camera;
+      camera.updateMatrixWorld();
+      const axes = camera.matrixWorld.elements;
+      trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2] });
+    } else silenceTraffic();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
@@ -789,6 +799,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     crowd.dispose();
     disposed = true;
     traffic?.dispose();
+    document.removeEventListener('visibilitychange', silenceTraffic);
+    silenceTraffic();
     renderer.dispose();
     container.innerHTML = '';
   };
