@@ -12,7 +12,7 @@ import { dressLaundromat } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
-import { streetLayout } from '../data/streetLayout';
+import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
@@ -1007,6 +1007,10 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.88, metalness: 0.02 });
   const lineMat = overlay(flatMat(0xd9be6c, 0.7, 0.05), 1);
   const dirtMat = flatMat(0x8e785c, 0.94);
+  const crossings = pedestrianCrossings(city);
+  const touchesPaint = (x: number, z: number, halfX: number, halfZ: number) =>
+    crossings.some(({ strip: s }) => x + halfX >= s.x0 && x - halfX <= s.x1 &&
+      z + halfZ >= s.z0 && z - halfZ <= s.z1);
   for (const road of city.roads) {
     if (road.surface === 'dirt' && city.terrain) {
       root.add(createDrapedRoad(road, city.terrain, dirtMat));
@@ -1024,6 +1028,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (road.orientation === 'ns') {
       for (let z = road.z - road.depth * 0.47; z < road.z + road.depth * 0.47; z += 11) {
         if (Math.abs(z + 132) < 10 || Math.abs(z + 44) < 11 || Math.abs(z - 48) < 10 || Math.abs(z - 124) < 10) continue;
+        if (touchesPaint(road.x, z, 0.25, 2.5)) continue;
         const dash = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.012, 4.4), lineMat);
         dash.position.set(road.x, 0.032, z);
         root.add(dash);
@@ -1031,11 +1036,39 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     } else {
       for (let x = road.x - road.width * 0.48; x < road.x + road.width * 0.48; x += 11) {
         if (Math.abs(x) < 11 || Math.abs(Math.abs(x) - 120) < 10) continue;
+        if (touchesPaint(x, road.z, 2.5, 0.25)) continue;
         const dash = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.012, 0.26), lineMat);
         dash.position.set(x, 0.032, road.z);
         root.add(dash);
       }
     }
+  }
+
+  // One mesh for all the warm-white bars. Fit a whole number of repeats
+  // between the two kerbs so even narrow streets get symmetric margins.
+  const paint: number[] = [];
+  for (const { strip: s, from, to } of crossings) {
+    const acrossX = from.x !== to.x;
+    const span = acrossX ? s.x1 - s.x0 : s.z1 - s.z0;
+    const repeats = Math.max(1, Math.round((span - 0.8) / 1.15));
+    const pitch = (span - 0.8) / repeats;
+    for (let i = 0; i < repeats; i++) {
+      const t = 0.4 + (i + 0.5) * pitch;
+      const x = acrossX ? s.x0 + t : (s.x0 + s.x1) / 2;
+      const z = acrossX ? (s.z0 + s.z1) / 2 : s.z0 + t;
+      const w = acrossX ? pitch * 0.26 : (s.x1 - s.x0) / 2 - 0.08;
+      const d = acrossX ? (s.z1 - s.z0) / 2 - 0.08 : pitch * 0.26;
+      const y = 0.032;
+      paint.push(x-w,y,z-d, x-w,y,z+d, x+w,y,z+d, x-w,y,z-d, x+w,y,z+d, x+w,y,z-d);
+    }
+  }
+  if (paint.length) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(paint, 3));
+    geometry.computeVertexNormals();
+    const markings = new THREE.Mesh(geometry, overlay(flatMat(0xeae4cb, 0.95), 1));
+    markings.receiveShadow = true;
+    root.add(markings);
   }
 
   // Parking Garage Concrete Pad + Single-Polygon Yellow Guidance Arrows + Entrance Header
