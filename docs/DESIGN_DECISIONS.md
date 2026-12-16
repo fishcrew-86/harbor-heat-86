@@ -37,7 +37,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-005: Automated Spatial Validation
 - **Status:** Locked (navigation is ADR-011)
-- **Decision:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`. Add route or ramp config only together with the feature or check that reads it.
+- **Decision:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`, and stunt ramps stay parameterized (`launchImpulse`). Add route or ramp config only together with the feature or check that reads it.
 
 ---
 
