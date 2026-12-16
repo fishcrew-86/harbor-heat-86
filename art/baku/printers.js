@@ -6,7 +6,7 @@
 await ba.session.reset({});
 for (const o of Array.from(D.objects)) D.objects.remove(o);
 const V = (x, y, z) => [x, -z, y];
-const PAL = { cream: 0xded5bb, beige: 0xcbbf9f, brown: 0x6a4a33, dark: 0x24262b, steel: 0x8b939c, bill: 0x5f9c68, ink: 0x2e5a3a, band: 0xf0e6b4, red: 0xb83227, yellow: 0xe0b021, blue: 0x6f94a3 };
+const PAL = { cream: 0xded5bb, beige: 0xcbbf9f, brown: 0x6a4a33, dark: 0x24262b, steel: 0x8b939c, bill: 0x5f9c68, ink: 0x2e5a3a, band: 0xf0e6b4, red: 0xb83227, yellow: 0xe0b021, blue: 0x6f94a3, paper: 0xe9efdc };
 const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const mats = {};
 for (const [n, h] of Object.entries(PAL)) {
@@ -100,6 +100,26 @@ function pressBay(id, { x0, x1, web: [w0, w1], yTop, yLow, z, r, cols, rows }) {
   for (let c = 0; c < cols; c++) for (let k = 0; k < rows; k++) note(w0 + cw * (c + 0.5), yLow + rh * (k + 0.5), z + R + 0.002, cw * 0.91, rh * 0.86);
 }
 
+/** Print drum: a cylinder wrapped in note plates that goes round as the machine runs */
+function printDrum({ x0, x1, notes: [n0, n1], y, z, r, cols, rows }) {
+  const g = 'roller_drum', cw = (n1 - n0) / cols, step = (Math.PI * 2) / rows;
+  pivots[g] = [0, y, z];
+  cyl(g, 'band', r, n0 - 0.008, n1 + 0.008, y, z, 18);
+  for (const x of [n0 - 0.018, n1 + 0.006]) cyl(g, 'steel', r * 1.06, x, x + 0.012, y, z, 18);
+  cyl(g, 'dark', r * 0.3, x0, x1, y, z, 8);
+  const at = (a, rr) => [y + Math.sin(a) * rr, z + Math.cos(a) * rr];
+  for (let k = 0; k < rows; k++) for (let c = 0; c < cols; c++) {
+    const xm = n0 + cw * (c + 0.5), a = step * (k + 0.5), v = [], f = [];
+    for (let i = 0; i <= 3; i++) for (const x of [-1, 1]) v.push([xm + x * cw * 0.46, ...at(a + step * 0.43 * (i / 1.5 - 1), r * 1.035)]);
+    for (let i = 0; i < 3; i++) f.push([2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]);
+    mesh(g, 'bill', v, f);
+    const pv = [], pf = []; // oval portrait, sliced so it follows the curve
+    for (let i = 0; i <= 8; i++) { const t = (i / 8) * Math.PI; for (const x of [-1, 1]) pv.push([xm + x * Math.max(0.1, Math.sin(t)) * cw * 0.14, ...at(a - Math.cos(t) * step * 0.28, r * 1.055)]); }
+    for (let i = 0; i < 8; i++) pf.push([2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]);
+    mesh(g, 'ink', pv, pf);
+  }
+}
+
 if (params.kind === 'medium') {
 // ---- Chassis: two sculpted side cheeks with the machine slung between them
 const cheek = [[-0.35, 0.05], [-0.35, 0.93], [-0.31, 0.995], [-0.07, 0.995], [0.02, 0.94], [0.075, 0.865], [0.29, 0.845], [0.325, 0.8], [0.325, 0.12], [0.27, 0.05]];
@@ -113,17 +133,19 @@ for (let i = 0; i < 9; i++) prism('body', i % 2 ? 'dark' : 'yellow', [[0.3, 0.09
 for (const x of [-0.38, 0.38]) for (const z of [-0.27, 0.24]) tin('body', 'dark', 0.035, 0.05, x, 0, z, 8);
 
 // ---- Hood: rounded cover, louvres, ink tins
-prism('body', 'cream', [[-0.34, 0.8], [-0.34, 0.95], [-0.3, 0.985], [-0.08, 0.985], [0.0, 0.94], [0.0, 0.905], [-0.03, 0.89], [-0.03, 0.8]], -0.385, 0.385, 0.01, 2);
-for (let i = 0; i < 5; i++) box('body', 'dark', 0.2, 0.008, 0.014, 0.0, 0.988, -0.29 + i * 0.028);
+prism('body', 'cream', [[-0.34, 0.8], [-0.34, 0.95], [-0.3, 0.985], [-0.19, 0.985], [-0.175, 0.97], [-0.175, 0.8]], -0.385, 0.385, 0.01, 2);
+for (let i = 0; i < 5; i++) box('body', 'dark', 0.2, 0.008, 0.01, 0.0, 0.988, -0.29 + i * 0.02);
 for (const [x, m] of [[-0.3, 'ink'], [-0.2, 'dark'], [0.2, 'ink']]) {
-  tin('body', 'steel', 0.042, 0.075, x, 0.985, -0.22, 12, 0.004);
-  tin('body', m, 0.0435, 0.034, x, 1.005, -0.22, 12); // ink label
-  tin('body', m, 0.034, 0.01, x, 1.06, -0.22, 12);
+  tin('body', 'steel', 0.042, 0.075, x, 0.985, -0.25, 12, 0.004);
+  tin('body', m, 0.0435, 0.034, x, 1.005, -0.25, 12); // ink label
+  tin('body', m, 0.034, 0.01, x, 1.06, -0.25, 12);
 }
+// ---- Print drum in the open top, in plain sight from where the player stands
+box('body', 'dark', 0.77, 0.02, 0.2, 0, 0.845, -0.08);
+printDrum({ x0: -0.385, x1: 0.385, notes: [-0.25, 0.33], y: 0.955, z: -0.075, r: 0.085, cols: 3, rows: 5 });
+gear('roller_drum', 'steel', 0.082, 15, -0.345, -0.31, 0.955, -0.075);
 // ---- Delivery slot and tray
-box('body', 'dark', 0.62, 0.03, 0.03, 0.06, 0.905, 0.01);
-box('body', 'steel', 0.66, 0.012, 0.05, 0.06, 0.928, 0.015, 0.004, -0.35);
-box('body', 'steel', 0.66, 0.012, 0.04, 0.06, 0.884, 0.02, 0.004, 0.3);
+box('body', 'steel', 0.66, 0.012, 0.07, 0.06, 0.872, 0.045, 0.004, 0.35);
 box('body', 'brown', 0.78, 0.03, 0.32, 0, 0.825, 0.14, 0.006); // counter
 box('body', 'dark', 0.66, 0.014, 0.21, 0.06, 0.847, 0.19);
 box('body', 'steel', 0.66, 0.045, 0.012, 0.06, 0.865, 0.298, 0.004);
@@ -132,11 +154,11 @@ for (const x of [-0.275, 0.395 - 0.0]) box('body', 'steel', 0.012, 0.045, 0.21, 
 box('body', 'dark', 0.095, 0.02, 0.2, -0.33, 0.87, 0.14, 0.006, 0.28);
 for (let i = 0; i < 6; i++) box('body', i === 5 ? 'yellow' : 'cream', 0.024, 0.016, 0.022, -0.35 + (i % 2) * 0.04, 0.892 - Math.floor(i / 2) * 0.0095, 0.095 + Math.floor(i / 2) * 0.036, 0.003, 0.28);
 tin('body', 'red', 0.02, 0.022, -0.33, 0.858, 0.215, 10, 0.004);
-box('body', 'dark', 0.075, 0.03, 0.075, 0.4, 1.0, -0.15, 0.006); // lamp foot, seated on the flat of the cheek
+box('body', 'beige', 0.062, 0.03, 0.075, 0.4175, 1.0, -0.15, 0.006); // lamp foot, seated on the flat of the cheek
 
 // ---- Press bay
 box('body', 'dark', 0.77, 0.6, 0.01, 0, 0.47, 0.095);
-pressBay('a', { x0: -0.385, x1: 0.385, web: [-0.26, 0.3], yTop: 0.68, yLow: 0.23, z: 0.215, r: 0.062, cols: 3, rows: 4 });
+pressBay('a', { x0: -0.385, x1: 0.385, web: [-0.26, 0.3], yTop: 0.68, yLow: 0.23, z: 0.215, r: 0.062, cols: 2, rows: 3 });
 } else if (params.kind === 'small') {
 // ---- Desktop press: 0.6 x 0.45 x 0.5 m. Cash tray in front (0, 0.022, 0.16), lamp on the right cheek
 const cheek = [[-0.25, 0.015], [-0.25, 0.25], [-0.22, 0.285], [-0.08, 0.285], [0.02, 0.24], [0.075, 0.12], [0.075, 0.015]];
@@ -149,34 +171,19 @@ box('body', 'beige', 0.52, 0.2, 0.16, 0, 0.12, -0.16);
 box('body', 'dark', 0.52, 0.03, 0.3, 0, 0.03, -0.09);
 prism('body', 'cream', [[-0.245, 0.21], [-0.245, 0.262], [-0.215, 0.28], [-0.085, 0.28], [-0.06, 0.265], [-0.06, 0.21]], -0.257, 0.257, 0.008, 2); // hood
 for (let i = 0; i < 4; i++) box('body', 'dark', 0.12, 0.006, 0.01, 0.1, 0.282, -0.15 + i * 0.02);
-// print drum: the plate of notes goes round as it runs
-pivots.roller_drum = [0, 0.165, -0.005];
-cyl('roller_drum', 'band', 0.066, -0.2, 0.22, 0.165, -0.005, 18);
-for (const x of [-0.205, 0.215]) cyl('roller_drum', 'steel', 0.07, x - 0.006, x + 0.012, 0.165, -0.005, 18);
-cyl('roller_drum', 'dark', 0.02, -0.257, 0.257, 0.165, -0.005, 8);
-for (let k = 0; k < 6; k++) for (let c = 0; c < 3; c++) {
-  const x0 = -0.188 + c * 0.134, a0 = (k / 6) * Math.PI * 2 + 0.07, a1 = ((k + 1) / 6) * Math.PI * 2 - 0.07;
-  const patch = (mat, xa, xb, s, e, r) => {
-    const v = [], f = [];
-    for (let i = 0; i <= 3; i++) { const a = s + (e - s) * (i / 3); for (const x of [xa, xb]) v.push([x, 0.165 + Math.sin(a) * r, -0.005 + Math.cos(a) * r]); }
-    for (let i = 0; i < 3; i++) f.push([2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]);
-    mesh('roller_drum', mat, v, f);
-  };
-  patch('bill', x0, x0 + 0.126, a0, a1, 0.0685);
-  patch('ink', x0 + 0.046, x0 + 0.08, a0 + (a1 - a0) * 0.25, a1 - (a1 - a0) * 0.25, 0.0705);
-}
+printDrum({ x0: -0.257, x1: 0.257, notes: [-0.19, 0.212], y: 0.165, z: -0.005, r: 0.066, cols: 3, rows: 6 });
 gear('roller_drum', 'steel', 0.062, 14, -0.248, -0.225, 0.165, -0.005);
 pivots.idler_feed = [0, 0.062, 0.035];
 gear('idler_feed', 'brown', 0.047, 11, -0.248, -0.225, 0.062, 0.035);
 cyl('idler_feed', 'dark', 0.022, -0.22, 0.257, 0.062, 0.035, 10);
 // blank stock in the feeder
 box('body', 'steel', 0.46, 0.15, 0.008, 0, 0.35, -0.222, 0.003, -0.3);
-box('body', 'band', 0.4, 0.17, 0.014, 0, 0.362, -0.208, 0, -0.3);
+box('body', 'paper', 0.4, 0.17, 0.014, 0, 0.362, -0.208, 0, -0.3);
 for (const x of [-0.215, 0.215]) box('body', 'steel', 0.012, 0.13, 0.03, x, 0.34, -0.212, 0.003, -0.3);
 // console and ink
 box('body', 'dark', 0.11, 0.014, 0.07, -0.17, 0.286, -0.125, 0.004);
 for (let i = 0; i < 6; i++) box('body', i === 5 ? 'red' : 'cream', 0.02, 0.012, 0.016, -0.2 + (i % 3) * 0.03, 0.297, -0.14 + Math.floor(i / 3) * 0.028, 0.002);
-box('body', 'dark', 0.044, 0.014, 0.05, 0.2775, 0.29, -0.15, 0.004); // lamp foot
+box('body', 'beige', 0.044, 0.02, 0.05, 0.2775, 0.288, -0.15, 0.004); // lamp foot
 // output tray
 box('body', 'dark', 0.5, 0.016, 0.18, 0, 0.012, 0.16);
 box('body', 'steel', 0.5, 0.035, 0.01, 0, 0.026, 0.245, 0.003);

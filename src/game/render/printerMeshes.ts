@@ -127,10 +127,10 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
     sheet = box(paper, 0.17, 0.006, 0.08, 0, 0.1, 0.12);
     feed = { axis: 'z', from: 0.07, to: 0.18 };
   } else if (kind === 'printer_medium') {
-    box(lamp, 0.06, 0.06, 0.06, 0.4, 1.042, -0.15).castShadow = false;
+    box(lamp, 0.06, 0.06, 0.06, 0.4175, 1.042, -0.15).castShadow = false;
     bundles = pile(4, 2, 4, 0.06, 0.855, 0.19, 0.145, 0.032, 0.075);
-    sheet = box(paper, 0.18, 0.006, 0.1, 0.06, 0.906, 0.08);
-    feed = { axis: 'z', from: 0.0, to: 0.16 };
+    sheet = box(paper, 0.18, 0.006, 0.1, 0.06, 0.898, 0.08);
+    feed = { axis: 'z', from: 0.04, to: 0.17 };
   } else {
     box(lamp, 0.08, 0.08, 0.08, 0.96, 1.168, 0.43).castShadow = false;
     bundles = pile(4, 5, 4, 0.78, 0.616, -0.05, 0.14, 0.04, 0.1);
