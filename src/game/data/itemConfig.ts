@@ -1,4 +1,4 @@
-import type { GangId, ItemCategory, ItemKind, UtilityToolId } from './types';
+import type { GangId, ItemCategory, ItemKind, PrinterKind, UtilityToolId } from './types';
 
 export interface ItemTemplate {
   kind: ItemKind;
@@ -61,31 +61,36 @@ export const UTILITY_TOOL_SHOP: Record<
   },
 };
 
-export const RACK_CATALOG = {
-  money_printer: {
-    label: 'Counterfeit Credit Printer',
-    costDirty: 4500,
-    powerDraw: 2,
-    /** Seconds of running day clock per batch: 3 batches of $1,500 per 360 s day pay the $4,500 price back in one day */
-    cycleSec: 120,
-    yieldDirty: 1500,
-  },
-  cyber_bench: {
-    label: 'Black-Market Cyber Bench',
-    costDirty: 5200,
-    powerDraw: 2,
-    /** One $9,500 crate per 600 s of running day clock (~$5,700 per day): pays back in about one day */
-    cycleSec: 600,
-    yieldLabel: 'Cyber-Tech Stash Crate',
-  },
-  power_cooler: {
-    label: 'Power Splitter & Cooler',
-    costClean: 3200,
-    powerAdd: 4,
-  },
+/** Money printers (ADR-019), all priced in Dirty Cash. `floorOnly` ones are too big for the workbench. */
+export const PRINTER_CATALOG: Record<PrinterKind, { label: string; costDirty: number; power: number; dailyMax: number; floorOnly: boolean }> = {
+  printer_small: { label: 'Small Printer', costDirty: 1500, power: 1, dailyMax: 1000, floorOnly: false },
+  printer_medium: { label: 'Medium Printer', costDirty: 10000, power: 2, dailyMax: 2500, floorOnly: true },
+  printer_huge: { label: 'Huge Printer', costDirty: 36000, power: 4, dailyMax: 6000, floorOnly: true },
 };
 
+/** Overall width, height and depth in metres; a printer's front faces +Z and its base sits at y = 0 */
+export const PRINTER_SIZE: Record<PrinterKind, [number, number, number]> = {
+  printer_small: [0.6, 0.45, 0.5],
+  printer_medium: [0.9, 1.1, 0.7],
+  printer_huge: [2.2, 1.5, 1.1],
+};
+
+export const isPrinter = (kind: ItemKind): kind is PrinterKind => kind in PRINTER_CATALOG;
+
+const printerTemplate = (kind: PrinterKind): ItemTemplate => ({
+  kind,
+  category: 'bulk',
+  label: `Money ${PRINTER_CATALOG[kind].label} (BULK)`,
+  value: PRINTER_CATALOG[kind].costDirty,
+  colorHex: 0x9a8f78,
+  illicit: true,
+  shortLabel: PRINTER_CATALOG[kind].label,
+});
+
 export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
+  printer_small: printerTemplate('printer_small'),
+  printer_medium: printerTemplate('printer_medium'),
+  printer_huge: printerTemplate('printer_huge'),
   cash_dirty: {
     kind: 'cash_dirty',
     category: 'compact',

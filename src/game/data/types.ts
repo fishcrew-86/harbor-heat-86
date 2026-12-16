@@ -11,7 +11,11 @@ export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' 
 
 export type ItemCategory = 'compact' | 'bulk';
 
+/** Money printers (ADR-019), placed in your hideout */
+export type PrinterKind = 'printer_small' | 'printer_medium' | 'printer_huge';
+
 export type ItemKind =
+  | PrinterKind
   | 'cash_dirty'
   | 'cyber_stash'
   | 'vault_duffel'
@@ -352,6 +356,19 @@ export interface VehicleArchetypeSpec {
   span?: number;
 }
 
+export type PrinterStatus = 'printing' | 'full' | 'daily_max' | 'no_power';
+
+/**
+ * A money printer's cash and count (#287). The world item and its saved record (placed, stowed, hidden or loose)
+ * share this one object, so they can never disagree.
+ */
+export interface PrinterState {
+  /** Dirty cash waiting to be collected */
+  stored: number;
+  printedToday: number;
+  status: PrinterStatus;
+}
+
 export interface ItemEntity {
   id: string;
   kind: ItemKind;
@@ -363,6 +380,8 @@ export interface ItemEntity {
   holderId: string | null;
   /** When physically placed inside an owned hideout, links back to CareerEconomyState.placedHideoutItems (#217) */
   placedHideoutItemId?: string;
+  /** For money printers (#287) */
+  printer?: PrinterState;
   /** For sidearm: remaining magazine rounds */
   ammo?: number;
   /** For garbage bag: collected litter pieces (0..5) */
@@ -463,15 +482,6 @@ export interface AgentState {
   walkPhase: number;
 }
 
-export interface HideoutRackState {
-  id: string;
-  kind: 'money_printer' | 'cyber_bench' | 'power_cooler';
-  slotIndex: number;
-  powerDraw: number;
-  progress: number; // 0..1
-  outputReady: number; // number of cash stacks or cyber stash crates ready to collect
-}
-
 export interface ActiveHeistProgress {
   nodeId: string;
   label: string;
@@ -520,6 +530,7 @@ export interface PlacedHideoutItem {
   y: number;
   z: number;
   yaw: number;
+  printer?: PrinterState;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -527,6 +538,7 @@ export interface PlaceableInventoryItem {
   id: string;
   kind: ItemKind;
   value: number;
+  printer?: PrinterState;
 }
 
 /** Live ghost preview state while the player is in Hideout Placement Mode (#220, ADR-022). */
@@ -576,11 +588,11 @@ export interface CareerEconomyState {
   placedHideoutItems: PlacedHideoutItem[];
   /** Owned items stored in the Hideout Placeable Inventory (not yet placed, #220, ADR-022) */
   placeableInventory: PlaceableInventoryItem[];
+  /** Your printers in hands, in a trunk or on the ground: world items aren't saved, so these come back as stowed (#287) */
+  loosePrinters: { kind: ItemKind; value: number; printer: PrinterState }[];
   ownedFrontIds: string[];
-  racks: HideoutRackState[];
   powerCapacity: number;
   powerUsed: number;
-  brownoutTimer: number;
   aiFleetCount: number;
   aiFleetSmuggling: boolean;
   heat: number; // 0..5
@@ -589,7 +601,7 @@ export interface CareerEconomyState {
   /** An unmasked crime raised Exposure today, so it doesn't drop at the next day rollover (#45) */
   exposureRaisedToday: boolean;
   /** Illicit items in the hideout's Hidden Storage (#45, #217); saved, since world items aren't */
-  hiddenItems: { kind: ItemKind; value: number; hideoutId?: string }[];
+  hiddenItems: { kind: ItemKind; value: number; hideoutId?: string; printer?: PrinterState }[];
   /** A tipped-off Hideout Raid lands when the day clock reaches this (#45); null when none is coming */
   hideoutRaidAtSec: number | null;
   heatClearTimer: number;
@@ -625,6 +637,8 @@ export interface PlayerInput {
   shiftDown: boolean;
   enterExitVehicle: boolean;
   interact: boolean;
+  /** [E] is down: a printer is collected from on release and picked up after a hold (#287) */
+  interactHeld: boolean;
   drop: boolean;
   trade: boolean;
   toggleMask: boolean;

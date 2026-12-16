@@ -1,7 +1,6 @@
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { createPopulation } from './sim/pedestrians';
 import { TrafficFleet } from './sim/traffic';
-import { TrafficMeshes } from './render/trafficMeshes';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
 import type { DebugAngleId, DebugTargetId, PlayerInput } from './data/types';
@@ -110,13 +109,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     .then((data) => {
       const crossings = pedestrianCrossings(sim.city);
       sim.population = createPopulation(data, crossings);
-      // Opt in while traffic has no physical collision response or peer replication.
+      // Simulation profiling only until civilian rendering lands.
       const count = Number(params.get('traffic'));
-      if ([5, 15, 25].includes(count) && !disposed) {
-        sim.traffic = new TrafficFleet(data.lanes, crossings, count);
-        traffic = new TrafficMeshes(count);
-        scene.add(traffic.root);
-      }
+      if ([5, 15, 25].includes(count)) sim.traffic = new TrafficFleet(data.lanes, crossings, count);
     })
     .catch((error) => console.error('Could not load pedestrian population', error));
 
@@ -133,8 +128,6 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
-  let traffic: TrafficMeshes | undefined;
-  let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
   const lighting = createTimeOfDayLighting(scene, renderer, skyDome);
@@ -154,11 +147,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
-  // game animates at runtime (beacons, waypoint, racks, bridge gantries) stays a separate object.
+  // game animates at runtime (beacons, waypoint, bridge gantries) stays a separate object.
   if (params.get('batch') !== '0') {
     const stats = batchStaticMeshes(cityScene.root, [
       cityScene.secretBeacons,
-      cityScene.rackGroup,
       cityScene.billboardGroup,
       cityScene.bridgeHandles,
     ]);
@@ -189,7 +181,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
       onBuySidearm: () => sim.hideoutBuySidearm(),
-      onBuyRack: (kind) => sim.hideoutBuyRack(kind),
+      onBuyPrinter: (kind) => sim.hideoutBuyPrinter(kind),
       onBuyFront: (frontId) => sim.hideoutBuyFront(frontId),
       onUpgradeEstate: () => sim.hideoutUpgradeRealEstate(),
       onHireAiFleet: () => sim.hideoutHireAiFleet(),
@@ -411,6 +403,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.shiftDown = edgePress.has('KeyZ');
       inp.enterExitVehicle = false;
       inp.interact = edgePress.has('KeyE');
+      inp.interactHeld = keys.has('KeyE');
       inp.drop = edgePress.has('KeyG');
       inp.trade = edgePress.has('KeyT');
       inp.toggleMask = edgePress.has('KeyX');
@@ -447,10 +440,6 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const syncSceneMeshes = () => {
     const snap = sim.getSnapshot();
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT);
-    if (traffic && sim.traffic) {
-      traffic.root.visible = snap.isHost;
-      if (snap.isHost) traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career));
-    }
 
     // Sync vehicles
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
@@ -568,8 +557,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
     }
 
-    // Sync 3D Modular Hideout Racks inside Bay 1 & animated ASCII billboards (#224)
-    cityScene.updateRacks(snap.career.racks);
+    // Animated ASCII billboards (#224)
     cityScene.updateBillboards(sim.elapsedSec);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
@@ -788,8 +776,6 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     window.removeEventListener('resize', onResize);
     sim.dispose();
     crowd.dispose();
-    disposed = true;
-    traffic?.dispose();
     renderer.dispose();
     container.innerHTML = '';
   };

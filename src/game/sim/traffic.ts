@@ -1,6 +1,5 @@
 import { rng, type Crosswalk } from '../data/streetLayout';
-import type { Vec3, VehicleState } from '../data/types';
-import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { Vec3 } from '../data/types';
 import type { Lane } from '../harness/bakeLanes';
 import type { TrafficBody } from './pedestrians';
 
@@ -9,6 +8,11 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
+
+function onStrip({ strip: r }: Crosswalk, people: readonly Vec3[]) {
+  return people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0 && p.x <= r.x1 &&
+    p.z >= r.z0 && p.z <= r.z1);
+}
 
 // A junction crossing starts 2.5 m before the lane end, with 3.5 m of clearance.
 function junctionLine(lane: Lane, length: number) {
@@ -25,10 +29,7 @@ function route(lane: Lane, lanes: Lane[], exit: Lane['exits'][number]) {
     const last = samples[samples.length - 1];
     samples.push({ p, s: last.s + distance(last.p, p) });
   }
-  const out = lanes[exit.next];
-  const turn = Math.sign((lane.end.x-lane.start.x)*(out.end.z-out.start.z) -
-    (lane.end.z-lane.start.z)*(out.end.x-out.start.x));
-  return { next: exit.next, turn, control: exit.control, length, total: samples[samples.length - 1].s, samples };
+  return { next: exit.next, length, total: samples[samples.length - 1].s, samples };
 }
 
 interface Driver extends TrafficBody {
@@ -38,12 +39,9 @@ interface Driver extends TrafficBody {
   s: number;
   speed: number;
   yaw: number;
-  ticket: number;
   blockedSeconds: number;
+  ticket: number;
   trips: number;
-  previous: { x: number; z: number; yaw: number };
-  braking: boolean;
-  travel: number;
 }
 
 function pose(car: Driver) {
@@ -51,19 +49,8 @@ function pose(car: Driver) {
   let i = 1;
   while (i < samples.length - 1 && samples[i].s < car.s) i++;
   const a = samples[i-1], b = samples[i];
-  const fraction = (car.s-a.s)/(b.s-a.s);
-  if (i === 1) {
-    Object.assign(car.pos, mix(a.p, b.p, fraction));
-    car.yaw = Math.atan2(b.p.x-a.p.x, b.p.z-a.p.z);
-  } else {
-    // Evaluate the curve and its tangent between arc-length samples to avoid
-    // stepping through 16 discrete headings during a turn.
-    const t = (i - 2 + fraction)/(samples.length - 2);
-    const p = mix(samples[1].p, car.path.control, t);
-    const q = mix(car.path.control, samples[samples.length-1].p, t);
-    Object.assign(car.pos, mix(p, q, t));
-    car.yaw = Math.atan2(q.x-p.x, q.z-p.z);
-  }
+  Object.assign(car.pos, mix(a.p, b.p, (car.s-a.s)/(b.s-a.s)));
+  car.yaw = Math.atan2(b.p.x-a.p.x, b.p.z-a.p.z);
   car.vel.x = Math.sin(car.yaw)*car.speed;
   car.vel.z = Math.cos(car.yaw)*car.speed;
 }
@@ -84,46 +71,10 @@ export class TrafficFleet {
     for (let id = 0; id < count; id++) {
       const [lane] = pool.splice(Math.floor(this.random()*pool.length), 1);
       const path = this.choose(lane);
-      const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, ticket: 0, trips: 0,
-        previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0, blockedSeconds: 0,
+      const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, blockedSeconds: 0, ticket: 0, trips: 0,
         pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
       pose(car);
-      Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
       this.cars.push(car);
-    }
-  }
-
-  // Lane drivers stay on their paths. Resolve the host against each moving
-  // rectangle along its shallowest separating axis, preserving tangential speed.
-  resolveContact(player: VehicleState) {
-    const a = VEHICLE_ARCHETYPES[player.archetype];
-    const ax = Math.sin(player.yaw), az = Math.cos(player.yaw);
-    for (const car of this.cars) {
-      const b = VEHICLE_ARCHETYPES[car.id % 3 === 0 ? 'coupe' : 'sedan'];
-      const dx = player.pos.x - car.pos.x, dz = player.pos.z - car.pos.z;
-      if (player.pos.y >= car.pos.y + b.height || car.pos.y >= player.pos.y + a.height ||
-          dx*dx + dz*dz > ((a.length + a.width + b.length + b.width) / 2) ** 2) continue;
-      const bx = Math.sin(car.yaw), bz = Math.cos(car.yaw);
-      let depth = Infinity, nx = 0, nz = 0;
-      for (const [x, z] of [[ax, az], [az, -ax], [bx, bz], [bz, -bx]]) {
-        const gap = dx*x + dz*z;
-        const overlap = (a.length*Math.abs(ax*x + az*z) + a.width*Math.abs(az*x - ax*z) +
-          b.length*Math.abs(bx*x + bz*z) + b.width*Math.abs(bz*x - bx*z)) / 2 - Math.abs(gap);
-        if (overlap < depth) {
-          depth = overlap;
-          nx = gap < 0 ? -x : x;
-          nz = gap < 0 ? -z : z;
-        }
-      }
-      if (depth <= 0) continue;
-      player.pos.x += nx*depth;
-      player.pos.z += nz*depth;
-      const closing = (player.vel.x-car.vel.x)*nx + (player.vel.z-car.vel.z)*nz;
-      if (closing < 0) {
-        player.vel.x -= closing*nx;
-        player.vel.z -= closing*nz;
-        player.speed = player.vel.x*ax + player.vel.z*az;
-      }
     }
   }
 
@@ -184,16 +135,18 @@ export class TrafficFleet {
       if (!owns) gap = junctionLine(lane, path.length) - car.s;
       const exit = this.lanes[path.next].stops.find(s => s.distance === 0);
       car.reserved = owns && exit ? this.crossings[exit.crossing - 1] : undefined;
+      // A walker can enter after the driver commits. The baked exit stop is
+      // clamped to zero, so leave room for the nose before the lane mouth.
+      // A walker waiting at the kerb must not deadlock with our reservation.
+      if (exit && car.reserved && this.busy.has(exit.crossing) && onStrip(car.reserved, people))
+        gap = Math.min(gap, path.total-car.s-3);
       for (const stop of lane.stops) {
         const ahead = stop.distance - car.s;
         if (ahead < -3.5 || !this.busy.has(stop.crossing)) continue;
         // A walker at the kerb can arrive too late for normal braking. The
         // swept footprint keeps them waiting, but never ignore someone on the strip.
-        if (ahead < car.speed * car.speed / (2 * BRAKE)) {
-          const { strip: r } = this.crossings[stop.crossing - 1];
-          if (!people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0 && p.x <= r.x1 &&
-              p.z >= r.z0 && p.z <= r.z1)) continue;
-        }
+        if (ahead < car.speed * car.speed / (2 * BRAKE) &&
+            !onStrip(this.crossings[stop.crossing - 1], people)) continue;
         gap = Math.min(gap, ahead);
       }
       for (const other of this.cars) {
@@ -211,14 +164,9 @@ export class TrafficFleet {
       const decel = BRAKE * dt;
       const target = Math.min(remaining < 12 ? 6 : 12,
         Math.sqrt(decel*decel + 2*BRAKE*Math.max(0, gap)) - decel);
-      car.previous.x = car.pos.x;
-      car.previous.z = car.pos.z;
-      car.previous.yaw = car.yaw;
-      car.braking = target < car.speed - 0.01 || gap < 0.1;
       car.speed += Math.max(-BRAKE*dt, Math.min(3*dt, target-car.speed));
       car.speed = Math.min(car.speed, Math.max(0, gap)/dt);
       car.s += car.speed * dt;
-      car.travel += car.speed * dt;
       if (car.s >= path.total) {
         car.s -= path.total;
         car.lane = path.next;
