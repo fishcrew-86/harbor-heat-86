@@ -174,16 +174,45 @@ function generateCrosswalks(city: CityConfig, runs: SidewalkRun[], keep: KeepCle
   return result;
 }
 
-const cache = new WeakMap<CityConfig, StreetLayout>();
+interface CachedStreetLayout {
+  roads: CityConfig['roads'];
+  props: CityConfig['props'];
+  decks: CityConfig['decks'];
+  pillars: CityConfig['pillars'];
+  ramps: CityConfig['ramps'];
+  bridges: CityConfig['bridges'];
+  layout: StreetLayout;
+}
+const cache = new WeakMap<CityConfig['buildings'], CachedStreetLayout>();
 
 /** Keep-clear radius around a validated Site route: the largest solid prop's half-diagonal (~1.1 m) plus 0.3 m */
 const ROUTE_CLEAR = 1.5;
 
-/** The street layout for a city, computed once per city config. */
+/** The street layout for a city, computed once per city config (survives shallow clones). */
 
 export function streetLayout(city: CityConfig): StreetLayout {
-  let layout = cache.get(city);
-  if (!layout) cache.set(city, (layout = buildLayout(city)));
+  const hit = cache.get(city.buildings);
+  if (
+    hit &&
+    hit.roads === city.roads &&
+    hit.props === city.props &&
+    hit.decks === city.decks &&
+    hit.pillars === city.pillars &&
+    hit.ramps === city.ramps &&
+    hit.bridges === city.bridges
+  ) {
+    return hit.layout;
+  }
+  const layout = buildLayout(city);
+  cache.set(city.buildings, {
+    roads: city.roads,
+    props: city.props,
+    decks: city.decks,
+    pillars: city.pillars,
+    ramps: city.ramps,
+    bridges: city.bridges,
+    layout,
+  });
   return layout;
 }
 

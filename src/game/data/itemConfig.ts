@@ -142,4 +142,22 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 750,
     shortLabel: 'Pistol',
   },
+  smuggle_crate: {
+    kind: 'smuggle_crate',
+    category: 'bulk',
+    label: 'Contraband Air Crate (BULK)',
+    value: 6000,
+    colorHex: 0x6b5a3a,
+    illicit: true,
+    bustFine: 1500,
+    shortLabel: 'Air Crate',
+  },
+  power_cooler: {
+    kind: 'power_cooler',
+    category: 'bulk',
+    label: 'Power Cooler (3m Range)',
+    value: 3200,
+    colorHex: 0x38bdf8,
+    shortLabel: 'Power Cooler',
+  },
 };

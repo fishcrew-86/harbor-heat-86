@@ -1,5 +1,9 @@
 import type { Vec3 } from '../data/types';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
 import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
@@ -17,12 +21,17 @@ import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { HARBOR_CITY } from '../data/harborCity';
+import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
+import type { PlayerInput } from '../data/types';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
-import { stepAgentOnFoot } from '../sim/agentPhysics';
+import { getHideoutKeypadWorldPos, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { giveItemToAgent } from '../sim/itemSystem';
+import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
+import { isNavigableWater } from '../sim/boatPhysics';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { validateCitySpatialInvariants } from '../sim/spatialValidator';
 import { ITEM_TEMPLATES, RACK_CATALOG } from '../data/itemConfig';
@@ -423,7 +432,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'hideout areas (#108, #196, #232): drive through each gate into every unit, pick a unit as home, climb to the overwatch, walk the jetty',
+    name: 'hideout areas (#108, #196, #232, #109): drive through each gate into every unit, pick a unit as home, climb to the overwatch, walk the jetty, a boat at each island dock',
     run: (h) => {
       const city = h.sim.city;
       const colliders = buildSolidColliders(city);
@@ -452,6 +461,12 @@ const scenarios: Scenario[] = [
           driveThrough([...via, door, inside]);
           const inUnit = Math.abs(car.pos.x - unit.x) < unit.width / 2 - 1 && Math.abs(car.pos.z - unit.z) < unit.depth / 2 - 1;
           expect(inUnit, `the car should end up inside ${unit.id} (at ${car.pos.x.toFixed(1)}, ${car.pos.z.toFixed(1)})`);
+        }
+        // an island compound is reached by boat: its dock keeps a speedboat moored, so you can always leave (#109)
+        if (area.dock) {
+          const mooring = city.sites.find(({ id }) => id === area.dock)!.nodes.mooring;
+          expect(h.sim.vehicles.some((v) => VEHICLE_ARCHETYPES[v.archetype].water && Math.hypot(v.pos.x - mooring.x, v.pos.z - mooring.z) < 1),
+            `${area.id}: a speedboat should be moored at its dock`);
         }
         // on foot: up the stair to the parapet over the gate, and out along a boathouse's jetty (#196)
         const { overwatch, jetty } = city.sites.find(({ id }) => id === area.id)!.nodes;
@@ -483,6 +498,58 @@ const scenarios: Scenario[] = [
           sim.dispose();
         }
       }
+    },
+  },
+  {
+    name: 'drivable boat (#233): board at Marsh Point, cross to Smugglers\' Cay and Rocky Island, step off at each dock, never beach',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const boat = h.sim.vehicles.find((v) => v.id === 'spawn_marsh_boathouse_boat_1');
+      expect(boat && VEHICLE_ARCHETYPES[boat.archetype].water, 'Marsh Point should have a drivable speedboat at its first slip');
+      const agent = h.sim.getLocalAgent();
+      if (agent.vehicleId) tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      // board from the slip beside it
+      agent.pos = { x: boat!.pos.x - 2.2, y: 0.35, z: boat!.pos.z + 3.2 };
+      const boarded = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      expect(boarded.action === 'entered' && boarded.vehicle === boat, `the player should board the boat from its slip (${boarded.action})`);
+      const sail = (points: [number, number][]) => {
+        for (const [x, z] of points) {
+          const [dx, dz] = [x - boat!.pos.x, z - boat!.pos.z];
+          boat!.yaw = Math.atan2(dx, dz);
+          boat!.vel = { x: 0, y: 0, z: 0 };
+          let i = 0;
+          for (; i < 6000 && (x - boat!.pos.x) * dx + (z - boat!.pos.z) * dz > 0; i++) {
+            stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: Math.hypot(x - boat!.pos.x, z - boat!.pos.z) < 12 ? 0.35 : 1 }, city, colliders, 1 / 60);
+          }
+          expect(i < 6000, `the boat stalled at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)} short of ${x}, ${z}`);
+          expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat left the water at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)}`);
+        }
+      };
+      const stepOff = (where: string) => {
+        boat!.vel = { x: 0, y: 0, z: 0 };
+        const res = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+        expect(res.action === 'exited' && Math.abs(agent.pos.y - 0.35) < 0.05, `the player should step off onto the ${where} dock (${res.action}, y ${agent.pos.y.toFixed(2)})`);
+        const back = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+        expect(back.action === 'entered', `the player should get back aboard at the ${where} dock (${back.action}; boat at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.y.toFixed(2)}, ${boat!.pos.z.toFixed(1)})`);
+      };
+      // out to sea, then no stepping off in open water
+      sail([[530, boat!.pos.z], [560, 445]]);
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).action === 'no_landing', 'there is nowhere to step off in open water');
+      // Smugglers' Cay
+      const cay = city.sites.find(({ id }) => id === 'smugglers_cay_dock')!.nodes.berth;
+      sail([[cay.x, 445], [cay.x, cay.z]]);
+      stepOff('Smugglers\' Cay');
+      // round the south of the mainland and up the west side to Rocky Island
+      const rocky = city.sites.find(({ id }) => id === 'rocky_island_dock')!.nodes.berth;
+      sail([[cay.x, 445], [400, 410], [-530, 410], [-530, rocky.z], [rocky.x, rocky.z]]);
+      stepOff('Rocky Island');
+      // full throttle at a beach: the boat stops at the waterline instead of driving up it
+      boat!.yaw = Math.PI / 2;
+      for (let i = 0; i < 600; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+      boat!.yaw = -Math.PI / 2;
+      for (let i = 0; i < 900; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
+      expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat should stop at the shore, not beach (at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)})`);
     },
   },
   {
@@ -521,6 +588,235 @@ const scenarios: Scenario[] = [
         }
         expect(Math.hypot(office.x - foot.pos.x, office.z - foot.pos.z) < 0.8, `${hangar.id}: the way should lead into the office (at ${foot.pos.x.toFixed(1)}, ${foot.pos.z.toFixed(1)})`);
         expect(city.placements[`${hangar.id}_apron`]?.siteId === hangar.id, `${hangar.id} should have an apron placement`);
+      }
+    },
+  },
+  {
+    name: 'bush plane (#255): taxi out of a private hangar, take off from the County Airstrip, fly to Lighthouse Island, land, climb out; crashes recover',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const planes = h.sim.vehicles.filter((v) => VEHICLE_ARCHETYPES[v.archetype].air);
+      expect(planes.length === 3, `each private hangar should have a bush plane (${planes.length})`);
+      const p = planes.find((v) => v.id === 'spawn_private_hangar_2_plane')!;
+      const hangar = city.buildings.find(({ id }) => id === 'private_hangar_2')!;
+      expect(Math.abs(p.pos.x - hangar.x) < hangar.width / 2 && Math.abs(p.pos.z - hangar.z) < hangar.depth / 2, 'the plane should be parked inside its hangar');
+      const agent = h.sim.getLocalAgent();
+      if (agent.vehicleId) tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      agent.pos = { x: p.pos.x - 3, y: 0, z: p.pos.z + 2 };
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).vehicle === p, 'the pilot should climb in on the hangar floor');
+      const crash = { count: 0 };
+      const crashes = (): number => crash.count;
+      const step = (inp: Partial<PlayerInput>) => stepVehiclePhysics(p, { ...createEmptyPlayerInput(), ...inp }, city, colliders, 1 / 60, false,
+        { onPlaneCrash: () => { crash.count++; } });
+      const angTo = (x: number, z: number) => {
+        let d = Math.atan2(x - p.pos.x, z - p.pos.z) - p.yaw;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return d;
+      };
+      const clamp1 = (n: number) => Math.max(-1, Math.min(1, n));
+      // taxi slowly, braking for the turns
+      const taxi = (x: number, z: number) => {
+        let i = 0;
+        for (; i < 3000 && Math.hypot(x - p.pos.x, z - p.pos.z) > 2; i++) {
+          const d = angTo(x, z);
+          const fast = p.speed > (Math.abs(d) > 0.3 ? 3 : 7);
+          step({ throttle: fast ? -1 : (p.power ?? 0) < 0.35 ? 1 : 0, steer: clamp1(-d * 3), handbrake: fast });
+        }
+        expect(i < 3000 && p.grounded, `the plane should taxi to ${x}, ${z} (at ${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)})`);
+      };
+      taxi(418, p.pos.z);
+      taxi(436, p.pos.z);
+      taxi(436, 192);
+      for (let i = 0; i < 1500 && Math.abs(angTo(436, 330)) > 0.05; i++) {
+        const fast = p.speed > 3;
+        step({ throttle: fast ? -1 : (p.power ?? 0) < 0.3 ? 1 : 0, steer: clamp1(-angTo(436, 330) * 3), handbrake: fast });
+      }
+      // the take-off roll: full power, pull up past rotation speed
+      let roll = 0;
+      for (; roll < 1500 && p.grounded; roll++) step({ throttle: 1, steer: -angTo(436, 330) * 2, flightPitch: p.speed > 23 ? 1 : 0 });
+      expect(!p.grounded && p.pos.z < 324, `the plane should lift off before the end of the strip (at z ${p.pos.z.toFixed(1)})`);
+      const fly = (x: number, z: number, alt: number, near = 30) => {
+        let i = 0;
+        for (; i < 6000 && Math.hypot(x - p.pos.x, z - p.pos.z) > near; i++) {
+          step({ throttle: (p.power ?? 0) < 0.65 ? 1 : -1, steer: clamp1(-angTo(x, z) * 2), flightPitch: clamp1((alt - p.pos.y) * 0.05) });
+        }
+        expect(i < 6000 && !p.grounded && crashes() === 0, `the plane should fly to ${x}, ${z} (at ${p.pos.x.toFixed(0)}, ${p.pos.y.toFixed(0)}, ${p.pos.z.toFixed(0)}; crash.count ${crash.count})`);
+      };
+      fly(436, 360, 50);
+      // no climbing out in mid-air
+      expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).action === 'no_landing', 'the pilot cannot climb out in flight');
+      fly(624, 60, 40);
+      fly(624, -20, 22, 12);
+      // the approach: glide down the Lighthouse Island strip on low power, easing on at the bottom
+      for (let i = 0; i < 4000 && !p.grounded; i++) {
+        const target = Math.max(0, (p.pos.z + 205) * 0.12);
+        step({ throttle: (p.power ?? 0) > 0.3 ? -1 : 0, steer: clamp1(-angTo(624, -300) * 2),
+          flightPitch: p.pos.y < 4 ? -0.12 : clamp1((target - p.pos.y) * 0.1) });
+      }
+      for (let i = 0; i < 900 && p.speed > 0.3; i++) step({ throttle: -1, handbrake: true });
+      const strip = city.landingStrips!.find(({ id }) => id === 'lighthouse_strip')!;
+      expect(crashes() === 0 && p.grounded && Math.abs(p.pos.x - strip.x) < strip.width && Math.abs(p.pos.z - strip.z) < strip.depth / 2 + 8,
+        `the plane should land and stop on the Lighthouse Island strip (at ${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)}; crash.count ${crash.count})`);
+      const out = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      expect(out.action === 'exited' && Math.abs(agent.pos.y) < 0.5, 'the pilot should climb out on the island');
+      // a nose-first dive into the ground is a crash that sets the plane back down on its last safe ground, damaged
+      tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
+      const safe = { ...p.lastSafePos };
+      p.grounded = false;
+      p.pos = { x: strip.x, y: 8, z: strip.z + 24 };
+      p.speed = 40;
+      p.pitch = 0.6;
+      const before = p.health;
+      for (let i = 0; i < 300 && crashes() === 0; i++) step({ flightPitch: -1 });
+      expect(crashes() === 1 && p.grounded && p.health < before && Math.hypot(p.pos.x - safe.x, p.pos.z - safe.z) < 0.5,
+        'a nose-first dive should crash and recover to the last safe ground');
+      // and so is putting down on the water
+      p.grounded = false;
+      // out over the sea east of the island
+      p.pos = { x: strip.x + 80, y: 3, z: strip.z };
+      p.yaw = Math.PI / 2;
+      p.speed = 30;
+      p.pitch = 0;
+      for (let i = 0; i < 600 && crashes() === 1; i++) step({ flightPitch: -0.2 });
+      expect(crashes() === 2 && p.grounded && !isNavigableWater(city, p.pos.x, p.pos.z), 'ditching in the sea should crash and recover on dry ground');
+    },
+  },
+  {
+    name: 'smuggling run (#256): take a run at a hangar office, load the crates into the plane, fly to the island drop, carry them onto the pad for Dirty Cash',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const site = city.sites.find(({ id }) => id === 'private_hangar_2')!;
+      const office = site.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      expect(agent.insideBuildingId === 'private_hangar_2', `the pilot should be inside the hangar (${agent.insideBuildingId})`);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun;
+      expect(run && run.crates === 2 && run.delivered === 0, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run!.dropSiteId)!.nodes.drop;
+      expect(sim.career.pinnedWaypoint?.label.startsWith('AIR DROP'), 'the drop should be pinned on the GPS');
+      const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+      expect(crates.length === 2, `two crates should be waiting in the hangar (${crates.length})`);
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      const rearOf = () => {
+        const back = VEHICLE_ARCHETYPES[plane.archetype].length * 0.5 + 1;
+        return { x: plane.pos.x - Math.sin(plane.yaw) * back, z: plane.pos.z - Math.cos(plane.yaw) * back };
+      };
+      // carry each crate over and load it into the plane's hold at its tail
+      for (const crate of crates) {
+        h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, plane.pos.y);
+        h.press('interact');
+        expect(crate.holderId === agent.id, 'the pilot should pick up a crate');
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, plane.pos.y, plane.yaw);
+        // the first press swings the hold open, the next one loads the crate (as with a van)
+        if (!plane.trunkOpen) h.press('interact');
+        h.press('interact');
+        expect(crate.inVehicleTrunkId === plane.id, `the crate should go into the plane's hold (${crate.inVehicleTrunkId})`);
+      }
+      // the flight itself is covered by the bush plane scenario: set the loaded plane down on the drop's island
+      const near = { x: drop.x - 12, z: drop.z };
+      plane.pos = { x: near.x, y: 0, z: near.z };
+      plane.yaw = 0;
+      plane.speed = 0;
+      plane.grounded = true;
+      // unload each crate at the tail and carry it onto the pad
+      const before = sim.career.dirtyCash;
+      for (let i = 0; i < 2; i++) {
+        const rear = rearOf();
+        h.cheatTeleport(rear.x, rear.z, 0, plane.yaw);
+        h.press('interact');
+        const held = sim.items.find((it) => it.kind === 'smuggle_crate' && it.holderId === agent.id && !it.consumed);
+        expect(held, `the pilot should unload crate ${i + 1} from the hold`);
+        h.cheatTeleport(drop.x, drop.z, drop.baseY);
+        h.wait(0.1);
+      }
+      expect(sim.career.dirtyCash === before + 2 * 6000, `two delivered crates should pay $12,000 Dirty (got ${sim.career.dirtyCash - before})`);
+      expect(!sim.career.activeSmuggleRun && !sim.career.pinnedWaypoint, 'the run should be complete and the pin cleared');
+      // the next run goes to a different island
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const next = (): { dropSiteId: string } | null | undefined => sim.career.activeSmuggleRun;
+      expect(next()?.dropSiteId !== undefined && next()?.dropSiteId !== run!.dropSiteId, 'the next run should go to another island');
+    },
+  },
+  {
+    name: 'smuggling run (#256): crates lost to a reload or a bust are restocked at the office, delivered ones never pay twice, and the run can still be finished',
+    run: (h) => {
+      // a reload reads the save, so give the headless run somewhere to keep it
+      const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+      const store = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
+      });
+      try {
+        const sim = h.sim;
+        const agent = sim.getLocalAgent();
+        if (agent.vehicleId) h.press('enter_exit');
+        const office = sim.city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+        const atOffice = () => {
+          h.cheatTeleport(office.x, office.z, office.baseY);
+          h.wait(0.2);
+          h.press('interact');
+        };
+        const live = () => sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+        // a reload respawns the player (in a car) and drops everything not in the save
+        const reload = () => {
+          sim.resetWorld();
+          if (sim.getLocalAgent().vehicleId) h.press('enter_exit');
+        };
+        const run = () => sim.career.activeSmuggleRun;
+        const pickUp = () => {
+          const crate = live().find((it) => !it.holderId && !it.inVehicleTrunkId)!;
+          h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, crate.pos.y);
+          h.press('interact');
+          expect(crate.holderId === sim.getLocalAgent().id, 'the pilot should pick up a crate');
+          return crate;
+        };
+        const deliver = () => {
+          const drop = sim.city.sites.find(({ id }) => id === run()!.dropSiteId)!.nodes.drop;
+          h.cheatTeleport(drop.x, drop.z, drop.baseY);
+          h.wait(0.1);
+        };
+        atOffice();
+        expect(run()?.delivered === 0 && live().length === 2, 'the office should hand out a run with two crates');
+        const start = sim.career.dirtyCash;
+        // reload at 0/2: the run is saved but the crates are not; the office puts both back
+        reload();
+        expect(run()?.delivered === 0 && live().length === 0, `after a reload the run should still be on with no crates (${live().length})`);
+        atOffice();
+        expect(live().length === 2, `the office should restock both crates (${live().length})`);
+        // deliver one, then reload at 1/2: only the undelivered crate comes back
+        pickUp();
+        deliver();
+        expect(run()?.delivered === 1 && sim.career.dirtyCash === start + 6000, 'one crate should be delivered and paid');
+        reload();
+        atOffice();
+        expect(live().length === 1 && run()?.delivered === 1, `after a reload at 1/2 only one crate should be restocked (${live().length})`);
+        expect(sim.career.dirtyCash === start + 6000, 'a reload and a restock should not pay the delivered crate again');
+        // busted holding it: the crate is seized, and the office replaces it
+        const seized = pickUp();
+        (sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(sim.getLocalAgent());
+        expect(seized.consumed && live().length === 0, 'a bust should seize the crate');
+        atOffice();
+        expect(live().length === 1, `the office should replace the seized crate (${live().length})`);
+        // finish the run: a pin the player set since is left alone
+        sim.career.pinnedWaypoint = { label: 'MY PIN', x: 0, z: 0 };
+        pickUp();
+        const beforeLast = sim.career.dirtyCash;
+        deliver();
+        expect(!run() && sim.career.dirtyCash === beforeLast + 6000, `the last crate should pay $6,000 and finish the run (got ${sim.career.dirtyCash - beforeLast})`);
+        expect(sim.career.pinnedWaypoint?.label === 'MY PIN', 'finishing the run should not clear a pin the player set');
+      } finally {
+        if (real) Object.defineProperty(globalThis, 'localStorage', real);
+        else delete (globalThis as { localStorage?: unknown }).localStorage;
       }
     },
   },
@@ -2027,6 +2323,18 @@ const scenarios: Scenario[] = [
         h.menu('take_hidden');
         const back = h.sim.items.find((i) => i.kind === 'cyber_stash' && i.holderId === h.sim.getLocalAgent().id && !i.consumed);
         expect(back && back.value === crateValue && c().hiddenItems.length === 1, `take_hidden should give back a crate worth ${crateValue}: ${back?.value}, ${c().hiddenItems.length} left`);
+        const player = h.sim.getLocalAgent();
+        player.activeSlot = player.slots.indexOf(back!.id);
+        h.press('drop');
+        const placedId = back!.placedHideoutItemId;
+        expect(!!placedId, 'drop should register a placement immediately');
+        h.wait(3);
+        const landed = { ...back!.pos };
+        expect(back!.grounded, 'crate should settle before comparison');
+        h.sim.resetWorld();
+        const restored = h.sim.items.find((item) => item.placedHideoutItemId === placedId);
+        expect(restored?.grounded && Math.hypot(restored.pos.x - landed.x, restored.pos.y - landed.y,
+          restored.pos.z - landed.z) < 0.001, 'reload should restore the actual landing position');
       } finally {
         if (real) Object.defineProperty(globalThis, 'localStorage', real);
         else delete g.localStorage;
@@ -2910,7 +3218,7 @@ const scenarios: Scenario[] = [
       const city = h.sim.city;
       const { crosswalks, sidewalkRuns, keep, props } = streetLayout(city);
       expect(crosswalks.length > 0, 'Harbor City needs crossings');
-      expect(JSON.stringify(crosswalks) === JSON.stringify(streetLayout({ ...city }).crosswalks),
+      expect(JSON.stringify(crosswalks) === JSON.stringify(streetLayout({ ...city, buildings: [...city.buildings] }).crosswalks),
         'rebuilding the same city should produce the same crossings');
       const ends = sidewalkRuns.flatMap(({ road, side, a, b }) => {
         const ns = road.orientation === 'ns';
@@ -2952,7 +3260,8 @@ const scenarios: Scenario[] = [
       const props = streetLayout(city).props;
       expect(props.length > 100, `expected a dressed town, got ${props.length} props`);
       // a fresh copy of the city lays out the same props (same ids, same spots) for every player
-      const again = streetLayout({ ...city });
+      // (the layout cache is keyed on the buildings array, so that has to be a copy too)
+      const again = streetLayout({ ...city, buildings: [...city.buildings] });
       expect(again.props.length === props.length && again.props.every((p, i) => p.id === props[i].id && p.x === props[i].x && p.z === props[i].z), 'the street layout should be identical on every build');
       for (const p of props) {
         const asset = PROP_ASSETS[p.asset];
@@ -3040,6 +3349,273 @@ const scenarios: Scenario[] = [
       h.hold({ throttle: 1 }, 2);
       const into = me.pos.z - body.box.minZ;
       expect(into < 0, `the player should stop at the bench, not walk through it (${into.toFixed(2)} m in)`);
+    },
+  },
+  {
+    name: 'hideout systems (#217): visit-to-purchase Tier 3 hideout, place items persistently, store & retrieve in Secret Hidden Room',
+    run: (h) => {
+      const shed = h.sim.city.buildings.find((b) => b.id === 'salvage_shed_unit_1');
+      expect(shed?.interior?.role === 'hideout', 'Tier 3 salvage_shed_unit_1 hideout missing');
+      h.press('enter_exit'); // step out on foot
+      // Away from the doorway keypad inside an unowned hideout, [E] must NOT accidentally buy it
+      h.cheatCash(50000, 0);
+      h.cheatTeleport(shed!.x, shed!.z, 0);
+      h.wait(0.1);
+      expect(h.observe().player.inside === shed!.id, `expected inside ${shed!.id}, got ${h.observe().player.inside}`);
+      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'pressing [E] away from doorway keypad must not buy hideout');
+
+      // Step to the doorway For Sale Keypad: 1st [E] inspects & asks to confirm; 2nd [E] buys
+      const keypadPos = getHideoutKeypadWorldPos(shed!);
+      h.cheatCash(1000, 0);
+      h.cheatTeleport(keypadPos.x, keypadPos.z, 0);
+      h.wait(0.1);
+      const buyPrompt = h.observe().prompt ?? '';
+      expect(
+        buyPrompt.includes('For Sale Keypad') && buyPrompt.includes('Tier 3') && buyPrompt.includes('Secret Hidden Room'),
+        `expected Tier 3 For Sale Keypad prompt, got "${buyPrompt}"`
+      );
+      // 1st [E] inspects & arms 2-step confirmation (does not purchase yet)
+      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), '1st [E] should only arm confirmation');
+      // 2nd [E] without enough Clean Cash -> purchase refused
+      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'should not own hideout without funds');
+      // Pay Clean Cash -> 1st [E] arms confirm, 2nd [E] completes purchase (single-hideout rule), unlocks Tier 3
+      h.cheatCash(50000, 0);
+      h.press('interact');
+      h.press('interact');
+      expect(
+        h.sim.career.ownedHideoutIds.length === 1 && h.sim.career.ownedHideoutIds[0] === shed!.id,
+        `expected single-hideout ownership [${shed!.id}], got ${JSON.stringify(h.sim.career.ownedHideoutIds)}`
+      );
+      expect(h.sim.career.realEstateTier === 3, `expected Tier 3, got ${h.sim.career.realEstateTier}`);
+      expect(h.sim.career.activeHideoutId === shed!.id, 'activeHideoutId should switch to purchased hideout');
+
+      // Cannot purchase another player's starter bay or a hideout claimed by a remote peer
+      const otherBay = h.sim.city.buildings.find((b) => b.garageBayNumber === 2);
+      expect(otherBay, 'Bay 2 missing');
+      const otherBayKp = getHideoutKeypadWorldPos(otherBay!);
+      h.cheatTeleport(otherBayKp.x, otherBayKp.z, 0);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('Owned by'), `expected other crew bay prompt, got "${h.observe().prompt}"`);
+      h.press('interact');
+      expect(h.sim.career.activeHideoutId === shed!.id, 'must not be able to purchase another crew bay');
+
+      const peerHideout = h.sim.city.buildings.find((b) => b.id === 'motel_annex_unit_1')!;
+      h.sim.roomSync.peers.set('peer_alex', {
+        peerId: 'peer_alex',
+        name: 'Alex',
+        archetype: 'sedan',
+        bayIndex: 2,
+        activeHideoutId: peerHideout.id,
+        inVehicle: false,
+        pos: { x: peerHideout.x, y: 0, z: peerHideout.z },
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        speed: 0,
+        heldItemLabel: null,
+        heat: 0,
+        ts: Date.now(),
+      });
+      const peerKp = getHideoutKeypadWorldPos(peerHideout);
+      h.cheatTeleport(peerKp.x, peerKp.z, 0);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('Owned by Alex'), `expected peer-owned prompt, got "${h.observe().prompt}"`);
+      h.press('interact');
+      expect(h.sim.career.activeHideoutId === shed!.id, 'must not be able to purchase a remote peer hideout');
+      h.sim.roomSync.peers.delete('peer_alex');
+
+      // Return to our owned Tier 3 hideout to test item placement & Secret Hidden Room storage
+      h.cheatTeleport(shed!.x, shed!.z, 0);
+      h.wait(0.1);
+
+      // Place a physical item inside the owned hideout via [Q] -> persists in career.placedHideoutItems
+      const me = h.sim.getLocalAgent();
+      const stashCrate = createItem('cyber_stash', { ...me.pos });
+      expect(giveItemToAgent(me, stashCrate), 'failed to give cyber_stash to player');
+      h.sim.items.push(stashCrate);
+      me.activeSlot = me.slots.indexOf(stashCrate.id);
+      h.press('drop');
+      expect(
+        h.sim.career.placedHideoutItems.some((p) => p.hideoutId === shed!.id && p.kind === 'cyber_stash'),
+        `expected placedHideoutItems to persist cyber_stash in ${shed!.id}`
+      );
+      // Pick the placed item back up -> removed from placedHideoutItems
+      h.cheatTeleport(stashCrate.pos.x, stashCrate.pos.z, 0);
+      h.wait(0.1);
+      h.press('interact');
+      expect(h.sim.career.placedHideoutItems.length === 0, 'picking up placed item should clear it from placedHideoutItems');
+
+      // Store illicit item in Tier 3 Secret Hidden Room with [E] -> raid-proof, then retrieve directly at the room
+      const hiddenBefore = h.sim.career.hiddenItems.length;
+      h.press('interact');
+      expect(
+        h.sim.career.hiddenItems.length === hiddenBefore + 1 && h.sim.career.hiddenItems.at(-1)?.hideoutId === shed!.id,
+        'expected cyber_stash stored in Tier 3 Secret Hidden Room'
+      );
+      // Move into the Secret Hidden Room alcove and press [E] to retrieve
+      const roomPos = getHideoutStorageWorldPos(shed!);
+      h.cheatTeleport(roomPos.x, roomPos.z, 0);
+      h.wait(0.1);
+      h.press('interact');
+      expect(h.sim.career.hiddenItems.length === hiddenBefore, 'expected [E] at Secret Hidden Room to retrieve stored item');
+
+      const career = h.sim.career;
+      const starter = h.sim.city.buildings.find((b) => b.garageBayNumber === career.bayIndex)!;
+      career.hiddenItems = Array.from({ length: 3 }, () => ({
+        kind: 'cyber_stash' as const, value: 9500, hideoutId: shed!.id,
+      }));
+      const before = JSON.stringify(career);
+      const blocked = purchaseHideout(career, starter);
+      expect(!blocked.ok && blocked.msg.includes('Retrieve 1 hidden item') && JSON.stringify(career) === before,
+        'an over-capacity move must leave ownership, cash and storage unchanged');
+      career.hiddenItems.pop();
+      expect(purchaseHideout(career, starter).ok && career.hiddenItems.every((item) => item.hideoutId === starter.id),
+        'a move at exact capacity should transfer both items');
+      // Regression (#218 review): moving to a lower-tier hideout never lowers paid realEstateTier
+      expect(career.realEstateTier === 3, `expected realEstateTier to stay 3 after moving back, got ${career.realEstateTier}`);
+
+      // Regression (#218 review): own starter bay keypad is never offered For Sale after moving away
+      const motel1 = h.sim.city.buildings.find((b) => b.id === 'motel_annex_unit_1')!;
+      career.cleanCash += 50000;
+      expect(purchaseHideout(career, motel1).ok, 'should be able to buy motel_annex_unit_1');
+      expect(career.realEstateTier === 3, 'buying Tier 2 motel while at Tier 3 must keep Tier 3');
+      const starterKp = getHideoutKeypadWorldPos(starter);
+      h.cheatTeleport(starterKp.x, starterKp.z, 0);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('not for sale'), `own starter bay must not be offered For Sale, got "${h.observe().prompt}"`);
+
+      // Regression (#218 review): a remote peer on hideout-area bay 9 (motel_annex_unit_1) blocks buying even without activeHideoutId
+      const motel2 = h.sim.city.buildings.find((b) => b.id === 'motel_annex_unit_2')!;
+      h.sim.roomSync.peers.set('peer_bay10', {
+        peerId: 'peer_bay10',
+        name: 'BayTenPeer',
+        archetype: 'sedan',
+        bayIndex: 10,
+        inVehicle: false,
+        pos: { x: motel2.x, y: 0, z: motel2.z },
+        yaw: 0, pitch: 0, roll: 0, speed: 0,
+        heldItemLabel: null, heat: 0, ts: Date.now(),
+      });
+      const motel2Kp = getHideoutKeypadWorldPos(motel2);
+      h.cheatTeleport(motel2Kp.x, motel2Kp.z, 0);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('Owned by BayTenPeer'), `expected bay-10 home unit reserved for peer, got "${h.observe().prompt}"`);
+      h.sim.roomSync.peers.delete('peer_bay10');
+
+      // Regression (#218 review): dropping the starter sidearm inside your hideout must not duplicate it on reload
+      h.cheatTeleport(motel1.x, motel1.z, 0);
+      h.wait(0.1);
+      const agent = h.sim.getLocalAgent();
+      const pistol = h.sim.items.find((i) => i.kind === 'sidearm' && i.holderId === agent.id);
+      if (pistol) {
+        agent.activeSlot = agent.slots.indexOf(pistol.id);
+        h.press('drop');
+        expect(
+          !h.sim.career.placedHideoutItems.some((p) => p.kind === 'sidearm'),
+          'sidearm must not be persisted in placedHideoutItems'
+        );
+        h.sim.resetWorld();
+        const pistolCount = h.sim.items.filter((i) => i.kind === 'sidearm' && !i.consumed).length;
+        expect(pistolCount === 1, `expected exactly 1 starter sidearm after reload, got ${pistolCount}`);
+      }
+
+      // Regression (#218 review): saved Bay 1 profile reloaded with preferredBay=3 must honor Bay 3
+      const g = globalThis as { localStorage?: Storage };
+      const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+      const mem = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: (k: string) => mem.get(k) ?? null,
+          setItem: (k: string, v: string) => { mem.set(k, v); },
+          removeItem: (k: string) => { mem.delete(k); },
+          clear: () => { mem.clear(); },
+          key: (i: number) => Array.from(mem.keys())[i] ?? null,
+          get length() { return mem.size; },
+        },
+      });
+      try {
+        const sim1 = new GameSimulation('bay-picker-test', undefined, HARBOR_CITY, 'bay_picker_prof', 1);
+        expect(sim1.career.activeHideoutId === 'bldg_hideout_bay1', 'bay 1 save should own bldg_hideout_bay1');
+        sim1.dispose();
+        const sim3 = new GameSimulation('bay-picker-test', undefined, HARBOR_CITY, 'bay_picker_prof', 3);
+        expect(
+          sim3.career.bayIndex === 3 &&
+          sim3.career.activeHideoutId === 'bldg_hideout_bay3' &&
+          sim3.city.placements.hideout?.siteId === 'bldg_hideout_bay3',
+          `preferredBay=3 should own bldg_hideout_bay3, got bay=${sim3.career.bayIndex}, active=${sim3.career.activeHideoutId}, placement=${sim3.city.placements.hideout?.siteId}`
+        );
+        sim3.dispose();
+      } finally {
+        if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage);
+        else delete g.localStorage;
+      }
+    },
+  },
+  {
+    name: 'hideout placement mode (#220): stow equipment to Placeable Inventory (reject illicit loot), snap/rotate ghost with 3m cooler ring, confirm & block non-owner',
+    run: (h) => {
+      const me = h.sim.getLocalAgent();
+      const home = h.sim.city.buildings.find((b) => b.id === h.sim.career.activeHideoutId);
+      const preview = () => h.sim.placementPreview;
+      const pinv = () => h.sim.career.placeableInventory;
+      expect(!!home && home.interior?.role === 'hideout', 'starter hideout missing');
+
+      // Step out on foot inside owned starter hideout
+      h.press('enter_exit');
+      h.cheatTeleport(home!.x, home!.z, home!.baseY, 0);
+      h.wait(0.1);
+
+      // Illicit loot (e.g. cyber_stash) must NOT be stowable in Placeable Inventory (cannot bypass Hidden Storage)
+      const illicitId = h.cheatGiveItem('cyber_stash');
+      expect(!!illicitId, 'failed to give cyber_stash');
+      me.activeSlot = me.slots.indexOf(illicitId);
+      expect(!h.sim.hideoutStowHeldItem(), 'illicit loot must be rejected from Placeable Inventory');
+      expect(pinv().length === 0, 'placeableInventory must remain empty after rejecting illicit loot');
+      // Drop the illicit crate to free slot, then stow a Power Cooler (allowed equipment)
+      h.press('drop');
+
+      // Give a Power Cooler, stow it into Placeable Inventory
+      const coolerId = h.cheatGiveItem('power_cooler');
+      expect(!!coolerId, 'failed to give power_cooler');
+      me.activeSlot = me.slots.indexOf(coolerId);
+      expect(h.sim.hideoutStowHeldItem(), 'stow should succeed inside owned hideout');
+      expect(pinv().length === 1 && pinv()[0].kind === 'power_cooler', 'cooler should be in placeableInventory');
+
+      // Enter Placement Mode from Placeable Inventory -> 3m cooler range ring + soft snap active
+      expect(h.sim.hideoutTogglePlacementMode(), 'placement mode should start from placeableInventory');
+      expect(preview()?.active === true && preview()?.rangeRadiusM === 3.0, 'Power Cooler preview must show 3m range ring');
+
+      // Rotate 45 deg with [R] (recover) and toggle snap with [G] (drop)
+      const yawBefore = preview()!.yaw;
+      h.press('recover');
+      expect(Math.abs(preview()!.yaw - yawBefore) > 0.5, '[R] should rotate placement preview by 45 deg');
+      expect(preview()!.snapEnabled === true, 'soft snap should default to ON');
+      h.press('drop');
+      expect(preview()!.snapEnabled === false, '[G] should toggle to FREE placement');
+      h.press('drop');
+      expect(preview()!.snapEnabled === true, '[G] again should re-enable SNAP');
+
+      // Confirm placement with [E] -> item leaves placeableInventory, lands in placedHideoutItems & world
+      h.press('interact');
+      expect(preview() === null, 'placement preview should close after confirming');
+      expect(pinv().length === 0, 'placeableInventory should be empty after placing');
+      expect(
+        h.sim.career.placedHideoutItems.some((p) => p.hideoutId === home!.id && p.kind === 'power_cooler'),
+        'placed Power Cooler must persist in placedHideoutItems'
+      );
+
+      // Non-owner guard: stepping into an unowned hideout blocks Placement Mode
+      const other = h.sim.city.buildings.find((b) => b.interior?.role === 'hideout' && b.id !== home!.id);
+      expect(!!other, 'expected another hideout building on map');
+      h.cheatTeleport(other!.x, other!.z, other!.baseY, 0);
+      h.wait(0.1);
+      h.sim.career.placeableInventory.push({ id: 'pinv_test_guard', kind: 'power_cooler', value: 3200 });
+      expect(!h.sim.hideoutTogglePlacementMode(), 'Placement Mode must be blocked inside unowned hideouts');
+      expect(h.sim.placementPreview === null, 'preview must remain null inside unowned hideout');
     },
   },
   {
@@ -3182,25 +3758,143 @@ function checkImpound(h: AgentHarness): void {
   expect(car.impounded && van.impounded && gap(car, van) > 5, `two impounded cars should not share a bay: ${gap(car, van).toFixed(1)} m apart`);
 }
 
-const filter = process.argv.slice(2).join(' ').toLowerCase();
-let failed = 0;
-for (const sc of scenarios.filter((s) => !filter || s.name.toLowerCase().includes(filter))) {
+interface ScenarioResult {
+  ok: boolean;
+  output: string;
+  ms: number;
+}
+
+function runSingleScenario(sc: Scenario): ScenarioResult {
   const roomId = `scenario-${sc.name.length}`;
   const sim = sc.city ? new GameSimulation(roomId, undefined, sc.city()) : undefined;
   const h = new AgentHarness({ seed: sc.seed ?? 1337, roomId, sim });
   const t0 = Date.now();
   try {
     sc.run(h);
-    console.log(`PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${Date.now() - t0}ms)`);
+    const ms = Date.now() - t0;
+    return { ok: true, output: `PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${ms}ms)`, ms };
   } catch (err) {
-    failed++;
+    const ms = Date.now() - t0;
     const o = h.observe();
-    console.log(`FAIL  ${sc.name}\n      ${err instanceof Error ? err.message : String(err)}`);
-    console.log(`      at ${JSON.stringify(o.player.pos)} ${o.player.mode} inside=${o.player.inside} heat=${o.heat}`);
-    console.log(`      recent events: ${h.sim.sandbox.eventLog.slice(0, 4).map((e) => e.text).join(' | ')}`);
+    const lines = [
+      `FAIL  ${sc.name}`,
+      `      ${err instanceof Error ? err.message : String(err)}`,
+      `      at ${JSON.stringify(o.player.pos)} ${o.player.mode} inside=${o.player.inside} heat=${o.heat}`,
+      `      recent events: ${h.sim.sandbox.eventLog.slice(0, 4).map((e) => e.text).join(' | ')}`,
+    ];
+    return { ok: false, output: lines.join('\n'), ms };
   } finally {
     h.dispose();
   }
 }
-console.log(failed ? `\n${failed} scenario(s) failed.` : '\nAll scenarios passed.');
-process.exit(failed ? 1 : 0);
+
+const TIMINGS_FILE = path.join(os.tmpdir(), 'harbor-heat-scenario-timings.json');
+const HEAVY_HINTS = ['racks: one printer', 'racks:', 'hideout', 'starter garages', 'prop physics', 'prison', 'shakedown', 'big score', 'freight', 'night-cab', 'plane', 'npc'];
+
+function estimateWeight(name: string, cached: Record<string, number>): number {
+  if (typeof cached[name] === 'number') return cached[name];
+  const lower = name.toLowerCase();
+  const idx = HEAVY_HINTS.findIndex((h) => lower.includes(h));
+  return idx >= 0 ? 50000 - idx * 2000 : 100;
+}
+
+if (!isMainThread && parentPort) {
+  parentPort.on('message', (msg: { type: string; index?: number }) => {
+    if (msg.type === 'run' && typeof msg.index === 'number') {
+      const res = runSingleScenario(scenarios[msg.index]);
+      parentPort!.postMessage({ type: 'done', index: msg.index, ...res });
+    } else if (msg.type === 'exit') {
+      process.exit(0);
+    }
+  });
+} else {
+  const rawArgs = process.argv.slice(2);
+  const serial = rawArgs.includes('--serial');
+  const filter = rawArgs.filter((a) => a !== '--serial').join(' ').toLowerCase();
+  const selected = scenarios
+    .map((sc, index) => ({ sc, index }))
+    .filter(({ sc }) => !filter || sc.name.toLowerCase().includes(filter));
+
+  if (serial || selected.length <= 2) {
+    let failed = 0;
+    for (const { sc } of selected) {
+      const res = runSingleScenario(sc);
+      console.log(res.output);
+      if (!res.ok) failed++;
+    }
+    console.log(failed ? `\n${failed} scenario(s) failed.` : '\nAll scenarios passed.');
+    process.exit(failed ? 1 : 0);
+  } else {
+    let cachedTimings: Record<string, number> = {};
+    try {
+      if (existsSync(TIMINGS_FILE)) cachedTimings = JSON.parse(readFileSync(TIMINGS_FILE, 'utf8'));
+    } catch {
+      cachedTimings = {};
+    }
+
+    // LPT (Longest-Processing-Time-first) so heavy sim scenarios start immediately on separate workers
+    const queue = [...selected].sort((a, b) => estimateWeight(b.sc.name, cachedTimings) - estimateWeight(a.sc.name, cachedTimings));
+    const maxWorkers = Number(process.env.SCENARIO_WORKERS) || Math.max(2, (os.availableParallelism?.() ?? os.cpus().length) - 1);
+    const workerCount = Math.min(queue.length, Math.max(1, Math.min(maxWorkers, 12)));
+    const entryFile = fileURLToPath(import.meta.url);
+
+    process.exitCode = 1; // only finish() may report success
+    const tAll = Date.now();
+    let failed = 0;
+    let remaining = queue.length;
+    let nextPos = 0;
+    const newTimings: Record<string, number> = { ...cachedTimings };
+
+    const finish = () => {
+      try {
+        writeFileSync(TIMINGS_FILE, JSON.stringify(newTimings));
+      } catch {
+        /* non-fatal */
+      }
+      console.log(failed ? `\n${failed} scenario(s) failed (${((Date.now() - tAll) / 1000).toFixed(1)}s).` : `\nAll ${selected.length} scenarios passed (${((Date.now() - tAll) / 1000).toFixed(1)}s, ${workerCount} workers).`);
+      process.exit(failed ? 1 : 0);
+    };
+
+    const workers: Worker[] = [];
+    const startWorker = () => {
+      const w = new Worker(entryFile);
+      workers.push(w);
+      let current: string | null = null; // the scenario this worker is running
+      const dispatchNext = () => {
+        if (nextPos < queue.length) {
+          const next = queue[nextPos++];
+          current = next.sc.name;
+          w.postMessage({ type: 'run', index: next.index });
+        } else {
+          w.postMessage({ type: 'exit' });
+        }
+      };
+      w.on('message', (msg: { type: string; index: number; ok: boolean; output: string; ms: number }) => {
+        if (msg.type !== 'done') return;
+        current = null;
+        console.log(msg.output);
+        if (!msg.ok) failed++;
+        newTimings[scenarios[msg.index].name] = msg.ms;
+        remaining--;
+        if (remaining === 0) {
+          for (const wk of workers) wk.terminate();
+          finish();
+        } else {
+          dispatchNext();
+        }
+      });
+      w.on('error', (err) => console.error(`Worker error: ${err.message}`));
+      // 'exit' also follows every 'error': fail the scenario the worker died on and let a new worker take the rest
+      w.on('exit', () => {
+        if (current === null) return;
+        console.log(`FAIL  ${current}\n      its worker crashed`);
+        failed++;
+        remaining--;
+        if (remaining === 0) finish();
+        else if (nextPos < queue.length) startWorker();
+      });
+      dispatchNext();
+    };
+    for (let i = 0; i < workerCount; i++) startWorker();
+  }
+}

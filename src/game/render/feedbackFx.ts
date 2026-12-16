@@ -1289,7 +1289,8 @@ export class FeedbackFx {
       memo.speed = speed;
       memo.grounded = v.grounded;
       this.vehMemo.set(v.id, memo);
-      if (!rig || !rig.root.visible) continue;
+      // a boat (#233) has no tailpipe or tyres: its wake and spray are part of its own rig
+      if (!rig || !rig.root.visible || VEHICLE_ARCHETYPES[v.archetype].water) continue;
       const dx = v.pos.x - camPos.x;
       const dz = v.pos.z - camPos.z;
       if (dx * dx + dz * dz > PUFF_RANGE_SQ) continue;

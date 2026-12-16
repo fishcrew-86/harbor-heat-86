@@ -1,6 +1,8 @@
 # Harbor City pedestrian navigation
 
-Run `npm run bake:nav` after changing the map, street layout or pedestrian navigation code. Commit the generated `public/pedestrians.json` with the change. The build serves this data as a static asset. `npm run verify:spatial` rebuilds it in memory and rejects any difference, including stale input hashes.
+`public/pedestrians.json` is generated and not committed. `npm run dev`, `build`, `look`, `record` and `test:scenarios` bake it when it is missing or its stored hash no longer matches the map, street layout and bake code; otherwise they reuse it. A running dev server does not re-bake, so restart it after a map change. The build serves this data as a static asset. `npm run verify:spatial` always bakes and fails on connectivity or crossing problems.
+
+Run `npm run bake:nav` to bake it by hand and draw the debug map. If you run a script directly with `tsx`, run `npm run ensure:nav` first. When you add an import to the bake code, add that file to the list in `navHash`.
 
 Open `agent-captures/nav.svg` in a browser and zoom in to inspect the bake. Green marks the largest connected region. Warm colours mark other regions. White marks crossing corridors including both dry approaches. Hover over a sidewalk for its region number. The SVG is a local diagnostic and stays out of Git.
 
