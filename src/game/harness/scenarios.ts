@@ -1716,6 +1716,74 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'doors (#273): garage doors open for their owner, take [E] from others, block while shut and never close on anything',
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      const own = sim.doors.find((d) => d.def.buildingId === sim.career.activeHideoutId)!;
+      const other = sim.doors.find((d) => d.def.kind === 'rollup' && d !== own)!;
+      const hangar = sim.doors.find((d) => d.def.kind === 'slide')!;
+      expect(own && other && hangar, 'hideouts and hangars should have doors');
+      const open = (d: typeof own) => d.open; // read fresh: expect() narrows plain property reads
+      /** On foot, `out` metres in front of a door (negative: inside), facing it */
+      const stand = ({ def }: typeof own, out: number) => {
+        me.vehicleId = null;
+        me.pos = { x: def.x + def.nx * out, y: def.baseY, z: def.z + def.nz * out };
+        me.vel = { x: 0, y: 0, z: 0 };
+        me.yaw = Math.atan2(-def.nx * Math.sign(out), -def.nz * Math.sign(out));
+      };
+      const depth = ({ def }: typeof own) => (me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz;
+      const car = h.sim.getLocalVehicle();
+      if (car) car.driverId = null;
+
+      // 1. your own door rolls up as you arrive, lets you through and shuts behind you
+      stand(own, 12);
+      h.wait(8);
+      expect(open(own) === 0, 'a door with nobody near should be shut');
+      stand(own, 4);
+      h.wait(2);
+      expect(open(own) === 1, `the owner's door should open by itself, open ${open(own)}`);
+      h.hold({ throttle: 1 }, 2.5);
+      expect(depth(own) < -1, `the owner should walk in, ${depth(own).toFixed(1)} m`);
+      stand(own, -8);
+      h.wait(5);
+      expect(open(own) === 0, 'it should shut behind you');
+
+      for (const door of [other, hangar]) {
+        const name = door.def.id;
+        // 2. anyone else's stays shut and solid until [E]
+        stand(door, 3);
+        h.wait(2);
+        expect(open(door) === 0, `${name} should not open by itself for someone else`);
+        h.hold({ throttle: 1 }, 2);
+        expect(depth(door) > 0.2, `${name} should block while shut, ${depth(door).toFixed(1)} m`);
+        stand(door, 3);
+        expect(h.observe().prompt?.startsWith('[E] Open the') ?? false, `${name} should offer [E]: ${h.observe().prompt}`);
+        h.press('interact');
+        h.wait(3.2);
+        expect(open(door) === 1, `${name} should open on [E], open ${open(door)}`);
+        // 3. it won't close on someone standing in the way, or on something left there
+        stand(door, 0.3);
+        h.wait(12);
+        expect(open(door) > 0.9, `${name} should not close on a person, open ${open(door)}`);
+        h.cheatGiveItem('cyber_stash');
+        const crate = sim.items.at(-1)!;
+        me.slots = me.slots.map((id) => (id === crate.id ? null : id)) as typeof me.slots;
+        Object.assign(crate, { holderId: null, grounded: true, pos: { x: door.def.x, y: door.def.baseY + 0.3, z: door.def.z }, vel: { x: 0, y: 0, z: 0 } });
+        stand(door, 14);
+        h.wait(12);
+        expect(open(door) > 0.9, `${name} should not close on a crate, open ${open(door)}`);
+        crate.consumed = true;
+        h.wait(8);
+        expect(open(door) === 0, `${name} should close once the way is clear, open ${open(door)}`);
+        // 4. nobody is ever shut in
+        stand(door, -2.5);
+        h.wait(3.5);
+        expect(open(door) === 1, `${name} should open for someone leaving, open ${open(door)}`);
+      }
+    },
+  },
+  {
     name: 'placements: spatial validation rejects blocked and disconnected entries',
     run: (h) => {
       const city = h.sim.city;
