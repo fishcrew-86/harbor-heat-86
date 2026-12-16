@@ -38,6 +38,26 @@ export function dist3D(a: Vec3, b: Vec3): number {
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
+/** A rectangle on the floor: `w` across and `d` front to back, turned by `yaw` like a model facing +Z */
+export interface Footprint {
+  x: number;
+  z: number;
+  yaw: number;
+  w: number;
+  d: number;
+}
+
+/** True when two turned rectangles are closer than `gap` metres (separating axis test) */
+export function footprintsOverlap(a: Footprint, b: Footprint, gap = 0): boolean {
+  const reach = (f: Footprint, ux: number, uz: number) =>
+    (Math.abs(ux * Math.cos(f.yaw) - uz * Math.sin(f.yaw)) * f.w + Math.abs(ux * Math.sin(f.yaw) + uz * Math.cos(f.yaw)) * f.d) / 2;
+  return [a.yaw, a.yaw + Math.PI / 2, b.yaw, b.yaw + Math.PI / 2].every((angle) => {
+    const ux = Math.sin(angle);
+    const uz = Math.cos(angle);
+    return Math.abs((b.x - a.x) * ux + (b.z - a.z) * uz) < reach(a, ux, uz) + reach(b, ux, uz) + gap;
+  });
+}
+
 export function normalizeAngle(rad: number): number {
   let a = rad;
   while (a > Math.PI) a -= Math.PI * 2;

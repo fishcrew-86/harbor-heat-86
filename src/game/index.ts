@@ -1,5 +1,6 @@
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { createPopulation } from './sim/pedestrians';
+import { TrafficFleet } from './sim/traffic';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
 import type { DebugAngleId, DebugTargetId, PlayerInput } from './data/types';
@@ -105,7 +106,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (!response.ok) throw new Error(String(response.status));
       return response.json();
     })
-    .then((data) => { sim.population = createPopulation(data, pedestrianCrossings(sim.city)); })
+    .then((data) => {
+      const crossings = pedestrianCrossings(sim.city);
+      sim.population = createPopulation(data, crossings);
+      // Simulation profiling only until civilian rendering lands.
+      const count = Number(params.get('traffic'));
+      if ([5, 15, 25].includes(count)) sim.traffic = new TrafficFleet(data.lanes, crossings, count);
+    })
     .catch((error) => console.error('Could not load pedestrian population', error));
 
   // 2. Three.js WebGL Renderer with warm golden-hour harbor atmosphere
@@ -140,11 +147,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
-  // game animates at runtime (beacons, waypoint, racks, bridge gantries) stays a separate object.
+  // game animates at runtime (beacons, waypoint, bridge gantries) stays a separate object.
   if (params.get('batch') !== '0') {
     const stats = batchStaticMeshes(cityScene.root, [
       cityScene.secretBeacons,
-      cityScene.rackGroup,
       cityScene.billboardGroup,
       cityScene.bridgeHandles,
     ]);
@@ -175,7 +181,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
       onBuySidearm: () => sim.hideoutBuySidearm(),
-      onBuyRack: (kind) => sim.hideoutBuyRack(kind),
+      onBuyPrinter: (kind) => sim.hideoutBuyPrinter(kind),
       onBuyFront: (frontId) => sim.hideoutBuyFront(frontId),
       onUpgradeEstate: () => sim.hideoutUpgradeRealEstate(),
       onHireAiFleet: () => sim.hideoutHireAiFleet(),
@@ -397,6 +403,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.shiftDown = edgePress.has('KeyZ');
       inp.enterExitVehicle = false;
       inp.interact = edgePress.has('KeyE');
+      inp.interactHeld = keys.has('KeyE');
       inp.drop = edgePress.has('KeyG');
       inp.trade = edgePress.has('KeyT');
       inp.toggleMask = edgePress.has('KeyX');
@@ -550,8 +557,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
     }
 
-    // Sync 3D Modular Hideout Racks inside Bay 1 & animated ASCII billboards (#224)
-    cityScene.updateRacks(snap.career.racks);
+    // Animated ASCII billboards (#224)
     cityScene.updateBillboards(sim.elapsedSec);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
@@ -668,6 +674,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         agents: s.agents.length,
         pedestrians: s.pedestrians.length,
         walking: s.pedestrians.filter((p) => p.speed > 0).length,
+        traffic: sim.traffic?.cars.map(({ id, lane, speed, trips }) => ({ id, lane, speed, trips })),
         items: s.items.length,
         district: s.currentDistrict,
         heat: s.career.heat,

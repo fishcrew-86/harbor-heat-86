@@ -14,7 +14,6 @@ export interface HideoutListing {
   storageLabel: string;
   hiddenSlots: number;
   hiddenCash: number;
-  maxRacks: number;
   maxAiFleet: number;
   powerCap: number;
 }
@@ -49,7 +48,6 @@ export function getHideoutListing(b: BuildingDef): HideoutListing | null {
     storageLabel: storage.label,
     hiddenSlots: spec.hiddenSlots,
     hiddenCash: spec.hiddenCash,
-    maxRacks: spec.maxRacks,
     maxAiFleet: spec.maxAiFleet,
     powerCap: spec.powerCap,
   };
@@ -169,8 +167,8 @@ export function getHideoutPlacementSlots(b: BuildingDef): HideoutPlacementSlot[]
   // 4 clean floor stations in the main bay clear of the doorway, desk, and safe
   add('floor_1', 'Bay Floor West 1', -hw + 2.0, 0.02, -1.0, Math.PI / 2);
   add('floor_2', 'Bay Floor West 2', -hw + 2.0, 0.02, 0.8, Math.PI / 2);
-  add('floor_3', 'Bay Floor Center 1', 0.2, 0.02, -0.6, 0);
-  add('floor_4', 'Bay Floor Center 2', 0.2, 0.02, 1.4, 0);
+  add('floor_3', 'Bay Floor Center 1', 0.2, 0.02, -0.6, Math.PI); // fronts face the doorway
+  add('floor_4', 'Bay Floor Center 2', 0.2, 0.02, 1.4, Math.PI);
 
   return slots;
 }

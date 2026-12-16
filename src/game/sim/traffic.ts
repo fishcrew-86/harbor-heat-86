@@ -1,0 +1,169 @@
+import { rng, type Crosswalk } from '../data/streetLayout';
+import type { Vec3 } from '../data/types';
+import type { Lane } from '../harness/bakeLanes';
+import type { TrafficBody } from './pedestrians';
+
+type Point = Pick<Vec3, 'x' | 'z'>;
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
+const GAP = 6; // centre to centre for a stopped queue
+const BRAKE = 5;
+
+function onStrip({ strip: r }: Crosswalk, people: readonly Vec3[]) {
+  return people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0 && p.x <= r.x1 &&
+    p.z >= r.z0 && p.z <= r.z1);
+}
+
+// A junction crossing starts 2.5 m before the lane end, with 3.5 m of clearance.
+function junctionLine(lane: Lane, length: number) {
+  return lane.stops.find(s => length - s.distance <= 6)?.distance ?? length - 3;
+}
+
+// Sample the quadratic by arc length so tight corners don't change the car's speed.
+function route(lane: Lane, lanes: Lane[], exit: Lane['exits'][number]) {
+  const length = distance(lane.start, lane.end);
+  const samples = [{ p: lane.start, s: 0 }, { p: lane.end, s: length }];
+  for (let i = 1; i <= 16; i++) {
+    const t = i / 16;
+    const p = mix(mix(lane.end, exit.control, t), mix(exit.control, lanes[exit.next].start, t), t);
+    const last = samples[samples.length - 1];
+    samples.push({ p, s: last.s + distance(last.p, p) });
+  }
+  return { next: exit.next, length, total: samples[samples.length - 1].s, samples };
+}
+
+interface Driver extends TrafficBody {
+  id: number;
+  lane: number;
+  path: ReturnType<typeof route>;
+  s: number;
+  speed: number;
+  yaw: number;
+  ticket: number;
+  trips: number;
+}
+
+function pose(car: Driver) {
+  const { samples } = car.path;
+  let i = 1;
+  while (i < samples.length - 1 && samples[i].s < car.s) i++;
+  const a = samples[i-1], b = samples[i];
+  Object.assign(car.pos, mix(a.p, b.p, (car.s-a.s)/(b.s-a.s)));
+  car.yaw = Math.atan2(b.p.x-a.p.x, b.p.z-a.p.z);
+  car.vel.x = Math.sin(car.yaw)*car.speed;
+  car.vel.z = Math.cos(car.yaw)*car.speed;
+}
+
+/** Host-only lane simulation. Traffic never occupies an owned vehicle slot. */
+export class TrafficFleet {
+  readonly cars: Driver[] = [];
+  private readonly random = rng(290);
+  private readonly paths: ReturnType<typeof route>[][];
+  private readonly owners = new Map<string, Driver>();
+  private readonly busy = new Set<number>();
+  private sequence = 0;
+
+  constructor(private lanes: Lane[], private crossings: Crosswalk[], count = 5) {
+    this.paths = lanes.map(l => l.exits.map(e => route(l, lanes, e)));
+    const pool = lanes.map((_, i) => i);
+    if (count > pool.length) throw new Error('Not enough lanes for traffic');
+    for (let id = 0; id < count; id++) {
+      const [lane] = pool.splice(Math.floor(this.random()*pool.length), 1);
+      const path = this.choose(lane);
+      const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, ticket: 0, trips: 0,
+        pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
+      pose(car);
+      this.cars.push(car);
+    }
+  }
+
+  private choose(lane: number) {
+    const choices = this.paths[lane];
+    return choices[Math.floor(this.random()*choices.length)];
+  }
+
+  private exitClear(car: Driver, obstacles: readonly TrafficBody[]) {
+    const next = car.path.next;
+    const mouth = this.lanes[next].start;
+    if (obstacles.some(b => Math.abs(b.pos.y) < 2 && distance(b.pos, mouth) < b.radius + 2.5)) return false;
+    return !this.cars.some(c => c.lane === next && c.s < GAP + 3) &&
+      !this.lanes[next].stops.some(s => s.distance < GAP + 3 && this.busy.has(s.crossing));
+  }
+
+  step(dt: number, people: readonly Vec3[], obstacles: readonly TrafficBody[] = []) {
+    this.busy.clear();
+    this.crossings.forEach(({ strip: r }, i) => {
+      if (people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0-0.4 && p.x <= r.x1+0.4 &&
+          p.z >= r.z0-0.4 && p.z <= r.z1+0.4)) this.busy.add(i + 1);
+    });
+    // Retain the junction until the rear bumper clears the outgoing lane mouth.
+    for (const [key, car] of this.owners) {
+      if (this.lanes[car.lane].junction !== key && car.s > car.radius) this.owners.delete(key);
+    }
+    const waiting: Driver[] = [];
+    for (const car of this.cars) {
+      const remaining = car.path.length - car.s;
+      if (remaining > 12 || remaining < 0) continue;
+      if (!car.ticket) car.ticket = ++this.sequence;
+      const lane = this.lanes[car.lane];
+      const blocked = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing)) ||
+        !this.exitClear(car, obstacles);
+      if (blocked && junctionLine(lane, car.path.length) - car.s >= car.speed*car.speed/(2*BRAKE) &&
+          this.owners.get(lane.junction) === car) this.owners.delete(lane.junction);
+      if (!blocked && !this.cars.some(c => c.lane === car.lane && c.s > car.s)) waiting.push(car);
+    }
+    for (const car of waiting.sort((a, b) => a.ticket-b.ticket)) {
+      const key = this.lanes[car.lane].junction;
+      if (!this.owners.has(key)) this.owners.set(key, car);
+    }
+    for (const car of this.cars) {
+      const lane = this.lanes[car.lane], path = car.path;
+      const remaining = path.length - car.s;
+      let gap = Infinity;
+      const owns = this.owners.get(lane.junction) === car;
+      if (!owns) gap = junctionLine(lane, path.length) - car.s;
+      const exit = this.lanes[path.next].stops.find(s => s.distance === 0);
+      car.reserved = owns && exit ? this.crossings[exit.crossing - 1] : undefined;
+      // A walker can enter after the driver commits. The baked exit stop is
+      // clamped to zero, so leave room for the nose before the lane mouth.
+      // A walker waiting at the kerb must not deadlock with our reservation.
+      if (exit && car.reserved && this.busy.has(exit.crossing) && onStrip(car.reserved, people))
+        gap = Math.min(gap, path.total-car.s-3);
+      for (const stop of lane.stops) {
+        const ahead = stop.distance - car.s;
+        if (ahead < -3.5 || !this.busy.has(stop.crossing)) continue;
+        // A walker at the kerb can arrive too late for normal braking. The
+        // swept footprint keeps them waiting, but never ignore someone on the strip.
+        if (ahead < car.speed * car.speed / (2 * BRAKE) &&
+            !onStrip(this.crossings[stop.crossing - 1], people)) continue;
+        gap = Math.min(gap, ahead);
+      }
+      for (const other of this.cars) {
+        if (other.lane === car.lane && other.s > car.s) gap = Math.min(gap, other.s-car.s-GAP);
+        if (other.lane === path.next) gap = Math.min(gap, path.total-car.s+other.s-GAP);
+      }
+      const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+      for (const body of obstacles) {
+        const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
+        const ahead = dx*fx + dz*fz;
+        if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < body.radius+1)
+          gap = Math.min(gap, ahead-body.radius-car.radius-1);
+      }
+      // Leave enough distance after this step to brake from the new speed.
+      const decel = BRAKE * dt;
+      const target = Math.min(remaining < 12 ? 6 : 12,
+        Math.sqrt(decel*decel + 2*BRAKE*Math.max(0, gap)) - decel);
+      car.speed += Math.max(-BRAKE*dt, Math.min(3*dt, target-car.speed));
+      car.speed = Math.min(car.speed, Math.max(0, gap)/dt);
+      car.s += car.speed * dt;
+      if (car.s >= path.total) {
+        car.s -= path.total;
+        car.lane = path.next;
+        car.path = this.choose(car.lane);
+        car.ticket = 0;
+        car.trips++;
+      }
+      pose(car);
+    }
+  }
+}

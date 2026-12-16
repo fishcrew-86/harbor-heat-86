@@ -11,7 +11,7 @@ import {
   isPointInsideHideoutPlacementBounds,
 } from '../data/hideoutCatalog';
 import { streetLayout } from '../data/streetLayout';
-import { GANGS, ITEM_TEMPLATES, PLAYER_CREW_COLORS, RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, PRINTER_SIZE, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
   AgentState,
@@ -25,6 +25,8 @@ import type {
   PlacementPreviewState,
   SandboxHUDState,
   PlayerInput,
+  PrinterKind,
+  PrinterStatus,
   SpatialValidationReport,
   UtilityToolId,
   VehicleArchetypeId,
@@ -35,7 +37,6 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   advanceWorkDay,
   buyFrontBusiness,
-  buyHideoutRack,
   buyUtilityTool,
   bustFine,
   chargeFine,
@@ -67,6 +68,7 @@ import {
   stashDirtyCash,
   takeFromStash,
 } from '../modes/economy';
+import { printerCash, refundLegacyRacks } from '../modes/printers';
 import { recordStuntJump, SandboxSession } from '../modes/sandbox';
 import { RoomSyncAdapter, type PeerStatePacket } from '../net/roomSync';
 import {
@@ -93,6 +95,7 @@ import {
   buildBridgeBarricadeColliders,
   buildSolidColliders,
   distXZ,
+  footprintsOverlap,
   getContainingInteriorBuilding,
   getDistrictAt,
   isInOutskirts,
@@ -106,6 +109,17 @@ import {
   resolveVehicleToVehicleCollisions,
   stepVehiclePhysics,
 } from './vehiclePhysics';
+
+export interface PrinterCard {
+  name: string;
+  status: PrinterStatus;
+  printedToday: number;
+  dailyMax: number;
+  /** Whole dollars waiting inside */
+  stored: number;
+  /** 0..1 while [E] is held to pick it up */
+  holdProgress: number;
+}
 
 export interface SimSnapshot {
   pedestrians: readonly Pedestrian[];
@@ -121,6 +135,8 @@ export interface SimSnapshot {
   currentDistrict: string;
   inOutskirts: boolean;
   contextPrompt: string | null;
+  /** The money printer you're looking at (#287) */
+  printerCard: PrinterCard | null;
   roomId: string;
   peerCount: number;
   isHost: boolean;
@@ -130,6 +146,11 @@ export interface SimSnapshot {
 }
 
 const LOCAL_AGENT_ID = 'local_runner';
+/** Hold [E] this long to pick a placed printer up; a shorter press collects its cash (#287) */
+const PRINTER_HOLD_SEC = 0.6;
+/** How close you stand to use a printer, measured to its middle */
+const PRINTER_REACH: Record<PrinterKind, number> = { printer_small: 2.5, printer_medium: 2.7, printer_huge: 3.3 };
+const PRINTER_SAVE_SEC = 5;
 /** 9mm sidearm: seconds between shots, damage per hit (bots have 100 HP), max range in metres */
 const SIDEARM_COOLDOWN_SEC = 0.3;
 const SIDEARM_DAMAGE = 38;
@@ -237,6 +258,7 @@ export class GameSimulation {
   public vehicles: VehicleState[] = [];
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
+  public traffic?: import('./traffic').TrafficFleet;
   public items: ItemEntity[] = [];
   public activeHeist: ActiveHeistProgress | null = null;
   /** Live ghost preview while the player is in Hideout Placement Mode (#220, ADR-022) */
@@ -464,9 +486,116 @@ export class GameSimulation {
     this.sandbox.pushEvent('Purchased 9mm Pistol (12 rounds). Firing in public spikes Heat!', 'gold');
   }
 
-  public hideoutBuyRack(kind: 'money_printer' | 'cyber_bench' | 'power_cooler'): void {
-    const res = buyHideoutRack(this.career, kind);
-    this.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
+  /** Interim printer shop, until the Darkweb Storefront (#41): only from inside your own hideout */
+  public hideoutBuyPrinter(kind: PrinterKind): void {
+    const hideout = this.currentHideoutBuilding(this.getLocalAgent());
+    if (!hideout || !this.isOwnedHideout(hideout.id)) {
+      this.sandbox.pushEvent('Buy printers from inside your own hideout.', 'info');
+      return;
+    }
+    const spec = PRINTER_CATALOG[kind];
+    if (this.career.dirtyCash < spec.costDirty) {
+      this.sandbox.pushEvent(`Need $${spec.costDirty.toLocaleString()} Dirty Cash on you for a ${spec.label}.`, 'info');
+      return;
+    }
+    this.career.dirtyCash -= spec.costDirty;
+    this.stowPrinter(createItem(kind, { x: 0, y: 0, z: 0 }));
+    this.savePrinters();
+    this.sandbox.pushEvent(`Bought a ${spec.label}. Press [B] to place it.`, 'gold');
+  }
+
+  private stowPrinter(item: Pick<ItemEntity, 'kind' | 'value' | 'printer'>): void {
+    const id = `pinv_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+    this.career.placeableInventory.push({ id, kind: item.kind, value: item.value, printer: item.printer });
+  }
+
+  /** Keeps the save's list of printers that are yours but not placed, stowed or hidden; true when it changed */
+  private syncLoosePrinters(): boolean {
+    const before = this.career.loosePrinters;
+    this.career.loosePrinters = this.items.flatMap(({ kind, value, printer, consumed, placedHideoutItemId, holderId }) =>
+      printer && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
+    return before.length !== this.career.loosePrinters.length || before.some((x, i) => x.printer !== this.career.loosePrinters[i].printer);
+  }
+
+  private savePrinters(): void {
+    this.syncLoosePrinters();
+    saveCareerToStorage(this.career);
+  }
+
+  private printerSaveSec = 0;
+  private printerHold: { item: ItemEntity; sec: number } | null = null;
+
+  /** The placed printer you're looking most directly at, close enough to use; the nearer of two in line. World items in your hideout are only ever yours. */
+  private printerInSight(local: AgentState): ItemEntity | null {
+    if (local.vehicleId || !this.isOwnedHideout(local.insideBuildingId)) return null;
+    let best: ItemEntity | null = null;
+    let bestD = Infinity;
+    let bestAim = -Infinity;
+    for (const item of this.items) {
+      if (!isPrinter(item.kind) || !item.placedHideoutItemId || item.consumed) continue;
+      const dx = item.pos.x - local.pos.x;
+      const dz = item.pos.z - local.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > PRINTER_REACH[item.kind] || Math.abs(item.pos.y - local.pos.y) > 2) continue;
+      const aim = (dx * Math.sin(local.yaw) + dz * Math.cos(local.yaw)) / Math.max(d, 0.01);
+      if (d > 0.5 && aim < 0.75) continue;
+      // within 0.01 counts as the same line of sight
+      if (aim < bestAim - 0.01 || (aim <= bestAim + 0.01 && d >= bestD)) continue;
+      best = item;
+      bestD = d;
+      bestAim = aim;
+    }
+    return best;
+  }
+
+  /** [E] on a printer: let go early to collect, keep holding to pick it up. Looking away cancels. */
+  private stepPrinterHold(local: AgentState, held: boolean, dt: number): void {
+    const hold = this.printerHold;
+    if (!hold) return;
+    if (this.printerInSight(local) !== hold.item) {
+      this.printerHold = null;
+    } else if (!held) {
+      this.printerHold = null;
+      this.collectFromPrinter(hold.item);
+    } else if ((hold.sec += dt) >= PRINTER_HOLD_SEC) {
+      this.printerHold = null;
+      this.pickUpPrinter(local, hold.item);
+    }
+  }
+
+  private collectFromPrinter(item: ItemEntity): void {
+    const printer = item.printer!;
+    const cash = printerCash(printer);
+    if (cash <= 0) {
+      this.sandbox.pushEvent(printer.status === 'no_power' ? 'No power: nothing to collect.' : 'Nothing to collect yet.', 'info');
+      return;
+    }
+    printer.stored = Math.max(0, printer.stored - cash);
+    this.career.dirtyCash += cash;
+    this.savePrinters();
+    this.sandbox.pushEvent(`Collected $${cash.toLocaleString()} Dirty Cash`, 'gold');
+  }
+
+  private pickUpPrinter(local: AgentState, item: ItemEntity): void {
+    if (!giveItemToAgent(local, item)) {
+      this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
+      return;
+    }
+    local.activeSlot = local.slots.indexOf(item.id);
+    this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== item.placedHideoutItemId);
+    item.placedHideoutItemId = undefined;
+    this.savePrinters();
+    this.sandbox.pushEvent(`Picked up the ${ITEM_TEMPLATES[item.kind].shortLabel}`, 'gold');
+  }
+
+  private printerCard(local: AgentState): PrinterCard | null {
+    if (this.placementPreview?.active || doorInReach(this.doors, this.localDoorUser(local))) return null;
+    const item = this.printerInSight(local);
+    if (!item?.printer || !isPrinter(item.kind)) return null;
+    const { label, dailyMax } = PRINTER_CATALOG[item.kind];
+    const { status, printedToday } = item.printer;
+    const holdProgress = this.printerHold?.item === item ? Math.min(1, this.printerHold.sec / PRINTER_HOLD_SEC) : 0;
+    return { name: label, status, printedToday: Math.floor(printedToday + 1e-6), dailyMax, stored: printerCash(item.printer), holdProgress };
   }
 
   public hideoutBuyFront(frontId: string): void {
@@ -858,9 +987,12 @@ export class GameSimulation {
    * qualifies, else the first that does. Dirty cash has its own stash, and the pistol stays on you.
    */
   private hideableInHands(local: AgentState): ItemEntity | null {
+    const hideout = this.currentHideoutBuilding(local);
     const held = local.slots
       .map((id) => (id ? this.items.find((i) => i.id === id) : undefined))
-      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && i.kind !== 'sidearm');
+      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && i.kind !== 'sidearm')
+      // a printer is meant to be placed: it only goes into Hidden Storage when you stand at it (#287)
+      .filter((i) => !i.printer || (hideout && this.nearHideoutHiddenStorage(local, hideout)));
     const active = local.slots[local.activeSlot];
     return held.find((i) => i.id === active) ?? held[0] ?? null;
   }
@@ -881,19 +1013,20 @@ export class GameSimulation {
     }
     const item = createItem(last.kind as keyof typeof ITEM_TEMPLATES, { ...local.pos });
     item.value = last.value;
+    item.printer = last.printer ?? item.printer;
     if (!giveItemToAgent(local, item)) {
       this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
       return;
     }
     this.items.push(item);
     this.career.hiddenItems.pop();
-    saveCareerToStorage(this.career);
+    this.savePrinters();
     this.sandbox.pushEvent(`Took the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? item.label} out of ${storageLabel}.`, 'success');
   }
 
   /** Only Hideout furniture & equipment (never illicit loot crates/duffels) may be stowed in Placeable Inventory (#220 review). */
   private isPlaceableEquipment(kind: ItemKind): boolean {
-    return kind === 'power_cooler';
+    return kind === 'power_cooler' || isPrinter(kind);
   }
 
   /** Stow the active held Hideout equipment item into the Hideout's Placeable Inventory (#220, ADR-022). */
@@ -917,8 +1050,8 @@ export class GameSimulation {
     item.holderId = null;
     item.consumed = true;
     const invId = `pinv_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-    this.career.placeableInventory.push({ id: invId, kind: item.kind, value: item.value });
-    saveCareerToStorage(this.career);
+    this.career.placeableInventory.push({ id: invId, kind: item.kind, value: item.value, printer: item.printer });
+    this.savePrinters();
     this.sandbox.pushEvent(`Stowed ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} in Placeable Inventory.`, 'success');
     return true;
   }
@@ -1018,6 +1151,7 @@ export class GameSimulation {
     }
     const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
     let placedValue = ITEM_TEMPLATES[p.kind]?.value ?? 0;
+    let printer: ItemEntity['printer'];
 
     if (p.source === 'inventory') {
       const idx = this.career.placeableInventory.findIndex((x) => x.id === p.sourceId);
@@ -1029,6 +1163,7 @@ export class GameSimulation {
       placedValue = inv.value;
       const entity = createItem(p.kind, { x: p.x, y: p.y, z: p.z });
       entity.value = placedValue;
+      printer = entity.printer = inv.printer ?? entity.printer;
       entity.yaw = p.yaw;
       entity.placedHideoutItemId = pid;
       this.items.push(entity);
@@ -1047,6 +1182,7 @@ export class GameSimulation {
       entity.grounded = true;
       entity.placedHideoutItemId = pid;
       placedValue = entity.value;
+      printer = entity.printer;
     }
 
     this.career.placedHideoutItems.push({
@@ -1058,14 +1194,27 @@ export class GameSimulation {
       y: p.y,
       z: p.z,
       yaw: p.yaw,
+      printer,
     });
-    saveCareerToStorage(this.career);
+    this.savePrinters();
     this.sandbox.pushEvent(
       `Placed ${p.label}${p.snappedSlotLabel ? ` on ${p.snappedSlotLabel}` : ''} in ${hideout.name}.`,
       'success'
     );
     this.placementPreview = null;
     return true;
+  }
+
+  /** Something placed here already takes up this spot. Printers use their real size and rotation, other items a radius. */
+  private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number, radius: number): boolean {
+    const size = (kind: PrinterKind) => ({ w: PRINTER_SIZE[kind][0], d: PRINTER_SIZE[kind][2] });
+    return this.career.placedHideoutItems.some((other) => {
+      if (other.hideoutId !== p.hideoutId) return false;
+      if (isPrinter(p.kind) && isPrinter(other.kind)) {
+        return footprintsOverlap({ x, z, yaw, ...size(p.kind) }, { x: other.x, z: other.z, yaw: other.yaw, ...size(other.kind) }, 0.05);
+      }
+      return Math.hypot(other.x - x, other.z - z) < radius;
+    });
   }
 
   private updatePlacementPreview(local: AgentState): void {
@@ -1080,17 +1229,16 @@ export class GameSimulation {
     let tx = local.pos.x + Math.sin(local.yaw) * aimDist;
     let tz = local.pos.z + Math.cos(local.yaw) * aimDist;
     let ty = hideout.baseY + 0.02;
-    let yaw = local.yaw + this.placementYawOffset;
+    let yaw = local.yaw + Math.PI + this.placementYawOffset; // its front faces you
     let snappedLabel: string | null = null;
 
     if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
+      const floorOnly = isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
-        const occupied = this.career.placedHideoutItems.some(
-          (existing) => existing.hideoutId === hideout.id && Math.hypot(existing.x - s.x, existing.z - s.z) < 0.55
-        );
-        if (occupied) continue;
+        if (floorOnly && s.id.startsWith('bench')) continue;
+        if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset, 0.55)) continue;
         const d = Math.hypot(s.x - tx, s.z - tz);
         if (d < bestDist) {
           bestDist = d;
@@ -1104,16 +1252,13 @@ export class GameSimulation {
     }
 
     const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, 0.7);
-    const overlaps = this.career.placedHideoutItems.some(
-      (existing) => existing.hideoutId === hideout.id && Math.hypot(existing.x - tx, existing.z - tz) < 0.65
-    );
     p.x = tx;
     p.y = ty;
     p.z = tz;
     p.yaw = yaw;
     p.snappedSlotLabel = snappedLabel;
     p.snapEnabled = this.placementSnapEnabled;
-    p.valid = inBounds && !overlaps;
+    p.valid = inBounds && !this.placementTaken(p, tx, tz, yaw, 0.65);
   }
 
   public payDebt(): void {
@@ -1187,6 +1332,12 @@ export class GameSimulation {
       if (v.ownerId !== local.id || v.driverId || !inRaidArea(v.pos)) continue;
       v.trunkSlots = v.trunkSlots.filter((id) => !seize(this.items.find((i) => i.id === id)));
     }
+    // stowed printers are only boxed up, not hidden (#287)
+    this.career.placeableInventory = this.career.placeableInventory.filter((x) => {
+      if (!isIllicit(x.kind)) return true;
+      took.push(x.kind);
+      return false;
+    });
     const cash = stashInTheOpen(this.career);
     this.career.hideoutDirtyCash -= cash;
     this.career.exposure = Math.max(0, this.career.exposure - RAID_EXPOSURE_RELIEF);
@@ -1469,8 +1620,15 @@ export class GameSimulation {
       item.value = placed.value;
       item.yaw = placed.yaw;
       item.placedHideoutItemId = placed.id;
+      placed.printer = item.printer = placed.printer ?? item.printer;
       this.items.push(item);
     }
+
+    // Printers you were carrying or had left lying around come back stowed; old racks are paid out (#287)
+    for (const loose of this.career.loosePrinters) this.stowPrinter(loose);
+    this.career.loosePrinters = [];
+    const refund = refundLegacyRacks(this.career);
+    saveCareerToStorage(this.career);
 
     // Starter Physical Item: 9mm Street Sidearm (starter $5k Dirty Cash lives in the wallet only — no duplicate cash item)
     const pistol = createItem('sidearm', localAgent.pos);
@@ -1490,6 +1648,7 @@ export class GameSimulation {
     }
 
     this.sandbox.pushEvent('Welcome to Harbor City, 1986. Check your phone [P] for work.', 'gold');
+    if (refund > 0) this.sandbox.pushEvent(`Your old hideout racks were bought back: $${refund.toLocaleString()} Dirty Cash is in your stash. Buy money printers in [U].`, 'gold');
   }
 
   public step(input: PlayerInput, dt: number): void {
@@ -1584,6 +1743,7 @@ export class GameSimulation {
               y: landing.pos.y,
               z: landing.pos.z,
               yaw: dropped.yaw,
+              printer: dropped.printer,
             });
             saveCareerToStorage(this.career);
             this.sandbox.pushEvent(
@@ -1597,8 +1757,11 @@ export class GameSimulation {
       }
 
       if (input.interact) {
-        this.handleLocalInteract(local);
+        const printer = doorInReach(this.doors, this.localDoorUser(local)) ? null : this.printerInSight(local);
+        if (printer) this.printerHold = { item: printer, sec: 0 };
+        else this.handleLocalInteract(local);
       }
+      this.stepPrinterHold(local, input.interactHeld, dt);
     }
 
     if (input.trade) {
@@ -1789,6 +1952,13 @@ export class GameSimulation {
         pos: p.pos, radius: VEHICLE_ARCHETYPES[p.archetype].length / 2 + 0.35,
         vel: { x: Math.sin(p.yaw) * p.speed, y: 0, z: Math.cos(p.yaw) * p.speed },
       });
+      if (this.traffic) {
+        const walkers = this.population.people.map(p => p.pos);
+        this.traffic.step(dt, walkers.concat(bodies), cars.concat(bodies.map(pos => ({
+          pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
+        }))));
+        cars.push(...this.traffic.cars);
+      }
       this.population.step(dt, observers, bodies, cars);
     }
 
@@ -1801,9 +1971,15 @@ export class GameSimulation {
     // 8. Check Police Criminal Mask spotting & Busted box-in stakes inside City Limits
     this.stepPoliceDetectionAndBust(local, inOutskirts, dt);
 
-    // 9. Tick Sandbox Economy (Day Clock, Hideout Benches, AI Fleet, Raids, Heat Cooling)
+    // 9. Tick Sandbox Economy (Day Clock, Money Printers, AI Fleet, Raids, Heat Cooling)
     tickCareerEconomy(this.career, this.city, inOutskirts, dt, this.sandbox.pushEvent, this.hideoutRaidRoll);
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
+    this.printerSaveSec += dt;
+    const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing');
+    if (this.syncLoosePrinters() || printing) {
+      this.printerSaveSec = 0;
+      saveCareerToStorage(this.career);
+    }
 
     // 10. Safe Zones, Secrets, Freight/Taxi Drops
     this.checkZonesAndDeliveries(local);
@@ -2007,35 +2183,6 @@ export class GameSimulation {
     // 1b. A private hangar's office takes smuggling runs by air (#256)
     if (!local.vehicleId && this.tryTakeSmuggleRun(local)) return;
 
-    // 2. Collect output from 3D Modular Hideout Racks inside Bay 1
-    if (local.insideBuildingId === this.city.placements.hideout?.siteId) {
-      let collectedCash = 0;
-      let collectedCrates = 0;
-      for (const r of this.career.racks) {
-        if (r.outputReady <= 0) continue;
-        if (r.kind === 'money_printer') {
-          collectedCash += r.outputReady * RACK_CATALOG.money_printer.yieldDirty;
-        } else if (r.kind === 'cyber_bench') {
-          for (let i = 0; i < r.outputReady; i++) {
-            const crate = createItem('cyber_stash', local.pos);
-            this.items.push(crate);
-            if (!giveItemToAgent(local, crate)) crate.pos = { x: local.pos.x + 1, y: 0.3, z: local.pos.z };
-            collectedCrates++;
-          }
-        }
-        r.outputReady = 0;
-      }
-      if (collectedCash > 0 || collectedCrates > 0) {
-        this.career.dirtyCash += collectedCash;
-        saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(
-          `HIDEOUT BENCHES COLLECTED: +$${collectedCash.toLocaleString()} Dirty Cash${collectedCrates > 0 ? ` & ${collectedCrates} Cyber-Tech Stash Crate(s)` : ''}!`,
-          'gold'
-        );
-        return;
-      }
-    }
-
     // 3. Community Service Recycling (Requires trashCount > 0 to cash in; empty bag cannot be exploited!)
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
     if (recycle && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
@@ -2179,6 +2326,13 @@ export class GameSimulation {
       const res = purchaseHideout(this.career, hideoutBldg, otherOwner);
       if (res.ok) {
         this.syncActiveHideoutPlacement(hideoutBldg.id);
+        // Printers come along packed, with their cash, ready to place (#287)
+        for (const entity of this.items) {
+          if (!entity.printer || !entity.placedHideoutItemId) continue;
+          entity.consumed = true;
+          this.stowPrinter(entity);
+        }
+        this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => !isPrinter(p.kind));
         // Relocate any previously placed items from the old hideout into the new hideout's floor
         this.career.placedHideoutItems.forEach((placed, idx) => {
           placed.hideoutId = hideoutBldg.id;
@@ -2210,7 +2364,7 @@ export class GameSimulation {
         local.slots[local.slots.indexOf(hide.id)] = null;
         hide.holderId = null;
         hide.consumed = true;
-        this.career.hiddenItems.push({ kind: hide.kind, value: hide.value, hideoutId: hideoutBldg.id });
+        this.career.hiddenItems.push({ kind: hide.kind, value: hide.value, hideoutId: hideoutBldg.id, printer: hide.printer });
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(
           `Stored ${label} in ${storageLabel} (${this.career.hiddenItems.length}/${cap}). A raid won't find it.`,
@@ -2277,7 +2431,7 @@ export class GameSimulation {
     }
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
-    const picked = tryPickupNearestItem(local, this.items, 3.6);
+    const picked = tryPickupNearestItem(local, this.items, 3.6, (i) => Boolean(i.printer && i.placedHideoutItemId));
     if (picked) {
       if (picked.placedHideoutItemId) {
         this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== picked.placedHideoutItemId);
@@ -2725,6 +2879,9 @@ export class GameSimulation {
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
 
+    const printer = this.printerInSight(local)?.printer;
+    if (printer) return printerCash(printer) > 0 ? '[E] Collect · [E] Hold to pick up' : '[E] Hold to pick up';
+
     const leftInVan = this.freightLeftInVan(local);
     if (leftInVan) return leftInVan;
 
@@ -2750,8 +2907,6 @@ export class GameSimulation {
     if (hideoutBldg && this.isOwnedHideout(hideoutBldg.id)) {
       const listing = getHideoutListing(hideoutBldg);
       const storageLabel = listing?.storageLabel ?? 'hidden storage';
-      const ready = this.career.racks.reduce((acc, r) => acc + r.outputReady, 0);
-      if (ready > 0) return `[E] Collect ${ready} ready Rack Output(s) · [U] Hideout Terminal`;
       const hide = this.hideableInHands(local);
       const cap = Math.max(hiddenSlotCap(this.career), listing?.hiddenSlots ?? 0);
       if (hide) {
@@ -2770,6 +2925,8 @@ export class GameSimulation {
         const lastLabel = ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind;
         return `[E] Retrieve ${lastLabel} from ${storageLabel} (${this.career.hiddenItems.length}/${cap}) · [U] Terminal`;
       }
+      const heldPrinter = getActiveItem(local, this.items);
+      if (heldPrinter?.printer) return `[B] Place the ${ITEM_TEMPLATES[heldPrinter.kind].shortLabel} · Take it to the ${storageLabel} to hide it`;
       return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Placement Mode · [U] Hideout Terminal`;
     }
 
@@ -2904,6 +3061,7 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
+      printerCard: this.printerCard(local),
       roomId: this.roomSync.roomId,
       peerCount: this.roomSync.peers.size + 1,
       isHost: this.roomSync.isHost,

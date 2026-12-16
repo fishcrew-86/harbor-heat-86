@@ -739,6 +739,7 @@ export class FeedbackFx {
 
   /** Warm emissive lift on a cargo model (per-item materials), only touched when it changes. */
   private setGlow(id: string, rig: ItemRig, glow: number): void {
+    if (rig.syncPrinter) return; // printers share their paint and light themselves (#287)
     const prev = this.lit.get(id) ?? -1;
     if (Math.abs(prev - glow) < 0.01) return;
     this.lit.set(id, glow);
