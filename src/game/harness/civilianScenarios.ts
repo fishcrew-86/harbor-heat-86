@@ -78,7 +78,7 @@ function town(h: AgentHarness): Town {
 }
 
 const hitOn = (p: Pedestrian, over: Partial<CivilianHit> = {}): CivilianHit => ({
-  sourceId: 'car', byPlayer: true, point: { x: p.pos.x, y: p.pos.y + 0.5, z: p.pos.z }, dv: { x: 4, y: 0.5, z: 0 }, damage: 75, knockdown: true, ...over,
+  sourceId: 'car', byPlayer: true, point: { x: p.pos.x, y: p.pos.y + 0.5, z: p.pos.z }, dv: { x: 4, y: 0.5, z: 0 }, damage: 75, knockdown: true, ...over, // synthetic fixture
 });
 
 /** Steps the town with a player beside `watch` until `done`, returning the seconds taken (or fails) */
@@ -119,7 +119,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     run: () => {
       const once = () => {
         const r = thrown({ x: 0, y: 0, z: 0 }, 0.4, { x: 0, y: 1, z: 0 });
-        pushRagdoll(r, { x: 0, y: 0.5, z: 0 }, { x: 8, y: 0, z: 1 }, 0.5);
+        pushRagdoll(r, { x: 0, y: 0.5, z: 0 }, { x: 8, y: 0, z: 1 }, 0.5); // synthetic fixture
         const sec = settle(r, flat(), 6, 'thrown at 8 m/s');
         return { r, sec };
       };
@@ -129,7 +129,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const slid = Math.hypot(hipCentre(a.r).x, hipCentre(a.r).z);
       expect(slid > 1 && slid < 12, `an 8 m/s hit should throw someone a few metres, not ${slid.toFixed(1)}`);
       expect(JSON.stringify(a.r.points) === JSON.stringify(once().r.points), 'the same hit should play out the same way twice');
-      pushRagdoll(a.r, hipCentre(a.r), { x: 0, y: 0, z: 4 }, 0.5);
+      pushRagdoll(a.r, hipCentre(a.r), { x: 0, y: 0, z: 4 }, 0.5); // synthetic fixture
       expect(!a.r.asleep, 'a new push should wake it');
     },
   },
@@ -139,7 +139,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const wall = { id: 'wall', minX: 3, maxX: 3.3, minY: 0, maxY: 6, minZ: -20, maxZ: 20 };
       for (const yaw of [0, 1.1, 2.6, 4.4]) {
         const world = flat({ boxes: [wall] });
-        const r = thrown({ x: 0, y: 0, z: 0 }, yaw, { x: 15, y: 2, z: 1 });
+        const r = thrown({ x: 0, y: 0, z: 0 }, yaw, { x: 15, y: 2, z: 1 }); // synthetic fixture
         let reached = -Infinity;
         settle(r, world, 10, `wall, facing ${yaw}`, () => {
           for (const [i, p] of r.points.entries()) {
@@ -151,7 +151,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
         expect(r.asleep, 'it should settle by the wall');
       }
       const kerb = flat({ groundAt: (x) => ({ y: x > 2 ? 0.08 : 0, isWater: false }) });
-      const r = thrown({ x: 0, y: 0, z: 0 }, 0, { x: 5, y: 0, z: 0 });
+      const r = thrown({ x: 0, y: 0, z: 0 }, 0, { x: 5, y: 0, z: 0 }); // synthetic fixture
       let top = 0;
       settle(r, kerb, 8, 'kerb', () => { top = Math.max(top, at(r, 'head').y); });
       expect(r.asleep && top < 1.9, `a kerb should not launch the body (head reached ${top.toFixed(2)} m)`);
@@ -162,11 +162,11 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     run: (h) => {
       const world = cityWorld(h), city = h.sim.city;
       const ramp = city.ramps.find((r) => r.id === 'ramp_garage_1')!;
-      const onRamp = thrown({ x: ramp.x, y: querySupportSurface(city, ramp.x, ramp.z, 2.5).y, z: ramp.z }, 0, { x: 0, y: 1, z: -3 });
+      const onRamp = thrown({ x: ramp.x, y: querySupportSurface(city, ramp.x, ramp.z, 2.5).y, z: ramp.z }, 0, { x: 0, y: 1, z: -3 }); // synthetic fixture
       settle(onRamp, world, 10, 'ramp');
       expect(onRamp.asleep, 'it should settle on the ramp or at its foot');
       const spot = openWater(h);
-      const wet = thrown(spot, 0, { x: 2, y: 0, z: 0 });
+      const wet = thrown(spot, 0, { x: 2, y: 0, z: 0 }); // synthetic fixture
       let floated = false;
       for (let t = 0; t < 10 * 60 && !wet.asleep; t++) {
         stepRagdoll(wet, world, DT);
@@ -181,9 +181,9 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     name: 'civilians: a car pinning a ragdoll to a wall cannot push it through',
     run: () => {
       const wall = { id: 'wall', minX: 4, maxX: 4.3, minY: 0, maxY: 6, minZ: -20, maxZ: 20 };
-      const car: CarBody = { pos: { x: -1, y: 0, z: 0 }, vel: { x: 3, y: 0, z: 0 }, yaw: Math.PI / 2, width: 1.9, length: 4.4, height: 1.4, mass: 1300 };
+      const car: CarBody = { pos: { x: -1, y: 0, z: 0 }, vel: { x: 3, y: 0, z: 0 }, yaw: Math.PI / 2, width: 1.9, length: 4.4, height: 1.4, mass: 1300 }; // synthetic fixture
       const world = flat({ boxes: [wall], cars: [car] });
-      const r = thrown({ x: 3.2, y: 0, z: 0 }, 0, { x: 0, y: 0, z: 0 });
+      const r = thrown({ x: 3.2, y: 0, z: 0 }, 0, { x: 0, y: 0, z: 0 }); // synthetic fixture
       for (let t = 0; t < 4 * 60; t++) {
         const nose = car.pos.x + car.length / 2;
         if (nose + 3 * DT > wall.minX - 0.3) car.vel.x = 0;
@@ -200,7 +200,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     run: () => {
       for (const yaw of [0, 1.6, 3.1, 4.7]) {
         const r = thrown({ x: 0, y: 0, z: 0 }, yaw, { x: 0, y: 1, z: 0 });
-        pushRagdoll(r, { x: 0, y: 0.5, z: 0 }, { x: 12, y: 1, z: 0 }, 0.5);
+        pushRagdoll(r, { x: 0, y: 0.5, z: 0 }, { x: 12, y: 1, z: 0 }, 0.5); // synthetic fixture
         settle(r, flat(), 10, `tumble ${yaw}`, () => {
           const f = torsoForward(r);
           const bend = (a: Joint, mid: Joint, b: Joint) => {
@@ -270,7 +270,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     run: (h) => {
       const t = town(h), p = walker(t);
       const goal = (p as unknown as { path: Vec3[] }).path.at(-1);
-      expect(t.pop.hit(p.id, hitOn(p, { damage: 0, knockdown: false, dv: { x: 1.5, y: 0, z: 0 } })) === 'stumbled' && p.state === 'stumbling', 'it should stumble them');
+      expect(t.pop.hit(p.id, hitOn(p, { damage: 0, knockdown: false, dv: { x: 1.5, y: 0, z: 0 } })) === 'stumbled' && p.state === 'stumbling', 'it should stumble them'); // synthetic fixture
       const sec = until(t, () => p.pos, () => p.state !== 'stumbling', 2, 'the stumble should end');
       expect(sec > 0.5 && sec < 0.7, `it lasted ${sec.toFixed(2)} s`);
       expect(p.health === 150 && !p.ragdoll && (p as unknown as { path: Vec3[] }).path.at(-1) === goal, 'same health and the same trip');
