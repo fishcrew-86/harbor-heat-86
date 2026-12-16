@@ -78,10 +78,24 @@ interface Walker extends Pedestrian {
   lastThud: number;
   /** Cannot get back to the streets: replace them once out of sight */
   retire: boolean;
+  diedAt: number;
+  /** A body going although someone can see it */
+  fading: boolean;
 }
 
 const HIT_STATES: ReadonlySet<CivilianState> = new Set(['stumbling', 'ragdoll', 'down', 'gettingUp', 'returning', 'dead']);
 const THUD_SPEED = 2; // m/s: softer contacts make no sound
+const CHECK_TICKS = 30; // how often bodies look for a chance to go unseen
+
+/** A new person at their starting place */
+function makeWalker(id: number, pos: Vec3, pace: number, pause: number): Walker {
+  return {
+    id, pos: { ...pos }, anchor: pos, trail: [pos], yaw: 0, speed: 0, near: false, state: 'idle',
+    pace, pause, stalled: 0, path: [], pending: 0, waiting: 0,
+    health: TUNING.health, scale: 0.94 + (id * 7 % 13) / 100, rise: 0, faceUp: false, fade: 1,
+    hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, retire: false, diedAt: 0, fading: false,
+  };
+}
 
 /** A standing person (0.25 m around, knee to head) against a wall or prop */
 function bumps(b: SolidBox, x: number, y: number, z: number, radius = 0.25): boolean {
@@ -138,13 +152,13 @@ export class PedestrianPopulation {
   readonly events: CivilianEvent[] = [];
   get people(): readonly Pedestrian[] { return this.walkers; }
 
-  constructor(private nav: NavProvider, private crossings: Crosswalk[], starts: Vec3[]) {
-    starts.forEach((pos, id) => this.walkers.push({
-      id, pos: { ...pos }, anchor: pos, trail: [pos], yaw: 0, speed: 0, near: false, state: 'idle',
-      pace: 1.1 + this.random() * 0.6, pause: id / 60, stalled: 0, path: [], pending: 0, waiting: 0,
-      health: TUNING.health, scale: 0.94 + (id * 7 % 13) / 100, rise: 0, faceUp: false, fade: 1,
-      hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, retire: false,
-    }));
+  private nextId: number;
+
+  /** `newStart` picks a random place on the connected sidewalks, for people who replace the dead */
+  constructor(private nav: NavProvider, private crossings: Crosswalk[], starts: Vec3[],
+    private newStart: (random: () => number) => Vec3 = (random) => starts[Math.floor(random() * starts.length)]) {
+    starts.forEach((pos, id) => this.walkers.push(makeWalker(id, pos, 1.1 + this.random() * 0.6, id / 60)));
+    this.nextId = starts.length;
   }
 
   /** Put someone somewhere, standing still for a while (tests and captures) */
@@ -195,6 +209,7 @@ export class PedestrianPopulation {
   private die(w: Walker): void {
     w.health = 0;
     w.state = 'dead';
+    w.diedAt = this.now;
     this.report('killed', w, 0);
   }
 
@@ -257,6 +272,51 @@ export class PedestrianPopulation {
       w.yaw = Math.atan2((head.x - hips.x) * sign, (head.z - hips.z) * sign);
       w.rise = 0;
       w.state = 'gettingUp';
+    }
+  }
+
+  /** Bodies go once nobody can see them, or fade if somebody always can. A new person takes each one's place. */
+  private clearBodies(dt: number, seen: (p: Vec3) => boolean): void {
+    for (const w of this.walkers) if (w.fading) w.fade = Math.max(0, w.fade - dt / TUNING.bodyFadeSec);
+    const check = this.tick % CHECK_TICKS === 0;
+    if (!check && !this.walkers.some((w) => w.fading && w.fade === 0)) return;
+    const bodies = this.walkers.filter((w) => w.state === 'dead').sort((a, b) => a.diedAt - b.diedAt);
+    // the ones already fading are on their way out
+    let extra = bodies.filter((w) => !w.fading).length - TUNING.maxBodies;
+    for (const w of bodies) {
+      const age = this.now - w.diedAt;
+      if (age >= TUNING.bodyMaxSec) w.fading = true;
+      if (w.fading) {
+        if (w.fade === 0) this.replace(w, seen);
+      } else if ((age >= TUNING.bodyMinSec || extra > 0) && !seen(w.pos) && this.replace(w, seen)) extra--;
+    }
+    // too many, all in plain sight: the oldest starts to fade
+    if (extra > 0 && !bodies.some((w) => w.fading)) bodies[0].fading = true;
+    for (const w of this.walkers) if (w.retire && !seen(w.pos)) this.replace(w, seen);
+  }
+
+  private replace(w: Walker, seen: (p: Vec3) => boolean): boolean {
+    for (let tries = 0; tries < 40; tries++) {
+      const pos = this.newStart(this.hitRandom);
+      if (seen(pos) || this.walkers.some((o) => distance(o.pos, pos) < 3)) continue;
+      this.walkers[this.walkers.indexOf(w)] = makeWalker(this.nextId++, pos, 1.1 + this.hitRandom() * 0.6, 0);
+      return true;
+    }
+    return false; // tried again at the next check
+  }
+
+  /** Over the cap, whoever has been tumbling longest settles where they lie. Never mid-air or on their feet. */
+  private limitAwake(world: RagdollWorld): void {
+    const awake = this.walkers.filter((w) => w.ragdoll && !w.ragdoll.asleep);
+    if (awake.length <= TUNING.maxAwake) return;
+    let extra = awake.length - TUNING.maxAwake;
+    for (const { ragdoll } of awake.sort((a, b) => b.ragdoll!.awakeFor - a.ragdoll!.awakeFor)) {
+      if (extra <= 0) return;
+      const hips = hipCentre(ragdoll!);
+      if (Math.max(hips.y, ragdoll!.points[0].y) > world.groundAt(hips.x, hips.z, hips.y).y + 0.35) continue;
+      ragdoll!.asleep = true;
+      for (const v of ragdoll!.vel) v.x = v.y = v.z = 0;
+      extra--;
     }
   }
 
@@ -349,12 +409,13 @@ export class PedestrianPopulation {
     }
   }
 
-  step(dt: number, observers: Vec3[], bodies: Vec3[], cars: TrafficBody[], world: RagdollWorld = this.bareWorld) {
+  step(dt: number, observers: Vec3[], bodies: Vec3[], cars: TrafficBody[], world: RagdollWorld = this.bareWorld,
+    seen: (p: Vec3) => boolean = (p) => observers.some((o) => distance(o, p) <= TUNING.sightRange)) {
     this.plan();
     this.tick++;
     this.now += dt;
     for (const w of this.walkers) {
-      const near = observers.some((p) => distance(p, w.pos) <= 150);
+      const near = observers.some((p) => distance(p, w.pos) <= TUNING.sightRange);
       if (near && !w.near) w.pending = 0;
       w.near = near;
       if (HIT_STATES.has(w.state)) {
@@ -373,6 +434,8 @@ export class PedestrianPopulation {
       }
       w.pending = 0;
     }
+    this.limitAwake(world);
+    this.clearBodies(dt, seen);
   }
 
   /** Open ground at pavement height, for callers that have no city around them */
@@ -471,11 +534,14 @@ export function createPopulation(data: Bake, crossings: Crosswalk[], count = 50)
   for (const [, n, region] of data.runs) sizes.set(region, (sizes.get(region) ?? 0) + n);
   const runs = data.runs.filter(([, , region, crossing]) => !crossing && sizes.get(region)! >= 1000);
   if (!runs.length) throw new Error('No connected sidewalks for pedestrians');
-  for (let tries = 0; starts.length < count && tries < count * 100; tries++) {
+  const pick = (random: () => number) => {
     const [id, length, , , , cm] = runs[Math.floor(random() * runs.length)];
-    const p = centre(data.width, id + Math.floor(random() * length), cm);
+    return centre(data.width, id + Math.floor(random() * length), cm);
+  };
+  for (let tries = 0; starts.length < count && tries < count * 100; tries++) {
+    const p = pick(random);
     if (starts.every((s) => distance(p, s) > 3)) starts.push(p);
   }
   if (starts.length !== count) throw new Error('Insufficient sidewalk space for pedestrian population');
-  return new PedestrianPopulation(nav, crossings, starts);
+  return new PedestrianPopulation(nav, crossings, starts, pick);
 }

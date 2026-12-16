@@ -92,6 +92,19 @@ function until(t: Town, watch: () => Vec3, done: () => boolean, maxSec: number, 
   return maxSec;
 }
 
+/** Twelve people standing on the pavement around `p`, a metre or more apart */
+function crowd(t: Town, p: Pedestrian): Pedestrian[] {
+  const spots: Vec3[] = [];
+  for (let d = 1; spots.length < 12 && d < 40; d++) for (let i = 0; i < 16 && spots.length < 12; i++) {
+    const spot = t.nav.nearestWalkable({ x: p.pos.x + d * Math.sin(i), y: p.pos.y, z: p.pos.z + d * Math.cos(i) }, 0.5);
+    if (spot && t.nav.crossingAt(spot.x, spot.z) === null && spots.every((q) => Math.hypot(q.x - spot.x, q.z - spot.z) > 1)) spots.push(spot);
+  }
+  expect(spots.length === 12, 'there should be pavement for twelve');
+  const people = t.pop.people.slice(0, 12);
+  people.forEach((q, i) => t.pop.place(q.id, spots[i], 5));
+  return people;
+}
+
 /** Someone out walking on a long trip */
 function walker(t: Town, skip = -1): Pedestrian {
   const first = t.pop.people[0];
@@ -322,6 +335,73 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       until(t, () => p.pos, () => p.state === 'dead', 15, 'they should drown');
       const deaths = t.pop.events.filter((e) => e.type === 'killed');
       expect(deaths.length === 1 && deaths[0].id === p.id && deaths[0].byPlayer, 'one death, credited to the player');
+    },
+  },
+  {
+    name: 'civilians: a body stays a minute, goes unseen, and a new person walks in from out of sight',
+    run: (h) => {
+      const t = town(h), p = walker(t), id = p.id, spot = { ...p.pos };
+      expect(t.pop.hit(id, hitOn(p, { damage: 999 })) === 'killed', 'the hit should kill');
+      let now = 0;
+      // after 10 s the player is round a corner: the body is hidden, the rest of the neighbourhood is not
+      const seen = (q: Vec3) => { const d = Math.hypot(q.x - spot.x, q.z - spot.z); return d < 200 && (now < 10 || d > 15); };
+      const there = () => t.pop.people.some((q) => q.id === id);
+      const before = new Set(t.pop.people.map((q) => q.id));
+      for (let tick = 0; tick < 62 * 60 && there(); tick++) {
+        now = tick / 60;
+        t.pop.step(DT, [spot], [], [], t.world, seen);
+        expect(t.pop.people.length === 50, 'there are always 50 people');
+      }
+      expect(!there() && now > 59.9, `the body should go between 60 and 62 s, not at ${now.toFixed(1)}`);
+      const fresh = t.pop.people.filter((q) => !before.has(q.id));
+      expect(fresh.length === 1 && fresh[0].health === 150 && fresh[0].state === 'idle', 'one new, healthy person should take their place');
+      expect(!seen(fresh[0].pos) && t.nav.isWalkable(fresh[0].pos.x, fresh[0].pos.z), 'on a sidewalk nobody can see');
+      const start = { ...fresh[0].pos };
+      until(t, () => start, () => Math.hypot(fresh[0].pos.x - start.x, fresh[0].pos.z - start.z) > 3, 30, 'the new person should set off');
+    },
+  },
+  {
+    name: 'civilians: a body in plain sight fades after three minutes',
+    run: (h) => {
+      const t = town(h), p = walker(t), id = p.id, spot = { ...p.pos };
+      t.pop.hit(id, hitOn(p, { damage: 999 }));
+      const seen = (q: Vec3) => Math.hypot(q.x - spot.x, q.z - spot.z) < 150;
+      const run = (sec: number) => { for (let i = 0; i < sec * 60; i++) t.pop.step(DT, [spot], [], [], t.world, seen); };
+      run(179);
+      expect(p.fade === 1 && t.pop.people.includes(p), 'still there, and solid, just before three minutes');
+      run(2);
+      expect(p.fade > 0.2 && p.fade < 0.8, `half gone at 181 s (fade ${p.fade.toFixed(2)})`);
+      run(2);
+      expect(!t.pop.people.some((q) => q.id === id) && t.pop.people.length === 50, 'replaced at 183 s');
+    },
+  },
+  {
+    name: 'civilians: a crowd of twelve respects the body and ragdoll caps',
+    run: (h) => {
+      const awake = (t: Town) => t.pop.people.filter((q) => q.ragdoll && !q.ragdoll.asleep).length;
+      const dead = town(h), p = walker(dead), spot = { ...p.pos };
+      for (const q of crowd(dead, p)) dead.pop.hit(q.id, hitOn(q, { damage: 999 }));
+      const run = (t: Town, sec: number, seen: (q: Vec3) => boolean) => {
+        for (let i = 0; i < sec * 60; i++) {
+          t.pop.step(DT, [spot], [], [], t.world, seen);
+          expect(i < 120 || awake(t) <= 8, `${awake(t)} ragdolls awake after ${(i / 60).toFixed(1)} s`);
+        }
+      };
+      const bodies = () => dead.pop.people.filter((q) => q.state === 'dead').length;
+      run(dead, 1, () => true);
+      expect(bodies() === 12, 'nobody vanishes in plain sight');
+      run(dead, 3, (q) => Math.hypot(q.x - spot.x, q.z - spot.z) < 150 && Math.hypot(q.x - spot.x, q.z - spot.z) > 60);
+      expect(bodies() === 8, `eight bodies at most once the rest can go unseen, not ${bodies()}`);
+      const hurt = town(h), who = walker(hurt);
+      Object.assign(spot, who.pos);
+      const people = crowd(hurt, who);
+      for (const q of people) expect(hurt.pop.hit(q.id, hitOn(q)) === 'down', 'all twelve should go down');
+      const recovered = new Set<number>();
+      for (let i = 0; i < 90 * 60 && recovered.size < 12; i++) {
+        hurt.pop.step(DT, [spot], [], [], hurt.world, () => true);
+        for (const q of people) if (q.state === 'walking') recovered.add(q.id);
+      }
+      expect(recovered.size === 12, `${recovered.size} of 12 were walking again within 90 s; the rest: ${people.filter((q) => !recovered.has(q.id)).map((q) => q.state).join()}`);
     },
   },
 ];
