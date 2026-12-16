@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GANGS, isPrinter } from '../../data/itemConfig';
 import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
-import { createAgentRig, createItemRig, createVehicleRig } from '../../render/entityMeshes';
+import { createAgentRig, createItemRig, createVehicleRig, reachWithArm } from '../../render/entityMeshes';
 import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
 import { createItem } from '../../sim/itemSystem';
 import { GameSimulation } from '../../sim/simulation';
@@ -44,39 +44,37 @@ function sim(): GameSimulation {
   return colorSource;
 }
 
-/** Support hand on each long gun: (y, z) in the gun's own space */
-const SUPPORT: Record<Exclude<GunKind, 'pistol'>, [number, number]> = { smg: [0.0, 0.17], bolt_rifle: [0.0, 0.27], shotgun: [0.01, 0.34], assault_rifle: [0.04, 0.27], machine_gun: [0.01, 0.34] };
+/** Each long gun: where its butt ends and where the support hand goes (y, z) in the gun's own space, and how far side on to stand */
+const STOCKED: Record<Exclude<GunKind, 'pistol'>, { butt: number; support: [number, number]; turn: number }> = {
+  smg: { butt: -0.355, support: [-0.01, 0.145], turn: -0.3 },
+  bolt_rifle: { butt: -0.43, support: [-0.02, 0.27], turn: -0.75 },
+  shotgun: { butt: -0.42, support: [0.0, 0.33], turn: -0.75 },
+  assault_rifle: { butt: -0.418, support: [0.015, 0.26], turn: -0.75 },
+  machine_gun: { butt: -0.435, support: [-0.02, 0.3], turn: -0.75 },
+};
 
-/** The player holding a gun, for judging its size and grip: the 9mm raised, long guns across the body in both hands */
+/** The player aiming a gun, for judging its size and grip: the 9mm in both hands, long guns from the shoulder */
 function holdGun(kind: GunKind, suppressed: boolean): THREE.Object3D {
-  const { root, body, rightArm, leftArm } = createAgentRig(0x334155, 0x94a3b8);
+  const { root, body, rightArm, leftArm, maskMesh } = createAgentRig(0x334155, 0x94a3b8);
   const { root: gun } = createGunModel(kind, suppressed);
-  const HAND = 0.67;
-  const down = new THREE.Vector3(0, -1, 0);
-  const aim = (arm: THREE.Object3D, dir: THREE.Vector3) => arm.quaternion.setFromUnitVectors(down, dir);
-  body.add(gun);
+  root.add(gun);
+  const reach = (arm: THREE.Group, x: number, y: number, z: number, pole: THREE.Vector3) => {
+    root.updateMatrixWorld(true);
+    reachWithArm(arm, body.worldToLocal(gun.localToWorld(new THREE.Vector3(x, y, z))), pole);
+  };
   if (kind === 'pistol') {
-    aim(rightArm, new THREE.Vector3(0.2, 0, 1).normalize());
-    aim(leftArm, new THREE.Vector3(-0.58, -0.08, 1).normalize());
-    gun.position.copy(rightArm.position).addScaledVector(new THREE.Vector3(0.2, 0.04, 1).normalize(), HAND + 0.03);
+    gun.position.set(-0.05, 1.46, 0.54);
+    reach(rightArm, 0, -0.04, -0.05, new THREE.Vector3(-0.5, -1, 0));
+    reach(leftArm, 0.05, -0.06, -0.03, new THREE.Vector3(0.5, -1, 0));
     return root;
   }
-  const rightDir = new THREE.Vector3(0.14, -0.62, 0.5).normalize();
-  const right = rightArm.position.clone().addScaledVector(rightDir, HAND);
-  const [y, z] = SUPPORT[kind];
-  // the left hand goes where the gun's fore-end is: search its reach for that distance from the right hand, furthest forward
-  let best = { cost: Infinity, dir: new THREE.Vector3(0, -1, 0) };
-  for (let yaw = -1.4; yaw <= 0.4; yaw += 0.02) for (let pitch = -1.4; pitch <= 0; pitch += 0.02) {
-    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-    const p = leftArm.position.clone().addScaledVector(dir, HAND);
-    const cost = Math.abs(p.distanceTo(right) - Math.hypot(y, z)) * 20 - p.z;
-    if (cost < best.cost) best = { cost, dir };
-  }
-  aim(rightArm, rightDir);
-  aim(leftArm, best.dir);
-  gun.position.copy(right);
-  gun.lookAt(leftArm.position.clone().addScaledVector(best.dir, HAND)); // the body stands at the origin, so local is world here
-  gun.rotateX(Math.atan2(y, z));
+  // side on, left shoulder forward, the butt in the right shoulder and the face still towards the target
+  const { butt, support, turn } = STOCKED[kind];
+  body.rotation.y = turn;
+  maskMesh.parent!.rotation.y = -turn;
+  gun.position.set(-0.18, 1.41, (turn < -0.5 ? -0.03 : 0.07) - butt);
+  reach(rightArm, 0, -0.035, -0.05, new THREE.Vector3(-1, -0.8, -0.2));
+  reach(leftArm, 0, ...support, new THREE.Vector3(0.1, -1, 0));
   void gunModelsSettled().then(() => {
     for (const leg of ['bipod_l', 'bipod_r']) gun.getObjectByName(leg)?.rotation.set(Math.PI / 2, 0, 0);
   });
