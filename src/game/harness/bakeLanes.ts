@@ -56,7 +56,7 @@ export function bakeLanes(roads: RoadDef[], crossings: Crosswalk[]): Lane[] {
             const min = ns ? strip.z0 : strip.x0, max = ns ? strip.z1 : strip.x1;
             const entry = sign === 1 ? min : max;
             if ((entry - a) * sign >= 0 && (b - entry) * sign >= 0)
-              stops.push({ crossing: j + 1, distance: Math.max(0, (entry - a) * sign - 2) });
+              stops.push({ crossing: j + 1, distance: Math.max(0, (entry - a) * sign - 3.5) });
           });
           stops.sort((u, v) => u.distance - v.distance);
           const adjacent = count === 1 ? undefined : lanes.length + (index ? -1 : 1);

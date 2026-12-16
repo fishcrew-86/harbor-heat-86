@@ -3562,7 +3562,8 @@ const scenarios: Scenario[] = [
         for (let i = 0; i < steps; i++) fleet.step(1/60, [], obstacles);
       };
       const blocked = blockers.filter((_, i) => exits[i].next === original.next);
-      car.s = original.length - 3;
+      car.s = original.length - 10;
+      advance(180, blocked);
       advance(120, blocked);
       const ticket = car.ticket;
       expect(car.path === original && car.speed === 0, 'wait out a momentary block');
@@ -3601,6 +3602,38 @@ const scenarios: Scenario[] = [
       expect(a.s <= 37 && b.s > 40, 'blocked exit must yield the shared junction');
       for (let i = 0; i < 900; i++) fleet.step(1/60, []);
       expect(a.trips > 0 && b.trips > 0, 'both cars should continue after the blockage clears');
+    },
+  },
+  {
+    name: 'traffic (#290): ten minutes of shared crossings with 25 drivers and 50 pedestrians',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(h.sim.city);
+      const population = createPopulation(data, crossings, 50);
+      const fleet = new TrafficFleet(data.lanes, crossings, 25);
+      const waits = fleet.cars.map(() => 0);
+      const observer = { x: 0, y: 0, z: -200 }; // synthetic fixture matching the review run
+      let stopped = 0, obstructed = 0;
+      for (let tick = 0; tick < 600*60; tick++) {
+        const speeds = fleet.cars.map(c => c.speed);
+        fleet.step(1/60, population.people.map(p => p.pos));
+        population.step(1/60, [observer], [], fleet.cars);
+        for (const car of fleet.cars) {
+          const { x, z } = car.pos;
+          expect(speeds[car.id] - car.speed <= 1, 'no sudden stop in one tick');
+          if (car.speed < 0.1) {
+            expect(++waits[car.id] < 30*60, 'no driver should wait for 30 seconds');
+            stopped++;
+            if (crossings.some(({ strip: r }) => x > r.x0-car.radius && x < r.x1+car.radius &&
+                z > r.z0-car.radius && z < r.z1+car.radius)) obstructed++;
+          } else waits[car.id] = 0;
+          for (const { pos } of population.people) {
+            const dx = pos.x-x, dz = pos.z-z;
+            expect(dx*dx + dz*dz > car.radius*car.radius, 'keep pedestrians outside car footprints');
+          }
+        }
+      }
+      expect(obstructed < stopped*0.01, 'less than 1% of stopped time overlaps a crossing');
     },
   },
   {
