@@ -53,10 +53,10 @@ function collectKept(values: unknown[], objects: Set<THREE.Object3D>, materials:
 }
 
 /** Look of a material: two materials with the same key render identically, so their meshes can share one. */
-function materialKey(m: THREE.Material): string | null {
+function materialKey(m: THREE.Material, bakeColor: boolean): string | null {
   if (!(m instanceof THREE.MeshStandardMaterial) && !(m instanceof THREE.MeshBasicMaterial)) return null;
   const parts: (string | number | boolean)[] = [
-    m.type, m.color.getHexString(), m.side, m.transparent, m.opacity, m.depthWrite, m.depthTest, m.toneMapped, m.fog,
+    m.type, bakeColor ? 'baked' : m.color.getHexString(), m.side, m.transparent, m.opacity, m.depthWrite, m.depthTest, m.toneMapped, m.fog,
     m.vertexColors, m.blending, m.alphaTest, m.map?.uuid ?? '-', m.visible,
     m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits,
     // the scene is batched at its daytime values: materials that only differ after dark must stay apart
@@ -95,12 +95,23 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
     for (let p: THREE.Object3D | null = mesh; p && p !== root; p = p.parent) if (!p.visible) return;
     // transparent surfaces need per-object depth sorting
     if (mesh.material.transparent) return;
-    const key = materialKey(mesh.material);
+    // A white material times the original linear RGB gives the same diffuse colour.
+    // Keep animated materials attached to their registered glow targets.
+    const m = mesh.material;
+    const tint = m instanceof THREE.MeshStandardMaterial && !m.vertexColors && !m.map &&
+      !m.emissiveMap && m.emissive.getHex() === 0 && !nightGlowSignature(m) ? m.color : null;
+    const key = materialKey(m, !!tint);
     if (key === null) return;
 
     let material = canonical.get(key);
     if (!material) {
       material = mesh.material;
+      if (tint && material instanceof THREE.MeshStandardMaterial) {
+        const white = material.clone();
+        white.color.set(0xffffff);
+        white.vertexColors = true;
+        material = white;
+      }
       canonical.set(key, material);
     }
     const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
@@ -108,6 +119,11 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
     // flat-shaded geometry carries no useful normals; keep the attribute set uniform for merging
     for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') geo.deleteAttribute(name);
     if (!geo.attributes.normal) geo.computeVertexNormals();
+    if (tint) {
+      const rgb = new Float32Array(geo.attributes.position.count * 3);
+      for (let i = 0; i < rgb.length; i += 3) tint.toArray(rgb, i);
+      geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    }
     if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((geo.attributes.position.count) * 2), 2));
     geo.morphAttributes = {};
     geo.clearGroups();
