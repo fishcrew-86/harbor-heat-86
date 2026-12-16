@@ -8,6 +8,13 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
+const MERGE = 14;
+
+function lateralRadius(body: TrafficBody, yaw: number) {
+  if (!body.vehicle) return body.radius;
+  const angle = body.vehicle.yaw - yaw;
+  return Math.abs(Math.sin(angle))*body.radius + Math.abs(Math.cos(angle))*body.vehicle.width/2;
+}
 
 function onStrip({ strip: r }: Crosswalk, people: readonly Vec3[]) {
   return people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0 && p.x <= r.x1 &&
@@ -44,6 +51,7 @@ interface Driver extends TrafficBody {
   yaw: number;
   blockedSeconds?: number;
   ticket: number;
+  change?: { lane: number; start: number; x: number; z: number; signal: number };
   trips: number;
   previous: { x: number; z: number; yaw: number };
   braking: boolean;
@@ -60,6 +68,14 @@ function pose(car: Driver) {
   if (i === 1) {
     Object.assign(car.pos, mix(a.p, b.p, fraction));
     car.yaw = Math.atan2(b.p.x-a.p.x, b.p.z-a.p.z);
+    if (car.change) {
+      const { start, x, z } = car.change;
+      const t = (car.s-start)/MERGE;
+      const offset = t*t*(3-2*t), slope = 6*t*(1-t)/MERGE;
+      car.pos.x += offset*x;
+      car.pos.z += offset*z;
+      car.yaw = Math.atan2(Math.sin(car.yaw)+slope*x, Math.cos(car.yaw)+slope*z);
+    }
   } else {
     // Evaluate the curve and its tangent between arc-length samples to avoid
     // stepping through 16 discrete headings during a turn.
@@ -110,6 +126,41 @@ export class TrafficFleet {
       !this.lanes[next].stops.some(s => s.distance < GAP + 3 && this.busy.has(s.crossing));
   }
 
+  private tryPass(car: Driver, obstacles: readonly TrafficBody[]) {
+    const lane = this.lanes[car.lane], next = lane.adjacent;
+    if (next === undefined || car.change || car.s < 10 || car.s + MERGE + 14 > car.path.length) return;
+    const target = this.lanes[next];
+    if (target.heading !== lane.heading || target.roadId !== lane.roadId) return;
+    const near = (s: Lane['stops'][number]) => s.distance >= car.s-10 && s.distance <= car.s+MERGE+4;
+    if (lane.stops.some(near) || target.stops.some(near)) return;
+    const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+    const x = target.start.x-lane.start.x, z = target.start.z-lane.start.z;
+    const side = x*fz-z*fx;
+    let parked = false;
+    for (const body of obstacles) {
+      if (Math.abs(body.pos.y) >= 2) continue;
+      const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
+      const ahead = dx*fx+dz*fz, lateral = dx*fz-dz*fx;
+      const clearance = lateralRadius(body, car.yaw)+1.3;
+      const rear = GAP + Math.max(0, body.vel.x*fx+body.vel.z*fz-car.speed)*3;
+      if (ahead < -rear || ahead > MERGE+12) continue;
+      if (Math.abs(lateral-side) < clearance) return;
+      if (Math.abs(lateral) >= clearance || ahead <= 0) continue;
+      if (!body.vehicle || Math.hypot(body.vel.x,body.vel.z) > 0.1 ||
+          ahead < MERGE+body.radius+car.radius+1) return;
+      parked = true;
+    }
+    if (!parked) return;
+    for (const other of this.cars) {
+      if (other === car) continue;
+      const gap = other.s-car.s;
+      if (other.lane === car.lane && gap > 0 && gap < MERGE+GAP) return;
+      if ((other.lane === next || other.change?.lane === next || other.change?.lane === car.lane) &&
+          gap > -GAP-Math.max(0, other.speed-car.speed)*3 && gap < MERGE+12) return;
+    }
+    car.change = { lane: next, start: car.s, x, z, signal: -Math.sign(side) };
+  }
+
   step(dt: number, people: readonly Vec3[], obstacles: readonly TrafficBody[] = []) {
     this.busy.clear();
     this.crossings.forEach(({ strip: r }, i) => {
@@ -148,6 +199,7 @@ export class TrafficFleet {
       if (!this.owners.has(key)) this.owners.set(key, car);
     }
     for (const car of this.cars) {
+      if (obstacles.length) this.tryPass(car, obstacles);
       const lane = this.lanes[car.lane], path = car.path;
       const remaining = path.length - car.s;
       let gap = Infinity;
@@ -170,7 +222,8 @@ export class TrafficFleet {
         gap = Math.min(gap, ahead);
       }
       for (const other of this.cars) {
-        if (other.lane === car.lane && other.s > car.s) gap = Math.min(gap, other.s-car.s-GAP);
+        if (other.s > car.s && (other.lane === car.lane || other.change?.lane === car.lane ||
+            other.lane === car.change?.lane)) gap = Math.min(gap, other.s-car.s-GAP);
         if (other.lane === path.next) gap = Math.min(gap, path.total-car.s+other.s-GAP);
       }
       const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
@@ -179,7 +232,7 @@ export class TrafficFleet {
         const previousGap = gap;
         const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
         const ahead = dx*fx + dz*fz;
-        if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < body.radius+1)
+        if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < lateralRadius(body, car.yaw)+1)
           gap = Math.min(gap, ahead-body.radius-car.radius-1);
         if (gap < previousGap) vehicleBlock = !!body.vehicle && Math.hypot(body.vel.x, body.vel.z) < 0.1;
       }
@@ -196,6 +249,11 @@ export class TrafficFleet {
       car.speed = Math.min(car.speed, Math.max(0, gap)/dt);
       car.s += car.speed * dt;
       car.travel += car.speed * dt;
+      if (car.change && car.s >= car.change.start + MERGE) {
+        car.lane = car.change.lane;
+        car.path = this.choose(car.lane);
+        car.change = undefined;
+      }
       if (car.s >= path.total) {
         car.s -= path.total;
         car.lane = path.next;
