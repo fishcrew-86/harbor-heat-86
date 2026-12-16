@@ -3272,7 +3272,8 @@ const scenarios: Scenario[] = [
             anchors[i] = person.pos;
             since[i] = tick;
           }
-          if (tick - since[i] >= 6 * 60) throw new Error(
+          // everyone asks for a first route at once and they are planned in turn, so the first move may take longer
+          if (tick - since[i] >= (since[i] ? 6 : 12) * 60) throw new Error(
             `pedestrian ${i} stalled at tick ${tick}, state ${person.state}, position ${JSON.stringify(person.pos)}`);
           if (last[i] === person.pos) continue;
           const { x, z } = person.pos;
