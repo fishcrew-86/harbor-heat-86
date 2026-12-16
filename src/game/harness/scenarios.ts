@@ -2278,6 +2278,29 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'render: static batching preserves linear diffuse colours across one draw',
+    run: () => {
+      const root = new THREE.Group();
+      const paints = [0x3175a2, 0xe73a58].map(color => new THREE.MeshStandardMaterial({ color }));
+      for (const [i, paint] of paints.entries()) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(), paint);
+        box.position.x = 2 + i * 2;
+        root.add(box);
+      }
+      batchStaticMeshes(root, []);
+      const batch = root.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      expect(root.children.length === 1 && batch.material.vertexColors && batch.material.color.getHex() === 0xffffff,
+        'different paints should share one white vertex-colour material');
+      const colors = batch.geometry.getAttribute('color');
+      expect(colors.count === 72, 'every box vertex needs a colour');
+      for (let i = 0; i < colors.count; i++) {
+        const source = paints[Math.floor(i / 36)];
+        const actual = new THREE.Color(colors.getX(i), colors.getY(i), colors.getZ(i));
+        expect(!source.vertexColors && actual.getHex() === source.color.getHex(), 'retain source paint without modifying its material');
+      }
+    },
+  },
+  {
     name: 'render: static batching never merges materials that only differ after dark',
     run: () => {
       // three materials identical by day: two glow to different strengths at night, one never glows
@@ -3690,6 +3713,23 @@ const scenarios: Scenario[] = [
       h.cheatTeleport(away.x, away.z, away.baseY);
       h.wait(RESPAWN_SEC + 1);
       expect(body.knockedUntil === 0 && h.sim.props.solid().includes(body.box), 'the lamp should stand back up once its time is up');
+    },
+  },
+  {
+    name: 'prop collision: a rotated car still clips a booth beyond half its length',
+    run: (h) => {
+      const field = h.sim.props;
+      const booth = field.bodies.find(b => b.asset === 'phone_booth')!;
+      field.bodies.splice(0, field.bodies.length, booth);
+      const { minX, minZ, maxZ, minY } = booth.box;
+      // At this angle the front right corner extends sqrt(5) metres along X.
+      const car = {
+        width: 2, length: 4, height: 1.5, mass: 1, yaw: Math.atan2(2, 1),
+        pos: { x: minX - 2.2, z: (minZ + maxZ) / 2, y: minY },
+        vel: { x: 1, y: 0, z: 0 },
+      };
+      field.blockVehicles([car]);
+      expect(Math.abs(car.pos.x - (minX - Math.sqrt(5))) < 1e-6, 'resolve the rotated corner exactly');
     },
   },
   {
