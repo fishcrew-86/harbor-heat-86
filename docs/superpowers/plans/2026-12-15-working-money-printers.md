@@ -28,7 +28,7 @@ loose) and the world item share that same object, so they can't disagree. Rules 
 - Walking or turning away while holding `[E]`: cancels, with no pickup or collect. (Task 2)
 - Holding `[E]` with full hands: the printer stays put with its cash. (Task 2)
 - Dropping a printer with `[G]` in the hideout instead of placing it: keeps its cash. (Task 3)
-- Moving to a new hideout: printers keep their cash and keep printing. (Task 3)
+- Moving to a new hideout: printers come along packed in the Placeable Inventory with their cash inside, ready to place again. (Task 3)
 
 ## Files
 

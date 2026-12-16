@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PRINTER_CATALOG } from '../data/itemConfig';
+import { glowsAtNight } from './atmosphere';
 import type { PrinterKind, PrinterState, PrinterStatus } from '../data/types';
 
 /** Overall width, height and depth in metres; the model's front faces +Z and its base sits at y = 0 */
@@ -20,9 +21,20 @@ export interface PrinterModel {
   sync: (printer: PrinterState | undefined, placed: boolean) => void;
 }
 
-/** The hideout's lamps hang behind most machines, so a faint glow of its own colour keeps the near side readable */
-const std = (color: number, roughness = 0.7, metalness = 0.05) =>
-  new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true, emissive: color, emissiveIntensity: 0.14 });
+const shared = new Map<string, THREE.MeshStandardMaterial>();
+/**
+ * Paint shared by every printer. The hideout's lamps hang behind most machines, so a faint glow of the paint's own
+ * colour keeps the near side readable; it rises a little after dark.
+ */
+function std(color: number, roughness = 0.7, metalness = 0.05): THREE.MeshStandardMaterial {
+  const key = `${color}|${roughness}|${metalness}`;
+  let mat = shared.get(key);
+  if (!mat) {
+    mat = glowsAtNight(new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true, emissive: color }), 'emissiveIntensity', 0.2, 0.34);
+    shared.set(key, mat);
+  }
+  return mat;
+}
 
 /** 1986 counterfeiting kit: a desktop press, a floor-standing copier and a two-tower offset press (ADR-019, #287). */
 export function createPrinterModel(kind: PrinterKind): PrinterModel {
@@ -98,11 +110,12 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
     feed = { axis: 'z', from: 0.08, to: 0.18 };
   } else if (kind === 'printer_medium') {
     box(dark, 0.86, 0.06, 0.62, 0, 0.03, -0.03); // plinth
-    box(cream, 0.9, 0.78, 0.62, 0, 0.45, -0.04); // cabinet
-    for (const y of [0.2, 0.36, 0.52]) {
-      box(beige, 0.8, 0.14, 0.02, 0, y, 0.28); // paper drawers
-      box(dark, 0.2, 0.022, 0.025, 0, y + 0.03, 0.292);
-    }
+    box(cream, 0.9, 0.78, 0.62, 0, 0.45, -0.04); // body
+    box(dark, 0.74, 0.58, 0.012, 0, 0.45, 0.274); // open press bay
+    for (const y of [0.22, 0.68]) roller(steel, 0.05, 0.7, 0, y, 0.282);
+    box(bill, 0.56, 0.4, 0.01, 0, 0.45, 0.318); // web of uncut bills running between the rollers
+    for (const x of [-0.14, 0, 0.14]) box(band, 0.012, 0.4, 0.004, x, 0.45, 0.325);
+    for (const y of [0.35, 0.45, 0.55]) box(band, 0.56, 0.01, 0.004, 0, y, 0.325);
     box(brown, 0.908, 0.06, 0.628, 0, 0.815, -0.04);
     box(beige, 0.9, 0.14, 0.4, 0, 0.91, -0.15); // scanner deck
     box(dark, 0.8, 0.05, 0.36, 0, 1.005, -0.15); // platen lid
@@ -110,7 +123,7 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
     const panel = box(dark, 0.26, 0.016, 0.1, -0.28, 0.99, 0.1);
     panel.rotation.x = 0.35;
     for (let i = 0; i < 6; i++) box(cream, 0.024, 0.02, 0.02, -0.36 + (i % 3) * 0.045, 1.002, 0.085 + Math.floor(i / 3) * 0.035);
-    box(lamp, 0.06, 0.05, 0.05, 0.38, 1.05, -0.02).castShadow = false;
+    box(lamp, 0.09, 0.07, 0.07, 0.38, 1.06, -0.02).castShadow = false;
     box(dark, 0.66, 0.02, 0.2, 0.08, 0.85, 0.19); // output shelf across the front
     box(dark, 0.66, 0.05, 0.014, 0.08, 0.872, 0.29);
     bundles = pile(4, 2, 4, 0.08, 0.862, 0.19, 0.145, 0.032, 0.075);

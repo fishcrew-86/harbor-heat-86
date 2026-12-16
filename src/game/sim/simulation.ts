@@ -2847,7 +2847,8 @@ export class GameSimulation {
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
 
-    if (this.printerInSight(local)) return '[E] Collect · [E] Hold to pick up';
+    const printer = this.printerInSight(local)?.printer;
+    if (printer) return printerCash(printer) > 0 ? '[E] Collect · [E] Hold to pick up' : '[E] Hold to pick up';
 
     const leftInVan = this.freightLeftInVan(local);
     if (leftInVan) return leftInVan;
