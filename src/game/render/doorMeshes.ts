@@ -1,0 +1,157 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { playGameSfx } from '../audio/sfxPlayer';
+import type { Vec3 } from '../data/types';
+import { SLIDE_PANEL_OFFSETS, slidePanels, type DoorDef, type DoorState } from '../sim/doors';
+import { eraGrade, glowsAtNight } from './atmosphere';
+
+/**
+ * Draws the working doors (#273) from the simulation's door states. Each door is a few merged meshes: its moving
+ * panels, the fixed frame (guide rails or a track, and a button box on either side of the wall) and the lamps.
+ * Door space: x along the opening, y up from the floor, z out of the building.
+ */
+const SLAT = 0.3;
+const INDICES_PER_BOX = 36;
+/** How far off a door can be heard */
+const EARSHOT = 45;
+
+function box(color: number, w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
+  const geo = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  const c = new THREE.Color(eraGrade(color));
+  // edges a few centimetres deep are drawn dark, not lit
+  const { normal } = geo.attributes;
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: normal.count }, (_, i) => {
+    const k = Math.abs(normal.getZ(i)) > 0.5 ? 1 : 0.05;
+    return [c.r * k, c.g * k, c.b * k];
+  }).flat(), 3));
+  return geo;
+}
+
+/** A box with only its front and back drawn, for trim standing a few centimetres proud: from a distance edges that
+ *  thin break up into dashes and glints. Keeps a box's index count, so draw ranges still count in boxes. */
+function trim(...args: Parameters<typeof box>): THREE.BufferGeometry {
+  const geo = box(...args);
+  for (let i = 0; i < 24; i++) geo.index!.setX(i, 0); // BoxGeometry lists its four side faces first
+  return geo;
+}
+
+/** The curtain of a roll-up door, slats ordered bottom to top so the ones already on the drum can be left undrawn */
+function curtain(def: DoorDef): THREE.BufferGeometry {
+  const w = def.width + 0.1;
+  const n = Math.ceil(def.height / SLAT);
+  return mergeGeometries([
+    box(0x24282b, w, 0.12, 0.16, 0, 0.06, 0), // the rubber-edged bottom bar and its two handles
+    box(0xd9b23c, 0.5, 0.06, 0.22, 0, 0.16, 0),
+    ...Array.from({ length: n }, (_, i) => [
+      // two painted slats in the unit's colour, and a dark rib along every joint (slats touch, so no light shows through)
+      box(i === 3 || i === 4 ? def.accent : i % 2 ? 0xd9d8cf : 0xcccbc2, w, SLAT, 0.07, 0, 0.12 + (i + 0.5) * SLAT, 0),
+      trim(0x6d7474, w, 0.05, 0.1, 0, 0.12 + (i + 1) * SLAT, 0),
+    ]).flat(),
+  ]);
+}
+
+/** One corrugated steel hangar panel, with a braced frame and a strip of small windows */
+function hangarPanel(def: DoorDef): THREE.BufferGeometry {
+  const w = def.width / 4;
+  const h = def.height;
+  const ribs = Math.round(w / 0.4);
+  return mergeGeometries([
+    box(0x9aa1a4, w, h - 0.1, 0.08, 0, h / 2 + 0.05, 0),
+    ...Array.from({ length: ribs }, (_, i) => trim(0x838b8f, 0.12, h - 0.5, 0.14, (i + 0.5) * (w / ribs) - w / 2, h / 2 + 0.05, 0)),
+    ...[0.2, h * 0.5, h - 0.12].map((y) => trim(0x5b6468, w, 0.22, 0.16, 0, y, 0)),
+    ...[-1, 1].map((s) => box(0x5b6468, 0.14, h - 0.1, 0.16, s * (w / 2 - 0.07), h / 2 + 0.05, 0)),
+    trim(def.accent, w - 0.28, 0.4, 0.155, 0, h * 0.5 + 0.35, 0),
+    ...[-1, 0, 1].map((s) => trim(0x2c3a42, w * 0.24, 0.6, 0.165, s * w * 0.3, h * 0.78, 0)),
+  ]);
+}
+
+/** The outside of the panel's windows: dark by day, lit from inside at night */
+function hangarWindows(def: DoorDef): THREE.BufferGeometry {
+  const w = def.width / 4;
+  return mergeGeometries([-1, 0, 1].map((s) => new THREE.PlaneGeometry(w * 0.24, 0.6).translate(s * w * 0.3, def.height * 0.78, 0.1)));
+}
+
+function frame(def: DoorDef): THREE.BufferGeometry {
+  const half = def.width / 2;
+  const t = def.wallThickness;
+  const parts: THREE.BufferGeometry[] = [];
+  if (def.kind === 'rollup') {
+    for (const s of [-1, 1]) for (const z of [-0.11, 0.11]) parts.push(box(0x3a4145, 0.14, def.height, 0.07, s * (half - 0.05), def.height / 2, z));
+    parts.push(box(0x24282b, def.width, 0.03, 0.4, 0, 0.1, 0)); // the sill it shuts onto
+  } else {
+    const reach = half * 3;
+    parts.push(box(0x3a3f44, reach, 0.55, 0.5, 0, def.height + 0.07, 0.24)); // top track, over the panels' heads, and floor guide
+    parts.push(box(0x3a3f44, reach, 0.03, 0.4, 0, 0.05, 0.23));
+  }
+  for (const [z, side] of buttonSpots(def, t)) {
+    if (def.kind === 'slide' && side > 0) parts.push(box(0x3a3f44, 0.12, 1.3, 0.12, half + 0.55, 0.65, z - 0.02)); // its post
+    parts.push(box(0xd9b23c, 0.3, 0.42, 0.1, half + 0.55, 1.35, z), box(0x1f2124, 0.12, 0.12, 0.06, half + 0.55, 1.26, z + side * 0.06));
+  }
+  return mergeGeometries(parts);
+}
+
+/** Beside the opening, inside and out: [z in door space, which way it faces]. A hangar's panels slide over the wall,
+ *  so its outside button stands on a post in front of them. */
+function buttonSpots(def: DoorDef, t: number): [number, number][] {
+  return def.kind === 'rollup' ? [[t / 2 + 0.05, 1], [-t / 2 - 0.05, -1]] : [[SLIDE_PANEL_OFFSETS[1] + 0.7, 1], [-t - 0.05, -1]];
+}
+
+export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Group; update: (doors: readonly DoorState[], ear: Vec3) => void } {
+  const root = new THREE.Group();
+  const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
+  const lamp = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1 });
+  const shut = lamp(0xd8432f);
+  const opened = lamp(0x4fc06a);
+  const glass = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0x2c3a42), emissive: 0xffd9a0, roughness: 0.3 }), 'emissiveIntensity', 0, 0.9);
+
+  const rigs = doors.map(({ def }) => {
+    const g = new THREE.Group();
+    g.position.set(def.x, def.baseY, def.z);
+    g.rotation.y = Math.atan2(def.nx, def.nz);
+    const mesh = (geo: THREE.BufferGeometry, m: THREE.Material) => {
+      const out = new THREE.Mesh(geo, m);
+      out.castShadow = out.receiveShadow = true;
+      g.add(out);
+      return out;
+    };
+    mesh(frame(def), steel);
+    const light = mesh(mergeGeometries(buttonSpots(def, def.wallThickness).map(([z, side]) =>
+      new THREE.BoxGeometry(0.1, 0.1, 0.06).translate(def.width / 2 + 0.55, 1.46, z + side * 0.06))), shut);
+    light.castShadow = false;
+    const panelGeo = def.kind === 'slide' ? hangarPanel(def) : curtain(def);
+    const panels = Array.from({ length: def.kind === 'slide' ? 4 : 1 }, () => mesh(panelGeo, steel));
+    if (def.kind === 'slide') {
+      const windows = hangarWindows(def);
+      for (const panel of panels) panel.add(new THREE.Mesh(windows, glass));
+      panels[1].scale.x = panels[3].scale.x = 1.08; // the back pair reach behind the front pair, so no light shows between
+    }
+    root.add(g);
+    return { light, panels, drawn: -1, moving: 0 };
+  });
+
+  const update = (states: readonly DoorState[], ear: Vec3) => {
+    states.forEach(({ def, open, moving }, i) => {
+      const rig = rigs[i];
+      if (moving !== rig.moving && moving !== 0) {
+        const near = 1 - Math.hypot(ear.x - def.x, ear.y - def.baseY, ear.z - def.z) / EARSHOT;
+        if (near > 0) playGameSfx(def.kind === 'slide' ? 'hangar_door_slide' : moving > 0 ? 'garage_door_open' : 'garage_door_close', near * near);
+      }
+      rig.moving = moving;
+      if (open === rig.drawn) return;
+      rig.drawn = open;
+      rig.light.material = open > 0 ? opened : shut;
+      if (def.kind === 'slide') {
+        slidePanels(def, open).forEach((p, k) => rig.panels[k].position.set(p.along, 0, p.out));
+        return;
+      }
+      const lift = open * def.height;
+      const [panel] = rig.panels;
+      panel.position.y = lift;
+      panel.visible = open < 1;
+      // slats above the opening are on the drum inside the lintel
+      panel.geometry.setDrawRange(0, INDICES_PER_BOX * (2 + 2 * Math.ceil((def.height - lift) / SLAT)));
+    });
+  };
+  update(doors, { x: Infinity, y: 0, z: 0 });
+  return { root, update };
+}
