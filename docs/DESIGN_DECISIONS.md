@@ -321,6 +321,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Keeping existing 34×22 m Big Score footprints and only growing upward (rejected: Casino and Art Gallery need genuine grand-hall / warehouse floorplans).
   - Locking OTIS elevators at any Heat > 0 or never locking them down (rejected: Heat 0–2 free use + Heat 3+ safety lockdown balances everyday convenience with high-heat escape tension).
 
+
 ---
 
 ## ADR-025: Hideout Essentials & a Town Clock That Sleeping Never Moves
