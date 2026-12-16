@@ -17,6 +17,11 @@ function lateralRadius(body: TrafficBody, yaw: number) {
   return Math.abs(Math.sin(angle))*body.radius + Math.abs(Math.cos(angle))*body.vehicle.width/2;
 }
 
+function onStrip({ strip: r }: Crosswalk, people: readonly Vec3[]) {
+  return people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0 && p.x <= r.x1 &&
+    p.z >= r.z0 && p.z <= r.z1);
+}
+
 // A junction crossing starts 2.5 m before the lane end, with 3.5 m of clearance.
 function junctionLine(lane: Lane, length: number) {
   return lane.stops.find(s => length - s.distance <= 6)?.distance ?? length - 3;
@@ -236,16 +241,18 @@ export class TrafficFleet {
       if (!owns) gap = junctionLine(lane, path.length) - car.s;
       const exit = this.lanes[path.next].stops.find(s => s.distance === 0);
       car.reserved = owns && exit ? this.crossings[exit.crossing - 1] : undefined;
+      // A walker can enter after the driver commits. The baked exit stop is
+      // clamped to zero, so leave room for the nose before the lane mouth.
+      // A walker waiting at the kerb must not deadlock with our reservation.
+      if (exit && car.reserved && this.busy.has(exit.crossing) && onStrip(car.reserved, people))
+        gap = Math.min(gap, path.total-car.s-3);
       for (const stop of lane.stops) {
         const ahead = stop.distance - car.s;
         if (ahead < -3.5 || !this.busy.has(stop.crossing)) continue;
         // A walker at the kerb can arrive too late for normal braking. The
         // swept footprint keeps them waiting, but never ignore someone on the strip.
-        if (ahead < car.speed * car.speed / (2 * BRAKE)) {
-          const { strip: r } = this.crossings[stop.crossing - 1];
-          if (!people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0 && p.x <= r.x1 &&
-              p.z >= r.z0 && p.z <= r.z1)) continue;
-        }
+        if (ahead < car.speed * car.speed / (2 * BRAKE) &&
+            !onStrip(this.crossings[stop.crossing - 1], people)) continue;
         gap = Math.min(gap, ahead);
       }
       for (const other of this.cars) {
