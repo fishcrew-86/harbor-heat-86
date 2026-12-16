@@ -8,6 +8,7 @@ import { easeObjectFade, OCCLUDER_ALPHA } from './render/occlusionFade';
 import {
   addOccludedSilhouette,
   createAgentRig,
+  poseAtHelm,
   createItemRig,
   createRemotePeerRig,
   createVehicleRig,
@@ -18,7 +19,9 @@ import {
   type ItemRig,
   type VehicleRig,
 } from './render/entityMeshes';
+import { VEHICLE_ARCHETYPES } from './data/vehicleConfig';
 import { GameHUD } from './render/hud';
+import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
@@ -179,6 +182,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onPayDebt: () => sim.payDebt(),
       onTakeStash: () => sim.hideoutTakeStash(),
       onTakeHidden: () => sim.hideoutTakeHidden(),
+      onStowHeldItem: () => sim.hideoutStowHeldItem(),
+      onPlaceFromInventory: (invId) => sim.hideoutStartPlacementFromInventory(invId),
       onEndDay: () => sim.hideoutEndDayAndPayRent(),
     },
     showDebug
@@ -189,6 +194,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
+  const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
   bindAudioUnlock();
 
@@ -203,6 +209,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const drivingKeys = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
   let mouseLookX = 0;
   let mouseLookY = 0;
+  /** a plane's virtual control stick, driven by the mouse (#255) */
+  let flightStick = 0;
   let fireRequested = false;
   /** Right mouse held: aim on foot (only while the mouse is captured; otherwise right-drag looks around) */
   let aimHeld = false;
@@ -285,7 +293,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (code === 'KeyV') hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyU') hud.toggleHideout();
+      if (code === 'KeyB') sim.hideoutTogglePlacementMode();
       if (code === 'Escape') {
+        sim.hideoutCancelPlacement();
         hud.togglePhone(false);
         hud.toggleHideout(false);
       }
@@ -354,11 +364,23 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const modalBlocks = hud.phoneOpen || hud.hideoutOpen || gps.open;
     const drivingWithMap = gps.open && sim.getLocalVehicle() !== null;
     if (!modalBlocks || drivingWithMap) {
-      if (keys.has('KeyW') || keys.has('ArrowUp')) inp.throttle += 1;
-      if (keys.has('KeyS') || keys.has('ArrowDown')) inp.throttle -= 1;
+      // in a plane (#255) the up/down arrows and the mouse pitch the nose; W/S stay on the throttle
+      const lv = sim.getLocalVehicle();
+      const flying = Boolean(lv && VEHICLE_ARCHETYPES[lv.archetype].air);
+      if (keys.has('KeyW') || (!flying && keys.has('ArrowUp'))) inp.throttle += 1;
+      if (keys.has('KeyS') || (!flying && keys.has('ArrowDown'))) inp.throttle -= 1;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) inp.steer -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) inp.steer += 1;
       inp.handbrake = keys.has('Space');
+      if (flying) {
+        // the mouse is a stick that springs back to centre
+        flightStick = Math.max(-1, Math.min(1, flightStick - mouseLookY * 0.012));
+        flightStick *= Math.exp(-2.5 / 60);
+        const keysPitch = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
+        inp.flightPitch = keysPitch !== 0 ? keysPitch : flightStick;
+      } else {
+        flightStick = 0;
+      }
     }
     if (!modalBlocks) {
       inp.strafe = inp.steer;
@@ -451,6 +473,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, held !== null && bulkIds.has(held), gunFx.gunPose(a, snap, sim.elapsedSec));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
+      // an open boat has no cabin: its driver stands at the helm (#233)
+      const boat = a.vehicleId ? snap.vehicles.find((v) => v.id === a.vehicleId) : undefined;
+      const boatRig = boat && VEHICLE_ARCHETYPES[boat.archetype].water ? vehicleRigs.get(boat.id) : undefined;
+      if (boatRig && boat && a.alive && !(a.isLocal && cameraRig.hidesLocalBody)) poseAtHelm(rig, boatRig, a, boat.steerAngle);
     }
 
     // Sync physical items
@@ -524,6 +550,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     cityScene.updateRacks(snap.career.racks);
     cityScene.updateBillboards(sim.elapsedSec);
     cityScene.updateProps(sim.props.bodies);
+    placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
 
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);

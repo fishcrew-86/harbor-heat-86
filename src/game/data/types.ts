@@ -7,7 +7,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -17,7 +17,9 @@ export type ItemKind =
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
-  | 'sidearm';
+  | 'sidearm'
+  | 'power_cooler'
+  | 'smuggle_crate';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill';
 
@@ -34,7 +36,7 @@ export interface InteriorDef {
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat';
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -336,6 +338,12 @@ export interface VehicleArchetypeSpec {
   canHoldBulk: boolean;
   canEquipRamBumper: boolean;
   costClean: number;
+  /** A boat (#233): it floats on the sea and the canal, and can't drive onto land */
+  water?: boolean;
+  /** A plane (#255): it taxis on the ground and flies */
+  air?: boolean;
+  /** A plane's wingspan, for its model; `width` stays the fuselage, which is what people bump into and shoot */
+  span?: number;
 }
 
 export interface ItemEntity {
@@ -347,6 +355,8 @@ export interface ItemEntity {
   /** If stowed in a vehicle trunk */
   inVehicleTrunkId: string | null;
   holderId: string | null;
+  /** When physically placed inside an owned hideout, links back to CareerEconomyState.placedHideoutItems (#217) */
+  placedHideoutItemId?: string;
   /** For sidearm: remaining magazine rounds */
   ammo?: number;
   /** For garbage bag: collected litter pieces (0..5) */
@@ -404,6 +414,8 @@ export interface VehicleState {
   lastSafePos: Vec3;
   lastSafeYaw: number;
   impactFlash: number;
+  /** A plane's engine power setting, 0..1, which the throttle keys raise and lower (#255) */
+  power?: number;
 }
 
 export interface AgentState {
@@ -471,6 +483,15 @@ export interface ActiveRaidState {
   stakeClean?: number;
 }
 
+/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
+export interface SmuggleRunState {
+  dropSiteId: string;
+  dropName: string;
+  crates: number;
+  delivered: number;
+  payPerCrate: number;
+}
+
 export interface FreightJobState {
   id: string;
   kind: 'pallet' | 'taxi';
@@ -479,6 +500,44 @@ export interface FreightJobState {
   dropoffNodeId: string;
   payoutClean: number;
   pickedUp: boolean;
+}
+
+export interface PlacedHideoutItem {
+  id: string;
+  hideoutId: string;
+  kind: ItemKind;
+  value: number;
+  /** World-space position inside the hideout */
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
+export interface PlaceableInventoryItem {
+  id: string;
+  kind: ItemKind;
+  value: number;
+}
+
+/** Live ghost preview state while the player is in Hideout Placement Mode (#220, ADR-022). */
+export interface PlacementPreviewState {
+  active: boolean;
+  source: 'inventory' | 'hand';
+  sourceId: string;
+  kind: ItemKind;
+  label: string;
+  hideoutId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  valid: boolean;
+  snappedSlotLabel: string | null;
+  snapEnabled: boolean;
+  /** Non-null when placing a Power Cooler (shows 3 m radius range ring) */
+  rangeRadiusM: number | null;
 }
 
 export interface CareerEconomyState {
@@ -501,6 +560,14 @@ export interface CareerEconomyState {
   loanSharkDebt: number;
   dailyRent: number;
   realEstateTier: 1 | 2 | 3; // 1=Outskirts Garage, 2=Waterfront Depot, 3=Hillside Estate
+  /** IDs of `role: 'hideout'` buildings owned by this crew (#217) */
+  ownedHideoutIds: string[];
+  /** Currently active hideout building ID (#217) */
+  activeHideoutId: string | null;
+  /** Physical items placed inside owned hideouts, persisted across saves (#217) */
+  placedHideoutItems: PlacedHideoutItem[];
+  /** Owned items stored in the Hideout Placeable Inventory (not yet placed, #220, ADR-022) */
+  placeableInventory: PlaceableInventoryItem[];
   ownedFrontIds: string[];
   racks: HideoutRackState[];
   powerCapacity: number;
@@ -513,8 +580,8 @@ export interface CareerEconomyState {
   exposure: number;
   /** An unmasked crime raised Exposure today, so it doesn't drop at the next day rollover (#45) */
   exposureRaisedToday: boolean;
-  /** Illicit items in the hideout's Hidden Storage (#45); saved, since world items aren't */
-  hiddenItems: { kind: ItemKind; value: number }[];
+  /** Illicit items in the hideout's Hidden Storage (#45, #217); saved, since world items aren't */
+  hiddenItems: { kind: ItemKind; value: number; hideoutId?: string }[];
   /** A tipped-off Hideout Raid lands when the day clock reaches this (#45); null when none is coming */
   hideoutRaidAtSec: number | null;
   heatClearTimer: number;
@@ -522,6 +589,10 @@ export interface CareerEconomyState {
   blockedBridgeIds: string[];
   activeRaid: ActiveRaidState | null;
   activeFreightJob: FreightJobState | null;
+  /** the smuggling run in progress, if any (#256) */
+  activeSmuggleRun?: SmuggleRunState | null;
+  /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
+  smuggleRunIdx?: number;
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
@@ -563,6 +634,8 @@ export interface PlayerInput {
   recover: boolean;
   lockCar: boolean;
   selectSlot: number | null;
+  /** A plane's pitch (#255): +1 pulls the nose up, -1 pushes it down (mouse up/down, or R/F) */
+  flightPitch?: number;
 }
 
 /** One pistol shot (or dry-fire click) for the renderer to play back: tracer, muzzle flash, impact, sound. */

@@ -4,12 +4,14 @@ import { dressArtGallery } from './galleryInterior';
 import { dressCasino } from './casinoInterior';
 import { dressArmoredDepot } from './depotInterior';
 import { dressEvidenceLockup } from './lockupInterior';
+import { dressHideoutInterior } from './hideoutInterior';
 import { dressPoliceStation } from './policeStationInterior';
 import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
+import { dressLaundromat } from './laundromatInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
-import { streetLayout } from '../data/streetLayout';
+import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
@@ -295,7 +297,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   // a hangar is lit by its own white striplights, not tinted by its trim colour (#234)
   const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
-  group.add(interiorLight);
+  if (intr.dressing !== 'laundromat') group.add(interiorLight); // its ceiling hangs at this height, lit by its own tubes
 
   // Role-specific interior landmarks
   if (intr.role === 'quick_stop') {
@@ -477,6 +479,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     dressCityHall(group);
   } else if (intr.dressing === 'prison') {
     dressPrison(group);
+  } else if (intr.dressing === 'laundromat') {
+    dressLaundromat(group);
   } else if (intr.role === 'bank_vault') {
     const vaultDoor = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 0.6), flatMat(0x475569, 0.35, 0.75));
     vaultDoor.position.set(0, 1.7, -hd + 2.2);
@@ -499,15 +503,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
       group.add(washer);
     }
   } else if (intr.role === 'hideout') {
-    // Stash Vault & Terminal inside Hideout Garage Bay 1
-    const desk = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.1, 1.4), flatMat(0x334155, 0.6, 0.3));
-    desk.position.set(0, 0.55, hd - 2.6);
-    const monitor = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 0.75, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.75 })
-    );
-    monitor.position.set(0, 1.45, hd - 2.6);
-    group.add(desk, monitor);
+    dressHideoutInterior(group, b);
   }
 
   return group;
@@ -1007,6 +1003,10 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.88, metalness: 0.02 });
   const lineMat = overlay(flatMat(0xd9be6c, 0.7, 0.05), 1);
   const dirtMat = flatMat(0x8e785c, 0.94);
+  const crossings = pedestrianCrossings(city);
+  const touchesPaint = (x: number, z: number, halfX: number, halfZ: number) =>
+    crossings.some(({ strip: s }) => x + halfX >= s.x0 && x - halfX <= s.x1 &&
+      z + halfZ >= s.z0 && z - halfZ <= s.z1);
   for (const road of city.roads) {
     if (road.surface === 'dirt' && city.terrain) {
       root.add(createDrapedRoad(road, city.terrain, dirtMat));
@@ -1024,6 +1024,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (road.orientation === 'ns') {
       for (let z = road.z - road.depth * 0.47; z < road.z + road.depth * 0.47; z += 11) {
         if (Math.abs(z + 132) < 10 || Math.abs(z + 44) < 11 || Math.abs(z - 48) < 10 || Math.abs(z - 124) < 10) continue;
+        if (touchesPaint(road.x, z, 0.25, 2.5)) continue;
         const dash = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.012, 4.4), lineMat);
         dash.position.set(road.x, 0.032, z);
         root.add(dash);
@@ -1031,11 +1032,39 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     } else {
       for (let x = road.x - road.width * 0.48; x < road.x + road.width * 0.48; x += 11) {
         if (Math.abs(x) < 11 || Math.abs(Math.abs(x) - 120) < 10) continue;
+        if (touchesPaint(x, road.z, 2.5, 0.25)) continue;
         const dash = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.012, 0.26), lineMat);
         dash.position.set(x, 0.032, road.z);
         root.add(dash);
       }
     }
+  }
+
+  // One mesh for all the warm-white bars. Fit a whole number of repeats
+  // between the two kerbs so even narrow streets get symmetric margins.
+  const paint: number[] = [];
+  for (const { strip: s, from, to } of crossings) {
+    const acrossX = from.x !== to.x;
+    const span = acrossX ? s.x1 - s.x0 : s.z1 - s.z0;
+    const repeats = Math.max(1, Math.round((span - 0.8) / 1.15));
+    const pitch = (span - 0.8) / repeats;
+    for (let i = 0; i < repeats; i++) {
+      const t = 0.4 + (i + 0.5) * pitch;
+      const x = acrossX ? s.x0 + t : (s.x0 + s.x1) / 2;
+      const z = acrossX ? (s.z0 + s.z1) / 2 : s.z0 + t;
+      const w = acrossX ? pitch * 0.26 : (s.x1 - s.x0) / 2 - 0.08;
+      const d = acrossX ? (s.z1 - s.z0) / 2 - 0.08 : pitch * 0.26;
+      const y = 0.032;
+      paint.push(x-w,y,z-d, x-w,y,z+d, x+w,y,z+d, x-w,y,z-d, x+w,y,z+d, x+w,y,z-d);
+    }
+  }
+  if (paint.length) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(paint, 3));
+    geometry.computeVertexNormals();
+    const markings = new THREE.Mesh(geometry, overlay(flatMat(0xeae4cb, 0.95), 1));
+    markings.receiveShadow = true;
+    root.add(markings);
   }
 
   // Parking Garage Concrete Pad + Single-Polygon Yellow Guidance Arrows + Entrance Header
@@ -1361,6 +1390,22 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   };
 
+  // Ground-level destination pad at the pinned waypoint (#67, ADR-011: painted flat pad, no vertical light beam)
+  const waypointPad = new THREE.Group();
+  const padOuter = new THREE.Mesh(
+    new THREE.RingGeometry(2.1, 2.55, 48),
+    overlay(new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false }), 2)
+  );
+  padOuter.rotation.x = -Math.PI / 2;
+  const padInner = new THREE.Mesh(
+    new THREE.RingGeometry(1.15, 1.42, 36),
+    overlay(new THREE.MeshBasicMaterial({ color: 0xff8a3d, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false }), 2)
+  );
+  padInner.rotation.x = -Math.PI / 2;
+  waypointPad.add(padOuter, padInner);
+  waypointPad.visible = false;
+  root.add(waypointPad);
+
   // A ring at the pinned destination, one you are standing on, or one a vehicle is parked over steps aside:
   // a ring half-hidden under a car body reads as a rendering glitch, not a marker.
   const updateNodeRings = (
@@ -1373,6 +1418,15 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
         (!wp || Math.hypot(ring.position.x - wp.x, ring.position.z - wp.z) > 1.5) &&
         Math.hypot(ring.position.x - from.x, ring.position.z - from.z) > 4.5 &&
         !vehicles.some((v) => Math.hypot(ring.position.x - v.pos.x, ring.position.z - v.pos.z) < 7);
+
+    if (wp) {
+      const playerDist = Math.hypot(wp.x - from.x, wp.z - from.z);
+      const carOnTop = vehicles.some((v) => Math.hypot(wp.x - v.pos.x, wp.z - v.pos.z) < 4.5);
+      waypointPad.visible = playerDist > 3.0 && !carOnTop;
+      waypointPad.position.set(wp.x, 0.05, wp.z);
+    } else {
+      waypointPad.visible = false;
+    }
   };
 
   const dressing = buildStreetDressing(city);
