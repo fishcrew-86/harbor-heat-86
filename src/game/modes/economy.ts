@@ -1,4 +1,5 @@
-import { ITEM_TEMPLATES, RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { resetPrinterDay, tickPrinters } from './printers';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
 import { getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
@@ -29,11 +30,10 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     activeHideoutId: null,
     placedHideoutItems: [],
     placeableInventory: [],
+    loosePrinters: [],
     ownedFrontIds: [],
-    racks: [],
     powerCapacity: REAL_ESTATE_TIERS[1].powerCap,
     powerUsed: 0,
-    brownoutTimer: 0,
     aiFleetCount: 0,
     aiFleetSmuggling: false,
     heat: 0,
@@ -300,8 +300,6 @@ export function updateBridgeRoadblocks(state: CareerEconomyState, city: CityConf
   state.blockedBridgeIds = exitBridges.filter((_, idx) => idx !== openIdx).map((b) => b.id);
 }
 
-let nextRackSeq = 1;
-
 export function tickCareerEconomy(
   state: CareerEconomyState,
   city: CityConfig,
@@ -322,26 +320,7 @@ export function tickCareerEconomy(
     }
   }
 
-  // Power Overload keeps racks in brownout until player installs a Power Cooler!
-  const overloaded = state.powerUsed > state.powerCapacity;
-  if (overloaded) {
-    state.brownoutTimer = Math.max(state.brownoutTimer, 1);
-  } else if (state.brownoutTimer > 0) {
-    state.brownoutTimer = Math.max(0, state.brownoutTimer - dt);
-  }
-
-  // Modular Hideout Racks production follows the day clock: paused in the Outskirts, while overloaded or in brownout
-  if (!inOutskirts && !overloaded && state.brownoutTimer <= 0) {
-    for (const rack of state.racks) {
-      if (rack.kind === 'power_cooler') continue;
-      const cycle = rack.kind === 'money_printer' ? RACK_CATALOG.money_printer.cycleSec : RACK_CATALOG.cyber_bench.cycleSec;
-      rack.progress += dt / cycle;
-      if (rack.progress >= 1) {
-        rack.progress -= 1;
-        rack.outputReady = Math.min(5, rack.outputReady + 1);
-      }
-    }
-  }
+  tickPrinters(state, dt, pushEvent);
 
   // Autonomous Motor Town AI Fleet passive Clean Cash income every 24s
   if (state.aiFleetCount > 0) {
@@ -429,6 +408,7 @@ export function advanceWorkDay(
   pushEvent: (text: string, tone?: 'info' | 'gold' | 'alert' | 'success') => void,
   roll: () => number = Math.random
 ): void {
+  resetPrinterDay(state);
   // each front's daily laundering cap starts over
   state.launderedTodayByFront = {};
 
@@ -519,43 +499,6 @@ export function buyUtilityTool(
   return { ok: true, msg: `Purchased ${UTILITY_TOOL_SHOP[tool].label}!` };
 }
 
-export function buyHideoutRack(
-  state: CareerEconomyState,
-  kind: 'money_printer' | 'cyber_bench' | 'power_cooler'
-): { ok: boolean; msg: string } {
-  const tier = REAL_ESTATE_TIERS[state.realEstateTier];
-  const productionRacks = state.racks.filter((r) => r.kind !== 'power_cooler').length;
-  const coolerCount = state.racks.filter((r) => r.kind === 'power_cooler').length;
-
-  if (kind === 'power_cooler') {
-    if (coolerCount >= 3) return { ok: false, msg: 'Max Power Coolers installed (3/3).' };
-    const cost = RACK_CATALOG.power_cooler.costClean;
-    if (!payClean(state, cost)) return { ok: false, msg: `Need $${cost.toLocaleString()} Clean Cash.` };
-    state.powerCapacity += RACK_CATALOG.power_cooler.powerAdd;
-    if (state.powerUsed <= state.powerCapacity) state.brownoutTimer = 0;
-    state.racks.push({ id: `rack_${nextRackSeq++}`, kind, slotIndex: state.racks.length, powerDraw: 0, progress: 0, outputReady: 0 });
-    saveCareerToStorage(state);
-    return { ok: true, msg: `Installed Power Cooler (+${RACK_CATALOG.power_cooler.powerAdd} Power Cap).` };
-  }
-
-  if (productionRacks >= tier.maxRacks) {
-    return { ok: false, msg: `Production rack slots full (${tier.maxRacks}). Upgrade Real Estate tier!` };
-  }
-  const spec = kind === 'money_printer' ? RACK_CATALOG.money_printer : RACK_CATALOG.cyber_bench;
-  if (state.dirtyCash < spec.costDirty) return { ok: false, msg: `Need $${spec.costDirty.toLocaleString()} Dirty Cash.` };
-  state.dirtyCash -= spec.costDirty;
-  state.powerUsed += spec.powerDraw;
-  state.racks.push({ id: `rack_${nextRackSeq++}`, kind, slotIndex: state.racks.length, powerDraw: spec.powerDraw, progress: 0, outputReady: 0 });
-
-  if (state.powerUsed > state.powerCapacity) {
-    state.brownoutTimer = 18;
-    saveCareerToStorage(state);
-    return { ok: true, msg: `Installed ${spec.label}, but POWER OVERLOAD! Racks halted until you install a Power Cooler.` };
-  }
-  saveCareerToStorage(state);
-  return { ok: true, msg: `Installed ${spec.label} in Hideout Bay 1!` };
-}
-
 export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, frontId: string): { ok: boolean; msg: string } {
   if (state.ownedFrontIds.includes(frontId)) return { ok: false, msg: 'Already owned.' };
   const fb = city.frontBusinesses.find((f) => f.id === frontId);
@@ -627,7 +570,7 @@ export function upgradeRealEstate(state: CareerEconomyState): { ok: boolean; msg
   state.realEstateTier = nextTier;
   state.powerCapacity = Math.max(state.powerCapacity, spec.powerCap);
   saveCareerToStorage(state);
-  return { ok: true, msg: `Upgraded HQ to ${spec.name}! (${spec.maxRacks} rack slots, ${spec.maxAiFleet} AI Fleet slots)` };
+  return { ok: true, msg: `Upgraded HQ to ${spec.name}! (${spec.powerCap} Power Limit, ${spec.maxAiFleet} AI Fleet slots)` };
 }
 
 /**

@@ -1,4 +1,4 @@
-import { RACK_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import type {
@@ -7,6 +7,8 @@ import type {
   DebugTargetId,
   ItemEntity,
   UtilityToolId,
+  PrinterKind,
+  PrinterStatus,
 } from '../data/types';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -21,7 +23,7 @@ export interface HudCallbacks {
   onAcceptFreight: () => void;
   onBuyTool: (tool: UtilityToolId) => void;
   onBuySidearm: () => void;
-  onBuyRack: (kind: 'money_printer' | 'cyber_bench' | 'power_cooler') => void;
+  onBuyPrinter: (kind: PrinterKind) => void;
   onBuyFront: (frontId: string) => void;
   onUpgradeEstate: () => void;
   onHireAiFleet: () => void;
@@ -154,6 +156,13 @@ const feedText = (text: string): string | null => {
   return text.replace(/^HEAT \d\/5\s+—\s+/, '');
 };
 
+const PRINTER_STATUS: Record<PrinterStatus, [string, string]> = {
+  printing: ['PRINTING', 'sr-prn-on'],
+  daily_max: ['DAILY MAX REACHED', 'sr-prn-wait'],
+  full: ['FULL · COLLECT IT', 'sr-prn-wait'],
+  no_power: ['NO POWER', 'sr-prn-off'],
+};
+
 /** Context prompt: "[E] Do thing · [U] Other" -> keycaps, matching the bottom hint strip. */
 const promptHtml = (text: string): string =>
   esc(text).replace(/\[([A-Z0-9])\]\s*/g, '<kbd>$1</kbd>').replace(/\s+·\s+/g, '<span class="sr-prompt-sep"></span>');
@@ -182,6 +191,7 @@ export class GameHUD {
   private bottomLeft: HTMLDivElement;
   private bottomRight: HTMLDivElement;
   private promptEl: HTMLDivElement;
+  private printerCardEl = document.createElement('div');
   private keyHints: HTMLDivElement;
   private helpModal: HTMLDivElement;
   private phoneModal: HTMLDivElement;
@@ -272,7 +282,8 @@ export class GameHUD {
     // Center-bottom contextual prompt
     this.promptEl = document.createElement('div');
     this.promptEl.className = 'sr-prompt';
-    this.root.appendChild(this.promptEl);
+    this.printerCardEl.className = 'sr-printer-card';
+    this.root.append(this.promptEl, this.printerCardEl);
 
     // Bottom-Left: 3 Physical Hand Slots + Utility Belt
     this.bottomLeft = document.createElement('div');
@@ -348,7 +359,7 @@ export class GameHUD {
         <div><b>F11</b></div><div>Full screen: keeps browser shortcuts (Ctrl+W, Alt, Tab) out of the game. Hold Esc to leave</div>
         <div><b>SPACE / SHIFT</b></div><div>Handbrake Drift (Shift does nothing in a car) · On foot: Jump / Sprint</div>
         <div><b>Left / Right Mouse</b></div><div>On foot: Fire 9mm Sidearm (draws it from another slot) / Hold to Aim over the shoulder</div>
-                <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, Racks, Hideout Cash Drop, Fence</div>
+                <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, Money Printers (hold to pick up), Hideout Cash Drop, Fence</div>
         <div><b>G</b></div><div>Drop / Toss held item</div>
         <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
         <div><b>X</b></div><div>Toggle Ski Mask (hides your face; Police flag masked suspects in the City)</div>
@@ -460,8 +471,6 @@ export class GameHUD {
         <span>DIRTY: <b style="color:#f5b700">$${c.dirtyCash.toLocaleString()}</b> · STASH: <b style="color:#f5b700">$${c.hideoutDirtyCash.toLocaleString()}</b></span>
         <span>DEBT: <b style="color:#f87171">$${c.loanSharkDebt.toLocaleString()}</b></span>
         <span>POWER: <b>${c.powerUsed}/${c.powerCapacity}</b></span>
-        <span>RACKS: <b>${c.racks.filter((r) => r.kind !== 'power_cooler').length}/${estate.maxRacks}</b></span>
-        <span>COOLERS: <b>${c.racks.filter((r) => r.kind === 'power_cooler').length}/3</b></span>
         <span>AI FLEET: <b>${c.aiFleetCount}/${estate.maxAiFleet}</b></span>
       </div>
 
@@ -478,11 +487,13 @@ export class GameHUD {
         <button class="sr-btn sr-btn-sm" id="sr-hq-gun">9mm Sidearm ($2,200D) / Refill ($350)</button>
       </div>
 
-      <div class="sr-hq-sec">3D MODULAR HIDEOUT BENCHES &amp; POWER</div>
-      <div class="sr-action-row">
-        <button class="sr-btn sr-btn-sm" id="sr-rk-print">+ Credit Printer ($${RACK_CATALOG.money_printer.costDirty}D · 2 PWR)</button>
-        <button class="sr-btn sr-btn-sm" id="sr-rk-clone">+ Cyber Bench ($${RACK_CATALOG.cyber_bench.costDirty}D · 2 PWR)</button>
-        <button class="sr-btn sr-btn-sm" id="sr-rk-cool">+ Power Cooler ($${RACK_CATALOG.power_cooler.costClean}C · +4 PWR)</button>
+      <div class="sr-hq-sec">MONEY PRINTERS · BUY HERE AT YOUR HIDEOUT, THEN [B] TO PLACE</div>
+      <div class="sr-action-row">${(Object.keys(PRINTER_CATALOG) as PrinterKind[])
+        .map((kind) => {
+          const p = PRINTER_CATALOG[kind];
+          return `<button class="sr-btn sr-btn-sm" data-printer="${kind}">+ ${p.label} ($${p.costDirty.toLocaleString()}D · ${p.power} PWR · up to $${p.dailyMax.toLocaleString()} a day)</button>`;
+        })
+        .join('')}
       </div>
 
       <div class="sr-hq-sec">CHROME ALLEY FRONTS · LAUNDER IN PERSON AT THE COUNTER ($10,000 A DAY EACH)</div>
@@ -524,9 +535,9 @@ export class GameHUD {
       el.addEventListener('click', () => { this.callbacks.onBuyFront(el.getAttribute('data-front')!); });
     });
     this.hideoutModal.querySelector('#sr-hq-gun')?.addEventListener('click', this.callbacks.onBuySidearm);
-    this.hideoutModal.querySelector('#sr-rk-print')?.addEventListener('click', () => this.callbacks.onBuyRack('money_printer'));
-    this.hideoutModal.querySelector('#sr-rk-clone')?.addEventListener('click', () => this.callbacks.onBuyRack('cyber_bench'));
-    this.hideoutModal.querySelector('#sr-rk-cool')?.addEventListener('click', () => this.callbacks.onBuyRack('power_cooler'));
+    this.hideoutModal.querySelectorAll('[data-printer]').forEach((el) => {
+      el.addEventListener('click', () => { this.callbacks.onBuyPrinter(el.getAttribute('data-printer') as PrinterKind); });
+    });
     this.hideoutModal.querySelector('#sr-hq-job')?.addEventListener('click', () => { this.callbacks.onAcceptFreight(); this.toggleHideout(false); });
     this.hideoutModal.querySelector('#sr-hq-fleet')?.addEventListener('click', this.callbacks.onHireAiFleet);
     this.hideoutModal.querySelector('#sr-hq-respray')?.addEventListener('click', this.callbacks.onRepairRespray);
@@ -726,6 +737,19 @@ export class GameHUD {
       ${raidRow}
     `);
 
+    const card = snap.printerCard;
+    this.printerCardEl.style.opacity = card ? '1' : '0';
+    if (card) {
+      const [state, tone] = PRINTER_STATUS[card.status];
+      setHtml(this.printerCardEl, `
+        <div class="sr-band"><span class="sr-band-title">${card.name.toUpperCase()}</span><span class="sr-prn-state ${tone}">${state}</span></div>
+        <div class="sr-prn-row"><span>TODAY</span><b>$${card.printedToday.toLocaleString()} / $${card.dailyMax.toLocaleString()}</b></div>
+        <div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${Math.round((card.printedToday / card.dailyMax) * 100)}%"></div></div>
+        <div class="sr-prn-row"><span>${card.holdProgress > 0.25 ? 'PICKING UP' : 'CASH INSIDE'}</span><b class="sr-prn-cash">$${card.stored.toLocaleString()}</b></div>
+        <div class="sr-prn-hold"><div style="width:${Math.round(card.holdProgress * 100)}%"></div></div>
+      `);
+    }
+
     if (snap.contextPrompt) {
       const html = promptHtml(snap.contextPrompt);
       setHtml(this.promptEl, html);
@@ -796,7 +820,7 @@ export class GameHUD {
       const c = snap.career;
       const beltSig = Object.values(snap.localAgent.utilityBelt).join('');
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
-      const sig = `${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.racks.length}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
+      const sig = `${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
       if (sig !== this.lastModalSig) {
         this.lastModalSig = sig;
         if (this.hideoutOpen) this.renderHideoutModal(snap);
@@ -1047,6 +1071,11 @@ export class GameHUD {
       .sr-hint { display: inline-flex; align-items: center; gap: 3px; text-transform: uppercase; }
       .sr-prompt { position: absolute; bottom: 64px; display: flex; align-items: center; gap: 2px; white-space: nowrap; left: 50%; transform: translateX(-50%); max-width: 560px; text-align: center; background: var(--hh-panel); border-left: 5px solid var(--hh-gold); color: #ffe9a8; padding: 7px 16px; font: 700 13.5px/1.25 var(--hh-label); letter-spacing: 0.03em; transition: opacity 0.15s; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
       .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; } .sr-prompt kbd { font-size: 13px; min-width: 20px; padding: 2px 5px 3px; margin: 0 7px 0 0; }
+      .sr-printer-card { position: absolute; top: 46%; left: calc(50% + 150px); width: 236px; background: var(--hh-panel); padding: 0 10px 10px 9px; transition: opacity 0.15s; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
+      .sr-printer-card .sr-bar { margin-top: 5px; }
+      .sr-prn-state { font: 700 12px/1 var(--hh-label); padding: 4px 7px; margin: 0 -9px 0 auto; background: var(--hh-void); white-space: nowrap; } .sr-prn-on { color: #4ade80; } .sr-prn-wait { color: #ffc24a; } .sr-prn-off { color: #ff7a70; }
+      .sr-prn-row { display: flex; justify-content: space-between; padding: 8px 0 0; font: 700 13.5px/1.2 var(--hh-label); color: #ffe9a8; } .sr-prn-cash { font-size: 18px; color: #f5b700; }
+      .sr-prn-hold { height: 4px; margin-top: 6px; } .sr-prn-hold div { height: 100%; background: var(--hh-gold); }
       .sr-prompt-sep { display: inline-block; width: 1px; height: 14px; margin: 0 10px; background: rgba(255,233,168,0.4); }
       .sr-belt { margin-left: auto; display: flex; gap: 3px; }
       .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px 2px 3px; background: var(--hh-void); color: #f3e8ff; font: 700 12px/1 var(--hh-label); letter-spacing: 0.06em; }
