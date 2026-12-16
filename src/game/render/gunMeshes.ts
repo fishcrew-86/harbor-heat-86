@@ -41,7 +41,7 @@ function paint({ name, color }: THREE.MeshStandardMaterial): THREE.Material {
   if (!mat) {
     const metal = ['steel', 'frame', 'bright', 'brass'].includes(name);
     const std = new THREE.MeshStandardMaterial({ color, emissive: color, roughness: metal ? 0.42 : 0.75, metalness: metal ? 0.45 : 0.05, flatShading: true });
-    paints.set(name, (mat = glowsAtNight(std, 'emissiveIntensity', 0.04, 0.05)));
+    paints.set(name, (mat = glowsAtNight(std, 'emissiveIntensity', 0.04, 0.09)));
   }
   return mat;
 }
