@@ -3549,6 +3549,43 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'traffic (#302): pass parked cars only with a clear adjacent lane and space before the crossing',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 1);
+      const car = fleet.cars[0], lane = data.lanes[car.lane], next = lane.adjacent!;
+      const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+      const vehicle = (index: number, s: number, speed = 0) => {
+        const { x, z } = data.lanes[index].start;
+        return { pos: { x: x+s*fx, y: 0, z: z+s*fz }, radius: 2.6,
+          vel: { x: speed*fx, y: 0, z: speed*fz }, vehicle: { yaw: car.yaw, width: 2 } };
+      };
+      const dt = 1/60;
+      car.s = lane.stops[0].distance - 10;
+      fleet.step(dt, []);
+      fleet.step(dt, [], [vehicle(car.lane, car.s+24)]);
+      expect(!car.change, 'do not merge across a crossing');
+      car.s = 18;
+      car.speed = 6;
+      fleet.step(dt, []);
+      const parked = vehicle(car.lane, car.s+24);
+      for (const adjacent of [vehicle(next, car.s+5), vehicle(next, car.s-12, 14)]) {
+        fleet.step(dt, [], [parked, adjacent]);
+        expect(!car.change, 'yield to adjacent and closing vehicles');
+      }
+      let signalled = false;
+      for (let i = 0; i < 240; i++) {
+        const { x, z } = car.pos;
+        fleet.step(dt, [], [parked]);
+        signalled ||= Boolean(fleet.cars[0].change?.signal);
+        expect(Math.hypot(car.pos.x-x, car.pos.z-z) < 0.25, 'no lateral teleport');
+        expect(Math.hypot(car.pos.x-parked.pos.x, car.pos.z-parked.pos.z) > 3, 'clear the parked vehicle');
+      }
+      expect(signalled && car.lane === next && car.s > 45 && !car.change, 'complete a signalled pass');
+      expect(data.lanes[next].exits.some(e => e.next === car.path.next), 'follow a legal exit');
+    },
+  },
+  {
     name: 'traffic (#298): wait for short blocks, then take a clear legal exit without losing queue priority',
     run: () => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
