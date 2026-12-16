@@ -68,6 +68,13 @@ export const PRINTER_CATALOG: Record<PrinterKind, { label: string; costDirty: nu
   printer_huge: { label: 'Huge Printer', costDirty: 36000, power: 4, dailyMax: 6000, floorOnly: true },
 };
 
+/** Overall width, height and depth in metres; a printer's front faces +Z and its base sits at y = 0 */
+export const PRINTER_SIZE: Record<PrinterKind, [number, number, number]> = {
+  printer_small: [0.6, 0.45, 0.5],
+  printer_medium: [0.9, 1.1, 0.7],
+  printer_huge: [2.2, 1.5, 1.1],
+};
+
 export const isPrinter = (kind: ItemKind): kind is PrinterKind => kind in PRINTER_CATALOG;
 
 const printerTemplate = (kind: PrinterKind): ItemTemplate => ({

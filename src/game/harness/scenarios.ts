@@ -4152,6 +4152,89 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'printers: [E] uses the one you are aiming at, not the closest one nearby',
+    run: (h) => {
+      const c = h.sim.career;
+      placePrinter(h, 'printer_small', 'floor_3');
+      const aimed = c.placedHideoutItems.at(-1)!;
+      // a second one nearer to you, 1 m to the side and 1.5 m ahead
+      const me = h.sim.getLocalAgent();
+      const at = { x: me.pos.x, z: me.pos.z };
+      placePrinter(h, 'printer_small', 'floor_4');
+      const beside = c.placedHideoutItems.at(-1)!;
+      const besideItem = h.sim.items.find((i) => i.placedHideoutItemId === beside.id)!;
+      const stored = () => [aimed, beside].map((p) => p.printer!.stored).join();
+      for (const side of [1, -1]) {
+        beside.x = besideItem.pos.x = at.x + side;
+        beside.z = besideItem.pos.z = at.z + 1.5;
+        for (const p of [aimed, beside]) Object.assign(p.printer!, { stored: 300, printedToday: 1000 });
+        h.cheatTeleport(at.x, at.z, me.pos.y, 0);
+        holdInteract(h, 0.2);
+        expect(stored() === '0,300', `a tap should empty the one straight ahead (side ${side}): ${stored()}`);
+        // turning to the other one picks that one instead
+        h.cheatTeleport(at.x, at.z, me.pos.y, Math.atan2(side, 1.5));
+        holdInteract(h, 0.2);
+        expect(stored() === '0,0', `turning towards the nearer one should use it (side ${side})`);
+      }
+      // in one line of sight, the nearer wins
+      beside.x = besideItem.pos.x = at.x;
+      beside.z = besideItem.pos.z = at.z + 1.4;
+      for (const p of [aimed, beside]) p.printer!.stored = 300;
+      h.cheatTeleport(at.x, at.z, me.pos.y, 0);
+      holdInteract(h, 0.2);
+      expect(stored() === '300,0', 'with both dead ahead, the nearer one should be used');
+      beside.x = besideItem.pos.x = at.x + 1;
+      beside.z = besideItem.pos.z = at.z + 1.5;
+      h.cheatTeleport(at.x, at.z, me.pos.y, 0);
+      holdInteract(h, 0.7);
+      expect(!c.placedHideoutItems.includes(aimed) && c.placedHideoutItems.includes(beside), 'holding should pick up the one straight ahead');
+    },
+  },
+  {
+    name: 'printers: machines cannot overlap at any rotation, and can stand side by side',
+    run: (h) => {
+      const c = h.sim.career;
+      const home = enterHideout(h);
+      const first = placePrinter(h, 'printer_huge', 'floor_3');
+      c.dirtyCash = 50000;
+      h.menu('buy_printer:printer_huge');
+      const inv = c.placeableInventory.at(-1)!.id;
+      // `across` and `along` are metres from the first machine's centre, sideways and front to back
+      const tryAt = (across: number, along: number, turns: number, snap: boolean) => {
+        const x = first.x + across * Math.cos(first.yaw) + along * Math.sin(first.yaw);
+        const z = first.z - across * Math.sin(first.yaw) + along * Math.cos(first.yaw);
+        h.cheatTeleport(x - 2.2 * Math.sin(first.yaw), z - 2.2 * Math.cos(first.yaw), home.baseY, first.yaw);
+        expect(h.sim.hideoutStartPlacementFromInventory(inv), 'placement should start');
+        if (h.sim.placementPreview!.snapEnabled !== snap) h.sim.hideoutTogglePlacementSnap();
+        for (let i = 0; i < turns; i++) h.sim.hideoutRotatePlacement();
+        return h.sim.placementPreview!;
+      };
+      expect(!tryAt(1, 0, 0, false).valid, 'two Huge printers 1 m apart side by side must be blocked');
+      expect(!h.sim.hideoutConfirmPlacement() && c.placedHideoutItems.every((p) => p === first), 'a blocked spot must not place it');
+      expect(!tryAt(2, 0, 0, false).valid, 'still overlapping at 2 m');
+      expect(tryAt(0, 1.3, 0, false).valid, 'back to back with clearance should fit');
+      expect(!tryAt(0, 1.3, 2, false).valid, 'turned a quarter, the same spot overlaps');
+      expect(!tryAt(0, 1.3, 1, false).valid, 'turned an eighth, the same spot overlaps');
+      const snapped = tryAt(0, 0.2, 0, true);
+      expect(snapped.snappedSlotLabel === null && !snapped.valid, `the slot under the first machine must not be offered: ${snapped.snappedSlotLabel}`);
+      tryAt(0, 1.3, 0, false);
+      expect(h.sim.hideoutConfirmPlacement() && c.placedHideoutItems.some((p) => p !== first), 'back to back should place');
+      // small ones only need their own width: shoulder to shoulder is fine, closer is not
+      const spare = new AgentHarness({});
+      const s = spare.sim.career;
+      const bay = enterHideout(spare);
+      const one = placePrinter(spare, 'printer_small', 'floor_3');
+      s.dirtyCash = 5000;
+      spare.menu('buy_printer:printer_small');
+      for (const [gap, ok] of [[0.5, false], [0.7, true]] as const) {
+        spare.cheatTeleport(one.x + gap * Math.cos(one.yaw) - 2.2 * Math.sin(one.yaw), one.z - gap * Math.sin(one.yaw) - 2.2 * Math.cos(one.yaw), bay.baseY, one.yaw);
+        spare.sim.hideoutStartPlacementFromInventory(s.placeableInventory.at(-1)!.id);
+        if (spare.sim.placementPreview!.snapEnabled) spare.sim.hideoutTogglePlacementSnap();
+        expect(spare.sim.placementPreview!.valid === ok, `Small printers ${gap} m apart should ${ok ? 'fit' : 'be blocked'}`);
+      }
+    },
+  },
+  {
     name: 'printers: placed, stowed, carried and hidden survive a reload with their cash',
     run: () => withSaves(() => {
       const first = new AgentHarness({ roomId: 'printer-save' });

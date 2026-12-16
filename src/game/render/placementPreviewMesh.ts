@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { isPrinter } from '../data/itemConfig';
+import { isPrinter, PRINTER_SIZE } from '../data/itemConfig';
 import type { ItemKind, PlacementPreviewState } from '../data/types';
-import { PRINTER_SIZE } from './printerMeshes';
 
 function ghostSizeForKind(kind: ItemKind): [number, number, number] {
   if (isPrinter(kind)) return PRINTER_SIZE[kind];
