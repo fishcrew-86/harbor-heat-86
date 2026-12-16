@@ -1796,6 +1796,41 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'laundromat (#267): the street door reaches the machines, service desk and back office, and the purchase spot stays put',
+    run: (h) => {
+      const city = h.sim.city;
+      const site = city.sites.find(({ id }) => id === 'bldg_front_laundromat')!;
+      const shell = city.buildings.find(({ id }) => id === site.id)!;
+      const front = city.frontBusinesses.find(({ id }) => id === 'front_laundromat')!;
+      expect(front.x === -76 && front.z === -16, `the purchase spot should stay on the pavement, got ${front.x},${front.z}`);
+      const local = h.sim.getLocalAgent();
+      h.sim.getLocalVehicle()!.driverId = null;
+      local.vehicleId = null;
+      const colliders = buildSolidColliders(city);
+      const input = { ...createEmptyPlayerInput(), throttle: 1 };
+      const walk = (path: [number, number][], blocked = false) => {
+        for (const [lx, lz] of path) {
+          const to = { x: shell.x + lx, z: shell.z + lz };
+          let tick = 0;
+          for (; tick < 600 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.35; tick++) {
+            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
+            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
+          }
+          expect(blocked === (tick === 600), `(${lx}, ${lz}) should be ${blocked ? 'blocked' : 'reachable'}`);
+          local.vel = { x: 0, y: 0, z: 0 };
+        }
+      };
+      local.pos = { x: shell.x + 11, y: 0, z: shell.z };
+      local.vel = { x: 0, y: 0, z: 0 };
+      walk([[6.5, 0]]);
+      expect(local.insideBuildingId === site.id, 'the street door should lead inside the laundromat');
+      walk([[6.2, -5.2], [0, -5.2], [-0.8, -2], [-0.8, 4.9], [5.8, 4.9], [-0.8, 4.9]]);
+      walk([[-5.6, 4.5], [-5.8, 2.6]]);
+      // the partition is solid: no walking straight from the office to the service desk
+      walk([[-1.4, 1.5]], true);
+    },
+  },
+  {
     name: 'spatial coverage (#111): validator catches bad crossings, jump landings, and overlapping hideout bays',
     run: () => {
       const base = HARBOR_CITY;
