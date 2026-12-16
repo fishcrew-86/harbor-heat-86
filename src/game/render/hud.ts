@@ -598,7 +598,14 @@ export class GameHUD {
     let objMain = 'Press <kbd>P</kbd> to find work on the phone';
     let objSub = '';
     let objTone = 'idle';
-    if (fj) {
+    const run = snap.career.activeSmuggleRun;
+    if (run) {
+      // a smuggling run by air (#256)
+      objKicker = 'SMUGGLING RUN';
+      objMain = `Fly the crates to the <b>${esc(run.dropName)}</b>`;
+      objSub = `${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${(run.payPerCrate * run.crates).toLocaleString()} DIRTY</span>`;
+      objTone = 'job';
+    } else if (fj) {
       const target = wp ? wp.label.replace(/^[A-Z ]+:\s*/, '') : '';
       const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off at' : 'Pick up fare at') : fj.pickedUp ? 'Deliver to' : 'Pick up at';
       objKicker = fj.kind === 'taxi' ? 'NIGHT CAB' : 'FREIGHT JOB';

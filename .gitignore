@@ -1,6 +1,9 @@
 # Dependencies & build output
 node_modules/
 dist/
+# Generated from the map when needed (#278)
+public/pedestrians.json
+public/pedestrians.json.*.tmp
 .vite/
 .vite-temp/
 

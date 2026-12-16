@@ -7,7 +7,7 @@
 //                                  ready for review, turn on auto-merge (squash) and request the reviewer.
 //                                  The PR then merges itself once it is approved and CI passes.
 //   npm run work:release -- <issue>  unassign yourself from an issue you are not working on
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -95,7 +95,24 @@ export function behindBase(base, ref = 'HEAD') {
   return behind ? `branch is behind ${base}: merge origin/${base}, re-test, push, then run this again` : null;
 }
 
-function ready(args) {
+function runGateAsync(gate) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(`npm run ${gate}`, { shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('close', (code) => {
+      if (code === 0) {
+        console.log(`✓ ${gate}`);
+        resolve();
+      } else {
+        reject(new Error(`npm run ${gate} failed:\n${out.trim().split('\n').slice(-15).join('\n')}`));
+      }
+    });
+  });
+}
+
+async function ready(args) {
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
   const pr = ghJson('pr', 'view', '--json', 'number,isDraft,body,author,url,baseRefName');
   if (!pr) fail(`no PR for branch ${branch}`);
@@ -109,11 +126,10 @@ function ready(args) {
   if (unticked.length) fail(`PR template has unticked boxes (tick them, or delete lines that don't apply):\n${unticked.join('\n')}`);
 
   if (!args.includes('--skip-gates')) {
-    for (const gate of ['typecheck', 'verify:spatial', 'build', 'test:scenarios']) {
-      const r = spawnSync(`npm run ${gate}`, { encoding: 'utf8', shell: true }); // one string: npm is a .cmd on Windows
-      if (r.status !== 0) fail(`npm run ${gate} failed:\n${`${r.stdout}\n${r.stderr}`.trim().split('\n').slice(-15).join('\n')}`);
-      console.log(`✓ ${gate}`);
-    }
+    // Let every gate finish, so none keeps running in the background and all failures show at once
+    const results = await Promise.allSettled(['typecheck', 'verify:spatial', 'build:bundle', 'test:scenarios'].map(runGateAsync));
+    const failures = results.filter((r) => r.status === 'rejected').map((r) => r.reason.message);
+    if (failures.length) fail(failures.join('\n\n'));
   }
   if (pr.isDraft) gh('pr', 'ready', String(pr.number));
   // The author lands their own PR: it merges itself once approved and CI passes. Reviewers only approve.
@@ -136,7 +152,7 @@ const commands = { next, start, ready, release };
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) { // run as a script, not imported (tests)
   if (!commands[cmd]) fail('usage: node scripts/work.mjs next | start <issue> | ready | release <issue>');
   try {
-    commands[cmd](rest);
+    await commands[cmd](rest);
   } catch (e) {
     fail(String(e.stderr || e.message).trim().split('\n').slice(-8).join('\n'));
   }
