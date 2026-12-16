@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
+import { TrafficFleet } from '../sim/traffic';
+import { TrafficMeshes } from '../render/trafficMeshes';
 import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
@@ -3494,6 +3496,107 @@ const scenarios: Scenario[] = [
       const before = people.map((p) => p.pos);
       h.wait(1);
       expect(h.sim.getSnapshot().pedestrians.some((p) => p.pos !== before[p.id]), 'host tick must advance the crowd');
+    },
+  },
+  {
+    name: 'traffic (#296): bumpers match speed, sides slide, reversing and overpasses stay free',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, [], 1);
+      const car = fleet.cars[0], player = h.sim.getLocalVehicle()!;
+      car.yaw = player.yaw = 0;
+      const cruisingSpeed = 4;
+      car.vel.z = cruisingSpeed;
+      const place = (x: number, y: number, z: number, vx: number, vz: number) => {
+        Object.assign(player.pos, { x: car.pos.x+x, y, z: car.pos.z+z });
+        Object.assign(player.vel, { x: vx, z: vz });
+        fleet.resolveContact(player);
+      };
+      place(0, 0, -3, 1, 15);
+      expect(player.pos.z < car.pos.z-3 && player.speed === cruisingSpeed && Math.abs(player.vel.x-1) < 1e-6, 'rear contact');
+      place(0, 0, -3, 0, -5);
+      expect(Math.abs(player.vel.z+5) < 1e-6, 'allow reversing out');
+      place(1.4, 0, 0, -3, 10);
+      expect(player.pos.x > car.pos.x+1.4 && player.vel.x === 0 && player.vel.z === 10, 'slide');
+      place(0, 5, -3, 0, 15);
+      expect(Math.abs(player.vel.z-15) < 1e-6 && player.pos.z === car.pos.z-3, 'bridge clearance');
+    },
+  },
+  {
+    name: 'traffic (#292): car instances interpolate between fixed steps and keep four wheels per driver',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 25);
+      const view = new TrafficMeshes(fleet.cars.length);
+      try {
+        for (let tick = 0; tick < 480; tick++) fleet.step(1/60, []);
+        view.update(fleet.cars, 0.5, 8, 23);
+        const batches = view.root.children.filter(o => o instanceof THREE.InstancedMesh);
+        expect(batches.length < 30, 'draw count should scale with materials, not traffic count');
+        expect(batches.filter(b => b.count === 100).length === 2, 'every tyre should have a hub');
+        const shadows = batches.find(b => b.count === 25)!;
+        const matrix = new THREE.Matrix4();
+        for (const car of fleet.cars) {
+          shadows.getMatrixAt(car.id, matrix);
+          const centre = new THREE.Vector3().setFromMatrixPosition(matrix);
+          expect(Math.abs(centre.x - (car.previous.x + car.pos.x)/2) < 0.0001 &&
+            Math.abs(centre.z - (car.previous.z + car.pos.z)/2) < 0.0001, 'shadows follow the interpolated pose');
+        }
+      } finally {
+        view.dispose();
+      }
+      expect(!view.root.children.length, 'traffic batches released on unmount');
+    },
+  },
+  {
+    name: 'traffic (#290): crosswalk priority, blocked exits and queue recovery',
+    run: () => {
+      const lanes: Bake['lanes'] = [0, 1].map(i => ({
+        roadId: 'test', heading: 'east', index: 0, junction: 'shared',
+        start: { x: 0, z: i*4 }, end: { x: 40, z: i*4 }, // synthetic fixture: incoming lane
+        stops: [{ crossing: 1, distance: 26 }],
+        exits: [{ next: i+2, control: { x: 50, z: i*4 } }], // synthetic fixture: straight through
+      }));
+      for (const i of [0, 1]) lanes.push({ ...lanes[i], junction: 'next', stops: [],
+        start: { x: 60, z: i*4 }, end: { x: 660, z: i*4 } }); // synthetic fixture: outgoing lane
+      const strip = { x0: 28, x1: 30, z0: -2, z1: 10 }; // synthetic fixture on the two test lanes
+      const x = (strip.x0 + strip.x1) / 2;
+      const fleet = new TrafficFleet(lanes, [{
+        roadId: 'test', strip, from: { x, z: strip.z0 }, to: { x, z: strip.z1 },
+      }], 4);
+      const [a, b] = fleet.cars.filter(car => car.lane < 2);
+      const pedestrian = { x, y: 0, z: (strip.z0 + strip.z1) / 2 };
+      for (let i = 0; i < 300; i++) fleet.step(1/60, [pedestrian]);
+      expect(a.speed === 0 && a.s === 26 && b.s === 26, 'both cars should wait upstream of the crossing');
+      const parked = { pos: { ...lanes[a.path.next].start, y: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 1 };
+      for (let i = 0; i < 240; i++) fleet.step(1/60, [], [parked]);
+      expect(a.s <= 37 && b.s > 40, 'blocked exit must yield the shared junction');
+      for (let i = 0; i < 900; i++) fleet.step(1/60, []);
+      expect(a.trips > 0 && b.trips > 0, 'both cars should continue after the blockage clears');
+    },
+  },
+  {
+    name: 'traffic (#290): five minutes of stable IDs, safe queues and exclusive junctions at 5, 15 and 25 cars',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      for (const count of [5, 15, 25]) {
+        const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), count);
+        const original = [...fleet.cars];
+        for (let tick = 0; tick < 300*60; tick++) {
+          fleet.step(1/60, []);
+          const occupied = new Set<string>();
+          for (const car of fleet.cars) {
+            const junction = data.lanes[car.lane].junction;
+            if (car.s > car.path.length) {
+              expect(!occupied.has(junction), 'conflicting junction reservations');
+              occupied.add(junction);
+            }
+            for (const other of fleet.cars) if (car.lane === other.lane && car.id < other.id)
+              expect(Math.abs(car.s-other.s) >= 5.99, 'maintain six metres in a queue');
+          }
+        }
+        expect(original.every((c,i) => fleet.cars[i] === c && c.trips > 10), 'every driver must continue making progress');
+      }
     },
   },
   {

@@ -3,6 +3,7 @@ import type { Crosswalk } from '../data/streetLayout';
 
 type Point = { x: number; z: number };
 export interface Lane {
+  junction: string;
   roadId: string;
   heading: TrafficDirection;
   index: number; // inside to outside
@@ -59,7 +60,7 @@ export function bakeLanes(roads: RoadDef[], crossings: Crosswalk[]): Lane[] {
           });
           stops.sort((u, v) => u.distance - v.distance);
           const adjacent = count === 1 ? undefined : lanes.length + (index ? -1 : 1);
-          lanes.push({ roadId: road.id, heading, index, adjacent, start: at(a), end: at(b), stops, exits: [] });
+          lanes.push({ junction: to.key, roadId: road.id, heading, index, adjacent, start: at(a), end: at(b), stops, exits: [] });
           ends.push({ from: from.key, to: to.key, count, dx, dz });
         }
       }
