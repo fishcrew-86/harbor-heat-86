@@ -39,7 +39,7 @@ interface Driver extends TrafficBody {
   s: number;
   speed: number;
   yaw: number;
-  blockedSeconds: number;
+  blockedSeconds?: number;
   ticket: number;
   trips: number;
 }
@@ -71,7 +71,7 @@ export class TrafficFleet {
     for (let id = 0; id < count; id++) {
       const [lane] = pool.splice(Math.floor(this.random()*pool.length), 1);
       const path = this.choose(lane);
-      const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, blockedSeconds: 0, ticket: 0, trips: 0,
+      const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, ticket: 0, trips: 0,
         pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
       pose(car);
       this.cars.push(car);
@@ -110,7 +110,7 @@ export class TrafficFleet {
       let blocked = crossing || !this.exitClear(car.path.next, obstacles);
       // Change intent only while stopped at the line, never mid-turn or for a pedestrian.
       const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
-      car.blockedSeconds = blocked && !crossing && atLine ? car.blockedSeconds + dt : 0;
+      car.blockedSeconds = blocked && !crossing && atLine ? (car.blockedSeconds ?? 0) + dt : 0;
       if (car.blockedSeconds >= 3) {
         const alternate = this.paths[car.lane].find(path => this.exitClear(path.next, obstacles));
         if (alternate) {
