@@ -140,6 +140,7 @@ export function createEmptyPlayerInput(): PlayerInput {
     shiftDown: false,
     enterExitVehicle: false,
     interact: false,
+    interactHeld: false,
     drop: false,
     trade: false,
     toggleMask: false,

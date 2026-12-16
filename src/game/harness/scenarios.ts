@@ -28,16 +28,17 @@ import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
-import type { PlayerInput } from '../data/types';
+import type { BuildingDef, PlayerInput, PrinterKind } from '../data/types';
+import { refundLegacyRacks } from '../modes/printers';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
-import { getHideoutKeypadWorldPos, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { giveItemToAgent } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
 import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { validateCitySpatialInvariants } from '../sim/spatialValidator';
-import { ITEM_TEMPLATES, RACK_CATALOG } from '../data/itemConfig';
+import { ITEM_TEMPLATES, PRINTER_CATALOG } from '../data/itemConfig';
 import { gpsCurbPoint, gpsPlaces, gpsRoute, gpsZoomCenter, pickGpsPin } from '../render/gpsMinimap';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { findNearestRoadNode } from '../sim/pathfinding';
@@ -68,6 +69,56 @@ function expect(cond: unknown, msg: string): asserts cond {
 function arrived(h: AgentHarness, target: string, opts: Parameters<AgentHarness['goto']>[1] = {}): void {
   const r = h.goto(target, { timeoutSec: 150, ...opts });
   expect(r.status === 'arrived', `goto ${target} -> ${r.status} (${r.distanceRemaining}m left${r.note ? `, ${r.note}` : ''})`);
+}
+
+/** On foot in the middle of your own hideout, with the day clock's other goings-on left alone */
+function enterHideout(h: AgentHarness): BuildingDef {
+  if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+  const home = h.sim.city.buildings.find((b) => b.id === h.sim.career.activeHideoutId)!;
+  h.cheatTeleport(home.x, home.z, home.baseY, 0);
+  return home;
+}
+
+/** Buys a printer from the hideout menu and places it on a floor slot; you end up 2 m away, looking at it */
+function placePrinter(h: AgentHarness, kind: PrinterKind, slotId: string) {
+  const home = enterHideout(h);
+  h.sim.career.dirtyCash += PRINTER_CATALOG[kind].costDirty;
+  const stored = h.sim.career.placeableInventory.length;
+  h.menu(`buy_printer:${kind}`);
+  expect(h.sim.career.placeableInventory.length === stored + 1, `${kind} not bought: ${h.observe().events}`);
+  facePrinterSlot(h, home, slotId);
+  expect(h.sim.hideoutStartPlacementFromInventory(h.sim.career.placeableInventory.at(-1)!.id), 'placement should start');
+  expect(h.sim.hideoutConfirmPlacement(), `${kind} could not be placed at ${slotId}: ${h.observe().events}`);
+  h.wait(0.1);
+  return h.sim.career.placedHideoutItems.at(-1)!;
+}
+
+function facePrinterSlot(h: AgentHarness, home: BuildingDef, slotId: string): void {
+  const slot = getHideoutPlacementSlots(home).find((x) => x.id === slotId)!;
+  h.cheatTeleport(slot.x, slot.z - 2.2, home.baseY, 0);
+}
+
+/** Holds [E] down for this long, then lets go */
+function holdInteract(h: AgentHarness, seconds: number): void {
+  h.wait(1 / 60, { interact: true, interactHeld: true });
+  h.wait(seconds, { interactHeld: true });
+  h.wait(0.1);
+}
+
+/** Runs with an in-memory localStorage, so a second simulation really loads what the first one saved */
+function withSaves(run: () => void): void {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const mem = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v), removeItem: (k: string) => mem.delete(k) },
+  });
+  try {
+    run();
+  } finally {
+    if (real) Object.defineProperty(globalThis, 'localStorage', real);
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
 }
 
 /** A placed prop of this asset on the kerb of a north-south road, and the x direction from it toward the road */
@@ -2992,34 +3043,6 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'racks: printers stop with the day clock in the Outskirts',
-    run: (h) => {
-      h.cheatCash(undefined, 20000);
-      h.menu('buy_rack:money_printer');
-      const printer = h.sim.career.racks.find((r) => r.kind === 'money_printer');
-      expect(printer, `printer not bought: ${h.observe().events}`);
-      const clockBefore = h.sim.career.dayTimeSec;
-      h.wait(145); // the issue's repro: parked at the hideout with the clock frozen
-      expect(h.sim.career.dayTimeSec === clockBefore, 'the day clock should stay paused in the Outskirts');
-      expect(printer!.outputReady === 0 && printer!.progress === 0, `printer produced while the clock was paused (ready ${printer!.outputReady}, progress ${printer!.progress.toFixed(2)})`);
-    },
-  },
-  {
-    name: 'racks: one printer over one in-game day returns roughly its price',
-    run: (h) => {
-      h.cheatCash(undefined, 20000);
-      h.menu('buy_rack:money_printer');
-      const printer = h.sim.career.racks.find((r) => r.kind === 'money_printer')!;
-      h.press('enter_exit');
-      const cityNode = h.sim.city.roadGraph.find((n) => n.zone === 'city')!;
-      h.cheatTeleport(cityNode.x, cityNode.z);
-      h.wait(h.sim.career.dayLengthSec + 1);
-      const earned = printer.outputReady * RACK_CATALOG.money_printer.yieldDirty;
-      const price = RACK_CATALOG.money_printer.costDirty;
-      expect(earned >= price * 0.8 && earned <= price * 1.2, `one day of printing made $${earned} on a $${price} printer`);
-    },
-  },
-  {
     name: 'on foot: D strafes right, movement eases in, Space jumps and lands',
     run: (h) => {
       h.press('enter_exit');
@@ -4118,6 +4141,284 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'printers: buy, place, print to the Daily Max, and again after day rollover',
+    run: (h) => {
+      const c = h.sim.career;
+      const hideout = enterHideout(h);
+      c.dirtyCash = 100;
+      h.menu('buy_printer:printer_small');
+      expect(c.placeableInventory.length === 0 && c.dirtyCash === 100, 'a printer you cannot afford must not be sold');
+      const placed = placePrinter(h, 'printer_small', 'floor_3');
+      expect(c.dirtyCash === 100, `a Small should cost exactly $1,500, left ${c.dirtyCash}`);
+      const clock = c.dayTimeSec;
+      h.wait(180);
+      expect(c.dayTimeSec === clock, 'the day clock should stay stopped at the hideout');
+      expect(Math.abs(placed.printer!.stored - 500) < 5, `half a day should print about $500, got ${placed.printer!.stored}`);
+      h.wait(185);
+      expect(Math.round(placed.printer!.stored) === 1000 && placed.printer!.status === 'daily_max', `should stop at $1,000: ${JSON.stringify(placed.printer)}`);
+      expect(h.sim.sandbox.eventLog.some((e) => e.text.includes('Daily Max')), 'the Daily Max should be announced');
+      h.menu('end_day');
+      h.wait(5);
+      expect(Math.round(placed.printer!.stored) === 1000, 'uncollected cash blocks more printing after rollover');
+      facePrinterSlot(h, hideout, 'floor_3');
+      h.press('interact');
+      h.wait(36);
+      expect(placed.printer!.stored > 90 && placed.printer!.stored < 115, `should print again once emptied on a new day, got ${placed.printer!.stored}`);
+      // away from your own hideout the shop is shut
+      h.cheatTeleport(hideout.x, hideout.z + 60, 0);
+      c.dirtyCash = 50000;
+      h.menu('buy_printer:printer_small');
+      expect(c.placeableInventory.length === 0 && c.dirtyCash === 50000, 'printers must only sell inside your own hideout');
+    },
+  },
+  {
+    name: 'printers: over the Power Limit stays off until power frees up, and Medium and Huge stay off the bench',
+    run: (h) => {
+      placePrinter(h, 'printer_medium', 'floor_1');
+      const second = placePrinter(h, 'printer_medium', 'floor_3');
+      const small = placePrinter(h, 'printer_small', 'floor_4');
+      h.wait(10);
+      expect(h.sim.career.powerUsed === 4 && small.printer!.status !== 'printing' && small.printer!.stored === 0, `4/4 power is taken: ${JSON.stringify(small.printer)}`);
+      expect(second.printer!.stored > 0, 'the second Medium fits and should print');
+      facePrinterSlot(h, enterHideout(h), 'floor_3');
+      holdInteract(h, 0.7);
+      h.wait(10);
+      const after = small.printer!.status as string;
+      expect(after === 'printing' && small.printer!.stored > 0, 'the Small should start once a Medium is picked up');
+      // a floor-only printer never snaps onto the workbench
+      const home = enterHideout(h);
+      const bench = getHideoutPlacementSlots(home).find((x) => x.id === 'bench_2')!;
+      h.sim.career.dirtyCash = 40000;
+      h.menu('buy_printer:printer_huge');
+      h.cheatTeleport(bench.x - 2.2, bench.z, home.baseY, Math.PI / 2);
+      h.sim.hideoutStartPlacementFromInventory(h.sim.career.placeableInventory.at(-1)!.id);
+      expect(!h.sim.placementPreview!.snappedSlotLabel?.includes('Workbench'), 'a Huge printer must not snap to the workbench');
+    },
+  },
+  {
+    name: 'printers: tap collects, hold picks up, never both',
+    run: (h) => {
+      const c = h.sim.career;
+      const home = enterHideout(h);
+      const placed = placePrinter(h, 'printer_small', 'floor_3');
+      c.dirtyCash = 0;
+      placed.printer!.stored = 600.5;
+      placed.printer!.printedToday = 1000; // stopped, so the numbers hold still
+      h.wait(0.1);
+      expect(h.sim.getSnapshot().printerCard?.stored === 600, `card should show $600: ${JSON.stringify(h.sim.getSnapshot().printerCard)}`);
+      holdInteract(h, 0.2);
+      expect(c.dirtyCash === 600 && c.placedHideoutItems.includes(placed), `a tap should collect $600 and leave it placed, got ${c.dirtyCash}`);
+
+      placed.printer!.stored = 400;
+      const held = () => h.sim.items.find((i) => i.kind === 'printer_small' && i.holderId === h.sim.getLocalAgent().id);
+      // turning away mid-hold cancels: no pickup, no collect
+      h.wait(1 / 60, { interact: true, interactHeld: true });
+      h.wait(0.2, { interactHeld: true });
+      h.sim.getLocalAgent().yaw = Math.PI;
+      h.wait(0.8, { interactHeld: true });
+      h.wait(0.1);
+      expect(!held() && c.dirtyCash === 600 && placed.printer!.stored === 400, 'turning away should cancel the hold');
+
+      // near it but not looking at it: [E] must never grab it
+      h.press('interact');
+      expect(!held() && c.placedHideoutItems.includes(placed), 'a tap while facing away must not pick the printer up');
+
+      // full hands: it stays put
+      c.dirtyCash = 0;
+      const me = h.sim.getLocalAgent();
+      while (me.slots.includes(null)) h.cheatGiveItem('garbage_bag');
+      facePrinterSlot(h, home, 'floor_3');
+      holdInteract(h, 0.7);
+      expect(!held() && placed.printer!.stored === 400 && c.dirtyCash === 0, 'full hands should leave the printer and its cash alone');
+      for (const id of me.slots) h.sim.items.find((i) => i.id === id)!.consumed = true;
+      me.slots = [null, null, null];
+
+      holdInteract(h, 1.5);
+      expect(held()?.printer?.stored === 400 && c.dirtyCash === 0, 'holding should pick it up with its cash inside');
+      expect(!c.placedHideoutItems.includes(placed), 'a carried printer is no longer placed');
+    },
+  },
+  {
+    name: 'printers: [E] uses the one you are aiming at, not the closest one nearby',
+    run: (h) => {
+      const c = h.sim.career;
+      placePrinter(h, 'printer_small', 'floor_3');
+      const aimed = c.placedHideoutItems.at(-1)!;
+      // a second one nearer to you, 1 m to the side and 1.5 m ahead
+      const me = h.sim.getLocalAgent();
+      const at = { x: me.pos.x, z: me.pos.z };
+      placePrinter(h, 'printer_small', 'floor_4');
+      const beside = c.placedHideoutItems.at(-1)!;
+      const besideItem = h.sim.items.find((i) => i.placedHideoutItemId === beside.id)!;
+      const stored = () => [aimed, beside].map((p) => p.printer!.stored).join();
+      for (const side of [1, -1]) {
+        beside.x = besideItem.pos.x = at.x + side;
+        beside.z = besideItem.pos.z = at.z + 1.5;
+        for (const p of [aimed, beside]) Object.assign(p.printer!, { stored: 300, printedToday: 1000 });
+        h.cheatTeleport(at.x, at.z, me.pos.y, 0);
+        holdInteract(h, 0.2);
+        expect(stored() === '0,300', `a tap should empty the one straight ahead (side ${side}): ${stored()}`);
+        // turning to the other one picks that one instead
+        h.cheatTeleport(at.x, at.z, me.pos.y, Math.atan2(side, 1.5));
+        holdInteract(h, 0.2);
+        expect(stored() === '0,0', `turning towards the nearer one should use it (side ${side})`);
+      }
+      // in one line of sight, the nearer wins
+      beside.x = besideItem.pos.x = at.x;
+      beside.z = besideItem.pos.z = at.z + 1.4;
+      for (const p of [aimed, beside]) p.printer!.stored = 300;
+      h.cheatTeleport(at.x, at.z, me.pos.y, 0);
+      holdInteract(h, 0.2);
+      expect(stored() === '300,0', 'with both dead ahead, the nearer one should be used');
+      beside.x = besideItem.pos.x = at.x + 1;
+      beside.z = besideItem.pos.z = at.z + 1.5;
+      h.cheatTeleport(at.x, at.z, me.pos.y, 0);
+      holdInteract(h, 0.7);
+      expect(!c.placedHideoutItems.includes(aimed) && c.placedHideoutItems.includes(beside), 'holding should pick up the one straight ahead');
+    },
+  },
+  {
+    name: 'printers: machines cannot overlap at any rotation, and can stand side by side',
+    run: (h) => {
+      const c = h.sim.career;
+      const home = enterHideout(h);
+      const first = placePrinter(h, 'printer_huge', 'floor_3');
+      c.dirtyCash = 50000;
+      h.menu('buy_printer:printer_huge');
+      const inv = c.placeableInventory.at(-1)!.id;
+      // `across` and `along` are metres from the first machine's centre, sideways and front to back
+      const tryAt = (across: number, along: number, turns: number, snap: boolean) => {
+        const x = first.x + across * Math.cos(first.yaw) + along * Math.sin(first.yaw);
+        const z = first.z - across * Math.sin(first.yaw) + along * Math.cos(first.yaw);
+        h.cheatTeleport(x - 2.2 * Math.sin(first.yaw), z - 2.2 * Math.cos(first.yaw), home.baseY, first.yaw);
+        expect(h.sim.hideoutStartPlacementFromInventory(inv), 'placement should start');
+        if (h.sim.placementPreview!.snapEnabled !== snap) h.sim.hideoutTogglePlacementSnap();
+        for (let i = 0; i < turns; i++) h.sim.hideoutRotatePlacement();
+        return h.sim.placementPreview!;
+      };
+      expect(!tryAt(1, 0, 0, false).valid, 'two Huge printers 1 m apart side by side must be blocked');
+      expect(!h.sim.hideoutConfirmPlacement() && c.placedHideoutItems.every((p) => p === first), 'a blocked spot must not place it');
+      expect(!tryAt(2, 0, 0, false).valid, 'still overlapping at 2 m');
+      expect(tryAt(0, 1.3, 0, false).valid, 'back to back with clearance should fit');
+      expect(!tryAt(0, 1.3, 2, false).valid, 'turned a quarter, the same spot overlaps');
+      expect(!tryAt(0, 1.3, 1, false).valid, 'turned an eighth, the same spot overlaps');
+      const snapped = tryAt(0, 0.2, 0, true);
+      expect(snapped.snappedSlotLabel === null && !snapped.valid, `the slot under the first machine must not be offered: ${snapped.snappedSlotLabel}`);
+      tryAt(0, 1.3, 0, false);
+      expect(h.sim.hideoutConfirmPlacement() && c.placedHideoutItems.some((p) => p !== first), 'back to back should place');
+      // small ones only need their own width: shoulder to shoulder is fine, closer is not
+      const spare = new AgentHarness({});
+      const s = spare.sim.career;
+      const bay = enterHideout(spare);
+      const one = placePrinter(spare, 'printer_small', 'floor_3');
+      s.dirtyCash = 5000;
+      spare.menu('buy_printer:printer_small');
+      for (const [gap, ok] of [[0.5, false], [0.7, true]] as const) {
+        spare.cheatTeleport(one.x + gap * Math.cos(one.yaw) - 2.2 * Math.sin(one.yaw), one.z - gap * Math.sin(one.yaw) - 2.2 * Math.cos(one.yaw), bay.baseY, one.yaw);
+        spare.sim.hideoutStartPlacementFromInventory(s.placeableInventory.at(-1)!.id);
+        if (spare.sim.placementPreview!.snapEnabled) spare.sim.hideoutTogglePlacementSnap();
+        expect(spare.sim.placementPreview!.valid === ok, `Small printers ${gap} m apart should ${ok ? 'fit' : 'be blocked'}`);
+      }
+    },
+  },
+  {
+    name: 'printers: placed, stowed, carried and hidden survive a reload with their cash',
+    run: () => withSaves(() => {
+      const first = new AgentHarness({ roomId: 'printer-save' });
+      const home = enterHideout(first);
+      const c = first.sim.career;
+      const fill = (cash: number, slot: string) => {
+        const placed = placePrinter(first, 'printer_small', slot);
+        placed.printer!.stored = cash;
+        placed.printer!.printedToday = 1000;
+        facePrinterSlot(first, home, slot);
+      };
+      const toHands = (slot: string) => {
+        facePrinterSlot(first, home, slot);
+        holdInteract(first, 0.7);
+      };
+      fill(100, 'floor_1');
+      fill(200, 'floor_3');
+      toHands('floor_3');
+      expect(first.sim.hideoutStowHeldItem(), 'a printer should be stowable');
+      fill(300, 'floor_3');
+      toHands('floor_3');
+      c.dirtyCash = 0;
+      first.press('interact');
+      expect(c.hiddenItems.length === 0, 'away from the safe, [E] must not hide a held printer');
+      const safe = getHideoutStorageWorldPos(home);
+      first.cheatTeleport(safe.x + 1, safe.z - 2, home.baseY, Math.PI);
+      first.press('interact');
+      expect(c.hiddenItems.at(-1)?.printer?.stored === 300, `the safe should keep the printer and its cash: ${first.observe().events}`);
+      fill(400, 'floor_3');
+      toHands('floor_3');
+      first.wait(0.1);
+      first.dispose();
+
+      const again = new AgentHarness({ roomId: 'printer-save' });
+      const saved = again.sim.career;
+      const cash = (list: { printer?: { stored: number } }[]) => list.filter((x) => x.printer).map((x) => Math.round(x.printer!.stored)).sort().join();
+      expect(cash(saved.placedHideoutItems) === '100', `placed: ${cash(saved.placedHideoutItems)}`);
+      expect(cash(saved.placeableInventory) === '200,400', `stowed and carried: ${cash(saved.placeableInventory)}`);
+      expect(cash(saved.hiddenItems) === '300', `hidden: ${cash(saved.hiddenItems)}`);
+      const world = again.sim.items.find((i) => i.placedHideoutItemId === saved.placedHideoutItems[0].id);
+      expect(world?.printer === saved.placedHideoutItems[0].printer, 'the world item and the save must share one printer state');
+      again.dispose();
+    }),
+  },
+  {
+    name: 'printers: a raid takes placed and stowed ones, not hidden ones',
+    run: (h) => {
+      const c = h.sim.career;
+      placePrinter(h, 'printer_small', 'floor_3');
+      h.sim.career.dirtyCash = 1500;
+      h.menu('buy_printer:printer_small');
+      c.placeableInventory.push({ id: 'legit', kind: 'power_cooler', value: 3200 });
+      c.hiddenItems.push({ kind: 'printer_small', value: 1500, hideoutId: c.activeHideoutId!, printer: { stored: 50, printedToday: 50, status: 'printing' } });
+      c.hideoutRaidAtSec = 0;
+      h.wait(0.2);
+      expect(c.placedHideoutItems.length === 0, 'the placed printer should be seized');
+      expect(c.placeableInventory.map((x) => x.kind).join() === 'power_cooler', 'the stowed printer should be seized and the cooler left');
+      expect(c.hiddenItems.length === 1 && c.hiddenItems[0].printer?.stored === 50, 'the hidden printer should be safe');
+      expect(h.sim.sandbox.eventLog.some((e) => e.text.includes('2× Small Printer')), 'the raid should list both printers');
+    },
+  },
+  {
+    name: 'printers: dropping one or moving hideout keeps its cash',
+    run: (h) => {
+      const c = h.sim.career;
+      const placed = placePrinter(h, 'printer_small', 'floor_3');
+      placed.printer!.stored = 250;
+      placed.printer!.printedToday = 1000;
+      holdInteract(h, 0.7);
+      h.press('drop');
+      h.wait(1.5);
+      expect(c.placedHideoutItems.length === 1 && c.placedHideoutItems[0].printer?.stored === 250, 'a dropped printer should stay yours with its cash');
+      c.cleanCash = 500000;
+      const next = h.sim.city.buildings.find((b) => b.id.startsWith('motel_annex_'))!;
+      const keypad = getHideoutKeypadWorldPos(next);
+      h.cheatTeleport(keypad.x, keypad.z, next.baseY);
+      h.press('interact');
+      h.press('interact');
+      expect(c.activeHideoutId === next.id, `should have moved: ${h.observe().events}`);
+      expect(!c.placedHideoutItems.some((p) => p.printer) && c.placeableInventory[0]?.printer?.stored === 250, 'a printer should come along packed, with its cash');
+      expect(h.sim.items.every((i) => !i.printer || i.consumed), 'no second copy may stay behind');
+    },
+  },
+  {
+    name: 'printers: old racks are refunded once',
+    run: (h) => {
+      const c = h.sim.career as typeof h.sim.career & { racks?: unknown };
+      c.racks = [
+        { kind: 'money_printer', outputReady: 2 },
+        { kind: 'cyber_bench', outputReady: 1 },
+        { kind: 'power_cooler', outputReady: 0 },
+      ];
+      expect(refundLegacyRacks(c) === 25400 && c.hideoutDirtyCash === 25400, `refund should be $25,400, stash ${c.hideoutDirtyCash}`);
+      expect(refundLegacyRacks(c) === 0 && c.hideoutDirtyCash === 25400, 'a second load must not refund again');
+    },
+  },
+  {
     name: 'harbor county prison (#213): walk from sally port through intake, cellblocks, and out to exercise yard',
     run: (h) => {
       const shell = h.sim.city.buildings.find((b) => b.id === 'bldg_harbor_prison');
@@ -4355,7 +4656,7 @@ function runSingleScenario(sc: Scenario): ScenarioResult {
 }
 
 const TIMINGS_FILE = path.join(os.tmpdir(), 'harbor-heat-scenario-timings.json');
-const HEAVY_HINTS = ['racks: one printer', 'racks:', 'hideout', 'starter garages', 'prop physics', 'prison', 'shakedown', 'big score', 'freight', 'night-cab', 'plane', 'npc'];
+const HEAVY_HINTS = ['printers:', 'hideout', 'starter garages', 'prop physics', 'prison', 'shakedown', 'big score', 'freight', 'night-cab', 'plane', 'npc'];
 
 function estimateWeight(name: string, cached: Record<string, number>): number {
   if (typeof cached[name] === 'number') return cached[name];
