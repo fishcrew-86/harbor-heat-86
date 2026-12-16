@@ -15,6 +15,15 @@ Project skills live in `.claude/skills/` so everyone who clones the repo gets th
 
 `graphify` and `caveman` are installed per user (`~/.claude/skills`), not in this repo.
 
+## Superpowers plugin (Claude Code)
+[superpowers](https://github.com/obra/superpowers) adds workflow skills such as brainstorming, writing and executing plans, systematic debugging and test-driven development. `.claude/settings.json` enables it for this repo, but doesn't download it. Run this once per clone, then restart Claude Code:
+```bash
+claude plugin install superpowers@claude-plugins-official --scope project
+```
+- **`AGENTS.md` wins** where the two disagree. Start work with `npm run work:start` and finish with `npm run work:ready`, whatever a superpowers skill suggests for branches, worktrees, merging or PRs.
+- **To opt out on your machine,** set `"superpowers@claude-plugins-official": false` under `enabledPlugins` in `.claude/settings.local.json`. Don't commit that file.
+- **Other agents** (not Claude Code) don't read this setting: see the superpowers README for how to install it there.
+
 ## How to use them
 
 ### `/grill-me` and `/grill-with-docs`
