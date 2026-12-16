@@ -1,0 +1,73 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import boatUrl from '../../assets/models/boat.glb?url';
+import planeUrl from '../../assets/models/plane.glb?url';
+import { glowsAtNight } from './atmosphere';
+
+/** Blender-built vehicle bodies (art/baku/plane.js and boat.js, #306): loading, paint and the named moving parts. */
+export type VehicleModelKind = 'plane' | 'boat';
+type Paint = Record<string, THREE.Material>;
+
+const MODEL_URL: Record<VehicleModelKind, string> = { plane: planeUrl, boat: boatUrl };
+const models: Partial<Record<VehicleModelKind, Promise<THREE.Group>>> = {};
+
+const flat = (color: number, roughness: number, metalness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
+const lamp = (color: number, emissiveIntensity: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity });
+
+let sharedPaint: Paint | undefined;
+/** Paint that is the same on every vehicle; the hull and crew colours are each vehicle's own */
+const shared = (): Paint => (sharedPaint ??= {
+  trim: flat(0x2d323b, 0.6, 0.35),
+  glass: flat(0x2a3c4a, 0.15, 0.55),
+  tyre: flat(0x1c1c1e, 0.9, 0.1),
+  steel: flat(0xa9b1ba, 0.35, 0.6),
+  chrome: flat(0xdbe2ea, 0.25, 0.7),
+  vinyl: flat(0xf3efe4, 0.6, 0.05),
+  teak: flat(0x9a7350, 0.8, 0.05),
+  mark: flat(0xc23a2e, 0.6, 0.1),
+  screen: new THREE.MeshStandardMaterial({ color: 0x3a566e, roughness: 0.15, metalness: 0.5, flatShading: true, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
+  red: lamp(0xff3030, 3),
+  green: lamp(0x30ff60, 3),
+  white: lamp(0xfff6e0, 2.4),
+  landing: glowsAtNight(lamp(0xfff6e0, 0.2), 'emissiveIntensity', 0.2, 2.6), // comes on at night
+});
+
+/** This vehicle's own paint. The stripes glow in the crew colour at night, so it reads against dark sky and water (#261). */
+export function crewPaint(skin: THREE.Material, accentColor: number, nightGlow: number): Paint {
+  const glow = new THREE.MeshStandardMaterial({ color: accentColor, emissive: accentColor, roughness: 0.4, flatShading: true });
+  return { skin, accent: flat(accentColor, 0.45, 0.2), glow: glowsAtNight(glow, 'emissiveIntensity', 0, nightGlow) };
+}
+
+/**
+ * Puts a vehicle's body in `body`, painted, and hands its parts to `ready`. A plain box of `size` stands in until the
+ * model has loaded, and stays if it can't.
+ */
+export function mountVehicleModel(kind: VehicleModelKind, rigRoot: THREE.Object3D, body: THREE.Group, paint: Paint, size: [number, number, number], ready: (part: (name: string) => THREE.Object3D) => void): void {
+  const standIn = new THREE.Mesh(new THREE.BoxGeometry(...size), paint.skin);
+  standIn.position.y = size[1] / 2;
+  body.add(standIn);
+  (models[kind] ??= new GLTFLoader().loadAsync(MODEL_URL[kind]).then(({ scene }) => scene)).then(
+    (scene) => {
+      const model = scene.clone();
+      model.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const { name } = mesh.material as THREE.Material;
+        mesh.material = paint[name] ?? shared()[name] ?? mesh.material;
+        mesh.castShadow = name !== 'screen';
+        mesh.receiveShadow = true;
+      });
+      body.remove(standIn);
+      standIn.geometry.dispose();
+      body.add(model);
+      delete rigRoot.userData.occlusionFade; // the see-through fade lists a rig's materials once: list the new ones
+      ready((name) => model.getObjectByName(name) ?? new THREE.Object3D());
+    },
+  ).catch((err) => {
+    delete models[kind]; // try again for the next one
+    console.warn(`Could not load the ${kind} model`, err);
+  });
+}
+
+/** Resolves once every vehicle model asked for so far has loaded or failed (for captures) */
+export const vehicleModelsSettled = (): Promise<unknown> => Promise.allSettled(Object.values(models));

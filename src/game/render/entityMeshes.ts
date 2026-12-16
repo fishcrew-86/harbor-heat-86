@@ -54,6 +54,8 @@ export interface VehicleRig {
   holdMat: THREE.MeshBasicMaterial | null;
   /** A boat's foam wake (#233), stretched behind it with speed */
   wake?: THREE.Mesh;
+  /** Moves the parts of a Blender-built body: propeller, control surfaces, helm (#306) */
+  animate?: (v: VehicleState, elapsed: number) => void;
 }
 
 export interface AgentRig {
@@ -651,6 +653,7 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
 
   for (const p of rig.frontWheelPivots) p.rotation.y = -v.steerAngle * 0.45;
   for (const w of rig.wheelMeshes) w.rotation.x = v.wheelSpin;
+  rig.animate?.(v, elapsed);
   rig.smokeMesh.visible = v.health < v.maxHealth * 0.45 || v.disabled;
   if (rig.smokeMesh.visible) {
     rig.smokeMesh.position.y = 1.2 + ((elapsed * 1.4) % 0.8);
