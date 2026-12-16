@@ -602,7 +602,8 @@ export class GameHUD {
     if (run) {
       // a smuggling run by air (#256)
       objKicker = 'SMUGGLING RUN';
-      objMain = `Fly the crates to the <b>${esc(run.dropName)}</b>`;
+      const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
+      objMain = airborne ? `Low and slow over the <b>${esc(run.dropName)}</b>: <kbd>G</kbd> drops a crate` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
       objSub = `${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${(run.payPerCrate * run.crates).toLocaleString()} DIRTY</span>`;
       objTone = 'job';
     } else if (fj) {

@@ -36,7 +36,7 @@ export interface InteriorDef {
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence';
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -368,6 +368,8 @@ export interface ItemEntity {
   vel: Vec3;
   yaw: number;
   grounded: boolean;
+  /** Falling under a parachute after being kicked out of a plane (#257) */
+  chute?: boolean;
   /** True once the item is spent (sold, banked, delivered, confiscated); it leaves the world */
   consumed: boolean;
 }

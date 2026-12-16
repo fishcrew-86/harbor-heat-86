@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
+import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
 import { findStreetLampPositions, isInsideRoad } from '../data/streetLamps';
@@ -42,6 +43,7 @@ import { findNearestRoadNode } from '../sim/pathfinding';
 import * as THREE from 'three';
 import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
+import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
 import { BUST_FINE_PER_HEAT, buyFrontBusiness, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
@@ -745,6 +747,65 @@ const scenarios: Scenario[] = [
       h.press('interact');
       const next = (): { dropSiteId: string } | null | undefined => sim.career.activeSmuggleRun;
       expect(next()?.dropSiteId !== undefined && next()?.dropSiteId !== run!.dropSiteId, 'the next run should go to another island');
+    },
+  },
+  {
+    name: 'air-drops (#257): low and slow over the island drop, [G] kicks a crate out under a parachute; on the drop it pays, in the sea it is lost, too fast is refused',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const office = city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun!;
+      expect(run, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run.dropSiteId)!.nodes.drop;
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      // load both crates straight into the hold (carrying them there is covered by the smuggling-run scenario)
+      for (const crate of sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed)) {
+        crate.inVehicleTrunkId = plane.id;
+        plane.trunkSlots.push(crate.id);
+      }
+      h.cheatTeleport(plane.pos.x, plane.pos.z + 1.5, plane.pos.y);
+      h.press('enter_exit');
+      expect(agent.vehicleId === plane.id, 'the pilot should board the plane');
+      const inHold = (): number => plane.trunkSlots.length;
+      const dropped = () => sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.inVehicleTrunkId && !it.consumed && !it.holderId);
+      const fly = (seconds: number, release?: () => boolean) => {
+        for (let i = 0; i < Math.round(seconds * 60); i++) {
+          const inp = { ...createEmptyPlayerInput(), drop: release ? release() : false };
+          sim.step(inp, 1 / 60);
+          if (inp.drop) release = undefined;
+        }
+      };
+      const airborne = (x: number, z: number, yaw: number, speed: number) => {
+        plane.grounded = false;
+        plane.pos = { x, y: 40, z };
+        plane.yaw = yaw;
+        plane.speed = speed;
+        plane.pitch = 0;
+        plane.roll = 0;
+        plane.power = 0.45;
+      };
+      // too fast: refused, and the crate stays in the hold
+      airborne(drop.x, drop.z + 160, Math.PI, 60);
+      fly(0.2, () => true);
+      expect(inHold() === 2, 'a drop at 60 m/s should be refused');
+      // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
+      const before = sim.career.dirtyCash;
+      airborne(drop.x, drop.z + 120, Math.PI, 34);
+      fly(14, () => plane.pos.z - drop.z <= 64);
+      expect(inHold() === 1, 'one crate should have left the hold');
+      expect(run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate,
+        `the crate should land on the drop and pay (delivered ${run.delivered}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
+      // out over the sea: the second crate is lost and pays nothing
+      airborne(drop.x + 400, drop.z, Math.PI / 2, 34);
+      fly(14, () => true);
+      const lost = sim.items.find((it) => it.kind === 'smuggle_crate' && it.consumed && !it.inVehicleTrunkId && it.pos.x > drop.x + 200);
+      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate, 'a crate dropped into the sea should be lost, unpaid');
     },
   },
   {
@@ -1916,6 +1977,86 @@ const scenarios: Scenario[] = [
       place(0, -15);
       walk('north to dispatch', [[0, -9.5], [-7.5, -4.5]]);
       expect(local.insideBuildingId === site.id, 'north entrance should lead inside Metro Police Precinct');
+    },
+  },
+  {
+    name: 'laundromat (#267): the street door reaches the machines, service desk and back office, and the purchase spot stays put',
+    run: (h) => {
+      const city = h.sim.city;
+      const site = city.sites.find(({ id }) => id === 'bldg_front_laundromat')!;
+      const shell = city.buildings.find(({ id }) => id === site.id)!;
+      const front = city.frontBusinesses.find(({ id }) => id === 'front_laundromat')!;
+      expect(front.x === -76 && front.z === -16, `the purchase spot should stay on the pavement, got ${front.x},${front.z}`);
+      const local = h.sim.getLocalAgent();
+      h.sim.getLocalVehicle()!.driverId = null;
+      local.vehicleId = null;
+      const colliders = buildSolidColliders(city);
+      const input = { ...createEmptyPlayerInput(), throttle: 1 };
+      const walk = (path: [number, number][], blocked = false) => {
+        for (const [lx, lz] of path) {
+          const to = { x: shell.x + lx, z: shell.z + lz };
+          let tick = 0;
+          for (; tick < 600 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.35; tick++) {
+            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
+            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
+          }
+          expect(blocked === (tick === 600), `(${lx}, ${lz}) should be ${blocked ? 'blocked' : 'reachable'}`);
+          local.vel = { x: 0, y: 0, z: 0 };
+        }
+      };
+      local.pos = { x: shell.x + 11, y: 0, z: shell.z };
+      local.vel = { x: 0, y: 0, z: 0 };
+      walk([[6.5, 0]]);
+      expect(local.insideBuildingId === site.id, 'the street door should lead inside the laundromat');
+      walk([[6.2, -5.2], [0, -5.2], [-0.8, -2], [-0.8, 4.9], [5.8, 4.9], [-0.8, 4.9]]);
+      walk([[-5.6, 4.5], [-5.8, 2.6]]);
+      // the partition is solid: no walking straight from the office to the service desk
+      walk([[-1.4, 1.5]], true);
+    },
+  },
+  {
+    name: 'fence (#271): goods sell only in the back room, and the repair shop is the only way in',
+    run: (h) => {
+      const city = h.sim.city;
+      const shell = city.buildings.find(({ id }) => id === 'bldg_fence')!;
+      const local = h.sim.getLocalAgent();
+      h.sim.getLocalVehicle()!.driverId = null;
+      local.vehicleId = null;
+      const colliders = buildSolidColliders(city);
+      const input = { ...createEmptyPlayerInput(), throttle: 1 };
+      const walk = (path: [number, number][], blocked = false) => {
+        for (const [lx, lz] of path) {
+          const to = { x: shell.x + lx, z: shell.z + lz };
+          let tick = 0;
+          for (; tick < 600 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.35; tick++) {
+            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
+            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
+          }
+          expect(blocked === (tick === 600), `(${lx}, ${lz}) should be ${blocked ? 'blocked' : 'reachable'}`);
+          local.vel = { x: 0, y: 0, z: 0 };
+        }
+      };
+      local.pos = { x: shell.x - 11.5, y: 0, z: shell.z };
+      local.vel = { x: 0, y: 0, z: 0 };
+      const cash = () => h.sim.career.dirtyCash;
+      // the repair shop: Al won't buy over the counter
+      walk([[-6.5, 0], [-4.8, -1.8]]);
+      expect(local.insideBuildingId === shell.id, 'the shop door should lead inside');
+      h.cheatGiveItem('cyber_stash');
+      const before = cash();
+      expect(h.observe().prompt?.includes('Stockroom') ?? false, `the shop should send you to the stockroom: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(cash() === before, 'nothing should sell in the shop');
+      walk([[0, -1.8]], true); // the back wall is solid
+      // round the parts shelf, through the hidden doorway
+      walk([[-5, 0], [-5, 6.5], [0, 6.5], [-0.2, 0]]);
+      if (!local.slots.some(Boolean)) h.cheatGiveItem('cyber_stash');
+      h.press('interact');
+      expect(cash() > before, `the back room should buy: ${h.observe().events}`);
+      walk([[5, 1.6]]);
+      walk([[11.5, 1.6]], true); // no back door onto the street
+      walk([[-0.2, 1.6], [0, 6.5], [-5, 6.5], [-6.5, 0], [-11.5, 0]]);
+      expect(local.insideBuildingId === null, 'the way out should be back through the shop');
     },
   },
   {
@@ -3257,6 +3398,82 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'pedestrians (#251): yield to approaching cars, then pass oncoming people and the player',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const nav = gridProvider(data), crossings = pedestrianCrossings(h.sim.city);
+      const index = crossings.findIndex((c) => c.from.x === c.to.x);
+      const crossing = crossings[index], { strip } = crossing;
+      const x = (strip.x0 + strip.x1) / 2, z = (strip.z0 + strip.z1) / 2;
+      const start = nav.nearestWalkable({ x, z: crossing.from.z - 2, y: 0 }, 1)!;
+      const end = nav.nearestWalkable({ x, z: crossing.to.z + 2, y: 0 }, 1)!;
+      const forced = { ...nav, randomReachablePoint: (p: Vec3) => p.z < z ? end : start };
+      const speed = 10, secondsToCrossing = 1.5;
+      const car = { pos: { x: x - speed * secondsToCrossing, z, y: 0 }, vel: { x: speed, y: 0, z: 0 }, radius: 2 };
+      expect(crossingBusy(crossing, [car], 0), 'approaching traffic should reserve the crossing');
+      const solo = new PedestrianPopulation(forced, crossings, [start]);
+      const person = solo.people[0];
+      for (let i = 0; i < 150; i++) solo.step(1 / 60, [start], [], [car]);
+      expect(person.state === 'waiting' && person.pos.z < strip.z0, 'wait on the pavement');
+      const player = { x: start.x, z: strip.z0 + 3, y: start.y };
+      for (let i = 0; i < 1200 && person.pos.z < strip.z1; i++) {
+        solo.step(1 / 60, [start], [player], []);
+        expect(Math.hypot(player.x - person.pos.x, player.z - person.pos.z) >= 0.84, 'player overlap');
+      }
+      expect(person.pos.z >= strip.z1, 'resume after the car passes and sidestep the player');
+      const pair = new PedestrianPopulation(forced, crossings, [start, end]);
+      const [a, b] = pair.people;
+      for (let i = 0; i < 1200 && a.pos.z < b.pos.z + 1; i++) {
+        pair.step(1 / 60, [start], [], []);
+        expect(Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) >= 0.74, 'pedestrian overlap');
+      }
+      expect(a.pos.z > b.pos.z, 'oncoming pedestrians must pass each other');
+    },
+  },
+  {
+    name: 'pedestrians (#251): stable population wanders for five minutes on the baked grid',
+    run: (h) => {
+      const city = h.sim.city;
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(city), nav = gridProvider(data);
+      const pop = h.sim.population = createPopulation(data, crossings);
+      const people = h.sim.getSnapshot().pedestrians;
+      expect(people.length === 50 && new Set(people.map((p) => p.id)).size === 50, 'expected 50 stable people');
+      const starts = people.map((p) => ({ ...p.pos }));
+      const origin = starts[0], travel = people.map(() => 0);
+      const last = people.map((p) => p.pos);
+      const anchors = people.map((p) => p.pos);
+      const since = people.map(() => 0);
+      let changes = 0;
+      for (let tick = 0; tick < 5 * 60 * 60; tick++) {
+        const near = people[0].near;
+        pop.step(1 / 60, tick % 1200 < 600 ? [origin] : [], [], []);
+        if (near !== people[0].near) changes++;
+        for (const [i, person] of people.entries()) {
+          if (Math.hypot(anchors[i].x - person.pos.x, anchors[i].z - person.pos.z) > 0.6) {
+            anchors[i] = person.pos;
+            since[i] = tick;
+          }
+          // everyone asks for a first route at once and they are planned in turn, so the first move may take longer
+          if (tick - since[i] >= (since[i] ? 6 : 12) * 60) throw new Error(
+            `pedestrian ${i} stalled at tick ${tick}, state ${person.state}, position ${JSON.stringify(person.pos)}`);
+          if (last[i] === person.pos) continue;
+          const { x, z } = person.pos;
+          const delta = Math.hypot(last[i].x - x, last[i].z - z);
+          expect(delta < (person.near ? 0.04 : 0.5) && person.id === i && nav.isWalkable(x, z),
+            'teleport, ID change or invalid step');
+          travel[i] += delta;
+          last[i] = person.pos;
+        }
+      }
+      expect(changes > 1 && pop.people.length === 50, 'population should survive tier changes');
+      expect(Math.min(...travel) > 100, `shortest trip total: ${Math.min(...travel)}`);
+      const before = people.map((p) => p.pos);
+      h.wait(1);
+      expect(h.sim.getSnapshot().pedestrians.some((p) => p.pos !== before[p.id]), 'host tick must advance the crowd');
+    },
+  },
+  {
     name: 'pedestrians (#248): mainland districts, bridge shoulders and road clearance',
     run: (h) => {
       const city = h.sim.city;
@@ -3767,6 +3984,73 @@ const scenarios: Scenario[] = [
       arrived(h, `${control.x}, ${blockB.z - 5}`, { radius: 2.0 });
       arrived(h, `${yard.x}, ${yard.z}`, { radius: 2.5 });
       expect(h.observe().player.inside === null, `expected outside in exercise yard, got ${h.observe().player.inside}`);
+    },
+  },
+  {
+    name: 'casino koi billboard (#282): the pond keeps game time, never races to catch up, and alternates feeding and paw',
+    run: () => {
+      expect(koiEventsBetween(0, 20).map((e) => e.kind).join() === 'feed', 'first event is a feeding at 20 s');
+      expect(koiEventsBetween(20, 40).map((e) => e.kind).join() === 'paw', 'an event on the boundary fires once, then the paw');
+      expect(koiEventsBetween(0, 80).every((e) => e.u >= 0.2 && e.u <= 0.8 && e.v >= 0.25 && e.v <= 0.75), 'events land well inside the board');
+      // a canvas whose drawing calls do nothing: the pond engine itself is the real one
+      const noop = () => new Proxy({} as Record<PropertyKey, unknown>, { get: (o, k) => o[k] ?? (() => undefined), set: (o, k, v) => { o[k] = v; return true; } });
+      const ctx = noop();
+      const g = globalThis as { Path2D?: unknown };
+      const { Path2D } = g;
+      const { createPond } = globalThis.AsciiKoi;
+      try {
+        g.Path2D = function () { return noop(); }; // browser-only; the paw is drawn with it
+        let engine!: ReturnType<typeof createPond>;
+        globalThis.AsciiKoi.createPond = (opts) => (engine = createPond(opts));
+        const [w, height] = [KOI_POND_WIDTH, KOI_POND_WIDTH * (480 / 1160)];
+        const pond = new KoiPond({ width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement, w, height, 1);
+        pond.advanceTo(5000); // the first call only sets the baseline
+        expect(pond.time === 0, 'joining late does not fast-forward');
+        pond.advanceTo(5000.1);
+        expect(Math.abs(pond.time - 0.1) < 1e-6, 'follows game time');
+        pond.advanceTo(5600);
+        expect(Math.abs(pond.time - 0.35) < 1e-6, 'a long gap moves it on by at most 0.25 s');
+        pond.advanceTo(5600);
+        pond.advanceTo(10);
+        expect(Math.abs(pond.time - 0.35) < 1e-6, 'a pause or a clock reset holds it still');
+
+        const seen: string[] = [];
+        let sparse = 0;
+        let scared = 0;
+        let calm = 0;
+        const frames = 12 * 300; // five minutes
+        for (let i = 1; i <= frames; i++) {
+          const events = pond.advanceTo(10 + i / 12);
+          if (i <= 12 * 41) seen.push(...events.map((e) => e.kind));
+          // how many koi's worth of body is on the board
+          const onBoard = engine.fish.reduce((sum, f) => {
+            let inside = 0;
+            for (let n = 0; n < f.nodes.length; n += 2) {
+              const x = f.nx + (f.nodes[n] * KOI_SCALE) / w;
+              const y = f.ny + (f.nodes[n + 1] * KOI_SCALE) / height;
+              if (x > 0 && x < 1 && y > 0 && y < 1) inside++;
+            }
+            return sum + inside / (f.nodes.length / 2);
+          }, 0);
+          if (onBoard < 1) sparse++;
+          const paw = events.find((e) => e.kind === 'paw');
+          if (paw) {
+            for (let k = 0; k < 4; k++) pond.advanceTo(10 + (i += 1) / 12); // let the paw land
+            for (const f of engine.fish) {
+              if (Math.hypot((f.nx - paw.u) * w, (f.ny - paw.v) * height) > 100) continue;
+              if (f.flee > 0) scared++;
+              else calm++;
+            }
+          }
+        }
+        expect(seen.join() === 'feed,paw', `expected feed,paw, got ${seen.join()}`);
+        expect(engine.fish.length === KOI_COUNT && engine.fish.every((f) => f.seen === 1), `every koi in the pond is drawn, so none eats unseen (${engine.fish.map((f) => f.seen).join()})`);
+        expect(scared > 0 && calm === 0, `every koi near the paw bolts: ${scared} did, ${calm} did not`);
+        expect(sparse / frames < 0.02, `the board should rarely show less than one koi, was ${((100 * sparse) / frames).toFixed(1)}% of five minutes`);
+      } finally {
+        g.Path2D = Path2D;
+        globalThis.AsciiKoi.createPond = createPond;
+      }
     },
   },
 ];
