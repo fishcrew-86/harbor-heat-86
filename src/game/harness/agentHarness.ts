@@ -78,6 +78,8 @@ export interface PointOfInterest {
   z: number;
   /** For walk-in interiors: a point just outside the doorway to path through */
   doorway?: { x: number; z: number };
+  /** For a room that isn't in line with the doorway: points to walk between the doorway and the target */
+  insideRoute?: { x: number; z: number }[];
   /** Interior doorway is wide enough to drive a vehicle through (e.g. Hideout Bay 1) */
   driveIn?: boolean;
 }
@@ -270,6 +272,9 @@ export class AgentHarness {
       if (!b.interior) continue;
       const off = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[b.interior.doorSide];
       const half = (off[0] !== 0 ? b.width : b.depth) * 0.5;
+      const hidden = city.sites.find((s) => s.id === b.id)?.nodes.hidden_door;
+      const insideRoute = hidden && [...(hidden.approach?.via ?? []), hidden]
+        .filter((p) => Math.abs(p.x - b.x) < b.width * 0.5 && Math.abs(p.z - b.z) < b.depth * 0.5);
       pois.push({
         id: b.id,
         name: b.name,
@@ -278,6 +283,7 @@ export class AgentHarness {
         y: b.baseY,
         z: b.z,
         doorway: { x: b.x + off[0] * (half + 3), z: b.z + off[1] * (half + 3) },
+        insideRoute,
         driveIn: b.interior.doorWidth >= 7,
       });
     }
@@ -383,6 +389,7 @@ export class AgentHarness {
       const here = this.listPOIs().find((p) => p.id === local.insideBuildingId);
       if (here?.doorway) {
         waypoints.push({ x: here.x, z: here.z, must: true }); // re-center first so the doorway line is clear
+        for (const p of [...(here.insideRoute ?? [])].reverse()) waypoints.push({ x: p.x, z: p.z, must: true });
         waypoints.push({ ...here.doorway, must: true });
       }
     }
@@ -390,7 +397,10 @@ export class AgentHarness {
     if (distXZ(local.pos, finalPt) > 40) {
       for (const n of findRoadPath(this.sim.city, local.pos, approach, this.sim.career.blockedBridgeIds)) waypoints.push({ x: n.x, z: n.z });
     }
-    if (poi.doorway && !parkAtDoor) waypoints.push({ ...poi.doorway, must: true });
+    if (poi.doorway && !parkAtDoor) {
+      waypoints.push({ ...poi.doorway, must: true });
+      for (const p of poi.insideRoute ?? []) waypoints.push({ x: p.x, z: p.z, must: true });
+    }
     waypoints.push({ x: finalPt.x, z: finalPt.z, final: true });
 
     const startEvents = new Set(this.sim.sandbox.eventLog.map((e) => e.id));

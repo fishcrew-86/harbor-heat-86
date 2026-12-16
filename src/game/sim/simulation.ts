@@ -1,5 +1,6 @@
 import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
+import { inFenceBackRoom } from '../data/fenceShop';
 import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
 import {
@@ -2206,8 +2207,8 @@ export class GameSimulation {
       return;
     }
 
-    // 6b. Sell goods to the Chrome Alley Fence
-    if (local.insideBuildingId === this.city.placements.fence?.siteId) {
+    // 6b. Sell goods to the fence, in the back room behind the TV repair shop (#271)
+    if (inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)) {
       const res = cashInCarriedItems(local, this.items, ['cyber_stash']);
       if (res.total > 0) {
         this.career.dirtyCash += res.total;
@@ -2729,7 +2730,9 @@ export class GameSimulation {
       return this.career.bankCash > 0 ? `[E] Withdraw $${Math.min(1000, this.career.bankCash).toLocaleString()} to your Wallet (Bank $${this.career.bankCash.toLocaleString()})` : 'BANK: your account is empty';
     }
 
-    if (local.insideBuildingId === this.city.placements.fence?.siteId) {
+    if (local.insideBuildingId === this.city.placements.fence?.siteId && !inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)
+      && this.isHoldingKind(local, 'cyber_stash')) return 'AL: "Not out here! Stockroom, behind the parts shelf."';
+    if (inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)) {
       return this.isHoldingKind(local, 'cyber_stash') ? '[E] Sell goods to the Fence (Dirty Cash)' : 'FENCE: bring Cyber-Tech Stash Crates to sell';
     }
 
