@@ -39,8 +39,8 @@ hull.patch('body', 'accent', TOP, 't', [[-3.08, 0.3, 0.35], [1.2, 0.3, 0.35], [2
 hull.patch('body', 'trim', TOP, 't', [[-3.08, 0.0, 0.1], [1.2, 0.0, 0.1], [2.75, 0.0, 0.08]], 0.014);
 const zs = ST.map((s) => s[0]);
 for (const side of [(p) => p, flip]) { // rubbing strake with a bright insert
-  path('body', 'trim', zs.map((z) => side(gun(z, -0.015, -0.02))), 0.1, 0.06, [0, 1, 0]);
-  path('body', 'chrome', zs.map((z) => side(gun(z, -0.047, -0.02))), 0.03, 0.02, [0, 1, 0]);
+  path('body', 'trim', [...zs.slice(0, -1).map((z) => side(gun(z, -0.015, -0.02))), [0, gun(3.2)[1] - 0.02, 3.23]], 0.1, 0.06, [0, 1, 0]);
+  path('body', 'chrome', [...zs.slice(0, -1).map((z) => side(gun(z, -0.047, -0.02))), [0, gun(3.2)[1] - 0.02, 3.262]], 0.03, 0.02, [0, 1, 0]);
 }
 
 // ---- Deck: a crowned foredeck, side decks and an aft deck round the sunken cockpit
@@ -143,8 +143,8 @@ for (const s of [-1, 1]) {
   const lamp = gun(2.5, 0.16, 0.075);
   box('body', s > 0 ? 'red' : 'green', 0.11, 0.1, 0.18, s * lamp[0], lamp[1], 2.5, 0.02);
 }
-rod('body', 'chrome', [0.82, 0.6, -2.95], [0.82, 1.4, -2.95], 0.03);
-box('body', 'white', 0.1, 0.1, 0.1, 0.82, 1.44, -2.95, 0.02);
+rod('body', 'chrome', [0.82, 0.6, -2.95], [0.82, 1.02, -2.95], 0.03);
+box('body', 'white', 0.1, 0.1, 0.1, 0.82, 1.06, -2.95, 0.02);
 letters('body', 'trim', 'HH86', 0.17, (u, v) => [0.86 - u, 0.3 + v, -3.112], [0, 0, -1]);
 
 // ---- Outboard: bracket on the transom, then everything that swings when you steer

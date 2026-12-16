@@ -23,7 +23,7 @@ const shared = (): Paint => (sharedPaint ??= {
   tyre: flat(0x1c1c1e, 0.9, 0.1),
   steel: flat(0xa9b1ba, 0.35, 0.6),
   chrome: flat(0xdbe2ea, 0.25, 0.7),
-  vinyl: softLight(0xf3efe4, 0.22), // pale seats and dials catch a little light after dark, so the cockpit reads
+  vinyl: softLight(0xf3efe4, 0.12), // pale seats and dials catch a little light after dark, so the cockpit reads
   gauge: softLight(0xf3efe4, 1),
   teak: flat(0x9a7350, 0.8, 0.05),
   mark: flat(0xc23a2e, 0.6, 0.1),

@@ -20,7 +20,7 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
   const skin = new THREE.MeshStandardMaterial({ color: 0xebe5d3, roughness: 0.5, metalness: 0.2, flatShading: true });
 
   // at speed the propeller blurs into a faint disc, rather than blades that seem to stand still or turn backwards
-  const blur = new THREE.Mesh(new THREE.CircleGeometry(1.15, 24), new THREE.MeshBasicMaterial({ color: 0x3a3f47, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+  const blur = new THREE.Mesh(new THREE.CircleGeometry(1.15, 48), new THREE.MeshBasicMaterial({ color: 0x3a3f47, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
   blur.position.set(0, 1.45, 4.3);
   blur.visible = false;
   body.add(blur);
@@ -37,7 +37,7 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
       const steer = clamp(s.steerAngle, -1, 1);
       prop.rotation.z = s.wheelSpin;
       const rate = (s.wheelSpin - last.spin) / dt; // radians a second
-      blur.material.opacity += (clamp((rate - 25) / 50, 0, 1) * 0.3 - blur.material.opacity) * ease;
+      blur.material.opacity += (clamp((rate - 25) / 50, 0, 1) * 0.2 - blur.material.opacity) * ease;
       blur.visible = blur.material.opacity > 0.01;
       // turning right: the rudder swings right, the right aileron lifts and the left one drops
       rudder.rotation.y = steer * 0.4;
