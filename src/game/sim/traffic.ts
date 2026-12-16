@@ -1,0 +1,232 @@
+import { rng, type Crosswalk } from '../data/streetLayout';
+import type { Vec3, VehicleState } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { Lane } from '../harness/bakeLanes';
+import type { TrafficBody } from './pedestrians';
+
+type Point = Pick<Vec3, 'x' | 'z'>;
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
+const GAP = 6; // centre to centre for a stopped queue
+const BRAKE = 5;
+
+// A junction crossing starts 2.5 m before the lane end, with 3.5 m of clearance.
+function junctionLine(lane: Lane, length: number) {
+  return lane.stops.find(s => length - s.distance <= 6)?.distance ?? length - 3;
+}
+
+// Sample the quadratic by arc length so tight corners don't change the car's speed.
+function route(lane: Lane, lanes: Lane[], exit: Lane['exits'][number]) {
+  const length = distance(lane.start, lane.end);
+  const samples = [{ p: lane.start, s: 0 }, { p: lane.end, s: length }];
+  for (let i = 1; i <= 16; i++) {
+    const t = i / 16;
+    const p = mix(mix(lane.end, exit.control, t), mix(exit.control, lanes[exit.next].start, t), t);
+    const last = samples[samples.length - 1];
+    samples.push({ p, s: last.s + distance(last.p, p) });
+  }
+  const out = lanes[exit.next];
+  const turn = Math.sign((lane.end.x-lane.start.x)*(out.end.z-out.start.z) -
+    (lane.end.z-lane.start.z)*(out.end.x-out.start.x));
+  return { next: exit.next, turn, control: exit.control, length, total: samples[samples.length - 1].s, samples };
+}
+
+interface Driver extends TrafficBody {
+  id: number;
+  lane: number;
+  path: ReturnType<typeof route>;
+  s: number;
+  speed: number;
+  yaw: number;
+  ticket: number;
+  blockedSeconds: number;
+  trips: number;
+  previous: { x: number; z: number; yaw: number };
+  braking: boolean;
+  travel: number;
+}
+
+function pose(car: Driver) {
+  const { samples } = car.path;
+  let i = 1;
+  while (i < samples.length - 1 && samples[i].s < car.s) i++;
+  const a = samples[i-1], b = samples[i];
+  const fraction = (car.s-a.s)/(b.s-a.s);
+  if (i === 1) {
+    Object.assign(car.pos, mix(a.p, b.p, fraction));
+    car.yaw = Math.atan2(b.p.x-a.p.x, b.p.z-a.p.z);
+  } else {
+    // Evaluate the curve and its tangent between arc-length samples to avoid
+    // stepping through 16 discrete headings during a turn.
+    const t = (i - 2 + fraction)/(samples.length - 2);
+    const p = mix(samples[1].p, car.path.control, t);
+    const q = mix(car.path.control, samples[samples.length-1].p, t);
+    Object.assign(car.pos, mix(p, q, t));
+    car.yaw = Math.atan2(q.x-p.x, q.z-p.z);
+  }
+  car.vel.x = Math.sin(car.yaw)*car.speed;
+  car.vel.z = Math.cos(car.yaw)*car.speed;
+}
+
+/** Host-only lane simulation. Traffic never occupies an owned vehicle slot. */
+export class TrafficFleet {
+  readonly cars: Driver[] = [];
+  private readonly random = rng(290);
+  private readonly paths: ReturnType<typeof route>[][];
+  private readonly owners = new Map<string, Driver>();
+  private readonly busy = new Set<number>();
+  private sequence = 0;
+
+  constructor(private lanes: Lane[], private crossings: Crosswalk[], count = 5) {
+    this.paths = lanes.map(l => l.exits.map(e => route(l, lanes, e)));
+    const pool = lanes.map((_, i) => i);
+    if (count > pool.length) throw new Error('Not enough lanes for traffic');
+    for (let id = 0; id < count; id++) {
+      const [lane] = pool.splice(Math.floor(this.random()*pool.length), 1);
+      const path = this.choose(lane);
+      const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, ticket: 0, trips: 0,
+        previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0, blockedSeconds: 0,
+        pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
+      pose(car);
+      Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
+      this.cars.push(car);
+    }
+  }
+
+  // Lane drivers stay on their paths. Resolve the host against each moving
+  // rectangle along its shallowest separating axis, preserving tangential speed.
+  resolveContact(player: VehicleState) {
+    const a = VEHICLE_ARCHETYPES[player.archetype];
+    const ax = Math.sin(player.yaw), az = Math.cos(player.yaw);
+    for (const car of this.cars) {
+      const b = VEHICLE_ARCHETYPES[car.id % 3 === 0 ? 'coupe' : 'sedan'];
+      const dx = player.pos.x - car.pos.x, dz = player.pos.z - car.pos.z;
+      if (player.pos.y >= car.pos.y + b.height || car.pos.y >= player.pos.y + a.height ||
+          dx*dx + dz*dz > ((a.length + a.width + b.length + b.width) / 2) ** 2) continue;
+      const bx = Math.sin(car.yaw), bz = Math.cos(car.yaw);
+      let depth = Infinity, nx = 0, nz = 0;
+      for (const [x, z] of [[ax, az], [az, -ax], [bx, bz], [bz, -bx]]) {
+        const gap = dx*x + dz*z;
+        const overlap = (a.length*Math.abs(ax*x + az*z) + a.width*Math.abs(az*x - ax*z) +
+          b.length*Math.abs(bx*x + bz*z) + b.width*Math.abs(bz*x - bx*z)) / 2 - Math.abs(gap);
+        if (overlap < depth) {
+          depth = overlap;
+          nx = gap < 0 ? -x : x;
+          nz = gap < 0 ? -z : z;
+        }
+      }
+      if (depth <= 0) continue;
+      player.pos.x += nx*depth;
+      player.pos.z += nz*depth;
+      const closing = (player.vel.x-car.vel.x)*nx + (player.vel.z-car.vel.z)*nz;
+      if (closing < 0) {
+        player.vel.x -= closing*nx;
+        player.vel.z -= closing*nz;
+        player.speed = player.vel.x*ax + player.vel.z*az;
+      }
+    }
+  }
+
+  private choose(lane: number) {
+    const choices = this.paths[lane];
+    return choices[Math.floor(this.random()*choices.length)];
+  }
+
+  private exitClear(next: number, obstacles: readonly TrafficBody[]) {
+    const mouth = this.lanes[next].start;
+    if (obstacles.some(b => Math.abs(b.pos.y) < 2 && distance(b.pos, mouth) < b.radius + 2.5)) return false;
+    return !this.cars.some(c => c.lane === next && c.s < GAP + 3) &&
+      !this.lanes[next].stops.some(s => s.distance < GAP + 3 && this.busy.has(s.crossing));
+  }
+
+  step(dt: number, people: readonly Vec3[], obstacles: readonly TrafficBody[] = []) {
+    this.busy.clear();
+    this.crossings.forEach(({ strip: r }, i) => {
+      if (people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0-0.4 && p.x <= r.x1+0.4 &&
+          p.z >= r.z0-0.4 && p.z <= r.z1+0.4)) this.busy.add(i + 1);
+    });
+    // Retain the junction until the rear bumper clears the outgoing lane mouth.
+    for (const [key, car] of this.owners) {
+      if (this.lanes[car.lane].junction !== key && car.s > car.radius) this.owners.delete(key);
+    }
+    const waiting: Driver[] = [];
+    for (const car of this.cars) {
+      const remaining = car.path.length - car.s;
+      if (remaining > 12 || remaining < 0) continue;
+      if (!car.ticket) car.ticket = ++this.sequence;
+      const lane = this.lanes[car.lane];
+      const crossing = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing));
+      let blocked = crossing || !this.exitClear(car.path.next, obstacles);
+      // Change intent only while stopped at the line, never mid-turn or for a pedestrian.
+      const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
+      car.blockedSeconds = blocked && !crossing && atLine ? car.blockedSeconds + dt : 0;
+      if (car.blockedSeconds >= 3) {
+        const alternate = this.paths[car.lane].find(path => this.exitClear(path.next, obstacles));
+        if (alternate) {
+          car.path = alternate;
+          car.blockedSeconds = 0;
+          blocked = false;
+        }
+      }
+      if (blocked && junctionLine(lane, car.path.length) - car.s >= car.speed*car.speed/(2*BRAKE) &&
+          this.owners.get(lane.junction) === car) this.owners.delete(lane.junction);
+      if (!blocked && !this.cars.some(c => c.lane === car.lane && c.s > car.s)) waiting.push(car);
+    }
+    for (const car of waiting.sort((a, b) => a.ticket-b.ticket)) {
+      const key = this.lanes[car.lane].junction;
+      if (!this.owners.has(key)) this.owners.set(key, car);
+    }
+    for (const car of this.cars) {
+      const lane = this.lanes[car.lane], path = car.path;
+      const remaining = path.length - car.s;
+      let gap = Infinity;
+      const owns = this.owners.get(lane.junction) === car;
+      if (!owns) gap = junctionLine(lane, path.length) - car.s;
+      const exit = this.lanes[path.next].stops.find(s => s.distance === 0);
+      car.reserved = owns && exit ? this.crossings[exit.crossing - 1] : undefined;
+      for (const stop of lane.stops) {
+        const ahead = stop.distance - car.s;
+        if (ahead < -3.5 || !this.busy.has(stop.crossing)) continue;
+        // A walker at the kerb can arrive too late for normal braking. The
+        // swept footprint keeps them waiting, but never ignore someone on the strip.
+        if (ahead < car.speed * car.speed / (2 * BRAKE)) {
+          const { strip: r } = this.crossings[stop.crossing - 1];
+          if (!people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0 && p.x <= r.x1 &&
+              p.z >= r.z0 && p.z <= r.z1)) continue;
+        }
+        gap = Math.min(gap, ahead);
+      }
+      for (const other of this.cars) {
+        if (other.lane === car.lane && other.s > car.s) gap = Math.min(gap, other.s-car.s-GAP);
+        if (other.lane === path.next) gap = Math.min(gap, path.total-car.s+other.s-GAP);
+      }
+      const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+      for (const body of obstacles) {
+        const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
+        const ahead = dx*fx + dz*fz;
+        if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < body.radius+1)
+          gap = Math.min(gap, ahead-body.radius-car.radius-1);
+      }
+      // Leave enough distance after this step to brake from the new speed.
+      const decel = BRAKE * dt;
+      const target = Math.min(remaining < 12 ? 6 : 12,
+        Math.sqrt(decel*decel + 2*BRAKE*Math.max(0, gap)) - decel);
+      car.previous.x = car.pos.x;
+      car.previous.z = car.pos.z;
+      car.previous.yaw = car.yaw;
+      car.braking = target < car.speed - 0.01 || gap < 0.1;
+      car.speed += Math.max(-BRAKE*dt, Math.min(3*dt, target-car.speed));
+      car.speed = Math.min(car.speed, Math.max(0, gap)/dt);
+      car.s += car.speed * dt;
+      car.travel += car.speed * dt;
+      if (car.s >= path.total) {
+        car.s -= path.total;
+        car.lane = path.next;
+        car.path = this.choose(car.lane);
+        car.ticket = 0;
+        car.trips++;
+      }
+      pose(car);
+    }
+  }
+}
