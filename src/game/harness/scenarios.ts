@@ -3609,35 +3609,6 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'traffic (#298): wait for short blocks, then take a clear legal exit without losing queue priority',
-    run: () => {
-      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
-      const fleet = new TrafficFleet(data.lanes, [], 1);
-      const car = fleet.cars[0], original = car.path;
-      const exits = data.lanes[car.lane].exits;
-      const blockers = exits.map(({ next }) => ({
-        pos: { ...data.lanes[next].start, y: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 1,
-      }));
-      const advance = (steps: number, obstacles: typeof blockers) => {
-        for (let i = 0; i < steps; i++) fleet.step(1/60, [], obstacles);
-      };
-      const blocked = blockers.filter((_, i) => exits[i].next === original.next);
-      car.s = original.length - 10;
-      advance(180, blocked);
-      advance(120, blocked);
-      const ticket = car.ticket;
-      expect(car.path === original && car.speed === 0, 'wait out a momentary block');
-      advance(180, blockers);
-      expect(car.path === original && car.speed === 0, 'never force a blocked exit');
-      advance(1, blocked);
-      const chosen = car.path.next;
-      expect(chosen !== original.next && exits.some(e => e.next === chosen) && car.ticket === ticket,
-        'select an open turn with the original ticket');
-      advance(360, blocked);
-      expect(car.trips > 0 && car.lane === chosen, 'clear the junction while the obstruction remains');
-    },
-  },
-  {
     name: 'traffic (#290): crosswalk priority, blocked exits and queue recovery',
     run: () => {
       const lanes: Bake['lanes'] = [0, 1].map(i => ({

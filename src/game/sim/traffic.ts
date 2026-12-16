@@ -51,7 +51,6 @@ interface Driver extends TrafficBody {
   speed: number;
   yaw: number;
   ticket: number;
-  blockedSeconds: number;
   change?: { lane: number; start: number; x: number; z: number; signal: number };
   trips: number;
   previous: { x: number; z: number; yaw: number };
@@ -106,7 +105,7 @@ export class TrafficFleet {
       const [lane] = pool.splice(Math.floor(this.random()*pool.length), 1);
       const path = this.choose(lane);
       const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, ticket: 0, trips: 0,
-        previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0, blockedSeconds: 0,
+        previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0,
         pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
       pose(car);
       Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
@@ -188,7 +187,8 @@ export class TrafficFleet {
     return choices[Math.floor(this.random()*choices.length)];
   }
 
-  private exitClear(next: number, obstacles: readonly TrafficBody[]) {
+  private exitClear(car: Driver, obstacles: readonly TrafficBody[]) {
+    const next = car.path.next;
     const mouth = this.lanes[next].start;
     if (obstacles.some(b => Math.abs(b.pos.y) < 2 && distance(b.pos, mouth) < b.radius + 2.5)) return false;
     return !this.cars.some(c => c.lane === next && c.s < GAP + 3) &&
@@ -211,19 +211,8 @@ export class TrafficFleet {
       if (remaining > 12 || remaining < 0) continue;
       if (!car.ticket) car.ticket = ++this.sequence;
       const lane = this.lanes[car.lane];
-      const crossing = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing));
-      let blocked = crossing || !this.exitClear(car.path.next, obstacles);
-      // Change intent only while stopped at the line, never mid-turn or for a pedestrian.
-      const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
-      car.blockedSeconds = blocked && !crossing && atLine ? car.blockedSeconds + dt : 0;
-      if (car.blockedSeconds >= 3) {
-        const alternate = this.paths[car.lane].find(path => this.exitClear(path.next, obstacles));
-        if (alternate) {
-          car.path = alternate;
-          car.blockedSeconds = 0;
-          blocked = false;
-        }
-      }
+      const blocked = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing)) ||
+        !this.exitClear(car, obstacles);
       if (blocked && junctionLine(lane, car.path.length) - car.s >= car.speed*car.speed/(2*BRAKE) &&
           this.owners.get(lane.junction) === car) this.owners.delete(lane.junction);
       if (!blocked && !this.cars.some(c => c.lane === car.lane && c.s > car.s)) waiting.push(car);
