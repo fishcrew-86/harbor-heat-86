@@ -7,7 +7,7 @@ import { kit } from './kit.js';
 await ba.session.reset({});
 const { box, prism, turned, rod, path, loft, body, letters, pivot, sheet, finish } = kit({
   skin: 0xeeeae0, accent: 0x00d4ff, glow: 0x00d4ff, trim: 0x2d323b, vinyl: 0xf3efe4, screen: 0x3a566e, teak: 0x9a7350, chrome: 0xdbe2ea,
-  mark: 0xc23a2e, glass: 0x2a3c4a, red: 0xff3030, green: 0x30ff60, white: 0xfff6e0,
+  mark: 0xc23a2e, gauge: 0xf3efe4, glass: 0x2a3c4a, red: 0xff3030, green: 0x30ff60, white: 0xfff6e0,
 });
 
 // ---- Hull sections from the transom to the raked bow: half beam and height of the gunwale, the chine, and the keel
@@ -27,9 +27,11 @@ const gun = (z, inset = 0, lift = 0) => { const p = hull.at(z)[3]; return [Math.
 const flip = ([x, y, z]) => [-x, y, z];
 // the shell, open on top so the cockpit can be sunk into it
 {
-  const v = ST.flatMap((s) => ring(s).map(([x, y]) => [x, y, s[0]])), f = [];
-  for (let i = 0; i + 1 < ST.length; i++) for (const e of [0, 1, 2, 4, 5, 6]) f.push([i * 7 + e, i * 7 + (e + 1) % 7, (i + 1) * 7 + (e + 1) % 7, (i + 1) * 7 + e]);
-  sheet('body', 'skin', v, f, ([x, y]) => [x, y - 0.35, 0]);
+  const v = ST.flatMap((s) => ring(s).map(([x, y]) => [x, y, s[0]]));
+  const strips = (edges) => ST.slice(1).flatMap((_, i) => edges.map((e) => [i * 7 + e, i * 7 + (e + 1) % 7, (i + 1) * 7 + (e + 1) % 7, (i + 1) * 7 + e]));
+  sheet('body', 'skin', v, strips([1, 2, 4, 5]), ([x]) => [x, 0, 0]); // topsides face out, the bottom faces down
+  sheet('body', 'skin', v, strips([0, 6]), () => [0, -1, 0]);
+  sheet('body', 'skin', v.slice(-7), [[0, 1, 2, 3, 4, 5, 6]], () => [0, 0, 1]); // the stem
   sheet('body', 'skin', v.slice(0, 7), [[0, 1, 2, 3, 4, 5, 6]], () => [0, 0, -1]);
 }
 hull.patch('body', 'glow', TOP, 't', [[-3.08, 0.42, 0.68], [1.2, 0.42, 0.68], [2.75, 0.5, 0.62], [3.1, 0.55, 0.58]], 0.012);
@@ -88,7 +90,7 @@ for (const [x, r] of [[-0.66, 0.05], [-0.52, 0.075], [-0.33, 0.075], [-0.19, 0.0
   // gauges sit on the slanted face: centre it, then push out along its normal
   const n = [0, 0.555, -0.832], c = [x, 0.75, -0.375].map((q, i) => q + n[i] * 0.004), e = c.map((q, i) => q + n[i] * 0.03), m = c.map((q, i) => q + n[i] * 0.034);
   rod('body', 'chrome', c, e, r * 1.7, r * 1.7, [1, 0, 0]);
-  rod('body', 'vinyl', e, m, r * 1.35, r * 1.35, [1, 0, 0]);
+  rod('body', 'gauge', e, m, r * 1.35, r * 1.35, [1, 0, 0]);
   rod('body', 'mark', m, m.map((q, i) => q + n[i] * 0.003), r * 0.2, r * 1.1, [1, 0, 0]);
 }
 box('body', 'chrome', 0.05, 0.05, 0.12, -0.8, 0.82, -0.5); // throttle box and lever

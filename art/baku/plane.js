@@ -82,7 +82,7 @@ for (const s of [-1, 1]) {
 const LE = 2.5, HINGE = 1.2, TE = 0.84, rise = (x) => 2.38 + Math.abs(x) * 0.018;
 const foil = (x, le = LE, th = 1) => [[le, 0], [le - 0.07, 0.062], [le - 0.4, 0.105], [HINGE, 0.052], [HINGE, -0.05], [le - 0.35, -0.065], [le - 0.06, -0.045]].map(([z, y]) => [x, rise(x) + y * th, z]);
 loft('body', 'skin', [foil(-3.9), foil(0), foil(3.9)]);
-const flap = (group, mat, x0, x1, te0 = TE, te1 = TE) => loft(group, mat, [[x0, te0], [x1, te1]].map(([x, te]) => [[HINGE - 0.02, 0.046], [te, 0.004], [te, -0.012], [HINGE - 0.02, -0.044]].map(([z, y]) => [x, rise(x) + y, z])));
+const flap = (group, mat, x0, x1, te0 = TE, te1 = TE) => loft(group, mat, [[x0, te0], [x1, te1]].map(([x, te]) => [[HINGE + 0.03, 0.044], [te, 0.004], [te, -0.012], [HINGE + 0.03, -0.042]].map(([z, y]) => [x, rise(x) + y, z])));
 flap('body', 'skin', -0.68, 0.68);
 for (const s of [-1, 1]) {
   loft('body', 'glow', [foil(s * 3.9), foil(s * 5.2, LE - 0.04), foil(s * 5.5, LE - 0.2, 0.8), foil(s * 5.6, LE - 0.45, 0.5)]);
@@ -92,28 +92,29 @@ for (const s of [-1, 1]) {
   pivot(g, 0, rise(3), HINGE);
   flap(g, 'skin', s * 2.1, s * 3.86);
   // struts in a V, with a jury strut
-  const lo = [s * 0.66, 0.98, 1.95], f = [s * 2.85, rise(2.85) - 0.05, 2.2], r = [s * 2.85, rise(2.85) - 0.05, 1.45];
+  const lo = [s * 0.66, 0.98, 1.95], f = [s * 2.88, rise(2.88) - 0.01, 2.2], r = [s * 2.88, rise(2.88) - 0.01, 1.45];
+  for (const z of [2.2, 1.45]) box('body', 'trim', 0.26, 0.07, 0.2, s * 2.78, rise(2.78) - 0.075, z, 0.015); // strut fittings
   rod('body', 'skin', lo, f, 0.14, 0.05);
   rod('body', 'skin', [s * 0.66, 0.98, 1.75], r, 0.11, 0.045);
   for (const [a, b] of [[lo, f], [[s * 0.66, 0.98, 1.75], r]]) { const p = a.map((c, i) => c + (b[i] - c) * 0.62); rod('body', 'trim', p, [p[0], rise(p[0]) - 0.04, p[2]], 0.035); }
   // fuel cap, a walkway by the root and panel lines, all on top where the chase camera looks
   turned('body', 'steel', 'y', [s * 1.35, rise(1.35) + 0.085, 1.9], [[0, 0.07], [0.025, 0.06]], 8);
   box('body', 'trim', 0.2, 0.012, 0.7, s * 0.5, rise(0.5) + 0.088, 1.7, 0, -0.058);
-  for (const x of [0.72, 2.08, 3.88]) rod('body', 'trim', [s * x, rise(x) + 0.108, 2.08], [s * x, rise(x) + 0.056, HINGE], 0.018, 0.006, [1, 0, 0]);
+  for (const x of [0.72, 2.08, 3.88]) rod('body', 'trim', [s * x, rise(x) + 0.108, 2.08], [s * x, rise(x) + 0.056, HINGE], 0.035, 0.006, [1, 0, 0]);
   for (const x of [1.0, 1.8, 2.4, 3.5]) box('body', 'trim', 0.03, 0.05, 0.16, s * x, rise(x) - 0.06, HINGE - 0.02); // hinge brackets
   box('body', s > 0 ? 'red' : 'green', 0.12, 0.09, 0.3, s * 5.62, rise(5.6) + 0.01, 1.75, 0.02);
 }
 box('body', 'landing', 0.42, 0.075, 0.03, -2.3, rise(2.3) + 0.002, LE + 0.004);
 rod('body', 'steel', [3.3, rise(3.3) - 0.05, LE - 0.1], [3.3, rise(3.3) - 0.1, LE + 0.3], 0.025); // pitot
 rod('body', 'trim', [0, 2.3, 0.45], [0, 2.75, 0.3], 0.03, 0.02); // aerial, and its wire to the fin
-rod('body', 'trim', [0, 2.74, 0.3], [0, 2.95, -3.75], 0.012);
+rod('body', 'trim', [0, 2.74, 0.3], [0, 2.95, -3.75], 0.03);
 // registration across the right wing, read from behind
 letters('body', 'trim', 'N86HH', 0.62, (u, v) => { const x = -1.0 - u, z = 1.36 + v; return [x, rise(x) + 0.062 + Math.min(1, (z - HINGE) / 0.9) * 0.052, z]; }, [0, 1, 0]);
 
 // ---- Tail: fin and rudder, tailplane and elevators
 prism('body', 'skin', [[-2.2, 1.95], [-3.15, 2.2], [-3.68, 3.02], [-3.98, 3.02], [-3.98, 1.7]], -0.045, 0.045, 0.015);
 pivot('rudder', 0, 0, -4.02);
-prism('rudder', 'accent', [[-4.02, 1.24], [-4.02, 2.5], [-4.6, 2.5], [-4.62, 1.85], [-4.45, 1.36]], -0.035, 0.035, 0.012);
+prism('rudder', 'glow', [[-4.02, 1.24], [-4.02, 2.5], [-4.6, 2.5], [-4.62, 1.85], [-4.45, 1.36]], -0.035, 0.035, 0.012);
 prism('rudder', 'glow', [[-4.02, 2.5], [-4.02, 3.04], [-4.4, 3.04], [-4.56, 2.8], [-4.6, 2.5]], -0.037, 0.037, 0.012);
 prism('body', 'glow', [[-3.35, 2.5], [-3.5, 2.74], [-3.97, 2.74], [-3.97, 2.5]], -0.052, 0.052);
 pivot('elevator', 0, 1.64, -3.96);

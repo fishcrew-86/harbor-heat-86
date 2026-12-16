@@ -887,6 +887,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.y = a.yaw;
   rig.maskMesh.visible = a.masked;
+  if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 
   const speed = Math.hypot(a.vel.x, a.vel.z);
   const moving = Math.min(1, Math.max(0, (speed - 0.2) / 2));
@@ -953,6 +954,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
 export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
   rig.root.visible = true;
   rig.maskMesh.visible = a.masked;
+  // the seats and hull always hide the pilot's legs: don't outline them through the boat
+  if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = false;
   boat.bodyGroup.updateWorldMatrix(true, false);
   // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
   rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));

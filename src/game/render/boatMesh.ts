@@ -10,7 +10,7 @@ const ashore = () => new THREE.Matrix4().makeTranslation(0, 1e4, 0);
 const hulls = { value: Array.from({ length: AFLOAT }, ashore) };
 const slots: (THREE.Object3D | null)[] = Array(AFLOAT).fill(null);
 
-/** Leaves the sea out of every boat's cockpit, which dips below the waterline when the stern squats at speed (#306) */
+/** Leaves the sea out of every boat's cockpit and side decks, which dip below the waterline at speed and in turns (#306) */
 export function keepCockpitsDry(water: THREE.Material): void {
   water.onBeforeCompile = (shader) => {
     shader.uniforms.uHulls = hulls;
@@ -21,8 +21,8 @@ export function keepCockpitsDry(water: THREE.Material): void {
       .replace('#include <common>', `#include <common>\nvarying vec3 vSea;\nuniform mat4 uHulls[${AFLOAT}];`)
       .replace('void main() {', `void main() {
   for (int i = 0; i < ${AFLOAT}; i++) {
-    vec3 p = (uHulls[i] * vec4(vSea, 1.0)).xyz; // in the hull: the cockpit is inside these bounds, and the hull outside them
-    if (abs(p.x) < 0.95 && p.y > 0.0 && p.y < 1.0 && p.z > -2.6 && p.z < 0.2) discard;
+    vec3 p = (uHulls[i] * vec4(vSea, 1.0)).xyz; // in the hull, whose sides flare from 0.95 m out at the chine to 1.04 at the deck
+    if (abs(p.x) < 0.94 + 0.17 * min(p.y, 0.6) && p.y > 0.0 && p.y < 1.0 && p.z > -3.08 && p.z < 1.0) discard;
   }`);
   };
 }
