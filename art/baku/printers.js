@@ -30,6 +30,17 @@ function mesh(group, mat, verts, faces, bevel = 0, segs = 1) {
   (groups[group] ??= []).push(ob);
   return ob;
 }
+/** An open sheet: turns every face away from the point `inside`, since Blender can't tell which side of it is out */
+const sheets = new Set();
+function sheet(group, mat, verts, faces, inside) {
+  const sub = (a, b) => a.map((c, i) => c - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const out = faces.map((f) => {
+    const [a, b, c] = f.map((i) => verts[i]), u = sub(b, a), w = sub(c, a);
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    return dot(n, sub(a, inside)) < 0 ? [...f].reverse() : f;
+  });
+  sheets.add(mesh(group, mat, verts, out));
+}
 const BOXF = [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]];
 function box(group, mat, w, h, d, x, y, z, bevel = 0, tilt = 0) {
   const c = Math.cos(tilt), s = Math.sin(tilt), v = [];
@@ -74,13 +85,13 @@ function gear(group, mat, r, teeth, x0, x1, y, z) {
   cyl(group, 'dark', r * 0.3, x1, x1 + 0.008, y, z, 8);
 }
 
-/** One printed note standing on the plane z = front, w wide and h tall */
+/** One printed note standing on the plane z = front, w wide and h tall. Layers sit 3 mm apart so they can't flicker across the room. */
 function note(x, y, front, w, h) {
   box('body', 'bill', w, h, 0.002, x, y, front);
-  box('body', 'band', w * 0.88, h * 0.8, 0.001, x, y, front + 0.0015);
-  box('body', 'bill', w * 0.84, h * 0.73, 0.001, x, y, front + 0.0022);
-  mesh('body', 'ink', [...Array(10).keys()].map((i) => [x + Math.cos(i / 10 * 6.2832) * w * 0.13, y + Math.sin(i / 10 * 6.2832) * h * 0.3, front + 0.0035]), [[...Array(10).keys()]]);
-  for (const s of [-1, 1]) box('body', 'band', w * 0.107, h * 0.19, 0.001, x + s * w * 0.31, y + s * h * 0.19, front + 0.003);
+  box('body', 'band', w * 0.88, h * 0.8, 0.001, x, y, front + 0.0035);
+  box('body', 'bill', w * 0.84, h * 0.73, 0.001, x, y, front + 0.0065);
+  sheet('body', 'ink', [...Array(10).keys()].map((i) => [x + Math.cos(i / 10 * 6.2832) * w * 0.13, y + Math.sin(i / 10 * 6.2832) * h * 0.3, front + 0.01]), [[...Array(10).keys()]], [x, y, front - 1]);
+  for (const s of [-1, 1]) box('body', 'band', w * 0.107, h * 0.19, 0.001, x + s * w * 0.31, y + s * h * 0.19, front + 0.0095);
 }
 /** Open press bay: three geared cylinders with a web of uncut notes wrapped over the top and bottom ones */
 function pressBay(id, { x0, x1, web: [w0, w1], yTop, yLow, z, r, cols, rows }) {
@@ -95,7 +106,7 @@ function pressBay(id, { x0, x1, web: [w0, w1], yTop, yLow, z, r, cols, rows }) {
   for (let i = 0; i <= 6; i++) { const [y, zz] = arc(yTop, Math.PI / 2, i); v.push([w0, y, zz], [w1, y, zz]); }
   for (let i = 0; i <= 6; i++) { const [y, zz] = arc(yLow, 0, i); v.push([w0, y, zz], [w1, y, zz]); }
   for (let i = 0; i < 13; i++) f.push([2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1]);
-  mesh('body', 'band', v, f);
+  sheet('body', 'band', v, f, [(w0 + w1) / 2, yMid, z]);
   const cw = (w1 - w0) / cols, rh = (yTop - yLow) / rows;
   for (let c = 0; c < cols; c++) for (let k = 0; k < rows; k++) note(w0 + cw * (c + 0.5), yLow + rh * (k + 0.5), z + R + 0.002, cw * 0.91, rh * 0.86);
 }
@@ -105,18 +116,18 @@ function printDrum({ x0, x1, notes: [n0, n1], y, z, r, cols, rows }) {
   const g = 'roller_drum', cw = (n1 - n0) / cols, step = (Math.PI * 2) / rows;
   pivots[g] = [0, y, z];
   cyl(g, 'band', r, n0 - 0.008, n1 + 0.008, y, z, 18);
-  for (const x of [n0 - 0.018, n1 + 0.006]) cyl(g, 'steel', r * 1.06, x, x + 0.012, y, z, 18);
+  for (const x of [n0 - 0.018, n1 + 0.006]) cyl(g, 'steel', r * 1.1, x, x + 0.012, y, z, 18);
   cyl(g, 'dark', r * 0.3, x0, x1, y, z, 8);
   const at = (a, rr) => [y + Math.sin(a) * rr, z + Math.cos(a) * rr];
   for (let k = 0; k < rows; k++) for (let c = 0; c < cols; c++) {
     const xm = n0 + cw * (c + 0.5), a = step * (k + 0.5), v = [], f = [];
-    for (let i = 0; i <= 3; i++) for (const x of [-1, 1]) v.push([xm + x * cw * 0.46, ...at(a + step * 0.43 * (i / 1.5 - 1), r * 1.035)]);
+    for (let i = 0; i <= 3; i++) for (const x of [-1, 1]) v.push([xm + x * cw * 0.46, ...at(a + step * 0.43 * (i / 1.5 - 1), r * 1.05)]);
     for (let i = 0; i < 3; i++) f.push([2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]);
-    mesh(g, 'bill', v, f);
+    sheet(g, 'bill', v, f, [xm, y, z]);
     const pv = [], pf = []; // oval portrait, sliced so it follows the curve
-    for (let i = 0; i <= 8; i++) { const t = (i / 8) * Math.PI; for (const x of [-1, 1]) pv.push([xm + x * Math.max(0.1, Math.sin(t)) * cw * 0.14, ...at(a - Math.cos(t) * step * 0.28, r * 1.055)]); }
+    for (let i = 0; i <= 8; i++) { const t = (i / 8) * Math.PI; for (const x of [-1, 1]) pv.push([xm + x * Math.max(0.1, Math.sin(t)) * cw * 0.14, ...at(a - Math.cos(t) * step * 0.28, r * 1.1)]); }
     for (let i = 0; i < 8; i++) pf.push([2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]);
-    mesh(g, 'ink', pv, pf);
+    sheet(g, 'ink', pv, pf, [xm, y, z]);
   }
 }
 
@@ -233,6 +244,13 @@ for (let i = 0; i < 5; i++) box('body', 'bill', 0.022, 0.012 + i * 0.009, 0.004,
 // ---- Join: one object per moving part, origin on its axle
 const dg = C.evaluated_depsgraph_get();
 const out = [];
+for (const o of Object.values(groups).flat()) {
+  if (sheets.has(o)) continue;
+  for (const x of D.objects) x.select_set(x === o);
+  C.view_layer.objects.active = o;
+  bpy.ops.object.mode_set({ mode: 'EDIT' }); bpy.ops.mesh.select_all({ action: 'SELECT' });
+  bpy.ops.mesh.normals_make_consistent({ inside: false }); bpy.ops.object.mode_set({ mode: 'OBJECT' });
+}
 for (const [g, obs] of Object.entries(groups)) {
   for (const x of D.objects) x.select_set(obs.includes(x));
   C.view_layer.objects.active = obs[0];
@@ -244,14 +262,6 @@ for (const [g, obs] of Object.entries(groups)) {
   o.location = p;
   o.data.shade_flat();
   out.push(g);
-}
-// consistent outward normals
-for (const g of out) {
-  const o = D.objects.get(g);
-  C.view_layer.objects.active = o;
-  for (const x of D.objects) x.select_set(x.name === g);
-  bpy.ops.object.mode_set({ mode: 'EDIT' }); bpy.ops.mesh.select_all({ action: 'SELECT' });
-  bpy.ops.mesh.normals_make_consistent({ inside: false }); bpy.ops.object.mode_set({ mode: 'OBJECT' });
 }
 const res = await ba.asset.export({ path: params.out, objects: out, export_animations: false });
 return { out, gltf: res.gltf, warnings: res.warnings, bytes: res.bytes };
