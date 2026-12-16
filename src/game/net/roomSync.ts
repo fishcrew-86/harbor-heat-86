@@ -21,11 +21,14 @@ export type RoomSyncMessage =
   | { type: 'state'; payload: PeerStatePacket }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'door'; peerId: string; doorId: string }
   | { type: 'leave'; peerId: string };
 
 export interface RoomSyncCallbacks {
   onRemoteEvent: (text: string) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
+  /** Another player pressed a door's button (#273) */
+  onDoorPressed?: (doorId: string) => void;
 }
 
 /**
@@ -98,6 +101,9 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
+    } else if (msg.type === 'door') {
+      if (msg.peerId === this.peerId) return;
+      this.callbacks.onDoorPressed?.(msg.doorId);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -126,6 +132,11 @@ export class RoomSyncAdapter {
     if (this.isHost) {
       this.transmit({ type: 'host_world', hostId: this.peerId, blockedBridgeIds });
     }
+  }
+
+  /** Doors that open by themselves need no message: every player works them out from where everyone is */
+  public sendDoorPressed(doorId: string): void {
+    this.transmit({ type: 'door', peerId: this.peerId, doorId });
   }
 
   public dispose(): void {

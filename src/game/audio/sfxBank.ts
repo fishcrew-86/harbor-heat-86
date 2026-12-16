@@ -59,6 +59,39 @@ function noise(ctx: BaseAudioContext, out: AudioNode, t0: number, dur: number, f
   src.stop(t0 + dur + 0.02);
 }
 
+/** A roll-up door's run: motor, one rattle per slat (quickening as it opens, slowing as it shuts) and the end stop. */
+function rollupDoor(ctx: BaseAudioContext, out: AudioNode, t0: number, run: number, dir: 1 | -1): void {
+  const motor = ctx.createGain(); // steady while it runs, then cuts out at the stop
+  motor.gain.setValueAtTime(0, t0);
+  motor.gain.linearRampToValueAtTime(1, t0 + 0.1);
+  motor.gain.setValueAtTime(1, t0 + run - 0.05);
+  motor.gain.linearRampToValueAtTime(0, t0 + run + 0.05);
+  const muffle = ctx.createBiquadFilter();
+  muffle.type = 'lowpass';
+  muffle.frequency.value = 520;
+  motor.connect(muffle).connect(out);
+  for (const [f, g] of [[58, 0.12], [117, 0.07]]) {
+    const osc = ctx.createOscillator();
+    const level = ctx.createGain();
+    level.gain.value = g;
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(f, t0);
+    osc.frequency.linearRampToValueAtTime(f * (dir > 0 ? 1.25 : 0.85), t0 + run);
+    osc.connect(level).connect(motor);
+    osc.start(t0);
+    osc.stop(t0 + run + 0.06);
+  }
+  const slats = 15;
+  for (let i = 0; i < slats; i++) {
+    const t = t0 + run * (i / slats) ** (dir > 0 ? 0.85 : 1.1);
+    noise(ctx, out, t, 0.11, 'bandpass', 900 + ((i * 7) % 5) * 170, 0.7, 1.4);
+    noise(ctx, out, t + 0.02, 0.05, 'bandpass', 2700 + ((i * 3) % 4) * 220, 0.4, 2.5);
+  }
+  const thud = tone(ctx, out, 'sine', dir > 0 ? 120 : 92, t0 + run, 0.004, dir > 0 ? 0.3 : 0.5, 0.3);
+  thud.frequency.exponentialRampToValueAtTime(44, t0 + run + 0.2);
+  noise(ctx, out, t0 + run, 0.14, 'lowpass', dir > 0 ? 1300 : 700, 0.4);
+}
+
 export const SFX_BANK: Record<string, SfxDef> = {
   ui_click: {
     description: 'Short neon UI blip for HUD buttons and phone menus',
@@ -109,6 +142,27 @@ export const SFX_BANK: Record<string, SfxDef> = {
       tone(ctx, out, 'sine', 4186, t0 + 0.12, 0.002, 0.1, 0.5);
       tone(ctx, out, 'triangle', 1318.5, t0 + 0.26, 0.004, 0.34, 0.35); // E6
       tone(ctx, out, 'triangle', 1975.5, t0 + 0.35, 0.004, 0.3, 0.8); // B6
+    },
+  },
+  garage_door_open: {
+    description: 'Roll-up garage door opening: motor hum, slats rattling up onto the drum, a clunk at the top',
+    durationSec: 1.9,
+    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 1.55, 1),
+  },
+  garage_door_close: {
+    description: 'Roll-up garage door closing: the slats rattle down, then a rubber-edged thud on the concrete',
+    durationSec: 2.7,
+    render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1),
+  },
+  hangar_door_slide: {
+    description: 'Heavy hangar door panels rolling along a steel track, ending in a low boom against the stops',
+    durationSec: 3.7,
+    render: (ctx, out, t0) => {
+      for (let i = 0; i < 22; i++) noise(ctx, out, t0 + i * 0.135, 0.2, 'lowpass', 320 + (i % 3) * 80, 0.75); // rollers
+      for (let i = 0; i < 9; i++) noise(ctx, out, t0 + 0.1 + i * 0.33, 0.07, 'bandpass', 1500 + (i % 4) * 260, 0.6, 3); // rail joints
+      const boom = tone(ctx, out, 'sine', 96, t0 + 3, 0.005, 0.5, 0.55);
+      boom.frequency.exponentialRampToValueAtTime(38, t0 + 3.4);
+      noise(ctx, out, t0 + 3, 0.3, 'lowpass', 600, 0.4);
     },
   },
   pistol_shot: {

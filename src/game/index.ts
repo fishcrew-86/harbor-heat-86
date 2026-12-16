@@ -27,6 +27,7 @@ import { GunFx } from './render/gunFx';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { bindAudioUnlock } from './audio/sfxPlayer';
 import { buildCityScene } from './render/sceneBuilder';
+import { createDoorMeshes } from './render/doorMeshes';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { gameHours } from './modes/economy';
@@ -152,13 +153,15 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Interior point lights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
   const interiorLights = params.get('lightpool') === '0' ? null : createInteriorLightPool(cityScene.root);
   scene.add(cityScene.root);
+  const doorMeshes = createDoorMeshes(sim.doors);
+  scene.add(doorMeshes.root);
   const crowd = new PedestrianMeshes();
   scene.add(crowd.root);
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
-  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds));
+  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders));
   const hud = new GameHUD(
     container,
     sim.city,
@@ -507,6 +510,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       localAgent: poses.agent(snap.localAgent, true),
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
+    doorMeshes.update(sim.doors, snap.localAgent.pos);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, cameraRig.camera.position);
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localVehicle && !gps.open && !hud.isAnyModalBlockingPointer() && !cameraRig.debugPreset && !cameraRig.freePose);
