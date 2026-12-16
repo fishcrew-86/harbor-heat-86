@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import type { BuildingDef } from '../data/types';
 import { eraGrade, glowsAtNight, neonMaterial } from './atmosphere';
+import { KOI_POND_WIDTH, KOI_WATER, KoiPond } from './koiPond';
 
 /**
  * Animated 1980s neon ASCII billboards for Harbor City (#224).
  *
  * Supersampled ASCII cell-grid rendering, depth-faded migrating flocks, angled line glyphs,
  * and diffusing dot trails adapted from `DesignerStephen1/ascii-animals` (MIT) and
- * `stackedlol/ascii-sharks` (MIT).
+ * `stackedlol/ascii-sharks` (MIT). The casino board runs the real `pursurer/ascii-koi` pond (MIT, #282).
  */
 
-export type AsciiAnimalTheme = 'jellyfish' | 'koi' | 'crane' | 'dragonfly' | 'butterfly';
+export type AsciiAnimalTheme = 'jellyfish' | 'koi' | 'koi_pond' | 'crane' | 'dragonfly' | 'butterfly';
 
 export interface AsciiBillboardSpec {
   buildingId: string;
@@ -57,6 +58,14 @@ const THEME_PALETTES: Record<AsciiAnimalTheme, ThemePalette> = {
   },
   koi: {
     bg: '#06111c',
+    grid: 'rgba(251, 191, 36, 0.08)',
+    accentHex: 0xffa826,
+    accentCss: '#fbbf24',
+    subCss: '#fb7185',
+    trailRgb: [56, 189, 248],
+  },
+  koi_pond: {
+    bg: KOI_WATER,
     grid: 'rgba(251, 191, 36, 0.08)',
     accentHex: 0xffa826,
     accentCss: '#fbbf24',
@@ -122,7 +131,7 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
   },
   {
     buildingId: 'bldg_north_east',
-    theme: 'koi',
+    theme: 'koi_pond',
     headline: 'ROYAL HARBOR CASINO · GOLDEN KOI',
     subline: 'HIGH STAKES LOUNGE · WATERFRONT',
     mount: 'facade_south',
@@ -183,11 +192,43 @@ function lineGlyph(angle: number): string {
   return a < Math.PI / 8 || a >= (7 * Math.PI) / 8 ? '-' : a < (3 * Math.PI) / 8 ? '\\' : a < (5 * Math.PI) / 8 ? '|' : '/';
 }
 
+const AD_TOP = 34;
+const AD_BOTTOM = 26;
+/** The boards' retro LED refresh rate. */
+const BOARD_FPS = 12;
+
+interface BillboardAnimator {
+  readonly texture: THREE.CanvasTexture;
+  update(elapsedSec: number): void;
+}
+
+/** Headline bar along the top and ticker along the bottom; `scale` is 1 on a 580 px wide board. */
+function drawAdBars(g: CanvasRenderingContext2D, w: number, h: number, scale: number, spec: AsciiBillboardSpec, pal: ThemePalette): void {
+  const top = AD_TOP * scale;
+  const bottom = AD_BOTTOM * scale;
+  const line = 2 * scale;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(8, 6, 18, 0.92)';
+  g.fillRect(0, 0, w, top - line);
+  g.fillRect(0, h - bottom, w, bottom);
+  g.fillStyle = pal.accentCss;
+  g.fillRect(0, top - line, w, line);
+  g.fillRect(0, h - bottom, w, line);
+
+  g.font = `bold ${18 * scale}px "Courier New", Consolas, monospace`;
+  g.fillText(spec.headline, w / 2, top * 0.5);
+
+  g.font = `bold ${13 * scale}px "Courier New", Consolas, monospace`;
+  g.fillStyle = pal.subCss;
+  g.fillText(spec.subline, w / 2, h - 12 * scale);
+}
+
 /**
  * Supersampled ASCII cell-grid canvas animator for one billboard.
  * Runs at ~12 Hz for authentic 1980s retro LED/CRT cadence and negligible CPU cost.
  */
-class AsciiBillboardAnimator {
+class AsciiBillboardAnimator implements BillboardAnimator {
   readonly canvas: HTMLCanvasElement;
   readonly texture: THREE.CanvasTexture;
   private readonly ctx: CanvasRenderingContext2D;
@@ -195,7 +236,7 @@ class AsciiBillboardAnimator {
   private readonly rows: number;
   private readonly cw = 10;
   private readonly ch = 12;
-  private readonly topMargin = 34;
+  private readonly topMargin = AD_TOP;
   private readonly trail: Float32Array;
   private readonly flock: FlockMember[] = [];
   private lastStepSec = -1;
@@ -238,8 +279,7 @@ class AsciiBillboardAnimator {
   }
 
   public update(elapsedSec: number): void {
-    // 12 Hz retro LED refresh cadence (0.083 s per frame)
-    if (this.lastStepSec >= 0 && elapsedSec - this.lastStepSec < 1 / 12) return;
+    if (this.lastStepSec >= 0 && elapsedSec - this.lastStepSec < 1 / BOARD_FPS) return;
     this.lastStepSec = elapsedSec;
     this.renderFrame(elapsedSec);
   }
@@ -307,20 +347,7 @@ class AsciiBillboardAnimator {
     }
 
     // 6. Top neon headline bar & bottom ticker
-    g.fillStyle = 'rgba(8, 6, 18, 0.92)';
-    g.fillRect(0, 0, W, topMargin - 2);
-    g.fillRect(0, H - 26, W, 26);
-    g.fillStyle = pal.accentCss;
-    g.fillRect(0, topMargin - 2, W, 2);
-    g.fillRect(0, H - 26, W, 2);
-
-    g.font = 'bold 18px "Courier New", Consolas, monospace';
-    g.fillStyle = pal.accentCss;
-    g.fillText(this.spec.headline, W / 2, topMargin * 0.5);
-
-    g.font = 'bold 13px "Courier New", Consolas, monospace';
-    g.fillStyle = pal.subCss;
-    g.fillText(this.spec.subline, W / 2, H - 12);
+    drawAdBars(g, W, H, 1, this.spec, pal);
 
     this.texture.needsUpdate = true;
   }
@@ -550,13 +577,56 @@ class AsciiBillboardAnimator {
   }
 }
 
+/** The live ASCII Koi pond between the ad bars, at twice the other boards' resolution (#282). */
+class KoiPondAnimator implements BillboardAnimator {
+  readonly texture: THREE.CanvasTexture;
+  private readonly canvas = document.createElement('canvas');
+  private readonly pondCanvas = document.createElement('canvas');
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly pond: KoiPond;
+  private lastDrawSec: number | null = null;
+
+  constructor(private readonly spec: AsciiBillboardSpec) {
+    this.canvas.width = 1160;
+    this.canvas.height = 600;
+    this.ctx = this.canvas.getContext('2d')!;
+    const pondH = this.canvas.height - (AD_TOP + AD_BOTTOM) * 2;
+    const dpr = this.canvas.width / KOI_POND_WIDTH;
+    this.pond = new KoiPond(this.pondCanvas, KOI_POND_WIDTH, pondH / dpr, dpr);
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.minFilter = THREE.LinearMipmapLinearFilter; // smooth when shrunk, or the lettering breaks up from the street
+    this.texture.anisotropy = 8;
+    this.texture.magFilter = THREE.LinearFilter;
+    this.draw();
+  }
+
+  update(elapsedSec: number): void {
+    const since = this.lastDrawSec === null ? Infinity : elapsedSec - this.lastDrawSec;
+    if (since >= 0 && since < 1 / BOARD_FPS) return; // a clock that went back (session reset) starts over from here
+    this.lastDrawSec = elapsedSec;
+    this.pond.advanceTo(elapsedSec);
+    this.draw();
+  }
+
+  private draw(): void {
+    const { width: w, height: h } = this.canvas;
+    const top = AD_TOP * 2;
+    this.ctx.drawImage(this.pondCanvas, 0, top);
+    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.16)'; // CRT scanlines, as on the other boards
+    for (let y = top; y < h - AD_BOTTOM * 2; y += 6) this.ctx.fillRect(0, y, w, 2);
+    drawAdBars(this.ctx, w, h, 2, this.spec, THEME_PALETTES[this.spec.theme]);
+    this.texture.needsUpdate = true;
+  }
+}
+
 /**
  * Builds all 3D steel-framed animated ASCII billboards mounted onto Harbor City buildings (#224).
  * Headless-safe (returns an empty group + no-op updater when `document` is unavailable).
  */
 export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHandle {
   const group = new THREE.Group();
-  const animators: AsciiBillboardAnimator[] = [];
+  const animators: BillboardAnimator[] = [];
   if (typeof document === 'undefined') {
     return { group, update: () => {} };
   }
@@ -575,7 +645,7 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
     const b = buildings.find((x) => x.id === spec.buildingId);
     if (!b) continue;
 
-    const anim = new AsciiBillboardAnimator(spec, i + 1);
+    const anim = spec.theme === 'koi_pond' ? new KoiPondAnimator(spec) : new AsciiBillboardAnimator(spec, i + 1);
     animators.push(anim);
     const pal = THEME_PALETTES[spec.theme];
 

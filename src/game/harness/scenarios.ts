@@ -42,6 +42,7 @@ import { findNearestRoadNode } from '../sim/pathfinding';
 import * as THREE from 'three';
 import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
+import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
 import { BUST_FINE_PER_HEAT, buyFrontBusiness, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
@@ -3755,6 +3756,73 @@ const scenarios: Scenario[] = [
       arrived(h, `${control.x}, ${blockB.z - 5}`, { radius: 2.0 });
       arrived(h, `${yard.x}, ${yard.z}`, { radius: 2.5 });
       expect(h.observe().player.inside === null, `expected outside in exercise yard, got ${h.observe().player.inside}`);
+    },
+  },
+  {
+    name: 'casino koi billboard (#282): the pond keeps game time, never races to catch up, and alternates feeding and paw',
+    run: () => {
+      expect(koiEventsBetween(0, 20).map((e) => e.kind).join() === 'feed', 'first event is a feeding at 20 s');
+      expect(koiEventsBetween(20, 40).map((e) => e.kind).join() === 'paw', 'an event on the boundary fires once, then the paw');
+      expect(koiEventsBetween(0, 80).every((e) => e.u >= 0.2 && e.u <= 0.8 && e.v >= 0.25 && e.v <= 0.75), 'events land well inside the board');
+      // a canvas whose drawing calls do nothing: the pond engine itself is the real one
+      const noop = () => new Proxy({} as Record<PropertyKey, unknown>, { get: (o, k) => o[k] ?? (() => undefined), set: (o, k, v) => { o[k] = v; return true; } });
+      const ctx = noop();
+      const g = globalThis as { Path2D?: unknown };
+      const { Path2D } = g;
+      const { createPond } = globalThis.AsciiKoi;
+      try {
+        g.Path2D = function () { return noop(); }; // browser-only; the paw is drawn with it
+        let engine!: ReturnType<typeof createPond>;
+        globalThis.AsciiKoi.createPond = (opts) => (engine = createPond(opts));
+        const [w, height] = [KOI_POND_WIDTH, KOI_POND_WIDTH * (480 / 1160)];
+        const pond = new KoiPond({ width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement, w, height, 1);
+        pond.advanceTo(5000); // the first call only sets the baseline
+        expect(pond.time === 0, 'joining late does not fast-forward');
+        pond.advanceTo(5000.1);
+        expect(Math.abs(pond.time - 0.1) < 1e-6, 'follows game time');
+        pond.advanceTo(5600);
+        expect(Math.abs(pond.time - 0.35) < 1e-6, 'a long gap moves it on by at most 0.25 s');
+        pond.advanceTo(5600);
+        pond.advanceTo(10);
+        expect(Math.abs(pond.time - 0.35) < 1e-6, 'a pause or a clock reset holds it still');
+
+        const seen: string[] = [];
+        let sparse = 0;
+        let scared = 0;
+        let calm = 0;
+        const frames = 12 * 300; // five minutes
+        for (let i = 1; i <= frames; i++) {
+          const events = pond.advanceTo(10 + i / 12);
+          if (i <= 12 * 41) seen.push(...events.map((e) => e.kind));
+          // how many koi's worth of body is on the board
+          const onBoard = engine.fish.reduce((sum, f) => {
+            let inside = 0;
+            for (let n = 0; n < f.nodes.length; n += 2) {
+              const x = f.nx + (f.nodes[n] * KOI_SCALE) / w;
+              const y = f.ny + (f.nodes[n + 1] * KOI_SCALE) / height;
+              if (x > 0 && x < 1 && y > 0 && y < 1) inside++;
+            }
+            return sum + inside / (f.nodes.length / 2);
+          }, 0);
+          if (onBoard < 1) sparse++;
+          const paw = events.find((e) => e.kind === 'paw');
+          if (paw) {
+            for (let k = 0; k < 4; k++) pond.advanceTo(10 + (i += 1) / 12); // let the paw land
+            for (const f of engine.fish) {
+              if (Math.hypot((f.nx - paw.u) * w, (f.ny - paw.v) * height) > 100) continue;
+              if (f.flee > 0) scared++;
+              else calm++;
+            }
+          }
+        }
+        expect(seen.join() === 'feed,paw', `expected feed,paw, got ${seen.join()}`);
+        expect(engine.fish.length === KOI_COUNT && engine.fish.every((f) => f.seen === 1), `every koi in the pond is drawn, so none eats unseen (${engine.fish.map((f) => f.seen).join()})`);
+        expect(scared > 0 && calm === 0, `every koi near the paw bolts: ${scared} did, ${calm} did not`);
+        expect(sparse / frames < 0.02, `the board should rarely show less than one koi, was ${((100 * sparse) / frames).toFixed(1)}% of five minutes`);
+      } finally {
+        g.Path2D = Path2D;
+        globalThis.AsciiKoi.createPond = createPond;
+      }
     },
   },
 ];
