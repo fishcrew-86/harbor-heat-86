@@ -214,18 +214,24 @@ export function stepWorldItems(items: ItemEntity[], agents: AgentState[], city: 
     }
 
     if (!item.grounded) {
-      item.vel.y -= 18.0 * dt;
+      // under a parachute (#257) it sinks at a steady few metres a second and keeps drifting with the plane's way
+      const chute = Boolean(item.chute);
+      item.vel.y = chute ? Math.max(item.vel.y - 18.0 * dt, -4.5) : item.vel.y - 18.0 * dt;
       item.pos.x += item.vel.x * dt;
       item.pos.y += item.vel.y * dt;
       item.pos.z += item.vel.z * dt;
-      item.vel.x *= Math.max(0, 1 - dt * 1.4);
-      item.vel.z *= Math.max(0, 1 - dt * 1.4);
+      item.vel.x *= Math.max(0, 1 - dt * (chute ? 0.35 : 1.4));
+      item.vel.z *= Math.max(0, 1 - dt * (chute ? 0.35 : 1.4));
 
       const surf = querySupportSurface(city, item.pos.x, item.pos.z, item.pos.y);
       const restY = (surf.isWater ? 0 : surf.y) + 0.14;
       if (item.pos.y <= restY) {
         item.pos.y = restY;
-        if (Math.abs(item.vel.y) > 2.0) {
+        if (chute) {
+          item.chute = false;
+          item.vel = { x: 0, y: 0, z: 0 };
+          item.grounded = true;
+        } else if (Math.abs(item.vel.y) > 2.0) {
           item.vel.y = -item.vel.y * 0.28;
           item.vel.x *= 0.55;
           item.vel.z *= 0.55;

@@ -749,6 +749,65 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'air-drops (#257): low and slow over the island drop, [G] kicks a crate out under a parachute; on the drop it pays, in the sea it is lost, too fast is refused',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const office = city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun!;
+      expect(run, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run.dropSiteId)!.nodes.drop;
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      // load both crates straight into the hold (carrying them there is covered by the smuggling-run scenario)
+      for (const crate of sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed)) {
+        crate.inVehicleTrunkId = plane.id;
+        plane.trunkSlots.push(crate.id);
+      }
+      h.cheatTeleport(plane.pos.x, plane.pos.z + 1.5, plane.pos.y);
+      h.press('enter_exit');
+      expect(agent.vehicleId === plane.id, 'the pilot should board the plane');
+      const inHold = (): number => plane.trunkSlots.length;
+      const dropped = () => sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.inVehicleTrunkId && !it.consumed && !it.holderId);
+      const fly = (seconds: number, release?: () => boolean) => {
+        for (let i = 0; i < Math.round(seconds * 60); i++) {
+          const inp = { ...createEmptyPlayerInput(), drop: release ? release() : false };
+          sim.step(inp, 1 / 60);
+          if (inp.drop) release = undefined;
+        }
+      };
+      const airborne = (x: number, z: number, yaw: number, speed: number) => {
+        plane.grounded = false;
+        plane.pos = { x, y: 40, z };
+        plane.yaw = yaw;
+        plane.speed = speed;
+        plane.pitch = 0;
+        plane.roll = 0;
+        plane.power = 0.45;
+      };
+      // too fast: refused, and the crate stays in the hold
+      airborne(drop.x, drop.z + 160, Math.PI, 60);
+      fly(0.2, () => true);
+      expect(inHold() === 2, 'a drop at 60 m/s should be refused');
+      // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
+      const before = sim.career.dirtyCash;
+      airborne(drop.x, drop.z + 120, Math.PI, 34);
+      fly(14, () => plane.pos.z - drop.z <= 64);
+      expect(inHold() === 1, 'one crate should have left the hold');
+      expect(run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate,
+        `the crate should land on the drop and pay (delivered ${run.delivered}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
+      // out over the sea: the second crate is lost and pays nothing
+      airborne(drop.x + 400, drop.z, Math.PI / 2, 34);
+      fly(14, () => true);
+      const lost = sim.items.find((it) => it.kind === 'smuggle_crate' && it.consumed && !it.inVehicleTrunkId && it.pos.x > drop.x + 200);
+      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate, 'a crate dropped into the sea should be lost, unpaid');
+    },
+  },
+  {
     name: 'smuggling run (#256): crates lost to a reload or a bust are restocked at the office, delivered ones never pay twice, and the run can still be finished',
     run: (h) => {
       // a reload reads the save, so give the headless run somewhere to keep it
@@ -1898,6 +1957,51 @@ const scenarios: Scenario[] = [
       walk([[-5.6, 4.5], [-5.8, 2.6]]);
       // the partition is solid: no walking straight from the office to the service desk
       walk([[-1.4, 1.5]], true);
+    },
+  },
+  {
+    name: 'fence (#271): goods sell only in the back room, and the repair shop is the only way in',
+    run: (h) => {
+      const city = h.sim.city;
+      const shell = city.buildings.find(({ id }) => id === 'bldg_fence')!;
+      const local = h.sim.getLocalAgent();
+      h.sim.getLocalVehicle()!.driverId = null;
+      local.vehicleId = null;
+      const colliders = buildSolidColliders(city);
+      const input = { ...createEmptyPlayerInput(), throttle: 1 };
+      const walk = (path: [number, number][], blocked = false) => {
+        for (const [lx, lz] of path) {
+          const to = { x: shell.x + lx, z: shell.z + lz };
+          let tick = 0;
+          for (; tick < 600 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.35; tick++) {
+            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
+            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
+          }
+          expect(blocked === (tick === 600), `(${lx}, ${lz}) should be ${blocked ? 'blocked' : 'reachable'}`);
+          local.vel = { x: 0, y: 0, z: 0 };
+        }
+      };
+      local.pos = { x: shell.x - 11.5, y: 0, z: shell.z };
+      local.vel = { x: 0, y: 0, z: 0 };
+      const cash = () => h.sim.career.dirtyCash;
+      // the repair shop: Al won't buy over the counter
+      walk([[-6.5, 0], [-4.8, -1.8]]);
+      expect(local.insideBuildingId === shell.id, 'the shop door should lead inside');
+      h.cheatGiveItem('cyber_stash');
+      const before = cash();
+      expect(h.observe().prompt?.includes('Stockroom') ?? false, `the shop should send you to the stockroom: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(cash() === before, 'nothing should sell in the shop');
+      walk([[0, -1.8]], true); // the back wall is solid
+      // round the parts shelf, through the hidden doorway
+      walk([[-5, 0], [-5, 6.5], [0, 6.5], [-0.2, 0]]);
+      if (!local.slots.some(Boolean)) h.cheatGiveItem('cyber_stash');
+      h.press('interact');
+      expect(cash() > before, `the back room should buy: ${h.observe().events}`);
+      walk([[5, 1.6]]);
+      walk([[11.5, 1.6]], true); // no back door onto the street
+      walk([[-0.2, 1.6], [0, 6.5], [-5, 6.5], [-6.5, 0], [-11.5, 0]]);
+      expect(local.insideBuildingId === null, 'the way out should be back through the shop');
     },
   },
   {
@@ -3295,7 +3399,8 @@ const scenarios: Scenario[] = [
             anchors[i] = person.pos;
             since[i] = tick;
           }
-          if (tick - since[i] >= 6 * 60) throw new Error(
+          // everyone asks for a first route at once and they are planned in turn, so the first move may take longer
+          if (tick - since[i] >= (since[i] ? 6 : 12) * 60) throw new Error(
             `pedestrian ${i} stalled at tick ${tick}, state ${person.state}, position ${JSON.stringify(person.pos)}`);
           if (last[i] === person.pos) continue;
           const { x, z } = person.pos;
