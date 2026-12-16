@@ -131,7 +131,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-014: Placeable Hideout Items Replace the Universal Hideout Terminal
 - **Status:** Proposed
-- **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter garage comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. The day ends by sleeping in your bed; better beds give a **Well Rested** bonus. **Loan Shark Debt** is paid in person at the loan shark.
+- **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter garage comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. Sleeping in your bed heals you and gives a **Well Rested** bonus, but never changes the time of day. **Loan Shark Debt** is paid in person at the loan shark.
 - **Rationale:** The [U] terminal worked anywhere in the city (blind QA pass, Dec 2026), so the hideout had no reason to exist as a place and every purchase was risk-free. Placeable items give the hideout a physical identity and an upgrade path, and dead-drop delivery turns shopping into a short, risky trip that fits the Schedule I loop (ADR-007).
 - **Considered Options:** Keep the terminal but lock it to the hideout (rejected: still one abstract menu with nothing to build); instant delivery to the hideout (rejected: no gameplay or risk).
 
@@ -141,9 +141,9 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Cash is physical.** Clean Cash splits into the **Wallet** (on you, can be robbed) and the **Bank** (safe). Dirty Cash exists on you or at your hideout.
-  - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash on you. Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
+  - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash, weapons and contraband tools (ADR-025). Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
   - **Exposure** measures how much the police can tie crimes to you personally. Unmasked, witnessed crimes raise it; masked crimes give half heat and no Exposure. It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
-  - **Hideout Raids** become more likely as Exposure rises. They confiscate illicit goods and dirty cash that are not in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
+  - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
   - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet.
   - **Laundering** happens only at fronts (details in #21).
 - **Rationale:** In the blind QA pass, busts cost nothing (cash untouched, vehicle repaired, heat reset), the mask only added heat, and the hideout was perfectly safe, so the crime loop had no stakes. Making cash and goods physical gives every carry, stash and hideout upgrade a meaning. Exposure separates *how hot you are right now* (heat) from *how much the police know about you* (Exposure), which gives the mask and legit work (Play Your Way, ADR-001) a real purpose. Builds on ADR-006's hideout raids.
@@ -302,3 +302,22 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Locking OTIS elevators at any Heat > 0 or never locking them down (rejected: Heat 0–2 free use + Heat 3+ safety lockdown balances everyday convenience with high-heat escape tension).
 
 
+---
+
+## ADR-025: Hideout Essentials & a Town Clock That Sleeping Never Moves
+- **Status:** Proposed
+- **Decision:**
+  - **Essentials** are the placeable items that replace the [U] terminal (ADR-014). They draw no power, and only the owner can use them (ADR-022):
+    - **Laptop:** opens the Darkweb Storefront. Orders arrive at an alley Dead-Drop after a short delay; large ones need a van or bigger.
+    - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
+    - **Cash Stash** (Shoebox, Lockbox, Strongbox): holds Dirty Cash put in and taken out by hand.
+    - **Tool Locker:** stores tools and weapons.
+    - **Key Rack:** one key is equipped at a time. Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
+    - **Fleet Screen:** shows AI vans, routes and jobs live; hires vans, sets routes and takes jobs.
+  - **Starter set:** laptop, dirty mattress, table and chair. The rest is bought.
+  - **Time:** the town clock belongs to the server. A player's rent, debt, printers, AI vans and raids pause while they are offline. Rent comes due after a full day of their own play time, which pauses in the Outskirts.
+  - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
+  - **Moved elsewhere:** repairs and the Van Ram Bumper to the Quick-Spray Auto Bay; Fronts are bought at the business.
+  - **Known gaps, planned in issues:** #315 to #323, and van routes in #22.
+- **Rationale:** One player's sleep can't skip time in a shared town, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
+- **Considered Options:** rent and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
