@@ -1892,6 +1892,51 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'fence (#271): goods sell only in the back room, and the repair shop is the only way in',
+    run: (h) => {
+      const city = h.sim.city;
+      const shell = city.buildings.find(({ id }) => id === 'bldg_fence')!;
+      const local = h.sim.getLocalAgent();
+      h.sim.getLocalVehicle()!.driverId = null;
+      local.vehicleId = null;
+      const colliders = buildSolidColliders(city);
+      const input = { ...createEmptyPlayerInput(), throttle: 1 };
+      const walk = (path: [number, number][], blocked = false) => {
+        for (const [lx, lz] of path) {
+          const to = { x: shell.x + lx, z: shell.z + lz };
+          let tick = 0;
+          for (; tick < 600 && Math.hypot(to.x - local.pos.x, to.z - local.pos.z) > 0.35; tick++) {
+            local.yaw = Math.atan2(to.x - local.pos.x, to.z - local.pos.z);
+            stepAgentOnFoot(local, input, city, colliders, 1 / 60);
+          }
+          expect(blocked === (tick === 600), `(${lx}, ${lz}) should be ${blocked ? 'blocked' : 'reachable'}`);
+          local.vel = { x: 0, y: 0, z: 0 };
+        }
+      };
+      local.pos = { x: shell.x - 11.5, y: 0, z: shell.z };
+      local.vel = { x: 0, y: 0, z: 0 };
+      const cash = () => h.sim.career.dirtyCash;
+      // the repair shop: Al won't buy over the counter
+      walk([[-6.5, 0], [-4.8, -1.8]]);
+      expect(local.insideBuildingId === shell.id, 'the shop door should lead inside');
+      h.cheatGiveItem('cyber_stash');
+      const before = cash();
+      expect(h.observe().prompt?.includes('Stockroom') ?? false, `the shop should send you to the stockroom: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(cash() === before, 'nothing should sell in the shop');
+      walk([[0, -1.8]], true); // the back wall is solid
+      // round the parts shelf, through the hidden doorway
+      walk([[-5, 0], [-5, 6.5], [0, 6.5], [-0.2, 0]]);
+      if (!local.slots.some(Boolean)) h.cheatGiveItem('cyber_stash');
+      h.press('interact');
+      expect(cash() > before, `the back room should buy: ${h.observe().events}`);
+      walk([[5, 1.6]]);
+      walk([[11.5, 1.6]], true); // no back door onto the street
+      walk([[-0.2, 1.6], [0, 6.5], [-5, 6.5], [-6.5, 0], [-11.5, 0]]);
+      expect(local.insideBuildingId === null, 'the way out should be back through the shop');
+    },
+  },
+  {
     name: 'spatial coverage (#111): validator catches bad crossings, jump landings, and overlapping hideout bays',
     run: () => {
       const base = HARBOR_CITY;
@@ -3286,7 +3331,8 @@ const scenarios: Scenario[] = [
             anchors[i] = person.pos;
             since[i] = tick;
           }
-          if (tick - since[i] >= 6 * 60) throw new Error(
+          // everyone asks for a first route at once and they are planned in turn, so the first move may take longer
+          if (tick - since[i] >= (since[i] ? 6 : 12) * 60) throw new Error(
             `pedestrian ${i} stalled at tick ${tick}, state ${person.state}, position ${JSON.stringify(person.pos)}`);
           if (last[i] === person.pos) continue;
           const { x, z } = person.pos;
