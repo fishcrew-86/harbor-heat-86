@@ -99,7 +99,7 @@ import {
   type SolidBox,
   querySupportSurface,
 } from './math';
-import { buildDoorColliders, buildGarageDoors, doorInReach, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSwingDoors, doorInReach, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import {
   recoverVehicle,
@@ -156,6 +156,9 @@ export function repairCost(v: { health: number; maxHealth: number; disabled: boo
   const damage = Math.max(0, Math.min(1, (v.maxHealth - v.health) / v.maxHealth));
   return Math.max(REPAIR_MIN_COST, Math.min(REPAIR_FULL_COST, Math.round((REPAIR_FULL_COST * damage) / 10) * 10));
 }
+
+/** Metres the on-foot camera sits behind the player (cameraRig.ts FOOT_BOOM_BACK) */
+const CHASE_CAMERA_BACK = 4.4;
 
 /** A smuggling run (#256): crates per run, the Dirty Cash each pays, and how close to the drop's pad counts */
 const SMUGGLE_CRATES = 2;
@@ -222,7 +225,7 @@ export class GameSimulation {
   public get spatialReport(): SpatialValidationReport {
     return (this._spatialReport ??= validateCitySpatialInvariants(this.city));
   }
-  /** Working garage and hangar doors (#273), and what they block right now (a new array whenever one moves) */
+  /** Working doors: garages and hangars (#273), shops and public buildings (#280). And what they block right now (a new array whenever that changes) */
   public readonly doors: DoorState[];
   public doorColliders: SolidBox[];
   /** The static colliders and the doors together, rebuilt only when a door moves */
@@ -300,7 +303,7 @@ export class GameSimulation {
     this.staticColliders = cachedColliders.staticColliders;
     this.props = new PropField(this.city);
     this.shotColliders = cachedColliders.shotColliders;
-    this.doors = buildGarageDoors(this.city).map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
+    this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
     this.doorColliders = buildDoorColliders(this.doors);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders];
 
@@ -753,7 +756,7 @@ export class GameSimulation {
   }
 
   /** Open doors for whoever they sense, close them behind, and never on a person, a vehicle or an item (#273) */
-  private stepGarageDoors(local: AgentState, dt: number): void {
+  private stepWorldDoors(local: AgentState, dt: number): void {
     const peers = [...this.roomSync.peers.values()];
     const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id);
     const users: DoorUser[] = [
@@ -762,11 +765,20 @@ export class GameSimulation {
       ...bots.map((v) => ({ pos: v.pos, yaw: v.yaw, speed: v.speed, driving: true, ownsBuildingId: null })),
     ];
     const bodies: DoorBody[] = [
-      ...this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => ({ pos: a.pos, radius: 0.5 })),
-      ...this.vehicles.map((v) => ({ pos: v.pos, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 })),
-      ...peers.map((p) => ({ pos: p.pos, radius: p.inVehicle ? VEHICLE_ARCHETYPES[p.archetype].length / 2 : 0.5 })),
+      ...this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => ({ pos: a.pos, radius: 0.5, vel: a.vel })),
+      ...this.vehicles.map((v) => ({ pos: v.pos, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2, vel: v.vel })),
+      ...peers.map((p) => ({ pos: p.pos, radius: p.inVehicle ? VEHICLE_ARCHETYPES[p.archetype].length / 2 : 0.5,
+        vel: { x: Math.sin(p.yaw) * p.speed, z: Math.cos(p.yaw) * p.speed } })),
       ...this.items.filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed).map((i) => ({ pos: i.pos, radius: 0.5 })),
     ];
+    // out on the street an open swing door also waits for the chase camera: it must not close across it, or between it
+    // and the player (indoors the view is first person)
+    if (!local.vehicleId && !local.insideBuildingId) {
+      for (const k of [0.25, 0.5, 0.75, 1]) {
+        const back = CHASE_CAMERA_BACK * k;
+        bodies.push({ pos: { x: local.pos.x - Math.sin(local.yaw) * back, y: local.pos.y, z: local.pos.z - Math.cos(local.yaw) * back }, radius: 0.9, camera: true });
+      }
+    }
     if (!stepDoors(this.doors, users, bodies, dt)) return;
     this.doorColliders = buildDoorColliders(this.doors);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders];
@@ -1497,7 +1509,7 @@ export class GameSimulation {
     });
     this.props.knockByVehicles(carBodies, this.elapsedSec, dt);
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
-    this.stepGarageDoors(local, dt);
+    this.stepWorldDoors(local, dt);
     const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
     const footColliders = [...activeColliders, ...this.props.solid()];
 

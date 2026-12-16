@@ -1,3 +1,4 @@
+import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -1781,6 +1782,60 @@ const scenarios: Scenario[] = [
         h.wait(3.5);
         expect(open(door) === 1, `${name} should open for someone leaving, open ${open(door)}`);
       }
+    },
+  },
+  {
+    name: 'shop doors (#280): stay shut until touched, swing away from whoever walks in, never slow them down, and fall shut',
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      const car = sim.getLocalVehicle();
+      if (car) car.driverId = null;
+      me.vehicleId = null;
+      const doors = sim.doors.filter((d) => d.def.kind === 'swing');
+      const roles = new Set(['quick_stop', 'front_shop']);
+      for (const b of sim.city.buildings.filter((x) => x.interior)) {
+        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops and public buildings have swing doors`);
+      }
+      doors.forEach((door, i) => {
+        const { def } = door;
+        const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
+        const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
+        const stand = (out: number) => {
+          me.pos = { x: def.x + def.nx * out, y: def.baseY, z: def.z + def.nz * out };
+          me.vel = { x: 0, y: 0, z: 0 };
+          me.yaw = Math.atan2(-def.nx * from, -def.nz * from);
+        };
+        stand(3 * from);
+        h.wait(0.5);
+        expect(door.open === 0, `${def.id} should stay shut with nobody walking, open ${door.open}`);
+        expect(!(h.observe().prompt ?? '').includes('Open the'), `${def.id} should need no button`);
+        let widest = 0;
+        let early = 0;
+        let clipped = 0;
+        for (let sec = 0; sec < 3 && depth() > -1.4; sec += 1 / 60) {
+          h.hold({ throttle: 1 }, 1 / 60);
+          if (Math.abs(door.open) > Math.abs(widest)) widest = door.open;
+          if (depth() > 0.75) early = Math.max(early, Math.abs(door.open));
+          // the leaf in front of the walker's shoulder must stay ahead of their hands until its edge has swung clear of them
+          const angle = Math.max(0, -door.open * from) * SWING_ANGLE;
+          const leaf = def.width / 2 - 0.1;
+          if (leaf * (1 - Math.cos(angle)) < 0.25) clipped = Math.max(clipped, 0.4 - depth() - (leaf - 0.25) * Math.tan(angle));
+        }
+        expect(depth() <= -1.4, `${def.id} should let you through, got ${(-depth()).toFixed(1)} m past it`);
+        expect(widest * from < -0.9, `${def.id} should swing away from the walker, swung ${widest.toFixed(2)} from side ${from}`);
+        expect(early === 0, `${def.id} should stay shut until it is touched, open ${early.toFixed(2)} before that`);
+        expect(clipped <= 0, `${def.id} should keep ahead of the walker, cut ${clipped.toFixed(2)} m into them`);
+        // stopping just outside: it waits, open, for the camera behind the player, then shuts once they walk on
+        const passed = -2.6 * from;
+        me.pos = { x: def.x + def.nx * passed, y: def.baseY, z: def.z + def.nz * passed };
+        me.vel = { x: 0, y: 0, z: 0 };
+        h.wait(1.5);
+        if (from < 0) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
+        stand(9); // out in the street: 9 m inside can be the far doorway
+        h.wait(3.2);
+        expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
+      });
     },
   },
   {

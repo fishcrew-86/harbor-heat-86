@@ -9,7 +9,7 @@ import type { VehicleArchetypeId } from '../../data/types';
 import { HARBOR_CITY } from '../../data/harborCity';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
-import { buildGarageDoors } from '../../sim/doors';
+import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
 
 /**
  * Record a video of the AI agent playing a gameplay loop in the real, rendered game.
@@ -511,7 +511,35 @@ async function doors(d: Driver): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors };
+/** Push-through doors (#280): walk in off the street and back out again, seen from behind, outside and inside */
+async function shopdoors(d: Driver): Promise<string[]> {
+  const defs = buildSwingDoors(HARBOR_CITY);
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.wait(1);
+  for (const [id, label] of [['exchange_diner_door_south', 'Sunrise Diner'], ['bldg_police_hq_door_east', 'Metro Police HQ'], ['bldg_harbor_prison_door_south', 'Harbor Prison']]) {
+    const door = defs.find((def) => def.id === id)!;
+    const at = (out: number, along: number, y: number) => [door.x + door.nx * out - door.nz * along, y, door.z + door.nz * out + door.nx * along];
+    for (const view of ['walking', 'outside', 'inside'] as const) {
+      for (const from of [1, -1]) { // in, then out
+        const [x, , z] = at(4.5 * from, 0, 0);
+        d.rec(false);
+        await d.run({ cmd: 'cheat', teleport: { x, z, yaw: Math.atan2(-door.nx * from, -door.nz * from) } });
+        await d.freeCam(view === 'walking' ? null : view === 'outside' ? [...at(5.5, 2, 2), ...at(0, 0, 1.3)] : [...at(-5, 2.6, 2), ...at(0, 0, 1.3)]);
+        await d.caption(`${label}: ${from > 0 ? 'going in' : 'coming out'} (${view})`);
+        await d.hud(view === 'walking');
+        await d.wait(1);
+        d.rec(true);
+        await d.hold({ throttle: 1 }, from > 0 ? 1.7 : 2.8); // on out into the street, taking the camera clear of the doors
+        await d.wait(1.6);
+      }
+    }
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return [];
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
