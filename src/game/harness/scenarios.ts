@@ -749,6 +749,65 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'air-drops (#257): low and slow over the island drop, [G] kicks a crate out under a parachute; on the drop it pays, in the sea it is lost, too fast is refused',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const office = city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun!;
+      expect(run, 'the hangar office should hand out a smuggling run');
+      const drop = city.sites.find(({ id }) => id === run.dropSiteId)!.nodes.drop;
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      // load both crates straight into the hold (carrying them there is covered by the smuggling-run scenario)
+      for (const crate of sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed)) {
+        crate.inVehicleTrunkId = plane.id;
+        plane.trunkSlots.push(crate.id);
+      }
+      h.cheatTeleport(plane.pos.x, plane.pos.z + 1.5, plane.pos.y);
+      h.press('enter_exit');
+      expect(agent.vehicleId === plane.id, 'the pilot should board the plane');
+      const inHold = (): number => plane.trunkSlots.length;
+      const dropped = () => sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.inVehicleTrunkId && !it.consumed && !it.holderId);
+      const fly = (seconds: number, release?: () => boolean) => {
+        for (let i = 0; i < Math.round(seconds * 60); i++) {
+          const inp = { ...createEmptyPlayerInput(), drop: release ? release() : false };
+          sim.step(inp, 1 / 60);
+          if (inp.drop) release = undefined;
+        }
+      };
+      const airborne = (x: number, z: number, yaw: number, speed: number) => {
+        plane.grounded = false;
+        plane.pos = { x, y: 40, z };
+        plane.yaw = yaw;
+        plane.speed = speed;
+        plane.pitch = 0;
+        plane.roll = 0;
+        plane.power = 0.45;
+      };
+      // too fast: refused, and the crate stays in the hold
+      airborne(drop.x, drop.z + 160, Math.PI, 60);
+      fly(0.2, () => true);
+      expect(inHold() === 2, 'a drop at 60 m/s should be refused');
+      // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
+      const before = sim.career.dirtyCash;
+      airborne(drop.x, drop.z + 120, Math.PI, 34);
+      fly(14, () => plane.pos.z - drop.z <= 64);
+      expect(inHold() === 1, 'one crate should have left the hold');
+      expect(run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate,
+        `the crate should land on the drop and pay (delivered ${run.delivered}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
+      // out over the sea: the second crate is lost and pays nothing
+      airborne(drop.x + 400, drop.z, Math.PI / 2, 34);
+      fly(14, () => true);
+      const lost = sim.items.find((it) => it.kind === 'smuggle_crate' && it.consumed && !it.inVehicleTrunkId && it.pos.x > drop.x + 200);
+      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate, 'a crate dropped into the sea should be lost, unpaid');
+    },
+  },
+  {
     name: 'smuggling run (#256): crates lost to a reload or a bust are restocked at the office, delivered ones never pay twice, and the run can still be finished',
     run: (h) => {
       // a reload reads the save, so give the headless run somewhere to keep it
