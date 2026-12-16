@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { isPrinter } from '../data/itemConfig';
+import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -72,6 +74,7 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
+  syncPrinter?: PrinterModel['sync'];
 }
 
 function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshStandardMaterial {
@@ -964,6 +967,11 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
 
 export function createItemRig(item: ItemEntity): ItemRig {
   const root = new THREE.Group();
+  if (isPrinter(item.kind)) {
+    const model = createPrinterModel(item.kind);
+    root.add(model.root);
+    return { root, bounds: new THREE.Box3().setFromObject(root), syncPrinter: model.sync };
+  }
 
   if (item.kind === 'cash_dirty') {
     const stack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.18), flatMat(0x2f855a, 0.85, 0.02));
@@ -1127,6 +1135,7 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
 
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
+  rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
   const chute = rig.root.getObjectByName('chute');
   if (chute) chute.visible = Boolean(item.chute);
 }

@@ -19,7 +19,7 @@ import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
-import type { BridgeDef, BuildingDef, CityConfig, DoorSide, HideoutRackState, RampDef, RoadDef, StreetGantryDef } from '../data/types';
+import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
   statusBarMat: THREE.MeshStandardMaterial;
@@ -36,8 +36,6 @@ export interface BuiltCityScene {
     vehicles?: readonly { pos: { x: number; z: number } }[]
   ) => void;
   bridgeHandles: Map<string, BridgeVisualHandle>;
-  rackGroup: THREE.Group;
-  updateRacks: (racks: HideoutRackState[]) => void;
   billboardGroup: THREE.Group;
   updateBillboards: (elapsedSec: number) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
@@ -1365,35 +1363,6 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   root.add(lighting.group);
   root.add(createDistantSkyline(city));
 
-  // 12. Dynamic production racks inside the local hideout.
-  const hideout = city.buildings.find((building) => building.id === city.placements.hideout?.siteId);
-  const rackGroup = new THREE.Group();
-  root.add(rackGroup);
-  let lastRackSig = '';
-  const updateRacks = (racks: HideoutRackState[]) => {
-    const sig = racks.map((r) => `${r.id}:${r.outputReady}`).join('|');
-    if (sig === lastRackSig) return;
-    lastRackSig = sig;
-    while (rackGroup.children.length > 0) rackGroup.remove(rackGroup.children[0]);
-
-    if (!hideout) return;
-    for (const r of racks) {
-      const col = r.slotIndex % 3;
-      const row = Math.floor(r.slotIndex / 3);
-      const rx = hideout.x - 6 + col * 6;
-      const rz = hideout.z + 4 - row * 4.5;
-      const color = r.kind === 'money_printer' ? 0x16a34a : r.kind === 'cyber_bench' ? 0x0ea5e9 : 0xf59e0b;
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.0, 1.1), flatMat(0x272b33, 0.6, 0.4));
-      frame.position.set(rx, 1.0, rz);
-      const led = new THREE.Mesh(
-        new THREE.BoxGeometry(1.2, 0.24, 1.15),
-        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: r.outputReady > 0 ? 1.2 : 0.45 })
-      );
-      led.position.set(rx, 1.65, rz);
-      rackGroup.add(frame, led);
-    }
-  };
-
   // Ground-level destination pad at the pinned waypoint (#67, ADR-011: painted flat pad, no vertical light beam)
   const waypointPad = new THREE.Group();
   const padOuter = new THREE.Mesh(
@@ -1468,8 +1437,6 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     secretBeacons,
     updateNodeRings,
     bridgeHandles,
-    rackGroup,
-    updateRacks,
     billboardGroup: asciiBillboards.group,
     updateBillboards: asciiBillboards.update,
     updateProps,

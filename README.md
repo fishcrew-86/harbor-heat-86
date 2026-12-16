@@ -93,7 +93,7 @@ If you (or your AI coding agent) are jumping in to contribute, start here:
 | `W A S D` | Move on foot / Drive |
 | `Mouse` | Look / Aim (click canvas for pointer lock on foot) |
 | `F` | Enter / Exit vehicle |
-| `E` | Interact: rear trunk load/unload, pick up, heists, chop shop, recycling, racks, hideout cash drop, fence |
+| `E` | Interact: rear trunk load/unload, pick up, heists, chop shop, recycling, money printers (hold to pick up), hideout cash drop, fence |
 | `G` | Drop / toss held item |
 | `M` | Toggle the full-city GPS map (scroll to zoom at the pointer, click to pin, right-click to clear). Throttle, steering, and handbrake still work while driving with the map open. |
 | `P` | Open Burner-Deck Phone (jobs, orders, cab, deliveries) |
