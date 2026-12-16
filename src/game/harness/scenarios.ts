@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
 import { TrafficFleet } from '../sim/traffic';
+import { TrafficMeshes } from '../render/trafficMeshes';
 import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
@@ -3518,6 +3519,32 @@ const scenarios: Scenario[] = [
       const before = people.map((p) => p.pos);
       h.wait(1);
       expect(h.sim.getSnapshot().pedestrians.some((p) => p.pos !== before[p.id]), 'host tick must advance the crowd');
+    },
+  },
+  {
+    name: 'traffic (#292): car instances interpolate between fixed steps and keep four wheels per driver',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 25);
+      const view = new TrafficMeshes(fleet.cars.length);
+      try {
+        for (let tick = 0; tick < 480; tick++) fleet.step(1/60, []);
+        view.update(fleet.cars, 0.5, 8, 23);
+        const batches = view.root.children.filter(o => o instanceof THREE.InstancedMesh);
+        expect(batches.length < 30, 'draw count should scale with materials, not traffic count');
+        expect(batches.filter(b => b.count === 100).length === 2, 'every tyre should have a hub');
+        const shadows = batches.find(b => b.count === 25)!;
+        const matrix = new THREE.Matrix4();
+        for (const car of fleet.cars) {
+          shadows.getMatrixAt(car.id, matrix);
+          const centre = new THREE.Vector3().setFromMatrixPosition(matrix);
+          expect(Math.abs(centre.x - (car.previous.x + car.pos.x)/2) < 0.0001 &&
+            Math.abs(centre.z - (car.previous.z + car.pos.z)/2) < 0.0001, 'shadows follow the interpolated pose');
+        }
+      } finally {
+        view.dispose();
+      }
+      expect(!view.root.children.length, 'traffic batches released on unmount');
     },
   },
   {

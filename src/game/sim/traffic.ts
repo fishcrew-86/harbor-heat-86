@@ -29,7 +29,10 @@ function route(lane: Lane, lanes: Lane[], exit: Lane['exits'][number]) {
     const last = samples[samples.length - 1];
     samples.push({ p, s: last.s + distance(last.p, p) });
   }
-  return { next: exit.next, length, total: samples[samples.length - 1].s, samples };
+  const out = lanes[exit.next];
+  const turn = Math.sign((lane.end.x-lane.start.x)*(out.end.z-out.start.z) -
+    (lane.end.z-lane.start.z)*(out.end.x-out.start.x));
+  return { next: exit.next, turn, control: exit.control, length, total: samples[samples.length - 1].s, samples };
 }
 
 interface Driver extends TrafficBody {
@@ -41,6 +44,9 @@ interface Driver extends TrafficBody {
   yaw: number;
   ticket: number;
   trips: number;
+  previous: { x: number; z: number; yaw: number };
+  braking: boolean;
+  travel: number;
 }
 
 function pose(car: Driver) {
@@ -48,8 +54,19 @@ function pose(car: Driver) {
   let i = 1;
   while (i < samples.length - 1 && samples[i].s < car.s) i++;
   const a = samples[i-1], b = samples[i];
-  Object.assign(car.pos, mix(a.p, b.p, (car.s-a.s)/(b.s-a.s)));
-  car.yaw = Math.atan2(b.p.x-a.p.x, b.p.z-a.p.z);
+  const fraction = (car.s-a.s)/(b.s-a.s);
+  if (i === 1) {
+    Object.assign(car.pos, mix(a.p, b.p, fraction));
+    car.yaw = Math.atan2(b.p.x-a.p.x, b.p.z-a.p.z);
+  } else {
+    // Evaluate the curve and its tangent between arc-length samples to avoid
+    // stepping through 16 discrete headings during a turn.
+    const t = (i - 2 + fraction)/(samples.length - 2);
+    const p = mix(samples[1].p, car.path.control, t);
+    const q = mix(car.path.control, samples[samples.length-1].p, t);
+    Object.assign(car.pos, mix(p, q, t));
+    car.yaw = Math.atan2(q.x-p.x, q.z-p.z);
+  }
   car.vel.x = Math.sin(car.yaw)*car.speed;
   car.vel.z = Math.cos(car.yaw)*car.speed;
 }
@@ -71,8 +88,10 @@ export class TrafficFleet {
       const [lane] = pool.splice(Math.floor(this.random()*pool.length), 1);
       const path = this.choose(lane);
       const car = { id, lane, path, s: path.length * 0.4, speed: 0, yaw: 0, ticket: 0, trips: 0,
+        previous: { x: 0, z: 0, yaw: 0 }, braking: false, travel: 0,
         pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 2.3 };
       pose(car);
+      Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
       this.cars.push(car);
     }
   }
@@ -153,9 +172,14 @@ export class TrafficFleet {
       const decel = BRAKE * dt;
       const target = Math.min(remaining < 12 ? 6 : 12,
         Math.sqrt(decel*decel + 2*BRAKE*Math.max(0, gap)) - decel);
+      car.previous.x = car.pos.x;
+      car.previous.z = car.pos.z;
+      car.previous.yaw = car.yaw;
+      car.braking = target < car.speed - 0.01 || gap < 0.1;
       car.speed += Math.max(-BRAKE*dt, Math.min(3*dt, target-car.speed));
       car.speed = Math.min(car.speed, Math.max(0, gap)/dt);
       car.s += car.speed * dt;
+      car.travel += car.speed * dt;
       if (car.s >= path.total) {
         car.s -= path.total;
         car.lane = path.next;
