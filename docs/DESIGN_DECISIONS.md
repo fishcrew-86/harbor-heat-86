@@ -118,7 +118,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-012: 1980s Crime Style & *Harbor Heat '86* Name (Supersedes ADR-003's Art Direction and Name)
-- **Status:** Proposed — *menus follow ADR-026; the world and the HUD keep this style*.
+- **Status:** Proposed
 - **Decision:** The game is renamed **Harbor Heat '86** (the town is **Harbor City**; the GitHub repo is renamed `harbor-heat-86`). Its look becomes a **low-poly 1980s harbor town** instead of cyberpunk: pastel facades, period storefront neon, sodium-vapour street lamps, 1980s wardrobe (sport jackets over tees, jeans, aviators) and a full **day/night cycle** driven by the in-game clock (pastel morning, hard noon, golden hour, magenta sunset, navy night). No flying traffic, rain-slick chrome or cyberware visuals. ADR-003's **map layout** (Outskirts / Canal & Crossings / City Core / Offshore) is unchanged; only the art direction changes.
 - **Rationale:** A convincing cyberpunk look needs a large asset and VFX budget the crew can't emulate with procedural low-poly geometry. A 1980s style reads well with simple shapes, flat colours and good lighting, and is far cheaper to build and keep consistent.
 - **Considered Options:** Keep cyberpunk and invest in a neon/VFX pass (rejected: too expensive to reach AA quality); realistic modern day (rejected: less identity than the 1980s).
@@ -150,20 +150,20 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-014: Placeable Hideout Items Replace the Universal Hideout Terminal
-- **Status:** Proposed — *"the day ends by sleeping in your bed" is Superseded by ADR-025*; the rest still stands.
-- **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter garage comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. The day ends by sleeping in your bed; better beds give a **Well Rested** bonus. **Loan Shark Debt** is paid in person at the loan shark.
+- **Status:** Proposed
+- **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter garage comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. Sleeping in your bed heals you and gives a **Well Rested** bonus, but never changes the time of day. **Loan Shark Debt** is paid in person at the loan shark.
 - **Rationale:** The [U] terminal worked anywhere in the city (blind QA pass, Dec 2026), so the hideout had no reason to exist as a place and every purchase was risk-free. Placeable items give the hideout a physical identity and an upgrade path, and dead-drop delivery turns shopping into a short, risky trip that fits the Schedule I loop (ADR-007).
 - **Considered Options:** Keep the terminal but lock it to the hideout (rejected: still one abstract menu with nothing to build); instant delivery to the hideout (rejected: no gameplay or risk).
 
 ---
 
 ## ADR-015: Physical Cash, Exposure, and Confiscation of Unhidden Illicit Goods
-- **Status:** Proposed — *ADR-025 adds contraband tools to Illicit Goods, and limits hidden cash to what is put in the Hidden Safe*.
+- **Status:** Proposed
 - **Decision:**
   - **Cash is physical.** Clean Cash splits into the **Wallet** (on you, can be robbed) and the **Bank** (safe). Dirty Cash exists on you or at your hideout.
-  - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash on you. Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
+  - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash, weapons and contraband tools (ADR-025). Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
   - **Exposure** measures how much the police can tie crimes to you personally. Unmasked, witnessed crimes raise it; masked crimes give half heat and no Exposure. It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
-  - **Hideout Raids** become more likely as Exposure rises. They confiscate illicit goods and dirty cash that are not in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
+  - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
   - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet.
   - **Laundering** happens only at fronts (details in #21).
 - **Rationale:** In the blind QA pass, busts cost nothing (cash untouched, vehicle repaired, heat reset), the mask only added heat, and the hideout was perfectly safe, so the crime loop had no stakes. Making cash and goods physical gives every carry, stash and hideout upgrade a meaning. Exposure separates *how hot you are right now* (heat) from *how much the police know about you* (Exposure), which gives the mask and legit work (Play Your Way, ADR-001) a real purpose. Builds on ADR-006's hideout raids.
@@ -325,83 +325,42 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-025: Hideout Essentials & a Town Clock That Sleeping Never Moves
-- **Status:** Proposed — *the 3-tool carry limit is Superseded by ADR-026*; the rest still stands.
+- **Status:** Proposed
 - **Decision:**
-  - **Essentials** are the placeable items that take over the [U] terminal's jobs (ADR-014). They draw no power, and only the owner can use them (ADR-022):
-
-    | Item | What it does | Versions |
-    |---|---|---|
-    | **Laptop** | Opens the Darkweb Storefront. Orders arrive at a marked alley Dead-Drop after a short delay; large ones need a van or bigger. | One |
-    | **Bed** | A few seconds in it restores health and gives **Well Rested**. Players wake up there when they log in. | Mattress: more health. Mid: adds faster timed actions. Top: adds better pay. |
-    | **Cash Stash** | Holds Dirty Cash the player puts in and takes out by hand. | Shoebox, Lockbox, Strongbox (each holds more) |
-    | **Tool Locker** | Stores tools and weapons. | One |
-    | **Key Rack** | Puts owned vehicles away and brings them out. | One |
-    | **Fleet Screen** | Shows AI vans live on a map with their routes and the available jobs; hires vans, sets their routes and takes jobs. | One |
-
-  - **Starter set:** laptop, dirty mattress, table and chair (ADR-014). The other Essentials are bought.
-  - **Time:** the town clock belongs to the server and sleeping never changes it. Each player's rent, Loan Shark Debt, Money Printers, AI vans and Hideout Raids pause while that player is offline. Rent comes due after a full day of the player's own play time, which still pauses in the Outskirts.
-  - **Cash Stash and Hidden Safe are separate.** A Hideout Raid can take everything in the Cash Stash. Only cash the player moves into Hidden Storage is protected, up to its limit. This replaces the automatic protected share.
-  - **Tools:** a player carries at most **3** of the 5 tools. The Cloned Keycard, Alarm Jammer and Thermal Vault Drill are contraband: like weapons, they can be seized from the Tool Locker in a Hideout Raid or off the player in a Bust. The Mask and Lockpick Kit are legal and never seized.
-  - **Key Rack:** a player has one key equipped at a time. Hanging it puts that vehicle away; taking one brings its vehicle to the driveway or outside the door. A vehicle near the Hideout is put away free. One left elsewhere costs a tow fee, and its cargo stays where it was. A vehicle with Illicit Goods aboard must be unloaded first, and an impounded one can't be taken out.
-  - **Leaves the hideout:** Repair & Respray and the Van Ram Bumper move to the Quick-Spray Auto Bay. Fronts are bought in person at the business.
-  - **Build order:** bed and stash, Tool Locker, laptop and Dead-Drop, Key Rack, Fleet Screen (with #22), then remove [U]. Until the laptop ships, [U] sells the new items. Existing saves get a free Cash Stash, so no cash is lost.
-  - Prices, capacities and bonus sizes wait for the balance pass. Security items, hustle stations and decor are designed separately; decor is allowed with no gameplay effect.
-  - **Known gaps (as of 2026-12-16):** these don't exist yet or are undecided. Each has an issue.
-
-    | Gap | Issue | Holds up |
-    |---|---|---|
-    | Bought tools are lost on reload, and vehicle damage and upgrades reset (bug) | #315 | #309, #311 |
-    | No way to buy vehicles, and no pickup spot at every Hideout | #316 | #311 |
-    | No loan shark to pay | #317 | #313 |
-    | No shared town clock or offline freeze; logging off could dodge a chase or raid | #318 | Multiplayer (#25) |
-    | No rules for full or missing storage, duplicates or selling items | #319 | #308, #309 |
-    | AI vans have no routes to show or set | #22 | #312 |
-    | No Dead-Drops | #310 | #311, #312 |
-    | Few timed actions exist for "faster timed actions" to speed up (mainly heists) | #308 | Mid bed bonus |
-    | Friends can't use anything in your Hideout | #320 | Nothing |
-    | No security items | #321 | Nothing |
-    | No furniture or decor | #322 | Nothing |
-    | No semi and trailer (named in ADR-014) | #323 | Nothing |
-    | Hustle stations have no detailed mechanics | #9, #10, #11, #12, #14 | Nothing |
-- **Rationale:** The town is one persistent server shared by friends (ADR-013), so one player's sleep can't skip time for everyone, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids should have real consequences, which needs cash, weapons and contraband tools to be physically somewhere a raid can reach, with hiding them a choice the player makes. The Key Rack rules keep putting a vehicle away from becoming free Hidden Storage or a way to teleport loot home.
-- **Considered Options:**
-  - Sleeping ends the day for the sleeper, for everyone, or once all players are in bed (rejected: sleeping doesn't move time in a persistent town).
-  - Rent and raids keep running while offline (rejected: punishes friends who play less often).
-  - Keep protecting part of the stash automatically (rejected: the physical stash would add no decisions).
-  - Never seize tools (rejected: raids should hurt). Seizing every tool was also rejected, so a raided player can still start small jobs.
-  - Recall vehicles free from anywhere (rejected: skips the risky drive home).
-  - A placeable vehicle tool chest for home repairs (rejected: the Auto Bay already does this).
+  - **Essentials** are the placeable items that replace the [U] terminal (ADR-014). They draw no power, and only the owner can use them (ADR-022):
+    - **Laptop:** opens the Darkweb Storefront. Orders arrive at an alley Dead-Drop after a short delay; large ones need a van or bigger.
+    - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
+    - **Cash Stash** (Shoebox, Lockbox, Strongbox): holds Dirty Cash put in and taken out by hand.
+    - **Tool Locker:** stores tools and weapons.
+    - **Key Rack:** one key is equipped at a time. Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
+    - **Fleet Screen:** shows AI vans, routes and jobs live; hires vans, sets routes and takes jobs.
+  - **Starter set:** laptop, dirty mattress, table and chair. The rest is bought.
+  - **Time:** the town clock belongs to the server. A player's rent, debt, printers, AI vans and raids pause while they are offline. Rent comes due after a full day of their own play time, which pauses in the Outskirts.
+  - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
+  - **Moved elsewhere:** repairs and the Van Ram Bumper to the Quick-Spray Auto Bay; Fronts are bought at the business.
+  - **Known gaps, planned in issues:** #315 to #323, and van routes in #22.
+- **Rationale:** One player's sleep can't skip time in a shared town, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
+- **Considered Options:** rent and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
 
 ---
 
 ## ADR-026: Menu Style & a Sized-Grid Inventory
 - **Status:** Proposed
 - **Decision:**
-  - **Scope:** menus only. The driving and on-foot HUD keeps its current look.
-  - **Menu look:** charcoal panels, one lime accent for actions and selection, and bold slanted titles. Icons, fonts and logos are our own. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
-  - **Two layouts:**
-    - **Objects** (Cash Stash, Tool Locker, vehicle trunk) open small panels beside the object, with the player's Inventory on the other side, so the world stays in view.
-    - **Shops** (Darkweb Storefront, fences) use large pages with tabs, prices and the player's Inventory alongside.
-  - **Laundering screen:** a simple "cash in, clean money out" panel, opened at the **back counter** of a Front (the staff side), not the customer counter. Laundering still happens only at Fronts (ADR-015); there is no laundering desk for the Hideout.
-  - **Burner phone (#172):** stays a chunky 1986 handset with an app grid; its screens use charcoal and lime.
-  - **Inventory:** a grid where each item takes a number of squares that depends on its size, and can be rotated. Small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause while it is open.
-  - **Worn gear:** two weapon slots, armour, mask and Backpack. Worn gear takes no grid space.
-  - **Quick Bar:** 3 slots, shown in the HUD's existing Hands panel. Weapons and tools share them, and a weapon or tool only works while it is on the Quick Bar. This replaces ADR-025's limit of 3 carried tools: a player may carry as many as fit. The worn mask needs no Quick Bar slot.
-  - **Bulk Items** (duffels, printers, pallets, air crates) never fit in the Inventory. They are carried by hand, one at a time, and loaded into a vehicle. Trunks keep their simple spaces, one per item.
-  - **Cash takes space,** both Clean and Dirty. Legal pay goes straight to the Bank. A Dirty Cash payout that doesn't fit drops nearby; only its owner can pick it up, and it disappears after 5 minutes. Cash a player drops on purpose is not protected.
-  - **Rarity:** each item type has one fixed level (common, uncommon, rare, epic), judged from its value, quality, where it comes from and how often it appears. Rarity colours the item's square, and a separate badge marks Illicit Goods. It has no effect on stats.
-  - **Busts and going down:** Illicit Goods, including weapons and Dirty Cash, are lost from anywhere on the player. The Backpack and legal items stay.
-  - **Controls:** Tab opens the Inventory, R rotates an item, Ctrl-click moves it across.
-  - **Build order:** the lost-tools fix (#315), the shared menu style and icons, the Inventory, then the Essentials (ADR-025) and the phone.
-  - **Still open:** where each Front's back counter goes (today the Spin-Cycle Laundromat's laundering spot is on the pavement outside, though it has a back office); which rarity each item gets; grid sizes for items, pockets and Backpacks; stack sizes for cash; and how existing saves move carried cash and tools into the grid.
-- **Rationale:** Today's menus are one centred box of text buttons that reads like a debug screen. Opening an object beside itself keeps players in the world, while shops need room to compare prices. A sized grid makes carrying a choice and gives Backpacks something to upgrade, while keeping big loot out of it protects the hauling, vehicle and getaway play the game is built on. The illicit badge shows what a Bust or Hideout Raid would cost before it happens.
-- **Considered Options:**
-  - One layout for everything (rejected: small panels cramp shops, and big pages hide the world for a simple stash).
-  - A cleaned-up purple and neon 1980s skin for menus (rejected by the crew in favour of charcoal and lime). The 1980s identity stays in the world, the HUD and the phone's body.
-  - Restyling the HUD to match (rejected: it is fine as it is).
-  - One square per item, or a weight limit (rejected: a sized grid gives more interesting packing).
-  - Big loot in the Inventory (rejected: vehicles would matter far less).
-  - Grid trunks (rejected: simple spaces are enough).
-  - A secure pouch (rejected: a Backpack covers extra space, and protected storage would weaken Busts).
-  - Separate keys for weapons (rejected: going armed should cost a tool slot).
-  - Item versions with different stats (not part of this decision).
+  - **Scope:** menus only. The HUD keeps its current look.
+  - **Look:** charcoal panels, one lime accent, bold slanted titles, our own icons and fonts. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
+  - **Layouts:** objects (Cash Stash, Tool Locker, trunk) open small panels beside the object, so the world stays in view. Shops (Darkweb Storefront, fences) use large pages with tabs and prices.
+  - **Laundering screen:** "cash in, clean money out", at the **back counter** of a Front. Laundering happens only at Fronts.
+  - **Burner phone (#172):** a chunky 1986 handset with charcoal and lime screens.
+  - **Inventory:** items take squares by size and can be rotated; small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause.
+  - **Worn gear:** two weapons, armour, mask and Backpack, using no grid space.
+  - **Quick Bar:** 3 slots shared by weapons and tools, shown in the HUD's Hands panel. Only what is on it can be used; the worn mask doesn't need a slot. Any number of tools can be carried if they fit.
+  - **Bulk Items** (duffels, printers, pallets, air crates) are carried by hand, one at a time. Trunks keep simple spaces, one per item.
+  - **Cash takes space,** Clean and Dirty. Legal pay goes to the Bank. A Dirty Cash payout that doesn't fit drops nearby for its owner only and disappears after 5 minutes. Cash dropped on purpose is not protected.
+  - **Rarity:** one fixed level per item type (common, uncommon, rare, epic), judged from value, quality, source and spawn rate. It colours the square and changes no stats. A separate badge marks Illicit Goods.
+  - **Busts and going down** take Illicit Goods from anywhere on the player. The Backpack and legal items stay.
+  - **Controls:** Tab opens the Inventory, R rotates, Ctrl-click moves an item across.
+  - **Order:** the lost-tools fix (#315), menu style and icons, Inventory, then the Essentials (ADR-025) and the phone.
+  - **Still open:** each item's rarity; grid and stack sizes; each Front's back counter (the laundromat's spot is on the pavement today); moving existing saves into the grid.
+- **Rationale:** Today's menus read like a debug screen. A sized grid makes carrying a choice and gives Backpacks a purpose, while keeping big loot out of it protects hauling and getaways. The illicit badge shows what a Bust would cost.
+- **Considered Options:** a purple and neon menu skin (rejected by the crew); big loot in the Inventory (rejected: vehicles would matter less); a secure pouch (rejected: weakens Busts); separate weapon keys (rejected: going armed should cost a tool slot).
