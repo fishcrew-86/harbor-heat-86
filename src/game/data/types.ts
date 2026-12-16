@@ -171,6 +171,7 @@ export interface StreetGantryDef {
 }
 
 export interface DistrictDef {
+  isolatedIsland?: boolean;
   naturalGround?: boolean;
   id: string;
   name: string;
@@ -592,6 +593,8 @@ export interface CareerEconomyState {
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;
+  /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
+  smuggleRunIdx?: number;
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */

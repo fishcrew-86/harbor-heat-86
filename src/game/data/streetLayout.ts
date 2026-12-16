@@ -83,6 +83,51 @@ export interface Crosswalk {
   to: { x: number; z: number };
 }
 
+/** Supplement junction crossings with clear mid-block and bridge approach crossings.
+ * Existing indices stay stable. Future road paint can use this same list. */
+export function pedestrianCrossings(city: CityConfig): Crosswalk[] {
+  const { crosswalks, keep, props } = streetLayout(city);
+  const result = crosswalks.slice();
+  const blocked = [...keep.blockers, ...keep.buildingRects];
+  for (const p of props) {
+    const box = propColliderBox(p);
+    if (box) blocked.push({ x0: box.minX, x1: box.maxX, z0: box.minZ, z1: box.maxZ });
+  }
+  for (const r of city.roads) {
+    if (r.shape || r.surface === 'dirt' || city.landingStrips?.some((s) => s.id === r.id)) continue;
+    const ns = r.orientation === 'ns';
+    const length = ns ? r.depth : r.width, span = ns ? r.width : r.depth;
+    const add = (t: number, approach = false) => {
+      const x = ns ? r.x : r.x + t, z = ns ? r.z + t : r.z;
+      const strip = rectOf(x, z, ns ? span : 2, ns ? (approach ? 3 : 2) : span);
+      const overlaps = (b: Rect, pad: number) => strip.x0 < b.x1 + pad && strip.x1 > b.x0 - pad &&
+        strip.z0 < b.z1 + pad && strip.z1 > b.z0 - pad;
+      if (city.roads.some((s) => s !== r && overlaps(rectOf(s.x, s.z, s.width, s.depth), 2))) return false;
+      if (result.some((c) => overlaps(c.strip, approach ? 0 : 24))) return false;
+      const end = (side: number) => ns ? { x: x + side * (span + 3) / 2, z } : { x, z: z + side * (span + 3) / 2 };
+      const from = end(-1), to = end(1);
+      // Only the ends need extra space for a landing. Leave clearance along
+      // both edges for a pedestrian radius plus half the sampling interval.
+      const marginX = ns ? 2.15 : 0.65, marginZ = ns ? 0.65 : 2.15;
+      if (blocked.some((b) => strip.x0 < b.x1 + marginX && strip.x1 > b.x0 - marginX &&
+          strip.z0 < b.z1 + marginZ && strip.z1 > b.z0 - marginZ)) return false;
+      if ([from, to, { x, z }].some((p) => querySupportSurface(city, p.x, p.z, 0).isWater)) return false;
+      result.push({ roadId: r.id, strip, from, to });
+      return true;
+    };
+    for (const b of city.bridges) {
+      if (b.kind !== 'city_exit' || !ns || b.x !== r.x) continue;
+      const side = Math.sign(b.z - r.z);
+      if (Math.abs(Math.abs(b.z - r.z) - (length + b.widthZ) / 2) < 1) add(side * (length / 2 - 1.5), true);
+    }
+    if (r.id === 'lighthouse_causeway') continue; // narrow shoulders on both shores
+    for (let t = -length / 2 + 8; t <= length / 2 - 8; t++) {
+      if (add(t)) t += 48;
+    }
+  }
+  return result;
+}
+
 function generateCrosswalks(city: CityConfig, runs: SidewalkRun[], keep: KeepClear, props: PropInstance[]) {
   const obstacles = [...keep.blockers, ...keep.buildingRects];
   for (const prop of props) {
@@ -129,16 +174,45 @@ function generateCrosswalks(city: CityConfig, runs: SidewalkRun[], keep: KeepCle
   return result;
 }
 
-const cache = new WeakMap<CityConfig, StreetLayout>();
+interface CachedStreetLayout {
+  roads: CityConfig['roads'];
+  props: CityConfig['props'];
+  decks: CityConfig['decks'];
+  pillars: CityConfig['pillars'];
+  ramps: CityConfig['ramps'];
+  bridges: CityConfig['bridges'];
+  layout: StreetLayout;
+}
+const cache = new WeakMap<CityConfig['buildings'], CachedStreetLayout>();
 
 /** Keep-clear radius around a validated Site route: the largest solid prop's half-diagonal (~1.1 m) plus 0.3 m */
 const ROUTE_CLEAR = 1.5;
 
-/** The street layout for a city, computed once per city config. */
+/** The street layout for a city, computed once per city config (survives shallow clones). */
 
 export function streetLayout(city: CityConfig): StreetLayout {
-  let layout = cache.get(city);
-  if (!layout) cache.set(city, (layout = buildLayout(city)));
+  const hit = cache.get(city.buildings);
+  if (
+    hit &&
+    hit.roads === city.roads &&
+    hit.props === city.props &&
+    hit.decks === city.decks &&
+    hit.pillars === city.pillars &&
+    hit.ramps === city.ramps &&
+    hit.bridges === city.bridges
+  ) {
+    return hit.layout;
+  }
+  const layout = buildLayout(city);
+  cache.set(city.buildings, {
+    roads: city.roads,
+    props: city.props,
+    decks: city.decks,
+    pillars: city.pillars,
+    ramps: city.ramps,
+    bridges: city.bridges,
+    layout,
+  });
   return layout;
 }
 
