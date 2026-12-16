@@ -6,6 +6,7 @@ export interface TrafficBody {
   pos: Vec3;
   vel: Vec3;
   radius: number;
+  reserved?: Crosswalk;
 }
 
 export interface Pedestrian {
@@ -32,9 +33,11 @@ interface Walker extends Pedestrian {
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // Swept vehicle footprint against the entire crossing, including approaching traffic.
-export function crossingBusy({ strip }: Crosswalk, cars: TrafficBody[], y: number) {
-  return cars.some(({ pos, vel, radius }) => {
+export function crossingBusy(crossing: Crosswalk, cars: TrafficBody[], y: number) {
+  const { strip } = crossing;
+  return cars.some(({ pos, vel, radius, reserved }) => {
     if (Math.abs(pos.y - y) > 2.5) return false;
+    if (reserved === crossing) return true;
     let enter = 0, exit = 2.5;
     for (const axis of ['x', 'z'] as const) {
       const min = strip[`${axis}0`] - radius, max = strip[`${axis}1`] + radius;
