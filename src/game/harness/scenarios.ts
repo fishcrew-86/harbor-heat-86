@@ -3522,30 +3522,6 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'traffic (#296): bumpers match speed, sides slide, reversing and overpasses stay free',
-    run: (h) => {
-      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
-      const fleet = new TrafficFleet(data.lanes, [], 1);
-      const car = fleet.cars[0], player = h.sim.getLocalVehicle()!;
-      car.yaw = player.yaw = 0;
-      const cruisingSpeed = 4;
-      car.vel.z = cruisingSpeed;
-      const place = (x: number, y: number, z: number, vx: number, vz: number) => {
-        Object.assign(player.pos, { x: car.pos.x+x, y, z: car.pos.z+z });
-        Object.assign(player.vel, { x: vx, z: vz });
-        fleet.resolveContact(player);
-      };
-      place(0, 0, -3, 1, 15);
-      expect(player.pos.z < car.pos.z-3 && player.speed === cruisingSpeed && Math.abs(player.vel.x-1) < 1e-6, 'rear contact');
-      place(0, 0, -3, 0, -5);
-      expect(Math.abs(player.vel.z+5) < 1e-6, 'allow reversing out');
-      place(1.4, 0, 0, -3, 10);
-      expect(player.pos.x > car.pos.x+1.4 && player.vel.x === 0 && player.vel.z === 10, 'slide');
-      place(0, 5, -3, 0, 15);
-      expect(Math.abs(player.vel.z-15) < 1e-6 && player.pos.z === car.pos.z-3, 'bridge clearance');
-    },
-  },
-  {
     name: 'traffic (#292): car instances interpolate between fixed steps and keep four wheels per driver',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
@@ -3692,6 +3668,35 @@ const scenarios: Scenario[] = [
         }
         expect(original.every((c,i) => fleet.cars[i] === c && c.trips > 10), 'every driver must continue making progress');
       }
+    },
+  },
+  {
+    name: 'traffic (#298): wait for short blocks, then take a clear legal exit without losing queue priority',
+    run: () => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, [], 1);
+      const car = fleet.cars[0], original = car.path;
+      const exits = data.lanes[car.lane].exits;
+      const blockers = exits.map(({ next }) => ({
+        pos: { ...data.lanes[next].start, y: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 1,
+      }));
+      const advance = (steps: number, obstacles: typeof blockers) => {
+        for (let i = 0; i < steps; i++) fleet.step(1/60, [], obstacles);
+      };
+      const blocked = blockers.filter((_, i) => exits[i].next === original.next);
+      car.s = original.length - 10;
+      advance(180, blocked);
+      advance(120, blocked);
+      const ticket = car.ticket;
+      expect(car.path === original && car.speed === 0, 'wait out a momentary block');
+      advance(180, blockers);
+      expect(car.path === original && car.speed === 0, 'never force a blocked exit');
+      advance(1, blocked);
+      const chosen = car.path.next;
+      expect(chosen !== original.next && exits.some(e => e.next === chosen) && car.ticket === ticket,
+        'select an open turn with the original ticket');
+      advance(360, blocked);
+      expect(car.trips > 0 && car.lane === chosen, 'clear the junction while the obstruction remains');
     },
   },
   {
