@@ -301,6 +301,18 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Keeping existing 34×22 m Big Score footprints and only growing upward (rejected: Casino and Art Gallery need genuine grand-hall / warehouse floorplans).
   - Locking OTIS elevators at any Heat > 0 or never locking them down (rejected: Heat 0–2 free use + Heat 3+ safety lockdown balances everyday convenience with high-heat escape tension).
 
+---
+
+## ADR-024: New 3D Models Are Built in Blender With Baku
+- **Status:** Proposed
+- **Decision:**
+  - New 3D models (items, props, machines, furniture, vehicles) are built in headless Blender with [Baku](https://github.com/anomalyco/baku) and loaded as `.glb` files. The script that makes each model is committed in `art/baku/`. ADR-012's low-poly 1980s look is unchanged.
+  - Models of things that work, run or open are animated, driven by game state.
+  - Shapes made from game data (buildings, streets, terrain), parts that change while playing, and very simple shapes stay in code. Existing code-built models stay until there is a reason to remake them.
+  - Baku is only needed to change a model, never to play or build the game.
+- **Rationale:** The money printers were built both ways. A blind reviewer picked the Blender versions in all 10 final pairs (92-97% sure they read as a real machine, 87-96% that they look better overall, 94-96% that they are clearly animated), and the first Blender draft of the Medium already beat the finished code-built one. A hideout full of them showed no measurable frame-rate cost (measured before the paper was animated). The comparison wasn't perfectly even: the Blender versions came second, so they also had better designs and earlier feedback to build on.
+- **Considered Options:** Keep modelling in code (simple and tiny, but bevels, shaped bodies and moving parts take more work, and it lost the comparison); modelling by hand in the Blender app (nobody on the crew does this today, and agents can't repeat it from a script).
+
 
 ---
 
