@@ -603,8 +603,8 @@ export class GameHUD {
       // a smuggling run by air (#256)
       objKicker = 'SMUGGLING RUN';
       const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
-      objMain = airborne ? `Low and slow over the <b>${esc(run.dropName)}</b>: <kbd>G</kbd> drops a crate` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-      objSub = `${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${(run.payPerCrate * run.crates).toLocaleString()} DIRTY</span>`;
+      objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
+      objSub = `${airborne ? 'Under 90 m &amp; 150 km/h · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${(run.payPerCrate * run.crates).toLocaleString()} DIRTY</span>`;
       objTone = 'job';
     } else if (fj) {
       const target = wp ? wp.label.replace(/^[A-Z ]+:\s*/, '') : '';
@@ -770,7 +770,7 @@ export class GameHUD {
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const kmhStr = String(kmh).padStart(3, '0');
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span><span class="sr-stripes"></span><span class="sr-band-right">TRUNK ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
+        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span><span class="sr-stripes"></span><span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
         <div class="sr-speed-row">
           <span class="sr-speed">${sevenSeg(kmhStr, 30)}<span class="sr-vh">${kmh}</span></span>
           <span class="sr-unit">KM/H</span>
@@ -1046,7 +1046,7 @@ export class GameHUD {
       .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) > :not(.sr-hint-help) { display: none; }
       .sr-hint { display: inline-flex; align-items: center; gap: 3px; text-transform: uppercase; }
       .sr-prompt { position: absolute; bottom: 64px; display: flex; align-items: center; gap: 2px; white-space: nowrap; left: 50%; transform: translateX(-50%); max-width: 560px; text-align: center; background: var(--hh-panel); border-left: 5px solid var(--hh-gold); color: #ffe9a8; padding: 7px 16px; font: 700 13.5px/1.25 var(--hh-label); letter-spacing: 0.03em; transition: opacity 0.15s; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
-      .sr-prompt kbd { font-size: 13px; min-width: 20px; padding: 2px 5px 3px; margin: 0 7px 0 0; }
+      .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; } .sr-prompt kbd { font-size: 13px; min-width: 20px; padding: 2px 5px 3px; margin: 0 7px 0 0; }
       .sr-prompt-sep { display: inline-block; width: 1px; height: 14px; margin: 0 10px; background: rgba(255,233,168,0.4); }
       .sr-belt { margin-left: auto; display: flex; gap: 3px; }
       .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px 2px 3px; background: var(--hh-void); color: #f3e8ff; font: 700 12px/1 var(--hh-label); letter-spacing: 0.06em; }

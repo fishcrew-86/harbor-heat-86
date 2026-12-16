@@ -21,6 +21,8 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
   root.add(body);
   const skin = mat(0xebe5d3, 0.5, 0.2);
   const accent = mat(v.accentColor, 0.45, 0.25);
+  // the fuselage stripe and wingtips glow in the crew colour at night, so the plane reads on a dark sky (#261)
+  const glow = glowsAtNight(new THREE.MeshStandardMaterial({ color: v.accentColor, emissive: v.accentColor, roughness: 0.4, flatShading: true }), 'emissiveIntensity', 0, 1.3);
   const trim = mat(0x2d323b, 0.6, 0.35);
   const glass = mat(0x2a3c4a, 0.15, 0.55);
   const tyre = mat(0x1c1c1e, 0.9);
@@ -54,14 +56,14 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
   // the cabin glazing, the cargo door and the stripe
   for (const s of [-1, 1]) {
     add(new THREE.BoxGeometry(0.04, 0.5, 1.5), glass, s * 0.66, 1.78, L * 0.24);
-    add(new THREE.BoxGeometry(0.04, 0.16, L * 0.9), accent, s * 0.66, 1.2, L * 0.02);
+    add(new THREE.BoxGeometry(0.04, 0.16, L * 0.9), glow, s * 0.66, 1.2, L * 0.02);
   }
   add(new THREE.BoxGeometry(0.05, 0.9, 1.2), trim, -0.67, 1.42, -L * 0.02); // cargo door outline (port)
   add(new THREE.BoxGeometry(1.1, 0.48, 0.05), glass, 0, 1.86, L * 0.41).rotation.x = -0.45; // windscreen
   // the high wing on top of the cabin, braced by struts to the fuselage
   add(new THREE.BoxGeometry(span, 0.16, 1.65), skin, 0, 2.2, L * 0.2);
   for (const s of [-1, 1]) {
-    add(new THREE.BoxGeometry(span * 0.18, 0.17, 1.66), accent, s * span * 0.41, 2.2, L * 0.2); // wingtip colour
+    add(new THREE.BoxGeometry(span * 0.18, 0.17, 1.66), glow, s * span * 0.41, 2.2, L * 0.2); // wingtip colour
     const strut = add(new THREE.BoxGeometry(0.06, 1.25, 0.12), trim, s * 1.7, 1.55, L * 0.2);
     strut.rotation.z = s * 0.95;
   }
@@ -83,7 +85,7 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
   add(tw, tyre, 0, 0.16, -L * 0.46);
   // nav lights on the wingtips (red to port, which is +x with the nose along +z) and a white tail light
   for (const [s, c] of [[1, 0xff3030], [-1, 0x30ff60]] as const) {
-    add(new THREE.BoxGeometry(0.12, 0.12, 0.16), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2.4 }), s * span / 2, 2.2, L * 0.2);
+    add(new THREE.BoxGeometry(0.22, 0.2, 0.3), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 3.2 }), s * span / 2, 2.2, L * 0.2);
   }
   add(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 2.4 }), 0, 2.98, -L * 0.5);
   // a landing light in the wing's leading edge that comes on at night
