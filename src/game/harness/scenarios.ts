@@ -2155,6 +2155,29 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'render: static batching preserves linear diffuse colours across one draw',
+    run: () => {
+      const root = new THREE.Group();
+      const paints = [0x3175a2, 0xe73a58].map(color => new THREE.MeshStandardMaterial({ color }));
+      for (const [i, paint] of paints.entries()) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(), paint);
+        box.position.x = 2 + i * 2;
+        root.add(box);
+      }
+      batchStaticMeshes(root, []);
+      const batch = root.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      expect(root.children.length === 1 && batch.material.vertexColors && batch.material.color.getHex() === 0xffffff,
+        'different paints should share one white vertex-colour material');
+      const colors = batch.geometry.getAttribute('color');
+      expect(colors.count === 72, 'every box vertex needs a colour');
+      for (let i = 0; i < colors.count; i++) {
+        const source = paints[Math.floor(i / 36)];
+        const actual = new THREE.Color(colors.getX(i), colors.getY(i), colors.getZ(i));
+        expect(!source.vertexColors && actual.getHex() === source.color.getHex(), 'retain source paint without modifying its material');
+      }
+    },
+  },
+  {
     name: 'render: static batching never merges materials that only differ after dark',
     run: () => {
       // three materials identical by day: two glow to different strengths at night, one never glows
