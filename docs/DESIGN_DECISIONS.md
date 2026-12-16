@@ -332,3 +332,5 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Baku is only needed to change a model, never to play or build the game.
 - **Rationale:** The money printers were built both ways. A blind reviewer picked the Blender versions in all 10 final pairs (92-97% sure they read as a real machine, 87-96% that they look better overall, 94-96% that they are clearly animated), and the first Blender draft of the Medium already beat the finished code-built one. A hideout full of them showed no measurable frame-rate cost (measured before the paper was animated). The comparison wasn't perfectly even: the Blender versions came second, so they also had better designs and earlier feedback to build on.
 - **Considered Options:** Keep modelling in code (simple and tiny, but bevels, shaped bodies and moving parts take more work, and it lost the comparison); modelling by hand in the Blender app (nobody on the crew does this today, and agents can't repeat it from a script).
+
+
