@@ -1,3 +1,4 @@
+import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
 import { GANGS } from '../../data/itemConfig';
 import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
@@ -13,7 +14,14 @@ import { GameSimulation } from '../../sim/simulation';
  * can inspect it. Models must face +Z (game forward), stand on y = 0, and use metres.
  * Imported .glb/.gltf files need no registration: `npm run look -- model path/to/model.glb`.
  */
-export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {};
+export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
+  pedestrian: () => {
+    const mesh = new PedestrianMeshes(1);
+    mesh.update([{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle' }],
+      new THREE.Vector3(), 0);
+    return mesh.root;
+  },
+};
 
 const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', 'sidearm'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
