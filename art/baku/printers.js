@@ -2,6 +2,7 @@
 //   ba --session printers script --params '{"kind":"medium","out":"<abs path>/src/assets/models/printer_medium.glb"}' art/baku/printers.js
 // Coordinates are the GAME's: x right, y up, z towards the player, in metres. The moving parts are separate objects with
 // their origin on the axle; printerMeshes.ts spins them by name: roller_* and idler_* (reversed) about x, wheel_* about z.
+// web_* is paper: the game prints notes on it and scrolls them. Its UVs count notes, across (u) and along (v).
 // The cash pile, the fed sheet and the status lamp are drawn by the game, so leave room for them.
 await ba.session.reset({});
 for (const o of Array.from(D.objects)) D.objects.remove(o);
@@ -39,7 +40,9 @@ function sheet(group, mat, verts, faces, inside) {
     const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
     return dot(n, sub(a, inside)) < 0 ? [...f].reverse() : f;
   });
-  sheets.add(mesh(group, mat, verts, out));
+  const ob = mesh(group, mat, verts, out);
+  sheets.add(ob);
+  return ob;
 }
 const BOXF = [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]];
 function box(group, mat, w, h, d, x, y, z, bevel = 0, tilt = 0) {
@@ -85,14 +88,6 @@ function gear(group, mat, r, teeth, x0, x1, y, z) {
   cyl(group, 'dark', r * 0.3, x1, x1 + 0.008, y, z, 8);
 }
 
-/** One printed note standing on the plane z = front, w wide and h tall. Layers sit 3 mm apart so they can't flicker across the room. */
-function note(x, y, front, w, h) {
-  box('body', 'bill', w, h, 0.002, x, y, front);
-  box('body', 'band', w * 0.88, h * 0.8, 0.001, x, y, front + 0.0035);
-  box('body', 'bill', w * 0.84, h * 0.73, 0.001, x, y, front + 0.0065);
-  sheet('body', 'ink', [...Array(10).keys()].map((i) => [x + Math.cos(i / 10 * 6.2832) * w * 0.13, y + Math.sin(i / 10 * 6.2832) * h * 0.3, front + 0.01]), [[...Array(10).keys()]], [x, y, front - 1]);
-  for (const s of [-1, 1]) box('body', 'band', w * 0.107, h * 0.19, 0.001, x + s * w * 0.31, y + s * h * 0.19, front + 0.0095);
-}
 /** Open press bay: three geared cylinders with a web of uncut notes wrapped over the top and bottom ones */
 function pressBay(id, { x0, x1, web: [w0, w1], yTop, yLow, z, r, cols, rows }) {
   const R = r + 0.002, yMid = (yTop + yLow) / 2, g = (yTop - yLow) / 4;
@@ -102,13 +97,21 @@ function pressBay(id, { x0, x1, web: [w0, w1], yTop, yLow, z, r, cols, rows }) {
     cyl(k, 'dark', rr * 0.45, x0, x1, y, zz, 8);
     gear(k, k.startsWith('idler') ? 'brown' : 'steel', k.startsWith('idler') ? g * 0.94 : g, k.startsWith('idler') ? 14 : 15, x0 + 0.02, x0 + 0.055, y, zz);
   }
-  const v = [], f = [], arc = (yc, from, i) => { const a = from - (i / 6) * Math.PI / 2; return [yc + Math.sin(a) * R, z + Math.cos(a) * R]; };
-  for (let i = 0; i <= 6; i++) { const [y, zz] = arc(yTop, Math.PI / 2, i); v.push([w0, y, zz], [w1, y, zz]); }
-  for (let i = 0; i <= 6; i++) { const [y, zz] = arc(yLow, 0, i); v.push([w0, y, zz], [w1, y, zz]); }
+  const v = [], f = [], uv = [], rh = (yTop - yLow) / rows, quarter = (Math.PI / 2) * R;
+  const arc = (yc, from, start) => {
+    for (let i = 0; i <= 6; i++) {
+      const a = from - (i / 6) * Math.PI / 2, along = (start + (i / 6) * quarter) / rh;
+      v.push([w0, yc + Math.sin(a) * R, z + Math.cos(a) * R], [w1, yc + Math.sin(a) * R, z + Math.cos(a) * R]);
+      uv.push([0, along], [cols, along]);
+    }
+  };
+  arc(yTop, Math.PI / 2, -quarter);
+  arc(yLow, 0, yTop - yLow);
   for (let i = 0; i < 13; i++) f.push([2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1]);
-  sheet('body', 'band', v, f, [(w0 + w1) / 2, yMid, z]);
-  const cw = (w1 - w0) / cols, rh = (yTop - yLow) / rows;
-  for (let c = 0; c < cols; c++) for (let k = 0; k < rows; k++) note(w0 + cw * (c + 0.5), yLow + rh * (k + 0.5), z + R + 0.002, cw * 0.91, rh * 0.86);
+  const me = sheet(`web_${id}`, 'paper', v, f, [(w0 + w1) / 2, yMid, z]).data;
+  pivots[`web_${id}`] = [0, 0, 0];
+  const layer = me.uv_layers.new({ name: 'UVMap' });
+  for (const l of me.loops) layer.data[l.index].uv = uv[l.vertex_index];
 }
 
 /** Print drum: a cylinder wrapped in note plates that goes round as the machine runs */

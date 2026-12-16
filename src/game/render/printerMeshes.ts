@@ -40,6 +40,45 @@ function std(color: number, roughness = 0.7, metalness = 0.05): THREE.MeshStanda
   return mat;
 }
 
+let notes: THREE.MeshStandardMaterial | undefined;
+/** Paper printed with banknotes, one per texture repeat; shared by every printer */
+function notePaper(): THREE.MeshStandardMaterial {
+  if (notes) return notes;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const g = canvas.getContext('2d')!;
+  const fill = (color: string, x: number, y: number, w: number, h: number) => {
+    g.fillStyle = color;
+    g.fillRect(x, y, w, h);
+  };
+  fill('#f0e6b4', 0, 0, 256, 128);
+  fill('#4f8f5a', 10, 9, 236, 110);
+  fill('#f0e6b4', 20, 18, 216, 92);
+  fill('#5f9c68', 24, 22, 208, 84);
+  g.fillStyle = '#f0e6b4';
+  g.beginPath();
+  g.ellipse(128, 64, 33, 39, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#2e5a3a';
+  g.beginPath();
+  g.ellipse(128, 64, 28, 34, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#f0e6b4';
+  g.font = 'bold 30px Arial, sans-serif';
+  g.textAlign = 'center';
+  for (const [x, y] of [[60, 50], [196, 98]]) g.fillText('100', x, y);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  const mat = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, roughness: 0.85, flatShading: true });
+  return (notes = glowsAtNight(mat, 'emissiveIntensity', 0.2, 0.34));
+}
+
+/** Notes that pass per turn of the rollers, so the paper moves at the rollers' own speed */
+const NOTES_PER_TURN: Record<PrinterKind, number> = { printer_small: 0, printer_medium: 2.7, printer_huge: 4.2 };
+
 const BODY_URL: Record<PrinterKind, string> = { printer_small: smallUrl, printer_medium: mediumUrl, printer_huge: hugeUrl };
 const bodies: Partial<Record<PrinterKind, Promise<THREE.Group>>> = {};
 
@@ -49,9 +88,13 @@ function loadBody(kind: PrinterKind): Promise<THREE.Group> {
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
+      mesh.castShadow = mesh.receiveShadow = true;
+      if (mesh.name.startsWith('web')) {
+        mesh.material = notePaper();
+        return;
+      }
       const { name, color, roughness } = mesh.material as THREE.MeshStandardMaterial;
       mesh.material = std(color.getHex(), roughness, name === 'steel' ? 0.7 : 0.05);
-      mesh.castShadow = mesh.receiveShadow = true;
     });
     return scene;
   }));
@@ -66,7 +109,6 @@ const SPIN: Record<string, ['x' | 'z', number]> = { roller: ['x', 1], idler: ['x
 /** 1986 counterfeiting kit: a desktop press, a floor-standing press and a two-tower offset press (ADR-019, #287, #294). */
 export function createPrinterModel(kind: PrinterKind): PrinterModel {
   const root = new THREE.Group();
-  const paper = std(0xe9efdc, 0.9);
   const bill = std(0x5f9c68, 0.85);
   const band = std(0xf0e6b4, 0.8);
   const lamp = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.4 });
@@ -79,6 +121,7 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
     return m;
   };
   const moving: { part: THREE.Object3D; axis: 'x' | 'z'; dir: number }[] = [];
+  const webs: { uv: THREE.BufferAttribute; start: Float32Array }[] = [];
   const [w, h, d] = PRINTER_SIZE[kind];
   const standIn = box(std(0xded5bb), w, h * 0.6, d * 0.8, 0, h * 0.3, -d * 0.1); // until the body loads, or if it can't
   loadBody(kind).then(
@@ -89,6 +132,12 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
         root.add(child);
         const spin = SPIN[child.name.split('_')[0]];
         if (spin) moving.push({ part: child, axis: spin[0], dir: spin[1] });
+        if (child.name.startsWith('web')) {
+          const web = child as THREE.Mesh;
+          web.geometry = web.geometry.clone(); // each printer scrolls its own paper
+          const uv = web.geometry.getAttribute('uv') as THREE.BufferAttribute;
+          webs.push({ uv, start: Float32Array.from(uv.array) });
+        }
       }
     },
     (err) => {
@@ -124,17 +173,17 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
   if (kind === 'printer_small') {
     box(lamp, 0.034, 0.03, 0.034, 0.2775, 0.311, -0.15).castShadow = false;
     bundles = pile(3, 2, 3, 0, 0.022, 0.16, 0.14, 0.03, 0.065);
-    sheet = box(paper, 0.17, 0.006, 0.08, 0, 0.1, 0.12);
+    sheet = box(notePaper(), 0.17, 0.006, 0.08, 0, 0.1, 0.12);
     feed = { axis: 'z', from: 0.07, to: 0.18 };
   } else if (kind === 'printer_medium') {
     box(lamp, 0.06, 0.06, 0.06, 0.4175, 1.042, -0.15).castShadow = false;
     bundles = pile(4, 2, 4, 0.06, 0.855, 0.19, 0.145, 0.032, 0.075);
-    sheet = box(paper, 0.18, 0.006, 0.1, 0.06, 0.898, 0.08);
+    sheet = box(notePaper(), 0.18, 0.006, 0.1, 0.06, 0.898, 0.08);
     feed = { axis: 'z', from: 0.04, to: 0.17 };
   } else {
     box(lamp, 0.08, 0.08, 0.08, 0.96, 1.168, 0.43).castShadow = false;
     bundles = pile(4, 5, 4, 0.78, 0.616, -0.05, 0.14, 0.04, 0.1);
-    sheet = box(paper, 0.2, 0.006, 0.42, 0.3, 0.7, -0.05);
+    sheet = box(notePaper(), 0.2, 0.006, 0.42, 0.3, 0.7, -0.05);
     feed = { axis: 'x', from: 0.26, to: 0.5 };
   }
 
@@ -148,10 +197,15 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
     sheet.visible = printing;
     sheet.position[feed.axis] = feed.from + (feed.to - feed.from) * (turn % 1);
     for (const { part, axis, dir } of moving) part.rotation[axis] = turn * Math.PI * 2 * dir;
+    const scroll = (turn * NOTES_PER_TURN[kind]) % 1;
+    for (const { uv, start } of webs) {
+      for (let i = 0; i < uv.count; i++) uv.setY(i, start[i * 2 + 1] + scroll);
+      uv.needsUpdate = true;
+    }
     const color = placed && printer ? LIGHT[printer.status] : 0x3a3d42;
     lamp.color.setHex(color).multiplyScalar(0.5);
     lamp.emissive.setHex(placed ? color : 0);
-    lamp.emissiveIntensity = 0.75;
+    lamp.emissiveIntensity = printing ? 0.75 + 0.35 * Math.sin(turn * Math.PI * 2) : 0.75; // pulses while printing
   };
   sync(undefined, false);
   return { root, sync };
