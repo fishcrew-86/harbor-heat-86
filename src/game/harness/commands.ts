@@ -1,3 +1,4 @@
+import { ITEM_TEMPLATES } from '../data/itemConfig';
 import type { ItemKind, UtilityToolId, VehicleArchetypeId } from '../data/types';
 import { AgentHarness, type ButtonAction, type GotoOptions, type HoldInput, type MenuAction } from './agentHarness';
 
@@ -32,10 +33,10 @@ export const HELP = {
     observe: '{cmd:"observe", radius?:45} — what you see: player, vehicle, wallet, heat, job, prompt, new events, nearby vehicles/items/agents/places',
     pois: '{cmd:"pois"} — every named place you can goto (interiors, heists, freight/chop/recycling/taxi, fronts, secret stashes, bridges, bays)',
     goto: '{cmd:"goto", target, timeoutSec?:90, radius?, fast?:false, walkInside?:true} — autopilot along roads. target = POI id | alias (hideout, fence, bank, lab, laundromat, chop_shop, recycling) | job | waypoint | vehicle/item id | "x,z"',
-    press: '{cmd:"press", button} — one-tick button: interact(E) enter_exit(F) drop(G) hand_off(T) toggle_mask(X) fire jump(Space) recover(R) lock(K) shift_up shift_down slot_1..3',
+    press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit(F) drop(G) hand_off(T) toggle_mask(X) fire jump(Space) recover(R) lock(K) shift_up shift_down slot_1..3',
     hold: '{cmd:"hold", input:{throttle?,steer?,strafe?,handbrake?,sprint?,aim?,turnDeg?}, seconds} — raw driving/walking. steer>0 turns RIGHT in a vehicle; turnDeg>0 turns right on foot',
     wait: '{cmd:"wait", seconds} — let time pass (heists progress while you stay close, heat cools in Outskirts)',
-    menu: '{cmd:"menu", action} — HUD buttons: accept_freight buy_sidearm pay_debt take_stash take_hidden end_day repair_respray ram_bumper upgrade_estate hire_ai_fleet toggle_smuggling buy_tool:<mask|lockpick|keycard|jammer|drill> buy_rack:<money_printer|cyber_bench|power_cooler> buy_front:<front_id>',
+    menu: '{cmd:"menu", action} — HUD buttons: accept_freight buy_sidearm pay_debt take_stash take_hidden end_day repair_respray ram_bumper upgrade_estate hire_ai_fleet toggle_smuggling buy_tool:<mask|lockpick|keycard|jammer|drill> buy_printer:<printer_small|printer_medium|printer_huge> buy_front:<front_id>',
     reset: '{cmd:"reset", seed?} — fresh career & world',
     cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck} — test setup only; do not use when judging normal play',
   },
@@ -108,7 +109,7 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
         }
         if (c.placePreview) {
           const id = `pinv_cheat_${Date.now()}`;
-          h.sim.career.placeableInventory.push({ id, kind: c.placePreview, value: 3200 });
+          h.sim.career.placeableInventory.push({ id, kind: c.placePreview, value: ITEM_TEMPLATES[c.placePreview].value });
           const started = h.sim.hideoutStartPlacementFromInventory(id);
           done.push(`placePreview:${started ? c.placePreview : 'blocked'}`);
         }

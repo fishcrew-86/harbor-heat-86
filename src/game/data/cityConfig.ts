@@ -395,7 +395,7 @@ export const CITY_CONFIG: CityConfig = {
         wallThickness: 0.9,
         floorColor: 0x5c6066,
         role: 'hideout',
-        label: 'BAY 1 — HIDEOUT & RACKS',
+        label: 'BAY 1 — HIDEOUT & PRINTERS',
       },
     },
     // Instanced Peer Bays 2, 3, 4

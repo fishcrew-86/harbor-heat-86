@@ -157,11 +157,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
-  // game animates at runtime (beacons, waypoint, racks, bridge gantries) stays a separate object.
+  // game animates at runtime (beacons, waypoint, bridge gantries) stays a separate object.
   if (params.get('batch') !== '0') {
     const stats = batchStaticMeshes(cityScene.root, [
       cityScene.secretBeacons,
-      cityScene.rackGroup,
       cityScene.billboardGroup,
       cityScene.bridgeHandles,
     ]);
@@ -192,7 +191,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
       onBuySidearm: () => sim.hideoutBuySidearm(),
-      onBuyRack: (kind) => sim.hideoutBuyRack(kind),
+      onBuyPrinter: (kind) => sim.hideoutBuyPrinter(kind),
       onBuyFront: (frontId) => sim.hideoutBuyFront(frontId),
       onUpgradeEstate: () => sim.hideoutUpgradeRealEstate(),
       onHireAiFleet: () => sim.hideoutHireAiFleet(),
@@ -414,6 +413,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.shiftDown = edgePress.has('KeyZ');
       inp.enterExitVehicle = false;
       inp.interact = edgePress.has('KeyE');
+      inp.interactHeld = keys.has('KeyE');
       inp.drop = edgePress.has('KeyG');
       inp.trade = edgePress.has('KeyT');
       inp.toggleMask = edgePress.has('KeyX');
@@ -571,8 +571,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
     }
 
-    // Sync 3D Modular Hideout Racks inside Bay 1 & animated ASCII billboards (#224)
-    cityScene.updateRacks(snap.career.racks);
+    // Animated ASCII billboards (#224)
     cityScene.updateBillboards(sim.elapsedSec);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
