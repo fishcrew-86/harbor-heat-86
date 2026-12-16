@@ -118,7 +118,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-012: 1980s Crime Style & *Harbor Heat '86* Name (Supersedes ADR-003's Art Direction and Name)
-- **Status:** Proposed
+- **Status:** Proposed — *menus follow ADR-026; the world and the HUD keep this style*.
 - **Decision:** The game is renamed **Harbor Heat '86** (the town is **Harbor City**; the GitHub repo is renamed `harbor-heat-86`). Its look becomes a **low-poly 1980s harbor town** instead of cyberpunk: pastel facades, period storefront neon, sodium-vapour street lamps, 1980s wardrobe (sport jackets over tees, jeans, aviators) and a full **day/night cycle** driven by the in-game clock (pastel morning, hard noon, golden hour, magenta sunset, navy night). No flying traffic, rain-slick chrome or cyberware visuals. ADR-003's **map layout** (Outskirts / Canal & Crossings / City Core / Offshore) is unchanged; only the art direction changes.
 - **Rationale:** A convincing cyberpunk look needs a large asset and VFX budget the crew can't emulate with procedural low-poly geometry. A 1980s style reads well with simple shapes, flat colours and good lighting, and is far cheaper to build and keep consistent.
 - **Considered Options:** Keep cyberpunk and invest in a neon/VFX pass (rejected: too expensive to reach AA quality); realistic modern day (rejected: less identity than the 1980s).
@@ -324,7 +324,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ---
 
 ## ADR-025: Hideout Essentials & a Town Clock That Sleeping Never Moves
-- **Status:** Proposed
+- **Status:** Proposed — *the 3-tool carry limit is Superseded by ADR-026*; the rest still stands.
 - **Decision:**
   - **Essentials** are the placeable items that take over the [U] terminal's jobs (ADR-014). They draw no power, and only the owner can use them (ADR-022):
 
@@ -370,3 +370,37 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Never seize tools (rejected: raids should hurt). Seizing every tool was also rejected, so a raided player can still start small jobs.
   - Recall vehicles free from anywhere (rejected: skips the risky drive home).
   - A placeable vehicle tool chest for home repairs (rejected: the Auto Bay already does this).
+
+---
+
+## ADR-026: Menu Style & a Sized-Grid Inventory
+- **Status:** Proposed
+- **Decision:**
+  - **Scope:** menus only. The driving and on-foot HUD keeps its current look.
+  - **Menu look:** charcoal panels, one lime accent for actions and selection, and bold slanted titles. Icons, fonts and logos are our own. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
+  - **Two layouts:**
+    - **Objects** (Cash Stash, Tool Locker, vehicle trunk) open small panels beside the object, with the player's Inventory on the other side, so the world stays in view.
+    - **Shops** (Darkweb Storefront, fences) use large pages with tabs, prices and the player's Inventory alongside.
+  - **Front counters** use a simple "cash in, clean money out" panel. Laundering still happens only at Fronts (ADR-015); there is no laundering desk for the Hideout.
+  - **Burner phone (#172):** stays a chunky 1986 handset with an app grid; its screens use charcoal and lime.
+  - **Inventory:** a grid where each item takes a number of squares that depends on its size, and can be rotated. Small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause while it is open.
+  - **Worn gear:** two weapon slots, armour, mask and Backpack. Worn gear takes no grid space.
+  - **Quick Bar:** 3 slots, shown in the HUD's existing Hands panel. Weapons and tools share them, and a weapon or tool only works while it is on the Quick Bar. This replaces ADR-025's limit of 3 carried tools: a player may carry as many as fit. The worn mask needs no Quick Bar slot.
+  - **Bulk Items** (duffels, printers, pallets, air crates) never fit in the Inventory. They are carried by hand, one at a time, and loaded into a vehicle. Trunks keep their simple spaces, one per item.
+  - **Cash takes space,** both Clean and Dirty. Legal pay goes straight to the Bank. A Dirty Cash payout that doesn't fit drops nearby; only its owner can pick it up, and it disappears after 5 minutes. Cash a player drops on purpose is not protected.
+  - **Rarity:** each item type has one fixed level (common, uncommon, rare, epic), judged from its value, quality, where it comes from and how often it appears. Rarity colours the item's square, and a separate badge marks Illicit Goods. It has no effect on stats.
+  - **Busts and going down:** Illicit Goods, including weapons and Dirty Cash, are lost from anywhere on the player. The Backpack and legal items stay.
+  - **Controls:** Tab opens the Inventory, R rotates an item, Ctrl-click moves it across.
+  - **Build order:** the lost-tools fix (#315), the shared menu style and icons, the Inventory, then the Essentials (ADR-025) and the phone.
+  - **Still open:** which rarity each item gets; grid sizes for items, pockets and Backpacks; stack sizes for cash; and how existing saves move carried cash and tools into the grid.
+- **Rationale:** Today's menus are one centred box of text buttons that reads like a debug screen. Opening an object beside itself keeps players in the world, while shops need room to compare prices. A sized grid makes carrying a choice and gives Backpacks something to upgrade, while keeping big loot out of it protects the hauling, vehicle and getaway play the game is built on. The illicit badge shows what a Bust or Hideout Raid would cost before it happens.
+- **Considered Options:**
+  - One layout for everything (rejected: small panels cramp shops, and big pages hide the world for a simple stash).
+  - A cleaned-up purple and neon 1980s skin for menus (rejected by the crew in favour of charcoal and lime). The 1980s identity stays in the world, the HUD and the phone's body.
+  - Restyling the HUD to match (rejected: it is fine as it is).
+  - One square per item, or a weight limit (rejected: a sized grid gives more interesting packing).
+  - Big loot in the Inventory (rejected: vehicles would matter far less).
+  - Grid trunks (rejected: simple spaces are enough).
+  - A secure pouch (rejected: a Backpack covers extra space, and protected storage would weaken Busts).
+  - Separate keys for weapons (rejected: going armed should cost a tool slot).
+  - Item versions with different stats (not part of this decision).
