@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
 import { TrafficFleet } from '../sim/traffic';
+import { audibleTraffic } from '../audio/trafficAudio';
 import { TrafficMeshes } from '../render/trafficMeshes';
 import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
@@ -3546,6 +3547,30 @@ const scenarios: Scenario[] = [
         view.dispose();
       }
       expect(!view.root.children.length, 'traffic batches released on unmount');
+    },
+  },
+  {
+    name: 'traffic (#304): nearby stereo voices and sustained vehicle obstruction only',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 1);
+      const car = fleet.cars[0];
+      const listener = { position: car.pos, rightX: 1, rightZ: 0 };
+      const samples = [-60, -24, 12, 5, -3, 2, 30].map((x,id) =>
+        ({ ...car, id, pos: { ...car.pos, x: car.pos.x+x }, vel: { ...car.vel, x: 10 } }));
+      const mix = audibleTraffic(samples, listener);
+      expect(mix.length === 5 && mix[0].car.id === 5 && mix[0].level > mix[4].level, 'cap and attenuate voices');
+      expect(mix[1].pan < 0 && mix[1].doppler > 1 && mix[0].pan > 0 && mix[0].doppler < 1, 'stereo pass');
+      expect(!audibleTraffic(samples.slice(0,1), listener).length, 'distant traffic silent');
+      const pos = { ...car.pos, x: car.pos.x+6*Math.sin(car.yaw), z: car.pos.z+6*Math.cos(car.yaw) };
+      const body = { pos, radius: 2.7, vel: { x: 0, y: 0, z: 0 } };
+      for (let i=0; i<300; i++) fleet.step(1/60, [], [body]);
+      expect(!car.obstructed, 'no horn for non-vehicle stops');
+      const parked = { ...body, vehicle: { yaw: car.yaw, width: 2 } };
+      for (let i=0; i<245; i++) fleet.step(1/60, [], [parked]);
+      expect(car.obstructed >= 4, 'prolonged vehicle obstruction permits a horn');
+      fleet.step(1/60, []);
+      expect(!car.obstructed, 'reset after clearance');
     },
   },
   {
