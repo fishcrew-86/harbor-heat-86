@@ -9,6 +9,11 @@ const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z +
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
 
+// A junction crossing starts 2.5 m before the lane end, with 3.5 m of clearance.
+function junctionLine(lane: Lane, length: number) {
+  return lane.stops.find(s => length - s.distance <= 6)?.distance ?? length - 3;
+}
+
 // Sample the quadratic by arc length so tight corners don't change the car's speed.
 function route(lane: Lane, lanes: Lane[], exit: Lane['exits'][number]) {
   const length = distance(lane.start, lane.end);
@@ -93,12 +98,13 @@ export class TrafficFleet {
     const waiting: Driver[] = [];
     for (const car of this.cars) {
       const remaining = car.path.length - car.s;
-      if (remaining > 10 || remaining < 0) continue;
+      if (remaining > 12 || remaining < 0) continue;
       if (!car.ticket) car.ticket = ++this.sequence;
       const lane = this.lanes[car.lane];
       const blocked = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing)) ||
         !this.exitClear(car, obstacles);
-      if (blocked && remaining >= 3 && this.owners.get(lane.junction) === car) this.owners.delete(lane.junction);
+      if (blocked && junctionLine(lane, car.path.length) - car.s >= car.speed*car.speed/(2*BRAKE) &&
+          this.owners.get(lane.junction) === car) this.owners.delete(lane.junction);
       if (!blocked && !this.cars.some(c => c.lane === car.lane && c.s > car.s)) waiting.push(car);
     }
     for (const car of waiting.sort((a, b) => a.ticket-b.ticket)) {
@@ -109,9 +115,21 @@ export class TrafficFleet {
       const lane = this.lanes[car.lane], path = car.path;
       const remaining = path.length - car.s;
       let gap = Infinity;
-      if (this.owners.get(lane.junction) !== car) gap = remaining - 3;
+      const owns = this.owners.get(lane.junction) === car;
+      if (!owns) gap = junctionLine(lane, path.length) - car.s;
+      const exit = this.lanes[path.next].stops.find(s => s.distance === 0);
+      car.reserved = owns && exit ? this.crossings[exit.crossing - 1] : undefined;
       for (const stop of lane.stops) {
-        if (stop.distance + 2 >= car.s && this.busy.has(stop.crossing)) gap = Math.min(gap, stop.distance-car.s);
+        const ahead = stop.distance - car.s;
+        if (ahead < -3.5 || !this.busy.has(stop.crossing)) continue;
+        // A walker at the kerb can arrive too late for normal braking. The
+        // swept footprint keeps them waiting, but never ignore someone on the strip.
+        if (ahead < car.speed * car.speed / (2 * BRAKE)) {
+          const { strip: r } = this.crossings[stop.crossing - 1];
+          if (!people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0 && p.x <= r.x1 &&
+              p.z >= r.z0 && p.z <= r.z1)) continue;
+        }
+        gap = Math.min(gap, ahead);
       }
       for (const other of this.cars) {
         if (other.lane === car.lane && other.s > car.s) gap = Math.min(gap, other.s-car.s-GAP);
@@ -124,7 +142,10 @@ export class TrafficFleet {
         if (ahead > 0 && Math.abs(body.pos.y) < 2 && Math.abs(dx*fz-dz*fx) < body.radius+1)
           gap = Math.min(gap, ahead-body.radius-car.radius-1);
       }
-      const target = Math.min(remaining < 12 ? 6 : 12, Math.sqrt(2*BRAKE*Math.max(0, gap)));
+      // Leave enough distance after this step to brake from the new speed.
+      const decel = BRAKE * dt;
+      const target = Math.min(remaining < 12 ? 6 : 12,
+        Math.sqrt(decel*decel + 2*BRAKE*Math.max(0, gap)) - decel);
       car.speed += Math.max(-BRAKE*dt, Math.min(3*dt, target-car.speed));
       car.speed = Math.min(car.speed, Math.max(0, gap)/dt);
       car.s += car.speed * dt;
