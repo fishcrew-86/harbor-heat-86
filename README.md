@@ -80,7 +80,7 @@ Also open: the corner GPS minimap (ADR-011, its own PR) and locking ADR-012 (198
 If you (or your AI coding agent) are jumping in to contribute, start here:
 
 1. **[AGENTS.md](./AGENTS.md)** — Mandatory agent handbook, hard rules, and codebase map.
-2. **[docs/DESIGN_DECISIONS.md](./docs/DESIGN_DECISIONS.md)** — Every design decision (ADR-001 onward, Locked or Proposed) and the Legacy Cut List.
+2. **[docs/DESIGN_DECISIONS.md](./docs/DESIGN_DECISIONS.md)** — Every design decision (ADR-001 onward, Locked or Proposed).
 3. **[docs/ROADMAP.md](./docs/ROADMAP.md)** — The 3 Playable Milestones with task checklists.
 4. **[CONTRIBUTING.md](./CONTRIBUTING.md)** — Branching & Pull Request workflow (`main` requires PRs + passing CI).
 
