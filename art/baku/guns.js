@@ -7,8 +7,9 @@
 // `muzzle` and `muzzle_suppressed` are empty points where the shot leaves.
 await ba.session.reset({});
 for (const o of Array.from(D.objects)) D.objects.remove(o);
-const V = (x, y, z) => [x, -z, y];
-const PAL = { steel: 0x77818e, frame: 0x4a525e, black: 0x343941, bright: 0xa9b1ba, wood: 0x775139, walnut: 0x553a2b, olive: 0x5c6440, brass: 0xc99a3c, red: 0xb83227, web: 0x7d6a48, lens: 0x4f8fb0, bore: 0x0b0c0e, white: 0xe9e4d4 };
+const S = params.kind === 'pistol' ? 1.14 : 1; // the pistol is a little oversized so it reads from the chase camera
+const V = (x, y, z) => [x * S, -z * S, y * S];
+const PAL = { steel: 0x77818e, frame: 0x4a525e, black: 0x343941, bright: 0xa9b1ba, wood: 0x775139, walnut: 0x553a2b, olive: 0x5c6440, brass: 0xc99a3c, red: 0xb83227, web: 0x7d6a48, lens: 0x4f8fb0, bore: 0x0b0c0e };
 const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const mats = {};
 for (const [n, h] of Object.entries(PAL)) {
@@ -85,7 +86,6 @@ const GUNS = {
     for (const z of range(6)) both((s) => box('slide', 'black', -0.096 + z * 0.0085, -0.0925 + z * 0.0085, 0.038, 0.074, 0.003, 0, s * 0.0195));
     box('slide', 'black', 0.146, 0.156, 0.076, 0.087, 0.006);
     both((s) => box('slide', 'black', -0.1, -0.088, 0.078, 0.089, 0.009, 0, s * 0.0085));
-    box('slide', 'white', -0.1015, -0.0995, 0.0805, 0.085, 0.004, 0, 0.0085); box('slide', 'white', -0.1015, -0.0995, 0.0805, 0.085, 0.004, 0, -0.0085);
     // frame, with the tang over the web of the hand
     prism('body', 'frame', [[-0.122, 0.014], [-0.118, 0.026], [-0.105, 0.034], [0.128, 0.034], [0.128, 0.018], [0.116, 0.01], [0.034, 0.008], [-0.02, 0.006], [-0.03, -0.02], [-0.058, -0.132], [-0.128, -0.132], [-0.104, -0.02], [-0.104, 0.008]], -0.0165, 0.0165, 0.003);
     both((s) => prism('body', 'walnut', [[-0.096, -0.004], [-0.034, -0.004], [-0.038, -0.026], [-0.062, -0.12], [-0.118, -0.12], [-0.098, -0.024]], s * 0.016, s * 0.0235, 0.003));
