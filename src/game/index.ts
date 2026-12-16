@@ -1,5 +1,6 @@
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { createPopulation } from './sim/pedestrians';
+import { TrafficFleet } from './sim/traffic';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
 import type { DebugAngleId, DebugTargetId, PlayerInput } from './data/types';
@@ -105,7 +106,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (!response.ok) throw new Error(String(response.status));
       return response.json();
     })
-    .then((data) => { sim.population = createPopulation(data, pedestrianCrossings(sim.city)); })
+    .then((data) => {
+      const crossings = pedestrianCrossings(sim.city);
+      sim.population = createPopulation(data, crossings);
+      // Simulation profiling only until civilian rendering lands.
+      const count = Number(params.get('traffic'));
+      if ([5, 15, 25].includes(count)) sim.traffic = new TrafficFleet(data.lanes, crossings, count);
+    })
     .catch((error) => console.error('Could not load pedestrian population', error));
 
   // 2. Three.js WebGL Renderer with warm golden-hour harbor atmosphere
@@ -667,6 +674,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         agents: s.agents.length,
         pedestrians: s.pedestrians.length,
         walking: s.pedestrians.filter((p) => p.speed > 0).length,
+        traffic: sim.traffic?.cars.map(({ id, lane, speed, trips }) => ({ id, lane, speed, trips })),
         items: s.items.length,
         district: s.currentDistrict,
         heat: s.career.heat,
