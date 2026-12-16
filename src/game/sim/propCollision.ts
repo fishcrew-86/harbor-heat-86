@@ -212,6 +212,11 @@ function overlaps(box: SolidBox, x: number, y: number, z: number, radius: number
  * collisions). Returns the shortest push (unit normal away from the prop, and depth) or null when apart.
  */
 function carOverlap(v: CarBody, box: SolidBox, margin: number): { nx: number; nz: number; depth: number } | null {
+  // At any yaw, each projected half-extent is at most the sum of the padded
+  // half-extents. Reject distant props before trig and allocating SAT axes.
+  const reach = (v.width + v.length) * 0.5 + 2 * margin;
+  if (v.pos.x + reach < box.minX || v.pos.x - reach > box.maxX ||
+      v.pos.z + reach < box.minZ || v.pos.z - reach > box.maxZ) return null;
   if (v.pos.y + v.height <= box.minY + 0.05 || v.pos.y + 0.3 >= box.maxY - 0.08) return null;
   const fx = Math.sin(v.yaw);
   const fz = Math.cos(v.yaw);

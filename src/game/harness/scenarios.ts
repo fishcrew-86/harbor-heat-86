@@ -3561,6 +3561,23 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'prop collision: a rotated car still clips a booth beyond half its length',
+    run: (h) => {
+      const field = h.sim.props;
+      const booth = field.bodies.find(b => b.asset === 'phone_booth')!;
+      field.bodies.splice(0, field.bodies.length, booth);
+      const { minX, minZ, maxZ, minY } = booth.box;
+      // At this angle the front right corner extends sqrt(5) metres along X.
+      const car = {
+        width: 2, length: 4, height: 1.5, mass: 1, yaw: Math.atan2(2, 1),
+        pos: { x: minX - 2.2, z: (minZ + maxZ) / 2, y: minY },
+        vel: { x: 1, y: 0, z: 0 },
+      };
+      field.blockVehicles([car]);
+      expect(Math.abs(car.pos.x - (minX - Math.sqrt(5))) < 1e-6, 'resolve the rotated corner exactly');
+    },
+  },
+  {
     name: 'prop collision: a phone booth stops a car (rigid props are never knocked over)',
     run: (h) => {
       const { prop, dir } = kerbProp(h, 'phone_booth');
