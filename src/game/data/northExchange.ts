@@ -157,7 +157,9 @@ const terraceCenter = { x: 65, y: 4, z: SOUTH - 134 };
 const terraceDescent = { x: 65, y: 4, z: SOUTH - 124 };
 
 export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig {
-  const roads = [...city.roads];
+  const downtown = new Set(['road_west_ave_n', 'road_central_blvd_n', 'road_east_ave_n',
+    'road_north_ring', 'road_midtown_cross', 'road_waterfront']);
+  const roads = city.roads.map(r => downtown.has(r.id) && !r.traffic ? { ...r, traffic: {} } : r);
   const sidewalks: DeckSlabDef[] = [];
   const roadGraph: RoadGraphNode[] = city.roadGraph.map((node) => node.id === 'n_nc'
     ? { ...node, neighbors: [...node.neighbors, 'exchange_0_0'] }
@@ -166,8 +168,8 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
     const x = WEST + i * PITCH;
     const z = SOUTH - i * PITCH;
     roads.push(
-      { id: `exchange_avenue_${i}`, name: 'Exchange Avenue', x, z: SOUTH - PITCH, width: STREET, depth: 2 * PITCH + STREET, orientation: 'ns' },
-      { id: `exchange_cross_${i}`, name: 'Exchange Cross Street', x: WEST + PITCH, z, width: 2 * PITCH + STREET, depth: STREET, orientation: 'ew' },
+      { id: `exchange_avenue_${i}`, name: 'Exchange Avenue', x, z: SOUTH - PITCH, width: STREET, depth: 2 * PITCH + STREET, orientation: 'ns', traffic: {} },
+      { id: `exchange_cross_${i}`, name: 'Exchange Cross Street', x: WEST + PITCH, z, width: 2 * PITCH + STREET, depth: STREET, orientation: 'ew', traffic: {} },
     );
     for (let j = 0; j <= 2; j++) {
       const neighbors = [
@@ -197,7 +199,7 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
     }
   }
   roadGraph.push({ id: terraceExit, x: 65, z: SOUTH - PITCH, zone: 'city', neighbors: ['exchange_0_1', 'exchange_1_1'] });
-  roads.push({ id: 'exchange_connector', name: 'North Exchange Approach', x: 0, z: -152, width: 18, depth: 40, orientation: 'ns' });
+  roads.push({ id: 'exchange_connector', name: 'North Exchange Approach', x: 0, z: -152, width: 18, depth: 40, orientation: 'ns', traffic: {} });
 
   return addFenceShop(addLaundromat(addHangarLots(addPoliceStation(addCityHall(addPrison(addQuickStops(addHideoutAreas(addEvidenceLockup(addArmoredDepot(addCasino(addArtGallery(addJewelryExchange(addHarborBank(addCashOutSites(addStarterGarages(addMarshTrack(addExchangeTerrain(addOldTown(addTidelineBoardwalk(addAlderPoint({
     ...city,

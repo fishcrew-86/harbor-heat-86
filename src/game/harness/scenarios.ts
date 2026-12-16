@@ -3474,6 +3474,38 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'traffic (#165): connected right-hand lanes, junction paths and pedestrian stop lines',
+    run: (h) => {
+      const { lanes }: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(h.sim.city);
+      expect(lanes.length >= 100 && lanes.some(l => l.stops.length), 'expected both downtown grids and stops');
+      for (const [i, lane] of lanes.entries()) {
+        const road = h.sim.city.roads.find(r => r.id === lane.roadId)!;
+        const { start: a, end: b } = lane;
+        const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+        expect(dx*(a.z-road.z) - dz*(a.x-road.x) > 0, 'lane must keep right');
+        for (const { next, control: c } of lane.exits) {
+          const { start: q, end: r } = lanes[next];
+          expect((c.x-b.x)*dx + (c.z-b.z)*dz > 0 && (q.x-c.x)*(r.x-q.x) + (q.z-c.z)*(r.z-q.z) > 0,
+            'each turn must enter and leave the junction going forward');
+        }
+        for (const stop of lane.stops) {
+          const { strip, roadId } = crossings[stop.crossing - 1];
+          const x = a.x + dx*stop.distance/len, z = a.z + dz*stop.distance/len;
+          expect(roadId === road.id && (dx ? (x-strip.x0)*dx <= 0 && (x-strip.x1)*dx <= 0
+            : (z-strip.z0)*dz <= 0 && (z-strip.z1)*dz <= 0), 'stop before the crossing');
+        }
+        const reached = new Set([i]);
+        for (const id of reached) {
+          const { adjacent, exits } = lanes[id];
+          if (adjacent !== undefined) reached.add(adjacent);
+          for (const exit of exits) reached.add(exit.next);
+        }
+        expect(reached.size === lanes.length, `lane ${i} trapped in a component of ${reached.size}`);
+      }
+    },
+  },
+  {
     name: 'pedestrians (#248): mainland districts, bridge shoulders and road clearance',
     run: (h) => {
       const city = h.sim.city;
