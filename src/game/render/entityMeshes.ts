@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isPrinter } from '../data/itemConfig';
+import { createGunModel, type GunModel } from './gunMeshes';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -75,6 +76,7 @@ export interface ItemRig {
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncPrinter?: PrinterModel['sync'];
+  gun?: GunModel;
 }
 
 function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshStandardMaterial {
@@ -1101,10 +1103,9 @@ export function createItemRig(item: ItemEntity): ItemRig {
     tie.position.y = 0.27;
     root.add(bag, neck, tie);
   } else if (item.kind === 'sidearm') {
-    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.28), flatMat(0x1f2937, 0.35, 0.7));
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.08), flatMat(0x3f3f46, 0.8));
-    grip.position.set(0, -0.1, -0.08);
-    root.add(slide, grip);
+    const gun = createGunModel('pistol');
+    root.add(gun.root);
+    return { root, bounds: new THREE.Box3().setFromObject(root), gun };
   } else if (item.kind === 'power_cooler') {
     // Low-poly industrial 1980s Power Cooler unit (ADR-019 / ADR-022): brushed steel housing, twin fan vents, cyan power bar
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.42), flatMat(0x334155, 0.42, 0.65));
@@ -1129,6 +1130,12 @@ export function createItemRig(item: ItemEntity): ItemRig {
 }
 
 export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEntity[]): void {
+  if (rig.gun) {
+    // Dropped, it lies on its side on the ground instead of standing on its grip.
+    const dropped = item.holderId === null && item.inVehicleTrunkId === null;
+    rig.gun.root.rotation.z = dropped ? Math.PI / 2 : 0;
+    rig.gun.root.position.y = dropped ? -0.115 : 0;
+  }
   const hidden = item.consumed || item.inVehicleTrunkId !== null;
   rig.root.visible = !hidden;
   if (hidden) return;
