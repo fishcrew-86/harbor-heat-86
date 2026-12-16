@@ -11,7 +11,7 @@ import {
   isPointInsideHideoutPlacementBounds,
 } from '../data/hideoutCatalog';
 import { streetLayout } from '../data/streetLayout';
-import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, PRINTER_SIZE, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
   AgentState,
@@ -95,6 +95,7 @@ import {
   buildBridgeBarricadeColliders,
   buildSolidColliders,
   distXZ,
+  footprintsOverlap,
   getContainingInteriorBuilding,
   getDistrictAt,
   isInOutskirts,
@@ -523,20 +524,25 @@ export class GameSimulation {
   private printerSaveSec = 0;
   private printerHold: { item: ItemEntity; sec: number } | null = null;
 
-  /** The placed printer you're looking at, close enough to use. World items in your hideout are only ever yours. */
+  /** The placed printer you're looking most directly at, close enough to use; the nearer of two in line. World items in your hideout are only ever yours. */
   private printerInSight(local: AgentState): ItemEntity | null {
     if (local.vehicleId || !this.isOwnedHideout(local.insideBuildingId)) return null;
     let best: ItemEntity | null = null;
     let bestD = Infinity;
+    let bestAim = -Infinity;
     for (const item of this.items) {
       if (!isPrinter(item.kind) || !item.placedHideoutItemId || item.consumed) continue;
       const dx = item.pos.x - local.pos.x;
       const dz = item.pos.z - local.pos.z;
       const d = Math.hypot(dx, dz);
-      if (d > PRINTER_REACH[item.kind] || d >= bestD || Math.abs(item.pos.y - local.pos.y) > 2) continue;
-      if (d > 0.5 && (dx * Math.sin(local.yaw) + dz * Math.cos(local.yaw)) / d < 0.75) continue;
+      if (d > PRINTER_REACH[item.kind] || Math.abs(item.pos.y - local.pos.y) > 2) continue;
+      const aim = (dx * Math.sin(local.yaw) + dz * Math.cos(local.yaw)) / Math.max(d, 0.01);
+      if (d > 0.5 && aim < 0.75) continue;
+      // within 0.01 counts as the same line of sight
+      if (aim < bestAim - 0.01 || (aim <= bestAim + 0.01 && d >= bestD)) continue;
       best = item;
       bestD = d;
+      bestAim = aim;
     }
     return best;
   }
@@ -1198,6 +1204,18 @@ export class GameSimulation {
     return true;
   }
 
+  /** Something placed here already takes up this spot. Printers use their real size and rotation, other items a radius. */
+  private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number, radius: number): boolean {
+    const size = (kind: PrinterKind) => ({ w: PRINTER_SIZE[kind][0], d: PRINTER_SIZE[kind][2] });
+    return this.career.placedHideoutItems.some((other) => {
+      if (other.hideoutId !== p.hideoutId) return false;
+      if (isPrinter(p.kind) && isPrinter(other.kind)) {
+        return footprintsOverlap({ x, z, yaw, ...size(p.kind) }, { x: other.x, z: other.z, yaw: other.yaw, ...size(other.kind) }, 0.05);
+      }
+      return Math.hypot(other.x - x, other.z - z) < radius;
+    });
+  }
+
   private updatePlacementPreview(local: AgentState): void {
     const p = this.placementPreview;
     if (!p?.active) return;
@@ -1219,10 +1237,7 @@ export class GameSimulation {
       const floorOnly = isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
-        const occupied = this.career.placedHideoutItems.some(
-          (existing) => existing.hideoutId === hideout.id && Math.hypot(existing.x - s.x, existing.z - s.z) < 0.55
-        );
-        if (occupied) continue;
+        if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset, 0.55)) continue;
         const d = Math.hypot(s.x - tx, s.z - tz);
         if (d < bestDist) {
           bestDist = d;
@@ -1236,16 +1251,13 @@ export class GameSimulation {
     }
 
     const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, 0.7);
-    const overlaps = this.career.placedHideoutItems.some(
-      (existing) => existing.hideoutId === hideout.id && Math.hypot(existing.x - tx, existing.z - tz) < 0.65
-    );
     p.x = tx;
     p.y = ty;
     p.z = tz;
     p.yaw = yaw;
     p.snappedSlotLabel = snappedLabel;
     p.snapEnabled = this.placementSnapEnabled;
-    p.valid = inBounds && !overlaps;
+    p.valid = inBounds && !this.placementTaken(p, tx, tz, yaw, 0.65);
   }
 
   public payDebt(): void {

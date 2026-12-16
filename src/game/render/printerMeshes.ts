@@ -3,16 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import hugeUrl from '../../assets/models/printer_huge.glb?url';
 import mediumUrl from '../../assets/models/printer_medium.glb?url';
 import smallUrl from '../../assets/models/printer_small.glb?url';
-import { PRINTER_CATALOG } from '../data/itemConfig';
+import { PRINTER_CATALOG, PRINTER_SIZE } from '../data/itemConfig';
 import { glowsAtNight } from './atmosphere';
 import type { PrinterKind, PrinterState, PrinterStatus } from '../data/types';
-
-/** Overall width, height and depth in metres; the model's front faces +Z and its base sits at y = 0 */
-export const PRINTER_SIZE: Record<PrinterKind, [number, number, number]> = {
-  printer_small: [0.6, 0.45, 0.5],
-  printer_medium: [0.9, 1.1, 0.7],
-  printer_huge: [2.2, 1.5, 1.1],
-};
 
 /** Sheets fed through over one full Daily Max: about one every second and a half while printing */
 const FEEDS_PER_DAY = 250;
