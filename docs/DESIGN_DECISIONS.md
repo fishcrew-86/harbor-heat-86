@@ -345,6 +345,23 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Leaves the hideout:** Repair & Respray and the Van Ram Bumper move to the Quick-Spray Auto Bay. Fronts are bought in person at the business.
   - **Build order:** bed and stash, Tool Locker, laptop and Dead-Drop, Key Rack, Fleet Screen (with #22), then remove [U]. Until the laptop ships, [U] sells the new items. Existing saves get a free Cash Stash, so no cash is lost.
   - Prices, capacities and bonus sizes wait for the balance pass. Security items, hustle stations and decor are designed separately; decor is allowed with no gameplay effect.
+  - **Known gaps (as of 2026-12-16):** these don't exist yet or are undecided. Each has an issue.
+
+    | Gap | Issue | Holds up |
+    |---|---|---|
+    | Bought tools are lost on reload, and vehicle damage and upgrades reset (bug) | #315 | #309, #311 |
+    | No way to buy vehicles, and no pickup spot at every Hideout | #316 | #311 |
+    | No loan shark to pay | #317 | #313 |
+    | No shared town clock or offline freeze; logging off could dodge a chase or raid | #318 | Multiplayer (#25) |
+    | No rules for full or missing storage, duplicates or selling items | #319 | #308, #309 |
+    | AI vans have no routes to show or set | #22 | #312 |
+    | No Dead-Drops | #310 | #311, #312 |
+    | Few timed actions exist for "faster timed actions" to speed up (mainly heists) | #308 | Mid bed bonus |
+    | Friends can't use anything in your Hideout | #320 | Nothing |
+    | No security items | #321 | Nothing |
+    | No furniture or decor | #322 | Nothing |
+    | No semi and trailer (named in ADR-014) | #323 | Nothing |
+    | Hustle stations have no detailed mechanics | #9, #10, #11, #12, #14 | Nothing |
 - **Rationale:** The town is one persistent server shared by friends (ADR-013), so one player's sleep can't skip time for everyone, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids should have real consequences, which needs cash, weapons and contraband tools to be physically somewhere a raid can reach, with hiding them a choice the player makes. The Key Rack rules keep putting a vehicle away from becoming free Hidden Storage or a way to teleport loot home.
 - **Considered Options:**
   - Sleeping ends the day for the sleeper, for everyone, or once all players are in bed (rejected: sleeping doesn't move time in a persistent town).
