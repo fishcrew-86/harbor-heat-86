@@ -11,6 +11,7 @@ export interface NavProvider {
 // Cell centres are offset by half a cell. A run stores consecutive cells in one row.
 export const step = 0.5;
 export type Bake = {
+  lanes: import('../harness/bakeLanes').Lane[];
   hash: string;
   width: number;
   runs: [start: number, length: number, region: number, crossing: number, links: number, cm: number][];

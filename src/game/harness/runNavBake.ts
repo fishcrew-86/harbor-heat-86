@@ -95,6 +95,17 @@ else if (!process.argv.includes('--check')) {
     const p = centre(data.width, id);
     svg.push(`<circle cx="${p.x}" cy="${p.z}" r="1.4" fill="#ffb05b"/>`);
   }
+  for (const { start, end, exits, stops } of data.lanes) {
+    const len = Math.hypot(end.x - start.x, end.z - start.z);
+    svg.push(`<path stroke="#68bcff" fill="none" d="M${start.x} ${start.z}L${end.x} ${end.z}"/>`);
+    for (const { next, control: c } of exits) {
+      const q = data.lanes[next].start;
+      svg.push(`<path stroke="#e2b7ff" fill="none" d="M${end.x} ${end.z}Q${c.x} ${c.z} ${q.x} ${q.z}"/>`);
+    }
+    for (const { distance: d } of stops) {
+      svg.push(`<circle cx="${start.x + (end.x-start.x)*d/len}" cy="${start.z + (end.z-start.z)*d/len}" r="1" fill="red"/>`);
+    }
+  }
   mkdirSync('agent-captures', { recursive: true });
   writeFileSync('agent-captures/nav.svg', svg.join('\n') + '</svg>');
 }

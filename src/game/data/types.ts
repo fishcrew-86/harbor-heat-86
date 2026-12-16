@@ -241,6 +241,7 @@ export interface SecretTriggerDef {
   rewardCash: number;
 }
 
+export type TrafficDirection = 'north' | 'south' | 'east' | 'west';
 export interface RoadDef {
   id: string;
   name: string;
@@ -251,6 +252,11 @@ export interface RoadDef {
   orientation: 'ns' | 'ew';
   shape?: 'circle';
   surface?: 'dirt';
+  /** Only reviewed through streets participate in the ambient network. */
+  traffic?: {
+    access?: 'both' | 'none' | TrafficDirection;
+    forbiddenTurns?: { from: TrafficDirection; roadId: string; to: TrafficDirection }[];
+  };
 }
 
 export interface PropDef {

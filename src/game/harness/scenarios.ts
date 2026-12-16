@@ -1,3 +1,4 @@
+import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -1835,6 +1836,60 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'shop doors (#280): stay shut until touched, swing away from whoever walks in, never slow them down, and fall shut',
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      const car = sim.getLocalVehicle();
+      if (car) car.driverId = null;
+      me.vehicleId = null;
+      const doors = sim.doors.filter((d) => d.def.kind === 'swing');
+      const roles = new Set(['quick_stop', 'front_shop']);
+      for (const b of sim.city.buildings.filter((x) => x.interior)) {
+        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops and public buildings have swing doors`);
+      }
+      doors.forEach((door, i) => {
+        const { def } = door;
+        const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
+        const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
+        const stand = (out: number) => {
+          me.pos = { x: def.x + def.nx * out, y: def.baseY, z: def.z + def.nz * out };
+          me.vel = { x: 0, y: 0, z: 0 };
+          me.yaw = Math.atan2(-def.nx * from, -def.nz * from);
+        };
+        stand(3 * from);
+        h.wait(0.5);
+        expect(door.open === 0, `${def.id} should stay shut with nobody walking, open ${door.open}`);
+        expect(!(h.observe().prompt ?? '').includes('Open the'), `${def.id} should need no button`);
+        let widest = 0;
+        let early = 0;
+        let clipped = 0;
+        for (let sec = 0; sec < 3 && depth() > -1.4; sec += 1 / 60) {
+          h.hold({ throttle: 1 }, 1 / 60);
+          if (Math.abs(door.open) > Math.abs(widest)) widest = door.open;
+          if (depth() > 0.75) early = Math.max(early, Math.abs(door.open));
+          // the leaf in front of the walker's shoulder must stay ahead of their hands until its edge has swung clear of them
+          const angle = Math.max(0, -door.open * from) * SWING_ANGLE;
+          const leaf = def.width / 2 - 0.1;
+          if (leaf * (1 - Math.cos(angle)) < 0.25) clipped = Math.max(clipped, 0.4 - depth() - (leaf - 0.25) * Math.tan(angle));
+        }
+        expect(depth() <= -1.4, `${def.id} should let you through, got ${(-depth()).toFixed(1)} m past it`);
+        expect(widest * from < -0.9, `${def.id} should swing away from the walker, swung ${widest.toFixed(2)} from side ${from}`);
+        expect(early === 0, `${def.id} should stay shut until it is touched, open ${early.toFixed(2)} before that`);
+        expect(clipped <= 0, `${def.id} should keep ahead of the walker, cut ${clipped.toFixed(2)} m into them`);
+        // stopping just outside: it waits, open, for the camera behind the player, then shuts once they walk on
+        const passed = -2.6 * from;
+        me.pos = { x: def.x + def.nx * passed, y: def.baseY, z: def.z + def.nz * passed };
+        me.vel = { x: 0, y: 0, z: 0 };
+        h.wait(1.5);
+        if (from < 0) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
+        stand(9); // out in the street: 9 m inside can be the far doorway
+        h.wait(3.2);
+        expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
+      });
+    },
+  },
+  {
     name: 'placements: spatial validation rejects blocked and disconnected entries',
     run: (h) => {
       const city = h.sim.city;
@@ -2271,6 +2326,29 @@ const scenarios: Scenario[] = [
       expect(van().trunkOpen && van().trunkSlots.length === 0, 'the parked van should open its doors and unload');
       expect(h.sim.career.cleanCash > before, 'no freight payout from the parked van');
       expect(h.sim.career.activeFreightJob === null, 'job should be complete');
+    },
+  },
+  {
+    name: 'render: static batching preserves linear diffuse colours across one draw',
+    run: () => {
+      const root = new THREE.Group();
+      const paints = [0x3175a2, 0xe73a58].map(color => new THREE.MeshStandardMaterial({ color }));
+      for (const [i, paint] of paints.entries()) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(), paint);
+        box.position.x = 2 + i * 2;
+        root.add(box);
+      }
+      batchStaticMeshes(root, []);
+      const batch = root.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      expect(root.children.length === 1 && batch.material.vertexColors && batch.material.color.getHex() === 0xffffff,
+        'different paints should share one white vertex-colour material');
+      const colors = batch.geometry.getAttribute('color');
+      expect(colors.count === 72, 'every box vertex needs a colour');
+      for (let i = 0; i < colors.count; i++) {
+        const source = paints[Math.floor(i / 36)];
+        const actual = new THREE.Color(colors.getX(i), colors.getY(i), colors.getZ(i));
+        expect(!source.vertexColors && actual.getHex() === source.color.getHex(), 'retain source paint without modifying its material');
+      }
     },
   },
   {
@@ -3442,6 +3520,38 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'traffic (#165): connected right-hand lanes, junction paths and pedestrian stop lines',
+    run: (h) => {
+      const { lanes }: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(h.sim.city);
+      expect(lanes.length >= 100 && lanes.some(l => l.stops.length), 'expected both downtown grids and stops');
+      for (const [i, lane] of lanes.entries()) {
+        const road = h.sim.city.roads.find(r => r.id === lane.roadId)!;
+        const { start: a, end: b } = lane;
+        const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+        expect(dx*(a.z-road.z) - dz*(a.x-road.x) > 0, 'lane must keep right');
+        for (const { next, control: c } of lane.exits) {
+          const { start: q, end: r } = lanes[next];
+          expect((c.x-b.x)*dx + (c.z-b.z)*dz > 0 && (q.x-c.x)*(r.x-q.x) + (q.z-c.z)*(r.z-q.z) > 0,
+            'each turn must enter and leave the junction going forward');
+        }
+        for (const stop of lane.stops) {
+          const { strip, roadId } = crossings[stop.crossing - 1];
+          const x = a.x + dx*stop.distance/len, z = a.z + dz*stop.distance/len;
+          expect(roadId === road.id && (dx ? (x-strip.x0)*dx <= 0 && (x-strip.x1)*dx <= 0
+            : (z-strip.z0)*dz <= 0 && (z-strip.z1)*dz <= 0), 'stop before the crossing');
+        }
+        const reached = new Set([i]);
+        for (const id of reached) {
+          const { adjacent, exits } = lanes[id];
+          if (adjacent !== undefined) reached.add(adjacent);
+          for (const exit of exits) reached.add(exit.next);
+        }
+        expect(reached.size === lanes.length, `lane ${i} trapped in a component of ${reached.size}`);
+      }
+    },
+  },
+  {
     name: 'pedestrians (#248): mainland districts, bridge shoulders and road clearance',
     run: (h) => {
       const city = h.sim.city;
@@ -3626,6 +3736,23 @@ const scenarios: Scenario[] = [
       h.cheatTeleport(away.x, away.z, away.baseY);
       h.wait(RESPAWN_SEC + 1);
       expect(body.knockedUntil === 0 && h.sim.props.solid().includes(body.box), 'the lamp should stand back up once its time is up');
+    },
+  },
+  {
+    name: 'prop collision: a rotated car still clips a booth beyond half its length',
+    run: (h) => {
+      const field = h.sim.props;
+      const booth = field.bodies.find(b => b.asset === 'phone_booth')!;
+      field.bodies.splice(0, field.bodies.length, booth);
+      const { minX, minZ, maxZ, minY } = booth.box;
+      // At this angle the front right corner extends sqrt(5) metres along X.
+      const car = {
+        width: 2, length: 4, height: 1.5, mass: 1, yaw: Math.atan2(2, 1),
+        pos: { x: minX - 2.2, z: (minZ + maxZ) / 2, y: minY },
+        vel: { x: 1, y: 0, z: 0 },
+      };
+      field.blockVehicles([car]);
+      expect(Math.abs(car.pos.x - (minX - Math.sqrt(5))) < 1e-6, 'resolve the rotated corner exactly');
     },
   },
   {

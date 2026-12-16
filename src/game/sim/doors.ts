@@ -6,11 +6,14 @@ import type { SolidBox } from './math';
  * the simulation steps, the colliders follow and the renderer draws. Garage doors come first: roll-up doors on the
  * hideout units and sliding doors on the hangars. They are derived from each building's `interior`, so a new hideout
  * or hangar gets its door without extra data.
+ *
+ * Shops and public buildings have push-through swing doors (#280): two leaves on a spring that swing away from whoever
+ * walks into them and fall shut behind. They give way to everyone, so they have no button and block nothing.
  */
 export interface DoorDef {
   id: string;
   buildingId: string;
-  kind: 'rollup' | 'slide';
+  kind: 'rollup' | 'slide' | 'swing';
   label: string;
   /** Centre of the opening on the door's own plane, at floor level */
   x: number;
@@ -23,12 +26,16 @@ export interface DoorDef {
   height: number;
   wallThickness: number;
   accent: number;
+  /** A swing door's look: glass for shops, solid below the window for public buildings */
+  solid?: boolean;
 }
 
 export interface DoorState {
   def: DoorDef;
-  /** 0 shut .. 1 open */
+  /** 0 shut .. 1 open. A swing door's is signed: 1 swung fully outward, -1 fully inward */
   open: number;
+  /** A swing door's speed, in `open` per second */
+  swing?: number;
   /** Seconds the door still wants to stay open */
   hold: number;
   /** Which way it last moved, for sound and the button lamp */
@@ -49,6 +56,10 @@ export interface DoorBody {
   pos: Vec3;
   /** Distance from `pos` that must be clear of the door */
   radius: number;
+  /** How it is moving, for anything that can push a swing door. Without it a body only keeps an open one from closing. */
+  vel?: { x: number; z: number };
+  /** The player's chase camera, which only swing doors wait for: the others are solid, and the camera stays clear of them */
+  camera?: boolean;
 }
 
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
@@ -60,6 +71,38 @@ const BUTTON_HOLD_SEC = 6;
 const PANEL_DEPTH = 0.16;
 /** Sliding doors hang on the outside of the wall: two panels a side, one in front of the other */
 export const SLIDE_PANEL_OFFSETS = [0.14, 0.32];
+/** How far a swing door's leaves turn, in radians: fully open they stop just short of square to the wall */
+export const SWING_ANGLE = 1.45;
+/** A swing door's spring, pushed and let go: stiffness and damping. Pushed, it only carries the leaves on after the
+ *  shove; let go, it swings a little past shut and settles. */
+const PUSH_SPRING = [85, 15];
+const RETURN_SPRING = [26, 5.4];
+/** How long it hangs open after the last push */
+const SWING_LINGER_SEC = 0.4;
+
+/** Painted steel for the police and the prison, oak for City Hall */
+const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c };
+
+/** A pair of swing doors in every street and staff entrance of the shops and public buildings */
+export function buildSwingDoors(city: CityConfig): DoorDef[] {
+  return city.buildings.flatMap((b) => {
+    const intr = b.interior;
+    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop')) return [];
+    const sides = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])].filter((s) => s !== undefined);
+    return sides.map((side): DoorDef => {
+      const [nx, nz] = NORMAL[side];
+      const off = intr.doorOffsets?.[side] ?? 0;
+      const size = intr.doorSizes?.[side] ?? { width: intr.doorWidth, height: intr.doorHeight };
+      const out = (nx ? b.width : b.depth) / 2 - intr.wallThickness / 2;
+      return {
+        id: `${b.id}_door_${side}`, buildingId: b.id, kind: 'swing', label: 'door',
+        x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
+        width: size.width, height: size.height, wallThickness: intr.wallThickness,
+        accent: PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, solid: intr.dressing !== undefined,
+      };
+    });
+  });
+}
 
 export function buildGarageDoors(city: CityConfig): DoorDef[] {
   return city.buildings.flatMap((b) => {
@@ -107,7 +150,7 @@ function sensed(d: DoorDef, u: DoorUser): boolean {
 /** A shut door the user could open with [E]: from outside, close by on foot or lined up in front of it in a car */
 export function doorInReach(doors: readonly DoorState[], u: DoorUser): DoorState | null {
   return doors.find(({ def, open, hold }) => {
-    if (open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
+    if (def.kind === 'swing' || open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
     const { out, along } = toDoor(def, u.pos);
     if (out < 0 || out > (u.driving ? 14 : 3.5) || Math.abs(along) > def.width / 2 + (u.driving ? 0 : 1.5)) return false;
     return facing(def, u, out);
@@ -118,16 +161,77 @@ export function pressDoor(door: DoorState): void {
   door.hold = Math.max(door.hold, BUTTON_HOLD_SEC);
 }
 
-/** Steps every door; true when any of them moved, so the caller knows to rebuild the colliders. */
+/** How far ahead of its centre a moving body touches a door: a walker's hand or leading foot, a car's bumper */
+const touch = (b: DoorBody) => b.radius + (b.radius > 1 ? 0 : 0.2);
+
+/** Which way a body is pushing a swing door: 1 outward, -1 inward, 0 not at all */
+function push({ def, open }: DoorState, b: DoorBody): number {
+  if (!levelWith(def, b.pos)) return 0;
+  const { out, along } = toDoor(def, b.pos);
+  if (Math.abs(along) > def.width / 2 + 0.2) return 0;
+  const reach = b.radius - 0.1;
+  if (Math.abs(open) > 0.15) {
+    // already swung: held by anyone in the doorway or in the way of the leaves coming back
+    const side = Math.sign(open);
+    return out * side > -reach && out * side < def.width / 2 + b.radius ? side : 0;
+  }
+  if (!b.vel) return 0;
+  const v = b.vel.x * def.nx + b.vel.z * def.nz;
+  // shut until it is touched: no sensor, so it never opens ahead of anyone
+  if (Math.abs(v) > 0.3) return Math.abs(out) < touch(b) && (v * out < 0 || Math.abs(out) < 0.1) ? Math.sign(v) : 0;
+  return Math.abs(out) < reach ? -Math.sign(out) || 1 : 0;
+}
+
+/** Moves the leaves with the body shoving them: at least as far as it has come, and no faster than it is going */
+function shove(door: DoorState, b: DoorBody, side: number, dt: number): void {
+  const { def } = door;
+  const v = b.vel ? (b.vel.x * def.nx + b.vel.z * def.nz) * side : 0;
+  if (v <= 0.3) return;
+  const { out, along } = toDoor(def, b.pos);
+  const halfBody = b.radius > 1 ? 0.9 : 0.25;
+  const lever = Math.max(0.4, def.width / 2 - 0.1 - Math.abs(along) - halfBody);
+  const rate = v / lever / SWING_ANGLE;
+  const open = door.open * side;
+  const reached = Math.min(1, Math.atan2(out * side + touch(b), lever) / SWING_ANGLE);
+  if (reached <= open) return;
+  door.open = Math.min(reached, Math.max(0, open) + rate * 1.2 * dt) * side;
+  door.swing = Math.max((door.swing ?? 0) * side, rate) * side;
+}
+
+function stepSwing(door: DoorState, bodies: readonly DoorBody[], dt: number): void {
+  let to = 0;
+  for (const b of bodies) {
+    const side = push(door, b);
+    if (!side || (to && side !== to)) continue;
+    to = side;
+    shove(door, b, side, dt);
+  }
+  door.hold = to ? SWING_LINGER_SEC : Math.max(0, door.hold - dt);
+  if (!to && door.hold > 0) to = Math.sign(door.open);
+  if (!to && door.open === 0) return;
+  const [k, c] = to ? PUSH_SPRING : RETURN_SPRING;
+  const v = (door.swing ?? 0) + (k * (to - door.open) - c * (door.swing ?? 0)) * dt;
+  const open = Math.max(-1, Math.min(1, door.open + v * dt));
+  const settled = !to && Math.abs(open) < 0.01 && Math.abs(v) < 0.08;
+  door.open = settled ? 0 : open;
+  door.swing = settled || Math.abs(open) === 1 ? 0 : v;
+  door.moving = settled ? 0 : to ? 1 : -1;
+}
+
+/** Steps every door; true when any that can block something moved, so the caller knows to rebuild the colliders. */
 export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[], bodies: readonly DoorBody[], dt: number): boolean {
   let moved = false;
   for (const door of doors) {
     const { def } = door;
+    if (def.kind === 'swing') {
+      stepSwing(door, bodies, dt);
+      continue;
+    }
     door.hold = Math.max(0, door.hold - dt);
     if (users.some((u) => sensed(def, u))) door.hold = Math.max(door.hold, LINGER_SEC);
     // never close on someone or something: reopen and wait for the way to clear
     if (door.hold === 0 && door.open > 0 && bodies.some((b) => {
-      if (!levelWith(def, b.pos)) return false;
+      if (b.camera || !levelWith(def, b.pos)) return false;
       const { out, along } = toDoor(def, b.pos);
       return Math.abs(out) < b.radius + 0.5 && Math.abs(along) < def.width / 2 + b.radius;
     })) door.hold = LINGER_SEC;
@@ -153,6 +257,7 @@ export function slidePanels(def: DoorDef, open: number): { along: number; out: n
 /** What the doors block right now. A roll-up's box rises with its bottom edge; a sliding door's panels part. */
 export function buildDoorColliders(doors: readonly DoorState[]): SolidBox[] {
   return doors.flatMap(({ def, open }) => {
+    if (def.kind === 'swing') return [];
     const box = (id: string, along: number, out: number, width: number, minY: number): SolidBox => {
       const cx = def.x + def.nx * out - def.nz * along;
       const cz = def.z + def.nz * out + def.nx * along;

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { bakeLanes } from './bakeLanes';
 import { readFileSync } from 'node:fs';
 import { propColliderBox } from '../data/propLibrary';
 import { SIDEWALK_TOP, SIDEWALK_W, rectOf, streetLayout, pedestrianCrossings, type Rect } from '../data/streetLayout';
@@ -12,7 +13,7 @@ export function navHash(city: CityConfig) {
   // Ignore sub-micrometre differences in procedural terrain between JS engines.
   const hash = createHash('sha256').update(JSON.stringify(city, (_, v) =>
     typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v));
-  for (const file of ['bakeNav', '../sim/pedestrianNav', '../data/streetLayout', '../data/propLibrary',
+  for (const file of ['bakeNav', 'bakeLanes', '../sim/pedestrianNav', '../data/streetLayout', '../data/propLibrary',
     '../data/terrain', '../data/streetLamps', '../sim/math']) {
     hash.update(readFileSync(new URL(file + '.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
   }
@@ -130,5 +131,5 @@ export function bakeNav(city: CityConfig): Bake {
         last[4] === links && last[5] === cm) last[1]++;
     else runs.push([id, 1, region, crossing, links, cm]);
   }
-  return { width, hash: navHash(city), runs };
+  return { width, hash: navHash(city), runs, lanes: bakeLanes(city.roads, crosswalks) };
 }
