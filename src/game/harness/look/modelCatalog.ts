@@ -1,6 +1,6 @@
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
-import { GANGS } from '../../data/itemConfig';
+import { GANGS, isPrinter } from '../../data/itemConfig';
 import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { createAgentRig, createItemRig, createVehicleRig } from '../../render/entityMeshes';
@@ -23,7 +23,7 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   },
 };
 
-const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', 'sidearm'];
+const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', 'sidearm', 'printer_small', 'printer_medium', 'printer_huge'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
 export function listModelIds(): string[] {
@@ -76,7 +76,10 @@ export function buildModel(id: string): THREE.Object3D {
   if (kind === 'item') {
     if (!ITEM_KINDS.includes(rawArg as ItemKind)) throw new Error(`Unknown item kind "${rawArg}". Try: ${ITEM_KINDS.join(', ')}`);
     // Item rigs pivot at their centre (ItemEntity.pos is the centre) — lift onto the grid for viewing
-    const rig = createItemRig(createItem(rawArg, { x: 0, y: 0, z: 0 })).root;
+    const itemRig = createItemRig(createItem(rawArg, { x: 0, y: 0, z: 0 }));
+    const rig = itemRig.root;
+    // a printer is shown working, with its tray part full
+    if (isPrinter(rawArg as ItemKind)) itemRig.syncPrinter?.({ stored: 600, printedToday: 600, status: 'printing' }, true);
     const box = new THREE.Box3().setFromObject(rig, true);
     const holder = new THREE.Group();
     rig.position.set(0, -box.min.y, 0);

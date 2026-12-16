@@ -1,5 +1,5 @@
 import { formatGameClock } from '../modes/economy';
-import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
+import type { AgentState, ItemKind, PlayerInput, PrinterKind, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
@@ -23,6 +23,7 @@ export const TICK_DT = 1 / 60;
 /** One-tick button presses, mirroring the keyboard bindings in src/game/index.ts */
 export type ButtonAction =
   | 'interact' // E
+  | 'hold_interact' // hold E (picks up a money printer)
   | 'enter_exit' // F
   | 'drop' // G
   | 'hand_off' // T
@@ -66,7 +67,7 @@ export type MenuAction =
   | 'hire_ai_fleet'
   | 'toggle_smuggling'
   | `buy_tool:${UtilityToolId}`
-  | `buy_rack:${'money_printer' | 'cyber_bench' | 'power_cooler'}`
+  | `buy_printer:${PrinterKind}`
   | `buy_front:${string}`;
 
 export interface PointOfInterest {
@@ -191,6 +192,12 @@ export class AgentHarness {
 
   /** Press a button for exactly one tick, then let the world settle briefly */
   public press(action: ButtonAction): void {
+    if (action === 'hold_interact') {
+      this.wait(TICK_DT, { interact: true, interactHeld: true });
+      this.wait(0.8, { interactHeld: true });
+      this.wait(0.1);
+      return;
+    }
     const inp = createEmptyPlayerInput();
     switch (action) {
       case 'interact': inp.interact = true; break;
@@ -236,7 +243,7 @@ export class AgentHarness {
   public menu(action: MenuAction): void {
     const s = this.sim;
     if (action.startsWith('buy_tool:')) s.hideoutBuyTool(action.slice(9) as UtilityToolId);
-    else if (action.startsWith('buy_rack:')) s.hideoutBuyRack(action.slice(9) as 'money_printer' | 'cyber_bench' | 'power_cooler');
+    else if (action.startsWith('buy_printer:')) s.hideoutBuyPrinter(action.slice(12) as PrinterKind);
     else if (action.startsWith('buy_front:')) s.hideoutBuyFront(action.slice(10));
     else {
       const map: Record<string, () => void> = {

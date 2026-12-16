@@ -1,4 +1,5 @@
-import { ITEM_TEMPLATES } from '../data/itemConfig';
+import { isPrinter, ITEM_TEMPLATES } from '../data/itemConfig';
+import { newPrinterState } from '../modes/printers';
 import type { AgentState, CityConfig, ItemEntity, ItemKind, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { distXZ, querySupportSurface } from './math';
@@ -18,6 +19,7 @@ export function createItem(templateKey: keyof typeof ITEM_TEMPLATES, pos: Vec3):
     ammo: tpl.ammo,
     trashCount: tpl.kind === 'garbage_bag' ? 0 : undefined,
     freightIntegrity: tpl.kind === 'freight_pallet' ? 100 : undefined,
+    printer: isPrinter(tpl.kind) ? newPrinterState() : undefined,
     pos: { ...pos },
     vel: { x: 0, y: 0, z: 0 },
     yaw: 0,
@@ -37,7 +39,7 @@ export function getFirstEmptySlot(agent: AgentState): number {
   return agent.slots.findIndex((s) => s === null);
 }
 
-export function tryPickupNearestItem(agent: AgentState, items: ItemEntity[], maxRange = 3.5): ItemEntity | null {
+export function tryPickupNearestItem(agent: AgentState, items: ItemEntity[], maxRange = 3.5, skip?: (item: ItemEntity) => boolean): ItemEntity | null {
   if (agent.vehicleId) return null;
 
   const slot = getFirstEmptySlot(agent);
@@ -46,7 +48,7 @@ export function tryPickupNearestItem(agent: AgentState, items: ItemEntity[], max
   let best: ItemEntity | null = null;
   let bestDist = maxRange;
   for (const item of items) {
-    if (item.holderId || item.inVehicleTrunkId || item.consumed) continue;
+    if (item.holderId || item.inVehicleTrunkId || item.consumed || skip?.(item)) continue;
     const d = distXZ(agent.pos, item.pos);
     if (d < bestDist && Math.abs(agent.pos.y - item.pos.y) < 2.2) {
       bestDist = d;
@@ -224,7 +226,7 @@ export function stepWorldItems(items: ItemEntity[], agents: AgentState[], city: 
       item.vel.z *= Math.max(0, 1 - dt * (chute ? 0.35 : 1.4));
 
       const surf = querySupportSurface(city, item.pos.x, item.pos.z, item.pos.y);
-      const restY = (surf.isWater ? 0 : surf.y) + 0.14;
+      const restY = (surf.isWater ? 0 : surf.y) + (item.printer ? 0.02 : 0.14); // printers stand on their base
       if (item.pos.y <= restY) {
         item.pos.y = restY;
         if (chute) {

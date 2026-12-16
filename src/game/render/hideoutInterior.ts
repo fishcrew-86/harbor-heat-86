@@ -109,7 +109,7 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
   box(screenGlow, 1.18, 0.58, 0.04, deskX - 0.55, 1.52, backZ - 0.31);
   box(darkSteel, 0.72, 0.56, 0.36, deskX + 0.82, 1.38, backZ - 0.1);
   box(screenGlow, 0.58, 0.4, 0.04, deskX + 0.82, 1.4, backZ - 0.3);
-  labelPlate('HIDEOUT TERMINAL', '[U] RACKS  ·  FLEET  ·  STASH', 2.8, 0.58, deskX, 2.55, backWallZ, Math.PI);
+  labelPlate('HIDEOUT TERMINAL', '[U] PRINTERS  ·  FLEET  ·  STASH', 2.8, 0.58, deskX, 2.55, backWallZ, Math.PI);
 
   // Item Placement Workbench along the east wall (clear visual surface for placed loot)
   const benchX = sideWallX - 0.7;

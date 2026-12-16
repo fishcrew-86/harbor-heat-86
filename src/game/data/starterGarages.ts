@@ -20,7 +20,7 @@ export function addStarterGarages(city: CityConfig): CityConfig {
     width: index === 0 ? template.width : 18,
     accentColor: ACCENTS[index],
     garageBayNumber: index + 1,
-    interior: { ...template.interior!, label: `BAY ${index + 1} — HIDEOUT & RACKS` },
+    interior: { ...template.interior!, label: `BAY ${index + 1} — HIDEOUT & PRINTERS` },
   }));
   const entryZ = template.z - template.depth / 2;
   const highway = city.roadGraph.find((node) => node.id === 'n_oc')!;
