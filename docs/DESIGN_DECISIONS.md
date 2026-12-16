@@ -381,7 +381,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Two layouts:**
     - **Objects** (Cash Stash, Tool Locker, vehicle trunk) open small panels beside the object, with the player's Inventory on the other side, so the world stays in view.
     - **Shops** (Darkweb Storefront, fences) use large pages with tabs, prices and the player's Inventory alongside.
-  - **Front counters** use a simple "cash in, clean money out" panel. Laundering still happens only at Fronts (ADR-015); there is no laundering desk for the Hideout.
+  - **Laundering screen:** a simple "cash in, clean money out" panel, opened at the **back counter** of a Front (the staff side), not the customer counter. Laundering still happens only at Fronts (ADR-015); there is no laundering desk for the Hideout.
   - **Burner phone (#172):** stays a chunky 1986 handset with an app grid; its screens use charcoal and lime.
   - **Inventory:** a grid where each item takes a number of squares that depends on its size, and can be rotated. Small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause while it is open.
   - **Worn gear:** two weapon slots, armour, mask and Backpack. Worn gear takes no grid space.
@@ -392,7 +392,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Busts and going down:** Illicit Goods, including weapons and Dirty Cash, are lost from anywhere on the player. The Backpack and legal items stay.
   - **Controls:** Tab opens the Inventory, R rotates an item, Ctrl-click moves it across.
   - **Build order:** the lost-tools fix (#315), the shared menu style and icons, the Inventory, then the Essentials (ADR-025) and the phone.
-  - **Still open:** which rarity each item gets; grid sizes for items, pockets and Backpacks; stack sizes for cash; and how existing saves move carried cash and tools into the grid.
+  - **Still open:** where each Front's back counter goes (today the Spin-Cycle Laundromat's laundering spot is on the pavement outside, though it has a back office); which rarity each item gets; grid sizes for items, pockets and Backpacks; stack sizes for cash; and how existing saves move carried cash and tools into the grid.
 - **Rationale:** Today's menus are one centred box of text buttons that reads like a debug screen. Opening an object beside itself keeps players in the world, while shops need room to compare prices. A sized grid makes carrying a choice and gives Backpacks something to upgrade, while keeping big loot out of it protects the hauling, vehicle and getaway play the game is built on. The illicit badge shows what a Bust or Hideout Raid would cost before it happens.
 - **Considered Options:**
   - One layout for everything (rejected: small panels cramp shops, and big pages hide the world for a simple stash).
