@@ -43,6 +43,8 @@ export interface Ragdoll {
   awakeFor: number;
   inWater: boolean;
   wetFor: number;
+  /** Lying on a car or a box, which may go away from under it */
+  propped: boolean;
   /** Hardest ground, wall or car contact of the latest step (m/s) */
   impact: number;
 }
@@ -67,6 +69,8 @@ const FRICTION = 0.55;
 const RESTITUTION = 0.1;
 const MAX_SPEED = 30;
 const CAR_CLEARANCE = 0.35; // under this a car rolls over someone lying down
+const CAR_PASSES = PASSES - 3;
+const EASE_OUT = 1; // m/s: how fast a car squeezes out a joint caught inside it, on top of its own speed
 const CALM_SPEED = 0.15;
 const CALM_SEC = 0.4;
 const MAX_AWAKE = 10;
@@ -88,7 +92,7 @@ export function makeRagdoll(points: Vec3[], vel: Vec3): Ragdoll {
     prev: points.map((p) => ({ ...p })),
     vel: points.map(() => ({ ...vel })),
     rest: PAIRS.map(([a, b]) => Math.hypot(points[a].x - points[b].x, points[a].y - points[b].y, points[a].z - points[b].z)),
-    asleep: false, calmFor: 0, awakeFor: 0, inWater: false, wetFor: 0, impact: 0,
+    asleep: false, calmFor: 0, awakeFor: 0, inWater: false, wetFor: 0, propped: false, impact: 0,
   };
 }
 
@@ -184,11 +188,29 @@ function boxExit(x: number, y: number, z: number, ox: number, oy: number, oz: nu
   return { axis: 'z', to: z1, dir: 1 };
 }
 
+const inBox = (b: SolidBox, x: number, y: number, z: number, rad: number) =>
+  x > b.minX - rad && x < b.maxX + rad && z > b.minZ - rad && z < b.maxZ + rad && y > b.minY && y < b.maxY + rad;
+
+/** Is the car or box a sleeping body lies on still there, and still? */
+function supported({ points }: Ragdoll, world: RagdollWorld): boolean {
+  const slack = 0.03;
+  return points.some((p, i) => world.boxes.some((b) => inBox(b, p.x, p.y, p.z, RADIUS[i] + slack)) || world.cars.some((c) => {
+    const dx = p.x - c.pos.x, dz = p.z - c.pos.z, s = Math.sin(c.yaw), k = Math.cos(c.yaw), rad = RADIUS[i] + slack;
+    return Math.hypot(c.vel.x, c.vel.z) < 0.3 && p.y > c.pos.y && p.y < c.pos.y + c.height + rad &&
+      Math.abs(dx * k - dz * s) < c.width / 2 + rad && Math.abs(dx * s + dz * k) < c.length / 2 + rad;
+  }));
+}
+
 export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
   r.impact = 0;
   const p = r.points;
   r.prev = p.map((q) => ({ ...q }));
-  if (r.asleep) return;
+  if (r.asleep) {
+    if (!r.propped || supported(r, world)) return;
+    r.asleep = false;
+    r.calmFor = r.awakeFor = 0;
+  }
+  r.propped = false;
   const h = dt / SUBSTEPS;
   const neckGap = Math.min(0.35, (r.rest[0] + r.rest[17]) * 0.83);
 
@@ -207,7 +229,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
     const far = (c.width + c.length) / 2 + reach + Math.hypot(c.vel.x, c.vel.z) * dt;
     return c.pos.x + far > minX && c.pos.x - far < maxX && c.pos.z + far > minZ && c.pos.z - far < maxZ &&
       c.pos.y < maxY + reach && c.pos.y + c.height > minY - reach;
-  }).map((c) => ({ c, s: Math.sin(c.yaw), k: Math.cos(c.yaw) }));
+  }).map((c) => ({ c, s: Math.sin(c.yaw), k: Math.cos(c.yaw), shove: ((Math.hypot(c.vel.x, c.vel.z) * 1.5 + EASE_OUT) * h) / CAR_PASSES }));
 
   // The ground is looked up again only once a joint has moved on
   const ground = p.map((q) => ({ x: q.x, z: q.z, ...world.groundAt(q.x, q.z, q.y) }));
@@ -241,7 +263,8 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
       limits(p, r.rest, neckGap);
       for (let i = 0; i < p.length; i++) {
         const q = p[i], o = old[i], rad = RADIUS[i];
-        for (const { c, s: sn, k } of cars) {
+        // the last passes leave cars out, so limb lengths and walls always have the final say
+        if (pass < CAR_PASSES) for (const { c, s: sn, k, shove } of cars) {
           // where the car was at the end of this substep, so it sweeps through the step instead of jumping
           const late = dt - (s + 1) * h;
           const cx = c.pos.x - c.vel.x * late, cz = c.pos.z - c.vel.z * late;
@@ -253,27 +276,34 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
           const px = o.x - cx + c.vel.x * h, pz = o.z - cz + c.vel.z * h;
           const out = boxExit(across, q.y, along, px * k - pz * sn, o.y, px * sn + pz * k, -hw, hw, c.pos.y + c.height + rad, -hl, hl);
           if (out.axis === 'y') {
-            q.y = out.to;
+            q.y = Math.min(out.to, q.y + shove);
+            r.propped = true;
             touch('car', i, 0, 1, 0, c.vel.x, c.vel.z);
             continue;
           }
           const a = out.axis === 'x' ? out.to : across, l = out.axis === 'z' ? out.to : along;
-          q.x = cx + a * k + l * sn;
-          q.z = cz - a * sn + l * k;
+          const ex = cx + a * k + l * sn, ez = cz - a * sn + l * k;
+          // Caught between a car and a wall: the wall wins and the car's nose (which the game lets into walls) gives way
+          if (boxes.some((b) => inBox(b, ex, q.y, ez, rad))) continue;
+          const far = Math.hypot(ex - q.x, ez - q.z), give = Math.min(1, shove / (far || 1));
+          q.x += (ex - q.x) * give;
+          q.z += (ez - q.z) * give;
           if (out.axis === 'x') touch('car', i, k * out.dir, 0, -sn * out.dir, c.vel.x, c.vel.z);
           else touch('car', i, sn * out.dir, 0, k * out.dir, c.vel.x, c.vel.z);
         }
-        for (const b of boxes) {
-          if (q.x <= b.minX - rad || q.x >= b.maxX + rad || q.z <= b.minZ - rad || q.z >= b.maxZ + rad || q.y <= b.minY || q.y >= b.maxY + rad) continue;
-          const out = boxExit(q.x, q.y, q.z, o.x, o.y, o.z, b.minX - rad, b.maxX + rad, b.maxY + rad, b.minZ - rad, b.maxZ + rad);
-          q[out.axis] = out.to;
-          touch(`box${out.axis}`, i, out.axis === 'x' ? out.dir : 0, out.axis === 'y' ? 1 : 0, out.axis === 'z' ? out.dir : 0);
-        }
+        // ground before walls: a foot pressed under the street must not slip under a wall
         const g = ground[i];
         if (Math.abs(q.x - g.x) + Math.abs(q.z - g.z) > 0.08) Object.assign(g, { x: q.x, z: q.z }, world.groundAt(q.x, q.z, q.y));
         if (!g.isWater && q.y < g.y + rad) {
           q.y = g.y + rad;
           touch('ground', i, 0, 1, 0);
+        }
+        for (const b of boxes) {
+          if (!inBox(b, q.x, q.y, q.z, rad)) continue;
+          const out = boxExit(q.x, q.y, q.z, o.x, o.y, o.z, b.minX - rad, b.maxX + rad, b.maxY + rad, b.minZ - rad, b.maxZ + rad);
+          q[out.axis] = out.to;
+          if (out.axis === 'y') r.propped = true;
+          touch(`box${out.axis}`, i, out.axis === 'x' ? out.dir : 0, out.axis === 'y' ? 1 : 0, out.axis === 'z' ? out.dir : 0);
         }
       }
     }

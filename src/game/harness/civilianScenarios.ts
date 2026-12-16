@@ -113,6 +113,14 @@ function walker(t: Town, skip = -1): Pedestrian {
   return ready()!;
 }
 
+/** The direction of open road beside someone on the pavement */
+function roadside(t: Town, p: Pedestrian): { x: number; z: number } {
+  const road = [...Array(16).keys()].map((i) => (i * Math.PI) / 8).map((a) => ({ x: Math.sin(a), z: Math.cos(a) }))
+    .find((d) => [3, 4, 5].every((m) => !t.nav.isWalkable(p.pos.x + d.x * m, p.pos.z + d.z * m)));
+  expect(road, 'there should be open road beside the sidewalk');
+  return road;
+}
+
 export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
     name: 'civilians: a ragdoll falls, settles lying down and repeats exactly',
@@ -229,10 +237,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     name: 'civilians: someone hurt gets up, walks back to a sidewalk and starts a new trip',
     run: (h) => {
       const t = town(h), p = walker(t);
-      // knocked into the nearest road
-      const road = [...Array(16).keys()].map((i) => (i * Math.PI) / 8).map((a) => ({ x: Math.sin(a), z: Math.cos(a) }))
-        .find((d) => [3, 4, 5].every((m) => !t.nav.isWalkable(p.pos.x + d.x * m, p.pos.z + d.z * m)))!;
-      expect(road, 'there should be open road beside the sidewalk');
+      const road = roadside(t, p);
       expect(t.pop.hit(p.id, hitOn(p, { dv: { x: road.x * 11, y: 1.5, z: road.z * 11 } })) === 'down', 'a 75 damage hit should knock them down');
       const seen: string[] = [p.state];
       let downFor = 0, last = p.pos;
@@ -402,6 +407,116 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
         for (const q of people) if (q.state === 'walking') recovered.add(q.id);
       }
       expect(recovered.size === 12, `${recovered.size} of 12 were walking again within 90 s; the rest: ${people.filter((q) => !recovered.has(q.id)).map((q) => q.state).join()}`);
+    },
+  },
+  {
+    name: 'civilians: a car nosing into a wall crushes nobody through it',
+    run: () => {
+      // the game's cars collide as circles, so a nose really does end up inside the wall
+      for (const past of [-0.1, 0, 0.7]) for (const speed of [4, 8, 14]) for (const yaw of [0, 1.6, 3.1, 4.7]) {
+        const wall = { id: 'wall', minX: 4, maxX: 4.3, minY: 0, maxY: 6, minZ: -20, maxZ: 20 };
+        const car: CarBody = { pos: { x: 0.2, y: 0, z: 0 }, vel: { x: speed, y: 0, z: 0 }, yaw: Math.PI / 2, width: 1.9, length: 4.4, height: 1.4, mass: 1300 }; // synthetic fixture
+        const world = flat({ boxes: [wall], cars: [car] });
+        const r = thrown({ x: 2.8, y: 0, z: 0.2 }, yaw, { x: 0, y: 0, z: 0 }); // synthetic fixture
+        pushRagdoll(r, { x: 2.6, y: 0.5, z: 0.2 }, { x: speed * 1.1, y: speed * 0.12, z: 0 }, 0.5); // synthetic fixture
+        const label = `${speed} m/s, nose ${past} m past the wall, facing ${yaw}`;
+        for (let t = 0; t < 8 * 60; t++) {
+          const room = wall.minX + past - car.length / 2 - car.pos.x;
+          car.vel.x = Math.min(speed, Math.max(0, room / DT));
+          car.pos.x += car.vel.x * DT;
+          stepRagdoll(r, world, DT);
+          LINKS.forEach(([a, b], i) => {
+            const m = at(r, a), n = at(r, b), k = Math.hypot(m.x - n.x, m.y - n.y, m.z - n.z) / r.rest[i];
+            expect(k > 0.85 && k < 1.15, `${label}: ${a}-${b} is ${Math.round(k * 100)}% of its length at tick ${t}`);
+          });
+          for (const [i, q] of r.points.entries()) expect(q.x < wall.minX + 0.05, `${label}: ${JOINTS[i]} went into the wall`);
+        }
+        const rest = hipCentre(r);
+        expect(Math.hypot(rest.x - wall.minX, rest.z) < 5, `${label}: flung ${Math.hypot(rest.x - wall.minX, rest.z).toFixed(1)} m`);
+        expect(r.asleep, `${label}: it should come to rest`);
+      }
+    },
+  },
+  {
+    name: 'civilians: people find a way back to the pavement round a parked car',
+    run: (h) => {
+      const t = town(h), p = walker(t);
+      const road = roadside(t, p);
+      t.pop.place(p.id, { x: p.pos.x + road.x * 6, y: 0, z: p.pos.z + road.z * 6 }, 10);
+      t.pop.hit(p.id, hitOn(p, { dv: { x: road.x, y: 1, z: road.z } }));
+      until(t, () => p.pos, () => p.state === 'returning' && Boolean((p as unknown as { way?: Vec3 }).way), 20, 'they should set off back');
+      const way = (p as unknown as { way: Vec3 }).way, left = Math.hypot(way.x - p.pos.x, way.z - p.pos.z);
+      expect(left > 1, `the test needs them out in the road (${left.toFixed(1)} m)`);
+      const car = { pos: { ...way }, vel: { x: 0, y: 0, z: 0 }, radius: Math.max(1.2, left - 0.3) };
+      const player = { ...p.pos };
+      let on = false;
+      for (let i = 0; i < 40 * 60 && !on; i++) {
+        t.pop.step(DT, [player], [], [car], t.world);
+        on = p.state === 'planning' || p.state === 'walking';
+      }
+      expect(on, `they should have gone round the car, not stay ${p.state} in the road`);
+    },
+  },
+  {
+    name: 'civilians: someone who cannot get up fades like a body, and beside a crate they find room to stand',
+    run: (h) => {
+      const t = town(h), p = walker(t), id = p.id, spot = { ...p.pos };
+      t.pop.hit(id, hitOn(p));
+      until(t, () => spot, () => p.state === 'down', 12, 'they should land');
+      const box = (half: number) => ({ id: 'crate', minX: p.pos.x - half, maxX: p.pos.x + half, minY: -1, maxY: p.pos.y + 2, minZ: p.pos.z - half, maxZ: p.pos.z + half });
+      t.world.boxes = [...t.world.boxes, box(6)];
+      const run = (sec: number) => { for (let i = 0; i < sec * 60; i++) t.pop.step(DT, [spot], [], [], t.world, () => true); };
+      run(100);
+      expect(t.pop.people.includes(p) && p.fade === 1, 'still there while there is hope');
+      t.pop.step(DT, [spot], [], [], t.world, (q) => Math.hypot(q.x - spot.x, q.z - spot.z) < 100);
+      for (let i = 0; i < 90 * 60 && t.pop.people.includes(p); i++) t.pop.step(DT, [spot], [], [], t.world, (q) => Math.hypot(q.x - spot.x, q.z - spot.z) < 100);
+      expect(!t.pop.people.includes(p), 'after three minutes in plain sight they should be replaced');
+      const t2 = town(h), q = walker(t2);
+      t2.pop.hit(q.id, hitOn(q));
+      until(t2, () => q.pos, () => q.state === 'down', 12, 'they should land');
+      t2.world.boxes = [...t2.world.boxes, { id: 'crate', minX: q.pos.x - 0.3, maxX: q.pos.x + 0.3, minY: -1, maxY: q.pos.y + 1, minZ: q.pos.z - 0.3, maxZ: q.pos.z + 0.3 }];
+      until(t2, () => q.pos, () => q.state === 'walking', 60, 'they should step clear of a small crate');
+    },
+  },
+  {
+    name: 'civilians: a body on a car falls when the car drives away',
+    run: () => {
+      const car: CarBody = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, width: 1.9, length: 4.4, height: 1.4, mass: 1300 };
+      const world = flat({ cars: [car] });
+      const r = makeRagdoll(standingPoints({ x: 0, y: 1.5, z: 0 }, 0, 1), { x: 0, y: 0, z: 1 });
+      for (let t = 0; t < 12 * 60 && !r.asleep; t++) stepRagdoll(r, world, DT);
+      expect(r.asleep && hipCentre(r).y > 1, `it should lie on the roof (hips ${hipCentre(r).y.toFixed(2)} m)`);
+      for (let t = 0; t < 5 * 60; t++) {
+        car.vel.z = Math.min(20, car.vel.z + 5 * DT);
+        car.pos.z += car.vel.z * DT;
+        stepRagdoll(r, world, DT);
+      }
+      expect(hipCentre(r).y < 0.5, `it should have come down, not hang at ${hipCentre(r).y.toFixed(2)} m`);
+    },
+  },
+  {
+    name: 'civilians: a nudge while getting up never snaps them flat',
+    run: (h) => {
+      const t = town(h), p = walker(t);
+      t.pop.hit(p.id, hitOn(p));
+      until(t, () => p.pos, () => p.rise > 0.9, 20, 'they should be nearly up');
+      const nudge = { damage: 0, knockdown: false, dv: { x: 1, y: 0, z: 0 } };
+      expect(t.pop.hit(p.id, hitOn(p, nudge)) === 'stumbled' && !p.ragdoll, 'nearly up, a nudge is a stumble');
+      until(t, () => p.pos, () => p.state === 'walking', 60, 'and they carry on');
+      t.pop.hit(p.id, hitOn(p, { sourceId: 'second', damage: 10 }));
+      until(t, () => p.pos, () => p.rise > 0.9, 20, 'up again');
+      expect(t.pop.hit(p.id, hitOn(p, { sourceId: 'third', damage: 10 })) === 'down', 'a real hit still floors them');
+      expect(p.ragdoll!.points[0].y > p.pos.y + 1.2, `falling from standing, not from the ground (head ${(p.ragdoll!.points[0].y - p.pos.y).toFixed(2)} m)`);
+    },
+  },
+  {
+    name: 'civilians: a death counts against the last one to push them',
+    run: (h) => {
+      const t = town(h), p = walker(t);
+      t.pop.place(p.id, openWater(h), 10);
+      t.pop.hit(p.id, hitOn(p, { damage: 0 }));
+      until(t, () => p.pos, () => p.state === 'dead', 15, 'they should drown');
+      expect(t.pop.events.find((e) => e.type === 'killed')!.byPlayer, 'a harmless push into the water is still on the player');
     },
   },
 ];

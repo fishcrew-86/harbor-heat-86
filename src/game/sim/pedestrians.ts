@@ -76,16 +76,19 @@ interface Walker extends Pedestrian {
   way?: Vec3;
   hitByPlayer: boolean;
   lastThud: number;
-  /** Cannot get back to the streets: replace them once out of sight */
-  retire: boolean;
-  diedAt: number;
-  /** A body going although someone can see it */
+  /** How long something has stood in their way back */
+  blocked: number;
+  /** When they died, or turned out to be unable to get back to the streets: they go like a body does */
+  goneAt?: number;
+  /** Going although someone can see it */
   fading: boolean;
 }
 
 const HIT_STATES: ReadonlySet<CivilianState> = new Set(['stumbling', 'ragdoll', 'down', 'gettingUp', 'returning', 'dead']);
 const THUD_SPEED = 2; // m/s: softer contacts make no sound
 const CHECK_TICKS = 30; // how often bodies look for a chance to go unseen
+const BLOCKED_SEC = 2; // how long someone waits for their way back to clear before looking for another
+const PATIENCE_SEC = 30; // lying under something that will not move
 
 /** A new person at their starting place */
 function makeWalker(id: number, pos: Vec3, pace: number, pause: number): Walker {
@@ -93,7 +96,7 @@ function makeWalker(id: number, pos: Vec3, pace: number, pause: number): Walker 
     id, pos: { ...pos }, anchor: pos, trail: [pos], yaw: 0, speed: 0, near: false, state: 'idle',
     pace, pause, stalled: 0, path: [], pending: 0, waiting: 0,
     health: TUNING.health, scale: 0.94 + (id * 7 % 13) / 100, rise: 0, faceUp: false, fade: 1,
-    hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, retire: false, diedAt: 0, fading: false,
+    hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, blocked: 0, fading: false,
   };
 }
 
@@ -148,6 +151,7 @@ export class PedestrianPopulation {
   private readonly hitRandom = rng(1216);
   private now = 0;
   private eventSeq = 0;
+  private readonly connected = new Map<string, boolean>();
   /** The newest impacts and deaths */
   readonly events: CivilianEvent[] = [];
   get people(): readonly Pedestrian[] { return this.walkers; }
@@ -177,11 +181,17 @@ export class PedestrianPopulation {
     if (damage > 0) {
       w.hurtAt.set(hit.sourceId, this.now);
       w.health = Math.max(0, w.health - damage);
-      w.hitByPlayer = hit.byPlayer;
     }
+    if (w.state !== 'dead') w.hitByPlayer = hit.byPlayer;
     const killed = w.health <= 0 && w.state !== 'dead';
+    // more than half-way up counts as standing, and before that a nudge changes nothing
+    if (w.state === 'gettingUp') {
+      if (w.rise >= 0.5) w.ragdoll = undefined;
+      else if (!hit.knockdown && !killed) return 'ignored';
+    }
     const onFeet = !w.ragdoll;
     if (onFeet && !hit.knockdown && !killed) {
+      w.rise = 0;
       w.state = 'stumbling';
       w.timer = TUNING.stumbleSec;
       w.stumble = { ...hit.dv };
@@ -209,7 +219,7 @@ export class PedestrianPopulation {
   private die(w: Walker): void {
     w.health = 0;
     w.state = 'dead';
-    w.diedAt = this.now;
+    w.goneAt = this.now;
     this.report('killed', w, 0);
   }
 
@@ -228,7 +238,8 @@ export class PedestrianPopulation {
       w.timer -= dt;
       if (w.timer > 0) return;
       if (w.way) w.state = 'returning';
-      else w.state = w.path.length ? 'walking' : 'idle';
+      else if (w.path.length || w.search) w.state = w.path.length ? 'walking' : 'planning';
+      else this.stand(w, w.pos, world);
       return;
     }
     if (w.state === 'returning') {
@@ -238,7 +249,7 @@ export class PedestrianPopulation {
     const body = w.ragdoll!;
     if (w.state === 'gettingUp') {
       w.rise = Math.min(1, w.rise + dt / TUNING.riseSec);
-      if (w.rise >= 1) this.stand(w, world);
+      if (w.rise >= 1) this.stand(w, w.pos, world);
       return;
     }
     stepRagdoll(body, world, dt);
@@ -254,17 +265,24 @@ export class PedestrianPopulation {
       if (body.inWater) this.die(w);
       else w.state = 'down';
     } else if (w.state === 'down') {
+      if (!body.asleep) {
+        w.state = 'ragdoll'; // what they lay on has gone
+        return;
+      }
       w.timer -= dt;
       if (w.timer > 0) return;
+      if (w.timer < -PATIENCE_SEC) w.goneAt ??= this.now;
       const { x, y, z } = w.pos;
       if (world.cars.some((c) => {
         const dx = x - c.pos.x, dz = z - c.pos.z, s = Math.sin(c.yaw), k = Math.cos(c.yaw);
         return Math.abs(dx * k - dz * s) < c.width / 2 + 0.35 && Math.abs(dx * s + dz * k) < c.length / 2 + 0.35 && Math.abs(c.pos.y - y) < 2;
       })) return;
-      if (world.boxes.some((b) => bumps(b, x, y, z, 0.05))) {
-        w.retire = true; // nowhere to stand up
+      const room = this.roomToStand(w.pos, world);
+      if (!room) {
+        w.goneAt ??= this.now;
         return;
       }
+      w.pos = room;
       const head = body.points[0], hips = hipCentre(body);
       w.faceUp = torsoForward(body).y > 0;
       // sitting up from the back they face their feet; pushing up from the front, the way their head points
@@ -280,19 +298,21 @@ export class PedestrianPopulation {
     for (const w of this.walkers) if (w.fading) w.fade = Math.max(0, w.fade - dt / TUNING.bodyFadeSec);
     const check = this.tick % CHECK_TICKS === 0;
     if (!check && !this.walkers.some((w) => w.fading && w.fade === 0)) return;
-    const bodies = this.walkers.filter((w) => w.state === 'dead').sort((a, b) => a.diedAt - b.diedAt);
+    const bodies = this.walkers.filter((w) => w.state === 'dead').sort((a, b) => a.goneAt! - b.goneAt!);
     // the ones already fading are on their way out
     let extra = bodies.filter((w) => !w.fading).length - TUNING.maxBodies;
     for (const w of bodies) {
-      const age = this.now - w.diedAt;
+      const age = this.now - w.goneAt!;
       if (age >= TUNING.bodyMaxSec) w.fading = true;
-      if (w.fading) {
-        if (w.fade === 0) this.replace(w, seen);
-      } else if ((age >= TUNING.bodyMinSec || extra > 0) && !seen(w.pos) && this.replace(w, seen)) extra--;
+      if (!w.fading && (age >= TUNING.bodyMinSec || extra > 0) && !seen(w.pos) && this.replace(w, seen)) extra--;
     }
     // too many, all in plain sight: the oldest starts to fade
     if (extra > 0 && !bodies.some((w) => w.fading)) bodies[0].fading = true;
-    for (const w of this.walkers) if (w.retire && !seen(w.pos)) this.replace(w, seen);
+    for (const w of this.walkers) {
+      if (w.goneAt === undefined) continue;
+      if (w.state !== 'dead' && this.now - w.goneAt >= TUNING.bodyMaxSec) w.fading = true;
+      if (w.fading ? w.fade === 0 : w.state !== 'dead' && !seen(w.pos)) this.replace(w, seen);
+    }
   }
 
   private replace(w: Walker, seen: (p: Vec3) => boolean): boolean {
@@ -320,25 +340,47 @@ export class PedestrianPopulation {
     }
   }
 
-  private stand(w: Walker, world: RagdollWorld): void {
+  /** Where someone lying at `pos` can stand: there, or within a step or two of it */
+  private roomToStand(pos: Vec3, world: RagdollWorld): Vec3 | undefined {
+    const near = world.boxes.filter((b) => bumps(b, pos.x, pos.y, pos.z, 1.5));
+    const free = (p: Vec3) => !near.some((b) => bumps(b, p.x, p.y, p.z, 0.05));
+    if (free(pos)) return pos;
+    for (let d = 0.25; d <= 1.2; d += 0.25) for (let i = 0; i < 8; i++) {
+      const x = pos.x + Math.sin((i * Math.PI) / 4) * d, z = pos.z + Math.cos((i * Math.PI) / 4) * d;
+      const ground = world.groundAt(x, z, pos.y + 1);
+      const spot = { x, y: ground.y, z };
+      if (!ground.isWater && Math.abs(ground.y - pos.y) < 0.35 && free(spot)) return spot;
+    }
+    return undefined;
+  }
+
+  /** Back on their feet at `pos`: set off for the pavement */
+  private stand(w: Walker, pos: Vec3, world: RagdollWorld): void {
     w.ragdoll = undefined;
     w.rise = 0;
-    w.way = this.onPavement(w.pos.x, w.pos.z) ? { ...w.pos } : this.wayBack(w.pos, world);
-    if (w.way) {
-      w.state = 'returning';
-      return;
+    w.blocked = 0;
+    w.way = this.onPavement(pos.x, pos.z) && this.leadsOn(pos) ? { ...pos } : this.wayBack(pos, world, []);
+    w.state = 'returning';
+    if (!w.way) w.goneAt ??= this.now;
+  }
+
+  /** Is this part of the streets, rather than a cut-off scrap of pavement? Remembered per 4 m tile: asking is slow. */
+  private leadsOn(p: Vec3): boolean {
+    const tile = `${Math.round(p.x / 4)},${Math.round(p.z / 4)}`;
+    let known = this.connected.get(tile);
+    if (known === undefined) {
+      known = [0, 1, 2].some(() => this.nav.randomReachablePoint(p, 12, 65, this.hitRandom));
+      this.connected.set(tile, known);
     }
-    w.state = 'idle';
-    w.retire = true;
-    w.pause = Infinity;
+    return known;
   }
 
   private onPavement(x: number, z: number): boolean {
     return this.nav.isWalkable(x, z) && this.nav.crossingAt(x, z) === null;
   }
 
-  /** The nearest pavement in a straight clear line, out of 16 directions: no walls, water or drops on the way */
-  private wayBack(from: Vec3, world: RagdollWorld): Vec3 | undefined {
+  /** The nearest pavement in a straight clear line, out of 16 directions: no walls, water, drops or `avoid` on the way */
+  private wayBack(from: Vec3, world: RagdollWorld, avoid: readonly { pos: Vec3; radius: number }[]): Vec3 | undefined {
     const range = TUNING.returnRange + 1;
     const boxes = world.boxes.filter((b) => b.minX < from.x + range && b.maxX > from.x - range && b.minZ < from.z + range && b.maxZ > from.z - range)
       .map((b) => ({ b, radius: bumps(b, from.x, from.y, from.z) ? 0.05 : 0.25 })); // already against this one
@@ -348,37 +390,50 @@ export class PedestrianPopulation {
         if (!way.open) continue;
         const x = from.x + way.x * d, z = from.z + way.z * d;
         const ground = world.groundAt(x, z, way.y + 1);
-        if (ground.isWater || Math.abs(ground.y - way.y) > 0.35 || boxes.some(({ b, radius }) => bumps(b, x, ground.y, z, radius))) {
+        const last = { x: x - way.x * 0.25, y: way.y, z: z - way.z * 0.25 };
+        if (ground.isWater || Math.abs(ground.y - way.y) > 0.35 || avoid.some((a) => closer(last, a.pos, { x, y: way.y, z }, a.radius)) || boxes.some(({ b, radius }) => bumps(b, x, ground.y, z, radius))) {
           way.open = false;
           continue;
         }
         way.y = ground.y;
         if (!this.onPavement(x, z)) continue;
         const goal = this.nav.nearestWalkable({ x, y: way.y, z }, 0.36);
-        // not a cut-off scrap of pavement: they must be able to walk on from there
-        if (goal && [0, 1, 2].some(() => this.nav.randomReachablePoint(goal, 12, 65, this.hitRandom))) return goal;
+        if (goal && this.leadsOn(goal)) return goal;
       }
     }
     return undefined;
   }
 
   private walkBack(w: Walker, dt: number, bodies: Vec3[], cars: TrafficBody[], world: RagdollWorld): void {
-    const goal = w.way!, left = distance(w.pos, goal);
-    const stride = Math.min(left, this.paceOf(w) * dt);
     w.speed = 0;
+    if (!w.way || w.blocked >= BLOCKED_SEC) {
+      // look for a way round whatever is standing there
+      w.way = this.wayBack(w.pos, world, [...cars.filter((c) => Math.hypot(c.vel.x, c.vel.z) < 0.5), ...bodies.map((pos) => ({ pos, radius: 0.7 }))]) ?? w.way;
+      w.blocked = 0;
+    }
+    if (!w.way) {
+      w.blocked += dt;
+      return;
+    }
+    const goal = w.way, left = distance(w.pos, goal);
+    const stride = Math.min(left, this.paceOf(w) * dt);
     if (left > 0.02) {
       const yaw = Math.atan2(goal.x - w.pos.x, goal.z - w.pos.z);
       const x = w.pos.x + Math.sin(yaw) * stride, z = w.pos.z + Math.cos(yaw) * stride;
       const q = { x, y: w.pos.y, z };
       w.yaw = yaw;
-      if (carComing(w.pos, q, cars) || bodies.some((b) => closer(w.pos, b, q, 0.6))) return;
+      if (carComing(w.pos, q, cars) || bodies.some((b) => closer(w.pos, b, q, 0.6))) {
+        w.blocked += dt;
+        return;
+      }
+      w.blocked = 0;
       w.pos = { x, y: world.groundAt(x, z, w.pos.y + 1).y, z };
       w.speed = stride / dt;
       return;
     }
     const spot = this.nav.nearestWalkable(w.pos, 0.36);
     w.pos = { ...w.pos, y: spot?.y ?? w.pos.y };
-    Object.assign(w, { state: 'idle', way: undefined, pause: 0.3, stalled: 0, waiting: 0, pending: 0, anchor: w.pos, trail: [w.pos] });
+    Object.assign(w, { state: 'idle', way: undefined, goneAt: w.fading ? w.goneAt : undefined, pause: 0.3, stalled: 0, waiting: 0, pending: 0, anchor: w.pos, trail: [w.pos] });
   }
 
   private paceOf(w: Walker): number {
