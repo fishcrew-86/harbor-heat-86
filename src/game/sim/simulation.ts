@@ -82,7 +82,7 @@ import {
   tryToggleEnterExitVehicle,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay } from './ballistics';
-import { computeBotVehicleInput } from './botAI';
+import { computeBotVehicleInput, steerToward } from './botAI';
 import {
   cashInCarriedItems,
   createItem,
@@ -268,6 +268,8 @@ export class GameSimulation {
   /** Structures by area, for the many ground lookups of falling people */
   private areas = new Map<string, CityConfig>();
   public traffic?: import('./traffic').TrafficFleet;
+  public patrolFleet?: import('./traffic').TrafficFleet;
+  private readonly initializedPatrols = new WeakSet<VehicleState>();
   public items: ItemEntity[] = [];
   public activeHeist: ActiveHeistProgress | null = null;
   /** Live ghost preview while the player is in Hideout Placement Mode (#220, ADR-022) */
@@ -1792,6 +1794,9 @@ export class GameSimulation {
 
     // 2. Step all vehicles
     const canFreeRecover = this.career.heat === 0;
+    const fleet = this.traffic ?? this.patrolFleet;
+    const solo = this.population && this.roomSync.isHost && !this.roomSync.peers.size;
+    const walkers = fleet && this.population ? this.population.people.map(p => p.pos) : [];
     for (const v of this.vehicles) {
       const callbacks = {
         onStuntLanding: (ev: { vehicleId: string; distanceMeters: number; airTime: number; surfaceId: string; clearedCanal: boolean }) => {
@@ -1820,12 +1825,16 @@ export class GameSimulation {
         },
       };
 
+      const driver = v.driverId && this.agents.find(a => a.id === v.driverId);
+      const patrol = solo && driver && driver.alive && driver.isBot && !driver.isFleetDriver &&
+        !v.disabled && !v.impounded ? fleet : undefined;
+      if (!patrol) fleet?.releasePatrol(v);
       if (v.driverId === local.id) {
         stepVehiclePhysics(v, input, this.city, activeColliders, dt, canFreeRecover, callbacks);
       } else if (v.driverId) {
-        const bot = this.agents.find((a) => a.id === v.driverId);
+        const bot = driver;
         if (bot && bot.isBot) {
-          const cmd = computeBotVehicleInput(
+          let cmd: ReturnType<typeof computeBotVehicleInput> | undefined = computeBotVehicleInput(
             bot,
             v,
             local,
@@ -1833,9 +1842,20 @@ export class GameSimulation {
             this.career.heat,
             this.career.blockedBridgeIds,
             this.elapsedSec,
-            this.career.activeRaid
+            this.career.activeRaid,
+            !!patrol
           );
-          stepVehiclePhysics(v, cmd, this.city, activeColliders, dt, false);
+          if (patrol && bot.botState === 'patrol') {
+            const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
+            const target = patrol.patrol(v, home, local.pos, this.vehicles, walkers,
+              !this.initializedPatrols.has(v));
+            this.initializedPatrols.add(v);
+            cmd = target && steerToward(v, target, 6);
+          } else if (patrol) {
+            this.initializedPatrols.add(v);
+            patrol.releasePatrol(v);
+          }
+          if (cmd) stepVehiclePhysics(v, cmd, this.city, activeColliders, dt, false);
         }
       } else {
         stepVehiclePhysics(
@@ -1962,17 +1982,33 @@ export class GameSimulation {
         pos: p.pos, radius: VEHICLE_ARCHETYPES[p.archetype].length / 2 + 0.35,
         vel: { x: Math.sin(p.yaw) * p.speed, y: 0, z: Math.cos(p.yaw) * p.speed },
       });
-      if (this.traffic) {
-        const walkers = this.population.people.map(p => p.pos);
+      if (fleet) {
         // anyone off their feet in the road is something to stop for
         const fallen = this.population.people.filter((p) => p.ragdoll || p.state === 'returning' || p.state === 'stumbling')
           .map((p) => ({ pos: p.pos, vel: { x: 0, y: 0, z: 0 }, radius: p.ragdoll ? 0.9 : 0.4 }));
-        this.traffic.step(dt, walkers.concat(bodies), cars.concat(fallen, bodies.map(pos => ({
+        fleet.step(dt, walkers.concat(bodies), cars.concat(fallen, bodies.map(pos => ({
           pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
         }))));
+        // Lane motion runs after normal physics. Publish final poses and
+        // exit-crossing reservations before pedestrians make their decisions.
+        for (const v of this.vehicles) {
+          const body = fleet.patrolBody(v);
+          if (!body) continue;
+          const driver = this.agents.find(a => a.id === v.driverId);
+          if (driver) {
+            driver.pos = { ...v.pos };
+            driver.vel = { ...v.vel };
+            driver.yaw = v.yaw;
+          }
+          const obstacle = cars.find(c => c.pos === v.pos);
+          if (obstacle) {
+            obstacle.reserved = body.reserved;
+            if (obstacle.vehicle) obstacle.vehicle.yaw = v.yaw;
+          }
+        }
         const driver = this.getLocalVehicle();
-        if (driver && !driver.impounded) this.traffic.resolveContact(driver);
-        cars.push(...this.traffic.cars);
+        if (driver && !driver.impounded) fleet.resolveContact(driver);
+        cars.push(...fleet.cars);
       }
       this.stepCivilians(local, observers, bodies, cars, footColliders, dt);
     }

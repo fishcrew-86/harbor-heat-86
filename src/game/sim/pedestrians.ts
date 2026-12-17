@@ -119,6 +119,9 @@ const closer = (p: Vec3, b: Vec3, q: Vec3, radius: number) => Math.abs(b.y - p.y
 
 /** ...or of a car, where it is or (when `ahead`) anywhere it will pass in the next second */
 const carComing = (p: Vec3, q: Vec3, cars: TrafficBody[], ahead = true) => cars.some((car) => {
+  // Reject points outside the one-second sweep before doing distance and projection work.
+  if (Math.abs(q.x-car.pos.x) > car.radius + (ahead ? Math.abs(car.vel.x) : 0) ||
+      Math.abs(q.z-car.pos.z) > car.radius + (ahead ? Math.abs(car.vel.z) : 0)) return false;
   if (closer(p, car.pos, q, car.radius)) return true;
   if (!ahead || Math.abs(car.pos.y - p.y) > 2) return false;
   const { x: vx, z: vz } = car.vel;

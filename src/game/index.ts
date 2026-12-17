@@ -1,6 +1,6 @@
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { createPopulation } from './sim/pedestrians';
-import { TrafficFleet } from './sim/traffic';
+import { TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
@@ -111,13 +111,16 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     .then((data) => {
       const crossings = pedestrianCrossings(sim.city);
       sim.population = createPopulation(data, crossings);
-      // Opt in while traffic has no physical collision response or peer replication.
-      const count = Number(params.get('traffic'));
-      if ([5, 15, 25].includes(count) && !disposed) {
-        sim.traffic = new TrafficFleet(data.lanes, crossings, count);
+      const count = trafficCount(params, 0);
+      if (count && !disposed) {
+        fleet = new TrafficFleet(data.lanes, crossings, count);
         traffic = new TrafficMeshes(count);
         scene.add(traffic.root);
+        syncTraffic();
       }
+      // Solo patrols still need junctions when civilian density is zero.
+      if (!wsUrl && !params.has('room') && !sim.traffic && !disposed)
+        sim.patrolFleet = new TrafficFleet(data.lanes, crossings, 0);
     })
     .catch((error) => console.error('Could not load pedestrian population', error));
 
@@ -135,6 +138,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const scene = new THREE.Scene();
   let traffic: TrafficMeshes | undefined;
+  let fleet: TrafficFleet | undefined;
+  // The base URL also supports local co-op through BroadcastChannel. Detach
+  // the solo fleet from physics, rendering and audio while another tab is here.
+  const syncTraffic = () => {
+    if (!traffic || !fleet) return;
+    sim.traffic = trafficCount(params, sim.roomSync.peers.size) ? fleet : undefined;
+    if (!sim.traffic) traffic.root.visible = false;
+  };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
@@ -453,10 +464,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const snap = sim.getSnapshot();
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
-    if (traffic && sim.traffic) {
-      traffic.root.visible = snap.isHost;
-      if (snap.isHost) traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career));
-    }
+    if (traffic && sim.traffic) traffic.root.visible = snap.isHost;
 
     // Sync vehicles
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
@@ -602,6 +610,11 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const wp = sim.career.pinnedWaypoint;
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
   };
+  // Cull against the final camera for this frame, including debug camera jumps.
+  const updateTrafficMeshes = () => {
+    if (traffic?.root.visible && sim.traffic)
+      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career), cameraRig.camera);
+  };
   const renderOnce = () => {
     poses.alpha = 1;
     renderer.info.reset();
@@ -611,6 +624,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     updateCameraFocus();
     for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle(), sim.vehicles[0], 1 / 60);
     cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle(), sim.vehicles[0], 1 / 60);
+    updateTrafficMeshes();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
@@ -744,6 +758,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const cpuStart = performance.now();
     renderer.info.reset();
     accumulator += frameDt;
+    syncTraffic();
     if (paused) accumulator = 0;
     let steps = 0;
     while (accumulator >= FIXED_DT) {
@@ -766,6 +781,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
+    updateTrafficMeshes();
     if (sim.traffic && sim.roomSync.isHost && !paused && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
       const camera = cameraRig.camera;
