@@ -104,7 +104,7 @@ import {
   getDistrictAt,
   isInOutskirts,
   type SolidBox,
-  querySupportSurface,
+  querySupportSurface, structuresNear,
 } from './math';
 import { buildDoorColliders, buildGarageDoors, buildSwingDoors, doorInReach, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { validateCitySpatialInvariants } from './spatialValidator';
@@ -263,6 +263,8 @@ export class GameSimulation {
   public vehicles: VehicleState[] = [];
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
+  /** Structures by area, for the many ground lookups of falling people */
+  private areas = new Map<string, CityConfig>();
   public traffic?: import('./traffic').TrafficFleet;
   public items: ItemEntity[] = [];
   public activeHeist: ActiveHeistProgress | null = null;
@@ -2154,7 +2156,7 @@ export class GameSimulation {
     const world: RagdollWorld = {
       // the 0.9 keeps a body beside a deck from popping up onto it; the pavement stands a little above the street
       groundAt: (x, z, y) => {
-        const { y: base, isWater } = querySupportSurface(this.city, x, z, y - 0.9);
+        const { y: base, isWater } = querySupportSurface(structuresNear(this.city, x, z, this.areas), x, z, y - 0.9);
         const pavement = pop.pavementAt(x, z, y);
         return pavement !== undefined && pavement > base && pavement <= y + 0.35 ? { y: pavement, isWater: false } : { y: base, isWater };
       },

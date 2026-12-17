@@ -82,6 +82,7 @@ src/
       northExchange.ts        # Harbor City's districts, terrain, islands and Big Scores, layered on the foundation
       cityConfig.ts           # Foundation layer of Harbor City (the original town): never loaded on its own
       vehicleConfig.ts        # Vehicle archetypes (Coupe, Sedan, Van, Box Truck, Police -> + Aircraft in M1)
+      civilianConfig.ts       # How much civilians can take, and how long they stay down (#335)
       itemConfig.ts           # Physical carryable/loadable items & crates, rival gang placeholders, tool shop, racks
       economyConfig.ts        # Sandbox title, rent table, real-estate tiers, freight/night-cab job templates
     sim/
@@ -90,6 +91,9 @@ src/
       agentPhysics.ts         # On-foot WASD + mouse-look + walkable hero interior detection
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
+      pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements
+      ragdoll.ts              # 15-joint limp body: ground, walls, cars and water (deterministic, no physics library)
+      civilianHits.ts         # Vehicles striking civilians
       pathfinding.ts          # A* road graph for AI vehicles
       spatialValidator.ts     # Automated geometry/clearance/ramp invariant checker
       runSpatialCheck.ts      # CLI runner for `npm run verify:spatial`

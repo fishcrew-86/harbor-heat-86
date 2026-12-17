@@ -134,14 +134,15 @@ interface Contact { joint: number; nx: number; ny: number; nz: number; vx: numbe
 /** Move two joints apart or together along the line between them until they are `want` apart */
 function hold(p: Vec3[], a: number, b: number, want: number): void {
   const dx = p[b].x - p[a].x, dy = p[b].y - p[a].y, dz = p[b].z - p[a].z;
-  const d = Math.hypot(dx, dy, dz) || 1e-6;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6; // much quicker than hypot, and this runs the most
   const k = (d - want) / d / (INV[a] + INV[b]);
   p[a].x += dx * k * INV[a]; p[a].y += dy * k * INV[a]; p[a].z += dz * k * INV[a];
   p[b].x -= dx * k * INV[b]; p[b].y -= dy * k * INV[b]; p[b].z -= dz * k * INV[b];
 }
 
 function keepApart(p: Vec3[], a: number, b: number, least: number): void {
-  if (Math.hypot(p[b].x - p[a].x, p[b].y - p[a].y, p[b].z - p[a].z) < least) hold(p, a, b, least);
+  const dx = p[b].x - p[a].x, dy = p[b].y - p[a].y, dz = p[b].z - p[a].z;
+  if (dx * dx + dy * dy + dz * dz < least * least) hold(p, a, b, least);
 }
 
 /** Keep a middle joint on one side (sign) of the line between its neighbours, seen along the chest's facing */
@@ -259,7 +260,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
       touched.set(kind + joint, { joint, nx, ny, nz, vx, vz });
 
     for (let pass = 0; pass < PASSES; pass++) {
-      PAIRS.forEach(([a, b], i) => hold(p, a, b, r.rest[i]));
+      for (let i = 0; i < PAIRS.length; i++) hold(p, PAIRS[i][0], PAIRS[i][1], r.rest[i]);
       limits(p, r.rest, neckGap);
       for (let i = 0; i < p.length; i++) {
         const q = p[i], o = old[i], rad = RADIUS[i];
