@@ -1,0 +1,9 @@
+{"sounds": [
+  {"name": "rifle", "sound": "gunshot/rifle", "n": 6},
+  {"name": "near", "sound": "explosion/near", "n": 4},
+  {"name": "cap", "sound": "cap_gun/shot", "n": 3},
+  {"name": "reload", "sound": "gun/reload", "n": 8},
+  {"name": "latch", "sound": "lock/latch", "n": 4},
+  {"name": "chain", "sound": "chain/rattle", "n": 4},
+  {"name": "ratchet", "sound": "ratchet/wrench", "n": 3}
+]}
