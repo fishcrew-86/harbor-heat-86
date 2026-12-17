@@ -13,6 +13,7 @@
  *   node scripts/pr-media.mjs gist --dir <dir> [--gist <id>] [--tag <prefix>] [--no-webp]
  *     - Optionally converts static PNGs to compact WebP via ffmpeg, pushes to a GitHub Gist,
  *       resolves the full 40-char commit SHA, verifies HTTP 200, and prints ready-to-paste Markdown.
+ *     - Turns every video into an animated WebP, which plays inside the PR on phones too, plus an MP4 to download.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -157,14 +158,29 @@ function blindCmd(flags) {
   if (unmatched.length) console.error(`\n⚠ Not in the review, no matching before/after file:\n${unmatched.map((f) => `  ${f}`).join('\n')}`);
 }
 
+const VIDEO = /\.(webm|mp4|mov)$/i;
+const MAX_INLINE_BYTES = 5 * 1024 * 1024; // keeps clips quick to load on a phone
+
+/** GitHub serves video files from a gist as downloads, so browsers never play them there. Images play in the PR itself. */
+function convertVideo(ffmpeg, src, animated, mp4) {
+  const even = 'scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p';
+  execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', src, '-vf', even, '-c:v', 'libx264', '-crf', '23', '-movflags', '+faststart', mp4]);
+  for (const [fps, width] of [[15, 720], [10, 640], [8, 480]]) {
+    execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', src, '-vf', `fps=${fps},scale='min(${width},iw)':-2`, '-c:v', 'libwebp_anim', '-quality', '60', '-loop', '0', '-an', animated]);
+    if (fs.statSync(animated).size <= MAX_INLINE_BYTES) return;
+  }
+  console.error(`⚠ ${path.basename(src)} is over 5 MB even at the smallest size. Trim it, so it loads on a phone.`);
+}
+
 async function gistCmd(flags) {
   const dir = path.resolve(flags.dir ?? fail('--dir <dir> is required'));
   const gistId = flags.gist ?? 'a52ad97c31862e2c3dcddc3b8f5d6a0f';
   const tag = flags.tag ? `${flags.tag.replace(/[^a-z0-9._-]+/gi, '_')}_` : '';
-  const ffmpeg = flags['no-webp'] ? null : findFfmpeg();
+  const ffmpeg = findFfmpeg();
 
-  const files = fs.readdirSync(dir).filter((f) => /\.(png|webp|jpg|jpeg|gif|webm|mp4)$/i.test(f)).sort();
+  const files = fs.readdirSync(dir).filter((f) => /\.(png|webp|jpg|jpeg|gif)$/i.test(f) || VIDEO.test(f)).sort();
   if (!files.length) fail(`No media files found in ${dir}`);
+  if (!ffmpeg && files.some((f) => VIDEO.test(f))) fail('Videos need ffmpeg: GitHub only plays them inside a PR as animated images.');
 
   const cloneDir = path.join(os.tmpdir(), `hh-gist-${gistId}`);
   if (!fs.existsSync(cloneDir)) {
@@ -177,7 +193,11 @@ async function gistCmd(flags) {
   for (const f of files) {
     const src = path.join(dir, f);
     const ext = path.extname(f).toLowerCase();
-    if (ext === '.png' && ffmpeg) {
+    if (VIDEO.test(f)) {
+      const name = `${tag}${path.basename(f, ext)}`;
+      convertVideo(ffmpeg, src, path.join(cloneDir, `${name}-anim.webp`), path.join(cloneDir, `${name}.mp4`));
+      uploaded.push({ source: f, name: `${name}-anim.webp` }, { source: f, name: `${name}.mp4`, download: true });
+    } else if (ext === '.png' && ffmpeg && !flags['no-webp']) {
       const outName = `${tag}${path.basename(f, ext)}.webp`;
       const dest = path.join(cloneDir, outName);
       execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', src, '-c:v', 'libwebp', '-quality', '90', dest]);
@@ -210,7 +230,7 @@ async function gistCmd(flags) {
 
   console.log('\nVerified Gist URLs (40-char SHA, HTTP 200):');
   for (const u of urls) console.log(`- ${u.source} -> ${u.url}`);
-  console.log('\nMarkdown snippet:\n' + urls.map((u) => `![${u.source}](${u.url})`).join('\n'));
+  console.log('\nMarkdown snippet:\n' + urls.map((u) => (u.download ? `[Download ${u.source.replace(VIDEO, '.mp4')}](${u.url})` : `![${u.source}](${u.url})`)).join('\n'));
 }
 
 const [cmd, ...rest] = process.argv.slice(2);

@@ -21,7 +21,7 @@
 - [ ] No secrets or local machine paths (`C:\Users\...`) committed
 
 ## Screenshots & Audio Previews
-<!-- Attach/link in-game screenshots (before/after for visual edits, key angles for new additions) and playable audio files (e.g. .wav from `npm run look -- sound ...`, before/after for sound edits) so approvers can see and listen directly. Write "N/A: logic only" if neither applies. Never commit capture files or paste local paths. -->
+<!-- Attach/link in-game screenshots (before/after for visual edits, key angles for new additions) and playable audio files (e.g. .wav from `npm run look -- sound ...`, before/after for sound edits) so approvers can see and listen directly. Upload videos with `node scripts/pr-media.mjs gist --dir <dir>` so they play on phones. Write "N/A: logic only" if neither applies. Never commit capture files or paste local paths. -->
 
 ## Blind Review
 <!-- | Question | Picked ours? | Confidence | Rounds | — or "N/A: logic only, covered by scenario <name>" -->
