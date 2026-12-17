@@ -13,7 +13,7 @@ const STOCKED: Record<LongGunKind, { butt: number; support: [number, number]; tu
   machine_gun: { butt: -0.435, support: [-0.02, 0.3], turn: -0.75 },
 };
 /** Lowered: the gun slants down across the body, muzzle to the left */
-const LOW = { x: -0.13, y: 1.1, z: 0.27, tip: 0.62, across: 0.75, turn: -0.15 };
+const LOW = { x: -0.16, y: 1.12, z: 0.27, tip: 0.5, across: 1.12, turn: -0.1 };
 
 const RIGHT_ELBOW = new THREE.Vector3(-1, -0.8, -0.2);
 const LEFT_ELBOW = new THREE.Vector3(0.1, -1, 0);

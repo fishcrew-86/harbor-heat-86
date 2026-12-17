@@ -786,7 +786,7 @@ export class GameHUD {
         const active = idx === snap.localAgent.activeSlot;
         let sub = 'EMPTY';
         if (it) {
-          if (isGun(it.kind)) sub = `${GUNS[it.kind].shortLabel} · ${snap.localAgent.reload?.gunId === it.id ? 'reloading' : gunAmmoText(it)}${it.suppressor === 'fitted' ? ' · silent' : ''}`;
+          if (isGun(it.kind)) sub = `${snap.localAgent.reload?.gunId === it.id ? 'Reloading' : gunAmmoText(it)} · ${it.suppressor === 'fitted' ? 'Silent ' : ''}${GUNS[it.kind].shortLabel}`; // ammo first: the slot cuts off long names
           else sub = it.label;
         }
         return `<div class="sr-slot ${active ? 'sr-slot-active' : ''} ${it ? '' : 'sr-slot-empty'}"><span class="sr-slot-num">${idx + 1}</span><span class="sr-slot-label">${esc(sub)}</span></div>`;
