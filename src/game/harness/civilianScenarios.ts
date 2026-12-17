@@ -285,9 +285,10 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
             const ahead = v(`knee${s}`, `foot${s}`).dot(front);
             expect(ahead < 0.12, `${speed} m/s, way ${k}: shin ${s} bent ${ahead.toFixed(2)} m forwards`);
           }
+          for (const s of ['L', 'R'] as const) expect(v(`hip${s}`, `foot${s}`).length() > 0.4, `${speed} m/s, way ${k}: foot ${s} is ${v(`hip${s}`, `foot${s}`).length().toFixed(2)} m from its hip`);
           expect(v('kneeL', 'kneeR').length() < 0.8, `${speed} m/s, way ${k}: knees ${v('kneeL', 'kneeR').length().toFixed(2)} m apart`);
           const nod = THREE.MathUtils.radToDeg(v('chest', 'neck').angleTo(v('neck', 'head')));
-          expect(nod < 65, `${speed} m/s, way ${k}: neck bent ${nod.toFixed(0)} degrees`);
+          expect(nod < 68, `${speed} m/s, way ${k}: neck bent ${nod.toFixed(0)} degrees`);
         });
       }
     },

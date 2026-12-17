@@ -233,8 +233,8 @@ function limits(p: Vec3[], old: Vec3[], rest: readonly number[], neckGap: number
   // arms are links 1-4, legs 5-8
   keepApart(p, J.shoulderL, J.handL, (rest[1] + rest[2]) * 0.35);
   keepApart(p, J.shoulderR, J.handR, (rest[3] + rest[4]) * 0.35);
-  keepApart(p, J.hipL, J.footL, (rest[5] + rest[6]) * 0.35);
-  keepApart(p, J.hipR, J.footR, (rest[7] + rest[8]) * 0.35);
+  keepApart(p, J.hipL, J.footL, (rest[5] + rest[6]) * 0.53);
+  keepApart(p, J.hipR, J.footR, (rest[7] + rest[8]) * 0.53);
   keepApart(p, J.head, J.chest, neckGap);
 }
 
