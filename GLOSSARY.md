@@ -38,6 +38,14 @@ _Avoid_: Loan, debt balance
 How hard the police are hunting a player right now, from 0 to 5.
 _Avoid_: Wanted level, stars
 
+**Suspicion**:
+A witness's growing sense that something is wrong. Once full, they report it.
+_Avoid_: Alert, detection
+
+**Search Zone**:
+An area the police are searching after a report. It belongs to a place, unlike **Heat**, which belongs to a player.
+_Avoid_: Area heat, wanted zone
+
 **Exposure**:
 How much the police can tie crimes to a player personally. Unlike **Heat**, it lasts and fades slowly.
 _Avoid_: Notoriety, reputation, suspicion
@@ -62,7 +70,7 @@ A police raid on one of a player's **Fronts**.
 _Avoid_: Raid (on its own)
 
 **Mask**:
-A face covering that keeps crimes from adding to **Exposure**, at the cost of drawing attention while worn.
+A face covering that keeps crimes from adding to **Exposure**, at the cost of raising **Suspicion** while worn.
 
 ## Places & Hideout
 
