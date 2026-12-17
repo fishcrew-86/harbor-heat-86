@@ -202,7 +202,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
-      onBuySidearm: () => sim.hideoutBuySidearm(),
+      onBuyGun: (kind) => sim.hideoutBuyGun(kind),
+      onBuySuppressor: (kind) => sim.hideoutBuySuppressor(kind),
       onBuyPrinter: (kind) => sim.hideoutBuyPrinter(kind),
       onBuyFront: (frontId) => sim.hideoutBuyFront(frontId),
       onUpgradeEstate: () => sim.hideoutUpgradeRealEstate(),
@@ -245,6 +246,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   let fireRequested = false;
   /** Right mouse held: aim on foot (only while the mouse is captured; otherwise right-drag looks around) */
   let aimHeld = false;
+  /** The left button has been down since it fired: automatic guns keep going */
+  let fireHeld = false;
   const pointerLocked = () => document.pointerLockElement === renderer.domElement;
   /** Keys typed into a form field belong to the field, not the game. */
   const typingInto = (t: EventTarget | null) =>
@@ -342,7 +345,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Alt-tab or a browser popup: drop held keys so nothing stays pressed (a stuck W drives off on its own).
   const onBlur = () => {
     keys.clear();
-    aimHeld = false;
+    aimHeld = fireHeld = false;
   };
   const onMouseMove = (e: MouseEvent) => {
     if (pointerLocked() || (e.buttons & 2) !== 0) {
@@ -356,18 +359,19 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       // One click captures the mouse, on foot or driving, and it stays captured in and out of cars until Esc (#138).
       // Once captured, left-click fires on foot.
       if (!pointerLocked()) renderer.domElement.requestPointerLock?.();
-      else if (!sim.getLocalVehicle()) fireRequested = true;
+      else if (!sim.getLocalVehicle()) fireRequested = fireHeld = true;
     } else if (e.button === 2 && pointerLocked()) {
       aimHeld = true;
     }
   };
   const onMouseUp = (e: MouseEvent) => {
     if (e.button === 2) aimHeld = false;
+    if (e.button === 0) fireHeld = false;
   };
   // Right mouse is aim: never pop the browser's context menu over the game.
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLockChange = () => {
-    if (!pointerLocked()) aimHeld = false;
+    if (!pointerLocked()) aimHeld = fireHeld = false;
     updateCaptureHint();
   };
 
@@ -434,7 +438,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.jump = onFoot && edgePress.has('Space');
       inp.aim = onFoot && aimHeld;
       inp.fireSidearm = onFoot && fireRequested;
-      if (inp.fireSidearm) {
+      inp.fireHeld = onFoot && fireHeld;
+      inp.toggleSuppressor = onFoot && edgePress.has('KeyQ');
+      if (inp.fireSidearm || inp.fireHeld) {
         // Shots go where the crosshair (screen centre) points: send the camera ray.
         const cam = cameraRig.camera;
         const dir = cam.getWorldDirection(new THREE.Vector3());
@@ -531,7 +537,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
       syncItemRig(rig, item, snap.items);
     }
-    gunFx.placeHeldPistols(snap, itemRigs, agentRigs);
+    gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
     // Cargo, carried loads and effects are placed from the same interpolated poses the rigs are drawn with,
     // so a carried pallet stays in the player's hands instead of trailing the body by a sim step.

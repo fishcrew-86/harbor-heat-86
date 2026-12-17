@@ -1,0 +1,227 @@
+import { GUN_ITEM_KINDS, gunAmmoText, GUNS, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
+import type { AgentState, GunItemKind, ItemEntity } from '../data/types';
+import { GameSimulation } from '../sim/simulation';
+import { AgentHarness } from './agentHarness';
+
+/** The six guns (#354): buying, fire modes, ammo, suppressors, saving and busts. Run with the rest in scenarios.ts. */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+/** On foot in the open with plenty of cash and empty hands */
+function standReady(h: AgentHarness): AgentState {
+  if (h.sim.getLocalVehicle()) h.press('enter_exit');
+  h.wait(0.3);
+  const me = h.sim.getLocalAgent();
+  for (const it of h.sim.items) if (it.holderId === me.id) it.consumed = true;
+  me.slots = [null, null, null];
+  me.activeSlot = 0;
+  h.sim.career.dirtyCash = 100_000;
+  return me;
+}
+
+function buy(h: AgentHarness, kind: GunItemKind): ItemEntity {
+  h.menu(`buy_gun:${kind}`);
+  const me = h.sim.getLocalAgent();
+  const gun = h.sim.items.find((i) => i.kind === kind && !i.consumed && i.holderId === me.id);
+  expect(gun, `should be carrying the ${kind}`);
+  me.activeSlot = me.slots.indexOf(gun.id);
+  return gun;
+}
+
+/** Stands a bystander this far ahead and keeps the shooter level */
+function target(h: AgentHarness, metres: number): AgentState {
+  const me = h.sim.getLocalAgent();
+  const bot = h.sim.agents.find((a) => a.isBot && !a.isPolice)!;
+  const car = h.sim.vehicles.find((v) => v.driverId === bot.id);
+  if (car) car.driverId = null;
+  bot.vehicleId = null;
+  bot.alive = true;
+  bot.health = 100;
+  me.pitch = 0;
+  bot.pos = { x: me.pos.x + Math.sin(me.yaw) * metres, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * metres };
+  return bot;
+}
+
+export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'guns: each of the six can be bought, carried three at a time and refilled',
+    run: (h) => {
+      const me = standReady(h);
+      for (const kind of GUN_ITEM_KINDS) {
+        me.slots = [null, null, null];
+        const cash = h.sim.career.dirtyCash;
+        const gun = buy(h, kind);
+        expect(cash - h.sim.career.dirtyCash === GUNS[kind].cost, `${kind} should cost $${GUNS[kind].cost}`);
+        expect(gun.ammo === GUNS[kind].magazine && gun.spareAmmo === spareRounds(kind), `${kind} should come loaded with spares`);
+        gun.spareAmmo = 0;
+        h.menu(`buy_gun:${kind}`);
+        expect(cash - h.sim.career.dirtyCash === GUNS[kind].cost + GUNS[kind].ammoCost && gun.spareAmmo === spareRounds(kind), `buying the ${kind} again should refill its ammo`);
+        gun.consumed = true;
+      }
+      me.slots = [null, null, null];
+      h.sim.career.dirtyCash = 100_000;
+      for (const kind of ['smg', 'shotgun', 'bolt_rifle'] as const) buy(h, kind);
+      expect(me.slots.every(Boolean), 'three guns should fill three hands');
+      h.sim.career.dirtyCash = 10;
+      h.menu('buy_gun:machine_gun');
+      expect(h.sim.career.dirtyCash === 10 && !h.sim.items.some((i) => i.kind === 'machine_gun' && !i.consumed), 'no cash, no gun');
+    },
+  },
+  {
+    name: 'guns: automatics fire while the trigger is held; the others fire once a click at their own pace',
+    run: (h) => {
+      standReady(h);
+      for (const kind of GUN_ITEM_KINDS) {
+        h.sim.getLocalAgent().slots = [null, null, null];
+        h.sim.career.dirtyCash = 100_000;
+        const gun = buy(h, kind);
+        const { fire, interval, magazine } = GUNS[kind];
+        h.wait(0.5);
+        h.hold({ fire: true }, 1);
+        const held = magazine - gun.ammo!;
+        if (fire === 'auto') expect(held >= 8 && held <= Math.ceil(1 / interval) + 1, `${kind} fired ${held} rounds in a second`);
+        else expect(held === 0, `${kind} should need a click per shot`);
+        h.wait(0.5);
+        const rest = gun.ammo!;
+        h.wait(0.5);
+        expect(gun.ammo === rest, `${kind} should stop with the trigger`);
+
+        h.wait(interval);
+        h.press('fire');
+        expect(gun.ammo === rest - 1, `${kind}: one click, one round`);
+        if (interval > 0.6) {
+          h.press('fire');
+          expect(gun.ammo === rest - 1, `${kind} should still be working its action`);
+          h.wait(interval);
+          h.press('fire');
+          expect(gun.ammo === rest - 2, `${kind} should be ready again after ${interval}s`);
+        }
+      }
+    },
+  },
+  {
+    name: 'guns: a shotgun blast is deadly close up and thins out with distance',
+    run: (h) => {
+      standReady(h);
+      buy(h, 'shotgun');
+      const near = target(h, 3);
+      h.press('fire');
+      const shot = h.sim.shotEvents.at(-1)!;
+      expect(shot.pellets?.length === GUNS.shotgun.pellets - 1 && shot.hit === 'agent', 'one shot should carry every pellet');
+      expect(!near.alive, `a blast at 3 m should kill (${near.health} HP left)`);
+      h.wait(1);
+      const far = target(h, 18);
+      h.press('fire');
+      expect(far.alive && far.health < 100, `at 18 m only some pellets should land (${far.health} HP left)`);
+    },
+  },
+  {
+    name: 'guns: [R] reloads from spare magazines, takes time, and stops when the gun is put away',
+    run: (h) => {
+      const me = standReady(h);
+      const gun = buy(h, 'smg');
+      const { magazine, reloadSec } = GUNS.smg;
+      const ammo = () => gunAmmoText(gun);
+      gun.ammo = 10;
+      gun.spareAmmo = 25;
+      h.press('recover');
+      h.press('fire');
+      expect(ammo() === '10/25' && me.reload, 'should be busy reloading, not firing');
+      h.wait(reloadSec);
+      expect(ammo() === `${magazine}/5` && !me.reload, `reload should move 20 rounds (${ammo()})`);
+
+      gun.ammo = 0;
+      h.press('recover');
+      h.press('slot_2');
+      h.wait(reloadSec);
+      h.press('slot_1');
+      expect(ammo() === '0/5', 'switching away should stop the reload');
+      h.press('recover');
+      h.wait(reloadSec);
+      expect(ammo() === '5/0', 'the last spare rounds should still load');
+      h.press('recover');
+      expect(!me.reload, 'nothing left to reload with');
+    },
+  },
+  {
+    name: 'guns: suppressed shots are silent and a little weaker; loud ones raise Heat',
+    run: (h) => {
+      const me = standReady(h);
+      // out of the Outskirts, where nobody reports gunfire
+      h.cheatTeleport(0, -60, 0);
+      const career = h.sim.career;
+      const heat = () => career.heat;
+      const rifle = buy(h, 'assault_rifle');
+      const cash = career.dirtyCash;
+      h.menu('buy_suppressor:assault_rifle');
+      expect(!rifle.suppressor && career.dirtyCash === cash, 'the assault rifle takes no suppressor');
+
+      const pistol = buy(h, 'sidearm');
+      h.menu('buy_suppressor:sidearm');
+      expect(pistol.suppressor === 'fitted' && cash - career.dirtyCash === GUNS.sidearm.cost + GUNS.sidearm.suppressorCost!, 'the suppressor should be bought and fitted');
+      career.heat = 0;
+      const exposure = career.exposure;
+      let bot = target(h, 4);
+      h.wait(0.5);
+      bot = target(h, 4);
+      h.press('fire');
+      expect(h.sim.shotEvents.at(-1)!.suppressed && heat() === 0 && career.exposure === exposure, `a suppressed shot should be silent (heat ${career.heat})`);
+      expect(Math.abs(100 - bot.health - GUNS.sidearm.damage * SUPPRESSED_DAMAGE) < 0.01, `suppressed damage was ${100 - bot.health}`);
+
+      h.press('suppressor');
+      expect((pistol.suppressor as string) === 'off', '[Q] should take it off');
+      h.wait(0.5);
+      h.press('fire');
+      expect(heat() === 2, `a loud shot should raise Heat (${career.heat})`);
+      h.press('suppressor');
+      expect(pistol.suppressor === 'fitted', '[Q] should put it back on');
+
+      // a burst is one report, not one per bullet
+      career.heat = 0;
+      me.activeSlot = me.slots.indexOf(rifle.id);
+      h.wait(1.1);
+      h.hold({ fire: true }, 0.5);
+      expect(heat() === 2, `half a second of automatic fire is one report (heat ${career.heat})`);
+    },
+  },
+  {
+    name: 'guns: what you carry is saved with its ammo and suppressor, and a bust takes it for good',
+    run: () => {
+      const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+      const mem = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v), removeItem: (k: string) => mem.delete(k) },
+      });
+      const gunsIn = (sim: GameSimulation) => sim.items.filter((i) => i.kind in GUNS && !i.consumed);
+      try {
+        const h = new AgentHarness();
+        expect(gunsIn(h.sim).map((g) => g.kind).join() === 'sidearm', 'a new career starts with the 9mm');
+        standReady(h);
+        const smg = buy(h, 'smg');
+        h.menu('buy_suppressor:smg');
+        buy(h, 'machine_gun');
+        h.sim.getLocalAgent().activeSlot = h.sim.getLocalAgent().slots.indexOf(smg.id);
+        h.hold({ fire: true }, 0.5);
+        h.press('suppressor');
+        h.wait(2.5);
+
+        h.sim.resetWorld();
+        const back = gunsIn(h.sim);
+        expect(back.map((g) => g.kind).join() === 'smg,machine_gun', `should come back with both guns, got ${back.map((g) => g.kind).join()}`);
+        expect(back[0].ammo === smg.ammo && smg.ammo! < GUNS.smg.magazine && back[0].spareAmmo === smg.spareAmmo && back[0].suppressor === 'off', 'the SMG should come back as it was');
+        expect(back.every((g) => h.sim.getLocalAgent().slots.includes(g.id)), 'in your hands');
+
+        (h.sim as unknown as { triggerBusted: (a: AgentState) => void }).triggerBusted(h.sim.getLocalAgent());
+        h.wait(0.1);
+        h.sim.resetWorld();
+        expect(gunsIn(h.sim).length === 0, 'a bust should take every gun, and a reload should not bring one back');
+      } finally {
+        if (real) Object.defineProperty(globalThis, 'localStorage', real);
+        else delete (globalThis as { localStorage?: Storage }).localStorage;
+      }
+    },
+  },
+];

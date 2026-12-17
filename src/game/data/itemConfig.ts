@@ -1,4 +1,5 @@
-import type { GangId, ItemCategory, ItemKind, PrinterKind, UtilityToolId } from './types';
+import { GUNS } from './gunConfig';
+import type { GangId, GunItemKind, ItemCategory, ItemKind, PrinterKind, UtilityToolId } from './types';
 
 export interface ItemTemplate {
   kind: ItemKind;
@@ -87,6 +88,18 @@ const printerTemplate = (kind: PrinterKind): ItemTemplate => ({
   shortLabel: PRINTER_CATALOG[kind].label,
 });
 
+const gunTemplate = (kind: GunItemKind): ItemTemplate => ({
+  kind,
+  category: 'compact',
+  label: GUNS[kind].label,
+  value: GUNS[kind].cost,
+  colorHex: 0x334155,
+  ammo: GUNS[kind].magazine,
+  illicit: true,
+  bustFine: GUNS[kind].bustFine,
+  shortLabel: GUNS[kind].shortLabel,
+});
+
 export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   printer_small: printerTemplate('printer_small'),
   printer_medium: printerTemplate('printer_medium'),
@@ -136,17 +149,12 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     colorHex: 0x1e293b,
     shortLabel: 'E-Waste Bag',
   },
-  sidearm: {
-    kind: 'sidearm',
-    category: 'compact',
-    label: '9mm Street Sidearm',
-    value: 2200,
-    colorHex: 0x334155,
-    ammo: 12,
-    illicit: true,
-    bustFine: 750,
-    shortLabel: 'Pistol',
-  },
+  sidearm: gunTemplate('sidearm'),
+  smg: gunTemplate('smg'),
+  bolt_rifle: gunTemplate('bolt_rifle'),
+  shotgun: gunTemplate('shotgun'),
+  assault_rifle: gunTemplate('assault_rifle'),
+  machine_gun: gunTemplate('machine_gun'),
   smuggle_crate: {
     kind: 'smuggle_crate',
     category: 'bulk',

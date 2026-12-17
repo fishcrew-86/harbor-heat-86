@@ -11,6 +11,7 @@ import {
   isPointInsideHideoutPlacementBounds,
 } from '../data/hideoutCatalog';
 import { streetLayout } from '../data/streetLayout';
+import { gunAmmoText, GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
 import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, PRINTER_SIZE, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
@@ -20,6 +21,7 @@ import type {
   CareerEconomyState,
   CityConfig,
   GangId,
+  GunItemKind,
   ItemEntity,
   ItemKind,
   PlacementPreviewState,
@@ -27,6 +29,7 @@ import type {
   PlayerInput,
   PrinterKind,
   PrinterStatus,
+  Vec3,
   SpatialValidationReport,
   UtilityToolId,
   VehicleArchetypeId,
@@ -81,7 +84,7 @@ import {
   pushAgentOutOfVehicles,
   tryToggleEnterExitVehicle,
 } from './agentPhysics';
-import { buildShotFloorBoxes, castRay } from './ballistics';
+import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { computeBotVehicleInput, steerToward } from './botAI';
 import {
   cashInCarriedItems,
@@ -156,10 +159,7 @@ const PRINTER_HOLD_SEC = 0.6;
 /** How close you stand to use a printer, measured to its middle */
 const PRINTER_REACH: Record<PrinterKind, number> = { printer_small: 2.5, printer_medium: 2.7, printer_huge: 3.3 };
 const PRINTER_SAVE_SEC = 5;
-/** 9mm sidearm: seconds between shots, damage per hit (bots have 100 HP), max range in metres */
-const SIDEARM_COOLDOWN_SEC = 0.3;
-const SIDEARM_DAMAGE = 38;
-const SIDEARM_RANGE = 90;
+const GUN_SAVE_SEC = 2;
 const CHOP_SHOP_COOLDOWN_SEC = 90;
 /** A Hideout Raid (#45) searches the ground and parked cars this close to your hideout */
 const HIDEOUT_RAID_RADIUS = 24;
@@ -280,6 +280,9 @@ export class GameSimulation {
   /** Recent pistol shots (newest last, capped) for the renderer: tracer, muzzle flash, impact, sound */
   public shotEvents: ShotEvent[] = [];
   private shotSeq = 0;
+  private burstReportedSec = -Infinity;
+  /** Seconds until fired rounds are saved; null when nothing is waiting */
+  private gunSaveSec: number | null = null;
   /** A click that lands during the pistol's cooldown still fires once the cooldown ends (seconds left) */
   private fireBufferSec = 0;
   private fireBufferInput: { origin: PlayerInput['aimOrigin']; dir: PlayerInput['aimDir'] } | null = null;
@@ -458,43 +461,91 @@ export class GameSimulation {
     this.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
   }
 
-  public hideoutBuySidearm(): void {
+  /** Buys a gun, or fills up the ammo of the one you already carry */
+  public hideoutBuyGun(kind: GunItemKind): void {
     const local = this.getLocalAgent();
-    // If player already holds a pistol, refill ammo for $350 instead of forcing a brand-new pistol!
-    const existingGun = local.slots
-      .map((sid) => (sid ? this.items.find((i) => i.id === sid) : null))
-      .find((it) => it && it.kind === 'sidearm');
-    if (existingGun) {
-      const magazine = ITEM_TEMPLATES.sidearm.ammo ?? 12;
-      if ((existingGun.ammo ?? 0) >= magazine) {
-        this.sandbox.pushEvent(`9mm magazine is already full (${magazine}/${magazine}).`, 'info');
+    const spec = GUNS[kind];
+    const carried = this.carriedGun(local, kind);
+    if (carried) {
+      if ((carried.ammo ?? 0) >= spec.magazine && (carried.spareAmmo ?? 0) >= spareRounds(kind)) {
+        this.sandbox.pushEvent(`${spec.shortLabel} ammo is already full (${gunAmmoText(carried)}).`, 'info');
         return;
       }
-      const refillCost = 350;
-      if (this.career.dirtyCash >= refillCost) this.career.dirtyCash -= refillCost;
-      else if (!payClean(this.career, refillCost)) {
-        this.sandbox.pushEvent(`Need $${refillCost} Cash to refill 9mm magazine.`, 'info');
+      if (this.career.dirtyCash >= spec.ammoCost) this.career.dirtyCash -= spec.ammoCost;
+      else if (!payClean(this.career, spec.ammoCost)) {
+        this.sandbox.pushEvent(`Need $${spec.ammoCost.toLocaleString()} Cash for ${spec.shortLabel} ammo.`, 'info');
         return;
       }
-      existingGun.ammo = magazine;
-      saveCareerToStorage(this.career);
-      this.sandbox.pushEvent(`Refilled 9mm Pistol magazine (${magazine}/${magazine} rounds).`, 'success');
+      carried.ammo = spec.magazine;
+      carried.spareAmmo = spareRounds(kind);
+      this.saveGuns();
+      this.sandbox.pushEvent(`Filled up ${spec.shortLabel} ammo (${gunAmmoText(carried)}).`, 'success');
       return;
     }
 
-    const cost = 2200;
-    if (this.career.dirtyCash < cost) {
-      this.sandbox.pushEvent(`Need $${cost.toLocaleString()} Dirty Cash for a 9mm Pistol.`, 'info');
+    if (this.career.dirtyCash < spec.cost) {
+      this.sandbox.pushEvent(`Need $${spec.cost.toLocaleString()} Dirty Cash for a ${spec.label}.`, 'info');
       return;
     }
-    const gun = createItem('sidearm', local.pos);
+    const gun = createItem(kind, local.pos);
     this.items.push(gun);
     if (!giveItemToAgent(local, gun)) {
       gun.pos = { x: local.pos.x + 1, y: local.pos.y + 0.5, z: local.pos.z };
     }
-    this.career.dirtyCash -= cost;
+    this.career.dirtyCash -= spec.cost;
+    this.saveGuns();
+    this.sandbox.pushEvent(`Purchased ${spec.label} (${gunAmmoText(gun)}). Firing in public spikes Heat!`, 'gold');
+  }
+
+  /** One suppressor per gun you carry; it comes fitted */
+  public hideoutBuySuppressor(kind: GunItemKind): void {
+    const { suppressorCost, shortLabel } = GUNS[kind];
+    const gun = this.carriedGun(this.getLocalAgent(), kind);
+    if (!suppressorCost || !gun || gun.suppressor) {
+      this.sandbox.pushEvent(
+        !suppressorCost ? `The ${shortLabel} takes no suppressor.` : gun ? `Your ${shortLabel} already has a suppressor: [Q] fits or removes it.` : `Carry the ${shortLabel} to buy its suppressor.`,
+        'info',
+      );
+      return;
+    }
+    if (this.career.dirtyCash < suppressorCost) {
+      this.sandbox.pushEvent(`Need $${suppressorCost.toLocaleString()} Dirty Cash for a ${shortLabel} suppressor.`, 'info');
+      return;
+    }
+    this.career.dirtyCash -= suppressorCost;
+    gun.suppressor = 'fitted';
+    this.saveGuns();
+    this.sandbox.pushEvent(`${shortLabel} suppressor fitted: silent shots, a little less damage. [Q] fits or removes it.`, 'gold');
+  }
+
+  private carriedGun(local: AgentState, kind: GunItemKind): ItemEntity | undefined {
+    return this.items.find((i) => i.kind === kind && !i.consumed && local.slots.includes(i.id));
+  }
+
+  /** Keeps the save's list of your guns. Returns 'guns' when one came or went, 'ammo' when only their state changed. */
+  private syncGuns(): 'guns' | 'ammo' | null {
+    const before = this.career.guns;
+    const now = this.items.flatMap(({ kind, ammo = 0, spareAmmo = 0, suppressor, consumed, holderId }) =>
+      isGun(kind) && !consumed && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, ammo, spareAmmo, suppressor }] : []);
+    this.career.guns = now;
+    if (before?.length !== now.length) return 'guns';
+    return now.some((g, i) => g.kind !== before[i].kind || g.ammo !== before[i].ammo || g.spareAmmo !== before[i].spareAmmo || g.suppressor !== before[i].suppressor) ? 'ammo' : null;
+  }
+
+  private saveGuns(): void {
+    this.syncGuns();
+    this.gunSaveSec = null;
     saveCareerToStorage(this.career);
-    this.sandbox.pushEvent('Purchased 9mm Pistol (12 rounds). Firing in public spikes Heat!', 'gold');
+  }
+
+  /** Gun changes are saved at once, shots at most every couple of seconds */
+  private stepGunSave(dt: number): void {
+    const change = this.syncGuns();
+    if (change === 'guns') this.saveGuns();
+    else if (change) this.gunSaveSec ??= GUN_SAVE_SEC;
+    if (this.gunSaveSec === null) return;
+    this.gunSaveSec -= dt;
+    if (this.gunSaveSec <= 0) this.saveGuns();
   }
 
   /** Interim printer shop, until the Darkweb Storefront (#41): only from inside your own hideout */
@@ -995,13 +1046,13 @@ export class GameSimulation {
 
   /**
    * The illicit item in your hands that [E] at the hideout would hide (#45): the one in the active slot if it
-   * qualifies, else the first that does. Dirty cash has its own stash, and the pistol stays on you.
+   * qualifies, else the first that does. Dirty cash has its own stash, and guns stay on you.
    */
   private hideableInHands(local: AgentState): ItemEntity | null {
     const hideout = this.currentHideoutBuilding(local);
     const held = local.slots
       .map((id) => (id ? this.items.find((i) => i.id === id) : undefined))
-      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && i.kind !== 'sidearm')
+      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && !isGun(i.kind))
       // a printer is meant to be placed: it only goes into Hidden Storage when you stand at it (#287)
       .filter((i) => !i.printer || (hideout && this.nearHideoutHiddenStorage(local, hideout)));
     const active = local.slots[local.activeSlot];
@@ -1081,7 +1132,7 @@ export class GameSimulation {
     }
     const activeId = local.slots[local.activeSlot];
     const held = activeId ? this.items.find((i) => i.id === activeId && !i.consumed) : null;
-    if (held && held.kind !== 'sidearm' && held.kind !== 'cash_dirty') {
+    if (held && !isGun(held.kind) && held.kind !== 'cash_dirty') {
       return this.beginPlacement('hand', held.id, held.kind, hideout);
     }
     const firstInv = this.career.placeableInventory[0];
@@ -1625,7 +1676,7 @@ export class GameSimulation {
     // Ensure starter hideout is owned and restore any physically placed hideout items (#217)
     this.ensureStarterHideoutOwned();
     for (const placed of this.career.placedHideoutItems) {
-      if (placed.kind === 'sidearm') continue;
+      if (isGun(placed.kind)) continue;
       if (!this.city.buildings.some((b) => b.id === placed.hideoutId)) continue;
       const item = createItem(placed.kind, { x: placed.x, y: placed.y, z: placed.z });
       item.value = placed.value;
@@ -1641,10 +1692,13 @@ export class GameSimulation {
     const refund = refundLegacyRacks(this.career);
     saveCareerToStorage(this.career);
 
-    // Starter Physical Item: 9mm Street Sidearm (starter $5k Dirty Cash lives in the wallet only — no duplicate cash item)
-    const pistol = createItem('sidearm', localAgent.pos);
-    this.items.push(pistol);
-    giveItemToAgent(localAgent, pistol);
+    // Your guns come back in your hands, any past three at your feet (#354). A new career starts with the 9mm
+    // (starter $5k Dirty Cash lives in the wallet only — no duplicate cash item).
+    for (const saved of this.career.guns ?? [{ kind: 'sidearm' as const }]) {
+      const gun = Object.assign(createItem(saved.kind, localAgent.pos), saved);
+      this.items.push(gun);
+      giveItemToAgent(localAgent, gun);
+    }
     this.collectedLitterIds.clear();
     this.lastLitterResetDay = this.career.day;
 
@@ -1728,6 +1782,7 @@ export class GameSimulation {
       if (input.drop) this.hideoutTogglePlacementSnap();
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
+      if (input.recover && !local.vehicleId) this.startReload(local);
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       if (input.drop && flying) {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
@@ -1736,7 +1791,7 @@ export class GameSimulation {
         const dropped = dropActiveItem(local, this.items);
         if (dropped) {
           const hideout = this.currentHideoutBuilding(local);
-          if (hideout && this.isOwnedHideout(hideout.id) && dropped.kind !== 'sidearm') {
+          if (hideout && this.isOwnedHideout(hideout.id) && !isGun(dropped.kind)) {
             const listing = getHideoutListing(hideout);
             const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
             dropped.placedHideoutItemId = pid;
@@ -1779,15 +1834,20 @@ export class GameSimulation {
       this.handleLocalHandOff(local);
     }
 
-    if (local.vehicleId || this.placementPreview?.active) {
+    if (input.toggleSuppressor && !local.vehicleId) this.toggleSuppressor(local);
+    this.stepReload(local, dt);
+    const inHand = getActiveItem(local, this.items);
+    const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
+    if (local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;
-    } else if (input.fireSidearm) {
-      this.fireBufferSec = 0.18;
+    } else if (input.fireSidearm || holdingFire) {
+      // a click is remembered for a moment; a held trigger stops with the button
+      this.fireBufferSec = input.fireSidearm ? 0.18 : dt;
       this.fireBufferInput = { origin: input.aimOrigin, dir: input.aimDir };
     }
     if (this.fireBufferSec > 0 && local.shootCooldown <= 0 && this.fireBufferInput) {
       this.fireBufferSec = 0;
-      this.handleFireSidearm(local, this.fireBufferInput.origin, this.fireBufferInput.dir);
+      this.handleFireGun(local, this.fireBufferInput.origin, this.fireBufferInput.dir);
     }
     this.fireBufferSec = Math.max(0, this.fireBufferSec - dt);
     if (local.shootCooldown > 0) local.shootCooldown = Math.max(0, local.shootCooldown - dt);
@@ -2028,6 +2088,7 @@ export class GameSimulation {
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
     this.printerSaveSec += dt;
     const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing');
+    this.stepGunSave(dt);
     if (this.syncLoosePrinters() || printing) {
       this.printerSaveSec = 0;
       saveCareerToStorage(this.career);
@@ -2059,16 +2120,57 @@ export class GameSimulation {
     );
   }
 
+  /** [R] on foot: swaps in rounds from the spare magazines. Putting the gun away or getting in a car stops it. */
+  private startReload(local: AgentState): void {
+    const gun = getActiveItem(local, this.items);
+    if (!gun || !isGun(gun.kind) || local.reload) return;
+    const spec = GUNS[gun.kind];
+    if ((gun.ammo ?? 0) >= spec.magazine) return;
+    if (!gun.spareAmmo) {
+      this.sandbox.pushEvent(`No spare ${spec.shortLabel} ammo. Buy more at the Hideout Terminal [U].`, 'info');
+      return;
+    }
+    local.reload = { gunId: gun.id, sec: spec.reloadSec };
+  }
+
+  private stepReload(local: AgentState, dt: number): void {
+    if (!local.reload) return;
+    const gun = getActiveItem(local, this.items);
+    if (!gun || !isGun(gun.kind) || gun.id !== local.reload.gunId || local.vehicleId) {
+      local.reload = undefined;
+      return;
+    }
+    local.reload.sec -= dt;
+    if (local.reload.sec > 0) return;
+    local.reload = undefined;
+    const rounds = Math.min(GUNS[gun.kind].magazine - (gun.ammo ?? 0), gun.spareAmmo ?? 0);
+    gun.ammo = (gun.ammo ?? 0) + rounds;
+    gun.spareAmmo = (gun.spareAmmo ?? 0) - rounds;
+  }
+
+  private toggleSuppressor(local: AgentState): void {
+    const gun = getActiveItem(local, this.items);
+    if (!gun || !isGun(gun.kind)) return;
+    const { suppressorCost, shortLabel } = GUNS[gun.kind];
+    if (!gun.suppressor) {
+      this.sandbox.pushEvent(suppressorCost ? `No suppressor for the ${shortLabel}. Buy one at the Hideout Terminal [U].` : `The ${shortLabel} takes no suppressor.`, 'info');
+      return;
+    }
+    gun.suppressor = gun.suppressor === 'fitted' ? 'off' : 'fitted';
+    this.sandbox.pushEvent(gun.suppressor === 'fitted' ? 'Suppressor fitted: silent shots.' : 'Suppressor removed: shots are loud.', 'info');
+  }
+
   /**
-   * One pistol shot. The aim ray (camera through the crosshair, or the agent's own yaw/pitch for the headless
-   * harness) finds the point under the crosshair; the bullet then flies from the muzzle to that point, so a
-   * wall or car between the gun and the target still stops it. Clicking without the pistol in hand draws it
-   * from another slot instead of firing.
+   * One shot of the gun in hand. The aim ray (camera through the crosshair, or the agent's own yaw/pitch for the
+   * headless harness) finds the point under the crosshair; the bullet then flies from the shooter to that point, so
+   * a wall or car between the gun and the target still stops it. Clicking without a gun in hand draws one from
+   * another slot instead of firing.
    */
-  private handleFireSidearm(local: AgentState, aimOrigin: PlayerInput['aimOrigin'], aimDir: PlayerInput['aimDir']): void {
+  private handleFireGun(local: AgentState, aimOrigin: PlayerInput['aimOrigin'], aimDir: PlayerInput['aimDir']): void {
     const held = getActiveItem(local, this.items);
-    if (!held || held.kind !== 'sidearm') {
-      const gunSlot = local.slots.findIndex((id) => id !== null && this.items.find((i) => i.id === id)?.kind === 'sidearm');
+    if (!held || !isGun(held.kind)) {
+      const inSlots = local.slots.map((id) => this.items.find((i) => id !== null && i.id === id));
+      const gunSlot = inSlots.findIndex((i) => i && isGun(i.kind));
       if (gunSlot >= 0) {
         if (held && held.category === 'bulk') {
           dropActiveItem(local, this.items, 1.5);
@@ -2076,15 +2178,18 @@ export class GameSimulation {
         }
         local.activeSlot = gunSlot;
         local.shootCooldown = 0.25; // draw time
-        this.sandbox.pushEvent('Drew the 9mm Sidearm.', 'info');
+        this.sandbox.pushEvent(`Drew the ${inSlots[gunSlot]!.label}.`, 'info');
       } else {
         local.shootCooldown = 0.6;
-        this.sandbox.pushEvent('No gun in hand. Buy a 9mm at the Hideout Terminal [U].', 'info');
+        this.sandbox.pushEvent('No gun in hand. Buy one at the Hideout Terminal [U].', 'info');
       }
       return;
     }
-    if (local.shootCooldown > 0) return;
+    if (local.shootCooldown > 0 || local.reload) return;
 
+    const gun = held.kind;
+    const spec = GUNS[gun];
+    const suppressed = held.suppressor === 'fitted';
     const fx = Math.sin(local.yaw);
     const fz = Math.cos(local.yaw);
     // Gun hand: in front of the right shoulder (right-hand side is (-cos yaw, sin yaw), see stepAgentOnFoot)
@@ -2092,16 +2197,16 @@ export class GameSimulation {
 
     if ((held.ammo ?? 0) <= 0) {
       local.shootCooldown = 0.3;
-      this.sandbox.pushEvent('Click! 9mm magazine empty. Refill at the Hideout Terminal [U].', 'alert');
-      this.pushShotEvent({ shooterId: local.id, kind: 'dry', from: muzzle, to: muzzle, hit: 'none', targetId: null, killed: false });
+      this.sandbox.pushEvent(held.spareAmmo ? 'Click! Empty. Press [R] to reload.' : `Click! Out of ${spec.shortLabel} ammo. Buy more at the Hideout Terminal [U].`, 'alert');
+      this.pushShotEvent({ shooterId: local.id, kind: 'dry', from: muzzle, to: muzzle, hit: 'none', targetId: null, killed: false, gun, suppressed });
       return;
     }
 
     held.ammo = (held.ammo ?? 1) - 1;
-    local.shootCooldown = SIDEARM_COOLDOWN_SEC;
+    local.shootCooldown = spec.interval;
 
     const barricades = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
-    const rayWorld = {
+    const rayWorld: RayWorld = {
       colliders: [...this.shotColliders, ...this.doorColliders, ...barricades],
       ramps: this.city.ramps,
       vehicles: this.vehicles,
@@ -2109,7 +2214,6 @@ export class GameSimulation {
       ignoreAgentId: local.id,
     };
 
-    // 1. What is under the crosshair?
     let origin = aimOrigin;
     let dir = aimDir;
     let minDist = 0;
@@ -2123,7 +2227,43 @@ export class GameSimulation {
       // The camera sits behind the player: ignore anything between the lens and the player's body.
       minDist = Math.max(0, (local.pos.x - origin.x) * dir.x + (local.pos.y + 1.4 - origin.y) * dir.y + (local.pos.z - origin.z) * dir.z);
     }
-    const aimHit = castRay(rayWorld, origin, dir, SIDEARM_RANGE + minDist, minDist);
+
+    const spread = local.aiming && spec.pellets === 1 ? spec.spread / 2 : spec.spread;
+    const hits: RayHit[] = [];
+    const damage = new Map<AgentState, number>();
+    for (let i = 0; i < spec.pellets; i++) {
+      const hit = this.castBullet(rayWorld, local, origin, strayed(dir, spread, i, spec.pellets, this.shotSeq), minDist, spec.range);
+      hits.push(hit);
+      if (hit.kind === 'agent' && hit.agent) damage.set(hit.agent, (damage.get(hit.agent) ?? 0) + spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1));
+    }
+    let killed = false;
+    for (const [target, hp] of damage) killed = this.shootAgent(target, hp) || killed;
+
+    // the bullet that found somebody leads, for the hit marker
+    const main = hits.find((h) => h.kind === 'agent') ?? hits[0];
+    this.pushShotEvent({
+      shooterId: local.id,
+      kind: 'shot',
+      from: muzzle,
+      to: main.point,
+      hit: main.kind,
+      targetId: main.agent?.id ?? main.vehicle?.id ?? null,
+      killed,
+      gun,
+      suppressed,
+      pellets: hits.length > 1 ? hits.filter((h) => h !== main).map((h) => ({ to: h.point, hit: h.kind })) : undefined,
+    });
+
+    if (suppressed || isInOutskirts(this.city, local.pos.z)) return;
+    // an automatic's burst is called in about once a second, not once a bullet
+    if (spec.fire === 'auto' && Math.abs(this.elapsedSec - this.burstReportedSec) < 1) return;
+    this.burstReportedSec = this.elapsedSec;
+    this.addCrimeHeat(2, 'Gunfire reported in public district!');
+  }
+
+  private castBullet(world: RayWorld, local: AgentState, origin: Vec3, dir: Vec3, minDist: number, maxRange: number): RayHit {
+    // 1. What is under the crosshair?
+    const aimHit = castRay(world, origin, dir, maxRange + minDist, minDist);
 
     // 2. The bullet: from the shooter's chest (inside their own body, so never already inside a wall they are
     // pressed against, nor past a target standing point-blank) to the aim point. An aim point at or behind the
@@ -2133,54 +2273,37 @@ export class GameSimulation {
     let bx = aimHit.point.x - chest.x;
     let by = aimHit.point.y - chest.y;
     let bz = aimHit.point.z - chest.z;
-    let range = SIDEARM_RANGE;
+    let range = maxRange;
     if (bx * dir.x + by * dir.y + bz * dir.z < 0.2) {
       bx = dir.x;
       by = dir.y;
       bz = dir.z;
     } else if (aimHit.kind !== 'none') {
-      range = Math.min(SIDEARM_RANGE, Math.hypot(bx, by, bz) + 0.05);
+      range = Math.min(maxRange, Math.hypot(bx, by, bz) + 0.05);
     }
     const blen = Math.hypot(bx, by, bz) || 1;
-    const bdir = { x: bx / blen, y: by / blen, z: bz / blen };
-    const hit = castRay(rayWorld, chest, bdir, range);
+    return castRay(world, chest, { x: bx / blen, y: by / blen, z: bz / blen }, range);
+  }
 
-    const hitTarget = hit.kind === 'agent' ? hit.agent : null;
-    let killed = false;
-    if (hitTarget) {
-      hitTarget.health = Math.max(0, hitTarget.health - SIDEARM_DAMAGE);
-      hitTarget.botHostileToLocal = true;
-      if (hitTarget.health <= 0) {
-        killed = true;
-        hitTarget.alive = false;
-        // Detach dead driver from their vehicle so it doesn't permanently lock!
-        if (hitTarget.vehicleId) {
-          const deadCar = this.vehicles.find((v) => v.id === hitTarget.vehicleId);
-          if (deadCar && deadCar.driverId === hitTarget.id) deadCar.driverId = null;
-          hitTarget.vehicleId = null;
-        }
-        if (hitTarget.isPolice) {
-          this.policeRespawnTimers.set(hitTarget.id, 25);
-        }
-        spillOneItemOnImpact(hitTarget, this.items);
-        this.sandbox.pushEvent(`SHOT HIT! Neutralized ${hitTarget.name}!`, 'alert');
-      } else {
-        this.sandbox.pushEvent(`SHOT HIT ${hitTarget.name} (${Math.round(hitTarget.health)} HP)`, 'gold');
-      }
+  /** Returns true when it kills them */
+  private shootAgent(target: AgentState, damage: number): boolean {
+    target.health = Math.max(0, target.health - damage);
+    target.botHostileToLocal = true;
+    if (target.health > 0) {
+      this.sandbox.pushEvent(`SHOT HIT ${target.name} (${Math.round(target.health)} HP)`, 'gold');
+      return false;
     }
-    this.pushShotEvent({
-      shooterId: local.id,
-      kind: 'shot',
-      from: muzzle,
-      to: hit.point,
-      hit: hit.kind,
-      targetId: hitTarget?.id ?? hit.vehicle?.id ?? null,
-      killed,
-    });
-
-    if (!isInOutskirts(this.city, local.pos.z)) {
-      this.addCrimeHeat(2, 'Gunfire reported in public district!');
+    target.alive = false;
+    // Detach dead driver from their vehicle so it doesn't permanently lock!
+    if (target.vehicleId) {
+      const deadCar = this.vehicles.find((v) => v.id === target.vehicleId);
+      if (deadCar && deadCar.driverId === target.id) deadCar.driverId = null;
+      target.vehicleId = null;
     }
+    if (target.isPolice) this.policeRespawnTimers.set(target.id, 25);
+    spillOneItemOnImpact(target, this.items);
+    this.sandbox.pushEvent(`SHOT HIT! Neutralized ${target.name}!`, 'alert');
+    return true;
   }
 
   /** Vehicles against civilians, then everyone's next step, and the Heat for any death a player caused */
