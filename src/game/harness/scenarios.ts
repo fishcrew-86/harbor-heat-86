@@ -25,6 +25,7 @@ import { createCameraCollisionWorld, sightBlockedByCity } from '../render/camera
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
+import { crewScenarios } from './crewScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
 import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
@@ -4655,6 +4656,7 @@ const scenarios: Scenario[] = [
       }
     },
   },
+  ...crewScenarios,
 ];
 
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {

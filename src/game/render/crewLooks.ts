@@ -1,0 +1,67 @@
+/** The crew's looks (#341): which Blender-built body each garage bay gets, and its colours. The bodies are in crewMeshes.ts. */
+
+export type CrewModel = 1 | 2 | 3 | 4 | 5 | 6;
+/** Material names used in art/baku/crew.js */
+export type CrewPaint =
+  | 'skin' | 'hair' | 'top' | 'top_dark' | 'shirt' | 'trousers' | 'shoe' | 'sole' | 'belt' | 'accent' | 'lens' | 'metal' | 'eye' | 'lip' | 'mask';
+
+export interface CrewLook {
+  model: CrewModel;
+  paint: Record<CrewPaint, number>;
+}
+
+/** Each part of a body and where its joint sits, in the body's own space (the character's left is +X) */
+export const CREW_JOINTS: Record<string, [number, number, number]> = {
+  pelvis: [0, 0, 0],
+  torso: [0, 0, 0],
+  head: [0, 1.62, 0],
+  hair: [0, 1.62, 0],
+  mask: [0, 1.62, 0],
+  thigh_l: [0.11, 0.86, 0],
+  thigh_r: [-0.11, 0.86, 0],
+  shin_l: [0.11, 0.44, 0],
+  shin_r: [-0.11, 0.44, 0],
+  upper_arm_l: [0.29, 1.5, 0],
+  upper_arm_r: [-0.29, 1.5, 0],
+  forearm_l: [0.29, 1.165, 0],
+  forearm_r: [-0.29, 1.165, 0],
+};
+
+const COMMON = { belt: 0x3b2415, lens: 0x1b1b22, metal: 0xd4af37, eye: 0x2a1c18, mask: 0x1a2130 };
+
+const BLAZER: CrewLook = {
+  model: 1,
+  paint: { ...COMMON, skin: 0xe2ab86, lip: 0xb9705a, hair: 0x5a3a22, top: 0xece5d3, top_dark: 0xc9bfa6, shirt: 0x2fa9a4, trousers: 0x3f6596, shoe: 0xf2f2ee, sole: 0xd9483b, accent: 0xd9483b },
+};
+const PERM: CrewLook = {
+  model: 2,
+  paint: { ...COMMON, skin: 0xefc3a2, lip: 0xc23b4a, hair: 0x8a3b20, top: 0xee6a5b, top_dark: 0xbf4a42, shirt: 0x24242c, trousers: 0x86a9cc, shoe: 0xf4f1ea, sole: 0xd8d2c4, accent: 0xf6c445 },
+};
+const BOWLER: CrewLook = {
+  model: 3,
+  paint: { ...COMMON, skin: 0xd79b74, lip: 0xa9624e, hair: 0x2b1d14, top: 0x1f8a8c, top_dark: 0x14656a, shirt: 0xf1e6c8, trousers: 0xb99a6b, shoe: 0x6b4128, sole: 0xe9e0cc, accent: 0xf1e6c8 },
+};
+const TRACK: CrewLook = {
+  model: 4,
+  paint: { ...COMMON, skin: 0x7a4c32, lip: 0x8e3d3f, hair: 0x17141a, top: 0x6b4aa8, top_dark: 0x4b3280, shirt: 0xf0eee6, trousers: 0x2a2d40, shoe: 0xf4f4f0, sole: 0x86e3c6, accent: 0x86e3c6 },
+};
+const LEATHER: CrewLook = {
+  model: 5,
+  paint: { ...COMMON, skin: 0x9a6444, lip: 0x7d4636, hair: 0x15120f, top: 0xb3262b, top_dark: 0x7e1a20, shirt: 0xf2efe6, trousers: 0x2a2b31, shoe: 0x1d1a1a, sole: 0x3a3432, accent: 0xc7ccd2 },
+};
+const DENIM: CrewLook = {
+  model: 6,
+  paint: { ...COMMON, skin: 0xf1c7a5, lip: 0xc65a5a, hair: 0xe0b964, top: 0x4d78a8, top_dark: 0x35587f, shirt: 0xf2c230, trousers: 0x3b3c44, shoe: 0x7a4a2a, sole: 0x3a2517, accent: 0xd08a3a },
+};
+
+/** By garage bay: 1 to 8 all differ. Bays 7 and 8 reuse a body in other colours. */
+export const CREW_LOOKS: readonly CrewLook[] = [
+  BLAZER, PERM, BOWLER, TRACK, LEATHER, DENIM,
+  { ...LEATHER, paint: { ...LEATHER.paint, skin: 0xf0c4a4, lip: 0xbd6e5e, hair: 0xb5482a, top: 0xd9a032, top_dark: 0xa97720, shirt: 0x27406b, trousers: 0x4a72a3, shoe: 0x6b4128 } },
+  { ...PERM, paint: { ...PERM.paint, skin: 0x6e452e, lip: 0x9c3347, hair: 0x18141a, top: 0x7fd6bb, top_dark: 0x56a891, shirt: 0xf4f1ea, trousers: 0x2f4468, accent: 0xee6a5b } },
+];
+
+/** Bays past 8 (the hideout areas) go round again; anything that isn't a bay number gets the first look. */
+export function crewLookIndex(bay: number): number {
+  return Number.isInteger(bay) && bay >= 1 ? (bay - 1) % CREW_LOOKS.length : 0;
+}
