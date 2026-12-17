@@ -117,6 +117,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         traffic = new TrafficMeshes(count);
         scene.add(traffic.root);
       }
+      // Solo patrols still need junctions when civilian density is zero.
+      if (!wsUrl && !params.has('room') && !sim.traffic && !disposed)
+        sim.patrolFleet = new TrafficFleet(data.lanes, crossings, 0);
     })
     .catch((error) => console.error('Could not load pedestrian population', error));
 
