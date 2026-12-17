@@ -547,11 +547,12 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   await d.hud(false);
   for (const [label, pace, after] of [['Knocked down at 10 m/s', 10, 7], ['Hit at 20 m/s', 20, 4.5], ['Nudged at 2 m/s', 2, 3]] as const) {
     if (only && pace !== only) continue;
+    const slide = (pace * pace) / 20; // about how far they end up
     const runUp = Math.max(3, pace * 4.5 - 6);
     for (const view of ['chase', 'side', 'low'] as const) {
       d.rec(false);
       await d.run({ cmd: 'cheat', heat: 0 });
-      await d.freeCam(view === 'chase' ? null : view === 'side' ? [x - 5 - pace * 0.2, 1.6, hitZ + pace * 0.35, x, 0.7, hitZ + pace * 0.35] : [x - 2.6, 0.45, hitZ + pace * 0.55 + 2.5, x, 0.6, hitZ + pace * 0.2]);
+      await d.freeCam(view === 'chase' ? null : view === 'side' ? [x - 5 - pace * 0.4, 1.6, hitZ + slide * 0.5, x, 0.7, hitZ + slide * 0.5] : [x - 2.6, 0.45, hitZ + slide + 2.5, x, 0.6, hitZ + slide * 0.4]);
       await d.placeCar(x, 0, hitZ - runUp - 3, 0);
       await d.wait(0.5);
       await d.run({ cmd: 'cheat', placeCivilian: { x: x + 0.3, z: hitZ } });
