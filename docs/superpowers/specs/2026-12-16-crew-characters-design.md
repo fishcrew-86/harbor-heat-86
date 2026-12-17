@@ -1,6 +1,6 @@
 # Crew characters built in Baku
 
-**Status:** waiting for approval
+**Status:** approved by Noah on 2026-12-16
 
 ## Why
 Crew characters are made of plain boxes, move stiffly, and all look the same: every player has the same two colours, and hair and skin are picked from those colours. Friends on foot are drawn as a car. Players should recognise each other at a glance, and the characters should match the Baku guns and printers.
