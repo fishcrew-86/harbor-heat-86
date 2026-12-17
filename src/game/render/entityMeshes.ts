@@ -914,7 +914,7 @@ export function setMasked(rig: AgentRig, masked: boolean): void {
  * (see BULK_CARRY_* in feedbackFx: shoulder -> hand is (0.23 out, -0.43 down, 0.36 forward)).
  */
 const BULK_ARM_PITCH = -0.55; // both forearms reach forward under the deck
-const BULK_ARM_SPREAD = 0.26;
+const BULK_ARM_SPREAD = 0.235;
 
 /**
  * `bulkCarry`: the active hand slot holds bulk cargo (a freight pallet, a duffel): the arms reach forward and
@@ -949,6 +949,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
   rig.body.rotation.z = bulkCarry ? Math.sin(a.walkPhase) * 0.07 * moving : pose.sway;
   rig.torso.rotation.y = pose.torsoYaw;
+  rig.torso.rotation.z = pose.shoulders;
   rig.hips.rotation.y = pose.hipsYaw;
   rig.torso.position.y = pose.breath;
   bendElbow(rig.leftArm, pose.elbowL);
@@ -1009,7 +1010,7 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
   boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
   rig.body.position.y = 0;
   rig.body.rotation.set(0.12, 0, -steer * 0.16);
-  rig.torso.rotation.y = rig.hips.rotation.y = rig.torso.position.y = 0;
+  rig.torso.rotation.y = rig.torso.rotation.z = rig.hips.rotation.y = rig.torso.position.y = 0;
   bendElbow(rig.leftArm, 0);
   bendElbow(rig.rightArm, 0);
   for (const leg of [rig.leftLeg, rig.rightLeg]) {

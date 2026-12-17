@@ -20,6 +20,8 @@ export interface WalkPose {
   /** The whole body leaning into the run, and tipping over the leg that carries the weight (positive to the right) */
   lean: number;
   sway: number;
+  /** The shoulders tipping back against the sway */
+  shoulders: number;
 }
 
 /** The parts of a walk that the hip and shoulder swings leave out (#341). `phase` is the stride, `speed` in m/s, `time` in seconds. */
@@ -29,16 +31,18 @@ export function walkPose({ phase, speed, time, hands }: { phase: number; speed: 
   const stride = Math.sin(phase) * moving;
   const free = hands === 'free';
   // a relaxed arm hangs slightly bent, and bends more as it swings forward (the right one on the positive half)
-  const elbow = (forward: number) => -(0.12 + moving * (0.15 + 0.85 * run) + 0.2 * Math.max(0, forward));
+  const elbow = (forward: number) => -(0.12 + moving * (0.22 + 0.78 * run) + 0.2 * Math.max(0, forward));
   // a leg stays firm while it carries the weight, then folds as it comes forward (the right one on the second half)
   const knee = (p: number) => moving * (0.08 + (0.7 + 0.75 * run) * Math.max(0, Math.sin(p - 0.9)));
   const easy = free || hands === 'light';
+  const sway = easy ? 0.05 * Math.cos(phase) * moving : 0;
   return {
     kneeL: knee(phase + Math.PI),
     kneeR: knee(phase),
     lean: moving * (0.08 * Math.min(1, speed / 6) + (easy ? 0.14 * run : 0)),
-    sway: easy ? 0.035 * Math.cos(phase) * moving : 0,
-    torsoYaw: free ? 0.15 * stride : 0,
+    sway,
+    shoulders: free ? -1.7 * sway : 0,
+    torsoYaw: free ? 0.2 * stride : 0,
     hipsYaw: free ? -0.1 * stride : 0,
     breath: free ? 0.004 * Math.sin(1.6 * time) * (1 - moving) : 0,
     elbowL: hands === 'bulk' || hands === 'gun_aim' ? 0 : elbow(-stride),

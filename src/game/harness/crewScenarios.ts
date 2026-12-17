@@ -99,8 +99,9 @@ export const crewScenarios: { name: string; run: () => void }[] = [
       expect(at(WALK_SPEED, 'free', 1.5 * Math.PI).kneeR < 0.15, 'the leg is straight as it lands');
       expect(at(SPRINT_SPEED).lean > at(WALK_SPEED).lean + 0.08, 'a sprint leans forward');
       expect(at(WALK_SPEED, 'free', 0).sway > 0 && at(WALK_SPEED, 'free', Math.PI).sway < 0, 'the weight moves over the leg on the ground');
+      for (const p of [0, Math.PI]) expect(at(WALK_SPEED, 'free', p).shoulders * at(WALK_SPEED, 'free', p).sway < 0, 'the shoulders tip back against the sway');
       const still = at(0, 'free', Math.PI);
-      expect([still.kneeL, still.kneeR, still.lean, still.sway].every((v) => Math.abs(v) < 1e-9), 'stands straight');
+      expect([still.kneeL, still.kneeR, still.lean, still.sway, still.shoulders].every((v) => Math.abs(v) < 1e-9), 'stands straight');
       for (const h of ['bulk', 'gun_low', 'gun_aim'] as const) expect(at(SPRINT_SPEED, h, 0).sway === 0 && at(SPRINT_SPEED, h).lean === at(6, h).lean, `${h} stays steady`);
     },
   },

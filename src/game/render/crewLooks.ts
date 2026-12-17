@@ -42,11 +42,11 @@ const PERM: CrewLook = {
 };
 const BOWLER: CrewLook = {
   model: 3,
-  paint: { ...COMMON, skin: 0xd79b74, lip: 0xa9624e, hair: 0x2b1d14, top: 0x1f8a8c, top_dark: 0x14656a, shirt: 0xf1e6c8, trousers: 0xb99a6b, shoe: 0x9a6440, sole: 0xe9e0cc, accent: 0xf1e6c8 },
+  paint: { ...COMMON, skin: 0xd79b74, lip: 0xa9624e, hair: 0x2b1d14, top: 0x1f8a8c, top_dark: 0x14656a, shirt: 0xf1e6c8, trousers: 0xd0b27e, shoe: 0xe9dcc0, sole: 0x9a6440, accent: 0xf1e6c8 },
 };
 const TRACK: CrewLook = {
   model: 4,
-  paint: { ...COMMON, skin: 0x8a5a3c, lip: 0xb8606a, hair: 0x17141a, top: 0x8a63d2, top_dark: 0x62429f, shirt: 0xf0eee6, trousers: 0x5a64a0, shoe: 0xf4f4f0, sole: 0x86e3c6, accent: 0x86e3c6 },
+  paint: { ...COMMON, skin: 0x9a6848, lip: 0xb8606a, hair: 0x17141a, top: 0x8a63d2, top_dark: 0x62429f, shirt: 0xf0eee6, trousers: 0x5a64a0, shoe: 0xf4f4f0, sole: 0x86e3c6, accent: 0x86e3c6 },
 };
 const VARSITY: CrewLook = {
   model: 5,
@@ -54,7 +54,7 @@ const VARSITY: CrewLook = {
 };
 const DENIM: CrewLook = {
   model: 6,
-  paint: { ...COMMON, skin: 0xf1c7a5, lip: 0xc65a5a, hair: 0xe0b964, top: 0x4d78a8, top_dark: 0x35587f, shirt: 0xf2c230, trousers: 0xd2c6ae, shoe: 0xa5693c, sole: 0x3a2517, accent: 0xd08a3a },
+  paint: { ...COMMON, skin: 0xf1c7a5, lip: 0xc65a5a, hair: 0xe0b964, top: 0x4d78a8, top_dark: 0x35587f, shirt: 0xf2c230, trousers: 0xd2c6ae, shoe: 0xe0ab72, sole: 0x3a2517, accent: 0xd08a3a },
 };
 
 /** By garage bay: 1 to 8 all differ. Bays 7 and 8 reuse a body in other colours. */
