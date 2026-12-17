@@ -70,7 +70,7 @@ A police raid on one of a player's **Fronts**.
 _Avoid_: Raid (on its own)
 
 **Mask**:
-A face covering that keeps crimes from adding to **Exposure**, at the cost of raising **Suspicion** while worn.
+A face covering that turns a player from a civilian into a criminal: it allows guns, illegal tools and heists, and raises **Suspicion** while worn.
 
 ## Places & Hideout
 

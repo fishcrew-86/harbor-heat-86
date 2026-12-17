@@ -29,17 +29,21 @@ All numbers are placeholders until the balance pass.
 
 **3. Search Zone.** A report puts a circle on the minimap, 60 m around what was found, with a level from 1 to 5. Police drive to it and look around. More finds inside raise the level and widen it; with nothing new it loses a level every 30 s and disappears. A zone on its own puts no Heat on anybody.
 
-**4. Being seen.** An officer who sees you masked, committing a crime or with a gun out gives you Heat: the zone's level, at least 1. A caller who watched you do it does the same when the call ends. A caller who only found the aftermath heats the zone, not you.
+**4. Being seen.** An officer who sees you masked or committing a crime gives you Heat: the zone's level, at least 1. A caller who watched you do it does the same when the call ends. A caller who only found the aftermath heats the zone, not you.
 
 **5. Slipping away.** While you have Heat, a zone follows the last place an officer saw you. Out of every officer's sight and outside that zone, you lose one Heat every 15 s. Getting into a different car unseen drops one more straight away. The Outskirts still cool Heat as they do now. Bridges still lock at Heat 3, and busts work as they do now.
 
-**6. Mask.** Wearing it is suspicious and stops Exposure. It no longer halves Heat, and taking it off doesn't shake the police. Unmasked crimes raise Exposure only if somebody saw them.
+**6. Civilian or criminal.** The mask decides which you are.
+- **Mask off, a civilian:** you can't take out guns or illegal tools, or start a heist or robbery. You can still carry them hidden. Driving crimes, such as ramming or stealing a car, work either way.
+- **Mask on, a criminal:** all of that opens up, and anyone who sees you gets suspicious.
+- You can put it on anywhere, but only take it off at your own hideout. A bust also takes it off. It doesn't change how much Heat you get.
+
+**7. Exposure (still open).** Decided: being caught by the police with Illicit Goods on you raises it, masked or not. A civilian can be arrested for what they carry. Still to settle: what makes police search a civilian, and whether anything else raises Exposure.
 
 **Friends online.** The host runs witnesses and Search Zones, so everyone shares the same zones. Heat stays personal.
 
 ## Calls made here, open to change
 - A civilian who watched you commit the crime gives *you* Heat, not just the area.
-- A gun in hand only matters to police, and only once they are looking at you.
 - The marker sits over the witness's head and the zone on the minimap, so the HUD panels stay as they are.
 
 ## Approaches
@@ -53,12 +57,13 @@ From the heist research we use the three-step ladder (suspicion, a short window 
 One issue and one PR each, in this order:
 1. **Noticing:** sight and hearing for civilians and police, with scenarios. Players see no change.
 2. **Search Zones:** masked people and loud shots, phone calls, markers, the minimap circle, police searching. Replaces Heat per gunshot.
-3. **Being seen and slipping away:** personal Heat, losing it, and the new mask rule.
-4. **Bodies:** needs civilian hits from #336.
-5. **Breakable glass:** shop windows and doors that shatter.
-6. **Heists:** alarms open a zone instead of adding Heat. Done with #20.
+3. **Being seen and slipping away:** personal Heat, and losing it.
+4. **Civilian or criminal:** the mask rules, and the new Exposure rule once it is settled.
+5. **Bodies:** needs civilian hits from #336.
+6. **Breakable glass:** shop windows and doors that shatter.
+7. **Heists:** alarms open a zone instead of adding Heat. Done with #20.
 
 Part 2 will feel thin with two cruisers. More police, and officers on foot, belong to #47 and #4.
 
 ## How we'll know it works
-Scenarios: walls block sight; a suppressed shot beside a civilian reports nothing; stopping a call stops the zone; an aftermath heats only the zone; Heat falls out of sight and not in view; a mask gives no Exposure and full Heat. Markers, the minimap circle and civilian reactions also need a blind review.
+Scenarios: walls block sight; a suppressed shot beside a civilian reports nothing; stopping a call stops the zone; an aftermath heats only the zone; Heat falls out of sight and not in view; a civilian can't draw a gun or start a heist; the mask only comes off at your hideout. Markers, the minimap circle and civilian reactions also need a blind review.
