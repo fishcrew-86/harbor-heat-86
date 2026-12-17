@@ -80,7 +80,7 @@ export class PedestrianMeshes {
         pose = { pos: start, target: start.clone(), remaining: 0, yaw: p.yaw, phase: (p.id * 0.37) % 1, weight: 0 };
         this.poses.set(p.id, pose);
       }
-      const scale = 0.94 + (p.id * 7 % 13) / 100;
+      const { scale } = p;
       const { pos } = pose;
       // The far simulation advances every 12 ticks. Consume each new sample
       // at constant speed so the stride doesn't speed up and slow down at 5 Hz.

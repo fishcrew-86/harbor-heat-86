@@ -17,7 +17,7 @@ import { GameSimulation } from '../../sim/simulation';
 export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   pedestrian: () => {
     const mesh = new PedestrianMeshes(1);
-    mesh.update([{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle' }],
+    mesh.update([{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1 }],
       new THREE.Vector3(), 0);
     return mesh.root;
   },
