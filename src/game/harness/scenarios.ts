@@ -6,7 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
+import { audibleTraffic } from '../audio/trafficAudio';
 import { TrafficFleet } from '../sim/traffic';
+import { TrafficMeshes } from '../render/trafficMeshes';
 import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
 import { centre, gridProvider, type Bake } from '../sim/pedestrianNav';
@@ -23,6 +25,7 @@ import { createCameraCollisionWorld, sightBlockedByCity } from '../render/camera
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
+import { civilianScenarios } from './civilianScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
 import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
@@ -3521,6 +3524,93 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'traffic (#296): bumpers match speed, sides slide, reversing and overpasses stay free',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, [], 1);
+      const car = fleet.cars[0], player = h.sim.getLocalVehicle()!;
+      car.yaw = player.yaw = 0;
+      const cruisingSpeed = 4;
+      car.vel.z = cruisingSpeed;
+      const place = (x: number, y: number, z: number, vx: number, vz: number) => {
+        Object.assign(player.pos, { x: car.pos.x+x, y, z: car.pos.z+z });
+        Object.assign(player.vel, { x: vx, z: vz });
+        fleet.resolveContact(player);
+      };
+      place(0, 0, -3, 1, 15);
+      expect(player.pos.z < car.pos.z-3 && player.speed === cruisingSpeed && Math.abs(player.vel.x-1) < 1e-6, 'rear contact');
+      place(0, 0, -3, 0, -5);
+      expect(Math.abs(player.vel.z+5) < 1e-6, 'allow reversing out');
+      place(1.4, 0, 0, -3, 10);
+      expect(player.pos.x > car.pos.x+1.4 && player.vel.x === 0 && player.vel.z === 10, 'slide');
+      place(0, 5, -3, 0, 15);
+      expect(Math.abs(player.vel.z-15) < 1e-6 && player.pos.z === car.pos.z-3, 'bridge clearance');
+    },
+  },
+  {
+    name: 'traffic (#292): car instances interpolate between fixed steps and keep four wheels per driver',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 25);
+      const view = new TrafficMeshes(fleet.cars.length);
+      try {
+        for (let tick = 0; tick < 480; tick++) fleet.step(1/60, []);
+        view.update(fleet.cars, 0.5, 8, 23);
+        const batches = view.root.children.filter(o => o instanceof THREE.InstancedMesh);
+        expect(batches.length < 30, 'draw count should scale with materials, not traffic count');
+        expect(batches.filter(b => b.count === 100).length === 2, 'every tyre should have a hub');
+        const shadows = batches.find(b => b.count === 25)!;
+        const matrix = new THREE.Matrix4();
+        for (const car of fleet.cars) {
+          shadows.getMatrixAt(car.id, matrix);
+          const centre = new THREE.Vector3().setFromMatrixPosition(matrix);
+          expect(Math.abs(centre.x - (car.previous.x + car.pos.x)/2) < 0.0001 &&
+            Math.abs(centre.z - (car.previous.z + car.pos.z)/2) < 0.0001, 'shadows follow the interpolated pose');
+        }
+      } finally {
+        view.dispose();
+      }
+      expect(!view.root.children.length, 'traffic batches released on unmount');
+    },
+  },
+  {
+    name: 'traffic (#302): pass parked cars only with a clear adjacent lane and space before the crossing',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 1);
+      const car = fleet.cars[0], lane = data.lanes[car.lane], next = lane.adjacent!;
+      const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+      const vehicle = (index: number, s: number, speed = 0) => {
+        const { x, z } = data.lanes[index].start;
+        return { pos: { x: x+s*fx, y: 0, z: z+s*fz }, radius: 2.6,
+          vel: { x: speed*fx, y: 0, z: speed*fz }, vehicle: { yaw: car.yaw, width: 2 } };
+      };
+      const dt = 1/60;
+      car.s = lane.stops[0].distance - 10;
+      fleet.step(dt, []);
+      fleet.step(dt, [], [vehicle(car.lane, car.s+24)]);
+      expect(!car.change, 'do not merge across a crossing');
+      car.s = 18;
+      car.speed = 6;
+      fleet.step(dt, []);
+      const parked = vehicle(car.lane, car.s+24);
+      for (const adjacent of [vehicle(next, car.s+5), vehicle(next, car.s-12, 14)]) {
+        fleet.step(dt, [], [parked, adjacent]);
+        expect(!car.change, 'yield to adjacent and closing vehicles');
+      }
+      let signalled = false;
+      for (let i = 0; i < 240; i++) {
+        const { x, z } = car.pos;
+        fleet.step(dt, [], [parked]);
+        signalled ||= Boolean(fleet.cars[0].change?.signal);
+        expect(Math.hypot(car.pos.x-x, car.pos.z-z) < 0.25, 'no lateral teleport');
+        expect(Math.hypot(car.pos.x-parked.pos.x, car.pos.z-parked.pos.z) > 3, 'clear the parked vehicle');
+      }
+      expect(signalled && car.lane === next && car.s > 45 && !car.change, 'complete a signalled pass');
+      expect(data.lanes[next].exits.some(e => e.next === car.path.next), 'follow a legal exit');
+    },
+  },
+  {
     name: 'traffic (#290): crosswalk priority, blocked exits and queue recovery',
     run: () => {
       const lanes: Bake['lanes'] = [0, 1].map(i => ({
@@ -3604,6 +3694,59 @@ const scenarios: Scenario[] = [
         }
         expect(original.every((c,i) => fleet.cars[i] === c && c.trips > 10), 'every driver must continue making progress');
       }
+    },
+  },
+  {
+    name: 'traffic (#304): nearby stereo voices and sustained vehicle obstruction only',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 1);
+      const car = fleet.cars[0];
+      const listener = { position: car.pos, rightX: 1, rightZ: 0 };
+      const samples = [-60, -24, 12, 5, -3, 2, 30].map((x,id) =>
+        ({ ...car, id, pos: { ...car.pos, x: car.pos.x+x }, vel: { ...car.vel, x: 10 } }));
+      const mix = audibleTraffic(samples, listener);
+      expect(mix.length === 5 && mix[0].car.id === 5 && mix[0].level > mix[4].level, 'cap and attenuate voices');
+      expect(mix[1].pan < 0 && mix[1].doppler > 1 && mix[0].pan > 0 && mix[0].doppler < 1, 'stereo pass');
+      expect(!audibleTraffic(samples.slice(0,1), listener).length, 'distant traffic silent');
+      const pos = { ...car.pos, x: car.pos.x+6*Math.sin(car.yaw), z: car.pos.z+6*Math.cos(car.yaw) };
+      const body = { pos, radius: 2.7, vel: { x: 0, y: 0, z: 0 } };
+      for (let i=0; i<300; i++) fleet.step(1/60, [], [body]);
+      expect(!car.obstructed, 'no horn for non-vehicle stops');
+      const parked = { ...body, vehicle: { yaw: car.yaw, width: 2 } };
+      for (let i=0; i<245; i++) fleet.step(1/60, [], [parked]);
+      expect(car.obstructed >= 4, 'prolonged vehicle obstruction permits a horn');
+      fleet.step(1/60, []);
+      expect(!car.obstructed, 'reset after clearance');
+    },
+  },
+  {
+    name: 'traffic (#298): wait for short blocks, then take a clear legal exit without losing queue priority',
+    run: () => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, [], 1);
+      const car = fleet.cars[0], original = car.path;
+      const exits = data.lanes[car.lane].exits;
+      const blockers = exits.map(({ next }) => ({
+        pos: { ...data.lanes[next].start, y: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 1,
+      }));
+      const advance = (steps: number, obstacles: typeof blockers) => {
+        for (let i = 0; i < steps; i++) fleet.step(1/60, [], obstacles);
+      };
+      const blocked = blockers.filter((_, i) => exits[i].next === original.next);
+      car.s = original.length - 10;
+      advance(180, blocked);
+      advance(120, blocked);
+      const ticket = car.ticket;
+      expect(car.path === original && car.speed === 0, 'wait out a momentary block');
+      advance(180, blockers);
+      expect(car.path === original && car.speed === 0, 'never force a blocked exit');
+      advance(1, blocked);
+      const chosen = car.path.next;
+      expect(chosen !== original.next && exits.some(e => e.next === chosen) && car.ticket === ticket,
+        'select an open turn with the original ticket');
+      advance(360, blocked);
+      expect(car.trips > 0 && car.lane === chosen, 'clear the junction while the obstruction remains');
     },
   },
   {
@@ -4513,6 +4656,7 @@ const scenarios: Scenario[] = [
       }
     },
   },
+  ...civilianScenarios,
 ];
 
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {

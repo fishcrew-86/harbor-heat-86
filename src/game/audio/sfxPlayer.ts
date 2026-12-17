@@ -1,4 +1,9 @@
 import { playSfx } from './sfxBank';
+import { TrafficAudio } from './trafficAudio';
+
+export function createTrafficAudio() {
+  return ctx?.state === 'running' && master ? new TrafficAudio(ctx, master) : undefined;
+}
 
 /**
  * Live SFX output for gameplay cues. One lazily created AudioContext behind a master gain; browsers start it

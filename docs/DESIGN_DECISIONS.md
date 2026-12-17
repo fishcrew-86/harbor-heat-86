@@ -18,13 +18,13 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-003: Setting & Theme — Low-Poly Cyberpunk Port Town (*Chrome Harbor*)
-- **Status:** Locked
-- **Decision:** Re-theme the existing Two-Zone Bay Map from corporate office towers into a gritty, low-poly **Cyberpunk Port Town**:
-  - **South (Outskirts Settlement):** Up to **8 personal Garage/Hideout Bays**, Chop Shop, E-Waste/Scrap Recycling Yard, Neon Freight Depot, and **Harbor Smuggler Airstrip/Pier**.
+## ADR-003: Harbor City Map Layout
+- **Status:** Locked (the art style is ADR-012)
+- **Decision:**
+  - **South (Outskirts Settlement):** up to **8 personal Garage/Hideout Bays**, Chop Shop, E-Waste/Scrap Recycling Yard, Neon Freight Depot, and **Harbor Smuggler Airstrip/Pier**.
   - **Center (Harbor Canal & Crossings):** 3 City Exit Bridges with skyline Green/Red Lockdown Gantries + 1 Secret Canal Stunt Crossing.
   - **North (City Core):** **Neon Pier**, **Chrome Alley / Laundromat Row**, **Harbor Credit Bank**, **Scrapyard & Auto District**, and the **Multi-Level Parking Garage → Yellow Scaffolding Bridge → Rooftop Sky-Ramp**.
-  - **Offshore (Added in Milestone 1):** 2–3 offshore smuggler islands/barges and rooftop drop zones reachable by smuggler aircraft.
+  - **Offshore:** 2–3 smuggler islands/barges and rooftop drop zones reachable by smuggler aircraft.
 
 ---
 
@@ -35,11 +35,9 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-005: Sightline-First Navigation & Automated Spatial Validation
-- **Status:** Locked — *the "NO corner GPS minimap" rule is Superseded by ADR-011*; the spatial-validation gate below still stands.
-- **Decision:** **NO permanent corner GPS minimap.** Players read the 3D world directly using named districts, bold neon signage, skyline Bridge Status Gantries, a subtle Top Compass Bar, and the diegetic folded-paper `[M]` Scouting Map (hold-to-glance while driving/flying).
-- **Engineering Gate:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`, and stunt ramps remain parameterized (`launchImpulse`, `landingZone`, `recoveryDrop`).
-- **Note (M1 cleanup):** The unused `secretRoutes`, `recoveryDrop`, and `expectedLanding` config data was removed because no code read it. Re-add it together with the feature (or validator check) that consumes it.
+## ADR-005: Automated Spatial Validation
+- **Status:** Locked (navigation is ADR-011)
+- **Decision:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`, and stunt ramps stay parameterized (`launchImpulse`). Add route or ramp config only together with the feature or check that reads it.
 
 ---
 
@@ -85,31 +83,13 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-010: File-by-File Legacy Cut List & Migration Guide (For Agents)
-
-> **CRITICAL FOR AGENTS:** Do NOT add new features to files marked `REMOVE`.
-
-| File | Status | Action Required in Milestone 1 |
-|---|---|---|
-| `src/game/modes/dealMode.ts` | **REMOVE** | Delete Sub Rosa 3-way corporate Deal Match mode. |
-| `src/game/modes/eliminatorMode.ts` | **REMOVE** | Delete Sub Rosa Eliminator mode. |
-| `src/game/data/modeConfig.ts` | **SIMPLIFY** | Collapse to single unified `sandbox` mode config. |
-| `src/game/modes/modeManager.ts` | **SIMPLIFY** | Remove Deal/Eliminator dispatch; drive unified Sandbox. |
-| `src/game/data/cityConfig.ts` | **RETHEME & EXPAND** | Rename Goldmen/Monsota/OXS districts to Chrome Harbor districts; expand Outskirts to 8 Garage Bays; add Harbor Airstrip + 2–3 offshore islands/barges. |
-| `src/game/data/itemConfig.ts` | **RETHEME & EXPAND** | Remove `disk_*`, `decoy_disk`, `gps_cash`, corporate briefcases; add cyberpunk black-market crates, dead-drop cash bags, and hustle goods. |
-| `src/game/data/vehicleConfig.ts` | **KEEP & EXPAND** | Keep Coupe, Sedan, Van, Box Truck, Police; add `cargoWeightKg` stats and Smuggler Bush Plane / Cyber-Hopper archetype. |
-| `src/game/sim/vehiclePhysics.ts` | **KEEP & EXPAND** | Add cargo weight/handling modifiers + arcade flight physics for smuggler aircraft. |
-| `src/game/sim/botAI.ts` | **CLEAN & EXPAND** | Remove rival-corp 3-way deal ambushes; keep police patrols, roadblocks, raids, and add nighttime curfew sweep behavior + street runners. |
-| `src/game/sim/simulation.ts` | **CLEAN & EXPAND** | Remove corporate faction trust, briefcase inspection, GPS corp cash; wire Burner-Deck orders, dead-drops, curfew bonus, laundering, and flight. |
-| `src/game/modes/economy.ts` | **KEEP & EXPAND** | Keep Clean/Dirty cash, bills, fronts, `localStorage`; add per-player bay ownership (1–8), daily physical laundering drops, NPC runner/tech payroll. |
-| `src/game/render/sceneBuilder.ts` | **RETHEME & EXPAND** | Apply cyberpunk neon-grit palette, harbor airstrip, offshore islands, alley dead-drop props. |
-| `src/game/render/hud.ts` | **CLEAN & EXPAND** | Remove Deal/Eliminator switcher & corp faction UI; add Curfew indicator, Burner-Deck text order inbox, and flight telemetry (airspeed/altitude/load). |
-| `src/game/net/roomSync.ts` | **KEEP & EXPAND** | Support up to 8 personal bay assignments & multi-crew vehicle/aircraft seat sync. |
-| `src/game/sim/spatialValidator.ts` | **KEEP & EXPAND** | Add airstrip runway clearance & offshore landing pad checks. |
+## ADR-010: Legacy Cuts
+- **Status:** Locked (the cleanup is finished)
+- **Decision:** The Deal and Eliminator modes, the mode switcher, corporate factions and their lore, disks, briefcases and GPS-tracked cash are gone (ADR-001). Don't bring them back.
 
 ---
 
-## ADR-011: Corner GPS Minimap (Supersedes ADR-005's No-Minimap Rule)
+## ADR-011: Corner GPS Minimap
 - **Status:** Locked
 - **Decision:** Add a **corner GPS minimap** as a quality-of-life feature. Players set a **waypoint on the minimap**, and the minimap draws a **pathfinding route** to it. The minimap **replaces** the diegetic folded-paper `[M]` Scouting Map **and** the 3D waypoint light-beam; both are removed in the same PR that ships the minimap (not before, so navigation never has a gap). The Top Compass Bar, neon landmarks, and Bridge Status Gantries stay.
 - **Rationale:** GPS-style navigation is expected quality of life in a cyberpunk driving/heist game, and the crew preferred it over sightline-only navigation.
@@ -117,7 +97,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-012: 1980s Crime Style & *Harbor Heat '86* Name (Supersedes ADR-003's Art Direction and Name)
+## ADR-012: 1980s Crime Style & *Harbor Heat '86* Name
 - **Status:** Proposed
 - **Decision:** The game is renamed **Harbor Heat '86** (the town is **Harbor City**; the GitHub repo is renamed `harbor-heat-86`). Its look becomes a **low-poly 1980s harbor town** instead of cyberpunk: pastel facades, period storefront neon, sodium-vapour street lamps, 1980s wardrobe (sport jackets over tees, jeans, aviators) and a full **day/night cycle** driven by the in-game clock (pastel morning, hard noon, golden hour, magenta sunset, navy night). No flying traffic, rain-slick chrome or cyberware visuals. ADR-003's **map layout** (Outskirts / Canal & Crossings / City Core / Offshore) is unchanged; only the art direction changes.
 - **Rationale:** A convincing cyberpunk look needs a large asset and VFX budget the crew can't emulate with procedural low-poly geometry. A 1980s style reads well with simple shapes, flat colours and good lighting, and is far cheaper to build and keep consistent.
@@ -125,7 +105,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-013: Hosted Persistent Town & Join-Code Multiplayer (Supersedes ADR-010's `roomSync.ts` Row)
+## ADR-013: Hosted Persistent Town & Join-Code Multiplayer
 - **Status:** Proposed
 - **Decision:** Friends play together by opening the game's URL in a browser and entering the **crew code**. There is no download, install or account. One **game server** (Node + Colyseus, the pattern used in *Clutch Up*) serves the built game and the multiplayer from a single address, and it hosts **one persistent Harbor City per server**. There are no rooms to browse, no matchmaking and no game modes: the crew code only keeps strangers out.
   - **Ownership split:**
@@ -134,7 +114,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Code layout:** the repo becomes `client` / `server` / `shared` packages. The simulation and the message protocol live in `shared`, so the same code runs in the browser, on the server and in the headless harness. The server rejects any message that fails the shared validators.
   - **Join and leave:** a late joiner gets a full world snapshot. A dropped player keeps their slot for a short reconnect window, after which anything they were carrying drops in the world.
   - **Hosting:** a crew member hosts the server (a Docker image is provided). Where it runs is the host's choice and is not part of this decision.
-  - **Removed:** `net/roomSync.ts` (BroadcastChannel and the `?ws=` URL relay), the browser-elected host, and `localStorage` as the save of record (each player's existing save is imported once). Once this ADR is Locked, ADR-010's `roomSync.ts` row ("KEEP & EXPAND") is marked superseded.
+  - **Removed:** `net/roomSync.ts` (BroadcastChannel and the `?ws=` URL relay), the browser-elected host, and `localStorage` as the save of record (each player's existing save is imported once).
   - **Local testing stays one step:**
     1. `npm run dev` starts the game server and Vite together. Every browser tab on that URL is another player in a local town. There is no crew code, account or secret, and saves go to a git-ignored `data/` folder.
     2. `launch-harbor-heat.cmd` stays double-click. It runs the **same game server** on `127.0.0.1`, so a local game takes the same code path as the hosted one.
@@ -151,7 +131,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-014: Placeable Hideout Items Replace the Universal Hideout Terminal
 - **Status:** Proposed
-- **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter garage comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. The day ends by sleeping in your bed; better beds give a **Well Rested** bonus. **Loan Shark Debt** is paid in person at the loan shark.
+- **Decision:** There is no universal Hideout Terminal. Everything a hideout offers comes from **placeable items** the player owns and places there. The starter garage comes with a table, a chair, a **crusty laptop** and a **dirty mattress**. The laptop opens the **Darkweb Storefront**, which sells legit and illicit items for the hideout. Orders are delivered to an alley **Dead-Drop**, and large items need a big enough vehicle (van, box truck, or semi with trailer) to bring home. Sleeping in your bed heals you and gives a **Well Rested** bonus, but never changes the time of day. **Loan Shark Debt** is paid in person at the loan shark.
 - **Rationale:** The [U] terminal worked anywhere in the city (blind QA pass, Dec 2026), so the hideout had no reason to exist as a place and every purchase was risk-free. Placeable items give the hideout a physical identity and an upgrade path, and dead-drop delivery turns shopping into a short, risky trip that fits the Schedule I loop (ADR-007).
 - **Considered Options:** Keep the terminal but lock it to the hideout (rejected: still one abstract menu with nothing to build); instant delivery to the hideout (rejected: no gameplay or risk).
 
@@ -161,9 +141,9 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Cash is physical.** Clean Cash splits into the **Wallet** (on you, can be robbed) and the **Bank** (safe). Dirty Cash exists on you or at your hideout.
-  - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash on you. Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
+  - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash, weapons and contraband tools (ADR-025). Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
   - **Exposure** measures how much the police can tie crimes to you personally. Unmasked, witnessed crimes raise it; masked crimes give half heat and no Exposure. It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
-  - **Hideout Raids** become more likely as Exposure rises. They confiscate illicit goods and dirty cash that are not in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
+  - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
   - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet.
   - **Laundering** happens only at fronts (details in #21).
 - **Rationale:** In the blind QA pass, busts cost nothing (cash untouched, vehicle repaired, heat reset), the mask only added heat, and the hideout was perfectly safe, so the crime loop had no stakes. Making cash and goods physical gives every carry, stash and hideout upgrade a meaning. Exposure separates *how hot you are right now* (heat) from *how much the police know about you* (Exposure), which gives the mask and legit work (Play Your Way, ADR-001) a real purpose. Builds on ADR-006's hideout raids.
@@ -321,4 +301,58 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Keeping existing 34×22 m Big Score footprints and only growing upward (rejected: Casino and Art Gallery need genuine grand-hall / warehouse floorplans).
   - Locking OTIS elevators at any Heat > 0 or never locking them down (rejected: Heat 0–2 free use + Heat 3+ safety lockdown balances everyday convenience with high-heat escape tension).
 
+---
 
+## ADR-024: New 3D Models Are Built in Blender With Baku
+- **Status:** Proposed
+- **Decision:**
+  - New 3D models (items, props, machines, furniture, vehicles) are built in headless Blender with [Baku](https://github.com/anomalyco/baku) and loaded as `.glb` files. The script that makes each model is committed in `art/baku/`. ADR-012's low-poly 1980s look is unchanged.
+  - Models of things that work, run or open are animated, driven by game state.
+  - Shapes made from game data (buildings, streets, terrain), parts that change while playing, and very simple shapes stay in code. Existing code-built models stay until there is a reason to remake them.
+  - Baku is only needed to change a model, never to play or build the game.
+- **Rationale:** The money printers were built both ways. A blind reviewer picked the Blender versions in all 10 final pairs (92-97% sure they read as a real machine, 87-96% that they look better overall, 94-96% that they are clearly animated), and the first Blender draft of the Medium already beat the finished code-built one. A hideout full of them showed no measurable frame-rate cost (measured before the paper was animated). The comparison wasn't perfectly even: the Blender versions came second, so they also had better designs and earlier feedback to build on.
+- **Considered Options:** Keep modelling in code (simple and tiny, but bevels, shaped bodies and moving parts take more work, and it lost the comparison); modelling by hand in the Blender app (nobody on the crew does this today, and agents can't repeat it from a script).
+
+
+---
+
+## ADR-025: Hideout Essentials & a Town Clock That Sleeping Never Moves
+- **Status:** Proposed
+- **Decision:**
+  - **Essentials** are the placeable items that replace the [U] terminal (ADR-014). They draw no power, and only the owner can use them (ADR-022):
+    - **Laptop:** opens the Darkweb Storefront. Orders arrive at an alley Dead-Drop after a short delay; large ones need a van or bigger.
+    - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
+    - **Cash Stash** (Shoebox, Lockbox, Strongbox): holds Dirty Cash put in and taken out by hand.
+    - **Tool Locker:** stores tools and weapons.
+    - **Key Rack:** one key is equipped at a time. Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
+    - **Fleet Screen:** shows AI vans, routes and jobs live; hires vans, sets routes and takes jobs.
+  - **Starter set:** laptop, dirty mattress, table and chair. The rest is bought.
+  - **Time:** the town clock belongs to the server. A player's rent, debt, printers, AI vans and raids pause while they are offline. Rent comes due after a full day of their own play time, which pauses in the Outskirts.
+  - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
+  - **Moved elsewhere:** repairs and the Van Ram Bumper to the Quick-Spray Auto Bay; Fronts are bought at the business.
+  - **Known gaps, planned in issues:** #315 to #323, and van routes in #22.
+- **Rationale:** One player's sleep can't skip time in a shared town, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
+- **Considered Options:** rent and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
+
+---
+
+## ADR-026: Menu Style & a Sized-Grid Inventory
+- **Status:** Proposed
+- **Decision:**
+  - **Scope:** menus only. The HUD keeps its current look.
+  - **Look:** charcoal panels, one lime accent, bold slanted titles, our own icons and fonts. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
+  - **Layouts:** objects (Cash Stash, Tool Locker, trunk) open small panels beside the object, so the world stays in view. Shops (Darkweb Storefront, fences) use large pages with tabs and prices.
+  - **Laundering screen:** "cash in, clean money out", at the **back counter** of a Front. Laundering happens only at Fronts.
+  - **Burner phone (#172):** a chunky 1986 handset with charcoal and lime screens.
+  - **Inventory:** items take squares by size and can be rotated; small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause.
+  - **Worn gear:** two weapons, armour, mask and Backpack, using no grid space.
+  - **Quick Bar:** 3 slots shared by weapons and tools, shown in the HUD's Hands panel. Only what is on it can be used; the worn mask doesn't need a slot. Any number of tools can be carried if they fit.
+  - **Bulk Items** (duffels, printers, pallets, air crates) are carried by hand, one at a time. Trunks keep simple spaces, one per item.
+  - **Cash takes space,** Clean and Dirty. Legal pay goes to the Bank. A Dirty Cash payout that doesn't fit drops nearby for its owner only and disappears after 5 minutes. Cash dropped on purpose is not protected.
+  - **Rarity:** one fixed level per item type (common, uncommon, rare, epic), judged from value, quality, source and spawn rate. It colours the square and changes no stats. A separate badge marks Illicit Goods.
+  - **Busts and going down** take Illicit Goods from anywhere on the player. The Backpack and legal items stay.
+  - **Controls:** Tab opens the Inventory, R rotates, Ctrl-click moves an item across.
+  - **Order:** the lost-tools fix (#315), menu style and icons, Inventory, then the Essentials (ADR-025) and the phone.
+  - **Still open:** each item's rarity; grid and stack sizes; each Front's back counter (the laundromat's spot is on the pavement today); moving existing saves into the grid.
+- **Rationale:** Today's menus read like a debug screen. A sized grid makes carrying a choice and gives Backpacks a purpose, while keeping big loot out of it protects hauling and getaways. The illicit badge shows what a Bust would cost.
+- **Considered Options:** a purple and neon menu skin (rejected by the crew); big loot in the Inventory (rejected: vehicles would matter less); a secure pouch (rejected: weakens Busts); separate weapon keys (rejected: going armed should cost a tool slot).

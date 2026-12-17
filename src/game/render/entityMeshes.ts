@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isPrinter } from '../data/itemConfig';
+import { createGunModel, type GunModel } from './gunMeshes';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -77,6 +78,7 @@ export interface ItemRig {
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncPrinter?: PrinterModel['sync'];
+  gun?: GunModel;
 }
 
 function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshStandardMaterial {
@@ -675,6 +677,10 @@ function hashColor(n: number): number {
 }
 
 /** Box with bevelled-looking proportions: a slightly tapered low-poly prism (wider at the top when taper > 1). */
+/** How far down the arm the elbow and the middle of the hand are */
+const ELBOW_DROP = 0.335;
+const HAND_DROP = 0.66;
+
 function taperedBox(w: number, h: number, d: number, taper: number): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);
   const pos = g.attributes.position as THREE.BufferAttribute;
@@ -804,13 +810,18 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     shoulder.position.set(side * 0.29, 1.5, 0);
     const upper = new THREE.Mesh(taperedBox(0.14, 0.34, 0.15, 1.1), jacketMat);
     upper.position.y = -0.17;
+    // elbow joint: forearm, cuff and hand hang from it, so two hands can hold a long gun
+    const elbow = new THREE.Group();
+    elbow.position.y = -ELBOW_DROP;
     const fore = new THREE.Mesh(taperedBox(0.12, 0.28, 0.13, 1.1), jacketMat);
-    fore.position.y = -0.47;
+    fore.position.y = ELBOW_DROP - 0.47;
     const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.04, 0.135), teeMat); // pushed-up sleeves show the tee
-    cuff.position.y = -0.585;
+    cuff.position.y = ELBOW_DROP - 0.585;
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.1), skinMat);
-    hand.position.y = -0.66;
-    shoulder.add(upper, fore, cuff, hand);
+    hand.position.y = ELBOW_DROP - HAND_DROP;
+    elbow.add(fore, cuff, hand);
+    shoulder.add(upper, elbow);
+    shoulder.userData.elbow = elbow;
     // Yaw after pitch, so a raised arm can angle in toward the body's centre line (gun grip).
     shoulder.rotation.order = 'YXZ';
     return shoulder;
@@ -971,6 +982,21 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
   rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
 }
 
+/** Puts an arm's hand at `target` (in the body's own space) by bending the elbow, which points towards `pole` */
+export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THREE.Vector3): void {
+  const down = new THREE.Vector3(0, -1, 0);
+  const lower = HAND_DROP - ELBOW_DROP;
+  const to = target.clone().sub(arm.position);
+  const dist = Math.min(to.length(), HAND_DROP - 0.001);
+  const dir = to.normalize();
+  const side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
+  const cos = THREE.MathUtils.clamp((ELBOW_DROP ** 2 + dist ** 2 - lower ** 2) / (2 * ELBOW_DROP * dist), -1, 1);
+  const upper = dir.clone().multiplyScalar(cos).addScaledVector(side, Math.sqrt(1 - cos * cos));
+  const fore = dir.clone().multiplyScalar(dist).addScaledVector(upper, -ELBOW_DROP).normalize();
+  arm.quaternion.setFromUnitVectors(down, upper);
+  (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
+}
+
 export function createItemRig(item: ItemEntity): ItemRig {
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
@@ -1107,10 +1133,9 @@ export function createItemRig(item: ItemEntity): ItemRig {
     tie.position.y = 0.27;
     root.add(bag, neck, tie);
   } else if (item.kind === 'sidearm') {
-    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.28), flatMat(0x1f2937, 0.35, 0.7));
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.08), flatMat(0x3f3f46, 0.8));
-    grip.position.set(0, -0.1, -0.08);
-    root.add(slide, grip);
+    const gun = createGunModel('pistol');
+    root.add(gun.root);
+    return { root, bounds: new THREE.Box3().setFromObject(root), gun };
   } else if (item.kind === 'power_cooler') {
     // Low-poly industrial 1980s Power Cooler unit (ADR-019 / ADR-022): brushed steel housing, twin fan vents, cyan power bar
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.42), flatMat(0x334155, 0.42, 0.65));
@@ -1135,6 +1160,12 @@ export function createItemRig(item: ItemEntity): ItemRig {
 }
 
 export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEntity[]): void {
+  if (rig.gun) {
+    // Dropped, it lies on its side on the ground instead of standing on its grip.
+    const dropped = item.holderId === null && item.inVehicleTrunkId === null;
+    rig.gun.root.rotation.z = dropped ? Math.PI / 2 : 0;
+    rig.gun.root.position.y = dropped ? -0.115 : 0;
+  }
   const hidden = item.consumed || item.inVehicleTrunkId !== null;
   rig.root.visible = !hidden;
   if (hidden) return;

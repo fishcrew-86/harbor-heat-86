@@ -5,6 +5,7 @@ Project skills live in `.claude/skills/` so everyone who clones the repo gets th
 | Skill | Use it to | Source / licence |
 |---|---|---|
 | `playtest-harbor-heat` | Play the game headlessly, run scenario tests, look at models/UI/scenes, analyse sounds. See `docs/AGENT_PLAYTEST.md`. | This repo |
+| `baku-models` | Build, animate and load a 3D model made in headless Blender. Needs the `ba` CLI only to change a model. | This repo; [Baku](https://github.com/anomalyco/baku) is GPL-3.0-or-later |
 | `grill-me` | Get interviewed relentlessly to sharpen a plan or design. Manual only. | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | `grill-with-docs` | Same interview, but records decisions as ADRs (`docs/DESIGN_DECISIONS.md`) and terms in `GLOSSARY.md` as you go. Manual only. | mattpocock/skills |
 | `grilling` | The interview engine that both grill skills use (rounds of numbered questions with a recommended answer). | mattpocock/skills |
