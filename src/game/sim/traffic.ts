@@ -1,5 +1,6 @@
 import { rng, type Crosswalk } from '../data/streetLayout';
-import type { Vec3 } from '../data/types';
+import type { Vec3, VehicleState } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { Lane } from '../harness/bakeLanes';
 import type { TrafficBody } from './pedestrians';
 
@@ -111,6 +112,40 @@ export class TrafficFleet {
       pose(car);
       Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
       this.cars.push(car);
+    }
+  }
+
+  // Lane drivers stay on their paths. Resolve the host against each moving
+  // rectangle along its shallowest separating axis, preserving tangential speed.
+  resolveContact(player: VehicleState) {
+    const a = VEHICLE_ARCHETYPES[player.archetype];
+    const ax = Math.sin(player.yaw), az = Math.cos(player.yaw);
+    for (const car of this.cars) {
+      const b = VEHICLE_ARCHETYPES[car.id % 3 === 0 ? 'coupe' : 'sedan'];
+      const dx = player.pos.x - car.pos.x, dz = player.pos.z - car.pos.z;
+      if (player.pos.y >= car.pos.y + b.height || car.pos.y >= player.pos.y + a.height ||
+          dx*dx + dz*dz > ((a.length + a.width + b.length + b.width) / 2) ** 2) continue;
+      const bx = Math.sin(car.yaw), bz = Math.cos(car.yaw);
+      let depth = Infinity, nx = 0, nz = 0;
+      for (const [x, z] of [[ax, az], [az, -ax], [bx, bz], [bz, -bx]]) {
+        const gap = dx*x + dz*z;
+        const overlap = (a.length*Math.abs(ax*x + az*z) + a.width*Math.abs(az*x - ax*z) +
+          b.length*Math.abs(bx*x + bz*z) + b.width*Math.abs(bz*x - bx*z)) / 2 - Math.abs(gap);
+        if (overlap < depth) {
+          depth = overlap;
+          nx = gap < 0 ? -x : x;
+          nz = gap < 0 ? -z : z;
+        }
+      }
+      if (depth <= 0) continue;
+      player.pos.x += nx*depth;
+      player.pos.z += nz*depth;
+      const closing = (player.vel.x-car.vel.x)*nx + (player.vel.z-car.vel.z)*nz;
+      if (closing < 0) {
+        player.vel.x -= closing*nx;
+        player.vel.z -= closing*nz;
+        player.speed = player.vel.x*ax + player.vel.z*az;
+      }
     }
   }
 

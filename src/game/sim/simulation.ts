@@ -1958,6 +1958,8 @@ export class GameSimulation {
         this.traffic.step(dt, walkers.concat(bodies), cars.concat(bodies.map(pos => ({
           pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
         }))));
+        const driver = this.getLocalVehicle();
+        if (driver && !driver.impounded) this.traffic.resolveContact(driver);
         cars.push(...this.traffic.cars);
       }
       this.population.step(dt, observers, bodies, cars);
