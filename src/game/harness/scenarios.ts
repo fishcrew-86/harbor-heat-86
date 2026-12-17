@@ -3743,13 +3743,16 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'police driving (#371): cruisers several blocks away reach a chased player at a junction and mid-block',
+    name: 'police driving (#371): cruisers reach a chased player several blocks away without driving through traffic',
     run: () => {
       // The last one is round the corner of a building that used to trap them.
       for (const [x, z] of [[0, -60], [-330, -40], [0, -230], [84, -182]]) {
         const h = new AgentHarness({ seed: 7 });
         const sim = h.sim, player = sim.getLocalAgent();
         if (sim.getLocalVehicle()) h.press('enter_exit');
+        const data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(sim.city);
+        sim.population = createPopulation(data, crossings);
+        const fleet = sim.traffic = new TrafficFleet(data.lanes, crossings, 25);
         const police = sim.agents.filter(a => a.isPolice);
         const gap = (a: { pos: { x: number; z: number } }) => Math.hypot(a.pos.x-x, a.pos.z-z);
         expect(police.every(a => gap(a) > 100), 'start several blocks away');
@@ -3760,10 +3763,42 @@ const scenarios: Scenario[] = [
           sim.career.heat = 2;
           sim.career.bustedTimer = 0;
           h.hold({}, 0.1);
-          for (const a of police) if (gap(a) < 12) arrived.add(a.id);
+          for (const a of police) {
+            if (gap(a) < 12) arrived.add(a.id);
+            // two cars side by side are 1.9 m apart, middle to middle
+            expect(fleet.cars.every(c => Math.hypot(c.pos.x-a.pos.x, c.pos.z-a.pos.z) > 1.7), `${a.id} drove through a traffic car`);
+          }
         }
         expect(arrived.size === police.length, `${arrived.size} of ${police.length} reached ${x},${z}: ${police.map(a => Math.round(gap(a)))} m away`);
       }
+    },
+  },
+  {
+    name: 'police driving (#371): a cruiser nose to nose with a stopped car backs up and goes round it',
+    run: (h) => {
+      const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      if (sim.getLocalVehicle()) h.press('enter_exit');
+      sim.population = createPopulation(data, pedestrianCrossings(sim.city), 1);
+      const fleet = sim.traffic = new TrafficFleet(data.lanes, [], 1);
+      const [car] = fleet.cars, cop = sim.agents.find(a => a.isPolice)!;
+      const cruiser = sim.vehicles.find(v => v.driverId === cop.id)!;
+      fleet.step = () => {}; // the car stays put
+      Object.assign(car.pos, { x: 0, y: 0, z: -90 });
+      car.yaw = 0;
+      car.speed = car.vel.x = car.vel.z = 0;
+      Object.assign(cruiser.pos, { x: 0, y: 0, z: -85 });
+      Object.assign(cruiser.vel, { x: 0, y: 0, z: 0 });
+      cruiser.yaw = Math.PI;
+      cruiser.speed = 0;
+      let passed = false;
+      for (let i = 0; i < 100 && !passed; i++) {
+        h.cheatTeleport(0, -150);
+        sim.career.heat = 2;
+        sim.career.bustedTimer = 0;
+        h.hold({}, 0.1);
+        passed = cruiser.pos.z < -100;
+      }
+      expect(passed, `still at ${cruiser.pos.x.toFixed(1)},${cruiser.pos.z.toFixed(1)} after 10 s`);
     },
   },
   {

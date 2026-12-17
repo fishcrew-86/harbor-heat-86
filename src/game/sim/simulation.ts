@@ -1894,7 +1894,8 @@ export class GameSimulation {
             this.career.blockedBridgeIds,
             this.elapsedSec,
             this.career.activeRaid,
-            !!patrol
+            !!patrol,
+            fleet?.cars
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
@@ -2054,8 +2055,9 @@ export class GameSimulation {
             if (obstacle.vehicle) obstacle.vehicle.yaw = v.yaw;
           }
         }
-        const driver = this.getLocalVehicle();
-        if (driver && !driver.impounded) fleet.resolveContact(driver);
+        for (const v of this.vehicles) {
+          if (v.driverId && !v.impounded && !fleet.patrolBody(v)) fleet.resolveContact(v);
+        }
         cars.push(...fleet.cars);
       }
       this.population.step(dt, observers, bodies, cars);

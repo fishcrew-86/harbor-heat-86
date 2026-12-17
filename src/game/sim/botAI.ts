@@ -10,6 +10,8 @@ import type {
 } from '../data/types';
 import { clamp, distXZ, isInOutskirts, normalizeAngle } from './math';
 import { findRoadPath } from './pathfinding';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { TrafficBody } from './pedestrians';
 
 export interface BotDriveCommand {
   throttle: number;
@@ -22,6 +24,7 @@ export interface BotDriveCommand {
 
 type Point = Pick<Vec3, 'x' | 'z'>;
 const LOOK_AHEAD = 14; // m
+const PASS_ROOM = 2.6; // m between the middles of two cars side by side
 
 const IDLE_CMD: BotDriveCommand = {
   throttle: 0,
@@ -102,19 +105,55 @@ function aimAlong(route: Point[], pos: Point): Point {
   return from;
 }
 
+/** Nose against a car that is waiting too: back up until there is room to steer round it */
+function backOff(vehicle: VehicleState, cmd: BotDriveCommand, traffic: readonly TrafficBody[]): BotDriveCommand {
+  const reversing = vehicle.speed < -0.5;
+  if (vehicle.speed > 1) return cmd;
+  const fx = Math.sin(vehicle.yaw), fz = Math.cos(vehicle.yaw);
+  const half = VEHICLE_ARCHETYPES[vehicle.archetype].length / 2;
+  const blocked = traffic.some(({ pos, radius }) => {
+    const dx = pos.x - vehicle.pos.x, dz = pos.z - vehicle.pos.z;
+    const gap = dx * fx + dz * fz - half - radius;
+    return gap > -half && gap < (reversing ? 4 : 0.5) && Math.abs(dx * fz - dz * fx) < PASS_ROOM && Math.abs(pos.y - vehicle.pos.y) < 2;
+  });
+  return blocked ? { ...cmd, throttle: -0.7, steer: -cmd.steer, handbrake: false } : cmd;
+}
+
+/** Shifts the aim sideways, staying on the road, to pass traffic in the way (#371) */
+function aimPast(vehicle: VehicleState, aim: Point, traffic: readonly TrafficBody[]): Point {
+  const { pos } = vehicle, reach = Math.hypot(aim.x - pos.x, aim.z - pos.z) || 1;
+  const ux = (aim.x - pos.x) / reach, uz = (aim.z - pos.z) / reach;
+  const speed = Math.max(8, vehicle.speed);
+  const near = traffic.flatMap((b) => {
+    const dx = b.pos.x - pos.x, dz = b.pos.z - pos.z;
+    const ahead = dx * ux + dz * uz;
+    if (ahead <= 0 || ahead > 10 + speed || Math.abs(b.pos.y - pos.y) > 2) return [];
+    // where it will be when this car draws level with it
+    const time = Math.min(2, ahead / Math.max(4, speed - b.vel.x * ux - b.vel.z * uz));
+    return [{ share: Math.min(1, ahead / reach), side: dx * uz - dz * ux + (b.vel.x * uz - b.vel.z * ux) * time }];
+  });
+  let best = 0, bestRoom = -1;
+  for (const shift of [0, 3, -3, 5.5, -5.5]) {
+    const room = Math.min(PASS_ROOM, ...near.map((b) => Math.abs(b.side - shift * b.share)));
+    if (room > bestRoom) [best, bestRoom] = [shift, room];
+  }
+  return { x: aim.x + uz * best, z: aim.z - ux * best };
+}
+
 function followRoadGraphToward(
   city: CityConfig,
   vehicle: VehicleState,
   goalPos: Vec3,
   desiredSpeed: number,
   aggressive: boolean,
-  avoidBridgeIds: string[] = []
+  avoidBridgeIds: string[],
+  traffic: readonly TrafficBody[]
 ): BotDriveCommand {
   if (distXZ(vehicle.pos, goalPos) < 24) {
-    return steerToward(vehicle, goalPos, desiredSpeed, aggressive);
+    return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, goalPos, traffic), desiredSpeed, aggressive), traffic);
   }
   const route = roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
-  return steerToward(vehicle, aimAlong(route, vehicle.pos), desiredSpeed, aggressive);
+  return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, aimAlong(route, vehicle.pos), traffic), desiredSpeed, aggressive), traffic);
 }
 
 /**
@@ -130,7 +169,8 @@ export function computeBotVehicleInput(
   blockedBridgeIds: string[],
   elapsedSec: number,
   activeRaid?: ActiveRaidState | null,
-  lanePatrol = false
+  lanePatrol = false,
+  traffic: readonly TrafficBody[] = []
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -139,7 +179,7 @@ export function computeBotVehicleInput(
     bot.botState = 'freight_route';
     const goingNorth = Math.floor(elapsedSec / 28) % 2 === 0;
     const goal = resolveCityPlacementVec3(city, goingNorth ? 'fleet_city' : 'fleet_outskirts');
-    return followRoadGraphToward(city, vehicle, goal, 16.5, false, blockedBridgeIds);
+    return followRoadGraphToward(city, vehicle, goal, 16.5, false, blockedBridgeIds, traffic);
   }
 
   // 2. Cyber-Precinct Police Cruiser: converge on active Front Business Raid OR pursue suspects at Heat >= 1
@@ -147,14 +187,14 @@ export function computeBotVehicleInput(
     if (activeRaid && activeRaid.active) {
       bot.botState = 'raid';
       vehicle.sirenActive = true;
-      return followRoadGraphToward(city, vehicle, { x: activeRaid.x, y: 0, z: activeRaid.z }, 24, true, []);
+      return followRoadGraphToward(city, vehicle, { x: activeRaid.x, y: 0, z: activeRaid.z }, 24, true, [], traffic);
     }
     const playerInCity = !isInOutskirts(city, localAgent.pos.z);
     if (heat >= 1 && playerInCity) {
       bot.botState = 'police_pursuit';
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
-      return followRoadGraphToward(city, vehicle, localAgent.pos, chaseSpeed, heat >= 2, []);
+      return followRoadGraphToward(city, vehicle, localAgent.pos, chaseSpeed, heat >= 2, [], traffic);
     }
     bot.botState = 'patrol';
     vehicle.sirenActive = false;
@@ -162,13 +202,13 @@ export function computeBotVehicleInput(
     const cityNodes = city.roadGraph.filter((n) => n.zone === 'city');
     const idx = (Math.floor(elapsedSec / 11) + bot.id.charCodeAt(bot.id.length - 1)) % cityNodes.length;
     const wp = cityNodes[idx];
-    return followRoadGraphToward(city, vehicle, { x: wp.x, y: 0, z: wp.z }, 15, false, []);
+    return followRoadGraphToward(city, vehicle, { x: wp.x, y: 0, z: wp.z }, 15, false, [], traffic);
   }
 
   // 3. Hostile rival street crew pursuit
   if (bot.botHostileToLocal) {
     bot.botState = 'chase';
-    return followRoadGraphToward(city, vehicle, localAgent.pos, 24, true, blockedBridgeIds);
+    return followRoadGraphToward(city, vehicle, localAgent.pos, 24, true, blockedBridgeIds, traffic);
   }
 
   // 4. Default road-graph city traffic patrol
@@ -177,7 +217,7 @@ export function computeBotVehicleInput(
   const cityNodes = city.roadGraph.filter((n) => n.zone === 'city');
   const idx = (Math.floor(elapsedSec / 12) + bot.id.charCodeAt(bot.id.length - 1)) % cityNodes.length;
   const wp = cityNodes[idx];
-  return followRoadGraphToward(city, vehicle, { x: wp.x, y: 0, z: wp.z }, 15.5, false, blockedBridgeIds);
+  return followRoadGraphToward(city, vehicle, { x: wp.x, y: 0, z: wp.z }, 15.5, false, blockedBridgeIds, traffic);
 }
 
 export function createEmptyPlayerInput(): PlayerInput {
