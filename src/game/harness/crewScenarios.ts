@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
 import { HARBOR_CITY } from '../data/harborCity';
-import { lightItemPos, SPRINT_SPEED, WALK_SPEED, walkPose, type Hands } from '../render/crewPose';
+import { lightItemPos, poseTorso, SPRINT_SPEED, WALK_SPEED, WAIST, walkBob, walkPose, type Hands } from '../render/crewPose';
 import { createItem, stepWorldItems } from '../sim/itemSystem';
 import { GameSimulation } from '../sim/simulation';
+import { PoseInterpolator } from '../render/poseInterpolation';
+import * as THREE from 'three';
 
 /** Crew character scenarios (#341): looks, model files and poses. Run with the rest in scenarios.ts. */
 
@@ -103,6 +105,58 @@ export const crewScenarios: { name: string; run: () => void }[] = [
       const still = at(0, 'free', Math.PI);
       expect([still.kneeL, still.kneeR, still.lean, still.sway, still.shoulders].every((v) => Math.abs(v) < 1e-9), 'stands straight');
       for (const h of ['bulk', 'gun_low', 'gun_aim'] as const) expect(at(SPRINT_SPEED, h, 0).sway === 0 && at(SPRINT_SPEED, h).lean === at(6, h).lean, `${h} stays steady`);
+    },
+  },
+  {
+    name: 'crew: the waist stays joined and the hips sway only a little as they walk',
+    run: () => {
+      const body = new THREE.Group();
+      const torso = new THREE.Group();
+      body.add(torso);
+      const waist = (part: THREE.Object3D) => part.localToWorld(new THREE.Vector3(0, WAIST, 0));
+      for (const speed of [WALK_SPEED, SPRINT_SPEED]) {
+        let split = 0;
+        let sway = 0;
+        for (let i = 0; i < 24; i++) {
+          const pose = at(speed, 'free', (i / 24) * Math.PI * 2);
+          body.rotation.z = pose.sway;
+          poseTorso(torso, pose);
+          body.updateMatrixWorld(true);
+          split = Math.max(split, waist(torso).distanceTo(waist(body)));
+          sway = Math.max(sway, Math.abs(waist(body).x));
+        }
+        expect(split < 0.005, `at ${speed} m/s the chest slides ${(split * 100).toFixed(1)} cm off the hips`);
+        expect(sway < 0.02, `at ${speed} m/s the hips sway ${(sway * 100).toFixed(1)} cm each way`);
+      }
+    },
+  },
+  {
+    name: 'crew: a walk has no jerks, in the body, knees or elbows',
+    run: () => {
+      const n = 720;
+      for (const speed of [WALK_SPEED, SPRINT_SPEED]) {
+        const parts: Record<string, (phase: number) => number> = {
+          body: walkBob, knee: (p) => at(speed, 'free', p).kneeR, elbow: (p) => at(speed, 'free', p).elbowR,
+        };
+        for (const [part, f] of Object.entries(parts)) {
+          const v = Array.from({ length: n }, (_, i) => f((i / n) * Math.PI * 2));
+          const range = Math.max(...v) - Math.min(...v);
+          // the sharpest change of speed within half a degree of the stride, as a share of the whole movement
+          const jerk = Math.max(...v.map((y, i) => Math.abs(v[(i + 1) % n] - 2 * y + v[(i + n - 1) % n]))) / range;
+          expect(jerk < 0.0004, `the ${part} jerks at ${speed} m/s: ${jerk.toFixed(5)}`);
+        }
+      }
+    },
+  },
+  {
+    name: 'crew: legs and arms move smoothly between game steps, like the body',
+    run: () => {
+      const me = { ...new GameSimulation().getLocalAgent(), walkPhase: 1 };
+      const poses = new PoseInterpolator();
+      poses.capture([], [me]);
+      poses.alpha = 0.25;
+      const drawn = poses.agent({ ...me, walkPhase: 1.2 }).walkPhase;
+      expect(Math.abs(drawn - 1.05) < 1e-9, `a quarter of the way from 1 to 1.2 should be 1.05, drawn at ${drawn}`);
     },
   },
   {

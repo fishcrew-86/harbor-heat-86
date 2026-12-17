@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
-import { LIGHT_ITEM, walkPose, type Hands } from './crewPose';
+import { LIGHT_ITEM, poseTorso, walkBob, walkPose, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -944,14 +944,12 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.leftLeg.rotation.z = bulkCarry ? -0.16 : 0;
   rig.rightLeg.rotation.z = bulkCarry ? 0.16 : 0;
   // bob twice per stride, lean slightly into the run
-  rig.body.position.y = Math.abs(Math.cos(a.walkPhase)) * 0.045 * moving - (bulkCarry ? 0.085 : 0); // sinks onto the bent knees
+  rig.body.position.y = walkBob(a.walkPhase) * moving - (bulkCarry ? 0.085 : 0); // sinks onto the bent knees
   rig.body.rotation.x = bulkCarry ? -0.34 : pose.lean;
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
   rig.body.rotation.z = bulkCarry ? Math.sin(a.walkPhase) * 0.07 * moving : pose.sway;
-  rig.torso.rotation.y = pose.torsoYaw;
-  rig.torso.rotation.z = pose.shoulders;
+  poseTorso(rig.torso, pose);
   rig.hips.rotation.y = pose.hipsYaw;
-  rig.torso.position.y = pose.breath;
   bendElbow(rig.leftArm, pose.elbowL);
   bendElbow(rig.rightArm, pose.elbowR);
   // Arms hang along local -Y. rotation.x < 0 swings a hand forward; rotation.z spreads it outward, which is
@@ -1010,7 +1008,8 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
   boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
   rig.body.position.y = 0;
   rig.body.rotation.set(0.12, 0, -steer * 0.16);
-  rig.torso.rotation.y = rig.torso.rotation.z = rig.hips.rotation.y = rig.torso.position.y = 0;
+  poseTorso(rig.torso, { torsoYaw: 0, shoulders: 0, breath: 0 });
+  rig.hips.rotation.y = 0;
   bendElbow(rig.leftArm, 0);
   bendElbow(rig.rightArm, 0);
   for (const leg of [rig.leftLeg, rig.rightLeg]) {
