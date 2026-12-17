@@ -1,3 +1,4 @@
+import { isGun, spareRounds } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES } from '../data/itemConfig';
 import { newPrinterState } from '../modes/printers';
 import type { AgentState, CityConfig, ItemEntity, ItemKind, Vec3, VehicleState } from '../data/types';
@@ -17,6 +18,7 @@ export function createItem(templateKey: keyof typeof ITEM_TEMPLATES, pos: Vec3):
     inVehicleTrunkId: null,
     holderId: null,
     ammo: tpl.ammo,
+    spareAmmo: isGun(tpl.kind) ? spareRounds(tpl.kind) : undefined,
     trashCount: tpl.kind === 'garbage_bag' ? 0 : undefined,
     freightIntegrity: tpl.kind === 'freight_pallet' ? 100 : undefined,
     printer: isPrinter(tpl.kind) ? newPrinterState() : undefined,

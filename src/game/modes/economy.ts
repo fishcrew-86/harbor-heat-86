@@ -1,3 +1,4 @@
+import { isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
@@ -31,6 +32,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     placedHideoutItems: [],
     placeableInventory: [],
     loosePrinters: [],
+    guns: null,
     ownedFrontIds: [],
     powerCapacity: REAL_ESTATE_TIERS[1].powerCap,
     powerUsed: 0,
@@ -105,6 +107,8 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
 
   // 3. Hidden storage (#45): drop any unknown item kinds, keep valid stashed items
   state.hiddenItems = (state.hiddenItems ?? []).filter((entry) => Boolean(entry && ITEM_TEMPLATES[entry.kind]));
+
+  state.guns = state.guns?.filter((gun) => isGun(gun.kind)) ?? null;
 
   // 4. Impounded vehicles (#82): deduplicate valid vehicle IDs
   state.impoundedVehicleIds = Array.from(new Set((state.impoundedVehicleIds ?? []).filter((id) => typeof id === 'string' && id.length > 0)));
