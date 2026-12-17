@@ -8,7 +8,7 @@ pitched up it is a lighter gun, pitched down a heavier one. Sources (all CC0 1.0
   rifle    "Shot of Winchester Magnum XTR", BigSoundBank s0397     reload  "Pistol, cocking #2" s1985, "Gun, loading #4" s1991
   near     "Small Explosion", lorenzgillner, freesound 271979      cap     "Firecracker gun" #1 #4 #6, BigSoundBank s1997 s2000 s2002
   latch    "metalLatch", Kenney RPG Audio                          chain   "Medium chain" #1 #2, "Small chain #3", BigSoundBank
-  ratchet  "Small ratchet", "Large ratchet", BigSoundBank s0794 s0795
+  key      "Interior door lock", BigSoundBank s0037
 """
 import os, subprocess, sys, tempfile
 import numpy as np, soundfile as sf
@@ -37,7 +37,7 @@ def cut(name, frm, to, st=0, die=None, low=None, high=None, db=0, at=0):
     return x / np.abs(x).max() * 10 ** (db / 20), at
 
 
-def mix(layers, sec, peak, drive=0):
+def mix(layers, sec, peak, drive=0, fade=0.05):
     y = np.zeros((int(sec * SR), 2))
     for x, at in layers:
         i = int(at * SR)
@@ -46,7 +46,7 @@ def mix(layers, sec, peak, drive=0):
     if drive:  # a shot overloads the microphone: the body comes up against the crack
         y = np.tanh(y / np.abs(y).max() * drive)
     t = np.arange(len(y))[::-1, None] / SR
-    y = y * np.minimum(1, t / 0.05)
+    y = y * np.minimum(1, t / fade)
     return y / np.abs(y).max() * peak
 
 
@@ -71,6 +71,10 @@ def catch(n, which, **k):
     return cut(f'reload_{odd + 2 * (n % 4)}', frm, to, **k)
 
 
+def key(n, **k):
+    return cut(f'key_{n + 1}', 0.15, 0.42, **k)
+
+
 def latch(n, **k):
     return cut(f'latch_{n % 4 + 1}', 0.03, 0.28, **k)
 
@@ -79,26 +83,26 @@ v = [0, 0.35, -0.3, 0.15]  # semitones: no two takes quite alike
 SOUNDS = {
     # id: (takes, function of the take)
     'shot_sidearm': (4, lambda n: mix([rifle(n, 0.9, st=4 + v[n], die=0.13), cap(n, st=-4, db=-5), near(n, 0.5, st=5, die=0.06, db=-5)], 0.75, 0.74, 2.2)),
-    'shot_smg': (4, lambda n: mix([rifle(n, 0.6, st=7 + v[n], die=0.07), cap(n, st=-1, db=-4, die=0.04), near(n, 0.3, st=9, die=0.035, db=-6)], 0.42, 0.6, 2)),
-    'shot_bolt_rifle': (3, lambda n: mix([rifle(n, 2.15, st=v[n]), near(n, 0.9, st=-1, die=0.12, db=-5)], 2.1, 0.76, 2.6)),
+    'shot_smg': (4, lambda n: mix([rifle(n, 0.8, st=5 + v[n], die=0.14)], 0.5, 0.6, 1.3)),
+    'shot_bolt_rifle': (3, lambda n: mix([rifle(n, 2.15, st=v[n]), near(n, 0.9, st=-1, die=0.12, db=-5)], 2.1, 0.76, 2.6, fade=0.9)),
     'shot_shotgun': (3, lambda n: mix([near(n, 1.3, st=-1 + v[n], die=0.3), rifle(n, 1.6, st=-6 + v[n], die=0.3, db=-2), cap(n, st=-9, db=-8)], 1.5, 0.76, 2.8)),
-    'shot_assault_rifle': (4, lambda n: mix([rifle(n, 0.9, st=1.5 + v[n], die=0.12), near(n, 0.5, st=3, die=0.06, db=-4), cap(n, st=-6, db=-8, die=0.05)], 0.75, 0.7, 2.4)),
-    'shot_machine_gun': (4, lambda n: mix([rifle(n, 0.9, st=-3 + v[n], die=0.12), near(n, 0.6, st=0, die=0.08, db=-2), cut(f'chain_{[1, 2, 4, 1][n]}', 0.13, 0.25, st=3, die=0.04, db=-17, at=0.02)], 0.8, 0.74, 2.6)),
+    'shot_assault_rifle': (4, lambda n: mix([rifle(n, 0.9, st=2.5 + v[n], die=0.12), near(n, 0.5, st=3, die=0.06, db=-4), cap(n, st=-6, db=-8, die=0.05)], 0.75, 0.7, 2.4)),
+    'shot_machine_gun': (4, lambda n: mix([rifle(n, 0.9, st=-4 + v[n], die=0.12), near(n, 0.6, st=0, die=0.08, db=-2), cut(f'chain_{[1, 2, 4, 1][n]}', 0.13, 0.25, st=3, die=0.04, db=-17, at=0.02)], 0.8, 0.74, 2.6)),
     'quiet_sidearm': (4, lambda n: mix([rifle(n, 0.5, st=v[n], die=0.07, low=2200, high=250), catch(n, 'a', st=-1, db=-9, at=0.04)], 0.4, 0.2)),
-    'quiet_smg': (4, lambda n: mix([rifle(n, 0.3, st=5 + v[n], die=0.035, low=3500), catch(n, 'a', st=3, die=0.03, db=-9, at=0.02)], 0.22, 0.16)),
-    'quiet_bolt_rifle': (3, lambda n: mix([rifle(n, 0.8, st=-3 + v[n], die=0.1, low=1800), cap(n, st=-11, low=2400, db=-10)], 0.6, 0.26)),
+    'quiet_smg': (4, lambda n: mix([rifle(n, 0.4, st=2 + v[n], die=0.06, low=2200, high=250), catch(n, 'a', st=1, die=0.04, db=-10, at=0.03)], 0.3, 0.16)),
+    'quiet_bolt_rifle': (3, lambda n: mix([rifle(n, 0.8, st=-3 + v[n], die=0.1, low=1800), cap(n, st=-11, low=2400, db=-10)], 0.6, 0.3)),
     'gun_dry': (2, lambda n: mix([catch(n, 'b', st=2, die=0.03)], 0.12, 0.3)),
     'gun_mag_out': (2, lambda n: mix([catch(n, 'a', st=2, db=-3, die=0.04), catch(n, 'lift', st=-2, at=0.09, db=-2)], 0.36, 0.26)),
     'gun_mag_in': (2, lambda n: mix([catch(n, 'lift', st=-1, db=-9), catch(n, 'b', st=-3, at=0.08), latch(n, st=-3, at=0.08, db=-5)], 0.42, 0.34)),
     'gun_slide': (2, lambda n: mix([cut(f'reload_{[2, 6][n]}', 0, 0.45)], 0.45, 0.36)),
-    'gun_bolt_open': (2, lambda n: mix([catch(n, 'a', st=-2, db=-3), catch(n, 'lift', st=-3, at=0.1)], 0.4, 0.3)),
-    'gun_bolt_close': (2, lambda n: mix([catch(n, 'lift', st=-4, db=-4), catch(n, 'b', st=-2, at=0.17)], 0.45, 0.32)),
+    'gun_bolt_open': (2, lambda n: mix([catch(n, 'a', st=-2, db=-3), catch(n, 'lift', st=-3, at=0.1)], 0.4, 0.2)),
+    'gun_bolt_close': (2, lambda n: mix([catch(n, 'lift', st=-4, db=-4), catch(n, 'b', st=-2, at=0.17)], 0.45, 0.21)),
     'gun_pump': (2, lambda n: mix([catch(n, 'lift', st=-6, db=-1), catch(n, 'drop', st=-6, at=0.21), latch(n, st=-7, at=0.21, db=-6)], 0.55, 0.42)),
     'gun_round_in': (2, lambda n: mix([catch(n, 'a', st=-1 - n, die=0.05), latch(n, st=1, db=-8, at=0.02)], 0.22, 0.24)),
     'gun_cover': (2, lambda n: mix([latch(n, st=-5), catch(n, 'b', st=-6, db=-4)], 0.4, 0.36)),
     'gun_belt': (2, lambda n: mix([cut(f'chain_{[1, 4][n]}', 0, 0.8, st=-3, low=6000)], 0.65, 0.24)),
-    'gun_suppressor_on': (2, lambda n: mix([cut('ratchet_1', 0.41, 0.66, st=-3, low=5000, db=-6), cut('ratchet_3', 0.41, 0.66, st=-2, low=5000, db=-5, at=0.24), catch(n, 'a', st=0, at=0.5)], 0.65, 0.2)),
-    'gun_suppressor_off': (2, lambda n: mix([catch(n, 'a', st=1, db=-3), cut('ratchet_3', 0.41, 0.66, st=-2, low=5000, db=-4, at=0.1), cut('ratchet_1', 0.41, 0.66, st=-3, low=5000, db=-5, at=0.34)], 0.6, 0.2)),
+    'gun_suppressor_on': (2, lambda n: mix([catch(n, 'lift', st=-3, db=-5), key(n, st=-2, low=5000, db=-5, at=0.14), catch(n + 1, 'a', st=-2, at=0.46)], 0.65, 0.2)),
+    'gun_suppressor_off': (2, lambda n: mix([catch(n, 'a', st=-2, db=-2), key(n, st=-1, low=5000, db=-4, at=0.12), catch(n + 1, 'lift', st=-3, db=-3, at=0.4)], 0.62, 0.2)),
 }
 
 os.makedirs(out, exist_ok=True)
