@@ -449,7 +449,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const syncSceneMeshes = () => {
     const snap = sim.getSnapshot();
-    crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT);
+    crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     if (traffic && sim.traffic) {
       traffic.root.visible = snap.isHost;
       if (snap.isHost) traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career));

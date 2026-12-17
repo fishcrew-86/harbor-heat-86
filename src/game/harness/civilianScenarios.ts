@@ -9,6 +9,8 @@ import { navFile } from './bakeNav';
 import { querySupportSurface } from '../sim/math';
 import type { CarBody } from '../sim/propCollision';
 import { hipCentre, JOINTS, LINKS, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, torsoForward, type Joint, type Ragdoll, type RagdollWorld } from '../sim/ragdoll';
+import * as THREE from 'three';
+import { PedestrianMeshes } from '../render/pedestrianMeshes';
 import { TrafficFleet } from '../sim/traffic';
 import type { AgentHarness } from './agentHarness';
 
@@ -624,6 +626,72 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const at0 = driver.travel;
       h.wait(5);
       expect(driver.travel > at0 + 5, 'and drive on once the road is clear');
+    },
+  },
+  {
+    name: 'civilians: the drawn body follows its joints without a pop',
+    run: (h) => {
+      for (const way of [0, 2, 4]) {
+        const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+        const parts = mesh.root.children[0] as THREE.InstancedMesh, m = new THREE.Matrix4();
+        const centres = () => Array.from({ length: parts.count }, (_, i) => { parts.getMatrixAt(i, m); return new THREE.Vector3().setFromMatrixPosition(m); });
+        let time = 0, last: THREE.Vector3[] | null = null, joints: Vec3[] | null = null;
+        const seen = new Set<string>();
+        const frame = () => {
+          t.pop.step(DT, [p.pos], [], [], t.world);
+          seen.add(p.state);
+          time += DT;
+          mesh.update([p], new THREE.Vector3(p.pos.x, p.pos.y + 2, p.pos.z + 5), time); // synthetic fixture
+          const now = centres();
+          const moved = p.ragdoll && joints ? Math.max(...p.ragdoll.points.map((q, i) => Math.hypot(q.x - joints![i].x, q.y - joints![i].y, q.z - joints![i].z))) : 0;
+          expect(now.every((c) => Number.isFinite(c.x + c.y + c.z)), 'every part should have a place');
+          if (last && last.length === now.length) now.forEach((c, i) => {
+            const jump = c.distanceTo(last![i]);
+            expect(jump < 0.13 + moved, `part ${i} jumped ${jump.toFixed(2)} m while ${p.state} (rise ${p.rise.toFixed(2)})`);
+          });
+          last = now;
+          joints = p.ragdoll ? p.ragdoll.points.map((q) => ({ ...q })) : null;
+        };
+        const play = (done: () => boolean) => { for (let i = 0; i < 40 * 60 && !done(); i++) frame(); };
+        for (let i = 0; i < 60; i++) frame();
+        t.pop.hit(p.id, hitOn(p, { dv: { x: Math.sin(way) * 9, y: 1, z: Math.cos(way) * 9 } }));
+        // hit again half-way up: that starts a new fall from a pose only the drawing knows
+        play(() => p.state === 'gettingUp' && p.rise > 0.5);
+        t.pop.hit(p.id, hitOn(p, { damage: 5, dv: { x: 4, y: 1, z: 0 } }));
+        play(() => seen.has('returning') && p.state === 'walking');
+        expect(['ragdoll', 'down', 'gettingUp', 'returning', 'walking'].every((q) => seen.has(q)), `the test should see a whole recovery, not ${[...seen].join()}`);
+        mesh.dispose();
+      }
+    },
+  },
+  {
+    name: 'civilians: a lying body is drawn lying down, and leaves nothing behind when replaced',
+    run: (h) => {
+      const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+      const parts = mesh.root.children[0] as THREE.InstancedMesh, m = new THREE.Matrix4();
+      const eye = new THREE.Vector3(p.pos.x, p.pos.y + 2, p.pos.z + 5); // synthetic fixture
+      const top = () => Math.max(...Array.from({ length: parts.count }, (_, i) => { parts.getMatrixAt(i, m); return m.elements[13]; })) - p.pos.y;
+      mesh.update([p], eye, 0);
+      expect(top() > 1.5, 'standing');
+      t.pop.hit(p.id, hitOn(p));
+      until(t, () => p.pos, () => p.state === 'down', 12, 'they should land');
+      for (let i = 1; i < 30; i++) mesh.update([p], eye, i * DT);
+      expect(top() < 0.6, `lying, but a part is drawn ${top().toFixed(2)} m up`);
+      const late = new PedestrianMeshes(), first = late.root.children[0] as THREE.InstancedMesh;
+      late.update([p], eye, 0);
+      for (let i = 0; i < first.count; i++) {
+        first.getMatrixAt(i, m);
+        const off = new THREE.Vector3().setFromMatrixPosition(m).distanceTo(new THREE.Vector3().copy(p.pos));
+        expect(off < 2, `someone first seen lying should be drawn there, not ${off} m away`);
+      }
+      late.dispose();
+      const people = t.pop.people;
+      for (const q of crowd(t, p).slice(0, 8)) t.pop.hit(q.id, hitOn(q));
+      for (let i = 30; i < 90; i++) { t.pop.step(DT, [p.pos], [], [], t.world); mesh.update(people, eye, i * DT); }
+      expect(parts.count <= parts.instanceMatrix.count, 'everyone should fit in the batch');
+      mesh.update([people[20]], eye, 2);
+      expect((mesh as unknown as { poses: Map<number, unknown> }).poses.size === 1, 'people who are gone should be forgotten');
+      mesh.dispose();
     },
   },
 ];
