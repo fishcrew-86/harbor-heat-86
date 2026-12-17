@@ -80,7 +80,8 @@ export function computeBotVehicleInput(
   blockedBridgeIds: string[],
   elapsedSec: number,
   activeRaid?: ActiveRaidState | null,
-  lanePatrol = false
+  lanePatrol = false,
+  zones: readonly import('./perception').SearchZone[] = []
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -105,6 +106,17 @@ export function computeBotVehicleInput(
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
       return followRoadGraphToward(city, vehicle, localAgent.pos, chaseSpeed, heat >= 2, []);
+    }
+    if (zones.length) {
+      bot.botState = 'search';
+      vehicle.sirenActive = false;
+      const unit = bot.id.charCodeAt(bot.id.length-1);
+      const sweep = Math.floor(elapsedSec/10);
+      const zone = zones[(unit + Math.floor(sweep/2)) % zones.length];
+      const nodes = city.roadGraph.filter(n => Math.hypot(n.x-zone.pos.x, n.z-zone.pos.z) <= zone.radius);
+      const node = nodes.length ? nodes[(sweep+unit) % nodes.length] : undefined;
+      const goal = node ? { x: node.x, y: 0, z: node.z } : zone.pos;
+      return followRoadGraphToward(city, vehicle, goal, 14, false, blockedBridgeIds);
     }
     bot.botState = 'patrol';
     vehicle.sirenActive = false;

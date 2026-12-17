@@ -274,7 +274,6 @@ export class GameSimulation {
   /** Recent pistol shots (newest last, capped) for the renderer: tracer, muzzle flash, impact, sound */
   public shotEvents: ShotEvent[] = [];
   private shotSeq = 0;
-  private burstReportedSec = -Infinity;
   /** Seconds until fired rounds are saved; null when nothing is waiting */
   private gunSaveSec: number | null = null;
   /** A click that lands during the pistol's cooldown still fires once the cooldown ends (seconds left) */
@@ -492,7 +491,7 @@ export class GameSimulation {
     }
     this.career.dirtyCash -= spec.cost;
     this.saveGuns();
-    this.sandbox.pushEvent(`Purchased ${spec.label} (${gunAmmoText(gun)}). Firing in public spikes Heat!`, 'gold');
+    this.sandbox.pushEvent(`Purchased ${spec.label} (${gunAmmoText(gun)}). Witnesses can report loud shots.`, 'gold');
   }
 
   /** One suppressor per gun you carry; it comes fitted */
@@ -1901,7 +1900,8 @@ export class GameSimulation {
             this.career.blockedBridgeIds,
             this.elapsedSec,
             this.career.activeRaid,
-            !!patrol
+            !!patrol,
+            this.perception.zones
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
@@ -2257,11 +2257,6 @@ export class GameSimulation {
     });
 
     if (this.roomSync.isHost) this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
-    if (suppressed || isInOutskirts(this.city, local.pos.z)) return;
-    // an automatic's burst is called in about once a second, not once a bullet
-    if (spec.fire === 'auto' && Math.abs(this.elapsedSec - this.burstReportedSec) < 1) return;
-    this.burstReportedSec = this.elapsedSec;
-    this.addCrimeHeat(2, 'Gunfire reported in public district!');
   }
 
   private castBullet(world: RayWorld, local: AgentState, origin: Vec3, dir: Vec3, minDist: number, maxRange: number): RayHit {

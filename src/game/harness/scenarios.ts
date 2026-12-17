@@ -4844,6 +4844,65 @@ const scenarios: Scenario[] = [
       expect(!sim.perception.suspicion(witness), 'removing the mask drains suspicion');
     },
   },
+  {
+    name: 'reports (#359): interrupting a civilian call prevents a zone, a completed call reports the original find',
+    run: (h) => {
+      const sim = h.sim;
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const pop = createPopulation(data, pedestrianCrossings(sim.city), 1);
+      const w = pop.people[0], start = { ...w.pos };
+      const sense = new Perception();
+      const tick = (frames: number) => {
+        for (let i=0; i<frames; i++) {
+          pop.step(1/60, [start], [], []);
+          sense.step(1/60, [], pop.people, 12, { agents: [], vehicles: [], colliders: [], ignoreAgentId: null });
+        }
+      };
+      sense.notice('shot', start);
+      tick(120);
+      expect(w.call?.run === 0 && w.call.remaining > 9, 'run, then begin a ten-second call');
+      expect(Math.hypot(w.pos.x-start.x, w.pos.z-start.z) > 1, 'caller runs along a path');
+      const impact = pop.hit(w.id, { sourceId: 'test', byPlayer: true, point: w.pos,
+        dv: { x: 0, y: 1, z: 1 }, damage: 1, knockdown: true });
+      expect(impact === 'down', 'knock the caller off their feet');
+      tick(720);
+      expect(!w.call && !sense.zones.length, 'no report after an interrupted call');
+      const fresh = createPopulation(data, pedestrianCrossings(sim.city), 2);
+      for (const person of fresh.people) fresh.place(person.id, start, 1);
+      const world = { agents: [], vehicles: [], colliders: [], ignoreAgentId: null };
+      sense.notice('shot', start);
+      for (let i=0; i<690; i++) sense.step(1/60, [], fresh.people, 12, world);
+      expect(!sense.zones.length, 'no early report');
+      sense.step(1/60, [], fresh.people, 12, world);
+      expect(sense.zones.length === 1 && sense.zones[0].level === 1, 'two calls about one shot count once');
+      expect(sense.zones[0].pos.x === start.x && sense.zones[0].radius === 60, 'search the original scene');
+    },
+  },
+  {
+    name: 'reports (#359): officers search a reported scene without personal Heat, raise the zone and stand down',
+    run: (h) => {
+      const sim = h.sim, sense = sim.perception;
+      const officer = sim.agents.find(a => a.isPolice)!;
+      const source = { ...officer.pos };
+      const heat = sim.career.heat;
+      sense.notice('glass', source);
+      h.wait(1/60);
+      const zone = sense.zones[0];
+      const matches = (level: number, radius: number) => zone?.level === level && zone.radius === radius;
+      expect(matches(1, 60), 'officer immediately reports the aftermath');
+      h.wait(0.1);
+      expect(officer.botState === 'search' && sim.career.heat === heat, 'investigate without pursuing the player');
+      for (let i=0; i<6; i++) {
+        sense.notice('shot', source);
+        h.wait(0.1);
+      }
+      expect(matches(5, 120) && sim.career.heat === heat, 'level and radius cap');
+      h.wait(30);
+      expect(matches(4, 105), 'lose one level every quiet thirty seconds');
+      h.wait(120);
+      expect(!sense.zones.length && sim.agents.find(a => a.id === officer.id)?.botState === 'patrol', 'expire and return to patrol');
+    },
+  },
   ...gunScenarios,
 ];
 

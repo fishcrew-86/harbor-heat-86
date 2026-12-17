@@ -18,6 +18,7 @@ export type CivilianState = 'idle' | 'planning' | 'walking' | 'waiting'
   | 'stumbling' | 'ragdoll' | 'down' | 'gettingUp' | 'returning' | 'dead';
 
 export interface Pedestrian {
+  call?: { source: Vec3; run: number; remaining: number };
   id: number;
   pos: Vec3;
   yaw: number;
@@ -441,6 +442,7 @@ export class PedestrianPopulation {
   }
 
   private paceOf(w: Walker): number {
+    if (w.call && w.health >= TUNING.limpHealth) return 3.2;
     return w.health < TUNING.limpHealth ? w.pace * TUNING.limpPace : w.pace;
   }
 
@@ -448,7 +450,7 @@ export class PedestrianPopulation {
   private plan() {
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[this.cursor++ % this.walkers.length];
-      if (w.pause > 0 || w.path.length || HIT_STATES.has(w.state)) continue;
+      if ((w.pause > 0 && !w.call) || w.path.length || HIT_STATES.has(w.state)) continue;
       if (!w.search) {
         const goal = this.nav.randomReachablePoint(w.pos, 12, 65, this.random);
         if (!goal) { w.pause = 1; continue; }
@@ -479,6 +481,12 @@ export class PedestrianPopulation {
       w.near = near;
       if (HIT_STATES.has(w.state)) {
         this.recover(w, dt, bodies, cars, world);
+        continue;
+      }
+      // Finish crossing before stopping to make the call.
+      if (w.call?.run === 0 && !this.nav.crossingAt(w.pos.x, w.pos.z)) {
+        w.speed = 0;
+        w.pending = 0;
         continue;
       }
       if (w.pause > 0) w.pause -= dt;
