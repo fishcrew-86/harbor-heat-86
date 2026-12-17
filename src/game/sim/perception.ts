@@ -40,10 +40,14 @@ export interface SearchZone {
   quiet: number;
 }
 
-/** Reports identify the scene of a find, never the player. */
 export class Perception {
   readonly zones: SearchZone[] = [];
-  private readonly reported = new WeakSet<Vec3>();
+  private readonly reported = new WeakMap<Vec3, SearchZone>();
+  private identified?: SearchZone;
+  tracked?: SearchZone;
+  private alarmZone?: SearchZone;
+  private unseen = 0;
+  private lastCar?: string;
   private readonly levels = new WeakMap<Witness, number>();
   private readonly events: Stimulus[] = [];
 
@@ -52,17 +56,19 @@ export class Perception {
   }
 
   get needsSight(): boolean {
-    return this.events.some(event => event.kind in FILL_SECONDS);
+    return this.events.some(event => event.kind !== 'glass');
   }
 
   /** Positions are copied because the source can move before the end of the tick. */
   notice(kind: Sound | Sight, pos: Vec3) {
-    if (kind !== 'suppressed') this.events.push({ kind, pos: { ...pos } });
+    this.events.push({ kind, pos: { ...pos } });
   }
 
   step(dt: number, agents: readonly AgentState[], people: readonly Pedestrian[], hour: number, world: RayWorld) {
+    this.identified = undefined;
     for (let i = this.zones.length-1; i >= 0; i--) {
       const zone = this.zones[i];
+      if (zone === this.tracked && zone.level === 1) continue;
       zone.quiet += dt;
       while (zone.quiet >= 30-1e-9 && zone.level > 0) {
         zone.quiet -= 30;
@@ -80,7 +86,7 @@ export class Perception {
       if (p.call) {
         if (p.call.run > 0) p.call.run = p.call.run <= dt + 1e-9 ? 0 : p.call.run-dt;
         else if ((p.call.remaining -= dt) <= 1e-9) {
-          this.report(p.call.source);
+          this.report(p.call.source, p.call.identifies);
           p.call = undefined;
         }
       }
@@ -89,19 +95,73 @@ export class Perception {
     this.events.length = 0;
   }
 
-  private report(source: Vec3) {
+  /** Apply identification and escape before the simulation updates bridge locks. */
+  track(dt: number, player: AgentState, agents: readonly AgentState[], hour: number, world: RayWorld, heat: number, outskirts: boolean) {
+    const switched = player.vehicleId && this.lastCar && player.vehicleId !== this.lastCar;
+    if (player.vehicleId) this.lastCar = player.vehicleId;
+    if (!heat || !player.alive) {
+      if (this.alarmZone) {
+        const index = this.zones.indexOf(this.alarmZone);
+        if (index >= 0) this.zones.splice(index, 1);
+        this.alarmZone = undefined;
+      }
+      this.tracked = undefined;
+      this.unseen = 0;
+      if (!player.alive || !this.identified) return heat;
+    }
+    if (outskirts) {
+      this.unseen = 0;
+      return heat;
+    }
+    if (this.identified) {
+      this.tracked = this.identified;
+      heat = Math.max(heat, this.tracked.level);
+      this.unseen = 0;
+    }
+    const target = { ...player.pos, y: player.pos.y + 1.2 };
+    const seen = agents.some(a => a.isPolice && a.alive && canSee(a, target, hour, world));
+    // Legacy alarm and raid Heat starts at the incident.
+    if (!this.tracked) {
+      this.tracked = { pos: { ...player.pos }, level: heat, radius: 45 + heat*15, quiet: 0 };
+      this.zones.push(this.tracked);
+      this.alarmZone = this.tracked;
+    }
+    const zone = this.tracked;
+    if (seen) {
+      zone.pos = { ...player.pos };
+      zone.quiet = 0;
+    } else if (switched) heat--;
+    const outside = Math.hypot(zone.pos.x-player.pos.x, zone.pos.z-player.pos.z) > zone.radius;
+    this.unseen = !seen && outside ? this.unseen + dt : 0;
+    if (this.unseen >= 15-1e-9 && heat) {
+      heat--;
+      this.unseen = 0;
+    }
+    if (!heat) this.tracked = undefined;
+    return heat;
+  }
+
+  private report(source: Vec3, identifies: boolean) {
     // All witnesses of a single event share the same snapshot of its position.
-    if (this.reported.has(source)) return;
-    this.reported.add(source);
+    const zone = this.reported.get(source) ?? this.findZone(source);
+    this.reported.set(source, zone);
+    if (identifies && zone.level >= (this.identified?.level ?? 0)) this.identified = zone;
+  }
+
+  private findZone(source: Vec3) {
     const zone = this.zones.find(z => Math.hypot(z.pos.x-source.x, z.pos.z-source.z) <= z.radius);
     if (!zone) {
-      this.zones.push({ pos: source, level: 1, radius: 60, quiet: 0 });
+      const fresh = { pos: source, level: 1, radius: 60, quiet: 0 };
+      this.zones.push(fresh);
+      return fresh;
     } else {
       zone.quiet = 0;
+      if (zone === this.alarmZone) this.alarmZone = undefined;
       if (zone.level < 5) {
         zone.level++;
         zone.radius += 15;
       }
+      return zone;
     }
   }
 
@@ -112,10 +172,13 @@ export class Perception {
     }
     let rate = 0;
     let instant = false;
+    let identifies = false;
     let source: Vec3 | undefined;
     for (const { kind, pos } of this.events) {
       if (kind === 'shot' || kind === 'glass' || kind === 'suppressed') {
-        if (!canHear(w.pos, kind, pos)) continue;
+        if (kind !== 'glass' && canSee(w, pos, hour, world)) identifies = true;
+        else if (canHear(w.pos, kind, pos)) identifies = false;
+        else continue;
       } else {
         if (!canSee(w, pos, hour, world)) continue;
         if (FILL_SECONDS[kind] > 0) {
@@ -123,9 +186,11 @@ export class Perception {
           if (1/FILL_SECONDS[kind] > rate) {
             rate = 1/FILL_SECONDS[kind];
             source = pos;
+            identifies = kind === 'mask';
           }
           continue;
         }
+        identifies = true;
       }
       source = pos;
       instant = true;
@@ -135,8 +200,8 @@ export class Perception {
     if (!level && !source) return;
     const next = instant ? 1 : level + dt*(rate || -1/DRAIN_SECONDS);
     if (source && (instant || level < 1) && next >= 1-1e-9) {
-      if ('isPolice' in w) this.report(source);
-      else if (!w.call) w.call = { source, run: 1.5, remaining: 10 };
+      if ('isPolice' in w) this.report(source, identifies);
+      else if (!w.call) w.call = { source, identifies, run: 1.5, remaining: 10 };
     }
     if (next <= 1e-9) this.levels.delete(w);
     else this.levels.set(w, next >= 1-1e-9 ? 1 : next);

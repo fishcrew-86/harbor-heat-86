@@ -18,7 +18,7 @@ export type CivilianState = 'idle' | 'planning' | 'walking' | 'waiting'
   | 'stumbling' | 'ragdoll' | 'down' | 'gettingUp' | 'returning' | 'dead';
 
 export interface Pedestrian {
-  call?: { source: Vec3; run: number; remaining: number };
+  call?: { source: Vec3; identifies: boolean; run: number; remaining: number };
   id: number;
   pos: Vec3;
   yaw: number;

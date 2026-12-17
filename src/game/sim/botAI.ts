@@ -81,7 +81,8 @@ export function computeBotVehicleInput(
   elapsedSec: number,
   activeRaid?: ActiveRaidState | null,
   lanePatrol = false,
-  zones: readonly import('./perception').SearchZone[] = []
+  zones: readonly import('./perception').SearchZone[] = [],
+  lastSeen?: Vec3
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -105,7 +106,7 @@ export function computeBotVehicleInput(
       bot.botState = 'police_pursuit';
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
-      return followRoadGraphToward(city, vehicle, localAgent.pos, chaseSpeed, heat >= 2, []);
+      return followRoadGraphToward(city, vehicle, lastSeen ?? localAgent.pos, chaseSpeed, heat >= 2, []);
     }
     if (zones.length) {
       bot.botState = 'search';
