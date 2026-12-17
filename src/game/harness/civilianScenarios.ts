@@ -840,6 +840,35 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
+    name: 'civilians: a body on the pavement beside a crossing does not hold up traffic',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(h.sim.city), nav = gridProvider(data);
+      const pop = h.sim.population = createPopulation(data, crossings);
+      const fleet = new TrafficFleet(data.lanes, crossings, 25); // sets off once a body lies there
+      const onPavement = (p: { x: number; z: number }) => nav.isWalkable(p.x, p.z) && nav.crossingAt(p.x, p.z) === null;
+      // at a junction, where a car waits for its turn until nobody is crossing
+      const ahead = fleet.cars.flatMap((car) => data.lanes[car.lane].stops.filter((s) => s.distance > car.s + 8 && s.distance > car.path.length - 12).map((stop) => ({ car, stop })));
+      const found = ahead.find(({ car, stop }) => {
+        const { x0, x1, z0, z1 } = crossings[stop.crossing - 1].strip;
+        // traffic takes anyone within 0.4 m of the strip for someone about to cross
+        const beside = (p: { x: number; z: number }) => onPavement(p) && p.x > x0 - 0.4 && p.x < x1 + 0.4 && p.z > z0 - 0.4 && p.z < z1 + 0.4;
+        const spot = [x0 - 0.2, (x0 + x1) / 2, x1 + 0.2].flatMap((x) => [z0 - 0.2, (z0 + z1) / 2, z1 + 0.2].map((z) => ({ x, z }))).find(beside);
+        if (!spot) return false;
+        const side = Math.sign((spot.x - car.pos.x) * Math.cos(car.yaw) - (spot.z - car.pos.z) * Math.sin(car.yaw));
+        h.cheatTeleport(spot.x + Math.cos(car.yaw) * side * 8, spot.z - Math.sin(car.yaw) * side * 8); // in sight, away from the road
+        const id = h.cheatPlaceCivilian(spot.x, spot.z), person = pop.people.find((q) => q.id === id)!;
+        pop.hit(id, { sourceId: 'test', byPlayer: false, point: { ...person.pos, y: 0.5 }, dv: { x: 0, y: 0.2, z: 0 }, damage: 999, knockdown: true });
+        h.wait(3);
+        return beside(person.pos);
+      });
+      expect(!!found, 'a body should come to rest on the pavement beside a crossing with a car on its way');
+      const { car, stop } = found!, start = car.travel, way = stop.distance - car.s;
+      h.sim.traffic = fleet;
+      for (let i = 0; i < 40 && car.travel < start + way + 6; i++) h.wait(1);
+      expect(car.travel >= start + way + 6, `the car should drive past the body, not stop ${(start + way - car.travel).toFixed(1)} m short of the crossing`);
+    },
+  },
+  {
     name: 'civilians: the drawn body follows its joints without a pop',
     run: (h) => {
       for (const way of [0, 2, 4]) {

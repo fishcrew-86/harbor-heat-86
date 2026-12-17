@@ -1983,10 +1983,11 @@ export class GameSimulation {
         vel: { x: Math.sin(p.yaw) * p.speed, y: 0, z: Math.cos(p.yaw) * p.speed },
       });
       if (fleet) {
-        // anyone off their feet in the road is something to stop for
-        const fallen = this.population.people.filter((p) => p.ragdoll || p.state === 'returning' || p.state === 'stumbling')
+        // anyone off their feet in the road is something to stop for; a body on the pavement is not, nor is it waiting to cross
+        const people = this.population.people.filter((p) => !p.ragdoll || !this.population!.onPavement(p.pos.x, p.pos.z));
+        const fallen = people.filter((p) => p.ragdoll || p.state === 'returning' || p.state === 'stumbling')
           .map((p) => ({ pos: p.pos, vel: { x: 0, y: 0, z: 0 }, radius: p.ragdoll ? 0.9 : 0.4 }));
-        fleet.step(dt, walkers.concat(bodies), cars.concat(fallen, bodies.map(pos => ({
+        fleet.step(dt, people.map((p) => p.pos).concat(bodies), cars.concat(fallen, bodies.map(pos => ({
           pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
         }))));
         // Lane motion runs after normal physics. Publish final poses and

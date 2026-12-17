@@ -414,7 +414,7 @@ export class PedestrianPopulation {
     return known;
   }
 
-  private onPavement(x: number, z: number): boolean {
+  onPavement(x: number, z: number): boolean {
     return this.nav.isWalkable(x, z) && this.nav.crossingAt(x, z) === null;
   }
 
