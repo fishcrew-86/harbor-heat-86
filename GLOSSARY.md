@@ -58,6 +58,10 @@ _Avoid_: Contraband (when meaning all of it), loot
 An arrest. The police confiscate the **Illicit Goods** on the player and in their vehicle.
 _Avoid_: Arrest, caught
 
+**Police Stop**:
+Police searching a player who is not wearing a **Mask**. Finding **Illicit Goods** ends in a **Bust**.
+_Avoid_: Frisk, traffic stop, search (on its own)
+
 **Impound**:
 Where the police hold a busted player's vehicle until a fee is paid.
 

@@ -38,11 +38,24 @@ All numbers are placeholders until the balance pass.
 - **Mask on, a criminal:** all of that opens up, and anyone who sees you gets suspicious.
 - You can put it on anywhere, but only take it off at your own hideout. A bust also takes it off. It doesn't change how much Heat you get.
 
-**7. Exposure (still open).** Decided: being caught by the police with Illicit Goods on you raises it, masked or not. A civilian can be arrested for what they carry. Still to settle: what makes police search a civilian, and whether anything else raises Exposure.
+**7. Police stops.** Police can stop and search a civilian. They leave you alone if you walk or drive normally, and stop you when you:
+- are inside a Search Zone (they may, not always);
+- speed past them, ram something or drive a stolen car: they pull you over and search the car too;
+- carry obvious loot in your hands, such as a gold duffel.
+
+The search runs by itself: you stay put while a progress bar fills for about 5 s. At the end:
+- **Clean:** they let you go.
+- **Illicit Goods found:** a normal bust, and Exposure rises by how bad the goods were.
+- **You leave before it ends:** you ran, so you get Heat.
+
+The bar is there to be played with. Tools added later can slow, pause or end a search while it runs, so a search keeps its progress and state where a tool can change them. No such tool is part of this work.
+
+**8. Exposure.** It rises only when police catch you with Illicit Goods, in a stop or in any other bust, masked or not. Crimes no longer raise it directly. It still falls as it does now.
 
 **Friends online.** The host runs witnesses and Search Zones, so everyone shares the same zones. Heat stays personal.
 
 ## Calls made here, open to change
+- Police stop a civilian only for the three reasons in rule 7, and only being caught with Illicit Goods raises Exposure.
 - A civilian who watched you commit the crime gives *you* Heat, not just the area.
 - The marker sits over the witness's head and the zone on the minimap, so the HUD panels stay as they are.
 
@@ -58,12 +71,13 @@ One issue and one PR each, in this order:
 1. **Noticing:** sight and hearing for civilians and police, with scenarios. Players see no change.
 2. **Search Zones:** masked people and loud shots, phone calls, markers, the minimap circle, police searching. Replaces Heat per gunshot.
 3. **Being seen and slipping away:** personal Heat, and losing it.
-4. **Civilian or criminal:** the mask rules, and the new Exposure rule once it is settled.
-5. **Bodies:** needs civilian hits from #336.
-6. **Breakable glass:** shop windows and doors that shatter.
-7. **Heists:** alarms open a zone instead of adding Heat. Done with #20.
+4. **Civilian or criminal:** the mask rules.
+5. **Police stops:** the search with its progress bar, and the new Exposure rule.
+6. **Bodies:** needs civilian hits from #336.
+7. **Breakable glass:** shop windows and doors that shatter.
+8. **Heists:** alarms open a zone instead of adding Heat. Done with #20.
 
 Part 2 will feel thin with two cruisers. More police, and officers on foot, belong to #47 and #4.
 
 ## How we'll know it works
-Scenarios: walls block sight; a suppressed shot beside a civilian reports nothing; stopping a call stops the zone; an aftermath heats only the zone; Heat falls out of sight and not in view; a civilian can't draw a gun or start a heist; the mask only comes off at your hideout. Markers, the minimap circle and civilian reactions also need a blind review.
+Scenarios: walls block sight; a suppressed shot beside a civilian reports nothing; stopping a call stops the zone; an aftermath heats only the zone; Heat falls out of sight and not in view; a civilian can't draw a gun or start a heist; the mask only comes off at your hideout; a search lets a clean player go, busts one with Illicit Goods, and gives Heat to one who leaves. Markers, the minimap circle, the search bar and civilian reactions also need a blind review.
