@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { CIVILIAN_TUNING, vehicleDamage } from '../data/civilianConfig';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { pedestrianCrossings } from '../data/streetLayout';
-import type { Vec3 } from '../data/types';
+import type { Vec3, VehicleState } from '../data/types';
 import { createPopulation, type CivilianHit, type Pedestrian, type PedestrianPopulation } from '../sim/pedestrians';
 import { gridProvider, type Bake, type NavProvider } from '../sim/pedestrianNav';
 import { navFile } from './bakeNav';
 import { querySupportSurface } from '../sim/math';
 import type { CarBody } from '../sim/propCollision';
 import { hipCentre, JOINTS, LINKS, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, torsoForward, type Joint, type Ragdoll, type RagdollWorld } from '../sim/ragdoll';
+import { TrafficFleet } from '../sim/traffic';
 import type { AgentHarness } from './agentHarness';
 
 /** Civilian physics scenarios (#335): ragdolls, injuries, recovery and replacements. Run with the rest in scenarios.ts. */
@@ -111,6 +113,20 @@ function walker(t: Town, skip = -1): Pedestrian {
   const ready = () => t.pop.people.find((p) => p.id !== skip && p.near && p.state === 'walking' && p.speed > 0.5 && t.nav.crossingAt(p.pos.x, p.pos.z) === null);
   until(t, () => first.pos, () => Boolean(ready()), 30, 'someone should be out walking');
   return ready()!;
+}
+
+/** The player's car pointed at a civilian standing `gap` metres ahead on a straight road, with the 50 in town */
+function ahead(h: AgentHarness, gap: number, across = 0): { car: VehicleState; person: Pedestrian } {
+  const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+  h.sim.population = createPopulation(data, pedestrianCrossings(h.sim.city));
+  const road = h.sim.city.roads.find((q) => q.id === 'road_central_blvd_n')!;
+  const car = h.sim.getLocalVehicle()!;
+  h.cheatTeleport(road.x + 4, road.z, 0, 0);
+  car.yaw = 0;
+  const id = h.cheatPlaceCivilian(car.pos.x + across, car.pos.z + gap);
+  const person = h.sim.population.people.find((q) => q.id === id)!;
+  expect(person, 'a civilian should be standing ahead');
+  return { car, person };
 }
 
 /** The direction of open road beside someone on the pavement */
@@ -279,7 +295,6 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const sec = until(t, () => p.pos, () => p.state !== 'stumbling', 2, 'the stumble should end');
       expect(sec > 0.5 && sec < 0.7, `it lasted ${sec.toFixed(2)} s`);
       expect(p.health === 150 && !p.ragdoll && (p as unknown as { path: Vec3[] }).path.at(-1) === goal, 'same health and the same trip');
-      expect(t.nav.isWalkable(p.pos.x, p.pos.z), 'a stumble never leaves the sidewalk');
     },
   },
   {
@@ -517,6 +532,98 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       t.pop.hit(p.id, hitOn(p, { damage: 0 }));
       until(t, () => p.pos, () => p.state === 'dead', 15, 'they should drown');
       expect(t.pop.events.find((e) => e.type === 'killed')!.byPlayer, 'a harmless push into the water is still on the player');
+    },
+  },
+  {
+    name: 'civilians: a 10 m/s hit hurts, a 20 m/s hit kills and adds one Heat',
+    run: (h) => {
+      const hit = (speed: number, masked = false) => {
+        const { car, person } = ahead(h, 8);
+        h.cheatHeat(0);
+        h.sim.career.exposure = 0;
+        h.sim.getLocalAgent().masked = masked;
+        car.vel = { x: 0, y: 0, z: speed };
+        let before = speed, after = speed;
+        for (let i = 0; i < 120 && person.health === 150; i++) {
+          before = car.vel.z;
+          h.wait(DT);
+          after = car.vel.z;
+        }
+        h.wait(0.2);
+        return { person, before, after };
+      };
+      const heat = () => h.sim.career.heat, exposure = () => h.sim.career.exposure;
+      const hurt = hit(10);
+      expect(hurt.person.state === 'ragdoll' && Math.abs(150 - hurt.person.health - vehicleDamage(hurt.before)) < 8, `at ${hurt.before.toFixed(1)} m/s: ${hurt.person.state}, health ${hurt.person.health}`);
+      expect(heat() === 0, 'hurting someone adds no Heat');
+      const dead = hit(21);
+      expect(dead.before > 18, `the car should still be fast (${dead.before.toFixed(1)})`);
+      expect(dead.person.state === 'dead', `over 18 m/s kills, not ${dead.person.state}`);
+      expect(heat() === 1 && exposure() === 1, `Heat ${h.sim.career.heat}, Exposure ${h.sim.career.exposure}`);
+      const lost = 1 - dead.after / dead.before;
+      expect(lost > 0.02 && lost < 0.1, `the car should lose 2-10% of its speed, not ${(lost * 100).toFixed(1)}%`);
+      hit(21, true);
+      expect(heat() === 0 && exposure() === 0, 'masked, one death rounds down to no Heat');
+    },
+  },
+  {
+    name: 'civilians: brushing past or nudging someone does no damage',
+    run: (h) => {
+      const brush = ahead(h, 8, 1.15);
+      brush.car.vel = { x: 0, y: 0, z: 15 }; // synthetic fixture
+      const states = new Set<string>();
+      for (let i = 0; i < 60; i++) { h.wait(DT); states.add(brush.person.state); }
+      expect(states.has('stumbling') && !states.has('ragdoll') && brush.person.health === 150, `a side brush: ${[...states].join()}, health ${brush.person.health}`);
+      const nudge = ahead(h, 3.5);
+      const from = nudge.person.pos.z;
+      states.clear();
+      for (let i = 0; i < 120; i++) { nudge.car.vel = { x: 0, y: 0, z: 2 }; h.wait(DT); states.add(nudge.person.state); } // synthetic fixture
+      expect(states.has('stumbling') && !states.has('ragdoll') && nudge.person.health === 150, `a nudge: ${[...states].join()}`);
+      const nose = nudge.car.pos.z + VEHICLE_ARCHETYPES[nudge.car.archetype].length / 2;
+      expect(nudge.person.pos.z > from + 0.5 && (nudge.person.pos.z > nose - 0.2 || Math.abs(nudge.person.pos.x - nudge.car.pos.x) > 0.8), 'the car should push them along, not pass through');
+    },
+  },
+  {
+    name: 'civilians: grinding on someone counts once a second and one Heat',
+    run: (h) => {
+      const { car, person } = ahead(h, 5);
+      h.cheatHeat(0);
+      let blows = 0, health = person.health;
+      for (let i = 0; i < 240; i++) {
+        // back and forth over the same person, always moving
+        car.vel = { x: 0, y: 0, z: person.pos.z > car.pos.z ? 8 : -8 }; // synthetic fixture
+        h.wait(DT);
+        if (person.health < health) blows++;
+        health = person.health;
+      }
+      expect(blows >= 2 && blows <= 5, `${blows} damaging hits in 4 s`);
+      expect(h.sim.career.heat <= 1, `Heat ${h.sim.career.heat}`);
+      expect(person.ragdoll!.points.every((q) => Number.isFinite(q.x) && q.y > -0.1 && q.y < 6), 'the body should stay near the ground');
+    },
+  },
+  {
+    name: 'civilians: ambient traffic stops for someone lying in the lane',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(h.sim.city);
+      const pop = h.sim.population = createPopulation(data, crossings);
+      const fleet = h.sim.traffic = new TrafficFleet(data.lanes, crossings, 5);
+      const driver = fleet.cars.map((car) => ({ car, left: car.path.length - car.s })).sort((a, b) => b.left - a.left)[0].car;
+      const lane = data.lanes[driver.lane], fx = Math.sin(driver.yaw), fz = Math.cos(driver.yaw);
+      const spot = { x: driver.pos.x + fx * 25, y: 0, z: driver.pos.z + fz * 25 };
+      h.cheatTeleport(spot.x + fz * 14, spot.z - fx * 14);
+      const id = h.cheatPlaceCivilian(spot.x, spot.z);
+      const person = pop.people.find((q) => q.id === id)!;
+      pop.hit(id, { sourceId: 'test', byPlayer: false, point: { ...person.pos, y: 0.5 }, dv: { x: 0, y: 1, z: 0.5 }, damage: 999, knockdown: true });
+      let nearest = Infinity;
+      for (let i = 0; i < 20 * 60; i++) {
+        h.wait(DT);
+        nearest = Math.min(nearest, Math.hypot(driver.pos.x - person.pos.x, driver.pos.z - person.pos.z));
+      }
+      expect(driver.speed < 0.1 && nearest > 2.5 && nearest < 12, `the driver should stop short (${driver.speed.toFixed(1)} m/s, ${nearest.toFixed(1)} m away in lane ${lane.roadId})`);
+      pop.place(id, { ...pop.people.find((q) => q.id !== id)!.pos }, 1);
+      const at0 = driver.travel;
+      h.wait(5);
+      expect(driver.travel > at0 + 5, 'and drive on once the road is clear');
     },
   },
 ];

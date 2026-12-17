@@ -3,7 +3,7 @@ import type { AgentState, ItemKind, PlayerInput, PrinterKind, UtilityToolId, Vec
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
-import { clamp, distXZ, getDistrictAt, isInOutskirts, normalizeAngle } from '../sim/math';
+import { clamp, distXZ, getDistrictAt, isInOutskirts, normalizeAngle, querySupportSurface } from '../sim/math';
 import { findRoadPath } from '../sim/pathfinding';
 import { GameSimulation } from '../sim/simulation';
 
@@ -740,6 +740,17 @@ export class AgentHarness {
     me.pos = { x, y, z };
     me.vel = { x: 0, y: 0, z: 0 };
     this.wait(0.1);
+  }
+
+  /** Stand a civilian somewhere for 10 s (tests and captures). Returns their id, or -1 without a population. */
+  public cheatPlaceCivilian(x: number, z: number): number {
+    const pop = this.sim.population, me = this.sim.getLocalAgent().pos;
+    // whoever is farthest away and unhurt, so nobody vanishes from view
+    const far = (p: { pos: { x: number; z: number } }) => Math.hypot(p.pos.x - me.x, p.pos.z - me.z);
+    const who = pop?.people.filter((p) => p.health === 150 && !p.ragdoll).sort((a, b) => far(b) - far(a))[0];
+    if (!pop || !who) return -1;
+    pop.place(who.id, { x, y: querySupportSurface(this.sim.city, x, z, me.y).y, z }, 10);
+    return who.id;
   }
 
   public cheatCash(clean?: number, dirty?: number): void {
