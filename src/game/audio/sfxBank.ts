@@ -8,10 +8,12 @@
  *   npm run look -- sound sfx:cash_in
  *
  * File-based sounds (.wav/.mp3/.ogg) can be checked the same way: `npm run look -- sound path/to/file.wav`.
+ * The gun sounds are files, cut from public-domain recordings: see gunSounds.ts and art/sounds/guns.py.
  *
  * Live gameplay plays them through src/game/audio/sfxPlayer.ts (pickup, trunk load, payout).
  */
 
+import { GUN_SFX } from './gunSounds';
 import { horn, previewPass } from './trafficAudio';
 
 export interface SfxDef {
@@ -19,6 +21,8 @@ export interface SfxDef {
   /** Total length including tail, used to size offline renders */
   durationSec: number;
   render: (ctx: BaseAudioContext, out: AudioNode, t0: number) => void;
+  /** For sounds kept in files: fetches them. `render` is silent until this is done. */
+  load?: (ctx: BaseAudioContext) => Promise<void>;
 }
 
 function envGain(ctx: BaseAudioContext, out: AudioNode, t0: number, attack: number, peak: number, release: number): GainNode {
@@ -219,27 +223,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
       noise(ctx, out, t0 + 3, 0.3, 'lowpass', 600, 0.4);
     },
   },
-  pistol_shot: {
-    description: '9mm pistol shot outdoors: sharp crack, chest thump and a short street slap-back',
-    durationSec: 0.75,
-    render: (ctx, out, t0) => {
-      noise(ctx, out, t0, 0.05, 'highpass', 2200, 0.5, 0.7); // supersonic crack
-      noise(ctx, out, t0, 0.16, 'lowpass', 1400, 0.42); // muzzle blast body
-      const thump = tone(ctx, out, 'sine', 120, t0, 0.002, 0.42, 0.14);
-      thump.frequency.exponentialRampToValueAtTime(42, t0 + 0.12);
-      noise(ctx, out, t0 + 0.006, 0.03, 'bandpass', 5200, 0.14, 2.5); // slide clack
-      noise(ctx, out, t0 + 0.09, 0.55, 'bandpass', 700, 0.12, 0.6); // reflection off the buildings
-    },
-  },
-  pistol_dry: {
-    description: 'Empty pistol: a dry metallic hammer click',
-    durationSec: 0.12,
-    render: (ctx, out, t0) => {
-      noise(ctx, out, t0, 0.025, 'bandpass', 4200, 0.55, 3);
-      tone(ctx, out, 'square', 2300, t0, 0.001, 0.06, 0.02);
-      noise(ctx, out, t0 + 0.035, 0.02, 'bandpass', 3000, 0.25, 3); // spring settle
-    },
-  },
+  ...GUN_SFX,
   hit_marker: {
     description: 'Hit confirmation tick when a shot lands on a person',
     durationSec: 0.12,

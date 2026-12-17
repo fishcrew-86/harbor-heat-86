@@ -1,4 +1,4 @@
-import { playSfx } from './sfxBank';
+import { playSfx, SFX_BANK } from './sfxBank';
 import { TrafficAudio } from './trafficAudio';
 
 export function createTrafficAudio() {
@@ -23,6 +23,7 @@ function ensureContext(): AudioContext | null {
     master = ctx.createGain();
     master.gain.value = 0.55;
     master.connect(ctx.destination);
+    for (const def of Object.values(SFX_BANK)) void def.load?.(ctx).catch(() => {});
   } catch {
     ctx = null;
   }
