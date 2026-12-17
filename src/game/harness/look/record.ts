@@ -548,7 +548,7 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   for (const [label, pace, after] of [['Knocked down at 12 m/s', 12, 9], ['Hit at 20 m/s', 20, 4.5], ['Nudged at 2 m/s', 2, 3]] as const) {
     if (only && pace !== only) continue;
     const slide = (pace * pace) / 20; // about how far they end up
-    const runUp = Math.max(3, pace * 4.5 - 6);
+    const runUp = Math.max(3, pace * 1.2); // short, so no other car gets in the way
     for (const view of ['chase', 'side', 'low'] as const) {
       d.rec(false);
       await d.run({ cmd: 'cheat', heat: 0 });
@@ -562,7 +562,11 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
         const { obs } = await d.run({ cmd: 'observe' });
         const speed = (obs!.vehicle?.speedKmh ?? 0) / 3.6, left = hitZ - obs!.player.pos.z;
         if (left < pace * 1.2 + 4 || pace < 5) d.rec(true); // the long steps in between are too coarse to hold a crawl
-        if (met < 0 && left < 2.6) { met = t; log.push(`${label} ${view}: ${speed.toFixed(1)} m/s at the hit`); }
+        if (met < 0 && left < 2.6) {
+          if (Math.abs(speed - pace) > 1.5) throw new Error(`${label} ${view}: hit at ${speed.toFixed(1)} m/s`);
+          met = t;
+          log.push(`${label} ${view}: ${speed.toFixed(1)} m/s at the hit`);
+        }
         await d.run({ cmd: 'hold', input: met >= 0 ? { throttle: speed > 0.4 ? -1 : 0 } : { throttle: speed < pace ? 1 : 0 }, seconds: d.slice });
         await d.frame();
         if (met >= 0 && Math.abs(t - met - 0.35) < d.slice / 2) await d.still(`${pace}_${view}_hit`);
