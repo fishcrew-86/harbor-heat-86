@@ -5,5 +5,6 @@
   {"name": "reload", "sound": "gun/reload", "n": 8},
   {"name": "latch", "sound": "lock/latch", "n": 4},
   {"name": "chain", "sound": "chain/rattle", "n": 4},
-  {"name": "key", "sound": "lock/key", "n": 2}
+  {"name": "key", "sound": "lock/key", "n": 2},
+  {"name": "spray", "sound": "spray_can/spray", "n": 2}
 ]}
