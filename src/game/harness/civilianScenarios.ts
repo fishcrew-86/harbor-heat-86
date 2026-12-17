@@ -224,7 +224,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
-    name: 'civilians: knees and elbows never bend backwards',
+    name: 'civilians: elbows never bend backwards',
     run: () => {
       for (const yaw of [0, 1.6, 3.1, 4.7]) {
         const r = thrown({ x: 0, y: 0, z: 0 }, yaw, { x: 0, y: 1, z: 0 });
@@ -236,8 +236,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
             return (m.x - (p.x + q.x) / 2) * f.x + (m.y - (p.y + q.y) / 2) * f.y + (m.z - (p.z + q.z) / 2) * f.z;
           };
           for (const s of ['L', 'R'] as const) {
-            const knee = bend(`hip${s}`, `knee${s}`, `foot${s}`), elbow = bend(`shoulder${s}`, `elbow${s}`, `hand${s}`);
-            expect(knee >= -0.03, `knee ${s} bent ${(-knee).toFixed(3)} m backwards`);
+            const elbow = bend(`shoulder${s}`, `elbow${s}`, `hand${s}`);
             expect(elbow <= 0.03, `elbow ${s} bent ${elbow.toFixed(3)} m backwards`);
           }
         });
@@ -264,6 +263,51 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
           }
         });
       }
+    },
+  },
+  {
+    // knees were once judged by the chest's facing, which says nothing once the hip is bent
+    name: 'civilians: in any fall shins fold back, thighs stay together and the head stays up',
+    run: () => {
+      for (const speed of [8, 16, 22]) for (let k = 0; k < 8; k++) {
+        const r = thrown({ x: 0, y: 0, z: 0 }, (k * Math.PI) / 4, { x: 0, y: 0, z: 0 });
+        pushRagdoll(r, { x: 0, y: 0.55, z: 0 }, { x: 0, y: speed * 0.4, z: speed }, 0.5); // synthetic fixture
+        let t = 0;
+        const v = (a: Joint, b: Joint) => new THREE.Vector3(at(r, b).x - at(r, a).x, at(r, b).y - at(r, a).y, at(r, b).z - at(r, a).z);
+        settle(r, flat(), 10, `${speed} m/s, way ${k}`, () => {
+          // once it is tumbling freely no limb may kick out on its own
+          const kick = Math.max(...(['kneeL', 'kneeR', 'footL', 'footR'] as const).map((j) => JOINTS.indexOf(j)).map((j) =>
+            Math.hypot(r.points[j].x - r.prev[j].x - r.points[9].x + r.prev[9].x, r.points[j].y - r.prev[j].y - r.points[9].y + r.prev[9].y, r.points[j].z - r.prev[j].z - r.points[9].z + r.prev[9].z))) / DT;
+          expect(t++ < 60 || kick < 16, `${speed} m/s, way ${k}: a leg kicked out at ${kick.toFixed(0)} m/s`);
+          const across = v('shoulderL', 'shoulderR').normalize();
+          for (const s of ['L', 'R'] as const) {
+            const front = across.clone().cross(v(`hip${s}`, `knee${s}`).normalize());
+            const ahead = v(`knee${s}`, `foot${s}`).dot(front);
+            expect(ahead < 0.12, `${speed} m/s, way ${k}: shin ${s} bent ${ahead.toFixed(2)} m forwards`);
+          }
+          expect(v('kneeL', 'kneeR').length() < 0.8, `${speed} m/s, way ${k}: knees ${v('kneeL', 'kneeR').length().toFixed(2)} m apart`);
+          const nod = THREE.MathUtils.radToDeg(v('chest', 'neck').angleTo(v('neck', 'head')));
+          expect(nod < 65, `${speed} m/s, way ${k}: neck bent ${nod.toFixed(0)} degrees`);
+        });
+      }
+    },
+  },
+  {
+    name: 'civilians: someone struck is drawn ahead of the bumper, not inside the car',
+    run: (h) => {
+      const { car, person } = ahead(h, 8);
+      car.vel = { x: 0, y: 0, z: 21 }; // synthetic fixture
+      const mesh = new PedestrianMeshes(), eye = new THREE.Vector3(car.pos.x, 2, car.pos.z);
+      for (let i = 0, after = 0; i < 120 && after < 8; i++) {
+        h.wait(DT);
+        mesh.update([person], eye, i * DT);
+        if (!person.ragdoll) continue;
+        after++;
+        const drawn = (mesh as unknown as { poses: Map<number, { drawn: THREE.Vector3[] }> }).poses.get(person.id)!.drawn;
+        const lag = Math.max(...['hipL', 'hipR', 'kneeL', 'kneeR', 'footL', 'footR'].map((j) => JOINTS.indexOf(j as Joint)).map((j) => person.ragdoll!.points[j].z - drawn[j].z));
+        expect(lag < 0.1, `legs are drawn ${lag.toFixed(2)} m behind where they are, ${after} steps after the hit`);
+      }
+      mesh.dispose();
     },
   },
   {

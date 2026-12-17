@@ -29,10 +29,10 @@ const LEAN = 0.35; // how far a stumbling body tips
 
 /** Half-way up, in JOINTS order: across (left is +x), up, forward */
 const crouch = (faceUp: boolean): readonly (readonly [number, number, number])[] => [
-  [0, 1.06, 0.36], [0, 0.91, 0.29], [0, 0.7, 0.15], [0.24, 0.82, 0.23], [-0.24, 0.82, 0.23],
+  [0, 1, 0.46], [0, 0.87, 0.37], [0, 0.68, 0.19], [0.24, 0.79, 0.3], [-0.24, 0.79, 0.3],
   // from the back they push off their knees, from the front off the ground
-  ...(faceUp ? [[0.31, 0.62, 0.25], [-0.31, 0.62, 0.25], [0.2, 0.5, 0.45], [-0.2, 0.5, 0.45]] as const
-    : [[0.3, 0.53, 0.33], [-0.3, 0.53, 0.33], [0.27, 0.25, 0.48], [-0.27, 0.25, 0.48]] as const),
+  ...(faceUp ? [[0.31, 0.56, 0.2], [-0.31, 0.56, 0.2], [0.2, 0.49, 0.42], [-0.2, 0.49, 0.42]] as const
+    : [[0.3, 0.5, 0.38], [-0.3, 0.5, 0.38], [0.27, 0.22, 0.5], [-0.27, 0.22, 0.5]] as const),
   [0.1, 0.42, -0.05], [-0.1, 0.42, -0.05], [0.13, 0.45, 0.36], [-0.13, 0.45, 0.36], [0.12, 0.09, 0.16], [-0.12, 0.09, 0.16],
 ];
 const CROUCH = { up: crouch(true), down: crouch(false) };
@@ -174,7 +174,12 @@ export class PedestrianMeshes {
       const rising = p.state === 'gettingUp';
       if (!fresh && ((p.ragdoll && pose.body !== p.ragdoll) || (pose.rising && !rising))) {
         pose.settle = 1;
-        pose.offset.forEach((o, i) => o.subVectors(pose.drawn[i], this.goal[i]));
+        // a first hit eases from where they stood: measured after it, they would lag behind and be drawn inside the car
+        const stood = pose.body ? undefined : p.ragdoll?.prev;
+        pose.offset.forEach((o, i) => {
+          if (stood) o.subVectors(pose.drawn[i], stood[i]).y -= lift;
+          else o.subVectors(pose.drawn[i], this.goal[i]);
+        });
       }
       pose.body = p.ragdoll;
       pose.rising = rising;
@@ -212,7 +217,7 @@ export class PedestrianMeshes {
     const { points, prev } = p.ragdoll!;
     pose.pos.copy(p.pos);
     pose.target.copy(p.pos);
-    pose.remaining = pose.weight = 0;
+    pose.remaining = pose.weight = pose.steady = 0;
     pose.lean.set(0, 0);
     const a = p.ragdoll!.asleep ? 1 : alpha;
     pose.limp = 1;
@@ -282,7 +287,7 @@ export class PedestrianMeshes {
     const width = 0.38 + (p.id % 3) * 0.025;
     // the badly hurt favour one leg: a short, stiff step on it and a sway over the good one
     const hurt = p.health < CIVILIAN_TUNING.limpHealth ? (p.id % 2 ? 1 : -1) : 0;
-    const sway = hurt * -0.05 * weight * (1 + Math.cos(phase * tau + (hurt < 0 ? Math.PI : 0)));
+    const sway = hurt * -0.1 * weight * (1 + Math.cos(phase * tau + (hurt < 0 ? Math.PI : 0)));
     const set = (joint: number, x: number, y: number, z: number) => this.put(joint, pos, yaw, x, y, z, lift);
     set(J.neck, sway, hip + 0.6, 0);
     set(J.head, sway * 1.2, hip + 0.76, 0);
@@ -293,7 +298,7 @@ export class PedestrianMeshes {
       // In swing it clears the ground. Solve the knee between hip and ankle.
       const t = (phase + (side < 0 ? 0.5 : 0)) % 1;
       const swing = Math.max(0, (t - 0.5) * 2);
-      const reach = weight * (side === hurt ? 0.55 : 1);
+      const reach = weight * (side === hurt ? 0.4 : 1);
       const ankleZ = (t < 0.5 ? 0.31 - 1.24 * t : -0.31 * Math.cos(Math.PI * swing)) * reach;
       const ankleY = 0.087 + 0.146 * Math.sin(Math.PI * swing) * reach;
       const x = side * 0.101;
