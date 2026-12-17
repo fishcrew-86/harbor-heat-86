@@ -101,6 +101,21 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
     },
   },
   {
+    name: 'reports (#359): automatic fire counts once per second near police',
+    run: (h) => {
+      const me = standReady(h);
+      const gun = buy(h, 'smg');
+      const officer = h.sim.agents.find(a => a.isPolice)!;
+      me.pos = { ...officer.pos, x: officer.pos.x + 45 };
+      me.yaw = Math.PI/2;
+      const level = () => h.sim.perception.zones[0]?.level;
+      h.hold({ fire: true }, 0.5);
+      expect(GUNS.smg.magazine - gun.ammo! >= 4 && level() === 1, 'a short burst should give one find');
+      h.hold({ fire: true }, 0.8);
+      expect(level() === 2, 'continued fire gives another find after a second');
+    },
+  },
+  {
     name: 'guns: automatics fire while the trigger is held; the others fire once a click at their own pace',
     run: (h) => {
       standReady(h);

@@ -45,6 +45,7 @@ export class Perception {
   readonly zones: SearchZone[] = [];
   private readonly reported = new WeakSet<Vec3>();
   private readonly levels = new WeakMap<Witness, number>();
+  private readonly reportedMask = new WeakSet<Witness>();
   private readonly events: Stimulus[] = [];
 
   suspicion(witness: Witness): number {
@@ -107,11 +108,13 @@ export class Perception {
 
   private observe(w: Witness, awake: boolean, dt: number, hour: number, world: RayWorld) {
     if (!awake) {
+      this.reportedMask.delete(w);
       this.levels.delete(w);
       return;
     }
     let rate = 0;
     let instant = false;
+    let mask = false;
     let source: Vec3 | undefined;
     for (const { kind, pos } of this.events) {
       if (kind === 'shot' || kind === 'glass' || kind === 'suppressed') {
@@ -122,6 +125,7 @@ export class Perception {
           // Multiple visible targets must not multiply one witness's fill rate.
           if (1/FILL_SECONDS[kind] > rate) {
             rate = 1/FILL_SECONDS[kind];
+            mask = kind === 'mask';
             source = pos;
           }
           continue;
@@ -134,11 +138,16 @@ export class Perception {
     const level = this.suspicion(w);
     if (!level && !source) return;
     const next = instant ? 1 : level + dt*(rate || -1/DRAIN_SECONDS);
-    if (source && (instant || level < 1) && next >= 1-1e-9) {
+    // A brief occlusion is still the same sighting. Rearm only after a full drain.
+    if (source && (instant || (level < 1 && !(mask && this.reportedMask.has(w)))) && next >= 1-1e-9) {
+      if (!instant && mask) this.reportedMask.add(w);
       if ('isPolice' in w) this.report(source);
       else if (!w.call) w.call = { source, run: 1.5, remaining: 10 };
     }
-    if (next <= 1e-9) this.levels.delete(w);
+    if (next <= 1e-9) {
+      this.levels.delete(w);
+      this.reportedMask.delete(w);
+    }
     else this.levels.set(w, next >= 1-1e-9 ? 1 : next);
   }
 }
