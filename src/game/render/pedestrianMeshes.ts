@@ -102,7 +102,7 @@ export class PedestrianMeshes {
       this.world.rotation.y = pose.yaw;
       this.world.scale.setScalar(scale);
       this.world.updateMatrix();
-      this.draw(p.id, pose, range);
+      this.draw(p.id, pose, range, p.call?.run === 0);
       if (range < 70) {
         this.matrix.makeScale(0.29 * scale, 1, 0.39 * scale);
         this.matrix.setPosition(pos.x, this.world.position.y + 0.012, pos.z);
@@ -113,7 +113,7 @@ export class PedestrianMeshes {
     if (this.parts.instanceColor) this.parts.instanceColor.needsUpdate = true;
   }
 
-  private draw(id: number, { phase, weight }: Pose, range: number) {
+  private draw(id: number, { phase, weight }: Pose, range: number, calling: boolean) {
     const [jacket, trim, pants, hair] = outfits[id % outfits.length];
     const face = skin[id % skin.length], cap = id % 4 === 0;
     const bob = -0.026 * Math.cos(phase * 2 * tau) * weight;
@@ -169,10 +169,15 @@ export class PedestrianMeshes {
         this.box(0xeee4ce, x, ankleY - 0.074, ankleZ + 0.052, 0.16, 0.026, 0.272);
       } else this.box(pants, x, hip / 2, ankleZ / 2, 0.156, hip, 0.17, -Math.atan2(ankleZ, hip));
       const arm = side * (width / 2 + 0.065);
-      const a = -ankleZ * 1.24 - 0.085;
+      const phone = calling && side > 0;
+      const a = phone ? 1.24 : -ankleZ * 1.24 - 0.085;
       const elbowY = hip + 0.49 - 0.298 * Math.cos(a), elbowZ = 0.298 * Math.sin(a);
       this.box(jacket, arm, (hip + 0.49 + elbowY) / 2, elbowZ / 2, 0.148, 0.365, 0.167, -a);
-      const fore = a + 0.29;
+      const fore = phone ? 3.94 : a + 0.29;
+      if (phone) {
+        this.box(0x171a2a, 0.17, hip + 0.69, 0.06, 0.09, 0.29, 0.11, -0.25);
+        this.box(0x252b36, 0.17, hip + 0.88, 0.009, 0.025, 0.14, 0.025, -0.25);
+      }
       this.box(shirt, arm, elbowY - 0.136 * Math.cos(fore), elbowZ + 0.136 * Math.sin(fore), 0.119, 0.31, 0.132, -fore);
       if (range < 65) {
         this.box(trim, arm, elbowY - 0.251 * Math.cos(fore), elbowZ + 0.251 * Math.sin(fore), 0.128, 0.053, 0.141, -fore);

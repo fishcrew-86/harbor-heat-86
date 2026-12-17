@@ -490,7 +490,7 @@ export interface AgentState {
   grounded?: boolean;
   /** Feet height at the last moment the agent stood on something (take-off height of a jump or fall) */
   lastGroundY?: number;
-  botState?: 'patrol' | 'chase' | 'flee' | 'return_safe' | 'police_pursuit' | 'freight_route' | 'raid';
+  botState?: 'patrol' | 'search' | 'chase' | 'flee' | 'return_safe' | 'police_pursuit' | 'freight_route' | 'raid';
   botPath?: string[];
   botHostileToLocal?: boolean;
   walkPhase: number;
