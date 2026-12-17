@@ -543,7 +543,7 @@ async function shopdoors(d: Driver): Promise<string[]> {
 async function civilians(d: Driver, only?: number): Promise<string[]> {
   const log: string[] = [];
   const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
-  const x = road.x + 4, hitZ = road.z + 34; // clear of the junction and its gantry
+  const x = road.x + 4, hitZ = road.z + 18; // past the gantry, beside a street lamp so the night takes can be judged
   await d.hud(false);
   for (const [label, pace, after] of [['Knocked down at 10 m/s', 10, 7], ['Hit at 20 m/s', 20, 4.5], ['Nudged at 2 m/s', 2, 3]] as const) {
     if (only && pace !== only) continue;
