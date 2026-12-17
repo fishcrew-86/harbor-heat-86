@@ -33,7 +33,7 @@ export function walkPose({ phase, speed, time, hands }: { phase: number; speed: 
   // a relaxed arm hangs slightly bent, and bends more as it swings forward (the right one on the positive half)
   const elbow = (forward: number) => -(0.12 + moving * (0.22 + 0.78 * run) + 0.2 * Math.max(0, forward));
   // a leg stays firm while it carries the weight, then folds as it comes forward (the right one on the second half)
-  const knee = (p: number) => moving * (0.08 + (0.7 + 0.75 * run) * Math.max(0, Math.sin(p - 0.9)));
+  const knee = (p: number) => moving * (0.08 + (0.5 + 0.95 * run) * Math.max(0, Math.sin(p - 0.9)));
   const easy = free || hands === 'light';
   const sway = easy ? 0.05 * Math.cos(phase) * moving : 0;
   return {
