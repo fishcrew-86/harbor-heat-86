@@ -547,7 +547,7 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   await d.hud(false);
   for (const [label, pace, after] of [['Knocked down at 10 m/s', 10, 7], ['Hit at 20 m/s', 20, 4.5], ['Nudged at 2 m/s', 2, 3]] as const) {
     if (only && pace !== only) continue;
-    const runUp = Math.max(6, pace * 4.5);
+    const runUp = Math.max(3, pace * 4.5 - 6);
     for (const view of ['chase', 'side', 'low'] as const) {
       d.rec(false);
       await d.run({ cmd: 'cheat', heat: 0 });
@@ -560,7 +560,7 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
       for (let t = 0; met < 0 ? t < 14 : t < met + after; t += d.slice) {
         const { obs } = await d.run({ cmd: 'observe' });
         const speed = (obs!.vehicle?.speedKmh ?? 0) / 3.6, left = hitZ - obs!.player.pos.z;
-        if (left < pace * 1.2 + 4) d.rec(true);
+        if (left < pace * 1.2 + 4 || pace < 5) d.rec(true); // the long steps in between are too coarse to hold a crawl
         if (met < 0 && left < 2.6) { met = t; log.push(`${label} ${view}: ${speed.toFixed(1)} m/s at the hit`); }
         await d.run({ cmd: 'hold', input: met >= 0 ? { throttle: speed > 0.4 ? -1 : 0 } : { throttle: speed < pace ? 1 : 0 }, seconds: d.slice });
         await d.frame();
