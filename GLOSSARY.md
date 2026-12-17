@@ -149,6 +149,28 @@ _Avoid_: Build mode, drop mode
 Physical transport containers automatically packed with a player's gear when relocating to a new **Hideout** — **Moving Boxes** for small items and **Moving Crates** for larger equipment — staged for the player to haul to their new place.
 _Avoid_: Relocation bag, auto-transfer crate
 
+## Carrying
+
+**Inventory**:
+The grid of squares holding the small items and cash a player carries. Bigger items take more squares.
+_Avoid_: Bag (for the whole grid), Placeable Inventory (the Hideout's list of unplaced items)
+
+**Backpack**:
+A bag a player wears to add space to their **Inventory**.
+_Avoid_: Duffel (a Bulk Item), pouch
+
+**Quick Bar**:
+The 3 slots for the weapons and tools a player has ready to use.
+_Avoid_: Hotbar, utility belt
+
+**Bulk Item**:
+An item too big for an **Inventory**, such as a vault duffel or **Money Printer**, which must be carried by hand and loaded into a vehicle.
+_Avoid_: Big loot, heavy item
+
+**Rarity**:
+How special a type of item is, from common to epic, judged from its value, quality, source and how often it appears.
+_Avoid_: Tier (for items), quality
+
 ## Map
 
 **Site**:
