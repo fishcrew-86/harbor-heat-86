@@ -34,7 +34,6 @@ import type {
   UtilityToolId,
   VehicleArchetypeId,
   VehicleState,
-  Vec3,
 } from '../data/types';
 import { CIVILIAN_TUNING } from '../data/civilianConfig';
 import { strikeCivilians } from './civilianHits';
