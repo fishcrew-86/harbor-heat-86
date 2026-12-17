@@ -28,6 +28,8 @@ npm run dev
 
 The base URL loads Harbor City, the game's map (see [`docs/MAP_SPEC.md`](docs/MAP_SPEC.md)). Open two browser tabs to the local Vite URL to test local multiplayer room sync (`BroadcastChannel`), or pass `?ws=ws://your-relay:port` for online sync.
 
+Solo play starts with 15 civilian cars. Use `?traffic=0` to turn them off or choose `?traffic=5`, `?traffic=15` or `?traffic=25`. The default fleet pauses when another tab joins and stays off in named rooms and WebSocket sessions. Explicit counts in shared sessions are for host-only testing.
+
 ### Verification Commands (Run Before Opening a PR)
 
 ```bash

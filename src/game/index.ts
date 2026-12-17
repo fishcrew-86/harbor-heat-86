@@ -1,6 +1,6 @@
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { createPopulation } from './sim/pedestrians';
-import { TrafficFleet } from './sim/traffic';
+import { TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
@@ -110,12 +110,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     .then((data) => {
       const crossings = pedestrianCrossings(sim.city);
       sim.population = createPopulation(data, crossings);
-      // Opt in while traffic has no physical collision response or peer replication.
-      const count = Number(params.get('traffic'));
-      if ([5, 15, 25].includes(count) && !disposed) {
-        sim.traffic = new TrafficFleet(data.lanes, crossings, count);
+      const count = trafficCount(params, 0);
+      if (count && !disposed) {
+        fleet = new TrafficFleet(data.lanes, crossings, count);
         traffic = new TrafficMeshes(count);
         scene.add(traffic.root);
+        syncTraffic();
       }
     })
     .catch((error) => console.error('Could not load pedestrian population', error));
@@ -134,6 +134,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const scene = new THREE.Scene();
   let traffic: TrafficMeshes | undefined;
+  let fleet: TrafficFleet | undefined;
+  // The base URL also supports local co-op through BroadcastChannel. Detach
+  // the solo fleet from physics, rendering and audio while another tab is here.
+  const syncTraffic = () => {
+    if (!traffic || !fleet) return;
+    sim.traffic = trafficCount(params, sim.roomSync.peers.size) ? fleet : undefined;
+    if (!sim.traffic) traffic.root.visible = false;
+  };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
@@ -741,6 +749,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const cpuStart = performance.now();
     renderer.info.reset();
     accumulator += frameDt;
+    syncTraffic();
     if (paused) accumulator = 0;
     let steps = 0;
     while (accumulator >= FIXED_DT) {

@@ -9,6 +9,13 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
+
+// Explicit counts retain the host-only test mode in shared rooms.
+export function trafficCount(params: URLSearchParams, peers: number): number {
+  const override = params.get('traffic');
+  if (override !== null) return ['5', '15', '25'].includes(override) ? Number(override) : 0;
+  return peers || params.get('ws') || params.get('room') ? 0 : 15;
+}
 const MERGE = 14;
 
 function lateralRadius(body: TrafficBody, yaw: number) {
