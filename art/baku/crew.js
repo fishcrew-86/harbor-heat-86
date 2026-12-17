@@ -1,312 +1,305 @@
-// Crew character models (#341). Rebuild one (model: 1 to 6) from the repo root:
+// Crew character models (#341), built from blocks on a grid. Rebuild one (model: 1 to 6) from the repo root:
 //   ba --session crew script --params '{"model":1,"out":"<abs path>/src/assets/models/crew_1.glb"}' art/baku/crew.js
-// Coordinates are the GAME's: x to the character's left, y up, z forwards, in metres. The game draws the body at 0.9 scale.
-// Every part is its own object with its origin on the joint (J below, the same as CREW_JOINTS in crewLooks.ts), and the
-// game bends it there: so parts overlap inside the joint and end rounded. Materials are only names: the colours come from
-// crewLooks.ts (see them with `npm run look -- model crew:1`). `hair` holds everything the ski `mask` hides.
+// Coordinates are the GAME's: x to the character's left, y up, z forwards. Every part is a grid of 2.5 cm blocks counted
+// from its joint (J below, the same as CREW_JOINTS in crewLooks.ts), where the game bends it. Materials are only names:
+// the colours come from crewLooks.ts (see them with `npm run look -- model crew:1`). `hair` is whatever the `mask` hides.
 await ba.session.reset({});
 for (const o of Array.from(D.objects)) D.objects.remove(o);
-const V = (x, y, z) => [x, -z, y];
-const PAL = { skin: 0xe2ab86, hair: 0x5a3a22, top: 0xc8b48c, top_dark: 0x8f7d58, shirt: 0x2fa9a4, trousers: 0x3f6596, shoe: 0xf2f2ee, sole: 0xd9483b, belt: 0x3b2415, accent: 0xd9483b, lens: 0x1b1b22, metal: 0xd4af37, eye: 0x2a1c18, lip: 0xb9705a, mask: 0x1a2130 };
-const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-const mats = {};
-for (const [n, h] of Object.entries(PAL)) {
-  const m = D.materials.new(n); m.use_nodes = true;
-  const rgb = [lin(h >> 16 & 255), lin(h >> 8 & 255), lin(h & 255), 1];
-  m.node_tree.nodes.get('Principled BSDF').inputs.get('Base Color').default_value = rgb;
-  m.diffuse_color = rgb; mats[n] = m;
-}
+const U = 0.025;
 const J = {
   pelvis: [0, 0, 0], torso: [0, 0, 0], head: [0, 1.62, 0], hair: [0, 1.62, 0], mask: [0, 1.62, 0],
   thigh_l: [0.11, 0.86, 0], thigh_r: [-0.11, 0.86, 0], shin_l: [0.11, 0.44, 0], shin_r: [-0.11, 0.44, 0],
   upper_arm_l: [0.29, 1.5, 0], upper_arm_r: [-0.29, 1.5, 0], forearm_l: [0.29, 1.165, 0], forearm_r: [-0.29, 1.165, 0],
 };
-const groups = {};
-const range = (n) => [...Array(n).keys()];
-let count = 0;
-/** Closed skin through rings of points that all have the same count */
-function loft(group, mat, rings) {
-  const n = rings[0].length, f = [range(n), range(n).map((i) => (rings.length - 1) * n + i)];
-  for (let r = 0; r + 1 < rings.length; r++) for (const i of range(n)) { const j = (i + 1) % n; f.push([r * n + i, r * n + j, (r + 1) * n + j, (r + 1) * n + i]); }
-  const name = `p${count++}`, me = D.meshes.new(name);
-  me.from_pydata(rings.flat().map((v) => V(...v)), [], f);
-  me.update();
-  const ob = D.objects.new(name, me);
-  me.materials.append(mats[mat]);
-  C.scene.collection.objects.link(ob);
-  (groups[group] ??= []).push(ob);
-}
-const pw = (v, p) => Math.sign(v) * Math.abs(v) ** p;
-/** Level ring round (cx, cz); sq under 1 squares it off */
-const ring = ([y, rx, rz, cx = 0, cz = 0], n = 10, sq = 0.8) => range(n).map((i) => { const a = ((i + 0.5) / n) * Math.PI * 2; return [cx + pw(Math.sin(a), sq) * rx, y, cz + pw(Math.cos(a), sq) * rz]; });
-/** Solid through [y, rx, rz, cx, cz] stations */
-const body = (g, m, st, n, sq) => loft(g, m, st.map((s) => ring(s, n, sq)));
-/** Shell open at the front through [y, rx, rz, gap, cz] stations: gap is half the opening's width, t the cloth's thickness */
-function shell(g, m, st, t = 0.02, n = 11, sq = 0.8) {
-  loft(g, m, st.map(([y, rx, rz, gap, cz = 0]) => {
-    const a0 = Math.asin(Math.min(0.98, (gap / rx) ** (1 / sq)));
-    const side = (d) => range(n).map((i) => { const a = a0 + (i / (n - 1)) * (Math.PI * 2 - 2 * a0); return [pw(Math.sin(a), sq) * (rx - d), y, cz + pw(Math.cos(a), sq) * (rz - d)]; });
-    return [...side(0), ...side(t).reverse()];
-  }));
-}
-/** Flat piece: an outline of [x, y, z] points, thickened by d along z (or x) */
-const slab = (g, m, pts, d, axis = 2) => loft(g, m, [-d / 2, d / 2].map((o) => pts.map((p) => p.map((v, i) => (i === axis ? v + o : v)))));
-const box = (g, m, x, y, z, w, h, d) => slab(g, m, [[x - w / 2, y - h / 2, z], [x + w / 2, y - h / 2, z], [x + w / 2, y + h / 2, z], [x - w / 2, y + h / 2, z]], d);
-/** Low-poly ball, stretched by (sx, sy, sz) */
-const ball = (g, m, x, y, z, r, sx = 1, sy = 1, sz = 1, n = 7) => loft(g, m, [-0.9, -0.35, 0.35, 0.9].map((h) => ring([y + h * r * sy, Math.sqrt(1 - h * h) * r * sx, Math.sqrt(1 - h * h) * r * sz, x, z], n, 1)));
-/** Round strand through [x, y, z, r] points */
-function strand(g, m, pts, n = 7, flat = 1) {
-  loft(g, m, pts.map(([x, y, z, r], i) => {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-    const l = Math.hypot(b[1] - a[1], b[2] - a[2]) || 1, uy = -(b[2] - a[2]) / l, uz = (b[1] - a[1]) / l; // across the strand, in the y-z plane
-    return range(n).map((k) => { const t = ((k + 0.5) / n) * Math.PI * 2; return [x + Math.cos(t) * r, y + Math.sin(t) * r * uy * flat, z + Math.sin(t) * r * uz * flat]; });
-  }));
-}
-const both = (f) => { f(1, 'l'); f(-1, 'r'); };
+/** [block size, lift] where a part differs: slightly off-size parts never share a surface with the one they overlap, and soles meet the ground */
+const FIT = { mask: [1.05, -0.004], hair: [1.012, 0], pelvis: [0.985, 0.013], shin: [0.985, 0.0033], forearm: [0.985, 0] };
+const grids = {};
+const key = (x, y, z) => `${x},${y},${z}`;
+const grid = (g) => (grids[g] ??= new Map());
+/** Fill blocks x0..x1, y0..y1, z0..z1 (ends not included) */
+function fill(g, mat, x0, x1, y0, y1, z0, z1) { for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) grid(g).set(key(x, y, z), mat); }
+function cut(g, x0, x1, y0, y1, z0, z1) { for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) grid(g).delete(key(x, y, z)); }
+/** Recolour blocks that are already there */
+function paint(g, mat, x0, x1, y0, y1, z0, z1) { for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) if (grid(g).has(key(x, y, z))) grid(g).set(key(x, y, z), mat); }
+/** Block with its four upright edges knocked off */
+function post(g, mat, x0, x1, y0, y1, z0, z1) { fill(g, mat, x0, x1, y0, y1, z0, z1); for (const x of [x0, x1 - 1]) for (const z of [z0, z1 - 1]) cut(g, x, x + 1, y0, y1, z, z + 1); }
+/** The same call on both sides: op(g, mat, ...) for the left (+x), mirrored for the right */
+const pair = (op, g, mat, x0, x1, ...r) => { op(g, mat, x0, x1, ...r); op(g, mat, -x1, -x0, ...r); };
+const pairCut = (g, x0, x1, ...r) => { cut(g, x0, x1, ...r); cut(g, -x1, -x0, ...r); };
+/** The same limb on both sides, given for the left */
+const limb = (op, g, mat, x0, x1, ...r) => { op(`${g}_l`, mat, x0, x1, ...r); op(`${g}_r`, mat, -x1, -x0, ...r); };
 
 // ---- shared anatomy
-/** Trousers: r = [hip, knee, calf, hem] radii */
-function legs(r, { boot = false, stripe = false } = {}) {
-  const [a, k, c, h] = r;
-  both((s, e) => {
-    const x = s * 0.11;
-    body(`thigh_${e}`, 'trousers', [[0.95, a * 0.6, a * 0.7, x], [0.91, a * 0.95, a * 1.08, x], [0.84, a, a * 1.14, x], [0.7, a * 0.95, a * 1.08, x], [0.55, (a + k) * 0.5, (a + k) * 0.53, x], [0.46, k, k * 1.06, x, 0.004], [0.41, k * 0.9, k * 0.95, x, 0.004], [0.375, k * 0.5, k * 0.55, x]]);
-    body(`shin_${e}`, 'trousers', [[0.5, k * 0.5, k * 0.55, x], [0.475, k * 0.88, k * 0.92, x], [0.44, k * 0.97, k * 1.02, x, 0.002], [0.33, c, c * 1.12, x, -0.012], [0.2, (c + h) * 0.5, (c + h) * 0.53, x, -0.008], ...(boot ? [[0.17, 0.04, 0.045, x]] : [[0.1, h, h * 1.12, x, 0], [0.075, h * 0.98, h * 1.1, x, 0.004]])]);
-    if (stripe) { box(`thigh_${e}`, 'accent', x + s * (a * 0.965), 0.66, 0, 0.012, 0.36, 0.026); box(`shin_${e}`, 'accent', x + s * ((c + h) * 0.5), 0.25, -0.008, 0.014, 0.3, 0.026); }
-    shoe(`shin_${e}`, x, boot);
-  });
+function legs({ w = 7, d = 8, knee = 6, boot = false, crease = true, stripe = false } = {}) {
+  const i = -3, o = i + w; // inner and outer side
+  limb(post, 'thigh', 'trousers', i, o, -9, 3, -(d >> 1), d >> 1);
+  limb(post, 'thigh', 'trousers', i, i + knee, -19, -9, -3, 4);
+  limb(post, 'shin', 'trousers', i, i + knee, boot ? -10 : -15, 2, -3, 4);
+  if (!boot) limb(fill, 'shin', 'trousers', i, i + knee, -16, -14, -3, 4); // hem
+  if (crease) { limb(paint, 'thigh', 'trousers_dark', i, o, -2, -1, 2, 5); limb(paint, 'thigh', 'trousers_dark', i + 1, i + 3, -17, -16, 2, 4); limb(paint, 'shin', 'trousers_dark', i, i + knee, -13, -12, 2, 4); }
+  if (stripe) { limb(paint, 'thigh', 'accent', i + knee - 1, o, -19, 3, 0, 1); limb(paint, 'shin', 'accent', i + knee - 1, i + knee, -16, 2, 0, 1); }
+  // shoes
+  const t = boot ? -9 : -15;
+  limb(post, 'shin', 'shoe', i, i + 6, -17, -15, -4, 8);
+  limb(fill, 'shin', 'shoe', i, i + 6, -17, t, -3, 4);
+  limb(fill, 'shin', 'sole', i, i + 6, -18, -17, -4, 7);
+  limb(fill, 'shin', 'sole', i + 1, i + 5, -18, -17, 7, 8);
+  if (boot) limb(paint, 'shin', 'sole', i, i + 6, -11, -10, -4, 5);
+  else { limb(paint, 'shin', 'sole', i + 2, i + 4, -16, -15, 4, 5); limb(paint, 'shin', 'sole', i + 2, i + 4, -16, -15, 6, 7); }
 }
-/** Shoe or boot, its sole on the ground */
-function shoe(g, x, boot) {
-  const foot = (y, w, z0, z1) => range(10).map((i) => { const a = ((i + 0.5) / 10) * Math.PI * 2; return [x + pw(Math.sin(a), 0.7) * w, y, (z0 + z1) / 2 + pw(Math.cos(a), 0.75) * (z1 - z0) / 2]; });
-  loft(g, 'sole', [foot(0, 0.054, -0.085, 0.195), foot(0.012, 0.058, -0.09, 0.2), foot(0.034, 0.057, -0.088, 0.198)]);
-  loft(g, 'shoe', [foot(0.032, 0.054, -0.084, 0.192), foot(0.06, 0.053, -0.082, 0.184), foot(0.082, 0.049, -0.078, 0.13), ...(boot ? [foot(0.12, 0.054, -0.074, 0.076), foot(0.2, 0.061, -0.072, 0.07), foot(0.21, 0.056, -0.066, 0.064)] : [foot(0.1, 0.042, -0.062, 0.08), foot(0.13, 0.034, -0.044, 0.044)])]);
-  if (boot) { box(g, 'sole', x, 0.018, -0.055, 0.1, 0.036, 0.06); return; }
-  for (const i of range(3)) box(g, 'sole', x, 0.093 + i * 0.013, 0.112 - i * 0.026, 0.058, 0.007, 0.012); // laces
+/** Arms: sleeve cloth down to `end` blocks below the elbow (above it when positive), then skin and a square fist */
+function arms({ w = 6, end = -9, cuff = 'top_dark', fist = 5, m = 'top' } = {}) {
+  const i = -(w >> 1), o = i + w;
+  limb(post, 'upper_arm', m, i, o, -15, 2, -3, 3);
+  limb(fill, 'upper_arm', m, i, o - 1, 2, 3, -2, 2);
+  limb(post, 'forearm', 'skin', i, i + 5, -12, 2, -3, 2);
+  if (end <= 0) {
+    limb(post, 'forearm', m, i, o, end, 2, -3, 3);
+    if (cuff) limb(fill, 'forearm', cuff, i, o, end, end + 2, -3, 3);
+    limb(paint, 'upper_arm', 'top_dark', i, o, -13, -12, -3, 0); // fold behind the elbow
+  } else { limb(paint, 'upper_arm', 'skin', i, o, -15, -13 + end, -3, 3); if (cuff) limb(fill, 'upper_arm', cuff, i, o, -13 + end, -12 + end, -3, 3); }
+  limb(fill, 'forearm', 'skin', -2, 2, -16, -11, -2, fist - 2);
+  limb(fill, 'forearm', 'skin', -3, -2, -14, -12, 0, 3); // thumb, on the body side
+  limb(paint, 'forearm', 'skin_dark', 1, 2, -16, -14, -1, 0); limb(paint, 'forearm', 'skin_dark', 1, 2, -16, -14, 1, 2);
 }
-/** Hand in a loose fist round the gun grip, its centre 0.66 below the shoulder */
-function hand(e, s, k = 1) {
-  const g = `forearm_${e}`, x = s * 0.29;
-  body(g, 'skin', [[0.91, 0.027 * k, 0.031 * k, x], [0.882, 0.03 * k, 0.04 * k, x, 0.002], [0.845, 0.034 * k, 0.049 * k, x, 0.004], [0.81, 0.034 * k, 0.047 * k, x, 0.006], [0.782, 0.026 * k, 0.037 * k, x, 0.008]], 8, 0.7);
-  for (const z of [-0.018, 0.006, 0.03]) box(g, 'lip', x + s * 0.0335 * k, 0.805, z * k, 0.003, 0.036, 0.003); // gaps between the fingers
-  strand(g, 'skin', [[x - s * 0.012, 0.878, 0.03 * k, 0.014], [x - s * 0.018, 0.85, 0.052 * k, 0.0145], [x - s * 0.02, 0.822, 0.056 * k, 0.011]], 6); // thumb
+function hips({ h = 8, d = 4, buckle = true, belt = 'belt' } = {}) {
+  post('pelvis', 'trousers', -h, h, 33, 39, -d, d + 1);
+  fill('pelvis', 'trousers', -3, 3, 32, 33, -d + 1, d);
+  fill('pelvis', belt, -h + 1, h - 1, 38, 40, -d, d + 1); pair(fill, 'pelvis', belt, h - 1, h, 38, 40, -d + 1, d);
+  if (buckle) fill('pelvis', 'metal', -1, 1, 38, 40, d + 1, d + 2);
 }
-/**
- * Sleeves and arms. up/lo: radii at the shoulder, above the elbow, at the elbow and the wrist. `end` is how far down the
- * sleeve goes (y), in cloth `m`; below it the arm is bare.
- */
-function arms(m, [r0, r1, r2, r3], end, { cuff = null, inset = 0.018, hk = 1, pad = 0 } = {}) {
-  both((s, e) => {
-    const x = s * 0.29, i = -s * inset, u = `upper_arm_${e}`, f = `forearm_${e}`;
-    const short = end > 1.165;
-    // the shoulder slopes out of the collar instead of standing up beside it
-    const up = [[1.556 + pad, r0 * 0.5, r0 * 0.62, x - s * 0.062], [1.54 + pad, r0 * 0.8, r0 * 0.92, x - s * 0.044], [1.505 + pad, r0 * 0.96, r0 * 1.08, x - s * 0.026], [1.455, r0, r0 * 1.1, x + i], [1.39, r0 * 0.94, r0 * 1.03, x + i * 0.7]];
-    const low = [[1.3, r1, r1 * 1.08, x + i * 0.3], [1.2, r2 * 1.06, r2 * 1.1, x], [1.165, r2, r2 * 1.04, x], [1.135, r2 * 0.85, r2 * 0.9, x], [1.115, r2 * 0.45, r2 * 0.5, x]];
-    if (short) {
-      body(u, m, [...up, [end, r1 * 1.2, r1 * 1.26, x + i * 0.3], [end - 0.004, r1 * 0.9, r1 * 0.95, x + i * 0.3]]);
-      body(u, 'skin', [[end + 0.03, r1 * 0.85, r1 * 0.9, x + i * 0.3], ...low.slice(1).map((q) => [q[0], q[1] * 0.9, q[2] * 0.9, q[3]])]);
-      if (cuff) body(u, cuff, [[end + 0.014, r1 * 1.24, r1 * 1.3, x + i * 0.3], [end - 0.008, r1 * 1.25, r1 * 1.31, x + i * 0.3]]);
-    } else body(u, m, [...up, ...low]);
-    const k = short ? 0.9 : 1;
-    const arm = (y) => r2 + (r3 - r2) * (1.165 - y) / 0.265;
-    if (short || end > 0.95) body(f, 'skin', [[1.2, r2 * 0.4, r2 * 0.45, x], [1.19, r2 * 0.78 * k, r2 * 0.82 * k, x], [1.15, r2 * 0.88 * k, r2 * 0.94 * k, x], [1.08, r2 * 0.86 * k, r2 * 0.92 * k, x], [0.9, r3 * 0.82, r3 * 0.95, x]], 8);
-    if (!short) {
-      body(f, m, [[1.212, r2 * 0.45, r2 * 0.5, x], [1.195, r2 * 0.84, r2 * 0.88, x], [1.165, r2 * 0.97, r2 * 1.01, x], [1.11, r2 * 0.99, r2 * 1.05, x], [end, arm(end) * 1.02, arm(end) * 1.1, x], [end - 0.003, arm(end) * 0.8, arm(end) * 0.85, x]]);
-      if (cuff) body(f, cuff, [[end + 0.026, arm(end) * 1.07, arm(end) * 1.15, x], [end - 0.006, arm(end) * 1.09, arm(end) * 1.17, x]]);
-    }
-    hand(e, s, hk);
-  });
-}
-/** Pelvis and belt: hip and waist half widths, d how deep they are */
-function hips(hip, waist, d, { belt = 'belt', buckle = 'metal' } = {}) {
-  body('pelvis', 'trousers', [[0.795, 0.03, d * 0.4], [0.825, hip * 0.55, d * 0.74], [0.885, hip, d * 1.02, 0, -0.006], [0.93, (hip + waist) * 0.51, d, 0, -0.004], [0.985, waist, d * 0.94], [1.0, waist * 0.97, d * 0.9]], 12);
-  if (!belt) return;
-  body('pelvis', belt, [[0.955, waist * 1.03, d * 0.985], [0.993, waist * 1.03, d * 0.975]], 12);
-  if (buckle) box('pelvis', buckle, 0, 0.974, d * 0.985, 0.05, 0.034, 0.012);
-}
-/** The body under the clothes, in shirt cloth: w = half widths at waist, chest and shoulder; d depths at waist and chest */
-function trunk(m, [waist, chest, sh], [dw, dc], { bust = 0, belly = 0 } = {}) {
-  body('torso', m, [[0.95, waist * 0.98, dw], [1.02, waist, dw + belly * 0.7, 0, belly * 0.5], [1.12, waist * 1.01, dw + belly, 0, belly * 0.6], [1.24, (waist + chest) * 0.51, (dw + dc) / 2 + belly * 0.5, 0, belly * 0.4 + bust * 0.35],
-    [1.33, chest * 0.99, dc + bust * 0.5, 0, bust * 0.5], [1.42, chest, dc, 0, bust * 0.2], [1.5, sh, dc * 0.84, 0, -0.006], [1.55, sh * 0.8, dc * 0.64, 0, -0.01], [1.585, sh * 0.45, 0.07, 0, -0.01], [1.6, 0.068, 0.062, 0, -0.008]], 12);
-}
-/** Head: w scales its width, jaw the width of the jaw */
-function head({ w = 1, jaw = 1, lips = 1, brow = 1, nose = 1, eyes = 1 } = {}) {
+/** Head: square jaw, ears, nose, and a face drawn in single blocks */
+function head({ jaw = 4, lashes = false, brow = 2, stubble = false } = {}) {
   const g = 'head';
-  body(g, 'skin', [[1.5, 0.062 * w, 0.062, 0, -0.01], [1.6, 0.055 * w, 0.058, 0, -0.006], [1.72, 0.055 * w, 0.058, 0, -0.01]], 9, 1);
-  body(g, 'skin', [[1.655, 0.034 * jaw, 0.03, 0, 0.07], [1.668, 0.056 * jaw, 0.062, 0, 0.044], [1.705, 0.084 * jaw, 0.096, 0, 0.016], [1.765, 0.104 * w, 0.116, 0, 0.006], [1.83, 0.11 * w, 0.121, 0, 0.002], [1.89, 0.11 * w, 0.124, 0, -0.002], [1.95, 0.094 * w, 0.108, 0, -0.008], [1.985, 0.056 * w, 0.066, 0, -0.012]], 12, 0.85);
-  // nose, eyes, brows, mouth, ears
-  loft(g, 'skin', [[[-0.009, 1.838, 0.11], [0.009, 1.838, 0.11], [0.006, 1.838, 0.126], [-0.006, 1.838, 0.126]], [[-0.018 * nose, 1.776, 0.105], [0.018 * nose, 1.776, 0.105], [0.011 * nose, 1.778, 0.15], [-0.011 * nose, 1.778, 0.15]], [[-0.015, 1.766, 0.105], [0.015, 1.766, 0.105], [0.008, 1.767, 0.136], [-0.008, 1.767, 0.136]]]);
-  both((s) => {
-    slab(g, 'eye', [[s * 0.028, 1.818, 0.117], [s * 0.056, 1.817, 0.109], [s * (0.056 + 0.008 * eyes), 1.822 + 0.012 * eyes, 0.106], [s * 0.044, 1.822 + 0.014 * eyes, 0.114], [s * 0.029, 1.82 + 0.01 * eyes, 0.118]], 0.014);
-    slab(g, 'hair', [[s * 0.022, 1.85, 0.122], [s * 0.066, 1.856, 0.106], [s * 0.064, 1.856 + 0.011 * brow, 0.106], [s * 0.022, 1.85 + 0.012 * brow, 0.122]], 0.016);
-    slab(g, 'skin', [[s * 0.112 * w, 1.785, 0.012], [s * 0.112 * w, 1.848, 0.016], [s * 0.112 * w, 1.85, -0.016], [s * 0.112 * w, 1.8, -0.014]], 0.022, 0);
-  });
-  loft(g, 'lip', [1.716, 1.722 + 0.004 * lips, 1.728 + 0.008 * lips].map((y, i) => [[-0.03, y, 0.09], [0.03, y, 0.09], [0.029, y, 0.11], [0.014, y, 0.12 + (i === 1 ? 0.002 : 0)], [-0.014, y, 0.12 + (i === 1 ? 0.002 : 0)], [-0.029, y, 0.11]]));
+  fill(g, 'skin', -2, 2, -4, 2, -3, 2);
+  post(g, 'skin', -5, 5, 2, 14, -5, 5);
+  fill(g, 'skin', -jaw, jaw, 1, 2, -1, 5); cut(g, -5, 5, 2, 3, -5, -3);
+  if (jaw < 4) pairCut(g, 4, 5, 2, 4, 3, 5); // narrower chin
+  pair(fill, g, 'skin', 5, 6, 6, 9, -1, 1);
+  fill(g, 'skin', -1, 1, 6, 8, 5, 6); paint(g, 'skin_dark', -1, 1, 6, 7, 5, 6);
+  pair(paint, g, 'white', 1, 4, 8, 9, 4, 5); pair(paint, g, 'eye', 2, 3, 8, 9, 4, 5);
+  if (lashes) { pair(paint, g, 'eye', 1, 4, 9, 10, 4, 5); pair(paint, g, 'hair', 1, 4, 10, 11, 4, 5); }
+  else pair(paint, g, 'hair', 1, 1 + brow + 1, 10, 11, 4, 5);
+  paint(g, 'lip', -2, 2, 4, 5, 4, 5); if (lashes) paint(g, 'lip', -1, 1, 3, 4, 4, 5);
+  if (stubble) paint(g, 'skin_dark', -4, 4, 2, 4, 4, 5);
 }
-/** Hair that hugs the skull: open over the face up to the hairline, then closed over the crown. t = thickness */
-function cap(t, { hairline = 1.895, nape = 1.72, side = 1, w = 1, top = 0, n = 11 } = {}) {
-  shell('hair', 'hair', [[nape, (0.098 + t) * w, 0.112 + t, 0.085 * side, -0.014], [1.78, (0.11 + t) * w, 0.122 + t, 0.1 * side, -0.01], [1.84, (0.113 + t) * w, 0.125 + t, 0.1 * side, -0.006], [hairline, (0.112 + t) * w, 0.126 + t, 0.088 * side, -0.004]], 0.03 + t, n, 0.9);
-  body('hair', 'hair', [[hairline - 0.012, (0.11 + t) * w, 0.125 + t, 0, -0.004], [1.94, (0.106 + t) * w, 0.12 + t, 0, -0.006], [1.985 + t * 0.6 + top, (0.076 + t) * w, 0.086 + t, 0, -0.01], [2.005 + t + top, 0.04 * w, 0.046, 0, -0.012]], 12, 0.9);
+/** Ski mask: a block hood with an eye slot */
+function mask() {
+  const g = 'mask';
+  fill(g, 'mask', -3, 3, -4, 2, -3, 3);
+  post(g, 'mask', -6, 6, 1, 15, -6, 6); fill(g, 'mask', -1, 1, 5, 8, 6, 7);
+  pairCut(g, 5, 6, 14, 15, -6, 6); cut(g, -6, 6, 14, 15, 5, 6); cut(g, -6, 6, 14, 15, -6, -5); // rounded crown
+  pairCut(g, 5, 6, 1, 3, -6, 6); cut(g, -6, 6, 1, 2, 5, 6);
+  cut(g, -4, 4, 8, 11, 4, 7); // open over the eyes, with the face behind
+  cut(g, -4, 4, 2, 14, -4, 5);
+  paint(g, 'mask_light', -5, 5, 7, 8, 5, 6); paint(g, 'mask_light', -5, 5, 11, 12, 5, 6); pair(paint, g, 'mask_light', 4, 5, 7, 12, 5, 6);
 }
-/** Ski mask: a balaclava with an eye slot, over the whole head and neck */
-function mask(w = 1) {
-  const g = 'mask', r = (y, rx, rz, cz) => [y, (rx + 0.014) * w, rz + 0.016, 0, cz];
-  body(g, 'mask', [[1.53, 0.078 * w, 0.078, 0, -0.008], [1.6, 0.07 * w, 0.074, 0, -0.004], r(1.655, 0.062, 0.07, 0.03), r(1.705, 0.092, 0.104, 0.016), r(1.765, 0.108, 0.13, 0.01), [1.8, 0.126 * w, 0.14, 0, 0.004]], 12, 0.85);
-  shell(g, 'mask', [[1.798, 0.126 * w, 0.14, 0.082, 0.004], [1.852, 0.127 * w, 0.141, 0.082, 0]], 0.022, 12, 0.85);
-  body(g, 'mask', [[1.85, 0.127 * w, 0.141, 0, 0], r(1.9, 0.114, 0.126, -0.002), r(1.955, 0.098, 0.112, -0.008), [2.0, 0.06 * w, 0.07, 0, -0.012], [2.01, 0.03, 0.035, 0, -0.012]], 12, 0.85);
+
+/** Covers a block of hair in curls: every other 2 x 2 patch of its surface stands out by one block */
+function curls(g, where) {
+  const add = [], cells = grid(g);
+  for (const id of cells.keys()) {
+    const p = id.split(',').map(Number);
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const [x, y, z] = [p[0] + dx, p[1] + dy, p[2] + dz];
+      const patch = (x >> 1) + (y >> 1) + (z >> 1);
+      if (!cells.has(key(x, y, z)) && patch % 2 === 0 && where(x, y, z) && y > 1) add.push([key(x, y, z), patch % 4 === 0 ? 'hair_light' : 'hair']);
+    }
+  }
+  for (const [id, mat] of add) cells.set(id, mat);
 }
-/** Lapels folded back along the opening: from the collar (top) down to the button */
-const lapels = (m, z, { top = 1.535, bottom = 1.2, gap0 = 0.06, gap1 = 0.03, w = 0.06 } = {}) => both((s) => {
-  slab('torso', m, [[s * gap1, bottom, z + 0.006], [s * (gap1 + 0.02), bottom + 0.03, z + 0.008], [s * (gap0 + w), top - 0.11, z - 0.004], [s * (gap0 + w * 0.62), top - 0.085, z - 0.006], [s * (gap0 + w * 0.8), top - 0.03, z - 0.04], [s * gap0, top, z - 0.06], [s * (gap0 - 0.012), top - 0.1, z - 0.012]], 0.014);
-});
 
 const CREW = {
   // 1. Feathered hair, moustache and aviators; cream blazer, sleeves pushed up, over a teal tee
   1() {
-    hips(0.172, 0.16, 0.115);
-    legs([0.094, 0.067, 0.066, 0.06]);
-    trunk('shirt', [0.158, 0.2, 0.2], [0.108, 0.122]);
-    shell('torso', 'top', [[0.84, 0.226, 0.152, 0.1], [0.95, 0.206, 0.144, 0.075], [1.08, 0.188, 0.137, 0.05], [1.2, 0.2, 0.142, 0.034], [1.33, 0.228, 0.15, 0.062], [1.44, 0.25, 0.144, 0.078, -0.004], [1.53, 0.256, 0.112, 0.07, -0.01], [1.565, 0.222, 0.092, 0.062, -0.014], [1.595, 0.13, 0.08, 0.055, -0.014], [1.615, 0.088, 0.078, 0.052, -0.014]], 0.024);
-    lapels('top_dark', 0.146);
-    both((s) => { box('torso', 'top_dark', s * 0.125, 1.0, 0.127, 0.085, 0.014, 0.014); });
-    box('torso', 'accent', 0.15, 1.36, 0.135, 0.06, 0.022, 0.016); // pocket square
-    ball('torso', 'metal', -0.04, 1.185, 0.146, 0.01, 1, 1, 0.6, 6);
-    arms('top', [0.084, 0.07, 0.062, 0.042], 1.035, { cuff: 'top_dark', pad: 0.008 });
-    head({ w: 1, jaw: 1.04 });
-    cap(0.016, { nape: 1.69 });
-    // feathered wings swept back from a centre parting
-    both((s) => {
-      strand('hair', 'hair', [[s * 0.02, 1.925, 0.125, 0.018], [s * 0.066, 1.96, 0.122, 0.03], [s * 0.108, 1.925, 0.08, 0.033], [s * 0.13, 1.87, 0.02, 0.03], [s * 0.132, 1.82, -0.04, 0.02]], 7, 1.2);
-      strand('hair', 'hair', [[s * 0.03, 1.985, 0.08, 0.02], [s * 0.075, 2.0, 0.05, 0.033], [s * 0.108, 1.965, -0.01, 0.034], [s * 0.118, 1.9, -0.07, 0.026]], 7, 1.2);
-    });
-    body('hair', 'hair', [[1.615, 0.05, 0.02, 0, -0.1], [1.65, 0.085, 0.036, 0, -0.104], [1.74, 0.102, 0.044, 0, -0.1], [1.8, 0.09, 0.04, 0, -0.09]], 9);
-    both((s) => slab('hair', 'hair', [[0, 1.757, 0.134], [s * 0.026, 1.752, 0.124], [s * 0.046, 1.73, 0.108], [s * 0.038, 1.726, 0.112], [s * 0.016, 1.738, 0.126], [0, 1.742, 0.132]], 0.022));
-    both((s) => slab('hair', 'lens', [[s * 0.014, 1.846, 0.137], [s * 0.066, 1.848, 0.126], [s * 0.07, 1.822, 0.124], [s * 0.052, 1.795, 0.128], [s * 0.028, 1.796, 0.135], [s * 0.014, 1.818, 0.138]], 0.008));
-    box('hair', 'metal', 0, 1.85, 0.136, 0.136, 0.006, 0.008);
-    both((s) => box('hair', 'metal', s * 0.113, 1.842, 0.062, 0.005, 0.006, 0.13));
+    hips(); legs(); arms({ end: -5 });
+    const t = 'torso';
+    post(t, 'shirt', -7, 7, 39, 62, -4, 5);
+    // blazer: back and sides, square shoulders, fronts that part over the tee
+    post(t, 'top', -8, 8, 34, 44, -6, 6); post(t, 'top', -8, 8, 44, 52, -5, 6); post(t, 'top', -9, 9, 52, 62, -5, 6);
+    fill(t, 'top', -8, 8, 62, 63, -4, 4); fill(t, 'top_dark', -3, 3, 62, 64, -5, -3);
+    for (const [y0, y1, w] of [[34, 37, 4], [37, 42, 3], [42, 47, 2], [47, 50, 1], [50, 54, 2], [54, 59, 3], [59, 63, 3]]) { cut(t, -w, w, y0, y1, 5, 6); paint(t, 'shirt', -w, w, y0, y1, 4, 5); }
+    paint(t, 'shirt_dark', -2, 1, 44, 45, 4, 5); paint(t, 'shirt_dark', 0, 2, 51, 52, 4, 5);
+    cut(t, -6, 6, 34, 39, -4, 4); // hollow skirt, clear of the hips
+    cut(t, -3, 3, 34, 39, 4, 6);
+    fill(t, 'shirt', -2, 2, 60, 63, 2, 4);
+    for (const [y0, y1, w] of [[50, 54, 2], [54, 59, 3], [59, 62, 3]]) pair(fill, t, 'top_dark', w, w + 2, y0, y1, 6, 7); // lapels
+    pair(paint, t, 'top_dark', 4, 7, 40, 41, 5, 6);
+    fill(t, 'accent', 5, 7, 55, 56, 6, 7);
+    fill(t, 'metal', -2, -1, 47, 48, 6, 7);
+    paint(t, 'top_dark', 0, 1, 34, 41, -6, -5); // back vent
+    head({ jaw: 4 });
+    const h = 'hair';
+    post(h, 'hair', -6, 6, 12, 16, -6, 6); cut(h, -4, 4, 11, 13, 4, 6);
+    fill(h, 'hair', -5, 5, 3, 12, -6, -4); fill(h, 'hair', -4, 4, 0, 3, -6, -4);
+    pair(fill, h, 'hair', 5, 6, 8, 13, -5, 3); pair(fill, h, 'hair', 5, 6, 4, 8, -5, -1);
+    pair(fill, h, 'hair', 6, 7, 10, 14, -4, 4); // wings swept back
+    pair(fill, h, 'hair', 1, 5, 15, 17, -3, 5); pair(fill, h, 'hair', 2, 5, 13, 15, 6, 7);
+    fill(h, 'hair', -3, 3, 5, 6, 5, 6); pair(fill, h, 'hair', 2, 3, 4, 5, 5, 6);
+    pair(fill, h, 'lens', 1, 4, 8, 10, 5, 6); pair(fill, h, 'lens', 1, 3, 7, 8, 5, 6);
+    fill(h, 'metal', -4, 4, 10, 11, 5, 6); pair(fill, h, 'metal', 5, 6, 9, 10, 3, 5);
     mask();
   },
 
   // 2. Big perm and hoops; coral jacket with power shoulders, black tee, high-waisted light jeans
   2() {
-    hips(0.176, 0.138, 0.112);
-    legs([0.096, 0.063, 0.06, 0.047]);
-    trunk('shirt', [0.132, 0.162, 0.178], [0.094, 0.104], { bust: 0.036 });
-    // short jacket, nipped at the waist
-    shell('torso', 'top', [[1.0, 0.178, 0.126, 0.07], [1.08, 0.16, 0.12, 0.06, 0.004], [1.2, 0.17, 0.132, 0.05, 0.012], [1.32, 0.194, 0.154, 0.068, 0.016], [1.43, 0.222, 0.134, 0.08, 0.002], [1.53, 0.25, 0.104, 0.074, -0.01], [1.575, 0.22, 0.084, 0.064, -0.014], [1.6, 0.12, 0.076, 0.054, -0.014], [1.618, 0.082, 0.072, 0.05, -0.014]], 0.022);
-    lapels('top_dark', 0.142, { bottom: 1.2, gap1: 0.04, w: 0.05 });
-    arms('top', [0.08, 0.06, 0.053, 0.038], 1.0, { cuff: 'top_dark', hk: 0.88, pad: 0.026, inset: 0.022 });
-    head({ w: 0.94, jaw: 0.86, lips: 2, brow: 0.7, nose: 0.8, eyes: 1.6 });
-    cap(0.02, { nape: 1.69, hairline: 1.9, n: 6 });
-    // the perm: a cloud of curls, fullest at the sides
-    for (const [x, y, z, r] of [[0, 2.0, 0.06, 0.062], [0.07, 1.985, 0.085, 0.052], [-0.07, 1.985, 0.085, 0.052], [0.025, 1.945, 0.125, 0.04], [-0.04, 1.95, 0.12, 0.04], [0, 2.02, -0.03, 0.07], [0, 1.96, -0.11, 0.075], [0, 1.85, -0.135, 0.08], [0, 1.74, -0.13, 0.078]]) ball('hair', 'hair', x, y, z, r * 1.06, 1, 0.92, 1, 5);
-    both((s) => { for (const [x, y, z, r] of [[0.095, 1.99, 0.01, 0.06], [0.135, 1.93, 0.05, 0.056], [0.15, 1.85, 0.03, 0.058], [0.15, 1.765, 0.02, 0.056], [0.128, 1.69, 0.01, 0.05], [0.11, 1.95, -0.075, 0.066], [0.135, 1.85, -0.075, 0.066], [0.122, 1.745, -0.078, 0.066], [0.075, 1.67, -0.095, 0.058]]) ball('hair', 'hair', s * x, y, z, r * 1.06, 1, 0.92, 1, 5); });
-    both((s) => { for (const i of range(6)) { const a = (i / 6) * Math.PI * 2; box('hair', 'metal', s * 0.112 + Math.cos(a) * 0.021, 1.742 + Math.sin(a) * 0.021, 0.066, 0.014, 0.014, 0.006); } });
-    mask(0.97);
+    hips({ h: 7 }); legs({ w: 7, d: 8 }); arms({ w: 5, end: -8, fist: 4 });
+    const t = 'torso';
+    post(t, 'shirt', -6, 6, 39, 62, -4, 4); fill(t, 'shirt', -5, 5, 51, 56, 4, 5);
+    post(t, 'top', -7, 7, 40, 45, -5, 5); post(t, 'top', -6, 6, 45, 49, -5, 5); post(t, 'top', -7, 7, 49, 57, -5, 6); post(t, 'top', -9, 9, 57, 62, -5, 5);
+    for (const [y0, y1, w] of [[40, 45, 3], [45, 49, 2], [49, 53, 2], [53, 57, 3], [57, 62, 3]]) { cut(t, -w, w, y0, y1, 4, 6); paint(t, 'shirt', -w, w, y0, y1, 3, 4); }
+    fill(t, 'shirt', -3, 3, 51, 56, 4, 5); paint(t, 'shirt_dark', -2, 2, 50, 51, 3, 4);
+    pair(fill, t, 'top', 5, 10, 61, 64, -3, 3); // shoulder pads
+    fill(t, 'top_dark', -3, 3, 62, 64, -5, -3);
+    pair(fill, t, 'top_dark', 3, 5, 54, 57, 6, 7); pair(fill, t, 'top_dark', 3, 5, 57, 62, 5, 6);
+    pair(fill, t, 'accent', 3, 4, 46, 47, 5, 6);
+    paint(t, 'skin', -2, 2, 59, 62, 3, 4); paint(t, 'skin', -1, 1, 58, 59, 3, 4);
+    head({ jaw: 3, lashes: true });
+    const h = 'hair';
+    post(h, 'hair', -7, 7, 12, 17, -7, 6); cut(h, -4, 4, 11, 13, 4, 6);
+    post(h, 'hair', -8, 8, 4, 14, -7, 3); cut(h, -5, 5, 1, 13, -4, 6);
+    pair(post, h, 'hair', 5, 9, 2, 11, -5, 4); fill(h, 'hair', -6, 6, 0, 8, -8, -5);
+    fill(h, 'hair', -4, 4, 16, 18, -5, 4); fill(h, 'hair', -3, -1, 12, 14, 5, 7); fill(h, 'hair', 1, 3, 13, 15, 5, 7);
+    curls(h, (x, y, z) => z < 4 || Math.abs(x) > 4 || y > 13);
+    pair(fill, h, 'metal', 5, 6, 2, 5, 4, 5); pairCut(h, 5, 6, 3, 4, 4, 5);
+    mask();
   },
 
-  // 3. Heavyset, full beard; bowling shirt worn loose, with a cream panel down each side of the buttons
+  // 3. Heavyset, full beard; bowling shirt worn loose, a cream panel down each side of the buttons, bare forearms
   3() {
-    hips(0.2, 0.196, 0.15, { buckle: null });
-    legs([0.11, 0.077, 0.076, 0.066]);
-    trunk('top', [0.2, 0.218, 0.205], [0.148, 0.145], { belly: 0.038 });
-    body('torso', 'top', [[0.885, 0.228, 0.18, 0, 0.014], [0.96, 0.222, 0.188, 0, 0.018], [1.1, 0.218, 0.194, 0, 0.02], [1.22, 0.222, 0.182, 0, 0.012], [1.34, 0.234, 0.166, 0, 0.004], [1.44, 0.244, 0.15], [1.53, 0.25, 0.112, 0, -0.008], [1.57, 0.212, 0.09, 0, -0.012], [1.6, 0.1, 0.074, 0, -0.012]], 12);
-    const front = [[0.89, 0.192], [0.96, 0.204], [1.1, 0.212], [1.22, 0.192], [1.34, 0.168], [1.44, 0.147]];
-    both((s) => loft('torso', 'shirt', front.map(([y, z]) => [[s * 0.026, y, z - 0.02], [s * 0.092, y, z - 0.03], [s * 0.092, y, z - 0.004], [s * 0.026, y, z + 0.005]])));
-    for (const [y, z] of [[0.97, 0.208], [1.1, 0.214], [1.22, 0.195], [1.33, 0.172]]) box('torso', 'shirt', 0, y, z, 0.018, 0.018, 0.012);
-    slab('torso', 'skin', [[-0.046, 1.555, 0.092], [0.046, 1.555, 0.092], [0, 1.44, 0.15]], 0.016); // open neck
-    both((s) => slab('torso', 'top_dark', [[s * 0.004, 1.43, 0.16], [s * 0.05, 1.555, 0.09], [s * 0.074, 1.575, 0.05], [s * 0.105, 1.545, 0.092], [s * 0.088, 1.465, 0.142]], 0.018));
-    arms('top', [0.095, 0.084, 0.07, 0.05], 1.25, { cuff: 'top_dark', hk: 1.1, inset: 0.012 });
-    head({ w: 1.1, jaw: 1.24, brow: 1.3, nose: 1.25 });
-    cap(0.008, { nape: 1.7, hairline: 1.905, w: 1.08 });
-    // beard: jaw, chin and moustache, joined to the hair by sideburns
-    body('hair', 'hair', [[1.625, 0.045, 0.034, 0, 0.074], [1.645, 0.084, 0.072, 0, 0.044], [1.69, 0.112, 0.114, 0, 0.016], [1.712, 0.114, 0.118, 0, 0.012]], 12, 0.85);
-    both((s) => { slab('hair', 'hair', [[s * 0.03, 1.7, 0.126], [s * 0.104, 1.7, 0.07], [s * 0.124, 1.82, 0.03], [s * 0.118, 1.84, 0.048], [s * 0.1, 1.758, 0.092], [s * 0.044, 1.735, 0.12]], 0.026); slab('hair', 'hair', [[0, 1.76, 0.136], [s * 0.032, 1.754, 0.126], [s * 0.05, 1.724, 0.112], [s * 0.034, 1.728, 0.12], [0, 1.742, 0.134]], 0.024); });
-    mask(1.1);
+    hips({ h: 9, d: 5, buckle: false }); legs({ w: 8, d: 10, knee: 7 }); arms({ w: 7, end: 5, fist: 6 });
+    const t = 'torso';
+    post(t, 'top', -9, 9, 35, 46, -6, 8); post(t, 'top', -9, 9, 46, 53, -6, 7); post(t, 'top', -9, 9, 53, 62, -5, 6);
+    fill(t, 'top', -8, 8, 38, 45, 8, 9); fill(t, 'top', -7, 7, 62, 63, -4, 4);
+    cut(t, -7, 7, 35, 40, -5, 6); // hollow hem, clear of the hips
+    for (const [y0, y1, z] of [[35, 38, 7], [38, 45, 8], [45, 46, 7], [46, 53, 6], [53, 58, 5]]) { pair(paint, t, 'shirt', 2, 5, y0, y1, z, z + 1); paint(t, 'top_dark', 0, 1, y0, y1, z, z + 1); }
+    for (const [y, z] of [[40, 9], [44, 9], [49, 7], [54, 6]]) fill(t, 'shirt', 0, 1, y, y + 1, z, z + 1);
+    pair(fill, t, 'top_dark', 2, 5, 57, 60, 6, 7); pair(fill, t, 'top_dark', 3, 5, 60, 63, 4, 6); fill(t, 'top_dark', -4, 4, 62, 64, -5, -3);
+    paint(t, 'skin', -2, 2, 58, 62, 5, 6); paint(t, 'skin', -1, 1, 56, 58, 5, 6); fill(t, 'skin', -2, 2, 61, 63, 2, 4);
+    paint(t, 'top_dark', -5, 5, 35, 36, -6, 8);
+    head({ jaw: 5, brow: 3 });
+    const h = 'hair';
+    post(h, 'hair', -6, 6, 13, 16, -6, 6); cut(h, -6, 6, 15, 16, 5, 6); cut(h, -4, 4, 12, 14, 5, 6);
+    fill(h, 'hair', -5, 5, 4, 13, -6, -4); pair(fill, h, 'hair', 5, 6, 10, 13, -5, 4); pair(fill, h, 'hair', 5, 6, 4, 10, -5, -2);
+    // beard, joined to the hair by the sideburns
+    pair(fill, h, 'hair', 5, 6, 1, 10, 1, 4); pair(fill, h, 'hair', 3, 6, 1, 6, 3, 6); fill(h, 'hair', -5, 5, 0, 3, -1, 6); fill(h, 'hair', -4, 4, -1, 1, 2, 6);
+    fill(h, 'hair', -3, 3, 3, 4, 5, 6); fill(h, 'hair', -3, 3, 5, 6, 5, 6);
+    paint(h, 'hair_light', -2, 2, 0, 1, 5, 6); pair(paint, h, 'hair_light', 3, 4, 2, 4, 5, 6);
+    mask();
   },
 
   // 4. Athletic; high ponytail and headband, zipped track jacket with mint trim and striped trousers
   4() {
-    hips(0.17, 0.142, 0.108, { belt: 'top_dark', buckle: null });
-    legs([0.094, 0.066, 0.063, 0.05], { stripe: true });
-    body('torso', 'top', [[0.935, 0.168, 0.124], [0.965, 0.174, 0.13], [1.05, 0.156, 0.12], [1.16, 0.158, 0.122, 0, 0.004], [1.25, 0.176, 0.134, 0, 0.01], [1.33, 0.19, 0.146, 0, 0.014], [1.42, 0.208, 0.13, 0, 0.002], [1.52, 0.232, 0.1, 0, -0.01], [1.565, 0.2, 0.084, 0, -0.012], [1.595, 0.095, 0.074, 0, -0.012]], 12);
-    body('torso', 'accent', [[0.928, 0.168, 0.126], [0.95, 0.179, 0.135], [0.962, 0.176, 0.132]], 12);
-    shell('torso', 'top_dark', [[1.57, 0.088, 0.084, 0.03, -0.008], [1.615, 0.074, 0.078, 0.034, -0.01], [1.645, 0.076, 0.08, 0.042, -0.01]], 0.014, 9, 1);
-    loft('torso', 'accent', [[0.96, 0.128], [1.05, 0.12], [1.16, 0.126], [1.25, 0.144], [1.33, 0.16], [1.42, 0.133], [1.52, 0.092]].map(([y, z]) => [[-0.008, y, z - 0.02], [0.008, y, z - 0.02], [0.008, y, z + 0.006], [-0.008, y, z + 0.006]])); // zip
-    both((s) => loft('torso', 'accent', [[1.31, 0.02, 0.158], [1.36, 0.115, 0.134], [1.395, 0.17, 0.098]].map(([y, x, z]) => [[s * x, y, z - 0.03], [s * x, y + 0.028, z - 0.034], [s * x, y + 0.028, z + 0.006], [s * x, y, z + 0.008]]))); // chest chevron
-    arms('top', [0.066, 0.053, 0.048, 0.036], 0.93, { cuff: 'accent', hk: 0.9, inset: 0.034 });
-    both((s, e) => { slab(`upper_arm_${e}`, 'accent', [[s * 0.322, 1.45, -0.014], [s * 0.322, 1.45, 0.014], [s * 0.338, 1.2, 0.012], [s * 0.338, 1.2, -0.012]], 0.012, 0); slab(`forearm_${e}`, 'accent', [[s * 0.336, 1.15, -0.012], [s * 0.336, 1.15, 0.012], [s * 0.328, 0.96, 0.011], [s * 0.328, 0.96, -0.011]], 0.012, 0); });
-    head({ w: 0.95, jaw: 0.9, lips: 2, brow: 0.8, eyes: 1.6 });
-    cap(0.007, { nape: 1.75, hairline: 1.91, w: 0.95 });
-    shell('hair', 'accent', [[1.878, 0.123, 0.14, 0.012, -0.002], [1.914, 0.121, 0.139, 0.012, -0.004]], 0.024, 14, 0.9);
-    box('hair', 'accent', 0, 1.896, 0.13, 0.05, 0.036, 0.012);
-    body('hair', 'accent', [[1.955, 0.034, 0.034, 0, -0.125], [1.985, 0.034, 0.034, 0, -0.135]], 8);
-    strand('hair', 'hair', [[0, 1.955, -0.09, 0.036], [0, 1.985, -0.14, 0.036], [0, 1.985, -0.195, 0.056], [0, 1.93, -0.235, 0.064], [0, 1.83, -0.24, 0.058], [0, 1.73, -0.225, 0.044], [0, 1.65, -0.215, 0.018]], 8);
-    mask(0.97);
+    hips({ h: 7, belt: 'top_dark', buckle: false }); legs({ w: 7, d: 8, crease: false, stripe: true }); arms({ w: 5, end: -10, cuff: 'accent', fist: 4 });
+    const t = 'torso';
+    post(t, 'top', -7, 7, 38, 46, -5, 5); post(t, 'top', -6, 6, 46, 50, -4, 5); post(t, 'top', -7, 7, 50, 57, -5, 6); post(t, 'top', -8, 8, 57, 62, -5, 5);
+    fill(t, 'top', -6, 6, 62, 63, -4, 3);
+    post(t, 'accent', -7, 7, 37, 39, -5, 5);
+    post(t, 'top_dark', -4, 4, 62, 65, -4, 4); cut(t, -1, 1, 63, 65, 3, 4); cut(t, -3, 3, 63, 65, -3, 3);
+    for (const [y0, y1, z] of [[39, 50, 4], [50, 57, 5], [57, 62, 4]]) paint(t, 'accent', 0, 1, y0, y1, z, z + 1); // zip
+    for (const i of [0, 1, 2, 3, 4, 5]) pair(paint, t, 'accent', 1 + i, 2 + i, 51 + i, 53 + i, 3, 6); // chest chevron
+    pair(paint, t, 'top_dark', 3, 6, 42, 43, 4, 5);
+    for (const g of ['upper_arm', 'forearm']) limb(paint, g, 'accent', 1, 3, -16, 4, 0, 1);
+    head({ jaw: 4, lashes: true });
+    const h = 'hair';
+    post(h, 'hair', -6, 6, 12, 15, -6, 6); cut(h, -4, 4, 11, 12, 4, 6); post(h, 'hair', -5, 5, 15, 17, -6, 5);
+    fill(h, 'hair', -5, 5, 5, 12, -6, -4); pair(fill, h, 'hair', 5, 6, 8, 12, -5, 1);
+    post(h, 'accent', -6, 6, 11, 13, -6, 6); cut(h, -5, 5, 11, 12, -4, 5);
+    fill(h, 'accent', -2, 2, 13, 15, -8, -6);
+    fill(h, 'hair', -2, 2, 13, 17, -10, -8); post(h, 'hair', -3, 3, 6, 16, -12, -8); fill(h, 'hair', -2, 2, 2, 6, -11, -8); fill(h, 'hair', -1, 1, 0, 2, -10, -9);
+    paint(h, 'hair_light', -2, -1, 4, 14, -12, -11); paint(h, 'hair_light', 1, 2, 7, 16, -12, -11);
+    mask();
   },
 
   // 5. Lean, flat-top; red zip-up leather jacket over a white tee, black jeans and boots
   5() {
-    hips(0.162, 0.15, 0.106);
-    legs([0.087, 0.061, 0.058, 0.052], { boot: true });
-    trunk('shirt', [0.148, 0.19, 0.195], [0.1, 0.114]);
-    shell('torso', 'top', [[1.0, 0.172, 0.128, 0.075], [1.04, 0.18, 0.136, 0.07], [1.16, 0.184, 0.136, 0.062], [1.3, 0.212, 0.142, 0.062], [1.43, 0.238, 0.136, 0.07], [1.53, 0.25, 0.106, 0.064, -0.01], [1.565, 0.214, 0.088, 0.058, -0.014], [1.6, 0.11, 0.078, 0.05, -0.014]], 0.022);
-    shell('torso', 'top_dark', [[0.975, 0.172, 0.128, 0.078], [1.02, 0.184, 0.14, 0.074], [1.03, 0.18, 0.136, 0.074]], 0.02); // ribbed waistband
-    shell('torso', 'top_dark', [[1.575, 0.104, 0.09, 0.05, -0.012], [1.625, 0.088, 0.088, 0.054, -0.014], [1.652, 0.092, 0.092, 0.062, -0.014]], 0.014, 9, 1); // stand-up collar
-    both((s) => {
-      for (const [y0, y1, x, z] of [[1.04, 1.16, 0.068, 0.126], [1.16, 1.3, 0.064, 0.13], [1.3, 1.43, 0.067, 0.132]]) box('torso', 'accent', s * x, (y0 + y1) / 2, z, 0.011, y1 - y0, 0.014); // zip
-      slab('torso', 'top_dark', [[s * 0.1, 1.42, 0.126], [s * 0.19, 1.47, 0.092], [s * 0.196, 1.445, 0.1], [s * 0.106, 1.394, 0.134]], 0.024);
-      slab('torso', 'accent', [[s * 0.1, 1.12, 0.132], [s * 0.145, 1.2, 0.118], [s * 0.152, 1.195, 0.118], [s * 0.107, 1.115, 0.132]], 0.02); // slanted pocket
-    });
-    arms('top', [0.08, 0.063, 0.056, 0.04], 0.925, { cuff: 'top_dark' });
-    both((s, e) => box(`upper_arm_${e}`, 'top_dark', s * 0.268, 1.553, 0, 0.07, 0.014, 0.05)); // epaulette
-    head({ w: 0.97, jaw: 1, lips: 1.6, brow: 1.2, nose: 1.2 });
-    cap(0.005, { nape: 1.74, hairline: 1.9, w: 0.96 });
-    body('hair', 'hair', [[1.9, 0.107, 0.124, 0, -0.004], [1.95, 0.112, 0.128, 0, -0.006], [2.025, 0.12, 0.134, 0, -0.006], [2.04, 0.114, 0.128, 0, -0.006]], 12, 0.6);
-    mask(0.98);
+    hips({ h: 7 }); legs({ w: 7, d: 8, boot: true }); arms({ end: -10 });
+    const t = 'torso';
+    post(t, 'shirt', -6, 6, 39, 62, -4, 5);
+    post(t, 'top', -7, 7, 41, 50, -5, 6); post(t, 'top', -8, 8, 50, 62, -5, 6); fill(t, 'top', -7, 7, 62, 63, -4, 4);
+    post(t, 'top_dark', -7, 7, 39, 42, -5, 6);
+    cut(t, -3, 3, 39, 63, 5, 6); paint(t, 'shirt', -3, 3, 39, 62, 4, 5); paint(t, 'shirt_dark', -2, 1, 47, 48, 4, 5);
+    pair(paint, t, 'accent', 3, 4, 42, 60, 5, 6); // zip
+    post(t, 'top_dark', -5, 5, 62, 66, -5, 5); cut(t, -3, 3, 62, 66, -3, 5); // stand-up collar
+    fill(t, 'shirt', -3, 3, 61, 63, 1, 4);
+    pair(fill, t, 'top_dark', 4, 7, 54, 56, 6, 7); pair(paint, t, 'top_dark', 4, 8, 57, 58, 5, 6);
+    for (const i of [0, 1, 2]) pair(paint, t, 'accent', 4 + i, 5 + i, 44 + i, 46 + i, 5, 6); // slanted pocket
+    paint(t, 'top_dark', -8, 8, 57, 58, -5, -4);
+    limb(fill, 'upper_arm', 'top_dark', -3, 1, 3, 4, -1, 1); // epaulette
+    limb(paint, 'upper_arm', 'top_dark', -3, 3, -10, -9, -3, 3); limb(paint, 'forearm', 'top_dark', -3, 3, -2, -1, -3, 3);
+    head({ jaw: 4, brow: 3 });
+    const h = 'hair';
+    post(h, 'hair', -6, 6, 12, 18, -6, 6); cut(h, -4, 4, 11, 13, 5, 6);
+    fill(h, 'hair', -5, 5, 5, 12, -6, -4); pair(fill, h, 'hair', 5, 6, 9, 12, -5, 2);
+    paint(h, 'hair_light', -5, 5, 17, 18, -5, 5);
+    mask();
   },
 
   // 6. Blonde bob with a fringe; denim jacket, collar up, over a yellow tee, boots
   6() {
-    hips(0.174, 0.146, 0.11);
-    legs([0.094, 0.062, 0.058, 0.05], { boot: true });
-    trunk('shirt', [0.14, 0.166, 0.182], [0.096, 0.106], { bust: 0.03 });
-    shell('torso', 'top', [[0.99, 0.172, 0.126, 0.085], [1.1, 0.168, 0.126, 0.08], [1.2, 0.176, 0.134, 0.076, 0.008], [1.32, 0.196, 0.15, 0.078, 0.012], [1.43, 0.218, 0.132, 0.078, 0.002], [1.525, 0.238, 0.104, 0.07, -0.01], [1.565, 0.206, 0.086, 0.062, -0.014], [1.6, 0.11, 0.076, 0.052, -0.014]], 0.022);
-    shell('torso', 'top_dark', [[0.965, 0.174, 0.128, 0.088], [1.005, 0.178, 0.132, 0.086]], 0.02);
-    shell('torso', 'top_dark', [[1.57, 0.104, 0.088, 0.052, -0.012], [1.63, 0.094, 0.094, 0.064, -0.016], [1.672, 0.112, 0.106, 0.084, -0.02]], 0.014, 9, 1); // collar up
-    both((s) => {
-      slab('torso', 'top_dark', [[s * 0.09, 1.385, 0.136], [s * 0.158, 1.385, 0.108], [s * 0.158, 1.35, 0.114], [s * 0.124, 1.335, 0.132], [s * 0.09, 1.35, 0.144]], 0.024); // pocket flap
-      ball('torso', 'metal', s * 0.124, 1.352, 0.14, 0.008, 1, 1, 0.7, 6);
-      for (const [y, z] of [[1.06, 0.112], [1.16, 0.118], [1.26, 0.13]]) ball('torso', 'metal', s * 0.092, y, z, 0.009, 1, 1, 0.7, 6);
-    });
-    arms('top', [0.068, 0.054, 0.05, 0.037], 0.975, { cuff: 'top_dark', hk: 0.88, inset: 0.034 });
-    head({ w: 0.95, jaw: 0.88, lips: 1.8, brow: 0.7, nose: 0.85, eyes: 1.6 });
-    // the bob swings in at the jaw
-    shell('hair', 'hair', [[1.66, 0.102, 0.1, 0.085, -0.012], [1.69, 0.128, 0.128, 0.102, -0.01], [1.76, 0.138, 0.142, 0.106, -0.01], [1.84, 0.134, 0.144, 0.1, -0.008], [1.9, 0.126, 0.14, 0.09, -0.006]], 0.034, 12, 0.9);
-    body('hair', 'hair', [[1.893, 0.129, 0.143, 0, -0.006], [1.94, 0.118, 0.132, 0, -0.006], [1.995, 0.09, 0.1, 0, -0.012], [2.025, 0.044, 0.05, 0, -0.014]], 12, 0.9);
-    loft('hair', 'hair', [[1.866, 0.134], [1.885, 0.142], [1.925, 0.134]].map(([y, z]) => [[-0.092, y, z - 0.05], [-0.06, y - 0.004, z - 0.012], [0.02, y, z], [0.08, y + 0.012, z - 0.02], [0.096, y + 0.014, z - 0.05], [0, y, z - 0.06]])); // fringe, swept to one side
-    mask(0.97);
+    hips({ h: 7 }); legs({ w: 7, d: 8, boot: true }); arms({ w: 5, end: -8, fist: 4 });
+    const t = 'torso';
+    post(t, 'shirt', -6, 6, 39, 62, -4, 4); fill(t, 'shirt', -5, 5, 51, 56, 4, 5);
+    post(t, 'top', -7, 7, 41, 46, -5, 5); post(t, 'top', -6, 6, 46, 50, -5, 5); post(t, 'top', -7, 7, 50, 57, -5, 6); post(t, 'top', -8, 8, 57, 62, -5, 5);
+    fill(t, 'top', -7, 7, 62, 63, -4, 3); post(t, 'top_dark', -7, 7, 39, 41, -5, 5);
+    cut(t, -3, 3, 39, 63, 4, 6); paint(t, 'shirt', -3, 3, 39, 62, 3, 4); fill(t, 'shirt', -3, 3, 51, 56, 4, 5); paint(t, 'shirt_dark', -2, 2, 50, 51, 3, 4);
+    post(t, 'top_dark', -5, 5, 62, 66, -5, 4); cut(t, -3, 3, 62, 66, -3, 4); pair(fill, t, 'top_dark', 3, 6, 59, 62, 5, 6); // collar up
+    fill(t, 'skin', -2, 2, 61, 63, 2, 4); paint(t, 'skin', -2, 2, 60, 62, 3, 4);
+    pair(fill, t, 'top_dark', 3, 6, 54, 56, 6, 7); pair(fill, t, 'metal', 4, 5, 54, 55, 7, 8); // pocket flaps
+    for (const [y, z] of [[43, 4], [47, 4], [52, 5]]) pair(paint, t, 'metal', 4, 5, y, y + 1, z, z + 1);
+    paint(t, 'accent', -8, 8, 57, 58, -5, -4); pair(paint, t, 'accent', 3, 8, 57, 58, 4, 5); // stitching
+    head({ jaw: 4, lashes: true });
+    const h = 'hair';
+    post(h, 'hair', -6, 6, 13, 16, -6, 6); post(h, 'hair', -7, 7, 3, 14, -7, 4); cut(h, -5, 5, 2, 13, -4, 6);
+    pair(fill, h, 'hair', 5, 7, 2, 12, 2, 5); fill(h, 'hair', -6, 6, 2, 4, -6, -4);
+    fill(h, 'hair', -5, 5, 11, 14, 5, 7); cut(h, 1, 5, 11, 12, 5, 7); // fringe, longer on one side
+    for (const x of [-4, -1, 2]) { paint(h, 'hair_light', x, x + 1, 11, 16, 4, 7); paint(h, 'hair_light', x, x + 1, 4, 16, -7, -5); }
+    for (const z of [-5, -1, 3]) pair(paint, h, 'hair_light', 6, 7, 3, 14, z, z + 1);
+    mask();
   },
 };
 CREW[params.model]();
 
+// ---- turn each grid into flat faces, one rectangle per run of the same paint
+const names = [...new Set(Object.values(grids).flatMap((g) => [...g.values()]))];
+const mats = Object.fromEntries(names.map((n) => { const m = D.materials.new(n); m.use_nodes = true; return [n, m]; }));
 const out = [];
-for (const o of Object.values(groups).flat()) {
-  for (const x of D.objects) x.select_set(x === o);
-  C.view_layer.objects.active = o;
-  bpy.ops.object.mode_set({ mode: 'EDIT' }); bpy.ops.mesh.select_all({ action: 'SELECT' });
-  bpy.ops.mesh.normals_make_consistent({ inside: false }); bpy.ops.object.mode_set({ mode: 'OBJECT' });
-}
-for (const [g, obs] of Object.entries(groups)) {
-  for (const x of D.objects) x.select_set(obs.includes(x));
-  C.view_layer.objects.active = obs[0];
-  if (obs.length > 1) bpy.ops.object.join();
-  const o = obs[0], p = V(...J[g]);
-  o.name = g;
-  for (const v of o.data.vertices) v.co = [v.co[0] - p[0], v.co[1] - p[1], v.co[2] - p[2]];
-  o.location = p;
-  o.data.shade_flat();
+let quads = 0;
+for (const [g, cells] of Object.entries(grids)) {
+  const [k, lift] = FIT[g.replace(/_[lr]$/, '')] ?? [1, 0], verts = [], faces = [], paints = [];
+  for (const axis of [0, 1, 2]) for (const dir of [1, -1]) {
+    const a = (axis + 1) % 3, b = (axis + 2) % 3, layers = new Map();
+    for (const [id, mat] of cells) {
+      const p = id.split(',').map(Number), q = [...p]; q[axis] += dir;
+      if (cells.has(q.join())) continue;
+      if (!layers.has(p[axis])) layers.set(p[axis], new Map());
+      layers.get(p[axis]).set(`${p[a]},${p[b]}`, mat);
+    }
+    for (const [level, open] of layers) {
+      const order = [...open.keys()].map((s) => s.split(',').map(Number)).sort((s, t) => s[1] - t[1] || s[0] - t[0]);
+      for (const [i, j] of order) {
+        const mat = open.get(`${i},${j}`);
+        if (!mat) continue;
+        let w = 1, h = 1;
+        while (open.get(`${i + w},${j}`) === mat) w++;
+        while ([...Array(w).keys()].every((n) => open.get(`${i + n},${j + h}`) === mat)) h++;
+        for (let n = 0; n < w; n++) for (let m = 0; m < h; m++) open.delete(`${i + n},${j + m}`);
+        const at = (s, t) => { const p = []; p[axis] = level + (dir > 0 ? 1 : 0); p[a] = s; p[b] = t; const [x, y, z] = p.map((v) => v * U * k); return [x, -z, y + lift]; };
+        const corners = [at(i, j), at(i + w, j), at(i + w, j + h), at(i, j + h)], base = verts.length;
+        verts.push(...(dir > 0 ? corners : corners.reverse()));
+        faces.push([base, base + 1, base + 2, base + 3]); paints.push(mat); quads++;
+      }
+    }
+  }
+  const me = D.meshes.new(g), used = [...new Set(paints)];
+  me.from_pydata(verts, [], faces);
+  for (const n of used) me.materials.append(mats[n]);
+  paints.forEach((n, i) => { me.polygons[i].material_index = used.indexOf(n); });
+  me.update();
+  const o = D.objects.new(g, me), [x, y, z] = J[g];
+  o.location = [x, -z, y];
+  C.scene.collection.objects.link(o);
   out.push(g);
 }
 const res = await ba.asset.export({ path: params.out, objects: out, export_animations: false });
-return { out, warnings: res.warnings, bytes: res.bytes };
+return { triangles: quads * 2, warnings: res.warnings, bytes: res.bytes };

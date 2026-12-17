@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { GANGS, isPrinter } from '../../data/itemConfig';
 import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
-import { createAgentRig, createItemRig, createVehicleRig, reachWithArm } from '../../render/entityMeshes';
+import { CREW_LOOKS } from '../../render/crewLooks';
+import { dressCrew } from '../../render/crewMeshes';
+import { createAgentRig, createItemRig, createVehicleRig, reachWithArm, setMasked } from '../../render/entityMeshes';
 import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
 import { createItem } from '../../sim/itemSystem';
 import { GameSimulation } from '../../sim/simulation';
@@ -27,10 +29,14 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
 const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', 'sidearm', 'printer_small', 'printer_medium', 'printer_huge'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
+/** `crew:<bay>+<pose>` */
+const CREW_POSES = ['masked'];
+
 export function listModelIds(): string[] {
   return [
     ...(Object.keys(VEHICLE_ARCHETYPES) as VehicleArchetypeId[]).flatMap((a) => [`vehicle:${a}`, `vehicle:${a}+ram`]),
     ...AGENT_LOOKS.map((a) => `agent:${a}`),
+    ...CREW_LOOKS.flatMap((_, i) => ['', ...CREW_POSES.map((p) => `+${p}`)].map((p) => `crew:${i + 1}${p}`)),
     ...ITEM_KINDS.map((k) => `item:${k}`),
     ...['gun', 'held'].flatMap((v) => GUN_KINDS.flatMap((g) => [`${v}:${g}`, ...(SUPPRESSIBLE.includes(g) ? [`${v}:${g}+suppressed`] : [])])),
     ...Object.keys(CUSTOM_MODELS),
@@ -81,6 +87,16 @@ function holdGun(kind: GunKind, suppressed: boolean): THREE.Object3D {
   return root;
 }
 
+/** A crew member by garage bay */
+async function crewMember(bay: number, pose?: string): Promise<THREE.Object3D> {
+  if (!(bay >= 1 && bay <= CREW_LOOKS.length)) throw new Error(`Crew looks run from crew:1 to crew:${CREW_LOOKS.length}`);
+  if (pose && !CREW_POSES.includes(pose)) throw new Error(`Unknown crew pose "${pose}". Try: ${CREW_POSES.join(', ')}`);
+  const rig = createAgentRig(0x334155, 0x94a3b8);
+  await dressCrew(rig, bay);
+  setMasked(rig, pose === 'masked');
+  return rig.root;
+}
+
 export async function buildModel(id: string): Promise<THREE.Object3D> {
   if (CUSTOM_MODELS[id]) return CUSTOM_MODELS[id]();
 
@@ -95,6 +111,10 @@ export async function buildModel(id: string): Promise<THREE.Object3D> {
       accentColor: real?.accentColor ?? 0x00d4ff,
       hasRamBumper: mod === 'ram' || Boolean(real?.hasRamBumper),
     }).root;
+  }
+  if (kind === 'crew' || id === 'agent:player') {
+    const [bay, pose] = kind === 'crew' ? rawArg.split('+') : ['1'];
+    return crewMember(Number(bay), pose);
   }
   if (kind === 'agent') {
     const agents = sim().agents;

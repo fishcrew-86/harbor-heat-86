@@ -6,7 +6,7 @@
 Crew characters are made of plain boxes, move stiffly, and all look the same: every player has the same two colours, and hair and skin are picked from those colours. Friends on foot are drawn as a car. Players should recognise each other at a glance, and the characters should match the Baku guns and printers.
 
 ## Goals
-1. Realistic low-poly proportions: shaped limbs, modelled hair, jacket folds, simple faces and hands, flat colours, 1980s clothes (ADR-012).
+1. Blocky, voxel-like bodies in the style of Shadows of Doubt: 2.5 cm blocks, pixel faces, raised hair and clothing details, flat colours, 1980s clothes (ADR-012).
 2. Eight different-looking crew members, one for each starter bay.
 3. Less stiff walk, run, idle and carry poses.
 4. Friends on foot appear as their own character.
@@ -28,7 +28,7 @@ Crew characters are made of plain boxes, move stiffly, and all look the same: ev
 
 ## Decided by Noah
 - Crew first, then friends on foot. Police and gang models later.
-- Shaped low-poly look.
+- Blocky look, like Shadows of Doubt. (Noah first picked a shaped low-poly look, then changed it on seeing the work.)
 - Characters are assigned automatically by bay number. No menu.
 
 ## PR 1: crew bodies

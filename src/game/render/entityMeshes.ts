@@ -65,7 +65,14 @@ export interface AgentRig {
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   body: THREE.Group;
+  /** Jacket, head and arms: turns against the hips as they walk */
+  torso: THREE.Group;
+  /** The pelvis only; the legs hang from the body */
+  hips: THREE.Group;
+  head: THREE.Group;
   maskMesh: THREE.Mesh;
+  /** Everything the ski mask hides (crew bodies only) */
+  hair?: THREE.Object3D;
 }
 
 export interface ItemRig {
@@ -718,6 +725,9 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const body = new THREE.Group();
   body.scale.setScalar(0.9); // ~1.85 m tall
   root.add(body);
+  const torso = new THREE.Group();
+  const hips = new THREE.Group();
+  body.add(hips, torso);
 
   const makeLeg = (side: number) => {
     const hip = new THREE.Group();
@@ -750,7 +760,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   belt.position.y = 0.97;
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.02), frameMat);
   buckle.position.set(0, 0.97, 0.12);
-  body.add(pelvis, belt, buckle);
+  hips.add(pelvis, belt, buckle);
 
   // torso: tee underneath, open jacket with shoulder pads (very 1980s) and lapels
   const tee = new THREE.Mesh(taperedBox(0.4, 0.56, 0.22, 1.12), teeMat);
@@ -769,7 +779,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const lapelR = lapelL.clone();
   lapelR.position.x = 0.08;
   lapelR.rotation.z = 0.25;
-  body.add(tee, jacketL, jacketR, back, pads, lapelL, lapelR);
+  torso.add(tee, jacketL, jacketR, back, pads, lapelL, lapelR);
 
   // head: neck, face, nose, feathered hair, aviators
   const head = new THREE.Group();
@@ -794,7 +804,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.015, 0.015), frameMat);
   bridge.position.set(0, 0.25, 0.14);
   head.add(neck, face, nose, hairTop, hairBack, hairFlick, lensL, lensR, bridge);
-  body.add(head);
+  torso.add(head);
 
   // ski mask overlay (agent.masked)
   const maskMesh = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.34, 0.3), flatMat(0x111827, 0.95, 0.02));
@@ -826,12 +836,12 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   // The body faces local +Z, so its right-hand side is local -X.
   const rightArm = makeArm(-1);
   const leftArm = makeArm(1);
-  body.add(leftArm, rightArm);
+  torso.add(leftArm, rightArm);
 
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
-  return { root, leftLeg, rightLeg, leftArm, rightArm, body, maskMesh };
+  return { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
 }
 
 /**
@@ -861,14 +871,15 @@ const OCCLUDED_SILHOUETTE_MAT = new THREE.ShaderMaterial({
   fog: false,
 });
 
+/** Safe to call again after the body's meshes change: only the new ones get an outline */
 export function addOccludedSilhouette(rig: AgentRig): void {
-  if (rig.root.userData.hasSilhouette) return;
-  rig.root.userData.hasSilhouette = true;
   const meshes: THREE.Mesh[] = [];
   rig.root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.material !== OCCLUDED_SILHOUETTE_MAT && !m.userData.hasSilhouette) meshes.push(m);
   });
   for (const m of meshes) {
+    m.userData.hasSilhouette = true;
     const sil = new THREE.Mesh(m.geometry, OCCLUDED_SILHOUETTE_MAT);
     sil.castShadow = false;
     sil.receiveShadow = false;
@@ -876,6 +887,12 @@ export function addOccludedSilhouette(rig: AgentRig): void {
     sil.raycast = () => {};
     m.add(sil);
   }
+}
+
+/** Puts the ski mask on or off, with the hair tucked under it */
+export function setMasked(rig: AgentRig, masked: boolean): void {
+  rig.maskMesh.visible = masked;
+  if (rig.hair) rig.hair.visible = !masked;
 }
 
 /**
@@ -894,7 +911,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.y = a.yaw;
-  rig.maskMesh.visible = a.masked;
+  setMasked(rig, a.masked);
 
   const speed = Math.hypot(a.vel.x, a.vel.z);
   const moving = Math.min(1, Math.max(0, (speed - 0.2) / 2));
@@ -960,7 +977,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
  */
 export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
   rig.root.visible = true;
-  rig.maskMesh.visible = a.masked;
+  setMasked(rig, a.masked);
   boat.bodyGroup.updateWorldMatrix(true, false);
   // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
   rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));

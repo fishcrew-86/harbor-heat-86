@@ -21,6 +21,7 @@ import {
   type ItemRig,
   type VehicleRig,
 } from './render/entityMeshes';
+import { dressCrew } from './render/crewMeshes';
 import { VEHICLE_ARCHETYPES } from './data/vehicleConfig';
 import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
@@ -488,7 +489,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       let rig = agentRigs.get(a.id);
       if (!rig) {
         rig = createAgentRig(a.suitColor, a.tieColor);
-        if (a.isLocal) addOccludedSilhouette(rig);
+        if (a.isLocal) {
+          addOccludedSilhouette(rig);
+          void dressCrew(rig, snap.career.bayIndex);
+        }
         scene.add(rig.root);
         agentRigs.set(a.id, rig);
       }

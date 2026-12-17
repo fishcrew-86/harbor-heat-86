@@ -112,8 +112,8 @@ expect(names.sort().join() === Object.keys(CREW_JOINTS).sort().join(), `${file} 
 ```
 
 - [ ] **Step 2:** Run `npm run test:scenarios -- crew:`. Expected: fails, files missing.
-- [ ] **Step 3: Write `crew.js`,** following `.claude/skills/baku-models/SKILL.md` and the helpers in `guns.js` (`loft` gives tapered limbs). Parameters: `{model: 1..6, out}`. One shared set of body rings, adjusted per character for build, then separate hair and clothes. Build model 1 fully and look at it before starting the others.
-  - Overlap parts by at least 0.03 m inside each joint, with rounded ends, so no gap shows at a 90° knee or a 115° elbow.
+- [ ] **Step 3: Write `crew.js`** from 2.5 cm blocks on a grid, in the style of Shadows of Doubt (Noah's change, 2026-12-16; it replaces the shaped look first planned). Parameters: `{model: 1..6, out}`. Each part is a grid counted from its joint, turned into flat faces. Build two models and show them before starting the others.
+  - Overlap parts by two blocks past each joint, so no hole shows at a 90° knee or a 115° elbow.
   - The hand's centre stays at the joint distance above, with a thumb and a closed-finger shape that fits the pistol grip.
   - `mask` is a fitted balaclava with an eye opening that covers the whole head; hair is hidden under it.
   - The soles rest on y = 0.

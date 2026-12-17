@@ -3,11 +3,14 @@
 export type CrewModel = 1 | 2 | 3 | 4 | 5 | 6;
 /** Material names used in art/baku/crew.js */
 export type CrewPaint =
-  | 'skin' | 'hair' | 'top' | 'top_dark' | 'shirt' | 'trousers' | 'shoe' | 'sole' | 'belt' | 'accent' | 'lens' | 'metal' | 'eye' | 'lip' | 'mask';
+  | 'skin' | 'hair' | 'top' | 'top_dark' | 'shirt' | 'trousers' | 'shoe' | 'sole' | 'belt' | 'accent' | 'lens' | 'metal' | 'eye' | 'white' | 'lip' | 'mask'
+  | CrewShade;
+/** Darker or lighter versions of another paint, worked out from it */
+export type CrewShade = 'skin_dark' | 'shirt_dark' | 'trousers_dark' | 'hair_light' | 'mask_light';
 
 export interface CrewLook {
   model: CrewModel;
-  paint: Record<CrewPaint, number>;
+  paint: Record<Exclude<CrewPaint, CrewShade>, number>;
 }
 
 /** Each part of a body and where its joint sits, in the body's own space (the character's left is +X) */
@@ -27,7 +30,7 @@ export const CREW_JOINTS: Record<string, [number, number, number]> = {
   forearm_r: [-0.29, 1.165, 0],
 };
 
-const COMMON = { belt: 0x3b2415, lens: 0x1b1b22, metal: 0xd4af37, eye: 0x2a1c18, mask: 0x1a2130 };
+const COMMON = { belt: 0x3b2415, lens: 0x1b1b22, metal: 0xd4af37, eye: 0x2a1c18, white: 0xf3efe6, mask: 0x1a2130 };
 
 const BLAZER: CrewLook = {
   model: 1,
@@ -57,11 +60,20 @@ const DENIM: CrewLook = {
 /** By garage bay: 1 to 8 all differ. Bays 7 and 8 reuse a body in other colours. */
 export const CREW_LOOKS: readonly CrewLook[] = [
   BLAZER, PERM, BOWLER, TRACK, LEATHER, DENIM,
-  { ...LEATHER, paint: { ...LEATHER.paint, skin: 0xf0c4a4, lip: 0xbd6e5e, hair: 0xb5482a, top: 0xd9a032, top_dark: 0xa97720, shirt: 0x27406b, trousers: 0x4a72a3, shoe: 0x6b4128 } },
+  { ...LEATHER, paint: { ...LEATHER.paint, skin: 0xf0c4a4, lip: 0xbd6e5e, hair: 0xc07238, top: 0xd9a032, top_dark: 0xa97720, shirt: 0x27406b, trousers: 0x4a72a3, shoe: 0x6b4128 } },
   { ...PERM, paint: { ...PERM.paint, skin: 0x6e452e, lip: 0x9c3347, hair: 0x18141a, top: 0x7fd6bb, top_dark: 0x56a891, shirt: 0xf4f1ea, trousers: 0x2f4468, accent: 0xee6a5b } },
 ];
 
 /** Bays past 8 (the hideout areas) go round again; anything that isn't a bay number gets the first look. */
 export function crewLookIndex(bay: number): number {
   return Number.isInteger(bay) && bay >= 1 ? (bay - 1) % CREW_LOOKS.length : 0;
+}
+
+const SHADES: Record<CrewShade, ['skin' | 'shirt' | 'trousers' | 'hair' | 'mask', number]> = { skin_dark: ['skin', 0.8], trousers_dark: ['trousers', 0.78], hair_light: ['hair', 1.18], shirt_dark: ['shirt', 0.82], mask_light: ['mask', 1.7] };
+
+/** The colour of one paint in a look */
+export function crewColor(look: CrewLook, paint: CrewPaint): number {
+  if (!(paint in SHADES)) return look.paint[paint as Exclude<CrewPaint, CrewShade>];
+  const [from, k] = SHADES[paint as CrewShade];
+  return [16, 8, 0].reduce((hex, s) => hex | (Math.min(255, Math.round(((look.paint[from] >> s) & 255) * k)) << s), 0);
 }

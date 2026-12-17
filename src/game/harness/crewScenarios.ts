@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { CREW_JOINTS, CREW_LOOKS, crewLookIndex } from '../render/crewLooks';
+import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
 
 /** Crew character scenarios (#341): looks, model files and poses. Run with the rest in scenarios.ts. */
 
@@ -34,8 +34,8 @@ export const crewScenarios: { name: string; run: () => void }[] = [
   {
     name: 'crew: model files fit the rig and the limits',
     run: () => {
-      for (const { model, paint } of CREW_LOOKS.slice(0, 6)) {
-        const file = `crew_${model}.glb`;
+      for (const look of CREW_LOOKS.slice(0, 6)) {
+        const file = `crew_${look.model}.glb`;
         const bytes = readFileSync(new URL(`../../assets/models/${file}`, import.meta.url));
         expect(bytes.length <= 300 * 1024, `${file} is over 300 KB`);
         const gltf: Gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
@@ -48,7 +48,7 @@ export const crewScenarios: { name: string; run: () => void }[] = [
         }
         const triangles = gltf.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0);
         expect(triangles <= 5000, `${file} has ${triangles} triangles`);
-        for (const { name } of gltf.materials) expect(name in paint, `${file} has an unknown paint "${name}"`);
+        for (const { name } of gltf.materials) expect(Number.isInteger(crewColor(look, name as CrewPaint)), `${file} has an unknown paint "${name}"`);
       }
     },
   },
