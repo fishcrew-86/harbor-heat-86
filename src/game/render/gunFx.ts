@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { playGameSfx } from '../audio/sfxPlayer';
+import { GUNS, isGun } from '../data/gunConfig';
 import type { AgentState, ShotEvent } from '../data/types';
 import type { SimSnapshot } from '../sim/simulation';
 import type { AgentRig, ItemRig } from './entityMeshes';
+import { gunModelKind } from './gunMeshes';
+import { clearLongGunPose, foldBipod, poseLongGun } from './gunPoses';
 
 /** After a shot the gun stays raised this long (seconds) even without holding aim. */
 const RAISED_AFTER_SHOT_SEC = 0.7;
@@ -13,8 +16,8 @@ const HIT_MARK_SEC = 0.22;
 /** The slide snaps back, then runs forward more slowly (seconds from the shot) */
 const SLIDE_BACK_SEC = 0.03;
 const SLIDE_HOME_SEC = 0.15;
-/** Camera kick per shot (radians) */
-const RECOIL_KICK = 0.035;
+/** How loud a suppressed shot is to the player who fires it */
+const SUPPRESSED_VOLUME = 0.2;
 
 /** The pistol mesh's barrel points along its +Z with the grip below; in the arm's frame the hand points along -Y from the elbow. */
 const GUN_IN_HAND = new THREE.Matrix4().compose(
@@ -31,7 +34,7 @@ interface Spark {
 }
 
 /**
- * Everything the player sees and hears of the 9mm: the pistol in the right hand (raised while aiming or just
+ * Everything the player sees and hears of the guns: the one in hand (raised while aiming or just
  * after a shot), the centre-screen crosshair with a hit marker, and per shot a muzzle flash, a tracer, impact
  * sparks, the shot sound and a camera kick. Shots come from the simulation's `shotEvents`.
  */
@@ -44,7 +47,9 @@ export class GunFx {
   private hitMarkSec = -Infinity;
   private hitMarkKill = false;
 
-  private readonly tracer: THREE.Mesh;
+  /** One per pellet, all sharing a material */
+  private readonly tracers: THREE.Mesh[] = [];
+  private readonly tracerMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, fog: false, depthWrite: false });
   private tracerT0 = -Infinity;
   private readonly flash: THREE.Mesh;
   private readonly flashLight: THREE.PointLight;
@@ -87,13 +92,14 @@ export class GunFx {
     overlayRoot.appendChild(style);
 
     // Tracer: a thin glowing box stretched from muzzle to impact.
-    this.tracer = new THREE.Mesh(
-      new THREE.BoxGeometry(0.025, 0.025, 1).translate(0, 0, 0.5),
-      new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, fog: false, depthWrite: false })
-    );
-    this.tracer.visible = false;
-    this.tracer.raycast = () => {};
-    scene.add(this.tracer);
+    const tracerGeo = new THREE.BoxGeometry(0.025, 0.025, 1).translate(0, 0, 0.5);
+    for (let i = 0; i < Math.max(...Object.values(GUNS).map((g) => g.pellets)); i++) {
+      const tracer = new THREE.Mesh(tracerGeo, this.tracerMat);
+      tracer.visible = false;
+      tracer.raycast = () => {};
+      this.tracers.push(tracer);
+      scene.add(tracer);
+    }
     // Muzzle flash: a small star of crossed quads plus a light that is always in the scene (intensity 0 at
     // rest), so firing never changes the light count and never recompiles shaders.
     const flashGeo = new THREE.BufferGeometry();
@@ -112,13 +118,13 @@ export class GunFx {
     scene.add(this.flashLight);
   }
 
-  /** How the agent's rig should hold its pistol this frame. */
+  /** How the agent's rig should hold its gun this frame. */
   public gunPose(agent: AgentState, snap: SimSnapshot, simSec: number): 'none' | 'low' | 'aim' {
     if (agent.vehicleId) return 'none';
     const heldId = agent.slots[agent.activeSlot];
     if (!heldId) return 'none';
     const held = snap.items.find((i) => i.id === heldId);
-    if (!held || held.kind !== 'sidearm') return 'none';
+    if (!held || !isGun(held.kind)) return 'none';
     const justShot = agent.isLocal && simSec - this.lastLocalShotSec < RAISED_AFTER_SHOT_SEC && simSec >= this.lastLocalShotSec;
     // A shot this frame that update() has not played yet: raise the gun now so the flash leaves the muzzle.
     const pendingShot = this.lastSeq >= 0 && snap.shotEvents.some((e) => e.seq > this.lastSeq && e.shooterId === agent.id && e.kind === 'shot');
@@ -135,6 +141,8 @@ export class GunFx {
     for (const item of snap.items) {
       const gun = itemRigs.get(item.id)?.gun;
       if (!gun) continue;
+      gun.setSuppressed(item.suppressor === 'fitted');
+      if (item.kind === 'machine_gun') foldBipod(gun);
       const age = simSec - (this.firedSec.get(item.id) ?? -Infinity);
       // An empty magazine leaves the slide locked back.
       const back = age < SLIDE_BACK_SEC ? age / SLIDE_BACK_SEC : item.ammo === 0 ? 1 : 1 - (age - SLIDE_BACK_SEC) / (SLIDE_HOME_SEC - SLIDE_BACK_SEC);
@@ -159,9 +167,14 @@ export class GunFx {
     if (!visible) this.crosshair.style.display = 'none';
   }
 
-  /** Sets the pistol's hand pose before cargo transitions are applied. */
-  public placeHeldPistols(snap: SimSnapshot, itemRigs: Map<string, ItemRig>, agentRigs: Map<string, AgentRig>): void {
+  /**
+   * Puts each gun in its holder's hands before cargo transitions are applied, and a long gun's holder in its pose.
+   * Call after the rigs have their walking poses.
+   */
+  public placeHeldGuns(snap: SimSnapshot, simSec: number, itemRigs: Map<string, ItemRig>, agentRigs: Map<string, AgentRig>): void {
     for (const a of snap.agents) {
+      const holder = agentRigs.get(a.id);
+      if (holder) clearLongGunPose(holder);
       if (a.vehicleId) continue;
       const heldId = a.slots[a.activeSlot];
       if (!heldId) continue;
@@ -169,16 +182,21 @@ export class GunFx {
       const rig = agentRigs.get(a.id);
       if (!itemRig || !rig) continue;
       const item = snap.items.find((i) => i.id === heldId);
-      if (!item || item.kind !== 'sidearm' || item.holderId !== a.id) continue;
+      if (!item || !isGun(item.kind) || item.holderId !== a.id) continue;
       if (!rig.root.visible) {
         itemRig.root.visible = false;
+        continue;
+      }
+      itemRig.root.visible = true;
+      const kind = gunModelKind(item.kind);
+      if (kind !== 'pistol') {
+        poseLongGun(rig, itemRig.root, kind, this.gunPose(a, snap, simSec) === 'aim', a.pitch);
         continue;
       }
       const elbow = rig.rightArm.userData.elbow as THREE.Group;
       elbow.updateWorldMatrix(true, false);
       this.tmpM.multiplyMatrices(elbow.matrixWorld, GUN_IN_HAND);
       this.tmpM.decompose(itemRig.root.position, itemRig.root.quaternion, this.tmpS);
-      itemRig.root.visible = true;
     }
   }
 
@@ -204,41 +222,46 @@ export class GunFx {
     }
     if (local) {
       this.lastLocalShotSec = simSec;
-      this.onRecoil(RECOIL_KICK);
+      this.onRecoil(GUNS[ev.gun].kick);
     }
-    playGameSfx('pistol_shot');
+    playGameSfx('pistol_shot', ev.suppressed ? SUPPRESSED_VOLUME : 1);
 
-    // Use the rendered pistol, including its position during the trunk transfer.
+    // Use the rendered gun, including its position during the trunk transfer.
     const from = this.tmpV.set(ev.from.x, ev.from.y, ev.from.z);
     const shooter = snap.agents.find((a) => a.id === ev.shooterId);
     const heldId = shooter?.slots[shooter.activeSlot];
-    const pistol = heldId ? snap.items.find((item) => item.id === heldId && item.kind === 'sidearm' && item.holderId === ev.shooterId) : undefined;
-    if (pistol) this.firedSec.set(pistol.id, simSec);
-    const rig = pistol ? itemRigs.get(pistol.id) : undefined;
+    const gun = heldId ? snap.items.find((item) => item.id === heldId && isGun(item.kind) && item.holderId === ev.shooterId) : undefined;
+    if (gun) this.firedSec.set(gun.id, simSec);
+    const rig = gun ? itemRigs.get(gun.id) : undefined;
     const mesh = rig?.root;
     if (mesh?.visible) {
       // The pose was set this frame, so refresh the world matrix before reading the muzzle from it.
       mesh.updateWorldMatrix(true, false);
       rig?.gun?.muzzle(from);
     }
-    const to = this.tmpV2.set(ev.to.x, ev.to.y, ev.to.z);
-    const len = from.distanceTo(to);
-    if (len > 0.05) {
-      this.tracer.position.copy(from);
-      this.tracer.lookAt(to);
-      this.tracer.scale.set(1, 1, len);
-      this.tracerT0 = simSec;
-    }
+    const bullets = [{ to: ev.to, hit: ev.hit }, ...(ev.pellets ?? [])];
+    this.tracerT0 = simSec;
+    this.tracers.forEach((tracer, i) => {
+      const len = bullets[i] ? from.distanceTo(this.tmpV2.copy(bullets[i].to)) : 0;
+      tracer.userData.live = len > 0.05;
+      if (!tracer.userData.live) return;
+      tracer.position.copy(from);
+      tracer.lookAt(this.tmpV2);
+      tracer.scale.set(1, 1, len);
+    });
+    const to = this.tmpV2.copy(ev.to);
     this.flash.position.copy(from);
     this.flash.lookAt(to);
     this.flash.rotateZ(Math.random() * Math.PI);
     this.flashLight.position.copy(from);
-    this.flashT0 = simSec;
+    this.flashT0 = ev.suppressed ? -Infinity : simSec; // a suppressor hides the flash
 
-    if (ev.hit !== 'none') {
-      const isFlesh = ev.hit === 'agent';
+    for (const bullet of bullets) {
+      if (bullet.hit === 'none') continue;
+      to.copy(bullet.to);
+      const isFlesh = bullet.hit === 'agent';
       const back = this.tmpQ.setFromUnitVectors(new THREE.Vector3(0, 0, 1), from.clone().sub(to).normalize());
-      for (let i = 0; i < (isFlesh ? 5 : 7); i++) {
+      for (let i = 0; i < (bullets.length > 1 ? 2 : isFlesh ? 5 : 7); i++) {
         const mesh = new THREE.Mesh(this.sparkGeo, isFlesh ? this.bloodMat : this.sparkMat);
         mesh.position.copy(to);
         mesh.raycast = () => {};
@@ -256,8 +279,9 @@ export class GunFx {
 
   private animate(simSec: number): void {
     const ta = simSec - this.tracerT0;
-    this.tracer.visible = ta >= 0 && ta < TRACER_SEC;
-    if (this.tracer.visible) (this.tracer.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - ta / TRACER_SEC);
+    const tracing = ta >= 0 && ta < TRACER_SEC;
+    for (const tracer of this.tracers) tracer.visible = tracing && tracer.userData.live;
+    if (tracing) this.tracerMat.opacity = 0.9 * (1 - ta / TRACER_SEC);
 
     const fa = simSec - this.flashT0;
     const flashOn = fa >= 0 && fa < FLASH_SEC;

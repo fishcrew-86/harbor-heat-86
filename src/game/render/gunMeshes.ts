@@ -6,9 +6,10 @@ import machineGunUrl from '../../assets/models/gun_machine_gun.glb?url';
 import pistolUrl from '../../assets/models/gun_pistol.glb?url';
 import shotgunUrl from '../../assets/models/gun_shotgun.glb?url';
 import smgUrl from '../../assets/models/gun_smg.glb?url';
+import type { GunItemKind } from '../data/types';
 import { glowsAtNight } from './atmosphere';
 
-/** The six Blender-built guns (art/baku/guns.js, #331). Only the pistol can be used in the game so far. */
+/** The six Blender-built guns (art/baku/guns.js, #331). */
 const GUN_URL = {
   pistol: pistolUrl,
   smg: smgUrl,
@@ -18,6 +19,8 @@ const GUN_URL = {
   machine_gun: machineGunUrl,
 };
 export type GunKind = keyof typeof GUN_URL;
+/** The model of a gun you carry: the 9mm's item is called `sidearm` */
+export const gunModelKind = (item: GunItemKind): GunKind => (item === 'sidearm' ? 'pistol' : item);
 export const GUN_KINDS = Object.keys(GUN_URL) as GunKind[];
 /** Guns whose barrel takes a suppressor */
 export const SUPPRESSIBLE: readonly GunKind[] = ['pistol', 'smg', 'bolt_rifle'];
@@ -29,6 +32,7 @@ export interface GunModel {
   muzzle: (out: THREE.Vector3) => THREE.Vector3;
   /** Pistol action: 0 closed, 1 slide fully back with the hammer cocked */
   cycle: (back: number) => void;
+  setSuppressed: (fitted: boolean) => void;
 }
 
 const SLIDE_TRAVEL = 0.042;
@@ -63,8 +67,8 @@ export const gunModelsSettled = (): Promise<unknown> => Promise.allSettled(Objec
 
 export function createGunModel(kind: GunKind, suppressed = false): GunModel {
   const root = new THREE.Group();
-  // a plain pistol-sized block until the model loads, or if it can't
-  const standIn = new THREE.Mesh(new THREE.BoxGeometry(0.047, 0.235, 0.29), new THREE.MeshStandardMaterial({ color: 0x343941 }));
+  // a plain gun-sized block until the model loads, or if it can't
+  const standIn = new THREE.Mesh(new THREE.BoxGeometry(0.047, 0.235, kind === 'pistol' ? 0.29 : 0.95), new THREE.MeshStandardMaterial({ color: 0x343941 }));
   standIn.position.set(0, -0.028, 0.02);
   root.add(standIn);
   let part = (_name: string): THREE.Object3D | undefined => undefined;
@@ -92,6 +96,11 @@ export function createGunModel(kind: GunKind, suppressed = false): GunModel {
     muzzle: (out) => {
       const tip = part(suppressed ? 'muzzle_suppressed' : 'muzzle');
       return tip ? tip.getWorldPosition(out) : root.localToWorld(out.set(0, 0.055, 0.178));
+    },
+    setSuppressed: (fitted) => {
+      suppressed = fitted;
+      const can = part('suppressor');
+      if (can) can.visible = fitted;
     },
     cycle: (back) => {
       const slide = part('slide');

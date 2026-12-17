@@ -198,3 +198,25 @@ export function buildShotFloorBoxes(city: CityConfig): SolidBox[] {
 function at(o: Vec3, d: Vec3, t: number): Vec3 {
   return { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
 }
+
+const GOLDEN_ANGLE = 2.39996;
+/**
+ * Bullet `i` of `count` in a shot, strayed from `dir` by up to `spread` (a slope). A shotgun's pellets fill the
+ * circle evenly with the first dead centre; single bullets wander from shot to shot. No randomness, so replays agree.
+ */
+export function strayed(dir: Vec3, spread: number, i: number, count: number, shot: number): Vec3 {
+  if (spread === 0) return dir;
+  const r = spread * Math.sqrt(count > 1 ? i / (count - 1) : (shot * 0.618034) % 1);
+  const angle = GOLDEN_ANGLE * (i + shot);
+  // sideways and upward from the aim; straight up or down, any sideways will do
+  const flat = Math.hypot(dir.x, dir.z);
+  const side = flat > 1e-4 ? { x: dir.z / flat, z: -dir.x / flat } : { x: 1, z: 0 };
+  const up = { x: dir.y * side.z, y: dir.z * side.x - dir.x * side.z, z: -dir.y * side.x };
+  const a = Math.cos(angle) * r;
+  const b = Math.sin(angle) * r;
+  const x = dir.x + side.x * a + up.x * b;
+  const y = dir.y + up.y * b;
+  const z = dir.z + side.z * a + up.z * b;
+  const n = Math.hypot(x, y, z);
+  return { x: x / n, y: y / n, z: z / n };
+}

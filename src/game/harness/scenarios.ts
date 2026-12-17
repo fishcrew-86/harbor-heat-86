@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
 import { audibleTraffic } from '../audio/trafficAudio';
-import { TrafficFleet } from '../sim/traffic';
+import { TrafficFleet, trafficCount } from '../sim/traffic';
 import { TrafficMeshes } from '../render/trafficMeshes';
 import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
@@ -27,6 +27,7 @@ import { createEmptyPlayerInput } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
+import { gunScenarios } from './gunScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
 import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
@@ -3462,6 +3463,14 @@ const scenarios: Scenario[] = [
       const speed = 10, secondsToCrossing = 1.5;
       const car = { pos: { x: x - speed * secondsToCrossing, z, y: 0 }, vel: { x: speed, y: 0, z: 0 }, radius: 2 };
       expect(crossingBusy(crossing, [car], 0), 'approaching traffic should reserve the crossing');
+      // The kerb and the road can share a navigation cell.
+      const kerb = { ...start, x, z: strip.z0 - 0.2 };
+      const late = new PedestrianPopulation({ ...forced, crossingAt: () => index + 1 }, crossings, [kerb]);
+      const walker = late.people[0];
+      for (let i = 0; i < 150; i++) late.step(1 / 60, [kerb], [], [car]);
+      expect(walker.state === 'waiting' && walker.pos.z < strip.z0, 'recheck approaching cars at the paint edge');
+      for (let i = 0; i < 1200 && walker.pos.z < strip.z1; i++) late.step(1 / 60, [kerb], [], []);
+      expect(walker.pos.z >= strip.z1, 'leave the kerb and finish crossing once clear');
       const solo = new PedestrianPopulation(forced, crossings, [start]);
       const person = solo.people[0];
       for (let i = 0; i < 150; i++) solo.step(1 / 60, [start], [], [car]);
@@ -3525,6 +3534,17 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'traffic (#344): solo default, explicit overrides and local peer transitions',
+    run: () => {
+      const count = (query = '', peers = 0) => trafficCount(new URLSearchParams(query), peers);
+      expect(count() === 15 && count('hour=12') === 15, 'default traffic in solo play');
+      expect(count('', 1) === 0 && count() === 15, 'suspend while sharing the default room');
+      expect(count('room=crew') === 0 && count('ws=relay') === 0, 'no implicit shared fleet');
+      for (const n of [0, 5, 15, 25]) expect(count('traffic='+n) === n, 'density override');
+      expect(count('traffic=40') === 0 && count('room=crew&traffic=5', 1) === 5, 'explicit host test mode');
+    },
+  },
+  {
     name: 'traffic (#296): bumpers match speed, sides slide, reversing and overpasses stay free',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
@@ -3546,6 +3566,29 @@ const scenarios: Scenario[] = [
       expect(player.pos.x > car.pos.x+1.4 && player.vel.x === 0 && player.vel.z === 10, 'slide');
       place(0, 5, -3, 0, 15);
       expect(Math.abs(player.vel.z-15) < 1e-6 && player.pos.z === car.pos.z-3, 'bridge clearance');
+    },
+  },
+  {
+    name: 'traffic (#346): only submit visible cars and restore all batches on a camera reversal',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 40);
+      const view = new TrafficMeshes(fleet.cars.length);
+      const camera = new THREE.PerspectiveCamera(60, 16/9, 0.1, 1000);
+      const { x, z } = fleet.cars[0].pos;
+      camera.position.set(x, 20, z);
+      const batches = view.root.children.filter(o => o instanceof THREE.InstancedMesh);
+      try {
+        camera.lookAt(x, 40, z);
+        view.update(fleet.cars, 1, 0, 12, camera);
+        expect(batches.every(b => b.count === 0 && !b.visible), 'no vehicles in the sky');
+        camera.lookAt(x, 0, z);
+        view.update(fleet.cars, 1, 0, 12, camera);
+        const count = batches.find(b => b.geometry instanceof THREE.PlaneGeometry)!.count;
+        expect(count > 0 && count < fleet.cars.length, 'submit only cars near the camera');
+        expect(batches.filter(b => b.visible && b.geometry instanceof THREE.CylinderGeometry &&
+          b.count === 4*count).length === 2, 'restore tyres and hubs with the visible cars');
+      } finally { view.dispose(); }
     },
   },
   {
@@ -3639,12 +3682,69 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'traffic (#290): ten minutes of shared crossings with 25 drivers and 37 or 50 pedestrians',
+    name: 'patrols (#350): leave the starting block, stay local and break off for pursuits',
+    run: (h) => {
+      const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(sim.city);
+      sim.population = createPopulation(data, crossings);
+      sim.traffic = new TrafficFleet(data.lanes, crossings, 15);
+      const bots = sim.agents.filter(a => a.isBot && !a.isFleetDriver && a.vehicleId);
+      const patrols = bots.map(a => sim.vehicles.find(v => v.id === a.vehicleId)!);
+      const starts = patrols.map(v => ({ ...v.pos }));
+      const ranges = patrols.map(() => 0);
+      expect(patrols.length === 5, 'expected two police units and three gang patrols');
+      for (let i = 0; i < 60; i++) {
+        h.hold({}, 1);
+        patrols.forEach((v,j) => {
+          const range = Math.hypot(v.pos.x-starts[j].x, v.pos.z-starts[j].z);
+          ranges[j] = Math.max(ranges[j], range);
+          if (bots[j].gang) expect(range < 165, v.id + ' left its district');
+        });
+      }
+      expect(ranges.every(r => r > 60), 'patrol circling near spawn: ' + ranges);
+      expect(sim.traffic.cars.length === 15, 'no duplicate civilian meshes for patrols');
+      const gang = bots.find(a => a.gang)!;
+      const police = bots.filter(a => a.isPolice);
+      h.cheatTeleport(starts[0].x, starts[0].z);
+      sim.career.heat = 2;
+      gang.botHostileToLocal = true;
+      h.hold({}, 0.1);
+      expect(police.every(a => a.botState === 'police_pursuit'), 'both police units must pursue');
+      expect(gang.botState === 'chase', 'hostile gang driver must pursue');
+      sim.career.activeRaid = { active: true, frontId: 'test', frontName: 'Test',
+        x: starts[0].x, z: starts[0].z, timeRemainingSec: 30 };
+      h.hold({}, 1/60);
+      expect(police.every(a => a.botState === 'raid'), 'a raid takes priority over pursuit');
+      sim.career.activeRaid = null;
+      sim.career.heat = 0;
+      gang.botHostileToLocal = false;
+      h.hold({}, 0.1);
+      expect(bots.every(a => a.botState === 'patrol'), 'resume patrol after pursuit');
+      expect(patrols.every(v => sim.traffic!.patrolBody(v)), 'rejoin lane traffic after pursuit');
+    },
+  },
+  {
+    name: 'patrols (#350): patrol with civilian density zero and release disabled cars',
+    run: (h) => {
+      const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(sim.city);
+      sim.population = createPopulation(data, crossings);
+      const fleet = sim.patrolFleet = new TrafficFleet(data.lanes, crossings, 0);
+      h.hold({}, 1);
+      const cars = sim.vehicles.filter(v => fleet.patrolBody(v));
+      expect(cars.length === 5 && !fleet.cars.length, 'independent patrols without civilians');
+      cars[0].disabled = true;
+      h.hold({}, 1/60);
+      expect(!fleet.patrolBody(cars[0]), 'disabled vehicle should release its lane');
+    },
+  },
+  {
+    name: 'traffic (#290, #348): ten minutes of shared crossings with 25 drivers and 37, 39 or 50 pedestrians',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
       const crossings = pedestrianCrossings(h.sim.city);
       // At 37 walkers, pedestrian 31 enters driver 15's exit crossing during a turn.
-      for (const count of [37, 50]) {
+      for (const count of [37, 39, 50]) {
         const population = createPopulation(data, crossings, count);
         const fleet = new TrafficFleet(data.lanes, crossings, 25);
         const waits = fleet.cars.map(() => 0);
@@ -4659,6 +4759,7 @@ const scenarios: Scenario[] = [
   },
   ...crewScenarios,
   ...civilianScenarios,
+  ...gunScenarios,
 ];
 
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {

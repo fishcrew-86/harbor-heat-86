@@ -1,5 +1,5 @@
 import { formatGameClock } from '../modes/economy';
-import type { AgentState, ItemKind, PlayerInput, PrinterKind, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
+import type { AgentState, GunItemKind, ItemKind, PlayerInput, PrinterKind, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
@@ -28,7 +28,8 @@ export type ButtonAction =
   | 'drop' // G
   | 'hand_off' // T
   | 'toggle_mask' // X
-  | 'fire' // Left-click on foot (aims along the agent's yaw/pitch; draws the pistol if it is in another slot)
+  | 'fire' // Left-click on foot (aims along the agent's yaw/pitch; draws a gun if it is in another slot)
+  | 'suppressor' // [Q] on foot: fit or remove the held gun's suppressor
   | 'jump' // Space on foot
   | 'recover' // R (only works at Heat 0)
   | 'lock' // K
@@ -49,6 +50,8 @@ export interface HoldInput {
   sprint?: boolean;
   /** Hold aim (right mouse) on foot */
   aim?: boolean;
+  /** Hold the trigger: automatic guns keep firing */
+  fire?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
   turnDeg?: number;
 }
@@ -57,6 +60,8 @@ export interface HoldInput {
 export type MenuAction =
   | 'accept_freight'
   | 'buy_sidearm'
+  | `buy_gun:${GunItemKind}`
+  | `buy_suppressor:${GunItemKind}`
   | 'pay_debt'
   | 'take_stash'
   | 'take_hidden'
@@ -206,6 +211,7 @@ export class AgentHarness {
       case 'hand_off': inp.trade = true; break;
       case 'toggle_mask': inp.toggleMask = true; break;
       case 'fire': inp.fireSidearm = true; break;
+      case 'suppressor': inp.toggleSuppressor = true; break;
       case 'jump': inp.jump = true; break;
       case 'recover': inp.recover = true; break;
       case 'lock': inp.lockCar = true; break;
@@ -232,6 +238,7 @@ export class AgentHarness {
       inp.handbrake = Boolean(input.handbrake);
       inp.sprint = Boolean(input.sprint);
       inp.aim = Boolean(input.aim);
+      inp.fireHeld = Boolean(input.fire);
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
       // On foot, yaw -= lookDeltaX * 0.0026 (mouse look). Clockwise = yaw decreasing.
       if (turnPerTick) inp.lookDeltaX = turnPerTick / 0.0026;
@@ -243,12 +250,14 @@ export class AgentHarness {
   public menu(action: MenuAction): void {
     const s = this.sim;
     if (action.startsWith('buy_tool:')) s.hideoutBuyTool(action.slice(9) as UtilityToolId);
+    else if (action.startsWith('buy_gun:')) s.hideoutBuyGun(action.slice(8) as GunItemKind);
+    else if (action.startsWith('buy_suppressor:')) s.hideoutBuySuppressor(action.slice(15) as GunItemKind);
     else if (action.startsWith('buy_printer:')) s.hideoutBuyPrinter(action.slice(12) as PrinterKind);
     else if (action.startsWith('buy_front:')) s.hideoutBuyFront(action.slice(10));
     else {
       const map: Record<string, () => void> = {
         accept_freight: () => s.hideoutAcceptFreightJob(),
-        buy_sidearm: () => s.hideoutBuySidearm(),
+        buy_sidearm: () => s.hideoutBuyGun('sidearm'),
         pay_debt: () => s.payDebt(),
         take_stash: () => s.hideoutTakeStash(),
         take_hidden: () => s.hideoutTakeHidden(),

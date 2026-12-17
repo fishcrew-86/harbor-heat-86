@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { playGameSfx } from '../audio/sfxPlayer';
+import { isGun } from '../data/gunConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
 import { HARBOR_CITY } from '../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -612,7 +613,7 @@ export class FeedbackFx {
       let placed = false;
       let glow = 0;
       const holder = item.holderId ? agents.get(item.holderId) : undefined;
-      const inHand = item.kind === 'sidearm' && holder?.slots[holder.activeSlot] === item.id && !holder.vehicleId && visible;
+      const inHand = isGun(item.kind) && holder?.slots[holder.activeSlot] === item.id && !holder.vehicleId && visible;
       if (item.inVehicleTrunkId) {
         const vrig = vehicleRigs.get(item.inVehicleTrunkId);
         const veh = vehicles.get(item.inVehicleTrunkId);
@@ -656,7 +657,7 @@ export class FeedbackFx {
       const tween = this.tweens.get(item.id);
       if (tween) {
         const t = (simSec - tween.t0) / tween.dur;
-        const hiddenHeldPistol = item.kind === 'sidearm' && !!holder && !visible;
+        const hiddenHeldPistol = isGun(item.kind) && !!holder && !visible;
         if (t >= 1 || t < 0 || hiddenHeldPistol || (tween.fromRotation && !inHand)) {
           this.tweens.delete(item.id);
           rig.root.scale.set(1, 1, 1);
@@ -699,7 +700,7 @@ export class FeedbackFx {
         memo.rotation?.copy(rig.root.quaternion);
         memo.rig = rig;
       } else {
-        this.items.set(item.id, { holderId: item.holderId, trunkId: item.inVehicleTrunkId, world: rig.root.position.clone(), rotation: item.kind === 'sidearm' ? rig.root.quaternion.clone() : undefined, rig });
+        this.items.set(item.id, { holderId: item.holderId, trunkId: item.inVehicleTrunkId, world: rig.root.position.clone(), rotation: isGun(item.kind) ? rig.root.quaternion.clone() : undefined, rig });
       }
     }
     for (const [id, memo] of this.items) {

@@ -1,5 +1,6 @@
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
+import { GUN_ITEM_KINDS } from '../../data/gunConfig';
 import { GANGS, isPrinter } from '../../data/itemConfig';
 import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
@@ -7,6 +8,7 @@ import { CREW_LOOKS } from '../../render/crewLooks';
 import { dressCrew } from '../../render/crewMeshes';
 import { createAgentRig, createItemRig, createVehicleRig, reachWithArm, setMasked, syncAgentRig } from '../../render/entityMeshes';
 import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
+import { foldBipod, poseLongGun } from '../../render/gunPoses';
 import { createItem } from '../../sim/itemSystem';
 import { GameSimulation } from '../../sim/simulation';
 
@@ -26,7 +28,7 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   },
 };
 
-const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', 'sidearm', 'printer_small', 'printer_medium', 'printer_huge'];
+const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
 /** `crew:<bay>+<pose>` */
@@ -50,41 +52,23 @@ function sim(): GameSimulation {
   return colorSource;
 }
 
-/** Each long gun: where its butt ends and where the support hand goes (y, z) in the gun's own space, and how far side on to stand */
-const STOCKED: Record<Exclude<GunKind, 'pistol'>, { butt: number; support: [number, number]; turn: number }> = {
-  smg: { butt: -0.355, support: [-0.01, 0.145], turn: -0.3 },
-  bolt_rifle: { butt: -0.43, support: [-0.02, 0.27], turn: -0.75 },
-  shotgun: { butt: -0.42, support: [0.0, 0.33], turn: -0.75 },
-  assault_rifle: { butt: -0.418, support: [0.015, 0.26], turn: -0.75 },
-  machine_gun: { butt: -0.435, support: [-0.02, 0.3], turn: -0.75 },
-};
-
 /** The player aiming a gun, for judging its size and grip: the 9mm in both hands, long guns from the shoulder */
 function holdGun(kind: GunKind, suppressed: boolean): THREE.Object3D {
-  const { root, body, rightArm, leftArm, maskMesh } = createAgentRig(0x334155, 0x94a3b8);
-  const { root: gun } = createGunModel(kind, suppressed);
-  root.add(gun);
-  const reach = (arm: THREE.Group, x: number, y: number, z: number, pole: THREE.Vector3) => {
-    root.updateMatrixWorld(true);
-    reachWithArm(arm, body.worldToLocal(gun.localToWorld(new THREE.Vector3(x, y, z))), pole);
-  };
+  const rig = createAgentRig(0x334155, 0x94a3b8);
+  const gun = createGunModel(kind, suppressed);
+  rig.root.add(gun.root);
   if (kind === 'pistol') {
-    gun.position.set(-0.05, 1.46, 0.54);
-    reach(rightArm, 0, -0.04, -0.05, new THREE.Vector3(-0.5, -1, 0));
-    reach(leftArm, 0.05, -0.06, -0.03, new THREE.Vector3(0.5, -1, 0));
-    return root;
+    gun.root.position.set(-0.05, 1.46, 0.54);
+    rig.root.updateMatrixWorld(true);
+    const reach = (arm: THREE.Group, x: number, y: number, z: number, pole: THREE.Vector3) =>
+      reachWithArm(arm, rig.body.worldToLocal(gun.root.localToWorld(new THREE.Vector3(x, y, z))), pole);
+    reach(rig.rightArm, 0, -0.04, -0.05, new THREE.Vector3(-0.5, -1, 0));
+    reach(rig.leftArm, 0.05, -0.06, -0.03, new THREE.Vector3(0.5, -1, 0));
+    return rig.root;
   }
-  // side on, left shoulder forward, the butt in the right shoulder and the face still towards the target
-  const { butt, support, turn } = STOCKED[kind];
-  body.rotation.y = turn;
-  maskMesh.parent!.rotation.y = -turn;
-  gun.position.set(-0.18, 1.41, (turn < -0.5 ? -0.03 : 0.07) - butt);
-  reach(rightArm, 0, -0.035, -0.05, new THREE.Vector3(-1, -0.8, -0.2));
-  reach(leftArm, 0, ...support, new THREE.Vector3(0.1, -1, 0));
-  void gunModelsSettled().then(() => {
-    for (const leg of ['bipod_l', 'bipod_r']) gun.getObjectByName(leg)?.rotation.set(Math.PI / 2, 0, 0);
-  });
-  return root;
+  poseLongGun(rig, gun.root, kind, true, 0);
+  void gunModelsSettled().then(() => foldBipod(gun));
+  return rig.root;
 }
 
 /** A crew member by garage bay */
