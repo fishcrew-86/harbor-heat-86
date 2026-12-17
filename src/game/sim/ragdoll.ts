@@ -57,7 +57,7 @@ const PAIRS = LINKS.map(([a, b]) => [J[a], J[b]] as const);
 const MASS = [5, 2, 22, 4, 4, 2, 2, 1, 1, 10, 10, 4.5, 4.5, 1.5, 1.5];
 const TOTAL_MASS = MASS.reduce((a, b) => a + b, 0);
 const INV = MASS.map((m) => 1 / m);
-const RADIUS = [0.13, 0.12, 0.12, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07];
+export const RADIUS: readonly number[] = [0.13, 0.12, 0.12, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07];
 /** Standing pose at scale 1: across (the person's left is +x), up, forward. Matches the drawn body. */
 const STANDING: readonly (readonly [number, number, number])[] = [
   [0, 1.67, 0], [0, 1.51, 0], [0, 1.25, 0.03], [0.24, 1.4, 0], [-0.24, 1.4, 0], [0.24, 1.1, -0.02], [-0.24, 1.1, -0.02],

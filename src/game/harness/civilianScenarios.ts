@@ -876,25 +876,32 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
-    name: 'civilians: a head is never drawn bent far back',
+    name: 'civilians: a head never stands up off a lying body, nor dips into the road',
     run: (h) => {
       for (const speed of [5, 10, 16]) for (let k = 0; k < 8; k++) {
         const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
         const parts = mesh.root.children[0] as THREE.InstancedMesh, m = new THREE.Matrix4();
-        const way = (k * Math.PI) / 4;
+        const way = (k * Math.PI) / 4, lift = p.pos.y === 0 ? 0.026 : 0;
+        let raised = 0;
         t.pop.hit(p.id, hitOn(p, { dv: { x: Math.sin(way) * speed, y: speed * 0.2, z: Math.cos(way) * speed } }));
-        for (let i = 0; i < 240; i++) {
+        for (let i = 0; i < 240 && p.state !== 'gettingUp'; i++) {
           t.pop.step(DT, [p.pos], [], [], t.world);
           mesh.update([p], new THREE.Vector3(p.pos.x, p.pos.y + 100, p.pos.z), i * DT); // synthetic fixture
+          if (!p.ragdoll) continue;
           // from this far off the first parts are the jacket, the hips and the face
-          const front = new THREE.Vector3(), head = new THREE.Vector3(), other = new THREE.Vector3();
+          const spine = new THREE.Vector3(), head = new THREE.Vector3(), other = new THREE.Vector3();
           parts.getMatrixAt(0, m);
-          m.extractBasis(other, other, front);
+          m.extractBasis(other, spine, other);
           parts.getMatrixAt(2, m);
           m.extractBasis(other, head, other);
-          const back = THREE.MathUtils.radToDeg(Math.asin(-head.normalize().dot(front.normalize())));
-          expect(back < 31, `${speed} m/s, way ${k}, frame ${i}: the head is drawn ${back.toFixed(0)} degrees back`);
+          const angle = (v: THREE.Vector3) => THREE.MathUtils.radToDeg(Math.asin(v.normalize().y));
+          const flat = Math.abs(angle(spine)) < 17 && hipCentre(p.ragdoll).y < p.pos.y + 0.3;
+          // chin on chest is 44 degrees: anything more is no neck's doing
+          if (flat && angle(head) - angle(spine) > 46) raised++;
+          const low = new THREE.Vector3().setFromMatrixPosition(m).y, real = at(p.ragdoll, 'head').y + lift;
+          expect(low > Math.min(real, p.pos.y + lift + 0.13 * p.scale) - 0.06, `${speed} m/s, way ${k}, frame ${i}: the head is drawn ${(real - low).toFixed(2)} m under where it is`);
         }
+        expect(raised <= 3, `${speed} m/s, way ${k}: the head stood up off a lying body for ${raised} frames`);
         mesh.dispose();
       }
     },
