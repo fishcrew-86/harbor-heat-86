@@ -29,8 +29,14 @@ export interface WalkPose {
   shoulders: number;
 }
 
+/** The game's `walkPhase` runs at 6 steps a second in a sprint, which looks like shaking: draw about 4, and 2.6 in a walk */
+export const STRIDE_RATE = 0.68;
+
+/** The stride to draw for the game's `walkPhase` */
+export const stridePhase = (walkPhase: number): number => walkPhase * STRIDE_RATE;
+
 /** How high the body rides above its lowest point (m): up as the legs pass, down as they spread */
-export const walkBob = (phase: number): number => 0.045 * Math.cos(phase) ** 2;
+export const walkBob = (phase: number): number => 0.026 * Math.cos(phase) ** 2;
 
 /** The positive part of a swing, eased in and out so a joint never snaps into its bend */
 const easeIn = (v: number): number => (v + Math.sqrt(v * v + 0.06)) / 2;

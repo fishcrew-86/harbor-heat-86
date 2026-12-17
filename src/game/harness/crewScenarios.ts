@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
 import { HARBOR_CITY } from '../data/harborCity';
-import { lightItemPos, poseTorso, SPRINT_SPEED, WALK_SPEED, WAIST, walkBob, walkPose, type Hands } from '../render/crewPose';
+import { lightItemPos, poseTorso, SPRINT_SPEED, stridePhase, WALK_SPEED, WAIST, walkBob, walkPose, type Hands } from '../render/crewPose';
+import type { AgentState } from '../data/types';
+import { stepAgentOnFoot } from '../sim/agentPhysics';
 import { createItem, stepWorldItems } from '../sim/itemSystem';
 import { GameSimulation } from '../sim/simulation';
 import { PoseInterpolator } from '../render/poseInterpolation';
@@ -145,6 +147,22 @@ export const crewScenarios: { name: string; run: () => void }[] = [
           const jerk = Math.max(...v.map((y, i) => Math.abs(v[(i + 1) % n] - 2 * y + v[(i + n - 1) % n]))) / range;
           expect(jerk < 0.0004, `the ${part} jerks at ${speed} m/s: ${jerk.toFixed(5)}`);
         }
+      }
+    },
+  },
+  {
+    name: 'crew: steps come at a natural rate, and the bounce is gentler than gravity',
+    run: () => {
+      for (const [speed, most] of [[WALK_SPEED, 2.8], [SPRINT_SPEED, 4.3]]) {
+        const me: AgentState = { ...new GameSimulation().getLocalAgent(), vehicleId: null, walkPhase: 0, grounded: true };
+        const yaw = me.yaw;
+        me.vel = { x: Math.sin(yaw) * speed, y: 0, z: Math.cos(yaw) * speed };
+        stepAgentOnFoot(me, { throttle: 1, steer: 0, strafe: 0, lookDeltaX: 0, lookDeltaY: 0, sprint: speed === SPRINT_SPEED }, HARBOR_CITY, [], 1 / 60);
+        const perSecond = stridePhase(me.walkPhase) * 60;
+        expect(perSecond > 0 && perSecond / Math.PI < most, `${(perSecond / Math.PI).toFixed(1)} steps a second at ${speed} m/s`);
+        const d = 0.01;
+        const pull = Math.max(...Array.from({ length: 360 }, (_, i) => Math.abs(walkBob(i * d + d) - 2 * walkBob(i * d) + walkBob(i * d - d)) / d ** 2)) * perSecond ** 2;
+        expect(pull < 9.8, `the body bounces at ${(pull / 9.8).toFixed(1)} g at ${speed} m/s`);
       }
     },
   },

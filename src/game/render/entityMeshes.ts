@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
-import { LIGHT_ITEM, poseTorso, walkBob, walkPose, type Hands } from './crewPose';
+import { LIGHT_ITEM, poseTorso, stridePhase, walkBob, walkPose, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -931,23 +931,24 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   const speed = Math.hypot(a.vel.x, a.vel.z);
   const moving = Math.min(1, Math.max(0, (speed - 0.2) / 2));
   const stride = bulkCarry ? 0.38 : 0.55 + 0.2 * Math.min(1, speed / 7); // longer stride when sprinting, short under a load
-  const swing = Math.sin(a.walkPhase) * stride * moving;
+  const phase = stridePhase(a.walkPhase);
+  const swing = Math.sin(phase) * stride * moving;
   // Under a bulk load the torso leans back over a wide stance with the knees bent: thighs forward, shins back.
   const brace = bulkCarry ? 0.34 - 0.45 : 0;
   rig.rightLeg.rotation.x = swing + brace;
   rig.leftLeg.rotation.x = -swing + brace;
   const holding = a.slots[a.activeSlot] !== null;
   const hands: Hands = gun !== 'none' ? `gun_${gun}` : !holding ? 'free' : bulkCarry ? 'bulk' : 'light';
-  const pose = walkPose({ phase: a.walkPhase, speed, time, hands });
+  const pose = walkPose({ phase, speed, time, hands });
   (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeR, 0, 0);
   (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeL, 0, 0);
   rig.leftLeg.rotation.z = bulkCarry ? -0.16 : 0;
   rig.rightLeg.rotation.z = bulkCarry ? 0.16 : 0;
   // bob twice per stride, lean slightly into the run
-  rig.body.position.y = walkBob(a.walkPhase) * moving - (bulkCarry ? 0.085 : 0); // sinks onto the bent knees
+  rig.body.position.y = walkBob(phase) * moving - (bulkCarry ? 0.085 : 0); // sinks onto the bent knees
   rig.body.rotation.x = bulkCarry ? -0.34 : pose.lean;
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
-  rig.body.rotation.z = bulkCarry ? Math.sin(a.walkPhase) * 0.07 * moving : pose.sway;
+  rig.body.rotation.z = bulkCarry ? Math.sin(phase) * 0.07 * moving : pose.sway;
   poseTorso(rig.torso, pose);
   rig.hips.rotation.y = pose.hipsYaw;
   bendElbow(rig.leftArm, pose.elbowL);

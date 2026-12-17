@@ -1,3 +1,4 @@
+import { STRIDE_RATE } from '../../render/crewPose';
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
 import { GUN_ITEM_KINDS } from '../../data/gunConfig';
@@ -82,7 +83,7 @@ async function crewMember(bay: number, pose?: string): Promise<THREE.Object3D> {
     // mid-stride, with the pose the game would use
     const me = sim().getLocalAgent();
     const loaded = pose === 'light' || pose === 'bulk';
-    const a = { ...me, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: pose === 'run' ? 7 : pose === 'aim' ? 0 : 2.5 }, yaw: 0, pitch: 0, vehicleId: null, walkPhase: Math.PI / 2, slots: loaded ? ['load', null, null] : [null, null, null], activeSlot: 0 };
+    const a = { ...me, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: pose === 'run' ? 7 : pose === 'aim' ? 0 : 2.5 }, yaw: 0, pitch: 0, vehicleId: null, walkPhase: Math.PI / 2 / STRIDE_RATE, slots: loaded ? ['load', null, null] : [null, null, null], activeSlot: 0 };
     syncAgentRig(rig, a as typeof me, false, pose === 'bulk', pose === 'aim' ? 'aim' : 'none');
   }
   return rig.root;
