@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
-import { SPRINT_SPEED, WALK_SPEED, walkPose, type Hands } from '../render/crewPose';
+import { HARBOR_CITY } from '../data/harborCity';
+import { lightItemPos, SPRINT_SPEED, WALK_SPEED, walkPose, type Hands } from '../render/crewPose';
+import { createItem, stepWorldItems } from '../sim/itemSystem';
+import { GameSimulation } from '../sim/simulation';
 
 /** Crew character scenarios (#341): looks, model files and poses. Run with the rest in scenarios.ts. */
 
@@ -99,6 +102,18 @@ export const crewScenarios: { name: string; run: () => void }[] = [
       const still = at(0, 'free', Math.PI);
       expect([still.kneeL, still.kneeR, still.lean, still.sway].every((v) => Math.abs(v) < 1e-9), 'stands straight');
       for (const h of ['bulk', 'gun_low', 'gun_aim'] as const) expect(at(SPRINT_SPEED, h, 0).sway === 0 && at(SPRINT_SPEED, h).lean === at(6, h).lean, `${h} stays steady`);
+    },
+  },
+  {
+    name: 'crew: a light item is drawn where the game holds it',
+    run: () => {
+      const sim = new GameSimulation();
+      const me = { ...sim.getLocalAgent(), yaw: 1.1, vehicleId: null };
+      const item = createItem('cash_dirty', { ...me.pos });
+      item.holderId = me.id;
+      stepWorldItems([item], [me], HARBOR_CITY, 1 / 60);
+      const p = lightItemPos(me);
+      expect(Math.hypot(p.x - item.pos.x, p.y - item.pos.y, p.z - item.pos.z) < 1e-6, `drawn at ${JSON.stringify(p)}, held at ${JSON.stringify(item.pos)}`);
     },
   },
   {

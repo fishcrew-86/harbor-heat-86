@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { isPrinter } from '../data/itemConfig';
-import { walkPose, type Hands } from './crewPose';
+import { LIGHT_ITEM, walkPose, type Hands } from './crewPose';
 import { createGunModel, type GunModel } from './gunMeshes';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -56,6 +56,8 @@ export interface VehicleRig {
   holdMat: THREE.MeshBasicMaterial | null;
   /** A boat's foam wake (#233), stretched behind it with speed */
   wake?: THREE.Mesh;
+  /** Moves the parts of a Blender-built body: propeller, control surfaces, helm (#306) */
+  animate?: (v: VehicleState, elapsed: number) => void;
 }
 
 export interface AgentRig {
@@ -661,6 +663,7 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
 
   for (const p of rig.frontWheelPivots) p.rotation.y = -v.steerAngle * 0.45;
   for (const w of rig.wheelMeshes) w.rotation.x = v.wheelSpin;
+  rig.animate?.(v, elapsed);
   rig.smokeMesh.visible = v.health < v.maxHealth * 0.45 || v.disabled;
   if (rig.smokeMesh.visible) {
     rig.smokeMesh.position.y = 1.2 + ((elapsed * 1.4) % 0.8);
@@ -879,6 +882,7 @@ export function addOccludedSilhouette(rig: AgentRig): void {
     const m = o as THREE.Mesh;
     if (m.isMesh && m.material !== OCCLUDED_SILHOUETTE_MAT && !m.userData.hasSilhouette) meshes.push(m);
   });
+  rig.root.userData.hasSilhouette = true; // syncAgentRig and poseAtHelm show or hide the outline by this
   for (const m of meshes) {
     m.userData.hasSilhouette = true;
     const sil = new THREE.Mesh(m.geometry, OCCLUDED_SILHOUETTE_MAT);
@@ -921,6 +925,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.y = a.yaw;
   setMasked(rig, a.masked);
+  if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 
   const speed = Math.hypot(a.vel.x, a.vel.z);
   const moving = Math.min(1, Math.max(0, (speed - 0.2) / 2));
@@ -975,7 +980,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   } else if (holding) {
     // a light item rides by the right hip (stepWorldItems): that hand holds it, the other arm swings
     rig.body.updateMatrix();
-    HELD_AT.set(-0.42, 0.97, 0.28).applyMatrix4(BODY_INVERSE.copy(rig.body.matrix).invert());
+    HELD_AT.set(-LIGHT_ITEM.right, LIGHT_ITEM.up + 0.05, LIGHT_ITEM.forward).applyMatrix4(BODY_INVERSE.copy(rig.body.matrix).invert());
     reachWithArm(rig.rightArm, HELD_AT, ELBOW_BACK);
     rig.leftArm.rotation.x = swing * 0.8;
     rig.leftArm.rotation.z = 0.06;
@@ -995,6 +1000,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
 export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
   rig.root.visible = true;
   setMasked(rig, a.masked);
+  // the seats and hull always hide the pilot's legs: don't outline them through the boat
+  if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = false;
   boat.bodyGroup.updateWorldMatrix(true, false);
   // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
   rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));

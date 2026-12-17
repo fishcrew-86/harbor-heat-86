@@ -333,3 +333,26 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Known gaps, planned in issues:** #315 to #323, and van routes in #22.
 - **Rationale:** One player's sleep can't skip time in a shared town, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
 - **Considered Options:** rent and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
+
+---
+
+## ADR-026: Menu Style & a Sized-Grid Inventory
+- **Status:** Proposed
+- **Decision:**
+  - **Scope:** menus only. The HUD keeps its current look.
+  - **Look:** charcoal panels, one lime accent, bold slanted titles, our own icons and fonts. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
+  - **Layouts:** objects (Cash Stash, Tool Locker, trunk) open small panels beside the object, so the world stays in view. Shops (Darkweb Storefront, fences) use large pages with tabs and prices.
+  - **Laundering screen:** "cash in, clean money out", at the **back counter** of a Front. Laundering happens only at Fronts.
+  - **Burner phone (#172):** a chunky 1986 handset with charcoal and lime screens.
+  - **Inventory:** items take squares by size and can be rotated; small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause.
+  - **Worn gear:** two weapons, armour, mask and Backpack, using no grid space.
+  - **Quick Bar:** 3 slots shared by weapons and tools, shown in the HUD's Hands panel. Only what is on it can be used; the worn mask doesn't need a slot. Any number of tools can be carried if they fit.
+  - **Bulk Items** (duffels, printers, pallets, air crates) are carried by hand, one at a time. Trunks keep simple spaces, one per item.
+  - **Cash takes space,** Clean and Dirty. Legal pay goes to the Bank. A Dirty Cash payout that doesn't fit drops nearby for its owner only and disappears after 5 minutes. Cash dropped on purpose is not protected.
+  - **Rarity:** one fixed level per item type (common, uncommon, rare, epic), judged from value, quality, source and spawn rate. It colours the square and changes no stats. A separate badge marks Illicit Goods.
+  - **Busts and going down** take Illicit Goods from anywhere on the player. The Backpack and legal items stay.
+  - **Controls:** Tab opens the Inventory, R rotates, Ctrl-click moves an item across.
+  - **Order:** the lost-tools fix (#315), menu style and icons, Inventory, then the Essentials (ADR-025) and the phone.
+  - **Still open:** each item's rarity; grid and stack sizes; each Front's back counter (the laundromat's spot is on the pavement today); moving existing saves into the grid.
+- **Rationale:** Today's menus read like a debug screen. A sized grid makes carrying a choice and gives Backpacks a purpose, while keeping big loot out of it protects hauling and getaways. The illicit badge shows what a Bust would cost.
+- **Considered Options:** a purple and neon menu skin (rejected by the crew); big loot in the Inventory (rejected: vehicles would matter less); a secure pouch (rejected: weakens Busts); separate weapon keys (rejected: going armed should cost a tool slot).
