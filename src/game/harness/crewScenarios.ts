@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
-import { walkPose, type Hands } from '../render/crewPose';
+import { SPRINT_SPEED, WALK_SPEED, walkPose, type Hands } from '../render/crewPose';
 
 /** Crew character scenarios (#341): looks, model files and poses. Run with the rest in scenarios.ts. */
 
@@ -60,6 +60,8 @@ export const crewScenarios: { name: string; run: () => void }[] = [
     run: () => {
       expect(at(7).elbowR < at(2).elbowR && at(2).elbowR < 0, 'running bends the elbow further forward');
       expect(at(7).elbowR >= -2, 'never folds through the upper arm');
+      expect(at(WALK_SPEED).elbowR > -0.6, `a walk keeps the arms relaxed, not pumping: ${at(WALK_SPEED).elbowR}`);
+      expect(at(SPRINT_SPEED).elbowR < -1.2, `a sprint pumps them: ${at(SPRINT_SPEED).elbowR}`);
     },
   },
   {
