@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { GANGS, isPrinter } from '../../data/itemConfig';
 import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
-import { createAgentRig, createItemRig, createVehicleRig } from '../../render/entityMeshes';
+import { createAgentRig, createItemRig, createVehicleRig, reachWithArm } from '../../render/entityMeshes';
+import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
 import { createItem } from '../../sim/itemSystem';
 import type { Pedestrian } from '../../sim/pedestrians';
 import { hipCentre, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, type Ragdoll } from '../../sim/ragdoll';
@@ -47,6 +48,7 @@ export function listModelIds(): string[] {
     ...(Object.keys(VEHICLE_ARCHETYPES) as VehicleArchetypeId[]).flatMap((a) => [`vehicle:${a}`, `vehicle:${a}+ram`]),
     ...AGENT_LOOKS.map((a) => `agent:${a}`),
     ...ITEM_KINDS.map((k) => `item:${k}`),
+    ...['gun', 'held'].flatMap((v) => GUN_KINDS.flatMap((g) => [`${v}:${g}`, ...(SUPPRESSIBLE.includes(g) ? [`${v}:${g}+suppressed`] : [])])),
     ...Object.keys(CUSTOM_MODELS),
   ];
 }
@@ -58,7 +60,44 @@ function sim(): GameSimulation {
   return colorSource;
 }
 
-export function buildModel(id: string): THREE.Object3D {
+/** Each long gun: where its butt ends and where the support hand goes (y, z) in the gun's own space, and how far side on to stand */
+const STOCKED: Record<Exclude<GunKind, 'pistol'>, { butt: number; support: [number, number]; turn: number }> = {
+  smg: { butt: -0.355, support: [-0.01, 0.145], turn: -0.3 },
+  bolt_rifle: { butt: -0.43, support: [-0.02, 0.27], turn: -0.75 },
+  shotgun: { butt: -0.42, support: [0.0, 0.33], turn: -0.75 },
+  assault_rifle: { butt: -0.418, support: [0.015, 0.26], turn: -0.75 },
+  machine_gun: { butt: -0.435, support: [-0.02, 0.3], turn: -0.75 },
+};
+
+/** The player aiming a gun, for judging its size and grip: the 9mm in both hands, long guns from the shoulder */
+function holdGun(kind: GunKind, suppressed: boolean): THREE.Object3D {
+  const { root, body, rightArm, leftArm, maskMesh } = createAgentRig(0x334155, 0x94a3b8);
+  const { root: gun } = createGunModel(kind, suppressed);
+  root.add(gun);
+  const reach = (arm: THREE.Group, x: number, y: number, z: number, pole: THREE.Vector3) => {
+    root.updateMatrixWorld(true);
+    reachWithArm(arm, body.worldToLocal(gun.localToWorld(new THREE.Vector3(x, y, z))), pole);
+  };
+  if (kind === 'pistol') {
+    gun.position.set(-0.05, 1.46, 0.54);
+    reach(rightArm, 0, -0.04, -0.05, new THREE.Vector3(-0.5, -1, 0));
+    reach(leftArm, 0.05, -0.06, -0.03, new THREE.Vector3(0.5, -1, 0));
+    return root;
+  }
+  // side on, left shoulder forward, the butt in the right shoulder and the face still towards the target
+  const { butt, support, turn } = STOCKED[kind];
+  body.rotation.y = turn;
+  maskMesh.parent!.rotation.y = -turn;
+  gun.position.set(-0.18, 1.41, (turn < -0.5 ? -0.03 : 0.07) - butt);
+  reach(rightArm, 0, -0.035, -0.05, new THREE.Vector3(-1, -0.8, -0.2));
+  reach(leftArm, 0, ...support, new THREE.Vector3(0.1, -1, 0));
+  void gunModelsSettled().then(() => {
+    for (const leg of ['bipod_l', 'bipod_r']) gun.getObjectByName(leg)?.rotation.set(Math.PI / 2, 0, 0);
+  });
+  return root;
+}
+
+export async function buildModel(id: string): Promise<THREE.Object3D> {
   if (CUSTOM_MODELS[id]) return CUSTOM_MODELS[id]();
 
   const [kind, rawArg = ''] = id.split(/:(.*)/s);
@@ -89,6 +128,17 @@ export function buildModel(id: string): THREE.Object3D {
     if (!match && !gang && rawArg !== 'fleet_driver') throw new Error(`Unknown agent look "${rawArg}". Try: ${AGENT_LOOKS.join(', ')}`);
     return createAgentRig(match?.suitColor ?? gang?.suit ?? 0x334155, match?.tieColor ?? gang?.tie ?? 0x94a3b8).root;
   }
+  if (kind === 'gun' || kind === 'held') {
+    const [gunKind, mod] = rawArg.split('+') as [GunKind, string | undefined];
+    if (!GUN_KINDS.includes(gunKind)) throw new Error(`Unknown gun "${rawArg}". Try: ${GUN_KINDS.join(', ')}`);
+    const suppressed = mod === 'suppressed';
+    if (suppressed && !SUPPRESSIBLE.includes(gunKind)) throw new Error(`The ${gunKind} takes no suppressor`);
+    if (kind === 'held') return holdGun(gunKind, suppressed);
+    const { root } = createGunModel(gunKind, suppressed);
+    await gunModelsSettled();
+    root.position.y = -new THREE.Box3().setFromObject(root, true).min.y;
+    return root;
+  }
   if (kind === 'item') {
     if (!ITEM_KINDS.includes(rawArg as ItemKind)) throw new Error(`Unknown item kind "${rawArg}". Try: ${ITEM_KINDS.join(', ')}`);
     // Item rigs pivot at their centre (ItemEntity.pos is the centre) — lift onto the grid for viewing
@@ -96,6 +146,7 @@ export function buildModel(id: string): THREE.Object3D {
     const rig = itemRig.root;
     // a printer is shown working, with its tray part full
     if (isPrinter(rawArg as ItemKind)) itemRig.syncPrinter?.({ stored: 600, printedToday: 600, status: 'printing' }, true);
+    await gunModelsSettled();
     const box = new THREE.Box3().setFromObject(rig, true);
     const holder = new THREE.Group();
     rig.position.set(0, -box.min.y, 0);

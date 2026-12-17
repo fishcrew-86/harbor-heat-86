@@ -10,12 +10,15 @@ const TRACER_SEC = 0.07;
 const FLASH_SEC = 0.05;
 const SPARK_SEC = 0.32;
 const HIT_MARK_SEC = 0.22;
+/** The slide snaps back, then runs forward more slowly (seconds from the shot) */
+const SLIDE_BACK_SEC = 0.03;
+const SLIDE_HOME_SEC = 0.15;
 /** Camera kick per shot (radians) */
 const RECOIL_KICK = 0.035;
 
 /** The pistol mesh's barrel points along its +Z with the grip below; in the arm's frame the hand points along -Y. */
 const GUN_IN_HAND = new THREE.Matrix4().compose(
-  new THREE.Vector3(0, -0.7, 0.03),
+  new THREE.Vector3(0, -0.733, 0.03),
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2),
   new THREE.Vector3(1, 1, 1)
 );
@@ -36,6 +39,8 @@ export class GunFx {
   private readonly crosshair: HTMLDivElement;
   private lastSeq = -1;
   private lastLocalShotSec = -Infinity;
+  /** When each gun last fired, by item id */
+  private readonly firedSec = new Map<string, number>();
   private hitMarkSec = -Infinity;
   private hitMarkKill = false;
 
@@ -127,6 +132,14 @@ export class GunFx {
   public update(snap: SimSnapshot, simSec: number, itemRigs: Map<string, ItemRig>, showCrosshair: boolean): void {
     this.consumeShots(snap, simSec, itemRigs);
     this.animate(simSec);
+    for (const item of snap.items) {
+      const gun = itemRigs.get(item.id)?.gun;
+      if (!gun) continue;
+      const age = simSec - (this.firedSec.get(item.id) ?? -Infinity);
+      // An empty magazine leaves the slide locked back.
+      const back = age < SLIDE_BACK_SEC ? age / SLIDE_BACK_SEC : item.ammo === 0 ? 1 : 1 - (age - SLIDE_BACK_SEC) / (SLIDE_HOME_SEC - SLIDE_BACK_SEC);
+      gun.cycle(THREE.MathUtils.clamp(back, 0, 1));
+    }
 
     const me = snap.localAgent;
     const pose = this.gunPose(me, snap, simSec);
@@ -199,11 +212,13 @@ export class GunFx {
     const shooter = snap.agents.find((a) => a.id === ev.shooterId);
     const heldId = shooter?.slots[shooter.activeSlot];
     const pistol = heldId ? snap.items.find((item) => item.id === heldId && item.kind === 'sidearm' && item.holderId === ev.shooterId) : undefined;
-    const mesh = pistol ? itemRigs.get(pistol.id)?.root : undefined;
+    if (pistol) this.firedSec.set(pistol.id, simSec);
+    const rig = pistol ? itemRigs.get(pistol.id) : undefined;
+    const mesh = rig?.root;
     if (mesh?.visible) {
       // The pose was set this frame, so refresh the world matrix before reading the muzzle from it.
       mesh.updateWorldMatrix(true, false);
-      mesh.localToWorld(from.set(0, 0, 0.16));
+      rig?.gun?.muzzle(from);
     }
     const to = this.tmpV2.set(ev.to.x, ev.to.y, ev.to.z);
     const len = from.distanceTo(to);
