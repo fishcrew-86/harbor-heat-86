@@ -77,7 +77,7 @@ for (const bad of [0, -3, NaN, 2.5]) expect(CREW_LOOKS[crewLookIndex(bad)], `bay
 | 2 | 2 | Woman: big auburn perm, hoop earrings, coral jacket with shoulder pads, black tee, high-waisted light jeans, white trainers |
 | 3 | 3 | Heavyset man: short dark hair, full beard, teal bowling shirt with a cream panel, bare forearms, tan chinos, boat shoes |
 | 4 | 4 | Athletic woman, dark skin: black high ponytail, headband, purple track jacket with mint trim, dark track trousers, trainers |
-| 5 | 5 | Lean man, brown skin: flat-top, red leather jacket, white tee, black jeans, black boots |
+| 5 | 5 | Lean man, brown skin: flat-top, red varsity jacket with pale sleeves, white tee, grey jeans, white high-tops |
 | 6 | 6 | Woman: blonde bob, denim jacket with the collar up, yellow tee, charcoal trousers, brown boots |
 | 7 | 5 | Recolour: light skin, red hair, mustard jacket, navy tee, blue jeans |
 | 8 | 2 | Recolour: dark skin, black hair, mint jacket, white tee, dark jeans |
@@ -112,8 +112,8 @@ expect(names.sort().join() === Object.keys(CREW_JOINTS).sort().join(), `${file} 
 ```
 
 - [ ] **Step 2:** Run `npm run test:scenarios -- crew:`. Expected: fails, files missing.
-- [ ] **Step 3: Write `crew.js`** from 2.5 cm blocks on a grid, in the style of Shadows of Doubt (Noah's change, 2026-12-16; it replaces the shaped look first planned). Parameters: `{model: 1..6, out}`. Each part is a grid counted from its joint, turned into flat faces. Build two models and show them before starting the others.
-  - Overlap parts by two blocks past each joint, so no hole shows at a 90° knee or a 115° elbow.
+- [ ] **Step 3: Write `crew.js`** as shaped low-poly parts, flat-shaded (Noah chose this over a blocky set on 2026-12-17). Parameters: `{model: 1..6, out}`. Heads are drawn 13% large so faces read from the chase camera. Show one model before starting the others.
+  - Overlap parts by about 5 cm past each joint, so no hole shows at a 90° knee or a 115° elbow.
   - The hand's centre stays at the joint distance above, with a thumb and a closed-finger shape that fits the pistol grip.
   - `mask` is a fitted balaclava with an eye opening that covers the whole head; hair is hidden under it.
   - The soles rest on y = 0.
