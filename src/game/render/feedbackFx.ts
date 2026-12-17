@@ -5,6 +5,7 @@ import type { AgentState, ItemEntity, VehicleState } from '../data/types';
 import { HARBOR_CITY } from '../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { SimSnapshot } from '../sim/simulation';
+import { lightItemPos } from './crewPose';
 import type { ItemRig, VehicleRig } from './entityMeshes';
 
 /**
@@ -643,6 +644,11 @@ export class FeedbackFx {
           rig.root.position.set(holder.pos.x + fx * BULK_CARRY_FWD, holder.pos.y + BULK_CARRY_UP + bob, holder.pos.z + fz * BULK_CARRY_FWD);
           rig.root.quaternion.setFromAxisAngle(this.up, holder.yaw);
           visible = holder.alive;
+          placed = true;
+        } else {
+          const at = lightItemPos(holder);
+          rig.root.position.set(at.x, at.y, at.z);
+          rig.root.quaternion.setFromAxisAngle(this.up, holder.yaw);
           placed = true;
         }
       }

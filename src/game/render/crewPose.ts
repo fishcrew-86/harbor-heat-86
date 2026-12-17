@@ -45,3 +45,14 @@ export function walkPose({ phase, speed, time, hands }: { phase: number; speed: 
     elbowR: free || hands === 'light' ? elbow(stride) : 0,
   };
 }
+
+/** Where a light item rides by the holder's right hip (m), as in stepWorldItems */
+export const LIGHT_ITEM = { right: 0.42, up: 0.92, forward: 0.28 };
+
+/** A held light item's place in the world. Given the smoothed holder, it stays in the hand between simulation steps. */
+export function lightItemPos({ pos, yaw }: { pos: { x: number; y: number; z: number }; yaw: number }): { x: number; y: number; z: number } {
+  const { right, up, forward } = LIGHT_ITEM;
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  return { x: pos.x - cos * right + sin * forward, y: pos.y + up, z: pos.z + sin * right + cos * forward };
+}

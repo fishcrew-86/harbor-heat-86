@@ -1,0 +1,38 @@
+/** How civilians take a hit (#335). Starting numbers, to be tuned after playing. Speeds in m/s, times in s. */
+export const CIVILIAN_TUNING = {
+  health: 150,
+  massKg: 75,
+  /** Vehicle closing speed: below `nudge` only a stumble, above `fatal` a death, and between them rising damage */
+  nudgeSpeed: 3,
+  fatalSpeed: 18,
+  minCarDamage: 10,
+  maxCarDamage: 140,
+  /** One source hurts the same person at most this often */
+  hitCooldownSec: 1,
+  /** Below this health people limp, at this share of their pace */
+  limpHealth: 75,
+  limpPace: 0.6,
+  stumbleSec: 0.6,
+  /** Lying still before getting up: this long, plus up to `downExtraSec` more for the worst survivable hit */
+  downSec: 1,
+  downExtraSec: 2,
+  riseSec: 1.2,
+  /** How far someone looks for a clear way back to a sidewalk */
+  returnRange: 25,
+  /** A body stays this long, then goes once nobody can see it; in plain sight it fades at `bodyMaxSec` */
+  bodyMinSec: 60,
+  bodyMaxSec: 180,
+  bodyFadeSec: 2,
+  maxBodies: 8,
+  maxAwake: 8,
+  /** Nobody farther than this from a player is seen or can be hit */
+  sightRange: 150,
+} as const;
+
+/** Damage from a vehicle closing on someone at this speed */
+export function vehicleDamage(closing: number): number {
+  const t = CIVILIAN_TUNING;
+  if (closing < t.nudgeSpeed) return 0;
+  if (closing > t.fatalSpeed) return Infinity;
+  return t.minCarDamage + ((closing - t.nudgeSpeed) / (t.fatalSpeed - t.nudgeSpeed)) * (t.maxCarDamage - t.minCarDamage);
+}
