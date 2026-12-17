@@ -60,6 +60,7 @@ interface Driver extends TrafficBody {
   speed: number;
   yaw: number;
   blockedSeconds?: number;
+  lineWait?: number;
   ticket: number;
   change?: { lane: number; start: number; x: number; z: number; signal: number };
   trips: number;
@@ -308,6 +309,7 @@ export class TrafficFleet {
       let blocked = crossing || !this.exitClear(car.path.next, obstacles);
       // Change intent only while stopped at the line, never mid-turn or for a pedestrian.
       const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
+      car.lineWait = atLine ? (car.lineWait ?? 0) + dt : 0;
       car.blockedSeconds = blocked && !crossing && atLine ? (car.blockedSeconds ?? 0) + dt : 0;
       if (car.blockedSeconds >= 3) {
         const alternate = this.paths[car.lane].find(path =>
@@ -335,10 +337,18 @@ export class TrafficFleet {
       if (!owns) gap = junctionLine(lane, path.length) - car.s;
       const exit = this.lanes[path.next].stops.find(s => s.distance === 0);
       car.reserved = owns && exit ? this.crossings[exit.crossing - 1] : undefined;
+      // Give a long-waiting driver a gap between groups of walkers. A request
+      // only affects new arrivals at the kerb. Occupied crossings still block.
+      const wait = car.lineWait ?? 0;
+      if (!owns && wait >= 6 && wait < 18) {
+        const entry = lane.stops.find(s => Math.abs(s.distance-car.s) < 0.01 && this.busy.has(s.crossing));
+        const stop = entry ?? exit;
+        if (stop) car.reserved = this.crossings[stop.crossing - 1];
+      }
       // A walker can enter after the driver commits. The baked exit stop is
       // clamped to zero, so leave room for the nose before the lane mouth.
       // A walker waiting at the kerb must not deadlock with our reservation.
-      if (exit && car.reserved && this.busy.has(exit.crossing) && onStrip(car.reserved, people))
+      if (owns && exit && car.reserved && this.busy.has(exit.crossing) && onStrip(car.reserved, people))
         gap = Math.min(gap, path.total-car.s-3);
       for (const stop of lane.stops) {
         const ahead = stop.distance - car.s;
@@ -383,6 +393,7 @@ export class TrafficFleet {
         car.change = undefined;
       }
       if (car.s >= path.total) {
+        car.lineWait = 0;
         car.s -= path.total;
         car.lane = path.next;
         car.path = this.choose(car.lane, car.district);

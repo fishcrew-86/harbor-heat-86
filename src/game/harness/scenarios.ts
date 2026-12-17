@@ -3737,12 +3737,13 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'traffic (#290, #348): ten minutes of shared crossings with 25 drivers and 37, 39 or 50 pedestrians',
+    name: 'traffic (#290, #348, #352): ten minutes of shared crossings with 25 drivers at six pedestrian densities',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
       const crossings = pedestrianCrossings(h.sim.city);
       // At 37 walkers, pedestrian 31 enters driver 15's exit crossing during a turn.
-      for (const count of [37, 39, 50]) {
+      // 41, 43 and 56 walkers each held a driver for over 30 seconds.
+      for (const count of [37, 39, 41, 43, 50, 56]) {
         const population = createPopulation(data, crossings, count);
         const fleet = new TrafficFleet(data.lanes, crossings, 25);
         const waits = fleet.cars.map(() => 0);
