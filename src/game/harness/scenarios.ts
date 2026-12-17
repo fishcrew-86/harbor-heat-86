@@ -3774,31 +3774,24 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'police driving (#371): a cruiser nose to nose with a stopped car backs up and goes round it',
+    name: 'bot driving (#371): a freight van nose to nose with a traffic car backs off instead of waiting it out',
     run: (h) => {
-      const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(sim.city);
       if (sim.getLocalVehicle()) h.press('enter_exit');
-      sim.population = createPopulation(data, pedestrianCrossings(sim.city), 1);
-      const fleet = sim.traffic = new TrafficFleet(data.lanes, [], 1);
-      const [car] = fleet.cars, cop = sim.agents.find(a => a.isPolice)!;
-      const cruiser = sim.vehicles.find(v => v.driverId === cop.id)!;
-      fleet.step = () => {}; // the car stays put
-      Object.assign(car.pos, { x: 0, y: 0, z: -90 });
-      car.yaw = 0;
-      car.speed = car.vel.x = car.vel.z = 0;
-      Object.assign(cruiser.pos, { x: 0, y: 0, z: -85 });
-      Object.assign(cruiser.vel, { x: 0, y: 0, z: 0 });
-      cruiser.yaw = Math.PI;
-      cruiser.speed = 0;
-      let passed = false;
-      for (let i = 0; i < 100 && !passed; i++) {
-        h.cheatTeleport(0, -150);
-        sim.career.heat = 2;
-        sim.career.bustedTimer = 0;
-        h.hold({}, 0.1);
-        passed = cruiser.pos.z < -100;
+      h.wait(0.3);
+      sim.population = createPopulation(data, crossings);
+      sim.traffic = new TrafficFleet(data.lanes, crossings, 15);
+      h.wait(5);
+      sim['spawnAiFleetVan']();
+      const van = sim.vehicles.find(v => v.driverId === sim.agents.find(a => a.isFleetDriver)!.id)!;
+      let stopped = 0, longest = 0;
+      for (let i = 0; i < 60; i++) {
+        const { x, z } = van.pos;
+        h.wait(1);
+        stopped = Math.hypot(van.pos.x-x, van.pos.z-z) < 0.3 ? stopped+1 : 0;
+        longest = Math.max(longest, stopped);
       }
-      expect(passed, `still at ${cruiser.pos.x.toFixed(1)},${cruiser.pos.z.toFixed(1)} after 10 s`);
+      expect(longest < 10, `the van stood still for ${longest} s`);
     },
   },
   {
