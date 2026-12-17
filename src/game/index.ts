@@ -27,7 +27,8 @@ import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
-import { bindAudioUnlock, createTrafficAudio } from './audio/sfxPlayer';
+import { bindAudioUnlock, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
+import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createInteriorLightPool } from './render/interiorLightPool';
@@ -445,11 +446,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   // Cars and people are drawn between their last two sim poses, so motion is even at any refresh rate.
   const poses = new PoseInterpolator();
+  const civilianSounds = new CivilianSounds();
   const noInterp = params.get('interp') === '0';
 
   const syncSceneMeshes = () => {
     const snap = sim.getSnapshot();
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
+    for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
     if (traffic && sim.traffic) {
       traffic.root.visible = snap.isHost;
       if (snap.isHost) traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career));

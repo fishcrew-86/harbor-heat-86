@@ -70,12 +70,12 @@ export function strikeCivilians(pop: PedestrianPopulation, cars: readonly Striki
       if (p.ragdoll) {
         // the solver handles the shoving about: only a fresh, hard blow counts
         if (!knockdown || pop.recentlyHit(p.id, car.id) || hipCentre(p.ragdoll).y > p.pos.y + 0.6) continue;
-        pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown,
+        pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: closing,
           dv: { x: normal.x * closing * 0.3, y: Math.min(1.5, closing * 0.08), z: normal.z * closing * 0.3 } });
         continue;
       }
       const push = knockdown ? closing * THROW : Math.max(BRUSH_PUSH, closing * 1.2);
-      const result = pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown,
+      const result = pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: knockdown ? closing : undefined,
         dv: { x: normal.x * push, y: knockdown ? Math.min(2.5, closing * 0.12) : 0, z: normal.z * push } });
       if (result !== 'down' && result !== 'killed') continue;
       // what the person gained, the car lost

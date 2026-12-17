@@ -19,7 +19,7 @@ function person(over: Partial<Pedestrian>): THREE.Object3D {
 /** Someone knocked over from behind, three seconds later, lying at the origin */
 function fallen(): Ragdoll {
   const body = makeRagdoll(standingPoints({ x: 0, y: 0, z: 0 }, 0, 0.94), { x: 0, y: 0, z: 0 });
-  pushRagdoll(body, { x: 0, y: 1.1, z: -0.2 }, { x: 0.6, y: 0, z: 3 }, 1);
+  pushRagdoll(body, { x: 0, y: 1.1, z: -0.2 }, { x: 0.6, y: 0, z: 3 }, 1); // synthetic fixture
   for (let i = 0; i < 180; i++) stepRagdoll(body, { groundAt: () => ({ y: 0, isWater: false }), boxes: [], cars: [] }, 1 / 60);
   const hip = hipCentre(body);
   for (const list of [body.points, body.prev]) for (const point of list) { point.x -= hip.x; point.z -= hip.z; }

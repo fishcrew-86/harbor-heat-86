@@ -47,11 +47,14 @@ export interface CivilianHit {
   damage: number;
   /** Off their feet, rather than only staggered */
   knockdown: boolean;
+  /** A vehicle knocked them down at this speed (m/s), which is heard */
+  struck?: number;
 }
 
 export interface CivilianEvent {
   seq: number;
-  type: 'impact' | 'killed';
+  /** A vehicle's blow, the body landing, or a death */
+  type: 'struck' | 'impact' | 'killed';
   id: number;
   pos: Vec3;
   speed: number;
@@ -222,6 +225,7 @@ export class PedestrianPopulation {
       w.ragdoll = makeRagdoll(standingPoints(w.pos, w.yaw, w.scale), { x: Math.sin(w.yaw) * w.speed, y: 0, z: Math.cos(w.yaw) * w.speed });
     }
     pushRagdoll(w.ragdoll!, hit.point, hit.dv, 0.5);
+    if (hit.struck) this.report('struck', w, hit.struck);
     w.path = [];
     w.search = undefined;
     w.way = undefined;

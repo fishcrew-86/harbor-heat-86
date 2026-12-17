@@ -539,7 +539,43 @@ async function shopdoors(d: Driver): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors };
+/** Cars meeting people (#336): knocked down and up again, killed, and nudged aside, each from three views. Long: record one part at a time with civilians-down, -killed or -nudged. */
+async function civilians(d: Driver, only?: number): Promise<string[]> {
+  const log: string[] = [];
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const x = road.x + 4, hitZ = road.z + 34; // clear of the junction and its gantry
+  await d.hud(false);
+  for (const [label, pace, after] of [['Knocked down at 10 m/s', 10, 7], ['Hit at 20 m/s', 20, 4.5], ['Nudged at 2 m/s', 2, 3]] as const) {
+    if (only && pace !== only) continue;
+    const runUp = Math.max(6, pace * 4.5);
+    for (const view of ['chase', 'side', 'low'] as const) {
+      d.rec(false);
+      await d.run({ cmd: 'cheat', heat: 0 });
+      await d.freeCam(view === 'chase' ? null : view === 'side' ? [x - 5 - pace * 0.2, 1.6, hitZ + pace * 0.35, x, 0.7, hitZ + pace * 0.35] : [x - 2.6, 0.45, hitZ + pace * 0.55 + 2.5, x, 0.6, hitZ + pace * 0.2]);
+      await d.placeCar(x, 0, hitZ - runUp - 3, 0);
+      await d.wait(0.5);
+      await d.run({ cmd: 'cheat', placeCivilian: { x: x + 0.3, z: hitZ } });
+      await d.caption(`${label} (${view})`);
+      let met = -1;
+      for (let t = 0; met < 0 ? t < 14 : t < met + after; t += d.slice) {
+        const { obs } = await d.run({ cmd: 'observe' });
+        const speed = (obs!.vehicle?.speedKmh ?? 0) / 3.6, left = hitZ - obs!.player.pos.z;
+        if (left < pace * 1.2 + 4) d.rec(true);
+        if (met < 0 && left < 2.6) { met = t; log.push(`${label} ${view}: ${speed.toFixed(1)} m/s at the hit`); }
+        await d.run({ cmd: 'hold', input: met >= 0 ? { throttle: speed > 0.4 ? -1 : 0 } : { throttle: speed < pace ? 1 : 0 }, seconds: d.slice });
+        await d.frame();
+        if (met >= 0 && Math.abs(t - met - 0.35) < d.slice / 2) await d.still(`${pace}_${view}_hit`);
+      }
+      await d.still(`${pace}_${view}_after`);
+    }
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians,
+  'civilians-down': (d) => civilians(d, 10), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

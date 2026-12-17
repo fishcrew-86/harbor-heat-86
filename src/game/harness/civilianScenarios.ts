@@ -10,6 +10,7 @@ import { querySupportSurface } from '../sim/math';
 import type { CarBody } from '../sim/propCollision';
 import { hipCentre, JOINTS, LINKS, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, torsoForward, type Joint, type Ragdoll, type RagdollWorld } from '../sim/ragdoll';
 import * as THREE from 'three';
+import { CivilianSounds } from '../audio/civilianSounds';
 import { PedestrianMeshes } from '../render/pedestrianMeshes';
 import { TrafficFleet } from '../sim/traffic';
 import type { AgentHarness } from './agentHarness';
@@ -657,7 +658,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
         t.pop.hit(p.id, hitOn(p, { dv: { x: Math.sin(way) * 9, y: 1, z: Math.cos(way) * 9 } }));
         // hit again half-way up: that starts a new fall from a pose only the drawing knows
         play(() => p.state === 'gettingUp' && p.rise > 0.5);
-        t.pop.hit(p.id, hitOn(p, { damage: 5, dv: { x: 4, y: 1, z: 0 } }));
+        t.pop.hit(p.id, hitOn(p, { damage: 5, dv: { x: 4, y: 1, z: 0 } })); // synthetic fixture
         play(() => seen.has('returning') && p.state === 'walking');
         expect(['ragdoll', 'down', 'gettingUp', 'returning', 'walking'].every((q) => seen.has(q)), `the test should see a whole recovery, not ${[...seen].join()}`);
         mesh.dispose();
@@ -692,6 +693,31 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       mesh.update([people[20]], eye, 2);
       expect((mesh as unknown as { poses: Map<number, unknown> }).poses.size === 1, 'people who are gone should be forgotten');
       mesh.dispose();
+    },
+  },
+  {
+    name: 'civilians: a car hit is heard once, then the body landing, fading with distance',
+    run: (h) => {
+      const { car, person } = ahead(h, 12);
+      const sounds = new CivilianSounds(), heard: { id: string; volume: number }[] = [];
+      const far = { x: person.pos.x + 80, y: 0, z: person.pos.z }, distant = new CivilianSounds(); // synthetic fixture
+      for (let i = 0; i < 5 * 60; i++) {
+        car.vel.x = 0; car.vel.z = heard.length ? 0 : 12; // synthetic fixture: it stops once it has hit, or it would run them over as well
+        h.wait(DT);
+        const { civilianEvents } = h.sim.getSnapshot();
+        heard.push(...sounds.next(civilianEvents, person.pos));
+        expect(distant.next(civilianEvents, far).length === 0, 'nothing carries 80 m');
+      }
+      expect(heard.filter((q) => q.id === 'body_hit_car').length === 1, `the strike should sound once, not ${heard.map((q) => q.id).join()}`);
+      expect(heard[0].id === 'body_hit_car' && heard.some((q) => q.id === 'body_thud'), 'the knock first, then the fall');
+      expect(heard.every((q) => q.volume > 0 && q.volume <= 1), 'volumes');
+      const events = Array.from({ length: 6 }, (_, i) => ({ seq: i + 1, type: 'impact' as const, id: i, pos: { x: 0, y: 0, z: 0 }, speed: i === 5 ? 24 : 1, byPlayer: false }));
+      const crash = new CivilianSounds();
+      crash.next([], { x: 0, y: 0, z: 0 });
+      const loud = crash.next(events, { x: 0, y: 0, z: 0 });
+      expect(loud.length === 3 && loud.some((q) => q.volume === 1), 'a pile-up plays its three loudest');
+      expect(loud.some((q) => q.volume === 0.15), 'and even a soft one is audible close by');
+      expect(new CivilianSounds().next(events, { x: 0, y: 0, z: 0 }).length === 0, 'someone joining does not hear what happened before');
     },
   },
 ];
