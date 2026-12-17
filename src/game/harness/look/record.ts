@@ -545,7 +545,7 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
   const x = road.x + 4, hitZ = road.z + 18; // past the gantry, beside a street lamp so the night takes can be judged
   await d.hud(false);
-  for (const [label, pace, after] of [['Knocked down at 10 m/s', 10, 7], ['Hit at 20 m/s', 20, 4.5], ['Nudged at 2 m/s', 2, 3]] as const) {
+  for (const [label, pace, after] of [['Knocked down at 12 m/s', 12, 9], ['Hit at 20 m/s', 20, 4.5], ['Nudged at 2 m/s', 2, 3]] as const) {
     if (only && pace !== only) continue;
     const slide = (pace * pace) / 20; // about how far they end up
     const runUp = Math.max(3, pace * 4.5 - 6);
@@ -576,7 +576,7 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
 }
 
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians,
-  'civilians-down': (d) => civilians(d, 10), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2) };
+  'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

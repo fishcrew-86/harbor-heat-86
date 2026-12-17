@@ -20,8 +20,11 @@ const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const J = Object.fromEntries(JOINTS.map((j, i) => [j, i])) as Record<Joint, number>;
 const UPPER: readonly number[] = [J.head, J.neck, J.chest, J.shoulderL, J.shoulderR, J.elbowL, J.elbowR, J.handL, J.handR];
-const BLEND_SEC = 0.12; // from the last drawn pose into a ragdoll
-const CROUCH_AT = 0.55; // share of getting up spent reaching the crouch
+const BLEND_SEC = 0.2; // from the last drawn pose into a ragdoll or a stumble
+/** Getting up goes over three moves that run into each other: shares of the time each starts and ends at */
+const MOVES = [[0, 0.42], [0.3, 0.72], [0.6, 1]] as const;
+const JUMP = 1; // metres: further than this between two steps and they were put there, not walked
+const STEADY_SEC = 0.7; // to find their balance after a stumble
 const LEAN = 0.35; // how far a stumbling body tips
 
 /** Half-way up, in JOINTS order: across (left is +x), up, forward */
@@ -33,6 +36,13 @@ const crouch = (faceUp: boolean): readonly (readonly [number, number, number])[]
   [0.1, 0.42, -0.05], [-0.1, 0.42, -0.05], [0.13, 0.45, 0.36], [-0.13, 0.45, 0.36], [0.12, 0.09, 0.16], [-0.12, 0.09, 0.16],
 ];
 const CROUCH = { up: crouch(true), down: crouch(false) };
+/** The first move: sitting up with the hands behind, or onto hands and knees */
+const PROP: Record<'up' | 'down', readonly (readonly [number, number, number])[]> = {
+  up: [[0, 0.83, -0.17], [0, 0.69, -0.2], [0, 0.43, -0.1], [0.24, 0.6, -0.18], [-0.24, 0.6, -0.18], [0.29, 0.35, -0.33], [-0.29, 0.35, -0.33],
+    [0.3, 0.07, -0.42], [-0.3, 0.07, -0.42], [0.1, 0.12, 0], [-0.1, 0.12, 0], [0.13, 0.4, 0.31], [-0.13, 0.4, 0.31], [0.13, 0.09, 0.6], [-0.13, 0.09, 0.6]],
+  down: [[0, 0.72, 0.71], [0, 0.62, 0.58], [0, 0.54, 0.32], [0.24, 0.58, 0.48], [-0.24, 0.58, 0.48], [0.26, 0.32, 0.41], [-0.26, 0.32, 0.41],
+    [0.24, 0.07, 0.52], [-0.24, 0.07, 0.52], [0.1, 0.47, 0], [-0.1, 0.47, 0], [0.12, 0.07, -0.1], [-0.12, 0.07, -0.1], [0.12, 0.09, -0.5], [-0.12, 0.09, -0.5]],
+};
 
 const joints = () => JOINTS.map(() => new THREE.Vector3());
 
@@ -45,6 +55,8 @@ interface Pose {
   weight: number;
   /** Which way a stumble tips the body, world x and z */
   lean: THREE.Vector2;
+  /** 0 just after a stumble, 1 once they have their balance back */
+  steady: number;
   /** The joints as last drawn, and how far they still are from where the body really is (fading out) */
   drawn: THREE.Vector3[];
   offset: THREE.Vector3[];
@@ -143,7 +155,7 @@ export class PedestrianMeshes {
       if (!pose) {
         const start = new THREE.Vector3().copy(p.pos);
         pose = { pos: start, target: start.clone(), remaining: 0, yaw: p.yaw, phase: (p.id * 0.37) % 1, weight: 0,
-          lean: new THREE.Vector2(), drawn: joints(), offset: joints(), settle: 0, rising: false, limp: 0 };
+          lean: new THREE.Vector2(), steady: 1, drawn: joints(), offset: joints(), settle: 0, rising: false, limp: 0 };
         this.poses.set(p.id, pose);
       }
       const { pos } = pose;
@@ -158,9 +170,9 @@ export class PedestrianMeshes {
         this.walk(p, pose, dt, lift);
       }
       pose.limp = limp + Math.max(-most, Math.min(most, pose.limp - limp));
-      // Into a ragdoll, or out of getting up again: ease over from whatever was on screen
+      // Into a ragdoll, or out of getting up: ease over from whatever was on screen
       const rising = p.state === 'gettingUp';
-      if (p.ragdoll && !fresh && (pose.body !== p.ragdoll || (pose.rising && !rising))) {
+      if (!fresh && ((p.ragdoll && pose.body !== p.ragdoll) || (pose.rising && !rising))) {
         pose.settle = 1;
         pose.offset.forEach((o, i) => o.subVectors(pose.drawn[i], this.goal[i]));
       }
@@ -208,20 +220,29 @@ export class PedestrianMeshes {
       prev[i].x + (points[i].x - prev[i].x) * a, prev[i].y + (points[i].y - prev[i].y) * a + lift, prev[i].z + (points[i].z - prev[i].z) * a));
     if (p.state !== 'gettingUp') return;
     pose.yaw = p.yaw;
-    const toCrouch = smooth(Math.min(1, p.rise / CROUCH_AT)), toStand = smooth(Math.max(0, (p.rise - CROUCH_AT) / (1 - CROUCH_AT)));
+    const [toProp, toCrouch, toStand] = MOVES.map(([from, to]) => smooth(Math.min(1, Math.max(0, (p.rise - from) / (to - from)))));
     const ground = this.goal.map((g) => g.clone());
     this.stance(p, pose, lift);
     const up = this.goal.map((g) => g.clone());
-    (p.faceUp ? CROUCH.up : CROUCH.down).forEach(([x, y, z], i) => {
+    const way = p.faceUp ? 'up' : 'down';
+    CROUCH[way].forEach(([x, y, z], i) => {
+      const [px, py, pz] = PROP[way][i];
+      this.put(i, pose.pos, pose.yaw, px, py, pz, lift);
+      const from = ground[i].lerp(this.goal[i], toProp);
       this.put(i, pose.pos, pose.yaw, x, y, z, lift);
-      this.goal[i].lerp(up[i], toStand);
-      this.goal[i].lerpVectors(ground[i], this.goal[i].clone(), toCrouch);
+      this.goal[i].copy(from.lerp(this.goal[i], toCrouch).lerp(up[i], toStand));
     });
     pose.limp = 1 - toCrouch;
   }
 
   private walk(p: Pedestrian, pose: Pose, dt: number, lift: number): void {
     const { pos } = pose;
+    if (pos.distanceToSquared(p.pos) > JUMP * JUMP) {
+      pos.copy(p.pos);
+      pose.target.copy(p.pos);
+      pose.yaw = p.yaw;
+      pose.remaining = 0;
+    }
     // The far simulation advances every 12 ticks. Consume each new sample
     // at constant speed so the stride doesn't speed up and slow down at 5 Hz.
     if (!pose.target.equals(p.pos)) {
@@ -234,11 +255,20 @@ export class PedestrianMeshes {
     const distance = Math.hypot(dx, dz) * blend;
     pos.lerp(p.pos, blend);
     const stumbling = p.state === 'stumbling';
-    if (distance > 0.0001 && !stumbling) pose.yaw += turn(Math.atan2(dx, dz) - pose.yaw) * (1 - Math.exp(-dt * 11));
+    pose.steady = stumbling ? 0 : Math.min(1, pose.steady + dt / STEADY_SEC);
+    if (!stumbling) {
+      // the way they walk; standing, the way they face
+      const by = turn((distance > 0.0001 ? Math.atan2(dx, dz) : p.yaw) - pose.yaw) * (1 - Math.exp(-dt * 11));
+      // after a stumble they come round slowly
+      const most = pose.steady < 1 ? dt * (1.5 + 4 * pose.steady) : Infinity;
+      pose.yaw += Math.max(-most, Math.min(most, by));
+    }
     pose.phase = (pose.phase + distance / (1.24 * p.scale)) % 1;
     pose.weight += ((p.speed > 0 || stumbling ? 1 : 0) - pose.weight) * (1 - Math.exp(-dt * 14));
-    const tip = stumbling && distance > 0.0001 ? LEAN / Math.hypot(dx, dz) : 0;
-    const follow = 1 - Math.exp(-dt * 12);
+    // tipped by the push, and upright again as it wears off
+    const pace = dt > 0 ? distance / dt : 0;
+    const tip = stumbling && distance > 0.0001 ? (LEAN * Math.min(1, pace / 1.6)) / Math.hypot(dx, dz) : 0;
+    const follow = 1 - Math.exp(-dt * (stumbling ? 12 : 5));
     pose.lean.x += (dx * tip - pose.lean.x) * follow;
     pose.lean.y += (dz * tip - pose.lean.y) * follow;
     pose.limp = 0;

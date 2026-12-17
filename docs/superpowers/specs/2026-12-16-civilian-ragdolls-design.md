@@ -75,7 +75,7 @@ Noah asked for civilians tougher than the first proposal: cars kill only above a
 - **Stumble:** about 0.6 s of stagger along the push, then back to the same trip. It never pushes them through a wall or into water.
 - **Ragdoll:** starts from the exact pose and speed they had, then the hit is applied at the point struck.
 - **Down:** once the body settles they lie still for 1–3 s, longer for worse hits.
-- **Getting up:** about 1.2 s, blended from the lying pose, from front or back. If a car or wall blocks the space, they wait.
+- **Getting up:** about 2 s, blended from the lying pose, from front or back, by way of sitting up or hands and knees. If a car or wall blocks the space, they wait.
 - **Back on their way:** if they landed off the sidewalk they walk the shortest clear way to the nearest one, then plan a new trip. This is the one exception to "no jaywalking". If no sidewalk is reachable, they are treated like a dead civilian for replacement: removed and replaced out of sight.
 - **Hurt:** below half health they limp at about 60% pace.
 - **Water:** a body that lands in the canal floats briefly, sinks, and counts as dead. **(proposed)**

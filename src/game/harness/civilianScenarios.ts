@@ -18,6 +18,7 @@ import type { AgentHarness } from './agentHarness';
 /** Civilian physics scenarios (#335): ragdolls, injuries, recovery and replacements. Run with the rest in scenarios.ts. */
 
 const DT = 1 / 60;
+const UPPER_JOINTS = ['head', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'handL', 'handR'] as const;
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -241,6 +242,93 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
           }
         });
       }
+    },
+  },
+  {
+    name: 'civilians: hips never fold a leg up to the head or far behind the back',
+    run: () => {
+      for (const speed of [8, 16, 22]) for (let k = 0; k < 8; k++) {
+        const r = thrown({ x: 0, y: 0, z: 0 }, (k * Math.PI) / 4, { x: 0, y: 0, z: 0 });
+        pushRagdoll(r, { x: 0, y: 0.55, z: 0 }, { x: 0, y: 2, z: speed }, 0.5); // synthetic fixture
+        settle(r, flat(), 10, `${speed} m/s, way ${k}`, () => {
+          const f = torsoForward(r), hips = hipCentre(r), neck = at(r, 'neck');
+          const up = new THREE.Vector3(neck.x - hips.x, neck.y - hips.y, neck.z - hips.z).normalize();
+          for (const s of ['L', 'R'] as const) {
+            const hip = at(r, `hip${s}`), knee = at(r, `knee${s}`), foot = at(r, `foot${s}`);
+            const thigh = new THREE.Vector3(knee.x - hip.x, knee.y - hip.y, knee.z - hip.z).normalize();
+            const fold = 180 - THREE.MathUtils.radToDeg(thigh.angleTo(up));
+            expect(fold < 125, `${speed} m/s, way ${k}: thigh ${s} folded ${fold.toFixed(0)} degrees`);
+            expect(thigh.dot(new THREE.Vector3(f.x, f.y, f.z)) > -0.6, `${speed} m/s, way ${k}: thigh ${s} bent behind the back`);
+            const gap = Math.hypot(foot.x - neck.x, foot.y - neck.y, foot.z - neck.z);
+            expect(gap > 0.4, `${speed} m/s, way ${k}: foot ${s} is ${gap.toFixed(2)} m from the neck`);
+          }
+        });
+      }
+    },
+  },
+  {
+    name: 'civilians: a fast hit throws them clear of the ground, and they do not slide forever',
+    run: (h) => {
+      const { car, person } = ahead(h, 8);
+      car.vel = { x: 0, y: 0, z: 21 }; // synthetic fixture
+      const from = { ...person.pos };
+      let high = 0;
+      for (let i = 0; i < 480 && !(person.ragdoll?.asleep); i++) {
+        if (person.ragdoll) car.vel.z = Math.max(0, car.vel.z - 9 * DT); // the driver brakes
+        h.wait(DT);
+        if (person.ragdoll) high = Math.max(high, Math.min(...person.ragdoll.points.map((q) => q.y)) - person.pos.y);
+      }
+      const far = Math.hypot(person.pos.x - from.x, person.pos.z - from.z);
+      expect(high > 0.35, `every part of them should leave the ground, not just ${high.toFixed(2)} m`);
+      expect(far > 8 && far < 30, `they ended up ${far.toFixed(1)} m away`);
+    },
+  },
+  {
+    name: 'civilians: the drawn body never snaps round, out of a stumble or up off the ground',
+    run: (h) => {
+      const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+      const drawn = () => (mesh as unknown as { poses: Map<number, { drawn: THREE.Vector3[] }> }).poses.get(p.id)!.drawn.map((q) => q.clone());
+      let time = 0, last: THREE.Vector3[] | null = null;
+      const J = (j: Joint) => JOINTS.indexOf(j);
+      const facing = (q: THREE.Vector3[]) => Math.atan2(q[J('shoulderL')].x - q[J('shoulderR')].x, q[J('shoulderL')].z - q[J('shoulderR')].z);
+      /** Steps once; returns how fast the shoulders turn (degrees/s) and how fast a joint moves relative to the hips (m/s) */
+      const frame = () => {
+        t.pop.step(DT, [p.pos], [], [], t.world);
+        mesh.update([p], new THREE.Vector3(p.pos.x, p.pos.y + 2, p.pos.z + 5), time += DT); // synthetic fixture
+        const now = drawn(), was = last ?? now;
+        last = now;
+        const turned = facing(now) - facing(was), hip = J('hipL');
+        return { turn: Math.abs(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turned), Math.cos(turned)))) / DT,
+          head: Math.abs(now[0].y - was[0].y) / DT,
+          limb: Math.max(...UPPER_JOINTS.map((j) => now[J(j)].clone().sub(now[hip]).distanceTo(was[J(j)].clone().sub(was[hip])))) / DT };
+      };
+      for (let i = 0; i < 30; i++) frame();
+      // put down facing one way: drawn that way at once, so a hit doesn't spin them
+      const spot = { x: p.pos.x + 6, y: p.pos.y, z: p.pos.z }; // synthetic fixture
+      t.pop.place(p.id, t.nav.nearestWalkable(spot, 8)!, 5);
+      for (let i = 0; i < 20; i++) frame();
+      const off = facing(last!) - Math.atan2(Math.cos(p.yaw), -Math.sin(p.yaw));
+      expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.1, `someone put down is drawn ${THREE.MathUtils.radToDeg(off).toFixed(0)} degrees off the way they face`);
+      // a stumble ends by regaining balance, then walking on
+      const q = p;
+      until(t, () => q.pos, () => q.state === 'walking' && q.speed > 0.5, 30, 'they should walk on', frame);
+      const back = { x: -Math.sin(q.yaw) * 2.6, y: 0, z: -Math.cos(q.yaw) * 2.6 };
+      t.pop.hit(q.id, hitOn(q, { damage: 0, knockdown: false, dv: back }));
+      let turn = 0, limb = 0;
+      for (let i = 0; i < 90; i++) {
+        const f = frame();
+        if (i < 12) continue; // the jolt itself is sudden
+        turn = Math.max(turn, f.turn);
+        limb = Math.max(limb, f.limb);
+      }
+      expect(turn < 260 && limb < 2.6, `after a stumble they turn ${turn.toFixed(0)} degrees/s and move a limb at ${limb.toFixed(1)} m/s`);
+      // getting up takes effort
+      t.pop.hit(q.id, hitOn(q));
+      until(t, () => q.pos, () => q.state === 'gettingUp', 20, 'they should get up', frame);
+      let head = 0;
+      for (let i = 0; i < 200 && q.state === 'gettingUp'; i++) head = Math.max(head, frame().head);
+      expect(head < 1.7, `the head comes up at ${head.toFixed(1)} m/s`);
+      mesh.dispose();
     },
   },
   {

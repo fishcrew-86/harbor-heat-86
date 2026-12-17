@@ -18,6 +18,9 @@ const STILL = 0.3; // m/s: slower than this nothing happens
 const THROW = 1.1; // how much faster than the car the struck legs leave
 const BRUSH_PUSH = 1.5; // m/s sideways when a car slides past
 
+/** How fast the struck legs leave the ground (m/s): a slow hit topples someone, a fast one scoops them up */
+const lift = (closing: number) => Math.min(10, closing * 0.12 + Math.max(0, closing - 12));
+
 /** The touched side's direction (car to person) and how fast the car closes on the person along it */
 export function vehicleContact(car: CarBody, p: Pedestrian, dt: number): { normal: Vec3; closing: number; point: Vec3 } | null {
   const s = Math.sin(car.yaw), k = Math.cos(car.yaw);
@@ -76,7 +79,7 @@ export function strikeCivilians(pop: PedestrianPopulation, cars: readonly Striki
       }
       const push = knockdown ? closing * THROW : Math.max(BRUSH_PUSH, closing * 1.2);
       const result = pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: knockdown ? closing : undefined,
-        dv: { x: normal.x * push, y: knockdown ? Math.min(2.5, closing * 0.12) : 0, z: normal.z * push } });
+        dv: { x: normal.x * push, y: knockdown ? lift(closing) : 0, z: normal.z * push } });
       if (result !== 'down' && result !== 'killed') continue;
       // what the person gained, the car lost
       const lost = Math.min(closing, (TUNING.massKg * push) / car.mass);

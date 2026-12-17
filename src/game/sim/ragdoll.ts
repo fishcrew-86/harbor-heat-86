@@ -66,10 +66,13 @@ const STANDING: readonly (readonly [number, number, number])[] = [
 const GRAVITY = 9.81;
 const SUBSTEPS = 4;
 const PASSES = 8;
-const FRICTION = 0.55;
+const FRICTION = 1;
+const CAR_FRICTION = 0.15; // smooth bodywork: someone struck is scooped up rather than dragged down
 const RESTITUTION = 0.1;
 const MAX_SPEED = 30;
 const CAR_CLEARANCE = 0.35; // under this a car rolls over someone lying down
+const THIGH_GAP = 1.5; // least distance from neck to knee, in thigh lengths: about 110 degrees of fold
+const FOOT_GAP = 1.6; // and from neck to foot
 const CAR_PASSES = PASSES - 3;
 const EASE_OUT = 1; // m/s: how fast a car squeezes out a joint caught inside it, on top of its own speed
 const CALM_SPEED = 0.15;
@@ -130,7 +133,7 @@ function forwardOf(p: Vec3[]): Vec3 {
 }
 
 /** What a joint is touching in the current substep */
-interface Contact { joint: number; nx: number; ny: number; nz: number; vx: number; vz: number }
+interface Contact { joint: number; nx: number; ny: number; nz: number; vx: number; vz: number; grip: number }
 
 /** Move two joints apart or together along the line between them until they are `want` apart */
 function hold(p: Vec3[], a: number, b: number, want: number): void {
@@ -157,8 +160,24 @@ function hinge(p: Vec3[], a: number, mid: number, b: number, f: Vec3, sign: numb
   move(b, -INV[b] / 2);
 }
 
+/** Keep a thigh from swinging more than `most` metres out behind its hip, seen along the chest's facing */
+function holdForward(p: Vec3[], hip: number, knee: number, f: Vec3, most: number): void {
+  const back = -((p[knee].x - p[hip].x) * f.x + (p[knee].y - p[hip].y) * f.y + (p[knee].z - p[hip].z) * f.z) - most;
+  if (back <= 0) return;
+  const k = back / (INV[knee] + INV[hip]);
+  p[knee].x += f.x * k * INV[knee]; p[knee].y += f.y * k * INV[knee]; p[knee].z += f.z * k * INV[knee];
+  p[hip].x -= f.x * k * INV[hip]; p[hip].y -= f.y * k * INV[hip]; p[hip].z -= f.z * k * INV[hip];
+}
+
 function limits(p: Vec3[], rest: readonly number[], neckGap: number): void {
   const f = forwardOf(p);
+  // hips: a thigh folds to a deep squat at most, and only a little way back
+  keepApart(p, J.neck, J.kneeL, rest[5] * THIGH_GAP);
+  keepApart(p, J.neck, J.kneeR, rest[7] * THIGH_GAP);
+  keepApart(p, J.neck, J.footL, rest[5] * FOOT_GAP);
+  keepApart(p, J.neck, J.footR, rest[7] * FOOT_GAP);
+  holdForward(p, J.hipL, J.kneeL, f, rest[5] * 0.4);
+  holdForward(p, J.hipR, J.kneeR, f, rest[7] * 0.4);
   hinge(p, J.hipL, J.kneeL, J.footL, f, 1);
   hinge(p, J.hipR, J.kneeR, J.footR, f, 1);
   hinge(p, J.shoulderL, J.elbowL, J.handL, f, -1);
@@ -258,7 +277,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
     });
     const touched = new Map<string, Contact>();
     const touch = (kind: string, joint: number, nx: number, ny: number, nz: number, vx = 0, vz = 0) =>
-      touched.set(kind + joint, { joint, nx, ny, nz, vx, vz });
+      touched.set(kind + joint, { joint, nx, ny, nz, vx, vz, grip: kind === 'car' ? CAR_FRICTION : FRICTION });
 
     let byCar = false, byWall = false;
     for (let pass = 0; pass < PASSES; pass++) {
@@ -319,7 +338,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
       r.vel[i].y = (p[i].y - old[i].y) / h;
       r.vel[i].z = (p[i].z - old[i].z) / h;
     }
-    for (const { joint, nx, ny, nz, vx, vz } of touched.values()) {
+    for (const { joint, nx, ny, nz, vx, vz, grip } of touched.values()) {
       const v = r.vel[joint], b = before[joint];
       const hit = Math.max(0, -((b.x - vx) * nx + b.y * ny + (b.z - vz) * nz));
       r.impact = Math.max(r.impact, hit);
@@ -332,7 +351,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
       const tx = v.x - vx - nx * left, ty = v.y - ny * left, tz = v.z - vz - nz * left;
       const slide = Math.hypot(tx, ty, tz);
       if (slide < 1e-6) continue;
-      const k = Math.min(1, (FRICTION * hit) / slide);
+      const k = Math.min(1, (grip * hit) / slide);
       v.x -= tx * k; v.y -= ty * k; v.z -= tz * k;
     }
     // Squeezed between a car and a wall there is no room for the body, and all that pushing would shoot it upwards
