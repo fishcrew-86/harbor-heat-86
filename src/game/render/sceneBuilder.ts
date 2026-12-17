@@ -15,6 +15,7 @@ import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import * as THREE from 'three';
+import { keepCockpitsDry } from './boatMesh';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { buildAsciiBillboards } from './asciiBillboard';
@@ -978,6 +979,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     new THREE.MeshStandardMaterial({ color: 0x0b2a4a, roughness: 0.18, metalness: 0.6, emissive: 0x0a3a66, emissiveIntensity: 0.55 })
   );
   canalWater.position.set(0, city.waterY - 0.3, city.terrain ? 0 : (city.canalMinZ + city.canalMaxZ) * 0.5);
+  keepCockpitsDry(canalWater.material);
   root.add(canalWater);
 
   // Canal Landing Apron stripe on South Outskirts Shore opposite Secret Canal Stunt Crossing (x=62, z=104..116)
