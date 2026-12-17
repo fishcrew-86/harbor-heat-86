@@ -23,7 +23,7 @@ import { SIDEWALK_W, streetLayout, pedestrianCrossings } from '../data/streetLay
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
-import { createEmptyPlayerInput } from '../sim/botAI';
+import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { civilianScenarios } from './civilianScenarios';
 import { gunScenarios } from './gunScenarios';
@@ -45,7 +45,7 @@ import { validateCitySpatialInvariants } from '../sim/spatialValidator';
 import { ITEM_TEMPLATES, PRINTER_CATALOG } from '../data/itemConfig';
 import { gpsCurbPoint, gpsPlaces, gpsRoute, gpsZoomCenter, pickGpsPin } from '../render/gpsMinimap';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import { findNearestRoadNode } from '../sim/pathfinding';
+import { findNearestRoadNode, findRoadPath } from '../sim/pathfinding';
 import * as THREE from 'three';
 import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
@@ -3720,6 +3720,50 @@ const scenarios: Scenario[] = [
       h.hold({}, 0.1);
       expect(bots.every(a => a.botState === 'patrol'), 'resume patrol after pursuit');
       expect(patrols.every(v => sim.traffic!.patrolBody(v)), 'rejoin lane traffic after pursuit');
+    },
+  },
+  {
+    name: 'police driving (#371): a route never turns back for the junction the car just left',
+    run: (h) => {
+      const city = h.sim.city, nodes = new Map(city.roadGraph.map(n => [n.id, n]));
+      let checked = 0;
+      for (const a of city.roadGraph) for (const id of a.neighbors) {
+        const b = nodes.get(id)!;
+        for (const goal of city.roadGraph) {
+          if (findRoadPath(city, { ...a, y: 0 }, { ...goal, y: 0 })[1] !== b) continue;
+          for (const t of [0.2, 0.45, 0.55, 0.8]) {
+            const car = { x: a.x + (b.x-a.x)*t, y: 0, z: a.z + (b.z-a.z)*t };
+            const next = roadRoute(city, car, { ...goal, y: 0 })[1];
+            expect(Math.hypot(next.x-b.x, next.z-b.z) < 0.01, `from ${a.id} past ${t} of the way to ${id}, heading for ${goal.id}`);
+            checked++;
+          }
+        }
+      }
+      expect(checked > 1000, 'covers the whole road network');
+    },
+  },
+  {
+    name: 'police driving (#371): cruisers several blocks away reach a chased player at a junction and mid-block',
+    run: () => {
+      // The last one is round the corner of a building that used to trap them.
+      for (const [x, z] of [[0, -60], [-330, -40], [0, -230], [84, -182]]) {
+        const h = new AgentHarness({ seed: 7 });
+        const sim = h.sim, player = sim.getLocalAgent();
+        if (sim.getLocalVehicle()) h.press('enter_exit');
+        const police = sim.agents.filter(a => a.isPolice);
+        const gap = (a: { pos: { x: number; z: number } }) => Math.hypot(a.pos.x-x, a.pos.z-z);
+        expect(police.every(a => gap(a) > 100), 'start several blocks away');
+        const arrived = new Set<string>();
+        for (let i = 0; i < 400 && arrived.size < police.length; i++) {
+          h.cheatTeleport(x, z);
+          player.health = 100;
+          sim.career.heat = 2;
+          sim.career.bustedTimer = 0;
+          h.hold({}, 0.1);
+          for (const a of police) if (gap(a) < 12) arrived.add(a.id);
+        }
+        expect(arrived.size === police.length, `${arrived.size} of ${police.length} reached ${x},${z}: ${police.map(a => Math.round(gap(a)))} m away`);
+      }
     },
   },
   {

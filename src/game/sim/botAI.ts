@@ -4,6 +4,7 @@ import type {
   AgentState,
   CityConfig,
   PlayerInput,
+  RoadGraphNode,
   VehicleState,
   Vec3,
 } from '../data/types';
@@ -18,6 +19,9 @@ export interface BotDriveCommand {
   shiftDown: boolean;
   recover: boolean;
 }
+
+type Point = Pick<Vec3, 'x' | 'z'>;
+const LOOK_AHEAD = 14; // m
 
 const IDLE_CMD: BotDriveCommand = {
   throttle: 0,
@@ -51,6 +55,53 @@ export function steerToward(vehicle: VehicleState, target: Pick<Vec3, 'x' | 'z'>
   };
 }
 
+/** The nearest point on any street to `pos`, with the ends of that street (nearer one first) */
+function nearestStreet(city: CityConfig, pos: Point) {
+  const nodes = new Map(city.roadGraph.map((n) => [n.id, n]));
+  let best: { point: Point; near: RoadGraphNode; far: RoadGraphNode } | undefined, bestD = Infinity;
+  for (const a of city.roadGraph) for (const id of a.neighbors) {
+    const b = nodes.get(id);
+    if (!b) continue;
+    const t = along(a, b, pos);
+    if (t > 0.5) continue; // found again from the other end
+    const point = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    const d = Math.hypot(point.x - pos.x, point.z - pos.z);
+    if (d < bestD) [bestD, best] = [d, { point, near: a, far: b }];
+  }
+  return best;
+}
+
+/** How far along a-b the nearest point to `pos` is, 0..1 */
+function along(a: Point, b: Point, pos: Point): number {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  return clamp(((pos.x - a.x) * dx + (pos.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+}
+
+/** The way there by road: from the car's place on its own street to the point on a street nearest the goal */
+export function roadRoute(city: CityConfig, from: Vec3, to: Vec3, avoidBridgeIds: string[] = []): Point[] {
+  const start = nearestStreet(city, from), end = nearestStreet(city, to);
+  if (!start || !end) return [to];
+  if (start.near === end.near && start.far === end.far || start.near === end.far && start.far === end.near) return [start.point, end.point];
+  const nodes = findRoadPath(city, { ...start.near, y: 0 }, { ...end.near, y: 0 }, avoidBridgeIds);
+  // No going back to the junction behind the car (#371), or past the goal to the junction after it
+  if (nodes[1] === start.far) nodes.shift();
+  if (nodes.length > 1 && nodes[nodes.length - 2] === end.far) nodes.pop();
+  return [start.point, ...nodes, end.point];
+}
+
+/** The point `LOOK_AHEAD` metres along the route. Getting back onto the route comes out of that distance. */
+function aimAlong(route: Point[], pos: Point): Point {
+  let from = route[0], left = LOOK_AHEAD - Math.hypot(from.x - pos.x, from.z - pos.z);
+  for (const to of route) {
+    const d = Math.hypot(to.x - from.x, to.z - from.z);
+    if (left <= 0) break;
+    if (d > left) return { x: from.x + ((to.x - from.x) * left) / d, z: from.z + ((to.z - from.z) * left) / d };
+    left -= d;
+    from = to;
+  }
+  return from;
+}
+
 function followRoadGraphToward(
   city: CityConfig,
   vehicle: VehicleState,
@@ -62,9 +113,8 @@ function followRoadGraphToward(
   if (distXZ(vehicle.pos, goalPos) < 24) {
     return steerToward(vehicle, goalPos, desiredSpeed, aggressive);
   }
-  const path = findRoadPath(city, vehicle.pos, goalPos, avoidBridgeIds);
-  const nextNode = path.find((n) => Math.hypot(n.x - vehicle.pos.x, n.z - vehicle.pos.z) > 14) ?? path[path.length - 1];
-  return steerToward(vehicle, nextNode, desiredSpeed, aggressive);
+  const route = roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
+  return steerToward(vehicle, aimAlong(route, vehicle.pos), desiredSpeed, aggressive);
 }
 
 /**
