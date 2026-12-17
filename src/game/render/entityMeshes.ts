@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isPrinter } from '../data/itemConfig';
+import { walkPose, type Hands } from './crewPose';
 import { createGunModel, type GunModel } from './gunMeshes';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -889,6 +890,14 @@ export function addOccludedSilhouette(rig: AgentRig): void {
   }
 }
 
+/** Where the right hand holds a light item, in front of the character and to its right (m); worked out again each frame */
+const HELD_AT = new THREE.Vector3();
+const BODY_INVERSE = new THREE.Matrix4();
+const ELBOW_BACK = new THREE.Vector3(-0.5, -1, -0.5);
+
+/** Sets the whole turn, so nothing is left over from a pose that reached for something */
+const bendElbow = (arm: THREE.Group, bend: number) => (arm.userData.elbow as THREE.Group).rotation.set(bend, 0, 0);
+
 /** Puts the ski mask on or off, with the hair tucked under it */
 export function setMasked(rig: AgentRig, masked: boolean): void {
   rig.maskMesh.visible = masked;
@@ -906,7 +915,7 @@ const BULK_ARM_SPREAD = 0.26;
  * `bulkCarry`: the active hand slot holds bulk cargo (a freight pallet, a duffel): the arms reach forward and
  * out to grip its sides, the stride shortens and the torso leans back against the weight.
  */
-export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry = false, gun: 'none' | 'low' | 'aim' = 'none'): void {
+export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry = false, gun: 'none' | 'low' | 'aim' = 'none', time = 0): void {
   rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
@@ -931,6 +940,13 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
   rig.body.rotation.z = bulkCarry ? Math.sin(a.walkPhase) * 0.07 * moving : 0;
   const holding = a.slots[a.activeSlot] !== null;
+  const hands: Hands = gun !== 'none' ? `gun_${gun}` : !holding ? 'free' : bulkCarry ? 'bulk' : 'light';
+  const pose = walkPose({ phase: a.walkPhase, speed, time, hands });
+  rig.torso.rotation.y = pose.torsoYaw;
+  rig.hips.rotation.y = pose.hipsYaw;
+  rig.torso.position.y = pose.breath;
+  bendElbow(rig.leftArm, pose.elbowL);
+  bendElbow(rig.rightArm, pose.elbowR);
   // Arms hang along local -Y. rotation.x < 0 swings a hand forward; rotation.z spreads it outward, which is
   // +z for the left arm (local +X) and -z for the right arm (local -X).
   rig.rightArm.rotation.y = 0;
@@ -957,11 +973,12 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -BULK_ARM_SPREAD;
     rig.leftArm.rotation.z = BULK_ARM_SPREAD;
   } else if (holding) {
-    // carry pose: both forearms forward as if holding the item
-    rig.rightArm.rotation.x = -1.0;
-    rig.leftArm.rotation.x = -1.0;
-    rig.rightArm.rotation.z = -0.12;
-    rig.leftArm.rotation.z = 0.12;
+    // a light item rides by the right hip (stepWorldItems): that hand holds it, the other arm swings
+    rig.body.updateMatrix();
+    HELD_AT.set(-0.42, 0.97, 0.28).applyMatrix4(BODY_INVERSE.copy(rig.body.matrix).invert());
+    reachWithArm(rig.rightArm, HELD_AT, ELBOW_BACK);
+    rig.leftArm.rotation.x = swing * 0.8;
+    rig.leftArm.rotation.z = 0.06;
   } else {
     rig.rightArm.rotation.x = -swing * 0.8;
     rig.leftArm.rotation.x = swing * 0.8;
@@ -984,6 +1001,9 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
   boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
   rig.body.position.y = 0;
   rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  rig.torso.rotation.y = rig.hips.rotation.y = rig.torso.position.y = 0;
+  bendElbow(rig.leftArm, 0);
+  bendElbow(rig.rightArm, 0);
   for (const leg of [rig.leftLeg, rig.rightLeg]) {
     leg.rotation.set(-1.45, 0, 0);
     (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);

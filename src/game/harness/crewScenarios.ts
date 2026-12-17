@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
+import { walkPose, type Hands } from '../render/crewPose';
 
 /** Crew character scenarios (#341): looks, model files and poses. Run with the rest in scenarios.ts. */
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
+
+const at = (speed: number, hands: Hands = 'free', phase = Math.PI / 2, time = 0) => walkPose({ phase, speed, hands, time });
 
 interface Gltf {
   scenes: { nodes: number[] }[];
@@ -50,6 +53,28 @@ export const crewScenarios: { name: string; run: () => void }[] = [
         expect(triangles <= 5000, `${file} has ${triangles} triangles`);
         for (const { name } of gltf.materials) expect(Number.isInteger(crewColor(look, name as CrewPaint)), `${file} has an unknown paint "${name}"`);
       }
+    },
+  },
+  {
+    name: 'crew: elbows bend more in a run than a walk',
+    run: () => {
+      expect(at(7).elbowR < at(2).elbowR && at(2).elbowR < 0, 'running bends the elbow further forward');
+      expect(at(7).elbowR >= -2, 'never folds through the upper arm');
+    },
+  },
+  {
+    name: 'crew: shoulders turn against the hips, and stay square with full hands',
+    run: () => {
+      expect(at(2).torsoYaw > 0 && at(2).hipsYaw < 0, 'right shoulder leads while the right leg is back');
+      for (const h of ['light', 'bulk', 'gun_low', 'gun_aim'] as const) expect(at(7, h).torsoYaw === 0, `${h} keeps the torso square`);
+      for (const h of ['bulk', 'gun_aim'] as const) expect(at(7, h).elbowL === 0 && at(7, h).elbowR === 0, `${h} keeps straight arms`);
+    },
+  },
+  {
+    name: 'crew: breathes only when standing with free hands',
+    run: () => {
+      expect(at(0, 'free', 0, 1).breath !== at(0, 'free', 0, 2).breath, 'idle breath moves');
+      expect(at(7, 'free', 0, 1).breath === 0 && at(0, 'gun_aim', 0, 1).breath === 0, 'no breath while running or aiming');
     },
   },
 ];

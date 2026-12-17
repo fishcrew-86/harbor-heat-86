@@ -498,7 +498,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
       const held = a.slots[a.activeSlot];
       if (a.isLocal) cameraRig.carryingBulk = held !== null && bulkIds.has(held);
-      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, held !== null && bulkIds.has(held), gunFx.gunPose(a, snap, sim.elapsedSec));
+      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, held !== null && bulkIds.has(held), gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
       // an open boat has no cabin: its driver stands at the helm (#233)
