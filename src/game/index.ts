@@ -450,10 +450,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const syncSceneMeshes = () => {
     const snap = sim.getSnapshot();
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT);
-    if (traffic && sim.traffic) {
-      traffic.root.visible = snap.isHost;
-      if (snap.isHost) traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career));
-    }
+    if (traffic && sim.traffic) traffic.root.visible = snap.isHost;
 
     // Sync vehicles
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
@@ -599,6 +596,11 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const wp = sim.career.pinnedWaypoint;
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
   };
+  // Cull against the final camera for this frame, including debug camera jumps.
+  const updateTrafficMeshes = () => {
+    if (traffic?.root.visible && sim.traffic)
+      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career), cameraRig.camera);
+  };
   const renderOnce = () => {
     poses.alpha = 1;
     renderer.info.reset();
@@ -608,6 +610,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     updateCameraFocus();
     for (let i = 1; i < camSteps; i++) cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle(), sim.vehicles[0], 1 / 60);
     cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle(), sim.vehicles[0], 1 / 60);
+    updateTrafficMeshes();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
@@ -763,6 +766,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
+    updateTrafficMeshes();
     if (sim.traffic && sim.roomSync.isHost && !paused && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
       const camera = cameraRig.camera;

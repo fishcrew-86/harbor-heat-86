@@ -176,9 +176,9 @@ export class TrafficFleet {
       if (Math.abs(body.pos.y) >= 2) continue;
       const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
       const ahead = dx*fx+dz*fz, lateral = dx*fz-dz*fx;
-      const clearance = lateralRadius(body, car.yaw)+1.3;
       const rear = GAP + Math.max(0, body.vel.x*fx+body.vel.z*fz-car.speed)*3;
       if (ahead < -rear || ahead > MERGE+12) continue;
+      const clearance = lateralRadius(body, car.yaw)+1.3;
       if (Math.abs(lateral-side) < clearance) return;
       if (Math.abs(lateral) >= clearance || ahead <= 0) continue;
       if (!body.vehicle || Math.hypot(body.vel.x,body.vel.z) > 0.1 ||

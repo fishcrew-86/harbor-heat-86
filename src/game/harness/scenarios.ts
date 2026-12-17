@@ -3548,6 +3548,29 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'traffic (#346): only submit visible cars and restore all batches on a camera reversal',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 40);
+      const view = new TrafficMeshes(fleet.cars.length);
+      const camera = new THREE.PerspectiveCamera(60, 16/9, 0.1, 1000);
+      const { x, z } = fleet.cars[0].pos;
+      camera.position.set(x, 20, z);
+      const batches = view.root.children.filter(o => o instanceof THREE.InstancedMesh);
+      try {
+        camera.lookAt(x, 40, z);
+        view.update(fleet.cars, 1, 0, 12, camera);
+        expect(batches.every(b => b.count === 0 && !b.visible), 'no vehicles in the sky');
+        camera.lookAt(x, 0, z);
+        view.update(fleet.cars, 1, 0, 12, camera);
+        const count = batches.find(b => b.geometry instanceof THREE.PlaneGeometry)!.count;
+        expect(count > 0 && count < fleet.cars.length, 'submit only cars near the camera');
+        expect(batches.filter(b => b.visible && b.geometry instanceof THREE.CylinderGeometry &&
+          b.count === 4*count).length === 2, 'restore tyres and hubs with the visible cars');
+      } finally { view.dispose(); }
+    },
+  },
+  {
     name: 'traffic (#292): car instances interpolate between fixed steps and keep four wheels per driver',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));

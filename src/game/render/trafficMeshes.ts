@@ -56,6 +56,9 @@ export class TrafficMeshes {
   private transform = new THREE.Matrix4();
   private local = new THREE.Matrix4();
   private color = new THREE.Color();
+  private readonly frustum = new THREE.Frustum();
+  // Covers the entire coupe or sedan, including lights, wheels and contact shadow.
+  private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 4);
 
   constructor(count: number) {
     this.models = [model('sedan', count, this.root), model('coupe', count, this.root)];
@@ -73,15 +76,21 @@ export class TrafficMeshes {
     }
   }
 
-  update(cars: TrafficFleet['cars'], alpha: number, seconds: number, hour: number) {
+  update(cars: TrafficFleet['cars'], alpha: number, seconds: number, hour: number, camera?: THREE.Camera) {
+    if (camera) {
+      camera.updateMatrixWorld();
+      this.frustum.setFromProjectionMatrix(this.transform.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
     const dark = hour < 6 || hour >= 18;
     for (const m of this.models) m.used = 0;
     let wheels = 0, shadows = 0;
     for (const car of cars) {
       const m = this.models[car.id % 3 === 0 ? 1 : 0];
       const old = car.previous, delta = car.yaw-old.yaw;
-      const yaw = old.yaw + alpha*Math.atan2(Math.sin(delta), Math.cos(delta));
       const x = old.x + alpha*(car.pos.x-old.x), z = old.z + alpha*(car.pos.z-old.z);
+      this.bounds.center.set(x, 0.8, z);
+      if (camera && !this.frustum.intersectsSphere(this.bounds)) continue;
+      const yaw = old.yaw + alpha*Math.atan2(Math.sin(delta), Math.cos(delta));
       const world = this.transform.makeRotationY(yaw).setPosition(x, 0, z);
       const intent = car.change?.signal ?? (car.path.length-car.s < 22 ? car.path.turn : 0);
       const signal = (seconds + car.id*0.17) % 0.8 < 0.4 ? intent : 0;
@@ -110,6 +119,8 @@ export class TrafficMeshes {
     this.shade.count = shadows;
     for (const m of this.models) for (const batch of m.batches) batch.count = m.used;
     for (const o of this.root.children) if (o instanceof THREE.InstancedMesh) {
+      o.visible = o.count > 0;
+      if (!o.visible) continue;
       o.instanceMatrix.needsUpdate = true;
       if (o.instanceColor) o.instanceColor.needsUpdate = true;
     }
