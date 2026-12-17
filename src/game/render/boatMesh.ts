@@ -2,15 +2,39 @@ import * as THREE from 'three';
 import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleRig } from './entityMeshes';
-import { glowsAtNight } from './atmosphere';
+import { crewPaint, mountVehicleModel } from './vehicleModels';
+
+/** World-to-hull transform of each boat afloat, for the water shader; a free slot points far away */
+const AFLOAT = 8;
+const ashore = () => new THREE.Matrix4().makeTranslation(0, 1e4, 0);
+const hulls = { value: Array.from({ length: AFLOAT }, ashore) };
+const slots: (THREE.Object3D | null)[] = Array(AFLOAT).fill(null);
+
+/** Leaves the sea out of every boat's cockpit and side decks, which dip below the waterline at speed and in turns (#306) */
+export function keepCockpitsDry(water: THREE.Material): void {
+  water.onBeforeCompile = (shader) => {
+    shader.uniforms.uHulls = hulls;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSea;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = (modelMatrix * vec4(position, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSea;\nuniform mat4 uHulls[${AFLOAT}];`)
+      .replace('void main() {', `void main() {
+  for (int i = 0; i < ${AFLOAT}; i++) {
+    vec3 p = (uHulls[i] * vec4(vSea, 1.0)).xyz; // in the hull, whose sides flare from 0.95 m out at the chine to 1.04 at the deck
+    if (abs(p.x) < 0.94 + 0.17 * min(p.y, 0.6) && p.y > 0.0 && p.y < 1.0 && p.z > -3.08 && p.z < 1.0) discard;
+  }`);
+  };
+}
+
+/** The steering wheel turns about its column, which leans back towards the pilot */
+const COLUMN = new THREE.Vector3(0, -Math.sin(0.9), Math.cos(0.9));
 
 /**
- * A low-poly 1980s speedboat (#233): a white deep-V hull with a pointed bow and a stripe in the crew colour, a
- * cockpit behind a raked windscreen, a bench seat, an outboard motor on the transom, and a foam wake that grows with
- * speed. The rig's origin is at the waterline.
+ * A low-poly 1980s speedboat (#233), modelled in Blender (#306): a white deep-V hull with stripes in the crew colour,
+ * a cockpit behind a wraparound windscreen, and an outboard motor. The steering wheel and outboard follow the helm, and
+ * a foam wake grows with speed. The rig's origin is 0.22 m below the waterline.
  */
-const mat = (color: number, roughness = 0.6, metalness = 0.2) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
-
 export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor'>): VehicleRig {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   const L = spec.length;
@@ -18,92 +42,26 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const hullMat = mat(0xeeeae0, 0.45, 0.15);
-  hullMat.side = THREE.DoubleSide;
-  const accentMat = mat(v.accentColor, 0.45, 0.2);
-  // the side stripe glows in the crew colour at night, so the hull reads on dark water
-  const stripeMat = glowsAtNight(new THREE.MeshStandardMaterial({ color: v.accentColor, emissive: v.accentColor, roughness: 0.4, flatShading: true }), 'emissiveIntensity', 0, 1.2);
-  const trimMat = mat(0x2d323b, 0.6, 0.3);
-  const chromeMat = mat(0xdbe2ea, 0.25, 0.7);
-
-  // the hull: a deck-plan outline with a pointed bow, extruded down, its bottom pinched into a V
-  const shape = new THREE.Shape();
-  shape.moveTo(-W / 2, -L / 2);
-  shape.lineTo(W / 2, -L / 2);
-  shape.lineTo(W / 2, L * 0.12);
-  shape.quadraticCurveTo(W / 2, L * 0.38, 0, L / 2);
-  shape.quadraticCurveTo(-W / 2, L * 0.38, -W / 2, L * 0.12);
-  shape.lineTo(-W / 2, -L / 2);
-  const depth = 0.95;
-  const hullGeo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 6 });
-  // the shape lies in x/y with y as length: stand it so y becomes z (forward) and the extrusion runs downward
-  hullGeo.rotateX(Math.PI / 2);
-  const pos = hullGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    // after the turn the extrusion runs from y = 0 (deck) down to y = -depth (keel)
-    const y = pos.getY(i);
-    const t = -y / depth;
-    // the bottom narrows to a keel, and the bow's sheer rises a little
-    pos.setX(i, pos.getX(i) * (1 - 0.65 * t));
-    pos.setY(i, 0.55 + y + Math.max(0, pos.getZ(i) / (L / 2)) * 0.25 * (1 - t));
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0xeeeae0, roughness: 0.45, metalness: 0.15, flatShading: true });
+  const slot = slots.indexOf(null);
+  if (slot >= 0) {
+    slots[slot] = root;
+    root.addEventListener('removed', () => {
+      slots[slot] = null;
+      hulls.value[slot] = ashore();
+    });
   }
-  hullGeo.computeVertexNormals();
-  const hull = new THREE.Mesh(hullGeo, hullMat);
-  body.add(hull);
-  // the stripe along each side and the gunwale rub-rail
-  for (const s of [-1, 1]) {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, L * 0.62), stripeMat);
-    stripe.position.set(s * (W / 2 - 0.02), 0.28, -L * 0.12);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, L * 0.66), trimMat);
-    rail.position.set(s * (W / 2), 0.55, -L * 0.1);
-    body.add(stripe, rail);
-  }
-  // the deck: a foredeck over the bow, an open cockpit behind the windscreen
-  const foredeck = new THREE.Mesh(new THREE.BoxGeometry(W * 0.82, 0.08, L * 0.36), hullMat);
-  foredeck.position.set(0, 0.62, L * 0.18);
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(W * 0.86, 0.06, L * 0.5), mat(0x8a6a4a, 0.8));
-  floor.position.set(0, 0.32, -L * 0.2);
-  body.add(foredeck, floor);
-  const screen = new THREE.Mesh(new THREE.BoxGeometry(W * 0.78, 0.5, 0.05), mat(0x3a566e, 0.15, 0.5));
-  screen.position.set(0, 0.88, -0.05);
-  screen.rotation.x = -0.5;
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(W * 0.8, 0.05, 0.08), chromeMat);
-  frame.position.set(0, 1.1, -0.16);
-  const helm = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.45, 0.5), trimMat);
-  helm.position.set(-0.4, 0.55, -0.55);
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.03, 5, 10), trimMat);
-  wheel.position.set(-0.4, 0.86, -0.75);
-  wheel.rotation.x = -0.9;
-  // the helm seat the pilot sits on, behind the wheel
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.45), accentMat);
-  seat.position.set(-0.4, 0.55, -1.3);
-  const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 0.08), accentMat);
-  seatBack.position.set(-0.4, 0.97, -1.52);
-  body.add(seat, seatBack);
-  const bench = new THREE.Mesh(new THREE.BoxGeometry(W * 0.8, 0.3, 0.6), accentMat);
-  bench.position.set(0, 0.5, -L * 0.33);
-  body.add(screen, frame, helm, wheel, bench);
-  // the outboard on the transom
-  const motor = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.6), trimMat);
-  motor.position.set(0, 0.75, -L / 2 - 0.25);
-  const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.9, 0.2), trimMat);
-  leg.position.set(0, 0.05, -L / 2 - 0.3);
-  const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.62), accentMat);
-  cowl.position.set(0, 1.12, -L / 2 - 0.25);
-  body.add(motor, leg, cowl);
-  // a nav light on each side of the bow
-  // the bow points along +z, so port (left) is +x: red to port, green to starboard
-  for (const [s, c] of [[1, 0xff3030], [-1, 0x30ff60]] as const) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.16), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2.4 }));
-    lamp.position.set(s * W * 0.32, 0.68, L * 0.3);
-    body.add(lamp);
-  }
-  const sternLight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 2.4 }));
-  sternLight.position.set(0, 1.45, -L / 2 - 0.25);
-  const sternPole = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.35, 0.04), chromeMat);
-  sternPole.position.set(0, 1.27, -L / 2 - 0.25);
-  body.add(sternLight, sternPole);
-  body.traverse((o) => { o.castShadow = true; });
+  let animate: VehicleRig['animate'];
+  mountVehicleModel('boat', root, body, crewPaint(hullMat, v.accentColor, 1.2), [W, 0.6, L], (part) => {
+    const [helm, outboard, screw] = ['helm', 'outboard', 'screw'].map(part);
+    outboard.attach(screw); // the screw swings with the motor
+    animate = (s) => {
+      const steer = THREE.MathUtils.clamp(s.steerAngle, -1, 1);
+      helm.quaternion.setFromAxisAngle(COLUMN, steer * 1.6);
+      outboard.rotation.y = steer * 0.45;
+      screw.rotation.z = s.wheelSpin;
+    };
+  });
 
   // the wake: two foam streaks spreading from the stern corners in a V, and the prop wash between them, each
   // fading out behind the boat; sync stretches it with speed
@@ -158,6 +116,13 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     rearWheelLocal: [new THREE.Vector3(-W * 0.3, 0.05, -L / 2), new THREE.Vector3(W * 0.3, 0.05, -L / 2)],
     holdMat: null,
     wake,
+    animate: (s, t) => {
+      if (slots[slot] === root) {
+        body.updateWorldMatrix(true, false);
+        hulls.value[slot].copy(body.matrixWorld).invert();
+      }
+      animate?.(s, t);
+    },
   };
 }
 
