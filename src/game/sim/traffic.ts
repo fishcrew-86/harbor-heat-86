@@ -9,6 +9,13 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
+
+// Explicit counts retain the host-only test mode in shared rooms.
+export function trafficCount(params: URLSearchParams, peers: number): number {
+  const override = params.get('traffic');
+  if (override !== null) return ['5', '15', '25'].includes(override) ? Number(override) : 0;
+  return peers || params.get('ws') || params.get('room') ? 0 : 15;
+}
 const MERGE = 14;
 
 function lateralRadius(body: TrafficBody, yaw: number) {
@@ -44,6 +51,8 @@ function route(lane: Lane, lanes: Lane[], exit: Lane['exits'][number]) {
 }
 
 interface Driver extends TrafficBody {
+  district?: Set<number>;
+  stopped?: number;
   id: number;
   lane: number;
   path: ReturnType<typeof route>;
@@ -93,6 +102,10 @@ function pose(car: Driver) {
 /** Host-only lane simulation. Traffic never occupies an owned vehicle slot. */
 export class TrafficFleet {
   readonly cars: Driver[] = [];
+  // Patrols share queues and reservations but already have physical vehicles,
+  // meshes and sounds. Only civilians belong in the public cars array.
+  private readonly patrols = new Map<VehicleState, Driver>();
+  private drivers = this.cars;
   private readonly random = rng(290);
   private readonly paths: ReturnType<typeof route>[][];
   private readonly owners = new Map<string, Driver>();
@@ -149,15 +162,88 @@ export class TrafficFleet {
     }
   }
 
-  private choose(lane: number) {
+  // Prune dead ends until every remaining lane has a way to stay local.
+  // A nearby exit alone can force a long detour through the next district.
+  private district(home: Point) {
+    const lanes = new Set<number>();
+    this.lanes.forEach((l,i) => {
+      if (distance(l.end, home) <= 150) lanes.add(i);
+    });
+    let previous;
+    do {
+      previous = lanes.size;
+      for (const i of lanes) {
+        if (!this.paths[i].some(p => lanes.has(p.next))) lanes.delete(i);
+      }
+    } while (lanes.size < previous);
+    return lanes;
+  }
+
+  private choose(lane: number, district?: Set<number>) {
     const choices = this.paths[lane];
+    if (district) {
+      const local = choices.filter(p => district.has(p.next));
+      if (local.length) return local[Math.floor(this.random()*local.length)];
+    }
     return choices[Math.floor(this.random()*choices.length)];
+  }
+
+  releasePatrol(v: VehicleState) {
+    const car = this.patrols.get(v);
+    if (!car) return;
+    for (const [key, owner] of this.owners) if (owner === car) this.owners.delete(key);
+    this.patrols.delete(v);
+  }
+
+  patrolBody(v: VehicleState): TrafficBody | undefined {
+    return this.patrols.get(v);
+  }
+
+  // Project the authored spawn or the end of a pursuit onto a clear lane.
+  // Never recover a stalled patrol through a queue in front of the player.
+  patrol(v: VehicleState, home: Point | undefined, observer: Point, vehicles: VehicleState[],
+    people: readonly Vec3[], initial: boolean): Point | undefined {
+    const current = this.patrols.get(v);
+    const distant = distance(v.pos, observer) > 100;
+    const stuck = current && (current.stopped ?? 0) > 30 && distant;
+    if (current && !stuck && distance(current.pos, v.pos) < 1) return;
+    this.releasePatrol(v);
+    const district = home && this.district(home);
+    let best = Infinity, lane = -1, s = 0;
+    for (const [i, l] of this.lanes.entries()) {
+      if (district?.size && !district.has(i) && (initial || distant)) continue;
+      const length = this.paths[i][0].length;
+      const dx = (l.end.x-l.start.x)/length, dz = (l.end.z-l.start.z)/length;
+      const along = Math.max(8, Math.min(length-14, (v.pos.x-l.start.x)*dx+(v.pos.z-l.start.z)*dz));
+      const p = mix(l.start, l.end, along/length);
+      const gap = distance(p, v.pos);
+      const cost = gap + 4*(1-dx*Math.sin(v.yaw)-dz*Math.cos(v.yaw));
+      if (cost >= best || (stuck && gap < 12) || (distant && !initial && distance(p, observer) < 90)) continue;
+      if (vehicles.some(o => o !== v && !o.impounded && distance(p,o.pos) < 9) ||
+          this.cars.some(o => distance(p,o.pos) < 10) ||
+          [...this.patrols.values()].some(o => distance(p,o.pos) < 10) ||
+          people.some(o => distance(p,o) < 4)) continue;
+      best = cost;
+      lane = i;
+      s = along;
+    }
+    if (lane < 0) return v.pos;
+    const l = this.lanes[lane], length = this.paths[lane][0].length;
+    const pos = { ...mix(l.start, l.end, s/length), y: 0 };
+    if (!initial && !distant && distance(v.pos,pos) > 1)
+      return mix(l.start,l.end,(s+6)/length);
+    const path = this.choose(lane, district);
+    const car: Driver = { id: -1, lane, path, district, s, speed: Math.max(0, Math.min(v.speed, 12)),
+      yaw: 0, ticket: 0, trips: 0, previous: { ...pos, yaw: v.yaw }, braking: false,
+      travel: 0, obstructed: 0, pos, vel: { ...v.vel }, radius: VEHICLE_ARCHETYPES[v.archetype].length/2 };
+    pose(car);
+    this.patrols.set(v, car);
   }
 
   private exitClear(next: number, obstacles: readonly TrafficBody[]) {
     const mouth = this.lanes[next].start;
     if (obstacles.some(b => Math.abs(b.pos.y) < 2 && distance(b.pos, mouth) < b.radius + 2.5)) return false;
-    return !this.cars.some(c => c.lane === next && c.s < GAP + 3) &&
+    return !this.drivers.some(c => c.lane === next && c.s < GAP + 3) &&
       !this.lanes[next].stops.some(s => s.distance < GAP + 3 && this.busy.has(s.crossing));
   }
 
@@ -165,6 +251,7 @@ export class TrafficFleet {
     const lane = this.lanes[car.lane], next = lane.adjacent;
     if (next === undefined || car.change || car.s < 10 || car.s + MERGE + 14 > car.path.length) return;
     const target = this.lanes[next];
+    if (car.district?.has(car.lane) && !car.district.has(next)) return;
     if (target.heading !== lane.heading || target.roadId !== lane.roadId) return;
     const near = (s: Lane['stops'][number]) => s.distance >= car.s-10 && s.distance <= car.s+MERGE+4;
     if (lane.stops.some(near) || target.stops.some(near)) return;
@@ -176,9 +263,9 @@ export class TrafficFleet {
       if (Math.abs(body.pos.y) >= 2) continue;
       const dx = body.pos.x-car.pos.x, dz = body.pos.z-car.pos.z;
       const ahead = dx*fx+dz*fz, lateral = dx*fz-dz*fx;
-      const clearance = lateralRadius(body, car.yaw)+1.3;
       const rear = GAP + Math.max(0, body.vel.x*fx+body.vel.z*fz-car.speed)*3;
       if (ahead < -rear || ahead > MERGE+12) continue;
+      const clearance = lateralRadius(body, car.yaw)+1.3;
       if (Math.abs(lateral-side) < clearance) return;
       if (Math.abs(lateral) >= clearance || ahead <= 0) continue;
       if (!body.vehicle || Math.hypot(body.vel.x,body.vel.z) > 0.1 ||
@@ -186,7 +273,7 @@ export class TrafficFleet {
       parked = true;
     }
     if (!parked) return;
-    for (const other of this.cars) {
+    for (const other of this.drivers) {
       if (other === car) continue;
       const gap = other.s-car.s;
       if (other.lane === car.lane && gap > 0 && gap < MERGE+GAP) return;
@@ -197,6 +284,11 @@ export class TrafficFleet {
   }
 
   step(dt: number, people: readonly Vec3[], obstacles: readonly TrafficBody[] = []) {
+    this.drivers = this.patrols.size ? [...this.cars, ...this.patrols.values()] : this.cars;
+    if (this.patrols.size) {
+      const positions = new Set([...this.patrols.keys()].map(v => v.pos));
+      obstacles = obstacles.filter(b => !positions.has(b.pos));
+    }
     this.busy.clear();
     this.crossings.forEach(({ strip: r }, i) => {
       if (people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0-0.4 && p.x <= r.x1+0.4 &&
@@ -207,7 +299,7 @@ export class TrafficFleet {
       if (this.lanes[car.lane].junction !== key && car.s > car.radius) this.owners.delete(key);
     }
     const waiting: Driver[] = [];
-    for (const car of this.cars) {
+    for (const car of this.drivers) {
       const remaining = car.path.length - car.s;
       if (remaining > 12 || remaining < 0) continue;
       if (!car.ticket) car.ticket = ++this.sequence;
@@ -218,7 +310,8 @@ export class TrafficFleet {
       const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
       car.blockedSeconds = blocked && !crossing && atLine ? (car.blockedSeconds ?? 0) + dt : 0;
       if (car.blockedSeconds >= 3) {
-        const alternate = this.paths[car.lane].find(path => this.exitClear(path.next, obstacles));
+        const alternate = this.paths[car.lane].find(path =>
+          (!car.district?.has(car.lane) || car.district.has(path.next)) && this.exitClear(path.next, obstacles));
         if (alternate) {
           car.path = alternate;
           car.blockedSeconds = 0;
@@ -227,13 +320,13 @@ export class TrafficFleet {
       }
       if (blocked && junctionLine(lane, car.path.length) - car.s >= car.speed*car.speed/(2*BRAKE) &&
           this.owners.get(lane.junction) === car) this.owners.delete(lane.junction);
-      if (!blocked && !this.cars.some(c => c.lane === car.lane && c.s > car.s)) waiting.push(car);
+      if (!blocked && !this.drivers.some(c => c.lane === car.lane && c.s > car.s)) waiting.push(car);
     }
     for (const car of waiting.sort((a, b) => a.ticket-b.ticket)) {
       const key = this.lanes[car.lane].junction;
       if (!this.owners.has(key)) this.owners.set(key, car);
     }
-    for (const car of this.cars) {
+    for (const car of this.drivers) {
       if (obstacles.length) this.tryPass(car, obstacles);
       const lane = this.lanes[car.lane], path = car.path;
       const remaining = path.length - car.s;
@@ -256,7 +349,7 @@ export class TrafficFleet {
             !onStrip(this.crossings[stop.crossing - 1], people)) continue;
         gap = Math.min(gap, ahead);
       }
-      for (const other of this.cars) {
+      for (const other of this.drivers) {
         if (other.s > car.s && (other.lane === car.lane || other.change?.lane === car.lane ||
             other.lane === car.change?.lane)) gap = Math.min(gap, other.s-car.s-GAP);
         if (other.lane === path.next) gap = Math.min(gap, path.total-car.s+other.s-GAP);
@@ -286,17 +379,28 @@ export class TrafficFleet {
       car.travel += car.speed * dt;
       if (car.change && car.s >= car.change.start + MERGE) {
         car.lane = car.change.lane;
-        car.path = this.choose(car.lane);
+        car.path = this.choose(car.lane, car.district);
         car.change = undefined;
       }
       if (car.s >= path.total) {
         car.s -= path.total;
         car.lane = path.next;
-        car.path = this.choose(car.lane);
+        car.path = this.choose(car.lane, car.district);
         car.ticket = 0;
         car.trips++;
       }
       pose(car);
+    }
+    for (const [v, car] of this.patrols) {
+      car.stopped = car.speed < 0.1 ? (car.stopped ?? 0)+dt : 0;
+      Object.assign(v.pos, car.pos);
+      Object.assign(v.vel, car.vel);
+      v.yaw = car.yaw;
+      v.speed = car.speed;
+      v.wheelSpin += car.speed*dt/0.38;
+      v.pitch = v.roll = v.steerAngle = 0;
+      v.grounded = true;
+      v.drifting = false;
     }
   }
 }
