@@ -3677,6 +3677,22 @@ const scenarios: Scenario[] = [
       expect(a.s <= 37 && b.s > 40, 'blocked exit must yield the shared junction');
       for (let i = 0; i < 900; i++) fleet.step(1/60, []);
       expect(a.trips > 0 && b.trips > 0, 'both cars should continue after the blockage clears');
+
+      // Move the crossing to the junction line. A walker yielding 20 cm
+      // outside the paint must not keep both approaches blocked indefinitely.
+      const line = { ...strip, x0: 37, x1: 39 };
+      const centre = (line.x0 + line.x1) / 2;
+      const crossing = { roadId: 'test', strip: line, from: { x: centre, z: line.z0 }, to: { x: centre, z: line.z1 } };
+      const queue = new TrafficFleet(lanes.map(l => ({
+        ...l, stops: l.stops.map(stop => ({ ...stop, distance: 34 })),
+      })), [crossing], 4);
+      const waiting = queue.cars.filter(c => c.lane < 2);
+      const kerb = { x: centre, z: line.z0 - 0.2, y: 0 };
+      const walking = { ...kerb, z: line.z0 + 0.1 };
+      for (let i = 0; i < 660; i++) queue.step(1/60, [kerb, walking]);
+      expect(waiting.every(c => c.s === 34 && c.reserved === crossing), 'keep waiting for the walker on the paint');
+      for (let i = 0; i < 120; i++) queue.step(1/60, [kerb]);
+      expect(waiting.filter(c => c.s > 34).length === 1, 'release one approach while the next walker yields');
     },
   },
   {

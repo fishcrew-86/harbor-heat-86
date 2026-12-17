@@ -9,6 +9,8 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
+const REQUEST_AFTER = 6;
+const REQUEST_SECONDS = 10;
 
 // Explicit counts retain the host-only test mode in shared rooms.
 export function trafficCount(params: URLSearchParams, peers: number): number {
@@ -111,6 +113,7 @@ export class TrafficFleet {
   private readonly paths: ReturnType<typeof route>[][];
   private readonly owners = new Map<string, Driver>();
   private readonly busy = new Set<number>();
+  private readonly requested = new Set<Crosswalk>();
   private sequence = 0;
 
   constructor(private lanes: Lane[], private crossings: Crosswalk[], count = 5) {
@@ -290,10 +293,21 @@ export class TrafficFleet {
       const positions = new Set([...this.patrols.keys()].map(v => v.pos));
       obstacles = obstacles.filter(b => !positions.has(b.pos));
     }
+    // A walker yielding on the kerb can be inside the approach buffer. Only
+    // trim the ends after walkers have seen a request on the preceding tick.
+    // Keep the side margins and the whole painted crossing protected.
+    this.requested.clear();
+    for (const car of this.drivers) {
+      if (car.reserved && (car.lineWait ?? 0) >= REQUEST_AFTER) this.requested.add(car.reserved);
+    }
     this.busy.clear();
-    this.crossings.forEach(({ strip: r }, i) => {
-      if (people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0-0.4 && p.x <= r.x1+0.4 &&
-          p.z >= r.z0-0.4 && p.z <= r.z1+0.4)) this.busy.add(i + 1);
+    this.crossings.forEach((crossing, i) => {
+      const { strip: r } = crossing;
+      const held = this.requested.has(crossing);
+      const alongX = r.x1-r.x0 > r.z1-r.z0;
+      const mx = held && alongX ? 0 : 0.4, mz = held && !alongX ? 0 : 0.4;
+      if (people.some(p => Math.abs(p.y) < 2 && p.x >= r.x0-mx && p.x <= r.x1+mx &&
+          p.z >= r.z0-mz && p.z <= r.z1+mz)) this.busy.add(i + 1);
     });
     // Retain the junction until the rear bumper clears the outgoing lane mouth.
     for (const [key, car] of this.owners) {
@@ -340,7 +354,7 @@ export class TrafficFleet {
       // Give a long-waiting driver a gap between groups of walkers. A request
       // only affects new arrivals at the kerb. Occupied crossings still block.
       const wait = car.lineWait ?? 0;
-      if (!owns && wait >= 6 && wait < 18) {
+      if (!owns && wait >= REQUEST_AFTER && wait < REQUEST_AFTER + REQUEST_SECONDS) {
         const entry = lane.stops.find(s => Math.abs(s.distance-car.s) < 0.01 && this.busy.has(s.crossing));
         const stop = entry ?? exit;
         if (stop) car.reserved = this.crossings[stop.crossing - 1];
@@ -377,7 +391,9 @@ export class TrafficFleet {
       car.obstructed = vehicleBlock && gap < 0.1 && car.speed < 0.1 ? car.obstructed+dt : 0;
       // Leave enough distance after this step to brake from the new speed.
       const decel = BRAKE * dt;
-      const target = Math.min(remaining < 12 ? 6 : 12,
+      // Straight movements can clear the shared junction faster than turns.
+      const junctionSpeed = path.turn ? 6 : 8;
+      const target = Math.min(remaining < 12 ? junctionSpeed : 12,
         Math.sqrt(decel*decel + 2*BRAKE*Math.max(0, gap)) - decel);
       car.previous.x = car.pos.x;
       car.previous.z = car.pos.z;
