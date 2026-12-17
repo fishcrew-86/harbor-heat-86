@@ -28,7 +28,7 @@ const IDLE_CMD: BotDriveCommand = {
   recover: false,
 };
 
-function steerToward(vehicle: VehicleState, target: Vec3, desiredSpeed: number, aggressive = false): BotDriveCommand {
+export function steerToward(vehicle: VehicleState, target: Pick<Vec3, 'x' | 'z'>, desiredSpeed: number, aggressive = false): BotDriveCommand {
   const dx = target.x - vehicle.pos.x;
   const dz = target.z - vehicle.pos.z;
   const dist = Math.hypot(dx, dz);
@@ -64,7 +64,7 @@ function followRoadGraphToward(
   }
   const path = findRoadPath(city, vehicle.pos, goalPos, avoidBridgeIds);
   const nextNode = path.find((n) => Math.hypot(n.x - vehicle.pos.x, n.z - vehicle.pos.z) > 14) ?? path[path.length - 1];
-  return steerToward(vehicle, { x: nextNode.x, y: 0, z: nextNode.z }, desiredSpeed, aggressive);
+  return steerToward(vehicle, nextNode, desiredSpeed, aggressive);
 }
 
 /**
@@ -79,7 +79,8 @@ export function computeBotVehicleInput(
   heat: number,
   blockedBridgeIds: string[],
   elapsedSec: number,
-  activeRaid?: ActiveRaidState | null
+  activeRaid?: ActiveRaidState | null,
+  lanePatrol = false
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -107,6 +108,7 @@ export function computeBotVehicleInput(
     }
     bot.botState = 'patrol';
     vehicle.sirenActive = false;
+    if (lanePatrol) return IDLE_CMD;
     const cityNodes = city.roadGraph.filter((n) => n.zone === 'city');
     const idx = (Math.floor(elapsedSec / 11) + bot.id.charCodeAt(bot.id.length - 1)) % cityNodes.length;
     const wp = cityNodes[idx];
@@ -121,6 +123,7 @@ export function computeBotVehicleInput(
 
   // 4. Default road-graph city traffic patrol
   bot.botState = 'patrol';
+  if (lanePatrol) return IDLE_CMD;
   const cityNodes = city.roadGraph.filter((n) => n.zone === 'city');
   const idx = (Math.floor(elapsedSec / 12) + bot.id.charCodeAt(bot.id.length - 1)) % cityNodes.length;
   const wp = cityNodes[idx];
