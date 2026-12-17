@@ -53,6 +53,7 @@ const J = Object.fromEntries(JOINTS.map((j, i) => [j, i])) as Record<Joint, numb
 const PAIRS = LINKS.map(([a, b]) => [J[a], J[b]] as const);
 //             head neck chest shoulders elbows hands hips    knees     feet (kg, 75 in total)
 const MASS = [5, 2, 22, 4, 4, 2, 2, 1, 1, 10, 10, 4.5, 4.5, 1.5, 1.5];
+const TOTAL_MASS = MASS.reduce((a, b) => a + b, 0);
 const INV = MASS.map((m) => 1 / m);
 const RADIUS = [0.13, 0.12, 0.12, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07];
 /** Standing pose at scale 1: across (the person's left is +x), up, forward. Matches the drawn body. */
@@ -259,6 +260,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
     const touch = (kind: string, joint: number, nx: number, ny: number, nz: number, vx = 0, vz = 0) =>
       touched.set(kind + joint, { joint, nx, ny, nz, vx, vz });
 
+    let byCar = false, byWall = false;
     for (let pass = 0; pass < PASSES; pass++) {
       for (let i = 0; i < PAIRS.length; i++) hold(p, PAIRS[i][0], PAIRS[i][1], r.rest[i]);
       limits(p, r.rest, neckGap);
@@ -282,6 +284,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
             touch('car', i, 0, 1, 0, c.vel.x, c.vel.z);
             continue;
           }
+          byCar = true;
           const a = out.axis === 'x' ? out.to : across, l = out.axis === 'z' ? out.to : along;
           const ex = cx + a * k + l * sn, ez = cz - a * sn + l * k;
           // Caught between a car and a wall: the wall wins and the car's nose (which the game lets into walls) gives way
@@ -304,11 +307,13 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
           const out = boxExit(q.x, q.y, q.z, o.x, o.y, o.z, b.minX - rad, b.maxX + rad, b.maxY + rad, b.minZ - rad, b.maxZ + rad);
           q[out.axis] = out.to;
           if (out.axis === 'y') r.propped = true;
+          else byWall = true;
           touch(`box${out.axis}`, i, out.axis === 'x' ? out.dir : 0, out.axis === 'y' ? 1 : 0, out.axis === 'z' ? out.dir : 0);
         }
       }
     }
 
+    const pinned = byCar && byWall;
     for (let i = 0; i < p.length; i++) {
       r.vel[i].x = (p[i].x - old[i].x) / h;
       r.vel[i].y = (p[i].y - old[i].y) / h;
@@ -329,6 +334,17 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
       if (slide < 1e-6) continue;
       const k = Math.min(1, (FRICTION * hit) / slide);
       v.x -= tx * k; v.y -= ty * k; v.z -= tz * k;
+    }
+    // Squeezed between a car and a wall there is no room for the body, and all that pushing would shoot it upwards
+    if (pinned) {
+      const rise = (vs: readonly Vec3[]) => vs.reduce((sum, v, i) => sum + v.y * MASS[i], 0) / TOTAL_MASS;
+      const extra = rise(r.vel) - Math.max(0, rise(before));
+      const most = Math.max(2, ...before.map((v) => Math.hypot(v.x, v.y, v.z)));
+      for (const v of r.vel) {
+        if (extra > 0) v.y -= extra;
+        const speed = Math.hypot(v.x, v.y, v.z);
+        if (speed > most) { const k = most / speed; v.x *= k; v.y *= k; v.z *= k; }
+      }
     }
     // Loose limbs lose a little energy all the time, and much more once the body lies nearly still
     const quick = r.vel.reduce((m, v) => Math.max(m, Math.hypot(v.x, v.y, v.z)), 0);

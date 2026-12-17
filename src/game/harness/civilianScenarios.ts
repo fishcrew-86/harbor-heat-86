@@ -456,6 +456,31 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
+    name: 'civilians: a car pinning someone to a wall never launches them',
+    run: () => {
+      const wall = { id: 'wall', minX: -20, maxX: 20, minY: 0, maxY: 6, minZ: 0, maxZ: 0.6 };
+      for (const speed of [6, 12, 20]) for (let k = 0; k < 30; k++) {
+        const z = -0.4 - k * 0.04, label = `${speed} m/s, ${(-z).toFixed(2)} m from the wall`;
+        const r = thrown({ x: ((k % 7) - 3) * 0.2, y: 0, z }, k * 0.9, { x: 0, y: 0, z: 0 });
+        pushRagdoll(r, { x: hipCentre(r).x, y: 0.55, z }, { x: 0, y: Math.min(2.5, speed * 0.12), z: speed * 1.1 }, 0.5);
+        const car: CarBody = { pos: { x: 0, y: 0, z: z - 2.3 }, vel: { x: 0, y: 0, z: speed }, yaw: 0, width: 1.88, length: 4.35, height: 1.44, mass: 1700 };
+        const world = flat({ boxes: [wall], cars: [car] });
+        for (let t = 0; t < 240; t++) {
+          car.pos.z += car.vel.z * DT;
+          // the game stops a car only once its nose is this far into the wall
+          if (car.pos.z > -1.6) { car.pos.z = -1.6; car.vel.z = 0; } // synthetic fixture
+          stepRagdoll(r, world, DT);
+          const hips = hipCentre(r).y;
+          expect(hips < 2.4, `${label}: hips ${hips.toFixed(1)} m up`);
+          LINKS.forEach(([a, b], i) => {
+            const m = at(r, a), n = at(r, b), part = Math.hypot(m.x - n.x, m.y - n.y, m.z - n.z) / r.rest[i];
+            expect(part < 1.25, `${label}: ${a}-${b} is ${Math.round(part * 100)}% of its length`);
+          });
+        }
+      }
+    },
+  },
+  {
     name: 'civilians: people find a way back to the pavement round a parked car',
     run: (h) => {
       const t = town(h), p = walker(t);
@@ -599,9 +624,61 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
         if (person.health < health) blows++;
         health = person.health;
       }
-      expect(blows >= 2 && blows <= 5, `${blows} damaging hits in 4 s`);
+      expect(blows >= 1 && blows <= 5, `${blows} damaging hits in 4 s`);
       expect(h.sim.career.heat <= 1, `Heat ${h.sim.career.heat}`);
       expect(person.ragdoll!.points.every((q) => Number.isFinite(q.x) && q.y > -0.1 && q.y < 6), 'the body should stay near the ground');
+    },
+  },
+  {
+    name: 'civilians: one pass of a car is one hit, however long it pushes',
+    run: (h) => {
+      for (const speed of [13, 15, 17]) for (const across of [-0.6, 0, 0.5]) {
+        const { car, person } = ahead(h, 8, across);
+        let blows = 0, health = person.health;
+        for (let i = 0; i < 4 * 60; i++) {
+          car.vel = { x: 0, y: 0, z: speed }; // synthetic fixture
+          car.yaw = 0;
+          h.wait(DT);
+          if (person.health < health) blows++;
+          health = person.health;
+        }
+        expect(blows === 1 && person.health > 0, `${speed} m/s, ${across} m across: ${blows} hits, ${person.health.toFixed(0)} health left`);
+      }
+    },
+  },
+  {
+    name: 'civilians: only cars a player set moving hurt anyone',
+    run: (h) => {
+      const { car, person } = ahead(h, 8);
+      const cruiser = h.sim.vehicles.find((v) => v.archetype === 'police')!;
+      car.pos.x += 30;
+      for (let i = 0; i < 90; i++) {
+        if (i === 0) Object.assign(cruiser.pos, { x: person.pos.x, y: person.pos.y, z: person.pos.z - 8 });
+        cruiser.vel = { x: 0, y: 0, z: 12 }; // synthetic fixture
+        cruiser.yaw = 0;
+        h.wait(DT);
+      }
+      expect(person.health === 150 && !person.ragdoll, `a patrol car should not run people over (${person.state})`);
+      expect(cruiser.pos.z > person.pos.z - 4, 'the test needs the cruiser to reach them');
+    },
+  },
+  {
+    name: 'civilians: bailing out of a moving car does not make the kill free',
+    run: (h) => {
+      const { car, person } = ahead(h, 8);
+      h.cheatHeat(0);
+      car.vel = { x: 0, y: 0, z: 30 }; // synthetic fixture
+      h.press('enter_exit');
+      expect(car.driverId === null, 'the player should be out');
+      for (let i = 0; i < 120 && person.state !== 'dead'; i++) h.wait(DT);
+      expect(person.state === 'dead', `the empty car should still hit them (${person.state})`);
+      expect(h.sim.career.heat === 1, `Heat ${h.sim.career.heat}`);
+      // once it has stopped it is nobody's doing
+      car.vel = { x: 0, y: 0, z: 0 };
+      h.wait(0.5);
+      const id = h.cheatPlaceCivilian(car.pos.x, car.pos.z + 8), other = h.sim.population!.people.find((q) => q.id === id)!;
+      for (let i = 0; i < 60; i++) { car.vel = { x: 0, y: 0, z: 10 }; h.wait(DT); } // synthetic fixture
+      expect(other.health === 150, 'a car nobody is responsible for hurts nobody');
     },
   },
   {

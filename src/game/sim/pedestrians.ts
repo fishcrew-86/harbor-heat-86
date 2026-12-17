@@ -73,6 +73,8 @@ interface Walker extends Pedestrian {
   waiting: number;
   /** When each source last hurt them */
   hurtAt: Map<string, number>;
+  /** What knocked them down last */
+  fellTo?: string;
   /** Seconds left of the current stumble or lying still */
   timer: number;
   stumble: Vec3;
@@ -185,9 +187,11 @@ export class PedestrianPopulation {
   }
 
   /** Has this source struck them within the last second? */
-  recentlyHit(id: number, sourceId: string): boolean {
-    const at = this.walkers.find((p) => p.id === id)?.hurtAt.get(sourceId);
-    return at !== undefined && this.now - at < TUNING.hitCooldownSec;
+  /** Is this still the fall that the source caused, or too soon after it? */
+  strikingStill(id: number, sourceId: string): boolean {
+    const w = this.walkers.find((p) => p.id === id);
+    if (!w) return false;
+    return Boolean(w.ragdoll && !w.ragdoll.asleep && w.fellTo === sourceId) || this.now - (w.hurtAt.get(sourceId) ?? -Infinity) < TUNING.hitCooldownSec;
   }
 
   /** Height of the pavement or crossing at a point, if there is one */
@@ -206,6 +210,7 @@ export class PedestrianPopulation {
       w.health = Math.max(0, w.health - damage);
     }
     if (w.state !== 'dead') w.hitByPlayer = hit.byPlayer;
+    if (hit.knockdown) w.fellTo = hit.sourceId;
     const killed = w.health <= 0 && w.state !== 'dead';
     // more than half-way up counts as standing, and before that a nudge changes nothing
     if (w.state === 'gettingUp') {

@@ -68,8 +68,8 @@ export function strikeCivilians(pop: PedestrianPopulation, cars: readonly Striki
       const { normal, closing, point } = touch;
       const knockdown = closing >= TUNING.nudgeSpeed;
       if (p.ragdoll) {
-        // the solver handles the shoving about: only a fresh, hard blow counts
-        if (!knockdown || pop.recentlyHit(p.id, car.id) || hipCentre(p.ragdoll).y > p.pos.y + 0.6) continue;
+        // the solver handles the shoving about. One pass is one blow: the next counts once they have come to rest
+        if (!knockdown || pop.strikingStill(p.id, car.id) || hipCentre(p.ragdoll).y > p.pos.y + 0.6) continue;
         pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: closing,
           dv: { x: normal.x * closing * 0.3, y: Math.min(1.5, closing * 0.08), z: normal.z * closing * 0.3 } });
         continue;

@@ -263,6 +263,8 @@ export class GameSimulation {
   public vehicles: VehicleState[] = [];
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
+  /** Cars the local player is driving, or jumped out of and that haven't stopped since */
+  private setRolling = new Set<string>();
   /** Structures by area, for the many ground lookups of falling people */
   private areas = new Map<string, CityConfig>();
   public traffic?: import('./traffic').TrafficFleet;
@@ -2147,11 +2149,16 @@ export class GameSimulation {
   /** Vehicles against civilians, then everyone's next step, and the Heat for any death a player caused */
   private stepCivilians(local: AgentState, observers: Vec3[], bodies: Vec3[], cars: TrafficBody[], boxes: SolidBox[], dt: number): void {
     const pop = this.population!;
-    const striking = this.vehicles.filter((v) => !v.impounded).map((v) => {
+    // only what a player does hurts people: their car, also when they have jumped out and it rolls on
+    for (const v of this.vehicles) {
+      if (v.driverId === local.id) this.setRolling.add(v.id);
+      else if (v.driverId || Math.hypot(v.vel.x, v.vel.z) < 0.3) this.setRolling.delete(v.id);
+    }
+    const bodiesOfCars = this.vehicles.filter((v) => !v.impounded).map((v) => {
       const spec = VEHICLE_ARCHETYPES[v.archetype];
-      return { id: v.id, byPlayer: v.driverId === local.id, pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
+      return { id: v.id, byPlayer: this.setRolling.has(v.id), pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
     });
-    strikeCivilians(pop, striking, dt);
+    strikeCivilians(pop, bodiesOfCars.filter((c) => c.byPlayer), dt);
     const traffic = this.traffic?.cars.map((c) => ({ pos: c.pos, vel: c.vel, yaw: c.yaw, width: 1.9, length: 4.4, height: 1.4, mass: VEHICLE_KG })) ?? [];
     const world: RagdollWorld = {
       // the 0.9 keeps a body beside a deck from popping up onto it; the pavement stands a little above the street
@@ -2161,7 +2168,7 @@ export class GameSimulation {
         return pavement !== undefined && pavement > base && pavement <= y + 0.35 ? { y: pavement, isWater: false } : { y: base, isWater };
       },
       boxes,
-      cars: [...striking, ...traffic],
+      cars: [...bodiesOfCars, ...traffic],
     };
     const rays = { colliders: this.staticColliders, vehicles: [], agents: [], ignoreAgentId: null };
     const seen = (p: Vec3) => observers.some((o) => {
