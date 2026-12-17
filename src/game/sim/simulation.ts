@@ -65,6 +65,7 @@ import {
   saveCareerToStorage,
   startNextFreightJob,
   tickCareerEconomy,
+  gameHours,
   updateBridgeRoadblocks,
   upgradeRealEstate,
   useBankCounter,
@@ -81,6 +82,7 @@ import {
   tryToggleEnterExitVehicle,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
+import { Perception } from './perception';
 import { computeBotVehicleInput, steerToward } from './botAI';
 import {
   cashInCarriedItems,
@@ -258,6 +260,7 @@ export class GameSimulation {
   public vehicles: VehicleState[] = [];
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
+  public readonly perception = new Perception();
   public traffic?: import('./traffic').TrafficFleet;
   public patrolFleet?: import('./traffic').TrafficFleet;
   private readonly initializedPatrols = new WeakSet<VehicleState>();
@@ -427,6 +430,10 @@ export class GameSimulation {
    * down) and no Exposure. Unmasked, the full heat, and the same amount of Exposure.
    */
   public addCrimeHeat(amount: number, reason: string): void {
+    if (this.roomSync.isHost) {
+      const pos = this.getLocalAgent().pos;
+      this.perception.notice('crime', { ...pos, y: pos.y + 1.2 });
+    }
     if (this.getLocalAgent().masked) {
       const heat = Math.floor(amount / 2);
       if (heat > 0) this.addHeat(heat, `${reason} Masked: half heat`);
@@ -2064,6 +2071,14 @@ export class GameSimulation {
     // 6. Step active timed Heist (Lockpick / Keycard / Bank Vault Drill)
     this.stepActiveHeist(local, dt);
 
+    if (this.roomSync.isHost) {
+      if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
+      this.perception.step(dt, this.agents, this.population?.people ?? [], gameHours(this.career), {
+        colliders: this.perception.needsSight ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
+        ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
+      });
+    }
+
     // 7. Chop shop cooldown
     if (this.chopShopCooldownSec > 0) this.chopShopCooldownSec = Math.max(0, this.chopShopCooldownSec - dt);
 
@@ -2241,6 +2256,7 @@ export class GameSimulation {
       pellets: hits.length > 1 ? hits.filter((h) => h !== main).map((h) => ({ to: h.point, hit: h.kind })) : undefined,
     });
 
+    if (this.roomSync.isHost) this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
     if (suppressed || isInOutskirts(this.city, local.pos.z)) return;
     // an automatic's burst is called in about once a second, not once a bullet
     if (spec.fire === 'auto' && Math.abs(this.elapsedSec - this.burstReportedSec) < 1) return;
