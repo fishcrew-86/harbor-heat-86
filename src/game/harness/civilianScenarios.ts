@@ -876,6 +876,30 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
+    name: 'civilians: a head is never drawn bent far back',
+    run: (h) => {
+      for (const speed of [5, 10, 16]) for (let k = 0; k < 8; k++) {
+        const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+        const parts = mesh.root.children[0] as THREE.InstancedMesh, m = new THREE.Matrix4();
+        const way = (k * Math.PI) / 4;
+        t.pop.hit(p.id, hitOn(p, { dv: { x: Math.sin(way) * speed, y: speed * 0.2, z: Math.cos(way) * speed } }));
+        for (let i = 0; i < 240; i++) {
+          t.pop.step(DT, [p.pos], [], [], t.world);
+          mesh.update([p], new THREE.Vector3(p.pos.x, p.pos.y + 100, p.pos.z), i * DT); // synthetic fixture
+          // from this far off the first parts are the jacket, the hips and the face
+          const front = new THREE.Vector3(), head = new THREE.Vector3(), other = new THREE.Vector3();
+          parts.getMatrixAt(0, m);
+          m.extractBasis(other, other, front);
+          parts.getMatrixAt(2, m);
+          m.extractBasis(other, head, other);
+          const back = THREE.MathUtils.radToDeg(Math.asin(-head.normalize().dot(front.normalize())));
+          expect(back < 31, `${speed} m/s, way ${k}, frame ${i}: the head is drawn ${back.toFixed(0)} degrees back`);
+        }
+        mesh.dispose();
+      }
+    },
+  },
+  {
     name: 'civilians: a lying body is drawn lying down, and leaves nothing behind when replaced',
     run: (h) => {
       const t = town(h), p = walker(t), mesh = new PedestrianMeshes();

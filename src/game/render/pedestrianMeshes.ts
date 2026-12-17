@@ -21,6 +21,7 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 const J = Object.fromEntries(JOINTS.map((j, i) => [j, i])) as Record<Joint, number>;
 const UPPER: readonly number[] = [J.head, J.neck, J.chest, J.shoulderL, J.shoulderR, J.elbowL, J.elbowR, J.handL, J.handR];
 const BLEND_SEC = 0.2; // from the last drawn pose into a ragdoll or a stumble
+const HEAD_BACK = 0.5; // sine of how far back a head is drawn at most: 30 degrees
 /** Getting up goes over three moves that run into each other: shares of the time each starts and ends at */
 const MOVES = [[0, 0.42], [0.3, 0.72], [0.6, 1]] as const;
 const JUMP = 1; // metres: further than this between two steps and they were put there, not walked
@@ -96,6 +97,7 @@ export class PedestrianMeshes {
   private goal = joints();
   private across = new THREE.Vector3();
   private up = new THREE.Vector3();
+  private front = new THREE.Vector3();
   /** The bone last placed: its own across and up */
   private side = new THREE.Vector3();
   private parent = new THREE.Vector3();
@@ -359,7 +361,7 @@ export class PedestrianMeshes {
     const face = skin[id % skin.length], cap = id % 4 === 0;
     const shirt = id % 3 === 1 ? 0xefe2ca : jacket;
     const width = 0.38 + (id % 3) * 0.025;
-    const { middle, up, across, torso, frame } = this;
+    const { middle, up, across, front, torso, frame } = this;
     middle.addVectors(p[J.hipL], p[J.hipR]).multiplyScalar(0.5);
     up.subVectors(p[J.neck], middle).normalize();
     across.subVectors(p[J.shoulderL], p[J.shoulderR]);
@@ -381,7 +383,11 @@ export class PedestrianMeshes {
       }
     }
     // head, measured from the neck
-    this.turnTo(p[J.neck], this.bone.subVectors(p[J.head], p[J.neck]).normalize());
+    this.bone.subVectors(p[J.head], p[J.neck]).normalize();
+    // the ragdoll's neck bends as far back as it nods; people's do not, so turn the head towards the spine until it fits
+    const back = -this.bone.dot(front.crossVectors(across, up)), along = this.bone.dot(up);
+    if (back > HEAD_BACK) this.bone.addScaledVector(up, Math.sqrt(along ** 2 - 1 + (back / HEAD_BACK) ** 2) - along).normalize();
+    this.turnTo(p[J.neck], this.bone);
     this.box(frame, face, 0, 0.16, 0.01, 0.24, 0.275, 0.234);
     this.box(frame, cap ? trim : hair, 0, 0.294, 0, 0.269, 0.11, 0.27);
     if (range < 65) {
