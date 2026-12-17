@@ -2,6 +2,10 @@ import { GUN_ITEM_KINDS, gunAmmoText, GUNS, spareRounds, SUPPRESSED_DAMAGE } fro
 import type { AgentState, GunItemKind, ItemEntity } from '../data/types';
 import { GameSimulation } from '../sim/simulation';
 import { AgentHarness } from './agentHarness';
+import { readFileSync } from 'node:fs';
+import { navFile } from './bakeNav';
+import { createPopulation } from '../sim/pedestrians';
+import { pedestrianCrossings } from '../data/streetLayout';
 
 /** The six guns (#354): buying, fire modes, ammo, suppressors, saving and busts. Run with the rest in scenarios.ts. */
 
@@ -45,6 +49,27 @@ function target(h: AgentHarness, metres: number): AgentState {
 }
 
 export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'perception (#358): a civilian beside the shooter hears only the unsuppressed shot',
+    run: (h) => {
+      const me = standReady(h);
+      const sim = h.sim;
+      buy(h, 'sidearm');
+      h.menu('buy_suppressor:sidearm');
+      const pop = sim.population = createPopulation(JSON.parse(readFileSync(navFile, 'utf8')), pedestrianCrossings(sim.city), 1);
+      const witness = pop.people[0];
+      pop.place(witness.id, { ...me.pos, x: me.pos.x + 2 }, 10);
+      witness.yaw = Math.PI/2;
+      h.press('fire');
+      const first = sim.shotEvents.at(-1);
+      expect(first?.kind === 'shot' && first.suppressed && !sim.perception.suspicion(witness), 'silent beside civilian');
+      h.press('suppressor');
+      h.wait(0.5);
+      h.press('fire');
+      const second = sim.shotEvents.at(-1);
+      expect(second?.kind === 'shot' && !second.suppressed && sim.perception.suspicion(witness) > 0.9, 'hear loud shot behind');
+    },
+  },
   {
     name: 'guns: each of the six can be bought, carried three at a time and refilled',
     run: (h) => {
