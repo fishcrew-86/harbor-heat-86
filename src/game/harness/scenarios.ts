@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
 import { audibleTraffic } from '../audio/trafficAudio';
-import { TrafficFleet } from '../sim/traffic';
+import { TrafficFleet, trafficCount } from '../sim/traffic';
 import { TrafficMeshes } from '../render/trafficMeshes';
 import { createPopulation, crossingBusy, PedestrianPopulation } from '../sim/pedestrians';
 import { navCoverage } from './navCoverage';
@@ -3521,6 +3521,17 @@ const scenarios: Scenario[] = [
       const before = people.map((p) => p.pos);
       h.wait(1);
       expect(h.sim.getSnapshot().pedestrians.some((p) => p.pos !== before[p.id]), 'host tick must advance the crowd');
+    },
+  },
+  {
+    name: 'traffic (#344): solo default, explicit overrides and local peer transitions',
+    run: () => {
+      const count = (query = '', peers = 0) => trafficCount(new URLSearchParams(query), peers);
+      expect(count() === 15 && count('hour=12') === 15, 'default traffic in solo play');
+      expect(count('', 1) === 0 && count() === 15, 'suspend while sharing the default room');
+      expect(count('room=crew') === 0 && count('ws=relay') === 0, 'no implicit shared fleet');
+      for (const n of [0, 5, 15, 25]) expect(count('traffic='+n) === n, 'density override');
+      expect(count('traffic=40') === 0 && count('room=crew&traffic=5', 1) === 5, 'explicit host test mode');
     },
   },
   {
