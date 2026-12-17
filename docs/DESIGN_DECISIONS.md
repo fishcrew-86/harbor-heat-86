@@ -142,7 +142,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - **Cash is physical.** Clean Cash splits into the **Wallet** (on you, can be robbed) and the **Bank** (safe). Dirty Cash exists on you or at your hideout.
   - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash, weapons and contraband tools (ADR-025). Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
-  - **Exposure** measures how much the police can tie crimes to you personally. Unmasked, witnessed crimes raise it; masked crimes give half heat and no Exposure. It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
+  - **Exposure** measures how much the police can tie crimes to you personally. Being caught with Illicit Goods raises it (ADR-027). It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
   - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
   - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet.
   - **Laundering** happens only at fronts (details in #21).
@@ -356,3 +356,18 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Still open:** each item's rarity; grid and stack sizes; each Front's back counter (the laundromat's spot is on the pavement today); moving existing saves into the grid.
 - **Rationale:** Today's menus read like a debug screen. A sized grid makes carrying a choice and gives Backpacks a purpose, while keeping big loot out of it protects hauling and getaways. The illicit badge shows what a Bust would cost.
 - **Considered Options:** a purple and neon menu skin (rejected by the crew); big loot in the Inventory (rejected: vehicles would matter less); a secure pouch (rejected: weakens Busts); separate weapon keys (rejected: going armed should cost a tool slot).
+
+---
+
+## ADR-027: Suspicion, Search Zones & Slipping Away
+- **Status:** Proposed
+- **Decision:**
+  - **Crimes heat up a place first.** Masked people, bodies, breaking glass and loud shots make civilians and police suspicious. Suppressed shots are silent.
+  - **Civilians phone it in.** They need a moment to notice and about 10 seconds to call. Leaving their view in time, or stopping the call, stops the report.
+  - **A report opens a Search Zone:** a circle on the minimap that police search. More finds raise its level; otherwise it fades.
+  - **Being seen makes the Heat yours.** It follows you until you break every officer's line of sight and leave the Search Zone. Changing car unseen helps, and the Outskirts still cool Heat.
+  - **The Mask makes you a criminal.** Without it you are a civilian: you can carry guns and illegal tools but not take them out, and can't start heists or robberies. Driving crimes work either way. You can put it on anywhere, but wearing it is suspicious and it only comes off at your own Hideout or in a Bust. It doesn't reduce Heat.
+  - **Police Stops:** police can search a civilian in a Search Zone, after a driving offence, or with obvious loot in hand. The search is automatic, with a progress bar that later tools can affect. Leaving early gives you Heat.
+  - **Exposure** rises only when police catch you with Illicit Goods, masked or not.
+- **Rationale:** Heat used to land on the player for crimes nobody saw, so being careful earned nothing. Heating the place first rewards quiet play, gives a chance to fix mistakes, and keeps detection a change of pace instead of a failure.
+- **Considered Options:** Heat per district (rejected: one broken window alerts several blocks); alerts per building (rejected: every interior needs its own rules); instant reports (rejected: no chance to recover); the Mask as an optional shield with half Heat (rejected: it becomes the right choice almost every time); taking it off anywhere (rejected: masking up should be a commitment).
