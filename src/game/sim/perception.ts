@@ -49,6 +49,7 @@ export class Perception {
   private unseen = 0;
   private lastCar?: string;
   private readonly levels = new WeakMap<Witness, number>();
+  private readonly reportedMask = new WeakSet<Witness>();
   private readonly events: Stimulus[] = [];
 
   suspicion(witness: Witness): number {
@@ -167,6 +168,7 @@ export class Perception {
 
   private observe(w: Witness, awake: boolean, dt: number, hour: number, world: RayWorld) {
     if (!awake) {
+      this.reportedMask.delete(w);
       this.levels.delete(w);
       return;
     }
@@ -199,11 +201,17 @@ export class Perception {
     const level = this.suspicion(w);
     if (!level && !source) return;
     const next = instant ? 1 : level + dt*(rate || -1/DRAIN_SECONDS);
-    if (source && (instant || level < 1) && next >= 1-1e-9) {
+    // Only the mask is a gradual cue that identifies the player.
+    const mask = !instant && identifies;
+    if (source && (instant || (level < 1 && !(mask && this.reportedMask.has(w)))) && next >= 1-1e-9) {
+      if (mask) this.reportedMask.add(w);
       if ('isPolice' in w) this.report(source, identifies);
       else if (!w.call) w.call = { source, identifies, run: 1.5, remaining: 10 };
     }
-    if (next <= 1e-9) this.levels.delete(w);
+    if (next <= 1e-9) {
+      this.levels.delete(w);
+      this.reportedMask.delete(w);
+    }
     else this.levels.set(w, next >= 1-1e-9 ? 1 : next);
   }
 }

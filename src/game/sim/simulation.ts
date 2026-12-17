@@ -271,6 +271,7 @@ export class GameSimulation {
   private placementYawOffset = 0;
   private placementSnapEnabled = true;
   public elapsedSec = 0;
+  private burstReportedSec = -Infinity;
   /** Recent pistol shots (newest last, capped) for the renderer: tracer, muzzle flash, impact, sound */
   public shotEvents: ShotEvent[] = [];
   private shotSeq = 0;
@@ -2270,7 +2271,14 @@ export class GameSimulation {
       pellets: hits.length > 1 ? hits.filter((h) => h !== main).map((h) => ({ to: h.point, hit: h.kind })) : undefined,
     });
 
-    if (this.roomSync.isHost) this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
+    // One audible find per second of automatic fire, independent of projectile damage.
+    if (this.roomSync.isHost) {
+      if (spec.fire === 'auto' && !suppressed) {
+        if (this.elapsedSec - this.burstReportedSec < 1 - 1e-9) return;
+        this.burstReportedSec = this.elapsedSec;
+      }
+      this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
+    }
   }
 
   private castBullet(world: RayWorld, local: AgentState, origin: Vec3, dir: Vec3, minDist: number, maxRange: number): RayHit {

@@ -3463,6 +3463,14 @@ const scenarios: Scenario[] = [
       const speed = 10, secondsToCrossing = 1.5;
       const car = { pos: { x: x - speed * secondsToCrossing, z, y: 0 }, vel: { x: speed, y: 0, z: 0 }, radius: 2 };
       expect(crossingBusy(crossing, [car], 0), 'approaching traffic should reserve the crossing');
+      // The kerb and the road can share a navigation cell.
+      const kerb = { ...start, x, z: strip.z0 - 0.2 };
+      const late = new PedestrianPopulation({ ...forced, crossingAt: () => index + 1 }, crossings, [kerb]);
+      const walker = late.people[0];
+      for (let i = 0; i < 150; i++) late.step(1 / 60, [kerb], [], [car]);
+      expect(walker.state === 'waiting' && walker.pos.z < strip.z0, 'recheck approaching cars at the paint edge');
+      for (let i = 0; i < 1200 && walker.pos.z < strip.z1; i++) late.step(1 / 60, [kerb], [], []);
+      expect(walker.pos.z >= strip.z1, 'leave the kerb and finish crossing once clear');
       const solo = new PedestrianPopulation(forced, crossings, [start]);
       const person = solo.people[0];
       for (let i = 0; i < 150; i++) solo.step(1 / 60, [start], [], [car]);
@@ -3731,12 +3739,12 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'traffic (#290): ten minutes of shared crossings with 25 drivers and 37 or 50 pedestrians',
+    name: 'traffic (#290, #348): ten minutes of shared crossings with 25 drivers and 37, 39 or 50 pedestrians',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
       const crossings = pedestrianCrossings(h.sim.city);
       // At 37 walkers, pedestrian 31 enters driver 15's exit crossing during a turn.
-      for (const count of [37, 50]) {
+      for (const count of [37, 39, 50]) {
         const population = createPopulation(data, crossings, count);
         const fleet = new TrafficFleet(data.lanes, crossings, 25);
         const waits = fleet.cars.map(() => 0);
@@ -4977,6 +4985,31 @@ const scenarios: Scenario[] = [
       player.pos.x += 100;
       expect(!tick(1.5) && !tick(9.9), 'no identification while calling');
       expect(tick(0.1) === 1 && sense.tracked?.pos.x === w.pos.x, 'one report identifies at original scene');
+    },
+  },
+  {
+    name: 'reports (#359): one-frame gaps do not turn a continuous mask sighting into new finds',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const [w] = createPopulation(data, pedestrianCrossings(h.sim.city), 1).people;
+      w.yaw = 0;
+      const cop = { ...h.sim.agents.find(a => a.isPolice)!, pos: w.pos, yaw: 0 };
+      const target = { ...w.pos, z: w.pos.z+4, y: w.pos.y+1.5 };
+      for (const civilian of [false, true]) {
+        const sense = new Perception();
+        const tick = (visible: boolean) => {
+          if (visible) sense.notice('mask', target);
+          sense.step(1/60, civilian ? [] : [cop], civilian ? [w] : [], 12, {
+            colliders: [], agents: [], vehicles: [], ignoreAgentId: null,
+          });
+        };
+        for (let i=1; i<=27*60; i++) tick(i%121 !== 0);
+        const level = () => sense.zones[0]?.level;
+        expect(level() === 1 && !w.call, 'brief gaps must not repeat reports');
+        for (let i=0; i<125; i++) tick(false);
+        for (let i=0; i<125; i++) tick(true);
+        expect(civilian ? !!w.call : level() === 2, 'full drain permits a new sighting');
+      }
     },
   },
   ...gunScenarios,
