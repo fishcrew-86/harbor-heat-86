@@ -930,18 +930,18 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   const brace = bulkCarry ? 0.34 - 0.45 : 0;
   rig.rightLeg.rotation.x = swing + brace;
   rig.leftLeg.rotation.x = -swing + brace;
-  (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : Math.max(0, swing) * 0.6, 0, 0);
-  (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : Math.max(0, -swing) * 0.6, 0, 0);
+  const holding = a.slots[a.activeSlot] !== null;
+  const hands: Hands = gun !== 'none' ? `gun_${gun}` : !holding ? 'free' : bulkCarry ? 'bulk' : 'light';
+  const pose = walkPose({ phase: a.walkPhase, speed, time, hands });
+  (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeR, 0, 0);
+  (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeL, 0, 0);
   rig.leftLeg.rotation.z = bulkCarry ? -0.16 : 0;
   rig.rightLeg.rotation.z = bulkCarry ? 0.16 : 0;
   // bob twice per stride, lean slightly into the run
   rig.body.position.y = Math.abs(Math.cos(a.walkPhase)) * 0.045 * moving - (bulkCarry ? 0.085 : 0); // sinks onto the bent knees
-  rig.body.rotation.x = bulkCarry ? -0.34 : 0.08 * moving * Math.min(1, speed / 6);
+  rig.body.rotation.x = bulkCarry ? -0.34 : pose.lean;
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
-  rig.body.rotation.z = bulkCarry ? Math.sin(a.walkPhase) * 0.07 * moving : 0;
-  const holding = a.slots[a.activeSlot] !== null;
-  const hands: Hands = gun !== 'none' ? `gun_${gun}` : !holding ? 'free' : bulkCarry ? 'bulk' : 'light';
-  const pose = walkPose({ phase: a.walkPhase, speed, time, hands });
+  rig.body.rotation.z = bulkCarry ? Math.sin(a.walkPhase) * 0.07 * moving : pose.sway;
   rig.torso.rotation.y = pose.torsoYaw;
   rig.hips.rotation.y = pose.hipsYaw;
   rig.torso.position.y = pose.breath;

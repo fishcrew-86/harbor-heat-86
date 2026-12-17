@@ -12,9 +12,9 @@ const at = (speed: number, hands: Hands = 'free', phase = Math.PI / 2, time = 0)
 
 interface Gltf {
   scenes: { nodes: number[] }[];
-  nodes: { name: string; translation?: number[]; rotation?: number[]; scale?: number[] }[];
-  meshes: { primitives: { indices: number }[] }[];
-  accessors: { count: number }[];
+  nodes: { name: string; mesh: number; translation?: number[]; rotation?: number[]; scale?: number[] }[];
+  meshes: { primitives: { indices: number; attributes: { POSITION: number } }[] }[];
+  accessors: { count: number; min?: number[]; max?: number[] }[];
   materials: { name: string }[];
 }
 
@@ -35,6 +35,15 @@ export const crewScenarios: { name: string; run: () => void }[] = [
     },
   },
   {
+    name: 'crew: clothes are light enough to see on a dark road',
+    run: () => {
+      const light = (hex: number) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => sum + w * (((hex >> (16 - 8 * i)) & 255) / 255) ** 2.2, 0);
+      CREW_LOOKS.forEach((look, i) => {
+        for (const part of ['top', 'trousers', 'shoe'] as const) expect(light(look.paint[part]) >= 0.12, `look ${i + 1}: ${part} is too dark (${light(look.paint[part]).toFixed(3)})`);
+      });
+    },
+  },
+  {
     name: 'crew: model files fit the rig and the limits',
     run: () => {
       for (const look of CREW_LOOKS.slice(0, 6)) {
@@ -49,6 +58,11 @@ export const crewScenarios: { name: string; run: () => void }[] = [
           const off = Math.max(...CREW_JOINTS[name].map((v, i) => Math.abs(v - translation[i])));
           expect(off < 0.001 && !rotation && !scale, `${file} ${name} is not on its joint: ${translation}`);
         }
+        const reach = (name: string, side: 'min' | 'max') => {
+          const node = parts.find((n) => n.name === name)!;
+          return Math[side](...gltf.meshes[node.mesh].primitives.map((p) => gltf.accessors[p.attributes.POSITION][side]![0])) + CREW_JOINTS[name][0];
+        };
+        expect(reach('torso', 'max') > reach('upper_arm_l', 'min'), `${file}: daylight between the shoulder and the arm`);
         const triangles = gltf.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0);
         expect(triangles <= 5000, `${file} has ${triangles} triangles`);
         for (const { name } of gltf.materials) expect(Number.isInteger(crewColor(look, name as CrewPaint)), `${file} has an unknown paint "${name}"`);
@@ -70,6 +84,21 @@ export const crewScenarios: { name: string; run: () => void }[] = [
       expect(at(2).torsoYaw > 0 && at(2).hipsYaw < 0, 'right shoulder leads while the right leg is back');
       for (const h of ['light', 'bulk', 'gun_low', 'gun_aim'] as const) expect(at(7, h).torsoYaw === 0, `${h} keeps the torso square`);
       for (const h of ['bulk', 'gun_aim'] as const) expect(at(7, h).elbowL === 0 && at(7, h).elbowR === 0, `${h} keeps straight arms`);
+    },
+  },
+  {
+    name: 'crew: the leg coming forward bends, and a sprint leans in',
+    run: () => {
+      // at half a stride both legs pass under the hips: the right one is coming forward, the left one carries the weight
+      const pass = at(WALK_SPEED, 'free', Math.PI);
+      expect(pass.kneeR > 0.4 && pass.kneeL < 0.15, `right knee lifts, left stays firm: ${pass.kneeR}, ${pass.kneeL}`);
+      expect(at(SPRINT_SPEED, 'free', Math.PI).kneeR > pass.kneeR + 0.3, 'a sprint lifts the knee higher');
+      expect(at(WALK_SPEED, 'free', 1.5 * Math.PI).kneeR < 0.15, 'the leg is straight as it lands');
+      expect(at(SPRINT_SPEED).lean > at(WALK_SPEED).lean + 0.08, 'a sprint leans forward');
+      expect(at(WALK_SPEED, 'free', 0).sway > 0 && at(WALK_SPEED, 'free', Math.PI).sway < 0, 'the weight moves over the leg on the ground');
+      const still = at(0, 'free', Math.PI);
+      expect([still.kneeL, still.kneeR, still.lean, still.sway].every((v) => Math.abs(v) < 1e-9), 'stands straight');
+      for (const h of ['bulk', 'gun_low', 'gun_aim'] as const) expect(at(SPRINT_SPEED, h, 0).sway === 0 && at(SPRINT_SPEED, h).lean === at(6, h).lean, `${h} stays steady`);
     },
   },
   {

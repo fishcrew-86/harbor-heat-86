@@ -49,9 +49,10 @@ function legs({ w = 7, d = 8, knee = 6, boot = false, crease = true, stripe = fa
 }
 /** Arms: sleeve cloth down to `end` blocks below the elbow (above it when positive), then skin and a square fist */
 function arms({ w = 6, end = -9, cuff = 'top_dark', fist = 5, m = 'top' } = {}) {
-  const i = -(w >> 1), o = i + w;
+  const i = -3, o = i + w; // close to the body, however slim the arm
   limb(post, 'upper_arm', m, i, o, -15, 2, -3, 3);
   limb(fill, 'upper_arm', m, i, o - 1, 2, 3, -2, 2);
+  pair(fill, 'torso', m, 7, 11, 57, 61, -2, 2); // shoulder joint, hidden inside the sleeve
   limb(post, 'forearm', 'skin', i, i + 5, -12, 2, -3, 2);
   if (end <= 0) {
     limb(post, 'forearm', m, i, o, end, 2, -3, 3);
@@ -77,7 +78,7 @@ function head({ jaw = 4, lashes = false, brow = 2, stubble = false } = {}) {
   if (jaw < 4) pairCut(g, 4, 5, 2, 4, 3, 5); // narrower chin
   pair(fill, g, 'skin', 5, 6, 6, 9, -1, 1);
   fill(g, 'skin', -1, 1, 6, 8, 5, 6); paint(g, 'skin_dark', -1, 1, 6, 7, 5, 6);
-  pair(paint, g, 'white', 1, 4, 8, 9, 4, 5); pair(paint, g, 'eye', 2, 3, 8, 9, 4, 5);
+  pair(paint, g, 'white', 2, 4, 8, 9, 4, 5); pair(paint, g, 'eye', 2, 3, 8, 9, 4, 5); // one block of white each, or they read as four dots
   if (lashes) { pair(paint, g, 'eye', 1, 4, 9, 10, 4, 5); pair(paint, g, 'hair', 1, 4, 10, 11, 4, 5); }
   else pair(paint, g, 'hair', 1, 1 + brow + 1, 10, 11, 4, 5);
   paint(g, 'lip', -2, 2, 4, 5, 4, 5); if (lashes) paint(g, 'lip', -1, 1, 3, 4, 4, 5);
@@ -199,7 +200,7 @@ const CREW = {
     for (const [y0, y1, z] of [[39, 50, 4], [50, 57, 5], [57, 62, 4]]) paint(t, 'accent', 0, 1, y0, y1, z, z + 1); // zip
     for (const i of [0, 1, 2, 3, 4, 5]) pair(paint, t, 'accent', 1 + i, 2 + i, 51 + i, 53 + i, 3, 6); // chest chevron
     pair(paint, t, 'top_dark', 3, 6, 42, 43, 4, 5);
-    for (const g of ['upper_arm', 'forearm']) limb(paint, g, 'accent', 1, 3, -16, 4, 0, 1);
+    for (const g of ['upper_arm', 'forearm']) limb(paint, g, 'accent', 1, 2, -16, 4, 0, 1);
     head({ jaw: 4, lashes: true });
     const h = 'hair';
     post(h, 'hair', -6, 6, 12, 15, -6, 6); cut(h, -4, 4, 11, 12, 4, 6); post(h, 'hair', -5, 5, 15, 17, -6, 5);
@@ -211,9 +212,9 @@ const CREW = {
     mask();
   },
 
-  // 5. Lean, flat-top; red zip-up leather jacket over a white tee, black jeans and boots
+  // 5. Lean, flat-top; red zip-up varsity jacket with pale sleeves over a white tee, grey jeans and high-tops
   5() {
-    hips({ h: 7 }); legs({ w: 7, d: 8, boot: true }); arms({ end: -10 });
+    hips({ h: 7 }); legs({ w: 7, d: 8, boot: true }); arms({ end: -10, m: 'shirt' });
     const t = 'torso';
     post(t, 'shirt', -6, 6, 39, 62, -4, 5);
     post(t, 'top', -7, 7, 41, 50, -5, 6); post(t, 'top', -8, 8, 50, 62, -5, 6); fill(t, 'top', -7, 7, 62, 63, -4, 4);

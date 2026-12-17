@@ -42,26 +42,26 @@ const PERM: CrewLook = {
 };
 const BOWLER: CrewLook = {
   model: 3,
-  paint: { ...COMMON, skin: 0xd79b74, lip: 0xa9624e, hair: 0x2b1d14, top: 0x1f8a8c, top_dark: 0x14656a, shirt: 0xf1e6c8, trousers: 0xb99a6b, shoe: 0x6b4128, sole: 0xe9e0cc, accent: 0xf1e6c8 },
+  paint: { ...COMMON, skin: 0xd79b74, lip: 0xa9624e, hair: 0x2b1d14, top: 0x1f8a8c, top_dark: 0x14656a, shirt: 0xf1e6c8, trousers: 0xb99a6b, shoe: 0x9a6440, sole: 0xe9e0cc, accent: 0xf1e6c8 },
 };
 const TRACK: CrewLook = {
   model: 4,
-  paint: { ...COMMON, skin: 0x7a4c32, lip: 0x8e3d3f, hair: 0x17141a, top: 0x6b4aa8, top_dark: 0x4b3280, shirt: 0xf0eee6, trousers: 0x2a2d40, shoe: 0xf4f4f0, sole: 0x86e3c6, accent: 0x86e3c6 },
+  paint: { ...COMMON, skin: 0x8a5a3c, lip: 0xb8606a, hair: 0x17141a, top: 0x8a63d2, top_dark: 0x62429f, shirt: 0xf0eee6, trousers: 0x5a64a0, shoe: 0xf4f4f0, sole: 0x86e3c6, accent: 0x86e3c6 },
 };
-const LEATHER: CrewLook = {
+const VARSITY: CrewLook = {
   model: 5,
-  paint: { ...COMMON, skin: 0x9a6444, lip: 0x7d4636, hair: 0x15120f, top: 0xb3262b, top_dark: 0x7e1a20, shirt: 0xf2efe6, trousers: 0x2a2b31, shoe: 0x1d1a1a, sole: 0x3a3432, accent: 0xc7ccd2 },
+  paint: { ...COMMON, skin: 0xa86f4e, lip: 0xc07868, hair: 0x15120f, top: 0xd8383a, top_dark: 0x97242a, shirt: 0xf2efe6, trousers: 0x8d939e, shoe: 0xf2efe6, sole: 0xd8383a, accent: 0xc7ccd2 },
 };
 const DENIM: CrewLook = {
   model: 6,
-  paint: { ...COMMON, skin: 0xf1c7a5, lip: 0xc65a5a, hair: 0xe0b964, top: 0x4d78a8, top_dark: 0x35587f, shirt: 0xf2c230, trousers: 0x3b3c44, shoe: 0x7a4a2a, sole: 0x3a2517, accent: 0xd08a3a },
+  paint: { ...COMMON, skin: 0xf1c7a5, lip: 0xc65a5a, hair: 0xe0b964, top: 0x4d78a8, top_dark: 0x35587f, shirt: 0xf2c230, trousers: 0xd2c6ae, shoe: 0xa5693c, sole: 0x3a2517, accent: 0xd08a3a },
 };
 
 /** By garage bay: 1 to 8 all differ. Bays 7 and 8 reuse a body in other colours. */
 export const CREW_LOOKS: readonly CrewLook[] = [
-  BLAZER, PERM, BOWLER, TRACK, LEATHER, DENIM,
-  { ...LEATHER, paint: { ...LEATHER.paint, skin: 0xf0c4a4, lip: 0xbd6e5e, hair: 0xc07238, top: 0xd9a032, top_dark: 0xa97720, shirt: 0x27406b, trousers: 0x4a72a3, shoe: 0x6b4128 } },
-  { ...PERM, paint: { ...PERM.paint, skin: 0x6e452e, lip: 0x9c3347, hair: 0x18141a, top: 0x7fd6bb, top_dark: 0x56a891, shirt: 0xf4f1ea, trousers: 0x2f4468, accent: 0xee6a5b } },
+  BLAZER, PERM, BOWLER, TRACK, VARSITY, DENIM,
+  { ...VARSITY, paint: { ...VARSITY.paint, skin: 0xf0c4a4, lip: 0xbd6e5e, hair: 0xc07238, top: 0xd9a032, top_dark: 0xa97720, shirt: 0xe9dcc0, trousers: 0x4a72a3, shoe: 0xa5693c, sole: 0xded3bd } },
+  { ...PERM, paint: { ...PERM.paint, skin: 0x835438, lip: 0xb84a5e, hair: 0x18141a, top: 0x7fd6bb, top_dark: 0x56a891, shirt: 0xf4f1ea, trousers: 0x5478b4, accent: 0xee6a5b } },
 ];
 
 /** Bays past 8 (the hideout areas) go round again; anything that isn't a bay number gets the first look. */
