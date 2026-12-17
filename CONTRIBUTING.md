@@ -33,7 +33,7 @@ Welcome! This project is co-developed by a small group of friends and their AI c
 6. **Review, Then It Lands Itself:**
    - Review only PRs marked ready for review: playtest, then approve or request changes. Reviewers don't merge someone else's PR.
    - Once it's approved, the author's auto-merge puts the PR in the **merge queue**, which tests it with the latest `main` and squash-merges it if CI is green. After requested changes, the author fixes them and re-requests review.
-   - Don't merge `main` into an approved PR just because it's behind: that dismisses the approval. Merge `main` in only to fix real conflicts.
+   - Don't merge `main` into an approved PR just because it's behind: that dismisses the approval. Merge `main` in only to fix a real conflict, when `npm run work:ready` says the branch is behind, or after a stacked PR is retargeted to `main` (see `AGENTS.md` §2 rule 6).
 
 ---
 

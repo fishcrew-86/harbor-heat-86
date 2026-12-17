@@ -83,7 +83,8 @@ export class TrafficMeshes {
       const yaw = old.yaw + alpha*Math.atan2(Math.sin(delta), Math.cos(delta));
       const x = old.x + alpha*(car.pos.x-old.x), z = old.z + alpha*(car.pos.z-old.z);
       const world = this.transform.makeRotationY(yaw).setPosition(x, 0, z);
-      const signal = car.path.length-car.s < 22 && (seconds + car.id*0.17) % 0.8 < 0.4 ? car.path.turn : 0;
+      const intent = car.change?.signal ?? (car.path.length-car.s < 22 ? car.path.turn : 0);
+      const signal = (seconds + car.id*0.17) % 0.8 < 0.4 ? intent : 0;
       for (const batch of m.batches) {
         batch.setMatrixAt(m.used, world);
         const mat = batch.material;

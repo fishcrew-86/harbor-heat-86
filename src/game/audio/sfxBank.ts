@@ -12,6 +12,8 @@
  * Live gameplay plays them through src/game/audio/sfxPlayer.ts (pickup, trunk load, payout).
  */
 
+import { horn, previewPass } from './trafficAudio';
+
 export interface SfxDef {
   description: string;
   /** Total length including tail, used to size offline renders */
@@ -103,6 +105,8 @@ function pushDoor(ctx: BaseAudioContext, out: AudioNode, t0: number, weight: num
 }
 
 export const SFX_BANK: Record<string, SfxDef> = {
+  traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
+  traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
   ui_click: {
     description: 'Short neon UI blip for HUD buttons and phone menus',
     durationSec: 0.12,

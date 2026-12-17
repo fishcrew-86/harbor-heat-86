@@ -7,6 +7,7 @@ export interface TrafficBody {
   vel: Vec3;
   radius: number;
   reserved?: Crosswalk;
+  vehicle?: { yaw: number; width: number };
 }
 
 export interface Pedestrian {

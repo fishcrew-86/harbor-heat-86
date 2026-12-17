@@ -43,7 +43,7 @@ How much the police can tie crimes to a player personally. Unlike **Heat**, it l
 _Avoid_: Notoriety, reputation, suspicion
 
 **Illicit Goods**:
-Items and **Dirty Cash** the police will confiscate, such as heist loot, stolen goods, contraband and unregistered weapons.
+Items and **Dirty Cash** the police will confiscate, such as heist loot, stolen goods, contraband (including cloned keycards, jammers and vault drills) and unregistered weapons.
 _Avoid_: Contraband (when meaning all of it), loot
 
 **Bust**:
@@ -82,8 +82,28 @@ _Avoid_: Hideout shop, terminal
 A hidden pickup spot in the city where orders and goods are left to be collected.
 _Avoid_: Drop point, mailbox
 
+**Essentials**:
+The placeable items that give a **Hideout** its basic functions: laptop, bed, **Cash Stash**, **Tool Locker**, **Key Rack** and **Fleet Screen**.
+_Avoid_: Furniture, terminal features
+
 **Well Rested**:
-A bonus a player gets from sleeping in a good bed at their **Hideout**.
+A timed bonus a player gets from sleeping in a bed at their **Hideout**; better beds add more benefits. Sleeping never changes the time of day.
+
+**Cash Stash**:
+The container in a **Hideout** where a player keeps **Dirty Cash** in the open, where a **Hideout Raid** can take it. It comes as a Shoebox, Lockbox or Strongbox.
+_Avoid_: Hidden Storage, Hidden Safe (both are raid-proof)
+
+**Tool Locker**:
+Where a player keeps the tools and weapons they aren't carrying. It is not **Hidden Storage**.
+_Avoid_: Armory, utility belt
+
+**Key Rack**:
+The rack in a **Hideout** where a player hangs a vehicle's key to put that vehicle away, or takes one to bring it out.
+_Avoid_: Garage menu, vehicle spawner
+
+**Fleet Screen**:
+The screen in a **Hideout** that shows a player's AI vans, their routes and the available jobs, and gives the vans orders.
+_Avoid_: Dispatch terminal, planning board
 
 **Money Printer**:
 A machine placed in a **Hideout** that slowly prints **Dirty Cash** while it has power. It comes in Small, Medium and Huge.
@@ -111,7 +131,7 @@ _Avoid_: Real estate terminal, property menu
 
 **Hidden Safe**:
 The concealed compartment in a Tier 1 or Tier 2 **Hideout** that acts as **Hidden Storage**. Items stored inside are inactive and cannot run while hidden.
-_Avoid_: Stash box, lockbox
+_Avoid_: Stash box, floor safe
 
 **Hidden Room**:
 A walk-in concealed chamber behind an auto-closing secret door in a Tier 3 **Hideout**. Acts as **Hidden Storage** and allows live **Money Printers** and **Power Coolers** to run inside under the Hideout's shared **Power Limit**.
