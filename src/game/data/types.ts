@@ -14,14 +14,17 @@ export type ItemCategory = 'compact' | 'bulk';
 /** Money printers (ADR-019), placed in your hideout */
 export type PrinterKind = 'printer_small' | 'printer_medium' | 'printer_huge';
 
+/** The guns you can carry (gunConfig.ts); `sidearm` is the 9mm */
+export type GunItemKind = 'sidearm' | 'smg' | 'bolt_rifle' | 'shotgun' | 'assault_rifle' | 'machine_gun';
+
 export type ItemKind =
   | PrinterKind
+  | GunItemKind
   | 'cash_dirty'
   | 'cyber_stash'
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
-  | 'sidearm'
   | 'power_cooler'
   | 'smuggle_crate';
 
@@ -369,6 +372,13 @@ export interface PrinterState {
   status: PrinterStatus;
 }
 
+export interface SavedGun {
+  kind: GunItemKind;
+  ammo: number;
+  spareAmmo: number;
+  suppressor?: 'fitted' | 'off';
+}
+
 export interface ItemEntity {
   id: string;
   kind: ItemKind;
@@ -382,8 +392,10 @@ export interface ItemEntity {
   placedHideoutItemId?: string;
   /** For money printers (#287) */
   printer?: PrinterState;
-  /** For sidearm: remaining magazine rounds */
+  /** Guns: rounds in the magazine, rounds in spare magazines, and its suppressor if one was bought */
   ammo?: number;
+  spareAmmo?: number;
+  suppressor?: 'fitted' | 'off';
   /** For garbage bag: collected litter pieces (0..5) */
   trashCount?: number;
   /** For freight pallet: destination freight node ID & integrity 0..100 */
@@ -470,6 +482,8 @@ export interface AgentState {
   health: number;
   alive: boolean;
   shootCooldown: number;
+  /** The gun being reloaded and the seconds left */
+  reload?: { gunId: string; sec: number };
   /** Holding aim (right mouse) on foot: tighter camera, slower walk, gun raised */
   aiming?: boolean;
   /** Standing on a surface (false mid-jump or falling) */
@@ -590,6 +604,8 @@ export interface CareerEconomyState {
   placeableInventory: PlaceableInventoryItem[];
   /** Your printers in hands, in a trunk or on the ground: world items aren't saved, so these come back as stowed (#287) */
   loosePrinters: { kind: ItemKind; value: number; printer: PrinterState }[];
+  /** Your guns in hands, in a trunk or on the ground, so they come back after a reload; null until the first save (#354) */
+  guns: SavedGun[] | null;
   ownedFrontIds: string[];
   powerCapacity: number;
   powerUsed: number;
@@ -642,7 +658,12 @@ export interface PlayerInput {
   drop: boolean;
   trade: boolean;
   toggleMask: boolean;
+  /** One click of the trigger */
   fireSidearm: boolean;
+  /** The trigger is down: automatic guns keep firing */
+  fireHeld?: boolean;
+  /** Fit or remove the held gun's suppressor */
+  toggleSuppressor?: boolean;
   /** Jump on foot (Space) */
   jump: boolean;
   /** Aim on foot (hold right mouse) */
@@ -660,7 +681,7 @@ export interface PlayerInput {
   flightPitch?: number;
 }
 
-/** One pistol shot (or dry-fire click) for the renderer to play back: tracer, muzzle flash, impact, sound. */
+/** One shot (or dry-fire click) for the renderer to play back: tracer, muzzle flash, impact, sound. */
 export interface ShotEvent {
   seq: number;
   shooterId: string;
@@ -670,6 +691,10 @@ export interface ShotEvent {
   hit: 'agent' | 'vehicle' | 'world' | 'none';
   targetId: string | null;
   killed: boolean;
+  gun: GunItemKind;
+  suppressed: boolean;
+  /** Where a shotgun's other pellets went */
+  pellets?: { to: Vec3; hit: ShotEvent['hit'] }[];
 }
 
 export type DebugTargetId =

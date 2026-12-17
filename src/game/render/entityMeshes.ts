@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
-import { createGunModel, type GunModel } from './gunMeshes';
+import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -1132,8 +1133,8 @@ export function createItemRig(item: ItemEntity): ItemRig {
     const tie = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.03), flatMat(0xe6c34a, 0.6, 0));
     tie.position.y = 0.27;
     root.add(bag, neck, tie);
-  } else if (item.kind === 'sidearm') {
-    const gun = createGunModel('pistol');
+  } else if (isGun(item.kind)) {
+    const gun = createGunModel(gunModelKind(item.kind), item.suppressor === 'fitted');
     root.add(gun.root);
     return { root, bounds: new THREE.Box3().setFromObject(root), gun };
   } else if (item.kind === 'power_cooler') {
