@@ -170,7 +170,8 @@ export function computeBotVehicleInput(
   elapsedSec: number,
   activeRaid?: ActiveRaidState | null,
   lanePatrol = false,
-  traffic: readonly TrafficBody[] = []
+  traffic: readonly TrafficBody[] = [],
+  zones: readonly import('./perception').SearchZone[] = []
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -195,6 +196,32 @@ export function computeBotVehicleInput(
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
       return followRoadGraphToward(city, vehicle, localAgent.pos, chaseSpeed, heat >= 2, [], traffic);
+    }
+    if (zones.length) {
+      bot.botState = 'search';
+      vehicle.sirenActive = false;
+      const unit = bot.id.charCodeAt(bot.id.length-1);
+      const sweep = Math.floor(elapsedSec/10);
+      const zone = zones[(unit + Math.floor(sweep/2)) % zones.length];
+      const nodes = city.roadGraph.filter(n => Math.hypot(n.x-zone.pos.x, n.z-zone.pos.z) <= zone.radius);
+      // Keep a stable destination on approach. Sweep only inside the search area.
+      const inside = distXZ(vehicle.pos, zone.pos) <= zone.radius;
+      const node = nodes.length ? nodes[(unit + (inside ? sweep : 0)) % nodes.length] : undefined;
+      const goal = node ? { x: node.x, y: 0, z: node.z } : zone.pos;
+      // The road can end just outside the circle. Cross the last few metres
+      // at low speed and hold there rather than routing back onto the street.
+      if (!node && distXZ(vehicle.pos, goal) <= zone.radius + 12) {
+        const edge = nearestStreet(city, goal);
+        if (edge && Math.hypot(edge.point.x-goal.x, edge.point.z-goal.z) > zone.radius) {
+          if (inside || vehicle.speed > 7) return IDLE_CMD;
+          return steerToward(vehicle, goal, 7, false);
+        }
+      }
+      // Slow down to inspect each search point instead of overshooting it at pursuit speed.
+      const gap = distXZ(vehicle.pos, goal);
+      if (gap < 7 || (gap < 24 && vehicle.speed > 7)) return IDLE_CMD;
+      const cmd = followRoadGraphToward(city, vehicle, goal, 14, false, blockedBridgeIds, traffic);
+      return vehicle.speed > (inside ? 7 : 12) ? { ...cmd, throttle: 0 } : cmd;
     }
     bot.botState = 'patrol';
     vehicle.sirenActive = false;

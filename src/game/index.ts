@@ -1,4 +1,5 @@
 import { PedestrianMeshes } from './render/pedestrianMeshes';
+import { WitnessMarkers } from './render/witnessMarkers';
 import { createPopulation } from './sim/pedestrians';
 import { TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
@@ -185,6 +186,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const doorMeshes = createDoorMeshes(sim.doors);
   scene.add(doorMeshes.root);
   const crowd = new PedestrianMeshes();
+  const witnesses = new WitnessMarkers();
+  scene.add(witnesses);
   scene.add(crowd.root);
 
   // 4. Camera Rig & Diegetic HUD
@@ -471,6 +474,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const snap = sim.getSnapshot();
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
+    witnesses.visible = overlaysVisible && snap.isHost;
+    if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
     if (traffic && sim.traffic) traffic.root.visible = snap.isHost;
 
     // Sync vehicles
@@ -602,7 +607,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
     gps.canvas.hidden = !overlaysVisible;
     if (overlaysVisible || gps.open) {
-      gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw, snap.career.pinnedWaypoint, snap.career.blockedBridgeIds);
+      gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
+        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : []);
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
 
@@ -826,6 +832,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     window.removeEventListener('resize', onResize);
     sim.dispose();
     crowd.dispose();
+    witnesses.dispose();
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
