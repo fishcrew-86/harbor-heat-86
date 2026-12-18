@@ -575,6 +575,7 @@ export interface PlacementPreviewState {
 }
 
 export interface CareerEconomyState {
+  maskOn?: boolean;
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;

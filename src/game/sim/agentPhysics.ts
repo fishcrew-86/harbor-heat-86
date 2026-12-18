@@ -52,7 +52,7 @@ export function stepAgentOnFoot(
     agent.yaw -= input.steer * 2.5 * dt;
   }
 
-  agent.aiming = Boolean(input.aim);
+  agent.aiming = Boolean(input.aim && (!agent.isLocal || agent.masked));
   const grounded = agent.grounded ?? true;
   const baseSpeed = agent.aiming ? WALK_SPEED * AIM_SPEED_K : input.sprint ? SPRINT_SPEED : WALK_SPEED;
   const speed = baseSpeed * carryWeightPenalty;

@@ -920,7 +920,7 @@ const BULK_ARM_SPREAD = 0.235;
  * `bulkCarry`: the active hand slot holds bulk cargo (a freight pallet, a duffel): the arms reach forward and
  * out to grip its sides, the stride shortens and the torso leans back against the weight.
  */
-export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry = false, gun: 'none' | 'low' | 'aim' = 'none', time = 0): void {
+export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
   rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
@@ -937,8 +937,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   const brace = bulkCarry ? 0.34 - 0.45 : 0;
   rig.rightLeg.rotation.x = swing + brace;
   rig.leftLeg.rotation.x = -swing + brace;
-  const holding = a.slots[a.activeSlot] !== null;
-  const hands: Hands = gun !== 'none' ? `gun_${gun}` : !holding ? 'free' : bulkCarry ? 'bulk' : 'light';
+  const holding = gun !== 'concealed' && a.slots[a.activeSlot] !== null;
+  const hands: Hands = gun !== 'none' && gun !== 'concealed' ? `gun_${gun}` : !holding ? 'free' : bulkCarry ? 'bulk' : 'light';
   const pose = walkPose({ phase, speed, time, hands });
   (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeR, 0, 0);
   (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeL, 0, 0);
