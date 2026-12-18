@@ -4657,6 +4657,39 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'career (#315): old saves keep starter tools and purchased tools survive a reload',
+    run: () => withSaves(() => {
+      localStorage.setItem('harbor_heat_save_v1', JSON.stringify({ dirtyCash: 6000 }));
+      const first = new AgentHarness({ roomId: 'tool-save' }).sim;
+      const belt = first.getLocalAgent().utilityBelt;
+      expect(belt.mask && belt.lockpick && !belt.drill, 'legacy save should receive starter tools');
+      first.hideoutBuyTool('drill');
+      const next = new AgentHarness({ roomId: 'tool-save' }).sim;
+      expect(next.getLocalAgent().utilityBelt.drill && next.career.dirtyCash === 500, 'reload should keep drill and cost');
+    }),
+  },
+  {
+    name: 'career (#315): damage and bumpers follow individual fleet vehicles across reloads',
+    run: () => withSaves(() => {
+      localStorage.setItem('harbor_heat_save_v1', JSON.stringify({ aiFleetCount: 2 }));
+      const first = new AgentHarness({ roomId: 'fleet-save' }).sim;
+      const vans = first.vehicles.filter(v => v.id.startsWith('fleet_van_'));
+      vans[1].health = 42;
+      const sedan = first.vehicles.find(v => v.id === 'spawn_player_sedan')!;
+      sedan.health = 10;
+      sedan.hasRamBumper = true;
+      first.vehicles.find(v => v.id === 'spawn_freight_truck')!.health = 0;
+      first.step(createEmptyPlayerInput(), 1 / 60);
+      const next = new AgentHarness({ roomId: 'fleet-save' }).sim;
+      const restored = next.vehicles.filter(v => v.id.startsWith('fleet_van_'));
+      expect(restored[0].health === restored[0].maxHealth && restored[1].health === 42, 'hired vans swapped damage');
+      const car = next.vehicles.find(v => v.id === sedan.id)!;
+      const truck = next.vehicles.find(v => v.id === 'spawn_freight_truck')!;
+      expect(car.health === 10 && car.hasRamBumper && !car.disabled, 'sedan lost its damage or bumper');
+      expect(truck.health === 0 && truck.disabled && !truck.hasRamBumper, 'wreck should stay disabled without a bumper');
+    }),
+  },
+  {
     name: 'printers: placed, stowed, carried and hidden survive a reload with their cash',
     run: () => withSaves(() => {
       const first = new AgentHarness({ roomId: 'printer-save' });
