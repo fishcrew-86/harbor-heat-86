@@ -5034,9 +5034,10 @@ const scenarios: Scenario[] = [
       me.pos.x += 2;
       h.wait(16);
       expect(heat() === 3 && sense.tracked?.pos.x === me.pos.x, 'visible player keeps Heat and updates last sighting');
-      // Traffic can move the player after the officer looks away.
+      // Keep traffic from pushing the player back into view during the cooldown.
       const last = { ...me.pos };
       cop.yaw = Math.PI;
+      cop.pos = { ...last, z: last.z - 100 };
       h.wait(16);
       expect(heat() === 3, 'hiding inside the zone does not cool Heat');
       me.pos.x += 150;
