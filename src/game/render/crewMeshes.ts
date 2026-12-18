@@ -1,0 +1,88 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import crew1Url from '../../assets/models/crew_1.glb?url';
+import crew2Url from '../../assets/models/crew_2.glb?url';
+import crew3Url from '../../assets/models/crew_3.glb?url';
+import crew4Url from '../../assets/models/crew_4.glb?url';
+import crew5Url from '../../assets/models/crew_5.glb?url';
+import crew6Url from '../../assets/models/crew_6.glb?url';
+import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
+import { addOccludedSilhouette, setMasked, type AgentRig } from './entityMeshes';
+
+/** The crew's Blender-built bodies (art/baku/crew.js, #341), fitted onto the joints of the box body. */
+const CREW_URL: Record<CrewModel, string> = { 1: crew1Url, 2: crew2Url, 3: crew3Url, 4: crew4Url, 5: crew5Url, 6: crew6Url };
+
+type Parts = Map<string, THREE.BufferGeometry>;
+
+let cloth: THREE.MeshStandardMaterial | undefined;
+/** One material for every crew member: their colours are painted onto the corners */
+const crewMaterial = () => (cloth ??= new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 }));
+
+/** Joins a part's pieces into one mesh, so a whole character costs about a dozen draw calls */
+function paintPart(part: THREE.Object3D, look: CrewLook): THREE.BufferGeometry {
+  const pieces: THREE.BufferGeometry[] = [];
+  part.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const piece = new THREE.BufferGeometry();
+    piece.setIndex(mesh.geometry.index);
+    for (const key of ['position', 'normal']) piece.setAttribute(key, mesh.geometry.getAttribute(key));
+    const c = new THREE.Color(crewColor(look, (mesh.material as THREE.Material).name as CrewPaint));
+    const n = piece.getAttribute('position').count;
+    piece.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+    pieces.push(piece);
+  });
+  return mergeGeometries(pieces);
+}
+
+const looks = new Map<number, Promise<Parts>>();
+/** A look's parts, loaded and painted once and then shared */
+function loadLook(index: number): Promise<Parts> {
+  let parts = looks.get(index);
+  if (!parts) {
+    const look = CREW_LOOKS[index];
+    parts = new GLTFLoader().loadAsync(CREW_URL[look.model]).then(({ scene }) => new Map(Object.keys(CREW_JOINTS).map((name) => [name, paintPart(scene.getObjectByName(name)!, look)])));
+    looks.set(index, parts);
+  }
+  return parts;
+}
+
+/** Resolves once every crew body asked for so far has loaded or failed (for captures) */
+export const crewModelsSettled = (): Promise<unknown> => Promise.allSettled(looks.values());
+
+/** Swaps the box body for the crew member of this garage bay once it has loaded. If it can't load, the box body stays. */
+export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
+  const index = crewLookIndex(bay);
+  let parts: Parts;
+  try {
+    parts = await loadLook(index);
+  } catch (err) {
+    looks.delete(index); // try again for the next one
+    console.warn(`Could not load crew character ${index + 1}`, err);
+    return;
+  }
+  const { leftLeg, rightLeg, leftArm, rightArm, torso, hips, head } = rig;
+  const joints: Record<string, THREE.Object3D> = {
+    pelvis: hips, torso, head, hair: head, mask: head,
+    thigh_l: leftLeg, thigh_r: rightLeg, shin_l: leftLeg.userData.knee, shin_r: rightLeg.userData.knee,
+    upper_arm_l: leftArm, upper_arm_r: rightArm, forearm_l: leftArm.userData.elbow, forearm_r: rightArm.userData.elbow,
+  };
+  const masked = rig.maskMesh.visible;
+  const outlined = Boolean(rig.maskMesh.userData.hasSilhouette);
+  for (const joint of new Set(Object.values(joints))) {
+    for (const box of joint.children.filter((o) => (o as THREE.Mesh).isMesh) as THREE.Mesh[]) {
+      joint.remove(box); // its outline goes with it
+      box.geometry.dispose();
+    }
+  }
+  for (const [name, geometry] of parts) {
+    const mesh = new THREE.Mesh(geometry, crewMaterial());
+    mesh.castShadow = true;
+    joints[name].add(mesh);
+    if (name === 'mask') rig.maskMesh = mesh;
+    if (name === 'hair') rig.hair = mesh;
+  }
+  setMasked(rig, masked);
+  if (outlined) addOccludedSilhouette(rig);
+}

@@ -771,7 +771,9 @@ export class GameHUD {
     }
 
     if (snap.contextPrompt) {
-      const html = promptHtml(snap.contextPrompt);
+      // taking a wallet (#380) shows how long is left to hold [E]
+      const bar = snap.robProgress === null ? '' : `<div class="sr-prn-hold"><div style="width:${Math.round(snap.robProgress * 100)}%"></div></div>`;
+      const html = promptHtml(snap.contextPrompt) + bar;
       setHtml(this.promptEl, html);
       this.promptEl.style.opacity = '1';
     } else {
