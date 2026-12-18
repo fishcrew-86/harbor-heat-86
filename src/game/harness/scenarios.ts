@@ -43,7 +43,7 @@ import { getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWo
 import { giveItemToAgent } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
-import { stepVehiclePhysics } from '../sim/vehiclePhysics';
+import { resolveVehicleToVehicleCollisions, stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { validateCitySpatialInvariants } from '../sim/spatialValidator';
 import { ITEM_TEMPLATES, PRINTER_CATALOG } from '../data/itemConfig';
 import { gpsCurbPoint, gpsPlaces, gpsRoute, gpsZoomCenter, pickGpsPin } from '../render/gpsMinimap';
@@ -154,6 +154,34 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
+  {
+    name: 'vehicle contact (#375): cruisers meet at the bumpers, sides and corners and still take ram damage',
+    run: (h) => {
+      const pair = h.sim.vehicles.filter(v => v.archetype === 'police').slice(0, 2);
+      const [a, b] = pair;
+      const meet = (yaw: number, x: number, z: number, speed = 0) => {
+        a.yaw = 0;
+        b.yaw = yaw;
+        a.pos = { x: 0, y: 0, z: 0 };
+        b.pos = { x, y: 0, z };
+        a.vel = { x: 0, y: 0, z: speed };
+        b.vel = { x: 0, y: 0, z: 0 };
+        a.hasRamBumper = b.hasRamBumper = true;
+        const events = resolveVehicleToVehicleCollisions(pair);
+        return { x: b.pos.x - a.pos.x, z: b.pos.z - a.pos.z, events };
+      };
+      const near = (n: number, target: number) => Math.abs(n - target) < 1e-6;
+      expect(near(meet(Math.PI, 0, 4.9).z, 5), 'push bars should meet nose to nose');
+      expect(near(meet(0, 0, 4.7).z, 4.855), 'rear bumper should stop a following car');
+      expect(near(meet(0, 1.8, 0).x, 1.94), 'side panels should meet');
+      expect(near(meet(0, 2.1, 0).x, 2.1), 'adjacent cars should pass freely');
+      expect(near(meet(Math.PI / 2, 0, 3.3).z, 3.47), 'nose should meet the side panel');
+      const health = a.health + b.health;
+      const hit = meet(Math.PI, 0, 4.9, 14);
+      expect(hit.events.length === 1 && near(hit.events[0].impactSpeed, 14), 'expected one ram at closing speed');
+      expect(near(health - a.health - b.health, 21 * 1.15), 'ram damage or bumper protection changed');
+    },
+  },
   {
     name: 'alder point: the Wren Passage is walkable through the backyard and gate',
     run: (h) => {
@@ -2478,7 +2506,8 @@ const scenarios: Scenario[] = [
       const ram = h.sim.vehicles.find((v) => v.driverId && v.driverId !== h.sim.getLocalAgent().id)!;
       expect(ram, 'need a bot car to ram the sedan');
       const fwd = { x: Math.sin(sedan.yaw), z: Math.cos(sedan.yaw) };
-      sedan.vel = { x: 0, y: 0, z: 0 };
+      // Both vehicles approach so the first bumper contact delivers a hard hit to the sedan.
+      sedan.vel = { x: fwd.x * 30, y: 0, z: fwd.z * 30 };
       ram.pos = { x: sedan.pos.x + fwd.x * 7, y: sedan.pos.y, z: sedan.pos.z + fwd.z * 7 };
       ram.yaw = sedan.yaw + Math.PI;
       ram.vel = { x: -fwd.x * 30, y: 0, z: -fwd.z * 30 };

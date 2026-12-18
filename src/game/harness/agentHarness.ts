@@ -495,7 +495,8 @@ export class AgentHarness {
         if (unstickTicks > 0) {
           unstickTicks--;
           inp.throttle = -1;
-          inp.steer = clamp(diff * 1.45, -1, 1); // reverse while turning toward target
+          // Back out at an angle when blocked head-on, or we drive into the same bumper forever.
+          inp.steer = Math.abs(diff) < 0.2 ? 1 : clamp(diff * 1.45, -1, 1);
         } else {
           const dWp = Math.hypot(wp.x - pos.x, wp.z - pos.z);
           const sharp = Math.abs(diff) > 1.25;
