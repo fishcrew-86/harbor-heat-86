@@ -26,8 +26,9 @@ export class GlassFx {
     let count = 0, volume = 0;
     for (const [id, p] of glass.broken) {
       if (!this.bursts.has(id)) {
-        this.bursts.set(id, time);
+        this.bursts.set(id, glass.historical.has(id) ? -Infinity : time);
         for (const pane of this.panes) if (pane.userData.shopGlass === id) pane.visible = false;
+        if (glass.historical.has(id)) continue;
         const distance = Math.hypot(p.x-listener.x, p.z-listener.z, p.y-listener.y);
         if (distance < 40) volume = Math.max(volume, (1-distance/40)**2);
       }

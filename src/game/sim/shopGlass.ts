@@ -41,7 +41,7 @@ export class ShopGlass {
   readonly windows: Pane[];
   private readonly doors: DoorState[];
 
-  constructor(city: CityConfig, doors: DoorState[], private readonly report: (pos: Vec3) => void) {
+  constructor(city: CityConfig, doors: DoorState[], private readonly report: (pos: Pane) => void) {
     this.windows = panes(city);
     this.doors = doors.filter(d => d.def.kind === 'swing');
   }
@@ -68,6 +68,18 @@ export class ShopGlass {
           x: def.x+side*half*def.nz-Math.cos(yaw)*(half-0.01)/2,
           z: def.z-side*half*def.nx+Math.sin(yaw)*(half-0.01)/2 };
       }
+    }
+  }
+
+  readonly historical = new Set<string>();
+
+  // Resolve only local, intact panes. Repeated packets must not replay effects or alert witnesses.
+  receive(ids: string[], historical: boolean) {
+    const wanted = new Set(ids);
+    for (const pane of this.intact()) {
+      if (!wanted.has(pane.id)) continue;
+      this.broken.set(pane.id, pane);
+      if (historical) this.historical.add(pane.id);
     }
   }
 

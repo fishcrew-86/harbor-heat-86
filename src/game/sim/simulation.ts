@@ -346,7 +346,10 @@ export class GameSimulation {
     this.props = new PropField(this.city);
     this.shotColliders = cachedColliders.shotColliders;
     this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
-    this.glass = new ShopGlass(this.city, this.doors, pos => this.perception.notice('glass', pos));
+    this.glass = new ShopGlass(this.city, this.doors, pane => {
+      this.perception.notice('glass', pane);
+      this.roomSync.sendGlassBreak(pane.id);
+    });
     this.doorColliders = buildDoorColliders(this.doors);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders];
 
@@ -354,6 +357,8 @@ export class GameSimulation {
       roomId,
       {
         onRemoteEvent: (text) => this.sandbox.pushEvent(text, 'info'),
+        brokenPanes: () => this.glass.broken.keys(),
+        onGlass: (ids, historical) => this.glass.receive(ids, historical),
         onHostWorldSync: (blockedBridgeIds) => {
           this.career.blockedBridgeIds = blockedBridgeIds;
         },
@@ -2368,8 +2373,7 @@ export class GameSimulation {
         if (burst) this.burstReportedSec = this.elapsedSec;
         this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
       }
-      const chest = { ...local.pos, y: local.pos.y+1.4 };
-      for (const hit of hits) this.glass.shoot(chest, hit.point);
+      for (const hit of hits) this.glass.shoot(muzzle, hit.point);
     }
   }
 

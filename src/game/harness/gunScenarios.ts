@@ -50,6 +50,57 @@ function target(h: AgentHarness, metres: number): AgentState {
 
 export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'glass (#364): a host shot reaches the connected client and a late joiner inherits it silently',
+    run: () => {
+      // Deliver room packets synchronously so the scenario can advance one tick at a time.
+      const original = globalThis.BroadcastChannel;
+      const channels = new Set<TestChannel>();
+      class TestChannel {
+        onmessage?: (event: { data: unknown }) => void;
+        constructor() { channels.add(this); }
+        postMessage(data: unknown) {
+          for (const other of channels) if (other !== this) other.onmessage?.({ data: structuredClone(data) });
+        }
+        close() { channels.delete(this); }
+      }
+      const players: AgentHarness[] = [];
+      const join = () => {
+        const player = new AgentHarness({ roomId: 'glass-session' });
+        players.push(player);
+        player.wait(0.1);
+        return player.sim;
+      };
+      try {
+        globalThis.BroadcastChannel = TestChannel as unknown as typeof BroadcastChannel;
+        const a = join(), b = join();
+        players[0].wait(0.1);
+        const [host, client] = a.roomSync.isHost ? [a, b] : [b, a];
+        const pane = host.glass.windows.find(p => p.id.endsWith('/front/1'))!;
+        const side = (d: number) => ({ x: pane.x + d*Math.sin(pane.yaw), y: pane.y, z: pane.z + d*Math.cos(pane.yaw) });
+        host.glass.shoot(side(1), side(-1));
+        expect(client.glass.broken.has(pane.id) && !client.glass.historical.size, 'client missed live impact');
+        const late = join();
+        expect(late.glass.broken.has(pane.id) && late.glass.historical.has(pane.id), 'missing silent history');
+      } finally {
+        for (const player of players) player.dispose();
+        globalThis.BroadcastChannel = original;
+      }
+    },
+  },
+  {
+    name: 'glass (#364): live breaks and silent join history are idempotent and ignore unknown panes',
+    run: (h) => {
+      const glass = h.sim.glass;
+      const [first, second] = glass.windows;
+      glass.receive([first.id, 'missing'], false);
+      glass.receive([first.id, second.id], true);
+      glass.receive([second.id], false);
+      expect(glass.broken.size === 2 && !glass.historical.has(first.id), 'duplicate changed a live break');
+      expect(glass.historical.size === 1 && glass.historical.has(second.id), 'history must not replay a crash');
+      expect(!h.sim.perception.zones.length, 'sync must not create another crime report');
+    },
+  },
+  {
     name: 'glass (#364): a silent shot breaks one pane and a civilian reports the crash',
     run: (h) => {
       const me = standReady(h), sim = h.sim;

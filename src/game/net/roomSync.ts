@@ -20,6 +20,7 @@ export interface PeerStatePacket {
 export type RoomSyncMessage =
   | { type: 'state'; payload: PeerStatePacket }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
+  | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'door'; peerId: string; doorId: string }
   | { type: 'leave'; peerId: string };
@@ -27,6 +28,8 @@ export type RoomSyncMessage =
 export interface RoomSyncCallbacks {
   onRemoteEvent: (text: string) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
+  brokenPanes?: () => Iterable<string>;
+  onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273) */
   onDoorPressed?: (doorId: string) => void;
 }
@@ -94,10 +97,21 @@ export class RoomSyncAdapter {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'state') {
       if (msg.payload.peerId === this.peerId) return;
+      // Send the existing room's history before election. A new arrival may become host.
+      if (!this.peers.has(msg.payload.peerId) && this.isHost) {
+        const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
+        if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, forPeer: msg.payload.peerId, ids });
+      }
       this.peers.set(msg.payload.peerId, { ...msg.payload, ts: Date.now() });
     } else if (msg.type === 'host_world') {
       if (msg.hostId === this.peerId || this.isHost) return;
       this.callbacks.onHostWorldSync?.(msg.blockedBridgeIds);
+    } else if (msg.type === 'glass') {
+      if (msg.peerId === this.peerId || !Array.isArray(msg.ids)) return;
+      if (msg.forPeer !== undefined) {
+        if (msg.forPeer !== this.peerId) return;
+      } else if (msg.peerId !== [this.peerId, ...this.peers.keys()].sort()[0]) return;
+      this.callbacks.onGlass?.(msg.ids, msg.forPeer !== undefined);
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
@@ -132,6 +146,10 @@ export class RoomSyncAdapter {
     if (this.isHost) {
       this.transmit({ type: 'host_world', hostId: this.peerId, blockedBridgeIds });
     }
+  }
+
+  sendGlassBreak(id: string): void {
+    if (this.isHost) this.transmit({ type: 'glass', peerId: this.peerId, ids: [id] });
   }
 
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
