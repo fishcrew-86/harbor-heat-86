@@ -1,5 +1,5 @@
 import { rng, type Crosswalk } from '../data/streetLayout';
-import { CIVILIAN_TUNING as TUNING } from '../data/civilianConfig';
+import { CIVILIAN_TUNING as TUNING, HOLD_UP } from '../data/civilianConfig';
 import type { Vec3 } from '../data/types';
 import type { SolidBox } from './math';
 import { hipCentre, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, torsoForward, type Ragdoll, type RagdollWorld } from './ragdoll';
@@ -14,7 +14,7 @@ export interface TrafficBody {
 }
 
 /** The second line is what a hit puts people through (#335) */
-export type CivilianState = 'idle' | 'planning' | 'walking' | 'waiting'
+export type CivilianState = 'idle' | 'planning' | 'walking' | 'waiting' | 'heldUp'
   | 'stumbling' | 'ragdoll' | 'down' | 'gettingUp' | 'returning' | 'dead';
 
 export interface Pedestrian {
@@ -36,6 +36,8 @@ export interface Pedestrian {
   faceUp: boolean;
   /** 1 = solid, 0 = gone */
   fade: number;
+  /** Already robbed (#380): they won't hand over a second wallet */
+  robbed?: boolean;
 }
 
 export interface CivilianHit {
@@ -89,6 +91,11 @@ interface Walker extends Pedestrian {
   goneAt?: number;
   /** Going although someone can see it */
   fading: boolean;
+  /** Held up: seconds left before they bolt, and the gun they face */
+  cover: number;
+  threat?: Vec3;
+  /** Seconds left of running away */
+  fleeSec: number;
 }
 
 const HIT_STATES: ReadonlySet<CivilianState> = new Set(['stumbling', 'ragdoll', 'down', 'gettingUp', 'returning', 'dead']);
@@ -103,7 +110,7 @@ function makeWalker(id: number, pos: Vec3, pace: number, pause: number): Walker 
     id, pos: { ...pos }, anchor: pos, trail: [pos], yaw: 0, speed: 0, near: false, state: 'idle',
     pace, pause, stalled: 0, path: [], pending: 0, waiting: 0,
     health: TUNING.health, scale: 0.94 + (id * 7 % 13) / 100, rise: 0, faceUp: false, fade: 1,
-    hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, blocked: 0, fading: false,
+    hurtAt: new Map(), timer: 0, stumble: { x: 0, y: 0, z: 0 }, hitByPlayer: false, lastThud: -1, blocked: 0, fading: false, cover: 0, fleeSec: 0,
   };
 }
 
@@ -183,6 +190,73 @@ export class PedestrianPopulation {
     Object.assign(w, { pos: { ...pos }, anchor: { ...pos }, trail: [{ ...pos }], path: [], search: undefined, speed: 0, pause: pauseSec, state: 'idle', near: true,
       health: TUNING.health, ragdoll: undefined, rise: 0, fade: 1, fading: false, goneAt: undefined, way: undefined });
     w.hurtAt.clear();
+  }
+
+  /** Someone a hold-up can stop: standing or walking, not hurt or already fleeing a robbery */
+  canHoldUp(id: number): boolean {
+    const w = this.walkers.find((p) => p.id === id);
+    return Boolean(w && w.near && !HIT_STATES.has(w.state) && !w.ragdoll);
+  }
+
+  /**
+   * A masked gun pointed at them (#380). They freeze, face it and put their hands up, and stay that way while it
+   * keeps covering them. Someone already robbed runs instead.
+   */
+  holdUp(id: number, from: Vec3): 'heldUp' | 'fled' | 'ignored' {
+    const w = this.walkers.find((p) => p.id === id);
+    if (!w || !this.canHoldUp(id)) return 'ignored';
+    if (w.robbed) {
+      if (w.fleeSec <= 0) this.flee(w, from);
+      return 'fled';
+    }
+    if (w.state !== 'heldUp') Object.assign(w, { state: 'heldUp', path: [], search: undefined, call: undefined, speed: 0, fleeSec: 0 });
+    w.cover = HOLD_UP.coverSec;
+    w.threat = { ...from };
+    w.yaw = Math.atan2(from.x - w.pos.x, from.z - w.pos.z);
+    return 'heldUp';
+  }
+
+  /** They hand over their wallet and run. False if they weren't being held up. */
+  rob(id: number, from: Vec3): boolean {
+    const w = this.walkers.find((p) => p.id === id);
+    if (!w || w.state !== 'heldUp') return false;
+    w.robbed = true;
+    this.flee(w, from);
+    // once clear, they phone it in (ADR-027)
+    w.call = { source: { ...from }, run: HOLD_UP.fleeSec / 2, remaining: 10 };
+    return true;
+  }
+
+  /** The gun has gone: they run without paying */
+  release(id: number): void {
+    const w = this.walkers.find((p) => p.id === id);
+    if (w?.state === 'heldUp') this.flee(w, w.threat ?? w.pos);
+  }
+
+  /** Off at a run, to the reachable spot that takes them farthest from `from` */
+  private flee(w: Walker, from: Vec3): void {
+    let goal: Vec3 | null = null, best = -Infinity;
+    for (let i = 0; i < 6; i++) {
+      const p = this.nav.randomReachablePoint(w.pos, 15, 40, this.hitRandom);
+      if (p && distance(p, from) > best) {
+        best = distance(p, from);
+        goal = p;
+      }
+    }
+    Object.assign(w, { state: 'idle', path: [], search: undefined, pause: 0, stalled: 0, waiting: 0, anchor: w.pos, trail: [w.pos], fleeSec: HOLD_UP.fleeSec, threat: undefined });
+    if (!goal) return;
+    const search = this.nav.requestPath(w.pos, goal);
+    let result = search.next();
+    for (let i = 0; !result.done && i < 400; i++) result = search.next();
+    if (!result.done) {
+      // a long way round: the planner finishes it over the next ticks
+      w.search = search;
+      w.state = 'planning';
+      return;
+    }
+    w.path = result.value ?? [];
+    if (w.path.length > 1 && distance(w.pos, w.path[0]) < 0.36) w.path.shift();
+    w.state = w.path.length ? 'walking' : 'idle';
   }
 
   /** Deaths since the last call */
@@ -477,6 +551,7 @@ export class PedestrianPopulation {
   }
 
   private paceOf(w: Walker): number {
+    if (w.fleeSec > 0 && w.health >= TUNING.limpHealth) return HOLD_UP.fleePace;
     if (w.call && w.health >= TUNING.limpHealth) return 3.2;
     return w.health < TUNING.limpHealth ? w.pace * TUNING.limpPace : w.pace;
   }
@@ -485,7 +560,7 @@ export class PedestrianPopulation {
   private plan() {
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[this.cursor++ % this.walkers.length];
-      if ((w.pause > 0 && !w.call) || w.path.length || HIT_STATES.has(w.state)) continue;
+      if ((w.pause > 0 && !w.call) || w.path.length || HIT_STATES.has(w.state) || w.state === 'heldUp') continue;
       if (!w.search) {
         const goal = this.nav.randomReachablePoint(w.pos, 12, 65, this.random);
         if (!goal) { w.pause = 1; continue; }
@@ -518,6 +593,15 @@ export class PedestrianPopulation {
         this.recover(w, dt, bodies, cars, world);
         continue;
       }
+      if (w.state === 'heldUp') {
+        // hands up and still: no phone call while a gun is on them
+        w.speed = 0;
+        w.pending = 0;
+        w.call = undefined;
+        if ((w.cover -= dt) <= 0) this.flee(w, w.threat ?? w.pos);
+        continue;
+      }
+      if (w.fleeSec > 0) w.fleeSec = Math.max(0, w.fleeSec - dt);
       // Finish crossing before stopping to make the call.
       if (w.call?.run === 0 && !this.nav.crossingAt(w.pos.x, w.pos.z)) {
         w.speed = 0;
