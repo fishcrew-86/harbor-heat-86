@@ -18,6 +18,7 @@ function standReady(h: AgentHarness): AgentState {
   if (h.sim.getLocalVehicle()) h.press('enter_exit');
   h.wait(0.3);
   const me = h.sim.getLocalAgent();
+  if (!me.masked) h.press('toggle_mask');
   for (const it of h.sim.items) if (it.holderId === me.id) it.consumed = true;
   me.slots = [null, null, null];
   me.activeSlot = 0;
@@ -255,6 +256,7 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
         h.wait(2.5);
 
         h.sim.resetWorld();
+        expect(h.sim.getLocalAgent().masked, 'reloading should keep the mask on');
         const back = gunsIn(h.sim);
         expect(back.map((g) => g.kind).join() === 'smg,machine_gun', `should come back with both guns, got ${back.map((g) => g.kind).join()}`);
         expect(back[0].ammo === smg.ammo && smg.ammo! < GUNS.smg.magazine && back[0].spareAmmo === smg.spareAmmo && back[0].suppressor === 'off', 'the SMG should come back as it was');
@@ -263,6 +265,7 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
         (h.sim as unknown as { triggerBusted: (a: AgentState) => void }).triggerBusted(h.sim.getLocalAgent());
         h.wait(0.1);
         h.sim.resetWorld();
+        expect(!h.sim.getLocalAgent().masked, 'a bust should remove the mask');
         expect(gunsIn(h.sim).length === 0, 'a bust should take every gun, and a reload should not bring one back');
       } finally {
         if (real) Object.defineProperty(globalThis, 'localStorage', real);

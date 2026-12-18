@@ -724,7 +724,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const lost = 1 - dead.after / dead.before;
       expect(lost > 0.02 && lost < 0.1, `the car should lose 2-10% of its speed, not ${(lost * 100).toFixed(1)}%`);
       hit(21, true);
-      expect(heat() === 0 && exposure() === 0, 'masked, one death rounds down to no Heat');
+      expect(heat() === 1 && exposure() === 0, 'masked driving still incurs full Heat');
     },
   },
   {

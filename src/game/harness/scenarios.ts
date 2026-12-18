@@ -1243,6 +1243,7 @@ const scenarios: Scenario[] = [
       land(vault.baseY);
       expect(local.insideBuildingId === site.id, 'the hatch should lead into the security corridor');
       walk(-Math.PI / 2, () => local.pos.x <= vault.x);
+      h.press('toggle_mask');
       h.press('interact');
       expect((h.sim.activeHeist as { nodeId: string } | null)?.nodeId === 'heist_bank_vault', 'vault remains playable after entering from the roof');
       const heist = city.heistNodes.find(({ id }) => id === 'heist_bank_vault')!;
@@ -2539,34 +2540,46 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'mask (#46): the same heist masked gives half the heat and no Exposure',
+    name: 'mask (#361): carried pistol stays concealed until masked',
+    run: (h) => {
+      h.press('enter_exit');
+      const me = h.sim.getLocalAgent();
+      const gun = h.sim.items.find((i) => i.id === me.slots[me.activeSlot]);
+      expect(gun && gun.ammo, 'missing loaded starter pistol');
+      const ammo = gun.ammo;
+      h.hold({ aim: true }, 0.2);
+      expect(!me.aiming, 'aimed while unmasked');
+      h.press('fire');
+      expect(!h.sim.shotEvents.length && gun.ammo === ammo, 'fired while unmasked');
+      h.press('toggle_mask');
+      h.wait(0.2);
+      expect(gun.ammo === ammo, 'civilian shot was buffered');
+      h.press('fire');
+      expect(gun.ammo === ammo - 1, 'could not fire after masking up');
+    },
+  },
+  {
+    name: 'mask (#361): civilian scouting, full alarm Heat, removal only at home',
     run: (h) => {
       const c = h.sim.career;
-      const me = () => h.sim.getLocalAgent();
+      const me = h.sim.getLocalAgent();
       h.cheatGiveTool('keycard');
-      const lab = (masked: boolean) => {
-        (h.sim as unknown as { heistCooldowns: Map<string, number> }).heistCooldowns.clear();
-        arrived(h, 'heist_synchem_lab', { fast: true, timeoutSec: 200 });
-        if (me().masked !== masked) h.press('toggle_mask');
-        expect(me().masked === masked, `mask should be ${masked ? 'on' : 'off'}`);
-        c.heat = 1; // already wanted, so being seen masked doesn't add its own +1 on top
-        const exposure = c.exposure;
-        h.press('interact');
-        expect(h.observe().heist, 'lab heist did not start');
-        h.wait(7.5);
-        return { heat: c.heat - 1, exposure: c.exposure - exposure, msg: h.observe().events.find((e) => e.includes('alarm')) ?? '' };
-      };
-      const plain = lab(false);
-      const masked = lab(true);
-      expect(plain.heat === 2 && plain.exposure === 2, `unmasked: full heat and Exposure (heat +${plain.heat}, exposure +${plain.exposure})`);
-      expect(masked.heat === 1 && masked.exposure === 0, `masked: half heat, no Exposure (heat +${masked.heat}, exposure +${masked.exposure})`);
-      expect(masked.msg.includes('Masked: half heat') && !plain.msg.includes('Masked'), `the heat message should say when the mask halved it: "${masked.msg}"`);
-
-      // a 1-heat crime rounds down to nothing while masked
-      const before = c.heat;
-      h.sim.addCrimeHeat(1, 'Rammed a police cruiser!');
-      expect(c.heat === before && c.exposure === 2, `a masked 1-heat crime should add nothing: heat ${before}->${c.heat}, exposure ${c.exposure}`);
-      expect(h.observe().events.at(-1)?.includes('no heat'), `and say so: ${h.observe().events.at(-1)}`);
+      arrived(h, 'heist_synchem_lab', { fast: true, timeoutSec: 200 });
+      h.press('interact');
+      expect(!h.observe().heist && !me.masked, 'civilian started the lab heist');
+      h.press('toggle_mask');
+      h.press('toggle_mask');
+      expect(me.masked, 'removed mask outside home');
+      c.heat = 1;
+      const exposure = c.exposure;
+      h.press('interact');
+      expect(h.observe().heist, 'masked lab heist did not start');
+      h.wait(7.5);
+      expect(c.heat === 3 && c.exposure === exposure, 'expected full alarm Heat without Exposure');
+      enterHideout(h);
+      h.wait(0.1);
+      h.press('toggle_mask');
+      expect(!me.masked, 'could not remove mask at home');
     },
   },
   {
@@ -2600,6 +2613,7 @@ const scenarios: Scenario[] = [
       h.cheatGiveTool('keycard');
       h.cheatGiveTool('jammer');
       arrived(h, 'heist_synchem_lab', { fast: true, timeoutSec: 200 });
+      h.press('toggle_mask');
       h.press('interact');
       expect(h.observe().heist, 'lab heist did not start');
       h.wait(7.5);
@@ -3108,6 +3122,7 @@ const scenarios: Scenario[] = [
     name: 'pistol: hits the target under the crosshair, walls stop bullets, click draws the gun',
     run: (h) => {
       const s = h.sim;
+      h.press('toggle_mask');
       h.press('enter_exit');
       h.hold({ throttle: 1 }, 1.5);
       h.wait(0.5);
@@ -3194,6 +3209,7 @@ const scenarios: Scenario[] = [
     name: 'pistol: raised decks and bridges stop bullets fired down through them',
     run: (h) => {
       const s = h.sim;
+      h.press('toggle_mask');
       h.press('enter_exit');
       const me = s.getLocalAgent();
       const bot = s.agents.find((a) => a.isBot && a.alive);
@@ -3291,6 +3307,7 @@ const scenarios: Scenario[] = [
     name: 'pistol: a bystander touching the shooter never takes the shot meant for the target',
     run: (h) => {
       const s = h.sim;
+      h.press('toggle_mask');
       h.press('enter_exit');
       h.hold({ throttle: 1 }, 1.5);
       h.wait(0.5);
