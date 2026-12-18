@@ -203,6 +203,7 @@ async function renderSfx(id: string): Promise<AudioBuffer> {
   const def = SFX_BANK[id];
   if (!def) throw new Error(`Unknown sfx "${id}". Known: ${Object.keys(SFX_BANK).join(', ')}`);
   const ctx = new OfflineAudioContext(2, Math.ceil(SR * (def.durationSec + 0.15)), SR);
+  await def.load?.(ctx);
   def.render(ctx, ctx.destination, 0);
   return ctx.startRendering();
 }

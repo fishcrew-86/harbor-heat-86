@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { ACTION_CUES, RELOAD_CUES, shotSfx } from '../audio/gunSounds';
 import { playGameSfx } from '../audio/sfxPlayer';
 import { GUNS, isGun } from '../data/gunConfig';
-import type { AgentState, ShotEvent } from '../data/types';
+import type { AgentState, ItemEntity, ShotEvent } from '../data/types';
 import type { SimSnapshot } from '../sim/simulation';
 import type { AgentRig, ItemRig } from './entityMeshes';
 import { gunModelKind } from './gunMeshes';
@@ -16,8 +17,6 @@ const HIT_MARK_SEC = 0.22;
 /** The slide snaps back, then runs forward more slowly (seconds from the shot) */
 const SLIDE_BACK_SEC = 0.03;
 const SLIDE_HOME_SEC = 0.15;
-/** How loud a suppressed shot is to the player who fires it */
-const SUPPRESSED_VOLUME = 0.2;
 
 /** The pistol mesh's barrel points along its +Z with the grip below; in the arm's frame the hand points along -Y. */
 const GUN_IN_HAND = new THREE.Matrix4().compose(
@@ -44,6 +43,10 @@ export class GunFx {
   private lastLocalShotSec = -Infinity;
   /** When each gun last fired, by item id */
   private readonly firedSec = new Map<string, number>();
+  /** Sounds of working the gun in hand, still to come: dropped if it is put away or the reload is cut short */
+  private cues: { atSec: number; sfx: string; gunId: string; reload: boolean }[] = [];
+  private lastReload: AgentState['reload'];
+  private lastSuppressor: { gunId: string; state: ItemEntity['suppressor'] } | undefined;
   private hitMarkSec = -Infinity;
   private hitMarkKill = false;
 
@@ -137,6 +140,7 @@ export class GunFx {
    */
   public update(snap: SimSnapshot, simSec: number, itemRigs: Map<string, ItemRig>, showCrosshair: boolean): void {
     this.consumeShots(snap, simSec, itemRigs);
+    this.playHandling(snap, simSec);
     this.animate(simSec);
     for (const item of snap.items) {
       const gun = itemRigs.get(item.id)?.gun;
@@ -213,17 +217,42 @@ export class GunFx {
     }
   }
 
+  /** Your own gun being reloaded, worked by hand or fitted with a suppressor */
+  private playHandling(snap: SimSnapshot, simSec: number): void {
+    const me = snap.localAgent;
+    const heldId = me.vehicleId ? null : me.slots[me.activeSlot];
+    const held = snap.items.find((i) => i.id === heldId);
+    const { reload } = me;
+    if (reload && held && isGun(held.kind) && (reload.gunId !== this.lastReload?.gunId || reload.sec > this.lastReload.sec)) {
+      const startSec = simSec + reload.sec - GUNS[held.kind].reloadSec;
+      this.cues = RELOAD_CUES[held.kind].map(([sec, sfx]) => ({ atSec: startSec + sec, sfx, gunId: held.id, reload: true }));
+    }
+    this.lastReload = reload && { ...reload };
+    this.cues = this.cues.filter((cue) => {
+      if (cue.gunId !== heldId || (cue.reload && !reload)) return false;
+      if (simSec < cue.atSec) return true;
+      playGameSfx(cue.sfx);
+      return false;
+    });
+
+    const last = this.lastSuppressor;
+    if (held?.suppressor && last?.gunId === held.id && last.state && last.state !== held.suppressor) {
+      playGameSfx(held.suppressor === 'fitted' ? 'gun_suppressor_on' : 'gun_suppressor_off');
+    }
+    this.lastSuppressor = held && { gunId: held.id, state: held.suppressor };
+  }
+
   private playShot(ev: ShotEvent, snap: SimSnapshot, simSec: number, itemRigs: Map<string, ItemRig>): void {
     const local = ev.shooterId === snap.localAgent.id;
     if (ev.kind === 'dry') {
-      if (local) playGameSfx('pistol_dry');
+      if (local) playGameSfx('gun_dry');
       return;
     }
     if (local) {
       this.lastLocalShotSec = simSec;
       this.onRecoil(GUNS[ev.gun].kick);
     }
-    playGameSfx('pistol_shot', ev.suppressed ? SUPPRESSED_VOLUME : 1);
+    playGameSfx(shotSfx(ev.gun, ev.suppressed));
 
     // Use the rendered gun, including its position during the trunk transfer.
     const from = this.tmpV.set(ev.from.x, ev.from.y, ev.from.z);
@@ -231,6 +260,7 @@ export class GunFx {
     const heldId = shooter?.slots[shooter.activeSlot];
     const gun = heldId ? snap.items.find((item) => item.id === heldId && isGun(item.kind) && item.holderId === ev.shooterId) : undefined;
     if (gun) this.firedSec.set(gun.id, simSec);
+    if (gun && local) this.cues = (ACTION_CUES[ev.gun] ?? []).map(([sec, sfx]) => ({ atSec: simSec + sec, sfx, gunId: gun.id, reload: false }));
     const rig = gun ? itemRigs.get(gun.id) : undefined;
     const mesh = rig?.root;
     if (mesh?.visible) {

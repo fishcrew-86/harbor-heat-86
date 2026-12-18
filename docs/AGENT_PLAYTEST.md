@@ -106,4 +106,4 @@ Playwright's bundled Chromium is used when installed (`npx playwright install ch
 
 ## Video of the AI playing
 
-`npm run record -- freight` plays the freight loop in the real rendered game and saves `agent-captures/video/freight.webm` (gitignored). The page runs paused; the script advances the sim in 0.15 s slices through `runCommand` so every slice renders. Playback speed follows render speed, not wall-clock. Add a loop by writing an async function in `look/record.ts` and registering it in `LOOPS`.
+`npm run record -- freight` plays the freight loop in the real rendered game and saves `agent-captures/video/freight.webm` (gitignored). The page runs paused; the script advances the sim in 0.15 s slices through `runCommand` so every slice renders. Playback speed follows render speed, not wall-clock. Add a loop by writing an async function in `look/record.ts` and registering it in `LOOPS`. To show a clip in a PR, upload it with `node scripts/pr-media.mjs gist --dir <dir>`, which makes versions that play on phones.

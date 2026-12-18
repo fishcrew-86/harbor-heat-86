@@ -24,7 +24,7 @@ import { SIDEWALK_W, streetLayout, pedestrianCrossings } from '../data/streetLay
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
-import { createEmptyPlayerInput } from '../sim/botAI';
+import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { civilianScenarios } from './civilianScenarios';
 import { gunScenarios } from './gunScenarios';
@@ -46,7 +46,7 @@ import { validateCitySpatialInvariants } from '../sim/spatialValidator';
 import { ITEM_TEMPLATES, PRINTER_CATALOG } from '../data/itemConfig';
 import { gpsCurbPoint, gpsPlaces, gpsRoute, gpsZoomCenter, pickGpsPin } from '../render/gpsMinimap';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import { findNearestRoadNode } from '../sim/pathfinding';
+import { findNearestRoadNode, findRoadPath } from '../sim/pathfinding';
 import * as THREE from 'three';
 import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
@@ -3679,6 +3679,22 @@ const scenarios: Scenario[] = [
       expect(a.s <= 37 && b.s > 40, 'blocked exit must yield the shared junction');
       for (let i = 0; i < 900; i++) fleet.step(1/60, []);
       expect(a.trips > 0 && b.trips > 0, 'both cars should continue after the blockage clears');
+
+      // Move the crossing to the junction line. A walker yielding 20 cm
+      // outside the paint must not keep both approaches blocked indefinitely.
+      const line = { ...strip, x0: 37, x1: 39 };
+      const centre = (line.x0 + line.x1) / 2;
+      const crossing = { roadId: 'test', strip: line, from: { x: centre, z: line.z0 }, to: { x: centre, z: line.z1 } };
+      const queue = new TrafficFleet(lanes.map(l => ({
+        ...l, stops: l.stops.map(stop => ({ ...stop, distance: 34 })),
+      })), [crossing], 4);
+      const waiting = queue.cars.filter(c => c.lane < 2);
+      const kerb = { x: centre, z: line.z0 - 0.2, y: 0 };
+      const walking = { ...kerb, z: line.z0 + 0.1 };
+      for (let i = 0; i < 660; i++) queue.step(1/60, [kerb, walking]);
+      expect(waiting.every(c => c.s === 34 && c.reserved === crossing), 'keep waiting for the walker on the paint');
+      for (let i = 0; i < 120; i++) queue.step(1/60, [kerb]);
+      expect(waiting.filter(c => c.s > 34).length === 1, 'release one approach while the next walker yields');
     },
   },
   {
@@ -3724,6 +3740,78 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'police driving (#371): a route never turns back for the junction the car just left',
+    run: (h) => {
+      const city = h.sim.city, nodes = new Map(city.roadGraph.map(n => [n.id, n]));
+      let checked = 0;
+      for (const a of city.roadGraph) for (const id of a.neighbors) {
+        const b = nodes.get(id)!;
+        for (const goal of city.roadGraph) {
+          if (findRoadPath(city, { ...a, y: 0 }, { ...goal, y: 0 })[1] !== b) continue;
+          for (const t of [0.2, 0.45, 0.55, 0.8]) {
+            const car = { x: a.x + (b.x-a.x)*t, y: 0, z: a.z + (b.z-a.z)*t };
+            const next = roadRoute(city, car, { ...goal, y: 0 })[1];
+            expect(Math.hypot(next.x-b.x, next.z-b.z) < 0.01, `from ${a.id} past ${t} of the way to ${id}, heading for ${goal.id}`);
+            checked++;
+          }
+        }
+      }
+      expect(checked > 1000, 'covers the whole road network');
+    },
+  },
+  {
+    name: 'police driving (#371): cruisers reach a chased player several blocks away without driving through traffic',
+    run: () => {
+      // The last one is round the corner of a building that used to trap them.
+      for (const [x, z] of [[0, -60], [-330, -40], [0, -230], [84, -182]]) {
+        const h = new AgentHarness({ seed: 7 });
+        const sim = h.sim, player = sim.getLocalAgent();
+        if (sim.getLocalVehicle()) h.press('enter_exit');
+        const data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(sim.city);
+        sim.population = createPopulation(data, crossings);
+        const fleet = sim.traffic = new TrafficFleet(data.lanes, crossings, 25);
+        const police = sim.agents.filter(a => a.isPolice);
+        const gap = (a: { pos: { x: number; z: number } }) => Math.hypot(a.pos.x-x, a.pos.z-z);
+        expect(police.every(a => gap(a) > 100), 'start several blocks away');
+        const arrived = new Set<string>();
+        for (let i = 0; i < 400 && arrived.size < police.length; i++) {
+          h.cheatTeleport(x, z);
+          player.health = 100;
+          sim.career.heat = 2;
+          sim.career.bustedTimer = 0;
+          h.hold({}, 0.1);
+          for (const a of police) {
+            if (gap(a) < 12) arrived.add(a.id);
+            // two cars side by side are 1.9 m apart, middle to middle
+            expect(fleet.cars.every(c => Math.hypot(c.pos.x-a.pos.x, c.pos.z-a.pos.z) > 1.7), `${a.id} drove through a traffic car`);
+          }
+        }
+        expect(arrived.size === police.length, `${arrived.size} of ${police.length} reached ${x},${z}: ${police.map(a => Math.round(gap(a)))} m away`);
+      }
+    },
+  },
+  {
+    name: 'bot driving (#371): a freight van nose to nose with a traffic car backs off instead of waiting it out',
+    run: (h) => {
+      const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(sim.city);
+      if (sim.getLocalVehicle()) h.press('enter_exit');
+      h.wait(0.3);
+      sim.population = createPopulation(data, crossings);
+      sim.traffic = new TrafficFleet(data.lanes, crossings, 15);
+      h.wait(5);
+      sim['spawnAiFleetVan']();
+      const van = sim.vehicles.find(v => v.driverId === sim.agents.find(a => a.isFleetDriver)!.id)!;
+      let stopped = 0, longest = 0;
+      for (let i = 0; i < 60; i++) {
+        const { x, z } = van.pos;
+        h.wait(1);
+        stopped = Math.hypot(van.pos.x-x, van.pos.z-z) < 0.3 ? stopped+1 : 0;
+        longest = Math.max(longest, stopped);
+      }
+      expect(longest < 10, `the van stood still for ${longest} s`);
+    },
+  },
+  {
     name: 'patrols (#350): patrol with civilian density zero and release disabled cars',
     run: (h) => {
       const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
@@ -3739,12 +3827,13 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'traffic (#290, #348): ten minutes of shared crossings with 25 drivers and 37, 39 or 50 pedestrians',
+    name: 'traffic (#290, #348, #352): ten minutes of shared crossings with 25 drivers at six pedestrian densities',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
       const crossings = pedestrianCrossings(h.sim.city);
       // At 37 walkers, pedestrian 31 enters driver 15's exit crossing during a turn.
-      for (const count of [37, 39, 50]) {
+      // 41, 43 and 56 walkers each held a driver for over 30 seconds.
+      for (const count of [37, 39, 41, 43, 50, 56]) {
         const population = createPopulation(data, crossings, count);
         const fleet = new TrafficFleet(data.lanes, crossings, 25);
         const waits = fleet.cars.map(() => 0);
@@ -4908,7 +4997,7 @@ const scenarios: Scenario[] = [
       h.wait(30);
       expect(matches(4, 105), 'lose one level every quiet thirty seconds');
       h.wait(120);
-      expect(!sense.zones.length && sim.agents.find(a => a.id === officer.id)?.botState === 'patrol', 'expire and return to patrol');
+      expect(!sense.zones.length && sim.agents.filter(a => a.isPolice).every(a => a.botState === 'patrol'), 'expire and return to patrol');
     },
   },
   {
@@ -4934,6 +5023,30 @@ const scenarios: Scenario[] = [
         for (let i=0; i<125; i++) tick(true);
         expect(civilian ? !!w.call : level() === 2, 'full drain permits a new sighting');
       }
+    },
+  },
+  {
+    name: 'reports (#359): a cruiser enters the zone of a shot heard down the street',
+    run: (h) => {
+      const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(sim.city);
+      sim.population = createPopulation(data, crossings, 50);
+      sim.traffic = new TrafficFleet(data.lanes, crossings, 15);
+      const police = sim.agents.filter(a => a.isPolice);
+      const [unit] = police;
+      const scene = { ...unit.pos, x: unit.pos.x + 78*Math.sin(unit.yaw), z: unit.pos.z + 78*Math.cos(unit.yaw) };
+      const distance = () => Math.min(...police.map(a => Math.hypot(a.pos.x-scene.x, a.pos.z-scene.z)));
+      expect(distance() > 60, 'both cruisers must begin outside the search area');
+      sim.perception.notice('shot', scene);
+      h.wait(0.1);
+      const zone = sim.perception.zones[0];
+      expect(zone?.radius === 60, 'officer heard the shot');
+      let closest = distance();
+      for (let i=0; i<290 && closest > zone.radius; i++) {
+        h.wait(0.1);
+        closest = Math.min(closest, distance());
+      }
+      expect(closest <= zone.radius && !sim.career.heat, 'expected entry before expiry, closest ' + closest);
     },
   },
   ...gunScenarios,
