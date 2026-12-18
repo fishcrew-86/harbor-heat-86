@@ -86,6 +86,7 @@ import {
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { Perception } from './perception';
+import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, steerToward } from './botAI';
 import {
   cashInCarriedItems,
@@ -269,6 +270,7 @@ export class GameSimulation {
   /** Structures by area, for the many ground lookups of falling people */
   private areas = new Map<string, CityConfig>();
   public readonly perception = new Perception();
+  public readonly glass: ShopGlass;
   public traffic?: import('./traffic').TrafficFleet;
   public patrolFleet?: import('./traffic').TrafficFleet;
   private readonly initializedPatrols = new WeakSet<VehicleState>();
@@ -342,6 +344,7 @@ export class GameSimulation {
     this.props = new PropField(this.city);
     this.shotColliders = cachedColliders.shotColliders;
     this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
+    this.glass = new ShopGlass(this.city, this.doors, pos => this.perception.notice('glass', pos));
     this.doorColliders = buildDoorColliders(this.doors);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders];
 
@@ -1895,6 +1898,7 @@ export class GameSimulation {
       const patrol = solo && driver && driver.alive && driver.isBot && !driver.isFleetDriver &&
         !v.disabled && !v.impounded ? fleet : undefined;
       if (!patrol) fleet?.releasePatrol(v);
+      if (this.roomSync.isHost && !v.impounded) this.glass.ram(v, dt);
       if (v.driverId === local.id) {
         stepVehiclePhysics(v, input, this.city, activeColliders, dt, canFreeRecover, callbacks);
       } else if (v.driverId) {
@@ -2273,11 +2277,13 @@ export class GameSimulation {
 
     // One audible find per second of automatic fire, independent of projectile damage.
     if (this.roomSync.isHost) {
-      if (spec.fire === 'auto' && !suppressed) {
-        if (this.elapsedSec - this.burstReportedSec < 1 - 1e-9) return;
-        this.burstReportedSec = this.elapsedSec;
+      const burst = spec.fire === 'auto' && !suppressed;
+      if (!burst || this.elapsedSec - this.burstReportedSec >= 1 - 1e-9) {
+        if (burst) this.burstReportedSec = this.elapsedSec;
+        this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
       }
-      this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
+      const chest = { ...local.pos, y: local.pos.y+1.4 };
+      for (const hit of hits) this.glass.shoot(chest, hit.point);
     }
   }
 

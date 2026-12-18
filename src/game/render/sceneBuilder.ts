@@ -14,6 +14,7 @@ import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
+import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
 import { keepCockpitsDry } from './boatMesh';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
@@ -309,7 +310,6 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     const alongZ = intr.doorSide === 'south' || intr.doorSide === 'north';
     const faceW = alongZ ? b.width : b.depth; // width of the shop front
     const frontHalf = alongZ ? hd : hw; // centre to the front (and back) wall
-    const sideHalf = alongZ ? hw : hd; // centre to each side wall
     const accent = b.accentColor ?? b.color;
     const accentHex = `#${accent.toString(16).padStart(6, '0')}`;
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(faceW - 1.0, 0.25, 2.0), flatMat(accent, 0.72));
@@ -400,7 +400,6 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     }
 
     // Framed, sky-reflective glass storefront windows by day + warm interior glow at night (#189)
-    const windowWidth = (faceW - intr.doorWidth) * 0.5 - 1.1;
     const glass = glowsAtNight(
       new THREE.MeshStandardMaterial({
         color: 0x4b7896,
@@ -416,13 +415,14 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     const frameMat = flatMat(0x28303a, 0.45, 0.55);
     const sillMat = flatMat(0xd6d2c8, 0.7, 0.1);
     const sheenMat = new THREE.MeshBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: 0.24, depthWrite: false });
-    const addFramedWindow = (w: number, h: number, cx: number, cy: number, cz: number, rotY: number) => {
+    for (const { id, width: w, height: h, x: cx, y: cy, z: cz, yaw: rotY } of shopWindows(b)) {
       const wg = new THREE.Group();
       wg.position.set(cx, cy, cz);
       wg.rotation.y = rotY;
       // Glass pane
       const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), glass);
       wg.add(pane);
+      pane.userData.shopGlass = id;
       // Outer metallic frame (top, bottom, left, right) + transom bar + vertical mullion(s)
       const ft = 0.09;
       const fd = 0.16;
@@ -451,16 +451,9 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
         streak.position.set(sx, 0, 0.055);
         streak.rotation.z = -0.35;
         wg.add(streak);
+        streak.userData.shopGlass = id;
       }
       storefront.add(wg);
-    };
-    for (const side of [-1, 1]) {
-      addFramedWindow(windowWidth, 1.7, side * (intr.doorWidth / 2 + (windowWidth + 1.1) / 2), 1.7, frontHalf + 0.02, 0);
-    }
-    // a side window toward the front of each side wall, so a Quick Stop seen down the street isn't a blank box
-    const sideDepth = Math.min(4, frontHalf * 2 * 0.35);
-    for (const side of [-1, 1]) {
-      addFramedWindow(sideDepth, 1.5, side * (sideHalf + 0.02), 1.8, frontHalf - 1.2 - sideDepth / 2, side * Math.PI / 2);
     }
   } else if (intr.detailedBank) {
     dressHarborBank(group);
@@ -644,6 +637,7 @@ function createBuildingMesh(b: BuildingDef): THREE.Group {
       surround.position.set(side * (1.15 + displayWidth / 2), 1.44, front + 0.11);
       const pane = new THREE.Mesh(new THREE.BoxGeometry(displayWidth - 0.15, 1.75, 0.09), glass);
       pane.position.set(surround.position.x, 1.44, front + 0.21);
+      pane.userData.shopGlass = b.id+'/display/'+side;
       const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.8, 0.1), frame);
       mullion.position.copy(pane.position);
       mullion.position.z += 0.06;
@@ -653,6 +647,7 @@ function createBuildingMesh(b: BuildingDef): THREE.Group {
     door.position.set(0, 1.275, front + 0.13);
     const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.53, 0.07), glass);
     doorGlass.position.set(0, 1.63, front + 0.25);
+    doorGlass.userData.shopGlass = b.id+'/door';
     const shade = new THREE.Mesh(new THREE.BoxGeometry(b.width - 0.8, 0.17, 1.05), flatMat(awning, 0.85));
     shade.position.set(0, 2.75, front + 0.57);
     shade.castShadow = true;

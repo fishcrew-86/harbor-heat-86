@@ -50,6 +50,53 @@ function target(h: AgentHarness, metres: number): AgentState {
 
 export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'glass (#364): a silent shot breaks one pane and a civilian reports the crash',
+    run: (h) => {
+      const me = standReady(h), sim = h.sim;
+      buy(h, 'sidearm');
+      h.menu('buy_suppressor:sidearm');
+      for (const a of sim.agents) if (a.isPolice) a.alive = false;
+      const pane = sim.glass.windows.find(p => p.id.endsWith('/front/1'))!;
+      const x = Math.sin(pane.yaw), z = Math.cos(pane.yaw);
+      h.cheatTeleport(pane.x+x*4, pane.z+z*4, pane.y-1.7, pane.yaw+Math.PI);
+      me.pitch = 0;
+      const pop = sim.population = createPopulation(JSON.parse(readFileSync(navFile, 'utf8')), pedestrianCrossings(sim.city), 1);
+      const w = pop.people[0];
+      pop.place(w.id, { ...me.pos, x: me.pos.x+x*2, z: me.pos.z+z*2 }, 20);
+      w.yaw = pane.yaw;
+      h.press('fire');
+      expect(sim.shotEvents.at(-1)?.suppressed && sim.glass.broken.has(pane.id), 'suppressed bullet should hit window');
+      expect(sim.glass.broken.size === 1 && w.call && !sim.perception.zones.length, 'one break starts a call');
+      h.wait(12);
+      expect(sim.perception.zones[0]?.level === 1 && !sim.career.heat, 'completed call opens zone only');
+      h.press('fire');
+      expect(!w.call && sim.glass.broken.size === 1, 'empty frame cannot shatter twice');
+    },
+  },
+  {
+    name: 'glass (#364): a moving shop door follows its hinge and a car must ram the pane',
+    run: (h) => {
+      const sim = h.sim, car = sim.getLocalVehicle()!;
+      const door = sim.doors.find(d => d.def.kind === 'swing' && !d.def.solid)!;
+      const { x, z, nx, nz, baseY, width } = door.def;
+      const cross = (d: number) => ({ x: x+nx*d+nz*width/4, y: baseY+1.5, z: z+nz*d-nx*width/4 });
+      door.open = 1;
+      sim.glass.shoot(cross(1), cross(-1));
+      expect(!sim.glass.broken.has(door.def.id+'/1'), 'open leaf clears its old position');
+      door.open = 0;
+      car.pos = { ...cross(1), y: baseY };
+      car.vel = { x: -nx, y: 0, z: -nz };
+      sim.glass.ram(car, 1/60);
+      expect(!sim.glass.broken.size, 'slow contact leaves glass intact');
+      car.pos = { x: x+nx*7, y: baseY, z: z+nz*7 };
+      car.yaw = Math.atan2(-nx, -nz);
+      car.vel = { x: -nx*12, y: 0, z: -nz*12 };
+      car.speed = 12;
+      h.wait(0.7);
+      expect([1,-1].every(side => sim.glass.broken.has(door.def.id+'/'+side)), 'ram breaks both door panes');
+    },
+  },
+  {
     name: 'perception (#358): a civilian beside the shooter hears only the unsuppressed shot',
     run: (h) => {
       const me = standReady(h);
