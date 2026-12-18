@@ -2274,6 +2274,105 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'night-cab (#26): buy a medallion, drive to a hail, follow the GPS and earn clean cash',
+    run: (h) => {
+      const s = h.sim;
+      const c = s.career;
+      const start = c.cleanCash;
+      s.taxiAction('start');
+      expect(!c.activeFreightJob, 'unlicensed driver took a fare');
+      s.taxiAction('buy');
+      const paid = c.cleanCash;
+      s.taxiAction('buy');
+      expect(c.taxiMedallion && paid === start - 900 && c.cleanCash === paid, 'medallion charged incorrectly');
+      s.taxiAction('start');
+      const ride = s.taxi!;
+      expect(ride.hails === 2 && c.pinnedWaypoint?.x === ride.pickup.x, 'no daytime pickup');
+      arrived(h, 'job', { radius: 5 });
+      h.hold({ handbrake: true }, 2);
+      const drop = s.getSnapshot().career.pinnedWaypoint;
+      expect(s.getSnapshot().career.activeFreightJob?.pickedUp && drop?.x === ride.destination.x &&
+        drop.z === ride.destination.z, 'passenger should give their destination');
+      // Rejoin the central causeway before asking the autopilot to turn towards the ferry.
+      const road = s.city.roadGraph.find(n => n.id === 'n_oc')!;
+      s.setPinnedWaypoint({ label: 'Bridge approach', x: road.x, z: road.z });
+      arrived(h, 'waypoint', { radius: 3 });
+      s.setPinnedWaypoint(drop);
+      arrived(h, 'job', { radius: 5 });
+      h.hold({ handbrake: true }, 2);
+      expect(!s.taxi && c.cleanCash > paid && c.taxiFares === 1, 'fare must pay once');
+    },
+  },
+  {
+    name: 'night-cab (#26): truck refusal, decline, cancellation and timeouts',
+    run: (h) => {
+      const s = h.sim;
+      const v = s.getLocalVehicle()!;
+      s.taxiAction('buy');
+      v.archetype = 'truck';
+      s.taxiAction('start');
+      expect(!s.career.activeFreightJob, 'truck took a fare');
+      v.archetype = 'coupe';
+      s.career.dayTimeSec = s.career.dayLengthSec * 0.65;
+      s.taxiAction('wanted');
+      const first = s.taxi!;
+      expect(first.hails === 4 && first.rider === 'Wanted', 'expected a night shift');
+      s.taxiAction('skip');
+      const next = s.taxi!;
+      expect(next.pickup !== first.pickup && next.rider !== 'Wanted', 'declined fare persisted');
+      next.patience = 0.01;
+      h.wait(0.1);
+      expect(!s.getSnapshot().taxi, 'expired rider stayed');
+      s.taxiAction('start');
+      const stand = s.taxi!.pickup;
+      Object.assign(v.pos, { x: stand.x, y: stand.baseY, z: stand.z });
+      h.wait(0.1);
+      expect(s.getSnapshot().career.activeFreightJob?.pickedUp, 'coupe should board a rider');
+      const cash = s.career.cleanCash;
+      h.press('enter_exit');
+      h.wait(3);
+      expect(!s.taxi && !s.career.activeFreightJob && s.career.cleanCash === cash, 'passenger stayed after exit');
+    },
+  },
+  {
+    name: 'night-cab (#26): pre-existing damage is free, new damage costs tips and good work lowers Exposure',
+    run: (h) => {
+      const s = h.sim;
+      const v = s.getLocalVehicle()!;
+      s.taxiAction('buy');
+      const drive = (health: number, damage: number) => {
+        s.career.taxiFares = 0;
+        s.career.exposure = 3;
+        v.health = health;
+        s.taxiAction('start');
+        const ride = s.taxi!;
+        const job = s.career.activeFreightJob!;
+        const cash = s.career.cleanCash;
+        Object.assign(v.pos, { x: ride.pickup.x, y: ride.pickup.baseY, z: ride.pickup.z });
+        h.wait(0.1);
+        expect(job.pickedUp, 'no passenger');
+        v.health -= damage;
+        Object.assign(v.pos, { x: ride.destination.x, y: ride.destination.baseY, z: ride.destination.z });
+        h.wait(0.1);
+        expect(s.career.exposure < 3 && !s.taxi, 'clean fare should lower Exposure');
+        return s.career.cleanCash - cash - job.payoutClean;
+      };
+      const mint = drive(v.maxHealth, 0);
+      const used = drive(65, 0);
+      expect(mint > 0 && used > 0 && drive(65, 30) < 0, 'only damage during the ride should cost the tip');
+    },
+  },
+  {
+    name: 'night-cab (#26): medallion survives reload without a phantom passenger',
+    run: () => withSaves(() => {
+      const h = new AgentHarness({ roomId: 'taxi-save' });
+      h.sim.taxiAction('buy');
+      h.sim.taxiAction('start');
+      const c = new AgentHarness({ roomId: 'taxi-save' }).sim.career;
+      expect(c.taxiMedallion && !c.activeFreightJob && !c.pinnedWaypoint, 'restored stale fare or lost licence');
+    }),
+  },
+  {
     name: 'freight: van + trunk loading, drive the pallet to the docks, get paid',
     run: (h) => checkFreightDelivery(h, 'van'),
   },

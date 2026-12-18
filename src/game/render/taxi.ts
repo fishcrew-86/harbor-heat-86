@@ -1,0 +1,90 @@
+import * as THREE from 'three';
+import type { SimSnapshot } from '../sim/simulation';
+import { createAgentRig, type VehicleRig } from './entityMeshes';
+
+function taxiPanel(checks: boolean) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 80;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffca28';
+  ctx.fillRect(0, 0, 256, 80);
+  ctx.fillStyle = '#161622';
+  if (checks) {
+    for (let i = 0; i < 16; i++) ctx.fillRect(i * 16, i % 2 * 40, 16, 40);
+  } else {
+    ctx.font = '900 74px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('TAXI', 128, 67);
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map });
+}
+
+/** A single local shift owns the removable cab kit and the passenger at its pinned stand. */
+export class TaxiMeshes {
+  readonly traveler = createAgentRig(0xffb322, 0x167777);
+  private kit = new THREE.Group();
+  private yellow = new THREE.MeshStandardMaterial({ color: 0xffb900 });
+  private checks = taxiPanel(true);
+  private sign = taxiPanel(false);
+  private stripes: THREE.Mesh[] = [];
+  private lamp = new THREE.Group();
+
+  constructor() {
+    this.traveler.root.visible = false;
+    this.traveler.maskMesh.visible = false;
+    this.kit.add(this.lamp);
+    this.lamp.add(new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.27, 0.3), this.yellow));
+    for (const side of [-1, 1]) {
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.26), this.sign);
+      face.rotation.y = side < 0 ? Math.PI : 0;
+      face.position.z = side * 0.151;
+      this.lamp.add(face);
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(2.04, 0.23), this.checks);
+      stripe.rotation.y = side * Math.PI / 2;
+      this.stripes.push(stripe);
+      this.kit.add(stripe);
+    }
+  }
+
+  update(s: SimSnapshot, rigs: Map<string, VehicleRig>, time: number) {
+    const fare = s.taxi;
+    const rig = fare && rigs.get(fare.carId);
+    const v = s.localVehicle;
+    const person = this.traveler;
+    person.root.visible = false;
+    if (!fare || !rig || !v || v.id !== fare.carId) {
+      this.kit.removeFromParent();
+      return;
+    }
+    if (this.kit.parent !== rig.bodyGroup) {
+      rig.bodyGroup.add(this.kit);
+      const coupe = v.archetype === 'coupe';
+      this.lamp.position.set(0, (coupe ? 1.14 : 1.42) + 0.135, -0.15);
+      this.stripes.forEach((stripe, i) => stripe.position.set((i ? 1 : -1) * (coupe ? 0.94 : 0.97), coupe ? 0.56 : 0.67, 0));
+    }
+    const occupied = s.career.activeFreightJob?.pickedUp;
+    this.sign.color.setHex(occupied ? 0x998877 : 0xffffff);
+    if (occupied) return;
+    const n = fare.pickup;
+    person.root.visible = true;
+    person.root.position.set(n.x, n.baseY, n.z);
+    person.root.rotation.y = Math.atan2(v.pos.x - n.x, v.pos.z - n.z);
+    person.leftArm.rotation.z = 2.65 + 0.34 * Math.sin(time * 5);
+    person.rightArm.rotation.z = -0.1;
+  }
+
+  dispose() {
+    this.kit.removeFromParent();
+    this.sign.map?.dispose();
+    this.checks.map?.dispose();
+    for (const root of [this.kit, this.traveler.root]) root.traverse(o => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
+    });
+  }
+}

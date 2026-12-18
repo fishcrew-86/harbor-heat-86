@@ -624,6 +624,8 @@ export interface CareerEconomyState {
   bustedTimer: number;
   blockedBridgeIds: string[];
   activeRaid: ActiveRaidState | null;
+  taxiMedallion?: boolean;
+  taxiFares?: number;
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;

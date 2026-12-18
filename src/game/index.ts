@@ -1,3 +1,4 @@
+import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
 import { createPopulation } from './sim/pedestrians';
@@ -189,6 +190,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const witnesses = new WitnessMarkers();
   scene.add(witnesses);
   scene.add(crowd.root);
+  const taxiMeshes = new TaxiMeshes();
+  scene.add(taxiMeshes.traveler.root);
 
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
@@ -204,6 +207,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       },
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
+      onTaxi: action => sim.taxiAction(action),
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
       onBuyGun: (kind) => sim.hideoutBuyGun(kind),
@@ -497,6 +501,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
     }
+
+    taxiMeshes.update(snap, vehicleRigs, sim.elapsedSec);
 
     // Sync agents
     const activeAgentIds = new Set(snap.agents.map((a) => a.id));
@@ -831,6 +837,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     captureHint.remove();
     window.removeEventListener('resize', onResize);
     sim.dispose();
+    taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();
     disposed = true;
