@@ -185,6 +185,22 @@ export const SFX_BANK: Record<string, SfxDef> = {
     durationSec: 2.7,
     render: (ctx, out, t0) => rollupDoor(ctx, out, t0, 2.15, -1),
   },
+  shop_glass: {
+    description: 'Shop pane breaking, followed by shards scattering on paving',
+    durationSec: 1.6,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.09, 'bandpass', 980, 0.82);
+      noise(ctx, out, t0+0.012, 0.39, 'highpass', 3200, 0.41);
+      for (let i=0; i<44; i++) {
+        const f = 1350 + i*2381%5900;
+        const at = t0 + 0.018 + (i/44)**2 * 1.12;
+        const gain = 0.105 * (1-i/50);
+        tone(ctx, out, 'sine', f, at, 0.001, gain, 0.13+i%5*0.04);
+        tone(ctx, out, 'sine', f*1.51, at, 0.001, gain*0.37, 0.08);
+        if (i%3 === 0) noise(ctx, out, at, 0.033, 'bandpass', f, gain*2);
+      }
+    },
+  },
   shop_door_push: {
     description: 'Pushing through a glass shop door: the bar clunks, the hinge gives and a small brass bell jingles overhead',
     durationSec: 1.3,

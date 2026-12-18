@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { JAMB, LEAF_HEIGHT } from '../sim/shopGlass';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { playGameSfx } from '../audio/sfxPlayer';
 import type { Vec3 } from '../data/types';
@@ -16,9 +17,6 @@ const INDICES_PER_BOX = 36;
 /** How far off a door can be heard */
 const EARSHOT = 45;
 const SWING_EARSHOT = 18;
-/** A swing door's leaves are person-sized, under a fixed pane; fully open they stop just short of square to the wall */
-const LEAF_HEIGHT = 2.35;
-const JAMB = 0.1;
 
 function box(color: number, w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
   const geo = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -178,13 +176,17 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       const post = def.solid ? 0.24 : 0.09;
       const metal = def.solid ? steel : shopMetal;
       mesh(swingFrame(def), metal);
-      g.add(new THREE.Mesh(panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane));
+      const transom = new THREE.Mesh(panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane);
+      transom.userData.shopGlass = def.id+'/top';
+      g.add(transom);
       const leafGeo = swingLeaf(def);
       const leafGlass = panes([post - half + 0.01, -post, def.solid ? 1.3 : 0.32, LEAF_HEIGHT - post]);
       const panels = [1, -1].map((s) => {
         const leaf = mesh(leafGeo, metal);
         leaf.position.x = s * half;
-        leaf.add(new THREE.Mesh(leafGlass, pane));
+        const window = new THREE.Mesh(leafGlass, pane);
+        window.userData.shopGlass = def.id+'/'+s;
+        leaf.add(window);
         return leaf;
       });
       root.add(g);
