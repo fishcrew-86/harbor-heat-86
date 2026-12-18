@@ -1906,6 +1906,7 @@ export class GameSimulation {
             this.elapsedSec,
             this.career.activeRaid,
             !!patrol,
+            fleet?.cars,
             this.perception.zones,
             this.perception.tracked?.pos
           );
@@ -2067,8 +2068,9 @@ export class GameSimulation {
             if (obstacle.vehicle) obstacle.vehicle.yaw = v.yaw;
           }
         }
-        const driver = this.getLocalVehicle();
-        if (driver && !driver.impounded) fleet.resolveContact(driver);
+        for (const v of this.vehicles) {
+          if (v.driverId && !v.impounded && !fleet.patrolBody(v)) fleet.resolveContact(v);
+        }
         cars.push(...fleet.cars);
       }
       this.population.step(dt, observers, bodies, cars);
