@@ -183,7 +183,7 @@ export class BurnerPhone {
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
-        + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. A mask halves crime Heat.</p>';
+        + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));

@@ -720,7 +720,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const dead = hit(21);
       expect(dead.before > 18, `the car should still be fast (${dead.before.toFixed(1)})`);
       expect(dead.person.state === 'dead', `over 18 m/s kills, not ${dead.person.state}`);
-      expect(heat() === 1 && exposure() === 1, `Heat ${h.sim.career.heat}, Exposure ${h.sim.career.exposure}`);
+      expect(heat() === 1 && exposure() === 0, `Heat ${h.sim.career.heat}, Exposure ${h.sim.career.exposure}`);
       const lost = 1 - dead.after / dead.before;
       expect(lost > 0.02 && lost < 0.1, `the car should lose 2-10% of its speed, not ${(lost * 100).toFixed(1)}%`);
       hit(21, true);

@@ -608,6 +608,13 @@ export class GameHUD {
     if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE: HEAT COOLS DOWN HERE</span>');
     if (snap.localAgent.masked) alerts.push('<span class="sr-tag-red">MASKED</span>');
     if (snap.career.bustedTimer > 0.2) alerts.push(`<span class="sr-tag-red">BUSTED ${Math.round((snap.career.bustedTimer / 3.5) * 100)}%</span>`);
+    const stop = snap.policeStop;
+    if (stop) {
+      const label = stop.carId ? 'VEHICLE SEARCH' : 'POLICE SEARCH';
+      alerts.push(stop.anchor
+        ? `<span class="sr-tag-red">${label} · STAY STILL <progress max="1" value="${stop.progress.toFixed(2)}" style="width:108px;vertical-align:middle;accent-color:#ffc34b"></progress></span>`
+        : `<span class="sr-tag-red">POLICE · ${stop.carId ? 'PULL OVER' : 'STOP'} · ${Math.ceil(stop.pullOverSec)}s</span>`);
+    }
     setHtml(this.compassAlerts, alerts.join(''));
 
     // Objective card: what to do now, where it is, how far, which way
@@ -725,7 +732,7 @@ export class GameHUD {
     const exposure = snap.career.exposure;
     const exposureRow =
       exposure > 0
-        ? `<div class="sr-exposure ${exposure >= 6 ? 'sr-exposure-high' : ''}" title="Exposure: how much the police can tie crimes to you. Drops with quiet days and legit work."><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>`
+        ? `<div class="sr-exposure ${exposure >= 6 ? 'sr-exposure-high' : ''}" title="Exposure rises when police seize illicit goods. Drops with quiet days and legit work."><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>`
         : '';
     const raidRow = [
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-exposure sr-exposure-high" title="Police were tipped off: they raid your hideout later today"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
