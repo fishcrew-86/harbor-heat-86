@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
+import { LIGHT_ITEM, poseTorso, stridePhase, walkBob, walkPose, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -68,7 +69,14 @@ export interface AgentRig {
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   body: THREE.Group;
+  /** Jacket, head and arms: turns against the hips as they walk */
+  torso: THREE.Group;
+  /** The pelvis only; the legs hang from the body */
+  hips: THREE.Group;
+  head: THREE.Group;
   maskMesh: THREE.Mesh;
+  /** Everything the ski mask hides (crew bodies only) */
+  hair?: THREE.Object3D;
 }
 
 export interface ItemRig {
@@ -722,6 +730,9 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const body = new THREE.Group();
   body.scale.setScalar(0.9); // ~1.85 m tall
   root.add(body);
+  const torso = new THREE.Group();
+  const hips = new THREE.Group();
+  body.add(hips, torso);
 
   const makeLeg = (side: number) => {
     const hip = new THREE.Group();
@@ -754,7 +765,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   belt.position.y = 0.97;
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.02), frameMat);
   buckle.position.set(0, 0.97, 0.12);
-  body.add(pelvis, belt, buckle);
+  hips.add(pelvis, belt, buckle);
 
   // torso: tee underneath, open jacket with shoulder pads (very 1980s) and lapels
   const tee = new THREE.Mesh(taperedBox(0.4, 0.56, 0.22, 1.12), teeMat);
@@ -773,7 +784,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const lapelR = lapelL.clone();
   lapelR.position.x = 0.08;
   lapelR.rotation.z = 0.25;
-  body.add(tee, jacketL, jacketR, back, pads, lapelL, lapelR);
+  torso.add(tee, jacketL, jacketR, back, pads, lapelL, lapelR);
 
   // head: neck, face, nose, feathered hair, aviators
   const head = new THREE.Group();
@@ -798,7 +809,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.015, 0.015), frameMat);
   bridge.position.set(0, 0.25, 0.14);
   head.add(neck, face, nose, hairTop, hairBack, hairFlick, lensL, lensR, bridge);
-  body.add(head);
+  torso.add(head);
 
   // ski mask overlay (agent.masked)
   const maskMesh = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.34, 0.3), flatMat(0x111827, 0.95, 0.02));
@@ -830,12 +841,12 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   // The body faces local +Z, so its right-hand side is local -X.
   const rightArm = makeArm(-1);
   const leftArm = makeArm(1);
-  body.add(leftArm, rightArm);
+  torso.add(leftArm, rightArm);
 
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
-  return { root, leftLeg, rightLeg, leftArm, rightArm, body, maskMesh };
+  return { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
 }
 
 /**
@@ -865,14 +876,16 @@ const OCCLUDED_SILHOUETTE_MAT = new THREE.ShaderMaterial({
   fog: false,
 });
 
+/** Safe to call again after the body's meshes change: only the new ones get an outline */
 export function addOccludedSilhouette(rig: AgentRig): void {
-  if (rig.root.userData.hasSilhouette) return;
-  rig.root.userData.hasSilhouette = true;
   const meshes: THREE.Mesh[] = [];
   rig.root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.material !== OCCLUDED_SILHOUETTE_MAT && !m.userData.hasSilhouette) meshes.push(m);
   });
+  rig.root.userData.hasSilhouette = true; // syncAgentRig and poseAtHelm show or hide the outline by this
   for (const m of meshes) {
+    m.userData.hasSilhouette = true;
     const sil = new THREE.Mesh(m.geometry, OCCLUDED_SILHOUETTE_MAT);
     sil.castShadow = false;
     sil.receiveShadow = false;
@@ -882,43 +895,64 @@ export function addOccludedSilhouette(rig: AgentRig): void {
   }
 }
 
+/** Where the right hand holds a light item, in front of the character and to its right (m); worked out again each frame */
+const HELD_AT = new THREE.Vector3();
+const BODY_INVERSE = new THREE.Matrix4();
+const ELBOW_BACK = new THREE.Vector3(-0.5, -1, -0.5);
+
+/** Sets the whole turn, so nothing is left over from a pose that reached for something */
+const bendElbow = (arm: THREE.Group, bend: number) => (arm.userData.elbow as THREE.Group).rotation.set(bend, 0, 0);
+
+/** Puts the ski mask on or off, with the hair tucked under it */
+export function setMasked(rig: AgentRig, masked: boolean): void {
+  rig.maskMesh.visible = masked;
+  if (rig.hair) rig.hair.visible = !masked;
+}
+
 /**
  * Hands on the two sides of a bulk load held in front of the body, fingers in the pallet's fork pockets
  * (see BULK_CARRY_* in feedbackFx: shoulder -> hand is (0.23 out, -0.43 down, 0.36 forward)).
  */
 const BULK_ARM_PITCH = -0.55; // both forearms reach forward under the deck
-const BULK_ARM_SPREAD = 0.26;
+const BULK_ARM_SPREAD = 0.235;
 
 /**
  * `bulkCarry`: the active hand slot holds bulk cargo (a freight pallet, a duffel): the arms reach forward and
  * out to grip its sides, the stride shortens and the torso leans back against the weight.
  */
-export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry = false, gun: 'none' | 'low' | 'aim' = 'none'): void {
+export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry = false, gun: 'none' | 'low' | 'aim' = 'none', time = 0): void {
   rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.y = a.yaw;
-  rig.maskMesh.visible = a.masked;
+  setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 
   const speed = Math.hypot(a.vel.x, a.vel.z);
   const moving = Math.min(1, Math.max(0, (speed - 0.2) / 2));
   const stride = bulkCarry ? 0.38 : 0.55 + 0.2 * Math.min(1, speed / 7); // longer stride when sprinting, short under a load
-  const swing = Math.sin(a.walkPhase) * stride * moving;
+  const phase = stridePhase(a.walkPhase);
+  const swing = Math.sin(phase) * stride * moving;
   // Under a bulk load the torso leans back over a wide stance with the knees bent: thighs forward, shins back.
   const brace = bulkCarry ? 0.34 - 0.45 : 0;
   rig.rightLeg.rotation.x = swing + brace;
   rig.leftLeg.rotation.x = -swing + brace;
-  (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : Math.max(0, swing) * 0.6, 0, 0);
-  (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : Math.max(0, -swing) * 0.6, 0, 0);
+  const holding = a.slots[a.activeSlot] !== null;
+  const hands: Hands = gun !== 'none' ? `gun_${gun}` : !holding ? 'free' : bulkCarry ? 'bulk' : 'light';
+  const pose = walkPose({ phase, speed, time, hands });
+  (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeR, 0, 0);
+  (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeL, 0, 0);
   rig.leftLeg.rotation.z = bulkCarry ? -0.16 : 0;
   rig.rightLeg.rotation.z = bulkCarry ? 0.16 : 0;
   // bob twice per stride, lean slightly into the run
-  rig.body.position.y = Math.abs(Math.cos(a.walkPhase)) * 0.045 * moving - (bulkCarry ? 0.085 : 0); // sinks onto the bent knees
-  rig.body.rotation.x = bulkCarry ? -0.34 : 0.08 * moving * Math.min(1, speed / 6);
+  rig.body.position.y = walkBob(phase) * moving - (bulkCarry ? 0.085 : 0); // sinks onto the bent knees
+  rig.body.rotation.x = bulkCarry ? -0.34 : pose.lean;
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
-  rig.body.rotation.z = bulkCarry ? Math.sin(a.walkPhase) * 0.07 * moving : 0;
-  const holding = a.slots[a.activeSlot] !== null;
+  rig.body.rotation.z = bulkCarry ? Math.sin(phase) * 0.07 * moving : pose.sway;
+  poseTorso(rig.torso, pose);
+  rig.hips.rotation.y = pose.hipsYaw;
+  bendElbow(rig.leftArm, pose.elbowL);
+  bendElbow(rig.rightArm, pose.elbowR);
   // Arms hang along local -Y. rotation.x < 0 swings a hand forward; rotation.z spreads it outward, which is
   // +z for the left arm (local +X) and -z for the right arm (local -X).
   rig.rightArm.rotation.y = 0;
@@ -945,11 +979,12 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -BULK_ARM_SPREAD;
     rig.leftArm.rotation.z = BULK_ARM_SPREAD;
   } else if (holding) {
-    // carry pose: both forearms forward as if holding the item
-    rig.rightArm.rotation.x = -1.0;
-    rig.leftArm.rotation.x = -1.0;
-    rig.rightArm.rotation.z = -0.12;
-    rig.leftArm.rotation.z = 0.12;
+    // a light item rides by the right hip (stepWorldItems): that hand holds it, the other arm swings
+    rig.body.updateMatrix();
+    HELD_AT.set(-LIGHT_ITEM.right, LIGHT_ITEM.up + 0.05, LIGHT_ITEM.forward).applyMatrix4(BODY_INVERSE.copy(rig.body.matrix).invert());
+    reachWithArm(rig.rightArm, HELD_AT, ELBOW_BACK);
+    rig.leftArm.rotation.x = swing * 0.8;
+    rig.leftArm.rotation.z = 0.06;
   } else {
     rig.rightArm.rotation.x = -swing * 0.8;
     rig.leftArm.rotation.x = swing * 0.8;
@@ -965,7 +1000,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
  */
 export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
   rig.root.visible = true;
-  rig.maskMesh.visible = a.masked;
+  setMasked(rig, a.masked);
   // the seats and hull always hide the pilot's legs: don't outline them through the boat
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = false;
   boat.bodyGroup.updateWorldMatrix(true, false);
@@ -974,6 +1009,10 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
   boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
   rig.body.position.y = 0;
   rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  poseTorso(rig.torso, { torsoYaw: 0, shoulders: 0, breath: 0 });
+  rig.hips.rotation.y = 0;
+  bendElbow(rig.leftArm, 0);
+  bendElbow(rig.rightArm, 0);
   for (const leg of [rig.leftLeg, rig.rightLeg]) {
     leg.rotation.set(-1.45, 0, 0);
     (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);

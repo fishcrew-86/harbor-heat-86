@@ -50,12 +50,11 @@ export function poseLongGun(rig: AgentRig, gun: THREE.Object3D, kind: LongGunKin
   reach(rig.leftArm, 0, ...support, LEFT_ELBOW);
 }
 
-/** Undoes what poseLongGun set and the walking pose doesn't */
+/** Undoes what poseLongGun set and the walking pose (which sets the elbows) doesn't */
 export function clearLongGunPose(rig: AgentRig): void {
   if (!rig.root.userData.longGun) return;
   rig.root.userData.longGun = false;
   rig.body.rotation.y = rig.maskMesh.parent!.rotation.y = 0;
-  for (const arm of [rig.leftArm, rig.rightArm]) (arm.userData.elbow as THREE.Group).quaternion.identity();
 }
 
 /** Folds the machine gun's legs along the barrel while it is carried */

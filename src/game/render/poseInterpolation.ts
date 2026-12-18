@@ -17,6 +17,8 @@ interface Pose {
   yaw: number;
   pitch: number;
   roll: number;
+  /** How far an agent is through its stride; 0 for vehicles */
+  walkPhase: number;
 }
 
 /** A jump larger than this between two sim steps (metres) is a teleport/respawn: snap instead of sliding. */
@@ -36,8 +38,8 @@ export class PoseInterpolator {
 
   /** Call immediately before each sim step: remembers every pose the step is about to change. */
   public capture(vehicles: readonly VehicleState[], agents: readonly AgentState[]): void {
-    for (const v of vehicles) this.store(v.id, v.pos, v.yaw, v.pitch, v.roll);
-    for (const a of agents) this.store(a.id, a.pos, a.yaw, a.pitch, 0);
+    for (const v of vehicles) this.store(v.id, v.pos, v.yaw, v.pitch, v.roll, 0);
+    for (const a of agents) this.store(a.id, a.pos, a.yaw, a.pitch, 0, a.walkPhase);
   }
 
   /** The vehicle as it should be drawn this frame (the same object when no blending applies). */
@@ -67,10 +69,11 @@ export class PoseInterpolator {
       pos: { x: p.x + (a.pos.x - p.x) * t, y: p.y + (a.pos.y - p.y) * t, z: p.z + (a.pos.z - p.z) * t },
       yaw: keepFacing ? a.yaw : lerpAngle(p.yaw, a.yaw, t),
       pitch: keepFacing ? a.pitch : p.pitch + (a.pitch - p.pitch) * t,
+      walkPhase: p.walkPhase + (a.walkPhase - p.walkPhase) * t,
     };
   }
 
-  private store(id: string, pos: { x: number; y: number; z: number }, yaw: number, pitch: number, roll: number): void {
+  private store(id: string, pos: { x: number; y: number; z: number }, yaw: number, pitch: number, roll: number, walkPhase: number): void {
     const p = this.prev.get(id);
     if (p) {
       p.x = pos.x;
@@ -79,8 +82,9 @@ export class PoseInterpolator {
       p.yaw = yaw;
       p.pitch = pitch;
       p.roll = roll;
+      p.walkPhase = walkPhase;
     } else {
-      this.prev.set(id, { x: pos.x, y: pos.y, z: pos.z, yaw, pitch, roll });
+      this.prev.set(id, { x: pos.x, y: pos.y, z: pos.z, yaw, pitch, roll, walkPhase });
     }
   }
 

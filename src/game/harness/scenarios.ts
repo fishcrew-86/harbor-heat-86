@@ -26,6 +26,7 @@ import { createCameraCollisionWorld, sightBlockedByCity } from '../render/camera
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
 import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
+import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
 import { gunScenarios } from './gunScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
@@ -4846,6 +4847,7 @@ const scenarios: Scenario[] = [
       }
     },
   },
+  ...crewScenarios,
   ...civilianScenarios,
   {
     name: 'perception (#358): sight respects walls, facing, observer range and night',

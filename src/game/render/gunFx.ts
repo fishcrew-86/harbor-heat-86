@@ -18,9 +18,9 @@ const HIT_MARK_SEC = 0.22;
 const SLIDE_BACK_SEC = 0.03;
 const SLIDE_HOME_SEC = 0.15;
 
-/** The pistol mesh's barrel points along its +Z with the grip below; in the arm's frame the hand points along -Y. */
+/** The pistol mesh's barrel points along its +Z with the grip below; in the arm's frame the hand points along -Y from the elbow. */
 const GUN_IN_HAND = new THREE.Matrix4().compose(
-  new THREE.Vector3(0, -0.733, 0.03),
+  new THREE.Vector3(0, -0.398, 0.03),
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2),
   new THREE.Vector3(1, 1, 1)
 );
@@ -197,8 +197,9 @@ export class GunFx {
         poseLongGun(rig, itemRig.root, kind, this.gunPose(a, snap, simSec) === 'aim', a.pitch);
         continue;
       }
-      rig.rightArm.updateWorldMatrix(true, false);
-      this.tmpM.multiplyMatrices(rig.rightArm.matrixWorld, GUN_IN_HAND);
+      const elbow = rig.rightArm.userData.elbow as THREE.Group;
+      elbow.updateWorldMatrix(true, false);
+      this.tmpM.multiplyMatrices(elbow.matrixWorld, GUN_IN_HAND);
       this.tmpM.decompose(itemRig.root.position, itemRig.root.quaternion, this.tmpS);
     }
   }
