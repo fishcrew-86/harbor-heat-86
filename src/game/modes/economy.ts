@@ -33,6 +33,8 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     placeableInventory: [],
     loosePrinters: [],
     guns: null,
+    utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false },
+    vehicleCondition: {},
     ownedFrontIds: [],
     powerCapacity: REAL_ESTATE_TIERS[1].powerCap,
     powerUsed: 0,
@@ -71,9 +73,16 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
     if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
     delete parsed.syndicateDebt;
     delete parsed.ownedVehicleArchetypes; // removed unwired vehicle-buying field
+    const defaults = createInitialCareerState(bayIndex);
+    for (const tool of Object.keys(defaults.utilityBelt) as UtilityToolId[]) {
+      const owned = parsed.utilityBelt?.[tool];
+      if (typeof owned === 'boolean') defaults.utilityBelt[tool] = owned;
+    }
     return {
-      ...createInitialCareerState(bayIndex),
+      ...defaults,
       ...parsed,
+      utilityBelt: defaults.utilityBelt,
+      vehicleCondition: parsed.vehicleCondition ?? {},
       bayIndex,
       heat: 0,
       bustedTimer: 0,

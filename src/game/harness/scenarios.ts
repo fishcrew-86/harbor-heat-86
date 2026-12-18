@@ -43,7 +43,7 @@ import { getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWo
 import { giveItemToAgent } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
-import { stepVehiclePhysics } from '../sim/vehiclePhysics';
+import { resolveVehicleToVehicleCollisions, stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { validateCitySpatialInvariants } from '../sim/spatialValidator';
 import { ITEM_TEMPLATES, PRINTER_CATALOG } from '../data/itemConfig';
 import { gpsCurbPoint, gpsPlaces, gpsRoute, gpsZoomCenter, pickGpsPin } from '../render/gpsMinimap';
@@ -154,6 +154,34 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
+  {
+    name: 'vehicle contact (#375): cruisers meet at the bumpers, sides and corners and still take ram damage',
+    run: (h) => {
+      const pair = h.sim.vehicles.filter(v => v.archetype === 'police').slice(0, 2);
+      const [a, b] = pair;
+      const meet = (yaw: number, x: number, z: number, speed = 0) => {
+        a.yaw = 0;
+        b.yaw = yaw;
+        a.pos = { x: 0, y: 0, z: 0 };
+        b.pos = { x, y: 0, z };
+        a.vel = { x: 0, y: 0, z: speed };
+        b.vel = { x: 0, y: 0, z: 0 };
+        a.hasRamBumper = b.hasRamBumper = true;
+        const events = resolveVehicleToVehicleCollisions(pair);
+        return { x: b.pos.x - a.pos.x, z: b.pos.z - a.pos.z, events };
+      };
+      const near = (n: number, target: number) => Math.abs(n - target) < 1e-6;
+      expect(near(meet(Math.PI, 0, 4.9).z, 5), 'push bars should meet nose to nose');
+      expect(near(meet(0, 0, 4.7).z, 4.855), 'rear bumper should stop a following car');
+      expect(near(meet(0, 1.8, 0).x, 1.94), 'side panels should meet');
+      expect(near(meet(0, 2.1, 0).x, 2.1), 'adjacent cars should pass freely');
+      expect(near(meet(Math.PI / 2, 0, 3.3).z, 3.47), 'nose should meet the side panel');
+      const health = a.health + b.health;
+      const hit = meet(Math.PI, 0, 4.9, 14);
+      expect(hit.events.length === 1 && near(hit.events[0].impactSpeed, 14), 'expected one ram at closing speed');
+      expect(near(health - a.health - b.health, 21 * 1.15), 'ram damage or bumper protection changed');
+    },
+  },
   {
     name: 'alder point: the Wren Passage is walkable through the backyard and gate',
     run: (h) => {
@@ -2577,7 +2605,8 @@ const scenarios: Scenario[] = [
       const ram = h.sim.vehicles.find((v) => v.driverId && v.driverId !== h.sim.getLocalAgent().id)!;
       expect(ram, 'need a bot car to ram the sedan');
       const fwd = { x: Math.sin(sedan.yaw), z: Math.cos(sedan.yaw) };
-      sedan.vel = { x: 0, y: 0, z: 0 };
+      // Both vehicles approach so the first bumper contact delivers a hard hit to the sedan.
+      sedan.vel = { x: fwd.x * 30, y: 0, z: fwd.z * 30 };
       ram.pos = { x: sedan.pos.x + fwd.x * 7, y: sedan.pos.y, z: sedan.pos.z + fwd.z * 7 };
       ram.yaw = sedan.yaw + Math.PI;
       ram.vel = { x: -fwd.x * 30, y: 0, z: -fwd.z * 30 };
@@ -4756,6 +4785,39 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'career (#315): old saves keep starter tools and purchased tools survive a reload',
+    run: () => withSaves(() => {
+      localStorage.setItem('harbor_heat_save_v1', JSON.stringify({ dirtyCash: 6000 }));
+      const first = new AgentHarness({ roomId: 'tool-save' }).sim;
+      const belt = first.getLocalAgent().utilityBelt;
+      expect(belt.mask && belt.lockpick && !belt.drill, 'legacy save should receive starter tools');
+      first.hideoutBuyTool('drill');
+      const next = new AgentHarness({ roomId: 'tool-save' }).sim;
+      expect(next.getLocalAgent().utilityBelt.drill && next.career.dirtyCash === 500, 'reload should keep drill and cost');
+    }),
+  },
+  {
+    name: 'career (#315): damage and bumpers follow individual fleet vehicles across reloads',
+    run: () => withSaves(() => {
+      localStorage.setItem('harbor_heat_save_v1', JSON.stringify({ aiFleetCount: 2 }));
+      const first = new AgentHarness({ roomId: 'fleet-save' }).sim;
+      const vans = first.vehicles.filter(v => v.id.startsWith('fleet_van_'));
+      vans[1].health = 42;
+      const sedan = first.vehicles.find(v => v.id === 'spawn_player_sedan')!;
+      sedan.health = 10;
+      sedan.hasRamBumper = true;
+      first.vehicles.find(v => v.id === 'spawn_freight_truck')!.health = 0;
+      first.step(createEmptyPlayerInput(), 1 / 60);
+      const next = new AgentHarness({ roomId: 'fleet-save' }).sim;
+      const restored = next.vehicles.filter(v => v.id.startsWith('fleet_van_'));
+      expect(restored[0].health === restored[0].maxHealth && restored[1].health === 42, 'hired vans swapped damage');
+      const car = next.vehicles.find(v => v.id === sedan.id)!;
+      const truck = next.vehicles.find(v => v.id === 'spawn_freight_truck')!;
+      expect(car.health === 10 && car.hasRamBumper && !car.disabled, 'sedan lost its damage or bumper');
+      expect(truck.health === 0 && truck.disabled && !truck.hasRamBumper, 'wreck should stay disabled without a bumper');
+    }),
+  },
+  {
     name: 'printers: placed, stowed, carried and hidden survive a reload with their cash',
     run: () => withSaves(() => {
       const first = new AgentHarness({ roomId: 'printer-save' });
@@ -5103,6 +5165,84 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'escape (#360): last sight, losing Heat outside the zone and changing cars unseen',
+    run: (h) => {
+      const sim = h.sim, sense = sim.perception, me = sim.getLocalAgent();
+      const cops = sim.agents.filter(a => a.isPolice);
+      const [cop] = cops;
+      for (const a of [me, ...cops]) {
+        const car = sim.vehicles.find(v => v.id === a.vehicleId);
+        if (car) car.driverId = null;
+        a.vehicleId = null;
+        if (a.isPolice) a.alive = a === cop;
+      }
+      const heat = () => sim.career.heat;
+      me.pos = { ...cop.pos };
+      cop.pos = { ...me.pos, z: me.pos.z - 10 };
+      cop.yaw = Math.PI;
+      me.masked = true;
+      h.wait(2.2);
+      expect(!heat(), 'no identification behind an officer');
+      cop.yaw = 0;
+      h.wait(2.2);
+      expect(heat() === 1, 'visible mask identifies the player');
+      me.masked = false;
+      for (let i=0; i<2; i++) {
+        sense.notice('crime', { ...me.pos, y: me.pos.y + 1.2 });
+        h.wait(0.1);
+      }
+      expect(heat() === 3 && sim.career.blockedBridgeIds.length > 0, 'zone level sets Heat and locks bridges');
+      me.pos.x += 2;
+      h.wait(16);
+      expect(heat() === 3 && sense.tracked?.pos.x === me.pos.x, 'visible player keeps Heat and updates last sighting');
+      // Keep traffic from pushing the player back into view during the cooldown.
+      const last = { ...me.pos };
+      cop.yaw = Math.PI;
+      cop.pos = { ...last, z: last.z - 100 };
+      h.wait(16);
+      expect(heat() === 3, 'hiding inside the zone does not cool Heat');
+      me.pos.x += 150;
+      h.wait(14.9);
+      expect(heat() === 3 && sense.tracked?.pos.x === last.x && sense.tracked.pos.z === last.z, 'lost sight freezes the search center');
+      h.wait(0.2);
+      expect(heat() === 2 && !sim.career.blockedBridgeIds.length, 'one step after 15 seconds reopens bridges');
+      const world = { colliders: [], agents: [], vehicles: [], ignoreAgentId: null };
+      const change = (vehicleId: string | null) => {
+        me.vehicleId = vehicleId;
+        sense.step(1/60, cops, [], 12, world);
+        return sense.track(1/60, me, cops, 12, world, 2, false);
+      };
+      change('first');
+      change(null);
+      expect(change('first') === 2, 'reentering the same car gives no benefit');
+      expect(change('second') === 1, 'different car unseen drops one');
+      cop.pos = { ...me.pos, z: me.pos.z - 10 };
+      cop.yaw = 0;
+      expect(change('third') === 2, 'a witnessed switch does not help');
+    },
+  },
+  {
+    name: 'escape (#360): a caller can identify the shooter after an officer only heard the shot',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const [w] = createPopulation(data, pedestrianCrossings(h.sim.city), 1).people;
+      const cop = { ...h.sim.agents.find(a => a.isPolice)!, pos: w.pos, yaw: Math.PI };
+      w.yaw = 0;
+      const player = { ...h.sim.getLocalAgent(), pos: { ...w.pos, z: w.pos.z + 5 } };
+      const sense = new Perception();
+      const world = { colliders: [], agents: [], vehicles: [], ignoreAgentId: null };
+      const tick = (dt: number) => {
+        sense.step(dt, [cop], [w], 12, world);
+        return sense.track(dt, player, [cop], 12, world, 0, false);
+      };
+      sense.notice('shot', { ...player.pos, y: player.pos.y + 1.2 });
+      expect(!tick(1/60) && sense.zones.length === 1, 'hearing starts only a search');
+      player.pos.x += 100;
+      expect(!tick(1.5) && !tick(9.9), 'no identification while calling');
+      expect(tick(0.1) === 1 && sense.tracked?.pos.x === w.pos.x, 'one report identifies at original scene');
+    },
+  },
+  {
     name: 'reports (#359): one-frame gaps do not turn a continuous mask sighting into new finds',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
@@ -5190,9 +5330,9 @@ function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void
   // isolates what the delivery itself does
   let crimeExposure = 0;
   const addCrimeHeat = h.sim.addCrimeHeat.bind(h.sim);
-  h.sim.addCrimeHeat = (amount: number, reason: string) => {
+  h.sim.addCrimeHeat = (amount, reason, response) => {
     if (!h.sim.getLocalAgent().masked) crimeExposure += amount;
-    addCrimeHeat(amount, reason);
+    addCrimeHeat(amount, reason, response);
   };
   h.menu('accept_freight');
   let o = h.observe();
