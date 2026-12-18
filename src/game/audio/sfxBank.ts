@@ -8,10 +8,12 @@
  *   npm run look -- sound sfx:cash_in
  *
  * File-based sounds (.wav/.mp3/.ogg) can be checked the same way: `npm run look -- sound path/to/file.wav`.
+ * The gun sounds are files, cut from public-domain recordings: see gunSounds.ts and art/sounds/guns.py.
  *
  * Live gameplay plays them through src/game/audio/sfxPlayer.ts (pickup, trunk load, payout).
  */
 
+import { GUN_SFX } from './gunSounds';
 import { horn, previewPass } from './trafficAudio';
 
 export interface SfxDef {
@@ -19,6 +21,8 @@ export interface SfxDef {
   /** Total length including tail, used to size offline renders */
   durationSec: number;
   render: (ctx: BaseAudioContext, out: AudioNode, t0: number) => void;
+  /** For sounds kept in files: fetches them. `render` is silent until this is done. */
+  load?: (ctx: BaseAudioContext) => Promise<void>;
 }
 
 function envGain(ctx: BaseAudioContext, out: AudioNode, t0: number, attack: number, peak: number, release: number): GainNode {
@@ -102,6 +106,19 @@ function pushDoor(ctx: BaseAudioContext, out: AudioNode, t0: number, weight: num
   noise(ctx, out, t0 + 0.05, 0.4, 'lowpass', 520, 0.16 * weight); // air
   const creak = tone(ctx, out, 'triangle', 310 / weight, t0 + 0.09, 0.05, 0.035, 0.24);
   creak.frequency.linearRampToValueAtTime(390 / weight, t0 + 0.3);
+}
+
+/** Weight landing, shoulders a moment after hips, and one drag of cloth. Muffled, or it turns into a drum. */
+function bodyThud(ctx: BaseAudioContext, out: AudioNode, t0: number, level: number): void {
+  const muffle = ctx.createBiquadFilter();
+  muffle.type = 'lowpass';
+  muffle.frequency.value = 900;
+  muffle.Q.value = 0.5;
+  muffle.connect(out);
+  tone(ctx, muffle, 'sine', 74, t0, 0.012, 0.5 * level, 0.2).frequency.linearRampToValueAtTime(62, t0 + 0.2);
+  noise(ctx, muffle, t0, 0.2, 'lowpass', 260, 1.5 * level, 0.6);
+  noise(ctx, muffle, t0 + 0.06, 0.22, 'lowpass', 180, 1.3 * level, 0.6);
+  noise(ctx, muffle, t0 + 0.02, 0.34, 'bandpass', 620, 0.5 * level, 0.5);
 }
 
 export const SFX_BANK: Record<string, SfxDef> = {
@@ -206,33 +223,30 @@ export const SFX_BANK: Record<string, SfxDef> = {
       noise(ctx, out, t0 + 3, 0.3, 'lowpass', 600, 0.4);
     },
   },
-  pistol_shot: {
-    description: '9mm pistol shot outdoors: sharp crack, chest thump and a short street slap-back',
-    durationSec: 0.75,
-    render: (ctx, out, t0) => {
-      noise(ctx, out, t0, 0.05, 'highpass', 2200, 0.5, 0.7); // supersonic crack
-      noise(ctx, out, t0, 0.16, 'lowpass', 1400, 0.42); // muzzle blast body
-      const thump = tone(ctx, out, 'sine', 120, t0, 0.002, 0.42, 0.14);
-      thump.frequency.exponentialRampToValueAtTime(42, t0 + 0.12);
-      noise(ctx, out, t0 + 0.006, 0.03, 'bandpass', 5200, 0.14, 2.5); // slide clack
-      noise(ctx, out, t0 + 0.09, 0.55, 'bandpass', 700, 0.12, 0.6); // reflection off the buildings
-    },
-  },
-  pistol_dry: {
-    description: 'Empty pistol: a dry metallic hammer click',
-    durationSec: 0.12,
-    render: (ctx, out, t0) => {
-      noise(ctx, out, t0, 0.025, 'bandpass', 4200, 0.55, 3);
-      tone(ctx, out, 'square', 2300, t0, 0.001, 0.06, 0.02);
-      noise(ctx, out, t0 + 0.035, 0.02, 'bandpass', 3000, 0.25, 3); // spring settle
-    },
-  },
+  ...GUN_SFX,
   hit_marker: {
     description: 'Hit confirmation tick when a shot lands on a person',
     durationSec: 0.12,
     render: (ctx, out, t0) => {
       tone(ctx, out, 'triangle', 1900, t0, 0.001, 0.28, 0.06);
       noise(ctx, out, t0, 0.03, 'bandpass', 3400, 0.18, 2);
+    },
+  },
+  body_thud: {
+    description: 'A body hitting the ground: a dull low thump with a scuff of cloth',
+    durationSec: 0.4,
+    render: (ctx, out, t0) => bodyThud(ctx, out, t0, 1),
+  },
+  body_hit_car: {
+    description: 'A car striking someone: a dull thump with a short hollow knock of the bonnet panel',
+    durationSec: 0.4,
+    render: (ctx, out, t0) => {
+      bodyThud(ctx, out, t0, 0.85);
+      noise(ctx, out, t0, 0.03, 'bandpass', 950, 0.4, 0.9); // the panel giving
+      for (const [f, level, ring] of [[188, 0.26, 0.24], [317, 0.15, 0.17], [521, 0.07, 0.11]]) {
+        const panel = tone(ctx, out, 'triangle', f, t0 + 0.004, 0.003, level, ring);
+        panel.frequency.exponentialRampToValueAtTime(f * 0.86, t0 + 0.1);
+      }
     },
   },
   siren_wail: {

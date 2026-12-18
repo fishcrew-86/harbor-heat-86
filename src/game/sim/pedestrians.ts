@@ -47,11 +47,14 @@ export interface CivilianHit {
   damage: number;
   /** Off their feet, rather than only staggered */
   knockdown: boolean;
+  /** A vehicle knocked them down at this speed (m/s), which is heard */
+  struck?: number;
 }
 
 export interface CivilianEvent {
   seq: number;
-  type: 'impact' | 'killed';
+  /** A vehicle's blow, the body landing, or a death */
+  type: 'struck' | 'impact' | 'killed';
   id: number;
   pos: Vec3;
   speed: number;
@@ -70,6 +73,8 @@ interface Walker extends Pedestrian {
   waiting: number;
   /** When each source last hurt them */
   hurtAt: Map<string, number>;
+  /** What knocked them down last */
+  fellTo?: string;
   /** Seconds left of the current stumble or lying still */
   timer: number;
   stumble: Vec3;
@@ -155,6 +160,7 @@ export class PedestrianPopulation {
   private readonly hitRandom = rng(1216);
   private now = 0;
   private eventSeq = 0;
+  private readonly deaths: { id: number; byPlayer: boolean }[] = [];
   private readonly connected = new Map<string, boolean>();
   /** The newest impacts and deaths */
   readonly events: CivilianEvent[] = [];
@@ -173,7 +179,27 @@ export class PedestrianPopulation {
   place(id: number, pos: Vec3, pauseSec: number): void {
     const w = this.walkers.find((p) => p.id === id);
     if (!w) return;
-    Object.assign(w, { pos: { ...pos }, anchor: { ...pos }, trail: [{ ...pos }], path: [], search: undefined, speed: 0, pause: pauseSec, state: 'idle', near: true });
+    Object.assign(w, { pos: { ...pos }, anchor: { ...pos }, trail: [{ ...pos }], path: [], search: undefined, speed: 0, pause: pauseSec, state: 'idle', near: true,
+      health: TUNING.health, ragdoll: undefined, rise: 0, fade: 1, fading: false, goneAt: undefined, way: undefined });
+    w.hurtAt.clear();
+  }
+
+  /** Deaths since the last call */
+  takeDeaths(): { id: number; byPlayer: boolean }[] {
+    return this.deaths.splice(0);
+  }
+
+  /** Has this source struck them within the last second? */
+  /** Is this still the fall that the source caused, or too soon after it? */
+  strikingStill(id: number, sourceId: string): boolean {
+    const w = this.walkers.find((p) => p.id === id);
+    if (!w) return false;
+    return Boolean(w.ragdoll && !w.ragdoll.asleep && w.fellTo === sourceId) || this.now - (w.hurtAt.get(sourceId) ?? -Infinity) < TUNING.hitCooldownSec;
+  }
+
+  /** Height of the pavement or crossing at a point, if there is one */
+  pavementAt(x: number, z: number, y: number): number | undefined {
+    return this.nav.isWalkable(x, z) ? this.nav.nearestWalkable({ x, y, z }, 0.36)?.y : undefined;
   }
 
   /** Every blow to a civilian comes through here: cars, and later shots, shoves and debris */
@@ -181,12 +207,13 @@ export class PedestrianPopulation {
     const w = this.walkers.find((p) => p.id === id);
     if (!w || !w.near) return 'ignored';
     const fresh = this.now - (w.hurtAt.get(hit.sourceId) ?? -Infinity) >= TUNING.hitCooldownSec;
+    if (fresh && hit.damage > 0) w.hurtAt.set(hit.sourceId, this.now);
     const damage = fresh && w.state !== 'dead' ? Math.max(0, hit.damage) : 0;
     if (damage > 0) {
-      w.hurtAt.set(hit.sourceId, this.now);
       w.health = Math.max(0, w.health - damage);
     }
     if (w.state !== 'dead') w.hitByPlayer = hit.byPlayer;
+    if (hit.knockdown) w.fellTo = hit.sourceId;
     const killed = w.health <= 0 && w.state !== 'dead';
     // more than half-way up counts as standing, and before that a nudge changes nothing
     if (w.state === 'gettingUp') {
@@ -206,6 +233,7 @@ export class PedestrianPopulation {
       w.ragdoll = makeRagdoll(standingPoints(w.pos, w.yaw, w.scale), { x: Math.sin(w.yaw) * w.speed, y: 0, z: Math.cos(w.yaw) * w.speed });
     }
     pushRagdoll(w.ragdoll!, hit.point, hit.dv, 0.5);
+    if (hit.struck) this.report('struck', w, hit.struck);
     w.path = [];
     w.search = undefined;
     w.way = undefined;
@@ -225,6 +253,7 @@ export class PedestrianPopulation {
     w.state = 'dead';
     w.goneAt = this.now;
     this.report('killed', w, 0);
+    this.deaths.push({ id: w.id, byPlayer: w.hitByPlayer });
   }
 
   private report(type: CivilianEvent['type'], w: Walker, speed: number): void {
@@ -238,11 +267,15 @@ export class PedestrianPopulation {
       const k = w.timer / TUNING.stumbleSec;
       const x = w.pos.x + w.stumble.x * k * dt, z = w.pos.z + w.stumble.z * k * dt;
       const walkable = this.nav.nearestWalkable({ x, y: w.pos.y, z }, 0.36);
-      if (this.nav.isWalkable(x, z) && walkable && Math.abs(walkable.y - w.pos.y) < 0.3) w.pos = { x, y: walkable.y, z };
+      const ground = world.groundAt(x, z, w.pos.y + 1);
+      const y = this.nav.isWalkable(x, z) && walkable ? walkable.y : ground.y;
+      // pushed off the kerb if need be, but never through a wall, off a ledge or into the water
+      const wall = world.boxes.some((b) => bumps(b, x, y, z) && !bumps(b, w.pos.x, w.pos.y, w.pos.z));
+      if (!ground.isWater && Math.abs(y - w.pos.y) < 0.3 && !wall) w.pos = { x, y, z };
       w.timer -= dt;
       if (w.timer > 0) return;
       if (w.way) w.state = 'returning';
-      else if (w.path.length || w.search) w.state = w.path.length ? 'walking' : 'planning';
+      else if ((w.path.length || w.search) && this.nav.isWalkable(w.pos.x, w.pos.z)) w.state = w.path.length ? 'walking' : 'planning';
       else this.stand(w, w.pos, world);
       return;
     }
@@ -361,6 +394,8 @@ export class PedestrianPopulation {
   /** Back on their feet at `pos`: set off for the pavement */
   private stand(w: Walker, pos: Vec3, world: RagdollWorld): void {
     w.ragdoll = undefined;
+    w.path = [];
+    w.search = undefined;
     w.rise = 0;
     w.blocked = 0;
     w.way = this.onPavement(pos.x, pos.z) && this.leadsOn(pos) ? { ...pos } : this.wayBack(pos, world, []);
@@ -379,7 +414,7 @@ export class PedestrianPopulation {
     return known;
   }
 
-  private onPavement(x: number, z: number): boolean {
+  onPavement(x: number, z: number): boolean {
     return this.nav.isWalkable(x, z) && this.nav.crossingAt(x, z) === null;
   }
 

@@ -16,7 +16,7 @@ export const CIVILIAN_TUNING = {
   /** Lying still before getting up: this long, plus up to `downExtraSec` more for the worst survivable hit */
   downSec: 1,
   downExtraSec: 2,
-  riseSec: 1.2,
+  riseSec: 2,
   /** How far someone looks for a clear way back to a sidewalk */
   returnRange: 25,
   /** A body stays this long, then goes once nobody can see it; in plain sight it fades at `bodyMaxSec` */
