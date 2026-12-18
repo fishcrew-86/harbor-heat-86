@@ -1,3 +1,4 @@
+import { HEAT } from '../data/heatRules';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type {
   ActiveRaidState,
@@ -192,11 +193,11 @@ export function computeBotVehicleInput(
       return followRoadGraphToward(city, vehicle, { x: activeRaid.x, y: 0, z: activeRaid.z }, 24, true, [], traffic);
     }
     const playerInCity = !isInOutskirts(city, localAgent.pos.z);
-    if (heat >= 1 && playerInCity) {
+    if (heat >= HEAT.chase && playerInCity) {
       bot.botState = 'police_pursuit';
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
-      return followRoadGraphToward(city, vehicle, lastSeen ?? localAgent.pos, chaseSpeed, heat >= 2, [], traffic);
+      return followRoadGraphToward(city, vehicle, lastSeen ?? localAgent.pos, chaseSpeed, heat >= HEAT.aggressive, [], traffic);
     }
     if (zones.length) {
       bot.botState = 'search';

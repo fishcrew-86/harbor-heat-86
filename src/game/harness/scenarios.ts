@@ -1,3 +1,4 @@
+import { PhoneMenu } from '../render/burnerPhone';
 import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -154,6 +155,24 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
+  {
+    name: 'phone (#172): open Jobly and accept the advertised dispatch contract',
+    run: (h) => {
+      let closed = false;
+      const menu = new PhoneMenu({
+        onAcceptFreight: () => h.sim.hideoutAcceptFreightJob(),
+        onPayDebt: () => h.sim.payDebt(),
+        onPhoneMap: () => { throw new Error('Jobly opened the map'); },
+      }, () => { closed = true; });
+      const offer = h.sim.getSnapshot().nextContract;
+      menu.select('Jobly');
+      expect(menu.app === 'Jobly' && !h.sim.career.activeFreightJob, 'opening Jobly should only preview a job');
+      menu.accept();
+      const job = h.sim.getSnapshot().career.activeFreightJob;
+      expect(closed && job?.title === offer.title && job.payoutClean === offer.payoutClean, 'wrong contract');
+      expect(!!h.sim.career.pinnedWaypoint, 'dispatch should pin the pickup');
+    },
+  },
   {
     name: 'vehicle contact (#375): cruisers meet at the bumpers, sides and corners and still take ram damage',
     run: (h) => {

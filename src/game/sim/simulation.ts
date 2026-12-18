@@ -1,3 +1,5 @@
+import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
+import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { inFenceBackRoom } from '../data/fenceShop';
@@ -141,6 +143,7 @@ export interface SimSnapshot {
   localVehicle: VehicleState | null;
   hud: SandboxHUDState;
   career: CareerEconomyState;
+  nextContract: typeof dispatchJobs[number];
   activeHeist: ActiveHeistProgress | null;
   currentDistrict: string;
   inOutskirts: boolean;
@@ -452,11 +455,11 @@ export class GameSimulation {
   /** Raise Heat. `reason` is player-facing text; omit it (e.g. for test/cheat setup) to log just the level. */
   public addHeat(amount: number, reason?: string): void {
     const prev = this.career.heat;
-    this.career.heat = Math.min(5, this.career.heat + amount);
+    this.career.heat = Math.min(HEAT.max, this.career.heat + amount);
     if (this.career.heat !== prev) {
       updateBridgeRoadblocks(this.career, this.city);
       this.sandbox.pushEvent(reason ? `HEAT ${this.career.heat}/5 — ${reason}` : `HEAT ${this.career.heat}/5`, 'alert');
-      if (this.career.heat >= 3 && prev < 3) {
+      if (this.career.heat >= HEAT.lockdown && prev < HEAT.lockdown) {
         const total = this.city.bridges.filter((b) => b.kind === 'city_exit').length;
         const locked = this.career.blockedBridgeIds.length;
         // Short banner-style alert: the HUD shows lines starting with "BRIDGES LOCKED" as a timed banner.
@@ -2936,7 +2939,7 @@ export class GameSimulation {
     const lv = this.getLocalVehicle();
     const speed = lv ? Math.abs(lv.speed) : Math.hypot(local.vel.x, local.vel.z);
 
-    if (this.career.heat >= 1 && closeCop && speed < 3.5) {
+    if (this.career.heat >= HEAT.chase && closeCop && speed < 3.5) {
       this.career.bustedTimer += dt;
       if (this.career.bustedTimer >= 3.5) {
         this.triggerBusted(local);
@@ -3447,6 +3450,7 @@ export class GameSimulation {
       localVehicle: this.getLocalVehicle(),
       hud: this.sandbox.buildHUDState(),
       career: this.career,
+      nextContract: dispatchJobs[this.freightJobIdx % dispatchJobs.length],
       activeHeist: this.activeHeist,
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
