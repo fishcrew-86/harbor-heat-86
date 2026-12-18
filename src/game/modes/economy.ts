@@ -123,6 +123,12 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
   // 4. Impounded vehicles (#82): deduplicate valid vehicle IDs
   state.impoundedVehicleIds = Array.from(new Set((state.impoundedVehicleIds ?? []).filter((id) => typeof id === 'string' && id.length > 0)));
 
+  // A passenger cannot respawn in a different car. Keep the licence and completed fares.
+  if (state.activeFreightJob?.kind === 'taxi') {
+    state.activeFreightJob = null;
+    if (/^(PICKUP|TAXI DROP): /.test(state.pinnedWaypoint?.label ?? '')) state.pinnedWaypoint = null;
+  }
+
   // 5. Active freight job: verify pickup and dropoff nodes exist on this map
   if (state.activeFreightJob) {
     const pickup = city.freightNodes.find((n) => n.id === state.activeFreightJob!.pickupNodeId);
