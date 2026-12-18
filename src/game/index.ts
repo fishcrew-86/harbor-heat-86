@@ -204,6 +204,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       },
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
+      onPhoneMap: (point) => {
+        if (point) sim.setPinnedWaypoint(point);
+        gps.toggleOverlay(true);
+      },
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
       onBuyGun: (kind) => sim.hideoutBuyGun(kind),
@@ -297,6 +301,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     keepFromBrowser(e);
     if (code === 'F11') {
       if (!e.repeat) toggleFullscreen();
+      return;
+    }
+    if (hud.phoneOpen && hud.phone.key(code, e.repeat)) {
+      e.preventDefault();
       return;
     }
     if (code === 'KeyM') {

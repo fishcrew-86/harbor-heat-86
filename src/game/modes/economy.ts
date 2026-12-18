@@ -1,3 +1,4 @@
+import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { resetPrinterDay, tickPrinters } from './printers';
@@ -294,7 +295,7 @@ export function saveCareerToStorage(state: CareerEconomyState): void {
 
 export function updateBridgeRoadblocks(state: CareerEconomyState, city: CityConfig): void {
   const exitBridges = city.bridges.filter((b) => b.kind === 'city_exit');
-  if (state.heat < 3) {
+  if (state.heat < HEAT.lockdown) {
     state.blockedBridgeIds = [];
     return;
   }
@@ -361,7 +362,7 @@ export function tickCareerEconomy(
       state.activeRaid = null;
       saveCareerToStorage(state);
     }
-  } else if (state.ownedFrontIds.length > 0 && state.heat >= 3 && !inOutskirts && Math.random() < dt * 0.012) {
+  } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && Math.random() < dt * 0.012) {
     const frontId = state.ownedFrontIds[Math.floor(Math.random() * state.ownedFrontIds.length)];
     const front = city.frontBusinesses.find((f) => f.id === frontId);
     if (front) {
@@ -403,7 +404,7 @@ export const RAID_AT_DAY_FRACTION = 0.4;
 export const RAID_EXPOSURE_RELIEF = 3;
 
 export function hideoutRaidChance(state: CareerEconomyState): number {
-  return Math.min(1, state.exposure * RAID_CHANCE_PER_EXPOSURE + (state.heat >= 5 ? RAID_CHANCE_AT_HEAT_5 : 0));
+  return Math.min(1, state.exposure * RAID_CHANCE_PER_EXPOSURE + (state.heat >= HEAT.hideoutRisk ? RAID_CHANCE_AT_HEAT_5 : 0));
 }
 
 export function advanceWorkDay(
