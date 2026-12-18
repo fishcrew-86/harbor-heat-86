@@ -5049,6 +5049,29 @@ const scenarios: Scenario[] = [
       expect(closest <= zone.radius && !sim.career.heat, 'expected entry before expiry, closest ' + closest);
     },
   },
+  {
+    name: 'reports (#359): both cruisers enter distant and off-road search zones',
+    run: () => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      for (const [x, z] of [[150, -140], [-190, 110], [-330, -40], [0, -60], [360, 120], [0, -230]]) {
+        const h = new AgentHarness({ seed: 7 }), sim = h.sim;
+        h.cheatTeleport(0, 330);
+        const crossings = pedestrianCrossings(sim.city);
+        sim.population = createPopulation(data, crossings, 50);
+        sim.traffic = new TrafficFleet(data.lanes, crossings, 15);
+        const zone = { pos: { x, y: 0, z }, radius: 60, level: 1, quiet: 0 };
+        sim.perception.zones.push(zone);
+        const police = sim.agents.filter(a => a.isPolice);
+        const arrivals = new Map<string, number>();
+        for (let i=1; i<=1200 && arrivals.size<police.length; i++) {
+          zone.quiet = 0;
+          h.hold({}, 0.1);
+          for (const a of police) if (!arrivals.has(a.id) && Math.hypot(a.pos.x-x, a.pos.z-z) <= zone.radius) arrivals.set(a.id,i/10);
+        }
+        expect(arrivals.size === 2, `zone ${x},${z} missed by ${police.filter(a => !arrivals.has(a.id)).map(a => a.id)}`);
+      }
+    },
+  },
   ...gunScenarios,
 ];
 
