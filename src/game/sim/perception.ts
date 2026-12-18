@@ -12,7 +12,7 @@ const DRAIN_SECONDS = 2;
 type Witness = AgentState | Pedestrian;
 type Sound = keyof typeof HEARING;
 type Sight = keyof typeof FILL_SECONDS;
-type Stimulus = { kind: Sound | Sight; pos: Vec3 };
+type Stimulus = { kind: Sound | Sight; pos: Vec3; body?: Pedestrian };
 
 export function canHear(listener: Vec3, sound: Sound, source: Vec3): boolean {
   const range = HEARING[sound];
@@ -48,12 +48,28 @@ export class Perception {
   private alarmZone?: SearchZone;
   private unseen = 0;
   private lastCar?: string;
+  private readonly finds = new WeakMap<Pedestrian, Vec3>();
+  private readonly watching = new WeakMap<Witness, Pedestrian>();
   private readonly levels = new WeakMap<Witness, number>();
   private readonly reportedMask = new WeakSet<Witness>();
   private readonly events: Stimulus[] = [];
 
   suspicion(witness: Witness): number {
     return this.levels.get(witness) ?? 0;
+  }
+
+  /** Each fall is one find. Test sight at the current position but keep the
+   * first discovery location for any calls still in progress. */
+  noticeBodies(people: readonly Pedestrian[]) {
+    for (const body of people) {
+      if (body.state !== 'dead' && body.state !== 'down') {
+        this.finds.delete(body);
+        continue;
+      }
+      const find = this.finds.get(body);
+      if (body.fade <= 0 || (find && this.reported.has(find))) continue;
+      this.events.push({ kind: 'body', pos: { ...body.pos, y: body.pos.y + 0.25 }, body });
+    }
   }
 
   get needsSight(): boolean {
@@ -168,6 +184,7 @@ export class Perception {
 
   private observe(w: Witness, awake: boolean, dt: number, hour: number, world: RayWorld) {
     if (!awake) {
+      this.watching.delete(w);
       this.reportedMask.delete(w);
       this.levels.delete(w);
       return;
@@ -176,7 +193,9 @@ export class Perception {
     let instant = false;
     let identifies = false;
     let source: Vec3 | undefined;
-    for (const { kind, pos } of this.events) {
+    let target: Pedestrian | undefined;
+    for (const { kind, pos, body } of this.events) {
+      if (body && !('isPolice' in w) && w.call) continue;
       if (kind === 'shot' || kind === 'glass' || kind === 'suppressed') {
         if (kind !== 'glass' && canSee(w, pos, hour, world)) identifies = true;
         else if (canHear(w.pos, kind, pos)) identifies = false;
@@ -187,6 +206,7 @@ export class Perception {
           // Multiple visible targets must not multiply one witness's fill rate.
           if (1/FILL_SECONDS[kind] > rate) {
             rate = 1/FILL_SECONDS[kind];
+            target = body;
             source = pos;
             identifies = kind === 'mask';
           }
@@ -198,13 +218,20 @@ export class Perception {
       instant = true;
       break;
     }
-    const level = this.suspicion(w);
+    if (instant) target = undefined;
+    const level = target && this.watching.get(w) !== target ? 0 : this.suspicion(w);
+    if (target) this.watching.set(w, target);
+    else if (source) this.watching.delete(w);
     if (!level && !source) return;
     const next = instant ? 1 : level + dt*(rate || -1/DRAIN_SECONDS);
     // Only the mask is a gradual cue that identifies the player.
     const mask = !instant && identifies;
     if (source && (instant || (level < 1 && !(mask && this.reportedMask.has(w)))) && next >= 1-1e-9) {
       if (mask) this.reportedMask.add(w);
+      if (target) {
+        source = this.finds.get(target) ?? source;
+        this.finds.set(target, source);
+      }
       if ('isPolice' in w) this.report(source, identifies);
       else if (!w.call) w.call = { source, identifies, run: 1.5, remaining: 10 };
     }

@@ -5215,6 +5215,47 @@ const scenarios: Scenario[] = [
       }
     },
   },
+  {
+    name: 'body discovery (#363): walls hide a body and each visible find raises the zone once',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const [w, first, second] = createPopulation(data, pedestrianCrossings(h.sim.city), 3).people;
+      const origin = w.pos;
+      w.yaw = 0;
+      first.state = 'down';
+      second.state = 'dead';
+      first.pos = { ...origin, z: origin.z+8 };
+      second.pos = { ...origin, z: origin.z-8 };
+      const police = h.sim.agents.filter(a => a.isPolice).map(a => ({ ...a, pos: origin, yaw: 0 }));
+      const wall = { id: 'wall', minX: origin.x-2, maxX: origin.x+2, minZ: origin.z+3, maxZ: origin.z+4,
+        minY: origin.y, maxY: origin.y+3 };
+      const sense = h.sim.perception;
+      const tick = (frames: number, blocked = false) => {
+        for (let i=0; i<frames; i++) {
+          const people = [w, first, second];
+          sense.noticeBodies(people);
+          sense.step(1/60, police, people, 12, {
+            colliders: blocked ? [wall] : [], agents: [], vehicles: [], ignoreAgentId: null,
+          });
+        }
+      };
+      const level = () => sense.zones[0]?.level;
+      tick(120, true);
+      expect(!level() && !w.call && !sense.suspicion(w), 'no sight through a wall or behind the observer');
+      tick(59);
+      expect(!level() && sense.suspicion(w) > 0.9, 'one second needed to recognize a body');
+      tick(1);
+      expect(level() === 1 && !!w.call, 'officers report immediately and civilian begins calling');
+      tick(720);
+      expect(level() === 1 && !w.call, 'duplicate reports do not escalate the same find');
+      second.pos.z = origin.z+10;
+      police.length = 0;
+      tick(60);
+      expect(!!w.call && level() === 1, 'civilian must finish the call');
+      tick(690);
+      expect(level() === 2 && !h.sim.career.heat, 'a second body raises the zone without personal Heat');
+    },
+  },
   ...gunScenarios,
   ...holdUpScenarios,
 ];

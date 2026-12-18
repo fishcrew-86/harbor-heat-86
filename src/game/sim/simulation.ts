@@ -2202,6 +2202,7 @@ export class GameSimulation {
 
     if (this.roomSync.isHost) {
       if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
+      this.perception.noticeBodies(this.population?.people ?? []);
       const hour = gameHours(this.career);
       const world = {
         colliders: this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
