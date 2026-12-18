@@ -327,11 +327,16 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **Key Rack:** one key is equipped at a time. Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
     - **Fleet Screen:** shows AI vans, routes and jobs live; hires vans, sets routes and takes jobs.
   - **Starter set:** laptop, dirty mattress, table and chair. The rest is bought.
+  - Each Hideout can have one active bed, one Cash Stash and one Tool Locker. Spare units stay packed and add no capacity.
+  - Players can own one of each utility tool and carry three at a time. A fourth requires a placed Tool Locker. Without one, refuse the purchase before charging. Players can replace confiscated tools. On older saves, keep any excess tools in a reserve at home until a locker is placed. Contraband there remains at risk in raids.
+  - A manual deposit moves only as much Dirty Cash as the Cash Stash can hold. The player keeps the rest, including the entire amount if there is no stash. Packing requires an empty stash with no pending payouts. A direct swap transfers the balance and pending reservations automatically if both fit. Otherwise leave the original stash and balance in place.
+  - An AI smuggling van can depart only if the Cash Stash has room for the expected payout. Reserve that space at dispatch so other vans and manual deposits cannot use it twice. Release the reservation when the run pays out or ends without payment.
+  - Players can sell old beds, empty Cash Stashes and printers for 50% of the price they paid, in the original currency. Free starter items have no resale value. Players can pack and redeploy their last laptop for free but cannot sell or discard it.
   - **Time:** the town clock belongs to the server. A player's rent, debt, printers, AI vans and raids pause while they are offline. Rent comes due after a full day of their own play time, which pauses in the Outskirts.
   - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
   - **Moved elsewhere:** repairs and the Van Ram Bumper to the Quick-Spray Auto Bay; Fronts are bought at the business.
-  - **Known gaps, planned in issues:** #315 to #323, and van routes in #22.
-- **Rationale:** One player's sleep can't skip time in a shared town, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
+  - **Remaining planning issues:** #316 to #318, #320 to #323, and van routes in #22.
+- **Rationale:** One player's sleep can't skip time in a shared town, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. Checking payout capacity before departure keeps smuggling proceeds from accumulating in parked vans. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
 - **Considered Options:** rent and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
 
 ---
