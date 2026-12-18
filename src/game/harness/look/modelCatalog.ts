@@ -8,7 +8,26 @@ import { createAgentRig, createItemRig, createVehicleRig, reachWithArm } from '.
 import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
 import { foldBipod, poseLongGun } from '../../render/gunPoses';
 import { createItem } from '../../sim/itemSystem';
+import type { Pedestrian } from '../../sim/pedestrians';
+import { hipCentre, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, type Ragdoll } from '../../sim/ragdoll';
 import { GameSimulation } from '../../sim/simulation';
+
+function person(over: Partial<Pedestrian>): THREE.Object3D {
+  const mesh = new PedestrianMeshes(1);
+  mesh.update([{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1, ...over }],
+    new THREE.Vector3(), 0);
+  return mesh.root;
+}
+
+/** Someone knocked over from behind, three seconds later, lying at the origin */
+function fallen(): Ragdoll {
+  const body = makeRagdoll(standingPoints({ x: 0, y: 0, z: 0 }, 0, 0.94), { x: 0, y: 0, z: 0 });
+  pushRagdoll(body, { x: 0, y: 1.1, z: -0.2 }, { x: 0.6, y: 0, z: 3 }, 1); // synthetic fixture
+  for (let i = 0; i < 180; i++) stepRagdoll(body, { groundAt: () => ({ y: 0, isWater: false }), boxes: [], cars: [] }, 1 / 60);
+  const hip = hipCentre(body);
+  for (const list of [body.points, body.prev]) for (const point of list) { point.x -= hip.x; point.z -= hip.z; }
+  return body;
+}
 
 /**
  * Everything the Look harness can put on the turntable: `npm run look -- model <id>`.
@@ -18,12 +37,9 @@ import { GameSimulation } from '../../sim/simulation';
  * Imported .glb/.gltf files need no registration: `npm run look -- model path/to/model.glb`.
  */
 export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
-  pedestrian: () => {
-    const mesh = new PedestrianMeshes(1);
-    mesh.update([{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1 }],
-      new THREE.Vector3(), 0);
-    return mesh.root;
-  },
+  pedestrian: () => person({}),
+  'pedestrian:limp': () => person({ state: 'down', ragdoll: fallen() }),
+  'pedestrian:rising': () => person({ state: 'gettingUp', ragdoll: fallen(), rise: 0.5 }),
 };
 
 const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge'];
