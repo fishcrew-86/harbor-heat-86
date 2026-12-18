@@ -2088,7 +2088,9 @@ export class GameSimulation {
 
     if (this.roomSync.isHost) {
       if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
-      this.perception.step(dt, this.agents, this.population?.people ?? [], gameHours(this.career), {
+      const people = this.population?.people ?? [];
+      this.perception.noticeBodies(people);
+      this.perception.step(dt, this.agents, people, gameHours(this.career), {
         colliders: this.perception.needsSight ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
         ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
       });

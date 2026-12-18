@@ -839,9 +839,12 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(driver.travel > at0 + 5, 'and drive on once the road is clear');
     },
   },
-  {
-    name: 'civilians: a body on the pavement beside a crossing does not hold up traffic',
-    run: (h) => {
+  ...[false, true].map(respond => ({
+    name: respond ? 'civilians: traffic resumes after police search a crossing (#363)'
+      : 'civilians: a body on the pavement beside a crossing does not hold up traffic',
+    run: (h: AgentHarness) => {
+      // Isolate the original pavement check from responding vehicles in the junction.
+      if (!respond) for (const a of h.sim.agents) if (a.isPolice) a.alive = false;
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(h.sim.city), nav = gridProvider(data);
       const pop = h.sim.population = createPopulation(data, crossings);
       const fleet = new TrafficFleet(data.lanes, crossings, 25); // sets off once a body lies there
@@ -864,10 +867,16 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(!!found, 'a body should come to rest on the pavement beside a crossing with a car on its way');
       const { car, stop } = found!, start = car.travel, way = stop.distance - car.s;
       h.sim.traffic = fleet;
-      for (let i = 0; i < 40 && car.travel < start + way + 6; i++) h.wait(1);
+      let searched = false;
+      const limit = respond ? 70 : 40; // one additional 30 s search
+      for (let i = 0; i < limit && car.travel < start + way + 6; i++) {
+        h.wait(1);
+        searched ||= h.sim.agents.some(a => a.isPolice && a.botState === 'search');
+      }
+      if (respond) expect(searched, 'police should investigate the discovered body');
       expect(car.travel >= start + way + 6, `the car should drive past the body, not stop ${(start + way - car.travel).toFixed(1)} m short of the crossing`);
     },
-  },
+  })),
   {
     name: 'civilians: the drawn body follows its joints without a pop',
     run: (h) => {
