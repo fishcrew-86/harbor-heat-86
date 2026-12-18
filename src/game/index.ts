@@ -487,7 +487,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const civilianSounds = new CivilianSounds();
   const noInterp = params.get('interp') === '0';
 
-  const syncSceneMeshes = () => {
+  const syncSceneMeshes = (dt = 0) => {
     const snap = sim.getSnapshot();
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
@@ -564,6 +564,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         itemRigs.set(item.id, rig);
       }
       syncItemRig(rig, item, snap.items);
+      rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
@@ -805,7 +806,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     }
     // ?interp=0 draws raw sim poses (A/B checks of frame smoothness)
     poses.alpha = paused || noInterp ? 1 : accumulator / FIXED_DT;
-    syncSceneMeshes();
+    syncSceneMeshes(frameDt);
     updateCameraFocus();
     // Mouse movement since the last 60 Hz sim step is previewed on the camera right away, so looking around
     // stays smooth on high-refresh screens (the sim applies the same delta on its next step).

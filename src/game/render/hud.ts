@@ -1156,6 +1156,10 @@ export class GameHUD {
       .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 18px 50px rgba(0,0,0,0.5); }
       .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 10px; letter-spacing: 0.1em; }
       .sr-hq-modal { color: #f8f5ff; width: 640px; max-height: 82vh; overflow-y: auto; }
+      /* Keep the hinged doors in view while using the locker. */
+      @media (min-width: 1100px) {
+        .sr-hq-modal:has(.sr-locker) { left: 1vw; transform: translateY(-50%); width: min(32vw, 520px); box-sizing: border-box; }
+      }
       .sr-locker { background: #103134; border-left: 3px solid #51d7bd; padding: 1px 10px 6px; margin-top: 8px; }
       .sr-locker .sr-hq-sec { color: #8cebd2; }
       .sr-gear-row { color:#ecfff8; display:flex; align-items:center; gap:6px; margin-top:5px; font: 12px var(--hh-label); }

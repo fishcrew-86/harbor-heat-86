@@ -3,6 +3,7 @@ import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { LIGHT_ITEM, poseTorso, stridePhase, walkBob, walkPose, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
+import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -86,6 +87,7 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
+  syncLocker?: (open: boolean, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
   gun?: GunModel;
 }
@@ -1038,6 +1040,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
 }
 
 export function createItemRig(item: ItemEntity): ItemRig {
+  if (item.kind === 'tool_locker') return createLocker();
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
     const model = createPrinterModel(item.kind);
@@ -1176,25 +1179,6 @@ export function createItemRig(item: ItemEntity): ItemRig {
     const gun = createGunModel(gunModelKind(item.kind), item.suppressor === 'fitted');
     root.add(gun.root);
     return { root, bounds: new THREE.Box3().setFromObject(root), gun };
-  } else if (item.kind === 'tool_locker') {
-    const steel = flatMat(0x183139), enamel = flatMat(0x25817b), chrome = flatMat(0xb5caca);
-    const part = (x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material) => {
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      panel.position.set(x, y, z);
-      panel.castShadow = true;
-      root.add(panel);
-    };
-    part(0, 0.84, 0, 0.86, 1.58, 0.48, steel);
-    part(0, 1.62, 0, 0.9, 0.06, 0.54, enamel);
-    part(0, 0.055, 0, 0.81, 0.11, 0.43, steel);
-    for (const side of [-1, 1]) {
-      const x = side * 0.21;
-      part(x, 0.85, 0.245, 0.405, 1.46, 0.038, enamel);
-      part(x, 1.16, 0.265, 0.405, 0.06, 0.006, flatMat(0xffad36));
-      part(x, 1.48, 0.265, 0.16, 0.055, 0.01, chrome);
-      part(side * 0.06, 0.86, 0.275, 0.028, 0.17, 0.035, chrome);
-      for (const y of [0.22, 1.27]) for (let i = 0; i < 4; i++) part(x, y + i * 0.038, 0.265, 0.22, 0.017, 0.01, steel);
-    }
   } else if (item.kind === 'power_cooler') {
     // Low-poly industrial 1980s Power Cooler unit (ADR-019 / ADR-022): brushed steel housing, twin fan vents, cyan power bar
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.42), flatMat(0x334155, 0.42, 0.65));
