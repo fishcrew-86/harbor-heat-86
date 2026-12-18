@@ -311,6 +311,64 @@ export function stepVehiclePhysics(
   if (v.pos.y < -6) recoverVehicle(v);
 }
 
+// Match the body and bumper overhangs in vehicleBodies and entityMeshes.
+// A push bar extends only the nose, so the footprint centre moves forward.
+function roadBody(v: VehicleState) {
+  const spec = VEHICLE_ARCHETYPES[v.archetype];
+  const cargo = v.archetype === 'truck' || v.archetype === 'van';
+  const rear = cargo ? 0.16 : 0.155;
+  const front = v.hasRamBumper ? (cargo ? 0.43 : 0.3) : v.archetype === 'police' ? 0.245 : rear;
+  const fx = Math.sin(v.yaw);
+  const fz = Math.cos(v.yaw);
+  return {
+    fx, fz,
+    x: v.pos.x + fx * (front - rear) / 2,
+    z: v.pos.z + fz * (front - rear) / 2,
+    halfLength: (spec.length + front + rear) / 2,
+    halfWidth: spec.width / 2 + (cargo ? 0.03 : 0.02),
+  };
+}
+
+function projectedRadius(body: ReturnType<typeof roadBody>, x: number, z: number): number {
+  return body.halfLength * Math.abs(body.fx * x + body.fz * z)
+    + body.halfWidth * Math.abs(body.fz * x - body.fx * z);
+}
+
+function vehicleContact(a: VehicleState, b: VehicleState) {
+  const sa = VEHICLE_ARCHETYPES[a.archetype];
+  const sb = VEHICLE_ARCHETYPES[b.archetype];
+  const dx = b.pos.x - a.pos.x;
+  const dz = b.pos.z - a.pos.z;
+  if (sa.air || sb.air || sa.water || sb.water) {
+    const dist = Math.hypot(dx, dz);
+    const overlap = (sa.radius + sb.radius) * 1.01 - dist;
+    return overlap > 0 && dist > 1e-4 ? { nx: dx / dist, nz: dz / dist, overlap } : null;
+  }
+
+  // Reject distant pairs before doing trigonometry. Include bumper and corner reach.
+  const reach = Math.hypot(sa.length / 2 + 0.43, sa.width / 2 + 0.12)
+    + Math.hypot(sb.length / 2 + 0.43, sb.width / 2 + 0.12);
+  if (dx * dx + dz * dz > reach * reach) return null;
+
+  const u = roadBody(a);
+  const v = roadBody(b);
+  let overlap = Infinity;
+  let nx = 0;
+  let nz = 0;
+  // Separating axis test on both cars' forward and lateral axes.
+  for (const [x, z] of [[u.fx, u.fz], [u.fz, -u.fx], [v.fx, v.fz], [v.fz, -v.fx]]) {
+    const separation = (v.x - u.x) * x + (v.z - u.z) * z;
+    const depth = projectedRadius(u, x, z) + projectedRadius(v, x, z) - Math.abs(separation);
+    if (depth <= 0) return null;
+    if (depth < overlap) {
+      overlap = depth;
+      nx = separation < 0 ? -x : x;
+      nz = separation < 0 ? -z : z;
+    }
+  }
+  return { nx, nz, overlap };
+}
+
 export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): VehicleCollisionEvent[] {
   const events: VehicleCollisionEvent[] = [];
 
@@ -322,18 +380,12 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): Veh
 
       const specA = VEHICLE_ARCHETYPES[a.archetype];
       const specB = VEHICLE_ARCHETYPES[b.archetype];
-      const minDist = (specA.radius + specB.radius) * 1.01;
-
-      const dx = b.pos.x - a.pos.x;
-      const dz = b.pos.z - a.pos.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < minDist && dist > 1e-4) {
-        const nx = dx / dist;
-        const nz = dz / dist;
+      const contact = vehicleContact(a, b);
+      if (contact) {
+        const { nx, nz, overlap } = contact;
         const totalMass = specA.mass + specB.mass;
         const ratioA = specB.mass / totalMass;
         const ratioB = specA.mass / totalMass;
-        const overlap = minDist - dist;
 
         a.pos.x -= nx * overlap * ratioA;
         a.pos.z -= nz * overlap * ratioA;
