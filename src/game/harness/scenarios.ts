@@ -5031,13 +5031,14 @@ const scenarios: Scenario[] = [
       me.pos.x += 2;
       h.wait(16);
       expect(heat() === 3 && sense.tracked?.pos.x === me.pos.x, 'visible player keeps Heat and updates last sighting');
+      // Traffic can move the player after the officer looks away.
+      const last = { ...me.pos };
       cop.yaw = Math.PI;
       h.wait(16);
       expect(heat() === 3, 'hiding inside the zone does not cool Heat');
-      const last = me.pos.x;
       me.pos.x += 150;
       h.wait(14.9);
-      expect(heat() === 3 && sense.tracked?.pos.x === last, 'lost sight freezes the search center');
+      expect(heat() === 3 && sense.tracked?.pos.x === last.x && sense.tracked.pos.z === last.z, 'lost sight freezes the search center');
       h.wait(0.2);
       expect(heat() === 2 && !sim.career.blockedBridgeIds.length, 'one step after 15 seconds reopens bridges');
       const world = { colliders: [], agents: [], vehicles: [], ignoreAgentId: null };
