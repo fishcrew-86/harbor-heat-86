@@ -88,7 +88,7 @@ import {
   tryToggleEnterExitVehicle,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
-import { Perception } from './perception';
+import { canSee, Perception } from './perception';
 import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, steerToward } from './botAI';
 import {
@@ -133,6 +133,15 @@ export interface PrinterCard {
   holdProgress: number;
 }
 
+export interface PoliceStop {
+  carId: string | null;
+  anchor: Vec3 | null;
+  pullOverSec: number;
+  pushed?: boolean;
+  progress: number;
+  rate: number;
+}
+
 export interface SimSnapshot {
   pedestrians: readonly Pedestrian[];
   civilianEvents: readonly CivilianEvent[];
@@ -146,6 +155,7 @@ export interface SimSnapshot {
   career: CareerEconomyState;
   taxi: TaxiShift | null;
   nextContract: typeof dispatchJobs[number];
+  policeStop: PoliceStop | null;
   activeHeist: ActiveHeistProgress | null;
   currentDistrict: string;
   inOutskirts: boolean;
@@ -298,6 +308,12 @@ export class GameSimulation {
   private setRolling = new Set<string>();
   /** Structures by area, for the many ground lookups of falling people */
   private areas = new Map<string, CityConfig>();
+  public policeStop: PoliceStop | null = null;
+  /** Injectable for repeatable discretionary Search Zone checks. */
+  public stopRoll: () => number = Math.random;
+  private nextStopCheck = 0;
+  private zoneRollAt = 0;
+  private ramUntil = 0;
   public readonly perception = new Perception();
   public readonly glass: ShopGlass;
   public traffic?: import('./traffic').TrafficFleet;
@@ -444,6 +460,8 @@ export class GameSimulation {
     this.sandbox.reset();
     this.taxi = null;
     this.triggeredSecrets.clear();
+    this.policeStop = null;
+    this.nextStopCheck = this.zoneRollAt = this.ramUntil = 0;
     this.activeHeist = null;
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(this.career, this.city);
@@ -478,14 +496,13 @@ export class GameSimulation {
   }
 
   /**
-   * A mask protects identity. Alarm Heat is unchanged and witnessed crimes still need a report.
+   * Alarm Heat is unchanged and witnessed crimes still need a report.
    */
   public addCrimeHeat(amount: number, reason: string, response: 'alarm' | 'witness' = 'alarm'): void {
     if (this.roomSync.isHost) {
       const pos = this.getLocalAgent().pos;
       this.perception.notice('crime', { ...pos, y: pos.y + 1.2 });
     }
-    if (!this.getLocalAgent().masked) raiseExposure(this.career, amount);
     if (response === 'alarm') this.addHeat(amount, reason);
   }
 
@@ -2092,10 +2109,17 @@ export class GameSimulation {
         }
       }
 
+      // Collision impulses can push a stopped driver. Use speed before the impulse for police attribution.
+      const ram = attacker?.isLocal && attackerCar && Math.abs(attackerCar.speed) > 4 && hit.impactSpeed > 7.5;
+      const stop = this.policeStop;
+      if (stop?.anchor && stop.carId && (stop.carId === hit.attackerId || stop.carId === hit.victimId) && !ram) {
+        stop.pushed = true;
+      }
+      if (ram) this.ramUntil = this.elapsedSec + 1;
       if (attacker && victim && hit.impactSpeed > 7.5) {
         if (attacker.isLocal && victim.isBot) {
           if (victim.isPolice) {
-            this.addCrimeHeat(1, 'Rammed a police cruiser!', 'witness');
+            if (ram) this.addCrimeHeat(1, 'Rammed a police cruiser!', 'witness');
           } else if (!victim.isFleetDriver) {
             victim.botHostileToLocal = true;
           }
@@ -2221,8 +2245,10 @@ export class GameSimulation {
       if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
       this.perception.noticeBodies(this.population?.people ?? []);
       const hour = gameHours(this.career);
+      const checkStop = !this.policeStop && !local.masked && !inOutskirts && local.alive && !this.career.heat
+        && this.elapsedSec >= this.nextStopCheck;
       const world = {
-        colliders: this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
+        colliders: checkStop || this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
           ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
         ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
       };
@@ -2232,6 +2258,27 @@ export class GameSimulation {
       else if (heat < this.career.heat) {
         this.career.heat = heat;
         updateBridgeRoadblocks(this.career, this.city);
+      }
+      if (checkStop && !this.career.heat) {
+        this.nextStopCheck = this.elapsedSec + 0.25;
+        const car = this.getLocalVehicle();
+        const held = getActiveItem(local, this.items);
+        const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || Math.abs(car.speed) > 22 || this.ramUntil > this.elapsedSec);
+        const loot = !car && held && isIllicit(held.kind) && !isGun(held.kind) && held.kind !== 'cash_dirty';
+        const zone = (!car || !VEHICLE_ARCHETYPES[car.archetype].air) && this.elapsedSec >= this.zoneRollAt
+          && this.perception.zones.some(z => distXZ(local.pos, z.pos) <= z.radius);
+        const target = { ...local.pos, y: local.pos.y + 1.2 };
+        if ((offence || loot || zone) && this.agents.some(a => a.alive && a.isPolice && canSee(a, target, hour, world))) {
+          if (offence || loot || this.stopRoll() < 0.35) {
+            this.policeStop = { carId: local.vehicleId, anchor: null, pullOverSec: 4, progress: 0, rate: 1 };
+          } else this.zoneRollAt = this.elapsedSec + 10;
+        }
+      }
+      const stop = this.policeStop;
+      if (stop) {
+        if (input.throttle || input.recover) stop.pushed = false;
+        if (stop.pushed) stop.anchor = { ...local.pos };
+        this.advanceStop(local, dt);
       }
     }
 
@@ -2959,7 +3006,40 @@ export class GameSimulation {
     }
   }
 
+  private illegalTools(local: AgentState) {
+    return (['keycard', 'jammer', 'drill'] as const).filter(tool => local.utilityBelt[tool]);
+  }
+
+  private advanceStop(local: AgentState, dt: number): void {
+    const stop = this.policeStop!;
+    if (this.career.heat || !local.alive) {
+      this.policeStop = null;
+      return;
+    }
+    const car = this.getLocalVehicle();
+    const speed = car ? Math.abs(car.speed) : Math.hypot(local.vel.x, local.vel.z);
+    if (!stop.anchor && speed <= 0.8) stop.anchor = { ...local.pos };
+    if (!stop.anchor) stop.pullOverSec -= dt;
+    const ran = stop.anchor ? distXZ(local.pos, stop.anchor) > 2 || Math.abs(local.pos.y - stop.anchor.y) > 2
+      : stop.pullOverSec <= 0;
+    if (ran || local.masked || local.vehicleId !== stop.carId) {
+      this.policeStop = null;
+      this.addHeat(1, 'Fled a police stop!');
+      return;
+    }
+    if (!stop.anchor) return;
+    stop.progress += dt * stop.rate / 5;
+    if (stop.progress < 1 - 1e-8) return;
+    this.policeStop = null;
+    this.nextStopCheck = this.elapsedSec + 20;
+    const ids = [...local.slots, ...(car?.trunkSlots ?? [])];
+    if (this.career.dirtyCash > 0 || this.illegalTools(local).length || this.items.some(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind))) {
+      this.triggerBusted(local);
+    } else this.sandbox.pushEvent('Search clear. Free to go.', 'success');
+  }
+
   private triggerBusted(local: AgentState): void {
+    this.policeStop = null;
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
     let seizedBundles = 0;
@@ -3015,6 +3095,11 @@ export class GameSimulation {
 
     const seizedDirty = this.career.dirtyCash;
     this.career.dirtyCash = 0;
+    const tools = this.illegalTools(local);
+    for (const tool of tools) local.utilityBelt[tool] = false;
+    const exposure = seized.reduce((sum, kind) =>
+      sum + Math.max(1, Math.ceil((ITEM_TEMPLATES[kind].bustFine ?? 0) / 1000)), tools.length + (seizedDirty > 0 ? 1 : 0));
+    if (exposure) raiseExposure(this.career, exposure);
     const fine = bustFine(this.career.heat, seized);
     const { toDebt } = chargeFine(this.career, fine);
     this.career.heat = 0;
@@ -3034,7 +3119,7 @@ export class GameSimulation {
         return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? k}`;
       });
     const dirtyTaken = seizedDirty + seizedBundles;
-    const took = [...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
+    const took = [...tools.map(tool => UTILITY_TOOL_SHOP[tool].label), ...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
     const fineText = fine === 0 ? 'No fine' : `Fine $${fine.toLocaleString()}${toDebt > 0 ? ` ($${toDebt.toLocaleString()} to debt)` : ' paid'}`;
     this.sandbox.pushEvent(
       `BUSTED · Seized: ${took.length > 0 ? took.join(', ') : 'nothing'} · ${fineText}${kept.length > 0 ? ` · Kept: ${names(kept).join(', ')}` : ''}${impounded ? ` · ${impounded.label} impounded: $${IMPOUND_FEE.toLocaleString()} at the precinct desk` : lv ? ' · Released at the precinct' : ' · Back at the hideout'}`,
@@ -3451,6 +3536,7 @@ export class GameSimulation {
       career: this.career,
       taxi: this.taxi,
       nextContract: dispatchJobs[this.freightJobIdx % dispatchJobs.length],
+      policeStop: this.policeStop,
       activeHeist: this.activeHeist,
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),

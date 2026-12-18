@@ -221,7 +221,7 @@ export function payImpoundFee(state: CareerEconomyState, car: { id: string; labe
 /** Exposure (#45): how much the police can tie crimes to you personally. Capped, so a bad day is recoverable. */
 export const EXPOSURE_MAX = 10;
 
-/** An unmasked crime: Exposure rises by its heat, and won't drop at the next day rollover. */
+/** Confiscated goods raise Exposure and prevent the next quiet-day drop. */
 export function raiseExposure(state: CareerEconomyState, amount: number): void {
   state.exposure = Math.min(EXPOSURE_MAX, state.exposure + amount);
   state.exposureRaisedToday = true;
@@ -432,7 +432,7 @@ export function advanceWorkDay(
   // each front's daily laundering cap starts over
   state.launderedTodayByFront = {};
 
-  // A day without an unmasked crime: the police lose the trail a little (#45)
+  // A day without confiscation: the police lose the trail a little (#45)
   if (!state.exposureRaisedToday && lowerExposure(state, 1) > 0) {
     pushEvent(`A quiet day: Exposure down to ${state.exposure}/${EXPOSURE_MAX}`, 'info');
   }

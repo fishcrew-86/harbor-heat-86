@@ -615,9 +615,9 @@ export interface CareerEconomyState {
   aiFleetCount: number;
   aiFleetSmuggling: boolean;
   heat: number; // 0..5
-  /** How much the police can tie crimes to you personally: unmasked crimes raise it (#46; decay and raids in #45) */
+  /** How much the police can tie crimes to you personally: seizures raise it (#362; decay and raids in #45) */
   exposure: number;
-  /** An unmasked crime raised Exposure today, so it doesn't drop at the next day rollover (#45) */
+  /** Confiscation raised Exposure today, so it doesn't drop at the next day rollover (#45) */
   exposureRaisedToday: boolean;
   /** Illicit items in the hideout's Hidden Storage (#45, #217); saved, since world items aren't */
   hiddenItems: { kind: ItemKind; value: number; hideoutId?: string; printer?: PrinterState }[];

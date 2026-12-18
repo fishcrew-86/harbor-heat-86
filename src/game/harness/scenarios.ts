@@ -55,7 +55,7 @@ import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
 import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
-import { BUST_FINE_PER_HEAT, buyFrontBusiness, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
+import { BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
 /**
  * Playable scenario tests: each one plays a real gameplay loop through the agent harness
@@ -2701,19 +2701,97 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'exposure (#45): unmasked crimes raise it up to a cap; it only drops after a day with none',
+    name: 'police stops (#362): zone discretion, clean release, confiscation and flight',
+    run: () => {
+      for (const outcome of ['clear', 'seize', 'run', 'tool', 'loot']) {
+        const h = new AgentHarness({ seed: 7 });
+        const sim = h.sim;
+        h.press('enter_exit');
+        h.cheatTeleport(99, 48, 0, 0);
+        const me = sim.getLocalAgent();
+        const cop = sim.agents.find(a => a.isPolice)!;
+        cop.vehicleId = null;
+        cop.isBot = false;
+        cop.pos = { ...me.pos, z: me.pos.z - 5 };
+        cop.yaw = 0;
+        sim.career.dirtyCash = 0;
+        if (outcome === 'clear' || outcome === 'tool') me.slots.fill(null);
+        if (outcome === 'tool') h.cheatGiveTool('jammer');
+        sim.stopRoll = () => outcome === 'loot' ? 1 : 0;
+        h.wait(0.3);
+        expect(!sim.policeStop, 'ordinary pedestrian stopped outside a zone');
+        sim.perception.zones.push({ pos: { ...me.pos }, radius: 40, level: 1, quiet: 0 });
+        h.wait(0.5);
+        if (outcome === 'loot') {
+          expect(!sim.policeStop, 'zone check should sometimes wave a civilian through');
+          sim.perception.zones.length = 0;
+          const duffel = createItem('vault_duffel', me.pos);
+          duffel.holderId = me.id;
+          me.slots[me.activeSlot] = duffel.id;
+          sim.items.push(duffel);
+          h.wait(0.5);
+        }
+        const current = () => sim.policeStop;
+        expect(current()?.anchor, 'officer did not begin a visible zone search');
+        if (outcome === 'run') {
+          h.hold({ throttle: 1 }, 1);
+          expect(!current() && sim.career.heat > 0 && !sim.career.exposure, 'flight should only raise Heat');
+          continue;
+        }
+        h.wait(4);
+        expect(current(), 'search completed too early');
+        h.wait(1);
+        expect(!current() && !sim.career.heat, 'search did not finish');
+        if (outcome === 'clear') expect(!sim.career.exposure && h.observe().events.some(e => e.includes('Free to go')), 'clean search');
+        else if (outcome === 'tool') expect(!me.utilityBelt.jammer && sim.career.exposure > 0, 'illegal tool went undetected');
+        else expect(sim.career.exposure > 0 && me.slots.every(id => !id), 'weapon should be seized');
+      }
+    },
+  },
+  {
+    name: 'police stops (#362): visible stolen sedan, a police impact and trunk seizure',
     run: (h) => {
-      const exp = () => h.sim.career.exposure; // a getter, so TypeScript doesn't narrow it between steps
-      h.sim.hideoutRaidRoll = () => 1; // this test is about Exposure itself: no raid (#45 part 3) in the way
-      expect(exp() === 0 && !h.sim.getLocalAgent().masked, 'a new career starts unexposed and unmasked');
+      const sim = h.sim;
+      const me = sim.getLocalAgent();
+      const car = sim.getLocalVehicle()!;
+      car.pos = { x: 99, y: 0, z: 48 }; // synthetic fixture: reproduce the patrol impact
+      car.yaw = 0;
+      car.isStolen = true;
+      me.pos = { ...car.pos };
+      const cop = sim.agents.find(a => a.isPolice)!;
+      cop.vehicleId = null;
+      cop.isBot = false;
+      cop.pos = { ...me.pos, z: me.pos.z - 5 };
+      cop.yaw = 0;
+      me.slots.fill(null);
+      const loot = createItem('vault_duffel', car.pos);
+      loot.inVehicleTrunkId = car.id;
+      car.trunkSlots.push(loot.id);
+      sim.items.push(loot);
+      h.wait(1);
+      expect(sim.policeStop?.carId === car.id, 'stolen vehicle did not trigger a stop');
+      sim.policeStop.rate = 0;
+      const progress = sim.policeStop.progress;
+      h.wait(0.25);
+      expect(sim.policeStop.progress === progress, 'paused search advanced');
+      sim.policeStop.rate = 1;
+      h.wait(4.1);
+      expect(!sim.policeStop && loot.consumed && sim.career.exposure >= 3, 'police impact interrupted the trunk search or the duffel escaped seizure');
+    },
+  },
+  {
+    name: 'exposure (#362): crimes alone never raise Exposure and the quiet day drop still applies',
+    run: (h) => {
+      const exp = () => h.sim.career.exposure;
+      h.sim.hideoutRaidRoll = () => 1;
       h.sim.addCrimeHeat(3, 'Test alarm!');
-      expect(exp() === 3, `an unmasked 3-heat crime should give 3 Exposure: ${exp()}`);
-      for (let i = 0; i < 5; i++) h.sim.addCrimeHeat(3, 'Test alarm!');
+      expect(exp() === 0, 'crime raised Exposure without confiscation');
+      raiseExposure(h.sim.career, EXPOSURE_MAX + 2);
       expect(exp() === EXPOSURE_MAX, `Exposure is capped at ${EXPOSURE_MAX}: ${exp()}`);
 
-      // the day you committed a crime doesn't count as quiet
+      // the day police seized goods doesn't count as quiet
       h.menu('end_day');
-      expect(exp() === EXPOSURE_MAX, `no drop after a day with an unmasked crime: ${exp()}`);
+      expect(exp() === EXPOSURE_MAX, `no drop on the day of a seizure: ${exp()}`);
       // a quiet day: down by 1, and the player is told
       h.menu('end_day');
       expect(exp() === EXPOSURE_MAX - 1, `a quiet day should lower Exposure by 1: ${exp()}`);
@@ -5403,14 +5481,6 @@ function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void
   h.press('enter_exit');
   expect(h.observe().vehicle?.id === vehicleId, 'did not get into the freight vehicle');
   h.sim.career.exposure = 3;
-  // Exposure any crime on the way adds (the autopilot can clip a police cruiser in traffic), so the check below
-  // isolates what the delivery itself does
-  let crimeExposure = 0;
-  const addCrimeHeat = h.sim.addCrimeHeat.bind(h.sim);
-  h.sim.addCrimeHeat = (amount, reason, response) => {
-    if (!h.sim.getLocalAgent().masked) crimeExposure += amount;
-    addCrimeHeat(amount, reason, response);
-  };
   h.menu('accept_freight');
   let o = h.observe();
   expect(o.job?.kind === 'pallet', `expected pallet job, got ${JSON.stringify(o.job)}`);
@@ -5444,7 +5514,7 @@ function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void
   expect(h.sim.career.cleanCash > before, 'no freight payout');
   expect(h.sim.career.bankCash === 0, 'a job pays into the Wallet, not the Bank');
   expect(h.sim.career.activeFreightJob === null, 'job should be complete');
-  const expected = Math.min(EXPOSURE_MAX, 3 + crimeExposure) - 1;
+  const expected = 2;
   expect(h.sim.career.exposure === expected, `legit work should lower Exposure by 1: ${h.sim.career.exposure} (expected ${expected})`);
 }
 

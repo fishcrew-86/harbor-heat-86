@@ -363,6 +363,7 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
         (h.sim as unknown as { triggerBusted: (a: AgentState) => void }).triggerBusted(h.sim.getLocalAgent());
         h.wait(0.1);
         h.sim.resetWorld();
+        expect(h.sim.career.exposure > 0, 'masked seizure should raise Exposure');
         expect(!h.sim.getLocalAgent().masked, 'a bust should remove the mask');
         expect(gunsIn(h.sim).length === 0, 'a bust should take every gun, and a reload should not bring one back');
       } finally {
