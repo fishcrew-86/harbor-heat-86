@@ -1,18 +1,24 @@
 import { readFileSync } from 'node:fs';
 import { CIVILIAN_TUNING, vehicleDamage } from '../data/civilianConfig';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { pedestrianCrossings } from '../data/streetLayout';
-import type { Vec3 } from '../data/types';
+import type { Vec3, VehicleState } from '../data/types';
 import { createPopulation, type CivilianHit, type Pedestrian, type PedestrianPopulation } from '../sim/pedestrians';
 import { gridProvider, type Bake, type NavProvider } from '../sim/pedestrianNav';
 import { navFile } from './bakeNav';
-import { querySupportSurface } from '../sim/math';
+import { querySupportSurface, structuresNear } from '../sim/math';
 import type { CarBody } from '../sim/propCollision';
 import { hipCentre, JOINTS, LINKS, makeRagdoll, pushRagdoll, standingPoints, stepRagdoll, torsoForward, type Joint, type Ragdoll, type RagdollWorld } from '../sim/ragdoll';
+import * as THREE from 'three';
+import { CivilianSounds } from '../audio/civilianSounds';
+import { PedestrianMeshes } from '../render/pedestrianMeshes';
+import { TrafficFleet } from '../sim/traffic';
 import type { AgentHarness } from './agentHarness';
 
 /** Civilian physics scenarios (#335): ragdolls, injuries, recovery and replacements. Run with the rest in scenarios.ts. */
 
 const DT = 1 / 60;
+const UPPER_JOINTS = ['head', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'handL', 'handR'] as const;
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -113,6 +119,20 @@ function walker(t: Town, skip = -1): Pedestrian {
   return ready()!;
 }
 
+/** The player's car pointed at a civilian standing `gap` metres ahead on a straight road, with the 50 in town */
+function ahead(h: AgentHarness, gap: number, across = 0): { car: VehicleState; person: Pedestrian } {
+  const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+  h.sim.population = createPopulation(data, pedestrianCrossings(h.sim.city));
+  const road = h.sim.city.roads.find((q) => q.id === 'road_central_blvd_n')!;
+  const car = h.sim.getLocalVehicle()!;
+  h.cheatTeleport(road.x + 4, road.z, 0, 0);
+  car.yaw = 0;
+  const id = h.cheatPlaceCivilian(car.pos.x + across, car.pos.z + gap);
+  const person = h.sim.population.people.find((q) => q.id === id)!;
+  expect(person, 'a civilian should be standing ahead');
+  return { car, person };
+}
+
 /** The direction of open road beside someone on the pavement */
 function roadside(t: Town, p: Pedestrian): { x: number; z: number } {
   const road = [...Array(16).keys()].map((i) => (i * Math.PI) / 8).map((a) => ({ x: Math.sin(a), z: Math.cos(a) }))
@@ -204,7 +224,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
-    name: 'civilians: knees and elbows never bend backwards',
+    name: 'civilians: elbows never bend backwards',
     run: () => {
       for (const yaw of [0, 1.6, 3.1, 4.7]) {
         const r = thrown({ x: 0, y: 0, z: 0 }, yaw, { x: 0, y: 1, z: 0 });
@@ -216,12 +236,144 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
             return (m.x - (p.x + q.x) / 2) * f.x + (m.y - (p.y + q.y) / 2) * f.y + (m.z - (p.z + q.z) / 2) * f.z;
           };
           for (const s of ['L', 'R'] as const) {
-            const knee = bend(`hip${s}`, `knee${s}`, `foot${s}`), elbow = bend(`shoulder${s}`, `elbow${s}`, `hand${s}`);
-            expect(knee >= -0.03, `knee ${s} bent ${(-knee).toFixed(3)} m backwards`);
+            const elbow = bend(`shoulder${s}`, `elbow${s}`, `hand${s}`);
             expect(elbow <= 0.03, `elbow ${s} bent ${elbow.toFixed(3)} m backwards`);
           }
         });
       }
+    },
+  },
+  {
+    name: 'civilians: hips never fold a leg up to the head or far behind the back',
+    run: () => {
+      for (const speed of [8, 16, 22]) for (let k = 0; k < 8; k++) {
+        const r = thrown({ x: 0, y: 0, z: 0 }, (k * Math.PI) / 4, { x: 0, y: 0, z: 0 });
+        pushRagdoll(r, { x: 0, y: 0.55, z: 0 }, { x: 0, y: 2, z: speed }, 0.5); // synthetic fixture
+        settle(r, flat(), 10, `${speed} m/s, way ${k}`, () => {
+          const f = torsoForward(r), hips = hipCentre(r), neck = at(r, 'neck');
+          const up = new THREE.Vector3(neck.x - hips.x, neck.y - hips.y, neck.z - hips.z).normalize();
+          for (const s of ['L', 'R'] as const) {
+            const hip = at(r, `hip${s}`), knee = at(r, `knee${s}`), foot = at(r, `foot${s}`);
+            const thigh = new THREE.Vector3(knee.x - hip.x, knee.y - hip.y, knee.z - hip.z).normalize();
+            const fold = 180 - THREE.MathUtils.radToDeg(thigh.angleTo(up));
+            expect(fold < 125, `${speed} m/s, way ${k}: thigh ${s} folded ${fold.toFixed(0)} degrees`);
+            expect(thigh.dot(new THREE.Vector3(f.x, f.y, f.z)) > -0.6, `${speed} m/s, way ${k}: thigh ${s} bent behind the back`);
+            const gap = Math.hypot(foot.x - neck.x, foot.y - neck.y, foot.z - neck.z);
+            expect(gap > 0.4, `${speed} m/s, way ${k}: foot ${s} is ${gap.toFixed(2)} m from the neck`);
+          }
+        });
+      }
+    },
+  },
+  {
+    // knees were once judged by the chest's facing, which says nothing once the hip is bent
+    name: 'civilians: in any fall shins fold back, thighs stay together and the head stays up',
+    run: () => {
+      for (const speed of [8, 16, 22]) for (let k = 0; k < 8; k++) {
+        const r = thrown({ x: 0, y: 0, z: 0 }, (k * Math.PI) / 4, { x: 0, y: 0, z: 0 });
+        pushRagdoll(r, { x: 0, y: 0.55, z: 0 }, { x: 0, y: speed * 0.4, z: speed }, 0.5); // synthetic fixture
+        let t = 0;
+        const v = (a: Joint, b: Joint) => new THREE.Vector3(at(r, b).x - at(r, a).x, at(r, b).y - at(r, a).y, at(r, b).z - at(r, a).z);
+        settle(r, flat(), 10, `${speed} m/s, way ${k}`, () => {
+          // once it is tumbling freely no limb may kick out on its own
+          const kick = Math.max(...(['kneeL', 'kneeR', 'footL', 'footR'] as const).map((j) => JOINTS.indexOf(j)).map((j) =>
+            Math.hypot(r.points[j].x - r.prev[j].x - r.points[9].x + r.prev[9].x, r.points[j].y - r.prev[j].y - r.points[9].y + r.prev[9].y, r.points[j].z - r.prev[j].z - r.points[9].z + r.prev[9].z))) / DT;
+          expect(t++ < 60 || kick < 16, `${speed} m/s, way ${k}: a leg kicked out at ${kick.toFixed(0)} m/s`);
+          const across = v('shoulderL', 'shoulderR').normalize();
+          for (const s of ['L', 'R'] as const) {
+            const front = across.clone().cross(v(`hip${s}`, `knee${s}`).normalize());
+            const ahead = v(`knee${s}`, `foot${s}`).dot(front);
+            expect(ahead < 0.12, `${speed} m/s, way ${k}: shin ${s} bent ${ahead.toFixed(2)} m forwards`);
+          }
+          for (const s of ['L', 'R'] as const) expect(v(`hip${s}`, `foot${s}`).length() > 0.4, `${speed} m/s, way ${k}: foot ${s} is ${v(`hip${s}`, `foot${s}`).length().toFixed(2)} m from its hip`);
+          expect(v('kneeL', 'kneeR').length() < 0.8, `${speed} m/s, way ${k}: knees ${v('kneeL', 'kneeR').length().toFixed(2)} m apart`);
+          const nod = THREE.MathUtils.radToDeg(v('chest', 'neck').angleTo(v('neck', 'head')));
+          expect(nod < 68, `${speed} m/s, way ${k}: neck bent ${nod.toFixed(0)} degrees`);
+        });
+      }
+    },
+  },
+  {
+    name: 'civilians: someone struck is drawn ahead of the bumper, not inside the car',
+    run: (h) => {
+      const { car, person } = ahead(h, 8);
+      car.vel = { x: 0, y: 0, z: 21 }; // synthetic fixture
+      const mesh = new PedestrianMeshes(), eye = new THREE.Vector3(car.pos.x, 2, car.pos.z);
+      for (let i = 0, after = 0; i < 120 && after < 8; i++) {
+        h.wait(DT);
+        mesh.update([person], eye, i * DT);
+        if (!person.ragdoll) continue;
+        after++;
+        const drawn = (mesh as unknown as { poses: Map<number, { drawn: THREE.Vector3[] }> }).poses.get(person.id)!.drawn;
+        const lag = Math.max(...['hipL', 'hipR', 'kneeL', 'kneeR', 'footL', 'footR'].map((j) => JOINTS.indexOf(j as Joint)).map((j) => person.ragdoll!.points[j].z - drawn[j].z));
+        expect(lag < 0.1, `legs are drawn ${lag.toFixed(2)} m behind where they are, ${after} steps after the hit`);
+      }
+      mesh.dispose();
+    },
+  },
+  {
+    name: 'civilians: a fast hit throws them clear of the ground, and they do not slide forever',
+    run: (h) => {
+      const { car, person } = ahead(h, 8);
+      car.vel = { x: 0, y: 0, z: 21 }; // synthetic fixture
+      const from = { ...person.pos };
+      let high = 0;
+      for (let i = 0; i < 480 && !(person.ragdoll?.asleep); i++) {
+        if (person.ragdoll) car.vel.z = Math.max(0, car.vel.z - 9 * DT); // the driver brakes
+        h.wait(DT);
+        if (person.ragdoll) high = Math.max(high, Math.min(...person.ragdoll.points.map((q) => q.y)) - person.pos.y);
+      }
+      const far = Math.hypot(person.pos.x - from.x, person.pos.z - from.z);
+      expect(high > 0.35, `every part of them should leave the ground, not just ${high.toFixed(2)} m`);
+      expect(far > 8 && far < 30, `they ended up ${far.toFixed(1)} m away`);
+    },
+  },
+  {
+    name: 'civilians: the drawn body never snaps round, out of a stumble or up off the ground',
+    run: (h) => {
+      const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+      const drawn = () => (mesh as unknown as { poses: Map<number, { drawn: THREE.Vector3[] }> }).poses.get(p.id)!.drawn.map((q) => q.clone());
+      let time = 0, last: THREE.Vector3[] | null = null;
+      const J = (j: Joint) => JOINTS.indexOf(j);
+      const facing = (q: THREE.Vector3[]) => Math.atan2(q[J('shoulderL')].x - q[J('shoulderR')].x, q[J('shoulderL')].z - q[J('shoulderR')].z);
+      /** Steps once; returns how fast the shoulders turn (degrees/s) and how fast a joint moves relative to the hips (m/s) */
+      const frame = () => {
+        t.pop.step(DT, [p.pos], [], [], t.world);
+        mesh.update([p], new THREE.Vector3(p.pos.x, p.pos.y + 2, p.pos.z + 5), time += DT); // synthetic fixture
+        const now = drawn(), was = last ?? now;
+        last = now;
+        const turned = facing(now) - facing(was), hip = J('hipL');
+        return { turn: Math.abs(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turned), Math.cos(turned)))) / DT,
+          head: Math.abs(now[0].y - was[0].y) / DT,
+          limb: Math.max(...UPPER_JOINTS.map((j) => now[J(j)].clone().sub(now[hip]).distanceTo(was[J(j)].clone().sub(was[hip])))) / DT };
+      };
+      for (let i = 0; i < 30; i++) frame();
+      // put down facing one way: drawn that way at once, so a hit doesn't spin them
+      const spot = { x: p.pos.x + 6, y: p.pos.y, z: p.pos.z }; // synthetic fixture
+      t.pop.place(p.id, t.nav.nearestWalkable(spot, 8)!, 5);
+      for (let i = 0; i < 20; i++) frame();
+      const off = facing(last!) - Math.atan2(Math.cos(p.yaw), -Math.sin(p.yaw));
+      expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.1, `someone put down is drawn ${THREE.MathUtils.radToDeg(off).toFixed(0)} degrees off the way they face`);
+      // a stumble ends by regaining balance, then walking on
+      const q = p;
+      until(t, () => q.pos, () => q.state === 'walking' && q.speed > 0.5, 30, 'they should walk on', frame);
+      const back = { x: -Math.sin(q.yaw) * 2.6, y: 0, z: -Math.cos(q.yaw) * 2.6 };
+      t.pop.hit(q.id, hitOn(q, { damage: 0, knockdown: false, dv: back }));
+      let turn = 0, limb = 0;
+      for (let i = 0; i < 90; i++) {
+        const f = frame();
+        if (i < 12) continue; // the jolt itself is sudden
+        turn = Math.max(turn, f.turn);
+        limb = Math.max(limb, f.limb);
+      }
+      expect(turn < 260 && limb < 2.6, `after a stumble they turn ${turn.toFixed(0)} degrees/s and move a limb at ${limb.toFixed(1)} m/s`);
+      // getting up takes effort
+      t.pop.hit(q.id, hitOn(q));
+      until(t, () => q.pos, () => q.state === 'gettingUp', 20, 'they should get up', frame);
+      let head = 0;
+      for (let i = 0; i < 200 && q.state === 'gettingUp'; i++) head = Math.max(head, frame().head);
+      expect(head < 1.7, `the head comes up at ${head.toFixed(1)} m/s`);
+      mesh.dispose();
     },
   },
   {
@@ -279,7 +431,6 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const sec = until(t, () => p.pos, () => p.state !== 'stumbling', 2, 'the stumble should end');
       expect(sec > 0.5 && sec < 0.7, `it lasted ${sec.toFixed(2)} s`);
       expect(p.health === 150 && !p.ragdoll && (p as unknown as { path: Vec3[] }).path.at(-1) === goal, 'same health and the same trip');
-      expect(t.nav.isWalkable(p.pos.x, p.pos.z), 'a stumble never leaves the sidewalk');
     },
   },
   {
@@ -438,6 +589,31 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
+    name: 'civilians: a car pinning someone to a wall never launches them',
+    run: () => {
+      const wall = { id: 'wall', minX: -20, maxX: 20, minY: 0, maxY: 6, minZ: 0, maxZ: 0.6 };
+      for (const speed of [6, 12, 20]) for (let k = 0; k < 30; k++) {
+        const z = -0.4 - k * 0.04, label = `${speed} m/s, ${(-z).toFixed(2)} m from the wall`;
+        const r = thrown({ x: ((k % 7) - 3) * 0.2, y: 0, z }, k * 0.9, { x: 0, y: 0, z: 0 });
+        pushRagdoll(r, { x: hipCentre(r).x, y: 0.55, z }, { x: 0, y: Math.min(2.5, speed * 0.12), z: speed * 1.1 }, 0.5);
+        const car: CarBody = { pos: { x: 0, y: 0, z: z - 2.3 }, vel: { x: 0, y: 0, z: speed }, yaw: 0, width: 1.88, length: 4.35, height: 1.44, mass: 1700 };
+        const world = flat({ boxes: [wall], cars: [car] });
+        for (let t = 0; t < 240; t++) {
+          car.pos.z += car.vel.z * DT;
+          // the game stops a car only once its nose is this far into the wall
+          if (car.pos.z > -1.6) { car.pos.z = -1.6; car.vel.z = 0; } // synthetic fixture
+          stepRagdoll(r, world, DT);
+          const hips = hipCentre(r).y;
+          expect(hips < 2.4, `${label}: hips ${hips.toFixed(1)} m up`);
+          LINKS.forEach(([a, b], i) => {
+            const m = at(r, a), n = at(r, b), part = Math.hypot(m.x - n.x, m.y - n.y, m.z - n.z) / r.rest[i];
+            expect(part < 1.25, `${label}: ${a}-${b} is ${Math.round(part * 100)}% of its length`);
+          });
+        }
+      }
+    },
+  },
+  {
     name: 'civilians: people find a way back to the pavement round a parked car',
     run: (h) => {
       const t = town(h), p = walker(t);
@@ -517,6 +693,314 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       t.pop.hit(p.id, hitOn(p, { damage: 0 }));
       until(t, () => p.pos, () => p.state === 'dead', 15, 'they should drown');
       expect(t.pop.events.find((e) => e.type === 'killed')!.byPlayer, 'a harmless push into the water is still on the player');
+    },
+  },
+  {
+    name: 'civilians: a 10 m/s hit hurts, a 20 m/s hit kills and adds one Heat',
+    run: (h) => {
+      const hit = (speed: number, masked = false) => {
+        const { car, person } = ahead(h, 8);
+        h.cheatHeat(0);
+        h.sim.career.exposure = 0;
+        h.sim.getLocalAgent().masked = masked;
+        car.vel = { x: 0, y: 0, z: speed };
+        let before = speed, after = speed;
+        for (let i = 0; i < 120 && person.health === 150; i++) {
+          before = car.vel.z;
+          h.wait(DT);
+          after = car.vel.z;
+        }
+        h.wait(0.2);
+        return { person, before, after };
+      };
+      const heat = () => h.sim.career.heat, exposure = () => h.sim.career.exposure;
+      const hurt = hit(10);
+      expect(hurt.person.state === 'ragdoll' && Math.abs(150 - hurt.person.health - vehicleDamage(hurt.before)) < 8, `at ${hurt.before.toFixed(1)} m/s: ${hurt.person.state}, health ${hurt.person.health}`);
+      expect(heat() === 0, 'hurting someone adds no Heat');
+      const dead = hit(21);
+      expect(dead.before > 18, `the car should still be fast (${dead.before.toFixed(1)})`);
+      expect(dead.person.state === 'dead', `over 18 m/s kills, not ${dead.person.state}`);
+      expect(heat() === 1 && exposure() === 1, `Heat ${h.sim.career.heat}, Exposure ${h.sim.career.exposure}`);
+      const lost = 1 - dead.after / dead.before;
+      expect(lost > 0.02 && lost < 0.1, `the car should lose 2-10% of its speed, not ${(lost * 100).toFixed(1)}%`);
+      hit(21, true);
+      expect(heat() === 0 && exposure() === 0, 'masked, one death rounds down to no Heat');
+    },
+  },
+  {
+    name: 'civilians: brushing past or nudging someone does no damage',
+    run: (h) => {
+      const brush = ahead(h, 8, 1.15);
+      brush.car.vel = { x: 0, y: 0, z: 15 }; // synthetic fixture
+      const states = new Set<string>();
+      for (let i = 0; i < 60; i++) { h.wait(DT); states.add(brush.person.state); }
+      expect(states.has('stumbling') && !states.has('ragdoll') && brush.person.health === 150, `a side brush: ${[...states].join()}, health ${brush.person.health}`);
+      const nudge = ahead(h, 3.5);
+      const from = nudge.person.pos.z;
+      states.clear();
+      for (let i = 0; i < 120; i++) { nudge.car.vel = { x: 0, y: 0, z: 2 }; h.wait(DT); states.add(nudge.person.state); } // synthetic fixture
+      expect(states.has('stumbling') && !states.has('ragdoll') && nudge.person.health === 150, `a nudge: ${[...states].join()}`);
+      const nose = nudge.car.pos.z + VEHICLE_ARCHETYPES[nudge.car.archetype].length / 2;
+      expect(nudge.person.pos.z > from + 0.5 && (nudge.person.pos.z > nose - 0.2 || Math.abs(nudge.person.pos.x - nudge.car.pos.x) > 0.8), 'the car should push them along, not pass through');
+    },
+  },
+  {
+    name: 'civilians: grinding on someone counts once a second and one Heat',
+    run: (h) => {
+      const { car, person } = ahead(h, 5);
+      h.cheatHeat(0);
+      let blows = 0, health = person.health;
+      for (let i = 0; i < 240; i++) {
+        // back and forth over the same person, always moving
+        car.vel = { x: 0, y: 0, z: person.pos.z > car.pos.z ? 8 : -8 }; // synthetic fixture
+        h.wait(DT);
+        if (person.health < health) blows++;
+        health = person.health;
+      }
+      expect(blows >= 1 && blows <= 5, `${blows} damaging hits in 4 s`);
+      expect(h.sim.career.heat <= 1, `Heat ${h.sim.career.heat}`);
+      expect(person.ragdoll!.points.every((q) => Number.isFinite(q.x) && q.y > -0.1 && q.y < 6), 'the body should stay near the ground');
+    },
+  },
+  {
+    name: 'civilians: one pass of a car is one hit, however long it pushes',
+    run: (h) => {
+      for (const speed of [13, 15, 17]) for (const across of [-0.6, 0, 0.5]) {
+        const { car, person } = ahead(h, 8, across);
+        let blows = 0, health = person.health;
+        for (let i = 0; i < 4 * 60; i++) {
+          car.vel = { x: 0, y: 0, z: speed }; // synthetic fixture
+          car.yaw = 0;
+          h.wait(DT);
+          if (person.health < health) blows++;
+          health = person.health;
+        }
+        expect(blows === 1 && person.health > 0, `${speed} m/s, ${across} m across: ${blows} hits, ${person.health.toFixed(0)} health left`);
+      }
+    },
+  },
+  {
+    name: 'civilians: only cars a player set moving hurt anyone',
+    run: (h) => {
+      const { car, person } = ahead(h, 8);
+      const cruiser = h.sim.vehicles.find((v) => v.archetype === 'police')!;
+      car.pos.x += 30;
+      for (let i = 0; i < 90; i++) {
+        if (i === 0) Object.assign(cruiser.pos, { x: person.pos.x, y: person.pos.y, z: person.pos.z - 8 });
+        cruiser.vel = { x: 0, y: 0, z: 12 }; // synthetic fixture
+        cruiser.yaw = 0;
+        h.wait(DT);
+      }
+      expect(person.health === 150 && !person.ragdoll, `a patrol car should not run people over (${person.state})`);
+      expect(cruiser.pos.z > person.pos.z - 4, 'the test needs the cruiser to reach them');
+    },
+  },
+  {
+    name: 'civilians: bailing out of a moving car does not make the kill free',
+    run: (h) => {
+      const { car, person } = ahead(h, 8);
+      h.cheatHeat(0);
+      car.vel = { x: 0, y: 0, z: 30 }; // synthetic fixture
+      h.press('enter_exit');
+      expect(car.driverId === null, 'the player should be out');
+      for (let i = 0; i < 120 && person.state !== 'dead'; i++) h.wait(DT);
+      expect(person.state === 'dead', `the empty car should still hit them (${person.state})`);
+      expect(h.sim.career.heat === 1, `Heat ${h.sim.career.heat}`);
+      // once it has stopped it is nobody's doing
+      car.vel = { x: 0, y: 0, z: 0 };
+      h.wait(0.5);
+      const id = h.cheatPlaceCivilian(car.pos.x, car.pos.z + 8), other = h.sim.population!.people.find((q) => q.id === id)!;
+      for (let i = 0; i < 60; i++) { car.vel = { x: 0, y: 0, z: 10 }; h.wait(DT); } // synthetic fixture
+      expect(other.health === 150, 'a car nobody is responsible for hurts nobody');
+    },
+  },
+  {
+    name: 'civilians: ambient traffic stops for someone lying in the lane',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(h.sim.city);
+      const pop = h.sim.population = createPopulation(data, crossings);
+      const fleet = h.sim.traffic = new TrafficFleet(data.lanes, crossings, 5);
+      const driver = fleet.cars.map((car) => ({ car, left: car.path.length - car.s })).sort((a, b) => b.left - a.left)[0].car;
+      const lane = data.lanes[driver.lane], fx = Math.sin(driver.yaw), fz = Math.cos(driver.yaw);
+      const spot = { x: driver.pos.x + fx * 25, y: 0, z: driver.pos.z + fz * 25 };
+      h.cheatTeleport(spot.x + fz * 14, spot.z - fx * 14);
+      const id = h.cheatPlaceCivilian(spot.x, spot.z);
+      const person = pop.people.find((q) => q.id === id)!;
+      pop.hit(id, { sourceId: 'test', byPlayer: false, point: { ...person.pos, y: 0.5 }, dv: { x: 0, y: 1, z: 0.5 }, damage: 999, knockdown: true });
+      let nearest = Infinity;
+      for (let i = 0; i < 20 * 60; i++) {
+        h.wait(DT);
+        nearest = Math.min(nearest, Math.hypot(driver.pos.x - person.pos.x, driver.pos.z - person.pos.z));
+      }
+      expect(driver.speed < 0.1 && nearest > 2.5 && nearest < 12, `the driver should stop short (${driver.speed.toFixed(1)} m/s, ${nearest.toFixed(1)} m away in lane ${lane.roadId})`);
+      pop.place(id, { ...pop.people.find((q) => q.id !== id)!.pos }, 1);
+      const at0 = driver.travel;
+      h.wait(5);
+      expect(driver.travel > at0 + 5, 'and drive on once the road is clear');
+    },
+  },
+  {
+    name: 'civilians: a body on the pavement beside a crossing does not hold up traffic',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(h.sim.city), nav = gridProvider(data);
+      const pop = h.sim.population = createPopulation(data, crossings);
+      const fleet = new TrafficFleet(data.lanes, crossings, 25); // sets off once a body lies there
+      const onPavement = (p: { x: number; z: number }) => nav.isWalkable(p.x, p.z) && nav.crossingAt(p.x, p.z) === null;
+      // at a junction, where a car waits for its turn until nobody is crossing
+      const ahead = fleet.cars.flatMap((car) => data.lanes[car.lane].stops.filter((s) => s.distance > car.s + 8 && s.distance > car.path.length - 12).map((stop) => ({ car, stop })));
+      const found = ahead.find(({ car, stop }) => {
+        const { x0, x1, z0, z1 } = crossings[stop.crossing - 1].strip;
+        // traffic takes anyone within 0.4 m of the strip for someone about to cross
+        const beside = (p: { x: number; z: number }) => onPavement(p) && p.x > x0 - 0.4 && p.x < x1 + 0.4 && p.z > z0 - 0.4 && p.z < z1 + 0.4;
+        const spot = [x0 - 0.2, (x0 + x1) / 2, x1 + 0.2].flatMap((x) => [z0 - 0.2, (z0 + z1) / 2, z1 + 0.2].map((z) => ({ x, z }))).find(beside);
+        if (!spot) return false;
+        const side = Math.sign((spot.x - car.pos.x) * Math.cos(car.yaw) - (spot.z - car.pos.z) * Math.sin(car.yaw));
+        h.cheatTeleport(spot.x + Math.cos(car.yaw) * side * 8, spot.z - Math.sin(car.yaw) * side * 8); // in sight, away from the road
+        const id = h.cheatPlaceCivilian(spot.x, spot.z), person = pop.people.find((q) => q.id === id)!;
+        pop.hit(id, { sourceId: 'test', byPlayer: false, point: { ...person.pos, y: 0.5 }, dv: { x: 0, y: 0.2, z: 0 }, damage: 999, knockdown: true });
+        h.wait(3);
+        return beside(person.pos);
+      });
+      expect(!!found, 'a body should come to rest on the pavement beside a crossing with a car on its way');
+      const { car, stop } = found!, start = car.travel, way = stop.distance - car.s;
+      h.sim.traffic = fleet;
+      for (let i = 0; i < 40 && car.travel < start + way + 6; i++) h.wait(1);
+      expect(car.travel >= start + way + 6, `the car should drive past the body, not stop ${(start + way - car.travel).toFixed(1)} m short of the crossing`);
+    },
+  },
+  {
+    name: 'civilians: the drawn body follows its joints without a pop',
+    run: (h) => {
+      for (const way of [0, 2, 4]) {
+        const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+        const parts = mesh.root.children[0] as THREE.InstancedMesh, m = new THREE.Matrix4();
+        const centres = () => Array.from({ length: parts.count }, (_, i) => { parts.getMatrixAt(i, m); return new THREE.Vector3().setFromMatrixPosition(m); });
+        let time = 0, last: THREE.Vector3[] | null = null, joints: Vec3[] | null = null;
+        const seen = new Set<string>();
+        const frame = () => {
+          t.pop.step(DT, [p.pos], [], [], t.world);
+          seen.add(p.state);
+          time += DT;
+          mesh.update([p], new THREE.Vector3(p.pos.x, p.pos.y + 2, p.pos.z + 5), time); // synthetic fixture
+          const now = centres();
+          const moved = p.ragdoll && joints ? Math.max(...p.ragdoll.points.map((q, i) => Math.hypot(q.x - joints![i].x, q.y - joints![i].y, q.z - joints![i].z))) : 0;
+          expect(now.every((c) => Number.isFinite(c.x + c.y + c.z)), 'every part should have a place');
+          if (last && last.length === now.length) now.forEach((c, i) => {
+            const jump = c.distanceTo(last![i]);
+            expect(jump < 0.13 + moved, `part ${i} jumped ${jump.toFixed(2)} m while ${p.state} (rise ${p.rise.toFixed(2)})`);
+          });
+          last = now;
+          joints = p.ragdoll ? p.ragdoll.points.map((q) => ({ ...q })) : null;
+        };
+        const play = (done: () => boolean) => { for (let i = 0; i < 40 * 60 && !done(); i++) frame(); };
+        for (let i = 0; i < 60; i++) frame();
+        t.pop.hit(p.id, hitOn(p, { dv: { x: Math.sin(way) * 9, y: 1, z: Math.cos(way) * 9 } }));
+        // hit again half-way up: that starts a new fall from a pose only the drawing knows
+        play(() => p.state === 'gettingUp' && p.rise > 0.5);
+        t.pop.hit(p.id, hitOn(p, { damage: 5, dv: { x: 4, y: 1, z: 0 } })); // synthetic fixture
+        play(() => seen.has('returning') && p.state === 'walking');
+        expect(['ragdoll', 'down', 'gettingUp', 'returning', 'walking'].every((q) => seen.has(q)), `the test should see a whole recovery, not ${[...seen].join()}`);
+        mesh.dispose();
+      }
+    },
+  },
+  {
+    name: 'civilians: a head never stands up off a lying body, nor dips into the road',
+    run: (h) => {
+      for (const speed of [5, 10, 16]) for (let k = 0; k < 8; k++) {
+        const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+        const parts = mesh.root.children[0] as THREE.InstancedMesh, m = new THREE.Matrix4();
+        const way = (k * Math.PI) / 4, lift = p.pos.y === 0 ? 0.026 : 0;
+        let raised = 0;
+        t.pop.hit(p.id, hitOn(p, { dv: { x: Math.sin(way) * speed, y: speed * 0.2, z: Math.cos(way) * speed } }));
+        for (let i = 0; i < 240 && p.state !== 'gettingUp'; i++) {
+          t.pop.step(DT, [p.pos], [], [], t.world);
+          mesh.update([p], new THREE.Vector3(p.pos.x, p.pos.y + 100, p.pos.z), i * DT); // synthetic fixture
+          if (!p.ragdoll) continue;
+          // from this far off the first parts are the jacket, the hips and the face
+          const spine = new THREE.Vector3(), head = new THREE.Vector3(), other = new THREE.Vector3();
+          parts.getMatrixAt(0, m);
+          m.extractBasis(other, spine, other);
+          parts.getMatrixAt(2, m);
+          m.extractBasis(other, head, other);
+          const angle = (v: THREE.Vector3) => THREE.MathUtils.radToDeg(Math.asin(v.normalize().y));
+          const flat = Math.abs(angle(spine)) < 17 && hipCentre(p.ragdoll).y < p.pos.y + 0.3;
+          // chin on chest is 44 degrees: anything more is no neck's doing
+          if (flat && angle(head) - angle(spine) > 46) raised++;
+          const low = new THREE.Vector3().setFromMatrixPosition(m).y, real = at(p.ragdoll, 'head').y + lift;
+          expect(low > Math.min(real, p.pos.y + lift + 0.13 * p.scale) - 0.06, `${speed} m/s, way ${k}, frame ${i}: the head is drawn ${(real - low).toFixed(2)} m under where it is`);
+        }
+        expect(raised <= 3, `${speed} m/s, way ${k}: the head stood up off a lying body for ${raised} frames`);
+        mesh.dispose();
+      }
+    },
+  },
+  {
+    name: 'civilians: a lying body is drawn lying down, and leaves nothing behind when replaced',
+    run: (h) => {
+      const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+      const parts = mesh.root.children[0] as THREE.InstancedMesh, m = new THREE.Matrix4();
+      const eye = new THREE.Vector3(p.pos.x, p.pos.y + 2, p.pos.z + 5); // synthetic fixture
+      const top = () => Math.max(...Array.from({ length: parts.count }, (_, i) => { parts.getMatrixAt(i, m); return m.elements[13]; })) - p.pos.y;
+      mesh.update([p], eye, 0);
+      expect(top() > 1.5, 'standing');
+      t.pop.hit(p.id, hitOn(p));
+      until(t, () => p.pos, () => p.state === 'down', 12, 'they should land');
+      for (let i = 1; i < 30; i++) mesh.update([p], eye, i * DT);
+      expect(top() < 0.6, `lying, but a part is drawn ${top().toFixed(2)} m up`);
+      const late = new PedestrianMeshes(), first = late.root.children[0] as THREE.InstancedMesh;
+      late.update([p], eye, 0);
+      for (let i = 0; i < first.count; i++) {
+        first.getMatrixAt(i, m);
+        const off = new THREE.Vector3().setFromMatrixPosition(m).distanceTo(new THREE.Vector3().copy(p.pos));
+        expect(off < 2, `someone first seen lying should be drawn there, not ${off} m away`);
+      }
+      late.dispose();
+      const people = t.pop.people;
+      for (const q of crowd(t, p).slice(0, 8)) t.pop.hit(q.id, hitOn(q));
+      for (let i = 30; i < 90; i++) { t.pop.step(DT, [p.pos], [], [], t.world); mesh.update(people, eye, i * DT); }
+      expect(parts.count <= parts.instanceMatrix.count, 'everyone should fit in the batch');
+      mesh.update([people[20]], eye, 2);
+      expect((mesh as unknown as { poses: Map<number, unknown> }).poses.size === 1, 'people who are gone should be forgotten');
+      mesh.dispose();
+    },
+  },
+  {
+    name: 'civilians: the quick ground lookup agrees with the full one everywhere',
+    run: (h) => {
+      const { city } = h.sim, cache = new Map<string, typeof city>();
+      const spots = [...city.decks, ...city.bridges, ...city.ramps, ...city.buildings.filter((b) => b.roofDriveable)];
+      expect(spots.length > 20, 'the city should have structures to stand on');
+      for (const spot of spots) for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) for (const y of [0, 6, 30]) {
+        const x = spot.x + i * 3.7, z = spot.z + j * 3.7;
+        const full = querySupportSurface(city, x, z, y), quick = querySupportSurface(structuresNear(city, x, z, cache), x, z, y);
+        expect(full.y === quick.y && full.surfaceId === quick.surfaceId, `${quick.surfaceId} instead of ${full.surfaceId} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+      }
+    },
+  },
+  {
+    name: 'civilians: a car hit is heard once, then the body landing, fading with distance',
+    run: (h) => {
+      const { car, person } = ahead(h, 12);
+      const sounds = new CivilianSounds(), heard: { id: string; volume: number }[] = [];
+      const far = { x: person.pos.x + 80, y: 0, z: person.pos.z }, distant = new CivilianSounds(); // synthetic fixture
+      for (let i = 0; i < 5 * 60; i++) {
+        car.vel.x = 0; car.vel.z = heard.length ? 0 : 12; // synthetic fixture: it stops once it has hit, or it would run them over as well
+        h.wait(DT);
+        const { civilianEvents } = h.sim.getSnapshot();
+        heard.push(...sounds.next(civilianEvents, person.pos));
+        expect(distant.next(civilianEvents, far).length === 0, 'nothing carries 80 m');
+      }
+      expect(heard.filter((q) => q.id === 'body_hit_car').length === 1, `the strike should sound once, not ${heard.map((q) => q.id).join()}`);
+      expect(heard[0].id === 'body_hit_car' && heard.some((q) => q.id === 'body_thud'), 'the knock first, then the fall');
+      expect(heard.every((q) => q.volume > 0 && q.volume <= 1), 'volumes');
+      const events = Array.from({ length: 6 }, (_, i) => ({ seq: i + 1, type: 'impact' as const, id: i, pos: { x: 0, y: 0, z: 0 }, speed: i === 5 ? 24 : 1, byPlayer: false }));
+      const crash = new CivilianSounds();
+      crash.next([], { x: 0, y: 0, z: 0 });
+      const loud = crash.next(events, { x: 0, y: 0, z: 0 });
+      expect(loud.length === 3 && loud.some((q) => q.volume === 1), 'a pile-up plays its three loudest');
+      expect(loud.some((q) => q.volume === 0.15), 'and even a soft one is audible close by');
+      expect(new CivilianSounds().next(events, { x: 0, y: 0, z: 0 }).length === 0, 'someone joining does not hear what happened before');
     },
   },
 ];

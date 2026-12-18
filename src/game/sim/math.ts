@@ -212,6 +212,28 @@ export function querySupportSurface(city: CityConfig, x: number, z: number, curr
   return best;
 }
 
+const AREA = 16; // metres
+
+/** The city with only the structures that `querySupportSurface` could find near a point: for callers that ask many times a step */
+export function structuresNear(city: CityConfig, x: number, z: number, cache: Map<string, CityConfig>): CityConfig {
+  const cx = Math.floor(x / AREA), cz = Math.floor(z / AREA), key = `${cx},${cz}`;
+  let near = cache.get(key);
+  if (!near) {
+    const mx = (cx + 0.5) * AREA, mz = (cz + 0.5) * AREA;
+    const within = (o: { x: number; z: number }, w: number, d: number) =>
+      Math.abs(o.x - mx) <= (w + AREA) / 2 + 1 && Math.abs(o.z - mz) <= (d + AREA) / 2 + 1;
+    near = {
+      ...city,
+      buildings: city.buildings.filter((b) => b.roofDriveable && within(b, b.width, b.depth)),
+      decks: city.decks.filter((d) => within(d, d.width, d.depth)),
+      bridges: city.bridges.filter((b) => within(b, b.lengthX, b.widthZ)),
+      ramps: city.ramps.filter((r) => within(r, r.length + r.width, r.length + r.width)),
+    };
+    cache.set(key, near);
+  }
+  return near;
+}
+
 /**
  * Emits hollow perimeter wall colliders with a clean doorway opening for walkable Hero Interiors.
  */

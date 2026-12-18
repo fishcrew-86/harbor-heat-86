@@ -45,6 +45,8 @@ export interface Ragdoll {
   wetFor: number;
   /** Lying on a car or a box, which may go away from under it */
   propped: boolean;
+  /** Seconds left of having just been squeezed between a car and a wall */
+  pinnedFor: number;
   /** Hardest ground, wall or car contact of the latest step (m/s) */
   impact: number;
 }
@@ -53,8 +55,9 @@ const J = Object.fromEntries(JOINTS.map((j, i) => [j, i])) as Record<Joint, numb
 const PAIRS = LINKS.map(([a, b]) => [J[a], J[b]] as const);
 //             head neck chest shoulders elbows hands hips    knees     feet (kg, 75 in total)
 const MASS = [5, 2, 22, 4, 4, 2, 2, 1, 1, 10, 10, 4.5, 4.5, 1.5, 1.5];
+const TOTAL_MASS = MASS.reduce((a, b) => a + b, 0);
 const INV = MASS.map((m) => 1 / m);
-const RADIUS = [0.13, 0.12, 0.12, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07];
+export const RADIUS: readonly number[] = [0.13, 0.12, 0.12, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07];
 /** Standing pose at scale 1: across (the person's left is +x), up, forward. Matches the drawn body. */
 const STANDING: readonly (readonly [number, number, number])[] = [
   [0, 1.67, 0], [0, 1.51, 0], [0, 1.25, 0.03], [0.24, 1.4, 0], [-0.24, 1.4, 0], [0.24, 1.1, -0.02], [-0.24, 1.1, -0.02],
@@ -65,10 +68,16 @@ const STANDING: readonly (readonly [number, number, number])[] = [
 const GRAVITY = 9.81;
 const SUBSTEPS = 4;
 const PASSES = 8;
-const FRICTION = 0.55;
+const FRICTION = 1;
+const CAR_FRICTION = 0.15; // smooth bodywork: someone struck is scooped up rather than dragged down
 const RESTITUTION = 0.1;
 const MAX_SPEED = 30;
 const CAR_CLEARANCE = 0.35; // under this a car rolls over someone lying down
+const THIGH_GAP = 1.5; // least distance from neck to knee, in thigh lengths: about 110 degrees of fold
+const FOOT_GAP = 1.6; // and from neck to foot
+const PINNED_SEC = 0.15;
+const PINNED_RISE = 2.5; // m/s
+const SHIN_SLACK = 0.04; // m a shin may point ahead of its thigh
 const CAR_PASSES = PASSES - 3;
 const EASE_OUT = 1; // m/s: how fast a car squeezes out a joint caught inside it, on top of its own speed
 const CALM_SPEED = 0.15;
@@ -92,7 +101,7 @@ export function makeRagdoll(points: Vec3[], vel: Vec3): Ragdoll {
     prev: points.map((p) => ({ ...p })),
     vel: points.map(() => ({ ...vel })),
     rest: PAIRS.map(([a, b]) => Math.hypot(points[a].x - points[b].x, points[a].y - points[b].y, points[a].z - points[b].z)),
-    asleep: false, calmFor: 0, awakeFor: 0, inWater: false, wetFor: 0, propped: false, impact: 0,
+    asleep: false, calmFor: 0, awakeFor: 0, inWater: false, wetFor: 0, propped: false, pinnedFor: 0, impact: 0,
   };
 }
 
@@ -129,19 +138,36 @@ function forwardOf(p: Vec3[]): Vec3 {
 }
 
 /** What a joint is touching in the current substep */
-interface Contact { joint: number; nx: number; ny: number; nz: number; vx: number; vz: number }
+interface Contact { joint: number; nx: number; ny: number; nz: number; vx: number; vz: number; grip: number }
 
 /** Move two joints apart or together along the line between them until they are `want` apart */
 function hold(p: Vec3[], a: number, b: number, want: number): void {
   const dx = p[b].x - p[a].x, dy = p[b].y - p[a].y, dz = p[b].z - p[a].z;
-  const d = Math.hypot(dx, dy, dz) || 1e-6;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6; // much quicker than hypot, and this runs the most
   const k = (d - want) / d / (INV[a] + INV[b]);
   p[a].x += dx * k * INV[a]; p[a].y += dy * k * INV[a]; p[a].z += dz * k * INV[a];
   p[b].x -= dx * k * INV[b]; p[b].y -= dy * k * INV[b]; p[b].z -= dz * k * INV[b];
 }
 
 function keepApart(p: Vec3[], a: number, b: number, least: number): void {
-  if (Math.hypot(p[b].x - p[a].x, p[b].y - p[a].y, p[b].z - p[a].z) < least) hold(p, a, b, least);
+  const dx = p[b].x - p[a].x, dy = p[b].y - p[a].y, dz = p[b].z - p[a].z;
+  if (dx * dx + dy * dy + dz * dz < least * least) hold(p, a, b, least);
+}
+
+function keepWithin(p: Vec3[], a: number, b: number, most: number): void {
+  const dx = p[b].x - p[a].x, dy = p[b].y - p[a].y, dz = p[b].z - p[a].z;
+  if (dx * dx + dy * dy + dz * dz > most * most) hold(p, a, b, most);
+}
+
+/** The way a kneecap points: square to the thigh and to the shoulders, however far the hip is bent */
+function frontOfThigh(p: Vec3[], hip: number, knee: number): Vec3 {
+  const l = p[J.shoulderL], r = p[J.shoulderR];
+  const ax = r.x - l.x, ay = r.y - l.y, az = r.z - l.z;
+  const tx = p[knee].x - p[hip].x, ty = p[knee].y - p[hip].y, tz = p[knee].z - p[hip].z;
+  const x = ay * tz - az * ty, y = az * tx - ax * tz, z = ax * ty - ay * tx;
+  // a thigh out sideways points its kneecap nowhere in particular: fade out instead of flipping over
+  const d = Math.max(0.5 * Math.hypot(ax, ay, az) * Math.hypot(tx, ty, tz), Math.hypot(x, y, z)) || 1;
+  return { x: x / d, y: y / d, z: z / d };
 }
 
 /** Keep a middle joint on one side (sign) of the line between its neighbours, seen along the chest's facing */
@@ -155,17 +181,60 @@ function hinge(p: Vec3[], a: number, mid: number, b: number, f: Vec3, sign: numb
   move(b, -INV[b] / 2);
 }
 
-function limits(p: Vec3[], rest: readonly number[], neckGap: number): void {
+/**
+ * Knees only bend one way. The joints' starting places move along with the correction, so it adds no speed:
+ * which way a kneecap points turns with the thigh, and pushing against that would make the leg kick.
+ */
+function holdShin(p: Vec3[], old: Vec3[], hip: number, knee: number, foot: number): void {
+  const f = frontOfThigh(p, hip, knee);
+  const ahead = (p[foot].x - p[knee].x) * f.x + (p[foot].y - p[knee].y) * f.y + (p[foot].z - p[knee].z) * f.z - SHIN_SLACK;
+  if (ahead <= 0) return;
+  const k = Math.min(ahead, 0.004) / (INV[knee] + INV[foot]);
+  for (const q of [p, old]) {
+    q[knee].x += f.x * k * INV[knee]; q[knee].y += f.y * k * INV[knee]; q[knee].z += f.z * k * INV[knee];
+    q[foot].x -= f.x * k * INV[foot]; q[foot].y -= f.y * k * INV[foot]; q[foot].z -= f.z * k * INV[foot];
+  }
+}
+
+/** A shin that has reached the limit stops swinging forwards */
+function stopShin(p: Vec3[], vel: Vec3[], hip: number, knee: number, foot: number): void {
+  const f = frontOfThigh(p, hip, knee), a = vel[knee], b = vel[foot];
+  if ((p[foot].x - p[knee].x) * f.x + (p[foot].y - p[knee].y) * f.y + (p[foot].z - p[knee].z) * f.z < SHIN_SLACK * 0.9) return;
+  const swing = (b.x - a.x) * f.x + (b.y - a.y) * f.y + (b.z - a.z) * f.z;
+  if (swing <= 0) return;
+  const k = swing / (INV[knee] + INV[foot]);
+  a.x += f.x * k * INV[knee]; a.y += f.y * k * INV[knee]; a.z += f.z * k * INV[knee];
+  b.x -= f.x * k * INV[foot]; b.y -= f.y * k * INV[foot]; b.z -= f.z * k * INV[foot];
+}
+
+/** Keep a thigh from swinging more than `most` metres out behind its hip, seen along the chest's facing */
+function holdForward(p: Vec3[], hip: number, knee: number, f: Vec3, most: number): void {
+  const back = -((p[knee].x - p[hip].x) * f.x + (p[knee].y - p[hip].y) * f.y + (p[knee].z - p[hip].z) * f.z) - most;
+  if (back <= 0) return;
+  const k = back / (INV[knee] + INV[hip]);
+  p[knee].x += f.x * k * INV[knee]; p[knee].y += f.y * k * INV[knee]; p[knee].z += f.z * k * INV[knee];
+  p[hip].x -= f.x * k * INV[hip]; p[hip].y -= f.y * k * INV[hip]; p[hip].z -= f.z * k * INV[hip];
+}
+
+function limits(p: Vec3[], old: Vec3[], rest: readonly number[], neckGap: number): void {
   const f = forwardOf(p);
-  hinge(p, J.hipL, J.kneeL, J.footL, f, 1);
-  hinge(p, J.hipR, J.kneeR, J.footR, f, 1);
+  // hips: a thigh folds to a deep squat at most, and only a little way back
+  keepApart(p, J.neck, J.kneeL, rest[5] * THIGH_GAP);
+  keepApart(p, J.neck, J.kneeR, rest[7] * THIGH_GAP);
+  keepApart(p, J.neck, J.footL, rest[5] * FOOT_GAP);
+  keepApart(p, J.neck, J.footR, rest[7] * FOOT_GAP);
+  holdForward(p, J.hipL, J.kneeL, f, rest[5] * 0.4);
+  holdForward(p, J.hipR, J.kneeR, f, rest[7] * 0.4);
+  holdShin(p, old, J.hipL, J.kneeL, J.footL);
+  holdShin(p, old, J.hipR, J.kneeR, J.footR);
+  keepWithin(p, J.kneeL, J.kneeR, (rest[5] + rest[7]) * 0.8);
   hinge(p, J.shoulderL, J.elbowL, J.handL, f, -1);
   hinge(p, J.shoulderR, J.elbowR, J.handR, f, -1);
   // arms are links 1-4, legs 5-8
   keepApart(p, J.shoulderL, J.handL, (rest[1] + rest[2]) * 0.35);
   keepApart(p, J.shoulderR, J.handR, (rest[3] + rest[4]) * 0.35);
-  keepApart(p, J.hipL, J.footL, (rest[5] + rest[6]) * 0.35);
-  keepApart(p, J.hipR, J.footR, (rest[7] + rest[8]) * 0.35);
+  keepApart(p, J.hipL, J.footL, (rest[5] + rest[6]) * 0.53);
+  keepApart(p, J.hipR, J.footR, (rest[7] + rest[8]) * 0.53);
   keepApart(p, J.head, J.chest, neckGap);
 }
 
@@ -212,7 +281,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
   }
   r.propped = false;
   const h = dt / SUBSTEPS;
-  const neckGap = Math.min(0.35, (r.rest[0] + r.rest[17]) * 0.83);
+  const neckGap = (r.rest[0] + r.rest[17]) * 0.87; // a nod of about 55 degrees
 
   // Everything the body could meet this step
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity, fastest = 0;
@@ -256,11 +325,12 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
     });
     const touched = new Map<string, Contact>();
     const touch = (kind: string, joint: number, nx: number, ny: number, nz: number, vx = 0, vz = 0) =>
-      touched.set(kind + joint, { joint, nx, ny, nz, vx, vz });
+      touched.set(kind + joint, { joint, nx, ny, nz, vx, vz, grip: kind === 'car' ? CAR_FRICTION : FRICTION });
 
+    let byCar = false, byWall = false;
     for (let pass = 0; pass < PASSES; pass++) {
-      PAIRS.forEach(([a, b], i) => hold(p, a, b, r.rest[i]));
-      limits(p, r.rest, neckGap);
+      for (let i = 0; i < PAIRS.length; i++) hold(p, PAIRS[i][0], PAIRS[i][1], r.rest[i]);
+      limits(p, old, r.rest, neckGap);
       for (let i = 0; i < p.length; i++) {
         const q = p[i], o = old[i], rad = RADIUS[i];
         // the last passes leave cars out, so limb lengths and walls always have the final say
@@ -281,6 +351,7 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
             touch('car', i, 0, 1, 0, c.vel.x, c.vel.z);
             continue;
           }
+          byCar = true;
           const a = out.axis === 'x' ? out.to : across, l = out.axis === 'z' ? out.to : along;
           const ex = cx + a * k + l * sn, ez = cz - a * sn + l * k;
           // Caught between a car and a wall: the wall wins and the car's nose (which the game lets into walls) gives way
@@ -303,17 +374,23 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
           const out = boxExit(q.x, q.y, q.z, o.x, o.y, o.z, b.minX - rad, b.maxX + rad, b.maxY + rad, b.minZ - rad, b.maxZ + rad);
           q[out.axis] = out.to;
           if (out.axis === 'y') r.propped = true;
+          else byWall = true;
           touch(`box${out.axis}`, i, out.axis === 'x' ? out.dir : 0, out.axis === 'y' ? 1 : 0, out.axis === 'z' ? out.dir : 0);
         }
       }
     }
 
+    // they take turns touching, so it counts for a moment longer
+    r.pinnedFor = byCar && byWall ? PINNED_SEC : Math.max(0, r.pinnedFor - h);
+    const pinned = r.pinnedFor > 0;
     for (let i = 0; i < p.length; i++) {
       r.vel[i].x = (p[i].x - old[i].x) / h;
       r.vel[i].y = (p[i].y - old[i].y) / h;
       r.vel[i].z = (p[i].z - old[i].z) / h;
     }
-    for (const { joint, nx, ny, nz, vx, vz } of touched.values()) {
+    stopShin(p, r.vel, J.hipL, J.kneeL, J.footL);
+    stopShin(p, r.vel, J.hipR, J.kneeR, J.footR);
+    for (const { joint, nx, ny, nz, vx, vz, grip } of touched.values()) {
       const v = r.vel[joint], b = before[joint];
       const hit = Math.max(0, -((b.x - vx) * nx + b.y * ny + (b.z - vz) * nz));
       r.impact = Math.max(r.impact, hit);
@@ -326,13 +403,29 @@ export function stepRagdoll(r: Ragdoll, world: RagdollWorld, dt: number): void {
       const tx = v.x - vx - nx * left, ty = v.y - ny * left, tz = v.z - vz - nz * left;
       const slide = Math.hypot(tx, ty, tz);
       if (slide < 1e-6) continue;
-      const k = Math.min(1, (FRICTION * hit) / slide);
+      const k = Math.min(1, (grip * hit) / slide);
       v.x -= tx * k; v.y -= ty * k; v.z -= tz * k;
+    }
+    // Squeezed between a car and a wall there is no room for the body, and all that pushing would shoot it upwards
+    if (pinned) {
+      const rise = (vs: readonly Vec3[]) => vs.reduce((sum, v, i) => sum + v.y * MASS[i], 0) / TOTAL_MASS;
+      const extra = rise(r.vel) - clamp(rise(before), 0, PINNED_RISE);
+      const most = Math.max(2, ...before.map((v) => Math.hypot(v.x, v.y, v.z)));
+      for (const v of r.vel) {
+        if (extra > 0) v.y -= extra;
+        const speed = Math.hypot(v.x, v.y, v.z);
+        if (speed > most) { const k = most / speed; v.x *= k; v.y *= k; v.z *= k; }
+      }
     }
     // Loose limbs lose a little energy all the time, and much more once the body lies nearly still
     const quick = r.vel.reduce((m, v) => Math.max(m, Math.hypot(v.x, v.y, v.z)), 0);
-    const damp = Math.exp(-(touched.size && quick < 1.2 ? 8 : 0.4) * h);
-    for (const v of r.vel) { v.x *= damp; v.y *= damp; v.z *= damp; }
+    const loose = Math.exp(-0.4 * h), settling = touched.size > 0 && quick < 1.2;
+    const damp = settling ? Math.exp(-8 * h) : loose;
+    r.vel.forEach((v, i) => {
+      // a limb still up in the air drops at its own pace
+      const falling = settling && v.y < 0 && p[i].y > ground[i].y + RADIUS[i] + 0.1;
+      v.x *= damp; v.y *= falling ? loose : damp; v.z *= damp;
+    });
   }
 
   r.awakeFor += dt;

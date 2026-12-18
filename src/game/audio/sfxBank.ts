@@ -108,6 +108,19 @@ function pushDoor(ctx: BaseAudioContext, out: AudioNode, t0: number, weight: num
   creak.frequency.linearRampToValueAtTime(390 / weight, t0 + 0.3);
 }
 
+/** Weight landing, shoulders a moment after hips, and one drag of cloth. Muffled, or it turns into a drum. */
+function bodyThud(ctx: BaseAudioContext, out: AudioNode, t0: number, level: number): void {
+  const muffle = ctx.createBiquadFilter();
+  muffle.type = 'lowpass';
+  muffle.frequency.value = 900;
+  muffle.Q.value = 0.5;
+  muffle.connect(out);
+  tone(ctx, muffle, 'sine', 74, t0, 0.012, 0.5 * level, 0.2).frequency.linearRampToValueAtTime(62, t0 + 0.2);
+  noise(ctx, muffle, t0, 0.2, 'lowpass', 260, 1.5 * level, 0.6);
+  noise(ctx, muffle, t0 + 0.06, 0.22, 'lowpass', 180, 1.3 * level, 0.6);
+  noise(ctx, muffle, t0 + 0.02, 0.34, 'bandpass', 620, 0.5 * level, 0.5);
+}
+
 export const SFX_BANK: Record<string, SfxDef> = {
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
@@ -217,6 +230,23 @@ export const SFX_BANK: Record<string, SfxDef> = {
     render: (ctx, out, t0) => {
       tone(ctx, out, 'triangle', 1900, t0, 0.001, 0.28, 0.06);
       noise(ctx, out, t0, 0.03, 'bandpass', 3400, 0.18, 2);
+    },
+  },
+  body_thud: {
+    description: 'A body hitting the ground: a dull low thump with a scuff of cloth',
+    durationSec: 0.4,
+    render: (ctx, out, t0) => bodyThud(ctx, out, t0, 1),
+  },
+  body_hit_car: {
+    description: 'A car striking someone: a dull thump with a short hollow knock of the bonnet panel',
+    durationSec: 0.4,
+    render: (ctx, out, t0) => {
+      bodyThud(ctx, out, t0, 0.85);
+      noise(ctx, out, t0, 0.03, 'bandpass', 950, 0.4, 0.9); // the panel giving
+      for (const [f, level, ring] of [[188, 0.26, 0.24], [317, 0.15, 0.17], [521, 0.07, 0.11]]) {
+        const panel = tone(ctx, out, 'triangle', f, t0 + 0.004, 0.003, level, ring);
+        panel.frequency.exponentialRampToValueAtTime(f * 0.86, t0 + 0.1);
+      }
     },
   },
   siren_wail: {
