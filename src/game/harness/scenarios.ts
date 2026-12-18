@@ -5033,6 +5033,84 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'escape (#360): last sight, losing Heat outside the zone and changing cars unseen',
+    run: (h) => {
+      const sim = h.sim, sense = sim.perception, me = sim.getLocalAgent();
+      const cops = sim.agents.filter(a => a.isPolice);
+      const [cop] = cops;
+      for (const a of [me, ...cops]) {
+        const car = sim.vehicles.find(v => v.id === a.vehicleId);
+        if (car) car.driverId = null;
+        a.vehicleId = null;
+        if (a.isPolice) a.alive = a === cop;
+      }
+      const heat = () => sim.career.heat;
+      me.pos = { ...cop.pos };
+      cop.pos = { ...me.pos, z: me.pos.z - 10 };
+      cop.yaw = Math.PI;
+      me.masked = true;
+      h.wait(2.2);
+      expect(!heat(), 'no identification behind an officer');
+      cop.yaw = 0;
+      h.wait(2.2);
+      expect(heat() === 1, 'visible mask identifies the player');
+      me.masked = false;
+      for (let i=0; i<2; i++) {
+        sense.notice('crime', { ...me.pos, y: me.pos.y + 1.2 });
+        h.wait(0.1);
+      }
+      expect(heat() === 3 && sim.career.blockedBridgeIds.length > 0, 'zone level sets Heat and locks bridges');
+      me.pos.x += 2;
+      h.wait(16);
+      expect(heat() === 3 && sense.tracked?.pos.x === me.pos.x, 'visible player keeps Heat and updates last sighting');
+      // Keep traffic from pushing the player back into view during the cooldown.
+      const last = { ...me.pos };
+      cop.yaw = Math.PI;
+      cop.pos = { ...last, z: last.z - 100 };
+      h.wait(16);
+      expect(heat() === 3, 'hiding inside the zone does not cool Heat');
+      me.pos.x += 150;
+      h.wait(14.9);
+      expect(heat() === 3 && sense.tracked?.pos.x === last.x && sense.tracked.pos.z === last.z, 'lost sight freezes the search center');
+      h.wait(0.2);
+      expect(heat() === 2 && !sim.career.blockedBridgeIds.length, 'one step after 15 seconds reopens bridges');
+      const world = { colliders: [], agents: [], vehicles: [], ignoreAgentId: null };
+      const change = (vehicleId: string | null) => {
+        me.vehicleId = vehicleId;
+        sense.step(1/60, cops, [], 12, world);
+        return sense.track(1/60, me, cops, 12, world, 2, false);
+      };
+      change('first');
+      change(null);
+      expect(change('first') === 2, 'reentering the same car gives no benefit');
+      expect(change('second') === 1, 'different car unseen drops one');
+      cop.pos = { ...me.pos, z: me.pos.z - 10 };
+      cop.yaw = 0;
+      expect(change('third') === 2, 'a witnessed switch does not help');
+    },
+  },
+  {
+    name: 'escape (#360): a caller can identify the shooter after an officer only heard the shot',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const [w] = createPopulation(data, pedestrianCrossings(h.sim.city), 1).people;
+      const cop = { ...h.sim.agents.find(a => a.isPolice)!, pos: w.pos, yaw: Math.PI };
+      w.yaw = 0;
+      const player = { ...h.sim.getLocalAgent(), pos: { ...w.pos, z: w.pos.z + 5 } };
+      const sense = new Perception();
+      const world = { colliders: [], agents: [], vehicles: [], ignoreAgentId: null };
+      const tick = (dt: number) => {
+        sense.step(dt, [cop], [w], 12, world);
+        return sense.track(dt, player, [cop], 12, world, 0, false);
+      };
+      sense.notice('shot', { ...player.pos, y: player.pos.y + 1.2 });
+      expect(!tick(1/60) && sense.zones.length === 1, 'hearing starts only a search');
+      player.pos.x += 100;
+      expect(!tick(1.5) && !tick(9.9), 'no identification while calling');
+      expect(tick(0.1) === 1 && sense.tracked?.pos.x === w.pos.x, 'one report identifies at original scene');
+    },
+  },
+  {
     name: 'reports (#359): one-frame gaps do not turn a continuous mask sighting into new finds',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
@@ -5120,9 +5198,9 @@ function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void
   // isolates what the delivery itself does
   let crimeExposure = 0;
   const addCrimeHeat = h.sim.addCrimeHeat.bind(h.sim);
-  h.sim.addCrimeHeat = (amount: number, reason: string) => {
+  h.sim.addCrimeHeat = (amount, reason, response) => {
     if (!h.sim.getLocalAgent().masked) crimeExposure += amount;
-    addCrimeHeat(amount, reason);
+    addCrimeHeat(amount, reason, response);
   };
   h.menu('accept_freight');
   let o = h.observe();
