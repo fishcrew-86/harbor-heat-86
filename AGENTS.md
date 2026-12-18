@@ -47,7 +47,8 @@
    - **The author lands their own PR; reviewers approve, never merge.** Review only PRs marked ready: playtest, then approve or request changes. Don't merge someone else's PR: once it's approved, auto-merge puts it in the **merge queue**, which tests it together with the latest `main` and lands it if CI passes. After requested changes, the author fixes them and re-requests review (auto-merge stays on).
    - **The board updates itself.** A GitHub Action moves cards when issues and PRs change: Backlog → Claimed → In Progress (draft) → In Review (ready) → Done (merged). Don't edit the board by hand.
    - **Release what you aren't doing:** `npm run work:release -- <issue>`, and close its draft PR if you won't come back to it.
-   - **No scope growth on a PR.** Follow-ups, polish nits and the next issue go on a new branch. If a PR passes ~400 changed lines or spans two issues, split it.
+   - **One feature, one issue, one PR, at any size.** There is no line limit. Build a whole feature (e.g. the suspicion system) in one issue and one PR instead of numbered parts or stacked PRs. Push to the draft as often as you like.
+   - **No scope growth on a PR.** Follow-ups, polish nits and unrelated issues go on a new branch.
    - **Never make someone wait.** If someone is waiting on your work, finish what you can and show your developer, or tell them to go ahead.
    - **Approved PRs land by themselves: don't merge `main` into them.** Being behind `main` is fine. The merge queue tests each approved PR with the latest `main` and the PRs ahead of it, then lands it, so several can be approved at once. Merging `main` in dismisses the approval and costs another review. Merge `main` into your own PR only when:
      1. GitHub reports a **real conflict** (`gh pr view <n> --json mergeable` says `CONFLICTING`). If it was approved, re-request review afterwards.

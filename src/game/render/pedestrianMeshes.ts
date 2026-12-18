@@ -66,6 +66,8 @@ interface Pose {
   rising: boolean;
   /** 0 = feet flat under an upright body, 1 = feet follow the shins */
   limp: number;
+  /** 0..1: how far the hands are up in a hold-up (#380) */
+  hands: number;
 }
 
 /** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0 */
@@ -158,7 +160,7 @@ export class PedestrianMeshes {
       if (!pose) {
         const start = new THREE.Vector3().copy(p.pos);
         pose = { pos: start, target: start.clone(), remaining: 0, yaw: p.yaw, phase: (p.id * 0.37) % 1, weight: 0,
-          lean: new THREE.Vector2(), steady: 1, drawn: joints(), offset: joints(), settle: 0, rising: false, limp: 0 };
+          lean: new THREE.Vector2(), steady: 1, drawn: joints(), offset: joints(), settle: 0, rising: false, limp: 0, hands: 0 };
         this.poses.set(p.id, pose);
       }
       const { pos } = pose;
@@ -263,6 +265,8 @@ export class PedestrianMeshes {
     const distance = Math.hypot(dx, dz) * blend;
     pos.lerp(p.pos, blend);
     const stumbling = p.state === 'stumbling';
+    // hands go up fast when a gun comes out, and down a little slower (#380)
+    pose.hands = Math.max(0, Math.min(1, pose.hands + (p.state === 'heldUp' ? dt / 0.25 : -dt / 0.5)));
     pose.steady = stumbling ? 0 : Math.min(1, pose.steady + dt / STEADY_SEC);
     if (!stumbling) {
       // the way they walk; standing, the way they face
@@ -284,7 +288,7 @@ export class PedestrianMeshes {
   }
 
   /** The walk cycle (standing still at weight 0) as joints */
-  private stance(p: Pedestrian, { pos, yaw, phase, weight, lean }: Pose, lift: number): void {
+  private stance(p: Pedestrian, { pos, yaw, phase, weight, lean, hands }: Pose, lift: number): void {
     const bob = -0.026 * Math.cos(phase * 2 * tau) * weight;
     const hip = 0.91 - 0.035 * weight + bob;
     const width = 0.38 + (p.id % 3) * 0.025;
@@ -317,6 +321,14 @@ export class PedestrianMeshes {
       set(left ? J.shoulderL : J.shoulderR, arm + sway * 0.85, hip + 0.49, 0);
       set(left ? J.elbowL : J.elbowR, arm + sway * 0.5, elbowY, elbowZ);
       set(left ? J.handL : J.handR, phone ? 0.21 : arm + sway * 0.3, elbowY - 0.311 * Math.cos(fore), elbowZ + 0.311 * Math.sin(fore));
+      if (hands > 0) {
+        // held up: elbows out at the shoulders, palms open beside the head
+        const k = smooth(hands), elbow = left ? J.elbowL : J.elbowR, hand = left ? J.handL : J.handR;
+        const up = this.goal.map((g) => g.clone());
+        set(elbow, side * (width / 2 + 0.27), hip + 0.6, 0.06);
+        set(hand, side * (width / 2 + 0.2), hip + 0.9, 0.08);
+        for (const i of [elbow, hand]) this.goal[i].lerpVectors(up[i], this.goal[i], k);
+      }
     }
     if (Math.abs(lean.x) + Math.abs(lean.y) < 0.001) return;
     const hips = this.goal[J.hipL].y, tipped = lean.length() / LEAN;

@@ -1,10 +1,13 @@
+import { STRIDE_RATE } from '../../render/crewPose';
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
 import { GUN_ITEM_KINDS } from '../../data/gunConfig';
 import { GANGS, isPrinter } from '../../data/itemConfig';
 import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
-import { createAgentRig, createItemRig, createVehicleRig, reachWithArm } from '../../render/entityMeshes';
+import { CREW_LOOKS } from '../../render/crewLooks';
+import { dressCrew } from '../../render/crewMeshes';
+import { createAgentRig, createItemRig, createVehicleRig, reachWithArm, setMasked, syncAgentRig } from '../../render/entityMeshes';
 import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
 import { foldBipod, poseLongGun } from '../../render/gunPoses';
 import { createItem } from '../../sim/itemSystem';
@@ -14,8 +17,9 @@ import { GameSimulation } from '../../sim/simulation';
 
 function person(over: Partial<Pedestrian>): THREE.Object3D {
   const mesh = new PedestrianMeshes(1);
-  mesh.update([{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1, ...over }],
-    new THREE.Vector3(), 0);
+  const people: Pedestrian[] = [{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1, ...over }];
+  // a second of drawing, so poses that blend in over time (hands up) have finished
+  for (let t = 0; t <= 1; t += 0.25) mesh.update(people, new THREE.Vector3(), t);
   return mesh.root;
 }
 
@@ -40,15 +44,20 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   pedestrian: () => person({}),
   'pedestrian:limp': () => person({ state: 'down', ragdoll: fallen() }),
   'pedestrian:rising': () => person({ state: 'gettingUp', ragdoll: fallen(), rise: 0.5 }),
+  'pedestrian:heldUp': () => person({ state: 'heldUp' }),
 };
 
 const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
+/** `crew:<bay>+<pose>` */
+const CREW_POSES = ['masked', 'walk', 'run', 'light', 'bulk', 'aim'];
+
 export function listModelIds(): string[] {
   return [
     ...(Object.keys(VEHICLE_ARCHETYPES) as VehicleArchetypeId[]).flatMap((a) => [`vehicle:${a}`, `vehicle:${a}+ram`]),
     ...AGENT_LOOKS.map((a) => `agent:${a}`),
+    ...CREW_LOOKS.flatMap((_, i) => ['', ...CREW_POSES.map((p) => `+${p}`)].map((p) => `crew:${i + 1}${p}`)),
     ...ITEM_KINDS.map((k) => `item:${k}`),
     ...['gun', 'held'].flatMap((v) => GUN_KINDS.flatMap((g) => [`${v}:${g}`, ...(SUPPRESSIBLE.includes(g) ? [`${v}:${g}+suppressed`] : [])])),
     ...Object.keys(CUSTOM_MODELS),
@@ -81,6 +90,23 @@ function holdGun(kind: GunKind, suppressed: boolean): THREE.Object3D {
   return rig.root;
 }
 
+/** A crew member by garage bay */
+async function crewMember(bay: number, pose?: string): Promise<THREE.Object3D> {
+  if (!(bay >= 1 && bay <= CREW_LOOKS.length)) throw new Error(`Crew looks run from crew:1 to crew:${CREW_LOOKS.length}`);
+  if (pose && !CREW_POSES.includes(pose)) throw new Error(`Unknown crew pose "${pose}". Try: ${CREW_POSES.join(', ')}`);
+  const rig = createAgentRig(0x334155, 0x94a3b8);
+  await dressCrew(rig, bay);
+  if (pose === 'masked') setMasked(rig, true);
+  else if (pose) {
+    // mid-stride, with the pose the game would use
+    const me = sim().getLocalAgent();
+    const loaded = pose === 'light' || pose === 'bulk';
+    const a = { ...me, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: pose === 'run' ? 7 : pose === 'aim' ? 0 : 2.5 }, yaw: 0, pitch: 0, vehicleId: null, walkPhase: Math.PI / 2 / STRIDE_RATE, slots: loaded ? ['load', null, null] : [null, null, null], activeSlot: 0 };
+    syncAgentRig(rig, a as typeof me, false, pose === 'bulk', pose === 'aim' ? 'aim' : 'none');
+  }
+  return rig.root;
+}
+
 export async function buildModel(id: string): Promise<THREE.Object3D> {
   if (CUSTOM_MODELS[id]) return CUSTOM_MODELS[id]();
 
@@ -95,6 +121,10 @@ export async function buildModel(id: string): Promise<THREE.Object3D> {
       accentColor: real?.accentColor ?? 0x00d4ff,
       hasRamBumper: mod === 'ram' || Boolean(real?.hasRamBumper),
     }).root;
+  }
+  if (kind === 'crew' || id === 'agent:player') {
+    const [bay, pose] = kind === 'crew' ? rawArg.split('+') : ['1'];
+    return crewMember(Number(bay), pose);
   }
   if (kind === 'agent') {
     const agents = sim().agents;
