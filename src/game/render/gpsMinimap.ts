@@ -313,7 +313,8 @@ export class GpsMinimap {
     this.panZ = center.z;
   }
 
-  draw(player: Vec3, yaw: number, waypoint: Waypoint | null, closedBridges: string[]): void {
+  draw(player: Vec3, yaw: number, waypoint: Waypoint | null, closedBridges: string[],
+    zones: readonly import('../sim/perception').SearchZone[] = []): void {
     const { canvas, context: ctx, city } = this;
     const width = canvas.width;
     const height = canvas.height;
@@ -354,6 +355,24 @@ export class GpsMinimap {
       box(bridge.x, bridge.z, bridge.lengthX, bridge.widthZ);
     }
 
+    for (const zone of zones) {
+      const x = mapX(zone.pos.x), z = mapZ(zone.pos.z), r = zone.radius * scale;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, z, r, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(255,58,53,0.24)';
+      ctx.fill();
+      ctx.strokeStyle = '#ff6259';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#621d34';
+      ctx.fillRect(x-33, z-r-9, 66, 18);
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff2d9';
+      ctx.fillText('SEARCH ' + zone.level, x, z-r+4);
+      ctx.restore();
+    }
     if (waypoint) {
       const start = findNearestRoadNode(city, player);
       const key = JSON.stringify([start?.id, gpsExit(city, player), waypoint.x, waypoint.z, closedBridges]);
