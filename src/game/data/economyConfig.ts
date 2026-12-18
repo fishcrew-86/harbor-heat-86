@@ -53,18 +53,4 @@ export const FREIGHT_JOBS: FreightTemplate[] = [
     dropoffNodeId: 'freight_east_depot',
     payoutClean: 4800,
   },
-  {
-    title: 'Night-Cab: Outskirts -> Harbor Credit Plaza',
-    kind: 'taxi',
-    pickupNodeId: 'taxi_outskirts',
-    dropoffNodeId: 'taxi_credit',
-    payoutClean: 2600,
-  },
-  {
-    title: 'Night-Cab: Neon Pier -> Chrome Alley',
-    kind: 'taxi',
-    pickupNodeId: 'taxi_docks',
-    dropoffNodeId: 'taxi_commercial',
-    payoutClean: 2400,
-  },
 ];

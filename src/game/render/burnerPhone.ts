@@ -1,3 +1,4 @@
+import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
 import { formatGameClock } from '../modes/economy';
@@ -84,7 +85,7 @@ export class BurnerPhone {
   private previous = '';
   private homeFocus = 'Jobly';
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -93,6 +94,10 @@ export class BurnerPhone {
       if (!action) return;
       if (action === 'close') return close();
       if (action === 'back') this.menu.app = undefined;
+      else if (action.startsWith('cab-')) {
+        actions.onTaxi(action.slice(4) as TaxiAction);
+        return close();
+      }
       else if (action === 'accept') return this.menu.accept();
       else if (action === 'pay') this.actions.onPayDebt();
       else if (action === 'pin') return this.menu.map(journal(this.current, city)[this.selected]?.point);
@@ -146,7 +151,7 @@ export class BurnerPhone {
     const clock = formatGameClock(c);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -175,6 +180,16 @@ export class BurnerPhone {
         <p>${job ? 'Replaces ' + text(job.title) + '. Accept twice to confirm.' :
           offer.kind === 'taxi' ? 'Pick up the fare and follow the GPS to the drop-off.' : 'Bring a van or truck to load the pallet.'}</p>
         <button data-action="accept">Accept job</button>`;
+      if (s.taxi) {
+        body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'
+          + (!job?.pickedUp ? '<button data-action="cab-skip">Decline and find another</button>' : '')
+          + '<button data-action="cab-stop">Go off duty and cancel</button>';
+      } else if (!c.taxiMedallion) {
+        body += '<button data-action="cab-buy">Lifetime taxi medallion · ' + money(MEDALLION_PRICE) + '</button>';
+      } else {
+        body += '<button data-action="cab-start">Go on duty · sedan or coupe</button>'
+          + '<button data-action="cab-wanted">Wanted rider · bonus pay · +1 Heat</button>';
+      }
     } else if (app === 'Wallet') {
       body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash],
         ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')

@@ -1,3 +1,4 @@
+import { type TaxiAction } from '../sim/taxi';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
 import { PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
@@ -24,6 +25,7 @@ export interface HudCallbacks {
   onToggleCamera: () => void;
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
+  onTaxi: (action: TaxiAction) => void;
   onAcceptFreight: () => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onBuyTool: (tool: UtilityToolId) => void;
@@ -506,7 +508,7 @@ export class GameHUD {
 
       <div class="sr-hq-sec">MOTOR TOWN FREIGHT EMPIRE, FLEET &amp; REAL ESTATE</div>
       <div class="sr-action-row">
-        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Accept Freight / Taxi Job</button>
+        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Accept Freight Job</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-fleet">Hire AI Fleet Van ($6,500C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-respray">Repair &amp; Respray (up to $800C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-bumper">Van Ram Bumper ($2,500C)</button>
@@ -629,7 +631,7 @@ export class GameHUD {
     } else if (fj) {
       const target = wp ? wp.label.replace(/^[A-Z ]+:\s*/, '') : '';
       const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off at' : 'Pick up fare at') : fj.pickedUp ? 'Deliver to' : 'Pick up at';
-      objKicker = fj.kind === 'taxi' ? 'NIGHT CAB' : 'FREIGHT JOB';
+      objKicker = snap.taxi ? `TAXI · ${snap.taxi.rider.toUpperCase()} · ${Math.ceil(snap.taxi.patience)}s` : 'FREIGHT JOB';
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${fj.payoutClean.toLocaleString()}</span>`;
       objTone = 'job';
@@ -832,7 +834,7 @@ export class GameHUD {
       const c = snap.career;
       const beltSig = Object.values(snap.localAgent.utilityBelt).join('');
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
-      const sig = `${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
+      const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
       if (sig !== this.lastModalSig) {
         this.lastModalSig = sig;
         this.renderHideoutModal(snap);
@@ -893,12 +895,14 @@ export class GameHUD {
     const W = host.clientWidth;
     const H = host.clientHeight;
     camera.updateMatrixWorld();
-    const view = this.projVec.set(wp.x, 1.5, wp.z).applyMatrix4(camera.matrixWorldInverse);
+    const hail = snap.taxi?.pickup;
+    const markerY = hail && wp.x === hail.x && wp.z === hail.z ? hail.baseY + 2.8 : 1.5;
+    const view = this.projVec.set(wp.x, markerY, wp.z).applyMatrix4(camera.matrixWorldInverse);
     const behind = view.z > -0.5;
     let nx: number;
     let ny: number;
     if (!behind) {
-      const ndc = this.projVec.set(wp.x, 1.5, wp.z).project(camera);
+      const ndc = this.projVec.set(wp.x, markerY, wp.z).project(camera);
       if (Math.abs(ndc.x) < 0.92 && Math.abs(ndc.y) < 0.9) {
         if (!this.wasPinInView) {
           this.wasPinInView = true;

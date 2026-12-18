@@ -1,3 +1,4 @@
+import { taxiAction, stepTaxi, type TaxiAction, type TaxiShift } from './taxi';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
@@ -143,6 +144,7 @@ export interface SimSnapshot {
   localVehicle: VehicleState | null;
   hud: SandboxHUDState;
   career: CareerEconomyState;
+  taxi: TaxiShift | null;
   nextContract: typeof dispatchJobs[number];
   activeHeist: ActiveHeistProgress | null;
   currentDistrict: string;
@@ -332,6 +334,12 @@ export class GameSimulation {
   /** Two-step confirmation for purchasing a new hideout at its For Sale Keypad (#217 review, ADR-022) */
   private confirmHideoutPurchaseId: string | null = null;
   private confirmHideoutPurchaseUntil = 0;
+  public taxi: TaxiShift | null = null;
+
+  public taxiAction(action: TaxiAction) {
+    taxiAction(this, action);
+  }
+
   private freightJobIdx = 0;
 
   private readonly starterBayIndex?: number;
@@ -434,6 +442,7 @@ export class GameSimulation {
   /** Reload the career save and respawn every world entity */
   public resetWorld(): void {
     this.sandbox.reset();
+    this.taxi = null;
     this.triggeredSecrets.clear();
     this.activeHeist = null;
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -985,6 +994,10 @@ export class GameSimulation {
   }
 
   public hideoutAcceptFreightJob(): void {
+    if (this.taxi) {
+      this.sandbox.pushEvent('Go off taxi duty in the phone before taking freight.', 'info');
+      return;
+    }
     const current = this.career.activeFreightJob;
     if (current && this.elapsedSec > this.replaceContractUntil) {
       this.replaceContractUntil = this.elapsedSec + REPLACE_CONTRACT_CONFIRM_SEC;
@@ -2241,6 +2254,7 @@ export class GameSimulation {
     }
 
     // 10. Safe Zones, Secrets, Freight/Taxi Drops
+    stepTaxi(this, dt);
     this.checkZonesAndDeliveries(local);
 
     // 11. Broadcast state via Host-Authority RoomSync
@@ -3128,22 +3142,6 @@ export class GameSimulation {
           saveCareerToStorage(this.career);
           this.sandbox.pushEvent(`FREIGHT PALLET DELIVERED! +$${pay.toLocaleString()} Clean Cash (${Math.round(integrity * 100)}% cargo integrity)!${legit}`, 'success');
         }
-      } else {
-        // Night-Cab requires driving an actual vehicle (not on foot!)
-        if (lv && !fj.pickedUp && pickup && distXZ(lv.pos, { x: pickup.x, y: 0, z: pickup.z }) < pickup.radius + 2) {
-          fj.pickedUp = true;
-          if (dropoff) this.career.pinnedWaypoint = { label: `TAXI DROP: ${dropoff.name}`, x: dropoff.x, z: dropoff.z };
-          this.sandbox.pushEvent(`PASSENGER ON BOARD! Drive smoothly to ${dropoff?.name ?? 'destination'}!`, 'success');
-        } else if (lv && fj.pickedUp && dropoff && distXZ(lv.pos, { x: dropoff.x, y: 0, z: dropoff.z }) < dropoff.radius + 2) {
-          const integrity = Math.max(0.5, lv.health / lv.maxHealth);
-          const pay = Math.round(fj.payoutClean * integrity);
-          this.career.cleanCash += pay;
-          this.career.activeFreightJob = null;
-          this.career.pinnedWaypoint = null;
-          const legit = this.legitWorkLowersExposure();
-          saveCareerToStorage(this.career);
-          this.sandbox.pushEvent(`NIGHT-CAB FARE COMPLETE! +$${pay.toLocaleString()} Clean Cash (${Math.round(integrity * 100)}% ride rating)!${legit}`, 'success');
-        }
       }
     }
 
@@ -3451,6 +3449,7 @@ export class GameSimulation {
       localVehicle: this.getLocalVehicle(),
       hud: this.sandbox.buildHUDState(),
       career: this.career,
+      taxi: this.taxi,
       nextContract: dispatchJobs[this.freightJobIdx % dispatchJobs.length],
       activeHeist: this.activeHeist,
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
