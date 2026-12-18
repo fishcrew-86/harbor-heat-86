@@ -107,6 +107,17 @@ export const holdUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       expect(held.value === paid + 90 && second.consumed, 'a second wallet should merge into the bundle in hand');
       expect(me.slots.filter((id) => h.sim.items.find((i) => i.id === id)?.kind === 'cash_dirty').length === 1, 'one bundle, one slot');
       expect(h.sim.career.dirtyCash === before, 'picked-up cash stays physical until stashed');
+
+      // with every slot taken (gun, cash, something else), a wallet still joins the cash in hand
+      const extra = { ...second, id: 'hands_full_test', kind: 'cyber_stash' as const, value: 1, holderId: me.id, consumed: false };
+      h.sim.items.push(extra);
+      me.slots[me.slots.indexOf(null)] = extra.id;
+      expect(!me.slots.includes(null), 'all three hand slots should be full');
+      const third = { ...second, id: 'wallet_full_hands', value: 120, holderId: null, consumed: false, pos: { x: me.pos.x + 0.8, y: me.pos.y, z: me.pos.z } };
+      h.sim.items.push(third);
+      const had = held.value;
+      h.press('interact');
+      expect(third.consumed && held.value === had + 120, 'with full hands the $120 wallet should merge into the bundle, which is now $' + held.value);
     },
   },
   {

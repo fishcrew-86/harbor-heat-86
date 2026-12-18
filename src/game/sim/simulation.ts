@@ -2764,8 +2764,13 @@ export class GameSimulation {
     }
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
-    const picked = tryPickupNearestItem(local, this.items, 3.6, (i) => Boolean(i.printer && i.placedHideoutItemId));
-    if (picked?.kind === 'cash_dirty' && this.mergeHeldCash(local, picked)) return;
+    // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
+    const skipPickup = (i: ItemEntity) => Boolean(i.printer && i.placedHideoutItemId);
+    const nearestLoose = local.vehicleId ? undefined : this.items
+      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
+      .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
+    if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
+    const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
       if (picked.placedHideoutItemId) {
         this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== picked.placedHideoutItemId);
