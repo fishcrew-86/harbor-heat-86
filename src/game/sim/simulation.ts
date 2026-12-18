@@ -267,6 +267,28 @@ export class GameSimulation {
   public career: CareerEconomyState;
 
   public vehicles: VehicleState[] = [];
+  private readonly savedFleet = new Map<string, VehicleState>();
+
+  private trackVehicle(car: VehicleState, key: string): void {
+    const saved = this.career.vehicleCondition[key];
+    if (saved && Number.isFinite(saved.health)) {
+      car.health = Math.max(0, Math.min(car.maxHealth, saved.health));
+      car.disabled = car.health === 0;
+    }
+    car.hasRamBumper = saved?.hasRamBumper === true;
+    this.savedFleet.set(key, car);
+  }
+
+  private syncVehicleCondition(): boolean {
+    let changed = false;
+    for (const [id, { health, hasRamBumper }] of this.savedFleet) {
+      const saved = this.career.vehicleCondition[id];
+      if (saved?.health === health && saved.hasRamBumper === hasRamBumper) continue;
+      this.career.vehicleCondition[id] = { health, hasRamBumper };
+      changed = true;
+    }
+    return changed;
+  }
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
@@ -442,10 +464,14 @@ export class GameSimulation {
    * Heat from a crime you commit (#46). Masked, the police can't put a face to it: half the heat (rounded
    * down) and no Exposure. Unmasked, the full heat, and the same amount of Exposure.
    */
-  public addCrimeHeat(amount: number, reason: string): void {
+  public addCrimeHeat(amount: number, reason: string, response: 'alarm' | 'witness' = 'alarm'): void {
     if (this.roomSync.isHost) {
       const pos = this.getLocalAgent().pos;
       this.perception.notice('crime', { ...pos, y: pos.y + 1.2 });
+    }
+    if (response === 'witness') {
+      if (!this.getLocalAgent().masked) raiseExposure(this.career, amount);
+      return;
     }
     if (this.getLocalAgent().masked) {
       const heat = Math.floor(amount / 2);
@@ -1022,6 +1048,7 @@ export class GameSimulation {
     }
     v.health = v.maxHealth;
     v.disabled = false;
+    this.syncVehicleCondition();
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(`${v.label} repaired & resprayed for $${cost} (${paid})!`, 'success');
   }
@@ -1435,6 +1462,7 @@ export class GameSimulation {
       return;
     }
     van.hasRamBumper = true;
+    this.syncVehicleCondition();
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(`Armored Ram Bumper installed on ${van.label}—can smash 1 Bridge Roadblock!`, 'gold');
   }
@@ -1511,7 +1539,7 @@ export class GameSimulation {
     if (wp) this.sandbox.pushEvent(`MAP PINNED: ${wp.label}`, 'info');
   }
 
-  private spawnAiFleetVan(): void {
+  private spawnAiFleetVan(slot = this.career.aiFleetCount): void {
     const id = `fleet_van_${this.vehicles.length + 1}`;
     const spec = VEHICLE_ARCHETYPES.van;
     const car: VehicleState = {
@@ -1553,6 +1581,8 @@ export class GameSimulation {
       lastSafeYaw: Math.PI,
       impactFlash: 0,
     };
+    // Runtime IDs depend on other spawns. Hire order survives reloads.
+    this.trackVehicle(car, 'hire_' + slot);
     this.vehicles.push(car);
     this.agents.push({
       id: `${id}_drv`,
@@ -1584,6 +1614,7 @@ export class GameSimulation {
 
   private spawnWorldEntities(): void {
     this.vehicles = [];
+    this.savedFleet.clear();
     this.agents = [];
     this.items = [];
 
@@ -1647,6 +1678,7 @@ export class GameSimulation {
         lastSafeYaw: sp.yaw,
         impactFlash: 0,
       });
+      if (isPlayerFleet) this.trackVehicle(this.vehicles[this.vehicles.length - 1], sp.id);
     }
 
     // Local player spawned inside their sedan at assigned Outskirts Garage Bay
@@ -1684,13 +1716,7 @@ export class GameSimulation {
       vehicleId: playerCar.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: {
-        mask: true,
-        lockpick: true,
-        keycard: false,
-        jammer: false,
-        drill: false,
-      },
+      utilityBelt: this.career.utilityBelt,
       masked: false,
       insideBuildingId: null,
       health: 100,
@@ -1748,8 +1774,9 @@ export class GameSimulation {
 
     // Spawn any previously hired AI Freight Fleet Vans
     for (let i = 0; i < this.career.aiFleetCount; i++) {
-      this.spawnAiFleetVan();
+      this.spawnAiFleetVan(i + 1);
     }
+    this.syncVehicleCondition();
 
     // Cars still in the impound lot when the game was saved wait there again (#82). Ids that no longer
     // spawn (e.g. a dev cheat car) are dropped, so the save never holds a car you can't get back.
@@ -2000,7 +2027,8 @@ export class GameSimulation {
             this.career.activeRaid,
             !!patrol,
             fleet?.cars,
-            this.perception.zones
+            this.perception.zones,
+            this.perception.tracked?.pos
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
@@ -2053,7 +2081,7 @@ export class GameSimulation {
       if (attacker && victim && hit.impactSpeed > 7.5) {
         if (attacker.isLocal && victim.isBot) {
           if (victim.isPolice) {
-            this.addCrimeHeat(1, 'Rammed a police cruiser!');
+            this.addCrimeHeat(1, 'Rammed a police cruiser!', 'witness');
           } else if (!victim.isFleetDriver) {
             victim.botHostileToLocal = true;
           }
@@ -2177,16 +2205,25 @@ export class GameSimulation {
 
     if (this.roomSync.isHost) {
       if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
-      this.perception.step(dt, this.agents, this.population?.people ?? [], gameHours(this.career), {
-        colliders: this.perception.needsSight ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
+      const hour = gameHours(this.career);
+      const world = {
+        colliders: this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
+          ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
         ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
-      });
+      };
+      this.perception.step(dt, this.agents, this.population?.people ?? [], hour, world);
+      const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts);
+      if (heat > this.career.heat) this.addHeat(heat - this.career.heat, 'Suspect identified!');
+      else if (heat < this.career.heat) {
+        this.career.heat = heat;
+        updateBridgeRoadblocks(this.career, this.city);
+      }
     }
 
     // 7. Chop shop cooldown
     if (this.chopShopCooldownSec > 0) this.chopShopCooldownSec = Math.max(0, this.chopShopCooldownSec - dt);
 
-    // 8. Check Police Criminal Mask spotting & Busted box-in stakes inside City Limits
+    // 8. Check police box-in inside City Limits
     this.stepPoliceDetectionAndBust(local, inOutskirts, dt);
 
     // 9. Tick Sandbox Economy (Day Clock, Money Printers, AI Fleet, Raids, Heat Cooling)
@@ -2195,7 +2232,8 @@ export class GameSimulation {
     this.printerSaveSec += dt;
     const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing');
     this.stepGunSave(dt);
-    if (this.syncLoosePrinters() || printing) {
+    const fleetChanged = this.syncVehicleCondition();
+    if (this.syncLoosePrinters() || printing || fleetChanged) {
       this.printerSaveSec = 0;
       saveCareerToStorage(this.career);
     }
@@ -2884,10 +2922,6 @@ export class GameSimulation {
 
     for (const cop of policeUnits) {
       const d = distXZ(local.pos, cop.pos);
-      // Masked player inside City Limits gets spotted and flagged Criminal!
-      if (local.masked && this.career.heat === 0 && d < 26) {
-        this.addHeat(1, 'Police spotted masked suspect inside City Limits!');
-      }
       if (d < 7.2) closeCop = true;
     }
 

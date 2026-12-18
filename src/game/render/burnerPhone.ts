@@ -68,7 +68,7 @@ function journal(s: SimSnapshot, city: CityConfig) {
 }
 
 function risk(level: number) {
-  if (level === 0) return 'Free recovery. Mask near police adds 1 Heat.';
+  if (level === 0) return 'Free recovery. Visible masks raise suspicion.';
   if (level < HEAT.chase) return 'Keep a low profile.';
   if (level < HEAT.aggressive) return 'City police chase you. Stop near a cop and you’ll get busted.';
   if (level < HEAT.lockdown) return 'Police pursue more aggressively.';
