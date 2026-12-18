@@ -4899,6 +4899,80 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'locker (#309): reject a fourth tool before charging, then swap at a placed locker',
+    run: (h) => {
+      const sim = h.sim, c = sim.career, me = sim.getLocalAgent();
+      c.dirtyCash = 20000;
+      sim.lockerAction('buy');
+      expect(!c.placeableInventory.length, 'bought locker outside home');
+      enterHideout(h);
+      h.wait(0.1);
+      sim.hideoutBuyTool('jammer');
+      const before = c.dirtyCash;
+      sim.hideoutBuyTool('drill');
+      expect(c.dirtyCash === before && !me.utilityBelt.drill, 'charged without locker');
+      sim.lockerAction('buy');
+      expect(sim.hideoutStartPlacementFromInventory('locker'), 'missing locker');
+      h.press('interact');
+      expect(sim.lockerStatus().near, 'locker not in reach');
+      sim.hideoutBuyTool('drill');
+      const paid = c.dirtyCash;
+      sim.hideoutBuyTool('drill');
+      expect(paid < before && paid === c.dirtyCash && c.storedGear.length === 1, 'purchase or duplicate charge');
+      sim.lockerAction('take', '0');
+      expect(!me.utilityBelt.drill, 'exceeded belt capacity');
+      sim.lockerAction('store', 'jammer');
+      sim.lockerAction('take', '0');
+      expect(me.utilityBelt.drill && !me.utilityBelt.jammer, 'swap failed');
+      (sim as unknown as { triggerBusted(a: typeof me): void }).triggerBusted(me);
+      expect(!me.utilityBelt.drill && me.utilityBelt.mask && me.utilityBelt.lockpick, 'bust should take only the drill');
+    },
+  },
+  {
+    name: 'locker (#309): raid takes exposed gear, then a protected pistol survives a reload',
+    run: () => withSaves(() => {
+      const h = new AgentHarness(), sim = h.sim, c = sim.career, me = sim.getLocalAgent();
+      enterHideout(h);
+      h.wait(0.1);
+      sim.lockerAction('buy');
+      sim.hideoutStartPlacementFromInventory('locker');
+      h.press('interact');
+      h.cheatGiveTool('jammer');
+      const pistol = sim.items.find(i => i.id === me.slots[0])!;
+      pistol.ammo = 3;
+      pistol.suppressor = 'off';
+      sim.lockerAction('store', pistol.id);
+      sim.lockerAction('protect', '0');
+      sim.lockerAction('store', 'jammer');
+      sim.lockerAction('store', 'mask');
+      sim.lockerAction('store', 'lockpick');
+      expect(c.storedGear.length === 4 && !c.guns?.length, 'stored gear duplicated or lost');
+      const raid = () => (sim as unknown as { runHideoutRaid(): void }).runHideoutRaid();
+      raid();
+      expect(c.storedGear.map(g => 'tool' in g ? g.tool : g.gun.kind).join() === 'sidearm,mask,lockpick', 'wrong seizure');
+      sim.resetWorld();
+      enterHideout(h);
+      h.wait(0.1);
+      sim.lockerAction('take', '0');
+      const gun = sim.items.find(i => i.kind === 'sidearm' && !i.consumed);
+      expect(gun && gun.ammo === 3 && gun.suppressor === 'off', 'lost gun state');
+      sim.lockerAction('store', gun.id);
+      raid();
+      expect(sim.career.storedGear.every(g => 'tool' in g) && sim.career.storedGear.length === 2, 'raid left pistol or took legal tools');
+    }),
+  },
+  {
+    name: 'locker (#309): surplus legacy tools survive repeated saves in the reserve',
+    run: () => withSaves(() => {
+      localStorage.setItem('harbor_heat_save_v1', JSON.stringify({ utilityBelt: { keycard: true, drill: true, jammer: true } }));
+      const sim = new AgentHarness().sim;
+      sim.resetWorld();
+      const carried = Object.entries(sim.career.utilityBelt).filter(([, yes]) => yes).map(([t]) => t);
+      const stored = sim.career.storedGear.map(g => 'tool' in g ? g.tool : '');
+      expect(carried.length === 3 && stored.length === 2 && new Set([...carried, ...stored]).size === 5, 'migration lost or duplicated tools');
+    }),
+  },
+  {
     name: 'career (#315): old saves keep starter tools and purchased tools survive a reload',
     run: () => withSaves(() => {
       localStorage.setItem('harbor_heat_save_v1', JSON.stringify({ dirtyCash: 6000 }));

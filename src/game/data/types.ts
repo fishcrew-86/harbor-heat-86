@@ -25,6 +25,7 @@ export type ItemKind =
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
+  | 'tool_locker'
   | 'power_cooler'
   | 'smuggle_crate';
 
@@ -372,6 +373,10 @@ export interface PrinterState {
   status: PrinterStatus;
 }
 
+export type StoredGear = ({ tool: UtilityToolId } | { gun: SavedGun }) & {
+  hidden?: boolean;
+};
+
 export interface SavedGun {
   kind: GunItemKind;
   ammo: number;
@@ -607,6 +612,7 @@ export interface CareerEconomyState {
   loosePrinters: { kind: ItemKind; value: number; printer: PrinterState }[];
   /** Your guns in hands, in a trunk or on the ground, so they come back after a reload; null until the first save (#354) */
   guns: SavedGun[] | null;
+  storedGear: StoredGear[];
   utilityBelt: Record<UtilityToolId, boolean>;
   vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
   ownedFrontIds: string[];

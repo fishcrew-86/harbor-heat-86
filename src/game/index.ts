@@ -217,6 +217,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         gps.toggleOverlay(true);
       },
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
+      onLocker: (action, key) => sim.lockerAction(action, key),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
       onBuyGun: (kind) => sim.hideoutBuyGun(kind),
       onBuySuppressor: (kind) => sim.hideoutBuySuppressor(kind),
