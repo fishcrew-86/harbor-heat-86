@@ -264,6 +264,28 @@ export class GameSimulation {
   public career: CareerEconomyState;
 
   public vehicles: VehicleState[] = [];
+  private readonly savedFleet = new Map<string, VehicleState>();
+
+  private trackVehicle(car: VehicleState, key: string): void {
+    const saved = this.career.vehicleCondition[key];
+    if (saved && Number.isFinite(saved.health)) {
+      car.health = Math.max(0, Math.min(car.maxHealth, saved.health));
+      car.disabled = car.health === 0;
+    }
+    car.hasRamBumper = saved?.hasRamBumper === true;
+    this.savedFleet.set(key, car);
+  }
+
+  private syncVehicleCondition(): boolean {
+    let changed = false;
+    for (const [id, { health, hasRamBumper }] of this.savedFleet) {
+      const saved = this.career.vehicleCondition[id];
+      if (saved?.health === health && saved.hasRamBumper === hasRamBumper) continue;
+      this.career.vehicleCondition[id] = { health, hasRamBumper };
+      changed = true;
+    }
+    return changed;
+  }
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
@@ -1023,6 +1045,7 @@ export class GameSimulation {
     }
     v.health = v.maxHealth;
     v.disabled = false;
+    this.syncVehicleCondition();
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(`${v.label} repaired & resprayed for $${cost} (${paid})!`, 'success');
   }
@@ -1436,6 +1459,7 @@ export class GameSimulation {
       return;
     }
     van.hasRamBumper = true;
+    this.syncVehicleCondition();
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(`Armored Ram Bumper installed on ${van.label}—can smash 1 Bridge Roadblock!`, 'gold');
   }
@@ -1512,7 +1536,7 @@ export class GameSimulation {
     if (wp) this.sandbox.pushEvent(`MAP PINNED: ${wp.label}`, 'info');
   }
 
-  private spawnAiFleetVan(): void {
+  private spawnAiFleetVan(slot = this.career.aiFleetCount): void {
     const id = `fleet_van_${this.vehicles.length + 1}`;
     const spec = VEHICLE_ARCHETYPES.van;
     const car: VehicleState = {
@@ -1554,6 +1578,8 @@ export class GameSimulation {
       lastSafeYaw: Math.PI,
       impactFlash: 0,
     };
+    // Runtime IDs depend on other spawns. Hire order survives reloads.
+    this.trackVehicle(car, 'hire_' + slot);
     this.vehicles.push(car);
     this.agents.push({
       id: `${id}_drv`,
@@ -1585,6 +1611,7 @@ export class GameSimulation {
 
   private spawnWorldEntities(): void {
     this.vehicles = [];
+    this.savedFleet.clear();
     this.agents = [];
     this.items = [];
 
@@ -1648,6 +1675,7 @@ export class GameSimulation {
         lastSafeYaw: sp.yaw,
         impactFlash: 0,
       });
+      if (isPlayerFleet) this.trackVehicle(this.vehicles[this.vehicles.length - 1], sp.id);
     }
 
     // Local player spawned inside their sedan at assigned Outskirts Garage Bay
@@ -1685,13 +1713,7 @@ export class GameSimulation {
       vehicleId: playerCar.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: {
-        mask: true,
-        lockpick: true,
-        keycard: false,
-        jammer: false,
-        drill: false,
-      },
+      utilityBelt: this.career.utilityBelt,
       masked: false,
       insideBuildingId: null,
       health: 100,
@@ -1749,8 +1771,9 @@ export class GameSimulation {
 
     // Spawn any previously hired AI Freight Fleet Vans
     for (let i = 0; i < this.career.aiFleetCount; i++) {
-      this.spawnAiFleetVan();
+      this.spawnAiFleetVan(i + 1);
     }
+    this.syncVehicleCondition();
 
     // Cars still in the impound lot when the game was saved wait there again (#82). Ids that no longer
     // spawn (e.g. a dev cheat car) are dropped, so the save never holds a car you can't get back.
@@ -2206,7 +2229,8 @@ export class GameSimulation {
     this.printerSaveSec += dt;
     const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing');
     this.stepGunSave(dt);
-    if (this.syncLoosePrinters() || printing) {
+    const fleetChanged = this.syncVehicleCondition();
+    if (this.syncLoosePrinters() || printing || fleetChanged) {
       this.printerSaveSec = 0;
       saveCareerToStorage(this.career);
     }
