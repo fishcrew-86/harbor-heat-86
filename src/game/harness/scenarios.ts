@@ -1,3 +1,4 @@
+import { PhoneMenu } from '../render/burnerPhone';
 import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -154,6 +155,24 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
+  {
+    name: 'phone (#172): open Jobly and accept the advertised dispatch contract',
+    run: (h) => {
+      let closed = false;
+      const menu = new PhoneMenu({
+        onAcceptFreight: () => h.sim.hideoutAcceptFreightJob(),
+        onPayDebt: () => h.sim.payDebt(),
+        onPhoneMap: () => { throw new Error('Jobly opened the map'); },
+      }, () => { closed = true; });
+      const offer = h.sim.getSnapshot().nextContract;
+      menu.select('Jobly');
+      expect(menu.app === 'Jobly' && !h.sim.career.activeFreightJob, 'opening Jobly should only preview a job');
+      menu.accept();
+      const job = h.sim.getSnapshot().career.activeFreightJob;
+      expect(closed && job?.title === offer.title && job.payoutClean === offer.payoutClean, 'wrong contract');
+      expect(!!h.sim.career.pinnedWaypoint, 'dispatch should pin the pickup');
+    },
+  },
   {
     name: 'vehicle contact (#375): cruisers meet at the bumpers, sides and corners and still take ram damage',
     run: (h) => {
@@ -1243,6 +1262,7 @@ const scenarios: Scenario[] = [
       land(vault.baseY);
       expect(local.insideBuildingId === site.id, 'the hatch should lead into the security corridor');
       walk(-Math.PI / 2, () => local.pos.x <= vault.x);
+      h.press('toggle_mask');
       h.press('interact');
       expect((h.sim.activeHeist as { nodeId: string } | null)?.nodeId === 'heist_bank_vault', 'vault remains playable after entering from the roof');
       const heist = city.heistNodes.find(({ id }) => id === 'heist_bank_vault')!;
@@ -2638,34 +2658,46 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'mask (#46): the same heist masked gives half the heat and no Exposure',
+    name: 'mask (#361): carried pistol stays concealed until masked',
+    run: (h) => {
+      h.press('enter_exit');
+      const me = h.sim.getLocalAgent();
+      const gun = h.sim.items.find((i) => i.id === me.slots[me.activeSlot]);
+      expect(gun && gun.ammo, 'missing loaded starter pistol');
+      const ammo = gun.ammo;
+      h.hold({ aim: true }, 0.2);
+      expect(!me.aiming, 'aimed while unmasked');
+      h.press('fire');
+      expect(!h.sim.shotEvents.length && gun.ammo === ammo, 'fired while unmasked');
+      h.press('toggle_mask');
+      h.wait(0.2);
+      expect(gun.ammo === ammo, 'civilian shot was buffered');
+      h.press('fire');
+      expect(gun.ammo === ammo - 1, 'could not fire after masking up');
+    },
+  },
+  {
+    name: 'mask (#361): civilian scouting, full alarm Heat, removal only at home',
     run: (h) => {
       const c = h.sim.career;
-      const me = () => h.sim.getLocalAgent();
+      const me = h.sim.getLocalAgent();
       h.cheatGiveTool('keycard');
-      const lab = (masked: boolean) => {
-        (h.sim as unknown as { heistCooldowns: Map<string, number> }).heistCooldowns.clear();
-        arrived(h, 'heist_synchem_lab', { fast: true, timeoutSec: 200 });
-        if (me().masked !== masked) h.press('toggle_mask');
-        expect(me().masked === masked, `mask should be ${masked ? 'on' : 'off'}`);
-        c.heat = 1; // already wanted, so being seen masked doesn't add its own +1 on top
-        const exposure = c.exposure;
-        h.press('interact');
-        expect(h.observe().heist, 'lab heist did not start');
-        h.wait(7.5);
-        return { heat: c.heat - 1, exposure: c.exposure - exposure, msg: h.observe().events.find((e) => e.includes('alarm')) ?? '' };
-      };
-      const plain = lab(false);
-      const masked = lab(true);
-      expect(plain.heat === 2 && plain.exposure === 2, `unmasked: full heat and Exposure (heat +${plain.heat}, exposure +${plain.exposure})`);
-      expect(masked.heat === 1 && masked.exposure === 0, `masked: half heat, no Exposure (heat +${masked.heat}, exposure +${masked.exposure})`);
-      expect(masked.msg.includes('Masked: half heat') && !plain.msg.includes('Masked'), `the heat message should say when the mask halved it: "${masked.msg}"`);
-
-      // a 1-heat crime rounds down to nothing while masked
-      const before = c.heat;
-      h.sim.addCrimeHeat(1, 'Rammed a police cruiser!');
-      expect(c.heat === before && c.exposure === 2, `a masked 1-heat crime should add nothing: heat ${before}->${c.heat}, exposure ${c.exposure}`);
-      expect(h.observe().events.at(-1)?.includes('no heat'), `and say so: ${h.observe().events.at(-1)}`);
+      arrived(h, 'heist_synchem_lab', { fast: true, timeoutSec: 200 });
+      h.press('interact');
+      expect(!h.observe().heist && !me.masked, 'civilian started the lab heist');
+      h.press('toggle_mask');
+      h.press('toggle_mask');
+      expect(me.masked, 'removed mask outside home');
+      c.heat = 1;
+      const exposure = c.exposure;
+      h.press('interact');
+      expect(h.observe().heist, 'masked lab heist did not start');
+      h.wait(7.5);
+      expect(c.heat === 3 && c.exposure === exposure, 'expected full alarm Heat without Exposure');
+      enterHideout(h);
+      h.wait(0.1);
+      h.press('toggle_mask');
+      expect(!me.masked, 'could not remove mask at home');
     },
   },
   {
@@ -2699,6 +2731,7 @@ const scenarios: Scenario[] = [
       h.cheatGiveTool('keycard');
       h.cheatGiveTool('jammer');
       arrived(h, 'heist_synchem_lab', { fast: true, timeoutSec: 200 });
+      h.press('toggle_mask');
       h.press('interact');
       expect(h.observe().heist, 'lab heist did not start');
       h.wait(7.5);
@@ -3207,6 +3240,7 @@ const scenarios: Scenario[] = [
     name: 'pistol: hits the target under the crosshair, walls stop bullets, click draws the gun',
     run: (h) => {
       const s = h.sim;
+      h.press('toggle_mask');
       h.press('enter_exit');
       h.hold({ throttle: 1 }, 1.5);
       h.wait(0.5);
@@ -3293,6 +3327,7 @@ const scenarios: Scenario[] = [
     name: 'pistol: raised decks and bridges stop bullets fired down through them',
     run: (h) => {
       const s = h.sim;
+      h.press('toggle_mask');
       h.press('enter_exit');
       const me = s.getLocalAgent();
       const bot = s.agents.find((a) => a.isBot && a.alive);
@@ -3390,6 +3425,7 @@ const scenarios: Scenario[] = [
     name: 'pistol: a bystander touching the shooter never takes the shot meant for the target',
     run: (h) => {
       const s = h.sim;
+      h.press('toggle_mask');
       h.press('enter_exit');
       h.hold({ throttle: 1 }, 1.5);
       h.wait(0.5);
@@ -5312,6 +5348,47 @@ const scenarios: Scenario[] = [
         }
         expect(arrivals.size === 2, `zone ${x},${z} missed by ${police.filter(a => !arrivals.has(a.id)).map(a => a.id)}`);
       }
+    },
+  },
+  {
+    name: 'body discovery (#363): walls hide a body and each visible find raises the zone once',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const [w, first, second] = createPopulation(data, pedestrianCrossings(h.sim.city), 3).people;
+      const origin = w.pos;
+      w.yaw = 0;
+      first.state = 'down';
+      second.state = 'dead';
+      first.pos = { ...origin, z: origin.z+8 };
+      second.pos = { ...origin, z: origin.z-8 };
+      const police = h.sim.agents.filter(a => a.isPolice).map(a => ({ ...a, pos: origin, yaw: 0 }));
+      const wall = { id: 'wall', minX: origin.x-2, maxX: origin.x+2, minZ: origin.z+3, maxZ: origin.z+4,
+        minY: origin.y, maxY: origin.y+3 };
+      const sense = h.sim.perception;
+      const tick = (frames: number, blocked = false) => {
+        for (let i=0; i<frames; i++) {
+          const people = [w, first, second];
+          sense.noticeBodies(people);
+          sense.step(1/60, police, people, 12, {
+            colliders: blocked ? [wall] : [], agents: [], vehicles: [], ignoreAgentId: null,
+          });
+        }
+      };
+      const level = () => sense.zones[0]?.level;
+      tick(120, true);
+      expect(!level() && !w.call && !sense.suspicion(w), 'no sight through a wall or behind the observer');
+      tick(59);
+      expect(!level() && sense.suspicion(w) > 0.9, 'one second needed to recognize a body');
+      tick(1);
+      expect(level() === 1 && !!w.call, 'officers report immediately and civilian begins calling');
+      tick(720);
+      expect(level() === 1 && !w.call, 'duplicate reports do not escalate the same find');
+      second.pos.z = origin.z+10;
+      police.length = 0;
+      tick(60);
+      expect(!!w.call && level() === 1, 'civilian must finish the call');
+      tick(690);
+      expect(level() === 2 && !h.sim.career.heat, 'a second body raises the zone without personal Heat');
     },
   },
   ...gunScenarios,

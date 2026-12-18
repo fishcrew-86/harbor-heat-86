@@ -34,6 +34,7 @@ import { bindAudioUnlock, createTrafficAudio, playGameSfx } from './audio/sfxPla
 import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
+import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { gameHours } from './modes/economy';
@@ -171,6 +172,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
+  const glassFx = new GlassFx(scene, cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
   // game animates at runtime (beacons, waypoint, bridge gantries) stays a separate object.
   if (params.get('batch') !== '0') {
@@ -178,6 +180,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       cityScene.secretBeacons,
       cityScene.billboardGroup,
       cityScene.bridgeHandles,
+      glassFx.panes,
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
   }
@@ -186,6 +189,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   scene.add(cityScene.root);
   const doorMeshes = createDoorMeshes(sim.doors);
   scene.add(doorMeshes.root);
+  glassFx.register(doorMeshes.root);
   const crowd = new PedestrianMeshes();
   const witnesses = new WitnessMarkers();
   scene.add(witnesses);
@@ -208,6 +212,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onPhoneMap: (point) => {
+        if (point) sim.setPinnedWaypoint(point);
+        gps.toggleOverlay(true);
+      },
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
       onBuyGun: (kind) => sim.hideoutBuyGun(kind),
@@ -301,6 +309,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     keepFromBrowser(e);
     if (code === 'F11') {
       if (!e.repeat) toggleFullscreen();
+      return;
+    }
+    if (hud.phoneOpen && hud.phone.key(code, e.repeat)) {
+      e.preventDefault();
       return;
     }
     if (code === 'KeyM') {
@@ -564,6 +576,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos);
+    glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, cameraRig.camera.position);
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localVehicle && !gps.open && !hud.isAnyModalBlockingPointer() && !cameraRig.debugPreset && !cameraRig.freePose);
@@ -840,6 +853,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();
+    glassFx.dispose();
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);

@@ -1,4 +1,6 @@
 import { taxiAction, stepTaxi, type TaxiAction, type TaxiShift } from './taxi';
+import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
+import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { inFenceBackRoom } from '../data/fenceShop';
@@ -87,6 +89,7 @@ import {
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { Perception } from './perception';
+import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, steerToward } from './botAI';
 import {
   cashInCarriedItems,
@@ -142,6 +145,7 @@ export interface SimSnapshot {
   hud: SandboxHUDState;
   career: CareerEconomyState;
   taxi: TaxiShift | null;
+  nextContract: typeof dispatchJobs[number];
   activeHeist: ActiveHeistProgress | null;
   currentDistrict: string;
   inOutskirts: boolean;
@@ -295,6 +299,7 @@ export class GameSimulation {
   /** Structures by area, for the many ground lookups of falling people */
   private areas = new Map<string, CityConfig>();
   public readonly perception = new Perception();
+  public readonly glass: ShopGlass;
   public traffic?: import('./traffic').TrafficFleet;
   public patrolFleet?: import('./traffic').TrafficFleet;
   private readonly initializedPatrols = new WeakSet<VehicleState>();
@@ -374,6 +379,10 @@ export class GameSimulation {
     this.props = new PropField(this.city);
     this.shotColliders = cachedColliders.shotColliders;
     this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
+    this.glass = new ShopGlass(this.city, this.doors, pane => {
+      this.perception.notice('glass', pane);
+      this.roomSync.sendGlassBreak(pane.id);
+    });
     this.doorColliders = buildDoorColliders(this.doors);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders];
 
@@ -381,6 +390,8 @@ export class GameSimulation {
       roomId,
       {
         onRemoteEvent: (text) => this.sandbox.pushEvent(text, 'info'),
+        brokenPanes: () => this.glass.broken.keys(),
+        onGlass: (ids, historical) => this.glass.receive(ids, historical),
         onHostWorldSync: (blockedBridgeIds) => {
           this.career.blockedBridgeIds = blockedBridgeIds;
         },
@@ -453,11 +464,11 @@ export class GameSimulation {
   /** Raise Heat. `reason` is player-facing text; omit it (e.g. for test/cheat setup) to log just the level. */
   public addHeat(amount: number, reason?: string): void {
     const prev = this.career.heat;
-    this.career.heat = Math.min(5, this.career.heat + amount);
+    this.career.heat = Math.min(HEAT.max, this.career.heat + amount);
     if (this.career.heat !== prev) {
       updateBridgeRoadblocks(this.career, this.city);
       this.sandbox.pushEvent(reason ? `HEAT ${this.career.heat}/5 — ${reason}` : `HEAT ${this.career.heat}/5`, 'alert');
-      if (this.career.heat >= 3 && prev < 3) {
+      if (this.career.heat >= HEAT.lockdown && prev < HEAT.lockdown) {
         const total = this.city.bridges.filter((b) => b.kind === 'city_exit').length;
         const locked = this.career.blockedBridgeIds.length;
         // Short banner-style alert: the HUD shows lines starting with "BRIDGES LOCKED" as a timed banner.
@@ -467,26 +478,15 @@ export class GameSimulation {
   }
 
   /**
-   * Heat from a crime you commit (#46). Masked, the police can't put a face to it: half the heat (rounded
-   * down) and no Exposure. Unmasked, the full heat, and the same amount of Exposure.
+   * A mask protects identity. Alarm Heat is unchanged and witnessed crimes still need a report.
    */
   public addCrimeHeat(amount: number, reason: string, response: 'alarm' | 'witness' = 'alarm'): void {
     if (this.roomSync.isHost) {
       const pos = this.getLocalAgent().pos;
       this.perception.notice('crime', { ...pos, y: pos.y + 1.2 });
     }
-    if (response === 'witness') {
-      if (!this.getLocalAgent().masked) raiseExposure(this.career, amount);
-      return;
-    }
-    if (this.getLocalAgent().masked) {
-      const heat = Math.floor(amount / 2);
-      if (heat > 0) this.addHeat(heat, `${reason} Masked: half heat`);
-      else this.sandbox.pushEvent(`${reason} Masked: no heat, nobody saw your face.`, 'info');
-      return;
-    }
-    raiseExposure(this.career, amount);
-    this.addHeat(amount, reason);
+    if (!this.getLocalAgent().masked) raiseExposure(this.career, amount);
+    if (response === 'alarm') this.addHeat(amount, reason);
   }
 
   /** A finished legit job (freight, cab fare) makes you look like a working stiff: Exposure -1 (#45). Returns event text. */
@@ -631,7 +631,7 @@ export class GameSimulation {
   private printerHold: { item: ItemEntity; sec: number } | null = null;
   /** [E] held on someone you are holding up (#380) */
   private robHold: { id: number; sec: number } | null = null;
-  private holdUpHintSec = -Infinity;
+  private maskHintSec = -Infinity;
 
   /** The placed printer you're looking most directly at, close enough to use; the nearer of two in line. World items in your hideout are only ever yours. */
   private printerInSight(local: AgentState): ItemEntity | null {
@@ -714,14 +714,7 @@ export class GameSimulation {
     if (!pop) return;
     const armed = this.armedOnFoot(local);
     const target = armed && local.aiming ? this.aimedPedestrian(local) : null;
-    if (target && !local.masked) {
-      if (this.elapsedSec - this.holdUpHintSec > 6) {
-        this.holdUpHintSec = this.elapsedSec;
-        this.sandbox.pushEvent('Put your mask on [X] to rob them.', 'info');
-      }
-    } else if (target) {
-      pop.holdUp(target.id, local.pos);
-    }
+    if (target && local.masked) pop.holdUp(target.id, local.pos);
     for (const p of pop.people) {
       if (p.state !== 'heldUp') continue;
       const d = distXZ(p.pos, local.pos);
@@ -1727,7 +1720,7 @@ export class GameSimulation {
       slots: [null, null, null],
       activeSlot: 0,
       utilityBelt: this.career.utilityBelt,
-      masked: false,
+      masked: this.career.maskOn === true,
       insideBuildingId: null,
       health: 100,
       alive: true,
@@ -1879,13 +1872,23 @@ export class GameSimulation {
     }
 
     if (input.toggleMask && local.utilityBelt.mask) {
-      local.masked = !local.masked;
-      this.sandbox.pushEvent(
-        local.masked
-          ? 'MASK ON · Your crimes give half heat and can\'t be traced to you · Risk: police who see you masked in the City give +1 heat'
-          : 'MASK OFF · Your crimes give full heat and can be traced to you',
-        local.masked ? 'gold' : 'info'
-      );
+      if (local.masked && (local.vehicleId || !this.isOwnedHideout(local.insideBuildingId))) {
+        this.sandbox.pushEvent('Remove your mask inside your own hideout.', 'info');
+      } else {
+        local.masked = !local.masked;
+        this.career.maskOn = local.masked;
+        saveCareerToStorage(this.career);
+        if (!local.masked) local.reload = undefined;
+        this.sandbox.pushEvent(
+          local.masked ? 'MASK ON · Weapons unlocked · Remove at your hideout' : 'MASK OFF · Weapons concealed',
+          local.masked ? 'gold' : 'info'
+        );
+      }
+    }
+    if (!local.masked && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
+        && !this.placementPreview?.active && this.elapsedSec - this.maskHintSec > 6) {
+      this.maskHintSec = this.elapsedSec;
+      this.sandbox.pushEvent('Put on your mask [X] to draw a weapon.', 'info');
     }
 
     if (this.career.day !== this.lastLitterResetDay) {
@@ -1911,7 +1914,7 @@ export class GameSimulation {
       if (input.drop) this.hideoutTogglePlacementSnap();
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
-      if (input.recover && !local.vehicleId) this.startReload(local);
+      if (input.recover && local.masked && !local.vehicleId) this.startReload(local);
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       if (input.drop && flying) {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
@@ -1966,11 +1969,11 @@ export class GameSimulation {
       this.handleLocalHandOff(local);
     }
 
-    if (input.toggleSuppressor && !local.vehicleId) this.toggleSuppressor(local);
+    if (input.toggleSuppressor && local.masked && !local.vehicleId) this.toggleSuppressor(local);
     this.stepReload(local, dt);
     const inHand = getActiveItem(local, this.items);
     const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
-    if (local.vehicleId || this.placementPreview?.active || local.reload) {
+    if (!local.masked || local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;
     } else if (input.fireSidearm || holdingFire) {
       // a click is remembered for a moment; a held trigger stops with the button
@@ -2021,6 +2024,7 @@ export class GameSimulation {
       const patrol = solo && driver && driver.alive && driver.isBot && !driver.isFleetDriver &&
         !v.disabled && !v.impounded ? fleet : undefined;
       if (!patrol) fleet?.releasePatrol(v);
+      if (this.roomSync.isHost && !v.impounded) this.glass.ram(v, dt);
       if (v.driverId === local.id) {
         stepVehiclePhysics(v, input, this.city, activeColliders, dt, canFreeRecover, callbacks);
       } else if (v.driverId) {
@@ -2215,6 +2219,7 @@ export class GameSimulation {
 
     if (this.roomSync.isHost) {
       if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
+      this.perception.noticeBodies(this.population?.people ?? []);
       const hour = gameHours(this.career);
       const world = {
         colliders: this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
@@ -2267,7 +2272,7 @@ export class GameSimulation {
         pitch: lv?.pitch ?? local.pitch,
         roll: lv?.roll ?? 0,
         speed: lv?.speed ?? Math.hypot(local.vel.x, local.vel.z),
-        heldItemLabel: activeItem?.label ?? null,
+        heldItemLabel: !local.masked && activeItem && isGun(activeItem.kind) ? null : activeItem?.label ?? null,
         heat: this.career.heat,
       },
       this.career.blockedBridgeIds,
@@ -2411,11 +2416,12 @@ export class GameSimulation {
 
     // One audible find per second of automatic fire, independent of projectile damage.
     if (this.roomSync.isHost) {
-      if (spec.fire === 'auto' && !suppressed) {
-        if (this.elapsedSec - this.burstReportedSec < 1 - 1e-9) return;
-        this.burstReportedSec = this.elapsedSec;
+      const burst = spec.fire === 'auto' && !suppressed;
+      if (!burst || this.elapsedSec - this.burstReportedSec >= 1 - 1e-9) {
+        if (burst) this.burstReportedSec = this.elapsedSec;
+        this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
       }
-      this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
+      for (const hit of hits) this.glass.shoot(muzzle, hit.point);
     }
   }
 
@@ -2657,6 +2663,10 @@ export class GameSimulation {
     if (!local.vehicleId && !this.activeHeist) {
       for (const hn of this.city.heistNodes) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+          if (!local.masked) {
+            this.sandbox.pushEvent('Put on your mask [X] to start a heist.', 'info');
+            return;
+          }
           const cd = this.heistCooldowns.get(hn.id);
           if (cd && cd > 0) {
             this.sandbox.pushEvent(`${hn.name} recently hit—security lockdown (${Math.ceil(cd)}s remaining).`, 'info');
@@ -2939,7 +2949,7 @@ export class GameSimulation {
     const lv = this.getLocalVehicle();
     const speed = lv ? Math.abs(lv.speed) : Math.hypot(local.vel.x, local.vel.z);
 
-    if (this.career.heat >= 1 && closeCop && speed < 3.5) {
+    if (this.career.heat >= HEAT.chase && closeCop && speed < 3.5) {
       this.career.bustedTimer += dt;
       if (this.career.bustedTimer >= 3.5) {
         this.triggerBusted(local);
@@ -3011,6 +3021,10 @@ export class GameSimulation {
     this.career.bustedTimer = 0;
     this.career.blockedBridgeIds = [];
     local.masked = false;
+    local.reload = undefined;
+    local.aiming = false;
+    this.activeHeist = null;
+    this.career.maskOn = false;
     saveCareerToStorage(this.career);
 
     // Short and scannable: what went, what it cost, what you kept (#44 blind review)
@@ -3384,6 +3398,7 @@ export class GameSimulation {
       }
       for (const hn of this.city.heistNodes) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+          if (!local.masked) return `[X] Mask up to start ${hn.name}`;
           return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${hn.requiredTool}` : ''})`;
         }
       }
@@ -3435,6 +3450,7 @@ export class GameSimulation {
       hud: this.sandbox.buildHUDState(),
       career: this.career,
       taxi: this.taxi,
+      nextContract: dispatchJobs[this.freightJobIdx % dispatchJobs.length],
       activeHeist: this.activeHeist,
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),

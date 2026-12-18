@@ -1,4 +1,6 @@
-import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
+import { type TaxiAction } from '../sim/taxi';
+import './burnerPhone.css';
+import { BurnerPhone } from './burnerPhone';
 import { PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { GUN_ITEM_KINDS, gunAmmoText, GUNS, isGun } from '../data/gunConfig';
@@ -25,6 +27,7 @@ export interface HudCallbacks {
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
   onAcceptFreight: () => void;
+  onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onBuyTool: (tool: UtilityToolId) => void;
   onBuyGun: (kind: GunItemKind) => void;
   onBuySuppressor: (kind: GunItemKind) => void;
@@ -199,6 +202,7 @@ export class GameHUD {
   private printerCardEl = document.createElement('div');
   private keyHints: HTMLDivElement;
   private helpModal: HTMLDivElement;
+  public readonly phone: BurnerPhone;
   private phoneModal: HTMLDivElement;
   private hideoutModal: HTMLDivElement;
   private debugBar: HTMLDivElement;
@@ -303,6 +307,7 @@ export class GameHUD {
     // === 1980s BRICK PHONE [P] ===
     this.phoneModal = document.createElement('div');
     this.phoneModal.className = 'sr-modal sr-phone-modal';
+    this.phone = new BurnerPhone(this.phoneModal, city, callbacks, () => this.togglePhone(false));
     this.phoneModal.style.display = 'none';
     this.root.appendChild(this.phoneModal);
 
@@ -368,7 +373,7 @@ export class GameHUD {
                 <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, Money Printers (hold to pick up), Hideout Cash Drop, Fence</div>
         <div><b>G</b></div><div>Drop / Toss held item</div>
         <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
-        <div><b>X</b></div><div>Toggle Ski Mask (hides your face; Police flag masked suspects in the City)</div>
+        <div><b>X</b></div><div>Mask up for weapons and heists. Remove inside your hideout.</div>
         <div><b>P / M / U</b></div><div>Burner Phone [P] · GPS World Map [M] · Hideout Terminal [U]</div>
         <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
       </div>
@@ -412,7 +417,7 @@ export class GameHUD {
       this.hideoutModal.style.display = 'none';
     }
     this.phoneModal.style.display = this.phoneOpen ? 'block' : 'none';
-    if (this.phoneOpen && this.latestSnap) this.renderPhoneModal(this.latestSnap);
+    if (this.phoneOpen && this.latestSnap) this.phone.open(this.latestSnap);
   }
 
   public toggleHideout(force?: boolean): void {
@@ -432,35 +437,7 @@ export class GameHUD {
     if (this.hideoutOpen && this.latestSnap) this.renderHideoutModal(this.latestSnap);
   }
 
-  private renderPhoneModal(snap: SimSnapshot): void {
-    const c = snap.career;
-    this.phoneModal.innerHTML = `
-      <div class="sr-modal-head"><span>HARBOR HEAT '86 BURNER PHONE // ENCRYPTED LINE</span><button class="sr-btn sr-btn-sm" id="sr-p-close">CLOSE [P]</button></div>
-      <div class="sr-phone-screen">
-        <div>BAY ${c.bayIndex} · WALLET <b>$${c.cleanCash.toLocaleString()}</b> · BANK <b>$${c.bankCash.toLocaleString()}</b> · DIRTY <b>$${c.dirtyCash.toLocaleString()}</b> · STASH <b>$${c.hideoutDirtyCash.toLocaleString()}</b> · HEAT <b>${c.heat}/5</b></div>
-        ${c.activeRaid ? `<div class="sr-tone-alert" style="margin-top:6px">RAID ALERT: ${c.activeRaid.frontName} (${Math.ceil(c.activeRaid.timeRemainingSec)}s)!</div>` : ''}
-      </div>
-      <div class="sr-phone-actions">
-        <button class="sr-btn sr-btn-gold" id="sr-p-freight">HARBOR DISPATCH: ACCEPT FREIGHT</button>
-        ${!c.taxiMedallion ? `<button class="sr-btn" data-cab="buy">CAB MEDALLION · $${MEDALLION_PRICE} CLEAN · LIFETIME</button>`
-          : snap.taxi ? `<div class="sr-phone-screen">${snap.taxi.rider} · ${esc(snap.taxi.destination.name)} · ${snap.taxi.hails} active stands</div>
-            ${!c.activeFreightJob?.pickedUp ? '<button class="sr-btn" data-cab="skip">DECLINE · NEXT HAIL</button>' : ''}
-            <button class="sr-btn" data-cab="stop">OFF DUTY · CANCEL FARE</button>`
-          : `<button class="sr-btn" data-cab="start">TAXI · GO ON DUTY · SEDAN / COUPE</button>
-            <button class="sr-btn" data-cab="wanted">WANTED RIDER · EXTRA PAY · +1 HEAT</button>`}
-        ${c.loanSharkDebt > 0 ? `<button class="sr-btn sr-btn-gold" id="sr-p-debt">PAY LOAN SHARK DEBT ($${c.loanSharkDebt.toLocaleString()} Clean)</button>` : ''}
-      </div>
-    `;
-    this.phoneModal.querySelectorAll<HTMLButtonElement>('[data-cab]').forEach(button => {
-      button.onclick = () => {
-        this.callbacks.onTaxi(button.dataset.cab as TaxiAction);
-        this.togglePhone(false);
-      };
-    });
-    this.phoneModal.querySelector('#sr-p-close')?.addEventListener('click', () => this.togglePhone(false));
-    this.phoneModal.querySelector('#sr-p-freight')?.addEventListener('click', () => { this.callbacks.onAcceptFreight(); this.togglePhone(false); });
-    this.phoneModal.querySelector('#sr-p-debt')?.addEventListener('click', () => { this.callbacks.onPayDebt(); });
-  }
+
 
   private renderHideoutModal(snap: SimSnapshot): void {
     const c = snap.career;
@@ -802,7 +779,7 @@ export class GameHUD {
         const active = idx === snap.localAgent.activeSlot;
         let sub = 'EMPTY';
         if (it) {
-          if (isGun(it.kind)) sub = `${snap.localAgent.reload?.gunId === it.id ? 'Reloading' : gunAmmoText(it)} · ${it.suppressor === 'fitted' ? 'Silent ' : ''}${GUNS[it.kind].shortLabel}`; // ammo first: the slot cuts off long names
+          if (isGun(it.kind)) sub = !snap.localAgent.masked ? 'Hidden · [X] Mask' : `${snap.localAgent.reload?.gunId === it.id ? 'Reloading' : gunAmmoText(it)} · ${it.suppressor === 'fitted' ? 'Silent ' : ''}${GUNS[it.kind].shortLabel}`; // ammo first: the slot cuts off long names
           else sub = it.label;
         }
         return `<div class="sr-slot ${active ? 'sr-slot-active' : ''} ${it ? '' : 'sr-slot-empty'}"><span class="sr-slot-num">${idx + 1}</span><span class="sr-slot-label">${esc(sub)}</span></div>`;
@@ -852,15 +829,15 @@ export class GameHUD {
     }
 
     // Live-refresh Hideout & Brick Phone modals whenever relevant state changes (no stale UI!)
-    if (this.hideoutOpen || this.phoneOpen) {
+    if (this.phoneOpen) this.phone.update(snap);
+    if (this.hideoutOpen) {
       const c = snap.career;
       const beltSig = Object.values(snap.localAgent.utilityBelt).join('');
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
       const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
       if (sig !== this.lastModalSig) {
         this.lastModalSig = sig;
-        if (this.hideoutOpen) this.renderHideoutModal(snap);
-        if (this.phoneOpen) this.renderPhoneModal(snap);
+        this.renderHideoutModal(snap);
       }
     }
   }
@@ -1142,9 +1119,6 @@ export class GameHUD {
       .sr-fill-green { background: linear-gradient(90deg, #1fbf85, #4ff0b0); }
       .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 18px 50px rgba(0,0,0,0.5); }
       .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 10px; letter-spacing: 0.1em; }
-      .sr-phone-modal { width: 430px; border-top-color: var(--hh-mint); }
-      .sr-phone-screen { background: #0f2419; border: 1px solid #10b981; padding: 8px 10px; font-family: var(--hh-mono); font-size: 11px; color: #6ee7b7; margin-bottom: 10px; }
-      .sr-phone-actions { display: flex; flex-direction: column; gap: 6px; }
       .sr-hq-modal { width: 640px; }
       .sr-hq-stats { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; padding: 6px 8px; background: rgba(255,255,255,0.06); margin-bottom: 10px; }
       .sr-hq-sec { font: 700 11px/1.2 var(--hh-label); color: #b6a6c9; margin: 10px 0 5px; letter-spacing: 0.1em; }
