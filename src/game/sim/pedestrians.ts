@@ -18,7 +18,7 @@ export type CivilianState = 'idle' | 'planning' | 'walking' | 'waiting' | 'heldU
   | 'stumbling' | 'ragdoll' | 'down' | 'gettingUp' | 'returning' | 'dead';
 
 export interface Pedestrian {
-  call?: { source: Vec3; run: number; remaining: number };
+  call?: { source: Vec3; identifies: boolean; run: number; remaining: number };
   id: number;
   pos: Vec3;
   yaw: number;
@@ -223,7 +223,7 @@ export class PedestrianPopulation {
     w.robbed = true;
     this.flee(w, from);
     // once clear, they phone it in (ADR-027)
-    w.call = { source: { ...from }, run: HOLD_UP.fleeSec / 2, remaining: 10 };
+    w.call = { source: { ...from }, identifies: true, run: HOLD_UP.fleeSec / 2, remaining: 10 };
     return true;
   }
 
