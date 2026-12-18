@@ -17,8 +17,9 @@ import { GameSimulation } from '../../sim/simulation';
 
 function person(over: Partial<Pedestrian>): THREE.Object3D {
   const mesh = new PedestrianMeshes(1);
-  mesh.update([{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1, ...over }],
-    new THREE.Vector3(), 0);
+  const people: Pedestrian[] = [{ id: 0, pos: new THREE.Vector3(), yaw: 0, speed: 0, near: true, state: 'idle', health: 150, scale: 0.94, rise: 0, faceUp: false, fade: 1, ...over }];
+  // a second of drawing, so poses that blend in over time (hands up) have finished
+  for (let t = 0; t <= 1; t += 0.25) mesh.update(people, new THREE.Vector3(), t);
   return mesh.root;
 }
 
@@ -43,6 +44,7 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   pedestrian: () => person({}),
   'pedestrian:limp': () => person({ state: 'down', ragdoll: fallen() }),
   'pedestrian:rising': () => person({ state: 'gettingUp', ragdoll: fallen(), rise: 0.5 }),
+  'pedestrian:heldUp': () => person({ state: 'heldUp' }),
 };
 
 const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge'];

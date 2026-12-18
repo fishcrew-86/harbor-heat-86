@@ -29,6 +29,7 @@ import { AgentHarness } from './agentHarness';
 import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
 import { gunScenarios } from './gunScenarios';
+import { holdUpScenarios } from './holdUpScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
 import { purchaseHideout } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
@@ -5075,6 +5076,7 @@ const scenarios: Scenario[] = [
     },
   },
   ...gunScenarios,
+  ...holdUpScenarios,
 ];
 
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {

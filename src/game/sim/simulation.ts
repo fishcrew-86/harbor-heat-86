@@ -35,7 +35,7 @@ import type {
   VehicleArchetypeId,
   VehicleState,
 } from '../data/types';
-import { CIVILIAN_TUNING } from '../data/civilianConfig';
+import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { strikeCivilians } from './civilianHits';
 import { type CivilianEvent, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
 import type { RagdollWorld } from './ragdoll';
@@ -146,6 +146,8 @@ export interface SimSnapshot {
   contextPrompt: string | null;
   /** The money printer you're looking at (#287) */
   printerCard: PrinterCard | null;
+  /** 0..1 while [E] is held to take a held-up person's wallet (#380); null otherwise */
+  robProgress: number | null;
   roomId: string;
   peerCount: number;
   isHost: boolean;
@@ -592,6 +594,9 @@ export class GameSimulation {
 
   private printerSaveSec = 0;
   private printerHold: { item: ItemEntity; sec: number } | null = null;
+  /** [E] held on someone you are holding up (#380) */
+  private robHold: { id: number; sec: number } | null = null;
+  private holdUpHintSec = -Infinity;
 
   /** The placed printer you're looking most directly at, close enough to use; the nearer of two in line. World items in your hideout are only ever yours. */
   private printerInSight(local: AgentState): ItemEntity | null {
@@ -629,6 +634,84 @@ export class GameSimulation {
       this.printerHold = null;
       this.pickUpPrinter(local, hold.item);
     }
+  }
+
+  /** Holding a gun out on foot, which is what a hold-up needs besides the mask */
+  private armedOnFoot(local: AgentState): boolean {
+    const gun = getActiveItem(local, this.items);
+    return local.alive && !local.vehicleId && Boolean(gun && isGun(gun.kind));
+  }
+
+  /** The pedestrian your aim is on: in range, in the cone in front of you, nothing between (#380) */
+  private aimedPedestrian(local: AgentState): Pedestrian | null {
+    const pop = this.population;
+    if (!pop) return null;
+    const fx = Math.sin(local.yaw), fz = Math.cos(local.yaw);
+    const eye = { x: local.pos.x, y: local.pos.y + 1.4, z: local.pos.z };
+    const rays = { colliders: this.staticColliders, vehicles: this.vehicles, agents: [], ignoreAgentId: null };
+    let best: Pedestrian | null = null, bestAim: number = HOLD_UP.aimCos;
+    for (const p of pop.people) {
+      const dx = p.pos.x - local.pos.x, dz = p.pos.z - local.pos.z, d = Math.hypot(dx, dz);
+      if (d > HOLD_UP.range || d < 0.3 || Math.abs(p.pos.y - local.pos.y) > 2 || !pop.canHoldUp(p.id)) continue;
+      const aim = (dx * fx + dz * fz) / d;
+      if (aim <= bestAim) continue;
+      const to = { x: p.pos.x, y: p.pos.y + 1.2, z: p.pos.z };
+      const dy = to.y - eye.y, far = Math.hypot(dx, dy, dz);
+      if (castRay(rays, eye, { x: dx / far, y: dy / far, z: dz / far }, far).kind !== 'none') continue;
+      best = p;
+      bestAim = aim;
+    }
+    return best;
+  }
+
+  /** Someone you are holding up, close enough to take from */
+  private victimInReach(local: AgentState): Pedestrian | null {
+    if (!this.armedOnFoot(local) || !local.masked) return null;
+    return this.population?.people.find((p) => p.state === 'heldUp' && distXZ(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
+  }
+
+  /**
+   * Street hold-ups (#380). Masked, with a gun out, aiming at someone holds them up. Standing over them with the gun
+   * keeps them covered, and [E] held takes their wallet. Walk off and they run.
+   */
+  private stepHoldUp(local: AgentState, interactHeld: boolean, dt: number): void {
+    const pop = this.population;
+    if (!pop) return;
+    const armed = this.armedOnFoot(local);
+    const target = armed && local.aiming ? this.aimedPedestrian(local) : null;
+    if (target && !local.masked) {
+      if (this.elapsedSec - this.holdUpHintSec > 6) {
+        this.holdUpHintSec = this.elapsedSec;
+        this.sandbox.pushEvent('Put your mask on [X] to rob them.', 'info');
+      }
+    } else if (target) {
+      pop.holdUp(target.id, local.pos);
+    }
+    for (const p of pop.people) {
+      if (p.state !== 'heldUp') continue;
+      const d = distXZ(p.pos, local.pos);
+      if (d > HOLD_UP.releaseRange) pop.release(p.id);
+      else if (armed && local.masked && d <= HOLD_UP.reach) pop.holdUp(p.id, local.pos);
+    }
+    const hold = this.robHold;
+    if (!hold) return;
+    const victim = pop.people.find((p) => p.id === hold.id);
+    if (!interactHeld || !victim || victim.state !== 'heldUp' || !armed || distXZ(victim.pos, local.pos) > HOLD_UP.reach + 0.5) {
+      this.robHold = null;
+      return;
+    }
+    if ((hold.sec += dt) < HOLD_UP.takeSec) return;
+    this.robHold = null;
+    const at = { ...victim.pos };
+    if (!pop.rob(victim.id, local.pos)) return;
+    // the wallet lands between you, clear of their feet as they run
+    const cash = walletCash(victim.id);
+    const wallet = createItem('cash_dirty', { x: at.x + (local.pos.x - at.x) * 0.4, y: at.y + 0.6, z: at.z + (local.pos.z - at.z) * 0.4 });
+    wallet.value = cash;
+    wallet.label = `$${cash.toLocaleString()} Dirty Cash`;
+    this.items.push(wallet);
+    this.sandbox.pushEvent(`They dropped their wallet: $${cash.toLocaleString()} Dirty Cash. [E] to pick it up`, 'gold');
+    this.addCrimeHeat(HOLD_UP.heat, 'Armed robbery!');
   }
 
   private collectFromPrinter(item: ItemEntity): void {
@@ -1829,11 +1912,14 @@ export class GameSimulation {
       }
 
       if (input.interact) {
-        const printer = doorInReach(this.doors, this.localDoorUser(local)) ? null : this.printerInSight(local);
-        if (printer) this.printerHold = { item: printer, sec: 0 };
+        const victim = this.victimInReach(local);
+        const printer = victim || doorInReach(this.doors, this.localDoorUser(local)) ? null : this.printerInSight(local);
+        if (victim) this.robHold = { id: victim.id, sec: 0 };
+        else if (printer) this.printerHold = { item: printer, sec: 0 };
         else this.handleLocalInteract(local);
       }
       this.stepPrinterHold(local, input.interactHeld, dt);
+      this.stepHoldUp(local, input.interactHeld, dt);
     }
 
     if (input.trade) {
@@ -2361,6 +2447,23 @@ export class GameSimulation {
     for (const { byPlayer } of pop.takeDeaths()) if (byPlayer) this.addCrimeHeat(1, 'Civilian killed!');
   }
 
+  /** Dirty cash you pick up goes onto the bundle already in your hands, so a few wallets don't fill every slot */
+  private mergeHeldCash(local: AgentState, picked: ItemEntity): boolean {
+    const bundle = local.slots
+      .map((id) => this.items.find((i) => i.id === id))
+      .find((i) => i && i !== picked && i.kind === 'cash_dirty' && !i.consumed);
+    if (!bundle) return false;
+    bundle.value += picked.value;
+    bundle.label = `$${bundle.value.toLocaleString()} Dirty Cash`;
+    const slot = local.slots.indexOf(picked.id);
+    if (slot >= 0) local.slots[slot] = null;
+    picked.holderId = null;
+    picked.consumed = true;
+    local.activeSlot = local.slots.indexOf(bundle.id);
+    this.sandbox.pushEvent(`Picked up $${picked.value.toLocaleString()} · holding ${bundle.label}`, 'gold');
+    return true;
+  }
+
   private pushShotEvent(ev: Omit<ShotEvent, 'seq'>): void {
     this.shotEvents.push({ ...ev, seq: ++this.shotSeq });
     if (this.shotEvents.length > 16) this.shotEvents.shift();
@@ -2661,7 +2764,13 @@ export class GameSimulation {
     }
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
-    const picked = tryPickupNearestItem(local, this.items, 3.6, (i) => Boolean(i.printer && i.placedHideoutItemId));
+    // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
+    const skipPickup = (i: ItemEntity) => Boolean(i.printer && i.placedHideoutItemId);
+    const nearestLoose = local.vehicleId ? undefined : this.items
+      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
+      .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
+    if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
+    const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
       if (picked.placedHideoutItemId) {
         this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== picked.placedHideoutItemId);
@@ -2795,6 +2904,7 @@ export class GameSimulation {
   private triggerBusted(local: AgentState): void {
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
+    let seizedBundles = 0;
     const seize = (id: string | null): boolean => {
       const it = id ? this.items.find((x) => x.id === id) : undefined;
       if (!it || !isIllicit(it.kind)) return false;
@@ -2802,6 +2912,7 @@ export class GameSimulation {
       it.holderId = null;
       it.inVehicleTrunkId = null;
       seized.push(it.kind);
+      if (it.kind === 'cash_dirty') seizedBundles += it.value;
       return true;
     };
     const kept: ItemKind[] = [];
@@ -2860,7 +2971,7 @@ export class GameSimulation {
         const n = kinds.filter((x) => x === k).length;
         return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? k}`;
       });
-    const dirtyTaken = seizedDirty + seized.filter((k) => k === 'cash_dirty').length * ITEM_TEMPLATES.cash_dirty.value;
+    const dirtyTaken = seizedDirty + seizedBundles;
     const took = [...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
     const fineText = fine === 0 ? 'No fine' : `Fine $${fine.toLocaleString()}${toDebt > 0 ? ` ($${toDebt.toLocaleString()} to debt)` : ' paid'}`;
     this.sandbox.pushEvent(
@@ -3106,6 +3217,9 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
+    if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
+    if (this.population?.people.some((p) => p.state === 'heldUp' && distXZ(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
+
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
 
@@ -3292,6 +3406,7 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
+      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : null,
       printerCard: this.printerCard(local),
       roomId: this.roomSync.roomId,
       peerCount: this.roomSync.peers.size + 1,

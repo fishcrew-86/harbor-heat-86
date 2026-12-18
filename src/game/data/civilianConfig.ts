@@ -36,3 +36,27 @@ export function vehicleDamage(closing: number): number {
   if (closing > t.fatalSpeed) return Infinity;
   return t.minCarDamage + ((closing - t.nudgeSpeed) / (t.fatalSpeed - t.nudgeSpeed)) * (t.maxCarDamage - t.minCarDamage);
 }
+
+/** Street hold-ups (#380). Placeholders until the balance pass. Metres and seconds. */
+export const HOLD_UP = {
+  /** Aiming at someone this close, within this cone (cosine), holds them up */
+  range: 8,
+  aimCos: 0.96,
+  /** How long they stay put once the gun stops covering them */
+  coverSec: 2,
+  /** Close enough to take the wallet, and how long [E] is held for it */
+  reach: 3,
+  takeSec: 1.5,
+  /** Farther than this and they run */
+  releaseRange: 10,
+  /** Running off, at this pace for this long */
+  fleePace: 3.6,
+  fleeSec: 8,
+  heat: 2,
+} as const;
+
+/** What someone carries: usually $20-$250, about one in twelve a fat $600 wallet. Fixed per person, so tests agree. */
+export function walletCash(id: number): number {
+  const h = Math.imul(id + 1, 2654435761) >>> 0;
+  return h % 12 === 0 ? 600 : 20 + 10 * (h % 24);
+}
