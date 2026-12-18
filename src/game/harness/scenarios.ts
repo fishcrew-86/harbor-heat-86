@@ -4941,6 +4941,137 @@ const scenarios: Scenario[] = [
       expect(!sim.perception.suspicion(witness), 'removing the mask drains suspicion');
     },
   },
+  {
+    name: 'reports (#359): interrupting a civilian call prevents a zone, a completed call reports the original find',
+    run: (h) => {
+      const sim = h.sim;
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const pop = createPopulation(data, pedestrianCrossings(sim.city), 1);
+      const w = pop.people[0], start = { ...w.pos };
+      const sense = new Perception();
+      const tick = (frames: number) => {
+        for (let i=0; i<frames; i++) {
+          pop.step(1/60, [start], [], []);
+          sense.step(1/60, [], pop.people, 12, { agents: [], vehicles: [], colliders: [], ignoreAgentId: null });
+        }
+      };
+      sense.notice('shot', start);
+      tick(120);
+      expect(w.call?.run === 0 && w.call.remaining > 9, 'run, then begin a ten-second call');
+      expect(Math.hypot(w.pos.x-start.x, w.pos.z-start.z) > 1, 'caller runs along a path');
+      const impact = pop.hit(w.id, { sourceId: 'test', byPlayer: true, point: w.pos,
+        dv: { x: 0, y: 1, z: 1 }, damage: 1, knockdown: true });
+      expect(impact === 'down', 'knock the caller off their feet');
+      tick(720);
+      expect(!w.call && !sense.zones.length, 'no report after an interrupted call');
+      const fresh = createPopulation(data, pedestrianCrossings(sim.city), 2);
+      for (const person of fresh.people) fresh.place(person.id, start, 1);
+      const world = { agents: [], vehicles: [], colliders: [], ignoreAgentId: null };
+      sense.notice('shot', start);
+      for (let i=0; i<690; i++) sense.step(1/60, [], fresh.people, 12, world);
+      expect(!sense.zones.length, 'no early report');
+      sense.step(1/60, [], fresh.people, 12, world);
+      expect(sense.zones.length === 1 && sense.zones[0].level === 1, 'two calls about one shot count once');
+      expect(sense.zones[0].pos.x === start.x && sense.zones[0].radius === 60, 'search the original scene');
+    },
+  },
+  {
+    name: 'reports (#359): officers search a reported scene without personal Heat, raise the zone and stand down',
+    run: (h) => {
+      const sim = h.sim, sense = sim.perception;
+      const officer = sim.agents.find(a => a.isPolice)!;
+      const source = { ...officer.pos };
+      const heat = sim.career.heat;
+      sense.notice('glass', source);
+      h.wait(1/60);
+      const zone = sense.zones[0];
+      const matches = (level: number, radius: number) => zone?.level === level && zone.radius === radius;
+      expect(matches(1, 60), 'officer immediately reports the aftermath');
+      h.wait(0.1);
+      expect(officer.botState === 'search' && sim.career.heat === heat, 'investigate without pursuing the player');
+      for (let i=0; i<6; i++) {
+        sense.notice('shot', source);
+        h.wait(0.1);
+      }
+      expect(matches(5, 120) && sim.career.heat === heat, 'level and radius cap');
+      h.wait(30);
+      expect(matches(4, 105), 'lose one level every quiet thirty seconds');
+      h.wait(120);
+      expect(!sense.zones.length && sim.agents.filter(a => a.isPolice).every(a => a.botState === 'patrol'), 'expire and return to patrol');
+    },
+  },
+  {
+    name: 'reports (#359): one-frame gaps do not turn a continuous mask sighting into new finds',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const [w] = createPopulation(data, pedestrianCrossings(h.sim.city), 1).people;
+      w.yaw = 0;
+      const cop = { ...h.sim.agents.find(a => a.isPolice)!, pos: w.pos, yaw: 0 };
+      const target = { ...w.pos, z: w.pos.z+4, y: w.pos.y+1.5 };
+      for (const civilian of [false, true]) {
+        const sense = new Perception();
+        const tick = (visible: boolean) => {
+          if (visible) sense.notice('mask', target);
+          sense.step(1/60, civilian ? [] : [cop], civilian ? [w] : [], 12, {
+            colliders: [], agents: [], vehicles: [], ignoreAgentId: null,
+          });
+        };
+        for (let i=1; i<=27*60; i++) tick(i%121 !== 0);
+        const level = () => sense.zones[0]?.level;
+        expect(level() === 1 && !w.call, 'brief gaps must not repeat reports');
+        for (let i=0; i<125; i++) tick(false);
+        for (let i=0; i<125; i++) tick(true);
+        expect(civilian ? !!w.call : level() === 2, 'full drain permits a new sighting');
+      }
+    },
+  },
+  {
+    name: 'reports (#359): a cruiser enters the zone of a shot heard down the street',
+    run: (h) => {
+      const sim = h.sim, data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const crossings = pedestrianCrossings(sim.city);
+      sim.population = createPopulation(data, crossings, 50);
+      sim.traffic = new TrafficFleet(data.lanes, crossings, 15);
+      const police = sim.agents.filter(a => a.isPolice);
+      const [unit] = police;
+      const scene = { ...unit.pos, x: unit.pos.x + 78*Math.sin(unit.yaw), z: unit.pos.z + 78*Math.cos(unit.yaw) };
+      const distance = () => Math.min(...police.map(a => Math.hypot(a.pos.x-scene.x, a.pos.z-scene.z)));
+      expect(distance() > 60, 'both cruisers must begin outside the search area');
+      sim.perception.notice('shot', scene);
+      h.wait(0.1);
+      const zone = sim.perception.zones[0];
+      expect(zone?.radius === 60, 'officer heard the shot');
+      let closest = distance();
+      for (let i=0; i<290 && closest > zone.radius; i++) {
+        h.wait(0.1);
+        closest = Math.min(closest, distance());
+      }
+      expect(closest <= zone.radius && !sim.career.heat, 'expected entry before expiry, closest ' + closest);
+    },
+  },
+  {
+    name: 'reports (#359): both cruisers enter distant and off-road search zones',
+    run: () => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      for (const [x, z] of [[150, -140], [-190, 110], [-330, -40], [0, -60], [360, 120], [0, -230]]) {
+        const h = new AgentHarness({ seed: 7 }), sim = h.sim;
+        h.cheatTeleport(0, 330);
+        const crossings = pedestrianCrossings(sim.city);
+        sim.population = createPopulation(data, crossings, 50);
+        sim.traffic = new TrafficFleet(data.lanes, crossings, 15);
+        const zone = { pos: { x, y: 0, z }, radius: 60, level: 1, quiet: 0 };
+        sim.perception.zones.push(zone);
+        const police = sim.agents.filter(a => a.isPolice);
+        const arrivals = new Map<string, number>();
+        for (let i=1; i<=1200 && arrivals.size<police.length; i++) {
+          zone.quiet = 0;
+          h.hold({}, 0.1);
+          for (const a of police) if (!arrivals.has(a.id) && Math.hypot(a.pos.x-x, a.pos.z-z) <= zone.radius) arrivals.set(a.id,i/10);
+        }
+        expect(arrivals.size === 2, `zone ${x},${z} missed by ${police.filter(a => !arrivals.has(a.id)).map(a => a.id)}`);
+      }
+    },
+  },
   ...gunScenarios,
 ];
 

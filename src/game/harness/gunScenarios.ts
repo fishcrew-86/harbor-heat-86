@@ -68,6 +68,12 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       h.press('fire');
       const second = sim.shotEvents.at(-1);
       expect(second?.kind === 'shot' && !second.suppressed && sim.perception.suspicion(witness) > 0.9, 'hear loud shot behind');
+      expect(witness.call && !sim.perception.zones.length, 'the civilian must call before there is a report');
+      h.wait(12);
+      const zone = sim.perception.zones[0];
+      expect(zone?.level === 1 && zone.pos.x === second.from.x && zone.pos.z === second.from.z,
+        'the call identifies where the shot was fired');
+      expect(sim.career.heat === 0, 'hearing the shot does not identify the shooter');
     },
   },
   {
@@ -92,6 +98,21 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       h.sim.career.dirtyCash = 10;
       h.menu('buy_gun:machine_gun');
       expect(h.sim.career.dirtyCash === 10 && !h.sim.items.some((i) => i.kind === 'machine_gun' && !i.consumed), 'no cash, no gun');
+    },
+  },
+  {
+    name: 'reports (#359): automatic fire counts once per second near police',
+    run: (h) => {
+      const me = standReady(h);
+      const gun = buy(h, 'smg');
+      const officer = h.sim.agents.find(a => a.isPolice)!;
+      me.pos = { ...officer.pos, x: officer.pos.x + 45 };
+      me.yaw = Math.PI/2;
+      const level = () => h.sim.perception.zones[0]?.level;
+      h.hold({ fire: true }, 0.5);
+      expect(GUNS.smg.magazine - gun.ammo! >= 4 && level() === 1, 'a short burst should give one find');
+      h.hold({ fire: true }, 0.8);
+      expect(level() === 2, 'continued fire gives another find after a second');
     },
   },
   {
@@ -171,10 +192,10 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
     },
   },
   {
-    name: 'guns: suppressed shots are silent and a little weaker; loud ones raise Heat',
+    name: 'guns: suppressed shots are silent and a little weaker; gunfire alone gives no personal Heat',
     run: (h) => {
       const me = standReady(h);
-      // out of the Outskirts, where nobody reports gunfire
+      // Exercise the city where a loud shot used to give Heat immediately.
       h.cheatTeleport(0, -60, 0);
       const career = h.sim.career;
       const heat = () => career.heat;
@@ -199,16 +220,16 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       expect((pistol.suppressor as string) === 'off', '[Q] should take it off');
       h.wait(0.5);
       h.press('fire');
-      expect(heat() === 2, `a loud shot should raise Heat (${career.heat})`);
+      expect(heat() === 0, 'a loud shot alone gives no personal Heat');
       h.press('suppressor');
       expect(pistol.suppressor === 'fitted', '[Q] should put it back on');
 
-      // a burst is one report, not one per bullet
+      // Automatic fire also goes through witnesses.
       career.heat = 0;
       me.activeSlot = me.slots.indexOf(rifle.id);
       h.wait(1.1);
       h.hold({ fire: true }, 0.5);
-      expect(heat() === 2, `half a second of automatic fire is one report (heat ${career.heat})`);
+      expect(heat() === 0, 'a burst alone gives no personal Heat');
     },
   },
   {

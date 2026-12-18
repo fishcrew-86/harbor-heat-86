@@ -33,9 +33,19 @@ export function canSee(observer: Witness, target: Vec3, hour: number, world: Ray
   return castRay(world, { x: pos.x, y: eye, z: pos.z }, dir, distance).kind === 'none';
 }
 
-/** Host-only witness memory. No reports, Heat, or HUD changes at this stage. */
+export interface SearchZone {
+  pos: Vec3;
+  level: number;
+  radius: number;
+  quiet: number;
+}
+
+/** Reports identify the scene of a find, never the player. */
 export class Perception {
+  readonly zones: SearchZone[] = [];
+  private readonly reported = new WeakSet<Vec3>();
   private readonly levels = new WeakMap<Witness, number>();
+  private readonly reportedMask = new WeakSet<Witness>();
   private readonly events: Stimulus[] = [];
 
   suspicion(witness: Witness): number {
@@ -52,22 +62,60 @@ export class Perception {
   }
 
   step(dt: number, agents: readonly AgentState[], people: readonly Pedestrian[], hour: number, world: RayWorld) {
+    for (let i = this.zones.length-1; i >= 0; i--) {
+      const zone = this.zones[i];
+      zone.quiet += dt;
+      while (zone.quiet >= 30-1e-9 && zone.level > 0) {
+        zone.quiet -= 30;
+        zone.level--;
+        zone.radius -= 15;
+      }
+      if (!zone.level) this.zones.splice(i, 1);
+    }
     for (const a of agents) {
       if (a.isPolice) this.observe(a, a.alive, dt, hour, world);
     }
     for (const p of people) {
       const awake = p.health > 0 && !p.ragdoll && p.state !== 'down' && p.state !== 'gettingUp' && p.state !== 'dead';
+      if (!awake) p.call = undefined;
+      if (p.call) {
+        if (p.call.run > 0) p.call.run = p.call.run <= dt + 1e-9 ? 0 : p.call.run-dt;
+        else if ((p.call.remaining -= dt) <= 1e-9) {
+          this.report(p.call.source);
+          p.call = undefined;
+        }
+      }
       this.observe(p, awake, dt, hour, world);
     }
     this.events.length = 0;
   }
 
+  private report(source: Vec3) {
+    // All witnesses of a single event share the same snapshot of its position.
+    if (this.reported.has(source)) return;
+    this.reported.add(source);
+    const zone = this.zones.find(z => Math.hypot(z.pos.x-source.x, z.pos.z-source.z) <= z.radius);
+    if (!zone) {
+      this.zones.push({ pos: source, level: 1, radius: 60, quiet: 0 });
+    } else {
+      zone.quiet = 0;
+      if (zone.level < 5) {
+        zone.level++;
+        zone.radius += 15;
+      }
+    }
+  }
+
   private observe(w: Witness, awake: boolean, dt: number, hour: number, world: RayWorld) {
     if (!awake) {
+      this.reportedMask.delete(w);
       this.levels.delete(w);
       return;
     }
     let rate = 0;
+    let instant = false;
+    let mask = false;
+    let source: Vec3 | undefined;
     for (const { kind, pos } of this.events) {
       if (kind === 'shot' || kind === 'glass' || kind === 'suppressed') {
         if (!canHear(w.pos, kind, pos)) continue;
@@ -75,17 +123,31 @@ export class Perception {
         if (!canSee(w, pos, hour, world)) continue;
         if (FILL_SECONDS[kind] > 0) {
           // Multiple visible targets must not multiply one witness's fill rate.
-          rate = Math.max(rate, 1/FILL_SECONDS[kind]);
+          if (1/FILL_SECONDS[kind] > rate) {
+            rate = 1/FILL_SECONDS[kind];
+            mask = kind === 'mask';
+            source = pos;
+          }
           continue;
         }
       }
-      this.levels.set(w, 1);
-      return;
+      source = pos;
+      instant = true;
+      break;
     }
     const level = this.suspicion(w);
-    if (!level && !rate) return;
-    const next = level + dt*(rate || -1/DRAIN_SECONDS);
-    if (next <= 1e-9) this.levels.delete(w);
+    if (!level && !source) return;
+    const next = instant ? 1 : level + dt*(rate || -1/DRAIN_SECONDS);
+    // A brief occlusion is still the same sighting. Rearm only after a full drain.
+    if (source && (instant || (level < 1 && !(mask && this.reportedMask.has(w)))) && next >= 1-1e-9) {
+      if (!instant && mask) this.reportedMask.add(w);
+      if ('isPolice' in w) this.report(source);
+      else if (!w.call) w.call = { source, run: 1.5, remaining: 10 };
+    }
+    if (next <= 1e-9) {
+      this.levels.delete(w);
+      this.reportedMask.delete(w);
+    }
     else this.levels.set(w, next >= 1-1e-9 ? 1 : next);
   }
 }

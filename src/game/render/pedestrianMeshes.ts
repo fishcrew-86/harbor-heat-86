@@ -193,7 +193,7 @@ export class PedestrianMeshes {
       });
       pose.settle = Math.max(0, pose.settle - dt / BLEND_SEC);
       const range = pos.distanceTo(eye);
-      this.draw(p.id, pose, range);
+      this.draw(p.id, pose, range, p.call?.run === 0);
       if (range < 70 && p.fade > 0.5) {
         // a lying body darkens more ground
         const spread = 1 + 0.9 * pose.limp;
@@ -311,11 +311,12 @@ export class PedestrianMeshes {
       set(left ? J.kneeL : J.kneeR, x, (hip + ankleY) / 2 + ankleZ * bend, ankleZ / 2 + rise * bend);
       set(left ? J.footL : J.footR, x, ankleY, ankleZ);
       const arm = side * (width / 2 + 0.065);
-      const a = -ankleZ * 1.24 - 0.085, fore = a + 0.29;
+      const phone = left && p.call?.run === 0;
+      const a = phone ? 1.24 : -ankleZ * 1.24 - 0.085, fore = phone ? 3.94 : a + 0.29;
       const elbowY = hip + 0.49 - 0.298 * Math.cos(a), elbowZ = 0.298 * Math.sin(a);
       set(left ? J.shoulderL : J.shoulderR, arm + sway * 0.85, hip + 0.49, 0);
       set(left ? J.elbowL : J.elbowR, arm + sway * 0.5, elbowY, elbowZ);
-      set(left ? J.handL : J.handR, arm + sway * 0.3, elbowY - 0.311 * Math.cos(fore), elbowZ + 0.311 * Math.sin(fore));
+      set(left ? J.handL : J.handR, phone ? 0.21 : arm + sway * 0.3, elbowY - 0.311 * Math.cos(fore), elbowZ + 0.311 * Math.sin(fore));
     }
     if (Math.abs(lean.x) + Math.abs(lean.y) < 0.001) return;
     const hips = this.goal[J.hipL].y, tipped = lean.length() / LEAN;
@@ -375,7 +376,7 @@ export class PedestrianMeshes {
     return bone;
   }
 
-  private draw(id: number, { drawn: p, limp }: Pose, range: number) {
+  private draw(id: number, { drawn: p, limp }: Pose, range: number, calling: boolean) {
     const [jacket, trim, pants, hair] = outfits[id % outfits.length];
     const face = skin[id % skin.length], cap = id % 4 === 0;
     const shirt = id % 3 === 1 ? 0xefe2ca : jacket;
@@ -403,6 +404,10 @@ export class PedestrianMeshes {
     }
     // head, measured from the neck
     this.turnTo(p[J.neck], this.headWay(p));
+    if (calling) {
+      this.box(frame, 0x171a2a, 0.17, 0.16, 0.06, 0.09, 0.29, 0.11);
+      this.box(frame, 0x252b36, 0.17, 0.35, 0.06, 0.025, 0.14, 0.025);
+    }
     this.box(frame, face, 0, 0.16, 0.01, 0.24, 0.275, 0.234);
     this.box(frame, cap ? trim : hair, 0, 0.294, 0, 0.269, 0.11, 0.27);
     if (range < 65) {
