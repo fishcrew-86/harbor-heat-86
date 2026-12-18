@@ -437,10 +437,14 @@ export class GameSimulation {
    * Heat from a crime you commit (#46). Masked, the police can't put a face to it: half the heat (rounded
    * down) and no Exposure. Unmasked, the full heat, and the same amount of Exposure.
    */
-  public addCrimeHeat(amount: number, reason: string): void {
+  public addCrimeHeat(amount: number, reason: string, response: 'alarm' | 'witness' = 'alarm'): void {
     if (this.roomSync.isHost) {
       const pos = this.getLocalAgent().pos;
       this.perception.notice('crime', { ...pos, y: pos.y + 1.2 });
+    }
+    if (response === 'witness') {
+      if (!this.getLocalAgent().masked) raiseExposure(this.career, amount);
+      return;
     }
     if (this.getLocalAgent().masked) {
       const heat = Math.floor(amount / 2);
@@ -1911,7 +1915,8 @@ export class GameSimulation {
             this.career.activeRaid,
             !!patrol,
             fleet?.cars,
-            this.perception.zones
+            this.perception.zones,
+            this.perception.tracked?.pos
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
@@ -1964,7 +1969,7 @@ export class GameSimulation {
       if (attacker && victim && hit.impactSpeed > 7.5) {
         if (attacker.isLocal && victim.isBot) {
           if (victim.isPolice) {
-            this.addCrimeHeat(1, 'Rammed a police cruiser!');
+            this.addCrimeHeat(1, 'Rammed a police cruiser!', 'witness');
           } else if (!victim.isFleetDriver) {
             victim.botHostileToLocal = true;
           }
@@ -2088,16 +2093,25 @@ export class GameSimulation {
 
     if (this.roomSync.isHost) {
       if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
-      this.perception.step(dt, this.agents, this.population?.people ?? [], gameHours(this.career), {
-        colliders: this.perception.needsSight ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
+      const hour = gameHours(this.career);
+      const world = {
+        colliders: this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
+          ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
         ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
-      });
+      };
+      this.perception.step(dt, this.agents, this.population?.people ?? [], hour, world);
+      const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts);
+      if (heat > this.career.heat) this.addHeat(heat - this.career.heat, 'Suspect identified!');
+      else if (heat < this.career.heat) {
+        this.career.heat = heat;
+        updateBridgeRoadblocks(this.career, this.city);
+      }
     }
 
     // 7. Chop shop cooldown
     if (this.chopShopCooldownSec > 0) this.chopShopCooldownSec = Math.max(0, this.chopShopCooldownSec - dt);
 
-    // 8. Check Police Criminal Mask spotting & Busted box-in stakes inside City Limits
+    // 8. Check police box-in inside City Limits
     this.stepPoliceDetectionAndBust(local, inOutskirts, dt);
 
     // 9. Tick Sandbox Economy (Day Clock, Money Printers, AI Fleet, Raids, Heat Cooling)
@@ -2772,10 +2786,6 @@ export class GameSimulation {
 
     for (const cop of policeUnits) {
       const d = distXZ(local.pos, cop.pos);
-      // Masked player inside City Limits gets spotted and flagged Criminal!
-      if (local.masked && this.career.heat === 0 && d < 26) {
-        this.addHeat(1, 'Police spotted masked suspect inside City Limits!');
-      }
       if (d < 7.2) closeCop = true;
     }
 
