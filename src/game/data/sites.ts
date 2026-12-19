@@ -93,6 +93,10 @@ export const SITES: Site[] = [
       pickup: { x: 136, baseY: 0, z: 144, yaw: 0 },
       truck_parking: { x: 136, baseY: 0, z: 136, yaw: Math.PI },
       fleet_start: { x: 120, baseY: 0, z: 124, yaw: 0 },
+      fleet_2: { x: 124, baseY: 0, z: 124, yaw: 0 },
+      fleet_3: { x: 116, baseY: 0, z: 124, yaw: 0 },
+      fleet_4: { x: 124, baseY: 0, z: 131, yaw: 0 },
+      fleet_5: { x: 116, baseY: 0, z: 131, yaw: 0 },
     },
   },
   {
@@ -186,6 +190,7 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       cab_stand: { x: 24, baseY: 0, z: 62, yaw: 0 },
+      freight_stop: { x: 24, baseY: 0, z: 48, yaw: 0 },
     },
   },
   {

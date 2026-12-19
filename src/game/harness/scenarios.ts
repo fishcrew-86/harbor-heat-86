@@ -2270,8 +2270,7 @@ const scenarios: Scenario[] = [
       expect(owned.length === 1 && owned[0] === 'sedan', `should start with only the sedan, got ${owned}`);
       const id = h.cheatGiveVehicle('van');
       expect(h.sim.vehicles.some((v) => v.id === id && v.archetype === 'van'), 'cheatGiveVehicle did not add a van');
-      h.sim.hideoutToggleSmuggling();
-      expect(!h.sim.career.aiFleetSmuggling, 'smuggling must stay disabled');
+      expect(!h.sim.career.fleetContracts.length, 'fleet starts empty');
       expect(/^\d\d:\d\d$/.test(h.observe().wallet.clock), 'observe should expose the in-game clock');
     },
   },
@@ -2408,6 +2407,55 @@ const scenarios: Scenario[] = [
       const mint = drive(v.maxHealth, 0);
       const used = drive(65, 0);
       expect(mint > 0 && used > 0 && drive(65, 30) < 0, 'only damage during the ride should cost the tip');
+    },
+  },
+  {
+    name: 'fleet (#22): complete the original load, switch routes at the yard and save parked orders',
+    run: () => withSaves(() => {
+      const h = new AgentHarness({ roomId: 'fleet-save' });
+      const s = h.sim, c = s.career;
+      s.fleetRoll = () => 1;
+      const cash = c.cleanCash, bank = c.bankCash;
+      h.menu('hire_ai_fleet');
+      const run = s.fleetRuns[0];
+      expect(c.cleanCash === cash - 3500 && !!run, 'first hire must fit the starting wallet');
+      h.wait(4);
+      h.menu('fleet:1:pier');
+      expect(run.route === 'east' && c.bankCash === bank, 'no payout or repricing en route');
+      for (let t = 0; t < 60 && !run.contract.deliveries; t++) h.wait(1);
+      expect(c.bankCash === bank + 700, 'East Freight net after upkeep');
+      for (let t = 0; t < 60 && run.contract.deliveries < 2; t++) h.wait(1);
+      expect(c.bankCash === bank + 2000, 'pier net after upkeep');
+      h.menu('fleet:1:park');
+      h.wait(45);
+      expect(run.status === 'Parked' && run.contract.deliveries === 2, 'park at yard without passive pay');
+      const saved = new AgentHarness({ roomId: 'fleet-save' });
+      const contract = saved.sim.fleetRuns[0].contract;
+      expect(contract.assignment === 'park' && contract.earnings === 2000, 'restore orders and net income');
+      saved.dispose();
+      h.dispose();
+    }),
+  },
+  {
+    name: 'fleet (#22): theft returns empty, repairs deduct once and police delay hot vans',
+    run: (h) => {
+      const s = h.sim, c = s.career;
+      s.hideoutHireAiFleet();
+      const run = s.fleetRuns[0], bank = c.bankCash;
+      s.fleetRoll = () => 0;
+      h.wait(7);
+      expect(String(run.status) === 'Return to yard' && c.bankCash === bank, 'stolen load paid out');
+      s.fleetRoll = () => .05;
+      for (let t = 0; t < 30 && run.stop !== 'Repair'; t++) h.wait(1);
+      expect(run.contract.expenses === 250, 'breakdown fee');
+      s.fleetRoll = () => .12;
+      for (let t = 0; t < 45 && !run.contract.deliveries; t++) h.wait(1);
+      expect(c.bankCash === bank + 450 && !run.contract.expenses, 'deduct one repair from net');
+      for (let t = 0; t < 40 && run.status !== 'Inspection'; t++) {
+        c.heat = 3;
+        h.wait(1);
+      }
+      expect(run.status === 'Inspection' && run.seconds > 6, 'heat should delay dispatch');
     },
   },
   {
@@ -4043,7 +4091,8 @@ const scenarios: Scenario[] = [
       sim.population = createPopulation(data, crossings);
       sim.traffic = new TrafficFleet(data.lanes, crossings, 15);
       h.wait(5);
-      sim['spawnAiFleetVan']();
+      sim.fleetRoll = () => 1;
+      sim.hideoutHireAiFleet();
       const van = sim.vehicles.find(v => v.driverId === sim.agents.find(a => a.isFleetDriver)!.id)!;
       let stopped = 0, longest = 0;
       for (let i = 0; i < 60; i++) {

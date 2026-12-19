@@ -1,3 +1,5 @@
+import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
+import type { FleetContract } from '../data/types';
 import { type TaxiAction } from '../sim/taxi';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
@@ -36,7 +38,7 @@ export interface HudCallbacks {
   onBuyFront: (frontId: string) => void;
   onUpgradeEstate: () => void;
   onHireAiFleet: () => void;
-  onToggleSmuggling: () => void;
+  onAssignFleet: (slot: number, route: FleetContract['assignment']) => void;
   onRepairRespray: () => void;
   onEquipRamBumper: () => void;
   onPayDebt: () => void;
@@ -513,6 +515,17 @@ export class GameHUD {
       </div>
       ${c.hiddenItems.length > 0 ? `<div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-hidden">Take out the ${ITEM_TEMPLATES[c.hiddenItems[c.hiddenItems.length - 1].kind]?.shortLabel ?? 'item'}</button></div>` : ''}
 
+      <div class="sr-hq-sec">FREIGHT DISPATCH · CLEAN CASH TO BANK</div>
+      <div style="font-size:12px;line-height:1.6;color:#dad4ea">
+        ${Object.values(FLEET_ROUTES).map(r => `${r.name} · $${r.gross} less $${r.upkeep} upkeep · ${r.theft * 100}% theft`).join('<br>')}<br>
+        6% breakdown · $250 repair. Heat raises inspection delays. Orders change at the yard.
+      </div>
+      <div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-fleet">Hire Fleet Van ($${hirePrice(c.aiFleetCount).toLocaleString()}C)</button></div>
+      ${snap.fleetRuns.map(r => `<div class="sr-action-row">
+        <b>#${r.slot} · ${r.status} · ${r.contract.deliveries} loads · $${r.contract.earnings.toLocaleString()} net${r.contract.expenses ? ` · $${r.contract.expenses} due` : ''}</b>
+        ${(['east','pier','park'] as const).map(route => `<button class="sr-btn sr-btn-sm ${r.contract.assignment === route ? 'sr-btn-active' : ''}" data-fleet="${r.slot}" data-route="${route}">${route === 'park' ? 'Park' : FLEET_ROUTES[route].name}</button>`).join('')}
+      </div>`).join('')}
+
       <div class="sr-hq-sec">UTILITY BELT &amp; BLACK-MARKET GEAR (DIRTY CASH)</div>
       <div class="sr-action-row">${toolsHtml}</div>
 
@@ -535,7 +548,6 @@ export class GameHUD {
       <div class="sr-hq-sec">MOTOR TOWN FREIGHT EMPIRE, FLEET &amp; REAL ESTATE</div>
       <div class="sr-action-row">
         <button class="sr-btn sr-btn-sm" id="sr-hq-job">Accept Freight Job</button>
-        <button class="sr-btn sr-btn-sm" id="sr-hq-fleet">Hire AI Fleet Van ($6,500C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-respray">Repair &amp; Respray (up to $800C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-bumper">Van Ram Bumper ($2,500C)</button>
         ${nextEstate ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-estate">Upgrade -> ${nextEstate.name} ($${nextEstate.costClean.toLocaleString()}C)</button>` : ''}
@@ -579,6 +591,9 @@ export class GameHUD {
       el.addEventListener('click', () => { this.callbacks.onBuyPrinter(el.getAttribute('data-printer') as PrinterKind); });
     });
     this.hideoutModal.querySelector('#sr-hq-job')?.addEventListener('click', () => { this.callbacks.onAcceptFreight(); this.toggleHideout(false); });
+    this.hideoutModal.querySelectorAll<HTMLElement>('[data-fleet]').forEach(el => {
+      el.onclick = () => this.callbacks.onAssignFleet(Number(el.dataset.fleet), el.dataset.route as FleetContract['assignment']);
+    });
     this.hideoutModal.querySelector('#sr-hq-fleet')?.addEventListener('click', this.callbacks.onHireAiFleet);
     this.hideoutModal.querySelector('#sr-hq-respray')?.addEventListener('click', this.callbacks.onRepairRespray);
     this.hideoutModal.querySelector('#sr-hq-bumper')?.addEventListener('click', this.callbacks.onEquipRamBumper);
@@ -870,7 +885,7 @@ export class GameHUD {
       const c = snap.career;
       const beltSig = JSON.stringify([snap.localAgent.utilityBelt, snap.localAgent.slots, c.storedGear, snap.locker.inside, snap.locker.near, c.hiddenItems.length]);
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
-      const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
+      const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${snap.fleetRuns.map(r => [r.status, r.contract.assignment, r.contract.earnings, r.contract.expenses]).join()}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
       if (sig !== this.lastModalSig) {
         this.lastModalSig = sig;
         this.renderHideoutModal(snap);

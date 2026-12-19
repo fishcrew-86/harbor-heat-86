@@ -1,3 +1,6 @@
+import { FleetRun } from './fleet';
+import { fleetBay, newContract } from '../data/fleetConfig';
+import type { FleetContract } from '../data/types';
 import { taxiAction, stepTaxi, type TaxiAction, type TaxiShift } from './taxi';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
@@ -146,6 +149,7 @@ export interface PoliceStop {
 
 export type LockerAction = 'buy' | 'pack' | 'store' | 'take' | 'protect';
 export interface SimSnapshot {
+  fleetRuns: readonly FleetRun[];
   locker: ReturnType<GameSimulation['lockerStatus']>;
   pedestrians: readonly Pedestrian[];
   civilianEvents: readonly CivilianEvent[];
@@ -881,9 +885,15 @@ export class GameSimulation {
     if (res.ok) this.spawnAiFleetVan();
   }
 
-  public hideoutToggleSmuggling(): void {
-    // Smuggling routes are parked until a later feature pass adds their depth.
-    this.sandbox.pushEvent('Smuggling routes are not available yet.', 'info');
+  public readonly fleetRuns: FleetRun[] = [];
+  public fleetRoll: () => number = Math.random;
+
+  public assignFleet(slot: number, assignment: FleetContract['assignment']): void {
+    const run = this.fleetRuns[slot - 1];
+    if (!run || !['east', 'pier', 'park'].includes(assignment)) return;
+    run.contract.assignment = assignment;
+    saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(`Van ${slot} · new orders apply at the yard.`, 'info');
   }
 
   /** Test/dev helper: add a player-owned vehicle of any archetype next to a position. */
@@ -1644,13 +1654,13 @@ export class GameSimulation {
     if (wp) this.sandbox.pushEvent(`MAP PINNED: ${wp.label}`, 'info');
   }
 
-  private spawnAiFleetVan(slot = this.career.aiFleetCount): void {
+  private spawnAiFleetVan(slot = Math.max(1, this.career.aiFleetCount)): void {
     const id = `fleet_van_${this.vehicles.length + 1}`;
     const spec = VEHICLE_ARCHETYPES.van;
     const car: VehicleState = {
       id,
       archetype: 'van',
-      label: `Bayline AI Fleet Van #${this.career.aiFleetCount}`,
+      label: `Bayline AI Fleet Van #${slot}`,
       ownerId: LOCAL_AGENT_ID,
       isPersonalOwned: true,
       isStolen: false,
@@ -1660,7 +1670,7 @@ export class GameSimulation {
       trunkSlots: [],
       color: 0xe2e8f0,
       accentColor: 0x22c55e,
-      pos: resolveCityPlacementVec3(this.city, 'fleet_outskirts'),
+      pos: resolveCityPlacementVec3(this.city, fleetBay(slot)),
       vel: { x: 0, y: 0, z: 0 },
       yaw: Math.PI,
       pitch: 0,
@@ -1682,16 +1692,16 @@ export class GameSimulation {
       sirenActive: false,
       airTime: 0,
       lastLaunchPos: null,
-      lastSafePos: resolveCityPlacementVec3(this.city, 'fleet_outskirts'),
+      lastSafePos: resolveCityPlacementVec3(this.city, fleetBay(slot)),
       lastSafeYaw: Math.PI,
       impactFlash: 0,
     };
     // Runtime IDs depend on other spawns. Hire order survives reloads.
     this.trackVehicle(car, 'hire_' + slot);
     this.vehicles.push(car);
-    this.agents.push({
+    const driver: AgentState = {
       id: `${id}_drv`,
-      name: `AI Freight Driver #${this.career.aiFleetCount}`,
+      name: `AI Freight Driver #${slot}`,
       isLocal: false,
       isBot: true,
       isPolice: false,
@@ -1714,12 +1724,16 @@ export class GameSimulation {
       shootCooldown: 0,
       botState: 'freight_route',
       walkPhase: 0,
-    });
+    };
+    this.agents.push(driver);
+    const contract = this.career.fleetContracts[slot - 1] ?? newContract();
+    this.fleetRuns.push(new FleetRun(slot, car, driver, contract, this.city));
   }
 
   private spawnWorldEntities(): void {
     this.vehicles = [];
     this.savedFleet.clear();
+    this.fleetRuns.length = 0;
     this.agents = [];
     this.items = [];
 
@@ -2091,6 +2105,9 @@ export class GameSimulation {
 
     // 2. Step all vehicles
     const canFreeRecover = this.career.heat === 0;
+    for (const run of this.fleetRuns) {
+      run.driver.freightGoal = run.step(this.career, dt, this.fleetRoll, this.sandbox.pushEvent);
+    }
     const fleet = this.traffic ?? this.patrolFleet;
     const solo = this.population && this.roomSync.isHost && !this.roomSync.peers.size;
     const walkers = fleet && this.population ? this.population.people.map(p => p.pos) : [];
@@ -3622,6 +3639,7 @@ export class GameSimulation {
       taxi: this.taxi,
       nextContract: dispatchJobs[this.freightJobIdx % dispatchJobs.length],
       policeStop: this.policeStop,
+      fleetRuns: this.fleetRuns,
       locker: this.lockerStatus(),
       activeHeist: this.activeHeist,
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
