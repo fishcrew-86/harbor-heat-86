@@ -686,6 +686,7 @@ export class AgentHarness {
         zone: isInOutskirts(this.sim.city, me.pos.z) ? 'outskirts' : 'city',
         inside: me.insideBuildingId,
         health: me.health,
+        fish: { ...this.sim.career.fish },
         masked: me.masked,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
         tools: (Object.keys(me.utilityBelt) as UtilityToolId[]).filter((t) => me.utilityBelt[t]),

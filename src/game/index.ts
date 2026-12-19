@@ -1,3 +1,4 @@
+import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
@@ -141,6 +142,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
+  const fishingRig = createFishingRig(scene, sim.city.waterY);
   let traffic: TrafficMeshes | undefined;
   let fleet: TrafficFleet | undefined;
   // The base URL also supports local co-op through BroadcastChannel. Detach
@@ -540,6 +542,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const held = a.slots[a.activeSlot];
       if (a.isLocal) cameraRig.carryingBulk = held !== null && bulkIds.has(held);
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, held !== null && bulkIds.has(held), gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      if (a.isLocal) fishingRig.sync(rig, sim.fishing.cast);
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
       // an open boat has no cabin: its driver stands at the helm (#233)
@@ -852,6 +855,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     captureHint.remove();
     window.removeEventListener('resize', onResize);
     sim.dispose();
+    fishingRig.dispose();
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();

@@ -29,7 +29,7 @@ export type ItemKind =
   | 'power_cooler'
   | 'smuggle_crate';
 
-export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill';
+export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
 export type DoorSide = 'north' | 'south' | 'east' | 'west';
 
@@ -612,6 +612,7 @@ export interface CareerEconomyState {
   loosePrinters: { kind: ItemKind; value: number; printer: PrinterState }[];
   /** Your guns in hands, in a trunk or on the ground, so they come back after a reload; null until the first save (#354) */
   guns: SavedGun[] | null;
+  fish: { mullet: number; bass: number; butterfly: number };
   storedGear: StoredGear[];
   utilityBelt: Record<UtilityToolId, boolean>;
   vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
