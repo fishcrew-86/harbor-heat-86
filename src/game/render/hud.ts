@@ -1,18 +1,16 @@
+import { offers, type Offer } from '../sim/storefront';
 import { type TaxiAction } from '../sim/taxi';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
-import { PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
-import { GUN_ITEM_KINDS, gunAmmoText, GUNS, isGun } from '../data/gunConfig';
-import { ITEM_TEMPLATES } from '../data/itemConfig';
+import { gunAmmoText, GUNS, isGun } from '../data/gunConfig';
 import type {
   CityConfig,
   DebugAngleId,
   DebugTargetId,
-  GunItemKind,
   ItemEntity,
   UtilityToolId,
-  PrinterKind,
   PrinterStatus,
 } from '../data/types';
 import { STALL_SPEED } from '../sim/planePhysics';
@@ -28,11 +26,10 @@ export interface HudCallbacks {
   onTaxi: (action: TaxiAction) => void;
   onAcceptFreight: () => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
+  onOrder: (product: string) => void;
+  onPackLaptop: () => void;
+  onRouteOrder: () => void;
   onLocker: (action: LockerAction, key?: string) => void;
-  onBuyTool: (tool: UtilityToolId) => void;
-  onBuyGun: (kind: GunItemKind) => void;
-  onBuySuppressor: (kind: GunItemKind) => void;
-  onBuyPrinter: (kind: PrinterKind) => void;
   onBuyFront: (frontId: string) => void;
   onUpgradeEstate: () => void;
   onHireAiFleet: () => void;
@@ -440,6 +437,32 @@ export class GameHUD {
 
 
 
+  private storeTab: Offer['tab'] = 'Tools';
+
+  private storefront(snap: SimSnapshot): string {
+    const { laptop, career: c, localAgent: me } = snap;
+    const order = c.order;
+    const eta = order?.remaining ? `Inbound · ${Math.ceil(order.remaining)}s` : 'Ready for pickup';
+    const status = order ? `<div class="sr-action-row"><button class="sr-btn sr-btn-sm" data-route-order>
+      ${esc(order.label)} · ${order.carrier ? 'Return home' : eta + ' · Chrome Alley'} · PIN GPS</button></div>` : '';
+    if (!laptop.near) return status + `<div class="sr-hq-sec">${laptop.placed ? 'Use [U] beside your laptop to order gear' : 'Place your laptop desk from inventory to order gear'}</div>`;
+    const held = snap.items.filter(i => !i.consumed && me.slots.includes(i.id));
+    const tabs = ['Tools', 'Weapons', 'Hideout'].map(t =>
+      `<button class="sr-btn sr-btn-sm ${t === this.storeTab ? 'sr-btn-active' : ''}" data-shop-tab="${t}">${t}</button>`);
+    const rows = offers(c, held, !!snap.locker.placed).filter(o => o.tab === this.storeTab).map(o =>
+      `<button class="sr-btn sr-btn-sm" style="display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left" data-sku="${o.product}" ${order || o.blocked ? 'disabled' : ''}>
+        <span>${esc(o.label)} · ${o.bulky ? 'VAN' : 'HAND'} · ${o.illicit ? 'ILLICIT' : 'LEGAL'}</span>
+        <b>${o.blocked ?? `$${o.price.toLocaleString()} ${o.dirty ? 'DIRTY' : 'CLEAN'}`}</b></button>`);
+    return `<section style="border:1px solid #40897c;background:#0b2126;padding:12px;color:#88ffcf">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <strong>DARKWEB STOREFRONT</strong><button class="sr-btn sr-btn-sm" data-pack-desk>Pack desk</button>
+      </div>
+      <p style="font-size:12px">Chrome Alley · 15s delivery · One order at a time. Police can seize illicit parcels.</p>
+      ${status}<div class="sr-action-row">${tabs.join('')}</div>
+      <div style="display:grid;gap:4px;margin-top:8px">${rows.join('')}</div>
+    </section>`;
+  }
+
   private lockerPanel({ career: c, locker, localAgent: me, items }: SimSnapshot): string {
     if (!locker.inside) return '';
     const button = (action: LockerAction, label: string, key = '') =>
@@ -448,7 +471,7 @@ export class GameHUD {
     const header = '<div class="sr-hq-sec">TOOL LOCKER · BELT ' + equippedTools(me.utilityBelt).length + '/3</div>';
     if (!locker.placed) return header + (packed
       ? `<button class="sr-btn sr-btn-sm" data-place-inv="${esc(packed.id)}">Place Tool Locker</button>`
-      : button('buy', `Buy Tool Locker · $${ITEM_TEMPLATES.tool_locker.value} clean`))
+      : 'Order at the laptop.')
       + (c.storedGear.length ? ' · Place to recover stored gear' : '');
     if (!locker.near) return header + 'Move within 3 m to change gear.';
     const rows = c.storedGear.map((g, i) => {
@@ -464,28 +487,8 @@ export class GameHUD {
 
   private renderHideoutModal(snap: SimSnapshot): void {
     const c = snap.career;
-    const belt = snap.localAgent.utilityBelt;
     const estate = REAL_ESTATE_TIERS[c.realEstateTier];
     const nextEstate = c.realEstateTier < 3 ? REAL_ESTATE_TIERS[(c.realEstateTier + 1) as 2 | 3] : null;
-
-    const toolsHtml = (Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[])
-      .map((tid) => {
-        const t = UTILITY_TOOL_SHOP[tid];
-        const saved = c.storedGear.find(g => 'tool' in g && g.tool === tid);
-        if (saved) return `<button class="sr-btn sr-btn-sm" disabled>${t.label} · ${saved.hidden ? 'Safe' : 'Stored'}</button>`;
-        return `<button class="sr-btn sr-btn-sm ${belt[tid] ? 'sr-btn-active' : ''}" data-tool="${tid}">${t.label} ${belt[tid] ? '✓' : `($${t.costDirty}D)`}</button>`;
-      })
-      .join('');
-
-    const carried = snap.items.filter((i) => snap.localAgent.slots.includes(i.id));
-    const gunsHtml = GUN_ITEM_KINDS.map((kind) => {
-      const spec = GUNS[kind];
-      const gun = carried.find((i) => i.kind === kind);
-      const buy = gun ? `${spec.shortLabel} ammo ${gunAmmoText(gun)} ($${spec.ammoCost.toLocaleString()})` : `${spec.label} ($${spec.cost.toLocaleString()}D)`;
-      const quiet = gun && spec.suppressorCost && !gun.suppressor
-        ? `<button class="sr-btn sr-btn-sm" data-suppressor="${kind}">+ ${spec.shortLabel} suppressor ($${spec.suppressorCost.toLocaleString()}D)</button>` : '';
-      return `<button class="sr-btn sr-btn-sm ${gun ? 'sr-btn-active' : ''}" data-gun="${kind}">${buy}</button>${quiet}`;
-    }).join('');
 
     const frontsHtml = this.city.frontBusinesses
       .map((fb) => {
@@ -504,6 +507,7 @@ export class GameHUD {
         <span>AI FLEET: <b>${c.aiFleetCount}/${estate.maxAiFleet}</b></span>
       </div>
 
+      ${this.storefront(snap)}
       ${this.lockerPanel(snap)}
       <div class="sr-hq-sec">HIDDEN STORAGE · A POLICE RAID WON'T FIND WHAT'S HIDDEN</div>
       <div class="sr-hq-stats">
@@ -512,21 +516,6 @@ export class GameHUD {
         <span>ITEMS: <b>${hiddenCount(c)}/${snap.locker.capacity}</b>${c.hiddenItems.length > 0 ? ` · ${c.hiddenItems.map((h) => ITEM_TEMPLATES[h.kind]?.shortLabel ?? h.kind).join(', ')}` : hiddenCount(c) ? ' · Gear in safe' : ' · [E] with a crate or duffel in hand to hide it'}</span>
       </div>
       ${c.hiddenItems.length > 0 ? `<div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-hidden">Take out the ${ITEM_TEMPLATES[c.hiddenItems[c.hiddenItems.length - 1].kind]?.shortLabel ?? 'item'}</button></div>` : ''}
-
-      <div class="sr-hq-sec">UTILITY BELT &amp; BLACK-MARKET GEAR (DIRTY CASH)</div>
-      <div class="sr-action-row">${toolsHtml}</div>
-
-      <div class="sr-hq-sec">GUNS (DIRTY CASH) · [R] RELOAD · [Q] SUPPRESSOR ON / OFF</div>
-      <div class="sr-action-row">${gunsHtml}</div>
-
-      <div class="sr-hq-sec">MONEY PRINTERS · BUY HERE AT YOUR HIDEOUT, THEN [B] TO PLACE</div>
-      <div class="sr-action-row">${(Object.keys(PRINTER_CATALOG) as PrinterKind[])
-        .map((kind) => {
-          const p = PRINTER_CATALOG[kind];
-          return `<button class="sr-btn sr-btn-sm" data-printer="${kind}">+ ${p.label} ($${p.costDirty.toLocaleString()}D · ${p.power} PWR · up to $${p.dailyMax.toLocaleString()} a day)</button>`;
-        })
-        .join('')}
-      </div>
 
       <div class="sr-hq-sec">CHROME ALLEY FRONTS · LAUNDER IN PERSON AT THE COUNTER ($10,000 A DAY EACH)</div>
       <div class="sr-action-row">${frontsHtml}
@@ -559,24 +548,23 @@ export class GameHUD {
       </div>
     `;
 
+    this.hideoutModal.querySelectorAll<HTMLElement>('[data-shop-tab]').forEach(el => {
+      el.onclick = () => {
+        this.storeTab = el.dataset.shopTab as Offer['tab'];
+        this.renderHideoutModal(snap);
+      };
+    });
+    this.hideoutModal.querySelectorAll<HTMLElement>('[data-sku]').forEach(el => {
+      el.onclick = () => this.callbacks.onOrder(el.dataset.sku!);
+    });
+    this.hideoutModal.querySelector('[data-route-order]')?.addEventListener('click', this.callbacks.onRouteOrder);
+    this.hideoutModal.querySelector('[data-pack-desk]')?.addEventListener('click', this.callbacks.onPackLaptop);
     this.hideoutModal.querySelectorAll<HTMLButtonElement>('[data-locker]').forEach(el => {
       el.onclick = () => this.callbacks.onLocker(el.dataset.locker as LockerAction, el.dataset.key);
     });
     this.hideoutModal.querySelector('#sr-hq-close')?.addEventListener('click', () => this.toggleHideout(false));
-    this.hideoutModal.querySelectorAll('[data-tool]').forEach((el) => {
-      el.addEventListener('click', () => { this.callbacks.onBuyTool(el.getAttribute('data-tool') as UtilityToolId); });
-    });
     this.hideoutModal.querySelectorAll('[data-front]').forEach((el) => {
       el.addEventListener('click', () => { this.callbacks.onBuyFront(el.getAttribute('data-front')!); });
-    });
-    this.hideoutModal.querySelectorAll('[data-gun]').forEach((el) => {
-      el.addEventListener('click', () => { this.callbacks.onBuyGun(el.getAttribute('data-gun') as GunItemKind); });
-    });
-    this.hideoutModal.querySelectorAll('[data-suppressor]').forEach((el) => {
-      el.addEventListener('click', () => { this.callbacks.onBuySuppressor(el.getAttribute('data-suppressor') as GunItemKind); });
-    });
-    this.hideoutModal.querySelectorAll('[data-printer]').forEach((el) => {
-      el.addEventListener('click', () => { this.callbacks.onBuyPrinter(el.getAttribute('data-printer') as PrinterKind); });
     });
     this.hideoutModal.querySelector('#sr-hq-job')?.addEventListener('click', () => { this.callbacks.onAcceptFreight(); this.toggleHideout(false); });
     this.hideoutModal.querySelector('#sr-hq-fleet')?.addEventListener('click', this.callbacks.onHireAiFleet);
@@ -868,7 +856,7 @@ export class GameHUD {
     if (this.phoneOpen) this.phone.update(snap);
     if (this.hideoutOpen) {
       const c = snap.career;
-      const beltSig = JSON.stringify([snap.localAgent.utilityBelt, snap.localAgent.slots, c.storedGear, snap.locker.inside, snap.locker.near, c.hiddenItems.length]);
+      const beltSig = JSON.stringify([snap.laptop.near, c.order?.product, c.order?.carrier, Math.ceil(c.order?.remaining ?? 0), snap.localAgent.utilityBelt, snap.localAgent.slots, c.storedGear, snap.locker.inside, snap.locker.near, c.hiddenItems.length]);
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
       const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
       if (sig !== this.lastModalSig) {

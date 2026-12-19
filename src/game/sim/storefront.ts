@@ -1,0 +1,66 @@
+import { GUNS, GUN_ITEM_KINDS, spareRounds } from '../data/gunConfig';
+import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import type { CareerEconomyState, ItemEntity, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
+import { equippedTools, payClean } from '../modes/economy';
+import { DEAD_DROPS } from '../data/placements';
+
+// Only list Essentials registered by the active item catalog (#308, #309).
+const homeProducts = new Set<string>(['tool_locker', 'bed_mid', 'bed_top', 'shoebox', 'lockbox', 'strongbox']);
+export const furnishings = Object.values(ITEM_TEMPLATES).filter(item => homeProducts.has(item.kind));
+
+export const DELIVERY_SEC = 15;
+export const DROP_LABEL = 'DEAD-DROP · Chrome Alley';
+export type Offer = Pick<StoreOrder, 'label' | 'product' | 'bulky' | 'illicit' | 'refill'> & {
+  tab: 'Tools' | 'Weapons' | 'Hideout';
+  price: number;
+  dirty: boolean;
+  blocked?: string;
+};
+
+/** One quote path for the storefront and simulation. Recheck eligibility at checkout. */
+export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolean): Offer[] {
+  const rows: Offer[] = [];
+  for (const product of Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[]) {
+    const tool = UTILITY_TOOL_SHOP[product];
+    const dirty = c.dirtyCash >= tool.costDirty;
+    const owned = c.utilityBelt[product] || c.storedGear.some(g => 'tool' in g && g.tool === product);
+    rows.push({ tab: 'Tools', product, label: tool.label, dirty, price: dirty ? tool.costDirty : tool.costClean,
+      illicit: product !== 'mask' && product !== 'lockpick', bulky: false, refill: false,
+      blocked: owned ? 'Already owned' : !locker && equippedTools(c.utilityBelt).length >= 3 ? 'Place a Tool Locker first' : undefined });
+  }
+  for (const product of GUN_ITEM_KINDS) {
+    const spec = GUNS[product];
+    const gun = held.find(i => i.kind === product);
+    const full = gun && (gun.ammo ?? 0) >= spec.magazine && (gun.spareAmmo ?? 0) >= spareRounds(product);
+    rows.push({ tab: 'Weapons', product, label: gun ? `${spec.shortLabel} ammo` : spec.label,
+      price: gun ? spec.ammoCost : spec.cost, dirty: !gun || c.dirtyCash >= spec.ammoCost,
+      illicit: true, bulky: false, refill: !!gun, blocked: full ? 'Ammo already full' : undefined });
+    if (spec.suppressorCost && gun) {
+      rows.push({ tab: 'Weapons', product: `suppressor:${product}`, label: `${spec.shortLabel} suppressor`,
+        price: spec.suppressorCost, dirty: true, illicit: true, bulky: false, refill: false,
+        blocked: gun.suppressor ? 'Already fitted' : undefined });
+    }
+  }
+  for (const product of Object.keys(PRINTER_CATALOG) as PrinterKind[]) {
+    const spec = PRINTER_CATALOG[product];
+    rows.push({ tab: 'Hideout', product, label: spec.label, price: spec.costDirty,
+      dirty: true, illicit: true, bulky: true, refill: false });
+  }
+  for (const item of furnishings) {
+    const hasLocker = item.kind === 'tool_locker' && (locker || c.placeableInventory.some(i => i.kind === item.kind));
+    rows.push({ tab: 'Hideout', product: item.kind as StoreProduct, label: item.shortLabel ?? item.label,
+      price: item.value, dirty: false, illicit: false, bulky: !['shoebox', 'lockbox'].includes(item.kind),
+      refill: false, blocked: hasLocker ? 'Already owned' : undefined });
+  }
+  return rows;
+}
+
+export function checkout(c: CareerEconomyState, offer: Offer): string | null {
+  if (c.order) return 'Complete the current delivery first.';
+  if (offer.blocked) return offer.blocked;
+  const { price, dirty, label, product, refill, bulky, illicit } = offer;
+  if (dirty ? c.dirtyCash < price : !payClean(c, price)) return `Need $${price} ${dirty ? 'Dirty' : 'Clean'} Cash.`;
+  if (dirty) c.dirtyCash -= price;
+  c.order = { product, label, refill, bulky, illicit, remaining: DELIVERY_SEC, carrier: null, drop: DEAD_DROPS[0] };
+  return null;
+}

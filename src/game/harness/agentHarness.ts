@@ -59,6 +59,7 @@ export interface HoldInput {
 /** Hideout terminal / burner phone actions (the HUD buttons) */
 export type MenuAction =
   | 'accept_freight'
+  | 'buy_locker'
   | 'buy_sidearm'
   | `buy_gun:${GunItemKind}`
   | `buy_suppressor:${GunItemKind}`
@@ -257,6 +258,7 @@ export class AgentHarness {
     else {
       const map: Record<string, () => void> = {
         accept_freight: () => s.hideoutAcceptFreightJob(),
+        buy_locker: () => s.placeOrder('tool_locker'),
         buy_sidearm: () => s.hideoutBuyGun('sidearm'),
         pay_debt: () => s.payDebt(),
         take_stash: () => s.hideoutTakeStash(),
@@ -690,6 +692,8 @@ export class AgentHarness {
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
         tools: (Object.keys(me.utilityBelt) as UtilityToolId[]).filter((t) => me.utilityBelt[t]),
       },
+      laptop: this.sim.laptopStatus(),
+      order: c.order ? { ...c.order } : null,
       vehicle: v ? this.describeVehicle(v) : null,
       wallet: {
         clean: c.cleanCash, // Wallet: on you

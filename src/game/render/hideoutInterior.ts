@@ -34,12 +34,6 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
   const wood = std(0x5c4230, 0.72);
   const wallMat = std(0x464d56, 0.85);
   const keypadGlow = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-  const screenGlow = glowsAtNight(
-    new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, roughness: 0.25 }),
-    'emissiveIntensity',
-    0.7,
-    1.5
-  );
   const tubeGlow = glowsAtNight(
     new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0xdceeff, roughness: 0.35 }),
     'emissiveIntensity',
@@ -101,15 +95,7 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
   const backWallZ = hd - wallT - 0.08;
   const sideWallX = hw - wallT - 0.08;
   const backZ = hd - wallT - 0.9;
-  const deskX = listing?.tier === 3 ? 2.4 : 1.2;
-  // Terminal desk with dual glowing CRT monitors
-  box(darkSteel, 3.4, 1.05, 1.3, deskX, 0.525, backZ - 0.3);
-  box(wood, 3.5, 0.08, 1.4, deskX, 1.08, backZ - 0.3);
-  box(darkSteel, 1.35, 0.78, 0.38, deskX - 0.55, 1.5, backZ - 0.1);
-  box(screenGlow, 1.18, 0.58, 0.04, deskX - 0.55, 1.52, backZ - 0.31);
-  box(darkSteel, 0.72, 0.56, 0.36, deskX + 0.82, 1.38, backZ - 0.1);
-  box(screenGlow, 0.58, 0.4, 0.04, deskX + 0.82, 1.4, backZ - 0.3);
-  labelPlate('HIDEOUT TERMINAL', '[U] PRINTERS  ·  FLEET  ·  STASH', 2.8, 0.58, deskX, 2.55, backWallZ, Math.PI);
+
 
   // Item Placement Workbench along the east wall (clear visual surface for placed loot)
   const benchX = sideWallX - 0.7;

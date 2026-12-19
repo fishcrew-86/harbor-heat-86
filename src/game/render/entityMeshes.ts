@@ -1,3 +1,4 @@
+import { createLaptop } from './laptopMesh';
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
@@ -87,6 +88,7 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
+  syncLaptop?: (open: boolean, dt: number) => void;
   syncLocker?: (open: boolean, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
   gun?: GunModel;
@@ -1040,6 +1042,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
 }
 
 export function createItemRig(item: ItemEntity): ItemRig {
+  if (item.kind === 'laptop') return createLaptop();
   if (item.kind === 'tool_locker') return createLocker();
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
