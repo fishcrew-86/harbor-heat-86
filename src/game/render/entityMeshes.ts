@@ -3,6 +3,7 @@ import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { LIGHT_ITEM, poseTorso, stridePhase, walkBob, walkPose, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
+import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -86,6 +87,7 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
+  syncLocker?: (open: boolean, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
   gun?: GunModel;
 }
@@ -1038,6 +1040,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
 }
 
 export function createItemRig(item: ItemEntity): ItemRig {
+  if (item.kind === 'tool_locker') return createLocker();
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
     const model = createPrinterModel(item.kind);
