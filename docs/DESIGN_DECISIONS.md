@@ -324,9 +324,9 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
     - **Cash Stash** (Shoebox, Lockbox, Strongbox): holds Dirty Cash put in and taken out by hand.
     - **Tool Locker:** stores tools and weapons.
-    - **Key Rack:** one key is equipped at a time. Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
+    - **Key Rack:** one road vehicle key is equipped at a time (ADR-028). Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
     - **Fleet Screen:** shows AI vans, routes and jobs live; hires vans, sets routes and takes jobs.
-  - **Starter set:** laptop, dirty mattress, table and chair. The rest is bought.
+  - **Starter set:** laptop, dirty mattress, table, chair and a free basic Key Rack. The rest is bought.
   - Each Hideout can have one active bed, one Cash Stash and one Tool Locker. Spare units stay packed and add no capacity.
   - Players can own one of each utility tool and carry three at a time. A fourth requires a placed Tool Locker. Without one, refuse the purchase before charging. Players can replace confiscated tools. On older saves, keep any excess tools in a reserve at home until a locker is placed. Contraband there remains at risk in raids.
   - A manual deposit moves only as much Dirty Cash as the Cash Stash can hold. The player keeps the rest, including the entire amount if there is no stash. Packing requires an empty stash with no pending payouts. A direct swap transfers the balance and pending reservations automatically if both fit. Otherwise leave the original stash and balance in place.
@@ -376,3 +376,17 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Exposure** rises only when police catch you with Illicit Goods, masked or not.
 - **Rationale:** Heat used to land on the player for crimes nobody saw, so being careful earned nothing. Heating the place first rewards quiet play, gives a chance to fix mistakes, and keeps detection a change of pace instead of a failure.
 - **Considered Options:** Heat per district (rejected: one broken window alerts several blocks); alerts per building (rejected: every interior needs its own rules); instant reports (rejected: no chance to recover); the Mask as an optional shield with half Heat (rejected: it becomes the right choice almost every time); taking it off anywhere (rejected: masking up should be a commitment).
+
+---
+
+## ADR-028: Personal Road Vehicles, Registration and Pickup
+- **Status:** Proposed
+- **Decision:**
+  - Browse road vehicles on the laptop and buy them in person at a dealership. Players keep the free Crew Sedan and Bayline box truck permanently.
+  - A Vehicle Fixer can register stolen civilian road vehicles. Player-owned, fleet, police and mission vehicles are ineligible. Registration costs 40% of the dealer price in Dirty Cash, preserves damage and ends eligibility for a Chop Shop payout.
+  - Check ownership capacity before charging for either purchase or registration. Store the vehicle and issue its key on the player's free basic Key Rack. The equipped key stays unchanged.
+  - Resale pays 60% of what the player paid, less damage. Use the purchase price for a dealer vehicle and the registration fee for a fixer vehicle.
+  - Hideout tiers 1, 2 and 3 allow 4, 6 and 8 Personal Road Vehicles respectively, including both starters. AI fleet vans are separate. Boats use marina keys and storage, and aircraft use hangar keys and storage.
+  - The Key Rack follows ADR-025. At homes without a driveway, try the designated nearby Vehicle Pickup Spot, then its backup. Define both as Placements using the Hideout Site ID and named nodes. If neither is clear, leave the vehicle stored and charge nothing.
+  - Tow wrecks for repair. On Moving Day, stored vehicles transfer to the new Hideout for free with their damage and legal cargo intact. A move does not recall vehicles left elsewhere or clear an impound.
+- **Rationale:** The starter vehicles keep driving and freight available. The free rack lets players retrieve their first purchase without buying another item. Registration gives stolen vehicles a second use, while one ownership limit covers both ways to acquire a vehicle. A blocked pickup should never cost the player money or strand a vehicle inside an obstacle.
