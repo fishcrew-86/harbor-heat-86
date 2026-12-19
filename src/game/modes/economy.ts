@@ -38,6 +38,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     activeHideoutId: null,
     placedHideoutItems: [],
     placeableInventory: [],
+    storedGear: [],
     loosePrinters: [],
     guns: null,
     utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false },
@@ -85,6 +86,11 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
       const owned = parsed.utilityBelt?.[tool];
       if (typeof owned === 'boolean') defaults.utilityBelt[tool] = owned;
     }
+    const storedGear = parsed.storedGear ?? [];
+    for (const tool of equippedTools(defaults.utilityBelt).slice(3)) {
+      defaults.utilityBelt[tool] = false;
+      storedGear.push({ tool });
+    }
     return {
       ...defaults,
       ...parsed,
@@ -92,6 +98,7 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
         ? [...(parsed.placeableInventory ?? []), { id: 'legacy_stash', kind: 'strongbox', value: 0 }]
         : parsed.placeableInventory ?? [],
       utilityBelt: defaults.utilityBelt,
+      storedGear,
       vehicleCondition: parsed.vehicleCondition ?? {},
       bayIndex,
       heat: 0,
@@ -503,27 +510,35 @@ export function advanceWorkDay(
   pushEvent(`WEEK ${state.week} · DAY ${state.day}/5 BEGINS — Next Clean Rent: $${state.dailyRent.toLocaleString()}`, 'gold');
 }
 
+export function equippedTools(belt: Record<UtilityToolId, boolean>) {
+  return (Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[]).filter(t => belt[t]);
+}
+
+export function hiddenCount(c: CareerEconomyState) {
+  return c.hiddenItems.length + c.storedGear.filter(g => g.hidden).length;
+}
+
 export function buyUtilityTool(
   state: CareerEconomyState,
   belt: Record<UtilityToolId, boolean>,
   tool: UtilityToolId,
-  useDirty: boolean
+  useDirty: boolean,
+  hasLocker = false
 ): { ok: boolean; msg: string } {
-  if (belt[tool]) return { ok: false, msg: `${UTILITY_TOOL_SHOP[tool].label} already owned.` };
+  if (belt[tool] || state.storedGear.some(g => 'tool' in g && g.tool === tool)) return { ok: false, msg: `${UTILITY_TOOL_SHOP[tool].label} already owned.` };
+  const full = equippedTools(belt).length >= 3;
+  if (full && !hasLocker) return { ok: false, msg: 'Belt full. Place a Tool Locker before buying another tool.' };
   const cost = useDirty ? UTILITY_TOOL_SHOP[tool].costDirty : UTILITY_TOOL_SHOP[tool].costClean;
   if (useDirty) {
     if (state.dirtyCash < cost) return { ok: false, msg: `Need $${cost.toLocaleString()} Dirty Cash.` };
     state.dirtyCash -= cost;
   } else {
-    const paid = payClean(state, cost);
-    if (!paid) return { ok: false, msg: `Need $${cost.toLocaleString()} Clean Cash.` };
-    belt[tool] = true;
-    saveCareerToStorage(state);
-    return { ok: true, msg: `Purchased ${UTILITY_TOOL_SHOP[tool].label} (paid from ${paid})!` };
+    if (!payClean(state, cost)) return { ok: false, msg: `Need $${cost.toLocaleString()} Clean Cash.` };
   }
-  belt[tool] = true;
+  if (full) state.storedGear.push({ tool });
+  else belt[tool] = true;
   saveCareerToStorage(state);
-  return { ok: true, msg: `Purchased ${UTILITY_TOOL_SHOP[tool].label}!` };
+  return { ok: true, msg: `Purchased ${UTILITY_TOOL_SHOP[tool].label}${full ? " · in Tool Locker" : ""}!` };
 }
 
 export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, frontId: string): { ok: boolean; msg: string } {

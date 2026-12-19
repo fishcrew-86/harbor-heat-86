@@ -7,6 +7,7 @@ function ghostSizeForKind(kind: ItemKind): [number, number, number] {
   if (isEssential(kind)) return ESSENTIALS[kind].size;
   if (isPrinter(kind)) return PRINTER_SIZE[kind];
   switch (kind) {
+    case 'tool_locker': return [0.9, 1.65, 0.55];
     case 'power_cooler': return [0.58, 0.72, 0.46];
     case 'vault_duffel': return [0.64, 0.34, 0.34];
     case 'freight_pallet': return [1.1, 0.56, 0.9];

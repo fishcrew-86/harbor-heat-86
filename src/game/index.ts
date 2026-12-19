@@ -218,6 +218,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         gps.toggleOverlay(true);
       },
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
+      onLocker: (action, key) => sim.lockerAction(action, key),
       onBuyTool: (tool) => sim.hideoutBuyTool(tool),
       onBuyGun: (kind) => sim.hideoutBuyGun(kind),
       onBuySuppressor: (kind) => sim.hideoutBuySuppressor(kind),
@@ -565,6 +566,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
       syncItemRig(rig, item, snap.items);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
+      rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
