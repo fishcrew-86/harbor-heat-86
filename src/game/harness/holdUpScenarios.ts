@@ -1,3 +1,4 @@
+import { deliverFixture } from './storeFixture';
 import { readFileSync } from 'node:fs';
 import { HOLD_UP, walletCash } from '../data/civilianConfig';
 import { pedestrianCrossings } from '../data/streetLayout';
@@ -28,7 +29,7 @@ function armed(h: AgentHarness, { masked = true, count = 1 } = {}): AgentState {
   me.pitch = 0;
   h.sim.career.dirtyCash = 100_000;
   h.sim.career.heat = 0;
-  h.menu('buy_gun:sidearm');
+  deliverFixture(h.sim, `sidearm`);
   me.activeSlot = me.slots.findIndex((id) => h.sim.items.find((i) => i.id === id)?.kind === 'sidearm');
   me.masked = masked;
   h.sim.population = createPopulation(JSON.parse(readFileSync(navFile, 'utf8')), pedestrianCrossings(h.sim.city), count);

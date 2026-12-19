@@ -1,3 +1,5 @@
+import { checkout, DROP_LABEL, furnishings, offers } from './storefront';
+import { laptopSlot } from '../data/hideoutCatalog';
 import { taxiAction, stepTaxi, type TaxiAction, type TaxiShift } from './taxi';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
@@ -14,7 +16,7 @@ import {
   isPointInsideHideoutPlacementBounds,
 } from '../data/hideoutCatalog';
 import { streetLayout } from '../data/streetLayout';
-import { gunAmmoText, GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
+import { GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
 import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, PRINTER_SIZE, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
@@ -46,7 +48,6 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   advanceWorkDay,
   buyFrontBusiness,
-  buyUtilityTool,
   bustFine,
   chargeFine,
   IMPOUND_FEE,
@@ -146,6 +147,7 @@ export interface PoliceStop {
 
 export type LockerAction = 'buy' | 'pack' | 'store' | 'take' | 'protect';
 export interface SimSnapshot {
+  laptop: ReturnType<GameSimulation['laptopStatus']>;
   locker: ReturnType<GameSimulation['lockerStatus']>;
   pedestrians: readonly Pedestrian[];
   civilianEvents: readonly CivilianEvent[];
@@ -531,14 +533,7 @@ export class GameSimulation {
     const { inside, near, placed, capacity } = this.lockerStatus();
     const warn = (msg: string) => { this.sandbox.pushEvent(msg, 'info'); };
     if (!inside || this.placementPreview) return;
-    if (action === 'buy') {
-      const cost = ITEM_TEMPLATES.tool_locker.value;
-      if (placed || c.placeableInventory.some(i => i.kind === 'tool_locker')) return;
-      if (!payClean(c, cost)) return warn(`Need $${cost} Clean Cash.`);
-      c.placeableInventory.push({ id: 'locker', kind: 'tool_locker', value: cost });
-      saveCareerToStorage(c);
-      return;
-    }
+    if (action === 'buy') return this.placeOrder('tool_locker');
     if (!near || !placed) return warn('Stand within 3 m of your Tool Locker.');
     const gear = c.storedGear;
     if (action === 'pack') {
@@ -583,71 +578,147 @@ export class GameSimulation {
     this.saveGuns();
   }
 
-  public hideoutBuyTool(tool: UtilityToolId): void {
-    const local = this.getLocalAgent();
-    const spec = UTILITY_TOOL_SHOP[tool];
-    // Prefer Dirty Cash if affordable; cleanly fall back to Clean Cash!
-    const useDirty = this.career.dirtyCash >= spec.costDirty;
-    const res = buyUtilityTool(this.career, local.utilityBelt, tool, useDirty, !!this.lockerStatus().placed);
-    this.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
+  public laptopStatus() {
+    const me = this.getLocalAgent();
+    const placed = this.career.placedHideoutItems.find(i => i.kind === 'laptop' && i.hideoutId === this.career.activeHideoutId);
+    const near = !!placed && me.alive && !me.vehicleId && me.insideBuildingId === placed.hideoutId &&
+      distXZ(me.pos, placed) <= 2.5 && Math.abs(me.pos.y - placed.y) < 2;
+    return { near, placed };
   }
 
-  /** Buys a gun, or fills up the ammo of the one you already carry */
-  public hideoutBuyGun(kind: GunItemKind): void {
-    const local = this.getLocalAgent();
-    const spec = GUNS[kind];
-    const carried = this.carriedGun(local, kind);
-    if (carried) {
-      if ((carried.ammo ?? 0) >= spec.magazine && (carried.spareAmmo ?? 0) >= spareRounds(kind)) {
-        this.sandbox.pushEvent(`${spec.shortLabel} ammo is already full (${gunAmmoText(carried)}).`, 'info');
+  public packLaptop(): void {
+    const { placed, near } = this.laptopStatus();
+    if (!placed || !near || this.placementPreview) return;
+    const c = this.career;
+    c.placedHideoutItems = c.placedHideoutItems.filter(p => p.id !== placed.id);
+    this.items = this.items.filter(i => i.placedHideoutItemId !== placed.id);
+    c.placeableInventory.push({ id: 'desk', kind: 'laptop', value: 0 });
+    saveCareerToStorage(c);
+  }
+
+  public placeOrder(product: string): void {
+    const c = this.career, me = this.getLocalAgent();
+    const warn = (text: string) => this.sandbox.pushEvent(text, 'info');
+    if (!this.laptopStatus().near || this.placementPreview) return warn('Use the laptop in your own hideout.');
+    const held = this.items.filter(i => !i.consumed && me.slots.includes(i.id));
+    const offer = offers(c, held, !!this.lockerStatus().placed).find(row => row.product === product);
+    if (!offer) return warn('Offer unavailable. Carry the matching gun for accessories.');
+    const problem = checkout(c, offer);
+    if (problem) return warn(problem);
+    this.routeOrder();
+    this.sandbox.pushEvent(`Ordered ${offer.label} · ${DROP_LABEL} in ${c.order!.remaining}s`, 'success');
+  }
+
+  public routeOrder(): void {
+    const o = this.career.order;
+    if (!o) return;
+    const { x, z } = resolveCityPlacementVec3(this.city, o.carrier ? 'hideout' : o.drop);
+    this.setPinnedWaypoint({ label: o.carrier ? 'DELIVERY · Hideout' : DROP_LABEL, x, z });
+  }
+
+  private stepOrder(dt: number): void {
+    const o = this.career.order;
+    if (o?.bulky && o.carrier && !this.vehicles.some(v => v.id === o.carrier && !v.impounded && !v.disabled)) {
+      o.carrier = null;
+      this.routeOrder();
+      this.sandbox.pushEvent('Delivery vehicle unavailable. Collect the parcel again at the Dead-Drop.', 'info');
+    }
+    if (!o || o.remaining <= 0) return;
+    const before = Math.ceil(o.remaining);
+    o.remaining = Math.max(0, o.remaining - dt);
+    if (!o.remaining) this.sandbox.pushEvent(`${o.label} ready at ${DROP_LABEL}${o.bulky ? ' · bring a van' : ''}`, 'gold');
+    if (before !== Math.ceil(o.remaining)) saveCareerToStorage(this.career);
+  }
+
+  private orderAction(me: AgentState) {
+    const o = this.career.order;
+    if (!o) return null;
+    if (o.carrier) {
+      const home = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
+      if (!home) return null;
+      if (o.bulky) {
+        if (me.vehicleId !== o.carrier || Math.hypot(me.pos.x - home.x, me.pos.z - home.z) > Math.max(home.width, home.depth) / 2 + 6) return null;
+      } else if (me.vehicleId || me.insideBuildingId !== home.id) return null;
+      return { prompt: `[E] Unpack ${o.label} at home`, allowed: true };
+    }
+    const drop = resolveCityPlacementVec3(this.city, o.drop);
+    if (distXZ(me.pos, drop) > 5 || Math.abs(me.pos.y - drop.y) > 3) return null;
+    if (o.remaining > 0) return { prompt: `Dead-Drop · ${Math.ceil(o.remaining)}s until delivery`, allowed: false };
+    const car = this.getLocalVehicle();
+    if (o.bulky && (car?.disabled || (car?.archetype !== 'van' && car?.archetype !== 'truck'))) return { prompt: 'Dead-Drop · bring a van or box truck', allowed: false };
+    return { prompt: `[E] Collect ${o.label} · ${o.illicit ? 'illicit' : 'legal'}`, allowed: true };
+  }
+
+  public interactOrder(): boolean {
+    const me = this.getLocalAgent();
+    const o = this.career.order;
+    const action = this.orderAction(me);
+    if (!o || !action) return false;
+    if (!action.allowed) {
+      this.sandbox.pushEvent(action.prompt, 'info');
+    } else if (!o.carrier) {
+      o.carrier = o.bulky ? me.vehicleId : me.id;
+      this.routeOrder();
+      this.sandbox.pushEvent(`Collected ${o.label} · ${o.bulky ? 'drive this vehicle home' : 'step inside your hideout'} and press [E].`, 'gold');
+    } else {
+      this.unpackDelivery();
+    }
+    return true;
+  }
+
+  private clearOrder(): void {
+    delete this.career.order;
+    const label = this.career.pinnedWaypoint?.label;
+    if (label === DROP_LABEL || label === 'DELIVERY · Hideout') this.career.pinnedWaypoint = null;
+  }
+
+  private unpackDelivery(): void {
+    const c = this.career, me = this.getLocalAgent(), order = c.order!;
+    const { product, label } = order;
+    const furniture = furnishings.find(item => item.kind === product);
+    if (furniture) {
+      const id = product === 'tool_locker' ? 'locker' : `order_${Date.now()}`;
+      c.placeableInventory.push({ id, kind: furniture.kind, value: furniture.value });
+    } else if (Object.hasOwn(UTILITY_TOOL_SHOP, product)) {
+      const tool = product as UtilityToolId;
+      if (equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed) {
+        this.sandbox.pushEvent('Place your Tool Locker to unpack this tool.', 'info');
         return;
       }
-      if (this.career.dirtyCash >= spec.ammoCost) this.career.dirtyCash -= spec.ammoCost;
-      else if (!payClean(this.career, spec.ammoCost)) {
-        this.sandbox.pushEvent(`Need $${spec.ammoCost.toLocaleString()} Cash for ${spec.shortLabel} ammo.`, 'info');
-        return;
+      if (equippedTools(me.utilityBelt).length >= 3) c.storedGear.push({ tool });
+      else me.utilityBelt[tool] = true;
+    } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
+      this.stowPrinter(createItem(product as PrinterKind, me.pos));
+    } else {
+      const accessory = product.startsWith('suppressor:');
+      const kind = (accessory ? product.slice(11) : product) as GunItemKind;
+      if (order.refill || accessory) {
+        const gun = this.carriedGun(me, kind);
+        if (!gun) {
+          this.sandbox.pushEvent(`Carry your ${GUNS[kind].shortLabel} to unpack this order.`, 'info');
+          return;
+        }
+        if (accessory) gun.suppressor = 'fitted';
+        else {
+          gun.ammo = GUNS[kind].magazine;
+          gun.spareAmmo = spareRounds(kind);
+        }
+      } else {
+        const gun = createItem(kind, me.pos);
+        this.items.push(gun);
+        if (!giveItemToAgent(me, gun)) gun.pos = { ...me.pos, y: me.pos.y + .5 };
       }
-      carried.ammo = spec.magazine;
-      carried.spareAmmo = spareRounds(kind);
-      this.saveGuns();
-      this.sandbox.pushEvent(`Filled up ${spec.shortLabel} ammo (${gunAmmoText(carried)}).`, 'success');
-      return;
+      this.syncGuns();
     }
-
-    if (this.career.dirtyCash < spec.cost) {
-      this.sandbox.pushEvent(`Need $${spec.cost.toLocaleString()} Dirty Cash for a ${spec.label}.`, 'info');
-      return;
-    }
-    const gun = createItem(kind, local.pos);
-    this.items.push(gun);
-    if (!giveItemToAgent(local, gun)) {
-      gun.pos = { x: local.pos.x + 1, y: local.pos.y + 0.5, z: local.pos.z };
-    }
-    this.career.dirtyCash -= spec.cost;
-    this.saveGuns();
-    this.sandbox.pushEvent(`Purchased ${spec.label} (${gunAmmoText(gun)}). Witnesses can report loud shots.`, 'gold');
+    this.clearOrder();
+    saveCareerToStorage(c);
+    this.sandbox.pushEvent(`Delivered ${label}${order.bulky ? ' · [B] place from inventory' : ''}`, 'success');
   }
 
-  /** One suppressor per gun you carry; it comes fitted */
-  public hideoutBuySuppressor(kind: GunItemKind): void {
-    const { suppressorCost, shortLabel } = GUNS[kind];
-    const gun = this.carriedGun(this.getLocalAgent(), kind);
-    if (!suppressorCost || !gun || gun.suppressor) {
-      this.sandbox.pushEvent(
-        !suppressorCost ? `The ${shortLabel} takes no suppressor.` : gun ? `Your ${shortLabel} already has a suppressor: [Q] fits or removes it.` : `Carry the ${shortLabel} to buy its suppressor.`,
-        'info',
-      );
-      return;
-    }
-    if (this.career.dirtyCash < suppressorCost) {
-      this.sandbox.pushEvent(`Need $${suppressorCost.toLocaleString()} Dirty Cash for a ${shortLabel} suppressor.`, 'info');
-      return;
-    }
-    this.career.dirtyCash -= suppressorCost;
-    gun.suppressor = 'fitted';
-    this.saveGuns();
-    this.sandbox.pushEvent(`${shortLabel} suppressor fitted: silent shots, a little less damage. [Q] fits or removes it.`, 'gold');
-  }
+  public hideoutBuyTool(tool: UtilityToolId): void { this.placeOrder(tool); }
+  public hideoutBuyGun(kind: GunItemKind): void { this.placeOrder(kind); }
+  public hideoutBuySuppressor(kind: GunItemKind): void { this.placeOrder(`suppressor:${kind}`); }
+  public hideoutBuyPrinter(kind: PrinterKind): void { this.placeOrder(kind); }
 
   private carriedGun(local: AgentState, kind: GunItemKind): ItemEntity | undefined {
     return this.items.find((i) => i.kind === kind && !i.consumed && local.slots.includes(i.id));
@@ -677,24 +748,6 @@ export class GameSimulation {
     if (this.gunSaveSec === null) return;
     this.gunSaveSec -= dt;
     if (this.gunSaveSec <= 0) this.saveGuns();
-  }
-
-  /** Interim printer shop, until the Darkweb Storefront (#41): only from inside your own hideout */
-  public hideoutBuyPrinter(kind: PrinterKind): void {
-    const hideout = this.currentHideoutBuilding(this.getLocalAgent());
-    if (!hideout || !this.isOwnedHideout(hideout.id)) {
-      this.sandbox.pushEvent('Buy printers from inside your own hideout.', 'info');
-      return;
-    }
-    const spec = PRINTER_CATALOG[kind];
-    if (this.career.dirtyCash < spec.costDirty) {
-      this.sandbox.pushEvent(`Need $${spec.costDirty.toLocaleString()} Dirty Cash on you for a ${spec.label}.`, 'info');
-      return;
-    }
-    this.career.dirtyCash -= spec.costDirty;
-    this.stowPrinter(createItem(kind, { x: 0, y: 0, z: 0 }));
-    this.savePrinters();
-    this.sandbox.pushEvent(`Bought a ${spec.label}. Press [B] to place it.`, 'gold');
   }
 
   private stowPrinter(item: Pick<ItemEntity, 'kind' | 'value' | 'printer'>): void {
@@ -1483,8 +1536,13 @@ export class GameSimulation {
     const size = (kind: PrinterKind) => ({ w: PRINTER_SIZE[kind][0], d: PRINTER_SIZE[kind][2] });
     return this.career.placedHideoutItems.some((other) => {
       if (other.hideoutId !== p.hideoutId) return false;
-      if (p.kind === 'tool_locker' || other.kind === 'tool_locker') {
-        const dimensions = (k: ItemKind) => isPrinter(k) ? size(k) : k === 'tool_locker' ? { w: 0.9, d: 0.55 } : { w: 0.58, d: 0.46 };
+      if (p.kind === 'laptop' || other.kind === 'laptop' || p.kind === 'tool_locker' || other.kind === 'tool_locker') {
+        const dimensions = (k: ItemKind) => {
+          if (isPrinter(k)) return size(k);
+          if (k === 'laptop') return { w: 1.9, d: 1.6 };
+          if (k === 'tool_locker') return { w: .9, d: .55 };
+          return { w: .58, d: .46 };
+        };
         return footprintsOverlap({ x, z, yaw, ...dimensions(p.kind) }, { ...other, ...dimensions(other.kind) }, 0.05);
       }
       if (isPrinter(p.kind) && isPrinter(other.kind)) {
@@ -1512,7 +1570,7 @@ export class GameSimulation {
     if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
-      const floorOnly = p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
+      const floorOnly = p.kind === 'laptop' || p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
         if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset, 0.55)) continue;
@@ -1528,7 +1586,7 @@ export class GameSimulation {
       }
     }
 
-    const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, 0.7);
+    const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, p.kind === 'laptop' ? 1.26 : 0.7);
     p.x = tx;
     p.y = ty;
     p.z = tz;
@@ -1899,8 +1957,22 @@ export class GameSimulation {
 
     // Ensure starter hideout is owned and restore any physically placed hideout items (#217)
     this.ensureStarterHideoutOwned();
+    const deskHome = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
+    if (deskHome && !this.career.laptopGranted) {
+      this.career.placedHideoutItems.push({ id: 'desk', hideoutId: deskHome.id, kind: 'laptop', value: 0, ...laptopSlot(deskHome) });
+      this.career.laptopGranted = true;
+    }
+    // Traffic vehicles do not persist. Return a stranded parcel to the same drop for free.
+    const order = this.career.order;
+    if (order?.carrier && order.bulky) {
+      order.carrier = null;
+      this.routeOrder();
+    }
     for (const placed of this.career.placedHideoutItems) {
       if (isGun(placed.kind)) continue;
+      if (placed.kind === 'laptop' && deskHome && placed.hideoutId !== deskHome.id) {
+        Object.assign(placed, laptopSlot(deskHome), { hideoutId: deskHome.id });
+      }
       if (!this.city.buildings.some((b) => b.id === placed.hideoutId)) continue;
       const item = createItem(placed.kind, { x: placed.x, y: placed.y, z: placed.z });
       item.value = placed.value;
@@ -2056,7 +2128,7 @@ export class GameSimulation {
         }
       }
 
-      if (input.interact) {
+      if (input.interact && !this.interactOrder()) {
         const victim = this.victimInReach(local);
         const printer = victim || doorInReach(this.doors, this.localDoorUser(local)) ? null : this.printerInSight(local);
         if (victim) this.robHold = { id: victim.id, sec: 0 };
@@ -2378,6 +2450,7 @@ export class GameSimulation {
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
     this.printerSaveSec += dt;
     const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing');
+    this.stepOrder(dt);
     this.stepGunSave(dt);
     const fleetChanged = this.syncVehicleCondition();
     if (this.syncLoosePrinters() || printing || fleetChanged) {
@@ -2866,7 +2939,9 @@ export class GameSimulation {
           placed.x = hideoutBldg.x - 1.5 + (idx % 4) * 1.0;
           placed.y = hideoutBldg.baseY + (placed.kind === 'tool_locker' ? 0.02 : 0.25);
           placed.z = hideoutBldg.z + Math.floor(idx / 4) * 1.0;
+          if (placed.kind === 'laptop') Object.assign(placed, laptopSlot(hideoutBldg));
           const entity = this.items.find((i) => i.placedHideoutItemId === placed.id);
+          if (entity) entity.yaw = placed.yaw;
           if (entity) entity.pos = { x: placed.x, y: placed.y, z: placed.z };
         });
         saveCareerToStorage(this.career);
@@ -2959,7 +3034,7 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => Boolean((i.printer || i.kind === 'tool_locker') && i.placedHideoutItemId);
+    const skipPickup = (i: ItemEntity) => Boolean((i.printer || i.kind === 'laptop' || i.kind === 'tool_locker') && i.placedHideoutItemId);
     const nearestLoose = local.vehicleId ? undefined : this.items
       .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
       .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
@@ -3118,12 +3193,19 @@ export class GameSimulation {
     this.policeStop = null;
     this.nextStopCheck = this.elapsedSec + 20;
     const ids = [...local.slots, ...(car?.trunkSlots ?? [])];
-    if (this.career.dirtyCash > 0 || this.illegalTools(local).length || this.items.some(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind))) {
+    if (this.carriedContraband(local) || this.career.dirtyCash > 0 || this.illegalTools(local).length || this.items.some(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind))) {
       this.triggerBusted(local);
     } else this.sandbox.pushEvent('Search clear. Free to go.', 'success');
   }
 
+  private carriedContraband(me: AgentState): boolean {
+    const o = this.career.order;
+    return !!o?.illicit && !!o.carrier && (o.carrier === me.id || o.carrier === me.vehicleId);
+  }
+
   private triggerBusted(local: AgentState): void {
+    const parcel = this.carriedContraband(local) ? this.career.order?.label : null;
+    if (parcel) this.clearOrder();
     this.policeStop = null;
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
@@ -3204,7 +3286,7 @@ export class GameSimulation {
         return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? k}`;
       });
     const dirtyTaken = seizedDirty + seizedBundles;
-    const took = [...tools.map(tool => UTILITY_TOOL_SHOP[tool].label), ...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
+    const took = [...(parcel ? [parcel] : []), ...tools.map(tool => UTILITY_TOOL_SHOP[tool].label), ...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
     const fineText = fine === 0 ? 'No fine' : `Fine $${fine.toLocaleString()}${toDebt > 0 ? ` ($${toDebt.toLocaleString()} to debt)` : ' paid'}`;
     this.sandbox.pushEvent(
       `BUSTED · Seized: ${took.length > 0 ? took.join(', ') : 'nothing'} · ${fineText}${kept.length > 0 ? ` · Kept: ${names(kept).join(', ')}` : ''}${impounded ? ` · ${impounded.label} impounded: $${IMPOUND_FEE.toLocaleString()} at the precinct desk` : lv ? ' · Released at the precinct' : ' · Back at the hideout'}`,
@@ -3429,6 +3511,10 @@ export class GameSimulation {
       return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [B]/Esc Cancel`;
     }
 
+    const delivery = this.orderAction(local)?.prompt;
+    if (delivery) return delivery;
+    if (this.laptopStatus().near) return '[U] Laptop · Darkweb Storefront';
+
     if (this.activeHeist) {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
@@ -3622,6 +3708,7 @@ export class GameSimulation {
       taxi: this.taxi,
       nextContract: dispatchJobs[this.freightJobIdx % dispatchJobs.length],
       policeStop: this.policeStop,
+      laptop: this.laptopStatus(),
       locker: this.lockerStatus(),
       activeHeist: this.activeHeist,
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),

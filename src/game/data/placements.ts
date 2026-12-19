@@ -14,7 +14,10 @@ export const LITTER_PLACEMENTS = [
   'litter_ferry_terminal',
 ] as const;
 
+export const DEAD_DROPS = ['drop_chrome'] as const;
+
 export const PLACEMENTS = {
+  drop_chrome: { siteId: 'chrome_alley_plaza', nodeId: 'dead_drop' },
   fence: { siteId: 'bldg_fence', nodeId: 'back_room' },
   litter_waterfront: { siteId: 'litter_waterfront', nodeId: 'pickup' },
   litter_chrome_alley: { siteId: 'litter_chrome_alley', nodeId: 'pickup' },
