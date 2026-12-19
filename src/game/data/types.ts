@@ -469,6 +469,7 @@ export interface AgentState {
   isBot: boolean;
   isPolice: boolean;
   isFleetDriver: boolean;
+  freightGoal?: Vec3 | null;
   gang: GangId | null;
   suitColor: number;
   tieColor: number;
@@ -579,6 +580,14 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
+export type FleetRoute = 'east' | 'pier';
+export interface FleetContract {
+  assignment: FleetRoute | 'park';
+  deliveries: number;
+  earnings: number;
+  expenses: number;
+}
+
 export interface CareerEconomyState {
   maskOn?: boolean;
   week: number;
@@ -619,7 +628,7 @@ export interface CareerEconomyState {
   powerCapacity: number;
   powerUsed: number;
   aiFleetCount: number;
-  aiFleetSmuggling: boolean;
+  fleetContracts: FleetContract[];
   heat: number; // 0..5
   /** How much the police can tie crimes to you personally: seizures raise it (#362; decay and raids in #45) */
   exposure: number;
