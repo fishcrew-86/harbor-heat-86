@@ -1,3 +1,4 @@
+import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
 import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
@@ -32,7 +33,7 @@ import { civilianScenarios } from './civilianScenarios';
 import { gunScenarios } from './gunScenarios';
 import { holdUpScenarios } from './holdUpScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
-import { purchaseHideout } from '../modes/economy';
+import { purchaseHideout, tickCareerEconomy } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
@@ -80,6 +81,17 @@ function arrived(h: AgentHarness, target: string, opts: Parameters<AgentHarness[
 }
 
 /** On foot in the middle of your own hideout, with the day clock's other goings-on left alone */
+function rollClock(h: AgentHarness): void {
+  const { sim } = h;
+  const c = sim.career;
+  if (c.hideoutRaidAtSec !== null) {
+    c.dayTimeSec = c.hideoutRaidAtSec;
+    h.wait(.05);
+  }
+  c.dayTimeSec = c.dayLengthSec - .01;
+  tickCareerEconomy(c, sim.city, false, .02, sim.sandbox.pushEvent, sim.hideoutRaidRoll);
+}
+
 function enterHideout(h: AgentHarness): BuildingDef {
   if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
   const home = h.sim.city.buildings.find((b) => b.id === h.sim.career.activeHideoutId)!;
@@ -87,7 +99,18 @@ function enterHideout(h: AgentHarness): BuildingDef {
   return home;
 }
 
-/** Buys a printer from the hideout menu and places it on a floor slot; you end up 2 m away, looking at it */
+function placeEssential(h: AgentHarness, kind: string, slot = 'floor_3') {
+  const home = enterHideout(h);
+  h.sim.career.cleanCash += 8000;
+  h.sim.essentialAction('buy', kind);
+  const inv = h.sim.career.placeableInventory.at(-1)!;
+  expect(inv?.kind === kind, `Could not buy ${kind}`);
+  facePrinterSlot(h, home, slot);
+  expect(h.sim.hideoutStartPlacementFromInventory(inv.id) && h.sim.hideoutConfirmPlacement(), `Could not place ${kind}`);
+  return h.sim.career.placedHideoutItems.at(-1)!;
+}
+
+/** Buy a printer and place it on a floor slot, facing it from 2 m away. */
 function placePrinter(h: AgentHarness, kind: PrinterKind, slotId: string) {
   const home = enterHideout(h);
   h.sim.career.dirtyCash += PRINTER_CATALOG[kind].costDirty;
@@ -2218,7 +2241,7 @@ const scenarios: Scenario[] = [
           cleanCash: 12000,
           bankCash: 25000,
           dirtyCash: 4000,
-          hideoutDirtyCash: 18000,
+          hideoutDirtyCash: 98000,
           realEstateTier: 2,
           bayIndex: 2,
           ownedFrontIds: ['front_laundromat', 'front_deleted_legacy'],
@@ -2240,7 +2263,9 @@ const scenarios: Scenario[] = [
         const sim = new GameSimulation('scenario-migrate', undefined, HARBOR_CITY, 'migrate-test');
         expect(sim.career.ownedFrontIds.length === 1 && sim.career.ownedFrontIds[0] === 'front_laundromat', `expected valid owned fronts kept: ${sim.career.ownedFrontIds}`);
         expect(sim.career.launderedTodayByFront.front_deleted_legacy === undefined, 'stale front laundering entry should be pruned');
-        expect(sim.career.realEstateTier === 2 && sim.career.hideoutDirtyCash === 18000, 'hideout tier and stashed dirty cash should survive migration');
+        sim.wakeAtBed();
+        expect(sim.career.placedHideoutItems.some(p => p.kind === 'strongbox' && !p.value), 'legacy stash placed free');
+        expect(sim.career.realEstateTier === 2 && sim.career.hideoutDirtyCash === 98000, 'hideout tier and stashed dirty cash should survive migration');
         expect(sim.career.hiddenItems.length === 1 && sim.career.hiddenItems[0].kind === 'cyber_stash', `hidden storage should keep valid items: ${JSON.stringify(sim.career.hiddenItems)}`);
         expect(sim.career.activeFreightJob?.pickupNodeId === pickup.id, 'valid active freight job should survive migration');
         expect(sim.career.impoundedVehicleIds.includes('spawn_player_sedan'), 'impounded vehicle id should survive migration');
@@ -2790,16 +2815,16 @@ const scenarios: Scenario[] = [
       expect(exp() === EXPOSURE_MAX, `Exposure is capped at ${EXPOSURE_MAX}: ${exp()}`);
 
       // the day police seized goods doesn't count as quiet
-      h.menu('end_day');
+      rollClock(h);
       expect(exp() === EXPOSURE_MAX, `no drop on the day of a seizure: ${exp()}`);
       // a quiet day: down by 1, and the player is told
-      h.menu('end_day');
+      rollClock(h);
       expect(exp() === EXPOSURE_MAX - 1, `a quiet day should lower Exposure by 1: ${exp()}`);
       expect(h.observe().events.some((e) => e.includes('Exposure down to 9/10')), 'the quiet-day drop should be announced');
       // masked crimes don't spoil a quiet day
       h.press('toggle_mask');
       h.sim.addCrimeHeat(2, 'Test alarm!');
-      h.menu('end_day');
+      rollClock(h);
       expect(exp() === EXPOSURE_MAX - 2, `a masked crime shouldn't stop the daily drop: ${exp()}`);
     },
   },
@@ -2890,11 +2915,12 @@ const scenarios: Scenario[] = [
         // tier 1 holds 2: a third stays in your hands, and dirty cash still stashes past it
         h.cheatGiveItem('cyber_stash');
         expect(h.observe().prompt?.includes('full'), `a full store should say so: ${h.observe().prompt}`);
+        placeEssential(h, 'lockbox');
         h.cheatCash(undefined, 12000);
         h.press('interact');
         const msg = h.observe().events.at(-1) ?? '';
         expect(c().hiddenItems.length === 2 && c().hideoutDirtyCash === 12000 && c().dirtyCash === 0, `with storage full, [E] should still stash the cash: stash ${c().hideoutDirtyCash}`);
-        expect(msg.includes('$10,000 hidden') && msg.includes('$2,000 in the open'), `the stash message should split hidden and open cash: ${msg}`);
+        expect(msg.includes('$12,000') && !c().safeDirtyCash, `all deposited cash should remain exposed: ${msg}`);
         h.press('interact');
         expect(h.observe().events.at(-1)?.includes('Hidden storage is full'), `then [E] says it's full: ${h.observe().events.at(-1)}`);
 
@@ -2936,10 +2962,10 @@ const scenarios: Scenario[] = [
 
       // no Exposure, no raid; with Exposure the dice decide (6% a point, counted after the quiet-day drop: 5 -> 4 = 24%)
       sim.hideoutRaidRoll = () => 0.2;
-      h.menu('end_day');
+      rollClock(h);
       expect(c().hideoutRaidAtSec === null, 'no Exposure should mean no raid');
       c().exposure = 5;
-      h.menu('end_day');
+      rollClock(h);
       expect(c().hideoutRaidAtSec !== null && events().includes('TIP-OFF'), `4 Exposure (24%) and a 20% roll should bring a tip-off: ${events()}`);
 
       // at home: one crate hidden, one left on the floor, one in the sedan's trunk, $12,000 stashed
@@ -2972,7 +2998,8 @@ const scenarios: Scenario[] = [
         x: homeBay.x + (nextBay.x - homeBay.x) * 0.55,
         z: homeBay.z + (nextBay.z - homeBay.z) * 0.55,
       };
-      c().hideoutDirtyCash = 12000;
+      c().safeDirtyCash = 10000;
+      c().hideoutDirtyCash = 2000;
 
       // the raid lands when the day clock gets there
       c().dayTimeSec = c().hideoutRaidAtSec!;
@@ -2981,19 +3008,92 @@ const scenarios: Scenario[] = [
       expect(c().hideoutRaidAtSec === null && msg.includes('HIDEOUT RAIDED'), `the raid should land: ${msg}`);
       expect(floor.consumed && boot.consumed && !sedan.trunkSlots.includes(boot.id), 'the floor crate and the duffel in the parked car should be seized');
       expect(!neighbor.consumed, 'the neighboring bay floor crate should survive the raid');
-      expect(c().hiddenItems.length === 1 && c().hideoutDirtyCash === 10000, `hidden storage is untouched: ${c().hiddenItems.length} items, stash $${c().hideoutDirtyCash}`);
+      expect(c().hiddenItems.length === 1 && c().hideoutDirtyCash === 0 && c().safeDirtyCash === 10000, `hidden storage is untouched: ${c().hiddenItems.length} items, stash $${c().hideoutDirtyCash}`);
       expect(me().slots.some((id) => sim.items.find((i) => i.id === id)?.kind === 'sidearm'), 'what you carry is not part of a hideout raid');
       expect(msg.includes('$2,000 dirty') && msg.includes('Gold Duffel') && msg.includes('Hidden storage untouched'), `the raid message lists the losses: ${msg}`);
       expect(c().exposure === 1, `a raid eases Exposure by 3 (4 -> 1): ${c().exposure}`);
 
-      // sleeping through a tipped-off day: the raid comes in the night, before the new day
+      // clock rollover on a tipped-off day: the raid comes in the night, before the new day
       sim.hideoutRaidRoll = () => 0;
       c().exposure = 5;
-      h.menu('end_day');
+      rollClock(h);
       expect(c().hideoutRaidAtSec !== null, 'tipped off again');
       c().hideoutDirtyCash = 11000;
-      h.menu('end_day');
-      expect(c().hideoutDirtyCash === 10000 && events().includes('HIDEOUT RAIDED'), `a pending raid should land overnight: stash ${c().hideoutDirtyCash}`);
+      rollClock(h);
+      expect(c().hideoutDirtyCash === 0 && c().safeDirtyCash === 10000 && events().includes('HIDEOUT RAIDED'), `a pending raid should land overnight: stash ${c().hideoutDirtyCash}`);
+    },
+  },
+  {
+    name: 'bed (#308): login, healing, timing and job bonuses leave the economy alone',
+    run: (h) => {
+      const sim = h.sim;
+      sim.wakeAtBed();
+      const c = sim.career;
+      const local = sim.getLocalAgent();
+      expect(!local.vehicleId && sim.nearEssential(true), 'wake at the starter mattress');
+      local.health = 40;
+      c.launderedTodayByFront.front_laundromat = 123;
+      const before = [c.day, c.dayTimeSec, c.cleanCash, c.bankCash, c.dailyRent];
+      sim.essentialAction('sleep', '');
+      h.wait(2);
+      expect(sim.getLocalAgent().health === 40 && !c.restedSec, 'rest must take time');
+      h.wait(1.2);
+      expect(sim.getLocalAgent().health === 120 && c.restedSec > 599 && c.restedTier === 1, 'mattress heals and grants Well Rested');
+      expect(before.join() === [c.day, c.dayTimeSec, c.cleanCash, c.bankCash, c.dailyRent].join() &&
+        c.launderedTodayByFront.front_laundromat === 123, 'rest must not roll the clock, rent or laundering');
+      for (const kind of ['bed_mid', 'bed_top']) {
+        placeEssential(h, kind);
+        sim.essentialAction('sleep', '');
+        h.wait(3.2);
+        expect(actionRate(c) === 1.25 && payRate(c) === (kind === 'bed_top' ? 1.1 : 1), 'upgraded perks');
+      }
+      c.restedSec = .05;
+      h.wait(.1);
+      expect(sim.getLocalAgent().health === 100 && actionRate(c) === 1 && payRate(c) === 1, 'all temporary perks expire');
+      sim.essentialAction('sleep', '');
+      h.wait(1);
+      const bed = c.placedHideoutItems.find(p => p.kind === 'bed_top')!;
+      sim.essentialAction('pack', bed.id);
+      h.wait(3);
+      sim.wakeAtBed();
+      expect(!c.restedSec && !sim.nearEssential(true), 'packing interrupts rest and keeps the spare mattress packed');
+    },
+  },
+  {
+    name: 'stash (#308): capacity, packing, swaps and the separate Hidden Safe',
+    run: (h) => {
+      const sim = h.sim;
+      const c = sim.career;
+      const home = enterHideout(h);
+      c.dirtyCash = 17500;
+      h.press('interact');
+      expect(!c.hideoutDirtyCash && Number(sim.career.dirtyCash) === 17500, 'no stash, no deposit');
+      const box = placeEssential(h, 'shoebox');
+      h.press('interact');
+      expect(Number(sim.career.hideoutDirtyCash) === 5000 && Number(sim.career.dirtyCash) === 12500, 'excess stays on player');
+      sim.essentialAction('pack', box.id);
+      expect(c.placedHideoutItems.includes(box), 'cannot pack a full stash');
+      placeEssential(h, 'lockbox');
+      expect(!c.placedHideoutItems.includes(box) && Number(sim.career.hideoutDirtyCash) === 5000, 'direct upgrade keeps balance');
+      c.aiFleetCount = 1;
+      c.aiFleetSmuggling = true;
+      tickCareerEconomy(c, sim.city, false, .05, sim.sandbox.pushEvent);
+      expect(c.reservedDirtyCash === 750 && !sim.hideoutStartPlacementFromInventory(box.id), 'pending delivery blocks a too-small swap');
+      c.aiFleetSmuggling = false;
+      tickCareerEconomy(c, sim.city, false, .05, sim.sandbox.pushEvent);
+      expect(!c.reservedDirtyCash, 'cancelled run releases the space');
+      const paid = c.cleanCash;
+      sim.essentialAction('sell', box.id);
+      expect(c.cleanCash === paid + 125 && !c.placeableInventory.some(i => i.id === box.id), 'sell spare for half the original payment');
+      const safe = getHideoutStorageWorldPos(home);
+      h.cheatTeleport(safe.x, safe.z, home.baseY, 0);
+      sim.essentialAction('hide', '');
+      expect(c.safeDirtyCash === 10000 && Number(sim.career.dirtyCash) === 2500, 'safe only takes what fits');
+      c.hideoutRaidAtSec = c.dayTimeSec;
+      h.wait(.1);
+      expect(sim.career.hideoutDirtyCash === 0 && c.safeDirtyCash === 10000, 'raid empties stash and spares safe');
+      sim.essentialAction('recover', '');
+      expect(!c.safeDirtyCash && Number(sim.career.dirtyCash) === 12500, 'recover protected cash');
     },
   },
   {
@@ -3002,6 +3102,7 @@ const scenarios: Scenario[] = [
       const c = h.sim.career;
       h.press('enter_exit');
       arrived(h, 'hideout');
+      placeEssential(h, 'lockbox');
       const carried = c.dirtyCash;
       expect(h.observe().prompt?.includes('Stash'), `hideout should offer to stash: ${h.observe().prompt}`);
       h.press('interact');
@@ -3213,7 +3314,7 @@ const scenarios: Scenario[] = [
       h.press('interact');
       expect(bank() === before && h.observe().events.at(-1)?.includes('Come back tomorrow'), `cap reached: ${h.observe().events.at(-1)}`);
       // a new day resets the cap
-      h.menu('end_day');
+      rollClock(h);
       expect((c.launderedTodayByFront[front.id] ?? 0) === 0, 'the cap should reset each day');
     },
   },
@@ -3248,6 +3349,7 @@ const scenarios: Scenario[] = [
       h.press('enter_exit');
       h.cheatGiveItem('cash_dirty');
       arrived(h, 'hideout');
+      placeEssential(h, 'lockbox');
       const onYou = h.sim.career.dirtyCash;
       const stash = h.sim.career.hideoutDirtyCash;
       h.press('interact');
@@ -4734,7 +4836,7 @@ const scenarios: Scenario[] = [
       h.wait(185);
       expect(Math.round(placed.printer!.stored) === 1000 && placed.printer!.status === 'daily_max', `should stop at $1,000: ${JSON.stringify(placed.printer)}`);
       expect(h.sim.sandbox.eventLog.some((e) => e.text.includes('Daily Max')), 'the Daily Max should be announced');
-      h.menu('end_day');
+      rollClock(h);
       h.wait(5);
       expect(Math.round(placed.printer!.stored) === 1000, 'uncollected cash blocks more printing after rollover');
       facePrinterSlot(h, hideout, 'floor_3');

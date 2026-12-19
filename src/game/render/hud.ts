@@ -1,3 +1,4 @@
+import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
@@ -44,7 +45,7 @@ export interface HudCallbacks {
   onTakeHidden: () => void;
   onStowHeldItem: () => void;
   onPlaceFromInventory: (invId: string) => void;
-  onEndDay: () => void;
+  onEssential: (action: string, id: string) => void;
 }
 
 /** Event-feed lines are shown for this long after they appear, fading out over the last EVENT_FADE_SEC. */
@@ -478,6 +479,14 @@ export class GameHUD {
       .join('');
 
     const carried = snap.items.filter((i) => snap.localAgent.slots.includes(i.id));
+    const bed = activeEssential(c, true);
+    const stash = activeEssential(c, false);
+    const button = (action: string, label: string, id = '') =>
+      `<button class="sr-btn sr-btn-sm" data-essential="${action}" data-unit="${esc(id)}">${esc(label)}</button>`;
+    const store = Object.entries(ESSENTIALS).filter(([, spec]) => spec.cost).map(([id, spec]) => {
+      const perk = spec.capacity ? `holds $${spec.capacity.toLocaleString()}` : spec.tier === 2 ? '+25% action speed' : '+speed & 10% pay';
+      return button('buy', `${spec.label} · ${perk} · $${spec.cost.toLocaleString()}C`, id);
+    }).join('');
     const gunsHtml = GUN_ITEM_KINDS.map((kind) => {
       const spec = GUNS[kind];
       const gun = carried.find((i) => i.kind === kind);
@@ -507,7 +516,7 @@ export class GameHUD {
       ${this.lockerPanel(snap)}
       <div class="sr-hq-sec">HIDDEN STORAGE · A POLICE RAID WON'T FIND WHAT'S HIDDEN</div>
       <div class="sr-hq-stats">
-        <span>CASH HIDDEN: <b style="color:#f5b700">$${(c.hideoutDirtyCash - stashInTheOpen(c)).toLocaleString()} / $${hiddenCashCap(c).toLocaleString()}</b></span>
+        <span>CASH HIDDEN: <b style="color:#f5b700">$${c.safeDirtyCash.toLocaleString()} / $${hiddenCashCap(c).toLocaleString()}</b></span>
         ${stashInTheOpen(c) > 0 ? `<span>IN THE OPEN: <b style="color:#f87171">$${stashInTheOpen(c).toLocaleString()}</b></span>` : ''}
         <span>ITEMS: <b>${hiddenCount(c)}/${snap.locker.capacity}</b>${c.hiddenItems.length > 0 ? ` · ${c.hiddenItems.map((h) => ITEM_TEMPLATES[h.kind]?.shortLabel ?? h.kind).join(', ')}` : hiddenCount(c) ? ' · Gear in safe' : ' · [E] with a crate or duffel in hand to hide it'}</span>
       </div>
@@ -539,10 +548,18 @@ export class GameHUD {
         <button class="sr-btn sr-btn-sm" id="sr-hq-respray">Repair &amp; Respray (up to $800C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-bumper">Van Ram Bumper ($2,500C)</button>
         ${nextEstate ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-estate">Upgrade -> ${nextEstate.name} ($${nextEstate.costClean.toLocaleString()}C)</button>` : ''}
-        ${c.hideoutDirtyCash > 0 ? `<button class="sr-btn sr-btn-sm" id="sr-hq-stash">Take $${c.hideoutDirtyCash.toLocaleString()} Dirty Cash from the stash</button>` : ''}
         ${c.loanSharkDebt > 0 ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-debt">Pay Loan Shark Debt ($${c.loanSharkDebt.toLocaleString()}C)</button>` : ''}
         <button class="sr-btn sr-btn-sm" id="sr-hq-stow">Stow Held Item -&gt; Placeable Inventory</button>
-        <button class="sr-btn sr-btn-sm" id="sr-hq-day">SLEEP / PAY DAY ${c.day} RENT ($${c.dailyRent.toLocaleString()}C)</button>
+      </div>
+      <div class="sr-hq-section">
+        <div class="sr-hq-title">HOME · USE BESIDE EACH ITEM</div>
+        <div class="sr-action-row">
+          ${bed ? button('sleep', 'Rest 3s · 120 HP for 10 min') + button('pack', 'Pack bed', bed.id) : 'Place a bed to rest'}
+          ${stash && isEssential(stash.kind) ? `<button class="sr-btn sr-btn-sm" id="sr-hq-stash">Take $${c.hideoutDirtyCash.toLocaleString()} · [E] deposit up to $${ESSENTIALS[stash.kind].capacity.toLocaleString()}</button>` + button('pack', 'Pack stash', stash.id) : 'Place a stash for Dirty Cash'}
+          ${button('hide', 'Put Dirty Cash in Hidden Safe')}${button('recover', 'Take from Hidden Safe')}
+        </div>
+        <div class="sr-hq-title">BUY · PLACE TO REPLACE CURRENT UNIT</div>
+        <div class="sr-action-row">${store}</div>
       </div>
       <div class="sr-hq-section">
         <div class="sr-hq-title">PLACEABLE INVENTORY (${c.placeableInventory.length}) · [B] PLACEMENT MODE</div>
@@ -552,7 +569,7 @@ export class GameHUD {
             : `<div class="sr-action-row">${c.placeableInventory
                 .map((it) => {
                   const lbl = ITEM_TEMPLATES[it.kind]?.shortLabel ?? it.kind;
-                  return `<button class="sr-btn sr-btn-sm" data-place-inv="${esc(it.id)}">Place ${esc(lbl)}</button>`;
+                  return `<button class="sr-btn sr-btn-sm" data-place-inv="${esc(it.id)}">Place ${esc(lbl)}</button>` + (isEssential(it.kind) && it.value ? button('sell', `Sell ${lbl} · $${Math.floor(it.value / 2)}C`, it.id) : '');
                 })
                 .join('')}</div>`
         }
@@ -593,7 +610,12 @@ export class GameHUD {
         this.toggleHideout(false);
       });
     });
-    this.hideoutModal.querySelector('#sr-hq-day')?.addEventListener('click', this.callbacks.onEndDay);
+    this.hideoutModal.querySelectorAll<HTMLElement>('[data-essential]').forEach(el => {
+      el.onclick = () => {
+        this.callbacks.onEssential(el.dataset.essential!, el.dataset.unit!);
+        if (el.dataset.essential === 'sleep') this.toggleHideout(false);
+      };
+    });
   }
 
   public update(snap: SimSnapshot): void {
@@ -637,6 +659,7 @@ export class GameHUD {
     `);
     const alerts: string[] = [];
     if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE: HEAT COOLS DOWN HERE</span>');
+    if (snap.career.restedSec > 0) alerts.push(`<span>WELL RESTED · ${Math.ceil(snap.career.restedSec)}s</span>`);
     if (snap.localAgent.masked) alerts.push('<span class="sr-tag-red">MASKED</span>');
     if (snap.career.bustedTimer > 0.2) alerts.push(`<span class="sr-tag-red">BUSTED ${Math.round((snap.career.bustedTimer / 3.5) * 100)}%</span>`);
     const stop = snap.policeStop;
@@ -754,10 +777,10 @@ export class GameHUD {
     const foot: string[] = [`<span>RENT $${snap.career.dailyRent.toLocaleString()}/DAY</span>`];
     // what's safe from robbery and busts, under the cash you're carrying
     const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
-    // only the hidden part of the stash is safe from a raid (#45); the rest gets its own warning row below
+    // Only cash explicitly put into Hidden Storage is safe in a raid.
     const openStash = stashInTheOpen(snap.career);
-    const hiddenStash = snap.career.hideoutDirtyCash - openStash;
-    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">STASH $${hiddenStash.toLocaleString()}</span>`);
+    const hiddenStash = snap.career.safeDirtyCash;
+    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">SAFE $${hiddenStash.toLocaleString()}</span>`);
     if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
     // Exposure only shows once the police have something on you (#45)
     const exposure = snap.career.exposure;
@@ -767,7 +790,7 @@ export class GameHUD {
         : '';
     const raidRow = [
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-exposure sr-exposure-high" title="Police were tipped off: they raid your hideout later today"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
-      openStash > 0 ? `<div class="sr-exposure" title="Stashed dirty cash above the hidden limit: a raid can take it"><span>STASH IN THE OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
+      openStash > 0 ? `<div class="sr-exposure" title="Dirty Cash in the stash: a raid can take it"><span>STASH IN THE OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
     ].join('');
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
     setHtml(fundsEl, `
@@ -870,7 +893,7 @@ export class GameHUD {
       const c = snap.career;
       const beltSig = JSON.stringify([snap.localAgent.utilityBelt, snap.localAgent.slots, c.storedGear, snap.locker.inside, snap.locker.near, c.hiddenItems.length]);
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
-      const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
+      const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.safeDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${c.aiFleetSmuggling}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
       if (sig !== this.lastModalSig) {
         this.lastModalSig = sig;
         this.renderHideoutModal(snap);

@@ -1,3 +1,4 @@
+import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { taxiAction, stepTaxi, type TaxiAction, type TaxiShift } from './taxi';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
@@ -44,7 +45,7 @@ import { type CivilianEvent, type Pedestrian, type PedestrianPopulation, type Tr
 import type { RagdollWorld } from './ragdoll';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
-  advanceWorkDay,
+  hiddenCashCap,
   buyFrontBusiness,
   buyUtilityTool,
   bustFine,
@@ -55,7 +56,6 @@ import {
   hiddenSlotCap,
   equippedTools,
   hiddenCount,
-  stashSplitText,
   stashInTheOpen,
   RAID_EXPOSURE_RELIEF,
   raiseExposure,
@@ -462,6 +462,7 @@ export class GameSimulation {
   /** Reload the career save and respawn every world entity */
   public resetWorld(): void {
     this.sandbox.reset();
+    this.sleepRemaining = 0;
     this.taxi = null;
     this.triggeredSecrets.clear();
     this.policeStop = null;
@@ -753,7 +754,7 @@ export class GameSimulation {
     } else if (!held) {
       this.printerHold = null;
       this.collectFromPrinter(hold.item);
-    } else if ((hold.sec += dt) >= PRINTER_HOLD_SEC) {
+    } else if ((hold.sec += dt * actionRate(this.career)) >= PRINTER_HOLD_SEC) {
       this.printerHold = null;
       this.pickUpPrinter(local, hold.item);
     }
@@ -1244,10 +1245,145 @@ export class GameSimulation {
     if (site.nodes.return_walkway) this.city.placements.hideout_agent_return = { siteId: buildingId, nodeId: 'return_walkway' };
   }
 
-  /** Hideout terminal: take the whole dirty-cash stash back onto you (only inside an owned hideout) */
+  private relocateEssential(placed: typeof this.career.placedHideoutItems[number], home: BuildingDef): void {
+    const slot = getHideoutPlacementSlots(home).find(p => p.id === (isBed(placed.kind) ? 'floor_1' : 'bench_2'));
+    if (!slot) return;
+    const { x, y, z, yaw } = slot;
+    Object.assign(placed, { hideoutId: home.id, x, y, z, yaw });
+  }
+
+  private sleepRemaining = 0;
+
+  /** Browser login. The headless driving harness can also explicitly exercise this spawn. */
+  public wakeAtBed(): void {
+    const c = this.career;
+    const home = this.city.buildings.find(b => b.id === c.activeHideoutId);
+    if (!home) return;
+    const firstLogin = !c.starterBedGranted;
+    if (firstLogin) {
+      c.placeableInventory.push({ id: 'starter_bed', kind: 'bed_mattress', value: 0 });
+      c.starterBedGranted = true;
+    }
+    for (const id of firstLogin ? ['legacy_stash', 'starter_bed'] : []) {
+      const inv = c.placeableInventory.find(i => i.id === id);
+      if (!inv || activeEssential(c, isBed(inv.kind))) continue;
+      const slot = getHideoutPlacementSlots(home).find(p =>
+        (isBed(inv.kind) ? p.id.startsWith('floor') : p.id.startsWith('bench')) &&
+        !c.placedHideoutItems.some(other => distXZ(other, p) < (isBed(inv.kind) ? 1.65 : .95)));
+      if (!slot) continue;
+      const { x, y, z, yaw } = slot;
+      c.placedHideoutItems.push({ ...inv, x, y, z, yaw, hideoutId: home.id });
+      c.placeableInventory.splice(c.placeableInventory.indexOf(inv), 1);
+      const item = createItem(inv.kind, { x, y, z });
+      Object.assign(item, { placedHideoutItemId: id, yaw, value: 0, grounded: true });
+      this.items.push(item);
+    }
+    saveCareerToStorage(c);
+    const local = this.getLocalAgent();
+    if (c.restedSec > 0) local.health = 120;
+    const bed = activeEssential(c, true);
+    if (!bed) return;
+    const car = this.vehicles.find(v => v.id === local.vehicleId);
+    if (car) car.driverId = null;
+    local.vehicleId = null;
+    local.insideBuildingId = home.id;
+    // Stand beside the mattress, including when the player places it against a wall.
+    const sides = [1, -1].map(sign => ({
+      x: bed.x + Math.cos(bed.yaw) * sign,
+      y: home.baseY,
+      z: bed.z - Math.sin(bed.yaw) * sign,
+    }));
+    local.pos = sides.find(p => isPointInsideHideoutPlacementBounds(home, p.x, p.z, .45) &&
+      !c.placedHideoutItems.some(other => other !== bed && distXZ(other, p) < .8))
+      ?? sides.find(p => isPointInsideHideoutPlacementBounds(home, p.x, p.z, .45)) ?? sides[0];
+    local.yaw = Math.atan2(bed.x - local.pos.x, bed.z - local.pos.z);
+  }
+
+  public nearEssential(bed: boolean): boolean {
+    const local = this.getLocalAgent();
+    const placed = activeEssential(this.career, bed);
+    return !!placed && local.alive && !local.vehicleId && local.insideBuildingId === placed.hideoutId &&
+      distXZ(local.pos, placed) <= 2.6;
+  }
+
+  public essentialAction(action: string, id: string): void {
+    const local = this.getLocalAgent();
+    const home = this.currentHideoutBuilding(local);
+    if (!home || !local.alive || local.vehicleId || home.id !== this.career.activeHideoutId) return;
+    const c = this.career;
+    const info = (text: string) => this.sandbox.pushEvent(text, 'info');
+    const inv = c.placeableInventory.find(i => i.id === id);
+    if (action === 'buy') {
+      const kind = id as ItemKind;
+      if (!isEssential(kind)) return;
+      const spec = ESSENTIALS[kind];
+      if (!spec.cost || !payClean(c, spec.cost)) return info('Need more Clean Cash.');
+      c.placeableInventory.push({ id: `home_${Date.now()}_${c.placeableInventory.length}`, kind, value: spec.cost });
+      info(`${spec.label} packed. Place from inventory below.`);
+    } else if (action === 'sell') {
+      if (!inv || !isEssential(inv.kind) || !inv.value) return;
+      c.cleanCash += Math.floor(inv.value / 2);
+      c.placeableInventory.splice(c.placeableInventory.indexOf(inv), 1);
+    } else if (action === 'hide' || action === 'recover') {
+      if (!this.nearHideoutHiddenStorage(local, home)) return info('Stand beside Hidden Storage.');
+      const amount = action === 'hide' ? Math.min(c.dirtyCash, Math.max(0, hiddenCashCap(c) - c.safeDirtyCash)) : -c.safeDirtyCash;
+      c.safeDirtyCash += amount;
+      c.dirtyCash -= amount;
+      info(`Hidden Safe · $${c.safeDirtyCash.toLocaleString()} protected`);
+    } else if (action === 'sleep') {
+      if (!this.nearEssential(true)) return info('Stand by your bed.');
+      this.sleepRemaining = 3;
+      return info('Resting · stay by the bed for 3 seconds.');
+    } else if (action === 'pack') {
+      const placed = c.placedHideoutItems.find(p => p.id === id);
+      if (!placed || !isEssential(placed.kind) || !this.nearEssential(isBed(placed.kind))) return info('Move closer to pack.');
+      if (!isBed(placed.kind) && (c.hideoutDirtyCash || c.reservedDirtyCash)) return info('Empty the stash and wait for deliveries first.');
+      this.packEssential(placed.id);
+    } else return;
+    saveCareerToStorage(c);
+  }
+
+  private packEssential(id: string): void {
+    const c = this.career;
+    const index = c.placedHideoutItems.findIndex(p => p.id === id && p.hideoutId === c.activeHideoutId);
+    if (index < 0) return;
+    const [placed] = c.placedHideoutItems.splice(index, 1);
+    c.placeableInventory.push({ id: placed.id, kind: placed.kind, value: placed.value });
+    this.items = this.items.filter(i => i.placedHideoutItemId !== id);
+    if (isBed(placed.kind)) this.sleepRemaining = 0;
+  }
+
+  private stepRest(local: AgentState, dt: number): void {
+    const c = this.career;
+    if (c.restedSec > 0) {
+      const prev = c.restedSec;
+      c.restedSec = Math.max(0, prev - dt);
+      if (!c.restedSec) {
+        local.health = Math.min(local.health, 100);
+        c.restedTier = 0;
+      }
+      if (!c.restedSec || Math.floor(prev / 10) !== Math.floor(c.restedSec / 10)) saveCareerToStorage(c);
+    }
+    if (!this.sleepRemaining) return;
+    if (!this.nearEssential(true)) {
+      this.sleepRemaining = 0;
+      this.sandbox.pushEvent('Rest interrupted.', 'info');
+      return;
+    }
+    this.sleepRemaining = Math.max(0, this.sleepRemaining - dt);
+    if (this.sleepRemaining) return;
+    const bed = activeEssential(c, true);
+    if (!bed || !isEssential(bed.kind)) return;
+    c.restedTier = ESSENTIALS[bed.kind].tier;
+    c.restedSec = 600;
+    local.health = 120;
+    this.sandbox.pushEvent('Well Rested · 120 HP for 10 minutes', 'success');
+    saveCareerToStorage(c);
+  }
+
   public hideoutTakeStash(): void {
-    if (!this.isOwnedHideout(this.getLocalAgent().insideBuildingId)) {
-      this.sandbox.pushEvent('The stash is at your hideout.', 'info');
+    if (!this.nearEssential(false)) {
+      this.sandbox.pushEvent('Stand beside your Cash Stash.', 'info');
       return;
     }
     const res = takeFromStash(this.career);
@@ -1363,6 +1499,11 @@ export class GameSimulation {
     }
     const inv = this.career.placeableInventory.find((x) => x.id === invId);
     if (!inv) return false;
+    if (isEssential(inv.kind) && !isBed(inv.kind) && activeEssential(this.career, false) &&
+        this.career.hideoutDirtyCash + this.career.reservedDirtyCash > ESSENTIALS[inv.kind].capacity) {
+      this.sandbox.pushEvent('Withdraw cash first. The replacement cannot hold the balance and incoming deliveries.', 'info');
+      return false;
+    }
     return this.beginPlacement('inventory', inv.id, inv.kind, hideout);
   }
 
@@ -1458,6 +1599,10 @@ export class GameSimulation {
       printer = entity.printer;
     }
 
+    if (isEssential(p.kind)) {
+      const previous = activeEssential(this.career, isBed(p.kind));
+      if (previous) this.packEssential(previous.id);
+    }
     this.career.placedHideoutItems.push({
       id: pid,
       hideoutId: hideout.id,
@@ -1480,14 +1625,15 @@ export class GameSimulation {
 
   /** Something placed here already takes up this spot. Printers use their real size and rotation, other items a radius. */
   private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number, radius: number): boolean {
-    const size = (kind: PrinterKind) => ({ w: PRINTER_SIZE[kind][0], d: PRINTER_SIZE[kind][2] });
+    const size = (kind: ItemKind) => {
+      if (kind === 'tool_locker') return { w: .9, d: .55 };
+      const [w, , d] = isEssential(kind) ? ESSENTIALS[kind].size : isPrinter(kind) ? PRINTER_SIZE[kind] : [.6, .6, .6];
+      return { w, d };
+    };
     return this.career.placedHideoutItems.some((other) => {
       if (other.hideoutId !== p.hideoutId) return false;
-      if (p.kind === 'tool_locker' || other.kind === 'tool_locker') {
-        const dimensions = (k: ItemKind) => isPrinter(k) ? size(k) : k === 'tool_locker' ? { w: 0.9, d: 0.55 } : { w: 0.58, d: 0.46 };
-        return footprintsOverlap({ x, z, yaw, ...dimensions(p.kind) }, { ...other, ...dimensions(other.kind) }, 0.05);
-      }
-      if (isPrinter(p.kind) && isPrinter(other.kind)) {
+      if (isEssential(p.kind) && isEssential(other.kind) && isBed(p.kind) === isBed(other.kind)) return false;
+      if (p.kind === 'tool_locker' || other.kind === 'tool_locker' || isEssential(p.kind) || isEssential(other.kind) || (isPrinter(p.kind) && isPrinter(other.kind))) {
         return footprintsOverlap({ x, z, yaw, ...size(p.kind) }, { x: other.x, z: other.z, yaw: other.yaw, ...size(other.kind) }, 0.05);
       }
       return Math.hypot(other.x - x, other.z - z) < radius;
@@ -1512,7 +1658,7 @@ export class GameSimulation {
     if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
-      const floorOnly = p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
+      const floorOnly = isBed(p.kind) || p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
         if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset, 0.55)) continue;
@@ -1528,14 +1674,17 @@ export class GameSimulation {
       }
     }
 
-    const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, 0.7);
+    const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, isBed(p.kind) ? 1.19 : 0.7);
     p.x = tx;
     p.y = ty;
     p.z = tz;
     p.yaw = yaw;
     p.snappedSlotLabel = snappedLabel;
     p.snapEnabled = this.placementSnapEnabled;
-    p.valid = inBounds && !this.placementTaken(p, tx, tz, yaw, 0.65);
+    const fits = !isEssential(p.kind) || isBed(p.kind) ||
+      ESSENTIALS[p.kind].capacity >= this.career.hideoutDirtyCash + this.career.reservedDirtyCash ||
+      (!activeEssential(this.career, false) && p.sourceId === 'legacy_stash');
+    p.valid = fits && inBounds && !this.placementTaken(p, tx, tz, yaw, 0.65);
   }
 
   public payDebt(): void {
@@ -1563,18 +1712,12 @@ export class GameSimulation {
     this.sandbox.pushEvent(`Armored Ram Bumper installed on ${van.label}—can smash 1 Bridge Roadblock!`, 'gold');
   }
 
-  public hideoutEndDayAndPayRent(): void {
-    // a raid that was coming today lands while you sleep
-    if (this.career.hideoutRaidAtSec !== null) this.runHideoutRaid();
-    advanceWorkDay(this.career, this.city, this.sandbox.pushEvent, this.hideoutRaidRoll);
-  }
-
   /** Dice for Hideout Raid tip-offs (#45); scenarios swap in a fixed roll */
   public hideoutRaidRoll: () => number = Math.random;
 
   /**
    * Hideout Raid (#45): police search your hideout. They take illicit goods lying there or in your cars parked
-   * there, and stashed dirty cash above the hidden limit. Hidden Storage, and anything on you, is untouched.
+   * there, and all cash in the stash. Hidden Storage, and anything on you, is untouched.
    */
   private runHideoutRaid(): void {
     this.career.hideoutRaidAtSec = null;
@@ -1635,7 +1778,7 @@ export class GameSimulation {
       return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? k}`;
     });
     const lost = [...lostTools, ...names, ...(cash > 0 ? [`$${cash.toLocaleString()} dirty from the stash`] : [])];
-    const kept = hiddenCount(this.career) > 0 || this.career.hideoutDirtyCash > 0 ? ' · Hidden storage untouched' : '';
+    const kept = hiddenCount(this.career) > 0 || this.career.safeDirtyCash > 0 ? ' · Hidden storage untouched' : '';
     this.sandbox.pushEvent(`HIDEOUT RAIDED · ${lost.length > 0 ? `Seized: ${lost.join(', ')}` : 'They found nothing'}${kept}`, 'alert');
   }
 
@@ -1899,7 +2042,9 @@ export class GameSimulation {
 
     // Ensure starter hideout is owned and restore any physically placed hideout items (#217)
     this.ensureStarterHideoutOwned();
+    const home = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
     for (const placed of this.career.placedHideoutItems) {
+      if (home && placed.hideoutId !== home.id && isEssential(placed.kind)) this.relocateEssential(placed, home);
       if (isGun(placed.kind)) continue;
       if (!this.city.buildings.some((b) => b.id === placed.hideoutId)) continue;
       const item = createItem(placed.kind, { x: placed.x, y: placed.y, z: placed.z });
@@ -2374,6 +2519,7 @@ export class GameSimulation {
     this.stepPoliceDetectionAndBust(local, inOutskirts, dt);
 
     // 9. Tick Sandbox Economy (Day Clock, Money Printers, AI Fleet, Raids, Heat Cooling)
+    this.stepRest(local, dt);
     tickCareerEconomy(this.career, this.city, inOutskirts, dt, this.sandbox.pushEvent, this.hideoutRaidRoll);
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
     this.printerSaveSec += dt;
@@ -2432,7 +2578,7 @@ export class GameSimulation {
       local.reload = undefined;
       return;
     }
-    local.reload.sec -= dt;
+    local.reload.sec -= dt * actionRate(this.career);
     if (local.reload.sec > 0) return;
     local.reload = undefined;
     const rounds = Math.min(GUNS[gun.kind].magazine - (gun.ammo ?? 0), gun.spareAmmo ?? 0);
@@ -2866,8 +3012,12 @@ export class GameSimulation {
           placed.x = hideoutBldg.x - 1.5 + (idx % 4) * 1.0;
           placed.y = hideoutBldg.baseY + (placed.kind === 'tool_locker' ? 0.02 : 0.25);
           placed.z = hideoutBldg.z + Math.floor(idx / 4) * 1.0;
+          if (isEssential(placed.kind)) this.relocateEssential(placed, hideoutBldg);
           const entity = this.items.find((i) => i.placedHideoutItemId === placed.id);
-          if (entity) entity.pos = { x: placed.x, y: placed.y, z: placed.z };
+          if (entity) {
+            entity.pos = { x: placed.x, y: placed.y, z: placed.z };
+            entity.yaw = placed.yaw;
+          }
         });
         saveCareerToStorage(this.career);
       }
@@ -2899,14 +3049,21 @@ export class GameSimulation {
         );
         return;
       }
-      const res = cashInCarriedItems(local, this.items, ['cash_dirty']);
-      if (res.total > 0) {
-        this.career.hideoutDirtyCash += res.total;
+      if (this.nearEssential(false) && this.isHoldingKind(local, 'cash_dirty')) {
+        if (!stashRoom(this.career)) {
+          this.sandbox.pushEvent('Cash Stash full.', 'info');
+          return;
+        }
+        const res = cashInCarriedItems(local, this.items, ['cash_dirty']);
+        this.career.dirtyCash += res.total;
+        const amount = Math.min(res.total, stashRoom(this.career));
+        this.career.hideoutDirtyCash += amount;
+        this.career.dirtyCash -= amount;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`Stashed $${res.total.toLocaleString()} Dirty Cash at ${hideoutBldg.name}. ${stashSplitText(this.career)}`, 'success');
+        this.sandbox.pushEvent(`Stashed $${amount.toLocaleString()} · excess kept on you.`, 'info');
         return;
       }
-      if (this.career.dirtyCash > 0) {
+      if (this.nearEssential(false) && this.career.dirtyCash > 0) {
         const stash = stashDirtyCash(this.career);
         this.sandbox.pushEvent(stash.msg, stash.ok ? 'success' : 'info');
         return;
@@ -2959,7 +3116,7 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => Boolean((i.printer || i.kind === 'tool_locker') && i.placedHideoutItemId);
+    const skipPickup = (i: ItemEntity) => Boolean((i.printer || isEssential(i.kind) || i.kind === 'tool_locker') && i.placedHideoutItemId);
     const nearestLoose = local.vehicleId ? undefined : this.items
       .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
       .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
@@ -3291,7 +3448,7 @@ export class GameSimulation {
           const delivered = (pallet ?? parked!.pallet)!;
           const unloadFrom = lv ?? parked?.vehicle ?? null;
           const integrity = Math.max(0.25, (delivered.freightIntegrity ?? 100) / 100);
-          const pay = Math.round(fj.payoutClean * integrity);
+          const pay = Math.round(fj.payoutClean * integrity * payRate(this.career));
           // Consume delivered pallet from hand or trunk
           const slotIdx = local.slots.indexOf(delivered.id);
           if (slotIdx !== -1) local.slots[slotIdx] = null;
@@ -3478,8 +3635,11 @@ export class GameSimulation {
           return `${storageLabel} full (${cap}/${cap}) · [Q] Place on floor · [U] Hideout Terminal`;
         }
       }
-      if (this.isHoldingKind(local, 'cash_dirty')) return `[E] Stash held Dirty Cash · [Q] Place on floor · [U] Hideout Terminal`;
-      if (this.career.dirtyCash > 0) return `[E] Stash $${this.career.dirtyCash.toLocaleString()} Dirty Cash · [U] Hideout Terminal`;
+      if (this.nearEssential(false) && this.isHoldingKind(local, 'cash_dirty')) return `[E] Stash held Dirty Cash · [Q] Place on floor · [U] Hideout Terminal`;
+      if (this.nearEssential(false) && this.career.dirtyCash > 0) {
+        const deposit = Math.min(stashRoom(this.career), this.career.dirtyCash);
+        return deposit ? `[E] Stash $${deposit.toLocaleString()} Dirty Cash · [U] Hideout Terminal` : 'Cash Stash full · [U] Withdraw';
+      }
       if (this.nearHideoutHiddenStorage(local, hideoutBldg) && this.career.hiddenItems.length > 0) {
         const last = this.career.hiddenItems.at(-1)!;
         const lastLabel = ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind;
