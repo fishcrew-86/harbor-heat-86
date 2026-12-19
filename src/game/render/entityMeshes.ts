@@ -1,3 +1,5 @@
+import { createEssential } from './essentialMesh';
+import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
@@ -80,6 +82,7 @@ export interface AgentRig {
 }
 
 export interface ItemRig {
+  syncStash?: (open: boolean, dt: number) => void;
   root: THREE.Group;
   /** Local-space bounds of the model at rest (for seating it in a trunk or on a floor). */
   bounds: THREE.Box3;
@@ -1038,6 +1041,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
 }
 
 export function createItemRig(item: ItemEntity): ItemRig {
+  if (isEssential(item.kind)) return createEssential(item.kind);
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
     const model = createPrinterModel(item.kind);
