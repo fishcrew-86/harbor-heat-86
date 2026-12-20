@@ -115,6 +115,9 @@ export function loadOrUnloadVehicleTrunk(
     if (vehicle.trunkSlots.length >= spec.trunkCapacity) {
       return { ok: false, message: `${vehicle.label} trunk is full (${spec.trunkCapacity}/${spec.trunkCapacity}).` };
     }
+    if (active.needsTruck && vehicle.archetype !== 'truck') {
+      return { ok: false, message: 'Steel needs a box truck. Pin yours in Jobly [P].' };
+    }
     if (active.category === 'bulk' && !spec.canHoldBulk) {
       return { ok: false, message: `${active.label} is HEAVY BULK—requires Cargo Van or Freight Truck!` };
     }
