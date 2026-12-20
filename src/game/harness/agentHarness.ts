@@ -69,7 +69,7 @@ export type MenuAction =
   | 'ram_bumper'
   | 'upgrade_estate'
   | 'hire_ai_fleet'
-  | 'toggle_smuggling'
+  | `fleet:${number}:${'east' | 'pier' | 'park'}`
   | `buy_tool:${UtilityToolId}`
   | `buy_printer:${PrinterKind}`
   | `buy_front:${string}`;
@@ -248,7 +248,10 @@ export class AgentHarness {
   /** Trigger a hideout terminal / burner phone button exactly like the HUD does */
   public menu(action: MenuAction): void {
     const s = this.sim;
-    if (action.startsWith('buy_tool:')) s.hideoutBuyTool(action.slice(9) as UtilityToolId);
+    if (action.startsWith('fleet:')) {
+      const [, slot, route] = action.split(':');
+      if (route === 'east' || route === 'pier' || route === 'park') s.assignFleet(Number(slot), route);
+    } else if (action.startsWith('buy_tool:')) s.hideoutBuyTool(action.slice(9) as UtilityToolId);
     else if (action.startsWith('buy_gun:')) s.hideoutBuyGun(action.slice(8) as GunItemKind);
     else if (action.startsWith('buy_suppressor:')) s.hideoutBuySuppressor(action.slice(15) as GunItemKind);
     else if (action.startsWith('buy_printer:')) s.hideoutBuyPrinter(action.slice(12) as PrinterKind);
@@ -264,7 +267,6 @@ export class AgentHarness {
         ram_bumper: () => s.hideoutEquipRamBumper(),
         upgrade_estate: () => s.hideoutUpgradeRealEstate(),
         hire_ai_fleet: () => s.hideoutHireAiFleet(),
-        toggle_smuggling: () => s.hideoutToggleSmuggling(),
       };
       const fn = map[action];
       if (!fn) throw new Error(`Unknown menu action: ${action}`);
@@ -689,6 +691,7 @@ export class AgentHarness {
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
         tools: (Object.keys(me.utilityBelt) as UtilityToolId[]).filter((t) => me.utilityBelt[t]),
       },
+      fleet: this.sim.fleetRuns.map(run => ({ ...run.contract, slot: run.slot, status: run.status, pos: { ...run.van.pos } })),
       vehicle: v ? this.describeVehicle(v) : null,
       wallet: {
         clean: c.cleanCash, // Wallet: on you
