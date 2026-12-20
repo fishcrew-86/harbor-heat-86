@@ -406,3 +406,18 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **First slice:** one heist guard, with a scenario in `test:scenarios` for noticing the player, losing sight and giving up, run twice from the same seed to prove identical results.
 - **Rationale:** The sim must replay identically on the server and in scenarios, which rules out libraries that read the real clock or `Math.random` inside the tick. Both libraries can be driven this way: Mistreevous takes `random()` and `getDeltaTime()` options, and Yuka's steering and vision need neither. Splitting decision from movement keeps trees readable and lets the same trees drive guards and police. Yuka was last released in 2022, so it is isolated behind an adapter.
 - **Considered Options:** Yuka alone, using its state machine and goal system (viable; rejected for now because text-defined trees are easier to tune and review); hand-written state machines (rejected: they grow tangled once heat levels and alerts combine); Yuka's navmesh (rejected: duplicates the road graph and baked nav); Yuka's vehicle movement for police cars (rejected: bypasses vehicle physics); letting libraries use the real clock and `Math.random` (rejected: breaks replay and host authority).
+
+---
+
+## ADR-031: In-Game Radio From Offline-Generated Music
+- **Status:** Proposed
+- **Decision:**
+  - Vehicles get a radio. One control cycles stations and off; #404 picks the key, which must not be `[R]` (vehicle recover). Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
+  - Music is generated offline with ACE-Step 1.5 (MIT code and MIT weights; its model card states commercial use is allowed). Nothing generates at runtime, and the game never depends on a GPU or a model.
+  - What is playing is a pure function of the host-authoritative day clock: `nowPlaying(station, clockSec)` returns a track and offset by looping the station's playlist. Everyone in a car hears the same song at the same moment. No audio is sent over the network.
+  - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (leaving the vehicle, phone calls, sirens) lives in one place. Stations load lazily on first tune.
+  - Track files are not committed. A manifest in the repo points to compressed ogg/mp3 hosted outside git. The generation script, prompts, model name and version for every track live in the repo so any track can be regenerated.
+  - A human picks the final tracks. Loudness is normalised across tracks and loop seams are checked before a station ships.
+  - Out of scope for the first station set: DJ voice lines, ads, a Hideout station and in-world speakers.
+- **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. Keeping files out of git avoids repo bloat, matching the no-bloat rule for captures.
+- **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Committing audio files to the repo (rejected: bloat). Syncing playback position over the network (rejected: the clock already gives the same result).
