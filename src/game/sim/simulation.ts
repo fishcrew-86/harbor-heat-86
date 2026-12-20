@@ -1,3 +1,5 @@
+import { placementSize } from '../data/placementSize';
+import { fitsHideout, blockPrinters } from './placement';
 import { checkout, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
 import { FleetRun } from './fleet';
@@ -22,7 +24,7 @@ import {
 } from '../data/hideoutCatalog';
 import { streetLayout } from '../data/streetLayout';
 import { GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
-import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, PRINTER_SIZE, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
   AgentState,
@@ -927,7 +929,9 @@ export class GameSimulation {
     if (this.placementPreview?.active || doorInReach(this.doors, this.localDoorUser(local))) return null;
     const item = this.printerInSight(local);
     if (!item?.printer || !isPrinter(item.kind)) return null;
-    const { label, dailyMax } = PRINTER_CATALOG[item.kind];
+    const spec = PRINTER_CATALOG[item.kind];
+    const label = spec.label + (item.printer.cooled ? ' +25%' : '');
+    const dailyMax = spec.dailyMax * (item.printer.cooled ? 1.25 : 1);
     const { status, printedToday } = item.printer;
     const holdProgress = this.printerHold?.item === item ? Math.min(1, this.printerHold.sec / PRINTER_HOLD_SEC) : 0;
     return { name: label, status, printedToday: Math.floor(printedToday + 1e-6), dailyMax, stored: printerCash(item.printer), holdProgress };
@@ -1531,6 +1535,16 @@ export class GameSimulation {
   }
 
   /** Toggle Hideout Placement Mode ([B]): places the active held item, or the first Placeable Inventory item (#220). */
+  public cyclePlacement(direction: number) {
+    const p = this.placementPreview;
+    const inventory = this.career.placeableInventory;
+    if (!p?.active || !inventory.length) return;
+    const index = inventory.findIndex(i => i.id === p.sourceId);
+    const next = index < 0 ? (direction > 0 ? 0 : inventory.length - 1) :
+      (index + direction + inventory.length) % inventory.length;
+    this.hideoutStartPlacementFromInventory(inventory[next].id);
+  }
+
   public hideoutTogglePlacementMode(): boolean {
     if (this.placementPreview?.active) {
       this.hideoutCancelPlacement();
@@ -1689,21 +1703,13 @@ export class GameSimulation {
     return true;
   }
 
-  /** Something placed here already takes up this spot. Printers use their real size and rotation, other items a radius. */
-  private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number, radius: number): boolean {
-    const size = (kind: ItemKind) => {
-      if (kind === 'laptop') return { w: 1.9, d: 1.6 };
-      if (kind === 'tool_locker') return { w: .9, d: .55 };
-      const [w, , d] = isEssential(kind) ? ESSENTIALS[kind].size : isPrinter(kind) ? PRINTER_SIZE[kind] : [.6, .6, .6];
-      return { w, d };
-    };
-    return this.career.placedHideoutItems.some((other) => {
+  private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number): boolean {
+    const [w, , d] = placementSize(p.kind);
+    return this.career.placedHideoutItems.some(other => {
       if (other.hideoutId !== p.hideoutId) return false;
       if (isEssential(p.kind) && isEssential(other.kind) && isBed(p.kind) === isBed(other.kind)) return false;
-      if (p.kind === 'laptop' || other.kind === 'laptop' || p.kind === 'tool_locker' || other.kind === 'tool_locker' || isEssential(p.kind) || isEssential(other.kind) || (isPrinter(p.kind) && isPrinter(other.kind))) {
-        return footprintsOverlap({ x, z, yaw, ...size(p.kind) }, { x: other.x, z: other.z, yaw: other.yaw, ...size(other.kind) }, 0.05);
-      }
-      return Math.hypot(other.x - x, other.z - z) < radius;
+      const [width, , depth] = placementSize(other.kind);
+      return footprintsOverlap({ x, z, yaw, w, d }, { ...other, w: width, d: depth }, .05);
     });
   }
 
@@ -1728,7 +1734,7 @@ export class GameSimulation {
       const floorOnly = isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
-        if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset, 0.55)) continue;
+        if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset)) continue;
         const d = Math.hypot(s.x - tx, s.z - tz);
         if (d < bestDist) {
           bestDist = d;
@@ -1741,7 +1747,7 @@ export class GameSimulation {
       }
     }
 
-    const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, p.kind === 'laptop' ? 1.26 : isBed(p.kind) ? 1.19 : 0.7);
+    const inBounds = fitsHideout(hideout, p.kind, tx, ty, tz, yaw);
     p.x = tx;
     p.y = ty;
     p.z = tz;
@@ -1751,7 +1757,7 @@ export class GameSimulation {
     const fits = !isEssential(p.kind) || isBed(p.kind) ||
       ESSENTIALS[p.kind].capacity >= this.career.hideoutDirtyCash ||
       (!activeEssential(this.career, false) && p.sourceId === 'legacy_stash');
-    p.valid = fits && inBounds && !this.placementTaken(p, tx, tz, yaw, 0.65);
+    p.valid = fits && inBounds && !this.placementTaken(p, tx, tz, yaw);
   }
 
   public payDebt(): void {
@@ -2469,6 +2475,7 @@ export class GameSimulation {
       } else if (a.isLocal) {
         const before = { ...a.pos };
         stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
+        if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
         pushAgentOutOfVehicles(a, this.vehicles);
         if (holdingBulk) {
           const carried = distXZ(before, a.pos);
@@ -3682,7 +3689,7 @@ export class GameSimulation {
     if (this.placementPreview?.active) {
       const p = this.placementPreview;
       const snapTxt = p.snapEnabled ? (p.snappedSlotLabel ? `SNAP: ${p.snappedSlotLabel}` : 'SNAP ON') : 'FREE';
-      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [B]/Esc Cancel`;
+      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
     const delivery = this.orderAction(local)?.prompt;
