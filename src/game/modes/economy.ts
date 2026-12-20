@@ -57,6 +57,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     bustedTimer: 0,
     blockedBridgeIds: [],
     activeRaid: null,
+    freightCompleted: 0,
     activeFreightJob: null,
     pinnedWaypoint: null,
     bayIndex,
@@ -149,6 +150,13 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
   if (state.activeFreightJob) {
     const pickup = city.freightNodes.find((n) => n.id === state.activeFreightJob!.pickupNodeId);
     const dropoff = city.freightNodes.find((n) => n.id === state.activeFreightJob!.dropoffNodeId);
+    const job = state.activeFreightJob;
+    if (job.offerIndex === undefined || !FREIGHT_JOBS[job.offerIndex]) {
+      // Legacy jobs used a route pair, without an offer index or cargo rules.
+      job.offerIndex = 0;
+      job.kind = 'pallet';
+      job.payoutClean ??= FREIGHT_JOBS[0].payoutClean;
+    }
     if (!pickup || !dropoff) {
       state.activeFreightJob = null;
     }
@@ -683,9 +691,11 @@ export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg:
 }
 
 export function startNextFreightJob(state: CareerEconomyState, index: number): { ok: boolean; msg: string } {
-  const tpl = FREIGHT_JOBS[index % FREIGHT_JOBS.length];
+  const tpl = FREIGHT_JOBS[index];
+  if (!tpl || state.freightCompleted < tpl.unlock) return { ok: false, msg: 'Finish more freight runs to unlock this route.' };
   state.activeFreightJob = {
     id: `freight_${Date.now()}`,
+    offerIndex: index,
     kind: tpl.kind,
     title: tpl.title,
     pickupNodeId: tpl.pickupNodeId,

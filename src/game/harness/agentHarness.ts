@@ -58,6 +58,7 @@ export interface HoldInput {
 
 /** Hideout terminal / burner phone actions (the HUD buttons) */
 export type MenuAction =
+  | `freight:${number}`
   | 'accept_freight'
   | 'buy_sidearm'
   | `buy_gun:${GunItemKind}`
@@ -248,7 +249,8 @@ export class AgentHarness {
   /** Trigger a hideout terminal / burner phone button exactly like the HUD does */
   public menu(action: MenuAction): void {
     const s = this.sim;
-    if (action.startsWith('buy_tool:')) s.hideoutBuyTool(action.slice(9) as UtilityToolId);
+    if (action.startsWith('freight:')) s.hideoutAcceptFreightJob(Number(action.slice(8)));
+    else if (action.startsWith('buy_tool:')) s.hideoutBuyTool(action.slice(9) as UtilityToolId);
     else if (action.startsWith('buy_gun:')) s.hideoutBuyGun(action.slice(8) as GunItemKind);
     else if (action.startsWith('buy_suppressor:')) s.hideoutBuySuppressor(action.slice(15) as GunItemKind);
     else if (action.startsWith('buy_printer:')) s.hideoutBuyPrinter(action.slice(12) as PrinterKind);

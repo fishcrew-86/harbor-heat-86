@@ -1,3 +1,4 @@
+import { FREIGHT_JOBS } from '../data/economyConfig';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import './burnerPhone.css';
@@ -27,7 +28,7 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
-  onAcceptFreight: () => void;
+  onAcceptFreight: (index?: number) => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onLocker: (action: LockerAction, key?: string) => void;
   onBuyTool: (tool: UtilityToolId) => void;
@@ -543,7 +544,7 @@ export class GameHUD {
 
       <div class="sr-hq-sec">MOTOR TOWN FREIGHT EMPIRE, FLEET &amp; REAL ESTATE</div>
       <div class="sr-action-row">
-        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Accept Freight Job</button>
+        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Quick job · East to Pier</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-fleet">Hire AI Fleet Van ($6,500C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-respray">Repair &amp; Respray (up to $800C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-bumper">Van Ram Bumper ($2,500C)</button>
@@ -688,9 +689,17 @@ export class GameHUD {
       objSub = `${airborne ? 'Under 90 m &amp; 150 km/h · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${(run.payPerCrate * run.crates).toLocaleString()} DIRTY</span>`;
       objTone = 'job';
     } else if (fj) {
-      const target = wp ? wp.label.replace(/^[A-Z ]+:\s*/, '') : '';
+      const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
+      const target = this.city.freightNodes.find(n => n.id === stop)?.name ?? wp?.label ?? '';
       const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off at' : 'Pick up fare at') : fj.pickedUp ? 'Deliver to' : 'Pick up at';
       objKicker = snap.taxi ? `TAXI · ${snap.taxi.rider.toUpperCase()} · ${Math.ceil(snap.taxi.patience)}s` : 'FREIGHT JOB';
+      if (fj.kind === 'pallet') {
+        const offer = FREIGHT_JOBS[fj.offerIndex ?? 0];
+        const remaining = Math.ceil(offer.deadline - (fj.transitSec ?? 0));
+        const budget = Math.ceil(offer.routeMeters - (fj.traveled ?? 0));
+        objKicker = fj.pickedUp ? `${remaining > 0 ? remaining + 's' : 'LATE'} · ${budget >= 0 ? budget + 'm left' : 'DETOUR'}`
+          : offer.cargo === 'heavy' ? '2 LOADS · TRUCK' : 'VAN OR TRUCK';
+      }
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${fj.payoutClean.toLocaleString()}</span>`;
       objTone = 'job';
@@ -718,7 +727,9 @@ export class GameHUD {
       </div>
     `);
     // A changed objective flashes the card itself instead of repeating it in the feed
-    const objSig = `${objKicker}|${objMain}`;
+    const objSig = fj?.kind === 'pallet' && objTone === 'job'
+      ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
       const first = this.objSig === '';
       if (!first && objTone !== 'idle') briefEl.animate?.([{ filter: 'brightness(2.2)', transform: 'translateX(-6px)' }, { filter: 'brightness(1)', transform: 'translateX(0)' }], { duration: 450, easing: 'ease-out' });
