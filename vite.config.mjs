@@ -23,5 +23,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    // Rollup's tree-shaking took ~6 min of every build and left the gzipped bundle the same size (#421)
+    rollupOptions: { treeshake: false },
   },
 });

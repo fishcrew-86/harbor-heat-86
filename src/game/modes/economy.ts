@@ -498,29 +498,6 @@ export function hiddenCount(c: CareerEconomyState) {
   return c.hiddenItems.length + c.storedGear.filter(g => g.hidden).length;
 }
 
-export function buyUtilityTool(
-  state: CareerEconomyState,
-  belt: Record<UtilityToolId, boolean>,
-  tool: UtilityToolId,
-  useDirty: boolean,
-  hasLocker = false
-): { ok: boolean; msg: string } {
-  if (belt[tool] || state.storedGear.some(g => 'tool' in g && g.tool === tool)) return { ok: false, msg: `${UTILITY_TOOL_SHOP[tool].label} already owned.` };
-  const full = equippedTools(belt).length >= 3;
-  if (full && !hasLocker) return { ok: false, msg: 'Belt full. Place a Tool Locker before buying another tool.' };
-  const cost = useDirty ? UTILITY_TOOL_SHOP[tool].costDirty : UTILITY_TOOL_SHOP[tool].costClean;
-  if (useDirty) {
-    if (state.dirtyCash < cost) return { ok: false, msg: `Need $${cost.toLocaleString()} Dirty Cash.` };
-    state.dirtyCash -= cost;
-  } else {
-    if (!payClean(state, cost)) return { ok: false, msg: `Need $${cost.toLocaleString()} Clean Cash.` };
-  }
-  if (full) state.storedGear.push({ tool });
-  else belt[tool] = true;
-  saveCareerToStorage(state);
-  return { ok: true, msg: `Purchased ${UTILITY_TOOL_SHOP[tool].label}${full ? " · in Tool Locker" : ""}!` };
-}
-
 export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, frontId: string): { ok: boolean; msg: string } {
   if (state.ownedFrontIds.includes(frontId)) return { ok: false, msg: 'Already owned.' };
   const fb = city.frontBusinesses.find((f) => f.id === frontId);

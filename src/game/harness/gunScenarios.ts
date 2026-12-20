@@ -1,3 +1,4 @@
+import { deliverFixture } from './storeFixture';
 import { GUN_ITEM_KINDS, gunAmmoText, GUNS, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
 import type { AgentState, GunItemKind, ItemEntity } from '../data/types';
 import { GameSimulation } from '../sim/simulation';
@@ -27,7 +28,7 @@ function standReady(h: AgentHarness): AgentState {
 }
 
 function buy(h: AgentHarness, kind: GunItemKind): ItemEntity {
-  h.menu(`buy_gun:${kind}`);
+  deliverFixture(h.sim, `${kind}`);
   const me = h.sim.getLocalAgent();
   const gun = h.sim.items.find((i) => i.kind === kind && !i.consumed && i.holderId === me.id);
   expect(gun, `should be carrying the ${kind}`);
@@ -106,7 +107,7 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
     run: (h) => {
       const me = standReady(h), sim = h.sim;
       buy(h, 'sidearm');
-      h.menu('buy_suppressor:sidearm');
+      deliverFixture(h.sim, `suppressor:sidearm`);
       for (const a of sim.agents) if (a.isPolice) a.alive = false;
       const pane = sim.glass.windows.find(p => p.id.endsWith('/front/1'))!;
       const x = Math.sin(pane.yaw), z = Math.cos(pane.yaw);
@@ -154,7 +155,7 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       const me = standReady(h);
       const sim = h.sim;
       buy(h, 'sidearm');
-      h.menu('buy_suppressor:sidearm');
+      deliverFixture(h.sim, `suppressor:sidearm`);
       const pop = sim.population = createPopulation(JSON.parse(readFileSync(navFile, 'utf8')), pedestrianCrossings(sim.city), 1);
       const witness = pop.people[0];
       pop.place(witness.id, { ...me.pos, x: me.pos.x + 2 }, 10);
@@ -186,7 +187,7 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
         expect(cash - h.sim.career.dirtyCash === GUNS[kind].cost, `${kind} should cost $${GUNS[kind].cost}`);
         expect(gun.ammo === GUNS[kind].magazine && gun.spareAmmo === spareRounds(kind), `${kind} should come loaded with spares`);
         gun.spareAmmo = 0;
-        h.menu(`buy_gun:${kind}`);
+        deliverFixture(h.sim, `${kind}`);
         expect(cash - h.sim.career.dirtyCash === GUNS[kind].cost + GUNS[kind].ammoCost && gun.spareAmmo === spareRounds(kind), `buying the ${kind} again should refill its ammo`);
         gun.consumed = true;
       }
@@ -195,7 +196,7 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       for (const kind of ['smg', 'shotgun', 'bolt_rifle'] as const) buy(h, kind);
       expect(me.slots.every(Boolean), 'three guns should fill three hands');
       h.sim.career.dirtyCash = 10;
-      h.menu('buy_gun:machine_gun');
+      deliverFixture(h.sim, `machine_gun`);
       expect(h.sim.career.dirtyCash === 10 && !h.sim.items.some((i) => i.kind === 'machine_gun' && !i.consumed), 'no cash, no gun');
     },
   },
@@ -300,11 +301,11 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       const heat = () => career.heat;
       const rifle = buy(h, 'assault_rifle');
       const cash = career.dirtyCash;
-      h.menu('buy_suppressor:assault_rifle');
+      deliverFixture(h.sim, `suppressor:assault_rifle`);
       expect(!rifle.suppressor && career.dirtyCash === cash, 'the assault rifle takes no suppressor');
 
       const pistol = buy(h, 'sidearm');
-      h.menu('buy_suppressor:sidearm');
+      deliverFixture(h.sim, `suppressor:sidearm`);
       expect(pistol.suppressor === 'fitted' && cash - career.dirtyCash === GUNS.sidearm.cost + GUNS.sidearm.suppressorCost!, 'the suppressor should be bought and fitted');
       career.heat = 0;
       const exposure = career.exposure;
@@ -346,7 +347,7 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
         expect(gunsIn(h.sim).map((g) => g.kind).join() === 'sidearm', 'a new career starts with the 9mm');
         standReady(h);
         const smg = buy(h, 'smg');
-        h.menu('buy_suppressor:smg');
+        deliverFixture(h.sim, `suppressor:smg`);
         buy(h, 'machine_gun');
         h.sim.getLocalAgent().activeSlot = h.sim.getLocalAgent().slots.indexOf(smg.id);
         h.hold({ fire: true }, 0.5);
