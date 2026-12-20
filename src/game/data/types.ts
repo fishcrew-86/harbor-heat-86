@@ -28,6 +28,7 @@ export type ItemKind =
   | 'freight_pallet'
   | 'garbage_bag'
   | 'tool_locker'
+  | 'laptop'
   | 'power_cooler'
   | 'smuggle_crate';
 
@@ -582,6 +583,20 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'tool_locker'
+  | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
+
+export interface StoreOrder {
+  product: StoreProduct;
+  label: string;
+  refill: boolean;
+  bulky: boolean;
+  illicit: boolean;
+  remaining: number;
+  carrier: string | null;
+  drop: string;
+}
+
 export type FleetRoute = 'east' | 'pier';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
@@ -591,6 +606,8 @@ export interface FleetContract {
 }
 
 export interface CareerEconomyState {
+  order?: StoreOrder;
+  laptopGranted?: boolean;
   maskOn?: boolean;
   week: number;
   day: number; // 1..5
