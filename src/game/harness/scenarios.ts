@@ -1,3 +1,4 @@
+import { coolerPowered } from '../modes/coolerPower';
 import { deliverFixture } from './storeFixture';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
@@ -179,6 +180,19 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
+  {
+    name: 'Power Cooler (#427): only installed fans with spare power run',
+    run: h => {
+      const c = h.sim.career;
+      const printer = placePrinter(h, 'printer_medium', 'floor_3');
+      c.placedHideoutItems.push({ ...printer, printer: undefined, id: 'fan', kind: 'power_cooler' });
+      c.powerCapacity = 2;
+      expect(!coolerPowered(c, 'fan'), 'no power after printer');
+      c.powerCapacity = 1;
+      expect(coolerPowered(c, 'fan'), 'skip oversize printer');
+      expect(!coolerPowered(c, null) && !coolerPowered(c, 'missing'), 'loose or removed cooler');
+    },
+  },
   {
     name: 'phone (#172): open Jobly and accept the advertised dispatch contract',
     run: (h) => {
