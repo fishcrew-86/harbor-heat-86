@@ -32,25 +32,31 @@ export const REAL_ESTATE_TIERS: Record<
 
 export interface FreightTemplate {
   title: string;
-  kind: 'pallet' | 'taxi';
+  kind: 'pallet';
   pickupNodeId: string;
   dropoffNodeId: string;
   payoutClean: number;
+  cargo: 'supply' | 'fragile' | 'heavy' | 'chilled' | 'hazard' | 'valuable';
+  requirement: string;
+  unlock: number;
+  deadline: number;
+  routeMeters: number;
 }
 
+const east = 'freight_east_depot', pier = 'freight_dock_bay', yard = 'freight_outskirts_yard';
+
+// Maximum clean payout before Well Rested. Distance allowances include the bridge approach.
 export const FREIGHT_JOBS: FreightTemplate[] = [
-  {
-    title: 'East Freight -> Neon Pier Pallet Run',
-    kind: 'pallet',
-    pickupNodeId: 'freight_east_depot',
-    dropoffNodeId: 'freight_dock_bay',
-    payoutClean: 4200,
-  },
-  {
-    title: 'Outskirts Yard -> East Freight Supply',
-    kind: 'pallet',
-    pickupNodeId: 'freight_outskirts_yard',
-    dropoffNodeId: 'freight_east_depot',
-    payoutClean: 4800,
-  },
+  { kind: 'pallet', cargo: 'supply', title: 'East -> Pier', pickupNodeId: east, dropoffNodeId: pier,
+    requirement: 'Supplies · Van or truck', payoutClean: 700, unlock: 0, deadline: 90, routeMeters: 390 },
+  { kind: 'pallet', cargo: 'fragile', title: 'Yard -> East', pickupNodeId: yard, dropoffNodeId: east,
+    requirement: 'Glass · Double damage', payoutClean: 600, unlock: 0, deadline: 75, routeMeters: 290 },
+  { kind: 'pallet', cargo: 'heavy', title: 'Pier -> Yard', pickupNodeId: pier, dropoffNodeId: yard,
+    requirement: 'Steel ×2 · Box truck only', payoutClean: 900, unlock: 0, deadline: 135, routeMeters: 490 },
+  { kind: 'pallet', cargo: 'chilled', title: 'Pier -> East', pickupNodeId: pier, dropoffNodeId: east,
+    requirement: 'Ice cream · Half pay late', payoutClean: 925, unlock: 1, deadline: 55, routeMeters: 390 },
+  { kind: 'pallet', cargo: 'hazard', title: 'East -> Yard', pickupNodeId: east, dropoffNodeId: yard,
+    requirement: 'Solvents · +1 Heat below 75%', payoutClean: 825, unlock: 2, deadline: 75, routeMeters: 290 },
+  { kind: 'pallet', cargo: 'valuable', title: 'Yard -> Pier', pickupNodeId: yard, dropoffNodeId: pier,
+    requirement: 'Bullion · +1 Heat at pickup', payoutClean: 1250, unlock: 3, deadline: 100, routeMeters: 490 },
 ];
