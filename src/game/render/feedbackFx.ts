@@ -1081,7 +1081,7 @@ export class FeedbackFx {
     // withdrawal, stash) is not income, while laundering shows the clean cash it produced.
     const c = snap.career;
     const clean = c.cleanCash + c.bankCash;
-    const dirty = c.dirtyCash + c.hideoutDirtyCash;
+    const dirty = c.dirtyCash + c.hideoutDirtyCash + c.safeDirtyCash;
     const prev = this.prevCash;
     this.prevCash = { clean, dirty, wallet: c.cleanCash, onYouDirty: c.dirtyCash };
     if (!prev) return;

@@ -12,12 +12,14 @@ export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' 
 export type ItemCategory = 'compact' | 'bulk';
 
 /** Money printers (ADR-019), placed in your hideout */
+export type EssentialKind = 'bed_mattress' | 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox';
 export type PrinterKind = 'printer_small' | 'printer_medium' | 'printer_huge';
 
 /** The guns you can carry (gunConfig.ts); `sidearm` is the 9mm */
 export type GunItemKind = 'sidearm' | 'smg' | 'bolt_rifle' | 'shotgun' | 'assault_rifle' | 'machine_gun';
 
 export type ItemKind =
+  | EssentialKind
   | PrinterKind
   | GunItemKind
   | 'cash_dirty'
@@ -604,6 +606,10 @@ export interface CareerEconomyState {
   dirtyCash: number;
   /** Dirty cash left at your hideout */
   hideoutDirtyCash: number;
+  safeDirtyCash: number;
+  starterBedGranted: boolean;
+  restedSec: number;
+  restedTier: number;
   /** Dirty cash dropped at each owned front today (capped per front per day) */
   launderedTodayByFront: Record<string, number>;
   loanSharkDebt: number;
