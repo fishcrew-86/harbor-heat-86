@@ -409,6 +409,22 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
+## ADR-030: Jolt Physics for Vehicles, People and the World
+- **Status:** Proposed
+- **Decision:**
+  - The game moves from hand-written physics to Jolt Physics (its WebAssembly build). Today cars, boats, planes and on-foot movement each have their own custom code in `src/game/sim/`.
+  - One shared physics module owns the Jolt world. It loads the same way in the browser and in the headless Node harness, and the sim waits for it before the first step.
+  - The map's buildings, ramps, bridges and canal edges become static bodies built from map data, and `verify:spatial` keeps checking the same data.
+  - Cars and trucks move first, then the on-foot character, then boats and planes. Props and crates follow once those are stable. Each step is its own PR, and the old code for a thing is deleted when its replacement lands.
+  - The civilian ragdolls (`ragdoll.ts`, `civilianHits.ts`) are kept as they are. They get an adapter so they collide with the new vehicle and world layer. Moving them onto Jolt is a separate decision.
+  - The multiplayer model does not change: each client owns its own on-foot and vehicle physics and sends snapshots about 20 times a second. The first step must show that Jolt behaves the same in Node and the browser before anything else moves.
+  - Handling is judged against today's, by blind review, and must be at least as good. Tuning beyond that stays in the driving-feel issue (#132).
+  - Accepted only if the first step shows an acceptable bundle size, load time and frame cost, and keeps `test:scenarios` fast. Otherwise this ADR is withdrawn and nothing else moves.
+- **Rationale:** Real mass, suspension, tyre friction and collision are what the driving-feel (#132), stunt-ramp (#168), cargo-weight (#7) and plane (#6) issues keep asking for, and today each is faked with tuned constants. A mature engine gives them one consistent behaviour instead of more special cases. Keeping the ragdolls avoids throwing away tuned, deterministic, blind-reviewed work that Jolt would not improve. Doing it in small steps keeps `main` playable throughout.
+- **Considered Options:** Staying with hand-written physics (rejected: every new vehicle feature adds another special case). Rapier or cannon-es (not chosen: Jolt has a purpose-built vehicle constraint and character controller, and the vehicle work is the main reason to switch). Moving the ragdolls onto Jolt too (rejected for now: no gain for the cost, and it risks the tuned feel).
+
+---
+
 ## ADR-031: In-Game Radio From Offline-Generated Music
 - **Status:** Proposed
 - **Decision:**
