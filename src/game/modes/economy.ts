@@ -1,10 +1,10 @@
-import { stashRoom } from '../data/essentials';
+import { activeEssential, stashRoom } from '../data/essentials';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
-import { getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
+import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
 import type { BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
 
@@ -280,7 +280,12 @@ export function hiddenSlotCap(state: CareerEconomyState): number {
   return REAL_ESTATE_TIERS[state.realEstateTier as 1 | 2 | 3]?.hiddenSlots ?? REAL_ESTATE_TIERS[1].hiddenSlots;
 }
 
-export function stashInTheOpen(state: CareerEconomyState): number {
+export function stashInTheOpen(state: CareerEconomyState, city: CityConfig): number {
+  const stash = activeEssential(state, false);
+  if (stash && state.hideoutDirtyCash) {
+    const home = city.buildings.find(b => b.id === stash.hideoutId);
+    if (home && hiddenRoom(home)?.contains(stash)) return 0;
+  }
   return state.hideoutDirtyCash;
 }
 

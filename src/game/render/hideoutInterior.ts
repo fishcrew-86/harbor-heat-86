@@ -136,7 +136,7 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
 
   const rearOpen = hideoutHasRearDoor(b);
   if (listing?.storageKind === 'hidden_room' && !rearOpen) {
-    // TIER 3: Secret False-Wall Hidden Room in the back-west corner (walkable open sliding panel doorway!)
+    // TIER 3: Secret False-Wall Hidden Room in the back-west corner (sliding panel doorway)
     const roomW = 5.6;
     const roomD = 4.6;
     const roomWallZ = hd - roomD;
@@ -148,8 +148,13 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
     box(wallMat, 1.9, 3.6, 0.28, roomWallX - 0.95, 1.8, roomWallZ);
     box(wallMat, 2.2, 0.85, 0.28, -hw + 2.65, 3.18, roomWallZ);
     box(wallMat, roomW + 0.2, 0.22, roomD + 0.2, -hw + roomW / 2, 3.68, hd - roomD / 2);
-    // Steel sliding secret-door panel slid open to the right + brass track
-    box(darkSteel, 2.1, 2.72, 0.14, -hw + 4.35, 1.38, roomWallZ - 0.2);
+    // The simulation drives this panel independently of the static interior.
+    const panel = box(darkSteel, 2.1, 2.72, 0.14, -hw + 2.65, 1.38, roomWallZ - 0.2);
+    panel.userData.secretDoor = b.id;
+    for (const side of [-1, 1]) {
+      box(steel, .32, .52, .08, -hw + 1.42, 1.4, roomWallZ + side * .17);
+      box(keypadGlow, .2, .1, .04, -hw + 1.42, 1.5, roomWallZ + side * .22);
+    }
     box(brass, 4.4, 0.08, 0.14, -hw + 3.2, 2.8, roomWallZ - 0.18);
     labelPlate('SECRET HIDDEN ROOM', 'TIER 3  ·  8 RAID-PROOF SLOTS', 2.8, 0.62, -hw + 2.7, 3.22, roomWallZ - 0.2, Math.PI);
 

@@ -170,6 +170,10 @@ export function getHideoutPlacementSlots(b: BuildingDef): HideoutPlacementSlot[]
   add('floor_3', 'Bay Floor Center 1', 0.2, 0.02, -0.6, Math.PI); // fronts face the doorway
   add('floor_4', 'Bay Floor Center 2', 0.2, 0.02, 1.4, Math.PI);
 
+  if (hiddenRoom(b)) {
+    add('hidden_1', 'Hidden Room · East', -hw + 4.5, 0.02, hd - 2.1, -Math.PI / 2);
+    add('hidden_2', 'Hidden Room · Entry', -hw + 4.5, 0.02, hd - 3.5, -Math.PI / 2);
+  }
   return slots;
 }
 
@@ -181,4 +185,41 @@ export function isPointInsideHideoutPlacementBounds(b: BuildingDef, x: number, z
     Math.abs(x - b.x) <= Math.max(0.5, b.width / 2 - pad) &&
     Math.abs(z - b.z) <= Math.max(0.5, b.depth / 2 - pad)
   );
+}
+
+
+// Cardinal rotations keep the rendered partitions and their collision boxes axis aligned.
+export const ROOM_SLIDE = 2.1;
+function makeRoom(b: BuildingDef) {
+  if (getHideoutListing(b)?.storageKind !== 'hidden_room' || hideoutHasRearDoor(b)) return null;
+  const side = b.interior!.doorSide;
+  const alongZ = side === 'north' || side === 'south';
+  const left = -(alongZ ? b.width : b.depth) / 2;
+  const back = (alongZ ? b.depth : b.width) / 2;
+  const front = back - 4.6;
+  const at = (x: number, z: number) => hideoutLocalToWorld(b, left + x, 0, front + z);
+  const box = (name: string, x: number, z: number, w: number, d: number) => {
+    const p = at(x, z);
+    const dx = (alongZ ? w : d) / 2, dz = (alongZ ? d : w) / 2;
+    return { id: b.id + ':' + name, minX: p.x - dx, maxX: p.x + dx, minZ: p.z - dz,
+      maxZ: p.z + dz, minY: b.baseY, maxY: b.baseY + 3.6 };
+  };
+  const walls = [
+    box('partition', 5.6, 2.3, .28, 4.6),
+    box('west', .8, 0, 1.6, .28),
+    box('east', 4.65, 0, 1.9, .28),
+    box('shelf', .95, 2.2, .75, 3.2),
+    box('vault', 2.8, 3.4, 2.1, .95),
+  ];
+  const panel = (open: number) => box('panel', 2.65 + ROOM_SLIDE * open, -.2, ROOM_SLIDE, .14);
+  const inside = box('room', 2.8, 2.37, 5.32, 4.46);
+  const contains = (p: { x: number; z: number }) =>
+    p.x > inside.minX && p.x < inside.maxX && p.z > inside.minZ && p.z < inside.maxZ;
+  return { walls, panel, contains, control: at(2.65, -.2), threshold: panel(0) };
+}
+
+const rooms = new WeakMap<BuildingDef, ReturnType<typeof makeRoom>>();
+export function hiddenRoom(b: BuildingDef) {
+  if (!rooms.has(b)) rooms.set(b, makeRoom(b));
+  return rooms.get(b) ?? null;
 }

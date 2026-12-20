@@ -518,7 +518,7 @@ export class GameHUD {
       <div class="sr-hq-sec">HIDDEN STORAGE · A POLICE RAID WON'T FIND WHAT'S HIDDEN</div>
       <div class="sr-hq-stats">
         <span>CASH HIDDEN: <b style="color:#f5b700">$${c.safeDirtyCash.toLocaleString()} / $${hiddenCashCap(c).toLocaleString()}</b></span>
-        ${stashInTheOpen(c) > 0 ? `<span>IN THE OPEN: <b style="color:#f87171">$${stashInTheOpen(c).toLocaleString()}</b></span>` : ''}
+        ${stashInTheOpen(c, this.city) > 0 ? `<span>IN THE OPEN: <b style="color:#f87171">$${stashInTheOpen(c, this.city).toLocaleString()}</b></span>` : ''}
         <span>ITEMS: <b>${hiddenCount(c)}/${snap.locker.capacity}</b>${c.hiddenItems.length > 0 ? ` · ${c.hiddenItems.map((h) => ITEM_TEMPLATES[h.kind]?.shortLabel ?? h.kind).join(', ')}` : hiddenCount(c) ? ' · Gear in safe' : ' · [E] with a crate or duffel in hand to hide it'}</span>
       </div>
       ${c.hiddenItems.length > 0 ? `<div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-hidden">Take out the ${ITEM_TEMPLATES[c.hiddenItems[c.hiddenItems.length - 1].kind]?.shortLabel ?? 'item'}</button></div>` : ''}
@@ -779,7 +779,7 @@ export class GameHUD {
     // what's safe from robbery and busts, under the cash you're carrying
     const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
     // Only cash explicitly put into Hidden Storage is safe in a raid.
-    const openStash = stashInTheOpen(snap.career);
+    const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
     if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">SAFE $${hiddenStash.toLocaleString()}</span>`);
     if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
