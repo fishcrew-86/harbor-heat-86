@@ -223,3 +223,12 @@ export function hiddenRoom(b: BuildingDef) {
   if (!rooms.has(b)) rooms.set(b, makeRoom(b));
   return rooms.get(b) ?? null;
 }
+
+/** The former terminal desk, facing into the bay. */
+export function laptopSlot(b: BuildingDef) {
+  const side = b.interior?.doorSide ?? 'north';
+  const depth = side === 'north' || side === 'south' ? b.depth : b.width;
+  const wall = b.interior?.wallThickness ?? .6;
+  const x = getHideoutListing(b)?.tier === 3 ? 2.4 : 1.2;
+  return { ...hideoutLocalToWorld(b, x, .02, depth / 2 - wall - 1.55), yaw: hideoutBackYaw(side) + Math.PI };
+}

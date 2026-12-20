@@ -1,4 +1,5 @@
 import { activeEssential, stashRoom } from '../data/essentials';
+import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
@@ -29,7 +30,6 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     starterBedGranted: false,
     restedSec: 0,
     restedTier: 0,
-    reservedDirtyCash: 0,
     launderedTodayByFront: {},
     loanSharkDebt: 0,
     dailyRent: WORK_WEEK_RENT[1],
@@ -48,7 +48,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     powerCapacity: REAL_ESTATE_TIERS[1].powerCap,
     powerUsed: 0,
     aiFleetCount: 0,
-    aiFleetSmuggling: false,
+    fleetContracts: [],
     heat: 0,
     exposure: 0,
     exposureRaisedToday: false,
@@ -95,6 +95,8 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
     return {
       ...defaults,
       ...parsed,
+      fleetContracts: Array.from({ length: parsed.aiFleetCount ?? 0 }, (_, i) =>
+        parsed.fleetContracts?.[i] ?? newContract()),
       placeableInventory: parsed.safeDirtyCash === undefined
         ? [...(parsed.placeableInventory ?? []), { id: 'legacy_stash', kind: 'strongbox', value: 0 }]
         : parsed.placeableInventory ?? [],
@@ -340,8 +342,7 @@ export function tickCareerEconomy(
   dt: number,
   pushEvent: (text: string, tone?: 'info' | 'gold' | 'alert' | 'success') => void,
   roll: () => number = Math.random
-): { aiFleetTickPayout: boolean; raidTriggered: boolean } {
-  let aiFleetTickPayout = false;
+): { raidTriggered: boolean } {
   let raidTriggered = false;
 
   // Phase-gated Day Clock: pauses while inside Outskirts Settlement!
@@ -354,31 +355,6 @@ export function tickCareerEconomy(
   }
 
   tickPrinters(state, dt, pushEvent);
-
-  // Reserve whole van loads before dispatch, never more than once per run.
-  if (!state.aiFleetSmuggling || !state.aiFleetCount) state.reservedDirtyCash = 0;
-  if (state.aiFleetSmuggling && !inOutskirts && !state.reservedDirtyCash) {
-    state.reservedDirtyCash = Math.min(state.aiFleetCount, Math.floor(stashRoom(state) / 750)) * 750;
-  }
-
-  // Autonomous Motor Town AI Fleet passive Clean Cash income every 24s
-  if (state.aiFleetCount > 0) {
-    const prevBucket = Math.floor((state.dayTimeSec - dt) / 24);
-    const curBucket = Math.floor(state.dayTimeSec / 24);
-    if (!inOutskirts && curBucket > prevBucket) {
-      const cleanEarn = state.aiFleetCount * 950;
-      state.bankCash += cleanEarn; // the company's takings are banked
-      if (state.reservedDirtyCash > 0) {
-        const dirtyEarn = state.reservedDirtyCash;
-        state.reservedDirtyCash = 0;
-        state.hideoutDirtyCash += dirtyEarn; // the vans bring smuggled cash back to the hideout
-        pushEvent(`AI FLEET DELIVERY: +$${cleanEarn.toLocaleString()} Clean to the Bank + $${dirtyEarn.toLocaleString()} Smuggled Dirty to the hideout stash`, 'success');
-      } else {
-        pushEvent(`AI FLEET DELIVERY: +$${cleanEarn.toLocaleString()} Clean Cash to the Bank`, 'success');
-      }
-      aiFleetTickPayout = true;
-    }
-  }
 
   // City Front Business Raid Countdown (Raids ONLY hit City Fronts—never Outskirts Hideout!)
   if (state.activeRaid && state.activeRaid.active) {
@@ -427,7 +403,7 @@ export function tickCareerEconomy(
     state.heatClearTimer = 0;
   }
 
-  return { aiFleetTickPayout, raidTriggered };
+  return { raidTriggered };
 }
 
 /** Hideout Raid odds per day (#45): 6% per point of Exposure, +30% when the day ends at heat 5 */
@@ -494,7 +470,7 @@ export function advanceWorkDay(
       state.dirtyCash +
       state.hideoutDirtyCash + state.safeDirtyCash +
       state.ownedFrontIds.length * 9000 +
-      state.aiFleetCount * 6500 +
+      state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0) +
       (state.realEstateTier - 1) * 18000 -
       state.loanSharkDebt;
     state.lastWeekSummary = `WEEK ${state.week} AUDIT COMPLETE — Net Worth: $${netWorth.toLocaleString()} · Fronts: ${state.ownedFrontIds.length} · AI Fleet: ${state.aiFleetCount} · Debt: $${state.loanSharkDebt.toLocaleString()}`;
@@ -522,29 +498,6 @@ export function equippedTools(belt: Record<UtilityToolId, boolean>) {
 
 export function hiddenCount(c: CareerEconomyState) {
   return c.hiddenItems.length + c.storedGear.filter(g => g.hidden).length;
-}
-
-export function buyUtilityTool(
-  state: CareerEconomyState,
-  belt: Record<UtilityToolId, boolean>,
-  tool: UtilityToolId,
-  useDirty: boolean,
-  hasLocker = false
-): { ok: boolean; msg: string } {
-  if (belt[tool] || state.storedGear.some(g => 'tool' in g && g.tool === tool)) return { ok: false, msg: `${UTILITY_TOOL_SHOP[tool].label} already owned.` };
-  const full = equippedTools(belt).length >= 3;
-  if (full && !hasLocker) return { ok: false, msg: 'Belt full. Place a Tool Locker before buying another tool.' };
-  const cost = useDirty ? UTILITY_TOOL_SHOP[tool].costDirty : UTILITY_TOOL_SHOP[tool].costClean;
-  if (useDirty) {
-    if (state.dirtyCash < cost) return { ok: false, msg: `Need $${cost.toLocaleString()} Dirty Cash.` };
-    state.dirtyCash -= cost;
-  } else {
-    if (!payClean(state, cost)) return { ok: false, msg: `Need $${cost.toLocaleString()} Clean Cash.` };
-  }
-  if (full) state.storedGear.push({ tool });
-  else belt[tool] = true;
-  saveCareerToStorage(state);
-  return { ok: true, msg: `Purchased ${UTILITY_TOOL_SHOP[tool].label}${full ? " · in Tool Locker" : ""}!` };
 }
 
 export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, frontId: string): { ok: boolean; msg: string } {
@@ -681,9 +634,10 @@ export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg:
   if (state.aiFleetCount >= tier.maxAiFleet) {
     return { ok: false, msg: `Fleet cap reached (${tier.maxAiFleet}). Upgrade Outskirts Real Estate!` };
   }
-  const cost = 6500;
+  const cost = hirePrice(state.aiFleetCount);
   if (!payClean(state, cost)) return { ok: false, msg: `Need $${cost.toLocaleString()} Clean Cash to dispatch an AI Freight Van.` };
   state.aiFleetCount++;
+  state.fleetContracts.push(newContract());
   saveCareerToStorage(state);
   return { ok: true, msg: `Dispatched AI Company Van #${state.aiFleetCount} across Harbor City!` };
 }
