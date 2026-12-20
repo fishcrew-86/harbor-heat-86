@@ -396,7 +396,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-031: In-Game Radio From Offline-Generated Music
 - **Status:** Proposed
 - **Decision:**
-  - Vehicles get a radio. `[R]` cycles stations and off. Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
+  - Vehicles get a radio. One control cycles stations and off; #404 picks the key, which must not be `[R]` (vehicle recover). Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
   - Music is generated offline with ACE-Step 1.5 (MIT code and MIT weights; its model card states commercial use is allowed). Nothing generates at runtime, and the game never depends on a GPU or a model.
   - What is playing is a pure function of the host-authoritative day clock: `nowPlaying(station, clockSec)` returns a track and offset by looping the station's playlist. Everyone in a car hears the same song at the same moment. No audio is sent over the network.
   - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (leaving the vehicle, phone calls, sirens) lives in one place. Stations load lazily on first tune.
