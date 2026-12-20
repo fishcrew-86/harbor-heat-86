@@ -390,3 +390,34 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - The Key Rack follows ADR-025. At homes without a driveway, try the designated nearby Vehicle Pickup Spot, then its backup. Define both as Placements using the Hideout Site ID and named nodes. If neither is clear, leave the vehicle stored and charge nothing.
   - Tow wrecks for repair. On Moving Day, stored vehicles transfer to the new Hideout for free with their damage and legal cargo intact. A move does not recall vehicles left elsewhere or clear an impound.
 - **Rationale:** The starter vehicles keep driving and freight available. The free rack lets players retrieve their first purchase without buying another item. Registration gives stolen vehicles a second use, while one ownership limit covers both ways to acquire a vehicle. A blocked pickup should never cost the player money or strand a vehicle inside an obstacle.
+
+---
+
+## ADR-029: Guard & Police AI: Behavior Trees on a Fixed Step, Yuka for On-Foot Steering
+- **Status:** Proposed
+- **Decision:**
+  - **Two layers.** A **Mistreevous** behavior tree decides what an NPC does (heist guard: patrol, notice, investigate, chase, search, return; police: patrol, roadblock, pursue, raid). Raid leaves follow ADR-018 and ADR-025: a raid never starts against an offline player, and its timers pause with the town clock. **Yuka** supplies on-foot steering (seek, arrive, obstacle avoidance), vision cones and short-term memory. Trees are text definitions kept in data, so tuning needs no code change.
+  - **The sim stays authoritative and deterministic.** Each tree is stepped once per 60 Hz sim step, with `getDeltaTime` fixed at 1/60 and `random` set to the sim's seeded RNG. Yuka entities are updated by hand with `update(1/60)`. Its `EntityManager`, its `Time` clock, wander and navmesh random picks are not used. The game server runs all NPC AI as part of the world half of `GameSimulation` (ADR-013); clients only receive the results. The AI code and its libraries live in `shared`, so the server, the browser's `?solo` mode and the headless harness run the same trees.
+  - **Cars keep their own driving.** Police and traffic vehicles still go through `vehiclePhysics.ts`: a tree leaf picks a target and the existing A* road graph produces a `BotDriveCommand`. Yuka never moves a vehicle.
+  - **No second navigation system.** Pathing uses the existing graph or the baked nav from the pedestrian work. Yuka's navmesh is not adopted.
+  - **Guards are placed by Site ID (ADR-016).** Posts, patrol routes and search points are Placements on named nodes (for example the `guard_*` posts of ADR-020), never coordinates in a tree.
+  - **Detection follows ADR-027.** Trees read Suspicion, Search Zones and Heat; they do not invent their own alert rules.
+  - **Yuka stays behind a thin adapter** (vector conversion at the boundary, no Yuka types in `sim/` state), so it can be vendored or replaced if it goes stale.
+  - **First slice:** one heist guard, with a scenario in `test:scenarios` for noticing the player, losing sight and giving up, run twice from the same seed to prove identical results.
+- **Rationale:** The sim must replay identically on the server and in scenarios, which rules out libraries that read the real clock or `Math.random` inside the tick. Both libraries can be driven this way: Mistreevous takes `random()` and `getDeltaTime()` options, and Yuka's steering and vision need neither. Splitting decision from movement keeps trees readable and lets the same trees drive guards and police. Yuka was last released in 2022, so it is isolated behind an adapter.
+- **Considered Options:** Yuka alone, using its state machine and goal system (viable; rejected for now because text-defined trees are easier to tune and review); hand-written state machines (rejected: they grow tangled once heat levels and alerts combine); Yuka's navmesh (rejected: duplicates the road graph and baked nav); Yuka's vehicle movement for police cars (rejected: bypasses vehicle physics); letting libraries use the real clock and `Math.random` (rejected: breaks replay and host authority).
+
+---
+
+## ADR-031: In-Game Radio From Offline-Generated Music
+- **Status:** Proposed
+- **Decision:**
+  - Vehicles get a radio. One control cycles stations and off; #404 picks the key, which must not be `[R]` (vehicle recover). Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
+  - Music is generated offline with ACE-Step 1.5 (MIT code and MIT weights; its model card states commercial use is allowed). Nothing generates at runtime, and the game never depends on a GPU or a model.
+  - What is playing is a pure function of the host-authoritative day clock: `nowPlaying(station, clockSec)` returns a track and offset by looping the station's playlist. Everyone in a car hears the same song at the same moment. No audio is sent over the network.
+  - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (leaving the vehicle, phone calls, sirens) lives in one place. Stations load lazily on first tune.
+  - Track files are not committed. A manifest in the repo points to compressed ogg/mp3 hosted outside git. The generation script, prompts, model name and version for every track live in the repo so any track can be regenerated.
+  - A human picks the final tracks. Loudness is normalised across tracks and loop seams are checked before a station ships.
+  - Out of scope for the first station set: DJ voice lines, ads, a Hideout station and in-world speakers.
+- **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. Keeping files out of git avoids repo bloat, matching the no-bloat rule for captures.
+- **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Committing audio files to the repo (rejected: bloat). Syncing playback position over the network (rejected: the clock already gives the same result).

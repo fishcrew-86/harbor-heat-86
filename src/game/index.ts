@@ -1,4 +1,5 @@
 import { curfewLight } from './data/curfew';
+import { createDeadDrop } from './render/deadDrop';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -144,6 +145,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
+  const syncDeadDrop = createDeadDrop(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   let traffic: TrafficMeshes | undefined;
   let fleet: TrafficFleet | undefined;
@@ -222,14 +224,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       },
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onLocker: (action, key) => sim.lockerAction(action, key),
-      onBuyTool: (tool) => sim.hideoutBuyTool(tool),
-      onBuyGun: (kind) => sim.hideoutBuyGun(kind),
-      onBuySuppressor: (kind) => sim.hideoutBuySuppressor(kind),
-      onBuyPrinter: (kind) => sim.hideoutBuyPrinter(kind),
+      onOrder: product => sim.placeOrder(product),
+      onPackLaptop: () => sim.packLaptop(),
+      onRouteOrder: () => sim.routeOrder(),
       onBuyFront: (frontId) => sim.hideoutBuyFront(frontId),
       onUpgradeEstate: () => sim.hideoutUpgradeRealEstate(),
       onHireAiFleet: () => sim.hideoutHireAiFleet(),
-      onToggleSmuggling: () => sim.hideoutToggleSmuggling(),
+      onAssignFleet: (slot, route) => sim.assignFleet(slot, route),
       onRepairRespray: () => sim.hideoutRepairAndRespray(),
       onEquipRamBumper: () => sim.hideoutEquipRamBumper(),
       onPayDebt: () => sim.payDebt(),
@@ -493,6 +494,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const syncSceneMeshes = (dt = 0) => {
     const snap = sim.getSnapshot();
+    syncDeadDrop(snap.career.order);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
     witnesses.visible = overlaysVisible && snap.isHost;
@@ -569,6 +571,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         itemRigs.set(item.id, rig);
       }
       syncItemRig(rig, item, snap.items);
+      rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }

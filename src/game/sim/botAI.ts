@@ -1,6 +1,5 @@
 import { inCurfew } from '../data/curfew';
 import { HEAT } from '../data/heatRules';
-import { resolveCityPlacementVec3 } from '../data/sites';
 import type {
   ActiveRaidState,
   AgentState,
@@ -181,9 +180,8 @@ export function computeBotVehicleInput(
   // 1. Autonomous Motor Town Freight Driver: shuttles Outskirts Freight Yard <-> East Freight / Docks across open bridges
   if (bot.isFleetDriver) {
     bot.botState = 'freight_route';
-    const goingNorth = Math.floor(elapsedSec / 28) % 2 === 0;
-    const goal = resolveCityPlacementVec3(city, goingNorth ? 'fleet_city' : 'fleet_outskirts');
-    return followRoadGraphToward(city, vehicle, goal, 16.5, false, blockedBridgeIds, traffic);
+    if (!bot.freightGoal) return IDLE_CMD;
+    return followRoadGraphToward(city, vehicle, bot.freightGoal, 16.5, false, blockedBridgeIds, traffic);
   }
 
   // 2. Cyber-Precinct Police Cruiser: converge on active Front Business Raid OR pursue suspects at Heat >= 1

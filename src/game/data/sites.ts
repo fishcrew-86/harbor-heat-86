@@ -93,6 +93,10 @@ export const SITES: Site[] = [
       pickup: { x: 136, baseY: 0, z: 144, yaw: 0 },
       truck_parking: { x: 136, baseY: 0, z: 136, yaw: Math.PI },
       fleet_start: { x: 120, baseY: 0, z: 124, yaw: 0 },
+      fleet_2: { x: 124, baseY: 0, z: 124, yaw: 0 },
+      fleet_3: { x: 116, baseY: 0, z: 124, yaw: 0 },
+      fleet_4: { x: 124, baseY: 0, z: 131, yaw: 0 },
+      fleet_5: { x: 116, baseY: 0, z: 131, yaw: 0 },
     },
   },
   {
@@ -189,6 +193,7 @@ export const SITES: Site[] = [
     nodes: {
       pier_fishing: { x: 24, baseY: 0, z: 70, yaw: 0 },
       cab_stand: { x: 24, baseY: 0, z: 62, yaw: 0 },
+      freight_stop: { x: 24, baseY: 0, z: 48, yaw: 0 },
     },
   },
   {
@@ -196,6 +201,7 @@ export const SITES: Site[] = [
     district: 'Chrome Alley',
     tierHint: 'exterior',
     nodes: {
+      dead_drop: { x: -49, baseY: 0, z: 13, yaw: Math.PI / 2 },
       cab_stand: { x: -14, baseY: 0, z: 6, yaw: 0 },
     },
   },
