@@ -73,3 +73,15 @@
 }
 
 .sr-modal.sr-phone-modal.bp-guide { width: min(442px, 96vw); }
+
+.bp-runs .bp-load {
+  display: grid; grid-template-columns: 1fr auto; width: 100%; text-align: left;
+  background: #19343d; color: #ebfffa; margin-top: 5px; padding: 6px 10px;
+  border-left: 3px solid var(--accent); gap: 4px; font: 16px var(--hh-label);
+}
+.bp-runs .bp-load:disabled { border-color: #728992; background: #222b35; color: #a8b8bf; }
+.bp-load span, .bp-load em, .bp-runs p { font: 13px/1.25 var(--hh-label); }
+.bp-load em, .bp-load strong { text-align: right; }
+.bp-load:disabled strong { color: inherit; }
+.bp-runs header { display: flex; align-items: center; justify-content: space-between; }
+.bp-runs button[data-action=truck] { padding: 5px 9px; color: #82f0dd; background: #19343d; }

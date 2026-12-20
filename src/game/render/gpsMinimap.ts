@@ -328,8 +328,8 @@ export class GpsMinimap {
         canvas.width = size.w;
         canvas.height = size.h;
         canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 17vw, 230px)';
-        canvas.style.bottom = vans ? '26vh' : '128px';
       }
+      canvas.style.bottom = vans ? '26vh' : '128px';
     }
     const width = canvas.width;
     const height = canvas.height;
