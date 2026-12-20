@@ -393,7 +393,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-029: In-Game Radio From Offline-Generated Music
+## ADR-031: In-Game Radio From Offline-Generated Music
 - **Status:** Proposed
 - **Decision:**
   - Vehicles get a radio. `[R]` cycles stations and off. Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
