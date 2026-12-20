@@ -39,7 +39,7 @@ Raw HTTP works too: `curl -s 127.0.0.1:4180 -d '{"cmd":"goto","target":"hideout"
 | `press` | `press <button>` | `interact` (E), `enter_exit` (F), `drop` (G), `hand_off` (T), `toggle_mask` (X), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
 | `hold` | `hold throttle=1 steer=0.3 for=2 [--handbrake] [--sprint] [--fire] [turn=90]` | Raw driving/walking. `steer>0` = right; `turn>0` = turn right on foot |
 | `wait` | `wait <seconds>` | Heists progress while you stay close; heat cools in the Outskirts |
-| `menu` | `menu <action>` | HUD buttons: `accept_freight`, `buy_locker`, `buy_sidearm`, `pay_debt`, `take_stash`, `repair_respray`, `ram_bumper`, `upgrade_estate`, `hire_ai_fleet`, `fleet:<slot>:<east\|pier\|park>`, `buy_tool:<tool>`, `buy_gun:<kind>` (ammo if you carry one), `buy_suppressor:<kind>`, `buy_printer:<printer_small\|printer_medium\|printer_huge>`, `buy_front:<id>` |
+| `menu` | `menu <action>` | HUD buttons: `accept_freight`, `freight:<0-5>`, `buy_locker`, `buy_sidearm`, `pay_debt`, `take_stash`, `repair_respray`, `ram_bumper`, `upgrade_estate`, `hire_ai_fleet`, `fleet:<slot>:<east\|pier\|park>`, `buy_tool:<tool>`, `buy_gun:<kind>` (ammo if you carry one), `buy_suppressor:<kind>`, `buy_printer:<printer_small\|printer_medium\|printer_huge>`, `buy_front:<id>` |
 | `reset` | `reset [seed]` | Fresh career and world |
 | `cheat` | `cheat teleport=x,z clean= dirty= heat= give=<item> tool=<tool> vehicle=<coupe|sedan|van|truck>` | **Test setup only** (new careers start with only the crew sedan; use `vehicle=` to add others) — don't use when judging normal play |
 
@@ -120,6 +120,29 @@ landing, even if accepted earlier. Jobly shows the current rate. Taxi fares
 keep their own pricing. Up to two extra cruisers join from clear police spawns.
 During curfew an officer who sees you near a bridge checkpoint or in a search
 zone has a 65% inspection chance. Outside curfew only search zones roll (35%).
+
+### Manual freight (#27)
+
+Open Jobly on the burner phone [P]. Use **Pin free truck** to locate the player's Bayline box truck. After pinning another destination, the Journal can restore the active freight stop. The harness accepts `menu freight:0` through `menu freight:5` in board order. `menu accept_freight` takes the basic supply run.
+
+| Index | Load | Route | Max Clean Cash | Time / distance allowance | Prior deliveries |
+|---|---|---|---:|---|---:|
+| 0 | Supplies | East → Pier | $700 | 90s / 390m | 0 |
+| 1 | Glass | Yard → East | $600 | 75s / 290m | 0 |
+| 2 | Two steel pallets | Pier → Yard | $900 | 135s / 490m | 0 |
+| 3 | Ice cream | Pier → East | $925 | 55s / 390m | 1 |
+| 4 | Solvents | East → Yard | $825 | 75s / 290m | 2 |
+| 5 | Bullion | Yard → Pier | $1,250 | 100s / 490m | 3 |
+
+- A single supply pallet can be walked in at reduced integrity. Use a van or truck for special loads. Both steel pallets must arrive in one stopped box truck. Time starts at pickup for a single load and when the driver takes the loaded truck for steel. Mileage counts driving with the load.
+- Payout uses the weakest pallet's integrity, with double loss for glass and a 25% floor. Apply a 10% reduction for excess mileage and another 10% for late delivery. Late ice cream loses 50% instead of 10%. The existing Well Rested pay bonus applies last. Solvents below 75% integrity add one Heat on delivery. Bullion adds one Heat at pickup.
+- Confirm replacements on the same route within eight seconds. Reloading restarts a pending haul at pickup, without paying out. Completed runs persist.
+
+**Balance target.** Aim for $6,000–$12,000 Clean before bills per 360 seconds of active City time. Eight to fifteen runs averaging $800 each reach this range. Loading, repositioning, bridge choice and crashes affect throughput. Time in the Outskirts pauses the day clock, so this is a tuning target, not an earnings cap.
+
+The automated driver used the starter box truck for a continuous Pier → Yard → East → Pier circuit. It completed 17 jobs before the first rollover, earning $12,348 gross ($9,348 after starter rent). That is $348 above the target for a near-perfect circuit with no return trips empty. The first 12 deliveries earned $8,693 after tuning, down from $19,762 during development. This measures the three starter offers, not a guarantee for every route mix.
+
+The short Yard → East run pays the same as one $600 recycling unit. A 100m standard daytime taxi fare pays $1,550. The chop shop pays $150 Clean and $350 Dirty with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
 
 ### Laptop orders (#310)
 

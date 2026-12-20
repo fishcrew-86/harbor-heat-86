@@ -1,4 +1,5 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
+import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
@@ -33,9 +34,9 @@ export class PhoneMenu {
     this.actions.onPhoneMap(point);
   }
 
-  accept(): void {
+  accept(index = 0): void {
     if (this.app !== 'Jobly') return;
-    this.actions.onAcceptFreight();
+    this.actions.onAcceptFreight(index);
     this.close();
   }
 }
@@ -99,7 +100,12 @@ export class BurnerPhone {
         actions.onTaxi(action.slice(4) as TaxiAction);
         return close();
       }
-      else if (action === 'accept') return this.menu.accept();
+      else if (action.startsWith('freight-')) return this.menu.accept(Number(action.slice(8)));
+      else if (action === 'truck') {
+        const truck = this.current.vehicles.find(v => v.id === 'spawn_freight_truck');
+        if (truck) this.menu.map({ label: 'Bayline box truck', x: truck.pos.x, z: truck.pos.z });
+        return;
+      }
       else if (action === 'pay') this.actions.onPayDebt();
       else if (action === 'pin') return this.menu.map(journal(this.current, city)[this.selected]?.point);
       else if (action.startsWith('task')) this.selected = Number(action.slice(4));
@@ -175,12 +181,23 @@ export class BurnerPhone {
           ${badges[name] ? `<b>${badges[name]}</b>` : ''}</span>${name}</button>`;
       }).join('') + '</div>';
     } else if (app === 'Jobly') {
-      const offer = s.nextContract;
-      body = `<small>HARBOR DISPATCH / ${offer.kind === 'taxi' ? 'NIGHT CAB' : 'FREIGHT'}</small>
-        <h2>${text(offer.title.replace('->', '→'))}</h2><strong>${money(offer.kind === 'pallet' ? deliveryPay(offer.payoutClean, gameHours(c)) : offer.payoutClean)} clean</strong>
-        <p>${job ? 'Replaces ' + text(job.title) + '. Accept twice to confirm.' :
-          offer.kind === 'taxi' ? 'Pick up the fare and follow the GPS to the drop-off.' : `Bring a van or truck. Curfew +${CURFEW_BONUS}% for delivery 22:00–05:00${inCurfew(gameHours(c)) ? ' (included)' : ''}.`}</p>
-        <button data-action="accept">Accept job</button>`;
+      const truck = s.vehicles.find(v => v.id === 'spawn_freight_truck');
+      const rows = FREIGHT_JOBS.map((o, i) => {
+        const locked = c.freightCompleted < o.unlock;
+        return `<button class="bp-load" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
+          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, gameHours(c)))}</strong>
+          <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : `${o.deadline}s · ${o.routeMeters}m`}</em>
+        </button>`;
+      }).join('');
+      body = `<div class="bp-runs">
+        <header><small>${c.freightCompleted} DELIVERED</small>
+          ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
+        </header>
+        <p>Van or truck · Damage cuts pay. Curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(gameHours(c)) ? " (included)" : ""}.</p>
+        ${job ? '<p>Select twice to replace · Journal to repin.</p>' : ''}
+        ${rows}
+        <p>Late or over budget? −10% each unless listed.</p>
+        </div>`;
       if (s.taxi) {
         body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'
           + (!job?.pickedUp ? '<button data-action="cab-skip">Decline and find another</button>' : '')
@@ -218,7 +235,7 @@ export class BurnerPhone {
       <div class="bp-content">${body}</div></div>
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;
     const buttons = this.buttons();
-    const target = reset ? (app === 'Journal' ? 'task' + this.selected : app ? '' : this.homeFocus) : focus;
+    const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? 'freight-0' : app ? '' : this.homeFocus) : focus;
     (buttons.find(b => b.dataset.action === target) ?? buttons[0]).focus({ preventScroll: true });
     if (reset && app === 'Heat') this.root.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
     if (!reset) this.root.querySelector('.bp-content')!.scrollTop = scroll;

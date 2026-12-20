@@ -1216,7 +1216,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     const ring = new THREE.Mesh(
       // A thin painted kerb line rather than a big flat neon disc: it marks the spot without shouting over the scene.
       new THREE.RingGeometry(Math.min(fn.radius, 2.2) * 0.88, Math.min(fn.radius, 2.2), 40), // a spot marker, not a zone border
-      new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false })
+      new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(fn.x, fn.baseY + 0.04, fn.z);
@@ -1368,12 +1368,12 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const waypointPad = new THREE.Group();
   const padOuter = new THREE.Mesh(
     new THREE.RingGeometry(2.1, 2.55, 48),
-    overlay(new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false }), 2)
+    overlay(new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x684010, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false }), 2)
   );
   padOuter.rotation.x = -Math.PI / 2;
   const padInner = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.42, 36),
-    overlay(new THREE.MeshBasicMaterial({ color: 0xff8a3d, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false }), 2)
+    overlay(new THREE.MeshLambertMaterial({ color: 0xff8a3d, emissive: 0x552408, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false }), 2)
   );
   padInner.rotation.x = -Math.PI / 2;
   waypointPad.add(padOuter, padInner);
