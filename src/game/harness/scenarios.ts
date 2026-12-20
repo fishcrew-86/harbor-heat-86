@@ -44,7 +44,8 @@ import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { coolerPowered } from '../modes/coolerPower';
-import { giveItemToAgent } from '../sim/itemSystem';
+import { FREIGHT_JOBS } from '../data/economyConfig';
+import { giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
 import { resolveVehicleToVehicleCollisions, stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -180,6 +181,128 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
+  {
+    name: 'freight (#27): walk to the free truck, load two steel pallets and drive home',
+    run: h => {
+      const truck = h.sim.vehicles.find(v => v.id === 'spawn_freight_truck')!;
+      const before = h.sim.career.cleanCash;
+      h.press('enter_exit');
+      arrived(h, truck.id, { radius: 2.5, fast: true });
+      h.press('enter_exit');
+      expect(h.sim.getLocalVehicle() === truck, 'free truck inaccessible');
+      h.menu('freight:2');
+      arrived(h, 'job', { radius: 5, fast: true });
+      h.press('enter_exit');
+      for (const item of h.sim.items.filter(i => i.freightJobId)) {
+        arrived(h, item.id, { radius: 1.4 });
+        h.press('interact');
+        arrived(h, `rear:${truck.id}`, { radius: 1.2 });
+        if (!truck.trunkOpen) h.press('interact');
+        h.press('interact');
+      }
+      expect(truck.trunkSlots.length === 2, 'both pallets must fit in the truck');
+      arrived(h, truck.id, { radius: 2.5 });
+      h.press('enter_exit');
+      h.wait(.2);
+      const apron = resolveCityPlacementVec3(h.sim.city, 'freight_dock_bay');
+      arrived(h, `${apron.x},${apron.z - 18}`, { radius: 3 });
+      arrived(h, 'job', { radius: 4 });
+      h.hold({ handbrake: true }, 1);
+      expect(!h.sim.career.activeFreightJob && h.sim.career.cleanCash > before, 'truck delivery paid');
+    },
+  },
+  {
+    name: 'freight (#27): explain a refused hand delivery on the dock',
+    run: h => {
+      const s = h.sim;
+      h.press('enter_exit');
+      s.career.freightCompleted = 10;
+      h.menu('freight:1');
+      const job = s.career.activeFreightJob!;
+      const drop = s.city.freightNodes.find(n => n.id === job.dropoffNodeId)!;
+      const item = s.items.find(i => i.freightJobId === job.id)!;
+      expect(giveItemToAgent(s.getLocalAgent(), item), 'lift pallet');
+      h.cheatTeleport(drop.x, drop.z, drop.baseY);
+      h.wait(.2);
+      expect(!item.consumed && h.observe().prompt?.includes('van or truck'), 'explain required vehicle');
+    },
+  },
+  ...FREIGHT_JOBS.map((offer, index): Scenario => ({
+    name: `freight (#27): ${offer.cargo} · vehicle fit, settlement and reputation`,
+    run: h => {
+      const s = h.sim, c = s.career, me = s.getLocalAgent();
+      const truck = s.vehicles.find(v => v.id === 'spawn_freight_truck')!;
+      expect(truck.ownerId === me.id && !truck.locked, 'starter truck must be usable');
+      h.press('enter_exit');
+      if (offer.unlock) {
+        h.menu(`freight:${index}`);
+        expect(!c.activeFreightJob, 'locked job accepted');
+      }
+      c.freightCompleted = offer.unlock;
+      h.menu(`freight:${index}`);
+      const job = c.activeFreightJob!;
+      const cargo = s.items.filter(i => i.freightJobId === job.id);
+      expect(cargo.length === (index === 2 ? 2 : 1), 'wrong consignment');
+      const dest = s.city.freightNodes.find(n => n.id === job.dropoffNodeId)!;
+      truck.trunkOpen = true;
+      for (const item of cargo) {
+        expect(giveItemToAgent(me, item), 'cannot lift pallet');
+        me.activeSlot = me.slots.indexOf(item.id);
+        if (index === 2) {
+          const vanId = h.cheatGiveVehicle('van');
+          const van = s.vehicles.find(v => v.id === vanId)!;
+          van.trunkOpen = true;
+          expect(!loadOrUnloadVehicleTrunk(me, van, s.items).ok, 'van accepted steel');
+        }
+        expect(loadOrUnloadVehicleTrunk(me, truck, s.items).ok, 'cannot load truck');
+      }
+      me.vehicleId = truck.id;
+      truck.driverId = me.id;
+      const source = s.city.freightNodes.find(n => n.id === job.pickupNodeId)!;
+      h.cheatTeleport(source.x, source.z, source.baseY);
+      expect(job.pickedUp, 'load not dispatched');
+      if (index === 5) expect(c.heat > 0, 'bullion did not draw police attention');
+      if (index === 1) cargo[0].freightIntegrity = 80;
+      if (index === 3) job.transitSec = offer.deadline + 1;
+      if (index === 4) cargo[0].freightIntegrity = 70;
+      if (index === 0) job.traveled = offer.routeMeters + 1;
+      if (index === 2) {
+        cargo[1].inVehicleTrunkId = null;
+        truck.trunkSlots.pop();
+      }
+      const before = c.cleanCash;
+      h.cheatTeleport(dest.x, dest.z, dest.baseY);
+      if (index === 2) {
+        expect(c.cleanCash === before && c.activeFreightJob === job, 'partial load paid');
+        cargo[1].inVehicleTrunkId = truck.id;
+        truck.trunkSlots.push(cargo[1].id);
+      }
+      h.wait(.15);
+      const expected = Math.round(offer.payoutClean * [.9, .6, 1, .5, .7, 1][index]);
+      expect(c.cleanCash === before + expected, `expected ${expected} got ${c.cleanCash - before}`);
+      expect(!c.activeFreightJob && c.freightCompleted === offer.unlock + 1 && cargo.every(i => i.consumed), 'settle once');
+      if (index === 4) expect(c.heat > 0, 'damaged solvents must trigger Heat');
+    },
+  })),
+  {
+    name: 'freight (#27): replacement and reload only leave one active consignment',
+    run: () => withSaves(() => {
+      const h = new AgentHarness({ roomId: 'freight-save' });
+      h.menu('freight:0');
+      const first = h.sim.items.find(i => i.freightJobId)!;
+      h.menu('freight:2');
+      h.menu('freight:1');
+      expect(!first.consumed, 'confirmation must match the offer');
+      h.menu('freight:1');
+      expect(first.consumed, 'abandoned pallet left in world');
+      expect(!h.observe().events.some(e => e.includes('Press Accept again')), 'stale replacement prompt');
+      const next = new AgentHarness({ roomId: 'freight-save' });
+      const job = next.sim.career.activeFreightJob!;
+      expect(job.offerIndex === 1 && !job.pickedUp && next.sim.items.filter(i => i.freightJobId === job.id).length === 1, 'reload cargo at depot');
+      next.dispose();
+      h.dispose();
+    }),
+  },
   {
     name: 'phone (#172): open Jobly and accept the advertised dispatch contract',
     run: (h) => {
