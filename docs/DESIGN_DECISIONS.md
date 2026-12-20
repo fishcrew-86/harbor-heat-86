@@ -390,3 +390,18 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - The Key Rack follows ADR-025. At homes without a driveway, try the designated nearby Vehicle Pickup Spot, then its backup. Define both as Placements using the Hideout Site ID and named nodes. If neither is clear, leave the vehicle stored and charge nothing.
   - Tow wrecks for repair. On Moving Day, stored vehicles transfer to the new Hideout for free with their damage and legal cargo intact. A move does not recall vehicles left elsewhere or clear an impound.
 - **Rationale:** The starter vehicles keep driving and freight available. The free rack lets players retrieve their first purchase without buying another item. Registration gives stolen vehicles a second use, while one ownership limit covers both ways to acquire a vehicle. A blocked pickup should never cost the player money or strand a vehicle inside an obstacle.
+
+---
+
+## ADR-031: In-Game Radio From Offline-Generated Music
+- **Status:** Proposed
+- **Decision:**
+  - Vehicles get a radio. One control cycles stations and off; #404 picks the key, which must not be `[R]` (vehicle recover). Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
+  - Music is generated offline with ACE-Step 1.5 (MIT code and MIT weights; its model card states commercial use is allowed). Nothing generates at runtime, and the game never depends on a GPU or a model.
+  - What is playing is a pure function of the host-authoritative day clock: `nowPlaying(station, clockSec)` returns a track and offset by looping the station's playlist. Everyone in a car hears the same song at the same moment. No audio is sent over the network.
+  - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (leaving the vehicle, phone calls, sirens) lives in one place. Stations load lazily on first tune.
+  - Track files are not committed. A manifest in the repo points to compressed ogg/mp3 hosted outside git. The generation script, prompts, model name and version for every track live in the repo so any track can be regenerated.
+  - A human picks the final tracks. Loudness is normalised across tracks and loop seams are checked before a station ships.
+  - Out of scope for the first station set: DJ voice lines, ads, a Hideout station and in-world speakers.
+- **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. Keeping files out of git avoids repo bloat, matching the no-bloat rule for captures.
+- **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Committing audio files to the repo (rejected: bloat). Syncing playback position over the network (rejected: the clock already gives the same result).
