@@ -318,15 +318,26 @@ export class GpsMinimap {
   }
 
   draw(player: Vec3, yaw: number, waypoint: Waypoint | null, closedBridges: string[],
-    zones: readonly import('../sim/perception').SearchZone[] = []): void {
+    zones: readonly import('../sim/perception').SearchZone[] = [],
+    vans: readonly { slot: number; pos: Vec3 }[] | null = null): void {
     const { canvas, context: ctx, city } = this;
+    // Reuse the corner GPS and its world projection for dispatch.
+    if (!this.open) {
+      const size = vans ? FULL_SIZE : CORNER_SIZE;
+      if (canvas.width !== size.w) {
+        canvas.width = size.w;
+        canvas.height = size.h;
+        canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 17vw, 230px)';
+        canvas.style.bottom = vans ? '26vh' : '128px';
+      }
+    }
     const width = canvas.width;
     const height = canvas.height;
     const overviewScale = Math.min(width / (2 * city.worldHalfX), height / (2 * city.worldHalfZ));
-    const scale = (this.open ? overviewScale : 0.85) * this.zoom;
+    const scale = vans && !this.open ? overviewScale : (this.open ? overviewScale : 0.85) * this.zoom;
     this.scale = scale;
-    this.centerX = this.open ? this.panX : player.x;
-    this.centerZ = this.open ? this.panZ : player.z;
+    this.centerX = this.open ? this.panX : vans ? 0 : player.x;
+    this.centerZ = this.open ? this.panZ : vans ? 0 : player.z;
     const mapX = (x: number) => width / 2 + (x - this.centerX) * scale;
     const mapZ = (z: number) => height / 2 + (z - this.centerZ) * scale;
     const box = (x: number, z: number, w: number, d: number) => ctx.fillRect(mapX(x - w / 2), mapZ(z - d / 2), w * scale, d * scale);
@@ -512,6 +523,39 @@ export class GpsMinimap {
       ctx.fillText('N', 12, 16);
     }
 
+    if (vans) {
+      ctx.save();
+      ctx.font = 'bold 25px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const labels: { x: number; y: number }[] = [];
+      for (const van of vans) {
+        const x = mapX(van.pos.x), y = mapZ(van.pos.z);
+        // Keep the pin at its true position when several vans share a yard.
+        let labelY = y;
+        const step = y > height / 2 ? -40 : 40;
+        while (labels.some(label => Math.hypot(label.x - x, label.y - labelY) < 39)) labelY += step;
+        labels.push({ x, y: labelY });
+        if (y !== labelY) {
+          ctx.strokeStyle = '#ffcb56';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, labelY);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#ffcb56';
+        ctx.strokeStyle = '#10232c';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(x, labelY, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#10232c';
+        ctx.fillText(String(van.slot), x, labelY);
+      }
+      ctx.restore();
+    }
     // player arrow: points where you face. Forward is (sin yaw, cos yaw) in x/z, so yaw 0 faces +z (south, down
     // the map); the arrow is drawn pointing down and turned by -yaw.
     ctx.save();

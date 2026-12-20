@@ -1,3 +1,4 @@
+import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
@@ -92,6 +93,7 @@ export interface ItemRig {
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncDispatch?: (routes: readonly string[]) => void;
+  syncLaptop?: (open: boolean, dt: number) => void;
   syncLocker?: (open: boolean, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
   gun?: GunModel;
@@ -1045,6 +1047,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
 }
 
 export function createItemRig(item: ItemEntity): ItemRig {
+  if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'tool_locker') return createLocker();

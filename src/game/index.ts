@@ -1,3 +1,4 @@
+import { createDeadDrop } from './render/deadDrop';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -143,6 +144,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
+  const syncDeadDrop = createDeadDrop(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   let traffic: TrafficMeshes | undefined;
   let fleet: TrafficFleet | undefined;
@@ -221,14 +223,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       },
       onAcceptFreight: () => sim.hideoutAcceptFreightJob(),
       onLocker: (action, key) => sim.lockerAction(action, key),
-      onBuyTool: (tool) => sim.hideoutBuyTool(tool),
-      onBuyGun: (kind) => sim.hideoutBuyGun(kind),
-      onBuySuppressor: (kind) => sim.hideoutBuySuppressor(kind),
-      onBuyPrinter: (kind) => sim.hideoutBuyPrinter(kind),
+      onOrder: product => sim.placeOrder(product),
+      onPackLaptop: () => sim.packLaptop(),
+      onRouteOrder: () => sim.routeOrder(),
       onBuyFront: (frontId) => sim.hideoutBuyFront(frontId),
       onUpgradeEstate: () => sim.hideoutUpgradeRealEstate(),
-      onHireAiFleet: () => sim.hideoutHireAiFleet(),
-      onAssignFleet: (slot, route) => sim.assignFleet(slot, route),
+      onDispatch: action => sim.dispatchAction(action),
+      onHireAiFleet: () => sim.dispatchAction('hire'),
+      onAssignFleet: (slot, route) => sim.dispatchAction(route, slot),
       onRepairRespray: () => sim.hideoutRepairAndRespray(),
       onEquipRamBumper: () => sim.hideoutEquipRamBumper(),
       onPayDebt: () => sim.payDebt(),
@@ -492,6 +494,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const syncSceneMeshes = (dt = 0) => {
     const snap = sim.getSnapshot();
+    syncDeadDrop(snap.career.order);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
     witnesses.visible = overlaysVisible && snap.isHost;
@@ -568,8 +571,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         itemRigs.set(item.id, rig);
       }
       syncItemRig(rig, item, snap.items);
+      rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
-      if (rig.syncDispatch) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
+      if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
@@ -635,7 +639,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     gps.canvas.hidden = !overlaysVisible;
     if (overlaysVisible || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
-        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : []);
+        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
+        hud.hideoutOpen && snap.dispatch.near ? snap.dispatch.vans : null);
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
 
