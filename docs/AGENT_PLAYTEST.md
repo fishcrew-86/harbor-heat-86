@@ -120,3 +120,6 @@ landing, even if accepted earlier. Jobly shows the current rate. Taxi fares
 keep their own pricing. Up to two extra cruisers join from clear police spawns.
 During curfew an officer who sees you near a bridge checkpoint or in a search
 zone has a 65% inspection chance. Outside curfew only search zones roll (35%).
+### Dockside fishing (#394)
+
+Use `menu buy_tool:rod` with $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3`. Follow a Fishing diamond on the GPS. At the water, `press interact` to cast and again during the three-second bite window. Walk away to cancel. Observe the fish counts in `player.fish`. At a fishing spot with an empty hand and no active line, `press drop` sells all fish for Clean Cash.
