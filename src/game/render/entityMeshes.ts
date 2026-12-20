@@ -1,3 +1,4 @@
+import { movingRig } from './movingMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -1047,6 +1048,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
 export function createItemRig(item: ItemEntity): ItemRig {
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
+  if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
   if (item.kind === 'tool_locker') return createLocker();
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {

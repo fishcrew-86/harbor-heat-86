@@ -28,6 +28,8 @@ export function addStarterGarages(city: CityConfig): CityConfig {
     id, district, tierHint: 'full_interior',
     nodes: {
       front_entry: { x, baseY: 0, z: entryZ, yaw: 0, approach: { roadNodeId: highway.id, via: [{ x, y: 0, z: highway.z }] } },
+      packing_box: { x: x + 2, baseY: 0, z: entryZ - 2, yaw: Math.PI },
+      packing_crate: { x: x + 3.1, baseY: 0, z: entryZ - 2, yaw: Math.PI },
       return_parking: { x, baseY: 0, z: entryZ - 8, yaw: Math.PI },
       return_walkway: { x, baseY: 0, z: entryZ + 4, yaw: 0 },
       starter_parking: { x, baseY: 0, z: entryZ - 6, yaw: Math.PI },

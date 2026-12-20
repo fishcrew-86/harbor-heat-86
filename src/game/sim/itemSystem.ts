@@ -50,6 +50,7 @@ export function tryPickupNearestItem(agent: AgentState, items: ItemEntity[], max
   let best: ItemEntity | null = null;
   let bestDist = maxRange;
   for (const item of items) {
+    if (item.movingOwner && item.movingOwner !== agent.id) continue;
     if (item.holderId || item.inVehicleTrunkId || item.consumed || skip?.(item)) continue;
     const d = distXZ(agent.pos, item.pos);
     if (d < bestDist && Math.abs(agent.pos.y - item.pos.y) < 2.2) {
@@ -127,9 +128,11 @@ export function loadOrUnloadVehicleTrunk(
 
   // Empty hand -> unload top trunk item (or close trunk if empty)
   if (vehicle.trunkSlots.length > 0) {
-    const itemId = vehicle.trunkSlots.pop()!;
+    const itemId = vehicle.trunkSlots.at(-1)!;
     const item = items.find((i) => i.id === itemId);
+    if (item?.movingOwner && item.movingOwner !== agent.id) return { ok: false, message: 'Owner only.' };
     if (item && giveItemToAgent(agent, item)) {
+      vehicle.trunkSlots.pop();
       return { ok: true, message: `Unloaded ${item.label} from trunk.` };
     }
   }
@@ -144,6 +147,7 @@ export function handOffActiveItem(
 ): { ok: boolean; item?: ItemEntity; reason?: string } {
   const active = getActiveItem(giver, items);
   if (!active) return { ok: false, reason: 'Nothing held to hand off.' };
+  if (active.movingOwner) return { ok: false, reason: 'Moving cargo stays with its owner.' };
   const targetSlot = getFirstEmptySlot(receiver);
   if (targetSlot === -1) return { ok: false, reason: `${receiver.name} has full hands.` };
 

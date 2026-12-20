@@ -259,6 +259,8 @@ function build(area: HideoutArea, firstBay: number) {
       id: b.id, district: area.district, tierHint: 'full_interior',
       nodes: {
         front_entry: node(Y, inward, approach([...intoYard, p3(gateU, lane), p3(uc, lane)])),
+        packing_box: { ...at(uc + 2, Y - 2), baseY: G, yaw: outward },
+        packing_crate: { ...at(uc + 3.1, Y - 2), baseY: G, yaw: outward },
         return_parking: node(Y - 8, outward),
         return_walkway: node(Y + 4, inward),
         starter_parking: node(Y - 6, outward),

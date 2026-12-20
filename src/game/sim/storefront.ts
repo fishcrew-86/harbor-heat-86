@@ -60,7 +60,7 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
   return rows;
 }
 
-export function isDockHome(c: CareerEconomyState) {
+export function isDockHome(c: Pick<CareerEconomyState, 'activeHideoutId'>) {
   return HIDEOUT_AREAS.some(a => a.dock && c.activeHideoutId?.startsWith(a.id + '_unit_'));
 }
 

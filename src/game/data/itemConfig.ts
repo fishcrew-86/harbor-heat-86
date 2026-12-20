@@ -183,6 +183,8 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     kind: 'tool_locker', category: 'bulk', label: 'Tool Locker', shortLabel: 'Tool Locker',
     value: 600, colorHex: 0x26766d,
   },
+  moving_box: { kind: 'moving_box', category: 'compact', label: 'Moving Box', value: 0, colorHex: 0xc48a4a },
+  moving_crate: { kind: 'moving_crate', category: 'bulk', label: 'Moving Crate', value: 0, colorHex: 0x176468 },
   power_cooler: {
     kind: 'power_cooler',
     category: 'bulk',
