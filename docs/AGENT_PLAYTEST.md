@@ -107,3 +107,7 @@ Playwright's bundled Chromium is used when installed (`npx playwright install ch
 ## Video of the AI playing
 
 `npm run record -- freight` plays the freight loop in the real rendered game and saves `agent-captures/video/freight.webm` (gitignored). The page runs paused; the script advances the sim in 0.15 s slices through `runCommand` so every slice renders. Playback speed follows render speed, not wall-clock. Add a loop by writing an async function in `look/record.ts` and registering it in `LOOPS`. To show a clip in a PR, upload it with `node scripts/pr-media.mjs gist --dir <dir>`, which makes versions that play on phones.
+
+### Dockside fishing (#394)
+
+Use `menu buy_tool:rod` with $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3`. Follow a Fishing diamond on the GPS. At the water, `press interact` to cast and again during the three-second bite window. Walk away to cancel. Observe the fish counts in `player.fish`. At a fishing spot with an empty hand and no active line, `press drop` sells all fish for Clean Cash.

@@ -33,6 +33,7 @@ export class FleetRun {
 
   step(c: CareerEconomyState, dt: number, roll: () => number, report: Report): Vec3 | null {
     const { contract, van, driver, slot } = this;
+    if (c.clockPausedInOutskirts) return null;
     if (van.impounded || (van.driverId && van.driverId !== driver.id)) return null;
     if (this.stop !== 'Repair' && (van.disabled || !driver.alive || !van.driverId)) {
       this.wait('Repair', 15);

@@ -157,6 +157,7 @@ export const SITES: Site[] = [
     district: 'Neon Pier Docks',
     tierHint: 'exterior',
     nodes: {
+      dock_fishing: { x: -76, baseY: 0, z: 70, yaw: 0 },
       dropoff: { x: -76, baseY: 0, z: 64, yaw: 0 },
     },
   },
@@ -181,6 +182,7 @@ export const SITES: Site[] = [
     district: 'Outskirts Settlement',
     tierHint: 'exterior',
     nodes: {
+      bank_fishing: { x: 14, baseY: 0, z: 106, yaw: Math.PI },
       cab_stand: { x: 14, baseY: 0, z: 114, yaw: 0 },
     },
   },
@@ -189,6 +191,7 @@ export const SITES: Site[] = [
     district: 'Neon Pier Docks',
     tierHint: 'exterior',
     nodes: {
+      pier_fishing: { x: 24, baseY: 0, z: 70, yaw: 0 },
       cab_stand: { x: 24, baseY: 0, z: 62, yaw: 0 },
       freight_stop: { x: 24, baseY: 0, z: 48, yaw: 0 },
     },

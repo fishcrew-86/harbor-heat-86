@@ -1,6 +1,7 @@
 import { FleetRun } from './fleet';
 import { fleetBay, newContract } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
+import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { taxiAction, stepTaxi, type TaxiAction, type TaxiShift } from './taxi';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
@@ -267,6 +268,7 @@ function getCityColliders(city: CityConfig): { staticColliders: SolidBox[]; shot
 }
 
 export class GameSimulation {
+  public readonly fishing: Fishing;
   public readonly city: CityConfig;
   public readonly staticColliders: SolidBox[];
   /** Prop-library props: rigid ones block, light ones get knocked over by fast vehicles */
@@ -398,6 +400,7 @@ export class GameSimulation {
         hideout_agent_return: city.placements[ids.returnWalkway],
       },
     } : { ...city, placements: { ...city.placements } };
+    this.fishing = new Fishing(this.city);
     const cachedColliders = getCityColliders(this.city);
     this.staticColliders = cachedColliders.staticColliders;
     this.props = new PropField(this.city);
@@ -466,6 +469,7 @@ export class GameSimulation {
   /** Reload the career save and respawn every world entity */
   public resetWorld(): void {
     this.sandbox.reset();
+    this.fishing.cast = null;
     this.sleepRemaining = 0;
     this.taxi = null;
     this.triggeredSecrets.clear();
@@ -592,7 +596,7 @@ export class GameSimulation {
     const local = this.getLocalAgent();
     const spec = UTILITY_TOOL_SHOP[tool];
     // Prefer Dirty Cash if affordable; cleanly fall back to Clean Cash!
-    const useDirty = this.career.dirtyCash >= spec.costDirty;
+    const useDirty = tool !== 'rod' && this.career.dirtyCash >= spec.costDirty;
     const res = buyUtilityTool(this.career, local.utilityBelt, tool, useDirty, !!this.lockerStatus().placed);
     this.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
   }
@@ -1859,7 +1863,7 @@ export class GameSimulation {
       vehicleId: car.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false },
+      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
       masked: false,
       insideBuildingId: null,
       health: 100,
@@ -2019,7 +2023,7 @@ export class GameSimulation {
         vehicleId: car.id,
         slots: [null, null, null],
         activeSlot: 0,
-        utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false },
+        utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
         masked: false,
         insideBuildingId: null,
         health: 100,
@@ -2177,10 +2181,11 @@ export class GameSimulation {
     } else {
       if (input.recover && local.masked && !local.vehicleId) this.startReload(local);
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
+      const fishing = this.fishing.step(local, this.career, dt, input.interact, input.drop, this.sandbox.pushEvent);
       if (input.drop && flying) {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
         this.tryKickOutCrate(local, flying);
-      } else if (input.drop) {
+      } else if (input.drop && !fishing) {
         const dropped = dropActiveItem(local, this.items);
         if (dropped) {
           const hideout = this.currentHideoutBuilding(local);
@@ -2215,7 +2220,7 @@ export class GameSimulation {
         }
       }
 
-      if (input.interact) {
+      if (input.interact && !fishing) {
         const victim = this.victimInReach(local);
         const printer = victim || doorInReach(this.doors, this.localDoorUser(local)) ? null : this.printerInSight(local);
         if (victim) this.robHold = { id: victim.id, sec: 0 };
@@ -2250,6 +2255,8 @@ export class GameSimulation {
 
     // 2. Step all vehicles
     const canFreeRecover = this.career.heat === 0;
+    // Economy ticks later in the frame. Use the same zone snapshot for dispatch.
+    this.career.clockPausedInOutskirts = inOutskirts;
     for (const run of this.fleetRuns) {
       run.driver.freightGoal = run.step(this.career, dt, this.fleetRoll, this.sandbox.pushEvent);
     }
@@ -3607,6 +3614,8 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
+    const fishing = this.fishing.prompt(local, this.career);
+    if (fishing) return fishing;
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
     if (this.population?.people.some((p) => p.state === 'heldUp' && distXZ(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
 

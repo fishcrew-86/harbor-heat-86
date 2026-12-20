@@ -2444,6 +2444,11 @@ const scenarios: Scenario[] = [
       h.menu('hire_ai_fleet');
       const run = s.fleetRuns[0];
       expect(c.cleanCash === cash - 3500 && !!run, 'first hire must fit the starting wallet');
+      const remaining = run.seconds;
+      h.wait(75);
+      expect(c.clockPausedInOutskirts && c.bankCash === bank && !run.contract.deliveries &&
+        run.seconds === remaining, 'Outskirts must pause fleet jobs and income');
+      h.cheatTeleport(99, 48, 0);
       h.wait(4);
       h.menu('fleet:1:pier');
       expect(run.route === 'east' && c.bankCash === bank, 'no payout or repricing en route');
@@ -2462,11 +2467,53 @@ const scenarios: Scenario[] = [
     }),
   },
   {
+    name: 'fishing (#394): equipped rod, true waterfront spots, bite window, inventory and Clean Cash',
+    run: () => withSaves(() => {
+      const h = new AgentHarness({ roomId: 'angler' });
+      const { career, fishing, city } = h.sim;
+      const cash = career.cleanCash;
+      if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+      h.menu('buy_tool:rod');
+      expect(career.utilityBelt.rod && career.cleanCash === cash - 600, 'rod uses Clean Cash');
+      expect(gpsPlaces(city).filter(p => p.kind === 'fishing').length === 3, 'map fishing pins');
+      const held = h.sim.getLocalAgent().slots[0];
+      h.press('slot_2');
+      expect(h.sim.getLocalAgent().slots[0] === held, 'preserve starter item');
+      for (const point of fishing.spots) {
+        h.cheatTeleport(point.x, point.z, point.y);
+        expect(querySupportSurface(city, point.x, point.z + 9 * point.direction, 0).isWater, `dry cast at ${point.id}`);
+        fishing.roll = () => 0;
+        h.press('interact');
+        expect(!!fishing.cast, `cannot cast at ${point.id}`);
+        h.wait(8);
+        expect(!fishing.cast && !career.fish.mullet, 'late reel should miss');
+      }
+      for (const roll of [.01, .5, .8, .99]) {
+        fishing.roll = () => 0;
+        h.press('interact');
+        h.press('interact');
+        expect(!!fishing.cast, 'early press should not land a fish');
+        h.wait(4.1);
+        fishing.roll = () => roll;
+        h.press('interact');
+      }
+      const saved = new AgentHarness({ roomId: 'angler' });
+      const { mullet, bass, butterfly } = saved.sim.career.fish;
+      expect(mullet === 1 && bass === 1 && butterfly === 1, 'restore each species, discard junk');
+      saved.dispose();
+      h.press('drop');
+      h.press('drop');
+      expect(career.cleanCash === cash - 600 + 90 + 180 + 750 && !career.fish.butterfly, 'pay exactly once');
+      h.dispose();
+    }),
+  },
+  {
     name: 'fleet (#22): theft returns empty, repairs deduct once and police delay hot vans',
     run: (h) => {
       const s = h.sim, c = s.career;
       s.hideoutHireAiFleet();
       const run = s.fleetRuns[0], bank = c.bankCash;
+      h.cheatTeleport(99, 48, 0);
       s.fleetRoll = () => 0;
       h.wait(7);
       expect(String(run.status) === 'Return to yard' && c.bankCash === bank, 'stolen load paid out');
@@ -4192,6 +4239,7 @@ const scenarios: Scenario[] = [
       sim.fleetRoll = () => 1;
       sim.hideoutHireAiFleet();
       const van = sim.vehicles.find(v => v.driverId === sim.agents.find(a => a.isFleetDriver)!.id)!;
+      h.cheatTeleport(99, 48, 0);
       let stopped = 0, longest = 0;
       for (let i = 0; i < 60; i++) {
         const { x, z } = van.pos;
