@@ -569,6 +569,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
       syncItemRig(rig, item, snap.items);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
+      if (rig.syncDispatch) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);

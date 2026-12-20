@@ -27,6 +27,7 @@ export type ItemKind =
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
+  | 'fleet_screen'
   | 'tool_locker'
   | 'power_cooler'
   | 'smuggle_crate';
