@@ -1,3 +1,4 @@
+import { stashRoom } from '../data/essentials';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
@@ -24,6 +25,11 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     bankCash: 0,
     dirtyCash: 5000, // dirty cash on you
     hideoutDirtyCash: 0,
+    safeDirtyCash: 0,
+    starterBedGranted: false,
+    restedSec: 0,
+    restedTier: 0,
+    reservedDirtyCash: 0,
     launderedTodayByFront: {},
     loanSharkDebt: 0,
     dailyRent: WORK_WEEK_RENT[1],
@@ -89,6 +95,9 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
     return {
       ...defaults,
       ...parsed,
+      placeableInventory: parsed.safeDirtyCash === undefined
+        ? [...(parsed.placeableInventory ?? []), { id: 'legacy_stash', kind: 'strongbox', value: 0 }]
+        : parsed.placeableInventory ?? [],
       utilityBelt: defaults.utilityBelt,
       storedGear,
       vehicleCondition: parsed.vehicleCondition ?? {},
@@ -261,7 +270,7 @@ export function useBankCounter(state: CareerEconomyState): { ok: boolean; msg: s
   return { ok: true, msg: `Withdrew $${amount.toLocaleString()} to your Wallet ($${state.bankCash.toLocaleString()} left in the Bank).` };
 }
 
-/** Hidden Storage (#45): how much stashed dirty cash your hideout tier can hide from a raid */
+/** Hidden Storage (#45): how much manually deposited dirty cash your hideout tier can hide from a raid */
 export function hiddenCashCap(state: CareerEconomyState): number {
   return REAL_ESTATE_TIERS[state.realEstateTier as 1 | 2 | 3]?.hiddenCash ?? REAL_ESTATE_TIERS[1].hiddenCash;
 }
@@ -271,27 +280,18 @@ export function hiddenSlotCap(state: CareerEconomyState): number {
   return REAL_ESTATE_TIERS[state.realEstateTier as 1 | 2 | 3]?.hiddenSlots ?? REAL_ESTATE_TIERS[1].hiddenSlots;
 }
 
-/** Stashed dirty cash above the hidden cap sits in the open, where a raid can find it */
 export function stashInTheOpen(state: CareerEconomyState): number {
-  return Math.max(0, state.hideoutDirtyCash - hiddenCashCap(state));
+  return state.hideoutDirtyCash;
 }
 
-/** "Stash $12,000: $10,000 hidden, $2,000 in the open" — the player always knows what a raid could take */
-export function stashSplitText(state: CareerEconomyState): string {
-  const open = stashInTheOpen(state);
-  const total = `Stash $${state.hideoutDirtyCash.toLocaleString()}`;
-  if (open === 0) return `${total}, all hidden.`;
-  return `${total}: $${(state.hideoutDirtyCash - open).toLocaleString()} hidden, $${open.toLocaleString()} in the open where a raid can find it.`;
-}
-
-/** At your hideout ([E]): all dirty cash on you goes into the stash. */
 export function stashDirtyCash(state: CareerEconomyState): { ok: boolean; msg: string } {
   if (state.dirtyCash <= 0) return { ok: false, msg: 'No dirty cash on you to stash.' };
-  const amount = state.dirtyCash;
+  const amount = Math.min(state.dirtyCash, stashRoom(state));
+  if (!amount) return { ok: false, msg: 'Place a Cash Stash with room first.' };
   state.hideoutDirtyCash += amount;
-  state.dirtyCash = 0;
+  state.dirtyCash -= amount;
   saveCareerToStorage(state);
-  return { ok: true, msg: `Stashed $${amount.toLocaleString()} Dirty Cash at the hideout. ${stashSplitText(state)}` };
+  return { ok: true, msg: `Stashed $${amount.toLocaleString()} Dirty Cash at the hideout.` };
 }
 
 /**
@@ -350,6 +350,12 @@ export function tickCareerEconomy(
 
   tickPrinters(state, dt, pushEvent);
 
+  // Reserve whole van loads before dispatch, never more than once per run.
+  if (!state.aiFleetSmuggling || !state.aiFleetCount) state.reservedDirtyCash = 0;
+  if (state.aiFleetSmuggling && !inOutskirts && !state.reservedDirtyCash) {
+    state.reservedDirtyCash = Math.min(state.aiFleetCount, Math.floor(stashRoom(state) / 750)) * 750;
+  }
+
   // Autonomous Motor Town AI Fleet passive Clean Cash income every 24s
   if (state.aiFleetCount > 0) {
     const prevBucket = Math.floor((state.dayTimeSec - dt) / 24);
@@ -357,8 +363,9 @@ export function tickCareerEconomy(
     if (!inOutskirts && curBucket > prevBucket) {
       const cleanEarn = state.aiFleetCount * 950;
       state.bankCash += cleanEarn; // the company's takings are banked
-      if (state.aiFleetSmuggling) {
-        const dirtyEarn = state.aiFleetCount * 750;
+      if (state.reservedDirtyCash > 0) {
+        const dirtyEarn = state.reservedDirtyCash;
+        state.reservedDirtyCash = 0;
         state.hideoutDirtyCash += dirtyEarn; // the vans bring smuggled cash back to the hideout
         pushEvent(`AI FLEET DELIVERY: +$${cleanEarn.toLocaleString()} Clean to the Bank + $${dirtyEarn.toLocaleString()} Smuggled Dirty to the hideout stash`, 'success');
       } else {
@@ -480,7 +487,7 @@ export function advanceWorkDay(
     const netWorth =
       cleanFunds(state) +
       state.dirtyCash +
-      state.hideoutDirtyCash +
+      state.hideoutDirtyCash + state.safeDirtyCash +
       state.ownedFrontIds.length * 9000 +
       state.aiFleetCount * 6500 +
       (state.realEstateTier - 1) * 18000 -
@@ -498,7 +505,7 @@ export function advanceWorkDay(
   // Hideout Raid tip-off (#45): the more the police can tie to you, the likelier they come for your hideout
   if (state.hideoutRaidAtSec === null && roll() < hideoutRaidChance(state)) {
     state.hideoutRaidAtSec = Math.round(state.dayLengthSec * RAID_AT_DAY_FRACTION);
-    pushEvent('TIP-OFF: police will raid your hideout later today. Hide what you can, and keep the stash under the hidden limit.', 'alert');
+    pushEvent('TIP-OFF: police will raid your hideout later today. Hide what you can, and move cash to the Hidden Safe.', 'alert');
   }
   saveCareerToStorage(state);
   pushEvent(`WEEK ${state.week} · DAY ${state.day}/5 BEGINS — Next Clean Rent: $${state.dailyRent.toLocaleString()}`, 'gold');

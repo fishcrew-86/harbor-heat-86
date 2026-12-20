@@ -152,7 +152,7 @@ export class BurnerPhone {
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
     const sig = [app, c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
-      c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.loanSharkDebt, job?.id, job?.pickedUp,
+      c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
     if (!reset && sig === this.previous) {
@@ -191,7 +191,7 @@ export class BurnerPhone {
           + '<button data-action="cab-wanted">Wanted rider · bonus pay · +1 Heat</button>';
       }
     } else if (app === 'Wallet') {
-      body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash],
+      body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? '<button data-action="pay">Pay loan shark</button>' : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {

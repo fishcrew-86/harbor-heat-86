@@ -1,3 +1,4 @@
+import { payRate } from '../data/essentials';
 import type { FreightNodeDef, VehicleState } from '../data/types';
 import { gameHours, lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
 import type { GameSimulation } from './simulation';
@@ -126,7 +127,7 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   const quality = Math.max(0.35, 1 - ride.damage / 100 - ride.roughness / 120 - (ride.police ? 0.18 : 0)
     - 0.3 * (1 - ride.patience / ride.budget));
   const tip = quality >= 0.85 ? Math.round(job.payoutClean * 0.15) : 0;
-  const pay = Math.round(job.payoutClean * quality) + tip;
+  const pay = Math.round((Math.round(job.payoutClean * quality) + tip) * payRate(c));
   c.cleanCash += pay;
   c.taxiFares = (c.taxiFares ?? 0) + 1;
   const legit = ride.rider !== 'Wanted' && lowerExposure(c, 1) > 0;

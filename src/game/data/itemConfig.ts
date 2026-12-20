@@ -1,3 +1,4 @@
+import { ESSENTIALS } from './essentials';
 import { GUNS } from './gunConfig';
 import type { GangId, GunItemKind, ItemCategory, ItemKind, PrinterKind, UtilityToolId } from './types';
 
@@ -107,6 +108,9 @@ const gunTemplate = (kind: GunItemKind): ItemTemplate => ({
 });
 
 export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
+  ...Object.fromEntries(Object.entries(ESSENTIALS).map(([kind, spec]) => [kind, {
+    kind, label: spec.label, shortLabel: spec.label, category: 'bulk', illicit: false, value: spec.cost, colorHex: 0x288887,
+  }])) as Record<keyof typeof ESSENTIALS, ItemTemplate>,
   printer_small: printerTemplate('printer_small'),
   printer_medium: printerTemplate('printer_medium'),
   printer_huge: printerTemplate('printer_huge'),
