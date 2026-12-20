@@ -406,3 +406,18 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Accepted only if the first step shows an acceptable bundle size, load time and frame cost, and keeps `test:scenarios` fast. Otherwise this ADR is withdrawn and nothing else moves.
 - **Rationale:** Real mass, suspension, tyre friction and collision are what the driving-feel (#132), stunt-ramp (#168), cargo-weight (#7) and plane (#6) issues keep asking for, and today each is faked with tuned constants. A mature engine gives them one consistent behaviour instead of more special cases. Keeping the ragdolls avoids throwing away tuned, deterministic, blind-reviewed work that Jolt would not improve. Doing it in small steps keeps `main` playable throughout.
 - **Considered Options:** Staying with hand-written physics (rejected: every new vehicle feature adds another special case). Rapier or cannon-es (not chosen: Jolt has a purpose-built vehicle constraint and character controller, and the vehicle work is the main reason to switch). Moving the ragdolls onto Jolt too (rejected for now: no gain for the cost, and it risks the tuned feel).
+
+---
+
+## ADR-031: In-Game Radio From Offline-Generated Music
+- **Status:** Proposed
+- **Decision:**
+  - Vehicles get a radio. One control cycles stations and off; #404 picks the key, which must not be `[R]` (vehicle recover). Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
+  - Music is generated offline with ACE-Step 1.5 (MIT code and MIT weights; its model card states commercial use is allowed). Nothing generates at runtime, and the game never depends on a GPU or a model.
+  - What is playing is a pure function of the host-authoritative day clock: `nowPlaying(station, clockSec)` returns a track and offset by looping the station's playlist. Everyone in a car hears the same song at the same moment. No audio is sent over the network.
+  - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (leaving the vehicle, phone calls, sirens) lives in one place. Stations load lazily on first tune.
+  - Track files are not committed. A manifest in the repo points to compressed ogg/mp3 hosted outside git. The generation script, prompts, model name and version for every track live in the repo so any track can be regenerated.
+  - A human picks the final tracks. Loudness is normalised across tracks and loop seams are checked before a station ships.
+  - Out of scope for the first station set: DJ voice lines, ads, a Hideout station and in-world speakers.
+- **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. Keeping files out of git avoids repo bloat, matching the no-bloat rule for captures.
+- **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Committing audio files to the repo (rejected: bloat). Syncing playback position over the network (rejected: the clock already gives the same result).

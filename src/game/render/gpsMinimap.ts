@@ -1,3 +1,4 @@
+import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
 import { sampleHeightfield } from '../data/terrain';
 import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
@@ -13,7 +14,7 @@ import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
  */
 
 export type Waypoint = { label: string; x: number; z: number };
-export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout';
+export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing';
 export interface GpsPlace extends Waypoint {
   kind: GpsPlaceKind;
 }
@@ -57,6 +58,7 @@ export function gpsCurbPoint(city: CityConfig, waypoint: { x: number; z: number 
 /** Named places the full map marks and lets you pin by name (what the old paper map showed). */
 export function gpsPlaces(city: CityConfig): GpsPlace[] {
   const places: GpsPlace[] = [
+    ...fishingSpots(city).map(p => ({ kind: 'fishing' as const, label: 'Fishing · ' + p.id.split('_')[0], x: p.x, z: p.z })),
     ...city.heistNodes.map((n) => ({ kind: 'heist' as const, label: n.name, x: n.x, z: n.z })),
     ...city.frontBusinesses.map((f) => ({ kind: 'front' as const, label: f.name, x: f.x, z: f.z })),
     ...city.freightNodes.filter((n) => n.kind !== 'taxi_stand').map((n) => ({ kind: 'freight' as const, label: n.name, x: n.x, z: n.z })),
@@ -105,6 +107,7 @@ const overlaps = (taken: Rect[], r: Rect) => taken.some((t) => r.left < t.right 
 const PLACE_STYLE: Record<GpsPlaceKind, { color: string; shape: 'circle' | 'square' | 'diamond' | 'triangle' | 'star' }> = {
   heist: { color: '#f08a3c', shape: 'triangle' },
   front: { color: '#5ec8e5', shape: 'square' },
+  fishing: { color: '#45e7e3', shape: 'diamond' },
   freight: { color: '#8fd0a8', shape: 'diamond' },
   stunt: { color: '#ff4f9a', shape: 'star' },
   hideout: { color: '#ffd15b', shape: 'circle' },
@@ -218,6 +221,7 @@ export class GpsMinimap {
       ['#f08a3c', '▲', 'Heist target'],
       ['#5ec8e5', '■', 'Front business'],
       ['#8fd0a8', '◆', 'Freight · chop shop · recycling'],
+      ['#45e7e3', '◆', 'Fishing'],
       ['#ff4f9a', '★', 'Stunt jump'],
       ['#ffd15b', '●', 'Your hideout'],
       ['#8fbfaa', '▬', 'Open bridge'],

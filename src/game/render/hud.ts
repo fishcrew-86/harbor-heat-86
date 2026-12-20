@@ -146,6 +146,7 @@ const shortDistrict = (name: string): string => (name.length > 22 && name.includ
 /** Utility-belt chips: a small procedural glyph + short name instead of a cryptic "✓ MASK · LOCKPICK" string. */
 const BELT_ICONS: Record<UtilityToolId, { name: string; path: string }> = {
   mask: { name: 'MASK', path: 'M1 4 Q6 2 11 4 L10.4 7.6 Q8.5 9 6 7.2 Q3.5 9 1.6 7.6 Z M3 5.2 L5 5.6 L4.6 6.6 Z M9 5.2 L7 5.6 L7.4 6.6 Z' },
+  rod: { name: 'ROD', path: 'M1 11 L8 1 L10 1 L10 9 L7 9 L7 7 L9 8 L9 2 L3 11 Z' },
   lockpick: { name: 'PICK', path: 'M1 9.5 L7.5 3 L8.5 4 L2 10.5 Z M7.5 3 L9.5 1 L11 2.5 L9 3.4 L8.5 4 Z' },
   keycard: { name: 'CARD', path: 'M1 2.5 H11 V9.5 H1 Z M2 4 H10 V5 H2 Z M2 7 H5 V8.2 H2 Z' },
   jammer: { name: 'JAM', path: 'M2 6 H10 V11 H2 Z M5.4 1 H6.6 V6 H5.4 Z M3.5 2.5 Q6 0.3 8.5 2.5 L8 3 Q6 1.4 4 3 Z' },
@@ -474,7 +475,7 @@ export class GameHUD {
         const t = UTILITY_TOOL_SHOP[tid];
         const saved = c.storedGear.find(g => 'tool' in g && g.tool === tid);
         if (saved) return `<button class="sr-btn sr-btn-sm" disabled>${t.label} · ${saved.hidden ? 'Safe' : 'Stored'}</button>`;
-        return `<button class="sr-btn sr-btn-sm ${belt[tid] ? 'sr-btn-active' : ''}" data-tool="${tid}">${t.label} ${belt[tid] ? '✓' : `($${t.costDirty}D)`}</button>`;
+        return `<button class="sr-btn sr-btn-sm ${belt[tid] ? 'sr-btn-active' : ''}" data-tool="${tid}">${t.label} ${belt[tid] ? '✓' : `(${tid === 'rod' ? `$${t.costClean}C · [M] Fishing` : `$${t.costDirty}D`})`}</button>`;
       })
       .join('');
 
@@ -522,7 +523,7 @@ export class GameHUD {
       </div>
       ${c.hiddenItems.length > 0 ? `<div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-hidden">Take out the ${ITEM_TEMPLATES[c.hiddenItems[c.hiddenItems.length - 1].kind]?.shortLabel ?? 'item'}</button></div>` : ''}
 
-      <div class="sr-hq-sec">UTILITY BELT &amp; BLACK-MARKET GEAR (DIRTY CASH)</div>
+      <div class="sr-hq-sec">UTILITY BELT &amp; BLACK-MARKET GEAR (C CLEAN · D DIRTY)</div>
       <div class="sr-action-row">${toolsHtml}</div>
 
       <div class="sr-hq-sec">GUNS (DIRTY CASH) · [R] RELOAD · [Q] SUPPRESSOR ON / OFF</div>
@@ -845,6 +846,7 @@ export class GameHUD {
       })
       .join('');
 
+    const { mullet, bass, butterfly } = snap.career.fish;
     const beltBadges = (Object.keys(snap.localAgent.utilityBelt) as UtilityToolId[])
       .filter((k) => snap.localAgent.utilityBelt[k] && BELT_ICONS[k])
       .map((k) => `<span class="sr-belt-chip"><svg viewBox="0 0 12 12"><path d="${BELT_ICONS[k].path}" fill="currentColor" fill-rule="evenodd"/></svg>${BELT_ICONS[k].name}</span>`)
@@ -854,6 +856,7 @@ export class GameHUD {
     this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle));
     setHtml(this.bottomLeft, `
       <div class="sr-band"><span class="sr-band-title">HANDS</span>${beltBadges ? `<span class="sr-belt" title="Tools on your belt">${beltBadges}</span>` : '<span class="sr-stripes"></span>'}</div>
+      ${mullet + bass + butterfly ? `<div class="sr-catch">Mullet ${mullet} · Bass ${bass} · <span>★ Butterflyfish ${butterfly}</span></div>` : ''}
       <div class="sr-slots">${slotHtml}</div>
     `);
 
@@ -1154,6 +1157,8 @@ export class GameHUD {
       .sr-belt { margin-left: auto; display: flex; gap: 3px; }
       .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px 2px 3px; background: var(--hh-void); color: #f3e8ff; font: 700 12px/1 var(--hh-label); letter-spacing: 0.06em; }
       .sr-belt-chip svg { width: 11px; height: 11px; color: var(--hh-gold); }
+      .sr-catch { padding: 5px 0; color: #8bf5dc; font: 700 13px/1.2 var(--hh-label); }
+      .sr-catch span { color: var(--hh-gold); }
       .sr-slots { display: flex; gap: 5px; }
       .sr-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: var(--hh-ink); }
       .sr-slot-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
