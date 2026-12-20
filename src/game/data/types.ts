@@ -409,6 +409,8 @@ export interface ItemEntity {
   /** For freight pallet: destination freight node ID & integrity 0..100 */
   freightTargetNodeId?: string;
   freightIntegrity?: number;
+  freightJobId?: string;
+  needsTruck?: boolean;
   pos: Vec3;
   vel: Vec3;
   yaw: number;
@@ -534,6 +536,9 @@ export interface SmuggleRunState {
 }
 
 export interface FreightJobState {
+  offerIndex?: number;
+  transitSec?: number;
+  traveled?: number;
   id: string;
   kind: 'pallet' | 'taxi';
   title: string;
@@ -668,6 +673,7 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  freightCompleted: number;
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;
