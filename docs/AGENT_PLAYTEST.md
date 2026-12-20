@@ -39,7 +39,7 @@ Raw HTTP works too: `curl -s 127.0.0.1:4180 -d '{"cmd":"goto","target":"hideout"
 | `press` | `press <button>` | `interact` (E), `enter_exit` (F), `drop` (G), `hand_off` (T), `toggle_mask` (X), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
 | `hold` | `hold throttle=1 steer=0.3 for=2 [--handbrake] [--sprint] [--fire] [turn=90]` | Raw driving/walking. `steer>0` = right; `turn>0` = turn right on foot |
 | `wait` | `wait <seconds>` | Heists progress while you stay close; heat cools in the Outskirts |
-| `menu` | `menu <action>` | HUD buttons: `accept_freight`, `buy_sidearm`, `pay_debt`, `take_stash`, `repair_respray`, `ram_bumper`, `upgrade_estate`, `hire_ai_fleet`, `toggle_smuggling`, `buy_tool:<tool>`, `buy_gun:<kind>` (ammo if you carry one), `buy_suppressor:<kind>`, `buy_printer:<printer_small\|printer_medium\|printer_huge>`, `buy_front:<id>` |
+| `menu` | `menu <action>` | HUD buttons: `accept_freight`, `buy_locker`, `buy_sidearm`, `pay_debt`, `take_stash`, `repair_respray`, `ram_bumper`, `upgrade_estate`, `hire_ai_fleet`, `fleet:<slot>:<east\|pier\|park>`, `buy_tool:<tool>`, `buy_gun:<kind>` (ammo if you carry one), `buy_suppressor:<kind>`, `buy_printer:<printer_small\|printer_medium\|printer_huge>`, `buy_front:<id>` |
 | `reset` | `reset [seed]` | Fresh career and world |
 | `cheat` | `cheat teleport=x,z clean= dirty= heat= give=<item> tool=<tool> vehicle=<coupe|sedan|van|truck>` | **Test setup only** (new careers start with only the crew sedan; use `vehicle=` to add others) — don't use when judging normal play |
 
@@ -108,6 +108,9 @@ Playwright's bundled Chromium is used when installed (`npx playwright install ch
 
 `npm run record -- freight` plays the freight loop in the real rendered game and saves `agent-captures/video/freight.webm` (gitignored). The page runs paused; the script advances the sim in 0.15 s slices through `runCommand` so every slice renders. Playback speed follows render speed, not wall-clock. Add a loop by writing an async function in `look/record.ts` and registering it in `LOOPS`. To show a clip in a PR, upload it with `node scripts/pr-media.mjs gist --dir <dir>`, which makes versions that play on phones.
 
+### Laptop orders (#310)
+
+Use `observe` to locate `laptop.placed`. Walk within 2.5 m inside your own hideout. Use `menu buy_tool:jammer`, `menu buy_printer:printer_small` or `menu buy_locker`. The matching [U] buttons are on the laptop. Orders charge once and arrive after 15 simulation seconds. Follow the GPS to Chrome Alley, press [E] to collect, then [E] at home to unpack. Use a van or box truck for bulky orders and return in that vehicle. On foot, unpack inside your home. Check `order` in the observation for time left, carrier and cargo.
 ### Dockside fishing (#394)
 
 Use `menu buy_tool:rod` with $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3`. Follow a Fishing diamond on the GPS. At the water, `press interact` to cast and again during the three-second bite window. Walk away to cancel. Observe the fish counts in `player.fish`. At a fishing spot with an empty hand and no active line, `press drop` sells all fish for Clean Cash.

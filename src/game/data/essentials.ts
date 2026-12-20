@@ -17,7 +17,7 @@ export const activeEssential = (c: CareerEconomyState, bed: boolean) =>
 export function stashRoom(c: CareerEconomyState): number {
   const stash = activeEssential(c, false);
   return stash && isEssential(stash.kind)
-    ? Math.max(0, ESSENTIALS[stash.kind].capacity - c.hideoutDirtyCash - c.reservedDirtyCash) : 0;
+    ? Math.max(0, ESSENTIALS[stash.kind].capacity - c.hideoutDirtyCash) : 0;
 }
 
 export const actionRate = (c: CareerEconomyState) => c.restedTier >= 2 && c.restedSec > 0 ? 1.25 : 1;

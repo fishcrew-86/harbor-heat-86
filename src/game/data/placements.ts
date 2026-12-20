@@ -14,7 +14,10 @@ export const LITTER_PLACEMENTS = [
   'litter_ferry_terminal',
 ] as const;
 
+export const DEAD_DROPS = ['drop_chrome'] as const;
+
 export const PLACEMENTS = {
+  drop_chrome: { siteId: 'chrome_alley_plaza', nodeId: 'dead_drop' },
   fence: { siteId: 'bldg_fence', nodeId: 'back_room' },
   litter_waterfront: { siteId: 'litter_waterfront', nodeId: 'pickup' },
   litter_chrome_alley: { siteId: 'litter_chrome_alley', nodeId: 'pickup' },
@@ -25,6 +28,11 @@ export const PLACEMENTS = {
   litter_chrome_plaza: { siteId: 'litter_chrome_plaza', nodeId: 'pickup' },
   litter_ferry_terminal: { siteId: 'litter_ferry_terminal', nodeId: 'pickup' },
   precinct_return: { siteId: 'west_harbor_ave', nodeId: 'precinct_return' },
+  fleet_pier: { siteId: 'harbor_ferry_terminal', nodeId: 'freight_stop' },
+  fleet_2: { siteId: 'outskirts_freight_yard', nodeId: 'fleet_2' },
+  fleet_3: { siteId: 'outskirts_freight_yard', nodeId: 'fleet_3' },
+  fleet_4: { siteId: 'outskirts_freight_yard', nodeId: 'fleet_4' },
+  fleet_5: { siteId: 'outskirts_freight_yard', nodeId: 'fleet_5' },
   pier_fishing: { siteId: 'harbor_ferry_terminal', nodeId: 'pier_fishing' },
   dock_fishing: { siteId: 'waterfront_cargo_apron', nodeId: 'dock_fishing' },
   bank_fishing: { siteId: 'outskirts_cab_stand', nodeId: 'bank_fishing' },
