@@ -66,7 +66,6 @@ export type MenuAction =
   | 'pay_debt'
   | 'take_stash'
   | 'take_hidden'
-  | 'end_day'
   | 'repair_respray'
   | 'ram_bumper'
   | 'upgrade_estate'
@@ -263,7 +262,6 @@ export class AgentHarness {
         pay_debt: () => s.payDebt(),
         take_stash: () => s.hideoutTakeStash(),
         take_hidden: () => s.hideoutTakeHidden(),
-        end_day: () => s.hideoutEndDayAndPayRent(),
         repair_respray: () => s.hideoutRepairAndRespray(),
         ram_bumper: () => s.hideoutEquipRamBumper(),
         upgrade_estate: () => s.hideoutUpgradeRealEstate(),

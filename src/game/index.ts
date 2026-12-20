@@ -108,6 +108,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // 1. Initialize Simulation
   const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
   const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
+  sim.wakeAtBed();
   fetch(new URL('pedestrians.json', document.baseURI))
     .then((response) => {
       if (!response.ok) throw new Error(String(response.status));
@@ -234,7 +235,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onTakeHidden: () => sim.hideoutTakeHidden(),
       onStowHeldItem: () => sim.hideoutStowHeldItem(),
       onPlaceFromInventory: (invId) => sim.hideoutStartPlacementFromInventory(invId),
-      onEndDay: () => sim.hideoutEndDayAndPayRent(),
+      onEssential: (action, id) => sim.essentialAction(action, id),
     },
     showDebug
   );
@@ -567,6 +568,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
       syncItemRig(rig, item, snap.items);
       rig.syncLaptop?.(snap.laptop.near, dt);
+      rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);

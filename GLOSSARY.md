@@ -109,8 +109,17 @@ _Avoid_: Hidden Storage, Hidden Safe (both are raid-proof)
 Where a player keeps the tools and weapons they aren't carrying. It is not **Hidden Storage**.
 _Avoid_: Armory, utility belt
 
+**Personal Road Vehicle**:
+A road vehicle a player owns through the starter set, a dealership purchase or registration with a **Vehicle Fixer**. It counts toward the player's **Hideout** limit even while stored or impounded.
+
+**Vehicle Fixer**:
+A contact who registers eligible stolen civilian road vehicles for a fee and issues their keys.
+
+**Vehicle Pickup Spot**:
+A designated space near a **Hideout** where the player can collect a stored **Personal Road Vehicle**.
+
 **Key Rack**:
-The rack in a **Hideout** where a player hangs a vehicle's key to put that vehicle away, or takes one to bring it out.
+A **Hideout** furnishing that holds keys to **Personal Road Vehicles**. Hang a key to store the vehicle or take it to bring the vehicle out.
 _Avoid_: Garage menu, vehicle spawner
 
 **Fleet Screen**:
