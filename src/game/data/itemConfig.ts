@@ -175,6 +175,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 1500,
     shortLabel: 'Air Crate',
   },
+  key_rack: {
+    kind: 'key_rack', category: 'bulk', label: 'Key Rack', shortLabel: 'Key Rack',
+    value: 0, colorHex: 0xb33829,
+  },
   tool_locker: {
     kind: 'tool_locker', category: 'bulk', label: 'Tool Locker', shortLabel: 'Tool Locker',
     value: 600, colorHex: 0x26766d,

@@ -27,6 +27,7 @@ export type ItemKind =
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
+  | 'key_rack'
   | 'tool_locker'
   | 'power_cooler'
   | 'smuggle_crate';
@@ -630,6 +631,8 @@ export interface CareerEconomyState {
   fish: { mullet: number; bass: number; butterfly: number };
   storedGear: StoredGear[];
   utilityBelt: Record<UtilityToolId, boolean>;
+  storedRoadCars: Record<string, ItemEntity[]>;
+  roadKey: string | null;
   vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
   ownedFrontIds: string[];
   powerCapacity: number;
