@@ -1,7 +1,8 @@
+import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { formatGameClock } from '../modes/economy';
+import { gameHours, formatGameClock } from '../modes/economy';
 import type { SimSnapshot } from '../sim/simulation';
 import type { HudCallbacks } from './hud';
 
@@ -47,7 +48,7 @@ function journal(s: SimSnapshot, city: CityConfig) {
     const node = city.freightNodes.find(n => n.id === (job.pickedUp ? job.dropoffNodeId : job.pickupNodeId));
     if (node) entries.push({
       title: job.kind === 'taxi' ? 'Night cab' : 'Freight',
-      detail: (job.pickedUp ? 'Drop off at ' : 'Pick up at ') + node.name + ' · ' + money(job.payoutClean),
+      detail: (job.pickedUp ? 'Drop off at ' : 'Pick up at ') + node.name + ' · ' + money(job.kind === 'pallet' ? deliveryPay(job.payoutClean, gameHours(s.career)) : job.payoutClean),
       point: { label: node.name, x: node.x, z: node.z },
     });
   }
@@ -151,7 +152,7 @@ export class BurnerPhone {
     const clock = formatGameClock(c);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, inCurfew(gameHours(c)), c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -176,9 +177,9 @@ export class BurnerPhone {
     } else if (app === 'Jobly') {
       const offer = s.nextContract;
       body = `<small>HARBOR DISPATCH / ${offer.kind === 'taxi' ? 'NIGHT CAB' : 'FREIGHT'}</small>
-        <h2>${text(offer.title.replace('->', '→'))}</h2><strong>${money(offer.payoutClean)} clean</strong>
+        <h2>${text(offer.title.replace('->', '→'))}</h2><strong>${money(offer.kind === 'pallet' ? deliveryPay(offer.payoutClean, gameHours(c)) : offer.payoutClean)} clean</strong>
         <p>${job ? 'Replaces ' + text(job.title) + '. Accept twice to confirm.' :
-          offer.kind === 'taxi' ? 'Pick up the fare and follow the GPS to the drop-off.' : 'Bring a van or truck to load the pallet.'}</p>
+          offer.kind === 'taxi' ? 'Pick up the fare and follow the GPS to the drop-off.' : `Bring a van or truck. Curfew +${CURFEW_BONUS}% for delivery 22:00–05:00${inCurfew(gameHours(c)) ? ' (included)' : ''}.`}</p>
         <button data-action="accept">Accept job</button>`;
       if (s.taxi) {
         body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'

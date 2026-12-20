@@ -1,3 +1,4 @@
+import { deliveryPay } from '../data/curfew';
 import { stashRoom } from '../data/essentials';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
@@ -693,7 +694,8 @@ export function startNextFreightJob(state: CareerEconomyState, index: number): {
     payoutClean: tpl.payoutClean,
     pickedUp: false,
   };
-  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${tpl.payoutClean.toLocaleString()} Clean)` };
+  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, gameHours(state)) : tpl.payoutClean;
+  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 
 export function payLoanSharkDebt(state: CareerEconomyState, amount?: number): { ok: boolean; msg: string } {

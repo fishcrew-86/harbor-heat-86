@@ -107,3 +107,16 @@ Playwright's bundled Chromium is used when installed (`npx playwright install ch
 ## Video of the AI playing
 
 `npm run record -- freight` plays the freight loop in the real rendered game and saves `agent-captures/video/freight.webm` (gitignored). The page runs paused; the script advances the sim in 0.15 s slices through `runCommand` so every slice renders. Playback speed follows render speed, not wall-clock. Add a loop by writing an async function in `look/record.ts` and registering it in `LOOPS`. To show a clip in a PR, upload it with `node scripts/pr-media.mjs gist --dir <dir>`, which makes versions that play on phones.
+
+### Nighttime curfew (#4)
+
+Run `npm run test:scenarios -- curfew` and `npm run test:scenarios -- air-drops`.
+In town, watch the wallet at 22:00 and 05:00. The blue gantry frames fade over
+15 game minutes. Green and red still indicate bridge access. The Outskirts
+pause the same clock.
+
+Manual freight and smuggling crates earn 40% extra at handoff or successful
+landing, even if accepted earlier. Jobly shows the current rate. Taxi fares
+keep their own pricing. Up to two extra cruisers join from clear police spawns.
+During curfew an officer who sees you near a bridge checkpoint or in a search
+zone has a 65% inspection chance. Outside curfew only search zones roll (35%).

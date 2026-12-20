@@ -1,3 +1,4 @@
+import { deliveryPay, curfewLight } from '../data/curfew';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
 import { SWING_ANGLE } from '../sim/doors';
@@ -178,6 +179,77 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
+  {
+    name: 'curfew (#4): quote at acceptance and pay once at the handoff rate across shift changes',
+    run: () => {
+      for (const hour of [21.99, 22, 23.99, 0, 4.99, 5]) {
+        expect(deliveryPay(100, hour) === ([21.99, 5].includes(hour) ? 100 : 140), 'wrong rate at ' + hour);
+      }
+      expect(curfewLight(22) === 0 && curfewLight(0) === 1 && curfewLight(4.875) === .5, 'light fade');
+      for (const [accepted, delivered] of [[0, 270], [340, 345]]) {
+        const trip = new AgentHarness({ seed: 7 });
+        const s = trip.sim;
+        s.career.dayTimeSec = accepted;
+        trip.menu('accept_freight');
+        const job = s.career.activeFreightJob!;
+        const quote = Math.round(job.payoutClean * (accepted === 0 ? 1 : 1.4)).toLocaleString();
+        expect(s.sandbox.eventLog.some(e => e.text.includes(quote)), 'dispatch quote');
+        const drop = s.city.freightNodes.find(n => n.id === job.dropoffNodeId)!;
+        trip.press('enter_exit');
+        trip.cheatTeleport(drop.x, drop.z, drop.baseY, 0);
+        const pallet = s.items.find(i => i.kind === 'freight_pallet' && i.freightTargetNodeId === drop.id)!;
+        expect(giveItemToAgent(s.getLocalAgent(), pallet), 'load failed');
+        const cash = s.career.cleanCash;
+        s.career.dayTimeSec = delivered;
+        trip.wait(.4);
+        const expected = Math.round(job.payoutClean * (delivered === 270 ? 1.4 : 1));
+        expect(pallet.consumed && s.career.cleanCash - cash === expected, 'wrong payout at ' + delivered);
+      }
+    },
+  },
+  {
+    name: 'curfew (#4): night shift adds patrols and retires distant units',
+    run: h => {
+      const s = h.sim;
+      const shift = () => s.vehicles.filter(v => v.id.startsWith('curfew_'));
+      s.career.dayTimeSec = 240;
+      h.wait(10);
+      const units = shift();
+      expect(units.length > 0 && units.length <= 2, 'night patrol count ' + units.length);
+      const ids = units.map(v => v.driverId);
+      s.career.dayTimeSec = 345;
+      for (const v of units) v.pos.x = s.getLocalAgent().pos.x + 150;
+      h.wait(1.2);
+      expect(!shift().length && !s.agents.some(a => ids.includes(a.id)), 'off-duty patrol left behind');
+    },
+  },
+  {
+    name: 'curfew (#4): checkpoint stops require an observing officer at night',
+    run: h => {
+      const s = h.sim;
+      const br = s.city.bridges.find(b => b.kind === 'city_exit')!;
+      h.press('enter_exit');
+      h.cheatTeleport(br.x, br.gantryZ! - 7, 0, 0);
+      const me = s.getLocalAgent();
+      me.slots.fill(null);
+      s.career.dirtyCash = 0;
+      const cop = s.agents.find(a => a.isPolice)!;
+      cop.vehicleId = null;
+      cop.isBot = false;
+      cop.pos = { ...me.pos, z: me.pos.z - 5 };
+      cop.yaw = 0;
+      s.stopRoll = () => .5;
+      h.wait(.4);
+      expect(!s.policeStop, 'daytime checkpoint stop');
+      s.career.dayTimeSec = 250;
+      cop.yaw = Math.PI;
+      h.wait(.4);
+      expect(!s.policeStop, 'unseen checkpoint stop');
+      cop.yaw = 0;
+      h.wait(.4);
+      expect(s.policeStop, 'no night inspection');
+    },
+  },
   {
     name: 'phone (#172): open Jobly and accept the advertised dispatch contract',
     run: (h) => {
@@ -925,16 +997,18 @@ const scenarios: Scenario[] = [
       expect(inHold() === 2, 'a drop at 60 m/s should be refused');
       // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
       const before = sim.career.dirtyCash;
+      sim.career.dayTimeSec = 270; // Midnight. Only a successful landing earns the curfew bonus.
+      const nightPay = Math.round(run.payPerCrate * 1.4);
       airborne(drop.x, drop.z + 120, Math.PI, 34);
       fly(14, () => plane.pos.z - drop.z <= 64);
       expect(inHold() === 1, 'one crate should have left the hold');
-      expect(run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate,
+      expect(run.delivered === 1 && sim.career.dirtyCash === before + nightPay,
         `the crate should land on the drop and pay (delivered ${run.delivered}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
       // out over the sea: the second crate is lost and pays nothing
       airborne(drop.x + 400, drop.z, Math.PI / 2, 34);
       fly(14, () => true);
       const lost = sim.items.find((it) => it.kind === 'smuggle_crate' && it.consumed && !it.inVehicleTrunkId && it.pos.x > drop.x + 200);
-      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + run.payPerCrate, 'a crate dropped into the sea should be lost, unpaid');
+      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + nightPay, 'a crate dropped into the sea should be lost, unpaid');
     },
   },
   {

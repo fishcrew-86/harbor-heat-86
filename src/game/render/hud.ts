@@ -1,3 +1,4 @@
+import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import './burnerPhone.css';
@@ -18,7 +19,7 @@ import type {
 } from '../data/types';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { EXPOSURE_MAX, formatGameClock, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
+import { EXPOSURE_MAX, gameHours, formatGameClock, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { Vector3, type Camera } from 'three';
 
@@ -673,6 +674,7 @@ export class GameHUD {
 
     // Objective card: what to do now, where it is, how far, which way
     const briefEl = this.topLeft.querySelector('#sr-brief') as HTMLDivElement;
+    const hour = gameHours(snap.career);
     const fj = snap.career.activeFreightJob;
     const raid = snap.career.activeRaid;
     let objKicker = 'NO ACTIVE JOB';
@@ -685,14 +687,14 @@ export class GameHUD {
       objKicker = 'SMUGGLING RUN';
       const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
       objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-      objSub = `${airborne ? 'Under 90 m &amp; 150 km/h · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${(run.payPerCrate * run.crates).toLocaleString()} DIRTY</span>`;
+      objSub = `${airborne ? 'Under 90 m &amp; 150 km/h · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
       objTone = 'job';
     } else if (fj) {
       const target = wp ? wp.label.replace(/^[A-Z ]+:\s*/, '') : '';
       const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off at' : 'Pick up fare at') : fj.pickedUp ? 'Deliver to' : 'Pick up at';
       objKicker = snap.taxi ? `TAXI · ${snap.taxi.rider.toUpperCase()} · ${Math.ceil(snap.taxi.patience)}s` : 'FREIGHT JOB';
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${fj.payoutClean.toLocaleString()}</span>`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
       objTone = 'job';
     } else if (this.deliveryBeat) {
       // the job stays on the card until its payout has landed
@@ -789,6 +791,7 @@ export class GameHUD {
         ? `<div class="sr-exposure ${exposure >= 6 ? 'sr-exposure-high' : ''}" title="Exposure rises when police seize illicit goods. Drops with quiet days and legit work."><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>`
         : '';
     const raidRow = [
+      inCurfew(hour) ? `<div class="sr-exposure sr-curfew" title="22:00–05:00 · Freight and smuggling deliveries"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-exposure sr-exposure-high" title="Police were tipped off: they raid your hideout later today"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
       openStash > 0 ? `<div class="sr-exposure" title="Dirty Cash in the stash: a raid can take it"><span>STASH IN THE OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
     ].join('');
@@ -1130,6 +1133,7 @@ export class GameHUD {
       .sr-cash-clean { color: var(--hh-mint); } .sr-cash-dirty { color: var(--hh-gold); }
       .sr-fund-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: 5px; font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #e2d6f0; white-space: nowrap; }
       .sr-debt { color: #ff6b8a; }
+      .sr-exposure.sr-curfew { background: #28264e; color: #a2edff; border-color: #9187ff; padding-bottom: 4px; }
       .sr-exposure { display: flex; justify-content: space-between; margin-top: 5px; padding: 4px 4px 0; border-top: 1px solid rgba(255,255,255,0.12); font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #ffb86b; } .sr-exposure-high { color: #fff1e6; background: rgba(255,112,48,0.32); border-top-color: #ff7a3d; padding-bottom: 3px; }
       .sr-mode-row, .sr-action-row { display: flex; gap: 5px; flex-wrap: wrap; }
       .sr-btn { background: #2d2246; color: #f3e8ff; border: 1px solid #05020a; border-radius: 0; padding: 5px 8px; font: 700 11.5px/1.1 var(--hh-label); letter-spacing: 0.05em; cursor: pointer; box-shadow: inset 1px 1px 0 rgba(255,255,255,0.18), inset -1px -1px 0 rgba(0,0,0,0.5); }

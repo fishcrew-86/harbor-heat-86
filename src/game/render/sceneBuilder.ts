@@ -24,6 +24,7 @@ import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createSt
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
+  watchMat: THREE.MeshStandardMaterial;
   statusBarMat: THREE.MeshStandardMaterial;
   barricadeGroup: THREE.Group;
 }
@@ -835,15 +836,18 @@ function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: 
 
   // TOWERING 14m-TALL SKYLINE STATUS LIGHT GANTRY (visible from 250m+ away!)
   const gz = br.gantryZ ?? br.z;
+  const watchMat = steelMat.clone();
+  watchMat.emissive.setHex(0x357aff);
+  watchMat.emissiveIntensity = 0;
   const gantryH = 14.0;
   const hw = br.lengthX * 0.5 + 0.3;
   for (const side of [-1, 1]) {
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.9, gantryH, 0.9), steelMat);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.9, gantryH, 0.9), watchMat);
     tower.position.set(br.x + side * hw, gantryH * 0.5, gz);
     tower.castShadow = true;
     group.add(tower);
   }
-  const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(br.lengthX + 1.8, 0.9, 0.9), steelMat);
+  const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(br.lengthX + 1.8, 0.9, 0.9), watchMat);
   crossBeam.position.set(br.x, gantryH, gz);
   group.add(crossBeam);
 
@@ -882,7 +886,7 @@ function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: 
   barricadeGroup.visible = false;
   group.add(barricadeGroup);
 
-  return { group, handle: { statusBarMat, barricadeGroup } };
+  return { group, handle: { watchMat, statusBarMat, barricadeGroup } };
 }
 
 function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig): void {
