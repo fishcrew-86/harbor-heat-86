@@ -209,6 +209,22 @@ const scenarios: Scenario[] = [
       expect(!h.sim.career.activeFreightJob && h.sim.career.cleanCash > before, 'truck delivery paid');
     },
   },
+  {
+    name: 'freight (#27): explain a refused hand delivery on the dock',
+    run: h => {
+      const s = h.sim;
+      h.press('enter_exit');
+      s.career.freightCompleted = 10;
+      h.menu('freight:1');
+      const job = s.career.activeFreightJob!;
+      const drop = s.city.freightNodes.find(n => n.id === job.dropoffNodeId)!;
+      const item = s.items.find(i => i.freightJobId === job.id)!;
+      expect(giveItemToAgent(s.getLocalAgent(), item), 'lift pallet');
+      h.cheatTeleport(drop.x, drop.z, drop.baseY);
+      h.wait(.2);
+      expect(!item.consumed && h.observe().prompt?.includes('van or truck'), 'explain required vehicle');
+    },
+  },
   ...FREIGHT_JOBS.map((offer, index): Scenario => ({
     name: `freight (#27): ${offer.cargo} · vehicle fit, settlement and reputation`,
     run: h => {
@@ -2541,6 +2557,47 @@ const scenarios: Scenario[] = [
       const used = drive(65, 0);
       expect(mint > 0 && used > 0 && drive(65, 30) < 0, 'only damage during the ride should cost the tip');
     },
+  },
+  {
+    name: 'fishing (#394): equipped rod, true waterfront spots, bite window, inventory and Clean Cash',
+    run: () => withSaves(() => {
+      const h = new AgentHarness({ roomId: 'angler' });
+      const { career, fishing, city } = h.sim;
+      const cash = career.cleanCash;
+      if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+      h.menu('buy_tool:rod');
+      expect(career.utilityBelt.rod && career.cleanCash === cash - 600, 'rod uses Clean Cash');
+      expect(gpsPlaces(city).filter(p => p.kind === 'fishing').length === 3, 'map fishing pins');
+      const held = h.sim.getLocalAgent().slots[0];
+      h.press('slot_2');
+      expect(h.sim.getLocalAgent().slots[0] === held, 'preserve starter item');
+      for (const point of fishing.spots) {
+        h.cheatTeleport(point.x, point.z, point.y);
+        expect(querySupportSurface(city, point.x, point.z + 9 * point.direction, 0).isWater, `dry cast at ${point.id}`);
+        fishing.roll = () => 0;
+        h.press('interact');
+        expect(!!fishing.cast, `cannot cast at ${point.id}`);
+        h.wait(8);
+        expect(!fishing.cast && !career.fish.mullet, 'late reel should miss');
+      }
+      for (const roll of [.01, .5, .8, .99]) {
+        fishing.roll = () => 0;
+        h.press('interact');
+        h.press('interact');
+        expect(!!fishing.cast, 'early press should not land a fish');
+        h.wait(4.1);
+        fishing.roll = () => roll;
+        h.press('interact');
+      }
+      const saved = new AgentHarness({ roomId: 'angler' });
+      const { mullet, bass, butterfly } = saved.sim.career.fish;
+      expect(mullet === 1 && bass === 1 && butterfly === 1, 'restore each species, discard junk');
+      saved.dispose();
+      h.press('drop');
+      h.press('drop');
+      expect(career.cleanCash === cash - 600 + 90 + 180 + 750 && !career.fish.butterfly, 'pay exactly once');
+      h.dispose();
+    }),
   },
   {
     name: 'night-cab (#26): medallion survives reload without a phantom passenger',
