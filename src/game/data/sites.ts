@@ -201,6 +201,7 @@ export const SITES: Site[] = [
     district: 'Chrome Alley',
     tierHint: 'exterior',
     nodes: {
+      dead_drop: { x: -49, baseY: 0, z: 13, yaw: Math.PI / 2 },
       cab_stand: { x: -14, baseY: 0, z: 6, yaw: 0 },
     },
   },
