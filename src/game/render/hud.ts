@@ -1,3 +1,4 @@
+import { FREIGHT_JOBS } from '../data/economyConfig';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
@@ -27,7 +28,7 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
-  onAcceptFreight: () => void;
+  onAcceptFreight: (index?: number) => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onKeyRack: (id: string) => void;
   onOrder: (product: string) => void;
@@ -182,6 +183,8 @@ const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 
 export class GameHUD {
   /** Cash already credited but not shown yet (the payout bills are still flying in); set each frame by the renderer. */
+  private walletKey = '';
+  private walletOpenUntil = 0;
   public cashDisplayHold = { clean: 0, dirty: 0 };
   /** Set per frame by the game: a delivery is winding down (unloading, then paid), so the job card holds it. */
   public deliveryBeat: 'unloading' | 'delivered' | null = null;
@@ -560,7 +563,7 @@ export class GameHUD {
 
       <div class="sr-hq-sec">MOTOR TOWN FREIGHT EMPIRE, FLEET &amp; REAL ESTATE</div>
       <div class="sr-action-row">
-        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Accept Freight Job</button>
+        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Quick job · East to Pier</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-respray">Repair &amp; Respray (up to $800C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-bumper">Van Ram Bumper ($2,500C)</button>
         ${nextEstate ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-estate">Upgrade -> ${nextEstate.name} ($${nextEstate.costClean.toLocaleString()}C)</button>` : ''}
@@ -707,9 +710,17 @@ export class GameHUD {
       objSub = `${airborne ? 'Under 90 m &amp; 150 km/h · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${(run.payPerCrate * run.crates).toLocaleString()} DIRTY</span>`;
       objTone = 'job';
     } else if (fj) {
-      const target = wp ? wp.label.replace(/^[A-Z ]+:\s*/, '') : '';
+      const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
+      const target = this.city.freightNodes.find(n => n.id === stop)?.name ?? wp?.label ?? '';
       const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off at' : 'Pick up fare at') : fj.pickedUp ? 'Deliver to' : 'Pick up at';
       objKicker = snap.taxi ? `TAXI · ${snap.taxi.rider.toUpperCase()} · ${Math.ceil(snap.taxi.patience)}s` : 'FREIGHT JOB';
+      if (fj.kind === 'pallet') {
+        const offer = FREIGHT_JOBS[fj.offerIndex ?? 0];
+        const remaining = Math.ceil(offer.deadline - (fj.transitSec ?? 0));
+        const budget = Math.ceil(offer.routeMeters - (fj.traveled ?? 0));
+        objKicker = fj.pickedUp ? `${remaining > 0 ? remaining + 's' : 'LATE'} · ${budget >= 0 ? budget + 'm left' : 'DETOUR'}`
+          : offer.cargo === 'heavy' ? '2 LOADS · TRUCK' : 'VAN OR TRUCK';
+      }
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${fj.payoutClean.toLocaleString()}</span>`;
       objTone = 'job';
@@ -737,7 +748,9 @@ export class GameHUD {
       </div>
     `);
     // A changed objective flashes the card itself instead of repeating it in the feed
-    const objSig = `${objKicker}|${objMain}`;
+    const objSig = fj?.kind === 'pallet' && objTone === 'job'
+      ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
       const first = this.objSig === '';
       if (!first && objTone !== 'idle') briefEl.animate?.([{ filter: 'brightness(2.2)', transform: 'translateX(-6px)' }, { filter: 'brightness(1)', transform: 'translateX(0)' }], { duration: 450, easing: 'ease-out' });
@@ -786,13 +799,15 @@ export class GameHUD {
     const clock = formatGameClock(snap.career);
     const weekday = WEEKDAYS[(snap.career.day - 1) % WEEKDAYS.length] ?? `DAY ${snap.career.day}`;
     setHtml(metaEl, `
-      <div class="sr-band"><span class="sr-band-title">${weekday}</span><span class="sr-stripes"></span><span class="sr-band-right">WEEK ${snap.career.week}</span></div>
+      <div class="sr-band"><span class="sr-band-title">${weekday}</span><span class="sr-band-right">WEEK ${snap.career.week}</span></div>
     `);
 
     const fundsEl = this.topRight.querySelector('#sr-funds') as HTMLDivElement;
     const debt = snap.career.loanSharkDebt;
-    const clean = `$${(snap.career.cleanCash - this.cashDisplayHold.clean).toLocaleString()}`;
-    const dirty = `$${(snap.career.dirtyCash - this.cashDisplayHold.dirty).toLocaleString()}`;
+    const cleanCash = Math.max(0, snap.career.cleanCash - this.cashDisplayHold.clean);
+    const clean = `$${cleanCash.toLocaleString()}`;
+    const dirtyCash = Math.max(0, snap.career.dirtyCash - this.cashDisplayHold.dirty);
+    const dirty = `$${dirtyCash.toLocaleString()}`;
     const foot: string[] = [`<span>RENT $${snap.career.dailyRent.toLocaleString()}/DAY</span>`];
     // what's safe from robbery and busts, under the cash you're carrying
     const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
@@ -812,16 +827,27 @@ export class GameHUD {
       openStash > 0 ? `<div class="sr-exposure" title="Dirty Cash in the stash: a raid can take it"><span>STASH IN THE OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
     ].join('');
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
+    // Open before the payout animation targets the cash row. Keep it open through the count-up.
+    const walletKey = `${snap.career.cleanCash}|${snap.career.dirtyCash}|${snap.career.bankCash}|${hiddenStash}|${openStash}|${debt}`;
+    if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
+    this.walletKey = walletKey;
+    const expanded = now < this.walletOpenUntil;
+    const compact = (value: number) => value < 1e6 ? '$' + value.toLocaleString() :
+      '$' + (value / 1e6).toFixed(1) + 'M';
     setHtml(fundsEl, `
       <div class="sr-lcd">
         <div class="sr-lcd-row"><span class="sr-lcd-lbl">TIME</span><span class="sr-clock ${paused ? 'sr-clock-held' : ''}" id="sr-clock">${sevenSeg(clock, 17)}<span class="sr-vh">${clock}</span></span></div>
-        <div class="sr-lcd-sub">ON YOU</div>
+        ${expanded ? `<div class="sr-lcd-sub">ON YOU</div>
         <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-clean">CLEAN</span><span class="sr-cash sr-cash-clean">${cashLed(clean, 13)}<span class="sr-vh">${clean}</span></span></div>
-        <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-dirty">DIRTY</span><span class="sr-cash sr-cash-dirty">${cashLed(dirty, 13)}<span class="sr-vh">${dirty}</span></span></div>
+        <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-dirty">DIRTY</span><span class="sr-cash sr-cash-dirty">${cashLed(dirty, 13)}<span class="sr-vh">${dirty}</span></span></div>` : `
+        <div class="sr-pocket">
+          <span class="sr-lbl-clean"><small>C</small> ${compact(cleanCash)}</span>
+          <span class="sr-lbl-dirty"><small>D</small> ${compact(dirtyCash)}</span>
+        </div>`}
       </div>
-      <div class="sr-fund-safe" title="Kept safe: Bank (clean) and hideout stash (dirty)"><span class="sr-safe-lbl">SAFE</span>${safe.join('')}</div>
+      ${expanded ? `<div class="sr-fund-safe" title="Kept safe: Bank (clean) and hideout stash (dirty)"><span class="sr-safe-lbl">SAFE</span>${safe.join('')}</div>` : ''}
       ${paused ? '<div class="sr-clk-stop" title="The work-day clock only runs in the City: the Safe Zone stops it">CLOCK STOPPED</div>' : ''}
-      <div class="sr-fund-foot">${foot.join('')}</div>
+      ${expanded || debt > 0 || snap.peerCount > 1 ? `<div class="sr-fund-foot">${foot.join('')}</div>` : ''}
       ${exposureRow}
       ${raidRow}
     `);
@@ -873,7 +899,7 @@ export class GameHUD {
     // Hands can't be used from a car, so the panel fades out while driving (#29)
     this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle));
     setHtml(this.bottomLeft, `
-      <div class="sr-band"><span class="sr-band-title">HANDS</span>${beltBadges ? `<span class="sr-belt" title="Tools on your belt">${beltBadges}</span>` : '<span class="sr-stripes"></span>'}</div>
+      <div class="sr-band"><span class="sr-band-title">HANDS</span>${beltBadges ? `<span class="sr-belt" title="Tools on your belt">${beltBadges}</span>` : ''}</div>
       ${mullet + bass + butterfly ? `<div class="sr-catch">Mullet ${mullet} · Bass ${bass} · <span>★ Butterflyfish ${butterfly}</span></div>` : ''}
       <div class="sr-slots">${slotHtml}</div>
     `);
@@ -887,7 +913,7 @@ export class GameHUD {
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const kmhStr = String(kmh).padStart(3, '0');
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span><span class="sr-stripes"></span><span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
+        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span><span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
         <div class="sr-speed-row">
           <span class="sr-speed">${sevenSeg(kmhStr, 30)}<span class="sr-vh">${kmh}</span></span>
           <span class="sr-unit">KM/H</span>
@@ -903,7 +929,7 @@ export class GameHUD {
     } else {
       const hp = Math.round(snap.localAgent.health);
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${snap.localAgent.insideBuildingId ? 'INTERIOR' : 'ON FOOT'}</span><span class="sr-stripes"></span><span class="sr-band-right">HP ${hp}%</span></div>
+        <div class="sr-band"><span class="sr-band-title">${snap.localAgent.insideBuildingId ? 'INTERIOR' : 'ON FOOT'}</span><span class="sr-band-right">HP ${hp}%</span></div>
         <div class="sr-bar-row"><span>HEALTH</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${Math.max(0, Math.min(100, hp))}%"></div></div></div>
       `);
     }
@@ -989,7 +1015,7 @@ export class GameHUD {
           this.pinPulseUntil = now + 1500;
         }
         const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
-        const scale = Math.max(0.84, Math.min(1.32, 0.8 + (dist / 160) * 0.52));
+        const scale = 1 - 0.22 * Math.min(1, dist / 100);
         const nearCenter = Math.abs(ndc.x) < 0.24 && Math.abs(ndc.y) < 0.24;
         const pulsing = now < this.pinPulseUntil;
         this.edgeArrow.classList.add('sr-edge-pin');
@@ -999,7 +1025,8 @@ export class GameHUD {
         this.edgeArrow.style.left = `${(((ndc.x + 1) / 2) * W).toFixed(0)}px`;
         this.edgeArrow.style.top = `${(((1 - ndc.y) / 2) * H).toFixed(0)}px`;
         this.edgeArrow.style.setProperty('--pin-scale', scale.toFixed(2));
-        setHtml(this.edgeArrow, `<span class="sr-edge-arrow"><svg viewBox="0 0 24 24"><path d="M12 22 L3 5 L12 9.5 L21 5 Z" fill="currentColor"/></svg></span><span class="sr-edge-dist"><span class="sr-edge-name">${esc(wp.label.replace(/^[A-Z ]+:\s*/, ''))}</span> · ${distStr}</span>`);
+        const name = dist < 60 ? `<span class="sr-edge-name">${esc(wp.label.replace(/^[A-Z ]+:\s*/, ''))}</span> · ` : '';
+        setHtml(this.edgeArrow, `<span class="sr-edge-arrow"><svg viewBox="0 0 24 24"><path d="M12 22 L3 5 L12 9.5 L21 5 Z" fill="currentColor"/></svg></span><span class="sr-edge-dist">${name}${distStr}</span>`);
         return;
       }
       this.wasPinInView = false;
@@ -1059,10 +1086,10 @@ export class GameHUD {
       /* Period frame: hard edges, bevel, hard drop shadow, accent side bar, colour band header, faint scanlines */
       .sr-panel, .sr-brief, .sr-compass { position: absolute; background: var(--hh-panel); border: 1px solid #05020a; border-radius: 0; box-shadow: inset 1px 1px 0 rgba(255,255,255,0.14), inset -1px -1px 0 rgba(0,0,0,0.6), 4px 4px 0 rgba(5,2,10,0.55); }
       .sr-panel, .sr-brief { padding: 0 10px 8px 14px; overflow: hidden; }
-      .sr-panel::before, .sr-brief::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: linear-gradient(180deg, var(--acc) 0 60%, #ff8a3d 60% 72%, var(--hh-pink) 72% 84%, var(--hh-purple) 84% 100%); }
+      .sr-panel::before, .sr-brief::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--acc); }
       .sr-panel::after, .sr-brief::after, .sr-compass::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 3px); }
-      .sr-band { position: relative; display: flex; align-items: center; gap: 8px; height: 20px; margin: 0 -10px 7px -9px; padding: 0 9px 0 9px; background: var(--acc); color: var(--hh-void); white-space: nowrap; box-shadow: inset 0 -2px 0 rgba(0,0,0,0.25); }
-      .sr-band-title { font: 700 12px/1 var(--hh-label); font-stretch: condensed; letter-spacing: 0.16em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; }
+      .sr-band { position: relative; display: flex; align-items: center; gap: 8px; height: 23px; margin: 0 -10px 6px -9px; padding: 0 9px 0 9px; background: var(--acc); color: var(--hh-void); white-space: nowrap; box-shadow: inset 0 -2px 0 rgba(0,0,0,0.25); }
+      .sr-band-title { font: italic 900 13px/1 var(--hh-display); font-stretch: condensed; letter-spacing: 0.16em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; }
       .sr-band-right { margin-left: auto; font: 700 12px/1 var(--hh-label); letter-spacing: 0.1em; }
       .sr-stripes { flex: 0 0 34px; height: 12px; transform: skewX(-28deg); background: linear-gradient(90deg, var(--hh-void) 0 2px, #ffd23f 2px 7px, var(--hh-void) 7px 9px, #ff8a3d 9px 14px, var(--hh-void) 14px 16px, #ff4f9a 16px 21px, var(--hh-void) 21px 23px, #b06bff 23px 28px, var(--hh-void) 28px 30px, #45d6ff 30px 34px); }
 
@@ -1107,7 +1134,7 @@ export class GameHUD {
       .sr-top-left { position: absolute; top: 14px; left: 14px; width: 340px; pointer-events: none; }
       .sr-brief { position: relative; --acc: var(--hh-pink); padding-bottom: 10px; }
       .sr-obj-head { position: relative; display: flex; align-items: center; gap: 9px; height: 26px; margin: 0 -10px 8px -9px; padding: 0 9px; background: #160b24; white-space: nowrap; }
-      .sr-obj-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 3px; background: linear-gradient(90deg, #ffd23f, #ff8a3d 30%, #ff4f9a 60%, #b06bff 85%, #45d6ff); }
+      .sr-obj-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 3px; background: var(--acc); }
       .sr-obj-kicker { font-size: 15px; line-height: 1; overflow: hidden; text-overflow: ellipsis; padding-right: 2px; }
       .sr-obj-idle { --acc: #6f5a92; }
       .sr-obj-idle .sr-obj-head::after { opacity: 0.45; }
@@ -1141,6 +1168,8 @@ export class GameHUD {
       .sr-clock { display: inline-flex; color: #ff6a3d; }
       .sr-clock-held { color: #c46a4c; }
       .sr-clock-held .sr-seg { filter: none; }
+      .sr-pocket { display: flex; justify-content: space-between; gap: 4px; padding-top: 4px; border-top: 1px solid #393047; font: 700 14px/1 var(--hh-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .sr-pocket small { font-size: 11px; opacity: .85; }
       .sr-funds { display: flex; flex-direction: column; }
       .sr-lbl-clean { color: #6dffc4; } .sr-lbl-dirty { color: #ffdf5e; }
       .sr-fund-safe { margin-top: 5px; display: flex; justify-content: flex-end; gap: 8px; font: 700 12px/1.2 var(--hh-label); letter-spacing: 0.06em; }
