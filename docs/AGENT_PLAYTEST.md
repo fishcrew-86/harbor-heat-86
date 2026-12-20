@@ -111,3 +111,6 @@ Playwright's bundled Chromium is used when installed (`npx playwright install ch
 ### Laptop orders (#310)
 
 Use `observe` to locate `laptop.placed`. Walk within 2.5 m inside your own hideout. Use `menu buy_tool:jammer`, `menu buy_printer:printer_small` or `menu buy_locker`. The matching [U] buttons are on the laptop. Orders charge once and arrive after 15 simulation seconds. Follow the GPS to Chrome Alley, press [E] to collect, then [E] at home to unpack. Use a van or box truck for bulky orders and return in that vehicle. On foot, unpack inside your home. Check `order` in the observation for time left, carrier and cargo.
+### Dockside fishing (#394)
+
+Use `menu buy_tool:rod` with $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3`. Follow a Fishing diamond on the GPS. At the water, `press interact` to cast and again during the three-second bite window. Walk away to cancel. Observe the fish counts in `player.fish`. At a fishing spot with an empty hand and no active line, `press drop` sells all fish for Clean Cash.

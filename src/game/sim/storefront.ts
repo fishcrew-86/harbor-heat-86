@@ -1,3 +1,4 @@
+import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { GUNS, GUN_ITEM_KINDS, spareRounds } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type { CareerEconomyState, ItemEntity, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
@@ -22,10 +23,10 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
   const rows: Offer[] = [];
   for (const product of Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[]) {
     const tool = UTILITY_TOOL_SHOP[product];
-    const dirty = c.dirtyCash >= tool.costDirty;
+    const dirty = product !== 'rod' && c.dirtyCash >= tool.costDirty;
     const owned = c.utilityBelt[product] || c.storedGear.some(g => 'tool' in g && g.tool === product);
     rows.push({ tab: 'Tools', product, label: tool.label, dirty, price: dirty ? tool.costDirty : tool.costClean,
-      illicit: product !== 'mask' && product !== 'lockpick', bulky: false, refill: false,
+      illicit: product !== 'rod' && product !== 'mask' && product !== 'lockpick', bulky: false, refill: false,
       blocked: owned ? 'Already owned' : !locker && equippedTools(c.utilityBelt).length >= 3 ? 'Place a Tool Locker first' : undefined });
   }
   for (const product of GUN_ITEM_KINDS) {
@@ -52,7 +53,15 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
       price: item.value, dirty: false, illicit: false, bulky: !['shoebox', 'lockbox'].includes(item.kind),
       refill: false, blocked: hasLocker ? 'Already owned' : undefined });
   }
+  // Dock-only homes receive flat-packed goods that travel with the buyer by boat.
+  if (isDockHome(c)) {
+    for (const row of rows) row.bulky = false;
+  }
   return rows;
+}
+
+export function isDockHome(c: CareerEconomyState) {
+  return HIDEOUT_AREAS.some(a => a.dock && c.activeHideoutId?.startsWith(a.id + '_unit_'));
 }
 
 export function checkout(c: CareerEconomyState, offer: Offer): string | null {

@@ -31,6 +31,12 @@ export const UTILITY_TOOL_SHOP: Record<
   UtilityToolId,
   { label: string; costDirty: number; costClean: number; description: string }
 > = {
+  rod: {
+    label: 'Harbor Rod',
+    costClean: 600,
+    costDirty: 600,
+    description: 'Cast at fishing spots marked on the map.',
+  },
   mask: {
     label: 'Cyber Mask [X]',
     costDirty: 800,

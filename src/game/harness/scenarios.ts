@@ -2437,6 +2437,58 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'fishing (#394): equipped rod, true waterfront spots, bite window, inventory and Clean Cash',
+    run: () => withSaves(() => {
+      const h = new AgentHarness({ roomId: 'angler' });
+      const { career, fishing, city } = h.sim;
+      const cash = career.cleanCash;
+      if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+      const home = enterHideout(h);
+      const desk = h.sim.laptopStatus().placed!;
+      h.cheatTeleport(desk.x, desk.z, desk.y);
+      career.dirtyCash = 8000;
+      h.menu('buy_tool:rod');
+      expect(career.order && !career.order.illicit && career.dirtyCash === 8000, 'legal rod order');
+      const drop = resolveCityPlacementVec3(city, 'drop_chrome');
+      h.cheatTeleport(drop.x, drop.z, drop.y);
+      h.wait(16);
+      h.press('interact');
+      h.cheatTeleport(home.x, home.z, home.baseY);
+      h.press('interact');
+      expect(career.utilityBelt.rod && career.cleanCash === cash - 600, 'rod uses Clean Cash');
+      expect(gpsPlaces(city).filter(p => p.kind === 'fishing').length === 3, 'map fishing pins');
+      const held = h.sim.getLocalAgent().slots[0];
+      h.press('slot_2');
+      expect(h.sim.getLocalAgent().slots[0] === held, 'preserve starter item');
+      for (const point of fishing.spots) {
+        h.cheatTeleport(point.x, point.z, point.y);
+        expect(querySupportSurface(city, point.x, point.z + 9 * point.direction, 0).isWater, `dry cast at ${point.id}`);
+        fishing.roll = () => 0;
+        h.press('interact');
+        expect(!!fishing.cast, `cannot cast at ${point.id}`);
+        h.wait(8);
+        expect(!fishing.cast && !career.fish.mullet, 'late reel should miss');
+      }
+      for (const roll of [.01, .5, .8, .99]) {
+        fishing.roll = () => 0;
+        h.press('interact');
+        h.press('interact');
+        expect(!!fishing.cast, 'early press should not land a fish');
+        h.wait(4.1);
+        fishing.roll = () => roll;
+        h.press('interact');
+      }
+      const saved = new AgentHarness({ roomId: 'angler' });
+      const { mullet, bass, butterfly } = saved.sim.career.fish;
+      expect(mullet === 1 && bass === 1 && butterfly === 1, 'restore each species, discard junk');
+      saved.dispose();
+      h.press('drop');
+      h.press('drop');
+      expect(career.cleanCash === cash - 600 + 90 + 180 + 750 && !career.fish.butterfly, 'pay exactly once');
+      h.dispose();
+    }),
+  },
+  {
     name: 'night-cab (#26): medallion survives reload without a phantom passenger',
     run: () => withSaves(() => {
       const h = new AgentHarness({ roomId: 'taxi-save' });
@@ -5029,6 +5081,30 @@ const scenarios: Scenario[] = [
       h.cheatTeleport(home.x, home.z, home.baseY);
       h.press('interact');
       expect(!order() && c.utilityBelt.drill && !c.pinnedWaypoint, 'unpack once at home');
+    },
+  },
+  {
+    name: 'storefront (#310): carry flat-packed printers home to both dock-only compounds',
+    run: h => {
+      const sim = h.sim, c = sim.career;
+      const desk = sim.laptopStatus().placed!;
+      c.cleanCash = 50000;
+      for (const id of ['cay_sheds_unit_1', 'rocky_bunkers_unit_1']) {
+        c.activeHideoutId = desk.hideoutId = id;
+        const home = enterHideout(h);
+        Object.assign(desk, { x: home.x, z: home.z, y: home.baseY });
+        h.menu('buy_printer:printer_small');
+        expect(c.order && !c.order.bulky, 'island order requires a truck');
+        const drop = resolveCityPlacementVec3(sim.city, 'drop_chrome');
+        h.cheatTeleport(drop.x, drop.z, drop.y);
+        h.wait(16);
+        h.press('interact');
+        expect(c.order?.carrier === sim.getLocalAgent().id, 'parcel must travel with buyer');
+        const before = c.placeableInventory.length;
+        enterHideout(h);
+        h.press('interact');
+        expect(!c.order && c.placeableInventory.length === before + 1, 'island delivery stuck');
+      }
     },
   },
   {
