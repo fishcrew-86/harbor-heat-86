@@ -1,4 +1,3 @@
-import { coolerPowered } from '../modes/coolerPower';
 import { deliverFixture } from './storeFixture';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
@@ -44,6 +43,7 @@ import { refundLegacyRacks } from '../modes/printers';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { coolerPowered } from '../modes/coolerPower';
 import { giveItemToAgent } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
@@ -180,19 +180,6 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
-  {
-    name: 'Power Cooler (#427): only installed fans with spare power run',
-    run: h => {
-      const c = h.sim.career;
-      const printer = placePrinter(h, 'printer_medium', 'floor_3');
-      c.placedHideoutItems.push({ ...printer, printer: undefined, id: 'fan', kind: 'power_cooler' });
-      c.powerCapacity = 2;
-      expect(!coolerPowered(c, 'fan'), 'no power after printer');
-      c.powerCapacity = 1;
-      expect(coolerPowered(c, 'fan'), 'skip oversize printer');
-      expect(!coolerPowered(c, null) && !coolerPowered(c, 'missing'), 'loose or removed cooler');
-    },
-  },
   {
     name: 'phone (#172): open Jobly and accept the advertised dispatch contract',
     run: (h) => {
@@ -4936,6 +4923,19 @@ const scenarios: Scenario[] = [
       h.sim.career.placeableInventory.push({ id: 'pinv_test_guard', kind: 'power_cooler', value: 3200 });
       expect(!h.sim.hideoutTogglePlacementMode(), 'Placement Mode must be blocked inside unowned hideouts');
       expect(h.sim.placementPreview === null, 'preview must remain null inside unowned hideout');
+    },
+  },
+  {
+    name: 'Power Cooler (#427): only installed fans with spare power run',
+    run: h => {
+      const c = h.sim.career;
+      const printer = placePrinter(h, 'printer_medium', 'floor_3');
+      c.placedHideoutItems.push({ ...printer, printer: undefined, id: 'fan', kind: 'power_cooler' });
+      c.powerCapacity = 2;
+      expect(!coolerPowered(c, 'fan'), 'no power after printer');
+      c.powerCapacity = 1;
+      expect(coolerPowered(c, 'fan'), 'skip oversize printer');
+      expect(!coolerPowered(c, null) && !coolerPowered(c, 'missing'), 'loose or removed cooler');
     },
   },
   {
