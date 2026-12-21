@@ -19,7 +19,8 @@ import type {
 } from '../data/types';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { EXPOSURE_MAX, formatGameClock, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
+import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
+import { formatTownClock } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { Vector3, type Camera } from 'three';
 
@@ -804,7 +805,7 @@ export class GameHUD {
     // The clock only stops in the Outskirts, and then says why in plain words.
     const metaEl = this.topRight.querySelector('#sr-top-meta') as HTMLDivElement;
     const paused = snap.career.clockPausedInOutskirts;
-    const clock = formatGameClock(snap.career);
+    const clock = formatTownClock(snap.townClock);
     const weekday = WEEKDAYS[(snap.career.day - 1) % WEEKDAYS.length] ?? `DAY ${snap.career.day}`;
     setHtml(metaEl, `
       <div class="sr-band"><span class="sr-band-title">${weekday}</span><span class="sr-band-right">WEEK ${snap.career.week}</span></div>

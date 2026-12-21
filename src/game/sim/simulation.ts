@@ -1,4 +1,4 @@
-import { createIdGen, createSimRng, createTownClock, tickTownClock, type SimIdGen, type SimRng, type TownClock } from './simClock';
+import { createIdGen, createSimRng, createTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import type { PlayerSession } from './playerSession';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
@@ -85,7 +85,6 @@ import {
   saveCareerToStorage,
   startNextFreightJob,
   tickCareerEconomy,
-  gameHours,
   updateBridgeRoadblocks,
   upgradeRealEstate,
   useBankCounter,
@@ -173,6 +172,7 @@ export interface SimSnapshot {
   localVehicle: VehicleState | null;
   hud: SandboxHUDState;
   career: CareerEconomyState;
+  townClock: TownClock;
   taxi: TaxiShift | null;
   nextContract: typeof dispatchJobs[number];
   policeStop: PoliceStop | null;
@@ -573,7 +573,7 @@ export class GameSimulation {
     const prev = this.career.heat;
     this.career.heat = Math.min(HEAT.max, this.career.heat + amount);
     if (this.career.heat !== prev) {
-      updateBridgeRoadblocks(this.career, this.city);
+      updateBridgeRoadblocks(this.career, this.city, this.townClock);
       this.sandbox.pushEvent(reason ? `HEAT ${this.career.heat}/5 — ${reason}` : `HEAT ${this.career.heat}/5`, 'alert');
       if (this.career.heat >= HEAT.lockdown && prev < HEAT.lockdown) {
         const total = this.city.bridges.filter((b) => b.kind === 'city_exit').length;
@@ -2887,7 +2887,7 @@ export class GameSimulation {
     if (this.roomSync.isHost) {
       if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
       this.perception.noticeBodies(this.population?.people ?? []);
-      const hour = gameHours(this.career);
+      const hour = townHours(this.townClock);
       const checkStop = !this.policeStop && !local.masked && !inOutskirts && local.alive && !this.career.heat
         && this.elapsedSec >= this.nextStopCheck;
       const world = {
@@ -2900,7 +2900,7 @@ export class GameSimulation {
       if (heat > this.career.heat) this.addHeat(heat - this.career.heat, 'Suspect identified!');
       else if (heat < this.career.heat) {
         this.career.heat = heat;
-        updateBridgeRoadblocks(this.career, this.city);
+        updateBridgeRoadblocks(this.career, this.city, this.townClock);
       }
       if (checkStop && !this.career.heat) {
         this.nextStopCheck = this.elapsedSec + 0.25;
@@ -3345,7 +3345,7 @@ export class GameSimulation {
         const pay = count * 600;
         this.career.cleanCash += pay;
         this.career.heat = Math.max(0, this.career.heat - 1);
-        updateBridgeRoadblocks(this.career, this.city);
+        updateBridgeRoadblocks(this.career, this.city, this.townClock);
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CITY HALL: Turned in ${count} bag(s) for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
@@ -4253,6 +4253,7 @@ export class GameSimulation {
       localVehicle: this.getLocalVehicle(),
       hud: this.sandbox.buildHUDState(),
       career: this.career,
+      townClock: { ...this.townClock },
       taxi: this.taxi,
       nextContract: dispatchJobs[0],
       policeStop: this.policeStop,

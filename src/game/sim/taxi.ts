@@ -1,6 +1,7 @@
 import { payRate } from '../data/essentials';
 import type { FreightNodeDef, VehicleState } from '../data/types';
-import { gameHours, lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
+import { lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
+import { townHours } from './simClock';
 import type { GameSimulation } from './simulation';
 
 export const MEDALLION_PRICE = 900;
@@ -58,7 +59,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
     return say('Finish your current job first.');
   }
   if (c.activeSmuggleRun) return say('Finish your flight first.');
-  const hour = gameHours(c);
+  const hour = townHours(sim.townClock);
   const night = hour >= 19 || hour < 6;
   const stands = sim.city.freightNodes.filter(n => n.kind === 'taxi_stand');
   if (stands.length < 2) return say('No cab routes available.');

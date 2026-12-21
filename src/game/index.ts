@@ -41,7 +41,7 @@ import { createDoorMeshes } from './render/doorMeshes';
 import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
-import { gameHours } from './modes/economy';
+import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
@@ -169,12 +169,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const setClockHour = (hour: number) => {
     if (!Number.isFinite(hour)) return;
     const frac = ((((hour - 6) % 24) + 24) % 24) / 24;
+    sim.townClock.timeSec = frac * sim.townClock.dayLengthSec;
     sim.career.dayTimeSec = frac * sim.career.dayLengthSec;
   };
   if (params.get('hour') !== null) setClockHour(Number(params.get('hour')));
   const updateLighting = () => {
     const focus = sim.getLocalAgent().pos;
-    lighting.update(gameHours(sim.career), new THREE.Vector3(focus.x, 0, focus.z));
+    lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z));
   };
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
@@ -675,7 +676,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateTrafficMeshes = () => {
     if (traffic?.root.visible && sim.traffic)
-      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career), cameraRig.camera);
+      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), cameraRig.camera);
   };
   const renderOnce = () => {
     poses.alpha = 1;

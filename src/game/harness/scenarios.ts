@@ -307,6 +307,18 @@ const scenarios: Scenario[] = [
     }),
   },
   {
+    name: 'seam (#4): TownClock drives shared world hours while Outskirts pauses personal dayTimeSec',
+    run: h => {
+      enterHideout(h);
+      const t0 = h.sim.getSnapshot().townClock.timeSec;
+      const p0 = h.sim.career.dayTimeSec;
+      h.wait(5);
+      const snap = h.sim.getSnapshot();
+      expect(snap.townClock.timeSec >= t0 + 4.9, `expected townClock to advance: ${t0} -> ${snap.townClock.timeSec}`);
+      expect(h.sim.career.dayTimeSec === p0, `expected personal dayTimeSec paused in Outskirts: ${p0} -> ${h.sim.career.dayTimeSec}`);
+    },
+  },
+  {
     name: 'seam (#3): multi-player online/offline timers, TownClock independence, and reload ID non-collision',
     run: () => withSaves(() => {
       const simA = new GameSimulation('det-a', undefined, HARBOR_CITY, 'seam3-a', 1, 4242);
@@ -1023,6 +1035,7 @@ const scenarios: Scenario[] = [
       const exits = sim.city.bridges.filter((bridge) => bridge.kind === 'city_exit');
       const alternate = exits.findIndex((bridge) => bridge.id !== preferred);
       sim.career.dayTimeSec = ((alternate - sim.career.day % exits.length + exits.length) % exits.length) * 35;
+      sim.townClock.timeSec = ((alternate - sim.townClock.day % exits.length + exits.length) % exits.length) * 35;
       sim.addHeat(3);
 
       expect(sim.career.blockedBridgeIds.includes(preferred), 'the live lockdown should close the preferred bridge');
@@ -2900,6 +2913,7 @@ const scenarios: Scenario[] = [
       expect(!s.career.activeFreightJob, 'truck took a fare');
       v.archetype = 'coupe';
       s.career.dayTimeSec = s.career.dayLengthSec * 0.65;
+      s.townClock.timeSec = s.townClock.dayLengthSec * 0.65;
       s.taxiAction('wanted');
       const first = s.taxi!;
       expect(first.hails === 4 && first.rider === 'Wanted', 'expected a night shift');

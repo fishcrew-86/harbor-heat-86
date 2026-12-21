@@ -2,7 +2,7 @@ import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { formatGameClock } from '../modes/economy';
+import { formatTownClock } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
 import type { HudCallbacks } from './hud';
 
@@ -154,7 +154,7 @@ export class BurnerPhone {
     this.current = s;
     const c = s.career;
     const app = this.menu.app;
-    const clock = formatGameClock(c);
+    const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
     const sig = [app, c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),

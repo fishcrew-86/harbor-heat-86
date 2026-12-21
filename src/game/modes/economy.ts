@@ -362,7 +362,11 @@ export function saveCareerToStorage(state: CareerEconomyState): void {
   }
 }
 
-export function updateBridgeRoadblocks(state: CareerEconomyState, city: CityConfig): void {
+export function updateBridgeRoadblocks(
+  state: CareerEconomyState,
+  city: CityConfig,
+  clock?: { timeSec: number; day: number }
+): void {
   const exitBridges = city.bridges.filter((b) => b.kind === 'city_exit');
   if (state.heat < HEAT.lockdown) {
     state.blockedBridgeIds = [];
@@ -370,7 +374,9 @@ export function updateBridgeRoadblocks(state: CareerEconomyState, city: CityConf
   }
   if (state.blockedBridgeIds.length === 2) return;
   // Dynamically barricade 2 of the 3 Exit Bridges, leaving 1 shifting bridge open!
-  const openIdx = Math.floor((state.dayTimeSec / 35 + state.day) % exitBridges.length);
+  const timeSec = clock ? clock.timeSec : state.dayTimeSec;
+  const day = clock ? clock.day : state.day;
+  const openIdx = Math.floor((timeSec / 35 + day) % exitBridges.length);
   state.blockedBridgeIds = exitBridges.filter((_, idx) => idx !== openIdx).map((b) => b.id);
 }
 
