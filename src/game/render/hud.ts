@@ -37,6 +37,7 @@ export interface HudCallbacks {
   onLocker: (action: LockerAction, key?: string) => void;
   onBuyFront: (frontId: string) => void;
   onUpgradeEstate: () => void;
+  onDispatch: (action: 'job' | 'pack') => void;
   onHireAiFleet: () => void;
   onAssignFleet: (slot: number, route: FleetContract['assignment']) => void;
   onRepairRespray: () => void;
@@ -535,6 +536,23 @@ export class GameHUD {
         <span>AI FLEET: <b>${c.aiFleetCount}/${estate.maxAiFleet}</b></span>
       </div>
 
+      ${snap.dispatch.near ? `<section class="sr-locker sr-dispatch">
+      <div class="sr-hq-sec">FREIGHT DISPATCH · CLEAN CASH TO BANK</div>
+      <div style="font-size:12px;line-height:1.6;color:#dad4ea">
+        ${Object.values(FLEET_ROUTES).map(r => `${r.name} · $${r.gross} less $${r.upkeep} upkeep · ${r.theft * 100}% theft`).join('<br>')}<br>
+        6% breakdown · $250 repair. Heat raises inspection delays. Orders change at the yard.
+      </div>
+      <div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-fleet">Hire Fleet Van ($${hirePrice(c.aiFleetCount).toLocaleString()}C)</button></div>
+      ${snap.fleetRuns.map(r => `<div class="sr-action-row">
+        <b>#${r.slot} · ${r.status} · Next ${r.contract.assignment === 'park' ? 'Park' : FLEET_ROUTES[r.contract.assignment].name} · ${r.contract.deliveries} loads · $${r.contract.earnings.toLocaleString()} net${r.contract.expenses ? ` · $${r.contract.expenses} due` : ''}</b>
+        ${(['east','pier','park'] as const).map(route => `<button class="sr-btn sr-btn-sm ${r.contract.assignment === route ? 'sr-btn-active' : ''}" data-fleet="${r.slot}" data-route="${route}">${route === 'park' ? 'Park' : FLEET_ROUTES[route].name}</button>`).join('')}
+      </div>`).join('')}
+
+
+        <div class="sr-hq-sec">JOB BOARD · ${c.clockPausedInOutskirts ? 'VANS PAUSED IN OUTSKIRTS' : 'LIVE GPS'}</div>
+        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Drive ${esc(snap.nextContract.title)} · $${snap.nextContract.payoutClean.toLocaleString()}</button>
+        <button class="sr-btn sr-btn-sm" id="sr-pack-screen">Pack screen</button>
+      </section>` : ''}
       ${this.keyPanel(snap)}
       ${this.storefront(snap)}
       ${this.lockerPanel(snap)}
@@ -546,24 +564,13 @@ export class GameHUD {
       </div>
       ${c.hiddenItems.length > 0 ? `<div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-hidden">Take out the ${ITEM_TEMPLATES[c.hiddenItems[c.hiddenItems.length - 1].kind]?.shortLabel ?? 'item'}</button></div>` : ''}
 
-      <div class="sr-hq-sec">FREIGHT DISPATCH · CLEAN CASH TO BANK</div>
-      <div style="font-size:12px;line-height:1.6;color:#dad4ea">
-        ${Object.values(FLEET_ROUTES).map(r => `${r.name} · $${r.gross} less $${r.upkeep} upkeep · ${r.theft * 100}% theft`).join('<br>')}<br>
-        6% breakdown · $250 repair. Heat raises inspection delays. Orders change at the yard.
-      </div>
-      <div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-fleet">Hire Fleet Van ($${hirePrice(c.aiFleetCount).toLocaleString()}C)</button></div>
-      ${snap.fleetRuns.map(r => `<div class="sr-action-row">
-        <b>#${r.slot} · ${r.status} · ${r.contract.deliveries} loads · $${r.contract.earnings.toLocaleString()} net${r.contract.expenses ? ` · $${r.contract.expenses} due` : ''}</b>
-        ${(['east','pier','park'] as const).map(route => `<button class="sr-btn sr-btn-sm ${r.contract.assignment === route ? 'sr-btn-active' : ''}" data-fleet="${r.slot}" data-route="${route}">${route === 'park' ? 'Park' : FLEET_ROUTES[route].name}</button>`).join('')}
-      </div>`).join('')}
-
       <div class="sr-hq-sec">CHROME ALLEY FRONTS · LAUNDER IN PERSON AT THE COUNTER ($10,000 A DAY EACH)</div>
       <div class="sr-action-row">${frontsHtml}
       </div>
 
       <div class="sr-hq-sec">MOTOR TOWN FREIGHT EMPIRE, FLEET &amp; REAL ESTATE</div>
       <div class="sr-action-row">
-        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Quick job · East to Pier</button>
+
         <button class="sr-btn sr-btn-sm" id="sr-hq-respray">Repair &amp; Respray (up to $800C)</button>
         <button class="sr-btn sr-btn-sm" id="sr-hq-bumper">Van Ram Bumper ($2,500C)</button>
         ${nextEstate ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-estate">Upgrade -> ${nextEstate.name} ($${nextEstate.costClean.toLocaleString()}C)</button>` : ''}
@@ -611,7 +618,8 @@ export class GameHUD {
     this.hideoutModal.querySelectorAll('[data-front]').forEach((el) => {
       el.addEventListener('click', () => { this.callbacks.onBuyFront(el.getAttribute('data-front')!); });
     });
-    this.hideoutModal.querySelector('#sr-hq-job')?.addEventListener('click', () => { this.callbacks.onAcceptFreight(); this.toggleHideout(false); });
+    this.hideoutModal.querySelector('#sr-pack-screen')?.addEventListener('click', () => this.callbacks.onDispatch('pack'));
+    this.hideoutModal.querySelector('#sr-hq-job')?.addEventListener('click', () => { this.callbacks.onDispatch('job'); this.toggleHideout(false); });
     this.hideoutModal.querySelectorAll<HTMLElement>('[data-fleet]').forEach(el => {
       el.onclick = () => this.callbacks.onAssignFleet(Number(el.dataset.fleet), el.dataset.route as FleetContract['assignment']);
     });
@@ -938,7 +946,7 @@ export class GameHUD {
     if (this.phoneOpen) this.phone.update(snap);
     if (this.hideoutOpen) {
       const c = snap.career;
-      const beltSig = JSON.stringify([snap.keyRack, c.roadKey, snap.laptop.near, c.order?.product, c.order?.carrier, Math.ceil(c.order?.remaining ?? 0), snap.localAgent.utilityBelt, snap.localAgent.slots, c.storedGear, snap.locker.inside, snap.locker.near, c.hiddenItems.length]);
+      const beltSig = JSON.stringify([snap.dispatch.near, snap.keyRack, c.roadKey, snap.laptop.near, c.order?.product, c.order?.carrier, Math.ceil(c.order?.remaining ?? 0), snap.localAgent.utilityBelt, snap.localAgent.slots, c.storedGear, snap.locker.inside, snap.locker.near, c.hiddenItems.length]);
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
       const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.safeDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${snap.fleetRuns.map(r => [r.status, r.contract.assignment, r.contract.earnings, r.contract.expenses]).join()}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
       if (sig !== this.lastModalSig) {
@@ -1235,6 +1243,8 @@ export class GameHUD {
       @media (min-width: 1100px) {
         .sr-hq-modal:has(.sr-locker) { left: 1vw; transform: translateY(-50%); width: min(32vw, 520px); box-sizing: border-box; }
       }
+      .sr-hq-modal:has(.sr-dispatch) { top: 46%; max-height: 66vh; box-sizing: border-box; }
+      .sr-dispatch .sr-btn.sr-btn-active { color: #14222d; background: #ffcb56; border-color: #fff3ba; }
       .sr-hq-modal:has(.sr-key-rack) { top: 46%; max-height: 66vh; box-sizing: border-box; }
       .sr-locker { background: #103134; border-left: 3px solid #51d7bd; padding: 1px 10px 6px; margin-top: 8px; }
       .sr-locker .sr-hq-sec { color: #8cebd2; }

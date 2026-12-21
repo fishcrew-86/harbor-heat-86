@@ -27,6 +27,7 @@ export type ItemKind =
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
+  | 'fleet_screen'
   | 'key_rack'
   | 'tool_locker'
   | 'laptop'
@@ -590,7 +591,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'power_cooler' | 'tool_locker'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {

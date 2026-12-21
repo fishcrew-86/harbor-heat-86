@@ -306,6 +306,49 @@ const scenarios: Scenario[] = [
     }),
   },
   {
+    name: 'fleet screen (#312): buy, place, hire, route, track, take a job and pack',
+    run: h => {
+      const s = h.sim, c = s.career, me = s.getLocalAgent();
+      s.dispatchAction('hire');
+      expect(!s.fleetRuns.length, 'remote dispatch');
+      const home = enterHideout(h);
+      const desk = s.laptopStatus().placed!;
+      h.cheatTeleport(desk.x, desk.z, desk.y);
+      c.cleanCash = 10000;
+      s.placeOrder('fleet_screen');
+      expect(c.order?.product === 'fleet_screen' && c.cleanCash === 9200, 'screen checkout');
+      const drop = resolveCityPlacementVec3(s.city, 'drop_chrome');
+      me.vehicleId = h.cheatGiveVehicle('van');
+      s.getLocalVehicle()!.driverId = me.id;
+      h.cheatTeleport(drop.x, drop.z, drop.y);
+      h.wait(16);
+      h.press('interact');
+      const bay = resolveCityPlacementVec3(s.city, 'hideout');
+      h.cheatTeleport(bay.x, bay.z, bay.y);
+      h.press('interact');
+      const inv = c.placeableInventory.find(i => i.kind === 'fleet_screen');
+      expect(inv, 'screen delivery');
+      enterHideout(h);
+      facePrinterSlot(h, home, 'floor_3');
+      expect(s.hideoutStartPlacementFromInventory(inv.id) && s.hideoutConfirmPlacement(), 'screen placement');
+      s.fleetRoll = () => 1;
+      s.dispatchAction('hire');
+      const van = s.fleetRuns[0];
+      expect(van && s.dispatchStatus().vans[0].pos === van.van.pos, 'map must track the live vehicle');
+      s.dispatchAction('pier', 1);
+      s.dispatchAction('job');
+      expect(c.activeFreightJob?.kind === 'pallet', 'take advertised job');
+      h.cheatTeleport(99, 48, 0);
+      s.dispatchAction('park', 1);
+      h.wait(6);
+      expect(van.route === 'pier', 'yard ignored orders or accepted a remote update');
+      enterHideout(h);
+      facePrinterSlot(h, home, 'floor_3');
+      s.dispatchAction('pack');
+      expect(!s.dispatchStatus().near && c.placeableInventory.some(i => i.kind === 'fleet_screen'), 'pack console');
+    },
+  },
+  {
     name: 'key rack (#311): preserve local cargo, reject illicit and impounded vehicles, tow without cargo',
     run: () => withSaves(() => {
       const h = new AgentHarness({ roomId: 'rack' });

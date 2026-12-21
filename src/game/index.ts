@@ -230,8 +230,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onRouteOrder: () => sim.routeOrder(),
       onBuyFront: (frontId) => sim.hideoutBuyFront(frontId),
       onUpgradeEstate: () => sim.hideoutUpgradeRealEstate(),
-      onHireAiFleet: () => sim.hideoutHireAiFleet(),
-      onAssignFleet: (slot, route) => sim.assignFleet(slot, route),
+      onDispatch: action => sim.dispatchAction(action),
+      onHireAiFleet: () => sim.dispatchAction('hire'),
+      onAssignFleet: (slot, route) => sim.dispatchAction(route, slot),
       onRepairRespray: () => sim.hideoutRepairAndRespray(),
       onEquipRamBumper: () => sim.hideoutEquipRamBumper(),
       onPayDebt: () => sim.payDebt(),
@@ -576,6 +577,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
+      if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
       rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
@@ -642,7 +644,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     gps.canvas.hidden = !overlaysVisible;
     if (overlaysVisible || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
-        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : []);
+        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
+        hud.hideoutOpen && snap.dispatch.near ? snap.dispatch.vans : null);
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
 

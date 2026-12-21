@@ -154,6 +154,7 @@ export interface PoliceStop {
 
 export type LockerAction = 'buy' | 'pack' | 'store' | 'take' | 'protect';
 export interface SimSnapshot {
+  dispatch: ReturnType<GameSimulation['dispatchStatus']>;
   laptop: ReturnType<GameSimulation['laptopStatus']>;
   fleetRuns: readonly FleetRun[];
   keyRack: ReturnType<GameSimulation['rackStatus']>;
@@ -1064,6 +1065,27 @@ export class GameSimulation {
     this.sandbox.pushEvent(res.msg, res.ok ? 'gold' : 'info');
   }
 
+  public dispatchStatus() {
+    const me = this.getLocalAgent(), c = this.career;
+    const panel = c.placedHideoutItems.find(p => p.kind === 'fleet_screen' && p.hideoutId === c.activeHideoutId);
+    const near = !!panel && me.alive && !me.vehicleId && me.insideBuildingId === panel.hideoutId &&
+      distXZ(me.pos, panel) <= 2.8 && Math.abs(me.pos.y - panel.y) < 2;
+    return { near, panel, vans: near ? this.fleetRuns.map(r => ({ slot: r.slot, pos: r.van.pos })) : [] };
+  }
+
+  public dispatchAction(action: 'hire' | 'job' | 'pack' | FleetContract['assignment'], slot = 0): void {
+    const { near, panel } = this.dispatchStatus();
+    if (!near || !panel) return;
+    if (action === 'hire') return this.hideoutHireAiFleet();
+    if (action === 'job') return this.hideoutAcceptFreightJob();
+    if (action !== 'pack') return this.assignFleet(slot, action);
+    const c = this.career;
+    this.items = this.items.filter(i => i.placedHideoutItemId !== panel.id);
+    c.placedHideoutItems = c.placedHideoutItems.filter(p => p !== panel);
+    c.placeableInventory.push({ id: panel.id, kind: panel.kind, value: panel.value });
+    saveCareerToStorage(c);
+  }
+
   public hideoutHireAiFleet(): void {
     const res = hireAiFleetTruck(this.career);
     this.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
@@ -1891,7 +1913,7 @@ export class GameSimulation {
     if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
-      const floorOnly = p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
+      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
         if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset)) continue;
@@ -3281,7 +3303,7 @@ export class GameSimulation {
         this.career.placedHideoutItems.forEach((placed, idx) => {
           placed.hideoutId = hideoutBldg.id;
           placed.x = hideoutBldg.x - 1.5 + (idx % 4) * 1.0;
-          placed.y = hideoutBldg.baseY + (placed.kind === 'tool_locker' || placed.kind === 'key_rack' ? 0.02 : 0.25);
+          placed.y = hideoutBldg.baseY + (placed.kind === 'fleet_screen' || placed.kind === 'tool_locker' || placed.kind === 'key_rack' ? 0.02 : 0.25);
           placed.z = hideoutBldg.z + Math.floor(idx / 4) * 1.0;
           if (placed.kind === 'laptop') Object.assign(placed, laptopSlot(hideoutBldg));
           if (isEssential(placed.kind)) this.relocateEssential(placed, hideoutBldg);
@@ -3388,7 +3410,7 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
+    const skipPickup = (i: ItemEntity) => Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
     const nearestLoose = local.vehicleId ? undefined : this.items
       .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
       .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
@@ -4053,6 +4075,7 @@ export class GameSimulation {
       taxi: this.taxi,
       nextContract: dispatchJobs[0],
       policeStop: this.policeStop,
+      dispatch: this.dispatchStatus(),
       laptop: this.laptopStatus(),
       fleetRuns: this.fleetRuns,
       keyRack: this.rackStatus(),
