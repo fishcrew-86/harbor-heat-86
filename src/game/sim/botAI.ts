@@ -1,3 +1,4 @@
+import { inCurfew } from '../data/curfew';
 import { HEAT } from '../data/heatRules';
 import type {
   ActiveRaidState,
@@ -273,4 +274,14 @@ export function createEmptyPlayerInput(): PlayerInput {
     lockCar: false,
     selectSlot: null,
   };
+}
+
+/** A patrol still needs line of sight. The checkpoint covers the city approach, never the safe shore. */
+export function inspectionChance(city: CityConfig, position: Vec3, hour: number, inSearchZone: boolean) {
+  if (inCurfew(hour)) {
+    const checkpoint = city.bridges.some(b => b.kind === 'city_exit' && b.gantryZ !== undefined &&
+      Math.abs(position.x - b.x) <= b.lengthX / 2 && position.z >= b.gantryZ - 18 && position.z <= b.gantryZ);
+    if (checkpoint || inSearchZone) return .65;
+  }
+  return inSearchZone ? .35 : 0;
 }

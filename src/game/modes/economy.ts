@@ -1,3 +1,4 @@
+import { deliveryPay } from '../data/curfew';
 import { activeEssential, stashRoom } from '../data/essentials';
 import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
@@ -721,7 +722,8 @@ export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg:
 export function startNextFreightJob(
   state: CareerEconomyState,
   index: number,
-  nextId: (prefix: string) => string = (prefix) => `${prefix}_${Date.now()}`
+  nextId: (prefix: string) => string = (prefix) => `${prefix}_${Date.now()}`,
+  hour: number = gameHours(state)
 ): { ok: boolean; msg: string } {
   const tpl = FREIGHT_JOBS[index];
   if (!tpl || state.freightCompleted < tpl.unlock) return { ok: false, msg: 'Finish more freight runs to unlock this route.' };
@@ -735,7 +737,8 @@ export function startNextFreightJob(
     payoutClean: tpl.payoutClean,
     pickedUp: false,
   };
-  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${tpl.payoutClean.toLocaleString()} Clean)` };
+  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
+  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 
 export function payLoanSharkDebt(state: CareerEconomyState, amount?: number): { ok: boolean; msg: string } {

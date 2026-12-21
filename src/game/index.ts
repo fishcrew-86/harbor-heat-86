@@ -1,3 +1,4 @@
+import { curfewLight } from './data/curfew';
 import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
 import { createDeadDrop } from './render/deadDrop';
@@ -625,7 +626,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     }
 
     // Sync City Exit Bridge Status Light Gantries (Green = Open, Flashing Red = Blocked!)
+    const watchLight = curfewLight(townHours(sim.townClock));
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
+      handle.watchMat.emissiveIntensity = watchLight * 0.65;
       const blocked = snap.career.blockedBridgeIds.includes(bridgeId);
       handle.barricadeGroup.visible = blocked;
       if (blocked) {
