@@ -1,3 +1,5 @@
+import { createIdGen, createSimRng, createTownClock, tickTownClock, type SimIdGen, type SimRng, type TownClock } from './simClock';
+import type { PlayerSession } from './playerSession';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
@@ -75,6 +77,7 @@ import {
   FRONT_REFUSES_AT_HEAT,
   launderAtFront,
   loadCareerFromStorage,
+  markEphemeralCareer,
   migrateCareerForCity,
   payClean,
   payLoanSharkDebt,
@@ -295,7 +298,58 @@ export class GameSimulation {
   private solidColliders: SolidBox[];
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
-  public career: CareerEconomyState;
+  public readonly localPlayerId = 'local';
+  public readonly players = new Map<string, PlayerSession>();
+  public readonly rng: SimRng;
+  public idGen: SimIdGen;
+  public townClock: TownClock;
+
+  public get career(): CareerEconomyState {
+    return this.players.get(this.localPlayerId)!.career;
+  }
+
+  public set career(next: CareerEconomyState) {
+    const existing = this.players.get(this.localPlayerId);
+    if (existing) {
+      existing.career = next;
+      existing.bayIndex = next.bayIndex;
+    } else {
+      this.players.set(this.localPlayerId, {
+        playerId: this.localPlayerId,
+        agentId: LOCAL_AGENT_ID,
+        bayIndex: next.bayIndex,
+        career: next,
+        online: true,
+      });
+    }
+  }
+
+  public getPlayer(playerId: string): PlayerSession | undefined {
+    return this.players.get(playerId);
+  }
+
+  public getPlayerAgent(playerId: string): AgentState | undefined {
+    const session = this.players.get(playerId);
+    if (!session) return undefined;
+    return this.agents.find((a) => a.id === session.agentId);
+  }
+
+  public registerPlayer(session: PlayerSession): void {
+    if (session.playerId !== this.localPlayerId) markEphemeralCareer(session.career);
+    this.players.set(session.playerId, session);
+  }
+
+  public setPlayerOnline(playerId: string, online: boolean): void {
+    const session = this.players.get(playerId);
+    if (session) session.online = online;
+  }
+
+  public nextId(prefix: string): string {
+    const id = this.idGen.nextId(prefix);
+    const localSession = this.players.get(this.localPlayerId);
+    if (localSession) localSession.career.nextIdSeq = this.idGen.seq;
+    return id;
+  }
 
   public vehicles: VehicleState[] = [];
   private readonly savedFleet = new Map<string, VehicleState>();
@@ -328,7 +382,7 @@ export class GameSimulation {
   private areas = new Map<string, CityConfig>();
   public policeStop: PoliceStop | null = null;
   /** Injectable for repeatable discretionary Search Zone checks. */
-  public stopRoll: () => number = Math.random;
+  public stopRoll: () => number;
   private nextStopCheck = 0;
   private zoneRollAt = 0;
   private ramUntil = 0;
@@ -386,7 +440,14 @@ export class GameSimulation {
     city = HARBOR_CITY,
     private readonly careerProfile?: string,
     preferredBay?: number,
+    seed?: number,
   ) {
+    this.rng = createSimRng(seed);
+    this.idGen = createIdGen(0);
+    this.townClock = createTownClock(360, 0, 1);
+    this.stopRoll = () => this.rng.next();
+    this.fleetRoll = () => this.rng.next();
+    this.hideoutRaidRoll = () => this.rng.next();
     const selectedBay = city.garageBays.find((bay) => bay.bayIndex === preferredBay)?.bayIndex ?? 1;
     const ids = starterBayPlacementIds(selectedBay);
     this.starterBayIndex = city.placements[ids.entry] ? selectedBay : undefined;
@@ -409,6 +470,7 @@ export class GameSimulation {
       },
     } : { ...city, placements: { ...city.placements } };
     this.fishing = new Fishing(this.city);
+    this.fishing.roll = () => this.rng.next();
     const cachedColliders = getCityColliders(this.city);
     this.staticColliders = cachedColliders.staticColliders;
     this.props = new PropField(this.city);
@@ -440,6 +502,8 @@ export class GameSimulation {
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(this.career, this.city);
+    this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
+    this.townClock = createTownClock(this.career.dayLengthSec, this.career.dayTimeSec, this.career.day);
     this.resetWorld();
   }
 
@@ -484,8 +548,12 @@ export class GameSimulation {
     this.policeStop = null;
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = 0;
     this.activeHeist = null;
-    this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
-    migrateCareerForCity(this.career, this.city);
+    this.players.clear();
+    const loaded = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
+    migrateCareerForCity(loaded, this.city);
+    this.career = loaded;
+    this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
+    this.townClock = createTownClock(this.career.dayLengthSec, this.career.dayTimeSec, this.career.day);
     if (this.starterBayIndex && this.career.pinnedWaypoint?.label === 'Your Hideout') {
       const { x, z } = resolveCityPlacementVec3(this.city, 'hideout');
       this.career.pinnedWaypoint = { label: 'Your Hideout', x, z };
@@ -813,7 +881,7 @@ export class GameSimulation {
     const { product, label } = order;
     const furniture = furnishings.find(item => item.kind === product);
     if (furniture) {
-      const id = product === 'tool_locker' ? 'locker' : `order_${Date.now()}`;
+      const id = product === 'tool_locker' ? 'locker' : this.nextId('order');
       c.placeableInventory.push({ id, kind: furniture.kind, value: furniture.value });
     } else if (Object.hasOwn(UTILITY_TOOL_SHOP, product)) {
       const tool = product as UtilityToolId;
@@ -887,7 +955,7 @@ export class GameSimulation {
   }
 
   private stowPrinter(item: Pick<ItemEntity, 'kind' | 'value' | 'printer'>): void {
-    const id = `pinv_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+    const id = this.nextId('pinv');
     this.career.placeableInventory.push({ id, kind: item.kind, value: item.value, printer: item.printer });
   }
 
@@ -1094,7 +1162,7 @@ export class GameSimulation {
   }
 
   public readonly fleetRuns: FleetRun[] = [];
-  public fleetRoll: () => number = Math.random;
+  public fleetRoll: () => number;
 
   public assignFleet(slot: number, assignment: FleetContract['assignment']): void {
     const run = this.fleetRuns[slot - 1];
@@ -1327,7 +1395,7 @@ export class GameSimulation {
       this.sandbox.pushEvent(`Dropped contract: ${current.title}`, 'info');
     }
     this.replacementOffer = -1;
-    const res = startNextFreightJob(this.career, index);
+    const res = startNextFreightJob(this.career, index, (prefix) => this.nextId(prefix));
     this.sandbox.pushEvent(res.msg, 'success');
     this.spawnContractCargo();
     saveCareerToStorage(this.career);
@@ -1737,7 +1805,7 @@ export class GameSimulation {
     local.slots[local.activeSlot] = null;
     item.holderId = null;
     item.consumed = true;
-    const invId = `pinv_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const invId = this.nextId('pinv');
     this.career.placeableInventory.push({ id: invId, kind: item.kind, value: item.value, printer: item.printer });
     this.savePrinters();
     this.sandbox.pushEvent(`Stowed ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} in Placeable Inventory.`, 'success');
@@ -1865,7 +1933,7 @@ export class GameSimulation {
       this.placementPreview = null;
       return false;
     }
-    const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const pid = this.nextId('placed');
     let placedValue = ITEM_TEMPLATES[p.kind]?.value ?? 0;
     let printer: ItemEntity['printer'];
 
@@ -2011,7 +2079,7 @@ export class GameSimulation {
   }
 
   /** Dice for Hideout Raid tip-offs (#45); scenarios swap in a fixed roll */
-  public hideoutRaidRoll: () => number = Math.random;
+  public hideoutRaidRoll: () => number;
 
   /**
    * Hideout Raid (#45): police search your hideout. They take illicit goods lying there or in your cars parked
@@ -2510,7 +2578,7 @@ export class GameSimulation {
           const hideout = this.currentHideoutBuilding(local);
           if (hideout && this.isOwnedHideout(hideout.id) && !isGun(dropped.kind)) {
             const listing = getHideoutListing(hideout);
-            const pid = `placed_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+            const pid = this.nextId('placed');
             dropped.placedHideoutItemId = pid;
             // Save the landing even if the player quits mid-toss. Leave the live trajectory alone.
             const landing = { ...dropped, pos: { ...dropped.pos }, vel: { ...dropped.vel } };
@@ -2700,7 +2768,7 @@ export class GameSimulation {
         }
         // A hard ram shakes loot loose from bot drivers only; players never lose what's in their hands to a ram
         if (hit.impactSpeed > 10.0 && victim.isBot) {
-          const spilled = spillOneItemOnImpact(victim, this.items);
+          const spilled = spillOneItemOnImpact(victim, this.items, () => this.rng.next());
           if (spilled) this.sandbox.pushEvent(`RAM IMPACT! ${victim.name} dropped ${spilled.label}!`, 'gold');
         }
       }
@@ -2863,9 +2931,19 @@ export class GameSimulation {
     // 8. Check police box-in inside City Limits
     this.stepPoliceDetectionAndBust(local, inOutskirts, dt);
 
-    // 9. Tick Sandbox Economy (Day Clock, Money Printers, AI Fleet, Raids, Heat Cooling)
+    // 9. Tick Sandbox Economy (Shared Town Clock + per-player online timers)
+    tickTownClock(this.townClock, dt);
     this.stepRest(local, dt);
-    tickCareerEconomy(this.career, this.city, inOutskirts, dt, this.sandbox.pushEvent, this.hideoutRaidRoll);
+    for (const session of this.players.values()) {
+      if (!session.online) continue;
+      const isLocal = session.playerId === this.localPlayerId;
+      const sessionAgent = isLocal ? local : this.getPlayerAgent(session.playerId);
+      const sessionInOutskirts = isLocal
+        ? inOutskirts
+        : (sessionAgent ? isInOutskirts(this.city, sessionAgent.pos.z) : false);
+      const push = isLocal ? this.sandbox.pushEvent : () => {};
+      tickCareerEconomy(session.career, this.city, sessionInOutskirts, dt, push, this.hideoutRaidRoll);
+    }
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
     this.printerSaveSec += dt;
     const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing');
@@ -3089,7 +3167,7 @@ export class GameSimulation {
       target.vehicleId = null;
     }
     if (target.isPolice) this.policeRespawnTimers.set(target.id, 25);
-    spillOneItemOnImpact(target, this.items);
+    spillOneItemOnImpact(target, this.items, () => this.rng.next());
     this.sandbox.pushEvent(`SHOT HIT! Neutralized ${target.name}!`, 'alert');
     return true;
   }
@@ -3472,7 +3550,7 @@ export class GameSimulation {
     // 6c. Launder at an owned front: drop the dirty cash on you at the counter (#21)
     const front = this.ownedFrontAt(local);
     if (front) {
-      const res = launderAtFront(this.career, this.city, front.id);
+      const res = launderAtFront(this.career, this.city, front.id, () => this.rng.next());
       this.sandbox.pushEvent(res.msg, res.raided ? 'alert' : res.ok ? 'success' : 'info');
       return;
     }

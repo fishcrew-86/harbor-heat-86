@@ -307,6 +307,42 @@ const scenarios: Scenario[] = [
     }),
   },
   {
+    name: 'seam (#3): multi-player online/offline timers, TownClock independence, and reload ID non-collision',
+    run: () => withSaves(() => {
+      const simA = new GameSimulation('det-a', undefined, HARBOR_CITY, 'seam3-a', 1, 4242);
+      const simB = new GameSimulation('det-b', undefined, HARBOR_CITY, 'seam3-b', 1, 4242);
+      for (let i = 0; i < 5; i++) {
+        expect(simA.rng.next() === simB.rng.next(), `seed rng mismatch at ${i}`);
+        expect(simA.nextId('order') === simB.nextId('order'), `seed id mismatch at ${i}`);
+      }
+      // Reload ID non-collision via persisted nextIdSeq
+      const p1Id = simA.nextId('placed');
+      saveCareerToStorage(simA.career);
+      const reloaded = new GameSimulation('det-a2', undefined, HARBOR_CITY, 'seam3-a', 1, 4242);
+      const nextId = reloaded.nextId('placed');
+      expect(nextId !== p1Id && reloaded.idGen.seq > Number(p1Id.split('_')[1]), `reload id collision: ${p1Id} vs ${nextId}`);
+      // Multi-player session online/offline + TownClock independence
+      const p2Career = createInitialCareerState(2);
+      p2Career.cleanCash = 9999;
+      simA.registerPlayer({ playerId: 'p2', agentId: 'agent_p2', bayIndex: 2, career: p2Career, online: false });
+      const t0 = simA.townClock.timeSec;
+      const p1Day0 = simA.career.dayTimeSec;
+      const p2Day0 = p2Career.dayTimeSec;
+      // Local agent starts in Outskirts; TownClock still advances, p1 & offline p2 stay paused
+      const idle = createEmptyPlayerInput();
+      for (let i = 0; i < 60; i++) simA.step(idle, 1 / 60);
+      expect(simA.townClock.timeSec > t0 + 0.9, 'TownClock must advance in Outskirts');
+      expect(simA.career.dayTimeSec === p1Day0 && p2Career.dayTimeSec === p2Day0, 'Outskirts/offline timers paused');
+      // Bring p2 online (no agent in sim -> treated as in city), advance 1s: p2 ticks while p1 stays in Outskirts
+      simA.setPlayerOnline('p2', true);
+      for (let i = 0; i < 60; i++) simA.step(idle, 1 / 60);
+      expect(p2Career.dayTimeSec > p2Day0 + 0.9, 'online p2 should tick personal timer');
+      // Verify p2 never overwrote p1's saved career
+      const checkP1 = loadCareerFromStorage(1, 'seam3-a');
+      expect(checkP1.cleanCash !== 9999, 'p2 must never overwrite p1 localStorage');
+    }),
+  },
+  {
     name: 'seam (#2): schema v2 lossless migration, future version preservation, and ephemeral save isolation',
     run: () => withSaves(() => {
       expect(SAVE_SCHEMA_VERSION === 2, 'schema version 2');
