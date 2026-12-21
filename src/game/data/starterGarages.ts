@@ -28,6 +28,9 @@ export function addStarterGarages(city: CityConfig): CityConfig {
     id, district, tierHint: 'full_interior',
     nodes: {
       front_entry: { x, baseY: 0, z: entryZ, yaw: 0, approach: { roadNodeId: highway.id, via: [{ x, y: 0, z: highway.z }] } },
+      packing_box: { x: x + 2, baseY: 0, z: entryZ - 2, yaw: Math.PI },
+      packing_crate: { x: x + 3.1, baseY: 0, z: entryZ - 2, yaw: Math.PI },
+      pickup_backup: { x: x + 5, baseY: 0, z: entryZ - 8, yaw: Math.PI },
       return_parking: { x, baseY: 0, z: entryZ - 8, yaw: Math.PI },
       return_walkway: { x, baseY: 0, z: entryZ + 4, yaw: 0 },
       starter_parking: { x, baseY: 0, z: entryZ - 6, yaw: Math.PI },
@@ -38,6 +41,7 @@ export function addStarterGarages(city: CityConfig): CityConfig {
   const garageBays = garageSites.map((site, index) => {
     const bayIndex = index + 1;
     const ids = starterBayPlacementIds(bayIndex);
+    placements[site.id + '_pickup_backup'] = { siteId: site.id, nodeId: 'pickup_backup' };
     placements[ids.entry] = { siteId: site.id, nodeId: 'front_entry' };
     placements[ids.parking] = { siteId: site.id, nodeId: 'return_parking' };
     placements[ids.returnWalkway] = { siteId: site.id, nodeId: 'return_walkway' };

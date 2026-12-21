@@ -1,4 +1,5 @@
 import { ROOM_SLIDE } from './data/hideoutCatalog';
+import { coolerPowered } from './modes/coolerPower';
 import { createDeadDrop } from './render/deadDrop';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
@@ -228,14 +229,16 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         gps.toggleOverlay(true);
       },
       onAcceptFreight: index => sim.hideoutAcceptFreightJob(index),
+      onKeyRack: id => sim.rackAction(id),
       onLocker: (action, key) => sim.lockerAction(action, key),
       onOrder: product => sim.placeOrder(product),
       onPackLaptop: () => sim.packLaptop(),
       onRouteOrder: () => sim.routeOrder(),
       onBuyFront: (frontId) => sim.hideoutBuyFront(frontId),
       onUpgradeEstate: () => sim.hideoutUpgradeRealEstate(),
-      onHireAiFleet: () => sim.hideoutHireAiFleet(),
-      onAssignFleet: (slot, route) => sim.assignFleet(slot, route),
+      onDispatch: action => sim.dispatchAction(action),
+      onHireAiFleet: () => sim.dispatchAction('hire'),
+      onAssignFleet: (slot, route) => sim.dispatchAction(route, slot),
       onRepairRespray: () => sim.hideoutRepairAndRespray(),
       onEquipRamBumper: () => sim.hideoutEquipRamBumper(),
       onPayDebt: () => sim.payDebt(),
@@ -359,6 +362,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyU') hud.toggleHideout();
       if (code === 'KeyB') sim.hideoutTogglePlacementMode();
+      if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         sim.hideoutCancelPlacement();
         hud.togglePhone(false);
@@ -576,8 +580,11 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         itemRigs.set(item.id, rig);
       }
       syncItemRig(rig, item, snap.items);
+      rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
+      if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
+      rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
@@ -646,7 +653,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     gps.canvas.hidden = !overlaysVisible;
     if (overlaysVisible || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
-        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : []);
+        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
+        hud.hideoutOpen && snap.dispatch.near ? snap.dispatch.vans : null);
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
 
