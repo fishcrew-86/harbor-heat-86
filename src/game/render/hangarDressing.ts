@@ -1,15 +1,43 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import deskUrl from '../../assets/models/hangarDesk.glb?url';
+import cabinetUrl from '../../assets/models/hangarCabinet.glb?url';
 import type { BuildingDef, CityConfig } from '../data/types';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
 
 /**
  * Dressing for the private hangars at the County Airstrip (#234): an arched metal roof, hazard-striped jambs round
  * the sliding doors (drawn by doorMeshes.ts, #273), the hangar's number painted over the door, a taxi line out
- * across the apron to the strip, a windsock, ceiling lights, a fuel bowser drawn as a truck, and pools of light from
- * the apron lamps at night.
+ * across the apron to the strip, a windsock, ceiling lights, a fuel bowser drawn as a truck, Baku flight-dispatch
+ * office furniture (desk + filing cabinet & corkboard route map), and pools of light from the apron lamps at night.
  */
 export function isDressedHangarProp(id: string): boolean {
-  return /^private_hangar_\d+_bowser$/.test(id);
+  return /^private_hangar_\d+_(bowser|office_desk|office_cabinet)$/.test(id);
+}
+
+const officeModels = new Map<string, Promise<THREE.Group>>();
+function loadOfficeModel(url: string): Promise<THREE.Group> {
+  let pending = officeModels.get(url);
+  if (!pending) {
+    pending = new GLTFLoader().loadAsync(url).then(({ scene }) => {
+      scene.traverse((part) => {
+        if (!(part instanceof THREE.Mesh)) return;
+        part.castShadow = part.receiveShadow = true;
+        const m = part.material as THREE.MeshStandardMaterial;
+        m.flatShading = true;
+        if (m.name === 'mint' || m.name === 'amber' || m.name === 'bulb') {
+          m.emissive.copy(m.color);
+          m.emissiveIntensity = m.name === 'bulb' ? 2.2 : 1.3;
+        } else if (m.name === 'screen') {
+          m.emissive.setHex(0x0b4f4a);
+          m.emissiveIntensity = 0.7;
+        }
+      });
+      return scene;
+    });
+    officeModels.set(url, pending);
+  }
+  return pending;
 }
 
 const mat = (color: number, roughness = 0.7, metalness = 0.2) =>
@@ -122,6 +150,15 @@ export function dressHangars(city: CityConfig): THREE.Group {
       const plate = add(new THREE.PlaneGeometry(1.6, 0.4), new THREE.MeshStandardMaterial({ map: officeTex, roughness: 0.9 }), ox1 + 0.13, b.baseY + 2.4, oz0 + 1, false);
       plate.rotation.y = Math.PI / 2;
     }
+    // Warm interior office ceiling lamp + point light so the Baku dispatch desk & chart wall read clearly day and night
+    const oxMid = b.x - b.width / 2 + 3.3;
+    const ozMid = oz0 + 3.0;
+    add(new THREE.BoxGeometry(1.2, 0.08, 0.32), lampGlass, oxMid, b.baseY + 2.75, ozMid, false);
+    const officeLight = new THREE.PointLight(0xffe6b8, 12, 10, 1.5);
+    officeLight.position.set(oxMid, b.baseY + 2.55, ozMid);
+    root.add(officeLight);
+    // Worn rubber floor mat in front of the dispatch desk
+    flat(2.4, 1.5, mat(0x3a4042, 0.95, 0.0), oxMid - 0.8, b.baseY + 0.02, oz0 + 3.2);
     // the apron lamps' light, and a pool inside the door
     for (const s of [-1, 1]) {
       const m = flat(18, 18, poolMat, front + 4, b.baseY + 0.06, b.z + s * (b.depth / 2 + 1.6));
@@ -138,8 +175,29 @@ export function dressHangars(city: CityConfig): THREE.Group {
   sock.rotation.x = Math.PI / 2 + 0.25;
   (sock.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
 
+  // Baku hangar office furniture (desk + filing cabinet & corkboard route map)
+  for (const p of city.props.filter((q) => /^private_hangar_\d+_office_(desk|cabinet)$/.test(q.id))) {
+    const isDesk = p.id.endsWith('_office_desk');
+    const holder = new THREE.Group();
+    holder.position.set(p.x, p.baseY, p.z);
+    // Desk faces north (-Z) toward the player entering the office; cabinet backs against west wall facing east (+X)
+    holder.rotation.y = isDesk ? Math.PI : Math.PI / 2;
+    const standIn = new THREE.Mesh(
+      new THREE.BoxGeometry(isDesk ? p.width : p.depth, p.height, isDesk ? p.depth : p.width),
+      mat(p.color, 0.8),
+    );
+    standIn.position.y = p.height * 0.5;
+    holder.add(standIn);
+    root.add(holder);
+    void loadOfficeModel(isDesk ? deskUrl : cabinetUrl)
+      .then((tpl) => {
+        holder.clear().add(tpl.clone());
+      })
+      .catch((err) => console.warn(`Could not load hangar office model for ${p.id}`, err));
+  }
+
   // fuel bowsers: a cab, a tank and wheels
-  for (const p of city.props.filter((q) => isDressedHangarProp(q.id))) {
+  for (const p of city.props.filter((q) => /^private_hangar_\d+_bowser$/.test(q.id))) {
     const along = p.width >= p.depth;
     const len = along ? p.width : p.depth;
     const g = new THREE.Group();
