@@ -1127,7 +1127,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
           metalness: 0.1,
           emissive: 0xffffff,
           emissiveMap: texture,
-          emissiveIntensity: 1.15,
+          emissiveIntensity: 0.55,
         })
       : new THREE.MeshBasicMaterial({ map: texture });
     const board = new THREE.Mesh(
@@ -1164,7 +1164,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
           metalness: 0.1,
           emissive: 0xffffff,
           emissiveMap: texture,
-          emissiveIntensity: 1.15,
+          emissiveIntensity: 0.55,
         })
       : new THREE.MeshBasicMaterial({ map: texture });
     const board = new THREE.Mesh(
