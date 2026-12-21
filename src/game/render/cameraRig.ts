@@ -904,8 +904,10 @@ export class CameraRig {
         this.chaseLean += (leanTarget - this.chaseLean) * (1 - Math.exp(-4 * dt));
         const sideX = Math.cos(lookYaw);
         const sideZ = -Math.sin(lookYaw);
-        const swing = -this.chaseLean * 0.9; // trail to the outside of the bend
-        targetPos.set(localVehicle.pos.x - lFwdX * dist + sideX * swing, localVehicle.pos.y + lookHeight, localVehicle.pos.z - lFwdZ * dist + sideZ * swing);
+        const airbornePlane = Boolean(spec?.air && !localVehicle.grounded);
+        const swing = -this.chaseLean * 0.9 + (airbornePlane ? 2.2 : 0); // trail outside bends + slight offset in flight (#263)
+        const flightHeightAdj = airbornePlane ? -0.8 : 0;
+        targetPos.set(localVehicle.pos.x - lFwdX * dist + sideX * swing, localVehicle.pos.y + lookHeight + flightHeightAdj, localVehicle.pos.z - lFwdZ * dist + sideZ * swing);
         targetLook.set(localVehicle.pos.x + lFwdX * lookAhead, localVehicle.pos.y - 0.5 + sk * 0.9, localVehicle.pos.z + lFwdZ * lookAhead);
         // Under a garage deck, a bridge or a bay roof: keep the lens below the ceiling over the car and over
         // where the lens is going, rather than letting it rise through the slab and lose the car (#30).

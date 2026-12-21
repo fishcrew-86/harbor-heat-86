@@ -3617,7 +3617,11 @@ export class GameSimulation {
     const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city);
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
-      this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
+      if (VEHICLE_ARCHETYPES[res.vehicle.archetype].air) {
+        this.sandbox.pushEvent('Bush Plane — [W/S] throttle, [A/D] bank, [R]/Mouse pitch, [G] air-drop', 'info');
+      } else {
+        this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
+      }
     } else if (res.action === 'exited') {
       this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, [X] mask', 'info');
     } else if (res.action === 'locked') {

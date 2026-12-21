@@ -117,7 +117,7 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
   return {
     ...city, terrain, worldHalfX, worldHalfZ, roadGraph,
     wayfindingSigns: [...(city.wayfindingSigns ?? []), ...drops.map(({ x, z, name }) => ({
-      label: 'AIR DROP', sublabel: name.toUpperCase(), pos: { x: x - 3.2, y: 2.2, z: z + 2.8 }, baseY: 0, yaw: -Math.PI / 2, width: 2.6, color: '#2b3a3f',
+      label: 'AIR DROP', sublabel: name.toUpperCase(), pos: { x: x - 3.2, y: 2.2, z: z + 2.8 }, baseY: 0, yaw: -Math.PI / 2, width: 3.6, color: '#2b3a3f',
     }))],
     landingStrips: airportRoads,
     buildings: [...city.buildings, ...hangars, lighthouse],

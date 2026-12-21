@@ -95,6 +95,20 @@ export function pickGpsPin(city: CityConfig, places: GpsPlace[], x: number, z: n
   return { label: district ? `GPS PIN · ${district.name}` : 'GPS PIN', x: point.x, z: point.z };
 }
 
+/** Zooms the corner minimap out toward the full-city overview while flying (#263). */
+export function flightMinimapScale(
+  baseScale: number,
+  overviewScale: number,
+  altitudeY: number,
+  isAirbornePlane: boolean,
+): number {
+  if (!isAirbornePlane) return baseScale;
+  const altK = Math.max(0, Math.min(1, altitudeY / 85));
+  // Start zoomed noticeably wider as soon as the wheels lift off, reaching overview by ~85m.
+  const t = 0.35 + 0.65 * altK;
+  return baseScale + (overviewScale - baseScale) * t;
+}
+
 /** Moves the map center so a point's screen offset survives a zoom change. */
 export function gpsZoomCenter(center: { x: number; z: number }, offset: { x: number; z: number }, oldScale: number, newScale: number) {
   const worldShift = 1 / oldScale - 1 / newScale;
@@ -319,7 +333,8 @@ export class GpsMinimap {
 
   draw(player: Vec3, yaw: number, waypoint: Waypoint | null, closedBridges: string[],
     zones: readonly import('../sim/perception').SearchZone[] = [],
-    vans: readonly { slot: number; pos: Vec3 }[] | null = null): void {
+    vans: readonly { slot: number; pos: Vec3 }[] | null = null,
+    airborne = false): void {
     const { canvas, context: ctx, city } = this;
     // Reuse the corner GPS and its world projection for dispatch.
     if (!this.open) {
@@ -334,7 +349,8 @@ export class GpsMinimap {
     const width = canvas.width;
     const height = canvas.height;
     const overviewScale = Math.min(width / (2 * city.worldHalfX), height / (2 * city.worldHalfZ));
-    const scale = vans && !this.open ? overviewScale : (this.open ? overviewScale : 0.85) * this.zoom;
+    const cornerBase = flightMinimapScale(0.85, overviewScale, player.y, airborne);
+    const scale = vans && !this.open ? overviewScale : (this.open ? overviewScale : cornerBase) * this.zoom;
     this.scale = scale;
     this.centerX = this.open ? this.panX : vans ? 0 : player.x;
     this.centerZ = this.open ? this.panZ : vans ? 0 : player.z;

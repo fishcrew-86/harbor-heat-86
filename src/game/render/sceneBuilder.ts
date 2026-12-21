@@ -1119,9 +1119,20 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     const group = new THREE.Group();
     group.position.set(sign.pos.x, sign.baseY, sign.pos.z);
     group.rotation.y = sign.yaw;
+    const isAirDropSign = sign.label === 'AIR DROP';
+    const boardMat = isAirDropSign
+      ? new THREE.MeshStandardMaterial({
+          map: texture,
+          roughness: 0.45,
+          metalness: 0.1,
+          emissive: 0xffffff,
+          emissiveMap: texture,
+          emissiveIntensity: 1.15,
+        })
+      : new THREE.MeshBasicMaterial({ map: texture });
     const board = new THREE.Mesh(
       new THREE.PlaneGeometry(sign.width, faceHeight),
-      new THREE.MeshBasicMaterial({ map: texture }),
+      boardMat,
     );
     board.position.y = sign.pos.y - sign.baseY;
     const backing = new THREE.Mesh(new THREE.PlaneGeometry(sign.width, faceHeight), flatMat(0x465056, 0.7));
@@ -1145,9 +1156,20 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     const group = new THREE.Group();
     group.position.set(sign.pos.x, sign.baseY, sign.pos.z);
     group.rotation.y = sign.yaw;
+    const isAirDropSign = sign.label === 'AIR DROP';
+    const boardMat = isAirDropSign
+      ? new THREE.MeshStandardMaterial({
+          map: texture,
+          roughness: 0.45,
+          metalness: 0.1,
+          emissive: 0xffffff,
+          emissiveMap: texture,
+          emissiveIntensity: 1.15,
+        })
+      : new THREE.MeshBasicMaterial({ map: texture });
     const board = new THREE.Mesh(
       new THREE.PlaneGeometry(sign.width, faceHeight),
-      new THREE.MeshBasicMaterial({ map: texture }),
+      boardMat,
     );
     board.position.y = sign.pos.y - sign.baseY;
     const backing = new THREE.Mesh(new THREE.PlaneGeometry(sign.width, faceHeight), flatMat(0x465056, 0.7));
@@ -1347,6 +1369,37 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
         shrub.scale.set(1.35, 0.8, 0.8);
         shrub.castShadow = true;
         root.add(shrub);
+      }
+    } else if (prop.id.startsWith('smuggle_drop_') && prop.id.endsWith('_pad')) {
+      // Offshore air-drop pad (#263): lit amber perimeter edge so pilots spot it clearly at night
+      const padMat = new THREE.MeshStandardMaterial({
+        color: prop.color,
+        emissive: 0xd99b26,
+        emissiveIntensity: 0.45,
+        roughness: 0.65,
+        metalness: 0.15,
+      });
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), padMat);
+      pad.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
+      pad.rotation.y = prop.yaw;
+      pad.receiveShadow = true;
+      root.add(pad);
+
+      const edgeMat = new THREE.MeshStandardMaterial({
+        color: 0xffd24a,
+        emissive: 0xffb703,
+        emissiveIntensity: 2.2,
+        roughness: 0.3,
+        metalness: 0.1,
+      });
+      const t = 0.22;
+      const h = 0.08;
+      for (const s of [-1, 1]) {
+        const ns = new THREE.Mesh(new THREE.BoxGeometry(prop.width + t, h, t), edgeMat);
+        ns.position.set(prop.x, prop.baseY + h * 0.5, prop.z + s * (prop.depth * 0.5));
+        const ew = new THREE.Mesh(new THREE.BoxGeometry(t, h, prop.depth), edgeMat);
+        ew.position.set(prop.x + s * (prop.width * 0.5), prop.baseY + h * 0.5, prop.z);
+        root.add(ns, ew);
       }
     } else {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), flatMat(prop.color, 0.82, 0.12));
