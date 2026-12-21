@@ -375,6 +375,7 @@ export interface PrinterState {
   stored: number;
   printedToday: number;
   status: PrinterStatus;
+  cooled?: boolean;
 }
 
 export type StoredGear = ({ tool: UtilityToolId } | { gun: SavedGun }) & {
@@ -589,7 +590,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'tool_locker'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'power_cooler' | 'tool_locker'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {

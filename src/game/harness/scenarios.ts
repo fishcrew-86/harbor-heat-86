@@ -1,3 +1,5 @@
+import { tickPrinters } from '../modes/printers';
+import { fitsHideout, blockPrinters } from '../sim/placement';
 import { deliverFixture } from './storeFixture';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
@@ -43,6 +45,7 @@ import { refundLegacyRacks } from '../modes/printers';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { coolerPowered } from '../modes/coolerPower';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
@@ -358,6 +361,56 @@ const scenarios: Scenario[] = [
         !load.inVehicleTrunkId && load.pos.z === car.pos.z && !c.storedRoadCars[car.id].length, 'tow fee or stranded cargo');
       h.dispose();
     }),
+  },
+  {
+    name: 'placement (#288): cooler range, power, rotation, collision and cycling',
+    run: h => {
+      const home = enterHideout(h);
+      const sim = h.sim, c = sim.career;
+      const p = placePrinter(h, 'printer_small', 'floor_3');
+      const base = PRINTER_CATALOG.printer_small.dailyMax;
+      const fan = { ...p, printer: undefined, kind: 'power_cooler' as const, id: 'fan', x: p.x + 3 };
+      c.placedHideoutItems.push(fan, { ...fan, id: 'second', x: p.x - 2 });
+      const output = (power: number, expected: number) => {
+        c.powerCapacity = power;
+        p.printer!.stored = p.printer!.printedToday = 0;
+        tickPrinters(c, 360, () => {});
+        expect(Math.abs(p.printer!.stored - expected) < .01, `expected ${expected}, got ${p.printer!.stored}`);
+      };
+      output(8, base * 1.25);
+      c.placedHideoutItems.pop();
+      output(8, base * 1.25);
+      output(PRINTER_CATALOG.printer_small.power, base);
+      fan.x += .1;
+      output(8, base);
+      const bench = getHideoutPlacementSlots(home).find(s => s.id === 'bench_2')!;
+      facePrinterSlot(h, home, 'floor_3');
+      c.placeableInventory.push({ kind: 'printer_huge', id: 'big', value: 1 }, { kind: 'power_cooler', id: 'next', value: 3200 });
+      sim.hideoutStartPlacementFromInventory('big');
+      if (sim.placementPreview!.snapEnabled) sim.hideoutTogglePlacementSnap();
+      for (let i = 0; i < 16; i++) {
+        const yaw = i * Math.PI / 8;
+        expect(!fitsHideout(home, 'printer_huge', bench.x, home.baseY, bench.z, yaw), 'bench overlap');
+        expect(!fitsHideout(home, 'printer_huge', home.x + home.width / 2 - .75, home.baseY, home.z, yaw), 'wall overlap');
+        expect(!sim.placementPreview!.valid, 'occupied floor');
+        sim.hideoutRotatePlacement();
+      }
+      c.placedHideoutItems.push({ ...p, id: 'stash', kind: 'strongbox', printer: undefined });
+      c.hideoutDirtyCash = 6000;
+      c.placeableInventory.splice(-1, 0, { id: 'small', kind: 'shoebox', value: 250 });
+      expect(!sim.hideoutStartPlacementFromInventory('small'), 'undersized stash should be refused');
+      sim.cyclePlacement(1);
+      expect(sim.placementPreview!.sourceId === 'next', 'cycle forward');
+      sim.cyclePlacement(-1);
+      expect(String(sim.placementPreview!.sourceId) === 'big', 'cycle back');
+      for (const kind of ['printer_medium', 'printer_huge'] as const) {
+        const a = sim.getLocalAgent();
+        a.pos.x = p.x;
+        a.pos.z = p.z;
+        blockPrinters(a, [{ ...p, kind, yaw: .7 }]);
+        expect(Math.hypot(a.pos.x - p.x, a.pos.z - p.z) > .5, 'solid printer');
+      }
+    },
   },
   {
     name: 'phone (#172): open Jobly and accept the advertised dispatch contract',
@@ -5102,6 +5155,19 @@ const scenarios: Scenario[] = [
       h.sim.career.placeableInventory.push({ id: 'pinv_test_guard', kind: 'power_cooler', value: 3200 });
       expect(!h.sim.hideoutTogglePlacementMode(), 'Placement Mode must be blocked inside unowned hideouts');
       expect(h.sim.placementPreview === null, 'preview must remain null inside unowned hideout');
+    },
+  },
+  {
+    name: 'Power Cooler (#427): only installed fans with spare power run',
+    run: h => {
+      const c = h.sim.career;
+      const printer = placePrinter(h, 'printer_medium', 'floor_3');
+      c.placedHideoutItems.push({ ...printer, printer: undefined, id: 'fan', kind: 'power_cooler' });
+      c.powerCapacity = 2;
+      expect(!coolerPowered(c, 'fan'), 'no power after printer');
+      c.powerCapacity = 1;
+      expect(coolerPowered(c, 'fan'), 'skip oversize printer');
+      expect(!coolerPowered(c, null) && !coolerPowered(c, 'missing'), 'loose or removed cooler');
     },
   },
   {
