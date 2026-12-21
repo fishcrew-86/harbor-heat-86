@@ -3,6 +3,7 @@ import { isPrinter, ITEM_TEMPLATES } from '../data/itemConfig';
 import { newPrinterState } from '../modes/printers';
 import type { AgentState, CityConfig, ItemEntity, ItemKind, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { computeCargoMassKg, formatCargoLoadGauge } from './cargoWeight';
 import { distXZ, querySupportSurface } from './math';
 
 let itemCounter = 1;
@@ -105,16 +106,17 @@ export function loadOrUnloadVehicleTrunk(
   const spec = VEHICLE_ARCHETYPES[vehicle.archetype];
   if (!vehicle.trunkOpen) {
     vehicle.trunkOpen = true;
+    vehicle.cargoMassKg = computeCargoMassKg(vehicle, items);
     return {
       ok: true,
-      message: `Opened ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity}${spec.canHoldBulk ? ', BULK OK' : ', COMPACT ONLY'}).`,
+      message: `Opened ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity} · ${formatCargoLoadGauge(vehicle, items)}${spec.canHoldBulk ? ', BULK OK' : ', COMPACT ONLY'}).`,
     };
   }
 
   const active = getActiveItem(agent, items);
   if (active) {
     if (vehicle.trunkSlots.length >= spec.trunkCapacity) {
-      return { ok: false, message: `${vehicle.label} trunk is full (${spec.trunkCapacity}/${spec.trunkCapacity}).` };
+      return { ok: false, message: `${vehicle.label} trunk is full (${spec.trunkCapacity}/${spec.trunkCapacity} · ${formatCargoLoadGauge(vehicle, items)}).` };
     }
     if (active.needsTruck && vehicle.archetype !== 'truck') {
       return { ok: false, message: 'Steel needs a box truck. Pin yours in Jobly [P].' };
@@ -126,7 +128,8 @@ export function loadOrUnloadVehicleTrunk(
     active.holderId = null;
     active.inVehicleTrunkId = vehicle.id;
     vehicle.trunkSlots.push(active.id);
-    return { ok: true, message: `Loaded ${active.label} into ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity}).` };
+    vehicle.cargoMassKg = computeCargoMassKg(vehicle, items);
+    return { ok: true, message: `Loaded ${active.label} into ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity} · ${formatCargoLoadGauge(vehicle, items)}).` };
   }
 
   // Empty hand -> unload top trunk item (or close trunk if empty)
@@ -136,7 +139,8 @@ export function loadOrUnloadVehicleTrunk(
     if (item?.movingOwner && item.movingOwner !== agent.id) return { ok: false, message: 'Owner only.' };
     if (item && giveItemToAgent(agent, item)) {
       vehicle.trunkSlots.pop();
-      return { ok: true, message: `Unloaded ${item.label} from trunk.` };
+      vehicle.cargoMassKg = computeCargoMassKg(vehicle, items);
+      return { ok: true, message: `Unloaded ${item.label} from trunk (${formatCargoLoadGauge(vehicle, items)}).` };
     }
   }
   vehicle.trunkOpen = false;

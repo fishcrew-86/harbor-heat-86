@@ -2,6 +2,7 @@ import type { CityConfig, PlayerInput, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
 import { stepBoatPhysics } from './boatPhysics';
+import { computeCargoLoadRatio, computeGroundCargoFactors } from './cargoWeight';
 import { recoverPlane, stepPlanePhysics } from './planePhysics';
 
 export interface VehicleCollisionEvent {
@@ -107,10 +108,10 @@ export function stepVehiclePhysics(
     v.gear = Math.max(1, Math.min(5, desired));
   }
 
-  // Trunk cargo slightly weighs down vans/trucks (subtle authentic feel)
-  const cargoWeightPenalty = 1 - Math.min(0.12, v.trunkSlots.length * 0.018);
+  // Physical cargo weight scales accel, top speed, braking and turn radius (#7, ADR-008)
+  const cargo = computeGroundCargoFactors(computeCargoLoadRatio(v));
   const healthFactor = v.disabled ? 0 : 0.72 + 0.28 * (v.health / v.maxHealth);
-  const maxSpeed = spec.maxSpeed * healthFactor * cargoWeightPenalty;
+  const maxSpeed = spec.maxSpeed * healthFactor * cargo.maxSpeedScale;
   const reverseMax = 11.0;
 
   const targetSteer = clamp(input.steer, -1, 1);
@@ -118,8 +119,8 @@ export function stepVehiclePhysics(
   v.drifting = v.grounded && effHandbrake && Math.abs(fwdSpeed) > 6.5;
 
   if (v.grounded) {
-    const accelForce = spec.accelForce * healthFactor * cargoWeightPenalty;
-    const brakeForce = 25.0;
+    const accelForce = spec.accelForce * healthFactor * cargo.accelScale;
+    const brakeForce = 25.0 * cargo.brakeScale;
 
     if (effThrottle > 0.05) {
       if (fwdSpeed < -0.5) fwdSpeed += brakeForce * dt;
@@ -138,7 +139,7 @@ export function stepVehiclePhysics(
 
     const speedNorm = clamp(Math.abs(fwdSpeed) / 7.0, 0, 1);
     const highSpeedDamp = lerp(1.0, 0.65, clamp(Math.abs(fwdSpeed) / 32.0, 0, 1));
-    const agility = v.archetype === 'coupe' ? 1.12 : v.archetype === 'van' || v.archetype === 'truck' ? 0.84 : 1.0;
+    const agility = (v.archetype === 'coupe' ? 1.12 : v.archetype === 'van' || v.archetype === 'truck' ? 0.84 : 1.0) * cargo.turnScale;
     const driftTurnBoost = v.drifting ? 1.42 : 1.0;
     const turnDir = fwdSpeed >= -0.1 ? 1 : -1;
     v.yaw += -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir * dt;

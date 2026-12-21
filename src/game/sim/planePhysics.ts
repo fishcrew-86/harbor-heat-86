@@ -1,5 +1,6 @@
 import type { CityConfig, PlayerInput, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { computeCargoLoadRatio, computePlaneCargoFactors } from './cargoWeight';
 import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
 
 /**
@@ -46,34 +47,37 @@ export function stepPlanePhysics(
   let climb = -v.pitch;
   let speed = Math.max(0, v.speed);
   const health = 0.75 + 0.25 * (v.health / v.maxHealth);
-  const thrust = (v.power ?? 0) * spec.accelForce * health;
+  const cargo = computePlaneCargoFactors(computeCargoLoadRatio(v));
+  const effRotateSpeed = ROTATE_SPEED * cargo.rotateSpeedScale;
+  const effStallSpeed = STALL_SPEED * cargo.stallSpeedScale;
+  const thrust = (v.power ?? 0) * spec.accelForce * health * cargo.thrustScale;
 
   if (v.grounded) {
     // taxi and take-off roll
     speed += (thrust - DRAG * speed * speed - (input.handbrake ? 12 : 0.6)) * dt;
     if (input.throttle < -0.05 && (v.power ?? 0) <= 0.01) speed -= 6 * dt;
     speed = Math.max(0, speed);
-    const steerRate = clamp(speed / 6, 0, 1) * lerp(1, 0.25, clamp(speed / ROTATE_SPEED, 0, 1));
+    const steerRate = clamp(speed / 6, 0, 1) * lerp(1, 0.25, clamp(speed / effRotateSpeed, 0, 1));
     v.yaw += -v.steerAngle * 1.1 * steerRate * dt;
     v.roll = lerp(v.roll, 0, clamp(dt * 6, 0, 1));
     // a tail-dragger sits a little nose-up until the tail lifts on the roll
     const restClimb = 0.08 * (1 - clamp(speed / 15, 0, 1));
-    climb = lerp(climb, pitchIn > 0.2 && speed > ROTATE_SPEED ? 0.2 : restClimb, clamp(dt * 4, 0, 1));
-    if (pitchIn > 0.2 && speed > ROTATE_SPEED) {
+    climb = lerp(climb, pitchIn > 0.2 && speed > effRotateSpeed ? 0.2 * cargo.climbScale : restClimb, clamp(dt * 4, 0, 1));
+    if (pitchIn > 0.2 && speed > effRotateSpeed) {
       v.grounded = false;
       v.airTime = 0;
       v.lastLaunchPos = { ...v.pos };
     }
   } else {
     v.airTime += dt;
-    const stalled = speed < STALL_SPEED;
+    const stalled = speed < effStallSpeed;
     // bank to turn: roll follows the steer; the plane yaws with the bank, harder the slower it flies
     const targetRoll = steer * 0.75;
     v.roll = lerp(v.roll, targetRoll, clamp(dt * (Math.abs(steer) > 0.05 ? 2.2 : 1.4), 0, 1));
     // arcade: a turn about 2.5x tighter than real physics, so a full circle fits over a few city blocks
     v.yaw += -(TURN_BOOST * GRAVITY * Math.tan(v.roll) / Math.max(speed, 16)) * dt;
     // pitch: the stick moves the nose; let go and it settles into gentle level flight; a stall drops it
-    let climbTarget = pitchIn * 0.55;
+    let climbTarget = pitchIn > 0 ? pitchIn * 0.55 * cargo.climbScale : pitchIn * 0.55;
     if (Math.abs(pitchIn) < 0.05) climbTarget = 0.02;
     if (stalled) climbTarget = Math.min(climbTarget, -0.35);
     if (v.pos.y > CEILING) climbTarget = Math.min(climbTarget, -0.05);
@@ -91,7 +95,7 @@ export function stepPlanePhysics(
   v.vel.x = fx * horiz;
   v.vel.z = fz * horiz;
   // in the air the plane follows its nose; a stall adds a sink on top of that
-  v.vel.y = v.grounded ? 0 : speed * Math.sin(climb) - (speed < STALL_SPEED ? (STALL_SPEED - speed) * 0.6 : 0);
+  v.vel.y = v.grounded ? 0 : speed * Math.sin(climb) - (speed < effStallSpeed ? (effStallSpeed - speed) * 0.6 : 0);
 
   const prev = { ...v.pos };
   v.pos.x += v.vel.x * dt;

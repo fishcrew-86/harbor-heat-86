@@ -356,6 +356,8 @@ export interface VehicleArchetypeSpec {
   mass: number;
   maxHealth: number;
   trunkCapacity: number;
+  /** Rated payload capacity in kg for cargo weight physics (#7) */
+  maxCargoKg?: number;
   canHoldBulk: boolean;
   canEquipRamBumper: boolean;
   costClean: number;
@@ -441,6 +443,8 @@ export interface VehicleState {
   locked: boolean;
   trunkOpen: boolean;
   trunkSlots: string[];
+  /** Active stowed cargo mass in kg (#7), synced from trunkSlots */
+  cargoMassKg?: number;
   color: number;
   accentColor: number;
   pos: Vec3;
