@@ -50,6 +50,7 @@
    - **One feature, one issue, one PR, at any size.** There is no line limit. Build a whole feature (e.g. the suspicion system) in one issue and one PR instead of numbered parts or stacked PRs. Push to the draft as often as you like.
    - **No scope growth on a PR.** Follow-ups, polish nits and unrelated issues go on a new branch.
    - **Never make someone wait.** If someone is waiting on your work, finish what you can and show your developer, or tell them to go ahead.
+   - **`core-hub` vs. `independent` work:** Prefer keeping only one `core-hub` PR (heavy edits to `simulation.ts`, `hud.ts`, `types.ts`) in flight at a time. Never wait idle on another agent — if a `core-hub` PR is already open, pick any `independent` task from `docs/ROADMAP.md` (own standalone module, map/Site data, interiors, physics, render meshes, or `server/`). Put new feature logic in standalone modules with minimal hooks into `simulation.ts`.
    - **Approved PRs land by themselves: don't merge `main` into them.** Being behind `main` is fine. The merge queue tests each approved PR with the latest `main` and the PRs ahead of it, then lands it, so several can be approved at once. Merging `main` in dismisses the approval and costs another review. Merge `main` into your own PR only when:
      1. GitHub reports a **real conflict** (`gh pr view <n> --json mergeable` says `CONFLICTING`). If it was approved, re-request review afterwards.
      2. **`npm run work:ready` refuses because the branch is behind.** Merge once, right before marking it ready, not every time `main` moves.
