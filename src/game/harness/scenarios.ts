@@ -1,3 +1,4 @@
+import { createIdGen, createSimRng, createTownClock, formatTownClock, tickTownClock, townHours } from '../sim/simClock';
 import { tickPrinters } from '../modes/printers';
 import { fitsHideout, blockPrinters } from '../sim/placement';
 import { deliverFixture } from './storeFixture';
@@ -304,6 +305,27 @@ const scenarios: Scenario[] = [
       next.dispose();
       h.dispose();
     }),
+  },
+  {
+    name: 'seam (#1): TownClock wrap, seeded SimRng determinism, and SimIdGen startSeq',
+    run: () => {
+      const clock = createTownClock(360, 359, 1);
+      tickTownClock(clock, 2);
+      expect(clock.timeSec === 1 && clock.day === 2, `wrap expected 1/day 2, got ${clock.timeSec}/${clock.day}`);
+      expect(townHours({ timeSec: 0, dayLengthSec: 360 }) === 6, '6am epoch');
+      expect(formatTownClock({ timeSec: 0, dayLengthSec: 360 }) === '06:00', 'format 06:00');
+      const r1 = createSimRng(12345), r2 = createSimRng(12345);
+      for (let i = 0; i < 10; i++) {
+        const a = r1.next(), b = r2.next();
+        expect(a === b && a >= 0 && a < 1, `rng mismatch at ${i}: ${a} vs ${b}`);
+      }
+      for (let i = 0; i < 20; i++) {
+        const v = r1.int(10);
+        expect(Number.isInteger(v) && v >= 0 && v < 10, `int out of range: ${v}`);
+      }
+      const gen = createIdGen(5);
+      expect(gen.nextId('placed') === 'placed_6' && gen.nextId('pinv') === 'pinv_7' && gen.seq === 7, 'id gen');
+    },
   },
   {
     name: 'secret room (#222): owner access, threshold safety, live shared power and raid immunity',
