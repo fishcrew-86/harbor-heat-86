@@ -1,3 +1,4 @@
+import { coolerPowered } from './modes/coolerPower';
 import { createDeadDrop } from './render/deadDrop';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
@@ -570,6 +571,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         itemRigs.set(item.id, rig);
       }
       syncItemRig(rig, item, snap.items);
+      rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
