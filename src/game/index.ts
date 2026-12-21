@@ -354,6 +354,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyU') hud.toggleHideout();
       if (code === 'KeyB') sim.hideoutTogglePlacementMode();
+      if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         sim.hideoutCancelPlacement();
         hud.togglePhone(false);

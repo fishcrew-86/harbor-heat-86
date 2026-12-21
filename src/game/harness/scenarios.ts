@@ -1,3 +1,5 @@
+import { tickPrinters } from '../modes/printers';
+import { fitsHideout, blockPrinters } from '../sim/placement';
 import { deliverFixture } from './storeFixture';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
@@ -302,6 +304,56 @@ const scenarios: Scenario[] = [
       next.dispose();
       h.dispose();
     }),
+  },
+  {
+    name: 'placement (#288): cooler range, power, rotation, collision and cycling',
+    run: h => {
+      const home = enterHideout(h);
+      const sim = h.sim, c = sim.career;
+      const p = placePrinter(h, 'printer_small', 'floor_3');
+      const base = PRINTER_CATALOG.printer_small.dailyMax;
+      const fan = { ...p, printer: undefined, kind: 'power_cooler' as const, id: 'fan', x: p.x + 3 };
+      c.placedHideoutItems.push(fan, { ...fan, id: 'second', x: p.x - 2 });
+      const output = (power: number, expected: number) => {
+        c.powerCapacity = power;
+        p.printer!.stored = p.printer!.printedToday = 0;
+        tickPrinters(c, 360, () => {});
+        expect(Math.abs(p.printer!.stored - expected) < .01, `expected ${expected}, got ${p.printer!.stored}`);
+      };
+      output(8, base * 1.25);
+      c.placedHideoutItems.pop();
+      output(8, base * 1.25);
+      output(PRINTER_CATALOG.printer_small.power, base);
+      fan.x += .1;
+      output(8, base);
+      const bench = getHideoutPlacementSlots(home).find(s => s.id === 'bench_2')!;
+      facePrinterSlot(h, home, 'floor_3');
+      c.placeableInventory.push({ kind: 'printer_huge', id: 'big', value: 1 }, { kind: 'power_cooler', id: 'next', value: 3200 });
+      sim.hideoutStartPlacementFromInventory('big');
+      if (sim.placementPreview!.snapEnabled) sim.hideoutTogglePlacementSnap();
+      for (let i = 0; i < 16; i++) {
+        const yaw = i * Math.PI / 8;
+        expect(!fitsHideout(home, 'printer_huge', bench.x, home.baseY, bench.z, yaw), 'bench overlap');
+        expect(!fitsHideout(home, 'printer_huge', home.x + home.width / 2 - .75, home.baseY, home.z, yaw), 'wall overlap');
+        expect(!sim.placementPreview!.valid, 'occupied floor');
+        sim.hideoutRotatePlacement();
+      }
+      c.placedHideoutItems.push({ ...p, id: 'stash', kind: 'strongbox', printer: undefined });
+      c.hideoutDirtyCash = 6000;
+      c.placeableInventory.splice(-1, 0, { id: 'small', kind: 'shoebox', value: 250 });
+      expect(!sim.hideoutStartPlacementFromInventory('small'), 'undersized stash should be refused');
+      sim.cyclePlacement(1);
+      expect(sim.placementPreview!.sourceId === 'next', 'cycle forward');
+      sim.cyclePlacement(-1);
+      expect(String(sim.placementPreview!.sourceId) === 'big', 'cycle back');
+      for (const kind of ['printer_medium', 'printer_huge'] as const) {
+        const a = sim.getLocalAgent();
+        a.pos.x = p.x;
+        a.pos.z = p.z;
+        blockPrinters(a, [{ ...p, kind, yaw: .7 }]);
+        expect(Math.hypot(a.pos.x - p.x, a.pos.z - p.z) > .5, 'solid printer');
+      }
+    },
   },
   {
     name: 'phone (#172): open Jobly and accept the advertised dispatch contract',

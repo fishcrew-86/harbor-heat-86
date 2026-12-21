@@ -1046,7 +1046,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: ItemEntity): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): ItemRig {
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
   if (item.kind === 'power_cooler') return createCooler();
