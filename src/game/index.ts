@@ -223,6 +223,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         gps.toggleOverlay(true);
       },
       onAcceptFreight: index => sim.hideoutAcceptFreightJob(index),
+      onKeyRack: id => sim.rackAction(id),
       onLocker: (action, key) => sim.lockerAction(action, key),
       onOrder: product => sim.placeOrder(product),
       onPackLaptop: () => sim.packLaptop(),
@@ -575,6 +576,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
+      rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);

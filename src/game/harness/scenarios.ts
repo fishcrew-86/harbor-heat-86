@@ -306,6 +306,63 @@ const scenarios: Scenario[] = [
     }),
   },
   {
+    name: 'key rack (#311): preserve local cargo, reject illicit and impounded vehicles, tow without cargo',
+    run: () => withSaves(() => {
+      const h = new AgentHarness({ roomId: 'rack' });
+      const s = h.sim, c = s.career, car = s.getLocalVehicle()!;
+      const home = enterHideout(h);
+      facePrinterSlot(h, home, 'floor_3');
+      expect(s.hideoutStartPlacementFromInventory('keys') && s.hideoutConfirmPlacement(), 'place free rack');
+      expect(s.rackStatus().near && s.rackStatus().cars.length === 2, 'starter keys only');
+      const load = createItem('freight_pallet', { ...car.pos });
+      load.inVehicleTrunkId = car.id;
+      car.trunkSlots.push(load.id);
+      s.items.push(load);
+      car.health = 57;
+      s.rackAction(car.id);
+      expect(!s.vehicles.includes(car) && !s.items.includes(load) && c.roadKey === null, 'hang and store');
+      s.hideoutAcceptFreightJob(0);
+      const freight = s.items.find(i => i.freightJobId === c.activeFreightJob?.id && i.kind === 'freight_pallet')!;
+      c.storedRoadCars[car.id].push(freight);
+      saveCareerToStorage(c);
+      const saved = new AgentHarness({ roomId: 'rack' });
+      c.storedRoadCars[car.id].pop();
+      expect(saved.sim.items.filter(i => i.freightJobId === freight.freightJobId).length === 1, 'contract reloads at depot once');
+      expect(!saved.sim.vehicles.some(v => v.id === car.id) && saved.sim.career.storedRoadCars[car.id]?.length === 1, 'reload storage');
+      saved.dispose();
+      const first = resolveCityPlacementVec3(s.city, 'hideout_vehicle_return');
+      const second = resolveCityPlacementVec3(s.city, home.id + '_pickup_backup');
+      const truck = s.vehicles.find(v => v.id === 'spawn_freight_truck')!;
+      truck.pos = { ...first };
+      const other = s.agents.find(a => a.isPolice)!;
+      other.pos = { ...second };
+      const cash = c.cleanCash + c.bankCash;
+      s.rackAction(car.id);
+      expect(!s.vehicles.includes(car) && cash === c.cleanCash + c.bankCash, 'blocked retrieval');
+      other.pos = { ...first };
+      s.rackAction(car.id);
+      expect(s.vehicles.includes(car) && car.pos.x === second.x && car.health === 57 &&
+        car.trunkSlots.includes(load.id) && s.items.includes(load), 'backup pickup with cargo and damage');
+      car.impounded = true;
+      s.rackAction(car.id);
+      expect(s.vehicles.includes(car), 'impound bypass');
+      car.impounded = false;
+      const contraband = createItem('cyber_stash', { ...car.pos });
+      contraband.inVehicleTrunkId = car.id;
+      s.items.push(contraband);
+      car.trunkSlots.push(contraband.id);
+      s.rackAction(car.id);
+      expect(s.vehicles.includes(car), 'stored contraband');
+      car.trunkSlots.pop();
+      contraband.inVehicleTrunkId = null;
+      car.pos.z += 90;
+      s.rackAction(car.id);
+      expect(!s.vehicles.includes(car) && cash - c.cleanCash - c.bankCash === 250 &&
+        !load.inVehicleTrunkId && load.pos.z === car.pos.z && !c.storedRoadCars[car.id].length, 'tow fee or stranded cargo');
+      h.dispose();
+    }),
+  },
+  {
     name: 'placement (#288): cooler range, power, rotation, collision and cycling',
     run: h => {
       const home = enterHideout(h);

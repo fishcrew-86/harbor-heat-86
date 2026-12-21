@@ -6,6 +6,7 @@ export function placementSize(kind: ItemKind): [number, number, number] {
   if (isEssential(kind)) return ESSENTIALS[kind].size;
   if (isPrinter(kind)) return PRINTER_SIZE[kind];
   switch (kind) {
+    case 'key_rack': return [0.92, 1.73, 0.52];
     case 'laptop': return [1.9, 1.54, 1.6];
     case 'tool_locker': return [0.9, 1.65, 0.55];
     case 'power_cooler': return [0.58, 0.74, 0.46];

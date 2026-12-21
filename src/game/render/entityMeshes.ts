@@ -7,6 +7,7 @@ import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { LIGHT_ITEM, poseTorso, stridePhase, walkBob, walkPose, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
+import { createKeyRack } from './keyRackMesh';
 import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -92,6 +93,7 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
+  syncKeys?: (equipped: string | null) => void;
   syncLaptop?: (open: boolean, dt: number) => void;
   syncLocker?: (open: boolean, dt: number) => void;
   syncCooler?: (powered: boolean, dt: number) => void;
@@ -1049,6 +1051,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
 export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): ItemRig {
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
+  if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
   const root = new THREE.Group();
