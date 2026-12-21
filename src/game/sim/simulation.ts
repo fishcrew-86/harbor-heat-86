@@ -20,6 +20,7 @@ import {
   getHideoutKeypadWorldPos,
   getHideoutListing,
   getHideoutPlacementSlots,
+  hiddenRoom,
   getHideoutStorageWorldPos,
   isPointInsideHideoutPlacementBounds,
 } from '../data/hideoutCatalog';
@@ -652,7 +653,7 @@ export class GameSimulation {
     const home = this.currentHideoutBuilding(me);
     const inside = home && this.isOwnedHideout(home.id) && !me.vehicleId;
     const placed = this.career.placedHideoutItems.find(p => p.kind === 'tool_locker' && p.hideoutId === home?.id);
-    const near = !!(inside && placed && distXZ(me.pos, placed) <= 3 && Math.abs(me.pos.y - placed.y) < 2);
+    const near = !!(inside && placed && this.sameRoom(me, placed) && distXZ(me.pos, placed) <= 3 && Math.abs(me.pos.y - placed.y) < 2);
     const capacity = Math.max(hiddenSlotCap(this.career), home ? getHideoutListing(home)?.hiddenSlots ?? 0 : 0);
     return { inside: !!inside, placed, near, capacity };
   }
@@ -920,7 +921,7 @@ export class GameSimulation {
       const dx = item.pos.x - local.pos.x;
       const dz = item.pos.z - local.pos.z;
       const d = Math.hypot(dx, dz);
-      if (d > PRINTER_REACH[item.kind] || Math.abs(item.pos.y - local.pos.y) > 2) continue;
+      if (!this.sameRoom(local, item.pos) || d > PRINTER_REACH[item.kind] || Math.abs(item.pos.y - local.pos.y) > 2) continue;
       const aim = (dx * Math.sin(local.yaw) + dz * Math.cos(local.yaw)) / Math.max(d, 0.01);
       if (d > 0.5 && aim < 0.75) continue;
       // within 0.01 counts as the same line of sight
@@ -1456,7 +1457,42 @@ export class GameSimulation {
     return null;
   }
 
+  public readonly roomDoor = { home: '', open: 0, until: 0, travel: 0 };
+
+  private atRoomPanel(local: AgentState): boolean {
+    if (!local.alive || local.vehicleId || this.roomDoor.until > this.elapsedSec) return false;
+    const home = this.currentHideoutBuilding(local);
+    const room = home && this.isOwnedHideout(home.id) && hiddenRoom(home);
+    return !!room && distXZ(local.pos, room.control) < 1.8;
+  }
+
+  private stepRoomDoor(dt: number) {
+    const door = this.roomDoor;
+    const id = this.career.activeHideoutId ?? '';
+    if (door.home !== id) Object.assign(door, { home: id, open: 0, until: 0, travel: 0 });
+    const opening = this.elapsedSec < door.until;
+    if (!opening && !door.travel) return;
+    const home = this.city.buildings.find(b => b.id === id);
+    const room = home && hiddenRoom(home);
+    if (!room) return;
+    const t = room.threshold;
+    // Reopen if somebody is crossing the threshold as the timer expires.
+    const occupied = !opening && this.agents.some(a => !a.vehicleId && a.alive &&
+      a.pos.y >= t.minY - .2 && a.pos.y < t.maxY &&
+      a.pos.x > t.minX - .45 && a.pos.x < t.maxX + .45 && a.pos.z > t.minZ - .45 && a.pos.z < t.maxZ + .45);
+    door.travel = Math.max(0, Math.min(1, door.travel + (opening || occupied ? dt : -dt) / .65));
+    door.open = door.travel * door.travel * (3 - 2 * door.travel);
+  }
+
+  private sameRoom(local: AgentState, p: { x: number; z: number }): boolean {
+    const home = this.currentHideoutBuilding(local);
+    const room = home && hiddenRoom(home);
+    return !room || room.contains(local.pos) === room.contains(p);
+  }
+
   private nearHideoutHiddenStorage(local: AgentState, b: BuildingDef): boolean {
+    const room = hiddenRoom(b);
+    if (room) return room.contains(local.pos);
     return distXZ(local.pos, getHideoutStorageWorldPos(b)) < 4.8;
   }
 
@@ -1554,7 +1590,7 @@ export class GameSimulation {
     const local = this.getLocalAgent();
     const placed = activeEssential(this.career, bed);
     return !!placed && local.alive && !local.vehicleId && local.insideBuildingId === placed.hideoutId &&
-      distXZ(local.pos, placed) <= 2.6;
+      this.sameRoom(local, placed) && distXZ(local.pos, placed) <= 2.6;
   }
 
   public essentialAction(action: string, id: string): void {
@@ -1943,7 +1979,10 @@ export class GameSimulation {
     const fits = !isEssential(p.kind) || isBed(p.kind) ||
       ESSENTIALS[p.kind].capacity >= this.career.hideoutDirtyCash ||
       (!activeEssential(this.career, false) && p.sourceId === 'legacy_stash');
-    p.valid = fits && inBounds && !this.placementTaken(p, tx, tz, yaw);
+    const room = hiddenRoom(hideout);
+    const clear = !room || (this.sameRoom(local, p) && ![...room.walls, room.threshold].some(w =>
+      tx > w.minX - .45 && tx < w.maxX + .45 && tz > w.minZ - .45 && tz < w.maxZ + .45));
+    p.valid = clear && fits && inBounds && !this.placementTaken(p, tx, tz, yaw);
   }
 
   public payDebt(): void {
@@ -1987,8 +2026,12 @@ export class GameSimulation {
       (closest, bay) => !closest || distance(home, bay) < distance(home, closest) ? bay : closest,
       undefined,
     );
+    const building = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
+    const room = building && hiddenRoom(building);
+    const locker = this.career.placedHideoutItems.find(p => p.hideoutId === building?.id && p.kind === 'tool_locker');
+    const lockerProtected = locker && room?.contains(locker);
     const inRaidArea = (pos: { x: number; z: number }) => {
-      if (distance(pos, home) > HIDEOUT_RAID_RADIUS) return false;
+      if (room?.contains(pos) || distance(pos, home) > HIDEOUT_RAID_RADIUS) return false;
       if (!homeBay) return true;
       // The radius can overlap the next bay. Leave shared boundaries out of the raid.
       const distanceToHomeBay = distance(pos, homeBay);
@@ -2020,14 +2063,14 @@ export class GameSimulation {
     });
     const lostTools: string[] = [];
     this.career.storedGear = this.career.storedGear.filter(g => {
-      if (g.hidden) return true;
+      if (lockerProtected || g.hidden) return true;
       if ('tool' in g) {
         if (g.tool === 'mask' || g.tool === 'lockpick') return true;
         lostTools.push(UTILITY_TOOL_SHOP[g.tool].label);
       } else took.push(g.gun.kind);
       return false;
     });
-    const cash = stashInTheOpen(this.career);
+    const cash = stashInTheOpen(this.career, this.city);
     this.career.hideoutDirtyCash -= cash;
     this.career.exposure = Math.max(0, this.career.exposure - RAID_EXPOSURE_RELIEF);
     saveCareerToStorage(this.career);
@@ -2394,7 +2437,11 @@ export class GameSimulation {
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
     this.stepWorldDoors(local, dt);
     const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
+    this.stepRoomDoor(dt);
     const footColliders = [...activeColliders, ...this.props.solid()];
+    const interior = this.currentHideoutBuilding(local);
+    const room = interior && hiddenRoom(interior);
+    if (room) footColliders.push(...room.walls, room.panel(this.roomDoor.home === interior.id ? this.roomDoor.open : 0));
 
     // 1. Discrete local player actions
     if (input.selectSlot !== null && input.selectSlot >= 0 && input.selectSlot <= 2) {
@@ -2496,6 +2543,7 @@ export class GameSimulation {
         const victim = this.victimInReach(local);
         const printer = victim || doorInReach(this.doors, this.localDoorUser(local)) ? null : this.printerInSight(local);
         if (victim) this.robHold = { id: victim.id, sec: 0 };
+        else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
         else if (printer) this.printerHold = { item: printer, sec: 0 };
         else this.handleLocalInteract(local);
       }
@@ -3458,7 +3506,7 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
+    const skipPickup = (i: ItemEntity) => !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
     const nearestLoose = local.vehicleId ? undefined : this.items
       .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
       .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
@@ -3943,6 +3991,7 @@ export class GameSimulation {
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
 
+    if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const printer = this.printerInSight(local)?.printer;
     if (printer) return printerCash(printer) > 0 ? '[E] Collect · [E] Hold to pick up' : '[E] Hold to pick up';
 
@@ -4081,7 +4130,7 @@ export class GameSimulation {
       }
       for (const it of this.items) {
         if (it.holderId || it.inVehicleTrunkId || it.consumed) continue;
-        if (distXZ(local.pos, it.pos) < 3.6 && Math.abs(local.pos.y - it.pos.y) < 2.2) {
+        if (distXZ(local.pos, it.pos) < 3.6 && Math.abs(local.pos.y - it.pos.y) < 2.2 && this.sameRoom(local, it.pos)) {
           return `[E] Pick up ${it.label}`;
         }
       }

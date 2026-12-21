@@ -1,3 +1,4 @@
+import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
 import { createDeadDrop } from './render/deadDrop';
 import { createFishingRig } from './render/fishingRig';
@@ -178,11 +179,16 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
+  const roomPanels = new Map<string, { panel: THREE.Object3D; closed: number }>();
+  cityScene.root.traverse(panel => {
+    if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
+  });
   const glassFx = new GlassFx(scene, cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
   // game animates at runtime (beacons, waypoint, bridge gantries) stays a separate object.
   if (params.get('batch') !== '0') {
     const stats = batchStaticMeshes(cityScene.root, [
+      roomPanels,
       cityScene.secretBeacons,
       cityScene.billboardGroup,
       cityScene.bridgeHandles,
@@ -634,6 +640,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     }
 
     // Animated ASCII billboards (#224)
+    for (const [id, { panel, closed }] of roomPanels) {
+      panel.position.x = closed + (id === sim.roomDoor.home ? sim.roomDoor.open * ROOM_SLIDE : 0);
+    }
     cityScene.updateBillboards(sim.elapsedSec);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);

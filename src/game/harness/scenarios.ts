@@ -44,7 +44,7 @@ import type { BuildingDef, PlayerInput, PrinterKind } from '../data/types';
 import { refundLegacyRacks } from '../modes/printers';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
-import { getHideoutListing, getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { hiddenRoom, hideoutBackYaw, getHideoutListing, getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { coolerPowered } from '../modes/coolerPower';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { tryPickupNearestItem, giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
@@ -304,6 +304,91 @@ const scenarios: Scenario[] = [
       next.dispose();
       h.dispose();
     }),
+  },
+  {
+    name: 'secret room (#222): owner access, threshold safety, live shared power and raid immunity',
+    run: h => {
+      const s = h.sim, c = s.career, me = s.getLocalAgent();
+      const home = s.city.buildings.find(b => b.id === 'salvage_shed_unit_1')!;
+      const room = hiddenRoom(home)!;
+      const yaw = hideoutBackYaw(home.interior!.doorSide);
+      const approach = (offset: number) => h.cheatTeleport(room.control.x + offset * Math.sin(yaw),
+        room.control.z + offset * Math.cos(yaw), home.baseY, yaw);
+      h.press('enter_exit');
+      approach(-1);
+      h.press('interact');
+      h.wait(.8, { throttle: 1 });
+      expect(!s.roomDoor.open && !room.contains(me.pos), 'visitor walked through the panel');
+      const keypad = getHideoutKeypadWorldPos(home);
+      h.cheatCash(50000, 0);
+      h.cheatTeleport(keypad.x, keypad.z, home.baseY);
+      h.press('interact');
+      h.press('interact');
+      expect(c.activeHideoutId === home.id && c.powerCapacity === 14, 'buy Tier 3');
+      // Moving Day (#424) packs the starter laptop into a moving load when switching Hideouts.
+      for (const load of s.items.filter(i => i.movingOwner === me.id && !i.consumed)) {
+        h.cheatTeleport(load.pos.x, load.pos.z, home.baseY);
+        h.press('interact');
+        enterHideout(h);
+        h.press('interact');
+      }
+      const desk = c.placeableInventory.find(i => i.kind === 'laptop');
+      if (desk) {
+        facePrinterSlot(h, home, 'floor_2');
+        expect(s.hideoutStartPlacementFromInventory(desk.id) && s.hideoutConfirmPlacement(), 'place moved laptop');
+      }
+      const spot = getHideoutPlacementSlots(home).find(p => p.id === 'hidden_1')!;
+      const crate = createItem('cyber_stash', { x: spot.x, y: spot.y, z: spot.z });
+      s.items.push(crate);
+      h.cheatTeleport(spot.x + 2.2 * Math.cos(yaw), spot.z - 2.2 * Math.sin(yaw), home.baseY, yaw);
+      expect(room.contains(crate.pos) && !room.contains(me.pos), 'opposite sides of partition');
+      expect(!s.getSnapshot().contextPrompt?.includes(crate.label), 'pickup prompt leaked through partition');
+      h.press('interact');
+      expect(!crate.holderId && !s.roomDoor.open, 'picked up through partition');
+      h.cheatTeleport(spot.x, spot.z, home.baseY, yaw);
+      h.press('interact');
+      expect(crate.holderId === me.id, 'same-room pickup failed');
+      me.slots[me.activeSlot] = null;
+      crate.consumed = true;
+      crate.holderId = null;
+      approach(-1);
+      h.press('interact');
+      h.wait(.25);
+      expect(s.roomDoor.open > 0 && s.roomDoor.open < 1, 'panel must slide');
+      h.wait(.5);
+      h.wait(.55, { throttle: 1 });
+      expect(room.contains(me.pos), 'cannot walk inside');
+      approach(0);
+      h.wait(9.6);
+      expect(s.roomDoor.open === 1, 'door closed on player');
+      approach(1.3);
+      h.wait(.8);
+      expect(!s.roomDoor.open, 'door failed to close');
+      h.press('interact');
+      h.wait(.8);
+      expect(s.roomDoor.open === 1, 'trapped inside');
+      placePrinter(h, 'printer_huge', 'floor_1');
+      placePrinter(h, 'printer_huge', 'floor_3');
+      placePrinter(h, 'printer_huge', 'floor_4');
+      const install = (slot: string) => {
+        const p = getHideoutPlacementSlots(home).find(x => x.id === slot)!;
+        c.dirtyCash += 10000;
+        deliverFixture(s, 'printer_medium');
+        h.cheatTeleport(p.x + 2.2, p.z, home.baseY, -Math.PI / 2);
+        expect(s.hideoutStartPlacementFromInventory(c.placeableInventory.at(-1)!.id) &&
+          s.hideoutConfirmPlacement(), 'failed to place ' + slot);
+        h.wait(.2);
+        return c.placedHideoutItems.at(-1)!;
+      };
+      const live = install('hidden_1'), idle = install('hidden_2');
+      expect((live.printer?.stored ?? 0) > 0 && idle.printer?.status === 'no_power', 'shared 14 power limit');
+      expect(s.roomDoor.open > 0, 'test raid while open');
+      c.hideoutRaidAtSec = c.dayTimeSec;
+      h.wait(.5);
+      expect(c.placedHideoutItems.includes(live) && c.placedHideoutItems.includes(idle) &&
+        !c.placedHideoutItems.some(i => i.kind === 'printer_huge'), 'raid must spare only concealed printers');
+      expect((idle.printer?.stored ?? 0) > 0, 'freed power should restart hidden equipment');
+    },
   },
   {
     name: 'Moving Day (#221): physical packing, truck transport and safe recovery on login',
