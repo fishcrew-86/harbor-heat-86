@@ -143,8 +143,8 @@ export function createTaxiModule(sim: GameSimulation): SimFeatureModule {
     tick(_ctx, dt) {
       stepTaxi(sim, dt);
     },
-    handleCommand(_ctx, _playerId, cmd) {
-      if (cmd.type !== 'taxi') return false;
+    handleCommand(_ctx, playerId, cmd) {
+      if (cmd.type !== 'taxi' || playerId !== sim.localPlayerId) return false;
       taxiAction(sim, cmd.payload as TaxiAction);
       return true;
     },

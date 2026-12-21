@@ -336,8 +336,11 @@ const scenarios: Scenario[] = [
       expect(resets === 1, `expected 1 reset, got ${resets}`);
       const liveCtx = capturedCtx as unknown as SimContext;
       expect(liveCtx.items === s.items && liveCtx.vehicles === s.vehicles && liveCtx.agents === s.agents, 'live getters after resetWorld');
-      // Real consumer: taxi module handles 'taxi' command
+      // Real consumer: taxi module rejects online non-local player, handles local buy
       s.career.cleanCash = 5000;
+      const p2Online = createInitialCareerState(2);
+      s.registerPlayer({ playerId: 'p2_online', agentId: 'agent_p2o', bayIndex: 2, career: p2Online, online: true });
+      expect(!s.dispatchCommand('p2_online', { type: 'taxi', payload: 'buy' }) && !s.career.taxiMedallion, 'taxi must reject non-local online player');
       expect(s.dispatchCommand('local', { type: 'taxi', payload: 'buy' }) && s.career.taxiMedallion, 'taxi module handled buy');
     },
   },
