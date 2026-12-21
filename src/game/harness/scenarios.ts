@@ -340,12 +340,21 @@ const scenarios: Scenario[] = [
       const s = h.sim;
       const shift = () => s.vehicles.filter(v => v.id.startsWith('curfew_'));
       s.career.dayTimeSec = 240;
+      const watcher = s.getLocalAgent();
+      const posts = s.city.spawns.filter(p => p.kind === 'police_cruiser');
+      const look = (yaw: number) => { watcher.yaw = yaw; const car = s.getLocalVehicle(); if (car) car.yaw = yaw; };
+      look(Math.atan2(-(posts[0].x - watcher.pos.x), -(posts[0].z - watcher.pos.z)));
       h.wait(10);
       const units = shift();
       expect(units.length > 0 && units.length <= 2, 'night patrol count ' + units.length);
       const ids = units.map(v => v.driverId);
       s.career.dayTimeSec = 345;
-      for (const v of units) v.pos.x = s.getLocalAgent().pos.x + 150;
+      const me = s.getLocalAgent();
+      for (const v of units) { v.pos.x = me.pos.x + 150; v.pos.z = me.pos.z; v.pos.y = me.pos.y; }
+      look(Math.PI / 2);
+      h.wait(1.2);
+      expect(shift().length === units.length, 'patrol retired in view of the player');
+      look(-Math.PI / 2);
       h.wait(1.2);
       expect(!shift().length && !s.agents.some(a => ids.includes(a.id)), 'off-duty patrol left behind');
     },
