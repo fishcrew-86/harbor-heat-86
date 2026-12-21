@@ -1,3 +1,4 @@
+import { coolerPowered } from './modes/coolerPower';
 import { createDeadDrop } from './render/deadDrop';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
@@ -222,6 +223,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         gps.toggleOverlay(true);
       },
       onAcceptFreight: index => sim.hideoutAcceptFreightJob(index),
+      onKeyRack: id => sim.rackAction(id),
       onLocker: (action, key) => sim.lockerAction(action, key),
       onOrder: product => sim.placeOrder(product),
       onPackLaptop: () => sim.packLaptop(),
@@ -354,6 +356,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyU') hud.toggleHideout();
       if (code === 'KeyB') sim.hideoutTogglePlacementMode();
+      if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         sim.hideoutCancelPlacement();
         hud.togglePhone(false);
@@ -571,9 +574,11 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         itemRigs.set(item.id, rig);
       }
       syncItemRig(rig, item, snap.items);
+      rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
       if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
+      rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(hud.hideoutOpen && snap.locker.near && snap.locker.placed?.id === item.placedHideoutItemId, dt);
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);

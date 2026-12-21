@@ -179,6 +179,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     kind: 'fleet_screen', category: 'bulk', label: 'Fleet Screen', shortLabel: 'Fleet Screen',
     value: 800, colorHex: 0xc8bda1,
   },
+  key_rack: {
+    kind: 'key_rack', category: 'bulk', label: 'Key Rack', shortLabel: 'Key Rack',
+    value: 0, colorHex: 0xb33829,
+  },
   laptop: {
     kind: 'laptop', category: 'bulk', label: 'Crusty Laptop', shortLabel: 'Laptop Desk',
     value: 0, colorHex: 0xcdbf96, illicit: false,

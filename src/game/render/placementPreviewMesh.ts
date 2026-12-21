@@ -1,31 +1,14 @@
-import { ESSENTIALS, isEssential } from '../data/essentials';
 import * as THREE from 'three';
-import { isPrinter, PRINTER_SIZE } from '../data/itemConfig';
 import type { ItemKind, PlacementPreviewState } from '../data/types';
+import { placementSize } from '../data/placementSize';
+import { createItemRig } from './entityMeshes';
 
-function ghostSizeForKind(kind: ItemKind): [number, number, number] {
-  if (isEssential(kind)) return ESSENTIALS[kind].size;
-  if (isPrinter(kind)) return PRINTER_SIZE[kind];
-  switch (kind) {
-    case 'fleet_screen': return [1.36, 1.98, .97];
-    case 'laptop': return [1.9, 1.54, 1.6];
-    case 'tool_locker': return [0.9, 1.65, 0.55];
-    case 'power_cooler': return [0.58, 0.72, 0.46];
-    case 'vault_duffel': return [0.64, 0.34, 0.34];
-    case 'freight_pallet': return [1.1, 0.56, 0.9];
-    case 'cyber_stash': return [0.46, 0.28, 0.36];
-    default: return [0.44, 0.34, 0.36];
-  }
-}
-
-/**
- * 3D ghost preview for Hideout Placement Mode (#220, ADR-022):
- * translucent green (valid) / red (blocked) item silhouette, crisp wireframe outline,
- * facing chevron, and an optional 3 m floor range ring for Power Coolers.
- */
+/** Keep preview materials separate from the shared model templates. */
 export class PlacementPreviewRenderer {
   public readonly root = new THREE.Group();
-  private boxMesh: THREE.Mesh;
+  private model?: THREE.Group;
+  private readonly models = new Map<ItemKind, THREE.Group>();
+  private readonly painted = new WeakSet<THREE.Mesh>();
   private wireMesh: THREE.LineSegments;
   private arrowMesh: THREE.Mesh;
   private ringMesh: THREE.Mesh;
@@ -52,7 +35,7 @@ export class PlacementPreviewRenderer {
     });
 
     const boxGeo = new THREE.BoxGeometry(0.46, 0.28, 0.36);
-    this.boxMesh = new THREE.Mesh(boxGeo, this.fillMat);
+
     this.wireMesh = new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo), this.wireMat);
 
     // Small facing chevron on top/front so [R] rotation reads clearly
@@ -66,7 +49,7 @@ export class PlacementPreviewRenderer {
     this.ringMesh = new THREE.Mesh(ringGeo, this.ringMat);
     this.ringMesh.position.y = 0.08;
 
-    this.root.add(this.boxMesh, this.wireMesh, this.arrowMesh, this.ringMesh);
+    this.root.add(this.wireMesh, this.arrowMesh, this.ringMesh);
     scene.add(this.root);
   }
 
@@ -78,17 +61,31 @@ export class PlacementPreviewRenderer {
     this.root.visible = true;
     if (preview.kind !== this.lastKind) {
       this.lastKind = preview.kind;
-      const [w, h, d] = ghostSizeForKind(preview.kind);
-      const nextGeo = new THREE.BoxGeometry(w, h, d);
-      this.boxMesh.geometry.dispose();
+      if (this.model) this.root.remove(this.model);
+      this.model = this.models.get(preview.kind) ?? createItemRig({ kind: preview.kind }).root;
+      this.models.set(preview.kind, this.model);
+      this.root.add(this.model);
+      const [w, h, d] = placementSize(preview.kind);
+      const nextGeo = new THREE.BoxGeometry(w, .025, d);
+
       this.wireMesh.geometry.dispose();
-      this.boxMesh.geometry = nextGeo;
+
       this.wireMesh.geometry = new THREE.EdgesGeometry(nextGeo);
-      this.boxMesh.position.y = h / 2;
-      this.wireMesh.position.y = h / 2;
+      nextGeo.dispose();
+      this.wireMesh.position.y = .045;
       this.arrowMesh.position.set(0, h + 0.12, d / 2 + 0.08);
     }
 
+    // Baku rigs replace their fallback meshes once the GLB arrives.
+    this.model?.traverse(part => {
+      if (!(part instanceof THREE.Mesh)) return;
+      if (!this.painted.has(part)) {
+        this.painted.add(part);
+        part.castShadow = false;
+        part.material = new THREE.MeshBasicMaterial({ transparent: true, opacity: .64, depthWrite: false });
+      }
+      part.material.color.setHex(preview.valid ? 0x5affbc : 0xff5349);
+    });
     this.root.position.set(preview.x, preview.y, preview.z);
     this.root.rotation.y = preview.yaw;
 
