@@ -1,5 +1,6 @@
 import { createIdGen, createSimRng, createTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import type { PlayerSession } from './playerSession';
+import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
@@ -10,7 +11,7 @@ import { fleetBay, newContract } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
-import { taxiAction, stepTaxi, type TaxiAction, type TaxiShift } from './taxi';
+import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
@@ -351,6 +352,45 @@ export class GameSimulation {
     return id;
   }
 
+  private readonly modules: SimFeatureModule[] = [];
+  private moduleContext?: SimContext;
+
+  private getModuleContext(): SimContext {
+    if (!this.moduleContext) {
+      const sim = this;
+      this.moduleContext = {
+        get city() { return sim.city; },
+        get townClock() { return sim.townClock; },
+        get rng() { return sim.rng; },
+        nextId: (prefix: string) => sim.nextId(prefix),
+        getPlayer: (playerId: string) => sim.getPlayer(playerId),
+        getPlayerAgent: (playerId: string) => sim.getPlayerAgent(playerId),
+        pushEvent: (playerId: string, text: string, tone: 'info' | 'gold' | 'alert' | 'success' = 'info') => {
+          if (playerId === sim.localPlayerId) sim.sandbox.pushEvent(text, tone);
+        },
+        get items() { return sim.items; },
+        get vehicles() { return sim.vehicles; },
+        get agents() { return sim.agents; },
+      };
+    }
+    return this.moduleContext;
+  }
+
+  public registerModule(mod: SimFeatureModule): void {
+    if (this.modules.some((m) => m.id === mod.id)) return;
+    this.modules.push(mod);
+  }
+
+  public dispatchCommand(playerId: string, cmd: SimCommand): boolean {
+    const session = this.players.get(playerId);
+    if (!session || !session.online) return false;
+    const ctx = this.getModuleContext();
+    for (const mod of this.modules) {
+      if (mod.handleCommand?.(ctx, playerId, cmd)) return true;
+    }
+    return false;
+  }
+
   public vehicles: VehicleState[] = [];
   private readonly savedFleet = new Map<string, VehicleState>();
 
@@ -425,7 +465,7 @@ export class GameSimulation {
   public taxi: TaxiShift | null = null;
 
   public taxiAction(action: TaxiAction) {
-    taxiAction(this, action);
+    this.dispatchCommand(this.localPlayerId, { type: 'taxi', payload: action });
   }
 
   private replacementOffer = -1;
@@ -504,6 +544,7 @@ export class GameSimulation {
     migrateCareerForCity(this.career, this.city);
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = createTownClock(this.career.dayLengthSec, this.career.dayTimeSec, this.career.day);
+    this.registerModule(createTaxiModule(this));
     this.resetWorld();
   }
 
@@ -559,6 +600,8 @@ export class GameSimulation {
       this.career.pinnedWaypoint = { label: 'Your Hideout', x, z };
     }
     this.spawnWorldEntities();
+    const ctx = this.getModuleContext();
+    for (const mod of this.modules) mod.reset?.(ctx);
   }
 
   public provokeBotChase(): void {
@@ -2955,8 +2998,9 @@ export class GameSimulation {
       saveCareerToStorage(this.career);
     }
 
-    // 10. Safe Zones, Secrets, Freight/Taxi Drops
-    stepTaxi(this, dt);
+    // 10. Safe Zones, Secrets, Freight/Taxi Drops & Feature Modules
+    const modCtx = this.getModuleContext();
+    for (const mod of this.modules) mod.tick?.(modCtx, dt);
     this.checkZonesAndDeliveries(local, dt);
 
     // 11. Broadcast state via Host-Authority RoomSync

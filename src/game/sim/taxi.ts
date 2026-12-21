@@ -2,6 +2,7 @@ import { payRate } from '../data/essentials';
 import type { FreightNodeDef, VehicleState } from '../data/types';
 import { lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
 import { townHours } from './simClock';
+import type { SimFeatureModule } from './featureModule';
 import type { GameSimulation } from './simulation';
 
 export const MEDALLION_PRICE = 900;
@@ -134,4 +135,21 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   const legit = ride.rider !== 'Wanted' && lowerExposure(c, 1) > 0;
   endShift(sim);
   sim.sandbox.pushEvent(`Fare complete +$${pay} clean · ${Math.round(quality * 100)}% ride · $${tip} tip${legit ? ' · Exposure -1' : ''}`, 'success');
+}
+
+export function createTaxiModule(sim: GameSimulation): SimFeatureModule {
+  return {
+    id: 'taxi',
+    tick(_ctx, dt) {
+      stepTaxi(sim, dt);
+    },
+    handleCommand(_ctx, _playerId, cmd) {
+      if (cmd.type !== 'taxi') return false;
+      taxiAction(sim, cmd.payload as TaxiAction);
+      return true;
+    },
+    reset() {
+      sim.taxi = null;
+    },
+  };
 }

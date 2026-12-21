@@ -1,3 +1,4 @@
+import type { SimContext } from '../sim/featureModule';
 import { createIdGen, createSimRng, createTownClock, formatTownClock, tickTownClock, townHours } from '../sim/simClock';
 import { tickPrinters } from '../modes/printers';
 import { fitsHideout, blockPrinters } from '../sim/placement';
@@ -305,6 +306,40 @@ const scenarios: Scenario[] = [
       next.dispose();
       h.dispose();
     }),
+  },
+  {
+    name: 'seam (#5): SimFeatureModule lifecycle, offline command rejection, live resetWorld getters, and taxi module',
+    run: h => {
+      const s = h.sim;
+      let ticks = 0;
+      let resets = 0;
+      let lastPingPlayer = '';
+      let capturedCtx: SimContext | undefined;
+      s.registerModule({
+        id: 'test_ping',
+        tick(ctx) { ticks++; capturedCtx = ctx; },
+        handleCommand(_ctx, playerId, cmd) {
+          if (cmd.type !== 'ping') return false;
+          lastPingPlayer = playerId;
+          return true;
+        },
+        reset(ctx) { resets++; capturedCtx = ctx; },
+      });
+      h.wait(0.1);
+      expect(ticks > 0 && capturedCtx !== undefined, 'module tick fired');
+      expect(s.dispatchCommand('local', { type: 'ping' }) && lastPingPlayer === 'local', 'local command routed');
+      expect(!s.dispatchCommand('ghost', { type: 'ping' }), 'unknown player rejected');
+      const p2 = createInitialCareerState(2);
+      s.registerPlayer({ playerId: 'p2', agentId: 'agent_p2', bayIndex: 2, career: p2, online: false });
+      expect(!s.dispatchCommand('p2', { type: 'ping' }), 'offline player rejected');
+      s.resetWorld();
+      expect(resets === 1, `expected 1 reset, got ${resets}`);
+      const liveCtx = capturedCtx as unknown as SimContext;
+      expect(liveCtx.items === s.items && liveCtx.vehicles === s.vehicles && liveCtx.agents === s.agents, 'live getters after resetWorld');
+      // Real consumer: taxi module handles 'taxi' command
+      s.career.cleanCash = 5000;
+      expect(s.dispatchCommand('local', { type: 'taxi', payload: 'buy' }) && s.career.taxiMedallion, 'taxi module handled buy');
+    },
   },
   {
     name: 'seam (#4): TownClock drives shared world hours while Outskirts pauses personal dayTimeSec',
