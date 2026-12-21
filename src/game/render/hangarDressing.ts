@@ -16,7 +16,7 @@ export function isDressedHangarProp(id: string): boolean {
 }
 
 const officeModels = new Map<string, Promise<THREE.Group>>();
-function loadOfficeModel(url: string): Promise<THREE.Group> {
+function loadOfficeModel(url: string, glows: boolean): Promise<THREE.Group> {
   let pending = officeModels.get(url);
   if (!pending) {
     pending = new GLTFLoader().loadAsync(url).then(({ scene }) => {
@@ -25,12 +25,13 @@ function loadOfficeModel(url: string): Promise<THREE.Group> {
         part.castShadow = part.receiveShadow = true;
         const m = part.material as THREE.MeshStandardMaterial;
         m.flatShading = true;
+        if (!glows) return;
         if (m.name === 'mint' || m.name === 'amber' || m.name === 'bulb') {
           m.emissive.copy(m.color);
-          m.emissiveIntensity = m.name === 'bulb' ? 2.2 : 1.3;
+          m.emissiveIntensity = m.name === 'bulb' ? 2.0 : 1.1;
         } else if (m.name === 'screen') {
           m.emissive.setHex(0x0b4f4a);
-          m.emissiveIntensity = 0.7;
+          m.emissiveIntensity = 0.65;
         }
       });
       return scene;
@@ -154,7 +155,7 @@ export function dressHangars(city: CityConfig): THREE.Group {
     const oxMid = b.x - b.width / 2 + 3.3;
     const ozMid = oz0 + 3.0;
     add(new THREE.BoxGeometry(1.2, 0.08, 0.32), lampGlass, oxMid, b.baseY + 2.75, ozMid, false);
-    const officeLight = new THREE.PointLight(0xffe6b8, 12, 10, 1.5);
+    const officeLight = new THREE.PointLight(0xffe6b8, 4.5, 10, 1.5);
     officeLight.position.set(oxMid, b.baseY + 2.55, ozMid);
     root.add(officeLight);
     // Worn rubber floor mat in front of the dispatch desk
@@ -176,22 +177,17 @@ export function dressHangars(city: CityConfig): THREE.Group {
   (sock.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
 
   // Baku hangar office furniture (desk + filing cabinet & corkboard route map)
+  // No stand-in mesh here because sceneBuilder batches static meshes before GLBs finish loading.
   for (const p of city.props.filter((q) => /^private_hangar_\d+_office_(desk|cabinet)$/.test(q.id))) {
     const isDesk = p.id.endsWith('_office_desk');
     const holder = new THREE.Group();
     holder.position.set(p.x, p.baseY, p.z);
     // Desk faces north (-Z) toward the player entering the office; cabinet backs against west wall facing east (+X)
     holder.rotation.y = isDesk ? Math.PI : Math.PI / 2;
-    const standIn = new THREE.Mesh(
-      new THREE.BoxGeometry(isDesk ? p.width : p.depth, p.height, isDesk ? p.depth : p.width),
-      mat(p.color, 0.8),
-    );
-    standIn.position.y = p.height * 0.5;
-    holder.add(standIn);
     root.add(holder);
-    void loadOfficeModel(isDesk ? deskUrl : cabinetUrl)
+    void loadOfficeModel(isDesk ? deskUrl : cabinetUrl, isDesk)
       .then((tpl) => {
-        holder.clear().add(tpl.clone());
+        holder.add(tpl.clone());
       })
       .catch((err) => console.warn(`Could not load hangar office model for ${p.id}`, err));
   }
