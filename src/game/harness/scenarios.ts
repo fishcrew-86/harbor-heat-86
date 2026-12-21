@@ -44,10 +44,10 @@ import type { BuildingDef, PlayerInput, PrinterKind } from '../data/types';
 import { refundLegacyRacks } from '../modes/printers';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
-import { getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { getHideoutListing, getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { coolerPowered } from '../modes/coolerPower';
 import { FREIGHT_JOBS } from '../data/economyConfig';
-import { giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
+import { tryPickupNearestItem, giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
 import { resolveVehicleToVehicleCollisions, stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -61,7 +61,7 @@ import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
 import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
-import { BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
+import { cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
 /**
  * Playable scenario tests: each one plays a real gameplay loop through the agent harness
@@ -303,6 +303,75 @@ const scenarios: Scenario[] = [
       expect(job.offerIndex === 1 && !job.pickedUp && next.sim.items.filter(i => i.freightJobId === job.id).length === 1, 'reload cargo at depot');
       next.dispose();
       h.dispose();
+    }),
+  },
+  {
+    name: 'Moving Day (#221): physical packing, truck transport and safe recovery on login',
+    run: () => withSaves(() => {
+      const start = () => new AgentHarness({ roomId: 'moving-day' });
+      const first = start();
+      for (const b of first.sim.city.buildings.filter(b => getHideoutListing(b))) {
+        const nodes = first.sim.city.sites.find(site => site.id === b.id)?.nodes;
+        expect(nodes?.packing_box && nodes.packing_crate, `missing packing area at ${b.id}`);
+      }
+      const printer = placePrinter(first, 'printer_small', 'floor_3');
+      printer.printer!.stored = 257;
+      printer.printer!.printedToday = PRINTER_CATALOG.printer_small.dailyMax;
+      const state = first.sim.career;
+      const origin = state.activeHideoutId;
+      state.safeDirtyCash = 725;
+      state.hiddenItems.push({ kind: 'cyber_stash', value: 801 });
+      state.cleanCash = 500000;
+      const home = first.sim.city.buildings.find(b => b.id === 'motel_annex_unit_1')!;
+      const pad = getHideoutKeypadWorldPos(home);
+      const funds = cleanFunds(state);
+      first.cheatTeleport(pad.x, pad.z, home.baseY);
+      first.press('interact');
+      first.press('interact');
+      expect(state.activeHideoutId === home.id && cleanFunds(state) === funds - getHideoutListing(home)!.costClean, 'full move price');
+      expect(!state.placedHideoutItems.length && !state.safeDirtyCash && !state.hiddenItems.length && state.moving?.length === 2, 'everything packed');
+      expect(first.sim.items.filter(i => i.movingOrigin === origin).length === 2, 'old home staging');
+      // Exercise the Key Rack save format without requiring #419 on this branch.
+      const box = first.sim.items.find(i => i.kind === 'moving_box')!;
+      Object.assign(state, { storedRoadCars: { spawn_freight_truck: [box] } });
+      saveCareerToStorage(state);
+      const parked = start();
+      expect(!parked.sim.items.some(i => i.kind === 'moving_box') &&
+        parked.sim.items.filter(i => i.kind === 'moving_crate').length === 1, 'stored cargo must not respawn outside');
+      parked.dispose();
+      Object.assign(state, { storedRoadCars: {} });
+      saveCareerToStorage(state);
+      const h = start(), sim = h.sim, c = sim.career;
+      enterHideout(h);
+      c.hideoutRaidAtSec = c.dayTimeSec;
+      h.wait(.1);
+      const agent = sim.getLocalAgent();
+      const truck = sim.vehicles.find(v => v.archetype === 'truck')!;
+      const trunk = () => loadOrUnloadVehicleTrunk(agent, truck, sim.items);
+      truck.trunkOpen = true;
+      for (const kind of ['moving_box', 'moving_crate']) {
+        const item = sim.items.find(i => i.kind === kind && !i.consumed)!;
+        expect(item?.movingOrigin === origin, 'cargo survives reload and raid');
+        h.cheatTeleport(item.pos.x, item.pos.z, item.pos.y - .14);
+        expect(!tryPickupNearestItem({ ...agent, id: 'other' }, [item]), 'owner only');
+        h.press('interact');
+        expect(item.holderId === agent.id, `pickup ${kind} ${h.observe().events}`);
+        expect(trunk().ok && item.inVehicleTrunkId === truck.id, 'load truck');
+      }
+      for (let i = 0; i < 2; i++) {
+        const outsider = { ...agent, id: 'other', slots: [...agent.slots] };
+        expect(!loadOrUnloadVehicleTrunk(outsider, truck, sim.items).ok, 'owner-only trunk cargo');
+        expect(trunk().ok, 'unload');
+        enterHideout(h);
+        expect(!sim.hideoutTogglePlacementMode(), 'cannot place the whole package as furniture');
+        h.press('interact');
+        expect(c.moving?.length === 1 - i, 'unpack one load at a time');
+      }
+      const saved = start().sim.career;
+      expect(!saved.moving?.length && saved.safeDirtyCash === 725 && saved.hiddenItems[0]?.hideoutId === home.id &&
+        saved.hiddenItems[0].value === 801, 'hidden cargo restored');
+      expect(saved.placeableInventory.filter(i => i.kind === 'laptop').length === 1 &&
+        saved.placeableInventory.some(i => i.printer?.stored === 257), `desk and printer restored exactly once ${JSON.stringify(saved.placeableInventory)}`);
     }),
   },
   {
@@ -5054,8 +5123,8 @@ const scenarios: Scenario[] = [
       expect(!blocked.ok && blocked.msg.includes('Retrieve 1 hidden item') && JSON.stringify(career) === before,
         'an over-capacity move must leave ownership, cash and storage unchanged');
       career.hiddenItems.pop();
-      expect(purchaseHideout(career, starter).ok && career.hiddenItems.every((item) => item.hideoutId === starter.id),
-        'a move at exact capacity should transfer both items');
+      expect(purchaseHideout(career, starter).ok && career.moving?.some(p => p.hidden.length === 2),
+        'a move at exact capacity should pack both items');
       // Regression (#218 review): moving to a lower-tier hideout never lowers paid realEstateTier
       expect(career.realEstateTier === 3, `expected realEstateTier to stay 3 after moving back, got ${career.realEstateTier}`);
 
@@ -5727,7 +5796,7 @@ const scenarios: Scenario[] = [
       h.press('interact');
       h.press('interact');
       expect(c.activeHideoutId === next.id, `should have moved: ${h.observe().events}`);
-      expect(!c.placedHideoutItems.some((p) => p.printer) && c.placeableInventory[0]?.printer?.stored === 250, 'a printer should come along packed, with its cash');
+      expect(!c.placedHideoutItems.some((p) => p.printer) && c.moving?.some(p => p.furniture.some(i => i.printer?.stored === 250)) === true, 'a printer should come along packed, with its cash');
       expect(h.sim.items.every((i) => !i.printer || i.consumed), 'no second copy may stay behind');
     },
   },

@@ -59,7 +59,8 @@ export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: P
 
 /** A new in-game day: every printer you own may print its Daily Max again, wherever it is */
 export function resetPrinterDay(state: CareerEconomyState): void {
-  for (const { printer } of [...state.placedHideoutItems, ...state.placeableInventory, ...state.hiddenItems, ...state.loosePrinters]) {
+  const packed = (state.moving ?? []).flatMap(p => [...p.furniture, ...p.hidden]);
+  for (const { printer } of [...state.placedHideoutItems, ...state.placeableInventory, ...state.hiddenItems, ...state.loosePrinters, ...packed]) {
     if (printer) printer.printedToday = 0;
   }
 }

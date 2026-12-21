@@ -63,7 +63,7 @@ import {
   payImpoundFee,
   hiddenSlotCap,
   equippedTools,
-  hiddenCount,
+  reservedHiddenSlots, hiddenCount,
   stashInTheOpen,
   RAID_EXPOSURE_RELIEF,
   raiseExposure,
@@ -690,7 +690,7 @@ export class GameSimulation {
       const entry = gear[Number(key)];
       if (!entry) return;
       if (action === 'protect') {
-        if (!entry.hidden && hiddenCount(c) >= capacity) return warn('Hidden Storage is full.');
+        if (!entry.hidden && hiddenCount(c) + reservedHiddenSlots(c) >= capacity) return warn('Hidden Storage is full.');
         entry.hidden = !entry.hidden;
       } else {
         if ('tool' in entry) {
@@ -1570,7 +1570,7 @@ export class GameSimulation {
       c.placeableInventory.splice(c.placeableInventory.indexOf(inv), 1);
     } else if (action === 'hide' || action === 'recover') {
       if (!this.nearHideoutHiddenStorage(local, home)) return info('Stand beside Hidden Storage.');
-      const amount = action === 'hide' ? Math.min(c.dirtyCash, Math.max(0, hiddenCashCap(c) - c.safeDirtyCash)) : -c.safeDirtyCash;
+      const amount = action === 'hide' ? Math.min(c.dirtyCash, Math.max(0, hiddenCashCap(c) - c.safeDirtyCash - (c.moving ?? []).reduce((n, p) => n + p.cash, 0))) : -c.safeDirtyCash;
       c.safeDirtyCash += amount;
       c.dirtyCash -= amount;
       info(`Hidden Safe · $${c.safeDirtyCash.toLocaleString()} protected`);
@@ -1736,6 +1736,10 @@ export class GameSimulation {
     }
     const activeId = local.slots[local.activeSlot];
     const held = activeId ? this.items.find((i) => i.id === activeId && !i.consumed) : null;
+    if (held?.movingOwner) {
+      this.sandbox.pushEvent('Press [E] to unpack before placing items.', 'info');
+      return false;
+    }
     if (held && !isGun(held.kind) && held.kind !== 'cash_dirty') {
       return this.beginPlacement('hand', held.id, held.kind, hideout);
     }
@@ -2314,6 +2318,7 @@ export class GameSimulation {
 
     // Ensure starter hideout is owned and restore any physically placed hideout items (#217)
     this.ensureStarterHideoutOwned();
+    this.stageMovingCargo(localAgent);
     const home = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
     if (home && !this.career.laptopGranted) {
       this.career.placedHideoutItems.push({ id: 'desk', hideoutId: home.id, kind: 'laptop', value: 0, ...laptopSlot(home) });
@@ -3098,7 +3103,61 @@ export class GameSimulation {
     if (this.shotEvents.length > 16) this.shotEvents.shift();
   }
 
+  // Vehicles and loose props reset on login. Undelivered cargo returns to its original packing area.
+  private stageMovingCargo(owner: AgentState) {
+    // Key Rack (#419) saves legal cargo outside the live item list.
+    const career: typeof this.career & { storedRoadCars?: Record<string, ItemEntity[]> } = this.career;
+    const stored = Object.values(career.storedRoadCars ?? {}).flat();
+    for (const parcel of career.moving ?? []) {
+      const present = (i: ItemEntity) => !i.consumed && i.movingOrigin === parcel.origin && i.kind === parcel.kind;
+      if (this.items.some(present) || stored.some(present)) continue;
+      const nodeId = parcel.kind === 'moving_box' ? 'packing_box' : 'packing_crate';
+      const spot = findPlacement(this.city.sites, { siteId: parcel.origin, nodeId })?.node;
+      if (!spot) continue;
+      const item = createItem(parcel.kind, { x: spot.x, y: spot.baseY + .14, z: spot.z });
+      // Like storefront deliveries, island cargo must fit aboard the speedboat.
+      if (isDockHome(this.career) || isDockHome({ activeHideoutId: parcel.origin })) item.category = 'compact';
+      item.movingOwner = owner.id;
+      item.movingOrigin = parcel.origin;
+      item.yaw = spot.yaw;
+      this.items.push(item);
+      this.career.pinnedWaypoint = { label: 'MOVING DAY', x: spot.x, z: spot.z };
+    }
+  }
+
+  // The old garage door and keypad can also be in reach at the packing area.
+  private movingInReach(local: AgentState) {
+    if (local.vehicleId || !this.career.moving?.length) return null;
+    return this.items.filter(i => i.movingOwner === local.id && !i.consumed && !i.holderId &&
+      !i.inVehicleTrunkId && Math.abs(i.pos.y - local.pos.y) < 1.6 && distXZ(i.pos, local.pos) < 1.6)
+      .sort((a, b) => distXZ(a.pos, local.pos) - distXZ(b.pos, local.pos))[0];
+  }
+
   private handleLocalInteract(local: AgentState): void {
+    const cargo = getActiveItem(local, this.items);
+    const c = this.career;
+    if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === c.activeHideoutId) {
+      const parcel = c.moving?.find(p => p.kind === cargo.kind && p.origin === cargo.movingOrigin);
+      if (!parcel) return;
+      c.placeableInventory.push(...parcel.furniture);
+      for (const item of parcel.hidden) c.hiddenItems.push({ ...item, hideoutId: local.insideBuildingId });
+      c.storedGear.push(...parcel.gear);
+      c.safeDirtyCash += parcel.cash;
+      c.moving = c.moving!.filter(p => p !== parcel);
+      local.slots[local.activeSlot] = null;
+      cargo.holderId = null;
+      cargo.consumed = true;
+      if (!c.moving.length && c.pinnedWaypoint?.label === 'MOVING DAY') c.pinnedWaypoint = null;
+      saveCareerToStorage(c);
+      this.sandbox.pushEvent(`Unpacked ${cargo.label} · ${parcel.furniture.length} furnishings · ${c.moving.length} loads left`, 'gold');
+      return;
+    }
+    const parcel = this.movingInReach(local);
+    if (parcel) {
+      const picked = tryPickupNearestItem(local, [parcel], 1.6);
+      this.sandbox.pushEvent(picked ? `${picked.label} · Load a truck or unpack inside your new Hideout` : 'Free a hand slot first.', 'info');
+      return;
+    }
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) {
       pressDoor(door);
@@ -3289,30 +3348,19 @@ export class GameSimulation {
         return;
       }
       this.confirmHideoutPurchaseId = null;
+      const previous = this.career.activeHideoutId;
+      const packed = new Set(this.career.placedHideoutItems.map(p => p.id));
       const res = purchaseHideout(this.career, hideoutBldg, otherOwner);
       if (res.ok) {
         this.syncActiveHideoutPlacement(hideoutBldg.id);
-        // Printers come along packed, with their cash, ready to place (#287)
-        for (const entity of this.items) {
-          if (!entity.printer || !entity.placedHideoutItemId) continue;
-          entity.consumed = true;
-          this.stowPrinter(entity);
-        }
-        this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => !isPrinter(p.kind));
-        // Relocate any previously placed items from the old hideout into the new hideout's floor
-        this.career.placedHideoutItems.forEach((placed, idx) => {
-          placed.hideoutId = hideoutBldg.id;
-          placed.x = hideoutBldg.x - 1.5 + (idx % 4) * 1.0;
-          placed.y = hideoutBldg.baseY + (placed.kind === 'fleet_screen' || placed.kind === 'tool_locker' || placed.kind === 'key_rack' ? 0.02 : 0.25);
-          placed.z = hideoutBldg.z + Math.floor(idx / 4) * 1.0;
-          if (placed.kind === 'laptop') Object.assign(placed, laptopSlot(hideoutBldg));
-          if (isEssential(placed.kind)) this.relocateEssential(placed, hideoutBldg);
-          const entity = this.items.find((i) => i.placedHideoutItemId === placed.id);
-          if (entity) {
-            entity.pos = { x: placed.x, y: placed.y, z: placed.z };
-            entity.yaw = placed.yaw;
+        if (previous !== hideoutBldg.id) {
+          this.hideoutCancelPlacement();
+          for (const entity of this.items) {
+            if (entity.placedHideoutItemId && packed.has(entity.placedHideoutItemId)) entity.consumed = true;
           }
-        });
+          this.stageMovingCargo(local);
+          if (this.career.moving?.length) res.msg = 'Moving Day · Collect your cargo outside the old Hideout. Load a truck, then [E] inside your new home to unpack.';
+        }
         saveCareerToStorage(this.career);
       }
       this.sandbox.pushEvent(res.msg, res.ok ? 'gold' : 'alert');
@@ -3329,7 +3377,7 @@ export class GameSimulation {
       // Hidden Storage first (#45, #217): an illicit crate or duffel in your hands goes into the Safe / Hidden Room
       const hide = this.hideableInHands(local);
       const hideCap = Math.max(hiddenSlotCap(this.career), listing?.hiddenSlots ?? 0);
-      if (hide && hiddenCount(this.career) < hideCap) {
+      if (hide && hiddenCount(this.career) + reservedHiddenSlots(this.career) < hideCap) {
         const cap = hideCap;
         const label = ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label;
         local.slots[local.slots.indexOf(hide.id)] = null;
@@ -3867,6 +3915,10 @@ export class GameSimulation {
   }
 
   private computeContextPrompt(local: AgentState): string | null {
+    const cargo = getActiveItem(local, this.items);
+    if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === this.career.activeHideoutId) {
+      return `[E] Unpack ${cargo.label} into Placeable Inventory and Hidden Storage`;
+    }
     if (this.placementPreview?.active) {
       const p = this.placementPreview;
       const snapTxt = p.snapEnabled ? (p.snappedSlotLabel ? `SNAP: ${p.snappedSlotLabel}` : 'SNAP ON') : 'FREE';
@@ -3875,6 +3927,8 @@ export class GameSimulation {
 
     const delivery = this.orderAction(local)?.prompt;
     if (delivery) return delivery;
+    const parcel = this.movingInReach(local);
+    if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
     if (this.laptopStatus().near) return '[U] Laptop · Darkweb Storefront';
 
     if (this.activeHeist) {
@@ -3921,7 +3975,7 @@ export class GameSimulation {
       const cap = Math.max(hiddenSlotCap(this.career), listing?.hiddenSlots ?? 0);
       if (hide) {
         const label = ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label;
-        if (hiddenCount(this.career) < cap) {
+        if (hiddenCount(this.career) + reservedHiddenSlots(this.career) < cap) {
           return `[E] Hide the ${label} in ${storageLabel} (${hiddenCount(this.career)}/${cap}) · [Q] Place on floor · [U] Terminal`;
         }
         if (!this.isHoldingKind(local, 'cash_dirty') && this.career.dirtyCash <= 0) {

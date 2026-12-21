@@ -1,3 +1,4 @@
+import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
@@ -1053,6 +1054,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
 export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): ItemRig {
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
+  if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();

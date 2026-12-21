@@ -31,6 +31,8 @@ export type ItemKind =
   | 'key_rack'
   | 'tool_locker'
   | 'laptop'
+  | 'moving_box'
+  | 'moving_crate'
   | 'power_cooler'
   | 'smuggle_crate';
 
@@ -391,6 +393,8 @@ export interface SavedGun {
 }
 
 export interface ItemEntity {
+  movingOwner?: string;
+  movingOrigin?: string;
   id: string;
   kind: ItemKind;
   category: ItemCategory;
@@ -613,7 +617,17 @@ export interface FleetContract {
   expenses: number;
 }
 
+export interface MovingPackage {
+  origin: string;
+  kind: 'moving_box' | 'moving_crate';
+  furniture: PlaceableInventoryItem[];
+  hidden: CareerEconomyState['hiddenItems'];
+  gear: StoredGear[];
+  cash: number;
+}
+
 export interface CareerEconomyState {
+  moving?: MovingPackage[];
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
