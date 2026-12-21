@@ -25,14 +25,26 @@ const ALERTS: Partial<Record<PrinterStatus, string>> = {
  * one that doesn't fit under the hideout's Power Limit stays off until there is room.
  */
 export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: PushEvent): void {
+  // Allocate in placement order, then apply powered coolers even to earlier machines.
   let used = 0;
+  const powered = new Set<string>();
+  const coolers = [];
+  for (const p of state.placedHideoutItems) {
+    const draw = p.kind === 'power_cooler' ? 1 : isPrinter(p.kind) ? PRINTER_CATALOG[p.kind].power : 0;
+    if (!draw || used + draw > state.powerCapacity) continue;
+    used += draw;
+    powered.add(p.id);
+    if (p.kind === 'power_cooler') coolers.push(p);
+  }
   for (const placed of state.placedHideoutItems) {
     if (!isPrinter(placed.kind)) continue;
-    const { label, power, dailyMax } = PRINTER_CATALOG[placed.kind];
+    const { label, dailyMax: base } = PRINTER_CATALOG[placed.kind];
     const printer = (placed.printer ??= newPrinterState());
     let status: PrinterStatus = 'no_power';
-    if (used + power <= state.powerCapacity) {
-      used += power;
+    printer.cooled = coolers.some(p => p.hideoutId === placed.hideoutId &&
+      Math.hypot(p.x - placed.x, p.z - placed.z, p.y - placed.y) <= 3);
+    const dailyMax = printer.cooled ? base * 1.25 : base;
+    if (powered.has(placed.id)) {
       const made = Math.max(0, Math.min(dailyMax - Math.max(printer.stored, printer.printedToday), (dailyMax / FILL_SEC) * dt));
       printer.stored += made;
       printer.printedToday += made;

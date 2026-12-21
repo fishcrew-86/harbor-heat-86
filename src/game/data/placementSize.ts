@@ -1,0 +1,19 @@
+import { ESSENTIALS, isEssential } from './essentials';
+import { isPrinter, PRINTER_SIZE } from './itemConfig';
+import type { ItemKind } from './types';
+
+export function placementSize(kind: ItemKind): [number, number, number] {
+  if (isEssential(kind)) return ESSENTIALS[kind].size;
+  if (isPrinter(kind)) return PRINTER_SIZE[kind];
+  switch (kind) {
+    case 'fleet_screen': return [1.36, 1.98, 0.97];
+    case 'key_rack': return [0.92, 1.73, 0.52];
+    case 'laptop': return [1.9, 1.54, 1.6];
+    case 'tool_locker': return [0.9, 1.65, 0.55];
+    case 'power_cooler': return [0.58, 0.74, 0.46];
+    case 'vault_duffel': return [0.64, 0.34, 0.34];
+    case 'freight_pallet': return [1.1, 0.56, 0.9];
+    case 'cyber_stash': return [0.46, 0.28, 0.36];
+    default: return [0.44, 0.34, 0.36];
+  }
+}

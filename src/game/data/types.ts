@@ -27,6 +27,8 @@ export type ItemKind =
   | 'vault_duffel'
   | 'freight_pallet'
   | 'garbage_bag'
+  | 'fleet_screen'
+  | 'key_rack'
   | 'tool_locker'
   | 'laptop'
   | 'moving_box'
@@ -376,6 +378,7 @@ export interface PrinterState {
   stored: number;
   printedToday: number;
   status: PrinterStatus;
+  cooled?: boolean;
 }
 
 export type StoredGear = ({ tool: UtilityToolId } | { gun: SavedGun }) & {
@@ -592,7 +595,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'tool_locker'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -666,6 +669,8 @@ export interface CareerEconomyState {
   fish: { mullet: number; bass: number; butterfly: number };
   storedGear: StoredGear[];
   utilityBelt: Record<UtilityToolId, boolean>;
+  storedRoadCars: Record<string, ItemEntity[]>;
+  roadKey: string | null;
   vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
   ownedFrontIds: string[];
   powerCapacity: number;

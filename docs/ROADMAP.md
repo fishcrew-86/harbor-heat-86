@@ -1,72 +1,114 @@
 # Development Roadmap (`harbor-heat-86`)
 
-> **Guiding Principle:** *"Play Your Way"* — every milestone must compile cleanly, pass `npm run verify:spatial` (0 errors), and be immediately playable with 1–3 friends.
+> **Guiding Principle:** *"Play Your Way"* — get every critical system to a **95% simple playable loop** first before expanding loops within each system. Every PR must compile cleanly, pass `npm run verify:spatial` (0 errors), and keep the game playable for 1–3 friends.
 
 ---
 
-## Now: Fix & Polish What's Already In the Game
+## MVP-First 2-Queue Backlog (Zero-Wait Parallel Work)
 
-New features wait until the existing loops feel good. Live list with issue links: [README → In progress](../README.md#in-progress--pick-one-up). In short:
-- Visual pass follow-ups (`visual-pass` label): HUD #29, camera #30, feel #31, vehicles #32, set dressing #33.
-- Existing loops: freight #27, heists #20, money washing & fronts #21, AI fleet #22, stashes #23, cyber bench #24, multiplayer #25, taxi #26.
+To let multiple developers/agents work simultaneously without waiting on each other (even across usage limits or time zones), the MVP backlog is split into **two queues**:
 
----
+- **Queue 1 (`core-hub`):** Heavy edits to shared hub files (`simulation.ts`, `hud.ts`, `types.ts`). **Soft rule: keep at most 1 `core-hub` PR in flight at a time.**
+- **Queue 2 (`independent`):** Standalone modules, map/Site data, interiors, physics, render meshes, `server/`, and scenarios. **Grab any item anytime — zero waiting, merge in any order.**
 
-## Milestone 1 — Cyberpunk Pivot, Schedule I Core & Smuggler Aviation
-**Goal:** Strip all Sub Rosa & MMO legacy code, re-theme into **Harbor Heat**, and land the core Schedule I + Cartel Pilots Wanted sandbox loop.
-
-- [x] **Clean Cut (Sub Rosa & MMO Removal)**
-  - [x] Delete `dealMode.ts` and `eliminatorMode.ts`; collapse `modeManager.ts` / `modeConfig.ts` into a single Sandbox session (`modes/sandbox.ts` + `data/economyConfig.ts`).
-  - [x] Remove Goldmen/Monsota/OXS lore, Intel Disks, Corporate Vaults, Faction Trust, Decoy Briefcases, and GPS-tracked corporate cash from `types.ts`, `itemConfig.ts`, `botAI.ts`, `simulation.ts`, and `hud.ts`.
-- [ ] **Cyberpunk Port Town Re-Theme & 8 Garage Bays**
-  - [ ] Re-theme city districts (`Neon Pier`, `Chrome Alley / Laundromat Row`, `Harbor Credit Bank`, `Auto District`, `Outskirts Garage Bays`). *(Placeholder names applied in the M1 cleanup; final names + neon visual pass still to do.)*
-  - [ ] Expand Outskirts from 4 to **8 personal Garage/Hideout Bays** (supporting <8 community members with separate hideouts/wallets).
-  - [ ] Add **Harbor Smuggler Airstrip** + **2–3 Offshore Islands/Barges** & rooftop drop zones.
-  - [ ] Update `spatialValidator.ts` with runway clearance & landing pad checks (`0 errors`).
-- [x] **Corner GPS Minimap (ADR-011)**
-  - [x] Corner minimap with waypoint pinning and pathfinding route; remove the `[M]` Scouting Map and 3D waypoint beam in the same PR.
-- [ ] **Schedule I Core Loop**
-  - [ ] Burner-Deck `[P]` incoming NPC text orders with timers & custom drop locations.
-  - [ ] Alley dead-drop stash boxes (leave cash/supplies, pick up stock, restock runners).
-  - [ ] Nighttime **Curfew** window with boosted delivery payouts + aggressive Cyber-Precinct street patrols.
-  - [ ] Physical Front Business daily Dirty Cash laundering drop-offs (Neon Laundromat, Noodle Diner, Ripper/Auto Shop).
-  - [ ] Hireable **NPC Bench Techs** (auto-pack) and **Street Runners** (autonomous local deliveries).
-- [ ] **Cartel Pilots Wanted Core**
-  - [ ] Flyable arcade **Smuggler Bush Plane / Cyber-Hopper** with takeoff, pitch/roll/yaw, and landing.
-  - [ ] **Cargo Weight & Handling Physics** across vans, box trucks, and aircraft (load affects acceleration, braking, turn radius, and lift).
-- [ ] **Verification Gate:** `npm run typecheck`, `npm run verify:spatial` (0 errors), `npm run build`, and headless gameplay/flight tests pass.
+> If a `core-hub` PR is already open, pick from **Queue 2 (`independent`)**. Put new feature logic in standalone modules with minimal hooks into `simulation.ts`.
 
 ---
 
-## Milestone 2 — Core "Play Your Way" Hustle Stations & Shady Storefront
-**Goal:** Give every friend in the group a deep, self-contained hustle they can immerse themselves in without FOMO.
+### Phase 0 — Decision Gate (1 hr Crew Sign-Off)
 
-- [ ] **Player Hustle Specialties**
-  - [ ] Starting specialty selector (Fence, Cyber-Chemist, Hydro/Aqua Grower, Gunsmith, Smuggler Pilot, Freight Hauler) with distinct flavor perks & zero hard lockouts.
-- [ ] **Hideout Hustle Stations (Self-Contained & Profitable)**
-  - [ ] **Chemistry Lab & Purifying:** Cook & purify cyber-stims/compounds through purity tiers for max profit.
-  - [ ] **Indoor Hydroponic Farms & Plant Genetics:** Grow indoor strains, cross-breed/select genetics traits (yield, potency, growth speed).
-  - [ ] **Water Purity / Hydro-Farming:** Filter & purify water to premium grade for direct sale or optional farm quality boosts.
-  - [ ] **Aquaculture / Fish Farming:** Maintain hideout tanks raising multiple exotic fish species for harbor/diner buyers.
-- [ ] **Playable Shady Storefront & Appraisal/Fencing**
-  - [ ] Walkable storefront counter inside owned Front Shops where NPCs bring in "probably stolen" cyber-tech & scavenged items.
-  - [ ] Interactive appraisal & haggling loop + risk of surprise police inspections/raids.
-- [ ] **Verification Gate:** All stations playable end-to-end, economy balanced so every hustle is independently viable, CI green.
+Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so neither agent builds throwaway architecture:
+
+- [ ] **Lock ADR-013** — Colyseus single persistent Harbor City with crew-code join.
+- [ ] **Defer ADR-030 (Jolt Physics `#405`), ADR-029 (Mistreevous/Yuka AI), and ADR-023 (50–75% building rescaling `#242` / OTIS elevators `#240`)** to post-MVP expansion.
+- [ ] **Lock the 2-line co-op rule:**
+  1. Cash-out: bag-carrier keeps cash (optional split) or auto-split?
+  2. Downed state: instant hospital respawn + drop illicit bags (friends can grab them), or wait for revive?
 
 ---
 
-## Milestone 3 — Underground Hustles, Card Shop & Multi-Crew Upgrades
-**Goal:** Add the signature cyberpunk underground side-hustles and multi-crew co-op depth.
+### Queue 1 — `core-hub` *(1 in flight at a time)*
 
-- [ ] **Keycard Cloning**
-  - [ ] Clone found/stolen security keycards at your hideout bench for bank vault shortcuts, locked crates, or black-market sale.
-- [ ] **CSGO-Style Locked Crates**
-  - [ ] Crack smuggled locked crates with an animated reel/reveal for rare cyberware, vehicle parts, cards, or scrap.
-- [ ] **Shady Trading Card Shop (Counterfeit & Weighted Packs)**
-  - [ ] Buy, open, and sell cyberpunk collectible card packs & booster boxes.
-  - [ ] Spawn genuine vs. counterfeit/re-sealed/weighted boxes; provide tactile inspection tools (**precision weight scale**, **UV/seal check**).
-  - [ ] Let players choose whether to sell legit or **bluff/lie to customers** when flipping fakes (with heat/reputation consequences).
-- [ ] **Multi-Crew Co-op Roles & Aircraft Upgrades**
-  - [ ] Multi-seat van & aircraft roles: pilot/driver + mid-flight cargo dropper, lookout, and bay-door gunner.
-  - [ ] Hangar aircraft upgrades: engine thrust, cargo racks, armor plating, and radar stealth.
-- [ ] **Verification Gate:** Full co-op multiplayer smoke test (2–3 clients), CI green, updated `README.md`.
+1. **Clear existing colliding PRs in order:**
+   - [ ] `#311` (Key Rack) & `#312` (Fleet Screen)
+   - [ ] Reconcile `#220` (Placement Mode) against `origin/main`'s existing `placementPreview`
+   - [ ] `#288` (Power Cooler) → `#221` (Moving Day) → `#222` (Tier 3 Hidden Room)
+   - [ ] Trim & merge `#4` (Curfew)
+2. **Multiplayer-ready seam in `simulation.ts`:**
+   - [ ] Key player state by `playerId` behind a shared command boundary.
+   - [ ] Split town clock vs. per-player offline-paused timers (ADR-025), wrapping `#4`'s curfew window into the town clock.
+   - [ ] Replace non-deterministic `Date.now()` / `Math.random` calls in sim logic with deterministic sim clock/RNG.
+   - [ ] Freeze a versioned save schema (`localStorage` → server disk migration path).
+   - [ ] Add a lightweight feature-module hook list so new features add only 1–2 lines to `simulation.ts`.
+3. **Hideout `[U]` cutover (`#313`):**
+   - [ ] Migrate remaining `[U]` orphans (in-person Front buying, Quick-Spray Auto Bay repairs/respray, in-person Loan Shark payment, `[E]` laptop use).
+   - [ ] Delete the legacy `[U]` Hideout Terminal.
+4. **Wire combat & heat ladder (`#47`):**
+   - [ ] Plug in `onFootAI.ts`, actual player health damage from cops/gangs, 4-tier heat escalation (detain → PIT/blockade → shoot/spike strips → bridge lockdown), and hospital recovery (on top of existing bust/impound/raid code).
+5. **Wire heists & street orders (`#20`, `#365`, `#3`):**
+   - [ ] Plug `heistEngine.ts` + Search Zone alarms into Harbor Credit Bank & Lab Vault (Big Score template) and Apt Breach & Shakedown (Quick Stop template).
+   - [ ] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
+6. **Connect client to Colyseus (`#25`, `#238`):**
+   - [ ] Replace/delete `roomSync.ts` and connect the client to the persistent Colyseus server.
+   - [ ] Wire minimal passenger enter/ride/exit (no turrets or mid-flight dropper roles yet).
+
+---
+
+### Queue 2 — `independent` *(Zero waiting, merge in any order)*
+
+- [ ] **Review queue & housekeeping:** Review/merge the 5 Baku art PRs (`#426`, `#428`, `#430`, `#432`, `#434`) and close stale/superseded issues (`#338`, `#2`, completed map-cutover umbrellas).
+- [ ] **Map & Site placements:** Add **Hospital** & **Loan Shark** Site nodes (placeholders on existing buildings are fine until dedicated art lands), move `front_laundromat`'s `counter` inside the building, and add 4–6 district Alley Dead-Drop placements (beyond `drop_chrome`).
+- [ ] **Bank interior prep:** Add utilitarian ADR-020 interior mezzanine + missing Site nodes (`breach`, `getaway`, `guard_*`, `camera_*`) to `harborBank.ts` / `bankInterior.ts`. *(Do not over-polish firefight cover inside the `24×18 m` footprint — `#242` rescales it post-MVP.)*
+- [ ] **Cargo weight scalar (`#7`):** Add `weightKg` in `itemConfig.ts`, `maxCargoKg` in `vehicleConfig.ts`, and a simple mass-ratio handling scalar in `vehiclePhysics.ts` & `planePhysics.ts` (accel/brake/turn/climb).
+- [ ] **Verify smuggler plane runs (`#6` / `#263`):** Verify existing offshore bush-plane runs end-to-end and fix any hard blockers.
+- [ ] **Standalone `src/game/sim/onFootAI.ts` (+ unit tests):** Stateless on-foot cop/guard loop (`patrol → LOS → Search Zone inspect / chase / shoot`) behind a thin interface so ADR-029 can replace it post-MVP. *(Note: `botAI.ts` is currently vehicle-only.)*
+- [ ] **Standalone `src/game/sim/heistEngine.ts` (+ unit tests):** Big Score state machine (2–3 randomized micro-nodes, fail-forward quiet → Search Zone → loud escalation, greed-curve extra loot bags) + lightweight Quick Stop template, bound strictly to ADR-020 Site nodes.
+- [ ] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
+- [ ] **Colyseus `server/` scaffold (`#25`, `#227`):** Crew-code room, persistent disk save loader, 8-bay offline Hideout ownership, and message validators.
+- [ ] **Remote peer & passenger visuals (`#342`, `#238`):** Render remote friends on foot via `crewMeshes.ts` (replacing hardcoded sedan rig in `entityMeshes.ts`) + add passenger seat transforms to cars, vans, boats, and bush plane.
+- [ ] **Regression & co-op scenarios (`scenarios.ts`):** Play-Your-Way checks (Freight, Taxi, Fishing, AI Fleet, Dirty → Clean Laundering `#21`) + 2–3 client headless co-op smoke test + launcher/Docker updates.
+
+---
+
+### MVP Exit Gate (Locked When Complete)
+
+- [ ] 2–3 friends join **one persistent Harbor City** via link + crew code (`#25`).
+- [ ] Each player owns a separate persistent Hideout Bay (`#227`), with zero `[U]` menu (`#313`).
+- [ ] Friends see each other on foot (`#342`) and can ride together in cars, vans, boats, and the bush plane (minimal `#238`).
+- [ ] Every core loop operates at **95%** end-to-end: full Bank Heist (stealth or loud) → launder payout at a Front (`#21`), curfew street dead-drops (`#3`), weighted offshore plane smuggling (`#6`/`#7`), and real combat/heat/hospital stakes (`#47`).
+- [ ] Existing Play-Your-Way loops pass regression checks (Freight, Taxi, Fishing, AI Fleet).
+- [ ] `npm run typecheck`, `npm run verify:spatial` (0 errors), `npm run build`, and `npm run test:scenarios` all pass.
+
+---
+
+## Post-MVP Expansion Order (Milestones 2 & 3)
+
+Once the MVP Exit Gate is locked, expand each system in this order:
+
+1. **Reusable Hustle Station Template (`src/game/sim/hustles/` registry):** Build one placeable-station framework (`input → process/mini-check → output crate → sell`) so independent agents can roll out M2/M3 hustles in parallel:
+   - [ ] **Player Hustle Specialties (`#8`):** Starting specialty perks with zero hard lockouts.
+   - [ ] **Chemistry Lab & Purifying (`#9`):** Cook & purify cyber-stims/compounds through purity tiers.
+   - [ ] **Indoor Hydroponic Farms & Plant Genetics (`#10`):** Grow strains & select genetics traits (yield, potency, growth speed).
+   - [ ] **Water Purity / Hydro-Farming (`#11`):** Filter & purify water for direct sale or optional farm boosts.
+   - [ ] **Aquaculture / Fish Farming (`#12`):** Raise exotic fish species in hideout tanks.
+   - [ ] **Playable Shady Storefront & Appraisal (`#13`):** Walkable counter for stolen goods, haggling & surprise inspections.
+   - [ ] **Security Keycard Cloning (`#14`, `#24`):** Cyber Bench cloning for vault shortcuts, locked crates & black-market sale.
+   - [ ] **CSGO-Style Locked Crates (`#15`):** Animated reel/reveal for rare loot, parts, cards, or scrap.
+   - [ ] **Shady Trading Card Shop (`#16`):** Genuine vs. counterfeit/weighted packs, precision scale & UV check, bluffing.
+   - [ ] **Rat Ranching (`#395`) & Bio/Organ Transport (`#396`) & Hireable NPC Runners/Techs (`#5` remaining half).**
+2. **Engine & World Upgrades:**
+   - [ ] **ADR-029:** Swap Mistreevous/Yuka AI behind the Phase 1 `onFootAI.ts` interface.
+   - [ ] **ADR-030:** Jolt Physics (`#405`).
+   - [ ] **ADR-023:** 50–75% block Big Score rescaling (`#242`), OTIS elevators (`#240`), playable skyscraper interiors (`#241`).
+3. **Polish & Toys:**
+   - [ ] In-game radio (`#404`), multi-crew gunner/dropper roles (`#17`), friend-in-hideout permissions (`#320`), extra decor/security (`#321`/`#322`), shared crew tablet (`#398`), rooftop stashes (`#23`).
+
+---
+
+## Already Landed on `main` (Baseline Reference)
+
+- [x] **Clean Cut:** Sub Rosa & MMO legacy code removed; unified Sandbox (`modes/sandbox.ts`).
+- [x] **Corner GPS Minimap (ADR-011):** Corner minimap with waypoint pinning & pathfinding route (`[M]` full-city map).
+- [x] **Play-Your-Way Starter Loops:** Freight (`#27`), Taxi (`#26`), Fishing (`#394`), AI Fleet (`#22`), Money Washing (`#21`), Street Hold-ups (`#380`).
+- [x] **Weapons, Perception & Stakes Base:** Six guns + SFX (`#354`/`#369`), Suspicion 1–7 (`perception.ts`, breakable glass, bodies, masks), bust/fine/impound/raid plumbing.
+- [x] **Hideout & Offshore Base:** Hideout Essentials 1–3 (bed, cash stash, tool locker, Darkweb laptop + dead-drop `drop_chrome`), `placementPreview`, Bush Plane (`#258`), Speedboat (`#237`), Offshore Islands (`#246`), `crewMeshes.ts`.
