@@ -154,8 +154,14 @@ export function dressHangars(city: CityConfig): THREE.Group {
     // Warm interior office ceiling lamp + point light so the Baku dispatch desk & chart wall read clearly day and night
     const oxMid = b.x - b.width / 2 + 3.3;
     const ozMid = oz0 + 3.0;
-    add(new THREE.BoxGeometry(1.2, 0.08, 0.32), lampGlass, oxMid, b.baseY + 2.75, ozMid, false);
-    const officeLight = new THREE.PointLight(0xffe6b8, 4.5, 10, 1.5);
+    const officeLampMat = glowsAtNight(
+      new THREE.MeshStandardMaterial({ color: 0xfff0c8, emissive: 0xfff3dc, flatShading: true }),
+      'emissiveIntensity',
+      0.2,
+      0.7,
+    );
+    add(new THREE.BoxGeometry(1.2, 0.08, 0.32), officeLampMat, oxMid, b.baseY + 2.75, ozMid, false);
+    const officeLight = new THREE.PointLight(0xffe6b8, 3.2, 10, 1.5);
     officeLight.position.set(oxMid, b.baseY + 2.55, ozMid);
     root.add(officeLight);
     // Worn rubber floor mat in front of the dispatch desk
