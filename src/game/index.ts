@@ -19,7 +19,6 @@ import {
   createAgentRig,
   poseAtHelm,
   createItemRig,
-  createRemotePeerRig,
   createVehicleRig,
   syncAgentRig,
   syncItemRig,
@@ -28,6 +27,7 @@ import {
   type ItemRig,
   type VehicleRig,
 } from './render/entityMeshes';
+import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressCrew } from './render/crewMeshes';
 import { VEHICLE_ARCHETYPES } from './data/vehicleConfig';
 import { GameHUD } from './render/hud';
@@ -264,7 +264,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
   const itemRigs = new Map<string, ItemRig>();
-  const peerMeshes = new Map<string, THREE.Group>();
+  const peerMeshes = new Map<string, RemotePeerVisual>();
 
   // 5. Keyboard + Mouse-Look Input Tracking
   const keys = new Set<string>();
@@ -605,23 +605,25 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localVehicle && !gps.open && !hud.isAnyModalBlockingPointer() && !cameraRig.debugPreset && !cameraRig.freePose);
 
-    // Sync remote multiplayer peers
+    // Sync remote multiplayer peers (#342)
     const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
-    for (const [id, mesh] of peerMeshes) {
+    for (const [id, vis] of peerMeshes) {
       if (!activePeerIds.has(id)) {
-        scene.remove(mesh);
+        scene.remove(vis.root);
         peerMeshes.delete(id);
       }
     }
     for (const peer of snap.peers) {
-      let mesh = peerMeshes.get(peer.peerId);
-      if (!mesh) {
-        mesh = createRemotePeerRig(peer);
-        scene.add(mesh);
-        peerMeshes.set(peer.peerId, mesh);
+      let vis = peerMeshes.get(peer.peerId);
+      if (!vis) {
+        vis = createRemotePeerVisual(peer, (rig, bay) => {
+          void dressCrew(rig, bay);
+        });
+        scene.add(vis.root);
+        peerMeshes.set(peer.peerId, vis);
+      } else {
+        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
       }
-      mesh.position.set(peer.pos.x, peer.pos.y, peer.pos.z);
-      mesh.rotation.y = peer.yaw;
     }
 
     // Sync City Exit Bridge Status Light Gantries (Green = Open, Flashing Red = Blocked!)

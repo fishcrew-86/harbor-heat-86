@@ -14,6 +14,10 @@ export interface PeerStatePacket {
   speed: number;
   heldItemLabel: string | null;
   heat: number;
+  /** Optional on-foot pose hints (#342); older clients omit these and show a normal walk. */
+  masked?: boolean;
+  aiming?: boolean;
+  carryingBulk?: boolean;
   ts: number;
 }
 

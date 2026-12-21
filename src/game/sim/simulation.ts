@@ -2955,6 +2955,9 @@ export class GameSimulation {
         speed: lv?.speed ?? Math.hypot(local.vel.x, local.vel.z),
         heldItemLabel: !local.masked && activeItem && isGun(activeItem.kind) ? null : activeItem?.label ?? null,
         heat: this.career.heat,
+        masked: local.masked,
+        aiming: Boolean(!lv && input?.aim && activeItem && isGun(activeItem.kind)),
+        carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
       },
       this.career.blockedBridgeIds,
       dt
