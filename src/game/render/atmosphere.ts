@@ -1,3 +1,4 @@
+import { curfewLight } from '../data/curfew';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -759,6 +760,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   const c = new THREE.Color();
   const texel = (2 * d) / 2048;
 
+  const watchBlue = new THREE.Color(0x36329c);
   const update = (hour: number, focus: THREE.Vector3) => {
     const k = sampleKeys(hour);
     const { a, b, t } = k;
@@ -779,6 +781,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     (scene.background as THREE.Color).copy(fog.color);
     lerpHex(a.zenith, b.zenith, t, skyU.zenith.value);
     lerpHex(a.horizon, b.horizon, t, skyU.horizon.value);
+    skyU.horizon.value.lerp(watchBlue, curfewLight(hour) * 0.4);
     skyU.fogCol.value.copy(fog.color);
     skyU.sunDir.value.copy(sunDirection(hour));
     skyU.sunCol.value.copy(sun.color);

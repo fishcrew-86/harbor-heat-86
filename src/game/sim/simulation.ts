@@ -1,3 +1,4 @@
+import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
@@ -101,7 +102,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { canSee, Perception } from './perception';
 import { ShopGlass } from './shopGlass';
-import { computeBotVehicleInput, steerToward } from './botAI';
+import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
 import {
   cashInCarriedItems,
   createItem,
@@ -1211,8 +1212,9 @@ export class GameSimulation {
       if (run && drop && distXZ(crate.pos, { x: drop.x, y: 0, z: drop.z }) <= AIR_DROP_ZONE) {
         crate.consumed = true;
         run.delivered++;
-        this.career.dirtyCash += run.payPerCrate;
-        this.sandbox.pushEvent(`AIR-DROPPED ONTO THE DROP (${run.delivered}/${run.crates}): +$${run.payPerCrate.toLocaleString()} Dirty Cash.`, 'gold');
+        const pay = deliveryPay(run.payPerCrate, gameHours(this.career));
+        this.career.dirtyCash += pay;
+        this.sandbox.pushEvent(`AIR-DROPPED ONTO THE DROP (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
         if (run.delivered >= run.crates) {
           this.career.activeSmuggleRun = null;
           if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = null;
@@ -1266,7 +1268,7 @@ export class GameSimulation {
     this.career.pinnedWaypoint = { label: `AIR DROP: ${dropName}`, x: dropNode.x, z: dropNode.z };
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(
-      `SMUGGLING RUN: load the ${SMUGGLE_CRATES} crates into the plane's hold [E at its tail], fly to the ${dropName} and carry them onto the pad. $${SMUGGLE_PAY_PER_CRATE.toLocaleString()} Dirty each.`,
+      `SMUGGLING RUN: load the ${SMUGGLE_CRATES} crates into the plane's hold [E at its tail], fly to the ${dropName} and carry them onto the pad. $${deliveryPay(SMUGGLE_PAY_PER_CRATE, gameHours(this.career)).toLocaleString()} Dirty each.`,
       'gold'
     );
     return true;
@@ -1286,8 +1288,9 @@ export class GameSimulation {
       crate.consumed = true;
       run.delivered++;
       landed = true;
-      this.career.dirtyCash += run.payPerCrate;
-      this.sandbox.pushEvent(`AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${run.payPerCrate.toLocaleString()} Dirty Cash.`, 'gold');
+      const pay = deliveryPay(run.payPerCrate, gameHours(this.career));
+      this.career.dirtyCash += pay;
+      this.sandbox.pushEvent(`AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
     }
     if (!landed) return;
     if (run.delivered >= run.crates) {
@@ -2165,75 +2168,161 @@ export class GameSimulation {
     this.fleetRuns.push(new FleetRun(slot, car, driver, contract, this.city));
   }
 
+  private spawnVehicle(sp: CityConfig['spawns'][number]) {
+    const spec = VEHICLE_ARCHETYPES[sp.archetype];
+    const gang = sp.gang ? GANGS[sp.gang] : null;
+    const carColor =
+      sp.archetype === 'police'
+        ? 0xf8fafc
+        : sp.archetype === 'van'
+          ? 0xd6d3cd
+          : sp.archetype === 'truck'
+            ? 0xcbd5e1
+            : sp.kind === 'street_car'
+              ? 0x8d95a0
+              : sp.kind === 'vehicle'
+                ? 0xc8c2b4
+                : sp.gang === 'pier_rats'
+                  ? 0xa4383d
+                  : sp.gang === 'scrapyard_kings'
+                    ? 0x3b7d8e
+                    : 0x5c6b7c;
+
+    const isPlayerFleet = sp.id.startsWith('spawn_player_') || sp.id === 'spawn_freight_truck';
+    this.vehicles.push({
+      id: sp.id,
+      archetype: sp.archetype,
+      label: sp.label,
+      ownerId: isPlayerFleet ? LOCAL_AGENT_ID : null,
+      isPersonalOwned: isPlayerFleet,
+      isStolen: sp.id.startsWith('spawn_burner_'),
+      hasRamBumper: sp.archetype === 'police',
+      locked: false,
+      trunkOpen: false,
+      trunkSlots: [],
+      color: carColor,
+      accentColor: sp.archetype === 'police' ? 0x1d4ed8 : (gang?.primary ?? PLAYER_CREW_COLORS.primary),
+      pos: { x: sp.x, y: sp.baseY, z: sp.z },
+      vel: { x: 0, y: 0, z: 0 },
+      yaw: sp.yaw,
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      steerAngle: 0,
+      wheelSpin: 0,
+      gear: 1,
+      rpm: 0.2,
+      airTilt: 0,
+      suspension: 0,
+      suspensionVel: 0,
+      drifting: false,
+      grounded: true,
+      health: spec.maxHealth,
+      maxHealth: spec.maxHealth,
+      disabled: false,
+      driverId: null,
+      sirenActive: false,
+      airTime: 0,
+      lastLaunchPos: null,
+      lastSafePos: { x: sp.x, y: sp.baseY, z: sp.z },
+      lastSafeYaw: sp.yaw,
+      impactFlash: 0,
+    });
+    if (isPlayerFleet) this.trackVehicle(this.vehicles[this.vehicles.length - 1], sp.id);
+  }
+
+  private spawnDriver(bd: { spawnId: string; id: string; name: string; gang: GangId | null; police?: boolean }) {
+    const car = this.vehicles.find((v) => v.id === bd.spawnId);
+    if (!car) return;
+    const look = bd.gang ? GANGS[bd.gang] : PLAYER_CREW_COLORS;
+    const bot: AgentState = {
+      id: bd.id,
+      name: bd.name,
+      isLocal: false,
+      isBot: true,
+      isPolice: Boolean(bd.police),
+      isFleetDriver: false,
+      gang: bd.gang,
+      suitColor: bd.police ? 0x1e3a8a : look.suit,
+      tieColor: bd.police ? 0x93c5fd : look.tie,
+      pos: { ...car.pos },
+      vel: { x: 0, y: 0, z: 0 },
+      yaw: car.yaw,
+      pitch: 0,
+      vehicleId: car.id,
+      slots: [null, null, null],
+      activeSlot: 0,
+      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
+      masked: false,
+      insideBuildingId: null,
+      health: 100,
+      alive: true,
+      shootCooldown: 0,
+      botState: 'patrol',
+      botHostileToLocal: false,
+      walkPhase: 0,
+    };
+    car.driverId = bot.id;
+    car.ownerId = bot.id;
+    this.agents.push(bot);
+  }
+
+  private nextShiftCheck = 0;
+
+  /** True when the point is in front of the player and not blocked by a building, so a spawn or retire would pop on screen. */
+  private inPlayerView(local: AgentState, point: Vec3): boolean {
+    const dx = point.x - local.pos.x, dz = point.z - local.pos.z;
+    const flat = Math.hypot(dx, dz);
+    if (flat < 1e-3) return true;
+    if ((dx * Math.sin(local.yaw) + dz * Math.cos(local.yaw)) / flat < 0.5) return false;
+    const eye = local.pos.y + 1.6, dy = point.y + 1 - eye;
+    const dist = Math.hypot(dx, dy, dz);
+    const world: RayWorld = {
+      colliders: [...this.shotColliders, ...this.doorColliders],
+      ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null,
+    };
+    return castRay(world, { x: local.pos.x, y: eye, z: local.pos.z }, { x: dx / dist, y: dy / dist, z: dz / dist }, dist).kind === 'none';
+  }
+
+  /** Reuse the two police dispatch points. Never replace a car in view or end an active pursuit. */
+  private updateCurfewPatrols(local: AgentState) {
+    if (!this.roomSync.isHost || this.elapsedSec < this.nextShiftCheck) return;
+    this.nextShiftCheck = this.elapsedSec + 1;
+    const night = inCurfew(gameHours(this.career));
+    for (const sp of this.city.spawns) {
+      if (sp.kind !== 'police_cruiser') continue;
+      const spawnId = `curfew_${sp.id}`;
+      const id = `driver_${spawnId}`;
+      const car = this.vehicles.find(v => v.id === spawnId);
+      if (night && !car) {
+        const point = { x: sp.x, y: sp.baseY, z: sp.z };
+        if (distXZ(local.pos, point) < 85 || this.inPlayerView(local, point) ||
+            this.vehicles.some(v => distXZ(v.pos, point) < 10) ||
+            this.traffic?.cars.some(v => distXZ(v.pos, point) < 10) ||
+            this.population?.people.some(p => distXZ(p.pos, point) < 5) ||
+            this.agents.some(a => distXZ(a.pos, point) < 5)) continue;
+        const name = `Night Watch · ${sp.label}`;
+        this.spawnVehicle({ ...sp, id: spawnId, label: name });
+        this.spawnDriver({ spawnId, id, name, gang: null, police: true });
+      } else if (!night && car && car.driverId === id && !this.career.heat && !this.policeStop &&
+          !this.perception.zones.length && distXZ(local.pos, car.pos) > 100 && !car.trunkSlots.length &&
+          !this.inPlayerView(local, car.pos)) {
+        (this.traffic ?? this.patrolFleet)?.releasePatrol(car);
+        this.agents = this.agents.filter(a => a.id !== id);
+        this.vehicles = this.vehicles.filter(v => v !== car);
+      }
+    }
+  }
+
   private spawnWorldEntities(): void {
+    this.nextShiftCheck = 0;
     this.vehicles = [];
     this.savedFleet.clear();
     this.fleetRuns.length = 0;
     this.agents = [];
     this.items = [];
 
-    for (const sp of this.city.spawns) {
-      const spec = VEHICLE_ARCHETYPES[sp.archetype];
-      const gang = sp.gang ? GANGS[sp.gang] : null;
-      const carColor =
-        sp.archetype === 'police'
-          ? 0xf8fafc
-          : sp.archetype === 'van'
-            ? 0xd6d3cd
-            : sp.archetype === 'truck'
-              ? 0xcbd5e1
-              : sp.kind === 'street_car'
-                ? 0x8d95a0
-                : sp.kind === 'vehicle'
-                  ? 0xc8c2b4
-                  : sp.gang === 'pier_rats'
-                    ? 0xa4383d
-                    : sp.gang === 'scrapyard_kings'
-                      ? 0x3b7d8e
-                      : 0x5c6b7c;
-
-      const isPlayerFleet = sp.id.startsWith('spawn_player_') || sp.id === 'spawn_freight_truck';
-      this.vehicles.push({
-        id: sp.id,
-        archetype: sp.archetype,
-        label: sp.label,
-        ownerId: isPlayerFleet ? LOCAL_AGENT_ID : null,
-        isPersonalOwned: isPlayerFleet,
-        isStolen: sp.id.startsWith('spawn_burner_'),
-        hasRamBumper: sp.archetype === 'police',
-        locked: false,
-        trunkOpen: false,
-        trunkSlots: [],
-        color: carColor,
-        accentColor: sp.archetype === 'police' ? 0x1d4ed8 : (gang?.primary ?? PLAYER_CREW_COLORS.primary),
-        pos: { x: sp.x, y: sp.baseY, z: sp.z },
-        vel: { x: 0, y: 0, z: 0 },
-        yaw: sp.yaw,
-        pitch: 0,
-        roll: 0,
-        speed: 0,
-        steerAngle: 0,
-        wheelSpin: 0,
-        gear: 1,
-        rpm: 0.2,
-        airTilt: 0,
-        suspension: 0,
-        suspensionVel: 0,
-        drifting: false,
-        grounded: true,
-        health: spec.maxHealth,
-        maxHealth: spec.maxHealth,
-        disabled: false,
-        driverId: null,
-        sirenActive: false,
-        airTime: 0,
-        lastLaunchPos: null,
-        lastSafePos: { x: sp.x, y: sp.baseY, z: sp.z },
-        lastSafeYaw: sp.yaw,
-        impactFlash: 0,
-      });
-      if (isPlayerFleet) this.trackVehicle(this.vehicles[this.vehicles.length - 1], sp.id);
-    }
+    for (const sp of this.city.spawns) this.spawnVehicle(sp);
 
     // Local player spawned inside their sedan at assigned Outskirts Garage Bay
     const playerCar = this.vehicles[0];
@@ -2302,41 +2391,7 @@ export class GameSimulation {
       { spawnId: 'spawn_police_2', id: 'bot_police_2', name: 'Cyber-Precinct Unit 02', gang: null, police: true },
     ];
 
-    for (const bd of botDefs) {
-      const car = this.vehicles.find((v) => v.id === bd.spawnId);
-      if (!car) continue;
-      const look = bd.gang ? GANGS[bd.gang] : PLAYER_CREW_COLORS;
-      const bot: AgentState = {
-        id: bd.id,
-        name: bd.name,
-        isLocal: false,
-        isBot: true,
-        isPolice: Boolean(bd.police),
-        isFleetDriver: false,
-        gang: bd.gang,
-        suitColor: bd.police ? 0x1e3a8a : look.suit,
-        tieColor: bd.police ? 0x93c5fd : look.tie,
-        pos: { ...car.pos },
-        vel: { x: 0, y: 0, z: 0 },
-        yaw: car.yaw,
-        pitch: 0,
-        vehicleId: car.id,
-        slots: [null, null, null],
-        activeSlot: 0,
-        utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
-        masked: false,
-        insideBuildingId: null,
-        health: 100,
-        alive: true,
-        shootCooldown: 0,
-        botState: 'patrol',
-        botHostileToLocal: false,
-        walkPhase: 0,
-      };
-      car.driverId = bot.id;
-      car.ownerId = bot.id;
-      this.agents.push(bot);
-    }
+    for (const bd of botDefs) this.spawnDriver(bd);
 
     this.spawnContractCargo();
     // Spawn any previously hired AI Freight Fleet Vans
@@ -2425,6 +2480,7 @@ export class GameSimulation {
     const local = this.getLocalAgent();
     const inOutskirts = isInOutskirts(this.city, local.pos.z);
 
+    this.updateCurfewPatrols(local);
     // Combine static colliders with dynamic Bridge Roadblock Barricades
     const barricadeColliders = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
     // Prop-library props: stand knocked ones back up, then knock over what fast vehicles are about to hit
@@ -2840,11 +2896,12 @@ export class GameSimulation {
         const held = getActiveItem(local, this.items);
         const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || Math.abs(car.speed) > 22 || this.ramUntil > this.elapsedSec);
         const loot = !car && held && isIllicit(held.kind) && !isGun(held.kind) && held.kind !== 'cash_dirty';
-        const zone = (!car || !VEHICLE_ARCHETYPES[car.archetype].air) && this.elapsedSec >= this.zoneRollAt
-          && this.perception.zones.some(z => distXZ(local.pos, z.pos) <= z.radius);
+        const chance = this.elapsedSec >= this.zoneRollAt && (!car || !VEHICLE_ARCHETYPES[car.archetype].air)
+          ? inspectionChance(this.city, local.pos, hour, this.perception.zones.some(z => distXZ(local.pos, z.pos) <= z.radius))
+          : 0;
         const target = { ...local.pos, y: local.pos.y + 1.2 };
-        if ((offence || loot || zone) && this.agents.some(a => a.alive && a.isPolice && canSee(a, target, hour, world))) {
-          if (offence || loot || this.stopRoll() < 0.35) {
+        if ((offence || loot || chance > 0) && this.agents.some(a => a.alive && a.isPolice && canSee(a, target, hour, world))) {
+          if (offence || loot || this.stopRoll() < chance) {
             this.policeStop = { carId: local.vehicleId, anchor: null, pullOverSec: 4, progress: 0, rate: 1 };
           } else this.zoneRollAt = this.elapsedSec + 10;
         }
@@ -3890,7 +3947,7 @@ export class GameSimulation {
     if (offer.cargo !== 'supply' && van?.archetype !== 'van' && van?.archetype !== 'truck') return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
     const quote = freightQuote(job, cargo);
-    const pay = Math.round(quote.amount * payRate(this.career));
+    const pay = deliveryPay(quote.amount * payRate(this.career), gameHours(this.career));
     for (const item of cargo) this.removeFreight(item);
     if (van) van.trunkOpen = true;
     this.career.cleanCash += pay;
