@@ -1,12 +1,12 @@
 import { deliveryPay } from '../data/curfew';
+import { activeEssential, stashRoom } from '../data/essentials';
 import { hirePrice, newContract } from '../data/fleetConfig';
-import { stashRoom } from '../data/essentials';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
-import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
-import { getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
+import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
 import type { BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
 
@@ -44,6 +44,8 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     loosePrinters: [],
     guns: null,
     utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false, rod: false },
+    storedRoadCars: {},
+    roadKey: 'spawn_player_sedan',
     vehicleCondition: {},
     ownedFrontIds: [],
     powerCapacity: REAL_ESTATE_TIERS[1].powerCap,
@@ -104,6 +106,7 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
         : parsed.placeableInventory ?? [],
       utilityBelt: defaults.utilityBelt,
       storedGear,
+      storedRoadCars: parsed.storedRoadCars ?? {},
       vehicleCondition: parsed.vehicleCondition ?? {},
       bayIndex,
       heat: 0,
@@ -291,7 +294,12 @@ export function hiddenSlotCap(state: CareerEconomyState): number {
   return REAL_ESTATE_TIERS[state.realEstateTier as 1 | 2 | 3]?.hiddenSlots ?? REAL_ESTATE_TIERS[1].hiddenSlots;
 }
 
-export function stashInTheOpen(state: CareerEconomyState): number {
+export function stashInTheOpen(state: CareerEconomyState, city: CityConfig): number {
+  const stash = activeEssential(state, false);
+  if (stash && state.hideoutDirtyCash) {
+    const home = city.buildings.find(b => b.id === stash.hideoutId);
+    if (home && hiddenRoom(home)?.contains(stash)) return 0;
+  }
   return state.hideoutDirtyCash;
 }
 
@@ -500,6 +508,38 @@ export function equippedTools(belt: Record<UtilityToolId, boolean>) {
   return (Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[]).filter(t => belt[t]);
 }
 
+export function reservedHiddenSlots(c: CareerEconomyState) {
+  return (c.moving ?? []).reduce((n, p) => n + p.hidden.length + p.gear.length, 0);
+}
+
+// Pack before the purchase save so a reload can never duplicate a printer or lose a safe.
+function packHome(c: CareerEconomyState) {
+  const origin = c.activeHideoutId;
+  if (!origin) return;
+  const moving = c.moving ??= [];
+  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || kind === 'power_cooler' || kind === 'tool_locker';
+  for (const kind of ['moving_box', 'moving_crate'] as const) {
+    const large = kind === 'moving_crate';
+    const furniture = c.placedHideoutItems.filter(i => bulky(i.kind) === large)
+      .map(({ id, kind, value, printer }) => ({ id, kind, value, printer }));
+    const hidden = c.hiddenItems.filter(i => bulky(i.kind) === large);
+    const gear = large ? [] : c.storedGear.filter(g => g.hidden);
+    const cash = large ? 0 : c.safeDirtyCash;
+    if (!furniture.length && !hidden.length && !gear.length && !cash) continue;
+    const existing = moving.find(p => p.origin === origin && p.kind === kind);
+    if (existing) {
+      existing.furniture.push(...furniture);
+      existing.hidden.push(...hidden);
+      existing.gear.push(...gear);
+      existing.cash += cash;
+    } else moving.push({ origin, kind, furniture, hidden, gear, cash });
+  }
+  c.placedHideoutItems = [];
+  c.hiddenItems = [];
+  c.storedGear = c.storedGear.filter(g => !g.hidden);
+  c.safeDirtyCash = 0;
+}
+
 export function hiddenCount(c: CareerEconomyState) {
   return c.hiddenItems.length + c.storedGear.filter(g => g.hidden).length;
 }
@@ -600,7 +640,7 @@ export function purchaseHideout(
   if (state.activeHideoutId === building.id) {
     return { ok: true, listing, msg: `${listing.name} is already your active hideout.` };
   }
-  const overflow = state.hiddenItems.length - listing.hiddenSlots;
+  const overflow = hiddenCount(state) + reservedHiddenSlots(state) - listing.hiddenSlots;
   if (overflow > 0) {
     return {
       ok: false,
@@ -618,13 +658,12 @@ export function purchaseHideout(
       msg: `Need $${cost.toLocaleString()} Clean Cash to move HQ to ${listing.name} (Tier ${listing.tier} · ${listing.storageLabel}).`,
     };
   }
-  // Single-hideout ownership: buying a new hideout replaces the previous one and migrates hidden items over.
+  packHome(state);
   // Never downgrade paid realEstateTier or powerCapacity when relocating (#218 review).
   state.ownedHideoutIds = [building.id];
   state.activeHideoutId = building.id;
   state.realEstateTier = Math.max(state.realEstateTier, listing.tier) as 1 | 2 | 3;
   state.powerCapacity = Math.max(state.powerCapacity, listing.powerCap);
-  for (const item of state.hiddenItems) item.hideoutId = building.id;
   saveCareerToStorage(state);
   return {
     ok: true,

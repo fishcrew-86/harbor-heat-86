@@ -1,3 +1,5 @@
+import { movingRig } from './movingMesh';
+import { createCooler } from './coolerMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -6,6 +8,8 @@ import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { LIGHT_ITEM, poseTorso, stridePhase, walkBob, walkPose, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
+import { createFleetScreen } from './fleetScreenMesh';
+import { createKeyRack } from './keyRackMesh';
 import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -91,8 +95,11 @@ export interface ItemRig {
   lidPivot?: THREE.Group;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
+  syncDispatch?: (routes: readonly string[]) => void;
+  syncKeys?: (equipped: string | null) => void;
   syncLaptop?: (open: boolean, dt: number) => void;
   syncLocker?: (open: boolean, dt: number) => void;
+  syncCooler?: (powered: boolean, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
   gun?: GunModel;
 }
@@ -1044,9 +1051,13 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: ItemEntity): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): ItemRig {
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
+  if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
+  if (item.kind === 'fleet_screen') return createFleetScreen();
+  if (item.kind === 'key_rack') return createKeyRack();
+  if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
@@ -1186,24 +1197,6 @@ export function createItemRig(item: ItemEntity): ItemRig {
     const gun = createGunModel(gunModelKind(item.kind), item.suppressor === 'fitted');
     root.add(gun.root);
     return { root, bounds: new THREE.Box3().setFromObject(root), gun };
-  } else if (item.kind === 'power_cooler') {
-    // Low-poly industrial 1980s Power Cooler unit (ADR-019 / ADR-022): brushed steel housing, twin fan vents, cyan power bar
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.42), flatMat(0x334155, 0.42, 0.65));
-    body.position.y = 0.34;
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.46), flatMat(0x1e293b, 0.5, 0.6));
-    trim.position.y = 0.69;
-    const fanGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.05, 12);
-    fanGeo.rotateX(Math.PI / 2);
-    const fanMat = flatMat(0x0f172a, 0.5, 0.7);
-    const fanTop = new THREE.Mesh(fanGeo, fanMat);
-    fanTop.position.set(0, 0.48, 0.21);
-    const fanBot = new THREE.Mesh(fanGeo, fanMat);
-    fanBot.position.set(0, 0.2, 0.21);
-    const led = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.045, 0.44), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
-    led.position.set(0, 0.63, 0);
-    const topVent = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 12), fanMat);
-    topVent.position.set(0, 0.72, 0);
-    root.add(body, trim, fanTop, fanBot, led, topVent);
   }
 
   return { root, bounds: new THREE.Box3().setFromObject(root) };

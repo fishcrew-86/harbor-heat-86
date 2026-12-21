@@ -1,4 +1,6 @@
 import { deliveryPay, inCurfew } from '../data/curfew';
+import { placementSize } from '../data/placementSize';
+import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
 import { checkout, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
@@ -19,12 +21,13 @@ import {
   getHideoutKeypadWorldPos,
   getHideoutListing,
   getHideoutPlacementSlots,
+  hiddenRoom,
   getHideoutStorageWorldPos,
   isPointInsideHideoutPlacementBounds,
 } from '../data/hideoutCatalog';
 import { streetLayout } from '../data/streetLayout';
 import { GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
-import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, PRINTER_SIZE, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
   ActiveHeistProgress,
   AgentState,
@@ -62,7 +65,7 @@ import {
   payImpoundFee,
   hiddenSlotCap,
   equippedTools,
-  hiddenCount,
+  reservedHiddenSlots, hiddenCount,
   stashInTheOpen,
   RAID_EXPOSURE_RELIEF,
   raiseExposure,
@@ -153,8 +156,10 @@ export interface PoliceStop {
 
 export type LockerAction = 'buy' | 'pack' | 'store' | 'take' | 'protect';
 export interface SimSnapshot {
+  dispatch: ReturnType<GameSimulation['dispatchStatus']>;
   laptop: ReturnType<GameSimulation['laptopStatus']>;
   fleetRuns: readonly FleetRun[];
+  keyRack: ReturnType<GameSimulation['rackStatus']>;
   locker: ReturnType<GameSimulation['lockerStatus']>;
   pedestrians: readonly Pedestrian[];
   civilianEvents: readonly CivilianEvent[];
@@ -529,12 +534,127 @@ export class GameSimulation {
   }
 
   // === BURNER-DECK & HIDEOUT TERMINAL ACTIONS ===
+  public rackStatus() {
+    const c = this.career, me = this.getLocalAgent();
+    const inside = me.alive && !me.vehicleId && this.isOwnedHideout(me.insideBuildingId);
+    const rack = c.placedHideoutItems.find(p => p.kind === 'key_rack' && p.hideoutId === c.activeHideoutId);
+    const near = !!(inside && rack && distXZ(me.pos, rack) < 3 && Math.abs(me.pos.y - rack.y) < 2);
+    const cars = [];
+    if (near) {
+      const home = resolveCityPlacementVec3(this.city, 'hideout_vehicle_return');
+      for (const id of ['spawn_player_sedan', 'spawn_freight_truck']) {
+        const car = this.savedFleet.get(id);
+        if (!car || car.ownerId !== me.id) continue;
+        const stored = Object.hasOwn(c.storedRoadCars, id);
+        const tow = !stored && distXZ(car.pos, home) > 25;
+        const repair = !stored && car.disabled ? repairCost(car) : 0;
+        cars.push({ id, label: car.label, stored, tow, repair, fee: (tow ? 250 : 0) + repair,
+          impounded: !!car.impounded || c.impoundedVehicleIds.includes(id) });
+      }
+    }
+    return { inside, near, placed: !!rack, cars };
+  }
+
+  private pickupSpot(car: VehicleState) {
+    const spec = VEHICLE_ARCHETYPES[car.archetype];
+    const home = this.career.activeHideoutId;
+    for (const key of ['hideout_vehicle_return', home + '_pickup_backup']) {
+      const placement = this.city.placements[key];
+      if (!placement || placement.siteId !== home) continue;
+      const n = findPlacement(this.city.sites, placement)?.node;
+      if (!n) continue;
+      const sin = Math.abs(Math.sin(n.yaw)), cos = Math.abs(Math.cos(n.yaw));
+      const x = (spec.width * cos + spec.length * sin) / 2 + .3;
+      const z = (spec.length * cos + spec.width * sin) / 2 + .3;
+      const blocked = (p: {x:number;z:number}, radius: number) =>
+        Math.abs(p.x - n.x) < x + radius && Math.abs(p.z - n.z) < z + radius;
+      if ([...this.solidColliders, ...this.props.solid()].some(b => b.minY < n.baseY + spec.height &&
+          b.maxY > n.baseY + .1 && b.minX < n.x + x && b.maxX > n.x - x && b.minZ < n.z + z && b.maxZ > n.z - z)) continue;
+      if (this.vehicles.some(v => {
+        const other = VEHICLE_ARCHETYPES[v.archetype];
+        return blocked(v.pos, Math.hypot(other.width, other.length) / 2);
+      }) || this.agents.some(a => blocked(a.pos, .6)) ||
+        [...this.roomSync.peers.values()].some(p => blocked(p.pos, p.inVehicle ? 4 : .6)) ||
+        this.traffic?.cars.some(v => blocked(v.pos, 3.5)) ||
+        this.population?.people.some(p => blocked(p.pos, .6))) continue;
+      return n;
+    }
+    return null;
+  }
+
+  public rackAction(id: string): void {
+    const state = this.rackStatus(), c = this.career;
+    const warn = (msg: string) => this.sandbox.pushEvent(msg, 'info');
+    if (!state.near) return warn('Stand within 3 m of your Key Rack.');
+    if (id === 'pack') {
+      const rack = c.placedHideoutItems.find(p => p.kind === 'key_rack')!;
+      this.items = this.items.filter(i => i.placedHideoutItemId !== rack.id);
+      c.placedHideoutItems = c.placedHideoutItems.filter(p => p !== rack);
+      c.placeableInventory.push({ id: 'keys', kind: 'key_rack', value: 0 });
+      saveCareerToStorage(c);
+      return;
+    }
+    const entry = state.cars.find(row => row.id === id);
+    const car = this.savedFleet.get(id);
+    if (!entry || !car) return;
+    if (entry.impounded) return warn('Release this vehicle at the impound first.');
+    if (entry.stored) {
+      if (c.roadKey) return warn('Hang your current key first.');
+      const node = this.pickupSpot(car);
+      if (!node) return warn('Both pickup spaces blocked. Vehicle remains stored.');
+      car.pos = { x: node.x, y: node.baseY, z: node.z };
+      car.lastSafePos = { ...car.pos };
+      car.yaw = car.lastSafeYaw = node.yaw;
+      car.vel = { x: 0, y: 0, z: 0 };
+      car.speed = car.pitch = car.roll = car.steerAngle = car.airTime = 0;
+      car.grounded = true;
+      car.locked = false;
+      car.trunkSlots = [];
+      for (const item of c.storedRoadCars[id]) {
+        // Live item IDs restart on login. Never alias a newly spawned item.
+        if (this.items.some(i => i.id === item.id)) item.id = createItem(item.kind, car.pos).id;
+        item.pos = { ...car.pos };
+        item.inVehicleTrunkId = id;
+        this.items.push(item);
+        car.trunkSlots.push(item.id);
+      }
+      delete c.storedRoadCars[id];
+      this.vehicles.push(car);
+      c.roadKey = id;
+      this.sandbox.pushEvent(entry.label + ' parked outside.', 'success');
+    } else {
+      if (car.driverId || Math.abs(car.speed) > .5) return warn('Wait for an empty, stopped vehicle.');
+      const cargo = this.items.filter(i => !i.consumed && car.trunkSlots.includes(i.id));
+      if (cargo.some(i => isIllicit(i.kind))) return warn('Unload illicit goods before hanging the key.');
+      if (entry.fee && !payClean(c, entry.fee)) return warn('Not enough Clean Cash for recovery.');
+      if (entry.repair) {
+        car.health = car.maxHealth;
+        car.disabled = false;
+      }
+      if (entry.tow) {
+        for (const item of cargo) {
+          item.inVehicleTrunkId = null;
+          item.pos = { ...car.pos };
+          item.grounded = true;
+        }
+      } else this.items = this.items.filter(i => !cargo.includes(i));
+      car.trunkSlots = [];
+      car.trunkOpen = false;
+      this.vehicles = this.vehicles.filter(v => v !== car);
+      c.storedRoadCars[id] = entry.tow ? [] : cargo;
+      if (c.roadKey === id) c.roadKey = null;
+      this.sandbox.pushEvent(entry.label + (entry.tow ? ' towed. Cargo left at the pickup.' : ' stored.'), 'success');
+    }
+    this.syncVehicleCondition();
+    saveCareerToStorage(c);
+  }
+
   public lockerStatus() {
     const me = this.getLocalAgent();
     const home = this.currentHideoutBuilding(me);
     const inside = home && this.isOwnedHideout(home.id) && !me.vehicleId;
     const placed = this.career.placedHideoutItems.find(p => p.kind === 'tool_locker' && p.hideoutId === home?.id);
-    const near = !!(inside && placed && distXZ(me.pos, placed) <= 3 && Math.abs(me.pos.y - placed.y) < 2);
+    const near = !!(inside && placed && this.sameRoom(me, placed) && distXZ(me.pos, placed) <= 3 && Math.abs(me.pos.y - placed.y) < 2);
     const capacity = Math.max(hiddenSlotCap(this.career), home ? getHideoutListing(home)?.hiddenSlots ?? 0 : 0);
     return { inside: !!inside, placed, near, capacity };
   }
@@ -572,7 +692,7 @@ export class GameSimulation {
       const entry = gear[Number(key)];
       if (!entry) return;
       if (action === 'protect') {
-        if (!entry.hidden && hiddenCount(c) >= capacity) return warn('Hidden Storage is full.');
+        if (!entry.hidden && hiddenCount(c) + reservedHiddenSlots(c) >= capacity) return warn('Hidden Storage is full.');
         entry.hidden = !entry.hidden;
       } else {
         if ('tool' in entry) {
@@ -802,7 +922,7 @@ export class GameSimulation {
       const dx = item.pos.x - local.pos.x;
       const dz = item.pos.z - local.pos.z;
       const d = Math.hypot(dx, dz);
-      if (d > PRINTER_REACH[item.kind] || Math.abs(item.pos.y - local.pos.y) > 2) continue;
+      if (!this.sameRoom(local, item.pos) || d > PRINTER_REACH[item.kind] || Math.abs(item.pos.y - local.pos.y) > 2) continue;
       const aim = (dx * Math.sin(local.yaw) + dz * Math.cos(local.yaw)) / Math.max(d, 0.01);
       if (d > 0.5 && aim < 0.75) continue;
       // within 0.01 counts as the same line of sight
@@ -929,7 +1049,9 @@ export class GameSimulation {
     if (this.placementPreview?.active || doorInReach(this.doors, this.localDoorUser(local))) return null;
     const item = this.printerInSight(local);
     if (!item?.printer || !isPrinter(item.kind)) return null;
-    const { label, dailyMax } = PRINTER_CATALOG[item.kind];
+    const spec = PRINTER_CATALOG[item.kind];
+    const label = spec.label + (item.printer.cooled ? ' +25%' : '');
+    const dailyMax = spec.dailyMax * (item.printer.cooled ? 1.25 : 1);
     const { status, printedToday } = item.printer;
     const holdProgress = this.printerHold?.item === item ? Math.min(1, this.printerHold.sec / PRINTER_HOLD_SEC) : 0;
     return { name: label, status, printedToday: Math.floor(printedToday + 1e-6), dailyMax, stored: printerCash(item.printer), holdProgress };
@@ -943,6 +1065,27 @@ export class GameSimulation {
   public hideoutUpgradeRealEstate(): void {
     const res = upgradeRealEstate(this.career);
     this.sandbox.pushEvent(res.msg, res.ok ? 'gold' : 'info');
+  }
+
+  public dispatchStatus() {
+    const me = this.getLocalAgent(), c = this.career;
+    const panel = c.placedHideoutItems.find(p => p.kind === 'fleet_screen' && p.hideoutId === c.activeHideoutId);
+    const near = !!panel && me.alive && !me.vehicleId && me.insideBuildingId === panel.hideoutId &&
+      distXZ(me.pos, panel) <= 2.8 && Math.abs(me.pos.y - panel.y) < 2;
+    return { near, panel, vans: near ? this.fleetRuns.map(r => ({ slot: r.slot, pos: r.van.pos })) : [] };
+  }
+
+  public dispatchAction(action: 'hire' | 'job' | 'pack' | FleetContract['assignment'], slot = 0): void {
+    const { near, panel } = this.dispatchStatus();
+    if (!near || !panel) return;
+    if (action === 'hire') return this.hideoutHireAiFleet();
+    if (action === 'job') return this.hideoutAcceptFreightJob();
+    if (action !== 'pack') return this.assignFleet(slot, action);
+    const c = this.career;
+    this.items = this.items.filter(i => i.placedHideoutItemId !== panel.id);
+    c.placedHideoutItems = c.placedHideoutItems.filter(p => p !== panel);
+    c.placeableInventory.push({ id: panel.id, kind: panel.kind, value: panel.value });
+    saveCareerToStorage(c);
   }
 
   public hideoutHireAiFleet(): void {
@@ -1204,6 +1347,10 @@ export class GameSimulation {
 
   // Pallets are world entities. On reload the whole load returns to its original depot.
   private spawnContractCargo() {
+    // The depot replaces all contract pallets on reload or replacement, including stored loads.
+    for (const [id, cargo] of Object.entries(this.career.storedRoadCars)) {
+      this.career.storedRoadCars[id] = cargo.filter(item => !item.freightJobId);
+    }
     const job = this.career.activeFreightJob;
     if (!job || job.kind !== 'pallet') return;
     const pickup = this.city.freightNodes.find(n => n.id === job.pickupNodeId);
@@ -1313,7 +1460,42 @@ export class GameSimulation {
     return null;
   }
 
+  public readonly roomDoor = { home: '', open: 0, until: 0, travel: 0 };
+
+  private atRoomPanel(local: AgentState): boolean {
+    if (!local.alive || local.vehicleId || this.roomDoor.until > this.elapsedSec) return false;
+    const home = this.currentHideoutBuilding(local);
+    const room = home && this.isOwnedHideout(home.id) && hiddenRoom(home);
+    return !!room && distXZ(local.pos, room.control) < 1.8;
+  }
+
+  private stepRoomDoor(dt: number) {
+    const door = this.roomDoor;
+    const id = this.career.activeHideoutId ?? '';
+    if (door.home !== id) Object.assign(door, { home: id, open: 0, until: 0, travel: 0 });
+    const opening = this.elapsedSec < door.until;
+    if (!opening && !door.travel) return;
+    const home = this.city.buildings.find(b => b.id === id);
+    const room = home && hiddenRoom(home);
+    if (!room) return;
+    const t = room.threshold;
+    // Reopen if somebody is crossing the threshold as the timer expires.
+    const occupied = !opening && this.agents.some(a => !a.vehicleId && a.alive &&
+      a.pos.y >= t.minY - .2 && a.pos.y < t.maxY &&
+      a.pos.x > t.minX - .45 && a.pos.x < t.maxX + .45 && a.pos.z > t.minZ - .45 && a.pos.z < t.maxZ + .45);
+    door.travel = Math.max(0, Math.min(1, door.travel + (opening || occupied ? dt : -dt) / .65));
+    door.open = door.travel * door.travel * (3 - 2 * door.travel);
+  }
+
+  private sameRoom(local: AgentState, p: { x: number; z: number }): boolean {
+    const home = this.currentHideoutBuilding(local);
+    const room = home && hiddenRoom(home);
+    return !room || room.contains(local.pos) === room.contains(p);
+  }
+
   private nearHideoutHiddenStorage(local: AgentState, b: BuildingDef): boolean {
+    const room = hiddenRoom(b);
+    if (room) return room.contains(local.pos);
     return distXZ(local.pos, getHideoutStorageWorldPos(b)) < 4.8;
   }
 
@@ -1411,7 +1593,7 @@ export class GameSimulation {
     const local = this.getLocalAgent();
     const placed = activeEssential(this.career, bed);
     return !!placed && local.alive && !local.vehicleId && local.insideBuildingId === placed.hideoutId &&
-      distXZ(local.pos, placed) <= 2.6;
+      this.sameRoom(local, placed) && distXZ(local.pos, placed) <= 2.6;
   }
 
   public essentialAction(action: string, id: string): void {
@@ -1427,7 +1609,7 @@ export class GameSimulation {
       c.placeableInventory.splice(c.placeableInventory.indexOf(inv), 1);
     } else if (action === 'hide' || action === 'recover') {
       if (!this.nearHideoutHiddenStorage(local, home)) return info('Stand beside Hidden Storage.');
-      const amount = action === 'hide' ? Math.min(c.dirtyCash, Math.max(0, hiddenCashCap(c) - c.safeDirtyCash)) : -c.safeDirtyCash;
+      const amount = action === 'hide' ? Math.min(c.dirtyCash, Math.max(0, hiddenCashCap(c) - c.safeDirtyCash - (c.moving ?? []).reduce((n, p) => n + p.cash, 0))) : -c.safeDirtyCash;
       c.safeDirtyCash += amount;
       c.dirtyCash -= amount;
       info(`Hidden Safe · $${c.safeDirtyCash.toLocaleString()} protected`);
@@ -1566,6 +1748,20 @@ export class GameSimulation {
   }
 
   /** Toggle Hideout Placement Mode ([B]): places the active held item, or the first Placeable Inventory item (#220). */
+  public cyclePlacement(direction: number) {
+    const p = this.placementPreview;
+    const inventory = this.career.placeableInventory;
+    if (!p?.active || !inventory.length) return;
+    const index = inventory.findIndex(i => i.id === p.sourceId);
+    const step = direction > 0 ? 1 : -1;
+    let next = index < 0 && step < 0 ? 0 : index;
+    for (let count = 0; count < inventory.length; count++) {
+      next = (next + step + inventory.length) % inventory.length;
+      if (next === index) break;
+      if (this.hideoutStartPlacementFromInventory(inventory[next].id, true)) break;
+    }
+  }
+
   public hideoutTogglePlacementMode(): boolean {
     if (this.placementPreview?.active) {
       this.hideoutCancelPlacement();
@@ -1579,6 +1775,10 @@ export class GameSimulation {
     }
     const activeId = local.slots[local.activeSlot];
     const held = activeId ? this.items.find((i) => i.id === activeId && !i.consumed) : null;
+    if (held?.movingOwner) {
+      this.sandbox.pushEvent('Press [E] to unpack before placing items.', 'info');
+      return false;
+    }
     if (held && !isGun(held.kind) && held.kind !== 'cash_dirty') {
       return this.beginPlacement('hand', held.id, held.kind, hideout);
     }
@@ -1591,18 +1791,21 @@ export class GameSimulation {
   }
 
   /** Enter Placement Mode for a specific item from the Hideout Placeable Inventory (#220, ADR-022). */
-  public hideoutStartPlacementFromInventory(invId: string): boolean {
+  public hideoutStartPlacementFromInventory(invId: string, cycling = false): boolean {
     const local = this.getLocalAgent();
     const hideout = this.currentHideoutBuilding(local);
     if (!hideout || !this.isOwnedHideout(hideout.id) || local.vehicleId) {
       this.sandbox.pushEvent('Step inside your own hideout on foot to place items.', 'info');
       return false;
     }
+    if (invId === 'keys' && !this.rackStatus().placed && !this.career.placeableInventory.some(i => i.kind === 'key_rack')) {
+      this.career.placeableInventory.push({ id: 'keys', kind: 'key_rack', value: 0 });
+    }
     const inv = this.career.placeableInventory.find((x) => x.id === invId);
     if (!inv) return false;
     if (isEssential(inv.kind) && !isBed(inv.kind) && activeEssential(this.career, false) &&
         this.career.hideoutDirtyCash > ESSENTIALS[inv.kind].capacity) {
-      this.sandbox.pushEvent('Withdraw cash first. The replacement cannot hold the balance and incoming deliveries.', 'info');
+      if (!cycling) this.sandbox.pushEvent('Withdraw cash first. The replacement cannot hold the balance and incoming deliveries.', 'info');
       return false;
     }
     return this.beginPlacement('inventory', inv.id, inv.kind, hideout);
@@ -1610,6 +1813,7 @@ export class GameSimulation {
 
   private beginPlacement(source: 'inventory' | 'hand', sourceId: string, kind: ItemKind, hideout: BuildingDef): boolean {
     const local = this.getLocalAgent();
+    if (kind === 'key_rack' && this.rackStatus().placed) return false;
     if (kind === 'tool_locker' && this.lockerStatus().placed) return false;
     const spec = ITEM_TEMPLATES[kind];
     this.placementYawOffset = 0;
@@ -1724,21 +1928,13 @@ export class GameSimulation {
     return true;
   }
 
-  /** Something placed here already takes up this spot. Printers use their real size and rotation, other items a radius. */
-  private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number, radius: number): boolean {
-    const size = (kind: ItemKind) => {
-      if (kind === 'laptop') return { w: 1.9, d: 1.6 };
-      if (kind === 'tool_locker') return { w: .9, d: .55 };
-      const [w, , d] = isEssential(kind) ? ESSENTIALS[kind].size : isPrinter(kind) ? PRINTER_SIZE[kind] : [.6, .6, .6];
-      return { w, d };
-    };
-    return this.career.placedHideoutItems.some((other) => {
+  private placementTaken(p: PlacementPreviewState, x: number, z: number, yaw: number): boolean {
+    const [w, , d] = placementSize(p.kind);
+    return this.career.placedHideoutItems.some(other => {
       if (other.hideoutId !== p.hideoutId) return false;
       if (isEssential(p.kind) && isEssential(other.kind) && isBed(p.kind) === isBed(other.kind)) return false;
-      if (p.kind === 'laptop' || other.kind === 'laptop' || p.kind === 'tool_locker' || other.kind === 'tool_locker' || isEssential(p.kind) || isEssential(other.kind) || (isPrinter(p.kind) && isPrinter(other.kind))) {
-        return footprintsOverlap({ x, z, yaw, ...size(p.kind) }, { x: other.x, z: other.z, yaw: other.yaw, ...size(other.kind) }, 0.05);
-      }
-      return Math.hypot(other.x - x, other.z - z) < radius;
+      const [width, , depth] = placementSize(other.kind);
+      return footprintsOverlap({ x, z, yaw, w, d }, { ...other, w: width, d: depth }, .05);
     });
   }
 
@@ -1760,10 +1956,10 @@ export class GameSimulation {
     if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
-      const floorOnly = isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
+      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
-        if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset, 0.55)) continue;
+        if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset)) continue;
         const d = Math.hypot(s.x - tx, s.z - tz);
         if (d < bestDist) {
           bestDist = d;
@@ -1776,7 +1972,7 @@ export class GameSimulation {
       }
     }
 
-    const inBounds = isPointInsideHideoutPlacementBounds(hideout, tx, tz, p.kind === 'laptop' ? 1.26 : isBed(p.kind) ? 1.19 : 0.7);
+    const inBounds = fitsHideout(hideout, p.kind, tx, ty, tz, yaw);
     p.x = tx;
     p.y = ty;
     p.z = tz;
@@ -1786,7 +1982,10 @@ export class GameSimulation {
     const fits = !isEssential(p.kind) || isBed(p.kind) ||
       ESSENTIALS[p.kind].capacity >= this.career.hideoutDirtyCash ||
       (!activeEssential(this.career, false) && p.sourceId === 'legacy_stash');
-    p.valid = fits && inBounds && !this.placementTaken(p, tx, tz, yaw, 0.65);
+    const room = hiddenRoom(hideout);
+    const clear = !room || (this.sameRoom(local, p) && ![...room.walls, room.threshold].some(w =>
+      tx > w.minX - .45 && tx < w.maxX + .45 && tz > w.minZ - .45 && tz < w.maxZ + .45));
+    p.valid = clear && fits && inBounds && !this.placementTaken(p, tx, tz, yaw);
   }
 
   public payDebt(): void {
@@ -1830,8 +2029,12 @@ export class GameSimulation {
       (closest, bay) => !closest || distance(home, bay) < distance(home, closest) ? bay : closest,
       undefined,
     );
+    const building = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
+    const room = building && hiddenRoom(building);
+    const locker = this.career.placedHideoutItems.find(p => p.hideoutId === building?.id && p.kind === 'tool_locker');
+    const lockerProtected = locker && room?.contains(locker);
     const inRaidArea = (pos: { x: number; z: number }) => {
-      if (distance(pos, home) > HIDEOUT_RAID_RADIUS) return false;
+      if (room?.contains(pos) || distance(pos, home) > HIDEOUT_RAID_RADIUS) return false;
       if (!homeBay) return true;
       // The radius can overlap the next bay. Leave shared boundaries out of the raid.
       const distanceToHomeBay = distance(pos, homeBay);
@@ -1863,14 +2066,14 @@ export class GameSimulation {
     });
     const lostTools: string[] = [];
     this.career.storedGear = this.career.storedGear.filter(g => {
-      if (g.hidden) return true;
+      if (lockerProtected || g.hidden) return true;
       if ('tool' in g) {
         if (g.tool === 'mask' || g.tool === 'lockpick') return true;
         lostTools.push(UTILITY_TOOL_SHOP[g.tool].label);
       } else took.push(g.gun.kind);
       return false;
     });
-    const cash = stashInTheOpen(this.career);
+    const cash = stashInTheOpen(this.career, this.city);
     this.career.hideoutDirtyCash -= cash;
     this.career.exposure = Math.max(0, this.career.exposure - RAID_EXPOSURE_RELIEF);
     saveCareerToStorage(this.career);
@@ -2151,6 +2354,18 @@ export class GameSimulation {
     playerCar.driverId = localAgent.id;
     this.agents.push(localAgent);
 
+    for (const id of Object.keys(this.career.storedRoadCars)) {
+      if (id !== 'spawn_player_sedan' && id !== 'spawn_freight_truck') continue;
+      const stored = this.savedFleet.get(id);
+      if (!stored || this.career.impoundedVehicleIds.includes(id)) continue;
+      if (localAgent.vehicleId === id) {
+        localAgent.vehicleId = null;
+        stored.driverId = null;
+        localAgent.pos = resolveCityPlacementVec3(this.city, 'hideout_agent_return');
+      }
+      this.vehicles = this.vehicles.filter(v => v !== stored);
+    }
+
     // Spawn Cyber-Precinct Police & Rival Gang Traffic Bots
     const botDefs: { spawnId: string; id: string; name: string; gang: GangId | null; police?: boolean }[] = [
       { spawnId: 'spawn_bot_pier_rats', id: 'bot_pier_rats', name: 'Pier Rats Driver', gang: 'pier_rats' },
@@ -2185,6 +2400,7 @@ export class GameSimulation {
 
     // Ensure starter hideout is owned and restore any physically placed hideout items (#217)
     this.ensureStarterHideoutOwned();
+    this.stageMovingCargo(localAgent);
     const home = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
     if (home && !this.career.laptopGranted) {
       this.career.placedHideoutItems.push({ id: 'desk', hideoutId: home.id, kind: 'laptop', value: 0, ...laptopSlot(home) });
@@ -2261,7 +2477,11 @@ export class GameSimulation {
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
     this.stepWorldDoors(local, dt);
     const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
+    this.stepRoomDoor(dt);
     const footColliders = [...activeColliders, ...this.props.solid()];
+    const interior = this.currentHideoutBuilding(local);
+    const room = interior && hiddenRoom(interior);
+    if (room) footColliders.push(...room.walls, room.panel(this.roomDoor.home === interior.id ? this.roomDoor.open : 0));
 
     // 1. Discrete local player actions
     if (input.selectSlot !== null && input.selectSlot >= 0 && input.selectSlot <= 2) {
@@ -2363,6 +2583,7 @@ export class GameSimulation {
         const victim = this.victimInReach(local);
         const printer = victim || doorInReach(this.doors, this.localDoorUser(local)) ? null : this.printerInSight(local);
         if (victim) this.robHold = { id: victim.id, sec: 0 };
+        else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
         else if (printer) this.printerHold = { item: printer, sec: 0 };
         else this.handleLocalInteract(local);
       }
@@ -2542,6 +2763,7 @@ export class GameSimulation {
       } else if (a.isLocal) {
         const before = { ...a.pos };
         stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
+        if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
         pushAgentOutOfVehicles(a, this.vehicles);
         if (holdingBulk) {
           const carried = distXZ(before, a.pos);
@@ -2970,7 +3192,61 @@ export class GameSimulation {
     if (this.shotEvents.length > 16) this.shotEvents.shift();
   }
 
+  // Vehicles and loose props reset on login. Undelivered cargo returns to its original packing area.
+  private stageMovingCargo(owner: AgentState) {
+    // Key Rack (#419) saves legal cargo outside the live item list.
+    const career: typeof this.career & { storedRoadCars?: Record<string, ItemEntity[]> } = this.career;
+    const stored = Object.values(career.storedRoadCars ?? {}).flat();
+    for (const parcel of career.moving ?? []) {
+      const present = (i: ItemEntity) => !i.consumed && i.movingOrigin === parcel.origin && i.kind === parcel.kind;
+      if (this.items.some(present) || stored.some(present)) continue;
+      const nodeId = parcel.kind === 'moving_box' ? 'packing_box' : 'packing_crate';
+      const spot = findPlacement(this.city.sites, { siteId: parcel.origin, nodeId })?.node;
+      if (!spot) continue;
+      const item = createItem(parcel.kind, { x: spot.x, y: spot.baseY + .14, z: spot.z });
+      // Like storefront deliveries, island cargo must fit aboard the speedboat.
+      if (isDockHome(this.career) || isDockHome({ activeHideoutId: parcel.origin })) item.category = 'compact';
+      item.movingOwner = owner.id;
+      item.movingOrigin = parcel.origin;
+      item.yaw = spot.yaw;
+      this.items.push(item);
+      this.career.pinnedWaypoint = { label: 'MOVING DAY', x: spot.x, z: spot.z };
+    }
+  }
+
+  // The old garage door and keypad can also be in reach at the packing area.
+  private movingInReach(local: AgentState) {
+    if (local.vehicleId || !this.career.moving?.length) return null;
+    return this.items.filter(i => i.movingOwner === local.id && !i.consumed && !i.holderId &&
+      !i.inVehicleTrunkId && Math.abs(i.pos.y - local.pos.y) < 1.6 && distXZ(i.pos, local.pos) < 1.6)
+      .sort((a, b) => distXZ(a.pos, local.pos) - distXZ(b.pos, local.pos))[0];
+  }
+
   private handleLocalInteract(local: AgentState): void {
+    const cargo = getActiveItem(local, this.items);
+    const c = this.career;
+    if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === c.activeHideoutId) {
+      const parcel = c.moving?.find(p => p.kind === cargo.kind && p.origin === cargo.movingOrigin);
+      if (!parcel) return;
+      c.placeableInventory.push(...parcel.furniture);
+      for (const item of parcel.hidden) c.hiddenItems.push({ ...item, hideoutId: local.insideBuildingId });
+      c.storedGear.push(...parcel.gear);
+      c.safeDirtyCash += parcel.cash;
+      c.moving = c.moving!.filter(p => p !== parcel);
+      local.slots[local.activeSlot] = null;
+      cargo.holderId = null;
+      cargo.consumed = true;
+      if (!c.moving.length && c.pinnedWaypoint?.label === 'MOVING DAY') c.pinnedWaypoint = null;
+      saveCareerToStorage(c);
+      this.sandbox.pushEvent(`Unpacked ${cargo.label} · ${parcel.furniture.length} furnishings · ${c.moving.length} loads left`, 'gold');
+      return;
+    }
+    const parcel = this.movingInReach(local);
+    if (parcel) {
+      const picked = tryPickupNearestItem(local, [parcel], 1.6);
+      this.sandbox.pushEvent(picked ? `${picked.label} · Load a truck or unpack inside your new Hideout` : 'Free a hand slot first.', 'info');
+      return;
+    }
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) {
       pressDoor(door);
@@ -3161,30 +3437,19 @@ export class GameSimulation {
         return;
       }
       this.confirmHideoutPurchaseId = null;
+      const previous = this.career.activeHideoutId;
+      const packed = new Set(this.career.placedHideoutItems.map(p => p.id));
       const res = purchaseHideout(this.career, hideoutBldg, otherOwner);
       if (res.ok) {
         this.syncActiveHideoutPlacement(hideoutBldg.id);
-        // Printers come along packed, with their cash, ready to place (#287)
-        for (const entity of this.items) {
-          if (!entity.printer || !entity.placedHideoutItemId) continue;
-          entity.consumed = true;
-          this.stowPrinter(entity);
-        }
-        this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => !isPrinter(p.kind));
-        // Relocate any previously placed items from the old hideout into the new hideout's floor
-        this.career.placedHideoutItems.forEach((placed, idx) => {
-          placed.hideoutId = hideoutBldg.id;
-          placed.x = hideoutBldg.x - 1.5 + (idx % 4) * 1.0;
-          placed.y = hideoutBldg.baseY + (placed.kind === 'tool_locker' ? 0.02 : 0.25);
-          placed.z = hideoutBldg.z + Math.floor(idx / 4) * 1.0;
-          if (placed.kind === 'laptop') Object.assign(placed, laptopSlot(hideoutBldg));
-          if (isEssential(placed.kind)) this.relocateEssential(placed, hideoutBldg);
-          const entity = this.items.find((i) => i.placedHideoutItemId === placed.id);
-          if (entity) {
-            entity.pos = { x: placed.x, y: placed.y, z: placed.z };
-            entity.yaw = placed.yaw;
+        if (previous !== hideoutBldg.id) {
+          this.hideoutCancelPlacement();
+          for (const entity of this.items) {
+            if (entity.placedHideoutItemId && packed.has(entity.placedHideoutItemId)) entity.consumed = true;
           }
-        });
+          this.stageMovingCargo(local);
+          if (this.career.moving?.length) res.msg = 'Moving Day · Collect your cargo outside the old Hideout. Load a truck, then [E] inside your new home to unpack.';
+        }
         saveCareerToStorage(this.career);
       }
       this.sandbox.pushEvent(res.msg, res.ok ? 'gold' : 'alert');
@@ -3201,7 +3466,7 @@ export class GameSimulation {
       // Hidden Storage first (#45, #217): an illicit crate or duffel in your hands goes into the Safe / Hidden Room
       const hide = this.hideableInHands(local);
       const hideCap = Math.max(hiddenSlotCap(this.career), listing?.hiddenSlots ?? 0);
-      if (hide && hiddenCount(this.career) < hideCap) {
+      if (hide && hiddenCount(this.career) + reservedHiddenSlots(this.career) < hideCap) {
         const cap = hideCap;
         const label = ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label;
         local.slots[local.slots.indexOf(hide.id)] = null;
@@ -3282,7 +3547,7 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => Boolean((i.printer || isEssential(i.kind) || i.kind === 'laptop' || i.kind === 'tool_locker') && i.placedHideoutItemId);
+    const skipPickup = (i: ItemEntity) => !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
     const nearestLoose = local.vehicleId ? undefined : this.items
       .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
       .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
@@ -3335,6 +3600,7 @@ export class GameSimulation {
   private toggleLocalEnterExit(local: AgentState): void {
     const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city);
     if (res.action === 'entered' && res.vehicle) {
+      if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
     } else if (res.action === 'exited') {
       this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, [X] mask', 'info');
@@ -3738,14 +4004,20 @@ export class GameSimulation {
   }
 
   private computeContextPrompt(local: AgentState): string | null {
+    const cargo = getActiveItem(local, this.items);
+    if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === this.career.activeHideoutId) {
+      return `[E] Unpack ${cargo.label} into Placeable Inventory and Hidden Storage`;
+    }
     if (this.placementPreview?.active) {
       const p = this.placementPreview;
       const snapTxt = p.snapEnabled ? (p.snappedSlotLabel ? `SNAP: ${p.snappedSlotLabel}` : 'SNAP ON') : 'FREE';
-      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [B]/Esc Cancel`;
+      return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
     const delivery = this.orderAction(local)?.prompt;
     if (delivery) return delivery;
+    const parcel = this.movingInReach(local);
+    if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
     if (this.laptopStatus().near) return '[U] Laptop · Darkweb Storefront';
 
     if (this.activeHeist) {
@@ -3760,6 +4032,7 @@ export class GameSimulation {
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
 
+    if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const printer = this.printerInSight(local)?.printer;
     if (printer) return printerCash(printer) > 0 ? '[E] Collect · [E] Hold to pick up' : '[E] Hold to pick up';
 
@@ -3792,7 +4065,7 @@ export class GameSimulation {
       const cap = Math.max(hiddenSlotCap(this.career), listing?.hiddenSlots ?? 0);
       if (hide) {
         const label = ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label;
-        if (hiddenCount(this.career) < cap) {
+        if (hiddenCount(this.career) + reservedHiddenSlots(this.career) < cap) {
           return `[E] Hide the ${label} in ${storageLabel} (${hiddenCount(this.career)}/${cap}) · [Q] Place on floor · [U] Terminal`;
         }
         if (!this.isHoldingKind(local, 'cash_dirty') && this.career.dirtyCash <= 0) {
@@ -3898,7 +4171,7 @@ export class GameSimulation {
       }
       for (const it of this.items) {
         if (it.holderId || it.inVehicleTrunkId || it.consumed) continue;
-        if (distXZ(local.pos, it.pos) < 3.6 && Math.abs(local.pos.y - it.pos.y) < 2.2) {
+        if (distXZ(local.pos, it.pos) < 3.6 && Math.abs(local.pos.y - it.pos.y) < 2.2 && this.sameRoom(local, it.pos)) {
           return `[E] Pick up ${it.label}`;
         }
       }
@@ -3946,8 +4219,10 @@ export class GameSimulation {
       taxi: this.taxi,
       nextContract: dispatchJobs[0],
       policeStop: this.policeStop,
+      dispatch: this.dispatchStatus(),
       laptop: this.laptopStatus(),
       fleetRuns: this.fleetRuns,
+      keyRack: this.rackStatus(),
       locker: this.lockerStatus(),
       activeHeist: this.activeHeist,
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),

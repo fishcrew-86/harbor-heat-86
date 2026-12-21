@@ -259,6 +259,9 @@ function build(area: HideoutArea, firstBay: number) {
       id: b.id, district: area.district, tierHint: 'full_interior',
       nodes: {
         front_entry: node(Y, inward, approach([...intoYard, p3(gateU, lane), p3(uc, lane)])),
+        packing_box: { ...at(uc + 2, Y - 2), baseY: G, yaw: outward },
+        packing_crate: { ...at(uc + 3.1, Y - 2), baseY: G, yaw: outward },
+        pickup_backup: { ...at(uc - 5, Y - 8), baseY: G, yaw: outward },
         return_parking: node(Y - 8, outward),
         return_walkway: node(Y + 4, inward),
         starter_parking: node(Y - 6, outward),
@@ -427,6 +430,7 @@ export function addHideoutAreas(city: CityConfig): CityConfig {
   for (const { bays } of areas) {
     for (const { bayIndex, siteId } of bays) {
       const ids = starterBayPlacementIds(bayIndex);
+      placements[siteId + '_pickup_backup'] = { siteId, nodeId: 'pickup_backup' };
       placements[ids.entry] = { siteId, nodeId: 'front_entry' };
       placements[ids.parking] = { siteId, nodeId: 'return_parking' };
       placements[ids.returnWalkway] = { siteId, nodeId: 'return_walkway' };

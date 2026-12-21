@@ -175,6 +175,14 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 1500,
     shortLabel: 'Air Crate',
   },
+  fleet_screen: {
+    kind: 'fleet_screen', category: 'bulk', label: 'Fleet Screen', shortLabel: 'Fleet Screen',
+    value: 800, colorHex: 0xc8bda1,
+  },
+  key_rack: {
+    kind: 'key_rack', category: 'bulk', label: 'Key Rack', shortLabel: 'Key Rack',
+    value: 0, colorHex: 0xb33829,
+  },
   laptop: {
     kind: 'laptop', category: 'bulk', label: 'Crusty Laptop', shortLabel: 'Laptop Desk',
     value: 0, colorHex: 0xcdbf96, illicit: false,
@@ -183,6 +191,8 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     kind: 'tool_locker', category: 'bulk', label: 'Tool Locker', shortLabel: 'Tool Locker',
     value: 600, colorHex: 0x26766d,
   },
+  moving_box: { kind: 'moving_box', category: 'compact', label: 'Moving Box', value: 0, colorHex: 0xc48a4a },
+  moving_crate: { kind: 'moving_crate', category: 'bulk', label: 'Moving Crate', value: 0, colorHex: 0x176468 },
   power_cooler: {
     kind: 'power_cooler',
     category: 'bulk',

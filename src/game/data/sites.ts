@@ -59,6 +59,8 @@ export const SITES: Site[] = [
     tierHint: 'full_interior',
     nodes: {
       starter_parking: { x: -54, baseY: 0, z: 136, yaw: Math.PI },
+      packing_box: { x: -52, baseY: 0, z: 140, yaw: Math.PI },
+      packing_crate: { x: -50.9, baseY: 0, z: 140, yaw: Math.PI },
       return_parking: { x: -54, baseY: 0, z: 134, yaw: Math.PI },
       return_walkway: { x: -54, baseY: 0, z: 146, yaw: 0 },
       front_entry: {
