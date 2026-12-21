@@ -9,13 +9,22 @@ import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hide
 import { findPlacement } from '../data/sites';
 import type { BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
 
+export const SAVE_SCHEMA_VERSION = 2;
 const STORAGE_KEY = 'harbor_heat_save_v1';
 const careerStorageKeys = new WeakMap<CareerEconomyState, string>();
+const ephemeralCareers = new WeakSet<CareerEconomyState>();
 /** Saves written before the Harbor Heat '86 rename; read once so nobody loses progress. */
 const LEGACY_STORAGE_KEY = 'chrome_harbor_sandbox_v1';
 
+/** Mark a non-local player session's career so saveCareerToStorage never writes it to localStorage. */
+export function markEphemeralCareer(state: CareerEconomyState): void {
+  ephemeralCareers.add(state);
+}
+
 export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
   return {
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    nextIdSeq: 0,
     week: 1,
     day: 1,
     lastWeekSummary: null,
@@ -75,38 +84,56 @@ export function loadCareerFromStorage(bayIndex = 1, profile?: string): CareerEco
   return career;
 }
 
+/** Pure, lossless save migration (preserves heat, raids, bayIndex, and schemaVersion > 2). */
+export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex = 1): CareerEconomyState {
+  const parsed = { ...raw } as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown };
+  // Migrate pre-rename saves (Syndicate Debt -> Loan Shark Debt)
+  if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
+  delete parsed.syndicateDebt;
+  delete parsed.ownedVehicleArchetypes; // removed unwired vehicle-buying field
+  const validBay = typeof parsed.bayIndex === 'number' && Number.isFinite(parsed.bayIndex) && parsed.bayIndex >= 1
+    ? Math.round(parsed.bayIndex)
+    : fallbackBayIndex;
+  const defaults = createInitialCareerState(validBay);
+  for (const tool of Object.keys(defaults.utilityBelt) as UtilityToolId[]) {
+    const owned = parsed.utilityBelt?.[tool];
+    if (typeof owned === 'boolean') defaults.utilityBelt[tool] = owned;
+  }
+  const storedGear = Array.isArray(parsed.storedGear) ? [...parsed.storedGear] : [];
+  for (const tool of equippedTools(defaults.utilityBelt).slice(3)) {
+    defaults.utilityBelt[tool] = false;
+    storedGear.push({ tool });
+  }
+  const incomingVersion = typeof parsed.schemaVersion === 'number' && Number.isFinite(parsed.schemaVersion)
+    ? parsed.schemaVersion
+    : 1;
+  return {
+    ...defaults,
+    ...parsed,
+    schemaVersion: Math.max(SAVE_SCHEMA_VERSION, incomingVersion),
+    nextIdSeq: typeof parsed.nextIdSeq === 'number' && Number.isFinite(parsed.nextIdSeq) ? Math.max(0, Math.floor(parsed.nextIdSeq)) : 0,
+    fleetContracts: Array.from({ length: parsed.aiFleetCount ?? 0 }, (_, i) =>
+      parsed.fleetContracts?.[i] ?? newContract()),
+    placeableInventory: parsed.safeDirtyCash === undefined
+      ? [...(parsed.placeableInventory ?? []), { id: 'legacy_stash', kind: 'strongbox', value: 0 }]
+      : parsed.placeableInventory ?? [],
+    utilityBelt: defaults.utilityBelt,
+    storedGear,
+    storedRoadCars: parsed.storedRoadCars ?? {},
+    vehicleCondition: parsed.vehicleCondition ?? {},
+    bayIndex: validBay,
+  };
+}
+
 function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyState {
   if (typeof localStorage === 'undefined') return createInitialCareerState(bayIndex);
   try {
     const raw = localStorage.getItem(key) ?? (key === STORAGE_KEY ? localStorage.getItem(LEGACY_STORAGE_KEY) : null);
     if (!raw) return createInitialCareerState(bayIndex);
-    const parsed = JSON.parse(raw) as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown };
-    // Migrate pre-rename saves (Syndicate Debt -> Loan Shark Debt)
-    if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
-    delete parsed.syndicateDebt;
-    delete parsed.ownedVehicleArchetypes; // removed unwired vehicle-buying field
-    const defaults = createInitialCareerState(bayIndex);
-    for (const tool of Object.keys(defaults.utilityBelt) as UtilityToolId[]) {
-      const owned = parsed.utilityBelt?.[tool];
-      if (typeof owned === 'boolean') defaults.utilityBelt[tool] = owned;
-    }
-    const storedGear = parsed.storedGear ?? [];
-    for (const tool of equippedTools(defaults.utilityBelt).slice(3)) {
-      defaults.utilityBelt[tool] = false;
-      storedGear.push({ tool });
-    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const migrated = migrateCareerSave(parsed, bayIndex);
     return {
-      ...defaults,
-      ...parsed,
-      fleetContracts: Array.from({ length: parsed.aiFleetCount ?? 0 }, (_, i) =>
-        parsed.fleetContracts?.[i] ?? newContract()),
-      placeableInventory: parsed.safeDirtyCash === undefined
-        ? [...(parsed.placeableInventory ?? []), { id: 'legacy_stash', kind: 'strongbox', value: 0 }]
-        : parsed.placeableInventory ?? [],
-      utilityBelt: defaults.utilityBelt,
-      storedGear,
-      storedRoadCars: parsed.storedRoadCars ?? {},
-      vehicleCondition: parsed.vehicleCondition ?? {},
+      ...migrated,
       bayIndex,
       heat: 0,
       bustedTimer: 0,
@@ -326,8 +353,9 @@ export function takeFromStash(state: CareerEconomyState): { ok: boolean; msg: st
 }
 
 export function saveCareerToStorage(state: CareerEconomyState): void {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined' || ephemeralCareers.has(state)) return;
   try {
+    if (!state.schemaVersion || state.schemaVersion < SAVE_SCHEMA_VERSION) state.schemaVersion = SAVE_SCHEMA_VERSION;
     localStorage.setItem(careerStorageKeys.get(state) ?? STORAGE_KEY, JSON.stringify(state));
   } catch {
     // ignore quota errors
@@ -384,8 +412,8 @@ export function tickCareerEconomy(
       state.activeRaid = null;
       saveCareerToStorage(state);
     }
-  } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && Math.random() < dt * 0.012) {
-    const frontId = state.ownedFrontIds[Math.floor(Math.random() * state.ownedFrontIds.length)];
+  } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && roll() < dt * 0.012) {
+    const frontId = state.ownedFrontIds[Math.floor(roll() * state.ownedFrontIds.length)];
     const front = city.frontBusinesses.find((f) => f.id === frontId);
     if (front) {
       state.activeRaid = {
@@ -684,11 +712,15 @@ export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg:
   return { ok: true, msg: `Dispatched AI Company Van #${state.aiFleetCount} across Harbor City!` };
 }
 
-export function startNextFreightJob(state: CareerEconomyState, index: number): { ok: boolean; msg: string } {
+export function startNextFreightJob(
+  state: CareerEconomyState,
+  index: number,
+  nextId: (prefix: string) => string = (prefix) => `${prefix}_${Date.now()}`
+): { ok: boolean; msg: string } {
   const tpl = FREIGHT_JOBS[index];
   if (!tpl || state.freightCompleted < tpl.unlock) return { ok: false, msg: 'Finish more freight runs to unlock this route.' };
   state.activeFreightJob = {
-    id: `freight_${Date.now()}`,
+    id: nextId('freight'),
     offerIndex: index,
     kind: tpl.kind,
     title: tpl.title,

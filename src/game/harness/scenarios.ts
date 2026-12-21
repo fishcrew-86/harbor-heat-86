@@ -48,7 +48,7 @@ import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { hiddenRoom, hideoutBackYaw, getHideoutListing, getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { coolerPowered } from '../modes/coolerPower';
 import { FREIGHT_JOBS } from '../data/economyConfig';
-import { tryPickupNearestItem, giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
+import { tryPickupNearestItem, giveItemToAgent, loadOrUnloadVehicleTrunk, spillOneItemOnImpact } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
 import { resolveVehicleToVehicleCollisions, stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -62,7 +62,7 @@ import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
 import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
-import { cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
+import { SAVE_SCHEMA_VERSION, createInitialCareerState, markEphemeralCareer, migrateCareerSave, cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
 /**
  * Playable scenario tests: each one plays a real gameplay loop through the agent harness
@@ -304,6 +304,31 @@ const scenarios: Scenario[] = [
       expect(job.offerIndex === 1 && !job.pickedUp && next.sim.items.filter(i => i.freightJobId === job.id).length === 1, 'reload cargo at depot');
       next.dispose();
       h.dispose();
+    }),
+  },
+  {
+    name: 'seam (#2): schema v2 lossless migration, future version preservation, and ephemeral save isolation',
+    run: () => withSaves(() => {
+      expect(SAVE_SCHEMA_VERSION === 2, 'schema version 2');
+      const v1 = migrateCareerSave({ cleanCash: 100, heat: 3, bayIndex: 4 }, 1);
+      expect(v1.schemaVersion === 2 && v1.cleanCash === 100 && v1.heat === 3 && v1.bayIndex === 4, 'lossless v1 migration');
+      const v3 = migrateCareerSave({ schemaVersion: 3, cleanCash: 500, futureFlag: true } as Record<string, unknown>, 1) as unknown as Record<string, unknown>;
+      expect(v3.schemaVersion === 3 && v3.cleanCash === 500 && v3.futureFlag === true, 'preserve v3 + unknown keys');
+      const p1 = loadCareerFromStorage(1);
+      p1.cleanCash = 7777;
+      saveCareerToStorage(p1);
+      const p2 = createInitialCareerState(2);
+      p2.cleanCash = 1234;
+      markEphemeralCareer(p2);
+      saveCareerToStorage(p2);
+      const reloaded = loadCareerFromStorage(1);
+      expect(reloaded.cleanCash === 7777 && reloaded.schemaVersion === 2, `p2 overwrote p1 save: ${reloaded.cleanCash}`);
+      const mkAgent = () => ({ id: 'a', pos: { x: 0, y: 0, z: 0 }, slots: ['it_1'] } as unknown as Parameters<typeof spillOneItemOnImpact>[0]);
+      const itA = createItem('cash_dirty', { x: 0, y: 0, z: 0 }); itA.id = 'it_1';
+      const itB = createItem('cash_dirty', { x: 0, y: 0, z: 0 }); itB.id = 'it_1';
+      spillOneItemOnImpact(mkAgent(), [itA], () => 0.25);
+      spillOneItemOnImpact(mkAgent(), [itB], () => 0.25);
+      expect(itA.vel.x === itB.vel.x && itA.vel.z === itB.vel.z, 'deterministic spill');
     }),
   },
   {
