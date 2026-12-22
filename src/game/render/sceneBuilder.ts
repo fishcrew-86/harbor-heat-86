@@ -92,7 +92,7 @@ function createSignTexture(title: string, subtitle?: string, bgHex = '#1e3a5f', 
   if (subtitle) {
     ctx.fillStyle = '#fcd34d';
     ctx.font = 'bold 20px monospace';
-    ctx.fillText(subtitle, 256, 96);
+    ctx.fillText(subtitle, 256, 96, 472);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -684,9 +684,10 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
 
   const steelMat = flatMat(0x475569, 0.55, 0.5);
   const hw = g.spanWidth * 0.5;
+  const topY = g.height + 1.25;
   for (const sx of [-hw, hw]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, g.height, 0.55), steelMat);
-    leg.position.set(sx, g.height * 0.5, 0);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, topY, 0.55), steelMat);
+    leg.position.set(sx, topY * 0.5, 0);
     leg.castShadow = true;
     const foot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 1.1), flatMat(0x6b7280, 0.88));
     foot.position.set(sx, 0.175, 0);
@@ -694,7 +695,7 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
   }
 
   const beam = new THREE.Mesh(new THREE.BoxGeometry(g.spanWidth + 0.6, 0.45, 0.45), steelMat);
-  beam.position.set(0, g.height, 0);
+  beam.position.set(0, topY, 0);
   group.add(beam);
 
   const hexStr = `#${g.color.toString(16).padStart(6, '0')}`;
@@ -702,10 +703,20 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
   const boardMat = tex
     ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.6 })
     : flatMat(g.color, 0.5, 0.15);
-  const board = new THREE.Mesh(new THREE.BoxGeometry(Math.min(14, g.spanWidth - 2.5), 2.3, 0.28), boardMat);
-  board.position.set(0, g.height - 0.1, 0);
+  const boardW = Math.min(14, g.spanWidth - 2.5);
+  const boardY = g.height - 0.1;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(boardW, 2.3, 0.28), boardMat);
+  board.position.set(0, boardY, 0);
   board.castShadow = true;
   group.add(board);
+
+  // Hanger brackets linking the suspended sign board cleanly up to the overhead beam
+  const hangerH = topY - (boardY + 1.15);
+  for (const hx of [-boardW * 0.35, boardW * 0.35]) {
+    const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.18, Math.max(0.1, hangerH), 0.18), steelMat);
+    hanger.position.set(hx, boardY + 1.15 + hangerH * 0.5, 0);
+    group.add(hanger);
+  }
 
   return group;
 }
@@ -1112,32 +1123,6 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const g of city.gantries) {
     root.add(createStreetGantryMesh(g));
   }
-  for (const sign of city.wayfindingSigns ?? []) {
-    const texture = createSignTexture(sign.label, sign.sublabel, sign.color);
-    if (!texture) continue;
-    const faceHeight = sign.width / 3.4;
-    const group = new THREE.Group();
-    group.position.set(sign.pos.x, sign.baseY, sign.pos.z);
-    group.rotation.y = sign.yaw;
-    const board = new THREE.Mesh(
-      new THREE.PlaneGeometry(sign.width, faceHeight),
-      new THREE.MeshBasicMaterial({ map: texture }),
-    );
-    board.position.y = sign.pos.y - sign.baseY;
-    const backing = new THREE.Mesh(new THREE.PlaneGeometry(sign.width, faceHeight), flatMat(0x465056, 0.7));
-    backing.position.set(0, board.position.y, -0.025);
-    backing.rotation.y = Math.PI;
-    group.add(board, backing);
-    const postHeight = board.position.y - faceHeight * 0.25;
-    const steel = flatMat(0x465056, 0.7);
-    for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, postHeight, 0.11), steel);
-      post.position.set(side * sign.width * 0.37, postHeight / 2, -0.09);
-      group.add(post);
-    }
-    root.add(group);
-  }
-
   for (const sign of city.wayfindingSigns ?? []) {
     const texture = createSignTexture(sign.label, sign.sublabel, sign.color);
     if (!texture) continue;
