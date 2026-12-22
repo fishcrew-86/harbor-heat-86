@@ -1,4 +1,5 @@
 import type { Vec3, VehicleArchetypeId } from '../data/types';
+import type { PropSync } from '../sim/propCollision';
 
 export interface PeerStatePacket {
   peerId: string;
@@ -21,6 +22,8 @@ export type RoomSyncMessage =
   | { type: 'state'; payload: PeerStatePacket }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
+  | { type: 'props'; peerId: string; props: PropSync[]; forPeer?: string }
+  | { type: 'props_up'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'door'; peerId: string; doorId: string }
   | { type: 'leave'; peerId: string };
@@ -32,6 +35,12 @@ export interface RoomSyncCallbacks {
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273) */
   onDoorPressed?: (doorId: string) => void;
+  /** Street props down right now, for a player joining (#141) */
+  knockedProps?: () => PropSync[];
+  /** Another player knocked, kicked or settled street props (#141) */
+  onProps?: (props: PropSync[]) => void;
+  /** The host stood street props back up (#141) */
+  onPropsUp?: (ids: string[]) => void;
 }
 
 /**
@@ -101,6 +110,8 @@ export class RoomSyncAdapter {
       if (!this.peers.has(msg.payload.peerId) && this.isHost) {
         const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
         if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, forPeer: msg.payload.peerId, ids });
+        const props = this.callbacks.knockedProps?.() ?? [];
+        if (props.length) this.transmit({ type: 'props', peerId: this.peerId, forPeer: msg.payload.peerId, props });
       }
       this.peers.set(msg.payload.peerId, { ...msg.payload, ts: Date.now() });
     } else if (msg.type === 'host_world') {
@@ -112,6 +123,14 @@ export class RoomSyncAdapter {
         if (msg.forPeer !== this.peerId) return;
       } else if (msg.peerId !== [this.peerId, ...this.peers.keys()].sort()[0]) return;
       this.callbacks.onGlass?.(msg.ids, msg.forPeer !== undefined);
+    } else if (msg.type === 'props') {
+      if (msg.peerId === this.peerId || !Array.isArray(msg.props)) return;
+      if (msg.forPeer !== undefined && msg.forPeer !== this.peerId) return;
+      this.callbacks.onProps?.(msg.props);
+    } else if (msg.type === 'props_up') {
+      // only the host stands props back up
+      if (msg.peerId === this.peerId || !Array.isArray(msg.ids) || msg.peerId !== [this.peerId, ...this.peers.keys()].sort()[0]) return;
+      this.callbacks.onPropsUp?.(msg.ids);
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
@@ -150,6 +169,16 @@ export class RoomSyncAdapter {
 
   sendGlassBreak(id: string): void {
     if (this.isHost) this.transmit({ type: 'glass', peerId: this.peerId, ids: [id] });
+  }
+
+  /** Street props this player knocked, kicked or saw settle (#141) */
+  sendProps(props: PropSync[]): void {
+    if (props.length && this.peers.size) this.transmit({ type: 'props', peerId: this.peerId, props });
+  }
+
+  /** The host stood street props back up (#141) */
+  sendPropsUp(ids: string[]): void {
+    if (ids.length && this.isHost && this.peers.size) this.transmit({ type: 'props_up', peerId: this.peerId, ids });
   }
 
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
