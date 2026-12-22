@@ -208,10 +208,10 @@ export function createCoastGuardVisuals(city: CityConfig): {
     beamGeo.rotateX(-Math.PI / 2);
     const beamMat = new THREE.MeshBasicMaterial({
       map: beamTex ?? undefined,
-      color: 0xfff3c4,
+      color: 0xffeeb5,
       transparent: true,
       opacity: 0.03,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
       side: THREE.FrontSide,
     });
@@ -299,8 +299,8 @@ export function createCoastGuardVisuals(city: CityConfig): {
       p.spotDisc.scale.setScalar(inCurfew ? 1.25 : 1.0);
 
       // Crisp restrained volumetric night beam vs subtle daytime glint
-      p.beamMat.opacity = 0.02 + clampedNight * (inCurfew ? 0.19 : 0.14);
-      p.spotMat.opacity = 0.04 + clampedNight * (inCurfew ? 0.32 : 0.22);
+      p.beamMat.opacity = 0.02 + clampedNight * (inCurfew ? 0.14 : 0.11);
+      p.spotMat.opacity = 0.04 + clampedNight * (inCurfew ? 0.28 : 0.2);
       p.wakeMat.opacity = 0.42 + clampedNight * 0.12;
 
       // Alternating red/blue law-enforcement rooftop beacon pulse (keep both readable on any frame)
