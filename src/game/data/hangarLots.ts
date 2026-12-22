@@ -107,9 +107,5 @@ export function addHangarLots(city: CityConfig): CityConfig {
       return { id: `spawn_private_hangar_${i + 1}_plane`, kind: 'vehicle' as const, archetype: 'plane' as const, x: stand.x, z: stand.z,
         baseY: stand.baseY, yaw: stand.yaw, label: `Bush Plane ${i + 1}` };
     })],
-    wayfindingSigns: [...(city.wayfindingSigns ?? []), ...lots.map(({ building }, i) => ({
-      label: `PRIVATE HANGAR ${i + 1}`, sublabel: 'HARBOR COUNTY AIRSTRIP', pos: { x: APRON.x1 - 0.6, y: 3, z: building.z - LOT_LEN / 2 + 3.4 },
-      baseY: 0, yaw: Math.PI / 2, width: 3.4, color: '#2b3a3f',
-    }))],
   };
 }
