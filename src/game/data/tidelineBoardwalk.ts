@@ -106,7 +106,7 @@ export function addTidelineBoardwalk(city: CityConfig): CityConfig {
       tideline_roof_return: { roadNodeId: roadReturn, via: [] },
     },
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'PARKING', sublabel: 'HOTEL ROOF VIA BRIDGE', pos: { x: -263, y: 2.6, z: 21.8 }, baseY: 0, yaw: Math.PI / 2, width: 3.8, color: '#245353' },
+      { label: 'PARKING', sublabel: 'HOTEL ROOF VIA BRIDGE', pos: { x: -263, y: 2.6, z: 23.6 }, baseY: 0, yaw: Math.PI / 2, width: 3.8, color: '#245353' },
       { label: 'HOTEL ROOF', sublabel: 'SERVICE BRIDGE AHEAD', pos: { x: -308, y: 7.8, z: 22.8 }, baseY: roofY, yaw: Math.PI / 2, width: 3.7, color: '#245353' },
       { label: 'BACK LANE', sublabel: 'ROOF EXIT', pos: { x: -333, y: 7.7, z: 5.2 }, baseY: roofY, yaw: 0, width: 3.5, color: '#245353' },
       { label: 'TIDELINE TERRACE', sublabel: 'HARBOR OVERLOOK', pos: { x: -344, y: 7.7, z: 27.6 }, baseY: roofY, yaw: Math.PI, width: 5, color: '#624735' },

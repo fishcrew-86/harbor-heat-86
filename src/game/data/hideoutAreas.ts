@@ -397,19 +397,16 @@ function build(area: HideoutArea, firstBay: number) {
     const { x, z, yaw: y } = sites[i].nodes.return_parking;
     return { bayIndex: firstBay + i, x, z, yaw: y, baseY: G, siteId: sites[i].id };
   });
-  // a raised compound's sign stands at the foot of its ramp
+  // a raised compound's sign stands at the foot of its ramp, clear of street poles; ground signs sit clear of the fence/gate
   const sign = { label: area.name.toUpperCase(), sublabel: `UNITS 1–${n}`,
-    pos: G ? p3(gateU + 5, -RAMP + 1, 3.2) : p3(gateU + gate / 2 + 2.2, -0.6, 3.2), baseY: 0,
+    pos: G ? p3(gateU + 7.5, -RAMP + 1, 3.2) : p3(gateU + gate / 2 + 2.2, -1.6, 3.2), baseY: 0,
     yaw: outward, width: 3.6, color: '#2b3a3f' };
-  // a number plate over each door; a unit whose door faces south already has its name in neon there
+  // a compact number plate above the cyan lintel over each door; a unit whose door faces south already has its name in neon there
   const plates = area.road === 'south' ? [] : buildings.map((b, i) => ({
-    label: `${area.unitName.toUpperCase()} ${i + 1}`, sublabel: area.name.toUpperCase(), pos: p3(u0 + W * (i + 0.5), Y - 0.2, G + 4.9),
-    baseY: G + 4.9 - 0.6, yaw: outward, width: 4.2, color: '#2b3a3f',
+    label: `${area.unitName.toUpperCase()} ${i + 1}`, sublabel: '', pos: p3(u0 + W * (i + 0.5), Y - 0.2, G + 5.75),
+    baseY: G + 5.75 - 0.45, yaw: outward, width: 2.8, color: '#2b3a3f',
   }));
-  // a sign at the side gate for people on foot (on a raised compound, at the foot of its outside stair)
-  const sideSign = { label: 'SIDE GATE', sublabel: area.name.toUpperCase(),
-    pos: G ? p3(-hw - 3.6, sideGate.v0 - 14, 2.4) : p3(-hw - 0.6, sideGate.v0 - 1.4, 2.4), baseY: 0, yaw: G ? outward : yaw(-rx, -rz), width: 2.6, color: '#2b3a3f' };
-  const signs = [sign, ...plates, sideSign];
+  const signs = [sign, ...plates];
   // each drivable boat's berth beside its slip, bow out to sea: a Site node, so its spawn goes through a Placement
   const boats = area.jetty ? slipUs.slice(0, DRIVABLE_BOATS).map((u, i) => {
     const nodeId = `boat_berth_${i + 1}`;
