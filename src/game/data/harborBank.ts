@@ -85,10 +85,6 @@ export function addHarborBank(city: CityConfig): CityConfig {
       { id: 'bank_walk_column_east', x: -58.5, z: -55.3, baseY: 0, topY: 13.65, depth: 0.8, width: 0.8, color: 0x6b7775 },
       { id: 'bank_walk_column_west', x: -72, z: -55.3, baseY: 0, topY: 13.65, depth: 0.8, width: 0.8, color: 0x6b7775 },
     ],
-    wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'BANK SERVICE STAIR', sublabel: 'ROOF ACCESS', pos: { x: -61, y: 2.7, z: -53 }, baseY: 0,
-        width: 3.7, yaw: 0, color: '#3b5149' },
-    ],
     gpsExits: {
       ...city.gpsExits,
       ...Object.fromEntries([...roofDecks, ...landings.slice(1)].map(({ id }) => [id, {
