@@ -75,7 +75,6 @@ export function addMarshTrack(city: CityConfig): CityConfig {
     }],
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
       { label: 'SOUTH MARSH', sublabel: 'DIRT TRACK', pos: { x: west.x - 7, y: 2.65, z: west.z + 9 }, baseY: 0, yaw: Math.PI, width: 3.7, color: '#55563a' },
-      { label: 'SOUTH MARSH', sublabel: 'DIRT TRACK', pos: { x: east.x + 7, y: 2.65, z: east.z + 9 }, baseY: 0, yaw: Math.PI, width: 3.7, color: '#55563a' },
     ],
   };
 }
