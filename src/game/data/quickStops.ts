@@ -163,8 +163,5 @@ export function addQuickStops(city: CityConfig): CityConfig {
       { id: 'marsh_gas_canopy', label: 'Marsh Road Gas canopy', x: 450, z: 142, topY: 5.2, thickness: 0.5, width: 8, depth: 19, color: 0xd0392b },
     ],
     pillars: [...city.pillars, ...[132.5, 151.5].map((z) => ({ id: `marsh_gas_canopy_post_${z}`, x: 450, z, baseY: 0.03, topY: 4.7, width: 0.45, depth: 0.45, color: 0xe9e4d8 }))],
-    wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'GAS', sublabel: 'REGULAR  UNLEADED', pos: { x: 440.5, y: 3, z: 128.5 }, baseY: 0, yaw: -Math.PI / 2, width: 2.4, color: '#7a1f17' },
-    ],
   };
 }
