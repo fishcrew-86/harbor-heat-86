@@ -128,18 +128,21 @@ function makeBeamShaderMaterial(): THREE.ShaderMaterial {
     blending: THREE.AdditiveBlending,
     side: THREE.FrontSide,
     uniforms: {
-      uColor: { value: new THREE.Color(0xffe8a8) },
+      uColor: { value: new THREE.Color(0xffdf9a) },
       uOpacity: { value: 0.04 },
     },
     vertexShader: `
       varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vViewPos;
       varying vec3 vNormalView;
-      varying vec3 vViewDir;
       void main() {
         vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vec4 mvPos = viewMatrix * wp;
+        vViewPos = mvPos.xyz;
         vNormalView = normalize(normalMatrix * normal);
-        vViewDir = normalize(-mvPos.xyz);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -147,13 +150,17 @@ function makeBeamShaderMaterial(): THREE.ShaderMaterial {
       uniform vec3 uColor;
       uniform float uOpacity;
       varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vViewPos;
       varying vec3 vNormalView;
-      varying vec3 vViewDir;
       void main() {
-        float rim = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 2.1);
-        float lenFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
-        float alpha = uOpacity * rim * lenFade;
-        gl_FragColor = vec4(uColor, alpha);
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(-vViewPos);
+        float rim = pow(abs(dot(N, V)), 3.2);
+        float lenFade = pow(vUv.y, 1.5) * smoothstep(1.0, 0.88, vUv.y);
+        float groundFade = smoothstep(0.15, 1.8, vWorldPos.y);
+        float alpha = uOpacity * rim * lenFade * groundFade;
+        gl_FragColor = vec4(uColor * alpha, 1.0);
       }
     `,
   });
@@ -219,8 +226,8 @@ export function createCoastGuardVisuals(city: CityConfig): {
 
     // Soft Fresnel-feathered volumetric cone matching the streetlamp cones on the island
     const beamLen = 92;
-    const coneRadius = 7.4;
-    const beamGeo = new THREE.CylinderGeometry(0.26, coneRadius, beamLen, 24, 1, true);
+    const coneRadius = 3.6;
+    const beamGeo = new THREE.CylinderGeometry(0.32, coneRadius, beamLen, 32, 16, true);
     beamGeo.translate(0, -beamLen * 0.5, 0);
     beamGeo.rotateX(-Math.PI / 2);
     const beamMat = makeBeamShaderMaterial();
@@ -235,10 +242,13 @@ export function createCoastGuardVisuals(city: CityConfig): {
       opacity: 0.08,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -8,
     });
     const spotDisc = new THREE.Mesh(new THREE.CircleGeometry(15, 24), spotMat);
     spotDisc.rotation.x = -Math.PI / 2;
-    spotDisc.position.set(drop.x, waterY + 0.16, drop.z);
+    spotDisc.position.set(drop.x, 0.14, drop.z);
     group.add(spotDisc);
 
     const entry: PatrolInstance = {
@@ -293,23 +303,23 @@ export function createCoastGuardVisuals(city: CityConfig): {
       p.boatTilt.rotation.z = Math.sin(elapsedSec * 1.9 + p.phase) * 0.032;
       p.boatTilt.rotation.x = Math.cos(elapsedSec * 1.35 + p.phase) * 0.022;
 
-      // Sweeping spotlight target arcing across the island drop pad shoreline
+      // Sweeping spotlight target arcing across the island drop pad shoreline (aimed above y=0 plateau)
       const sweepOffset = Math.sin(elapsedSec * sweepSpeed + p.phase) * sweepAmpX;
       const tx = p.padX + sweepOffset;
       const tz = p.padZ;
-      targetVec.set(tx, waterY + 0.15, tz);
+      targetVec.set(tx, 1.4, tz);
       p.beamPivot.lookAt(targetVec);
 
       const dist = Math.hypot(tx - bx, tz - bz);
       const scaleZ = Math.max(0.55, Math.min(1.45, dist / 92));
       p.beamPivot.scale.set(inCurfew ? 1.2 : 1.0, inCurfew ? 1.2 : 1.0, scaleZ);
 
-      p.spotDisc.position.set(tx, Math.max(waterY + 0.16, 0.18), tz);
+      p.spotDisc.position.set(tx, 0.14, tz);
       p.spotDisc.scale.setScalar(inCurfew ? 1.25 : 1.0);
 
       // Soft feathered volumetric night beam matching island streetlamp haze
-      p.beamMat.uniforms.uOpacity.value = 0.03 + clampedNight * (inCurfew ? 0.34 : 0.25);
-      p.spotMat.opacity = 0.04 + clampedNight * (inCurfew ? 0.3 : 0.22);
+      p.beamMat.uniforms.uOpacity.value = 0.02 + clampedNight * (inCurfew ? 0.4 : 0.28);
+      p.spotMat.opacity = 0.04 + clampedNight * (inCurfew ? 0.28 : 0.2);
       p.wakeMat.opacity = 0.42 + clampedNight * 0.12;
 
       // Alternating red/blue law-enforcement rooftop beacon pulse (keep both readable on any frame)
