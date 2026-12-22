@@ -22,6 +22,7 @@ import {
   createRemotePeerRig,
   createVehicleRig,
   syncAgentRig,
+  itemHold,
   syncItemRig,
   syncVehicleRig,
   type AgentRig,
@@ -555,7 +556,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
       const held = a.slots[a.activeSlot];
       if (a.isLocal) cameraRig.carryingBulk = held !== null && bulkIds.has(held);
-      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, held !== null && bulkIds.has(held), gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
+      const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
+      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       if (a.isLocal) fishingRig.sync(rig, sim.fishing.cast);
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
