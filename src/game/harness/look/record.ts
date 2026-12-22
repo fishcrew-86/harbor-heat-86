@@ -579,7 +579,44 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians,
+/** Police and gang drivers step out on foot (#461): a cop arrest at Heat 1, a cop shootout at Heat 3, a gang ambush. */
+async function crews(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  // Standing on the first police dispatch point; the summoned car parks 10 m ahead. Filmed side-on from the kerb
+  const sp = HARBOR_CITY.spawns.find((s) => s.id === 'spawn_police_1')!;
+  const yaw = sp.yaw ?? 0;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
+  const you = { x: sp.x, z: sp.z };
+  const mid = { x: you.x + fx * 5, z: you.z + fz * 5 };
+  await d.hud(false);
+  const takes = [
+    ['Heat 1: the cop gets out and arrests you', { summon: 'police', heat: 1 }, 6],
+    ['Heat 3: the cop gets out and shoots', { summon: 'police', heat: 3 }, 4],
+    ['A hostile gang jumps out and shoots', { summon: 'gang', heat: 0 }, 4],
+  ] as const;
+  for (const [label, cheat, sec] of takes) {
+    d.rec(false);
+    await d.run({ cmd: 'reset' });
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await d.run({ cmd: 'wait', seconds: 0.5 });
+    await d.run({ cmd: 'cheat', teleport: { x: you.x, z: you.z, y: sp.baseY, yaw: yaw + Math.PI }, dirty: 0 });
+    await d.run({ cmd: 'wait', seconds: 0.3 });
+    await d.freeCam([mid.x + rx * 7.5 - fx * 1.5, sp.baseY + 1.9, mid.z + rz * 7.5 - fz * 1.5, mid.x, sp.baseY + 1, mid.z]);
+    await d.caption(label);
+    d.rec(true);
+    await d.wait(0.4);
+    await d.run({ cmd: 'cheat', summon: cheat.summon, heat: cheat.heat });
+    await d.wait(sec);
+    await d.still(label.slice(0, 12).replace(/\W+/g, '_'));
+    const { obs } = await d.run({ cmd: 'observe' });
+    log.push(`${label}: heat ${obs!.heat}`);
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, crews,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2) };
 
 async function main(): Promise<void> {

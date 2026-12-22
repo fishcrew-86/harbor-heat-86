@@ -776,6 +776,21 @@ export class AgentHarness {
     if (dirty !== undefined) this.sim.career.dirtyCash = dirty;
   }
 
+  /** Park a police (or hostile gang) car, stopped, 10 m ahead of you: test setup for the on-foot crews (#461) */
+  public cheatSummonCrew(kind: 'police' | 'gang'): string | null {
+    const me = this.sim.getLocalAgent();
+    const bot = this.sim.agents.find((a) => a.isBot && !a.isFleetDriver && a.alive && a.vehicleId && (kind === 'police' ? a.isPolice : !!a.gang));
+    const car = bot && this.sim.vehicles.find((v) => v.id === bot.vehicleId);
+    if (!bot || !car) return null;
+    car.pos = { x: me.pos.x + Math.sin(me.yaw) * 10, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * 10 };
+    car.yaw = me.yaw + Math.PI / 2;
+    car.vel = { x: 0, y: 0, z: 0 };
+    car.speed = 0;
+    bot.pos = { ...car.pos };
+    if (kind === 'gang') bot.botHostileToLocal = true;
+    return bot.id;
+  }
+
   public cheatHeat(heat: number): void {
     this.sim.career.heat = 0;
     if (heat > 0) this.sim.addHeat(heat);
