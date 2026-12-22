@@ -192,7 +192,7 @@ export function createCoastGuardVisuals(city: CityConfig): {
     const wake = new THREE.Mesh(wakeGeo, wakeMat);
     wake.rotation.x = -Math.PI / 2;
     wake.rotation.z = Math.PI;
-    wake.position.set(0, 0.08, -14.2);
+    wake.position.set(0, 0.14, -14.2);
     hullRoot.add(wake);
 
     // Searchlight pivot mounted at the cabin roof housing (local y=3.72, z=1.2)
@@ -271,12 +271,12 @@ export function createCoastGuardVisuals(city: CityConfig): {
     const patrolHalfZ = 14;
 
     for (const p of patrols) {
-      // Smooth figure-arc offshore patrol staying strictly in deep north bay water
+      // Smooth cusp-free offshore ellipse patrol staying strictly in deep north bay water
       const t = elapsedSec * speed + p.phase;
-      const bx = p.seaCenterX + Math.sin(t) * patrolHalfX;
-      const bz = p.seaCenterZ + Math.cos(t * 2) * patrolHalfZ;
-      const vx = Math.cos(t) * patrolHalfX * speed;
-      const vz = -Math.sin(t * 2) * 2 * patrolHalfZ * speed;
+      const bx = p.seaCenterX + Math.cos(t) * patrolHalfX;
+      const bz = p.seaCenterZ + Math.sin(t) * patrolHalfZ;
+      const vx = -Math.sin(t) * patrolHalfX * speed;
+      const vz = Math.cos(t) * patrolHalfZ * speed;
       p.hullRoot.position.set(bx, waterY + Math.sin(elapsedSec * 1.6 + p.phase) * 0.08, bz);
       p.hullRoot.rotation.y = Math.atan2(vx, vz);
 
