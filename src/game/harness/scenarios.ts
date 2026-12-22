@@ -2631,7 +2631,7 @@ const scenarios: Scenario[] = [
       const site = city.sites.find(({ id }) => id === 'bldg_front_laundromat')!;
       const shell = city.buildings.find(({ id }) => id === site.id)!;
       const front = city.frontBusinesses.find(({ id }) => id === 'front_laundromat')!;
-      expect(front.x === -76 && front.z === -16, `the purchase spot should stay on the pavement, got ${front.x},${front.z}`);
+      expect(front.x === -89.4 && front.z === -17.8, `the purchase spot should sit inside at the service desk, got ${front.x},${front.z}`);
       const local = h.sim.getLocalAgent();
       h.sim.getLocalVehicle()!.driverId = null;
       local.vehicleId = null;
