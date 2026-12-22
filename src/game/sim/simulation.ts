@@ -3618,7 +3618,7 @@ export class GameSimulation {
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
       if (VEHICLE_ARCHETYPES[res.vehicle.archetype].air) {
-        this.sandbox.pushEvent('Bush Plane — [W/S] throttle, [A/D] bank, [R]/Mouse pitch, [G] air-drop', 'info');
+        this.sandbox.pushEvent('Bush Plane — [W/S] throttle, [A/D] bank, [↑/↓]/Mouse pitch, [G] air-drop', 'info');
       } else {
         this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
       }

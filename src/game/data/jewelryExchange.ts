@@ -194,9 +194,6 @@ export function addJewelryExchange(city: CityConfig): CityConfig {
     decks: [...city.decks, ...decks],
     ramps: [...city.ramps, ...ramps],
     pillars: [...city.pillars, ...pillars],
-    wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'FIRE ESCAPE', sublabel: 'ROOF ACCESS', pos: { ...at(16, 13.2), y: 2.7 }, baseY: 0, width: 3.2, yaw: 0, color: '#4b5153' },
-    ],
     gpsExits: {
       ...city.gpsExits,
       ...Object.fromEntries(decks.filter(({ topY }) => topY > UPPER).map(({ id }) => [id, { roadNodeId: ROAD, via: descend }])),

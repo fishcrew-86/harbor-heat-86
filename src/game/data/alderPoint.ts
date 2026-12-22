@@ -198,7 +198,7 @@ export function addAlderPoint(city: CityConfig): CityConfig {
     props: [...city.props, ...yardProps],
     spawns: [...city.spawns, ...parkedCars],
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'ALDER POINT', sublabel: 'LINDEN ST  •  ALDER CT', pos: { x: -113.4, y: 2.75, z: -201 }, baseY: 0, yaw: 0, width: 3.4, color: '#38554c' },
+      { label: 'ALDER POINT', sublabel: 'LINDEN ST  •  ALDER CT', pos: { x: -113.4, y: 2.75, z: -194.0 }, baseY: 0, yaw: 0, width: 3.4, color: '#38554c' },
       { label: 'WREN PASSAGE', sublabel: 'PEDESTRIAN CUT-THROUGH', pos: { x: -225.8, y: 1.85, z: -234.4 }, baseY: 0.05, yaw: -Math.PI / 2, width: 1.8, color: '#53634d' },
     ],
   };
