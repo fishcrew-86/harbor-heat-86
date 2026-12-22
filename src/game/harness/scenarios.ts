@@ -6,10 +6,10 @@ import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
 import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { navFile, navHash } from './bakeNav';
 import { audibleTraffic } from '../audio/trafficAudio';
@@ -36,7 +36,7 @@ import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
 import { gunScenarios } from './gunScenarios';
 import { holdUpScenarios } from './holdUpScenarios';
-import { mvpPlacementsScenarios } from './mvpPlacementsScenarios';
+import { onFootAIScenarios } from './onFootAIScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
 import { purchaseHideout, tickCareerEconomy } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
@@ -2631,7 +2631,7 @@ const scenarios: Scenario[] = [
       const site = city.sites.find(({ id }) => id === 'bldg_front_laundromat')!;
       const shell = city.buildings.find(({ id }) => id === site.id)!;
       const front = city.frontBusinesses.find(({ id }) => id === 'front_laundromat')!;
-      expect(front.x === -89.4 && front.z === -17.8, `the purchase spot should sit inside at the service desk, got ${front.x},${front.z}`);
+      expect(front.x === -76 && front.z === -16, `the purchase spot should stay on the pavement, got ${front.x},${front.z}`);
       const local = h.sim.getLocalAgent();
       h.sim.getLocalVehicle()!.driverId = null;
       local.vehicleId = null;
@@ -6425,7 +6425,7 @@ const scenarios: Scenario[] = [
   },
   ...gunScenarios,
   ...holdUpScenarios,
-  ...mvpPlacementsScenarios,
+  ...onFootAIScenarios,
 ];
 
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {
@@ -6568,6 +6568,34 @@ function estimateWeight(name: string, cached: Record<string, number>): number {
   const lower = name.toLowerCase();
   const idx = HEAVY_HINTS.findIndex((h) => lower.includes(h));
   return idx >= 0 ? 50000 - idx * 2000 : 100;
+}
+
+const STATIC_SCENARIO_FILES = new Set([
+  'crewScenarios.ts',
+  'civilianScenarios.ts',
+  'gunScenarios.ts',
+  'holdUpScenarios.ts',
+]);
+const harnessDir = path.dirname(fileURLToPath(import.meta.url));
+const discoveredFiles = readdirSync(harnessDir)
+  .filter((f) => f.endsWith('Scenarios.ts') && !STATIC_SCENARIO_FILES.has(f))
+  .sort();
+for (const file of discoveredFiles) {
+  const mod = (await import(pathToFileURL(path.join(harnessDir, file)).href)) as Record<string, unknown>;
+  for (const exp of Object.values(mod)) {
+    if (
+      Array.isArray(exp) &&
+      exp.every(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof (item as Scenario).name === 'string' &&
+          typeof (item as Scenario).run === 'function',
+      )
+    ) {
+      scenarios.push(...(exp as Scenario[]));
+    }
+  }
 }
 
 if (!isMainThread && parentPort) {
