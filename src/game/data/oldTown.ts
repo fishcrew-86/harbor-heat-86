@@ -147,7 +147,7 @@ export function addOldTown(city: CityConfig): CityConfig {
       { id: 'old_town_foundry_north_rail', kind: 'partition', yaw: 0, solid: true, x: foundry.x, z: -94.75, baseY: roofY, height: 0.9, width: 30, depth: 0.45, color: 0x7d776a },
     ],
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'FOUNDRY GARAGE', sublabel: 'ROOF AND STREET EXIT', pos: { x: -269, y: 2.7, z: -88.5 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
+      { label: 'FOUNDRY GARAGE', sublabel: 'ROOF AND STREET EXIT', pos: { x: -269, y: 2.7, z: -84.8 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
       { label: 'FOUNDRY ROOF', sublabel: 'STRAIGHT ACROSS WALKOVER', pos: { x: -315, y: 7.6, z: -89 }, baseY: roofY, yaw: Math.PI / 2, width: 4.6, color: '#694732' },
       { label: 'YARD DROP', sublabel: 'LOWER RECOVERY LANE', pos: { x: -298, y: 7.4, z: -91.5 }, baseY: roofY, yaw: 0, width: 3.8, color: '#674a39' },
       { label: 'STREET EXIT', sublabel: 'TURN TOWARD FOUNDRY STREET', pos: { x: -343.5, y: 7.6, z: -74 }, baseY: roofY, yaw: Math.PI, width: 4.2, color: '#38534b' },
