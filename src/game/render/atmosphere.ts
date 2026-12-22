@@ -5,6 +5,8 @@ import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import type { QualityPreset } from './graphicsQuality';
 import type { CityConfig } from '../data/types';
 import { streetLayout } from '../data/streetLayout';
 
@@ -230,15 +232,34 @@ export function createNeonSignTexture(text: string, colorHex: number): THREE.Can
   return t;
 }
 
+let neonHaloMat: THREE.MeshBasicMaterial | null = null;
+function getNeonHaloMaterial(): THREE.MeshBasicMaterial {
+  if (!neonHaloMat) {
+    neonHaloMat = new THREE.MeshBasicMaterial({
+      map: radialTexture(),
+      color: 0xffffff,
+      vertexColors: true,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    glowsAtNight(neonHaloMat, 'opacity', 0, 0.5);
+  }
+  return neonHaloMat;
+}
+
 export function createNeonSign(text: string, colorHex: number, width: number): THREE.Mesh {
   const tex = createNeonSignTexture(text, colorHex);
   const mat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, emissive: 0xffffff, emissiveMap: tex });
   // Bright enough to read as lit, but near the night bloom threshold: any hotter and the letters smear into a white blob.
   glowsAtNight(mat, 'emissiveIntensity', 0.6, 1.45);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), mat);
-  const haloMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: new THREE.Color(colorHex).multiplyScalar(0.9), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  glowsAtNight(haloMat, 'opacity', 0, 0.5);
-  const halo = new THREE.Mesh(new THREE.PlaneGeometry(width * 2.1, width * 0.95), haloMat);
+  const haloGeo = new THREE.PlaneGeometry(width * 2.1, width * 0.95);
+  const haloCol = new THREE.Color(colorHex).multiplyScalar(0.9);
+  const rgb = new Float32Array(haloGeo.attributes.position.count * 3);
+  for (let i = 0; i < rgb.length; i += 3) haloCol.toArray(rgb, i);
+  haloGeo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  const halo = new THREE.Mesh(haloGeo, getNeonHaloMaterial());
   // Behind the board, so the glow spills onto the wall around it and the board stays dark behind the letters.
   halo.position.z = -0.06;
   halo.renderOrder = 3;
@@ -276,6 +297,7 @@ export interface SkyUniforms {
   sunCol: { value: THREE.Color };
   night: { value: number };
   time: { value: number };
+  cloudDetail: { value: number };
 }
 
 /** Procedural sky: gradient, big soft 1980s sun with retro bands near the horizon, sunlit clouds, stars and moon at night. */
@@ -288,6 +310,7 @@ export function createSkyDome(): THREE.Mesh {
     sunCol: { value: new THREE.Color(0xfff4e0) },
     night: { value: 0 },
     time: atmoTime,
+    cloudDetail: { value: 1 },
   };
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -296,11 +319,12 @@ export function createSkyDome(): THREE.Mesh {
     uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-      varying vec3 vDir; uniform vec3 zenith, horizon, fogCol, sunDir, sunCol; uniform float night, time;
+      varying vec3 vDir; uniform vec3 zenith, horizon, fogCol, sunDir, sunCol; uniform float night, time, cloudDetail;
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
-      float fbm(vec2 p){ float a=.5, s=0.; for(int i=0;i<5;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.3); a*=.5; } return s; }
+      float fbm3(vec2 p){ float a=.5, s=0.; for(int i=0;i<3;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.3); a*=.5; } return s / 0.875; }
+      float fbm2(vec2 p){ float a=.5, s=0.; for(int i=0;i<2;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.3); a*=.5; } return s / 0.75; }
       void main(){
         vec3 d = normalize(vDir);
         float t = clamp(d.y, 0.0, 1.0);
@@ -311,7 +335,7 @@ export function createSkyDome(): THREE.Mesh {
         col += sunCol * (pow(sd, 6.0) * 0.35 + pow(sd, 48.0) * 0.6) * sunUp * (0.6 + 0.8 * exp(-t * 4.0));
         // sunlit clouds drifting slowly
         vec2 cuv = d.xz / (d.y + 0.25) + vec2(time * 0.004, 0.0);
-        float c = fbm(cuv * 0.8 + 3.0) * 0.7 + fbm(cuv * 2.6 - 4.0) * 0.35;
+        float c = cloudDetail > 0.5 ? (fbm3(cuv * 0.8 + 3.0) * 0.68 + fbm2(cuv * 2.4 - 4.0) * 0.34) : fbm2(cuv * 0.85 + 3.0);
         float cloud = smoothstep(0.5, 0.82, c) * smoothstep(0.02, 0.22, d.y);
         vec3 cloudCol = mix(mix(zenith, vec3(1.0), 0.55), sunCol * 1.15 + vec3(0.12, 0.05, 0.12), pow(sd, 3.0) * sunUp);
         cloudCol = mix(cloudCol, vec3(0.06, 0.06, 0.12), night * 0.85);
@@ -333,9 +357,11 @@ export function createSkyDome(): THREE.Mesh {
         // melt into the fog at the horizon line
         col = mix(fogCol, col, smoothstep(-0.02, 0.06, d.y));
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
-  const m = new THREE.Mesh(new THREE.SphereGeometry(620, 32, 16), mat);
+  const m = new THREE.Mesh(new THREE.SphereGeometry(280, 32, 16), mat);
   m.frustumCulled = false;
   m.renderOrder = -10;
   m.userData.sky = uniforms;
@@ -513,6 +539,40 @@ function createLampCones(n: number): THREE.InstancedMesh {
 /** Shared animation clock for shader-driven atmosphere elements (seconds). */
 export const atmoTime = { value: 0 };
 
+/* ---------------- procedural sky IBL ---------------- */
+
+/** Bake a lightweight 1980s harbor sky/horizon/ground PMREM once at startup so cars, glass and metal reflect light. */
+export function createHarborEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const envScene = new THREE.Scene();
+  const geo = new THREE.SphereGeometry(10, 24, 12);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        vec3 zenith = vec3(0.06, 0.22, 0.62);
+        vec3 horizon = vec3(0.42, 0.34, 0.26);
+        vec3 ground = vec3(0.035, 0.03, 0.028);
+        vec3 col = d.y >= 0.0
+          ? mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.55))
+          : mix(horizon * 0.45, ground, smoothstep(0.0, -0.35, d.y));
+        vec3 sunDir = normalize(vec3(0.45, 0.72, 0.52));
+        float sun = pow(max(dot(d, sunDir), 0.0), 32.0);
+        col += vec3(1.15, 1.0, 0.82) * sun;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  envScene.add(new THREE.Mesh(geo, mat));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const rt = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  geo.dispose();
+  mat.dispose();
+  return rt;
+}
+
 /* ---------------- post pipeline ---------------- */
 
 export interface PostFx {
@@ -520,6 +580,8 @@ export interface PostFx {
   setSize: (w: number, h: number) => void;
   /** Adds a screen effect (e.g. speed blur) after bloom and before the film grade. */
   addEffect: (pass: Pass) => void;
+  setQuality: (preset: QualityPreset) => void;
+  dispose: () => void;
 }
 
 const FS_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -615,61 +677,104 @@ class AtmospherePass extends Pass {
   }
 }
 
-/** Warm 1980s film grade: gentle S-curve, warm highlights / cool-violet night shadows, grain, soft vignette. */
+/** Warm 1980s film grade: gentle tint, subtle saturation and soft vignette (no pre-FXAA chromatic split or grain). */
 const GradeShader = {
   uniforms: { tDiffuse: { value: null as THREE.Texture | null }, time: atmoTime, night: nightU },
   vertexShader: FS_VERT,
   fragmentShader: `
     varying vec2 vUv; uniform sampler2D tDiffuse; uniform float time, night;
-    float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
     void main(){
       vec2 uv = vUv;
-      vec2 off = (uv - 0.5) * 0.0012;
-      vec3 col = vec3(texture2D(tDiffuse, uv + off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - off).b);
+      vec3 col = texture2D(tDiffuse, uv).rgb;
       float l = dot(col, vec3(.2126, .7152, .0722));
       vec3 shadowTint = mix(vec3(1.02, 0.98, 1.04), vec3(0.92, 0.9, 1.12), night);
       vec3 highTint = mix(vec3(1.06, 1.0, 0.9), vec3(1.08, 0.98, 0.92), night);
       col *= mix(shadowTint, highTint, smoothstep(0.05, 0.8, l));
       col = mix(vec3(l), col, 1.1);
-      col += vec3(0.012, 0.008, 0.02) * (1.0 - smoothstep(0.0, 0.25, l)); // lifted film blacks
+      col += vec3(0.003, 0.002, 0.006) * (1.0 - smoothstep(0.0, 0.25, l)); // subtle lifted film blacks
       float v = smoothstep(1.1, 0.4, length((uv - 0.5) * vec2(1.0, 0.85)));
-      col *= 0.72 + 0.28 * v;
-      col += (h21(uv * 913.0 + fract(time * 23.0)) - 0.5) * 0.018; // film grain
+      col *= 0.78 + 0.22 * v;
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
 
-/** HDR post pipeline: fog pass -> bloom (stronger at night) -> film grade -> tone-mapped output. */
+/** HDR post pipeline: fog pass -> bloom (stronger at night) -> film grade -> tone-mapped output -> FXAA. */
 export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): PostFx {
   const size = renderer.getSize(new THREE.Vector2());
-  const pr = renderer.getPixelRatio();
-  const target = new THREE.WebGLRenderTarget(size.x * pr, size.y * pr, { type: THREE.HalfFloatType });
+  const initPr = renderer.getPixelRatio();
+  const target = new THREE.WebGLRenderTarget(Math.max(1, Math.round(size.x * initPr)), Math.max(1, Math.round(size.y * initPr)), { type: THREE.HalfFloatType });
   const composer = new EffectComposer(renderer, target);
-  composer.setPixelRatio(pr);
-  const atmo = new AtmospherePass(scene, camera, size.x * pr, size.y * pr);
+  composer.setPixelRatio(initPr);
+  const atmo = new AtmospherePass(scene, camera, Math.max(1, Math.round(size.x * initPr)), Math.max(1, Math.round(size.y * initPr)));
   composer.addPass(atmo);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.35, 0.55, 0.9);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, size.x), Math.max(1, size.y)), 0.35, 0.42, 0.9);
   composer.addPass(bloom);
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
   composer.addPass(new OutputPass());
-  let last = performance.now();
-  const resize = (w: number, h: number) => {
-    composer.setSize(w, h);
-    atmo.setSize(w * pr, h * pr);
+  const CrispFXAAShader = {
+    ...FXAAShader,
+    fragmentShader: FXAAShader.fragmentShader
+      .replace('float _ContrastThreshold = 0.0312;', 'float _ContrastThreshold = 0.0625;')
+      .replace('float _RelativeThreshold = 0.063;', 'float _RelativeThreshold = 0.125;')
+      .replace('float _SubpixelBlending = 1.0;', 'float _SubpixelBlending = 0.25;'),
   };
-  resize(size.x, size.y);
+  const fxaa = new ShaderPass(CrispFXAAShader);
+  composer.addPass(fxaa);
+
+  let mode: QualityPreset['postFxMode'] = 'high';
+  let bloomScale = 0.75;
+  let viewW = Math.max(1, size.x);
+  let viewH = Math.max(1, size.y);
+  let last = performance.now();
+
+  const resize = (w: number, h: number) => {
+    viewW = Math.max(1, w);
+    viewH = Math.max(1, h);
+    const pr = renderer.getPixelRatio();
+    composer.setPixelRatio(pr);
+    composer.setSize(viewW, viewH);
+    const rw = Math.max(1, Math.round(viewW * pr));
+    const rh = Math.max(1, Math.round(viewH * pr));
+    atmo.setSize(rw, rh);
+    if (bloomScale > 0) {
+      bloom.setSize(Math.max(1, Math.round(viewW * bloomScale)), Math.max(1, Math.round(viewH * bloomScale)));
+    }
+    fxaa.uniforms.resolution.value.set(1 / rw, 1 / rh);
+  };
+  const setQuality = (preset: QualityPreset) => {
+    mode = preset.postFxMode;
+    bloomScale = preset.bloomScale;
+    grade.enabled = mode === 'high';
+    bloom.enabled = mode !== 'direct';
+    fxaa.enabled = mode !== 'direct';
+    resize(viewW, viewH);
+  };
+  resize(viewW, viewH);
   return {
     render: () => {
       const now = performance.now();
       atmoTime.value += Math.min(0.1, (now - last) / 1000);
       last = now;
-      bloom.strength = 0.22 + 0.5 * nightU.value;
-      bloom.threshold = 0.95 - 0.12 * nightU.value;
+      if (mode === 'direct') {
+        renderer.setRenderTarget(null);
+        renderer.render(scene, camera);
+        return;
+      }
+      bloom.strength = 0.20 + 0.42 * nightU.value;
+      bloom.threshold = 0.98 - 0.10 * nightU.value;
       composer.render();
     },
     setSize: resize,
     addEffect: (pass: Pass) => composer.insertPass(pass, composer.passes.indexOf(grade)),
+    setQuality,
+    dispose: () => {
+      atmo.target.depthTexture?.dispose();
+      atmo.target.dispose();
+      bloom.dispose();
+      composer.renderTarget1.dispose();
+      composer.renderTarget2.dispose();
+    },
   };
 }
 
@@ -735,6 +840,7 @@ export function sunDirection(hour: number, out = new THREE.Vector3()): THREE.Vec
 export interface TimeOfDayLighting {
   /** Set the clock (hours, 0-24) and the point the shadow frustum should follow. */
   update: (hour: number, focus: THREE.Vector3) => void;
+  applyQuality: (preset: QualityPreset) => void;
   sun: THREE.DirectionalLight;
 }
 
@@ -744,11 +850,14 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff4e2, 2.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  let shadowD = 95;
+  let shadowMapSize = 2048;
+  let fogDensityScale = 1;
+  let isDirect = false;
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   sun.shadow.camera.near = 10;
   sun.shadow.camera.far = 420;
-  const d = 95;
-  Object.assign(sun.shadow.camera, { left: -d, right: d, top: d, bottom: -d });
+  Object.assign(sun.shadow.camera, { left: -shadowD, right: shadowD, top: shadowD, bottom: -shadowD });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0003;
   sun.shadow.normalBias = 0.04;
@@ -758,7 +867,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   scene.background = new THREE.Color(0xcbdcec);
   const dir = new THREE.Vector3();
   const c = new THREE.Color();
-  const texel = (2 * d) / 2048;
+  let texel = (2 * shadowD) / shadowMapSize;
 
   const watchBlue = new THREE.Color(0x36329c);
   const update = (hour: number, focus: THREE.Vector3) => {
@@ -774,10 +883,11 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     sun.intensity = k.sunI * Math.min(1, Math.max(0.15, dir.y * 3));
     hemi.color.copy(lerpHex(a.hemiSky, b.hemiSky, t, c));
     hemi.groundColor.copy(lerpHex(a.hemiGround, b.hemiGround, t, c));
-    hemi.intensity = k.hemiI;
+    hemi.intensity = k.hemiI * (isDirect ? 0.94 + 0.55 * k.night : 0.94);
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.32, isDirect ? 0.08 : 0.02, k.night);
     renderer.toneMappingExposure = k.exposure;
     lerpHex(a.fog, b.fog, t, fog.color);
-    fog.density = 0.0009 * k.fogDensity;
+    fog.density = 0.0009 * k.fogDensity * fogDensityScale;
     (scene.background as THREE.Color).copy(fog.color);
     lerpHex(a.zenith, b.zenith, t, skyU.zenith.value);
     lerpHex(a.horizon, b.horizon, t, skyU.horizon.value);
@@ -796,6 +906,43 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     lampGlowU.value = glow;
     for (const g of glowRegistry) g.target[g.key] = g.day + (g.night - g.day) * glow;
   };
+  const applyQuality = (preset: QualityPreset) => {
+    skyU.cloudDetail.value = preset.skyCloudDetail;
+    fogDensityScale = preset.fogDensityScale;
+    isDirect = preset.postFxMode === 'direct';
+    scene.fog = fog;
+    shadowD = preset.shadowFrustumHalf;
+    shadowMapSize = preset.shadowMapSize;
+    texel = (2 * shadowD) / shadowMapSize;
+    Object.assign(sun.shadow.camera, { left: -shadowD, right: shadowD, top: shadowD, bottom: -shadowD });
+    sun.shadow.camera.updateProjectionMatrix();
+    if (sun.shadow.mapSize.x !== shadowMapSize || sun.shadow.mapSize.y !== shadowMapSize) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    }
+    sun.shadow.bias = preset.shadowMapType === 'basic' ? -0.0004 : -0.0003;
+    sun.shadow.normalBias = preset.shadowMapType === 'basic' ? 0.05 : 0.04;
+    const targetType = preset.shadowMapType === 'basic' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    if (renderer.shadowMap.type !== targetType) {
+      renderer.shadowMap.type = targetType;
+      renderer.shadowMap.needsUpdate = true;
+      scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          if (
+            mat instanceof THREE.MeshStandardMaterial ||
+            mat instanceof THREE.MeshPhongMaterial ||
+            mat instanceof THREE.MeshLambertMaterial
+          ) {
+            mat.needsUpdate = true;
+          }
+        }
+      });
+    }
+  };
   update(12, new THREE.Vector3());
-  return { update, sun };
+  return { update, applyQuality, sun };
 }

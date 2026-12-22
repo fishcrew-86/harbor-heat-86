@@ -15,9 +15,11 @@ import { buildPropMeshes, type PropMeshes } from './propMeshes';
  * ground breakup and litter are static and merged into one mesh per material.
  */
 
-/** Collects transformed geometry per material and merges it into one mesh each. */
+const DRESSING_CELL = 240;
+
+/** Collects transformed geometry per (material, spatial cell) and merges it into frustum-cullable chunks. */
 class Batch {
-  private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  private parts = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
@@ -28,20 +30,23 @@ class Batch {
     this.q.setFromEuler(this.e);
     this.m.compose(new THREE.Vector3(x, y, z), this.q, new THREE.Vector3(sx, sy, sz));
     g.applyMatrix4(this.m);
-    let list = this.parts.get(mat);
-    if (!list) this.parts.set(mat, (list = []));
-    list.push(g);
+    const key = `${mat.uuid}|${Math.floor(x / DRESSING_CELL)},${Math.floor(z / DRESSING_CELL)}`;
+    let bucket = this.parts.get(key);
+    if (!bucket) this.parts.set(key, (bucket = { mat, geos: [] }));
+    bucket.geos.push(g);
   }
   box(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, yaw = 0, pitch = 0): void {
     this.add(UNIT_BOX, mat, x, y, z, yaw, w, h, d, pitch);
   }
-  build(root: THREE.Group, shadows = true): void {
-    for (const [mat, geos] of this.parts) {
+  build(root: THREE.Group, noShadow: ReadonlySet<THREE.Material> = new Set()): void {
+    for (const { mat, geos } of this.parts.values()) {
       if (!geos.length) continue;
       const merged = mergeGeometries(geos, false);
       if (!merged) continue;
+      merged.computeBoundingSphere();
+      merged.computeBoundingBox();
       const mesh = new THREE.Mesh(merged, mat);
-      mesh.castShadow = shadows && !(mat as THREE.MeshStandardMaterial).transparent;
+      mesh.castShadow = !noShadow.has(mat) && !(mat as THREE.MeshStandardMaterial).transparent;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
@@ -296,6 +301,9 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
     if (!same(1, 0)) b.box(RIM, 0.06, CELL, M.sidewalk, x + CELL - RIM / 2, 0.03, z + CELL / 2);
   }
 
-  b.build(root);
+  const NO_SHADOW = new Set<THREE.Material>([
+    M.sidewalk, M.kerb, M.edgeLine, M.grass, M.dirt, M.gravel, M.lotTar, M.lotLine, M.paper, M.can,
+  ]);
+  b.build(root, NO_SHADOW);
   return { group: root, props, litterGroups };
 }

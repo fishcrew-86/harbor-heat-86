@@ -13,7 +13,7 @@ import { nightGlowSignature } from './atmosphere';
  * Map cells keep frustum culling working, so geometry behind the camera is still skipped.
  */
 
-const CELL = 80;
+const CELL = 240;
 
 export interface BatchStats {
   meshesBefore: number;
@@ -93,20 +93,28 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
     if (mesh.morphTargetInfluences?.length || mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return;
     // hidden anywhere up the chain: runtime code may reveal it later
     for (let p: THREE.Object3D | null = mesh; p && p !== root; p = p.parent) if (!p.visible) return;
-    // transparent surfaces need per-object depth sorting
-    if (mesh.material.transparent) return;
+    // Order-independent additive transparent effects (e.g. neon sign halos) can safely batch together.
+    const additive = mesh.material.transparent && !mesh.material.depthWrite && mesh.material.blending === THREE.AdditiveBlending;
+    if (mesh.material.transparent && !additive) return;
     // A white material times the original linear RGB gives the same diffuse colour.
     // Keep animated materials attached to their registered glow targets.
     const m = mesh.material;
-    const tint = m instanceof THREE.MeshStandardMaterial && !m.vertexColors && !m.map &&
-      !m.emissiveMap && m.emissive.getHex() === 0 && !nightGlowSignature(m) ? m.color : null;
+    const isBasicTint = m instanceof THREE.MeshBasicMaterial && !m.vertexColors && !m.map && !nightGlowSignature(m);
+    const isStdTint =
+      m instanceof THREE.MeshStandardMaterial &&
+      !m.vertexColors &&
+      !m.map &&
+      !m.emissiveMap &&
+      m.emissive.getHex() === 0 &&
+      !nightGlowSignature(m);
+    const tint = isStdTint || isBasicTint ? m.color : null;
     const key = materialKey(m, !!tint);
     if (key === null) return;
 
     let material = canonical.get(key);
     if (!material) {
       material = mesh.material;
-      if (tint && material instanceof THREE.MeshStandardMaterial) {
+      if (tint && (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial)) {
         const white = material.clone();
         white.color.set(0xffffff);
         white.vertexColors = true;
@@ -117,7 +125,9 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
     const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
     geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld));
     // flat-shaded geometry carries no useful normals; keep the attribute set uniform for merging
-    for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') geo.deleteAttribute(name);
+    for (const name of Object.keys(geo.attributes)) {
+      if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'color') geo.deleteAttribute(name);
+    }
     if (!geo.attributes.normal) geo.computeVertexNormals();
     if (tint) {
       const rgb = new Float32Array(geo.attributes.position.count * 3);

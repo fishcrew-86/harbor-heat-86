@@ -796,21 +796,29 @@ function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: 
 }
 
 function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig): void {
-  const positions: number[] = [];
-  const colors: number[] = [];
   const naturalDistricts = city.districts.filter((district) => district.naturalGround);
   const stone = new THREE.Color(eraGrade(0x9a9992));
   const grass = new THREE.Color(eraGrade(0x777b52));
   const mud = new THREE.Color(eraGrade(0x766953));
   const landColor = new THREE.Color();
-  const indices: number[] = [];
+
+  const vertCount = field.rows * field.columns;
+  const vx = new Float32Array(vertCount);
+  const vy = new Float32Array(vertCount);
+  const vz = new Float32Array(vertCount);
+  const cr = new Float32Array(vertCount);
+  const cg = new Float32Array(vertCount);
+  const cb = new Float32Array(vertCount);
+
   for (let row = 0; row < field.rows; row++) {
     for (let column = 0; column < field.columns; column++) {
       const cell = row * field.columns + column;
       const x = field.minX + column * field.cellSize;
       const y = field.heights[cell];
       const z = field.minZ + row * field.cellSize;
-      positions.push(x, y, z);
+      vx[cell] = x;
+      vy[cell] = y;
+      vz[cell] = z;
       const district = naturalDistricts.find((area) => x >= area.minX && x <= area.maxX && z >= area.minZ && z <= area.maxZ);
       landColor.copy(stone);
       if (district) {
@@ -818,24 +826,99 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
         const blend = Math.min(1, distanceToEdge / 12);
         landColor.lerp(y < city.waterY + 1.3 ? mud : grass, blend);
       }
-      colors.push(landColor.r, landColor.g, landColor.b);
-      if (row + 1 < field.rows && column + 1 < field.columns) {
-        const below = cell + field.columns;
-        indices.push(cell, below, cell + 1, cell + 1, below, below + 1);
-      }
+      cr[cell] = landColor.r;
+      cg[cell] = landColor.g;
+      cb[cell] = landColor.b;
     }
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
   const groundMat = flatMat(0xffffff, 0.94, 0.02);
   groundMat.color.set(0xffffff);
   groundMat.vertexColors = true;
-  const ground = new THREE.Mesh(geometry, groundMat);
-  ground.receiveShadow = true;
-  root.add(ground);
+
+  const CHUNK_QUADS = 30;
+  const BLOCK_QUADS = 10;
+  const maxRows = field.rows - 1;
+  const maxCols = field.columns - 1;
+
+  for (let cr0 = 0; cr0 < maxRows; cr0 += CHUNK_QUADS) {
+    const crEnd = Math.min(cr0 + CHUNK_QUADS, maxRows);
+    for (let cc0 = 0; cc0 < maxCols; cc0 += CHUNK_QUADS) {
+      const ccEnd = Math.min(cc0 + CHUNK_QUADS, maxCols);
+      const positions: number[] = [];
+      const colors: number[] = [];
+      const indices: number[] = [];
+      const localIndex = new Map<number, number>();
+      const pushVert = (cell: number): number => {
+        const hit = localIndex.get(cell);
+        if (hit !== undefined) return hit;
+        const idx = positions.length / 3;
+        positions.push(vx[cell], vy[cell], vz[cell]);
+        colors.push(cr[cell], cg[cell], cb[cell]);
+        localIndex.set(cell, idx);
+        return idx;
+      };
+
+      for (let r0 = cr0; r0 < crEnd; r0 += BLOCK_QUADS) {
+        const r1 = Math.min(r0 + BLOCK_QUADS, crEnd);
+        for (let c0 = cc0; c0 < ccEnd; c0 += BLOCK_QUADS) {
+          const c1 = Math.min(c0 + BLOCK_QUADS, ccEnd);
+          const ref = r0 * field.columns + c0;
+          const y0 = vy[ref];
+          const rRef = cr[ref];
+          const gRef = cg[ref];
+          const bRef = cb[ref];
+          let flatUniform = true;
+          for (let r = r0; r <= r1 && flatUniform; r++) {
+            for (let c = c0; c <= c1; c++) {
+              const cell = r * field.columns + c;
+              if (
+                Math.abs(vy[cell] - y0) >= 1e-4 ||
+                Math.abs(cr[cell] - rRef) + Math.abs(cg[cell] - gRef) + Math.abs(cb[cell] - bRef) >= 1e-3
+              ) {
+                flatUniform = false;
+                break;
+              }
+            }
+          }
+          if (flatUniform) {
+            const tl = pushVert(r0 * field.columns + c0);
+            const bl = pushVert(r1 * field.columns + c0);
+            const tr = pushVert(r0 * field.columns + c1);
+            const br = pushVert(r1 * field.columns + c1);
+            indices.push(tl, bl, tr, tr, bl, br);
+          } else {
+            for (let r = r0; r < r1; r++) {
+              for (let c = c0; c < c1; c++) {
+                const cell = r * field.columns + c;
+                const below = cell + field.columns;
+                const tl = pushVert(cell);
+                const bl = pushVert(below);
+                const tr = pushVert(cell + 1);
+                const br = pushVert(below + 1);
+                indices.push(tl, bl, tr, tr, bl, br);
+              }
+            }
+          }
+        }
+      }
+
+      if (!indices.length) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      geometry.computeBoundingSphere();
+      geometry.computeBoundingBox();
+      const ground = new THREE.Mesh(geometry, groundMat);
+      ground.receiveShadow = true;
+      ground.castShadow = false;
+      ground.matrixAutoUpdate = false;
+      ground.updateMatrix();
+      root.add(ground);
+    }
+  }
 }
 
 function createDrapedRoad(road: RoadDef, field: Heightfield, material: THREE.Material): THREE.Mesh {

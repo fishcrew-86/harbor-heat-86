@@ -41,7 +41,15 @@ import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
 import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
-import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
+import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
+import {
+  QUALITY_PRESETS,
+  getWebGLRendererString,
+  loadSavedQuality,
+  resolveInitialQuality,
+  saveQuality,
+  type QualityPresetId,
+} from './render/graphicsQuality';
 import { gameHours } from './modes/economy';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { GameSimulation } from './sim/simulation';
@@ -78,6 +86,9 @@ declare global {
       runCommand: (cmd: HarnessCommand) => CommandResponse;
       /** Open exactly one HUD panel (or close all with null) */
       openPanel: (panel: HudPanelId | null) => void;
+      /** Graphics quality preset hook */
+      setQuality: (id: QualityPresetId) => void;
+      getQuality: () => QualityPresetId;
       /** Smoothness probe: per-frame timing and rendered motion since the last call (oldest first), then cleared */
       takeFrameStats: () => FrameStat[];
     };
@@ -135,11 +146,24 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     .catch((error) => console.error('Could not load pedestrian population', error));
 
   // 2. Three.js WebGL Renderer with warm golden-hour harbor atmosphere
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const keepBuffer = params.has('paused') || Boolean(navigator.webdriver);
+  const renderer = new THREE.WebGLRenderer({
+    antialias: false,
+    preserveDrawingBuffer: keepBuffer,
+    powerPreference: 'high-performance',
+  });
+  const gpuRenderer = getWebGLRendererString(renderer);
+  const initialQuality = resolveInitialQuality({
+    query: params.get('quality'),
+    saved: loadSavedQuality(),
+    rendererString: gpuRenderer,
+    isAutomated: Boolean(navigator.webdriver),
+  });
+  let activeQuality: QualityPresetId = initialQuality.id;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[activeQuality].maxDpr));
   renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = QUALITY_PRESETS[activeQuality].shadowMapType === 'basic' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
   container.appendChild(renderer.domElement);
@@ -147,6 +171,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
+  const envRT = createHarborEnvironment(renderer);
+  scene.environment = envRT.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   let traffic: TrafficMeshes | undefined;
@@ -197,8 +223,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
   }
-  // Interior point lights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
-  const interiorLights = params.get('lightpool') === '0' ? null : createInteriorLightPool(cityScene.root);
+  // Interior point lights and hangar spotlights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
+  const initialPreset = QUALITY_PRESETS[activeQuality];
+  const interiorLights =
+    params.get('lightpool') === '0'
+      ? null
+      : createInteriorLightPool(cityScene.root, initialPreset.pointLights, 55, 15, initialPreset.spotLights);
   scene.add(cityScene.root);
   const doorMeshes = createDoorMeshes(sim.doors);
   scene.add(doorMeshes.root);
@@ -248,11 +278,35 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onStowHeldItem: () => sim.hideoutStowHeldItem(),
       onPlaceFromInventory: (invId) => sim.hideoutStartPlacementFromInventory(invId),
       onEssential: (action, id) => sim.essentialAction(action, id),
+      onSetQuality: (id) => applyQuality(id, true),
     },
     showDebug
   );
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.setPinnedWaypoint(point));
+
+  const applyQuality = (id: QualityPresetId, persist = false) => {
+    activeQuality = id;
+    if (persist) saveQuality(id);
+    const preset = QUALITY_PRESETS[id];
+    const w = container.clientWidth || window.innerWidth;
+    const h = container.clientHeight || window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxDpr));
+    renderer.setSize(w, h);
+    cameraRig.camera.far = preset.drawDistance;
+    cameraRig.camera.updateProjectionMatrix();
+    postFx.setQuality(preset);
+    lighting.applyQuality(preset);
+    interiorLights?.setBudget(preset.pointLights, preset.spotLights);
+    const sourceTag = persist
+      ? 'SAVED'
+      : initialQuality.source === 'auto'
+        ? 'AUTO'
+        : initialQuality.source.toUpperCase();
+    hud.setGraphicsQuality(id, sourceTag);
+    updateLighting();
+    if (paused) renderOnce();
+  };
 
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
@@ -796,6 +850,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (hud.isDebugBarOpen() !== (panel === 'debug')) hud.toggleDebugBar();
       renderOnce();
     },
+    setQuality: (id) => applyQuality(id, false),
+    getQuality: () => activeQuality,
   };
 
   const urlTarget = params.get('verifyTarget') as DebugTargetId | null;
@@ -813,6 +869,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   let agentHarness: AgentHarness | null = null;
   let lastTime = performance.now();
   let accumulator = 0;
+  let fpsEma = 60;
   const FIXED_DT = 1 / 60;
 
   const frame = (now: number) => {
@@ -820,6 +877,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const rawDtMs = now - lastTime;
     const frameDt = Math.min(0.05, rawDtMs / 1000);
     lastTime = now;
+    fpsEma = fpsEma * 0.9 + (1000 / Math.max(1, rawDtMs)) * 0.1;
+    hud.setFps(Math.round(fpsEma));
     const cpuStart = performance.now();
     renderer.info.reset();
     accumulator += frameDt;
@@ -863,6 +922,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     recordFrameStat(rawDtMs, steps, performance.now() - cpuStart);
   };
 
+  applyQuality(activeQuality, false);
   renderOnce();
   rafId = requestAnimationFrame(frame);
 
@@ -889,6 +949,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
     silenceTraffic();
+    postFx.dispose();
+    envRT.dispose();
     renderer.dispose();
     container.innerHTML = '';
   };
