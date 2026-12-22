@@ -12,6 +12,7 @@ import { dressLaundromat } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
+import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
 import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import { shopWindows } from '../sim/shopGlass';
@@ -1113,6 +1114,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(createStreetGantryMesh(g));
   }
   for (const sign of city.wayfindingSigns ?? []) {
+    if (isReplacedByBakuWayfinding(sign.label)) continue;
     const texture = createSignTexture(sign.label, sign.sublabel, sign.color);
     if (!texture) continue;
     const faceHeight = sign.width / 3.4;
@@ -1139,6 +1141,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   for (const sign of city.wayfindingSigns ?? []) {
+    if (isReplacedByBakuWayfinding(sign.label)) continue;
     const texture = createSignTexture(sign.label, sign.sublabel, sign.color);
     if (!texture) continue;
     const faceHeight = sign.width / 3.4;
@@ -1265,7 +1268,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   // 11. Props
   for (const prop of city.props) {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
-    if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id)) continue;
+    if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id)) continue;
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1425,6 +1428,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   const asciiBillboards = buildAsciiBillboards(city.buildings);
   root.add(asciiBillboards.group);
+  root.add(buildBakuWayfindingProps(city));
 
   const updateLitter = (collectedIds: readonly string[]) => {
     const set = new Set(collectedIds);
