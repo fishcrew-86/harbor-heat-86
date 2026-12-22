@@ -83,7 +83,8 @@ export const LIGHT_ITEM = { right: 0.42, up: 0.92, forward: 0.28 };
 /**
  * A bulk load carried in front with both hands (#377): where it rides and where the hands take it, in the holder's
  * own frame (origin at the feet, +Z ahead, +X to their left). `forward`/`up` place the load's pivot; the hands hold
- * its two sides at (±halfWidth, gripY, gripZ), just in front of its near face, at a height straight-ish arms reach.
+ * its two sides at (±halfWidth, gripY, gripZ), a hand's width back from its near face, at a height straight-ish
+ * arms reach.
  */
 export interface BulkHold {
   forward: number;
@@ -94,22 +95,23 @@ export interface BulkHold {
 }
 
 /** Hands this high and this far ahead of the feet; the load's near face this far ahead, clear of the belly */
-const BULK_HAND_Y = 0.95;
-const BULK_NEAR_FACE = 0.12;
-const BULK_GRIP_IN = 0.08; // how far back from the near face the fingers sit on the sides
+const BULK_HAND_Y = 1.0;
+const BULK_NEAR_FACE = 0.1;
+/** How far back from the near face the hands sit on the sides: far enough to read as on the side, not the corner */
+const BULK_GRIP_IN = 0.18;
 const BULK_MAX_HALF_WIDTH = 0.55; // wider than this and the hands stop at arm's length, on the load's face
 
 type Bounds = { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
 
 export function bulkHold(b: Bounds): BulkHold {
-  const gripLocalY = b.min.y + 0.5 * (b.max.y - b.min.y);
+  const gripLocalY = b.min.y + 0.6 * (b.max.y - b.min.y);
   const forward = BULK_NEAR_FACE - b.min.z;
   return {
     forward,
     up: BULK_HAND_Y - gripLocalY,
     halfWidth: Math.min(BULK_MAX_HALF_WIDTH, Math.max(Math.abs(b.min.x), b.max.x) + 0.035),
     gripY: BULK_HAND_Y,
-    gripZ: BULK_NEAR_FACE + BULK_GRIP_IN,
+    gripZ: BULK_NEAR_FACE + Math.min(BULK_GRIP_IN, 0.45 * (b.max.z - b.min.z)),
   };
 }
 

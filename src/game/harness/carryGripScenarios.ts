@@ -24,7 +24,7 @@ export const carryGripScenarios = [
         if (kind !== 'too_wide') expect(hold.halfWidth > width && hold.halfWidth < width + 0.06, `${kind}: hands should sit just outside its sides, got ±${hold.halfWidth}`);
         const nearFace = hold.forward + b.min.z;
         expect(nearFace > 0.08, `${kind}: the load should ride clear of the belly, near face at ${nearFace}`);
-        expect(hold.gripZ > nearFace && hold.gripZ < nearFace + 0.15, `${kind}: fingers should sit on the sides just past the near face`);
+        expect(hold.gripZ > nearFace && hold.gripZ < nearFace + 0.2, `${kind}: fingers should sit on the sides just past the near face`);
         expect(hold.gripY > hold.up + b.min.y && hold.gripY < hold.up + b.max.y, `${kind}: the hands should be on the load's sides, not above or below it`);
         expect(hold.gripY > 0.85 && hold.gripY < 1.05, `${kind}: the hands should be at a height near-straight arms reach, got ${hold.gripY}`);
       }

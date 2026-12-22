@@ -924,7 +924,7 @@ export function setMasked(rig: AgentRig, masked: boolean): void {
 }
 
 /** Under a bulk load the body leans back this far (rad): enough to read as weight, little enough to keep the load in reach */
-const BULK_LEAN = 0.14;
+const BULK_LEAN = 0.06;
 /** Elbows bow out and back around a load held in both hands */
 const BULK_ELBOW = new THREE.Vector3(0.8, -0.4, -0.45);
 const ELBOW_POLE = new THREE.Vector3();
