@@ -43,10 +43,11 @@ function hashPhase(id: string): number {
 }
 
 const GLOW_MAT_CONFIG: Record<string, { color: number; day: number; night: number }> = {
+  glass_dark: { color: 0xffc878, day: 0.02, night: 0.58 },
   cabin_glow: { color: 0xffd28a, day: 0.05, night: 0.55 },
   lens_glow: { color: 0xfff8dc, day: 0.35, night: 1.4 },
-  beacon_red: { color: 0xef4444, day: 0.25, night: 1.6 },
-  beacon_blue: { color: 0x3b82f6, day: 0.25, night: 1.6 },
+  beacon_red: { color: 0xef4444, day: 0.25, night: 1.5 },
+  beacon_blue: { color: 0x3b82f6, day: 0.25, night: 1.5 },
 };
 
 function treatBoatMaterials(root: THREE.Object3D): {
@@ -129,9 +130,9 @@ function makeBeamFadeTexture(): THREE.CanvasTexture | null {
   if (!ctx) return null;
   // Cylinder UV v=1 is the narrow lens tip, v=0 is the wide far end -> bright at top (canvas y=0), fading smoothly to transparent
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, 'rgba(255, 248, 215, 0.92)');
-  grad.addColorStop(0.28, 'rgba(255, 242, 198, 0.55)');
-  grad.addColorStop(0.72, 'rgba(255, 238, 185, 0.16)');
+  grad.addColorStop(0, 'rgba(255, 248, 215, 0.82)');
+  grad.addColorStop(0.32, 'rgba(255, 242, 198, 0.42)');
+  grad.addColorStop(0.74, 'rgba(255, 238, 185, 0.12)');
   grad.addColorStop(1, 'rgba(255, 235, 175, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 256);
@@ -212,7 +213,7 @@ export function createCoastGuardVisuals(city: CityConfig): {
       opacity: 0.03,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     });
     const beamMesh = new THREE.Mesh(beamGeo, beamMat);
     beamPivot.add(beamMesh);
@@ -302,11 +303,12 @@ export function createCoastGuardVisuals(city: CityConfig): {
       p.spotMat.opacity = 0.04 + clampedNight * (inCurfew ? 0.32 : 0.22);
       p.wakeMat.opacity = 0.42 + clampedNight * 0.12;
 
-      // Alternating red/blue law-enforcement rooftop beacon pulse
+      // Alternating red/blue law-enforcement rooftop beacon pulse (keep both readable on any frame)
       const strobe = Math.sin(elapsedSec * 7.5 + p.phase);
-      const base = 0.18 + clampedNight * 1.35;
-      if (p.redBeaconMat) p.redBeaconMat.emissiveIntensity = strobe > 0 ? base : 0.08;
-      if (p.blueBeaconMat) p.blueBeaconMat.emissiveIntensity = strobe <= 0 ? base : 0.08;
+      const hi = 0.22 + clampedNight * 1.35;
+      const lo = 0.14 + clampedNight * 0.42;
+      if (p.redBeaconMat) p.redBeaconMat.emissiveIntensity = strobe > 0 ? hi : lo;
+      if (p.blueBeaconMat) p.blueBeaconMat.emissiveIntensity = strobe <= 0 ? hi : lo;
     }
   };
 
