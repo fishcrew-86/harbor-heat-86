@@ -1,7 +1,7 @@
 # Illegal Side-Hustle Hazards — Design Spec
 
 **Date:** 2026-12-21
-**Status:** Proposed
+**Status:** Locked (confirmed via `/grill-me`)
 **Scope:** Bush-Plane Smuggling (`#6`, `#256`, `#257`) + generalization to Street Orders (`#3`) and other illegal loops
 
 ---
@@ -22,11 +22,12 @@ Every illegal loop must earn its payout through **three tension pillars**, while
 
 All four hazards build purely on systems already in `main` (`heat`, `exposure`, `perception.ts`, `deliveryPay`, `cargoWeight.ts` in `#441`, `planePhysics.ts`).
 
-### Hazard A — Radar Ceiling (`> 65 m` AGL)
+### Hazard A — Radar Ceiling (`> 65 m` AGL; `110 m` with Forged Manifest)
 - **Rule:** While carrying `smuggle_crate` cargo in an airborne plane, climbing above **65 m above ground/water** enters Harbor Air Control radar coverage.
 - **Feedback:** HUD warning (`RADAR LOCK` + pulsing amber indicator) and audio ping with a **4.0 s grace window** to dive back under the beam.
-- **Consequence:** Staying above 65 m past 4.0 s adds **+1 Heat** (capped per sweep with a 15 s cooldown) and flags `airstripHot = true` on the active run so a police cruiser waits near the County Airstrip apron on return.
-- **Gameplay payoff:** Forces low-altitude wave-skimming over the harbor and bridges — directly pairing with **Cargo Weight (`#441`)** where a heavily loaded plane climbs and banks slower.
+- **Consequence:** Staying above the ceiling past 4.0 s **tags the player's tail number**, adds **+1 Heat** (capped per sweep with a 15 s cooldown), and flags `airstripHot = true` on the active run so police cruisers stage and wait at the County Airstrip on return.
+- **No mandatory manifests for legal cargo:** Legal cargo flights require **zero** manifests or ATC clearance (avoiding unnecessary paperwork friction). Instead, players can purchase a late-game **Forged Manifest** hangar upgrade that raises the smuggling radar ceiling from **65 m → 110 m** AGL.
+- **Gameplay payoff:** Forces low-altitude wave-skimming over the harbor and bridges early on — directly pairing with **Cargo Weight (`#441`)** where a heavily loaded plane climbs and banks slower — and gives smugglers a meaningful late-game altitude unlock.
 
 ### Hazard B — Upfront Collateral (`$2,000` Buy-In, No Free Restocks)
 - **Rule:** Accepting a 2-crate smuggling run at a hangar office requires a **`$2,000` deposit** (Dirty Cash preferred, Clean Cash accepted if Dirty is short).
@@ -40,11 +41,11 @@ All four hazards build purely on systems already in `main` (`heat`, `exposure`, 
   - **40% completion bonus** (`$2,400` Dirty base) held in escrow until the pilot **touches down safely back at the County Airstrip** (or survives escaping any airstrip Heat).
 - **Crash penalty:** If the plane crashes to `0 HP` during an active run, the player eats a **Coast Guard / tow recovery fine (`$1,500`)** plus escrow forfeiture rather than a free fast-travel recovery.
 
-### Hazard D — Offshore Coast Guard Patrol Sweep
-- **Rule:** One patrolling cutter/searchlight sweeps a deterministic arc around the active island drop pad (`speed` and `coneRadius` read from `TownClock` / `elapsedSec` — no `Math.random()`).
+### Hazard D — Offshore Coast Guard Patrol Boats & Spotlights
+- **Rule:** Visible **Coast Guard patrol boats** with sweeping searchlights circle deterministic arcs offshore near the active island drop pads (`speed` and `coneRadius` read from `TownClock` / `elapsedSec` — no `Math.random()`). No rival interceptor planes are needed at MVP; surface boats + radar tail-tagging keep the threat readable from the air and tied directly to the airstrip return.
   - **Daytime:** Wide patrol arc (generous ~25 s safe drop window per loop).
-  - **Night Curfew (higher `deliveryPay` bonus):** Tighter, faster sweep (~12 s safe window).
-- **Consequence:** Dropping or carrying a crate into the active sweep cone raises **+1 Heat**, logs an Exposure tick, and sets `airstripHot = true`.
+  - **Night Curfew (higher `deliveryPay` bonus):** Tighter, faster sweep (~12 s safe window) with high-contrast sweeping spotlight beams over the water.
+- **Consequence:** Dropping or carrying a crate into a boat's active spotlight cone raises **+1 Heat**, logs an Exposure tick, tags the tail number, and sets `airstripHot = true` so police wait at the airstrip on return.
 
 ---
 
@@ -63,11 +64,11 @@ All four hazards build purely on systems already in `main` (`heat`, `exposure`, 
 Keep all hazard state and pure rules inside **one standalone module** to stay conflict-free:
 
 - **New file:** `src/game/sim/smuggleHazards.ts`
-  - Constants: `SMUGGLE_DEPOSIT`, `RADAR_CEILING_M = 65`, `RADAR_GRACE_SEC = 4`, `DROP_ESCROW_SHARE = 0.4`, `CRASH_RECOVERY_FINE = 1500`.
+  - Constants: `SMUGGLE_DEPOSIT = 2000`, `RADAR_CEILING_M = 65`, `FORGED_MANIFEST_CEILING_M = 110`, `RADAR_GRACE_SEC = 4`, `DROP_ESCROW_SHARE = 0.4`, `CRASH_RECOVERY_FINE = 1500`.
   - Pure deterministic helpers:
     - `sampleCoastGuardCone(dropSiteId, elapsedSec, inCurfew)`
     - `isInsideSweepCone(pos, cone)`
-    - `stepRadarCeiling(state, altAglM, carryingCargo, dt)`
+    - `stepRadarCeiling(state, altAglM, carryingCargo, hasForgedManifest, dt)`
     - `splitSmugglePayout(basePay)` -> `{ immediate, escrow }`
 - **Tests:** `src/game/harness/smuggleHazardsScenarios.ts` (auto-discovered once `#446` lands).
 - **Thin wiring in Queue 1:**
@@ -79,9 +80,10 @@ Keep all hazard state and pure rules inside **one standalone module** to stay co
 
 ## 5. Acceptance Criteria
 
-1. Taking a smuggling run deducts `$2,000` (or refuses with clear message when short).
-2. Flying above `65 m` AGL with cargo shows a 4 s radar warning and adds Heat only if the pilot fails to descend.
-3. Dropping a crate in the sea does **not** restock it for free; re-buy or abandon works cleanly with zero soft-locks.
-4. Delivering pays 60% immediately and releases the remaining 40% upon safe landing at the County Airstrip.
-5. Night Curfew tightens the Coast Guard sweep cone, creating genuine risk-reward for the curfew bonus.
-6. All 4 CI gates (`typecheck`, `verify:spatial`, `build`, `test:scenarios`) pass.
+1. Taking a smuggling run deducts `$2,000` (or refuses with clear message when short); forfeited on crash or bust.
+2. Legal cargo flights require zero manifests or ATC clearance.
+3. Flying above `65 m` AGL (`110 m` with the late-game **Forged Manifest** hangar upgrade) with cargo shows a 4 s radar warning; failing to descend tags the tail number, adds Heat, and stages police cruisers at the County Airstrip on return.
+4. Dropping a crate in the sea does **not** restock it for free; re-buy or abandon works cleanly with zero soft-locks.
+5. Delivering pays 60% immediately and releases the remaining 40% upon safe landing at the County Airstrip; crashing incurs a `$1,500` recovery fine.
+6. Offshore Coast Guard patrol boats sweep visible spotlight cones around drop islands, and Night Curfew tightens the sweep for genuine risk-reward.
+7. All 4 CI gates (`typecheck`, `verify:spatial`, `build`, `test:scenarios`) pass.
