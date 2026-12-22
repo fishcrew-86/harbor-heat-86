@@ -12,6 +12,7 @@ import { dressLaundromat } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
+import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
 import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import { shopWindows } from '../sim/shopGlass';
@@ -318,87 +319,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     canopy.castShadow = true;
     storefront.add(canopy);
 
-    // High-contrast fascia sign (dark backing + bright text so it never washes out at night)
-    const signWidth = Math.min(8.4, faceW - 1.2);
-    const signHeight = Math.min(2.1, signWidth / 4);
-    const signY = canopy.position.y + 0.16 + signHeight / 2;
-    const paintedTexture = b.paintedShopSign ? createSignTexture(b.name.toUpperCase(), undefined, '#141821', 58) : null;
-    if (paintedTexture) {
-      const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(signWidth + 0.2, signHeight + 0.2, 0.22), flatMat(0x1f242d, 0.6, 0.35));
-      boxMesh.position.set(0, signY, frontHalf + 0.12);
-      const face = new THREE.Mesh(
-        new THREE.PlaneGeometry(signWidth, signHeight),
-        new THREE.MeshBasicMaterial({ map: paintedTexture, color: new THREE.Color(1.2, 1.2, 1.2) })
-      );
-      face.position.set(0, signY, frontHalf + 0.24);
-      const trimMat = glowsAtNight(new THREE.MeshStandardMaterial({ color: accent, emissive: accent, roughness: 0.35 }), 'emissiveIntensity', 0.35, 1.9);
-      for (const dy of [-signHeight / 2 - 0.11, signHeight / 2 + 0.11]) {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(signWidth + 0.24, 0.06, 0.26), trimMat);
-        bar.position.set(0, signY + dy, frontHalf + 0.13);
-        storefront.add(bar);
-      }
-      storefront.add(boxMesh, face);
-    } else {
-      const sign = createNeonSign(b.name, accent, signWidth);
-      sign.position.set(0, signY, frontHalf + 0.15);
-      storefront.add(sign);
-    }
-
-    // Double-sided projecting blade sign perpendicular to the street so the shop reads from 50 m down the road (#189)
-    const bladeTex = (() => {
-      if (typeof document === 'undefined') return null;
-      const canvas = document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 256;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-      ctx.fillStyle = '#12161f';
-      ctx.fillRect(0, 0, 512, 256);
-      ctx.strokeStyle = accentHex;
-      ctx.lineWidth = 14;
-      ctx.strokeRect(10, 10, 492, 236);
-      ctx.fillStyle = '#fff9eb';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const words = b.name.toUpperCase().split(/\s+/);
-      if (words.length >= 2) {
-        const mid = Math.ceil(words.length / 2);
-        const line1 = words.slice(0, mid).join(' ');
-        const line2 = words.slice(mid).join(' ');
-        ctx.font = 'bold 66px monospace';
-        ctx.fillText(line1, 256, 92, 452);
-        ctx.fillText(line2, 256, 170, 452);
-      } else {
-        ctx.font = 'bold 74px monospace';
-        ctx.fillText(b.name.toUpperCase(), 256, 128, 452);
-      }
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.needsUpdate = true;
-      return tex;
-    })();
-    if (bladeTex) {
-      const bladeW = 1.95;
-      const bladeH = 1.05;
-      const bladeX = faceW * 0.5 - 0.35;
-      const bladeY = canopy.position.y + 0.95;
-      const bladeZ = frontHalf + 1.15;
-      const bracketMat = flatMat(0x22262e, 0.5, 0.6);
-      const bladeHousing = new THREE.Mesh(new THREE.BoxGeometry(0.14, bladeH + 0.08, bladeW + 0.08), bracketMat);
-      bladeHousing.position.set(bladeX, bladeY, bladeZ);
-      storefront.add(bladeHousing);
-      for (const dy of [-0.36, 0.36]) {
-        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.95), bracketMat);
-        strut.position.set(bladeX, bladeY + dy, frontHalf + 0.48);
-        storefront.add(strut);
-      }
-      const bladeFaceMat = new THREE.MeshBasicMaterial({ map: bladeTex, color: new THREE.Color(1.25, 1.25, 1.25) });
-      for (const side of [-1, 1]) {
-        const face = new THREE.Mesh(new THREE.PlaneGeometry(bladeW, bladeH), bladeFaceMat);
-        face.position.set(bladeX + side * 0.08, bladeY, bladeZ);
-        face.rotation.y = side * Math.PI / 2;
-        storefront.add(face);
-      }
-    }
+    buildStorefrontSignage(storefront, b, intr.doorHeight, faceW, frontHalf, accent);
 
     // Framed, sky-reflective glass storefront windows by day + warm interior glow at night (#189)
     const glass = glowsAtNight(
@@ -852,33 +773,7 @@ function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: 
   watchMat.emissiveIntensity = 0;
   const gantryH = 14.0;
   const hw = br.lengthX * 0.5 + 0.3;
-  for (const side of [-1, 1]) {
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.9, gantryH, 0.9), watchMat);
-    tower.position.set(br.x + side * hw, gantryH * 0.5, gz);
-    tower.castShadow = true;
-    group.add(tower);
-  }
-  const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(br.lengthX + 1.8, 0.9, 0.9), watchMat);
-  crossBeam.position.set(br.x, gantryH, gz);
-  group.add(crossBeam);
-
-  // Bridge Name Signboard
-  const tex = createSignTexture(br.name, 'CITY EXIT -> OUTSKIRTS', '#0f2942');
-  const signMat = tex ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.6 }) : flatMat(0x0f2942);
-  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(br.lengthX - 1.5, 2.4, 0.35), signMat);
-  signBoard.position.set(br.x, gantryH - 2.0, gz);
-  group.add(signBoard);
-
-  // Bright Glowing Status Light Bar (Green = Open, Flashing Red = Blocked!)
-  const statusBarMat = new THREE.MeshStandardMaterial({
-    color: 0x22c55e,
-    emissive: 0x22c55e,
-    emissiveIntensity: 1.15,
-    flatShading: true,
-  });
-  const statusBar = new THREE.Mesh(new THREE.BoxGeometry(br.lengthX + 0.4, 1.1, 1.1), statusBarMat);
-  statusBar.position.set(br.x, gantryH + 1.1, gz);
-  group.add(statusBar);
+  const statusBarMat = buildExitBridgeGantry(group, br, gz, gantryH, hw, watchMat);
 
   // Deployable Police Roadblock Barricade (toggled visible when blocked!)
   const barricadeGroup = new THREE.Group();
