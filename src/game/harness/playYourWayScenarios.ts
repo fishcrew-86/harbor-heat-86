@@ -15,11 +15,13 @@ function expect(cond: unknown, msg: string): asserts cond {
 const setHour = (h: AgentHarness, hour: number) => {
   const frac = ((((hour - 6) % 24) + 24) % 24) / 24;
   h.sim.career.dayTimeSec = frac * h.sim.career.dayLengthSec;
+  const townClock = (h.sim as { townClock?: { timeSec: number; dayLengthSec: number } }).townClock;
+  if (townClock) townClock.timeSec = frac * townClock.dayLengthSec;
 };
 
 export const playYourWayScenarios: PlayYourWayScenario[] = [
   {
-    name: 'play your way: legit career earns Clean Cash via Freight, Taxi and Fishing with zero crime or Heat',
+    name: 'play your way: legit career can access Freight, Taxi and Fishing with zero crime or Heat',
     run: (h) => {
       const c = h.sim.career;
       const local = h.sim.getLocalAgent();
