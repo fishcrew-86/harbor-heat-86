@@ -16,7 +16,7 @@ interface PatrolInstance {
   hullRoot: THREE.Group;
   boatTilt: THREE.Group;
   beamPivot: THREE.Group;
-  beamMat: THREE.MeshBasicMaterial;
+  beamMat: THREE.ShaderMaterial;
   spotDisc: THREE.Mesh;
   spotMat: THREE.MeshBasicMaterial;
   wakeMat: THREE.MeshBasicMaterial;
@@ -121,24 +121,42 @@ function makeWakeTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
-function makeBeamFadeTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  // Cylinder UV v=1 is the narrow lens tip, v=0 is the wide far end -> bright at top (canvas y=0), fading smoothly to transparent
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, 'rgba(255, 248, 215, 0.82)');
-  grad.addColorStop(0.32, 'rgba(255, 242, 198, 0.42)');
-  grad.addColorStop(0.74, 'rgba(255, 238, 185, 0.12)');
-  grad.addColorStop(1, 'rgba(255, 235, 175, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
+function makeBeamShaderMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    uniforms: {
+      uColor: { value: new THREE.Color(0xffe8a8) },
+      uOpacity: { value: 0.04 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        float rim = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 2.1);
+        float lenFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
+        float alpha = uOpacity * rim * lenFade;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
 }
 
 /**
@@ -156,7 +174,6 @@ export function createCoastGuardVisuals(city: CityConfig): {
 
   const discTex = radialTexture();
   const wakeTex = makeWakeTexture();
-  const beamTex = makeBeamFadeTexture();
 
   // Offshore north-water patrol arcs derived from each island drop site (guaranteed deep water)
   const seaOffsetZBySite: Record<string, number> = {
@@ -200,21 +217,13 @@ export function createCoastGuardVisuals(city: CityConfig): {
     beamPivot.position.set(0, 3.72, 1.2);
     hullRoot.add(beamPivot);
 
-    // Soft volumetric cone fading smoothly from lens to shoreline
+    // Soft Fresnel-feathered volumetric cone matching the streetlamp cones on the island
     const beamLen = 92;
-    const coneRadius = 11.0;
-    const beamGeo = new THREE.CylinderGeometry(0.28, coneRadius, beamLen, 20, 1, true);
+    const coneRadius = 7.4;
+    const beamGeo = new THREE.CylinderGeometry(0.26, coneRadius, beamLen, 24, 1, true);
     beamGeo.translate(0, -beamLen * 0.5, 0);
     beamGeo.rotateX(-Math.PI / 2);
-    const beamMat = new THREE.MeshBasicMaterial({
-      map: beamTex ?? undefined,
-      color: 0xffeeb5,
-      transparent: true,
-      opacity: 0.03,
-      blending: THREE.NormalBlending,
-      depthWrite: false,
-      side: THREE.FrontSide,
-    });
+    const beamMat = makeBeamShaderMaterial();
     const beamMesh = new THREE.Mesh(beamGeo, beamMat);
     beamPivot.add(beamMesh);
 
@@ -298,9 +307,9 @@ export function createCoastGuardVisuals(city: CityConfig): {
       p.spotDisc.position.set(tx, Math.max(waterY + 0.16, 0.18), tz);
       p.spotDisc.scale.setScalar(inCurfew ? 1.25 : 1.0);
 
-      // Crisp restrained volumetric night beam vs subtle daytime glint
-      p.beamMat.opacity = 0.02 + clampedNight * (inCurfew ? 0.14 : 0.11);
-      p.spotMat.opacity = 0.04 + clampedNight * (inCurfew ? 0.28 : 0.2);
+      // Soft feathered volumetric night beam matching island streetlamp haze
+      p.beamMat.uniforms.uOpacity.value = 0.03 + clampedNight * (inCurfew ? 0.34 : 0.25);
+      p.spotMat.opacity = 0.04 + clampedNight * (inCurfew ? 0.3 : 0.22);
       p.wakeMat.opacity = 0.42 + clampedNight * 0.12;
 
       // Alternating red/blue law-enforcement rooftop beacon pulse (keep both readable on any frame)
