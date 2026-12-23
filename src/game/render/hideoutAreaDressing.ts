@@ -74,8 +74,12 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
   const windowGlow = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0x31424c, emissive: 0xffc878, roughness: 0.2, flatShading: true }), 'emissiveIntensity', 0.02, 0.45);
   const poolMat = glowsAtNight(new THREE.MeshBasicMaterial({ map: radialTexture(), color: PALETTE.sodium, transparent: true,
     blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), 'opacity', 0, 0.36);
-  const pool = (x: number, y: number, z: number, size: number) => {
-    const m = add(new THREE.PlaneGeometry(size, size), poolMat, x, y + 0.08, z);
+  // the security floods throw a whiter, brighter pool than the sodium lamps, so the corners they light read as lit (#229)
+  const floodPoolMat = glowsAtNight(new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0xfff0d8, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), 'opacity', 0, 0.62);
+  const floodGlass = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xfffaf0, emissive: 0xfff1dc, flatShading: true }), 'emissiveIntensity', 0.3, 4.5);
+  const pool = (x: number, y: number, z: number, size: number, m0: THREE.Material = poolMat) => {
+    const m = add(new THREE.PlaneGeometry(size, size), m0, x, y + 0.08, z);
     m.rotation.x = -Math.PI / 2;
     m.castShadow = m.receiveShadow = false;
     m.renderOrder = 2;
@@ -454,28 +458,31 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       head.position.set(0, -0.05, 0.75);
       head.rotation.x = 0.6;
       const housing = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.28), mat(0x2f3438, 0.5, 0.5));
-      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 0.04), lampGlass);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 0.04), floodGlass);
       lens.position.z = 0.15;
       head.add(housing, lens);
       g.add(arm, head);
       g.traverse((o) => { o.castShadow = true; });
       root.add(g);
-      pool(poolAt.x, f.G, poolAt.z, poolSize);
+      pool(poolAt.x, f.G, poolAt.z, poolSize, floodPoolMat);
     };
     const leaf0 = f.gateU + f.gate / 2 - 1.4;
-    const roadFloods = [-0.55 * f.hw, 0.55 * f.hw, 0].filter((u) => Math.abs(u - f.gateU) > f.gate / 2 + 1.5 && !(u > leaf0 && u < leaf0 + f.gate + 3)).slice(0, 2);
+    // along the road fence, clear of the gate, its sliding leaf and the corner lamps; mounted low (3.6 m) so a head never
+    // sits in front of a neighbour's sign seen from across the road
+    const roadFloods = [-0.8 * f.hw, -0.35 * f.hw, 0.35 * f.hw, 0.8 * f.hw]
+      .filter((u) => Math.abs(u - f.gateU) > f.gate / 2 + 1.5 && !(u > leaf0 && u < leaf0 + f.gate + 3));
     for (const u of roadFloods) {
       const m = f.at(u, 0.05);
-      flood(m.x, m.z, f.G + 4.2, [-f.nx, -f.nz], f.G, f.at(u, 4.5), 15);
+      flood(m.x, m.z, f.G + 3.6, [-f.nx, -f.nz], f.G, f.at(u, 5), 20);
     }
     for (const side of [-1, 1]) {
       const m = f.at(side * f.hw, f.Y * 0.45);
-      flood(m.x, m.z, f.G + 4.2, [-side * f.rx, -side * f.rz], f.G, f.at(side * (f.hw - 4.5), f.Y * 0.45), 15);
+      flood(m.x, m.z, f.G + 3.6, [-side * f.rx, -side * f.rz], f.G, f.at(side * (f.hw - 5.5), f.Y * 0.45), 21);
     }
     for (let i = 1; i < f.n; i++) {
       const u = f.u0 + f.W * i;
       const m = f.at(u, f.Y - 0.05);
-      flood(m.x, m.z, f.G + area.unitH - 1.5, [f.nx, f.nz], null, f.at(u, f.Y - 5), 14);
+      flood(m.x, m.z, f.G + area.unitH - 1.5, [f.nx, f.nz], null, f.at(u, f.Y - 5), 17);
     }
 
     /* ---------------- a raised compound's middle: a lit residents' sign over the mid-yard barriers ---------------- */
@@ -493,7 +500,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
         'emissiveIntensity', 0.12, 0.55);
       add(new THREE.BoxGeometry(alongX ? L : 0.22, 0.85, alongX ? 0.22 : L), face, cx, top + 1.45, cz);
       add(new THREE.BoxGeometry(alongX ? L + 0.1 : 0.3, 0.08, alongX ? 0.3 : L + 0.1), steel, cx, top + 1.92, cz);
-      pool(cx, f.G, cz, 13);
+      pool(cx, f.G, cz, 22, floodPoolMat);
     }
 
     /* ---------------- the side gate: a header over its posts and a mesh leaf swung open inside ---------------- */
@@ -573,18 +580,35 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       // the boom at the foot of the ramp, on the far side of the ramp from the compound's sign: it lies shut across
       // the ramp, and swings up while a vehicle is at the foot or on the ramp (#229)
       const foot = f.at(f.gateU - 3.9, -f.RAMP - 0.6);
-      add(new THREE.BoxGeometry(0.45, 1.1, 0.45), mat(0xd9d6cc, 0.7), foot.x, 0.55, foot.z);
-      pool(foot.x, 0, foot.z, 12);
+      add(new THREE.BoxGeometry(0.55, 1.1, 0.55), mat(0xd9d6cc, 0.7), foot.x, 0.55, foot.z);
+      add(new THREE.BoxGeometry(0.6, 0.12, 0.6), hazard, foot.x, 0.2, foot.z);
+      // a red warning lamp on the post's head, lit by day and glowing at night
+      add(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 10), mat(0x2b2d30, 0.6, 0.5), foot.x, 1.2, foot.z);
+      add(new THREE.SphereGeometry(0.14, 10, 6), glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xff3a2a, emissive: 0xff2a1a, roughness: 0.3 }),
+        'emissiveIntensity', 0.6, 3), foot.x, 1.36, foot.z);
+      pool(foot.x, 0, foot.z, 14, floodPoolMat);
       const arm = new THREE.Group();
       arm.position.set(foot.x, 1.0, foot.z);
       arm.rotation.order = 'YXZ';
       arm.rotation.set(0, Math.atan2(-f.rz, f.rx), BOOM_SHUT);
       const segs = 8;
+      // a thick arm in bold red and white bands, which catch a little light even by day
+      const band = (color: number) => glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(color), emissive: color, roughness: 0.5, flatShading: true }),
+        'emissiveIntensity', 0.12, 0.6);
+      const [red, white] = [band(0xd42a1e), band(0xf6f3ea)];
       for (let k = 0; k < segs; k++) {
-        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.12), k % 2 ? reflective(0xc0392b) : reflective(0xf2efe6));
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.2), k % 2 ? red : white);
         seg.position.x = 0.3 + 0.45 + k * 0.9;
         arm.add(seg);
       }
+      // a round STOP disc hung from the middle of the arm
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 16), red);
+      disc.rotation.x = Math.PI / 2;
+      disc.position.set(0.3 + segs * 0.45, -0.38, 0);
+      const discRim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.04, 16), white);
+      discRim.rotation.x = Math.PI / 2;
+      discRim.position.set(0.3 + segs * 0.45, -0.38, 0);
+      arm.add(disc, discRim);
       // a counterweight behind the pivot
       const weight = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.26, 0.2), new THREE.MeshStandardMaterial({ color: eraGrade(0x3e4246), roughness: 0.6, metalness: 0.4, flatShading: true }));
       weight.position.x = -0.3;
