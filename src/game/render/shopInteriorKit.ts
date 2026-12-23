@@ -87,7 +87,7 @@ export function shopKit(group: THREE.Group, b: BuildingDef, stockZ: number, coun
     group.add(m);
   };
   /** Floor, hung ceiling, wall finishes (bands of [material, from, to]) and the stockroom wall. */
-  const shell = (hw: number, floor: Draw, tile: number, bands: [THREE.Material, number, number][], stock: THREE.Material, wallGlow = FILL) => {
+  const shell = (hw: number, floor: Draw, tile: number, bands: [THREE.Material, number, number][], stock: THREE.Material) => {
     const ix = hw - WALL;
     const iz = hd - WALL;
     finish(floor, tile, ix * 2, iz * 2, 0, 0.068, 0, true);
@@ -103,7 +103,7 @@ export function shopKit(group: THREE.Group, b: BuildingDef, stockZ: number, coun
     }, 1.2, ix * 2, iz * 2, 0, CEIL - 0.005, 0, false);
     for (const mat of new Set([stock, ...bands.map(([m]) => m)])) if (mat instanceof THREE.MeshStandardMaterial) {
       mat.emissive.copy(mat.color);
-      mat.emissiveIntensity = wallGlow;
+      mat.emissiveIntensity = FILL;
     }
     bands.forEach(([mat, y0, y1], i) => {
       const h = y1 - y0;

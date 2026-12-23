@@ -54,7 +54,7 @@ export function dressPawn(group: THREE.Group, b: BuildingDef): void {
   const velvet = std(0x7a2436, 0.95);
   const glass = clear();
   k.shell(8, boards('#7b5a3e', ['#7b5a3e', '#84624a', '#735238', '#80603f'], '#4c3626'), 1.2,
-    [[dark, 0, 1.1], [brass, 1.1, 1.16], [sage, 1.16, 2.95], [dark, 2.95, 3.05], [cream, 3.05, CEIL]], sage, 0.45);
+    [[dark, 0, 1.1], [brass, 1.1, 1.16], [sage, 1.16, 2.95], [dark, 2.95, 3.05], [cream, 3.05, CEIL]], sage);
   const ring = (r: number, tube: number, mat: THREE.Material, x: number, y: number, z: number, axis: 'x' | 'z' = 'z') => {
     const t = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 24), mat);
     t.position.set(x, y, z);
@@ -321,7 +321,7 @@ export function dressCafe(group: THREE.Group, b: BuildingDef): void {
   const wood = std(0xa87a4c, 0.75);
   const coffee = std(0x3a2418, 0.5);
   const orange = std(0xd9742c, 0.75);
-  k.shell(8.5, tiles('#94503c', '#a15c45', '#6d3a2c'), 1, [[olive, 0, 1.15], [yellow, 1.15, 1.25], [mint, 1.25, CEIL]], mint, 0.42);
+  k.shell(8.5, tiles('#94503c', '#a15c45', '#6d3a2c'), 1, [[olive, 0, 1.15], [yellow, 1.15, 1.25], [mint, 1.25, CEIL]], mint);
 
   const mug = (x: number, y: number, z: number, mat: THREE.Material = white) => {
     cyl(mat, 0.05, 0.1, x, y + 0.05, z, 'y', 12);

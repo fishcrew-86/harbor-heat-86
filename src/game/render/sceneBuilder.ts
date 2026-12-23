@@ -25,7 +25,7 @@ import { keepCockpitsDry } from './boatMesh';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { buildAsciiBillboards } from './asciiBillboard';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
+import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -343,8 +343,15 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
       0.72
     );
     const clearGlass = new THREE.MeshStandardMaterial({ color: 0x9cc4d6, roughness: 0.4, transparent: true, opacity: 0.14, depthWrite: false });
-    // Lit from within at night: seen from the street only, so the view out stays clear
-    const nightGlow = glowsAtNight(new THREE.MeshBasicMaterial({ color: 0xffd9a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), 'opacity', 0, 0.08);
+    // Lit from within at night: seen from the street only, so the view out stays clear. It multiplies what is behind
+    // the glass (shop x (1 + colour x opacity)) instead of adding a film over it, so the shop shines and keeps its colours
+    const nightGlow = glowsAtNight(new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.3, 1.1, 0.8), transparent: true, premultipliedAlpha: true, depthWrite: false, fog: false, toneMapped: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    }), 'opacity', 0, 1);
+    // and the light that falls from the windows onto the pavement
+    const spill = glowsAtNight(new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0xffc98a, transparent: true, blending: THREE.AdditiveBlending,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), 'opacity', 0, 0.5);
     const casingMat = flatMat(0xe9e0cc, 0.7);
     const frameMat = flatMat(0x28303a, 0.45, 0.55);
     const sillMat = flatMat(0xd6d2c8, 0.7, 0.1);
@@ -362,6 +369,15 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
         glow.position.z = 0.05;
         glow.userData.shopGlass = id;
         wg.add(glow);
+        // brightest against the wall and fading outward: half of the round falloff, its centre on the wall
+        const fan = new THREE.PlaneGeometry(w * 1.7, 3.6);
+        const uv = fan.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / 2);
+        const pool = new THREE.Mesh(fan, spill);
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(cx, 0.12, cz + 1.85);
+        pool.renderOrder = 2;
+        storefront.add(pool);
         // A pale casing round the opening indoors, so it reads as a window even when it looks onto a dark wall.
         // Set back 2 cm from the edge: flush with it, slivers would show through the glass and shimmer
         for (const s of [-1, 1]) {
