@@ -384,7 +384,7 @@ export class FeedbackFx {
   private bills: Bill[] = [];
   private items = new Map<string, ItemMemo>();
   private tweens = new Map<string, Tween>();
-  private vehMemo = new Map<string, { speed: number; grounded: boolean }>();
+  private vehMemo = new Map<string, { speed: number; grounded: boolean; fall: number }>();
   private rings: { mesh: THREE.Mesh; t0: number; life: number; peak: number }[] = [];
   private ringMat = new THREE.MeshBasicMaterial({ color: 0x4ff0b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   private slotMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, depthWrite: false, fog: false });
@@ -922,6 +922,23 @@ export class FeedbackFx {
     }
   }
 
+  /** Tyre smoke punched out low to both sides of a car coming down hard, carried along with it (`thud` 0..1). */
+  private landingDust(v: VehicleState, thud: number): void {
+    for (let i = 0, n = Math.round(6 + 10 * thud); i < n; i++) {
+      const side = i % 2 ? 1 : -1;
+      const along = -1.3 + (Math.random() - 0.5) * 0.8; // at the rear tyres
+      const out = side * (0.8 + Math.random() * 0.3);
+      const throwOut = side * (1.5 + 3.5 * thud * Math.random());
+      const carry = 0.6 + Math.random() * 0.25;
+      const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+      this.puffs.emit(
+        v.pos.x + rx * out - rz * along, v.pos.y + 0.12, v.pos.z + rz * out + rx * along,
+        v.vel.x * carry + rx * throwOut, 0.3 + Math.random() * (0.5 + thud), v.vel.z * carry + rz * throwOut,
+        0.3 + Math.random() * 0.25, 0.15, 0.4 + 0.35 * thud, TYRE_SMOKE, 0.3 + 0.15 * thud
+      );
+    }
+  }
+
   /** A low ring of dust thrown out along the ground (a load thudding down). */
   private dustBurst(x: number, y: number, z: number, n: number, speed: number, s0: number, s1: number): void {
     for (let k = 0; k < n; k++) {
@@ -1288,10 +1305,12 @@ export class FeedbackFx {
   private emitVehiclePuffs(vehicles: VehicleState[], vehicleRigs: Map<string, VehicleRig>, dt: number, camPos: THREE.Vector3): void {
     for (const v of vehicles) {
       const rig = vehicleRigs.get(v.id);
-      const memo = this.vehMemo.get(v.id) ?? { speed: Math.abs(v.speed), grounded: v.grounded };
+      const memo = this.vehMemo.get(v.id) ?? { speed: Math.abs(v.speed), grounded: v.grounded, fall: 0 };
       const speed = Math.abs(v.speed);
       const accel = (speed - memo.speed) / dt;
       const landed = v.grounded && !memo.grounded;
+      const thud = landed ? THREE.MathUtils.clamp((memo.fall - 2) / 8, 0, 1) : 0;
+      memo.fall = -v.vel.y;
       memo.speed = speed;
       memo.grounded = v.grounded;
       this.vehMemo.set(v.id, memo);
@@ -1306,7 +1325,8 @@ export class FeedbackFx {
       const fz = Math.cos(v.yaw);
       const sk = vehicleSpeedK(v);
 
-      if (running) {
+      // on a ramp's lip and in the air the car leaves its own exhaust behind, where it would hang like balls in the sky
+      if (running && v.grounded && Math.abs(v.vel.y) < 2.5) {
         // Exhaust: a lazy idle trickle, a fat burst on hard throttle, a steady stream at speed.
         // At speed the puffs are dragged along in the car's slipstream, so they hang just off the
         // tailpipe instead of being left behind under the lens.
@@ -1335,6 +1355,7 @@ export class FeedbackFx {
       }
 
       if (!v.grounded) continue;
+      if (thud > 0) this.landingDust(v, thud);
       // Rear tyres: white smoke while drifting, and at speed a trail of road grit kicked up off the tread that
       // rides the slipstream for a car length or two, swelling and spreading as it falls behind; a burst on landing.
       let rate = 0;
@@ -1363,7 +1384,7 @@ export class FeedbackFx {
         carry = 0.55 + 0.2 * k;
         drag = 2.2;
       }
-      const n = emitCount(rate, dt) + (landed && speed > 5 ? 14 : 0);
+      const n = emitCount(rate, dt) + (landed && speed > 5 ? 4 : 0);
       for (let k = 0; k < n; k++) {
         const pre = Math.random() * dt;
         const wheel = rig.rearWheelLocal[k % rig.rearWheelLocal.length];

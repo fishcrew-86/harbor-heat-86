@@ -473,6 +473,10 @@ export interface VehicleState {
   rpm: number;
   /** Air control: the player's W/S nose tilt while airborne (radians, + = nose down); 0 on the ground (#135) */
   airTilt: number;
+  /** The gas has been held since before take-off, so it doesn't tip the nose (#515) */
+  gasHeld?: boolean;
+  /** Seconds left of coming down from a jump, while the second axle follows the first (#515) */
+  landing?: number;
   /** How fast the body is pitching, leaning and turning (radians a second, #515) */
   pitchVel: number;
   rollVel: number;

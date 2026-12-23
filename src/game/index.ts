@@ -219,7 +219,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
-  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders));
+  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
   const hud = new GameHUD(
     container,
     sim.city,

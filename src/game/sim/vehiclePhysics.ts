@@ -32,12 +32,11 @@ export interface VehicleStepCallbacks {
 /** A grounded car follows a surface that drops away by up to this much in one step (kerbs, deck seams)... */
 const STEP_DOWN = 0.35;
 /**
- * Crest take-off (#135): at the top of a drive-up ramp or a hill the suspension soaks up this much of the upward
- * speed the ground would throw the car with (m/s), so they keep it planted. Beyond that, only CREST_RETAIN of the
- * excess becomes air. A stunt ramp has no such mercy: the car leaves at the lip's own angle (#515).
+ * Crest take-off (#135): where the road falls away at the top of a drive-up ramp or a hill, the car is held down this
+ * hard (m/s²) while its wheels still reach the ground, so ordinary speeds stay planted and only fast cars fly. A stunt
+ * ramp has no such mercy: the car leaves at the lip's own angle (#515).
  */
-const CREST_ABSORB = 5.0;
-const CREST_RETAIN = 0.5;
+const CREST_PULL = 60;
 /** Sideways grip (m/s²) before the tyres let go, and with the handbrake locking the rear wheels (#515) */
 const GRIP = { coupe: 30, sedan: 27, van: 24, truck: 23, police: 32, boat: 0, plane: 0 };
 const GRIP_HANDBRAKE = 8;
@@ -162,12 +161,14 @@ export function stepVehiclePhysics(
     v.vel.x = nFwdX * fwdSpeed + nRightX * latSpeed;
     v.vel.z = nFwdZ * fwdSpeed + nRightZ * latSpeed;
     v.airTilt = 0;
+    v.gasHeld = effThrottle > 0;
   } else {
     // Modest air control (#135): A/D turns a little, W/S tips the nose down/up. The car still lands on its wheels.
     v.yawVel += (-v.steerAngle * 0.55 - v.yawVel) * (1 - Math.exp(-2.5 * dt));
     v.yaw += v.yawVel * dt;
-    // gentle and capped, so simply holding W through a jump only dips the nose a little
-    v.airTilt = clamp(v.airTilt + effThrottle * 0.5 * dt, -0.35, 0.35);
+    // gas still held from the run-up isn't a tilt: W tips the nose only once it has been let go and pressed again
+    if (effThrottle <= 0) v.gasHeld = false;
+    v.airTilt = clamp(v.airTilt + (v.gasHeld ? 0 : effThrottle) * 0.5 * dt, -0.35, 0.35);
     v.vel.x *= Math.max(0, 1 - dt * 0.06);
     v.vel.z *= Math.max(0, 1 - dt * 0.06);
   }
@@ -219,10 +220,8 @@ export function stepVehiclePhysics(
   const climb = surf.normal.y > 0.2 && !surf.isWater ? -(surf.normal.x * v.vel.x + surf.normal.z * v.vel.z) / surf.normal.y : 0;
   const was = wasGrounded ? querySupportSurface(city, prev.x, prev.z, prev.y) : surf;
   const onKicker = isKicker(surf.ramp) || isKicker(was.ramp);
-  if (wasGrounded && !onKicker && !surf.isWater && v.pos.y - surf.y < STEP_DOWN) {
-    const wasClimb = was.normal.y > 0.2 && !was.isWater ? -(was.normal.x * v.vel.x + was.normal.z * v.vel.z) / was.normal.y : 0;
-    const thrown = Math.min(wasClimb - climb, v.vel.y - climb);
-    if (thrown > 0) v.vel.y -= Math.min(thrown, CREST_ABSORB) + Math.max(0, thrown - CREST_ABSORB) * (1 - CREST_RETAIN);
+  if (wasGrounded && !onKicker && !surf.isWater && v.pos.y > surf.y + 0.03 && v.pos.y - surf.y < STEP_DOWN) {
+    v.vel.y -= clamp(v.vel.y - climb, 0, CREST_PULL * dt);
   }
 
   const { touching, hit } = stepSprungBody(v, spec, city, pushX * fwdX + pushZ * fwdZ, pushX * rightX + pushZ * rightZ, dt);
@@ -254,7 +253,8 @@ export function stepVehiclePhysics(
   } else {
     if (wasGrounded) {
       v.lastLaunchPos = prev;
-      v.pitchVel *= 0.35; // the back wheels' last kick would tip the nose down at once; a long jump holds its angle first
+      if (onKicker) v.pitchVel *= 0.15; // the back wheels' last kick off the lip would tip the nose down at once
+      v.pitchVel = clamp(v.pitchVel, -0.8, 0.8); // nor does rolling off a roof edge throw it into a dive
     }
     v.grounded = false;
     v.airTime += dt;
@@ -434,6 +434,7 @@ const isKicker = (ramp?: RampDef) => ramp?.category === 'stunt' || ramp?.categor
  * costs health. `hit` is how fast the first wheel met the ground (m/s).
  */
 function landVehicle(v: VehicleState, hit: number): void {
+  if (hit > 2) v.landing = 0.4;
   if (hit > 1.2) {
     const scrub = 1 - Math.min(0.12, hit * 0.008);
     v.vel.x *= scrub;

@@ -356,7 +356,13 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.1, `someone put down is drawn ${THREE.MathUtils.radToDeg(off).toFixed(0)} degrees off the way they face`);
       // a stumble ends by regaining balance, then walking on
       const q = p;
-      until(t, () => q.pos, () => q.state === 'walking' && q.speed > 0.5, 30, 'they should walk on', frame);
+      // walking straight on for a second, not halfway round a corner
+      let straight = 0, heading = q.yaw;
+      until(t, () => q.pos, () => straight >= 60, 60, 'they should walk on', () => {
+        frame();
+        straight = q.state === 'walking' && q.speed > 0.5 && Math.abs(q.yaw - heading) < 0.002 ? straight + 1 : 0;
+        heading = q.yaw;
+      });
       const back = { x: -Math.sin(q.yaw) * 2.6, y: 0, z: -Math.cos(q.yaw) * 2.6 };
       t.pop.hit(q.id, hitOn(q, { damage: 0, knockdown: false, dv: back }));
       let turn = 0, limb = 0;
@@ -851,6 +857,13 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const onPavement = (p: { x: number; z: number }) => nav.isWalkable(p.x, p.z) && nav.crossingAt(p.x, p.z) === null;
       // at a junction, where a car waits for its turn until nobody is crossing
       const ahead = fleet.cars.flatMap((car) => data.lanes[car.lane].stops.filter((s) => s.distance > car.s + 8 && s.distance > car.path.length - 12).map((stop) => ({ car, stop })));
+      let body = { x: 0, z: 0 };
+      /** Someone walks by: the police only come once a passer-by has seen the body and called it in */
+      const meetBody = () => {
+        const spot = [[4, 0], [-4, 0], [0, 4], [0, -4], [6, 0], [-6, 0], [0, 6], [0, -6]].map(([x, z]) => ({ x: body.x + x, z: body.z + z })).find(onPavement)!;
+        const passer = pop.people.find((q) => q.id === h.cheatPlaceCivilian(spot.x, spot.z))!;
+        passer.yaw = Math.atan2(body.x - spot.x, body.z - spot.z);
+      };
       const found = ahead.find(({ car, stop }) => {
         const { x0, x1, z0, z1 } = crossings[stop.crossing - 1].strip;
         // traffic takes anyone within 0.4 m of the strip for someone about to cross
@@ -862,13 +875,15 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
         const id = h.cheatPlaceCivilian(spot.x, spot.z), person = pop.people.find((q) => q.id === id)!;
         pop.hit(id, { sourceId: 'test', byPlayer: false, point: { ...person.pos, y: 0.5 }, dv: { x: 0, y: 0.2, z: 0 }, damage: 999, knockdown: true });
         h.wait(3);
+        body = person.pos;
         return beside(person.pos);
       });
       expect(!!found, 'a body should come to rest on the pavement beside a crossing with a car on its way');
       const { car, stop } = found!, start = car.travel, way = stop.distance - car.s;
       h.sim.traffic = fleet;
+      if (respond) meetBody();
       let searched = false;
-      const limit = respond ? 70 : 40; // one additional 30 s search
+      const limit = respond ? 85 : 40; // the call and one additional 30 s search
       for (let i = 0; i < limit && car.travel < start + way + 6; i++) {
         h.wait(1);
         searched ||= h.sim.agents.some(a => a.isPolice && a.botState === 'search');

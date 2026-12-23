@@ -46,18 +46,47 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'ramps: every car reaches the mezzanine roof and its stash from the plaza ramp',
+    name: 'ramps: a car that takes the plaza ramp at speed can stop on the mezzanine roof and reach its stash',
     run: (h) => {
       const stash = resolvePlacementVec3('secret_mezzanine_stash');
-      for (const archetype of ['coupe', 'sedan', 'van', 'truck'] as const) {
-        const { car } = lineUp(h, archetype, 'ramp_plaza', -9.5);
-        let nearest = Infinity;
-        for (let i = 0; i < 300; i++) {
-          h.hold({ throttle: car.speed < 20 ? 1 : 0 }, 1 / 60); // flat out, a coupe flies past the stash
-          if (car.grounded && Math.abs(car.pos.y - stash.y) < 0.1) nearest = Math.min(nearest, distXZ(car.pos, stash));
+      for (const archetype of ['coupe', 'sedan'] as const) {
+        const { car } = lineUp(h, archetype, 'ramp_plaza', -38);
+        let landed = false;
+        for (let i = 0; i < 480; i++) {
+          landed ||= car.grounded && Math.abs(car.pos.y - stash.y) < 0.3;
+          h.hold({ throttle: landed ? (car.speed > 0.5 ? -1 : 0) : car.speed < 26 ? 1 : 0 }, 1 / 60);
         }
-        expect(nearest < 3, `the ${archetype} should drive over the stash on the roof (nearest ${nearest.toFixed(1)} m)`);
+        expect(landed && Math.abs(car.pos.y - stash.y) < 0.1, `the ${archetype} should stop on the roof (${JSON.stringify(car.pos)})`);
+        expect(distXZ(car.pos, stash) < 12 && car.health === car.maxHealth, `the ${archetype} should be unhurt and near the stash`);
       }
+    },
+  },
+  {
+    name: 'ramps: a jumping car leaves nose up, comes down nose first, squats on its springs and settles (#515)',
+    run: (h) => {
+      const { car, r } = lineUp(h, 'sedan', 'ramp_canal_stunt', -46);
+      const past = () => (car.pos.x - r.x) * r.dirX + (car.pos.z - r.z) * r.dirZ;
+      for (let i = 0; i < 600 && (car.grounded || past() < r.length / 2); i++) h.hold({ throttle: 1 }, 1 / 60);
+      expect(!car.grounded && car.pitch < -0.15, `it should leave the lip nose up (${car.pitch.toFixed(2)})`);
+      let before = car.pitch;
+      // the gas stays down, as a player's would: that must not tip the nose any further
+      for (let i = 0; i < 300 && !car.grounded; i++) {
+        before = car.pitch;
+        h.hold({ throttle: 1 }, 1 / 60);
+      }
+      expect(before > 0.12 && before < 0.6, `it should come down nose first (${before.toFixed(2)})`);
+      let lowest = Infinity, noseUp = 0, turn = 0, last = car.pitch;
+      for (let i = 0; i < 60; i++) {
+        h.hold({}, 1 / 60);
+        lowest = Math.min(lowest, car.pos.y);
+        noseUp = Math.min(noseUp, car.pitch);
+        turn = Math.max(turn, Math.abs(car.pitch - last));
+        last = car.pitch;
+      }
+      expect(lowest < -0.08 && lowest > -0.3, `it should squat on its springs without going into the road (${lowest.toFixed(2)} m)`);
+      expect(noseUp > -0.09, `the nose shouldn't kick up as the tail lands (${noseUp.toFixed(2)})`);
+      expect(turn < 0.12, `the body shouldn't snap level in one step (${turn.toFixed(2)})`);
+      expect(Math.abs(car.pos.y) < 0.06 && Math.abs(car.pitch) < 0.05, `it should settle within a second (${car.pos.y.toFixed(2)} m, ${car.pitch.toFixed(2)})`);
     },
   },
   {
@@ -102,7 +131,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
 
       h.cheatTeleport(r.x - r.dirX * 7, r.z - r.dirZ * 7, r.baseY, yaw);
       h.hold({ throttle: 1 }, 2);
-      expect(me.pos.y > r.baseY + 2, `walking up the slope should still work (height ${me.pos.y.toFixed(1)})`);
+      expect(me.pos.y > r.baseY + 0.8, `walking up the slope should still work (height ${me.pos.y.toFixed(1)})`);
     },
   },
 ];

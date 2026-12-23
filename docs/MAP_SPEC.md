@@ -62,23 +62,23 @@ Author districts, road graphs, blocks and landmarks by hand. Generate meshes, co
 
 ## Vehicle vertical movement
 
-Cars follow real gravity (9.8 m/s², ADR-021). A grounded car rides its surface. Where the surface turns away under it at a ramp's lip, a crest or a deck edge, the car's springs soak up the first 5 m/s of upward speed. Only half of any excess becomes air. Design every slope, crest and jump against this rule:
+Cars follow real gravity (9.8 m/s², ADR-021) and their bodies ride on four springs. Where ordinary ground falls away at the top of a drive-up ramp, a crest or a deck edge, the car is held down while its wheels still reach the road, so only a fast car flies. A stunt ramp throws the car along its lip. Design every slope, crest and jump against these rules:
 
 - **Driveable ramps** (garage, deck, terrace and return ramps): keep them at about 15° or less, so a car stays planted over the top at normal speed and only hops at high speed. Make each ramp's top meet its deck or roof flush, with no step.
 - **Hills and road crests** follow the same rule. A gentle crest keeps cars down, and a sharp break-over at speed throws them a little. Shape terrain crests on purpose where a hop is wanted.
-- **Stunt jumps** are free-standing kickers that curve up into a steep lip (#168). The lip angle decides the jump: 35° catches some air, and 45–55° makes the big jumps. Each jump has a real gap, a named landing target and a minimum clearing speed. A car below that speed falls into a drop-down recovery.
-- **Landings:** cars land on their wheels, bounce once on the springs and keep most of their speed. Size each landing zone for the arc at full throttle with no nitro.
+- **Stunt jumps** are free-standing kickers that curl up from an almost flat foot (#168). They are 10–12 m long and rise 1.2–1.9 m, with a lip of about 17–20°. Speed does the rest: a longer run-up is a longer jump. Each jump has a real gap, a named landing target and a minimum clearing speed. A car below that speed falls into a drop-down recovery.
+- **Landings:** cars come down nose first, squat, bounce once on the springs and keep most of their speed. Size each landing zone for the arc at full throttle with no nitro.
 
-Coupe time in the air and rise above the lip, by lip angle and speed:
+Time in the air and distance from the lip, at each car's full speed:
 
-| Lip angle | 54 km/h | 90 km/h | 122 km/h |
+| Ramp | Coupe (130 km/h) | Sedan (101 km/h) | Van (71 km/h) |
 | --- | --- | --- | --- |
-| 14° (garage ramp) | stays planted | 0.2 s, +0.1 m | 0.4 s, +0.2 m |
-| 35° | 1.6 s, +0.8 m | 2.1 s, +2.3 m | 2.4 s, +4.4 m |
-| 45° | 2.2 s, +2.3 m | 2.8 s, +6.0 m | 3.5 s, +10.7 m |
-| 55° | 3.1 s, +5.9 m | 4.0 s, +14.3 m | 5.0 s, +24.4 m |
+| Rooftop | 3.0 s, 101 m | 2.0 s, 56 m | 2.1 s, 37 m |
+| Plaza | 2.6 s, 80 m | 1.5 s, 42 m | 1.4 s, 29 m |
+| Canal | 2.7 s, 92 m | 2.1 s, 57 m | 1.6 s, 31 m (in the water) |
+| Alley | 2.1 s, 54 m | 1.6 s, 44 m | 1.1 s, 23 m |
 
-Check a jump with the scenario in `test:scenarios` and the `npm run record -- jumps` recording. The table above is measured from a 1 m run-up at the stated speed with a light throttle.
+The targets are placed for the sedan at full speed. A jump predicted to last 1.25 s or more is shown from the roadside camera, so keep a clear spot beside the flight that can see the landing. Check a jump with the `ramps:` scenarios in `test:scenarios` and the `npm run record -- jumps` recording.
 
 ## Navigation and acceptance
 

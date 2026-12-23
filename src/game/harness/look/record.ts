@@ -17,6 +17,7 @@ import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
  *   npm run record -- freight           # -> agent-captures/video/freight.webm
  *   npm run record -- freight --headed
  *   npm run record -- jumps --fps60 --clip --gpu   # the crew sedan off each stunt ramp (jump feel)
+ *   npm run record -- jumps --fps60 --clip --only=ramp_plaza:chase   # one jump, one view
  *   npm run record -- doors --hour=8   # time of day at the start (the clock keeps running)
  *   npm run record -- freight --stills=agent-captures/stills   # also save PNG frames at the key beats
  *   npm run record -- freight --fps60      # true 60 fps: one rendered frame per 1/60 s of sim time (960x540 low-memory; --full for 1280x720)
@@ -36,6 +37,8 @@ let LITE = false;
 let GPU = false;
 /** --clip: capture 60 fps frames only around each loop's key moments; fast-forward the rest. */
 let CLIP = false;
+/** --only=ramp_plaza:chase: film one jump from one view, so several can be filmed side by side */
+let ONLY = '';
 
 async function launch(headed: boolean): Promise<Browser> {
   const lean = LITE
@@ -441,13 +444,14 @@ async function jumps(d: Driver): Promise<string[]> {
     // fixed height (it follows along the run, not up and down), so the rise, hang and drop read against the skyline.
     const sideCam = (p: { x: number; z: number }, y: number) => [p.x + r.dirZ * 16, r.topY + 1.5, p.z - r.dirX * 16, p.x + r.dirX * 2, y, p.z + r.dirZ * 2];
     for (const view of ['chase', 'side'] as const) {
+      if (ONLY && ONLY !== `${id}:${view}`) continue;
       d.rec(false);
       const sx = r.x - r.dirX * back;
       const sz = r.z - r.dirZ * back;
       await d.freeCam(view === 'side' ? sideCam({ x: sx, z: sz }, r.baseY) : null);
       await d.placeCar(sx, r.baseY, sz, Math.atan2(r.dirX, r.dirZ));
       await d.wait(0.4);
-      await d.caption(`${label} (${view})`);
+      await d.caption(ONLY ? '' : `${label} (${view})`);
       d.rec(true);
       let past = 0; // seconds since the car went over the lip
       for (let t = 0; t < 9 && past < 4; t += d.slice) {
@@ -601,6 +605,7 @@ async function main(): Promise<void> {
   const defaultGpu = !process.env.CI && (process.platform === 'win32' || process.platform === 'darwin');
   GPU = argv.includes('--swiftshader') ? false : argv.includes('--gpu') || defaultGpu;
   CLIP = fps60 && argv.includes('--clip');
+  ONLY = argv.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? '';
   LITE = argv.includes('--lite') || (fps60 && !argv.includes('--full'));
   if (LITE) {
     W = 960;
@@ -611,7 +616,7 @@ async function main(): Promise<void> {
     SLICE_SEC = 1 / 60;
     const reviewDir = path.resolve('agent-captures', 'review-videos');
     mkdirSync(reviewDir, { recursive: true });
-    const file = path.join(reviewDir, `${name}-60fps.webm`);
+    const file = path.join(reviewDir, `${name}${ONLY && `-${ONLY.replace(':', '-')}`}-60fps.webm`);
     const proc = spawn(
       findFfmpeg(),
       ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-vcodec', LITE ? 'mjpeg' : 'png', '-framerate', '60', '-i', '-', '-c:v', 'libvpx-vp9', '-b:v', '4M', '-deadline', 'realtime', '-cpu-used', '6', '-pix_fmt', 'yuv420p', file],
