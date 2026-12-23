@@ -954,7 +954,7 @@ export class GameSimulation {
       } else {
         const gun = createItem(kind, me.pos);
         this.items.push(gun);
-        if (!giveItemToAgent(me, gun)) gun.pos = { ...me.pos, y: me.pos.y + .5 };
+        if (!giveItemToAgent(me, gun)) Object.assign(gun, { pos: { ...me.pos, y: me.pos.y + .5 }, grounded: false }); // falls to the floor
       }
       this.syncGuns();
     }
@@ -1003,11 +1003,11 @@ export class GameSimulation {
     this.career.placeableInventory.push({ id, kind: item.kind, value: item.value, printer: item.printer });
   }
 
-  /** Keeps the save's list of printers that are yours but not placed, stowed or hidden; true when it changed */
+  /** Keeps the save's list of printers and coolers that are yours but not placed, stowed or hidden; true when it changed */
   private syncLoosePrinters(): boolean {
     const before = this.career.loosePrinters;
     this.career.loosePrinters = this.items.flatMap(({ kind, value, printer, consumed, placedHideoutItemId, holderId }) =>
-      printer && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
+      (printer || kind === 'power_cooler') && !consumed && !placedHideoutItemId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, value, printer }] : []);
     return before.length !== this.career.loosePrinters.length || before.some((x, i) => x.printer !== this.career.loosePrinters[i].printer);
   }
 
@@ -2548,13 +2548,14 @@ export class GameSimulation {
       if (!this.city.buildings.some((b) => b.id === placed.hideoutId)) continue;
       const item = createItem(placed.kind, { x: placed.x, y: placed.y, z: placed.z });
       item.value = placed.value;
+      if (placed.kind === 'cash_dirty') item.label = `$${placed.value.toLocaleString()} Dirty Cash`;
       item.yaw = placed.yaw;
       item.placedHideoutItemId = placed.id;
       placed.printer = item.printer = placed.printer ?? item.printer;
       this.items.push(item);
     }
 
-    // Printers you were carrying or had left lying around come back stowed; old racks are paid out (#287)
+    // Printers and coolers you were carrying or had left lying around come back stowed; old racks are paid out (#287)
     for (const loose of this.career.loosePrinters) this.stowPrinter(loose);
     this.career.loosePrinters = [];
     const refund = refundLegacyRacks(this.career);
@@ -2614,10 +2615,7 @@ export class GameSimulation {
     if (input.selectSlot !== null && input.selectSlot >= 0 && input.selectSlot <= 2) {
       if (input.selectSlot !== local.activeSlot) {
         const current = getActiveItem(local, this.items);
-        if (current && current.category === 'bulk') {
-          dropActiveItem(local, this.items, 1.5);
-          this.sandbox.pushEvent(`Set down ${current.label}`, 'info');
-        }
+        if (current && current.category === 'bulk') this.setDownHeld(local, 'Set down', 1.5);
       }
       local.activeSlot = input.selectSlot;
     }
@@ -2672,38 +2670,7 @@ export class GameSimulation {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
         this.tryKickOutCrate(local, flying);
       } else if (input.drop && !fishing) {
-        const dropped = dropActiveItem(local, this.items);
-        if (dropped) {
-          const hideout = this.currentHideoutBuilding(local);
-          if (hideout && this.isOwnedHideout(hideout.id) && !isGun(dropped.kind)) {
-            const listing = getHideoutListing(hideout);
-            const pid = this.nextId('placed');
-            dropped.placedHideoutItemId = pid;
-            // Save the landing even if the player quits mid-toss. Leave the live trajectory alone.
-            const landing = { ...dropped, pos: { ...dropped.pos }, vel: { ...dropped.vel } };
-            for (let tick = 0; tick < 180 && !landing.grounded; tick++) {
-              stepWorldItems([landing], [], this.city, 1 / 60);
-            }
-            this.career.placedHideoutItems.push({
-              id: pid,
-              hideoutId: hideout.id,
-              kind: dropped.kind,
-              value: dropped.value,
-              x: landing.pos.x,
-              y: landing.pos.y,
-              z: landing.pos.z,
-              yaw: dropped.yaw,
-              printer: dropped.printer,
-            });
-            saveCareerToStorage(this.career);
-            this.sandbox.pushEvent(
-              `Placed ${dropped.label} in ${hideout.name} (saved${listing ? ` · store in ${listing.storageLabel} to hide from raids` : ''}).`,
-              'success'
-            );
-          } else {
-            this.sandbox.pushEvent(`Dropped ${dropped.label}`, 'info');
-          }
-        }
+        this.setDownHeld(local, 'Dropped');
       }
 
       if (input.interact && !fishing && !this.interactOrder()) {
@@ -3138,10 +3105,7 @@ export class GameSimulation {
       const inSlots = local.slots.map((id) => this.items.find((i) => id !== null && i.id === id));
       const gunSlot = inSlots.findIndex((i) => i && isGun(i.kind));
       if (gunSlot >= 0) {
-        if (held && held.category === 'bulk') {
-          dropActiveItem(local, this.items, 1.5);
-          this.sandbox.pushEvent(`Set down ${held.label}`, 'info');
-        }
+        if (held && held.category === 'bulk') this.setDownHeld(local, 'Set down', 1.5);
         local.activeSlot = gunSlot;
         local.shootCooldown = 0.25; // draw time
         this.sandbox.pushEvent(`Drew the ${inSlots[gunSlot]!.label}.`, 'info');
@@ -3309,6 +3273,44 @@ export class GameSimulation {
     });
     pop.step(dt, observers, bodies, cars, world, seen);
     for (const { byPlayer } of pop.takeDeaths()) if (byPlayer) this.addCrimeHeat(1, 'Civilian killed!');
+  }
+
+  /** Where a tossed item comes to rest. The live item keeps its own trajectory. */
+  private landingSpot(item: ItemEntity): Vec3 {
+    const landing = { ...item, pos: { ...item.pos }, vel: { ...item.vel } };
+    for (let tick = 0; tick < 180 && !landing.grounded; tick++) stepWorldItems([landing], [], this.city, 1 / 60);
+    return landing.pos;
+  }
+
+  /** Put down what's in your hand. In your own Hideout it stays there and is saved, however you put it down (#484). */
+  private setDownHeld(local: AgentState, verb: 'Dropped' | 'Set down', tossSpeed?: number): void {
+    const dropped = dropActiveItem(local, this.items, tossSpeed);
+    if (!dropped) return;
+    const hideout = this.currentHideoutBuilding(local);
+    if (!hideout || !this.isOwnedHideout(hideout.id) || isGun(dropped.kind) || dropped.movingOwner || dropped.freightJobId) {
+      this.sandbox.pushEvent(`${verb} ${dropped.label}`, 'info');
+      return;
+    }
+    // Save the landing even if the player quits mid-toss
+    let spot = this.landingSpot(dropped);
+    const inside = Math.abs(spot.x - hideout.x) < hideout.width / 2 - 0.6 && Math.abs(spot.z - hideout.z) < hideout.depth / 2 - 0.6;
+    if (!inside || !this.sameRoom(local, spot)) {
+      // It would fly out through a wall or door, where nobody can reach it: it lands at your feet instead
+      dropped.pos = { ...local.pos, y: local.pos.y + 0.5 };
+      dropped.vel = { x: 0, y: 0, z: 0 };
+      spot = this.landingSpot(dropped);
+    }
+    const listing = getHideoutListing(hideout);
+    const id = this.nextId('placed');
+    dropped.placedHideoutItemId = id;
+    this.career.placedHideoutItems.push({
+      id, hideoutId: hideout.id, kind: dropped.kind, value: dropped.value, ...spot, yaw: dropped.yaw, printer: dropped.printer,
+    });
+    saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(
+      `Placed ${dropped.label} in ${hideout.name} (saved${listing ? ` · store in ${listing.storageLabel} to hide from raids` : ''}).`,
+      'success'
+    );
   }
 
   /** Dirty cash you pick up goes onto the bundle already in your hands, so a few wallets don't fill every slot */
