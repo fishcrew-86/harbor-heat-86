@@ -14,10 +14,24 @@ export const LITTER_PLACEMENTS = [
   'litter_ferry_terminal',
 ] as const;
 
-export const DEAD_DROPS = ['drop_chrome'] as const;
+export const DEAD_DROPS = [
+  'drop_chrome',
+  'drop_credit',
+  'drop_industrial',
+  'drop_docks',
+  'drop_scrapyard',
+  'drop_outskirts',
+] as const;
 
 export const PLACEMENTS = {
   drop_chrome: { siteId: 'chrome_alley_plaza', nodeId: 'dead_drop' },
+  drop_credit: { siteId: 'credit_plaza', nodeId: 'dead_drop' },
+  drop_industrial: { siteId: 'east_freight_depot', nodeId: 'dead_drop' },
+  drop_docks: { siteId: 'harbor_ferry_terminal', nodeId: 'dead_drop' },
+  drop_scrapyard: { siteId: 'garage_ground', nodeId: 'dead_drop' },
+  drop_outskirts: { siteId: 'outskirts_cab_stand', nodeId: 'dead_drop' },
+  hospital_dropoff: { siteId: 'credit_plaza', nodeId: 'hospital_dropoff' },
+  loan_shark: { siteId: 'bldg_front_pawn', nodeId: 'loan_shark' },
   fence: { siteId: 'bldg_fence', nodeId: 'back_room' },
   litter_waterfront: { siteId: 'litter_waterfront', nodeId: 'pickup' },
   litter_chrome_alley: { siteId: 'litter_chrome_alley', nodeId: 'pickup' },
