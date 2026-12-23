@@ -38,7 +38,7 @@ const ramps: RampDef[] = [
   { ...rampStyle, id: 'old_town_foundry_return', name: 'Foundry Street Descent', category: 'return',
     x: foundry.x, z: -58, length: 26, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
   { ...rampStyle, id: 'old_town_yard_drop', name: 'Foundry Yard Drop', category: 'stunt',
-    x: -303, z: -92, length: 6, dirX: 0, dirZ: -1, baseY: roofY, topY: 6.75, launchImpulse: 1.05 },
+    x: -303, z: -91, length: 8, dirX: 0, dirZ: -1, baseY: roofY, topY: 6.75, launchImpulse: 0.6 },
 ];
 const exitRoadNode = 'old_town_foundry_exit';
 const roadNodes: RoadGraphNode[] = [

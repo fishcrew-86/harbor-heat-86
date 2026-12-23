@@ -1,6 +1,6 @@
 import type { VehicleArchetypeId } from '../data/types';
 import { resolvePlacementVec3 } from '../data/sites';
-import { distXZ } from '../sim/math';
+import { distXZ, rampProfile } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -32,14 +32,28 @@ function lineUp(h: AgentHarness, archetype: VehicleArchetypeId, rampId: string, 
 
 export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'ramps: every stunt ramp curls up from an almost flat foot, and drive-up ramps stay straight',
+    run: (h) => {
+      for (const r of h.sim.city.ramps) {
+        const [foot, middle, lip] = [0, 0.5, 1].map((t) => rampProfile(r, t));
+        const average = (r.topY - r.baseY) / r.length;
+        expect(Math.abs(foot.rise) < 1e-6 && Math.abs(lip.rise - (r.topY - r.baseY)) < 1e-6, `${r.id} should run from its base to its top`);
+        if (r.category === 'stunt' || r.category === 'canal_stunt') {
+          expect(foot.slope < average * 0.4 && lip.slope > average * 2, `${r.id} should be nearly flat at the foot and steep at the lip`);
+          expect(middle.rise < (r.topY - r.baseY) * 0.35, `${r.id} should do most of its climbing near the lip`);
+        } else expect(foot.slope === lip.slope, `${r.id} should be straight`);
+      }
+    },
+  },
+  {
     name: 'ramps: every car reaches the mezzanine roof and its stash from the plaza ramp',
     run: (h) => {
       const stash = resolvePlacementVec3('secret_mezzanine_stash');
       for (const archetype of ['coupe', 'sedan', 'van', 'truck'] as const) {
-        const { car } = lineUp(h, archetype, 'ramp_plaza', -7);
+        const { car } = lineUp(h, archetype, 'ramp_plaza', -9.5);
         let nearest = Infinity;
         for (let i = 0; i < 300; i++) {
-          h.hold({ throttle: 1 }, 1 / 60);
+          h.hold({ throttle: car.speed < 20 ? 1 : 0 }, 1 / 60); // flat out, a coupe flies past the stash
           if (car.grounded && Math.abs(car.pos.y - stash.y) < 0.1) nearest = Math.min(nearest, distXZ(car.pos, stash));
         }
         expect(nearest < 3, `the ${archetype} should drive over the stash on the roof (nearest ${nearest.toFixed(1)} m)`);

@@ -1,5 +1,5 @@
 import type { RampDef, Vec3 } from '../data/types';
-import { clamp } from './math';
+import { clamp, rampProfile } from './math';
 
 /** Anything on foot or on wheels climbs this much without noticing: the same step the building walls allow */
 const STEP_UP = 0.5;
@@ -20,7 +20,7 @@ export function resolveRampSides(pos: Vec3, radius: number, height: number, ramp
     if (Math.abs(along) >= halfL + radius || Math.abs(across) >= halfW + radius) continue;
 
     const nearAlong = clamp(along, -halfL, halfL), nearAcross = clamp(across, -halfW, halfW);
-    const top = r.baseY + (r.topY - r.baseY) * (nearAlong + halfL) / r.length;
+    const top = r.baseY + rampProfile(r, (nearAlong + halfL) / r.length).rise;
     if (pos.y + STEP_UP >= top) continue;
 
     let outAlong = along - nearAlong, outAcross = across - nearAcross;

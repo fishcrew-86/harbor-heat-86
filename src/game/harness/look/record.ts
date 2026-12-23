@@ -422,12 +422,18 @@ async function jumps(d: Driver): Promise<string[]> {
   const log: string[] = [];
   // run-up (m) and when the sedan leaves the lip (s), measured in the sim
   const runs: [string, string, number, number][] = [
-    ['ramp_rooftop_sky', 'Rooftop sky ramp', 30, 2.1],
+    ['ramp_rooftop_sky', 'Rooftop sky ramp', 27.5, 2.1],
     ['ramp_canal_stunt', 'Canal crossing', 48, 2.8],
-    ['ramp_plaza', 'Plaza ramp', 60, 3.2],
-    ['ramp_alley', 'Alley ramp', 60, 3.1],
+    ['ramp_plaza', 'Plaza ramp', 56, 3.2],
+    ['ramp_alley', 'Alley ramp', 58, 3.1],
   ];
   await d.hud(false); // judge the car, not the HUD
+  // the player starts on foot in the hideout: put the sedan on the first run-up, stand beside it and get in
+  const first = HARBOR_CITY.ramps.find((ramp) => ramp.id === 'ramp_plaza')!;
+  const from = { x: first.x - first.dirX * 40, z: first.z - first.dirZ * 40 };
+  await d.placeCar(from.x, first.baseY, from.z, Math.atan2(first.dirX, first.dirZ));
+  await d.run({ cmd: 'cheat', teleport: { x: from.x + first.dirZ * 2.2, z: from.z - first.dirX * 2.2, y: first.baseY } });
+  if (!(await d.run({ cmd: 'press', button: 'enter_exit' })).obs?.vehicle) throw new Error('could not get into the sedan');
   for (const [id, label, runUp, takeOff] of runs) {
     const r = HARBOR_CITY.ramps.find((ramp) => ramp.id === id)!;
     const back = r.length / 2 + runUp;

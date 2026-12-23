@@ -139,7 +139,7 @@ export interface RampDef {
   width: number;
   dirX: number;
   dirZ: number;
-  /** Launch multiplier tuning the arc vector off the ramp lip */
+  /** Share of the lip's climb rate a car leaves with. A stunt ramp's lip is steep, so about half keeps the landing where a straight ramp of the same height put it. */
   launchImpulse: number;
   solidBase: boolean;
   stairs?: boolean;

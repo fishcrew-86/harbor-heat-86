@@ -294,7 +294,7 @@ export function stepVehiclePhysics(
   let targetPitch = 0;
   if (v.grounded && surf.isRamp && surf.ramp) {
     const facingDot = Math.sin(v.yaw) * surf.ramp.dirX + Math.cos(v.yaw) * surf.ramp.dirZ;
-    const slopeAngle = Math.atan2(surf.ramp.topY - surf.ramp.baseY, surf.ramp.length);
+    const slopeAngle = Math.atan2(Math.hypot(n.x, n.z), n.y); // the slope under the car: stunt ramps get steeper as they rise
     targetPitch = -slopeAngle * facingDot;
   } else if (!v.grounded) {
     // nose follows the flight path, plus the player's W/S tilt
