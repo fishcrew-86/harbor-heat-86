@@ -7,7 +7,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { SimSnapshot } from '../sim/simulation';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
-import type { ItemRig, VehicleRig } from './entityMeshes';
+import { itemHold, type ItemRig, type VehicleRig } from './entityMeshes';
 
 /**
  * Game-feel feedback layer (render only, never touches the sim):
@@ -38,9 +38,6 @@ const BILL_COUNT = 14;
 const WORLD_BILLS = 8;
 const DROP_SEC = 1.6; // a beat in the hold as the doors open, then out and round onto the bay
 const DROP_STAY_SEC = 6;
-/** Bulk carry: load centre this far in front of the body, its pivot this high (matches the arm pose). */
-const BULK_CARRY_FWD = 0.54;
-const BULK_CARRY_UP = 0.52; // held low against the thighs, hanging from straight arms, not up at the chest
 
 interface Tween {
   from: THREE.Vector3;
@@ -636,13 +633,14 @@ export class FeedbackFx {
           // GunFx already supplied the live hand pose for the end of the pickup animation.
           placed = true;
         } else if (item.category === 'bulk') {
-          // Held in front of the body, the hands gripping its sides (the arm pose in syncAgentRig puts them in
-          // the pallet's fork pockets); the load rides the same walk bob as the body so the hands stay on it.
+          // Held in front of the body where both hands take its sides (itemHold, shared with the arm pose in
+          // syncAgentRig, #377); the load rides the same walk bob as the body so the hands stay on it.
           const fx = Math.sin(holder.yaw);
           const fz = Math.cos(holder.yaw);
           const moving = Math.min(1, Math.max(0, (Math.hypot(holder.vel.x, holder.vel.z) - 0.2) / 2));
           const bob = walkBob(stridePhase(holder.walkPhase)) * moving;
-          rig.root.position.set(holder.pos.x + fx * BULK_CARRY_FWD, holder.pos.y + BULK_CARRY_UP + bob, holder.pos.z + fz * BULK_CARRY_FWD);
+          const hold = itemHold(rig);
+          rig.root.position.set(holder.pos.x + fx * hold.forward, holder.pos.y + hold.up + bob, holder.pos.z + fz * hold.forward);
           rig.root.quaternion.setFromAxisAngle(this.up, holder.yaw);
           visible = holder.alive;
           placed = true;

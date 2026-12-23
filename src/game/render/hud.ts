@@ -20,7 +20,8 @@ import type {
 } from '../data/types';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { EXPOSURE_MAX, gameHours, formatGameClock, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
+import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
+import { formatTownClock, townHours } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { Vector3, type Camera } from 'three';
 import type { QualityPresetId } from './graphicsQuality';
@@ -746,7 +747,7 @@ export class GameHUD {
 
     // Objective card: what to do now, where it is, how far, which way
     const briefEl = this.topLeft.querySelector('#sr-brief') as HTMLDivElement;
-    const hour = gameHours(snap.career);
+    const hour = townHours(snap.townClock);
     const fj = snap.career.activeFreightJob;
     const raid = snap.career.activeRaid;
     let objKicker = 'NO ACTIVE JOB';
@@ -844,14 +845,16 @@ export class GameHUD {
       })
       .join(''));
 
-    // Top-Right wallet: small LED plate. Head = weekday; LCD = clock (same clock that drives the sky) + cash.
-    // The clock only stops in the Outskirts, and then says why in plain words.
+    // Top-Right wallet: small LED plate. Head = Town Clock weekday/week; LCD = Town Clock (drives sky & curfew) + cash.
+    // The Outskirts only pause the personal rent clock, not the Town Clock.
     const metaEl = this.topRight.querySelector('#sr-top-meta') as HTMLDivElement;
     const paused = snap.career.clockPausedInOutskirts;
-    const clock = formatGameClock(snap.career);
-    const weekday = WEEKDAYS[(snap.career.day - 1) % WEEKDAYS.length] ?? `DAY ${snap.career.day}`;
+    const clock = formatTownClock(snap.townClock);
+    const townDay = snap.townClock.day;
+    const weekday = WEEKDAYS[(townDay - 1) % WEEKDAYS.length] ?? `DAY ${townDay}`;
+    const townWeek = Math.floor((townDay - 1) / WEEKDAYS.length) + 1;
     setHtml(metaEl, `
-      <div class="sr-band"><span class="sr-band-title">${weekday}</span><span class="sr-band-right">WEEK ${snap.career.week}</span></div>
+      <div class="sr-band"><span class="sr-band-title">${weekday}</span><span class="sr-band-right">WEEK ${townWeek}</span></div>
     `);
 
     const fundsEl = this.topRight.querySelector('#sr-funds') as HTMLDivElement;
@@ -889,7 +892,7 @@ export class GameHUD {
       '$' + (value / 1e6).toFixed(1) + 'M';
     setHtml(fundsEl, `
       <div class="sr-lcd">
-        <div class="sr-lcd-row"><span class="sr-lcd-lbl">TIME</span><span class="sr-clock ${paused ? 'sr-clock-held' : ''}" id="sr-clock">${sevenSeg(clock, 17)}<span class="sr-vh">${clock}</span></span></div>
+        <div class="sr-lcd-row"><span class="sr-lcd-lbl">TIME</span><span class="sr-clock" id="sr-clock">${sevenSeg(clock, 17)}<span class="sr-vh">${clock}</span></span></div>
         ${expanded ? `<div class="sr-lcd-sub">ON YOU</div>
         <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-clean">CLEAN</span><span class="sr-cash sr-cash-clean">${cashLed(clean, 13)}<span class="sr-vh">${clean}</span></span></div>
         <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-dirty">DIRTY</span><span class="sr-cash sr-cash-dirty">${cashLed(dirty, 13)}<span class="sr-vh">${dirty}</span></span></div>` : `
@@ -899,7 +902,7 @@ export class GameHUD {
         </div>`}
       </div>
       ${expanded ? `<div class="sr-fund-safe" title="Kept safe: Bank (clean) and hideout stash (dirty)"><span class="sr-safe-lbl">SAFE</span>${safe.join('')}</div>` : ''}
-      ${paused ? '<div class="sr-clk-stop" title="The work-day clock only runs in the City: the Safe Zone stops it">CLOCK STOPPED</div>' : ''}
+      ${paused ? '<div class="sr-clk-stop" title="The Town Clock keeps running; rent day only advances in the City">RENT CLOCK PAUSED</div>' : ''}
       ${expanded || debt > 0 || snap.peerCount > 1 ? `<div class="sr-fund-foot">${foot.join('')}</div>` : ''}
       ${exposureRow}
       ${raidRow}

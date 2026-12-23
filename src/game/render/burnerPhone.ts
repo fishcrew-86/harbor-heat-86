@@ -3,7 +3,7 @@ import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { gameHours, formatGameClock } from '../modes/economy';
+import { formatTownClock, townHours } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
 import type { HudCallbacks } from './hud';
 
@@ -49,7 +49,7 @@ function journal(s: SimSnapshot, city: CityConfig) {
     const node = city.freightNodes.find(n => n.id === (job.pickedUp ? job.dropoffNodeId : job.pickupNodeId));
     if (node) entries.push({
       title: job.kind === 'taxi' ? 'Night cab' : 'Freight',
-      detail: (job.pickedUp ? 'Drop off at ' : 'Pick up at ') + node.name + ' · ' + money(job.kind === 'pallet' ? deliveryPay(job.payoutClean, gameHours(s.career)) : job.payoutClean),
+      detail: (job.pickedUp ? 'Drop off at ' : 'Pick up at ') + node.name + ' · ' + money(job.kind === 'pallet' ? deliveryPay(job.payoutClean, townHours(s.townClock)) : job.payoutClean),
       point: { label: node.name, x: node.x, z: node.z },
     });
   }
@@ -155,10 +155,10 @@ export class BurnerPhone {
     this.current = s;
     const c = s.career;
     const app = this.menu.app;
-    const clock = formatGameClock(c);
+    const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, inCurfew(gameHours(c)), c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -185,7 +185,7 @@ export class BurnerPhone {
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
         return `<button class="bp-load" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
-          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, gameHours(c)))}</strong>
+          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, townHours(s.townClock)))}</strong>
           <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
@@ -193,7 +193,7 @@ export class BurnerPhone {
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
-        <p>Van or truck · Damage cuts pay. Curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(gameHours(c)) ? " (included)" : ""}.</p>
+        <p>Van or truck · Damage cuts pay. Curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(townHours(s.townClock)) ? " (included)" : ""}.</p>
         ${job ? '<p>Select twice to replace · Journal to repin.</p>' : ''}
         ${rows}
         <p>Late or over budget? −10% each unless listed.</p>

@@ -10,8 +10,10 @@ import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
 import { dressLaundromat } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
+import { dressSynchemLab } from './synchemLabInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
+import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
 import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
 import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
@@ -312,8 +314,8 @@ function createHollowInteriorBuilding(b: BuildingDef, interiorVolumes: InteriorC
   // a hangar is lit by its own white striplights, not tinted by its trim colour (#234)
   const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
-  // the laundromat and the fence light themselves, under ceilings that hang near this height
-  if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence') group.add(interiorLight);
+  // the laundromat, the fence and the lab light themselves, under ceilings that hang near this height
+  if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && intr.dressing !== 'synchem_lab') group.add(interiorLight);
 
   // Role-specific interior landmarks
   const shellCount = group.children.length;
@@ -421,6 +423,8 @@ function createHollowInteriorBuilding(b: BuildingDef, interiorVolumes: InteriorC
     dressLaundromat(group);
   } else if (intr.dressing === 'fence') {
     dressFenceShop(group);
+  } else if (intr.dressing === 'synchem_lab') {
+    dressSynchemLab(group);
   } else if (intr.role === 'bank_vault') {
     const vaultDoor = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 0.6), flatMat(0x475569, 0.35, 0.75));
     vaultDoor.position.set(0, 1.7, -hd + 2.2);
@@ -1165,6 +1169,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(createStreetGantryMesh(g));
   }
   for (const sign of city.wayfindingSigns ?? []) {
+    if (isReplacedByBakuWayfinding(sign.label)) continue;
     const texture = createSignTexture(sign.label, sign.sublabel, sign.color);
     if (!texture) continue;
     const faceHeight = sign.width / 3.4;
@@ -1291,7 +1296,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   // 11. Props
   for (const prop of city.props) {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
-    if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id)) continue;
+    if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id)) continue;
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1451,6 +1456,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   const asciiBillboards = buildAsciiBillboards(city.buildings);
   root.add(asciiBillboards.group);
+  root.add(buildBakuWayfindingProps(city));
 
   const updateLitter = (collectedIds: readonly string[]) => {
     const set = new Set(collectedIds);
