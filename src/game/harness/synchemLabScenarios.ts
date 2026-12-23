@@ -2,6 +2,7 @@ import { createEmptyPlayerInput } from '../sim/botAI';
 import { LAB_ID, LAB_STATIONS } from '../data/synchemLab';
 import { buildSolidColliders } from '../sim/math';
 import { badgePlace } from '../sim/labStations';
+import type { PeerStatePacket, RoomSyncMessage } from '../net/roomSync';
 import type { AgentHarness } from './agentHarness';
 
 /** SynChem Research Lab: every way in, the keycard doors, the stations, the sample cases and the vault. */
@@ -143,6 +144,65 @@ export const synchemLabScenarios: { name: string; run: (h: AgentHarness) => void
       expect(use('visitor_log').includes('Spare badge is back in'), 'the log should say where the badge is');
       use(badgePlace(career.day));
       expect(career.labVisit.badge && me.insideBuildingId === LAB_ID, 'the badge should be where the log said');
+    },
+  },
+  {
+    name: "synchem lab: a friend's own keycard or badge opens the lab doors, and the door release is shared (#513)",
+    run: (h) => {
+      const { shell, place, use, door } = visit(h);
+      const net = h.sim.roomSync;
+      const wire = net as unknown as { handleIncoming(m: RoomSyncMessage): void; transmit(m: RoomSyncMessage): void };
+      const [airlock, hall] = [door('syn_door_airlock'), door('syn_door_hall')];
+      const at = (id: string) => door(`syn_door_${id}`).open;
+      place(-17, 0); // well away from every keycard door
+      /** The friend stands at local metres; then a second passes */
+      const friend = (lx: number, lz: number, access: Partial<PeerStatePacket> = {}) => {
+        wire.handleIncoming({ type: 'state', payload: { peerId: 'peer_sam', name: 'Sam', archetype: 'sedan', bayIndex: 2, inVehicle: false,
+          pos: { x: shell.x + lx, y: 0, z: shell.z + lz }, yaw: Math.PI / 2, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, ts: Date.now(), ...access } });
+        h.wait(1);
+      };
+      const shut = () => {
+        net.peers.clear();
+        h.wait(4);
+        expect(at('airlock') === 0 && at('hall') === 0, 'the lab doors should shut once the friend has gone');
+      };
+
+      friend(-6.5, -8.3);
+      expect(at('airlock') === 0, 'a friend with no keycard must not open the airlock');
+      for (const access of [{ keycard: true }, { labBadge: true }]) {
+        friend(-6.5, -8.3, access);
+        expect(at('airlock') === 1, `the airlock should open for a friend with ${JSON.stringify(access)}`);
+        shut();
+        friend(4, -8, access);
+        expect(at('vault') === 0, 'neither opens the vault');
+        shut();
+      }
+      friend(-3.5, -8.3);
+      expect(at('airlock') === 1, 'anyone inside can leave');
+      shut();
+
+      const sent: RoomSyncMessage[] = [];
+      const transmit = wire.transmit;
+      wire.transmit = (m) => { sent.push(m); };
+      expect(use('release').includes('LAB DOORS RELEASED'), 'the release should answer');
+      h.sim.career.utilityBelt.keycard = true;
+      h.wait(0.2);
+      wire.transmit = transmit;
+      const states = sent.filter((m) => m.type === 'state');
+      expect(states.at(-1)?.payload.keycard === true, 'your keycard should be sent to friends');
+      const released = sent.filter((m) => m.type === 'door');
+      expect(released.map((m) => m.doorId).sort().join() === 'syn_door_airlock,syn_door_hall', `the release should tell friends about both doors: ${JSON.stringify(released)}`);
+
+      // the same messages, arriving from a friend
+      h.sim.career.utilityBelt.keycard = false;
+      place(-17, 0);
+      airlock.hold = hall.hold = 0;
+      shut();
+      for (const m of released) wire.handleIncoming({ ...m, peerId: 'peer_sam' });
+      h.wait(30);
+      expect(at('airlock') === 1 && at('hall') === 1 && at('vault') === 0, "a friend's release should hold both doors open here too");
+      h.wait(35);
+      expect(at('airlock') === 0 && at('hall') === 0, 'and they should lock again after a minute');
     },
   },
   {

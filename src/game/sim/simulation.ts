@@ -540,9 +540,9 @@ export class GameSimulation {
         onHostWorldSync: (blockedBridgeIds) => {
           this.career.blockedBridgeIds = blockedBridgeIds;
         },
-        onDoorPressed: (doorId) => {
+        onDoorPressed: (doorId, holdSec) => {
           const door = this.doors.find(({ def }) => def.id === doorId);
-          if (door) pressDoor(door);
+          if (door) pressDoor(door, holdSec);
         },
       },
       wsUrl
@@ -1562,7 +1562,8 @@ export class GameSimulation {
     const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id);
     const users: DoorUser[] = [
       this.localDoorUser(local),
-      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null, hasAccess: () => true })),
+      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null,
+        hasAccess: (id: string) => Boolean(p.keycard || (id === LAB_ID && p.labBadge)) })),
       ...bots.map((v) => ({ pos: v.pos, yaw: v.yaw, speed: v.speed, driving: true, ownsBuildingId: null })),
     ];
     const bodies: DoorBody[] = [
@@ -1606,7 +1607,11 @@ export class GameSimulation {
       if (res.firstTheft) this.addCrimeHeat(1, 'SynChem reported a theft!');
     }
     if (res.releaseSec) {
-      for (const d of this.doors) if (d.def.kind === 'security' && d.def.buildingId === LAB_ID && !d.def.vault) d.hold = res.releaseSec;
+      for (const d of this.doors) {
+        if (d.def.kind !== 'security' || d.def.buildingId !== LAB_ID || d.def.vault) continue;
+        pressDoor(d, res.releaseSec);
+        this.roomSync.sendDoorPressed(d.def.id, res.releaseSec);
+      }
     }
     if (res.sample || res.saved) saveCareerToStorage(this.career);
     this.sandbox.pushEvent(res.text, res.tone);
@@ -3136,6 +3141,8 @@ export class GameSimulation {
         masked: local.masked,
         aiming: Boolean(!lv && input?.aim && activeItem && isGun(activeItem.kind)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
+        keycard: this.career.utilityBelt.keycard,
+        labBadge: labVisit(this.career).badge,
       },
       this.career.blockedBridgeIds,
       dt

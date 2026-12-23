@@ -178,8 +178,9 @@ export function doorInReach(doors: readonly DoorState[], u: DoorUser): DoorState
   }) ?? null;
 }
 
-export function pressDoor(door: DoorState): void {
-  door.hold = Math.max(door.hold, BUTTON_HOLD_SEC);
+/** Holds a door open: for its button's few seconds, or for as long as a release asks */
+export function pressDoor(door: DoorState, holdSec = BUTTON_HOLD_SEC): void {
+  door.hold = Math.max(door.hold, holdSec);
 }
 
 /** How far ahead of its centre a moving body touches a door: a walker's hand or leading foot, a car's bumper */
