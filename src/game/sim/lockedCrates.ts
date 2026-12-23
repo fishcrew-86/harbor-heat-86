@@ -70,7 +70,13 @@ export const CRATE_LOOT: Record<CrateRarity, readonly CrateLoot[]> = {
 /** Cells on the reel and the one it stops on: room for a long, fast spin that eases onto the prize. */
 export const REEL_CELLS = 44;
 export const REEL_STOP = 36;
-export const REEL_SPIN_SEC = 4.6;
+export const REEL_SPIN_SEC = 5;
+/** After the reel stops: the flash and a hold on the prize, then a fade. The reel is on screen for all of it. */
+export const REEL_HOLD_SEC = 2.4;
+export const REEL_FADE_SEC = 0.4;
+export const REEL_SHOWN_SEC = REEL_SPIN_SEC + REEL_HOLD_SEC + REEL_FADE_SEC;
+/** Share of the spin spent on the main run; the rest is a small overshoot easing back onto the prize. */
+export const REEL_MAIN_SHARE = 0.84;
 
 export interface CrateRoll {
   seed: number;

@@ -94,6 +94,8 @@ export interface ItemRig {
   /** Local-space bounds of the model at rest (for seating it in a trunk or on a floor). */
   bounds: THREE.Box3;
   lidPivot?: THREE.Group;
+  /** a ground glow shown only while the item lies loose (locked crates, #15) */
+  halo?: THREE.Object3D;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncDispatch?: (routes: readonly string[]) => void;
@@ -1205,6 +1207,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
 }
 
 export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEntity[]): void {
+  if (rig.halo) rig.halo.visible = !item.holderId && !item.inVehicleTrunkId;
   if (rig.gun) {
     // Dropped, it lies on its side on the ground instead of standing on its grip.
     const dropped = item.holderId === null && item.inVehicleTrunkId === null;

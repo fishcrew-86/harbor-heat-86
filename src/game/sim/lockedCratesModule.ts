@@ -3,7 +3,7 @@ import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemEntity, LockedCrateKind } from '../data/types';
 import type { SimContext, SimFeatureModule } from './featureModule';
 import { createItem } from './itemSystem';
-import { isLockedCrate, RARITY_STYLE, REEL_SPIN_SEC, rollCrate, type CrateRoll } from './lockedCrates';
+import { isLockedCrate, RARITY_STYLE, REEL_SHOWN_SEC, REEL_SPIN_SEC, rollCrate, type CrateRoll } from './lockedCrates';
 import { distXZ } from './math';
 import type { GameSimulation } from './simulation';
 
@@ -126,7 +126,17 @@ export class LockedCratesModule implements SimFeatureModule {
     if (me.vehicleId) return null;
     const { key, crate, active } = this.held(ctx, me);
     const name = (it: ItemEntity) => ITEM_TEMPLATES[it.kind]?.shortLabel ?? it.label;
-    if (stage === 'ready') return key && crate ? `[E] Crack the ${name(crate)} with your Decrypter Key` : null;
+    if (stage === 'ready') {
+      // while the reel is up, its crate owns the prompt (not a crate lying nearby)
+      const r = this.reveal;
+      const t = r ? this.sim.elapsedSec - r.startSec : Infinity;
+      if (r && t >= 0 && t < REEL_SHOWN_SEC) {
+        return t < REEL_SPIN_SEC
+          ? `Cracking the ${r.crateLabel}…`
+          : `${RARITY_STYLE[r.roll.rarity].label} · ${r.roll.loot.label} from the ${r.crateLabel}`;
+      }
+      return key && crate ? `[E] Crack the ${name(crate)} with your Decrypter Key` : null;
+    }
     if (active && isLockedCrate(active.kind)) {
       const spare = me.slots.some((id) => ctx.items.find((i) => i.id === id)?.kind === 'decrypter_key');
       return spare

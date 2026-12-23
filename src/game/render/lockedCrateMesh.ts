@@ -24,7 +24,7 @@ function box(root: THREE.Group, size: [number, number, number], pos: [number, nu
 }
 
 function dockside(root: THREE.Group): void {
-  const [w, h, d] = [0.56, 0.4, 0.42];
+  const [w, h, d] = [0.7, 0.5, 0.52];
   const cy = BASE + h / 2;
   box(root, [w, h, d], [0, cy, 0], mat(0x9a6b3a, 0.95, 0.02), true);
   const batten = mat(0x5a3e22, 0.95, 0.02);
@@ -91,6 +91,32 @@ function decrypterKey(root: THREE.Group): void {
   box(root, [0.05, 0.008, 0.06], [0.1, y - 0.005, 0], mat(0xd4a017, 0.35, 0.85));
 }
 
+/** A soft glow on the ground under a crate left lying around, so it reads from a distance at night. */
+const HALO_COLOR: Partial<Record<ItemKind, number>> = { crate_dockside: 0xffb347, crate_syndicate: 0x22e4ff, crate_vault: 0xff2e88 };
+let haloTexture: THREE.Texture | null = null;
+function halo(color: number): THREE.Mesh {
+  if (!haloTexture) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+    grad.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    haloTexture = new THREE.CanvasTexture(c);
+  }
+  const disc = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), new THREE.MeshBasicMaterial({
+    color, map: haloTexture, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  disc.rotation.x = -Math.PI / 2;
+  disc.position.y = BASE + 0.012;
+  disc.renderOrder = 1;
+  disc.name = 'crate_halo';
+  return disc;
+}
+
 const BUILDERS: Partial<Record<ItemKind, (root: THREE.Group) => void>> = {
   crate_dockside: dockside,
   crate_syndicate: syndicate,
@@ -100,8 +126,13 @@ const BUILDERS: Partial<Record<ItemKind, (root: THREE.Group) => void>> = {
 
 export const isLockedCrateMesh = (kind: ItemKind) => kind in BUILDERS;
 
-export function createLockedCrateRig(kind: ItemKind): { root: THREE.Group; bounds: THREE.Box3 } {
+export function createLockedCrateRig(kind: ItemKind): { root: THREE.Group; bounds: THREE.Box3; halo?: THREE.Object3D } {
   const root = new THREE.Group();
   BUILDERS[kind]?.(root);
-  return { root, bounds: new THREE.Box3().setFromObject(root) };
+  const bounds = new THREE.Box3().setFromObject(root);
+  const color = HALO_COLOR[kind];
+  if (color === undefined) return { root, bounds };
+  const glowDisc = halo(color);
+  root.add(glowDisc);
+  return { root, bounds, halo: glowDisc };
 }

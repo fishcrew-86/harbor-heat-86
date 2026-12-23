@@ -151,6 +151,8 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       expect(reveal && reveal.roll.seed === seed && reveal.roll.rarity === 'chrome', `the crack should roll the staged seed: ${JSON.stringify(reveal?.roll.rarity)}`);
       expect(key.consumed && !me.slots.includes(key.id), 'the Decrypter Key is used up');
       expect(crate.consumed && !me.slots.includes(crate.id), 'the crate is gone');
+      expect(reveal.crateLabel === 'Dockside Crate', `the reel names the crate cracked: ${reveal.crateLabel}`);
+      expect(h.observe().prompt === 'Cracking the Dockside Crate…', `the prompt follows the reel: ${h.observe().prompt}`);
       const loot = sim.items.find((i) => i.id === me.slots[crateSlot]);
       expect(loot && loot.kind === 'cyber_stash' && loot.value === reveal.roll.loot.value && loot.label === DECRYPTING_LABEL,
         `the loot should land in hand as a real item: ${loot?.kind} ${loot?.label} ${loot?.value}`);
@@ -183,6 +185,24 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       expect(!crateAt(), 'a taken crate is not replaced at once');
       h.wait(CRATE_SPOTS[0].respawnSec);
       expect(crateAt() && crateAt() !== first, 'a fresh crate turns up after the respawn time');
+
+      // cracking a Vault Crate right beside a loose Dockside Crate: reel and prompt both name the Vault Crate
+      const loose = crateAt()!;
+      h.cheatTeleport(loose.pos.x + 1, loose.pos.z, loose.pos.y - 0.14);
+      me.slots = [null, null, null];
+      h.cheatGiveItem('crate_vault');
+      const vaultKey = h.cheatGiveItem('decrypter_key')!;
+      me.activeSlot = me.slots.indexOf(vaultKey);
+      h.wait(0.1);
+      expect(h.observe().prompt === '[E] Crack the Vault Crate with your Decrypter Key', `ready prompt names the held crate: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(sim.lockedCrates.reveal?.crateLabel === 'Vault Crate' && sim.lockedCrates.reveal.roll.tier === 'crate_vault', 'the reel names and rolls the Vault Crate');
+      for (const at of [1, REEL_SPIN_SEC + 0.5]) {
+        h.wait(at === 1 ? 1 : REEL_SPIN_SEC - 0.5);
+        const prompt = h.observe().prompt ?? '';
+        expect(prompt.includes('Vault Crate') && !prompt.includes('Dockside'), `${at}s in, the prompt must name the Vault Crate, not the loose one: ${prompt}`);
+      }
+      expect(!loose.consumed && !loose.holderId, 'the loose crate is untouched');
 
       for (const [rarity, kind] of [['scrap', 'garbage_bag'], ['street', 'cash_dirty']] as const) {
         me.slots = [null, null, null];

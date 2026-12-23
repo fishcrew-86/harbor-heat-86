@@ -601,7 +601,7 @@ async function crates(d: Driver): Promise<string[]> {
     d.rec(true);
     await d.wait(0.6);
     await d.run({ cmd: 'press', button: 'interact' });
-    await d.wait(7.6);
+    await d.wait(8.2); // the whole reel: spin, hold and fade
     log.push((await d.run({ cmd: 'observe' })).obs!.events.at(-1) ?? '');
   }
   return log;
