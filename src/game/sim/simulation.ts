@@ -104,6 +104,8 @@ import {
   stepAgentOnFoot,
   pushAgentOutOfVehicles,
   tryToggleEnterExitVehicle,
+  findBoatLanding,
+  liftAshore,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { canSee, Perception } from './perception';
@@ -2719,6 +2721,7 @@ export class GameSimulation {
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
       if (input.recover && local.masked && !local.vehicleId) this.startReload(local);
+      if (input.recover && this.wreckedBoat()) this.liftFromWreck(local);
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const fishing = this.fishing.step(local, this.career, dt, input.interact, input.drop, this.sandbox.pushEvent);
       if (input.drop && flying) {
@@ -3803,11 +3806,26 @@ export class GameSimulation {
       this.sandbox.pushEvent('Vehicle is locked!', 'alert');
     } else if (res.action === 'impounded' && res.vehicle) {
       this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk to get it back.`, 'alert');
+    } else if (res.action === 'no_landing' && this.wreckedBoat()) {
+      this.liftFromWreck(local);
     } else if (res.action === 'no_landing') {
       this.sandbox.pushEvent(res.vehicle && VEHICLE_ARCHETYPES[res.vehicle.archetype].air
         ? 'Land first: you can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
     } else if (res.action === 'bulk' && res.item) {
       this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
+    }
+  }
+
+  /** The boat you're sitting in, if it's wrecked: it can't sail, recover or reach a landing (#480) */
+  private wreckedBoat(): VehicleState | null {
+    const v = this.getLocalVehicle();
+    return v?.disabled && VEHICLE_ARCHETYPES[v.archetype].water ? v : null;
+  }
+
+  private liftFromWreck(local: AgentState): void {
+    const boat = this.wreckedBoat();
+    if (boat && liftAshore(local, boat, this.city, this.solidColliders)) {
+      this.sandbox.pushEvent(`A passing fisherman takes you ashore. ${boat.label} is wrecked.`, 'info');
     }
   }
 
@@ -4318,6 +4336,11 @@ export class GameSimulation {
 
     const lv = this.getLocalVehicle();
     if (lv) {
+      if (this.wreckedBoat()) {
+        return findBoatLanding(this.city, lv)
+          ? `${lv.label} is wrecked · [E] Step off · [R] Get a lift to the mainland`
+          : `${lv.label} is wrecked · [E] Get a lift to the mainland`;
+      }
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
       if (chop && lv.isStolen && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         return this.chopShopCooldownSec > 0

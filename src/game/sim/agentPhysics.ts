@@ -1,3 +1,4 @@
+import { MAINLAND } from '../data/exchangeTerrain';
 import type { AgentState, CityConfig, ItemEntity, PlayerInput, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
@@ -275,6 +276,37 @@ export function tryToggleEnterExitVehicle(
   agent.pos = { ...best.pos };
   agent.yaw = best.yaw;
   return { action: 'entered', vehicle: best };
+}
+
+/**
+ * A wrecked boat can't be sailed anywhere, so someone gives its driver a lift to the closest mainland shore (#480).
+ * Never to an island: without a boat there is no way off one. False if there is nowhere to put them.
+ */
+export function liftAshore(agent: AgentState, v: VehicleState, city: CityConfig, colliders: SolidBox[]): boolean {
+  const from = { x: clamp(v.pos.x, MAINLAND.minX, MAINLAND.maxX), z: clamp(v.pos.z, MAINLAND.minZ, MAINLAND.maxZ) };
+  for (let r = 0; r <= 60; r += 1) {
+    const n = Math.max(1, Math.ceil(r * 4));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const x = from.x + Math.sin(a) * r;
+      const z = from.z + Math.cos(a) * r;
+      if (x < MAINLAND.minX || x > MAINLAND.maxX || z < MAINLAND.minZ || z > MAINLAND.maxZ) continue;
+      const s = querySupportSurface(city, x, z, 1.5);
+      if (s.isWater || s.y < city.waterY + 1.2 || s.isRamp) continue;
+      const spot = { x, y: s.y, z };
+      if (resolveHorizontalCollisions({ ...spot }, AGENT_RADIUS, AGENT_HEIGHT, colliders).hit) continue;
+      v.driverId = null;
+      agent.vehicleId = null;
+      agent.pos = spot;
+      agent.vel = { x: 0, y: 0, z: 0 };
+      agent.pitch = 0;
+      agent.grounded = true;
+      agent.lastGroundY = spot.y;
+      agent.aiming = false;
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The nearest dry spot beside a boat to step off onto (a dock or the shore), or null out in open water (#233). */
