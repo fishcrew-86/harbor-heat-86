@@ -12,6 +12,7 @@ import { dressCityHall } from './cityHallInterior';
 import { dressPrison } from './prisonInterior';
 import { dressLaundromat } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
+import { dressSynchemLab } from './synchemLabInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
@@ -303,9 +304,9 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   // a hangar is lit by its own white striplights, not tinted by its trim colour (#234)
   const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
-  // the laundromat and the fence light themselves, under ceilings that hang near this height
+  // the laundromat, the fence and the lab light themselves, under ceilings that hang near this height
   const dressShop = SHOP_INTERIORS[b.id];
-  if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && !dressShop) group.add(interiorLight);
+  if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && intr.dressing !== 'synchem_lab' && !dressShop) group.add(interiorLight);
 
   // Role-specific interior landmarks
   if (intr.role === 'quick_stop') {
@@ -404,6 +405,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     dressLaundromat(group);
   } else if (intr.dressing === 'fence') {
     dressFenceShop(group);
+  } else if (intr.dressing === 'synchem_lab') {
+    dressSynchemLab(group);
   } else if (intr.role === 'bank_vault') {
     const vaultDoor = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 0.6), flatMat(0x475569, 0.35, 0.75));
     vaultDoor.position.set(0, 1.7, -hd + 2.2);

@@ -2578,9 +2578,9 @@ const scenarios: Scenario[] = [
       if (car) car.driverId = null;
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
-      const roles = new Set(['quick_stop', 'front_shop']);
+      const roles = new Set(['quick_stop', 'front_shop', 'lab']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops and public buildings have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops, public buildings and the lab have swing doors`);
       }
       doors.forEach((door, i) => {
         const { def } = door;
