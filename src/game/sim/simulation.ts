@@ -51,6 +51,7 @@ import type {
   PrinterStatus,
   Vec3,
   SpatialValidationReport,
+  StoreOrder,
   UtilityToolId,
   VehicleArchetypeId,
   VehicleState,
@@ -891,7 +892,7 @@ export class GameSimulation {
       if (o.bulky) {
         if (me.vehicleId !== o.carrier || Math.hypot(me.pos.x - home.x, me.pos.z - home.z) > Math.max(home.width, home.depth) / 2 + 6) return null;
       } else if (me.vehicleId || me.insideBuildingId !== home.id) return null;
-      return { prompt: `[E] Unpack ${o.label} at home`, allowed: true };
+      return { prompt: `[E] Unpack ${o.label} at home`, allowed: true, blocked: this.unpackBlocked(o, me) };
     }
     const drop = resolveCityPlacementVec3(this.city, o.drop);
     if (distXZ(me.pos, drop) > 5 || Math.abs(me.pos.y - drop.y) > 3) return null;
@@ -906,6 +907,11 @@ export class GameSimulation {
     const o = this.career.order;
     const action = this.orderAction(me);
     if (!o || !action) return false;
+    if (action.blocked) {
+      // Let [E] through: what's in the way (moving cargo, the gun on the floor) is often sorted out with it (#479)
+      this.sandbox.pushEvent(action.blocked, 'info');
+      return false;
+    }
     if (!action.allowed) {
       this.sandbox.pushEvent(action.prompt, 'info');
     } else if (!o.carrier) {
@@ -924,6 +930,23 @@ export class GameSimulation {
     if (label === DROP_LABEL || label === 'DELIVERY · Hideout') this.career.pinnedWaypoint = null;
   }
 
+  /** The gun an ammo or suppressor order is for */
+  private orderGun(o: StoreOrder): GunItemKind | null {
+    if (o.product.startsWith('suppressor:')) return o.product.slice(11) as GunItemKind;
+    return o.refill ? (o.product as GunItemKind) : null;
+  }
+
+  /** Why a parcel can't be unpacked at home yet, or null when it can */
+  private unpackBlocked(o: StoreOrder, me: AgentState): string | null {
+    if (Object.hasOwn(UTILITY_TOOL_SHOP, o.product)) {
+      return equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
+    }
+    const kind = this.orderGun(o);
+    if (!kind || this.carriedGun(me, kind)) return null;
+    const owned = this.career.guns?.some((g) => g.kind === kind) || this.career.storedGear.some((g) => 'gun' in g && g.gun.kind === kind);
+    return owned ? `Carry your ${GUNS[kind].shortLabel} to unpack this order.` : null; // a lost gun gets a refund
+  }
+
   private unpackDelivery(): void {
     const c = this.career, me = this.getLocalAgent(), order = c.order!;
     const { product, label } = order;
@@ -933,21 +956,24 @@ export class GameSimulation {
       c.placeableInventory.push({ id, kind: furniture.kind, value: furniture.value });
     } else if (Object.hasOwn(UTILITY_TOOL_SHOP, product)) {
       const tool = product as UtilityToolId;
-      if (equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed) {
-        this.sandbox.pushEvent('Place your Tool Locker to unpack this tool.', 'info');
-        return;
-      }
       if (equippedTools(me.utilityBelt).length >= 3) c.storedGear.push({ tool });
       else me.utilityBelt[tool] = true;
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
     } else {
-      const accessory = product.startsWith('suppressor:');
-      const kind = (accessory ? product.slice(11) : product) as GunItemKind;
-      if (order.refill || accessory) {
+      const forGun = this.orderGun(order);
+      const accessory = !!forGun && !order.refill;
+      const kind = forGun ?? (product as GunItemKind);
+      if (forGun) {
         const gun = this.carriedGun(me, kind);
         if (!gun) {
-          this.sandbox.pushEvent(`Carry your ${GUNS[kind].shortLabel} to unpack this order.`, 'info');
+          // The gun is gone, so this is no use to you: send it back, or it blocks the shop for good (#478)
+          const refund = order.price ?? (accessory ? GUNS[kind].suppressorCost ?? 0 : GUNS[kind].ammoCost);
+          if (order.dirty ?? true) c.dirtyCash += refund;
+          else c.cleanCash += refund;
+          this.clearOrder();
+          saveCareerToStorage(c);
+          this.sandbox.pushEvent(`Sent back ${label}: you no longer own a ${GUNS[kind].shortLabel}. Refunded $${refund.toLocaleString()}.`, 'success');
           return;
         }
         if (accessory) gun.suppressor = 'fitted';
@@ -4188,8 +4214,8 @@ export class GameSimulation {
       return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
-    const delivery = this.orderAction(local)?.prompt;
-    if (delivery) return delivery;
+    const delivery = this.orderAction(local);
+    if (delivery && !delivery.blocked) return delivery.prompt;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
     if (this.laptopStatus().near) return '[U] Laptop · Darkweb Storefront';
@@ -4262,6 +4288,7 @@ export class GameSimulation {
       }
       const heldPrinter = getActiveItem(local, this.items);
       if (heldPrinter?.printer) return `[B] Place the ${ITEM_TEMPLATES[heldPrinter.kind].shortLabel} · Take it to the ${storageLabel} to hide it`;
+      if (delivery?.blocked) return delivery.blocked;
       return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Placement Mode · [U] Hideout Terminal`;
     }
 
