@@ -618,10 +618,10 @@ async function camera(d: Driver): Promise<string[]> {
   d.rec(false);
   log.push(`pole: ${lamp.id}`);
 
-  // wall: the nearest long building face beyond the lamp's sidewalk, the player 0.8 m from it, walking along it
+  // wall: the nearest long building face on the lamp's side of the road, the player 0.8 m from it, walking along it
   const faceX = (b: (typeof city.buildings)[number]) => b.x - side * b.width / 2;
   const wall = city.buildings
-    .filter((b) => b.depth > 16 && b.baseY < 0.5 && (faceX(b) - lamp.x) * side > 1.5 && Math.abs(b.z - lamp.z) < 60)
+    .filter((b) => b.depth > 16 && b.baseY < 0.5 && (faceX(b) - lamp.x) * side > 1.5)
     .sort((a, b) => Math.abs(faceX(a) - lamp.x) + Math.abs(a.z - lamp.z) * 0.2 - Math.abs(faceX(b) - lamp.x) - Math.abs(b.z - lamp.z) * 0.2)[0];
   if (wall) {
     await d.caption('Walking along a wall');

@@ -58,10 +58,10 @@ const CARRY_LOWER = 0.7;
  * near the centre, instead of a lopsided frame with the player pushed against the wall side.
  */
 const WALL_NEAR = 1.6;
-const WALL_SLIDE = 0.6;
-const WALL_AIM = 0.45;
-const WALL_RISE = 0.9;
-const WALL_LOOK_DROP = 0.35;
+const WALL_SLIDE = 0.9;
+const WALL_AIM = -0.6;
+const WALL_RISE = 1.2;
+const WALL_LOOK_DROP = 0.5;
 /**
  * Trunk loading with the load still in hand: the lens swings this far (radians, ~30 degrees) off the car's
  * rear axis, so it sees past the player into the hold and its slot grid rather than along the van's flank.
