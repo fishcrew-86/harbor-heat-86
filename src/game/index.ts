@@ -40,6 +40,7 @@ import { bindAudioUnlock, createTrafficAudio, playGameSfx } from './audio/sfxPla
 import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
+import { createLabStationFx } from './render/labStationFx';
 import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
@@ -204,6 +205,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   scene.add(cityScene.root);
   const doorMeshes = createDoorMeshes(sim.doors);
   scene.add(doorMeshes.root);
+  const labFx = createLabStationFx(sim.city);
+  scene.add(labFx.root);
   glassFx.register(doorMeshes.root);
   const crowd = new PedestrianMeshes();
   const witnesses = new WitnessMarkers();
@@ -604,6 +607,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos);
+    labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, cameraRig.camera.position);
     // Crosshair, shot tracers/flash/sparks/sound
