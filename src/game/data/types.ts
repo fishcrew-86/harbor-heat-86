@@ -549,6 +549,8 @@ export interface ActiveRaidState {
   z: number;
   timeRemainingSec: number;
   active: boolean;
+  /** Real time (ms) the player was last here during the raid: they have FRONT_RAID_RECONNECT_MS to come back */
+  seenAt?: number;
   /** A raid brought on by a laundering drop: the clean cash that drop made, seized from the Bank if the raid succeeds */
   stakeClean?: number;
 }

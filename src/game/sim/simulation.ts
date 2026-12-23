@@ -86,6 +86,7 @@ import {
   payClean,
   payLoanSharkDebt,
   purchaseHideout,
+  resumeFrontRaid,
   saveCareerToStorage,
   startNextFreightJob,
   tickCareerEconomy,
@@ -202,6 +203,8 @@ const PRINTER_HOLD_SEC = 0.6;
 /** How close you stand to use a printer, measured to its middle */
 const PRINTER_REACH: Record<PrinterKind, number> = { printer_small: 2.5, printer_medium: 2.7, printer_huge: 3.3 };
 const PRINTER_SAVE_SEC = 5;
+/** How often a Front Raid under way is saved */
+const RAID_SAVE_SEC = 5;
 const GUN_SAVE_SEC = 2;
 const CHOP_SHOP_COOLDOWN_SEC = 90;
 /** A Hideout Raid (#45) searches the ground and parked cars this close to your hideout */
@@ -474,6 +477,7 @@ export class GameSimulation {
   }
 
   private replacementOffer = -1;
+  private raidSaveSec = 0;
 
   private readonly starterBayIndex?: number;
   private readonly explicitPreferredBay: boolean;
@@ -605,8 +609,21 @@ export class GameSimulation {
       this.career.pinnedWaypoint = { label: 'Your Hideout', x, z };
     }
     this.spawnWorldEntities();
+    this.raidHoldSec = 0;
+    resumeFrontRaid(this.career, Date.now(), (text, tone) => this.sandbox.pushEvent(text, tone));
     const ctx = this.getModuleContext();
     for (const mod of this.modules) mod.reset?.(ctx);
+  }
+
+  /** Saves a Front Raid as it starts and every few seconds after, so leaving the game can't cancel it */
+  private keepFrontRaid(dt: number): void {
+    const raid = this.career.activeRaid;
+    if (!raid) return;
+    this.raidSaveSec += dt;
+    if (raid.seenAt !== undefined && this.raidSaveSec < RAID_SAVE_SEC) return;
+    this.raidSaveSec = 0;
+    raid.seenAt = Date.now();
+    saveCareerToStorage(this.career);
   }
 
   public provokeBotChase(): void {
@@ -3072,6 +3089,7 @@ export class GameSimulation {
       tickCareerEconomy(session.career, this.city, sessionInOutskirts, dt, push, this.hideoutRaidRoll);
     }
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
+    this.keepFrontRaid(dt);
     this.printerSaveSec += dt;
     const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing');
     this.stepOrder(dt);
@@ -4034,6 +4052,7 @@ export class GameSimulation {
           this.sandbox.pushEvent(`SECURED ${this.career.activeRaid.frontName} FROM RAID! +1 Heat — evacuate across an Exit Bridge!`, 'success');
           this.career.activeRaid = null;
           this.addHeat(1, 'Escaping defended City Front raid!');
+          saveCareerToStorage(this.career); // or a reload would bring the raid back
         }
       } else {
         this.raidHoldSec = Math.max(0, this.raidHoldSec - 1 / 120);

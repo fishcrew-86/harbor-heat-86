@@ -139,7 +139,6 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
       heat: 0,
       bustedTimer: 0,
       blockedBridgeIds: [],
-      activeRaid: null,
     };
   } catch {
     return createInitialCareerState(bayIndex);
@@ -381,6 +380,44 @@ export function updateBridgeRoadblocks(
   state.blockedBridgeIds = exitBridges.filter((_, idx) => idx !== openIdx).map((b) => b.id);
 }
 
+type PushEvent = (text: string, tone?: 'info' | 'gold' | 'alert' | 'success') => void;
+
+/** How long a player who left in the middle of a Front Raid has to come back before it's lost (real time) */
+export const FRONT_RAID_RECONNECT_MS = 2 * 60 * 60 * 1000;
+
+/** The raiders got through: takes the cash and ends the raid */
+function loseFrontRaid(state: CareerEconomyState, pushEvent: PushEvent): void {
+  const raid = state.activeRaid;
+  if (!raid) return;
+  const loss = Math.min(state.dirtyCash, 4500);
+  state.dirtyCash -= loss;
+  // A raid brought on by a laundering drop goes through the front's books: the drop's clean cash is seized
+  // from the Bank and the counter is shut for the rest of the day.
+  const books = Math.min(raid.stakeClean ?? 0, state.bankCash);
+  state.bankCash -= books;
+  if (raid.stakeClean !== undefined) state.launderedTodayByFront[raid.frontId] = FRONT_DAILY_LAUNDER_CAP;
+  const seized = [loss > 0 ? `$${loss.toLocaleString()} Dirty Cash` : '', books > 0 ? `$${books.toLocaleString()} laundered cash from the Bank` : ''].filter(Boolean);
+  pushEvent(`RAID COMPLETED at ${raid.frontName}! Seized ${seized.length ? seized.join(' and ') : 'nothing'}${raid.stakeClean !== undefined ? ' · counter shut for today' : ''}.`, 'alert');
+  state.activeRaid = null;
+  saveCareerToStorage(state);
+}
+
+/** Back in the game with a Front Raid still in the save: it carries on where it was, or is lost after too long away */
+export function resumeFrontRaid(state: CareerEconomyState, now: number, pushEvent: PushEvent): void {
+  const raid = state.activeRaid;
+  if (!raid) return;
+  if (!raid.active || !(raid.timeRemainingSec > 0) || !state.ownedFrontIds.includes(raid.frontId)) {
+    state.activeRaid = null;
+    return;
+  }
+  if (now - (raid.seenAt ?? now) > FRONT_RAID_RECONNECT_MS) {
+    pushEvent(`You were away over 2 hours, so nobody defended ${raid.frontName}.`, 'alert');
+    loseFrontRaid(state, pushEvent);
+    return;
+  }
+  pushEvent(`RAID STILL ON at ${raid.frontName}: ${Math.ceil(raid.timeRemainingSec)}s left. Get there and hold it!`, 'alert');
+}
+
 export function tickCareerEconomy(
   state: CareerEconomyState,
   city: CityConfig,
@@ -406,18 +443,7 @@ export function tickCareerEconomy(
   if (state.activeRaid && state.activeRaid.active) {
     state.activeRaid.timeRemainingSec -= dt;
     if (state.activeRaid.timeRemainingSec <= 0) {
-      const raid = state.activeRaid;
-      const loss = Math.min(state.dirtyCash, 4500);
-      state.dirtyCash -= loss;
-      // A raid brought on by a laundering drop goes through the front's books: the drop's clean cash is seized
-      // from the Bank and the counter is shut for the rest of the day.
-      const books = Math.min(raid.stakeClean ?? 0, state.bankCash);
-      state.bankCash -= books;
-      if (raid.stakeClean !== undefined) state.launderedTodayByFront[raid.frontId] = FRONT_DAILY_LAUNDER_CAP;
-      const seized = [loss > 0 ? `$${loss.toLocaleString()} Dirty Cash` : '', books > 0 ? `$${books.toLocaleString()} laundered cash from the Bank` : ''].filter(Boolean);
-      pushEvent(`RAID COMPLETED at ${raid.frontName}! Seized ${seized.length ? seized.join(' and ') : 'nothing'}${raid.stakeClean !== undefined ? ' · counter shut for today' : ''}.`, 'alert');
-      state.activeRaid = null;
-      saveCareerToStorage(state);
+      loseFrontRaid(state, pushEvent);
     }
   } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && roll() < dt * 0.012) {
     const frontId = state.ownedFrontIds[Math.floor(roll() * state.ownedFrontIds.length)];
