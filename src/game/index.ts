@@ -45,6 +45,7 @@ import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { saveTownClock } from './modes/economy';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -162,6 +163,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
+  const keepTownClock = () => saveTownClock(sim.career);
+  window.addEventListener('pagehide', keepTownClock);
   let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
@@ -339,6 +342,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         document.exitPointerLock?.();
         hud.togglePhone(false);
         hud.toggleHideout(false);
+        hud.toggleHelp(false);
         gps.toggleOverlay(true);
       } else {
         gps.toggleOverlay(false);
@@ -361,7 +365,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       edgePress.add(code);
       if (code === 'KeyC') cameraRig.togglePlayMode();
       if (code === 'KeyH') hud.toggleHelp();
-      if (code === 'KeyV') hud.toggleDebugBar();
+      if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyU') hud.toggleHideout();
       if (code === 'KeyB') sim.hideoutTogglePlacementMode();
@@ -370,6 +374,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         sim.hideoutCancelPlacement();
         hud.togglePhone(false);
         hud.toggleHideout(false);
+        hud.toggleHelp(false);
       }
       // A menu needs the cursor: release the mouse while one is open; the next click into the game recaptures it.
       if (hud.isAnyModalBlockingPointer()) document.exitPointerLock?.();
@@ -434,7 +439,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const readInput = (): PlayerInput => {
     const inp = createEmptyPlayerInput();
-    const modalBlocks = hud.phoneOpen || hud.hideoutOpen || gps.open;
+    const modalBlocks = hud.isAnyModalBlockingPointer() || gps.open;
     const drivingWithMap = gps.open && sim.getLocalVehicle() !== null;
     if (!modalBlocks || drivingWithMap) {
       // in a plane (#255) the up/down arrows and the mouse pitch the nose; W/S stay on the throttle
@@ -894,6 +899,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
+    window.removeEventListener('pagehide', keepTownClock);
     silenceTraffic();
     renderer.dispose();
     container.innerHTML = '';
