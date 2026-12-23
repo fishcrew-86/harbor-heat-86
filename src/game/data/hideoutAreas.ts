@@ -104,7 +104,7 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       van('van_e', 27, 3.6, true, 0xd8e0e2),
       ...barriers('barrier_w', -20, 0.9, 3),
       pallets('gate_w', -5.5, 2.2),
-      tyres('gate_e', 18, 2.6),
+      tyres('gate_e', 20.5, 5.5),
       drums('fence_e', 14.5, 2.2, 0xc0392b),
       ...barriers('barrier_m', -14, 10.5, 2),
     ],

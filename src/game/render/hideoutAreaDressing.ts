@@ -483,7 +483,8 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     for (let i = 1; i < f.n; i++) {
       const u = f.u0 + f.W * i;
       const m = f.at(u, f.Y - 0.05);
-      flood(m.x, m.z, f.G + area.unitH - 1.5, [f.nx, f.nz], null, f.at(u, f.Y - 5), 17);
+      // its pool sits right under the lamp, against the wall, so the glow never shows without its fixture in view
+      flood(m.x, m.z, f.G + area.unitH - 1.5, [f.nx, f.nz], null, f.at(u, f.Y - 2.5), 9);
     }
 
     /* ---------------- a raised compound's middle: a lit residents' sign over the mid-yard barriers ---------------- */
