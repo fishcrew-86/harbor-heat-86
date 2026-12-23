@@ -449,7 +449,6 @@ export class GameSimulation {
   private fireBufferSec = 0;
   private fireBufferInput: { origin: PlayerInput['aimOrigin']; dir: PlayerInput['aimDir'] } | null = null;
 
-  private triggeredSecrets: Set<string> = new Set();
   /** crates kicked out of a plane and still falling, or just landed (#257) */
   private airDroppedCrates = new Set<string>();
   private collectedLitterIds: Set<string> = new Set();
@@ -586,7 +585,6 @@ export class GameSimulation {
     this.fishing.cast = null;
     this.sleepRemaining = 0;
     this.taxi = null;
-    this.triggeredSecrets.clear();
     this.policeStop = null;
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = 0;
     this.activeHeist = null;
@@ -2571,14 +2569,14 @@ export class GameSimulation {
     this.lastLitterResetDay = this.career.day;
 
     // Rooftop & Mezzanine Secret Stash Items
-    const rooftopSecret = this.city.secretTriggers.find((s) => s.id === 'secret_rooftop_stash');
-    if (rooftopSecret) {
-      this.items.push(createItem('cyber_stash', { x: rooftopSecret.x, y: rooftopSecret.baseY + 0.25, z: rooftopSecret.z }));
+    for (const id of ['secret_rooftop_stash', 'secret_mezzanine_stash']) {
+      const secret = this.city.secretTriggers.find((s) => s.id === id);
+      if (!secret || this.career.takenSecretCrateIds?.includes(id)) continue;
+      const crate = createItem('cyber_stash', { x: secret.x, y: secret.baseY + 0.25, z: secret.z });
+      crate.secretStashId = id;
+      this.items.push(crate);
     }
-    const mezzSecret = this.city.secretTriggers.find((s) => s.id === 'secret_mezzanine_stash');
-    if (mezzSecret) {
-      this.items.push(createItem('cyber_stash', { x: mezzSecret.x, y: mezzSecret.baseY + 0.25, z: mezzSecret.z }));
-    }
+    for (const id of this.career.paidSecretIds ?? []) this.sandbox.stunts.discoveredSecrets.add(id);
 
     this.sandbox.pushEvent('Welcome to Harbor City, 1986. Check your phone [P] for work.', 'gold');
     if (refund > 0) this.sandbox.pushEvent(`Your old hideout racks were bought back: $${refund.toLocaleString()} Dirty Cash is in your stash. Buy money printers in [U].`, 'gold');
@@ -3700,6 +3698,11 @@ export class GameSimulation {
         picked.placedHideoutItemId = undefined;
         saveCareerToStorage(this.career);
       }
+      if (picked.secretStashId) {
+        (this.career.takenSecretCrateIds ??= []).push(picked.secretStashId);
+        picked.secretStashId = undefined;
+        saveCareerToStorage(this.career);
+      }
       this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
       return;
     }
@@ -3977,11 +3980,12 @@ export class GameSimulation {
   private checkZonesAndDeliveries(local: AgentState, dt: number): void {
     // Secret rooftop triggers
     for (const st of this.city.secretTriggers) {
-      if (this.triggeredSecrets.has(st.id)) continue;
+      if (this.career.paidSecretIds?.includes(st.id)) continue;
       if (distXZ(local.pos, { x: st.x, y: st.baseY, z: st.z }) < st.radius && Math.abs(local.pos.y - st.baseY) < 2.2) {
-        this.triggeredSecrets.add(st.id);
+        (this.career.paidSecretIds ??= []).push(st.id);
         this.sandbox.stunts.discoveredSecrets.add(st.id);
         this.career.dirtyCash += st.rewardCash;
+        saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`SECRET ROUTE DISCOVERED: ${st.name}! +$${st.rewardCash.toLocaleString()} Dirty Cash!`, 'gold');
       }
     }
