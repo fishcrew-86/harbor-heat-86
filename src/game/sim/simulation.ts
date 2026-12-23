@@ -3698,12 +3698,12 @@ export class GameSimulation {
         picked.placedHideoutItemId = undefined;
         saveCareerToStorage(this.career);
       }
+      this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
       if (picked.secretStashId) {
         (this.career.takenSecretCrateIds ??= []).push(picked.secretStashId);
         picked.secretStashId = undefined;
         saveCareerToStorage(this.career);
       }
-      this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
       return;
     }
 
