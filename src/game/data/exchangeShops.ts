@@ -1,3 +1,4 @@
+import { DOCKS_SHOP_FIXTURES } from './docksShops';
 import { OLD_TOWN_SHOP_FIXTURES } from './oldTownShops';
 import type { BuildingDef, PropDef } from './types';
 
@@ -68,7 +69,7 @@ export const EXCHANGE_SHOP_FIXTURES: Record<string, ShopFixture[]> = {
 };
 
 /** Every hand-dressed Quick Stop's furniture, by building id */
-export const SHOP_FIXTURES: Record<string, ShopFixture[]> = { ...EXCHANGE_SHOP_FIXTURES, ...OLD_TOWN_SHOP_FIXTURES };
+export const SHOP_FIXTURES: Record<string, ShopFixture[]> = { ...EXCHANGE_SHOP_FIXTURES, ...OLD_TOWN_SHOP_FIXTURES, ...DOCKS_SHOP_FIXTURES };
 
 export function dressedShopProps(buildings: BuildingDef[]): PropDef[] {
   return buildings.flatMap((b) => (SHOP_FIXTURES[b.id] ?? []).map((p): PropDef => ({
@@ -76,6 +77,11 @@ export function dressedShopProps(buildings: BuildingDef[]): PropDef[] {
     yaw: 0, color: 0x987d66, solid: true,
   })));
 }
+
+const FURNITURE = new Set(Object.entries(SHOP_FIXTURES).flatMap(([id, list]) => list.map((p) => `${id}_${p.id}`)));
+
+/** The furniture a hand-dressed shop adds to the counter and stockroom every Quick Stop has */
+export const isShopFurniture = (propId: string): boolean => FURNITURE.has(propId);
 
 const DRAWN = new Set(Object.entries(SHOP_FIXTURES).flatMap(([id, list]) =>
   // the counter, stock shelf, stockroom wall and curtain every Quick Stop has are dressed here too

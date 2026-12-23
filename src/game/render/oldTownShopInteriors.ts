@@ -11,10 +11,10 @@ const COUNTER_Z = 1.2;
 const BACK = STOCK_Z + 0.21; // the stockroom wall's face on the shop side
 const FRONT = 5.55; // where signs hang on the front wall
 
-const clear = () => new THREE.MeshStandardMaterial({ color: 0xbfdce4, roughness: 0.4, transparent: true, opacity: 0.16, depthWrite: false });
+export const clear = () => new THREE.MeshStandardMaterial({ color: 0xbfdce4, roughness: 0.4, transparent: true, opacity: 0.16, depthWrite: false });
 
 /** Boards running along z */
-const boards = (base: string, tones: string[], gap: string): Draw => (ctx, w, h) => {
+export const boards = (base: string, tones: string[], gap: string): Draw => (ctx, w, h) => {
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, w, h);
   for (let i = 0; i < 4; i++) {
@@ -26,7 +26,7 @@ const boards = (base: string, tones: string[], gap: string): Draw => (ctx, w, h)
   }
 };
 
-const tiles = (a: string, b: string, grout: string): Draw => (ctx, w, h) => {
+export const tiles = (a: string, b: string, grout: string): Draw => (ctx, w, h) => {
   ctx.fillStyle = a;
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = b;
@@ -689,7 +689,7 @@ export function dressMarket(group: THREE.Group, b: BuildingDef): void {
 }
 
 /** Rows of liquor bottles seen face-on: tall, squat and long-necked, in glass colours */
-const bottles = (seed: number, cols: number, rows: number, back: string): Draw => (ctx, w, h) => {
+export const bottles = (seed: number, cols: number, rows: number, back: string): Draw => (ctx, w, h) => {
   const r = rand(seed);
   ctx.fillStyle = back;
   ctx.fillRect(0, 0, w, h);
