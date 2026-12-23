@@ -105,7 +105,8 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { canSee, Perception } from './perception';
 import { ShopGlass } from './shopGlass';
-import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
+import { computeBotVehicleInput, driveToLane, inspectionChance } from './botAI';
+import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
 import {
   cashInCarriedItems,
   createItem,
@@ -456,6 +457,8 @@ export class GameSimulation {
   private lastLitterResetDay = 1;
   private heistCooldowns: Map<string, number> = new Map();
   private policeRespawnTimers: Map<string, number> = new Map();
+  private readonly policeFleet = new PoliceFleet();
+  private noCarBoxes?: SolidBox[];
   private raidHoldSec = 0;
   private chopShopCooldownSec = 0;
   /** Sim time until which a second Accept replaces the active contract (asked to confirm first) */
@@ -2376,6 +2379,7 @@ export class GameSimulation {
     car.driverId = bot.id;
     car.ownerId = bot.id;
     this.agents.push(bot);
+    if (bot.isPolice) this.policeFleet.assign(bot.id, car.id);
   }
 
   private nextShiftCheck = 0;
@@ -2395,6 +2399,23 @@ export class GameSimulation {
     return castRay(world, { x: local.pos.x, y: eye, z: local.pos.z }, { x: dx / dist, y: dy / dist, z: dz / dist }, dist).kind === 'none';
   }
 
+  private policeWorld(local: AgentState): PoliceWorld {
+    return {
+      city: this.city, local, agents: this.agents, vehicles: this.vehicles, zones: this.perception.zones,
+      inView: (p) => this.inPlayerView(local, p),
+      spawnCruiser: (spawnId, id) => {
+        this.spawnVehicle({ ...this.city.spawns.find((s) => s.id === spawnId)!, id });
+        return this.vehicles[this.vehicles.length - 1];
+      },
+      removeCruiser: (car) => this.removeCruiser(car),
+    };
+  }
+
+  private removeCruiser(car: VehicleState): void {
+    (this.traffic ?? this.patrolFleet)?.releasePatrol(car);
+    this.vehicles = this.vehicles.filter((v) => v !== car);
+  }
+
   /** Reuse the two police dispatch points. Never replace a car in view or end an active pursuit. */
   private updateCurfewPatrols(local: AgentState) {
     if (!this.roomSync.isHost || this.elapsedSec < this.nextShiftCheck) return;
@@ -2405,7 +2426,8 @@ export class GameSimulation {
       const spawnId = `curfew_${sp.id}`;
       const id = `driver_${spawnId}`;
       const car = this.vehicles.find(v => v.id === spawnId);
-      if (night && !car) {
+      const cop = this.agents.find(a => a.id === id);
+      if (night && !car && !cop) {
         const point = { x: sp.x, y: sp.baseY, z: sp.z };
         if (distXZ(local.pos, point) < 85 || this.inPlayerView(local, point) ||
             this.vehicles.some(v => distXZ(v.pos, point) < 10) ||
@@ -2415,18 +2437,25 @@ export class GameSimulation {
         const name = `Night Watch · ${sp.label}`;
         this.spawnVehicle({ ...sp, id: spawnId, label: name });
         this.spawnDriver({ spawnId, id, name, gang: null, police: true });
-      } else if (!night && car && car.driverId === id && !this.career.heat && !this.policeStop &&
-          !this.perception.zones.length && distXZ(local.pos, car.pos) > 100 && !car.trunkSlots.length &&
-          !this.inPlayerView(local, car.pos)) {
-        (this.traffic ?? this.patrolFleet)?.releasePatrol(car);
-        this.agents = this.agents.filter(a => a.id !== id);
-        this.vehicles = this.vehicles.filter(v => v !== car);
+      } else if (!night && (cop || car) && !this.career.heat && !this.policeStop && !this.perception.zones.length) {
+        // The shift is over for the officer and the cruiser, also when they got separated (#485)
+        const gone = (p: Vec3) => distXZ(local.pos, p) > 100 && !this.inPlayerView(local, p);
+        for (const ride of this.vehicles.filter(v => v === car || (cop && v.id === cop.vehicleId))) {
+          if ((!ride.driverId || ride.driverId === id) && !ride.trunkSlots.length && !ride.impounded && gone(ride.pos)) this.removeCruiser(ride);
+        }
+        if (cop && gone(cop.pos) && !this.vehicles.some(v => v.driverId === id)) {
+          this.agents = this.agents.filter(a => a !== cop);
+          this.policeRespawnTimers.delete(id);
+          this.policeFleet.forget(id);
+        }
       }
     }
   }
 
   private spawnWorldEntities(): void {
     this.nextShiftCheck = 0;
+    this.policeFleet.clear();
+    this.policeRespawnTimers.clear();
     this.vehicles = [];
     this.savedFleet.clear();
     this.fleetRuns.length = 0;
@@ -2807,12 +2836,14 @@ export class GameSimulation {
             const target = patrol.patrol(v, home, local.pos, this.vehicles, walkers,
               !this.initializedPatrols.has(v));
             this.initializedPatrols.add(v);
-            cmd = target && steerToward(v, target, 6);
+            cmd = target && driveToLane(this.city, v, target);
           } else if (patrol) {
             this.initializedPatrols.add(v);
             patrol.releasePatrol(v);
           }
-          if (cmd) stepVehiclePhysics(v, cmd, this.city, activeColliders, dt, false);
+          this.noCarBoxes ??= closedToCars(this.city);
+          const walls = bot.isFleetDriver ? activeColliders : [...activeColliders, ...closedTo(v, this.noCarBoxes)];
+          if (cmd) stepVehiclePhysics(v, cmd, this.city, walls, dt, false);
         }
       } else {
         stepVehiclePhysics(
@@ -2891,7 +2922,7 @@ export class GameSimulation {
         const before = { ...a.pos };
         stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
         if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
-        pushAgentOutOfVehicles(a, this.vehicles);
+        pushAgentOutOfVehicles(a, this.vehicles, footColliders);
         if (holdingBulk) {
           const carried = distXZ(before, a.pos);
           for (const sid of a.slots) {
@@ -2914,23 +2945,12 @@ export class GameSimulation {
       if (rem <= dt) {
         this.policeRespawnTimers.delete(copId);
         const cop = this.agents.find((a) => a.id === copId);
-        if (cop) {
-          cop.alive = true;
-          cop.health = 100;
-          cop.pos = resolveCityPlacementVec3(this.city, 'precinct_return');
-          const cruiser = this.vehicles.find((v) => v.archetype === 'police' && !v.driverId);
-          if (cruiser) {
-            cruiser.driverId = cop.id;
-            cruiser.health = cruiser.maxHealth;
-            cruiser.disabled = false;
-            cruiser.pos = resolveCityPlacementVec3(this.city, 'precinct_return');
-            cop.vehicleId = cruiser.id;
-          }
-        }
+        if (cop) this.policeFleet.returnToDuty(cop, this.policeWorld(local));
       } else {
         this.policeRespawnTimers.set(copId, rem - dt);
       }
     }
+    if (this.roomSync.isHost) this.policeFleet.step(dt, this.policeWorld(local));
 
     // 5. Step world items
     stepWorldItems(this.items, this.agents, this.city, dt);
@@ -3803,9 +3823,8 @@ export class GameSimulation {
     const policeUnits = this.agents.filter((a) => a.isPolice && a.alive);
     let closeCop = false;
 
-    for (const cop of policeUnits) {
-      const d = distXZ(local.pos, cop.pos);
-      if (d < 7.2) closeCop = true;
+    if (this.career.heat >= HEAT.chase) {
+      closeCop = policeUnits.some((cop) => distXZ(local.pos, cop.pos) < 7.2 && this.canReach(cop, local));
     }
 
     const lv = this.getLocalVehicle();
@@ -3821,6 +3840,18 @@ export class GameSimulation {
     }
   }
 
+  /** No wall, floor or closed door between an officer and you, so an arrest can't happen through one (#485) */
+  private canReach(cop: AgentState, local: AgentState): boolean {
+    const from = { x: cop.pos.x, y: cop.pos.y + 1.2, z: cop.pos.z };
+    const d = { x: local.pos.x - from.x, y: local.pos.y + 1.2 - from.y, z: local.pos.z - from.z };
+    const dist = Math.hypot(d.x, d.y, d.z);
+    if (dist < 0.5) return true;
+    const world: RayWorld = {
+      colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null,
+    };
+    return castRay(world, from, { x: d.x / dist, y: d.y / dist, z: d.z / dist }, dist).kind === 'none';
+  }
+
   private illegalTools(local: AgentState) {
     return (['keycard', 'jammer', 'drill'] as const).filter(tool => local.utilityBelt[tool]);
   }
@@ -3829,6 +3860,10 @@ export class GameSimulation {
     const stop = this.policeStop!;
     if (this.career.heat || !local.alive) {
       this.policeStop = null;
+      return;
+    }
+    if (isInOutskirts(this.city, local.pos.z)) {
+      this.policeStop = null; // no busts in the Outskirts, also when the stop began just outside
       return;
     }
     const car = this.getLocalVehicle();

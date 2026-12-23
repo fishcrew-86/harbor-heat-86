@@ -165,8 +165,9 @@ export function stepAgentOnFoot(
  * into a van slides you along its side instead of through it, so you stand at the bumper, not inside it.
  * Agents standing on a roof (above the body) are left alone.
  */
-export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly VehicleState[]): void {
+export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly VehicleState[], walls: SolidBox[] = []): void {
   if (agent.vehicleId || !agent.alive) return;
+  const from = { ...agent.pos };
   const r = AGENT_RADIUS * 0.75;
   for (const v of vehicles) {
     const spec = VEHICLE_ARCHETYPES[v.archetype];
@@ -194,6 +195,17 @@ export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly Veh
       agent.pos.x += fx * penZ * s;
       agent.pos.z += fz * penZ * s;
     }
+  }
+  // A car never shoves anyone into or through a wall (#485): stop at the last clear step
+  const dx = agent.pos.x - from.x;
+  const dz = agent.pos.z - from.z;
+  const steps = Math.ceil(Math.hypot(dx, dz) / 0.1);
+  for (let i = 1; i <= steps && walls.length; i++) {
+    const probe = { x: from.x + (dx * i) / steps, y: from.y, z: from.z + (dz * i) / steps };
+    if (!resolveHorizontalCollisions({ ...probe }, r, AGENT_HEIGHT, walls).hit) continue;
+    agent.pos.x = from.x + (dx * (i - 1)) / steps;
+    agent.pos.z = from.z + (dz * (i - 1)) / steps;
+    return;
   }
 }
 
