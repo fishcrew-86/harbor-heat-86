@@ -1,4 +1,5 @@
 import { movingRig } from './movingMesh';
+import { createLockedCrateRig, isLockedCrateMesh } from './lockedCrateMesh';
 import { createCooler } from './coolerMesh';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
@@ -1059,6 +1060,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
+  if (isLockedCrateMesh(item.kind)) return createLockedCrateRig(item.kind);
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
     const model = createPrinterModel(item.kind);

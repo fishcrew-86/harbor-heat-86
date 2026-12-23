@@ -13,6 +13,7 @@ import type { FleetContract } from '../data/types';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
+import { LockedCratesModule } from './lockedCratesModule';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
@@ -354,6 +355,8 @@ export class GameSimulation {
   }
 
   private readonly modules: SimFeatureModule[] = [];
+  /** Locked Smuggled Crates (#15): spawns, cracking and the reel's result */
+  public readonly lockedCrates = new LockedCratesModule(this);
   private moduleContext?: SimContext;
 
   private getModuleContext(): SimContext {
@@ -546,6 +549,7 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = createTownClock(this.career.dayLengthSec, this.career.dayTimeSec, this.career.day);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(this.lockedCrates);
     this.resetWorld();
   }
 
@@ -937,6 +941,10 @@ export class GameSimulation {
       else me.utilityBelt[tool] = true;
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
+    } else if (product === 'decrypter_key') {
+      const key = createItem('decrypter_key', me.pos);
+      this.items.push(key);
+      if (!giveItemToAgent(me, key)) key.pos = { ...me.pos, y: me.pos.y + .5 };
     } else {
       const accessory = product.startsWith('suppressor:');
       const kind = (accessory ? product.slice(11) : product) as GunItemKind;
@@ -2706,7 +2714,7 @@ export class GameSimulation {
         }
       }
 
-      if (input.interact && !fishing && !this.interactOrder()) {
+      if (input.interact && !fishing && !this.interactOrder() && !this.dispatchCommand(this.localPlayerId, { type: 'crack_crate' })) {
         const victim = this.victimInReach(local);
         const printer = victim || doorInReach(this.doors, this.localDoorUser(local)) ? null : this.printerInSight(local);
         if (victim) this.robHold = { id: victim.id, sec: 0 };
@@ -4157,6 +4165,8 @@ export class GameSimulation {
 
     const delivery = this.orderAction(local)?.prompt;
     if (delivery) return delivery;
+    const crack = this.lockedCrates.prompt(this.getModuleContext(), local, 'ready');
+    if (crack) return crack;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
     if (this.laptopStatus().near) return '[U] Laptop · Darkweb Storefront';
@@ -4337,7 +4347,7 @@ export class GameSimulation {
       }
     }
 
-    return null;
+    return this.lockedCrates.prompt(this.getModuleContext(), local, 'hint');
   }
 
   private isHoldingKind(agent: AgentState, kind: ItemEntity['kind']): boolean {

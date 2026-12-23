@@ -34,7 +34,12 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
-  | 'smuggle_crate';
+  | 'smuggle_crate'
+  | LockedCrateKind
+  | 'decrypter_key';
+
+/** Locked Smuggled Crates (#15): cracked with a Decrypter Key for a seeded roll */
+export type LockedCrateKind = 'crate_dockside' | 'crate_syndicate' | 'crate_vault';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
@@ -595,7 +600,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'decrypter_key' | 'fleet_screen' | 'power_cooler' | 'tool_locker'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {

@@ -17,7 +17,7 @@ export type HarnessCommand =
   | ({ cmd: 'goto'; target: string } & GotoOptions)
   | { cmd: 'menu'; action: MenuAction }
   | { cmd: 'reset'; seed?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number } };
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; crateSeed?: number };
 
 export interface CommandResponse {
   ok: boolean;
@@ -38,7 +38,7 @@ export const HELP = {
     wait: '{cmd:"wait", seconds} — let time pass (heists progress while you stay close, heat cools in Outskirts)',
     menu: '{cmd:"menu", action} — HUD buttons: accept_freight freight:<0-5> buy_locker buy_sidearm pay_debt take_stash take_hidden repair_respray ram_bumper upgrade_estate hire_ai_fleet fleet:<slot>:<east|pier|park> buy_tool:<mask|lockpick|keycard|jammer|drill|rod> buy_gun:<sidearm|smg|bolt_rifle|shotgun|assault_rifle|machine_gun> (or ammo, if you carry one) buy_suppressor:<sidearm|smg|bolt_rifle> buy_printer:<printer_small|printer_medium|printer_huge> buy_front:<front_id>',
     reset: '{cmd:"reset", seed?} — fresh career & world',
-    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck, placeCivilian?:{x,z}} — test setup only; do not use when judging normal play',
+    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck, placeCivilian?:{x,z}, crateSeed? (the next locked crate cracked rolls this seed)} — test setup only; do not use when judging normal play',
   },
   tips: [
     'Bearings are compass degrees: 0 = North (toward the city core, -Z), 90 = East. dir = ahead/left/right/behind relative to you.',
@@ -106,6 +106,10 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
         if (c.giveTool) {
           h.cheatGiveTool(c.giveTool);
           done.push(`tool:${c.giveTool}`);
+        }
+        if (c.crateSeed !== undefined) {
+          h.sim.lockedCrates.forcedSeed = Number(c.crateSeed);
+          done.push(`crateSeed:${c.crateSeed}`);
         }
         if (c.placeCivilian) done.push(`civilian:${h.cheatPlaceCivilian(Number(c.placeCivilian.x), Number(c.placeCivilian.z))}`);
         if (c.placePreview) {
@@ -204,6 +208,7 @@ export function parseWords(words: string[]): HarnessCommand {
         giveVehicle: typeof flags.vehicle === 'string' ? (flags.vehicle as VehicleArchetypeId) : undefined,
         placeCivilian: civ ? { x: civ[0], z: civ[1] } : undefined,
         placePreview: typeof flags.place_preview === 'string' ? (flags.place_preview as ItemKind) : undefined,
+        crateSeed: num(flags.crateseed),
       };
     }
     default:

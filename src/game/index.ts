@@ -51,6 +51,7 @@ import { runCommand, type CommandResponse, type HarnessCommand } from './harness
 import { PoseInterpolator } from './render/poseInterpolation';
 import { batchStaticMeshes } from './render/staticBatcher';
 import { GpsMinimap } from './render/gpsMinimap';
+import { createCrateReel } from './render/crateReel';
 
 export type HudPanelId = 'phone' | 'hideout' | 'map' | 'help' | 'debug';
 
@@ -215,6 +216,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
   cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders));
+  // Locked crate reveal reel (#15)
+  const crateReel = createCrateReel(container);
   const hud = new GameHUD(
     container,
     sim.city,
@@ -667,6 +670,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    crateReel.update(sim.lockedCrates.reveal, sim.elapsedSec);
   };
 
   // Paused/harness renders: catch the camera up on the sim time that passed since the last render (in
