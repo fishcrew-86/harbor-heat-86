@@ -23,7 +23,9 @@ import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
+import { applyWorldTopUVs, getAsphaltMaps, getWaterMaps } from './surfaceTextures';
+import { bakeVerticalAO } from './vertexAO';
+import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -239,7 +241,11 @@ function createHollowInteriorBuilding(b: BuildingDef, interiorVolumes: InteriorC
   }
 
   const addWall = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), wallMat);
+    const geo = new THREE.BoxGeometry(sx, sy, sz);
+    if (cy - sy * 0.5 <= 0.1) {
+      bakeVerticalAO(geo, { minY: -sy * 0.5, height: sy, bottomFactor: 0.74, aoHeight: Math.min(2.2, sy * 0.45) });
+    }
+    const m = new THREE.Mesh(geo, wallMat);
     m.position.set(cx, cy, cz);
     m.castShadow = true;
     m.receiveShadow = true;
@@ -484,16 +490,20 @@ function createBuildingMesh(b: BuildingDef, interiorVolumes: InteriorCullVolume[
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
 
-  const bodyGeo = new THREE.BoxGeometry(b.width, b.height, b.depth);
+  const bodyGeo = new THREE.BoxGeometry(b.width, b.height, b.depth, 1, !b.houseRoof && b.height > 8 ? 2 : 1, 1);
   applyWindowUVs(bodyGeo, b.width, b.height, b.depth);
   let bodyMat: THREE.MeshStandardMaterial;
   if (b.houseRoof) {
-    bodyMat = flatMat(b.color, 0.91);
+    bakeVerticalAO(bodyGeo, { minY: -b.height * 0.5, height: b.height, bottomFactor: 0.74, aoHeight: Math.min(2.4, b.height * 0.5) });
+    bodyMat = flatMat(b.color, 0.93, 0.02);
   } else {
-    const c = new THREE.Color(eraGrade(b.color));
-    const rgb = new Float32Array(bodyGeo.attributes.position.count * 3);
-    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
-    bodyGeo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    bakeVerticalAO(bodyGeo, {
+      minY: -b.height * 0.5,
+      height: b.height,
+      bottomFactor: 0.72,
+      aoHeight: Math.min(7.5, b.height * 0.45),
+      tint: new THREE.Color(eraGrade(b.color)),
+    });
     bodyMat = getSharedWindowMaterial(1.25);
   }
   const body = new THREE.Mesh(bodyGeo, bodyMat);
@@ -504,7 +514,9 @@ function createBuildingMesh(b: BuildingDef, interiorVolumes: InteriorCullVolume[
 
   if (!b.houseRoof) {
     const lobbyH = Math.min(3.2, b.height * 0.45);
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.width + 0.14, lobbyH, b.depth + 0.14), flatMat(0x3a3e45, 0.88, 0.1));
+    const plinthGeo = new THREE.BoxGeometry(b.width + 0.14, lobbyH, b.depth + 0.14);
+    bakeVerticalAO(plinthGeo, { minY: -lobbyH * 0.5, height: lobbyH, bottomFactor: 0.68, aoHeight: lobbyH * 0.7 });
+    const plinth = new THREE.Mesh(plinthGeo, flatMat(0x3a3e45, 0.92, 0.04));
     plinth.position.y = lobbyH * 0.5;
     plinth.receiveShadow = true;
     group.add(plinth);
@@ -756,14 +768,15 @@ function createScaffoldingBridgeMesh(br: BridgeDef): THREE.Group {
  * Renders a City Exit Bridge spanning the Harbor Canal with towering Green/Red Status Light Gantry
  * and deployable Police Roadblock Barricades!
  */
-function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: BridgeVisualHandle } {
+function createCityExitBridgeMesh(br: BridgeDef, roadMat: THREE.MeshStandardMaterial): { group: THREE.Group; handle: BridgeVisualHandle } {
   const group = new THREE.Group();
-  const deckMat = flatMat(br.color, 0.9, 0.05);
   const concreteMat = flatMat(0x8a8f98, 0.88, 0.08);
   const steelMat = flatMat(0x374151, 0.55, 0.5);
 
   // Flush bridge road deck (top strictly at y = 0.015 matching roads!)
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(br.lengthX, br.thickness, br.widthZ), deckMat);
+  const deckGeo = new THREE.BoxGeometry(br.lengthX, br.thickness, br.widthZ);
+  applyWorldTopUVs(deckGeo, br.x, br.z, 8);
+  const deck = new THREE.Mesh(deckGeo, roadMat);
   deck.position.set(br.x, -br.thickness * 0.5 + 0.015, br.z);
   deck.receiveShadow = true;
   group.add(deck);
@@ -991,11 +1004,24 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   // Harbor Canal Blue Water Plane (strictly tucked inside perimeter seawalls)
+  const waterMaps = getWaterMaps();
+  const canalZ = city.terrain ? 0 : (city.canalMinZ + city.canalMaxZ) * 0.5;
+  const waterGeo = new THREE.BoxGeometry(city.worldHalfX * 2, 0.6, city.terrain ? city.worldHalfZ * 2 : city.canalMaxZ - city.canalMinZ + 4);
+  applyWorldTopUVs(waterGeo, 0, canalZ, 18);
   const canalWater = new THREE.Mesh(
-    new THREE.BoxGeometry(city.worldHalfX * 2, 0.6, city.terrain ? city.worldHalfZ * 2 : city.canalMaxZ - city.canalMinZ + 4),
-    new THREE.MeshStandardMaterial({ color: 0x0b2a4a, roughness: 0.18, metalness: 0.6, emissive: 0x0a3a66, emissiveIntensity: 0.55 })
+    waterGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0x0b2a4a,
+      roughness: waterMaps ? 1.0 : 0.18,
+      roughnessMap: waterMaps?.roughnessMap ?? null,
+      bumpMap: waterMaps?.bumpMap ?? null,
+      bumpScale: 0.12,
+      metalness: 0.64,
+      emissive: 0x0a3a66,
+      emissiveIntensity: 0.40,
+    })
   );
-  canalWater.position.set(0, city.waterY - 0.3, city.terrain ? 0 : (city.canalMinZ + city.canalMaxZ) * 0.5);
+  canalWater.position.set(0, city.waterY - 0.3, canalZ);
   keepCockpitsDry(canalWater.material);
   root.add(canalWater);
 
@@ -1021,7 +1047,14 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   // 2. Asphalt road network + center dashed markings
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.88, metalness: 0.02 });
+  const asphalt = getAsphaltMaps();
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: asphalt ? 0xffffff : 0x3a3a3e,
+    map: asphalt?.map ?? null,
+    roughness: 0.96,
+    roughnessMap: asphalt?.roughnessMap ?? null,
+    metalness: 0.02,
+  });
   const lineMat = overlay(flatMat(0xd9be6c, 0.7, 0.05), 1);
   const dirtMat = flatMat(0x8e785c, 0.94);
   const crossings = pedestrianCrossings(city);
@@ -1036,6 +1069,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     const geometry = road.shape === 'circle'
       ? new THREE.CylinderGeometry(road.width / 2, road.width / 2, 0.025, 40)
       : new THREE.BoxGeometry(road.width, 0.025, road.depth);
+    if (road.surface !== 'dirt') applyWorldTopUVs(geometry, road.x, road.z, 8);
     const rMesh = new THREE.Mesh(geometry, road.surface === 'dirt' ? dirtMat : roadMat);
     rMesh.position.set(road.x, 0.0125, road.z);
     rMesh.receiveShadow = true;
@@ -1195,7 +1229,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (br.kind === 'service') {
       root.add(createScaffoldingBridgeMesh(br));
     } else {
-      const built = createCityExitBridgeMesh(br);
+      const built = createCityExitBridgeMesh(br, roadMat);
       root.add(built.group);
       bridgeHandles.set(br.id, built.handle);
     }

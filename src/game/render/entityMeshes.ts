@@ -128,11 +128,11 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   root.add(bodyGroup);
 
   // the cruiser wears a black-and-white scheme whatever colour it was spawned with (doors and roof go white)
-  const chassisMat = flatMat(v.archetype === 'police' ? 0x16181d : v.color, 0.45, 0.22);
-  const accentMat = flatMat(v.accentColor, 0.4, 0.22);
-  const trimMat = flatMat(0x2d323b, 0.68, 0.22);
-  const chromeMat = flatMat(0xdbe2ea, 0.24, 0.72);
-  const glassMat = flatMat(0x3a566e, 0.16, 0.5);
+  const chassisMat = flatMat(v.archetype === 'police' ? 0x16181d : v.color, 0.28, 0.20);
+  const accentMat = flatMat(v.accentColor, 0.26, 0.20);
+  const trimMat = flatMat(0x22262e, 0.84, 0.06);
+  const chromeMat = flatMat(0xeef2f6, 0.18, 0.30);
+  const glassMat = flatMat(0x1f3950, 0.08, 0.45);
 
   const w = spec.width;
   const l = spec.length;
@@ -396,8 +396,8 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   bodyGroup.add(smokeMesh);
 
   // 4 Grounded Wheels (center at y = wheelR -> tire bottoms flush at y = 0.00!)
-  const tireMat = flatMat(0x1b1e23, 0.92, 0.05);
-  const rimMat = flatMat(0xd1d5db, 0.3, 0.7);
+  const tireMat = flatMat(0x181b20, 0.95, 0.02);
+  const rimMat = flatMat(0xdce2e8, 0.22, 0.35);
   const axleZ = car ? car.profile.axleZ : l * 0.31;
   const trackX = w * 0.5 - 0.16; // tyres tuck inside the body sides (cars into their arches, vans/trucks under the flares)
   const frontWheelPivots: THREE.Group[] = [];
@@ -556,10 +556,10 @@ function amberLamp(): THREE.MeshStandardMaterial {
   return amberMat;
 }
 
-/** Bright, low-metal chrome so bumpers and grille bars read as chrome without an environment map. */
+/** Bright, crisp chrome that catches sky IBL without darkening side trim/bumpers against the horizon. */
 let brightChromeMat: THREE.MeshStandardMaterial | undefined;
 function brightChrome(): THREE.MeshStandardMaterial {
-  return (brightChromeMat ??= new THREE.MeshStandardMaterial({ color: 0xf2f5f8, roughness: 0.22, metalness: 0.25 }));
+  return (brightChromeMat ??= new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.18, metalness: 0.28 }));
 }
 
 /** Shared side livery for the crew's freight vans and trucks: "HARBOR FREIGHT CO." over pastel 1980s stripes. */

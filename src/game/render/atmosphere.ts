@@ -96,6 +96,7 @@ export function scaledNightGlowSignature(target: object, scale: number): string 
 
 let windowTex: THREE.CanvasTexture | null = null;
 let facadeTex: THREE.CanvasTexture | null = null;
+let facadeRoughTex: THREE.CanvasTexture | null = null;
 const N = 8;
 const CS = 32;
 function windowRect(cx: number, cy: number): [number, number, number, number] {
@@ -135,59 +136,128 @@ export function getWindowTexture(): THREE.CanvasTexture {
   return windowTex;
 }
 
-/** Daytime facade albedo: light wall with framed glass windows, sills and a slight sky reflection. */
+/** Daytime facade albedo: stucco plaster grain, slab cornices, recessed sky-reflected glass windows, sills. */
 export function getFacadeTexture(): THREE.CanvasTexture {
   if (facadeTex) return facadeTex;
   const c = document.createElement('canvas');
   c.width = N * CS;
   c.height = N * CS;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#f4efe6';
+  g.fillStyle = '#f2ede3';
   g.fillRect(0, 0, c.width, c.height);
+  // Subtle stucco micro-grain on the plaster surround
+  const img = g.getImageData(0, 0, c.width, c.height);
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const n = (hash(x * 13.7 + y * 29.3 + 5.1) - 0.5) * 12;
+      const idx = (y * c.width + x) * 4;
+      img.data[idx] = Math.max(0, Math.min(255, img.data[idx] + n));
+      img.data[idx + 1] = Math.max(0, Math.min(255, img.data[idx + 1] + n));
+      img.data[idx + 2] = Math.max(0, Math.min(255, img.data[idx + 2] + n * 0.92));
+    }
+  }
+  g.putImageData(img, 0, 0);
   for (let cy = 0; cy < N; cy++) {
-    // horizontal floor band
-    g.fillStyle = 'rgba(120,100,90,0.18)';
+    // crisp horizontal floor-band shadow + top catch-light
+    g.fillStyle = 'rgba(75,65,58,0.28)';
     g.fillRect(0, cy * CS + CS - 4, c.width, 3);
+    g.fillStyle = 'rgba(255,252,245,0.40)';
+    g.fillRect(0, cy * CS + CS - 1, c.width, 1);
     for (let cx = 0; cx < N; cx++) {
       const [x, y, w, h] = windowRect(cx, cy);
-      g.fillStyle = '#cfc6b8'; // frame
+      g.fillStyle = '#d2c9ba'; // frame
       g.fillRect(x - 2, y - 2, w + 4, h + 4);
       const grad = g.createLinearGradient(0, y, 0, y + h);
-      grad.addColorStop(0, '#8fb3cf');
-      grad.addColorStop(1, '#3b4d63');
+      grad.addColorStop(0, '#a8cee8');
+      grad.addColorStop(0.55, '#547594');
+      grad.addColorStop(1, '#25364a');
       g.fillStyle = grad;
       g.fillRect(x, y, w, h);
-      g.fillStyle = 'rgba(255,255,255,0.22)'; // glint
-      g.fillRect(x + 2, y + 2, w * 0.35, 2);
-      g.fillStyle = '#e8e0d2'; // sill
+      // 2 px dark interior reveal shadow along top & left of recessed pane
+      g.fillStyle = 'rgba(15,20,28,0.48)';
+      g.fillRect(x, y, w, 2);
+      g.fillRect(x, y, 2, h);
+      // diagonal sky glint
+      g.fillStyle = 'rgba(255,255,255,0.26)';
+      g.fillRect(x + 2, y + 3, Math.max(2, w * 0.36), 2);
+      g.fillRect(x + 4, y + 5, Math.max(2, w * 0.22), 2);
+      // subtle mullion or half-drawn blind on select panes
+      const r = hash(cx * 17 + cy * 31 + 3);
+      if (r > 0.62) {
+        g.fillStyle = 'rgba(210,204,190,0.45)';
+        g.fillRect(x + Math.floor(w * 0.5), y, 1, h);
+      } else if (r < 0.22) {
+        g.fillStyle = 'rgba(220,210,192,0.42)';
+        g.fillRect(x + 1, y + 1, w - 2, Math.floor(h * 0.38));
+      }
+      g.fillStyle = '#ebe3d4'; // bright sill
       g.fillRect(x - 3, y + h + 1, w + 6, 2);
+      g.fillStyle = 'rgba(35,30,26,0.28)'; // under-sill shadow
+      g.fillRect(x - 2, y + h + 3, w + 4, 2);
     }
   }
   facadeTex = finishTex(c);
   return facadeTex;
 }
 
-function finishTex(c: HTMLCanvasElement): THREE.CanvasTexture {
+/** Facade roughness map: matte stucco plaster (~0.95), satin frame (~0.85), glossy glass panes (~0.11). */
+export function getFacadeRoughnessTexture(): THREE.CanvasTexture {
+  if (facadeRoughTex) return facadeRoughTex;
+  const c = document.createElement('canvas');
+  c.width = N * CS;
+  c.height = N * CS;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgb(242,242,242)';
+  g.fillRect(0, 0, c.width, c.height);
+  const img = g.getImageData(0, 0, c.width, c.height);
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const n = (hash(x * 11.3 + y * 19.7 + 7.2) - 0.5) * 12;
+      const v = Math.max(228, Math.min(252, Math.round(242 + n)));
+      const idx = (y * c.width + x) * 4;
+      img.data[idx] = img.data[idx + 1] = img.data[idx + 2] = v;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  for (let cy = 0; cy < N; cy++) {
+    for (let cx = 0; cx < N; cx++) {
+      const [x, y, w, h] = windowRect(cx, cy);
+      g.fillStyle = 'rgb(218,218,218)'; // frame & sill
+      g.fillRect(x - 2, y - 2, w + 4, h + 6);
+      g.fillStyle = 'rgb(28,28,28)'; // glossy glass pane
+      g.fillRect(x, y, w, h);
+    }
+  }
+  facadeRoughTex = finishTex(c, THREE.NoColorSpace);
+  return facadeRoughTex;
+}
+
+function finishTex(c: HTMLCanvasElement, colorSpace: THREE.ColorSpace = THREE.SRGBColorSpace): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
+  t.colorSpace = colorSpace;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.anisotropy = 8;
   return t;
 }
 
-/** Rescale BoxGeometry UVs to world metres so the window tile repeats at a constant size. Roof/floor sample a dark texel. */
+/** Rescale BoxGeometry UVs to world metres so the window tile repeats at a constant size. Works for 1+ height segments. */
 export function applyWindowUVs(geo: THREE.BoxGeometry, w: number, h: number, d: number): void {
   const uv = geo.attributes.uv as THREE.BufferAttribute;
-  const face = [
-    [d, h], [d, h], [0, 0], [0, 0], [w, h], [w, h],
-  ];
-  for (let f = 0; f < 6; f++) {
-    for (let i = 0; i < 4; i++) {
-      const idx = f * 4 + i;
-      if (face[f][0] === 0) uv.setXY(idx, 0.01, 0.01);
-      else uv.setXY(idx, (uv.getX(idx) * face[f][0]) / 24 + f * 0.37, (uv.getY(idx) * face[f][1]) / 28);
+  const normal = geo.attributes.normal as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    const nx = normal.getX(i);
+    const ny = normal.getY(i);
+    const nz = normal.getZ(i);
+    if (Math.abs(ny) > 0.5) {
+      uv.setXY(i, 0.01, 0.01);
+    } else if (Math.abs(nx) > 0.5) {
+      const f = nx > 0 ? 0 : 1;
+      uv.setXY(i, (uv.getX(i) * d) / 24 + f * 0.37, (uv.getY(i) * h) / 28);
+    } else {
+      const f = nz > 0 ? 4 : 5;
+      uv.setXY(i, (uv.getX(i) * w) / 24 + f * 0.37, (uv.getY(i) * h) / 28);
     }
   }
   uv.needsUpdate = true;
@@ -198,14 +268,16 @@ const sharedWindowMats = new Map<number, THREE.MeshStandardMaterial>();
 export function getSharedWindowMaterial(glow = 1.25): THREE.MeshStandardMaterial {
   const hit = sharedWindowMats.get(glow);
   if (hit) return hit;
+  const roughMap = typeof document !== 'undefined' ? getFacadeRoughnessTexture() : null;
   const m = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
-    map: getFacadeTexture(),
-    roughness: 0.82,
-    metalness: 0.05,
+    map: typeof document !== 'undefined' ? getFacadeTexture() : null,
+    roughness: roughMap ? 1.0 : 0.82,
+    roughnessMap: roughMap,
+    metalness: 0.10,
     emissive: 0xffffff,
-    emissiveMap: getWindowTexture(),
+    emissiveMap: typeof document !== 'undefined' ? getWindowTexture() : null,
     flatShading: true,
   });
   glowsAtNight(m, 'emissiveIntensity', 0.0, glow);
@@ -214,13 +286,15 @@ export function getSharedWindowMaterial(glow = 1.25): THREE.MeshStandardMaterial
 }
 
 export function createWindowMaterial(baseColor: number, glow = 1.5): THREE.MeshStandardMaterial {
+  const roughMap = typeof document !== 'undefined' ? getFacadeRoughnessTexture() : null;
   const m = new THREE.MeshStandardMaterial({
     color: eraGrade(baseColor),
-    map: getFacadeTexture(),
-    roughness: 0.82,
-    metalness: 0.05,
+    map: typeof document !== 'undefined' ? getFacadeTexture() : null,
+    roughness: roughMap ? 1.0 : 0.82,
+    roughnessMap: roughMap,
+    metalness: 0.10,
     emissive: 0xffffff,
-    emissiveMap: getWindowTexture(),
+    emissiveMap: typeof document !== 'undefined' ? getWindowTexture() : null,
     flatShading: true,
   });
   return glowsAtNight(m, 'emissiveIntensity', 0.0, glow);

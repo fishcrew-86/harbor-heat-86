@@ -12,10 +12,13 @@ const lamp = () => new THREE.MeshBasicMaterial({ toneMapped: false });
 // Collapse the existing civilian model into one instance batch per surface.
 function model(style: 'sedan' | 'coupe', count: number, root: THREE.Group) {
   const { length: l, width: w } = VEHICLE_ARCHETYPES[style];
-  const paint = metal(0xffffff), head = lamp(), tail = lamp(), left = lamp(), right = lamp();
-  const trim = metal(0x20222c), chrome = metal(0xb9bec5);
+  const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.30, metalness: 0.20 });
+  const head = lamp(), tail = lamp(), left = lamp(), right = lamp();
+  const trim = new THREE.MeshStandardMaterial({ color: 0x20222c, flatShading: true, roughness: 0.84, metalness: 0.06 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xf0f4f8, flatShading: true, roughness: 0.18, metalness: 0.28 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1f3950, flatShading: true, roughness: 0.08, metalness: 0.45 });
   const { group, profile } = buildCarBody(style, l, w, radius, {
-    body: paint, accent: chrome, trim, chrome, glass: metal(0x294055), head, tail,
+    body: paint, accent: chrome, trim, chrome, glass, head, tail,
     white: metal(0xefe3cb), grille: trim,
   });
   for (const side of [-1, 1]) {
@@ -62,10 +65,11 @@ export class TrafficMeshes {
 
   constructor(count: number) {
     this.models = [model('sedan', count, this.root), model('coupe', count, this.root)];
-    const wheel = (r: number, width: number, color: number) => new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(r, r, width, 12).rotateZ(Math.PI/2), metal(color), count*4);
-    this.tyres = wheel(radius, 0.28, 0x191a20);
-    this.hubs = wheel(0.21, 0.30, 0xc7c9cb);
+    const wheel = (r: number, width: number, color: number, roughness: number, metalness: number) => new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(r, r, width, 12).rotateZ(Math.PI/2),
+      new THREE.MeshStandardMaterial({ color, flatShading: true, roughness, metalness }), count*4);
+    this.tyres = wheel(radius, 0.28, 0x191a20, 0.95, 0.02);
+    this.hubs = wheel(0.21, 0.30, 0xdce2e8, 0.22, 0.35);
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.8, 4).rotateX(-Math.PI/2),
       new THREE.MeshBasicMaterial({ color: 0x090b12, transparent: true, opacity: 0.45, depthWrite: false }), count);
     this.root.add(this.tyres, this.hubs, this.shade);
