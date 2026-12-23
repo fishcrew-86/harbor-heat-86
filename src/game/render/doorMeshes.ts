@@ -161,13 +161,19 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
   // a shop door's bright metal catches a little light at night, so it still reads from the street
   const shopMetal = glowsAtNight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true, emissive: 0xc9d2d6 }), 'emissiveIntensity', 0, 0.12);
 
+  const steelFrames: THREE.BufferGeometry[] = [];
+  const shopFrames: THREE.BufferGeometry[] = [];
+  const frameMtx = new THREE.Matrix4();
+
   const rigs = doors.map(({ def }) => {
     const g = new THREE.Group();
     g.position.set(def.x, def.baseY, def.z);
     g.rotation.y = Math.atan2(def.nx, def.nz);
-    const mesh = (geo: THREE.BufferGeometry, m: THREE.Material) => {
+    frameMtx.makeRotationY(g.rotation.y).setPosition(def.x, def.baseY, def.z);
+    const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, cast = true) => {
       const out = new THREE.Mesh(geo, m);
-      out.castShadow = out.receiveShadow = true;
+      out.castShadow = cast;
+      out.receiveShadow = true;
       g.add(out);
       return out;
     };
@@ -175,27 +181,33 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       const half = def.width / 2 - JAMB;
       const post = def.solid ? 0.24 : 0.09;
       const metal = def.solid ? steel : shopMetal;
-      mesh(swingFrame(def), metal);
+      (def.solid ? steelFrames : shopFrames).push(swingFrame(def).applyMatrix4(frameMtx));
+      const paneWraps: THREE.Group[] = [];
+      const transomWrap = new THREE.Group();
       const transom = new THREE.Mesh(panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane);
       transom.userData.shopGlass = def.id+'/top';
-      g.add(transom);
+      transomWrap.add(transom);
+      g.add(transomWrap);
+      paneWraps.push(transomWrap);
       const leafGeo = swingLeaf(def);
       const leafGlass = panes([post - half + 0.01, -post, def.solid ? 1.3 : 0.32, LEAF_HEIGHT - post]);
       const panels = [1, -1].map((s) => {
-        const leaf = mesh(leafGeo, metal);
+        const leaf = mesh(leafGeo, metal, false);
         leaf.position.x = s * half;
+        const wrap = new THREE.Group();
         const window = new THREE.Mesh(leafGlass, pane);
         window.userData.shopGlass = def.id+'/'+s;
-        leaf.add(window);
+        wrap.add(window);
+        leaf.add(wrap);
+        paneWraps.push(wrap);
         return leaf;
       });
       root.add(g);
-      return { light: null, panels, drawn: NaN, moving: 0 };
+      return { light: null, panels, paneWraps, drawn: NaN, moving: 0 };
     }
-    mesh(frame(def), steel);
+    steelFrames.push(frame(def).applyMatrix4(frameMtx));
     const light = mesh(mergeGeometries(buttonSpots(def, def.wallThickness).map(([z, side]) =>
-      new THREE.BoxGeometry(0.1, 0.1, 0.06).translate(def.width / 2 + 0.55, 1.46, z + side * 0.06))), shut);
-    light.castShadow = false;
+      new THREE.BoxGeometry(0.1, 0.1, 0.06).translate(def.width / 2 + 0.55, 1.46, z + side * 0.06))), shut, false);
     const panelGeo = def.kind === 'slide' ? hangarPanel(def) : curtain(def);
     const panels = Array.from({ length: def.kind === 'slide' ? 4 : 1 }, () => mesh(panelGeo, steel));
     if (def.kind === 'slide') {
@@ -204,13 +216,38 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       panels[1].scale.x = panels[3].scale.x = 1.08; // the back pair reach behind the front pair, so no light shows between
     }
     root.add(g);
-    return { light, panels, drawn: NaN, moving: 0 };
+    return { light, panels, paneWraps: null as THREE.Group[] | null, drawn: NaN, moving: 0 };
   });
+
+  if (steelFrames.length) {
+    const merged = mergeGeometries(steelFrames, false);
+    if (merged) {
+      const m = new THREE.Mesh(merged, steel);
+      m.castShadow = false;
+      m.receiveShadow = true;
+      root.add(m);
+    }
+    for (const f of steelFrames) f.dispose();
+  }
+  if (shopFrames.length) {
+    const merged = mergeGeometries(shopFrames, false);
+    if (merged) {
+      const m = new THREE.Mesh(merged, shopMetal);
+      m.castShadow = false;
+      m.receiveShadow = true;
+      root.add(m);
+    }
+    for (const f of shopFrames) f.dispose();
+  }
 
   const update = (states: readonly DoorState[], ear: Vec3) => {
     states.forEach(({ def, open, moving }, i) => {
       const rig = rigs[i];
       const dist = Math.hypot(ear.x - def.x, ear.y - def.baseY, ear.z - def.z);
+      if (rig.paneWraps) {
+        const showGlass = dist <= 160;
+        for (const w of rig.paneWraps) w.visible = showGlass;
+      }
       if (def.kind === 'swing') {
         const near = 1 - dist / SWING_EARSHOT;
         if (near > 0 && moving !== rig.moving) {

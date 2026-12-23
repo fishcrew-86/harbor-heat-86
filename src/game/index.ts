@@ -57,7 +57,8 @@ import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
 import { PoseInterpolator } from './render/poseInterpolation';
-import { batchStaticMeshes } from './render/staticBatcher';
+import { buildCanvasAtlases } from './render/canvasAtlas';
+import { batchStaticMeshes, collectAtlasTextures } from './render/staticBatcher';
 import { GpsMinimap } from './render/gpsMinimap';
 
 export type HudPanelId = 'phone' | 'hideout' | 'map' | 'help' | 'debug';
@@ -214,13 +215,21 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
   // game animates at runtime (beacons, waypoint, bridge gantries) stays a separate object.
   if (params.get('batch') !== '0') {
-    const stats = batchStaticMeshes(cityScene.root, [
+    const keepHandles = [
       roomPanels,
       cityScene.secretBeacons,
       cityScene.billboardGroup,
       cityScene.bridgeHandles,
       glassFx.panes,
-    ]);
+    ];
+    const sharedAtlases = buildCanvasAtlases(collectAtlasTextures(cityScene.root, keepHandles));
+    const stats = batchStaticMeshes(cityScene.root, keepHandles, {
+      skipSubtrees: cityScene.interiorGroups,
+      sharedAtlases,
+    });
+    for (const ig of cityScene.interiorGroups) {
+      batchStaticMeshes(ig, [], { sharedAtlases });
+    }
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
   }
   // Interior point lights and hangar spotlights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
@@ -748,6 +757,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
     updateLighting();
+    cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
     interiorLights?.update(cameraRig.camera.position);
     postFx.render();
   };
@@ -917,6 +927,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
     updateLighting();
+    cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
     interiorLights?.update(cameraRig.camera.position);
     postFx.render();
     recordFrameStat(rawDtMs, steps, performance.now() - cpuStart);

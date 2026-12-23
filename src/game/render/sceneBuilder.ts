@@ -17,11 +17,13 @@ import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { keepCockpitsDry } from './boatMesh';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { buildAsciiBillboards } from './asciiBillboard';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
+import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -46,6 +48,10 @@ export interface BuiltCityScene {
   updateProps: (bodies: readonly PropFallState[]) => void;
   /** Hide street litter patches that have been scooped into a garbage bag */
   updateLitter: (collectedIds: readonly string[]) => void;
+  /** Cullable interior detail groups kept separate from outer static batching */
+  interiorGroups: THREE.Group[];
+  /** Toggle interior detail groups based on distance from the camera to each building AABB */
+  updateInteriors: (cameraPos: THREE.Vector3, maxDistance: number) => void;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -201,7 +207,7 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
 /**
  * Renders a hollow walkable Hero Interior building with open doorway, lintel, interior floor & landmark furniture.
  */
-function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
+function createHollowInteriorBuilding(b: BuildingDef, interiorVolumes: InteriorCullVolume[]): THREE.Group {
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
   const intr = b.interior!;
@@ -304,6 +310,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence') group.add(interiorLight);
 
   // Role-specific interior landmarks
+  const shellCount = group.children.length;
   if (intr.role === 'quick_stop') {
     // The storefront (canopy, fascia sign, projecting blade sign, framed glass windows) faces local +z.
     const storefront = new THREE.Group();
@@ -367,13 +374,22 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
         mul.position.set(mx, 0, 0.02);
         wg.add(mul);
       }
-      // Subtle angled glass reflection streaks so windows unmistakably read as glass in daylight
+      // Subtle angled glass reflection streaks merged into one mesh per window
+      const streakGeos: THREE.BufferGeometry[] = [];
+      const streakMat4 = new THREE.Matrix4();
+      const streakQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -0.35));
       for (const [sx, sw] of [[-w * 0.22, 0.22], [-w * 0.08, 0.09], [w * 0.2, 0.18]] as const) {
-        const streak = new THREE.Mesh(new THREE.PlaneGeometry(sw, h * 0.78), sheenMat);
-        streak.position.set(sx, 0, 0.055);
-        streak.rotation.z = -0.35;
-        wg.add(streak);
+        const sg = new THREE.PlaneGeometry(sw, h * 0.78);
+        streakMat4.compose(new THREE.Vector3(sx, 0, 0.055), streakQuat, new THREE.Vector3(1, 1, 1));
+        sg.applyMatrix4(streakMat4);
+        streakGeos.push(sg);
+      }
+      const mergedStreaks = mergeGeometries(streakGeos, false);
+      for (const sg of streakGeos) sg.dispose();
+      if (mergedStreaks) {
+        const streak = new THREE.Mesh(mergedStreaks, sheenMat);
         streak.userData.shopGlass = id;
+        wg.add(streak);
       }
       storefront.add(wg);
     }
@@ -424,6 +440,9 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     dressHideoutInterior(group, b);
   }
 
+  const vol = extractInteriorDetails(group, b, shellCount);
+  if (vol) interiorVolumes.push(vol);
+
   return group;
 }
 
@@ -459,15 +478,24 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   group.add(beacon);
 }
 
-function createBuildingMesh(b: BuildingDef): THREE.Group {
-  if (b.interior) return createHollowInteriorBuilding(b);
+function createBuildingMesh(b: BuildingDef, interiorVolumes: InteriorCullVolume[]): THREE.Group {
+  if (b.interior) return createHollowInteriorBuilding(b, interiorVolumes);
 
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
 
   const bodyGeo = new THREE.BoxGeometry(b.width, b.height, b.depth);
   applyWindowUVs(bodyGeo, b.width, b.height, b.depth);
-  const bodyMat = b.houseRoof ? flatMat(b.color, 0.91) : createWindowMaterial(b.color, 1.25);
+  let bodyMat: THREE.MeshStandardMaterial;
+  if (b.houseRoof) {
+    bodyMat = flatMat(b.color, 0.91);
+  } else {
+    const c = new THREE.Color(eraGrade(b.color));
+    const rgb = new Float32Array(bodyGeo.attributes.position.count * 3);
+    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    bodyGeo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    bodyMat = getSharedWindowMaterial(1.25);
+  }
   const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.position.y = b.height * 0.5;
   body.castShadow = true;
@@ -943,6 +971,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const root = new THREE.Group();
   const secretBeacons: THREE.Mesh[] = [];
   const bridgeHandles = new Map<string, BridgeVisualHandle>();
+  const interiorVolumes: InteriorCullVolume[] = [];
 
   const fullW = city.worldHalfX * 2 + 40;
 
@@ -1129,7 +1158,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 4. Buildings (solid towers + 5 hollow walkable Hero Interiors)
   for (const b of city.buildings) {
-    root.add(createBuildingMesh(b));
+    root.add(createBuildingMesh(b, interiorVolumes));
   }
 
   // 5. Garage Decks, Pillars, Parapets
@@ -1405,5 +1434,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     updateBillboards: asciiBillboards.update,
     updateProps,
     updateLitter,
+    interiorGroups: interiorVolumes.map((v) => v.group),
+    updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
   };
 }

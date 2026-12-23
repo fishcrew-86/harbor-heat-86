@@ -1,24 +1,77 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { nightGlowSignature } from './atmosphere';
+import { copyNightGlow, copyNightGlowScaled, nightGlowSignature, scaledNightGlowSignature } from './atmosphere';
+import { buildCanvasAtlases, isAtlasEligibleTexture, isUvUnitRange, remapUvToAtlas, type BuiltCanvasAtlases } from './canvasAtlas';
 
 /**
- * Static scene batching: the city is built from hundreds of small boxes, each its own mesh with its own
- * material, so a frame costs ~800 draw calls (twice that with shadows) for under 30k triangles, and the
- * renderer spends its time on per-call overhead rather than drawing. This merges the static part of a
- * built scene, after it is built, into one mesh per (material look, shadow flags, map cell).
+ * Static scene batching: the city is built from thousands of small boxes and signs, each its own mesh with
+ * its own material, so a frame spends most of its time on per-call overhead rather than drawing. This merges
+ * the static part of a built scene into one mesh per (material look, shadow flags, map cell) and packs
+ * eligible non-repeating `CanvasTexture` signs into shared atlas pages.
  *
  * Anything runtime code holds on to is left alone: pass those objects (and materials) in `keep`; every
  * Object3D and Material reachable from the given handle values is kept as is, with its whole subtree.
- * Map cells keep frustum culling working, so geometry behind the camera is still skipped.
+ * Map cells use each mesh's world-space bounding-box center so frustum culling stays effective even for
+ * pre-baked world-coordinate chunks (heightfield, street dressing, bridges).
  */
 
-const CELL = 240;
+const CELL = 450;
 
 export interface BatchStats {
   meshesBefore: number;
   meshesMerged: number;
   batches: number;
+  atlasPages?: number;
+  atlasTextures?: number;
+}
+
+export interface BatchStaticOptions {
+  /** Subtrees to skip as objects WITHOUT adding their materials to `keptMaterials`. */
+  skipSubtrees?: readonly THREE.Object3D[];
+  /** Pre-built shared canvas atlases to reuse across multiple `batchStaticMeshes` calls. */
+  sharedAtlases?: BuiltCanvasAtlases;
+}
+
+function quantizeRoughness(r: number): number {
+  if (r >= 0.72) return 0.88; // matte concrete / plaster / wood / dirt
+  if (r >= 0.45) return 0.60; // satin paint / plastic / brushed metal
+  if (r >= 0.20) return 0.32; // glossy lacquer / painted steel
+  return 0.12;                // mirror / polished chrome
+}
+
+function quantizeMetalness(m: number): number {
+  if (m < 0.18) return 0.05;  // dielectric
+  if (m < 0.48) return 0.30;  // semi-metallic
+  return 0.65;                // bare steel / brass / chrome
+}
+
+/**
+ * Returns `k` if `emissive` is proportional to `color` (`emissive ≈ k * color`), allowing untextured
+ * opaque emissive boxes (neon tubes, trims, night-lifted props) to share one vertex-colored material.
+ */
+function emissiveToDiffuseRatio(color: THREE.Color, emissive: THREE.Color): number | null {
+  if (emissive.r === 0 && emissive.g === 0 && emissive.b === 0) return null;
+  const cSum = color.r + color.g + color.b;
+  if (cSum < 1e-4) return null;
+  const k = (emissive.r + emissive.g + emissive.b) / cSum;
+  if (
+    Math.abs(emissive.r - color.r * k) > 0.03 ||
+    Math.abs(emissive.g - color.g * k) > 0.03 ||
+    Math.abs(emissive.b - color.b * k) > 0.03
+  ) {
+    return null;
+  }
+  return k;
+}
+
+function applyVertexEmissiveHook(mat: THREE.MeshStandardMaterial): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n  totalEmissiveRadiance *= vColor.rgb;\n#endif',
+    );
+  };
+  mat.customProgramCacheKey = () => 'vertex-emissive-v1';
 }
 
 /** Collects every Object3D and Material reachable from runtime handles (arrays, maps, plain objects). */
@@ -53,17 +106,41 @@ function collectKept(values: unknown[], objects: Set<THREE.Object3D>, materials:
 }
 
 /** Look of a material: two materials with the same key render identically, so their meshes can share one. */
-function materialKey(m: THREE.Material, bakeColor: boolean): string | null {
+function materialKey(
+  m: THREE.Material,
+  bakeColor: boolean,
+  atlasPageUuid: string | null,
+  quantizePbr: boolean,
+  emRatio: number | null,
+): string | null {
   if (!(m instanceof THREE.MeshStandardMaterial) && !(m instanceof THREE.MeshBasicMaterial)) return null;
+  const mapKey = m.map ? (atlasPageUuid ?? m.map.uuid) : '-';
+  const glowKey = emRatio !== null ? scaledNightGlowSignature(m, emRatio) : nightGlowSignature(m);
   const parts: (string | number | boolean)[] = [
     m.type, bakeColor ? 'baked' : m.color.getHexString(), m.side, m.transparent, m.opacity, m.depthWrite, m.depthTest, m.toneMapped, m.fog,
-    m.vertexColors, m.blending, m.alphaTest, m.map?.uuid ?? '-', m.visible,
+    m.vertexColors, m.blending, m.alphaTest, mapKey, m.visible,
     m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits,
     // the scene is batched at its daytime values: materials that only differ after dark must stay apart
-    nightGlowSignature(m),
+    glowKey,
   ];
   if (m instanceof THREE.MeshStandardMaterial) {
-    parts.push(m.roughness, m.metalness, m.flatShading, m.emissive.getHexString(), m.emissiveIntensity, m.emissiveMap?.uuid ?? '-', m.envMapIntensity);
+    const r = quantizePbr ? quantizeRoughness(m.roughness) : m.roughness;
+    const met = quantizePbr ? quantizeMetalness(m.metalness) : m.metalness;
+    const emKey = m.emissiveMap ? (atlasPageUuid ?? m.emissiveMap.uuid) : '-';
+    const emColKey = emRatio !== null ? 'vtx-em' : m.emissive.getHexString();
+    const emIntKey = emRatio !== null ? Math.round(m.emissiveIntensity * emRatio * 20) / 20 : m.emissiveIntensity;
+    parts.push(
+      r,
+      met,
+      m.flatShading,
+      emColKey,
+      emIntKey,
+      emKey,
+      m.envMapIntensity,
+      m.roughnessMap?.uuid ?? '-',
+      m.bumpMap?.uuid ?? '-',
+      m.bumpScale,
+    );
   }
   // Materials with custom shader hooks or extra maps are never shared.
   if (m.onBeforeCompile.toString() !== THREE.Material.prototype.onBeforeCompile.toString()) return null;
@@ -71,79 +148,197 @@ function materialKey(m: THREE.Material, bakeColor: boolean): string | null {
   return parts.join('|');
 }
 
-export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchStats {
+function isBatchCandidate(
+  mesh: THREE.Mesh,
+  root: THREE.Object3D,
+  keptObjects: Set<THREE.Object3D>,
+  keptMaterials: Set<THREE.Material>,
+): boolean {
+  if (keptObjects.has(mesh)) return false;
+  if ((mesh as unknown as THREE.InstancedMesh).isInstancedMesh || (mesh as unknown as THREE.SkinnedMesh).isSkinnedMesh) return false;
+  if (Array.isArray(mesh.material) || keptMaterials.has(mesh.material)) return false;
+  if (mesh.morphTargetInfluences?.length || mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return false;
+  // hidden anywhere up the chain: runtime code may reveal it later
+  for (let p: THREE.Object3D | null = mesh; p && p !== root; p = p.parent) if (!p.visible) return false;
+  // Order-independent additive transparent effects (e.g. neon sign halos) can safely batch together.
+  const additive = mesh.material.transparent && !mesh.material.depthWrite && mesh.material.blending === THREE.AdditiveBlending;
+  if (mesh.material.transparent && !additive) return false;
+  return true;
+}
+
+function atlasCandidateTexture(m: THREE.Material): THREE.CanvasTexture | null {
+  if (m.transparent) return null;
+  if (!(m instanceof THREE.MeshStandardMaterial) && !(m instanceof THREE.MeshBasicMaterial)) return null;
+  if (m.onBeforeCompile.toString() !== THREE.Material.prototype.onBeforeCompile.toString()) return null;
+  if (m instanceof THREE.MeshStandardMaterial && (m.normalMap || m.alphaMap)) return null;
+  const map = m.map;
+  const emMap = m instanceof THREE.MeshStandardMaterial ? m.emissiveMap : null;
+  if (map && !emMap) return isAtlasEligibleTexture(map) ? map : null;
+  if (emMap && !map) return isAtlasEligibleTexture(emMap) ? emMap : null;
+  if (map && emMap && map === emMap) return isAtlasEligibleTexture(map) ? map : null;
+  return null;
+}
+
+/** Collect eligible non-repeating CanvasTextures across batchable meshes in `root` (including cullable interiors). */
+export function collectAtlasTextures(root: THREE.Object3D, keep: unknown[]): THREE.CanvasTexture[] {
   const keptObjects = new Set<THREE.Object3D>();
   const keptMaterials = new Set<THREE.Material>();
   collectKept(keep, keptObjects, keptMaterials);
+  const candidateTextures: THREE.CanvasTexture[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !isBatchCandidate(mesh, root, keptObjects, keptMaterials)) return;
+    const tex = atlasCandidateTexture(mesh.material as THREE.Material);
+    if (!tex) return;
+    const uv = mesh.geometry?.attributes?.uv as THREE.BufferAttribute | undefined;
+    if (!isUvUnitRange(uv)) return;
+    candidateTextures.push(tex);
+  });
+  return candidateTextures;
+}
+
+export function batchStaticMeshes(
+  root: THREE.Object3D,
+  keep: unknown[],
+  options: BatchStaticOptions = {},
+): BatchStats {
+  const keptObjects = new Set<THREE.Object3D>();
+  const keptMaterials = new Set<THREE.Material>();
+  collectKept(keep, keptObjects, keptMaterials);
+  for (const sub of options.skipSubtrees ?? []) {
+    sub.traverse((o) => keptObjects.add(o));
+  }
   root.updateMatrixWorld(true);
   const rootInverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
+
+  // Reuse pre-built shared atlases when supplied; otherwise pack only this root's eligible textures.
+  let atlases = options.sharedAtlases;
+  if (!atlases) {
+    const candidateTextures: THREE.CanvasTexture[] = [];
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !isBatchCandidate(mesh, root, keptObjects, keptMaterials)) return;
+      const tex = atlasCandidateTexture(mesh.material as THREE.Material);
+      if (!tex) return;
+      const uv = mesh.geometry?.attributes?.uv as THREE.BufferAttribute | undefined;
+      if (!isUvUnitRange(uv)) return;
+      candidateTextures.push(tex);
+    });
+    atlases = buildCanvasAtlases(candidateTextures);
+  }
 
   const canonical = new Map<string, THREE.Material>();
   const groups = new Map<string, { material: THREE.Material; cast: boolean; receive: boolean; order: number; parts: THREE.BufferGeometry[]; sources: THREE.Mesh[] }>();
   let meshesBefore = 0;
   const center = new THREE.Vector3();
+  const worldToRoot = new THREE.Matrix4();
 
+  // Pass 2: group transformed geometries by (material look, shadow flags, renderOrder, spatial cell).
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     meshesBefore++;
-    if (keptObjects.has(mesh)) return;
-    if ((mesh as unknown as THREE.InstancedMesh).isInstancedMesh || (mesh as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
-    if (Array.isArray(mesh.material) || keptMaterials.has(mesh.material)) return;
-    if (mesh.morphTargetInfluences?.length || mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return;
-    // hidden anywhere up the chain: runtime code may reveal it later
-    for (let p: THREE.Object3D | null = mesh; p && p !== root; p = p.parent) if (!p.visible) return;
-    // Order-independent additive transparent effects (e.g. neon sign halos) can safely batch together.
-    const additive = mesh.material.transparent && !mesh.material.depthWrite && mesh.material.blending === THREE.AdditiveBlending;
-    if (mesh.material.transparent && !additive) return;
+    if (!isBatchCandidate(mesh, root, keptObjects, keptMaterials)) return;
+
+    const m = mesh.material as THREE.Material;
+    const uvAttr = mesh.geometry?.attributes?.uv as THREE.BufferAttribute | undefined;
+    const atlasTex = isUvUnitRange(uvAttr) ? atlasCandidateTexture(m) : null;
+    const atlasEntry = atlasTex ? atlases.mapOfTexture.get(atlasTex.uuid) : undefined;
+    const atlasPageUuid = atlasEntry ? atlasEntry.pageTex.uuid : null;
+
     // A white material times the original linear RGB gives the same diffuse colour.
-    // Keep animated materials attached to their registered glow targets.
-    const m = mesh.material;
+    // Untextured opaque emissive boxes with emissive ≈ k * color share a vertex-emissive material.
     const isBasicTint = m instanceof THREE.MeshBasicMaterial && !m.vertexColors && !m.map && !nightGlowSignature(m);
-    const isStdTint =
+    const untexturedOpaqueStd =
       m instanceof THREE.MeshStandardMaterial &&
       !m.vertexColors &&
       !m.map &&
       !m.emissiveMap &&
-      m.emissive.getHex() === 0 &&
-      !nightGlowSignature(m);
-    const tint = isStdTint || isBasicTint ? m.color : null;
-    const key = materialKey(m, !!tint);
+      !m.roughnessMap &&
+      !m.bumpMap &&
+      !m.transparent &&
+      m.onBeforeCompile.toString() === THREE.Material.prototype.onBeforeCompile.toString() &&
+      !m.normalMap &&
+      !m.alphaMap;
+    const isStdTint = untexturedOpaqueStd && m.emissive.getHex() === 0 && !nightGlowSignature(m);
+    const emRatio = untexturedOpaqueStd && m.emissive.getHex() !== 0 ? emissiveToDiffuseRatio(m.color, m.emissive) : null;
+    const isStdEmissiveTint = emRatio !== null;
+    const tint = isStdTint || isStdEmissiveTint || isBasicTint ? (m as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial).color : null;
+    const quantizePbr = isStdTint || isStdEmissiveTint;
+    const key = materialKey(m, !!tint, atlasPageUuid, quantizePbr, emRatio);
     if (key === null) return;
 
     let material = canonical.get(key);
     if (!material) {
-      material = mesh.material;
-      if (tint && (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial)) {
-        const white = material.clone();
+      material = m;
+      if (atlasEntry && (m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshBasicMaterial)) {
+        const cloned = m.clone();
+        if (m.map) cloned.map = atlasEntry.pageTex;
+        if (m instanceof THREE.MeshStandardMaterial && cloned instanceof THREE.MeshStandardMaterial && m.emissiveMap) {
+          cloned.emissiveMap = atlasEntry.pageTex;
+        }
+        if (nightGlowSignature(m)) copyNightGlow(m, cloned);
+        cloned.needsUpdate = true;
+        material = cloned;
+      } else if (tint && (m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshBasicMaterial)) {
+        const white = m.clone();
         white.color.set(0xffffff);
         white.vertexColors = true;
+        if (quantizePbr && white instanceof THREE.MeshStandardMaterial) {
+          white.roughness = quantizeRoughness(white.roughness);
+          white.metalness = quantizeMetalness(white.metalness);
+        }
+        if (isStdEmissiveTint && white instanceof THREE.MeshStandardMaterial && m instanceof THREE.MeshStandardMaterial) {
+          white.emissive.set(0xffffff);
+          white.emissiveIntensity = Math.round(m.emissiveIntensity * emRatio * 20) / 20;
+          applyVertexEmissiveHook(white);
+          if (nightGlowSignature(m)) copyNightGlowScaled(m, white, emRatio);
+        }
         material = white;
       }
       canonical.set(key, material);
     }
+
     const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld));
+    worldToRoot.multiplyMatrices(rootInverse, mesh.matrixWorld);
+    geo.applyMatrix4(worldToRoot);
     // flat-shaded geometry carries no useful normals; keep the attribute set uniform for merging
     for (const name of Object.keys(geo.attributes)) {
       if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'color') geo.deleteAttribute(name);
     }
     if (!geo.attributes.normal) geo.computeVertexNormals();
     if (tint) {
-      const rgb = new Float32Array(geo.attributes.position.count * 3);
-      for (let i = 0; i < rgb.length; i += 3) tint.toArray(rgb, i);
-      geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      const existing = geo.attributes.color;
+      if (existing) {
+        const rgb = new Float32Array(existing.count * 3);
+        for (let i = 0; i < existing.count; i++) {
+          rgb[i * 3] = existing.getX(i) * tint.r;
+          rgb[i * 3 + 1] = existing.getY(i) * tint.g;
+          rgb[i * 3 + 2] = existing.getZ(i) * tint.b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      } else {
+        const rgb = new Float32Array(geo.attributes.position.count * 3);
+        for (let i = 0; i < rgb.length; i += 3) tint.toArray(rgb, i);
+        geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      }
     }
-    if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((geo.attributes.position.count) * 2), 2));
+    if (!geo.attributes.uv) {
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+    } else if (atlasEntry) {
+      remapUvToAtlas(geo.attributes.uv as THREE.BufferAttribute, atlasEntry.placement, atlases.pageSize);
+    }
     geo.morphAttributes = {};
     geo.clearGroups();
 
-    mesh.getWorldPosition(center);
+    geo.computeBoundingBox();
+    geo.boundingBox!.getCenter(center);
     const cell = `${Math.floor(center.x / CELL)},${Math.floor(center.z / CELL)}`;
-    const gk = `${key}#${mesh.castShadow}${mesh.receiveShadow}#${mesh.renderOrder}#${cell}`;
+    const receiveKey = isStdTint || isStdEmissiveTint ? true : mesh.receiveShadow;
+    const gk = `${key}#${mesh.castShadow}${receiveKey}#${mesh.renderOrder}#${cell}`;
     let g = groups.get(gk);
     if (!g) {
-      g = { material, cast: mesh.castShadow, receive: mesh.receiveShadow, order: mesh.renderOrder, parts: [], sources: [] };
+      g = { material, cast: mesh.castShadow, receive: receiveKey, order: mesh.renderOrder, parts: [], sources: [] };
       groups.set(gk, g);
     }
     g.parts.push(geo);
@@ -175,5 +370,11 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
   // the per-mesh copies were only inputs to the merge
   for (const g of groups.values()) for (const p of g.parts) p.dispose();
   root.updateMatrixWorld(true);
-  return { meshesBefore, meshesMerged, batches };
+  return {
+    meshesBefore,
+    meshesMerged,
+    batches,
+    atlasPages: atlases.textures.length,
+    atlasTextures: atlases.mapOfTexture.size,
+  };
 }

@@ -66,9 +66,11 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
   };
   /** a prop's box as a long axis and a short one: rotY turns local +x onto the long side */
   const axes = (p: PropDef) => (p.width >= p.depth ? { len: p.width, wid: p.depth, rotY: 0 } : { len: p.depth, wid: p.width, rotY: Math.PI / 2 });
-  const sandbagMatrices: THREE.Matrix4[] = [];
+  const sandbagGeo = new THREE.SphereGeometry(1, 6, 4);
+  const sandbagMat = litMat(0xb8a47a, 0.95);
 
   for (const area of HIDEOUT_AREAS) {
+    const areaSandbags: THREE.Matrix4[] = [];
     const prefix = `${area.id}_`;
     if (!city.props.some((p) => p.id.startsWith(prefix))) continue;
     const f = hideoutAreaFrame(area);
@@ -152,7 +154,7 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
               new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY + ((k + c + r) % 3 - 1) * 0.06),
               new THREE.Vector3(bagL * 0.62, ch * 0.66, wid * 0.36),
             );
-            sandbagMatrices.push(m);
+            areaSandbags.push(m);
           }
         }
       }
@@ -399,14 +401,16 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
       }
       root.add(arm);
     }
+
+    if (areaSandbags.length) {
+      const bags = new THREE.InstancedMesh(sandbagGeo, sandbagMat, areaSandbags.length);
+      areaSandbags.forEach((m, i) => bags.setMatrixAt(i, m));
+      bags.computeBoundingSphere();
+      bags.castShadow = bags.receiveShadow = true;
+      root.add(bags);
+    }
   }
 
-  if (sandbagMatrices.length) {
-    const bags = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 5), litMat(0xb8a47a, 0.95), sandbagMatrices.length);
-    sandbagMatrices.forEach((m, i) => bags.setMatrixAt(i, m));
-    bags.castShadow = bags.receiveShadow = true;
-    root.add(bags);
-  }
   return root;
 }
 

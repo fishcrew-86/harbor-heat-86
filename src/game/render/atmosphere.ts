@@ -46,6 +46,7 @@ function hash(n: number): number {
 type Glowable = { emissiveIntensity?: number; opacity?: number };
 const glowRegistry: { target: Glowable; key: 'emissiveIntensity' | 'opacity'; day: number; night: number }[] = [];
 const glowSignatures = new WeakMap<object, string>();
+const nightOnlyObjects: THREE.Object3D[] = [];
 /**
  * How a material's glow changes over the day ('' if it never changes). Two materials look the same at every
  * hour only if their current values and this signature both match; the static batcher keys on it.
@@ -59,6 +60,36 @@ export function glowsAtNight<T extends Glowable>(target: T, key: 'emissiveIntens
   glowSignatures.set(target, `${glowSignatures.get(target) ?? ''}${key}:${day}>${night};`);
   target[key] = day;
   return target;
+}
+/** Copy all day/night glow tracks from `source` onto a cloned material `target`. */
+export function copyNightGlow<T extends Glowable>(source: object, target: T): T {
+  for (const entry of glowRegistry) {
+    if (entry.target === source) {
+      glowsAtNight(target, entry.key, entry.day, entry.night);
+    }
+  }
+  return target;
+}
+/** Copy day/night glow tracks scaling `emissiveIntensity` tracks by `scale` (rounded to 0.05 buckets). */
+export function copyNightGlowScaled<T extends Glowable>(source: object, target: T, scale: number): T {
+  for (const entry of glowRegistry) {
+    if (entry.target !== source) continue;
+    const day = entry.key === 'emissiveIntensity' ? Math.round(entry.day * scale * 20) / 20 : entry.day;
+    const night = entry.key === 'emissiveIntensity' ? Math.round(entry.night * scale * 20) / 20 : entry.night;
+    glowsAtNight(target, entry.key, day, night);
+  }
+  return target;
+}
+/** Quantized signature string for a scaled `emissiveIntensity` glow track ('' if none). */
+export function scaledNightGlowSignature(target: object, scale: number): string {
+  let sig = '';
+  for (const entry of glowRegistry) {
+    if (entry.target !== target) continue;
+    const day = entry.key === 'emissiveIntensity' ? Math.round(entry.day * scale * 20) / 20 : entry.day;
+    const night = entry.key === 'emissiveIntensity' ? Math.round(entry.night * scale * 20) / 20 : entry.night;
+    sig += `${entry.key}:${day}>${night};`;
+  }
+  return sig;
 }
 
 /* ---------------- facades ---------------- */
@@ -160,6 +191,26 @@ export function applyWindowUVs(geo: THREE.BoxGeometry, w: number, h: number, d: 
     }
   }
   uv.needsUpdate = true;
+}
+
+const sharedWindowMats = new Map<number, THREE.MeshStandardMaterial>();
+/** Shared vertex-colored facade material so all city towers batch together instead of 1 draw call per color. */
+export function getSharedWindowMaterial(glow = 1.25): THREE.MeshStandardMaterial {
+  const hit = sharedWindowMats.get(glow);
+  if (hit) return hit;
+  const m = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    map: getFacadeTexture(),
+    roughness: 0.82,
+    metalness: 0.05,
+    emissive: 0xffffff,
+    emissiveMap: getWindowTexture(),
+    flatShading: true,
+  });
+  glowsAtNight(m, 'emissiveIntensity', 0.0, glow);
+  sharedWindowMats.set(glow, m);
+  return m;
 }
 
 export function createWindowMaterial(baseColor: number, glow = 1.5): THREE.MeshStandardMaterial {
@@ -371,7 +422,13 @@ export function createSkyDome(): THREE.Mesh {
 /** Ring of distant skyline blocks beyond the bay, swallowed by haze for depth. */
 export function createDistantSkyline(city: CityConfig): THREE.Group {
   const g = new THREE.Group();
-  const mat = createWindowMaterial(0xb8b0a8, 1.1);
+  const sharedMat = getSharedWindowMaterial(1.1);
+  const paintGeo = (geo: THREE.BufferGeometry, hex: number) => {
+    const c = new THREE.Color(eraGrade(hex));
+    const rgb = new Float32Array(geo.attributes.position.count * 3);
+    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  };
   const n = 90;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + hash(i) * 0.05;
@@ -383,17 +440,21 @@ export function createDistantSkyline(city: CityConfig): THREE.Group {
     const h = 20 + hash(i + 11) * 80 * (0.4 + 0.6 * hash(i + 17));
     const geo = new THREE.BoxGeometry(w, h, d);
     applyWindowUVs(geo, w, h, d);
-    const m = new THREE.Mesh(geo, mat);
+    paintGeo(geo, 0xb8b0a8);
+    const m = new THREE.Mesh(geo, sharedMat);
     m.position.set(Math.cos(a) * rx, h * 0.5 - 4, Math.sin(a) * rz);
     m.rotation.y = hash(i + 23) * 3;
     g.add(m);
   }
   for (const tower of city.northSkyline ?? []) {
     const geometry = new THREE.BoxGeometry(tower.width, tower.height, tower.depth);
-    if (!tower.windowless) applyWindowUVs(geometry, tower.width, tower.height, tower.depth);
+    if (!tower.windowless) {
+      applyWindowUVs(geometry, tower.width, tower.height, tower.depth);
+      paintGeo(geometry, tower.color);
+    }
     const material = tower.windowless
       ? new THREE.MeshStandardMaterial({ color: eraGrade(tower.color), roughness: 0.9 })
-      : createWindowMaterial(tower.color, 1.1);
+      : sharedMat;
     const body = new THREE.Mesh(geometry, material);
     body.position.set(tower.x, tower.height / 2 - 0.35, tower.z);
     g.add(body);
@@ -476,14 +537,17 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
   pools.renderOrder = 2;
   cones.renderOrder = 3;
   cones.frustumCulled = false;
+  nightOnlyObjects.push(pools, cones);
   group.add(poles, heads, pools, cones);
   const index = new Map(lamps.map((l, i) => [l.id, i]));
   const headOffset = new THREE.Matrix4().makeTranslation(0, 7.1, 0);
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  const knocked = new Set<string>();
   // a knocked-over lamp is dark: its lit head is swapped for an unlit one
   const deadHeads = new THREE.InstancedMesh(heads.geometry, new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6 }), n);
   for (let i = 0; i < n; i++) deadHeads.setMatrixAt(i, hidden);
   deadHeads.frustumCulled = false; // its bounds start as the hidden instances at the origin
+  deadHeads.visible = false;
   group.add(deadHeads);
   return {
     group,
@@ -491,6 +555,9 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
       const i = index.get(id);
       if (i === undefined) return;
       const l = lamps[i];
+      if (lit) knocked.delete(id);
+      else knocked.add(id);
+      deadHeads.visible = knocked.size > 0;
       poles.setMatrixAt(i, world);
       mtx.copy(world).multiply(headOffset);
       heads.setMatrixAt(i, lit ? mtx : hidden);
@@ -904,6 +971,8 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     // lamps switch on through dusk; everything else glows with the night factor
     const glow = Math.min(1, Math.max(0, (k.night - 0.08) / 0.5));
     lampGlowU.value = glow;
+    const nightVisible = glow > 0.001;
+    for (const obj of nightOnlyObjects) obj.visible = nightVisible;
     for (const g of glowRegistry) g.target[g.key] = g.day + (g.night - g.day) * glow;
   };
   const applyQuality = (preset: QualityPreset) => {

@@ -4,6 +4,8 @@ import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { LIGHT_ITEM, poseTorso, stridePhase, walkBob, walkPose, type Hands } from './crewPose';
@@ -447,6 +449,43 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   bodyGroup.add(pipe);
   const rearWheelLocal = [new THREE.Vector3(-trackX, 0.08, -axleZ - wheelR * 0.4), new THREE.Vector3(trackX, 0.08, -axleZ - wheelR * 0.4)];
 
+  // Merge static chassis paint meshes (keeping chassisMat untouched for respray/impactFlash) and batch remaining static body trim.
+  bodyGroup.updateMatrixWorld(true);
+  const bodyInv = new THREE.Matrix4().copy(bodyGroup.matrixWorld).invert();
+  const skipSet = new Set<THREE.Object3D>();
+  for (const h of [trunkPivot, ...rearDoors, ramBumperMesh, smokeMesh, cargoAnchor]) {
+    h.traverse((o) => skipSet.add(o));
+  }
+  const chassisParts: THREE.BufferGeometry[] = [];
+  const chassisSources: THREE.Mesh[] = [];
+  bodyGroup.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || skipSet.has(m) || m.material !== chassisMat || m.children.length > 0) return;
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(bodyInv, m.matrixWorld));
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    g.morphAttributes = {};
+    g.clearGroups();
+    chassisParts.push(g);
+    chassisSources.push(m);
+  });
+  if (chassisSources.length >= 2) {
+    const mergedChassis = mergeGeometries(chassisParts, false);
+    if (mergedChassis) {
+      mergedChassis.computeBoundingSphere();
+      mergedChassis.computeBoundingBox();
+      const chassisMesh = new THREE.Mesh(mergedChassis, chassisMat);
+      chassisMesh.castShadow = true;
+      chassisMesh.receiveShadow = true;
+      bodyGroup.add(chassisMesh);
+      for (const s of chassisSources) s.removeFromParent();
+    }
+  }
+  for (const g of chassisParts) g.dispose();
+  batchStaticMeshes(bodyGroup, [trunkPivot, rearDoors, ramBumperMesh, smokeMesh, cargoAnchor, sirenBarL, sirenBarR, chassisMat]);
+
   return {
     root,
     bodyGroup,
@@ -856,6 +895,15 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const rightArm = makeArm(-1);
   const leftArm = makeArm(1);
   torso.add(leftArm, rightArm);
+
+  // Batch rigid limb sub-groups so each NPC costs ~11 draws instead of 36 while staying compatible with dressCrew & silhouettes.
+  batchStaticMeshes(hips, []);
+  batchStaticMeshes(torso, [head, leftArm, rightArm]);
+  batchStaticMeshes(head, [maskMesh]);
+  batchStaticMeshes(leftLeg.userData.knee as THREE.Object3D, []);
+  batchStaticMeshes(rightLeg.userData.knee as THREE.Object3D, []);
+  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, []);
+  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, []);
 
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;

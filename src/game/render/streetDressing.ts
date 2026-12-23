@@ -15,7 +15,7 @@ import { buildPropMeshes, type PropMeshes } from './propMeshes';
  * ground breakup and litter are static and merged into one mesh per material.
  */
 
-const DRESSING_CELL = 240;
+const DRESSING_CELL = 400;
 
 /** Collects transformed geometry per (material, spatial cell) and merges it into frustum-cullable chunks. */
 class Batch {
@@ -38,6 +38,9 @@ class Batch {
   box(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, yaw = 0, pitch = 0): void {
     this.add(UNIT_BOX, mat, x, y, z, yaw, w, h, d, pitch);
   }
+  quad(w: number, d: number, mat: THREE.Material, x: number, y: number, z: number, yaw = 0): void {
+    this.add(UNIT_QUAD, mat, x, y, z, yaw, w, 1, d);
+  }
   build(root: THREE.Group, noShadow: ReadonlySet<THREE.Material> = new Set()): void {
     for (const { mat, geos } of this.parts.values()) {
       if (!geos.length) continue;
@@ -58,6 +61,7 @@ class Batch {
 }
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const UNIT_QUAD = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const UNIT_CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
 const UNIT_BUSH = new THREE.DodecahedronGeometry(0.5, 0);
 
@@ -149,7 +153,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
     for (let t = run.a + 1.5; t < run.b; t += 3) {
       const jx = ns ? cx : r.x + t;
       const jz = ns ? r.z + t : cz;
-      b.box(ns ? SIDEWALK_W - 0.3 : 0.05, 0.004, ns ? 0.05 : SIDEWALK_W - 0.3, M.kerb, jx, SIDEWALK_TOP + 0.002, jz);
+      b.quad(ns ? SIDEWALK_W - 0.3 : 0.05, ns ? 0.05 : SIDEWALK_W - 0.3, M.kerb, jx, SIDEWALK_TOP + 0.004, jz);
     }
   }
   // solid white edge lines, 0.5 m inside each road edge, broken at junctions (same width everywhere)
@@ -171,7 +175,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
           if (end - start >= 2) {
             const m = (start + end) / 2;
             const len = end - start;
-            b.box(ns ? 0.16 : len, 0.012, ns ? len : 0.16, M.edgeLine, ns ? x : r.x + m, 0.031, ns ? r.z + m : z);
+            b.quad(ns ? 0.16 : len, ns ? len : 0.16, M.edgeLine, ns ? x : r.x + m, 0.037, ns ? r.z + m : z);
           }
           start = null;
         }
@@ -194,7 +198,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const litter: PropFn = (x, z, yaw) => {
     for (let i = 0; i < 3; i++) {
       const [px, pz] = local(x, z, yaw, (rand() - 0.5) * 1.6, (rand() - 0.5) * 1.2);
-      if (rand() < 0.6) b.box(0.22, 0.01, 0.16, M.paper, px, y0 + 0.006, pz, rand() * 6);
+      if (rand() < 0.6) b.quad(0.22, 0.16, M.paper, px, y0 + 0.011, pz, rand() * 6);
       else b.add(UNIT_CYL, M.can, px, y0 + 0.035, pz, rand() * 6, 0.07, 0.12, 0.07, Math.PI / 2);
     }
   };
@@ -280,7 +284,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       cellKinds.set(`${x},${z}`, m);
       b.box(CELL, 0.03, CELL, m, cx, 0.015, cz);
       if (m === M.lotTar) {
-        for (let s = 0; s < 3; s++) b.box(0.12, 0.006, 4.2, M.lotLine, x + 1 + s * 2.2, 0.033, cz);
+        for (let s = 0; s < 3; s++) b.quad(0.12, 4.2, M.lotLine, x + 1 + s * 2.2, 0.036, cz);
       } else if (m === M.grass && rand() < 0.3) {
         b.add(UNIT_BUSH, M.bush, cx + (rand() - 0.5) * 3, 0.35, cz + (rand() - 0.5) * 3, rand() * 6, 1.2, 0.8, 1.2);
       } else if (m === M.dirt && rand() < 0.25) {

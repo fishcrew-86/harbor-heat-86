@@ -16,6 +16,7 @@ export interface QualityPreset {
   skyCloudDetail: 0 | 1;
   fogDensityScale: number;
   drawDistance: number;
+  interiorCullDistance: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityPresetId, QualityPreset> = {
@@ -33,6 +34,7 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPreset> = {
     skyCloudDetail: 0,
     fogDensityScale: 1.0,
     drawDistance: 900,
+    interiorCullDistance: 65,
   },
   medium: {
     id: 'medium',
@@ -48,6 +50,7 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPreset> = {
     skyCloudDetail: 1,
     fogDensityScale: 1.0,
     drawDistance: 1000,
+    interiorCullDistance: 80,
   },
   high: {
     id: 'high',
@@ -63,6 +66,7 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPreset> = {
     skyCloudDetail: 1,
     fogDensityScale: 1.0,
     drawDistance: 1200,
+    interiorCullDistance: 95,
   },
 };
 
