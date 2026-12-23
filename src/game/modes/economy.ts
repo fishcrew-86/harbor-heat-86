@@ -85,6 +85,25 @@ export function loadCareerFromStorage(bayIndex = 1, profile?: string): CareerEco
   return career;
 }
 
+/**
+ * The save a browser tab plays on. Bay 1 (or no `?bay=`) keeps the original save; every other bay has its own, so two
+ * tabs never overwrite each other (#481). A save made before that moves to the bay it was last played in.
+ */
+export function careerProfileForBay(base: string, bay?: number): string {
+  if (!bay || !Number.isInteger(bay) || bay < 2) return base;
+  const profile = `${base}-bay${bay}`;
+  if (typeof localStorage === 'undefined') return profile;
+  try {
+    const shared = localStorage.getItem(`${STORAGE_KEY}:${base}`);
+    if (shared && !localStorage.getItem(`${STORAGE_KEY}:${profile}`) && JSON.parse(shared).bayIndex === bay) {
+      localStorage.setItem(`${STORAGE_KEY}:${profile}`, shared);
+    }
+  } catch {
+    // an unreadable shared save has nothing to move
+  }
+  return profile;
+}
+
 /** Pure, lossless save migration (preserves heat, raids, bayIndex, and schemaVersion > 2). */
 export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex = 1): CareerEconomyState {
   const parsed = { ...raw } as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown };

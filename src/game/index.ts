@@ -45,6 +45,7 @@ import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { careerProfileForBay } from './modes/economy';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -105,13 +106,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const params = new URLSearchParams(window.location.search);
   // Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it used as a preview, so
   // preview progress carries over; careers from the old town aren't loaded.
-  const careerProfile = 'north-exchange';
   const roomId = params.get('room') || 'harbor-heat-01';
   const wsUrl = params.get('ws') || undefined;
   const showDebug = params.get('debug') === '1';
 
   // 1. Initialize Simulation
   const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
+  const careerProfile = careerProfileForBay('north-exchange', preferredBay);
   const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
   sim.wakeAtBed();
   fetch(new URL('pedestrians.json', document.baseURI))
