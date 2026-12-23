@@ -351,7 +351,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     }), 'opacity', 0, 1);
     // and the light that falls from the windows onto the pavement
     const spill = glowsAtNight(new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0xffc98a, transparent: true, blending: THREE.AdditiveBlending,
-      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), 'opacity', 0, 0.5);
+      depthWrite: false }), 'opacity', 0, 0.5);
     const casingMat = flatMat(0xe9e0cc, 0.7);
     const frameMat = flatMat(0x28303a, 0.45, 0.55);
     const sillMat = flatMat(0xd6d2c8, 0.7, 0.1);
@@ -375,7 +375,7 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
         for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / 2);
         const pool = new THREE.Mesh(fan, spill);
         pool.rotation.x = -Math.PI / 2;
-        pool.position.set(cx, 0.12, cz + 1.85);
+        pool.position.set(cx, 0.11, cz + 1.85); // just clear of the paving; no depth bias, or it would shine over the feet of a bench
         pool.renderOrder = 2;
         storefront.add(pool);
         // A pale casing round the opening indoors, so it reads as a window even when it looks onto a dark wall.
