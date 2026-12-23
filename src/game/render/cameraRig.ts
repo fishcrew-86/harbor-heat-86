@@ -11,6 +11,7 @@ import {
   vehicleClearanceY,
   type CameraCollisionWorld,
 } from './cameraCollision';
+import { thinPropShift, type ThinOccluder } from './cameraThinProps';
 
 export type PlayCameraMode = 'chase' | 'driver';
 
@@ -37,19 +38,37 @@ const FOCUS_SHIFT = 1.0;
 const FOCUS_RAISE = 0.7;
 const FOCUS_BACK = 0.9;
 const FOCUS_AIM = 0.6;
+/**
+ * Close to the pickup (inside FOCUS_NEAR_DIST metres) the lens keeps sliding out to the shoulder side, closes in and rises,
+ * and the aim drops onto the load itself, so the pallet sits beside the player's body instead of behind it.
+ */
+const FOCUS_NEAR_DIST = 4.5;
+const FOCUS_NEAR_SHIFT = 1.1;
+const FOCUS_NEAR_BACK = -1.3; // closer in, so the load and the player spread apart across the frame
+const FOCUS_NEAR_RAISE = 0.8;
+const FOCUS_NEAR_AIM = 0.25;
 /** Carry framing (metres): sideways slide and extra boom length while the player carries a pallet. */
 const CARRY_SHIFT = 1.9;
 const CARRY_BACK = -1.3; // closer in, so the load and the braced stance fill more of the frame
 const CARRY_LOWER = 0.7;
 /**
- * A wall closer than this (metres) beside the player puts the lens on the open-side shoulder, tucked in close
- * behind the player (WALL_TUCK metres less shoulder offset), with the aim turned ~12 degrees away from the
- * wall (WALL_AIM metres of extra aim offset): the wall then recedes into a strip at the frame edge beyond
- * the player instead of filling the side of the frame.
+ * A wall closer than this (metres) beside the player puts the lens on the open-side shoulder, slid WALL_SLIDE
+ * metres further out from the wall, raised WALL_RISE metres and aimed back across at the player (WALL_AIM metres
+ * of extra aim offset, WALL_LOOK_DROP metres lower): the shot looks diagonally along the wall with the player
+ * near the centre, instead of a lopsided frame with the player pushed against the wall side.
  */
 const WALL_NEAR = 1.6;
-const WALL_TUCK = 0.25;
-const WALL_AIM = 2.3;
+const WALL_SLIDE = 0.6;
+const WALL_AIM = 0.45;
+const WALL_RISE = 0.9;
+const WALL_LOOK_DROP = 0.35;
+/**
+ * Trunk loading with the load still in hand: the lens swings this far (radians, ~30 degrees) off the car's
+ * rear axis, so it sees past the player into the hold and its slot grid rather than along the van's flank.
+ */
+const TRUNK_SWING = 0.52;
+/** ...and sits this far (metres) above the roof, looking down over the load in the player's arms onto the bay floor. */
+const TRUNK_HOLD_RISE = 3.8;
 /** On-foot preset: metres behind, beside (camera shoulder) and above the player's feet. */
 const FOOT_BOOM_BACK = 4.4;
 const FOOT_BOOM_RIGHT = 0.45;
@@ -73,10 +92,26 @@ const AIM_BOOM_UP = 1.78;
 const AIM_FOV_DROP = 12;
 /** Rate (1/s) the lens blends into and out of the aim framing. */
 const AIM_BLEND_RATE = 11;
+/**
+ * Thin props (#30): a lamp pole, tree trunk or sign post crossing the sight line to the player slides the
+ * on-foot lens sideways (at most THIN_SHIFT_MAX metres) until the pole passes beside the body instead of
+ * cutting it in half. The shift eases in at THIN_SHIFT_RATE and back out at THIN_SHIFT_RELEASE (1/s).
+ */
+const THIN_SHIFT_MAX = 1.1;
+const THIN_SHIFT_RATE = 5;
+const THIN_SHIFT_RELEASE = 2.2;
 /** Default vertical field of view; the chase preset widens it with speed. */
 const BASE_FOV = 58;
 /** Rate (1/s) at which the lens blends from one framing preset to the next (driving, on foot, loading). */
 const PRESET_BLEND_RATE = 5.5;
+/**
+ * Chase at speed (scaled by the 0..1 speed factor): the aim reaches CHASE_SPEED_AHEAD metres further up the road
+ * and CHASE_SPEED_AIM_UP metres higher while the lens settles CHASE_SPEED_DROP lower, so the pitch flattens:
+ * more road ahead and less asphalt right in front, with the car staying where it sits in the frame.
+ */
+const CHASE_SPEED_AHEAD = 10;
+const CHASE_SPEED_AIM_UP = 0.7;
+const CHASE_SPEED_DROP = 0.35;
 
 interface CameraPose {
   pos: THREE.Vector3;
@@ -103,6 +138,10 @@ export class CameraRig {
   public readonly occludingVehicleIds = new Set<string>();
 
   private collisionWorld: CameraCollisionWorld | null = null;
+  private thinOccluders: readonly ThinOccluder[] = [];
+  private thinGone: ((id: string) => boolean) | undefined;
+  /** Smoothed sideways lens shift (metres along the lens's right) that keeps a thin pole off the player. */
+  private thinShift = 0;
   private frameKind: 'none' | 'chase' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
   /** True while the trunk-loading shot is framed (the renderer thins the player so the hold reads). */
   public get isTrunkShot(): boolean {
@@ -154,6 +193,8 @@ export class CameraRig {
   private footProbe = new THREE.Vector3();
   /** Smoothed 0..1 weight of the over-the-shoulder interest framing and its smoothed target point. */
   private focusK = 0;
+  /** Smoothed 0..1 weight of the close-in pickup framing (FOCUS_NEAR_*). */
+  private focusNearK = 0;
   /** Set per frame by the game: the local player is carrying bulk cargo (a pallet) in front of them. */
   public carryingBulk = false;
   /** Smoothed 0..1 weight of the carry framing: the lens swings out to a three-quarter view of the load. */
@@ -186,6 +227,12 @@ export class CameraRig {
   /** Gives the play camera the city solids, vehicles and ground so it can pull in instead of clipping. */
   public setCollisionWorld(world: CameraCollisionWorld | null): void {
     this.collisionWorld = world;
+  }
+
+  /** Thin street props (lamp poles, trunks, sign posts) the on-foot lens steers around; `isGone` skips knocked-over ones. */
+  public setThinOccluders(occluders: readonly ThinOccluder[], isGone?: (id: string) => boolean): void {
+    this.thinOccluders = occluders;
+    this.thinGone = isGone;
   }
 
   /**
@@ -393,7 +440,7 @@ export class CameraRig {
 
   /**
    * Raised three-quarter "loading" shot at a rear bumper: the lens sits high (well above the roof line) and
-   * swung ~25 degrees off the car's rear axis on the player's side (inside the swept-open doors), so it looks down over the
+   * swung ~30 degrees (TRUNK_SWING) off the car's rear axis on the player's side (inside the swept-open doors), so it looks down over the
    * player's shoulder into the open cargo bay. The bay floor, the free slots and the open doors stay in view
    * beside the player instead of behind their body and the load in their arms. Falls back to the other side,
    * a wider or shallower swing when a wall or another car is in the way.
@@ -418,14 +465,14 @@ export class CameraRig {
     // Hands full: high and wide, over the shoulder at the free slots. Load in: drop in almost straight behind the
     // doors and look into the hold (the renderer thins the player), so the cargo reads as sitting in the van.
     const loaded = agent.slots[agent.activeSlot] === null;
-    const camY = v.pos.y + h + (loaded ? 2.5 : 3.2); // loaded: high enough to see the load over the door sill
+    const camY = v.pos.y + h + (loaded ? 2.5 : TRUNK_HOLD_RISE); // loaded: high enough to see the load over the door sill
     const sticky = v.id === this.trunkShotId ? this.trunkSide : 0;
     const place = (s: number, swing: number, dist: number) => {
       const dx = -fx * Math.cos(swing) + rx * s * Math.sin(swing);
       const dz = -fz * Math.cos(swing) + rz * s * Math.sin(swing);
       return outPos.set(outLook.x + dx * dist, camY, outLook.z + dz * dist);
     };
-    const options: readonly (readonly [number, number])[] = loaded ? [[0.18, 4.4], [0.3, 4.4], [0.42, 4.6]] : [[0.75, 5.2], [0.9, 5.0], [0.6, 5.3]];
+    const options: readonly (readonly [number, number])[] = loaded ? [[0.18, 4.4], [0.3, 4.4], [0.42, 4.6]] : [[TRUNK_SWING, 5.0], [TRUNK_SWING + 0.12, 5.0], [TRUNK_SWING - 0.12, 5.2], [0.75, 5.2]];
     const idealSwing = options[0][0];
     let best = { s: prefer, swing: options[0][0], dist: options[0][1] };
     let bestScore = -Infinity;
@@ -491,8 +538,8 @@ export class CameraRig {
     const rz = Math.sin(yaw);
     // Carrying a pallet: from straight behind, the body hides the load, so the lens swings out to the shoulder side
     // for a three-quarter view of the load and the braced stance.
-    const freeRight = (FOOT_BOOM_RIGHT + this.focusK * FOCUS_SHIFT + this.carryK * CARRY_SHIFT - this.wallK * WALL_TUCK) * this.footShoulderK + this.nearCarShift;
-    const freeBack = FOOT_BOOM_BACK + this.focusK * FOCUS_BACK + this.carryK * CARRY_BACK + (this.nearCarRaise / NEAR_CAR_RAISE) * NEAR_CAR_BACK;
+    const freeRight = (FOOT_BOOM_RIGHT + this.focusK * FOCUS_SHIFT + this.focusNearK * FOCUS_NEAR_SHIFT + this.carryK * CARRY_SHIFT + this.wallK * WALL_SLIDE) * this.footShoulderK + this.nearCarShift;
+    const freeBack = FOOT_BOOM_BACK + this.focusK * FOCUS_BACK + this.focusNearK * FOCUS_NEAR_BACK + this.carryK * CARRY_BACK + (this.nearCarRaise / NEAR_CAR_RAISE) * NEAR_CAR_BACK;
     const right = freeRight + (AIM_BOOM_RIGHT - freeRight) * this.aimK;
     const back = freeBack + (AIM_BOOM_BACK - freeBack) * this.aimK;
     return out.set(agent.pos.x - fx * back + rx * right, agent.pos.y + height, agent.pos.z - fz * back + rz * right);
@@ -616,6 +663,9 @@ export class CameraRig {
     const focusTarget = hasFocus && !aimWanted ? 1 : 0;
     if (hasFocus) this.focusPos.lerp(this.scratch3, this.focusK > 0.02 && continuous ? ease(5, true) : 1);
     this.focusK = continuous ? this.focusK + (focusTarget - this.focusK) * ease(focusTarget > this.focusK ? 2.5 : 1.8, true) : focusTarget;
+    const focusDist = hasFocus ? Math.hypot(this.scratch3.x - agent.pos.x, this.scratch3.z - agent.pos.z) : Infinity;
+    const nearTarget = focusTarget * Math.max(0, Math.min(1, (FOCUS_NEAR_DIST - focusDist) / (FOCUS_NEAR_DIST - 1.5)));
+    this.focusNearK = continuous ? this.focusNearK + (nearTarget - this.focusNearK) * ease(nearTarget > this.focusNearK ? 3 : 2, true) : nearTarget;
 
     // Track active player turning so automatic wall-orbit and shoulder swaps never fight mouse look on narrow stairs.
     if (continuous && this.lastFootYaw !== null) {
@@ -642,7 +692,7 @@ export class CameraRig {
         this.footShoulder = 1;
       }
       // A wall hugging the far side of the lens (in the frame of the orbited lens, e.g. backed against a
-      // wall and filmed along it): wall framing (see WALL_TUCK / WALL_AIM).
+      // wall and filmed along it): wall framing (see WALL_SLIDE / WALL_AIM).
       const wallRoom = this.sideRoom(agent, -this.footShoulder, WALL_NEAR + 0.6, world, this.footYawOffset, false);
       const openRoom = this.sideRoom(agent, this.footShoulder, 2.6, world, this.footYawOffset, false);
       if (wallRoom < WALL_NEAR && openRoom > 2.2) wallTarget = 1;
@@ -655,7 +705,7 @@ export class CameraRig {
     this.wallK = continuous ? this.wallK + (wallTarget - this.wallK) * ease(3, true) : wallTarget;
     this.footShoulderK = continuous ? this.footShoulderK + (this.footShoulder - this.footShoulderK) * ease(4, true) : this.footShoulder;
 
-    const freeHeight = FOOT_BOOM_UP - agent.pitch * 1.3 + this.nearCarRaise + this.focusK * FOCUS_RAISE + this.wallK * 0.35 - this.carryK * CARRY_LOWER;
+    const freeHeight = FOOT_BOOM_UP - agent.pitch * 1.3 + this.nearCarRaise + this.focusK * FOCUS_RAISE + this.focusNearK * FOCUS_NEAR_RAISE + this.wallK * WALL_RISE - this.carryK * CARRY_LOWER;
     const height = freeHeight + (AIM_BOOM_UP - agent.pitch * 0.7 - freeHeight) * aimK;
     let orbitTarget = 0;
     // Backed against a wall the straight-behind boom is mostly blocked: orbit along the wall instead of
@@ -701,7 +751,7 @@ export class CameraRig {
     // Beside a wall the aim turns a little away from it, so the wall recedes to a strip at the frame edge
     // instead of the view turning into it.
     const lookSide = (0.3 + this.wallK * WALL_AIM) * this.footShoulderK - this.nearCarShift * 1.38;
-    targetLook.set(agent.pos.x + cfx * 6.0 + crx * lookSide, agent.pos.y + 1.3 - this.nearCarRaise * 0.25 + Math.sin(agent.pitch) * 5.0, agent.pos.z + cfz * 6.0 + crz * lookSide);
+    targetLook.set(agent.pos.x + cfx * 6.0 + crx * lookSide, agent.pos.y + 1.3 - this.nearCarRaise * 0.25 - this.wallK * WALL_LOOK_DROP + Math.sin(agent.pitch) * 5.0, agent.pos.z + cfz * 6.0 + crz * lookSide);
     if (aimK > 0.001) {
       // Aiming: look far down the facing so the crosshair (screen centre) sits on what the player points at.
       const cp = Math.cos(agent.pitch);
@@ -711,8 +761,8 @@ export class CameraRig {
     // Turn onto the interest point so it sits beside the player rather than behind them.
     if (this.focusK > 0.001) {
       this.scratch2.copy(this.focusPos);
-      this.scratch2.y = agent.pos.y + 0.9;
-      targetLook.lerp(this.scratch2, FOCUS_AIM * this.focusK * freeK);
+      this.scratch2.y = agent.pos.y + 0.9 - this.focusNearK * 0.5;
+      targetLook.lerp(this.scratch2, Math.min(1, FOCUS_AIM * this.focusK + FOCUS_NEAR_AIM * this.focusNearK) * freeK);
     }
     // Aiming follows the mouse tightly; free walking keeps its softer glide.
     const smooth = this.currentPos.distanceToSquared(targetPos) > SNAP_DIST_SQ ? 1 : ease(12 + 18 * aimK, continuous);
@@ -729,6 +779,7 @@ export class CameraRig {
       this.pivot.lerp(this.scratch, Math.min(1, sideFrac));
     }
     this.resolveBoom(null, 0.55, FOOT_RAISE_STEPS, dt, continuous, true);
+    this.steerPastThinProps(agent, crx, crz, freeK, dt, continuous);
 
     // 4. Squeezed by a wall: climb until the lens is back at the normal framing distance from the body.
     let lift = 0;
@@ -768,6 +819,33 @@ export class CameraRig {
       this.camera.rotateX(this.kickPitch);
       this.kickPitch *= Math.exp(-14 * dt);
     }
+  }
+
+  /**
+   * Slides the resolved on-foot lens sideways (along the lens's right, `rx`/`rz`) so no thin pole cuts across
+   * the player's body. The shift is worked out from the unshifted lens, so it cannot chase its own tail, and
+   * it is pulled back short of any wall it would slide into.
+   */
+  private steerPastThinProps(agent: AgentState, rx: number, rz: number, freeK: number, dt: number, continuous: boolean): void {
+    let want = 0;
+    if (this.thinOccluders.length && freeK > 0.01) {
+      const body = this.scratch2.set(agent.pos.x, agent.pos.y + 1.0, agent.pos.z);
+      const prefer = this.thinShift !== 0 ? Math.sign(this.thinShift) : this.footShoulderK >= 0 ? 1 : -1;
+      want = thinPropShift(this.thinOccluders, this.resolvedPos, body, { x: rx, z: rz }, prefer, THIN_SHIFT_MAX, this.thinGone) * freeK;
+    }
+    const rate = Math.abs(want) > Math.abs(this.thinShift) || Math.sign(want) !== Math.sign(this.thinShift) ? THIN_SHIFT_RATE : THIN_SHIFT_RELEASE;
+    this.thinShift = continuous ? this.thinShift + (want - this.thinShift) * (1 - Math.exp(-rate * dt)) : want;
+    if (Math.abs(this.thinShift) < 1e-3) {
+      this.thinShift = 0;
+      return;
+    }
+    const to = this.scratch3.set(this.resolvedPos.x + rx * this.thinShift, this.resolvedPos.y, this.resolvedPos.z + rz * this.thinShift);
+    const world = this.collisionWorld;
+    if (world) {
+      const hit = castCameraBoom(world, this.resolvedPos, to);
+      if (hit.len > 1e-3 && hit.dist < hit.len) to.lerp(this.resolvedPos, 1 - hit.dist / hit.len);
+    }
+    this.resolvedPos.copy(to);
   }
 
   /**
@@ -882,8 +960,10 @@ export class CameraRig {
         // a plane (#255) is framed by its wingspan: the lens sits further back and higher so the wings fit
         const span = spec?.air ? spec.span ?? spec.width : 0;
         const dist = 3.6 + vehL * 0.95 + sk2 * 0.9 + span * 0.85;
-        const height = vehH + 1.95 + vehL * 0.2 - sk2 * 0.35 + span * 0.2;
-        const ahead = 12 + vehL * 0.6 + sk * 12;
+        // the flatter speed framing is for road vehicles; aircraft keep their own framing
+        const road = spec?.air ? 0 : 1;
+        const height = vehH + 1.95 + vehL * 0.2 - sk2 * (0.35 + CHASE_SPEED_DROP * road) + span * 0.2;
+        const ahead = 12 + vehL * 0.6 + sk * (12 + CHASE_SPEED_AHEAD * road);
         // Alt free-look (#138): once Alt is released the lens eases back behind the car.
         if (prevFrame !== 'chase') this.carLookYaw = this.carLookPitch = 0;
         if (!this.carLookHeld) {
@@ -906,7 +986,7 @@ export class CameraRig {
         const sideZ = -Math.sin(lookYaw);
         const swing = -this.chaseLean * 0.9; // trail to the outside of the bend
         targetPos.set(localVehicle.pos.x - lFwdX * dist + sideX * swing, localVehicle.pos.y + lookHeight, localVehicle.pos.z - lFwdZ * dist + sideZ * swing);
-        targetLook.set(localVehicle.pos.x + lFwdX * lookAhead, localVehicle.pos.y - 0.5 + sk * 0.9, localVehicle.pos.z + lFwdZ * lookAhead);
+        targetLook.set(localVehicle.pos.x + lFwdX * lookAhead, localVehicle.pos.y - 0.5 + sk * (0.9 + CHASE_SPEED_AIM_UP * road), localVehicle.pos.z + lFwdZ * lookAhead);
         // Under a garage deck, a bridge or a bay roof: keep the lens below the ceiling over the car and over
         // where the lens is going, rather than letting it rise through the slab and lose the car (#30).
         let ceiling = Infinity;
