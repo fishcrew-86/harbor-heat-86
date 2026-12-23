@@ -6,7 +6,7 @@ type SiteNode = Site['nodes'][string];
 /**
  * Spin-Cycle Laundromat (#267): gives the first buyable front a playable coin laundry at the precinct's level of detail.
  * Authored in local metres around the building centre (the street door faces east = +x, south = +z). The purchase spot
- * (`counter`, on the pavement outside) is unchanged.
+ * (`counter`) sits inside at the service desk.
  *
  * Shop floor: washers along the north wall, stacked dryers along the south, folding tables and seats either side of a
  * clear aisle to the service counter. Behind the west partition, through the door at its south end, is the back office.

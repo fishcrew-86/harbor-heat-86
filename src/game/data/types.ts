@@ -627,6 +627,8 @@ export interface MovingPackage {
 }
 
 export interface CareerEconomyState {
+  schemaVersion?: number;
+  nextIdSeq?: number;
   moving?: MovingPackage[];
   order?: StoreOrder;
   laptopGranted?: boolean;

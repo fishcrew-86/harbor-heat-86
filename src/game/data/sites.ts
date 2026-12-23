@@ -125,6 +125,8 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       street_parking: { x: -14, baseY: 0, z: -102, yaw: Math.PI / 2 },
+      hospital_dropoff: { x: -14, baseY: 0, z: -86, yaw: Math.PI / 2 },
+      dead_drop: { x: -11, baseY: 0, z: -80, yaw: 0 },
       cab_stand: { x: -14, baseY: 0, z: -76, yaw: 0 },
     },
   },
@@ -144,6 +146,7 @@ export const SITES: Site[] = [
       sedan_parking: { x: 38, baseY: 0, z: -68, yaw: Math.PI },
       /** Street outside the ground-floor entrance, lined up with the ramp to deck 1 (review drives, #30) */
       drive_in: { x: 26, baseY: 0, z: -46, yaw: Math.PI },
+      dead_drop: { x: 32, baseY: 0, z: -46, yaw: 0 },
     },
   },
   {
@@ -152,6 +155,7 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       loading_dock: { x: 144, baseY: 0, z: 12, yaw: 0 },
+      dead_drop: { x: 140, baseY: 0, z: 12, yaw: 0 },
     },
   },
   {
@@ -185,6 +189,7 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       bank_fishing: { x: 14, baseY: 0, z: 106, yaw: Math.PI },
+      dead_drop: { x: 14, baseY: 0, z: 110, yaw: 0 },
       cab_stand: { x: 14, baseY: 0, z: 114, yaw: 0 },
     },
   },
@@ -195,6 +200,7 @@ export const SITES: Site[] = [
     nodes: {
       pier_fishing: { x: 24, baseY: 0, z: 70, yaw: 0 },
       cab_stand: { x: 24, baseY: 0, z: 62, yaw: 0 },
+      dead_drop: { x: 24, baseY: 0, z: 54, yaw: 0 },
       freight_stop: { x: 24, baseY: 0, z: 48, yaw: 0 },
     },
   },
@@ -237,6 +243,7 @@ export const SITES: Site[] = [
     tierHint: 'quick_stop',
     nodes: {
       shakedown: { x: -76, baseY: 0, z: 14, yaw: 0 },
+      loan_shark: { x: -76, baseY: 0, z: 18, yaw: 0 },
       counter: { x: -76, baseY: 0, z: 22, yaw: 0 },
     },
   },
@@ -269,7 +276,10 @@ export const SITES: Site[] = [
     district: 'Chrome Alley',
     tierHint: 'quick_stop',
     nodes: {
-      counter: { x: -76, baseY: 0, z: -16, yaw: 0 },
+      counter: {
+        x: -89.4, baseY: 0, z: -17.8, yaw: -Math.PI / 2,
+        approach: { roadNodeId: 'n_mw', via: [{ x: -75, y: 0, z: -44 }, { x: -75, y: 0, z: -16 }, { x: -81, y: 0, z: -16 }, { x: -88, y: 0, z: -16 }] },
+      },
       front_entry: {
         x: -79, baseY: 0, z: -16, yaw: -Math.PI / 2,
         approach: { roadNodeId: 'n_mw', via: [{ x: -75, y: 0, z: -44 }, { x: -75, y: 0, z: -16 }] },
