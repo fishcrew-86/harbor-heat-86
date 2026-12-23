@@ -42,6 +42,8 @@ function lampMats() {
 export interface VehicleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  /** All four wheels, tilted with the body; pivots in the order of `VehicleState.wheelTravel` */
+  sprungWheels?: { group: THREE.Group; pivots: THREE.Group[]; restY: number };
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Mesh[];
   smokeMesh: THREE.Mesh;
@@ -398,6 +400,9 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   const rimMat = flatMat(0xd1d5db, 0.3, 0.7);
   const axleZ = car ? car.profile.axleZ : l * 0.31;
   const trackX = w * 0.5 - 0.16; // tyres tuck inside the body sides (cars into their arches, vans/trucks under the flares)
+  const wheelGroup = new THREE.Group();
+  root.add(wheelGroup);
+  const wheelPivots: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
   const wheelMeshes: THREE.Mesh[] = [];
 
@@ -409,7 +414,8 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   ]) {
     const pivot = new THREE.Group();
     pivot.position.set(wp.x, wheelR, wp.z);
-    root.add(pivot);
+    wheelGroup.add(pivot);
+    wheelPivots.push(pivot);
     const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.28, 12);
     wheelGeo.rotateZ(Math.PI / 2);
     const wheel = new THREE.Mesh(wheelGeo, tireMat);
@@ -450,6 +456,7 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   return {
     root,
     bodyGroup,
+    sprungWheels: { group: wheelGroup, pivots: wheelPivots, restY: wheelR },
     frontWheelPivots,
     wheelMeshes,
     smokeMesh,
@@ -655,8 +662,12 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   rig.root.rotation.y = v.yaw;
   rig.bodyGroup.rotation.x = v.pitch;
   rig.bodyGroup.rotation.z = v.roll;
-  // landing thump (#135): the body sinks on its springs, wheels stay on the road
-  rig.bodyGroup.position.y = -v.suspension;
+  // the wheels sit in the tilted body and each rides up and down on its own spring (#515)
+  const wheels = rig.sprungWheels;
+  if (wheels) {
+    wheels.group.rotation.set(v.pitch, 0, v.roll);
+    wheels.pivots.forEach((p, i) => { p.position.y = wheels.restY + (v.wheelTravel[i] ?? 0); });
+  }
   rig.ramBumperMesh.visible = v.hasRamBumper;
   if (rig.wake) {
     const s = Math.abs(v.speed);

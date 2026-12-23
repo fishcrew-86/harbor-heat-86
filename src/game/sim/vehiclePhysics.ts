@@ -1,6 +1,8 @@
-import type { CityConfig, PlayerInput, VehicleState } from '../data/types';
+import type { CityConfig, PlayerInput, RampDef, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
+import { resolveRampSides } from './rampSides';
+import { settleBody, stepSprungBody } from './sprungBody';
 import { stepBoatPhysics } from './boatPhysics';
 import { recoverPlane, stepPlanePhysics } from './planePhysics';
 
@@ -27,20 +29,21 @@ export interface VehicleStepCallbacks {
   onPlaneCrash?: (vehicle: VehicleState, why: string) => void;
 }
 
-/** Real gravity (#135, was 22): GTA-style hang time off ramps and crests. */
-const GRAVITY = 9.8;
 /** A grounded car follows a surface that drops away by up to this much in one step (kerbs, deck seams)... */
 const STEP_DOWN = 0.35;
 /**
- * Crest take-off (#135): at a ramp's lip or a crest the suspension soaks up this much of the upward speed the
- * ground would throw the car with (m/s), so ordinary garage ramps and hills keep it planted. Beyond that, only
- * CREST_RETAIN of the excess becomes air: launches come from a steep take-off angle and speed together.
+ * Crest take-off (#135): at the top of a drive-up ramp or a hill the suspension soaks up this much of the upward
+ * speed the ground would throw the car with (m/s), so they keep it planted. Beyond that, only CREST_RETAIN of the
+ * excess becomes air. A stunt ramp has no such mercy: the car leaves at the lip's own angle (#515).
  */
 const CREST_ABSORB = 5.0;
 const CREST_RETAIN = 0.5;
-/** Suspension thump on landing: spring rate and damping (one visible bounce). */
-const SUSP_K = 190;
-const SUSP_D = 10;
+/** Sideways grip (m/s²) before the tyres let go, and with the handbrake locking the rear wheels (#515) */
+const GRIP = { coupe: 30, sedan: 27, van: 24, truck: 23, police: 32, boat: 0, plane: 0 };
+const GRIP_HANDBRAKE = 8;
+/** How quickly the car takes up the turn the front wheels ask for (per second) */
+const TURN_IN = 16;
+const TURN_IN_HEAVY = 12;
 
 export function stepVehiclePhysics(
   v: VehicleState,
@@ -71,9 +74,6 @@ export function stepVehiclePhysics(
     return;
   }
   v.impactFlash = Math.max(0, v.impactFlash - dt * 3.5);
-  // Landing thump: the body sinks on its springs and bounces back once (visual only).
-  v.suspensionVel += (-SUSP_K * v.suspension - SUSP_D * v.suspensionVel) * dt;
-  v.suspension = clamp(v.suspension + v.suspensionVel * dt, -0.12, 0.3);
 
   if (input.recover && canFreeRecover && !v.disabled) {
     recoverVehicle(v);
@@ -115,6 +115,7 @@ export function stepVehiclePhysics(
 
   const targetSteer = clamp(input.steer, -1, 1);
   v.steerAngle = lerp(v.steerAngle, targetSteer, clamp(dt * 10, 0, 1));
+  const before = { x: v.vel.x, z: v.vel.z };
   v.drifting = v.grounded && effHandbrake && Math.abs(fwdSpeed) > 6.5;
 
   if (v.grounded) {
@@ -141,29 +142,40 @@ export function stepVehiclePhysics(
     const agility = v.archetype === 'coupe' ? 1.12 : v.archetype === 'van' || v.archetype === 'truck' ? 0.84 : 1.0;
     const driftTurnBoost = v.drifting ? 1.42 : 1.0;
     const turnDir = fwdSpeed >= -0.1 ? 1 : -1;
-    v.yaw += -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir * dt;
-
-    const lateralGrip = v.drifting ? 2.1 : v.archetype === 'coupe' ? 11.2 : 9.4;
-    latSpeed *= Math.exp(-lateralGrip * dt);
+    // The front wheels ask for a turn, the body takes it up with some inertia, and the tyres can only bend the
+    // car's path so hard: past that it runs wide and slides instead of pivoting (#515).
+    const heavy = v.archetype === 'van' || v.archetype === 'truck';
+    const grip = v.drifting ? GRIP_HANDBRAKE : GRIP[v.archetype];
+    const wanted = -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir;
+    const most = (GRIP[v.archetype] * (v.drifting ? 1.5 : 1.08)) / Math.max(1, Math.abs(fwdSpeed));
+    v.yawVel += (clamp(wanted, -most, most) - v.yawVel) * (1 - Math.exp(-(heavy ? TURN_IN_HEAVY : TURN_IN) * dt));
+    v.yaw += v.yawVel * dt;
 
     const nFwdX = Math.sin(v.yaw);
     const nFwdZ = Math.cos(v.yaw);
     const nRightX = Math.cos(v.yaw);
     const nRightZ = -Math.sin(v.yaw);
+    // turning the nose leaves the car moving partly sideways; the tyres pull that out as fast as they can grip
+    const turned = v.yawVel * dt;
+    latSpeed = latSpeed * Math.cos(turned) - fwdSpeed * Math.sin(turned);
+    latSpeed -= clamp(latSpeed * (1 - Math.exp(-14 * dt)), -grip * dt, grip * dt);
     v.vel.x = nFwdX * fwdSpeed + nRightX * latSpeed;
     v.vel.z = nFwdZ * fwdSpeed + nRightZ * latSpeed;
     v.airTilt = 0;
   } else {
     // Modest air control (#135): A/D turns a little, W/S tips the nose down/up. The car still lands on its wheels.
-    v.yaw -= v.steerAngle * 0.55 * dt;
+    v.yawVel += (-v.steerAngle * 0.55 - v.yawVel) * (1 - Math.exp(-2.5 * dt));
+    v.yaw += v.yawVel * dt;
     // gentle and capped, so simply holding W through a jump only dips the nose a little
-    v.airTilt = clamp(v.airTilt + effThrottle * 0.7 * dt, -0.35, 0.4);
+    v.airTilt = clamp(v.airTilt + effThrottle * 0.5 * dt, -0.35, 0.35);
     v.vel.x *= Math.max(0, 1 - dt * 0.06);
     v.vel.z *= Math.max(0, 1 - dt * 0.06);
   }
 
-  const prevY = v.pos.y;
-  const prevZ = v.pos.z;
+  const pushX = (v.vel.x - before.x) / dt;
+  const pushZ = (v.vel.z - before.z) / dt;
+
+  const prev = { ...v.pos };
   v.pos.x += v.vel.x * dt;
   v.pos.z += v.vel.z * dt;
 
@@ -180,12 +192,6 @@ export function stepVehiclePhysics(
   }
 
   const surf = querySupportSurface(city, v.pos.x, v.pos.z, v.pos.y);
-
-  // Real gravity (#135). A grounded car rides its surface at the surface's own climb rate, so where the surface
-  // falls away faster than gravity can pull the car down (a ramp's lip, a crest, a downhill break-over) it
-  // keeps its momentum and leaves the ground. Slow cars barely hop; fast ones fly.
-  v.vel.y -= GRAVITY * dt;
-  v.pos.y += v.vel.y * dt;
 
   const wasGrounded = v.grounded;
 
@@ -208,24 +214,25 @@ export function stepVehiclePhysics(
     return;
   }
 
-  // The surface's climb rate under the car: velocity along the surface. A stunt ramp adds its kicker.
-  const n = surf.normal;
-  let groundVy = n.y > 0.2 ? -(n.x * v.vel.x + n.z * v.vel.z) / n.y : 0;
-  if (surf.isRamp && surf.ramp && (surf.ramp.category === 'stunt' || surf.ramp.category === 'canal_stunt')) groundVy *= surf.ramp.launchImpulse;
-  const above = v.pos.y - surf.y;
-  // how much faster the car is rising than the surface under it (positive at a lip or crest)
-  const excess = v.vel.y - groundVy;
-  const contact = wasGrounded
-    ? above <= 0 || (above < STEP_DOWN && excess <= CREST_ABSORB)
-    : above <= 0 && v.vel.y <= groundVy + 3.0;
-  // leaving a lip or crest (or a ramp's end over a drop): the suspension has soaked up the first CREST_ABSORB of it
-  if (wasGrounded && !contact && excess > 0) {
-    v.vel.y = groundVy + Math.max(0, excess - CREST_ABSORB) * CREST_RETAIN;
-    // take off from the top of the lip (a deck edge can sit a few cm above a ramp's last step)
-    v.pos.y = Math.max(prevY, surf.y) + v.vel.y * dt;
+  // Where the road turns away under the car (the top of a drive-up ramp, a crest) the springs follow it down instead
+  // of throwing the car. A stunt ramp's lip is the exception: there the car keeps everything it has.
+  const climb = surf.normal.y > 0.2 && !surf.isWater ? -(surf.normal.x * v.vel.x + surf.normal.z * v.vel.z) / surf.normal.y : 0;
+  const was = wasGrounded ? querySupportSurface(city, prev.x, prev.z, prev.y) : surf;
+  const onKicker = isKicker(surf.ramp) || isKicker(was.ramp);
+  if (wasGrounded && !onKicker && !surf.isWater && v.pos.y - surf.y < STEP_DOWN) {
+    const wasClimb = was.normal.y > 0.2 && !was.isWater ? -(was.normal.x * v.vel.x + was.normal.z * v.vel.z) / was.normal.y : 0;
+    const thrown = Math.min(wasClimb - climb, v.vel.y - climb);
+    if (thrown > 0) v.vel.y -= Math.min(thrown, CREST_ABSORB) + Math.max(0, thrown - CREST_ABSORB) * (1 - CREST_RETAIN);
   }
 
-  if (contact) {
+  const { touching, hit } = stepSprungBody(v, spec, city, pushX * fwdX + pushZ * fwdZ, pushX * rightX + pushZ * rightZ, dt);
+  // a belly never sinks into a roof edge or a ramp's lip
+  if (!surf.isWater && v.pos.y < surf.y - 0.3) {
+    v.pos.y = surf.y - 0.3;
+    v.vel.y = Math.max(v.vel.y, climb);
+  }
+
+  if (touching) {
     if (!wasGrounded) {
       if (v.airTime > 0.35 && v.lastLaunchPos && callbacks?.onStuntLanding) {
         const jumpDist = Math.hypot(v.pos.x - v.lastLaunchPos.x, v.pos.z - v.lastLaunchPos.z);
@@ -234,10 +241,8 @@ export function stepVehiclePhysics(
           callbacks.onStuntLanding({ vehicleId: v.id, distanceMeters: jumpDist, airTime: v.airTime, surfaceId: surf.surfaceId, clearedCanal });
         }
       }
-      landVehicle(v, v.vel.y - groundVy);
+      landVehicle(v, hit);
     }
-    v.pos.y = surf.y;
-    v.vel.y = groundVy;
     v.grounded = true;
     v.airTime = 0;
     v.lastLaunchPos = null;
@@ -247,13 +252,18 @@ export function stepVehiclePhysics(
       v.lastSafeYaw = v.yaw;
     }
   } else {
-    if (wasGrounded) v.lastLaunchPos = { x: v.pos.x, y: prevY, z: prevZ };
+    if (wasGrounded) {
+      v.lastLaunchPos = prev;
+      v.pitchVel *= 0.35; // the back wheels' last kick would tip the nose down at once; a long jump holds its angle first
+    }
     v.grounded = false;
     v.airTime += dt;
   }
 
   // Horizontal solid wall/building/pillar/barricade collisions
-  const col = resolveHorizontalCollisions(v.pos, spec.radius, spec.height, colliders);
+  const wall = resolveHorizontalCollisions(v.pos, spec.radius, spec.height, colliders);
+  const side = resolveRampSides(v.pos, spec.radius, spec.height, city.ramps);
+  const col = side.hit && !wall.hit ? { ...wall, ...side } : wall;
   if (col.hit) {
     const vn = v.vel.x * col.normalX + v.vel.z * col.normalZ;
     // Armored Ram Bumper on Van/Truck can punch straight through a Bridge Roadblock Barricade at speed!
@@ -285,28 +295,6 @@ export function stepVehiclePhysics(
   const gearCap = v.gear === -1 ? reverseMax : gearCaps[clamp(v.gear, 1, 5)];
   const prevGearCap = v.gear <= 1 ? 0 : gearCaps[v.gear - 1] * 0.6;
   v.rpm = clamp((horizSpeed - prevGearCap) / Math.max(3, gearCap - prevGearCap), 0.15, 1.0);
-
-  let targetPitch = 0;
-  if (v.grounded && surf.isRamp && surf.ramp) {
-    const facingDot = Math.sin(v.yaw) * surf.ramp.dirX + Math.cos(v.yaw) * surf.ramp.dirZ;
-    const slopeAngle = Math.atan2(surf.ramp.topY - surf.ramp.baseY, surf.ramp.length);
-    targetPitch = -slopeAngle * facingDot;
-  } else if (!v.grounded) {
-    // nose follows the flight path, plus the player's W/S tilt
-    targetPitch = clamp(Math.atan2(-v.vel.y, Math.max(6, horizSpeed)) * 0.85 + v.airTilt, -0.6, 0.8);
-  } else {
-    targetPitch = -effThrottle * 0.038;
-  }
-  // In the air the body has rotational inertia: it leaves a ramp still nose-up at the ramp's angle and only slowly
-  // rotates through the arc to nose-down for the landing, rather than snapping level at take-off (#135).
-  v.pitch = lerp(v.pitch, targetPitch, clamp(dt * (v.grounded ? 9 : 1.7), 0, 1));
-
-  // Heavier 1980s suspension roll on sedans/vans/trucks
-  const rollWeight = v.archetype === 'van' || v.archetype === 'truck' ? 0.14 : 0.1;
-  const targetRoll = v.grounded
-    ? clamp(v.steerAngle * (signedFwd / 22) * (v.drifting ? rollWeight * 1.6 : rollWeight), -0.2, 0.2)
-    : 0;
-  v.roll = lerp(v.roll, targetRoll, clamp(dt * 10, 0, 1));
 
   if (v.pos.y < -6) recoverVehicle(v);
 }
@@ -433,35 +421,29 @@ export function recoverVehicle(v: VehicleState): void {
   v.pos = { x: v.lastSafePos.x, y: v.lastSafePos.y + 0.05, z: v.lastSafePos.z };
   v.yaw = v.lastSafeYaw;
   v.vel = { x: 0, y: 0, z: 0 };
-  v.pitch = 0;
-  v.roll = 0;
   v.speed = 0;
   v.grounded = true;
   v.airTime = 0;
-  v.airTilt = 0;
-  v.suspension = 0;
-  v.suspensionVel = 0;
+  settleBody(v);
 }
 
+const isKicker = (ramp?: RampDef) => ramp?.category === 'stunt' || ramp?.category === 'canal_stunt';
+
 /**
- * Touchdown (#135): the suspension takes the hit and bounces once, the car keeps most of its speed, and only a
- * very hard nose-down landing costs health. `relVy` is the car's vertical speed into the surface (negative).
+ * Touchdown (#135): the springs take the hit, the car keeps most of its speed, and only a very hard nose-down landing
+ * costs health. `hit` is how fast the first wheel met the ground (m/s).
  */
-function landVehicle(v: VehicleState, relVy: number): void {
-  const hit = Math.max(0, -relVy);
-  if (hit < 1.2) {
-    v.airTilt = 0;
-    return;
-  }
-  v.suspensionVel = Math.max(v.suspensionVel, Math.min(4.2, hit * 0.38));
-  const scrub = 1 - Math.min(0.12, hit * 0.008);
-  v.vel.x *= scrub;
-  v.vel.z *= scrub;
-  // only a very hard landing with the nose deliberately tipped down hurts
-  if (hit > 13 && v.airTilt > 0.3) {
-    v.health = Math.max(0, v.health - (hit - 11) * 4);
-    v.impactFlash = 1.0;
-    if (v.health <= 0) v.disabled = true;
+function landVehicle(v: VehicleState, hit: number): void {
+  if (hit > 1.2) {
+    const scrub = 1 - Math.min(0.12, hit * 0.008);
+    v.vel.x *= scrub;
+    v.vel.z *= scrub;
+    // only a very hard landing with the nose deliberately tipped down hurts
+    if (hit > 13 && v.airTilt > 0.3) {
+      v.health = Math.max(0, v.health - (hit - 11) * 4);
+      v.impactFlash = 1.0;
+      if (v.health <= 0) v.disabled = true;
+    }
   }
   v.airTilt = 0;
 }

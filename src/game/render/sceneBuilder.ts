@@ -1,3 +1,4 @@
+import { rampProfile } from '../sim/math';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
 import { dressArtGallery } from './galleryInterior';
@@ -144,23 +145,20 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
   const hw = ramp.width * 0.5;
   const hl = ramp.length * 0.5;
 
-  const L0 = [-hw, 0, -hl];
-  const R0 = [hw, 0, -hl];
-  const L1b = [-hw, 0, hl];
-  const R1b = [hw, 0, hl];
-  const L1t = [-hw, h, hl];
-  const R1t = [hw, h, hl];
+  const kicker = ramp.category === 'stunt' || ramp.category === 'canal_stunt';
+  const steps = kicker ? 16 : 1;
+  const at = (i: number) => ({ z: -hl + ramp.length * i / steps, y: rampProfile(ramp, i / steps).rise });
 
   const positions: number[] = [];
-  const pushTri = (a: number[], b: number[], c: number[]) => positions.push(...a, ...b, ...c);
-  pushTri(L0, L1t, R1t);
-  pushTri(L0, R1t, R0);
-  pushTri(L1b, R1b, R1t);
-  pushTri(L1b, R1t, L1t);
-  pushTri(L0, L1b, L1t);
-  pushTri(R0, R1t, R1b);
-  pushTri(L0, R0, R1b);
-  pushTri(L0, R1b, L1b);
+  const pushQuad = (a: number[], b: number[], c: number[], d: number[]) => positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (let i = 0; i < steps; i++) {
+    const p = at(i), q = at(i + 1);
+    pushQuad([-hw, p.y, p.z], [-hw, q.y, q.z], [hw, q.y, q.z], [hw, p.y, p.z]); // the slope
+    pushQuad([-hw, 0, p.z], [-hw, 0, q.z], [-hw, q.y, q.z], [-hw, p.y, p.z]); // both sides
+    pushQuad([hw, 0, p.z], [hw, p.y, p.z], [hw, q.y, q.z], [hw, 0, q.z]);
+  }
+  pushQuad([-hw, 0, hl], [hw, 0, hl], [hw, h, hl], [-hw, h, hl]); // the tall end
+  pushQuad([-hw, 0, -hl], [hw, 0, -hl], [hw, 0, hl], [-hw, 0, hl]); // underneath
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -171,29 +169,23 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
   wedge.receiveShadow = true;
   group.add(wedge);
 
-  const slopeLen = Math.hypot(ramp.length, h);
-  const slopeAngle = Math.atan2(h, ramp.length);
-  const stripeGroup = new THREE.Group();
-  stripeGroup.position.set(0, h * 0.5 + 0.02, 0);
-  stripeGroup.rotation.x = -slopeAngle;
-
-  const curbGeo = new THREE.BoxGeometry(0.28, 0.08, slopeLen);
   const curbMat = flatMat(ramp.stripeColor, 0.55, 0.15);
-  const leftCurb = new THREE.Mesh(curbGeo, curbMat);
-  leftCurb.position.set(-hw + 0.16, 0.03, 0);
-  const rightCurb = new THREE.Mesh(curbGeo, curbMat);
-  rightCurb.position.set(hw - 0.16, 0.03, 0);
-  stripeGroup.add(leftCurb, rightCurb);
-
-  const barCount = ramp.category === 'stunt' || ramp.category === 'canal_stunt' ? 4 : 3;
-  for (let i = 0; i < barCount; i++) {
-    const frac = -0.32 + (i / Math.max(1, barCount - 1)) * 0.72;
-    const barW = ramp.category === 'garage' || ramp.category === 'return' ? ramp.width * 0.38 : ramp.width * 0.62;
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(barW, 0.025, 0.55), curbMat);
-    bar.position.set(0, 0.015, frac * slopeLen);
-    stripeGroup.add(bar);
+  /** Lays a strip along the slope around `t`, lifted a little off it */
+  const lay = (width: number, thick: number, length: number, x: number, t: number, lift: number) => {
+    const { rise, slope } = rampProfile(ramp, t);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(width, thick, length), curbMat);
+    strip.position.set(x, rise + lift, -hl + ramp.length * t);
+    strip.rotation.x = -Math.atan(slope);
+    group.add(strip);
+  };
+  for (let i = 0; i < steps; i++) {
+    const p = at(i), q = at(i + 1);
+    const length = Math.hypot(q.z - p.z, q.y - p.y) + (kicker ? 0.02 : 0);
+    for (const x of [-hw + 0.16, hw - 0.16]) lay(0.28, 0.08, length, x, (i + 0.5) / steps, 0.05);
   }
-  group.add(stripeGroup);
+  const barCount = kicker ? 4 : 3;
+  const barW = ramp.width * (kicker ? 0.62 : 0.38);
+  for (let i = 0; i < barCount; i++) lay(barW, 0.025, 0.55, 0, 0.18 + (i / (barCount - 1)) * 0.72, 0.035);
 
   group.position.set(ramp.x, ramp.baseY, ramp.z);
   group.rotation.y = Math.atan2(ramp.dirX, ramp.dirZ);

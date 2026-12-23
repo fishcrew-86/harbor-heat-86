@@ -420,18 +420,24 @@ async function props(d: Driver): Promise<string[]> {
  */
 async function jumps(d: Driver): Promise<string[]> {
   const log: string[] = [];
-  // run-up (m) and when the sedan leaves the lip (s), measured in the sim
-  const runs: [string, string, number, number][] = [
-    ['ramp_rooftop_sky', 'Rooftop sky ramp', 30, 2.1],
-    ['ramp_canal_stunt', 'Canal crossing', 48, 2.8],
-    ['ramp_plaza', 'Plaza ramp', 60, 3.2],
-    ['ramp_alley', 'Alley ramp', 60, 3.1],
+  // run-up (m)
+  const runs: [string, string, number][] = [
+    ['ramp_rooftop_sky', 'Rooftop sky ramp', 15],
+    ['ramp_canal_stunt', 'Canal crossing', 48],
+    ['ramp_plaza', 'Plaza ramp', 44],
+    ['ramp_alley', 'Alley ramp', 42],
   ];
   await d.hud(false); // judge the car, not the HUD
-  for (const [id, label, runUp, takeOff] of runs) {
+  // the player starts on foot in the hideout: put the sedan on the first run-up, stand beside it and get in
+  const first = HARBOR_CITY.ramps.find((ramp) => ramp.id === 'ramp_plaza')!;
+  const from = { x: first.x - first.dirX * 40, z: first.z - first.dirZ * 40 };
+  await d.placeCar(from.x, first.baseY, from.z, Math.atan2(first.dirX, first.dirZ));
+  await d.run({ cmd: 'cheat', teleport: { x: from.x + first.dirZ * 2.2, z: from.z - first.dirX * 2.2, y: first.baseY } });
+  if (!(await d.run({ cmd: 'press', button: 'enter_exit' })).obs?.vehicle) throw new Error('could not get into the sedan');
+  for (const [id, label, runUp] of runs) {
     const r = HARBOR_CITY.ramps.find((ramp) => ramp.id === id)!;
     const back = r.length / 2 + runUp;
-    // each jump twice: from the chase camera, then from the side. The side camera runs alongside the car at a
+    // each jump twice: as the player sees it (chase, then the stunt camera), then from the side. The side camera runs alongside the car at a
     // fixed height (it follows along the run, not up and down), so the rise, hang and drop read against the skyline.
     const sideCam = (p: { x: number; z: number }, y: number) => [p.x + r.dirZ * 16, r.topY + 1.5, p.z - r.dirX * 16, p.x + r.dirX * 2, y, p.z + r.dirZ * 2];
     for (const view of ['chase', 'side'] as const) {
@@ -443,9 +449,11 @@ async function jumps(d: Driver): Promise<string[]> {
       await d.wait(0.4);
       await d.caption(`${label} (${view})`);
       d.rec(true);
-      for (let t = 0; t < takeOff + 3.6; t += d.slice) {
-        const res = await d.run({ cmd: 'hold', input: { throttle: t < takeOff ? 1 : 0 }, seconds: d.slice });
+      let past = 0; // seconds since the car went over the lip
+      for (let t = 0; t < 9 && past < 4; t += d.slice) {
+        const res = await d.run({ cmd: 'hold', input: { throttle: past ? 0 : 1 }, seconds: d.slice });
         const p = res.obs?.player.pos;
+        if (past || (p && (p.x - r.x) * r.dirX + (p.z - r.z) * r.dirZ > r.length / 2)) past += d.slice;
         if (view === 'side' && p) await d.freeCam(sideCam(p, p.y + 0.6));
         await d.frame();
       }

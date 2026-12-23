@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AgentState, DebugAngleId, DebugTargetId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { StuntCamera } from './stuntCamera';
 import {
   castCameraBoom,
   ceilingAbove,
@@ -103,7 +104,8 @@ export class CameraRig {
   public readonly occludingVehicleIds = new Set<string>();
 
   private collisionWorld: CameraCollisionWorld | null = null;
-  private frameKind: 'none' | 'chase' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
+  private readonly stuntCamera = new StuntCamera();
+  private frameKind: 'none' | 'chase' | 'stunt' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
   /** True while the trunk-loading shot is framed (the renderer thins the player so the hold reads). */
   public get isTrunkShot(): boolean {
     return this.frameKind === 'trunk';
@@ -816,6 +818,23 @@ export class CameraRig {
     const targetLook = new THREE.Vector3();
     const prevFrame = this.frameKind;
 
+    if (localVehicle && this.playMode === 'chase' && !VEHICLE_ARCHETYPES[localVehicle.archetype].air && this.stuntCamera.update(localVehicle, this.collisionWorld, dt)) {
+      // a hard cut to the roadside, and another back to the chase camera once the car is down
+      const shot = this.stuntCamera;
+      this.frameKind = 'stunt';
+      this.hidesLocalBody = false;
+      this.isFirstPersonInterior = false;
+      this.hasShown = false;
+      this.camera.fov = shot.fov;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.copy(shot.pos);
+      this.camera.lookAt(shot.look);
+      return;
+    }
+    if (prevFrame === 'stunt') {
+      this.camera.fov = this.fovTarget;
+      this.camera.updateProjectionMatrix();
+    }
     if (localVehicle) {
       this.isFirstPersonInterior = false;
       const vFwdX = Math.sin(localVehicle.yaw);

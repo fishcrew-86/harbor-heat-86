@@ -331,7 +331,7 @@ function build(area: HideoutArea, firstBay: number) {
   ];
   const ramps: RampDef[] = [{
     id: `${area.id}_roof_stair`, name: `${area.name} roof stair`, category: 'return', ...at(stairU, Y - 2.5), baseY: G, topY: H,
-    length: 14.2, width: 3, dirX: -nx, dirZ: -nz, launchImpulse: 1, solidBase: false, stairs: true,
+    length: 14.2, width: 3, dirX: -nx, dirZ: -nz, solidBase: false, stairs: true,
     color: 0x6c7173, stripeColor: area.accents[0], approachClearance: 3.2, landingTargetId: `${area.id}_stair_head`,
   }];
   const pillars: PillarDef[] = [
@@ -347,11 +347,11 @@ function build(area: HideoutArea, firstBay: number) {
       deck('side_landing', `${area.name} side stair`, -hw - 3.2, -hw, landing.v0, landing.v1, G, 0.25, 0x5f6466));
     ramps.push({
       id: `${area.id}_ramp`, name: `${area.name} ramp`, category: 'garage', ...at(gateU, -RAMP / 2), baseY: 0, topY: G, length: RAMP,
-      width: 6.4, dirX: -nx, dirZ: -nz, launchImpulse: 1, solidBase: true, color: 0x7c7a75, stripeColor: 0xe6b43c, approachClearance: 10,
+      width: 6.4, dirX: -nx, dirZ: -nz, solidBase: true, color: 0x7c7a75, stripeColor: 0xe6b43c, approachClearance: 10,
       landingTargetId: `${area.id}_podium`,
     }, {
       id: `${area.id}_side_stair`, name: `${area.name} side stair`, category: 'return', ...at(-hw - 1.6, landing.v0 - 6), baseY: 0, topY: G,
-      length: 12, width: 2.4, dirX: -nx, dirZ: -nz, launchImpulse: 1, solidBase: false, stairs: true, color: 0x6c7173,
+      length: 12, width: 2.4, dirX: -nx, dirZ: -nz, solidBase: false, stairs: true, color: 0x6c7173,
       stripeColor: area.accents[0], approachClearance: 3.2, landingTargetId: `${area.id}_side_landing`,
     });
     const cols = 6;

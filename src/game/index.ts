@@ -46,6 +46,7 @@ import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { settleBody } from './sim/sprungBody';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -760,8 +761,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         v.pos = { x, y, z };
         v.vel = { x: 0, y: 0, z: 0 };
         v.yaw = yaw;
-        v.pitch = 0;
-        v.roll = 0;
+        settleBody(v);
         renderOnce();
       }
     },

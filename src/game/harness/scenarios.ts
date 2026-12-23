@@ -945,7 +945,7 @@ const scenarios: Scenario[] = [
       let airborne = false;
       drive(Math.PI, () => {
         airborne ||= !car.grounded;
-        return airborne && car.grounded;
+        return airborne && car.grounded && Math.abs(car.vel.y) < 0.3 && Math.abs(car.pitch) < 0.06;
       });
       expect(car.pos.z < jump.z - jump.length / 2 && car.pos.y < 0.1, 'short jump should land in the lower yard');
       drive(Math.PI, () => car.pos.z <= serviceRoad.z + 1);
@@ -1135,7 +1135,7 @@ const scenarios: Scenario[] = [
       let launched = false;
       drive(Math.PI, () => {
         launched ||= !car.grounded;
-        return launched && car.grounded;
+        return launched && car.grounded && Math.abs(car.vel.y) < 0.3 && Math.abs(car.pitch) < 0.06;
       });
       expect(car.pos.z < jump.z - jump.length / 2 && car.pos.y < 0.15, 'short jump should land on the lower recovery lane');
       const northStreet = city.roads.find(({ id }) => id === 'exchange_cross_2')!;
@@ -1800,7 +1800,7 @@ const scenarios: Scenario[] = [
       let airborne = false;
       drive(Math.PI, () => {
         airborne ||= !car.grounded;
-        return airborne && car.grounded;
+        return airborne && car.grounded && Math.abs(car.vel.y) < 0.3 && Math.abs(car.pitch) < 0.06;
       });
       expect(car.pos.y < 0.15 && car.pos.z < jump.z - jump.length / 2, 'short jump should land in the lower yard');
       const recoveryRoad = city.roadGraph.find(({ id }) => id === 'old_town_recovery')!;
@@ -2862,7 +2862,7 @@ const scenarios: Scenario[] = [
         ...base,
         ramps: [
           ...base.ramps,
-          { id: 'bad_water_ramp', name: 'Bad Water Ramp', category: 'stunt' as const, x: offshoreX - 20, z: offshoreZ, baseY: 0, topY: 3, width: 5, length: 8, dirX: 1, dirZ: 0, approachClearance: 4, launchImpulse: 1, color: 0x888888, stripeColor: 0xff0000, solidBase: true },
+          { id: 'bad_water_ramp', name: 'Bad Water Ramp', category: 'stunt' as const, x: offshoreX - 20, z: offshoreZ, baseY: 0, topY: 3, width: 5, length: 8, dirX: 1, dirZ: 0, approachClearance: 4, color: 0x888888, stripeColor: 0xff0000, solidBase: true },
         ],
       };
       expect(validateCitySpatialInvariants(badRamp).issues.some((i) => i.code === 'RAMP_NO_SAFE_LANDING'), 'expected RAMP_NO_SAFE_LANDING for ramp into open water');
