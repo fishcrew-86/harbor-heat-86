@@ -47,7 +47,7 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   'pedestrian:heldUp': () => person({ state: 'heldUp' }),
 };
 
-const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'vault_duffel', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge'];
+const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'vault_duffel', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
 /** `crew:<bay>+<pose>` */
