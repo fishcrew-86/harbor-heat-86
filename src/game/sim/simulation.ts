@@ -2539,6 +2539,8 @@ export class GameSimulation {
       order.carrier = null;
       this.routeOrder();
     }
+    // Moving cargo comes back from career.moving. Older saves also listed it here, which left empty boxes (#477).
+    this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.kind !== 'moving_box' && p.kind !== 'moving_crate');
     for (const placed of this.career.placedHideoutItems) {
       if (home && placed.hideoutId !== home.id && isEssential(placed.kind)) this.relocateEssential(placed, home);
       if (isGun(placed.kind)) continue;
@@ -2675,7 +2677,7 @@ export class GameSimulation {
         const dropped = dropActiveItem(local, this.items);
         if (dropped) {
           const hideout = this.currentHideoutBuilding(local);
-          if (hideout && this.isOwnedHideout(hideout.id) && !isGun(dropped.kind)) {
+          if (hideout && this.isOwnedHideout(hideout.id) && !isGun(dropped.kind) && !dropped.movingOwner) {
             const listing = getHideoutListing(hideout);
             const pid = this.nextId('placed');
             dropped.placedHideoutItemId = pid;
@@ -3311,6 +3313,14 @@ export class GameSimulation {
     for (const { byPlayer } of pop.takeDeaths()) if (byPlayer) this.addCrimeHeat(1, 'Civilian killed!');
   }
 
+  /** An item picked up in the Hideout is no longer saved as lying there, or a reload would bring back a copy (#477) */
+  private forgetPlacement(item: ItemEntity): void {
+    if (!item.placedHideoutItemId) return;
+    this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== item.placedHideoutItemId);
+    item.placedHideoutItemId = undefined;
+    saveCareerToStorage(this.career);
+  }
+
   /** Dirty cash you pick up goes onto the bundle already in your hands, so a few wallets don't fill every slot */
   private mergeHeldCash(local: AgentState, picked: ItemEntity): boolean {
     const bundle = local.slots
@@ -3323,6 +3333,7 @@ export class GameSimulation {
     if (slot >= 0) local.slots[slot] = null;
     picked.holderId = null;
     picked.consumed = true;
+    this.forgetPlacement(picked);
     local.activeSlot = local.slots.indexOf(bundle.id);
     this.sandbox.pushEvent(`Picked up $${picked.value.toLocaleString()} · holding ${bundle.label}`, 'gold');
     return true;
@@ -3695,11 +3706,7 @@ export class GameSimulation {
     if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
     const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
-      if (picked.placedHideoutItemId) {
-        this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== picked.placedHideoutItemId);
-        picked.placedHideoutItemId = undefined;
-        saveCareerToStorage(this.career);
-      }
+      this.forgetPlacement(picked);
       this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
       return;
     }
