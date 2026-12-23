@@ -1,4 +1,4 @@
-import { SHOP_INTERIORS } from './exchangeShopInteriors';
+import { frontWindowHoles, SHOP_INTERIORS, wallAround } from './exchangeShopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
@@ -235,7 +235,16 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
     group.add(band);
   }
 
+  const dressShop = SHOP_INTERIORS[b.id];
   const addWall = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number) => {
+    // a hand-dressed shop shows itself through its front windows: leave the openings out of the wall
+    if (dressShop && cz > 0 && sz === t) {
+      const pieces = wallAround([cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2], frontWindowHoles(b));
+      if (pieces.length > 1) {
+        for (const [x0, x1, y0, y1] of pieces) addWall((x0 + x1) / 2, (y0 + y1) / 2, cz, x1 - x0, y1 - y0, sz);
+        return;
+      }
+    }
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), wallMat);
     m.position.set(cx, cy, cz);
     m.castShadow = true;
@@ -304,12 +313,11 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
   // the laundromat and the fence light themselves, under ceilings that hang near this height
-  const dressShop = SHOP_INTERIORS[b.id];
   if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && !dressShop) group.add(interiorLight);
 
   // Role-specific interior landmarks
   if (intr.role === 'quick_stop') {
-    dressShop?.(group);
+    dressShop?.(group, b);
     // The storefront (canopy, fascia sign, projecting blade sign, framed glass windows) faces local +z.
     const storefront = new THREE.Group();
     storefront.rotation.y = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[intr.doorSide];
@@ -339,17 +347,36 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
       0.02,
       0.72
     );
+    const clearGlass = new THREE.MeshStandardMaterial({ color: 0x9cc4d6, roughness: 0.4, transparent: true, opacity: 0.14, depthWrite: false });
+    // Lit from within at night: seen from the street only, so the view out stays clear
+    const nightGlow = glowsAtNight(new THREE.MeshBasicMaterial({ color: 0xffd9a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), 'opacity', 0, 0.08);
+    const casingMat = flatMat(0xe9e0cc, 0.7);
     const frameMat = flatMat(0x28303a, 0.45, 0.55);
     const sillMat = flatMat(0xd6d2c8, 0.7, 0.1);
-    const sheenMat = new THREE.MeshBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: 0.24, depthWrite: false });
+    const sheenMat = new THREE.MeshBasicMaterial({ color: 0xe6f4ff, transparent: true, opacity: dressShop ? 0.08 : 0.24, depthWrite: false });
     for (const { id, width: w, height: h, x: cx, y: cy, z: cz, yaw: rotY } of shopWindows(b)) {
       const wg = new THREE.Group();
       wg.position.set(cx, cy, cz);
       wg.rotation.y = rotY;
       // Glass pane
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), glass);
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), dressShop && rotY === 0 ? clearGlass : glass);
       wg.add(pane);
       pane.userData.shopGlass = id;
+      if (dressShop && rotY === 0) {
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(w, h), nightGlow);
+        glow.position.z = 0.05;
+        glow.userData.shopGlass = id;
+        wg.add(glow);
+        // A pale casing round the opening indoors, so it reads as a window even when it looks onto a dark wall.
+        // Set back 2 cm from the edge: flush with it, slivers would show through the glass and shimmer
+        for (const s of [-1, 1]) {
+          const side = new THREE.Mesh(new THREE.BoxGeometry(0.1, h + 0.24, 0.13), casingMat);
+          side.position.set(s * (w / 2 + 0.07), 0, -0.47);
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.1, s < 0 ? 0.24 : 0.13), casingMat);
+          rail.position.set(0, s * (h / 2 + 0.07), s < 0 ? -0.525 : -0.47);
+          wg.add(side, rail);
+        }
+      }
       // Outer metallic frame (top, bottom, left, right) + transom bar + vertical mullion(s)
       const ft = 0.09;
       const fd = 0.16;

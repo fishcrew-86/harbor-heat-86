@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { DINER_BOOTH_Z, DINER_STOOL_Z, DINER_TABLES, EXCHANGE_SHOP_FIXTURES } from '../data/exchangeShops';
+import { shopWindows } from '../sim/shopGlass';
+import type { BuildingDef } from '../data/types';
 import { createInteriorKit, type Draw } from './interiorKit';
 
 /**
@@ -26,7 +28,27 @@ const rand = (seed: number) => {
 };
 const pick = <T>(list: readonly T[], r: number): T => list[Math.floor(r * list.length) % list.length];
 
-function shopKit(group: THREE.Group, id: string) {
+type Rect = [x0: number, x1: number, y0: number, y1: number];
+
+/** The shop's front windows as openings in the front wall. The side windows stay as panels: shelves stand against them. */
+export const frontWindowHoles = (b: BuildingDef): Rect[] => shopWindows(b).filter((w) => w.yaw === 0)
+  .map((w) => [w.x - w.width / 2, w.x + w.width / 2, w.y - w.height / 2, w.y + w.height / 2]);
+
+/** A stretch of wall with the openings left out, as the rectangles that remain */
+export function wallAround(wall: Rect, holes: Rect[]): Rect[] {
+  let left = [wall];
+  for (const [a0, a1, b0, b1] of holes) left = left.flatMap(([x0, x1, y0, y1]): Rect[] => {
+    if (a1 <= x0 || a0 >= x1 || b1 <= y0 || b0 >= y1) return [[x0, x1, y0, y1]];
+    const m0 = Math.max(x0, a0);
+    const m1 = Math.min(x1, a1);
+    return ([[x0, m0, y0, y1], [m1, x1, y0, y1], [m0, m1, y0, b0], [m0, m1, b1, y1]] as Rect[]).filter(([p, q, r, s]) => q - p > 0.001 && s - r > 0.001);
+  });
+  return left;
+}
+
+function shopKit(group: THREE.Group, b: BuildingDef) {
+  const id = b.id;
+  const holes = frontWindowHoles(b);
   const kit = createInteriorKit(group);
   const { std, glow, box, cyl, light, paint } = kit;
   const fixture = (name: string) => EXCHANGE_SHOP_FIXTURES[id].find((p) => p.id === name)!;
@@ -80,7 +102,9 @@ function shopKit(group: THREE.Group, id: string) {
       for (const s of [-1, 1]) {
         box(mat, t, h, iz * 2, s * (ix - t / 2), y, 0);
         // the front and back walls stop either side of the doors
-        for (const e of [-1, 1]) box(mat, ix - 1.95, h, t, s * (1.95 + (ix - 1.95) / 2), y, e * (iz - t / 2));
+        box(mat, ix - 1.95, h, t, s * (1.95 + (ix - 1.95) / 2), y, -(iz - t / 2));
+        const run: Rect = s < 0 ? [-ix, -1.95, y0, y1] : [1.95, ix, y0, y1];
+        for (const [a, c, d, e] of wallAround(run, holes)) box(mat, c - a, e - d, t, (a + c) / 2, (d + e) / 2, iz - t / 2);
         box(mat, ix - 2, h, 0.29 + t, s * (2 + (ix - 2) / 2), y, STOCK_Z);
       }
     });
@@ -264,8 +288,8 @@ const poster = (bg: string, ink: string, title: string, sub: string, art: 'sun' 
   ctx.fillText(sub, w / 2, h * 0.91, w * 0.86);
 };
 
-function dressRecords(group: THREE.Group): void {
-  const k = shopKit(group, 'exchange_records');
+function dressRecords(group: THREE.Group, b: BuildingDef): void {
+  const k = shopKit(group, b);
   const { std, glow, box, cyl, light, mural, sign, fixture } = k;
   const wood = std(0x9a6a40, 0.75);
   const walnut = std(0x5e3d28, 0.7);
@@ -368,21 +392,29 @@ function dressRecords(group: THREE.Group): void {
   box(glow(0x60e0a0, 0x30d080, 0.8, 1), 0.02, 0.05, 0.4, 6.99, 1.38, hifi.z - 0.2);
   sign('BUY · SELL · TRADE', 'ASK ABOUT IMPORTS', 2.4, 0.6, 7.5, 2.75, hifi.z, -Math.PI / 2, { bg: '#d9742c', fg: '#fff4dc', trim: '#f2e3bd' }, walnut);
 
-  // listening bar by the front window: two decks, headphones on hooks, stools
+  // listening bar by the front window: two decks, headphones on stands, stools, a neon record in the glass
   const bar = fixture('listening_bar');
   box(wood, bar.w, 0.07, bar.d, bar.x, 0.93, bar.z);
   box(walnut, bar.w - 0.1, 0.86, 0.1, bar.x, 0.48, bar.z + 0.25);
   for (const s of [-1, 1]) {
     box(walnut, 0.08, 0.86, bar.d - 0.1, bar.x + s * 1.72, 0.48, bar.z);
     deck(bar.x + s * 0.9, 0.965, bar.z, s < 0 ? teal : mustard);
-    const cup = bar.x + s * 0.9;
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16, Math.PI), black);
-    arc.position.set(cup, 1.62, 7.02);
+    const cup = bar.x + s * 0.3; // headphones on a stand
+    cyl(steel, 0.012, 0.32, cup, 1.12, 6.95, 'y', 8);
+    cyl(steel, 0.07, 0.02, cup, 0.975, 6.95, 'y', 14);
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.022, 6, 16, Math.PI), std(0xf2e3bd, 0.7));
+    arc.position.set(cup, 1.17, 6.95);
     group.add(arc);
-    for (const e of [-1, 1]) cyl(orange, 0.055, 0.05, cup + e * 0.12, 1.6, 7.02, 'x', 14);
+    for (const e of [-1, 1]) cyl(orange, 0.055, 0.05, cup + e * 0.12, 1.15, 6.95, 'x', 14);
   }
-  sign('LISTEN BEFORE YOU BUY', 'TWO SONGS EACH, PLEASE', 2.6, 0.55, bar.x, 2.4, 7.05, Math.PI, { bg: '#2a8480', fg: '#fff4dc', trim: '#f0a32c' }, walnut);
-  // a corner to sit in, under a poster
+  for (const [r, m] of [[0.46, glow(0xff5aa0, 0xff3a88, 0.8, 1.1)], [0.3, glow(0x4ad8c8, 0x20c8b4, 0.8, 1.1)], [0.13, glow(0xffd75c, 0xffc030, 0.8, 1.1)]] as const) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.025, 8, 32), m);
+    ring.position.set(bar.x, 1.93, 6.98);
+    group.add(ring);
+  }
+  for (const s of [-1, 1]) cyl(steel, 0.008, 0.3, bar.x + s * 0.25, 2.45, 6.98, 'y', 6);
+  sign('LISTEN BEFORE YOU BUY', 'TWO SONGS EACH, PLEASE', 2.6, 0.55, bar.x, 3.15, 7.05, Math.PI, { bg: '#2a8480', fg: '#fff4dc', trim: '#f0a32c' }, walnut);
+  // a corner to sit in, by the window
   const sofa = fixture('sofa');
   const plush = std(0xb5562c, 0.95);
   box(plush, sofa.w, 0.34, sofa.d, sofa.x, 0.27, sofa.z);
@@ -391,16 +423,16 @@ function dressRecords(group: THREE.Group): void {
     box(plush, 0.24, 0.52, sofa.d, sofa.x + s * (sofa.w / 2 - 0.12), 0.38, sofa.z);
     box(orange, 0.9, 0.14, 0.62, sofa.x + s * 0.47, 0.5, sofa.z - 0.12);
   }
-  mural(poster('#2a8480', '#f2e3bd', 'VELVET TUGBOAT', 'NEW ALBUM · IN STORE NOW', 'city'), 384, 1.1, 1.5, -6.1, 2.4, 7.06, Math.PI);
-  mural(poster('#1f1d22', '#efc93f', 'SODIUM LIGHTS', 'ONE NIGHT AT THE MARQUEE', 'sun'), 384, 1.1, 1.5, -4.7, 2.4, 7.06, Math.PI);
+  mural(poster('#2a8480', '#f2e3bd', 'VELVET TUGBOAT', 'NEW ALBUM · IN STORE NOW', 'city'), 384, 1.1, 1.5, 7.52, 2.5, 4.2, -Math.PI / 2);
+  mural(poster('#1f1d22', '#efc93f', 'SODIUM LIGHTS', 'ONE NIGHT AT THE MARQUEE', 'sun'), 384, 1.1, 1.5, 7.52, 2.5, 5.7, -Math.PI / 2);
 
   for (const [x, z] of [[-4.6, 2.6], [-4.6, -0.6], [0.6, 2.6], [1.2, 0], [4.7, 2.4]] as const) k.panel(x, z, 0xffe2b4, 5);
   k.frontWall([-5.4, 3.4, 5.6], 0xffe2b4);
   k.stockroom(8);
 }
 
-function dressVideo(group: THREE.Group): void {
-  const k = shopKit(group, 'exchange_video');
+function dressVideo(group: THREE.Group, b: BuildingDef): void {
+  const k = shopKit(group, b);
   const { std, glow, box, cyl, light, mural, sign, fixture } = k;
   const navy = std(0x2c3f78, 0.85);
   const yellow = std(0xf0be2e, 0.75);
@@ -558,9 +590,9 @@ function dressVideo(group: THREE.Group): void {
     box(yellow, 1.1, 1.6, 0.06, 3.1 + i * 1.75, 1.75, STOCK_Z + 0.24);
     mural(p, 384, 1, 1.5, 3.1 + i * 1.75, 1.75, STOCK_Z + 0.275, 0);
   });
-  mural(poster('#c93a34', '#ffe9b0', 'PIER PRESSURE', 'THE FUNNIEST FILM AT SEA', 'sun'), 384, 1, 1.5, 4.7, 1.75, 7.04, Math.PI);
-  sign('LATE FEE $1 A DAY', 'NO, REALLY', 1.9, 0.5, 4.7, 3.15, 7.05, Math.PI, { bg: '#e8e6df', fg: '#23305c', trim: '#c93a34' }, black);
-  sign('SNACKS', '', 1.5, 0.36, -5.4, 2.2, 7.05, Math.PI, { bg: '#c93a34', fg: '#ffffff', trim: '#f0be2e' }, white);
+  mural(poster('#c93a34', '#ffe9b0', 'PIER PRESSURE', 'THE FUNNIEST FILM AT SEA', 'sun'), 384, 1, 1.5, 7.5, 1.75, 4, -Math.PI / 2);
+  sign('LATE FEE $1 A DAY', 'NO, REALLY', 1.9, 0.5, 4.9, 3.15, 7.05, Math.PI, { bg: '#e8e6df', fg: '#23305c', trim: '#c93a34' }, black);
+  sign('SNACKS', '', 1.5, 0.36, -3.1, 3.15, 7.05, Math.PI, { bg: '#c93a34', fg: '#ffffff', trim: '#f0be2e' }, white);
   rack(53, 14, 4, 4.9, 1.7, -4.85, 0.5, STOCK_Z + 0.25, 0);
   sign('STAFF PICKS', '', 1.8, 0.34, -4.85, 3.1, STOCK_Z + 0.24, 0, { bg: '#f0be2e', fg: '#23305c', trim: '#23305c' }, white);
   sign('STAFF ONLY', '', 1.5, 0.32, 0, 3.05, STOCK_Z + 0.2, 0, { bg: '#e8e6df', fg: '#c93a34', trim: '#c93a34' }, white);
@@ -571,8 +603,8 @@ function dressVideo(group: THREE.Group): void {
   k.stockroom(8);
 }
 
-function dressDiner(group: THREE.Group): void {
-  const k = shopKit(group, 'exchange_diner');
+function dressDiner(group: THREE.Group, b: BuildingDef): void {
+  const k = shopKit(group, b);
   const { std, glow, box, cyl, light, mural, sign, fixture } = k;
   const teal = std(0x3a9a94, 0.75);
   const cream = std(0xdccda8, 0.92);
@@ -789,7 +821,7 @@ function dressDiner(group: THREE.Group): void {
   box(cream, 0.5, 0.26, 0.05, juke.x, 1.2, jz + 0.03);
   for (let i = 0; i < 6; i++) box(i % 2 ? red : black, 0.2, 0.025, 0.02, juke.x + (i < 3 ? -0.11 : 0.11), 1.13 + (i % 3) * 0.065, jz);
   for (let i = 0; i < 5; i++) box(chrome, 0.5, 0.025, 0.03, juke.x, 0.35 + i * 0.12, jz + 0.03);
-  light(0xffa860, 1.6, 2.6, juke.x - 0.8, 1.4, 5.3);
+  light(0xffa860, 0.5, 2.6, juke.x - 0.8, 1.4, 5.3);
 
   // walls: neon, a clock, framed specials
   box(black, 3.7, 1.1, 0.08, -6.4, 2.35, STOCK_Z + 0.24);
@@ -800,8 +832,8 @@ function dressDiner(group: THREE.Group): void {
   box(black, 0.03, 0.2, 0.02, -3.3, 2.49, STOCK_Z + 0.28);
   box(black, 0.14, 0.03, 0.02, -3.23, 2.4, STOCK_Z + 0.28);
   sign('PIE OF THE DAY', 'CHERRY, AGAIN', 1.8, 0.6, 3.6, 2.3, STOCK_Z + 0.24, 0, { bg: '#3a9a94', fg: '#fff4dc', trim: '#f5d27a' }, chrome);
-  sign('PLEASE SEAT YOURSELF', '', 2.4, 0.42, 5.4, 2.4, 7.05, Math.PI, { bg: '#c2362e', fg: '#fff4dc', trim: '#fff4dc' }, chrome);
-  mural(poster('#24507e', '#f5b04c', 'HARBOR CITY', 'WISH YOU WERE HERE', 'sun'), 384, 1.1, 1.5, -4.4, 2.3, 7.06, Math.PI);
+  sign('PLEASE SEAT YOURSELF', '', 2.2, 0.36, 5.4, 2.8, 7.05, Math.PI, { bg: '#c2362e', fg: '#fff4dc', trim: '#fff4dc' }, chrome);
+  mural(poster('#24507e', '#f5b04c', 'HARBOR CITY', 'WISH YOU WERE HERE', 'sun'), 384, 0.95, 1.3, -9.5, 2.35, STOCK_Z + 0.21, 0);
   k.curtain([red, white], 16);
 
   for (const [x, z] of [[-5.4, 2.6], [-5.4, -0.4], [0.4, 2.6], [0.4, 0], [5.6, 2.6], [5.6, -0.6]] as const) k.panel(x, z, 0xffe6bc, 4.6);
@@ -810,7 +842,7 @@ function dressDiner(group: THREE.Group): void {
 }
 
 /** Shops with a hand-dressed interior, by building id; other Quick Stops keep the plain one. */
-export const SHOP_INTERIORS: Record<string, ((group: THREE.Group) => void) | undefined> = {
+export const SHOP_INTERIORS: Record<string, ((group: THREE.Group, b: BuildingDef) => void) | undefined> = {
   exchange_records: dressRecords,
   exchange_video: dressVideo,
   exchange_diner: dressDiner,
