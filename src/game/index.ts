@@ -214,6 +214,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
+  // curfew patrols spawn and retire only where this camera can't see them (#435)
+  const viewDir = new THREE.Vector3();
+  sim.viewProbe = () => {
+    const cam = cameraRig.camera;
+    cam.getWorldDirection(viewDir);
+    return { origin: { x: cam.position.x, y: cam.position.y, z: cam.position.z }, dir: { x: viewDir.x, y: viewDir.y, z: viewDir.z } };
+  };
   cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders));
   const hud = new GameHUD(
     container,
@@ -778,6 +785,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         district: s.currentDistrict,
         heat: s.career.heat,
         blockedBridges: s.career.blockedBridgeIds,
+        police: s.vehicles.filter((v) => v.archetype === 'police').map(({ id, pos, yaw }) => ({ id, x: pos.x, z: pos.z, yaw })),
       };
     },
     renderNow: renderOnce,

@@ -103,6 +103,7 @@ import {
   tryToggleEnterExitVehicle,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
+import { eyeView, spotInView, type ViewPose } from './patrolSightline';
 import { canSee, Perception } from './perception';
 import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
@@ -2380,19 +2381,19 @@ export class GameSimulation {
 
   private nextShiftCheck = 0;
 
-  /** True when the point is in front of the player and not blocked by a building, so a spawn or retire would pop on screen. */
+  /**
+   * The render camera's pose, set by the game (#435): the free-look chase camera can look where the player's car
+   * doesn't point. Headless runs leave it null and judge from the player's eyes.
+   */
+  public viewProbe: (() => ViewPose | null) | null = null;
+
+  /** True when a car at the point would be on screen (#435), so spawning or retiring it there would pop. */
   private inPlayerView(local: AgentState, point: Vec3): boolean {
-    const dx = point.x - local.pos.x, dz = point.z - local.pos.z;
-    const flat = Math.hypot(dx, dz);
-    if (flat < 1e-3) return true;
-    if ((dx * Math.sin(local.yaw) + dz * Math.cos(local.yaw)) / flat < 0.5) return false;
-    const eye = local.pos.y + 1.6, dy = point.y + 1 - eye;
-    const dist = Math.hypot(dx, dy, dz);
     const world: RayWorld = {
       colliders: [...this.shotColliders, ...this.doorColliders],
       ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null,
     };
-    return castRay(world, { x: local.pos.x, y: eye, z: local.pos.z }, { x: dx / dist, y: dy / dist, z: dz / dist }, dist).kind === 'none';
+    return spotInView(world, this.viewProbe?.() ?? eyeView(local), point);
   }
 
   /** Reuse the two police dispatch points. Never replace a car in view or end an active pursuit. */
