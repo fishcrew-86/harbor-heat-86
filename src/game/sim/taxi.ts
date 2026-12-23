@@ -1,6 +1,8 @@
 import { payRate } from '../data/essentials';
 import type { FreightNodeDef, VehicleState } from '../data/types';
-import { gameHours, lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
+import { lowerExposure, payClean, saveCareerToStorage } from '../modes/economy';
+import { townHours } from './simClock';
+import type { SimFeatureModule } from './featureModule';
 import type { GameSimulation } from './simulation';
 
 export const MEDALLION_PRICE = 900;
@@ -58,7 +60,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
     return say('Finish your current job first.');
   }
   if (c.activeSmuggleRun) return say('Finish your flight first.');
-  const hour = gameHours(c);
+  const hour = townHours(sim.townClock);
   const night = hour >= 19 || hour < 6;
   const stands = sim.city.freightNodes.filter(n => n.kind === 'taxi_stand');
   if (stands.length < 2) return say('No cab routes available.');
@@ -133,4 +135,21 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   const legit = ride.rider !== 'Wanted' && lowerExposure(c, 1) > 0;
   endShift(sim);
   sim.sandbox.pushEvent(`Fare complete +$${pay} clean · ${Math.round(quality * 100)}% ride · $${tip} tip${legit ? ' · Exposure -1' : ''}`, 'success');
+}
+
+export function createTaxiModule(sim: GameSimulation): SimFeatureModule {
+  return {
+    id: 'taxi',
+    tick(_ctx, dt) {
+      stepTaxi(sim, dt);
+    },
+    handleCommand(_ctx, playerId, cmd) {
+      if (cmd.type !== 'taxi' || playerId !== sim.localPlayerId) return false;
+      taxiAction(sim, cmd.payload as TaxiAction);
+      return true;
+    },
+    reset() {
+      sim.taxi = null;
+    },
+  };
 }

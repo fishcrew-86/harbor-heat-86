@@ -20,7 +20,6 @@ import {
   createAgentRig,
   poseAtHelm,
   createItemRig,
-  createRemotePeerRig,
   createVehicleRig,
   syncAgentRig,
   syncItemRig,
@@ -29,6 +28,7 @@ import {
   type ItemRig,
   type VehicleRig,
 } from './render/entityMeshes';
+import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressCrew } from './render/crewMeshes';
 import { VEHICLE_ARCHETYPES } from './data/vehicleConfig';
 import { GameHUD } from './render/hud';
@@ -43,7 +43,7 @@ import { createDoorMeshes } from './render/doorMeshes';
 import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
-import { gameHours } from './modes/economy';
+import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
@@ -171,12 +171,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const setClockHour = (hour: number) => {
     if (!Number.isFinite(hour)) return;
     const frac = ((((hour - 6) % 24) + 24) % 24) / 24;
+    sim.townClock.timeSec = frac * sim.townClock.dayLengthSec;
     sim.career.dayTimeSec = frac * sim.career.dayLengthSec;
   };
   if (params.get('hour') !== null) setClockHour(Number(params.get('hour')));
   const updateLighting = () => {
     const focus = sim.getLocalAgent().pos;
-    lighting.update(gameHours(sim.career), new THREE.Vector3(focus.x, 0, focus.z));
+    lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z));
   };
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
@@ -267,7 +268,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
   const itemRigs = new Map<string, ItemRig>();
-  const peerMeshes = new Map<string, THREE.Group>();
+  const peerMeshes = new Map<string, RemotePeerVisual>();
 
   // 5. Keyboard + Mouse-Look Input Tracking
   const keys = new Set<string>();
@@ -608,27 +609,29 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localVehicle && !gps.open && !hud.isAnyModalBlockingPointer() && !cameraRig.debugPreset && !cameraRig.freePose);
 
-    // Sync remote multiplayer peers
+    // Sync remote multiplayer peers (#342)
     const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
-    for (const [id, mesh] of peerMeshes) {
+    for (const [id, vis] of peerMeshes) {
       if (!activePeerIds.has(id)) {
-        scene.remove(mesh);
+        scene.remove(vis.root);
         peerMeshes.delete(id);
       }
     }
     for (const peer of snap.peers) {
-      let mesh = peerMeshes.get(peer.peerId);
-      if (!mesh) {
-        mesh = createRemotePeerRig(peer);
-        scene.add(mesh);
-        peerMeshes.set(peer.peerId, mesh);
+      let vis = peerMeshes.get(peer.peerId);
+      if (!vis) {
+        vis = createRemotePeerVisual(peer, (rig, bay) => {
+          void dressCrew(rig, bay);
+        });
+        scene.add(vis.root);
+        peerMeshes.set(peer.peerId, vis);
+      } else {
+        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
       }
-      mesh.position.set(peer.pos.x, peer.pos.y, peer.pos.z);
-      mesh.rotation.y = peer.yaw;
     }
 
     // Sync City Exit Bridge Status Light Gantries (Green = Open, Flashing Red = Blocked!)
-    const curHour = gameHours(sim.career);
+    const curHour = townHours(sim.townClock);
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
     coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt);
@@ -684,7 +687,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateTrafficMeshes = () => {
     if (traffic?.root.visible && sim.traffic)
-      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career), cameraRig.camera);
+      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), cameraRig.camera);
   };
   const renderOnce = () => {
     poses.alpha = 1;

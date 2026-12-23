@@ -1,0 +1,84 @@
+export const SAVE_SCHEMA_VERSION = 2 as const;
+export const MAX_CREW_PLAYERS = 8 as const;
+
+export interface Vec3Wire {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface PeerStateWire {
+  peerId: string;
+  name: string;
+  archetype: string;
+  inVehicle: boolean;
+  pos: Vec3Wire;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  speed: number;
+  heldItemLabel: string | null;
+  heat: number;
+  bayIndex?: number;
+  activeHideoutId?: string | null;
+  ts?: number;
+}
+
+export interface PersistedPlayerRecord {
+  playerId: string;
+  name: string;
+  bayIndex: number;
+  lastSeenMs: number;
+  /** Opaque versioned client CareerEconomyState JSON snapshot */
+  careerJson: string | null;
+}
+
+export interface CrewRoomSave {
+  version: typeof SAVE_SCHEMA_VERSION;
+  crewCode: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  townClockSec: number;
+  dayNumber: number;
+  blockedBridgeIds: string[];
+  brokenGlassIds: string[];
+  /** Bay 1..8 -> playerId (persists even when player is offline, ADR-022 / #227) */
+  bayOwners: Record<number, string>;
+  /** Hideout site ID -> playerId (persists even when player is offline, ADR-022 / #227) */
+  hideoutReservations: Record<string, string>;
+  players: Record<string, PersistedPlayerRecord>;
+}
+
+export type ClientMessage =
+  | { type: 'state'; payload: PeerStateWire }
+  | { type: 'claim_hideout'; hideoutId: string }
+  | { type: 'release_hideout'; hideoutId: string }
+  | { type: 'door'; doorId: string }
+  | { type: 'glass'; ids: string[] }
+  | { type: 'chat_event'; text: string }
+  | { type: 'save_career'; careerJson: string }
+  | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
+
+export type ServerMessage =
+  | {
+      type: 'welcome';
+      crewCode: string;
+      playerId: string;
+      bayIndex: number;
+      townClockSec: number;
+      dayNumber: number;
+      blockedBridgeIds: string[];
+      brokenGlassIds: string[];
+      bayOwners: Record<number, string>;
+      hideoutReservations: Record<string, string>;
+      onlinePeers: PeerStateWire[];
+      careerJson: string | null;
+    }
+  | { type: 'peer_state'; payload: PeerStateWire }
+  | { type: 'peer_leave'; peerId: string }
+  | { type: 'world_sync'; townClockSec: number; dayNumber: number; blockedBridgeIds: string[] }
+  | { type: 'hideout_updated'; hideoutId: string; ownerId: string | null }
+  | { type: 'door'; peerId: string; doorId: string }
+  | { type: 'glass'; peerId: string; ids: string[] }
+  | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'error'; code: string; message: string };
