@@ -17,7 +17,7 @@ import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
 import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
-import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
+import { onSidewalk, SIDEWALK_TOP, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
@@ -205,7 +205,7 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
 /**
  * Renders a hollow walkable Hero Interior building with open doorway, lintel, interior floor & landmark furniture.
  */
-function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
+function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.Group {
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
   const intr = b.interior!;
@@ -375,7 +375,10 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
         for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / 2);
         const pool = new THREE.Mesh(fan, spill);
         pool.rotation.x = -Math.PI / 2;
-        pool.position.set(cx, 0.11, cz + 1.85); // just clear of the paving; no depth bias, or it would shine over the feet of a bench
+        // just clear of whatever is out there, a raised sidewalk (and its kerb) or flat ground: any higher, or with a
+        // depth bias, and it would shine over the feet of a bench
+        const paving = onSidewalk(city, { x0: b.x + cx - w * 0.85, x1: b.x + cx + w * 0.85, z0: b.z + cz, z1: b.z + cz + 3.65 });
+        pool.position.set(cx, (paving ? SIDEWALK_TOP : 0) + 0.04, cz + 1.85);
         pool.renderOrder = 2;
         storefront.add(pool);
         // A pale casing round the opening indoors, so it reads as a window even when it looks onto a dark wall.
@@ -502,8 +505,8 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   group.add(beacon);
 }
 
-function createBuildingMesh(b: BuildingDef): THREE.Group {
-  if (b.interior) return createHollowInteriorBuilding(b);
+function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
+  if (b.interior) return createHollowInteriorBuilding(b, city);
 
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
@@ -1090,7 +1093,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 4. Buildings (solid towers + 5 hollow walkable Hero Interiors)
   for (const b of city.buildings) {
-    root.add(createBuildingMesh(b));
+    root.add(createBuildingMesh(b, city));
   }
 
   // 5. Garage Decks, Pillars, Parapets

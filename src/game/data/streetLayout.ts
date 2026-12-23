@@ -510,3 +510,13 @@ function buildLayout(city: CityConfig): StreetLayout {
     get crosswalks() { return crossings ??= generateCrosswalks(city, sidewalkRuns, keep, props); },
   };
 }
+
+/** Whether any raised sidewalk lies inside `area` */
+export function onSidewalk(city: CityConfig, area: Rect): boolean {
+  return streetLayout(city).sidewalkRuns.some(({ road: r, side, a, b }) => {
+    const ns = r.orientation === 'ns';
+    const across = side * ((ns ? r.width : r.depth) + SIDEWALK_W) / 2, mid = (a + b) / 2, len = b - a + 1;
+    const run = ns ? rectOf(r.x + across, r.z + mid, SIDEWALK_W, len) : rectOf(r.x + mid, r.z + across, len, SIDEWALK_W);
+    return run.x0 < area.x1 && run.x1 > area.x0 && run.z0 < area.z1 && run.z1 > area.z0;
+  });
+}
