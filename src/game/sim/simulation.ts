@@ -3465,6 +3465,7 @@ export class GameSimulation {
         this.career.dirtyCash += CHOP_PAY_DIRTY;
         // Eject player right here at Outskirts Chop Shop FIRST
         tryToggleEnterExitVehicle(local, this.vehicles);
+        const unloaded = this.unloadOntoGround(lv);
         // Recycle stolen burner back to city & keep isStolen=true (repeatable, gated by CHOP_SHOP_COOLDOWN_SEC)
         lv.pos = resolveCityPlacementVec3(this.city, 'spawn_burner_1');
         lv.vel = { x: 0, y: 0, z: 0 };
@@ -3472,7 +3473,7 @@ export class GameSimulation {
         lv.disabled = false;
         lv.isStolen = true;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CHOP SHOP DELIVERY: +$${CHOP_PAY_CLEAN} Clean & +$${CHOP_PAY_DIRTY} Dirty Cash.`, 'success');
+        this.sandbox.pushEvent(`CHOP SHOP DELIVERY: +$${CHOP_PAY_CLEAN} Clean & +$${CHOP_PAY_DIRTY} Dirty Cash.${unloaded ? ' They left your trunk loot on the ground.' : ''}`, 'success');
         return;
       }
 
@@ -3542,8 +3543,8 @@ export class GameSimulation {
       }
     }
 
-    // 4. Rear-Bumper Hinged Trunk Loading/Unloading (on foot!)
-    if (!local.vehicleId) {
+    // 4. Rear-Bumper Hinged Trunk Loading/Unloading (on foot!). Loot at your feet comes first (#483).
+    if (!local.vehicleId && !this.lootAtFeet(local)) {
       const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
       if (trunkCar?.impounded) {
         this.sandbox.pushEvent(`${trunkCar.label} is impounded: the trunk stays shut until you pay the fee.`, 'alert');
@@ -3577,7 +3578,8 @@ export class GameSimulation {
     }
 
     // 5. Start Tiered Heist / Street Hustle Node (Lockpick / Extort / Keycard / Timed Bank Drill)
-    if (!local.vehicleId && !this.activeHeist) {
+    // Loot you can carry comes first, or the heist spot would keep it out of reach (#483)
+    if (!local.vehicleId && !this.activeHeist && !this.looseLoot(local)) {
       for (const hn of this.city.heistNodes) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           if (!local.masked) {
@@ -3745,10 +3747,8 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
-    const nearestLoose = local.vehicleId ? undefined : this.items
-      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
-      .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
+    const skipPickup = (i: ItemEntity) => this.skipPickup(local, i);
+    const nearestLoose = this.nearestLoose(local);
     if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
     const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
@@ -3761,8 +3761,52 @@ export class GameSimulation {
       return;
     }
 
+    if (nearestLoose && !this.vehicles.some((v) => !v.driverId && distXZ(local.pos, v.pos) < 4.2)) {
+      this.sandbox.pushEvent(`Your hands are full. Drop something [G] to pick up the ${nearestLoose.label}.`, 'info');
+      return;
+    }
+
     // 8. Unified [E] interact: enter nearby vehicle when on foot
     this.toggleLocalEnterExit(local);
+  }
+
+  /** Items in another room and hideout furniture that is set down can't be picked up with [E] */
+  private skipPickup(local: AgentState, i: ItemEntity): boolean {
+    return !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
+  }
+
+  private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {
+    if (local.vehicleId) return undefined;
+    return this.items
+      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && (!i.movingOwner || i.movingOwner === local.id) && !this.skipPickup(local, i) && distXZ(local.pos, i.pos) < reach && Math.abs(local.pos.y - i.pos.y) < 2.2)
+      .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
+  }
+
+  /** The nearest loose item, if you have a hand for it. Loose cash also joins cash you already hold. */
+  private looseLoot(local: AgentState, reach?: number): ItemEntity | undefined {
+    const item = this.nearestLoose(local, reach);
+    const canHold = local.slots.includes(null) || (item?.kind === 'cash_dirty' && this.isHoldingKind(local, 'cash_dirty'));
+    return canHold ? item : undefined;
+  }
+
+  /** Loot right in front of you with your hand empty: picked up before a trunk is opened or unloaded */
+  private lootAtFeet(local: AgentState): ItemEntity | undefined {
+    return getActiveItem(local, this.items) ? undefined : this.looseLoot(local, 1.6);
+  }
+
+  /** Leaves a car's trunk load on the ground where it stands. Returns how many items. */
+  private unloadOntoGround(car: VehicleState): number {
+    const load = this.items.filter((i) => i.inVehicleTrunkId === car.id && !i.consumed);
+    load.forEach((item, n) => {
+      const along = (n - (load.length - 1) / 2) * 0.9;
+      item.inVehicleTrunkId = null;
+      item.grounded = false;
+      item.vel = { x: 0, y: 0, z: 0 };
+      item.pos = { x: car.pos.x + Math.sin(car.yaw) * along, y: car.pos.y + 0.4, z: car.pos.z + Math.cos(car.yaw) * along };
+    });
+    car.trunkSlots = [];
+    car.trunkOpen = false;
+    return load.length;
   }
 
   private nearVehicleCabDoor(local: AgentState): VehicleState | null {
@@ -3865,7 +3909,7 @@ export class GameSimulation {
     }
 
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
-    this.addCrimeHeat(heatAdd, `${node.name} alarm triggered!`);
+    this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
     this.heistCooldowns.set(node.id, 45);
     saveCareerToStorage(this.career);
     this.activeHeist = null;
@@ -4364,7 +4408,9 @@ export class GameSimulation {
     }
 
     if (!local.vehicleId) {
+      const atFeet = this.lootAtFeet(local);
       const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
+      if (trunkCar && atFeet) return `[E] Pick up ${atFeet.label}`;
       if (trunkCar?.impounded) return `${trunkCar.label}: IMPOUNDED · pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk`;
       if (trunkCar) {
         const spec = VEHICLE_ARCHETYPES[trunkCar.archetype];
@@ -4391,16 +4437,14 @@ export class GameSimulation {
         );
         if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
       }
+      const loot = this.looseLoot(local);
+      if (loot) return `[E] Pick up ${loot.label}`;
       for (const hn of this.city.heistNodes) {
-        if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+          const cd = this.heistCooldowns.get(hn.id) ?? 0;
+          if (cd > 0) return `${hn.name} · security lockdown (${Math.ceil(cd)}s)`;
           if (!local.masked) return `[X] Mask up to start ${hn.name}`;
           return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${hn.requiredTool}` : ''})`;
-        }
-      }
-      for (const it of this.items) {
-        if (it.holderId || it.inVehicleTrunkId || it.consumed) continue;
-        if (distXZ(local.pos, it.pos) < 3.6 && Math.abs(local.pos.y - it.pos.y) < 2.2 && this.sameRoom(local, it.pos)) {
-          return `[E] Pick up ${it.label}`;
         }
       }
       // [E] enter is refused while any bulk cargo is carried (agentPhysics), so never offer it then
@@ -4414,6 +4458,8 @@ export class GameSimulation {
         }
         return `[E] Enter ${v.label}`;
       }
+      const tooMany = this.nearestLoose(local);
+      if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
     }
 
     for (const a of this.agents) {
