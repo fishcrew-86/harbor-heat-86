@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityConfig } from '../data/types';
 import { glowsAtNight } from './atmosphere';
+import { batchStaticMeshes } from './staticBatcher';
 import airDropBeaconUrl from '../../assets/models/airDropBeacon.glb?url';
 import gasTotemUrl from '../../assets/models/gasTotem.glb?url';
 import atmKioskUrl from '../../assets/models/atmKiosk.glb?url';
@@ -32,7 +33,11 @@ function loadTemplate(url: string): Promise<THREE.Group | null> {
   if (!cached) {
     cached = loader
       .loadAsync(url)
-      .then((gltf) => gltf.scene)
+      .then((gltf) => {
+        applyMaterialTreatment(gltf.scene);
+        batchStaticMeshes(gltf.scene, [], { singleCell: true });
+        return gltf.scene;
+      })
       .catch(() => null);
     templateCache.set(url, cached);
   }
@@ -72,8 +77,12 @@ function mountModel(parent: THREE.Group, url: string, x: number, y: number, z: n
   void loadTemplate(url).then((template) => {
     if (!template) return;
     const instance = template.clone(true);
-    applyMaterialTreatment(instance);
     anchor.add(instance);
+    anchor.updateMatrixWorld(true);
+    instance.traverse((o) => {
+      o.matrixAutoUpdate = false;
+      o.matrixWorldAutoUpdate = false;
+    });
   });
 }
 

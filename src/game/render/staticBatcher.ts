@@ -15,7 +15,8 @@ import { buildCanvasAtlases, isAtlasEligibleTexture, isUvUnitRange, remapUvToAtl
  * pre-baked world-coordinate chunks (heightfield, street dressing, bridges).
  */
 
-const CELL = 450;
+const CELL_SHADOW = 320;
+const CELL_NO_SHADOW = 800;
 
 export interface BatchStats {
   meshesBefore: number;
@@ -23,6 +24,7 @@ export interface BatchStats {
   batches: number;
   atlasPages?: number;
   atlasTextures?: number;
+  prunedGroups?: number;
 }
 
 export interface BatchStaticOptions {
@@ -30,6 +32,14 @@ export interface BatchStaticOptions {
   skipSubtrees?: readonly THREE.Object3D[];
   /** Pre-built shared canvas atlases to reuse across multiple `batchStaticMeshes` calls. */
   sharedAtlases?: BuiltCanvasAtlases;
+  /** Do not split meshes by spatial cell (use for local-space vehicles, interiors, and GLBs centered near origin). */
+  singleCell?: boolean;
+  /**
+   * For `castShadow === false` buckets only: if combined vertex count across all cells for a
+   * `(materialKey, receiveShadow, renderOrder)` is `<= mergeSmallCellsBelowVerts`, merge all cells
+   * into one draw call while keeping dense terrain/sidewalks chunked for frustum culling.
+   */
+  mergeSmallCellsBelowVerts?: number;
 }
 
 function quantizeRoughness(r: number): number {
@@ -333,7 +343,12 @@ export function batchStaticMeshes(
 
     geo.computeBoundingBox();
     geo.boundingBox!.getCenter(center);
-    const cell = `${Math.floor(center.x / CELL)},${Math.floor(center.z / CELL)}`;
+    const cell = options.singleCell
+      ? '0'
+      : (() => {
+          const cellSize = mesh.castShadow ? CELL_SHADOW : CELL_NO_SHADOW;
+          return `${Math.floor(center.x / cellSize)},${Math.floor(center.z / cellSize)}`;
+        })();
     const receiveKey = isStdTint || isStdEmissiveTint ? true : mesh.receiveShadow;
     const gk = `${key}#${mesh.castShadow}${receiveKey}#${mesh.renderOrder}#${cell}`;
     let g = groups.get(gk);
@@ -344,6 +359,44 @@ export function batchStaticMeshes(
     g.parts.push(geo);
     g.sources.push(mesh);
   });
+
+  const smallVertLimit = options.mergeSmallCellsBelowVerts ?? 0;
+  if (smallVertLimit > 0 && !options.singleCell) {
+    const byBase = new Map<string, string[]>();
+    for (const [gk, g] of groups) {
+      if (g.cast) continue;
+      const base = gk.slice(0, gk.lastIndexOf('#'));
+      let list = byBase.get(base);
+      if (!list) byBase.set(base, (list = []));
+      list.push(gk);
+    }
+    for (const [base, keys] of byBase) {
+      if (keys.length < 2) continue;
+      let totalVerts = 0;
+      for (const gk of keys) {
+        const g = groups.get(gk)!;
+        for (const p of g.parts) totalVerts += p.attributes.position.count;
+      }
+      if (totalVerts > smallVertLimit) continue;
+      const first = groups.get(keys[0])!;
+      const mergedParts: THREE.BufferGeometry[] = [];
+      const mergedSources: THREE.Mesh[] = [];
+      for (const gk of keys) {
+        const g = groups.get(gk)!;
+        mergedParts.push(...g.parts);
+        mergedSources.push(...g.sources);
+        groups.delete(gk);
+      }
+      groups.set(`${base}#all`, {
+        material: first.material,
+        cast: false,
+        receive: first.receive,
+        order: first.order,
+        parts: mergedParts,
+        sources: mergedSources,
+      });
+    }
+  }
 
   let meshesMerged = 0;
   let batches = 0;
@@ -369,6 +422,7 @@ export function batchStaticMeshes(
   }
   // the per-mesh copies were only inputs to the merge
   for (const g of groups.values()) for (const p of g.parts) p.dispose();
+  const prunedGroups = pruneEmptyGroups(root, keptObjects);
   root.updateMatrixWorld(true);
   return {
     meshesBefore,
@@ -376,5 +430,68 @@ export function batchStaticMeshes(
     batches,
     atlasPages: atlases.textures.length,
     atlasTextures: atlases.mapOfTexture.size,
+    prunedGroups,
   };
+}
+
+function isLeafRenderOrHelper(o: THREE.Object3D): boolean {
+  const anyO = o as unknown as Record<string, unknown>;
+  return Boolean(anyO.isMesh || anyO.isLight || anyO.isCamera || anyO.isLine || anyO.isPoints || anyO.isSprite);
+}
+
+/** Bottom-up pruning of empty static Groups left behind after merging their meshes. */
+function pruneEmptyGroups(root: THREE.Object3D, keptObjects: Set<THREE.Object3D>): number {
+  let pruned = 0;
+  const walk = (node: THREE.Object3D): void => {
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      const child = node.children[i];
+      walk(child);
+      if (
+        child !== root &&
+        !keptObjects.has(child) &&
+        !isLeafRenderOrHelper(child) &&
+        child.children.length === 0 &&
+        Object.keys(child.userData).length === 0
+      ) {
+        child.removeFromParent();
+        pruned++;
+      }
+    }
+  };
+  walk(root);
+  return pruned;
+}
+
+/**
+ * Bake world matrices once across `root` and disable per-frame matrix updates on every node except
+ * the given dynamic objects, their descendants, and their ancestor chain up to `root`.
+ */
+export function freezeStaticSubtree(
+  root: THREE.Object3D,
+  dynamicObjects: Iterable<THREE.Object3D>,
+): { frozen: number; dynamic: number } {
+  root.updateMatrixWorld(true);
+  const dynamicSet = new Set<THREE.Object3D>();
+  for (const obj of dynamicObjects) {
+    if (!obj) continue;
+    obj.traverse((o) => dynamicSet.add(o));
+    let p: THREE.Object3D | null = obj.parent;
+    while (p) {
+      dynamicSet.add(p);
+      if (p === root) break;
+      p = p.parent;
+    }
+  }
+  let frozen = 0;
+  let dynamic = 0;
+  root.traverse((node) => {
+    if (dynamicSet.has(node)) {
+      dynamic++;
+      return;
+    }
+    node.matrixAutoUpdate = false;
+    node.matrixWorldAutoUpdate = false;
+    frozen++;
+  });
+  return { frozen, dynamic };
 }

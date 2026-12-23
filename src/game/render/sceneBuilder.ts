@@ -47,7 +47,9 @@ export interface BuiltCityScene {
   ) => void;
   bridgeHandles: Map<string, BridgeVisualHandle>;
   billboardGroup: THREE.Group;
-  updateBillboards: (elapsedSec: number) => void;
+  billboardScreens: THREE.Mesh[];
+  dynamicRoots: THREE.Object3D[];
+  updateBillboards: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
   /** Hide street litter patches that have been scooped into a garbage bag */
@@ -1422,6 +1424,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
       ring.visible =
         (!wp || Math.hypot(ring.position.x - wp.x, ring.position.z - wp.z) > 1.5) &&
         Math.hypot(ring.position.x - from.x, ring.position.z - from.z) > 4.5 &&
+        Math.hypot(ring.position.x - from.x, ring.position.z - from.z) <= 140 &&
         !vehicles.some((v) => Math.hypot(ring.position.x - v.pos.x, ring.position.z - v.pos.z) < 7);
 
     if (wp) {
@@ -1471,6 +1474,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     updateNodeRings,
     bridgeHandles,
     billboardGroup: asciiBillboards.group,
+    billboardScreens: asciiBillboards.screens,
+    dynamicRoots: [waypointPad],
     updateBillboards: asciiBillboards.update,
     updateProps,
     updateLitter,

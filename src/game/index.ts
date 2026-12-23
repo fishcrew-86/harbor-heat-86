@@ -60,7 +60,7 @@ import { AgentHarness } from './harness/agentHarness';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
 import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
-import { batchStaticMeshes, collectAtlasTextures } from './render/staticBatcher';
+import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { GpsMinimap } from './render/gpsMinimap';
 
 export type HudPanelId = 'phone' | 'hideout' | 'map' | 'help' | 'debug';
@@ -215,13 +215,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
   });
   const glassFx = new GlassFx(scene, cityScene.root);
+  glassFx.optimizeStaticPanes(cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
-  // game animates at runtime (beacons, waypoint, bridge gantries) stays a separate object.
+  // game animates at runtime (beacons, animated billboard screens, bridge barricades) stays a separate object.
   if (params.get('batch') !== '0') {
     const keepHandles = [
       roomPanels,
       cityScene.secretBeacons,
-      cityScene.billboardGroup,
+      cityScene.billboardScreens,
       cityScene.bridgeHandles,
       glassFx.panes,
     ];
@@ -229,11 +230,18 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const stats = batchStaticMeshes(cityScene.root, keepHandles, {
       skipSubtrees: cityScene.interiorGroups,
       sharedAtlases,
+      mergeSmallCellsBelowVerts: 36_000,
     });
     for (const ig of cityScene.interiorGroups) {
-      batchStaticMeshes(ig, [], { sharedAtlases });
+      batchStaticMeshes(ig, [], { sharedAtlases, singleCell: true });
     }
-    if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
+    const freezeStats = freezeStaticSubtree(cityScene.root, [
+      ...[...roomPanels.values()].map((r) => r.panel),
+      ...cityScene.secretBeacons,
+      ...cityScene.dynamicRoots,
+      ...[...cityScene.bridgeHandles.values()].map((h) => h.barricadeGroup),
+    ]);
+    if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[freeze]', freezeStats);
   }
   // Interior point lights and hangar spotlights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
   const initialPreset = QUALITY_PRESETS[activeQuality];
@@ -332,6 +340,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
   const itemRigs = new Map<string, ItemRig>();
+  const culledWorldItems = new Set<string>();
   const peerMeshes = new Map<string, RemotePeerVisual>();
 
   // 5. Keyboard + Mouse-Look Input Tracking
@@ -594,7 +603,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         scene.add(rig.root);
         vehicleRigs.set(v.id, rig);
       }
-      syncVehicleRig(rig, poses.vehicle(v), sim.elapsedSec);
+      const pose = poses.vehicle(v);
+      const camPos = cameraRig.camera.position;
+      const camDist = Math.hypot(pose.pos.x - camPos.x, pose.pos.y - camPos.y, pose.pos.z - camPos.z);
+      syncVehicleRig(rig, pose, sim.elapsedSec, camDist);
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
     }
@@ -641,8 +653,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (!activeItemIds.has(id)) {
         scene.remove(rig.root);
         itemRigs.delete(id);
+        culledWorldItems.delete(id);
       }
     }
+    const camPos = cameraRig.camera.position;
     for (const item of snap.items) {
       let rig = itemRigs.get(item.id);
       if (!rig) {
@@ -651,6 +665,17 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         itemRigs.set(item.id, rig);
       }
       syncItemRig(rig, item, snap.items);
+      if (item.holderId === null && item.inVehicleTrunkId === null) {
+        const d = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z);
+        if (culledWorldItems.has(item.id)) {
+          if (d <= 130) culledWorldItems.delete(item.id);
+        } else if (d > 138) {
+          culledWorldItems.add(item.id);
+        }
+        if (culledWorldItems.has(item.id)) rig.root.visible = false;
+      } else {
+        culledWorldItems.delete(item.id);
+      }
       rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(hud.hideoutOpen && sim.nearEssential(false), dt);
@@ -669,10 +694,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       localAgent: poses.agent(snap.localAgent, true),
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
-    doorMeshes.update(sim.doors, snap.localAgent.pos);
+    doorMeshes.update(sim.doors, snap.localAgent.pos, camPos);
     labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
-    glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos);
-    feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, cameraRig.camera.position);
+    glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
+    feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localVehicle && !gps.open && !hud.isAnyModalBlockingPointer() && !cameraRig.debugPreset && !cameraRig.freePose);
 
@@ -719,7 +744,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     for (const [id, { panel, closed }] of roomPanels) {
       panel.position.x = closed + (id === sim.roomDoor.home ? sim.roomDoor.open * ROOM_SLIDE : 0);
     }
-    cityScene.updateBillboards(sim.elapsedSec);
+    cityScene.updateBillboards(sim.elapsedSec, camPos);
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);

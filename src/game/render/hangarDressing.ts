@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import deskUrl from '../../assets/models/hangarDesk.glb?url';
 import cabinetUrl from '../../assets/models/hangarCabinet.glb?url';
 import type { BuildingDef, CityConfig } from '../data/types';
@@ -35,7 +36,7 @@ function loadOfficeModel(url: string, glows: boolean): Promise<THREE.Group> {
           m.emissiveIntensity = 0.65;
         }
       });
-      batchStaticMeshes(scene, []);
+      batchStaticMeshes(scene, [], { singleCell: true });
       return scene;
     });
     officeModels.set(url, pending);
@@ -70,6 +71,13 @@ export function dressHangars(city: CityConfig): THREE.Group {
     mesh.rotation.x = -Math.PI / 2;
     mesh.renderOrder = 2;
     return mesh;
+  };
+  const taxiPaintGeos: THREE.BufferGeometry[] = [];
+  const addTaxiPaint = (w: number, d: number, x: number, y: number, z: number) => {
+    const g = new THREE.PlaneGeometry(w, d);
+    g.rotateX(-Math.PI / 2);
+    g.translate(x, y, z);
+    taxiPaintGeos.push(g);
   };
 
   hangars.forEach((b: BuildingDef, i) => {
@@ -113,8 +121,8 @@ export function dressHangars(city: CityConfig): THREE.Group {
       sign.rotation.y = Math.PI / 2;
     }
     // a taxi line from the door out across the apron to the strip, with a hold-short bar at the edge
-    flat(14, 0.3, paint, front + 7, b.baseY + 0.05, b.z);
-    for (const dz of [-1.2, -0.6, 0, 0.6, 1.2]) flat(0.3, 0.4, paint, 427.2, b.baseY + 0.05, b.z + dz * 2.6);
+    addTaxiPaint(14, 0.3, front + 7, b.baseY + 0.05, b.z);
+    for (const dz of [-1.2, -0.6, 0, 0.6, 1.2]) addTaxiPaint(0.3, 0.4, 427.2, b.baseY + 0.05, b.z + dz * 2.6);
     // ceiling lights inside
     for (const dx of [-5, 0, 5]) {
       add(new THREE.BoxGeometry(0.4, 0.1, b.depth - 6), lampGlass, b.x + dx, b.baseY + dh + 0.6, b.z, false);
@@ -175,6 +183,18 @@ export function dressHangars(city: CityConfig): THREE.Group {
     }
   });
 
+  if (taxiPaintGeos.length) {
+    const mergedPaint = mergeGeometries(taxiPaintGeos, false);
+    for (const g of taxiPaintGeos) g.dispose();
+    if (mergedPaint) {
+      const m = new THREE.Mesh(mergedPaint, paint);
+      m.castShadow = false;
+      m.receiveShadow = true;
+      m.renderOrder = 2;
+      root.add(m);
+    }
+  }
+
   // a windsock at the north end of the lots, by the strip
   const first = hangars[0];
   const wx = 427.5;
@@ -195,7 +215,13 @@ export function dressHangars(city: CityConfig): THREE.Group {
     root.add(holder);
     void loadOfficeModel(isDesk ? deskUrl : cabinetUrl, isDesk)
       .then((tpl) => {
-        holder.add(tpl.clone());
+        const instance = tpl.clone();
+        holder.add(instance);
+        holder.updateMatrixWorld(true);
+        instance.traverse((o) => {
+          o.matrixAutoUpdate = false;
+          o.matrixWorldAutoUpdate = false;
+        });
       })
       .catch((err) => console.warn(`Could not load hangar office model for ${p.id}`, err));
   }

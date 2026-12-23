@@ -173,7 +173,7 @@ function buttonSpots(def: DoorDef, t: number): [number, number][] {
   return def.kind !== 'slide' ? [[t / 2 + 0.05, 1], [-t / 2 - 0.05, -1]] : [[SLIDE_PANEL_OFFSETS[1] + 0.7, 1], [-t - 0.05, -1]];
 }
 
-export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Group; update: (doors: readonly DoorState[], ear: Vec3) => void } {
+export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Group; update: (doors: readonly DoorState[], ear: Vec3, viewer?: Vec3) => void } {
   const root = new THREE.Group();
   const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
   const lamp = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1 });
@@ -227,25 +227,26 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
         return leaf;
       });
       root.add(g);
-      return { light: null, panels, paneWraps, drawn: NaN, moving: 0 };
+      return { group: g, light: null, panels, paneWraps, drawn: NaN, moving: 0 };
     }
     steelFrames.push(frame(def).applyMatrix4(frameMtx));
     const light = mesh(mergeGeometries(buttonSpots(def, def.wallThickness).map(([z, side]) =>
       new THREE.BoxGeometry(0.1, 0.1, 0.06).translate(def.width / 2 + 0.55, 1.46, z + side * 0.06))), shut, false);
     if (def.kind === 'security') {
-      const panels = [-1, 1].map((s) => mesh(securityLeaf(def, s), steel));
+      const panels = [-1, 1].map((s) => mesh(securityLeaf(def, s), steel, false));
       root.add(g);
-      return { light, panels, paneWraps: null as THREE.Group[] | null, drawn: NaN, moving: 0 };
+      return { group: g, light, panels, paneWraps: null as THREE.Group[] | null, drawn: NaN, moving: 0 };
     }
     const panelGeo = def.kind === 'slide' ? hangarPanel(def) : curtain(def);
-    const panels = Array.from({ length: def.kind === 'slide' ? 4 : 1 }, () => mesh(panelGeo, steel));
+    const castPanel = def.kind === 'slide';
+    const panels = Array.from({ length: def.kind === 'slide' ? 4 : 1 }, () => mesh(panelGeo, steel, castPanel));
     if (def.kind === 'slide') {
       const windows = hangarWindows(def);
       for (const panel of panels) panel.add(new THREE.Mesh(windows, glass));
       panels[1].scale.x = panels[3].scale.x = 1.08; // the back pair reach behind the front pair, so no light shows between
     }
     root.add(g);
-    return { light, panels, paneWraps: null as THREE.Group[] | null, drawn: NaN, moving: 0 };
+    return { group: g, light, panels, paneWraps: null as THREE.Group[] | null, drawn: NaN, moving: 0 };
   });
 
   if (steelFrames.length) {
@@ -269,12 +270,14 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
     for (const f of shopFrames) f.dispose();
   }
 
-  const update = (states: readonly DoorState[], ear: Vec3) => {
+  const update = (states: readonly DoorState[], ear: Vec3, viewer: Vec3 = ear) => {
     states.forEach(({ def, open, moving }, i) => {
       const rig = rigs[i];
       const dist = Math.hypot(ear.x - def.x, ear.y - def.baseY, ear.z - def.z);
+      const camDist = Math.hypot(viewer.x - def.x, viewer.y - def.baseY, viewer.z - def.z);
+      if (rig.light) rig.light.visible = camDist <= 85;
       if (rig.paneWraps) {
-        const showGlass = dist <= 160;
+        const showGlass = camDist <= 115;
         for (const w of rig.paneWraps) w.visible = showGlass;
       }
       if (def.kind === 'swing') {
@@ -288,6 +291,8 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
         rig.drawn = open;
         rig.panels[0].rotation.y = open * SWING_ANGLE;
         rig.panels[1].rotation.y = Math.PI - open * SWING_ANGLE;
+        for (const p of rig.panels) p.updateMatrix();
+        rig.group.updateMatrixWorld(true);
         return;
       }
       if (moving !== rig.moving && moving !== 0) {
@@ -295,25 +300,44 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
         if (near > 0) playGameSfx(def.kind === 'slide' || def.kind === 'security' ? 'hangar_door_slide' : moving > 0 ? 'garage_door_open' : 'garage_door_close', near * near);
       }
       rig.moving = moving;
+      if (def.kind === 'security') {
+        rig.group.visible = camDist <= 110;
+        if (!rig.group.visible) return;
+      }
       if (open === rig.drawn) return;
       rig.drawn = open;
       rig.light!.material = open > 0 ? opened : shut;
       if (def.kind === 'security') {
-        securityLeaves(def, open).forEach((x, k) => { rig.panels[k].position.x = x; });
+        securityLeaves(def, open).forEach((x, k) => {
+          rig.panels[k].position.x = x;
+          rig.panels[k].updateMatrix();
+        });
+        rig.group.updateMatrixWorld(true);
         return;
       }
       if (def.kind === 'slide') {
-        slidePanels(def, open).forEach((p, k) => rig.panels[k].position.set(p.along, 0, p.out));
+        slidePanels(def, open).forEach((p, k) => {
+          rig.panels[k].position.set(p.along, 0, p.out);
+          rig.panels[k].updateMatrix();
+        });
+        rig.group.updateMatrixWorld(true);
         return;
       }
       const lift = open * def.height;
       const [panel] = rig.panels;
       panel.position.y = lift;
       panel.visible = open < 1;
+      panel.updateMatrix();
+      rig.group.updateMatrixWorld(true);
       // slats above the opening are on the drum inside the lintel
       panel.geometry.setDrawRange(0, INDICES_PER_BOX * (2 + 2 * Math.ceil((def.height - lift) / SLAT)));
     });
   };
   update(doors, { x: Infinity, y: 0, z: 0 });
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    o.matrixAutoUpdate = false;
+    o.matrixWorldAutoUpdate = false;
+  });
   return { root, update };
 }

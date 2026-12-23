@@ -61,7 +61,7 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       outboard.rotation.y = steer * 0.45;
       screw.rotation.z = s.wheelSpin;
     };
-  });
+  }, ['helm', 'outboard', 'screw']);
 
   // the wake: two foam streaks spreading from the stern corners in a V, and the prop wash between them, each
   // fading out behind the boat; sync stretches it with speed

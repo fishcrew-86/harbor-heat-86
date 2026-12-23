@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import boatUrl from '../../assets/models/boat.glb?url';
 import planeUrl from '../../assets/models/plane.glb?url';
 import { glowsAtNight } from './atmosphere';
+import { batchStaticMeshes } from './staticBatcher';
 
 /** Blender-built vehicle bodies (art/baku/plane.js and boat.js, #306): loading, paint and the named moving parts. */
 export type VehicleModelKind = 'plane' | 'boat';
@@ -40,11 +42,52 @@ export function crewPaint(skin: THREE.Material, accentColor: number, nightGlow: 
   return { skin, accent: flat(accentColor, 0.45, 0.2), glow: glowsAtNight(glow, 'emissiveIntensity', 0, nightGlow) };
 }
 
+function mergeStaticMaterial(model: THREE.Group, targetMat: THREE.Material, skipSet: Set<THREE.Object3D>): void {
+  model.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+  const parts: THREE.BufferGeometry[] = [];
+  const sources: THREE.Mesh[] = [];
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || skipSet.has(m) || m.material !== targetMat || m.children.length > 0) return;
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    g.morphAttributes = {};
+    g.clearGroups();
+    parts.push(g);
+    sources.push(m);
+  });
+  if (sources.length >= 2) {
+    const merged = mergeGeometries(parts, false);
+    if (merged) {
+      merged.computeBoundingSphere();
+      merged.computeBoundingBox();
+      const mesh = new THREE.Mesh(merged, targetMat);
+      mesh.castShadow = sources.some((s) => s.castShadow);
+      mesh.receiveShadow = sources.some((s) => s.receiveShadow);
+      model.add(mesh);
+      for (const s of sources) s.removeFromParent();
+    }
+  }
+  for (const g of parts) g.dispose();
+}
+
 /**
  * Puts a vehicle's body in `body`, painted, and hands its parts to `ready`. A plain box of `size` stands in until the
  * model has loaded, and stays if it can't.
  */
-export function mountVehicleModel(kind: VehicleModelKind, rigRoot: THREE.Object3D, body: THREE.Group, paint: Paint, size: [number, number, number], ready: (part: (name: string) => THREE.Object3D) => void): void {
+export function mountVehicleModel(
+  kind: VehicleModelKind,
+  rigRoot: THREE.Object3D,
+  body: THREE.Group,
+  paint: Paint,
+  size: [number, number, number],
+  ready: (part: (name: string) => THREE.Object3D) => void,
+  movingPartNames: readonly string[] = [],
+): void {
   const standIn = new THREE.Mesh(new THREE.BoxGeometry(...size), paint.skin);
   standIn.position.y = size[1] / 2;
   body.add(standIn);
@@ -59,6 +102,14 @@ export function mountVehicleModel(kind: VehicleModelKind, rigRoot: THREE.Object3
         mesh.castShadow = name !== 'screen';
         mesh.receiveShadow = true;
       });
+      const skipSubtrees = movingPartNames
+        .map((n) => model.getObjectByName(n))
+        .filter((o): o is THREE.Object3D => Boolean(o));
+      const skipSet = new Set<THREE.Object3D>();
+      for (const sub of skipSubtrees) sub.traverse((o) => skipSet.add(o));
+      if (paint.skin) mergeStaticMaterial(model, paint.skin, skipSet);
+      if (paint.glow) mergeStaticMaterial(model, paint.glow, skipSet);
+      batchStaticMeshes(model, [paint.skin, paint.glow], { skipSubtrees, singleCell: true });
       body.remove(standIn);
       standIn.geometry.dispose();
       body.add(model);

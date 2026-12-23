@@ -34,8 +34,8 @@ function lampMats() {
     sharedLamps = {
       head,
       tail,
-      white: new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.5, metalness: 0.1 }),
-      grille: new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.7, metalness: 0.4 }),
+      white: new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.5, metalness: 0.1, flatShading: true }),
+      grille: new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.7, metalness: 0.4, flatShading: true }),
     };
   }
   return sharedLamps;
@@ -46,6 +46,7 @@ export interface VehicleRig {
   bodyGroup: THREE.Group;
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Mesh[];
+  wheelHubs?: THREE.Mesh[];
   smokeMesh: THREE.Mesh;
   trunkPivot: THREE.Group;
   /** Van / box-truck barn doors (hinged at the rear corners); `userData.openYaw` is their fully open swing. */
@@ -284,6 +285,7 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
         win.position.set(-side * (doorW * 0.25), doorH - 0.3, -0.03);
         hinge.add(win);
       }
+      batchStaticMeshes(hinge, [], { singleCell: true });
       // Swing out and back along the flank (left door turns +Y, right door -Y)
       hinge.userData.openYaw = side < 0 ? 1.95 : -1.95;
       bodyGroup.add(hinge);
@@ -396,12 +398,13 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   bodyGroup.add(smokeMesh);
 
   // 4 Grounded Wheels (center at y = wheelR -> tire bottoms flush at y = 0.00!)
-  const tireMat = flatMat(0x181b20, 0.95, 0.02);
-  const rimMat = flatMat(0xdce2e8, 0.22, 0.35);
+  const tireMat = (sharedTireMat ??= flatMat(0x181b20, 0.95, 0.02));
+  const rimMat = (sharedRimMat ??= flatMat(0xdce2e8, 0.22, 0.35));
   const axleZ = car ? car.profile.axleZ : l * 0.31;
   const trackX = w * 0.5 - 0.16; // tyres tuck inside the body sides (cars into their arches, vans/trucks under the flares)
   const frontWheelPivots: THREE.Group[] = [];
   const wheelMeshes: THREE.Mesh[] = [];
+  const wheelHubs: THREE.Mesh[] = [];
 
   for (const wp of [
     { x: -trackX, z: axleZ, front: true },
@@ -415,10 +418,12 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
     const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.28, 12);
     wheelGeo.rotateZ(Math.PI / 2);
     const wheel = new THREE.Mesh(wheelGeo, tireMat);
-    wheel.castShadow = true;
+    wheel.castShadow = false;
     const hubGeo = new THREE.CylinderGeometry(wheelR * 0.55, wheelR * 0.55, 0.3, 8);
     hubGeo.rotateZ(Math.PI / 2);
-    wheel.add(new THREE.Mesh(hubGeo, rimMat));
+    const hub = new THREE.Mesh(hubGeo, rimMat);
+    wheel.add(hub);
+    wheelHubs.push(hub);
     pivot.add(wheel);
     if (v.archetype === 'truck' && !wp.front) {
       // dual rear wheels on the box truck
@@ -484,13 +489,17 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
     }
   }
   for (const g of chassisParts) g.dispose();
-  batchStaticMeshes(bodyGroup, [trunkPivot, rearDoors, ramBumperMesh, smokeMesh, cargoAnchor, sirenBarL, sirenBarR, chassisMat]);
+  batchStaticMeshes(bodyGroup, [sirenBarL, sirenBarR, chassisMat], {
+    skipSubtrees: [trunkPivot, ...rearDoors, ramBumperMesh, smokeMesh, cargoAnchor],
+    singleCell: true,
+  });
 
   return {
     root,
     bodyGroup,
     frontWheelPivots,
     wheelMeshes,
+    wheelHubs,
     smokeMesh,
     trunkPivot,
     rearDoors,
@@ -542,6 +551,8 @@ function cargoHoldShell(
   box(0.12, 0.02, Math.min(1.2, d * 0.5), 0, yTop - t - 0.012, zc, lampMat); // roof lamp strip
   return out;
 }
+let sharedTireMat: THREE.MeshStandardMaterial | undefined;
+let sharedRimMat: THREE.MeshStandardMaterial | undefined;
 let holdLinerMat: THREE.MeshStandardMaterial | undefined;
 let holdFloorMat: THREE.MeshStandardMaterial | undefined;
 let holdLampMat: THREE.MeshBasicMaterial | undefined;
@@ -559,7 +570,7 @@ function amberLamp(): THREE.MeshStandardMaterial {
 /** Bright, crisp chrome that catches sky IBL without darkening side trim/bumpers against the horizon. */
 let brightChromeMat: THREE.MeshStandardMaterial | undefined;
 function brightChrome(): THREE.MeshStandardMaterial {
-  return (brightChromeMat ??= new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.18, metalness: 0.28 }));
+  return (brightChromeMat ??= new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.18, metalness: 0.28, flatShading: true }));
 }
 
 /** Shared side livery for the crew's freight vans and trucks: "HARBOR FREIGHT CO." over pastel 1980s stripes. */
@@ -689,7 +700,7 @@ function holdInteriorTexture(): THREE.Texture | null {
   return holdTex;
 }
 
-export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number): void {
+export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number, camDist = 0): void {
   rig.root.position.set(v.pos.x, v.pos.y, v.pos.z);
   rig.root.rotation.y = v.yaw;
   rig.bodyGroup.rotation.x = v.pitch;
@@ -697,6 +708,10 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // landing thump (#135): the body sinks on its springs, wheels stay on the road
   rig.bodyGroup.position.y = -v.suspension;
   rig.ramBumperMesh.visible = v.hasRamBumper;
+  if (rig.wheelHubs) {
+    const showHubs = camDist <= 95;
+    for (const h of rig.wheelHubs) h.visible = showHubs;
+  }
   if (rig.wake) {
     const s = Math.abs(v.speed);
     rig.wake.visible = s > 1.2;
@@ -897,13 +912,13 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   torso.add(leftArm, rightArm);
 
   // Batch rigid limb sub-groups so each NPC costs ~11 draws instead of 36 while staying compatible with dressCrew & silhouettes.
-  batchStaticMeshes(hips, []);
-  batchStaticMeshes(torso, [head, leftArm, rightArm]);
-  batchStaticMeshes(head, [maskMesh]);
-  batchStaticMeshes(leftLeg.userData.knee as THREE.Object3D, []);
-  batchStaticMeshes(rightLeg.userData.knee as THREE.Object3D, []);
-  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, []);
-  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, []);
+  batchStaticMeshes(hips, [], { singleCell: true });
+  batchStaticMeshes(torso, [head, leftArm, rightArm], { singleCell: true });
+  batchStaticMeshes(head, [maskMesh], { singleCell: true });
+  batchStaticMeshes(leftLeg.userData.knee as THREE.Object3D, [], { singleCell: true });
+  batchStaticMeshes(rightLeg.userData.knee as THREE.Object3D, [], { singleCell: true });
+  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, [], { singleCell: true });
+  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, [], { singleCell: true });
 
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;

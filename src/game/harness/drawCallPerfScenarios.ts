@@ -3,7 +3,8 @@ import type { BuildingDef } from '../data/types';
 import { copyNightGlow, glowsAtNight, nightGlowSignature } from '../render/atmosphere';
 import { packAtlasRects, remapUvToAtlas } from '../render/canvasAtlas';
 import { extractInteriorDetails, updateInteriorVisibility } from '../render/interiorCuller';
-import { batchStaticMeshes } from '../render/staticBatcher';
+import { buildPropMeshes, type PropMaterialKey } from '../render/propMeshes';
+import { batchStaticMeshes, freezeStaticSubtree } from '../render/staticBatcher';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -70,7 +71,7 @@ export const drawCallPerfScenarios = [
       const mat = new THREE.MeshStandardMaterial({ color: 0x808080, roughness: 0.8, metalness: 0.05 });
       for (let i = 0; i < 4; i++) {
         const g = new THREE.BoxGeometry(2, 2, 2);
-        const offsetX = i < 2 ? i * 3 : 600 + (i - 2) * 3;
+        const offsetX = i < 2 ? i * 3 : 900 + (i - 2) * 3;
         g.translate(offsetX, 0, 0); // synthetic fixture: mesh.position stays at origin
         root.add(new THREE.Mesh(g, mat));
       }
@@ -209,6 +210,104 @@ export const drawCallPerfScenarios = [
       expect(batches[0].material.vertexColors && batches[0].material.customProgramCacheKey() === 'vertex-emissive-v1', 'uses vertex-emissive shader hook');
       expect(!rMat.vertexColors && !gMat.vertexColors && rMat.emissive.getHex() === 0xff0000, 'source emissive materials untouched');
       expect(root.children.length === 2, 'non-proportional emissive mesh stays separate');
+    },
+  },
+  {
+    name: 'static batcher: splits shadow vs non-shadow cell sizes, prunes empty groups, and freezes static subtrees',
+    run: () => {
+      const root = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.8, metalness: 0.05 });
+      const mkBox = (x: number, cast: boolean) => {
+        const g = new THREE.BoxGeometry(1, 1, 1);
+        g.translate(x, 0, 0); // synthetic fixture
+        const m = new THREE.Mesh(g, mat);
+        m.castShadow = cast;
+        return m;
+      };
+      // Non-shadow meshes at x=100 and x=600 share cell (0,0) under CELL_NO_SHADOW=800
+      const gNoShadow = new THREE.Group();
+      gNoShadow.add(mkBox(100, false), mkBox(600, false)); // synthetic fixture
+      // Shadow meshes at x=100 and x=400 split into separate cells under CELL_SHADOW=320
+      const gShadow = new THREE.Group();
+      gShadow.add(mkBox(100, true), mkBox(400, true)); // synthetic fixture
+      const gShadowPair = new THREE.Group();
+      gShadowPair.add(mkBox(102, true), mkBox(402, true)); // synthetic fixture
+      const emptyWrap = new THREE.Group();
+      emptyWrap.add(gNoShadow);
+      root.add(emptyWrap, gShadow, gShadowPair);
+
+      const stats = batchStaticMeshes(root, []);
+      expect(stats.batches === 3, `expected 3 batches (1 non-shadow + 2 shadow), got ${stats.batches}`);
+      expect((stats.prunedGroups ?? 0) >= 3, `expected empty groups pruned, got ${stats.prunedGroups}`);
+
+      // Freeze static nodes while keeping a dynamic child and its ancestor chain live
+      const dynParent = new THREE.Group();
+      const dynChild = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+      dynParent.add(dynChild);
+      const staticLeaf = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+      root.add(dynParent, staticLeaf);
+      const fr = freezeStaticSubtree(root, [dynChild]);
+      expect(fr.frozen > 0 && fr.dynamic >= 3, `unexpected freeze counts: ${JSON.stringify(fr)}`);
+      expect(!staticLeaf.matrixAutoUpdate && !staticLeaf.matrixWorldAutoUpdate, 'static leaf should be frozen');
+      expect(root.matrixWorldAutoUpdate && dynParent.matrixWorldAutoUpdate && dynChild.matrixWorldAutoUpdate, 'dynamic chain stays active');
+    },
+  },
+  {
+    name: 'static batcher: singleCell merges straddling origin meshes and mergeSmallCellsBelowVerts collapses low-tri non-shadow cells',
+    run: () => {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.8, metalness: 0.05 });
+      const localRoot = new THREE.Group();
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mat);
+          m.position.set(sx, 0, sz);
+          localRoot.add(m);
+        }
+      }
+      const localStats = batchStaticMeshes(localRoot, [], { singleCell: true });
+      expect(localStats.batches === 1 && localStats.meshesMerged === 4, `singleCell should merge all 4 origin-straddling meshes (batches=${localStats.batches})`);
+
+      const cityRoot = new THREE.Group();
+      const mkBox = (x: number, cast: boolean) => {
+        const g = new THREE.BoxGeometry(1, 1, 1);
+        g.translate(x, 0, 0); // synthetic fixture
+        const m = new THREE.Mesh(g, mat);
+        m.castShadow = cast;
+        return m;
+      };
+      // Non-shadow boxes across x=0 and x=900 (different cells) collapse into 1 batch under mergeSmallCellsBelowVerts
+      cityRoot.add(mkBox(0, false), mkBox(900, false)); // synthetic fixture
+      // Shadow-casting boxes stay split across CELL_SHADOW=320 even with mergeSmallCellsBelowVerts
+      cityRoot.add(mkBox(0, true), mkBox(2, true), mkBox(400, true), mkBox(402, true)); // synthetic fixture
+      const cityStats = batchStaticMeshes(cityRoot, [], { mergeSmallCellsBelowVerts: 36_000 });
+      expect(cityStats.batches === 3, `expected 3 batches (1 merged non-shadow + 2 shadow), got ${cityStats.batches}`);
+    },
+  },
+  {
+    name: 'prop meshes: merges same-material asset parts per variant mask and updates poses cleanly',
+    run: () => {
+      const dummyMat = new THREE.MeshStandardMaterial({ color: 0x999999 });
+      const keys: PropMaterialKey[] = [
+        'hydrant', 'newsBlue', 'newsYellow', 'newsWindow', 'boothFrame', 'boothGlass', 'boothSign', 'benchWood', 'iron',
+        'binGreen', 'concrete', 'bush', 'dumpster', 'dumpsterLid', 'pallet', 'carton', 'drum', 'drumRed', 'bollard',
+      ];
+      const materials = Object.fromEntries(keys.map((k) => [k, dummyMat])) as unknown as Record<PropMaterialKey, THREE.Material>;
+      const instances = [
+        { id: 'h1', asset: 'hydrant' as const, x: 5, y: 0, z: 5, yaw: 0, variant: 0 }, // synthetic fixture
+        { id: 'h2', asset: 'hydrant' as const, x: 15, y: 0, z: 5, yaw: 0, variant: 0 }, // synthetic fixture
+        { id: 'b1', asset: 'phone_booth' as const, x: 25, y: 0, z: 5, yaw: 0, variant: 0 }, // synthetic fixture
+      ];
+      const built = buildPropMeshes(instances, materials);
+      const hydrants = built.group.children.filter((c) => c.name.startsWith('hydrant:'));
+      expect(hydrants.length === 1, `hydrant should merge all 4 parts into 1 InstancedMesh, got ${hydrants.length}`);
+      const boothFrames = built.group.children.filter((c) => c.name === 'phone_booth:boothFrame');
+      expect(boothFrames.length === 1, `phone_booth frames should merge into 1 InstancedMesh, got ${boothFrames.length}`);
+
+      const moved = new THREE.Matrix4().makeTranslation(50, 1, 60); // synthetic fixture
+      built.setPose('h2', moved);
+      const readBack = new THREE.Matrix4();
+      (hydrants[0] as THREE.InstancedMesh).getMatrixAt(1, readBack);
+      expect(readBack.elements[12] === 50 && readBack.elements[13] === 1 && readBack.elements[14] === 60, 'setPose should update the merged instance matrix');
     },
   },
 ];
