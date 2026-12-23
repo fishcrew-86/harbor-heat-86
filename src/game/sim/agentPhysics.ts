@@ -1,3 +1,4 @@
+import { resolveRampSides } from './rampSides';
 import type { AgentState, CityConfig, ItemEntity, PlayerInput, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
@@ -136,6 +137,7 @@ export function stepAgentOnFoot(
   // never lands them inside a box.
   const probe = { x: agent.pos.x, y: Math.min(agent.pos.y, agent.lastGroundY ?? agent.pos.y), z: agent.pos.z };
   resolveHorizontalCollisions(probe, AGENT_RADIUS, AGENT_HEIGHT, colliders);
+  resolveRampSides(probe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
   agent.pos.x = probe.x;
   agent.pos.z = probe.z;
   // Pushed back by a wall: drop the velocity into it so the player slides along instead of sticking.

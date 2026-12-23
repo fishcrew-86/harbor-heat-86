@@ -612,7 +612,7 @@ export const CITY_CONFIG: CityConfig = {
       x: -32.0,
       z: -84.5,
       baseY: 0.0,
-      topY: 3.3,
+      topY: 4.3, // a little above the annex roof (4.2), which every car could only hit the side of before
       length: 11.0,
       width: 6.5,
       dirX: 0,
@@ -632,7 +632,7 @@ export const CITY_CONFIG: CityConfig = {
       x: 62.0,
       z: 65.5,
       baseY: 0.0,
-      topY: 3.7,
+      topY: 4.2, // a sedan at full speed clears the far bank with a metre or two to spare
       length: 12.0,
       width: 7.2,
       dirX: 0,

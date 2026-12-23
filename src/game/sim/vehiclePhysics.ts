@@ -1,6 +1,7 @@
 import type { CityConfig, PlayerInput, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
+import { resolveRampSides } from './rampSides';
 import { stepBoatPhysics } from './boatPhysics';
 import { recoverPlane, stepPlanePhysics } from './planePhysics';
 
@@ -220,7 +221,9 @@ export function stepVehiclePhysics(
     : above <= 0 && v.vel.y <= groundVy + 3.0;
   // leaving a lip or crest (or a ramp's end over a drop): the suspension has soaked up the first CREST_ABSORB of it
   if (wasGrounded && !contact && excess > 0) {
-    v.vel.y = groundVy + Math.max(0, excess - CREST_ABSORB) * CREST_RETAIN;
+    // Over a drop there's no ground left to follow: whatever slopes away down there must not pull the car after it.
+    const follow = above >= STEP_DOWN ? Math.max(groundVy, Math.min(0, v.vel.y)) : groundVy;
+    v.vel.y = follow + Math.max(0, v.vel.y - follow - CREST_ABSORB) * CREST_RETAIN;
     // take off from the top of the lip (a deck edge can sit a few cm above a ramp's last step)
     v.pos.y = Math.max(prevY, surf.y) + v.vel.y * dt;
   }
@@ -253,7 +256,9 @@ export function stepVehiclePhysics(
   }
 
   // Horizontal solid wall/building/pillar/barricade collisions
-  const col = resolveHorizontalCollisions(v.pos, spec.radius, spec.height, colliders);
+  const wall = resolveHorizontalCollisions(v.pos, spec.radius, spec.height, colliders);
+  const side = resolveRampSides(v.pos, spec.radius, spec.height, city.ramps);
+  const col = side.hit && !wall.hit ? { ...wall, ...side } : wall;
   if (col.hit) {
     const vn = v.vel.x * col.normalX + v.vel.z * col.normalZ;
     // Armored Ram Bumper on Van/Truck can punch straight through a Bridge Roadblock Barricade at speed!
