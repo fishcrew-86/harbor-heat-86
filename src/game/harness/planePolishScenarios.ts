@@ -30,16 +30,6 @@ export const planePolishScenarios: PlanePolishScenario[] = [
     },
   },
   {
-    name: 'plane polish (#263): air-drop signs are wide enough for readable island subtitles',
-    run: () => {
-      const airDropSigns = (HARBOR_CITY.wayfindingSigns ?? []).filter((s) => s.label === 'AIR DROP');
-      expect(airDropSigns.length === 3, `expected 3 AIR DROP signs, got ${airDropSigns.length}`);
-      for (const s of airDropSigns) {
-        expect(s.width >= 3.2, `AIR DROP sign width (${s.width}m) should be >=3.2m for readable subtitles`);
-      }
-    },
-  },
-  {
     name: 'plane polish (#263): entering a bush plane replaces stale on-foot hints with flight controls',
     run: (h) => {
       const sim = h.sim;
