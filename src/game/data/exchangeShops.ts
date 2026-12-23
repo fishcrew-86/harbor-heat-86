@@ -2,7 +2,7 @@ import { OLD_TOWN_SHOP_FIXTURES } from './oldTownShops';
 import type { BuildingDef, PropDef } from './types';
 
 /**
- * Furniture you bump into in the hand-dressed North Exchange shops: Flip Side Records, Rewind Video and Sunrise Diner.
+ * Furniture you bump into in the hand-dressed North Exchange shops: Flip Side Records, Rewind Video, Night Owl Mart and Sunrise Diner.
  * Shop-local metres from the building's centre: x to the right and z towards the front door, as a customer leaving sees it.
  * The dressing (render/exchangeShopInteriors.ts) draws each piece at these same boxes, so what you see is what you bump into.
  * Sidewalk slabs run a metre under the shops' outer edge on the avenue side, so a piece there needs its centre over the shop floor.
@@ -39,6 +39,14 @@ export const EXCHANGE_SHOP_FIXTURES: Record<string, ShopFixture[]> = {
     f('tv_stack', 6.7, 6.2, 1.1, 1.7, 1.75),
     f('gumball', 3, 6.8, 0.5, 0.5, 1.2),
     f('back_shelf', 6.95, 1, 1.3, 3.6, 2.3),
+  ],
+  exchange_mart: [
+    f('cooler', -7.1, 0.7, 0.9, 6, 2.15),
+    f('aisle_shelf', -4.4, 0.8, 1.1, 4.4, 1.5),
+    f('magazine_rack', -4.9, 6.15, 3.8, 0.6, 1.2),
+    f('drink_bar', 5.4, 6.05, 3.6, 0.8, 0.95),
+    f('back_shelf', 7.1, 0.7, 0.9, 4.4, 2.3),
+    f('arcade', 7.05, 3.95, 0.9, 0.8, 1.85),
   ],
   exchange_diner: [
     f('counter_long', 4.2, 3.6, 1.4, 2, 1.1),

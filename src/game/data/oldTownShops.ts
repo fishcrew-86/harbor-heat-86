@@ -1,7 +1,7 @@
 import type { ShopFixture } from './exchangeShops';
 
 /**
- * Furniture you bump into in the hand-dressed Old Town shops: Foundry Pawn, Shift Change Cafe and Iron Gate Market.
+ * Furniture you bump into in the hand-dressed Old Town shops: Foundry Pawn, Shift Change Cafe, Iron Gate Market and Last Call Liquors.
  * Same local frame and rules as data/exchangeShops.ts; drawn by render/oldTownShopInteriors.ts.
  */
 const f = (id: string, x: number, z: number, w: number, d: number, h: number): ShopFixture => ({ id, kind: 'counter', x, z, w, d, h });
@@ -37,5 +37,10 @@ export const OLD_TOWN_SHOP_FIXTURES: Record<string, ShopFixture[]> = {
     f('aisle_shelf', -3.6, 0.6, 1, 3.6, 1.5),
     f('produce', -4.4, 4.95, 3.8, 1.1, 0.95),
     f('news_rack', 5.1, 5.25, 2.2, 0.6, 1.1),
+  ],
+  old_town_liquor: [
+    f('wall_shelf', -4.3, 1.6, 0.7, 5, 2.2),
+    f('wine_bin', -3.35, 5.1, 2, 0.9, 0.85),
+    f('beer_stack', 3.5, 4.95, 1.9, 0.9, 1.15),
   ],
 };

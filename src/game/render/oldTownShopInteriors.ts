@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { CAFE_STOOL_Z, CAFE_WINDOW_STOOL_X } from '../data/oldTownShops';
 import type { BuildingDef } from '../data/types';
 import type { Draw } from './interiorKit';
-import { CEIL, neonText, pick, poster, rand, shopKit } from './shopInteriorKit';
+import { CEIL, goods, LABELS, neonText, pick, poster, rand, shopKit } from './shopInteriorKit';
 
-/** Hand-dressed Old Town shops: Foundry Pawn, Shift Change Cafe and Iron Gate Market (shared parts: shopInteriorKit.ts). */
+/** Hand-dressed Old Town shops: Foundry Pawn, Shift Change Cafe, Iron Gate Market and Last Call Liquors (shared parts: shopInteriorKit.ts). */
 const STOCK_Z = -2.6;
 const COUNTER_X = 3.6;
 const COUNTER_Z = 1.2;
@@ -549,55 +549,6 @@ export function dressMarket(group: THREE.Group, b: BuildingDef): void {
   const yellow = std(0xe3b13a, 0.75);
   k.shell(7, tiles('#c9bfa2', '#7f9a92', '#8d866f'), 1, [[blue, 0, 1.05], [white, 1.05, 1.15], [cream, 1.15, 3], [red, 3, 3.1], [cream, 3.1, CEIL]], cream);
 
-  const LABELS = ['#b8332a', '#e3b13a', '#2f6f78', '#4f8a48', '#d9742c', '#e9e2cc', '#7b3f73', '#24507e'] as const;
-  /** Shelves of tins, boxes and bottles seen face-on: the painted front of a shelf unit */
-  const goods = (seed: number, cols: number, rows: number, kinds: ('tin' | 'box' | 'bottle')[]): Draw => (ctx, w, h) => {
-    const r = rand(seed);
-    ctx.fillStyle = '#2f2a25';
-    ctx.fillRect(0, 0, w, h);
-    const rh = h / rows;
-    for (let j = 0; j < rows; j++) {
-      const kind = kinds[j % kinds.length];
-      const base = (j + 1) * rh - rh * 0.1;
-      const cw = w / cols;
-      let c = '';
-      let ink = '';
-      for (let i = 0; i < cols; i++) {
-        if (i % 3 === 0) { // products come in runs of three
-          c = pick(LABELS, r());
-          ink = c === '#e9e2cc' || c === '#e3b13a' ? '#2f2a25' : '#f4ecd4';
-        }
-        const x = i * cw + cw * 0.07;
-        const a = cw * 0.86;
-        const t = rh * (kind === 'box' ? 0.78 : kind === 'tin' ? 0.56 : 0.76);
-        const y = base - t;
-        ctx.fillStyle = c;
-        if (kind === 'bottle') {
-          ctx.fillRect(x + a * 0.08, y + t * 0.36, a * 0.84, t * 0.64);
-          ctx.fillRect(x + a * 0.34, y, a * 0.32, t * 0.4);
-          ctx.fillStyle = '#f4ecd4';
-          ctx.fillRect(x + a * 0.08, y + t * 0.52, a * 0.84, t * 0.26);
-        } else {
-          ctx.fillRect(x, y, a, t);
-          ctx.fillStyle = ink;
-          ctx.fillRect(x, y + t * 0.2, a, t * 0.16);
-          ctx.beginPath();
-          ctx.arc(x + a / 2, y + t * 0.65, a * 0.22, 0, Math.PI * 2);
-          ctx.fill();
-          if (kind === 'tin') {
-            ctx.fillStyle = '#b9bcb6';
-            ctx.fillRect(x, y, a, t * 0.07);
-            ctx.fillRect(x, base - t * 0.07, a, t * 0.07);
-          }
-        }
-      }
-      ctx.fillStyle = '#d8d0b8';
-      ctx.fillRect(0, base, w, rh * 0.1);
-      ctx.fillStyle = '#b8332a';
-      for (let i = 1; i < cols; i += 3) ctx.fillRect(i * cw + cw * 0.15, base + rh * 0.02, cw * 0.7, rh * 0.06);
-    }
-  };
-
   // the counter: sweets under the till, scales, a jar or two
   k.counter(COUNTER_Z, 3.4, blue, wood, white);
   mural(goods(8, 24, 3, ['box', 'tin', 'box']), 1024, 2.2, 0.66, COUNTER_X - 0.67, 0.52, COUNTER_Z + 0.4, -Math.PI / 2);
@@ -735,4 +686,180 @@ export function dressMarket(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-4.3, 1.7], [-4.3, -0.9], [0.4, 1.7], [0.5, -0.8], [4.6, 1.5]] as const) k.panel(x, z, 0xfff0d2, 4.4);
   k.frontWall([-5.2, -3.3, 3.3, 5.2], 0xfff0d2);
   k.stockroom(7, -5.8, -3.7, 2.4);
+}
+
+/** Rows of liquor bottles seen face-on: tall, squat and long-necked, in glass colours */
+const bottles = (seed: number, cols: number, rows: number, back: string): Draw => (ctx, w, h) => {
+  const r = rand(seed);
+  ctx.fillStyle = back;
+  ctx.fillRect(0, 0, w, h);
+  const rh = h / rows;
+  const cw = w / cols;
+  for (let j = 0; j < rows; j++) {
+    const base = (j + 1) * rh - rh * 0.09;
+    let glassy = '';
+    let label = '';
+    let kind = 0;
+    for (let i = 0; i < cols; i++) {
+      if (i % 3 === 0) { // each brand comes in a run of three
+        glassy = pick(['#8a4a1c', '#2f5a34', '#c98a2e', '#dbe6e2', '#5a2430', '#b5642a', '#3c6f86'], r());
+        label = pick(['#f4ecd4', '#1f1d22', '#b8332a', '#e3b13a'], r());
+        kind = Math.floor(r() * 3);
+      }
+      const t = rh * [0.76, 0.6, 0.7][kind];
+      const a = cw * [0.62, 0.84, 0.7][kind];
+      const x = i * cw + (cw - a) / 2;
+      const neck = [0.34, 0.26, 0.48][kind];
+      ctx.fillStyle = glassy;
+      ctx.fillRect(x, base - t * (1 - neck), a, t * (1 - neck));
+      ctx.beginPath(); // shoulders
+      ctx.moveTo(x, base - t * (1 - neck) + 1);
+      ctx.lineTo(x + a * 0.34, base - t * (1 - neck * 0.55));
+      ctx.lineTo(x + a * 0.66, base - t * (1 - neck * 0.55));
+      ctx.lineTo(x + a, base - t * (1 - neck) + 1);
+      ctx.fill();
+      ctx.fillRect(x + a * 0.34, base - t, a * 0.32, t * neck);
+      ctx.fillStyle = label === '#1f1d22' ? '#c79a3c' : '#2a2320';
+      ctx.fillRect(x + a * 0.3, base - t, a * 0.4, t * 0.07);
+      ctx.fillStyle = label;
+      ctx.fillRect(x, base - t * 0.46, a, t * 0.3);
+      ctx.fillStyle = label === '#f4ecd4' || label === '#e3b13a' ? '#7a2436' : '#f4ecd4';
+      ctx.fillRect(x + a * 0.16, base - t * 0.36, a * 0.68, t * 0.06);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(x + a * 0.1, base - t * (0.96 - neck), a * 0.1, t * (0.94 - neck));
+    }
+    ctx.fillStyle = '#5a3c28';
+    ctx.fillRect(0, base, w, rh * 0.09);
+    ctx.fillStyle = '#f4ecd4';
+    for (let i = 1; i < cols; i += 3) ctx.fillRect(i * cw + cw * 0.1, base + rh * 0.015, cw * 0.8, rh * 0.06);
+  }
+};
+
+export function dressLiquor(group: THREE.Group, b: BuildingDef): void {
+  const k = shopKit(group, b, STOCK_Z, COUNTER_X);
+  const { std, glow, box, cyl, light, mural, sign, fixture } = k;
+  const wood = std(0x7a5236, 0.75);
+  const dark = std(0x4a3226, 0.75);
+  const tan = std(0xd6b684, 0.9);
+  const brass = std(0xc79a3c, 0.45, 0.45);
+  const black = std(0x1d1c1f, 0.55);
+  const steel = std(0xa4a8a9, 0.5, 0.45);
+  const red = std(0xa8322a, 0.7);
+  const white = std(0xe8e2d2, 0.8);
+  const blue = std(0x2f5f86, 0.75);
+  const yellow = std(0xe3b13a, 0.75);
+  k.shell(5, tiles('#8a4a3c', '#c3a277', '#5c3428'), 1.1, [[dark, 0, 1.1], [brass, 1.1, 1.18], [tan, 1.18, CEIL]], tan);
+
+  // the wall of whisky down the left side
+  const shelf = fixture('wall_shelf');
+  const face = shelf.x + shelf.w / 2;
+  box(wood, shelf.w - 0.06, 2.16, shelf.d, shelf.x - 0.03, 1.14, shelf.z);
+  mural(bottles(5, 36, 5, '#3a251a'), 2048, shelf.d - 0.12, 2, face - 0.05, 1.16, shelf.z, Math.PI / 2);
+  for (let j = 0; j <= 5; j++) box(wood, 0.12, 0.035, shelf.d, face - 0.02, 0.16 + j * 0.4, shelf.z);
+  for (let i = 0; i <= 3; i++) box(dark, 0.13, 2.16, 0.06, face - 0.02, 1.14, shelf.z - shelf.d / 2 + 0.03 + (i * (shelf.d - 0.06)) / 3);
+  box(dark, shelf.w, 0.1, shelf.d + 0.06, shelf.x, 2.27, shelf.z);
+  sign('WHISKEY · RUM · GIN', '', 3.2, 0.4, -4.56, 2.72, shelf.z, Math.PI / 2, { bg: '#7a2436', fg: '#f4e2b4', trim: '#c79a3c' }, dark);
+
+  // the counter, with the good stuff lit on the wall behind it
+  k.counter(COUNTER_Z, 3.4, wood, dark, brass);
+  for (const z of [-0.2, 0.7, 1.6, 2.5]) box(dark, 0.03, 0.6, 0.6, COUNTER_X - 0.66, 0.52, z);
+  k.register(COUNTER_X + 0.15, 1.11, COUNTER_Z + 0.9);
+  box(wood, 0.24, 1.7, 3.2, 4.5, 2.15, COUNTER_Z);
+  mural(bottles(17, 24, 4, '#c98f3c'), 1536, 3.08, 1.58, 4.37, 2.15, COUNTER_Z, -Math.PI / 2, true);
+  for (let j = 0; j <= 4; j++) box(dark, 0.14, 0.035, 3.2, 4.33, 1.36 + j * 0.395, COUNTER_Z);
+  light(0xffc070, 1.6, 2.6, 3.4, 2.2, COUNTER_Z);
+  sign('ID, PLEASE', 'YES, YOU', 1.3, 0.42, 4.54, 3.3, COUNTER_Z, -Math.PI / 2, { bg: '#e8e2d2', fg: '#a8322a', trim: '#a8322a' }, dark);
+  // miniatures, a tip jar, a bell
+  for (let i = 0; i < 8; i++) {
+    const z = COUNTER_Z - 1.45 + (i % 4) * 0.12;
+    const x = COUNTER_X - 0.35 + Math.floor(i / 4) * 0.13;
+    cyl([red, blue, yellow, brass][i % 4], 0.035, 0.12, x, 1.17, z, 'y', 8);
+    cyl([red, blue, yellow, brass][i % 4], 0.014, 0.06, x, 1.26, z, 'y', 6);
+  }
+  cyl(clear(), 0.08, 0.2, COUNTER_X - 0.3, 1.21, COUNTER_Z - 0.3, 'y', 14);
+  cyl(brass, 0.07, 0.05, COUNTER_X - 0.3, 1.14, COUNTER_Z - 0.3, 'y', 14);
+  cyl(steel, 0.07, 0.05, COUNTER_X - 0.38, 1.13, COUNTER_Z + 0.25, 'y', 14);
+  cyl(brass, 0.02, 0.03, COUNTER_X - 0.38, 1.17, COUNTER_Z + 0.25, 'y', 8);
+
+  // wine in tilted racks under the left window
+  const wine = fixture('wine_bin');
+  box(dark, wine.w, 0.1, wine.d, wine.x, 0.12, wine.z);
+  for (const s of [-1, 1]) box(wood, 0.06, 0.8, wine.d, wine.x + s * (wine.w / 2 - 0.03), 0.47, wine.z);
+  box(wood, wine.w, 0.05, wine.d, wine.x, 0.84, wine.z);
+  const glassGreen = std(0x2f4a34, 0.35);
+  const glassRed = std(0x5a2430, 0.35);
+  for (let j = 0; j < 3; j++) {
+    if (j) box(wood, wine.w - 0.1, 0.025, wine.d - 0.08, wine.x, 0.16 + j * 0.23, wine.z);
+    for (let i = 0; i < 10; i++) {
+      const x = wine.x - 0.84 + i * 0.187;
+      const y = 0.24 + j * 0.23;
+      const m = (i + j) % 3 ? glassGreen : glassRed;
+      cyl(m, 0.062, 0.5, x, y, wine.z, 'z', 10);
+      for (const s of [-1, 1]) cyl((i + j) % 2 ? red : brass, 0.03, 0.08, x, y, wine.z + s * 0.29, 'z', 8);
+    }
+  }
+  for (let i = 0; i < 6; i++) { // a few stood on top, facing both ways
+    const x = wine.x - 0.75 + i * 0.3;
+    cyl(i % 2 ? glassRed : glassGreen, 0.05, 0.22, x, 0.98, wine.z, 'y', 12);
+    cyl(i % 2 ? glassRed : glassGreen, 0.018, 0.12, x, 1.14, wine.z, 'y', 8);
+    cyl(white, 0.052, 0.09, x, 0.97, wine.z, 'y', 12);
+  }
+
+  // cases of beer stacked in the right window
+  const beer = fixture('beer_stack');
+  const cases: [THREE.Material, string, string, string][] = [[red, '#a8322a', '#f4ecd4', 'GULL'], [blue, '#2f5f86', '#e3b13a', 'PIER 9'], [yellow, '#e3b13a', '#7a2436', 'BUOY']];
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+    if (j === 3 && (i === 0 || i === 3)) continue;
+    const [mat, bg, ink, name] = cases[(i + j * 2) % 3];
+    const x = beer.x - 0.705 + i * 0.47;
+    const y = 0.07 + 0.14 + j * 0.275;
+    box(mat, 0.45, 0.265, beer.d - 0.1, x, y, beer.z);
+    const label: Draw = (ctx, w, h) => {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = ink;
+      ctx.fillRect(0, h * 0.12, w, h * 0.08);
+      ctx.fillRect(0, h * 0.8, w, h * 0.08);
+      ctx.textAlign = 'center';
+      ctx.font = `bold ${Math.round(h * 0.42)}px Arial`;
+      ctx.fillText(name, w / 2, h * 0.65, w * 0.86);
+    };
+    for (const s of [-1, 1]) mural(label, 160, 0.44, 0.255, x, y, beer.z + s * (beer.d / 2 - 0.045), s > 0 ? 0 : Math.PI);
+    if (i === (j === 3 ? 1 : 0)) mural(label, 192, beer.d - 0.12, 0.255, x - 0.23, y, beer.z, -Math.PI / 2); // the end the door sees
+  }
+
+  // walls: the shop's neon with a martini glass, a beer sign, a clock that says it is nearly time
+  box(black, 2.5, 1.24, 0.08, -3.3, 2.5, BACK + 0.03);
+  mural((ctx, w, h) => {
+    neonText([['Last Call', '#ff6fb0', 0.34, 0.46]], '#ffc23c')(ctx, w, h);
+    ctx.lineWidth = h * 0.028;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#4ae0d0';
+    ctx.shadowColor = '#4ae0d0';
+    ctx.shadowBlur = h * 0.06;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, h * 0.74);
+    ctx.lineTo(w * 0.42, h * 0.57);
+    ctx.lineTo(w * 0.58, h * 0.57);
+    ctx.lineTo(w * 0.5, h * 0.74);
+    ctx.lineTo(w * 0.5, h * 0.87);
+    ctx.moveTo(w * 0.45, h * 0.87);
+    ctx.lineTo(w * 0.55, h * 0.87);
+    ctx.stroke();
+  }, 768, 2.4, 1.14, -3.3, 2.5, BACK + 0.075, 0, true);
+  light(0xff8a70, 1.3, 4.5, -3.2, 2.3, STOCK_Z + 1.6);
+  mural(bottles(29, 15, 3, '#3a251a'), 1024, 2.3, 1.2, -3.35, 0.78, BACK + 0.09, 0);
+  box(wood, 2.4, 1.3, 0.1, -3.35, 0.78, BACK + 0.03);
+  cyl(brass, 0.3, 0.06, 3.1, 2.75, BACK + 0.03, 'z', 28);
+  cyl(glow(0xf2ead6, 0xf2e2bc, 0.1, 0.5), 0.26, 0.07, 3.1, 2.75, BACK + 0.03, 'z', 28);
+  box(black, 0.03, 0.2, 0.02, 3.06, 2.83, BACK + 0.08).rotation.z = 0.35; // five to two
+  box(black, 0.035, 0.14, 0.02, 3.15, 2.79, BACK + 0.08).rotation.z = -0.95;
+  sign('WE CLOSE AT 2', 'WE MEAN IT', 1.7, 0.5, 3.3, 2, BACK + 0.03, 0, { bg: '#1d1c1f', fg: '#ffc23c', trim: '#c79a3c' }, brass);
+  sign('COLD BEER', '', 1.5, 0.36, 3.4, 2.98, FRONT, Math.PI, { bg: '#2f5f86', fg: '#f4ecd4', trim: '#e3b13a' }, dark);
+  k.openSign(-3.85, 0.95);
+  k.curtain([std(0x7a2436, 0.9), std(0x64202f, 0.9)], 16);
+
+  for (const [x, z] of [[-2.4, 1.8], [-2.4, -0.7], [1.2, 2.6], [1.2, -0.4]] as const) k.panel(x, z, 0xffdca4, 4.6);
+  k.frontWall([-3.3, 3.3], 0xffdca4);
+  k.stockroom(5, -3.8, -3.7, 2.4);
 }

@@ -133,8 +133,6 @@ const shopFixtures: PropDef[] = buildings.flatMap((building) => {
 
 const storefrontProps: PropDef[] = [
   ...dressedShopProps(buildings),
-  { id: 'night_owl_cooler', kind: 'counter', x: 128.8, z: SOUTH - 107.8, baseY: 0, width: 0.9, depth: 5.6, yaw: 0, height: 2.1, color: 0xcfe0e4, solid: true },
-  { id: 'night_owl_aisle', kind: 'counter', x: 132.6, z: SOUTH - 107.4, baseY: 0, width: 1, depth: 4, yaw: 0, height: 1.5, color: 0xb94f3d, solid: true },
   { id: 'night_owl_bench', kind: 'table', x: 130.4, z: SOUTH - 101.9, baseY: 0, width: 2.8, depth: 0.65, height: 0.58, yaw: 0, color: 0x9d6541, solid: true },
   { id: 'night_owl_news_boxes', kind: 'counter', x: 141.2, z: SOUTH - 101.9, baseY: 0, width: 1.2, depth: 0.5, height: 1, yaw: 0, color: 0x2f6fa8, solid: true },
   { id: 'night_owl_atm', kind: 'counter', x: 143.1, z: SOUTH - 102.6, baseY: 0, width: 1, depth: 0.7, yaw: 0, height: 1.9, color: 0x52616a, solid: true },
