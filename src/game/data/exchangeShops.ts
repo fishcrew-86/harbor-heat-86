@@ -1,3 +1,4 @@
+import { OLD_TOWN_SHOP_FIXTURES } from './oldTownShops';
 import type { BuildingDef, PropDef } from './types';
 
 /**
@@ -58,16 +59,19 @@ export const EXCHANGE_SHOP_FIXTURES: Record<string, ShopFixture[]> = {
   ],
 };
 
-export function exchangeShopProps(buildings: BuildingDef[]): PropDef[] {
-  return buildings.flatMap((b) => (EXCHANGE_SHOP_FIXTURES[b.id] ?? []).map((p): PropDef => ({
+/** Every hand-dressed Quick Stop's furniture, by building id */
+export const SHOP_FIXTURES: Record<string, ShopFixture[]> = { ...EXCHANGE_SHOP_FIXTURES, ...OLD_TOWN_SHOP_FIXTURES };
+
+export function dressedShopProps(buildings: BuildingDef[]): PropDef[] {
+  return buildings.flatMap((b) => (SHOP_FIXTURES[b.id] ?? []).map((p): PropDef => ({
     id: `${b.id}_${p.id}`, kind: p.kind, x: b.x + p.x, z: b.z + p.z, baseY: 0, width: p.w, depth: p.d, height: p.h,
     yaw: 0, color: 0x987d66, solid: true,
   })));
 }
 
-const DRAWN = new Set(Object.entries(EXCHANGE_SHOP_FIXTURES).flatMap(([id, list]) =>
+const DRAWN = new Set(Object.entries(SHOP_FIXTURES).flatMap(([id, list]) =>
   // the counter, stock shelf, stockroom wall and curtain every Quick Stop has are dressed here too
-  [...list.map((p) => p.id), 'counter', 'shelf', 'stockroom_-1', 'stockroom_1', 'stock_curtain'].map((p) => `${id}_${p}`)));
+  [...list.map((p) => p.id), 'counter', 'shelf', 'stockroom_-1', 'stockroom_1', 'stockroom_wall_-1', 'stockroom_wall_1', 'stock_curtain'].map((p) => `${id}_${p}`)));
 
 /** Props the shop dressing draws itself, so the scene must not add a plain box for them. */
 export const isDressedShopProp = (propId: string): boolean => DRAWN.has(propId);

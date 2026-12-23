@@ -1,4 +1,4 @@
-import { exchangeShopProps } from './exchangeShops';
+import { dressedShopProps } from './exchangeShops';
 import { addHarborBank } from './harborBank';
 import { addJewelryExchange } from './jewelryExchange';
 import { addArtGallery } from './artGallery';
@@ -132,7 +132,7 @@ const shopFixtures: PropDef[] = buildings.flatMap((building) => {
 });
 
 const storefrontProps: PropDef[] = [
-  ...exchangeShopProps(buildings),
+  ...dressedShopProps(buildings),
   { id: 'night_owl_cooler', kind: 'counter', x: 128.8, z: SOUTH - 107.8, baseY: 0, width: 0.9, depth: 5.6, yaw: 0, height: 2.1, color: 0xcfe0e4, solid: true },
   { id: 'night_owl_aisle', kind: 'counter', x: 132.6, z: SOUTH - 107.4, baseY: 0, width: 1, depth: 4, yaw: 0, height: 1.5, color: 0xb94f3d, solid: true },
   { id: 'night_owl_bench', kind: 'table', x: 130.4, z: SOUTH - 101.9, baseY: 0, width: 2.8, depth: 0.65, height: 0.58, yaw: 0, color: 0x9d6541, solid: true },

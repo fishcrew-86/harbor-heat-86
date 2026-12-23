@@ -1,4 +1,5 @@
-import { frontWindowHoles, SHOP_INTERIORS, wallAround } from './exchangeShopInteriors';
+import { frontWindowHoles, wallWithOpenings } from './shopInteriorKit';
+import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
@@ -238,14 +239,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   const dressShop = SHOP_INTERIORS[b.id];
   const addWall = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number) => {
     // a hand-dressed shop shows itself through its front windows: leave the openings out of the wall
-    if (dressShop && cz > 0 && sz === t) {
-      const pieces = wallAround([cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2], frontWindowHoles(b));
-      if (pieces.length > 1) {
-        for (const [x0, x1, y0, y1] of pieces) addWall((x0 + x1) / 2, (y0 + y1) / 2, cz, x1 - x0, y1 - y0, sz);
-        return;
-      }
-    }
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), wallMat);
+    const front = dressShop && cz > 0 && sz === t ? wallWithOpenings([-sx / 2, sx / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - cx, x1 - cx, y0 - cy, y1 - cy]), sz) : null;
+    const m = new THREE.Mesh(front ?? new THREE.BoxGeometry(sx, sy, sz), wallMat);
     m.position.set(cx, cy, cz);
     m.castShadow = true;
     m.receiveShadow = true;

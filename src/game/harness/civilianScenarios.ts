@@ -331,7 +331,8 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
   {
     name: 'civilians: the drawn body never snaps round, out of a stumble or up off the ground',
     run: (h) => {
-      const t = town(h), p = walker(t), mesh = new PedestrianMeshes();
+      const t = town(h), mesh = new PedestrianMeshes();
+      let p = walker(t);
       const drawn = () => (mesh as unknown as { poses: Map<number, { drawn: THREE.Vector3[] }> }).poses.get(p.id)!.drawn.map((q) => q.clone());
       let time = 0, last: THREE.Vector3[] | null = null;
       const J = (j: Joint) => JOINTS.indexOf(j);
@@ -354,18 +355,34 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       for (let i = 0; i < 20; i++) frame();
       const off = facing(last!) - Math.atan2(Math.cos(p.yaw), -Math.sin(p.yaw));
       expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.1, `someone put down is drawn ${THREE.MathUtils.radToDeg(off).toFixed(0)} degrees off the way they face`);
-      // a stumble ends by regaining balance, then walking on
-      const q = p;
-      until(t, () => q.pos, () => q.state === 'walking' && q.speed > 0.5, 30, 'they should walk on', frame);
-      const back = { x: -Math.sin(q.yaw) * 2.6, y: 0, z: -Math.cos(q.yaw) * 2.6 };
-      t.pop.hit(q.id, hitOn(q, { damage: 0, knockdown: false, dv: back }));
-      let turn = 0, limb = 0;
-      for (let i = 0; i < 90; i++) {
-        const f = frame();
-        if (i < 12) continue; // the jolt itself is sudden
-        turn = Math.max(turn, f.turn);
-        limb = Math.max(limb, f.limb);
+      // a stumble ends by regaining balance, then walking on. Turning a corner on their own route is not part of the
+      // stumble: hit someone already facing the way they walk, and try the next if their route turns meanwhile.
+      const aligned = () => {
+        if (!last) return false;
+        const gap = facing(last) - Math.atan2(Math.cos(p.yaw), -Math.sin(p.yaw));
+        return Math.abs(Math.atan2(Math.sin(gap), Math.cos(gap))) < 0.1;
+      };
+      let turn = 0, limb = 0, straight = false;
+      for (const next of [p, ...t.pop.people.filter((o) => o !== p)].slice(0, 12)) {
+        p = next;
+        last = null;
+        until(t, () => next.pos, () => next.near && next.state === 'walking' && next.speed > 0.5 && aligned(), 30, 'they should walk on', frame);
+        const back = { x: -Math.sin(next.yaw) * 2.6, y: 0, z: -Math.cos(next.yaw) * 2.6 };
+        const yaw = next.yaw;
+        t.pop.hit(next.id, hitOn(next, { damage: 0, knockdown: false, dv: back }));
+        turn = limb = 0;
+        straight = true;
+        for (let i = 0; i < 90; i++) {
+          const f = frame();
+          if (Math.abs(next.yaw - yaw) > 0.01 || (next.state !== 'stumbling' && next.state !== 'walking')) straight = false;
+          if (i < 12) continue; // the jolt itself is sudden
+          turn = Math.max(turn, f.turn);
+          limb = Math.max(limb, f.limb);
+        }
+        if (straight) break;
       }
+      const q = p;
+      expect(straight, 'someone should walk straight on after a stumble');
       expect(turn < 260 && limb < 2.6, `after a stumble they turn ${turn.toFixed(0)} degrees/s and move a limb at ${limb.toFixed(1)} m/s`);
       // getting up takes effort
       t.pop.hit(q.id, hitOn(q));
