@@ -277,10 +277,13 @@ export function dressSynchemLab(group: THREE.Group): void {
   cyl(steel, 0.01, 0.9, 4.72, 2.0, -11.25, 'y', 6);
   sign('SHOWER', 'EMERGENCY USE', 1.1, 0.4, 4.5, 3.1, -11.6, 0, { bg: '#2f7d4f', fg: '#ffffff', trim: '#ffffff' }, steel);
   // freezers: insulated lids, a glass dome over each sample
+  // matte, because polished steel and glass here threw the ceiling lights back at the player as a white flare
+  const lid = std(0x9aa5a9, 0.85, 0.1);
+  const dome = new THREE.MeshStandardMaterial({ color: 0xcfe6e6, roughness: 0.7, transparent: true, opacity: 0.2, depthWrite: false });
   for (const x of [7, 9]) {
-    box(steel, 1.7, 0.05, 0.84, x, 1.02, -3.85);
-    box(glass, 0.7, 0.36, 0.5, x, 1.22, -3.85);
-    box(steel, 0.72, 0.03, 0.52, x, 1.41, -3.85);
+    box(lid, 1.7, 0.05, 0.84, x, 1.02, -3.85);
+    box(dome, 0.7, 0.36, 0.5, x, 1.22, -3.85);
+    box(lid, 0.72, 0.03, 0.52, x, 1.41, -3.85);
     box(lampGreen, 0.14, 0.06, 0.02, x - 0.55, 0.8, -3.44);
   }
   face((ctx, w, h) => {

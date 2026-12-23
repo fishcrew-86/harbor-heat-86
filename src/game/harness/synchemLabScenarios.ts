@@ -146,6 +146,23 @@ export const synchemLabScenarios: { name: string; run: (h: AgentHarness) => void
     },
   },
   {
+    name: 'synchem lab: cracking the vault with full hands says the crate is on the floor',
+    run: (h) => {
+      const { me, place, use } = visit(h);
+      h.cheatGiveTool('keycard');
+      h.press('toggle_mask');
+      for (const s of ['freezer_a', 'freezer_b']) use(s); // with the pistol, that fills all three hands
+      expect(me.slots.every(Boolean), 'all three hand slots should be full');
+      place(3.7, -8);
+      me.yaw = Math.PI / 2;
+      h.press('interact');
+      h.wait(10);
+      const crate = h.sim.items.find((i) => i.kind === 'cyber_stash' && !i.consumed);
+      expect(crate && !crate.holderId, 'the crate should be left on the floor');
+      expect(h.sim.sandbox.eventLog.some((e) => e.text.includes('at your feet')), 'the message should say where the crate is');
+    },
+  },
+  {
     name: 'synchem lab: cracking the vault opens it; sample cases need a mask, go once a day and sell at the fence',
     run: (h) => {
       const { me, shell, place, go, use, door } = visit(h);

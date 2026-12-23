@@ -3683,10 +3683,13 @@ export class GameSimulation {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
       crate.value = node.rewardValue;
       this.items.push(crate);
-      if (!giveItemToAgent(local, crate)) crate.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
+      const carried = giveItemToAgent(local, crate);
+      if (!carried) crate.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
       const vaultDoor = this.doors.find((d) => d.def.id === LAB_VAULT_DOOR);
       if (vaultDoor && node.id === 'heist_synchem_lab') vaultDoor.hold = 45;
-      this.sandbox.pushEvent('LAB VAULT BREACHED! Acquired high-value Cyber-Tech Stash Crate!', 'success');
+      this.sandbox.pushEvent(carried
+        ? 'LAB VAULT BREACHED! Acquired high-value Cyber-Tech Stash Crate!'
+        : 'LAB VAULT BREACHED! Your hands are full: the Cyber-Tech Stash Crate is at your feet.', 'success');
     } else {
       this.career.dirtyCash += node.rewardValue;
       this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
