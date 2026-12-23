@@ -11,8 +11,9 @@ const BASE = -0.14;
 
 const mat = (color: number, roughness = 0.7, metalness = 0.15) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
-const glow = (color: number, intensity = 1.1) =>
-  new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity, flatShading: true });
+/** Unlit neon: full brightness whatever the light, like the town's signs. `boost` > 1 pushes it toward bloom. */
+const glow = (color: number, boost = 1) =>
+  new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(Math.max(1, boost * 0.8)) });
 
 function box(root: THREE.Group, size: [number, number, number], pos: [number, number, number], m: THREE.Material, shadow = false) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), m);

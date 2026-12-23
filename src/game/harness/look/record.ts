@@ -579,21 +579,23 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   return log;
 }
 
-/** Locked Smuggled Crates (#15): pick up the Dockside Crate, crack it with a Decrypter Key, then a Vault Crate (staged rolls) */
+/** Locked Smuggled Crates (#15): crack a Dockside Crate, then a Vault Crate (staged rolls), inside your own hideout */
 async function crates(d: Driver): Promise<string[]> {
   if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
-  const dock = resolveCityPlacementVec3(HARBOR_CITY, 'crate_dockside');
+  // indoors, out of sight of patrols: carrying contraband on the street can draw a police search mid-reel
+  const home = HARBOR_CITY.buildings.find((b) => b.id === 'bldg_hideout_bay1')!;
   const log: string[] = [];
   for (const [crate, seed, label] of [['crate_dockside', 4, 'Dockside Crate'], ['crate_vault', 43, 'Black-Market Vault Crate']] as const) {
     d.rec(false);
-    await d.run({ cmd: 'cheat', teleport: { x: dock.x - 1.5, z: dock.z - 1.5, yaw: 0.8 }, crateSeed: seed });
-    for (const slot of ['slot_2', 'slot_3'] as const) { // clear the last prize out of the hands
+    await d.run({ cmd: 'cheat', teleport: { x: home.x, z: home.z, y: home.baseY, yaw: 0 }, crateSeed: seed });
+    for (const slot of ['slot_1', 'slot_2', 'slot_3'] as const) { // empty hands
       await d.run({ cmd: 'press', button: slot });
       await d.run({ cmd: 'press', button: 'drop' });
     }
     await d.run({ cmd: 'cheat', giveItem: crate });
     await d.run({ cmd: 'cheat', giveItem: 'decrypter_key' });
-    await d.run({ cmd: 'press', button: 'slot_3' });
+    const hands = (await d.run({ cmd: 'observe' })).obs!.player.hands as string[];
+    await d.run({ cmd: 'press', button: `slot_${hands.findIndex((h) => h.includes('Decrypter')) + 1}` as 'slot_1' });
     await d.caption(`Crack a ${label} with a Decrypter Key`);
     await d.wait(0.5);
     d.rec(true);
