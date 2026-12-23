@@ -31,7 +31,7 @@ const ANTI_ROLL = 0.5;
 const LEAN_LIMIT = 0.7;
 const SUBSTEPS = 4;
 /** In the air the nose follows the car's arc and tips a little past it: how far, the pull towards it and the drag */
-const ARC_LEAD = 1.5;
+const ARC_LEAD = 1.15;
 const ARC_PULL = 5.5;
 const ARC_DRAG = 1.7;
 /** A wheel rolls up onto anything this much higher than its tyre */
