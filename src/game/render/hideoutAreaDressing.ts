@@ -467,17 +467,18 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       pool(poolAt.x, f.G, poolAt.z, poolSize, floodPoolMat);
     };
     const leaf0 = f.gateU + f.gate / 2 - 1.4;
-    // along the road fence, clear of the gate, its sliding leaf and the corner lamps; mounted low (3.6 m) so a head never
-    // sits in front of a neighbour's sign seen from across the road
+    // along the road fence, clear of the gate, its sliding leaf and the corner lamps; mounted just over the fence top (2.7 m)
+    // so from across the road a head always sits below a neighbour's sign, never in front of it
     const roadFloods = [-0.8 * f.hw, -0.35 * f.hw, 0.35 * f.hw, 0.8 * f.hw]
       .filter((u) => Math.abs(u - f.gateU) > f.gate / 2 + 1.5 && !(u > leaf0 && u < leaf0 + f.gate + 3));
     for (const u of roadFloods) {
       const m = f.at(u, 0.05);
-      flood(m.x, m.z, f.G + 3.6, [-f.nx, -f.nz], f.G, f.at(u, 5), 20);
+      flood(m.x, m.z, f.G + 2.7, [-f.nx, -f.nz], f.G, f.at(u, 5), 20);
     }
     for (const side of [-1, 1]) {
-      const m = f.at(side * f.hw, f.Y * 0.45);
-      flood(m.x, m.z, f.G + 3.6, [-side * f.rx, -side * f.rz], f.G, f.at(side * (f.hw - 5.5), f.Y * 0.45), 21);
+      // low and near the road end of the side fence, so from across the road its head stays under a neighbour's sign
+      const m = f.at(side * f.hw, f.Y * 0.25);
+      flood(m.x, m.z, f.G + 2.7, [-side * f.rx, -side * f.rz], f.G, f.at(side * (f.hw - 5.5), f.Y * 0.35), 21);
     }
     for (let i = 1; i < f.n; i++) {
       const u = f.u0 + f.W * i;
