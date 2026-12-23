@@ -3291,7 +3291,7 @@ export class GameSimulation {
       colliders: [...this.shotColliders, ...this.doorColliders],
       ramps: this.city.ramps, vehicles: this.vehicles, agents: [], ignoreAgentId: null,
     };
-    const { input, decision } = this.crewOnFoot.step(bot, this.vehicles, this.crewContext(local), gameHours(this.career), this.perception.zones, sight, dt);
+    const { input, decision } = this.crewOnFoot.step(bot, this.vehicles, this.crewContext(local), townHours(this.townClock), this.perception.zones, sight, dt);
     stepAgentOnFoot(bot, input, this.city, colliders, dt);
     pushAgentOutOfVehicles(bot, this.vehicles);
     if (decision.fireAt && decision.damage > 0 && this.roomSync.isHost) this.crewShot(bot, local, decision.damage);
