@@ -104,8 +104,8 @@ export function flightMinimapScale(
 ): number {
   if (!isAirbornePlane) return baseScale;
   const altK = Math.max(0, Math.min(1, altitudeY / 85));
-  // Start zoomed noticeably wider as soon as the wheels lift off, reaching overview by ~85m.
-  const t = 0.35 + 0.65 * altK;
+  // Widen quickly over the first 20 m and reach the overview by ~85 m. Zero at ground level, so take-off never snaps.
+  const t = 0.35 * Math.max(0, Math.min(1, altitudeY / 20)) + 0.65 * altK;
   return baseScale + (overviewScale - baseScale) * t;
 }
 

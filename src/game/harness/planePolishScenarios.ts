@@ -19,11 +19,13 @@ export const planePolishScenarios: PlanePolishScenario[] = [
       const base = 0.85;
       const overview = 0.14;
       const onGround = flightMinimapScale(base, overview, 0, false);
-      const lowAlt = flightMinimapScale(base, overview, 0, true);
+      const liftoff = flightMinimapScale(base, overview, 0, true);
+      const lowAlt = flightMinimapScale(base, overview, 10, true);
       const midAlt = flightMinimapScale(base, overview, 45, true);
       const highAlt = flightMinimapScale(base, overview, 90, true);
 
       expect(onGround === base, `on-ground scale should equal base (${base}), got ${onGround}`);
+      expect(liftoff === base, `lifting off must not snap the zoom, got ${liftoff}`);
       expect(lowAlt < base, `airborne low scale should start zooming out, got ${lowAlt}`);
       expect(midAlt < lowAlt, `mid-altitude scale (${midAlt}) should zoom out further than low (${lowAlt})`);
       expect(highAlt <= overview + 0.08, `high-altitude scale (${highAlt}) should approach overview (${overview})`);
