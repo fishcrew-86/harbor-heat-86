@@ -239,10 +239,16 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
   const dressShop = SHOP_INTERIORS[b.id];
   // shop interiors and storefronts are drawn facing local +z, then turned the way the shop faces
   const shopYaw = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[intr.doorSide];
-  const out = intr.doorSide === 'north' ? -1 : 1; // dressed shops face south or north
+  // a spot in the building's frame as the shop's own (x along its front, z out of the front door), and back again
+  const [turnC, turnS] = [Math.round(Math.cos(shopYaw)), Math.round(Math.sin(shopYaw))];
+  const toShop = (x: number, z: number) => [x * turnC - z * turnS, x * turnS + z * turnC];
+  const fromShop = (x: number, z: number) => [x * turnC + z * turnS, z * turnC - x * turnS];
   const addWall = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number) => {
     // a hand-dressed shop shows itself through its front windows: leave the openings out of the wall
-    const front = dressShop && cz * out > 0 && sz === t ? wallWithOpenings([-sx / 2, sx / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - cx, x1 - cx, y0 - cy, y1 - cy]), sz) : null;
+    const [u, v] = toShop(cx, cz);
+    const [run, thick] = turnC ? [sx, sz] : [sz, sx];
+    const front = dressShop && v > 0 && thick === t ? wallWithOpenings([-run / 2, run / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - u, x1 - u, y0 - cy, y1 - cy]), thick) : null;
+    front?.rotateY(shopYaw);
     const m = new THREE.Mesh(front ?? new THREE.BoxGeometry(sx, sy, sz), wallMat);
     m.position.set(cx, cy, cz);
     m.castShadow = true;
@@ -385,7 +391,8 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
         pool.rotation.x = -Math.PI / 2;
         // just clear of whatever is out there, a raised sidewalk (and its kerb) or flat ground: any higher, or with a
         // depth bias, and it would shine over the feet of a bench
-        const paving = onSidewalk(city, rectOf(b.x + out * cx, b.z + out * (cz + 1.825), w * 1.7, 3.65));
+        const [px, pz] = fromShop(cx, cz + 1.825);
+        const paving = onSidewalk(city, turnC ? rectOf(b.x + px, b.z + pz, w * 1.7, 3.65) : rectOf(b.x + px, b.z + pz, 3.65, w * 1.7));
         pool.position.set(cx, (paving ? SIDEWALK_TOP : 0) + 0.04, cz + 1.85);
         pool.renderOrder = 2;
         storefront.add(pool);

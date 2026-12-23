@@ -1,5 +1,6 @@
 import { DOCKS_SHOP_FIXTURES } from './docksShops';
 import { OLD_TOWN_SHOP_FIXTURES } from './oldTownShops';
+import { PORT_MARSH_SHOP_FIXTURES } from './portMarshShops';
 import type { BuildingDef, PropDef } from './types';
 
 /**
@@ -69,7 +70,7 @@ export const EXCHANGE_SHOP_FIXTURES: Record<string, ShopFixture[]> = {
 };
 
 /** Every hand-dressed Quick Stop's furniture, by building id */
-export const SHOP_FIXTURES: Record<string, ShopFixture[]> = { ...EXCHANGE_SHOP_FIXTURES, ...OLD_TOWN_SHOP_FIXTURES, ...DOCKS_SHOP_FIXTURES };
+export const SHOP_FIXTURES: Record<string, ShopFixture[]> = { ...EXCHANGE_SHOP_FIXTURES, ...OLD_TOWN_SHOP_FIXTURES, ...DOCKS_SHOP_FIXTURES, ...PORT_MARSH_SHOP_FIXTURES };
 
 export function dressedShopProps(buildings: BuildingDef[]): PropDef[] {
   return buildings.flatMap((b) => (SHOP_FIXTURES[b.id] ?? []).map((p): PropDef => ({

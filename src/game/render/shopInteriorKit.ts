@@ -6,7 +6,8 @@ import { createInteriorKit, type Draw } from './interiorKit';
 
 /**
  * What the hand-dressed Quick Stops share. Local frame: the building's centre, front door towards +z, stockroom behind
- * the wall at z = stockZ. Solid pieces sit on the boxes in data/exchangeShops.ts, data/oldTownShops.ts and data/docksShops.ts.
+ * the wall at z = stockZ. Solid pieces sit on the boxes in data/exchangeShops.ts, data/oldTownShops.ts,
+ * data/docksShops.ts and data/portMarshShops.ts.
  */
 export const CEIL = 3.9; // hung below the building's glowing accent band
 export const WALL = 0.36;
@@ -57,7 +58,8 @@ export function wallWithOpenings([x0, x1, y0, y1]: Rect, holes: Rect[], depth: n
 /** Finishes, lights and furniture every hand-dressed shop shares. The counter's centre is at `counterX`. */
 export function shopKit(group: THREE.Group, b: BuildingDef, stockZ: number, counterX: number) {
   const id = b.id;
-  const hd = b.depth / 2;
+  const side = b.interior?.doorSide;
+  const hd = (side === 'west' || side === 'east' ? b.width : b.depth) / 2; // centre to the front wall
   const holes = frontWindowHoles(b);
   const kit = createInteriorKit(group);
   const { std, glow, box, cyl, light, paint } = kit;

@@ -14,22 +14,22 @@ const FRONT = 4.05; // where signs hang on the front wall
 const REACH = 3.6; // these shops are shallow: with more, the ceiling lights would shine through the front wall onto the awning
 const IN = Math.PI / 2; // the way things on the left wall face; on the right wall it is -IN
 
-type Kit = ReturnType<typeof shopKit>;
+export type Kit = ReturnType<typeof shopKit>;
 
 /** A round wall clock */
-function clock(k: Kit, rim: THREE.Material, x: number, y: number) {
+export function clock(k: Kit, rim: THREE.Material, x: number, y: number, back = BACK) {
   const hand = k.std(0x1d1c1f, 0.55);
-  k.cyl(rim, 0.32, 0.07, x, y, BACK + 0.03, 'z', 28);
-  k.cyl(k.glow(0xf2ead6, 0xf2e2bc, 0.1, 0.45), 0.27, 0.08, x, y, BACK + 0.03, 'z', 28);
-  k.box(hand, 0.03, 0.19, 0.02, x, y + 0.085, BACK + 0.08);
-  k.box(hand, 0.13, 0.03, 0.02, x + 0.065, y, BACK + 0.08);
+  k.cyl(rim, 0.32, 0.07, x, y, back + 0.03, 'z', 28);
+  k.cyl(k.glow(0xf2ead6, 0xf2e2bc, 0.1, 0.45), 0.27, 0.08, x, y, back + 0.03, 'z', 28);
+  k.box(hand, 0.03, 0.19, 0.02, x, y + 0.085, back + 0.08);
+  k.box(hand, 0.13, 0.03, 0.02, x + 0.065, y, back + 0.08);
 }
 
 /** A neon sign on the stockroom wall, with the light it throws */
-function neon(k: Kit, x: number, y: number, w: number, h: number, draw: Draw, color: number) {
-  k.box(k.std(0x1d1c1f, 0.55), w + 0.1, h + 0.1, 0.08, x, y, BACK + 0.03);
-  k.mural(draw, 768, w, h, x, y, BACK + 0.075, 0, true);
-  k.light(color, 0.9, 4, x, y - 0.2, STOCK_Z + 1.6);
+export function neon(k: Kit, x: number, y: number, w: number, h: number, draw: Draw, color: number, back = BACK) {
+  k.box(k.std(0x1d1c1f, 0.55), w + 0.1, h + 0.1, 0.08, x, y, back + 0.03);
+  k.mural(draw, 768, w, h, x, y, back + 0.075, 0, true);
+  k.light(color, 0.9, 4, x, y - 0.2, back + 1.39);
 }
 
 /** A life ring hung flat on a wall */
@@ -47,7 +47,7 @@ function lifeRing(group: THREE.Group, k: Kit, x: number, y: number, z: number, y
   group.add(ring);
 }
 
-function mug(k: Kit, x: number, y: number, z: number, mat: THREE.Material) {
+export function mug(k: Kit, x: number, y: number, z: number, mat: THREE.Material) {
   k.cyl(mat, 0.05, 0.1, x, y + 0.05, z, 'y', 12);
   k.cyl(k.std(0x3a2418, 0.5), 0.042, 0.004, x, y + 0.102, z, 'y', 12);
   k.box(mat, 0.02, 0.05, 0.05, x, y + 0.05, z + 0.065);
@@ -252,7 +252,7 @@ export function dressBait(group: THREE.Group, b: BuildingDef): void {
 }
 
 /** Hanging cards and small boxes of tackle, a shelf at a time */
-const tackle = (seed: number, cols: number, rows: number): Draw => (ctx, w, h) => {
+export const tackle = (seed: number, cols: number, rows: number): Draw => (ctx, w, h) => {
   const r = rand(seed);
   ctx.fillStyle = '#3a2c20';
   ctx.fillRect(0, 0, w, h);
