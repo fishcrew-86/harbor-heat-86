@@ -1,3 +1,5 @@
+import { SHOP_INTERIORS } from './exchangeShopInteriors';
+import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
 import { dressArtGallery } from './galleryInterior';
@@ -302,10 +304,12 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
   // the laundromat and the fence light themselves, under ceilings that hang near this height
-  if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence') group.add(interiorLight);
+  const dressShop = SHOP_INTERIORS[b.id];
+  if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && !dressShop) group.add(interiorLight);
 
   // Role-specific interior landmarks
   if (intr.role === 'quick_stop') {
+    dressShop?.(group);
     // The storefront (canopy, fascia sign, projecting blade sign, framed glass windows) faces local +z.
     const storefront = new THREE.Group();
     storefront.rotation.y = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[intr.doorSide];
@@ -1147,7 +1151,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   // 11. Props
   for (const prop of city.props) {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
-    if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id)) continue;
+    if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);

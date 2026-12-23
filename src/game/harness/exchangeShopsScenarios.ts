@@ -1,0 +1,47 @@
+import { EXCHANGE_SHOP_FIXTURES } from '../data/exchangeShops';
+import { stepAgentOnFoot } from '../sim/agentPhysics';
+import { buildSolidColliders } from '../sim/math';
+import { createEmptyPlayerInput } from '../sim/botAI';
+import type { AgentHarness } from './agentHarness';
+
+function expect(cond: boolean, message: string): void {
+  if (!cond) throw new Error(message);
+}
+
+/** Places a customer should be able to walk to from the front door, in shop-local metres. */
+const ROUTES: Record<string, [number, number][][]> = {
+  exchange_records: [[[0, 5.4], [-2.4, 4.8], [-5.6, 4.9], [-5.6, -1.6]], [[0, 5], [2.6, 1]], [[0, 5], [4.3, 5.8]], [[0, 5], [5.8, 4.6], [5.8, 1]]],
+  exchange_video: [[[0, 5.4], [-2.4, 4.8], [-5.8, 4.9], [-5.8, -1.6]], [[0, 5], [2.6, 1]], [[0, 5], [5.2, 5.6]], [[0, 5], [5.7, 4.4], [5.7, 1]]],
+  exchange_diner: [[[0, 5], [-7.3, 5.9], [-7.3, -1.6]], [[0, 5], [2.6, 1]], [[0, 5.6], [9.4, 5.7]], [[0, 5.6], [5.8, 5.4], [5.8, 0]]],
+};
+
+export const exchangeShopsScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'exchange shops: the furniture leaves room to walk to every aisle, counter and seat',
+    run: (h) => {
+      const city = h.sim.city;
+      const colliders = buildSolidColliders(city);
+      const foot = h.sim.getLocalAgent();
+      foot.vehicleId = null;
+      for (const [id, routes] of Object.entries(ROUTES)) {
+        const b = city.buildings.find((x) => x.id === id)!;
+        for (const f of EXCHANGE_SHOP_FIXTURES[id]) {
+          expect(Math.abs(f.x) + f.w / 2 <= b.width / 2 - 0.3 && Math.abs(f.z) + f.d / 2 <= b.depth / 2 - 0.3, `${id}_${f.id} should stand inside the walls`);
+          expect(Math.abs(f.x) - f.w / 2 >= 2.2, `${id}_${f.id} should keep the way through the shop clear`);
+        }
+        for (const route of routes) {
+          foot.pos = { x: b.x, y: 0, z: b.z + 6 };
+          foot.vel = { x: 0, y: 0, z: 0 };
+          for (const [x, z] of route) {
+            const left = () => Math.hypot(b.x + x - foot.pos.x, b.z + z - foot.pos.z);
+            for (let i = 0; i < 480 && left() > 0.25; i++) {
+              foot.yaw = Math.atan2(b.x + x - foot.pos.x, b.z + z - foot.pos.z);
+              stepAgentOnFoot(foot, { ...createEmptyPlayerInput(), throttle: Math.min(1, left()) }, city, colliders, 1 / 60);
+            }
+            expect(left() <= 0.25, `${id}: should reach (${x}, ${z}), stuck at (${(foot.pos.x - b.x).toFixed(1)}, ${(foot.pos.z - b.z).toFixed(1)})`);
+          }
+        }
+      }
+    },
+  },
+];
