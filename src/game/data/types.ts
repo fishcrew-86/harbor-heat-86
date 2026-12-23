@@ -604,6 +604,9 @@ export interface StoreOrder {
   refill: boolean;
   bulky: boolean;
   illicit: boolean;
+  /** What was paid and in which cash, for a refund. Missing on orders saved before #478 */
+  price?: number;
+  dirty?: boolean;
   remaining: number;
   carrier: string | null;
   drop: string;
