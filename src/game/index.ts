@@ -194,6 +194,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       cityScene.secretBeacons,
       cityScene.billboardGroup,
       cityScene.bridgeHandles,
+      cityScene.hideoutBooms,
       glassFx.panes,
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
@@ -663,6 +664,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         hud.hideoutOpen && snap.dispatch.near ? snap.dispatch.vans : null);
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
+    cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);
 
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
