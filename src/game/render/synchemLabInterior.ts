@@ -27,7 +27,6 @@ export function dressSynchemLab(group: THREE.Group): void {
   const lampRed = glow(0xff5a48, 0xff2a1a, 0.9, 1.8);
   const lampGreen = glow(0x58d68a, 0x2fd070, 0.8, 1.6);
   const amber = glow(0xffc45a, 0xffa020, 0.8, 1.6);
-  const windowPane = glow(0x6f8f9c, 0xdcefff, 0.03, 0.75);
   const COOL = { bg: '#0f4a50', fg: '#ffffff', trim: '#f2b84b' };
   const PLAIN = { bg: '#e9ece7', fg: '#1f4d52', trim: '#2f8f92' };
   const WARN = { bg: '#e0b429', fg: '#1c1c1c', trim: '#1c1c1c' };
@@ -428,12 +427,22 @@ export function dressSynchemLab(group: THREE.Group): void {
   }
 
   /* ---------------- outside ---------------- */
+  const trim = glow(0x2fb5a6, 0x2fd6c2, 0.12, 2.6); // the roofline, lit after dark
+  for (const s of [-1, 1]) {
+    box(trim, 0.1, 0.12, 24.3, s * 13.13, 8.62, 0);
+    box(trim, 26.3, 0.12, 0.1, 0, 8.62, s * 12.13);
+  }
+  const litPane = glow(0x6f97ab, 0xffdca0, 0, 0.5); // someone is working late
   box(teal, 0.12, 0.5, 24.2, -13.05, 8.3, 0);
   box(teal, 0.12, 0.5, 24.2, 13.05, 8.3, 0);
   box(teal, 26.2, 0.5, 0.12, 0, 8.3, -12.05);
   box(teal, 26.2, 0.5, 0.12, 0, 8.3, 12.05);
   sign('SYNCHEM', 'RESEARCH LABORATORIES', 7.6, 1.6, -13.1, 6.4, 0, -E, COOL, steel);
-  sign('SYNCHEM', 'RESEARCH LABORATORIES', 7.6, 1.6, 13.1, 6.4, -3, E, COOL, steel);
+  sign('SYNCHEM', 'RESEARCH LABORATORIES', 12.4, 2.6, 13.1, 6.3, -4.6, E, COOL, steel);
+  for (const s of [-1, 1]) { // a lit tube round the street sign
+    box(trim, 0.1, 0.1, 12.8, 13.12, 6.3 + s * 1.42, -4.6);
+    box(trim, 0.1, 2.94, 0.1, 13.12, 6.3, -4.6 + s * 6.35);
+  }
   sign('RECEIVING', 'RING FOR SERVICE', 3, 0.6, 13.1, 4.3, 7, E, WARN, dark);
   sign('STAFF', '', 1.4, 0.36, -9, 3.5, -12.08, N, PLAIN, steel);
   const windows = (x: number, y: number, z: number, yaw: number, w = 2.4) => {
@@ -442,7 +451,7 @@ export function dressSynchemLab(group: THREE.Group): void {
     const put = (m: THREE.Material, len: number, h: number, t: number, a: number, dy: number, out: number) =>
       box(m, side ? t : len, h, side ? len : t, x + (side ? s * out : a), y + dy, z + (side ? a : s * out));
     put(dark, w + 0.16, 1.46, 0.06, 0, 0, 0.03);
-    put(windowPane, w, 1.3, 0.04, 0, 0, 0.06);
+    put(litPane, w, 1.3, 0.04, 0, 0, 0.06);
     for (const k of [-1, 0, 1]) put(steel, 0.05, 1.3, 0.05, (k * w) / 3 - (k ? 0 : 0), 0, 0.08);
     put(white, w + 0.4, 0.09, 0.2, 0, -0.76, 0.08);
   };
@@ -451,11 +460,13 @@ export function dressSynchemLab(group: THREE.Group): void {
   for (const x of [-9, -5, -1, 3, 7]) windows(x, 6.3, 12, 0);
   for (const x of [-9, 7]) windows(x, 2.2, 12, 0);
   for (const z of [-8, -4]) windows(13, 2.4, z, E);
+  for (const z of [5, 9]) windows(13, 6.4, z, E);
   box(teal, 1.6, 0.14, 5.4, -13.8, 3.5, 0); // the entrance canopy
   for (const s of [-1, 1]) cyl(steel, 0.05, 3.4, -14.4, 1.75, s * 2.5, 'y', 8);
   box(tube, 0.5, 0.05, 4.4, -13.7, 3.42, 0);
   light(0xeaf6ff, 7, 9, -14, 3, 0);
-  light(0xffe6b8, 7, 9, 14, 3.6, 7);
+  light(0xffe6b8, 6, 9, 15.2, 2.6, 7);
+  light(0xe4f4f2, 16, 15, 17, 4.6, -4); // washes the street front
   for (const x of [3.6, 6.4]) { // vents on the roof units
     cyl(dark, 0.45, 0.06, x, 9 + 1.54, 3, 'y', 16);
   }
