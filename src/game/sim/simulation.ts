@@ -104,6 +104,7 @@ import {
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { canSee, Perception } from './perception';
+import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
 import {
@@ -907,6 +908,7 @@ export class GameSimulation {
     } else if (!o.carrier) {
       o.carrier = o.bulky ? me.vehicleId : me.id;
       this.routeOrder();
+      saveCareerToStorage(this.career);
       this.sandbox.pushEvent(`Collected ${o.label} · ${o.bulky ? 'drive this vehicle home' : 'step inside your hideout'} and press [E].`, 'gold');
     } else {
       this.unpackDelivery();
@@ -1320,6 +1322,7 @@ export class GameSimulation {
         this.sandbox.pushEvent('The crate went into the sea: lost.', 'alert');
         continue;
       }
+      const slid = slideOffRoof(crate, this.city, this.staticColliders);
       if (run && drop && distXZ(crate.pos, { x: drop.x, y: 0, z: drop.z }) <= AIR_DROP_ZONE) {
         crate.consumed = true;
         run.delivered++;
@@ -1333,15 +1336,38 @@ export class GameSimulation {
         }
         saveCareerToStorage(this.career);
       } else {
-        this.sandbox.pushEvent('The crate landed off the drop: land, pick it up and carry it onto the pad.', 'info');
+        this.sandbox.pushEvent(`The crate ${slid ? 'slid off a roof' : 'landed off the drop'}: land, pick it up and carry it onto the pad.`, 'info');
       }
     }
   }
 
-  private tryTakeSmuggleRun(local: AgentState): boolean {
+  /** The private hangar whose office desk you are standing at */
+  private hangarOfficeAt(local: AgentState) {
+    if (local.vehicleId) return undefined;
     const hangar = this.city.buildings.find((b) => b.id === local.insideBuildingId && b.interior?.role === 'hangar');
     const office = hangar && this.city.sites.find(({ id }) => id === hangar.id)?.nodes.office;
-    if (!hangar || !office || distXZ(local.pos, { x: office.x, y: 0, z: office.z }) > 3.5) return false;
+    return office && distXZ(local.pos, { x: office.x, y: 0, z: office.z }) <= 3.5 ? hangar : undefined;
+  }
+
+  private missingSmuggleCrates(run: { crates: number; delivered: number }): number {
+    const live = liveSmuggleCrates(this.career, this.items, this.getLocalAgent().id, this.city, this.staticColliders);
+    return Math.max(0, run.crates - run.delivered - live);
+  }
+
+  private hangarOfficePrompt(): string {
+    const run = this.career.activeSmuggleRun;
+    if (!run) {
+      const pay = SMUGGLE_CRATES * deliveryPay(SMUGGLE_PAY_PER_CRATE, townHours(this.townClock));
+      return `[E] Take a smuggling run · ${SMUGGLE_CRATES} crates · $${pay.toLocaleString()} Dirty`;
+    }
+    const missing = this.missingSmuggleCrates(run);
+    if (missing > 0) return `[E] Replace ${missing} lost crate${missing > 1 ? 's' : ''}`;
+    return `Smuggling run · ${run.delivered}/${run.crates} delivered to the ${run.dropName}`;
+  }
+
+  private tryTakeSmuggleRun(local: AgentState): boolean {
+    const hangar = this.hangarOfficeAt(local);
+    if (!hangar) return false;
     const stand = this.city.sites.find(({ id }) => id === hangar.id)?.nodes.plane_stand;
     const base = stand ?? { x: hangar.x, z: hangar.z };
     const stock = (count: number) => {
@@ -1354,8 +1380,7 @@ export class GameSimulation {
     if (run) {
       // crates lost to a reload, a bust or a raid are replaced, so a run can always be finished; delivered ones are
       // already paid and never come back
-      const live = this.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed).length;
-      const missing = Math.max(0, run.crates - run.delivered - live);
+      const missing = this.missingSmuggleCrates(run);
       if (missing > 0) {
         stock(missing);
         const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
@@ -1374,7 +1399,8 @@ export class GameSimulation {
     const drop = drops[idx % drops.length];
     const dropNode = drop.nodes.drop;
     const dropName = SMUGGLE_DROP_NAMES[drop.id] ?? 'island drop';
-    stock(SMUGGLE_CRATES);
+    // a crate still out there from an earlier run is used first
+    stock(this.missingSmuggleCrates({ crates: SMUGGLE_CRATES, delivered: 0 }));
     this.career.activeSmuggleRun = { dropSiteId: drop.id, dropName, crates: SMUGGLE_CRATES, delivered: 0, payPerCrate: SMUGGLE_PAY_PER_CRATE };
     this.career.pinnedWaypoint = { label: `AIR DROP: ${dropName}`, x: dropNode.x, z: dropNode.z };
     saveCareerToStorage(this.career);
@@ -1391,7 +1417,7 @@ export class GameSimulation {
     const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
     if (!drop || distXZ(local.pos, { x: drop.x, y: 0, z: drop.z }) > SMUGGLE_DROP_RADIUS) return;
     let landed = false;
-    for (let slot = 0; slot < local.slots.length; slot++) {
+    for (let slot = 0; slot < local.slots.length && run.delivered < run.crates; slot++) {
       const crate = this.items.find((it) => it.id === local.slots[slot] && it.kind === 'smuggle_crate' && !it.consumed);
       if (!crate) continue;
       local.slots[slot] = null;
@@ -1434,16 +1460,46 @@ export class GameSimulation {
       );
       return;
     }
-    if (current) {
-      for (const item of this.items) {
-        if (item.freightJobId === current.id && !item.consumed) this.removeFreight(item);
-      }
-      this.sandbox.pushEvent(`Dropped contract: ${current.title}`, 'info');
-    }
+    if (current) this.dropFreightContract();
     this.replacementOffer = -1;
     const res = startNextFreightJob(this.career, index, (prefix) => this.nextId(prefix), townHours(this.townClock));
     this.sandbox.pushEvent(res.msg, 'success');
     this.spawnContractCargo();
+    saveCareerToStorage(this.career);
+  }
+
+  private dropFreightContract(): void {
+    const job = this.career.activeFreightJob;
+    if (!job) return;
+    for (const item of this.items) {
+      if (item.freightJobId === job.id && !item.consumed) this.removeFreight(item);
+    }
+    this.clearFreightPin();
+    this.career.activeFreightJob = null;
+    this.sandbox.pushEvent(`Dropped contract: ${job.title}`, 'info');
+  }
+
+  /** Clears the pin only if it points at this job's depots, never one you set yourself */
+  private clearFreightPin(): void {
+    const job = this.career.activeFreightJob;
+    const pin = this.career.pinnedWaypoint;
+    if (!job || !pin) return;
+    const depots = this.city.freightNodes.filter((n) => n.id === job.pickupNodeId || n.id === job.dropoffNodeId);
+    if (depots.some((n) => distXZ({ x: pin.x, y: 0, z: pin.z }, { x: n.x, y: 0, z: n.z }) < 1)) this.career.pinnedWaypoint = null;
+  }
+
+  /** Cancel an accepted freight contract or smuggling run from the phone's Journal (#482) */
+  public cancelJob(kind: 'freight' | 'smuggle'): void {
+    const run = this.career.activeSmuggleRun;
+    if (kind === 'freight' && this.career.activeFreightJob?.kind === 'pallet') {
+      this.dropFreightContract();
+      this.spawnContractCargo(); // clears its pallets out of stored cars too
+    } else if (kind === 'smuggle' && run) {
+      returnSmuggleCrates(this.career, this.items, (it) => this.removeFreight(it));
+      this.career.activeSmuggleRun = null;
+      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = null;
+      this.sandbox.pushEvent(`Smuggling run to the ${run.dropName} cancelled. Its crates went back.`, 'info');
+    } else return;
     saveCareerToStorage(this.career);
   }
 
@@ -2567,7 +2623,8 @@ export class GameSimulation {
       this.items.push(gun);
       giveItemToAgent(localAgent, gun);
     }
-    this.collectedLitterIds.clear();
+    const scooped = this.career.scoopedLitter;
+    this.collectedLitterIds = new Set(scooped?.day === this.career.day ? scooped.ids : []);
     this.lastLitterResetDay = this.career.day;
 
     // Rooftop & Mezzanine Secret Stash Items
@@ -3454,7 +3511,13 @@ export class GameSimulation {
         this.sandbox.pushEvent(`CITY HALL: Turned in ${count} bag(s) for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
       }
-      if (!local.vehicleId) {
+      if (!local.vehicleId && !local.slots.includes(null)) {
+        // at the back of a car, [E] still loads it
+        if (!findNearestVehicleRearTrunk(local, this.vehicles)) {
+          this.sandbox.pushEvent('Your hands are full. Free one for a Community Service bag.', 'info');
+          return;
+        }
+      } else if (!local.vehicleId) {
         const freeBag = createItem('garbage_bag', local.pos);
         freeBag.trashCount = 0;
         this.items.push(freeBag);
@@ -3477,6 +3540,8 @@ export class GameSimulation {
         );
         if (streetLitter) {
           this.collectedLitterIds.add(streetLitter.id);
+          this.career.scoopedLitter = { day: this.career.day, ids: [...this.collectedLitterIds] };
+          saveCareerToStorage(this.career);
           held.trashCount = Math.min(5, (held.trashCount ?? 0) + 1);
           held.label = `Garbage Bag (${held.trashCount}/5)`;
           this.sandbox.pushEvent(`Collected city litter! Bag now ${held.trashCount}/5—return to City Hall for Clean Cash.`, 'success');
@@ -4077,8 +4142,8 @@ export class GameSimulation {
     if (van) van.trunkOpen = true;
     this.career.cleanCash += pay;
     this.career.freightCompleted++;
+    this.clearFreightPin();
     this.career.activeFreightJob = null;
-    this.career.pinnedWaypoint = null;
     if (quote.spill) this.addHeat(1, 'Solvent spill reported at the depot.');
     const legit = this.legitWorkLowersExposure();
     saveCareerToStorage(this.career);
@@ -4228,6 +4293,8 @@ export class GameSimulation {
       return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Placement Mode · [U] Hideout Terminal`;
     }
 
+    if (this.hangarOfficeAt(local)) return this.hangarOfficePrompt();
+
     const front = this.ownedFrontAt(local);
     if (front) {
       const left = FRONT_DAILY_LAUNDER_CAP - (this.career.launderedTodayByFront[front.id] ?? 0);
@@ -4269,11 +4336,15 @@ export class GameSimulation {
     }
 
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
-    if (recycle && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
+    if (recycle && !local.vehicleId && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
       const held = getActiveItem(local, this.items);
-      return held?.kind === 'garbage_bag'
-        ? `[E] Turn In Litter Bag (+$${((held.trashCount ?? 0) * 600).toLocaleString()} Clean Cash & -1 Heat)`
-        : '[E] Take Community Service Bag';
+      if (held?.kind === 'garbage_bag') {
+        return held.trashCount
+          ? `[E] Turn In Litter Bag (+$${(held.trashCount * 600).toLocaleString()} Clean Cash & -1 Heat)`
+          : 'Bag is empty · fill it with street litter';
+      }
+      if (local.slots.includes(null)) return '[E] Take Community Service Bag';
+      if (!findNearestVehicleRearTrunk(local, this.vehicles)) return 'Hands full · free one for a Community Service bag';
     }
 
     if (!local.vehicleId) {
