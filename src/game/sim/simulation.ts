@@ -51,6 +51,7 @@ import type {
   PrinterStatus,
   Vec3,
   SpatialValidationReport,
+  StoreOrder,
   UtilityToolId,
   VehicleArchetypeId,
   VehicleState,
@@ -103,6 +104,8 @@ import {
   stepAgentOnFoot,
   pushAgentOutOfVehicles,
   tryToggleEnterExitVehicle,
+  findBoatLanding,
+  liftAshore,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { canSee, Perception } from './perception';
@@ -891,7 +894,7 @@ export class GameSimulation {
       if (o.bulky) {
         if (me.vehicleId !== o.carrier || Math.hypot(me.pos.x - home.x, me.pos.z - home.z) > Math.max(home.width, home.depth) / 2 + 6) return null;
       } else if (me.vehicleId || me.insideBuildingId !== home.id) return null;
-      return { prompt: `[E] Unpack ${o.label} at home`, allowed: true };
+      return { prompt: `[E] Unpack ${o.label} at home`, allowed: true, blocked: this.unpackBlocked(o, me) };
     }
     const drop = resolveCityPlacementVec3(this.city, o.drop);
     if (distXZ(me.pos, drop) > 5 || Math.abs(me.pos.y - drop.y) > 3) return null;
@@ -906,6 +909,11 @@ export class GameSimulation {
     const o = this.career.order;
     const action = this.orderAction(me);
     if (!o || !action) return false;
+    if (action.blocked) {
+      // Let [E] through: what's in the way (moving cargo, the gun on the floor) is often sorted out with it (#479)
+      this.sandbox.pushEvent(action.blocked, 'info');
+      return false;
+    }
     if (!action.allowed) {
       this.sandbox.pushEvent(action.prompt, 'info');
     } else if (!o.carrier) {
@@ -924,6 +932,23 @@ export class GameSimulation {
     if (label === DROP_LABEL || label === 'DELIVERY · Hideout') this.career.pinnedWaypoint = null;
   }
 
+  /** The gun an ammo or suppressor order is for */
+  private orderGun(o: StoreOrder): GunItemKind | null {
+    if (o.product.startsWith('suppressor:')) return o.product.slice(11) as GunItemKind;
+    return o.refill ? (o.product as GunItemKind) : null;
+  }
+
+  /** Why a parcel can't be unpacked at home yet, or null when it can */
+  private unpackBlocked(o: StoreOrder, me: AgentState): string | null {
+    if (Object.hasOwn(UTILITY_TOOL_SHOP, o.product)) {
+      return equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
+    }
+    const kind = this.orderGun(o);
+    if (!kind || this.carriedGun(me, kind)) return null;
+    const owned = this.career.guns?.some((g) => g.kind === kind) || this.career.storedGear.some((g) => 'gun' in g && g.gun.kind === kind);
+    return owned ? `Carry your ${GUNS[kind].shortLabel} to unpack this order.` : null; // a lost gun gets a refund
+  }
+
   private unpackDelivery(): void {
     const c = this.career, me = this.getLocalAgent(), order = c.order!;
     const { product, label } = order;
@@ -933,21 +958,24 @@ export class GameSimulation {
       c.placeableInventory.push({ id, kind: furniture.kind, value: furniture.value });
     } else if (Object.hasOwn(UTILITY_TOOL_SHOP, product)) {
       const tool = product as UtilityToolId;
-      if (equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed) {
-        this.sandbox.pushEvent('Place your Tool Locker to unpack this tool.', 'info');
-        return;
-      }
       if (equippedTools(me.utilityBelt).length >= 3) c.storedGear.push({ tool });
       else me.utilityBelt[tool] = true;
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
     } else {
-      const accessory = product.startsWith('suppressor:');
-      const kind = (accessory ? product.slice(11) : product) as GunItemKind;
-      if (order.refill || accessory) {
+      const forGun = this.orderGun(order);
+      const accessory = !!forGun && !order.refill;
+      const kind = forGun ?? (product as GunItemKind);
+      if (forGun) {
         const gun = this.carriedGun(me, kind);
         if (!gun) {
-          this.sandbox.pushEvent(`Carry your ${GUNS[kind].shortLabel} to unpack this order.`, 'info');
+          // The gun is gone, so this is no use to you: send it back, or it blocks the shop for good (#478)
+          const refund = order.price ?? (accessory ? GUNS[kind].suppressorCost ?? 0 : GUNS[kind].ammoCost);
+          if (order.dirty ?? true) c.dirtyCash += refund;
+          else c.cleanCash += refund;
+          this.clearOrder();
+          saveCareerToStorage(c);
+          this.sandbox.pushEvent(`Sent back ${label}: you no longer own a ${GUNS[kind].shortLabel}. Refunded $${refund.toLocaleString()}.`, 'success');
           return;
         }
         if (accessory) gun.suppressor = 'fitted';
@@ -2693,6 +2721,7 @@ export class GameSimulation {
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
       if (input.recover && local.masked && !local.vehicleId) this.startReload(local);
+      if (input.recover && this.wreckedBoat()) this.liftFromWreck(local);
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const fishing = this.fishing.step(local, this.career, dt, input.interact, input.drop, this.sandbox.pushEvent);
       if (input.drop && flying) {
@@ -3436,6 +3465,7 @@ export class GameSimulation {
         this.career.dirtyCash += CHOP_PAY_DIRTY;
         // Eject player right here at Outskirts Chop Shop FIRST
         tryToggleEnterExitVehicle(local, this.vehicles);
+        const unloaded = this.unloadOntoGround(lv);
         // Recycle stolen burner back to city & keep isStolen=true (repeatable, gated by CHOP_SHOP_COOLDOWN_SEC)
         lv.pos = resolveCityPlacementVec3(this.city, 'spawn_burner_1');
         lv.vel = { x: 0, y: 0, z: 0 };
@@ -3443,7 +3473,7 @@ export class GameSimulation {
         lv.disabled = false;
         lv.isStolen = true;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CHOP SHOP DELIVERY: +$${CHOP_PAY_CLEAN} Clean & +$${CHOP_PAY_DIRTY} Dirty Cash.`, 'success');
+        this.sandbox.pushEvent(`CHOP SHOP DELIVERY: +$${CHOP_PAY_CLEAN} Clean & +$${CHOP_PAY_DIRTY} Dirty Cash.${unloaded ? ' They left your trunk loot on the ground.' : ''}`, 'success');
         return;
       }
 
@@ -3513,8 +3543,8 @@ export class GameSimulation {
       }
     }
 
-    // 4. Rear-Bumper Hinged Trunk Loading/Unloading (on foot!)
-    if (!local.vehicleId) {
+    // 4. Rear-Bumper Hinged Trunk Loading/Unloading (on foot!). Loot at your feet comes first (#483).
+    if (!local.vehicleId && !this.lootAtFeet(local)) {
       const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
       if (trunkCar?.impounded) {
         this.sandbox.pushEvent(`${trunkCar.label} is impounded: the trunk stays shut until you pay the fee.`, 'alert');
@@ -3548,7 +3578,8 @@ export class GameSimulation {
     }
 
     // 5. Start Tiered Heist / Street Hustle Node (Lockpick / Extort / Keycard / Timed Bank Drill)
-    if (!local.vehicleId && !this.activeHeist) {
+    // Loot you can carry comes first, or the heist spot would keep it out of reach (#483)
+    if (!local.vehicleId && !this.activeHeist && !this.looseLoot(local)) {
       for (const hn of this.city.heistNodes) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           if (!local.masked) {
@@ -3716,10 +3747,8 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
-    const nearestLoose = local.vehicleId ? undefined : this.items
-      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
-      .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
+    const skipPickup = (i: ItemEntity) => this.skipPickup(local, i);
+    const nearestLoose = this.nearestLoose(local);
     if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
     const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
@@ -3732,8 +3761,52 @@ export class GameSimulation {
       return;
     }
 
+    if (nearestLoose && !this.vehicles.some((v) => !v.driverId && distXZ(local.pos, v.pos) < 4.2)) {
+      this.sandbox.pushEvent(`Your hands are full. Drop something [G] to pick up the ${nearestLoose.label}.`, 'info');
+      return;
+    }
+
     // 8. Unified [E] interact: enter nearby vehicle when on foot
     this.toggleLocalEnterExit(local);
+  }
+
+  /** Items in another room and hideout furniture that is set down can't be picked up with [E] */
+  private skipPickup(local: AgentState, i: ItemEntity): boolean {
+    return !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
+  }
+
+  private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {
+    if (local.vehicleId) return undefined;
+    return this.items
+      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && (!i.movingOwner || i.movingOwner === local.id) && !this.skipPickup(local, i) && distXZ(local.pos, i.pos) < reach && Math.abs(local.pos.y - i.pos.y) < 2.2)
+      .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
+  }
+
+  /** The nearest loose item, if you have a hand for it. Loose cash also joins cash you already hold. */
+  private looseLoot(local: AgentState, reach?: number): ItemEntity | undefined {
+    const item = this.nearestLoose(local, reach);
+    const canHold = local.slots.includes(null) || (item?.kind === 'cash_dirty' && this.isHoldingKind(local, 'cash_dirty'));
+    return canHold ? item : undefined;
+  }
+
+  /** Loot right in front of you with your hand empty: picked up before a trunk is opened or unloaded */
+  private lootAtFeet(local: AgentState): ItemEntity | undefined {
+    return getActiveItem(local, this.items) ? undefined : this.looseLoot(local, 1.6);
+  }
+
+  /** Leaves a car's trunk load on the ground where it stands. Returns how many items. */
+  private unloadOntoGround(car: VehicleState): number {
+    const load = this.items.filter((i) => i.inVehicleTrunkId === car.id && !i.consumed);
+    load.forEach((item, n) => {
+      const along = (n - (load.length - 1) / 2) * 0.9;
+      item.inVehicleTrunkId = null;
+      item.grounded = false;
+      item.vel = { x: 0, y: 0, z: 0 };
+      item.pos = { x: car.pos.x + Math.sin(car.yaw) * along, y: car.pos.y + 0.4, z: car.pos.z + Math.cos(car.yaw) * along };
+    });
+    car.trunkSlots = [];
+    car.trunkOpen = false;
+    return load.length;
   }
 
   private nearVehicleCabDoor(local: AgentState): VehicleState | null {
@@ -3777,11 +3850,26 @@ export class GameSimulation {
       this.sandbox.pushEvent('Vehicle is locked!', 'alert');
     } else if (res.action === 'impounded' && res.vehicle) {
       this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk to get it back.`, 'alert');
+    } else if (res.action === 'no_landing' && this.wreckedBoat()) {
+      this.liftFromWreck(local);
     } else if (res.action === 'no_landing') {
       this.sandbox.pushEvent(res.vehicle && VEHICLE_ARCHETYPES[res.vehicle.archetype].air
         ? 'Land first: you can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
     } else if (res.action === 'bulk' && res.item) {
       this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
+    }
+  }
+
+  /** The boat you're sitting in, if it's wrecked: it can't sail, recover or reach a landing (#480) */
+  private wreckedBoat(): VehicleState | null {
+    const v = this.getLocalVehicle();
+    return v?.disabled && VEHICLE_ARCHETYPES[v.archetype].water ? v : null;
+  }
+
+  private liftFromWreck(local: AgentState): void {
+    const boat = this.wreckedBoat();
+    if (boat && liftAshore(local, boat, this.city, this.solidColliders)) {
+      this.sandbox.pushEvent(`A passing fisherman takes you ashore. ${boat.label} is wrecked.`, 'info');
     }
   }
 
@@ -3821,7 +3909,7 @@ export class GameSimulation {
     }
 
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
-    this.addCrimeHeat(heatAdd, `${node.name} alarm triggered!`);
+    this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
     this.heistCooldowns.set(node.id, 45);
     saveCareerToStorage(this.career);
     this.activeHeist = null;
@@ -4188,8 +4276,8 @@ export class GameSimulation {
       return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
-    const delivery = this.orderAction(local)?.prompt;
-    if (delivery) return delivery;
+    const delivery = this.orderAction(local);
+    if (delivery && !delivery.blocked) return delivery.prompt;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
     if (this.laptopStatus().near) return '[U] Laptop · Darkweb Storefront';
@@ -4262,6 +4350,7 @@ export class GameSimulation {
       }
       const heldPrinter = getActiveItem(local, this.items);
       if (heldPrinter?.printer) return `[B] Place the ${ITEM_TEMPLATES[heldPrinter.kind].shortLabel} · Take it to the ${storageLabel} to hide it`;
+      if (delivery?.blocked) return delivery.blocked;
       return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Placement Mode · [U] Hideout Terminal`;
     }
 
@@ -4291,6 +4380,11 @@ export class GameSimulation {
 
     const lv = this.getLocalVehicle();
     if (lv) {
+      if (this.wreckedBoat()) {
+        return findBoatLanding(this.city, lv)
+          ? `${lv.label} is wrecked · [E] Step off · [R] Get a lift to the mainland`
+          : `${lv.label} is wrecked · [E] Get a lift to the mainland`;
+      }
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
       if (chop && lv.isStolen && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         return this.chopShopCooldownSec > 0
@@ -4314,7 +4408,9 @@ export class GameSimulation {
     }
 
     if (!local.vehicleId) {
+      const atFeet = this.lootAtFeet(local);
       const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
+      if (trunkCar && atFeet) return `[E] Pick up ${atFeet.label}`;
       if (trunkCar?.impounded) return `${trunkCar.label}: IMPOUNDED · pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk`;
       if (trunkCar) {
         const spec = VEHICLE_ARCHETYPES[trunkCar.archetype];
@@ -4341,16 +4437,14 @@ export class GameSimulation {
         );
         if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
       }
+      const loot = this.looseLoot(local);
+      if (loot) return `[E] Pick up ${loot.label}`;
       for (const hn of this.city.heistNodes) {
-        if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+          const cd = this.heistCooldowns.get(hn.id) ?? 0;
+          if (cd > 0) return `${hn.name} · security lockdown (${Math.ceil(cd)}s)`;
           if (!local.masked) return `[X] Mask up to start ${hn.name}`;
           return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${hn.requiredTool}` : ''})`;
-        }
-      }
-      for (const it of this.items) {
-        if (it.holderId || it.inVehicleTrunkId || it.consumed) continue;
-        if (distXZ(local.pos, it.pos) < 3.6 && Math.abs(local.pos.y - it.pos.y) < 2.2 && this.sameRoom(local, it.pos)) {
-          return `[E] Pick up ${it.label}`;
         }
       }
       // [E] enter is refused while any bulk cargo is carried (agentPhysics), so never offer it then
@@ -4364,6 +4458,8 @@ export class GameSimulation {
         }
         return `[E] Enter ${v.label}`;
       }
+      const tooMany = this.nearestLoose(local);
+      if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
     }
 
     for (const a of this.agents) {
