@@ -75,8 +75,8 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
   const poolMat = glowsAtNight(new THREE.MeshBasicMaterial({ map: radialTexture(), color: PALETTE.sodium, transparent: true,
     blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), 'opacity', 0, 0.36);
   // the security floods throw a whiter, brighter pool than the sodium lamps, so the corners they light read as lit (#229)
-  const floodPoolMat = glowsAtNight(new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0xfff0d8, transparent: true,
-    blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), 'opacity', 0, 0.62);
+  const floodPoolMat = glowsAtNight(new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0xffe2b8, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), 'opacity', 0, 0.44);
   const floodGlass = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xfffaf0, emissive: 0xfff1dc, flatShading: true }), 'emissiveIntensity', 0.3, 4.5);
   const pool = (x: number, y: number, z: number, size: number, m0: THREE.Material = poolMat) => {
     const m = add(new THREE.PlaneGeometry(size, size), m0, x, y + 0.08, z);
@@ -500,7 +500,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
         'emissiveIntensity', 0.12, 0.55);
       add(new THREE.BoxGeometry(alongX ? L : 0.22, 0.85, alongX ? 0.22 : L), face, cx, top + 1.45, cz);
       add(new THREE.BoxGeometry(alongX ? L + 0.1 : 0.3, 0.08, alongX ? 0.3 : L + 0.1), steel, cx, top + 1.92, cz);
-      pool(cx, f.G, cz, 22, floodPoolMat);
+      pool(cx, f.G, cz, 18);
     }
 
     /* ---------------- the side gate: a header over its posts and a mesh leaf swung open inside ---------------- */
