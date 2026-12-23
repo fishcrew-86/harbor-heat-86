@@ -15,6 +15,8 @@ import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { inFenceBackRoom } from '../data/fenceShop';
+import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
+import { LabStations, labVisit } from './labStations';
 import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
 import {
@@ -126,7 +128,7 @@ import {
   type SolidBox,
   querySupportSurface, structuresNear,
 } from './math';
-import { buildDoorColliders, buildGarageDoors, buildSwingDoors, doorInReach, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import {
   recoverVehicle,
@@ -292,6 +294,8 @@ export class GameSimulation {
   /** Working doors: garages and hangars (#273), shops and public buildings (#280). And what they block right now (a new array whenever that changes) */
   public readonly doors: DoorState[];
   public doorColliders: SolidBox[];
+  /** The SynChem lab's machines, drawers and freezers */
+  public readonly lab = new LabStations();
   /** The static colliders and the doors together, rebuilt only when a door moves */
   private solidColliders: SolidBox[];
   public readonly sandbox = new SandboxSession();
@@ -414,7 +418,7 @@ export class GameSimulation {
     this.staticColliders = cachedColliders.staticColliders;
     this.props = new PropField(this.city);
     this.shotColliders = cachedColliders.shotColliders;
-    this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
+    this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city), ...buildSecurityDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
     this.glass = new ShopGlass(this.city, this.doors, pane => {
       this.perception.notice('glass', pane);
       this.roomSync.sendGlassBreak(pane.id);
@@ -1409,7 +1413,8 @@ export class GameSimulation {
   private localDoorUser(local: AgentState): DoorUser {
     const lv = this.getLocalVehicle();
     return { pos: local.pos, yaw: lv?.yaw ?? local.yaw, speed: lv?.speed ?? 0, driving: lv !== null,
-      ownsBuildingId: this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null };
+      ownsBuildingId: this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null,
+      hasAccess: (id) => this.career.utilityBelt.keycard || (id === LAB_ID && labVisit(this.career).badge) };
   }
 
   /** Open doors for whoever they sense, close them behind, and never on a person, a vehicle or an item (#273) */
@@ -1418,7 +1423,7 @@ export class GameSimulation {
     const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id);
     const users: DoorUser[] = [
       this.localDoorUser(local),
-      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null })),
+      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null, hasAccess: () => true })),
       ...bots.map((v) => ({ pos: v.pos, yaw: v.yaw, speed: v.speed, driving: true, ownsBuildingId: null })),
     ];
     const bodies: DoorBody[] = [
@@ -1445,6 +1450,28 @@ export class GameSimulation {
     if (!buildingId) return false;
     const active = this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null;
     return buildingId === active;
+  }
+
+  /** [E] at one of the SynChem lab's stations */
+  private useLabStation(local: AgentState): boolean {
+    const res = this.lab.use(local, this.career, this.elapsedSec);
+    if (!res) return false;
+    if (res.sample) {
+      const sample = createItem('lab_sample', { ...local.pos });
+      if (!giveItemToAgent(local, sample)) {
+        this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
+        return true;
+      }
+      this.items.push(sample);
+      this.lab.take(local, this.career);
+      if (res.firstTheft) this.addCrimeHeat(1, 'SynChem reported a theft!');
+    }
+    if (res.releaseSec) {
+      for (const d of this.doors) if (d.def.kind === 'security' && d.def.buildingId === LAB_ID && !d.def.vault) d.hold = res.releaseSec;
+    }
+    if (res.sample || res.saved) saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(res.text, res.tone);
+    return true;
   }
 
   /** Returns the owning crew/player name if another player owns this hideout (cannot be purchased). */
@@ -3269,6 +3296,7 @@ export class GameSimulation {
       this.roomSync.sendDoorPressed(door.def.id);
       return;
     }
+    if (this.useLabStation(local)) return;
     // 1. Outskirts Chop Shop Carjacking Delivery (eject player AT Outskirts BEFORE relocating burner!)
     const lv = this.getLocalVehicle();
     if (lv) {
@@ -3552,7 +3580,7 @@ export class GameSimulation {
 
     // 6b. Sell goods to the fence, in the back room behind the TV repair shop (#271)
     if (inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)) {
-      const res = cashInCarriedItems(local, this.items, ['cyber_stash']);
+      const res = cashInCarriedItems(local, this.items, ['cyber_stash', 'lab_sample']);
       if (res.total > 0) {
         this.career.dirtyCash += res.total;
         saveCareerToStorage(this.career);
@@ -3656,6 +3684,8 @@ export class GameSimulation {
       crate.value = node.rewardValue;
       this.items.push(crate);
       if (!giveItemToAgent(local, crate)) crate.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
+      const vaultDoor = this.doors.find((d) => d.def.id === LAB_VAULT_DOOR);
+      if (vaultDoor && node.id === 'heist_synchem_lab') vaultDoor.hold = 45;
       this.sandbox.pushEvent('LAB VAULT BREACHED! Acquired high-value Cyber-Tech Stash Crate!', 'success');
     } else {
       this.career.dirtyCash += node.rewardValue;
@@ -4047,6 +4077,10 @@ export class GameSimulation {
 
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
+    const station = this.lab.prompt(local, this.career, this.elapsedSec);
+    if (station) return station;
+    const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
+    if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a Cloned Keycard or a staff badge`;
 
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const printer = this.printerInSight(local)?.printer;
@@ -4122,9 +4156,9 @@ export class GameSimulation {
     }
 
     if (local.insideBuildingId === this.city.placements.fence?.siteId && !inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)
-      && this.isHoldingKind(local, 'cyber_stash')) return 'AL: "Not out here! Stockroom, behind the parts shelf."';
+      && (this.isHoldingKind(local, 'cyber_stash') || this.isHoldingKind(local, 'lab_sample'))) return 'AL: "Not out here! Stockroom, behind the parts shelf."';
     if (inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)) {
-      return this.isHoldingKind(local, 'cyber_stash') ? '[E] Sell goods to the Fence (Dirty Cash)' : 'FENCE: bring Cyber-Tech Stash Crates to sell';
+      return this.isHoldingKind(local, 'cyber_stash') || this.isHoldingKind(local, 'lab_sample') ? '[E] Sell goods to the Fence (Dirty Cash)' : 'FENCE: bring Cyber-Tech Stash Crates to sell';
     }
 
     const lv = this.getLocalVehicle();

@@ -34,7 +34,8 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
-  | 'smuggle_crate';
+  | 'smuggle_crate'
+  | 'lab_sample';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
@@ -49,9 +50,11 @@ export interface InteriorDef {
   doorOffsets?: Partial<Record<DoorSide, number>>;
   /** A side's own door size, e.g. a truck-sized loading dock; other sides use doorWidth x doorHeight */
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
+  /** A side whose opening is a loading dock: it gets a roll-up door that anyone can open with its button */
+  dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab';
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -306,7 +309,24 @@ export interface RoadGraphNode {
   neighbors: string[];
 }
 
+/** A sliding keycard door inside a building. Its normal points at the less secure side; leaving is always free. */
+export interface SecurityDoorDef {
+  id: string;
+  buildingId: string;
+  label: string;
+  x: number;
+  z: number;
+  baseY: number;
+  nx: number;
+  nz: number;
+  width: number;
+  height: number;
+  /** Opens only when its heist cracks it, not for a keycard */
+  vault: boolean;
+}
+
 export interface CityConfig {
+  securityDoors?: SecurityDoorDef[];
   gpsExits?: Record<string, { roadNodeId: string; via: Vec3[] }>;
   wayfindingSigns?: { label: string; sublabel: string; pos: Vec3; baseY: number; yaw: number; width: number; color: string }[];
   initialDrivePlacementId?: string;
@@ -651,6 +671,8 @@ export interface CareerEconomyState {
   restedTier: number;
   /** Dirty cash dropped at each owned front today (capped per front per day) */
   launderedTodayByFront: Record<string, number>;
+  /** What this player has done at the SynChem lab today: sample cases taken, the spare badge found */
+  labVisit?: { day: number; taken: string[]; badge: boolean };
   loanSharkDebt: number;
   dailyRent: number;
   realEstateTier: 1 | 2 | 3; // 1=Outskirts Garage, 2=Waterfront Depot, 3=Hillside Estate

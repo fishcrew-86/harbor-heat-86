@@ -292,7 +292,8 @@ export class AgentHarness {
       if (!b.interior) continue;
       const off = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[b.interior.doorSide];
       const half = (off[0] !== 0 ? b.width : b.depth) * 0.5;
-      const hidden = city.sites.find((s) => s.id === b.id)?.nodes.hidden_door;
+      const nodes = city.sites.find((s) => s.id === b.id)?.nodes;
+      const hidden = nodes?.hidden_door ?? nodes?.inner_door;
       const insideRoute = hidden && [...(hidden.approach?.via ?? []), hidden]
         .filter((p) => Math.abs(p.x - b.x) < b.width * 0.5 && Math.abs(p.z - b.z) < b.depth * 0.5);
       pois.push({
@@ -327,6 +328,7 @@ export class AgentHarness {
       if (hostPoi) {
         p.doorway = hostPoi.doorway;
         p.driveIn = hostPoi.driveIn;
+        p.insideRoute = hostPoi.insideRoute;
       }
     }
     return pois;
