@@ -8,6 +8,10 @@ import sedanUrl from '../../assets/models/car_sedan.glb?url';
 import policeUrl from '../../assets/models/car_police.glb?url';
 import vanUrl from '../../assets/models/car_van.glb?url';
 import truckUrl from '../../assets/models/car_truck.glb?url';
+import pickupUrl from '../../assets/models/car_pickup.glb?url';
+import muscleUrl from '../../assets/models/car_muscle.glb?url';
+import offroadUrl from '../../assets/models/car_offroad.glb?url';
+import exoticUrl from '../../assets/models/car_exotic.glb?url';
 import type { VehicleArchetypeId } from '../data/types';
 import { glowsAtNight } from './atmosphere';
 import { batchStaticMeshes } from './staticBatcher';
@@ -20,6 +24,7 @@ type Paint = Record<string, THREE.Material>;
 const MODEL_URL: Record<VehicleModelKind, string> = {
   plane: planeUrl, boat: boatUrl,
   coupe: coupeUrl, sedan: sedanUrl, police: policeUrl, van: vanUrl, truck: truckUrl,
+  pickup: pickupUrl, muscle: muscleUrl, offroad: offroadUrl, exotic: exoticUrl,
 };
 const models: Partial<Record<VehicleModelKind, Promise<THREE.Group>>> = {};
 

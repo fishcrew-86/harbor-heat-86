@@ -128,7 +128,7 @@ export const holdUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
     name: 'hold-ups (#380): unmasked or unarmed nothing happens, and nobody is robbed twice',
     run: (h) => {
       const me = armed(h, { masked: false });
-      const person = standAhead(h, 3);
+      const person = standAhead(h, 2.5);
       h.wait(0.3, AIM);
       expect(stateOf(person) !== 'heldUp', 'unmasked, aiming should not start a hold-up');
       expect(h.sim.sandbox.eventLog.some((e) => e.text.includes('mask')), 'a hint should say to put the mask on');
@@ -145,7 +145,7 @@ export const holdUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
 
       const made = () => h.sim.items.filter((i) => i.kind === 'cash_dirty').length;
       const before = made();
-      standAhead(h, 3);
+      standAhead(h, 2.5);
       h.wait(0.3, AIM);
       expect(stateOf(person) !== 'heldUp', 'someone already robbed should run, not freeze');
       takeWallet(h);
