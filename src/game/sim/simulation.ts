@@ -12,6 +12,8 @@ import { fleetBay, newContract } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
+import { StreetOrderRuns } from './streetOrderRuns';
+import type { StreetOrder } from './streetOrders';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
@@ -185,6 +187,8 @@ export interface SimSnapshot {
   career: CareerEconomyState;
   townClock: TownClock;
   taxi: TaxiShift | null;
+  /** The street order the job card shows (#3) */
+  streetOrder: StreetOrder | null;
   nextContract: typeof dispatchJobs[number];
   policeStop: PoliceStop | null;
   activeHeist: ActiveHeistProgress | null;
@@ -487,6 +491,8 @@ export class GameSimulation {
   /** The screens that usable items open with [E] (#542) */
   public readonly screens = new ItemScreens(this);
   public taxi: TaxiShift | null = null;
+  /** Customers texting the burner phone (#3) */
+  public readonly streetOrders = new StreetOrderRuns(this);
 
   public taxiAction(action: TaxiAction) {
     this.dispatchCommand(this.localPlayerId, { type: 'taxi', payload: action });
@@ -575,6 +581,7 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(this.streetOrders);
     this.resetWorld();
   }
 
@@ -1538,7 +1545,7 @@ export class GameSimulation {
     saveCareerToStorage(this.career);
   }
 
-  private removeFreight(item: ItemEntity) {
+  public removeFreight(item: ItemEntity) {
     const holder = this.agents.find(a => a.id === item.holderId);
     if (holder) holder.slots = holder.slots.map(id => id === item.id ? null : id);
     const van = this.vehicles.find(v => v.id === item.inVehicleTrunkId);
@@ -1922,7 +1929,7 @@ export class GameSimulation {
   public hideableInHands(local: AgentState): ItemEntity | null {
     const held = local.slots
       .map((id) => (id ? this.items.find((i) => i.id === id) : undefined))
-      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && !isGun(i.kind));
+      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && !isGun(i.kind) && !i.freightJobId);
     const active = local.slots[local.activeSlot];
     return held.find((i) => i.id === active) ?? held[0] ?? null;
   }
@@ -2888,7 +2895,7 @@ export class GameSimulation {
         this.setDownHeld(local, 'Dropped');
       }
 
-      if (input.interact && !onScreen && !fishing && !this.interactOrder()) {
+      if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
         const victim = this.victimInReach(local);
         if (victim) this.robHold = { id: victim.id, sec: 0 };
         else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
@@ -4403,6 +4410,8 @@ export class GameSimulation {
       return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
+    const street = this.streetOrders.prompt(local);
+    if (street) return street;
     const delivery = this.orderAction(local);
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.vehicles, this.items);
@@ -4568,6 +4577,7 @@ export class GameSimulation {
       career: this.career,
       townClock: { ...this.townClock },
       taxi: this.taxi,
+      streetOrder: this.streetOrders.current(),
       nextContract: dispatchJobs[0],
       policeStop: this.policeStop,
       dispatch: this.dispatchStatus(),

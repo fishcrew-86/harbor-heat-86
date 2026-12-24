@@ -1,15 +1,19 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
+import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { cashInFrontSafes } from '../modes/frontSafe';
+import { cashInFrontSafes, launderTimeLeft } from '../modes/frontSafe';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
+import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { packageCost, streetOrderQuote, type StreetOrder } from '../sim/streetOrders';
 import type { HudCallbacks } from './hud';
 
 const apps = {
   Jobly: ['#ffd164', 'M3 9h18v11H3z M8 9V5h8v4 M3 13h18 M11 12v3h2v-3'],
+  Texts: ['#8df08a', 'M3 5h18v12H11l-5 4v-4H3z M7 9h10 M7 13h6'],
   Wallet: ['#66efd0', 'M20 8H4V6l13-3v5 M4 8v12h16V8 M21 12h-6v4h6z M17 14h.2'],
   Heat: ['#ff7989', 'M6 16v-5a6 6 0 0 1 12 0v5 M4 16h16v4H4z M12 1v1 M3 4l2 2 M21 4l-2 2 M10 11v2'],
   Journal: ['#c4a4ff', 'M6 3h14v18H6z M3 7h5 M3 12h5 M3 17h5 M11 8h6 M11 12h5'],
@@ -43,7 +47,7 @@ export class PhoneMenu {
 }
 
 function journal(s: SimSnapshot, city: CityConfig) {
-  const entries: { title: string; detail: string; point: Point; cancel?: 'freight' | 'smuggle' }[] = [];
+  const entries: { title: string; detail: string; point: Point; cancel?: string; cost?: number }[] = [];
   const { activeFreightJob: job, activeSmuggleRun: run } = s.career;
   const heist = s.activeHeist;
   if (job) {
@@ -63,6 +67,16 @@ function journal(s: SimSnapshot, city: CityConfig) {
       cancel: 'smuggle',
     });
   }
+  for (const o of s.career.streetOrders?.offers ?? []) {
+    if (o.status !== 'accepted') continue;
+    const site = resolveCityPlacementVec3(city, o.pickedUp ? o.dropId : o.supplierId);
+    entries.push({
+      title: 'Order: ' + o.buyerName,
+      detail: (o.pickedUp ? `${o.itemLabel} to ${o.dropLabel}` : `Collect ${o.itemLabel} at the ${o.supplierLabel} dead-drop`) + ' · ' + money(streetOrderQuote(o, townHours(s.townClock))) + ' dirty',
+      point: { label: '', x: site.x, z: site.z },
+      cancel: 'street-' + o.id, cost: o.pickedUp ? packageCost(o) : 0,
+    });
+  }
   if (heist) {
     const node = city.heistNodes.find(n => n.id === heist.nodeId);
     if (node) entries.push({
@@ -71,6 +85,18 @@ function journal(s: SimSnapshot, city: CityConfig) {
     });
   }
   return entries;
+}
+
+/** One text: what they want, where, for how much, and how long is left */
+function textCard(o: StreetOrder, hour: number) {
+  const ask = o.handoff === 'meet' ? `Need some ${o.itemLabel}. Meet me at ${o.dropLabel}.` : `Need some ${o.itemLabel}. Leave the package at ${o.dropLabel}.`;
+  const open = o.status === 'accepted';
+  return `<div class="bp-text"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
+    <p>“${text(ask)}”</p>
+    <small>${open ? `<i data-left="${o.id}">${launderTimeLeft(o.remainingSec)}</i> LEFT` : launderTimeLeft(o.deadlineSec)} · ${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`}</small>
+    <div>${open
+      ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
+      : `<button data-action="street-accept-${o.id}">Accept</button><button data-action="street-decline-${o.id}">Decline</button>`}</div></div>`;
 }
 
 function risk(level: number) {
@@ -90,7 +116,7 @@ export class BurnerPhone {
   private previous = '';
   private homeFocus = 'Jobly';
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -103,6 +129,12 @@ export class BurnerPhone {
         actions.onTaxi(action.slice(4) as TaxiAction);
         return close();
       }
+      else if (action.startsWith('street-')) {
+        const [, verb, id] = /^street-([a-z]+)-(.+)$/.exec(action)!;
+        actions.onStreetOrder(verb as StreetOrderAction, id);
+        if (verb === 'pin') return this.menu.map();
+        if (verb !== 'decline') return close();
+      }
       else if (action.startsWith('freight-')) return this.menu.accept(Number(action.slice(8)));
       else if (action === 'truck') {
         const truck = this.current.vehicles.find(v => v.id === 'spawn_freight_truck');
@@ -114,7 +146,12 @@ export class BurnerPhone {
         actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
         return close();
       }
-      else if (action === 'pin') return this.menu.map(journal(this.current, city)[this.selected]?.point);
+      else if (action === 'pin') {
+        const entry = journal(this.current, city)[this.selected];
+        if (!entry?.cancel?.startsWith('street-')) return this.menu.map(entry?.point);
+        actions.onStreetOrder('pin', entry.cancel.slice(7));
+        return this.menu.map();
+      }
       else if (action.startsWith('task')) this.selected = Number(action.slice(4));
       else {
         this.homeFocus = action;
@@ -128,7 +165,7 @@ export class BurnerPhone {
 
   open(s: SimSnapshot) {
     this.menu.app = undefined;
-    this.homeFocus = 'Jobly';
+    this.homeFocus = s.career.streetOrders?.offers.some(o => o.status === 'pending') ? 'Texts' : 'Jobly';
     this.update(s, true);
   }
 
@@ -165,13 +202,18 @@ export class BurnerPhone {
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const texts = c.streetOrders?.offers ?? [];
+    const sig = [app, ...texts.map(o => o.id + o.status + o.pickedUp), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
     if (!reset && sig === this.previous) {
       const time = this.root.querySelector('.bp-status span')!;
       if (time.textContent !== clock) time.textContent = clock;
+      for (const left of this.root.querySelectorAll<HTMLElement>('[data-left]')) {
+        const order = texts.find(o => o.id === left.dataset.left);
+        if (order) left.textContent = launderTimeLeft(order.remainingSec);
+      }
       return;
     }
     this.previous = sig;
@@ -180,7 +222,7 @@ export class BurnerPhone {
     const accent = app ? apps[app][0] : '#66efd0';
     let body = '';
     if (!app) {
-      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1 };
+      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1, Texts: texts.filter(o => o.status === 'pending').length };
       body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).map(name => {
         const [color, path] = apps[name];
         return `<button data-action="${name}" style="--ink:${color}"><span>
@@ -215,6 +257,11 @@ export class BurnerPhone {
         body += '<button data-action="cab-start">Go on duty · sedan or coupe</button>'
           + '<button data-action="cab-wanted">Wanted rider · bonus pay · +1 Heat</button>';
       }
+    } else if (app === 'Texts') {
+      const hour = townHours(s.townClock);
+      body = texts.map(o => textCard(o, hour)).join('')
+        + (texts.length ? `<p>The clock starts when you accept. Paid in Dirty Cash, curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''}. Lose a package and you pay the supplier for it.</p>`
+          : '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Dirty Cash.</p>');
     } else if (app === 'Wallet') {
       body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
@@ -231,7 +278,7 @@ export class BurnerPhone {
       const entry = list[this.selected];
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
-        <div><small>ACTIVE / ${entry.title}</small><h2>${text(entry.detail)}</h2><button data-action="pin">Show on map</button>${entry.cancel ? `<button data-action="cancel-${entry.cancel}">Cancel this job</button>` : ''}</div></div>`
+        <div><small>ACTIVE / ${entry.title}</small><h2>${text(entry.detail)}</h2><button data-action="pin">Show on map</button>${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
         : '<h2>No active work</h2><p>Open Jobly to take a contract.</p>';
     }
     this.root.classList.toggle('bp-guide', app === 'Heat');
