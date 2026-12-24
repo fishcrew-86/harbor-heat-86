@@ -3,7 +3,7 @@ import type { Piece, PieceKind } from '../data/furniture';
 import { hasArt, type ArtPlacement, type Tint } from './artModels';
 import { HOME_ART } from './furnitureArtHome';
 import { LEISURE_ART } from './furnitureArtLeisure';
-import { WORK_ART } from './furnitureArtWork';
+import { PAINTED_ART, WORK_ART } from './furnitureArtWork';
 
 /** Which Blender models (artModels.ts) make up each furniture piece. A kind with no entry keeps its code-built shape. */
 export interface FurnitureTones { wood: number; trim: number; seat: number; top: number }
@@ -22,7 +22,7 @@ export function modules(length: number, step: number): { at: number[]; stretch: 
   return { at: Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * each), stretch: each / step };
 }
 
-const ART: PieceArt = { ...HOME_ART, ...WORK_ART, ...LEISURE_ART };
+const ART: PieceArt = { ...HOME_ART, ...WORK_ART, ...PAINTED_ART, ...LEISURE_ART };
 
 export function artForPiece(o: PieceSpec): ArtPlacement[] | null {
   const art = ART[o.p.kind]?.(o);

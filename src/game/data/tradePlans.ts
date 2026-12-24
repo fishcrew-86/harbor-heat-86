@@ -61,7 +61,7 @@ const office: Plan = (hw, hd, words) => {
     lamps: [...grid(hw, -hd, z), [-hw / 2, (z + hd) / 2], [hw / 2, (z + hd) / 2]],
     pieces: [
       ...[-1, 1].flatMap((s) => spread(2.7, hw - 1.6, 3).flatMap((dx, c) => desks.flatMap((dz, i): Piece[] => [
-        { kind: (i + c) % 2 ? 'desk' : 'terminal', x: s * dx, z: dz, turn: 2 }, { kind: 'chair', x: s * dx, z: dz + 1, turn: 2 }]))),
+        { kind: (i + c) % 2 ? 'desk' : 'terminal', x: s * dx, z: dz, turn: (i + c) % 2 ? 2 : 0 }, { kind: 'chair', x: s * dx, z: dz + 1, turn: 2 }]))),
       w.front('sofa', -hw + 1.9, { len: 2.4 }), w.front('plant', hw - 0.7),
       ...spread(-hw + 1.8, -2.4, 3.2).map((x) => w.back('bookcase', x, { len: 2.6 })), ...(hw > 8 ? [w.back('sofa', hw * 0.55)] : []),
       ...(hw > 8 && hd - z > 5 ? [-1, 1].flatMap((s): Piece[] => [

@@ -651,6 +651,15 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
   },
 };
 
+/** The painted parts of pieces that are otherwise Blender models */
+const FACES: Partial<Record<PieceKind, (o: Pen) => void>> = {
+  screens: ({ face, m, w, h, d }) => {
+    const n = Math.round(w / 1.5);
+    rows(n, w / n, (x, i) => { for (const r of [0, 1]) face(dataFace(m.screens, 7, i * 2 + r), w / n - 0.12, h / 2 - 0.16, x, h * (0.3 + r * 0.48) + 0.05, d / 2 - 0.09, 0, true); });
+  },
+  directory: ({ face, m }) => { for (const s of [1, -1]) face(boardFace(m), 1.9, 1.48, 0, 1.36, s * 0.065, s > 0 ? 0 : N, true); },
+};
+
 /** The finishes a room's furniture is drawn in. Tints are shared, so matching pieces are drawn together */
 export function makePalette({ std, glow }: Pick<Kit, 'std' | 'glow'>, t: { wood: number; trim: number; seat: number; top: number; light: number }, title: string,
   screens: Palette['screens'] = 'stocks', board: Palette['board'] = []): Palette {
@@ -681,6 +690,7 @@ export function drawPieces(parent: THREE.Group, pieces: Piece[], m: Palette, y =
     if (art) {
       group.updateMatrix();
       for (const a of art) placed.push({ ...a, matrix: a.matrix.clone().premultiply(group.matrix) });
+      if (FACES[p.kind]) { FACES[p.kind]!({ ...createInteriorKit(group), m, p, w, d, h, group }); floor.add(group); }
       continue;
     }
     DRAW[p.kind]({ ...createInteriorKit(group), m, p, w, d, h, group });
