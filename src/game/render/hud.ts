@@ -25,6 +25,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
+import { hasNewText, TRUCK_PIN, wayOut } from '../sim/welcomeTexts';
 import { Vector3, type Camera } from 'three';
 
 export interface HudCallbacks {
@@ -444,9 +445,13 @@ export class GameHUD {
     const wp = snap.career.pinnedWaypoint;
     let relBearing: number | null = null;
     let distStr = '';
-    if (wp) {
-      const dx = wp.x - snap.localAgent.pos.x;
-      const dz = wp.z - snap.localAgent.pos.z;
+    // a new player's first card leads out of the garage (#563)
+    const exit = wayOut(snap.career, this.city, snap.localAgent);
+    const unread = hasNewText(snap.career);
+    const goal = wp ?? (unread ? exit : null);
+    if (goal) {
+      const dx = goal.x - snap.localAgent.pos.x;
+      const dz = goal.z - snap.localAgent.pos.z;
       const dist = Math.hypot(dx, dz);
       const bearing = (Math.atan2(dx, -dz) * 180) / Math.PI;
       relBearing = ((bearing - deg + 540) % 360) - 180;
@@ -489,8 +494,14 @@ export class GameHUD {
     const raid = snap.career.activeRaid;
     let objKicker = 'NO ACTIVE JOB';
     let objMain = 'Press <kbd>P</kbd> to find work on the phone';
-    let objSub = '';
+    let objSub = exit ? 'Way out: the garage door' : '';
     let objTone = 'idle';
+    if (unread) {
+      // the text itself says to press P, so the card doesn't
+      if (exit) objKicker = 'YOUR GARAGE';
+      objMain = exit ? 'Way out: <b>the garage door</b>' : 'You have a new text';
+      objSub = '';
+    }
     const run = snap.career.activeSmuggleRun;
     if (run) {
       // a smuggling run by air (#256)
@@ -513,6 +524,11 @@ export class GameHUD {
       }
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
+      if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
+        objKicker = 'FIRST, A TRUCK';
+        objMain = `Get in the <b>${esc(TRUCK_PIN)}</b>`;
+        objSub = exit ? 'Way out: the garage door' : `Then pick up at ${esc(target)}`;
+      }
       objTone = 'job';
     } else if (this.deliveryBeat) {
       // the job stays on the card until its payout has landed

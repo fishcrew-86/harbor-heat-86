@@ -11,6 +11,8 @@ export function wantsJoinScreen(params: URLSearchParams, automated: boolean): bo
 }
 
 export const NAME_MAX = 16;
+/** What the join screen says you'll be called if you leave the name empty */
+export const NO_NAME = 'Runner';
 const NAME_KEY = 'hh-name';
 
 /** One line of plain text, or '' for no name */

@@ -1,6 +1,6 @@
 import './firstSession.css';
 import { FIRST_CONTROLS } from '../data/controls';
-import { cleanName, hasPlayed, NAME_MAX, saveName, savedName } from '../modes/joining';
+import { cleanName, hasPlayed, NAME_MAX, NO_NAME, saveName, savedName } from '../modes/joining';
 import { keycaps } from './keycaps';
 
 /**
@@ -27,7 +27,8 @@ export class JoinScreen {
         <h1 class="fs-logo"><span>HARBOR</span><span>HEAT <i>’86</i></span></h1>
         <form class="fs-join-card">
           <label for="fs-name">Your name</label>
-          <input id="fs-name" maxlength="${NAME_MAX}" placeholder="Runner" autocomplete="off" spellcheck="false">
+          <input id="fs-name" maxlength="${NAME_MAX}" placeholder="${NO_NAME}" aria-describedby="fs-no-name" autocomplete="off" spellcheck="false">
+          <p id="fs-no-name" class="fs-hint">Leave it empty and you’ll be called ${NO_NAME}.</p>
           <button type="submit" class="fs-start">${back ? 'Keep playing' : 'Start'} <kbd>Enter</kbd></button>
           <p class="fs-status" role="status">Building Harbor City…</p>
           <div class="fs-bar"><i></i></div>
@@ -72,7 +73,7 @@ export class JoinScreen {
     const name = cleanName(this.input.value);
     saveName(name);
     this.root.remove();
-    this.enter(name);
+    this.enter(name || NO_NAME);
     this.enter = null;
   }
 }

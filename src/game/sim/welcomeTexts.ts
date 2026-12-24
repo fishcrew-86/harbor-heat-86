@@ -1,5 +1,5 @@
 import { FREIGHT_JOBS } from '../data/economyConfig';
-import type { CareerEconomyState, CityConfig } from '../data/types';
+import type { AgentState, CareerEconomyState, CityConfig, VehicleState } from '../data/types';
 import { deliveryPay } from '../data/curfew';
 import { saveCareerToStorage } from '../modes/economy';
 import type { SimFeatureModule } from './featureModule';
@@ -15,6 +15,8 @@ export type TextStage = 0 | 1 | 2 | 3 | 4 | 5;
 export type TextButton = 'open-jobly' | 'truck' | 'job-pin';
 export interface PhoneText {
   body: string;
+  /** Small print under the buttons: something else they could do */
+  note?: string;
   buttons: { action: TextButton; label: string }[];
 }
 
@@ -62,15 +64,16 @@ function textFor(stage: TextStage, c: CareerEconomyState, city: CityConfig, hour
     case 2: {
       const [first] = FREIGHT_JOBS;
       return {
-        body: `Start with ${first.title.replace('->', 'to')}. It pays $${deliveryPay(first.payoutClean, hour).toLocaleString('en-US')}. Open Jobly and take it. Rather drive a cab? Jobly sells a taxi medallion for $${MEDALLION_PRICE}.`,
+        body: `Your first job is called “${first.title.replace('->', '→')}”. It pays $${deliveryPay(first.payoutClean, hour).toLocaleString('en-US')}. Open Jobly, the jobs app, and take it.`,
         buttons: [{ action: 'open-jobly', label: 'Open Jobly' }],
+        note: `Rather drive a cab? Jobly also sells the cab license, called a medallion, for $${MEDALLION_PRICE}.`,
       };
     }
     case 3:
       return cab
         ? { body: `Your rider is at ${place(job?.pickupNodeId)}. Follow the pink marker and stop right next to them.`, buttons: [{ action: 'job-pin', label: 'Show the rider' }] }
         : {
-            body: `You need a van or truck. Borrow ours, it's free: your phone shows where. Then drive to ${place(job?.pickupNodeId)}, get out and press E at the pallet.`,
+            body: `First you need a truck. Borrow ours, it's free: follow the arrow to it and get in. Then drive to ${place(job?.pickupNodeId)}, get out and press E at the pallet.`,
             buttons: [{ action: 'truck', label: 'Show the truck' }, { action: 'job-pin', label: 'Show the pickup' }],
           };
     case 4:
@@ -100,21 +103,45 @@ export function jobPin(c: CareerEconomyState, city: CityConfig): { label: string
   return node ? { label: `${job.pickedUp ? 'DELIVER' : 'PICKUP'}: ${node.name}`, x: node.x, z: node.z } : null;
 }
 
+/** A new player starts in a closed garage, facing a wall: where its door is, while they stand in there */
+export function wayOut(c: CareerEconomyState, city: CityConfig, me: Pick<AgentState, 'insideBuildingId' | 'vehicleId'>): { x: number; z: number } | null {
+  if (!c.welcome || me.vehicleId || !me.insideBuildingId || me.insideBuildingId !== c.activeHideoutId) return null;
+  if (city.buildings.find((b) => b.id === me.insideBuildingId)?.garageBayNumber === undefined) return null;
+  return city.sites.find((s) => s.id === me.insideBuildingId)?.nodes.front_entry ?? null;
+}
+
+const hauls = (v: VehicleState) => (v.archetype === 'van' || v.archetype === 'truck') && !v.impounded && !v.disabled;
+
 export function createWelcomeModule(sim: GameSimulation): SimFeatureModule {
+  /** The job whose pin was already moved to the truck. Once only: after that the player's own pins stand. */
+  let guided = '';
+
+  /** Truck first, then the pallet. Also puts the pin back when the texts stop, the job goes or the truck is lost. */
+  const guideToTruck = (c: CareerEconomyState) => {
+    const job = c.activeFreightJob;
+    const truck = sim.vehicles.find((v) => v.id === FREIGHT_TRUCK_ID && hauls(v));
+    const car = sim.getLocalVehicle();
+    const onTruck = c.pinnedWaypoint?.label === TRUCK_PIN;
+    if (textStage(c) !== 3 || job?.kind !== 'pallet' || !truck || (car && hauls(car))) {
+      if (onTruck) sim.setPinnedWaypoint(jobPin(c, sim.city));
+      return;
+    }
+    if (guided === job.id) return;
+    guided = job.id;
+    const ownsOne = sim.vehicles.some((v) => v !== truck && v.isPersonalOwned && hauls(v) && !v.id.startsWith('fleet_van_'));
+    if (!ownsOne && !onTruck) sim.setPinnedWaypoint({ label: TRUCK_PIN, x: truck.pos.x, z: truck.pos.z });
+  };
+
   return {
     id: 'welcome_texts',
     tick() {
       const c = sim.career;
+      guideToTruck(c);
       if (!c.welcome) return;
       // two paid jobs in, nobody needs these any more
       if (paidJobs(c) > 1) return stopTexts(c);
       const stage = textStage(c);
       if (stage < c.welcome.read) c.welcome.read = stage; // a cancelled job: the next one is news again
-      // "Show the truck" moved the pin: once you're in it, point back at the pallet
-      const car = sim.getLocalVehicle();
-      if (stage === 3 && car && c.pinnedWaypoint?.label === TRUCK_PIN && car.id === FREIGHT_TRUCK_ID) {
-        sim.setPinnedWaypoint(jobPin(c, sim.city));
-      }
     },
   };
 }

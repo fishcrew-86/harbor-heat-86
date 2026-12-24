@@ -240,8 +240,8 @@ export class BurnerPhone {
       body = `<small>${text(TEXT_SENDER.toUpperCase())}</small>` + thread.map((t, i) => {
         const newest = i === thread.length - 1;
         return `<p class="bp-text" ${newest ? '' : 'data-old'}>${text(t.body)}</p>`
-          + (newest ? t.buttons.map(b => `<button data-action="${b.action}">${b.label}</button>`).join('') : '');
-      }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip these texts'}</button>`;
+          + (newest ? t.buttons.map(b => `<button data-action="${b.action}">${b.label}</button>`).join('') + (t.note ? `<p class="bp-note">${text(t.note)}</p>` : '') : '');
+      }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));

@@ -30,9 +30,10 @@ export class TextToast {
     this.el.hidden = !stage || phoneOpen;
     if (this.el.hidden) return;
     const short = nowSec - this.since > SHOW_SEC;
+    const body = textThread(c, this.city, townHours(snap.townClock)).at(-1)!.body;
     const html = short
       ? '<b>New text</b><kbd>P</kbd>'
-      : `<header><b>${TEXT_SENDER}</b><kbd>P</kbd></header><p>${textThread(c, this.city, townHours(snap.townClock)).at(-1)!.body}</p>`;
+      : `<header><b>${TEXT_SENDER}</b>${body.includes('Press P') ? '' : '<kbd>P</kbd>'}</header><p>${body.replace('Press P', 'Press <kbd>P</kbd>')}</p>`;
     if (html === this.html) return;
     this.html = html;
     this.el.innerHTML = html;

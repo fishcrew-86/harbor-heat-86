@@ -4,7 +4,7 @@ import { careerProfileForBay, hasSavedCareer } from '../modes/economy';
 import { cleanName, hasPlayed, NAME_MAX, wantsJoinScreen } from '../modes/joining';
 import { loadSettings, saveSettings } from '../modes/settings';
 import { GameSimulation } from '../sim/simulation';
-import { FREIGHT_TRUCK_ID, hasNewText, jobPin, readTexts, startWelcomeTexts, stopTexts, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
+import { FREIGHT_TRUCK_ID, hasNewText, jobPin, readTexts, startWelcomeTexts, stopTexts, textStage, textThread, TRUCK_PIN, wayOut } from '../sim/welcomeTexts';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 
@@ -35,7 +35,9 @@ export const firstSessionScenarios: FirstSessionScenario[] = [
       h.menu('accept_freight');
       expect(textStage(c) === 3 && hasNewText(c), 'taking the job sends the next text');
       const truck = h.sim.vehicles.find((v) => v.id === FREIGHT_TRUCK_ID)!;
-      h.sim.setPinnedWaypoint({ label: TRUCK_PIN, x: truck.pos.x, z: truck.pos.z }); // "Show the truck"
+      h.wait(0.1);
+      const pin = c.pinnedWaypoint;
+      expect(pin?.label === TRUCK_PIN && pin.x === truck.pos.x && pin.z === truck.pos.z, `without a truck, the way to the truck comes first: ${pin?.label}`);
       const go = (target: string, radius?: number) => {
         const res = h.goto(target, { radius, timeoutSec: 240 });
         expect(res.status === 'arrived', `${target}: ${res.status}, ${res.distanceRemaining} m left (${res.note ?? ''})`);
@@ -69,6 +71,78 @@ export const firstSessionScenarios: FirstSessionScenario[] = [
       c.freightCompleted = 2;
       h.wait(0.1);
       expect(!c.welcome, 'after a second job the texts are gone');
+    },
+  },
+  {
+    name: 'first session (#563): the way to the truck gives way to your own pins, a van, a skip or a lost truck',
+    run: (h) => {
+      const c = h.sim.career;
+      const pin = () => c.pinnedWaypoint?.label ?? 'none';
+      const take = () => {
+        if (c.activeFreightJob) h.sim.cancelJob('freight');
+        h.wait(0.1);
+        h.menu('accept_freight');
+        h.wait(0.1);
+      };
+      take();
+      expect(pin().startsWith('PICKUP'), `without the texts a job points at its pickup: ${pin()}`);
+      startWelcomeTexts(c);
+      take();
+      expect(pin() === TRUCK_PIN, `with them, at the truck: ${pin()}`);
+      h.sim.cancelJob('freight');
+      h.wait(0.1);
+      expect(pin() !== TRUCK_PIN, 'no job, no truck');
+
+      take();
+      h.sim.setPinnedWaypoint(jobPin(c, h.sim.city)); // "Show the pickup"
+      h.wait(1);
+      expect(pin().startsWith('PICKUP'), `the button wins and stays: ${pin()}`);
+
+      take();
+      stopTexts(c);
+      h.wait(0.1);
+      expect(pin().startsWith('PICKUP'), `skipping the texts leaves an ordinary job: ${pin()}`);
+
+      startWelcomeTexts(c);
+      take();
+      const truck = h.sim.vehicles.find((v) => v.id === FREIGHT_TRUCK_ID)!;
+      truck.disabled = true;
+      h.wait(0.1);
+      expect(pin().startsWith('PICKUP'), `a wrecked truck is no use: ${pin()}`);
+      truck.disabled = false;
+
+      const me = h.sim.getLocalAgent(); // the van stands clear of the sedan
+      if (me.vehicleId) h.press('enter_exit');
+      const van = h.sim.spawnPlayerVehicle('van', { x: me.pos.x + 12, z: me.pos.z });
+      take();
+      expect(pin().startsWith('PICKUP'), `someone with a van of their own needs no truck: ${pin()}`);
+      van.isPersonalOwned = false;
+      take();
+      expect(pin() === TRUCK_PIN, `a van that isn't yours doesn't count until you are in it: ${pin()}`);
+      const near = h.goto(van.id, { radius: 3, timeoutSec: 30 });
+      h.press('enter_exit');
+      h.wait(0.1);
+      expect(h.sim.getLocalVehicle()?.id === van.id, `could not get in the van: ${near.status}`);
+      expect(pin().startsWith('PICKUP'), `in any van, on to the pallet: ${pin()}`);
+    },
+  },
+  {
+    name: 'first session (#563): in every starter garage a new player is shown the door, and only there',
+    run: (h) => {
+      const { city, career: c } = h.sim;
+      const bays = city.buildings.filter((b) => b.garageBayNumber !== undefined);
+      expect(bays.length === 8, `${bays.length} garages`);
+      startWelcomeTexts(c);
+      for (const bay of bays) {
+        c.activeHideoutId = bay.id;
+        const inside = { insideBuildingId: bay.id, vehicleId: null };
+        const door = wayOut(c, city, inside);
+        const opening = h.sim.doors.find((d) => d.def.buildingId === bay.id)?.def;
+        expect(door && opening && Math.hypot(door.x - opening.x, door.z - opening.z) < 1.5, `${bay.name}: ${JSON.stringify(door)}`);
+        expect(!wayOut(c, city, { ...inside, insideBuildingId: null }), 'outside there is nothing to leave');
+      }
+      stopTexts(c);
+      expect(!wayOut(c, city, { insideBuildingId: c.activeHideoutId!, vehicleId: null }), 'only while the texts run');
     },
   },
   {

@@ -4,7 +4,7 @@ export interface ControlRow {
   does: string;
   codes?: string[];
 }
-export type ControlGroupId = 'foot' | 'car' | 'boat' | 'plane' | 'any';
+export type ControlGroupId = 'foot' | 'car' | 'boat' | 'plane' | 'place' | 'any';
 
 const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'];
 const LOOK_AROUND: ControlRow = { keys: ['Alt'], does: 'Hold to look around with the mouse', codes: ['AltLeft', 'AltRight'] };
@@ -19,17 +19,18 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['Mouse'], does: 'Look around' },
       { keys: ['Shift'], does: 'Sprint', codes: ['ShiftLeft', 'ShiftRight'] },
       { keys: ['Space'], does: 'Jump', codes: ['Space'] },
-      { keys: ['E'], does: 'Use, pick up, open, get in. Hold it to rob someone you hold up', codes: ['KeyE'] },
+      { keys: ['E'], does: 'Use, pick up, open, get in', codes: ['KeyE'] },
+      { keys: ['Hold E'], does: 'Rob someone you hold at gunpoint' },
       { keys: ['G'], does: 'Drop what you hold', codes: ['KeyG'] },
       { keys: ['T'], does: 'Hand what you hold to someone close', codes: ['KeyT'] },
       { keys: ['1', '2', '3'], does: 'Switch hand slot', codes: ['Digit1', 'Digit2', 'Digit3'] },
-      { keys: ['X'], does: 'Hold to put your mask on, or off at home', codes: ['KeyX'] },
+      { keys: ['Hold X'], does: 'Put your mask on', codes: ['KeyX'] },
+      { keys: ['Hold X'], does: 'Take your mask off, inside your hideout' },
       { keys: ['Left click'], does: 'Fire (mask on)' },
       { keys: ['Right click'], does: 'Hold to aim' },
       { keys: ['R'], does: 'Reload', codes: ['KeyR'] },
       { keys: ['Q'], does: 'Fit or remove the suppressor', codes: ['KeyQ'] },
-      { keys: ['B'], does: 'Place items in your hideout', codes: ['KeyB'] },
-      { keys: ['[', ']'], does: 'Placing: next item. R turns it, G snaps it, E puts it down', codes: ['BracketLeft', 'BracketRight'] },
+      { keys: ['B'], does: 'Start placing items in your hideout', codes: ['KeyB'] },
     ],
   },
   {
@@ -69,6 +70,17 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['E'], does: 'Climb out, once you have landed' },
       LOOK_AROUND,
       { keys: ['R'], does: RECOVER },
+    ],
+  },
+  {
+    id: 'place',
+    name: 'Placing items',
+    rows: [
+      { keys: ['B'], does: 'Start or stop placing, in your hideout' },
+      { keys: ['[', ']'], does: 'Pick another item', codes: ['BracketLeft', 'BracketRight'] },
+      { keys: ['R'], does: 'Turn it' },
+      { keys: ['G'], does: 'Snap it to the grid, or not' },
+      { keys: ['E'], does: 'Put it down' },
     ],
   },
   {
