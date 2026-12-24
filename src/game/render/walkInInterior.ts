@@ -203,9 +203,8 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   const step = house ? 1.3 : 0.6;
   shell.box(shell.std(0xa49d8e, 0.94), DOOR_W + 0.7, 0.1, step, 0, 0.05, -D / 2 - 0.03 - step / 2);
   shell.box(shell.std(0x4c4038, 0.88), DOOR_W + 0.8, 0.14, 1.1, 0, DOOR_H + 0.28, -D / 2 - 0.5).castShadow = true;
-  for (const s of [-1, 1]) shell.box(shell.std(0xe6ddc8, 0.75), 0.1, 0.5, 0.1, s * (DOOR_W / 2 + 0.25), DOOR_H, -D / 2 - 0.2);
   shell.box(m.lamp, 0.34, 0.08, 0.34, 0, DOOR_H + 0.17, -D / 2 - 0.55);
-  shell.light(0xffd9a0, house ? 5 : 14, house ? 8 : 13, 0, 2.5, -D / 2 - (house ? 1.3 : 2.4)); // a shop's also lights the pavement
+  shell.light(0xffd9a0, house ? 5 : 8, house ? 8 : 10, 0, 2.6, -D / 2 - 1.3);
   drawPieces(room, spec.pieces, m);
   mergeStatic(room, m.glass);
   mergeStatic(group, m.glass);
