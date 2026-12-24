@@ -372,7 +372,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
         turn = Math.max(turn, f.turn);
         limb = Math.max(limb, f.limb);
       }
-      expect(turn < 260 && limb < 2.7, `after a stumble they turn ${turn.toFixed(0)} degrees/s and move a limb at ${limb.toFixed(2)} m/s`);
+      expect(turn < 260 && limb < 2.6, `after a stumble they turn ${turn.toFixed(0)} degrees/s and move a limb at ${limb.toFixed(2)} m/s`);
       // getting up takes effort
       t.pop.hit(q.id, hitOn(q));
       until(t, () => q.pos, () => q.state === 'gettingUp', 20, 'they should get up', frame);

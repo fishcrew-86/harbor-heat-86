@@ -637,13 +637,13 @@ export const CITY_CONFIG: CityConfig = {
       stripeColor: 0x22c55e,
       approachClearance: 16,
     },
-    // Chrome Alley Escape Kicker
+    // In the vacant lot east of the scrapyard: over Midtown Cross St and into the open lot on the far side
     {
-      id: 'ramp_alley',
-      name: 'Chrome Alley Escape Kicker',
+      id: 'ramp_midtown_gap',
+      name: 'Midtown Gap Kicker',
       category: 'stunt',
-      x: -46.0,
-      z: -5.0,
+      x: 74.0,
+      z: -63.0,
       baseY: 0.0,
       topY: 1.7,
       length: 10.0,

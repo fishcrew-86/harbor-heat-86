@@ -276,7 +276,9 @@ export class PedestrianMeshes {
       pose.yaw += Math.max(-most, Math.min(most, by));
     }
     pose.phase = (pose.phase + distance / (1.24 * p.scale)) % 1;
-    pose.weight += ((p.speed > 0 || stumbling ? 1 : 0) - pose.weight) * (1 - Math.exp(-dt * 14));
+    // finding their feet after a stumble, the legs ease back into the walk instead of snapping
+    const settle = !stumbling && pose.steady < 1 ? 5 : 14;
+    pose.weight += ((p.speed > 0 || stumbling ? 1 : 0) - pose.weight) * (1 - Math.exp(-dt * settle));
     // tipped by the push, and upright again as it wears off
     const pace = dt > 0 ? distance / dt : 0;
     const tip = stumbling && distance > 0.0001 ? (LEAN * Math.min(1, pace / 1.6)) / Math.hypot(dx, dz) : 0;
