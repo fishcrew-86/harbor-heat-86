@@ -551,8 +551,8 @@ export interface ActiveRaidState {
   z: number;
   timeRemainingSec: number;
   active: boolean;
-  /** A raid brought on by a laundering drop: the clean cash that drop made, seized from the Bank if the raid succeeds */
-  stakeClean?: number;
+  /** Brought on by a laundering drop: if it succeeds, the counter also shuts for the day */
+  fromDrop?: boolean;
 }
 
 /** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
@@ -683,6 +683,8 @@ export interface CareerEconomyState {
   restedTier: number;
   /** Dirty cash dropped at each owned front today (capped per front per day) */
   launderedTodayByFront: Record<string, number>;
+  /** Dirty cash being laundered in each front's safe: what's left, time spent on the current load, and the clean cash paid out so far */
+  frontSafes: Record<string, { dirty: number; loadSec: number; paid: number }>;
   /** What this player has done at the SynChem lab today: sample cases taken, the spare badge found */
   labVisit?: { day: number; taken: string[]; badge: boolean };
   loanSharkDebt: number;
