@@ -120,7 +120,7 @@ function frame(def: DoorDef): THREE.BufferGeometry {
 
 /** The fixed part of a swing door: jambs, a bar over the leaves and one under the lintel, and a threshold */
 function swingFrame(def: DoorDef): THREE.BufferGeometry {
-  const c = def.solid ? 0x3a3f44 : 0x8b9296;
+  const c = def.home ? 0xe6ddc8 : def.solid ? 0x3a3f44 : 0x8b9296;
   const bar = (y: number, h: number, d: number) => box(c, def.width, h, d, 0, y, 0);
   return mergeGeometries([
     ...[-1, 1].map((s) => box(c, JAMB, def.height, 0.16, s * (def.width - JAMB) / 2, def.height / 2, 0)),
@@ -140,8 +140,8 @@ function swingLeaf(def: DoorDef): THREE.BufferGeometry {
     at(0, post, 0.1, LEAF_HEIGHT, c), at(w - post, w, 0.1, LEAF_HEIGHT, c),
     at(post, w - post, 0.1, sill, c), at(post, w - post, LEAF_HEIGHT - post, LEAF_HEIGHT, c),
     at(w - 0.025, w, 0.1, LEAF_HEIGHT, 0x15181a, 0.066), // a dark rubber edge where the leaves meet
-    ...(def.solid ? [at(0.12, w - 0.12, 0.14, 0.42, 0xb8a36a, 0.07)] : []),
-    ...[-1, 1].flatMap((s) => [
+    ...(def.home ? [at(0.3, w - 0.3, 0.32, 1.12, 0xe6ddc8, 0.068), at(0.34, w - 0.34, 0.36, 1.08, c, 0.074), ...[-1, 1].map((s) => box(0xc9a45c, 0.07, 0.07, 0.07, 0.13 - w, 1.05, s * 0.065))] : def.solid ? [at(0.12, w - 0.12, 0.14, 0.42, 0xb8a36a, 0.07)] : []),
+    ...(def.home ? [] : [-1, 1]).flatMap((s) => [
       box(def.solid ? 0xb8a36a : def.accent, w - 0.3, 0.07, 0.04, -w / 2, 1.08, s * 0.1),
       ...[0.2, w - 0.2].map((x) => box(0x3a3f44, 0.05, 0.05, 0.08, -x, 1.08, s * 0.06)),
     ]),

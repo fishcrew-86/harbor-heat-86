@@ -42,7 +42,7 @@ const cafe: Plan = (hw, hd, words) => {
     walls: [], lamps: grid(hw, -hd, hd),
     pieces: [
       { kind: 'bar', x: 0, z: hd - 2.4, turn: 2, len: hw * 1.2 }, ...spread(-hw * 0.5, hw * 0.5, 1.3).map((x): Piece => ({ kind: 'stool', x, z: hd - 3.2 })),
-      ...(hw > 6 ? [-1, 1].map((s): Piece => ({ kind: 'flowers', x: s * 3.2, z: -1.4, turn: s > 0 ? 1 : 3, len: 2.4 })) : []),
+      ...(hw > 6 ? [-1, 1].flatMap((s) => spread(-hd + 2.6, hd - 6.6, 3).flatMap((z): Piece[] => [{ kind: 'cafe', x: s * 3, z }, { kind: 'stool', x: s * 3, z: z - 1 }, { kind: 'stool', x: s * 3, z: z + 1, turn: 2 }])) : []),
       w.back('coffee', -1.6), w.back('kitchen', 1.5, { len: 2.6 }), w.back('fridge', hw - 1.4), w.right('jukebox', hd - 2.8, read(words, 'Read the song list')),
       ...[-1, 1].flatMap((s): Piece[] => spread(-hd + 1.5, hd - 4.6, 2.4).flatMap((z): Piece[] => [
         { kind: 'cafe', x: s * (hw - 1.7), z }, { kind: 'stool', x: s * (hw - 0.6), z, turn: s > 0 ? 3 : 1 }, { kind: 'stool', x: s * (hw - 2.7), z, turn: s > 0 ? 1 : 3 }])),

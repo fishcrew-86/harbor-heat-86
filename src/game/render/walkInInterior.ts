@@ -100,7 +100,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       put(mat, a, z, head, top, t);
       if (glazed && sill > 0) {
         put(m.glass, a, z, sill, head, 0.03);
-        for (const [p, q, y0, y1] of [[a - 0.09, a, sill - 0.09, head + 0.09], [z, z + 0.09, sill - 0.09, head + 0.09], [a, z, sill - 0.09, sill], [a, z, head, head + 0.09]]) put(casing, p, q, y0, y1, t + 0.1);
+        for (const [p, q, y0, y1] of [[a - 0.09, a + 0.015, sill - 0.09, head + 0.09], [z - 0.015, z + 0.09, sill - 0.09, head + 0.09], [a, z, sill - 0.09, sill + 0.015], [a, z, head - 0.015, head + 0.09]]) put(casing, p, q, y0, y1, t + 0.1);
         const panes = Math.max(2, Math.round((z - a) / 1.6));
         for (let i = 1; i < panes; i++) put(casing, a + ((z - a) * i) / panes - 0.03, a + ((z - a) * i) / panes + 0.03, sill, head, 0.08);
       }
@@ -199,11 +199,13 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
     kit.light(spec.look.light, house ? 13 : 15, house ? 12 : 13, x, ceil - 0.95, z);
   }
   // the front step, the path light and a hood over the doors
-  shell.box(shell.std(0xa49d8e, 0.94), DOOR_W + 0.7, 0.05, 1.3, 0, 0.03, -D / 2 - 0.68);
+  // (short at a shop, whose door opens straight onto the pavement)
+  const step = house ? 1.3 : 0.6;
+  shell.box(shell.std(0xa49d8e, 0.94), DOOR_W + 0.7, 0.1, step, 0, 0.05, -D / 2 - 0.03 - step / 2);
   shell.box(shell.std(0x4c4038, 0.88), DOOR_W + 0.8, 0.14, 1.1, 0, DOOR_H + 0.28, -D / 2 - 0.5).castShadow = true;
   for (const s of [-1, 1]) shell.box(shell.std(0xe6ddc8, 0.75), 0.1, 0.5, 0.1, s * (DOOR_W / 2 + 0.25), DOOR_H, -D / 2 - 0.2);
   shell.box(m.lamp, 0.34, 0.08, 0.34, 0, DOOR_H + 0.17, -D / 2 - 0.55);
-  shell.light(0xffd9a0, 5, 8, 0, 2.3, -D / 2 - 1.3);
+  shell.light(0xffd9a0, house ? 5 : 14, house ? 8 : 13, 0, 2.5, -D / 2 - (house ? 1.3 : 2.4)); // a shop's also lights the pavement
   drawPieces(room, spec.pieces, m);
   mergeStatic(room, m.glass);
   mergeStatic(group, m.glass);
