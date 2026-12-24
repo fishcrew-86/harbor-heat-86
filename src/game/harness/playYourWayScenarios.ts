@@ -1,5 +1,5 @@
 import { deliveryPay } from '../data/curfew';
-import { launderAtFront } from '../modes/economy';
+import { launderAtFront, tickCareerEconomy } from '../modes/economy';
 import type { AgentHarness } from './agentHarness';
 
 interface PlayYourWayScenario {
@@ -55,6 +55,7 @@ export const playYourWayScenarios: PlayYourWayScenario[] = [
       const res = launderAtFront(c, h.sim.city, front.id, () => 0.99);
       expect(res.ok, `laundering at owned front should succeed: ${res.msg}`);
       const expectedClean = Math.round(5000 * front.launderRate);
+      tickCareerEconomy(c, h.sim.city, false, c.dayLengthSec / 2, () => {}, () => 0.99); // half a day's cap takes half a day
       expect(c.dirtyCash === 0, `expected dirty cash spent, got ${c.dirtyCash}`);
       expect(c.bankCash === expectedClean, `expected $${expectedClean} in Bank Clean Cash, got $${c.bankCash}`);
       expect(res.raided === false, 'heat 0 laundering should never trigger a raid');

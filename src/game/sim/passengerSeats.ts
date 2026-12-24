@@ -3,7 +3,7 @@ import type { Vec3, VehicleArchetypeId } from '../data/types';
 export interface PassengerSeatSpec {
   id: string;
   label: string;
-  /** Local offset relative to vehicle origin: +X = right, +Y = up, +Z = forward. */
+  /** The middle of the seat's top, relative to the vehicle's origin: +X = the vehicle's left, +Y = up, +Z = forward. */
   localOffset: Vec3;
   /** Local kerb/dock exit offset when disembarking. */
   exitOffset: Vec3;
@@ -27,30 +27,30 @@ const seat = (
 
 /**
  * Passenger seat layout and exit offsets for every vehicle/vessel/aircraft (#238).
- * Ready to be wired into simulation.ts enter/exit & multiplayer sync in Queue 1 #6.
+ * rideAlong.ts seats players in them. The driver sits front left in a car and at the helm, on the right, in a boat.
  */
 export const VEHICLE_PASSENGER_SEATS: Record<VehicleArchetypeId, readonly PassengerSeatSpec[]> = {
   coupe: [
-    seat('front_right', 'Shotgun', 0.48, 0.35, 0.15, 1.55, 0, 0.15),
+    seat('front_right', 'Shotgun', -0.48, 0.35, 0.15, -1.55, 0, 0.15),
   ],
   sedan: [
-    seat('front_right', 'Shotgun', 0.5, 0.38, 0.25, 1.6, 0, 0.25),
-    seat('rear_left', 'Rear Left', -0.5, 0.38, -0.75, -1.6, 0, -0.75),
-    seat('rear_right', 'Rear Right', 0.5, 0.38, -0.75, 1.6, 0, -0.75),
+    seat('front_right', 'Shotgun', -0.5, 0.38, 0.25, -1.6, 0, 0.25),
+    seat('rear_left', 'Rear Left', 0.5, 0.38, -0.75, 1.6, 0, -0.75),
+    seat('rear_right', 'Rear Right', -0.5, 0.38, -0.75, -1.6, 0, -0.75),
   ],
   police: [
-    seat('front_right', 'Partner', 0.5, 0.38, 0.25, 1.6, 0, 0.25),
-    seat('rear_left', 'Rear Left', -0.5, 0.38, -0.75, -1.6, 0, -0.75),
-    seat('rear_right', 'Rear Right', 0.5, 0.38, -0.75, 1.6, 0, -0.75),
+    seat('front_right', 'Partner', -0.5, 0.38, 0.25, -1.6, 0, 0.25),
+    seat('rear_left', 'Rear Left', 0.5, 0.38, -0.75, 1.6, 0, -0.75),
+    seat('rear_right', 'Rear Right', -0.5, 0.38, -0.75, -1.6, 0, -0.75),
   ],
   van: [
-    seat('front_right', 'Shotgun', 0.58, 0.55, 0.85, 1.75, 0, 0.85),
-    seat('cargo_left', 'Crew Left', -0.62, 0.5, -0.8, -1.75, 0, -0.8),
-    seat('cargo_right', 'Crew Right', 0.62, 0.5, -0.8, 1.75, 0, -0.8),
+    seat('front_right', 'Shotgun', -0.58, 0.55, 0.85, -1.75, 0, 0.85),
+    seat('cargo_left', 'Crew Left', 0.62, 0.5, -0.8, 1.75, 0, -0.8),
+    seat('cargo_right', 'Crew Right', -0.62, 0.5, -0.8, -1.75, 0, -0.8),
   ],
   truck: [
-    seat('front_right', 'Co-Driver', 0.62, 0.72, 1.45, 1.85, 0, 1.45),
-    seat('rear_jump', 'Jump Seat', 0, 0.72, 0.65, 1.85, 0, 0.65),
+    seat('front_right', 'Co-Driver', -0.62, 0.72, 1.45, -1.85, 0, 1.45),
+    seat('rear_jump', 'Jump Seat', 0, 0.72, 0.65, -1.85, 0, 0.65),
   ],
   pickup: [
     seat('front_right', 'Shotgun', 0.42, 0.62, -0.1, 1.7, 0, -0.1),
@@ -67,14 +67,15 @@ export const VEHICLE_PASSENGER_SEATS: Record<VehicleArchetypeId, readonly Passen
     seat('front_right', 'Shotgun', 0.37, 0.25, -0.3, 1.65, 0, -0.3),
   ],
   boat: [
-    seat('port_mid', 'Port Seat', -0.62, 0.32, 0.1, -1.8, 0.2, 0.1),
-    seat('starboard_mid', 'Starboard Seat', 0.62, 0.32, 0.1, 1.8, 0.2, 0.1),
-    seat('stern_bench', 'Stern Bench', 0, 0.32, -1.25, 1.8, 0.2, -1.25),
+    // the bucket seat beside the helm and the two ends of the stern bench (art/baku/boat.js)
+    seat('port_front', 'Shotgun', 0.4, 0.75, -1.28, 1.8, 0.2, -1.28),
+    seat('stern_port', 'Stern Left', 0.52, 0.62, -2.24, 1.8, 0.2, -2.24),
+    seat('stern_starboard', 'Stern Right', -0.52, 0.62, -2.24, -1.8, 0.2, -2.24),
   ],
   plane: [
-    seat('copilot', 'Co-Pilot', 0.42, 0.52, 0.45, 1.65, 0, 0.45),
-    seat('aft_left', 'Aft Left', -0.38, 0.5, -0.95, -1.65, 0, -0.95),
-    seat('aft_right', 'Aft Right', 0.38, 0.5, -0.95, 1.65, 0, -0.95),
+    seat('copilot', 'Co-Pilot', -0.42, 0.52, 0.45, -1.65, 0, 0.45),
+    seat('aft_left', 'Aft Left', 0.38, 0.5, -0.95, 1.65, 0, -0.95),
+    seat('aft_right', 'Aft Right', -0.38, 0.5, -0.95, -1.65, 0, -0.95),
   ],
 };
 
