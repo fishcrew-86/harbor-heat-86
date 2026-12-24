@@ -5,6 +5,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import { saveCareerToStorage } from '../modes/economy';
 import { cleanCode, knownCode } from '../modes/joining';
 import { JoinError } from '../net/crewLink';
+import { GameSimulation } from '../sim/simulation';
 import type { AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
 
@@ -51,6 +52,27 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
     expect(room.server!.online === 1 && seenBy(a) === '', 'nobody came in');
     expect(!(room.knock(stranger('y'), ' harbor-86 ') instanceof JoinError), 'small letters and spaces are fine');
   }),
+  {
+    name: 'crew server (#25): news that came in while the town was being built is not lost',
+    run: () => {
+      const pane = new GameSimulation('news').glass.windows[0].id;
+      const errors: unknown[] = [];
+      const log = console.error;
+      console.error = (...what) => errors.push(what);
+      const sim = new GameSimulation('news', {
+        peerId: 'b', bayIndex: 2, connected: true, send() {}, poll() {}, close() {},
+        start(tell) {
+          tell({ type: 'host_world', hostId: 'server', blockedBridgeIds: [] });
+          tell({ type: 'glass', peerId: 'server', forPeer: 'b', ids: [pane] });
+          tell({ type: 'chat_event', peerId: 'server', text: 'Vinnie is in town' });
+        },
+      });
+      console.error = log;
+      expect(!errors.length, `the game choked on it: ${String((errors[0] as unknown[])?.[1])}`);
+      expect(sim.glass.broken.has(pane), 'the broken window should be broken here too');
+      expect(sim.sandbox.eventLog.some((e) => e.text === 'Vinnie is in town'), 'the message should show');
+    },
+  },
   scenario('everyone gets their own bay, and it is still theirs after others joined', (room) => {
     const [a, b] = ['a', 'b'].map((n) => room.join(n));
     expect(bayOf(a) === 1 && bayOf(b) === 2, `bays ${bayOf(a)} and ${bayOf(b)}`);
