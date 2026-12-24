@@ -146,7 +146,7 @@ export const SITES: Site[] = [
       sedan_parking: { x: 38, baseY: 0, z: -68, yaw: Math.PI },
       /** Street outside the ground-floor entrance, lined up with the ramp to deck 1 (review drives, #30) */
       drive_in: { x: 26, baseY: 0, z: -46, yaw: Math.PI },
-      dead_drop: { x: 32, baseY: 0, z: -54.5, yaw: 0 },
+      dead_drop: { x: 35, baseY: 0, z: -54.5, yaw: 0 },
     },
   },
   {
