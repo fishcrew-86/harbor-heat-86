@@ -31,6 +31,28 @@ const MIDDLES: Partial<Record<RoomKind, Fill[]>> = {
   phone: [['workbench']],
 };
 
+/** Things that stand together as an island in a big hall, laid out round their own middle. The walkway goes round the lot */
+const two = (kind: PieceKind, z: number, len?: number): Piece[] => [{ kind, x: 0, z: -z, turn: 0, ...(len ? { len } : {}) }, { kind, x: 0, z, turn: 2, ...(len ? { len } : {}) }];
+const across = (kind: PieceKind, x: number): Piece[] => [{ kind, x: -x, z: 0, turn: 1 }, { kind, x, z: 0, turn: 3 }];
+const ISLANDS: Partial<Record<RoomKind, [most: number, pieces: Piece[]][]>> = {
+  motel: [
+    [3, [...two('sofa', 1.5, 2.4), { kind: 'table', x: 0, z: 0 }, ...across('plant', 1.75)]],
+    [1, [{ kind: 'piano', x: 0, z: 0, turn: 1 }]],
+    [2, [{ kind: 'flowers', x: 0, z: 0 }]],
+    [4, [...across('armchair', 1), { kind: 'cafe', x: 0, z: 0 }]],
+    [8, [{ kind: 'plant', x: 0, z: 0 }]],
+  ],
+  flats: [
+    [3, [...across('sofa', 1.5), { kind: 'table', x: 0, z: 0, turn: 1 }]],
+    [1, [{ kind: 'pool_table', x: 0, z: 0 }]],
+    [4, [...across('armchair', 1), { kind: 'cafe', x: 0, z: 0 }]],
+    [2, [{ kind: 'flowers', x: 0, z: 0 }]],
+    [8, [{ kind: 'plant', x: 0, z: 0 }]],
+  ],
+};
+/** Half the width times half the depth of a hall big enough for islands */
+const HALL = 100;
+
 interface Box { x0: number; x1: number; z0: number; z1: number }
 const boxOf = (p: Piece, grow = 0): Box => {
   const { width, depth } = pieceSize(p);
@@ -87,5 +109,16 @@ export function fillOut(room: Pick<WalkIn, 'look' | 'pieces' | 'walls'>, hw: num
     const p: Piece = { kind: k, x, z, turn: 2, ...(len ? { len } : {}) };
     if (fits(p, -1)) { added.push(p); m++; }
   }
+  const islands = hw * hd > HALL ? ISLANDS[kind] ?? [] : [];
+  // in the hall itself, not the bedrooms behind it: the biggest first, then whatever still goes in the gaps; one kind never stands within a few metres of its double
+  const back = Math.min(hd, ...room.walls.filter((w) => w.along === 'x').map((w) => w.at));
+  islands.forEach(([most, island]) => {
+    const mids: { x: number; z: number }[] = [];
+    for (let z = -hd + 2; z < back - 1; z += 0.25) for (let i = 0; i * 0.25 < hw - 1; i++) for (const x of i ? [i * 0.25, -i * 0.25] : [0]) {
+      if (mids.length === most || mids.some((m) => Math.hypot(m.x - x, m.z - z) < 7)) continue;
+      const set = island.map((p) => ({ ...p, x: p.x + x, z: p.z + z }));
+      if (set.every((p) => fits(p, -1))) { added.push(...set); mids.push({ x, z }); }
+    }
+  });
   return added;
 }

@@ -298,4 +298,54 @@ for (const s of [-1, 1]) { box('room_panel', 'wood_dark', 0.9, 0.03, 0.022, 0, 0
 box('room_callplate', 'metal_brass', 0.14, 0.3, 0.014, 0, 0.15, 0.007, 0.006); for (const y of [0.1, 0.2]) { turned('room_callplate', 'metal_dark', 'z', [0, y, 0.014], [[0, 0.036], [0.006, 0.034]], 12); turned('room_callplate', 'glow_amber', 'z', [0, y, 0.02], [[0, 0.025], [0.006, 0.022]], 10); }
 // three brass letter slots with a flap each
 box('room_mailslots', 'metal_brass', 0.9, 0.5, 0.03, 0, 0.25, 0.015, 0.01); for (const i of range(6)) { const [x, y] = [(i % 3 - 1) * 0.28, 0.13 + Math.floor(i / 3) * 0.23]; box('room_mailslots', 'metal_dark', 0.22, 0.05, 0.012, x, y + 0.03, 0.034); box('room_mailslots', 'paper', 0.16, 0.035, 0.006, x, y - 0.045, 0.033); }
+/* ---------- the bank tower's own pieces, standing on y = 0 ---------- */
+// a wall of private mail boxes, 1.5 m a bay, its back on z = 0
+box('room_mail_bay', 'wood', 1.5, 1.9, 0.38, 0, 0.95, 0.19); box('room_mail_bay', 'wood_dark', 1.5, 0.16, 0.42, 0, 0.08, 0.21); box('room_mail_bay', 'wood', 1.5, 0.09, 0.47, 0, 1.95, 0.235, 0.012); box('room_mail_bay', 'metal_brass', 1.5, 0.022, 0.43, 0, 1.892, 0.215);
+box('room_mail_bay', 'metal_dark', 1.4, 1.66, 0.02, 0, 1.03, 0.385); for (const s of [-1, 1]) box('room_mail_bay', 'metal_brass', 0.05, 1.7, 0.05, s * 0.725, 1.03, 0.39);
+for (const r of range(6)) for (const c of range(3)) { const [x, y] = [(c - 1) * 0.462, 0.77 + r * 0.197]; box('room_mail_bay', 'metal_brass', 0.44, 0.178, 0.02, x, y, 0.403); box('room_mail_bay', (r * 3 + c * 5) % 7 < 3 ? 'paper' : 'black', 0.17, 0.05, 0.006, x - 0.06, y + 0.022, 0.415); box('room_mail_bay', 'metal_dark', 0.03, 0.045, 0.012, x + 0.15, y, 0.417); }
+for (const s of [-1, 1]) { box('room_mail_bay', 'metal_brass', 0.675, 0.42, 0.02, s * 0.349, 0.437, 0.403); box('room_mail_bay', 'paper', 0.2, 0.07, 0.006, s * 0.349, 0.55, 0.415); box('room_mail_bay', 'metal_dark', 0.04, 0.09, 0.02, s * 0.349 + 0.26, 0.437, 0.42); }
+// a walnut telephone stall 1.07 m wide for a room_payphone, lit from its canopy
+box('room_phone_stall', 'wood', 1.03, 2, 0.03, 0, 1, 0.015); for (const s of [-1, 1]) { prism('room_phone_stall', 'wood', [[0, 0], [0.24, 0], [0.3, 0.7], [0.44, 0.9], [0.44, 2.02], [0, 2.02]], s * 0.51 - 0.024, s * 0.51 + 0.024, 0.006); box('room_phone_stall', 'metal_brass', 0.056, 1.1, 0.012, s * 0.51, 1.46, 0.444); }
+box('room_phone_stall', 'wood', 1.07, 0.13, 0.47, 0, 2.035, 0.235, 0.012); box('room_phone_stall', 'metal_brass', 1.075, 0.02, 0.475, 0, 1.968, 0.236); box('room_phone_stall', 'glow_warm', 0.7, 0.02, 0.1, 0, 1.955, 0.28);
+for (const x of [-0.3, 0, 0.3]) box('room_phone_stall', 'fabric', 0.285, 0.58, 0.035, x, 0.42, 0.04, 0.014); box('room_phone_stall', 'wood_dark', 0.98, 0.1, 0.05, 0, 0.05, 0.05);
+box('room_phone_stall', 'wood', 0.97, 0.035, 0.32, 0, 0.82, 0.18, 0.008); box('room_phone_stall', 'yellow', 0.24, 0.05, 0.27, 0.32, 0.862, 0.19, 0.006); box('room_phone_stall', 'paper', 0.225, 0.034, 0.275, 0.326, 0.862, 0.194); box('room_phone_stall', 'black', 0.17, 0.004, 0.05, 0.32, 0.889, 0.2);
+box('room_phone_stall', 'paper', 0.1, 0.004, 0.14, -0.33, 0.84, 0.2); rod('room_phone_stall', 'yellow', [-0.24, 0.845, 0.14], [-0.22, 0.845, 0.26], 0.01);
+// a boat-shaped boardroom table, 5.6 m along x, laid for ten
+{
+  const g = 'room_board_table', side = [[-2.8, 0.42], [-2.64, 0.62], [-1.5, 0.79], [0, 0.85], [1.5, 0.79], [2.64, 0.62], [2.8, 0.42]];
+  const top = (y, kx, kz) => [...side.map(([x, z]) => [x * kx, y, z * kz]), ...[...side].reverse().map(([x, z]) => [x * kx, y, -z * kz])];
+  loft(g, 'wood', [top(0.7, 0.975, 0.93), top(0.725, 1, 1), top(0.766, 1, 1), top(0.78, 0.993, 0.98)]); loft(g, 'metal_brass', [top(0.735, 1.002, 1.006), top(0.748, 1.002, 1.006)]);
+  loft(g, 'wood_dark', [top(0.779, 0.84, 0.5), top(0.783, 0.84, 0.5)]); loft(g, 'green', [top(0.782, 0.825, 0.46), top(0.786, 0.825, 0.46)]);
+  for (const s of [-1, 1]) {
+    box(g, 'wood', 0.62, 0.6, 0.62, s * 1.55, 0.39, 0, 0.03); box(g, 'wood_dark', 0.76, 0.09, 0.8, s * 1.55, 0.045, 0, 0.015); box(g, 'metal_brass', 0.64, 0.02, 0.64, s * 1.55, 0.115, 0); box(g, 'wood_dark', 0.72, 0.04, 0.74, s * 1.55, 0.69, 0);
+    box(g, 'metal_steel', 0.34, 0.012, 0.24, s * 1.1, 0.792, 0, 0.004); turned(g, 'metal_steel', 'y', [s * 1.1 - 0.08, 0.798, 0], [[0, 0.05], [0.12, 0.055], [0.17, 0.03], [0.21, 0.036]], 9);
+    for (const z of [-0.06, 0.06]) turned(g, 'gloss_white', 'y', [s * 1.1 + 0.08, 0.798, z], [[0, 0.024], [0.08, 0.03]], 7);
+    turned(g, 'gloss_glaze', 'y', [s * 0.45, 0.785, 0.05], [[0, 0.07], [0.03, 0.08], [0.031, 0.062], [0.012, 0.055]], 10);
+    for (const i of range(5)) { const x = (i - 2) * 1.1; box(g, 'fabric_dark', 0.46, 0.006, 0.32, x, 0.784, s * 0.6); box(g, 'paper', 0.21, 0.006, 0.28, x + (i % 2 ? 0.05 : -0.04), 0.789, s * 0.6); rod(g, i % 2 ? 'metal_brass' : 'black', [x + 0.15, 0.792, s * 0.53], [x + 0.17, 0.792, s * 0.67], 0.01); }
+  }
+  box(g, 'wood_dark', 2.5, 0.1, 0.09, 0, 0.3, 0, 0.012); box(g, 'black', 0.3, 0.05, 0.24, 0, 0.81, 0, 0.02); for (const i of range(4)) box(g, 'grey', 0.2, 0.004, 0.012, 0, 0.836, -0.06 + i * 0.03);
+}
+// a low cabinet with drinks and papers on it, 2.6 m along x
+{
+  const g = 'room_credenza';
+  box(g, 'wood', 2.54, 0.64, 0.52, 0, 0.49, -0.02); box(g, 'wood_dark', 2.36, 0.17, 0.42, 0, 0.085, -0.03); box(g, 'wood', 2.6, 0.04, 0.6, 0, 0.83, 0, 0.01); box(g, 'metal_brass', 2.55, 0.014, 0.53, 0, 0.803, -0.015);
+  for (const i of range(4)) { const x = (i - 1.5) * 0.625; box(g, 'wood_dark', 0.6, 0.56, 0.014, x, 0.49, 0.244); box(g, 'wood', 0.53, 0.49, 0.022, x, 0.49, 0.252, 0.008); box(g, 'metal_brass', 0.022, 0.2, 0.025, x + (i % 2 ? -0.235 : 0.235), 0.52, 0.272); }
+  box(g, 'metal_steel', 0.56, 0.014, 0.34, 0.8, 0.858, 0, 0.005); for (const [x, m] of [[0.63, 'glow_amber'], [0.78, 'gloss_green']]) turned(g, m === 'glow_amber' ? 'orange' : m, 'y', [x, 0.865, -0.05], [[0, 0.055], [0.13, 0.055], [0.17, 0.02], [0.23, 0.02], [0.231, 0.032], [0.27, 0.026]], 8);
+  for (const [x, z] of [[0.92, -0.06], [1.0, 0.04], [0.89, 0.08]]) turned(g, 'gloss_white', 'y', [x, 0.865, z], [[0, 0.03], [0.09, 0.036]], 7);
+  for (const [i, m] of ['red', 'blue', 'green'].entries()) { box(g, m, 0.36 - i * 0.03, 0.045, 0.27, -0.25 + i * 0.015, 0.873 + i * 0.047, 0, 0.005); box(g, 'paper', 0.34 - i * 0.03, 0.03, 0.262, -0.242 + i * 0.015, 0.873 + i * 0.047, 0.008); }
+  box(g, 'metal_brass', 0.3, 0.24, 0.02, -0.95, 0.965, -0.08, 0.006, -0.2); box(g, 'blue', 0.25, 0.1, 0.006, -0.95, 1.008, -0.077, 0, -0.2); box(g, 'teal', 0.25, 0.08, 0.006, -0.95, 0.92, -0.06, 0, -0.2);
+  box(g, 'wood', 0.2, 0.2, 0.1, 0.22, 0.95, -0.02, 0.02); turned(g, 'gloss_white', 'z', [0.22, 0.955, 0.03], [[0, 0.075], [0.008, 0.072]], 12); for (const [a, b] of [[0.0, 0.055], [0.035, 0.02]]) rod(g, 'black', [0.22, 0.955, 0.041], [0.22 + a, 0.955 + b, 0.041], 0.009, 0.004, [1, 0.3, 0]);
+}
+// the chairman's chair: a tall back in padded rolls, wooden arms, five feet
+{
+  const g = 'room_chair_high';
+  for (const i of range(5)) { const a = i / 5 * TAU + TAU / 4; rod(g, 'wood', [0, 0.13, 0], [Math.cos(a) * 0.36, 0.08, Math.sin(a) * 0.36], 0.06, 0.05, [0, 1, 0]); turned(g, 'black', 'x', [Math.cos(a) * 0.36 - 0.02, 0.035, Math.sin(a) * 0.36], [[0, 0.035], [0.04, 0.035]], 7); }
+  turned(g, 'metal_brass', 'y', [0, 0.09, 0], [[0, 0.07], [0.08, 0.05], [0.09, 0.032], [0.33, 0.032]], 9); box(g, 'wood_dark', 0.68, 0.05, 0.66, 0, 0.44, 0.02, 0.012); box(g, 'fabric', 0.7, 0.14, 0.7, 0, 0.525, 0.04, 0.045);
+  for (const i of range(5)) box(g, 'fabric', 0.7 - (i === 4 ? 0.06 : 0), 0.135, 0.13 + (i === 0 || i === 4 ? 0.04 : 0), 0, 0.655 + i * 0.128, -0.29 - i * 0.018, 0.042, -0.13);
+  box(g, 'wood_dark', 0.62, 0.64, 0.03, 0, 0.88, -0.395, 0.012, -0.13);
+  for (const s of [-1, 1]) { path(g, 'wood', [[s * 0.37, 0.45, 0.2], [s * 0.4, 0.72, 0.22], [s * 0.4, 0.76, -0.1], [s * 0.36, 0.78, -0.36]], 0.06, 0.05, [1, 0, 0]); box(g, 'fabric', 0.085, 0.045, 0.34, s * 0.4, 0.782, 0.05, 0.016); for (const y of [0.75, 1.0]) for (const x of [0.1, 0.24]) turned(g, 'metal_brass', 'z', [s * x, y + 0.03, -0.21 - (y - 0.65) * 0.14], [[0, 0.013], [0.012, 0.008]], 5); }
+}
+// a guest book lying open with its pen
+box('room_guestbook', 'fabric_dark', 0.56, 0.014, 0.38, 0, 0.007, 0, 0.004); for (const s of [-1, 1]) { box('room_guestbook', 'paper', 0.255, 0.024, 0.35, s * 0.13, 0.026, 0, 0.006); for (const i of range(5)) box('room_guestbook', 'blue', 0.16 - (i * 3 % 4) * 0.02, 0.003, 0.007, s * 0.13 - 0.02, 0.039, -0.11 + i * 0.05); }
+box('room_guestbook', 'red', 0.012, 0.003, 0.42, 0.0, 0.04, 0.02); box('room_guestbook', 'black', 0.09, 0.03, 0.09, 0.36, 0.015, -0.08, 0.008); rod('room_guestbook', 'black', [0.36, 0.03, -0.08], [0.4, 0.17, -0.12], 0.012); turned('room_guestbook', 'metal_brass', 'y', [0.36, 0.03, -0.08], [[0, 0.018], [0.025, 0.012]], 7);
 await ba.asset.export(await finish(params.out));
