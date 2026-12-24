@@ -4,6 +4,7 @@ import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
@@ -41,6 +42,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     restedSec: 0,
     restedTier: 0,
     launderedTodayByFront: {},
+    frontSafes: {},
     loanSharkDebt: 0,
     dailyRent: WORK_WEEK_RENT[1],
     realEstateTier: 1,
@@ -83,6 +85,28 @@ export function loadCareerFromStorage(bayIndex = 1, profile?: string): CareerEco
   const career = readCareerFromStorage(bayIndex, key);
   careerStorageKeys.set(career, key);
   return career;
+}
+
+/**
+ * The save a browser tab plays on. Bay 1 (or no `?bay=`, or a bay that doesn't exist) keeps the original save; every
+ * other bay has its own, so two tabs never overwrite each other (#481). A save made before that is copied to the bay it
+ * was last played in, whichever bay opens first: playing on the original save marks it as bay 1's.
+ */
+export function careerProfileForBay(base: string, bay: number | undefined, bays: readonly { bayIndex: number }[]): string {
+  const ownSave = (index: unknown) => index !== 1 && bays.some((b) => b.bayIndex === index);
+  const profileOf = (index: number) => `${base}-bay${index}`;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const shared = localStorage.getItem(`${STORAGE_KEY}:${base}`);
+      const owner = shared ? JSON.parse(shared).bayIndex : undefined;
+      if (shared && ownSave(owner) && !localStorage.getItem(`${STORAGE_KEY}:${profileOf(owner)}`)) {
+        localStorage.setItem(`${STORAGE_KEY}:${profileOf(owner)}`, shared);
+      }
+    } catch {
+      // an unreadable shared save has nothing to move
+    }
+  }
+  return bay !== undefined && ownSave(bay) ? profileOf(bay) : base;
 }
 
 /** Pure, lossless save migration (preserves heat, raids, bayIndex, and schemaVersion > 2). */
@@ -165,6 +189,7 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
   for (const id of Object.keys(state.launderedTodayByFront)) {
     if (!validFrontIds.has(id)) delete state.launderedTodayByFront[id];
   }
+  returnLostFrontSafes(state);
 
   // 3. Hidden storage (#45): drop any unknown item kinds, keep valid stashed items
   state.hiddenItems = (state.hiddenItems ?? []).filter((entry) => Boolean(entry && ITEM_TEMPLATES[entry.kind]));
@@ -366,18 +391,17 @@ export function saveCareerToStorage(state: CareerEconomyState): void {
 export function updateBridgeRoadblocks(
   state: CareerEconomyState,
   city: CityConfig,
-  clock?: { timeSec: number; day: number }
+  heat: number,
+  clock: { timeSec: number; day: number }
 ): void {
   const exitBridges = city.bridges.filter((b) => b.kind === 'city_exit');
-  if (state.heat < HEAT.lockdown) {
+  if (heat < HEAT.lockdown) {
     state.blockedBridgeIds = [];
     return;
   }
   if (state.blockedBridgeIds.length === 2) return;
   // Dynamically barricade 2 of the 3 Exit Bridges, leaving 1 shifting bridge open!
-  const timeSec = clock ? clock.timeSec : state.dayTimeSec;
-  const day = clock ? clock.day : state.day;
-  const openIdx = Math.floor((timeSec / 35 + day) % exitBridges.length);
+  const openIdx = Math.floor((clock.timeSec / 35 + clock.day) % exitBridges.length);
   state.blockedBridgeIds = exitBridges.filter((_, idx) => idx !== openIdx).map((b) => b.id);
 }
 
@@ -394,6 +418,7 @@ export function tickCareerEconomy(
   // Phase-gated Day Clock: pauses while inside Outskirts Settlement!
   state.clockPausedInOutskirts = inOutskirts;
   if (!inOutskirts) {
+    if (tickFrontSafes(state, city, dt, pushEvent)) saveCareerToStorage(state);
     state.dayTimeSec += dt;
     if (state.dayTimeSec >= state.dayLengthSec) {
       advanceWorkDay(state, city, pushEvent, roll);
@@ -409,13 +434,10 @@ export function tickCareerEconomy(
       const raid = state.activeRaid;
       const loss = Math.min(state.dirtyCash, 4500);
       state.dirtyCash -= loss;
-      // A raid brought on by a laundering drop goes through the front's books: the drop's clean cash is seized
-      // from the Bank and the counter is shut for the rest of the day.
-      const books = Math.min(raid.stakeClean ?? 0, state.bankCash);
-      state.bankCash -= books;
-      if (raid.stakeClean !== undefined) state.launderedTodayByFront[raid.frontId] = FRONT_DAILY_LAUNDER_CAP;
-      const seized = [loss > 0 ? `$${loss.toLocaleString()} Dirty Cash` : '', books > 0 ? `$${books.toLocaleString()} laundered cash from the Bank` : ''].filter(Boolean);
-      pushEvent(`RAID COMPLETED at ${raid.frontName}! Seized ${seized.length ? seized.join(' and ') : 'nothing'}${raid.stakeClean !== undefined ? ' · counter shut for today' : ''}.`, 'alert');
+      const safe = seizeFrontSafe(state, raid.frontId);
+      if (raid.fromDrop) state.launderedTodayByFront[raid.frontId] = FRONT_DAILY_LAUNDER_CAP;
+      const seized = [loss > 0 ? `$${loss.toLocaleString()} Dirty Cash` : '', safe > 0 ? `$${safe.toLocaleString()} from the safe` : ''].filter(Boolean);
+      pushEvent(`RAID COMPLETED at ${raid.frontName}! Seized ${seized.length ? seized.join(' and ') : 'nothing'}${raid.fromDrop ? ' · counter shut for today' : ''}.`, 'alert');
       state.activeRaid = null;
       saveCareerToStorage(state);
     }
@@ -442,7 +464,6 @@ export function tickCareerEconomy(
     if (state.heatClearTimer >= 4.5) {
       state.heatClearTimer = 0;
       state.heat = Math.max(0, state.heat - 1);
-      updateBridgeRoadblocks(state, city);
       pushEvent(state.heat === 0 ? 'OUTSKIRTS SAFE: Criminal Heat cleared!' : `Heat cooling in Outskirts (${state.heat}/5)...`, 'success');
     }
   } else {
@@ -514,7 +535,7 @@ export function advanceWorkDay(
     const netWorth =
       cleanFunds(state) +
       state.dirtyCash +
-      state.hideoutDirtyCash + state.safeDirtyCash +
+      state.hideoutDirtyCash + state.safeDirtyCash + cashInFrontSafes(state) +
       state.ownedFrontIds.length * 9000 +
       state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0) +
       (state.realEstateTier - 1) * 18000 -
@@ -600,13 +621,13 @@ export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, fr
 }
 
 /** Laundering rules agreed by the crew on #21 */
-export const FRONT_DAILY_LAUNDER_CAP = 10000;
+export { FRONT_DAILY_LAUNDER_CAP };
 export const FIRST_FRONT_DIRTY_MULTIPLIER = 3;
 export const FRONT_REFUSES_AT_HEAT = 3;
 
 /**
- * Drop dirty cash on you at an owned front: it comes back as clean cash in the Bank at the front's rate, up to
- * FRONT_DAILY_LAUNDER_CAP per front per day. At heat 3+ the front refuses ("cops are watching the place"); at
+ * Drop dirty cash on you at an owned front: it goes into the safe and turns into clean cash in the Bank bit by bit, at
+ * the front's rate (frontSafe.ts), up to FRONT_DAILY_LAUNDER_CAP per front per day. At heat 3+ the front refuses ("cops are watching the place"); at
  * heat 1-2 each drop may bring a raid on that front (raidRiskPerDrop per heat level). `roll` is injectable for tests.
  */
 export function launderAtFront(
@@ -620,16 +641,16 @@ export function launderAtFront(
   if (state.heat >= FRONT_REFUSES_AT_HEAT) return { ok: false, msg: `${front.name} won't take your cash at heat ${state.heat}: the cops are watching the place.` };
   const done = state.launderedTodayByFront[frontId] ?? 0;
   const room = FRONT_DAILY_LAUNDER_CAP - done;
-  if (room <= 0) return { ok: false, msg: `${front.name} has washed its $${FRONT_DAILY_LAUNDER_CAP.toLocaleString()} for today. Come back tomorrow.` };
+  if (room <= 0) return { ok: false, msg: `${front.name} has taken its $${FRONT_DAILY_LAUNDER_CAP.toLocaleString()} for today. Come back tomorrow.` };
   const amount = Math.min(state.dirtyCash, room);
   if (amount <= 0) return { ok: false, msg: 'No dirty cash on you to drop.' };
   state.dirtyCash -= amount;
   const cleanOut = Math.round(amount * front.launderRate);
-  state.bankCash += cleanOut; // laundered money comes out as bankable clean cash
+  putInFrontSafe(state, frontId, amount);
   state.launderedTodayByFront[frontId] = done + amount;
   let raided = false;
   if (state.heat > 0 && !state.activeRaid && roll() < front.raidRiskPerDrop * state.heat) {
-    state.activeRaid = { frontId: front.id, frontName: front.name, x: front.x, z: front.z, timeRemainingSec: 55, active: true, stakeClean: cleanOut };
+    state.activeRaid = { frontId: front.id, frontName: front.name, x: front.x, z: front.z, timeRemainingSec: 55, active: true, fromDrop: true };
     raided = true;
   }
   saveCareerToStorage(state);
@@ -637,7 +658,7 @@ export function launderAtFront(
   return {
     ok: true,
     raided,
-    msg: `Laundered $${amount.toLocaleString()} Dirty -> +$${cleanOut.toLocaleString()} Clean to the Bank (${Math.round(front.launderRate * 100)}%) · $${left.toLocaleString()} left today${raided ? ` · THE COPS NOTICED: RAID INCOMING. Hold the front or lose the $${cleanOut.toLocaleString()}` : ''}`,
+    msg: `$${amount.toLocaleString()} Dirty in the safe -> $${cleanOut.toLocaleString()} Clean to the Bank as it's laundered · all done in ${launderTimeLeft(launderSecLeft(state, frontId))} · $${left.toLocaleString()} left today${raided ? ` · THE COPS NOTICED: RAID INCOMING. Hold the front or lose the $${cashInFrontSafe(state, frontId).toLocaleString()} in the safe` : ''}`,
   };
 }
 
