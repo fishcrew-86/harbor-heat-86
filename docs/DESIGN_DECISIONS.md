@@ -454,7 +454,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-033: Join Screen, Esc Menu & Welcome Texts
+## ADR-034: Join Screen, Esc Menu & Welcome Texts
 - **Status:** Proposed
 - **Decision:**
   - **Join screen:** a title, a name, Start and the first few controls, on screen before the town has loaded. Friends only see you once you press Start. Returning players press one key. There are no accounts: the name is kept in the browser.
