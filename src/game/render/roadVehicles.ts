@@ -135,6 +135,9 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     exhaustLocal: new THREE.Vector3(...at.exhaust),
     rearWheelLocal: [-1, 1].map((s) => new THREE.Vector3(s * at.track, 0.08, at.axles[0] - at.wheelR * 0.4)),
     roof: at.roof, side: at.side,
+    setInside: (inside) => {
+      if (parts) parts('glass').visible = !inside; // tinted for the street, too dark to drive behind
+    },
     animate: (s) => {
       if (!parts) return;
       const top = VEHICLE_ARCHETYPES[kind].maxSpeed;

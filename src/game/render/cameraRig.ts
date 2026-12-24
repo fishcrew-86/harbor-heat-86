@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AgentState, DebugAngleId, DebugTargetId, VehicleState } from '../data/types';
+import { DRIVER_EYE } from '../data/roadLayout';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   castCameraBoom,
@@ -11,6 +12,12 @@ import {
   vehicleClearanceY,
   type CameraCollisionWorld,
 } from './cameraCollision';
+
+/** From the driver's seat: the field of view, how far down the eyes rest, and a near plane short of the dashboard */
+const COCKPIT_FOV = 66;
+const COCKPIT_DOWN = 0.11;
+const COCKPIT_NEAR = 0.1;
+const NEAR = 0.25;
 
 export type PlayCameraMode = 'chase' | 'driver';
 
@@ -144,6 +151,10 @@ export class CameraRig {
   private chaseLean = 0;
   private lastChaseYaw = 0;
   /** Alt free-look around the car (#138): yaw/pitch offset of the chase boom, eased back behind the car on release. */
+  /** The vehicle the camera sits inside, whose windows then aren't drawn */
+  public insideVehicleId: string | null = null;
+  private readonly bodyTurn = new THREE.Quaternion();
+  private readonly scratchTurn = new THREE.Quaternion();
   private carLookYaw = 0;
   private carLookPitch = 0;
   private carLookHeld = false;
@@ -178,7 +189,7 @@ export class CameraRig {
   private resolvedPos = new THREE.Vector3();
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(58, aspect, 0.25, 1600);
+    this.camera = new THREE.PerspectiveCamera(58, aspect, NEAR, 1600);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
   }
@@ -781,8 +792,42 @@ export class CameraRig {
     this.carLookPitch = Math.max(-0.3, Math.min(0.55, this.carLookPitch + dy * 0.0024));
   }
 
+  /** The view from the driver's seat: fixed to the body, so the cabin holds still and the world pitches and rolls */
+  private updateCockpit(v: VehicleState, eye: [number, number, number], dt: number, settled: boolean): void {
+    this.frameKind = 'driver';
+    this.insideVehicleId = v.id;
+    this.hidesLocalBody = true;
+    this.presetBlend = 0;
+    const turn = this.bodyTurn.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw).multiply(this.scratchTurn.setFromEuler(this.driverBodyRotation.set(v.pitch, 0, v.roll)));
+    if (!settled) this.carLookYaw = this.carLookPitch = 0;
+    if (!this.carLookHeld) {
+      const back = 1 - Math.exp(-6 * dt);
+      this.carLookYaw -= this.carLookYaw * back;
+      this.carLookPitch -= this.carLookPitch * back;
+    }
+    const side = this.carLookYaw, down = COCKPIT_DOWN + this.carLookPitch;
+    this.currentPos.set(...eye).applyQuaternion(turn).add(this.scratch.set(v.pos.x, v.pos.y - v.suspension, v.pos.z));
+    this.currentLook.set(Math.sin(side) * Math.cos(down), -Math.sin(down), Math.cos(side) * Math.cos(down)).applyQuaternion(turn).add(this.currentPos);
+    this.boomFrac = 1;
+    this.fovTarget = COCKPIT_FOV;
+    if (!settled) this.camera.fov = COCKPIT_FOV - 0.02;
+    this.setNear(COCKPIT_NEAR);
+    this.camera.up.set(0, 1, 0).applyQuaternion(turn);
+    this.applyPose(this.currentPos, this.currentLook, this.currentPos, dt, false);
+    this.camera.up.copy(THREE.Object3D.DEFAULT_UP);
+  }
+
+  private setNear(near: number): void {
+    if (this.camera.near === near) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
+  }
+
   public update(localAgent: AgentState, localVehicle: VehicleState | null, fallbackCar: VehicleState, dt: number): void {
     this.occludingVehicleIds.clear();
+    const wasInside = this.insideVehicleId;
+    this.insideVehicleId = null;
+    this.setNear(NEAR);
     if (this.freePose) {
       this.frameKind = 'none';
       this.hidesLocalBody = false;
@@ -820,6 +865,11 @@ export class CameraRig {
       this.isFirstPersonInterior = false;
       const vFwdX = Math.sin(localVehicle.yaw);
       const vFwdZ = Math.cos(localVehicle.yaw);
+      const eye = this.playMode === 'driver' ? DRIVER_EYE[localVehicle.archetype] : undefined;
+      if (eye) {
+        this.updateCockpit(localVehicle, eye, dt, wasInside === localVehicle.id);
+        return;
+      }
       if (this.playMode === 'driver') {
         this.frameKind = 'driver';
         this.hidesLocalBody = false;
