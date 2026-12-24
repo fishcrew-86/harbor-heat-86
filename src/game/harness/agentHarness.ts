@@ -1,3 +1,4 @@
+import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
 import type { AgentState, GunItemKind, ItemKind, PlayerInput, PrinterKind, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -720,6 +721,7 @@ export class AgentHarness {
         health: me.health,
         fish: { ...this.sim.career.fish },
         masked: me.masked,
+        maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
         tools: (Object.keys(me.utilityBelt) as UtilityToolId[]).filter((t) => me.utilityBelt[t]),
       },

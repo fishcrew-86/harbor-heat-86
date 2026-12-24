@@ -271,6 +271,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   postFx.addEffect(feedbackFx.speedPass);
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
   const maskUpFx = new MaskUpFx(scene, container);
+  postFx.addEffect(maskUpFx.dark);
   const updateMaskUp = () => {
     const me = poses.agent(sim.getLocalAgent(), true);
     maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex, overlaysVisible);

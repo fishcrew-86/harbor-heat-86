@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import url from '../../assets/models/maskUp.glb?url';
 import type { MaskUpState } from '../data/types';
 import { playGameSfx } from '../audio/sfxPlayer';
@@ -44,6 +45,21 @@ function inFront(material: THREE.Material): void {
   };
 }
 
+const DARK_SHADER = {
+  uniforms: { tDiffuse: { value: null }, dark: { value: 0 }, slot: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float dark, slot;
+    varying vec2 vUv;
+    void main() {
+      vec4 seen = texture2D(tDiffuse, vUv);
+      float edge = length((vUv - 0.5) / vec2(0.3 + 1.2 * slot, 0.02 + 1.2 * slot * slot));
+      float cloth = slot > 0.0 ? smoothstep(0.55, 1.0, edge) : 1.0;
+      gl_FragColor = vec4(mix(seen.rgb, vec3(0.002, 0.0025, 0.004), cloth * dark), seen.a);
+    }`,
+};
+
 export class MaskUpFx {
   private readonly view = new THREE.Group();
   private readonly mask = new THREE.Group();
@@ -53,7 +69,8 @@ export class MaskUpFx {
   private readonly arc: SVGCircleElement;
   private readonly left: HTMLElement;
   private readonly label: HTMLElement;
-  private readonly dark = document.createElement('div');
+  /** Cloth over the lens. Switched off when there is none, so it costs nothing. */
+  public readonly dark = new ShaderPass(DARK_SHADER);
   private lastPull = -1;
   private readonly hem = new THREE.Vector3();
   private readonly away = new THREE.Vector3();
@@ -72,7 +89,7 @@ export class MaskUpFx {
     this.arc = this.ring.querySelector('.hh-mu-arc')!;
     this.left = this.ring.querySelector('b')!;
     this.label = this.ring.querySelector('span')!;
-    this.dark.className = 'hh-maskup-dark';
+    this.dark.enabled = false;
     const style = document.createElement('style');
     style.textContent = `
       .hh-maskup { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; pointer-events: none; z-index: 31; display: none; color: #fff7e6; text-align: center; font: 700 15px/72px 'Bahnschrift', 'DIN Alternate', 'Arial Narrow', sans-serif; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
@@ -81,10 +98,8 @@ export class MaskUpFx {
       .hh-maskup .hh-mu-arc { stroke: #fff7e6; stroke-dasharray: ${RING}; }
       .hh-maskup b { position: relative; font-variant-numeric: tabular-nums; }
       .hh-maskup span { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); font-size: 14px; line-height: 1; letter-spacing: 0.08em; white-space: nowrap; }
-      .hh-maskup-dark { position: absolute; inset: 0; pointer-events: none; z-index: 0; display: none; }
     `;
     overlayRoot.append(style, this.ring);
-    overlayRoot.querySelector('canvas')!.after(this.dark); // over the picture, under the HUD
     new GLTFLoader().loadAsync(url).then(({ scene: model }) => this.dress(model)).catch((err) => console.warn('Could not load the mask-up hands', err));
   }
 
@@ -124,7 +139,7 @@ export class MaskUpFx {
     }
     const t = pullAt(m);
     this.view.visible = Boolean(m) && firstPerson;
-    this.dark.style.display = t !== null && firstPerson ? 'block' : 'none';
+    this.dark.enabled = t !== null && firstPerson && t > DARK[0][0];
     if (!m || !firstPerson) return;
     const at = t ?? (m.to ? 0 : 1);
     if (t !== null) this.shade(t);
@@ -160,11 +175,9 @@ export class MaskUpFx {
   }
 
   private shade(t: number): void {
-    const [dark] = track(DARK, t);
-    const [slot] = track(SLOT, t);
-    this.dark.style.opacity = String(dark * (1 - Math.max(0, slot - 0.6) / 0.4));
-    this.dark.style.background = slot <= 0 ? '#07090d'
-      : `radial-gradient(ellipse ${30 + 120 * slot}% ${2 + 120 * slot * slot}% at 50% 50%, transparent 55%, #07090d 100%)`;
+    const { dark, slot } = this.dark.uniforms;
+    slot.value = track(SLOT, t)[0];
+    dark.value = track(DARK, t)[0] * (1 - Math.max(0, slot.value - 0.6) / 0.4);
   }
 
   private playCues(m: MaskUpState | undefined, pull: number | null): void {
