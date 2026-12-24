@@ -558,6 +558,7 @@ export class GameSimulation {
         onHostWorldSync: (blockedBridgeIds) => {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
+        onBridgeSmashed: (bridgeId) => this.bridgeLockdown.smash(this.career, bridgeId),
         onDoorPressed: (doorId, holdSec) => {
           // a crewmate picking a floor: whoever shares the cab goes too
           const lift = /^(lift_\w+)-(\d+)-(\d+)$/.exec(doorId);
@@ -2940,7 +2941,8 @@ export class GameSimulation {
           }
         },
         onBarricadeSmash: (veh: VehicleState, bridgeId: string) => {
-          this.career.blockedBridgeIds = this.career.blockedBridgeIds.filter((id) => id !== bridgeId);
+          this.bridgeLockdown.smash(this.career, bridgeId);
+          this.roomSync.sendBridgeSmashed(bridgeId);
           const bridgeName = this.city.bridges.find((b) => b.id === bridgeId)?.name ?? 'BRIDGE';
           this.sandbox.pushEvent(`ARMORED RAM BUMPER SMASHED THE ${bridgeName.toUpperCase()} ROADBLOCK! (-42 Armor)`, 'gold');
           if (veh.health <= 15) this.sandbox.pushEvent(`${veh.label} armor critically damaged—repair it at Quick-Spray Auto Bay!`, 'alert');
@@ -3107,7 +3109,8 @@ export class GameSimulation {
 
     // 5. Step world items
     stepWorldItems(this.items, this.agents, this.city, dt);
-    if (this.population && this.roomSync.isHost) {
+    // like the police and the items, every player's game has its own people
+    if (this.population) {
       const peers = [...this.roomSync.peers.values()];
       const observers = [local.pos, ...peers.map((p) => p.pos)];
       const bodies = this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => a.pos);
@@ -3156,19 +3159,21 @@ export class GameSimulation {
     // 6. Step active timed Heist (Lockpick / Keycard / Bank Vault Drill)
     this.stepActiveHeist(local, dt);
 
-    if (this.roomSync.isHost) {
-      if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
-      this.perception.noticeBodies(this.population?.people ?? []);
+    {
+      // Only the host's witnesses and patrols look for crimes. Everyone's own Heat still cools, and a stop they are in still ends.
+      const { isHost } = this.roomSync;
+      if (isHost && local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
+      if (isHost) this.perception.noticeBodies(this.population?.people ?? []);
       const hour = townHours(this.townClock);
       // a passenger can't pull over, so police deal with the driver (#532 review)
-      const checkStop = !this.policeStop && !this.rideAlong.ride && !local.masked && !inOutskirts && local.alive && !this.career.heat
+      const checkStop = isHost && !this.policeStop && !this.rideAlong.ride && !local.masked && !inOutskirts && local.alive && !this.career.heat
         && this.elapsedSec >= this.nextStopCheck;
       const world = {
         colliders: checkStop || this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
           ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
         ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
       };
-      this.perception.step(dt, this.agents, this.population?.people ?? [], hour, world);
+      this.perception.step(dt, isHost ? this.agents : [], isHost ? this.population?.people ?? [] : [], hour, world);
       const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts);
       if (heat > this.career.heat) this.addHeat(heat - this.career.heat, 'Suspect identified!');
       else if (heat < this.career.heat) {

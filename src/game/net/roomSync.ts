@@ -1,4 +1,8 @@
 import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+
+/** How long after losing the relay to try it again (ms) */
+const RETRY_MS = 3000;
 
 export interface PeerStatePacket {
   peerId: string;
@@ -33,16 +37,25 @@ export type RoomSyncMessage =
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'leave'; peerId: string };
 
 export interface RoomSyncCallbacks {
   onRemoteEvent: (text: string) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
+  /** Another player rammed through a bridge's roadblock */
+  onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
+}
+
+/** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
+function usable(p: PeerStatePacket | undefined): p is PeerStatePacket {
+  return Boolean(p?.peerId && p.pos && Object.hasOwn(VEHICLE_ARCHETYPES, p.archetype)
+    && [p.pos.x, p.pos.y, p.pos.z, p.yaw, p.speed].every(Number.isFinite));
 }
 
 /**
@@ -57,10 +70,11 @@ export class RoomSyncAdapter {
 
   private channel: BroadcastChannel | null = null;
   private socket: WebSocket | null = null;
+  private retryAt = 0;
   private sendAccumulator = 0;
   private callbacks: RoomSyncCallbacks;
 
-  constructor(roomId: string, callbacks: RoomSyncCallbacks, wsUrl?: string) {
+  constructor(roomId: string, callbacks: RoomSyncCallbacks, private readonly wsUrl?: string) {
     this.roomId = roomId;
     this.callbacks = callbacks;
     this.peerId = `runner_${Math.random().toString(36).slice(2, 7)}`;
@@ -70,25 +84,33 @@ export class RoomSyncAdapter {
       this.channel.onmessage = (ev: MessageEvent<RoomSyncMessage>) => this.handleIncoming(ev.data);
     }
 
-    if (wsUrl && typeof WebSocket !== 'undefined') {
-      try {
-        this.socket = new WebSocket(wsUrl);
-        this.socket.onopen = () => {
-          this.wsConnected = true;
-        };
-        this.socket.onclose = () => {
-          this.wsConnected = false;
-        };
-        this.socket.onmessage = (ev) => {
-          try {
-            this.handleIncoming(JSON.parse(String(ev.data)) as RoomSyncMessage);
-          } catch {
-            // ignore
-          }
-        };
-      } catch {
+    this.connect();
+  }
+
+  /** Opens the relay connection when there is none. A lost one is tried again every few seconds while the game runs. */
+  private connect(): void {
+    if (!this.wsUrl || this.socket || typeof WebSocket === 'undefined' || Date.now() < this.retryAt) return;
+    this.retryAt = Date.now() + RETRY_MS;
+    try {
+      const socket = new WebSocket(this.wsUrl);
+      this.socket = socket;
+      socket.onopen = () => {
+        this.wsConnected = true;
+      };
+      socket.onclose = () => {
         this.wsConnected = false;
-      }
+        this.socket = null;
+        this.retryAt = Date.now() + RETRY_MS;
+      };
+      socket.onmessage = (ev) => {
+        try {
+          this.handleIncoming(JSON.parse(String(ev.data)) as RoomSyncMessage);
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      this.wsConnected = false;
     }
   }
 
@@ -107,7 +129,7 @@ export class RoomSyncAdapter {
   private handleIncoming(msg: RoomSyncMessage): void {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'state') {
-      if (msg.payload.peerId === this.peerId) return;
+      if (!usable(msg.payload) || msg.payload.peerId === this.peerId) return;
       // Send the existing room's history before election. A new arrival may become host.
       if (!this.peers.has(msg.payload.peerId) && this.isHost) {
         const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
@@ -126,6 +148,9 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
+    } else if (msg.type === 'bridge_smashed') {
+      if (msg.peerId === this.peerId) return;
+      this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
@@ -142,6 +167,7 @@ export class RoomSyncAdapter {
   }
 
   public broadcastState(packet: Omit<PeerStatePacket, 'peerId' | 'ts'>, blockedBridgeIds: string[], dt: number): void {
+    this.connect();
     this.sendAccumulator += dt;
     const now = Date.now();
     for (const [id, p] of this.peers) {
@@ -168,8 +194,17 @@ export class RoomSyncAdapter {
     this.transmit({ type: 'door', peerId: this.peerId, doorId, holdSec });
   }
 
-  public dispose(): void {
+  public sendBridgeSmashed(bridgeId: string): void {
+    this.transmit({ type: 'bridge_smashed', peerId: this.peerId, bridgeId });
+  }
+
+  /** Closing the page: friends see you go now, not when your last packet gets old. Playing on brings you back. */
+  public sendLeave(): void {
     this.transmit({ type: 'leave', peerId: this.peerId });
+  }
+
+  public dispose(): void {
+    this.sendLeave();
     this.channel?.close();
     this.socket?.close();
   }
