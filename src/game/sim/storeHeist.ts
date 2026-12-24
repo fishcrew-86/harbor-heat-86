@@ -111,12 +111,43 @@ export class StoreHeist {
     this.dirty = true;
   }
 
-  /** The host's word. An older one than we hold is ignored, so a newcomer who becomes host can't wipe a robbery. */
+  /**
+   * Another player's store: the host's word, or the room's when joining. A different robbery (another `epoch`) is replaced.
+   * Within one, the newer state wins and whatever either side saw taken stays taken, so two halves of a dropped connection
+   * can't both leave the same tray for later. Returns false when ours is the newer and the sender should hear it.
+   */
   receive(next: StoreState): boolean {
-    if (next.rev <= this.state.rev) return false;
-    if (next.visit !== this.state.visit) this.crew.reset();
-    this.state = next;
-    return true;
+    const old = this.state;
+    if (next.epoch !== old.epoch) {
+      this.crew.reset();
+      this.state = next;
+      return true;
+    }
+    if (next.visit !== old.visit) {
+      if (next.visit < old.visit) return false;
+      this.crew.reset();
+      this.state = next;
+      return true;
+    }
+    const newer = next.rev >= old.rev, [to, other] = newer ? [next, old] : [old, next];
+    to.cases.forEach((c, i) => {
+      const o = other.cases[i];
+      c.broken ||= o.broken;
+      c.small &&= o.small;
+      c.tray &&= o.tray;
+    });
+    to.safe.loot &&= other.safe.loot;
+    to.nextGrant = Math.max(to.nextGrant, other.nextGrant);
+    this.state = to;
+    return newer;
+  }
+
+  /** Picks a saved robbery up again after a reload. `mine` when the drill on the safe is the player's own. */
+  restore(saved: StoreState, me: string, mine: boolean): void {
+    this.state = structuredClone(saved);
+    this.state.grants = [];
+    if (this.state.drill && mine) this.state.drill.by = me;
+    this.crew.reset();
   }
 
   get stage() { return this.state.alarm.run.escalation; }
@@ -277,7 +308,9 @@ export class StoreHeist {
     if (bell) this.dirty = true;
     this.crew.step(dt, world);
     s.empty = world.players.some((p) => this.inside(p.pos)) ? 0 : s.empty + dt;
-    if (s.empty > 0 && this.robbed && (this.ringing ? this.crew.cleared : s.empty >= GEM.emptySec)) this.close();
+    // after a bell the police clear up first; the clock closes it if they were driven off or can't finish
+    const swept = this.ringing && this.crew.cleared || s.empty >= GEM.emptySec && !this.crew.policed || s.empty >= GEM.abandonedSec;
+    if (s.empty > 0 && this.robbed && swept) this.close();
     return bell;
   }
 

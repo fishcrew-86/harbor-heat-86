@@ -193,10 +193,11 @@ export class CrewRoom {
         break;
       }
       case 'store': {
-        // a newcomer's fresh store never replaces the robbery in progress
-        if (this.robbery && msg.state.rev <= this.robbery.rev) break;
+        // with friends in the room, neither an older state nor a newcomer's own robbery replaces the one in progress
+        const kept = this.robbery;
+        if (kept && this.sessions.size > 1 && (msg.state.epoch !== kept.epoch || msg.state.rev <= kept.rev)) break;
         this.robbery = msg.state;
-        this.broadcast({ type: 'store', peerId: session.playerId, state: msg.state }, client.sessionId);
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
       }
       case 'chat_event': {

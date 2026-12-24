@@ -62,7 +62,7 @@ export interface CrewRoomSave {
 
 /** The Gem Exchange robbery (#558). The game's host decides it (sim/storeHeist.ts); the server checks its shape, keeps the
  *  newest one for whoever joins, and passes it on. */
-export type StoreWire = Record<string, unknown> & { epoch: number; rev: number };
+export type StoreWire = Record<string, unknown> & { epoch: number; visit: number; rev: number };
 export type StoreActWire = { do: string; i?: number; npc?: string; value?: number; pos?: { x: number; y: number; z: number } };
 
 export type ClientMessage =
@@ -73,7 +73,7 @@ export type ClientMessage =
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   | { type: 'store_act'; act: StoreActWire }
-  | { type: 'store'; state: StoreWire }
+  | { type: 'store'; state: StoreWire; forPeer?: string }
   | { type: 'save_career'; careerJson: string }
   | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
 
@@ -101,5 +101,5 @@ export type ServerMessage =
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'store_act'; peerId: string; act: StoreActWire }
-  | { type: 'store'; peerId: string; state: StoreWire }
+  | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
   | { type: 'error'; code: string; message: string };

@@ -178,8 +178,8 @@ export class RoomSyncAdapter {
     if (this.isHost) this.transmit({ type: 'glass', peerId: this.peerId, ids: [id] });
   }
 
-  sendStore(state: StoreState): void {
-    this.transmit({ type: 'store', peerId: this.peerId, state });
+  sendStore(state: StoreState, forPeer?: string): void {
+    this.transmit({ type: 'store', peerId: this.peerId, state, forPeer });
   }
 
   sendStoreAct(act: StoreAct): void {

@@ -9,6 +9,8 @@ export const GEM = {
   /** Officers set off this long after the bell, and need a few seconds to walk in */
   officersSec: 18, nextOfficersSec: 40,
   emptySec: 60, reopenSec: 600,
+  /** However the police get on, an abandoned store closes after this long */
+  abandonedSec: 180,
   guardHealth: 100, holdUpRange: 5, surrenderSec: 4,
   pullSec: 4, shutSec: 3, seizeSec: 2,
 } as const;

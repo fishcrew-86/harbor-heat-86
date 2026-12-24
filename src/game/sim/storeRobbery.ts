@@ -44,6 +44,9 @@ export class StoreRobbery {
   private readonly shots = new Map<string, number>();
   private askSec = 0;
   private sendSec = 0;
+  private behindSec = 0;
+  private saveSec = 0;
+  private savedAs = '';
   private sinceHurt = Infinity;
   private readonly shotBoxes: SolidBox[];
   private readonly walls: SolidBox[];
@@ -67,9 +70,34 @@ export class StoreRobbery {
     this.hold = null;
     this.sinceHurt = Infinity;
     if (this.w.net().peers.size) return; // friends are still in it
-    this.store.state = newStore(this.store.state.seed, this.store.state.epoch, this.store.state.visit, -1, this.store.state.rev);
-    this.store.restock();
+    const saved = this.w.career().gemExchange;
+    if (saved && Array.isArray(saved.state?.cases)) this.store.restore(saved.state, this.w.net().peerId, saved.drill);
+    else {
+      this.store.state = newStore(this.store.state.seed, this.store.state.epoch, this.store.state.visit, -1, this.store.state.rev);
+      this.store.restock();
+    }
+    this.lastGrant = this.state.nextGrant - 1;
+    this.savedAs = this.stamp();
     this.told = this.facts();
+  }
+
+  /** What a reload must not undo: loot taken, doors shut, bags about */
+  private stamp(): string {
+    const s = this.state;
+    return JSON.stringify([s.epoch, s.visit, s.cases, s.safe.open, s.safe.loot, s.drill, s.alarm.cut, this.store.stage, s.closed > 0, s.bags.length, s.crew.map((n) => n.pose)]);
+  }
+
+  /** Saves the robbery with the career on every such change, and now and then for its clocks */
+  private save(dt: number): void {
+    this.saveSec += dt;
+    const due = this.saveSec > 10 && (this.store.robbed || this.state.closed > 0);
+    const stamp = this.saveSec > 0.5 || due ? this.stamp() : this.savedAs;
+    if (stamp === this.savedAs && !due) return;
+    this.saveSec = 0;
+    this.savedAs = stamp;
+    const c = this.w.career();
+    c.gemExchange = { state: { ...structuredClone(this.state), grants: [] }, drill: this.drillOut };
+    saveCareerToStorage(c);
   }
 
   /** From the network: another player asks, or the host tells */
@@ -78,8 +106,14 @@ export class StoreRobbery {
   }
 
   onState(next: StoreState): void {
+    const net = this.w.net();
     if (next.epoch !== this.state.epoch) this.lastGrant = 0;
-    this.store.receive(next);
+    if (this.store.receive(next)) {
+      if (net.isHost) this.store.dirty = true; // taken over from the last host: tell the rest
+    } else if (!net.isHost && this.behindSec <= 0) {
+      this.behindSec = 1;
+      net.sendStore(this.state, [net.peerId, ...net.peers.keys()].sort()[0]); // the host missed something we saw
+    }
   }
 
   private ask(act: StoreAct): void {
@@ -152,6 +186,7 @@ export class StoreRobbery {
     const net = this.w.net();
     if (me.swingSec) me.swingSec = Math.max(0, me.swingSec - dt);
     this.stepHold(me, interactHeld, dt);
+    this.behindSec -= dt;
     this.askSec -= dt;
     if (this.askSec <= 0 && this.store.nearby(me.pos, 60)) {
       this.askSec = 0.1;
@@ -168,6 +203,7 @@ export class StoreRobbery {
     this.syncAgents(dt, net.isHost);
     for (const d of this.closing) d.locked = this.state.closed > 0;
     this.announce(me);
+    this.save(dt);
   }
 
   private stepHold(me: AgentState, held: boolean, dt: number): void {

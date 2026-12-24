@@ -104,6 +104,9 @@ export class StoreCrew {
     return this.wave > 0 && !this.jobs().length && s.crew.every((n) => n.role !== 'officer' || n.pose || !n.alert);
   }
 
+  /** An officer is on their feet in here */
+  get policed(): boolean { return this.store.state.crew.some((n) => n.role === 'officer' && !n.pose); }
+
   /** What the police still have to deal with */
   private jobs(): { key: string; pos: Vec3; sec: number }[] {
     const s = this.store.state, safe = this.store.places!.safe;

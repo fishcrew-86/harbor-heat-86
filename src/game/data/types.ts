@@ -683,6 +683,8 @@ export interface MovingPackage {
 }
 
 export interface CareerEconomyState {
+  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, and whether the drill on the safe is yours */
+  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
   schemaVersion?: number;
   nextIdSeq?: number;
   moving?: MovingPackage[];

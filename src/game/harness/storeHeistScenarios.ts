@@ -513,14 +513,97 @@ storeHeistScenarios.push(
   },
 );
 
+storeHeistScenarios.push(
+  {
+    name: 'jewelry robbery (#558): a reload keeps what was taken, the shut doors and your drill',
+    run: () => {
+      const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), mem = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+        getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v), removeItem: (k: string) => mem.delete(k),
+      } });
+      try {
+        const load = () => new GameSimulation('gem-reload');
+        const wait = (sim: GameSimulation, sec: number) => { for (let i = 0; i < sec * 60; i++) sim.step(createEmptyPlayerInput(), 1 / 60); };
+        const a = load(), store = a.robbery.store;
+        store.act('x', { do: 'cut' });
+        store.act('x', { do: 'smash', i: 0 });
+        store.act('x', { do: 'small', i: 0 });
+        store.act(a.roomSync.peerId, { do: 'fit' });
+        a.robbery.state.empty = -100;
+        wait(a, 1);
+        const box = a.robbery.state.box;
+        const b = load();
+        wait(b, 0.2);
+        const s = b.robbery.state;
+        expect(s.cases[0].broken && !s.cases[0].small && s.box === box && s.alarm.cut, 'the same robbery goes on');
+        expect(b.getSnapshot().drillOut && s.crew.length === 2, 'with your drill still on the safe and the same guards');
+        s.closed = 300;
+        wait(b, 1);
+        const c = load();
+        wait(c, 0.2);
+        expect(c.robbery.state.closed > 290 && c.robbery.state.closed < 301, `and it stays shut for as long as it had left: ${c.robbery.state.closed}`);
+      } finally {
+        if (real) Object.defineProperty(globalThis, 'localStorage', real);
+        else delete (globalThis as { localStorage?: Storage }).localStorage;
+      }
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): after a dropped connection the halves agree, and nothing taken comes back',
+    run: () => {
+      const room = channelRoom();
+      try {
+        const { host, guest } = room;
+        for (const sim of room.all) sim.robbery.store.state.empty = -100;
+        host.robbery.store.act('test', { do: 'cut' });
+        room.run(0.3);
+        // cut off from each other, both think they are the host
+        room.split(true);
+        const [i, j] = [0, 1, 2, 3, 4, 5].filter((n) => host.robbery.state.cases[n].tray);
+        for (const [sim, n] of [[host, i], [guest, j]] as const) {
+          sim.robbery.store.act('test', { do: 'smash', i: n });
+          sim.robbery.store.act('test', { do: 'tray', i: n });
+        }
+        room.run(0.5);
+        room.split(false);
+        room.run(1.5);
+        for (const sim of room.all) expect([i, j].every((n) => sim.robbery.state.cases[n].broken && !sim.robbery.state.cases[n].tray), 'both trays are gone for both');
+        expect(host.robbery.state.epoch === guest.robbery.state.epoch && Math.abs(host.robbery.state.rev - guest.robbery.state.rev) <= 1, 'and they share one robbery again');
+        // a friend who robbed alone brings their own store along: the room's stands
+        const late = room.join('runner_00000');
+        late.robbery.state.rev = 9000;
+        late.robbery.state.cases[i].tray = true;
+        room.run(1);
+        for (const sim of room.all) expect(sim.robbery.state.epoch === host.robbery.state.epoch && !sim.robbery.state.cases[i].tray, "a newcomer takes the room's robbery");
+      } finally {
+        room.close();
+      }
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): a bag left behind after the officers are beaten does not keep the store open',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      g.store.act('test', { do: 'smash', i: 0 });
+      g.s.alarm.run.alarmGraceSec = 0.1;
+      g.stand([-30, 40]);
+      h.wait(1);
+      g.store.act('test', { do: 'drop', pos: { ...g.world([0, 3.5]), y: 6 }, value: 4000 }); // where no officer can reach it
+      for (let i = 0; i < 185 && !g.s.closed; i++) h.wait(1);
+      expect(g.s.closed > 0 && !g.s.bags.length, `it should close: empty ${g.s.empty}`);
+    },
+  },
+);
+
 /** Two or more real games in one room, on a shared in-memory channel */
 function channelRoom() {
   const original = globalThis.BroadcastChannel;
+  let apart = false;
   const open = new Set<{ onmessage: ((e: { data: unknown }) => void) | null }>();
   class TestChannel {
     onmessage: ((e: { data: unknown }) => void) | null = null;
     constructor() { open.add(this); }
-    postMessage(data: unknown) { for (const other of [...open]) if (other !== this) other.onmessage?.({ data: structuredClone(data) }); }
+    postMessage(data: unknown) { if (!apart) for (const other of [...open]) if (other !== this) other.onmessage?.({ data: structuredClone(data) }); }
     close() { open.delete(this); }
   }
   globalThis.BroadcastChannel = TestChannel as unknown as typeof BroadcastChannel;
@@ -539,6 +622,10 @@ function channelRoom() {
   for (const sim of all) sim.robbery.state.crew = [];
   return {
     host, guest, all, run,
+    split: (on: boolean) => {
+      apart = on;
+      if (on) for (const sim of all) sim.roomSync.peers.clear();
+    },
     join: (id: string) => { const sim = add(id); return sim; },
     leave: (sim: GameSimulation) => { all.splice(all.indexOf(sim), 1); sim.dispose(); },
     close: () => { for (const sim of all) sim.dispose(); globalThis.BroadcastChannel = original; },

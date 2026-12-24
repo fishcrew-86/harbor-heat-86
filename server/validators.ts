@@ -124,7 +124,7 @@ function validateStoreAct(raw: unknown): StoreActWire | null {
 /** The lists every game reads, so a bad state can't crash the friends it is passed on to */
 function isStoreState(raw: unknown): raw is StoreWire {
   const s = raw as Record<string, unknown> | null;
-  if (!s || typeof s !== 'object' || !isCount(s.epoch) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
+  if (!s || typeof s !== 'object' || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
   const alarm = s.alarm as Record<string, unknown> | null, safe = s.safe as Record<string, unknown> | null;
   return Array.isArray(s.cases) && s.cases.length === 6 && Array.isArray(s.bags) && Array.isArray(s.crew) && Array.isArray(s.grants)
     && isCount(s.box) && s.box < 5 && Boolean(alarm?.run) && Array.isArray(safe?.jams) && JSON.stringify(s).length <= MAX_STORE_BYTES;
@@ -167,7 +167,8 @@ export function validateClientMessage(
     }
     case 'store': {
       if (!isStoreState(m.state)) return { ok: false, error: 'invalid_store' };
-      return { ok: true, msg: { type: 'store', state: m.state } };
+      if (m.forPeer !== undefined && !isValidId(m.forPeer)) return { ok: false, error: 'invalid_peer_id' };
+      return { ok: true, msg: { type: 'store', state: m.state, ...(m.forPeer === undefined ? {} : { forPeer: m.forPeer }) } };
     }
     case 'chat_event': {
       if (!isNonEmptyStr(m.text, MAX_CHAT_LEN)) return { ok: false, error: 'invalid_chat_text' };
