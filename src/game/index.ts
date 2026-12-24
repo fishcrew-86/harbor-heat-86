@@ -45,6 +45,7 @@ import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { HARBOR_CITY } from './data/harborCity';
 import { careerProfileForBay } from './modes/economy';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
@@ -112,7 +113,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   // 1. Initialize Simulation
   const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
-  const careerProfile = careerProfileForBay('north-exchange', preferredBay);
+  const careerProfile = careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays);
   const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
   sim.wakeAtBed();
   fetch(new URL('pedestrians.json', document.baseURI))
