@@ -1,3 +1,4 @@
+import type { ClientMessage, LootWire, ServerMessage } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -35,7 +36,14 @@ export interface PeerStatePacket extends HeistNews {
   ts: number;
 }
 
+/** Loot in town, to and from the crew server (sim/sharedLoot.ts) */
+export type LootMessage =
+  | { type: 'loot'; items: LootWire[] }
+  | Extract<ServerMessage, { type: 'loot_added' | 'loot_taken' | 'loot_refused' }>
+  | Extract<ClientMessage, { type: 'loot_drop' | 'loot_take' | 'loot_got' }>;
+
 export type RoomSyncMessage =
+  | LootMessage
   | { type: 'state'; payload: PeerStatePacket }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
@@ -57,6 +65,7 @@ export interface RoomTransport {
 }
 
 export interface RoomSyncCallbacks {
+  onLoot?: (msg: LootMessage) => void;
   onRemoteEvent: (text: string) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
   /** Another player rammed through a bridge's roadblock */
@@ -186,6 +195,8 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
+    } else if (msg.type === 'loot' || msg.type === 'loot_added' || msg.type === 'loot_taken' || msg.type === 'loot_refused') {
+      this.callbacks.onLoot?.(msg);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -225,6 +236,15 @@ export class RoomSyncAdapter {
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
   public sendDoorPressed(doorId: string, holdSec?: number): void {
     this.transmit({ type: 'door', peerId: this.peerId, doorId, holdSec });
+  }
+
+  /** Loot is shared through the crew server only: without one nobody could say who was first */
+  public get lootLine(): 'open' | 'lost' | null {
+    return this.crew ? (this.crew.connected ? 'open' : 'lost') : null;
+  }
+
+  public sendLoot(msg: LootMessage): void {
+    this.crew?.send(msg);
   }
 
   public sendBridgeSmashed(bridgeId: string): void {

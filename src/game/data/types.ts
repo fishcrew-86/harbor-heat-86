@@ -470,6 +470,8 @@ export interface ItemEntity {
   chute?: boolean;
   /** True once the item is spent (sold, banked, delivered, confiscated); it leaves the world */
   consumed: boolean;
+  /** Lies in the town for anybody: the crew server's name for it (sim/sharedLoot.ts). It isn't this player's. */
+  townLootId?: string;
 }
 
 export interface VehicleState {

@@ -375,15 +375,16 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
   },
   {
     name: 'co-op (#566): a police stop still ends when a friend takes over as host',
-    run: coop('relay', (room, earned) => {
+    run: coop('relay', (room) => {
       const b = room.join('b');
       room.tick(0.3);
       const node = b.sim.city.heistNodes.find((n) => n.id === 'heist_shop_extort')!;
       stand(b, { x: node.x, y: node.baseY, z: node.z });
-      earned(b, -b.sim.career.dirtyCash);
+      // nothing on them for the officer to find
       b.sim.career.dirtyCash = 0;
-      for (const id of me(b).slots) if (id) b.sim.items.find((i) => i.id === id)!.holderId = null;
+      for (const id of me(b).slots) if (id) b.sim.items.find((i) => i.id === id)!.consumed = true;
       me(b).slots.fill(null);
+      room.recount(b);
       b.sim.policeStop = { carId: null, anchor: null, pullOverSec: 4, progress: 0, rate: 1 };
       room.tick(1);
       room.join('a');

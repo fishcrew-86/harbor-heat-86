@@ -25,8 +25,8 @@ It builds the game, starts the server and prints a crew code with an invite link
 
 ## What friends share so far
 
-- Shared: seeing each other walk, drive and ride along, names and pins on the map, bays, doors, broken windows, locked bridges, and which heist spots are being robbed or have just been.
-- Not yet: items, police, pedestrians, shops, the clock and saves. Each player's game still has its own.
+- Shared: seeing each other walk, drive and ride along, names and pins on the map, bays, doors, broken windows, locked bridges, which heist spots are being robbed or have just been, and loot on the ground: money, stolen goods, guns and bags anyone drops. Dropped loot stays in town when its owner leaves or the server restarts.
+- Not yet: what's in a car's trunk, job cargo, police, pedestrians, shops, the clock and saves. Each player's game still has its own.
 
 ## How it fits together
 
@@ -34,6 +34,7 @@ It builds the game, starts the server and prints a crew code with an invite link
 - `webSocket.ts`: the bit of the WebSocket protocol we need, so there is nothing to install.
 - `crewHost.ts`: the door. Checks the code, recognises returning browsers, keeps one connection per player.
 - `crewRoom.ts`: the town. Bays, who is online, and what everybody gets told.
+- `townLoot.ts`: what lies on the ground, and who gets it.
 - `validators.ts`, `types.ts`: every message, and the checks each one has to pass.
 - `diskStore.ts`: saves the town as one JSON file.
 
