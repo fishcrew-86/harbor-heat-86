@@ -102,11 +102,12 @@ export const serverScaffoldScenarios: ServerScenario[] = [
       const extra = {
         masked: true, aiming: false, carryingBulk: true, keycard: true, labBadge: false, activeHideoutId: 'hideout_pier_warehouse',
         riding: { driverId: 'player_sam', seat: 2 }, car: { color: 0x123456, accent: 0xabcdef, ram: true, steer: -0.4, damaged: false },
+        pin: { x: base.pos.x, z: base.pos.z },
       };
       const full = seen(extra);
       for (const [key, value] of Object.entries(extra)) expect(JSON.stringify(full[key]) === JSON.stringify(value), `${key} arrived as ${JSON.stringify(full[key])}`);
-      const bad = seen({ masked: 'yes', activeHideoutId: '../etc', riding: { driverId: 'player_sam', seat: -1 }, car: { ...extra.car, color: Number.NaN }, admin: true });
-      for (const key of ['masked', 'activeHideoutId', 'riding', 'car', 'admin']) expect(!(key in bad), `a bad ${key} got through`);
+      const bad = seen({ masked: 'yes', activeHideoutId: '../etc', riding: { driverId: 'player_sam', seat: -1 }, car: { ...extra.car, color: Number.NaN }, pin: { x: Number.NaN, z: base.pos.z }, admin: true });
+      for (const key of ['masked', 'activeHideoutId', 'riding', 'car', 'pin', 'admin']) expect(!(key in bad), `a bad ${key} got through`);
       const older = seen({});
       expect(!('riding' in older) && !('car' in older), 'an older game sends none of these');
     },

@@ -30,6 +30,8 @@ export interface PeerStateWire {
   riding?: { driverId: string; seat: number };
   /** How the vehicle they drive looks */
   car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
+  /** A spot they marked on the map for the crew */
+  pin?: { x: number; z: number };
   ts?: number;
 }
 
