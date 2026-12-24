@@ -28,6 +28,8 @@ export interface DoorDef {
   accent: number;
   /** A swing door's look: glass for shops, solid below the window for public buildings */
   solid?: boolean;
+  /** A front door at home: panels and knobs, no push bars */
+  home?: boolean;
   /** A security door only a heist opens; other security doors open for a keycard */
   vault?: boolean;
 }
@@ -85,6 +87,7 @@ const RETURN_SPRING = [26, 5.4];
 /** How long it hangs open after the last push */
 const SWING_LINGER_SEC = 0.4;
 
+const HOME_DOOR_COLORS = [0x2f5a52, 0x8a3f30, 0x34506e, 0xb8893a];
 /** Painted steel for the police and the prison, oak for City Hall */
 const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, city_hall: 0x7a4b28, prison: 0x5d666c };
 
@@ -103,7 +106,7 @@ export function buildSwingDoors(city: CityConfig): DoorDef[] {
         id: `${b.id}_door_${side}`, buildingId: b.id, kind: 'swing', label: 'door',
         x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
         width: size.width, height: size.height, wallThickness: intr.wallThickness,
-        accent: PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, solid: intr.dressing !== undefined && !intr.dressing.startsWith('credit_tower'),
+        accent: b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower/.test(intr.dressing)),
       };
     });
   });

@@ -49,6 +49,7 @@ import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
+import { createNearDetail } from './render/nearDetail';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
@@ -212,6 +213,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
   }
+  const nearDetail = createNearDetail(cityScene.root);
   // after the static batches (its doors move), before the light pool (which takes its lights)
   const lifts = createElevatorMeshes(sim.elevators.states);
   cityScene.root.add(lifts.root);
@@ -771,6 +773,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateLighting();
     interiorLights?.update(cameraRig.camera.position);
+    nearDetail(cameraRig.camera.position);
     postFx.render();
   };
 
@@ -935,6 +938,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateLighting();
     interiorLights?.update(cameraRig.camera.position);
+    nearDetail(cameraRig.camera.position);
     postFx.render();
     recordFrameStat(rawDtMs, steps, performance.now() - cpuStart);
   };
