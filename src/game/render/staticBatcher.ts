@@ -34,6 +34,8 @@ export interface BatchStaticOptions {
   sharedAtlases?: BuiltCanvasAtlases;
   /** Do not split meshes by spatial cell (use for local-space vehicles, interiors, and GLBs centered near origin). */
   singleCell?: boolean;
+  /** Merge only meshes with the same name, and name the batch after them (for rigs whose parts are found by name, e.g. to recolour clothes). */
+  keepNames?: boolean;
   /**
    * For `castShadow === false` buckets only: if combined vertex count across all cells for a
    * `(materialKey, receiveShadow, renderOrder)` is `<= mergeSmallCellsBelowVerts`, merge all cells
@@ -350,7 +352,7 @@ export function batchStaticMeshes(
           return `${Math.floor(center.x / cellSize)},${Math.floor(center.z / cellSize)}`;
         })();
     const receiveKey = isStdTint || isStdEmissiveTint ? true : mesh.receiveShadow;
-    const gk = `${key}#${mesh.castShadow}${receiveKey}#${mesh.renderOrder}#${cell}`;
+    const gk = `${key}#${mesh.castShadow}${receiveKey}#${mesh.renderOrder}#${options.keepNames ? mesh.name : ''}#${cell}`;
     let g = groups.get(gk);
     if (!g) {
       g = { material, cast: mesh.castShadow, receive: receiveKey, order: mesh.renderOrder, parts: [], sources: [] };
@@ -407,7 +409,7 @@ export function batchStaticMeshes(
     merged.computeBoundingSphere();
     merged.computeBoundingBox();
     const batch = new THREE.Mesh(merged, g.material);
-    batch.name = 'static-batch';
+    batch.name = (options.keepNames && g.sources[0].name) || 'static-batch';
     batch.castShadow = g.cast;
     batch.receiveShadow = g.receive;
     batch.renderOrder = g.order;
