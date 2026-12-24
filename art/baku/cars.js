@@ -234,7 +234,7 @@ if (S.trunk === 'lid') {
   const w = 0.62, y0 = 0.42, z0 = T0 + 0.08, z1 = zc - 0.06, yt = sh(T0)[0] - 0.02;
   const b = [[-w, y0, z0], [w, y0, z0], [w, y0, z1], [-w, y0, z1]], u = b.map(([x, , z]) => [x, yt, z]);
   both((q) => quad('body', 'trim', [q * w, yt, z0 - 0.06], [q * 0.86 * sh(z1)[1], yt, z0 - 0.06], [q * 0.86 * sh(z1)[1], yt, z1 + 0.08], [q * w, yt, z1 + 0.08], [0, 1, 0]));
-  quad('body', 'trim', [-0.86 * sh(zc)[1], yt - 0.02, zc - 0.012], [0.86 * sh(zc)[1], yt - 0.02, zc - 0.012], [0.86 * sh(zc)[1], topY(zc, 0.86) - 0.004, zc - 0.012], [-0.86 * sh(zc)[1], topY(zc, 0.86) - 0.004, zc - 0.012], [0, 0, -1]); // shuts the boot off from the cabin
+  { const top = [-0.86, -0.42, 0, 0.42, 0.86].map((t) => [t * sh(zc)[1], topY(zc, t) - 0.003, zc - 0.012]); sheet('body', 'trim', [...top, ...top.map(([x, , z]) => [x, yt - 0.03, z])], [0, 1, 2, 3].map((k) => [k, k + 1, k + 6, k + 5]), () => [0, 0, -1]); } // shuts the boot off from the cabin
   // gutters from that ledge up to the deck, where the deck rises towards the window
   both((q) => zs.slice(1).forEach((z, i) => { const e = (k, y) => [q * 0.84 * sh(k)[1], y, k]; quad('body', 'trim', e(zs[i], yt - 0.03), e(z, yt - 0.03), e(z, topY(z, 0.84)), e(zs[i], topY(zs[i], 0.84)), [-q, 0, 0]); }));
   for (const [a, b2] of [[z0 - 0.07, z0], [z1, z1 + 0.08]]) quad('body', 'trim', [-w, yt, a], [w, yt, a], [w, yt, b2], [-w, yt, b2], [0, 1, 0]);
@@ -382,7 +382,7 @@ if (K === 'sedan' || K === 'police') {
   bars(0.66, 0.2, gy, p ? 5 : 15, p ? 'trim' : 'chrome', p);
   if (!p) { box('body', 'chrome', 0.72, 0.03, 0.04, 0, gy + 0.115, half + 0.012, 0.006); box('body', 'chrome', 0.025, 0.07, 0.02, 0, topY(half - 0.05, 0) + 0.03, half - 0.05, 0.004); }
   both((s) => { lampF(s * 0.46, gy + 0.01, 0.19, 0.13); lampF(s * 0.67, gy + 0.01, 0.17, 0.13); lampF(s * 0.56, gy - 0.105, 0.38, 0.045, s > 0 ? 'turnL' : 'turnR');
-    tailF(s * 0.6, 0.76, p ? 0.44 : 0.4, p ? 0.2 : 0.17); tailF(s * 0.44, 0.76, 0.07, 0.11, 'plate', T0 - 0.004); if (!p) box('body', m, 0.44, 0.012, 0.03, s * 0.6, 0.76, T0 - 0.022);
+    tailF(s * 0.6, 0.76, p ? 0.44 : 0.4, p ? 0.2 : 0.17); tailF(s * (p ? 0.335 : 0.44), 0.76, 0.07, p ? 0.2 : 0.11, 'plate', T0 - 0.004); if (!p) box('body', m, 0.44, 0.012, 0.03, s * 0.6, 0.76, T0 - 0.022);
     box('body', p ? 'trim' : 'chrome', 0.02, 0.035, 1.7, onSide(s, 0, 0.6)[0], 0.6, 0, 0.005);
     if (!p) { box('body', 'chrome', 0.02, 0.03, 0.42, onSide(s, 1.98, 0.6)[0] - s * 0.006, 0.6, 1.97, 0.005); box('body', 'chrome', 0.02, 0.03, 0.36, onSide(s, -1.95, 0.6)[0], 0.6, -1.95, 0.005); box('body', 'chrome', 0.015, 0.03, 1.86, onSide(s, 0, 0.3)[0], 0.3, 0, 0.004); }
   });
@@ -583,8 +583,8 @@ const dashZ = C.zA - (K === 'exotic' ? 0.56 : K === 'coupe' ? 0.46 : K === 'truc
     if (hr) for (const hx of w2 > 0.8 ? [DX, -DX] : [x]) box('cabin', 'seat', 0.24, 0.13, 0.08, hx, y + bh + 0.045, z - 0.31 + lean * 0.3 - 0.03, 0.025, lean);
   };
   if (S.seats === 'bench') seat(0, zw(0) * 2 - 0.12, zs); else both((s) => seat(s * DX, K === 'exotic' || K === 'coupe' ? 0.44 : 0.48, zs));
-  if (S.rear) seat(0, 2 * sh(S.ax[0])[1] - 0.74, K === 'offroad' ? -1.02 : C.zC + 0.4 + 0.0, false, sy);
-  if (!S.hold && K !== 'pickup' && K !== 'offroad') { const z1 = S.rear ? C.zC + 0.12 : C.zC + 0.34; quad('cabin', 'inA', [-beltX(C.zC) + 0.02, yb - 0.02, C.zC], [beltX(C.zC) - 0.02, yb - 0.02, C.zC], [zw(0) - 0.02, yb - 0.03, z1], [-zw(0) + 0.02, yb - 0.03, z1], [0, 1, 0]); }
+  if (S.rear) seat(0, 2 * sh(S.ax[0])[1] - 0.74, K === 'offroad' ? -1.02 : C.zC + 0.54, false, sy);
+  if (!S.hold && K !== 'pickup' && K !== 'offroad') { const z1 = S.rear ? C.zC + 0.12 : C.zC + 0.34; quad('cabin', 'inA', [-beltX(C.zC) + 0.02, CC(1)[1] - 0.03, C.zC + 0.06], [beltX(C.zC) - 0.02, CC(1)[1] - 0.03, C.zC + 0.06], [zw(0) - 0.02, yb - 0.03, z1], [-zw(0) + 0.02, yb - 0.03, z1], [0, 1, 0]); }
   // mirror on the windscreen, sun visors
   const m0 = lerp(A(1), F(1), 0.86), mz = m0[2] - 0.09, my = m0[1] - 0.035;
   box('cabin', 'trim', 0.24, 0.065, 0.03, 0.0, my, mz, 0.01); box('cabin', 'mirror', 0.22, 0.05, 0.004, 0, my, mz - 0.017); rod('cabin', 'trim', [0, my, mz + 0.01], [0, C.yr - 0.01, C.zF + 0.01], 0.018);
