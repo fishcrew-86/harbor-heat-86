@@ -32,7 +32,7 @@ function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group)
   rest.vertexColors = true;
   const own: Record<string, THREE.Material> = { skin: paint, head, tail, turnL: left, turnR: right, glass };
   const batches = [...Object.entries(own), ['', rest] as const].flatMap(([name, material]) => {
-    const geometry = merged(scene, ['body', 'glass', 'trunk'], (m) => (name ? m === name : !own[m]), !name);
+    const geometry = merged(scene, ['body', 'glass', 'hatch', 'trunk'], (m) => (name ? m === name : !own[m]), !name);
     if (!geometry) return [];
     const batch = new THREE.InstancedMesh(geometry, material, count);
     batch.castShadow = material === paint || material === glass;

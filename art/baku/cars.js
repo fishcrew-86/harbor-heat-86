@@ -216,7 +216,7 @@ both((s) => {
   rod('body', strip, [c1[0] + s * 0.014, c1[1] + 0.006, c1[2]], [A(s)[0] + s * 0.014, A(s)[1] + 0.006, A(s)[2]], 0.02, 0.02, [0, 1, 0]);
 });
 quad('glass', 'glass', A(-1), A(1), F(1), F(-1), [0, 0.4, 1]);
-if (S.trunk !== 'barn') quad('glass', 'glass', CC(-1), CC(1), RR(1), RR(-1), [0, 0.4, -1]);
+if (S.trunk !== 'barn') quad(K === 'offroad' ? 'hatch' : 'glass', 'glass', CC(-1), CC(1), RR(1), RR(-1), [0, 0.4, -1]);
 // cowl under the windscreen, with wipers
 quad('body', 'trim', [-beltX(C.zA), A(1)[1], C.zA], [beltX(C.zA), A(1)[1], C.zA], [beltX(cowl), topY(cowl, 0.9) - 0.01, cowl + 0.09], [-beltX(cowl), topY(cowl, 0.9) - 0.01, cowl + 0.09], [0, 1, 0.3]);
 for (const x of [0.12, -0.52]) { const p = (t, u) => { const a = lerp(A(-1), A(1), 0.5 + (x + u) / (2 * beltX(C.zA))), b = lerp(F(-1), F(1), 0.5 + (x + u) / (2 * beltX(C.zA))); const q = lerp(a, b, t); return [q[0], q[1] + 0.012, q[2] + 0.014]; }; rod('body', 'grille', p(0.03, 0), p(0.2, 0.42), 0.018, 0.012, [0, 1, 0]); }
@@ -465,7 +465,7 @@ if (K === 'offroad') {
 }
 if (K === 'pickup') {
   const gy = 0.84;
-  bump(half, 0.56, 0.17, 0.13, 'chrome', 0.09); box('body', 'chrome', 1.9, 0.15, 0.14, 0, 0.55, T0 - 0.08, 0.02); box('body', 'trim', 0.8, 0.02, 0.13, 0, 0.632, T0 - 0.08);
+  bump(half, 0.56, 0.17, 0.13, 'chrome', 0.09); box('body', 'chrome', 1.9, 0.15, 0.2, 0, 0.55, T0 - 0.05, 0.02); box('body', 'trim', 0.8, 0.02, 0.13, 0, 0.632, T0 - 0.08);
   bars(1.14, 0.25, gy, 3, 'chrome', true); box('body', 'chrome', 1.7, 0.025, 0.035, 0, gy + 0.14, half + 0.01, 0.004); box('body', 'accent', 0.16, 0.06, 0.02, 0, gy, half + 0.035, 0.006);
   both((s) => { lampF(s * 0.69, gy + 0.035, 0.2, 0.15); lampF(s * 0.69, gy - 0.095, 0.2, 0.06, s > 0 ? 'turnL' : 'turnR');
     tailF(s * 0.95, 0.88, 0.07, 0.3); tailF(s * 0.95, 0.68, 0.07, 0.09, s > 0 ? 'turnL' : 'turnR');
