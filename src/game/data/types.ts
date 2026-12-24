@@ -666,6 +666,8 @@ export interface CareerEconomyState {
   lastWeekSummary: string | null;
   dayTimeSec: number;
   dayLengthSec: number;
+  /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
+  townClock?: { timeSec: number; day: number };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
   cleanCash: number;

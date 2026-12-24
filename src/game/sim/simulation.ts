@@ -1,4 +1,4 @@
-import { createIdGen, createSimRng, createTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
+import { createIdGen, createSimRng, createTownClock, restoreTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import type { PlayerSession } from './playerSession';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
 import { deliveryPay, inCurfew } from '../data/curfew';
@@ -562,7 +562,7 @@ export class GameSimulation {
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(this.career, this.city);
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
-    this.townClock = createTownClock(this.career.dayLengthSec, this.career.dayTimeSec, this.career.day);
+    this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
     this.resetWorld();
   }
@@ -612,7 +612,7 @@ export class GameSimulation {
     migrateCareerForCity(loaded, this.city);
     this.career = loaded;
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
-    this.townClock = createTownClock(this.career.dayLengthSec, this.career.dayTimeSec, this.career.day);
+    this.townClock = restoreTownClock(this.career);
     if (this.starterBayIndex && this.career.pinnedWaypoint?.label === 'Your Hideout') {
       const { x, z } = resolveCityPlacementVec3(this.city, 'hideout');
       this.career.pinnedWaypoint = { label: 'Your Hideout', x, z };
@@ -1237,7 +1237,10 @@ export class GameSimulation {
     const { near, panel } = this.dispatchStatus();
     if (!near || !panel) return;
     if (action === 'hire') return this.hideoutHireAiFleet();
-    if (action === 'job') return this.hideoutAcceptFreightJob();
+    if (action === 'job') {
+      this.hideoutAcceptFreightJob();
+      return;
+    }
     if (action !== 'pack') return this.assignFleet(slot, action);
     const c = this.career;
     this.items = this.items.filter(i => i.placedHideoutItemId !== panel.id);
@@ -1484,15 +1487,16 @@ export class GameSimulation {
     saveCareerToStorage(this.career);
   }
 
-  public hideoutAcceptFreightJob(index = 0): void {
+  /** False when the contract wasn't taken, including the first of the two presses that replace a job */
+  public hideoutAcceptFreightJob(index = 0): boolean {
     const offer = dispatchJobs[index];
     if (!offer || this.career.freightCompleted < offer.unlock) {
       this.sandbox.pushEvent('Complete more loads to unlock this contract.', 'info');
-      return;
+      return false;
     }
     if (this.taxi) {
       this.sandbox.pushEvent('Go off taxi duty in the phone before taking freight.', 'info');
-      return;
+      return false;
     }
     const current = this.career.activeFreightJob;
     this.sandbox.eventLog = this.sandbox.eventLog.filter(e => !e.text.startsWith('Drop current job '));
@@ -1503,7 +1507,7 @@ export class GameSimulation {
         `Drop current job "${current.title}"? Press Accept again within ${REPLACE_CONTRACT_CONFIRM_SEC}s to replace it.`,
         'alert'
       );
-      return;
+      return false;
     }
     if (current) this.dropFreightContract();
     this.replacementOffer = -1;
@@ -1511,6 +1515,7 @@ export class GameSimulation {
     this.sandbox.pushEvent(res.msg, 'success');
     this.spawnContractCargo();
     saveCareerToStorage(this.career);
+    return true;
   }
 
   private dropFreightContract(): void {
@@ -3169,6 +3174,7 @@ export class GameSimulation {
 
     // 9. Tick Sandbox Economy (Shared Town Clock + per-player online timers)
     tickTownClock(this.townClock, dt);
+    this.career.townClock = { timeSec: this.townClock.timeSec, day: this.townClock.day };
     this.stepRest(local, dt);
     for (const session of this.players.values()) {
       if (!session.online) continue;
@@ -4467,13 +4473,13 @@ export class GameSimulation {
       if (hide) {
         const label = ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label;
         if (hiddenCount(this.career) + reservedHiddenSlots(this.career) < cap) {
-          return `[E] Hide the ${label} in ${storageLabel} (${hiddenCount(this.career)}/${cap}) · [Q] Place on floor · [U] Terminal`;
+          return `[E] Hide the ${label} in ${storageLabel} (${hiddenCount(this.career)}/${cap}) · [G] Place on floor · [U] Terminal`;
         }
         if (!this.isHoldingKind(local, 'cash_dirty') && this.career.dirtyCash <= 0) {
-          return `${storageLabel} full (${cap}/${cap}) · [Q] Place on floor · [U] Hideout Terminal`;
+          return `${storageLabel} full (${cap}/${cap}) · [G] Place on floor · [U] Hideout Terminal`;
         }
       }
-      if (this.nearEssential(false) && this.isHoldingKind(local, 'cash_dirty')) return `[E] Stash held Dirty Cash · [Q] Place on floor · [U] Hideout Terminal`;
+      if (this.nearEssential(false) && this.isHoldingKind(local, 'cash_dirty')) return `[E] Stash held Dirty Cash · [G] Place on floor · [U] Hideout Terminal`;
       if (this.nearEssential(false) && this.career.dirtyCash > 0) {
         const deposit = Math.min(stashRoom(this.career), this.career.dirtyCash);
         return deposit ? `[E] Stash $${deposit.toLocaleString()} Dirty Cash · [U] Hideout Terminal` : 'Cash Stash full · [U] Withdraw';
