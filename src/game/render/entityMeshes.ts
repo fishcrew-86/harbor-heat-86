@@ -1,3 +1,4 @@
+import { HELM_SEAT } from '../data/roadLayout';
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
 import { createLaptop } from './laptopMesh';
@@ -406,6 +407,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
   rig.root.scale.setScalar(1); // and full height again after a low car
+  rig.head.rotation.x = 0;
   setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 
@@ -503,7 +505,6 @@ export function poseAsPassenger(rig: AgentRig, boat: VehicleRig, a: Pick<AgentSt
   bendElbow(rig.leftArm, -0.45);
 }
 
-const HELM_SEAT: Vec3 = { x: -0.4, y: 0.75, z: -1.28 };
 /** The seated hips are this far above the rig's origin (its hip joint is 0.86 up, the seat of the trousers below it) */
 const SEATED_HIP = 0.79;
 const SEAT_AT = new THREE.Matrix4();

@@ -1,4 +1,4 @@
-import type { VehicleArchetypeId } from './types';
+import type { Vec3, VehicleArchetypeId } from './types';
 
 /** The road vehicles, modelled in Blender (art/baku/cars.js) as hollow shells with a furnished cabin */
 export type RoadKind = Exclude<VehicleArchetypeId, 'boat' | 'plane'>;
@@ -51,3 +51,5 @@ export const DRIVER_EYE: Partial<Record<VehicleArchetypeId, DriverEye>> = {
   boat: [-0.4, 1.35, -1.4, 0.2],
 };
 
+/** The middle of the boat's helm seat, on the right */
+export const HELM_SEAT: Vec3 = { x: -0.4, y: 0.75, z: -1.28 };

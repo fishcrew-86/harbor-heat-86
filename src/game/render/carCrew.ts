@@ -18,6 +18,7 @@ export function sitInCar(rig: AgentRig, car: VehicleRig, kind: VehicleArchetypeI
   placeInVehicle(rig, car, masked, AT.set(root.x, root.y, root.z), scale);
   lightForCabin(rig, true);
   rig.body.rotation.set(-recline, 0, 0);
+  rig.head.rotation.x = recline * 0.85; // leaning back, but with eyes on the road
   for (const [leg, side] of [[rig.leftLeg, 1], [rig.rightLeg, -1]] as const) {
     leg.rotation.set(pose.thigh, 0, side * 0.08);
     (leg.userData.knee as THREE.Group | undefined)?.rotation.set(pose.knee, 0, 0);

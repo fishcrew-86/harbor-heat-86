@@ -1,4 +1,4 @@
-import { DRIVER_EYE, ROAD_LAYOUT, type DriverEye, type RoadKind } from '../data/roadLayout';
+import { DRIVER_EYE, HELM_SEAT, ROAD_LAYOUT, type DriverEye, type RoadKind } from '../data/roadLayout';
 import type { Vec3, VehicleArchetypeId } from '../data/types';
 import { getSeatSpecs } from './passengerSeats';
 
@@ -11,7 +11,7 @@ const TALL = 1.07;
 /** A seat's backrest stands this far behind the middle of its cushion, and a body is this deep */
 const BACKREST = 0.3;
 const HALF_BODY = 0.11;
-const HEADROOM = 0.03;
+const HEADROOM = 0.05;
 
 export interface SeatFit {
   /** How far the body leans back (rad) */
@@ -36,13 +36,11 @@ export function carSeat(kind: VehicleArchetypeId, seat: number | 'driver'): (Vec
   return { x: seat === 'driver' ? -x : x, y, z, roof: spec.id.startsWith('rear_') && kind !== 'truck' ? layout.cabin.rearRoof ?? layout.cabin.roof : layout.cabin.roof };
 }
 
-const HELM: Vec3 = { x: -0.4, y: 0.75, z: -1.28 };
-
 /** Where a passenger's eyes are: the driver's, moved across to their own seat */
 export function riderEye(kind: VehicleArchetypeId, seat: number): DriverEye | undefined {
   const eye = DRIVER_EYE[kind];
   const at = getSeatSpecs(kind)[seat]?.localOffset;
-  const wheel = kind === 'boat' ? HELM : carSeat(kind, 'driver');
+  const wheel = kind === 'boat' ? HELM_SEAT : carSeat(kind, 'driver');
   if (!eye || !at || !wheel || (kind !== 'boat' && !carSeat(kind, seat))) return undefined;
   return [eye[0] + at.x - wheel.x, eye[1] + at.y - wheel.y, eye[2] + at.z - wheel.z, eye[3]];
 }
