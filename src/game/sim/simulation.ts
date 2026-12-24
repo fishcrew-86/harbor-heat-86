@@ -113,6 +113,8 @@ import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } fro
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
 import { RideAlong } from './rideAlong';
+import { CAR_THEFT, carsToTow, chopPay, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
+import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, driveToLane, inspectionChance } from './botAI';
@@ -212,14 +214,10 @@ const PRINTER_HOLD_SEC = 0.6;
 const PRINTER_REACH: Record<PrinterKind, number> = { printer_small: 2.5, printer_medium: 2.7, printer_huge: 3.3 };
 const PRINTER_SAVE_SEC = 5;
 const GUN_SAVE_SEC = 2;
-const CHOP_SHOP_COOLDOWN_SEC = 90;
 /** A Hideout Raid (#45) searches the ground and parked cars this close to your hideout */
 const HIDEOUT_RAID_RADIUS = 24;
 /** Metres between parking bays in the precinct impound lot (#44); the lot strip holds about four cars */
 const IMPOUND_BAY_SPACING = 6;
-/** Chop shop is a small side payout: stolen cars are easy to come by. */
-const CHOP_PAY_CLEAN = 150;
-const CHOP_PAY_DIRTY = 350;
 /** Seconds a second Accept press has to confirm replacing the active contract */
 const REPLACE_CONTRACT_CONFIRM_SEC = 8;
 /** Integrity (percentage points) a freight pallet loses per metre carried on foot, so a van or truck trunk always pays better. */
@@ -481,6 +479,7 @@ export class GameSimulation {
   private noCarBoxes?: SolidBox[];
   private raidHoldSec = 0;
   private chopShopCooldownSec = 0;
+  private carsStolen = 0;
   /** Sim time until which a second Accept replaces the active contract (asked to confirm first) */
   private replaceContractUntil = 0;
   /** Two-step confirmation for purchasing a new hideout at its For Sale Keypad (#217 review, ADR-022) */
@@ -2791,11 +2790,11 @@ export class GameSimulation {
     const barricadeColliders = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
     // Prop-library props: stand knocked ones back up, then knock over what fast vehicles are about to hit
     this.props.respawn(this.elapsedSec, [...this.vehicles, ...this.agents.filter((a) => !a.vehicleId)]);
-    const carBodies = this.vehicles.map((v) => {
+    const carBody = (v: VehicleState) => {
       const spec = VEHICLE_ARCHETYPES[v.archetype];
       return { pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
-    });
-    this.props.knockByVehicles(carBodies, this.elapsedSec, dt);
+    };
+    this.props.knockByVehicles(this.vehicles.map(carBody), this.elapsedSec, dt);
     // vehicles meet props through their footprint (blockVehicles below); people on foot hit every standing prop
     this.stepWorldDoors(local, dt);
     const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
@@ -2992,7 +2991,7 @@ export class GameSimulation {
       if (v.trunkOpen && v.driverId && Math.abs(v.speed) > 2.5) v.trunkOpen = false;
     }
 
-    this.props.blockVehicles(this.vehicles.map((v, i) => ({ ...carBodies[i], yaw: v.yaw, pos: v.pos, vel: v.vel })));
+    this.props.blockVehicles(this.vehicles.map(carBody));
     this.props.stepDebris(this.city, activeColliders, dt);
 
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
@@ -3613,20 +3612,27 @@ export class GameSimulation {
           this.sandbox.pushEvent(`Chop shop is busy stripping the last car—come back in ${Math.ceil(this.chopShopCooldownSec)}s.`, 'info');
           return;
         }
-        this.chopShopCooldownSec = CHOP_SHOP_COOLDOWN_SEC;
-        this.career.cleanCash += CHOP_PAY_CLEAN;
-        this.career.dirtyCash += CHOP_PAY_DIRTY;
+        if (this.career.heat >= CAR_THEFT.refusesAtHeat) {
+          this.sandbox.pushEvent('Chop shop: "Not with the cops behind you." Lose them first.', 'info');
+          return;
+        }
+        const pay = chopPay(lv);
+        this.chopShopCooldownSec = CAR_THEFT.cooldownSec;
+        this.career.dirtyCash += pay;
         // Eject player right here at Outskirts Chop Shop FIRST
         this.exitOrEnter(local);
         const unloaded = this.unloadOntoGround(lv);
-        // Recycle stolen burner back to city & keep isStolen=true (repeatable, gated by CHOP_SHOP_COOLDOWN_SEC)
-        lv.pos = resolveCityPlacementVec3(this.city, 'spawn_burner_1');
+        if (isTrafficTheft(lv)) this.vehicles = this.vehicles.filter((v) => v !== lv);
+        // A marked burner goes back to where it started, still stolen (repeatable, gated by the cooldown)
+        const start = this.city.spawns.find((s) => s.id === lv.id);
+        lv.pos = start ? { x: start.x, y: start.baseY, z: start.z } : resolveCityPlacementVec3(this.city, 'spawn_burner_1');
+        if (start) lv.yaw = start.yaw;
         lv.vel = { x: 0, y: 0, z: 0 };
         lv.health = lv.maxHealth;
         lv.disabled = false;
         lv.isStolen = true;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CHOP SHOP DELIVERY: +$${CHOP_PAY_CLEAN} Clean & +$${CHOP_PAY_DIRTY} Dirty Cash.${unloaded ? ' They left your trunk loot on the ground.' : ''}`, 'success');
+        this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Dirty Cash.${unloaded ? ' They left your trunk loot on the ground.' : ''}`, 'success');
         return;
       }
 
@@ -3740,6 +3746,8 @@ export class GameSimulation {
       this.toggleLocalEnterExit(local);
       return;
     }
+
+    if (this.stealFromTraffic(local)) return;
 
     // 5. Start Tiered Heist / Street Hustle Node (Lockpick / Extort / Keycard / Timed Bank Drill)
     // Loot you can carry comes first, or the heist spot would keep it out of reach (#483)
@@ -4026,9 +4034,37 @@ export class GameSimulation {
     return this.rideAlong.press(local, this.vehicles, this.items, walls);
   }
 
+  /** A car in traffic you could take right now (#397). Freight in your arms rules it out, as with any cab. */
+  private trafficToSteal(local: AgentState) {
+    if (!this.traffic || !this.roomSync.isHost || this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))) return null;
+    return trafficInReach(local, this.traffic.cars);
+  }
+
+  /** Pull the driver out and take the wheel. Whoever sees it phones it in, and so does the driver once clear. */
+  private stealFromTraffic(local: AgentState): boolean {
+    const car = this.trafficToSteal(local);
+    if (!car) return false;
+    const kind = trafficKind(car.id), pos = { ...car.pos }, { yaw } = car;
+    const people = this.population?.people.map((p) => p.pos) ?? [];
+    const seen = (p: Vec3) => this.inPlayerView(local, p);
+    if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], seen)) return false;
+    const towed = carsToTow(this.vehicles, this.items, local.pos, seen);
+    this.vehicles = this.vehicles.filter((v) => !towed.includes(v));
+    this.spawnVehicle({ id: stolenCarId(++this.carsStolen), kind: 'street_car', archetype: kind, x: pos.x, z: pos.z, baseY: pos.y, yaw, label: `Stolen ${civilianCarName(kind)}` });
+    const stolen = this.vehicles[this.vehicles.length - 1];
+    Object.assign(stolen, { color: trafficPaint(car.id), isStolen: true, driverId: local.id, ownerId: local.id });
+    this.addCrimeHeat(1, 'Car theft!', 'witness');
+    // the driver's door is on the car's left, which is +x
+    this.population?.throwOut({ x: pos.x + Math.cos(yaw) * 1.6, y: pos.y, z: pos.z - Math.sin(yaw) * 1.6 }, pos);
+    Object.assign(local, { vehicleId: stolen.id, insideBuildingId: null, pos: { ...pos }, yaw, aiming: false });
+    this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop gives $${chopPay(stolen).toLocaleString()} Dirty Cash for it`, 'gold');
+    return true;
+  }
+
   private toggleLocalEnterExit(local: AgentState): void {
     if (this.pressRide(local)) return;
     const res = this.exitOrEnter(local);
+    if (res.action === 'none' && this.stealFromTraffic(local)) return;
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
@@ -4604,7 +4640,8 @@ export class GameSimulation {
       if (chop && lv.isStolen && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         return this.chopShopCooldownSec > 0
           ? `Chop shop busy (${Math.ceil(this.chopShopCooldownSec)}s)`
-          : `[E] Deliver Stolen Car to Chop Shop (+$${CHOP_PAY_CLEAN} Clean / +$${CHOP_PAY_DIRTY} Dirty)`;
+          : this.career.heat >= CAR_THEFT.refusesAtHeat ? 'Chop shop: too hot. Lose the cops first'
+            : `[E] Sell ${lv.label} to the Chop Shop (+$${chopPay(lv).toLocaleString()} Dirty Cash)`;
       }
       const respray = this.city.frontBusinesses.find((f) => f.kind === 'auto_respray');
       if (respray && distXZ(lv.pos, { x: respray.x, y: 0, z: respray.z }) < 7.0) {
@@ -4650,6 +4687,8 @@ export class GameSimulation {
       if (this.nearFriendsDoor(local)) return ride;
       const cabCar = this.nearVehicleCabDoor(local);
       if (cabCar) return `[E] Enter ${cabCar.label}`;
+      const target = this.trafficToSteal(local);
+      if (target) return `[E] Steal the ${civilianCarName(trafficKind(target.id))} · the driver is inside`;
       const heldBag = getActiveItem(local, this.items);
       if (heldBag && heldBag.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
         const nearLitter = streetLayout(this.city).props.some(

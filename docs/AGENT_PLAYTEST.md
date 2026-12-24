@@ -143,7 +143,7 @@ Open Jobly on the burner phone [P]. Use **Pin free truck** to locate the player'
 
 The automated driver used the starter box truck for a continuous Pier → Yard → East → Pier circuit. It completed 17 jobs before the first rollover, earning $12,348 gross ($9,348 after starter rent). That is $348 above the target for a near-perfect circuit with no return trips empty. The first 12 deliveries earned $8,693 after tuning, down from $19,762 during development. This measures the three starter offers, not a guarantee for every route mix.
 
-The short Yard → East run pays the same as one $600 recycling unit. A 100m standard daytime taxi fare pays $1,550. The chop shop pays $150 Clean and $350 Dirty with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
+The short Yard → East run pays the same as one $600 recycling unit. A 100m standard daytime taxi fare pays $1,550. The chop shop pays Dirty Cash by class and condition (about $480 for a clean Sedan, $760 for a Coupe) with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
 
 ### Laptop orders (#310)
 
