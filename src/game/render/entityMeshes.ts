@@ -1297,7 +1297,8 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
   const hangs = rig.root.getObjectByName('hangs');
-  if (hangs) hangs.position.y = item.holderId ? -0.165 : -0.045; // from its handle, in the fist
+  // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
+  if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);
   const chute = rig.root.getObjectByName('chute');
   if (chute) chute.visible = Boolean(item.chute);
 }
