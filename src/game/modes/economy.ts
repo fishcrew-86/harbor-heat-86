@@ -85,6 +85,28 @@ export function loadCareerFromStorage(bayIndex = 1, profile?: string): CareerEco
   return career;
 }
 
+/**
+ * The save a browser tab plays on. Bay 1 (or no `?bay=`, or a bay that doesn't exist) keeps the original save; every
+ * other bay has its own, so two tabs never overwrite each other (#481). A save made before that is copied to the bay it
+ * was last played in, whichever bay opens first: playing on the original save marks it as bay 1's.
+ */
+export function careerProfileForBay(base: string, bay: number | undefined, bays: readonly { bayIndex: number }[]): string {
+  const ownSave = (index: unknown) => index !== 1 && bays.some((b) => b.bayIndex === index);
+  const profileOf = (index: number) => `${base}-bay${index}`;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const shared = localStorage.getItem(`${STORAGE_KEY}:${base}`);
+      const owner = shared ? JSON.parse(shared).bayIndex : undefined;
+      if (shared && ownSave(owner) && !localStorage.getItem(`${STORAGE_KEY}:${profileOf(owner)}`)) {
+        localStorage.setItem(`${STORAGE_KEY}:${profileOf(owner)}`, shared);
+      }
+    } catch {
+      // an unreadable shared save has nothing to move
+    }
+  }
+  return bay !== undefined && ownSave(bay) ? profileOf(bay) : base;
+}
+
 /** Pure, lossless save migration (preserves heat, raids, bayIndex, and schemaVersion > 2). */
 export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex = 1): CareerEconomyState {
   const parsed = { ...raw } as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown };

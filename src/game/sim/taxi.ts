@@ -57,9 +57,9 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   const car = sim.getLocalVehicle();
   if (!c.taxiMedallion || !isCab(car)) return say('You need a medallion and a working sedan or coupe.');
   if (c.activeFreightJob && !(action === 'skip' && sim.taxi && !c.activeFreightJob.pickedUp)) {
-    return say('Finish your current job first.');
+    return say('Finish your freight job first, or cancel it in the phone\'s Journal.');
   }
-  if (c.activeSmuggleRun) return say('Finish your flight first.');
+  if (c.activeSmuggleRun) return say('Finish your smuggling run first, or cancel it in the phone\'s Journal.');
   const hour = townHours(sim.townClock);
   const night = hour >= 19 || hour < 6;
   const stands = sim.city.freightNodes.filter(n => n.kind === 'taxi_stand');
