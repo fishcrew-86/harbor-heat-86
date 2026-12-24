@@ -93,7 +93,7 @@
 /* A customer's order is a text with buttons, so it wears the same card */
 .bp-order header, .bp-order > div { display: flex; justify-content: space-between; gap: 8px; }
 .bp-order header b { font-size: 18px; }
-.bp-content .bp-order p { margin: 4px 0 6px; }
+.bp-content .bp-order p { margin: 4px 0 6px; color: #ebfffa; }
 .bp-order i { font-style: normal; }
 .bp-order button { flex: 1; margin-top: 9px; padding: 8px 6px; background: var(--accent); color: #141529; }
 .bp-order button + button { background: #334950; color: white; }
