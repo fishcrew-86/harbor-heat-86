@@ -4863,6 +4863,8 @@ const scenarios: Scenario[] = [
       gang.botHostileToLocal = false;
       h.hold({}, 0.1);
       expect(bots.every(a => a.botState === 'patrol'), 'resume patrol after pursuit');
+      // a cruiser caught mid-turn finishes it before it takes its place in a lane
+      for (let i = 0; i < 20 && !patrols.every(v => sim.traffic!.patrolBody(v)); i++) h.hold({}, 0.5);
       expect(patrols.every(v => sim.traffic!.patrolBody(v)), 'rejoin lane traffic after pursuit');
     },
   },
