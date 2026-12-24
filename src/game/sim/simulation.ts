@@ -109,6 +109,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
@@ -799,7 +800,7 @@ export class GameSimulation {
     } else if (action === 'store') {
       const tool = equippedTools(me.utilityBelt).find(t => t === key);
       if (tool) {
-        if (tool === 'mask' && me.masked) return warn('Take off your mask first [X].');
+        if (tool === 'mask' && me.masked) return warn('Take off your mask first: hold [X].');
         me.utilityBelt[tool] = false;
         gear.push({ tool });
       } else {
@@ -2749,20 +2750,24 @@ export class GameSimulation {
       if (local.masked && (local.vehicleId || !this.isOwnedHideout(local.insideBuildingId))) {
         this.sandbox.pushEvent('Remove your mask inside your own hideout.', 'info');
       } else {
-        local.masked = !local.masked;
-        this.career.maskOn = local.masked;
-        saveCareerToStorage(this.career);
-        if (!local.masked) local.reload = undefined;
-        this.sandbox.pushEvent(
-          local.masked ? 'MASK ON · Weapons unlocked · Remove at your hideout' : 'MASK OFF · Weapons concealed',
-          local.masked ? 'gold' : 'info'
-        );
+        startMaskUp(local);
       }
     }
-    if (!local.masked && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
+    const mayMask = local.utilityBelt.mask && (!local.masked || (!local.vehicleId && this.isOwnedHideout(local.insideBuildingId)));
+    if (stepMaskUp(local, input.maskHeld, mayMask, dt)) {
+      local.masked = !local.masked;
+      this.career.maskOn = local.masked;
+      saveCareerToStorage(this.career);
+      this.sandbox.pushEvent(
+        local.masked ? 'MASK ON · Weapons unlocked · Remove at your hideout' : 'MASK OFF · Weapons concealed',
+        local.masked ? 'gold' : 'info'
+      );
+    }
+    if (handsOnMask(local)) local.reload = undefined;
+    if (!local.masked && !local.maskUp && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
         && !this.placementPreview?.active && this.elapsedSec - this.maskHintSec > 6) {
       this.maskHintSec = this.elapsedSec;
-      this.sandbox.pushEvent('Put on your mask [X] to draw a weapon.', 'info');
+      this.sandbox.pushEvent('Hold [X] to put on your mask and draw a weapon.', 'info');
     }
 
     if (this.career.day !== this.lastLitterResetDay) {
@@ -2788,7 +2793,7 @@ export class GameSimulation {
       if (input.drop) this.hideoutTogglePlacementSnap();
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
-      if (input.recover && local.masked && !local.vehicleId) this.startReload(local);
+      if (input.recover && local.masked && !local.vehicleId && !handsOnMask(local)) this.startReload(local);
       if (input.recover && this.wreckedBoat()) this.liftFromWreck(local);
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const fishing = this.fishing.step(local, this.career, dt, input.interact, input.drop, this.sandbox.pushEvent);
@@ -2846,11 +2851,11 @@ export class GameSimulation {
       this.handleLocalHandOff(local);
     }
 
-    if (input.toggleSuppressor && local.masked && !local.vehicleId) this.toggleSuppressor(local);
+    if (input.toggleSuppressor && local.masked && !local.vehicleId && !handsOnMask(local)) this.toggleSuppressor(local);
     this.stepReload(local, dt);
     const inHand = getActiveItem(local, this.items);
     const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
-    if (!local.masked || local.vehicleId || this.placementPreview?.active || local.reload) {
+    if (!local.masked || handsOnMask(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;
     } else if (input.fireSidearm || holdingFire) {
       // a click is remembered for a moment; a held trigger stops with the button
@@ -3202,6 +3207,7 @@ export class GameSimulation {
         heldItemLabel: !local.masked && activeItem && isGun(activeItem.kind) ? null : activeItem?.label ?? null,
         heat: this.career.heat,
         masked: local.masked,
+        maskUp: local.maskUp && { ...local.maskUp },
         aiming: Boolean(!lv && input?.aim && activeItem && isGun(activeItem.kind)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         keycard: this.career.utilityBelt.keycard,
@@ -3670,7 +3676,7 @@ export class GameSimulation {
       for (const hn of this.city.heistNodes) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           if (!local.masked) {
-            this.sandbox.pushEvent('Put on your mask [X] to start a heist.', 'info');
+            this.sandbox.pushEvent('Hold [X] to put on your mask and start a heist.', 'info');
             return;
           }
           const cd = this.heistCooldowns.get(hn.id);
@@ -3938,7 +3944,7 @@ export class GameSimulation {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
     } else if (res.action === 'exited') {
-      this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, [X] mask', 'info');
+      this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, hold [X] mask', 'info');
     } else if (res.action === 'locked') {
       this.sandbox.pushEvent('Vehicle is locked!', 'alert');
     } else if (res.action === 'impounded' && res.vehicle) {
@@ -4142,6 +4148,7 @@ export class GameSimulation {
     this.career.bustedTimer = 0;
     this.syncBridges();
     local.masked = false;
+    local.maskUp = undefined;
     local.reload = undefined;
     local.aiming = false;
     this.activeHeist = null;
@@ -4543,7 +4550,7 @@ export class GameSimulation {
         if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           const cd = this.heistCooldowns.get(hn.id) ?? 0;
           if (cd > 0) return `${hn.name} · security lockdown (${Math.ceil(cd)}s)`;
-          if (!local.masked) return `[X] Mask up to start ${hn.name}`;
+          if (!local.masked) return `Hold [X] Mask up to start ${hn.name}`;
           return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${hn.requiredTool}` : ''})`;
         }
       }

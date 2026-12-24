@@ -215,13 +215,19 @@ export class AgentHarness {
       this.wait(0.1);
       return;
     }
+    if (action === 'toggle_mask') {
+      // the whole hold and pull (#545); returns at once when the mask can't change here
+      this.wait(TICK_DT, { toggleMask: true, maskHeld: true });
+      while (this.sim.getLocalAgent().maskUp) this.wait(TICK_DT, { maskHeld: true });
+      this.wait(0.1);
+      return;
+    }
     const inp = createEmptyPlayerInput();
     switch (action) {
       case 'interact': inp.interact = true; break;
       case 'enter_exit': inp.enterExitVehicle = true; break;
       case 'drop': inp.drop = true; break;
       case 'hand_off': inp.trade = true; break;
-      case 'toggle_mask': inp.toggleMask = true; break;
       case 'fire': inp.fireSidearm = true; break;
       case 'suppressor': inp.toggleSuppressor = true; break;
       case 'jump': inp.jump = true; break;

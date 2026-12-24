@@ -265,6 +265,7 @@ export function createEmptyPlayerInput(): PlayerInput {
     drop: false,
     trade: false,
     toggleMask: false,
+    maskHeld: false,
     fireSidearm: false,
     jump: false,
     aim: false,

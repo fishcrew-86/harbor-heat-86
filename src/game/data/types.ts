@@ -518,6 +518,8 @@ export interface AgentState {
   /** Utility belt (Mask + contextual heist tools) */
   utilityBelt: Record<UtilityToolId, boolean>;
   masked: boolean;
+  /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
+  maskUp?: MaskUpState;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
@@ -534,6 +536,15 @@ export interface AgentState {
   botPath?: string[];
   botHostileToLocal?: boolean;
   walkPhase: number;
+}
+
+export interface MaskUpState {
+  /** true: putting it on; false: taking it off */
+  to: boolean;
+  /** Seconds since [X] went down */
+  sec: number;
+  /** The vehicle it began in, if any: getting in or out stops it */
+  vehicleId?: string | null;
 }
 
 export interface ActiveHeistProgress {
@@ -761,6 +772,8 @@ export interface PlayerInput {
   drop: boolean;
   trade: boolean;
   toggleMask: boolean;
+  /** [X] is still down: the hold runs only while it is */
+  maskHeld: boolean;
   /** One click of the trigger */
   fireSidearm: boolean;
   /** The trigger is down: automatic guns keep firing */

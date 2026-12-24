@@ -480,6 +480,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.drop = edgePress.has('KeyG');
       inp.trade = edgePress.has('KeyT');
       inp.toggleMask = edgePress.has('KeyX');
+      inp.maskHeld = keys.has('KeyX');
       const onFoot = !sim.getLocalVehicle();
       // On foot: Space jumps, left-click fires, right-click (held) aims. In a car Space is the handbrake.
       inp.jump = onFoot && edgePress.has('Space');
