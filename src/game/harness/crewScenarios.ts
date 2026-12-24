@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
 import { HARBOR_CITY } from '../data/harborCity';
-import { easeStance, lightItemPos, poseTorso, SPRINT_SPEED, STAND, stridePhase, WALK_SPEED, WAIST, walkBob, walkPose, type Hands } from '../render/crewPose';
+import { easeStance, lightItemPos, plantedFoot, poseTorso, SPRINT_SPEED, STAND, stepRound, stridePhase, WALK_SPEED, WAIST, walkBob, walkPose, type Feet, type Hands } from '../render/crewPose';
 import type { AgentState } from '../data/types';
 import { stepAgentOnFoot } from '../sim/agentPhysics';
 import { createItem, stepWorldItems } from '../sim/itemSystem';
@@ -213,6 +213,39 @@ export const crewScenarios: { name: string; run: () => void }[] = [
         // hip to knee to the sole, as the rig bends them
         const lift = 0.86 - (0.42 * Math.cos(forward) + 0.44 * Math.cos(forward - knee)) * Math.cos(out);
         expect(lift >= 0 && lift < 0.012, `a foot hangs ${(lift * 100).toFixed(1)} cm off the ground`);
+      }
+    },
+  },
+  {
+    name: 'crew: turning on the spot, they step round instead of sliding (#551)',
+    run: () => {
+      for (const rate of [-2.6, 1.2, 2.6]) {
+        const feet: Feet = { left: 0, right: 0, stepping: 0, t: 0 };
+        let yaw = 0;
+        let steps = 0;
+        const at = (side: 1 | -1) => {
+          const { forward, left } = plantedFoot(side, side === 1 ? feet.left : feet.right);
+          const x = side * 0.17 + left * 0.86;
+          const z = 0.04 + forward * 0.86;
+          return { x: x * Math.cos(yaw) + z * Math.sin(yaw), z: z * Math.cos(yaw) - x * Math.sin(yaw) };
+        };
+        for (let i = 0; i < 180; i++) {
+          const was = [at(1), at(-1)];
+          const stepping = feet.stepping;
+          const turn = i < 120 ? rate / 60 : 0;
+          yaw += turn;
+          stepRound(feet, turn, 1 / 60);
+          if (feet.stepping && !stepping) steps++;
+          const now = [at(1), at(-1)];
+          ([1, -1] as const).forEach((side, f) => {
+            const slid = Math.hypot(now[f].x - was[f].x, now[f].z - was[f].z);
+            if (side !== feet.stepping && side !== stepping) expect(slid < 0.002, `a planted foot slides ${(slid * 100).toFixed(1)} cm in a frame at ${rate} rad/s`);
+          });
+          const apart = Math.hypot(now[0].x - now[1].x, now[0].z - now[1].z);
+          expect(apart > 0.2, `the feet come within ${(apart * 100).toFixed(0)} cm of each other`);
+        }
+        expect(steps >= 4, `only ${steps} steps`);
+        expect(Math.abs(feet.left) < 0.09 && Math.abs(feet.right) < 0.09, 'the feet end up under the body');
       }
     },
   },

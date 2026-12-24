@@ -94,6 +94,53 @@ export const FIST_ON_HIP = { x: 0.225, y: 1.0, z: 0.03 };
 export const easeStance = (at: number, standing: boolean, dt: number): number =>
   Math.min(1, Math.max(0, at + (standing ? 3 : -8) * dt));
 
+/** How long the arms take from one job to the next, such as drawing a gun (s) */
+export const ARM_SWING_SEC = 0.13;
+
+/**
+ * Feet that stay planted while the body turns above them: how far each has been left behind (rad, positive to the
+ * left), and the one stepping round to catch up (1 left, -1 right), `t` of the way through its step.
+ */
+export interface Feet {
+  left: number;
+  right: number;
+  stepping: 1 | -1 | 0;
+  t: number;
+}
+const STEP_SEC = 0.15;
+/** A foot steps once it is this far behind, or sooner once the turning stops, and is never left further than the last (rad) */
+const STEP_AT = 0.3;
+const SETTLE_AT = 0.08;
+const MOST_TURNED = 0.75;
+
+/** Turns the body `turn` further over planted feet, stepping one foot at a time */
+export function stepRound(feet: Feet, turn: number, dt: number): void {
+  const by = Math.atan2(Math.sin(turn), Math.cos(turn));
+  const behind = (v: number) => Math.max(-MOST_TURNED, Math.min(MOST_TURNED, v - by));
+  feet.left = behind(feet.left);
+  feet.right = behind(feet.right);
+  if (!feet.stepping) {
+    const worst = Math.abs(feet.left) >= Math.abs(feet.right) ? 'left' : 'right';
+    if (Math.abs(feet[worst]) <= (Math.abs(by) > 0.2 * dt ? STEP_AT : SETTLE_AT)) return;
+    feet.stepping = worst === 'left' ? 1 : -1;
+    feet.t = 0;
+  }
+  const foot = feet.stepping === 1 ? 'left' : 'right';
+  const left = 1 - feet.t;
+  feet.t = Math.min(1, feet.t + dt / STEP_SEC);
+  feet[foot] *= (1 - feet.t) / left;
+  if (feet.t === 1) feet.stepping = 0;
+}
+
+/** How far a hip swings (rad) to keep a foot where it was planted after the body has turned; `side` is 1 for the left */
+export function plantedFoot(side: 1 | -1, turned: number): { forward: number; left: number } {
+  const x = side * 0.17;
+  const z = 0.04;
+  const c = Math.cos(turned);
+  const s = Math.sin(turned);
+  return { forward: (z * c - x * s - z) / 0.86, left: (x * c + z * s - x) / 0.86 };
+}
+
 const BELT = new THREE.Vector3(0, WAIST, 0);
 const turned = new THREE.Vector3();
 
