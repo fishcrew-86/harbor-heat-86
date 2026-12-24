@@ -42,13 +42,14 @@ for status, ok in (
     if not ok:
         sys.exit('A model did not load')
 
-only = {i for i in a.only.split(',') if i}
-for t in spec['tracks']:
+by_id = {t['id']: t for t in spec['tracks']}
+for t in [by_id[i] for i in a.only.split(',')] if a.only else spec['tracks']:
     dest = out / f"{t['id']}.flac"
-    if (only and t['id'] not in only) or dest.exists():
+    if dest.exists():
         continue
     began = time.time()
-    params = GenerationParams(caption=f"{t['prompt']}, {spec['styles'][t['station']]}", lyrics='[Instrumental]', instrumental=True,
+    params = GenerationParams(caption=f"{t['prompt']}, {t.get('style') or spec['styles'][t['station']]}",
+                              lyrics=t.get('lyrics', '[Instrumental]'), instrumental='lyrics' not in t, vocal_language='en' if 'lyrics' in t else 'unknown',
                               bpm=t['bpm'], keyscale=t['key'], timesignature='4', duration=a.seconds or spec['seconds'],
                               inference_steps=spec['model']['steps'], seed=t['seed'], thinking=True)
     r = generate_music(dit, llm, params, GenerationConfig(batch_size=1, use_random_seed=False, seeds=[t['seed']], audio_format='flac'), save_dir=str(out / 'raw'))

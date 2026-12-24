@@ -1,6 +1,6 @@
-"""Turns picked radio candidates into the game's tracks: python art/radio/publish.py <candidates folder> sw01 sw04 fs02 ...
+"""Turns picked radio candidates into the game's tracks: python art/radio/publish.py <candidates folder> sw01 fk02 rk04 ...
 
-Trims silence, evens out loudness (-16 LUFS), fades the end so songs run into each other cleanly, encodes 64 kbps Opus into
+Trims silence, evens out loudness (-16 LUFS), fades the end so songs run into each other cleanly, encodes 48 kbps Opus into
 public/radio, and writes each station's playlist with exact lengths into src/game/data/radioStations.ts. Needs ffmpeg.
 With --preview <folder> it only encodes there, and leaves the game alone.
 """
@@ -36,7 +36,7 @@ def encode(t):
     log = run('ffmpeg', '-i', wav, '-af', f'{fade},{norm}:print_format=json', '-f', 'null', '-').stderr
     m = json.loads(log[log.rindex('{'):log.rindex('}') + 1])
     norm += f":measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true"
-    run('ffmpeg', '-y', '-i', wav, '-af', f'{fade},{norm}', '-ar', 48000, '-c:a', 'libopus', '-b:a', '64k', '-map_metadata', -1, '-metadata', f"title={t['title']}", ogg)
+    run('ffmpeg', '-y', '-i', wav, '-af', f'{fade},{norm}', '-ar', 48000, '-c:a', 'libopus', '-b:a', '48k', '-map_metadata', -1, '-metadata', f"title={t['title']}", ogg)
     wav.unlink()
     return {**t, 'sec': round(seconds(ogg), 3), 'bytes': ogg.stat().st_size}
 
@@ -48,7 +48,7 @@ if not a.preview:
     assert mb <= LIMIT_MB, f'over the {LIMIT_MB} MB budget (ADR-031)'
     ts = ROOT / 'src/game/data/radioStations.ts'
     code = ts.read_bytes().decode('utf8')
-    for station in spec['styles']:
+    for station in dict.fromkeys(t['station'] for t in done):
         rows = ''.join(f"\n      {{ file: '{t['id']}.ogg', title: {json.dumps(t['title'])}, sec: {t['sec']} }}," for t in done if t['station'] == station)
         code, n = re.subn(rf"(  {station}: \{{.*?tracks: )\[.*?\](,? \}})", lambda m: f'{m[1]}[{rows}\n    ]{m[2]}', code, count=1, flags=re.S)
         assert n == 1, station
