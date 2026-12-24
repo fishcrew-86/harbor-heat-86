@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAB_D, CROWN_H, LOBBY_H, TERRACE, TOP_H, towerFrame, towerPieces, type TowerSpec } from '../data/towers';
 import type { BuildingDef } from '../data/types';
-import { dataFace, drawPieces, type Palette } from './furnitureMeshes';
+import { dataFace, drawPieces, makePalette } from './furnitureMeshes';
 import { createNeonSign } from './atmosphere';
 import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
 import { towerBody, towerCrown, towerFront, towerHelipad, towerRoofHouse, towerTerrace } from './towerShell';
@@ -108,17 +108,8 @@ function setUp(outer: THREE.Group, b: BuildingDef, spec: TowerSpec) {
   const kit = { ...plain, std: (color: number, roughness: number, metalness = 0) =>
     plain.std(color, roughness < 0.65 ? 0.55 : 0.85, metalness < 0.15 ? 0 : 0.3) };
   const t = THEMES[spec.theme];
-  const { std, glow } = kit;
-  const tints = new Map<number, THREE.Material>();
-  const tint = (c: number) => tints.get(c) ?? tints.set(c, std(c, 0.6)).get(c)!;
-  const m: Palette = {
-    wood: std(t.wood, 0.55), trim: std(t.trim, 0.42, 0.25), seat: std(t.seat, 0.7), top: std(t.top, 0.5), dark: std(0x33302f, 0.7), black: std(0x17191b, 0.5),
-    steel: std(0x8f989a, 0.45, 0.4), cream: std(0xece4d0, 0.8), green: std(0x4f6d46, 0.95), soil: std(0x3a2c22, 1), red: std(0xb8402f, 0.6), stone: std(0xb9b0a0, 0.85),
-    lamp: glow(0xfff1d2, t.light, 0.6, 0.32), amber: glow(0xffc45a, 0xffa020, 0.7, 1.6), screen: glow(0x3fe0c0, 0x25d0b0, 0.7, 1.1), water: glow(0x4fc4dc, 0x1f9fc0, 0.25, 0.7),
-    glass: new THREE.MeshStandardMaterial({ color: 0xbfd8dd, roughness: 1, transparent: true, opacity: 0.14, depthWrite: false }),
-    tint, title: spec.sign, screens: spec.theme === 'neon' ? 'code' : 'stocks',
-    board: [['R', spec.roofLabel], [String(spec.floors), spec.topLabel], [String(spec.floors), 'TERRACE'], [`2-${spec.floors - 1}`, 'STAFF ONLY'], ['1', 'LOBBY']],
-  };
+  const m = makePalette(kit, t, spec.sign, spec.theme === 'neon' ? 'code' : 'stocks',
+    [['R', spec.roofLabel], [String(spec.floors), spec.topLabel], [String(spec.floors), 'TERRACE'], [`2-${spec.floors - 1}`, 'STAFF ONLY'], ['1', 'LOBBY']]);
   return { group, kit, t, m, accent: b.accentColor ?? 0xe6b43c };
 }
 

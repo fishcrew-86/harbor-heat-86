@@ -241,7 +241,7 @@ function buildLayout(city: CityConfig): StreetLayout {
       return rectOf(r.x, r.z, len[0], len[1], 2);
     }),
     // a shop's own furniture stands behind its walls: it takes no pavement from the people outside
-    ...city.props.filter((p) => !isShopFurniture(p.id)).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
+    ...city.props.filter((p) => !isShopFurniture(p.id) && !p.id.startsWith('wi_')).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
   ];
   const circles: { x: number; z: number; r: number }[] = [
     ...city.freightNodes.map((n) => ({ x: n.x, z: n.z, r: n.radius + 2.5 })),

@@ -16,6 +16,8 @@ import { dressFenceShop } from './fenceInterior';
 import { dressSynchemLab } from './synchemLabInterior';
 import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
 import { towerOf } from '../data/towers';
+import { walkInOf } from '../data/walkIns';
+import { dressWalkIn } from './walkInInterior';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
@@ -234,6 +236,13 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
     dressCreditTower(group, b.color, b.accentColor ?? 0xe6b43c);
     holdStill(group);
     addNeonDressing(group, { ...b, noRoofBeacon: true });
+    return group;
+  }
+  const walkIn = intr.dressing === 'walk_in' && walkInOf(b.id);
+  if (walkIn) {
+    dressWalkIn(group, b, walkIn);
+    if (b.houseRoof) addGable(group, b);
+    holdStill(group);
     return group;
   }
   const spec = towerOf(b.id);
@@ -552,6 +561,25 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   group.add(beacon);
 }
 
+function addGable(group: THREE.Group, b: BuildingDef): void {
+  const { axis, color, rise } = b.houseRoof!;
+  const halfSpan = (axis === 'x' ? b.depth : b.width) / 2 + 0.55;
+  const length = (axis === 'x' ? b.width : b.depth) + 1.1;
+  const profile = new THREE.Shape();
+  profile.moveTo(-halfSpan, 0);
+  profile.lineTo(0, rise);
+  profile.lineTo(halfSpan, 0);
+  profile.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(profile, { depth: length, bevelEnabled: false });
+  roofGeo.translate(0, 0, -length / 2);
+  const houseRoof = new THREE.Mesh(roofGeo, flatMat(color, 0.9));
+  houseRoof.position.y = b.height - 0.02;
+  houseRoof.rotation.y = axis === 'x' ? Math.PI / 2 : 0;
+  houseRoof.castShadow = true;
+  houseRoof.receiveShadow = true;
+  group.add(houseRoof);
+}
+
 function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
   if (b.interior) return createHollowInteriorBuilding(b, city);
 
@@ -603,22 +631,8 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
   }
 
   if (b.houseRoof) {
-    const { axis, color, rise, front } = b.houseRoof;
-    const halfSpan = (axis === 'x' ? b.depth : b.width) / 2 + 0.55;
-    const length = (axis === 'x' ? b.width : b.depth) + 1.1;
-    const profile = new THREE.Shape();
-    profile.moveTo(-halfSpan, 0);
-    profile.lineTo(0, rise);
-    profile.lineTo(halfSpan, 0);
-    profile.closePath();
-    const roofGeo = new THREE.ExtrudeGeometry(profile, { depth: length, bevelEnabled: false });
-    roofGeo.translate(0, 0, -length / 2);
-    const houseRoof = new THREE.Mesh(roofGeo, flatMat(color, 0.9));
-    houseRoof.position.y = b.height - 0.02;
-    houseRoof.rotation.y = axis === 'x' ? Math.PI / 2 : 0;
-    houseRoof.castShadow = true;
-    houseRoof.receiveShadow = true;
-    group.add(houseRoof);
+    addGable(group, b);
+    const { front } = b.houseRoof;
     const entry = new THREE.Group();
     const frontYaw = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[front];
     const frontage = front === 'south' || front === 'north' ? b.depth : b.width;
@@ -1240,6 +1254,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const prop of city.props) {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
+    if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));

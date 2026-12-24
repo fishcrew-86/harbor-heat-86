@@ -412,6 +412,73 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
     cap.position.y = h - 0.25;
     group.add(cap);
   },
+  bed: ({ box, m, w, d }) => {
+    box(m.wood, w, 0.28, d, 0, 0.22, 0);
+    box(m.wood, w, 1, 0.08, 0, 0.5, -d / 2 + 0.04);
+    box(m.cream, w - 0.08, 0.2, d - 0.14, 0, 0.46, 0.03);
+    box(m.seat, w - 0.02, 0.12, d * 0.62, 0, 0.53, d * 0.19 - 0.02);
+    for (const s of [-1, 1]) box(m.top, w * 0.38, 0.13, 0.38, s * w * 0.22, 0.61, -d / 2 + 0.36);
+  },
+  nightstand: ({ box, cyl, m, w, d, h }) => {
+    box(m.wood, w, h, d, 0, h / 2, 0);
+    box(m.trim, 0.14, 0.03, 0.03, 0, h * 0.7, d / 2 + 0.01);
+    cyl(m.trim, 0.03, 0.22, -0.12, h + 0.11, -0.06, 'y', 8);
+    cyl(m.lamp, 0.11, 0.16, -0.12, h + 0.28, -0.06, 'y', 12);
+    box(m.cream, 0.18, 0.01, 0.13, 0.12, h + 0.006, 0.06);
+  },
+  wardrobe: ({ box, m, w, d, h }) => {
+    box(m.wood, w, h, d, 0, h / 2, 0);
+    box(m.trim, w + 0.06, 0.07, d + 0.06, 0, h, 0);
+    for (const s of [-1, 1]) {
+      box(m.wood, w / 2 - 0.08, h - 0.3, 0.03, (s * w) / 4, h / 2, d / 2 + 0.01);
+      box(m.trim, 0.03, 0.2, 0.04, s * 0.07, h / 2, d / 2 + 0.04);
+    }
+  },
+  kitchen: ({ box, cyl, m, w, d, h }) => {
+    box(m.wood, w, 0.84, d, 0, 0.42, 0);
+    box(m.top, w + 0.02, 0.06, d + 0.04, 0, 0.89, 0.01);
+    rows(Math.round(w / 0.6), w / Math.round(w / 0.6), (x) => box(m.trim, 0.14, 0.03, 0.03, x, 0.72, d / 2 + 0.02));
+    box(m.cream, 0.62, 0.86, 0.04, -w / 2 + 0.42, 0.45, d / 2 + 0.01);
+    box(m.black, 0.46, 0.34, 0.03, -w / 2 + 0.42, 0.42, d / 2 + 0.035);
+    for (const x of [-0.14, 0.14]) for (const z of [-0.14, 0.14]) cyl(m.black, 0.09, 0.03, -w / 2 + 0.42 + x, 0.93, z, 'y', 12);
+    cyl(m.red, 0.12, 0.14, -w / 2 + 0.56, 1.01, -0.14, 'y', 12);
+    box(m.steel, 0.56, 0.02, 0.4, w * 0.18, 0.925, 0);
+    cyl(m.steel, 0.02, 0.26, w * 0.18, 1.05, -0.24, 'y', 8);
+    box(m.steel, 0.03, 0.03, 0.18, w * 0.18, 1.18, -0.16);
+    box(m.wood, w, 0.62, 0.34, 0, h - 0.31, -d / 2 + 0.17);
+    rows(Math.round(w / 0.6), w / Math.round(w / 0.6), (x) => box(m.trim, 0.03, 0.12, 0.03, x + 0.18, h - 0.5, -d / 2 + 0.35));
+  },
+  fridge: ({ box, m, p, w, d, h }) => {
+    const body = p.color ? m.tint(p.color) : m.cream;
+    box(body, w, h, d, 0, h / 2, 0);
+    box(m.dark, w + 0.005, 0.02, 0.02, 0, h * 0.68, d / 2);
+    for (const y of [0.45, 0.8]) box(m.steel, 0.04, 0.26, 0.05, -w / 2 + 0.1, h * y, d / 2 + 0.025);
+    box(m.red, 0.12, 0.09, 0.01, 0.1, h * 0.58, d / 2 + 0.01);
+  },
+  tv: ({ box, m, w, d, h }) => {
+    box(m.wood, w, 0.5, d, 0, 0.25, 0);
+    box(m.dark, 0.86, h - 0.52, 0.46, 0, 0.5 + (h - 0.52) / 2, 0);
+    box(m.screen, 0.6, 0.44, 0.02, -0.08, 0.83, 0.235);
+    for (const y of [0.72, 0.84, 0.96]) box(m.trim, 0.06, 0.05, 0.03, 0.33, y, 0.235);
+  },
+  bath: ({ box, cyl, m, w, d, h }) => {
+    box(m.cream, w, h, d, 0, h / 2, 0);
+    box(m.water, w - 0.26, 0.02, d - 0.26, 0, h + 0.002, 0);
+    cyl(m.steel, 0.03, 0.22, w / 2 - 0.08, h + 0.11, 0, 'y', 8);
+    box(m.steel, 0.2, 0.04, 0.04, w / 2 - 0.16, h + 0.2, 0);
+  },
+  toilet: ({ box, cyl, m, w, d }) => {
+    box(m.cream, w, 0.42, 0.2, 0, 0.66, -d / 2 + 0.1);
+    cyl(m.cream, 0.13, 0.36, 0, 0.18, 0.05, 'y', 12);
+    cyl(m.cream, 0.22, 0.09, 0, 0.42, 0.1, 'y', 16);
+    box(m.steel, 0.08, 0.03, 0.03, 0.14, 0.78, -d / 2 + 0.215);
+  },
+  basin: ({ box, cyl, m, w, d }) => {
+    cyl(m.cream, 0.08, 0.7, 0, 0.35, -0.08, 'y', 10);
+    box(m.cream, w, 0.16, d, 0, 0.78, 0);
+    box(m.steel, 0.04, 0.12, 0.14, 0, 0.92, -d / 2 + 0.1);
+    box(m.steel, 0.5, 0.65, 0.03, 0, 1.55, -d / 2 + 0.02);
+  },
   scope: ({ box, cyl, m }) => {
     cyl(m.black, 0.2, 0.05, 0, 0.025, 0);
     cyl(m.trim, 0.05, 1.1, 0, 0.57, 0, 'y', 10);
@@ -419,6 +486,19 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
     box(m.black, 0.18, 0.16, 0.18, 0, 1.12, 0);
   },
 };
+
+/** The finishes a room's furniture is drawn in. Tints are shared, so matching pieces are drawn together */
+export function makePalette({ std, glow }: Pick<Kit, 'std' | 'glow'>, t: { wood: number; trim: number; seat: number; top: number; light: number }, title: string,
+  screens: Palette['screens'] = 'stocks', board: Palette['board'] = []): Palette {
+  const tints = new Map<number, THREE.Material>();
+  return {
+    wood: std(t.wood, 0.55), trim: std(t.trim, 0.42, 0.25), seat: std(t.seat, 0.7), top: std(t.top, 0.5), dark: std(0x33302f, 0.7), black: std(0x17191b, 0.5),
+    steel: std(0x8f989a, 0.45, 0.4), cream: std(0xece4d0, 0.8), green: std(0x4f6d46, 0.95), soil: std(0x3a2c22, 1), red: std(0xb8402f, 0.6), stone: std(0xb9b0a0, 0.85),
+    lamp: glow(0xfff1d2, t.light, 0.6, 0.32), amber: glow(0xffc45a, 0xffa020, 0.7, 1.6), screen: glow(0x3fe0c0, 0x25d0b0, 0.7, 1.1), water: glow(0x4fc4dc, 0x1f9fc0, 0.25, 0.7),
+    glass: new THREE.MeshStandardMaterial({ color: 0xbfd8dd, roughness: 1, transparent: true, opacity: 0.14, depthWrite: false }),
+    tint: (c) => tints.get(c) ?? tints.set(c, std(c, 0.6)).get(c)!, title, screens, board,
+  };
+}
 
 /** Furniture is a few pixels tall behind glass from here */
 const PIECE_RANGE = 70;

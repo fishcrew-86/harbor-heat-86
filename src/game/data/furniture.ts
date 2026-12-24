@@ -9,6 +9,7 @@ export type PieceKind =
   | 'table' | 'cafe' | 'desk' | 'terminal' | 'counter' | 'bar' | 'coffee' | 'drafting' | 'bench'
   | 'bookcase' | 'files' | 'safe' | 'mainframe' | 'screens' | 'plant' | 'planter' | 'directory' | 'statue' | 'globe'
   | 'flag' | 'engine' | 'clay' | 'show_car' | 'turnstile' | 'rail' | 'booth' | 'vault' | 'piano' | 'jukebox'
+  | 'bed' | 'nightstand' | 'wardrobe' | 'kitchen' | 'fridge' | 'tv' | 'bath' | 'toilet' | 'basin'
   | 'floor_lamp' | 'sculpture' | 'ac' | 'pool' | 'dish' | 'tank' | 'scope';
 
 export interface Piece {
@@ -34,6 +35,8 @@ const SIZE: Record<PieceKind, [width: number, depth: number, height: number]> = 
   planter: [4, 1, 0.9], directory: [2.2, 0.36, 2.2], statue: [1.5, 1.1, 2.9], globe: [0.7, 0.7, 1.3], flag: [0.4, 0.4, 2.7],
   engine: [1.3, 1, 1.4], clay: [2, 4.4, 1.35], show_car: [2.2, 4.8, 1.5], turnstile: [0.34, 1.5, 1.05], rail: [4, 0.12, 1.05],
   booth: [1.8, 1.8, 2.5], vault: [3, 0.7, 3], piano: [1.6, 1.9, 1.2], jukebox: [1, 0.7, 1.6],
+  bed: [1.7, 2.1, 0.65], nightstand: [0.55, 0.45, 0.6], wardrobe: [1.5, 0.65, 2.1], kitchen: [2.6, 0.7, 2.1], fridge: [0.8, 0.75, 1.8], tv: [1.2, 0.55, 1.15],
+  bath: [2.1, 0.85, 0.6], toilet: [0.5, 0.75, 0.9], basin: [0.6, 0.5, 1],
   floor_lamp: [0.4, 0.4, 1.9], sculpture: [1.5, 1.5, 2.8], ac: [3, 1.8, 1.5], pool: [6, 3.4, 0.55], dish: [1.8, 1.8, 2.6], tank: [2.8, 2.8, 3.6], scope: [0.4, 0.4, 1.1],
 };
 
@@ -45,7 +48,7 @@ export const pieceSize = (p: Piece) => {
 /** Seats and machines work without being told; anything else needs its own `text` */
 const USES: Partial<Record<PieceKind, { kind: 'sit' | 'scope' | 'run'; action: string }>> = {
   sofa: { kind: 'sit', action: 'Sit down' }, armchair: { kind: 'sit', action: 'Sit down' }, chair: { kind: 'sit', action: 'Sit down' },
-  stool: { kind: 'sit', action: 'Sit down' }, lounger: { kind: 'sit', action: 'Lie back' },
+  stool: { kind: 'sit', action: 'Sit down' }, lounger: { kind: 'sit', action: 'Lie back' }, bed: { kind: 'sit', action: 'Sit on the bed' },
   scope: { kind: 'scope', action: 'Look through the telescope' }, coffee: { kind: 'run', action: 'Make a coffee' },
 };
 export const pieceUse = (p: Piece) => USES[p.kind] ?? (p.text ? { kind: 'read' as const, action: 'Read it' } : null);
