@@ -33,14 +33,14 @@ All four hazards build purely on systems already in `main` (`heat`, `exposure`, 
 - **Rule:** Accepting a 2-crate smuggling run at a hangar office requires a **`$2,000` deposit** (Dirty Cash preferred, Clean Cash accepted if Dirty is short).
 - **Sea/Crash loss:** Crates dropped into the sea or destroyed in a plane crash are **not** replaced for free.
   - **Anti-soft-lock:** The hangar office offers a paid **Re-buy Crate (`$1,000`)** or **Abandon Run (forfeit deposit)** so players can never get permanently stuck.
-- **Reloading isn't a loss:** Reloading or reconnecting within two real hours resumes the session, so the run carries on with its crates, deposit, escrow, radar tag and `airstripHot`. All of these are saved. Nothing has to be bought again. After two hours or more away, the session isn't resumed; what then happens to the run and its deposit is still open.
+- **Reloading isn't a loss:** Reloading or reconnecting within two real hours resumes the session, so the run carries on with its crates, deposit, escrow, radar tag and `airstripHot`. All of these are saved. Nothing has to be bought again. After two hours or more away, the run is cancelled and the deposit is lost, the same as abandoning it.
 - **Balance:** On a successful 2-crate daylight run (`$12,000` Dirty), net profit is `$10,000` Dirty (before laundering cut). Curfew runs keep the bonus payout — rewarded for facing tighter patrols.
 
 ### Hazard C — Return-to-Base Payout Split & Crash Recovery Fine
 - **Rule:** Split payout per delivered crate into:
   - **60% immediate** (`$3,600` Dirty base) on landing/dropping at the island pad.
   - **40% completion bonus** (`$2,400` Dirty base) held in escrow until the pilot **touches down safely back at the County Airstrip** (or survives escaping any airstrip Heat).
-- **Crash penalty:** If the plane crashes to `0 HP` during an active run, the player eats a **Coast Guard / tow recovery fine (`$1,500`)** plus escrow forfeiture rather than a free fast-travel recovery.
+- **Crash penalty:** If the plane crashes to `0 HP` during an active run, the player eats a **Coast Guard / tow recovery fine (`$1,500`)** plus escrow forfeiture rather than a free fast-travel recovery. Whatever they can't pay is added to their Loan Shark Debt (ADR-015).
 
 ### Hazard D — Offshore Coast Guard Patrol Boats & Spotlights
 - **Rule:** Visible **Coast Guard patrol boats** with sweeping searchlights circle deterministic arcs offshore near the active island drop pads (`speed` and `coneRadius` read from `TownClock` / `elapsedSec` — no `Math.random()`). No rival interceptor planes are needed at MVP; surface boats + radar tail-tagging keep the threat readable from the air and tied directly to the airstrip return.
@@ -84,8 +84,8 @@ Keep all hazard state and pure rules inside **one standalone module** to stay co
 1. Taking a smuggling run deducts `$2,000` (or refuses with clear message when short); forfeited on crash or bust.
 2. Legal cargo flights require zero manifests or ATC clearance.
 3. Flying above `65 m` AGL (`110 m` with the late-game **Forged Manifest** hangar upgrade) with cargo shows a 4 s radar warning; failing to descend tags the tail number, adds Heat, and stages police cruisers at the County Airstrip on return.
-4. Reloading mid-run within two real hours resumes it with the same crates, deposit, escrow and radar tag.
+4. Reloading mid-run within two real hours resumes it with the same crates, deposit, escrow and radar tag; after two hours or more, the run is cancelled and the deposit lost.
 5. Dropping a crate in the sea does **not** restock it for free; re-buy or abandon works cleanly with zero soft-locks.
-6. Delivering pays 60% immediately and releases the remaining 40% upon safe landing at the County Airstrip; crashing incurs a `$1,500` recovery fine.
+6. Delivering pays 60% immediately and releases the remaining 40% upon safe landing at the County Airstrip; crashing incurs a `$1,500` recovery fine, and any unpaid part becomes Loan Shark Debt.
 7. Offshore Coast Guard patrol boats sweep visible spotlight cones around drop islands, and Night Curfew tightens the sweep for genuine risk-reward.
 8. All 4 CI gates (`typecheck`, `verify:spatial`, `build`, `test:scenarios`) pass.
