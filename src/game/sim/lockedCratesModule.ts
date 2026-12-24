@@ -5,6 +5,7 @@ import type { SimContext, SimFeatureModule } from './featureModule';
 import { createItem } from './itemSystem';
 import { isLockedCrate, RARITY_STYLE, REEL_SHOWN_SEC, REEL_SPIN_SEC, rollCrate, type CrateRoll } from './lockedCrates';
 import { distXZ } from './math';
+import { saveCareerToStorage } from '../modes/economy';
 import type { GameSimulation } from './simulation';
 
 /**
@@ -56,7 +57,10 @@ export class LockedCratesModule implements SimFeatureModule {
 
   reset(ctx: SimContext): void {
     this.reveal = null;
-    this.spots = CRATE_SPOTS.map((s) => ({ ...s, itemId: null, respawnAt: 0 }));
+    // A spot taken before a reload keeps its restock wait (saved in the career), so reloading never restocks early.
+    const wait = this.sim.career.lockedCrateWaitSec ?? {};
+    const now = this.sim.elapsedSec;
+    this.spots = CRATE_SPOTS.map((s) => ({ ...s, itemId: null, respawnAt: now + Math.max(0, wait[s.placement] ?? 0) }));
     this.stepSpots(ctx);
   }
 
@@ -166,8 +170,21 @@ export class LockedCratesModule implements SimFeatureModule {
         if (it && !it.consumed && !it.holderId && !it.inVehicleTrunkId && distXZ(it.pos, home) < TAKEN_M) continue;
         spot.itemId = null;
         spot.respawnAt = now + spot.respawnSec;
+        (this.sim.career.lockedCrateWaitSec ??= {})[spot.placement] = spot.respawnSec;
+        saveCareerToStorage(this.sim.career);
       }
-      if (now < spot.respawnAt) continue;
+      const wait = this.sim.career.lockedCrateWaitSec;
+      if (now < spot.respawnAt) {
+        // keep the saved wait current, so a later save stores the time actually left
+        if (wait && spot.placement in wait) {
+          const before = wait[spot.placement];
+          wait[spot.placement] = spot.respawnAt - now;
+          // save every 30 s of waiting, so a reload keeps about the time actually left
+          if (Math.ceil(before / 30) !== Math.ceil(wait[spot.placement] / 30)) saveCareerToStorage(this.sim.career);
+        }
+        continue;
+      }
+      if (wait && spot.placement in wait) delete wait[spot.placement];
       const crate = createItem(spot.kind, { x: home.x, y: home.y + REST_Y, z: home.z });
       crate.grounded = true;
       // the lock faces the way a player walks up (the node's yaw)

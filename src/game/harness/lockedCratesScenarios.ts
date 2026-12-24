@@ -11,7 +11,8 @@ import {
   rollCrate,
 } from '../sim/lockedCrates';
 import { CRATE_SPOTS, DECRYPTING_LABEL } from '../sim/lockedCratesModule';
-import type { AgentHarness } from './agentHarness';
+import { AgentHarness } from './agentHarness';
+import { withSavedCareer } from './saveFixture';
 import { deliverFixture } from './storeFixture';
 
 interface LockedCrateScenario {
@@ -216,5 +217,30 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
         if (kind === 'garbage_bag') expect(res.ok && res.loot.trashCount === 1, 'the E-Waste bag carries one load for Recycling');
       }
     },
+  },
+  {
+    name: 'locked crates (#15): reloading does not restock a taken crate early; the wait carries over and it comes back after the rest of it',
+    run: () => withSavedCareer(() => {
+      const dock = CRATE_SPOTS.find((s) => s.kind === 'crate_dockside')!;
+      const crateAt = (h: AgentHarness) => h.sim.items.find((i) => i.kind === 'crate_dockside' && !i.consumed && !i.holderId);
+      const first = new AgentHarness({ seed: 5 });
+      if (first.sim.getLocalVehicle()) first.press('enter_exit');
+      const crate = crateAt(first);
+      expect(crate, 'a Dockside crate should wait at its spot');
+      crate.consumed = true; // taken (and sold or cracked)
+      first.wait(60);
+      expect(!crateAt(first), 'not restocked after 60 s');
+      first.dispose();
+
+      const second = new AgentHarness({ seed: 5 });
+      second.wait(1);
+      expect(!crateAt(second), 'a reload must not restock the taken crate');
+      const left = second.sim.career.lockedCrateWaitSec?.[dock.placement] ?? 0;
+      expect(left >= dock.respawnSec - 70 && left <= dock.respawnSec - 30, `about ${dock.respawnSec - 60} s (saved every 30 s) of the wait should carry over, got ${left.toFixed(0)} s`);
+      second.wait(left + 2);
+      expect(crateAt(second), 'the crate comes back once the rest of the wait has passed');
+      expect(!(dock.placement in (second.sim.career.lockedCrateWaitSec ?? {})), 'the saved wait is cleared once it restocks');
+      second.dispose();
+    }),
   },
 ];

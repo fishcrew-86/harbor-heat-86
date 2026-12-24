@@ -666,6 +666,8 @@ export interface CareerEconomyState {
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   takenSecretCrateIds?: string[];
+  /** Locked crate spots (#15) still waiting to restock: seconds of play left, by Placement id. Saved, so a reload can't restock them early. */
+  lockedCrateWaitSec?: Record<string, number>;
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;
