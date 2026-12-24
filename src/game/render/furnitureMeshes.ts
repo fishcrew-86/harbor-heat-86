@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { pieceSize, type Piece, type PieceKind } from '../data/furniture';
 import { createVehicleRig } from './entityMeshes';
+import { placeArt, type ArtPlacement } from './artModels';
+import { artForPiece, type FurnitureTones } from './furnitureArt';
 import { nearOnly } from './nearDetail';
 import { createInteriorKit, type Draw } from './interiorKit';
 
@@ -16,6 +18,8 @@ export interface Palette {
   board: [string, string][];
   title: string;
   screens: 'stocks' | 'code';
+  /** The room's own colours, for tinting Blender-built pieces */
+  tones: FurnitureTones;
 }
 
 const N = Math.PI;
@@ -656,7 +660,7 @@ export function makePalette({ std, glow }: Pick<Kit, 'std' | 'glow'>, t: { wood:
     steel: std(0x8f989a, 0.45, 0.4), cream: std(0xece4d0, 0.8), green: std(0x4f6d46, 0.95), soil: std(0x3a2c22, 1), red: std(0xb8402f, 0.6), stone: std(0xb9b0a0, 0.85),
     lamp: glow(0xfff1d2, t.light, 0.6, 0.32), amber: glow(0xffc45a, 0xffa020, 0.7, 1.6), screen: glow(0x3fe0c0, 0x25d0b0, 0.7, 1.1), water: glow(0x4fc4dc, 0x1f9fc0, 0.25, 0.7),
     glass: new THREE.MeshStandardMaterial({ color: 0xbfd8dd, roughness: 1, transparent: true, opacity: 0.14, depthWrite: false }),
-    tint: (c) => tints.get(c) ?? tints.set(c, std(c, 0.6)).get(c)!, title, screens, board,
+    tint: (c) => tints.get(c) ?? tints.set(c, std(c, 0.6)).get(c)!, title, screens, board, tones: { wood: t.wood, trim: t.trim, seat: t.seat, top: t.top },
   };
 }
 
@@ -667,12 +671,20 @@ const PIECE_RANGE = 70;
 export function drawPieces(parent: THREE.Group, pieces: Piece[], m: Palette, y = 0): void {
   const floor = nearOnly(new THREE.Group(), PIECE_RANGE);
   parent.add(floor);
+  const placed: ArtPlacement[] = [];
   for (const p of pieces) {
     const group = new THREE.Group();
     group.position.set(p.x, y, p.z);
     group.rotation.y = ((p.turn ?? 0) * N) / 2;
     const { width: w, depth: d, height: h } = pieceSize(p);
+    const art = artForPiece({ p, w, d, h, tones: m.tones });
+    if (art) {
+      group.updateMatrix();
+      for (const a of art) placed.push({ ...a, matrix: a.matrix.clone().premultiply(group.matrix) });
+      continue;
+    }
     DRAW[p.kind]({ ...createInteriorKit(group), m, p, w, d, h, group });
     floor.add(group);
   }
+  placeArt(floor, placed);
 }

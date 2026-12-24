@@ -214,6 +214,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
     if (!(o instanceof THREE.Mesh)) return;
     o.castShadow = false;
     o.receiveShadow = true;
+    if (o instanceof THREE.InstancedMesh) return; // shared art materials
     const mat: unknown = o.material;
     if (!(mat instanceof THREE.MeshStandardMaterial) || mat.map || mat.transparent) return;
     [mat.roughness, mat.metalness] = mat.metalness > 0 ? [0.44, 0.3] : [mat.roughness < 0.65 ? 0.55 : 0.85, 0];

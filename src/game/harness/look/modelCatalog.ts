@@ -1,3 +1,4 @@
+import { artModel, artNames, hasArt } from '../../render/artModels';
 import { STRIDE_RATE } from '../../render/crewPose';
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
@@ -111,6 +112,10 @@ export async function buildModel(id: string): Promise<THREE.Object3D> {
   if (CUSTOM_MODELS[id]) return CUSTOM_MODELS[id]();
 
   const [kind, rawArg = ''] = id.split(/:(.*)/s);
+  if (kind === 'art') {
+    if (!hasArt(rawArg)) throw new Error(`Unknown art model "${rawArg}". Try: ${artNames().join(', ')}`);
+    return artModel(rawArg);
+  }
   if (kind === 'vehicle') {
     const [arch, mod] = rawArg.split('+') as [VehicleArchetypeId, string | undefined];
     if (!VEHICLE_ARCHETYPES[arch]) throw new Error(`Unknown vehicle archetype "${arch}". Try: ${Object.keys(VEHICLE_ARCHETYPES).join(', ')}`);

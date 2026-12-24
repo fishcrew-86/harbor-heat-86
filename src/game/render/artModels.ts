@@ -1,0 +1,135 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { eraGrade } from './atmosphere';
+
+/**
+ * The world's shared Blender models: src/assets/models/art/<family>.glb, built by art/baku/<family>.js. Every named
+ * object in a file is one model, standing on y = 0 with its front to +z. They load before the city is built, so the
+ * scene code can place them like any other geometry. Without them (tests, a failed download) the code-built shapes show.
+ *
+ * A material's name says how it is drawn. `metal_`, `gloss_`, `glow_` and `glass_` are finishes; anything else is matte.
+ * Callers can recolour a material by its full name ("tint"). Colours are baked into the corners, so a model costs one
+ * draw call per finish however many colours it has, and repeats are drawn as instances.
+ */
+export type Finish = 'matte' | 'metal' | 'gloss' | 'glow' | 'glass';
+export type Tint = Readonly<Record<string, number>>;
+export interface ArtPart { geometry: THREE.BufferGeometry; material: THREE.Material; finish: Finish }
+export interface ArtPlacement { model: string; matrix: THREE.Matrix4; tint?: Tint }
+
+const FINISHES: readonly Finish[] = ['metal', 'gloss', 'glow', 'glass'];
+const sources = new Map<string, { geometry: THREE.BufferGeometry; slot: string; color: number }[]>();
+const built = new Map<string, ArtPart[]>();
+
+const finishOf = (slot: string): Finish => FINISHES.find((f) => slot.startsWith(`${f}_`)) ?? 'matte';
+
+const materials = new Map<Finish, THREE.Material>();
+/** One material per finish for the whole city */
+export function artMaterial(finish: Finish): THREE.Material {
+  let m = materials.get(finish);
+  if (!m) {
+    if (finish === 'glow') m = new THREE.MeshBasicMaterial({ vertexColors: true });
+    else if (finish === 'glass') m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.1, depthWrite: false });
+    else {
+      const [roughness, metalness] = finish === 'metal' ? [0.44, 0.3] : finish === 'gloss' ? [0.4, 0.02] : [0.85, 0];
+      m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness, metalness });
+    }
+    m.name = `art-${finish}`;
+    materials.set(finish, m);
+  }
+  return m;
+}
+
+let loading: Promise<void> | undefined;
+/** Loads every family once. Never rejects: a file that won't load is reported and its models stay code-built. */
+export function loadArtModels(): Promise<void> {
+  return (loading ??= (async () => {
+    const urls = import.meta.glob<string>('../../assets/models/art/*.glb', { query: '?url', import: 'default', eager: true });
+    const loader = new GLTFLoader();
+    await Promise.all(Object.entries(urls).map(async ([file, url]) => {
+      try {
+        const { scene } = await loader.loadAsync(url);
+        for (const o of scene.children) register(o);
+      } catch (err) {
+        console.warn(`Could not load ${file}`, err);
+      }
+    }));
+  })());
+}
+
+function register(o: THREE.Object3D): void {
+  if (sources.has(o.name)) console.warn(`Two art models are called ${o.name}`);
+  const parts: { geometry: THREE.BufferGeometry; slot: string; color: number }[] = [];
+  o.position.set(0, 0, 0); // files lay their models out in a row; each stands on its own origin
+  o.updateMatrixWorld(true);
+  o.traverse((c) => {
+    if (!(c instanceof THREE.Mesh)) return;
+    const geometry = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()) as THREE.BufferGeometry;
+    for (const k of Object.keys(geometry.attributes)) if (k !== 'position' && k !== 'normal') geometry.deleteAttribute(k);
+    geometry.applyMatrix4(c.matrixWorld);
+    const mat = c.material as THREE.MeshStandardMaterial;
+    parts.push({ geometry, slot: mat.name, color: mat.color.getHex() });
+  });
+  sources.set(o.name, parts);
+}
+
+export const hasArt = (model: string): boolean => sources.has(model);
+export const artNames = (): string[] => [...sources.keys()].sort();
+
+const tintKey = (tint?: Tint) => (tint ? Object.keys(tint).sort().map((k) => `${k}:${tint[k]}`).join() : '');
+
+/** A model's geometry in its own frame, one part per finish. Shared: never change or dispose it. */
+export function artParts(model: string, tint?: Tint): ArtPart[] {
+  const key = `${model}|${tintKey(tint)}`;
+  let parts = built.get(key);
+  if (parts) return parts;
+  const byFinish = new Map<Finish, THREE.BufferGeometry[]>();
+  for (const { geometry, slot, color } of sources.get(model) ?? []) {
+    const finish = finishOf(slot);
+    const c = new THREE.Color(finish === 'glow' ? tint?.[slot] ?? color : eraGrade(tint?.[slot] ?? color));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', geometry.getAttribute('position'));
+    g.setAttribute('normal', geometry.getAttribute('normal'));
+    const rgb = new Float32Array(geometry.getAttribute('position').count * 3);
+    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    byFinish.set(finish, [...(byFinish.get(finish) ?? []), g]);
+  }
+  parts = [...byFinish].map(([finish, list]) => ({ finish, geometry: mergeGeometries(list), material: artMaterial(finish) }));
+  built.set(key, parts);
+  return parts;
+}
+
+/** One free-standing copy, for something that moves or is looked at alone */
+export function artModel(model: string, tint?: Tint): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `art:${model}`;
+  for (const { geometry, material, finish } of artParts(model, tint)) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = finish !== 'glass' && finish !== 'glow';
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}
+
+/** Draws every placement under `parent`, one InstancedMesh for each model, tint and finish */
+export function placeArt(parent: THREE.Object3D, placements: readonly ArtPlacement[], shadows = true): void {
+  const groups = new Map<string, ArtPlacement[]>();
+  for (const p of placements) {
+    const key = `${p.model}|${tintKey(p.tint)}`;
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  for (const list of groups.values()) {
+    for (const { geometry, material, finish } of artParts(list[0].model, list[0].tint)) {
+      const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+      mesh.name = `art:${list[0].model}`;
+      list.forEach((p, i) => mesh.setMatrixAt(i, p.matrix));
+      mesh.castShadow = shadows && finish !== 'glass' && finish !== 'glow';
+      mesh.receiveShadow = true;
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+      parent.add(mesh);
+    }
+  }
+}
