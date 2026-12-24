@@ -2,8 +2,6 @@ import { curfewLight, inCurfew } from './data/curfew';
 import { createCoastGuardVisuals } from './render/coastGuardVisuals';
 import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
-import { getSeatSpecs } from './sim/passengerSeats';
-import { standIn, type Ride } from './sim/rideAlong';
 import { createDeadDrop } from './render/deadDrop';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
@@ -33,6 +31,8 @@ import {
   type VehicleRig,
 } from './render/entityMeshes';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
+import { getSeatSpecs } from './sim/passengerSeats';
+import { standIn, type Ride } from './sim/rideAlong';
 import { dressCrew } from './render/crewMeshes';
 import { VEHICLE_ARCHETYPES } from './data/vehicleConfig';
 import { GameHUD } from './render/hud';
