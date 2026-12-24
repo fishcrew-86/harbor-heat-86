@@ -109,7 +109,7 @@ import {
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { canSee, Perception } from './perception';
-import { ShopGlass } from './shopGlass';
+import { openShopFronts, ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
 import {
   cashInCarriedItems,
@@ -255,10 +255,11 @@ interface CachedCityColliders {
   props: CityConfig['props'];
   staticColliders: SolidBox[];
   shotColliders: SolidBox[];
+  bulletColliders: SolidBox[];
 }
 const cityCollidersCache = new WeakMap<CityConfig['buildings'], CachedCityColliders>();
 
-function getCityColliders(city: CityConfig): { staticColliders: SolidBox[]; shotColliders: SolidBox[] } {
+function getCityColliders(city: CityConfig): Pick<CachedCityColliders, 'staticColliders' | 'shotColliders' | 'bulletColliders'> {
   const hit = cityCollidersCache.get(city.buildings);
   if (
     hit &&
@@ -280,6 +281,7 @@ function getCityColliders(city: CityConfig): { staticColliders: SolidBox[]; shot
     props: city.props,
     staticColliders,
     shotColliders,
+    bulletColliders: openShopFronts(city, shotColliders),
   };
   cityCollidersCache.set(city.buildings, entry);
   return entry;
@@ -293,6 +295,8 @@ export class GameSimulation {
   public readonly props: PropField;
   /** Static colliders plus deck and bridge floor slabs: everything a bullet can hit that never moves */
   private readonly shotColliders: SolidBox[];
+  /** `shotColliders` with the see-through shop windows open: what stops a bullet, not what blocks sight (#514) */
+  private readonly bulletColliders: SolidBox[];
   private _spatialReport: SpatialValidationReport | undefined;
   /** Lazy spatial validation report so scenario runs don't re-raycast the static city 85+ times (#269). */
   public get spatialReport(): SpatialValidationReport {
@@ -523,6 +527,7 @@ export class GameSimulation {
     this.staticColliders = cachedColliders.staticColliders;
     this.props = new PropField(this.city);
     this.shotColliders = cachedColliders.shotColliders;
+    this.bulletColliders = cachedColliders.bulletColliders;
     this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city), ...buildSecurityDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
     this.glass = new ShopGlass(this.city, this.doors, pane => {
       this.perception.notice('glass', pane);
@@ -3229,7 +3234,7 @@ export class GameSimulation {
 
     const barricades = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
     const rayWorld: RayWorld = {
-      colliders: [...this.shotColliders, ...this.doorColliders, ...barricades],
+      colliders: [...this.bulletColliders, ...this.doorColliders, ...barricades],
       ramps: this.city.ramps,
       vehicles: this.vehicles,
       agents: this.agents,
