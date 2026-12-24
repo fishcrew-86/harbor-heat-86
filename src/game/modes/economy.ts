@@ -527,9 +527,9 @@ export function advanceWorkDay(
     pushEvent(`FRONT BUSINESS REVENUE: +$${frontIncome.toLocaleString()} Clean Cash to the Bank`, 'success');
   }
 
-  // Unpaid Loan Shark Debt compounds +15% each day
+  // Unpaid Loan Shark Debt compounds each day
   if (state.loanSharkDebt > 0) {
-    state.loanSharkDebt = Math.round(state.loanSharkDebt * 1.15);
+    state.loanSharkDebt = debtTomorrow(state.loanSharkDebt);
     pushEvent(`UNPAID LOAN SHARK DEBT COMPOUNDED: $${state.loanSharkDebt.toLocaleString()}`, 'alert');
   }
 
@@ -766,10 +766,15 @@ export function startNextFreightJob(
   return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 
+/** What Loan Shark Debt gains each day it goes unpaid */
+export const DEBT_DAILY_GROWTH = 0.15;
+export const debtTomorrow = (debt: number): number => Math.round(debt * (1 + DEBT_DAILY_GROWTH));
+
+/** Pay the loan shark in clean cash (Bank first, then Wallet): `amount`, or all of it. Never more than you owe or have. */
 export function payLoanSharkDebt(state: CareerEconomyState, amount?: number): { ok: boolean; msg: string } {
   if (state.loanSharkDebt <= 0) return { ok: false, msg: 'No Loan Shark Debt owed.' };
   const pay = Math.min(amount ?? state.loanSharkDebt, state.loanSharkDebt, cleanFunds(state));
-  if (pay <= 0) return { ok: false, msg: 'Need Clean Cash to pay Loan Shark Debt.' };
+  if (!(pay > 0)) return { ok: false, msg: 'Need Clean Cash to pay Loan Shark Debt.' };
   payClean(state, pay);
   state.loanSharkDebt -= pay;
   saveCareerToStorage(state);

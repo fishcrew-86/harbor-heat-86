@@ -42,7 +42,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [ ] Add a lightweight feature-module hook list so new features add only 1–2 lines to `simulation.ts`.
 3. **Hideout `[U]` cutover (`#313`):**
    - [x] Every usable item and counter opens its own `[E]` screen; the `[U]` Hideout Terminal is gone (`#542`).
-   - [ ] In-person Loan Shark payment (`#317`). Until then the phone's Wallet pays the debt.
+   - [x] In-person Loan Shark payment (`#317`), at the back of the pawn shop in Chrome Alley (ADR-033).
 4. **Wire combat & heat ladder (`#47`):**
    - [ ] Plug in `onFootAI.ts`, actual player health damage from cops/gangs, all 5 heat levels (#47, including the police helicopter and citywide lockdown), gangs shooting back, and hospital recovery (on top of existing bust/impound/raid code).
 5. **Wire heists & street orders (`#20`, `#365`, `#3`):**

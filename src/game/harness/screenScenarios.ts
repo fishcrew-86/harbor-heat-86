@@ -39,7 +39,6 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       let closed = false;
       const menu = new PhoneMenu({
         onAcceptFreight: (index) => h.sim.hideoutAcceptFreightJob(index),
-        onPayDebt: () => h.sim.payDebt(),
         onPhoneMap: () => {},
       }, () => { closed = true; });
       menu.select('Jobly');

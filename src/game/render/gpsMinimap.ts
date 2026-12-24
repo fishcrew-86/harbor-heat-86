@@ -14,7 +14,7 @@ import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
  */
 
 export type Waypoint = { label: string; x: number; z: number };
-export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing';
+export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing' | 'loan_shark';
 export interface GpsPlace extends Waypoint {
   kind: GpsPlaceKind;
 }
@@ -68,6 +68,10 @@ export function gpsPlaces(city: CityConfig): GpsPlace[] {
     const hideout = resolveCityPlacementVec3(city, 'hideout');
     places.push({ kind: 'hideout', label: 'Your Hideout', x: hideout.x, z: hideout.z });
   }
+  if (city.placements.loan_shark) {
+    const shark = resolveCityPlacementVec3(city, 'loan_shark');
+    places.push({ kind: 'loan_shark', label: 'Loan Shark', x: shark.x, z: shark.z });
+  }
   return places;
 }
 
@@ -111,6 +115,7 @@ const PLACE_STYLE: Record<GpsPlaceKind, { color: string; shape: 'circle' | 'squa
   freight: { color: '#8fd0a8', shape: 'diamond' },
   stunt: { color: '#ff4f9a', shape: 'star' },
   hideout: { color: '#ffd15b', shape: 'circle' },
+  loan_shark: { color: '#ff5a5f', shape: 'circle' },
 };
 
 const CORNER_SIZE = { w: 256, h: 216 };
@@ -224,6 +229,7 @@ export class GpsMinimap {
       ['#45e7e3', '◆', 'Fishing'],
       ['#ff4f9a', '★', 'Stunt jump'],
       ['#ffd15b', '●', 'Your hideout'],
+      ['#ff5a5f', '●', 'Loan shark'],
       ['#8fbfaa', '▬', 'Open bridge'],
       ['#ef705d', '▬', 'Barricaded bridge'],
     ].map(([c, s, t]) => `<span><b style="color:${c}">${s}</b> ${t}</span>`).join('');
