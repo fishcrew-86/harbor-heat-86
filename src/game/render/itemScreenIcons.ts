@@ -1,0 +1,51 @@
+/** Line icons for item screens (#542), drawn like the Burner Phone's: 24 x 24 strokes on a coloured tile. */
+const GUN = 'M2 9h19v4h-9l-1 3H8l-2 5H2l2-8H2z M14 13v2h-3';
+const LONG_GUN = 'M1 10h15l1-2h6v3h-6v2h-4l-2 4H8l1-4H5l-3 4H1z';
+const PRINTER = 'M6 9V3h12v6 M3 9h18v9h-3 M6 18H3V9 M6 14h12v7H6z M17 12h.2';
+const BED = 'M2 20V6 M2 12h20v8 M2 17h20 M5 12V9h6v3';
+
+export const ICONS: Record<string, string> = {
+  // laptop apps
+  Darkweb: 'M4 8l2-5h12l2 5 M4 8h16v13H4z M9 12a3 3 0 0 0 6 0',
+  Orders: 'M3 8l9-5 9 5v9l-9 5-9-5z M3 8l9 5 9-5 M12 13v9 M7.5 5.5l9 5',
+  Hideout: 'M3 11l9-8 9 8 M5 9v12h14V9 M10 21v-6h4v6',
+  // tools
+  mask: 'M4 5h16v8a8 8 0 0 1-16 0z M7 10h3 M14 10h3 M9 16h6',
+  lockpick: 'M3 21l11-11 M14 10l5-7 2 2-7 5 M6 18l2 2',
+  keycard: 'M2 5h20v14H2z M2 9h20 M5 14h5 M16 13h3v3h-3z',
+  jammer: 'M7 10h10v11H7z M12 10V3 M4 3a11 11 0 0 0 0 7 M20 3a11 11 0 0 1 0 7 M10 14h4 M10 17h4',
+  drill: 'M3 5h12v6H3z M15 7h4l3 1-3 1h-4 M6 11l-1 9h5l1-9',
+  rod: 'M3 21L20 3 M20 3c2 5 1 9 0 12 M20 15a1.6 1.6 0 1 0 1 2 M7 17a2 2 0 1 0 1 1',
+  // guns
+  sidearm: GUN, smg: 'M2 8h20v4h-8v8h-3v-8H8l-1 5H3l1-5H2z', shotgun: LONG_GUN, bolt_rifle: LONG_GUN + ' M8 8h5V6H8z',
+  assault_rifle: LONG_GUN + ' M12 13l1 6h3l-1-6', machine_gun: LONG_GUN + ' M11 13h5v5h-5z M19 11l-2 6 M20 11l2 6',
+  suppressor: 'M3 9h15v6H3z M18 11h4v2h-4z M7 9v6 M11 9v6 M15 9v6',
+  // home
+  printer_small: PRINTER, printer_medium: PRINTER, printer_huge: PRINTER,
+  fleet_screen: 'M2 4h20v13H2z M8 21h8 M12 17v4 M5 13l4-4 3 2 6-4',
+  power_cooler: 'M4 3h16v18H4z M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M12 7v10 M7 12h10',
+  tool_locker: 'M5 2h14v20H5z M12 2v20 M7 5h3 M7 7h3 M14 5h3 M14 7h3 M10 13v2 M14 13v2',
+  bed_mattress: BED, bed_mid: BED, bed_top: BED + ' M2 6h3',
+  shoebox: 'M2 8h20v4H2z M4 12v8h16v-8 M9 15h6', lockbox: 'M3 9h18v11H3z M8 9V6h8v3 M12 13v3',
+  strongbox: 'M3 4h18v16H3z M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M12 8v2 M6 20v2 M18 20v2',
+  key_rack: 'M3 4h18v5H3z M7 9v3 M12 9v3 M17 9v3 M7 12a2 2 0 1 0 .1 0 M17 12a2 2 0 1 0 .1 0',
+  laptop: 'M5 4h14v11H5z M2 19h20l-3-4H5z',
+  // goods and cars
+  crate: 'M3 7h18v13H3z M3 7l3-4h12l3 4 M9 7v13 M15 7v13',
+  cash: 'M2 6h20v12H2z M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M5 9v6 M19 9v6',
+  sedan: 'M2 16v-4l4-1 3-5h7l4 5 2 1v4z M7 16m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M17 16m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  coupe: 'M1 16v-3l6-2 4-4h6l3 4 3 2v3z M6 16m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 16m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  van: 'M2 16V5h14l5 6v5z M16 5v6h5 M7 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M17 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  truck: 'M1 16V4h13v12z M14 8h5l4 5v3h-9 M6 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  // Fronts
+  laundromat: 'M4 2h16v20H4z M4 7h16 M7 4.5h3 M17 4.5h.2 M12 14.5m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M7.5 15c2-2 3 1 5 0s3-1 4-.5',
+  pawn_shop: 'M12 2v4 M5 9h14 M12 6l-7 3 M12 6l7 3 M5 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M19 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 9v6',
+  auto_respray: 'M8 9h8v13H8z M10 9V5h4v4 M14 6h2 M19 3h.1 M19 6h.1 M19 9h.1 M22 4.500h.1 M22 7.500h.1',
+};
+ICONS.police = ICONS.sedan;
+
+export function icon(name: string, color = ''): string {
+  const path = ICONS[name] ?? ICONS.crate;
+  const svg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+  return color ? `<i class="is-tile" style="--ink:${color}">${svg}</i>` : svg;
+}
