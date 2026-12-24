@@ -147,6 +147,45 @@ export const graphicsQualityScenarios = [
     },
   },
   {
+    name: 'graphics quality: the room in front of you gets the light slots, and turning round never snaps a light on or off',
+    run: () => {
+      const root = new THREE.Group();
+      const lamp = (x: number, z: number, reach: number) => {
+        const l = new THREE.PointLight(0xffffff, 10, reach, 1.6);
+        l.position.set(x, 2, z);
+        root.add(l);
+      };
+      for (let i = 0; i < 6; i++) lamp(i * 3 - 7.5, 12, 13); // a room just behind the camera
+      for (let i = 0; i < 6; i++) lamp(i * 0.4 - 1, -14, 2); // little display lamps in front
+      for (let i = 0; i < 4; i++) lamp(i * 6 - 9, -45, 13); // a room across a wide street
+      const pool = createInteriorLightPool(root, 6);
+      const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 500);
+      camera.position.set(0, 2, 0);
+      const view = new THREE.Frustum();
+      const look = (deg: number) => {
+        camera.rotation.y = THREE.MathUtils.degToRad(deg);
+        camera.updateMatrixWorld();
+        view.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        pool.update(camera.position, view);
+        const lit = countLights(root).points.filter((l) => l.intensity > 0);
+        return new Map(lit.map((l) => [l.position.toArray().join(), l.intensity / 10]));
+      };
+      const far = [...look(0)].filter(([at]) => at.endsWith(',-45'));
+      expect(far.length === 4 && far.every(([, k]) => k > 0.5), `the room across the street should be lit: ${JSON.stringify(far)}`);
+      let before = look(0);
+      for (let deg = 0.25; deg <= 360; deg += 0.25) {
+        const now = look(deg);
+        for (const at of new Set([...before.keys(), ...now.keys()])) {
+          const [x, y, z] = at.split(',').map(Number);
+          if (!view.intersectsSphere(new THREE.Sphere(new THREE.Vector3(x, y, z), 4))) continue; // only the faint rim of its glow is in view
+          const step = Math.abs((now.get(at) ?? 0) - (before.get(at) ?? 0));
+          expect(step < 0.25, `the light at ${at} jumps by ${Math.round(step * 100)}% at ${deg} degrees`);
+        }
+        before = now;
+      }
+    },
+  },
+  {
     name: 'graphics quality: static batcher merges additive halos and basic solid colors without merging alpha translucency',
     run: () => {
       const root = new THREE.Group();

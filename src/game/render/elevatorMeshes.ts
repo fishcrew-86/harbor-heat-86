@@ -1,37 +1,17 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Vec3 } from '../data/types';
 import { counterText, ELEVATOR_DOOR_WIDTH, type ElevatorState } from '../sim/elevators';
-import { createInteriorKit } from './interiorKit';
+import { createInteriorKit, mergeStatic } from './interiorKit';
+import { holdStill } from './nearDetail';
 
 /** The elevators' cabs, sliding doors and lit counters (#240), drawn from the simulation's door states. Door space: z out of the cab. */
 const NEAR = 60;
+/** Nobody sees a cab from the floors above or below it */
+const SAME_FLOOR = 5;
 const DOOR_H = 2.6;
 const WINDOW_H = 0.78;
 /** How often a landing goes by */
 const LANDING_SEC = 0.3;
-
-/** Joins every plain mesh that shares a material, as the doors and buttons keep a cab out of the city's static batches */
-function mergeStatic(group: THREE.Group): void {
-  const byMat = new Map<THREE.Material, THREE.Mesh[]>();
-  for (const o of [...group.children]) {
-    if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.children.length) byMat.set(o.material, [...(byMat.get(o.material) ?? []), o]);
-  }
-  for (const [mat, meshes] of byMat) {
-    if (meshes.length < 2) continue;
-    const parts = meshes.map((m) => {
-      m.updateMatrix();
-      const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
-      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
-      return g;
-    });
-    const merged = new THREE.Mesh(mergeGeometries(parts), mat);
-    merged.castShadow = meshes.some((m) => m.castShadow);
-    merged.receiveShadow = true;
-    for (const m of meshes) group.remove(m);
-    group.add(merged);
-  }
-}
 
 export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Group; update: (viewer: Vec3) => void } {
   const root = new THREE.Group();
@@ -93,12 +73,15 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
     if (map) {
       const mat = new THREE.MeshBasicMaterial({ map });
       // over the doors outside and in, and at eye height above the buttons
+      const plates = new THREE.Group();
+      group.add(plates);
       for (const [x, y, z, yaw, w] of [[0, DOOR_H + 0.29, front + 0.125, 0, 0.52], [0, DOOR_H - 0.17, front - 0.115, Math.PI, 0.52], [half + 0.3, 1.86, front - 0.175, Math.PI, 0.36]]) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), mat);
         m.position.set(x, y, z);
         m.rotation.y = yaw;
-        group.add(m);
+        plates.add(m);
       }
+      mergeStatic(plates);
     }
     const leaves = [-1, 1].map((s) => {
       const leaf = new THREE.Group();
@@ -118,6 +101,7 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
       part(brass, 0.2, 0.86, 0.06, 1.55);
       part(shaftDark, 0.14, WINDOW_H, 0.066, 1.55);
       part(brass, w - 0.12, 0.26, 0.056, 0.26);
+      mergeStatic(leaf);
       const landing = part(landingLit, 0.14, 0.16, 0.07, 1.55);
       leaf.position.z = front - 0.14;
       group.add(leaf);
@@ -147,13 +131,15 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
       map.needsUpdate = true;
     };
     draw();
-    return { group, draw };
+    holdStill(group, () => group.visible);
+    return { group, draw, roof: i === def.stops.length - 1 };
   }));
   return {
     root,
     update: (viewer) => {
-      for (const { group, draw } of stops) {
-        group.visible = group.position.distanceToSquared(viewer as THREE.Vector3) < NEAR * NEAR;
+      for (const { group, draw, roof } of stops) {
+        const above = viewer.y - group.position.y; // a roof's is in the open, so it shows from anywhere higher too
+        group.visible = group.position.distanceToSquared(viewer as THREE.Vector3) < NEAR * NEAR && above > -SAME_FLOOR && (roof || above < SAME_FLOOR);
         if (group.visible) draw();
       }
     },

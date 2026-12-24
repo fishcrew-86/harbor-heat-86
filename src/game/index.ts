@@ -58,6 +58,7 @@ import {
   saveQuality,
   type QualityPresetId,
 } from './render/graphicsQuality';
+import { createNearDetail } from './render/nearDetail';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { HARBOR_CITY } from './data/harborCity';
@@ -266,6 +267,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[freeze]', freezeStats);
   }
+  const nearDetail = createNearDetail(cityScene.root);
   // after the static batches (its doors move), before the light pool (which takes its lights)
   const lifts = createElevatorMeshes(sim.elevators.states);
   cityScene.root.add(lifts.root);
@@ -274,7 +276,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const interiorLights =
     params.get('lightpool') === '0'
       ? null
-      : createInteriorLightPool(cityScene.root, initialPreset.pointLights, 55, 15, initialPreset.spotLights);
+      : createInteriorLightPool(cityScene.root, initialPreset.pointLights, undefined, undefined, initialPreset.spotLights);
+  const viewMtx = new THREE.Matrix4();
+  const view = new THREE.Frustum();
+  const lightRooms = () => {
+    const cam = cameraRig.camera;
+    cam.updateMatrixWorld();
+    interiorLights?.update(cam.position, view.setFromProjectionMatrix(viewMtx.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)));
+  };
   scene.add(cityScene.root);
   const doorMeshes = createDoorMeshes(sim.doors);
   scene.add(doorMeshes.root);
@@ -870,7 +879,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
     updateLighting();
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
-    interiorLights?.update(cameraRig.camera.position);
+    lightRooms();
+    nearDetail(cameraRig.camera.position);
     postFx.render();
   };
 
@@ -1042,7 +1052,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
     updateLighting();
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
-    interiorLights?.update(cameraRig.camera.position);
+    lightRooms();
+    nearDetail(cameraRig.camera.position);
     postFx.render();
     recordFrameStat(rawDtMs, steps, performance.now() - cpuStart);
   };
@@ -1053,7 +1064,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle(), sim.vehicles[0], 1 / 60);
   updateLighting();
   cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
-  interiorLights?.update(cameraRig.camera.position);
+  lightRooms();
   const initialWarmup = shaderWarmup.warmupScene();
   mounted = true;
 

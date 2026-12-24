@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { copyNightGlow, copyNightGlowScaled, nightGlowSignature, scaledNightGlowSignature } from './atmosphere';
 import { buildCanvasAtlases, isAtlasEligibleTexture, isUvUnitRange, remapUvToAtlas, type BuiltCanvasAtlases } from './canvasAtlas';
+import { nearGroupOf } from './nearDetail';
 
 /**
  * Static scene batching: the city is built from thousands of small boxes and signs, each its own mesh with
@@ -240,7 +241,7 @@ export function batchStaticMeshes(
   }
 
   const canonical = new Map<string, THREE.Material>();
-  const groups = new Map<string, { material: THREE.Material; cast: boolean; receive: boolean; order: number; parts: THREE.BufferGeometry[]; sources: THREE.Mesh[] }>();
+  const groups = new Map<string, { material: THREE.Material; cast: boolean; receive: boolean; order: number; near: number; parts: THREE.BufferGeometry[]; sources: THREE.Mesh[] }>();
   let meshesBefore = 0;
   const center = new THREE.Vector3();
   const worldToRoot = new THREE.Matrix4();
@@ -343,6 +344,7 @@ export function batchStaticMeshes(
     geo.morphAttributes = {};
     geo.clearGroups();
 
+    const near = nearGroupOf(mesh); // drawn only near the camera, so never merged with what always is
     geo.computeBoundingBox();
     geo.boundingBox!.getCenter(center);
     const cell = options.singleCell
@@ -352,10 +354,10 @@ export function batchStaticMeshes(
           return `${Math.floor(center.x / cellSize)},${Math.floor(center.z / cellSize)}`;
         })();
     const receiveKey = isStdTint || isStdEmissiveTint ? true : mesh.receiveShadow;
-    const gk = `${key}#${mesh.castShadow}${receiveKey}#${mesh.renderOrder}#${options.keepNames ? mesh.name : ''}#${cell}`;
+    const gk = `${key}#${mesh.castShadow}${receiveKey}#${mesh.renderOrder}#${options.keepNames ? mesh.name : ''}#${near?.uuid ?? ''}#${cell}`;
     let g = groups.get(gk);
     if (!g) {
-      g = { material, cast: mesh.castShadow, receive: receiveKey, order: mesh.renderOrder, parts: [], sources: [] };
+      g = { material, cast: mesh.castShadow, receive: receiveKey, order: mesh.renderOrder, near: near?.userData.nearRange ?? 0, parts: [], sources: [] };
       groups.set(gk, g);
     }
     g.parts.push(geo);
@@ -394,6 +396,7 @@ export function batchStaticMeshes(
         cast: false,
         receive: first.receive,
         order: first.order,
+        near: first.near,
         parts: mergedParts,
         sources: mergedSources,
       });
@@ -413,6 +416,7 @@ export function batchStaticMeshes(
     batch.castShadow = g.cast;
     batch.receiveShadow = g.receive;
     batch.renderOrder = g.order;
+    if (g.near) batch.userData.nearRange = g.near;
     batch.matrixAutoUpdate = false;
     root.add(batch);
     batch.updateMatrix();

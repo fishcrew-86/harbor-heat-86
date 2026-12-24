@@ -5,12 +5,14 @@ import * as THREE from 'three';
  *
  * three.js evaluates every point and spot light in the scene for every lit pixel, wherever the camera is, so each
  * Big Score interior and hangar made the whole map more expensive to draw. The city's lights become data instead:
- * each frame the pool's lights take the colour, intensity, range and position of the nearest ones within `range`
- * of the camera. The scene's light count stays bounded by the active graphics preset budget, and no material has
+ * each frame the pool's lights take the colour, intensity, range and position of the ones within `range` of the
+ * camera that matter most: those that light something in view, by how large their glow looks from there. The scene's light count stays bounded by the active graphics preset budget, and no material has
  * to recompile as the player moves.
  *
- * Lights fade out over the last `fade` metres of `range`, so a light leaving the pool is already dark. `root` must
- * sit at the world origin (the pool's lights are placed in its frame at the sources' world positions).
+ * Lights fade out over the last `fade` metres of `range`, and when there are more lights than slots, as they near the
+ * first one left out. Only the slot count costs, not the reach, so rooms across a wide street stay lit behind their
+ * windows. `root` must sit at the world origin (the pool's lights are placed in its frame at the sources' world
+ * positions).
  */
 export interface InteriorLightPool {
   /** Number of city point lights the pool draws from. */
@@ -21,8 +23,8 @@ export interface InteriorLightPool {
   readonly pointBudget: number;
   /** Active spot-light pool slot count. */
   readonly spotBudget: number;
-  /** Fill the pool from the lights nearest `camera`. */
-  update: (camera: THREE.Vector3) => void;
+  /** Fill the pool for a camera at `camera`. With `view`, lights that reach nothing in it take no slot. */
+  update: (camera: THREE.Vector3, view?: THREE.Frustum) => void;
   /** Adjust active pool slot counts for a graphics quality preset. */
   setBudget: (pointCount: number, spotCount: number) => void;
 }
@@ -34,6 +36,8 @@ interface PointSource {
   distance: number;
   decay: number;
   d2: number;
+  /** Distance in multiples of the light's own reach, more at the edge of the view: the lowest get the slots */
+  rank: number;
 }
 
 interface SpotSource extends PointSource {
@@ -58,6 +62,7 @@ function collectLights(root: THREE.Object3D): { pointSources: PointSource[]; spo
     distance: l.distance,
     decay: l.decay,
     d2: 0,
+    rank: 0,
   }));
 
   const spotSources: SpotSource[] = foundSpots.map((l) => {
@@ -72,6 +77,7 @@ function collectLights(root: THREE.Object3D): { pointSources: PointSource[]; spo
       angle: l.angle,
       penumbra: l.penumbra,
       d2: 0,
+      rank: 0,
     };
   });
 
@@ -84,15 +90,44 @@ function collectLights(root: THREE.Object3D): { pointSources: PointSource[]; spo
   return { pointSources, spotSources };
 }
 
+/** With every slot taken, lights fade over this last share of the way to the first one left out */
+const CUT_FADE = 0.35;
+
 export function createInteriorLightPool(
   root: THREE.Object3D,
   pointSize = 12,
-  range = 55,
-  fade = 15,
+  range = 110,
+  fade = 30,
   spotSize = 2,
 ): InteriorLightPool {
   const { pointSources, spotSources } = collectLights(root);
   const rangeSq = range * range;
+  /** How far a light's glow has come into view, 0 to 1: it takes its place bit by bit, so turning never makes others jump */
+  const inView = (view: THREE.Frustum, pos: THREE.Vector3, reach: number): number => {
+    let part = 1;
+    for (const plane of view.planes) part = Math.min(part, plane.distanceToPoint(pos) / reach + 1);
+    return part;
+  };
+  /** Lists in `out` what matters from here, sorted if it doesn't all fit, and returns the rank of the first left out */
+  const choose = <T extends PointSource>(sources: readonly T[], out: T[], slots: number, camera: THREE.Vector3, view?: THREE.Frustum): number => {
+    out.length = 0;
+    for (const s of sources) {
+      s.d2 = s.pos.distanceToSquared(camera);
+      if (s.d2 >= rangeSq) continue;
+      const reach = s.distance || range; // three.js: 0 means no limit
+      const part = view ? inView(view, s.pos, reach) : 1;
+      if (part <= 0) continue;
+      s.rank = Math.sqrt(s.d2) / reach / part;
+      out.push(s);
+    }
+    if (out.length <= slots) return Infinity;
+    out.sort((a, b) => a.rank - b.rank);
+    return out[slots].rank;
+  };
+  const strength = (s: PointSource, cut: number): number => {
+    const k = Math.min(1, fade > 0 ? (range - Math.sqrt(s.d2)) / fade : 1, cut < Infinity ? (cut - s.rank) / (cut * CUT_FADE) : 1);
+    return k * k * (3 - 2 * k);
+  };
 
   const pointPool: THREE.PointLight[] = [];
   const spotPool: THREE.SpotLight[] = [];
@@ -104,19 +139,11 @@ export function createInteriorLightPool(
   const nearPoints: PointSource[] = [];
   const nearSpots: SpotSource[] = [];
 
-  const update = (camera: THREE.Vector3) => {
+  const update = (camera: THREE.Vector3, view?: THREE.Frustum) => {
     lastCamera.copy(camera);
     hasCamera = true;
 
-    nearPoints.length = 0;
-    for (const s of pointSources) {
-      const dx = s.pos.x - camera.x;
-      const dy = s.pos.y - camera.y;
-      const dz = s.pos.z - camera.z;
-      s.d2 = dx * dx + dy * dy + dz * dz;
-      if (s.d2 < rangeSq) nearPoints.push(s);
-    }
-    if (nearPoints.length > pointPool.length) nearPoints.sort((a, b) => a.d2 - b.d2);
+    const pointCut = choose(pointSources, nearPoints, pointPool.length, camera, view);
     for (let i = 0; i < pointPool.length; i++) {
       const l = pointPool[i];
       const s = nearPoints[i];
@@ -124,24 +151,14 @@ export function createInteriorLightPool(
         l.intensity = 0;
         continue;
       }
-      const d = Math.sqrt(s.d2);
-      const k = fade > 0 ? Math.min(1, (range - d) / fade) : 1;
       l.position.copy(s.pos);
       l.color.copy(s.color);
-      l.intensity = s.intensity * k * k * (3 - 2 * k);
+      l.intensity = s.intensity * strength(s, pointCut);
       l.distance = s.distance;
       l.decay = s.decay;
     }
 
-    nearSpots.length = 0;
-    for (const s of spotSources) {
-      const dx = s.pos.x - camera.x;
-      const dy = s.pos.y - camera.y;
-      const dz = s.pos.z - camera.z;
-      s.d2 = dx * dx + dy * dy + dz * dz;
-      if (s.d2 < rangeSq) nearSpots.push(s);
-    }
-    if (nearSpots.length > spotPool.length) nearSpots.sort((a, b) => a.d2 - b.d2);
+    const spotCut = choose(spotSources, nearSpots, spotPool.length, camera, view);
     for (let i = 0; i < spotPool.length; i++) {
       const l = spotPool[i];
       const s = nearSpots[i];
@@ -149,13 +166,11 @@ export function createInteriorLightPool(
         l.intensity = 0;
         continue;
       }
-      const d = Math.sqrt(s.d2);
-      const k = fade > 0 ? Math.min(1, (range - d) / fade) : 1;
       l.position.copy(s.pos);
       l.target.position.copy(s.targetPos);
       l.target.updateMatrixWorld();
       l.color.copy(s.color);
-      l.intensity = s.intensity * k * k * (3 - 2 * k);
+      l.intensity = s.intensity * strength(s, spotCut);
       l.distance = s.distance;
       l.angle = s.angle;
       l.penumbra = s.penumbra;

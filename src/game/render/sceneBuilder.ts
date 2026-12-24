@@ -15,6 +15,11 @@ import { dressLaundromat } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
 import { dressSynchemLab } from './synchemLabInterior';
 import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
+import { towerOf } from '../data/towers';
+import { ceilingOf, walkInOf } from '../data/walkIns';
+import { dressWalkIn } from './walkInInterior';
+import { dressTower, dressTowerTop } from './towerInterior';
+import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
@@ -239,11 +244,25 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   // a tower draws its own walls: glass at the street and round the top, windowed storeys between
   if (intr.dressing === 'credit_tower') {
     dressCreditTower(group, b.color, b.accentColor ?? 0xe6b43c);
+    holdStill(group);
     addNeonDressing(group, { ...b, noRoofBeacon: true });
+    return group;
+  }
+  const spec = towerOf(b.id);
+  if (spec && intr.dressing === 'tower') {
+    dressTower(group, b, spec);
+    holdStill(group);
+    addNeonDressing(group, { ...b, noRoofBeacon: true });
+    return group;
+  }
+  if (spec && intr.dressing === 'tower_top') {
+    dressTowerTop(group, b, city.buildings.find(({ id }) => id === spec.id)!, spec);
+    holdStill(group);
     return group;
   }
   if (intr.dressing === 'credit_tower_top') {
     dressCreditTowerTop(group, b.color, b.accentColor ?? 0xe6b43c);
+    holdStill(group);
     return group;
   }
 
@@ -564,21 +583,54 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   group.add(beacon);
 }
 
+function addGable(group: THREE.Group, b: BuildingDef): void {
+  const { axis, color, rise } = b.houseRoof!;
+  const halfSpan = (axis === 'x' ? b.depth : b.width) / 2 + 0.55;
+  const length = (axis === 'x' ? b.width : b.depth) + 1.1;
+  const profile = new THREE.Shape();
+  profile.moveTo(-halfSpan, 0);
+  profile.lineTo(0, rise);
+  profile.lineTo(halfSpan, 0);
+  profile.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(profile, { depth: length, bevelEnabled: false });
+  roofGeo.translate(0, 0, -length / 2);
+  const houseRoof = new THREE.Mesh(roofGeo, flatMat(color, 0.9));
+  houseRoof.position.y = b.height - 0.02;
+  houseRoof.rotation.y = axis === 'x' ? Math.PI / 2 : 0;
+  houseRoof.castShadow = true;
+  houseRoof.receiveShadow = true;
+  group.add(houseRoof);
+}
+
 function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: InteriorCullVolume[]): THREE.Group {
-  if (b.interior) return createHollowInteriorBuilding(b, city, interiorVolumes);
+  const walkIn = b.interior?.dressing === 'walk_in' ? walkInOf(b.id) : undefined;
+  if (b.interior && !walkIn) return createHollowInteriorBuilding(b, city, interiorVolumes);
 
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
 
-  const bodyGeo = new THREE.BoxGeometry(b.width, b.height, b.depth, 1, !b.houseRoof && b.height > 8 ? 2 : 1, 1);
-  applyWindowUVs(bodyGeo, b.width, b.height, b.depth);
+  // a walk-in building is solid from its ground-floor ceiling up, its windows where they always were
+  const from = walkIn ? ceilingOf(b) + 0.05 : 0;
+  if (walkIn) {
+    dressWalkIn(group, b, walkIn);
+    holdStill(group);
+  }
+  const bodyH = b.height - from;
+  const minY = -bodyH * 0.5 - from; // the street, so a walk-in's upper floors aren't shaded like a ground floor
+  const bodyGeo = new THREE.BoxGeometry(b.width, bodyH, b.depth, 1, !b.houseRoof && b.height > 8 ? 2 : 1, 1);
+  applyWindowUVs(bodyGeo, b.width, bodyH, b.depth);
+  if (from) {
+    const uv = bodyGeo.attributes.uv as THREE.BufferAttribute;
+    const normal = bodyGeo.attributes.normal;
+    for (let i = 0; i < uv.count; i++) if (Math.abs(normal.getY(i)) < 0.5) uv.setY(i, uv.getY(i) + from / 28);
+  }
   let bodyMat: THREE.MeshStandardMaterial;
   if (b.houseRoof) {
-    bakeVerticalAO(bodyGeo, { minY: -b.height * 0.5, height: b.height, bottomFactor: 0.74, aoHeight: Math.min(2.4, b.height * 0.5) });
+    bakeVerticalAO(bodyGeo, { minY, height: b.height, bottomFactor: 0.74, aoHeight: Math.min(2.4, b.height * 0.5) });
     bodyMat = flatMat(b.color, 0.93, 0.02);
   } else {
     bakeVerticalAO(bodyGeo, {
-      minY: -b.height * 0.5,
+      minY,
       height: b.height,
       bottomFactor: 0.72,
       aoHeight: Math.min(7.5, b.height * 0.45),
@@ -587,12 +639,12 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
     bodyMat = getSharedWindowMaterial(1.25);
   }
   const body = new THREE.Mesh(bodyGeo, bodyMat);
-  body.position.y = b.height * 0.5;
+  body.position.y = (b.height + from) * 0.5;
   body.castShadow = true;
   body.receiveShadow = true;
-  group.add(body);
+  if (!walkIn || !b.houseRoof) group.add(body);
 
-  if (!b.houseRoof) {
+  if (!b.houseRoof && !walkIn) {
     const lobbyH = Math.min(3.2, b.height * 0.45);
     const plinthGeo = new THREE.BoxGeometry(b.width + 0.14, lobbyH, b.depth + 0.14);
     bakeVerticalAO(plinthGeo, { minY: -lobbyH * 0.5, height: lobbyH, bottomFactor: 0.68, aoHeight: lobbyH * 0.7 });
@@ -630,22 +682,9 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
   }
 
   if (b.houseRoof) {
-    const { axis, color, rise, front } = b.houseRoof;
-    const halfSpan = (axis === 'x' ? b.depth : b.width) / 2 + 0.55;
-    const length = (axis === 'x' ? b.width : b.depth) + 1.1;
-    const profile = new THREE.Shape();
-    profile.moveTo(-halfSpan, 0);
-    profile.lineTo(0, rise);
-    profile.lineTo(halfSpan, 0);
-    profile.closePath();
-    const roofGeo = new THREE.ExtrudeGeometry(profile, { depth: length, bevelEnabled: false });
-    roofGeo.translate(0, 0, -length / 2);
-    const houseRoof = new THREE.Mesh(roofGeo, flatMat(color, 0.9));
-    houseRoof.position.y = b.height - 0.02;
-    houseRoof.rotation.y = axis === 'x' ? Math.PI / 2 : 0;
-    houseRoof.castShadow = true;
-    houseRoof.receiveShadow = true;
-    group.add(houseRoof);
+    addGable(group, b);
+    if (walkIn) return group;
+    const { front } = b.houseRoof;
     const entry = new THREE.Group();
     const frontYaw = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[front];
     const frontage = front === 'south' || front === 'north' ? b.depth : b.width;
@@ -674,7 +713,7 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
     const frame = flatMat(trim, 0.76);
     const glass = flatMat(0x293d47, 0.38, 0.3);
     const displayWidth = (b.width - 3.8) / 2;
-    for (const side of [-1, 1]) {
+    for (const side of walkIn ? [] : [-1, 1]) {
       const surround = new THREE.Mesh(new THREE.BoxGeometry(displayWidth + 0.23, 2.15, 0.15), frame);
       surround.position.set(side * (1.15 + displayWidth / 2), 1.44, front + 0.11);
       const pane = new THREE.Mesh(new THREE.BoxGeometry(displayWidth - 0.15, 1.75, 0.09), glass);
@@ -691,12 +730,12 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
     doorGlass.position.set(0, 1.63, front + 0.25);
     doorGlass.userData.shopGlass = b.id+'/door';
     const shade = new THREE.Mesh(new THREE.BoxGeometry(b.width - 0.8, 0.17, 1.05), flatMat(awning, 0.85));
-    shade.position.set(0, 2.75, front + 0.57);
+    shade.position.set(0, walkIn ? 3.1 : 2.75, front + 0.57);
     shade.castShadow = true;
     const signWidth = Math.min(9.2, b.width - 1.1);
     const sign = createNeonSign(b.name, b.accentColor ?? trim, signWidth);
     sign.position.set(0, shade.position.y + 0.26 + signWidth / 8, front + 0.16);
-    group.add(door, doorGlass, shade, sign);
+    group.add(...(walkIn ? [] : [door, doorGlass]), shade, sign);
   } else {
     addNeonDressing(group, b);
   }
@@ -1373,7 +1412,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const prop of city.props) {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
-    if (prop.id.startsWith('ct_') && (prop.kind === 'counter' || prop.kind === 'table')) continue; // drawn by creditTowerInterior.ts
+    if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
+    if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);

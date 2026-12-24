@@ -138,7 +138,7 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
     mount: 'facade_south',
     width: 18,
     height: 9,
-    centerY: 16.5,
+    centerY: 13, // one row of windows clear of the roof band
   },
   {
     buildingId: 'exchange_telegraph',
