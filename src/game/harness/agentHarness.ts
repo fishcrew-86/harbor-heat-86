@@ -1,8 +1,11 @@
 import { formatGameClock } from '../modes/economy';
-import type { AgentState, GunItemKind, ItemKind, PlayerInput, PrinterKind, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
+import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
+import { resolveCityPlacementVec3 } from '../data/sites';
+import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { OPEN_GUARD_SEC } from '../sim/itemScreens';
 import { clamp, distXZ, getDistrictAt, isInOutskirts, normalizeAngle, querySupportSurface } from '../sim/math';
 import { findRoadPath } from '../sim/pathfinding';
 import { GameSimulation } from '../sim/simulation';
@@ -23,7 +26,7 @@ export const TICK_DT = 1 / 60;
 /** One-tick button presses, mirroring the keyboard bindings in src/game/index.ts */
 export type ButtonAction =
   | 'interact' // E
-  | 'hold_interact' // hold E (picks up a money printer)
+  | 'hold_interact' // hold E
   | 'enter_exit' // F
   | 'drop' // G
   | 'hand_off' // T
@@ -56,25 +59,8 @@ export interface HoldInput {
   turnDeg?: number;
 }
 
-/** Hideout terminal / burner phone actions (the HUD buttons) */
-export type MenuAction =
-  | `freight:${number}`
-  | 'accept_freight'
-  | 'buy_locker'
-  | 'buy_sidearm'
-  | `buy_gun:${GunItemKind}`
-  | `buy_suppressor:${GunItemKind}`
-  | 'pay_debt'
-  | 'take_stash'
-  | 'take_hidden'
-  | 'repair_respray'
-  | 'ram_bumper'
-  | 'upgrade_estate'
-  | 'hire_ai_fleet'
-  | `fleet:${number}:${'east' | 'pier' | 'park'}`
-  | `buy_tool:${UtilityToolId}`
-  | `buy_printer:${PrinterKind}`
-  | `buy_front:${string}`;
+/** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'pay_debt';
 
 export interface PointOfInterest {
   id: string;
@@ -258,35 +244,30 @@ export class AgentHarness {
     }
   }
 
-  /** Trigger a hideout terminal / burner phone button exactly like the HUD does */
+  /** Trigger a burner phone button exactly like the HUD does */
   public menu(action: MenuAction): void {
     const s = this.sim;
     if (action.startsWith('freight:')) s.hideoutAcceptFreightJob(Number(action.slice(8)));
-    else if (action.startsWith('fleet:')) {
-      const [, slot, route] = action.split(':');
-      if (route === 'east' || route === 'pier' || route === 'park') s.assignFleet(Number(slot), route);
-    } else if (action.startsWith('buy_tool:')) s.hideoutBuyTool(action.slice(9) as UtilityToolId);
-    else if (action.startsWith('buy_gun:')) s.hideoutBuyGun(action.slice(8) as GunItemKind);
-    else if (action.startsWith('buy_suppressor:')) s.hideoutBuySuppressor(action.slice(15) as GunItemKind);
-    else if (action.startsWith('buy_printer:')) s.hideoutBuyPrinter(action.slice(12) as PrinterKind);
-    else if (action.startsWith('buy_front:')) s.hideoutBuyFront(action.slice(10));
-    else {
-      const map: Record<string, () => void> = {
-        accept_freight: () => s.hideoutAcceptFreightJob(),
-        buy_locker: () => s.placeOrder('tool_locker'),
-        buy_sidearm: () => s.hideoutBuyGun('sidearm'),
-        pay_debt: () => s.payDebt(),
-        take_stash: () => s.hideoutTakeStash(),
-        take_hidden: () => s.hideoutTakeHidden(),
-        repair_respray: () => s.hideoutRepairAndRespray(),
-        ram_bumper: () => s.hideoutEquipRamBumper(),
-        upgrade_estate: () => s.hideoutUpgradeRealEstate(),
-        hire_ai_fleet: () => s.hideoutHireAiFleet(),
-      };
-      const fn = map[action];
-      if (!fn) throw new Error(`Unknown menu action: ${action}`);
-      fn();
+    else if (action === 'accept_freight') s.hideoutAcceptFreightJob();
+    else if (action === 'pay_debt') s.payDebt();
+    else throw new Error(`Unknown menu action: ${action}`);
+    this.wait(0.1);
+  }
+
+  /** [E] on a usable item or counter (#542): opens its screen if none is open, then presses its main button */
+  public use(): void {
+    if (!this.sim.screens.open) {
+      this.press('interact');
+      if (!this.sim.screens.open) throw new Error(`Nothing opened: ${this.observe().prompt} / ${this.observe().events.at(-1)}`);
     }
+    this.wait(OPEN_GUARD_SEC);
+    this.press('interact');
+  }
+
+  /** Press a button on the open screen, exactly like a click. Throws when no screen is open. */
+  public screen(action: string, key = ''): void {
+    if (!this.sim.screens.open) throw new Error(`No screen is open. Prompt: ${this.observe().prompt}`);
+    this.sim.screens.act(action, key);
     this.wait(0.1);
   }
 
@@ -738,6 +719,7 @@ export class AgentHarness {
       heist: snap.activeHeist ? { name: snap.activeHeist.label, progress: round1(snap.activeHeist.progress) } : null,
       raid: c.activeRaid ? { front: c.activeRaid.frontName, secondsLeft: Math.ceil(c.activeRaid.timeRemainingSec) } : null,
       prompt: snap.contextPrompt,
+      screen: snap.screen ? { id: snap.screen.id, name: snap.screen.name, main: snap.screen.main } : null,
       events,
       nearby: { vehicles: nearbyVehicles.slice(0, 6), items: nearbyItems.slice(0, 8), agents: nearbyAgents.slice(0, 6), places: nearbyPlaces },
     };
@@ -776,6 +758,34 @@ export class AgentHarness {
     me.pos = { x, y, z };
     me.vel = { x: 0, y: 0, z: 0 };
     this.wait(0.1);
+  }
+
+  /** Stand at a usable item or counter, facing it, and open its screen (#542). `id` is a StationId, or a Front's id. */
+  public cheatStation(id: string): void {
+    const { sim } = this, { city, career: c } = sim, me = sim.getLocalAgent();
+    sim.screens.close();
+    const home = city.buildings.find((b) => b.id === c.activeHideoutId)!;
+    const kinds: Record<string, (kind: string) => boolean> = {
+      bed: (k) => k.startsWith('bed_'), cash_stash: (k) => ['shoebox', 'lockbox', 'strongbox'].includes(k), printer: (k) => k.startsWith('printer_'),
+    };
+    const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
+    const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter' }[id];
+    const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
+    const at = placed ? { x: placed.x, y: placed.y, z: placed.z }
+      : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
+      : id === 'keypad' && sale ? getHideoutKeypadWorldPos(sale)
+      : id === 'fence' ? resolveCityPlacementVec3(city, 'fence')
+      : counter ? resolveCityPlacementVec3(city, counter)
+      : front ? { x: front.x, y: front.baseY, z: front.z } : null;
+    if (!at) throw new Error(`Nothing to use: ${id}. Place it in your hideout first.`);
+    if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
+    this.cheatTeleport(at.x, at.z, at.y);
+    if (!sim.screens.stations(me).length) this.wait(0.3);
+    const station = sim.screens.stations(me).find((s) => s.id === id || s.ref === id);
+    if (!station) throw new Error(`${id} is out of reach at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`);
+    sim.screens.openStation(station);
+    this.wait(OPEN_GUARD_SEC);
   }
 
   /** Stand a civilian somewhere for 10 s (tests and captures). Returns their id, or -1 without a population. */

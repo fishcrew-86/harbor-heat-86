@@ -187,7 +187,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Tune when built:** Small printers have the best return per dollar (four on tier 1 cost $6,000 and earn $4,000 a day). Check them against freight and other hustles so they don't crowd out Play Your Way. Options: a higher Small price or lower Daily Max, a cap on Smalls per Hideout, or tuning against freight pay per in-game day.
   - **Buying:** cash only, on the **Darkweb Storefront**, with no crafting for now. The printer is left at a **Dead-Drop** and needs a van or bigger to bring home.
   - **Power:** each Hideout tier has a **Power Limit** (4 / 8 / 14). A printer over the limit can be placed but stays off.
-  - **Using it:** looking at a printer shows a card with its name, state (Printing / Daily max reached / No power), today's count ("$600 / $1,000 today"), **[E] Collect** and **[Hold E] Pick up**. Collected cash goes on the player until stashed. A picked-up printer keeps its stored cash.
+  - **Using it:** looking at a printer shows a card with its name, state (Printing / Daily max reached / No power), today's count ("$600 / $1,000 today") and its cash. **[E]** opens its screen, **[E]** again collects, and picking it up is a button there. Collected cash goes on the player until stashed. A picked-up printer keeps its stored cash.
   - **Alerts:** a burner-phone text when a printer reaches its Daily Max or loses power.
   - **Power Cooler:** a placeable device that gives printers within 3 m +25% Daily Max. It draws 1 power and costs $3,200 Clean on the Darkweb Storefront. Boosts don't stack.
   - **Risk:** printers are **Illicit Goods** (ADR-015): seized in a **Bust** if carried and taken in **Hideout Raids** and gang raids. Whether a printer in **Hidden Storage** can print is decided with raid behavior (ADR-018).
@@ -254,7 +254,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Single-Hideout Ownership & Permanent Reservation:** Each player owns **at most one Hideout at a time**. Purchasing a Hideout permanently reserves it for that player even while offline; other players cannot purchase another player's Hideout or another crew's Starter Bay.
-  - **Visit-to-Purchase:** Players browse and purchase an unowned Hideout by physically visiting its **For Sale Keypad** and pressing `[E]` to inspect tier, Power Limit, and Hidden Storage specs (For Sale properties are pinned on the GPS/map). Remote purchase via `[U]` is not allowed.
+  - **Visit-to-Purchase:** Players browse and purchase an unowned Hideout by physically visiting its **For Sale Keypad** and pressing `[E]` to see its tier, Power Limit and Hidden Storage; `[E]` again buys it (For Sale properties are pinned on the GPS/map). There is no remote purchase.
   - **Full Sticker Price & "Moving Day" Logistics:** Buying a new Hideout costs its full sticker price (no trade-in discount). **No items are lost or force-refunded:** everything from the previous Hideout (placed items and Hidden Storage contents) is automatically packed into physical **Moving Boxes** (small items) and **Moving Crates** (larger equipment like Money Printers and Power Coolers) for the player to load into a vehicle and haul to the new Hideout.
   - **Placeable Inventory & Placement Mode:**
     - Each Hideout exposes a **Placeable Inventory** listing all items the player owns and has stored that are not currently placed.
@@ -319,7 +319,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-025: Hideout Essentials & a Town Clock That Sleeping Never Moves
 - **Status:** Proposed
 - **Decision:**
-  - **Essentials** are the placeable items that replace the [U] terminal (ADR-014). They draw no power, and only the owner can use them (ADR-022):
+  - **Essentials** are the placeable items that make a Hideout work (ADR-014). They draw no power, and only the owner can use them (ADR-022). Each opens its own Item Screen (ADR-026):
     - **Laptop:** opens the Darkweb Storefront. Orders arrive at an alley Dead-Drop after a short delay; large ones need a van or bigger.
     - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in after two hours or more away. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
     - **Cash Stash** (Shoebox, Lockbox, Strongbox): holds Dirty Cash put in and taken out by hand.
@@ -347,10 +347,11 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - **Scope:** menus only. The HUD keeps its current look.
-  - **Look:** charcoal panels, one lime accent, bold slanted titles, our own icons and fonts. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
-  - **Layouts:** objects (Cash Stash, Tool Locker, trunk) open small panels beside the object, so the world stays in view. Shops (Darkweb Storefront, fences) use large pages with tabs and prices.
-  - **Laundering screen:** "cash in, clean money out", at the **back counter** of a Front. Laundering happens only at Fronts.
-  - **Burner phone (#172):** a chunky 1986 handset with charcoal and lime screens.
+  - **Look:** every menu follows the Burner Phone: chunky 1986 plastic, dark LCD screens, bright app icons and our own fonts. Money keeps the HUD's colours: green for Clean Cash, gold for Dirty Cash.
+  - **Item Screens:** every usable item and counter opens its own screen, shaped like the object: a laptop, a steel locker, a key board, a cash register, a clipboard. The world stays in view and time keeps going.
+  - **One key:** **[E]** opens the screen, **[E]** again does its main action, and **Esc** closes it. [E] never undoes what you just did, and a quick double tap only opens. Picking things up, doors and vehicles stay a single press. There is no menu that works away from its item.
+  - **Laptop:** three apps. **Darkweb** sells, **Orders** tracks the parcel, **Hideout** shows power and items not placed yet.
+  - **Laundering** happens at a Front's cash register, and only at Fronts.
   - **Inventory:** items take squares by size and can be rotated; small goods and cash stack. Everyone has pockets, and a worn Backpack adds space. The game doesn't pause.
   - **Worn gear:** two weapons, armour, mask and Backpack, using no grid space.
   - **Quick Bar:** 3 slots shared by weapons and tools, shown in the HUD's Hands panel. Only what is on it can be used; the worn mask doesn't need a slot. Any number of tools can be carried if they fit.
@@ -360,8 +361,8 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Busts and going down** take Illicit Goods from anywhere on the player. The Backpack and legal items stay.
   - **Controls:** Tab opens the Inventory, R rotates, Ctrl-click moves an item across.
   - **Order:** the lost-tools fix (#315), menu style and icons, Inventory, then the Essentials (ADR-025) and the phone.
-  - **Still open:** each item's rarity; grid and stack sizes; each Front's back counter (the laundromat's spot is on the pavement today); moving existing saves into the grid.
-- **Rationale:** Today's menus read like a debug screen. A sized grid makes carrying a choice and gives Backpacks a purpose, while keeping big loot out of it protects hauling and getaways. The illicit badge shows what a Bust would cost.
+  - **Still open:** each item's rarity; grid and stack sizes; moving existing saves into the grid.
+- **Rationale:** The old menus read like a debug screen: walls of text with no shape, one of which worked from anywhere. A screen that looks like the object tells you what it does before you read it. A sized grid makes carrying a choice and gives Backpacks a purpose, while keeping big loot out of it protects hauling and getaways. The illicit badge shows what a Bust would cost.
 - **Considered Options:** a purple and neon menu skin (rejected by the crew); big loot in the Inventory (rejected: vehicles would matter less); a secure pouch (rejected: weakens Busts); separate weapon keys (rejected: going armed should cost a tool slot).
 
 ---
