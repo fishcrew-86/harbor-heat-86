@@ -239,6 +239,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - Vehicles fall at real gravity (9.8 m/s²). Nitro is removed: Shift does nothing in a car.
   - The car's body rides on four sprung wheels. It squats under power, dives under braking, leans in turns and drops its wheels in the air.
+  - Cars are quick off the line but modest at the top: 97 km/h for the coupe, 85 for the sedan. The tyres grip hard, and only the handbrake makes a car slide.
   - A grounded car rides its surface. Where ordinary ground falls away (the top of a drive-up ramp, a crest, a deck edge), the car is held down while its wheels still reach the road, so only a fast car flies. A stunt ramp instead throws the car along its lip. No ramp has an extra "launch" boost.
   - Driveable ramps (about 15° or less) keep cars planted at normal speed. Stunt ramps are kickers that curl up from an almost flat foot.
   - In the air the nose follows the arc: up off the lip, then down towards the landing. A/D turns a little and W/S tips the nose. Cars land on their springs, keep most of their speed, and only a very hard nose-down landing costs health.

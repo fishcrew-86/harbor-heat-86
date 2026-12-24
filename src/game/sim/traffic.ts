@@ -316,14 +316,16 @@ export class TrafficFleet {
     const waiting: Driver[] = [];
     for (const car of this.drivers) {
       const remaining = car.path.length - car.s;
+      const lane = this.lanes[car.lane];
+      const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
+      // a crossing in the middle of a street counts too
+      const atCrossing = car.speed < 0.01 && lane.stops.some(s => Math.abs(s.distance-car.s) < 0.01);
+      car.lineWait = atLine || atCrossing ? (car.lineWait ?? 0) + dt : 0;
       if (remaining > 12 || remaining < 0) continue;
       if (!car.ticket) car.ticket = ++this.sequence;
-      const lane = this.lanes[car.lane];
       const crossing = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing));
       let blocked = crossing || !this.exitClear(car.path.next, obstacles);
       // Change intent only while stopped at the line, never mid-turn or for a pedestrian.
-      const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
-      car.lineWait = atLine ? (car.lineWait ?? 0) + dt : 0;
       car.blockedSeconds = blocked && !crossing && atLine ? (car.blockedSeconds ?? 0) + dt : 0;
       if (car.blockedSeconds >= 3) {
         const alternate = this.paths[car.lane].find(path =>
@@ -353,8 +355,9 @@ export class TrafficFleet {
       car.reserved = owns && exit ? this.crossings[exit.crossing - 1] : undefined;
       // Give a long-waiting driver a gap between groups of walkers. A request
       // only affects new arrivals at the kerb. Occupied crossings still block.
-      const wait = car.lineWait ?? 0;
-      if (!owns && wait >= REQUEST_AFTER && wait < REQUEST_AFTER + REQUEST_SECONDS) {
+      // Still waiting after that, it asks again.
+      const wait = (car.lineWait ?? 0) % (REQUEST_AFTER + REQUEST_SECONDS);
+      if (!owns && wait >= REQUEST_AFTER) {
         const entry = lane.stops.find(s => Math.abs(s.distance-car.s) < 0.01 && this.busy.has(s.crossing));
         const stop = entry ?? exit;
         if (stop) car.reserved = this.crossings[stop.crossing - 1];

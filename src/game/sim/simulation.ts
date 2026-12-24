@@ -110,7 +110,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { canSee, Perception } from './perception';
 import { ShopGlass } from './shopGlass';
-import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
+import { computeBotVehicleInput, inspectionChance, steerToward, unwedge } from './botAI';
 import {
   cashInCarriedItems,
   createItem,
@@ -2810,6 +2810,9 @@ export class GameSimulation {
       run.driver.freightGoal = run.step(this.career, dt, this.fleetRoll, this.sandbox.pushEvent);
     }
     const fleet = this.traffic ?? this.patrolFleet;
+    // Bots steer round each other's cars as well as the traffic, or two that meet nose to nose push for ever
+    const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id && this.agents.some((a) => a.id === v.driverId && a.isBot))
+      .map((v) => ({ id: v.id, pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 }));
     const solo = this.population && this.roomSync.isHost && !this.roomSync.peers.size;
     const walkers = fleet && this.population ? this.population.people.map(p => p.pos) : [];
     for (const v of this.vehicles) {
@@ -2860,7 +2863,7 @@ export class GameSimulation {
             this.elapsedSec,
             this.career.activeRaid,
             !!patrol,
-            fleet?.cars,
+            [...(fleet?.cars ?? []), ...bots.filter((b) => b.id !== v.id)],
             this.perception.zones,
             this.perception.tracked?.pos
           );
@@ -2874,6 +2877,8 @@ export class GameSimulation {
             this.initializedPatrols.add(v);
             patrol.releasePatrol(v);
           }
+          // a cruiser boxing the player in keeps pushing; anywhere else a wedged bot backs out
+          if (cmd && distXZ(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
           if (cmd) stepVehiclePhysics(v, cmd, this.city, activeColliders, dt, false);
         }
       } else {

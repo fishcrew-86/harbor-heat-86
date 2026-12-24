@@ -66,19 +66,19 @@ Cars follow real gravity (9.8 m/s², ADR-021) and their bodies ride on four spri
 
 - **Driveable ramps** (garage, deck, terrace and return ramps): keep them at about 15° or less, so a car stays planted over the top at normal speed and only hops at high speed. Make each ramp's top meet its deck or roof flush, with no step.
 - **Hills and road crests** follow the same rule. A gentle crest keeps cars down, and a sharp break-over at speed throws them a little. Shape terrain crests on purpose where a hop is wanted.
-- **Stunt jumps** are free-standing kickers that curl up from an almost flat foot (#168). They are 10–12 m long and rise 1.2–1.9 m, with a lip of about 17–20°. Speed does the rest: a longer run-up is a longer jump. Each jump has a real gap, a named landing target and a minimum clearing speed. A car below that speed falls into a drop-down recovery.
+- **Stunt jumps** are free-standing kickers that curl up from an almost flat foot (#168). They are 10–12 m long and rise 1.7–2.4 m, with a lip of about 17–20°. Speed does the rest: a longer run-up is a longer jump. Each jump has a real gap, a named landing target and a minimum clearing speed. A car below that speed falls into a drop-down recovery.
 - **Landings:** cars come down nose first, squat, bounce once on the springs and keep most of their speed. Size each landing zone for the arc at full throttle with no nitro.
 
-Time in the air and distance from the lip, at each car's full speed:
+Speed at the lip, time in the air and distance from the lip, flat out from a normal run-up (15 m on the rooftop, 30–40 m on the street):
 
-| Ramp | Coupe (130 km/h) | Sedan (101 km/h) | Van (71 km/h) |
-| --- | --- | --- | --- |
-| Rooftop | 3.0 s, 101 m | 2.0 s, 56 m | 2.1 s, 37 m |
-| Plaza | 2.6 s, 80 m | 1.5 s, 42 m | 1.4 s, 29 m |
-| Canal | 2.7 s, 92 m | 2.1 s, 57 m | 1.6 s, 31 m (in the water) |
-| Alley | 2.1 s, 54 m | 1.6 s, 44 m | 1.1 s, 23 m |
+| Ramp | Coupe | Sedan | Van | Truck |
+| --- | --- | --- | --- | --- |
+| Rooftop | 73 km/h, 2.2 s, 43 m | 65 km/h, 2.0 s, 36 m | 57 km/h, 1.7 s, 28 m | 53 km/h, 1.6 s, 25 m |
+| Plaza | 90 km/h, 1.4 s, 34 m | 80 km/h, 1.1 s, 25 m | 69 km/h, 18 m (short of the roof) | 62 km/h, 19 m (short of the roof) |
+| Canal | 90 km/h, 2.5 s, 59 m | 80 km/h, 2.2 s, 48 m | 67 km/h, 1.8 s, 33 m | 60 km/h, 30 m (in the water) |
+| Alley | 87 km/h, 1.9 s, 44 m | 78 km/h, 1.7 s, 37 m | 67 km/h, 1.5 s, 28 m | 62 km/h, 1.4 s, 24 m |
 
-The targets are placed for the sedan at full speed. A jump predicted to last 1.25 s or more is shown from the roadside camera, so keep a clear spot beside the flight that can see the landing. Check a jump with the `ramps:` scenarios in `test:scenarios` and the `npm run record -- jumps` recording.
+Top speeds are 97 km/h (coupe), 85 (sedan), 70 (van), 63 (truck) and 94 (police). The targets are placed for the sedan at full speed. A jump predicted to last 1.25 s or more is shown from the roadside camera, so keep a clear spot beside the flight that can see the landing. Check a jump with the `ramps:` scenarios in `test:scenarios` and the `npm run record -- jumps` recording.
 
 ## Navigation and acceptance
 

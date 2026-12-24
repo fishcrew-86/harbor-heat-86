@@ -54,7 +54,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         let landed = false;
         for (let i = 0; i < 480; i++) {
           landed ||= car.grounded && Math.abs(car.pos.y - stash.y) < 0.3;
-          h.hold({ throttle: landed ? (car.speed > 0.5 ? -1 : 0) : car.speed < 26 ? 1 : 0 }, 1 / 60);
+          h.hold({ throttle: landed ? (car.speed > 0.5 ? -1 : 0) : car.speed < 22.5 ? 1 : 0 }, 1 / 60);
         }
         expect(landed && Math.abs(car.pos.y - stash.y) < 0.1, `the ${archetype} should stop on the roof (${JSON.stringify(car.pos)})`);
         expect(distXZ(car.pos, stash) < 12 && car.health === car.maxHealth, `the ${archetype} should be unhurt and near the stash`);

@@ -36,13 +36,15 @@ const STEP_DOWN = 0.35;
  * hard (m/s²) while its wheels still reach the ground, so ordinary speeds stay planted and only fast cars fly. A stunt
  * ramp has no such mercy: the car leaves at the lip's own angle (#515).
  */
-const CREST_PULL = 60;
+const CREST_PULL = 43;
 /** Sideways grip (m/s²) before the tyres let go, and with the handbrake locking the rear wheels (#515) */
-const GRIP = { coupe: 30, sedan: 27, van: 24, truck: 23, police: 32, boat: 0, plane: 0 };
+const GRIP = { coupe: 56, sedan: 43, van: 32, truck: 29, police: 48, boat: 0, plane: 0 };
 const GRIP_HANDBRAKE = 8;
 /** How quickly the car takes up the turn the front wheels ask for (per second) */
-const TURN_IN = 16;
-const TURN_IN_HEAVY = 12;
+const TURN_IN = 22;
+const TURN_IN_HEAVY = 15;
+/** Share of the engine's pull that is gone by top speed: quick off the line, then it has to work for it */
+const PULL_FADE = 0.65;
 
 export function stepVehiclePhysics(
   v: VehicleState,
@@ -123,7 +125,7 @@ export function stepVehiclePhysics(
 
     if (effThrottle > 0.05) {
       if (fwdSpeed < -0.5) fwdSpeed += brakeForce * dt;
-      else fwdSpeed += effThrottle * accelForce * (v.gear === 1 ? 1.22 : 1.0) * dt;
+      else fwdSpeed += effThrottle * accelForce * (1 - PULL_FADE * clamp(fwdSpeed / spec.maxSpeed, 0, 1) ** 2) * dt;
     } else if (effThrottle < -0.05) {
       if (fwdSpeed > 0.5) fwdSpeed -= brakeForce * dt;
       else fwdSpeed += effThrottle * 12.5 * dt;

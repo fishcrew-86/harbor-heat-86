@@ -480,7 +480,7 @@ export class AgentHarness {
       if (ticks > 0 && ticks % 180 === 0) {
         if (dWpNow > bestWpDist - 1.0) {
           stuckChecks++;
-          unstickTicks = 70;
+          if (speed < 3) unstickTicks = 70; // already pulling away again: let it
           if (stuckChecks >= 4) {
             return { status: 'stuck', target: poi.id, simSeconds: round1(ticks * TICK_DT), distanceRemaining: round1(dFinal) };
           }
