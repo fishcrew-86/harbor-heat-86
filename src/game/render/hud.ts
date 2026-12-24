@@ -5,6 +5,7 @@ import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
+import { crewMarkers } from './crewMarkers';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
 import { ItemScreenUI } from './itemScreens';
@@ -451,6 +452,12 @@ export class GameHUD {
       distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
     }
 
+    // spots friends pinned (#398)
+    const crewPins = crewMarkers(snap.peers, wp).flatMap(({ pin, color }) => pin ? [{
+      color,
+      rel: (((Math.atan2(pin.x - snap.localAgent.pos.x, snap.localAgent.pos.z - pin.z) * 180) / Math.PI - deg + 540) % 360) - 180,
+    }] : []);
+
     setHtml(this.compassBar, `
       <div class="sr-cmp-row">
         <span class="sr-cardinal"><b>${cardinal}</b>${String(Math.round(deg) % 360).padStart(3, '0')}°</span>
@@ -458,7 +465,7 @@ export class GameHUD {
         <span class="sr-heat-wrap ${heat >= 3 ? 'sr-heat-hot' : ''} ${heatFlash ? 'sr-heat-flash' : ''}" title="${cooling ? `Police heat ${heat}/5: it cools down while you stay in the Safe Zone` : `Police heat ${heat}/5`}"><span class="sr-heat-lbl">${heatLabel}</span>${heatPips}</span>
         ${snap.inOutskirts ? '<span class="sr-zone sr-zone-safe">SAFE ZONE</span>' : '<span class="sr-zone sr-zone-city">CITY</span>'}
       </div>
-      ${this.renderTape(deg, relBearing)}
+      ${this.renderTape(deg, relBearing, crewPins)}
     `);
     const alerts: string[] = [];
     if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE: HEAT COOLS DOWN HERE</span>');
@@ -722,7 +729,7 @@ export class GameHUD {
   }
 
   /** Heading tape: ±75° of ticks around the current heading, with the objective as a large chevron (clamped to the edge when outside the tape). */
-  private renderTape(deg: number, rel: number | null): string {
+  private renderTape(deg: number, rel: number | null, crewPins: { color: string; rel: number }[]): string {
     const span = 150;
     const half = span / 2;
     const names: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
@@ -734,6 +741,10 @@ export class GameHUD {
       parts.push(name
         ? `<span class="sr-tape-lbl ${name.length === 1 ? 'sr-tape-major' : ''}" style="left:${pct.toFixed(2)}%">${name}</span>`
         : `<span class="sr-tape-tick" style="left:${pct.toFixed(2)}%"></span>`);
+    }
+    for (const pin of crewPins) {
+      const at = Math.max(-half + 3, Math.min(half - 3, pin.rel));
+      parts.push(`<span class="sr-tape-crew" style="left:${(((at + half) / span) * 100).toFixed(2)}%;color:${pin.color}"><svg viewBox="0 0 10 14"><path d="M5 13 L1.2 7 A4.2 4.2 0 1 1 8.8 7 Z" fill="currentColor" stroke="#05020a" stroke-width="1"/></svg></span>`);
     }
     if (rel !== null) {
       const off = Math.abs(rel) > half - 6;
@@ -889,6 +900,8 @@ export class GameHUD {
       .sr-tape-major { color: var(--hh-ink); font-size: 13px; }
       .sr-tape-center { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; margin-left: -5px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 5px solid var(--hh-gold); }
       .sr-tape-obj { position: absolute; top: 1px; height: 16px; margin-left: -8px; color: var(--hh-pink); filter: drop-shadow(0 0 3px rgba(255,79,154,0.9)); }
+      .sr-tape-crew { position: absolute; top: 1px; margin-left: -6px; }
+      .sr-tape-crew svg { display: block; width: 12px; height: 16px; }
       .sr-tape-obj svg { display: block; width: 16px; height: 16px; flex: 0 0 16px; }
       .sr-tape-obj-off svg { animation: sr-blink 1s steps(2) infinite; }
       @keyframes sr-blink { 50% { opacity: 0.3; } }
