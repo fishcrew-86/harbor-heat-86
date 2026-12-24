@@ -2,7 +2,7 @@ import { fightFish, FISH, fishPrice, lbText, pickFish, rollWeight, type CaughtFi
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, CareerEconomyState, CityConfig, PlayerInput, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
-import { FishFight, type FightEnd } from './fishFight';
+import { FishFight, ROAM_M, type FightEnd } from './fishFight';
 import { distXZ, querySupportSurface } from './math';
 
 export function fishingSpots(city: CityConfig) {
@@ -20,8 +20,8 @@ export const FLIGHT_SEC = 0.8;
 /** The float goes under for this long */
 export const TAKE_SEC = 1.3;
 const SPOT_M = 3;
-/** How far along the dock you can follow a fish */
-const ROAM_M = 7;
+/** The shore slopes: following a fish stops this far below the fishing spot, or at the water */
+const SLOPE_M = 1.2;
 const JUNK = 0.08;
 
 type Report = (text: string, tone: 'info' | 'success' | 'alert') => void;
@@ -67,6 +67,21 @@ export class Fishing {
       return this.spots.find(p => Math.abs(a.pos.y - p.y) < 1.5 && distXZ(a.pos, p) < reach);
   }
 
+  /** Still close enough to hold the line. Height doesn't count: the shore slopes down beside the spots. */
+  private holding(a: AgentState, spot: Spot, reach: number) {
+    return a.alive && !a.vehicleId && !a.masked && distXZ(a.pos, spot) < reach;
+  }
+
+  /** Which way along the dock there is nowhere left to walk: -1 left, 1 right, 0 neither */
+  private blocked(a: AgentState, way: number): number {
+    const { yaw, spot } = this.line!;
+    if (!way) return 0;
+    const side = Math.sign(way);
+    if (this.walked(a) * side >= ROAM_M) return side;
+    const ahead = querySupportSurface(this.city, a.pos.x - Math.cos(yaw) * side * 0.6, a.pos.z + Math.sin(yaw) * side * 0.6, a.pos.y);
+    return ahead.isWater || ahead.y < spot.y - SLOPE_M ? side : 0;
+  }
+
   /** The float is under: strike now */
   get biting() {
     const l = this.line;
@@ -96,8 +111,7 @@ export class Fishing {
     const quiet = { ...input, interact: false, drop: false, trade: false, fireSidearm: false, fireHeld: false, jump: false };
     if (l.phase !== 'fight') return quiet;
     // the mouse and W/S belong to the rod now; A and D still walk the dock
-    const walked = this.walked(a);
-    const strafe = (input.strafe > 0 && walked >= ROAM_M) || (input.strafe < 0 && walked <= -ROAM_M) ? 0 : input.strafe;
+    const strafe = this.blocked(a, input.strafe) ? 0 : input.strafe;
     return { ...quiet, throttle: 0, steer: 0, strafe, sprint: false, lookDeltaX: 0, lookDeltaY: 0 };
   }
 
@@ -109,7 +123,8 @@ export class Fishing {
     const pressed = input.interact || input.fireSidearm;
     if (l) {
       const reach = l.phase === 'fight' ? SPOT_M + ROAM_M + 1 : SPOT_M + 2;
-      if (!a.utilityBelt.rod || a.slots[a.activeSlot] || this.near(a, reach) !== l.spot) {
+      if (!a.utilityBelt.rod || a.slots[a.activeSlot] || !this.holding(a, l.spot, reach)) {
+        if (l.phase !== 'show') report(l.phase === 'fight' ? 'You let go of the rod · the fish is gone' : 'Line reeled in', l.phase === 'fight' ? 'alert' : 'info');
         this.line = null;
         return false;
       }
@@ -206,6 +221,7 @@ export class Fishing {
       swing: input.lookDeltaX * 0.007 || -fight.rod * 0.6 * dt,
       drag: input.throttle * 0.8 * dt + (input.wheel ?? 0) * 0.08,
       walked: this.walked(a),
+      blocked: this.blocked(a, input.strafe),
     }, dt);
     if (!fight.end) return;
     if (fight.end !== 'landed') {

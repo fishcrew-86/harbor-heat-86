@@ -1,6 +1,6 @@
 import { FISH, fightFish, fishPrice, type CaughtFish, type FishId } from '../data/fishConfig';
 import { migrateCareerSave } from '../modes/economy';
-import { FishFight, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
+import { FishFight, ROAM_M, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
 import { saleValue } from '../sim/fishing';
 import type { AgentHarness } from './agentHarness';
 
@@ -8,7 +8,15 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 const DT = 1 / 60;
-const seeded = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+const seeded = (seed: number) => {
+  let a = Math.imul(seed, 0x9e3779b1);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+};
 const still: FightInput = { reel: false, swing: 0, drag: 0, walked: 0 };
 
 /** One strong fish with a single move, held at that move for a while */
@@ -36,7 +44,9 @@ function play(c: CaughtFish, seed: number, input: (f: FishFight, walked: number)
   let walked = 0;
   while (!f.end && f.age < 240) {
     const inp = input(f, walked);
-    walked = inp.walked;
+    // the dock ends, as it does in the game
+    inp.blocked = Math.abs(inp.walked) >= ROAM_M ? Math.sign(inp.walked) : 0;
+    walked = inp.walked = Math.max(-ROAM_M, Math.min(ROAM_M, inp.walked));
     f.step(inp, DT);
   }
   return f;
@@ -82,6 +92,10 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       const turn = [1, -1].map((k) => during('turn', (_, m) => ({ reel: true, swing: -m.side * k * 0.1 })));
       expect(turn[0].f.stamina < turn[0].before.stamina && turn[1].f.stamina > turn[0].f.stamina, 'leaning against a turn tires it; leaning with it does not');
       const wrap = [during('wrap', (_, m) => ({ walked: m.from + m.side * WRAP_CLEAR_M })), during('wrap', () => ({}), 4)];
+      const post = new FishFight({ power: 0.5, stamina: 60, moves: ['wrap'], softMouth: 1 }, 40, () => 0.9);
+      while (!post.move) post.step({ ...still, walked: ROAM_M }, DT);
+      expect(post.move.side === -1, 'at the end of the dock it goes round a post on the side you can still walk');
+      expect(post.answered({ reel: false, walked: ROAM_M, blocked: -1 }), 'and running out of dock counts as following it');
       expect(wrap[0].f.line > 0.95 && !wrap[0].f.move && wrap[1].f.line < 0.6, 'walking the dock clears the post; standing still frays the line');
       const dive = [during('dive', () => ({ reel: true, drag: 0.05 })), during('dive', () => ({ drag: -0.05 }), 2.9)];
       expect(dive[0].f.depth < 0.15 && dive[1].f.end === 'snagged', 'tight drag lifts a diving fish; a loose one reaches the rocks');
@@ -107,13 +121,16 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
   {
     name: 'fishing (#556): small fish are easy, big fish reward reading them',
     run: () => {
-      const mash = (_: FishFight, walked: number): FightInput => ({ ...still, reel: true, walked });
+      // holds the reel down from bite to end, at one drag setting
+      const mashAt = (drag: number) => (f: FishFight, walked: number): FightInput => ({ ...still, reel: true, drag: drag - f.drag, walked });
+      const mash = mashAt(0.5);
       const mullet = landed({ fish: 'mullet', lb: 2 }, mash);
       expect(mullet.share === 1 && mullet.sec < 7, `anyone lands a mullet: ${mullet.share}, ${mullet.sec.toFixed(1)}s`);
       for (const fish of ['bass', 'catfish'] as const) {
         const c = { fish, lb: FISH[fish].lb[1] };
-        const [good, bad] = [landed(c, anglerInput), landed(c, mash)];
-        expect(good.share >= 0.9 && bad.share <= 0.7, `${fish}: careful ${good.share}, mashing ${bad.share}`);
+        const good = landed(c, anglerInput);
+        const bad = Math.max(...[0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((drag) => landed(c, mashAt(drag)).share));
+        expect(good.share >= 0.9 && bad <= 0.7, `${fish}: careful ${good.share}, mashing at the best drag ${bad}`);
         expect(good.sec > 8 && good.sec < 40, `${fish} takes ${good.sec.toFixed(1)}s`);
       }
       const giant = landed({ fish: 'bass', lb: 52 }, anglerInput);
@@ -186,6 +203,20 @@ export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[
       const x = me.pos.x;
       h.hold({ strafe: 1 }, 0.5);
       expect(Math.abs(me.pos.x - x) > 0.5 && sim.fishing.line, 'A and D still walk the dock');
+      // the shore slopes to the water beside the spot: following a fish down it keeps the line
+      for (const way of [1, -1]) {
+        sim.fishing.line = null;
+        h.cheatTeleport(spot.x, spot.z + 2, spot.y, way * 0.7);
+        h.press('interact');
+        expect(lineOf(h)?.phase === 'wait', 'casts at an angle');
+        const slope = lineOf(h)!;
+        slope.phase = 'fight';
+        slope.fight = new FishFight({ power: 0.3, stamina: 60, moves: [], softMouth: 0.1 }, 40, () => 0.5);
+        for (const strafe of [way, -way]) {
+          h.hold({ strafe }, 4);
+          expect(lineOf(h) === slope, `walking ${strafe} along the slope keeps the fish`);
+        }
+      }
       h.cheatTeleport(spot.x, spot.z - 30, spot.y);
       h.wait(0.1);
       expect(!sim.fishing.line, 'leaving drops the line');

@@ -48,7 +48,8 @@ export function createFishingRig(scene: THREE.Scene, waterY: number) {
   const shadow = new THREE.Mesh(shadowGeo, shadowMat);
   // where the cast will land
   const aimMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.85, depthWrite: false });
-  const aim = new THREE.Mesh(ringGeo, aimMat);
+  const aimGeo = new THREE.RingGeometry(0.68, 1, 24).rotateX(-Math.PI / 2);
+  const aim = new THREE.Mesh(aimGeo, aimMat);
   scene.add(aim);
   const watch = new THREE.Vector3();
   tackle.add(line, float, shadow);
@@ -81,7 +82,7 @@ export function createFishingRig(scene: THREE.Scene, waterY: number) {
         root.traverse((o) => {
           const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
           if (!mat?.emissive) return;
-          mat.emissive.copy(mat.color).multiplyScalar(0.3);
+          mat.emissive.copy(mat.color).multiplyScalar(0.15);
           mat.emissiveMap = mat.map;
         });
         fishModels.set(id, { root, tail: root.getObjectByName('tail') });
@@ -133,13 +134,13 @@ export function createFishingRig(scene: THREE.Scene, waterY: number) {
     const up = k * k * (3 - 2 * k);
     rig.root.rotation.y += Math.PI * 0.94 * up;
     model.root.scale.setScalar(length);
-    model.root.position.set(0, 0.95 + 0.37 * up, 0.3 + 0.17 * up);
+    model.root.position.set(0, 0.95 + 0.37 * up, 0.3 + (length < 0.35 ? 0.24 : 0.17) * up);
     model.root.rotation.set(0, Math.PI / 2, 0.05 * Math.sin(age * 3));
     if (model.tail) model.tail.rotation.y = 0.45 * Math.sin(age * 17) * Math.max(0.12, 1 - age / 2.5);
     rig.body.updateMatrix();
     inBody.copy(rig.body.matrix).invert();
-    const reach = Math.min(0.42, Math.max(0.12, length * 0.3));
-    const y = model.root.position.y - Math.max(0.1, length * 0.12);
+    const reach = Math.min(0.4, Math.max(0.045, length * 0.23));
+    const y = model.root.position.y - length * 0.1 - (length < 0.35 ? 0.1 : 0.03); // a small one sits on top of the hands
     for (const [arm, s] of [[rig.rightArm, -1], [rig.leftArm, 1]] as const)
       reachWithArm(arm, grip.set(s * reach, y, model.root.position.z).applyMatrix4(inBody), s < 0 ? POLE_R : POLE_L);
   }
@@ -174,7 +175,7 @@ export function createFishingRig(scene: THREE.Scene, waterY: number) {
       if (l.phase === 'charge') {
         const { x, z } = rig.root.position, yaw = rig.root.rotation.y, far = castDistance(l.charge);
         aim.position.copy(watch.set(x + Math.sin(yaw) * far, waterY, z + Math.cos(yaw) * far)).y += 0.06;
-        aim.scale.setScalar(0.5);
+        aim.scale.setScalar(0.75);
       } else watch.set(l.from.x + Math.sin(l.yaw) * (outM || l.distance), waterY, l.from.z + Math.cos(l.yaw) * (outM || l.distance));
       load();
       if (l !== shown) { shown = l; load01 = sideM = sunk = 0; outM = l.distance; }
@@ -203,7 +204,7 @@ export function createFishingRig(scene: THREE.Scene, waterY: number) {
       const pitch = f ? -0.62 - 0.12 * load01 + shake * 0.05 : -0.23 - 0.85 * (1 - swing) - 0.75 * back;
       rod.rotation.set(pitch, f ? -f.rod * 0.75 : 0, 0);
       const down = 0.12 + 1.25 * Math.sqrt(load01) + shake * 0.12 + 0.25 * back;
-      const side = sideM * 0.16 * Math.sqrt(load01) + shake * 0.08;
+      const side = sideM * 0.28 * Math.sqrt(load01) + shake * 0.08;
       for (const { mesh, rest, toMesh } of blanks) {
         const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
         rest.forEach((r, i) => { bend(v.copy(r), down, side).applyMatrix4(toMesh); p.setXYZ(i, v.x, v.y, v.z); });
@@ -268,7 +269,7 @@ export function createFishingRig(scene: THREE.Scene, waterY: number) {
     dispose() {
       for (const r of rings) { scene.remove(r.mesh); r.mat.dispose(); }
       scene.remove(tackle, aim);
-      for (const d of [line.geometry, lineMat, aimMat, ball, red, stick, ringGeo, shadowGeo, shadowMat]) d.dispose();
+      for (const d of [line.geometry, lineMat, aimMat, aimGeo, ball, red, stick, ringGeo, shadowGeo, shadowMat]) d.dispose();
     },
   };
 }

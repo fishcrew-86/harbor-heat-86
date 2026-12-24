@@ -440,7 +440,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (e.button === 0) fireHeld = false;
   };
   const onWheel = (e: WheelEvent) => {
-    if (pointerLocked()) wheel -= Math.sign(e.deltaY);
+    // 100 px is one notch; a trackpad sends many small steps, some browsers count lines
+    if (pointerLocked()) wheel -= Math.max(-1, Math.min(1, (e.deltaMode ? e.deltaY * 33 : e.deltaY) / 100));
   };
   // Right mouse is aim: never pop the browser's context menu over the game.
   const onContextMenu = (e: MouseEvent) => e.preventDefault();

@@ -960,7 +960,7 @@ export class CameraRig {
           collectOccludingVehicles(this.collisionWorld, this.resolvedPos, this.scratch, localVehicle.id, this.occludingVehicleIds);
         }
       }
-    } else if (localAgent.insideBuildingId !== null || this.viewPose || this.playMode === 'driver') {
+    } else if (localAgent.insideBuildingId !== null || this.viewPose || (this.playMode === 'driver' && !this.waterPoint && !this.showingCatch)) {
       // Crisp First-Person Interior / Aim Camera (zero wall/roof clipping!)
       this.frameKind = 'fps';
       this.isFirstPersonInterior = true;

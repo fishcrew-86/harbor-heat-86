@@ -34,7 +34,7 @@ export const FISH: Record<FishId, FishSpec> = {
     nibbles: [0.7], chance: () => 50, length: 0.38,
   },
   catfish: {
-    label: 'Canal catfish', lb: [3, 11, 48], price: 190, power: 0.86, stamina: 17, moves: ['dive', 'headShake'], softMouth: 0.9,
+    label: 'Canal catfish', lb: [3, 11, 48], price: 190, power: 0.86, stamina: 17, moves: ['headShake', 'dive', 'headShake'], softMouth: 1,
     nibbles: [0.8, 1.1, 0.9], chance: (h, spot) => (night(h) ? 34 : 8) * (spot === 'bank_fishing' ? 1.6 : 1), length: 0.7,
   },
   bass: {

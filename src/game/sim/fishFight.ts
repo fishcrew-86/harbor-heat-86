@@ -26,6 +26,8 @@ export interface FightInput {
   drag: number;
   /** Metres walked along the dock since the fight began, to the player's right */
   walked: number;
+  /** The dock ends this way: -1 left, 1 right */
+  blocked?: number;
 }
 
 /** Every move is announced this long before it bites */
@@ -36,6 +38,8 @@ const REEL_LOAD = 0.3;
 const REEL_SPEED = 3.4;
 /** How far along the dock clears a line caught on a post */
 export const WRAP_CLEAR_M = 1.6;
+/** How far along the dock you can follow a fish, either way */
+export const ROAM_M = 7;
 const MOVE_SEC: Record<FishMove, number> = { run: 2.4, turn: 2.6, wrap: 5, dive: 3, headShake: 1.7 };
 
 export class FishFight {
@@ -74,12 +78,12 @@ export class FishFight {
   }
 
   /** The player is giving the right answer to the current move */
-  answered(input: Pick<FightInput, 'reel' | 'walked'>): boolean {
+  answered(input: Pick<FightInput, 'reel' | 'walked' | 'blocked'>): boolean {
     const m = this.move;
     if (!m) return true;
     if (m.kind === 'run') return !input.reel;
     if (m.kind === 'turn') return this.rod * m.side < -0.35;
-    if (m.kind === 'wrap') return (input.walked - m.from) * m.side >= WRAP_CLEAR_M;
+    if (m.kind === 'wrap') return (input.walked - m.from) * m.side >= WRAP_CLEAR_M || input.blocked === m.side;
     if (m.kind === 'dive') return input.reel && this.drag >= 0.55;
     return !input.reel;
   }
@@ -126,7 +130,7 @@ export class FishFight {
     // too slack, or shaken while under load
     const slack = this.tension < 0.09 + 0.05 * power;
     if (slack && this.age > 1.5) this.hook -= 0.3 * softMouth * dt;
-    if (move === 'headShake') this.hook -= (right ? 0.04 : 0.5) * softMouth * dt;
+    if (move === 'headShake') this.hook -= (right ? 0.04 : 0.65) * softMouth * dt;
     if (softMouth > 1 && this.tension > 0.55) this.hook -= (this.tension - 0.55) * 0.6 * softMouth * dt;
     // a hook nobody pulls on works itself loose
     this.idle = input.reel ? 0 : this.idle + dt;
@@ -152,7 +156,10 @@ export class FishFight {
   }
 
   private start(kind: FishMove, walked: number) {
-    this.move = { kind, age: 0, side: this.roll() < 0.5 ? -1 : 1, from: walked };
+    let side = this.roll() < 0.5 ? -1 : 1;
+    // a post is only fair on a side with dock left to walk
+    if (kind === 'wrap' && walked * side > ROAM_M - WRAP_CLEAR_M - 0.4) side = -side;
+    this.move = { kind, age: 0, side, from: walked };
   }
 
   private stepMove(input: FightInput, dt: number) {
