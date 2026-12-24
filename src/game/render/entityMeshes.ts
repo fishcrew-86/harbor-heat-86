@@ -383,6 +383,8 @@ export function setMasked(rig: AgentRig, masked: boolean): void {
   rig.maskMesh.position.copy(worn);
   rig.maskMesh.rotation.x = rig.head.rotation.x = 0;
   rig.maskMesh.scale.setScalar(1);
+  rig.hair?.scale.setScalar(1);
+  if (rig.maskMesh.userData.material) rig.maskMesh.material = rig.maskMesh.userData.material as THREE.Material;
   if (rig.hair) rig.hair.visible = !masked;
 }
 

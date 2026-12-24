@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MaskUpState } from '../data/types';
 import { maskPull } from '../sim/maskUp';
+import { nightU } from './atmosphere';
 import { reachWithArm, type AgentRig } from './entityMeshes';
 
 /** A key: the moment (0..1 of the pull) and the values there */
@@ -22,23 +23,36 @@ export function pullAt(m: MaskUpState | undefined): number | null {
   return p === null ? null : m!.to ? p : 1 - p;
 }
 
-/** The mask against where it is worn: across, up, forward (m), nodding (rad), and how full it is from top to hem */
+/**
+ * The mask against where it is worn: across, up, forward (m), nodding (rad), how full it is from top to hem, and how far it
+ * is stretched open. It goes up in front of the face and right over the hair before it comes down, so nothing pokes through.
+ */
 const MASK: Key[] = [
-  [0.12, 0, -0.5, 0.26, 0.5, 0.6],
-  [0.32, 0, -0.22, 0.36, 0.3, 0.7],
-  [0.42, 0, -0.18, 0.36, 0.2, 0.7],
-  [0.64, 0, 0.27, 0.07, -0.25, 0.85],
-  [0.88, 0, 0, 0, 0, 1],
+  [0.12, 0, -0.5, 0.26, 0.5, 0.6, 1],
+  [0.3, 0, -0.2, 0.38, 0.3, 0.7, 1],
+  [0.38, 0, -0.17, 0.38, 0.2, 0.7, 1],
+  [0.52, 0, 0.2, 0.36, -0.1, 0.8, 1.15],
+  [0.59, 0, 0.42, 0.24, -0.2, 0.85, 1.22],
+  [0.65, 0, 0.47, 0.03, -0.1, 0.9, 1.22],
+  [0.82, 0, 0.05, 0, 0, 1, 1.2],
+  [0.9, 0, 0, 0, 0, 1, 1],
 ];
-/** Each hand against the mask's own hem: out to the side, up, forward (m) */
+/** Each hand against the mask: out to the side, up, forward (m) */
 const GRIP: Key[] = [
   [0, 0.1, 0.02, 0.03],
-  [0.64, 0.13, 0.04, 0.02],
-  [0.88, 0.12, 0.06, 0.04],
+  [0.4, 0.12, 0, 0.02],
+  [0.6, 0.16, -0.05, 0.01],
+  [0.82, 0.15, -0.02, 0.03],
+  [0.88, 0.2, -0.04, 0.05],
+  [1, 0.34, -0.3, 0.14],
 ];
+/** The hair pressed flat as the cloth comes over it: across, up */
+const HAIR: Key[] = [[0.64, 1, 1], [0.76, 0.7, 0.86]];
+/** A little light on the cloth while it moves, or at night it is lost against hair and jacket */
+const GLOW: Key[] = [[0.12, 0], [0.25, 1], [0.85, 1], [1, 0]];
 /** How much the arms leave their walk for the mask */
 const REACH: Key[] = [[0, 0], [0.14, 1], [0.86, 1], [1, 0]];
-const NOD: Key[] = [[0.4, 0], [0.62, 0.22], [0.8, 0.26], [1, 0]];
+const NOD: Key[] = [[0.55, 0], [0.7, 0.16], [0.82, 0.22], [1, 0]];
 
 const target = new THREE.Vector3();
 const pole = new THREE.Vector3();
@@ -54,11 +68,21 @@ export function poseMaskUp(rig: AgentRig, m: MaskUpState): void {
   if (t === null) return;
   const mask = rig.maskMesh;
   mask.visible = t > 0.12;
-  if (rig.hair) rig.hair.visible = t < 0.79;
-  const [x, y, z, nod, full] = track(MASK, t);
+  if (rig.hair) {
+    const [across, up] = track(HAIR, t);
+    rig.hair.visible = t < 0.84;
+    rig.hair.scale.set(across, up, across);
+  }
+  const worn = mask.material as THREE.MeshStandardMaterial;
+  const lit = (mask.userData.lit ??= worn.clone()) as THREE.MeshStandardMaterial;
+  lit.emissive.setHex(0x8088a0);
+  lit.emissiveIntensity = 0.11 * nightU.value * track(GLOW, t)[0];
+  mask.userData.material ??= worn;
+  mask.material = lit;
+  const [x, y, z, nod, full, open] = track(MASK, t);
   mask.position.add(target.set(x, y, z)); // setMasked put it back in place first
   mask.rotation.x = nod;
-  mask.scale.set(1, full, 1);
+  mask.scale.set(open, full, open);
   rig.head.rotation.x = track(NOD, t)[0];
 
   const [weight] = track(REACH, t);
