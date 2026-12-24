@@ -54,6 +54,29 @@ function standBeside(h: AgentHarness, pos: { x: number; y: number; z: number }) 
 
 export const rideAlongScenarios: { name: string; run: () => void }[] = [
   {
+    name: 'passengers (#238, #542): [E] at a friend\'s car beside a Front rides along, and a rider has no item screens',
+    run: () => {
+      const { hs: [a, b], tick } = room('a_driver', 'b_rider');
+      tick(0.1);
+      const front = b.sim.city.frontBusinesses.find((f) => f.id === 'front_laundromat')!;
+      const at = { x: front.x, y: front.baseY, z: front.z };
+      standBeside(b, { ...at, x: at.x - 2 });
+      expect(b.sim.screens.stations(me(b)).some((s) => s.id === 'front'), 'the Front is in reach');
+      const car = drive(a, 'spawn_burner_1', 'sedan');
+      car.pos = { ...at, x: at.x - 2 };
+      car.vel = { x: 0, y: 0, z: 0 };
+      // straight from the packet: no tick may push the two out of the counter first
+      b.sim.roomSync.peers.set('a_driver', { ...b.sim.roomSync.peers.get('a_driver')!, pos: car.pos, yaw: car.yaw, speed: 0, inVehicle: true, archetype: 'sedan' });
+      const prompt = b.observe().prompt;
+      expect(/Ride with/.test(prompt ?? ''), `the prompt offers the ride: ${prompt}`);
+      b.press('interact');
+      expect(seatOf(b) >= 0 && !b.sim.screens.open, '[E] takes the seat, not the register');
+      expect(b.sim.screens.stations(me(b)).length === 0, 'nothing to use from the passenger seat');
+      tick(0.1);
+      expect(!b.sim.screens.open, 'and nothing opens on its own');
+    },
+  },
+  {
     name: 'passengers (#238): [E] rides with a friend, follows their car, waits for it to stop and steps out beside it',
     run: () => {
       const { hs: [a, b], tick } = room('a_driver', 'b_rider');
