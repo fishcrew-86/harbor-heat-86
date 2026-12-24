@@ -1117,6 +1117,22 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
     );
     neonTrim.position.y = 0.08;
     root.add(crate, neonTrim);
+  } else if (item.kind === 'lab_sample') {
+    // an insulated carry case: orange shell, white lid, a dark seal and a handle
+    const part = (w: number, h: number, d: number, y: number, color: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flatMat(color, 0.6));
+      m.position.y = y;
+      root.add(m);
+    };
+    part(0.38, 0.17, 0.25, -0.03, 0xe08a2e);
+    part(0.385, 0.02, 0.255, 0.065, 0x2b3033);
+    part(0.38, 0.06, 0.25, 0.1, 0xeef0ea);
+    part(0.16, 0.03, 0.04, 0.17, 0x2b3033);
+    for (const x of [-0.07, 0.07]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.04), flatMat(0x2b3033, 0.6));
+      leg.position.set(x, 0.145, 0);
+      root.add(leg);
+    }
   } else if (item.kind === 'vault_duffel') {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.42), flatMat(0x1f2937, 0.85));
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));
