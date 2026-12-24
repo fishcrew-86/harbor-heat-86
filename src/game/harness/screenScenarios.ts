@@ -57,6 +57,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     name: 'screen: the Hideout prompt names the key that puts the held item down',
     run: (h) => {
       h.sim.wakeAtBed();
+      h.cheatTeleport(-54, 150); // away from the bed, which has its own prompt
       h.cheatGiveItem('cyber_stash');
       h.wait(0.2);
       const prompt = h.observe().prompt ?? '';

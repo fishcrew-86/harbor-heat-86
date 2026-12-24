@@ -83,6 +83,7 @@ src/
       vehiclePhysics.ts       # Arcade car/truck physics + ramp/bridge grounding (+ weight & flight in M1)
       agentPhysics.ts         # On-foot WASD + mouse-look + walkable hero interior detection
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
+      itemScreens.ts          # Which item or counter [E] opens, its main action and its buttons (ADR-026)
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
       pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements
       ragdoll.ts              # 15-joint limp body: ground, walls, cars and water (deterministic, no physics library)
@@ -108,7 +109,8 @@ src/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
       entityMeshes.ts         # Procedural vehicle, character, crate, and beacon meshes
       cameraRig.ts            # Chase / Driver / FPS Interior camera + 4-angle verification hooks
-      hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone, [U] Hideout Terminal
+      hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone
+      itemScreens.ts          # Item Screens: one [E] screen per usable item and counter, shaped like it (ADR-026)
       gpsMinimap.ts           # Corner GPS minimap + [M] full-city map: road route to the pinned waypoint (ADR-011)
 ```
 
