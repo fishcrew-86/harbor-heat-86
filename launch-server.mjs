@@ -52,7 +52,7 @@ function listenWithFallback(port) {
     console.log('======================================================');
     console.log("  HARBOR HEAT '86 - Production Build Server");
     console.log(`  Playing at: ${url}`);
-    console.log('  Open a 2nd tab to the same URL for local room sync.');
+    console.log(`  Second player on this computer: ${url}?bay=2`);
     console.log('  Close this window or press Ctrl+C to stop.');
     console.log('======================================================');
     const opener =
