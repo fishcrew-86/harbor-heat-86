@@ -38,7 +38,7 @@ const shared = (): Paint => (sharedPaint ??= {
   steel: flat(0xa9b1ba, 0.35, 0.6),
   chrome: flat(0xdbe2ea, 0.25, 0.7),
   vinyl: softLight(0xf3efe4, 0.12), // pale seats and dials catch a little light after dark, so the cockpit reads
-  gauge: softLight(0xf3efe4, 1),
+  gauge: softLight(0xf3efe4, 0.35),
   teak: flat(0x9a7350, 0.8, 0.05),
   mark: flat(0xc23a2e, 0.6, 0.1),
   screen: new THREE.MeshStandardMaterial({ color: 0x3a566e, roughness: 0.15, metalness: 0.5, flatShading: true, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),

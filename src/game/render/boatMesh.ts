@@ -57,7 +57,7 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     outboard.attach(screw); // the screw swings with the motor
     animate = (s) => {
       const steer = THREE.MathUtils.clamp(s.steerAngle, -1, 1);
-      helm.quaternion.setFromAxisAngle(COLUMN, steer * 1.6);
+      helm.quaternion.setFromAxisAngle(COLUMN, -steer * 1.6);
       outboard.rotation.y = steer * 0.45;
       screw.rotation.z = s.wheelSpin;
     };

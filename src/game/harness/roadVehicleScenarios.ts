@@ -25,7 +25,7 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
       const me = sim.getLocalAgent();
       for (const kind of Object.keys(ROAD_LAYOUT) as RoadKind[]) {
         const rig = new CameraRig(16 / 9);
-        const car = { ...sim.vehicles[0], archetype: kind, pos: { x: 10, y: 2, z: -5 }, yaw: 0.8, pitch: 0.1, roll: -0.12, suspension: 0.05 };
+        const car = { ...sim.vehicles[0], archetype: kind, yaw: 0.8, pitch: 0.1, roll: -0.12, suspension: 0.05 };
         const chaseNear = rig.camera.near;
         rig.togglePlayMode();
         for (let i = 0; i < 60; i++) rig.update({ ...me, vehicleId: car.id }, car, car, 1 / 60);

@@ -46,5 +46,5 @@ export const DRIVER_EYE: Partial<Record<VehicleArchetypeId, DriverEye>> = {
   muscle: [0.37, 1.12, -0.44],
   offroad: [0.42, 1.52, -0.34],
   exotic: [0.37, 0.93, -0.3],
-  boat: [-0.4, 1.35, -1.3],
+  boat: [-0.4, 1.35, -1.4, 0.2],
 };
