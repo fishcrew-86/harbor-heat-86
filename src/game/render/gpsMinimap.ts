@@ -619,14 +619,18 @@ export class GpsMinimap {
       ctx.stroke();
       taken.push({ left: x - 7, right: x + 7, top: y - 7, bottom: y + 7 });
     }
-    // then names, right of the marker or else left of it, only where they fit (zooming in reveals the rest)
+    // then names, right of the marker or else left of it, or past another marker that touches it, only where they fit
+    // (zooming in reveals the rest)
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.textAlign = 'left';
     for (const { place, x, y } of shown) {
       const w = ctx.measureText(place.label).width;
       const right = { left: x + 9, right: x + 9 + w, top: y - 6, bottom: y + 6 };
       const left = { left: x - 9 - w, right: x - 9, top: y - 6, bottom: y + 6 };
-      const label = [right, left].find((r) => r.left >= 0 && r.right <= width && !overlaps(taken, r));
+      const beyond = (side: -1 | 1) => shown
+        .filter((o) => (o.x - x) * side > 0 && Math.abs(o.x - x) < 14 && Math.abs(o.y - y) < 8)
+        .map((o) => (side > 0 ? { ...right, left: o.x + 9, right: o.x + 9 + w } : { ...left, left: o.x - 9 - w, right: o.x - 9 }));
+      const label = [right, left, ...beyond(-1), ...beyond(1)].find((r) => r.left >= 0 && r.right <= width && !overlaps(taken, r));
       if (!label) continue;
       taken.push(label);
       ctx.lineWidth = 3;

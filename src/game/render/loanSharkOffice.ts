@@ -58,7 +58,18 @@ export function dressLoanShark(city: CityConfig): THREE.Group {
   const board = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 2.7), new THREE.MeshStandardMaterial({ color: 0x17131c, roughness: 0.6 }));
   board.position.set(beside, 3.85, 1.5);
   board.castShadow = true;
-  street.add(board);
+  // it hangs from an arm bolted to the wall
+  const steel = new THREE.MeshStandardMaterial({ color: 0x4a4a55, roughness: 0.5, metalness: 0.4 });
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.06), steel);
+  plate.position.set(beside, 4.42, 0.03);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 2.75), steel);
+  arm.position.set(beside, 4.45, 1.4);
+  street.add(board, plate, arm);
+  for (const z of [0.6, 2.4]) {
+    const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.05), steel);
+    hanger.position.set(beside, 4.31, z);
+    street.add(hanger);
+  }
   for (const s of [-1, 1]) {
     const face = createNeonSign('CASH LOANS', RED, 2.6);
     face.position.set(beside + s * 0.07, 3.85, 1.5);
