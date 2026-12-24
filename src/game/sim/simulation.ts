@@ -3465,39 +3465,36 @@ export class GameSimulation {
     }
   }
 
-  /** Downed by a gang: you drop your dirty cash and Illicit Goods and get back up hurt (the hospital is #47) */
+  /**
+   * Downed by a gang (ADR-015): they take the Illicit Goods and dirty cash on you, and the clean cash in your
+   * Wallet. You get back up hurt (the hospital and its bill are #47). Saved at once, so a reload can't undo it.
+   */
   private gangKnockdown(local: AgentState, shooter: AgentState): void {
-    let dropped = 0;
-    const toss = (it: ItemEntity, i: number) => {
-      const a = (i + 1) * 2.1;
-      it.holderId = null;
-      it.grounded = false;
-      it.pos = { x: local.pos.x, y: local.pos.y + 1.0, z: local.pos.z };
-      it.vel = { x: Math.cos(a) * 2.5, y: 3, z: Math.sin(a) * 2.5 };
-    };
+    let taken = 0;
     if (!local.vehicleId) {
       for (let i = 0; i < local.slots.length; i++) {
         const it = local.slots[i] ? this.items.find((x) => x.id === local.slots[i]) : undefined;
         if (!it || !isIllicit(it.kind)) continue;
+        it.consumed = true;
+        it.holderId = null;
         local.slots[i] = null;
-        toss(it, i);
-        dropped++;
+        taken++;
       }
     }
-    const cash = this.career.dirtyCash;
-    if (cash > 0) {
-      const bundle = createItem('cash_dirty', local.pos);
-      bundle.value = cash;
-      bundle.label = `$${cash.toLocaleString()} Dirty Cash`;
-      toss(bundle, 3);
-      this.items.push(bundle);
-      this.career.dirtyCash = 0;
-    }
+    const dirty = this.career.dirtyCash;
+    const wallet = this.career.cleanCash;
+    this.career.dirtyCash = 0;
+    this.career.cleanCash = 0;
     local.health = 25;
     local.aiming = false;
+    saveCareerToStorage(this.career);
     const gang = shooter.gang ? GANGS[shooter.gang].name : shooter.name;
-    const lost = [cash > 0 ? `$${cash.toLocaleString()} Dirty Cash` : '', dropped ? `${dropped} illicit item${dropped > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ');
-    this.sandbox.pushEvent(`${gang} knocked you down!${lost ? ` You dropped ${lost}.` : ''}`, 'alert');
+    const lost = [
+      dirty > 0 ? `$${dirty.toLocaleString()} Dirty Cash` : '',
+      wallet > 0 ? `$${wallet.toLocaleString()} from your Wallet` : '',
+      taken ? `${taken} illicit item${taken > 1 ? 's' : ''}` : '',
+    ].filter(Boolean).join(', ');
+    this.sandbox.pushEvent(`${gang} knocked you down!${lost ? ` They took ${lost}.` : ''}`, 'alert');
   }
 
   /** Returns true when it kills them */

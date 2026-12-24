@@ -1,6 +1,7 @@
+import { withSavedCareer } from './saveFixture';
 import type { AgentState, VehicleState } from '../data/types';
 import { wantsOut } from '../sim/crewOnFoot';
-import type { AgentHarness } from './agentHarness';
+import { AgentHarness } from './agentHarness';
 
 /** Police and gang drivers step out of their cars on foot (#461). Auto-discovered by scenarios.ts. */
 
@@ -81,23 +82,33 @@ export const crewOnFootScenarios: { name: string; run: (h: AgentHarness) => void
     },
   },
   {
-    name: 'crew on foot (#461): a hostile gang jumps out and shoots; downed, you drop your dirty cash and they leave',
-    run: (h) => {
+    name: 'crew on foot (#461): a hostile gang jumps out and shoots; downed, they take your dirty cash, Wallet and illicit goods (ADR-015), it stays taken after a reload, and they leave',
+    run: () => withSavedCareer(() => {
+      const h = new AgentHarness({ seed: 11 });
       const { me, bot, car } = setUp(h, (a) => !!a.gang, 14);
       h.sim.career.heat = 0;
       h.sim.career.dirtyCash = 750;
+      h.sim.career.cleanCash = 300;
+      const bankBefore = h.sim.career.bankCash;
       bot.botHostileToLocal = true;
       expect(until(h, 1, () => !bot.vehicleId) < Infinity, 'the gang driver should jump out when you are on foot nearby');
       const down = until(h, 40, () => h.sim.career.dirtyCash === 0);
       expect(down < Infinity, 'the gang should keep shooting until you go down');
       expect(me.health === 25, `you get back up hurt (health ${me.health})`);
-      expect(h.sim.items.some((i) => i.kind === 'cash_dirty' && !i.holderId && !i.consumed && i.value === 750), 'your dirty cash should be on the ground');
+      expect(h.sim.career.cleanCash === 0, `the gang takes your Wallet ($${h.sim.career.cleanCash} left)`);
+      expect(h.sim.career.bankCash === bankBefore, 'the Bank is safe');
+      expect(!h.sim.items.some((i) => i.kind === 'cash_dirty' && !i.holderId && !i.consumed), 'no dirty cash is left on the ground to pick back up');
       expect(!bot.botHostileToLocal, 'the gang stands down once you are down');
       const shotsAtDown = h.sim.shotEvents.filter((e) => e.shooterId === bot.id).length;
       h.wait(1);
       expect(h.sim.shotEvents.filter((e) => e.shooterId === bot.id).length === shotsAtDown, 'no shots at you once you are down');
       expect(until(h, 25, () => bot.vehicleId === car.id) < Infinity, 'the gang member should walk back and drive off');
-    },
+      h.dispose();
+
+      const reloaded = new AgentHarness({ seed: 11 });
+      expect(reloaded.sim.career.dirtyCash === 0 && reloaded.sim.career.cleanCash === 0, `a reload must not give the cash back: $${reloaded.sim.career.dirtyCash} dirty, $${reloaded.sim.career.cleanCash} Wallet`);
+      reloaded.dispose();
+    }),
   },
   {
     name: 'crew on foot (#461): get far enough away and the cop goes back to the cruiser',
