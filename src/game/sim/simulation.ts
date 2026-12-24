@@ -61,6 +61,7 @@ import { strikeCivilians } from './civilianHits';
 import { type CivilianEvent, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
 import type { RagdollWorld } from './ragdoll';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { cashInFrontSafe, launderSecLeft, launderTimeLeft } from '../modes/frontSafe';
 import {
   hiddenCashCap,
   buyFrontBusiness,
@@ -4453,11 +4454,13 @@ export class GameSimulation {
     const front = this.ownedFrontAt(local);
     if (front) {
       const left = FRONT_DAILY_LAUNDER_CAP - (this.career.launderedTodayByFront[front.id] ?? 0);
-      if (this.career.heat >= FRONT_REFUSES_AT_HEAT) return `${front.name.toUpperCase()}: too hot to launder (heat ${this.career.heat}) — lose the cops first`;
-      if (left <= 0) return `${front.name.toUpperCase()}: today's $${FRONT_DAILY_LAUNDER_CAP.toLocaleString()} is washed — come back tomorrow`;
-      if (this.career.dirtyCash <= 0) return `${front.name.toUpperCase()}: bring dirty cash to launder (${Math.round(front.launderRate * 100)}% to the Bank)`;
+      const inSafe = cashInFrontSafe(this.career, front.id);
+      const busy = inSafe > 0 ? ` · $${inSafe.toLocaleString()} still in the safe (${launderTimeLeft(launderSecLeft(this.career, front.id))})` : '';
+      if (this.career.heat >= FRONT_REFUSES_AT_HEAT) return `${front.name.toUpperCase()}: too hot to launder (heat ${this.career.heat}) — lose the cops first${busy}`;
+      if (left <= 0) return `${front.name.toUpperCase()}: took today's $${FRONT_DAILY_LAUNDER_CAP.toLocaleString()} — come back tomorrow${busy}`;
+      if (this.career.dirtyCash <= 0) return `${front.name.toUpperCase()}: bring dirty cash to launder (${Math.round(front.launderRate * 100)}% to the Bank)${busy}`;
       const amount = Math.min(this.career.dirtyCash, left);
-      return `[E] Launder $${amount.toLocaleString()} Dirty -> $${Math.round(amount * front.launderRate).toLocaleString()} Clean to the Bank (${Math.round(front.launderRate * 100)}%)${this.career.heat > 0 ? ' · risky at this heat' : ''}`;
+      return `[E] Launder $${amount.toLocaleString()} Dirty -> $${Math.round(amount * front.launderRate).toLocaleString()} Clean to the Bank (${Math.round(front.launderRate * 100)}%)${this.career.heat > 0 ? ' · risky at this heat' : ''}${busy}`;
     }
 
     const impounded = this.impoundedCarAtCounter(local);
