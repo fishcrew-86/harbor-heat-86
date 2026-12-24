@@ -1,3 +1,5 @@
+import type { SimContext } from '../sim/featureModule';
+import { createIdGen, createSimRng, createTownClock, formatTownClock, tickTownClock, townHours } from '../sim/simClock';
 import { deliveryPay, curfewLight } from '../data/curfew';
 import { tickPrinters } from '../modes/printers';
 import { fitsHideout, blockPrinters } from '../sim/placement';
@@ -49,7 +51,7 @@ import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { hiddenRoom, hideoutBackYaw, getHideoutListing, getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { coolerPowered } from '../modes/coolerPower';
 import { FREIGHT_JOBS } from '../data/economyConfig';
-import { tryPickupNearestItem, giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
+import { tryPickupNearestItem, giveItemToAgent, loadOrUnloadVehicleTrunk, spillOneItemOnImpact } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
 import { resolveVehicleToVehicleCollisions, stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -63,7 +65,7 @@ import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
 import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
-import { cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
+import { SAVE_SCHEMA_VERSION, createInitialCareerState, markEphemeralCareer, migrateCareerSave, cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
 /**
  * Playable scenario tests: each one plays a real gameplay loop through the agent harness
@@ -308,6 +310,137 @@ const scenarios: Scenario[] = [
     }),
   },
   {
+    name: 'seam (#5): SimFeatureModule lifecycle, offline command rejection, live resetWorld getters, and taxi module',
+    run: h => {
+      const s = h.sim;
+      let ticks = 0;
+      let resets = 0;
+      let lastPingPlayer = '';
+      let capturedCtx: SimContext | undefined;
+      s.registerModule({
+        id: 'test_ping',
+        tick(ctx) { ticks++; capturedCtx = ctx; },
+        handleCommand(_ctx, playerId, cmd) {
+          if (cmd.type !== 'ping') return false;
+          lastPingPlayer = playerId;
+          return true;
+        },
+        reset(ctx) { resets++; capturedCtx = ctx; },
+      });
+      h.wait(0.1);
+      expect(ticks > 0 && capturedCtx !== undefined, 'module tick fired');
+      expect(s.dispatchCommand('local', { type: 'ping' }) && lastPingPlayer === 'local', 'local command routed');
+      expect(!s.dispatchCommand('ghost', { type: 'ping' }), 'unknown player rejected');
+      const p2 = createInitialCareerState(2);
+      s.registerPlayer({ playerId: 'p2', agentId: 'agent_p2', bayIndex: 2, career: p2, online: false });
+      expect(!s.dispatchCommand('p2', { type: 'ping' }), 'offline player rejected');
+      s.resetWorld();
+      expect(resets === 1, `expected 1 reset, got ${resets}`);
+      const liveCtx = capturedCtx as unknown as SimContext;
+      expect(liveCtx.items === s.items && liveCtx.vehicles === s.vehicles && liveCtx.agents === s.agents, 'live getters after resetWorld');
+      // Real consumer: taxi module rejects online non-local player, handles local buy
+      s.career.cleanCash = 5000;
+      const p2Online = createInitialCareerState(2);
+      s.registerPlayer({ playerId: 'p2_online', agentId: 'agent_p2o', bayIndex: 2, career: p2Online, online: true });
+      expect(!s.dispatchCommand('p2_online', { type: 'taxi', payload: 'buy' }) && !s.career.taxiMedallion, 'taxi must reject non-local online player');
+      expect(s.dispatchCommand('local', { type: 'taxi', payload: 'buy' }) && s.career.taxiMedallion, 'taxi module handled buy');
+    },
+  },
+  {
+    name: 'seam (#4): TownClock drives shared world hours while Outskirts pauses personal dayTimeSec',
+    run: h => {
+      enterHideout(h);
+      const t0 = h.sim.getSnapshot().townClock.timeSec;
+      const p0 = h.sim.career.dayTimeSec;
+      h.wait(5);
+      const snap = h.sim.getSnapshot();
+      expect(snap.townClock.timeSec >= t0 + 4.9, `expected townClock to advance: ${t0} -> ${snap.townClock.timeSec}`);
+      expect(h.sim.career.dayTimeSec === p0, `expected personal dayTimeSec paused in Outskirts: ${p0} -> ${h.sim.career.dayTimeSec}`);
+    },
+  },
+  {
+    name: 'seam (#3): multi-player online/offline timers, TownClock independence, and reload ID non-collision',
+    run: () => withSaves(() => {
+      const simA = new GameSimulation('det-a', undefined, HARBOR_CITY, 'seam3-a', 1, 4242);
+      const simB = new GameSimulation('det-b', undefined, HARBOR_CITY, 'seam3-b', 1, 4242);
+      for (let i = 0; i < 5; i++) {
+        expect(simA.rng.next() === simB.rng.next(), `seed rng mismatch at ${i}`);
+        expect(simA.nextId('order') === simB.nextId('order'), `seed id mismatch at ${i}`);
+      }
+      // Reload ID non-collision via persisted nextIdSeq
+      const p1Id = simA.nextId('placed');
+      saveCareerToStorage(simA.career);
+      const reloaded = new GameSimulation('det-a2', undefined, HARBOR_CITY, 'seam3-a', 1, 4242);
+      const nextId = reloaded.nextId('placed');
+      expect(nextId !== p1Id && reloaded.idGen.seq > Number(p1Id.split('_')[1]), `reload id collision: ${p1Id} vs ${nextId}`);
+      // Multi-player session online/offline + TownClock independence
+      const p2Career = createInitialCareerState(2);
+      p2Career.cleanCash = 9999;
+      simA.registerPlayer({ playerId: 'p2', agentId: 'agent_p2', bayIndex: 2, career: p2Career, online: false });
+      const t0 = simA.townClock.timeSec;
+      const p1Day0 = simA.career.dayTimeSec;
+      const p2Day0 = p2Career.dayTimeSec;
+      // Local agent starts in Outskirts; TownClock still advances, p1 & offline p2 stay paused
+      const idle = createEmptyPlayerInput();
+      for (let i = 0; i < 60; i++) simA.step(idle, 1 / 60);
+      expect(simA.townClock.timeSec > t0 + 0.9, 'TownClock must advance in Outskirts');
+      expect(simA.career.dayTimeSec === p1Day0 && p2Career.dayTimeSec === p2Day0, 'Outskirts/offline timers paused');
+      // Bring p2 online (no agent in sim -> treated as in city), advance 1s: p2 ticks while p1 stays in Outskirts
+      simA.setPlayerOnline('p2', true);
+      for (let i = 0; i < 60; i++) simA.step(idle, 1 / 60);
+      expect(p2Career.dayTimeSec > p2Day0 + 0.9, 'online p2 should tick personal timer');
+      // Verify p2 never overwrote p1's saved career
+      const checkP1 = loadCareerFromStorage(1, 'seam3-a');
+      expect(checkP1.cleanCash !== 9999, 'p2 must never overwrite p1 localStorage');
+    }),
+  },
+  {
+    name: 'seam (#2): schema v2 lossless migration, future version preservation, and ephemeral save isolation',
+    run: () => withSaves(() => {
+      expect(SAVE_SCHEMA_VERSION === 2, 'schema version 2');
+      const v1 = migrateCareerSave({ cleanCash: 100, heat: 3, bayIndex: 4 }, 1);
+      expect(v1.schemaVersion === 2 && v1.cleanCash === 100 && v1.heat === 3 && v1.bayIndex === 4, 'lossless v1 migration');
+      const v3 = migrateCareerSave({ schemaVersion: 3, cleanCash: 500, futureFlag: true } as Record<string, unknown>, 1) as unknown as Record<string, unknown>;
+      expect(v3.schemaVersion === 3 && v3.cleanCash === 500 && v3.futureFlag === true, 'preserve v3 + unknown keys');
+      const p1 = loadCareerFromStorage(1);
+      p1.cleanCash = 7777;
+      saveCareerToStorage(p1);
+      const p2 = createInitialCareerState(2);
+      p2.cleanCash = 1234;
+      markEphemeralCareer(p2);
+      saveCareerToStorage(p2);
+      const reloaded = loadCareerFromStorage(1);
+      expect(reloaded.cleanCash === 7777 && reloaded.schemaVersion === 2, `p2 overwrote p1 save: ${reloaded.cleanCash}`);
+      const mkAgent = () => ({ id: 'a', pos: { x: 0, y: 0, z: 0 }, slots: ['it_1'] } as unknown as Parameters<typeof spillOneItemOnImpact>[0]);
+      const itA = createItem('cash_dirty', { x: 0, y: 0, z: 0 }); itA.id = 'it_1';
+      const itB = createItem('cash_dirty', { x: 0, y: 0, z: 0 }); itB.id = 'it_1';
+      spillOneItemOnImpact(mkAgent(), [itA], () => 0.25);
+      spillOneItemOnImpact(mkAgent(), [itB], () => 0.25);
+      expect(itA.vel.x === itB.vel.x && itA.vel.z === itB.vel.z, 'deterministic spill');
+    }),
+  },
+  {
+    name: 'seam (#1): TownClock wrap, seeded SimRng determinism, and SimIdGen startSeq',
+    run: () => {
+      const clock = createTownClock(360, 359, 1);
+      tickTownClock(clock, 2);
+      expect(clock.timeSec === 1 && clock.day === 2, `wrap expected 1/day 2, got ${clock.timeSec}/${clock.day}`);
+      expect(townHours({ timeSec: 0, dayLengthSec: 360 }) === 6, '6am epoch');
+      expect(formatTownClock({ timeSec: 0, dayLengthSec: 360 }) === '06:00', 'format 06:00');
+      const r1 = createSimRng(12345), r2 = createSimRng(12345);
+      for (let i = 0; i < 10; i++) {
+        const a = r1.next(), b = r2.next();
+        expect(a === b && a >= 0 && a < 1, `rng mismatch at ${i}: ${a} vs ${b}`);
+      }
+      for (let i = 0; i < 20; i++) {
+        const v = r1.int(10);
+        expect(Number.isInteger(v) && v >= 0 && v < 10, `int out of range: ${v}`);
+      }
+      const gen = createIdGen(5);
+      expect(gen.nextId('placed') === 'placed_6' && gen.nextId('pinv') === 'pinv_7' && gen.seq === 7, 'id gen');
+    },
+  },
+  {
     name: 'curfew (#4): quote at acceptance and pay once at the handoff rate across shift changes',
     run: () => {
       for (const hour of [21.99, 22, 23.99, 0, 4.99, 5]) {
@@ -318,6 +451,7 @@ const scenarios: Scenario[] = [
         const trip = new AgentHarness({ seed: 7 });
         const s = trip.sim;
         s.career.dayTimeSec = accepted;
+        s.townClock.timeSec = accepted;
         trip.menu('accept_freight');
         const job = s.career.activeFreightJob!;
         const quote = Math.round(job.payoutClean * (accepted === 0 ? 1 : 1.4)).toLocaleString();
@@ -329,6 +463,7 @@ const scenarios: Scenario[] = [
         expect(giveItemToAgent(s.getLocalAgent(), pallet), 'load failed');
         const cash = s.career.cleanCash;
         s.career.dayTimeSec = delivered;
+        s.townClock.timeSec = delivered;
         trip.wait(.4);
         const expected = Math.round(job.payoutClean * (delivered === 270 ? 1.4 : 1));
         expect(pallet.consumed && s.career.cleanCash - cash === expected, 'wrong payout at ' + delivered);
@@ -341,6 +476,7 @@ const scenarios: Scenario[] = [
       const s = h.sim;
       const shift = () => s.vehicles.filter(v => v.id.startsWith('curfew_'));
       s.career.dayTimeSec = 240;
+      s.townClock.timeSec = 240;
       const watcher = s.getLocalAgent();
       const posts = s.city.spawns.filter(p => p.kind === 'police_cruiser');
       const look = (yaw: number) => { watcher.yaw = yaw; const car = s.getLocalVehicle(); if (car) car.yaw = yaw; };
@@ -350,6 +486,7 @@ const scenarios: Scenario[] = [
       expect(units.length > 0 && units.length <= 2, 'night patrol count ' + units.length);
       const ids = units.map(v => v.driverId);
       s.career.dayTimeSec = 345;
+      s.townClock.timeSec = 345;
       const me = s.getLocalAgent();
       for (const v of units) { v.pos.x = me.pos.x + 150; v.pos.z = me.pos.z; v.pos.y = me.pos.y; }
       look(Math.PI / 2);
@@ -379,6 +516,7 @@ const scenarios: Scenario[] = [
       h.wait(.4);
       expect(!s.policeStop, 'daytime checkpoint stop');
       s.career.dayTimeSec = 250;
+      s.townClock.timeSec = 250;
       cop.yaw = Math.PI;
       h.wait(.4);
       expect(!s.policeStop, 'unseen checkpoint stop');
@@ -1022,6 +1160,7 @@ const scenarios: Scenario[] = [
       const exits = sim.city.bridges.filter((bridge) => bridge.kind === 'city_exit');
       const alternate = exits.findIndex((bridge) => bridge.id !== preferred);
       sim.career.dayTimeSec = ((alternate - sim.career.day % exits.length + exits.length) % exits.length) * 35;
+      sim.townClock.timeSec = ((alternate - sim.townClock.day % exits.length + exits.length) % exits.length) * 35;
       sim.addHeat(3);
 
       expect(sim.career.blockedBridgeIds.includes(preferred), 'the live lockdown should close the preferred bridge');
@@ -1439,6 +1578,7 @@ const scenarios: Scenario[] = [
       // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
       const before = sim.career.dirtyCash;
       sim.career.dayTimeSec = 270; // Midnight. Only a successful landing earns the curfew bonus.
+      sim.townClock.timeSec = 270;
       const nightPay = Math.round(run.payPerCrate * 1.4);
       airborne(drop.x, drop.z + 120, Math.PI, 34);
       fly(14, () => plane.pos.z - drop.z <= 64);
@@ -2438,9 +2578,9 @@ const scenarios: Scenario[] = [
       if (car) car.driverId = null;
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
-      const roles = new Set(['quick_stop', 'front_shop']);
+      const roles = new Set(['quick_stop', 'front_shop', 'lab']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops and public buildings have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops, public buildings and the lab have swing doors`);
       }
       doors.forEach((door, i) => {
         const { def } = door;
@@ -2631,7 +2771,7 @@ const scenarios: Scenario[] = [
       const site = city.sites.find(({ id }) => id === 'bldg_front_laundromat')!;
       const shell = city.buildings.find(({ id }) => id === site.id)!;
       const front = city.frontBusinesses.find(({ id }) => id === 'front_laundromat')!;
-      expect(front.x === -76 && front.z === -16, `the purchase spot should stay on the pavement, got ${front.x},${front.z}`);
+      expect(front.x === -89.4 && front.z === -17.8, `the purchase spot should sit inside at the service desk, got ${front.x},${front.z}`);
       const local = h.sim.getLocalAgent();
       h.sim.getLocalVehicle()!.driverId = null;
       local.vehicleId = null;
@@ -2901,6 +3041,7 @@ const scenarios: Scenario[] = [
       expect(!s.career.activeFreightJob, 'truck took a fare');
       v.archetype = 'coupe';
       s.career.dayTimeSec = s.career.dayLengthSec * 0.65;
+      s.townClock.timeSec = s.townClock.dayLengthSec * 0.65;
       s.taxiAction('wanted');
       const first = s.taxi!;
       expect(first.hails === 4 && first.rider === 'Wanted', 'expected a night shift');
@@ -4163,6 +4304,29 @@ const scenarios: Scenario[] = [
       const shot = s.shotEvents[s.shotEvents.length - 1];
       expect(shot.hit === 'world' && bot.health === 100, `the deck floor should stop the bullet (hit ${shot.hit}, bot ${bot.health} HP)`);
       expect(Math.abs(shot.to.y - deck.topY) < 0.05, `impact should be on the deck surface (y ${shot.to.y.toFixed(2)} vs ${deck.topY})`);
+    },
+  },
+  {
+    name: 'autopilot (#474): walking out of and into a building works in short slices, as the video recorder calls it',
+    run: (h) => {
+      const s = h.sim;
+      if (s.getLocalVehicle()) h.press('enter_exit');
+      const me = s.getLocalAgent();
+      const home = s.city.buildings.find((b) => b.id === s.career.activeHideoutId)!;
+      const inSlices = (target: string, radius?: number) => {
+        let status = '';
+        for (let i = 0; i < 400 && status !== 'arrived'; i++) ({ status } = h.goto(target, { timeoutSec: 0.15, radius }));
+        return status;
+      };
+      me.pos = { x: home.x - 4, y: me.pos.y, z: home.z };
+      h.wait(0.2);
+      expect(me.insideBuildingId === home.id, 'should start inside the hideout');
+      const van = h.cheatGiveVehicle('van');
+      const parked = s.vehicles.find((v) => v.id === van)!;
+      const out = h.listPOIs().find((p) => p.id === home.id)!.doorway!;
+      parked.pos = { x: out.x + (out.x - home.x) * 0.8, y: 0, z: out.z + (out.z - home.z) * 0.8 };
+      expect(inSlices(van, 3) === 'arrived', `should walk out to the van, stuck at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
+      expect(inSlices(home.id) === 'arrived' && me.insideBuildingId === home.id, `should walk back in, stuck at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
     },
   },
   {

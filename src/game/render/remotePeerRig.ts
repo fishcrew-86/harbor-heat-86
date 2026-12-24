@@ -1,0 +1,99 @@
+import * as THREE from 'three';
+import { PLAYER_CREW_COLORS } from '../data/itemConfig';
+import type { VehicleArchetypeId } from '../data/types';
+import {
+  buildSyntheticPeerAgent,
+  createRemotePeerMotion,
+  stepRemotePeerMotion,
+  type RemotePeerMotion,
+} from '../net/remotePeerState';
+import type { PeerStatePacket } from '../net/roomSync';
+import { createAgentRig, createVehicleRig, syncAgentRig, type AgentRig, type VehicleRig } from './entityMeshes';
+
+export interface RemotePeerVisual {
+  root: THREE.Group;
+  agentRig: AgentRig;
+  vehicleRig: VehicleRig;
+  vehicleArchetype: VehicleArchetypeId;
+  motion: RemotePeerMotion;
+  bayIndex: number;
+}
+
+function makeVehicleForPeer(archetype: VehicleArchetypeId): VehicleRig {
+  return createVehicleRig({
+    archetype,
+    color: 0x3b4452,
+    accentColor: PLAYER_CREW_COLORS.primary,
+    hasRamBumper: false,
+  });
+}
+
+/**
+ * Creates a remote peer visual containing both their crew character (#341/#342)
+ * and their current vehicle rig, toggling cleanly between on-foot and driving.
+ */
+export function createRemotePeerVisual(
+  peer: PeerStatePacket,
+  onDress?: (rig: AgentRig, bayIndex: number) => void,
+): RemotePeerVisual {
+  const root = new THREE.Group();
+  const agentRig = createAgentRig(PLAYER_CREW_COLORS.suit, PLAYER_CREW_COLORS.tie);
+  onDress?.(agentRig, peer.bayIndex);
+
+  const motion = createRemotePeerMotion(peer);
+  const vehicleRig = makeVehicleForPeer(motion.vehicleArchetype);
+
+  root.add(agentRig.root);
+  root.add(vehicleRig.root);
+
+  const vis: RemotePeerVisual = {
+    root,
+    agentRig,
+    vehicleRig,
+    vehicleArchetype: motion.vehicleArchetype,
+    motion,
+    bayIndex: peer.bayIndex,
+  };
+
+  applyRemotePeerState(vis, peer, 0);
+  return vis;
+}
+
+function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time: number): void {
+  const nextArchetype = vis.motion.vehicleArchetype;
+  if (vis.vehicleArchetype !== nextArchetype) {
+    vis.root.remove(vis.vehicleRig.root);
+    vis.vehicleRig = makeVehicleForPeer(nextArchetype);
+    vis.vehicleArchetype = nextArchetype;
+    vis.root.add(vis.vehicleRig.root);
+  }
+
+  vis.root.position.set(vis.motion.pos.x, vis.motion.pos.y, vis.motion.pos.z);
+  vis.root.rotation.y = vis.motion.yaw;
+
+  if (peer.inVehicle) {
+    vis.agentRig.root.visible = false;
+    vis.vehicleRig.root.visible = true;
+    vis.vehicleRig.root.position.set(0, 0, 0);
+    vis.vehicleRig.root.rotation.set(vis.motion.pitch, 0, vis.motion.roll);
+  } else {
+    vis.vehicleRig.root.visible = false;
+    vis.agentRig.root.visible = true;
+    const synth = buildSyntheticPeerAgent(vis.motion, peer);
+    const gun = peer.aiming ? 'aim' : 'none';
+    syncAgentRig(vis.agentRig, synth, false, Boolean(peer.carryingBulk), gun, time);
+    vis.agentRig.root.position.set(0, 0, 0);
+    vis.agentRig.root.rotation.y = 0;
+  }
+}
+
+/** Smoothly updates a remote peer visual between network state packets (#342). */
+export function updateRemotePeerVisual(
+  vis: RemotePeerVisual,
+  peer: PeerStatePacket,
+  dt: number,
+  time = 0,
+): void {
+  stepRemotePeerMotion(vis.motion, peer, dt);
+  applyRemotePeerState(vis, peer, time);
+}

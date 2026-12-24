@@ -160,7 +160,11 @@ export function handOffActiveItem(
   return { ok: true, item: active };
 }
 
-export function spillOneItemOnImpact(agent: AgentState, items: ItemEntity[]): ItemEntity | null {
+export function spillOneItemOnImpact(
+  agent: AgentState,
+  items: ItemEntity[],
+  roll: () => number = Math.random
+): ItemEntity | null {
   for (let i = 0; i < agent.slots.length; i++) {
     const id = agent.slots[i];
     if (!id) continue;
@@ -169,7 +173,7 @@ export function spillOneItemOnImpact(agent: AgentState, items: ItemEntity[]): It
     agent.slots[i] = null;
     item.holderId = null;
     item.grounded = false;
-    const angle = Math.random() * Math.PI * 2;
+    const angle = roll() * Math.PI * 2;
     item.pos = { x: agent.pos.x, y: agent.pos.y + 1.5, z: agent.pos.z };
     item.vel = { x: Math.cos(angle) * 5.0, y: 5.5, z: Math.sin(angle) * 5.0 };
     return item;
