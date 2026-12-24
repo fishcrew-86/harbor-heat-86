@@ -1,6 +1,6 @@
 # Robbing the Harbor Gem Exchange: Design
 
-- **Status:** Proposed
+- **Status:** Approved
 - **Issue:** #558 (part of #20, moved ahead of its "after MVP" list)
 - **Reference:** Payday 2, Jewelry Store solo stealth: drill fixed to the office safe, then the cases are broken and emptied.
 
