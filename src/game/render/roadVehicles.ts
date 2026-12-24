@@ -138,7 +138,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     animate: (s) => {
       if (!dials) return;
       const top = VEHICLE_ARCHETYPES[kind].maxSpeed;
-      turnWheel(dials.steer, STEER_TILT[kind] ?? 0.36, -s.steerAngle * 2.4);
+      turnWheel(dials.steer, STEER_TILT[kind] ?? 0.36, s.steerAngle * 2.4);
       setNeedle(dials.needle_speed, Math.abs(s.speed) / top);
       setNeedle(dials.needle_rpm, s.driverId ? 0.12 + s.rpm * 0.8 : 0);
     },
@@ -148,7 +148,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
 /** How far the steering wheel's face leans back from upright */
 const STEER_TILT: Partial<Record<RoadKind, number>> = { truck: 0.75, van: 0.55 };
 const axis = new THREE.Vector3();
-/** Turns the steering wheel about its column; `angle` > 0 is to the left */
+/** Turns the steering wheel about its column; `angle` > 0 is to the right */
 function turnWheel(wheel: THREE.Object3D, tilt: number, angle: number): void {
   wheel.quaternion.setFromAxisAngle(axis.set(0, Math.sin(tilt), -Math.cos(tilt)), -angle);
 }
