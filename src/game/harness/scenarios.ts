@@ -36,6 +36,7 @@ import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
+import { crewMapScenarios } from './crewMapScenarios';
 import { gunScenarios } from './gunScenarios';
 import { holdUpScenarios } from './holdUpScenarios';
 import { onFootAIScenarios } from './onFootAIScenarios';
@@ -6630,6 +6631,7 @@ const scenarios: Scenario[] = [
       expect(level() === 2 && !h.sim.career.heat, 'a second body raises the zone without personal Heat');
     },
   },
+  ...crewMapScenarios,
   ...gunScenarios,
   ...holdUpScenarios,
   ...onFootAIScenarios,
@@ -6780,6 +6782,7 @@ function estimateWeight(name: string, cached: Record<string, number>): number {
 const STATIC_SCENARIO_FILES = new Set([
   'crewScenarios.ts',
   'civilianScenarios.ts',
+  'crewMapScenarios.ts',
   'gunScenarios.ts',
   'holdUpScenarios.ts',
 ]);
