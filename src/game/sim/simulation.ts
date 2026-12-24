@@ -62,7 +62,7 @@ import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { strikeCivilians } from './civilianHits';
 import { type CivilianEvent, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
 import type { RagdollWorld } from './ragdoll';
-import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { isHauler, VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { cashInFrontSafe, launderSecLeft, launderTimeLeft } from '../modes/frontSafe';
 import {
   hiddenCashCap,
@@ -110,6 +110,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
@@ -819,7 +820,7 @@ export class GameSimulation {
     } else if (action === 'store') {
       const tool = equippedTools(me.utilityBelt).find(t => t === key);
       if (tool) {
-        if (tool === 'mask' && me.masked) return warn('Take off your mask first [X].');
+        if (tool === 'mask' && me.masked) return warn('Take off your mask first: hold [X].');
         me.utilityBelt[tool] = false;
         gear.push({ tool });
       } else {
@@ -924,7 +925,7 @@ export class GameSimulation {
     if (distXZ(me.pos, drop) > 5 || Math.abs(me.pos.y - drop.y) > 3) return null;
     if (o.remaining > 0) return { prompt: `Dead-Drop · ${Math.ceil(o.remaining)}s until delivery`, allowed: false };
     const car = this.getLocalVehicle();
-    if (o.bulky && (car?.disabled || (car?.archetype !== 'van' && car?.archetype !== 'truck'))) return { prompt: 'Dead-Drop · bring a van or box truck', allowed: false };
+    if (o.bulky && (car?.disabled || !isHauler(car?.archetype))) return { prompt: 'Dead-Drop · bring a pickup, van or box truck', allowed: false };
     return { prompt: `[E] Collect ${o.label} · ${o.illicit ? 'illicit' : 'legal'}`, allowed: true };
   }
 
@@ -2275,13 +2276,13 @@ export class GameSimulation {
   }
 
   public takesBumper(v: VehicleState): boolean {
-    return v.archetype === 'van' || v.archetype === 'truck';
+    return isHauler(v.archetype) || v.archetype === 'offroad';
   }
 
   public hideoutEquipRamBumper(): void {
     const van = this.getServiceVehicle((v) => this.takesBumper(v));
     if (!van) {
-      this.sandbox.pushEvent('Bring your own Cargo Van or Box Truck here (or sit in it) to fit an Armored Ram Bumper.', 'info');
+      this.sandbox.pushEvent('Bring your own pickup, 4x4, van or box truck here (or sit in it) to fit an Armored Ram Bumper.', 'info');
       return;
     }
     if (van.hasRamBumper) {
@@ -2377,6 +2378,14 @@ export class GameSimulation {
     if (wp) this.sandbox.pushEvent(`MAP PINNED: ${wp.label}`, 'info');
   }
 
+  /** The pin you put on the map yourself. Friends see it until you clear it or a job moves your waypoint. */
+  private crewPin: { label: string; x: number; z: number } | null = null;
+
+  public pinOnMap(wp: { label: string; x: number; z: number } | null): void {
+    this.setPinnedWaypoint(wp);
+    this.crewPin = wp;
+  }
+
   private spawnAiFleetVan(slot = Math.max(1, this.career.aiFleetCount)): void {
     const id = `fleet_van_${this.vehicles.length + 1}`;
     const spec = VEHICLE_ARCHETYPES.van;
@@ -2458,7 +2467,7 @@ export class GameSimulation {
   private spawnVehicle(sp: CityConfig['spawns'][number]) {
     const spec = VEHICLE_ARCHETYPES[sp.archetype];
     const gang = sp.gang ? GANGS[sp.gang] : null;
-    const carColor =
+    const carColor = sp.color ?? (
       sp.archetype === 'police'
         ? 0xf8fafc
         : sp.archetype === 'van'
@@ -2473,7 +2482,7 @@ export class GameSimulation {
                   ? 0xa4383d
                   : sp.gang === 'scrapyard_kings'
                     ? 0x3b7d8e
-                    : 0x5c6b7c;
+                    : 0x5c6b7c);
 
     const isPlayerFleet = sp.id.startsWith('spawn_player_') || sp.id === 'spawn_freight_truck';
     this.vehicles.push({
@@ -2488,7 +2497,7 @@ export class GameSimulation {
       trunkOpen: false,
       trunkSlots: [],
       color: carColor,
-      accentColor: sp.archetype === 'police' ? 0x1d4ed8 : (gang?.primary ?? PLAYER_CREW_COLORS.primary),
+      accentColor: sp.accentColor ?? (sp.archetype === 'police' ? 0x1d4ed8 : (gang?.primary ?? PLAYER_CREW_COLORS.primary)),
       pos: { x: sp.x, y: sp.baseY, z: sp.z },
       vel: { x: 0, y: 0, z: 0 },
       yaw: sp.yaw,
@@ -2838,20 +2847,24 @@ export class GameSimulation {
       if (local.masked && (local.vehicleId || !this.isOwnedHideout(local.insideBuildingId))) {
         this.sandbox.pushEvent('Remove your mask inside your own hideout.', 'info');
       } else {
-        local.masked = !local.masked;
-        this.career.maskOn = local.masked;
-        saveCareerToStorage(this.career);
-        if (!local.masked) local.reload = undefined;
-        this.sandbox.pushEvent(
-          local.masked ? 'MASK ON · Weapons unlocked · Remove at your hideout' : 'MASK OFF · Weapons concealed',
-          local.masked ? 'gold' : 'info'
-        );
+        startMaskUp(local);
       }
     }
-    if (!local.masked && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
+    const mayMask = local.utilityBelt.mask && (!local.masked || (!local.vehicleId && this.isOwnedHideout(local.insideBuildingId)));
+    if (stepMaskUp(local, input.maskHeld, mayMask, dt)) {
+      local.masked = !local.masked;
+      this.career.maskOn = local.masked;
+      saveCareerToStorage(this.career);
+      this.sandbox.pushEvent(
+        local.masked ? 'MASK ON · Weapons unlocked · Remove at your hideout' : 'MASK OFF · Weapons concealed',
+        local.masked ? 'gold' : 'info'
+      );
+    }
+    if (handsOnMask(local)) local.reload = undefined;
+    if (!local.masked && !local.maskUp && (input.aim || input.fireSidearm) && this.armedOnFoot(local)
         && !this.placementPreview?.active && this.elapsedSec - this.maskHintSec > 6) {
       this.maskHintSec = this.elapsedSec;
-      this.sandbox.pushEvent('Put on your mask [X] to draw a weapon.', 'info');
+      this.sandbox.pushEvent('Hold [X] to put on your mask and draw a weapon.', 'info');
     }
 
     if (this.career.day !== this.lastLitterResetDay) {
@@ -2877,7 +2890,7 @@ export class GameSimulation {
       if (input.drop) this.hideoutTogglePlacementSnap();
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
-      if (input.recover && local.masked && !local.vehicleId) this.startReload(local);
+      if (input.recover && local.masked && !local.vehicleId && !handsOnMask(local)) this.startReload(local);
       if (input.recover && this.wreckedBoat()) this.liftFromWreck(local);
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
@@ -2902,11 +2915,11 @@ export class GameSimulation {
       this.handleLocalHandOff(local);
     }
 
-    if (input.toggleSuppressor && local.masked && !local.vehicleId) this.toggleSuppressor(local);
+    if (input.toggleSuppressor && local.masked && !local.vehicleId && !handsOnMask(local)) this.toggleSuppressor(local);
     this.stepReload(local, dt);
     const inHand = getActiveItem(local, this.items);
     const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
-    if (!local.masked || local.vehicleId || this.placementPreview?.active || local.reload) {
+    if (!local.masked || handsOnMask(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;
     } else if (input.fireSidearm || holdingFire) {
       // a click is remembered for a moment; a held trigger stops with the button
@@ -3259,10 +3272,12 @@ export class GameSimulation {
         heldItemLabel: !local.masked && activeItem && isGun(activeItem.kind) ? null : activeItem?.label ?? null,
         heat: this.career.heat,
         masked: local.masked,
+        maskUp: local.maskUp && { ...local.maskUp },
         aiming: Boolean(!lv && input?.aim && activeItem && isGun(activeItem.kind)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
+        pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         riding: this.rideAlong.ride ?? undefined,
       },
       this.career.blockedBridgeIds,
@@ -3825,7 +3840,7 @@ export class GameSimulation {
       for (const hn of this.city.heistNodes) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           if (!local.masked) {
-            this.sandbox.pushEvent('Put on your mask [X] to start a heist.', 'info');
+            this.sandbox.pushEvent('Hold [X] to put on your mask and start a heist.', 'info');
             return;
           }
           const cd = this.heistCooldowns.get(hn.id);
@@ -3978,7 +3993,7 @@ export class GameSimulation {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
     } else if (res.action === 'exited') {
-      this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, [X] mask', 'info');
+      this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, hold [X] mask', 'info');
     } else if (res.action === 'locked') {
       this.sandbox.pushEvent('Vehicle is locked!', 'alert');
     } else if (res.action === 'impounded' && res.vehicle) {
@@ -4198,6 +4213,7 @@ export class GameSimulation {
     this.career.bustedTimer = 0;
     this.syncBridges();
     local.masked = false;
+    local.maskUp = undefined;
     local.reload = undefined;
     local.aiming = false;
     this.activeHeist = null;
@@ -4334,7 +4350,7 @@ export class GameSimulation {
     if (distXZ(local.pos, { x: drop.x, y: drop.baseY, z: drop.z }) >= drop.radius + 2.5) return;
     const van = loaded ? vehicle : !vehicle && !inHand ? this.parkedFreightNearDropoff(local, drop)?.vehicle : null;
     if (!inHand && (!van || Math.abs(van.speed) >= 1.2 || !cargo.every(i => i.inVehicleTrunkId === van.id))) return;
-    if (offer.cargo !== 'supply' && van?.archetype !== 'van' && van?.archetype !== 'truck') return;
+    if (offer.cargo !== 'supply' && !isHauler(van?.archetype)) return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
     const quote = freightQuote(job, cargo);
     const pay = deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock));
@@ -4522,7 +4538,7 @@ export class GameSimulation {
         if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           const cd = this.heistCooldowns.get(hn.id) ?? 0;
           if (cd > 0) return `${hn.name} · security lockdown (${Math.ceil(cd)}s)`;
-          if (!local.masked) return `[X] Mask up to start ${hn.name}`;
+          if (!local.masked) return `Hold [X] Mask up to start ${hn.name}`;
           return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${hn.requiredTool}` : ''})`;
         }
       }
@@ -4534,7 +4550,7 @@ export class GameSimulation {
         if (carryingBulk) {
           return VEHICLE_ARCHETYPES[v.archetype]?.canHoldBulk
             ? `Too big for the cabin · [E] Load it at the ${v.label} rear doors`
-            : `Too big for the cabin · load it into a van or truck`;
+            : `Too big for the cabin · load it into a pickup, van or truck`;
         }
         return `[E] Enter ${v.label}`;
       }

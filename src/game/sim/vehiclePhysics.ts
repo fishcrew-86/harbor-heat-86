@@ -1,4 +1,4 @@
-import type { CityConfig, PlayerInput, RampDef, VehicleState } from '../data/types';
+import type { CityConfig, PlayerInput, RampDef, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { clamp, distXZ, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
 import { resolveRampSides } from './rampSides';
@@ -37,8 +37,7 @@ const STEP_DOWN = 0.35;
  * ramp has no such mercy: the car leaves at the lip's own angle (#515).
  */
 const CREST_PULL = 43;
-/** Sideways grip (m/s²) before the tyres let go, and with the handbrake locking the rear wheels (#515) */
-const GRIP = { coupe: 56, sedan: 43, van: 32, truck: 29, police: 48, boat: 0, plane: 0 };
+/** Sideways grip (m/s²) with the handbrake locking the rear wheels (#515); `HANDLING` has it for free-rolling tyres */
 const GRIP_HANDBRAKE = 8;
 /** How far a car can tip with its middle still on solid ground (radians) */
 const SILL_LEAN = 0.42;
@@ -152,15 +151,15 @@ export function stepVehiclePhysics(
 
     const speedNorm = clamp(Math.abs(fwdSpeed) / 7.0, 0, 1);
     const highSpeedDamp = lerp(1.0, 0.65, clamp(Math.abs(fwdSpeed) / 32.0, 0, 1));
-    const agility = v.archetype === 'coupe' ? 1.12 : v.archetype === 'van' || v.archetype === 'truck' ? 0.84 : 1.0;
+    const { agility = 1, grip: tyres = 43 } = HANDLING[v.archetype] ?? {};
     const driftTurnBoost = v.drifting ? 1.42 : 1.0;
     const turnDir = fwdSpeed >= -0.1 ? 1 : -1;
     // The front wheels ask for a turn, the body takes it up with some inertia, and the tyres can only bend the
     // car's path so hard: past that it runs wide and slides instead of pivoting (#515).
     const heavy = v.archetype === 'van' || v.archetype === 'truck';
-    const grip = v.drifting ? GRIP_HANDBRAKE : GRIP[v.archetype];
+    const grip = v.drifting ? GRIP_HANDBRAKE : tyres;
     const wanted = -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir;
-    const most = (GRIP[v.archetype] * (v.drifting ? 1.5 : 1.08)) / Math.max(1, Math.abs(fwdSpeed));
+    const most = (tyres * (v.drifting ? 1.5 : 1.08)) / Math.max(1, Math.abs(fwdSpeed));
     v.yawVel += (clamp(wanted, -most, most) - v.yawVel) * (1 - Math.exp(-(heavy ? TURN_IN_HEAVY : TURN_IN) * dt));
     v.yaw += v.yawVel * dt;
 
@@ -337,6 +336,19 @@ export function stepVehiclePhysics(
 
   if (v.pos.y < -6) recoverVehicle(v);
 }
+
+// How eagerly each one turns, and how much sideways grip (m/s²) its tyres have before they let go (#515); the sedan is the
+// yardstick. The muscle car lets its tail go early and the exotic sticks. How far each one leans comes from its springs.
+const HANDLING: Partial<Record<VehicleArchetypeId, { agility?: number; grip?: number }>> = {
+  coupe: { agility: 1.12, grip: 56 },
+  police: { grip: 48 },
+  van: { agility: 0.84, grip: 32 },
+  truck: { agility: 0.84, grip: 29 },
+  pickup: { agility: 0.92, grip: 39 },
+  muscle: { agility: 1.02, grip: 35 },
+  offroad: { agility: 0.98, grip: 41 },
+  exotic: { agility: 1.16, grip: 62 },
+};
 
 // Match the bumper overhangs of the models in art/baku/cars.js.
 // A push bar extends only the nose, so the footprint centre moves forward.

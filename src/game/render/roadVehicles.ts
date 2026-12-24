@@ -84,6 +84,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       bodyGroup.add(door);
     }
 
+  const rig: { hatch?: THREE.Object3D } = {}; // filled in once the model has loaded
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
   mountVehicleModel(kind, root, bodyGroup, { ...shared(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
@@ -104,6 +105,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       o.position.set(0, 0, 0);
       hinge.add(o);
     };
+    if (kind === 'offroad') rig.hatch = part('hatch');
     if (at.opens) hang(trunkPivot, 'trunk');
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
     const cabin = new THREE.LOD();
@@ -132,7 +134,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   cargoAnchor.position.set(...at.cargo);
   bodyGroup.add(cargoAnchor);
 
-  return {
+  return Object.assign(rig, {
     root, bodyGroup,
     // built rear left, rear right, front left, front right; `wheelTravel` runs front right, front left, rear right, rear left
     sprungWheels: { group: wheelGroup, pivots: [3, 2, 1, 0].map((i) => wheelPivots[i]), restY: at.wheelR },
@@ -142,14 +144,14 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     exhaustLocal: new THREE.Vector3(...at.exhaust),
     rearWheelLocal: [-1, 1].map((s) => new THREE.Vector3(s * at.track, 0.08, at.axles[0] - at.wheelR * 0.4)),
     roof: at.roof, side: at.side,
-    animate: (s) => {
+    animate: (s: VehicleState) => {
       if (!dials) return;
       const top = VEHICLE_ARCHETYPES[kind].maxSpeed;
       turnWheel(dials.steer, STEER_TILT[kind] ?? 0.36, s.steerAngle * 2.4);
       setNeedle(dials.needle_speed, Math.abs(s.speed) / top);
       setNeedle(dials.needle_rpm, s.driverId ? 0.12 + s.rpm * 0.8 : 0);
     },
-  };
+  });
 }
 
 /** How far the steering wheel's face leans back from upright */

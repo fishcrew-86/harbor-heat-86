@@ -6,6 +6,7 @@ import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
+import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, type BulkHold, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
@@ -15,6 +16,7 @@ import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { RoadLayout } from '../data/roadLayout';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
@@ -30,6 +32,8 @@ export interface VehicleRig {
   wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
   trunkPivot: THREE.Group;
+  /** The 4x4's rear window, which is out of the way while its tailgate is down */
+  hatch?: THREE.Object3D;
   /** Van / box-truck barn doors (hinged at the rear corners); `userData.openYaw` is their fully open swing. */
   rearDoors: THREE.Group[];
   ramBumperMesh: THREE.Mesh;
@@ -41,15 +45,13 @@ export interface VehicleRig {
    * drawn from here: in a van/truck doorway behind the barn doors, or just under a car's trunk lid.
    */
   cargoAnchor: THREE.Group;
-  cargoStyle: 'doors' | 'lid';
+  cargoStyle: RoadLayout['cargoStyle'];
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];
-  /** A boat's foam wake (#233), stretched behind it with speed */
-  wake?: THREE.Mesh;
   /** Moves the parts of a Blender-built body: propeller, control surfaces, helm (#306) */
   animate?: (v: VehicleState, elapsed: number) => void;
 }
@@ -121,19 +123,10 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
     wheels.pivots.forEach((p, i) => { p.position.y = wheels.restY + (v.wheelTravel[i] ?? 0); });
   }
   rig.ramBumperMesh.visible = v.hasRamBumper;
-  if (rig.wake) {
-    const s = Math.abs(v.speed);
-    rig.wake.visible = s > 1.2;
-    rig.wake.scale.set(0.7 + Math.min(1, s / 20) * 0.6, 1, Math.max(0.01, s * 0.45));
-    // white water at the transom once it's moving
-    for (const c of rig.root.children) {
-      if (c.userData.foam === 'boil') c.visible = s > 1.2;
-    }
-  }
-
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
   rig.trunkPivot.rotation.x += (targetTrunkRot - rig.trunkPivot.rotation.x) * 0.2;
+  if (rig.hatch) rig.hatch.visible = Math.abs(rig.trunkPivot.rotation.x) < 0.1;
   for (const d of rig.rearDoors) {
     const target = v.trunkOpen ? (d.userData.openYaw as number) : 0;
     d.rotation.y += (target - d.rotation.y) * 0.16;
@@ -383,6 +376,15 @@ const bendElbow = (arm: THREE.Group, bend: number) => (arm.userData.elbow as THR
 /** Puts the ski mask on or off, with the hair tucked under it */
 export function setMasked(rig: AgentRig, masked: boolean): void {
   rig.maskMesh.visible = masked;
+  // back where it is worn, after a mask-up moved it (maskPose.ts)
+  const worn = (rig.maskMesh.userData.worn ??= rig.maskMesh.position.clone()) as THREE.Vector3;
+  rig.maskMesh.position.copy(worn);
+  rig.maskMesh.rotation.x = rig.head.rotation.x = 0;
+  rig.maskMesh.scale.setScalar(1);
+  rig.hair?.scale.setScalar(1);
+  for (const arm of [rig.leftArm, rig.rightArm]) arm.position.copy((arm.userData.joint ??= arm.position.clone()) as THREE.Vector3);
+  if (rig.maskMesh.userData.geometry) rig.maskMesh.geometry = rig.maskMesh.userData.geometry as THREE.BufferGeometry;
+  if (rig.maskMesh.userData.material) rig.maskMesh.material = rig.maskMesh.userData.material as THREE.Material;
   if (rig.hair) rig.hair.visible = !masked;
 }
 
@@ -476,6 +478,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -0.06;
     rig.leftArm.rotation.z = 0.06;
   }
+  if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
 }
 
 /**
