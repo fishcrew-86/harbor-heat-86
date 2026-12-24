@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
-import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { isHauler, VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
+import { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -46,6 +48,58 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
         for (const name of ['skin', 'accent', 'head', 'tail', 'turnL', 'turnR']) expect(gltf.materials.some((m) => m.name === name), `${file} has nothing painted "${name}"`);
         const triangles = gltf.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0);
         expect(triangles <= 9000, `${file} has ${triangles} triangles`);
+      }
+    },
+  },
+  {
+    name: 'new cars: all four are parked in town, start up and drive off',
+    run: () => {
+      for (const kind of ['pickup', 'muscle', 'offroad', 'exotic'] as const) {
+        const h = new AgentHarness();
+        const car = h.sim.vehicles.find((v) => v.archetype === kind);
+        expect(car && !car.locked && !car.driverId, `no ${kind} parked in town`);
+        h.press('enter_exit'); // out of the crew sedan
+        h.wait(0.5);
+        h.cheatTeleport(car.pos.x + 1.8, car.pos.z, car.pos.y);
+        h.press('enter_exit');
+        expect(h.sim.getLocalAgent().vehicleId === car.id, `could not get into the ${kind}`);
+        const from = { ...car.pos };
+        h.hold({ throttle: 1 }, 2);
+        expect(Math.hypot(car.pos.x - from.x, car.pos.z - from.z) > 8, `the ${kind} is boxed in: moved ${Math.hypot(car.pos.x - from.x, car.pos.z - from.z).toFixed(1)} m`);
+      }
+    },
+  },
+  {
+    name: 'new cars: the Boardwalk Parking Ramp is clear for a run-up and a jump',
+    run: () => {
+      const h = new AgentHarness();
+      const ramp = h.sim.city.ramps.find((r) => r.id === 'tideline_garage_ramp')!;
+      const back = ramp.length / 2 + 48; // a sedan's run-up from before the foot
+      h.cheatTeleport(ramp.x - ramp.dirX * back, ramp.z - ramp.dirZ * back, ramp.baseY, Math.atan2(ramp.dirX, ramp.dirZ));
+      const car = h.sim.getLocalVehicle()!;
+      const health = car.health;
+      let top = 0;
+      for (let i = 0; i < 50; i++) {
+        h.hold({ throttle: 1 }, 0.1);
+        top = Math.max(top, car.pos.y);
+      }
+      expect(top > ramp.topY && car.health > health - 10, `got ${top.toFixed(2)} m up, health ${health} to ${car.health.toFixed(0)}`);
+    },
+  },
+  {
+    name: 'new cars: the pickup hauls bulk, the others only take small goods',
+    run: () => {
+      for (const kind of ['pickup', 'muscle', 'offroad', 'exotic'] as const) {
+        const h = new AgentHarness();
+        const me = h.sim.getLocalAgent();
+        const given = h.cheatGiveVehicle(kind);
+        const car = h.sim.vehicles.find((v) => v.id === given)!;
+        car.trunkOpen = true;
+        me.slots = me.slots.map(() => null);
+        const id = h.cheatGiveItem('freight_pallet');
+        me.activeSlot = me.slots.indexOf(id);
+        const loaded = loadOrUnloadVehicleTrunk(me, car, h.sim.items).ok;
+        expect(loaded === isHauler(kind) && loaded === (kind === 'pickup'), `${kind}: pallet ${loaded ? 'went in' : 'was refused'}`);
       }
     },
   },

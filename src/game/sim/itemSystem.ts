@@ -95,7 +95,7 @@ export function dropActiveItem(agent: AgentState, items: ItemEntity[], tossSpeed
 /**
  * Enforces Compact vs Heavy Bulk rules:
  * - Compact items fit in any vehicle trunk.
- * - Heavy Bulk items (Bank Vault Gold Duffels, Freight Pallets) require Cargo Van or Freight Truck!
+ * - Heavy Bulk items (Bank Vault Gold Duffels, Freight Pallets) require a pickup, van or truck!
  */
 export function loadOrUnloadVehicleTrunk(
   agent: AgentState,
@@ -120,7 +120,7 @@ export function loadOrUnloadVehicleTrunk(
       return { ok: false, message: 'Steel needs a box truck. Pin yours in Jobly [P].' };
     }
     if (active.category === 'bulk' && !spec.canHoldBulk) {
-      return { ok: false, message: `${active.label} is HEAVY BULK—requires Cargo Van or Freight Truck!` };
+      return { ok: false, message: `${active.label} is HEAVY BULK—requires a pickup, van or truck!` };
     }
     agent.slots[agent.activeSlot] = null;
     active.holderId = null;

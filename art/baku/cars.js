@@ -216,7 +216,7 @@ both((s) => {
   rod('body', strip, [c1[0] + s * 0.014, c1[1] + 0.006, c1[2]], [A(s)[0] + s * 0.014, A(s)[1] + 0.006, A(s)[2]], 0.02, 0.02, [0, 1, 0]);
 });
 quad('glass', 'glass', A(-1), A(1), F(1), F(-1), [0, 0.4, 1]);
-if (S.trunk !== 'barn') quad('glass', 'glass', CC(-1), CC(1), RR(1), RR(-1), [0, 0.4, -1]);
+if (S.trunk !== 'barn') quad(K === 'offroad' ? 'hatch' : 'glass', 'glass', CC(-1), CC(1), RR(1), RR(-1), [0, 0.4, -1]);
 // cowl under the windscreen, with wipers
 quad('body', 'trim', [-beltX(C.zA), A(1)[1], C.zA], [beltX(C.zA), A(1)[1], C.zA], [beltX(cowl), topY(cowl, 0.9) - 0.01, cowl + 0.09], [-beltX(cowl), topY(cowl, 0.9) - 0.01, cowl + 0.09], [0, 1, 0.3]);
 for (const x of [0.12, -0.52]) { const p = (t, u) => { const a = lerp(A(-1), A(1), 0.5 + (x + u) / (2 * beltX(C.zA))), b = lerp(F(-1), F(1), 0.5 + (x + u) / (2 * beltX(C.zA))); const q = lerp(a, b, t); return [q[0], q[1] + 0.012, q[2] + 0.014]; }; rod('body', 'grille', p(0.03, 0), p(0.2, 0.42), 0.018, 0.012, [0, 1, 0]); }
@@ -241,11 +241,13 @@ if (S.trunk === 'lid') {
   sheet('body', 'carpet', [...b, ...u], [[0, 1, 2, 3], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]], ([x, y, z]) => [-x * (Math.abs(x) > 0.5 ? 1 : 0), y < 0.43 ? 1 : 0, Math.abs(x) > 0.5 ? 0 : (z0 + z1) / 2 - z]);
 }
 if (S.trunk === 'gate') {
-  deck('body', 'skin', [T0, C.zC], COLS);
-  const [ys, w] = sh(T0), yh = S.sill + 0.16;
+  const [ys, w] = sh(T0), yh = S.sill + 0.16, e = 0.74 / w;
+  for (const k of [[-1, -e], [e, 1]]) deck('body', 'skin', [T0, C.zC], k);
   both((s) => quad('body', 'skin', [s * w, ys, T0], [s * 0.74, ys, T0], [s * 0.74, S.sill, T0], [s * sideX(T0, S.sill), S.sill, T0], [0, 0, -1]));
   quad('body', 'skin', [-0.74, S.sill, T0], [0.74, S.sill, T0], [0.74, yh, T0], [-0.74, yh, T0], [0, 0, -1]);
+  box('body', 'floorboard', 1.5, 0.03, 0.62, 0, 0.66, T0 + 0.33, 0); both((s) => box('body', 'liner', 0.03, 0.6, 1.35, s * 0.76, 0.85, T0 + 0.7, 0)); // the load bay
   pivot('trunk', 0, yh, T0);
+  deck('trunk', 'skin', [T0, C.zC], [-e, 0, e]); // the sill goes down with the gate
   box('trunk', 'skin', 1.46, ys - yh, 0.05, 0, (ys + yh) / 2, T0 + 0.005, 0.01);
   box('trunk', 'inB', 1.3, ys - yh - 0.12, 0.01, 0, (ys + yh) / 2, T0 + 0.036);
   // spare wheel on the gate
@@ -265,11 +267,11 @@ if (S.trunk === 'bed') {
   quad('body', 'liner', [-w, fl, z0], [w, fl, z0], [w, fl, z1], [-w, fl, z1], [0, 1, 0]);
   for (let i = -4; i <= 4; i++) box('body', 'floorboard', 0.05, 0.012, z1 - z0 - 0.04, i * 0.17, fl + 0.006, (z0 + z1) / 2);
   quad('body', 'liner', [-w, fl, z1], [w, fl, z1], [w, ys(z1), z1], [-w, ys(z1), z1], [0, 0, -1]);
-  quad('body', 'skin', [-w, S.sill, z0], [w, S.sill, z0], [w, fl - 0.02, z0], [-w, fl - 0.02, z0], [0, 0, -1]);
+  quad('body', 'skin', [-w, S.sill, z0], [w, S.sill, z0], [w, fl, z0], [-w, fl, z0], [0, 0, -1]);
   quad('body', 'skin', [-0.96, C.yb, C.zC], [0.96, C.yb, C.zC], [0.96, C.yb - 0.02, z1], [-0.96, C.yb - 0.02, z1], [0, 1, -0.2]);
   quad('body', 'skin', [-w, C.yb, z1], [w, C.yb, z1], [w, C.yb + 0.03, C.zC], [-w, C.yb + 0.03, C.zC], [0, 0.6, -1]);
   pivot('trunk', 0, fl - 0.01, z0 + 0.02);
-  box('trunk', 'skin', w * 2 - 0.05, ys(z0) - fl + 0.01, 0.05, 0, (ys(z0) + fl) / 2, z0 + 0.02, 0.01);
+  box('trunk', 'skin', w * 2 - 0.03, ys(z0) - fl + 0.01, 0.05, 0, (ys(z0) + fl) / 2, z0 + 0.02, 0.01);
   box('trunk', 'skin', w * 2 - 0.4, 0.17, 0.02, 0, (ys(z0) + fl) / 2, z0 - 0.012, 0.012);
   box('trunk', 'grille', 0.22, 0.05, 0.02, 0, ys(z0) - 0.06, z0 - 0.014, 0.006);
   // roll bar with spot lamps behind the cab
@@ -344,8 +346,9 @@ both((s) => {
   box('body', 'mirror', S.hold ? 0.14 : 0.16, mh - 0.03, 0.008, s * mx, my, mz - 0.038);
   rod('body', mm, [s * (sh(mz)[1] - 0.1), my - 0.07, mz + 0.02], [s * (mx - 0.05), my - 0.02, mz], 0.035, 0.025, [0, 1, 0]);
   // front side marker
-  const fz = half - 0.24; box('body', s > 0 ? 'turnL' : 'turnR', 0.012, 0.055, 0.16, onSide(s, fz, sh(fz)[0] - 0.17)[0], sh(fz)[0] - 0.17, fz);
-  if (T0 < 0) { const rz = T0 + 0.22; box('body', 'tail', 0.012, 0.055, 0.14, onSide(s, rz, sh(rz)[0] - 0.2)[0], sh(rz)[0] - 0.2, rz); }
+  const low = K === 'pickup' || K === 'offroad' ? 0.14 : 0; // clear of their side stripes
+  const fz = half - 0.24; box('body', s > 0 ? 'turnL' : 'turnR', 0.012, 0.055, 0.16, onSide(s, fz, sh(fz)[0] - 0.17 - low)[0], sh(fz)[0] - 0.17 - low, fz);
+  if (T0 < 0) { const rz = T0 + 0.22; box('body', 'tail', 0.012, 0.055, 0.14, onSide(s, rz, sh(rz)[0] - 0.2 - low)[0], sh(rz)[0] - 0.2 - low, rz); }
 });
 // bumpers wrap round the corners
 const bump = (end, y, h, d, mat, out = 0.05, back = 0.3) => { const w = sh(end)[1] + S.bulge, k = Math.sign(end - (T0 + half) / 2), w2 = sideX(end - k * back, y) + 0.02; const p = [[w2, end - k * back], [w - 0.01, end + k * (out - 0.045)], [w * 0.8, end + k * out], [-w * 0.8, end + k * out], [-(w - 0.01), end + k * (out - 0.045)], [-w2, end - k * back]]; wrap('body', mat, k > 0 ? p : p.map(([x, z]) => [-x, z]), y, h, d); };
@@ -429,6 +432,8 @@ if (K === 'exotic') {
   wrap('body', 'skin', [[0.88, half - 0.5], [0.78, half + 0.02], [0.5, half + 0.08], [-0.5, half + 0.08], [-0.78, half + 0.02], [-0.88, half - 0.5]], 0.28, 0.15, 0.12, 0.025);
   wrap('body', 'trim', [[0.88, half - 0.46], [0.8, half + 0.05], [0.5, half + 0.12], [-0.5, half + 0.12], [-0.8, half + 0.05], [-0.88, half - 0.46]], 0.185, 0.035, 0.12, 0.008);
   box('body', 'grille', 0.8, 0.06, 0.03, 0, 0.28, half + 0.14); wrap('body', 'trim', [[-0.95, T0 + 0.3], [-0.9, T0 - 0.03], [0.9, T0 - 0.03], [0.95, T0 + 0.3]], 0.34, 0.22, 0.1, 0.02);
+  // pop-up headlamps, up
+  both((s) => { const z = 1.72, y = topY(z, 0.6) + 0.045; box('body', 'skin', 0.32, 0.12, 0.2, s * 0.58, y, z, 0.015); box('body', 'trim', 0.29, 0.1, 0.02, s * 0.58, y, z + 0.1, 0.005); box('body', 'head', 0.25, 0.075, 0.02, s * 0.58, y, z + 0.112, 0.005); });
   both((s) => { lampF(s * 0.6, 0.285, 0.18, 0.045, 'head', half + 0.055); lampF(s * 0.6, 0.395, 0.1, 0.03, s > 0 ? 'turnL' : 'turnR', half);
     const z = 1.52; box('body', 'grille', 0.42, 0.006, 0.28, s * 0.48, topY(z, 0.55) + 0.02, z, 0, 0.35); box('body', 'skin', 0.4, 0.014, 0.26, s * 0.48, topY(z, 0.55) + 0.026, z, 0.004, 0.35);
     // long side strakes feeding a dark intake
@@ -460,7 +465,7 @@ if (K === 'offroad') {
 }
 if (K === 'pickup') {
   const gy = 0.84;
-  bump(half, 0.56, 0.17, 0.13, 'chrome', 0.09); box('body', 'chrome', 1.9, 0.15, 0.14, 0, 0.55, T0 - 0.08, 0.02); box('body', 'trim', 0.8, 0.02, 0.13, 0, 0.632, T0 - 0.08);
+  bump(half, 0.56, 0.17, 0.13, 'chrome', 0.09); box('body', 'chrome', 1.9, 0.15, 0.2, 0, 0.55, T0 - 0.05, 0.02); box('body', 'trim', 0.8, 0.02, 0.13, 0, 0.632, T0 - 0.08);
   bars(1.14, 0.25, gy, 3, 'chrome', true); box('body', 'chrome', 1.7, 0.025, 0.035, 0, gy + 0.14, half + 0.01, 0.004); box('body', 'accent', 0.16, 0.06, 0.02, 0, gy, half + 0.035, 0.006);
   both((s) => { lampF(s * 0.69, gy + 0.035, 0.2, 0.15); lampF(s * 0.69, gy - 0.095, 0.2, 0.06, s > 0 ? 'turnL' : 'turnR');
     tailF(s * 0.95, 0.88, 0.07, 0.3); tailF(s * 0.95, 0.68, 0.07, 0.09, s > 0 ? 'turnL' : 'turnR');
@@ -499,7 +504,7 @@ const dashZ = C.zA - (K === 'exotic' ? 0.56 : K === 'coupe' ? 0.46 : K === 'truc
   quad('cabin', 'carpet', [-zw(0), floor, back], [zw(0), floor, back], [zw(0), floor, kick0], [-zw(0), floor, kick0], [0, 1, 0]);
   if (fire > kick0) quad('cabin', 'carpet', [-foot, floor, kick0], [foot, floor, kick0], [foot, floor, fire], [-foot, floor, fire], [0, 1, 0]);
   quad('cabin', 'carpet', [-foot, floor, fire], [foot, floor, fire], [foot, yb - 0.02, fire], [-foot, yb - 0.02, fire], [0, 0, -1]);
-  quad('cabin', 'carpet', [-zw(0), floor, back], [zw(0), floor, back], [zw(0), yb - 0.02, back], [-zw(0), yb - 0.02, back], [0, 0, 1]);
+  if (K !== 'offroad') quad('cabin', 'carpet', [-zw(0), floor, back], [zw(0), floor, back], [zw(0), yb - 0.02, back], [-zw(0), yb - 0.02, back], [0, 0, 1]); // the 4x4 is open right through to its tailgate
   both((s) => { // door cards: two tones, armrest, window crank, pull, speaker
     const w = zw(0), z0 = S.hold ? back : Math.max(back, S.ax[0] + chord + 0.02), mid = Math.min(S.seatY + 0.16, yb - 0.06), tall = S.r + R + 0.05 < mid, zEnd = tall ? fire : kick0; // a low car's trim stops at the front wheels
     if (!tall) {
@@ -594,7 +599,7 @@ const dashZ = C.zA - (K === 'exotic' ? 0.56 : K === 'coupe' ? 0.46 : K === 'truc
   if (K === 'sedan') { rod('cabin', 'white', [0, my - 0.03, mz], [0, my - 0.08, mz], 0.003); sheet('cabin', 'accent', [[-0.03, my - 0.15, mz], [0.03, my - 0.15, mz], [0, my - 0.075, mz]], [[0, 1, 2]], () => [0, 0, -1]); }
   if (K === 'police') { box('cabin', 'trim', 0.2, 0.13, 0.2, 0, floor + th + 0.14, dashZ - 0.13, 0.01); for (let i = 0; i < 4; i++) box('cabin', i ? 'gauge' : 'needle', 0.02, 0.012, 0.012, -0.05 + i * 0.034, floor + th + 0.17, dashZ - 0.234); box('cabin', 'lcd', 0.09, 0.022, 0.008, 0, floor + th + 0.125, dashZ - 0.233); box('cabin', 'grille', 0.05, 0.075, 0.03, -0.14, dashY - 0.16, dashZ + 0.0, 0.008);
     for (let i = -6; i <= 6; i++) rod('cabin', 'chrome', [i * 0.095, sy + 0.25, zs - 0.5], [i * 0.095, C.yr - 0.03, zs - 0.5], 0.008); for (const y of [sy + 0.25, sy + 0.5, C.yr - 0.05]) rod('cabin', 'chrome', [-0.6, y, zs - 0.5], [0.6, y, zs - 0.5], 0.014); }
-  if (K === 'pickup' || K === 'offroad') { box('cabin', 'plate', 0.16, 0.004, 0.11, -0.3, dashY + 0.008, dashZ + 0.17, 0, 0.05); turned('cabin', 'gauge', 'y', [-0.12, dashY - 0.002, dashZ + 0.12], [[0, 0.03], [0.05, 0.025]], 10); }
+  if (K === 'pickup' || K === 'offroad') { box('cabin', 'plate', 0.16, 0.004, 0.11, -0.3, dashY + 0.008, dashZ + 0.17, 0, 0.05); turned('cabin', 'plate', 'y', [-0.12, dashY - 0.002, dashZ + 0.12], [[0, 0.03], [0.05, 0.025]], 10); }
   if (K === 'van' || K === 'truck') { box('cabin', 'wood', 0.2, 0.008, 0.26, -0.42, dashY + 0.01, dashZ + 0.17, 0, 0.12); box('cabin', 'plate', 0.17, 0.004, 0.21, -0.42, dashY + 0.018, dashZ + 0.165, 0, 0.12); turned('cabin', 'white', 'y', [-0.1, dashY - 0.005, dashZ + 0.14], [[0, 0.03], [0.09, 0.038]], 10); turned('cabin', 'accent', 'y', [-0.1, dashY + 0.025, dashZ + 0.14], [[0, 0.0345], [0.025, 0.037]], 10); }
 }
 function turned2(g, m, on, r, d) { const ring = (q, rr) => Array.from({ length: 12 }, (_, i) => on(i / 12 * Math.PI * 2, rr, q)); loft(g, m, [ring(-0.02, r), ring(d * 0.6, r), ring(d, r * 0.8)]); }
