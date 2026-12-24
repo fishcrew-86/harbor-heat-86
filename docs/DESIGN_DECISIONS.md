@@ -321,7 +321,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - **Essentials** are the placeable items that replace the [U] terminal (ADR-014). They draw no power, and only the owner can use them (ADR-022):
     - **Laptop:** opens the Darkweb Storefront. Orders arrive at an alley Dead-Drop after a short delay; large ones need a van or bigger.
-    - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
+    - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in after two hours or more away. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
     - **Cash Stash** (Shoebox, Lockbox, Strongbox): holds Dirty Cash put in and taken out by hand.
     - **Tool Locker:** stores tools and weapons.
     - **Key Rack:** one road vehicle key is equipped at a time (ADR-028). Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
@@ -334,6 +334,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Players can sell old beds, empty Cash Stashes and printers for 50% of the price they paid, in the original currency. Free starter items have no resale value. Players can pack and redeploy their last laptop for free but cannot sell or discard it.
   - **Time:** the town clock belongs to the server and never pauses while the server runs. A day lasts about 24 minutes (tunable in playtests). Nowhere on the map stops time.
   - **Offline:** everything an offline player owns or owes freezes: Hideout, printers, AI vans, Front revenue, rent, Loan Shark Debt and raids. Rent comes due after a full day of their own play time.
+  - **Coming back:** reloading or reconnecting within two real hours resumes the previous session: same place, carried items and active jobs. After two hours or more away, it isn't resumed.
   - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
   - **Moved elsewhere:** repairs and the Van Ram Bumper to the Quick-Spray Auto Bay; Fronts are bought at the business.
   - **Remaining planning issues:** #316 to #318, #320 to #323, and van routes in #22.
