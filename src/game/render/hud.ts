@@ -8,6 +8,7 @@ import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
+import { ItemScreenUI } from './itemScreens';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { gunAmmoText, GUNS, isGun } from '../data/gunConfig';
@@ -35,24 +36,9 @@ export interface HudCallbacks {
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
-  onKeyRack: (id: string) => void;
-  onOrder: (product: string) => void;
-  onPackLaptop: () => void;
-  onRouteOrder: () => void;
-  onLocker: (action: LockerAction, key?: string) => void;
-  onBuyFront: (frontId: string) => void;
-  onUpgradeEstate: () => void;
-  onDispatch: (action: 'job' | 'pack') => void;
-  onHireAiFleet: () => void;
-  onAssignFleet: (slot: number, route: FleetContract['assignment']) => void;
-  onRepairRespray: () => void;
-  onEquipRamBumper: () => void;
   onPayDebt: () => void;
-  onTakeStash: () => void;
-  onTakeHidden: () => void;
-  onStowHeldItem: () => void;
-  onPlaceFromInventory: (invId: string) => void;
-  onEssential: (action: string, id: string) => void;
+  /** A button on the open item screen (#542) */
+  onScreen: (action: string, key: string) => void;
 }
 
 /** Event-feed lines are shown for this long after they appear, fading out over the last EVENT_FADE_SEC. */
@@ -60,8 +46,6 @@ const EVENT_SHOW_SEC = 6;
 const EVENT_FADE_SEC = 0.6;
 /** How long a returning player sees the key-hint strip before it fades (#134) */
 const HINT_SHOW_MS = 20_000;
-/** How long the reason [U] did nothing stays up */
-const NOTICE_MS = 4000;
 
 /** Counts page loads (sessions) in localStorage; ?sessions=N overrides it for captures. */
 function countSession(): number {
@@ -182,7 +166,7 @@ const PRINTER_STATUS: Record<PrinterStatus, [string, string]> = {
   no_power: ['NO POWER', 'sr-prn-off'],
 };
 
-/** Context prompt: "[E] Do thing · [U] Other" -> keycaps, matching the bottom hint strip. */
+/** Context prompt: "[E] Do thing · [B] Other" -> keycaps, matching the bottom hint strip. */
 const promptHtml = (text: string): string =>
   '<span class="sr-prompt-row">' + esc(text).replace(/\[([A-Z0-9])\]\s*/g, '<kbd>$1</kbd>')
     .split(/\s+·\s+(?![^()]*\))/) // a "·" inside brackets belongs to its part
@@ -193,10 +177,6 @@ const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 export class GameHUD {
   /** Cash already credited but not shown yet (the payout bills are still flying in); set each frame by the renderer. */
   private walletKey = '';
-  /** While set, the prompt says why [U] did nothing, instead of the usual hint */
-  private noticeUntil = 0;
-  /** A mouse button is down on the Hideout menu: rebuilding it now would lose the click */
-  private hideoutPressed = false;
   private walletOpenUntil = 0;
   public cashDisplayHold = { clean: 0, dirty: 0 };
   /** Set per frame by the game: a delivery is winding down (unloading, then paid), so the job card holds it. */
@@ -223,15 +203,14 @@ export class GameHUD {
   private helpModal: HTMLDivElement;
   public readonly phone: BurnerPhone;
   private phoneModal: HTMLDivElement;
-  private hideoutModal: HTMLDivElement;
+  /** What a usable item opens with [E] (#542) */
+  public readonly screens: ItemScreenUI;
   private debugBar: HTMLDivElement;
 
   public phoneOpen = false;
-  public hideoutOpen = false;
   private helpVisible = false;
   private debugVisible = false;
   private latestSnap: SimSnapshot | null = null;
-  private lastModalSig = '';
   private objSig = '';
   private lastHeat = -1;
   private heatFlashUntil = 0;
@@ -294,7 +273,6 @@ export class GameHUD {
     this.keyHints.innerHTML = `
       <span class="sr-hint"><kbd>P</kbd>Phone</span>
       <span class="sr-hint"><kbd>M</kbd>Map</span>
-      <span class="sr-hint"><kbd>U</kbd>Hideout</span>
       <span class="sr-hint sr-hint-help"><kbd>H</kbd>Controls</span>
       ${showDebugButtons ? '<button class="sr-btn sr-btn-sm" id="sr-chase-btn">CHASE</button><button class="sr-btn sr-btn-sm" id="sr-dbg-btn">4-ANGLE [V]</button>' : ''}
     `;
@@ -330,21 +308,10 @@ export class GameHUD {
     this.phoneModal.style.display = 'none';
     this.root.appendChild(this.phoneModal);
 
-    // === HIDEOUT / RACKS / FRONTS / FREIGHT TERMINAL [U] ===
-    this.hideoutModal = document.createElement('div');
-    this.hideoutModal.className = 'sr-modal sr-hq-modal';
-    this.hideoutModal.style.display = 'none';
-    this.hideoutModal.addEventListener('pointerdown', () => {
-      this.hideoutPressed = true;
-      const release = () => {
-        window.removeEventListener('pointerup', release);
-        window.removeEventListener('pointercancel', release);
-        setTimeout(() => { this.hideoutPressed = false; }); // the click itself comes right after pointerup
-      };
-      window.addEventListener('pointerup', release);
-      window.addEventListener('pointercancel', release);
-    });
-    this.root.appendChild(this.hideoutModal);
+    // === ITEM SCREENS [E] ===
+    const screenEl = document.createElement('div');
+    this.root.appendChild(screenEl);
+    this.screens = new ItemScreenUI(screenEl, callbacks.onScreen);
 
     // === 4-ANGLE VERIFICATION BAR (Hidden until [V] or ?debug=1) ===
     this.debugBar = document.createElement('div');
@@ -399,11 +366,11 @@ export class GameHUD {
         <div><b>SPACE / SHIFT</b></div><div>Handbrake Drift (Shift does nothing in a car) · On foot: Jump / Sprint</div>
         <div><b>Left / Right Mouse</b></div><div>On foot: Fire the gun in hand, hold for automatics (draws it from another slot) / Hold to Aim over the shoulder</div>
         <div><b>R / Q</b></div><div>On foot with a gun: Reload / Fit or remove its suppressor</div>
-                <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, Money Printers (hold to pick up), Hideout Cash Drop, Fence</div>
+                <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, and every item or counter you can use. Press [E] again for its main button, Esc to close</div>
         <div><b>G</b></div><div>Drop / Toss held item</div>
         <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
         <div><b>X</b></div><div>Mask up for weapons and heists. Remove inside your hideout.</div>
-        <div><b>P / M / U</b></div><div>Burner Phone [P] · GPS World Map [M] · Hideout Terminal [U]</div>
+        <div><b>P / M / B</b></div><div>Burner Phone [P] · GPS World Map [M] · Place hideout items [B]</div>
         <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
       </div>
       <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (East Waterfront)!</div>
@@ -413,7 +380,7 @@ export class GameHUD {
   }
 
   public isAnyModalBlockingPointer(): boolean {
-    return this.phoneOpen || this.hideoutOpen || this.helpVisible;
+    return this.phoneOpen || this.screens.isOpen || this.helpVisible;
   }
 
   public setVisible(visible: boolean): void {
@@ -432,7 +399,7 @@ export class GameHUD {
     this.helpVisible = force ?? !this.helpVisible;
     if (this.helpVisible) {
       this.togglePhone(false);
-      this.toggleHideout(false);
+      this.callbacks.onScreen('close', '');
     }
     this.helpModal.style.display = this.helpVisible ? 'block' : 'none';
     this.keyHints.classList.toggle('sr-keyhints-help', this.helpVisible);
@@ -448,232 +415,10 @@ export class GameHUD {
     this.phoneOpen = force !== undefined ? force : !this.phoneOpen;
     if (this.phoneOpen) {
       this.toggleHelp(false);
-      this.hideoutOpen = false;
-      this.hideoutModal.style.display = 'none';
+      this.callbacks.onScreen('close', '');
     }
     this.phoneModal.style.display = this.phoneOpen ? 'block' : 'none';
     if (this.phoneOpen && this.latestSnap) this.phone.open(this.latestSnap);
-  }
-
-  public toggleHideout(force?: boolean): void {
-    const next = force !== undefined ? force : !this.hideoutOpen;
-    // Restrict Hideout Terminal [U] to Outskirts Settlement (keeps bridge extraction meaningful!)
-    if (next && this.latestSnap && !this.latestSnap.inOutskirts) {
-      this.noticeUntil = performance.now() + NOTICE_MS;
-      return;
-    }
-    this.hideoutOpen = next;
-    if (this.hideoutOpen) {
-      this.toggleHelp(false);
-      this.phoneOpen = false;
-      this.phoneModal.style.display = 'none';
-    }
-    this.hideoutModal.style.display = this.hideoutOpen ? 'block' : 'none';
-    if (this.hideoutOpen && this.latestSnap) this.renderHideoutModal(this.latestSnap);
-  }
-
-
-
-  private keyPanel({ keyRack, career }: SimSnapshot) {
-    if (!keyRack.inside) return '';
-    const title = '<div class="sr-hq-sec">KEY RACK · ROAD VEHICLES</div>';
-    if (!keyRack.placed) return title + '<button class="sr-btn sr-btn-sm" data-place-inv="keys">Place starter Key Rack · Free</button>';
-    if (!keyRack.near) return title + 'Move within 3 m to manage vehicles.';
-    const rows = keyRack.cars.map(car => {
-      const action = car.impounded ? 'Impounded' : car.stored ? 'Take key' :
-        car.tow ? 'Tow · leave cargo' : 'Hang key';
-      const cost = car.fee ? ` · ${car.repair ? 'repair included · ' : ''}$${car.fee} Clean` : '';
-      const status = car.id === career.roadKey ? 'KEY IN HAND' : car.stored ? 'STORED' : 'OUT';
-      return `<div class="sr-action-row"><b>${esc(car.label)} · ${status}</b>
-        <button class="sr-btn sr-btn-sm" data-road-key="${esc(car.id)}" ${car.impounded ? 'disabled' : ''}>${action}${cost}</button></div>`;
-    });
-    return `<section class="sr-locker sr-key-rack">${title}${rows.join('')}<button class="sr-btn sr-btn-sm" data-road-key="pack">Pack Key Rack</button></section>`;
-  }
-
-  private storeTab: Offer['tab'] = 'Tools';
-
-  private storefront(snap: SimSnapshot): string {
-    const { laptop, career: c, localAgent: me } = snap;
-    const order = c.order;
-    const eta = order?.remaining ? `Inbound · ${Math.ceil(order.remaining)}s` : 'Ready for pickup';
-    const status = order ? `<div class="sr-action-row"><button class="sr-btn sr-btn-sm" data-route-order>
-      ${esc(order.label)} · ${order.carrier ? 'Return home' : eta + ' · Chrome Alley'} · PIN GPS</button></div>` : '';
-    if (!laptop.near) return status + `<div class="sr-hq-sec">${laptop.placed ? 'Use [U] beside your laptop to order gear' : 'Place your laptop desk from inventory to order gear'}</div>`;
-    const held = snap.items.filter(i => !i.consumed && me.slots.includes(i.id));
-    const tabs = ['Tools', 'Weapons', 'Hideout'].map(t =>
-      `<button class="sr-btn sr-btn-sm ${t === this.storeTab ? 'sr-btn-active' : ''}" data-shop-tab="${t}">${t}</button>`);
-    const rows = offers(c, held, !!snap.locker.placed).filter(o => o.tab === this.storeTab).map(o =>
-      `<button class="sr-btn sr-btn-sm" style="display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left" data-sku="${o.product}" ${order || o.blocked ? 'disabled' : ''}>
-        <span>${esc(o.label)} · ${o.bulky ? 'VAN' : 'HAND'} · ${o.illicit ? 'ILLICIT' : 'LEGAL'}</span>
-        <b>${o.blocked ?? `$${o.price.toLocaleString()} ${o.dirty ? 'DIRTY' : 'CLEAN'}`}</b></button>`);
-    return `<section style="border:1px solid #40897c;background:#0b2126;padding:12px;color:#88ffcf">
-      <div style="display:flex;align-items:center;justify-content:space-between">
-        <strong>DARKWEB STOREFRONT</strong><button class="sr-btn sr-btn-sm" data-pack-desk>Pack desk</button>
-      </div>
-      <p style="font-size:12px">Chrome Alley · 15s delivery · One order at a time. Police can seize illicit parcels.</p>
-      ${status}<div class="sr-action-row">${tabs.join('')}</div>
-      <div style="display:grid;gap:4px;margin-top:8px">${rows.join('')}</div>
-    </section>`;
-  }
-
-  private lockerPanel({ career: c, locker, localAgent: me, items }: SimSnapshot): string {
-    if (!locker.inside) return '';
-    const button = (action: LockerAction, label: string, key = '') =>
-      `<button class="sr-btn sr-btn-sm" data-locker="${action}" data-key="${esc(key)}">${esc(label)}</button>`;
-    const packed = c.placeableInventory.find(i => i.kind === 'tool_locker');
-    const header = '<div class="sr-hq-sec">TOOL LOCKER · BELT ' + equippedTools(me.utilityBelt).length + '/3</div>';
-    if (!locker.placed) return header + (packed
-      ? `<button class="sr-btn sr-btn-sm" data-place-inv="${esc(packed.id)}">Place Tool Locker</button>`
-      : 'Order at the laptop.')
-      + (c.storedGear.length ? ' · Place to recover stored gear' : '');
-    if (!locker.near) return header + 'Move within 3 m to change gear.';
-    const rows = c.storedGear.map((g, i) => {
-      const label = 'tool' in g ? UTILITY_TOOL_SHOP[g.tool].label : GUNS[g.gun.kind].shortLabel;
-      return `<div class="sr-gear-row"><span>${g.hidden ? 'SAFE' : 'LOCKER'} · ${label}</span>
-        ${button('take', 'Take', String(i))}${button('protect', g.hidden ? 'To locker' : 'Hide in safe', String(i))}</div>`;
-    });
-    const store = equippedTools(me.utilityBelt).map(t => button('store', 'Store ' + UTILITY_TOOL_SHOP[t].label, t));
-    for (const i of items) if (me.slots.includes(i.id) && isGun(i.kind)) store.push(button('store', 'Store ' + GUNS[i.kind].shortLabel, i.id));
-    return `<section class="sr-locker">${header}<div class="sr-action-row">${store.join('')}</div>
-      ${rows.join('')}<div class="sr-gear-row"><span>Hide contraband in the safe to protect it from raids.</span>${button('pack', 'Pack empty locker')}</div></section>`;
-  }
-
-  private renderHideoutModal(snap: SimSnapshot): void {
-    const c = snap.career;
-    const estate = REAL_ESTATE_TIERS[c.realEstateTier];
-    const nextEstate = c.realEstateTier < 3 ? REAL_ESTATE_TIERS[(c.realEstateTier + 1) as 2 | 3] : null;
-
-    const bed = activeEssential(c, true);
-    const stash = activeEssential(c, false);
-    const button = (action: string, label: string, id = '') =>
-      `<button class="sr-btn sr-btn-sm" data-essential="${action}" data-unit="${esc(id)}">${esc(label)}</button>`;
-    const frontsHtml = this.city.frontBusinesses
-      .map((fb) => {
-        const owned = c.ownedFrontIds.includes(fb.id);
-        return `<button class="sr-btn sr-btn-sm ${owned ? 'sr-btn-active' : ''}" data-front="${fb.id}">${fb.name} ${owned ? `OWNED · ${Math.round(fb.launderRate * 100)}% BACK · RAID RISK ${Math.round(fb.raidRiskPerDrop * 100)}%` : `${Math.round(fb.launderRate * 100)}% BACK · RAID RISK ${Math.round(fb.raidRiskPerDrop * 100)}% · $${fb.costClean.toLocaleString()} CLEAN${c.ownedFrontIds.length === 0 ? ` or $${(fb.costClean * 3).toLocaleString()} DIRTY (3x, first front)` : ''}`}</button>`;
-      })
-      .join('');
-
-    this.hideoutModal.innerHTML = `
-      <div class="sr-modal-head"><span>OUTSKIRTS HIDEOUT TERMINAL — BAY ${c.bayIndex} (${estate.name})</span><button class="sr-btn sr-btn-sm" id="sr-hq-close">CLOSE [U]</button></div>
-      <div class="sr-hq-stats">
-        <span>WALLET: <b style="color:#34d399">$${c.cleanCash.toLocaleString()}</b> · BANK: <b style="color:#34d399">$${c.bankCash.toLocaleString()}</b></span>
-        <span>DIRTY: <b style="color:#f5b700">$${c.dirtyCash.toLocaleString()}</b> · STASH: <b style="color:#f5b700">$${c.hideoutDirtyCash.toLocaleString()}</b></span>
-        <span>DEBT: <b style="color:#f87171">$${c.loanSharkDebt.toLocaleString()}</b></span>
-        <span>POWER: <b>${c.powerUsed}/${c.powerCapacity}</b></span>
-        <span>AI FLEET: <b>${c.aiFleetCount}/${estate.maxAiFleet}</b></span>
-      </div>
-
-      ${snap.dispatch.near ? `<section class="sr-locker sr-dispatch">
-      <div class="sr-hq-sec">FREIGHT DISPATCH · CLEAN CASH TO BANK</div>
-      <div style="font-size:12px;line-height:1.6;color:#dad4ea">
-        ${Object.values(FLEET_ROUTES).map(r => `${r.name} · $${r.gross} less $${r.upkeep} upkeep · ${r.theft * 100}% theft`).join('<br>')}<br>
-        6% breakdown · $250 repair. Heat raises inspection delays. Orders change at the yard.
-      </div>
-      <div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-fleet">Hire Fleet Van ($${hirePrice(c.aiFleetCount).toLocaleString()}C)</button></div>
-      ${snap.fleetRuns.map(r => `<div class="sr-action-row">
-        <b>#${r.slot} · ${r.status} · Next ${r.contract.assignment === 'park' ? 'Park' : FLEET_ROUTES[r.contract.assignment].name} · ${r.contract.deliveries} loads · $${r.contract.earnings.toLocaleString()} net${r.contract.expenses ? ` · $${r.contract.expenses} due` : ''}</b>
-        ${(['east','pier','park'] as const).map(route => `<button class="sr-btn sr-btn-sm ${r.contract.assignment === route ? 'sr-btn-active' : ''}" data-fleet="${r.slot}" data-route="${route}">${route === 'park' ? 'Park' : FLEET_ROUTES[route].name}</button>`).join('')}
-      </div>`).join('')}
-
-
-        <div class="sr-hq-sec">JOB BOARD · ${c.clockPausedInOutskirts ? 'VANS PAUSED IN OUTSKIRTS' : 'LIVE GPS'}</div>
-        <button class="sr-btn sr-btn-sm" id="sr-hq-job">Drive ${esc(snap.nextContract.title)} · $${snap.nextContract.payoutClean.toLocaleString()}</button>
-        <button class="sr-btn sr-btn-sm" id="sr-pack-screen">Pack screen</button>
-      </section>` : ''}
-      ${this.keyPanel(snap)}
-      ${this.storefront(snap)}
-      ${this.lockerPanel(snap)}
-      <div class="sr-hq-sec">HIDDEN STORAGE · A POLICE RAID WON'T FIND WHAT'S HIDDEN</div>
-      <div class="sr-hq-stats">
-        <span>CASH HIDDEN: <b style="color:#f5b700">$${c.safeDirtyCash.toLocaleString()} / $${hiddenCashCap(c).toLocaleString()}</b></span>
-        ${stashInTheOpen(c, this.city) > 0 ? `<span>IN THE OPEN: <b style="color:#f87171">$${stashInTheOpen(c, this.city).toLocaleString()}</b></span>` : ''}
-        <span>ITEMS: <b>${hiddenCount(c)}/${snap.locker.capacity}</b>${c.hiddenItems.length > 0 ? ` · ${c.hiddenItems.map((h) => ITEM_TEMPLATES[h.kind]?.shortLabel ?? h.kind).join(', ')}` : hiddenCount(c) ? ' · Gear in safe' : ' · [E] with a crate or duffel in hand to hide it'}</span>
-      </div>
-      ${c.hiddenItems.length > 0 ? `<div class="sr-action-row"><button class="sr-btn sr-btn-sm" id="sr-hq-hidden">Take out the ${ITEM_TEMPLATES[c.hiddenItems[c.hiddenItems.length - 1].kind]?.shortLabel ?? 'item'}</button></div>` : ''}
-
-      <div class="sr-hq-sec">CHROME ALLEY FRONTS · LAUNDER IN PERSON AT THE COUNTER ($10,000 A DAY EACH)</div>
-      <div class="sr-action-row">${frontsHtml}
-      </div>
-
-      <div class="sr-hq-sec">MOTOR TOWN FREIGHT EMPIRE, FLEET &amp; REAL ESTATE</div>
-      <div class="sr-action-row">
-
-        <button class="sr-btn sr-btn-sm" id="sr-hq-respray">Repair &amp; Respray (up to $800C)</button>
-        <button class="sr-btn sr-btn-sm" id="sr-hq-bumper">Van Ram Bumper ($2,500C)</button>
-        ${nextEstate ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-estate">Upgrade -> ${nextEstate.name} ($${nextEstate.costClean.toLocaleString()}C)</button>` : ''}
-        ${c.loanSharkDebt > 0 ? `<button class="sr-btn sr-btn-sm sr-btn-gold" id="sr-hq-debt">Pay Loan Shark Debt ($${c.loanSharkDebt.toLocaleString()}C)</button>` : ''}
-        <button class="sr-btn sr-btn-sm" id="sr-hq-stow">Stow Held Item -&gt; Placeable Inventory</button>
-      </div>
-      <div class="sr-hq-section">
-        <div class="sr-hq-title">HOME · USE BESIDE EACH ITEM</div>
-        <div class="sr-action-row">
-          ${bed ? button('sleep', 'Rest 3s · 120 HP for 10 min') + button('pack', 'Pack bed', bed.id) : 'Place a bed to rest'}
-          ${stash && isEssential(stash.kind) ? `<button class="sr-btn sr-btn-sm" id="sr-hq-stash">Take $${c.hideoutDirtyCash.toLocaleString()} · [E] deposit up to $${ESSENTIALS[stash.kind].capacity.toLocaleString()}</button>` + button('pack', 'Pack stash', stash.id) : 'Place a stash for Dirty Cash'}
-          ${button('hide', 'Put Dirty Cash in Hidden Safe')}${button('recover', 'Take from Hidden Safe')}
-        </div>
-      </div>
-      <div class="sr-hq-section">
-        <div class="sr-hq-title">PLACEABLE INVENTORY (${c.placeableInventory.length}) · [B] PLACEMENT MODE</div>
-        ${
-          c.placeableInventory.length === 0
-            ? '<div style="font-size:11px;opacity:.7;padding:4px 0">No unplaced items stored. Hold an item inside your Hideout and click Stow above, or press [B] to place from hands.</div>'
-            : `<div class="sr-action-row">${c.placeableInventory
-                .map((it) => {
-                  const lbl = ITEM_TEMPLATES[it.kind]?.shortLabel ?? it.kind;
-                  return `<button class="sr-btn sr-btn-sm" data-place-inv="${esc(it.id)}">Place ${esc(lbl)}</button>` + (isEssential(it.kind) && it.value ? button('sell', `Sell ${lbl} · $${Math.floor(it.value / 2)}C`, it.id) : '');
-                })
-                .join('')}</div>`
-        }
-      </div>
-    `;
-
-    this.hideoutModal.querySelectorAll<HTMLElement>('[data-shop-tab]').forEach(el => {
-      el.onclick = () => {
-        this.storeTab = el.dataset.shopTab as Offer['tab'];
-        this.renderHideoutModal(snap);
-      };
-    });
-    this.hideoutModal.querySelectorAll<HTMLElement>('[data-sku]').forEach(el => {
-      el.onclick = () => this.callbacks.onOrder(el.dataset.sku!);
-    });
-    this.hideoutModal.querySelector('[data-route-order]')?.addEventListener('click', this.callbacks.onRouteOrder);
-    this.hideoutModal.querySelector('[data-pack-desk]')?.addEventListener('click', this.callbacks.onPackLaptop);
-    this.hideoutModal.querySelectorAll<HTMLButtonElement>('[data-locker]').forEach(el => {
-      el.onclick = () => this.callbacks.onLocker(el.dataset.locker as LockerAction, el.dataset.key);
-    });
-    this.hideoutModal.querySelector('#sr-hq-close')?.addEventListener('click', () => this.toggleHideout(false));
-    this.hideoutModal.querySelectorAll('[data-front]').forEach((el) => {
-      el.addEventListener('click', () => { this.callbacks.onBuyFront(el.getAttribute('data-front')!); });
-    });
-    this.hideoutModal.querySelector('#sr-pack-screen')?.addEventListener('click', () => this.callbacks.onDispatch('pack'));
-    this.hideoutModal.querySelector('#sr-hq-job')?.addEventListener('click', () => { this.callbacks.onDispatch('job'); this.toggleHideout(false); });
-    this.hideoutModal.querySelectorAll<HTMLElement>('[data-fleet]').forEach(el => {
-      el.onclick = () => this.callbacks.onAssignFleet(Number(el.dataset.fleet), el.dataset.route as FleetContract['assignment']);
-    });
-    this.hideoutModal.querySelector('#sr-hq-fleet')?.addEventListener('click', this.callbacks.onHireAiFleet);
-    this.hideoutModal.querySelector('#sr-hq-respray')?.addEventListener('click', this.callbacks.onRepairRespray);
-    this.hideoutModal.querySelector('#sr-hq-bumper')?.addEventListener('click', this.callbacks.onEquipRamBumper);
-    this.hideoutModal.querySelector('#sr-hq-estate')?.addEventListener('click', this.callbacks.onUpgradeEstate);
-    this.hideoutModal.querySelector('#sr-hq-debt')?.addEventListener('click', this.callbacks.onPayDebt);
-    this.hideoutModal.querySelector('#sr-hq-stash')?.addEventListener('click', this.callbacks.onTakeStash);
-    this.hideoutModal.querySelector('#sr-hq-hidden')?.addEventListener('click', this.callbacks.onTakeHidden);
-    this.hideoutModal.querySelector('#sr-hq-stow')?.addEventListener('click', this.callbacks.onStowHeldItem);
-    this.hideoutModal.querySelectorAll<HTMLButtonElement>('[data-road-key]').forEach(el => {
-      el.onclick = () => this.callbacks.onKeyRack(el.dataset.roadKey!);
-    });
-    this.hideoutModal.querySelectorAll('[data-place-inv]').forEach((el) => {
-      el.addEventListener('click', () => {
-        this.callbacks.onPlaceFromInventory(el.getAttribute('data-place-inv')!);
-        this.toggleHideout(false);
-      });
-    });
-    this.hideoutModal.querySelectorAll<HTMLElement>('[data-essential]').forEach(el => {
-      el.onclick = () => {
-        this.callbacks.onEssential(el.dataset.essential!, el.dataset.unit!);
-        if (el.dataset.essential === 'sleep') this.toggleHideout(false);
-      };
-    });
   }
 
   public update(snap: SimSnapshot): void {
@@ -904,15 +649,11 @@ export class GameHUD {
         <div class="sr-band"><span class="sr-band-title">${card.name.toUpperCase()}</span><span class="sr-prn-state ${tone}">${state}</span></div>
         <div class="sr-prn-row"><span>TODAY</span><b>$${card.printedToday.toLocaleString()} / $${card.dailyMax.toLocaleString()}</b></div>
         <div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${Math.round((card.printedToday / card.dailyMax) * 100)}%"></div></div>
-        <div class="sr-prn-row"><span>${card.holdProgress > 0.25 ? 'PICKING UP' : 'CASH INSIDE'}</span><b class="sr-prn-cash">$${card.stored.toLocaleString()}</b></div>
-        <div class="sr-prn-hold"><div style="width:${Math.round(card.holdProgress * 100)}%"></div></div>
+        <div class="sr-prn-row"><span>CASH INSIDE</span><b class="sr-prn-cash">$${card.stored.toLocaleString()}</b></div>
       `);
     }
 
-    if (now < this.noticeUntil) {
-      setHtml(this.promptEl, promptHtml('The Hideout Terminal only works in the Outskirts, across an Exit Bridge.'));
-      this.promptEl.style.opacity = '1';
-    } else if (snap.contextPrompt) {
+    if (snap.contextPrompt) {
       // taking a wallet (#380) shows how long is left to hold [E]
       const bar = snap.robProgress === null ? '' : `<div class="sr-prn-hold"><div style="width:${Math.round(snap.robProgress * 100)}%"></div></div>`;
       const html = promptHtml(snap.contextPrompt) + bar;
@@ -983,16 +724,7 @@ export class GameHUD {
 
     // Live-refresh Hideout & Brick Phone modals whenever relevant state changes (no stale UI!)
     if (this.phoneOpen) this.phone.update(snap);
-    if (this.hideoutOpen) {
-      const c = snap.career;
-      const beltSig = JSON.stringify([snap.dispatch.near, snap.keyRack, c.roadKey, snap.laptop.near, c.order?.product, c.order?.carrier, Math.ceil(c.order?.remaining ?? 0), snap.localAgent.utilityBelt, snap.localAgent.slots, c.storedGear, snap.locker.inside, snap.locker.near, c.hiddenItems.length]);
-      const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
-      const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.safeDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${snap.fleetRuns.map(r => [r.status, r.contract.assignment, r.contract.earnings, r.contract.expenses]).join()}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
-      if (sig !== this.lastModalSig && !this.hideoutPressed) {
-        this.lastModalSig = sig;
-        this.renderHideoutModal(snap);
-      }
-    }
+    this.screens.update(snap);
   }
 
   /** Heading tape: ±75° of ticks around the current heading, with the objective as a large chevron (clamped to the edge when outside the tape). */
@@ -1284,20 +1016,8 @@ export class GameHUD {
       .sr-fill-green { background: linear-gradient(90deg, #1fbf85, #4ff0b0); }
       .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 18px 50px rgba(0,0,0,0.5); }
       .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 10px; letter-spacing: 0.1em; }
-      .sr-hq-modal { color: #f8f5ff; width: 640px; max-height: 82vh; overflow-y: auto; }
-      /* Keep the hinged doors in view while using the locker. */
       @media (min-width: 1100px) {
-        .sr-hq-modal:has(.sr-locker) { left: 1vw; transform: translateY(-50%); width: min(32vw, 520px); box-sizing: border-box; }
       }
-      .sr-hq-modal:has(.sr-dispatch) { top: 46%; max-height: 66vh; box-sizing: border-box; }
-      .sr-dispatch .sr-btn.sr-btn-active { color: #14222d; background: #ffcb56; border-color: #fff3ba; }
-      .sr-hq-modal:has(.sr-key-rack) { top: 46%; max-height: 66vh; box-sizing: border-box; }
-      .sr-locker { background: #103134; border-left: 3px solid #51d7bd; padding: 1px 10px 6px; margin-top: 8px; }
-      .sr-locker .sr-hq-sec { color: #8cebd2; }
-      .sr-gear-row { color:#ecfff8; display:flex; align-items:center; gap:6px; margin-top:5px; font: 12px var(--hh-label); }
-      .sr-gear-row span { flex:1; }
-      .sr-hq-stats { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; padding: 6px 8px; background: rgba(255,255,255,0.06); margin-bottom: 10px; }
-      .sr-hq-sec { font: 700 11px/1.2 var(--hh-label); color: #b6a6c9; margin: 10px 0 5px; letter-spacing: 0.1em; }
       .sr-help { width: 490px; }
       .sr-help-grid { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 12.5px; color: var(--hh-ink); }
       .sr-help-tip { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: #fcd34d; line-height: 1.4; }
