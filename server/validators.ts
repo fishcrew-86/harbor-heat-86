@@ -25,6 +25,7 @@ export function isValidId(raw: unknown): raw is string {
 
 const FLAGS = ['masked', 'aiming', 'carryingBulk', 'keycard', 'labBadge'] as const;
 const MAX_SEATS = 8;
+const MAX_MASK_UP_SEC = 4;
 const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffffff;
 
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
@@ -44,6 +45,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
+  const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
+  if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   return out;
 }
 
