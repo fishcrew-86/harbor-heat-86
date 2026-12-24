@@ -93,7 +93,7 @@ const { box: rawBox, prism, turned, rod: rawRod, loft, sheet, pivot, finish } = 
   skin: 0xb04030, accent: 0x00a8c0, trim: 0x24272e, chrome: 0xe2e7ec, rim: 0xc9ced4, tyre: 0x191a1e, well: 0x101114, grille: 0x15171c,
   glass: 0x1d3142, head: 0xfff2d0, tail: 0xd02020, turnL: 0xff9a20, turnR: 0xff9a20, plate: 0xf0ede2, white: 0xf0f0ec,
   sirenL: 0xef4444, sirenR: 0x3b82f6, wood: 0x7a5233, carpet: 0x1e1d20, head_liner: 0xb9b2a4, dial: 0x0c0d10, gauge: 0xf3efe4, needle: 0xff4a20,
-  lcd: 0x46ff9a, mirror: 0x9fb4c4, liner: 0x4a4f5c, floorboard: 0x2c2a2e, lamp: 0xfff1d0, slot: 0x9a7f22, dice: 0xf6f2ea, ...S.colors,
+  lcd: 0x46ff9a, mirror: 0x9fb4c4, liner: 0x4a4f5c, floorboard: 0x2c2a2e, lamp: 0xfff1d0, slot: 0x9a7f22, dice: 0xf6f2ea, mark: 0xe0481c, grip: K === 'sedan' ? 0xc9975e : 0xcfc6b0, ...S.colors,
 });
 // a bevel nobody could see is only triangles
 const box = (g, m, w, h, d, x, y, z, bevel = 0, tilt = 0) => rawBox(g, m, w, h, d, x, y, z, Math.min(w, h, d) < 0.045 ? 0 : bevel, tilt);
@@ -194,6 +194,11 @@ const slopeOut = 0.35;
 both((s) => {
   // pillars; the panel behind the rear side glass is solid
   rod('body', 'skin', A(s), F(s), 0.07, 0.05, [0, 0, 1]);
+  // the inside of the pillar and of the roof rails is trimmed, or slivers of paint show where they meet
+  const inn = (q, dx, dy, dz) => [q[0] - s * dx, q[1] - dy, q[2] - dz];
+  rod('cabin', 'trim', inn(A(s), 0.012, 0, 0.016), inn(F(s), 0.012, 0.012, 0.016), 0.074, 0.05, [0, 0, 1]);
+  rod('cabin', 'trim', inn(F(s), 0.014, 0.016, -0.02), inn([s * C.wr, C.yr, C.zR], 0.014, 0.016, 0), 0.056, 0.05, [1, 0, 0]);
+  if (s > 0) rod('cabin', 'trim', inn(F(1), 0, 0.004, 0.01), inn(F(-1), 0, 0.004, 0.01), 0.056, 0.036, [0, 0, 1]);
   const c0 = CC(s), c1 = flip(cBase, s), c2 = flip(cTop, s), c3 = RR(s), o = (p) => [p[0] + s * 0.012, p[1], p[2]], i = (p) => [p[0] - s * 0.03, p[1], p[2]];
   quad('body', 'skin', o(c0), o(c1), o(c2), o(c3), [s, 0, 0]);
   quad('cabin', 'inB', i(c0), i(c1), i(c2), i(c3), [-s, 0, 0]);
@@ -529,9 +534,9 @@ const dashZ = C.zA - (K === 'exotic' ? 0.56 : K === 'coupe' ? 0.46 : K === 'truc
   const vent = (x) => { box('cabin', 'grille', 0.15, 0.06, 0.02, x, dashY - 0.12, fz - 0.004, 0.004); for (let i = 0; i < 4; i++) box('cabin', 'trim', 0.14, 0.004, 0.012, x, dashY - 0.142 + i * 0.015, fz - 0.016); };
   vent(-w + 0.12); vent(-0.02);
   // binnacle
-  const bw = 0.42, by = dashY + 0.035, bz = dashZ - 0.06, glow = S.dash === 'digital' ? 'lcd' : 'gauge';
-  prism('cabin', 'inA', [[bz + 0.24, by - 0.05], [bz + 0.14, by + 0.055], [bz - 0.025, by + 0.05], [bz - 0.03, by + 0.035], [bz + 0.1, by + 0.03], [bz + 0.12, by - 0.02]], DX - bw / 2, DX + bw / 2, 0.006);
-  both((s) => prism('cabin', 'inA', [[bz + 0.14, by + 0.05], [bz - 0.02, by + 0.045], [bz + 0.02, by - 0.11], [bz + 0.14, by - 0.11]], DX + s * bw / 2 - 0.012, DX + s * bw / 2 + 0.012));
+  const bw = 0.42, by = dashY + 0.035, bz = dashZ - 0.06, glow = S.dash === 'digital' ? 'lcd' : 'gauge', cut = K === 'truck' ? 0.075 : K === 'van' ? 0.045 : 0; // from a high seat the hood would hide the dials
+  prism('cabin', 'inA', [[bz + 0.24, by - 0.05], [bz + 0.14, by + 0.055], [bz - 0.025 + cut, by + 0.05], [bz - 0.03 + cut, by + 0.035], [bz + 0.1, by + 0.03], [bz + 0.12, by - 0.02]], DX - bw / 2, DX + bw / 2, 0.006);
+  both((s) => prism('cabin', 'inA', [[bz + 0.14, by + 0.05], [bz - 0.02 + cut, by + 0.045], [bz + 0.02, by - 0.11], [bz + 0.14, by - 0.11]], DX + s * bw / 2 - 0.012, DX + s * bw / 2 + 0.012));
   // the instrument face leans back to meet the driver's eyes
   const f0 = [by - 0.105, bz + 0.035], f1 = [by + 0.036, bz + 0.085], len = Math.hypot(f1[0] - f0[0], f1[1] - f0[1]), uy = (f1[0] - f0[0]) / len, uz = (f1[1] - f0[1]) / len, nz = -uy, ny = uz;
   const at = (u, v, o = 0) => [DX + u, f0[0] + uy * v + ny * o, f0[1] + uz * v + nz * o]; // u to the driver's left, v up the face, o out of it
@@ -560,9 +565,13 @@ const dashZ = C.zA - (K === 'exotic' ? 0.56 : K === 'coupe' ? 0.46 : K === 'truc
   const on = (a, r, d = 0) => { const u = Math.cos(a) * r, v = Math.sin(a) * r; return [W[0] + u, W[1] + v * Math.cos(TILT) + d * Math.sin(TILT), W[2] + v * Math.sin(TILT) - d * Math.cos(TILT)]; };
   pivot('steer', ...W);
   const N = 20, rim = Array.from({ length: N }, (_, i) => { const a = i / N * Math.PI * 2; return [0, 1, 2, 3, 4, 5].map((k) => { const b = k / 6 * Math.PI * 2; return on(a, RW + Math.cos(b) * 0.0145, Math.sin(b) * 0.0145); }); });
-  for (let i = 0; i < N; i++) loft('steer', K === 'sedan' ? 'wood' : 'trim', [rim[i], rim[(i + 1) % N]]);
+  const pale = K === 'sedan' || K === 'van' || K === 'truck'; // honey wood or ivory plastic, so the rim stands off the dash by day and night
+  for (let i = 0; i < N; i++) loft('steer', pale ? 'grip' : 'trim', [rim[i], rim[(i + 1) % N]]);
+  // a band at the top of the rim shows which way the wheel is turned
+  const band = [-1, -0.5, 0, 0.5, 1].map((q) => [0, 1, 2, 3, 4, 5].map((k) => { const b = k / 6 * Math.PI * 2; return on(Math.PI / 2 + q * 0.13, RW + Math.cos(b) * 0.0175, Math.sin(b) * 0.0175); }));
+  loft('steer', pale ? 'mark' : 'white', band);
   const spokes = S.steer === 3 ? [0, Math.PI, -Math.PI / 2] : S.steer === 4 ? [0.3, Math.PI - 0.3, -0.75, Math.PI + 0.75] : [-0.12, Math.PI + 0.12], face2 = [0, Math.sin(TILT), -Math.cos(TILT)], side = (a) => [-Math.sin(a), Math.cos(a) * Math.cos(TILT), Math.cos(a) * Math.sin(TILT)];
-  for (const a of spokes) { rod('steer', S.steer === 3 ? 'chrome' : 'inA', on(a, 0.03, -0.012), on(a, RW, 0), S.steer === 3 ? 0.03 : 0.045, 0.012, side(a), 0.003); if (S.steer === 3) for (const r of [0.45, 0.62, 0.78]) rod('steer', 'grille', on(a, RW * r - 0.007, -0.0005 * 0 + 0.0005), on(a, RW * r + 0.007, 0.0005), 0.014, 0.014, side(a)); }
+  for (const a of spokes) { rod('steer', S.steer === 3 || K === 'sedan' ? 'chrome' : pale ? 'trim' : 'inA', on(a, 0.03, -0.012), on(a, RW, 0), S.steer === 3 ? 0.03 : 0.045, 0.012, side(a), 0.003); if (S.steer === 3) for (const r of [0.45, 0.62, 0.78]) rod('steer', 'grille', on(a, RW * r - 0.007, -0.0005 * 0 + 0.0005), on(a, RW * r + 0.007, 0.0005), 0.014, 0.014, side(a)); }
   turned2('steer', 'inA', on, S.steer === 3 ? 0.045 : 0.07, 0.012); turned2('steer', K === 'police' ? 'chrome' : 'accent', on, 0.02, 0.018);
   rod('cabin', 'trim', on(0, 0, -0.02), on(0, 0, -0.24), 0.07, 0.07, [1, 0, 0], 0.012);
   rod('cabin', 'trim', on(0, 0, -0.06), [W[0] + 0.14, W[1] + 0.02, W[2] + 0.05], 0.014, 0.014); // indicator stalk
