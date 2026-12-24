@@ -1,6 +1,6 @@
 import { RADIO_DIAL, RADIO_STATIONS, type RadioSetting } from '../data/radioStations';
 import type { PeerStatePacket } from '../net/roomSync';
-import { nowPlaying, turnDial } from '../sim/carRadio';
+import { JUMP_SEC, nowPlaying, playRate, turnDial } from '../sim/carRadio';
 import { validateClientMessage } from '../../../server/validators';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
@@ -46,6 +46,19 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(at(TOTAL) === 'a@0' && at(TOTAL * 40 + 110) === 'b@10', 'the playlist should start again after its last song');
       expect(at(270) === 'c@119.5', 'the last half second should still be the last song');
       expect(nowPlaying([], 10) === null, 'a station with no songs plays nothing');
+    },
+  },
+  {
+    name: 'radio: a slow game slows the song a little instead of skipping back (#404)',
+    run: () => {
+      for (const speed of [1, 0.9, 0.75]) { // 0.75: the clock at 15 frames a second
+        let ahead = -0.6; // a slow start while the song loads
+        for (let t = 0; t < 120; t += 0.05) {
+          ahead += (playRate(ahead) - speed) * 0.05;
+          expect(Math.abs(ahead) < JUMP_SEC, `at ${speed} speed the song jumped after ${t.toFixed(0)} s`);
+        }
+        if (speed === 1) expect(Math.abs(ahead) < 0.3 && playRate(ahead) === 1, `at full speed the song settled ${ahead.toFixed(2)} s off`);
+      }
     },
   },
   {
@@ -115,6 +128,9 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       tick(2);
       [a, b] = both();
       expect(a.setting === next && b.setting === next, `after the passenger tuned: driver ${a.setting}, passenger ${b.setting}`);
+      const heard = rider.sim.roomSync.peers.get('runner_0')!;
+      rider.sim.roomSync.peers.set('runner_0', { ...heard, radio: { setting: 'polka' as RadioSetting, sec: 1 } });
+      expect(rider.sim.carRadio.now() === null, "a station this version doesn't have should be silent, not break");
       driver.sim.carRadio.tunedBy('stranger', 'off');
       driver.sim.carRadio.tunedBy('runner_1', 'polka' as RadioSetting);
       expect(driver.sim.carRadio.now()!.setting === next, 'only someone aboard may tune it, and only to a real station');

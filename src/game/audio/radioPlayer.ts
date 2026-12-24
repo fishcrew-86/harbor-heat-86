@@ -1,5 +1,5 @@
 import { RADIO_STATIONS } from '../data/radioStations';
-import { nowPlaying, type RadioNow } from '../sim/carRadio';
+import { JUMP_SEC, nowPlaying, playRate, type RadioNow } from '../sim/carRadio';
 import { radioVolume } from './radioVolume';
 
 /**
@@ -11,8 +11,6 @@ const RADIO_URL = `${(import.meta.env?.VITE_RADIO_URL ?? 'radio').replace(/\/$/,
 /** At full volume the music still sits under engines and shots */
 const FULL_GAIN = 0.5;
 const DUCKED = 0.28;
-/** Further off the broadcast than this, jump back onto it */
-const DRIFT_SEC = 1.5;
 const RETRY_SEC = 5;
 const STATIC_SEC = 0.45;
 
@@ -79,8 +77,10 @@ export class RadioPlayer {
       this.seekPending = true;
     }
     if (this.el.readyState >= HTMLMediaElement.HAVE_METADATA) {
-      const off = Math.abs(this.el.currentTime - onAir.offsetSec);
-      if (this.seekPending || (off > DRIFT_SEC && t > this.nextSeek)) {
+      const ahead = this.el.currentTime - onAir.offsetSec;
+      const rate = playRate(ahead);
+      if (this.el.playbackRate !== rate) this.el.playbackRate = rate;
+      if (this.seekPending || (Math.abs(ahead) > JUMP_SEC && t > this.nextSeek)) {
         this.el.currentTime = Math.min(onAir.offsetSec, Math.max(0, this.el.duration - 0.05));
         this.seekPending = false;
         this.nextSeek = t + 3;

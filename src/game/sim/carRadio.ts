@@ -22,6 +22,18 @@ export function nowPlaying(tracks: readonly RadioTrack[], clockSec: number): { t
   return { track: tracks[0], offsetSec: 0 };
 }
 
+/** Further off the broadcast than this, a song has to jump back onto it */
+export const JUMP_SEC = 4;
+
+/**
+ * How fast to play a song that is `aheadSec` ahead of the broadcast (negative: behind). Below 20 frames a second the game's
+ * clock runs slow, so the song slows with it instead of skipping back again and again.
+ */
+export function playRate(aheadSec: number): number {
+  if (Math.abs(aheadSec) < 0.25) return 1;
+  return Math.round(Math.min(1.1, Math.max(0.65, 1 - aheadSec * 0.1)) * 50) / 50;
+}
+
 export function turnDial(from: RadioSetting, step: number): RadioSetting {
   const n = RADIO_DIAL.length;
   return RADIO_DIAL[(((RADIO_DIAL.indexOf(from) + step) % n) + n) % n];
@@ -73,7 +85,7 @@ export class CarRadio {
     if (!rideAlong.ride) return null;
     const { driverId } = rideAlong.ride;
     const heard = roomSync.peers.get(driverId)?.radio;
-    if (!heard) return null;
+    if (!heard || !isRadioSetting(heard.setting)) return null; // their version may have a station this one lacks
     const pending = this.pending?.driverId === driverId && elapsedSec < this.pending.until ? this.pending : null;
     return { setting: pending?.setting ?? heard.setting, sec: heard.sec };
   }
