@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CAB_D, CROWN_H, LOBBY_H, TERRACE, TOP_H, towerFrame, towerPieces, type TowerSpec } from '../data/towers';
 import type { BuildingDef } from '../data/types';
 import { dataFace, drawPieces, type Palette } from './furnitureMeshes';
+import { createNeonSign } from './atmosphere';
 import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
 import { towerBody, towerCrown, towerFront, towerHelipad, towerRoofHouse, towerTerrace } from './towerShell';
 
@@ -116,7 +117,7 @@ function setUp(outer: THREE.Group, b: BuildingDef, spec: TowerSpec) {
     lamp: glow(0xfff1d2, t.light, 0.6, 0.32), amber: glow(0xffc45a, 0xffa020, 0.7, 1.6), screen: glow(0x3fe0c0, 0x25d0b0, 0.7, 1.1), water: glow(0x4fc4dc, 0x1f9fc0, 0.25, 0.7),
     glass: new THREE.MeshStandardMaterial({ color: 0xbfd8dd, roughness: 1, transparent: true, opacity: 0.14, depthWrite: false }),
     tint, title: spec.sign, screens: spec.theme === 'neon' ? 'code' : 'stocks',
-    board: [['R', spec.roofLabel], [String(spec.floors), `${spec.topLabel} & TERRACE`], [`2-${spec.floors - 1}`, 'STAFF ONLY'], ['1', 'LOBBY']],
+    board: [['R', spec.roofLabel], [String(spec.floors), spec.topLabel], [String(spec.floors), 'TERRACE'], [`2-${spec.floors - 1}`, 'STAFF ONLY'], ['1', 'LOBBY']],
   };
   return { group, kit, t, m, accent: b.accentColor ?? 0xe6b43c };
 }
@@ -141,7 +142,16 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
   const front = cabZ - CAB_D / 2;
   towerBody(kit, group, m, W, D, spec.topY, b.color, accent);
   towerFront(kit, m, m.dark, W, D, spec.theme === 'exchange' ? 1.2 : 2.6, b.color, t.trim);
-  sign(spec.sign, '', 9, 1.05, 0, 6.1, -D / 2 - 0.12, N, t.sign, m.trim);
+  sign(spec.sign, '', 11, 1.3, 0, 6.1, -D / 2 - 0.12, N, t.sign, m.trim);
+  // the city's big neon name signs, on the east wall and, where the doors and the billboard leave it free, the south
+  const named = (width: number, x: number, z: number, yaw: number) => {
+    const neon = createNeonSign(b.name, accent, Math.min(width - 2, 14));
+    neon.position.set(x, 10.5, z);
+    neon.rotation.y = yaw;
+    outer.add(neon);
+  };
+  named(b.depth, b.width / 2 + 0.15, 0, N / 2);
+  if (spec.theme === 'exchange') named(b.width, 0, b.depth / 2 + 0.15, 0);
 
   tiles(group, kit, t.floor, W - 0.8, D - 0.8, 0.07);
   const aisle = cabZ - 1.4 + D / 2;
@@ -154,7 +164,7 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
   for (const x of [-1.5, -0.5, 0.5, 1.5]) box(m.wood, 0.36, 0.28, D - 0.8, x * bay, LOBBY_H - 0.19, 0);
   const lampZ = [-D / 2 + 4.2, -D / 2 + 4.2 + (cabZ + D / 2 - 6) * 0.62];
   for (const z of [-D / 2 + 1.6, (lampZ[0] + lampZ[1]) / 2, front - 1.2]) box(m.wood, W - 0.8, 0.28, 0.36, 0, LOBBY_H - 0.19, z);
-  for (const x of [-1, 0, 1]) for (const z of lampZ) box(m.lamp, bay * 0.42, 0.05, 2, x * bay, LOBBY_H - 0.1, z);
+  for (const x of [-1, 0, 1]) for (const z of lampZ) box(m.lamp, bay * 0.42, 0.05, 2, x * (bay + 0.95), LOBBY_H - 0.1, z); // the outer rows clear of the columns
   for (const x of [-1, 1]) {
     for (const z of lampZ) light(t.light, spec.theme === 'neon' ? 9 : 14, 19, x * (bay + 1.6), 3.1, z); // clear of the columns, which would glare
     light(t.light, 11, 14, x * W * 0.24, 3.4, D / 2 - 2.6);
@@ -172,14 +182,16 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
   box(m.trim, W - 0.9, 0.07, 0.09, 0, 1.22, D / 2 - 0.45);
 
   // the elevator bank: ours in the middle, two that only serve the staff floors
-  box(std(t.core, 0.82, 0.12), 1.6, LOBBY_H - 2.6, 0.22, 0, (LOBBY_H + 2.6) / 2, front);
+  box(std(t.core, 0.82, 0.12), 3.3, LOBBY_H - 2.6, 0.24, 0, (LOBBY_H + 2.6) / 2, front);
   for (const s of [-1, 1]) {
     const x = s * 4.3;
     box(m.trim, 2.1, 2.9, 0.08, x, 1.45, cabZ - 1.42);
     for (const l of [-1, 1]) box(m.steel, 0.86, 2.56, 0.06, x + l * 0.44, 1.3, cabZ - 1.47);
     sign(`2 - ${spec.floors - 1}  STAFF`, '', 1.6, 0.32, x, 3.12, cabZ - 1.44, N, t.sign, m.trim);
   }
-  sign(spec.sign, '', 6, 0.62, 0, 4.2, front - 0.16, N, t.sign, m.trim);
+  box(spec.theme === 'neon' ? m.dark : m.trim, 6.4, 0.9, 0.12, 0, 4.2, front - 0.15);
+  sign(spec.sign, '', 6, 0.62, 0, 4.2, front - 0.2, N, t.sign, m.trim);
+  box(m.wood, 14, 0.24, 0.12, 0, LOBBY_H - 0.17, cabZ - 1.47); // moulding where the elevator bank meets the ceiling
   // figures over the elevators: share prices for the money towers, listings for the computer people
   if (spec.theme === 'exchange' || spec.theme === 'neon') {
     for (const s of [-1, 1]) {
@@ -193,14 +205,14 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
     face(mural, D / 2 - 2.8, 2.3, s * (W / 2 - 0.52), 2.8, D / 4 + 0.2, -s * N / 2);
   }
   // brass-collared columns, matching the map's own
-  for (const s of [-1, 1]) for (const [y, h, w] of [[0.18, 0.2, 0.9], [3.9, 0.1, 0.88]]) box(m.trim, w, h, w, s * 5.9, y, cabZ - 5.4 - (D - 22) / 4);
+  for (const s of [-1, 1]) for (const [y, h, w] of [[0.18, 0.2, 0.9], [3.9, 0.1, 0.88], [LOBBY_H - 0.17, 0.22, 0.94]]) box(m.trim, w, h, w, s * 5.9, y, cabZ - 5.4 - (D - 22) / 4);
   drawPieces(group, towerPieces(spec, b).f1, m);
   mergeStatic(group, m.glass);
 }
 
 export function dressTowerTop(outer: THREE.Group, crown: BuildingDef, body: BuildingDef, spec: TowerSpec): void {
   const { group, kit, t, m, accent } = setUp(outer, body, spec);
-  const { std, box, cyl, light, sign, face } = kit;
+  const { std, glow, box, cyl, light, sign, face } = kit;
   const { W, D, cabZ } = towerFrame(spec, body);
   const cw = W - TERRACE * 2;
   const cd = D - TERRACE * 2;
@@ -218,7 +230,8 @@ export function dressTowerTop(outer: THREE.Group, crown: BuildingDef, body: Buil
   }
   const run = front + cd / 2 - 0.5;
   box(m.wood, 2.6, 0.02, run, 0, 0.076, -cd / 2 + 0.35 + run / 2);
-  box(m.cream, cw - 0.6, 0.08, cd - 0.6, 0, TOP_H, 0);
+  // lit from below after dark, so the floor shows from the street
+  box(glow(0xece4d0, t.light, 0, 0.3), cw - 0.6, 0.08, cd - 0.6, 0, TOP_H, 0);
   for (const s of [-1, 0, 1]) {
     box(m.wood, 0.22, 0.2, cd - 0.6, s * cw * 0.3, TOP_H - 0.13, 0);
     box(m.wood, cw - 0.6, 0.2, 0.22, 0, TOP_H - 0.13, s * cd * 0.3);

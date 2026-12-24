@@ -29,10 +29,11 @@ const boardFace = (m: Palette): Draw => (ctx, w, h) => {
   ctx.font = 'bold 44px Georgia';
   ctx.fillText('DIRECTORY', w / 2, 58);
   ctx.font = 'bold 27px Arial';
+  const step = (h - 140) / (m.board.length - 1);
   m.board.forEach(([no, name], i) => {
     ctx.textAlign = 'left';
-    ctx.fillText(no, 34, 130 + i * 62);
-    ctx.fillText(name, 108, 130 + i * 62, w - 130);
+    ctx.fillText(no, 34, 118 + i * step);
+    ctx.fillText(name, 108, 118 + i * step, w - 130);
   });
 };
 
@@ -89,12 +90,11 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
     box(m.seat, 0.72, 0.2, 0.7, 0, 0.4, 0);
     box(m.seat, 0.72, 0.55, 0.14, 0, 0.72, -0.3);
     for (const s of [-1, 1]) box(m.seat, 0.12, 0.3, 0.7, s * 0.32, 0.6, 0);
-    box(m.trim, 0.5, 0.28, 0.5, 0, 0.16, 0);
+    box(m.dark, 0.66, 0.3, 0.64, 0, 0.15, 0);
   },
   chair: ({ box, cyl, m }) => {
-    box(m.trim, 0.5, 0.04, 0.07, 0, 0.05, 0);
-    box(m.trim, 0.07, 0.04, 0.5, 0, 0.05, 0);
-    cyl(m.trim, 0.04, 0.4, 0, 0.26, 0, 'y', 8);
+    cyl(m.dark, 0.27, 0.06, 0, 0.03, 0);
+    cyl(m.trim, 0.05, 0.4, 0, 0.26, 0, 'y', 8);
     box(m.seat, 0.52, 0.1, 0.5, 0, 0.49, 0);
     box(m.seat, 0.5, 0.5, 0.09, 0, 0.82, -0.24);
   },
