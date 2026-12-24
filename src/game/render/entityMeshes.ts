@@ -46,8 +46,6 @@ export interface VehicleRig {
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];
-  /** A boat's foam wake (#233), stretched behind it with speed */
-  wake?: THREE.Mesh;
   /** Moves the parts of a Blender-built body: propeller, control surfaces, helm (#306) */
   animate?: (v: VehicleState, elapsed: number) => void;
 }
@@ -115,16 +113,6 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // landing thump (#135): the body sinks on its springs, wheels stay on the road
   rig.bodyGroup.position.y = -v.suspension;
   rig.ramBumperMesh.visible = v.hasRamBumper;
-  if (rig.wake) {
-    const s = Math.abs(v.speed);
-    rig.wake.visible = s > 1.2;
-    rig.wake.scale.set(0.7 + Math.min(1, s / 20) * 0.6, 1, Math.max(0.01, s * 0.45));
-    // white water at the transom once it's moving
-    for (const c of rig.root.children) {
-      if (c.userData.foam === 'boil') c.visible = s > 1.2;
-    }
-  }
-
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
   rig.trunkPivot.rotation.x += (targetTrunkRot - rig.trunkPivot.rotation.x) * 0.2;
