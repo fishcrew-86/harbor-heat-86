@@ -2376,6 +2376,14 @@ export class GameSimulation {
     if (wp) this.sandbox.pushEvent(`MAP PINNED: ${wp.label}`, 'info');
   }
 
+  /** The pin you put on the map yourself. Friends see it until you clear it or a job moves your waypoint. */
+  private crewPin: { label: string; x: number; z: number } | null = null;
+
+  public pinOnMap(wp: { label: string; x: number; z: number } | null): void {
+    this.setPinnedWaypoint(wp);
+    this.crewPin = wp;
+  }
+
   private spawnAiFleetVan(slot = Math.max(1, this.career.aiFleetCount)): void {
     const id = `fleet_van_${this.vehicles.length + 1}`;
     const spec = VEHICLE_ARCHETYPES.van;
@@ -3258,6 +3266,7 @@ export class GameSimulation {
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
+        pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         riding: this.rideAlong.ride ?? undefined,
       },
       this.career.blockedBridgeIds,
