@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { DINER_BOOTH_Z, DINER_STOOL_Z, DINER_TABLES } from '../data/exchangeShops';
 import type { BuildingDef } from '../data/types';
 import type { Draw } from './interiorKit';
-import { CEIL, covers, neonText, pick, poster, rand, shopKit } from './shopInteriorKit';
+import { CEIL, covers, goods, neonText, pick, poster, rand, shopKit } from './shopInteriorKit';
 
-/** Hand-dressed North Exchange shops: Flip Side Records, Rewind Video and Sunrise Diner (shared parts: shopInteriorKit.ts). */
+/** Hand-dressed North Exchange shops: Flip Side Records, Rewind Video, Night Owl Mart and Sunrise Diner (shared parts: shopInteriorKit.ts). */
 const STOCK_Z = -2.8;
 
 export function dressRecords(group: THREE.Group, b: BuildingDef): void {
@@ -558,4 +558,221 @@ export function dressDiner(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-5.4, 2.6], [-5.4, -0.4], [0.4, 2.6], [0.4, 0], [5.6, 2.6], [5.6, -0.6]] as const) k.panel(x, z, 0xffe6bc, 4.6);
   k.frontWall([-6.2, -3.6, 3.6, 6.2], 0xffe6bc);
   k.stockroom(11);
+}
+
+export function dressMart(group: THREE.Group, b: BuildingDef): void {
+  const k = shopKit(group, b, STOCK_Z, 4.2);
+  const { std, glow, box, cyl, light, mural, sign, fixture } = k;
+  const back = STOCK_Z + 0.24;
+  const front = 6.55;
+  const navy = std(0x2a3c66, 0.8);
+  const orange = std(0xe07a2c, 0.8);
+  const cream = std(0xe2dac2, 0.92);
+  const white = std(0xece9e0, 0.75);
+  const steel = std(0xa4a8a9, 0.5, 0.4);
+  const black = std(0x1f1e22, 0.55);
+  const red = std(0xbf352b, 0.65);
+  const yellow = std(0xe8b83a, 0.7);
+  const green = std(0x3f9a62, 0.8);
+  const coffee = std(0x4a2f20, 0.6);
+  const clear = new THREE.MeshStandardMaterial({ color: 0xcfe6ec, roughness: 0.4, transparent: true, opacity: 0.2, depthWrite: false });
+  k.shell(8, (ctx, w, h) => { // speckled white tiles with a dark one now and then
+    ctx.fillStyle = '#d9d5c8';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#3a4a72';
+    ctx.fillRect(0, 0, w / 4, h / 4);
+    ctx.fillRect(w / 2, h / 2, w / 4, h / 4);
+    ctx.strokeStyle = '#a9a496';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) ctx.strokeRect((w / 4) * i, (h / 4) * j, w / 4, h / 4);
+  }, 2, [[navy, 0, 1.05], [orange, 1.05, 1.2], [yellow, 1.2, 1.3], [cream, 1.3, CEIL]], cream);
+
+  // glass-door coolers down the left wall
+  const cool = fixture('cooler');
+  const face = cool.x + cool.w / 2;
+  box(white, cool.w - 0.08, 2.1, cool.d, cool.x - 0.04, 1.11, cool.z);
+  mural(goods(52, 39, 5, ['bottle', 'tin', 'bottle', 'tin', 'bottle']), 2048, cool.d - 0.16, 1.6, face - 0.07, 1.06, cool.z, Math.PI / 2, true);
+  const door = (cool.d - 0.08) / 6;
+  for (let i = 0; i <= 6; i++) box(steel, 0.08, 1.68, 0.06, face - 0.04, 1.06, cool.z - cool.d / 2 + 0.04 + i * door);
+  for (const y of [0.22, 1.9]) box(steel, 0.08, 0.07, cool.d, face - 0.04, y, cool.z);
+  for (let i = 0; i < 6; i++) box(black, 0.05, 0.4, 0.03, face + 0.01, 1.1, cool.z - cool.d / 2 + 0.18 + i * door);
+  box(white, 0.08, 0.46, 5.6, face - 0.08, 2.4, cool.z);
+  mural((ctx, w, h) => {
+    ctx.fillStyle = '#bf352b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#f4ecd4';
+    ctx.textAlign = 'center';
+    ctx.font = `italic bold ${Math.round(h * 0.66)}px Arial`;
+    ctx.fillText('ICE COLD ALL NIGHT', w / 2, h * 0.73, w * 0.9);
+  }, 1536, 5.5, 0.38, face - 0.035, 2.4, cool.z, Math.PI / 2, true);
+  light(0xcfeaf0, 1.4, 2.6, -5.9, 1.4, cool.z);
+
+  // the aisle: crisps and tins either side, cereal along the top
+  const isl = fixture('aisle_shelf');
+  box(cream, isl.w - 0.1, 1.3, isl.d, isl.x, 0.72, isl.z);
+  box(orange, isl.w, 0.05, isl.d + 0.04, isl.x, 1.38, isl.z);
+  for (const s of [-1, 1]) {
+    mural(goods(60 + s, 30, 3, ['box', 'box', 'tin']), 2048, isl.d - 0.08, 1.14, isl.x + s * (isl.w / 2 - 0.02), 0.76, isl.z, (s * Math.PI) / 2);
+    for (let j = 0; j <= 3; j++) box(white, 0.12, 0.03, isl.d, isl.x + s * (isl.w / 2 - 0.02), 0.19 + j * 0.38, isl.z);
+  }
+  for (const s of [-1, 1]) mural(goods(66 + s, 7, 3, ['box', 'tin', 'box']), 512, isl.w - 0.14, 1.14, isl.x, 0.76, isl.z + s * (isl.d / 2 + 0.01), s > 0 ? 0 : Math.PI);
+  box(cream, 0.5, 0.28, isl.d - 0.3, isl.x, 1.54, isl.z);
+  for (const s of [-1, 1]) {
+    mural(goods(23 + s, 24, 1, ['box']), 1536, isl.d - 0.3, 0.34, isl.x + s * 0.256, 1.57, isl.z, (s * Math.PI) / 2);
+    mural(goods(27 + s, 3, 1, ['box']), 256, 0.5, 0.34, isl.x, 1.57, isl.z + s * (isl.d / 2 - 0.144), s > 0 ? 0 : Math.PI);
+  }
+
+  // the counter: chocolate under the till, matches and lighters on top, cigarettes behind
+  k.counter(1, 3.2, navy, white, orange);
+  mural(goods(9, 26, 3, ['box', 'box', 'box']), 1024, 2.3, 0.66, 3.52, 0.52, 1, -Math.PI / 2);
+  k.register(4.35, 1.11, 0);
+  box(black, 0.3, 0.3, 0.3, 4.05, 1.26, 1);
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) box([red, yellow, green, orange][(i + j) % 4], 0.02, 0.06, 0.045, 3.89, 1.18 + j * 0.085, 0.9 + i * 0.066);
+  cyl(clear, 0.11, 0.3, 3.95, 1.26, 1.6, 'y', 14);
+  cyl(red, 0.09, 0.2, 3.95, 1.21, 1.6, 'y', 14);
+  cyl(red, 0.115, 0.03, 3.95, 1.425, 1.6, 'y', 14);
+  box(white, 0.3, 0.34, 0.34, 4.1, 1.28, 2.2);
+  box(glow(0x3fae7a, 0x2fd08a, 0.7, 1), 0.02, 0.1, 0.22, 3.94, 1.36, 2.2); // the lottery machine
+  const shelf = fixture('back_shelf');
+  box(navy, shelf.w, 2.24, shelf.d, shelf.x, 1.18, shelf.z);
+  mural(goods(77, 34, 6, ['box', 'box', 'box', 'box', 'tin', 'box']), 2048, shelf.d - 0.1, 2.05, shelf.x - shelf.w / 2 - 0.005, 1.2, shelf.z, -Math.PI / 2);
+  for (let j = 0; j <= 6; j++) box(white, 0.08, 0.025, shelf.d, shelf.x - shelf.w / 2 - 0.02, 0.18 + j * 0.342, shelf.z);
+  sign('CIGARETTES · FILM · ASPIRIN', 'EVERYTHING BUT SLEEP', 3.2, 0.52, 7.55, 2.8, shelf.z, -Math.PI / 2, { bg: '#2a3c66', fg: '#f4ecd4', trim: '#e8b83a' }, black);
+
+  // slush, coffee and hot dogs along the right window
+  const bar = fixture('drink_bar');
+  const top = bar.h + 0.04;
+  box(navy, bar.w, bar.h - 0.08, bar.d, bar.x, bar.h / 2, bar.z);
+  box(white, bar.w + 0.04, 0.06, bar.d + 0.02, bar.x, bar.h, bar.z);
+  box(orange, bar.w + 0.01, 0.07, bar.d + 0.01, bar.x, 0.8, bar.z);
+  const slush: [THREE.Material, number][] = [[glow(0xd8382f, 0xd8382f, 0.35, 0.5), -1.45], [glow(0x2f8fd0, 0x2f8fd0, 0.35, 0.5), -1.05]];
+  for (const [mat, dx] of slush) { // two tanks, turning
+    const x = bar.x + dx;
+    box(steel, 0.36, 0.2, 0.5, x, top + 0.1, bar.z);
+    cyl(mat, 0.13, 0.4, x, top + 0.37, bar.z, 'z', 16);
+    cyl(clear, 0.16, 0.46, x, top + 0.37, bar.z, 'z', 16);
+    box(black, 0.34, 0.07, 0.48, x, top + 0.57, bar.z);
+    box(black, 0.05, 0.12, 0.06, x, top + 0.22, bar.z - 0.28);
+  }
+  for (const dx of [-0.35, 0.05]) { // coffee pots
+    const x = bar.x + dx;
+    box(black, 0.34, 0.07, 0.42, x, top + 0.035, bar.z);
+    box(black, 0.34, 0.42, 0.12, x, top + 0.25, bar.z + 0.16);
+    box(steel, 0.34, 0.12, 0.42, x, top + 0.46, bar.z);
+    cyl(coffee, 0.1, 0.16, x, top + 0.16, bar.z - 0.04, 'y', 14);
+    cyl(dx < 0 ? orange : black, 0.075, 0.03, x, top + 0.26, bar.z - 0.04, 'y', 14);
+  }
+  for (let i = 0; i < 3; i++) cyl(white, 0.05, 0.3, bar.x + 0.42 + i * 0.13, top + 0.15, bar.z - 0.1, 'y', 12);
+  box(steel, 0.72, 0.1, 0.5, bar.x + 1.25, top + 0.05, bar.z); // hot dogs on their rollers
+  for (let i = 0; i < 6; i++) cyl(i % 2 ? std(0xa8482c, 0.6) : steel, i % 2 ? 0.032 : 0.022, 0.62, bar.x + 1.25, top + 0.13, bar.z - 0.19 + i * 0.075, 'x', 10);
+  box(clear, 0.74, 0.3, 0.02, bar.x + 1.25, top + 0.26, bar.z - 0.25);
+  box(red, 0.76, 0.08, 0.52, bar.x + 1.25, top + 0.44, bar.z);
+  for (const s of [-1, 1]) box(steel, 0.03, 0.32, 0.4, bar.x + 1.25 + s * 0.36, top + 0.26, bar.z);
+
+  // magazines and comics under the left window
+  const mags = fixture('magazine_rack');
+  box(navy, mags.w, 0.3, mags.d, mags.x, 0.21, mags.z);
+  box(navy, mags.w, 0.8, 0.06, mags.x, 0.46, mags.z + mags.d / 2 - 0.04);
+  for (let j = 0; j < 2; j++) {
+    box(white, mags.w, 0.03, 0.2, mags.x, 0.37 + j * 0.24, mags.z - 0.12 + j * 0.2);
+    mural(covers(81 + j, 11, 1, 'tape', '#2a3c66'), 1536, mags.w - 0.1, 0.4, mags.x, 0.58 + j * 0.26, mags.z - 0.04 + j * 0.2, Math.PI);
+    box(navy, mags.w - 0.06, 0.42, 0.02, mags.x, 0.58 + j * 0.26, mags.z - 0.02 + j * 0.2);
+  }
+
+  // an arcade cabinet for the small hours
+  const cab = fixture('arcade');
+  const cx = cab.x - cab.w / 2;
+  box(black, cab.w - 0.06, 0.9, cab.d - 0.08, cab.x, 0.5, cab.z);
+  box(black, 0.5, 0.95, cab.d - 0.08, cab.x + 0.17, 1.4, cab.z);
+  for (const s of [-1, 1]) box(orange, cab.w - 0.1, 0.94, 0.04, cab.x, 0.52, cab.z + s * (cab.d / 2 - 0.02));
+  for (const s of [-1, 1]) box(orange, 0.56, 1, 0.04, cab.x + 0.16, 1.42, cab.z + s * (cab.d / 2 - 0.02));
+  box(steel, 0.3, 0.05, cab.d - 0.1, cx + 0.18, 0.97, cab.z);
+  cyl(red, 0.035, 0.05, cx + 0.16, 1.09, cab.z - 0.18, 'y', 10);
+  cyl(steel, 0.01, 0.1, cx + 0.16, 1.03, cab.z - 0.18, 'y', 6);
+  for (let i = 0; i < 2; i++) cyl(i ? yellow : red, 0.03, 0.03, cx + 0.16, 1, cab.z + 0.08 + i * 0.12, 'y', 10);
+  mural((ctx, w, h) => { // a boat dodging buoys
+    ctx.fillStyle = '#0b1030';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#2f8fd0';
+    ctx.fillRect(0, h * 0.62, w, h * 0.38);
+    ctx.fillStyle = '#ffd75c';
+    ctx.fillRect(w * 0.2, h * 0.52, w * 0.26, h * 0.1);
+    ctx.fillRect(w * 0.28, h * 0.4, w * 0.1, h * 0.12);
+    ctx.fillStyle = '#ff5a48';
+    for (const [x, y] of [[0.62, 0.7], [0.8, 0.8], [0.5, 0.88]]) ctx.fillRect(w * x, h * y, w * 0.07, h * 0.07);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = `bold ${Math.round(h * 0.13)}px monospace`;
+    ctx.fillText('HI 086400', w / 2, h * 0.17);
+  }, 192, 0.6, 0.5, cab.x - 0.095, 1.36, cab.z, -Math.PI / 2, true);
+  mural(neonText([['HARBOR RUN', '#ffc23c', 0.6, 0.7]]), 256, 0.64, 0.17, cab.x - 0.095, 1.75, cab.z, -Math.PI / 2, true);
+
+  // walls: the owl on its branch, the clock, what is on offer
+  box(black, 4, 1.24, 0.08, -4.9, 2.42, back);
+  mural((ctx, w, h) => {
+    neonText([], '#e8b83a')(ctx, w, h);
+    ctx.textAlign = 'center';
+    ctx.shadowBlur = h * 0.08;
+    ctx.shadowColor = ctx.fillStyle = '#ffc23c';
+    ctx.font = `italic bold ${Math.round(h * 0.4)}px Georgia`;
+    ctx.fillText('Night Owl', w * 0.63, h * 0.52, w * 0.6);
+    ctx.shadowColor = ctx.fillStyle = '#4ae0d0';
+    ctx.font = `bold ${Math.round(h * 0.17)}px Arial`;
+    ctx.fillText('OPEN ALL NIGHT', w * 0.63, h * 0.78, w * 0.56);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#f4ecd4'; // the moon
+    ctx.beginPath();
+    ctx.arc(w * 0.17, h * 0.5, h * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#7a4a2a'; // body, ears
+    ctx.beginPath();
+    ctx.ellipse(w * 0.17, h * 0.54, h * 0.2, h * 0.27, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(w * 0.17 + s * h * 0.18, h * 0.21);
+      ctx.lineTo(w * 0.17 + s * h * 0.17, h * 0.42);
+      ctx.lineTo(w * 0.17 + s * h * 0.03, h * 0.3);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#d9b27c';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.17, h * 0.64, h * 0.12, h * 0.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = '#ffc23c';
+      ctx.beginPath();
+      ctx.arc(w * 0.17 + s * h * 0.085, h * 0.42, h * 0.075, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#17131c';
+      ctx.beginPath();
+      ctx.arc(w * 0.17 + s * h * 0.085, h * 0.42, h * 0.036, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#e07a2c';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.17 - h * 0.03, h * 0.47);
+    ctx.lineTo(w * 0.17 + h * 0.03, h * 0.47);
+    ctx.lineTo(w * 0.17, h * 0.54);
+    ctx.fill();
+    ctx.fillStyle = '#4a2f20';
+    ctx.fillRect(w * 0.06, h * 0.79, w * 0.22, h * 0.045);
+  }, 1024, 3.9, 1.14, -4.9, 2.42, back + 0.045, 0, true);
+  light(0xffc070, 1.4, 5.5, -4.9, 2.2, STOCK_Z + 1.7);
+  mural(goods(91, 24, 3, ['box', 'tin', 'box']), 1536, 3.9, 1.15, -4.6, 0.78, back + 0.06, 0);
+  box(white, 4, 1.24, 0.1, -4.6, 0.78, back);
+  cyl(black, 0.33, 0.06, 2.9, 2.7, back, 'z', 28);
+  cyl(glow(0xf4f0e2, 0xf4e8c8, 0.1, 0.5), 0.29, 0.07, 2.9, 2.7, back, 'z', 28);
+  box(black, 0.03, 0.22, 0.02, 2.9, 2.8, back + 0.045);
+  box(black, 0.15, 0.035, 0.02, 2.97, 2.7, back + 0.045);
+  sign('2 HOT DOGS 99c', 'NO REFUNDS', 2.5, 0.66, 5.1, 2.6, back, 0, { bg: '#7a1f1a', fg: '#f4ecd4', trim: '#e8b83a' }, black);
+  mural(poster('#e07a2c', '#1f1e22', 'SLUSH', 'TWO COLORS', 'bolt'), 384, 0.9, 1.2, 7.05, 2.1, back + 0.03, 0);
+  sign('READ IT, BUY IT', '', 2, 0.36, -6, 2.98, front, Math.PI, { bg: '#2a3c66', fg: '#f4ecd4', trim: '#e8b83a' }, black);
+  sign('HOT COFFEE', '', 1.8, 0.36, 5.6, 2.98, front, Math.PI, { bg: '#bf352b', fg: '#f4ecd4', trim: '#e8b83a' }, black);
+  k.openSign(-3.6, 1.2);
+  k.curtain([std(0xe07a2c, 0.85), std(0xe2dac2, 0.85)], 14);
+
+  for (const [x, z] of [[-5.4, 2.4], [-5.4, -0.6], [0.4, 2.6], [0.4, -0.2], [5.6, 2.6], [5.6, -0.6]] as const) k.panel(x, z, 0xf6f0dc, 4.2);
+  k.frontWall([-6, -3.6, 3.6, 6], 0xf6f0dc);
+  k.stockroom(8);
 }

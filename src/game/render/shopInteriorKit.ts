@@ -260,6 +260,55 @@ export function covers(seed: number, cols: number, rows: number, style: 'lp' | '
   };
 }
 
+export const LABELS = ['#b8332a', '#e3b13a', '#2f6f78', '#4f8a48', '#d9742c', '#e9e2cc', '#7b3f73', '#24507e'] as const;
+/** Shelves of tins, boxes and bottles seen face-on: the painted front of a shelf unit */
+export const goods = (seed: number, cols: number, rows: number, kinds: ('tin' | 'box' | 'bottle')[]): Draw => (ctx, w, h) => {
+  const r = rand(seed);
+  ctx.fillStyle = '#2f2a25';
+  ctx.fillRect(0, 0, w, h);
+  const rh = h / rows;
+  for (let j = 0; j < rows; j++) {
+    const kind = kinds[j % kinds.length];
+    const base = (j + 1) * rh - rh * 0.1;
+    const cw = w / cols;
+    let c = '';
+    let ink = '';
+    for (let i = 0; i < cols; i++) {
+      if (i % 3 === 0) { // products come in runs of three
+        c = pick(LABELS, r());
+        ink = c === '#e9e2cc' || c === '#e3b13a' ? '#2f2a25' : '#f4ecd4';
+      }
+      const x = i * cw + cw * 0.07;
+      const a = cw * 0.86;
+      const t = rh * (kind === 'box' ? 0.78 : kind === 'tin' ? 0.56 : 0.76);
+      const y = base - t;
+      ctx.fillStyle = c;
+      if (kind === 'bottle') {
+        ctx.fillRect(x + a * 0.08, y + t * 0.36, a * 0.84, t * 0.64);
+        ctx.fillRect(x + a * 0.34, y, a * 0.32, t * 0.4);
+        ctx.fillStyle = '#f4ecd4';
+        ctx.fillRect(x + a * 0.08, y + t * 0.52, a * 0.84, t * 0.26);
+      } else {
+        ctx.fillRect(x, y, a, t);
+        ctx.fillStyle = ink;
+        ctx.fillRect(x, y + t * 0.2, a, t * 0.16);
+        ctx.beginPath();
+        ctx.arc(x + a / 2, y + t * 0.65, a * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        if (kind === 'tin') {
+          ctx.fillStyle = '#b9bcb6';
+          ctx.fillRect(x, y, a, t * 0.07);
+          ctx.fillRect(x, base - t * 0.07, a, t * 0.07);
+        }
+      }
+    }
+    ctx.fillStyle = '#d8d0b8';
+    ctx.fillRect(0, base, w, rh * 0.1);
+    ctx.fillStyle = '#b8332a';
+    for (let i = 1; i < cols; i += 3) ctx.fillRect(i * cw + cw * 0.15, base + rh * 0.02, cw * 0.7, rh * 0.06);
+  }
+};
+
 /** A neon wall sign: tube-lettering on a dark board */
 export const neonText = (lines: [text: string, color: string, size: number, y: number][], rule?: string): Draw => (ctx, w, h) => {
   ctx.fillStyle = '#17131c';
