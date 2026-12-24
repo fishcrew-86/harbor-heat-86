@@ -54,7 +54,7 @@ export interface InteriorDef {
   dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top';
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;

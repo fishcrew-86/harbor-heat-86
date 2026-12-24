@@ -15,6 +15,8 @@ import { dressLaundromat } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
 import { dressSynchemLab } from './synchemLabInterior';
 import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
+import { towerOf } from '../data/towers';
+import { dressTower, dressTowerTop } from './towerInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
@@ -230,6 +232,16 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
   if (intr.dressing === 'credit_tower') {
     dressCreditTower(group, b.color, b.accentColor ?? 0xe6b43c);
     addNeonDressing(group, { ...b, noRoofBeacon: true });
+    return group;
+  }
+  const spec = towerOf(b.id);
+  if (spec && intr.dressing === 'tower') {
+    dressTower(group, b, spec);
+    addNeonDressing(group, { ...b, noRoofBeacon: true });
+    return group;
+  }
+  if (spec && intr.dressing === 'tower_top') {
+    dressTowerTop(group, b, city.buildings.find(({ id }) => id === spec.id)!, spec);
     return group;
   }
   if (intr.dressing === 'credit_tower_top') {
@@ -1223,7 +1235,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const prop of city.props) {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
-    if (prop.id.startsWith('ct_') && (prop.kind === 'counter' || prop.kind === 'table')) continue; // drawn by creditTowerInterior.ts
+    if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);

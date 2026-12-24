@@ -1,0 +1,60 @@
+import type { PropDef } from './types';
+
+/**
+ * The shared furniture catalogue (#241): one line of map data gives a piece its collision here, its look in
+ * render/furnitureMeshes.ts and, for seats, machines and papers, what [E] does with it.
+ */
+export type PieceKind =
+  | 'sofa' | 'armchair' | 'chair' | 'stool' | 'lounger'
+  | 'table' | 'cafe' | 'desk' | 'terminal' | 'counter' | 'bar' | 'coffee' | 'drafting' | 'bench'
+  | 'bookcase' | 'files' | 'safe' | 'mainframe' | 'screens' | 'plant' | 'planter' | 'directory' | 'statue' | 'globe'
+  | 'flag' | 'engine' | 'clay' | 'show_car' | 'turnstile' | 'rail' | 'booth' | 'vault' | 'piano' | 'jukebox'
+  | 'ac' | 'pool' | 'dish' | 'tank' | 'scope';
+
+export interface Piece {
+  kind: PieceKind;
+  x: number;
+  z: number;
+  /** Quarter turns: which way the front faces, 0 = +z, 1 = +x, 2 = -z, 3 = -x */
+  turn?: 0 | 1 | 2 | 3;
+  /** Side to side, and front to back, where the kind's usual size won't do */
+  len?: number;
+  dep?: number;
+  color?: number;
+  /** What [E] calls it and says. A piece with text can be read */
+  action?: string;
+  text?: string;
+}
+
+const SIZE: Record<PieceKind, [width: number, depth: number, height: number]> = {
+  sofa: [3, 1.1, 0.82], armchair: [0.85, 0.85, 0.95], chair: [0.6, 0.6, 1], stool: [0.42, 0.42, 0.76], lounger: [0.75, 1.9, 0.5],
+  table: [1.5, 1, 0.46], cafe: [0.9, 0.9, 0.78], desk: [2.2, 1, 0.8], terminal: [1.5, 0.85, 1.25], counter: [4, 0.9, 1.12], bar: [4, 0.8, 1.12],
+  coffee: [1.4, 0.7, 1.5], drafting: [1.6, 0.9, 1.15], bench: [3, 0.9, 1.35],
+  bookcase: [3, 0.5, 2.3], files: [2.4, 0.6, 1.4], safe: [1, 0.9, 1.4], mainframe: [1.6, 0.9, 2], screens: [5, 0.4, 3], plant: [0.9, 0.9, 0.8],
+  planter: [4, 1, 0.9], directory: [2.2, 0.36, 2.2], statue: [1.1, 1.1, 2.9], globe: [0.7, 0.7, 1.3], flag: [0.4, 0.4, 2.7],
+  engine: [1.3, 1, 1.4], clay: [2, 4.4, 1.35], show_car: [2.2, 4.8, 1.5], turnstile: [0.34, 1.5, 1.05], rail: [4, 0.12, 1.05],
+  booth: [1.8, 1.8, 2.5], vault: [3, 0.7, 3], piano: [1.6, 1.9, 1.2], jukebox: [1, 0.7, 1.6],
+  ac: [3, 1.8, 1.5], pool: [6, 3.4, 0.55], dish: [1.8, 1.8, 2.6], tank: [2.8, 2.8, 3.6], scope: [0.4, 0.4, 1.1],
+};
+
+export const pieceSize = (p: Piece) => {
+  const [w, d, h] = SIZE[p.kind];
+  return { width: p.len ?? w, depth: p.dep ?? d, height: h };
+};
+
+/** Seats and machines work without being told; anything else needs its own `text` */
+const USES: Partial<Record<PieceKind, { kind: 'sit' | 'scope' | 'run'; action: string }>> = {
+  sofa: { kind: 'sit', action: 'Sit down' }, armchair: { kind: 'sit', action: 'Sit down' }, chair: { kind: 'sit', action: 'Sit down' },
+  stool: { kind: 'sit', action: 'Sit down' }, lounger: { kind: 'sit', action: 'Lie back' },
+  scope: { kind: 'scope', action: 'Look through the telescope' }, coffee: { kind: 'run', action: 'Make a coffee' },
+};
+export const pieceUse = (p: Piece) => USES[p.kind] ?? (p.text ? { kind: 'read' as const, action: 'Read it' } : null);
+
+const KIND: Partial<Record<PieceKind, PropDef['kind']>> = { table: 'table', cafe: 'table', rail: 'railing', planter: 'planter', booth: 'partition', vault: 'partition' };
+
+/** The piece's collision box, `turn` counting any turn of the building round it as well */
+export function pieceProp(id: string, p: Piece, x: number, z: number, baseY: number, turn: number): PropDef {
+  const { width, depth, height } = pieceSize(p);
+  const side = turn % 2 === 1;
+  return { id, kind: KIND[p.kind] ?? 'counter', x, z, baseY, width: side ? depth : width, depth: side ? width : depth, height, yaw: 0, color: p.color ?? 0x86573a, solid: true };
+}

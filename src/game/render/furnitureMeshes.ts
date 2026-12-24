@@ -1,0 +1,396 @@
+import * as THREE from 'three';
+import { pieceSize, type Piece, type PieceKind } from '../data/furniture';
+import { createVehicleRig } from './entityMeshes';
+import { createInteriorKit, type Draw } from './interiorKit';
+
+/** How each piece in data/furniture.ts looks. A piece is drawn in its own frame: middle at the floor, front to +z. */
+type Kit = ReturnType<typeof createInteriorKit>;
+export interface Palette {
+  wood: THREE.Material; trim: THREE.Material; seat: THREE.Material; top: THREE.Material; dark: THREE.Material; black: THREE.Material;
+  steel: THREE.Material; cream: THREE.Material; green: THREE.Material; soil: THREE.Material; lamp: THREE.Material; amber: THREE.Material;
+  screen: THREE.Material; glass: THREE.Material; red: THREE.Material; stone: THREE.Material; water: THREE.Material;
+  /** The same colour always gives the same material, so matching pieces are drawn together */
+  tint: (color: number) => THREE.Material;
+  /** Lines for the directory board, and the words on wall screens */
+  board: [string, string][];
+  title: string;
+  screens: 'stocks' | 'code';
+}
+
+const N = Math.PI;
+type Pen = Kit & { m: Palette; p: Piece; w: number; d: number; h: number; group: THREE.Group };
+
+const boardFace = (m: Palette): Draw => (ctx, w, h) => {
+  ctx.fillStyle = '#14100d';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#f3e2b4';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 44px Georgia';
+  ctx.fillText('DIRECTORY', w / 2, 58);
+  ctx.font = 'bold 27px Arial';
+  m.board.forEach(([no, name], i) => {
+    ctx.textAlign = 'left';
+    ctx.fillText(no, 34, 130 + i * 62);
+    ctx.fillText(name, 108, 130 + i * 62, w - 130);
+  });
+};
+
+/** A wall of figures: share prices or a program listing, always the same for the same screen */
+export const dataFace = (kind: Palette['screens'], rows: number, seed: number): Draw => (ctx, w, h) => {
+  ctx.fillStyle = kind === 'stocks' ? '#0c100c' : '#06141a';
+  ctx.fillRect(0, 0, w, h);
+  const line = h / (rows + 1);
+  ctx.font = `bold ${Math.round(line * 0.72)}px Courier New`;
+  const NAMES = ['HBR CREDIT', 'CHROME AU', 'NEON SYS', 'TIDELINE', 'EXCH RAIL', 'PIER 86', 'SYNCHEM', 'KOI GRP', 'METRO TEL', 'UNION PR'];
+  for (let i = 0; i < rows; i++) {
+    const n = (i * 37 + seed * 53) % 97;
+    const y = line * (i + 1.1);
+    if (kind === 'stocks') {
+      const up = n % 3 !== 0;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffb648';
+      ctx.fillText(NAMES[(i + seed) % NAMES.length], w * 0.04, y, w * 0.5);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = up ? '#63e07a' : '#ff5a4d';
+      ctx.fillText(`${12 + n}.${(n * 7) % 9}  ${up ? '+' : '-'}${(n % 5) + 1}`, w * 0.96, y, w * 0.42);
+    } else {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = i % 5 === seed % 5 ? '#ff6ec7' : '#4fe0ea';
+      ctx.fillText(`${(i + 1) * 10} ${['LET A=', 'GOSUB ', 'PRINT ', 'IF N>', 'POKE '][n % 5]}${n * 41}${'.'.repeat(n % 7)}`, w * (0.04 + (n % 3) * 0.05), y);
+    }
+  }
+};
+
+const legs = ({ box, m, w, d, h }: Pen, mat = m.trim) => {
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(mat, 0.07, h - 0.1, 0.07, sx * (w / 2 - 0.12), (h - 0.1) / 2, sz * (d / 2 - 0.12));
+};
+/** A glass-fronted computer screen on a desk at height `y`, facing +z */
+const crt = ({ box, m }: Pen, x: number, y: number, z: number) => {
+  box(m.cream, 0.5, 0.42, 0.42, x, y + 0.25, z);
+  box(m.screen, 0.38, 0.29, 0.02, x, y + 0.27, z + 0.215);
+  box(m.cream, 0.52, 0.04, 0.2, x, y + 0.02, z + 0.36);
+};
+const rows = (n: number, step: number, draw: (x: number, i: number) => void) => {
+  for (let i = 0; i < n; i++) draw((i - (n - 1) / 2) * step, i);
+};
+
+const DRAW: Record<PieceKind, (o: Pen) => void> = {
+  sofa: ({ box, m, p, w }) => {
+    const seat = p.color ? m.tint(p.color) : m.seat;
+    box(seat, w, 0.3, 1.05, 0, 0.27, 0);
+    box(seat, w, 0.5, 0.26, 0, 0.6, -0.4);
+    for (const e of [-1, 1]) box(seat, 0.24, 0.46, 1.05, e * (w / 2 - 0.12), 0.45, 0);
+    const n = Math.max(1, Math.round(w - 0.5));
+    rows(n, (w - 0.5) / n, (x) => box(seat, (w - 0.5) / n - 0.05, 0.13, 0.72, x, 0.48, 0.13));
+    box(m.trim, w - 0.2, 0.08, 0.9, 0, 0.07, 0);
+  },
+  armchair: ({ box, m }) => {
+    box(m.seat, 0.72, 0.2, 0.7, 0, 0.4, 0);
+    box(m.seat, 0.72, 0.55, 0.14, 0, 0.72, -0.3);
+    for (const s of [-1, 1]) box(m.seat, 0.12, 0.3, 0.7, s * 0.32, 0.6, 0);
+    box(m.trim, 0.5, 0.28, 0.5, 0, 0.16, 0);
+  },
+  chair: ({ box, cyl, m }) => {
+    box(m.trim, 0.5, 0.04, 0.07, 0, 0.05, 0);
+    box(m.trim, 0.07, 0.04, 0.5, 0, 0.05, 0);
+    cyl(m.trim, 0.04, 0.4, 0, 0.26, 0, 'y', 8);
+    box(m.seat, 0.52, 0.1, 0.5, 0, 0.49, 0);
+    box(m.seat, 0.5, 0.5, 0.09, 0, 0.82, -0.24);
+  },
+  stool: ({ cyl, m }) => {
+    cyl(m.trim, 0.2, 0.03, 0, 0.02, 0);
+    cyl(m.trim, 0.035, 0.66, 0, 0.35, 0, 'y', 8);
+    cyl(m.seat, 0.2, 0.1, 0, 0.71, 0);
+  },
+  lounger: ({ box, m }) => {
+    box(m.cream, 0.7, 0.08, 1.3, 0, 0.32, 0.28);
+    box(m.cream, 0.7, 0.08, 0.72, 0, 0.5, -0.62).rotation.x = 0.6;
+    box(m.tint(0xe58a4e), 0.5, 0.05, 0.3, 0, 0.64, -0.72).rotation.x = 0.6;
+    for (const s of [-1, 1]) for (const z of [-0.3, 0.8]) box(m.trim, 0.05, 0.3, 0.05, s * 0.3, 0.15, z);
+  },
+  table: (o) => {
+    const { box, m, w, d, h } = o;
+    box(m.wood, w, 0.07, d, 0, h - 0.035, 0);
+    box(m.trim, w - 0.14, 0.03, d - 0.14, 0, h - 0.085, 0);
+    legs(o);
+    rows(Math.max(2, Math.floor(w / 1.4)), 1.1, (x, i) => { box(m.cream, 0.24, 0.02, 0.34, Math.min(w / 2 - 0.2, Math.max(0.2 - w / 2, x)), h + 0.01, i % 2 ? d * 0.2 : -d * 0.2).rotation.y = 0.3 - i * 0.5; });
+  },
+  cafe: ({ cyl, m, h }) => {
+    cyl(m.trim, 0.26, 0.03, 0, 0.02, 0);
+    cyl(m.trim, 0.04, h - 0.04, 0, h / 2, 0, 'y', 8);
+    cyl(m.top, 0.45, 0.04, 0, h - 0.02, 0, 'y', 20);
+    cyl(m.cream, 0.05, 0.09, 0.16, h + 0.045, 0.1, 'y', 10);
+    cyl(m.red, 0.04, 0.14, -0.1, h + 0.07, -0.12, 'y', 8);
+  },
+  desk: ({ box, cyl, m, w, d }) => {
+    box(m.wood, w - 0.2, 0.7, d - 0.2, 0, 0.36, 0);
+    box(m.wood, w, 0.07, d, 0, 0.76, 0);
+    box(m.green, 0.9, 0.012, 0.5, 0, 0.8, 0.05);
+    box(m.cream, 0.42, 0.03, 0.32, 0.1, 0.815, 0.1);
+    box(m.black, 0.26, 0.1, 0.24, w / 2 - 0.35, 0.85, 0);
+    cyl(m.trim, 0.09, 0.03, 0.35 - w / 2, 0.81, 0);
+    cyl(m.trim, 0.025, 0.36, 0.35 - w / 2, 0.98, 0, 'y', 8);
+    box(m.amber, 0.36, 0.1, 0.16, 0.35 - w / 2, 1.18, 0);
+  },
+  terminal: (o) => {
+    const { box, m, w, d } = o;
+    box(m.wood, w, 0.06, d, 0, 0.74, 0);
+    for (const s of [-1, 1]) box(m.steel, 0.06, 0.72, d - 0.1, s * (w / 2 - 0.06), 0.36, 0);
+    box(m.steel, w - 0.1, 0.4, 0.04, 0, 0.5, 0.1 - d / 2);
+    crt(o, -0.2, 0.77, -0.12);
+    box(m.black, 0.22, 0.09, 0.22, w / 2 - 0.24, 0.82, 0);
+  },
+  counter: ({ box, cyl, m, w, d }) => {
+    box(m.wood, w - 0.1, 1.04, d - 0.12, 0, 0.55, 0);
+    rows(Math.round(w / 0.3), 0.3, (x) => { if (Math.abs(x) < w / 2 - 0.1) box(m.trim, 0.04, 0.86, 0.03, x, 0.55, d / 2 - 0.05); });
+    box(m.top, w + 0.06, 0.07, d + 0.06, 0, 1.1, 0);
+    box(m.cream, 0.5, 0.05, 0.34, w * 0.1, 1.16, 0.1);
+    box(m.black, 0.28, 0.1, 0.24, w * 0.3, 1.19, 0);
+    cyl(m.trim, 0.025, 0.34, -w * 0.32, 1.3, 0, 'y', 8);
+    cyl(m.amber, 0.14, 0.16, -w * 0.32, 1.5, 0);
+  },
+  bar: ({ box, cyl, m, w, d }) => {
+    box(m.wood, w - 0.1, 1.02, d - 0.14, 0, 0.53, 0);
+    box(m.trim, w - 0.1, 0.05, 0.05, 0, 0.22, d / 2 + 0.02);
+    box(m.amber, w - 0.3, 0.04, 0.03, 0, 0.98, d / 2 - 0.06);
+    box(m.top, w + 0.06, 0.07, d + 0.06, 0, 1.1, 0);
+    rows(Math.floor(w / 0.42), 0.38, (x, i) => {
+      cyl([m.green, m.amber, m.red, m.glass][i % 4], 0.045, 0.3, x, 1.28, -0.22, 'y', 8);
+      if (i % 3 === 0) cyl(m.glass, 0.04, 0.12, x, 1.2, 0.16, 'y', 8);
+    });
+  },
+  coffee: ({ box, cyl, m, w, d }) => {
+    box(m.wood, w, 0.86, d - 0.05, 0, 0.43, 0);
+    box(m.top, w + 0.04, 0.05, d, 0, 0.89, 0);
+    box(m.steel, 0.6, 0.56, 0.44, -w * 0.2, 1.19, -0.06);
+    box(m.black, 0.44, 0.2, 0.04, -w * 0.2, 1.2, 0.17);
+    box(m.amber, 0.06, 0.04, 0.02, 0.18 - w * 0.2, 1.38, 0.17);
+    for (let i = 0; i < 4; i++) cyl(m.cream, 0.045, 0.1, w * 0.18 + (i % 2) * 0.12, 0.96, (i > 1 ? 0.12 : 0) - 0.05, 'y', 8);
+  },
+  drafting: ({ box, m, w }) => {
+    for (const s of [-1, 1]) box(m.trim, 0.06, 0.85, 0.5, s * (w / 2 - 0.15), 0.42, 0);
+    box(m.cream, w, 0.05, 0.95, 0, 0.98, 0).rotation.x = 0.35;
+    box(m.tint(0x3f6f9c), w - 0.3, 0.012, 0.66, 0, 1.012, 0.01).rotation.x = 0.35;
+    box(m.steel, w - 0.1, 0.03, 0.05, 0, 0.96, 0.18).rotation.x = 0.35;
+    box(m.amber, 0.3, 0.08, 0.14, w / 2 - 0.25, 1.5, -0.3);
+    box(m.trim, 0.03, 0.45, 0.03, w / 2 - 0.25, 1.28, -0.42);
+  },
+  bench: (o) => {
+    const { box, cyl, m, w, d } = o;
+    box(m.top, w, 0.06, d, 0, 0.92, 0);
+    box(m.steel, w - 0.1, 0.5, d - 0.15, 0, 0.64, -0.04);
+    legs({ ...o, h: 0.9 }, m.steel);
+    rows(Math.floor(w / 0.95), 0.92, (x, i) => {
+      if (i % 3 === 1) crt(o, x, 0.95, -0.1);
+      else {
+        box(i % 2 ? m.cream : m.steel, 0.5, 0.32, 0.4, x, 1.11, -0.12);
+        box(m.screen, 0.2, 0.16, 0.02, x - 0.1, 1.14, 0.09);
+        for (const s of [0, 1]) cyl(m.black, 0.03, 0.03, x + 0.12, 1.06 + s * 0.12, 0.095, 'z', 8);
+      }
+    });
+    box(m.green, 0.36, 0.02, 0.24, -w / 2 + 0.3, 0.96, 0.26);
+  },
+  bookcase: ({ box, m, w }) => {
+    box(m.wood, w, 2.3, 0.08, 0, 1.15, -0.2);
+    for (const s of [-1, 1]) box(m.wood, 0.06, 2.3, 0.48, s * (w / 2 - 0.03), 1.15, 0);
+    const spines = [m.seat, m.green, m.cream, m.dark, m.red];
+    for (let r = 0; r < 5; r++) {
+      box(m.wood, w, 0.06, 0.48, 0, 0.06 + r * 0.55, 0);
+      if (r === 4) break;
+      const n = Math.floor((w - 0.2) / 0.34);
+      rows(n, 0.34, (x, i) => { if ((i * 7 + r * 3) % 9) box(spines[(i * 3 + r) % 5], 0.3, 0.32 + ((i * 5 + r) % 4) * 0.035, 0.28, x, 0.27 + r * 0.55, 0); });
+    }
+  },
+  files: ({ box, m, w, h, d }) => {
+    const n = Math.round(w / 0.6);
+    rows(n, w / n, (x) => {
+      box(m.steel, w / n - 0.03, h, d - 0.04, x, h / 2, -0.02);
+      for (let j = 0; j < 4; j++) {
+        box(m.dark, w / n - 0.06, 0.015, 0.01, x, 0.06 + j * 0.33, d / 2 - 0.035);
+        box(m.trim, 0.16, 0.04, 0.03, x, 0.26 + j * 0.33, d / 2 - 0.03);
+      }
+    });
+    box(m.cream, 0.4, 0.2, 0.3, -w * 0.25, h + 0.1, 0);
+  },
+  safe: ({ box, cyl, m, w, h, d }) => {
+    box(m.dark, w, h, d - 0.1, 0, h / 2, -0.05);
+    box(m.steel, w - 0.16, h - 0.2, 0.06, 0, h / 2, d / 2 - 0.09);
+    cyl(m.trim, 0.13, 0.08, 0.1, h * 0.6, d / 2 - 0.03, 'z', 14);
+    box(m.trim, 0.3, 0.05, 0.05, -0.2, h * 0.45, d / 2 - 0.02);
+  },
+  mainframe: ({ box, cyl, m, w, h, d }) => {
+    box(m.cream, w - 0.04, h, d - 0.06, 0, h / 2, -0.03);
+    box(m.tint(0x2f7f8c), w - 0.04, 0.26, 0.02, 0, h - 0.16, d / 2 - 0.05);
+    box(m.black, w - 0.2, 0.86, 0.02, 0, h - 0.8, d / 2 - 0.05);
+    for (const s of [-1, 1]) {
+      cyl(m.steel, 0.25, 0.04, s * 0.35, h - 0.78, d / 2 - 0.02, 'z', 18);
+      cyl(m.dark, 0.08, 0.05, s * 0.35, h - 0.78, d / 2 - 0.01, 'z', 10);
+    }
+    for (let i = 0; i < 8; i++) box(i % 3 ? m.screen : m.amber, 0.06, 0.05, 0.02, (i - 3.5) * 0.14, 0.52, d / 2 - 0.05);
+  },
+  screens: ({ box, face, m, w, h, d }) => {
+    box(m.black, w, h, d - 0.1, 0, h / 2 + 0.1, -0.05);
+    const n = Math.round(w / 1.5);
+    rows(n, w / n, (x, i) => { for (const r of [0, 1]) face(dataFace(m.screens, 7, i * 2 + r), w / n - 0.12, h / 2 - 0.16, x, h * (0.3 + r * 0.48) + 0.05, d / 2 - 0.09, 0, true); });
+  },
+  plant: ({ box, cyl, m }) => {
+    cyl(m.stone, 0.42, 0.7, 0, 0.35, 0, 'y', 14);
+    cyl(m.soil, 0.36, 0.02, 0, 0.71, 0, 'y', 14);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4;
+      box(m.green, 0.1, 0.95 + (i % 3) * 0.22, 0.3, Math.sin(a) * 0.2, 1.15, Math.cos(a) * 0.2).rotation.set(Math.cos(a) * 0.4, a, -Math.sin(a) * 0.4);
+    }
+  },
+  planter: () => { /* the map draws its own planters */ },
+  directory: ({ box, face, m }) => {
+    box(m.wood, 2.1, 0.14, 0.42, 0, 0.12, 0);
+    for (const s of [-1, 1]) box(m.trim, 0.08, 2.1, 0.1, s * 1.04, 1.1, 0);
+    box(m.wood, 2.04, 1.62, 0.12, 0, 1.36, 0);
+    face(boardFace(m), 1.9, 1.48, 0, 1.36, 0.065, 0, true);
+    face(boardFace(m), 1.9, 1.48, 0, 1.36, -0.065, N, true);
+  },
+  statue: ({ box, cyl, m }) => {
+    box(m.stone, 1.05, 0.2, 1.05, 0, 0.1, 0);
+    box(m.top, 0.85, 0.7, 0.85, 0, 0.55, 0);
+    box(m.trim, 0.5, 0.18, 0.02, 0, 0.6, 0.435);
+    cyl(m.trim, 0.26, 1.0, 0, 1.4, 0, 'y', 10);
+    cyl(m.trim, 0.21, 0.5, 0, 2.1, 0, 'y', 10);
+    for (const s of [-1, 1]) box(m.trim, 0.11, 0.62, 0.12, s * 0.3, 2.05 + (s > 0 ? 0.32 : -0.05), 0.04).rotation.z = s > 0 ? -0.5 : 0.18;
+    cyl(m.trim, 0.14, 0.28, 0, 2.52, 0, 'y', 10);
+    cyl(m.trim, 0.2, 0.05, 0.46, 2.72, 0.04, 'y', 12);
+  },
+  globe: ({ cyl, m, group }) => {
+    cyl(m.wood, 0.28, 0.5, 0, 0.25, 0, 'y', 12);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 12), m.tint(0x4f7f8c));
+    ball.position.y = 0.98;
+    group.add(ball);
+    cyl(m.trim, 0.4, 0.03, 0, 0.98, 0, 'y', 24);
+  },
+  flag: ({ box, cyl, m }) => {
+    cyl(m.trim, 0.18, 0.06, 0, 0.03, 0);
+    cyl(m.trim, 0.025, 2.6, 0, 1.3, 0, 'y', 8);
+    box(m.tint(0x2d3f73), 0.3, 1.2, 0.1, 0.12, 1.9, 0.02).rotation.z = 0.12;
+    box(m.red, 0.12, 1.1, 0.12, 0.24, 1.8, 0.02).rotation.z = 0.16;
+  },
+  engine: ({ box, cyl, m }) => {
+    box(m.dark, 1.2, 0.5, 0.9, 0, 0.25, 0);
+    box(m.steel, 0.8, 0.4, 0.5, 0, 0.78, 0);
+    for (const s of [-1, 1]) {
+      box(m.red, 0.86, 0.16, 0.24, 0, 1.06, s * 0.24).rotation.x = s * 0.6;
+      for (let i = 0; i < 4; i++) cyl(m.steel, 0.045, 0.24, -0.3 + i * 0.2, 0.8, s * 0.36, 'z', 8);
+    }
+    cyl(m.black, 0.22, 0.12, 0, 1.3, 0, 'y', 16);
+    cyl(m.trim, 0.2, 0.05, 0.46, 0.8, 0, 'x', 14);
+  },
+  clay: ({ box, cyl, m }) => {
+    const clay = m.tint(0xa8714b);
+    box(m.steel, 2, 0.12, 4.4, 0, 0.3, 0);
+    for (const s of [-1, 1]) for (const z of [-1.8, 1.8]) box(m.steel, 0.1, 0.3, 0.1, s * 0.85, 0.15, z);
+    box(clay, 1.64, 0.36, 4, 0, 0.66, 0);
+    box(clay, 1.56, 0.14, 1.3, 0, 0.88, 1.28).rotation.x = 0.09;
+    box(clay, 1.34, 0.36, 1.5, 0, 1.0, -0.3);
+    for (const [z, a] of [[0.62, 0.72], [-1.22, -0.72]]) box(clay, 1.3, 0.07, 0.62, 0, 0.98, z).rotation.x = a;
+    for (const s of [-1, 1]) for (const z of [-1.25, 1.25]) cyl(m.dark, 0.31, 0.16, s * 0.79, 0.62, z, 'x', 18);
+    box(m.wood, 0.5, 0.04, 0.12, 0.5, 1.21, -0.2);
+  },
+  show_car: ({ cyl, m, p, group }) => {
+    cyl(m.dark, 2.75, 0.06, 0, 0.09, 0, 'y', 40);
+    cyl(m.trim, 2.85, 0.04, 0, 0.08, 0, 'y', 40);
+    const car = createVehicleRig({ archetype: 'coupe', color: p.color ?? 0xc23a3a, accentColor: 0xe8e4da, hasRamBumper: false } as Parameters<typeof createVehicleRig>[0]).root;
+    car.position.y = 0.12;
+    group.add(car);
+  },
+  turnstile: ({ box, m }) => {
+    box(m.steel, 0.3, 0.92, 1.45, 0, 0.5, 0);
+    box(m.trim, 0.34, 0.07, 1.5, 0, 1.0, 0);
+    box(m.amber, 0.12, 0.02, 0.2, 0, 1.045, -0.5);
+    for (const a of [0.25, -0.5]) box(m.steel, 0.4, 0.045, 0.045, 0.34, 0.86 + a * 0.3, 0).rotation.z = a;
+  },
+  rail: () => { /* the map draws its own railings */ },
+  booth: ({ box, m }) => {
+    // posts and glass over a solid base, with a chair-high desk inside
+    box(m.wood, 1.8, 1.0, 1.8, 0, 0.5, 0);
+    box(m.top, 1.86, 0.06, 1.86, 0, 1.03, 0);
+    for (const x of [-1, 1]) for (const z of [-1, 1]) box(m.trim, 0.09, 1.4, 0.09, x * 0.85, 1.75, z * 0.85);
+    for (const s of [-1, 1]) {
+      box(m.glass, 1.6, 1.36, 0.03, 0, 1.74, s * 0.85);
+      box(m.glass, 0.03, 1.36, 1.6, s * 0.85, 1.74, 0);
+    }
+    box(m.wood, 1.9, 0.14, 1.9, 0, 2.5, 0);
+    box(m.screen, 0.34, 0.26, 0.24, 0.3, 1.2, 0);
+  },
+  vault: ({ box, cyl, m, w, h, d }) => {
+    box(m.steel, w, h, d - 0.3, 0, h / 2, -0.15);
+    cyl(m.dark, 1.28, 0.1, 0, h / 2, d / 2 - 0.27, 'z', 40);
+    cyl(m.steel, 1.16, 0.2, 0, h / 2, d / 2 - 0.2, 'z', 40);
+    for (let i = 0; i < 12; i++) cyl(m.trim, 0.07, 0.08, Math.cos((i * N) / 6) * 0.95, h / 2 + Math.sin((i * N) / 6) * 0.95, d / 2 - 0.07, 'z', 10);
+    for (let i = 0; i < 3; i++) box(m.trim, 0.06, 1.0, 0.06, 0, h / 2, d / 2 + 0.02).rotation.z = (i * N) / 3;
+    cyl(m.trim, 0.14, 0.14, 0, h / 2, d / 2, 'z', 14);
+  },
+  piano: ({ box, m }) => {
+    box(m.black, 1.5, 0.3, 1.5, 0, 0.85, -0.15);
+    box(m.black, 1.5, 0.1, 0.36, 0, 0.74, 0.74);
+    box(m.cream, 1.3, 0.03, 0.2, 0, 0.8, 0.78);
+    for (let i = 0; i < 12; i++) if (i % 7 !== 2 && i % 7 !== 6) box(m.black, 0.04, 0.03, 0.12, -0.56 + i * 0.1, 0.82, 0.74);
+    box(m.black, 1.46, 0.04, 1.4, 0.32, 1.42, -0.15).rotation.z = 0.7;
+    box(m.cream, 0.5, 0.3, 0.02, 0, 1.18, 0.5).rotation.x = -0.25;
+    for (const [x, z] of [[-0.6, 0.6], [0.6, 0.6], [0, -0.7]]) box(m.trim, 0.1, 0.7, 0.1, x, 0.35, z);
+  },
+  jukebox: ({ box, cyl, m }) => {
+    box(m.wood, 0.95, 1.2, 0.6, 0, 0.6, -0.03);
+    cyl(m.wood, 0.475, 0.6, 0, 1.2, -0.03, 'z', 24);
+    cyl(m.amber, 0.4, 0.02, 0, 1.2, 0.28, 'z', 24);
+    cyl(m.black, 0.29, 0.03, 0, 1.2, 0.285, 'z', 24);
+    for (const s of [-1, 1]) box(s > 0 ? m.screen : m.red, 0.08, 1.0, 0.03, s * 0.38, 0.62, 0.285);
+    box(m.steel, 0.56, 0.4, 0.03, 0, 0.4, 0.285);
+  },
+  ac: ({ box, cyl, m, w, h, d }) => {
+    box(m.steel, w, h - 0.1, d, 0, h / 2 + 0.03, 0);
+    for (let i = 0; i < 7; i++) box(m.black, w - 0.4, 0.05, 0.02, 0, 0.35 + i * 0.15, d / 2 + 0.01);
+    cyl(m.black, 0.6, 0.06, 0, h + 0.02, 0, 'y', 18);
+  },
+  pool: ({ box, m, w, h, d }) => {
+    for (const s of [-1, 1]) {
+      box(m.stone, w, h, 0.35, 0, h / 2, s * (d / 2 - 0.175));
+      box(m.stone, 0.35, h, d - 0.7, s * (w / 2 - 0.175), h / 2, 0);
+      box(m.lamp, w - 1, 0.06, 0.03, 0, h - 0.2, s * (d / 2 - 0.36));
+    }
+    box(m.water, w - 0.7, 0.04, d - 0.7, 0, h - 0.12, 0);
+  },
+  dish: ({ box, cyl, m, group }) => {
+    box(m.dark, 1.2, 0.2, 1.2, 0, 0.1, 0);
+    cyl(m.steel, 0.1, 1.3, 0, 0.8, 0, 'y', 10);
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 8, 0, N * 2, 0, 0.95), m.tint(0xdfe3e2).clone());
+    (bowl.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    bowl.rotation.x = -2.2;
+    bowl.position.set(0, 2.3, 0.75);
+    group.add(bowl);
+    cyl(m.steel, 0.03, 1.1, 0, 2.05, -0.5, 'z', 6).rotation.x = N / 2 + 0.95;
+  },
+  tank: ({ box, cyl, m, h, group }) => {
+    for (const x of [-1, 1]) for (const z of [-1, 1]) box(m.steel, 0.14, 1, 0.14, x * 0.85, 0.5, z * 0.85);
+    cyl(m.wood, 1.3, h - 1.6, 0, 1 + (h - 1.6) / 2, 0, 'y', 20);
+    for (const y of [1.3, 2, 2.7]) cyl(m.dark, 1.32, 0.06, 0, y, 0, 'y', 20);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.45, 0.7, 20), m.dark);
+    cap.position.y = h - 0.25;
+    group.add(cap);
+  },
+  scope: ({ box, cyl, m }) => {
+    cyl(m.black, 0.2, 0.05, 0, 0.025, 0);
+    cyl(m.trim, 0.05, 1.1, 0, 0.57, 0, 'y', 10);
+    cyl(m.trim, 0.09, 0.75, 0, 1.24, 0, 'z', 14).rotation.x = N / 2 - 0.1;
+    box(m.black, 0.18, 0.16, 0.18, 0, 1.12, 0);
+  },
+};
+
+/** Draws every piece of a floor at height `y` */
+export function drawPieces(parent: THREE.Group, pieces: Piece[], m: Palette, y = 0): void {
+  for (const p of pieces) {
+    const group = new THREE.Group();
+    group.position.set(p.x, y, p.z);
+    group.rotation.y = ((p.turn ?? 0) * N) / 2;
+    const { width: w, depth: d, height: h } = pieceSize(p);
+    DRAW[p.kind]({ ...createInteriorKit(group), m, p, w, d, h, group });
+    parent.add(group);
+  }
+}
