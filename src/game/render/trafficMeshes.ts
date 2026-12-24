@@ -4,6 +4,18 @@ import { ROAD_LAYOUT } from '../data/roadLayout';
 import { TRAFFIC_KINDS, trafficKind, type TrafficFleet } from '../sim/traffic';
 
 type Kind = (typeof TRAFFIC_KINDS)[number];
+/** What a car shows inside when it's near (trafficDrivers.ts). Passed in, as it needs the crew's models and tests have none. */
+export interface TrafficCabin {
+  /** Metres from the camera */
+  range: number;
+  /** One mesh for each look a driver can have */
+  drivers: (kind: Kind, model: THREE.Group) => THREE.BufferGeometry[];
+  driverMaterial: () => THREE.Material;
+  /** For the seats and dashboard */
+  material: () => THREE.Material;
+  glass: () => THREE.Material;
+}
+
 const paints = [0x982f31, 0x3b8291, 0xe5c898, 0x434e75, 0xce6829, 0x40725e, 0xb8c2ca, 0x693c53];
 const metal = (color: number) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.5, metalness: 0.2 });
 const lamp = () => new THREE.MeshBasicMaterial({ toneMapped: false });
@@ -25,25 +37,39 @@ function merged(scene: THREE.Group, parts: string[], want: (material: string) =>
   return pieces.length ? mergeGeometries(pieces) : null;
 }
 
-/** One instance batch per paint that changes, and one for the rest. The glass is dark, since nobody models the driver. */
-function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group) {
+/**
+ * One instance batch per paint that changes, and one for the rest. Up close the glass clears to show a cabin and
+ * its driver; from further away it is solid and dark, with nothing drawn behind it.
+ */
+function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group, cabin?: TrafficCabin) {
   const paint = metal(0xffffff), head = lamp(), tail = lamp(), left = lamp(), right = lamp(), glass = metal(0x22323f);
   const rest = metal(0xffffff);
+  for (const m of [paint, rest]) Object.assign(m, { side: THREE.DoubleSide, shadowSide: THREE.BackSide }); // the shell's far side shows through the windows
   rest.vertexColors = true;
   const own: Record<string, THREE.Material> = { skin: paint, head, tail, turnL: left, turnR: right, glass };
-  const batches = [...Object.entries(own), ['', rest] as const].flatMap(([name, material]) => {
-    const geometry = merged(scene, ['body', 'glass', 'hatch', 'trunk'], (m) => (name ? m === name : !own[m]), !name);
-    if (!geometry) return [];
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, shadow: boolean) => {
     const batch = new THREE.InstancedMesh(geometry, material, count);
-    batch.castShadow = material === paint || material === glass;
+    batch.castShadow = shadow;
     batch.receiveShadow = true;
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     batch.frustumCulled = false; // the fleet moves across the entire district
     batch.count = 0;
     root.add(batch);
-    return [batch];
+    return batch;
+  };
+  const batches = [...Object.entries(own), ['', rest] as const].flatMap(([name, material]) => {
+    const geometry = merged(scene, ['body', 'glass', 'hatch', 'trunk'], (m) => (name ? m === name : !own[m]), !name);
+    if (!geometry) return [];
+    return [add(geometry, material, material === paint || material === glass)];
   });
-  return { paint, head, tail, left, right, batches, used: 0 };
+  const windows = cabin && merged(scene, ['glass', 'body', 'hatch'], (m) => m === 'glass');
+  const seats = cabin && merged(scene, ['cabin', 'steer'], () => true, true);
+  const near = cabin && windows && seats ? {
+    glass: add(windows, cabin.glass(), false),
+    seats: add(seats, cabin.material(), false),
+    drivers: cabin.drivers(kind, scene).map((driver) => add(driver, cabin.driverMaterial(), false)),
+  } : null;
+  return { paint, head, tail, left, right, glass, batches, near };
 }
 
 export class TrafficMeshes {
@@ -63,7 +89,7 @@ export class TrafficMeshes {
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 4);
 
   /** `load` fetches the car models; the wheels and shadows are there from the start */
-  constructor(count: number, load?: (kind: Kind) => Promise<THREE.Group>) {
+  constructor(count: number, load?: (kind: Kind) => Promise<THREE.Group>, private readonly cabin?: TrafficCabin) {
     const { wheelR } = ROAD_LAYOUT.sedan;
     const wheel = (r: number, width: number, color: number) => new THREE.InstancedMesh(
       new THREE.CylinderGeometry(r, r, width, 12).rotateZ(Math.PI/2), metal(color), count*4);
@@ -71,7 +97,7 @@ export class TrafficMeshes {
     this.hubs = wheel(wheelR * 0.62, 0.25, 0xc7c9cb);
     if (load) for (const kind of TRAFFIC_KINDS) load(kind).then((scene) => {
       if (this.disposed) return;
-      this.models[kind] = model(kind, scene, count, this.root);
+      this.models[kind] = model(kind, scene, count, this.root, this.cabin);
       if (kind !== 'sedan') return;
       const tyre = merged(scene, ['wheel'], (m) => m === 'tyre'), hub = merged(scene, ['wheel'], (m) => m !== 'tyre', true);
       if (tyre) this.tyres.geometry = tyre;
@@ -96,7 +122,7 @@ export class TrafficMeshes {
       this.frustum.setFromProjectionMatrix(this.transform.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     }
     const dark = hour < 6 || hour >= 18;
-    for (const m of Object.values(this.models)) m.used = 0;
+    for (const m of Object.values(this.models)) for (const batch of [...m.batches, ...(m.near ? [m.near.glass, m.near.seats, ...m.near.drivers] : [])]) batch.count = 0;
     let wheels = 0, shadows = 0;
     for (const car of cars) {
       const kind = trafficKind(car.id), m = this.models[kind];
@@ -108,18 +134,21 @@ export class TrafficMeshes {
       const world = this.transform.makeRotationY(yaw).setPosition(x, 0, z);
       const intent = car.change?.signal ?? (car.path.length-car.s < 22 ? car.path.turn : 0);
       const signal = (seconds + car.id*0.17) % 0.8 < 0.4 ? intent : 0;
+      const inside = camera && this.cabin && this.bounds.center.distanceTo(camera.position) < this.cabin.range ? m?.near : null;
+      if (inside) for (const batch of [inside.glass, inside.seats, inside.drivers[car.id % inside.drivers.length]]) batch.setMatrixAt(batch.count++, world);
       if (m) for (const batch of m.batches) {
-        batch.setMatrixAt(m.used, world);
         const mat = batch.material;
-        if (mat === m.paint) batch.setColorAt(m.used, this.color.setHex(paints[car.id % paints.length]));
-        if (mat === m.head) batch.setColorAt(m.used, this.color.setHex(dark ? 0xfff4cc : 0xa69f8a));
-        if (mat === m.tail) batch.setColorAt(m.used, this.color.setHex(car.braking ? 0xff0018 : dark ? 0x741018 : 0x601512));
+        if (inside && mat === m.glass) continue;
+        const at = batch.count++;
+        batch.setMatrixAt(at, world);
+        if (mat === m.paint) batch.setColorAt(at, this.color.setHex(paints[car.id % paints.length]));
+        if (mat === m.head) batch.setColorAt(at, this.color.setHex(dark ? 0xfff4cc : 0xa69f8a));
+        if (mat === m.tail) batch.setColorAt(at, this.color.setHex(car.braking ? 0xff0018 : dark ? 0x741018 : 0x601512));
         if (mat === m.left || mat === m.right) {
           const lit = signal === (mat === m.right ? 1 : -1);
-          batch.setColorAt(m.used, this.color.setHex(lit ? 0xffa009 : 0x663008).multiplyScalar(lit ? 2 : 1));
+          batch.setColorAt(at, this.color.setHex(lit ? 0xffa009 : 0x663008).multiplyScalar(lit ? 2 : 1));
         }
       }
-      if (m) m.used++;
       const { wheelR, axles, track } = ROAD_LAYOUT[kind];
       const angle = (car.travel - (1-alpha)*car.speed/60)/wheelR;
       for (let i = 0; i < 4; i++) {
@@ -133,7 +162,6 @@ export class TrafficMeshes {
     }
     this.tyres.count = this.hubs.count = wheels;
     this.shade.count = shadows;
-    for (const m of Object.values(this.models)) for (const batch of m.batches) batch.count = m.used;
     for (const o of this.root.children) if (o instanceof THREE.InstancedMesh) {
       o.visible = o.count > 0;
       if (!o.visible) continue;
