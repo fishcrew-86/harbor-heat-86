@@ -1,6 +1,6 @@
 # Masking Up: Design
 
-- **Status:** Awaiting approval
+- **Status:** Approved
 - **Reference:** Payday 2, Jewelry Store solo stealth: about 2 s of holding, then the mask is pulled on.
 
 ## Why
@@ -11,8 +11,8 @@ animation. It should feel like Payday 2: a deliberate choice that you see and he
 | Stage | Time | What happens |
 |---|---|---|
 | Hold [X] | 0 to 2.0 s | A ring fills in the middle of the screen with a countdown and "PREPARING MASK". Walking and looking still work. Letting go cancels it. |
-| Pull on | 2.0 to about 3.0 s | Runs by itself; [X] can be released. |
-| Done | about 3.0 s | The Mask is on. Guns and heists unlock and Suspicion starts. |
+| Pull on | 2.0 to 3.25 s | Runs by itself; [X] can be released. |
+| Done | 3.25 s | The Mask is on. Guns and heists unlock and Suspicion starts. |
 
 - **First person** (indoors, or outside with [C]): gloved hands raise the mask with its face showing, turn it round and
   pull it over the camera. The view goes dark for a moment, then clears.

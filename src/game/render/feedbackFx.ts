@@ -5,6 +5,7 @@ import { isGun } from '../data/gunConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
 import { HARBOR_CITY } from '../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { cleanGainToShow, paidSoFar } from '../modes/frontSafe';
 import type { SimSnapshot } from '../sim/simulation';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
 import { itemHold, type ItemRig, type VehicleRig } from './entityMeshes';
@@ -378,7 +379,7 @@ export class FeedbackFx {
   private toast: { t0: number; dur: number } | null = null;
   private walletDeltaEl: HTMLDivElement;
   private lastSimSec: number | null = null;
-  private prevCash: { clean: number; dirty: number; wallet: number; onYouDirty: number } | null = null;
+  private prevCash: { clean: number; dirty: number; wallet: number; onYouDirty: number; laundered: Record<string, number> } | null = null;
   /** `safe`: the money went into the Bank or hideout stash, so it lands on the SAFE line, not the cash on you */
   private payout: { amount: number; from: number; t0: number; kicker: string; sub: string; dirty: boolean; safe: boolean } | null = null;
   private bills: Bill[] = [];
@@ -394,7 +395,6 @@ export class FeedbackFx {
   private lit = new Map<string, number>();
   /** One warm point light, shared: the cargo lamp over open barn doors, or the flash of a delivery. */
   private fxLight = new THREE.PointLight(0xffd9a0, 0, 7, 2);
-  private litHold: THREE.MeshBasicMaterial | null = null;
   private pendingDrop: PendingDrop | null = null;
   private drops: Drop[] = [];
   private zoneMesh: THREE.Mesh;
@@ -518,7 +518,7 @@ export class FeedbackFx {
     if (q && simSec >= q.at) {
       this.deferredPayout = null;
       this.startPayout(q.gain, q.kicker, q.kind, q.detail, q.dirty, q.safe, simSec);
-      this.payoutFromDrop = true;
+      this.payoutFromFreight = q.freight;
     }
     this.updateDrops(snap, simSec);
     this.updateLight(snap, simSec, vehicleRigs);
@@ -859,8 +859,6 @@ export class FeedbackFx {
    */
   private updateLight(snap: SimSnapshot, simSec: number, vehicleRigs: Map<string, VehicleRig>): void {
     const L = this.fxLight;
-    let hold: THREE.MeshBasicMaterial | null = null;
-    let flare = 0;
     const fl = this.flash;
     const ft = fl ? (simSec - fl.t0) / 1.1 : 1;
     if (fl && ft >= 0 && ft < 1) {
@@ -882,20 +880,16 @@ export class FeedbackFx {
           best = d2;
           vrig.cargoAnchor.updateWorldMatrix(true, false);
           vrig.cargoAnchor.localToWorld(L.position.set(0, 1.25, -0.7)); // just inside the doors: lights the face the camera sees
-          hold = vrig.holdMat;
         }
         if (best < 7 * 7) {
           const sf = this.slotFlash ? (simSec - this.slotFlash.t0) / SLOT_FLASH_SEC : 1;
-          flare = sf >= 0 && sf < 1 ? (1 - sf) * (1 - sf) : 0;
+          const flare = sf >= 0 && sf < 1 ? (1 - sf) * (1 - sf) : 0;
           L.color.setHex(0xffd9a0);
           L.distance = 4.5;
           L.intensity = 1.6 + 2 * flare; // enough to light the load's face, not bleach the kraft cartons
         }
       }
     }
-    if (this.litHold && this.litHold !== hold) this.litHold.color.setRGB(1, 1, 1);
-    this.litHold = hold;
-    if (hold && hold.map) hold.color.setRGB(1 + 0.9 * flare, 1 + 0.75 * flare, 1 + 0.5 * flare);
   }
 
   private spawnRing(at: THREE.Vector3, radius: number, simSec: number, life = RING_LIFE_SEC, color = 0x4ff0b0, peak = 0.9): void {
@@ -1076,16 +1070,22 @@ export class FeedbackFx {
     const drop = this.pendingDrop;
     this.pendingDrop = null;
     // Count every pocket (Wallet + Bank, dirty on you + stash): moving your own money between them (deposit,
-    // withdrawal, stash) is not income, while laundering shows the clean cash it produced.
+    // withdrawal, stash) is not income, while laundering shows the clean cash it produced, once it is all done.
     const c = snap.career;
     const clean = c.cleanCash + c.bankCash;
     const dirty = c.dirtyCash + c.hideoutDirtyCash + c.safeDirtyCash;
     const prev = this.prevCash;
-    this.prevCash = { clean, dirty, wallet: c.cleanCash, onYouDirty: c.dirtyCash };
-    if (!prev) return;
-    const dClean = clean - prev.clean;
+    this.prevCash = { clean, dirty, wallet: c.cleanCash, onYouDirty: c.dirtyCash, laundered: paidSoFar(c) };
+    if (!prev) {
+      this.prevFreight = c.freightCompleted;
+      return;
+    }
+    const dClean = cleanGainToShow(clean - prev.clean, prev.laundered, this.prevCash.laundered);
     const dDirty = dirty - prev.dirty;
     const gain = Math.max(0, dClean) + Math.max(0, dDirty);
+    // selling to the Fence or cashing in a duffel also takes a load out of your hands, but it's no freight job
+    const freight = c.freightCompleted > this.prevFreight;
+    this.prevFreight = c.freightCompleted;
     if (gain < 1) return;
     const isDirty = dDirty > dClean;
     // it went somewhere safe if the pocket on you did not grow by it
@@ -1102,24 +1102,25 @@ export class FeedbackFx {
     }
     if (drop) {
       this.spawnDrop(drop, simSec);
-      if (drop.vehId) this.showToast({ tone: 'load', kicker: 'UNLOADING', main: 'AT THE DOCK' }, simSec, DROP_SEC);
-      this.deferredPayout = { gain, kicker, kind, detail, dirty: isDirty, safe, at: simSec + DROP_SEC };
+      if (drop.vehId && freight) this.showToast({ tone: 'load', kicker: 'UNLOADING', main: 'AT THE DOCK' }, simSec, DROP_SEC);
+      this.deferredPayout = { gain, kicker, kind, detail, dirty: isDirty, safe, freight, at: simSec + DROP_SEC };
       return;
     }
     this.startPayout(gain, kicker, kind, detail, isDirty, safe, simSec);
-    this.payoutFromDrop = false;
+    this.payoutFromFreight = false;
   }
 
   /** What the job card should say while a delivery winds down: unloading, then paid. Null once it is over. */
   public deliveryBeat(simSec: number): 'unloading' | 'delivered' | null {
-    if (this.deferredPayout) return 'unloading';
-    // only a payout that came off a delivery drop; laundering or a fleet tick is not a delivered job
-    if (this.payout && this.payoutFromDrop && simSec - this.payout.t0 < PAYOUT_SHOW_SEC) return 'delivered';
+    if (this.deferredPayout?.freight) return 'unloading';
+    // only a finished freight job; laundering, a sale or a fleet tick is not a delivered job
+    if (this.payout && this.payoutFromFreight && simSec - this.payout.t0 < PAYOUT_SHOW_SEC) return 'delivered';
     return null;
   }
 
-  private payoutFromDrop = false;
-  private deferredPayout: { gain: number; kicker: string; kind: string; detail: string; dirty: boolean; safe: boolean; at: number } | null = null;
+  private prevFreight = 0;
+  private payoutFromFreight = false;
+  private deferredPayout: { gain: number; kicker: string; kind: string; detail: string; dirty: boolean; safe: boolean; freight: boolean; at: number } | null = null;
 
   private startPayout(gain: number, kicker: string, kind: string, detail: string, isDirty: boolean, safe: boolean, simSec: number): void {
     const sub = detail ? `${kind} · ${detail}` : kind;
@@ -1409,7 +1410,7 @@ function dropZoneNear(p: THREE.Vector3): Drop['zone'] {
 }
 
 function trunkIsOpen(vrig: VehicleRig): boolean {
-  return vrig.cargoStyle === 'doors' ? vrig.rearDoors.some((d) => Math.abs(d.rotation.y) > 0.8) : vrig.trunkPivot.rotation.x < -0.35;
+  return vrig.cargoStyle === 'doors' ? vrig.rearDoors.some((d) => Math.abs(d.rotation.y) > 0.8) : Math.abs(vrig.trunkPivot.rotation.x) > 0.35;
 }
 
 function shortLabel(label: string): string {

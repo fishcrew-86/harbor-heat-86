@@ -61,9 +61,9 @@ export class TaxiMeshes {
     }
     if (this.kit.parent !== rig.bodyGroup) {
       rig.bodyGroup.add(this.kit);
-      const coupe = v.archetype === 'coupe';
-      this.lamp.position.set(0, (coupe ? 1.14 : 1.42) + 0.135, -0.15);
-      this.stripes.forEach((stripe, i) => stripe.position.set((i ? 1 : -1) * (coupe ? 0.94 : 0.97), coupe ? 0.56 : 0.67, 0));
+      const [x, y] = rig.side ?? [0.97, 0.67];
+      this.lamp.position.set(0, (rig.roof ?? 1.42) + 0.12, -0.35);
+      this.stripes.forEach((stripe, i) => stripe.position.set((i ? 1 : -1) * (x + 0.02), y + 0.12, 0));
     }
     const occupied = s.career.activeFreightJob?.pickedUp;
     this.sign.color.setHex(occupied ? 0x998877 : 0xffffff);

@@ -114,7 +114,6 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     chassisMat: hullMat, cargoAnchor, cargoStyle: 'lid',
     exhaustLocal: new THREE.Vector3(0, 0.9, -L / 2 - 0.55),
     rearWheelLocal: [new THREE.Vector3(-W * 0.3, 0.05, -L / 2), new THREE.Vector3(W * 0.3, 0.05, -L / 2)],
-    holdMat: null,
     wake,
     animate: (s, t) => {
       if (slots[slot] === root) {
