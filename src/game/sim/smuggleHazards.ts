@@ -1,12 +1,16 @@
+import { isInPatrolLight, type PatrolPose } from './coastGuardPatrol';
+
 /**
  * Standalone, deterministic rules for illegal bush-plane smuggling hazards
- * (locked spec: docs/superpowers/specs/2026-12-21-illegal-hustle-hazards-design.md).
+ * (spec: docs/superpowers/specs/2026-12-21-illegal-hustle-hazards-design.md).
  *
  * Pure logic: zero Math.random(), zero Date.now(), zero Three.js imports.
- * Ready to wire directly into simulation.ts, hud.ts, and boat spotlight visuals.
  */
 
+/** The cost of a run's crates, not returned */
 export const SMUGGLE_DEPOSIT = 2000;
+/** Comes back unless the plane crashes; a crash's recovery fine takes exactly this, so it never becomes debt */
+export const DAMAGE_DEPOSIT = 1500;
 export const SMUGGLE_REBUY_CRATE_COST = 1000;
 export const RADAR_CEILING_M = 65;
 export const FORGED_MANIFEST_CEILING_M = 110;
@@ -14,7 +18,8 @@ export const RADAR_GRACE_SEC = 4.0;
 export const RADAR_HEAT_COOLDOWN_SEC = 15.0;
 export const DROP_IMMEDIATE_SHARE = 0.6;
 export const DROP_ESCROW_SHARE = 0.4;
-export const CRASH_RECOVERY_FINE = 1500;
+/** One pass of the light adds Heat once, however many ticks it lasts */
+export const SPOTLIGHT_HEAT_COOLDOWN_SEC = 15.0;
 
 export interface SmuggleHazardState {
   activeRun: boolean;
@@ -24,17 +29,10 @@ export interface SmuggleHazardState {
   tailTagged: boolean;
   airstripHot: boolean;
   escrowDirtyCash: number;
-}
-
-export interface CoastGuardBoatSample {
-  dropSiteId: string;
-  boatX: number;
-  boatZ: number;
-  beamDirX: number;
-  beamDirZ: number;
-  coneLengthM: number;
-  halfAngleRad: number;
-  inCurfew: boolean;
+  spotlightHeatCooldownLeft: number;
+  /** Damage deposit being held, in the money it was paid with */
+  heldDirty: number;
+  heldClean: number;
 }
 
 export interface DepositResult {
@@ -43,6 +41,9 @@ export interface DepositResult {
   cleanSpent: number;
   nextDirty: number;
   nextClean: number;
+  /** The part of the payment that is the damage deposit; pass it to createSmuggleHazardState */
+  heldDirty: number;
+  heldClean: number;
   reason?: string;
 }
 
@@ -60,7 +61,7 @@ export interface SpotlightEvalResult {
   exposureTick: boolean;
 }
 
-export function createSmuggleHazardState(activeRun = false): SmuggleHazardState {
+export function createSmuggleHazardState(activeRun = false, held = { heldDirty: 0, heldClean: 0 }): SmuggleHazardState {
   return {
     activeRun,
     radarLocked: false,
@@ -69,31 +70,29 @@ export function createSmuggleHazardState(activeRun = false): SmuggleHazardState 
     tailTagged: false,
     airstripHot: false,
     escrowDirtyCash: 0,
+    spotlightHeatCooldownLeft: 0,
+    heldDirty: held.heldDirty,
+    heldClean: held.heldClean,
   };
 }
 
-/** Dirty Cash preferred; Clean Cash covers any shortfall. */
+/** Charges the crate and damage deposits together. Dirty Cash first; Clean Cash covers any shortfall. */
 export function chargeSmuggleDeposit(dirtyCash: number, cleanCash: number): DepositResult {
   const dirty = Math.max(0, dirtyCash);
   const clean = Math.max(0, cleanCash);
-  if (dirty + clean < SMUGGLE_DEPOSIT) {
+  const total = SMUGGLE_DEPOSIT + DAMAGE_DEPOSIT;
+  if (dirty + clean < total) {
     return {
-      ok: false,
-      dirtySpent: 0,
-      cleanSpent: 0,
-      nextDirty: dirty,
-      nextClean: clean,
-      reason: `Need $${SMUGGLE_DEPOSIT} deposit to accept a smuggling run.`,
+      ok: false, dirtySpent: 0, cleanSpent: 0, nextDirty: dirty, nextClean: clean, heldDirty: 0, heldClean: 0,
+      reason: `Need $${total.toLocaleString()} up front to take a smuggling run.`,
     };
   }
-  const dirtySpent = Math.min(dirty, SMUGGLE_DEPOSIT);
-  const cleanSpent = SMUGGLE_DEPOSIT - dirtySpent;
+  const dirtySpent = Math.min(dirty, total);
+  const cleanSpent = total - dirtySpent;
+  const heldClean = Math.min(cleanSpent, DAMAGE_DEPOSIT);
   return {
-    ok: true,
-    dirtySpent,
-    cleanSpent,
-    nextDirty: dirty - dirtySpent,
-    nextClean: clean - cleanSpent,
+    ok: true, dirtySpent, cleanSpent, nextDirty: dirty - dirtySpent, nextClean: clean - cleanSpent,
+    heldDirty: DAMAGE_DEPOSIT - heldClean, heldClean,
   };
 }
 
@@ -160,81 +159,23 @@ export function stepRadarCeiling(
   };
 }
 
-function hashSitePhase(dropSiteId: string): number {
-  let h = 0;
-  for (let i = 0; i < dropSiteId.length; i++) {
-    h = (h * 31 + dropSiteId.charCodeAt(i)) >>> 0;
-  }
-  return (h % 360) * (Math.PI / 180);
-}
-
-/**
- * Deterministic offshore Coast Guard patrol boat & sweeping spotlight around a drop pad.
- * - Daytime: ~36 s orbit with narrower cone (~25 s safe window per loop).
- * - Night curfew: ~20 s orbit with wider cone (~12 s safe window per loop).
- */
-export function sampleCoastGuardBoat(
-  dropSiteId: string,
-  dropCenter: { x: number; z: number },
-  elapsedSec: number,
-  inCurfew: boolean,
-): CoastGuardBoatSample {
-  const orbitRadius = inCurfew ? 52 : 68;
-  const angularSpeed = inCurfew ? (Math.PI * 2) / 20 : (Math.PI * 2) / 36;
-  const phase = hashSitePhase(dropSiteId) + elapsedSec * angularSpeed;
-  const boatX = dropCenter.x + Math.cos(phase) * orbitRadius;
-  const boatZ = dropCenter.z + Math.sin(phase) * orbitRadius;
-
-  // Spotlight aims roughly inward toward the pad while sweeping smoothly side-to-side.
-  const toPadAngle = Math.atan2(dropCenter.z - boatZ, dropCenter.x - boatX);
-  const sweepAmp = inCurfew ? 0.58 : 0.78;
-  const sweepRate = inCurfew ? 0.85 : 0.52;
-  const beamAngle = toPadAngle + Math.sin(elapsedSec * sweepRate + hashSitePhase(dropSiteId)) * sweepAmp;
-
-  return {
-    dropSiteId,
-    boatX,
-    boatZ,
-    beamDirX: Math.cos(beamAngle),
-    beamDirZ: Math.sin(beamAngle),
-    coneLengthM: inCurfew ? 88 : 80,
-    halfAngleRad: inCurfew ? 0.34 : 0.24,
-    inCurfew,
-  };
-}
-
-/** Exact 2D spotlight cone hit test against a boat sample. */
-export function isPointInSpotlightCone(
-  pos: { x: number; z: number },
-  boat: CoastGuardBoatSample,
-): boolean {
-  const dx = pos.x - boat.boatX;
-  const dz = pos.z - boat.boatZ;
-  const dist = Math.hypot(dx, dz);
-  if (dist > boat.coneLengthM) return false;
-  if (dist < 1e-6) return true;
-  const dot = (dx * boat.beamDirX + dz * boat.beamDirZ) / dist;
-  return dot >= Math.cos(boat.halfAngleRad);
-}
-
-/** Evaluates whether dropping/carrying cargo gets caught in the boat spotlight. */
+/** Whether cargo being dropped or carried is caught in a patrol boat's light. Call every tick with the time since the last. */
 export function evaluateDropSpotlight(
   state: SmuggleHazardState,
   dropPos: { x: number; z: number },
-  boat: CoastGuardBoatSample,
+  boat: PatrolPose,
+  dt: number,
 ): SpotlightEvalResult {
-  if (!isPointInSpotlightCone(dropPos, boat)) {
-    return { state, spotted: false, heatAdded: 0, exposureTick: false };
+  const cooldown = Math.max(0, state.spotlightHeatCooldownLeft - Math.max(0, dt));
+  if (!isInPatrolLight(dropPos, boat)) {
+    return { state: { ...state, spotlightHeatCooldownLeft: cooldown }, spotted: false, heatAdded: 0, exposureTick: false };
   }
+  const fresh = cooldown === 0;
   return {
-    state: {
-      ...state,
-      tailTagged: true,
-      airstripHot: true,
-    },
+    state: { ...state, tailTagged: true, airstripHot: true, spotlightHeatCooldownLeft: fresh ? SPOTLIGHT_HEAT_COOLDOWN_SEC : cooldown },
     spotted: true,
-    heatAdded: 1,
-    exposureTick: true,
+    heatAdded: fresh ? 1 : 0,
+    exposureTick: fresh,
   };
 }
 
@@ -258,54 +199,39 @@ export function recordDropEscrow(
   };
 }
 
-/** Releases held escrow on safe touchdown at the County Airstrip. */
+/**
+ * Safe touchdown at the County Airstrip: pays the escrow and gives the damage deposit back. With police waiting there,
+ * the run stays open until the pilot has shaken their Heat; call it again then.
+ */
 export function settleAirstripTouchdown(
   state: SmuggleHazardState,
-): { state: SmuggleHazardState; releasedDirtyCash: number } {
-  const releasedDirtyCash = state.escrowDirtyCash;
+  heat: number,
+): { state: SmuggleHazardState; settled: boolean; releasedDirtyCash: number; returnedDirty: number; returnedClean: number } {
+  if (state.airstripHot && heat > 0) return { state, settled: false, releasedDirtyCash: 0, returnedDirty: 0, returnedClean: 0 };
   return {
-    state: {
-      ...state,
-      activeRun: false,
-      escrowDirtyCash: 0,
-      radarLocked: false,
-      radarGraceLeft: RADAR_GRACE_SEC,
-    },
-    releasedDirtyCash,
+    state: createSmuggleHazardState(),
+    settled: true,
+    releasedDirtyCash: state.escrowDirtyCash,
+    returnedDirty: state.heldDirty,
+    returnedClean: state.heldClean,
   };
 }
 
-/**
- * Applies the $1,500 Coast Guard / tow crash fine (Clean Cash first, then Dirty, clamped at 0)
- * and forfeits all held escrow so crashes hurt without ever soft-locking the player.
- */
+/** Abandoning a run, or being away two hours or more: the crate deposit and escrow are lost, the damage deposit comes back. */
+export function cancelSmuggleRun(
+  state: SmuggleHazardState,
+): { state: SmuggleHazardState; escrowForfeited: number; returnedDirty: number; returnedClean: number } {
+  return {
+    state: createSmuggleHazardState(),
+    escrowForfeited: state.escrowDirtyCash,
+    returnedDirty: state.heldDirty,
+    returnedClean: state.heldClean,
+  };
+}
+
+/** A crash: the recovery fine takes the damage deposit and the escrow is lost. Never touches the wallet or adds debt. */
 export function applySmuggleCrashPenalty(
   state: SmuggleHazardState,
-  dirtyCash: number,
-  cleanCash: number,
-): {
-  state: SmuggleHazardState;
-  finePaid: number;
-  escrowForfeited: number;
-  nextDirty: number;
-  nextClean: number;
-} {
-  const clean = Math.max(0, cleanCash);
-  const dirty = Math.max(0, dirtyCash);
-  const cleanSpent = Math.min(clean, CRASH_RECOVERY_FINE);
-  const dirtySpent = Math.min(dirty, CRASH_RECOVERY_FINE - cleanSpent);
-  const escrowForfeited = state.escrowDirtyCash;
-  return {
-    state: {
-      ...state,
-      activeRun: false,
-      escrowDirtyCash: 0,
-      radarLocked: false,
-      radarGraceLeft: RADAR_GRACE_SEC,
-    },
-    finePaid: cleanSpent + dirtySpent,
-    escrowForfeited,
-    nextClean: clean - cleanSpent,
-    nextDirty: dirty - dirtySpent,
-  };
+): { state: SmuggleHazardState; finePaid: number; escrowForfeited: number } {
+  return { state: createSmuggleHazardState(), finePaid: state.heldDirty + state.heldClean, escrowForfeited: state.escrowDirtyCash };
 }
