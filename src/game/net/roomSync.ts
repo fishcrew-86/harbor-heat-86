@@ -198,8 +198,12 @@ export class RoomSyncAdapter {
     this.transmit({ type: 'bridge_smashed', peerId: this.peerId, bridgeId });
   }
 
-  /** Closing the page: friends see you go now, not when your last packet gets old. Playing on brings you back. */
+  /**
+   * Closing the page: friends see you go now, not when your last packet gets old. The browser may still draw a last
+   * frame, so nothing is sent for a second. Playing on brings you back.
+   */
   public sendLeave(): void {
+    this.sendAccumulator = -1;
     this.transmit({ type: 'leave', peerId: this.peerId });
   }
 

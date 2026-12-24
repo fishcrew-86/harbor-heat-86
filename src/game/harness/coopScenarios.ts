@@ -165,6 +165,18 @@ export const coopScenarios: { name: string; run: () => void }[] = [
     expect(b.sim.career.blockedBridgeIds.length === 2, 'b is still wanted, so the bridges stay locked');
   })),
   {
+    name: 'co-op (#566): closing the page says goodbye at once, whatever its last frames do',
+    run: coop('relay', (room) => {
+      const a = room.join('a', { delayMs: 30 }), b = room.join('b', { delayMs: 30 });
+      room.tick(0.3);
+      b.sim.roomSync.sendLeave();
+      room.tick(0.3); // the browser runs a few more frames before the page is really gone
+      expect(seenBy(a) === '', 'b should be gone');
+      room.tick(1);
+      expect(seenBy(a) === 'b', 'a page the browser kept after all should come back');
+    }),
+  },
+  {
     name: 'co-op (#566): a dropped connection comes back by itself, and nobody loses anything',
     run: coop('relay', (room, earned) => {
       const a = room.join('a'), b = room.join('b');
