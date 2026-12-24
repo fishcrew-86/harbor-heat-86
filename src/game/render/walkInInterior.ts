@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { ceilingOf, DOOR_H, DOOR_W, INNER_T, solidRuns, WALL_T, walkInFrame, type RoomKind, type WalkIn } from '../data/walkIns';
 import type { BuildingDef } from '../data/types';
-import { pieceSize, type Piece } from '../data/furniture';
+import { pieceSize } from '../data/furniture';
 import { drawPieces, makePalette } from './furnitureMeshes';
 import { modules } from './furnitureArt';
 import type { ArtPlacement } from './artModels';
 import { createInteriorKit, mergeStatic } from './interiorKit';
 import { nearOnly } from './nearDetail';
-import { createFitter, drawFittings, face, hasRoomArt, hungAt, placed, type Face } from './roomArt';
+import { createFitter, drawFittings, face, hasRoomArt, hungAt, leanOn, placed, type Face } from './roomArt';
 import { floorMap, FLOORS, mapToMetres, shadeMap, SHADES, type Shade } from './roomPatterns';
 import { PRINTS, type PrintName } from './roomPrints';
 import { neonText } from './shopInteriorKit';
@@ -169,20 +169,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
     if (w.along === 'x') addFace(0, s, w.at + (s * INNER_T) / 2, end(w.from, hw), end(w.to, hw), cuts);
     else addFace(s, 0, w.at + (s * INNER_T) / 2, end(w.from, hd), end(w.to, hd), cuts);
   }
-  const backs = new Map<Piece, Face>();
-  for (const p of spec.pieces) {
-    const { width, depth, height } = pieceSize(p);
-    const side = (p.turn ?? 0) % 2 === 1;
-    const [px, pz] = side ? [depth / 2, width / 2] : [width / 2, depth / 2];
-    for (const f of faces) {
-      const [across, along, reach, half] = f.nz ? [p.z, p.x, pz, px] : [p.x, p.z, px, pz];
-      const gap = (across - f.at) * (f.nx + f.nz) - reach;
-      if (gap < -0.25 || gap > 0.6 || along + half < f.q0 || along - half > f.q1) continue;
-      f.used.push([along - half, along + half, 0, height + 0.08]);
-      const yaw = ((p.turn ?? 0) * N) / 2;
-      if (Math.round(Math.sin(yaw)) === f.nx && Math.round(Math.cos(yaw)) === f.nz) backs.set(p, f);
-    }
-  }
+  const backs = leanOn(faces, spec.pieces);
 
   // mouldings and the lower wall; it stops under a shop window's sill
   const low = (f: Face) => Math.min(finish.height, ...f.used.filter(([, , sill]) => sill > 0).map(([, , sill]) => sill + 0.12));
@@ -355,7 +342,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       art.on(faces[2], 'riser', s * (hw - 0.5), FLOOR, 0.03, [1, ceil - 0.4 - FLOOR, 1]);
       art.on(faces[2], 'valve', s * (hw - 0.5), 1.75, 0.03);
     }
-    const yellow = kit.std(0xcfa437, 0.8);
+    const yellow = kit.std(0xb8923a, 0.85);
     const stop = Math.min(hd - 1, ...spec.pieces.filter((p) => Math.abs(p.x) - pieceSize(p).width / 2 < 1.7).map((p) => p.z - Math.max(pieceSize(p).depth, (p.turn ?? 0) % 2 ? pieceSize(p).width : 0) / 2 - 0.35));
     const start = -hd + 0.1;
     for (const s of [-1, 1]) kit.box(yellow, 0.1, 0.006, stop - start, s * 1.5, FLOOR + 0.003, (stop + start) / 2);
@@ -368,7 +355,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
     for (const [dx, dz] of [[1.8, 0.6], [-1.8, -0.6], [0.6, 1.8], [-0.6, -1.8]]) if (clear(x + dx, z + dz, 0.45, 1)) { art.add(what, x + dx, ceil, z + dz); break; }
   });
   // a fan between two lamps that share a room, where the ceiling is clear for it
-  if (soft || style.overhead.includes('fan')) {
+  if ((soft && kind !== 'light') || style.overhead.includes('fan')) {
     let fans = kind === 'house' ? 1 : 1 + Math.floor((W * D) / 200);
     for (const [i, [ax, az]] of spec.lamps.entries()) for (const [cx, cz] of spec.lamps.slice(i + 1)) {
       const [x, z] = [(ax + cx) / 2, (az + cz) / 2];
@@ -399,7 +386,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   shell.box(shell.std(0x4c4038, 0.88), DOOR_W + 0.8, 0.14, 1.1, 0, DOOR_H + 0.28, -D / 2 - 0.5).castShadow = true;
   shell.box(m.lamp, 0.34, 0.08, 0.34, 0, DOOR_H + 0.17, -D / 2 - 0.55);
   shell.light(0xffd9a0, house ? 5 : 8, house ? 8 : 10, 0, 2.6, -D / 2 - 1.3);
-  drawPieces(room, spec.pieces, m);
+  drawPieces(room, spec.pieces, m, FLOOR);
   mergeStatic(room, m.glass);
   // 56 of these rooms: the city's batcher joins what shares a finish, so give everything one of three. No shadows
   // either, as the sun never gets past the roof

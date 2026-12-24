@@ -1,5 +1,6 @@
 import { housePlan } from './housePlans';
 import { TRADES } from './tradePlans';
+import { fillOut } from './walkInExtras';
 import { pieceProp, pieceUse, type Piece } from './furniture';
 import { ALL_TOWER_STATIONS } from './towers';
 import type { TowerStation } from './creditTower';
@@ -97,6 +98,7 @@ export function addWalkIns(city: CityConfig): CityConfig {
     const f = walkInFrame(door, b);
     const [hw, hd] = [f.W / 2 - WALL_T, f.D / 2 - WALL_T];
     const spec: WalkIn = { id: b.id, door, ...(b.houseRoof ? housePlan(b.id, hw, hd) : { look: trade[1], ...trade[2](hw, hd, trade[3]) }) };
+    spec.pieces = [...spec.pieces, ...fillOut(spec, hw, hd)];
     walkIns.set(b.id, spec);
     const made = furnish(spec, b, city);
     props.push(...made.props);

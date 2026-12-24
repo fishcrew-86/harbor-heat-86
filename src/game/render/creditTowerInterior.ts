@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CAB, CROWN_D, CROWN_W, LOBBY_CEILING, TOP_CEILING, TOP_Y } from '../data/creditTower';
 import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
+import { fitOutTower, patternedCeiling } from './towerArt';
 import { towerBody, towerCrown, towerFront, towerHelipad, towerRoofHouse, towerTerrace } from './towerShell';
 
 /**
@@ -11,6 +12,7 @@ const W = 30;
 const D = 26;
 const N = Math.PI;
 const E = Math.PI / 2;
+const TONES = { wood: 0x86573a, trim: 0xd9b364, seat: 0x96493f, wall: 0xcfc6b4, core: 0xcfc6b4 };
 const BRONZE = { bg: '#2a1c14', fg: '#f3e2b4', trim: '#c79a4c' };
 
 function materials(kit: ReturnType<typeof createInteriorKit>) {
@@ -106,10 +108,17 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   for (const s of [-1, 1]) box(m.brass, 0.06, 0.025, 12.6, s * 1.5, 0.086, -5.9);
   box(m.carpet, 6, 0.02, 6.6, -10.7, 0.085, -5.8);
   // a coffered ceiling: beams over lit panels
-  box(m.pale, W - 0.8, 0.06, D - 0.8, 0, LOBBY_CEILING - 0.05, 0);
+  patternedCeiling(kit, 'plaster', 0xe6dfcf, W - 0.8, D - 0.8, 0.06, LOBBY_CEILING - 0.05);
   for (const x of [-10.8, -3.6, 3.6, 10.8]) box(m.walnut, 0.4, 0.3, D - 0.8, x, LOBBY_CEILING - 0.2, 0);
   for (const z of [-8.6, -1.6, 5.2]) box(m.walnut, W - 0.8, 0.3, 0.4, 0, LOBBY_CEILING - 0.2, z);
-  for (const x of [-7.2, 0, 7.2]) for (const z of [-5.1, 1.8]) box(m.lamp, 2.6, 0.05, 2.6, x, LOBBY_CEILING - 0.1, z);
+  for (const x of [-7.2, 0, 7.2]) for (const z of [-5.1, 1.8]) {
+    box(m.lamp, 2.6, 0.05, 2.6, x, LOBBY_CEILING - 0.1, z);
+    for (const s of [-1, 1]) {
+      box(m.brass, 0.1, 0.1, 2.8, x + s * 1.35, LOBBY_CEILING - 0.12, z);
+      box(m.brass, 2.6, 0.1, 0.1, x, LOBBY_CEILING - 0.12, z + s * 1.35);
+      for (const [w, d, dx, dz] of [[0.03, 2.6, s * 0.44, 0], [2.6, 0.03, 0, s * 0.44]]) box(m.brass, w, 0.05, d, x + dx, LOBBY_CEILING - 0.125, z + dz);
+    }
+  }
   for (const [x, z] of [[-7.2, -5.1], [7.2, -5.1], [0, 1.8], [-7.2, 1.8], [7.2, 1.8]]) light(0xffe6c0, 15, 19, x, 3.1, z);
   for (const x of [-7, 7]) light(0xffe6c0, 12, 14, x, 3.4, 10.2);
   // walnut and brass up the walls and columns
@@ -122,6 +131,12 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
     }
   }
   box(m.walnut, 29, 3.4, 0.06, 0, 1.7, 12.57);
+
+  fitOutTower(group, {
+    tones: TONES, W, D, ceiling: LOBBY_CEILING, cabZ: CAB.z, core: { half: 7, front: 1.4, back: 1.7 }, lobby: true, pieces: [], prints: ['portrait', 'city', 'yacht', 'certificate'],
+    columns: [-6.6, 6.6].flatMap((x) => [-8.6, -1.6].map((z): [number, number, number] => [x, z, 0.45])),
+    covered: [['back', -10.1, -3.9, 0, 2.75], ['back', 5.4, 8.6, 0, 2.75]], lamps: [-7.2, 0, 7.2].flatMap((x) => [-5.1, 1.8].map((z): [number, number] => [x, z])),
+  });
 
   // reception: a fluted walnut desk, a stone top, a lamp, phone and guest book
   box(m.walnut, 1.0, 1.04, 5.5, 10, 0.55, -5);
@@ -228,6 +243,11 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   cyl(m.dark, 0.95, 0.03, 0, 0.09, -1.6, 'y', 32);
   for (const [w, x] of [[0.14, -0.34], [0.14, 0], [0.14, 0.34]]) box(m.cream, w, 0.03, 0.72, x, 0.105, -1.6);
   for (const z of [-2.06, -1.14]) box(m.cream, 1.1, 0.03, 0.12, 0, 0.105, z);
+
+  fitOutTower(group, {
+    tones: TONES, W: CROWN_W, D: CROWN_D, ceiling: TOP_CEILING - 0.04, cabZ: CAB.z, core: { half: 1.6, front: 1.3, back: 1.4 }, lobby: false, pieces: [], prints: ['yacht', 'city', 'portrait'],
+    lamps: [-6.9, 0, 6.6].flatMap((x) => [-4.6, 1.2].map((z): [number, number] => [x, z])),
+  });
 
   // the boardroom
   table(1.7, 5.6, 0.78, -6.9, -3.2);

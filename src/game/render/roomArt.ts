@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { artMaterial, artParts, hasArt, placeArt, type ArtPlacement, type Finish, type Tint } from './artModels';
+import { pieceSize, type Piece } from '../data/furniture';
 import { printPanel, PRINTS, type PrintName } from './roomPrints';
 
 /**
@@ -135,3 +136,21 @@ export function createFitter(parent: THREE.Group, tint: Tint) {
 export type Fitter = ReturnType<typeof createFitter>;
 /** How high up the foot of a fitting hangs */
 export const hungAt = (name: string): number => HUNG[name][2];
+
+/** Marks the wall behind each piece of furniture as taken, and says which face a piece has its back to */
+export function leanOn(faces: Face[], pieces: readonly Piece[]): Map<Piece, Face> {
+  const backs = new Map<Piece, Face>();
+  for (const p of pieces) {
+    const { width, depth, height } = pieceSize(p);
+    const yaw = ((p.turn ?? 0) * Math.PI) / 2;
+    const [px, pz] = (p.turn ?? 0) % 2 ? [depth / 2, width / 2] : [width / 2, depth / 2];
+    for (const f of faces) {
+      const [across, along, reach, half] = f.nz ? [p.z, p.x, pz, px] : [p.x, p.z, px, pz];
+      const gap = (across - f.at) * (f.nx + f.nz) - reach;
+      if (gap < -0.25 || gap > 0.6 || along + half < f.q0 || along - half > f.q1) continue;
+      f.used.push([along - half, along + half, 0, height + 0.16]);
+      if (Math.round(Math.sin(yaw)) === f.nx && Math.round(Math.cos(yaw)) === f.nz) backs.set(p, f);
+    }
+  }
+  return backs;
+}

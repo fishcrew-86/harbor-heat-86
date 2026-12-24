@@ -21,7 +21,7 @@ const specks = (ctx: CanvasRenderingContext2D, w: number, h: number, n: number, 
 
 export const SHADES = {
   /** Painted plaster with a faint roller texture */
-  plaster: { size: [2, 2], draw: (ctx, w, h) => { base(ctx, w, h, 250); specks(ctx, w, h, 260, 'rgba(120,110,95,0.05)', 9); specks(ctx, w, h, 180, 'rgba(255,255,255,0.35)', 7, 11); } },
+  plaster: { size: [2, 2], draw: (ctx, w, h) => { base(ctx, w, h, 250); specks(ctx, w, h, 900, 'rgba(120,110,95,0.045)', 3); specks(ctx, w, h, 500, 'rgba(255,255,255,0.3)', 3, 11); } },
   /** Regency stripes */
   stripes: { size: [0.64, 0.64], draw: (ctx, w, h) => {
     base(ctx, w, h, 255);
@@ -119,7 +119,7 @@ export const FLOORS = {
     const r = noise(19);
     for (let i = 0; i < 12; i++) {
       ctx.fillStyle = i % 2 ? a : b; ctx.fillRect((i * w) / 12, 0, w / 12 + 1, h);
-      ctx.fillStyle = `rgba(${r() > 0.5 ? '255,235,205' : '40,20,8'},${0.05 + r() * 0.09})`; ctx.fillRect((i * w) / 12, 0, w / 12, h);
+      ctx.fillStyle = `rgba(${r() > 0.5 ? '255,235,205' : '40,20,8'},${0.03 + r() * 0.05})`; ctx.fillRect((i * w) / 12, 0, w / 12, h);
       ctx.fillStyle = 'rgba(40,22,10,0.13)'; for (let k = 0; k < 3; k++) ctx.fillRect(((i + 0.2 + r() * 0.6) * w) / 12, r() * h * 0.5, 1.5, h * (0.2 + r() * 0.3));
       const end = ((i * 37) % 100) * h * 0.01;
       ctx.fillStyle = 'rgba(30,18,10,0.42)'; ctx.fillRect((i * w) / 12, 0, 2, h); ctx.fillRect((i * w) / 12, end, w / 12, 2.5);

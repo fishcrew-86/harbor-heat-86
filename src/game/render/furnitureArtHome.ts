@@ -24,7 +24,7 @@ const HOMES = new Set([0x9a5a34, 0x59714a, 0x3f6478, 0x8c4a48, 0x6d5a7c, 0x2f4f6
 const FLATS = 0x6b4a5c;
 const homely = (t: FurnitureTones) => HOMES.has(t.seat);
 
-const PIECES: PieceArt = {
+export const HOME_ART: PieceArt = {
   sofa: ({ p, w, tones }) => {
     const tint = tints(tones, p.color);
     const { at, stretch } = modules(w - 0.5, 0.8);
@@ -110,8 +110,3 @@ const PIECES: PieceArt = {
     return [put('rail_bar', tint, 0, 0, 0, 0, [w, 1, 1]), ...Array.from({ length: posts }, (_, i) => put('rail_post', tint, -w / 2 + (w * i) / (posts - 1)))];
   },
 };
-
-/** Rooms lay their floors 3 to 10 cm over the ground the furniture is set out on, which would bury every base and foot */
-const LIFT = 0.05;
-const lifted = (list: ArtPlacement[]) => { for (const a of list) a.matrix.elements[13] += LIFT; return list; };
-export const HOME_ART: PieceArt = Object.fromEntries(Object.entries(PIECES).map(([kind, draw]) => [kind, kind === 'rail' ? draw : (o: PieceSpec) => lifted(draw(o))]));

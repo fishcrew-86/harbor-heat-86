@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../data/types';
 import { counterText, ELEVATOR_DOOR_WIDTH, type ElevatorState } from '../sim/elevators';
+import type { ArtPlacement } from './artModels';
+import { modules } from './furnitureArt';
 import { createInteriorKit, mergeStatic } from './interiorKit';
 import { holdStill } from './nearDetail';
+import { drawFittings, hasRoomArt, placed } from './roomArt';
 
 /** The elevators' cabs, sliding doors and lit counters (#240), drawn from the simulation's door states. Door space: z out of the cab. */
 const NEAR = 60;
@@ -60,6 +63,18 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
     // the floor buttons, by the doors inside
     box(brass, 0.4, 1.05, 0.05, half + 0.3, 1.52, front - 0.145);
     mergeStatic(group);
+    // raised panels above and below the rail, a skirting, a moulding round the ceiling and a rim round its light
+    const tint = { wood: 0x966443, wood_dark: 0x5b3824, casing: 0x5b3824, casing_dark: 0x40271a };
+    const art: ArtPlacement[] = [];
+    const wall = (x: number, z: number, yaw: number, len: number) => {
+      const { at, stretch } = modules(len, 0.95);
+      const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+      for (const q of at) for (const [y, h] of [[0.18, 0.95], [1.02, 1.65]]) art.push(placed('room_panel', x + q * c, y, z - q * s, yaw, [stretch * 0.95, h, 0.7], tint));
+      art.push(placed('room_run_skirting', x, 0.1, z, yaw, [len, 0.7, 0.5], tint), placed('room_run_trim', x, DOOR_H, z, yaw, [len, 1, 1], tint));
+    };
+    wall(0, -front + 0.04, 0, def.width - 0.08);
+    for (const s of [-1, 1]) wall(s * (hw - 0.04), -0.05, (-s * Math.PI) / 2, def.depth - 0.2);
+    if (hasRoomArt()) drawFittings(group, art);
 
     const shaftDark = std(0x1a1614, 0.9);
     const landingLit = new THREE.MeshBasicMaterial({ color: 0xffd99a });
