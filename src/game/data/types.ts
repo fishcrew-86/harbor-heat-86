@@ -7,7 +7,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'boat' | 'plane';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -298,6 +298,9 @@ export interface SpawnPointDef {
   z: number;
   yaw: number;
   label: string;
+  /** Paint and stripe colours; the kind of spawn picks them when absent */
+  color?: number;
+  accentColor?: number;
 }
 
 export interface RoadGraphNode {
