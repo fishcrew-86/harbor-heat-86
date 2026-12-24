@@ -78,7 +78,10 @@ function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time
     vis.agentRig.root.visible = false;
     vis.vehicleRig.root.visible = true;
     vis.vehicleRig.root.position.set(0, 0, 0);
-    vis.vehicleRig.root.rotation.set(vis.motion.pitch, 0, vis.motion.roll);
+    // a boat's hull tips on its own, as on the driver's screen, so its wake stays flat on the water
+    const { root, bodyGroup } = vis.vehicleRig;
+    const tips = vis.vehicleArchetype === 'boat' ? bodyGroup : root;
+    tips.rotation.set(vis.motion.pitch, 0, vis.motion.roll);
   } else {
     vis.vehicleRig.root.visible = false;
     vis.agentRig.root.visible = true;
