@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AgentState, DebugAngleId, DebugTargetId, VehicleState } from '../data/types';
 import { DRIVER_EYE, type DriverEye } from '../data/roadLayout';
+import { riderEye } from '../sim/carSeats';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   castCameraBoom,
@@ -153,6 +154,8 @@ export class CameraRig {
   /** Alt free-look around the car (#138): yaw/pitch offset of the chase boom, eased back behind the car on release. */
   /** The vehicle the camera sits inside, whose windows then aren't drawn */
   public insideVehicleId: string | null = null;
+  /** The seat the player rides in as a passenger (#238), or null at the wheel */
+  public riderSeat: number | null = null;
   private readonly bodyTurn = new THREE.Quaternion();
   private readonly scratchTurn = new THREE.Quaternion();
   private carLookYaw = 0;
@@ -866,7 +869,7 @@ export class CameraRig {
       this.isFirstPersonInterior = false;
       const vFwdX = Math.sin(localVehicle.yaw);
       const vFwdZ = Math.cos(localVehicle.yaw);
-      const eye = this.playMode === 'driver' ? DRIVER_EYE[localVehicle.archetype] : undefined;
+      const eye = this.playMode !== 'driver' ? undefined : this.riderSeat === null ? DRIVER_EYE[localVehicle.archetype] : riderEye(localVehicle.archetype, this.riderSeat);
       if (eye) {
         this.updateCockpit(localVehicle, eye, dt, wasInside === localVehicle.id);
         return;
