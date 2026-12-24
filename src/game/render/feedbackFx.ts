@@ -394,7 +394,6 @@ export class FeedbackFx {
   private lit = new Map<string, number>();
   /** One warm point light, shared: the cargo lamp over open barn doors, or the flash of a delivery. */
   private fxLight = new THREE.PointLight(0xffd9a0, 0, 7, 2);
-  private litHold: THREE.MeshBasicMaterial | null = null;
   private pendingDrop: PendingDrop | null = null;
   private drops: Drop[] = [];
   private zoneMesh: THREE.Mesh;
@@ -859,8 +858,6 @@ export class FeedbackFx {
    */
   private updateLight(snap: SimSnapshot, simSec: number, vehicleRigs: Map<string, VehicleRig>): void {
     const L = this.fxLight;
-    let hold: THREE.MeshBasicMaterial | null = null;
-    let flare = 0;
     const fl = this.flash;
     const ft = fl ? (simSec - fl.t0) / 1.1 : 1;
     if (fl && ft >= 0 && ft < 1) {
@@ -882,20 +879,16 @@ export class FeedbackFx {
           best = d2;
           vrig.cargoAnchor.updateWorldMatrix(true, false);
           vrig.cargoAnchor.localToWorld(L.position.set(0, 1.25, -0.7)); // just inside the doors: lights the face the camera sees
-          hold = vrig.holdMat;
         }
         if (best < 7 * 7) {
           const sf = this.slotFlash ? (simSec - this.slotFlash.t0) / SLOT_FLASH_SEC : 1;
-          flare = sf >= 0 && sf < 1 ? (1 - sf) * (1 - sf) : 0;
+          const flare = sf >= 0 && sf < 1 ? (1 - sf) * (1 - sf) : 0;
           L.color.setHex(0xffd9a0);
           L.distance = 4.5;
           L.intensity = 1.6 + 2 * flare; // enough to light the load's face, not bleach the kraft cartons
         }
       }
     }
-    if (this.litHold && this.litHold !== hold) this.litHold.color.setRGB(1, 1, 1);
-    this.litHold = hold;
-    if (hold && hold.map) hold.color.setRGB(1 + 0.9 * flare, 1 + 0.75 * flare, 1 + 0.5 * flare);
   }
 
   private spawnRing(at: THREE.Vector3, radius: number, simSec: number, life = RING_LIFE_SEC, color = 0x4ff0b0, peak = 0.9): void {
@@ -1409,7 +1402,7 @@ function dropZoneNear(p: THREE.Vector3): Drop['zone'] {
 }
 
 function trunkIsOpen(vrig: VehicleRig): boolean {
-  return vrig.cargoStyle === 'doors' ? vrig.rearDoors.some((d) => Math.abs(d.rotation.y) > 0.8) : vrig.trunkPivot.rotation.x < -0.35;
+  return vrig.cargoStyle === 'doors' ? vrig.rearDoors.some((d) => Math.abs(d.rotation.y) > 0.8) : Math.abs(vrig.trunkPivot.rotation.x) > 0.35;
 }
 
 function shortLabel(label: string): string {

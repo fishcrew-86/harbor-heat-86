@@ -9,6 +9,7 @@ import { WitnessMarkers } from './render/witnessMarkers';
 import { createPopulation } from './sim/pedestrians';
 import { TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
+import { loadVehicleModel } from './render/vehicleModels';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
 import type { DebugAngleId, DebugTargetId, PlayerInput } from './data/types';
@@ -126,7 +127,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const count = trafficCount(params, 0);
       if (count && !disposed) {
         fleet = new TrafficFleet(data.lanes, crossings, count);
-        traffic = new TrafficMeshes(count);
+        traffic = new TrafficMeshes(count, loadVehicleModel);
         scene.add(traffic.root);
         syncTraffic();
       }
