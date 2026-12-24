@@ -14,6 +14,7 @@
  */
 
 import { GUN_SFX } from './gunSounds';
+import { HEIST_SFX } from './heistSounds';
 import { horn, previewPass } from './trafficAudio';
 
 export interface SfxDef {
@@ -264,6 +265,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
     },
   },
   ...GUN_SFX,
+  ...HEIST_SFX,
   hit_marker: {
     description: 'Hit confirmation tick when a shot lands on a person',
     durationSec: 0.12,

@@ -71,7 +71,7 @@ export function newCrew(seed: number, places: GemPlaces): CrewMember[] {
 export function crewBody(n: CrewMember): AgentState {
   return {
     id: n.id, name: n.role === 'guard' ? 'Security Guard' : 'Police Officer', isLocal: false, isBot: true, isPolice: n.role === 'officer', isFleetDriver: false, gang: null,
-    suitColor: n.role === 'guard' ? 0x3b4a5a : 0x1d3461, tieColor: n.role === 'guard' ? 0x111827 : 0x0f172a,
+    suitColor: n.role === 'guard' ? 0xb9c4cc : 0x2b4a80, tieColor: n.role === 'guard' ? 0xd5dce0 : 0x35568f,
     botHostileToLocal: true, pos: { ...n.pos }, vel: { x: 0, y: 0, z: 0 }, yaw: n.yaw, pitch: 0, vehicleId: null, slots: [null, null, null], activeSlot: 0,
     utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
     masked: false, insideBuildingId: null, health: n.health, alive: true, shootCooldown: 0, walkPhase: 0, storeCrew: n.role,

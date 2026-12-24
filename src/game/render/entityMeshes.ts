@@ -1,5 +1,6 @@
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
+import { createJewelryBag } from './storeHeistFx';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -308,6 +309,33 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   return { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
 }
 
+/** Turns a fresh body into a security guard or a police officer (#558): peaked cap, badge, tie, duty belt, uniform trousers and black shoes */
+export function dressUniform(rig: AgentRig, role: 'guard' | 'officer'): void {
+  const guard = role === 'guard';
+  const cloth = flatMat(guard ? 0x23262e : 0x14233f, 0.85, 0.02), black = flatMat(0x14151a, 0.45, 0.1), metal = flatMat(guard ? 0xe0b23c : 0xd5dbe2, 0.3, 0.7);
+  for (const leg of [rig.leftLeg, rig.rightLeg]) {
+    const [thigh] = leg.children as THREE.Mesh[], [shin, shoe, sole] = (leg.userData.knee as THREE.Group).children as THREE.Mesh[];
+    thigh.material = shin.material = cloth;
+    shoe.material = sole.material = black;
+  }
+  const [pelvis, belt] = rig.hips.children as THREE.Mesh[];
+  pelvis.material = cloth;
+  belt.material = black;
+  const put = (parent: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    parent.add(m);
+  };
+  put(rig.head, cloth, 0.34, 0.1, 0.36, 0, 0.43, -0.01);
+  put(rig.head, cloth, 0.3, 0.08, 0.31, 0, 0.35, -0.01);
+  put(rig.head, black, 0.27, 0.025, 0.13, 0, 0.32, 0.19);
+  put(rig.head, metal, 0.07, 0.07, 0.02, 0, 0.42, 0.175);
+  put(rig.torso, black, 0.065, 0.36, 0.02, 0, 1.36, 0.145);
+  put(rig.torso, metal, 0.075, 0.09, 0.02, 0.17, 1.42, 0.15);
+  put(rig.hips, black, 0.07, 0.17, 0.12, -0.23, 0.88, 0); // the holster
+}
+
 /**
  * See-through silhouette for the local player: wherever a car, wall or prop stands between the lens and the
  * body, the hidden part of the character is drawn as a dithered warm-yellow cut-out instead of vanishing
@@ -381,7 +409,7 @@ const ARM_SPACE = new THREE.Matrix4();
  * body leans back a little against the weight.
  */
 export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
-  rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
+  rig.root.visible = (a.alive || a.pose === 'down') && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
@@ -458,6 +486,41 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -0.06;
     rig.leftArm.rotation.z = 0.06;
   }
+  if (a.swingSec) {
+    // an elbow-high blow down onto a display case (#558)
+    const t = 1 - a.swingSec / 0.4;
+    rig.rightArm.rotation.set(t < 0.45 ? -2.5 * (t / 0.45) : -2.5 + 1.7 * ((t - 0.45) / 0.55), 0, -0.1);
+    rig.body.rotation.x += 0.22 * Math.sin(t * Math.PI);
+  }
+  if (a.pose) poseBeaten(rig, a.pose);
+}
+
+/** Out of the fight at the Gem Exchange (#558): hands up, on their knees with their hands tied behind them, or on the floor */
+function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void {
+  for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
+    if (pose === 'handsUp') {
+      arm.rotation.set(-2.75, 0, side * 0.35);
+      bendElbow(arm, -0.45);
+    } else if (pose === 'tied') {
+      arm.rotation.set(0.62, 0, side * -0.3);
+      bendElbow(arm, -0.25);
+    } else {
+      arm.rotation.set(-0.2, 0, side * 0.75);
+      bendElbow(arm, -0.3);
+    }
+  }
+  if (pose === 'handsUp') return;
+  rig.leftLeg.rotation.x = rig.rightLeg.rotation.x = pose === 'tied' ? -0.12 : 0;
+  if (pose === 'down') {
+    rig.body.position.y = 0.22;
+    rig.body.rotation.x = -Math.PI / 2;
+    rig.leftLeg.rotation.z = 0.2;
+    rig.rightLeg.rotation.z = -0.12;
+    return;
+  }
+  for (const leg of [rig.leftLeg, rig.rightLeg]) (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.66, 0, 0);
+  rig.body.position.y = -0.36;
+  rig.body.rotation.x = 0.12;
 }
 
 /**
@@ -564,6 +627,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
   if (item.kind === 'fleet_screen') return createFleetScreen();
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
+  if (item.kind === 'jewelry_bag') return createJewelryBag();
   if (item.kind === 'tool_locker') return createLocker();
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
