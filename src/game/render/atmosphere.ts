@@ -411,17 +411,19 @@ export interface StreetLighting {
 }
 
 /** Sodium-vapour street lamps: dark by day, warm pools and soft cones after dusk. */
-export function createStreetLighting(city: CityConfig): StreetLighting {
+export function createStreetLighting(city: CityConfig, shape?: (model: string) => { geometry: THREE.BufferGeometry; material: THREE.Material } | undefined): StreetLighting {
   const group = new THREE.Group();
   // lamp positions are prop-library 'street_lamp' instances from the shared street layout
   const lamps = streetLayout(city).props.filter((p) => p.asset === 'street_lamp');
   const n = lamps.length;
   const poleGeo = new THREE.CylinderGeometry(0.1, 0.14, 7, 6);
   poleGeo.translate(0, 3.5, 0);
-  const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x5a5d63, roughness: 0.55, metalness: 0.6 }), n);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, emissive: PALETTE.sodium });
+  // the Blender lamp (art/baku/street.js) is a post with both heads' housings, and the bowls under them, which glow
+  const [post, bowls] = [shape?.('st_lamp'), shape?.('st_lamp_lens')];
+  const poles = new THREE.InstancedMesh(post?.geometry ?? poleGeo, post?.material ?? new THREE.MeshStandardMaterial({ color: 0x5a5d63, roughness: 0.55, metalness: 0.6 }), n);
+  const headMat = new THREE.MeshStandardMaterial({ color: bowls ? 0xcfc4a4 : 0x2a2a2a, emissive: PALETTE.sodium });
   glowsAtNight(headMat, 'emissiveIntensity', 0, 4);
-  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.25, 0.5), headMat, n);
+  const heads = new THREE.InstancedMesh(bowls?.geometry ?? new THREE.BoxGeometry(1.1, 0.25, 0.5), headMat, n);
   const poolGeo = new THREE.PlaneGeometry(1, 1);
   poolGeo.rotateX(-Math.PI / 2);
   const poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: PALETTE.sodium, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });

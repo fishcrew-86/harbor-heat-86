@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { FENCE_CEILING as CEIL } from '../data/fenceShop';
+import { hasArt } from './artModels';
 import { createInteriorKit, type Draw } from './interiorKit';
+import { createRoomArt } from './landmarkArt';
 
 /** Al's TV & Radio Repair and the fence behind it (#271): dressing, in the building's local metres (solid props: data/fenceShop.ts). */
 export function dressFenceShop(group: THREE.Group): void {
   const { std, glow, box, cyl, light, paint, face, sign } = createInteriorKit(group);
+  const shaped = hasArt('lm_counter');
+  const room = createRoomArt();
   const wood = std(0x6a4830, 0.7);
   const darkWood = std(0x3f2b20, 0.75);
   const steel = std(0x59625f, 0.45, 0.5);
@@ -115,11 +119,16 @@ export function dressFenceShop(group: THREE.Group): void {
   /* ---------------- the repair shop: nothing to see here ---------------- */
   const tag = (x: number, y: number, z: number, dz = 0.02) => box(paper, 0.14, 0.09, 0.01, x, y, z + dz);
   const tv = (x: number, y: number, z: number, s: number, on: boolean) => {
+    if (room.art('lm_tv', x, y, z, 0, [s, s, 0.95], on ? undefined : { wood: 0x3b3a3c, wood_d: 0x28282a, cream: 0x8d8a80 })) {
+      if (on) box(crt, 0.41 * s, 0.31 * s, 0.01, x - 0.09 * s, y + 0.335 * s, z + 0.25);
+      return;
+    }
     box(goods[on ? 3 : 1], 0.8 * s, 0.6 * s, 0.5, x, y + 0.3 * s, z);
     box(on ? crt : dark, 0.52 * s, 0.42 * s, 0.03, x - 0.08 * s, y + 0.31 * s, z + 0.26);
     for (const k of [0.16, 0.34]) cyl(chrome, 0.03, 0.03, x + 0.3 * s, y + k * s + 0.1, z + 0.26, 'z', 8);
   };
   const stereo = (x: number, y: number, z: number, c: number) => {
+    if (room.art('lm_boombox', x, y, z, 0, 1, { paint: [0xcfc6ae, 0x2f3438, 0x7d8588, 0x9c3328][c % 4] })) return;
     box(goods[c], 0.8, 0.36, 0.3, x, y + 0.18, z);
     for (const k of [-1, 1]) cyl(dark, 0.12, 0.03, x + k * 0.25, y + 0.17, z + 0.16, 'z', 14);
     box(chrome, 0.2, 0.1, 0.02, x, y + 0.22, z + 0.16);
@@ -136,8 +145,12 @@ export function dressFenceShop(group: THREE.Group): void {
     stereo(x, SHELF[2], -7.6, (i + 1) % 4);
     tag(x + 0.2, SHELF[0] + 0.12, -7.36);
   }
-  box(std(0xb5a582, 0.6), 1, 0.07, 6.2, -3.6, 1.08, -1.8); // the counter: a set in pieces, tools, the till, a bell
-  for (let i = 0; i < 5; i++) box(std(0x75684f, 0.8), 0.03, 0.75, 1, -4.02, 0.52, -4.2 + i * 1.2);
+  // the counter: a set in pieces, tools, the till, a bell
+  if (shaped) room.counter(-3.6, -1.8, 6.2, 1.115, 1, -Math.PI / 2, { wood: 0x8a7a5e, trim: 0x5d5140, top: 0xc2b088 });
+  else {
+    box(std(0xb5a582, 0.6), 1, 0.07, 6.2, -3.6, 1.08, -1.8);
+    for (let i = 0; i < 5; i++) box(std(0x75684f, 0.8), 0.03, 0.75, 1, -4.02, 0.52, -4.2 + i * 1.2);
+  }
   box(darkWood, 0.5, 0.5, 0.75, -3.5, 1.37, -2.6);
   box(dark, 0.03, 0.38, 0.6, -3.77, 1.38, -2.6);
   for (let i = 0; i < 5; i++) cyl(i % 2 ? chrome : amber, 0.035, 0.14, -3.75 + (i % 2) * 0.1, 1.19, -1.9 + i * 0.16, 'y', 8);
@@ -150,7 +163,8 @@ export function dressFenceShop(group: THREE.Group): void {
   // the parts shelf, boxes of valves and fuses on its shop side; behind it, the doorway nobody mentions
   for (let r = 0; r < 4; r++) {
     box(wood, 0.34, 0.04, 4.1, -3.98, 0.3 + r * 0.56, 3.4);
-    for (let i = 0; i < 9; i++) if ((i + r) % 5 && i + r < 11) box([beige, crate, goods[4], dado, paper][(i * 2 + r) % 5], 0.26, 0.24 + (i % 3) * 0.06, 0.36, -3.98, 0.47 + r * 0.56, 1.62 + i * 0.445);
+    for (let i = 0; i < 9; i++) if ((i + r) % 5 && i + r < 11 && !room.art('lm_parts_bin', -4.0, 0.32 + r * 0.56, 1.62 + i * 0.445, -Math.PI / 2, [1, 0.95 + (i % 3) * 0.2, 1],
+      [{ paint: 0xcfc6ae, paint_d: 0xb3a98e }, { paint: 0xa87f52, paint_d: 0x86623c }, { paint: 0x3d5a78, paint_d: 0x2c4359 }, { paint: 0x6f7f66, paint_d: 0x55634e }, { paint: 0xefe9d8, paint_d: 0x9c3328 }][(i * 2 + r) % 5])) box([beige, crate, goods[4], dado, paper][(i * 2 + r) % 5], 0.26, 0.24 + (i % 3) * 0.06, 0.36, -3.98, 0.47 + r * 0.56, 1.62 + i * 0.445);
   }
   sign('STOCKROOM', 'PARTS ONLY', 1, 0.34, BACK - 0.16, 3, 6.5, -Math.PI / 2, DULL, steel);
   for (const z of [5.56, 7.44]) box(darkWood, 0.36, 2.7, 0.1, BACK, 1.35, z);
@@ -177,9 +191,11 @@ export function dressFenceShop(group: THREE.Group): void {
 
   /* ---------------- the back room: what the shop is for ---------------- */
   // a rail of fur coats, every one with its shop tag still on
-  const furs = [std(0x8a6a4a, 1), std(0x3a2c24, 1), std(0xd8ccb4, 1), std(0xa8562e, 1), std(0x55504a, 1)];
+  const FURS = [0x8a6a4a, 0x4a382e, 0xd8ccb4, 0xa8562e, 0x6a645c];
+  const furs = FURS.map((c) => std(c, 1));
   for (let i = 0; i < 9; i++) {
     const x = -0.15 + i * 0.34;
+    if (room.art('lm_fur_coat', x, 1.73, -4.4, (i % 3 - 1) * 0.12, 1, { fur: FURS[(i * 3) % 5], fur_d: FURS[(i * 3 + 1) % 5] })) continue;
     const coat = furs[(i * 3) % 5];
     cyl(chrome, 0.012, 0.14, x, 1.66, -4.4, 'y', 6);
     box(coat, 0.2, 0.95, 0.5, x, 1.1, -4.4).rotation.y = (i % 3 - 1) * 0.12;
@@ -204,8 +220,8 @@ export function dressFenceShop(group: THREE.Group): void {
   }
   box(glass, 3.4, 0.02, 0.78, 5.6, 1.13, -3.8);
   const slats = (x: number, z: number, w: number, d: number, h: number, stamp: string) => {
-    for (const y of [0.1, h / 2, h - 0.1]) box(crate, w + 0.05, 0.14, 0.04, x, y, z + d / 2 + 0.01);
-    for (const s of [-1, 1]) box(crate, 0.14, h, 0.05, x + s * (w / 2 - 0.07), h / 2, z + d / 2 + 0.02);
+    if (!room.art('lm_crate', x, 0, z)) for (const y of [0.1, h / 2, h - 0.1]) box(crate, w + 0.05, 0.14, 0.04, x, y, z + d / 2 + 0.01);
+    if (!shaped) for (const s of [-1, 1]) box(crate, 0.14, h, 0.05, x + s * (w / 2 - 0.07), h / 2, z + d / 2 + 0.02);
     face((ctx, cw, ch) => {
       ctx.fillStyle = '#93704a';
       ctx.fillRect(0, 0, cw, ch);
@@ -213,7 +229,7 @@ export function dressFenceShop(group: THREE.Group): void {
       ctx.font = 'bold 90px Courier New';
       ctx.textAlign = 'center';
       ctx.fillText(stamp, cw / 2, ch * 0.66, cw - 30);
-    }, w * 0.7, 0.3, x, h * 0.72, z + d / 2 + 0.025, 0);
+    }, w * 0.7, 0.3, x, h * 0.72, z + d / 2 + 0.05, 0);
   };
   slats(-0.4, -7.1, 1.8, 1.7, 1.5, 'PIER 9');
   slats(7.1, 0, 1.8, 1.7, 1.5, 'THIS WAY UP');
@@ -239,7 +255,8 @@ export function dressFenceShop(group: THREE.Group): void {
     box(cash, 0.16, 0.09, 0.32, x, y, z);
     box(paper, 0.165, 0.095, 0.06, x, y, z);
   };
-  box(darkWood, 4.4, 0.07, 1.05, 2.6, 1.03, 3.6);
+  if (shaped) room.counter(2.6, 3.6, 4.4, 1.065, 1.05, Math.PI, { wood: 0x6a4630, trim: 0x422c20, top: 0x8a5f40 });
+  else box(darkWood, 4.4, 0.07, 1.05, 2.6, 1.03, 3.6);
   for (let i = 0; i < 8; i++) brick(3.6 + (i % 4) * 0.22, 1.12 + Math.floor(i / 4) * 0.095, 3.7);
   cyl(brass, 0.02, 0.4, 2.4, 1.27, 3.6);
   box(brass, 0.6, 0.03, 0.03, 2.4, 1.47, 3.6);
@@ -249,6 +266,7 @@ export function dressFenceShop(group: THREE.Group): void {
   cyl(brass, 0.018, 0.4, 0.9, 1.28, 3.7);
   cyl(bulb, 0.12, 0.1, 0.9, 1.5, 3.7);
   const chair = (x: number, z: number, yaw: number) => {
+    if (room.art('chair_office', x, 0.07, z, yaw + Math.PI)) return; // `yaw` is the way its back is
     box(dark, 0.55, 0.08, 0.55, x, 0.52, z).rotation.y = yaw;
     box(dark, 0.55, 0.6, 0.08, x + Math.sin(yaw) * 0.28, 0.86, z + Math.cos(yaw) * 0.28).rotation.y = yaw;
     cyl(chrome, 0.04, 0.4, x, 0.28, z);
@@ -337,4 +355,5 @@ export function dressFenceShop(group: THREE.Group): void {
     for (const y of [0.95, 2.85]) box(dado, 0.16, 0.1, 4.5, -9.1, y, s * 5.3);
   }
   light(0xf0e4c4, 6, 9, -10.6, 2.8, 0);
+  room.finish(group, 70);
 }

@@ -4,6 +4,9 @@ import type { CityConfig } from '../data/types';
 import { inRect, localToWorld, rng, SIDEWALK_TOP, SIDEWALK_W, streetLayout } from '../data/streetLayout';
 import { glowsAtNight } from './atmosphere';
 import { buildPropMeshes, type PropMeshes } from './propMeshes';
+import { artParts, hasArt, type ArtPlacement } from './artModels';
+import { nearOnly } from './nearDetail';
+import { DIM_LIFT, mergeStreetArt, streetMaterial, streetPlace } from './streetArt';
 
 /**
  * Street set dressing (#33): sidewalks with kerbs, painted edge lines, building entrances and awnings,
@@ -186,7 +189,12 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const canGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.12, 6);
   canGeo.rotateZ(Math.PI / 2);
   const litterGroups = new Map<string, THREE.Group>();
+  const planted: ArtPlacement[] = [];
   const litter: PropFn = (x, z, yaw) => {
+    if (hasArt('st_litter_a')) {
+      planted.push(streetPlace(`st_litter_${'abc'[planted.length % 3]}`, x, 0.032, z, yaw));
+      return;
+    }
     for (let i = 0; i < 3; i++) {
       const [px, pz] = local(x, z, yaw, (rand() - 0.5) * 1.6, (rand() - 0.5) * 1.2);
       if (rand() < 0.6) b.box(0.22, 0.01, 0.16, M.paper, px, y0 + 0.006, pz, rand() * 6);
@@ -196,7 +204,16 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   for (const p of layout.props) {
     if (p.asset !== 'litter') continue;
     const g = new THREE.Group();
-    for (let i = 0; i < 3; i++) {
+    const model = `st_litter_${'abc'[litterGroups.size % 3]}`;
+    if (hasArt(model)) {
+      for (const { geometry, finish } of artParts(model)) {
+        const mesh = new THREE.Mesh(geometry, streetMaterial(finish));
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      }
+      g.position.set(p.x, y0, p.z);
+      g.rotation.y = p.yaw;
+    } else for (let i = 0; i < 3; i++) {
       const [px, pz] = local(p.x, p.z, p.yaw, (rand() - 0.5) * 1.6, (rand() - 0.5) * 1.2);
       const isPaper = rand() < 0.6;
       const mesh = new THREE.Mesh(isPaper ? paperGeo : canGeo, isPaper ? M.paper : M.can);
@@ -277,7 +294,9 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       if (m === M.lotTar) {
         for (let s = 0; s < 3; s++) b.box(0.12, 0.006, 4.2, M.lotLine, x + 1 + s * 2.2, 0.033, cz);
       } else if (m === M.grass && rand() < 0.3) {
-        b.add(UNIT_BUSH, M.bush, cx + (rand() - 0.5) * 3, 0.35, cz + (rand() - 0.5) * 3, rand() * 6, 1.2, 0.8, 1.2);
+        const [bx, bz, turn] = [cx + (rand() - 0.5) * 3, cz + (rand() - 0.5) * 3, rand() * 6];
+        if (hasArt('st_bush_a')) planted.push(streetPlace(turn < 3.6 ? 'st_bush_a' : 'st_bush_b', bx, 0.02, bz, turn, 0.95));
+        else b.add(UNIT_BUSH, M.bush, bx, 0.35, bz, turn, 1.2, 0.8, 1.2);
       } else if (m === M.dirt && rand() < 0.25) {
         litter(cx, cz, rand() * 6);
       }
@@ -297,5 +316,38 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   }
 
   b.build(root);
+  mergeStreetArt(root, planted, 0.2);
+  if (hasArt('st_grass')) root.add(growGrass([...cellKinds].flatMap(([key, m]) => (m === M.grass ? [key.split(',').map(Number) as [number, number]] : [])), CELL));
   return { group: root, props, litterGroups };
+}
+
+/** Tufts scattered over the grass lots, in patches that are only drawn near the camera */
+function growGrass(cells: readonly [number, number][], size: number): THREE.Group {
+  const PATCH = 48;
+  const PER_CELL = 5;
+  const rand = rng(0x86_0634); // its own numbers, so the litter and bushes stay where they were
+  const patches = new Map<string, THREE.Matrix4[]>();
+  for (const [x, z] of cells) {
+    const key = `${Math.floor(x / PATCH)},${Math.floor(z / PATCH)}`;
+    const list = patches.get(key) ?? [];
+    for (let i = 0; i < PER_CELL; i++) {
+      const s = 0.7 + rand() * 0.6;
+      list.push(streetPlace('st_grass', x + 0.4 + rand() * (size - 0.8), 0.02, z + 0.4 + rand() * (size - 0.8), rand() * 6.28, s).matrix);
+    }
+    patches.set(key, list);
+  }
+  const lawn = new THREE.Group();
+  for (const list of patches.values()) {
+    const patch = nearOnly(new THREE.Group(), 60);
+    for (const { geometry, finish } of artParts('st_grass')) {
+      const mesh = new THREE.InstancedMesh(geometry, streetMaterial(finish, DIM_LIFT), list.length);
+      list.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.receiveShadow = true;
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+      patch.add(mesh);
+    }
+    lawn.add(patch);
+  }
+  return lawn;
 }

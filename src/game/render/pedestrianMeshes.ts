@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { CIVILIAN_TUNING } from '../data/civilianConfig';
 import type { Pedestrian } from '../sim/pedestrians';
 import { JOINTS, RADIUS, type Joint, type Ragdoll } from '../sim/ragdoll';
+import { artParts, hasArt } from './artModels';
+import { eraGrade } from './atmosphere';
+import { shade } from './npcMeshes';
 
 // Matching jacket, trim, trousers and hair. Wardrobes stay tied to stable sim IDs.
 const outfits = [
@@ -14,6 +17,69 @@ const outfits = [
   [0x356188, 0xe9e0c1, 0x735446, 0x45302a],
 ];
 const skin = [0xbf7853, 0xe8a477, 0x814831, 0xf4bc8e, 0xa75d41];
+
+/** The paints a shaped body part can use (material names in art/baku/people.js), in palette order */
+const PAINTS = ['skin', 'skin_dark', 'lip', 'hair', 'hair_light', 'top', 'top_dark', 'shirt', 'trousers', 'legs', 'shoe', 'sole', 'belt', 'accent', 'metal', 'lens', 'eye', 'white'] as const;
+type Paint = (typeof PAINTS)[number];
+/** Blender-built parts, one bone each. A person wears one torso, head and hair, and two of each limb part. */
+const TORSOS = ['torso_blazer', 'torso_bomber', 'torso_shirt', 'torso_blouse'] as const, HEADS = ['head_m', 'head_f'] as const;
+const HAIRS = ['hair_short', 'hair_feather', 'hair_perm', 'hair_bob', 'hair_thin', 'hair_cap'] as const;
+const LIMBS = ['thigh', 'thigh_skirt', 'shin', 'shin_bare', 'shoe', 'sleeve', 'sleeve_short', 'forearm', 'forearm_bare'] as const;
+const SHAPES = [...TORSOS, ...HEADS, ...HAIRS, ...LIMBS, 'shades', 'phone'] as const;
+type Shape = (typeof SHAPES)[number];
+
+const hairColours = [0x2b1d16, 0x5a3622, 0x1a1518, 0x8a4a26, 0xc99a55, 0x3d2a20, 0x9c9792, 0x6b4a30];
+const shoeColours = [0x3a2a24, 0xe9e4d8, 0x7a4f30, 0x1f1c22];
+const legColours = [0, 0x4a3a40, 0, 0xc9a58a]; // 0 = bare skin
+
+interface Wardrobe { torso: Shape; head: Shape; hair: Shape; skirt: boolean; short: boolean; shades: boolean; paint: Record<Paint, number> }
+/** Looks go round after this many people, when every list below has come back to its start */
+const LOOKS = 840;
+const wardrobes: Wardrobe[] = [];
+/** What someone wears, from their stable sim ID */
+function wardrobe(id: number): Wardrobe {
+  const n = id % LOOKS;
+  return (wardrobes[n] ??= dress(n));
+}
+function dress(n: number): Wardrobe {
+  const [jacket, trim, pants] = outfits[n % outfits.length], face = skin[n % skin.length];
+  const woman = n % 2 === 1, k = n >> 1;
+  const torso = woman ? (['torso_blouse', 'torso_shirt', 'torso_blouse', 'torso_bomber'] as const)[k % 4] : (['torso_bomber', 'torso_blazer', 'torso_shirt'] as const)[k % 3];
+  const hair = woman ? (['hair_bob', 'hair_perm', 'hair_feather'] as const)[k % 3] : (['hair_cap', 'hair_short', 'hair_thin', 'hair_short', 'hair_feather'] as const)[k % 5];
+  // darker skin goes with darker hair
+  const locks = hairColours[face === 0x814831 ? [0, 2, 5][k % 3] : (n * 3 + (k % 5)) % hairColours.length];
+  const legs = legColours[k % legColours.length] || face;
+  const cream = 0xefe2ca;
+  return {
+    torso, hair, head: woman ? 'head_f' : 'head_m', skirt: woman && torso !== 'torso_bomber' && k % 3 !== 1, short: torso === 'torso_shirt', shades: n % 6 === 0 || n % 11 === 3,
+    paint: {
+      skin: face, skin_dark: shade(face, 0.8), lip: woman ? [0xb8404e, 0xa8505a, 0xc2584c][k % 3] : shade(face, 0.78), hair: locks, hair_light: shade(locks, 1.25),
+      top: jacket, top_dark: shade(jacket, 0.72), shirt: torso === 'torso_bomber' ? shade(jacket, 0.86) : cream, trousers: pants, legs,
+      shoe: shoeColours[(n * 3 + 1) % shoeColours.length], sole: 0xcfc6b2, belt: 0x352839, accent: trim, metal: 0xd9b45a, lens: 0x1d1b24, eye: 0x261d2b, white: 0xf3efe6,
+    },
+  };
+}
+/** Every look's colours, one row each: a part looks its own up by paint and row, so a crowd is one draw call per shape */
+function palette(): THREE.DataTexture {
+  const data = new Float32Array(LOOKS * PAINTS.length * 4), c = new THREE.Color();
+  for (let n = 0; n < LOOKS; n++) PAINTS.forEach((paint, i) => c.setHex(eraGrade(wardrobe(n).paint[paint])).toArray(data, (n * PAINTS.length + i) * 4));
+  const map = new THREE.DataTexture(data, PAINTS.length, LOOKS, THREE.RGBAFormat, THREE.FloatType);
+  map.needsUpdate = true;
+  return map;
+}
+/** A part's geometry with each corner's paint as a number. The library bakes colours in, so ask it for a grey per paint and read them back. */
+function numbered(shape: Shape): THREE.BufferGeometry {
+  const greys = PAINTS.map((_, i) => 0x101010 + i * 0x0c0c0c), level = greys.map((g) => new THREE.Color(eraGrade(g)).r);
+  const from = artParts(`ped_${shape}`, Object.fromEntries(PAINTS.map((p, i) => [p, greys[i]])))[0].geometry;
+  const colour = from.getAttribute('color'), paint = new Float32Array(colour.count);
+  for (let i = 0; i < paint.length; i++) paint[i] = level.reduce((best, v, k) => (Math.abs(v - colour.getX(i)) < Math.abs(level[best] - colour.getX(i)) ? k : best), 0);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', from.getAttribute('position').clone());
+  geometry.setAttribute('normal', from.getAttribute('normal').clone());
+  geometry.setAttribute('paint', new THREE.BufferAttribute(paint, 1));
+  return geometry;
+}
+
 const tau = Math.PI * 2;
 const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -70,11 +136,19 @@ interface Pose {
   hands: number;
 }
 
-/** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0 */
-function ditherFade(material: THREE.Material): void {
+/** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0. With `looks`, colours come from that palette. */
+function ditherFade(material: THREE.Material, looks?: THREE.Texture): void {
+  if (looks) material.customProgramCacheKey = () => 'crowd-palette';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float fade;\nvarying float vFade;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = fade;');
+    if (looks) {
+      shader.uniforms.looks = { value: looks };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float paint;\nattribute float look;\nuniform sampler2D looks;\nvarying vec3 vPaint;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = texelFetch(looks, ivec2(int(paint + 0.5), int(look + 0.5)), 0).rgb;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPaint;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vPaint;');
+    }
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
 varying float vFade;
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }`)
@@ -83,13 +157,20 @@ float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75);
   };
 }
 
-/** One instanced body batch and one contact-shadow batch for the entire population. */
+/**
+ * The entire population: one instanced batch for each shape of body part, and one of contact shadows.
+ * Without the Blender-built parts (tests, a failed download) everybody is put together from one batch of boxes.
+ */
 export class PedestrianMeshes {
   readonly root = new THREE.Group();
   private poses = new Map<number, Pose>();
-  private parts: THREE.InstancedMesh;
+  /** Every batch of body parts */
+  private batches: THREE.InstancedMesh[] = [];
+  /** The Blender-built shapes, or none when bodies are boxes */
+  private shapes?: Record<Shape, THREE.InstancedMesh>;
+  private parts?: THREE.InstancedMesh;
+  private looks?: THREE.DataTexture;
   private shade: THREE.InstancedMesh;
-  private fades: THREE.InstancedBufferAttribute;
   private local = new THREE.Object3D();
   private matrix = new THREE.Matrix4();
   private colour = new THREE.Color();
@@ -110,17 +191,22 @@ export class PedestrianMeshes {
   private frame = new THREE.Matrix4();
 
   constructor(capacity = 50) {
-    const box = new THREE.BoxGeometry();
-    this.fades = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 48).fill(1), 1);
-    this.fades.setUsage(THREE.DynamicDrawUsage);
-    box.setAttribute('fade', this.fades);
-    const cloth = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-    ditherFade(cloth);
-    this.parts = new THREE.InstancedMesh(box, cloth, capacity * 48);
-    this.parts.receiveShadow = true;
+    const cloth = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true });
+    const batch = (geometry: THREE.BufferGeometry, most: number): THREE.InstancedMesh => {
+      for (const name of ['fade', 'look']) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(most).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
+      const mesh = new THREE.InstancedMesh(geometry, cloth, most);
+      mesh.receiveShadow = true;
+      this.batches.push(mesh);
+      return mesh;
+    };
+    if (SHAPES.every((s) => hasArt(`ped_${s}`))) {
+      this.looks = palette();
+      this.shapes = Object.fromEntries(SHAPES.map((s) => [s, batch(numbered(s), (LIMBS as readonly string[]).includes(s) ? capacity * 2 : capacity)])) as Record<Shape, THREE.InstancedMesh>;
+    } else this.parts = batch(new THREE.BoxGeometry(), capacity * 48);
+    ditherFade(cloth, this.looks);
     this.shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x151228, transparent: true, opacity: 0.28, depthWrite: false }), capacity);
-    for (const mesh of [this.parts, this.shade]) {
+    for (const mesh of [...this.batches, this.shade]) {
       mesh.count = 0;
       mesh.frustumCulled = false; // The batch spans the city and its bounds change every frame.
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -129,11 +215,12 @@ export class PedestrianMeshes {
   }
 
   dispose() {
-    for (const mesh of [this.parts, this.shade]) {
+    for (const mesh of [...this.batches, this.shade]) {
       mesh.dispose();
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
     }
+    this.looks?.dispose();
   }
 
   /** A box placed in a bone's frame (metres at scale 1) */
@@ -143,17 +230,25 @@ export class PedestrianMeshes {
     part.rotation.x = tilt;
     part.scale.set(w, h, d);
     part.updateMatrix();
-    const i = this.parts.count++;
-    this.parts.setMatrixAt(i, this.matrix.multiplyMatrices(frame, part.matrix));
-    this.parts.setColorAt(i, this.colour.setHex(colour));
-    this.fades.setX(i, this.fade);
+    const parts = this.parts!, i = parts.count++;
+    parts.setMatrixAt(i, this.matrix.multiplyMatrices(frame, part.matrix));
+    parts.setColorAt(i, this.colour.setHex(colour));
+    (parts.geometry.getAttribute('fade') as THREE.InstancedBufferAttribute).setX(i, this.fade);
+  }
+
+  /** A Blender-built part placed in a bone's frame, in the colours of person `id`; `wide` stretches it sideways */
+  private wear(shape: Shape, frame: THREE.Matrix4, id: number, wide = 1) {
+    const mesh = this.shapes![shape], i = mesh.count++;
+    mesh.setMatrixAt(i, wide === 1 ? frame : this.matrix.copy(frame).scale(tmpScale.set(wide, 1, 1)));
+    (mesh.geometry.getAttribute('fade') as THREE.InstancedBufferAttribute).setX(i, this.fade);
+    (mesh.geometry.getAttribute('look') as THREE.InstancedBufferAttribute).setX(i, id % LOOKS);
   }
 
   /** `alpha` is how far the frame lies between the last two simulation steps */
   update(people: readonly Pedestrian[], eye: THREE.Vector3, time: number, alpha = 1) {
     const dt = Math.min(0.25, Math.max(0, time - this.time));
     this.time = time;
-    this.parts.count = this.shade.count = 0;
+    for (const mesh of [...this.batches, this.shade]) mesh.count = 0;
     for (const p of people) {
       let pose = this.poses.get(p.id);
       const fresh = !pose;
@@ -208,8 +303,13 @@ export class PedestrianMeshes {
       const here = new Set(people.map((p) => p.id));
       for (const id of this.poses.keys()) if (!here.has(id)) this.poses.delete(id);
     }
-    this.parts.instanceMatrix.needsUpdate = this.shade.instanceMatrix.needsUpdate = this.fades.needsUpdate = true;
-    if (this.parts.instanceColor) this.parts.instanceColor.needsUpdate = true;
+    this.shade.instanceMatrix.needsUpdate = true;
+    for (const mesh of this.batches) {
+      if (!mesh.count) continue;
+      mesh.instanceMatrix.needsUpdate = true;
+      for (const name of ['fade', 'look']) mesh.geometry.getAttribute(name).needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   /** Sets one joint from person space: across, up, forward at scale 1 */
@@ -391,19 +491,63 @@ export class PedestrianMeshes {
     return bone;
   }
 
-  private draw(id: number, { drawn: p, limp }: Pose, range: number, calling: boolean) {
-    const [jacket, trim, pants, hair] = outfits[id % outfits.length];
-    const face = skin[id % skin.length], cap = id % 4 === 0;
-    const shirt = id % 3 === 1 ? 0xefe2ca : jacket;
-    const width = 0.38 + (id % 3) * 0.025;
-    const { middle, up, across, torso, frame } = this;
+  private draw(id: number, pose: Pose, range: number, calling: boolean) {
+    if (this.shapes) this.drawShaped(id, pose, range, calling);
+    else this.drawBoxes(id, pose, range, calling);
+  }
+
+  /** The torso's frame from the hips up, as this.torso; limbs and head turn from its axes */
+  private trunk(p: readonly THREE.Vector3[]): void {
+    const { middle, up, across } = this;
     middle.addVectors(p[J.hipL], p[J.hipR]).multiplyScalar(0.5);
     up.subVectors(p[J.neck], middle).normalize();
     across.subVectors(p[J.shoulderL], p[J.shoulderR]);
     across.addScaledVector(up, -across.dot(up)).normalize();
     this.limb();
     this.turnTo(middle, up);
-    torso.copy(frame);
+    this.torso.copy(this.frame);
+  }
+
+  /** After the shin: feet stay flat under someone upright; limp, they hang off the shin with the toes pointed */
+  private footFrame(foot: THREE.Vector3, limp: number): void {
+    this.bone.addScaledVector(tmpToe.setFromMatrixColumn(this.frame, 2).normalize(), 1.4).normalize();
+    this.turnTo(foot, this.bone.lerp(Y_UP, 1 - limp).normalize());
+  }
+
+  private drawShaped(id: number, { drawn: p, limp }: Pose, range: number, calling: boolean) {
+    const look = wardrobe(id), { frame } = this;
+    this.trunk(p);
+    this.wear(look.torso, this.torso, id, (0.38 + (id % 3) * 0.025) / 0.405);
+    // head, measured from the neck
+    this.turnTo(p[J.neck], this.headWay(p));
+    this.wear(look.head, frame, id);
+    this.wear(look.hair, frame, id);
+    if (look.shades && range < 40) this.wear('shades', frame, id);
+    if (calling) this.wear('phone', frame, id);
+    for (const left of [false, true]) {
+      const knee = p[left ? J.kneeL : J.kneeR], foot = p[left ? J.footL : J.footR], elbow = p[left ? J.elbowL : J.elbowR];
+      this.limb();
+      this.boneFrame(p[left ? J.hipL : J.hipR], knee);
+      this.wear(look.skirt ? 'thigh_skirt' : 'thigh', frame, id);
+      this.boneFrame(knee, foot);
+      this.wear(look.skirt ? 'shin_bare' : 'shin', frame, id);
+      this.footFrame(foot, limp);
+      this.wear('shoe', frame, id);
+      this.limb();
+      this.boneFrame(p[left ? J.shoulderL : J.shoulderR], elbow);
+      this.wear(look.short ? 'sleeve_short' : 'sleeve', frame, id);
+      this.boneFrame(elbow, p[left ? J.handL : J.handR]);
+      this.wear(look.short ? 'forearm_bare' : 'forearm', frame, id);
+    }
+  }
+
+  private drawBoxes(id: number, { drawn: p, limp }: Pose, range: number, calling: boolean) {
+    const [jacket, trim, pants, hair] = outfits[id % outfits.length];
+    const face = skin[id % skin.length], cap = id % 4 === 0;
+    const shirt = id % 3 === 1 ? 0xefe2ca : jacket;
+    const width = 0.38 + (id % 3) * 0.025;
+    const { torso, frame } = this;
+    this.trunk(p);
     this.box(torso, jacket, 0, 0.305, 0, width, 0.54, 0.25);
     this.box(torso, pants, 0, 0.01, 0, 0.365, 0.18, 0.24);
     if (range < 65) {
@@ -452,9 +596,7 @@ export class PedestrianMeshes {
         this.box(frame, pants, 0, -length / 2, 0, 0.162, 0.45, 0.18);
         length = this.boneFrame(knee, foot);
         this.box(frame, pants, 0, -length / 2, 0, 0.14, 0.44, 0.147);
-        // feet stay flat under someone upright; limp, they hang off the shin with the toes pointed
-        this.bone.addScaledVector(tmpToe.setFromMatrixColumn(frame, 2).normalize(), 1.4).normalize();
-        this.turnTo(foot, this.bone.lerp(Y_UP, 1 - limp).normalize());
+        this.footFrame(foot, limp);
         this.box(frame, 0x282435, 0, -0.027, 0.052, 0.155, 0.102, 0.266);
         this.box(frame, 0xeee4ce, 0, -0.074, 0.052, 0.16, 0.026, 0.272);
       } else {

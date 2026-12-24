@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import type { PropAssetId, PropInstance } from '../data/propLibrary';
+import { artParts, hasArt } from './artModels';
+import { streetMaterial, streetPropModels } from './streetArt';
 
 /**
- * How each prop-library asset looks: a list of parts (box, cylinder or bush) in the asset's own frame
+ * How each prop-library asset looks. The Blender models in streetArt.ts are drawn when they have loaded; these parts
+ * stand in when they haven't. A list of parts (box, cylinder or bush) in the asset's own frame
  * (+Z toward the kerb, y = 0 at its base). Every part of every asset is one InstancedMesh, so the whole
  * library costs a few dozen draw calls and any single prop can be moved or tipped over (`setPose`).
  *
@@ -116,24 +119,37 @@ export function buildPropMeshes(instances: readonly PropInstance[], materials: R
   const byId = new Map(instances.map((p) => [p.id, p]));
   const rest = (p: PropInstance, out: THREE.Matrix4) => out.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z);
   const mtx = new THREE.Matrix4();
+  const draw = (name: string, geometry: THREE.BufferGeometry, mat: THREE.Material, owners: readonly PropInstance[], casts: boolean) => {
+    const mesh = new THREE.InstancedMesh(geometry, mat, owners.length);
+    mesh.name = name;
+    mesh.castShadow = casts;
+    mesh.receiveShadow = true;
+    owners.forEach((p, i) => {
+      mesh.setMatrixAt(i, rest(p, mtx));
+      let list = slots.get(p.id);
+      if (!list) slots.set(p.id, (list = []));
+      list.push({ mesh, index: i });
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  };
+  const models = new Map<string, { owners: PropInstance[]; tint: ReturnType<typeof streetPropModels>[number]['tint'] }>();
+  for (const p of instances) for (const { model, tint } of streetPropModels(p)) {
+    if (!hasArt(model)) continue;
+    const m = models.get(model);
+    if (m) m.owners.push(p);
+    else models.set(model, { owners: [p], tint });
+  }
+  for (const [model, { owners, tint }] of models)
+    for (const { geometry, finish } of artParts(model, tint)) draw(`${owners[0].asset}:${finish}`, geometry, streetMaterial(finish), owners, finish !== 'glass' && finish !== 'glow');
+  const modelled = new Set(slots.keys());
   for (const [asset, parts] of Object.entries(PROP_PARTS) as [PropAssetId, Part[]][]) {
     for (const part of parts) {
-      const owners = instances.filter((p) => p.asset === asset && (!part.variants || part.variants.includes(p.variant)));
+      const owners = instances.filter((p) => p.asset === asset && !modelled.has(p.id) && (!part.variants || part.variants.includes(p.variant)));
       if (!owners.length) continue;
       const mat = materials[part.mat];
-      const mesh = new THREE.InstancedMesh(partGeometry(part), mat, owners.length);
-      mesh.name = `${asset}:${part.mat}`;
-      mesh.castShadow = !(mat as THREE.MeshStandardMaterial).transparent;
-      mesh.receiveShadow = true;
-      owners.forEach((p, i) => {
-        mesh.setMatrixAt(i, rest(p, mtx));
-        let list = slots.get(p.id);
-        if (!list) slots.set(p.id, (list = []));
-        list.push({ mesh, index: i });
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      group.add(mesh);
+      draw(`${asset}:${part.mat}`, partGeometry(part), mat, owners, !(mat as THREE.MeshStandardMaterial).transparent);
     }
   }
   return {

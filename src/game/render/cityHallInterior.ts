@@ -1,11 +1,16 @@
 import * as THREE from 'three';
+import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
+import { createRoomArt, hangCeiling, lineWall, pilasters, type WallStyle } from './landmarkArt';
 
 /** Harbor City Hall & Courthouse (#209) dressing, in local metres around (CX, CZ). */
 export function dressCityHall(group: THREE.Group): void {
   const std = (color: number, roughness: number, metalness = 0) =>
     new THREE.MeshStandardMaterial({ color: eraGrade(color), roughness, metalness });
 
+  const shaped = hasArt('lm_counter');
+  const front = createRoomArt(); // the portico, seen from the street
+  const room = createRoomArt();
   const limestone = std(0xe4dccb, 0.78);
   const granite = std(0x3a3d42, 0.5, 0.12);
   const navy = std(0x1b2e4b, 0.65, 0.15);
@@ -118,19 +123,21 @@ export function dressCityHall(group: THREE.Group): void {
   // Grand North Portico (6 fluted limestone columns, pediment, entablature, lanterns)
   box(granite, 21.6, 0.16, 4.4, 0, 0.08, -13.1); // portico stone apron
   for (const x of [-9.4, -6.0, -2.7, 2.7, 6.0, 9.4]) {
+    if (front.art('lm_column', x, 0.16, -14.6)) continue;
     box(limestone, 0.95, 0.45, 0.95, x, 0.38, -14.6); // plinth base
     cyl(limestone, 0.34, 6.2, x, 3.7, -14.6, 12); // shaft
     box(limestone, 0.98, 0.35, 0.98, x, 6.95, -14.6); // capital
   }
   box(limestone, 21.8, 0.95, 4.8, 0, 7.6, -13.2); // portico entablature slab
   box(gold, 21.9, 0.1, 4.9, 0, 7.12, -13.2); // gold trim frieze
-  // Stepped classical pediment over the portico
-  for (let i = 0; i < 6; i++) {
-    box(limestone, 21.4 - i * 3.1, 0.32, 0.55, 0, 8.24 + i * 0.32, -15.35);
+  // Classical pediment over the portico
+  if (!front.art('lm_pediment', 0, 8.08, -15.15, Math.PI)) {
+    for (let i = 0; i < 6; i++) box(limestone, 21.4 - i * 3.1, 0.32, 0.55, 0, 8.24 + i * 0.32, -15.35);
   }
   signFace('HARBOR CITY HALL', 'COURTHOUSE  ·  COMMUNITY SERVICE', 12.2, 1.5, 0, 7.62, -15.65, Math.PI);
   // Portico bronze lanterns & warm glow
-  for (const x of [-2.4, 2.4]) {
+  for (const x of [-2.6, 2.6]) {
+    if (front.art('lm_lantern', x, 3.2, -11.0, Math.PI, 1.2)) continue;
     box(gold, 0.28, 0.46, 0.28, x, 3.85, -11.35);
     box(lampGlow, 0.2, 0.34, 0.2, x, 3.85, -11.35);
   }
@@ -183,19 +190,29 @@ export function dressCityHall(group: THREE.Group): void {
   for (const z of [-6.5, 6.5]) civicWindow(2.4, 3.2, 15.04, 3.2, z, Math.PI / 2);
 
   /* ---------------- Interior: Public Rotunda Lobby (North) ---------------- */
+  // Floors lie on the slab, whose top is at 0.06
   // Checkered marble floor border + central civic seal
-  box(marble, 29.2, 0.02, 9.0, 0, 0.02, -6.1);
-  for (const x of [-10, -5, 0, 5, 10]) box(darkTile, 1.8, 0.025, 1.8, x, 0.024, -6.0);
-  cyl(navy, 1.75, 0.03, 0, 0.026, -6.0, 24);
-  cyl(gold, 1.25, 0.035, 0, 0.028, -6.0, 24);
-  cyl(navy, 0.85, 0.04, 0, 0.03, -6.0, 24);
+  box(marble, 29.2, 0.02, 9.0, 0, 0.065, -6.1);
+  for (const x of [-10, -5, 0, 5, 10]) box(darkTile, 1.8, 0.025, 1.8, x, 0.069, -6.0);
+  cyl(navy, 1.75, 0.03, 0, 0.071, -6.0, 24);
+  cyl(gold, 1.25, 0.035, 0, 0.073, -6.0, 24);
+  cyl(navy, 0.85, 0.04, 0, 0.075, -6.0, 24);
 
-  // City Clerk / Community Service counter details
-  box(marble, 5.7, 0.08, 1.12, -9.2, 1.14, -5.8);
-  box(gold, 5.7, 0.06, 0.06, -9.2, 1.24, -6.28);
-  box(std(0xd6d2c6, 0.5), 0.48, 0.38, 0.4, -10.5, 1.37, -5.8);
-  box(crtGlow, 0.36, 0.26, 0.04, -10.5, 1.38, -5.58);
-  box(white, 0.4, 0.08, 0.3, -8.2, 1.22, -5.8);
+  // City Clerk / Community Service counter
+  if (shaped) {
+    room.counter(-9.2, -5.8, 5.7, 1.18, 1.12, Math.PI);
+    room.art('lm_terminal', -10.5, 1.18, -5.7);
+    room.art('lm_papers', -8.2, 1.18, -5.8, Math.PI);
+    room.art('lm_papers', -7.3, 1.18, -5.65, 2.6);
+    for (const dx of [-1.6, 1.4]) room.art('lm_court_chair', -9.2 + dx, 0.06, -4.6, Math.PI);
+  } else {
+    // City Clerk / Community Service counter details
+    box(marble, 5.7, 0.08, 1.12, -9.2, 1.14, -5.8);
+    box(gold, 5.7, 0.06, 0.06, -9.2, 1.24, -6.28);
+    box(std(0xd6d2c6, 0.5), 0.48, 0.38, 0.4, -10.5, 1.37, -5.8);
+    box(crtGlow, 0.36, 0.26, 0.04, -10.5, 1.38, -5.58);
+    box(white, 0.4, 0.08, 0.3, -8.2, 1.22, -5.8);
+  }
   // Community Service trash-bag dispenser bin beside the clerk desk
   box(navy, 0.8, 0.9, 0.7, -12.6, 0.45, -5.8);
   box(gold, 0.84, 0.08, 0.74, -12.6, 0.92, -5.8);
@@ -204,47 +221,98 @@ export function dressCityHall(group: THREE.Group): void {
 
   // Lobby waiting benches backs & armrests
   for (const z of [-7.8, -4.4]) {
+    if (room.art('lm_pew', 8.5, 0, z, Math.PI)) continue;
     box(mahogany, 3.2, 0.55, 0.1, 8.5, 0.82, z + 0.3);
     for (const dx of [-1.55, 1.55]) box(gold, 0.08, 0.4, 0.65, 8.5 + dx, 0.72, z);
   }
-  light(0xfff1d6, 9, 18, 0, 6.2, -6.0);
+  light(0xfff1d6, 34, 24, 0, 5.2, -6.0);
 
   /* ---------------- Interior: Harbor County Courtroom (South) ---------------- */
   // Crimson center carpet runner & mahogany wall wainscoting
-  box(crimson, 3.6, 0.03, 11.4, 0, 0.025, 4.2);
-  box(gold, 3.8, 0.02, 11.4, 0, 0.02, 4.2);
-  box(mahogany, 29.2, 2.2, 0.08, 0, 1.1, 10.6);
-  box(mahogany, 0.08, 2.2, 12.0, -14.6, 1.1, 4.6);
-  box(mahogany, 0.08, 2.2, 12.0, 14.6, 1.1, 4.6);
-
+  box(crimson, 3.6, 0.03, 11.4, 0, 0.07, 4.2);
+  box(gold, 3.8, 0.02, 11.4, 0, 0.065, 4.2);
+  // Panelled in mahogany to shoulder height, with a coffered ceiling over both rooms
+  const lobbyLook: WallStyle = { kind: 'wainscot', wall: 0xe6dcc6, dado: 0x7d4b32, rail: 0xc79f58, trim: 0x6a3f2a, dadoH: 1.3 };
+  const courtLook: WallStyle = { ...lobbyLook, dadoH: 2.2 };
+  const top = 8.4;
+  const PILASTER = 0xd8ccb2;
+  for (const s of [-1, 1] as const) {
+    const [from, to] = s < 0 ? [-14.64, -2.5] : [2.5, 14.64]; // either side of the way through to the court
+    lineWall(room, { axis: 'z', n: -1, at: -1.68, from, to, top }, lobbyLook);
+    lineWall(room, { axis: 'z', n: 1, at: -1.32, from, to, top }, courtLook);
+    lineWall(room, { axis: 'z', n: 1, at: -10.64, from: s < 0 ? -14.64 : 2.15, to: s < 0 ? -2.15 : 14.64, top }, lobbyLook);
+    pilasters(room, 'z', -1, -1.68, [s * 2.95, s * 5.9, s * 12.7], top, PILASTER);
+    pilasters(room, 'z', 1, -10.64, [s * 3.1, s * 8.6], top, PILASTER);
+    pilasters(room, 'z', 1, -1.32, [s * 2.95, s * 9.6], top, PILASTER);
+  }
+  lineWall(room, { axis: 'z', n: 1, at: -10.64, from: -2.15, to: 2.15, y0: 3.75, top }, lobbyLook);
+  lineWall(room, { axis: 'z', n: -1, at: 10.64, from: -14.64, to: 14.64, top }, courtLook);
+  pilasters(room, 'z', -1, 10.64, [-9.6, -4.4, 4.4, 9.6], top, PILASTER);
+  lineWall(room, { axis: 'x', n: 1, at: -14.64, from: -10.64, to: -1.68, top }, lobbyLook);
+  lineWall(room, { axis: 'x', n: 1, at: -14.64, from: -1.32, to: 10.64, top }, courtLook);
+  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: -10.64, to: -2.2, top }, lobbyLook);
+  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: 2.2, to: 10.64, top }, courtLook);
+  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: -2.2, to: 2.2, y0: 3.75, top }, courtLook);
+  pilasters(room, 'x', 1, -14.64, [-6.1, 1.2, 7.6], top, PILASTER);
+  pilasters(room, 'x', -1, 14.64, [-6.1, 4.2, 7.6], top, PILASTER);
+  hangCeiling(room, 'coffers', 29.28, 8.96, 0, top, -6.16, 0xe9e0cc, 0xcdbfa2);
+  hangCeiling(room, 'coffers', 29.28, 11.96, 0, top, 4.66, 0xe9e0cc, 0xcdbfa2);
   // Raised Judge's Bench + high-back leather chair + gavel + Superior Court emblem wall
-  box(mahogany, 6.4, 0.1, 1.95, 0, 1.4, 7.8);
-  box(gold, 6.4, 0.08, 0.08, 0, 1.48, 6.86);
-  box(leather, 0.9, 1.35, 0.8, 0, 1.15, 9.2); // judge's chair
-  box(gold, 0.28, 0.08, 0.22, 0, 1.49, 7.35); // gavel block
+  if (shaped) {
+    room.counter(0, 7.8, 6.4, 1.45, 1.95, Math.PI);
+    room.art('lm_judge_chair', 0, 0.06, 9.4, Math.PI);
+    room.art('lm_gavel', -0.7, 1.45, 7.7, 2.6);
+    room.art('lm_papers', 0.7, 1.45, 7.9);
+    for (const s of [-1, 1]) room.art('lm_flag', s * 3.6, 0.06, 9.9, Math.PI, 1, s > 0 ? { paint: 0xb03a34 } : { paint: 0x34558a });
+    // the witness box and the jury's: panelled rails round their chairs
+    room.counter(-4.8, 6.78, 1.6, 1.1, 0.14, Math.PI);
+    for (const s of [-1, 1]) room.counter(-4.8 + s * 0.73, 7.4, 1.4, 1.1, 0.14, (s * Math.PI) / 2);
+    room.art('lm_court_chair', -4.8, 0.06, 7.5, Math.PI);
+    room.counter(-11.37, 4.4, 6.2, 1.1, 0.14, Math.PI / 2);
+    for (const s of [-1, 1]) room.counter(-12.4, 4.4 + s * 3.03, 2.2, 1.1, 0.14, s > 0 ? 0 : Math.PI);
+    for (let i = 0; i < 12; i++) room.art('lm_court_chair', i < 6 ? -12.0 : -13.0, 0.06, 1.95 + (i % 6) * 0.98, Math.PI / 2);
+  } else {
+    box(mahogany, 6.4, 0.1, 1.95, 0, 1.4, 7.8);
+    box(gold, 6.4, 0.08, 0.08, 0, 1.48, 6.86);
+    box(leather, 0.9, 1.35, 0.8, 0, 1.15, 9.2); // judge's chair
+    box(gold, 0.28, 0.08, 0.22, 0, 1.49, 7.35); // gavel block
+  }
   signFace('HARBOR COUNTY COURT', 'HON. PRESIDING JUSTICE', 6.8, 1.4, 0, 4.8, 10.55, Math.PI);
   // Golden Scales of Justice emblem above the judge's bench
-  cyl(gold, 0.06, 1.2, 0, 3.3, 10.5, 8);
-  box(gold, 1.5, 0.07, 0.07, 0, 3.78, 10.5);
-  for (const sx of [-0.68, 0.68]) {
-    cyl(gold, 0.22, 0.06, sx, 3.25, 10.5, 10);
-    box(gold, 0.03, 0.5, 0.03, sx, 3.52, 10.5);
+  if (!room.art('lm_scales', 0, 2.65, 10.56, Math.PI)) {
+    cyl(gold, 0.06, 1.2, 0, 3.3, 10.5, 8);
+    box(gold, 1.5, 0.07, 0.07, 0, 3.78, 10.5);
+    for (const sx of [-0.68, 0.68]) {
+      cyl(gold, 0.22, 0.06, sx, 3.25, 10.5, 10);
+      box(gold, 0.03, 0.5, 0.03, sx, 3.52, 10.5);
+    }
   }
 
   // Counsel tables (chairs, legal pads) + jury box benches + public gallery pew backs
-  for (const x of [-4.2, 4.2]) {
-    box(white, 0.36, 0.04, 0.28, x - 0.6, 0.87, 3.5);
-    box(white, 0.36, 0.04, 0.28, x + 0.6, 0.87, 3.5);
-    for (const dx of [-0.8, 0.8]) box(leather, 0.55, 0.85, 0.55, x + dx, 0.45, 2.6);
+  if (shaped) {
+    for (const x of [-4.2, 4.2]) {
+      room.art('lm_court_table', x, 0, 3.6);
+      for (const dx of [-0.8, 0.8]) { room.art('lm_papers', x + dx, 0.858, 3.45, Math.PI); room.art('lm_court_chair', x + dx, 0.06, 2.6); }
+    }
+    for (const x of [-5.8, 5.8]) room.art('lm_pew', x, 0, 0.4, 0, [1.4375, 1.15, 1.05]);
+  } else {
+    for (const x of [-4.2, 4.2]) {
+      box(white, 0.36, 0.04, 0.28, x - 0.6, 0.87, 3.5);
+      box(white, 0.36, 0.04, 0.28, x + 0.6, 0.87, 3.5);
+      for (const dx of [-0.8, 0.8]) box(leather, 0.55, 0.85, 0.55, x + dx, 0.45, 2.6);
+    }
+    box(gold, 2.3, 0.06, 6.3, -12.4, 1.1, 4.4);
+    for (const x of [-5.8, 5.8]) box(mahogany, 4.6, 0.45, 0.1, x, 1.1, 0.06);
   }
-  box(gold, 2.3, 0.06, 6.3, -12.4, 1.1, 4.4);
-  for (const x of [-5.8, 5.8]) box(mahogany, 4.6, 0.45, 0.1, x, 1.1, 0.06);
 
   // Overhead courtroom chandeliers / warm lighting
   for (const [x, z] of [[-5, 4.5], [5, 4.5], [0, -6.0]] as const) {
+    if (room.art('lm_chandelier', x, 6.0, z)) continue;
     cyl(gold, 0.04, 2.2, x, 7.6, z, 8);
     cyl(gold, 0.65, 0.12, x, 6.5, z, 12);
     box(lampGlow, 1.1, 0.14, 1.1, x, 6.42, z);
   }
-  light(0xffe8c2, 10, 20, 0, 6.2, 4.6);
+  light(0xffe8c2, 36, 24, 0, 5.2, 4.2);
+  front.finish(group);
+  room.finish(group, 80);
 }
