@@ -1,0 +1,96 @@
+/** Every key the game listens to, for the join screen and the Controls page. `code` is the browser key code it stands for. */
+export interface ControlRow {
+  keys: string[];
+  does: string;
+  codes?: string[];
+}
+export type ControlGroupId = 'foot' | 'car' | 'boat' | 'plane' | 'any';
+
+const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'];
+const LOOK_AROUND: ControlRow = { keys: ['Alt'], does: 'Hold to look around with the mouse', codes: ['AltLeft', 'AltRight'] };
+const RECOVER = 'Back to your last safe spot (only at Heat 0)';
+
+export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRow[] }[] = [
+  {
+    id: 'foot',
+    name: 'On foot',
+    rows: [
+      { keys: ['W', 'A', 'S', 'D'], does: 'Walk (or the arrow keys)', codes: MOVE },
+      { keys: ['Mouse'], does: 'Look around' },
+      { keys: ['Shift'], does: 'Sprint', codes: ['ShiftLeft', 'ShiftRight'] },
+      { keys: ['Space'], does: 'Jump', codes: ['Space'] },
+      { keys: ['E'], does: 'Use, pick up, open, get in. Hold it to rob someone you hold up', codes: ['KeyE'] },
+      { keys: ['G'], does: 'Drop what you hold', codes: ['KeyG'] },
+      { keys: ['T'], does: 'Hand what you hold to someone close', codes: ['KeyT'] },
+      { keys: ['1', '2', '3'], does: 'Switch hand slot', codes: ['Digit1', 'Digit2', 'Digit3'] },
+      { keys: ['X'], does: 'Hold to put your mask on, or off at home', codes: ['KeyX'] },
+      { keys: ['Left click'], does: 'Fire (mask on)' },
+      { keys: ['Right click'], does: 'Hold to aim' },
+      { keys: ['R'], does: 'Reload', codes: ['KeyR'] },
+      { keys: ['Q'], does: 'Fit or remove the suppressor', codes: ['KeyQ'] },
+      { keys: ['B'], does: 'Place items in your hideout', codes: ['KeyB'] },
+      { keys: ['[', ']'], does: 'Placing: next item. R turns it, G snaps it, E puts it down', codes: ['BracketLeft', 'BracketRight'] },
+    ],
+  },
+  {
+    id: 'car',
+    name: 'Driving',
+    rows: [
+      { keys: ['W', 'S'], does: 'Gas, and brake or reverse' },
+      { keys: ['A', 'D'], does: 'Steer' },
+      { keys: ['Space'], does: 'Handbrake' },
+      { keys: ['E'], does: 'Get out, or use the shop you stopped at' },
+      LOOK_AROUND,
+      { keys: ['K'], does: 'Lock or unlock the doors', codes: ['KeyK'] },
+      { keys: ['R'], does: RECOVER },
+    ],
+  },
+  {
+    id: 'boat',
+    name: 'Boat',
+    rows: [
+      { keys: ['W', 'S'], does: 'Throttle, and slow or reverse' },
+      { keys: ['A', 'D'], does: 'Steer' },
+      { keys: ['Space'], does: 'Hold for a tighter, sliding turn' },
+      { keys: ['E'], does: 'Step off at a dock or the shore' },
+      LOOK_AROUND,
+      { keys: ['R'], does: `${RECOVER}, or a lift ashore from a wreck` },
+    ],
+  },
+  {
+    id: 'plane',
+    name: 'Plane',
+    rows: [
+      { keys: ['W', 'S'], does: 'More or less engine power' },
+      { keys: ['A', 'D'], does: 'Turn' },
+      { keys: ['↑', '↓'], does: 'Nose up or down (or move the mouse)' },
+      { keys: ['Space'], does: 'Wheel brakes on the ground' },
+      { keys: ['G'], does: 'Drop a smuggling crate' },
+      { keys: ['E'], does: 'Climb out, once you have landed' },
+      LOOK_AROUND,
+      { keys: ['R'], does: RECOVER },
+    ],
+  },
+  {
+    id: 'any',
+    name: 'Anywhere',
+    rows: [
+      { keys: ['P'], does: 'Phone: work, money, Heat', codes: ['KeyP'] },
+      { keys: ['M'], does: 'City map. Click it to set a pin', codes: ['KeyM'] },
+      { keys: ['C'], does: 'Switch camera', codes: ['KeyC'] },
+      { keys: ['H'], does: 'Quick controls card', codes: ['KeyH'] },
+      { keys: ['Esc'], does: 'Close what is open, or this menu', codes: ['Escape'] },
+      { keys: ['F11'], does: 'Full screen', codes: ['F11'] },
+    ],
+  },
+];
+
+/** The handful you need first, for the join screen */
+export const FIRST_CONTROLS: ControlRow[] = [
+  { keys: ['W', 'A', 'S', 'D'], does: 'Walk and drive' },
+  { keys: ['Mouse'], does: 'Look around' },
+  { keys: ['E'], does: 'Use, get in and out' },
+  { keys: ['P'], does: 'Phone: find work' },
+  { keys: ['M'], does: 'City map' },
+  { keys: ['Esc'], does: 'Menu and all controls' },
+];

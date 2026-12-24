@@ -36,6 +36,8 @@ export interface HudCallbacks {
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onPayDebt: () => void;
+  /** The Texts app (#563) */
+  onTexts: (action: 'read' | 'stop') => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
 }
