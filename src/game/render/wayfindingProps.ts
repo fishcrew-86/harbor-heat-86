@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityConfig } from '../data/types';
 import { glowsAtNight } from './atmosphere';
 import { batchStaticMeshes } from './staticBatcher';
+import { prewarmAsyncSubtree } from './shaderWarmup';
 import airDropBeaconUrl from '../../assets/models/airDropBeacon.glb?url';
 import gasTotemUrl from '../../assets/models/gasTotem.glb?url';
 import atmKioskUrl from '../../assets/models/atmKiosk.glb?url';
@@ -83,6 +84,7 @@ function mountModel(parent: THREE.Group, url: string, x: number, y: number, z: n
       o.matrixAutoUpdate = false;
       o.matrixWorldAutoUpdate = false;
     });
+    prewarmAsyncSubtree(instance);
   });
 }
 

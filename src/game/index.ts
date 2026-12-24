@@ -62,6 +62,7 @@ import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { GpsMinimap } from './render/gpsMinimap';
+import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 
 export type HudPanelId = 'phone' | 'hideout' | 'map' | 'help' | 'debug';
 
@@ -94,6 +95,8 @@ declare global {
       getQuality: () => QualityPresetId;
       /** Smoothness probe: per-frame timing and rendered motion since the last call (oldest first), then cleared */
       takeFrameStats: () => FrameStat[];
+      /** Resolves once the initial parallel shader warmup has completed */
+      whenShadersReady?: () => Promise<void>;
     };
   }
 }
@@ -139,8 +142,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (count && !disposed) {
         fleet = new TrafficFleet(data.lanes, crossings, count);
         traffic = new TrafficMeshes(count);
+        traffic.root.visible = false;
         scene.add(traffic.root);
-        syncTraffic();
+        void shaderWarmup.warmupSubtree(traffic.root).then(() => {
+          if (disposed) return;
+          trafficReady = true;
+          syncTraffic();
+        });
       }
       // Solo patrols still need junctions when civilian density is zero.
       if (!wsUrl && !params.has('room') && !sim.traffic && !disposed)
@@ -179,6 +187,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   let traffic: TrafficMeshes | undefined;
+  let trafficReady = false;
   let fleet: TrafficFleet | undefined;
   // The base URL also supports local co-op through BroadcastChannel. Detach
   // the solo fleet from physics, rendering and audio while another tab is here.
@@ -265,6 +274,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
+  const shaderWarmup = createShaderWarmup(renderer, scene, cameraRig.camera, () => postFx.getSceneRenderTarget());
+  setAsyncShaderPrewarmer((obj) => shaderWarmup.warmupSubtree(obj));
   cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders));
   const hud = new GameHUD(
     container,
@@ -327,6 +338,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         : initialQuality.source.toUpperCase();
     hud.setGraphicsQuality(id, sourceTag);
     updateLighting();
+    if (mounted) void shaderWarmup.warmupScene();
     if (paused) renderOnce();
   };
 
@@ -586,7 +598,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
     witnesses.visible = overlaysVisible && snap.isHost;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
-    if (traffic && sim.traffic) traffic.root.visible = snap.isHost;
+    if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;
 
     // Sync vehicles
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
@@ -897,6 +909,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     },
     setQuality: (id) => applyQuality(id, false),
     getQuality: () => activeQuality,
+    whenShadersReady: () => initialWarmup,
   };
 
   const urlTarget = params.get('verifyTarget') as DebugTargetId | null;
@@ -910,17 +923,18 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   if (urlTarget) cameraRig.setVerificationView(urlTarget, urlAngle);
 
   let rafId = 0;
+  let mounted = false;
   let paused = params.get('paused') === '1';
   let agentHarness: AgentHarness | null = null;
-  let lastTime = performance.now();
+  let lastTime = 0;
   let accumulator = 0;
   let fpsEma = 60;
   const FIXED_DT = 1 / 60;
 
   const frame = (now: number) => {
     rafId = requestAnimationFrame(frame);
-    const rawDtMs = now - lastTime;
-    const frameDt = Math.min(0.05, rawDtMs / 1000);
+    const rawDtMs = lastTime ? now - lastTime : 16.67;
+    const frameDt = Math.min(0.05, Math.max(0, rawDtMs / 1000));
     lastTime = now;
     fpsEma = fpsEma * 0.9 + (1000 / Math.max(1, rawDtMs)) * 0.1;
     hud.setFps(Math.round(fpsEma));
@@ -969,11 +983,48 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   };
 
   applyQuality(activeQuality, false);
-  renderOnce();
-  rafId = requestAnimationFrame(frame);
+  syncSceneMeshes(0);
+  updateCameraFocus();
+  cameraRig.update(sim.getLocalAgent(), sim.getLocalVehicle(), sim.vehicles[0], 1 / 60);
+  updateLighting();
+  cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
+  interiorLights?.update(cameraRig.camera.position);
+  const initialWarmup = shaderWarmup.warmupScene();
+  mounted = true;
+
+  let warmupVeil: HTMLDivElement | null = null;
+  if (!params.has('paused') && !navigator.webdriver) {
+    warmupVeil = document.createElement('div');
+    warmupVeil.style.cssText =
+      'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(12,8,24,0.92);color:#fdf3e7;font:700 14px/1.2 monospace;letter-spacing:0.18em;z-index:40;pointer-events:none';
+    const label = document.createElement('div');
+    label.textContent = "WARMING SHADERS · HARBOR CITY '86";
+    const bar = document.createElement('div');
+    bar.style.cssText = 'width:220px;height:4px;background:rgba(255,210,63,0.22);overflow:hidden';
+    const fill = document.createElement('div');
+    fill.style.cssText = 'width:100%;height:100%;background:#ffd23f';
+    bar.appendChild(fill);
+    warmupVeil.append(label, bar);
+    container.appendChild(warmupVeil);
+    void initialWarmup.then(() => {
+      if (disposed) return;
+      warmupVeil?.remove();
+      warmupVeil = null;
+      renderOnce();
+      lastTime = 0;
+      rafId = requestAnimationFrame(frame);
+    });
+  } else {
+    renderOnce();
+    lastTime = 0;
+    rafId = requestAnimationFrame(frame);
+  }
 
   return () => {
     cancelAnimationFrame(rafId);
+    warmupVeil?.remove();
+    setAsyncShaderPrewarmer(null);
+    shaderWarmup.dispose();
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('mousemove', onMouseMove);

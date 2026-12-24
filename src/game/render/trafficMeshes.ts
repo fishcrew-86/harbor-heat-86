@@ -40,10 +40,13 @@ function model(style: 'sedan' | 'coupe', count: number, root: THREE.Group) {
     list.push(geo);
     parts.set(o.material, list);
   });
+  const coloredMats = new Set<THREE.Material>([paint, head, tail, left, right]);
+  const white = new THREE.Color(0xffffff);
   const batches = Array.from(parts, ([material, pieces]) => {
     const batch = new THREE.InstancedMesh(mergeGeometries(pieces), material, count);
     batch.castShadow = material === paint;
     batch.receiveShadow = true;
+    if (coloredMats.has(material)) batch.setColorAt(0, white);
     root.add(batch);
     return batch;
   });

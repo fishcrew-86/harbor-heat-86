@@ -6,6 +6,7 @@ import cabinetUrl from '../../assets/models/hangarCabinet.glb?url';
 import type { BuildingDef, CityConfig } from '../data/types';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
 import { batchStaticMeshes } from './staticBatcher';
+import { prewarmAsyncSubtree } from './shaderWarmup';
 
 /**
  * Dressing for the private hangars at the County Airstrip (#234): an arched metal roof, hazard-striped jambs round
@@ -222,6 +223,7 @@ export function dressHangars(city: CityConfig): THREE.Group {
           o.matrixAutoUpdate = false;
           o.matrixWorldAutoUpdate = false;
         });
+        prewarmAsyncSubtree(instance);
       })
       .catch((err) => console.warn(`Could not load hangar office model for ${p.id}`, err));
   }

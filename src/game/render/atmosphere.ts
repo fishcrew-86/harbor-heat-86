@@ -722,6 +722,7 @@ export interface PostFx {
   /** Adds a screen effect (e.g. speed blur) after bloom and before the film grade. */
   addEffect: (pass: Pass) => void;
   setQuality: (preset: QualityPreset) => void;
+  getSceneRenderTarget: () => THREE.WebGLRenderTarget | null;
   dispose: () => void;
 }
 
@@ -909,6 +910,7 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     setSize: resize,
     addEffect: (pass: Pass) => composer.insertPass(pass, composer.passes.indexOf(grade)),
     setQuality,
+    getSceneRenderTarget: () => (mode === 'direct' ? null : atmo.target),
     dispose: () => {
       atmo.target.depthTexture?.dispose();
       atmo.target.dispose();

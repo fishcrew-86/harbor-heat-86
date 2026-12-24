@@ -5,6 +5,7 @@ import boatUrl from '../../assets/models/boat.glb?url';
 import planeUrl from '../../assets/models/plane.glb?url';
 import { glowsAtNight } from './atmosphere';
 import { batchStaticMeshes } from './staticBatcher';
+import { prewarmAsyncSubtree } from './shaderWarmup';
 
 /** Blender-built vehicle bodies (art/baku/plane.js and boat.js, #306): loading, paint and the named moving parts. */
 export type VehicleModelKind = 'plane' | 'boat';
@@ -115,6 +116,7 @@ export function mountVehicleModel(
       body.add(model);
       delete rigRoot.userData.occlusionFade; // the see-through fade lists a rig's materials once: list the new ones
       ready((name) => model.getObjectByName(name) ?? new THREE.Object3D());
+      prewarmAsyncSubtree(model, true);
     },
   ).catch((err) => {
     delete models[kind]; // try again for the next one

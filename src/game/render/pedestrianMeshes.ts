@@ -118,6 +118,7 @@ export class PedestrianMeshes {
     ditherFade(cloth);
     this.parts = new THREE.InstancedMesh(box, cloth, capacity * 48);
     this.parts.receiveShadow = true;
+    this.parts.setColorAt(0, this.colour.setHex(0xffffff));
     this.shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x151228, transparent: true, opacity: 0.28, depthWrite: false }), capacity);
     for (const mesh of [this.parts, this.shade]) {
