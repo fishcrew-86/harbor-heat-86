@@ -1,0 +1,3 @@
+{"name":"mask_out","says":"a knitted mask pulled out of a jacket pocket","space":"dry","layers":[
+ {"sound":"cloth/rustle","seed":1,"cut":[0,0.5],"fade_out":0.12,"gain":0},
+ {"sound":"cloth/rustle","seed":2,"at":0.16,"cut":[0,0.35],"pitch":3,"fade_out":0.12,"gain":-7}]}
