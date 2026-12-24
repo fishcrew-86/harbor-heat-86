@@ -15,6 +15,28 @@ export const SAVE_SCHEMA_VERSION = 2;
 const STORAGE_KEY = 'harbor_heat_save_v1';
 const careerStorageKeys = new WeakMap<CareerEconomyState, string>();
 const ephemeralCareers = new WeakSet<CareerEconomyState>();
+/** Puts the running game into every save of its career (sim/savedSession.ts). `hold` is true in the middle of a step. */
+export interface SessionWriter {
+  hold(): boolean;
+  capture(): object | undefined;
+}
+const sessionWriters = new WeakMap<CareerEconomyState, SessionWriter>();
+/** Saves that were loaded with a session in them, as they were before logging in changed anything */
+const suspendedSaves = new WeakMap<CareerEconomyState, string>();
+
+export function writeSessionWith(state: CareerEconomyState, writer: SessionWriter): void {
+  sessionWriters.set(state, writer);
+}
+
+/** The career and session this career was loaded from, untouched by login; null when the save has no session */
+export function readSuspendedSave(state: CareerEconomyState): { career: CareerEconomyState; session: unknown } | null {
+  const raw = suspendedSaves.get(state);
+  if (!raw) return null;
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  const career = { ...migrateCareerSave(parsed, state.bayIndex), bayIndex: state.bayIndex };
+  careerStorageKeys.set(career, careerStorageKeys.get(state) ?? STORAGE_KEY);
+  return { career, session: parsed.session };
+}
 /** Saves written before the Harbor Heat '86 rename; read once so nobody loses progress. */
 const LEGACY_STORAGE_KEY = 'chrome_harbor_sandbox_v1';
 
@@ -111,7 +133,8 @@ export function careerProfileForBay(base: string, bay: number | undefined, bays:
 
 /** Pure, lossless save migration (preserves heat, raids, bayIndex, and schemaVersion > 2). */
 export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex = 1): CareerEconomyState {
-  const parsed = { ...raw } as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown };
+  const parsed = { ...raw } as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown; session?: unknown };
+  delete parsed.session; // not part of the career: see readSuspendedSave
   // Migrate pre-rename saves (Syndicate Debt -> Loan Shark Debt)
   if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
   delete parsed.syndicateDebt;
@@ -157,7 +180,7 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
     if (!raw) return createInitialCareerState(bayIndex);
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const migrated = migrateCareerSave(parsed, bayIndex);
-    return {
+    const career: CareerEconomyState = {
       ...migrated,
       bayIndex,
       heat: 0,
@@ -165,6 +188,8 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
       blockedBridgeIds: [],
       activeRaid: null,
     };
+    if (parsed.session) suspendedSaves.set(career, raw);
+    return career;
   } catch {
     return createInitialCareerState(bayIndex);
   }
@@ -383,23 +408,22 @@ export function takeFromStash(state: CareerEconomyState): { ok: boolean; msg: st
 
 export function saveCareerToStorage(state: CareerEconomyState): void {
   if (typeof localStorage === 'undefined' || ephemeralCareers.has(state)) return;
+  const writer = sessionWriters.get(state);
+  if (writer?.hold()) return;
   try {
     if (!state.schemaVersion || state.schemaVersion < SAVE_SCHEMA_VERSION) state.schemaVersion = SAVE_SCHEMA_VERSION;
-    localStorage.setItem(careerStorageKeys.get(state) ?? STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(careerStorageKeys.get(state) ?? STORAGE_KEY, JSON.stringify(writer ? { ...state, session: writer.capture() } : state));
   } catch {
     // ignore quota errors
   }
 }
 
-/** Leaving the page: keeps the time of day in the save that's already there, and touches nothing else in it */
-export function saveTownClock(state: CareerEconomyState): void {
-  if (typeof localStorage === 'undefined' || ephemeralCareers.has(state) || !state.townClock) return;
-  const key = careerStorageKeys.get(state) ?? STORAGE_KEY;
+/** The save as it is in storage right now, whoever wrote it last */
+export function storedSave(state: CareerEconomyState): string | null {
   try {
-    const raw = localStorage.getItem(key);
-    if (raw) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), townClock: state.townClock }));
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(careerStorageKeys.get(state) ?? STORAGE_KEY);
   } catch {
-    // an unreadable or full save stays as it is
+    return null;
   }
 }
 

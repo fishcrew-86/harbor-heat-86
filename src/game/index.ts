@@ -57,7 +57,8 @@ import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/a
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { HARBOR_CITY } from './data/harborCity';
-import { careerProfileForBay, saveTownClock } from './modes/economy';
+import { careerProfileForBay } from './modes/economy';
+import { SavedSession } from './sim/savedSession';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -126,7 +127,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
   const careerProfile = careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays);
   const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
-  sim.wakeAtBed();
+  const session = new SavedSession(sim);
+  session.start();
   fetch(new URL('pedestrians.json', document.baseURI))
     .then((response) => {
       if (!response.ok) throw new Error(String(response.status));
@@ -175,8 +177,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
-  const keepTownClock = () => saveTownClock(sim.career);
-  window.addEventListener('pagehide', keepTownClock);
+  // Phones often drop a hidden page without another word, so hiding it saves too
+  const saveSession = () => session.leave();
+  const saveWhenHidden = () => {
+    if (document.hidden) session.leave();
+  };
+  window.addEventListener('pagehide', saveSession);
+  document.addEventListener('visibilitychange', saveWhenHidden);
   let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
@@ -830,6 +837,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     },
     resetWorld: () => {
       sim.resetWorld();
+      session.attach();
       renderOnce();
     },
     setHeat: (heat) => {
@@ -987,7 +995,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
-    window.removeEventListener('pagehide', keepTownClock);
+    window.removeEventListener('pagehide', saveSession);
+    document.removeEventListener('visibilitychange', saveWhenHidden);
     silenceTraffic();
     renderer.dispose();
     container.innerHTML = '';
