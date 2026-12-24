@@ -62,4 +62,4 @@ Every elevator in Harbor City uses classic 1980s **OTIS** hardware as subtle arc
 
 ### Heat & Heist Rules
 - **Heat 0–2 (Normal / Low Heat):** Elevators operate freely on all unlocked floors, including while carrying loot crates and bulk duffel bags.
-- **Heat 3+ (Police Lockdown / Loud Heist):** Elevators enter **safety lockdown** (`ELEVATOR LOCKDOWN — USE STAIRS`), forcing crews onto interior stairwells, exterior fire escapes, roof hatches, skybridges, or rooftop extraction when the city goes hot.
+- **Heat 3+ (Police Lockdown / Loud Heist):** Elevators enter **safety lockdown** (`ELEVATOR LOCKDOWN — USE STAIRS`), forcing crews onto interior stairwells, exterior fire escapes, roof hatches, skybridges, or rooftop extraction when the city goes hot. Skyscrapers have no stairs: their elevators only refuse trips up (`ELEVATOR LOCKDOWN — DOWN ONLY`).

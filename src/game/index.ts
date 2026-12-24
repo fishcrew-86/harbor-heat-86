@@ -48,13 +48,14 @@ import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
+import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { HARBOR_CITY } from './data/harborCity';
-import { careerProfileForBay } from './modes/economy';
+import { careerProfileForBay, saveTownClock } from './modes/economy';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -172,6 +173,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
+  const keepTownClock = () => saveTownClock(sim.career);
+  window.addEventListener('pagehide', keepTownClock);
   let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
@@ -211,6 +214,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
   }
+  // after the static batches (its doors move), before the light pool (which takes its lights)
+  const lifts = createElevatorMeshes(sim.elevators.states);
+  cityScene.root.add(lifts.root);
   // Interior point lights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
   const interiorLights = params.get('lightpool') === '0' ? null : createInteriorLightPool(cityScene.root);
   scene.add(cityScene.root);
@@ -218,6 +224,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   scene.add(doorMeshes.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
+  const scopeRim = document.createElement('div');
+  scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';
+  container.appendChild(scopeRim);
+  sim.onElevator = (e) => {
+    const me = sim.getLocalAgent().pos;
+    const far = Math.hypot(e.pos.x - me.x, e.pos.z - me.z) + Math.abs(e.pos.y - me.y);
+    if (far < 14) playGameSfx(e.kind === 'depart' ? 'elevator_ride' : 'elevator_chime', 1 - far / 16);
+  };
   glassFx.register(doorMeshes.root);
   const crowd = new PedestrianMeshes();
   const witnesses = new WitnessMarkers();
@@ -354,6 +368,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         document.exitPointerLock?.();
         hud.togglePhone(false);
         hud.toggleHideout(false);
+        hud.toggleHelp(false);
         gps.toggleOverlay(true);
       } else {
         gps.toggleOverlay(false);
@@ -376,7 +391,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       edgePress.add(code);
       if (code === 'KeyC') cameraRig.togglePlayMode();
       if (code === 'KeyH') hud.toggleHelp();
-      if (code === 'KeyV') hud.toggleDebugBar();
+      if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyU') hud.toggleHideout();
       if (code === 'KeyB') sim.hideoutTogglePlacementMode();
@@ -385,6 +400,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         sim.hideoutCancelPlacement();
         hud.togglePhone(false);
         hud.toggleHideout(false);
+        hud.toggleHelp(false);
       }
       // A menu needs the cursor: release the mouse while one is open; the next click into the game recaptures it.
       if (hud.isAnyModalBlockingPointer()) document.exitPointerLock?.();
@@ -402,8 +418,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   };
   const onMouseMove = (e: MouseEvent) => {
     if (pointerLocked() || (e.buttons & 2) !== 0) {
-      mouseLookX += e.movementX;
-      mouseLookY += e.movementY;
+      const k = sim.tower.pose?.kind === 'scope' ? 0.22 : 1; // a telescope turns slowly
+      mouseLookX += e.movementX * k;
+      mouseLookY += e.movementY * k;
     }
   };
   const onMouseDown = (e: MouseEvent) => {
@@ -449,7 +466,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const readInput = (): PlayerInput => {
     const inp = createEmptyPlayerInput();
-    const modalBlocks = hud.phoneOpen || hud.hideoutOpen || gps.open;
+    const modalBlocks = hud.isAnyModalBlockingPointer() || gps.open;
     const drivingWithMap = gps.open && sim.getLocalVehicle() !== null;
     if (!modalBlocks || drivingWithMap) {
       // in a plane (#255) the up/down arrows and the mouse pitch the nose; W/S stay on the throttle
@@ -670,6 +687,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos);
+    lifts.update(snap.localAgent.pos);
+    cameraRig.viewPose = sim.tower.pose?.kind ?? null;
+    scopeRim.style.display = cameraRig.viewPose === 'scope' ? 'block' : 'none';
     labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, cameraRig.camera.position);
@@ -965,6 +985,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
+    window.removeEventListener('pagehide', keepTownClock);
     silenceTraffic();
     renderer.dispose();
     container.innerHTML = '';
