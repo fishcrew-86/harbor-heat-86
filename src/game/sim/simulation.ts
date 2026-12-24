@@ -62,7 +62,7 @@ import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { strikeCivilians } from './civilianHits';
 import { type CivilianEvent, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
 import type { RagdollWorld } from './ragdoll';
-import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { isHauler, VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { cashInFrontSafe, launderSecLeft, launderTimeLeft } from '../modes/frontSafe';
 import {
   hiddenCashCap,
@@ -925,7 +925,7 @@ export class GameSimulation {
     if (distXZ(me.pos, drop) > 5 || Math.abs(me.pos.y - drop.y) > 3) return null;
     if (o.remaining > 0) return { prompt: `Dead-Drop · ${Math.ceil(o.remaining)}s until delivery`, allowed: false };
     const car = this.getLocalVehicle();
-    if (o.bulky && (car?.disabled || (car?.archetype !== 'van' && car?.archetype !== 'truck'))) return { prompt: 'Dead-Drop · bring a van or box truck', allowed: false };
+    if (o.bulky && (car?.disabled || !isHauler(car?.archetype))) return { prompt: 'Dead-Drop · bring a pickup, van or box truck', allowed: false };
     return { prompt: `[E] Collect ${o.label} · ${o.illicit ? 'illicit' : 'legal'}`, allowed: true };
   }
 
@@ -2274,13 +2274,13 @@ export class GameSimulation {
   }
 
   public takesBumper(v: VehicleState): boolean {
-    return v.archetype === 'van' || v.archetype === 'truck';
+    return isHauler(v.archetype) || v.archetype === 'offroad';
   }
 
   public hideoutEquipRamBumper(): void {
     const van = this.getServiceVehicle((v) => this.takesBumper(v));
     if (!van) {
-      this.sandbox.pushEvent('Bring your own Cargo Van or Box Truck here (or sit in it) to fit an Armored Ram Bumper.', 'info');
+      this.sandbox.pushEvent('Bring your own pickup, 4x4, van or box truck here (or sit in it) to fit an Armored Ram Bumper.', 'info');
       return;
     }
     if (van.hasRamBumper) {
@@ -2455,7 +2455,7 @@ export class GameSimulation {
   private spawnVehicle(sp: CityConfig['spawns'][number]) {
     const spec = VEHICLE_ARCHETYPES[sp.archetype];
     const gang = sp.gang ? GANGS[sp.gang] : null;
-    const carColor =
+    const carColor = sp.color ?? (
       sp.archetype === 'police'
         ? 0xf8fafc
         : sp.archetype === 'van'
@@ -2470,7 +2470,7 @@ export class GameSimulation {
                   ? 0xa4383d
                   : sp.gang === 'scrapyard_kings'
                     ? 0x3b7d8e
-                    : 0x5c6b7c;
+                    : 0x5c6b7c);
 
     const isPlayerFleet = sp.id.startsWith('spawn_player_') || sp.id === 'spawn_freight_truck';
     this.vehicles.push({
@@ -2485,7 +2485,7 @@ export class GameSimulation {
       trunkOpen: false,
       trunkSlots: [],
       color: carColor,
-      accentColor: sp.archetype === 'police' ? 0x1d4ed8 : (gang?.primary ?? PLAYER_CREW_COLORS.primary),
+      accentColor: sp.accentColor ?? (sp.archetype === 'police' ? 0x1d4ed8 : (gang?.primary ?? PLAYER_CREW_COLORS.primary)),
       pos: { x: sp.x, y: sp.baseY, z: sp.z },
       vel: { x: 0, y: 0, z: 0 },
       yaw: sp.yaw,
@@ -4330,7 +4330,7 @@ export class GameSimulation {
     if (distXZ(local.pos, { x: drop.x, y: drop.baseY, z: drop.z }) >= drop.radius + 2.5) return;
     const van = loaded ? vehicle : !vehicle && !inHand ? this.parkedFreightNearDropoff(local, drop)?.vehicle : null;
     if (!inHand && (!van || Math.abs(van.speed) >= 1.2 || !cargo.every(i => i.inVehicleTrunkId === van.id))) return;
-    if (offer.cargo !== 'supply' && van?.archetype !== 'van' && van?.archetype !== 'truck') return;
+    if (offer.cargo !== 'supply' && !isHauler(van?.archetype)) return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
     const quote = freightQuote(job, cargo);
     const pay = deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock));
@@ -4530,7 +4530,7 @@ export class GameSimulation {
         if (carryingBulk) {
           return VEHICLE_ARCHETYPES[v.archetype]?.canHoldBulk
             ? `Too big for the cabin · [E] Load it at the ${v.label} rear doors`
-            : `Too big for the cabin · load it into a van or truck`;
+            : `Too big for the cabin · load it into a pickup, van or truck`;
         }
         return `[E] Enter ${v.label}`;
       }

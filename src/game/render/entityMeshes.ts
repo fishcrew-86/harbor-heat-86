@@ -16,6 +16,7 @@ import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { RoadLayout } from '../data/roadLayout';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
@@ -29,6 +30,8 @@ export interface VehicleRig {
   wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
   trunkPivot: THREE.Group;
+  /** The 4x4's rear window, which is out of the way while its tailgate is down */
+  hatch?: THREE.Object3D;
   /** Van / box-truck barn doors (hinged at the rear corners); `userData.openYaw` is their fully open swing. */
   rearDoors: THREE.Group[];
   ramBumperMesh: THREE.Mesh;
@@ -40,7 +43,7 @@ export interface VehicleRig {
    * drawn from here: in a van/truck doorway behind the barn doors, or just under a car's trunk lid.
    */
   cargoAnchor: THREE.Group;
-  cargoStyle: 'doors' | 'lid';
+  cargoStyle: RoadLayout['cargoStyle'];
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];
@@ -117,6 +120,7 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
   rig.trunkPivot.rotation.x += (targetTrunkRot - rig.trunkPivot.rotation.x) * 0.2;
+  if (rig.hatch) rig.hatch.visible = Math.abs(rig.trunkPivot.rotation.x) < 0.1;
   for (const d of rig.rearDoors) {
     const target = v.trunkOpen ? (d.userData.openYaw as number) : 0;
     d.rotation.y += (target - d.rotation.y) * 0.16;
