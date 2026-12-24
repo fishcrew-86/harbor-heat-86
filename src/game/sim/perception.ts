@@ -48,6 +48,8 @@ export class Perception {
   private alarmZone?: SearchZone;
   private unseen = 0;
   private lastCar?: string;
+  /** Cars you have driven in this chase: getting back into one fools nobody (#485) */
+  private readonly usedCars = new Set<string>();
   private readonly finds = new WeakMap<Pedestrian, Vec3>();
   private readonly watching = new WeakMap<Witness, Pedestrian>();
   private readonly levels = new WeakMap<Witness, number>();
@@ -114,8 +116,13 @@ export class Perception {
 
   /** Apply identification and escape before the simulation updates bridge locks. */
   track(dt: number, player: AgentState, agents: readonly AgentState[], hour: number, world: RayWorld, heat: number, outskirts: boolean) {
-    const switched = player.vehicleId && this.lastCar && player.vehicleId !== this.lastCar;
-    if (player.vehicleId) this.lastCar = player.vehicleId;
+    if (!heat) this.usedCars.clear();
+    const switched = player.vehicleId && this.lastCar && player.vehicleId !== this.lastCar && !this.usedCars.has(player.vehicleId);
+    if (this.lastCar) this.usedCars.add(this.lastCar);
+    if (player.vehicleId) {
+      this.lastCar = player.vehicleId;
+      this.usedCars.add(player.vehicleId);
+    }
     if (!heat || !player.alive) {
       if (this.alarmZone) {
         const index = this.zones.indexOf(this.alarmZone);
