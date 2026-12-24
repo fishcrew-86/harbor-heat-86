@@ -83,11 +83,11 @@ export const jobFlowScenarios: JobFlowScenario[] = [
     },
   },
   {
-    name: 'smuggling (#482): a crate dropped onto a solid building ends up where you can reach it',
+    name: 'smuggling (#482): a crate dropped onto a building ends up where you can reach it, indoors or out',
     run: (h) => {
       toHangarOffice(h);
       h.press('interact');
-      const solid = h.sim.city.buildings.find((b) => !b.interior && Math.min(b.width, b.depth) > 16)!;
+      const solid = h.sim.city.buildings.find((b) => b.interior?.dressing === 'walk_in' && Math.min(b.width, b.depth) > 16)!;
       const plane = h.sim.vehicles.find((v) => VEHICLE_ARCHETYPES[v.archetype].air);
       expect(plane, 'no plane to drop from');
       const crate = crates(h)[0];
@@ -100,8 +100,9 @@ export const jobFlowScenarios: JobFlowScenario[] = [
       (h.sim as unknown as { tryKickOutCrate(a: unknown, v: unknown): void }).tryKickOutCrate(h.sim.getLocalAgent(), plane);
       expect(!crate.inVehicleTrunkId, `the crate should leave the hold: ${events(h)[0]}`);
       h.wait(20);
-      const outside = Math.abs(crate.pos.x - solid.x) > solid.width / 2 || Math.abs(crate.pos.z - solid.z) > solid.depth / 2;
-      expect(crate.grounded && outside, `crate landed inside the building at ${crate.pos.x}, ${crate.pos.z}`);
+      expect(crate.grounded && crate.pos.y < 0.6, `crate should come to rest at street level, not at ${crate.pos.y.toFixed(1)}`);
+      const stuckIn = h.sim.city.props.find((q) => q.solid && q.baseY < 1 && Math.abs(crate.pos.x - q.x) < q.width / 2 && Math.abs(crate.pos.z - q.z) < q.depth / 2);
+      expect(!stuckIn, `crate landed inside ${stuckIn?.id}`);
       h.cheatTeleport(crate.pos.x, crate.pos.z, crate.pos.y);
       h.press('interact');
       expect(crate.holderId === h.sim.getLocalAgent().id, `the crate should be in reach: ${h.observe().prompt}`);
