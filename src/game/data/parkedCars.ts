@@ -16,7 +16,7 @@ const spots: { site: Site; car: Omit<SpawnPointDef, 'x' | 'z' | 'baseY' | 'yaw'>
     car: { id: 'parked_marsh_offroad', kind: 'street_car', archetype: 'offroad', label: 'Marsh Runner 4x4', color: 0x4f6b4a, accentColor: 0xe0b04a },
   },
   {
-    site: { id: 'boardwalk_kerb', district: 'Tideline Boardwalk', tierHint: 'exterior', nodes: { parking: { x: -263, baseY: 0, z: 17, yaw: 0 } } },
+    site: { id: 'boardwalk_kerb', district: 'Tideline Boardwalk', tierHint: 'exterior', nodes: { parking: { x: -263, baseY: 0, z: 33, yaw: 0 } } },
     car: { id: 'parked_boardwalk_exotic', kind: 'street_car', archetype: 'exotic', label: 'Boardwalk Stiletto', color: 0xe8e6df, accentColor: 0xff3b7f },
   },
 ];
