@@ -704,7 +704,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     updateTrafficMeshes();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
-    feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
+    feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateLighting();
     interiorLights?.update(cameraRig.camera.position);
     postFx.render();
@@ -868,7 +868,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     } else silenceTraffic();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
-    feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
+    feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateLighting();
     interiorLights?.update(cameraRig.camera.position);
     postFx.render();
