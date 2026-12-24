@@ -311,7 +311,7 @@ export function stepVehiclePhysics(
   if (v.pos.y < -6) recoverVehicle(v);
 }
 
-// Match the body and bumper overhangs in vehicleBodies and entityMeshes.
+// Match the bumper overhangs of the models in art/baku/cars.js.
 // A push bar extends only the nose, so the footprint centre moves forward.
 function roadBody(v: VehicleState) {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
