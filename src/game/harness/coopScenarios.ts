@@ -357,7 +357,7 @@ export const coopScenarios: { name: string; run: () => void }[] = [
     run: coop('relay', (room, earned) => {
       const a = room.join('a'), b = room.join('b');
       room.tick(0.3);
-      expect(a.sim.hideoutAcceptFreightJob(), 'a takes a job');
+      expect(room.click(a, (sim) => sim.hideoutAcceptFreightJob()), 'a takes a job');
       earned(a, 0, ['freight_pallet']);
       room.tick(0.3);
       expect(!b.sim.career.activeFreightJob, "b has no part in a's job");
@@ -387,11 +387,12 @@ export const coopScenarios: { name: string; run: () => void }[] = [
       room.tick(node.durationSec + 0.3);
       earned(a, node.rewardValue);
       const had = [a, b].map((h) => h.sim.career.dirtyCash);
-      expect(b.sim.hideoutAcceptFreightJob(), 'b does something that saves');
+      expect(room.click(b, (sim) => sim.hideoutAcceptFreightJob()), 'b does something that saves');
       earned(b, 0, ['freight_pallet']);
       room.leave(a);
       room.leave(b);
       const back = [room.join('a', { bay: 1 }), room.join('b', { bay: 2 })];
+      expect(!back[0].sim.career.activeFreightJob && back[1].sim.career.activeFreightJob, "b's job belongs to bay 2");
       back.forEach((h, i) => expect(h.sim.career.dirtyCash === had[i], `bay ${i + 1} came back with $${h.sim.career.dirtyCash} instead of $${had[i]}`));
     }),
   },

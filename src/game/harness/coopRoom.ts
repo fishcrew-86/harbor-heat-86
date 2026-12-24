@@ -229,6 +229,11 @@ export class CoopRoom {
     }
   }
 
+  /** Presses one of the game's buttons for this player, in their own browser: anything that saves goes to their storage */
+  click<T>(h: AgentHarness, action: (sim: GameSimulation) => T): T {
+    return this.as(this.player(h), () => action(h.sim));
+  }
+
   /** Everyone plays for `sec`, holding what `held` gives them */
   tick(sec: number, held: [AgentHarness, Partial<PlayerInput>][] = []): void {
     const inputs = new Map(held.map(([h, input]) => [this.player(h), { ...createEmptyPlayerInput(), ...input }]));
