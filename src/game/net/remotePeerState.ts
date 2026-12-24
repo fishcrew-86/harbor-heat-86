@@ -1,5 +1,6 @@
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
-import type { AgentState, Vec3, VehicleArchetypeId } from '../data/types';
+import type { AgentState, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import { followMaskUp } from '../sim/maskUp';
 import type { PeerStatePacket } from './roomSync';
 
 const SNAP_DISTANCE_SQ = 18 * 18;
@@ -22,6 +23,7 @@ export interface RemotePeerMotion {
   walkPhase: number;
   smoothedSpeed: number;
   vehicleArchetype: VehicleArchetypeId;
+  maskUp?: MaskUpState;
   /** The packet being followed and its age, with the course the last two packets show: metres and radians a second */
   packet: PeerStatePacket;
   age: number;
@@ -123,6 +125,7 @@ export function stepRemotePeerMotion(
     motion.wheelSpin += (peer.speed / WHEEL_RADIUS) * dt;
     motion.steer += ((peer.car?.steer ?? 0) - motion.steer) * (1 - Math.exp(-YAW_SMOOTH_RATE * dt));
   }
+  motion.maskUp = followMaskUp(motion.maskUp, peer.maskUp, dt);
   if (dt > 0 && !peer.inVehicle && motion.smoothedSpeed > 0.25) {
     motion.walkPhase += dt * motion.smoothedSpeed * 1.6;
   }
@@ -166,5 +169,6 @@ export function buildSyntheticPeerAgent(motion: RemotePeerMotion, peer: PeerStat
     slots: [carryingBulk ? 'peer_bulk' : null, null, null],
     insideBuildingId: null,
     masked: Boolean(peer.masked),
+    maskUp: motion.maskUp,
   };
 }

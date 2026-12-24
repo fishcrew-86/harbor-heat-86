@@ -32,6 +32,8 @@ export interface PeerStateWire {
   car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
+  /** Putting the Mask on or taking it off, and the seconds since they started */
+  maskUp?: { to: boolean; sec: number };
   ts?: number;
 }
 
