@@ -182,6 +182,7 @@ export function parseWords(words: string[]): HarnessCommand {
           sprint: bool(flags.sprint),
           fire: bool(flags.fire),
           aim: bool(flags.aim),
+          mask: bool(flags.mask),
         },
       };
     case 'goto':

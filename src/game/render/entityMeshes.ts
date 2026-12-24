@@ -6,6 +6,7 @@ import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
+import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, type BulkHold, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
@@ -51,8 +52,6 @@ export interface VehicleRig {
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];
-  /** A boat's foam wake (#233), stretched behind it with speed */
-  wake?: THREE.Mesh;
   /** Moves the parts of a Blender-built body: propeller, control surfaces, helm (#306) */
   animate?: (v: VehicleState, elapsed: number) => void;
 }
@@ -120,16 +119,6 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // landing thump (#135): the body sinks on its springs, wheels stay on the road
   rig.bodyGroup.position.y = -v.suspension;
   rig.ramBumperMesh.visible = v.hasRamBumper;
-  if (rig.wake) {
-    const s = Math.abs(v.speed);
-    rig.wake.visible = s > 1.2;
-    rig.wake.scale.set(0.7 + Math.min(1, s / 20) * 0.6, 1, Math.max(0.01, s * 0.45));
-    // white water at the transom once it's moving
-    for (const c of rig.root.children) {
-      if (c.userData.foam === 'boil') c.visible = s > 1.2;
-    }
-  }
-
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
   rig.trunkPivot.rotation.x += (targetTrunkRot - rig.trunkPivot.rotation.x) * 0.2;
@@ -383,6 +372,15 @@ const bendElbow = (arm: THREE.Group, bend: number) => (arm.userData.elbow as THR
 /** Puts the ski mask on or off, with the hair tucked under it */
 export function setMasked(rig: AgentRig, masked: boolean): void {
   rig.maskMesh.visible = masked;
+  // back where it is worn, after a mask-up moved it (maskPose.ts)
+  const worn = (rig.maskMesh.userData.worn ??= rig.maskMesh.position.clone()) as THREE.Vector3;
+  rig.maskMesh.position.copy(worn);
+  rig.maskMesh.rotation.x = rig.head.rotation.x = 0;
+  rig.maskMesh.scale.setScalar(1);
+  rig.hair?.scale.setScalar(1);
+  for (const arm of [rig.leftArm, rig.rightArm]) arm.position.copy((arm.userData.joint ??= arm.position.clone()) as THREE.Vector3);
+  if (rig.maskMesh.userData.geometry) rig.maskMesh.geometry = rig.maskMesh.userData.geometry as THREE.BufferGeometry;
+  if (rig.maskMesh.userData.material) rig.maskMesh.material = rig.maskMesh.userData.material as THREE.Material;
   if (rig.hair) rig.hair.visible = !masked;
 }
 
@@ -476,6 +474,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -0.06;
     rig.leftArm.rotation.z = 0.06;
   }
+  if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
 }
 
 /**

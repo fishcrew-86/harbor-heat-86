@@ -67,7 +67,7 @@ export class LabStations {
     if (s.kind === 'run' && this.running(s.id, now)) return null;
     if (s.kind === 'sample') {
       if (labVisit(career).taken.includes(s.id)) return 'Empty: restocked tomorrow';
-      return local.masked ? `[E] ${s.action}` : '[X] Mask up to take the sample case';
+      return local.masked ? `[E] ${s.action}` : 'Hold [X] Mask up to take the sample case';
     }
     return `[E] ${s.action}`;
   }
@@ -93,7 +93,7 @@ export class LabStations {
       }
       case 'sample':
         if (visit.taken.includes(s.id)) return { text: 'Empty: restocked tomorrow.', tone: 'info' };
-        if (!local.masked) return { text: 'Mask up first [X].', tone: 'info' };
+        if (!local.masked) return { text: 'Mask up first: hold [X].', tone: 'info' };
         return { text: 'Took a SynChem sample case. The fence buys these.', tone: 'gold', sample: true, firstTheft: visit.taken.length === 0 };
       default: {
         if (s.id === 'visitor_log') {
