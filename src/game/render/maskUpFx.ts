@@ -85,16 +85,17 @@ export class MaskUpFx {
     this.view.add(this.mask);
     scene.add(this.view);
     this.ring.className = 'hh-maskup';
-    this.ring.innerHTML = '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27"/><circle class="hh-mu-arc" cx="32" cy="32" r="27"/></svg><b></b><span></span>';
+    this.ring.innerHTML = '<svg viewBox="0 0 64 64"><circle class="hh-mu-back" cx="32" cy="32" r="27"/><circle cx="32" cy="32" r="27"/><circle class="hh-mu-arc" cx="32" cy="32" r="27"/></svg><b></b><span></span>';
     this.arc = this.ring.querySelector('.hh-mu-arc')!;
     this.left = this.ring.querySelector('b')!;
     this.label = this.ring.querySelector('span')!;
     this.dark.enabled = false;
     const style = document.createElement('style');
     style.textContent = `
-      .hh-maskup { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; pointer-events: none; z-index: 31; display: none; color: #fff7e6; text-align: center; font: 700 15px/72px 'Bahnschrift', 'DIN Alternate', 'Arial Narrow', sans-serif; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
-      .hh-maskup svg { position: absolute; inset: 0; transform: rotate(-90deg); filter: drop-shadow(0 0 2px #000); }
+      .hh-maskup { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; pointer-events: none; z-index: 31; display: none; color: #fff7e6; text-align: center; font: 700 15px/72px 'Bahnschrift', 'DIN Alternate', 'Arial Narrow', sans-serif; text-shadow: 0 0 3px #000, 0 1px 2px #000; will-change: transform; } /* a layer of its own: it changes every frame, the HUD does not */
+      .hh-maskup svg { position: absolute; inset: 0; transform: rotate(-90deg); }
       .hh-maskup circle { fill: none; stroke: rgba(255,247,230,0.25); stroke-width: 4; }
+      .hh-maskup .hh-mu-back { stroke: rgba(0,0,0,0.35); stroke-width: 7; }
       .hh-maskup .hh-mu-arc { stroke: #fff7e6; stroke-dasharray: ${RING}; }
       .hh-maskup b { position: relative; font-variant-numeric: tabular-nums; }
       .hh-maskup span { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); font-size: 14px; line-height: 1; letter-spacing: 0.08em; white-space: nowrap; }
@@ -134,8 +135,10 @@ export class MaskUpFx {
     this.ring.style.display = holding && overlays ? 'block' : 'none';
     if (m && holding) {
       this.arc.style.strokeDashoffset = String(RING * (1 - maskHold(m)));
-      this.left.textContent = Math.max(0, MASK_HOLD_SEC - m.sec).toFixed(1);
-      this.label.textContent = m.to ? 'PREPARING MASK' : 'REMOVING MASK';
+      const left = Math.max(0, MASK_HOLD_SEC - m.sec).toFixed(1);
+      const label = m.to ? 'PREPARING MASK' : 'REMOVING MASK';
+      if (this.left.textContent !== left) this.left.textContent = left;
+      if (this.label.textContent !== label) this.label.textContent = label;
     }
     const t = pullAt(m);
     this.view.visible = Boolean(m) && firstPerson;

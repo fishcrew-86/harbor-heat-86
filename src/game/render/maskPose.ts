@@ -34,9 +34,12 @@ const MASK: Key[] = [
   [0.52, 0, 0.2, 0.36, -0.1, 0.8, 1.15],
   [0.59, 0, 0.42, 0.24, -0.2, 0.85, 1.22],
   [0.65, 0, 0.47, 0.03, -0.1, 0.9, 1.22],
-  [0.82, 0, 0.05, 0, 0, 1, 1.2],
+  [0.74, 0, 0.24, 0.07, 0, 1, 1.24],
+  [0.82, 0, 0.05, 0.05, 0, 1, 1.22],
   [0.9, 0, 0, 0, 0, 1, 1],
 ];
+/** Its narrow neck is also pulled open front to back while it passes the nose */
+const DEEP: Key[] = [[0.6, 1], [0.7, 1.35], [0.8, 1.35], [0.88, 1]];
 /** Each hand against the mask: out to the side, up, forward (m) */
 const GRIP: Key[] = [
   [0, 0.1, 0.02, 0.03],
@@ -84,7 +87,7 @@ export function poseMaskUp(rig: AgentRig, m: MaskUpState): void {
   const [x, y, z, nod, full, open] = track(MASK, t);
   mask.position.add(target.set(x, y, z)); // setMasked put it back in place first
   mask.rotation.x = nod;
-  mask.scale.set(open, full, open);
+  mask.scale.set(open, full, open * track(DEEP, t)[0]);
   rig.head.rotation.x = track(NOD, t)[0];
 
   const [weight] = track(REACH, t);
