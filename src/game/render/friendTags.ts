@@ -33,14 +33,15 @@ export class FriendTags extends THREE.Group {
     ctx.font = FONT;
     canvas.width = Math.ceil(ctx.measureText(label).width) + 44;
     canvas.height = HEIGHT;
-    ctx.fillStyle = 'rgba(18, 24, 41, 0.86)';
+    ctx.fillStyle = '#121829';
     ctx.fillRect(0, 0, canvas.width, HEIGHT);
     ctx.fillStyle = color;
-    ctx.fillRect(0, HEIGHT - 7, canvas.width, 7);
+    ctx.fillRect(5, 5, canvas.width - 10, HEIGHT - 10);
+    ctx.fillStyle = '#121829';
     ctx.font = FONT; // setting the size cleared it
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, canvas.width / 2, HEIGHT / 2 - 2);
+    ctx.fillText(label, canvas.width / 2, HEIGHT / 2 + 2);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     return { map, aspect: canvas.width / HEIGHT };
@@ -62,13 +63,13 @@ export class FriendTags extends THREE.Group {
       if (tag?.look !== look) {
         if (tag) this.drop(peer.peerId, tag);
         const { map, aspect } = this.paint(marker.label, marker.color);
-        tag = { sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false })), look, aspect };
+        tag = { sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: false, fog: false })), look, aspect };
         this.tags.set(peer.peerId, tag);
         this.add(tag.sprite);
       }
       const { sprite, aspect } = tag;
-      // the same size on screen from a few metres on, so it can still be read across the street
-      const size = Math.min(1.7, Math.max(0.2, range * 0.027));
+      // it writes depth, or the haze behind it washes it out; the same size on screen from a few metres on, so it can still be read across the street
+      const size = Math.min(2.4, Math.max(0.24, range * 0.036));
       sprite.visible = true;
       sprite.material.opacity = tagStrength(range);
       sprite.scale.set(size * aspect, size, 1);
