@@ -92,16 +92,7 @@ export class RoomSyncAdapter {
     this.roomId = roomId;
     this.callbacks = callbacks;
     this.peerId = crew?.peerId ?? `runner_${Math.random().toString(36).slice(2, 7)}`;
-    if (crew) {
-      crew.start((msg) => {
-        try {
-          this.handleIncoming(msg);
-        } catch (error) {
-          console.error('Could not use a message from the crew', error);
-        }
-      });
-      return;
-    }
+    if (crew) return; // see `open`
 
     if (typeof BroadcastChannel !== 'undefined') {
       this.channel = new BroadcastChannel(`harbor-heat-${roomId}`);
@@ -109,6 +100,17 @@ export class RoomSyncAdapter {
     }
 
     this.connect();
+  }
+
+  /** Once the town stands: the crew server may already have sent news about it, and that comes only once */
+  public open(): void {
+    this.crew?.start((msg) => {
+      try {
+        this.handleIncoming(msg);
+      } catch (error) {
+        console.error('Could not use a message from the crew', error);
+      }
+    });
   }
 
   /** Opens the relay connection when there is none. A lost one is tried again every few seconds while the game runs. */

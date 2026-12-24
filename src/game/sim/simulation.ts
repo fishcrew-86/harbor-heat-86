@@ -584,6 +584,7 @@ export class GameSimulation {
     this.registerModule(createTaxiModule(this));
     this.registerModule(createWelcomeModule(this));
     this.resetWorld();
+    this.roomSync.open();
   }
 
   private playerName = '';
