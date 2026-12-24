@@ -103,8 +103,9 @@ function pose(car: Driver) {
 }
 
 /** What each civilian drives */
-export const TRAFFIC_KINDS = ['sedan', 'coupe'] as const;
-export const trafficKind = (id: number): (typeof TRAFFIC_KINDS)[number] => (id % 3 === 0 ? 'coupe' : 'sedan');
+export const TRAFFIC_KINDS = ['sedan', 'coupe', 'pickup', 'muscle', 'offroad'] as const;
+const MIX = ['coupe', 'sedan', 'pickup', 'sedan', 'offroad', 'sedan', 'coupe', 'pickup', 'muscle', 'sedan'] as const;
+export const trafficKind = (id: number): (typeof TRAFFIC_KINDS)[number] => MIX[id % MIX.length];
 
 /** Host-only lane simulation. Traffic never occupies an owned vehicle slot. */
 export class TrafficFleet {

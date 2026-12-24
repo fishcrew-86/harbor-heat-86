@@ -36,6 +36,7 @@ import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
+import { crewMapScenarios } from './crewMapScenarios';
 import { gunScenarios } from './gunScenarios';
 import { holdUpScenarios } from './holdUpScenarios';
 import { onFootAIScenarios } from './onFootAIScenarios';
@@ -4245,7 +4246,7 @@ const scenarios: Scenario[] = [
 
       // 3. Walls stop bullets: player and bot on opposite sides of a building.
       const wall = s.staticColliders
-        .filter((b) => !b.isBarricade && b.maxY > 4 && b.maxX - b.minX > 6 && b.maxZ - b.minZ > 6)
+        .filter((b) => !b.isBarricade && b.maxY > 4 && b.minY < 0.5 && b.maxX - b.minX > 6 && b.id.endsWith('_wn')) // a north wall without a door, however thin
         .sort((a, b) => Math.hypot((a.minX + a.maxX) / 2 - me.pos.x, (a.minZ + a.maxZ) / 2 - me.pos.z) - Math.hypot((b.minX + b.maxX) / 2 - me.pos.x, (b.minZ + b.maxZ) / 2 - me.pos.z))[0];
       expect(wall, 'no building to test against');
       const cx = (wall.minX + wall.maxX) / 2;
@@ -4892,6 +4893,10 @@ const scenarios: Scenario[] = [
       gang.botHostileToLocal = false;
       h.hold({}, 0.1);
       expect(bots.every(a => a.botState === 'patrol'), 'resume patrol after pursuit');
+      // step out of the gang car's way: bumping into it would rightly start the chase again
+      h.cheatTeleport(starts[0].x + 40, starts[0].z);
+      // a cruiser caught mid-turn finishes it before it takes its place in a lane
+      for (let i = 0; i < 20 && !patrols.every(v => sim.traffic!.patrolBody(v)); i++) h.hold({}, 0.5);
       expect(patrols.every(v => sim.traffic!.patrolBody(v)), 'rejoin lane traffic after pursuit');
     },
   },
@@ -6626,6 +6631,7 @@ const scenarios: Scenario[] = [
       expect(level() === 2 && !h.sim.career.heat, 'a second body raises the zone without personal Heat');
     },
   },
+  ...crewMapScenarios,
   ...gunScenarios,
   ...holdUpScenarios,
   ...onFootAIScenarios,
@@ -6776,6 +6782,7 @@ function estimateWeight(name: string, cached: Record<string, number>): number {
 const STATIC_SCENARIO_FILES = new Set([
   'crewScenarios.ts',
   'civilianScenarios.ts',
+  'crewMapScenarios.ts',
   'gunScenarios.ts',
   'holdUpScenarios.ts',
 ]);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAB, CROWN_D, CROWN_W, LOBBY_CEILING, TOP_CEILING, TOP_Y } from '../data/creditTower';
-import { applyWindowUVs, createWindowMaterial, neonMaterial } from './atmosphere';
-import { createInteriorKit, type Draw } from './interiorKit';
+import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
+import { towerBody, towerCrown, towerFront, towerHelipad, towerRoofHouse, towerTerrace } from './towerShell';
 
 /**
  * Harbor Credit Tower's look (#241), in each building's local metres. Solid shapes are data/creditTower.ts; the doors
@@ -15,9 +15,10 @@ const BRONZE = { bg: '#2a1c14', fg: '#f3e2b4', trim: '#c79a4c' };
 
 function materials(kit: ReturnType<typeof createInteriorKit>) {
   const { std, glow } = kit;
+  const trim = std(0xd9b364, 0.4, 0.25);
   return {
-    stone: std(0xcfc6b4, 0.55), pale: std(0xe6dfcf, 0.85), walnut: std(0x86573a, 0.5), dark: std(0x3a2c25, 0.6),
-    brass: std(0xd9b364, 0.4, 0.25), leather: std(0x96493f, 0.6), green: std(0x4f6d46, 0.95), soil: std(0x3a2c22, 1),
+    trim, stone: std(0xcfc6b4, 0.55), pale: std(0xe6dfcf, 0.85), walnut: std(0x86573a, 0.5), dark: std(0x3a2c25, 0.6),
+    brass: trim, leather: std(0x96493f, 0.6), green: std(0x4f6d46, 0.95), soil: std(0x3a2c22, 1),
     black: std(0x17191b, 0.5), cream: std(0xece4d0, 0.8), steel: std(0x8f989a, 0.4, 0.5), carpet: std(0x8d4144, 0.98),
     lamp: glow(0xfff1d2, 0xffdfae, 0.6, 0.32), amber: glow(0xffc45a, 0xffa020, 0.7, 1.6),
     glass: new THREE.MeshStandardMaterial({ color: 0xbfd8dd, roughness: 1, transparent: true, opacity: 0.14, depthWrite: false }),
@@ -86,60 +87,8 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   const { std, box, cyl, light, paint, face, sign } = kit;
   const m = materials(kit);
   const { sofa, plant, table } = furniture(kit, m);
-  const wall = std(color, 0.84, 0.06);
-  const plinth = std(0x3a3e45, 0.88, 0.1);
-
-  /* ---------------- shell: a windowed tower on a glazed ground storey ---------------- */
-  const bodyH = TOP_Y - 0.4 - LOBBY_CEILING;
-  const geo = new THREE.BoxGeometry(W, bodyH, D);
-  applyWindowUVs(geo, W, bodyH, D);
-  const uv = geo.attributes.uv as THREE.BufferAttribute;
-  for (let i = 0; i < 24; i++) if (i < 8 || i > 15) uv.setY(i, uv.getY(i) + LOBBY_CEILING / 28); // the windows stay where they were
-  const body = new THREE.Mesh(geo, createWindowMaterial(color, 1.25));
-  body.position.y = LOBBY_CEILING + bodyH / 2;
-  body.castShadow = body.receiveShadow = true;
-  group.add(body);
-  box(neonMaterial(accent, 2.6), W + 0.22, 1.1, D + 0.22, 0, TOP_Y - 0.95, 0);
-
-  /** A street wall: `along` its length, holes as [from, to, sill, head] */
-  const street = (len: number, holes: [number, number, number, number][], x: number, z: number, turned: boolean) => {
-    const put = (mat: THREE.Material, a: number, b: number, y0: number, y1: number, thick: number) => {
-      if (b - a < 0.01 || y1 - y0 < 0.01) return;
-      const mid = (a + b) / 2;
-      box(mat, turned ? thick : b - a, y1 - y0, turned ? b - a : thick, x + (turned ? 0 : mid), (y0 + y1) / 2, z + (turned ? mid : 0)).castShadow = mat !== m.glass;
-    };
-    let at = -len / 2;
-    for (const [a, b, sill, head] of holes) {
-      put(wall, at, a, 0, LOBBY_CEILING, 0.4);
-      put(plinth, at, a, 0, 0.9, 0.5);
-      put(wall, a, b, head, LOBBY_CEILING, 0.4);
-      if (sill > 0) {
-        put(plinth, a, b, 0, sill, 0.5);
-        put(m.glass, a, b, sill, head, 0.04);
-        const n = Math.round((b - a) / 2);
-        for (let i = 0; i <= n; i++) {
-          const c = a + ((b - a) * i) / n;
-          put(m.brass, Math.max(a, c - 0.05), Math.min(b, c + 0.05), sill, head, 0.16);
-        }
-        put(m.brass, a, b, sill, sill + 0.08, 0.2);
-        put(m.brass, a, b, head - 0.08, head, 0.2);
-      }
-      at = b;
-    }
-    put(wall, at, len / 2, 0, LOBBY_CEILING, 0.4);
-    put(plinth, at, len / 2, 0, 0.9, 0.5);
-  };
-  street(W, [[-12.4, -4, 0.9, 4.3], [-2.2, 2.2, 0, 3.4], [4, 12.4, 0.9, 4.3]], 0, -D / 2 + 0.2, false);
-  street(W, [], 0, D / 2 - 0.2, false);
-  for (const s of [-1, 1]) street(D - 0.8, [[-10.6, -1, 0.9, 4.3]], s * (W / 2 - 0.2), 0, true);
-  // the canopy over the street doors
-  box(m.dark, 7, 0.28, 2.6, 0, 3.75, -D / 2 - 1.2).castShadow = true;
-  box(m.brass, 7.1, 0.12, 2.7, 0, 3.58, -D / 2 - 1.2);
-  for (const x of [-2.2, 0, 2.2]) box(m.lamp, 0.5, 0.04, 0.5, x, 3.51, -D / 2 - 1.2);
-  light(0xffe2b4, 6, 10, 0, 2.6, -D / 2 - 2);
-  // a stone band up to the first whole row of windows (they are 3.5 m apart), with the tower's name on it
-  box(std(color, 0.7), W + 0.1, 7 - LOBBY_CEILING, D + 0.1, 0, (7 + LOBBY_CEILING) / 2, 0).castShadow = true;
-  for (const y of [LOBBY_CEILING + 0.1, 6.9]) box(std(0x8a7040, 1, 0), W + 0.24, 0.22, D + 0.24, 0, y, 0);
+  towerBody(kit, group, m, W, D, TOP_Y, color, accent);
+  towerFront(kit, m, m.dark, W, D, 2.6, color, 0x8a7040);
   sign('HARBOR CREDIT TOWER', '', 9, 1.05, 0, 6.1, -D / 2 - 0.12, N, BRONZE, m.brass);
 
   /* ---------------- the lobby ---------------- */
@@ -249,6 +198,7 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   }
   sign('TELEPHONES', '', 2, 0.34, 7, 2.5, 12.5, N, BRONZE, m.brass);
   sign('MAIL', '', 1.2, 0.34, -7, 2.5, 12.5, N, BRONZE, m.brass);
+  mergeStatic(group, m.glass);
 }
 
 export function dressCreditTowerTop(group: THREE.Group, color: number, accent: number): void {
@@ -257,34 +207,9 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   const m = materials(kit);
   const { sofa, plant, table, scope } = furniture(kit, m);
   const wall = std(color, 0.84, 0.06);
-  const hw = CROWN_W / 2;
-  const hd = CROWN_D / 2;
   const H = 6;
 
-  /* ---------------- the glass crown ---------------- */
-  for (const s of [-1, 1]) {
-    box(wall, CROWN_W, H - TOP_CEILING - 0.4, 0.3, 0, (H - 0.4 + TOP_CEILING) / 2, s * (hd - 0.15)).castShadow = true;
-    box(wall, 0.3, H - TOP_CEILING - 0.4, CROWN_D, s * (hw - 0.15), (H - 0.4 + TOP_CEILING) / 2, 0).castShadow = true;
-    for (const t of [-1, 1]) box(wall, 0.5, TOP_CEILING, 0.5, s * (hw - 0.25), TOP_CEILING / 2, t * (hd - 0.25)).castShadow = true;
-  }
-  /** One glazed side: panes about 2.1 m wide between brass mullions, with room for a door in the middle */
-  const glaze = (len: number, x: number, z: number, turned: boolean, door: boolean) => {
-    const put = (mat: THREE.Material, w: number, h: number, thick: number, t: number, y: number) =>
-      box(mat, turned ? thick : w, h, turned ? w : thick, x + (turned ? 0 : t), y, z + (turned ? t : 0));
-    const runs = door ? [[-len / 2, -1.6], [1.6, len / 2]] : [[-len / 2, len / 2]];
-    for (const [a, b] of runs) {
-      const n = Math.round((b - a) / 2.1);
-      put(m.glass, b - a, TOP_CEILING, 0.03, (a + b) / 2, TOP_CEILING / 2);
-      put(m.brass, b - a, 0.14, 0.14, (a + b) / 2, 0.07);
-      for (let i = 0; i <= n; i++) put(m.brass, 0.07, TOP_CEILING, 0.14, a + ((b - a) * i) / n, TOP_CEILING / 2);
-    }
-    if (door) put(m.glass, 3.2, TOP_CEILING - 2.9, 0.03, 0, (TOP_CEILING + 2.9) / 2);
-  };
-  glaze(CROWN_W - 0.9, 0, -hd + 0.15, false, true);
-  glaze(CROWN_W - 0.9, 0, hd - 0.15, false, false);
-  glaze(CROWN_D - 0.9, hw - 0.15, 0, true, true);
-  glaze(CROWN_D - 0.9, -hw + 0.15, 0, true, false);
-  box(neonMaterial(accent, 2.6), CROWN_W + 0.16, 0.3, CROWN_D + 0.16, 0, H - 0.7, 0);
+  towerCrown(kit, m, CROWN_W, CROWN_D, color, accent);
 
   /* ---------------- the executive floor ---------------- */
   box(m.carpet, 6.4, 0.02, 9, -6.9, 0.075, -3);
@@ -394,13 +319,8 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   sign('EXECUTIVE FLOOR', '', 2.6, 0.34, 0, 3.5, CAB.z - CAB.depth / 2 - 0.15, N, BRONZE, m.brass);
 
   /* ---------------- the terrace ---------------- */
-  const paving = std(0xa79d8b, 0.92);
+  towerTerrace(kit, m, W, D);
   for (const s of [-1, 1]) {
-    box(paving, W - 0.8, 0.03, 3.6, 0, 0.015, s * 10.8);
-    box(paving, 3.6, 0.03, CROWN_D, s * 12.8, 0.015, 0);
-    box(m.brass, W, 0.05, 0.46, 0, 1.12, s * (D / 2 - 0.2));
-    box(m.brass, 0.46, 0.05, D, s * (W / 2 - 0.2), 1.12, 0);
-    for (let i = -2; i <= 2; i++) box(m.lamp, 0.4, 0.08, 0.04, i * 5.6, 0.45, s * (D / 2 - 0.42));
     box(m.steel, 3, 1.5, 1.8, s * 5, 0.78, 10.9);
     for (let i = 0; i < 7; i++) box(m.black, 2.6, 0.05, 0.02, s * 5, 0.4 + i * 0.16, 9.99);
   }
@@ -408,29 +328,9 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
 
   /* ---------------- the helipad ---------------- */
   const tar = std(0x4b4f52, 0.95);
-  const white = std(0xe9e6dc, 0.8);
   box(tar, CROWN_W - 0.6, 0.03, CROWN_D - 0.6, 0, H + 0.015, 0);
-  const ring = (r0: number, r1: number, mat: THREE.Material, y: number) => {
-    const g = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 48), mat);
-    g.rotation.x = -N / 2;
-    g.position.set(0, H + y, -2.6);
-    g.receiveShadow = true;
-    group.add(g);
-  };
-  ring(4.7, 5.1, white, 0.045);
-  ring(5.35, 5.5, std(accent, 0.6), 0.045);
-  box(white, 0.55, 0.02, 3.6, -1.1, H + 0.045, -2.6);
-  box(white, 0.55, 0.02, 3.6, 1.1, H + 0.045, -2.6);
-  box(white, 1.7, 0.02, 0.55, 0, H + 0.045, -2.6);
-  for (let i = 0; i < 12; i++) cyl(m.amber, 0.1, 0.1, Math.sin((i * N) / 6) * 5.9, H + 0.08, -2.6 + Math.cos((i * N) / 6) * 5.9, 'y', 8);
-  // the elevator's roof house, its mast and beacon
-  box(wall, 3.6, 0.2, 3.1, 0, H + 3.1, CAB.z).castShadow = true;
-  light(0xffdcae, 5, 11, 0, H + 2.4, CAB.z - 3);
-  box(wall, 1.6, 0.4, 0.22, 0, H + 2.8, CAB.z - CAB.depth / 2);
-  // a lamp either side of the floor counter, clear of it
-  for (const x of [-1.1, 1.1]) box(m.lamp, 0.3, 0.12, 0.14, x, H + 2.82, CAB.z - CAB.depth / 2 - 0.17);
-  cyl(m.steel, 0.07, 5, 1, H + 5.7, CAB.z + 0.6, 'y', 8);
-  box(neonMaterial(0xff2030, 4), 0.4, 0.4, 0.4, 1, H + 8.3, CAB.z + 0.6);
+  towerHelipad(kit, group, accent, m.amber, -2.6, 5.5);
+  towerRoofHouse(kit, m, wall, CAB.z - CAB.depth / 2);
   box(m.steel, 3, 1.3, 1.8, 6.5, H + 0.68, 7.2);
   cyl(m.black, 0.6, 0.06, 6.5, H + 1.36, 7.2, 'y', 18);
   const red = std(0xb8402f, 0.6);
@@ -443,4 +343,5 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   sock.position.set(9.65, H + 2.75, -8.3);
   group.add(sock);
   scope(-9.8, -7.8, 2.4, H);
+  mergeStatic(group, m.glass);
 }
