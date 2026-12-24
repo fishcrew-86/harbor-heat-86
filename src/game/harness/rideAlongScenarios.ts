@@ -1,4 +1,6 @@
 import type { VehicleArchetypeId } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { createItem } from '../sim/itemSystem';
 import { createRemotePeerMotion, stepRemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
 import { AgentHarness } from './agentHarness';
@@ -132,6 +134,74 @@ export const rideAlongScenarios: { name: string; run: () => void }[] = [
       b.wait(0.1);
       expect(!b.sim.rideAlong.ride && !me(b).vehicleId, 'the ride ends with its driver');
       expect(me(b).pos.y > b.sim.city.waterY + 1, 'the passenger should be on dry ground');
+    },
+  },
+  {
+    name: "passengers (#238): beside a friend's car, [E] still takes loot at your feet and loads your own truck first",
+    run: () => {
+      for (const holding of [false, true]) {
+        const { hs: [a, b], tick } = room('a_driver', 'b_rider');
+        const car = drive(a, 'spawn_burner_1', 'sedan');
+        tick(0.2);
+        standBeside(b, car.pos);
+        const you = me(b);
+        const truck = b.sim.vehicles.find((v) => !v.impounded)!;
+        for (const v of b.sim.vehicles) v.pos.x += 400;
+        for (const i of b.sim.items) i.consumed = true;
+        you.slots.fill(null);
+        const load = createItem(holding ? 'freight_pallet' : 'cyber_stash', { ...you.pos });
+        b.sim.items.push(load);
+        if (holding) {
+          // your truck beside the friend's sedan, with you at its rear doors
+          you.pos.x = car.pos.x + 3;
+          Object.assign(truck, { archetype: 'truck', driverId: null, yaw: 0, trunkOpen: true, trunkSlots: [] });
+          truck.pos = { ...you.pos, z: you.pos.z + VEHICLE_ARCHETYPES.truck.length / 2 + 0.8 };
+          load.holderId = you.id;
+          you.slots[you.activeSlot] = load.id;
+        } else {
+          you.pos.x = car.pos.x + 3.5;
+          load.pos = { ...you.pos };
+        }
+        const prompt = b.sim.getSnapshot().contextPrompt ?? '';
+        expect(prompt.includes(holding ? 'Load' : 'Pick up'), `the prompt says "${prompt}"`);
+        b.press('interact');
+        expect(!b.sim.rideAlong.ride, `[E] got into the friend's car instead of "${prompt}"`);
+        expect(holding ? load.inVehicleTrunkId === truck.id : load.holderId === you.id, `[E] did not do "${prompt}"`);
+        if (holding) continue;
+        b.press('enter_exit');
+        expect(b.sim.rideAlong.ride, '[F] should reach the seat from here');
+      }
+    },
+  },
+  {
+    name: 'passengers (#238): police leave a passenger alone, whatever they hold or drive through',
+    run: () => {
+      for (const riding of [false, true]) {
+        const { hs: [b, a], tick } = room('a_rider', 'b_driver'); // the lowest id hosts, and police checks only run there
+        const car = drive(a, 'spawn_burner_1', 'sedan');
+        car.pos = { x: 99, y: 0, z: 48 }; // synthetic fixture: open street inside the city
+        car.yaw = 0;
+        tick(0.2);
+        standBeside(b, car.pos);
+        expect(b.sim.roomSync.isHost, 'the passenger should be the host');
+        const you = me(b);
+        const cop = b.sim.agents.find((x) => x.isPolice)!;
+        Object.assign(cop, { vehicleId: null, isBot: false, yaw: 0, pos: { ...car.pos, z: car.pos.z - 5 } });
+        const crate = createItem('cyber_stash', you.pos);
+        crate.holderId = you.id;
+        you.slots.fill(null);
+        you.slots[you.activeSlot] = crate.id;
+        b.sim.items.push(crate);
+        b.sim.stopRoll = () => 0;
+        b.sim.perception.zones.push({ pos: { ...car.pos }, radius: 40, level: 1, quiet: 0 });
+        if (riding) b.press('enter_exit');
+        expect(!!b.sim.rideAlong.ride === riding, 'the passenger should be aboard');
+        tick(1);
+        expect(!!b.sim.policeStop !== riding, riding ? 'police stopped a passenger, who cannot pull over' : 'on foot the crate should get you stopped');
+        if (!riding) continue;
+        tick(5);
+        expect(!b.sim.career.heat, 'riding along raised Heat');
+      }
     },
   },
   {

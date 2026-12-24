@@ -69,6 +69,12 @@ export class RideAlong {
     return best;
   }
 
+  /** Where the friend's vehicle that you could get into stands */
+  offer(local: AgentState, vehicles: readonly VehicleState[]): PeerStatePacket['pos'] | null {
+    const driver = this.ride ? null : this.driverInReach(local, vehicles);
+    return driver && Math.abs(driver.speed) <= STEP_SPEED ? driver.pos : null;
+  }
+
   prompt(local: AgentState, vehicles: readonly VehicleState[], items: readonly ItemEntity[]): string | null {
     if (this.ride) return Math.abs(this.car?.speed ?? 0) > STEP_SPEED ? null : '[E] Get out';
     const driver = this.driverInReach(local, vehicles);
