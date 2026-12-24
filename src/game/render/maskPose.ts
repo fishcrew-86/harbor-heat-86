@@ -52,6 +52,8 @@ const HAIR: Key[] = [[0.64, 1, 1], [0.76, 0.7, 0.86]];
 const GLOW: Key[] = [[0.12, 0], [0.25, 1], [0.85, 1], [1, 0]];
 /** How much the arms leave their walk for the mask */
 const REACH: Key[] = [[0, 0], [0.14, 1], [0.86, 1], [1, 0]];
+/** The shoulders go in and up with raised arms (m), or the sleeve's open end hangs outside the jacket */
+const SHRUG: Key[] = [[0.36, 0, 0], [0.52, 0.1, 0.06], [0.84, 0.1, 0.06], [0.94, 0, 0]];
 const NOD: Key[] = [[0.55, 0], [0.7, 0.16], [0.82, 0.22], [1, 0]];
 
 const target = new THREE.Vector3();
@@ -87,8 +89,11 @@ export function poseMaskUp(rig: AgentRig, m: MaskUpState): void {
 
   const [weight] = track(REACH, t);
   const [out, up, forward] = track(GRIP, t);
+  const [inward, lift] = track(SHRUG, t);
   for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
     const elbow = arm.userData.elbow as THREE.Group;
+    arm.position.x -= side * inward; // setMasked put the shoulder back first
+    arm.position.y += lift;
     walkArm.copy(arm.quaternion);
     walkElbow.copy(elbow.quaternion);
     target.set(rig.head.position.x + x + side * out, rig.head.position.y + y + up, z + forward);
