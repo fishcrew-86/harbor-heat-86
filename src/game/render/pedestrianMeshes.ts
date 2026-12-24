@@ -271,8 +271,8 @@ export class PedestrianMeshes {
     if (!stumbling) {
       // the way they walk; standing, the way they face
       const by = turn((distance > 0.0001 ? Math.atan2(dx, dz) : p.yaw) - pose.yaw) * (1 - Math.exp(-dt * 11));
-      // after a stumble they come round slowly
-      const most = pose.steady < 1 ? dt * (1.5 + 2.5 * pose.steady) : Infinity;
+      // nobody snaps right round in a frame or two, and after a stumble they come round slowly
+      const most = pose.steady < 1 ? dt * (1.5 + 2.5 * pose.steady) : dt * 22;
       pose.yaw += Math.max(-most, Math.min(most, by));
     }
     pose.phase = (pose.phase + distance / (1.24 * p.scale)) % 1;

@@ -95,8 +95,8 @@ export const TOWERS: TowerSpec[] = [
       { kind: 'directory', x: 4.4, z: -2.6, turn: 2, ...LOBBY_NOTE("1 Cash Hall · 2-7 Federal staff only · 8 Governor's Floor and Terrace · R Roof Garden") },
     ],
     top: [
-      { kind: 'desk', x: 9.4, z: 2.2, turn: 2, len: 3, text: 'LETTER: "We counted it twice. It is still more than we printed."', action: 'Read the letter' }, { kind: 'chair', x: 9.4, z: 3.7, turn: 2 },
-      { kind: 'armchair', x: 8.2, z: 0.1, turn: 0 }, { kind: 'armchair', x: 10.8, z: 0.1, turn: 0 }, { kind: 'bookcase', x: 9.4, z: 6.1, turn: 2, len: 6 },
+      { kind: 'desk', x: 9.4, z: 2.8, turn: 2, len: 3, text: 'LETTER: "We counted it twice. It is still more than we printed."', action: 'Read the letter' }, { kind: 'chair', x: 9.4, z: 4.2, turn: 2 },
+      { kind: 'armchair', x: 8.2, z: 1.1, turn: 0 }, { kind: 'armchair', x: 10.8, z: 1.1, turn: 0 }, { kind: 'bookcase', x: 9.4, z: 6.1, turn: 2, len: 6 },
       { kind: 'flag', x: 12.8, z: 4.4 }, { kind: 'globe', x: 5.6, z: 4 }, { kind: 'sofa', x: 4.8, z: -0.7, turn: 2, len: 3 }, { kind: 'floor_lamp', x: 8.8, z: -5.6 }, { kind: 'floor_lamp', x: -4, z: -5.8 }, { kind: 'safe', x: -13, z: 2, turn: 1 }, { kind: 'armchair', x: -7.4, z: 3, turn: 0 }, { kind: 'armchair', x: -4.6, z: 3, turn: 0 }, { kind: 'sofa', x: 6, z: -5.6, turn: 0, len: 3.2 }, { kind: 'table', x: 6, z: -3 },
       { kind: 'table', x: -8.4, z: -2.6, len: 5.6, dep: 1.7 }, { kind: 'chair', x: -10.4, z: -4.2, turn: 0 }, { kind: 'chair', x: -8.4, z: -4.2, turn: 0 }, { kind: 'chair', x: -6.4, z: -4.2, turn: 0 },
       { kind: 'chair', x: -10.4, z: -1, turn: 2 }, { kind: 'chair', x: -8.4, z: -1, turn: 2 }, { kind: 'chair', x: -6.4, z: -1, turn: 2 },
@@ -119,9 +119,9 @@ export const TOWERS: TowerSpec[] = [
     ],
     top: [
       { kind: 'terminal', x: -8, z: -5.4 }, { kind: 'terminal', x: -5, z: -5.4 }, { kind: 'chair', x: -8, z: -4.1, turn: 2 }, { kind: 'chair', x: -5, z: -4.1, turn: 2 },
-      { kind: 'terminal', x: -8, z: -1.4 }, { kind: 'terminal', x: -5, z: -1.4 }, { kind: 'chair', x: -8, z: -0.1, turn: 2 }, { kind: 'chair', x: -5, z: -0.1, turn: 2 },
+      { kind: 'terminal', x: -8, z: -2.5 }, { kind: 'terminal', x: -5, z: -2.5 }, { kind: 'chair', x: -8, z: -1.2, turn: 2 }, { kind: 'chair', x: -5, z: -1.2, turn: 2 },
       { kind: 'terminal', x: 8, z: -5.4 }, { kind: 'terminal', x: 5, z: -5.4 }, { kind: 'chair', x: 8, z: -4.1, turn: 2 }, { kind: 'chair', x: 5, z: -4.1, turn: 2 },
-      { kind: 'terminal', x: 8, z: -1.4, text: 'SCREEN: "SELL. SELL. SELL. BUY LUNCH."', action: 'Read the screen' }, { kind: 'terminal', x: 5, z: -1.4 }, { kind: 'chair', x: 8, z: -0.1, turn: 2 }, { kind: 'chair', x: 5, z: -0.1, turn: 2 },
+      { kind: 'terminal', x: 8, z: -2.5, text: 'SCREEN: "SELL. SELL. SELL. BUY LUNCH."', action: 'Read the screen' }, { kind: 'terminal', x: 5, z: -2.5 }, { kind: 'chair', x: 8, z: -1.2, turn: 2 }, { kind: 'chair', x: 5, z: -1.2, turn: 2 },
       { kind: 'counter', x: -6.6, z: 3.2, turn: 2, len: 4.4 }, { kind: 'floor_lamp', x: 9.6, z: 3 }, { kind: 'desk', x: 7, z: 4.2, turn: 2, len: 2.6 }, { kind: 'chair', x: 7, z: 5.6, turn: 2 }, { kind: 'coffee', x: -4, z: 7.6, turn: 2 }, { kind: 'files', x: -7.6, z: 7.6, turn: 2 }, { kind: 'plant', x: -9.6, z: -7.6 }, { kind: 'plant', x: 9.6, z: -7.6 },
     ],
     roof: [{ kind: 'tank', x: 6.4, z: -3.4 }, { kind: 'ac', x: -6.6, z: -5.2 }, { kind: 'ac', x: -6.6, z: 5.8, turn: 2 }, { kind: 'scope', x: 0, z: -7.4, turn: 2 }],

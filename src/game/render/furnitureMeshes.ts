@@ -479,6 +479,151 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
     box(m.steel, 0.04, 0.12, 0.14, 0, 0.92, -d / 2 + 0.1);
     box(m.steel, 0.5, 0.65, 0.03, 0, 1.55, -d / 2 + 0.02);
   },
+  lockers: ({ box, m, p, w, d, h }) => {
+    box(p.color ? m.tint(p.color) : m.steel, w, h, d, 0, h / 2, 0);
+    const n = Math.max(1, Math.round(w / 0.5));
+    rows(n, w / n, (x) => {
+      for (const y of [0.27, 0.73]) {
+        box(m.tint(0x6f8791), w / n - 0.05, h * 0.44, 0.03, x, h * y, d / 2 + 0.01);
+        box(m.trim, 0.03, 0.12, 0.03, x + w / n / 2 - 0.1, h * y, d / 2 + 0.035);
+      }
+    });
+  },
+  shelf: ({ box, m, w, d, h }) => {
+    for (const s of [-1, 1]) box(m.wood, 0.06, h, d, s * (w / 2 - 0.03), h / 2, 0);
+    box(m.dark, w, h, 0.04, 0, h / 2, -d / 2 + 0.02);
+    const goods = [0xc8503c, 0x3f7a8c, 0xe0b04a, 0x5c8a5a, 0xe4dccb, 0x8a5a8c];
+    for (let y = 0; y < 4; y++) {
+      const at = 0.12 + (y * (h - 0.15)) / 4;
+      box(m.wood, w, 0.05, d, 0, at, 0);
+      rows(Math.floor(w / 0.32), 0.32, (x, i) => box(m.tint(goods[(i * 5 + y * 2) % 6]), 0.24, 0.2 + ((i * 3 + y) % 3) * 0.06, d * 0.6, x, at + 0.125 + (((i * 3 + y) % 3) * 0.03), 0.02));
+    }
+  },
+  rack: ({ box, cyl, m, w, h }) => {
+    for (const s of [-1, 1]) { cyl(m.steel, 0.03, h, s * (w / 2 - 0.06), h / 2, 0, 'y', 8); box(m.steel, 0.06, 0.04, 0.55, s * (w / 2 - 0.06), 0.03, 0); }
+    cyl(m.steel, 0.025, w - 0.1, 0, h - 0.05, 0, 'x', 8);
+    const cloth = [0xb8463c, 0x3a5a78, 0xe0d2b0, 0x4f7a5a, 0x7a4a6c, 0xd09a3c];
+    rows(Math.floor((w - 0.3) / 0.16), 0.16, (x, i) => box(m.tint(cloth[(i * 5) % 6]), 0.1, 0.8 + (i % 3) * 0.1, 0.46, x, h - 0.55 - (i % 3) * 0.05, 0));
+  },
+  cabinet: ({ box, cyl, m, p, w, d, h }) => {
+    const body = m.tint(p.color ?? 0x2f86a8);
+    box(body, w, 0.95, d, 0, 0.475, 0);
+    box(body, w, h - 0.95, d * 0.62, 0, 0.95 + (h - 0.95) / 2, -d * 0.19);
+    box(m.black, w - 0.1, 0.6, 0.03, 0, 1.24, d * 0.13).rotation.x = -0.18;
+    box(m.screen, w - 0.24, 0.44, 0.02, 0, 1.25, d * 0.155).rotation.x = -0.18;
+    box(m.amber, w - 0.08, 0.2, 0.03, 0, h - 0.14, d * 0.13);
+    box(m.black, w - 0.06, 0.05, 0.3, 0, 0.97, d * 0.3);
+    cyl(m.steel, 0.015, 0.12, -0.18, 1.05, d * 0.3, 'y', 8);
+    cyl(m.red, 0.035, 0.05, -0.18, 1.12, d * 0.3, 'y', 10);
+    for (const x of [0.06, 0.17]) cyl(m.amber, 0.03, 0.03, x, 1.005, d * 0.3, 'y', 10);
+    box(m.steel, 0.24, 0.3, 0.02, 0, 0.45, d / 2 + 0.005);
+  },
+  screen: ({ box, face, m, w, h }) => {
+    box(m.black, w, h - 0.5, 0.1, 0, 0.5 + (h - 0.5) / 2, 0);
+    face((ctx, cw, ch) => {
+      const g = ctx.createLinearGradient(0, 0, 0, ch);
+      ['#2a1b4a', '#a83c6a', '#f0904a', '#ffd98a'].forEach((c, i) => g.addColorStop(i / 3, c));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+      ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(cw / 2, ch * 0.66, ch * 0.2, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = '#1a1230'; ctx.fillRect(0, ch * 0.66, cw, ch * 0.34);
+      ctx.beginPath(); ctx.moveTo(cw * 0.3, ch * 0.74); ctx.lineTo(cw * 0.62, ch * 0.74); ctx.lineTo(cw * 0.56, ch * 0.84); ctx.lineTo(cw * 0.34, ch * 0.84); ctx.fill();
+      ctx.fillStyle = '#fff1d2'; ctx.textAlign = 'center'; ctx.font = `bold ${Math.round(ch * 0.16)}px Georgia`; ctx.fillText('HARBOR HEAT', cw / 2, ch * 0.3);
+    }, w - 0.3, h - 0.8, 0, 0.5 + (h - 0.5) / 2, 0.06, 0, true);
+    for (const s of [-1, 1]) box(m.red, 0.7, h - 0.3, 0.16, s * (w / 2 + 0.1), (h - 0.3) / 2, 0.06);
+  },
+  seats: ({ box, m, w }) => {
+    const n = Math.round(w / 0.62);
+    rows(n, w / n, (x) => {
+      box(m.seat, w / n - 0.12, 0.12, 0.46, x, 0.44, 0.08);
+      box(m.seat, w / n - 0.12, 0.55, 0.12, x, 0.72, -0.24);
+      box(m.dark, 0.07, 0.6, 0.5, x - w / n / 2, 0.3, 0);
+    });
+    box(m.dark, 0.07, 0.6, 0.5, w / 2, 0.3, 0);
+  },
+  workbench: ({ box, cyl, m, w, d, h }) => {
+    box(m.wood, w, 0.1, d, 0, 0.88, 0);
+    for (const s of [-1, 1]) box(m.steel, 0.1, 0.84, d - 0.1, s * (w / 2 - 0.1), 0.42, 0);
+    box(m.steel, w - 0.2, 0.05, d - 0.1, 0, 0.25, 0);
+    box(m.dark, w, h - 0.93, 0.04, 0, 0.93 + (h - 0.93) / 2, -d / 2 + 0.03);
+    rows(6, w / 7, (x, i) => box(i % 2 ? m.red : m.trim, 0.06, 0.3 - (i % 3) * 0.06, 0.03, x, 1.22, -d / 2 + 0.07));
+    box(m.red, 0.5, 0.24, 0.28, -w * 0.28, 1.05, 0.05);
+    box(m.steel, 0.2, 0.2, 0.3, w * 0.34, 1.03, 0.12);
+    cyl(m.steel, 0.02, 0.3, w * 0.34, 1.03, 0.3, 'x', 8);
+  },
+  lathe: ({ box, cyl, m, w, d, h }) => {
+    const body = m.tint(0x4f7a6a);
+    for (const s of [-1, 1]) box(body, 0.5, 0.75, d - 0.1, s * (w / 2 - 0.3), 0.375, 0);
+    box(body, w, 0.2, d * 0.6, 0, 0.82, 0);
+    box(body, 0.5, h - 0.9, d * 0.75, -w / 2 + 0.3, 0.9 + (h - 0.9) / 2, 0);
+    cyl(m.steel, 0.16, 0.16, -w / 2 + 0.63, 1.12, 0, 'x', 14);
+    cyl(m.steel, 0.05, w - 1.2, 0.1, 1.12, 0, 'x', 10);
+    box(m.steel, 0.3, 0.22, 0.4, w / 2 - 0.3, 1.04, 0);
+    box(m.steel, 0.26, 0.14, 0.5, 0.1, 0.98, 0.06);
+    cyl(m.trim, 0.12, 0.03, 0.1, 0.86, d / 2 - 0.12, 'z', 14);
+  },
+  crates: ({ box, m }) => {
+    const crate = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+      box(m.tint(0xa9824f), w, h, d, x, y + h / 2, z).castShadow = true;
+      for (const s of [-1, 1]) for (const t of [-1, 1]) box(m.wood, w + 0.03, 0.09, 0.03, x, y + h / 2 + s * (h / 2 - 0.06), z + t * (d / 2 + 0.005));
+      box(m.wood, 0.09, h, d + 0.05, x - w / 2 + 0.06, y + h / 2, z);
+      box(m.wood, 0.09, h, d + 0.05, x + w / 2 - 0.06, y + h / 2, z);
+    };
+    box(m.wood, 2.2, 0.12, 1.55, 0, 0.06, 0);
+    crate(1.05, 0.95, 1.45, -0.55, 0.12, 0);
+    crate(1.05, 0.95, 1.45, 0.55, 0.12, 0);
+    crate(1.1, 0.8, 1.1, -0.2, 1.08, 0.05);
+  },
+  press: ({ box, cyl, m, w, d }) => {
+    const body = m.tint(0x3f5f6c);
+    for (const s of [-1, 1]) box(body, 0.2, 1.7, d - 0.1, s * (w / 2 - 0.5), 0.85, 0);
+    box(body, w - 0.9, 0.4, d - 0.2, 0, 0.3, 0);
+    for (const [y, z, r] of [[0.95, -0.4, 0.34], [0.95, 0.36, 0.34], [1.62, 0, 0.36]]) cyl(m.steel, r, w - 1.3, 0, y, z, 'x', 20);
+    cyl(m.cream, 0.42, 1.8, -0.4, 1.62, -0.62, 'x', 22);
+    box(m.cream, w - 1.6, 0.02, 0.8, 0, 0.62, d / 2 - 0.42);
+    box(m.black, 0.36, 0.6, 0.5, w / 2 - 0.2, 1.1, 0.3);
+    for (const z of [0.18, 0.42]) cyl(z > 0.3 ? m.red : m.green, 0.05, 0.05, w / 2, 1.2, z, 'x', 10);
+  },
+  plane: ({ box, cyl, m, h, group }) => {
+    const skin = m.cream, stripe = m.red;
+    box(skin, 1.05, 1.05, 3.4, 0, 1.25, 0.9).castShadow = true;
+    const tail = box(skin, 0.6, 0.6, 3.1, 0, 1.4, -1.9);
+    tail.castShadow = true;
+    box(stripe, 1.08, 0.16, 3.42, 0, 1.2, 0.9);
+    box(m.glass, 0.92, 0.5, 1.4, 0, 1.98, 0.9);
+    box(skin, 0.98, 0.07, 1.5, 0, h - 0.24, 0.9);
+    box(skin, 8.4, 0.13, 1.35, 0, h - 0.13, 1).castShadow = true;
+    for (const s of [-1, 1]) {
+      const strut = box(m.steel, 0.07, 1.75, 0.1, s * 1.15, 1.6, 1);
+      strut.rotation.z = -s * 0.75;
+      cyl(m.black, 0.3, 0.2, s * 0.85, 0.3, 1.5, 'x', 16);
+      box(m.steel, 0.5, 0.07, 0.1, s * 0.6, 0.65, 1.5).rotation.z = -s * 0.9;
+      box(stripe, 0.6, 0.14, 1.36, s * 3.9, h - 0.13, 1);
+    }
+    box(skin, 2.8, 0.08, 0.75, 0, 1.6, -3.05);
+    box(stripe, 0.08, 1, 0.8, 0, 2.05, -3.05);
+    cyl(m.steel, 0.16, 0.3, 0, 1.25, 2.74, 'z', 12);
+    const prop = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 0.04), m.black);
+    prop.position.set(0, 1.25, 2.9);
+    prop.rotation.z = 0.5;
+    group.add(prop);
+    cyl(m.black, 0.14, 0.12, 0, 0.16, -3.1, 'x', 12);
+    cyl(m.steel, 0.03, 1, 0, 0.7, -3.05, 'y', 8);
+  },
+  lens: ({ cyl, m, h }) => {
+    cyl(m.dark, 0.8, 0.7, 0, 0.35, 0, 'y', 20);
+    cyl(m.trim, 0.84, 0.08, 0, 0.72, 0, 'y', 20);
+    cyl(m.amber, 0.28, h - 1.4, 0, h / 2 + 0.2, 0, 'y', 16);
+    for (let i = 0; i < 6; i++) cyl(i % 5 ? m.glass : m.trim, 0.72 - Math.abs(i - 2.5) * 0.06, 0.2, 0, 0.95 + i * 0.36, 0, 'y', 20);
+    for (let i = 0; i < 6; i++) cyl(m.trim, 0.025, h - 1.1, Math.sin((i * N) / 3) * 0.74, h / 2 + 0.3, Math.cos((i * N) / 3) * 0.74, 'y', 6);
+    cyl(m.trim, 0.8, 0.1, 0, h - 0.2, 0, 'y', 20);
+  },
+  pool_table: ({ box, cyl, m, w, d, h }) => {
+    box(m.wood, w, 0.24, d, 0, h - 0.14, 0);
+    box(m.tint(0x2f7a55), w - 0.24, 0.02, d - 0.24, 0, h - 0.01, 0);
+    for (const x of [-1, 1]) for (const z of [-1, 1]) box(m.wood, 0.16, h - 0.24, 0.16, x * (w / 2 - 0.2), (h - 0.24) / 2, z * (d / 2 - 0.18));
+    for (const [x, z, mat] of [[0.5, 0, m.red], [0.62, 0.08, m.amber], [0.62, -0.08, m.black], [-0.6, 0.1, m.cream]] as const) cyl(mat, 0.035, 0.07, x, h + 0.035, z, 'y', 10);
+    box(m.trim, 1.3, 0.025, 0.025, -0.2, h + 0.03, 0.4).rotation.y = 0.3;
+  },
   scope: ({ box, cyl, m }) => {
     cyl(m.black, 0.2, 0.05, 0, 0.025, 0);
     cyl(m.trim, 0.05, 1.1, 0, 0.57, 0, 'y', 10);

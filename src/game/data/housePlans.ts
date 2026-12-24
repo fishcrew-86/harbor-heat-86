@@ -18,7 +18,7 @@ const NOTES = [
   'NOTE: "Spare key is NOT under the mat any more."', 'TICKET: "Overdue since 1979. Rewind Video sends its love."',
 ];
 
-type Room = { pieces: Piece[]; walls: InnerWall[] };
+type Room = Pick<WalkIn, 'pieces' | 'walls' | 'lamps'>;
 /** Half the inside width and depth; the street door is at -hd */
 type Plan = (hw: number, hd: number, note: string) => Room;
 
@@ -38,6 +38,7 @@ const PLANS: Plan[] = [
   (hw, hd, note) => {
     const w = wallHung(hw, hd), z = 0.4, mid = (z + hd) / 2;
     return {
+      lamps: [[-hw / 2, (z - hd) / 2], [hw / 2, (z - hd) / 2], [-hw / 2, mid], [hw / 2, mid]],
       walls: [{ along: 'x', at: z, from: -hw, to: hw, gaps: [[-2.2, -0.8], [0.8, 2.2]] }, { along: 'z', at: 0, from: z, to: hd }],
       pieces: [
         w.left('sofa', -hd / 2), { kind: 'table', x: -hw + 2.2, z: -hd / 2, turn: 1, len: 1.3, dep: 0.7 }, w.right('tv', -hd / 2), w.right('bookcase', -0.45, { len: 1.4, turn: 2, x: hw - 0.8, z: z - 0.4 }),
@@ -52,6 +53,7 @@ const PLANS: Plan[] = [
   (hw, hd, note) => {
     const w = wallHung(hw, hd), z = 0.9, bath = hw - 2.9;
     return {
+      lamps: [[-hw / 2, (z - hd) / 2], [hw / 2, (z - hd) / 2], [(bath - hw) / 2, (z + hd) / 2], [(bath + hw) / 2, (z + hd) / 2]],
       walls: [{ along: 'x', at: z, from: -hw, to: hw, gaps: [[-1.4, 0], [bath + 0.5, bath + 1.9]] }, { along: 'z', at: bath, from: z, to: hd }],
       pieces: [
         w.left('sofa', -hd / 2 + 0.3, { len: 2.6 }), { kind: 'table', x: -hw + 2.1, z: -hd / 2 + 0.3, turn: 1, len: 1.2, dep: 0.7 }, { kind: 'tv', x: -hw + 1.4, z: -hd + 0.4 }, { kind: 'floor_lamp', x: -hw + 0.4, z: z - 0.6 },
@@ -66,6 +68,7 @@ const PLANS: Plan[] = [
   (hw, hd, note) => {
     const w = wallHung(hw, hd), x = -hw * 0.34;
     return {
+      lamps: [[(x - hw) / 2, -hd / 2], [(x - hw) / 2, hd / 2], [(x + hw) / 2, -hd / 2], [(x + hw) / 2, hd / 2]],
       walls: [{ along: 'z', at: x, from: -hd, to: hd, gaps: [[-hd / 2 + 0.6, -hd / 2 + 2], [hd / 2 - 1.4, hd / 2]] }, { along: 'x', at: 0, from: -hw, to: x }],
       pieces: [
         { kind: 'bed', x: -hw + 0.95, z: -hd + 1.15 }, { kind: 'desk', x: x - 1, z: -hd + 0.55, len: 1.4, text: note, action: 'Read the note' },
@@ -81,6 +84,7 @@ const PLANS: Plan[] = [
   (hw, hd, note) => {
     const w = wallHung(hw, hd), z = hd * 0.24, x = 1.5;
     return {
+      lamps: [[-hw / 2, (z - hd) / 2], [hw / 2, (z - hd) / 2], [-(x + hw) / 2, (z + hd) / 2], [(x + hw) / 2, (z + hd) / 2], [0, z + 1]],
       walls: [
         { along: 'x', at: z, from: -hw, to: -x, gaps: [[-x - 1.7, -x - 0.3]] }, { along: 'z', at: -x, from: z, to: hd },
         { along: 'x', at: z, from: x, to: hw, gaps: [[x + 0.3, x + 1.7]] }, { along: 'z', at: x, from: z, to: hd },
@@ -96,7 +100,8 @@ const PLANS: Plan[] = [
   },
 ];
 
-const mirror = ({ pieces, walls }: Room): Room => ({
+const mirror = ({ pieces, walls, lamps }: Room): Room => ({
+  lamps: lamps.map(([x, z]) => [-x, z]),
   pieces: pieces.map((p) => ({ ...p, x: -p.x, turn: (p.turn ?? 0) % 2 ? ((4 - p.turn!) as 1 | 3) : p.turn })),
   walls: walls.map((w) => {
     const gaps = w.gaps?.map(([a, b]): [number, number] => [-b, -a]);

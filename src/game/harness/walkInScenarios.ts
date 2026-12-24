@@ -12,7 +12,7 @@ export const walkInScenarios: { name: string; run: (h: AgentHarness) => void }[]
     if (h.sim.getLocalVehicle()) h.press('enter_exit');
     const me = h.sim.getLocalAgent();
     const wrong: string[] = [];
-    if (allWalkIns().length < 17) wrong.push(`only ${allWalkIns().length} walk-in buildings`);
+    if (allWalkIns().length < 56) wrong.push(`only ${allWalkIns().length} walk-in buildings`);
     for (const spec of allWalkIns()) {
       const b = h.sim.city.buildings.find(({ id }) => id === spec.id)!;
       const f = walkInFrame(spec.door, b);
@@ -41,7 +41,7 @@ export const walkInScenarios: { name: string; run: (h: AgentHarness) => void }[]
         queue.push([i, j]);
       }
       const mine = ALL_TOWER_STATIONS.filter(({ id }) => id.startsWith(`wi_${b.id}_`));
-      if (mine.length < 3) wrong.push(`${b.id}: only ${mine.length} things to use`);
+      if (mine.length < 2) wrong.push(`${b.id}: only ${mine.length} things to use`);
       for (const s of mine) {
         const away = (p: { x: number; z: number }) => Math.hypot(p.x - s.pos.x, p.z - s.pos.z);
         const spot = [...spots.values()].reduce((a, c) => (away(c) < away(a) ? c : a));

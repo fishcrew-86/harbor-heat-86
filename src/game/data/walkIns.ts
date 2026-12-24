@@ -1,7 +1,9 @@
 import { housePlan } from './housePlans';
+import { TRADES } from './tradePlans';
 import { pieceProp, pieceUse, type Piece } from './furniture';
 import { ALL_TOWER_STATIONS } from './towers';
 import type { TowerStation } from './creditTower';
+import { querySupportSurface } from '../sim/math';
 import type { BuildingDef, CityConfig, DoorSide, PropDef } from './types';
 
 /**
@@ -17,13 +19,15 @@ export interface WalkIn {
   look: RoomLook;
   pieces: Piece[];
   walls: InnerWall[];
+  /** A ceiling light each: at least one a room, or its walls go black */
+  lamps: [number, number][];
 }
 
 export const WALL_T = 0.3;
 export const INNER_T = 0.16;
 export const DOOR_W = 3.2;
 export const DOOR_H = 2.8;
-export const ceilingOf = (b: Pick<BuildingDef, 'height' | 'houseRoof'>) => Math.min(b.height - 0.5, b.houseRoof ? 3.3 : 3.9);
+export const ceilingOf = (b: Pick<BuildingDef, 'height' | 'houseRoof' | 'roofDriveable'>) => Math.min(b.height - (b.roofDriveable ? 0.9 : 0.5), b.houseRoof ? 3.3 : 3.9);
 
 /** Quarter turns that bring local -z round to the door's side */
 const TURNS: Record<DoorSide, 0 | 1 | 2 | 3> = { north: 0, west: 1, south: 2, east: 3 };
@@ -52,7 +56,7 @@ const walkIns = new Map<string, WalkIn>();
 export const walkInOf = (id: string): WalkIn | undefined => walkIns.get(id);
 export const allWalkIns = (): WalkIn[] => [...walkIns.values()];
 
-function furnish(spec: WalkIn, b: BuildingDef): { props: PropDef[]; stations: TowerStation[] } {
+function furnish(spec: WalkIn, b: BuildingDef, city: CityConfig): { props: PropDef[]; stations: TowerStation[] } {
   const f = walkInFrame(spec.door, b);
   const props: PropDef[] = [];
   const stations: TowerStation[] = [];
@@ -73,21 +77,26 @@ function furnish(spec: WalkIn, b: BuildingDef): { props: PropDef[]; stations: To
     const use = pieceUse(p);
     if (use) stations.push({
       id, kind: use.kind, pos: { ...pos, y: b.baseY }, action: p.action ?? use.action,
-      text: p.text ?? (use.kind === 'run' ? 'The machine hisses and fills a paper cup.' : undefined),
-      ...(use.kind === 'sit' ? { yaw: (turn * Math.PI) / 2 } : {}), ...(use.kind === 'run' ? { runSec: 8 } : {}),
+      text: p.text ?? ('text' in use ? use.text : undefined),
+      ...(use.kind === 'sit' ? { yaw: (turn * Math.PI) / 2 } : {}), ...(use.kind === 'run' ? { runSec: p.kind === 'coffee' ? 8 : 2 } : {}),
     });
   });
+  // some paving slabs run in under a building's edge, a few centimetres up
+  for (const p of props) p.baseY = querySupportSurface(city, p.x, p.z, b.baseY).y;
   return { props, stations };
 }
 
 export function addWalkIns(city: CityConfig): CityConfig {
   const props: PropDef[] = [];
   const buildings = city.buildings.map((b): BuildingDef => {
-    if (b.interior || !b.houseRoof) return b;
-    const f = walkInFrame(b.houseRoof.front, b);
-    const spec: WalkIn = { id: b.id, door: b.houseRoof.front, ...housePlan(b.id, f.W / 2 - WALL_T, f.D / 2 - WALL_T) };
+    const trade = TRADES[b.id];
+    if (b.interior || !(b.houseRoof || trade)) return b;
+    const door = b.houseRoof?.front ?? trade[0];
+    const f = walkInFrame(door, b);
+    const [hw, hd] = [f.W / 2 - WALL_T, f.D / 2 - WALL_T];
+    const spec: WalkIn = { id: b.id, door, ...(b.houseRoof ? housePlan(b.id, hw, hd) : { look: trade[1], ...trade[2](hw, hd, trade[3]) }) };
     walkIns.set(b.id, spec);
-    const made = furnish(spec, b);
+    const made = furnish(spec, b, city);
     props.push(...made.props);
     for (const s of made.stations) if (!ALL_TOWER_STATIONS.some(({ id }) => id === s.id)) ALL_TOWER_STATIONS.push(s);
     return { ...b, interior: { doorSide: spec.door, doorWidth: DOOR_W, doorHeight: DOOR_H, wallThickness: WALL_T, floorColor: 0x8b7355, role: 'front_shop', label: b.name.toUpperCase(), dressing: 'walk_in' } };

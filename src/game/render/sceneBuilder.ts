@@ -16,7 +16,7 @@ import { dressFenceShop } from './fenceInterior';
 import { dressSynchemLab } from './synchemLabInterior';
 import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
 import { towerOf } from '../data/towers';
-import { walkInOf } from '../data/walkIns';
+import { ceilingOf, walkInOf } from '../data/walkIns';
 import { dressWalkIn } from './walkInInterior';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
@@ -236,13 +236,6 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
     dressCreditTower(group, b.color, b.accentColor ?? 0xe6b43c);
     holdStill(group);
     addNeonDressing(group, { ...b, noRoofBeacon: true });
-    return group;
-  }
-  const walkIn = intr.dressing === 'walk_in' && walkInOf(b.id);
-  if (walkIn) {
-    dressWalkIn(group, b, walkIn);
-    if (b.houseRoof) addGable(group, b);
-    holdStill(group);
     return group;
   }
   const spec = towerOf(b.id);
@@ -581,21 +574,32 @@ function addGable(group: THREE.Group, b: BuildingDef): void {
 }
 
 function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
-  if (b.interior) return createHollowInteriorBuilding(b, city);
+  const walkIn = b.interior?.dressing === 'walk_in' ? walkInOf(b.id) : undefined;
+  if (b.interior && !walkIn) return createHollowInteriorBuilding(b, city);
 
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
 
-  const bodyGeo = new THREE.BoxGeometry(b.width, b.height, b.depth);
-  applyWindowUVs(bodyGeo, b.width, b.height, b.depth);
+  // a walk-in building is solid from its ground-floor ceiling up, its windows where they always were
+  const from = walkIn ? ceilingOf(b) + 0.05 : 0;
+  if (walkIn) {
+    dressWalkIn(group, b, walkIn);
+    holdStill(group);
+  }
+  const bodyGeo = new THREE.BoxGeometry(b.width, b.height - from, b.depth);
+  applyWindowUVs(bodyGeo, b.width, b.height - from, b.depth);
+  if (from) {
+    const uv = bodyGeo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < 24; i++) if (i < 8 || i > 15) uv.setY(i, uv.getY(i) + from / 28);
+  }
   const bodyMat = b.houseRoof ? flatMat(b.color, 0.91) : createWindowMaterial(b.color, 1.25);
   const body = new THREE.Mesh(bodyGeo, bodyMat);
-  body.position.y = b.height * 0.5;
+  body.position.y = (b.height + from) * 0.5;
   body.castShadow = true;
   body.receiveShadow = true;
-  group.add(body);
+  if (!walkIn || !b.houseRoof) group.add(body);
 
-  if (!b.houseRoof) {
+  if (!b.houseRoof && !walkIn) {
     const lobbyH = Math.min(3.2, b.height * 0.45);
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.width + 0.14, lobbyH, b.depth + 0.14), flatMat(0x3a3e45, 0.88, 0.1));
     plinth.position.y = lobbyH * 0.5;
@@ -632,6 +636,7 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
 
   if (b.houseRoof) {
     addGable(group, b);
+    if (walkIn) return group;
     const { front } = b.houseRoof;
     const entry = new THREE.Group();
     const frontYaw = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[front];
@@ -661,7 +666,7 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
     const frame = flatMat(trim, 0.76);
     const glass = flatMat(0x293d47, 0.38, 0.3);
     const displayWidth = (b.width - 3.8) / 2;
-    for (const side of [-1, 1]) {
+    for (const side of walkIn ? [] : [-1, 1]) {
       const surround = new THREE.Mesh(new THREE.BoxGeometry(displayWidth + 0.23, 2.15, 0.15), frame);
       surround.position.set(side * (1.15 + displayWidth / 2), 1.44, front + 0.11);
       const pane = new THREE.Mesh(new THREE.BoxGeometry(displayWidth - 0.15, 1.75, 0.09), glass);
@@ -678,12 +683,12 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
     doorGlass.position.set(0, 1.63, front + 0.25);
     doorGlass.userData.shopGlass = b.id+'/door';
     const shade = new THREE.Mesh(new THREE.BoxGeometry(b.width - 0.8, 0.17, 1.05), flatMat(awning, 0.85));
-    shade.position.set(0, 2.75, front + 0.57);
+    shade.position.set(0, walkIn ? 3.1 : 2.75, front + 0.57);
     shade.castShadow = true;
     const signWidth = Math.min(9.2, b.width - 1.1);
     const sign = createNeonSign(b.name, b.accentColor ?? trim, signWidth);
     sign.position.set(0, shade.position.y + 0.26 + signWidth / 8, front + 0.16);
-    group.add(door, doorGlass, shade, sign);
+    group.add(...(walkIn ? [] : [door, doorGlass]), shade, sign);
   } else {
     addNeonDressing(group, b);
   }

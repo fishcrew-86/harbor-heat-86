@@ -63,7 +63,7 @@ const PAINTINGS: Draw[] = [
   },
 ];
 
-/** The house itself: its walls to the eaves. The gabled roof and porch are sceneBuilder's */
+/** The ground floor and, for a house, the walls to the eaves. sceneBuilder draws everything above and the signs */
 export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): void {
   const group = new THREE.Group();
   const f = walkInFrame(spec.door, b);
@@ -76,7 +76,10 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   const m = makePalette(kit, spec.look, b.name);
   const { W, D } = f;
   const ceil = ceilingOf(b);
-  const outside = shell.std(b.color, 0.91);
+  const house = Boolean(b.houseRoof);
+  const outside = shell.std(b.color, house ? 0.91 : 0.84);
+  const plinth = shell.std(0x3a3e45, 0.88);
+  const top = house ? b.height : ceil + 0.05;
   const paper = kit.std(spec.look.wall, 0.9);
   const casing = kit.std(0xe6ddc8, 0.75);
   const dado = kit.std(spec.look.wall, 0.8);
@@ -98,17 +101,24 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       if (glazed && sill > 0) {
         put(m.glass, a, z, sill, head, 0.03);
         for (const [p, q, y0, y1] of [[a - 0.09, a, sill - 0.09, head + 0.09], [z, z + 0.09, sill - 0.09, head + 0.09], [a, z, sill - 0.09, sill], [a, z, head, head + 0.09]]) put(casing, p, q, y0, y1, t + 0.1);
-        put(casing, (a + z) / 2 - 0.03, (a + z) / 2 + 0.03, sill, head, 0.08);
+        const panes = Math.max(2, Math.round((z - a) / 1.6));
+        for (let i = 1; i < panes; i++) put(casing, a + ((z - a) * i) / panes - 0.03, a + ((z - a) * i) / panes + 0.03, sill, head, 0.08);
       }
       at = z;
     }
     put(mat, at, len / 2, 0, top, t);
   };
-  const front: Hole[] = [[-3.7, -DOOR_W / 2 - 0.2, 1.05, 2.4], [-DOOR_W / 2, DOOR_W / 2, 0, DOOR_H], [DOOR_W / 2 + 0.2, 3.7, 1.05, 2.4]];
-  const holes: [number, Hole[], number][] = [[W, front, D / 2], [D - WALL_T * 2, windowsAlong(D), W / 2], [W, windowsAlong(W), D / 2], [D - WALL_T * 2, windowsAlong(D), W / 2]];
+  // a house has a window either side of its door; a shop or office has glass to the corners
+  const edge = house ? 3.7 : W / 2 - 0.8;
+  const [sill, head] = house ? [1.05, 2.4] : [0.8, 2.9];
+  const beside = DOOR_W / 2 + (house ? 0.2 : 0.5);
+  const front: Hole[] = [[-edge, -beside, sill, head], [-DOOR_W / 2, DOOR_W / 2, 0, DOOR_H], [beside, edge, sill, head]];
+  const [sides, rear] = house ? [windowsAlong(D), windowsAlong(W)] : [[], []];
+  const holes: [number, Hole[], number][] = [[W, front, D / 2], [D - WALL_T * 2, sides, W / 2], [W, rear, D / 2], [D - WALL_T * 2, sides, W / 2]];
   holes.forEach(([len, cut, out], i) => {
     const side = i as 0 | 1 | 2 | 3;
-    wall(shell, outside, len, cut, WALL_T, b.height, out - WALL_T / 2, side, true);
+    wall(shell, outside, len, cut, WALL_T, top, out - WALL_T / 2, side, true);
+    if (!house) wall(shell, plinth, len + (i % 2 ? WALL_T * 2 : 0.14), cut.map(([a, z, s]): Hole => [a, z, Math.min(s, 0.78), 0.8]), 0.1, 0.8, out + 0.03, side, false);
     wall(kit, paper, len - (i % 2 ? 0 : WALL_T * 2), cut, 0.03, ceil, out - WALL_T - 0.015, side, false);
   });
 
@@ -135,7 +145,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       put(casing, a, z, 0.92, 0.98, 0.06, WALL_T + 0.05);
       put(casing, a, z, 0.07, 0.2, 0.05, WALL_T + 0.06);
     }
-    for (const [a, z, sill, head] of cut) if (sill > 0) {
+    if (house) for (const [a, z, sill, head] of cut) if (sill > 0) {
       put(m.trim, a - 0.22, z + 0.22, head + 0.16, head + 0.2, 0.04, WALL_T + 0.12);
       for (const [p, q] of [[a - 0.2, a + 0.2], [z - 0.2, z + 0.2]]) put(curtain, p, q, sill - 0.12, head + 0.17, 0.07, WALL_T + 0.1);
     }
@@ -146,7 +156,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
     const yaw = ((p.turn ?? 0) * N) / 2;
     const [fx, fz] = [Math.round(Math.sin(yaw)), Math.round(Math.cos(yaw))];
     const { depth } = pieceSize(p);
-    if (p.kind === 'sofa' || p.kind === 'bed') {
+    if (p.kind === 'bed' || (p.kind === 'sofa' && house)) {
       const reach = p.kind === 'sofa' ? 1.5 : 0.7;
       const [w, d] = p.kind === 'sofa' ? [3, 2.2] : [2.5, 2];
       const [x, z] = [p.x + fx * reach, p.z + fz * reach];
@@ -180,10 +190,13 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       for (const [p, q, y0] of [[a, a + 0.07, 0.07], [z - 0.07, z, 0.07], [a, z, GAP_H - 0.07]]) put(casing, p, q, y0, GAP_H, INNER_T + 0.08);
     }
   }
-  // a shade in each quarter of the house
-  for (const x of [-1, 1]) for (const z of [-1, 1]) {
-    kit.cyl(m.lamp, 0.24, 0.12, x * W * 0.27, ceil - 0.08, z * D * 0.27, 'y', 14);
-    kit.light(spec.look.light, 13, 12, x * W * 0.27, ceil - 0.95, z * D * 0.27);
+  for (const [x, z] of spec.lamps) {
+    if (house) kit.cyl(m.lamp, 0.24, 0.12, x, ceil - 0.08, z, 'y', 14);
+    else {
+      kit.box(m.dark, 1.5, 0.08, 0.36, x, ceil - 0.04, z);
+      kit.box(m.lamp, 1.4, 0.05, 0.26, x, ceil - 0.1, z);
+    }
+    kit.light(spec.look.light, house ? 13 : 15, house ? 12 : 13, x, ceil - 0.95, z);
   }
   // the front step, the path light and a hood over the doors
   shell.box(shell.std(0xa49d8e, 0.94), DOOR_W + 0.7, 0.05, 1.3, 0, 0.03, -D / 2 - 0.68);
