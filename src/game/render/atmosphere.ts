@@ -1,6 +1,7 @@
 import { curfewLight } from '../data/curfew';
 import * as THREE from 'three';
 import { lampGlow as lampGlowU, setLamps } from './lampLight';
+import { nearInstances } from './nearDetail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -426,6 +427,8 @@ export function createStreetLighting(city: CityConfig, shape?: (model: string) =
   const poles = new THREE.InstancedMesh(post?.geometry ?? poleGeo, post?.material ?? new THREE.MeshStandardMaterial({ color: 0x5a5d63, roughness: 0.55, metalness: 0.6 }), n);
   const headMat = new THREE.MeshStandardMaterial({ color: bowls ? 0xcfc4a4 : 0x2a2a2a, emissive: PALETTE.sodium });
   glowsAtNight(headMat, 'emissiveIntensity', 0, 4);
+  // a post is thinner than a pixel from here; its glow and light cone still show
+  const placePole = nearInstances(poles, 260);
   const heads = new THREE.InstancedMesh(bowls?.geometry ?? new THREE.BoxGeometry(1.1, 0.25, 0.5), headMat, n);
   const poolGeo = new THREE.PlaneGeometry(1, 1);
   poolGeo.rotateX(-Math.PI / 2);
@@ -442,7 +445,7 @@ export function createStreetLighting(city: CityConfig, shape?: (model: string) =
   const col = new THREE.Color(PALETTE.sodium);
   lamps.forEach((l, i) => {
     mtx.makeTranslation(l.x, 0, l.z);
-    poles.setMatrixAt(i, mtx);
+    placePole(i, mtx);
     mtx.makeTranslation(l.x, 7.1, l.z);
     heads.setMatrixAt(i, mtx);
     mtx.makeScale(26, 1, 26).setPosition(l.x, 0.12, l.z);
@@ -474,13 +477,13 @@ export function createStreetLighting(city: CityConfig, shape?: (model: string) =
         if (lit) out.delete(id); else out.add(id);
         setLamps(lamps.filter((o) => !out.has(o.id)));
       }
-      poles.setMatrixAt(i, world);
+      placePole(i, world);
       mtx.copy(world).multiply(headOffset);
       heads.setMatrixAt(i, lit ? mtx : hidden);
       deadHeads.setMatrixAt(i, lit ? hidden : mtx);
       pools.setMatrixAt(i, lit ? mtx.makeScale(26, 1, 26).setPosition(l.x, 0.12, l.z) : hidden);
       cones.setMatrixAt(i, lit ? mtx.makeTranslation(l.x, 0, l.z) : hidden);
-      for (const m of [poles, heads, deadHeads, pools, cones]) m.instanceMatrix.needsUpdate = true;
+      for (const m of [heads, deadHeads, pools, cones]) m.instanceMatrix.needsUpdate = true;
     },
   };
 }

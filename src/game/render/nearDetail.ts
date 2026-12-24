@@ -23,6 +23,46 @@ export function holdStill(group: THREE.Object3D, moved: () => boolean = () => fa
   };
 }
 
+/** How far the camera goes before the instances near it are gathered again */
+const REGATHER = 10;
+/**
+ * Draws only the instances within `range` of the camera, for things scattered over the whole city. Place each one with
+ * the returned function instead of `setMatrixAt`; it may be moved at any time. All are drawn until the first update.
+ */
+export function nearInstances(mesh: THREE.InstancedMesh, range: number): (index: number, world: THREE.Matrix4) => void {
+  const all = new Float32Array(mesh.count * 16);
+  const total = mesh.count;
+  const last = new THREE.Vector3(Infinity, 0, 0);
+  let gathered = false;
+  let changed = true;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.userData.nearUpdate = (camera: THREE.Vector3) => {
+    if (!changed && last.distanceToSquared(camera) < REGATHER * REGATHER) return;
+    changed = false;
+    gathered = true;
+    last.copy(camera);
+    const drawn = mesh.instanceMatrix.array;
+    let n = 0;
+    for (let i = 0; i < total; i++) {
+      const at = i * 16;
+      if (Math.hypot(all[at + 12] - camera.x, all[at + 13] - camera.y, all[at + 14] - camera.z) > range + REGATHER) continue;
+      for (let k = 0; k < 16; k++) drawn[n * 16 + k] = all[at + k];
+      n++;
+    }
+    mesh.count = n;
+    mesh.visible = n > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (n) mesh.computeBoundingSphere();
+  };
+  return (index, world) => {
+    world.toArray(all, index * 16);
+    changed = true;
+    if (gathered) return;
+    mesh.setMatrixAt(index, world);
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+}
+
 /** The tagged group a mesh belongs to, if any */
 export function nearGroupOf(o: THREE.Object3D): THREE.Object3D | null {
   for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p.userData.nearRange) return p;
@@ -33,7 +73,9 @@ export function nearGroupOf(o: THREE.Object3D): THREE.Object3D | null {
 export function createNearDetail(root: THREE.Object3D): (camera: THREE.Vector3) => void {
   root.updateMatrixWorld(true);
   const found: { o: THREE.Object3D; bounds: THREE.Sphere; range: number }[] = [];
+  const scattered: ((camera: THREE.Vector3) => void)[] = [];
   root.traverse((o) => {
+    if (o.userData.nearUpdate) scattered.push(o.userData.nearUpdate);
     if (!o.userData.nearRange) return;
     for (const c of [...o.children]) if (c instanceof THREE.Group && !c.children.length) o.remove(c); // emptied by the batcher
     const box = new THREE.Box3().setFromObject(o);
@@ -41,5 +83,6 @@ export function createNearDetail(root: THREE.Object3D): (camera: THREE.Vector3) 
   });
   return (camera) => {
     for (const { o, bounds, range } of found) o.visible = bounds.distanceToPoint(camera) < range;
+    for (const update of scattered) update(camera);
   };
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PropAssetId, PropInstance } from '../data/propLibrary';
 import { artParts, hasArt } from './artModels';
+import { nearInstances } from './nearDetail';
 import { streetMaterial, streetPropModels } from './streetArt';
 
 /**
@@ -103,6 +104,9 @@ function partGeometry(part: Part): THREE.BufferGeometry {
   return g;
 }
 
+/** A hydrant is a few pixels tall from here. The city has hundreds of props, so the rest are left out. */
+const PROP_RANGE = 180;
+
 export interface PropMeshes {
   group: THREE.Group;
   /** Place one prop's parts with this world matrix (its standing pose is translate(x, y, z) · rotateY(yaw)). */
@@ -115,7 +119,7 @@ export interface PropMeshes {
 export function buildPropMeshes(instances: readonly PropInstance[], materials: Record<PropMaterialKey, THREE.Material>): PropMeshes {
   const group = new THREE.Group();
   group.name = 'prop-library';
-  const slots = new Map<string, { mesh: THREE.InstancedMesh; index: number }[]>();
+  const slots = new Map<string, { place: (index: number, world: THREE.Matrix4) => void; index: number }[]>();
   const byId = new Map(instances.map((p) => [p.id, p]));
   const rest = (p: PropInstance, out: THREE.Matrix4) => out.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z);
   const mtx = new THREE.Matrix4();
@@ -124,14 +128,13 @@ export function buildPropMeshes(instances: readonly PropInstance[], materials: R
     mesh.name = name;
     mesh.castShadow = casts;
     mesh.receiveShadow = true;
+    const place = nearInstances(mesh, PROP_RANGE);
     owners.forEach((p, i) => {
-      mesh.setMatrixAt(i, rest(p, mtx));
+      place(i, rest(p, mtx));
       let list = slots.get(p.id);
       if (!list) slots.set(p.id, (list = []));
-      list.push({ mesh, index: i });
+      list.push({ place, index: i });
     });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
     group.add(mesh);
   };
   const models = new Map<string, { owners: PropInstance[]; tint: ReturnType<typeof streetPropModels>[number]['tint'] }>();
@@ -155,10 +158,7 @@ export function buildPropMeshes(instances: readonly PropInstance[], materials: R
   return {
     group,
     setPose(id, world) {
-      for (const { mesh, index } of slots.get(id) ?? []) {
-        mesh.setMatrixAt(index, world);
-        mesh.instanceMatrix.needsUpdate = true;
-      }
+      for (const { place, index } of slots.get(id) ?? []) place(index, world);
     },
     restPose(id, out) {
       const p = byId.get(id);

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+import { createNearDetail, nearInstances } from '../render/nearDetail';
 import { batchStaticMeshes } from '../render/staticBatcher';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -58,6 +59,27 @@ export const artScenarios: { name: string; run: () => void }[] = [
       const colors = (root.children[0] as THREE.Mesh).geometry.getAttribute('color');
       expect(root.children.length === 1 && colors?.count === 72, 'both painted boxes should share one draw and keep a colour per corner');
       expect(colors.getX(0) === 0.25 && colors.getX(71) === 0.5, 'each box should keep its own paint');
+    },
+  },
+  {
+    name: 'art: scattered props are drawn near the camera only, wherever they have been knocked to',
+    run: () => {
+      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 3);
+      const place = nearInstances(mesh, 100);
+      const at = (x: number) => new THREE.Matrix4().makeTranslation(x, 0, 0);
+      [0, 50, 500].forEach((x, i) => place(i, at(x)));
+      const root = new THREE.Group().add(mesh);
+      const update = createNearDetail(root);
+      const drawn = () => Array.from({ length: mesh.count }, (_, i) => mesh.instanceMatrix.array[i * 16 + 12]).join();
+      update(new THREE.Vector3());
+      expect(drawn() === '0,50', `expected the two near props, drew ${drawn()}`);
+      place(1, at(3)); // knocked over
+      update(new THREE.Vector3());
+      expect(drawn() === '0,3', `a prop moved while the camera stands still should be drawn where it landed, drew ${drawn()}`);
+      update(new THREE.Vector3().setX(500));
+      expect(drawn() === '500', `expected only the far prop after driving there, drew ${drawn()}`);
+      update(new THREE.Vector3().setX(5000));
+      expect(!mesh.visible, 'nothing should be drawn out of range');
     },
   },
   {
