@@ -465,7 +465,7 @@ export function dressJewelryExchange(group: THREE.Group): void {
   // a brass wall lamp over the safe, so the manager can read the dial and a robber the drill (#558)
   box(brass, 0.3, 0.08, 0.5, 13.45, 6.3, 9.5);
   box(opal, 0.26, 0.05, 0.44, 13.42, 6.24, 9.5);
-  light(0xffe0b0, 9, 8, 12.4, 6.1, 9);
+  light(0xffe0b0, 6, 8, 11.6, 6.4, 8);
   placard('ROOF HATCH', 'MAINTENANCE ACCESS', 2.2, 9.9, 6.6, -10.62, 0, '#20282a');
   // a white tube light and camera feeds on the monitors, so the room reads as security, not a green box
   box(steel, 1.6, 0.06, 0.24, 10.5, 7.95, -8.75);

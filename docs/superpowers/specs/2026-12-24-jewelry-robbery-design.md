@@ -47,6 +47,7 @@ Each job takes a few seconds and stops if you drive them off, so you can fight f
 
 ## Closing up
 - The store closes once it has been robbed, no player is inside, and police have seized every bag left behind.
+- If no officer is left standing inside, 60 seconds with nobody there closes it anyway, and 3 minutes closes it whatever the police are doing, so it can never stay stuck open.
 - Every way in locks, and the doors show a lit CLOSED sign. The roof hatch gets a locked cover. Nobody can be locked in.
 - If no bell ever rang, no police come. Staff find the mess after the store has been empty for 60 s: any bags left there are
   gone and it closes.
@@ -83,8 +84,8 @@ dropped bag is only visible to whoever dropped it, like every loose item today. 
 - Guards have 100 health and hit for about 12. Placeholders until playtested.
 - The strongroom's round door is open today, with gold in view. It gets a shut vault door until its own heist exists.
 - Smashing by hand is a short arm swing. First-person hands for it wait for the first-person guns PR.
-- Reloading the page mid-robbery: a friend's game keeps it going. Alone, the store restocks and any bag you held is handled as
-  loot is today.
+- Reloading the page: the robbery is saved, so what was taken stays taken, the store stays shut for as long as it had left, and your drill is still on the safe.
+- A dropped connection: when both halves meet again they join up, and anything either half saw taken stays taken. If both took the same piece while apart, both keep that one payment.
 
 ## Approaches
 - **A. Its own heist module (chosen):** reusable cases, drill, safe and alarm parts, set up from data for this building.
@@ -128,3 +129,15 @@ The strongroom, staff, customers and hostages, guard radio checks, cameras, poli
 Alex's draft #462 makes officers leave their cars and shoot in the street. This PR only adds officers who come into this store,
 and uses the same outcome at 0 health. Whichever lands second reuses the other's damage code. #517 (Front Raids) can later reuse
 officers walking in to seize things.
+
+## Ideas from the research
+
+From `docs/research/heist-replayability-anti-repetition.md`:
+
+- **Fixed building, shifting nodes (Pillar 1):** the store never changes, but the alarm box, the two cases with big trays, the guards' starting points and the drill's jams do.
+- **Finite resources (Pillar 2):** three belt slots for a drill, cutters and a jammer, and hands that hold one bag.
+- **Seamless Plan B (Step 3):** a failed quiet robbery turns into a loud one. Nothing resets, and the drill keeps running.
+- **Optional greed (Pillar 6):** you can leave after one case, or stay a minute or more for the safe.
+- **Loot you carry (Step 4):** big trays and the safe's contents are bags you lug to a car.
+
+Left out: hostages, a planning phase and a scripted escape, which belong to the strongroom heist.

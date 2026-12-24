@@ -272,7 +272,7 @@ export class StoreRobbery {
       if (g.kind === 'cash') {
         c.dirtyCash += g.value;
         saveCareerToStorage(c);
-        this.w.say(`Pocketed the small pieces: +$${g.value.toLocaleString()} Dirty Cash`, 'gold');
+        this.w.say(`Pocketed the small pieces: $${g.value.toLocaleString()} Dirty Cash`, 'gold');
       } else if (g.kind === 'bag') {
         const bag = createItem('jewelry_bag', { x: me.pos.x, y: me.pos.y + 0.5, z: me.pos.z });
         bag.value = g.value;
