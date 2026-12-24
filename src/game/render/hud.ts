@@ -32,6 +32,7 @@ export interface HudCallbacks {
   onTaxi: (action: TaxiAction) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
+  onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onKeyRack: (id: string) => void;
   onOrder: (product: string) => void;
