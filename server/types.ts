@@ -36,6 +36,9 @@ export interface PeerStateWire {
   pin?: { x: number; z: number };
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
+  /** The place they are robbing, and those they finished with the seconds each stays shut */
+  heist?: string;
+  heistHits?: Record<string, number>;
   ts?: number;
 }
 

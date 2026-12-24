@@ -20,6 +20,7 @@ import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
+import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
 import { LabStations, labVisit } from './labStations';
@@ -477,7 +478,7 @@ export class GameSimulation {
   private airDroppedCrates = new Set<string>();
   private collectedLitterIds: Set<string> = new Set();
   private lastLitterResetDay = 1;
-  private heistCooldowns: Map<string, number> = new Map();
+  readonly sharedHeists: SharedHeists;
   private policeRespawnTimers: Map<string, number> = new Map();
   private readonly policeFleet = new PoliceFleet();
   private noCarBoxes?: SolidBox[];
@@ -575,6 +576,7 @@ export class GameSimulation {
       typeof link === 'string' ? link : undefined,
       crew
     );
+    this.sharedHeists = new SharedHeists(this.roomSync);
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -3115,9 +3117,10 @@ export class GameSimulation {
     this.updatePlacementPreview(local);
 
     // Tick heist cooldowns & dead police unit respawns
-    for (const [id, rem] of this.heistCooldowns) {
-      if (rem <= dt) this.heistCooldowns.delete(id);
-      else this.heistCooldowns.set(id, rem - dt);
+    const beaten = this.sharedHeists.step(dt, this.activeHeist?.nodeId);
+    if (beaten) {
+      this.sandbox.pushEvent(beaten.done ? `${beaten.by} already cleaned this place out.` : `${beaten.by} got here first.`, 'alert');
+      this.activeHeist = null;
     }
     for (const [copId, rem] of this.policeRespawnTimers) {
       if (rem <= dt) {
@@ -3288,6 +3291,7 @@ export class GameSimulation {
         labBadge: labVisit(this.career).badge,
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         riding: this.rideAlong.ride ?? undefined,
+        ...this.sharedHeists.news(this.activeHeist?.nodeId),
       },
       this.career.blockedBridgeIds,
       dt
@@ -3852,8 +3856,13 @@ export class GameSimulation {
             this.sandbox.pushEvent('Hold [X] to put on your mask and start a heist.', 'info');
             return;
           }
-          const cd = this.heistCooldowns.get(hn.id);
-          if (cd && cd > 0) {
+          const robber = this.sharedHeists.robber(hn.id);
+          if (robber) {
+            this.sandbox.pushEvent(`${robber} is already robbing ${hn.name}.`, 'info');
+            return;
+          }
+          const cd = this.sharedHeists.lockdown(hn.id);
+          if (cd > 0) {
             this.sandbox.pushEvent(`${hn.name} recently hit—security lockdown (${Math.ceil(cd)}s remaining).`, 'info');
             return;
           }
@@ -4056,7 +4065,10 @@ export class GameSimulation {
       const carried = giveItemToAgent(local, crate);
       if (!carried) crate.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
       const vaultDoor = this.doors.find((d) => d.def.id === LAB_VAULT_DOOR);
-      if (vaultDoor && node.id === 'heist_synchem_lab') vaultDoor.hold = 45;
+      if (vaultDoor && node.id === 'heist_synchem_lab') {
+        pressDoor(vaultDoor, HEIST_LOCKDOWN_SEC);
+        this.roomSync.sendDoorPressed(LAB_VAULT_DOOR, HEIST_LOCKDOWN_SEC);
+      }
       this.sandbox.pushEvent(carried
         ? 'LAB VAULT BREACHED! Acquired high-value Cyber-Tech Stash Crate!'
         : 'LAB VAULT BREACHED! Your hands are full: the Cyber-Tech Stash Crate is at your feet.', 'success');
@@ -4067,7 +4079,7 @@ export class GameSimulation {
 
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
-    this.heistCooldowns.set(node.id, 45);
+    this.sharedHeists.finish(node.id);
     saveCareerToStorage(this.career);
     this.activeHeist = null;
   }
@@ -4545,7 +4557,9 @@ export class GameSimulation {
       if (loot) return `[E] Pick up ${loot.label}`;
       for (const hn of this.city.heistNodes) {
         if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
-          const cd = this.heistCooldowns.get(hn.id) ?? 0;
+          const robber = this.sharedHeists.robber(hn.id);
+          if (robber) return `${robber} is robbing ${hn.name}`;
+          const cd = this.sharedHeists.lockdown(hn.id);
           if (cd > 0) return `${hn.name} · security lockdown (${Math.ceil(cd)}s)`;
           if (!local.masked) return `Hold [X] Mask up to start ${hn.name}`;
           return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${hn.requiredTool}` : ''})`;

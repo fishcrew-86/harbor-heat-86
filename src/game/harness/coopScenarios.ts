@@ -6,6 +6,8 @@ import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { createPopulation } from '../sim/pedestrians';
 import { pedestrianCrossings } from '../data/streetLayout';
 import type { VehicleState } from '../data/types';
+import { LAB_VAULT_DOOR } from '../data/synchemLab';
+import { HEIST_LOCKDOWN_SEC } from '../sim/sharedHeists';
 import type { AgentHarness } from './agentHarness';
 import { navFile } from './bakeNav';
 import { coop, type CoopRoom, type Link } from './coopRoom';
@@ -270,6 +272,80 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
       expect(!b.sim.activeHeist && said(b, 'recently hit'), 'the place should be locked down for the robber');
     }),
   },
+  ...bothLinks('a place one friend robs is taken, then shut, for the others', (link) => coop(link, (room, earned) => {
+    const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
+    room.tick(0.3);
+    b.sim.setPlayerName('Vinnie');
+    const node = heistAt(b, 'heist_shop_extort');
+    heistAt(a, node.id);
+    b.press('interact');
+    room.tick(0.3);
+    expect(a.observe().prompt === `Vinnie is robbing ${node.name}`, `a's prompt says "${a.observe().prompt}"`);
+    a.press('interact');
+    expect(!a.sim.activeHeist && b.sim.activeHeist, 'only b, who was first, should be on it');
+    room.tick(node.durationSec);
+    earned(b, node.rewardValue);
+    a.press('interact');
+    expect(!a.sim.activeHeist && said(a, 'recently hit'), 'it should be shut for a too');
+
+    const c = room.join('c', { delayMs: 40 });
+    room.tick(0.3);
+    heistAt(c, node.id);
+    room.tick(0.1);
+    expect(c.observe().prompt?.includes('security lockdown'), `a late friend's prompt says "${c.observe().prompt}"`);
+    me(a).pos.x += 30; // out of the officers' way
+    room.tick(HEIST_LOCKDOWN_SEC);
+    for (const h of [a, b, c]) expect(!h.sim.sharedHeists.lockdown(node.id), 'it should open again for everyone, and not be kept shut by an echo');
+  })),
+  {
+    name: 'co-op (#25): two friends who start the same heist at once get one payout',
+    run: coop('server', (room, earned) => {
+      const a = room.join('a', { delayMs: 150 }), b = room.join('b', { delayMs: 150 });
+      room.tick(0.5);
+      a.sim.setPlayerName('Vinnie');
+      const node = heistAt(a, 'heist_apt_breach');
+      heistAt(b, node.id);
+      a.press('interact');
+      b.press('interact');
+      expect(a.sim.activeHeist && b.sim.activeHeist, 'neither can know about the other yet');
+      room.tick(0.6);
+      expect(a.sim.activeHeist && !b.sim.activeHeist && said(b, 'Vinnie got here first'), 'one of them should give way, and be told why');
+      room.tick(node.durationSec);
+      earned(a, node.rewardValue);
+    }),
+  },
+  {
+    name: 'co-op (#25): a robber who drops out leaves the place free for the others',
+    run: coop('server', (room, earned) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.3);
+      const node = heistAt(a, 'heist_apt_breach');
+      heistAt(b, node.id);
+      a.press('interact');
+      room.tick(1);
+      room.leave(a);
+      room.tick(0.3);
+      b.press('interact');
+      expect(b.sim.activeHeist, `b should be able to start, the prompt said "${b.observe().prompt}"`);
+      room.tick(node.durationSec + 0.3);
+      earned(b, node.rewardValue);
+    }),
+  },
+  {
+    name: 'co-op (#25): the lab vault one friend cracks stands open for the others',
+    run: coop('server', (room, earned) => {
+      const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
+      room.tick(0.3);
+      const node = heistAt(a, 'heist_synchem_lab');
+      if (node.requiredTool) me(a).utilityBelt[node.requiredTool] = true;
+      a.press('interact');
+      expect(a.sim.activeHeist, `the heist should start: ${a.observe().prompt}`);
+      room.tick(node.durationSec + 0.4);
+      earned(a, 0, ['cyber_stash', ...(node.requiredTool ? [`tool ${node.requiredTool}`] : [])]);
+      const hold = (h: AgentHarness) => h.sim.doors.find((d) => d.def.id === LAB_VAULT_DOOR)!.hold;
+      expect(hold(b) > 40 && hold(a) > 40, `the vault door is held ${hold(a).toFixed(0)}s for a and ${hold(b).toFixed(0)}s for b`);
+    }),
+  },
   {
     name: "co-op (#566): one friend's Heat locks the bridges for all, and cools down for a guest as for the host",
     run: coop('relay', (room) => {
@@ -431,7 +507,7 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
   },
   {
     name: 'co-op (#566): the crew server passes on everything a real game says about its player',
-    run: coop('relay', (room) => {
+    run: coop('relay', (room, earned) => {
       const a = room.join('a'), b = room.join('b');
       room.tick(0.3);
       boardFriend(room, b, a);
@@ -441,9 +517,11 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
       room.click(a, (sim) => sim.pinOnMap({ label: 'Meet here', ...mark }));
       room.tick(0.3);
       expect(gap(seen(b, 'a')?.pin ?? { x: Infinity, z: 0 }, mark) === 0, 'b should see where a marked the map');
-      stand(b, { ...me(b).pos });
-      me(b).masked = true;
-      room.tick(0.3);
+      const node = heistAt(b, 'heist_apt_breach');
+      room.tick(0.3); // off the car first
+      b.press('interact');
+      room.tick(node.durationSec + 0.3);
+      earned(b, node.rewardValue);
       b.sim.career.utilityBelt.keycard = false;
 
       const server = new CrewRoom('HARBOR', new MemorySaveStore(), () => 1);
@@ -453,6 +531,7 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
       for (const [id, client] of Object.entries(clients)) expect(server.onJoin(client, id, id).ok, `${id} should get in`);
       const states = room.sent.filter((m) => m.msg.type === 'state');
       expect(states.some((m) => (m.msg.payload as PeerStateWire).riding), 'one of them should be riding');
+      expect(states.some((m) => (m.msg.payload as PeerStateWire).heist) && states.some((m) => (m.msg.payload as PeerStateWire).heistHits), 'one of them should have robbed a place');
       for (const { from, msg } of states) {
         heard.length = 0;
         server.onMessage(clients[from], structuredClone(msg));

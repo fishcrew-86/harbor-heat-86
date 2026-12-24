@@ -1,10 +1,11 @@
+import type { HeistNews } from '../sim/sharedHeists';
 import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 
 /** How long after losing the relay to try it again (ms) */
 const RETRY_MS = 3000;
 
-export interface PeerStatePacket {
+export interface PeerStatePacket extends HeistNews {
   peerId: string;
   name: string;
   archetype: VehicleArchetypeId;
