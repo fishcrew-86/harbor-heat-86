@@ -28,10 +28,23 @@ const shared = () => (sharedPaint ??= {
   turnR: lit(0xff9a20, 0.3, 1.2),
   gauge: lit(0xf3efe4, 0.25, 1.1),
   needle: lit(0xff4a20, 0.5, 1.5),
-  lcd: lit(0x46ff9a, 0.7, 1.4),
+  lcd: lit(0x46ff9a, 0.7, 0.55),
   lamp: new THREE.MeshBasicMaterial({ color: 0xfff1d0 }),
   slot: new THREE.MeshBasicMaterial({ color: 0x9a7f22 }),
 });
+
+const cabinPaints = new Map<THREE.Material, THREE.Material>();
+/** Trim inside the cabin catches a little light of its own, so the dashboard reads in shade and after dark */
+function cabinPaint(m: THREE.Material): THREE.Material {
+  if (!(m instanceof THREE.MeshStandardMaterial) || m.emissive.getHex()) return m;
+  let own = cabinPaints.get(m) as THREE.MeshStandardMaterial | undefined;
+  if (!own) {
+    own = m.clone();
+    own.emissive.copy(m.color);
+    cabinPaints.set(m, glowsAtNight(own, 'emissiveIntensity', 0.06, 0.16));
+  }
+  return own;
+}
 
 /** The cabin is only worth drawing when you can see into it */
 const CABIN_RANGE = 28;
@@ -52,6 +65,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const siren = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9 });
   const sirens = kind === 'police' ? { sirenL: siren(0xef4444), sirenR: siren(0x3b82f6) } : null;
 
+  let glass: THREE.Object3D | undefined;
   const wheelMeshes: THREE.Object3D[] = [];
   const frontWheelPivots: THREE.Group[] = [];
   const hubs: THREE.Group[] = [];
@@ -83,6 +97,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
   mountVehicleModel(kind, root, bodyGroup, { ...shared(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
+    glass = part('glass');
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {
@@ -102,6 +117,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     };
     if (at.opens) hang(trunkPivot, 'trunk');
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
+    for (const o of [part('cabin'), dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material); });
     const cabin = new THREE.LOD();
     const inside = new THREE.Group();
     inside.add(part('cabin'), ...Object.values(dials));
@@ -136,7 +152,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     rearWheelLocal: [-1, 1].map((s) => new THREE.Vector3(s * at.track, 0.08, at.axles[0] - at.wheelR * 0.4)),
     roof: at.roof, side: at.side,
     setInside: (inside) => {
-      if (parts) parts('glass').visible = !inside; // tinted for the street, too dark to drive behind
+      if (glass) glass.visible = !inside; // tinted for the street, too dark to drive behind
     },
     animate: (s) => {
       if (!dials) return;
