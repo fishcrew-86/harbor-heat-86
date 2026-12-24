@@ -759,7 +759,7 @@ export class GameHUD {
           : offer.cargo === 'heavy' ? '2 LOADS · TRUCK' : 'VAN OR TRUCK';
         if (offer.illegal) {
           objKicker = !fj.pickedUp ? 'ILLEGAL LOAD'
-            : remaining > 0 ? `COLD FOR ${remaining}s` : 'WARM · PAY FALLING';
+            : remaining > 0 ? `COLD FOR ${remaining}s` : 'PAY FALLING';
         }
       }
       const load = FREIGHT_JOBS[fj.offerIndex ?? 0];
