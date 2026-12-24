@@ -41,8 +41,8 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [ ] Freeze a versioned save schema (`localStorage` → server disk migration path).
    - [ ] Add a lightweight feature-module hook list so new features add only 1–2 lines to `simulation.ts`.
 3. **Hideout `[U]` cutover (`#313`):**
-   - [ ] Migrate remaining `[U]` orphans (in-person Front buying, Quick-Spray Auto Bay repairs/respray, in-person Loan Shark payment, `[E]` laptop use).
-   - [ ] Delete the legacy `[U]` Hideout Terminal.
+   - [x] Every usable item and counter opens its own `[E]` screen; the `[U]` Hideout Terminal is gone (`#542`).
+   - [ ] In-person Loan Shark payment (`#317`). Until then the phone's Wallet pays the debt.
 4. **Wire combat & heat ladder (`#47`):**
    - [ ] Plug in `onFootAI.ts`, actual player health damage from cops/gangs, all 5 heat levels (#47, including the police helicopter and citywide lockdown), gangs shooting back, and hospital recovery (on top of existing bust/impound/raid code).
 5. **Wire heists & street orders (`#20`, `#365`, `#3`):**
@@ -82,7 +82,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 Sized for 8 crew members with 2–3 online.
 
 - [ ] Friends join **one persistent Harbor City** through a Cloudflare tunnel link + crew code (`#25`), served from a crew member's home.
-- [ ] Each player owns a separate persistent Hideout Bay (`#227`), with zero `[U]` menu (`#313`).
+- [ ] Each player owns a separate persistent Hideout Bay (`#227`), with no menu that works away from its item (`#313`).
 - [ ] Friends can party up, revive each other and vote on heist cuts (ADR-032).
 - [ ] Friends see each other on foot (`#342`) and can get in, ride and get out of cars, vans, boats and the bush plane (minimal `#238`; no shooting from seats).
 - [ ] Time is continuous, and an offline player's money, debts and Hideout freeze (ADR-025).
