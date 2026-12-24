@@ -94,7 +94,8 @@ function textCard(o: StreetOrder, hour: number) {
   const open = o.status === 'accepted';
   return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
     <p>“${text(ask)}”</p>
-    <small>${open ? `<i data-left="${o.id}">${launderTimeLeft(o.remainingSec)}</i> LEFT` : launderTimeLeft(o.deadlineSec)} · ${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`}</small>
+    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${launderTimeLeft(o.remainingSec)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
+    <p>${o.pickedUp ? 'Late or lost' : 'Late or lost after pickup'}: you pay the supplier ${money(packageCost(o))}.</p>
     <div>${open
       ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
       : `<button data-action="street-accept-${o.id}">Accept</button><button data-action="street-decline-${o.id}">Decline</button>`}</div></div>`;
@@ -286,7 +287,7 @@ export class BurnerPhone {
       }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
       if (orders.length) {
         body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour)).join('')
-          + `<p>The clock starts when you accept. Paid in Dirty Cash, curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''}. Lose a package and you pay the supplier for it.</p>`;
+          + `<p>The clock starts when you accept. You get Dirty Cash, ${CURFEW_BONUS}% more from 22:00 to 05:00${inCurfew(hour) ? ' (included now)' : ''}. Police take the package if they search you.</p>`;
       } else if (!thread.length) {
         body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Dirty Cash.</p>';
       }

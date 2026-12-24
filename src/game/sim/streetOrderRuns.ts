@@ -200,7 +200,7 @@ export class StreetOrderRuns implements SimFeatureModule {
     sim.career.dirtyCash += paid.payoutDirty;
     this.repin();
     saveCareerToStorage(sim.career);
-    sim.sandbox.pushEvent(`STREET ORDER DELIVERED! +${money(paid.payoutDirty)} Dirty Cash${paid.curfewBonus ? ` (curfew +${CURFEW_BONUS}%)` : ''}`, 'success');
+    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}: +${money(paid.payoutDirty)} Dirty Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}`, 'success');
   }
 
   /** What [E] does here for an order: hand over a package you have with you, or pick one up */
