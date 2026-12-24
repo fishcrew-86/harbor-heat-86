@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewPaint } from '../render/crewLooks';
 import { HARBOR_CITY } from '../data/harborCity';
-import { lightItemPos, poseTorso, SPRINT_SPEED, stridePhase, WALK_SPEED, WAIST, walkBob, walkPose, type Hands } from '../render/crewPose';
+import { easeStance, lightItemPos, poseTorso, SPRINT_SPEED, STAND, stridePhase, WALK_SPEED, WAIST, walkBob, walkPose, type Hands } from '../render/crewPose';
 import type { AgentState } from '../data/types';
 import { stepAgentOnFoot } from '../sim/agentPhysics';
 import { createItem, stepWorldItems } from '../sim/itemSystem';
@@ -194,6 +194,26 @@ export const crewScenarios: { name: string; run: () => void }[] = [
     run: () => {
       expect(at(0, 'free', 0, 1).breath !== at(0, 'free', 0, 2).breath, 'idle breath moves');
       expect(at(7, 'free', 0, 1).breath === 0 && at(0, 'gun_aim', 0, 1).breath === 0, 'no breath while running or aiming');
+    },
+  },
+  {
+    name: 'crew: they ease into a relaxed stance with both feet on the ground (#551)',
+    run: () => {
+      let k = 0;
+      let frames = 0;
+      while (k < 1 && frames < 120) {
+        const next = easeStance(k, true, 1 / 60);
+        expect(next > k && next - k < 0.1, `no snap into the stance: ${k} to ${next}`);
+        k = next;
+        frames++;
+      }
+      expect(k === 1 && frames < 60, 'settled within a second');
+      expect(easeStance(1, false, 1 / 60) < 1 && easeStance(1, false, 1) === 0, 'leaves it when setting off');
+      for (const { forward, out, knee } of [STAND.slackLeg, STAND.firmLeg]) {
+        // hip to knee to the sole, as the rig bends them
+        const lift = 0.86 - (0.42 * Math.cos(forward) + 0.44 * Math.cos(forward - knee)) * Math.cos(out);
+        expect(lift >= 0 && lift < 0.012, `a foot hangs ${(lift * 100).toFixed(1)} cm off the ground`);
+      }
     },
   },
 ];

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { poseMaskUp } from './maskPose';
-import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, type BulkHold, type Hands } from './crewPose';
+import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, easeStance, type BulkHold, type Hands, type Stance } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
@@ -67,6 +67,8 @@ export interface AgentRig {
   maskMesh: THREE.Mesh;
   /** Everything the ski mask hides (crew bodies only) */
   hair?: THREE.Object3D;
+  /** How they stand about (crew bodies only) */
+  stance?: Stance;
 }
 
 export interface ItemRig {
@@ -457,6 +459,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   const pose = walkPose({ phase, speed, time, hands });
   (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeR, 0, 0);
   (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeL, 0, 0);
+  rig.leftLeg.rotation.y = rig.rightLeg.rotation.y = 0;
   rig.leftLeg.rotation.z = bulkCarry ? -0.16 : 0;
   rig.rightLeg.rotation.z = bulkCarry ? 0.16 : 0;
   // bob twice per stride, lean slightly into the run
@@ -519,7 +522,46 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -0.06;
     rig.leftArm.rotation.z = 0.06;
   }
+  if (rig.stance) standEasy(rig, rig.stance, hands === 'free', speed < 0.2 && !a.maskUp, time, pose.breath);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
+}
+
+const HIP_POLE = new THREE.Vector3();
+const HANGING = new THREE.Quaternion();
+const BENT = new THREE.Quaternion();
+/** Eases a crew member with free hands into their stance when they stop, and back out as they set off (#551) */
+function standEasy(rig: AgentRig, stance: Stance, free: boolean, still: boolean, time: number, breath: number): void {
+  const was = rig.root.userData.stand as { at: number; time: number } | undefined;
+  const dt = was ? time - was.time : -1;
+  // seen for the first time in a while (just got out of a car): already standing
+  const at = !free ? 0 : was && dt >= 0 && dt < 0.5 ? easeStance(was.at, still, dt) : Number(still);
+  rig.root.userData.stand = { at, time };
+  if (!at) return;
+  const k = at * at * (3 - 2 * at);
+  const { slack } = stance;
+  for (const [leg, arm, side] of [[rig.leftLeg, rig.leftArm, 1], [rig.rightLeg, rig.rightArm, -1]] as const) {
+    const l = side === slack ? STAND.slackLeg : STAND.firmLeg;
+    leg.rotation.x -= l.forward * k;
+    leg.rotation.y = side * l.toe * k;
+    leg.rotation.z += side * l.out * stance.wide * k;
+    (leg.userData.knee as THREE.Group).rotation.x += l.knee * k;
+    const elbow = arm.userData.elbow as THREE.Group;
+    if (stance.fist && side !== slack) {
+      HANGING.copy(arm.quaternion);
+      BENT.copy(elbow.quaternion);
+      reachWithArm(arm, HELD_AT.set(side * FIST_ON_HIP.x, FIST_ON_HIP.y, FIST_ON_HIP.z), HIP_POLE.set(side, 0, -0.35));
+      arm.quaternion.slerpQuaternions(HANGING, arm.quaternion.clone(), k);
+      elbow.quaternion.slerpQuaternions(BENT, elbow.quaternion.clone(), k);
+      continue;
+    }
+    const r = side === slack ? STAND.slackArm : STAND.firmArm;
+    arm.rotation.x -= r.forward * k;
+    arm.rotation.z += side * r.out * stance.wide * k;
+    elbow.rotation.x -= r.elbow * k;
+  }
+  // the chest turns towards the slack leg and tips over the firm one
+  rig.torso.rotation.y += slack * STAND.torsoYaw * k;
+  poseTorso(rig.torso, { torsoYaw: rig.torso.rotation.y, shoulders: rig.torso.rotation.z + slack * STAND.shoulders * k, breath });
 }
 
 /**

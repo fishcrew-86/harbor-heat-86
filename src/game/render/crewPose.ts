@@ -67,6 +67,33 @@ export function walkPose({ phase, speed, time, hands }: { phase: number; speed: 
   };
 }
 
+/**
+ * How a crew member stands about (#551): their weight on one leg and the other knee slack, instead of to attention.
+ * `slack` is the side of the slack leg (1 left, -1 right); `fist` puts the hand on the other side to the hip.
+ */
+export interface Stance {
+  slack: 1 | -1;
+  /** How far the feet are apart: 1 is a relaxed stance */
+  wide: number;
+  fist?: boolean;
+}
+
+/** Turns of the joints in a stance, for the slack side and the side that carries the weight. Outward is positive. */
+export const STAND = {
+  slackLeg: { forward: 0.1, out: 0.09, toe: 0.3, knee: 0.12 },
+  firmLeg: { forward: -0.02, out: 0.05, toe: 0.14, knee: 0 },
+  slackArm: { forward: 0.03, out: 0.065, elbow: 0.26 },
+  firmArm: { forward: -0.05, out: 0.05, elbow: 0.14 },
+  torsoYaw: 0.09,
+  shoulders: 0.025,
+};
+/** Where a fist rests on the hip (m, in the chest's frame, for the left side) */
+export const FIST_ON_HIP = { x: 0.225, y: 1.0, z: 0.03 };
+
+/** How far into the stance they are (0 to 1), a frame of `dt` seconds later: it eases in and out so nothing snaps */
+export const easeStance = (at: number, standing: boolean, dt: number): number =>
+  Math.min(1, Math.max(0, at + (standing ? 3 : -8) * dt));
+
 const BELT = new THREE.Vector3(0, WAIST, 0);
 const turned = new THREE.Vector3();
 
