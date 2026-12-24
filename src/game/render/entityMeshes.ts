@@ -375,6 +375,8 @@ function bendElbow(arm: THREE.Group, bend: number): void {
 const FIST_ON_STRAP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.45);
 const TURN = new THREE.Quaternion();
 
+/** Hi-vis webbing: it still shows on an unlit street */
+const STRAP_MAT = new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.8, metalness: 0.02, emissive: 0xf2c230, emissiveIntensity: 0.16, flatShading: true });
 /** The lifting strap a bulk load hangs in (#458): under it and up both sides into the fists. Pass null to put it away. */
 function syncStrap(rig: AgentRig, hold: BulkHold | null, bob: number): void {
   let strap = rig.root.userData.strap as THREE.Group | undefined;
@@ -382,7 +384,7 @@ function syncStrap(rig: AgentRig, hold: BulkHold | null, bob: number): void {
     if (!hold) return;
     strap = new THREE.Group();
     for (let i = 0; i < 3; i++) {
-      const band = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), flatMat(0xf2c230, 0.8, 0.02));
+      const band = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), STRAP_MAT);
       band.castShadow = true;
       strap.add(band);
     }

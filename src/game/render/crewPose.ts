@@ -115,7 +115,7 @@ const WRIST_TO_HAND = 0.06;
 export const wristsAt = (hold: BulkHold) => ({ x: hold.halfWidth, y: hold.gripY + 0.01, z: hold.gripZ - WRIST_TO_HAND });
 
 /** The strap (m): up both sides of the load, through the fists and out at the top */
-export const STRAP = { wide: 0.05, thick: 0.012, aboveHand: 0.085, inFromHand: 0.02 };
+export const STRAP = { wide: 0.05, thick: 0.012, aboveHand: 0.12, inFromHand: 0.02 };
 
 type Bounds = { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
 
