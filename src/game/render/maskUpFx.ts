@@ -33,7 +33,7 @@ const SCALE = 4;
 /** Where the pinch sits in the hand's own space */
 const PINCH = new THREE.Vector3(0.004, -0.032, 0.09);
 
-const CUES: [at: number, sfx: string][] = [[0.02, 'mask_out'], [0.5, 'mask_on'], [0.88, 'mask_fit']];
+const CUES: [at: number, sfx: string][] = [[0.02, 'mask_out'], [0.2, 'mask_on'], [0.86, 'mask_fit']];
 const CUES_OFF: [at: number, sfx: string][] = [[0.04, 'mask_fit'], [0.12, 'mask_on'], [0.72, 'mask_out']];
 const GLOW = 0.22;
 const RING = 2 * Math.PI * 27;
