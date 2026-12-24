@@ -1,4 +1,5 @@
 import { FISH, type FishId } from '../data/fishConfig';
+import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { resolveCityPlacementVec3 } from '../data/sites';
@@ -58,6 +59,8 @@ export interface HoldInput {
   interact?: boolean;
   /** Hold the trigger: automatic guns keep firing */
   fire?: boolean;
+  /** Hold [X] (#545): one mask-up a call, or carries on with the one that is running */
+  mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
   turnDeg?: number;
 }
@@ -204,13 +207,19 @@ export class AgentHarness {
       this.wait(0.1);
       return;
     }
+    if (action === 'toggle_mask') {
+      // the whole hold and pull (#545); returns at once when the mask can't change here
+      this.wait(TICK_DT, { toggleMask: true, maskHeld: true });
+      while (this.sim.getLocalAgent().maskUp) this.wait(TICK_DT, { maskHeld: true });
+      this.wait(0.1);
+      return;
+    }
     const inp = createEmptyPlayerInput();
     switch (action) {
       case 'interact': inp.interact = true; break;
       case 'enter_exit': inp.enterExitVehicle = true; break;
       case 'drop': inp.drop = true; break;
       case 'hand_off': inp.trade = true; break;
-      case 'toggle_mask': inp.toggleMask = true; break;
       case 'fire': inp.fireSidearm = true; break;
       case 'suppressor': inp.toggleSuppressor = true; break;
       case 'jump': inp.jump = true; break;
@@ -252,6 +261,8 @@ export class AgentHarness {
       inp.fireHeld = Boolean(input.fire);
       inp.interactHeld = Boolean(input.interact);
       inp.interact = inp.interactHeld && i === 0; // the key going down
+      inp.maskHeld = Boolean(input.mask);
+      inp.toggleMask = inp.maskHeld && i === 0;
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
       // On foot, yaw -= lookDeltaX * 0.0026 (mouse look). Clockwise = yaw decreasing.
       if (turnPerTick) inp.lookDeltaX = turnPerTick / 0.0026;
@@ -707,6 +718,7 @@ export class AgentHarness {
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
         masked: me.masked,
+        maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
         tools: (Object.keys(me.utilityBelt) as UtilityToolId[]).filter((t) => me.utilityBelt[t]),
       },

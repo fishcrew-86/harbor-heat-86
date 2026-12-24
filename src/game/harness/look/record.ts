@@ -159,6 +159,11 @@ class Driver {
     await this.page.evaluate((p) => window.__HARBOR_HEAT_DEBUG__!.setFreePose(p), pose);
   }
 
+  /** A real key press, for what the harness has no button for ([C] changes the camera) */
+  async key(key: string): Promise<void> {
+    await this.page.keyboard.press(key);
+  }
+
   async hud(visible: boolean): Promise<void> {
     await this.page.evaluate((v) => window.__HARBOR_HEAT_DEBUG__!.setHudVisible(v), visible);
   }
@@ -644,9 +649,59 @@ async function fishing(d: Driver, view: 'behind' | 'side' | 'low', catches: stri
   return log;
 }
 
+/** Masking up (#545). Long: record one view at a time with maskup-street, -front, -first, -switch or -home. */
+async function maskup(d: Driver, only?: string): Promise<string[]> {
+  const STILLS = [1, 2.2, 2.4, 2.55, 2.7, 2.8, 2.9, 3, 3.1, 3.2];
+  const pull = async (name: string, throttle = 0, during?: (t: number) => Promise<void>) => {
+    d.rec(true);
+    await d.wait(0.5);
+    let shot = 0;
+    for (let t = 0; t < 3.24; t += d.slice) {
+      await d.run({ cmd: 'hold', input: { mask: t < 2.1, throttle }, seconds: d.slice });
+      await d.frame();
+      await during?.(t);
+      if (t >= STILLS[shot]) await d.still(`${name}_${STILLS[shot++]}`);
+    }
+    await d.wait(1);
+    await d.still(`${name}_done`);
+    d.rec(false);
+  };
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.wait(1);
+  const home = (await d.run({ cmd: 'observe' })).obs!.player.pos; // a new game starts in the hideout
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const start = { x: road.x + 9, z: road.z + 18 };
+  for (const view of ['street', 'front', 'first', 'switch', 'home']) {
+    if (only && view !== only) continue;
+    await d.freeCam(null);
+    await d.run({ cmd: 'cheat', teleport: { x: home.x, z: home.z, yaw: Math.PI } });
+    if ((await d.run({ cmd: 'observe' })).obs!.player.masked) await d.run({ cmd: 'press', button: 'toggle_mask' });
+    await d.caption(view === 'home' ? 'Mask on, then off, at the hideout' : `Masking up (${view})`);
+    if (view === 'home') {
+      await d.wait(0.5);
+      await pull('home_on');
+      await pull('home_off');
+      continue;
+    }
+    await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z, yaw: 0 } });
+    if (view === 'front') await d.freeCam([start.x + 1.1, 1.75, start.z + 2.6, start.x, 1.35, start.z]);
+    if (view === 'first') await d.key('KeyC');
+    await d.wait(1);
+    let switched = 0;
+    await pull(view, view === 'street' ? 0.5 : 0, view !== 'switch' ? undefined : async (t) => {
+      if (switched === 0 && t > 2.5) { switched = 1; await d.key('KeyC'); }
+      if (switched === 1 && t > 2.95) { switched = 2; await d.key('KeyC'); }
+    });
+    if (view === 'first') await d.key('KeyC');
+    await d.freeCam(null);
+  }
+  return [];
+}
+
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
-  fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']) };
+  fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
+  maskup, ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

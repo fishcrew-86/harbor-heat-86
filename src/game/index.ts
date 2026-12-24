@@ -41,6 +41,8 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
+import { MaskUpFx } from './render/maskUpFx';
+import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { bindAudioUnlock, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
@@ -276,6 +278,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
+  const maskUpFx = new MaskUpFx(scene, container);
+  postFx.addEffect(maskUpFx.dark);
+  const updateMaskUp = () => {
+    const me = poses.agent(sim.getLocalAgent(), true);
+    maskUpFx.update(me.maskUp, cameraRig.camera, cameraRig.isFirstPersonInterior && !me.vehicleId && !cameraRig.carryingBulk, sim.career.bayIndex, overlaysVisible);
+  };
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
   bindAudioUnlock();
@@ -502,6 +510,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.drop = edgePress.has('KeyG');
       inp.trade = edgePress.has('KeyT');
       inp.toggleMask = edgePress.has('KeyX');
+      inp.maskHeld = keys.has('KeyX');
       const onFoot = !sim.getLocalAgent().vehicleId;
       // On foot: Space jumps, left-click fires, right-click (held) aims. In a car Space is the handbrake.
       inp.jump = onFoot && edgePress.has('Space');
@@ -678,6 +687,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, cameraRig.camera.position);
+    // what you carry is put away while both hands are on the mask
+    const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];
+    const inHandRig = inHand !== null && !bulkIds.has(inHand) && handsOnMask(snap.localAgent) ? itemRigs.get(inHand) : undefined;
+    if (inHandRig) inHandRig.root.visible = false;
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localAgent.vehicleId && !gps.open && !hud.isAnyModalBlockingPointer() && !cameraRig.debugPreset && !cameraRig.freePose);
 
@@ -786,6 +799,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
+    updateMaskUp();
     updateLighting();
     interiorLights?.update(cameraRig.camera.position);
     nearDetail(cameraRig.camera.position);
@@ -822,6 +836,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       feedbackFx.setVisible(visible);
       overlaysVisible = visible;
       gunFx.setVisible(visible);
+      maskUpFx.setVisible(visible);
       if (!visible) gps.toggleOverlay(false);
       renderOnce();
     },
@@ -951,6 +966,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
+    updateMaskUp();
     updateLighting();
     interiorLights?.update(cameraRig.camera.position);
     nearDetail(cameraRig.camera.position);
