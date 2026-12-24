@@ -1,4 +1,5 @@
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
+import type { ShotWire } from '../../../server/types';
 import type { PlayerSession } from './playerSession';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
 import { deliveryPay, inCurfew } from '../data/curfew';
@@ -567,6 +568,7 @@ export class GameSimulation {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
         onLoot: (msg) => this.sharedLoot.hear(msg),
+        onShot: (peerId, shot) => this.hearFriendShot(peerId, shot),
         onBridgeSmashed: (bridgeId) => this.bridgeLockdown.smash(this.career, bridgeId),
         onDoorPressed: (doorId, holdSec) => {
           // a crewmate picking a floor: whoever shares the cab goes too
@@ -3438,6 +3440,7 @@ export class GameSimulation {
       suppressed,
       pellets: hits.length > 1 ? hits.filter((h) => h !== main).map((h) => ({ to: h.point, hit: h.kind })) : undefined,
     });
+    this.roomSync.sendShot({ gun, suppressed, from: muzzle, hits: hits.map((h) => ({ to: h.point, solid: h.kind === 'world' })) });
 
     // One audible find per second of automatic fire, independent of projectile damage.
     if (this.roomSync.isHost) {
@@ -3606,6 +3609,17 @@ export class GameSimulation {
     }
     // no hand free any more: down it goes again, for whoever comes by
     Object.assign(item, { pos: { ...local.pos, y: local.pos.y + 0.6 }, vel: { x: 0, y: 0, z: 0 }, grounded: false });
+  }
+
+  /** Only seen and heard: it hits nobody here. Anything a relay or a newer game sends that we can't use is left out. */
+  private hearFriendShot(shooterId: string, shot: ShotWire): void {
+    const ok = (p?: Vec3) => Boolean(p && [p.x, p.y, p.z].every(Number.isFinite));
+    if (!shot || !isGun(shot.gun as ItemKind) || !ok(shot.from) || !Array.isArray(shot.hits) || !shot.hits.length || !shot.hits.every((h) => ok(h?.to))) return;
+    const [main, ...pellets] = shot.hits.map((h) => ({ to: h.to, hit: h.solid ? 'world' as const : 'none' as const }));
+    this.pushShotEvent({
+      shooterId, kind: 'shot', from: shot.from, ...main, targetId: null, killed: false, gun: shot.gun as GunItemKind,
+      suppressed: Boolean(shot.suppressed), pellets, friendAtMs: Date.now(),
+    });
   }
 
   private pushShotEvent(ev: Omit<ShotEvent, 'seq'>): void {

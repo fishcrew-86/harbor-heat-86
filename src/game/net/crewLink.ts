@@ -152,6 +152,7 @@ export class CrewLink implements RoomTransport {
       case 'glass':
       case 'chat_event':
       case 'bridge_smashed':
+      case 'shot':
       case 'loot_added':
       case 'loot_taken':
       case 'loot_refused':
@@ -198,6 +199,8 @@ export class CrewLink implements RoomTransport {
         return { type: 'chat_event', text: msg.text };
       case 'bridge_smashed':
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
+      case 'shot':
+        return { type: 'shot', shot: msg.shot };
       case 'loot_drop':
       case 'loot_take':
       case 'loot_got':

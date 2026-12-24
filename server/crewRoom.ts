@@ -184,6 +184,7 @@ export class CrewRoom {
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
       }
+      case 'shot':
       case 'bridge_smashed': {
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;

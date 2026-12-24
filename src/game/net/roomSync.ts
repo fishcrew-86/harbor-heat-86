@@ -1,4 +1,4 @@
-import type { ClientMessage, LootWire, ServerMessage } from '../../../server/types';
+import type { ClientMessage, LootWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -49,6 +49,7 @@ export type RoomSyncMessage =
   | LootMessage
   | { type: 'state'; payload: PeerStatePacket }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
+  | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
@@ -74,6 +75,7 @@ export interface RoomSyncCallbacks {
   /** Another player rammed through a bridge's roadblock */
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
+  onShot?: (peerId: string, shot: ShotWire) => void;
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
@@ -195,6 +197,8 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'bridge_smashed') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
+    } else if (msg.type === 'shot') {
+      if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
@@ -248,6 +252,10 @@ export class RoomSyncAdapter {
 
   public sendLoot(msg: LootMessage): void {
     this.crew?.send(msg);
+  }
+
+  public sendShot(shot: ShotWire): void {
+    this.transmit({ type: 'shot', peerId: this.peerId, shot });
   }
 
   public sendBridgeSmashed(bridgeId: string): void {

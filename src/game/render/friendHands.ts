@@ -5,6 +5,7 @@ import type { PeerStatePacket } from '../net/roomSync';
 import { handsOnMask } from '../sim/maskUp';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
 import { createItemRig, itemHold, syncAgentRig, type AgentRig, type ItemRig } from './entityMeshes';
+import { cycleSlide, RAISED_AFTER_SHOT_SEC } from './gunFx';
 import { gunModelKind } from './gunMeshes';
 import { clearLongGunPose, foldBipod, holdPistol, poseLongGun } from './gunPoses';
 
@@ -19,6 +20,8 @@ export class FriendHands {
   /** The model on show, if any */
   public held: ItemRig | null = null;
 
+  private firedSec = -Infinity;
+
   constructor(private readonly root: THREE.Group) {
     this.space.matrixAutoUpdate = false;
     root.add(this.space);
@@ -29,12 +32,18 @@ export class FriendHands {
     this.held = null;
   }
 
+  /** They just fired: the gun comes up, and its slide runs */
+  public fired(simSec: number): void {
+    this.firedSec = simSec;
+  }
+
   /** Poses the friend with their load. `agent` is where they stand; `root` must already be there. */
   public pose(rig: AgentRig, agent: AgentState, peer: PeerStatePacket, time: number): void {
     this.hide();
     const kind = peer.heldKind, gun = !!kind && isGun(kind), bulk = Boolean(peer.carryingBulk);
     const item = kind && (bulk || !handsOnMask(agent)) ? this.rigFor(kind, Boolean(peer.heldSuppressed)) : null;
-    const stance = peer.aiming ? 'aim' : gun && item ? 'low' : 'none';
+    const age = time - this.firedSec;
+    const stance = peer.aiming || (gun && item && age >= 0 && age < RAISED_AFTER_SHOT_SEC) ? 'aim' : gun && item ? 'low' : 'none';
     clearLongGunPose(rig);
     syncAgentRig(rig, agent, false, bulk && (item ? itemHold(item) : true), stance, time);
     rig.root.position.set(0, 0, 0);
@@ -59,6 +68,7 @@ export class FriendHands {
       at.position.copy(lightItemPos(agent));
       at.quaternion.setFromAxisAngle(UP, agent.yaw);
     }
+    if (item.gun) cycleSlide(item.gun, age, false);
     at.visible = true;
     this.held = item;
   }
