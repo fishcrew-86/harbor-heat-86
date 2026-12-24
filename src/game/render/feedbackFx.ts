@@ -619,7 +619,7 @@ export class FeedbackFx {
           rig.root.position.copy(this.tmp);
           rig.root.quaternion.copy(this.quat);
           const open = trunkIsOpen(vrig);
-          visible = vrig.root.visible && open;
+          visible = vrig.root.visible && (open || vrig.cargoStyle === 'bed'); // a bed's load shows with the tailgate up too
           placed = true;
           // under the cargo lamp the load stays a touch lit while the doors are open
           if (open) glow = 0.05;
@@ -787,7 +787,7 @@ export class FeedbackFx {
    */
   private trunkSlotWorld(vrig: VehicleRig, i: number, n: number, b: THREE.Box3, out: THREE.Vector3): THREE.Vector3 {
     n = Math.max(1, n);
-    if (vrig.cargoStyle === 'doors') {
+    if (vrig.cargoStyle !== 'lid') {
       const row = Math.floor(i / 2);
       // a lone load sits centred on the hold floor (framed square in the doorway); two-abreast once there are more
       // snapped to its painted bay: slots fill left then right, row by row from the doors

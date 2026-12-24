@@ -15,6 +15,7 @@ import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { RoadLayout } from '../data/roadLayout';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
@@ -39,7 +40,7 @@ export interface VehicleRig {
    * drawn from here: in a van/truck doorway behind the barn doors, or just under a car's trunk lid.
    */
   cargoAnchor: THREE.Group;
-  cargoStyle: 'doors' | 'lid';
+  cargoStyle: RoadLayout['cargoStyle'];
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];

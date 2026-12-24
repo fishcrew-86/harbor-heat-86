@@ -245,6 +245,7 @@ if (S.trunk === 'gate') {
   const [ys, w] = sh(T0), yh = S.sill + 0.16;
   both((s) => quad('body', 'skin', [s * w, ys, T0], [s * 0.74, ys, T0], [s * 0.74, S.sill, T0], [s * sideX(T0, S.sill), S.sill, T0], [0, 0, -1]));
   quad('body', 'skin', [-0.74, S.sill, T0], [0.74, S.sill, T0], [0.74, yh, T0], [-0.74, yh, T0], [0, 0, -1]);
+  box('body', 'floorboard', 1.5, 0.03, 0.62, 0, 0.66, T0 + 0.33, 0); both((s) => box('body', 'liner', 0.03, 0.6, 1.35, s * 0.76, 0.85, T0 + 0.7, 0)); // the load bay
   pivot('trunk', 0, yh, T0);
   box('trunk', 'skin', 1.46, ys - yh, 0.05, 0, (ys + yh) / 2, T0 + 0.005, 0.01);
   box('trunk', 'inB', 1.3, ys - yh - 0.12, 0.01, 0, (ys + yh) / 2, T0 + 0.036);
@@ -429,6 +430,8 @@ if (K === 'exotic') {
   wrap('body', 'skin', [[0.88, half - 0.5], [0.78, half + 0.02], [0.5, half + 0.08], [-0.5, half + 0.08], [-0.78, half + 0.02], [-0.88, half - 0.5]], 0.28, 0.15, 0.12, 0.025);
   wrap('body', 'trim', [[0.88, half - 0.46], [0.8, half + 0.05], [0.5, half + 0.12], [-0.5, half + 0.12], [-0.8, half + 0.05], [-0.88, half - 0.46]], 0.185, 0.035, 0.12, 0.008);
   box('body', 'grille', 0.8, 0.06, 0.03, 0, 0.28, half + 0.14); wrap('body', 'trim', [[-0.95, T0 + 0.3], [-0.9, T0 - 0.03], [0.9, T0 - 0.03], [0.95, T0 + 0.3]], 0.34, 0.22, 0.1, 0.02);
+  // pop-up headlamps, up
+  both((s) => { const z = 1.72, y = topY(z, 0.6) + 0.045; box('body', 'skin', 0.32, 0.12, 0.2, s * 0.58, y, z, 0.015); box('body', 'trim', 0.29, 0.1, 0.02, s * 0.58, y, z + 0.1, 0.005); box('body', 'head', 0.25, 0.075, 0.02, s * 0.58, y, z + 0.112, 0.005); });
   both((s) => { lampF(s * 0.6, 0.285, 0.18, 0.045, 'head', half + 0.055); lampF(s * 0.6, 0.395, 0.1, 0.03, s > 0 ? 'turnL' : 'turnR', half);
     const z = 1.52; box('body', 'grille', 0.42, 0.006, 0.28, s * 0.48, topY(z, 0.55) + 0.02, z, 0, 0.35); box('body', 'skin', 0.4, 0.014, 0.26, s * 0.48, topY(z, 0.55) + 0.026, z, 0.004, 0.35);
     // long side strakes feeding a dark intake
@@ -499,7 +502,7 @@ const dashZ = C.zA - (K === 'exotic' ? 0.56 : K === 'coupe' ? 0.46 : K === 'truc
   quad('cabin', 'carpet', [-zw(0), floor, back], [zw(0), floor, back], [zw(0), floor, kick0], [-zw(0), floor, kick0], [0, 1, 0]);
   if (fire > kick0) quad('cabin', 'carpet', [-foot, floor, kick0], [foot, floor, kick0], [foot, floor, fire], [-foot, floor, fire], [0, 1, 0]);
   quad('cabin', 'carpet', [-foot, floor, fire], [foot, floor, fire], [foot, yb - 0.02, fire], [-foot, yb - 0.02, fire], [0, 0, -1]);
-  quad('cabin', 'carpet', [-zw(0), floor, back], [zw(0), floor, back], [zw(0), yb - 0.02, back], [-zw(0), yb - 0.02, back], [0, 0, 1]);
+  if (K !== 'offroad') quad('cabin', 'carpet', [-zw(0), floor, back], [zw(0), floor, back], [zw(0), yb - 0.02, back], [-zw(0), yb - 0.02, back], [0, 0, 1]); // the 4x4 is open right through to its tailgate
   both((s) => { // door cards: two tones, armrest, window crank, pull, speaker
     const w = zw(0), z0 = S.hold ? back : Math.max(back, S.ax[0] + chord + 0.02), mid = Math.min(S.seatY + 0.16, yb - 0.06), tall = S.r + R + 0.05 < mid, zEnd = tall ? fire : kick0; // a low car's trim stops at the front wheels
     if (!tall) {

@@ -57,8 +57,9 @@ export class TrafficMeshes {
   private local = new THREE.Matrix4();
   private readonly flip = new THREE.Matrix4().makeRotationY(Math.PI);
   private color = new THREE.Color();
+  private readonly size = new THREE.Vector3();
   private readonly frustum = new THREE.Frustum();
-  // Covers the entire coupe or sedan, including lights, wheels and contact shadow.
+  // Covers the entire car, including lights, wheels and contact shadow.
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 4);
 
   /** `load` fetches the car models; the wheels and shadows are there from the start */
@@ -124,7 +125,7 @@ export class TrafficMeshes {
       for (let i = 0; i < 4; i++) {
         // the modelled hub faces +x, so the right-hand wheels are turned round
         const wheel = (i%2 ? this.local.makeRotationX(angle) : this.local.makeRotationX(-angle).premultiply(this.flip))
-          .setPosition(i%2 ? track : -track, wheelR, axles[i<2 ? 1 : 0]).premultiply(world);
+          .scale(this.size.setScalar(wheelR / ROAD_LAYOUT.sedan.wheelR)).setPosition(i%2 ? track : -track, wheelR, axles[i<2 ? 1 : 0]).premultiply(world);
         this.tyres.setMatrixAt(wheels, wheel);
         this.hubs.setMatrixAt(wheels++, wheel);
       }

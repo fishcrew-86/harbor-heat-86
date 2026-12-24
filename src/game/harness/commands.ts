@@ -38,7 +38,7 @@ export const HELP = {
     wait: '{cmd:"wait", seconds} — let time pass (heists progress while you stay close, heat cools in Outskirts)',
     menu: '{cmd:"menu", action} — HUD buttons: accept_freight freight:<0-5> buy_locker buy_sidearm pay_debt take_stash take_hidden repair_respray ram_bumper upgrade_estate hire_ai_fleet fleet:<slot>:<east|pier|park> buy_tool:<mask|lockpick|keycard|jammer|drill|rod> buy_gun:<sidearm|smg|bolt_rifle|shotgun|assault_rifle|machine_gun> (or ammo, if you carry one) buy_suppressor:<sidearm|smg|bolt_rifle> buy_printer:<printer_small|printer_medium|printer_huge> buy_front:<front_id>',
     reset: '{cmd:"reset", seed?} — fresh career & world',
-    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck, placeCivilian?:{x,z}} — test setup only; do not use when judging normal play',
+    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}} — test setup only; do not use when judging normal play',
   },
   tips: [
     'Bearings are compass degrees: 0 = North (toward the city core, -Z), 90 = East. dir = ahead/left/right/behind relative to you.',

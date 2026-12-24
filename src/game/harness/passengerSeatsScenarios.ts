@@ -32,6 +32,10 @@ const ALL_ARCHETYPES: readonly VehicleArchetypeId[] = [
   'van',
   'truck',
   'police',
+  'pickup',
+  'muscle',
+  'offroad',
+  'exotic',
   'boat',
   'plane',
 ];
