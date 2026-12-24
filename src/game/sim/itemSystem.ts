@@ -20,7 +20,7 @@ export function createItem(templateKey: keyof typeof ITEM_TEMPLATES, pos: Vec3):
     ammo: tpl.ammo,
     spareAmmo: isGun(tpl.kind) ? spareRounds(tpl.kind) : undefined,
     trashCount: tpl.kind === 'garbage_bag' ? 0 : undefined,
-    freightIntegrity: tpl.kind === 'freight_pallet' ? 100 : undefined,
+    freightIntegrity: tpl.kind === 'freight_pallet' || tpl.kind === 'organ_cooler' ? 100 : undefined,
     printer: isPrinter(tpl.kind) ? newPrinterState() : undefined,
     pos: { ...pos },
     vel: { x: 0, y: 0, z: 0 },

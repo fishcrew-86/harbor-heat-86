@@ -1,4 +1,5 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
+import { coolerFreshness } from '../sim/organRun';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
@@ -732,9 +733,13 @@ export class GameHUD {
         const budget = Math.ceil(offer.routeMeters - (fj.traveled ?? 0));
         objKicker = fj.pickedUp ? `${remaining > 0 ? remaining + 's' : 'LATE'} · ${budget >= 0 ? budget + 'm left' : 'DETOUR'}`
           : offer.cargo === 'heavy' ? '2 LOADS · TRUCK' : 'VAN OR TRUCK';
+        if (offer.illegal) {
+          objKicker = !fj.pickedUp ? 'ILLEGAL LOAD'
+            : remaining > 0 ? `COLD FOR ${remaining}s` : `WARM · ${Math.round(coolerFreshness(fj, offer) * 100)}%`;
+        }
       }
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}${fj.kind === 'pallet' && FREIGHT_JOBS[fj.offerIndex ?? 0].illegal ? ' DIRTY' : ''}</span>`;
       objTone = 'job';
     } else if (this.deliveryBeat) {
       // the job stays on the card until its payout has landed

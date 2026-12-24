@@ -758,7 +758,7 @@ export function startNextFreightJob(
     pickedUp: false,
   };
   const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
-  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
+  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} ${tpl.illegal ? 'Dirty' : 'Clean'})` };
 }
 
 export function payLoanSharkDebt(state: CareerEconomyState, amount?: number): { ok: boolean; msg: string } {

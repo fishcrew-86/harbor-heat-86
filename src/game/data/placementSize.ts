@@ -14,6 +14,7 @@ export function placementSize(kind: ItemKind): [number, number, number] {
     case 'vault_duffel': return [0.64, 0.34, 0.34];
     case 'freight_pallet': return [1.1, 0.56, 0.9];
     case 'cyber_stash': return [0.46, 0.28, 0.36];
+    case 'organ_cooler': return [0.62, 0.46, 0.38];
     case 'lab_sample': return [0.4, 0.3, 0.26];
     default: return [0.44, 0.34, 0.36];
   }

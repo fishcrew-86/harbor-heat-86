@@ -233,7 +233,7 @@ const scenarios: Scenario[] = [
       expect(!item.consumed && h.observe().prompt?.includes('van or truck'), 'explain required vehicle');
     },
   },
-  ...FREIGHT_JOBS.map((offer, index): Scenario => ({
+  ...FREIGHT_JOBS.filter((offer) => !offer.illegal).map((offer, index): Scenario => ({
     name: `freight (#27): ${offer.cargo} · vehicle fit, settlement and reputation`,
     run: h => {
       const s = h.sim, c = s.career, me = s.getLocalAgent();

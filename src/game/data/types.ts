@@ -35,7 +35,8 @@ export type ItemKind =
   | 'moving_crate'
   | 'power_cooler'
   | 'smuggle_crate'
-  | 'lab_sample';
+  | 'lab_sample'
+  | 'organ_cooler';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
