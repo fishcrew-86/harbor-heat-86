@@ -86,10 +86,14 @@
 .bp-runs header { display: flex; align-items: center; justify-content: space-between; }
 .bp-runs button[data-action=truck] { padding: 5px 9px; color: #82f0dd; background: #19343d; }
 
-.bp-text { padding: 9px 11px 11px; margin-bottom: 9px; background: #19343d; border-left: 3px solid var(--accent); }
-.bp-text header, .bp-text > div { display: flex; justify-content: space-between; gap: 8px; }
-.bp-text header b { font-size: 18px; }
-.bp-text p { margin: 4px 0 6px; color: #ebfffa; }
-.bp-text i { font-style: normal; }
-.bp-text button { flex: 1; margin-top: 9px; padding: 8px 6px; background: var(--accent); color: #141529; }
-.bp-text button + button { background: #334950; color: white; }
+.bp-content .bp-text { margin: 10px 0 0; padding: 10px 12px; background: #19343d; border-left: 3px solid var(--accent); border-radius: 3px 10px 10px 3px; color: #ebfffa; font: 500 16px/1.35 var(--hh-label); }
+.bp-content .bp-text[data-old] { padding: 6px 12px; border-color: #728992; color: #a8b8bf; font-size: 14px; }
+.bp-content .bp-note { margin: 10px 2px 4px; color: #c3d6d9; font: 500 14px/1.35 var(--hh-label); }
+.bp-content .bp-quiet { background: none; color: #a8c4c8; font-size: 14px; padding: 6px; }
+/* A customer's order is a text with buttons, so it wears the same card */
+.bp-order header, .bp-order > div { display: flex; justify-content: space-between; gap: 8px; }
+.bp-order header b { font-size: 18px; }
+.bp-content .bp-order p { margin: 4px 0 6px; }
+.bp-order i { font-style: normal; }
+.bp-order button { flex: 1; margin-top: 9px; padding: 8px 6px; background: var(--accent); color: #141529; }
+.bp-order button + button { background: #334950; color: white; }

@@ -9,9 +9,10 @@ import { distXZ } from './math';
 import { createSimRng, townHours } from './simClock';
 import type { GameSimulation } from './simulation';
 import {
-  acceptStreetOrder, completeStreetOrder, declineStreetOrder, generateStreetOrder, KEEN_GAP_SEC, packageCost, readStreetOrderInbox,
+  acceptStreetOrder, completeStreetOrder, declineStreetOrder, FIRST_TEXT_SEC, generateStreetOrder, KEEN_GAP_SEC, packageCost, readStreetOrderInbox,
   stepStreetOrderInbox, streetOrderQuote, textGap, type StreetOrder, type StreetOrderInbox,
 } from './streetOrders';
+import { leadingTexts } from './welcomeTexts';
 
 export type StreetOrderAction = 'accept' | 'decline' | 'cancel' | 'pin';
 
@@ -156,6 +157,11 @@ export class StreetOrderRuns implements SimFeatureModule {
       } else if (order.pickedUp && !parcel.holderId && !parcel.inVehicleTrunkId && parcel.grounded && this.near(parcel.pos, order)) {
         this.pay(order); // put down at the spot
       }
+    }
+    // one thing at a time: a new player's first job comes before any customer (#563)
+    if (leadingTexts(sim.career)) {
+      inbox.nextTextSec = FIRST_TEXT_SEC;
+      return;
     }
     // no texts while the police are on you or a heist is running
     if (inbox.offers.length > 1 || !me.alive || sim.career.heat || sim.policeStop || sim.activeHeist) return;

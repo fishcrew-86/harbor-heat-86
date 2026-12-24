@@ -3,11 +3,24 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import type { SimSnapshot } from '../sim/simulation';
 import { MAX_OPEN_ORDERS } from '../sim/streetOrders';
+import { glowsAtNight } from './atmosphere';
 import { dropRing } from './deadDrop';
 import { createAgentRig, type AgentRig } from './entityMeshes';
 
 /** Customer coats and shirts, picked by their name so the same customer always looks the same */
 const LOOKS = [[0x7a3b52, 0xe8c26a], [0x35506b, 0xd9d2c0], [0x5d6b3a, 0xc9543f], [0x8a5a34, 0x2f3b52], [0x54406e, 0xe39a5b], [0x3d5f5a, 0xe6dcc6]] as const;
+
+/** They stand still in the dark, so their own colours come up a little after sunset. By day nothing changes. */
+function easierToSeeAtNight(person: THREE.Object3D): void {
+  const seen = new Set<THREE.Material>();
+  person.traverse((o) => {
+    const mat = o instanceof THREE.Mesh ? o.material : null;
+    if (!(mat instanceof THREE.MeshStandardMaterial) || seen.has(mat)) return;
+    seen.add(mat);
+    mat.emissive.copy(mat.color);
+    glowsAtNight(mat, 'emissiveIntensity', 0, 0.22);
+  });
+}
 
 /** Where an accepted street order goes next (#3): a ring at the spot, and the customer once you have their package */
 export class StreetOrderMeshes {
@@ -36,6 +49,7 @@ export class StreetOrderMeshes {
       if (waits && !people.has(look)) {
         const rig = createAgentRig(LOOKS[look][0], LOOKS[look][1]);
         rig.maskMesh.visible = false;
+        easierToSeeAtNight(rig.root);
         root.add(rig.root);
         people.set(look, rig);
       }

@@ -95,6 +95,7 @@ Options: `--do "<harness command>"` (repeatable; any command from the table abov
 
 - **3D model:** models face **+Z**, stand on **y = 0**, use **metres**. Register a factory in `CUSTOM_MODELS` in `src/game/harness/look/modelCatalog.ts`, or point `look model` at the `.glb/.gltf` file directly. The money printers and guns are built in Blender from `art/baku/printers.js`, `guns.js` and `crew.js`; their headers have the rebuild command. `gun:<kind>` shows a gun alone and `held:<kind>` in a character's hands (add `+suppressed`). The crew come from `crew.js`: `crew:1` to `crew:8` show each garage bay's character (add `+masked`, `+walk`, `+run`, `+light`, `+bulk` or `+aim`).
 - **Sound effect:** register it in `SFX_BANK` (`src/game/audio/sfxBank.ts`) as a Web Audio render function, so it plays live in-game and renders offline for analysis. Or analyse a `.wav/.mp3/.ogg` file directly.
+- **Join screen:** captures, recordings and any automated browser skip it and the welcome texts. Add `?join=1` (`npm run look -- ui join --query join=1`) to see it. The Esc menu is `ui pause`, `ui settings` and `ui controls`.
 - **UI panel:** add its selector to `UI_TARGETS` in `look.ts`, and a case to `openPanel` in `src/game/index.ts` if it's a modal.
 
 ## Agents can't actually hear
@@ -148,7 +149,7 @@ The short Yard → East run pays the same as one $600 recycling unit. A 100m sta
 
 ### Street orders (#3)
 
-The first text comes 45 seconds in. Later ones come 3 to 4 minutes after the last, or 75 seconds after you accept one. At most two are open, and none come while you have Heat. `menu text:accept` or `menu text:decline` answers the oldest one waiting. Follow `goto waypoint` to the supplier's dead-drop, `press interact`, then `goto waypoint` and `press interact` again at the customer. On foot, by car or out of a parked car's trunk all work. The autopilot can cut corners off bridges and buildings; sidestep and try again.
+The first text comes 45 seconds in, or 45 seconds after Sal's first-job texts (#563) end or are skipped. Later ones come 3 to 4 minutes after the last, or 75 seconds after you accept one. At most two are open, and none come while you have Heat. `menu text:accept` or `menu text:decline` answers the oldest one waiting. Follow `goto waypoint` to the supplier's dead-drop, `press interact`, then `goto waypoint` and `press interact` again at the customer. On foot, by car or out of a parked car's trunk all work. The autopilot can cut corners off bridges and buildings; sidestep and try again.
 
 **Balance.** An order pays $500 plus $6 a metre from supplier to customer, more for radios and IDs: about $800 to $1,650 Dirty, +40% during curfew. Running four on foot made about $1,240 a minute. Driving takes about 20 seconds an order, so the 75 second gap between texts is the cap: about $1,040 a minute, the low end of freight's $1,000 to $2,000. Late, lost or cancelled after pickup costs 20% of the pay.
 

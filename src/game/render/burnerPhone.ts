@@ -9,15 +9,16 @@ import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
 import { packageCost, streetOrderQuote, type StreetOrder } from '../sim/streetOrders';
+import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
 import type { HudCallbacks } from './hud';
 
 const apps = {
   Jobly: ['#ffd164', 'M3 9h18v11H3z M8 9V5h8v4 M3 13h18 M11 12v3h2v-3'],
-  Texts: ['#8df08a', 'M3 5h18v12H11l-5 4v-4H3z M7 9h10 M7 13h6'],
   Wallet: ['#66efd0', 'M20 8H4V6l13-3v5 M4 8v12h16V8 M21 12h-6v4h6z M17 14h.2'],
   Heat: ['#ff7989', 'M6 16v-5a6 6 0 0 1 12 0v5 M4 16h16v4H4z M12 1v1 M3 4l2 2 M21 4l-2 2 M10 11v2'],
   Journal: ['#c4a4ff', 'M6 3h14v18H6z M3 7h5 M3 12h5 M3 17h5 M11 8h6 M11 12h5'],
   Map: ['#6dceff', 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16'],
+  Texts: ['#ff9fd0', 'M3 4h18v13H11l-5 4v-4H3z M7 8.5h10 M7 12.5h6'],
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
@@ -91,7 +92,7 @@ function journal(s: SimSnapshot, city: CityConfig) {
 function textCard(o: StreetOrder, hour: number) {
   const ask = o.handoff === 'meet' ? `Need some ${o.itemLabel}. Meet me at ${o.dropLabel}.` : `Need some ${o.itemLabel}. Leave the package at ${o.dropLabel}.`;
   const open = o.status === 'accepted';
-  return `<div class="bp-text"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
+  return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
     <p>“${text(ask)}”</p>
     <small>${open ? `<i data-left="${o.id}">${launderTimeLeft(o.remainingSec)}</i> LEFT` : launderTimeLeft(o.deadlineSec)} · ${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`}</small>
     <div>${open
@@ -116,7 +117,7 @@ export class BurnerPhone {
   private previous = '';
   private homeFocus = 'Jobly';
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder' | 'onTexts'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -136,9 +137,15 @@ export class BurnerPhone {
         if (verb !== 'decline') return close();
       }
       else if (action.startsWith('freight-')) return this.menu.accept(Number(action.slice(8)));
+      else if (action === 'open-jobly') this.menu.app = 'Jobly';
+      else if (action === 'job-pin') return this.menu.map(jobPin(this.current.career, city) ?? undefined);
+      else if (action === 'stop-texts') {
+        actions.onTexts('stop');
+        this.menu.app = undefined;
+      }
       else if (action === 'truck') {
-        const truck = this.current.vehicles.find(v => v.id === 'spawn_freight_truck');
-        if (truck) this.menu.map({ label: 'Bayline box truck', x: truck.pos.x, z: truck.pos.z });
+        const truck = this.current.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
+        if (truck) this.menu.map({ label: TRUCK_PIN, x: truck.pos.x, z: truck.pos.z });
         return;
       }
       else if (action === 'pay') this.actions.onPayDebt();
@@ -164,7 +171,7 @@ export class BurnerPhone {
   }
 
   open(s: SimSnapshot) {
-    this.menu.app = undefined;
+    this.menu.app = hasNewText(s.career) ? 'Texts' : undefined;
     this.homeFocus = s.career.streetOrders?.offers.some(o => o.status === 'pending') ? 'Texts' : 'Jobly';
     this.update(s, true);
   }
@@ -199,11 +206,13 @@ export class BurnerPhone {
     this.current = s;
     const c = s.career;
     const app = this.menu.app;
+    if (app === 'Texts' && (hasNewText(c) || c.welcome?.opened === false)) this.actions.onTexts('read');
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const texts = c.streetOrders?.offers ?? [];
-    const sig = [app, ...texts.map(o => o.id + o.status + o.pickedUp), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const orders = c.streetOrders?.offers ?? [];
+    const hauling = !!s.localVehicle && hauls(s.localVehicle);
+    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -211,7 +220,7 @@ export class BurnerPhone {
       const time = this.root.querySelector('.bp-status span')!;
       if (time.textContent !== clock) time.textContent = clock;
       for (const left of this.root.querySelectorAll<HTMLElement>('[data-left]')) {
-        const order = texts.find(o => o.id === left.dataset.left);
+        const order = orders.find(o => o.id === left.dataset.left);
         if (order) left.textContent = launderTimeLeft(order.remainingSec);
       }
       return;
@@ -222,7 +231,7 @@ export class BurnerPhone {
     const accent = app ? apps[app][0] : '#66efd0';
     let body = '';
     if (!app) {
-      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1, Texts: texts.filter(o => o.status === 'pending').length };
+      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1, Texts: orders.filter(o => o.status === 'pending').length + (hasNewText(c) ? 1 : 0) };
       body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).map(name => {
         const [color, path] = apps[name];
         return `<button data-action="${name}" style="--ink:${color}"><span>
@@ -230,7 +239,7 @@ export class BurnerPhone {
           ${badges[name] ? `<b>${badges[name]}</b>` : ''}</span>${name}</button>`;
       }).join('') + '</div>';
     } else if (app === 'Jobly') {
-      const truck = s.vehicles.find(v => v.id === 'spawn_freight_truck');
+      const truck = s.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
         return `<button class="bp-load" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
@@ -257,11 +266,6 @@ export class BurnerPhone {
         body += '<button data-action="cab-start">Go on duty · sedan or coupe</button>'
           + '<button data-action="cab-wanted">Wanted rider · bonus pay · +1 Heat</button>';
       }
-    } else if (app === 'Texts') {
-      const hour = townHours(s.townClock);
-      body = texts.map(o => textCard(o, hour)).join('')
-        + (texts.length ? `<p>The clock starts when you accept. Paid in Dirty Cash, curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''}. Lose a package and you pay the supplier for it.</p>`
-          : '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Dirty Cash.</p>');
     } else if (app === 'Wallet') {
       body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
@@ -272,6 +276,20 @@ export class BurnerPhone {
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
+    } else if (app === 'Texts') {
+      const hour = townHours(s.townClock);
+      const thread = textThread(c, this.city, hour, hauling);
+      if (thread.length) body = `<small>${text(TEXT_SENDER.toUpperCase())}</small>` + thread.map((t, i) => {
+        const newest = i === thread.length - 1;
+        return `<p class="bp-text" ${newest ? '' : 'data-old'}>${text(t.body)}</p>`
+          + (newest ? t.buttons.map(b => `<button data-action="${b.action}">${b.label}</button>`).join('') + (t.note ? `<p class="bp-note">${text(t.note)}</p>` : '') : '');
+      }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
+      if (orders.length) {
+        body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour)).join('')
+          + `<p>The clock starts when you accept. Paid in Dirty Cash, curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(hour) ? ' (included)' : ''}. Lose a package and you pay the supplier for it.</p>`;
+      } else if (!thread.length) {
+        body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Dirty Cash.</p>';
+      }
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));
@@ -291,7 +309,7 @@ export class BurnerPhone {
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;
     const buttons = this.buttons();
     const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? 'freight-0' : app ? '' : this.homeFocus) : focus;
-    (buttons.find(b => b.dataset.action === target) ?? buttons[0]).focus({ preventScroll: true });
+    (buttons.find(b => b.dataset.action === target) ?? buttons.find(b => !b.classList.contains('bp-quiet')) ?? buttons[0]).focus({ preventScroll: true });
     if (reset && app === 'Heat') this.root.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
     if (!reset) this.root.querySelector('.bp-content')!.scrollTop = scroll;
   }

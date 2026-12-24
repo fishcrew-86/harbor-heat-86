@@ -2,6 +2,7 @@ import { CURFEW_BONUS } from '../data/curfew';
 import { DEAD_DROPS } from '../data/placements';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { packageCost, type StreetOrder } from '../sim/streetOrders';
+import { leadingTexts, readTexts, startWelcomeTexts, stopTexts } from '../sim/welcomeTexts';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 
@@ -261,6 +262,45 @@ export const streetOrderPlayScenarios = [
       done.dispose();
       h.dispose();
     }),
+  },
+  {
+    name: 'street orders (#3): customers wait until the first-job texts end or are skipped (#563)',
+    run: (h: AgentHarness) => {
+      const c = h.sim.career;
+      const phone = (sec: number) => { for (let i = 0; i < sec; i++) h.sim.streetOrders.tick({} as never, 1); };
+      startWelcomeTexts(c);
+      phone(400);
+      expect(!orders(h).length, 'the freight office is first');
+      readTexts(c);
+      h.menu('accept_freight');
+      h.wait(0.2);
+      const pin = pinned(h);
+      phone(400);
+      expect(leadingTexts(c) && !orders(h).length && pinned(h) === pin && !h.sim.getSnapshot().streetOrder, 'no customer gets in between, on the card or the arrows');
+      c.activeFreightJob!.pickedUp = true;
+      phone(400);
+      expect(!orders(h).length, 'nor on the way to the dock');
+
+      // paid: the last text is up, and customers may begin
+      c.activeFreightJob = null;
+      c.freightCompleted = 1;
+      phone(40);
+      expect(c.welcome && !orders(h).length, 'not at once');
+      phone(10);
+      expect(orders(h).length === 1, 'the first customer, 45 seconds after the first job is paid');
+
+      // the same when the texts are skipped
+      c.freightCompleted = 0;
+      h.menu('text:decline');
+      startWelcomeTexts(c);
+      phone(400);
+      expect(!orders(h).length, 'quiet again');
+      stopTexts(c);
+      phone(40);
+      expect(!orders(h).length, 'not at once after a skip either');
+      phone(10);
+      expect(orders(h).length === 1, 'then the first customer');
+    },
   },
   {
     name: 'street orders (#3): no texts with the police after you, and the package is no furniture',
