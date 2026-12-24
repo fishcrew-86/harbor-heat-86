@@ -94,6 +94,7 @@ export class ItemScreens {
       if (bay && work && flat(car.pos, bay) < 7) add('auto_bay', bay.id, bay, false, bay.name);
       return found;
     }
+    if (me.vehicleId) return found; // riding in a friend's car (#238)
 
     const building = sim.currentHideoutBuilding(me);
     if (building && sim.isOwnedHideout(building.id)) {
