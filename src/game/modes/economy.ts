@@ -391,6 +391,18 @@ export function saveCareerToStorage(state: CareerEconomyState): void {
   }
 }
 
+/** Leaving the page: keeps the time of day in the save that's already there, and touches nothing else in it */
+export function saveTownClock(state: CareerEconomyState): void {
+  if (typeof localStorage === 'undefined' || ephemeralCareers.has(state) || !state.townClock) return;
+  const key = careerStorageKeys.get(state) ?? STORAGE_KEY;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), townClock: state.townClock }));
+  } catch {
+    // an unreadable or full save stays as it is
+  }
+}
+
 export function updateBridgeRoadblocks(
   state: CareerEconomyState,
   city: CityConfig,

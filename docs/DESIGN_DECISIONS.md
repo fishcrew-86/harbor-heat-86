@@ -113,7 +113,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **The server owns** everything players share, ticking the world half of `GameSimulation` at 60 Hz: police and gang bots, items and crates (pickups and drops arrive as requests the server can refuse), heists, jobs, raids, bridge lockdowns, and every player's Hideout Bay, Clean and Dirty Cash, and owned vehicles. It saves them to disk so the town persists between sessions.
   - **Code layout:** the repo becomes `client` / `server` / `shared` packages. The simulation and the message protocol live in `shared`, so the same code runs in the browser, on the server and in the headless harness. The server rejects any message that fails the shared validators.
   - **Join and leave:** a late joiner gets a full world snapshot. A dropped player keeps their slot for a short reconnect window, after which anything they were carrying drops in the world.
-  - **Hosting:** a crew member hosts the server (a Docker image is provided). Where it runs is the host's choice and is not part of this decision.
+  - **Hosting:** a crew member hosts the server (a Docker image is provided). For the MVP, a crew member runs it at home and friends reach it through a Cloudflare tunnel.
   - **Removed:** `net/roomSync.ts` (BroadcastChannel and the `?ws=` URL relay), the browser-elected host, and `localStorage` as the save of record (each player's existing save is imported once).
   - **Local testing stays one step:**
     1. `npm run dev` starts the game server and Vite together. Every browser tab on that URL is another player in a local town. There is no crew code, account or secret, and saves go to a git-ignored `data/` folder.
@@ -144,7 +144,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Busts** confiscate only **Illicit Goods** on you and in your vehicle, including dirty cash, weapons and contraband tools (ADR-025). Legit cargo is kept. A fine scaled to the offense is paid from Clean Cash, with any shortfall added to Loan Shark Debt, and the vehicle is **impounded** until a fee is paid.
   - **Exposure** measures how much the police can tie crimes to you personally. Being caught with Illicit Goods raises it (ADR-027). It decays slowly over time and faster through bribes, changing your look, moving hideouts, community service and legit work.
   - **Hideout Raids** become more likely as Exposure rises. They confiscate all illicit goods and dirty cash that the player has not put in **Hidden Storage**. The starter garage has little hidden storage; upgraded hideouts add hidden storage and secret rooms.
-  - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet.
+  - **Going down** (0 health) sends you to the hospital with a bill; you lose illicit goods and dirty cash on you, and a gang that downs you also takes the clean cash in your Wallet. A player in a party is knocked first and can be revived (ADR-032).
   - **Laundering** happens only at fronts, and takes time. Dirty Cash sits in the front's safe and reaches the Bank bit by bit; a **Front Raid** can seize whatever is still in the safe.
 - **Rationale:** In the blind QA pass, busts cost nothing (cash untouched, vehicle repaired, heat reset), the mask only added heat, and the hideout was perfectly safe, so the crime loop had no stakes. Making cash and goods physical gives every carry, stash and hideout upgrade a meaning. Exposure separates *how hot you are right now* (heat) from *how much the police know about you* (Exposure), which gives the mask and legit work (Play Your Way, ADR-001) a real purpose. Builds on ADR-006's hideout raids.
 - **Considered Options:** Take a fixed share of an abstract dirty-cash balance on bust (rejected: no reason to stash); drive hideout raids from heat (rejected: heat already resets on bust, and the mask would have no long-term effect); keep busts free (rejected: no risk in the crime loop).
@@ -175,7 +175,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-019: Money Printers Are Physical Hideout Items
 - **Status:** Locked
 - **Decision:**
-  - A **Money Printer** is a physical item placed in the player's own **Hideout**. There are no racks. It prints **Dirty Cash** up to its **Daily Max** each in-game day and holds at most one day's output until collected. It prints in real play time wherever the player is, including while the day clock is stopped at the Hideout.
+  - A **Money Printer** is a physical item placed in the player's own **Hideout**. There are no racks. It prints **Dirty Cash** up to its **Daily Max** each in-game day and holds at most one day's output until collected. It prints in real play time wherever the player is, and stops while its owner is offline (ADR-025).
   - Three sizes (starting numbers, all Dirty Cash, open to tuning). Bigger printers earn more but take longer to pay back:
 
     | Size | Price | Power | Daily Max | Pays back in |
@@ -202,7 +202,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Considered Options:**
   - Racks holding 2 / 4 / 6 printers (rejected: an extra item with no gameplay of its own).
   - Crafting from the start (deferred: too much at once).
-  - Printing only while the day clock runs (rejected: printers looked broken at the hideout).
+  - Printing only while the day clock runs (rejected: printers looked broken whenever they stopped).
   - Collecting straight into the stash (rejected: cash should be at risk until the player stashes it).
 
 ---
@@ -290,7 +290,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
     - **Tier 4 (`F1 → F2 → F3 → F4/Roof` + Skyscraper `F10` Express):** Mega Big Scores and Downtown Skyscrapers (**OTIS** elevators, grand staircases, elevated skybridges, rooftop helipads/sky-ramps).
   - **Skyscraper Playable Interiors:** Tall downtown skyscrapers feature **3 playable OTIS stops** — **F1 Ground Lobby**, **F10 Panoramic Penthouse / Top Floor** (floor-to-ceiling city overlooks), and **Rooftop / Helipad** — with `F2–F9` skipped via an Express Shaft. Across the city, **only 1–2 skyscrapers offer buyable Penthouse Hideouts**; other skyscrapers serve as High-Stakes Penthouse Heist Targets or Public Overlooks / Helipads / Sky-Ramps.
   - **Elevators (1980s OTIS Flavor):** All in-game elevators are subtly styled as classic **OTIS** lifts (understated brass `OTIS` nameplate on the transom/panel, brass/steel bi-parting doors, floor-indicator strip, soft chime). Riding uses animated doors + a ~1.5 s floor-counter transit beat transitioning cleanly to the destination cab (zero physics clipping with carried loot or multiplayer crewmates).
-  - **Heat & Lockdown Behavior:** Elevators work freely with carried loot and bulk bags at **Heat 0–2**, and enter **safety lockdown at Heat 3+**, forcing players onto stairs, fire escapes, roof hatches, or rooftop escapes during hot pursuits.
+  - **Heat & Lockdown Behavior:** Elevators work freely with carried loot and bulk bags at **Heat 0–2**, and enter **safety lockdown at Heat 3+**, forcing players onto stairs, fire escapes, roof hatches, or rooftop escapes during hot pursuits. Skyscrapers have no stairs, so their lockdown only stops trips **up**; the elevator always goes down.
 - **Rationale:**
   - Current Big Scores (e.g. Pierlight Casino at 34×22 m and Tideline Art Gallery at 34×16 m) read too small for multi-stage heists, and Harbor City's skyline skyscrapers currently lack interior payoff. Dedicating 50%–75% of a block to grand heist locations and connecting F1–F4 + F10 skyscraper penthouses via OTIS elevators gives Harbor City real vertical depth and memorable skyline vistas while keeping performance clean by skipping middle skyscraper floors.
   - Limiting buyable Penthouse Hideouts to 1–2 exclusive towers keeps them prestigious while freeing other skyscrapers for heist targets and public overlooks/helipads.
@@ -321,7 +321,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Decision:**
   - **Essentials** are the placeable items that make a Hideout work (ADR-014). They draw no power, and only the owner can use them (ADR-022). Each opens its own Item Screen (ADR-026):
     - **Laptop:** opens the Darkweb Storefront. Orders arrive at an alley Dead-Drop after a short delay; large ones need a van or bigger.
-    - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
+    - **Bed:** a few seconds heals and gives **Well Rested**; players wake up there when they log in after two hours or more away. Mattress: more health. Mid bed: adds faster timed actions. Top bed: adds better pay.
     - **Cash Stash** (Shoebox, Lockbox, Strongbox): holds Dirty Cash put in and taken out by hand.
     - **Tool Locker:** stores tools and weapons.
     - **Key Rack:** one road vehicle key is equipped at a time (ADR-028). Hanging it puts that vehicle away; taking one brings its vehicle outside. A vehicle left away from the Hideout costs a tow fee and its cargo stays there. Illicit Goods must be unloaded first, and impounded vehicles can't be taken out.
@@ -332,12 +332,14 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - A manual deposit moves only as much Dirty Cash as the Cash Stash can hold. The player keeps the rest, including the entire amount if there is no stash. Packing requires an empty stash with no pending payouts. A direct swap transfers the balance and pending reservations automatically if both fit. Otherwise leave the original stash and balance in place.
   - An AI smuggling van can depart only if the Cash Stash has room for the expected payout. Reserve that space at dispatch so other vans and manual deposits cannot use it twice. Release the reservation when the run pays out or ends without payment.
   - Players can sell old beds, empty Cash Stashes and printers for 50% of the price they paid, in the original currency. Free starter items have no resale value. Players can pack and redeploy their last laptop for free but cannot sell or discard it.
-  - **Time:** the town clock belongs to the server. A player's rent, debt, printers, AI vans and raids pause while they are offline. Rent comes due after a full day of their own play time, which pauses in the Outskirts.
+  - **Time:** the town clock belongs to the server and never pauses while the server runs. A day lasts about 24 minutes (tunable in playtests). Nowhere on the map stops time.
+  - **Offline:** everything an offline player owns or owes freezes: Hideout, printers, AI vans, Front revenue, rent, Loan Shark Debt and raids. Rent comes due after a full day of their own play time.
+  - **Coming back:** reloading or reconnecting within two real hours resumes the previous session: same place, carried items and active jobs. After two hours or more away, it isn't resumed.
   - **Raids** can take everything in the Cash Stash, plus weapons and contraband tools (Cloned Keycard, Alarm Jammer, Thermal Vault Drill) in the Tool Locker. Hidden Storage protects only what the player puts in it. The Mask and Lockpick Kit are legal and never seized.
   - **Moved elsewhere:** repairs and the Van Ram Bumper to the Quick-Spray Auto Bay; Fronts are bought at the business.
   - **Remaining planning issues:** #316 to #318, #320 to #323, and van routes in #22.
-- **Rationale:** One player's sleep can't skip time in a shared town, and a 6-minute day would bury a weekly player in rent if it ran while they were away. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. Checking payout capacity before departure keeps smuggling proceeds from accumulating in parked vans. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
-- **Considered Options:** rent and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
+- **Rationale:** One player's sleep can't skip time in a shared town, and a weekly player would be buried in rent if it came due while they were away. The long day keeps idle income, debt growth and Exposure decay slow for a player who stays online at home. Raids need real consequences, so valuables sit where a raid can reach them unless the player hides them. Checking payout capacity before departure keeps smuggling proceeds from accumulating in parked vans. The Key Rack rules stop vehicles becoming free Hidden Storage or a way to teleport loot home.
+- **Considered Options:** pausing time in the Outskirts or inside the Hideout (rejected: one player can't stop a shared town); keeping a 6-minute day with no pause (rejected: idle income and debt move too fast); capping idle earnings (rejected for now); rent and raids running while offline (rejected: punishes playing less often); seizing every tool (rejected: a raided player must be able to start again); free vehicle recall (rejected: skips the risky drive home).
 
 ---
 
@@ -438,3 +440,14 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - Out of scope for the first station set: DJ voice lines, ads, a Hideout station and in-world speakers.
 - **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. Keeping files out of git avoids repo bloat, matching the no-bloat rule for captures.
 - **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Committing audio files to the repo (rejected: bloat). Syncing playback position over the network (rejected: the clock already gives the same result).
+
+---
+
+## ADR-032: Parties, Knockdown & the Heist Cut Vote
+- **Status:** Proposed
+- **Decision:**
+  - **Party:** formed by invite and accept. Players outside it stay rivals.
+  - **Knockdown:** at 0 health, a player in a party is knocked for 30 seconds. They can crawl, and a party member holds a key for about 5 seconds to revive them. A player with no party, or whose timer runs out, spectates their body and presses a key to respawn at the hospital. Hospital losses are as in ADR-015.
+  - **Cut vote:** after a party's heist, the members who were on it split the take. Each proposes every member's share, totalling 100%, so lowering one share means giving it to someone else. Everyone sees every proposal live. A **Lock In** button confirms a choice, and only locked choices count. A locked choice can't be changed. The split pays as soon as more than half lock the same one (both of two). After 60 seconds without that, the take splits evenly.
+- **Rationale:** Invites keep rival and allied crews possible. Knockdown rewards playing together. A visible vote lets friends argue over the cut without anyone being able to take it alone or stall it.
+- **Considered Options:** the whole server as one party (rejected: no rivals); cuts agreed before the heist (rejected: the crew wants to settle it after); the bag carrier keeping the cash (rejected: same reason).
