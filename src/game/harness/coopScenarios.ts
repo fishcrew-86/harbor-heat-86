@@ -419,7 +419,7 @@ export const coopScenarios: { name: string; run: () => void }[] = [
       const good = structuredClone(seen(a, 'b')!);
       room.player(b).asleep = true;
       const send = (payload: unknown) => (b.sim.roomSync as unknown as { transmit(m: unknown): void }).transmit({ type: 'state', payload });
-      for (const bad of [{ ...good, archetype: 'hovercraft', inVehicle: true }, { ...good, pos: { x: null, y: 0, z: 0 } }, { ...good, pos: undefined }, undefined]) {
+      for (const bad of [{ ...good, archetype: 'hovercraft', inVehicle: true }, { ...good, pos: { ...good.pos, x: null } }, { ...good, pos: undefined }, undefined]) {
         send(bad);
         room.tick(0.1);
       }
