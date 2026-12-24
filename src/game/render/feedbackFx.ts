@@ -5,6 +5,7 @@ import { isGun } from '../data/gunConfig';
 import type { AgentState, ItemEntity, VehicleState } from '../data/types';
 import { HARBOR_CITY } from '../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { cleanGainToShow, paidSoFar } from '../modes/frontSafe';
 import type { SimSnapshot } from '../sim/simulation';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
 import { itemHold, type ItemRig, type VehicleRig } from './entityMeshes';
@@ -378,7 +379,7 @@ export class FeedbackFx {
   private toast: { t0: number; dur: number } | null = null;
   private walletDeltaEl: HTMLDivElement;
   private lastSimSec: number | null = null;
-  private prevCash: { clean: number; dirty: number; wallet: number; onYouDirty: number } | null = null;
+  private prevCash: { clean: number; dirty: number; wallet: number; onYouDirty: number; laundered: Record<string, number> } | null = null;
   /** `safe`: the money went into the Bank or hideout stash, so it lands on the SAFE line, not the cash on you */
   private payout: { amount: number; from: number; t0: number; kicker: string; sub: string; dirty: boolean; safe: boolean } | null = null;
   private bills: Bill[] = [];
@@ -1076,14 +1077,14 @@ export class FeedbackFx {
     const drop = this.pendingDrop;
     this.pendingDrop = null;
     // Count every pocket (Wallet + Bank, dirty on you + stash): moving your own money between them (deposit,
-    // withdrawal, stash) is not income, while laundering shows the clean cash it produced.
+    // withdrawal, stash) is not income, while laundering shows the clean cash it produced, once it is all done.
     const c = snap.career;
     const clean = c.cleanCash + c.bankCash;
     const dirty = c.dirtyCash + c.hideoutDirtyCash + c.safeDirtyCash;
     const prev = this.prevCash;
-    this.prevCash = { clean, dirty, wallet: c.cleanCash, onYouDirty: c.dirtyCash };
+    this.prevCash = { clean, dirty, wallet: c.cleanCash, onYouDirty: c.dirtyCash, laundered: paidSoFar(c) };
     if (!prev) return;
-    const dClean = clean - prev.clean;
+    const dClean = cleanGainToShow(clean - prev.clean, prev.laundered, this.prevCash.laundered);
     const dDirty = dirty - prev.dirty;
     const gain = Math.max(0, dClean) + Math.max(0, dDirty);
     if (gain < 1) return;

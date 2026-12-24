@@ -1,5 +1,5 @@
 import { launderAtFront, tickCareerEconomy } from '../modes/economy';
-import { launderSecLeft } from '../modes/frontSafe';
+import { cleanGainToShow, launderSecLeft, paidSoFar } from '../modes/frontSafe';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 
@@ -14,7 +14,7 @@ const ID = 'front_laundromat';
 function owner(h: AgentHarness, dirty: number) {
   const c = h.sim.career, city = h.sim.city;
   Object.assign(c, { ownedFrontIds: [ID, 'front_pawn'], launderedTodayByFront: {}, frontSafes: {}, activeRaid: null, dirtyCash: dirty, bankCash: 0, heat: 0, dayTimeSec: 0 });
-  const said: string[] = [];
+  const said = new Array<string>();
   const pass = (sec: number, outskirts = false) => { for (let t = 0; t < sec; t += 0.5) tickCareerEconomy(c, city, outskirts, 0.5, (text) => said.push(text), never); };
   return { c, city, said, pass };
 }
@@ -32,7 +32,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(said.length === 0, 'no message for every load');
       pass(need / 2 + 1);
       expect(c.bankCash === Math.round(7300 * 0.9) && !c.frontSafes[ID], `the whole drop should pay 90% (${c.bankCash})`);
-      expect(said.length === 1 && said[0].includes('finished laundering: $6,570'), `one message at the end: ${said.join(' / ')}`);
+      expect(said.join().split('done!').length === 2 && said[0].includes('+$6,570 Clean'), `one message at the end: ${said.join(' / ')}`);
     },
   },
   {
@@ -66,6 +66,30 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       pass(6);
       expect(!c.frontSafes[ID] && c.bankCash >= bank && c.frontSafes.front_pawn.dirty >= pawnBefore - 1000, 'the Bank and the other front should be left alone');
       expect(said.some((t) => t.includes(`$${left.toLocaleString()} from the safe`)), `it should say what was taken: ${said.join(' / ')}`);
+    },
+  },
+  {
+    name: 'front safe (#535): the money banner shows once per drop with the full amount, and never for a raid',
+    run: (h) => {
+      const { c, city } = owner(h, 2000);
+      const shown = (sec: number) => {
+        const out = new Array<number>();
+        for (let t = 0; t < sec; t += 0.5) {
+          const bank = c.bankCash, before = paidSoFar(c);
+          tickCareerEconomy(c, city, false, 0.5, () => {}, never);
+          const gain = cleanGainToShow(c.bankCash - bank, before, paidSoFar(c));
+          if (gain > 0) out.push(gain);
+        }
+        return out.join();
+      };
+      launderAtFront(c, city, ID, never);
+      expect(shown(launderSecLeft(c, ID) + 1) === '1800', 'a finished drop should show its $1,800 once');
+      c.dirtyCash = 2000;
+      launderAtFront(c, city, ID, never);
+      shown(launderSecLeft(c, ID) / 2);
+      const f = city.frontBusinesses.find((b) => b.id === ID)!;
+      c.activeRaid = { frontId: ID, frontName: f.name, x: f.x, z: f.z, timeRemainingSec: 1, active: true };
+      expect(shown(3) === '' && !c.frontSafes[ID], 'losing the safe is not a payday');
     },
   },
   {

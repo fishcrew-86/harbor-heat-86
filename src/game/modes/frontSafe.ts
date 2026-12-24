@@ -47,10 +47,22 @@ export function tickFrontSafes(state: CareerEconomyState, city: CityConfig, dt: 
       finished = true;
     }
     if (safe.dirty > 0) continue;
-    pushEvent(`${front.name} finished laundering: $${safe.paid.toLocaleString()} Clean went to the Bank`, 'success');
+    pushEvent(`Laundering done! ${front.name} put +$${safe.paid.toLocaleString()} Clean in the Bank`, 'success');
     delete state.frontSafes[id];
   }
   return finished;
+}
+
+/** Clean cash paid out so far by each front that's still laundering */
+export const paidSoFar = (state: CareerEconomyState): Record<string, number> =>
+  Object.fromEntries(Object.entries(state.frontSafes).map(([id, safe]) => [id, safe.paid]));
+
+/** Clean cash gained since `before`, with laundering counted once, in full, when a front finishes instead of load by load */
+export function cleanGainToShow(dClean: number, before: Record<string, number>, now: Record<string, number>): number {
+  let gain = dClean;
+  for (const [id, paid] of Object.entries(now)) gain -= Math.max(0, paid - (before[id] ?? 0));
+  if (dClean > 0) for (const id of Object.keys(before)) if (!(id in now)) gain += before[id]; // a safe the police emptied pays nothing
+  return gain;
 }
 
 /** Police empty a front's safe. Returns the dirty cash they took. */
