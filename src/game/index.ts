@@ -171,7 +171,6 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   let radio: ReturnType<typeof createRadioPlayer>;
-  const radioDisplay = new RadioDisplay(container);
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
   const silenceRadio = () => radio?.silence();
@@ -578,6 +577,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   };
 
   const SIREN_NEAR = 70;
+  // inside the HUD, whose fonts and colours it uses
+  const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
   const updateRadio = () => {
     const now = paused || document.hidden ? null : sim.carRadio.now();
     radio ??= createRadioPlayer();
