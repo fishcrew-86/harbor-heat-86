@@ -109,7 +109,8 @@ Once the MVP Exit Gate is locked, expand each system in this order:
    - [ ] **Security Keycard Cloning (`#14`, `#24`):** Cyber Bench cloning for vault shortcuts, locked crates & black-market sale.
    - [ ] **CSGO-Style Locked Crates (`#15`):** Animated reel/reveal for rare loot, parts, cards, or scrap.
    - [ ] **Shady Trading Card Shop (`#16`):** Genuine vs. counterfeit/weighted packs, precision scale & UV check, bluffing.
-   - [ ] **Rat Ranching (`#395`) & Bio/Organ Transport (`#396`) & Hireable NPC Runners/Techs (`#5` remaining half).**
+   - [x] **Rat Ranching (`#395`):** Breed rats in a Rat Pen, box them up and sell them on the laptop.
+   - [ ] **Bio/Organ Transport (`#396`) & Hireable NPC Runners/Techs (`#5` remaining half).**
 2. **Engine & World Upgrades:**
    - [ ] **ADR-029:** Swap Mistreevous/Yuka AI behind the Phase 1 `onFootAI.ts` interface.
    - [ ] **ADR-030:** Jolt Physics (`#405`).
