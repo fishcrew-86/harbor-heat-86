@@ -325,7 +325,8 @@ export const coopScenarios: { name: string; run: () => void }[] = [
       const id = b.sim.career.blockedBridgeIds[0];
       const bridge = b.sim.city.bridges.find((x) => x.id === id)!;
       const car = carOf(b);
-      Object.assign(car, { archetype: 'truck', hasRamBumper: true, health: 200, maxHealth: 200, yaw: 0, speed: 24, vel: { x: 0, y: 0, z: 24 } });
+      Object.assign(car, { archetype: 'truck', hasRamBumper: true, health: 200, maxHealth: 200, yaw: 0, speed: 24 });
+      car.vel.z = car.speed;
       car.pos = { x: bridge.x, y: bridge.topY, z: bridge.z - bridge.widthZ / 2 };
       for (let i = 0; i < 30 && !said(b, 'SMASHED'); i++) room.tick(0.1, [[b, { throttle: 1 }]]);
       expect(said(b, 'SMASHED'), 'the ram should go through');
