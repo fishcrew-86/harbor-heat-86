@@ -13,37 +13,19 @@ import { createKeyRack } from './keyRackMesh';
 import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
-import type { AgentState, ItemEntity, VehicleState } from '../data/types';
+import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
-import { buildCarBody, type CarBody } from './vehicleBodies';
 import { createBoatRig } from './boatMesh';
 import { createPlaneRig } from './planeMesh';
-
-/** Lamp materials shared by every car (one glow-registry entry each, however many cars spawn). */
-let sharedLamps: { head: THREE.MeshStandardMaterial; tail: THREE.MeshStandardMaterial; white: THREE.MeshStandardMaterial; grille: THREE.MeshStandardMaterial } | null = null;
-function lampMats() {
-  if (!sharedLamps) {
-    const head = new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xffe8a3, emissiveIntensity: 0.9 });
-    const tail = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.85 });
-    glowsAtNight(head, 'emissiveIntensity', 0.35, 2.2);
-    glowsAtNight(tail, 'emissiveIntensity', 0.45, 1.6);
-    sharedLamps = {
-      head,
-      tail,
-      white: new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.5, metalness: 0.1 }),
-      grille: new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.7, metalness: 0.4 }),
-    };
-  }
-  return sharedLamps;
-}
+import { createRoadRig } from './roadVehicles';
 
 export interface VehicleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   frontWheelPivots: THREE.Group[];
-  wheelMeshes: THREE.Mesh[];
+  wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
   trunkPivot: THREE.Group;
   /** Van / box-truck barn doors (hinged at the rear corners); `userData.openYaw` is their fully open swing. */
@@ -61,8 +43,9 @@ export interface VehicleRig {
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];
-  /** Painted, self-lit cargo-hold interior behind the barn doors (null for lid cars); feedbackFx pulses it. */
-  holdMat: THREE.MeshBasicMaterial | null;
+  /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
+  roof?: number;
+  side?: [number, number];
   /** Moves the parts of a Blender-built body: propeller, control surfaces, helm (#306) */
   animate?: (v: VehicleState, elapsed: number) => void;
 }
@@ -119,533 +102,7 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   if (spec.water) return createBoatRig(v);
   if (spec.air) return createPlaneRig(v);
-  const root = new THREE.Group();
-  const bodyGroup = new THREE.Group();
-  root.add(bodyGroup);
-
-  // the cruiser wears a black-and-white scheme whatever colour it was spawned with (doors and roof go white)
-  const chassisMat = flatMat(v.archetype === 'police' ? 0x16181d : v.color, 0.45, 0.22);
-  const accentMat = flatMat(v.accentColor, 0.4, 0.22);
-  const trimMat = flatMat(0x2d323b, 0.68, 0.22);
-  const chromeMat = flatMat(0xdbe2ea, 0.24, 0.72);
-  const glassMat = flatMat(0x3a566e, 0.16, 0.5);
-
-  const w = spec.width;
-  const l = spec.length;
-  const wheelR = v.archetype === 'truck' ? 0.44 : v.archetype === 'van' ? 0.41 : 0.38;
-
-  // Lower chassis body
-  const lowerH = v.archetype === 'van' ? 0.85 : v.archetype === 'truck' ? 0.75 : 0.54;
-  const lowerY = wheelR - 0.04 + lowerH * 0.5;
-  // A van's rear is an open cargo hold (built below), so its solid lower body stops at the hold's bulkhead.
-  const vanHoldD = v.archetype === 'van' ? 3.05 : 0; // deep enough for three rows of two pallets
-  const isCar = v.archetype === 'coupe' || v.archetype === 'sedan' || v.archetype === 'police';
-  const lamps = lampMats();
-  // Cars get a profiled body (vehicleBodies.ts); vans and trucks keep their box bodies.
-  let car: CarBody | null = null;
-  if (isCar) {
-    car = buildCarBody(v.archetype as 'coupe' | 'sedan' | 'police', l, w, wheelR, {
-      body: chassisMat,
-      accent: accentMat,
-      trim: trimMat,
-      chrome: brightChrome(),
-      glass: glassMat,
-      head: lamps.head,
-      tail: lamps.tail,
-      white: lamps.white,
-      grille: lamps.grille,
-    });
-    bodyGroup.add(car.group);
-  } else {
-  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, l - vanHoldD), chassisMat);
-  lowerBody.position.set(0, lowerY, vanHoldD * 0.5);
-  lowerBody.castShadow = true;
-  lowerBody.receiveShadow = true;
-  bodyGroup.add(lowerBody);
-
-  // Rocker sill skirt
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.12, l - 0.4), trimMat);
-  skirt.position.set(0, wheelR, 0);
-  bodyGroup.add(skirt);
-  }
-
-  // Neon accent beltline
-  if (isCar) {
-    // (cars carry their own moulding and livery)
-  } else if (vanHoldD > 0) {
-    // the van's hold is open inside, so its beltline is two side strips rather than one slab through the hold
-    for (const s of [-1, 1]) {
-      const side = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, l - 0.12), accentMat);
-      side.position.set(s * (w * 0.5 + 0.0), lowerY + lowerH * 0.28, 0);
-      bodyGroup.add(side);
-    }
-  } else {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.1, l - 0.12), accentMat);
-    stripe.position.set(0, lowerY + lowerH * 0.28, 0);
-    bodyGroup.add(stripe);
-  }
-
-  let sirenBarL: THREE.MeshStandardMaterial | undefined;
-  let sirenBarR: THREE.MeshStandardMaterial | undefined;
-
-  if (v.archetype === 'van') {
-    // Tall boxy utility cargo van cabin
-    const upperH = 0.88;
-    const upperFront = -0.2 + (l - 0.55) * 0.5;
-    const holdFront = -l * 0.5 + vanHoldD;
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, upperH, upperFront - holdFront), chassisMat);
-    upper.position.set(0, lowerY + lowerH * 0.5 + upperH * 0.5, (upperFront + holdFront) * 0.5);
-    // the hold: a real open shell (floor, walls, roof, bulkhead) the load sits inside
-    const floorTop = wheelR + 0.06;
-    const top = lowerY + lowerH * 0.5 + upperH;
-    bodyGroup.add(...cargoHoldShell(w, w - 0.08, wheelR - 0.04, floorTop, lowerY + lowerH * 0.5, top, -l * 0.5, holdFront, chassisMat));
-    // painted slot outlines on the hold floor: six pallet bays (two abreast, three deep), so "HOLD 1/6" reads
-    const slotMat = (holdSlotMat ??= new THREE.MeshBasicMaterial({ color: 0x9a7f22 }));
-    const s = 0.88;
-    for (let row = 0; row < 3; row++)
-      for (const cx of [-0.47, 0.47]) {
-        const cz = -l * 0.5 + 0.12 + 0.45 + row * 0.95;
-        for (const [bw, bd, ox, oz] of [
-          [s, 0.025, 0, -s / 2],
-          [s, 0.025, 0, s / 2],
-          [0.025, s, -s / 2, 0],
-          [0.025, s, s / 2, 0],
-        ] as const) {
-          const line = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.004, bd), slotMat);
-          line.position.set(cx + ox, floorTop + 0.004, cz + oz);
-          bodyGroup.add(line);
-        }
-      }
-    upper.castShadow = true;
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(w - 0.26, 0.58, 0.12), glassMat);
-    windshield.position.set(0, lowerY + lowerH * 0.5 + 0.36, l * 0.5 - 0.42);
-    bodyGroup.add(upper, windshield);
-    // cab side windows, and the freight company's livery panel on each side of the hold
-    for (const s of [-1, 1]) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.5, 0.95), glassMat);
-      win.position.set(s * ((w - 0.08) * 0.5 + 0.005), lowerY + lowerH * 0.5 + 0.4, upperFront - 0.62);
-      bodyGroup.add(win);
-    }
-    bodyGroup.add(...liveryPanels(w * 0.5 + 0.012, lowerY + lowerH * 0.5 + 0.12, -l * 0.5 + vanHoldD * 0.5, vanHoldD - 0.4, 0.62));
-  } else if (v.archetype === 'truck') {
-    // Cab-over freight box truck
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, 1.15, 1.55), chassisMat);
-    cab.position.set(0, lowerY + lowerH * 0.5 + 0.55, l * 0.5 - 0.9);
-    cab.castShadow = true;
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(w - 0.26, 0.6, 0.12), glassMat);
-    windshield.position.set(0, lowerY + lowerH * 0.5 + 0.72, l * 0.5 - 0.12);
-    for (const s of [-1, 1]) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.5, 0.7), glassMat);
-      win.position.set(s * ((w - 0.1) * 0.5 + 0.005), lowerY + lowerH * 0.5 + 0.75, l * 0.5 - 0.55);
-      bodyGroup.add(win);
-    }
-    const boxBottom = lowerY + lowerH * 0.5 - 0.025;
-    const boxRear = -0.82 - (l - 1.9) * 0.5;
-    const boxMat = flatMat(0xe5e7eb, 0.78, 0.08);
-    const cargoBox = new THREE.Group();
-    cargoBox.add(...cargoHoldShell(w + 0.06, w + 0.06, boxBottom, boxBottom + 0.045, boxBottom + 0.045, boxBottom + 1.75, boxRear, boxRear + (l - 1.9), boxMat));
-    // (the flanks carry the freight livery panels, added below)
-    cargoBox.add(...liveryPanels((w + 0.06) * 0.5 + 0.022, boxBottom + 0.95, boxRear + (l - 1.9) * 0.5, l - 2.4, 0.95));
-    bodyGroup.add(cab, windshield, cargoBox);
-  } else if (car) {
-    sirenBarL = car.sirenL;
-    sirenBarR = car.sirenR;
-  }
-
-  // Van and box truck load through swinging rear barn doors: a dark cargo hold shows behind them when open.
-  const rearDoors: THREE.Group[] = [];
-  let holdMat: THREE.MeshBasicMaterial | null = null;
-  if (v.archetype === 'van' || v.archetype === 'truck') {
-    const isVan = v.archetype === 'van';
-    const doorW = isVan ? w - 0.08 : w + 0.06;
-    const bottom = isVan ? wheelR + 0.02 : lowerY + lowerH * 0.5 - 0.02;
-    const top = isVan ? lowerY + lowerH * 0.5 + 0.86 : lowerY + lowerH * 0.5 + 1.72;
-    const rearZ = isVan ? -l * 0.5 : -0.82 - (l - 1.9) * 0.5;
-    const doorH = top - bottom;
-    // A painted one-point-perspective interior (ribbed walls, plank floor, dome lamp) so the open doors show
-    // a lit hold for the load to stand against instead of a black slab.
-    // (the hold is the open shell built with the body; nothing painted on the rear face)
-    const doorMat = isVan ? chassisMat : flatMat(0xe5e7eb, 0.78, 0.08);
-    for (const side of [-1, 1]) {
-      const hinge = new THREE.Group();
-      hinge.position.set(side * doorW * 0.5, bottom, rearZ - 0.035);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.5 - 0.02, doorH, 0.05), doorMat);
-      panel.position.set(-side * (doorW * 0.25), doorH * 0.5, 0);
-      panel.castShadow = true;
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.05), chromeMat);
-      handle.position.set(-side * (doorW * 0.5 - 0.12), doorH * 0.5, -0.04);
-      hinge.add(panel, handle);
-      if (isVan) {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.5 - 0.22, 0.34, 0.02), glassMat);
-        win.position.set(-side * (doorW * 0.25), doorH - 0.3, -0.03);
-        hinge.add(win);
-      }
-      // Swing out and back along the flank (left door turns +Y, right door -Y)
-      hinge.userData.openYaw = side < 0 ? 1.95 : -1.95;
-      bodyGroup.add(hinge);
-      rearDoors.push(hinge);
-    }
-  }
-
-  // Animated Hinged Trunk Lid (at rear -Z)
-  const trunkPivot = new THREE.Group();
-  // a profiled car's lid is its trunk deck, hinged at the rear-window base
-  const deckLen = car ? car.profile.zC + l * 0.5 - 0.1 : 0.82;
-  if (car) trunkPivot.position.set(0, car.profile.yDeck + 0.005, car.profile.zC);
-  else trunkPivot.position.set(0, lowerY + lowerH * 0.5, -l * 0.5 + 0.85);
-  // (the cruiser's lid is white, so it reads as black-and-white from the chase camera too)
-  const trunkLid = new THREE.Mesh(new THREE.BoxGeometry(w - (car ? 0.14 : 0.26), car ? 0.03 : 0.07, deckLen), v.archetype === 'police' ? lamps.white : chassisMat);
-  trunkLid.position.set(0, car ? 0.015 : 0.03, -deckLen * 0.5 - (car ? 0.02 : -0.01));
-  trunkPivot.add(trunkLid);
-  trunkLid.visible = v.archetype !== 'van' && v.archetype !== 'truck'; // barn-door vehicles load through the doors
-  bodyGroup.add(trunkPivot);
-
-  // Front & Rear Bumpers + Grille + Lights
-  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.22, 0.22), chromeMat);
-  frontBumper.position.set(0, wheelR + 0.05, l * 0.5 + 0.05);
-  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.22, 0.22), chromeMat);
-  // a van's bumper sits under the hold sill so the load rests on the floor, not on the bumper
-  rearBumper.position.set(0, v.archetype === 'van' ? wheelR - 0.08 : wheelR + 0.05, -l * 0.5 - 0.05);
-  const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.06), flatMat(0xf3f4f6, 0.5, 0.1));
-  if (v.archetype === 'van') rearPlate.position.set(0, wheelR - 0.08, -l * 0.5 - 0.17);
-  else rearPlate.position.set(0, lowerY - 0.03, -l * 0.5 - 0.02);
-  if (!car) bodyGroup.add(frontBumper, rearBumper, rearPlate); // cars bring their own bumpers and plate
-
-  // Heavy Armored Steel Ram Bumper (visible when equipped on Vans/Trucks/Police!)
-  // (on a car it is a low steel push bar across the grille; vans and trucks get the full armoured slab)
-  const ramBumperMesh = new THREE.Mesh(
-    car ? new THREE.BoxGeometry(w * 0.82, 0.16, 0.12) : new THREE.BoxGeometry(w + 0.24, 0.58, 0.42),
-    flatMat(0x1f2937, 0.5, 0.7)
-  );
-  if (car) ramBumperMesh.position.set(0, car.profile.yBottom + 0.12, l * 0.5 + 0.24); // below the lamps
-  else ramBumperMesh.position.set(0, wheelR + 0.22, l * 0.5 + 0.22);
-  ramBumperMesh.visible = v.hasRamBumper;
-  bodyGroup.add(ramBumperMesh);
-
-  if (!car) {
-    // cab mirrors on arms and a door seam on each side
-    const cabZ = v.archetype === 'truck' ? l * 0.5 - 0.35 : l * 0.5 - 0.65;
-    const mirY = v.archetype === 'truck' ? lowerY + lowerH * 0.5 + 0.7 : lowerY + lowerH * 0.5 + 0.35;
-    for (const s of [-1, 1]) {
-      const mir = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.14), trimMat);
-      mir.position.set(s * (w * 0.5 + 0.16), mirY, cabZ);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.03), trimMat);
-      arm.position.set(s * (w * 0.5 + 0.05), mirY - 0.08, cabZ);
-      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.0, 0.02), trimMat);
-      seam.position.set(s * (w * 0.5 + 0.002 - (v.archetype === 'truck' ? 0.05 : 0.04)), lowerY + 0.35, cabZ - 0.75);
-      bodyGroup.add(mir, arm, seam);
-    }
-    // a dark grille behind the lamps, and fender flares over the wheels so the box body reads as a vehicle
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.3, 0.04), lamps.grille);
-    grille.position.set(0, lowerY + 0.06, l * 0.5 + 0.01);
-    bodyGroup.add(grille);
-    const axle = l * 0.31;
-    for (const s of [-1, 1])
-      for (const az of [axle, -axle]) {
-        // dark wheel well on the body side, so the tucked-in tyre sits in an arch
-        const well = new THREE.Mesh(new THREE.BoxGeometry(0.02, wheelR * 0.9, wheelR * 2.4), lamps.grille);
-        well.position.set(s * (w * 0.5 + 0.006), wheelR * 1.35, az);
-        const lip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, wheelR * 2.6), trimMat);
-        lip.position.set(s * (w * 0.5 + 0.02), wheelR * 1.8 + 0.035, az);
-        bodyGroup.add(well, lip);
-      }
-  }
-  const headMat = lamps.head;
-  const tailMat = lamps.tail;
-  for (const sx of car ? [] : [-(w * 0.35), w * 0.35]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.17, 0.08), headMat);
-    hl.position.set(sx, lowerY + 0.06, l * 0.5 + 0.02);
-    const doors = v.archetype === 'van' || v.archetype === 'truck';
-    const tl = new THREE.Mesh(doors ? new THREE.BoxGeometry(0.07, 0.4, 0.12) : new THREE.BoxGeometry(0.38, 0.16, 0.08), tailMat);
-    // barn-door vehicles carry their tail lights on the corner posts, clear of the open doorway
-    if (doors) tl.position.set(Math.sign(sx) * (w * 0.5 - 0.005), lowerY + 0.06, (v.archetype === 'truck' ? -0.82 - (l - 1.9) * 0.5 : -l * 0.5) + 0.07);
-    else tl.position.set(sx, lowerY + 0.06, -l * 0.5 - 0.02);
-    bodyGroup.add(hl, tl);
-    if (doors) {
-      // brake/tail cluster and amber turn lamp on the rear bumper face, visible from the chase camera
-      const by = v.archetype === 'van' ? wheelR - 0.08 : wheelR + 0.05;
-      const bz = -l * 0.5 - 0.165;
-      const brake = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.04), tailMat);
-      brake.position.set(Math.sign(sx) * (w * 0.5 - 0.24), by, bz);
-      const amber = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.04), amberLamp());
-      amber.position.set(Math.sign(sx) * (w * 0.5 - 0.5), by, bz);
-      bodyGroup.add(brake, amber);
-    }
-  }
-  if (v.archetype === 'truck') {
-    // red clearance markers across the top of the box's rear edge
-    const boxTop = lowerY + lowerH * 0.5 - 0.025 + 1.75;
-    const boxRear = -0.82 - (l - 1.9) * 0.5;
-    for (const mx of [-0.9, -0.15, 0, 0.15, 0.9]) {
-      const mk = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.04), tailMat);
-      mk.position.set(mx, boxTop + 0.04, boxRear - 0.02);
-      bodyGroup.add(mk);
-    }
-  }
-
-  const smokeMesh = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(0.48, 0),
-    new THREE.MeshBasicMaterial({ color: 0x4b5563, transparent: true, opacity: 0.65 })
-  );
-  smokeMesh.position.set(0, lowerY + 0.6, l * 0.35);
-  smokeMesh.visible = false;
-  bodyGroup.add(smokeMesh);
-
-  // 4 Grounded Wheels (center at y = wheelR -> tire bottoms flush at y = 0.00!)
-  const tireMat = flatMat(0x1b1e23, 0.92, 0.05);
-  const rimMat = flatMat(0xd1d5db, 0.3, 0.7);
-  const axleZ = car ? car.profile.axleZ : l * 0.31;
-  const trackX = w * 0.5 - 0.16; // tyres tuck inside the body sides (cars into their arches, vans/trucks under the flares)
-  const frontWheelPivots: THREE.Group[] = [];
-  const wheelMeshes: THREE.Mesh[] = [];
-
-  for (const wp of [
-    { x: -trackX, z: axleZ, front: true },
-    { x: trackX, z: axleZ, front: true },
-    { x: -trackX, z: -axleZ, front: false },
-    { x: trackX, z: -axleZ, front: false },
-  ]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(wp.x, wheelR, wp.z);
-    root.add(pivot);
-    const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.28, 12);
-    wheelGeo.rotateZ(Math.PI / 2);
-    const wheel = new THREE.Mesh(wheelGeo, tireMat);
-    wheel.castShadow = true;
-    const hubGeo = new THREE.CylinderGeometry(wheelR * 0.55, wheelR * 0.55, 0.3, 8);
-    hubGeo.rotateZ(Math.PI / 2);
-    wheel.add(new THREE.Mesh(hubGeo, rimMat));
-    pivot.add(wheel);
-    if (v.archetype === 'truck' && !wp.front) {
-      // dual rear wheels on the box truck
-      const dual = new THREE.Mesh(wheelGeo, tireMat);
-      dual.position.x = -Math.sign(wp.x) * 0.3;
-      wheel.add(dual);
-    }
-    wheelMeshes.push(wheel);
-    if (wp.front) frontWheelPivots.push(pivot);
-  }
-
-  // Cargo anchor: barn-door vehicles show their load in the doorway, lid cars just under the trunk deck.
-  const cargoAnchor = new THREE.Group();
-  const cargoStyle: 'doors' | 'lid' = v.archetype === 'van' || v.archetype === 'truck' ? 'doors' : 'lid';
-  // (doorway cargo sits just proud of the dark hold panel (0.022 m behind the body), resting on the sill)
-  if (v.archetype === 'van') cargoAnchor.position.set(0, wheelR + 0.06, -l * 0.5 + 0.12);
-  else if (v.archetype === 'truck') cargoAnchor.position.set(0, lowerY + lowerH * 0.5 + 0.02, -0.82 - (l - 1.9) * 0.5 + 0.12);
-  else if (car) cargoAnchor.position.set(0, car.profile.yDeck - 0.02, -l * 0.5 + 0.22);
-  else cargoAnchor.position.set(0, lowerY + lowerH * 0.5, -l * 0.5 + 0.22);
-  bodyGroup.add(cargoAnchor);
-
-  // Chrome tailpipe poking out under the rear bumper (exhaust puffs come from its tip)
-  const exhaustLocal = new THREE.Vector3(-w * 0.3, wheelR - 0.1, -l * 0.5 - 0.2);
-  const pipeGeo = new THREE.CylinderGeometry(0.045, 0.05, 0.3, 6);
-  pipeGeo.rotateX(Math.PI / 2);
-  const pipe = new THREE.Mesh(pipeGeo, chromeMat);
-  pipe.position.set(exhaustLocal.x, exhaustLocal.y, exhaustLocal.z + 0.13);
-  bodyGroup.add(pipe);
-  const rearWheelLocal = [new THREE.Vector3(-trackX, 0.08, -axleZ - wheelR * 0.4), new THREE.Vector3(trackX, 0.08, -axleZ - wheelR * 0.4)];
-
-  return {
-    root,
-    bodyGroup,
-    frontWheelPivots,
-    wheelMeshes,
-    smokeMesh,
-    trunkPivot,
-    rearDoors,
-    ramBumperMesh,
-    sirenBarL,
-    sirenBarR,
-    chassisMat,
-    cargoAnchor,
-    cargoStyle,
-    exhaustLocal,
-    rearWheelLocal,
-    holdMat,
-  };
-}
-
-/**
- * An open cargo hold: floor, side walls, roof and front bulkhead, open at the rear (zRear) for the barn doors.
- * Outside faces use the body material; the inside is a dark neutral liner with a lit roof lamp strip, so kraft
- * cartons and pallets read against it.
- */
-function cargoHoldShell(
-  wLow: number, wHigh: number, yBase: number, floorTop: number, ySplit: number, yTop: number,
-  zRear: number, zFront: number, bodyMat: THREE.Material,
-): THREE.Mesh[] {
-  const t = 0.06;
-  const d = zFront - zRear;
-  const zc = (zFront + zRear) * 0.5;
-  const linerMat = holdLinerMat ??= new THREE.MeshStandardMaterial({ color: 0x4a4f5c, roughness: 0.85, metalness: 0.1 });
-  const floorMat = holdFloorMat ??= new THREE.MeshStandardMaterial({ color: 0x2c2a2e, roughness: 0.9, metalness: 0.05 });
-  const lampMat = holdLampMat ??= new THREE.MeshBasicMaterial({ color: 0xfff1d0 });
-  const out: THREE.Mesh[] = [];
-  const box = (bw: number, bh: number, bd: number, x: number, y: number, z: number, m: THREE.Material, shadow = false) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), m);
-    b.position.set(x, y, z);
-    b.castShadow = shadow;
-    b.receiveShadow = true;
-    out.push(b);
-  };
-  box(wLow, floorTop - yBase, d, 0, (floorTop + yBase) * 0.5, zc, bodyMat, true); // floor slab
-  box(wLow - 2 * t - 0.02, 0.01, d - 0.04, 0, floorTop - 0.004, zc, floorMat); // floor deck
-  for (const s of [-1, 1]) {
-    if (ySplit > floorTop + 0.01) box(t, ySplit - floorTop, d, s * (wLow * 0.5 - t * 0.5), (ySplit + floorTop) * 0.5, zc, bodyMat, true);
-    box(t, yTop - ySplit, d, s * (wHigh * 0.5 - t * 0.5), (yTop + ySplit) * 0.5, zc, bodyMat, true);
-    // liner on the inside of each wall (follows the narrower upper wall line all the way down)
-    box(0.012, yTop - floorTop - t, d - 0.02, s * (wHigh * 0.5 - t - 0.007), (yTop - t + floorTop) * 0.5, zc, linerMat);
-  }
-  box(wHigh, t, d, 0, yTop - t * 0.5, zc, bodyMat, true); // roof
-  box(wHigh - 2 * t, yTop - floorTop - t, 0.012, 0, (yTop - t + floorTop) * 0.5, zFront - 0.007, linerMat); // bulkhead liner
-  box(0.12, 0.02, Math.min(1.2, d * 0.5), 0, yTop - t - 0.012, zc, lampMat); // roof lamp strip
-  return out;
-}
-let holdLinerMat: THREE.MeshStandardMaterial | undefined;
-let holdFloorMat: THREE.MeshStandardMaterial | undefined;
-let holdLampMat: THREE.MeshBasicMaterial | undefined;
-let holdSlotMat: THREE.MeshBasicMaterial | undefined;
-
-let amberMat: THREE.MeshStandardMaterial | undefined;
-function amberLamp(): THREE.MeshStandardMaterial {
-  if (!amberMat) {
-    amberMat = new THREE.MeshStandardMaterial({ color: 0xffa630, emissive: 0xff8a00, emissiveIntensity: 0.5 });
-    glowsAtNight(amberMat, 'emissiveIntensity', 0.3, 1.2);
-  }
-  return amberMat;
-}
-
-/** Bright, low-metal chrome so bumpers and grille bars read as chrome without an environment map. */
-let brightChromeMat: THREE.MeshStandardMaterial | undefined;
-function brightChrome(): THREE.MeshStandardMaterial {
-  return (brightChromeMat ??= new THREE.MeshStandardMaterial({ color: 0xf2f5f8, roughness: 0.22, metalness: 0.25 }));
-}
-
-/** Shared side livery for the crew's freight vans and trucks: "HARBOR FREIGHT CO." over pastel 1980s stripes. */
-let liveryMat: THREE.MeshStandardMaterial | null | undefined;
-function liveryMaterial(): THREE.MeshStandardMaterial | null {
-  if (liveryMat !== undefined) return liveryMat;
-  liveryMat = null;
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = '#f1ece2';
-  ctx.fillRect(0, 0, 512, 128);
-  const stripes = ['#ff5fa2', '#ffb347', '#4ff0b0', '#5ec8ff'];
-  stripes.forEach((col, i) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(0, 86 + i * 9, 512, 7);
-  });
-  ctx.fillStyle = '#1d1b2e';
-  const label = 'HARBOR FREIGHT CO.';
-  let px = 46;
-  ctx.font = `italic 900 ${px}px "Arial Black", Impact, sans-serif`;
-  const fit = (512 - 44) / ctx.measureText(label).width;
-  if (fit < 1) px = Math.floor(px * fit);
-  ctx.font = `italic 900 ${px}px "Arial Black", Impact, sans-serif`;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 22, 44);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  liveryMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0.05 });
-  return liveryMat;
-}
-
-/** A livery panel on each flank, centred at (±x, y, z), `len` long and `h` tall, reading correctly from outside. */
-function liveryPanels(x: number, y: number, z: number, len: number, h: number): THREE.Mesh[] {
-  const mat = liveryMaterial();
-  if (!mat) return [];
-  return [-1, 1].map((s) => {
-    const geo = new THREE.PlaneGeometry(len, h);
-    geo.rotateY(s > 0 ? Math.PI / 2 : -Math.PI / 2);
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(s * x, y, z);
-    return m;
-  });
-}
-
-let holdTex: THREE.Texture | null | undefined;
-/** Cargo-hold interior seen through open barn doors, painted once and shared by every van/truck. */
-function holdInteriorTexture(): THREE.Texture | null {
-  if (holdTex !== undefined) return holdTex;
-  holdTex = null;
-  if (typeof document === 'undefined') return null;
-  const W = 128;
-  const H = 128;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
-  if (!g) return null;
-  // back wall rectangle (vanishing box)
-  const bx0 = W * 0.3, bx1 = W * 0.7, by0 = H * 0.26, by1 = H * 0.62;
-  const quad = (pts: number[][], fill: string | CanvasGradient) => {
-    g.beginPath();
-    g.moveTo(pts[0][0], pts[0][1]);
-    for (const p of pts.slice(1)) g.lineTo(p[0], p[1]);
-    g.closePath();
-    g.fillStyle = fill;
-    g.fill();
-  };
-  // ceiling, walls, floor
-  quad([[0, 0], [W, 0], [bx1, by0], [bx0, by0]], '#2a2230');
-  let grd = g.createLinearGradient(0, 0, bx0, 0);
-  grd.addColorStop(0, '#2c2530');
-  grd.addColorStop(1, '#5a4a48');
-  quad([[0, 0], [bx0, by0], [bx0, by1], [0, H]], grd);
-  grd = g.createLinearGradient(W, 0, bx1, 0);
-  grd.addColorStop(0, '#2c2530');
-  grd.addColorStop(1, '#5a4a48');
-  quad([[W, 0], [bx1, by0], [bx1, by1], [W, H]], grd);
-  grd = g.createLinearGradient(0, H, 0, by1);
-  grd.addColorStop(0, '#6e5236');
-  grd.addColorStop(1, '#4a3a2c');
-  quad([[0, H], [bx0, by1], [bx1, by1], [W, H]], grd);
-  quad([[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]], '#6a5a52');
-  // wall ribs and floor planks converging on the back wall
-  g.strokeStyle = 'rgba(20, 14, 22, 0.55)';
-  g.lineWidth = 1.5;
-  for (let i = 1; i < 5; i++) {
-    const t = i / 5;
-    g.beginPath();
-    g.moveTo(t * bx0, t * by0);
-    g.lineTo(t * bx0, H - t * (H - by1));
-    g.moveTo(W - t * (W - bx1), t * by0);
-    g.lineTo(W - t * (W - bx1), H - t * (H - by1));
-    g.stroke();
-  }
-  g.strokeStyle = 'rgba(30, 18, 10, 0.5)';
-  for (let i = 1; i < 6; i++) {
-    const t = i / 6;
-    g.beginPath();
-    g.moveTo(t * W, H);
-    g.lineTo(bx0 + t * (bx1 - bx0), by1);
-    g.stroke();
-  }
-  // tie-down rail along both walls
-  g.strokeStyle = 'rgba(200, 190, 170, 0.45)';
-  g.lineWidth = 2;
-  g.beginPath();
-  g.moveTo(0, H * 0.72);
-  g.lineTo(bx0, by1 - (by1 - by0) * 0.25);
-  g.moveTo(W, H * 0.72);
-  g.lineTo(bx1, by1 - (by1 - by0) * 0.25);
-  g.stroke();
-  // dome lamp and its warm pool of light
-  const glow = g.createRadialGradient(W * 0.5, H * 0.14, 2, W * 0.5, H * 0.3, W * 0.62);
-  glow.addColorStop(0, 'rgba(255, 220, 160, 0.55)');
-  glow.addColorStop(0.5, 'rgba(255, 190, 120, 0.18)');
-  glow.addColorStop(1, 'rgba(255, 190, 120, 0)');
-  g.fillStyle = glow;
-  g.fillRect(0, 0, W, H);
-  g.fillStyle = '#fff4d8';
-  g.fillRect(W * 0.4, H * 0.1, W * 0.2, H * 0.035);
-  holdTex = new THREE.CanvasTexture(c);
-  holdTex.colorSpace = THREE.SRGBColorSpace;
-  return holdTex;
+  return createRoadRig(v);
 }
 
 export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number): void {
@@ -657,7 +114,7 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   rig.bodyGroup.position.y = -v.suspension;
   rig.ramBumperMesh.visible = v.hasRamBumper;
   // Smooth hinged trunk animation
-  const targetTrunkRot = v.trunkOpen ? -1.05 : 0;
+  const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
   rig.trunkPivot.rotation.x += (targetTrunkRot - rig.trunkPivot.rotation.x) * 0.2;
   for (const d of rig.rearDoors) {
     const target = v.trunkOpen ? (d.userData.openYaw as number) : 0;
@@ -927,7 +384,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
-  rig.root.rotation.y = a.yaw;
+  rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
   setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 
@@ -1009,16 +466,44 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
  * the swell and lean into turns with it, and lean a little further into the steer themselves.
  */
 export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
+  sitInBoat(rig, boat, a, HELM_SEAT);
+  rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  // hands forward and down onto the wheel, turning it with the steer
+  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
+  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
+}
+
+/** A passenger in an open boat (#238), hands on their knees. `seat` is the middle of the seat's top, in the hull. */
+export function poseAsPassenger(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, seat: Vec3): void {
+  sitInBoat(rig, boat, a, seat);
+  rig.rightArm.rotation.set(-0.62, 0.1, 0);
+  rig.leftArm.rotation.set(-0.62, -0.1, 0);
+  bendElbow(rig.rightArm, -0.45);
+  bendElbow(rig.leftArm, -0.45);
+}
+
+const HELM_SEAT: Vec3 = { x: -0.4, y: 0.75, z: -1.28 };
+/** The seated hips are this far above the rig's origin (its hip joint is 0.86 up, the seat of the trousers below it) */
+const SEATED_HIP = 0.79;
+const SEAT_AT = new THREE.Matrix4();
+const PARENT_INVERSE = new THREE.Matrix4();
+
+function sitInBoat(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, seat: Vec3): void {
   rig.root.visible = true;
   setMasked(rig, a.masked);
   // the seats and hull always hide the pilot's legs: don't outline them through the boat
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = false;
   boat.bodyGroup.updateWorldMatrix(true, false);
-  // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
-  rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));
-  boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
+  // the rig may hang under another player's group, so the seat is worked out in its parent's space
+  SEAT_AT.makeTranslation(seat.x, seat.y - SEATED_HIP, seat.z).premultiply(boat.bodyGroup.matrixWorld);
+  if (rig.root.parent) {
+    rig.root.parent.updateWorldMatrix(true, false);
+    SEAT_AT.premultiply(PARENT_INVERSE.copy(rig.root.parent.matrixWorld).invert());
+  }
+  rig.root.position.setFromMatrixPosition(SEAT_AT);
+  rig.root.quaternion.setFromRotationMatrix(SEAT_AT);
   rig.body.position.y = 0;
-  rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  rig.body.rotation.set(0.04, 0, 0);
   poseTorso(rig.torso, { torsoYaw: 0, shoulders: 0, breath: 0 });
   rig.hips.rotation.y = 0;
   bendElbow(rig.leftArm, 0);
@@ -1027,9 +512,6 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
     leg.rotation.set(-1.45, 0, 0);
     (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);
   }
-  // hands forward and down onto the wheel, turning it with the steer
-  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
-  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
 }
 
 const holds = new WeakMap<ItemRig, BulkHold>();

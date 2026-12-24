@@ -1,18 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityConfig } from '../data/types';
+import { createPatrolClock, patrolEase, patrolPose, patrolRoute, PATROL_SITE_IDS, stepPatrolClock, type PatrolRoute } from '../sim/coastGuardPatrol';
 import { glowsAtNight, radialTexture } from './atmosphere';
 import coastGuardBoatUrl from '../../assets/models/coastGuardBoat.glb?url';
 
-const DROP_SITE_IDS = ['smuggle_drop_lighthouse', 'smuggle_drop_cay', 'smuggle_drop_rocky'] as const;
-
 interface PatrolInstance {
-  siteId: string;
-  phase: number;
-  padX: number;
-  padZ: number;
-  seaCenterX: number;
-  seaCenterZ: number;
+  route: PatrolRoute;
   hullRoot: THREE.Group;
   boatTilt: THREE.Group;
   beamPivot: THREE.Group;
@@ -24,12 +18,6 @@ interface PatrolInstance {
   blueBeaconMat: THREE.MeshStandardMaterial | null;
 }
 
-/** How long the patrol takes to change pace when curfew starts or ends */
-const CURFEW_EASE_SEC = 5;
-
-/** Metres west of the pad the light may sweep, where a cliff would swallow it */
-const SWEEP_WEST_LIMIT: Record<string, number> = { smuggle_drop_rocky: 14 };
-
 const loader = new GLTFLoader();
 let boatTemplatePromise: Promise<THREE.Group | null> | null = null;
 function loadBoatTemplate(): Promise<THREE.Group | null> {
@@ -40,12 +28,6 @@ function loadBoatTemplate(): Promise<THREE.Group | null> {
       .catch(() => null);
   }
   return boatTemplatePromise;
-}
-
-function hashPhase(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return (h % 360) * (Math.PI / 180);
 }
 
 const GLOW_MAT_CONFIG: Record<string, { color: number; day: number; night: number }> = {
@@ -189,22 +171,12 @@ export function createCoastGuardVisuals(city: CityConfig): {
   const wakeTex = makeWakeTexture();
 
   // Offshore north-water patrol arcs derived from each island drop site (guaranteed deep water)
-  const seaOffsetZBySite: Record<string, number> = {
-    smuggle_drop_lighthouse: -82,
-    smuggle_drop_cay: -72,
-    smuggle_drop_rocky: -86,
-  };
-
-  for (const siteId of DROP_SITE_IDS) {
-    const site = city.sites.find((s) => s.id === siteId);
-    const drop = site?.nodes.drop;
-    if (!drop) continue;
-
-    const seaCenterX = drop.x;
-    const seaCenterZ = drop.z + (seaOffsetZBySite[siteId] ?? -80);
+  for (const siteId of PATROL_SITE_IDS) {
+    const route = patrolRoute(city, siteId);
+    if (!route) continue;
 
     const hullRoot = new THREE.Group();
-    hullRoot.position.set(seaCenterX, waterY, seaCenterZ);
+    hullRoot.position.set(route.seaCenterX, waterY, route.seaCenterZ);
     const boatTilt = new THREE.Group();
     hullRoot.add(boatTilt);
     group.add(hullRoot);
@@ -254,16 +226,11 @@ export function createCoastGuardVisuals(city: CityConfig): {
     });
     const spotDisc = new THREE.Mesh(new THREE.CircleGeometry(15, 24), spotMat);
     spotDisc.rotation.x = -Math.PI / 2;
-    spotDisc.position.set(drop.x, 0.14, drop.z);
+    spotDisc.position.set(route.padX, 0.14, route.padZ);
     group.add(spotDisc);
 
     const entry: PatrolInstance = {
-      siteId,
-      phase: hashPhase(siteId),
-      padX: drop.x,
-      padZ: drop.z,
-      seaCenterX,
-      seaCenterZ,
+      route,
       hullRoot,
       boatTilt,
       beamPivot,
@@ -287,45 +254,25 @@ export function createCoastGuardVisuals(city: CityConfig): {
   }
 
   const targetVec = new THREE.Vector3();
-  // Curfew speeds the patrol up, so angles are added up frame by frame and the change eases in: scaling the whole
-  // elapsed time by a new speed would make the boats jump
+  const clock = createPatrolClock();
   let lastSec = 0;
-  let patrolAngle = 0;
-  let sweepAngle = 0;
-  let alert: number | null = null;
   const update = (elapsedSec: number, inCurfew: boolean, nightFactor: number) => {
     const clampedNight = Math.max(0, Math.min(1, nightFactor));
-    const dt = Math.max(0, elapsedSec - lastSec);
+    stepPatrolClock(clock, elapsedSec - lastSec, inCurfew);
     lastSec = elapsedSec;
-    const target = inCurfew ? 1 : 0;
-    alert = alert === null ? target : alert + Math.max(-dt / CURFEW_EASE_SEC, Math.min(dt / CURFEW_EASE_SEC, target - alert));
-    const ease = (day: number, curfew: number) => day + (curfew - day) * alert!;
-    const speed = ease(0.15, 0.26);
-    patrolAngle += speed * dt;
-    sweepAngle += ease(0.42, 0.72) * dt;
-    const sweepAmpX = ease(36, 26);
-    const patrolHalfX = 56;
-    const patrolHalfZ = 14;
+    const ease = (day: number, curfew: number) => patrolEase(clock, day, curfew);
 
     for (const p of patrols) {
-      // Smooth cusp-free offshore ellipse patrol staying strictly in deep north bay water
-      const t = patrolAngle + p.phase;
-      const bx = p.seaCenterX + Math.cos(t) * patrolHalfX;
-      const bz = p.seaCenterZ + Math.sin(t) * patrolHalfZ;
-      const vx = -Math.sin(t) * patrolHalfX * speed;
-      const vz = Math.cos(t) * patrolHalfZ * speed;
-      p.hullRoot.position.set(bx, waterY + Math.sin(elapsedSec * 1.6 + p.phase) * 0.08, bz);
+      const { phase } = p.route;
+      const { boatX: bx, boatZ: bz, velX: vx, velZ: vz, lightX: tx, lightZ: tz, lightScale } = patrolPose(p.route, clock);
+      p.hullRoot.position.set(bx, waterY + Math.sin(elapsedSec * 1.6 + phase) * 0.08, bz);
       p.hullRoot.rotation.y = Math.atan2(vx, vz);
 
       // Gentle pitch & roll wave bob
-      p.boatTilt.rotation.z = Math.sin(elapsedSec * 1.9 + p.phase) * 0.032;
-      p.boatTilt.rotation.x = Math.cos(elapsedSec * 1.35 + p.phase) * 0.022;
+      p.boatTilt.rotation.z = Math.sin(elapsedSec * 1.9 + phase) * 0.032;
+      p.boatTilt.rotation.x = Math.cos(elapsedSec * 1.35 + phase) * 0.022;
 
-      // Sweeping spotlight target arcing across the island drop pad shoreline (aimed above y=0 plateau)
-      const west = Math.min(sweepAmpX, SWEEP_WEST_LIMIT[p.siteId] ?? sweepAmpX);
-      const sweepOffset = ((Math.sin(sweepAngle + p.phase) + 1) / 2) * (sweepAmpX + west) - west;
-      const tx = p.padX + sweepOffset;
-      const tz = p.padZ;
+      // The light sweeps across the island drop pad (aimed above the y=0 plateau)
       targetVec.set(tx, 1.4, tz);
       p.beamPivot.lookAt(targetVec);
 
@@ -334,7 +281,7 @@ export function createCoastGuardVisuals(city: CityConfig): {
       p.beamPivot.scale.set(ease(1.0, 1.2), ease(1.0, 1.2), scaleZ);
 
       p.spotDisc.position.set(tx, 0.14, tz);
-      p.spotDisc.scale.setScalar(ease(1.0, 1.25));
+      p.spotDisc.scale.setScalar(lightScale);
 
       // Soft feathered volumetric night beam matching island streetlamp haze
       p.beamMat.uniforms.uOpacity.value = 0.02 + clampedNight * ease(0.28, 0.4);
@@ -342,7 +289,7 @@ export function createCoastGuardVisuals(city: CityConfig): {
       p.wakeMat.opacity = 0.42 + clampedNight * 0.12;
 
       // Alternating red/blue law-enforcement rooftop beacon pulse (keep both readable on any frame)
-      const strobe = Math.sin(elapsedSec * 7.5 + p.phase);
+      const strobe = Math.sin(elapsedSec * 7.5 + phase);
       const hi = 0.22 + clampedNight * 1.35;
       const lo = 0.14 + clampedNight * 0.42;
       if (p.redBeaconMat) p.redBeaconMat.emissiveIntensity = strobe > 0 ? hi : lo;
