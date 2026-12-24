@@ -1,0 +1,41 @@
+import { RADIO_STATIONS } from '../data/radioStations';
+import { nowPlaying, type RadioNow } from '../sim/carRadio';
+
+const SHOW_MS = 4500;
+
+/** "88.6 Neon Tide" and the song on air */
+export function radioLabel(now: RadioNow, noSignal = false): { station: string; track: string } {
+  if (now.setting === 'off') return { station: 'Radio off', track: '' };
+  const { name, freq, tracks } = RADIO_STATIONS[now.setting];
+  return { station: `${freq} ${name}`, track: noSignal ? 'No signal' : nowPlaying(tracks, now.sec)?.track.title ?? 'No signal' };
+}
+
+/** A line under the compass that shows the station and song for a moment when either changes (#404). */
+export class RadioDisplay {
+  private readonly el = document.createElement('div');
+  private shown = '';
+  private hideAt = 0;
+
+  constructor(container: HTMLElement) {
+    this.el.style.cssText = 'position:absolute;left:50%;top:104px;transform:translateX(-50%);padding:7px 14px;background:var(--hh-panel,rgba(17,10,31,0.88));color:#fdf3e7;border-left:5px solid #66efd0;font:700 13.5px/1.25 var(--hh-label,sans-serif);letter-spacing:0.03em;white-space:nowrap;pointer-events:none;z-index:4;opacity:0;transition:opacity 0.25s;box-shadow:4px 4px 0 rgba(5,2,10,0.55)';
+    this.el.innerHTML = '<span style="color:#66efd0"></span><span style="margin-left:10px"></span>';
+    container.appendChild(this.el);
+  }
+
+  update(now: RadioNow | null, noSignal: boolean, visible: boolean): void {
+    const label = now && radioLabel(now, noSignal);
+    const key = label ? `${label.station}|${label.track}` : '';
+    const t = performance.now();
+    if (key !== this.shown) {
+      this.shown = key;
+      this.hideAt = key ? t + SHOW_MS : 0;
+      if (label) {
+        const [station, track] = this.el.children as unknown as HTMLElement[];
+        station.textContent = label.station;
+        track.textContent = label.track;
+        track.style.display = label.track ? '' : 'none';
+      }
+    }
+    this.el.style.opacity = visible && t < this.hideAt ? '1' : '0';
+  }
+}

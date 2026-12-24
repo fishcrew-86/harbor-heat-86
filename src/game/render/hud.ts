@@ -404,6 +404,7 @@ export class GameHUD {
         <div><b>X</b></div><div>Mask up for weapons and heists. Remove inside your hideout.</div>
         <div><b>P / M / U</b></div><div>Burner Phone [P] · GPS World Map [M] · Hideout Terminal [U]</div>
         <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
+        <div><b>, / .</b></div><div>In a vehicle: Previous / Next radio station. Volume is on the phone, under Radio</div>
       </div>
       <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (East Waterfront)!</div>
     `;

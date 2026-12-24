@@ -112,6 +112,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { CarRadio, type RadioNow } from './carRadio';
 import { RideAlong } from './rideAlong';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
@@ -183,6 +184,8 @@ export interface SimSnapshot {
   peers: PeerStatePacket[];
   localAgent: AgentState;
   localVehicle: VehicleState | null;
+  /** The radio of the vehicle you sit in (#404); null on foot */
+  radio: RadioNow | null;
   hud: SandboxHUDState;
   career: CareerEconomyState;
   townClock: TownClock;
@@ -321,6 +324,7 @@ export class GameSimulation {
   public readonly roomSync: RoomSyncAdapter;
   /** Riding as a passenger with a friend (#238) */
   public readonly rideAlong: RideAlong;
+  public readonly carRadio = new CarRadio(this);
   private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
   public readonly players = new Map<string, PlayerSession>();
@@ -565,6 +569,7 @@ export class GameSimulation {
           const door = this.doors.find(({ def }) => def.id === doorId);
           if (door) pressDoor(door, holdSec);
         },
+        onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
       },
       wsUrl
     );
@@ -2814,6 +2819,7 @@ export class GameSimulation {
       local.activeSlot = input.selectSlot;
     }
 
+    if (input.tuneRadio) this.carRadio.tune(input.tuneRadio);
     if (input.toggleMask && local.utilityBelt.mask) {
       if (local.masked && (local.vehicleId || !this.isOwnedHideout(local.insideBuildingId))) {
         this.sandbox.pushEvent('Remove your mask inside your own hideout.', 'info');
@@ -3241,6 +3247,7 @@ export class GameSimulation {
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
         riding: this.rideAlong.ride ?? undefined,
+        radio: lv ? this.carRadio.now() ?? undefined : undefined,
       },
       this.career.blockedBridgeIds,
       dt
@@ -4715,6 +4722,7 @@ export class GameSimulation {
       taxi: this.taxi,
       nextContract: dispatchJobs[0],
       policeStop: this.policeStop,
+      radio: this.carRadio.now(),
       dispatch: this.dispatchStatus(),
       laptop: this.laptopStatus(),
       fleetRuns: this.fleetRuns,

@@ -1,0 +1,341 @@
+{
+ "model": {
+  "name": "ACE-Step 1.5",
+  "dit": "acestep-v15-turbo",
+  "lm": "acestep-5Hz-lm-1.7B",
+  "code": "ace-step/ACE-Step-1.5@2e59c9d",
+  "steps": 8
+ },
+ "seconds": 120,
+ "styles": {
+  "synthwave": "1980s synthwave, analog synthesizers, gated reverb drums, instrumental, clean studio mix, no vocals",
+  "freestyle": "1986 Miami freestyle and electro, TR-808 drum machine, syncopated synth bass, orchestra hits, instrumental, club mix, no vocals",
+  "rock": "1980s hard rock, electric guitars, live drums, instrumental, radio mix, no vocals"
+ },
+ "tracks": [
+  {
+   "id": "sw01",
+   "station": "synthwave",
+   "title": "Causeway Lights",
+   "prompt": "night drive along the harbor, pulsing arpeggiated bass, wide warm pads, soaring lead melody",
+   "bpm": 104,
+   "key": "A minor",
+   "seed": 8600
+  },
+  {
+   "id": "sw02",
+   "station": "synthwave",
+   "title": "Breakwater",
+   "prompt": "dreamy and nostalgic, shimmering bell synths over slow heavy drums",
+   "bpm": 88,
+   "key": "F Major",
+   "seed": 8601
+  },
+  {
+   "id": "sw03",
+   "station": "synthwave",
+   "title": "Pier 86",
+   "prompt": "driving outrun beat, bright saw lead hook, fast sixteenth-note bass",
+   "bpm": 118,
+   "key": "E minor",
+   "seed": 8602
+  },
+  {
+   "id": "sw04",
+   "station": "synthwave",
+   "title": "Salt and Neon",
+   "prompt": "moody and cool, deep Moog bass groove, distant synth brass",
+   "bpm": 96,
+   "key": "D minor",
+   "seed": 8603
+  },
+  {
+   "id": "sw05",
+   "station": "synthwave",
+   "title": "Last Ferry Out",
+   "prompt": "bittersweet sunset, gentle electric piano chords, slow lead synth",
+   "bpm": 84,
+   "key": "C Major",
+   "seed": 8604
+  },
+  {
+   "id": "sw06",
+   "station": "synthwave",
+   "title": "Undertow",
+   "prompt": "dark and tense, growling bass sequence, metallic percussion",
+   "bpm": 110,
+   "key": "C minor",
+   "seed": 8605
+  },
+  {
+   "id": "sw07",
+   "station": "synthwave",
+   "title": "Lighthouse Keeper",
+   "prompt": "floating pads, echoing plucks, patient steady beat",
+   "bpm": 92,
+   "key": "G Major",
+   "seed": 8606
+  },
+  {
+   "id": "sw08",
+   "station": "synthwave",
+   "title": "Fast Water",
+   "prompt": "speedboat chase energy, racing arpeggios, big tom fills",
+   "bpm": 128,
+   "key": "B minor",
+   "seed": 8607
+  },
+  {
+   "id": "sw09",
+   "station": "synthwave",
+   "title": "Marina Drive",
+   "prompt": "sunny and carefree, funky synth bass, sparkling chords",
+   "bpm": 108,
+   "key": "D Major",
+   "seed": 8608
+  },
+  {
+   "id": "sw10",
+   "station": "synthwave",
+   "title": "Fog Signal",
+   "prompt": "mysterious slow build, low drones opening into a huge chorus melody",
+   "bpm": 90,
+   "key": "G minor",
+   "seed": 8609
+  },
+  {
+   "id": "sw11",
+   "station": "synthwave",
+   "title": "Chrome Alley",
+   "prompt": "strutting mid-tempo groove, talkbox-like synth lead, handclaps",
+   "bpm": 102,
+   "key": "F minor",
+   "seed": 8610
+  },
+  {
+   "id": "sw12",
+   "station": "synthwave",
+   "title": "Harbor Lullaby",
+   "prompt": "tender late-night ballad, glassy digital synth keys, soft drums",
+   "bpm": 76,
+   "key": "Bb Major",
+   "seed": 8611
+  },
+  {
+   "id": "fs01",
+   "station": "freestyle",
+   "title": "Hot Dock",
+   "prompt": "infectious staccato synth hook, busy hi-hats, punchy claps",
+   "bpm": 120,
+   "key": "A minor",
+   "seed": 8700
+  },
+  {
+   "id": "fs02",
+   "station": "freestyle",
+   "title": "Quarter to Three",
+   "prompt": "moody minor-key club groove, stabbing strings, rolling bass",
+   "bpm": 116,
+   "key": "D minor",
+   "seed": 8701
+  },
+  {
+   "id": "fs03",
+   "station": "freestyle",
+   "title": "Pressure Drop Beach",
+   "prompt": "bright Latin percussion, cowbell, bouncing synth bass",
+   "bpm": 124,
+   "key": "G minor",
+   "seed": 8702
+  },
+  {
+   "id": "fs04",
+   "station": "freestyle",
+   "title": "Boombox Tax",
+   "prompt": "hard electro beat, robotic synth riffs, booming 808 kick",
+   "bpm": 112,
+   "key": "E minor",
+   "seed": 8703
+  },
+  {
+   "id": "fs05",
+   "station": "freestyle",
+   "title": "Tiki Torch",
+   "prompt": "tropical bell melody, timbales, happy dancefloor chords",
+   "bpm": 118,
+   "key": "C Major",
+   "seed": 8704
+  },
+  {
+   "id": "fs06",
+   "station": "freestyle",
+   "title": "Double Parked",
+   "prompt": "edited stutter samples, orchestra hits, breakdance breakbeat",
+   "bpm": 114,
+   "key": "F minor",
+   "seed": 8705
+  },
+  {
+   "id": "fs07",
+   "station": "freestyle",
+   "title": "Seawall Shuffle",
+   "prompt": "swinging percussion, catchy brass synth stabs",
+   "bpm": 122,
+   "key": "B minor",
+   "seed": 8706
+  },
+  {
+   "id": "fs08",
+   "station": "freestyle",
+   "title": "Pay Phone",
+   "prompt": "romantic and yearning synth melody over fast electro drums",
+   "bpm": 118,
+   "key": "C minor",
+   "seed": 8707
+  },
+  {
+   "id": "fs09",
+   "station": "freestyle",
+   "title": "Skate Nite",
+   "prompt": "roller rink fun, funky slap bass, bright chord stabs",
+   "bpm": 110,
+   "key": "D Major",
+   "seed": 8708
+  },
+  {
+   "id": "fs10",
+   "station": "freestyle",
+   "title": "Cash Only",
+   "prompt": "sly late-night groove, sneaky bassline, sharp snares",
+   "bpm": 108,
+   "key": "G minor",
+   "seed": 8709
+  },
+  {
+   "id": "fs11",
+   "station": "freestyle",
+   "title": "Mango Season",
+   "prompt": "sunny Miami dance, piano montuno riff, congas",
+   "bpm": 126,
+   "key": "F Major",
+   "seed": 8710
+  },
+  {
+   "id": "fs12",
+   "station": "freestyle",
+   "title": "Cutter",
+   "prompt": "aggressive electro, laser zaps, relentless bass sequence",
+   "bpm": 128,
+   "key": "A minor",
+   "seed": 8711
+  },
+  {
+   "id": "rk01",
+   "station": "rock",
+   "title": "Breaker",
+   "prompt": "anthemic arena rock, huge power chords, singing guitar lead",
+   "bpm": 122,
+   "key": "E minor",
+   "seed": 8800
+  },
+  {
+   "id": "rk02",
+   "station": "rock",
+   "title": "Bilge Rat",
+   "prompt": "gritty blues-rock swagger, slide guitar, cowbell",
+   "bpm": 98,
+   "key": "A Major",
+   "seed": 8801
+  },
+  {
+   "id": "rk03",
+   "station": "rock",
+   "title": "Red Gantry",
+   "prompt": "fast heavy metal gallop, palm-muted riffs, twin guitar harmony",
+   "bpm": 152,
+   "key": "E minor",
+   "seed": 8802
+  },
+  {
+   "id": "rk04",
+   "station": "rock",
+   "title": "Long Way Home",
+   "prompt": "heartland rock, jangly guitars, organ, steady driving beat",
+   "bpm": 116,
+   "key": "G Major",
+   "seed": 8803
+  },
+  {
+   "id": "rk05",
+   "station": "rock",
+   "title": "Dry Dock",
+   "prompt": "slow heavy groove, thick riff, pounding drums",
+   "bpm": 84,
+   "key": "D minor",
+   "seed": 8804
+  },
+  {
+   "id": "rk06",
+   "station": "rock",
+   "title": "Four on the Floorboard",
+   "prompt": "high-energy boogie rock, screaming lead guitar",
+   "bpm": 140,
+   "key": "A Major",
+   "seed": 8805
+  },
+  {
+   "id": "rk07",
+   "station": "rock",
+   "title": "Storm Warning",
+   "prompt": "dramatic hard rock, tremolo guitar intro into a big riff",
+   "bpm": 130,
+   "key": "C minor",
+   "seed": 8806
+  },
+  {
+   "id": "rk08",
+   "station": "rock",
+   "title": "Shore Leave",
+   "prompt": "good-time bar band rock, piano, twangy guitars",
+   "bpm": 128,
+   "key": "D Major",
+   "seed": 8807
+  },
+  {
+   "id": "rk09",
+   "station": "rock",
+   "title": "No Refunds",
+   "prompt": "punky and quick, raw distorted guitars, driving bass",
+   "bpm": 164,
+   "key": "B minor",
+   "seed": 8808
+  },
+  {
+   "id": "rk10",
+   "station": "rock",
+   "title": "Copper Wire",
+   "prompt": "southern rock jam, harmonised lead guitars, loose drums",
+   "bpm": 108,
+   "key": "G Major",
+   "seed": 8809
+  },
+  {
+   "id": "rk11",
+   "station": "rock",
+   "title": "Night Shift",
+   "prompt": "cool brooding AOR, chorus-effect clean guitar, synth pads, guitar solo",
+   "bpm": 106,
+   "key": "F minor",
+   "seed": 8810
+  },
+  {
+   "id": "rk12",
+   "station": "rock",
+   "title": "Final Notice",
+   "prompt": "triumphant training-montage rock, keyboard riff, soaring guitar solo",
+   "bpm": 126,
+   "key": "D Major",
+   "seed": 8811
+  }
+ ]
+}

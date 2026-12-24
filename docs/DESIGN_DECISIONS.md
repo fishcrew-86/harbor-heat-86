@@ -430,15 +430,17 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-031: In-Game Radio From Offline-Generated Music
 - **Status:** Proposed
 - **Decision:**
-  - Vehicles get a radio. One control cycles stations and off; #404 picks the key, which must not be `[R]` (vehicle recover). Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
+  - Vehicles get a radio. `[,]` and `[.]` step back and forward through the stations and off. Three stations to start (synthwave, freestyle, rock) with 6 instrumental-leaning tracks each.
+  - The radio belongs to the vehicle: the driver or any passenger can tune it, and everyone aboard hears it. A player's own vehicles keep their setting between sessions; a vehicle nobody has tuned is on a random station.
+  - Volume is a control on the Burner Phone. It is per player and never affects others.
   - Music is generated offline with ACE-Step 1.5 (MIT code and MIT weights; its model card states commercial use is allowed). Nothing generates at runtime, and the game never depends on a GPU or a model.
-  - What is playing is a pure function of the host-authoritative day clock: `nowPlaying(station, clockSec)` returns a track and offset by looping the station's playlist. Everyone in a car hears the same song at the same moment. No audio is sent over the network.
-  - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (leaving the vehicle, phone calls, sirens) lives in one place. Stations load lazily on first tune.
-  - Track files are not committed. A manifest in the repo points to compressed ogg/mp3 hosted outside git. The generation script, prompts, model name and version for every track live in the repo so any track can be regenerated.
+  - What is playing is a pure function of the day clock: `nowPlaying(tracks, clockSec)` returns a track and offset by looping the station's playlist. The driver sends their setting and clock with their vehicle's state, so everyone in a car hears the same song at the same moment. No audio is sent between players.
+  - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (an open phone, a siren nearby, leaving the vehicle) lives in one place. Stations load lazily on first tune.
+  - Tracks are committed for now, in `public/radio`: 64 kbps Opus, about 2 minutes each, 20 MB in total at most, and only the final picks. They move to the game server's host later; `VITE_RADIO_URL` sets the address they stream from. The generation script, prompts, seeds, model name and version for every track live in `art/radio`, so any track can be regenerated.
   - A human picks the final tracks. Loudness is normalised across tracks and loop seams are checked before a station ships.
   - Out of scope for the first station set: DJ voice lines, ads, a Hideout station and in-world speakers.
-- **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. Keeping files out of git avoids repo bloat, matching the no-bloat rule for captures.
-- **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Committing audio files to the repo (rejected: bloat). Syncing playback position over the network (rejected: the clock already gives the same result).
+- **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. A small, capped set of files in git keeps the first version simple: the game serves them itself, with no host to run and no cross-origin audio limits.
+- **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Streaming from a GitHub release (rejected: it sends no CORS header, so the browser won't let the game mix the audio). Syncing playback position over the network (rejected: the clock already gives the same result).
 
 ---
 
