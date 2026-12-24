@@ -1,7 +1,7 @@
 # Illegal Side-Hustle Hazards — Design Spec
 
 **Date:** 2026-12-21
-**Status:** Locked (confirmed via `/grill-me`)
+**Status:** Proposed (until the crew agrees)
 **Scope:** Bush-Plane Smuggling (`#6`, `#256`, `#257`) + generalization to Street Orders (`#3`) and other illegal loops
 
 ---
@@ -33,6 +33,7 @@ All four hazards build purely on systems already in `main` (`heat`, `exposure`, 
 - **Rule:** Accepting a 2-crate smuggling run at a hangar office requires a **`$2,000` deposit** (Dirty Cash preferred, Clean Cash accepted if Dirty is short).
 - **Sea/Crash loss:** Crates dropped into the sea or destroyed in a plane crash are **not** replaced for free.
   - **Anti-soft-lock:** The hangar office offers a paid **Re-buy Crate (`$1,000`)** or **Abandon Run (forfeit deposit)** so players can never get permanently stuck.
+- **Reloading isn't a loss:** Reloading or reconnecting within two real hours resumes the session, so the run carries on with its crates, deposit, escrow, radar tag and `airstripHot`. All of these are saved. Nothing has to be bought again. After two hours or more away, the session isn't resumed; what then happens to the run and its deposit is still open.
 - **Balance:** On a successful 2-crate daylight run (`$12,000` Dirty), net profit is `$10,000` Dirty (before laundering cut). Curfew runs keep the bonus payout — rewarded for facing tighter patrols.
 
 ### Hazard C — Return-to-Base Payout Split & Crash Recovery Fine
@@ -83,7 +84,8 @@ Keep all hazard state and pure rules inside **one standalone module** to stay co
 1. Taking a smuggling run deducts `$2,000` (or refuses with clear message when short); forfeited on crash or bust.
 2. Legal cargo flights require zero manifests or ATC clearance.
 3. Flying above `65 m` AGL (`110 m` with the late-game **Forged Manifest** hangar upgrade) with cargo shows a 4 s radar warning; failing to descend tags the tail number, adds Heat, and stages police cruisers at the County Airstrip on return.
-4. Dropping a crate in the sea does **not** restock it for free; re-buy or abandon works cleanly with zero soft-locks.
-5. Delivering pays 60% immediately and releases the remaining 40% upon safe landing at the County Airstrip; crashing incurs a `$1,500` recovery fine.
-6. Offshore Coast Guard patrol boats sweep visible spotlight cones around drop islands, and Night Curfew tightens the sweep for genuine risk-reward.
-7. All 4 CI gates (`typecheck`, `verify:spatial`, `build`, `test:scenarios`) pass.
+4. Reloading mid-run within two real hours resumes it with the same crates, deposit, escrow and radar tag.
+5. Dropping a crate in the sea does **not** restock it for free; re-buy or abandon works cleanly with zero soft-locks.
+6. Delivering pays 60% immediately and releases the remaining 40% upon safe landing at the County Airstrip; crashing incurs a `$1,500` recovery fine.
+7. Offshore Coast Guard patrol boats sweep visible spotlight cones around drop islands, and Night Curfew tightens the sweep for genuine risk-reward.
+8. All 4 CI gates (`typecheck`, `verify:spatial`, `build`, `test:scenarios`) pass.
