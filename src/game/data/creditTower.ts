@@ -165,7 +165,7 @@ export function addCreditTower(city: CityConfig): CityConfig {
     id: TOWER_TOP_ID, name: 'Harbor Credit Executive Floor', district: b.district, ...at(0, 0), baseY: TOP_Y,
     width: CROWN_W, depth: CROWN_D, height: ROOF_Y - TOP_Y, color: b.color, accentColor: b.accentColor, noRoofBeacon: true, noNeonSign: true,
     interior: {
-      doorSide: 'north', secondaryDoorSide: 'east', doorWidth: 3.2, doorHeight: 2.9, wallThickness: 0.3, floorColor: 0x6d4a35,
+      doorSide: 'north', secondaryDoorSide: 'east', doorWidth: 3.2, doorHeight: 2.9, wallThickness: 0.3, floorColor: 0x9a7152,
       role: 'front_shop', label: 'EXECUTIVE FLOOR', dressing: 'credit_tower_top',
     },
   });

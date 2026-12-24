@@ -1,0 +1,136 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Vec3 } from '../data/types';
+import { counterText, ELEVATOR_DOOR_WIDTH, type ElevatorState } from '../sim/elevators';
+import { createInteriorKit } from './interiorKit';
+
+/** The elevators' cabs, sliding doors and lit counters (#240), drawn from the simulation's door states. Door space: z out of the cab. */
+const NEAR = 60;
+const DOOR_H = 2.6;
+
+/** Joins every plain mesh that shares a material, as the doors and buttons keep a cab out of the city's static batches */
+function mergeStatic(group: THREE.Group): void {
+  const byMat = new Map<THREE.Material, THREE.Mesh[]>();
+  for (const o of [...group.children]) {
+    if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.children.length) byMat.set(o.material, [...(byMat.get(o.material) ?? []), o]);
+  }
+  for (const [mat, meshes] of byMat) {
+    if (meshes.length < 2) continue;
+    const parts = meshes.map((m) => {
+      m.updateMatrix();
+      const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      return g;
+    });
+    const merged = new THREE.Mesh(mergeGeometries(parts), mat);
+    merged.castShadow = meshes.some((m) => m.castShadow);
+    merged.receiveShadow = true;
+    for (const m of meshes) group.remove(m);
+    group.add(merged);
+  }
+}
+
+export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Group; update: (viewer: Vec3) => void } {
+  const root = new THREE.Group();
+  const stops = states.flatMap((e) => e.def.stops.map((stop, i) => {
+    const { def } = e;
+    const group = new THREE.Group();
+    group.position.set(def.x, stop.y, def.z);
+    group.rotation.y = Math.atan2(def.nx, def.nz);
+    root.add(group);
+    const kit = createInteriorKit(group);
+    const { std, glow, box, light, paint, face } = kit;
+    const brass = std(0xd9b364, 0.6, 0.15);
+    const steel = std(0xb4bab8, 0.75, 0.1);
+    const walnut = std(0x86573a, 0.5);
+    const carpet = std(0x4a2a2c, 0.98);
+    const lamp = glow(0xfff1d2, 0xffe6bc, 0.6, 0.4);
+    const front = def.depth / 2;
+    const hw = def.width / 2;
+    const half = ELEVATOR_DOOR_WIDTH / 2;
+
+    // the cab: walnut panels over a brass rail, a lit ceiling
+    box(carpet, def.width, 0.03, def.depth, 0, 0.09, 0);
+    box(walnut, def.width, DOOR_H, 0.04, 0, DOOR_H / 2, -front + 0.02);
+    for (const s of [-1, 1]) {
+      box(walnut, 0.04, DOOR_H, def.depth, s * (hw - 0.02), DOOR_H / 2, 0);
+      box(brass, 0.05, 0.06, def.depth - 0.4, s * (hw - 0.09), 1.0, -0.1);
+    }
+    box(brass, def.width - 0.4, 0.06, 0.05, 0, 1.0, -front + 0.09);
+    box(steel, def.width, 0.08, def.depth, 0, DOOR_H + 0.04, 0);
+    box(lamp, 1.5, 0.04, 1.2, 0, DOOR_H - 0.01, -0.1);
+    light(0xffe2b8, 1.8, 3.4, 0, 1.7, -0.3);
+    // the head over the doors, and the brass frame round them
+    box(steel, def.width + 0.4, 0.5, 0.2, 0, DOOR_H + 0.25, front);
+    for (const s of [-1, 1]) box(brass, 0.12, DOOR_H, 0.26, s * (half + 0.06), DOOR_H / 2, front + 0.01);
+    box(brass, ELEVATOR_DOOR_WIDTH + 0.24, 0.12, 0.26, 0, DOOR_H + 0.02, front + 0.01);
+    box(steel, ELEVATOR_DOOR_WIDTH, 0.02, 0.3, 0, 0.1, front);
+    const plate = (y: number, z: number, yaw: number) => face((ctx, w, h) => {
+      ctx.fillStyle = '#a9884a';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#3a2a14';
+      ctx.textAlign = 'center';
+      ctx.font = `bold ${Math.round(h * 0.7)}px Georgia`;
+      ctx.fillText('O T I S', w / 2, h * 0.76);
+    }, 0.36, 0.1, 0, y, z, yaw);
+    plate(DOOR_H + 0.02, front + 0.146, 0);
+    // the floor buttons, by the doors inside
+    box(brass, 0.36, 0.7, 0.03, half + 0.3, 1.35, front - 0.12);
+    mergeStatic(group);
+
+    const lit = new THREE.MeshBasicMaterial({ color: 0xffc45a });
+    const unlit = new THREE.MeshBasicMaterial({ color: 0x5d4a2a });
+    const buttons = def.stops.map((_, k) => box(unlit, 0.09, 0.09, 0.03, half + 0.3, 1.14 + k * 0.2, front - 0.145));
+
+    // one counter, shown over the doors outside and in
+    const map = paint(() => {}, 128, 64);
+    const ctx = (map?.image as HTMLCanvasElement | undefined)?.getContext('2d') ?? null;
+    if (map) {
+      const mat = new THREE.MeshBasicMaterial({ map });
+      for (const [y, z, yaw] of [[DOOR_H + 0.29, front + 0.115, 0], [DOOR_H - 0.17, front - 0.115, Math.PI]]) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.26), mat);
+        m.position.set(0, y, z);
+        m.rotation.y = yaw;
+        group.add(m);
+      }
+    }
+    const leaves = [-1, 1].map((s) => {
+      const leaf = new THREE.Group();
+      const w = half + 0.02;
+      for (const [mat, lw, lh, ld, lz] of [[steel, w, DOOR_H - 0.1, 0.05, 0], [brass, 0.05, DOOR_H - 0.1, 0.062, 0]] as [THREE.Material, number, number, number, number][]) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(lw, lh, ld), mat);
+        m.position.set(mat === brass ? -s * (w / 2 - 0.03) : 0, DOOR_H / 2 + 0.05, lz);
+        leaf.add(m);
+      }
+      leaf.position.z = front - 0.14;
+      group.add(leaf);
+      return { leaf, s, w };
+    });
+    let shown = '';
+    const draw = () => {
+      for (const { leaf, s, w } of leaves) leaf.position.x = s * (w / 2 + e.open[i] * (half - 0.02));
+      buttons.forEach((b, k) => { b.material = e.ride && e.ride.to === k ? lit : unlit; });
+      const text = counterText(e, i);
+      if (!ctx || !map || text === shown) return;
+      shown = text;
+      ctx.fillStyle = '#120d09';
+      ctx.fillRect(0, 0, 128, 64);
+      ctx.fillStyle = '#ffae3a';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 50px "Courier New", monospace';
+      ctx.fillText(text, 64, 49);
+      map.needsUpdate = true;
+    };
+    draw();
+    return { group, draw };
+  }));
+  return {
+    root,
+    update: (viewer) => {
+      for (const { group, draw } of stops) {
+        group.visible = group.position.distanceToSquared(viewer as THREE.Vector3) < NEAR * NEAR;
+        if (group.visible) draw();
+      }
+    },
+  };
+}
