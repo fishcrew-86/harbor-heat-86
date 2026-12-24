@@ -8,7 +8,8 @@ import {
   type RemotePeerMotion,
 } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
-import { createAgentRig, createVehicleRig, syncAgentRig, type AgentRig, type VehicleRig } from './entityMeshes';
+import { createAgentRig, createVehicleRig, type AgentRig, type VehicleRig } from './entityMeshes';
+import { FriendHands } from './friendHands';
 
 export interface RemotePeerVisual {
   root: THREE.Group;
@@ -17,6 +18,7 @@ export interface RemotePeerVisual {
   vehicleArchetype: VehicleArchetypeId;
   motion: RemotePeerMotion;
   bayIndex: number;
+  hands: FriendHands;
 }
 
 function makeVehicleForPeer(archetype: VehicleArchetypeId): VehicleRig {
@@ -53,6 +55,7 @@ export function createRemotePeerVisual(
     vehicleArchetype: motion.vehicleArchetype,
     motion,
     bayIndex: peer.bayIndex,
+    hands: new FriendHands(root),
   };
 
   applyRemotePeerState(vis, peer, 0);
@@ -70,6 +73,7 @@ function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time
 
   vis.root.position.set(vis.motion.pos.x, vis.motion.pos.y, vis.motion.pos.z);
   vis.root.rotation.y = vis.motion.yaw;
+  if (peer.riding || peer.inVehicle) vis.hands.hide();
 
   if (peer.riding) {
     // their friend's vehicle carries them; an open boat seats them where you can see them (index.ts)
@@ -85,11 +89,7 @@ function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time
   } else {
     vis.vehicleRig.root.visible = false;
     vis.agentRig.root.visible = true;
-    const synth = buildSyntheticPeerAgent(vis.motion, peer);
-    const gun = peer.aiming ? 'aim' : 'none';
-    syncAgentRig(vis.agentRig, synth, false, Boolean(peer.carryingBulk), gun, time);
-    vis.agentRig.root.position.set(0, 0, 0);
-    vis.agentRig.root.rotation.set(0, 0, 0);
+    vis.hands.pose(vis.agentRig, buildSyntheticPeerAgent(vis.motion, peer), peer, time);
   }
 }
 

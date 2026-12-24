@@ -3275,6 +3275,8 @@ export class GameSimulation {
     // 11. Broadcast state via Host-Authority RoomSync
     const activeItem = getActiveItem(local, this.items);
     const lv = this.getLocalVehicle();
+    // a gun stays under the coat until the mask is on
+    const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
     this.roomSync.broadcastState(
       {
         name: local.name,
@@ -3287,12 +3289,14 @@ export class GameSimulation {
         pitch: lv?.pitch ?? local.pitch,
         roll: lv?.roll ?? 0,
         speed: lv?.speed ?? Math.hypot(local.vel.x, local.vel.z),
-        heldItemLabel: !local.masked && activeItem && isGun(activeItem.kind) ? null : activeItem?.label ?? null,
+        heldItemLabel: shown?.label ?? null,
         heat: this.career.heat,
         masked: local.masked,
         maskUp: local.maskUp && { ...local.maskUp },
-        aiming: Boolean(!lv && input?.aim && activeItem && isGun(activeItem.kind)),
+        aiming: Boolean(!lv && input?.aim && shown && isGun(shown.kind)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
+        heldKind: (!lv && shown?.kind) || undefined,
+        heldSuppressed: (!lv && shown?.suppressor === 'fitted') || undefined,
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,

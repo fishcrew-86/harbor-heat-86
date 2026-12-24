@@ -26,6 +26,9 @@ export interface PeerStateWire {
   masked?: boolean;
   aiming?: boolean;
   carryingBulk?: boolean;
+  /** What they hold where others can see it */
+  heldKind?: string;
+  heldSuppressed?: boolean;
   keycard?: boolean;
   labBadge?: boolean;
   /** Whose vehicle they ride in, and which passenger seat they have */

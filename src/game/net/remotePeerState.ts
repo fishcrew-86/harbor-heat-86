@@ -120,7 +120,7 @@ export function stepRemotePeerMotion(
 export function buildSyntheticPeerAgent(motion: RemotePeerMotion, peer: PeerStatePacket): AgentState {
   const sin = Math.sin(motion.yaw);
   const cos = Math.cos(motion.yaw);
-  const carryingBulk = Boolean(peer.carryingBulk);
+  const holding = Boolean(peer.carryingBulk || peer.heldKind);
   return {
     id: peer.peerId,
     name: peer.name,
@@ -151,7 +151,7 @@ export function buildSyntheticPeerAgent(motion: RemotePeerMotion, peer: PeerStat
     health: 100,
     vehicleId: peer.inVehicle || peer.riding ? `peer_veh_${peer.peerId}` : null,
     activeSlot: 0,
-    slots: [carryingBulk ? 'peer_bulk' : null, null, null],
+    slots: [holding ? 'peer_item' : null, null, null],
     insideBuildingId: null,
     masked: Boolean(peer.masked),
     maskUp: motion.maskUp,
