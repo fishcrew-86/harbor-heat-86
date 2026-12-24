@@ -69,12 +69,16 @@ export function nearGroupOf(o: THREE.Object3D): THREE.Object3D | null {
   return null;
 }
 
+/** Merged scenery that never moves once built */
+const FIXED = new Set(['static-batch', 'street-art', 'room-fittings', 'exterior-art', 'chain-link']);
+
 /** Call after batching. The returned update shows what is within range of the camera and hides the rest. */
 export function createNearDetail(root: THREE.Object3D): (camera: THREE.Vector3) => void {
   root.updateMatrixWorld(true);
   const found: { o: THREE.Object3D; bounds: THREE.Sphere; range: number }[] = [];
   const scattered: ((camera: THREE.Vector3) => void)[] = [];
   root.traverse((o) => {
+    if (FIXED.has(o.name) || o.userData.nearRange) holdStill(o);
     if (o.userData.nearUpdate) scattered.push(o.userData.nearUpdate);
     if (!o.userData.nearRange) return;
     for (const c of [...o.children]) if (c instanceof THREE.Group && !c.children.length) o.remove(c); // emptied by the batcher
