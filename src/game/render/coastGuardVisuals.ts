@@ -24,6 +24,12 @@ interface PatrolInstance {
   blueBeaconMat: THREE.MeshStandardMaterial | null;
 }
 
+/** How long the patrol takes to change pace when curfew starts or ends */
+const CURFEW_EASE_SEC = 5;
+
+/** Metres west of the pad the light may sweep, where a cliff would swallow it */
+const SWEEP_WEST_LIMIT: Record<string, number> = { smuggle_drop_rocky: 14 };
+
 const loader = new GLTFLoader();
 let boatTemplatePromise: Promise<THREE.Group | null> | null = null;
 function loadBoatTemplate(): Promise<THREE.Group | null> {
@@ -281,17 +287,29 @@ export function createCoastGuardVisuals(city: CityConfig): {
   }
 
   const targetVec = new THREE.Vector3();
+  // Curfew speeds the patrol up, so angles are added up frame by frame and the change eases in: scaling the whole
+  // elapsed time by a new speed would make the boats jump
+  let lastSec = 0;
+  let patrolAngle = 0;
+  let sweepAngle = 0;
+  let alert: number | null = null;
   const update = (elapsedSec: number, inCurfew: boolean, nightFactor: number) => {
     const clampedNight = Math.max(0, Math.min(1, nightFactor));
-    const speed = inCurfew ? 0.26 : 0.15;
-    const sweepSpeed = inCurfew ? 0.72 : 0.42;
-    const sweepAmpX = inCurfew ? 26 : 36;
+    const dt = Math.max(0, elapsedSec - lastSec);
+    lastSec = elapsedSec;
+    const target = inCurfew ? 1 : 0;
+    alert = alert === null ? target : alert + Math.max(-dt / CURFEW_EASE_SEC, Math.min(dt / CURFEW_EASE_SEC, target - alert));
+    const ease = (day: number, curfew: number) => day + (curfew - day) * alert!;
+    const speed = ease(0.15, 0.26);
+    patrolAngle += speed * dt;
+    sweepAngle += ease(0.42, 0.72) * dt;
+    const sweepAmpX = ease(36, 26);
     const patrolHalfX = 56;
     const patrolHalfZ = 14;
 
     for (const p of patrols) {
       // Smooth cusp-free offshore ellipse patrol staying strictly in deep north bay water
-      const t = elapsedSec * speed + p.phase;
+      const t = patrolAngle + p.phase;
       const bx = p.seaCenterX + Math.cos(t) * patrolHalfX;
       const bz = p.seaCenterZ + Math.sin(t) * patrolHalfZ;
       const vx = -Math.sin(t) * patrolHalfX * speed;
@@ -304,7 +322,8 @@ export function createCoastGuardVisuals(city: CityConfig): {
       p.boatTilt.rotation.x = Math.cos(elapsedSec * 1.35 + p.phase) * 0.022;
 
       // Sweeping spotlight target arcing across the island drop pad shoreline (aimed above y=0 plateau)
-      const sweepOffset = Math.sin(elapsedSec * sweepSpeed + p.phase) * sweepAmpX;
+      const west = Math.min(sweepAmpX, SWEEP_WEST_LIMIT[p.siteId] ?? sweepAmpX);
+      const sweepOffset = ((Math.sin(sweepAngle + p.phase) + 1) / 2) * (sweepAmpX + west) - west;
       const tx = p.padX + sweepOffset;
       const tz = p.padZ;
       targetVec.set(tx, 1.4, tz);
@@ -312,14 +331,14 @@ export function createCoastGuardVisuals(city: CityConfig): {
 
       const dist = Math.hypot(tx - bx, tz - bz);
       const scaleZ = Math.max(0.55, Math.min(1.45, dist / 92));
-      p.beamPivot.scale.set(inCurfew ? 1.2 : 1.0, inCurfew ? 1.2 : 1.0, scaleZ);
+      p.beamPivot.scale.set(ease(1.0, 1.2), ease(1.0, 1.2), scaleZ);
 
       p.spotDisc.position.set(tx, 0.14, tz);
-      p.spotDisc.scale.setScalar(inCurfew ? 1.25 : 1.0);
+      p.spotDisc.scale.setScalar(ease(1.0, 1.25));
 
       // Soft feathered volumetric night beam matching island streetlamp haze
-      p.beamMat.uniforms.uOpacity.value = 0.02 + clampedNight * (inCurfew ? 0.4 : 0.28);
-      p.spotMat.opacity = 0.04 + clampedNight * (inCurfew ? 0.28 : 0.2);
+      p.beamMat.uniforms.uOpacity.value = 0.02 + clampedNight * ease(0.28, 0.4);
+      p.spotMat.opacity = 0.04 + clampedNight * ease(0.2, 0.28);
       p.wakeMat.opacity = 0.42 + clampedNight * 0.12;
 
       // Alternating red/blue law-enforcement rooftop beacon pulse (keep both readable on any frame)
