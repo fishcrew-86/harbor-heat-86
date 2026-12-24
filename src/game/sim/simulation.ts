@@ -3471,7 +3471,7 @@ export class GameSimulation {
         this.career.cleanCash += CHOP_PAY_CLEAN;
         this.career.dirtyCash += CHOP_PAY_DIRTY;
         // Eject player right here at Outskirts Chop Shop FIRST
-        tryToggleEnterExitVehicle(local, this.vehicles);
+        this.exitOrEnter(local);
         const unloaded = this.unloadOntoGround(lv);
         // Recycle stolen burner back to city & keep isStolen=true (repeatable, gated by CHOP_SHOP_COOLDOWN_SEC)
         lv.pos = resolveCityPlacementVec3(this.city, 'spawn_burner_1');
@@ -3846,8 +3846,13 @@ export class GameSimulation {
     return best;
   }
 
+  private exitOrEnter(local: AgentState) {
+    const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
+    return tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city, walls);
+  }
+
   private toggleLocalEnterExit(local: AgentState): void {
-    const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city);
+    const res = this.exitOrEnter(local);
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
