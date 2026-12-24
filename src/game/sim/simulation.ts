@@ -4455,7 +4455,9 @@ export class GameSimulation {
     if (front) {
       const left = FRONT_DAILY_LAUNDER_CAP - (this.career.launderedTodayByFront[front.id] ?? 0);
       const inSafe = cashInFrontSafe(this.career, front.id);
-      const busy = `$${inSafe.toLocaleString()} being laundered · ${launderTimeLeft(launderSecLeft(this.career, front.id))} left`;
+      const busy = this.career.activeRaid?.frontId === front.id
+        ? `RAID · $${inSafe.toLocaleString()} still in the safe`
+        : `$${inSafe.toLocaleString()} being laundered · ${launderTimeLeft(launderSecLeft(this.career, front.id))} left`;
       if (this.career.heat >= FRONT_REFUSES_AT_HEAT) return `${front.name.toUpperCase()}: too hot to launder (heat ${this.career.heat}) — lose the cops first`;
       if (left <= 0) return `${front.name.toUpperCase()}: ${inSafe > 0 ? busy : `took today's $${FRONT_DAILY_LAUNDER_CAP.toLocaleString()} — come back tomorrow`}`;
       if (this.career.dirtyCash <= 0) return `${front.name.toUpperCase()}: ${inSafe > 0 ? busy : `bring dirty cash to launder (${Math.round(front.launderRate * 100)}% to the Bank)`}`;

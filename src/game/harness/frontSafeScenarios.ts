@@ -69,6 +69,19 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
+    name: 'front safe (#535): the counter shows the time left, but not while the front is raided',
+    run: (h) => {
+      const { c, city } = owner(h, 6000);
+      const f = city.frontBusinesses.find((b) => b.id === ID)!;
+      h.press('enter_exit');
+      h.cheatTeleport(f.x, f.z + 1);
+      h.press('interact');
+      expect(h.observe().prompt?.includes('$6,000 being laundered · 3:3'), `it should show the time left: ${h.observe().prompt}`);
+      c.activeRaid = { frontId: ID, frontName: f.name, x: f.x, z: f.z, timeRemainingSec: 50, active: true };
+      expect(h.observe().prompt?.includes('RAID · $6,000 still in the safe'), `laundering is on hold: ${h.observe().prompt}`);
+    },
+  },
+  {
     name: 'front safe (#535): the money banner shows once per drop with the full amount, and never for a raid',
     run: (h) => {
       const { c, city } = owner(h, 2000);
