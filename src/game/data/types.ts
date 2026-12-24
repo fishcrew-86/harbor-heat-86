@@ -1,3 +1,5 @@
+import type { RatPenState } from './ratPen';
+
 export interface Vec3 {
   x: number;
   y: number;
@@ -34,6 +36,7 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
+  | 'rat_pen'
   | 'smuggle_crate'
   | 'lab_sample';
 
@@ -618,6 +621,8 @@ export interface PlacedHideoutItem {
   z: number;
   yaw: number;
   printer?: PrinterState;
+  /** For Rat Pens (#395) */
+  ratPen?: RatPenState;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -626,6 +631,7 @@ export interface PlaceableInventoryItem {
   kind: ItemKind;
   value: number;
   printer?: PrinterState;
+  ratPen?: RatPenState;
 }
 
 /** Live ghost preview state while the player is in Hideout Placement Mode (#220, ADR-022). */
@@ -647,7 +653,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {

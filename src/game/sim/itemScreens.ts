@@ -10,6 +10,7 @@ import {
 } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
 import { cashInCarriedItems } from './itemSystem';
+import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
 
 /**
@@ -17,7 +18,7 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  * main action, Esc closes it, and so does walking away. The game keeps running behind it. Only one is open at a time.
  */
 export type StationId =
-  | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer'
+  | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen'
   | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad';
 
 export interface Station {
@@ -55,6 +56,7 @@ export interface ScreenView {
   goods?: { label: string; value: number }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
+  ratPen?: RatPenView;
   listing?: HideoutListing;
 }
 
@@ -63,7 +65,7 @@ export const OPEN_GUARD_SEC = 0.3;
 const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
-  fleet_screen: 'Fleet Screen', printer: 'Money Printer', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Clearing House Bank',
+  fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Clearing House Bank',
   fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -112,6 +114,7 @@ export class ItemScreens {
       }
       const printer = sim.printerInSight(me);
       if (printer) add('printer', printer.id, printer.pos, true, ITEM_TEMPLATES[printer.kind].shortLabel ?? NAMES.printer);
+      for (const pen of pensInReach(c, me)) if (sim.sameRoom(me, pen)) add('rat_pen', pen.id, pen, true);
       if (sim.nearHideoutHiddenStorage(me, building)) {
         add('hidden_safe', building.id, getHideoutStorageWorldPos(building), true, getHideoutListing(building)?.storageLabel);
       }
@@ -172,6 +175,10 @@ export class ItemScreens {
         const card = this.printerView(s.ref);
         return `[E] ${s.name}${card ? ` · ${usd(card.stored)} inside` : ''}`;
       }
+      case 'rat_pen': {
+        const pen = penById(c, s.ref);
+        return `[E] ${s.name}${pen ? penNote(pen) : ''}`;
+      }
       case 'keypad': {
         const listing = this.listing(s.ref);
         return sim.whyNotForSale(s.ref) ?? `[E] For sale: ${listing?.name} · ${usd(listing?.costClean ?? 0)} Clean`;
@@ -231,6 +238,13 @@ export class ItemScreens {
         view.printer = this.printerView(open.ref) ?? undefined;
         const stored = view.printer?.stored ?? 0;
         main('collect', stored ? `Collect ${usd(stored)}` : 'Collect', !stored && 'Nothing to collect yet');
+        break;
+      }
+      case 'rat_pen': {
+        const pen = penById(c, open.ref);
+        if (!pen) break;
+        view.ratPen = penView(pen);
+        view.main = penMain(c, pen);
         break;
       }
       case 'front': {
@@ -302,6 +316,7 @@ export class ItemScreens {
       case 'laptop:pack': return sim.packLaptop();
       case 'laptop:place': return void sim.hideoutStartPlacementFromInventory(key);
       case 'laptop:sell': return sim.essentialAction('sell', key);
+      case 'laptop:sell_rats': return this.ranch(sellRats(c, key));
       case 'laptop:stow': return void sim.hideoutStowHeldItem();
 
       case 'tool_locker:store':
@@ -340,6 +355,15 @@ export class ItemScreens {
         return;
       }
 
+      case 'rat_pen:feed':
+      case 'rat_pen:box':
+      case 'rat_pen:pack': {
+        const pen = penById(c, open.ref);
+        if (!pen) return;
+        if (action === 'pack') sim.items = sim.items.filter((i) => i.placedHideoutItemId !== pen.id);
+        return this.ranch(action === 'feed' ? feedPen(c, pen, key) : action === 'box' ? boxPen(pen) : packPen(c, pen));
+      }
+
       case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref));
       case 'front:launder': {
         const res = launderAtFront(c, sim.city, open.ref, () => sim.rng.next());
@@ -373,6 +397,12 @@ export class ItemScreens {
 
       case 'keypad:buy': return sim.buyHideoutHere(open.ref);
     }
+  }
+
+  private ranch(res: RanchResult | null): void {
+    if (!res) return;
+    if (res.ok) saveCareerToStorage(this.sim.career);
+    this.sim.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
   }
 
   private stationName(id: StationId, ref: string): string {

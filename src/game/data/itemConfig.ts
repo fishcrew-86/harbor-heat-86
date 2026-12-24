@@ -1,5 +1,6 @@
 import { ESSENTIALS } from './essentials';
 import { GUNS } from './gunConfig';
+import { RAT_PEN } from './ratPen';
 import type { GangId, GunItemKind, ItemCategory, ItemKind, PrinterKind, UtilityToolId } from './types';
 
 export interface ItemTemplate {
@@ -210,5 +211,9 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 3200,
     colorHex: 0x38bdf8,
     shortLabel: 'Power Cooler',
+  },
+  rat_pen: {
+    kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',
+    value: RAT_PEN.costClean, colorHex: 0xa8753f, illicit: false,
   },
 };

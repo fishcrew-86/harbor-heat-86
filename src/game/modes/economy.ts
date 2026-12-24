@@ -6,6 +6,7 @@ import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
 import { resetPrinterDay, tickPrinters } from './printers';
+import { tickRatPens } from './ratPens';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
@@ -441,6 +442,7 @@ export function tickCareerEconomy(
   }
 
   tickPrinters(state, dt, pushEvent);
+  tickRatPens(state, dt, pushEvent);
 
   // City Front Business Raid Countdown (Raids ONLY hit City Fronts—never Outskirts Hideout!)
   if (state.activeRaid && state.activeRaid.active) {
@@ -587,11 +589,11 @@ function packHome(c: CareerEconomyState) {
   const origin = c.activeHideoutId;
   if (!origin) return;
   const moving = c.moving ??= [];
-  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || kind === 'power_cooler' || kind === 'tool_locker';
+  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || kind === 'power_cooler' || kind === 'tool_locker' || kind === 'rat_pen';
   for (const kind of ['moving_box', 'moving_crate'] as const) {
     const large = kind === 'moving_crate';
     const furniture = c.placedHideoutItems.filter(i => bulky(i.kind) === large)
-      .map(({ id, kind, value, printer }) => ({ id, kind, value, printer }));
+      .map(({ id, kind, value, printer, ratPen }) => ({ id, kind, value, printer, ratPen }));
     const hidden = c.hiddenItems.filter(i => bulky(i.kind) === large);
     const gear = large ? [] : c.storedGear.filter(g => g.hidden);
     const cash = large ? 0 : c.safeDirtyCash;
