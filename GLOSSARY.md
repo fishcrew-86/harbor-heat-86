@@ -94,6 +94,10 @@ _Avoid_: Hideout shop, terminal
 A hidden pickup spot in the city where orders and goods are left to be collected.
 _Avoid_: Drop point, mailbox
 
+**Item Screen**:
+The screen a usable item or counter opens with [E], drawn as that object.
+_Avoid_: Terminal, panel, popup
+
 **Essentials**:
 The placeable items that give a **Hideout** its basic functions: laptop, bed, **Cash Stash**, **Tool Locker**, **Key Rack** and **Fleet Screen**.
 _Avoid_: Furniture, terminal features
