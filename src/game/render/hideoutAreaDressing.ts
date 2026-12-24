@@ -206,6 +206,7 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
       return { x: p.x + o.x, z: p.z + o.z, rotY, len, wid };
     };
     for (const p of areaProps.filter((q) => /_(container|net_crates|crates|trailer|dumpster|scrap_bin|ice_machine|bait_freezer|vent_stack)$/.test(q.id))) {
+      if (hasArt('st_bench') && !/_(trailer|vent_stack)$/.test(p.id)) continue; // the street models bring their own detail
       const kind = p.id.slice(prefix.length);
       const dark = litMat(new THREE.Color(p.color).multiplyScalar(0.6).getHex(), 0.85);
       for (const side of [-1, 1]) {

@@ -5,13 +5,15 @@
 import { kit } from './kit.js';
 await ba.session.reset({});
 const { box, prism, turned, rod, path, sheet, loft, finish } = kit({
-  wall: 0xb0a898, trim: 0xe2d9c4, roof: 0x5a4a42, stain: 0x6a6258, brick: 0x9a5a44, paint: 0x3d6a6a, mortar: 0x6d4436,
+  wall: 0xb0a898, seam: 0x6c665c, trim: 0xe2d9c4, roof: 0x5a4a42, stain: 0x6a6258, brick: 0x9a5a44, paint: 0x3d6a6a, mortar: 0x6d4436,
   dark: 0x24282b, iron: 0x3a4145, shade: 0x8f8877, pane: 0x34505e, sheen: 0x7fa3b2, wood: 0x8a6a4a, woodDark: 0x5e4632, leaf: 0x4f7a3a, bloom: 0xd2503c,
   cream: 0xe9e0cc, curtain: 0xc98a5a, concrete: 0xa9a69c, concreteDark: 0x85837b, tar: 0x3c3d40, hazard: 0xd9b23c, red: 0xb5382c, rope: 0xc9b184, white: 0xe8e6dc,
   metal_steel: 0x8d979b, metal_dark: 0x4a5358, metal_pale: 0xc3c8c4, metal_brass: 0xb8a36a, metal_paint: 0x47565c, glow_bulb: 0xffe2ae, gloss_glass: 0x2c4450,
 });
 /** Unit length moulding from a [z, y] outline */
 const run = (name, mat, outline) => prism(name, mat, outline, -0.5, 0.5);
+/** A louvre slat, seen only from the front: one tilted face, as there are thousands of them */
+const slat = (g, mat, w, h, x, y, z) => sheet(g, mat, [[x - w / 2, y - h / 2, z + 0.014], [x + w / 2, y - h / 2, z + 0.014], [x + w / 2, y + h / 2, z - 0.014], [x - w / 2, y + h / 2, z - 0.014]], [[0, 1, 2, 3]], () => [0, 0, 1]);
 const bolt = (g, x, y, z, r = 0.025, axis = 'z') => turned(g, 'metal_steel', axis, [x, y, z], [[0, r], [r * 0.9, r * 0.8]], 6);
 
 /* ---------------- mouldings, stretched along a whole wall ---------------- */
@@ -23,20 +25,22 @@ run('ex_belt', 'trim', [[0, 0], [0.05, 0], [0.13, 0.07], [0.13, 0.15], [0, 0.19]
 run('ex_channel', 'metal_dark', [[0, 0], [0.17, 0], [0.17, 0.025], [0.13, 0.07], [0, 0.07]]);
 run('ex_gutter', 'metal_pale', [[0, 0.02], [0.03, 0], [0.1, 0], [0.14, 0.05], [0.15, 0.13], [0.125, 0.13], [0.11, 0.06], [0.03, 0.05], [0, 0.13]]);
 run('ex_fascia', 'trim', [[0, 0], [0.04, 0], [0.04, 0.2], [0, 0.2]]);
-run('ex_lap', 'wall', [[0, 0], [0.045, 0], [0.012, 0.3], [0, 0.3]]);
+// a lapped board with its shadow line painted on: a real lip that thin breaks up into dashes from across a street
+run('ex_lap', 'wall', [[0, 0.035], [0.04, 0.035], [0.012, 0.3], [0, 0.3]]);
+sheet('ex_lap', 'seam', [[-0.5, 0, 0.014], [0.5, 0, 0.014], [0.5, 0.036, 0.04], [-0.5, 0.036, 0.04]], [[0, 1, 2, 3]], () => [0, 0, 1]);
 run('ex_course', 'roof', [[0, 0], [0.5, -0.02], [0.5, 0.045], [0, 0.01]]);
 run('ex_ridge', 'roof', [[-0.2, -0.09], [-0.17, -0.03], [0, 0.07], [0.17, -0.03], [0.2, -0.09]]);
-box('ex_dentil', 'trim', 0.17, 0.14, 0.13, 0, 0.07, 0.06, 0.012);
-prism('ex_modillion', 'trim', [[0, 0], [0.05, 0], [0.09, 0.1], [0.2, 0.18], [0.25, 0.2], [0.25, 0.3], [0, 0.3]], -0.09, 0.09, 0.012);
+box('ex_dentil', 'trim', 0.17, 0.14, 0.13, 0, 0.07, 0.06);
+prism('ex_modillion', 'trim', [[0, 0], [0.05, 0], [0.09, 0.1], [0.2, 0.18], [0.25, 0.2], [0.25, 0.3], [0, 0.3]], -0.09, 0.09);
 box('ex_modillion', 'shade', 0.08, 0.14, 0.02, 0, 0.1, 0.075);
 // a strap that holds the lit band to the wall
-box('ex_band_clip', 'metal_dark', 0.09, 1.2, 0.05, 0, 0.6, 0.14, 0.012);
-for (const y of [0.03, 1.17]) { box('ex_band_clip', 'metal_dark', 0.16, 0.12, 0.17, 0, y, 0.085, 0.015); bolt('ex_band_clip', 0, y, 0.17); }
+box('ex_band_clip', 'metal_dark', 0.09, 1.2, 0.05, 0, 0.6, 0.14);
+for (const y of [0.03, 1.17]) box('ex_band_clip', 'metal_dark', 0.16, 0.12, 0.17, 0, y, 0.085);
 
 /* ---------------- uprights, stretched up a wall ---------------- */
 prism('ex_pier', 'wall', [[0, 0], [0.11, 0], [0.11, 1], [0, 1]], -0.25, 0.25, 0);
-prism('ex_pier_foot', 'concreteDark', [[0, 0], [0.17, 0], [0.17, 0.42], [0.12, 0.5], [0, 0.5]], -0.31, 0.31, 0.015);
-prism('ex_pier_head', 'trim', [[0, 0], [0.12, 0], [0.18, 0.09], [0.18, 0.2], [0, 0.22]], -0.31, 0.31, 0.012);
+prism('ex_pier_foot', 'concreteDark', [[0, 0], [0.17, 0], [0.17, 0.42], [0.12, 0.5], [0, 0.5]], -0.31, 0.31);
+prism('ex_pier_head', 'trim', [[0, 0], [0.12, 0], [0.18, 0.09], [0.18, 0.2], [0, 0.22]], -0.31, 0.31);
 box('ex_batten', 'wall', 0.075, 1, 0.045, 0, 0.5, 0.0225);
 loft('ex_rib', 'wall', [0, 1].map((y) => [[-0.13, y, 0], [-0.06, y, 0.06], [0.06, y, 0.06], [0.13, y, 0]]));
 box('ex_quoin', 'trim', 0.5, 0.36, 0.09, 0, 0.18, 0.02, 0.022);
@@ -80,7 +84,7 @@ ledge('ex_win_shutter', 'white', [[0, 0], [0.17, 0.03], [0.17, 0.11], [0, 0.15]]
 for (const s of [-1, 1]) {
   const x = CX + s * 1.235;
   box('ex_win_shutter', 'paint', 0.32, 2.1, 0.06, x, CY, 0.03);
-  for (let i = 0; i < 6; i++) box('ex_win_shutter', 'paint', 0.24, 0.13, 0.03, x, CY - 0.82 + i * 0.33, 0.065, 0, 0.5);
+  for (let i = 0; i < 6; i++) slat('ex_win_shutter', 'paint', 0.24, 0.24, x, CY - 0.82 + i * 0.33, 0.078);
 }
 // towers: a dark frame and a panel below it
 surround('ex_win_tower', 'metal_dark', 0.09, 0.08); bars('ex_win_tower', 'metal_dark', [0], [-0.45], 0.05);
@@ -94,7 +98,7 @@ prism('ex_hood', 'trim', [[0, 0], [0.07, 0], [0.1, 0.1], [0.2, 0.15], [0.2, 0.2]
 box('ex_shutter', 'paint', 0.42, 1.5, 0.04, 0, 0.75, 0.02);
 for (const y of [0.04, 0.72, 1.46]) box('ex_shutter', 'paint', 0.42, 0.08, 0.055, 0, y, 0.035);
 for (const s of [-1, 1]) box('ex_shutter', 'paint', 0.06, 1.5, 0.055, s * 0.18, 0.75, 0.035);
-for (let i = 0; i < 9; i++) box('ex_shutter', 'paint', 0.3, 0.06, 0.02, 0, 0.15 + i * 0.15, 0.045, 0, 0.6);
+for (let i = 0; i < 9; i++) slat('ex_shutter', 'paint', 0.3, 0.1, 0, 0.15 + i * 0.15, 0.056);
 prism('ex_window_box', 'wood', [[0.02, 0.05], [0.2, 0.05], [0.24, 0.27], [0.02, 0.27]], -0.65, 0.65, 0.012);
 for (const x of [-0.45, 0.45]) prism('ex_window_box', 'woodDark', [[0, 0], [0.04, -0.06], [0.2, 0.05], [0, 0.05]], x - 0.03, x + 0.03);
 [-0.52, -0.31, -0.1, 0.12, 0.33, 0.53].forEach((x, i) => {

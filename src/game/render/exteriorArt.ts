@@ -18,7 +18,7 @@ export interface BuiltBuilding { b: BuildingDef; group: THREE.Group }
 type Layer = 'far' | 'mid' | 'near';
 const LAYERS: Record<Layer, { range: number; cell: number; shadow: boolean }> = {
   far: { range: 0, cell: 160, shadow: true },
-  mid: { range: 230, cell: 160, shadow: false },
+  mid: { range: 170, cell: 160, shadow: false },
   near: { range: 100, cell: 80, shadow: false },
 };
 interface Put { model: string; tint?: Tint; matrix: THREE.Matrix4; layer: Layer }
@@ -58,6 +58,8 @@ type Rect = [u0: number, u1: number, y0: number, y1: number];
 /** One outside wall: u runs to the viewer's right from its middle, y up from the building's base */
 class Wall {
   readonly taken: Rect[] = [];
+  /** How far boards or ribs stand off the wall: what is fixed over them starts there */
+  proud = 0;
   readonly yaw: number;
   readonly len: number;
   readonly cx: number;
@@ -74,7 +76,7 @@ class Wall {
     return [this.cx + nz * u + nx * out, this.cz - nx * u + nz * out];
   }
   put(model: string, u: number, y: number, layer: Layer, tint?: Tint, scale: [number, number, number] = [1, 1, 1], out = 0, roll = 0): void {
-    const [x, z] = this.world(u, out);
+    const [x, z] = this.world(u, out + this.proud);
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, this.yaw, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, roll)));
     this.out.push({ model, tint, layer, matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, this.b.baseY + y, z), turn, new THREE.Vector3(...scale)) });
   }
@@ -166,6 +168,8 @@ function markTaken(wall: Wall, boxes: readonly THREE.Box3[]): void {
 /* ---------------- the lit window grid ---------------- */
 
 const FRAMES: Partial<Record<Style, string>> = { brick: 'ex_win_sash', office: 'ex_win_office', works: 'ex_win_steel', sea: 'ex_win_shutter', tower: 'ex_win_tower' };
+/** The wall colour as the facade texture shows it, for walling up a window */
+const facadeWall = (hex: number) => new THREE.Color(hex).multiply(new THREE.Color(0xf4efe6)).getHex();
 /** One painted window, in tiles of the facade texture: 8 bays across 24 m and 8 storeys up 28 m */
 const BAY = 3;
 const STOREY = 3.5;
@@ -227,7 +231,7 @@ function dressWindowGrid(mesh: THREE.Mesh<THREE.BoxGeometry>, walls: Map<DoorSid
         if (clear) {
           wall.put(frame, u, y, 'mid', tint, [sx, sy, 1]);
           if (style !== 'tower' && style !== 'works' && y > 3 && chance(`${b.id}${side}${r},${c}ac`) < 0.1) wall.put('ex_ac_window', u - 0.45 * sx, y + 0.86 * sy, 'near');
-        } else wall.put('ex_panel', u, y, 'mid', look.wall, [pitchU, pitchY * 0.97, 1]);
+        } else wall.put('ex_panel', u, y, 'mid', { wall: facadeWall(b.color) }, [pitchU, pitchY * 0.97, 1]);
       }
     }
     // the taken marks go down after every window is judged, so neighbours don't wall each other up
@@ -257,10 +261,14 @@ function crown(walls: Wall[], b: BuildingDef, style: Style, look: Look): number 
   const foot = b.accentColor ? bandTop - bandH : h - 0.2;
   const flat = b.roofDriveable || (hollow && !tower) || tower;
   for (const w of walls) {
-    if (flat) w.put('ex_coping', 0, h - 0.2, 'far', { metal_paint: 0x565e60 }, [w.len + 0.28, 0.95, 1.05]);
-    else if (style === 'brick') w.put('ex_corbel', 0, h - 0.3, 'far', look.mixed, [w.len + 0.5, 1, 1]);
-    else if (style === 'office') w.put('ex_cornice', 0, h - 0.27, 'far', look.trim, [w.len + 0.66, 1, 1]);
-    else w.put('ex_coping', 0, h - 0.14, 'far', style === 'sea' ? { metal_paint: 0xe4dfd0 } : { metal_paint: 0x565e60 }, [w.len + 0.4, 1.35, 1.4]);
+    // a sign that stands up past the roof edge breaks it
+    const cap = (model: string, y: number, tint: Tint, reach: number, sy: number, sz: number) => {
+      for (const [p, q] of w.gaps(0, -w.len / 2 - reach, w.len / 2 + reach, h - 0.1, h - 0.02, 0.3)) w.put(model, (p + q) / 2, y, 'far', tint, [q - p, sy, sz]);
+    };
+    if (flat) cap('ex_coping', h - 0.2, { metal_paint: 0x565e60 }, 0.14, 0.95, 1.05);
+    else if (style === 'brick') cap('ex_corbel', h - 0.3, look.mixed, 0.25, 1, 1);
+    else if (style === 'office') cap('ex_cornice', h - 0.27, look.trim, 0.33, 1, 1);
+    else cap('ex_coping', h - 0.14, { metal_paint: style === 'sea' ? 0xe4dfd0 : 0x565e60 }, 0.2, 1.35, 1.4);
     if (!b.accentColor) continue;
     w.along('ex_channel', foot - 0.04, 0.06, 'mid', undefined, 0.17);
     const n = Math.max(2, Math.round(w.len / 3));
@@ -379,7 +387,7 @@ function dressBlock(w: Wall, b: BuildingDef, style: Style, look: Look, foot: num
 
 /** Landings and flights up the back of brick flats, with a drop ladder that stops well above the pavement */
 function fireEscape(w: Wall, foot: number, ground: number, pitch: number): boolean {
-  if (w.len < 9 || chance(`${w.b.id}${w.side}fe`) < 0.35) return false;
+  if (w.len < 9 || chance(`${w.b.id}${w.side}fe`) < 0.1) return false;
   const rows = Math.round((foot - ground) / STOREY);
   const step = (foot - ground) / rows;
   const u = pitch * (Math.round(w.len / BAY) % 2 ? 0 : 0.5);
@@ -394,6 +402,7 @@ function dressHouse(walls: Map<DoorSide, Wall>, b: BuildingDef, look: Look, out:
   const { front, axis, rise } = b.houseRoof!;
   const h = b.height;
   const door = b.interior?.doorSide ?? front;
+  const boards = { wall: b.color, seam: shade(b.color, 0.74) };
   const number = 100 + Math.floor(chance(b.id) * 80) * 2 + Number(b.id.replace(/\D/g, '')) % 2;
   for (const w of walls.values()) {
     const isFront = w.side === door;
@@ -412,8 +421,13 @@ function dressHouse(walls: Map<DoorSide, Wall>, b: BuildingDef, look: Look, out:
       if (isFront || chance(`${b.id}${w.side}${a}box`) < 0.3) w.put('ex_window_box', u, 0.62, 'near', undefined, [(z - a - 0.1) / 1.3, 1, 1]);
       w.take([left ? a - 0.55 : a - 0.12, right ? z + 0.55 : z + 0.12, 0.55, 2.75]);
     }
+    if (isFront) w.take([-2.05, 2.05, 0, 3.2]);
+    for (const s of [-1, 1]) { w.put('ex_batten', s * (w.len / 2 - 0.06), 0, 'mid', { wall: look.trim.trim }, [2, h, 1.25]); w.take([s * (w.len / 2 - 0.06) - 0.08, s * (w.len / 2 - 0.06) + 0.08, 0, h]); }
+    w.put('ex_belt', 0, 0.02, 'mid', { trim: 0x8f8a80 }, [w.len, 1.1, 0.7]);
+    // lapped boards between the openings
+    for (let y = 0.25; y < h - 0.12; y += 0.3) w.along('ex_lap', y, Math.min(0.3, h - y), 'near', boards);
+    w.proud = 0.03;
     if (isFront) {
-      w.take([-2.05, 2.05, 0, 3.2]);
       for (const s of [-1, 1]) w.put('ex_porch_bracket', s * 1.76, 2.32, 'mid', look.trim, [1, 0.98, 1]);
       w.fit('ex_lamp_porch', 4.75, 1.85, [0.3, 0.1, 0.4], 'mid');
       w.fit('ex_letterbox', -4.75, 1.05, [0.5, 0.1, 0.45], 'near', look.paint);
@@ -421,10 +435,7 @@ function dressHouse(walls: Map<DoorSide, Wall>, b: BuildingDef, look: Look, out:
     } else if (axis === 'x' ? w.side === 'east' || w.side === 'west' : w.side === 'north' || w.side === 'south') {
       if (w.fit('ex_meter', w.len / 2 - 1.1, 1.1, [0.6, 0.1, 0.7], 'near')) w.up('ex_conduit', w.len / 2 - 1.1, 1.72, h - 0.1, 0.05, 'near', undefined, 0.3);
     }
-    for (const s of [-1, 1]) { w.put('ex_batten', s * (w.len / 2 - 0.06), 0, 'mid', { wall: look.trim.trim }, [2, h, 1.25]); w.take([s * (w.len / 2 - 0.06) - 0.08, s * (w.len / 2 - 0.06) + 0.08, 0, h]); }
-    w.put('ex_belt', 0, 0.02, 'mid', { trim: 0x8f8a80 }, [w.len, 1.1, 0.7]);
-    // lapped boards between everything else
-    for (let y = 0.25; y < h - 0.12; y += 0.3) w.along('ex_lap', y, Math.min(0.3, h - y), 'near', look.wall);
+    w.proud = 0;
     const gableEnd = axis === 'x' ? w.side === 'east' || w.side === 'west' : w.side === 'north' || w.side === 'south';
     const half = w.len / 2 + HOUSE_EAVE;
     if (gableEnd) {
@@ -432,7 +443,7 @@ function dressHouse(walls: Map<DoorSide, Wall>, b: BuildingDef, look: Look, out:
       w.take([-0.4, 0.4, h + rise * 0.3, h + rise * 0.3 + 0.66]);
       for (let y = 0.02; y < rise - 0.35; y += 0.3) {
         const reach = half * (1 - (y + 0.3) / rise) - 0.12;
-        for (const [p, q] of w.gaps(0, -reach, reach, h + y, h + y + 0.3, 0.2)) w.put('ex_lap', (p + q) / 2, h + y, 'mid', look.wall, [q - p, 1, 1], HOUSE_EAVE);
+        for (const [p, q] of w.gaps(0, -reach, reach, h + y, h + y + 0.3, 0.2)) w.put('ex_lap', (p + q) / 2, h + y, 'mid', boards, [q - p, 1, 1], HOUSE_EAVE);
       }
       w.put('ex_gable_vent', 0, h + rise * 0.3, 'mid', look.trim, [1, 1, 1], HOUSE_EAVE);
       const slope = Math.hypot(half, rise);
@@ -499,7 +510,7 @@ function dressUnit(w: Wall, b: BuildingDef, look: Look, foot: number, front: boo
     for (const s of [-1, 1]) {
       w.put('ex_jamb', s * (half + 0.13), 0, 'mid', undefined, [1, i.doorHeight + 0.03, 1]);
       w.put('ex_jamb_guard', s * (half + 0.13), 0, 'mid');
-      w.put('ex_tube_cap', s * (half + 0.24), i.doorHeight - 0.02, 'near');
+      w.put('ex_tube_cap', s * (half + 0.24), i.doorHeight - 0.02, 'near', undefined, [1, 1, 0.8]);
     }
     w.take([-half - 0.4, half + 0.4, 0, i.doorHeight + 0.4], [half + 0.3, half + 0.9, 0.9, 1.8]);
   }
@@ -516,6 +527,21 @@ function dressUnit(w: Wall, b: BuildingDef, look: Look, foot: number, front: boo
   };
   for (const s of [-1, 1]) post(s * edge);
   if (!front && w.len > 12) post(0);
+  // what the walls are made of
+  if (boards || kind === 'salvage_shed') {
+    const [step, model] = boards ? [0.55, 'ex_batten'] : [0.62, 'ex_rib'];
+    const n = Math.floor((w.len - 1.3) / step);
+    for (let c = 0; c <= n; c++) w.up(model, (c - n / 2) * step, 0.02, foot - 0.02, boards ? 0.06 : 0.14, 'mid', { wall: shade(color, boards ? 0.7 : 0.85) }, 0.35);
+  } else if (kind === 'lighthouse_station' || kind === 'motel_annex') {
+    const to = kind === 'motel_annex' ? 0.9 : foot - 0.2;
+    for (let y = 0.05; y < to; y += 0.3) w.along('ex_lap', y, 0.29, 'near', kind === 'motel_annex' ? { wall: look.paint.paint, seam: shade(look.paint.paint, 0.74) } : { wall: color, seam: shade(color, 0.74) });
+    if (kind === 'motel_annex') w.along('ex_sill', 0.97, 0.13, 'mid', look.trim);
+  } else {
+    // blockwork: two flush courses standing just proud
+    for (const y of [1.05, i.doorHeight + 0.42]) if (y < foot - 0.3) w.along('ex_belt', y, 0.19, 'mid', look.trim);
+    w.along('ex_panel', 0.02, 0.98, 'mid', { wall: kind === 'bay' ? shade(look.paint.paint, 0.95) : shade(color, 0.6) });
+  }
+  w.proud = boards || kind === 'salvage_shed' ? 0.045 : 0.03;
   // the plain stretch either side of the shutter
   const gap = w.len / 2 - half - 1;
   const right = half + 0.95 + (w.len / 2 - 0.65 - half - 0.95) / 2;
@@ -547,20 +573,6 @@ function dressUnit(w: Wall, b: BuildingDef, look: Look, foot: number, front: boo
   } else {
     downpipe(w, w.len / 2 - 0.85, foot - 0.05);
     for (const [n, u] of [-w.len / 4, w.len / 4].entries()) service(w, u, foot, `${key}${n}`, look, !boards && kind !== 'motel_annex');
-  }
-  // what the walls are made of
-  if (boards || kind === 'salvage_shed') {
-    const [step, model] = boards ? [0.55, 'ex_batten'] : [0.62, 'ex_rib'];
-    const n = Math.floor((w.len - 1.3) / step);
-    for (let c = 0; c <= n; c++) w.up(model, (c - n / 2) * step, 0.02, foot - 0.02, boards ? 0.06 : 0.14, 'mid', { wall: shade(color, boards ? 0.7 : 0.85) }, 0.35);
-  } else if (kind === 'lighthouse_station' || kind === 'motel_annex') {
-    const to = kind === 'motel_annex' ? 0.9 : foot - 0.2;
-    for (let y = 0.05; y < to; y += 0.3) w.along('ex_lap', y, 0.29, 'near', kind === 'motel_annex' ? { wall: shade(look.paint.paint, 1.1) } : { wall: color });
-    if (kind === 'motel_annex') w.along('ex_sill', 0.97, 0.13, 'mid', look.trim);
-  } else {
-    // blockwork: two flush courses standing just proud
-    for (const y of [1.05, i.doorHeight + 0.42]) if (y < foot - 0.3) w.along('ex_belt', y, 0.19, 'mid', look.trim);
-    w.along('ex_panel', 0.02, 0.98, 'mid', { wall: kind === 'bay' ? shade(look.paint.paint, 0.95) : shade(color, 0.6) });
   }
   for (let c = 0; c < 4; c++) {
     const u = (chance(`${key}st${c}`) - 0.5) * (w.len - 2);
@@ -779,7 +791,6 @@ function draw(puts: readonly Put[]): THREE.Group {
     if (list) list.push(p);
     else cells.set(key, [p]);
   }
-  const stats = { triangles: 0, meshes: 0 };
   for (const [key, list] of cells) {
     const layer = LAYERS[key.split('|')[0] as Layer];
     const group = new THREE.Group();
@@ -794,8 +805,6 @@ function draw(puts: readonly Put[]): THREE.Group {
       mesh.computeBoundingBox();
       mesh.computeBoundingSphere();
       group.add(mesh);
-      stats.triangles += (geometry.getAttribute('position').count / 3) * matrices.length;
-      stats.meshes++;
     };
     const same = new Map<string, Put[]>();
     for (const p of list) {
@@ -813,7 +822,6 @@ function draw(puts: readonly Put[]): THREE.Group {
     }
     for (const [finish, { material, items }] of joined) show(join(items), material, finish, [new THREE.Matrix4()]);
   }
-  root.userData.stats = stats;
   return root;
 }
 

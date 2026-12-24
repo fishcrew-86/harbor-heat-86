@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { catchesLamps } from './lampLight';
 import { CIVILIAN_TUNING } from '../data/civilianConfig';
 import type { Pedestrian } from '../sim/pedestrians';
 import { JOINTS, RADIUS, type Joint, type Ragdoll } from '../sim/ragdoll';
@@ -204,6 +205,7 @@ export class PedestrianMeshes {
       this.shapes = Object.fromEntries(SHAPES.map((s) => [s, batch(numbered(s), (LIMBS as readonly string[]).includes(s) ? capacity * 2 : capacity)])) as Record<Shape, THREE.InstancedMesh>;
     } else this.parts = batch(new THREE.BoxGeometry(), capacity * 48);
     ditherFade(cloth, this.looks);
+    catchesLamps(cloth);
     this.shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x151228, transparent: true, opacity: 0.28, depthWrite: false }), capacity);
     for (const mesh of [...this.batches, this.shade]) {

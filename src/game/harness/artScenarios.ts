@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { batchStaticMeshes } from '../render/staticBatcher';
 
@@ -10,9 +12,8 @@ const DIR = new URL('../../assets/models/art/', import.meta.url);
 
 interface Gltf {
   accessors: { count: number }[];
-  materials: { name: string }[];
   meshes: { primitives: { indices: number }[] }[];
-  nodes: { name: string; mesh?: number; children?: number[] }[];
+  nodes: { name: string; mesh?: number }[];
   scenes: { nodes: number[] }[];
 }
 const read = (file: string): Gltf => {
@@ -57,6 +58,14 @@ export const artScenarios: { name: string; run: () => void }[] = [
       const colors = (root.children[0] as THREE.Mesh).geometry.getAttribute('color');
       expect(root.children.length === 1 && colors?.count === 72, 'both painted boxes should share one draw and keep a colour per corner');
       expect(colors.getX(0) === 0.25 && colors.getX(71) === 0.5, 'each box should keep its own paint');
+    },
+  },
+  {
+    name: 'art: the city builds and batches with the real models, all of them painted',
+    run: () => {
+      // in a process of its own: the scene code imports files Node can't, and other scenarios want the plain shapes
+      const check = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./artCityCheck.ts', import.meta.url))], { encoding: 'utf8', timeout: 180_000 });
+      expect(check.status === 0, `${check.stdout}${check.stderr}`.trim().split('\n').slice(-12).join('\n') || String(check.error));
     },
   },
 ];

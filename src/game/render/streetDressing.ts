@@ -316,7 +316,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   }
 
   b.build(root);
-  mergeStreetArt(root, planted, 0.2);
+  mergeStreetArt(root, planted);
   if (hasArt('st_grass')) root.add(growGrass([...cellKinds].flatMap(([key, m]) => (m === M.grass ? [key.split(',').map(Number) as [number, number]] : [])), CELL));
   return { group: root, props, litterGroups };
 }

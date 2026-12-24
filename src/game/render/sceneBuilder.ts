@@ -348,7 +348,7 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
     }
   }
   // a hangar is lit by its own white striplights, not tinted by its trim colour (#234)
-  const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
+  const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : intr.role === 'hideout' ? new THREE.Color(b.accentColor ?? 0xffc878).lerp(new THREE.Color(0xfff1dc), 0.8) : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
   // the laundromat, the fence and the lab light themselves, under ceilings that hang near this height
   if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && intr.dressing !== 'synchem_lab' && !dressShop) group.add(interiorLight);

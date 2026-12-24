@@ -5,15 +5,16 @@ import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { artMaterial, artParts, hasArt, type ArtPlacement, type Finish, type Tint } from './artModels';
 import type { PropInstance } from '../data/propLibrary';
 import { glowsAtNight } from './atmosphere';
+import { catchesLamps } from './lampLight';
 
 /**
  * Blender-built street furniture, trees, fences and yard clutter (art/baku/street.js). Things that never move are
  * merged into one mesh per finish and map cell. Props a car can knock over are drawn by propMeshes.ts instead.
  */
 
-const NIGHT_LIFT = 0.35;
+const NIGHT_LIFT = 0.32;
 /** Trees, fences and big yard pieces catch far less, or they would look lit from inside */
-export const DIM_LIFT = 0.1;
+export const DIM_LIFT = 0.16;
 const lifted = new Map<string, THREE.Material>();
 /** The shared art finish with a faint glow of each corner's own colour after dark, as all street furniture has (#76) */
 export function streetMaterial(finish: Finish, lift = NIGHT_LIFT): THREE.Material {
@@ -28,10 +29,13 @@ export function streetMaterial(finish: Finish, lift = NIGHT_LIFT): THREE.Materia
     s.emissive.setHex(0xffffff);
     if (finish === 'glow') glowsAtNight(s, 'emissiveIntensity', 0.4, 1.6);
     else glowsAtNight(s, 'emissiveIntensity', 0, lift);
+    // pale concrete and paper are held back, so they sit in the same dark as the ground under them
+    const soft = finish === 'glow' ? '' : ' / (1.0 + 6.0 * dot(vColor.rgb, vec3(0.2126, 0.7152, 0.0722)))';
     s.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vColor.rgb;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vColor.rgb${soft};`);
     };
-    s.customProgramCacheKey = () => 'street-lift';
+    s.customProgramCacheKey = () => `street-lift${soft}`;
+    if (finish !== 'glow') catchesLamps(s, 0.6);
     s.name = `street-${finish}`;
     m = s;
   }
@@ -65,25 +69,29 @@ export function lampPart(model: string): { geometry: THREE.BufferGeometry; mater
 /** A yard lamp's bowls are always lit, like the plain head they replace */
 const lampBowl = new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xffc864, emissiveIntensity: 3, flatShading: true });
 
+/** Too low, thin or leafy for its shadow to be missed; there are thousands of them */
+const NO_SHADOW = /^st_(bed_|bush|flowers|soil|grass|reeds|litter|fence_|rail_|picket|sign_foot|yard_foot|yard_lens|slat|shop_bin|piling)/;
+
 const CELL = 120;
 /** Draws things that never move: one mesh per finish and map cell, so what is behind the camera is skipped */
 export function mergeStreetArt(parent: THREE.Object3D, placements: readonly ArtPlacement[], lift = DIM_LIFT): void {
-  const cells = new Map<string, { material: THREE.Material; finish: Finish; parts: THREE.BufferGeometry[] }>();
+  const cells = new Map<string, { material: THREE.Material; cast: boolean; parts: THREE.BufferGeometry[] }>();
   for (const p of placements) {
     const cell = `${Math.floor(p.matrix.elements[12] / CELL)},${Math.floor(p.matrix.elements[14] / CELL)}`;
     for (const { geometry, finish } of artParts(p.model, p.tint)) {
       const bowl = p.model === 'st_yard_lens';
-      const key = `${cell}|${bowl ? 'bowl' : finish}`;
+      const cast = finish !== 'glass' && finish !== 'glow' && !NO_SHADOW.test(p.model);
+      const key = `${cell}|${bowl ? 'bowl' : finish}|${cast}`;
       let c = cells.get(key);
-      if (!c) cells.set(key, (c = { material: bowl ? lampBowl : streetMaterial(finish, lift), finish, parts: [] }));
+      if (!c) cells.set(key, (c = { material: bowl ? lampBowl : streetMaterial(finish, lift), cast, parts: [] }));
       c.parts.push(geometry.clone().applyMatrix4(p.matrix));
     }
   }
-  for (const { material, finish, parts } of cells.values()) {
+  for (const { material, cast, parts } of cells.values()) {
     const mesh = new THREE.Mesh(mergeGeometries(parts), material);
     for (const g of parts) g.dispose();
     mesh.name = 'street-art';
-    mesh.castShadow = finish !== 'glass' && finish !== 'glow';
+    mesh.castShadow = cast;
     mesh.receiveShadow = true;
     parent.add(mesh);
   }
@@ -95,6 +103,11 @@ export const shade = (color: number, k: number): number =>
   k <= 1 ? _c.setHex(color).multiplyScalar(k).getHex() : _c.setHex(color).lerp(new THREE.Color(0xffffff), k - 1).getHex();
 const shades = (slot: string, color: number, hi = 1.12, lo = 0.6): Tint => ({ [slot]: color, [`${slot}_hi`]: shade(color, hi), [`${slot}_lo`]: shade(color, lo) });
 
+/** A crown's own green, with sunlit tops leaning to yellow and shaded undersides */
+const leaves = (color: number): Tint => {
+  const times = (r: number, g: number, b: number) => { _c.setHex(color); return _c.setRGB(_c.r * r, _c.g * g, _c.b * b).getHex(); };
+  return { leaf: times(1.15, 1.2, 0.95), leaf_hi: times(2.1, 1.95, 1.4), leaf_lo: times(0.6, 0.65, 0.6) };
+};
 const DUMPSTER = shades('metal_paint', 0x2c5d46);
 const UP = new THREE.Vector3(0, 1, 0);
 export function streetPlace(model: string, x: number, y: number, z: number, yaw = 0, sx = 1, sy = sx, sz = sx, tint?: Tint): ArtPlacement {
@@ -127,9 +140,11 @@ function chainLink(): THREE.MeshStandardMaterial | null {
   return glowsAtNight(m, 'emissiveIntensity', 0, 0.12);
 }
 
-/** Yards whose dressing lays its own trim over plain boxes: the hideouts' clutter, and the depot, casino, lockup and jewellers' yards */
-const TRIMMED = /_(container|net_crates|crates|trailer|dumpster|scrap_bin|ice_machine|bait_freezer|vent_stack)$/;
-const trimmedElsewhere = (id: string) => /^(dep|cas)_yard_|^dep_fence|^(lck_yard|gem_alley)_dumpster/.test(id) || TRIMMED.test(id) && HIDEOUT_AREAS.some((a) => id.startsWith(`${a.id}_`));
+/** Yards whose dressing lays its own trim over plain boxes: the depot, casino, lockup and jewellers' yards */
+const trimmedElsewhere = (id: string) => /^(dep|cas)_yard_|^dep_fence|^(lck_yard|gem_alley)_dumpster/.test(id);
+const HIDEOUT_YARD = new RegExp(`^(${HIDEOUT_AREAS.map((a) => a.id).join('|')})_`);
+/** The size the ice machine is modelled at */
+const ICE = { x: 1.43, y: 1.88, z: 1.22 };
 const SEAT = /^(docks|port|marsh)_\w+_bench$|^exchange_\w+_(bench|seat)$|^(last_call|night_owl)_bench$|^prison_yard_bench|_promenade_seat$/;
 
 /** Gathers the city's outdoor props as art. Each method says whether it took the thing, so the plain shape can stand in. */
@@ -164,7 +179,7 @@ export class StreetArt {
       this.put('st_sign_post', x + side * 2.6, y, z - 0.24, 0, 2.6, 4.65, 2.6);
       this.put('st_sign_foot', x + side * 2.6, y, z - 0.24, 0, 2.4);
     }
-    for (const side of [0, Math.PI]) this.put('st_sign_frame', x, y + 3.9, z, side, 5.8, 1.5 * 3.4, 7.2);
+    this.put('st_sign_frame', x, y + 3.9, z + 0.12, 0, 5.8, 1.5 * 3.4, 1);
     return true;
   }
 
@@ -191,7 +206,7 @@ export class StreetArt {
       }
       case 'tree': {
         const kind = /promenade/.test(p.id) ? 'pine' : /linden/.test(p.id) ? 'linden' : /sycamore/.test(p.id) || pick(x, z) < 0.5 ? 'sycamore' : 'linden';
-        return this.put(`st_tree_${kind}`, x, y, z, pick(z, x) * 6.28, h / 4.6, h / 4.6, h / 4.6, shades('leaf', shade(color, 1.1), 1.16, 0.7));
+        return this.put(`st_tree_${kind}`, x, y, z, pick(z, x) * 6.28, h / 4.6, h / 4.6, h / 4.6, leaves(color));
       }
       case 'reeds':
         return this.put('st_reeds', x, y - 0.04, z, p.yaw, w / 1.3, h / 1.1, d / 1.3);
@@ -226,9 +241,11 @@ export class StreetArt {
         return SEAT.test(p.id) && this.put('st_slat_bench', x, y, z, turn, len / 2.4, h / 0.55, wid / 0.6, { slat: color, slat_hi: shade(color, 1.1) });
       case 'counter':
         if (/^(docks|port|marsh)_\w+_bin$/.test(p.id)) return this.put('st_shop_bin', x, y, z, 0, w / 0.6, h / 0.95, d / 0.62);
+        if (/_(ice_machine|bait_freezer)$/.test(p.id)) return this.put('st_ice_machine', x, y, z, p.yaw, w / ICE.x, h / ICE.y, d / ICE.z);
         if (/gas_pump/.test(p.id)) return this.put('st_shop_pump', x, y, z, turn, len / 1.2, h / 1.75, wid / 0.8, { paint: color, paint_lo: shade(color, 0.75), paint_trim: 0xb5382e });
         return p.id === 'night_owl_news_boxes' && this.put('st_news_2', x, y, z, 0, w / 1.1, h / 0.95, d / 0.45);
       case 'crate':
+        if (/_(net_)?crates$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return run('st_wood_crate', 1.2, h / 0.8, wid / 1.2) > 0;
         if (/_empties/.test(p.id)) return this.put('st_wood_crate', x, y, z, 0, w / 1.2, h / 0.8, d / 1.2);
         if (p.id === 'exchange_paper_pallet') return this.put('st_pallet_low', x, y, z, 0, w / 1.2, h / 0.6, d);
         if (/_boat_\d+_hull$/.test(p.id)) return this.put('st_boat_hull', x, y, z, turn, len / 8, h / 1.75, wid / 2.6, { paint: color });

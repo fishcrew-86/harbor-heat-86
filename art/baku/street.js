@@ -6,7 +6,7 @@ import { kit } from './kit.js';
 await ba.session.reset({});
 const { box, prism, turned, rod, path, loft, sheet, mesh, finish } = kit({
   leaf: 0x587348, leaf_hi: 0x7f9a58, leaf_lo: 0x3b5238, bark: 0x6b5848, bark_lo: 0x4c3f35, bloom_a: 0xd9533f, bloom_b: 0xe8b84a, bloom_c: 0xe9dfd0,
-  grass: 0x6f8f45, grass_hi: 0x93ab58, reed: 0x8f8550, reed_lo: 0x6b683c, cattail: 0x5a3b26, soil: 0x4a3a2c,
+  grass: 0x9ab860, grass_hi: 0xb8cc78, reed: 0x8f8550, reed_lo: 0x6b683c, cattail: 0x5a3b26, soil: 0x4a3a2c,
   concrete: 0xa39e93, concrete_hi: 0xb9b4a7, concrete_lo: 0x7d786e, iron: 0x41474d, iron_hi: 0x646c73, rubber: 0x232325,
   white: 0xe8e2d4, paper: 0xe4dcc8, ink: 0x3b3a3a, tape: 0xc9a878, carton: 0xb48a58, carton_lo: 0x94703f, wood: 0xa87d4c, wood_lo: 0x7d5a34, slat: 0x9a6236, slat_hi: 0xb57a45,
   red: 0xc0392b, red_lo: 0x8c2a22, blue: 0x2d62a3, blue_lo: 0x1f4676, yellow: 0xdfae2b, green: 0x4a8a62, green_lo: 0x35664a, rust: 0x8a5230, bag: 0x26282c, bag_hi: 0x3d4046,

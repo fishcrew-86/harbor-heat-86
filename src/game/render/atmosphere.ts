@@ -1,5 +1,6 @@
 import { curfewLight } from '../data/curfew';
 import * as THREE from 'three';
+import { lampGlow as lampGlowU, setLamps } from './lampLight';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -416,6 +417,8 @@ export function createStreetLighting(city: CityConfig, shape?: (model: string) =
   // lamp positions are prop-library 'street_lamp' instances from the shared street layout
   const lamps = streetLayout(city).props.filter((p) => p.asset === 'street_lamp');
   const n = lamps.length;
+  const out = new Set<string>();
+  setLamps(lamps);
   const poleGeo = new THREE.CylinderGeometry(0.1, 0.14, 7, 6);
   poleGeo.translate(0, 3.5, 0);
   // the Blender lamp (art/baku/street.js) is a post with both heads' housings, and the bowls under them, which glow
@@ -467,6 +470,10 @@ export function createStreetLighting(city: CityConfig, shape?: (model: string) =
       const i = index.get(id);
       if (i === undefined) return;
       const l = lamps[i];
+      if (lit === out.has(id)) {
+        if (lit) out.delete(id); else out.add(id);
+        setLamps(lamps.filter((o) => !out.has(o.id)));
+      }
       poles.setMatrixAt(i, world);
       mtx.copy(world).multiply(headOffset);
       heads.setMatrixAt(i, lit ? mtx : hidden);
@@ -705,7 +712,6 @@ const KEYS: Key[] = [
   { h: 20.6, zenith: 0x121845, horizon: 0x6c3a86, fog: 0x3a2a5c, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.0,  night: 0.92, fogDensity: 0.7 },
 ];
 
-const lampGlowU = { value: 0 };
 const tmpA = new THREE.Color();
 const tmpB = new THREE.Color();
 function lerpHex(a: number, b: number, t: number, out: THREE.Color): THREE.Color {

@@ -1,0 +1,103 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import * as THREE from 'three';
+
+/**
+ * Builds and batches the whole city with the real Blender models and fails if a painted mesh lost its colours.
+ * Run by artScenarios.ts in its own process. With ART_STATS=1 it also lists what costs the most triangles.
+ */
+registerHooks({
+  load: (url, context, next) => (/\.(glb|css|png|jpg|webp|mp3|ogg|wav)(\?|$)/.test(url)
+    ? { format: 'module', source: 'export default "";', shortCircuit: true } : next(url, context)),
+});
+// cars load themselves over the web, which this process doesn't have: their stand-ins do here
+const { warn } = console;
+console.warn = (...args: unknown[]) => { if (!/^Could not load the /.test(String(args[0]))) warn(...args); };
+// textures are painted on canvases: a blank one that accepts every drawing call will do, as only shapes are checked
+const pen: unknown = new Proxy(() => {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => 1 : key === 'data' ? new Uint8ClampedArray(4) : key === 'width' ? 1 : pen),
+  set: () => true,
+  apply: () => pen,
+});
+Object.assign(globalThis, { document: { createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => pen }) } });
+
+const { HARBOR_CITY } = await import('../data/harborCity');
+const { hasArt, registerArt } = await import('../render/artModels');
+const { buildCityScene } = await import('../render/sceneBuilder');
+const { batchStaticMeshes } = await import('../render/staticBatcher');
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+const DIR = new URL('../../assets/models/art/', import.meta.url);
+
+interface Gltf {
+  accessors: { count: number; bufferView: number; byteOffset?: number; componentType: number; type: string }[];
+  bufferViews: { byteOffset?: number }[];
+  materials: { name: string; pbrMetallicRoughness?: { baseColorFactor?: number[] } }[];
+  meshes: { primitives: { indices: number; material: number; attributes: { POSITION: number; NORMAL: number } }[] }[];
+  nodes: { name: string; mesh?: number; children?: number[] }[];
+  scenes: { nodes: number[] }[];
+}
+const read = (file: string): Gltf => {
+  const data = readFileSync(new URL(file, DIR));
+  return JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
+};
+
+/** The models of one file as the game's loader hands them over, read without a browser */
+function models(file: string): THREE.Group {
+  const data = readFileSync(new URL(file, DIR));
+  const gltf = read(file), start = 20 + data.readUInt32LE(12) + 8;
+  const numbers = (id: number) => {
+    const a = gltf.accessors[id];
+    const at = data.byteOffset + start + (gltf.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const n = a.count * (a.type === 'VEC3' ? 3 : 1);
+    const Type = a.componentType === 5126 ? Float32Array : a.componentType === 5125 ? Uint32Array : Uint16Array;
+    return new Type(data.buffer.slice(at, at + n * Type.BYTES_PER_ELEMENT) as ArrayBuffer);
+  };
+  const scene = new THREE.Group();
+  for (const id of gltf.scenes[0].nodes) {
+    const model = new THREE.Group();
+    model.name = gltf.nodes[id].name;
+    for (const p of gltf.meshes[gltf.nodes[id].mesh!].primitives) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(numbers(p.attributes.POSITION), 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(numbers(p.attributes.NORMAL), 3));
+      geometry.setIndex(new THREE.BufferAttribute(numbers(p.indices), 1));
+      const { name, pbrMetallicRoughness } = gltf.materials[p.material];
+      const [r, g, b] = pbrMetallicRoughness?.baseColorFactor ?? [1, 1, 1];
+      model.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ name, color: new THREE.Color(r, g, b) })));
+    }
+    scene.add(model);
+  }
+  return scene;
+}
+
+for (const file of readdirSync(DIR).filter((f) => f.endsWith('.glb'))) registerArt(models(file));
+expect(hasArt('st_bench'), 'the models should be registered');
+const { root } = buildCityScene(HARBOR_CITY);
+batchStaticMeshes(root, []);
+let painted = 0;
+const all = new Map<string, number>(), shadows = new Map<string, number>();
+root.traverse((o) => {
+  const mesh = o as THREE.Mesh;
+  if (!mesh.isMesh) return;
+  const copies = mesh instanceof THREE.InstancedMesh ? mesh.count : 1;
+  const triangles = (mesh.geometry.index ?? mesh.geometry.attributes.position).count / 3 * copies;
+  const name = mesh.name || '(unnamed)';
+  all.set(name, (all.get(name) ?? 0) + triangles);
+  if (mesh.castShadow) shadows.set(name, (shadows.get(name) ?? 0) + triangles);
+  for (const m of [mesh.material].flat()) {
+    if (!m.vertexColors) continue;
+    painted++;
+    expect(mesh.geometry.attributes.color, `${name} lost its painted colours and would be drawn black`);
+  }
+});
+expect(painted > 100, `expected the city to use the painted models, found ${painted}`);
+if (process.env.ART_STATS) {
+  for (const [what, list] of [['all', all], ['shadows', shadows]] as const) {
+    console.log(`${what}: ${Math.round([...list.values()].reduce((a, b) => a + b, 0))}`);
+    for (const [n, t] of [...list].sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log(`  ${Math.round(t)} ${n}`);
+  }
+}

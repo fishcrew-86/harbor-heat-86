@@ -1,8 +1,17 @@
 import * as THREE from 'three';
+import { catchesLamps } from './lampLight';
 import { GANGS } from '../data/itemConfig';
-import { artParts, hasArt, type Tint } from './artModels';
+import { artParts, hasArt, type Tint, artMaterial, type Finish } from './artModels';
 import { CREW_JOINTS } from './crewLooks';
 import type { AgentRig } from './entityMeshes';
+
+const litCloth = new Map<Finish, THREE.MeshStandardMaterial>();
+/** The shared art finish for people, who stand under the street lamps at night */
+function lampLit(finish: Finish): THREE.MeshStandardMaterial {
+  let m = litCloth.get(finish);
+  if (!m) litCloth.set(finish, (m = catchesLamps(artMaterial(finish).clone() as THREE.MeshStandardMaterial)));
+  return m;
+}
 
 /**
  * Blender-built bodies for everyone who isn't crew (art/baku/people.js), cut at the crew's joints. The art library is
@@ -71,7 +80,7 @@ export function dressNpc(rig: AgentRig, jacket: number, shirt: number): void {
   }
   for (const name of Object.keys(CREW_JOINTS)) {
     const meshes = artParts(name === 'mask' ? 'person_mask' : `person_${outfit}_${name}`, paint).map(({ geometry, material, finish }) => {
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(geometry, finish === 'glow' || finish === 'glass' ? material : lampLit(finish));
       mesh.castShadow = finish !== 'glow';
       return mesh;
     });

@@ -40,21 +40,40 @@ export function artMaterial(finish: Finish): THREE.Material {
   return m;
 }
 
+/** A stuck download must not keep the game from starting */
+const PATIENCE_MS = 45_000;
 let loading: Promise<void> | undefined;
-/** Loads every family once. Never rejects: a file that won't load is reported and its models stay code-built. */
-export function loadArtModels(): Promise<void> {
+/** Loads every family once. Never rejects or hangs: a file that won't load in time is reported and its models stay code-built. */
+export function loadArtModels(progress?: (done: number, total: number) => void): Promise<void> {
   return (loading ??= (async () => {
     const urls = import.meta.glob<string>('../../assets/models/art/*.glb', { query: '?url', import: 'default', eager: true });
     const loader = new GLTFLoader();
-    await Promise.all(Object.entries(urls).map(async ([file, url]) => {
-      try {
-        const { scene } = await loader.loadAsync(url);
-        for (const o of scene.children) register(o);
-      } catch (err) {
-        console.warn(`Could not load ${file}`, err);
-      }
-    }));
+    const files = Object.entries(urls);
+    let done = 0;
+    let late = false; // once the city is being built, a model that turns up would only be used in half of it
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, PATIENCE_MS); }),
+      Promise.all(files.map(async ([file, url]) => {
+        try {
+          const { scene } = await loader.loadAsync(url);
+          if (late) return;
+          registerArt(scene);
+        } catch (err) {
+          console.warn(`Could not load ${file}`, err);
+        }
+        if (!late) progress?.(++done, files.length);
+      })),
+    ]);
+    clearTimeout(timer);
+    late = true;
+    if (done < files.length) console.warn(`${files.length - done} model files took too long: showing plain shapes for them`);
   })());
+}
+
+/** Adds every model in a loaded file */
+export function registerArt(scene: THREE.Object3D): void {
+  for (const o of scene.children) register(o);
 }
 
 function register(o: THREE.Object3D): void {
