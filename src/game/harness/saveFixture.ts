@@ -10,6 +10,7 @@ export function withSavedCareer(run: () => void): void {
   try {
     run();
   } finally {
-    Object.defineProperty(globalThis, 'localStorage', real ?? { configurable: true, value: undefined });
+    if (real) Object.defineProperty(globalThis, 'localStorage', real);
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
   }
 }
