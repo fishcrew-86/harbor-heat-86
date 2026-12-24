@@ -75,6 +75,13 @@ const car = (id: string, u: number, v: number, alongU: boolean, color: number): 
   return [box(`${id}_body`, 'crate', u, v, du, dv, 0.85, color),
     { ...box(`${id}_cabin`, 'crate', u - (alongU ? 0.3 : 0), v - (alongU ? 0 : 0.3), cu, cv, 1.4, 0x2a3038), solid: false }];
 };
+/** a parked van side-on to the yard: a tall box body you can crouch behind, read from the street over the fence */
+const van = (id: string, u: number, v: number, alongU: boolean, color: number): LocalBox =>
+  box(`${id}_van`, 'crate', u, v, alongU ? 5.2 : 2.1, alongU ? 2.1 : 5.2, 2.3, color);
+/** a stack of loaded pallets, a cluster of oil drums and a stack of tyres: low cover dressed by hideoutAreaDressing */
+const pallets = (id: string, u: number, v: number, height = 1.5): LocalBox => box(`${id}_pallets`, 'crate', u, v, 1.4, 1.2, height, 0x9a7a4e);
+const drums = (id: string, u: number, v: number, color = 0x3f6b8a): LocalBox => box(`${id}_drums`, 'crate', u, v, 1.6, 1.6, 1.0, color);
+const tyres = (id: string, u: number, v: number): LocalBox => box(`${id}_tyres`, 'crate', u, v, 2, 2, 1.1, 0x2a2a2a);
 /** a row of concrete jersey barriers across the yard */
 const barriers = (id: string, u: number, v: number, count: number): LocalBox[] =>
   Array.from({ length: count }, (_, i) => box(`${id}_${i}`, 'partition', u + (i - (count - 1) / 2) * 2.1, v, 1.9, 0.6, 0.9, 0xb9b4a8));
@@ -89,9 +96,17 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       ...car('car_a', -18, 7, false, 0x7a3b2f),
       ...car('car_b', 13, 9, true, 0x35506b),
       box('ice_machine', 'counter', -27.6, 19, 1.4, 1.2, 1.9, 0xdde4e6),
-      box('dumpster', 'dumpster', -10, 2, 3.2, 1.6, 1.5, 0x3d6f8f),
-      box('planter_a', 'planter', 11, 2, 3, 1, 0.8, 0x6b5a48),
+      box('dumpster', 'dumpster', -27.5, 8, 3.2, 1.6, 1.5, 0x3d6f8f),
       ...barriers('barrier', 24, 2, 3),
+      // more cover along the road fence either side of the gate: pale vans side-on to the highway stand out against
+      // the units' dark fronts, so the yard reads as defended from across the road (#229)
+      van('van', -16.5, 3.3, true, 0xe8e2d0),
+      van('van_e', 27, 3.6, true, 0xd8e0e2),
+      ...barriers('barrier_w', -20, 0.9, 3),
+      pallets('gate_w', -5.5, 2.2),
+      tyres('gate_e', 20.5, 5.5),
+      drums('fence_e', 14.5, 2.2, 0xc0392b),
+      ...barriers('barrier_m', -14, 10.5, 2),
     ],
     street: { id: 'motel_annex_highway', name: 'Outskirts Highway', x: -231, z: 124, width: 66, depth: 16, orientation: 'ew' },
     landmark: {
@@ -111,6 +126,10 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       box('tyres', 'crate', 10, 3, 2, 2, 1.1, 0x2a2a2a),
       box('scrap_bin', 'dumpster', 26, 18, 3.2, 1.6, 1.5, 0x5a6a3a),
       ...barriers('barrier', 24, 3, 3),
+      van('wreck', -3, 3, true, 0x7a6a52),
+      pallets('yard', 9.5, 8.5),
+      drums('fence_w', -20, 2.4, 0x8a4a2a),
+      ...barriers('barrier_w', -6, 11, 2),
     ],
     street: { id: 'salvage_shed_street', name: 'Midtown Street', x: 233, z: -44, width: 70, depth: 18, orientation: 'ew' },
   },
@@ -121,10 +140,16 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
     color: 0x8a7a62, roofColor: 0x5e5a50, accents: [0x3f9fb0, 0xd9a03a, 0x7aa84a], jetty: true,
     cover: [
       ...car('pickup', -14, 8, true, 0x5a6b4a),
-      box('trailer', 'crate', 2, 9, 2.4, 6.4, 1.2, 0x9aa3a6),
+      box('trailer', 'crate', -21.5, 7, 2.4, 6.4, 1.2, 0x9aa3a6),
       box('net_crates', 'crate', -18, 2.5, 3, 1.6, 1.3, 0x7a6448),
       box('bait_freezer', 'counter', 14, 19, 1.6, 1.2, 1.4, 0xdde4e6),
       ...barriers('barrier', -2, 2.5, 2),
+      ...car('car_b', 21, 4.6, true, 0x8a5a2f),
+      pallets('fence_w', -8, 2.6),
+      drums('fence_e', 23.5, 2.2, 0x3f8a6a),
+      tyres('yard_w', -10.5, 10),
+      ...barriers('barrier_m', -1, 10, 2),
+      van('van', -12.5, 4.2, true, 0xd4dcd0),
     ],
     street: { id: 'marsh_boathouse_lane', name: 'Boathouse Lane', x: 451, z: 249, width: 7, depth: 126, orientation: 'ns' },
   },
@@ -142,6 +167,11 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
       ...barriers('barrier', 24, 2.5, 3),
       ...barriers('barrier_mid', -5, 9, 2),
       box('crates', 'crate', -26, 4, 2.4, 1.6, 1.4, 0x8a6a4a),
+      pallets('fence_e', 18.5, 2.6),
+      drums('yard_w', -13, 3, 0x6a4a8a),
+      van('van', -21.8, 4.2, true, 0xe2ddcc),
+      pallets('yard_w', -14.5, 6.2),
+      tyres('yard_e', 8.5, 9.5),
     ],
   },
   {
@@ -218,6 +248,21 @@ export function hideoutAreaFrame(area: HideoutArea) {
     RAMP: 16,
     yaw: (dx: number, dz: number) => Math.atan2(dx, dz),
   };
+}
+
+/**
+ * Whether a vehicle at (x, z), heading `yaw`, should have a raised compound's ramp boom up (#229): on the ramp, or
+ * pulling up to its foot from the road and facing up it. Traffic passing along the road leaves the boom shut.
+ */
+export function atHideoutRamp(area: HideoutArea, x: number, z: number, yaw: number): boolean {
+  const f = hideoutAreaFrame(area);
+  const dx = x - area.x;
+  const dz = z - area.z;
+  const u = dx * f.rx + dz * f.rz;
+  const v = -(dx * f.nx + dz * f.nz);
+  if (Math.abs(u - f.gateU) >= 4.5 || v <= -f.RAMP - 10 || v >= 1) return false;
+  if (v > -f.RAMP - 1) return true;
+  return Math.sin(yaw) * -f.nx + Math.cos(yaw) * -f.nz > 0.5;
 }
 
 function build(area: HideoutArea, firstBay: number) {
