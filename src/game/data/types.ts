@@ -730,6 +730,8 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
+  /** Street litter already scooped today, so a reload doesn't put it back (#482) */
+  scoopedLitter?: { week: number; day: number; ids: string[] };
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
