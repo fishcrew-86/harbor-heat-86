@@ -40,6 +40,8 @@ const CREST_PULL = 43;
 /** Sideways grip (m/s²) before the tyres let go, and with the handbrake locking the rear wheels (#515) */
 const GRIP = { coupe: 56, sedan: 43, van: 32, truck: 29, police: 48, boat: 0, plane: 0 };
 const GRIP_HANDBRAKE = 8;
+/** How fast a car that has tipped over an edge slides off it (m/s) */
+const EDGE_SLIDE = 2.5;
 /** How quickly the car takes up the turn the front wheels ask for (per second) */
 const TURN_IN = 22;
 const TURN_IN_HEAVY = 15;
@@ -226,11 +228,24 @@ export function stepVehiclePhysics(
     v.vel.y -= clamp(v.vel.y - climb, 0, CREST_PULL * dt);
   }
 
-  const { touching, hit } = stepSprungBody(v, spec, city, pushX * fwdX + pushZ * fwdZ, pushX * rightX + pushZ * rightZ, dt);
+  const { touching, hit, perch } = stepSprungBody(v, spec, city, pushX * fwdX + pushZ * fwdZ, pushX * rightX + pushZ * rightZ, dt);
   // a belly never sinks into a roof edge or a ramp's lip
   if (!surf.isWater && v.pos.y < surf.y - 0.3) {
     v.pos.y = surf.y - 0.3;
     v.vel.y = Math.max(v.vel.y, climb);
+  }
+
+  // Tipped over an edge, the car slides off it instead of hanging there by the wheels still on top
+  if (touching && touching < 4 && Math.max(Math.abs(v.pitch), Math.abs(v.roll)) > 0.5) {
+    const along = Math.abs(v.pitch) > 0.5 ? Math.sign(v.pitch) : 0;
+    const across = Math.abs(v.roll) > 0.5 ? -Math.sign(v.roll) : 0;
+    const outX = Math.sin(v.yaw) * along + Math.cos(v.yaw) * across;
+    const outZ = Math.cos(v.yaw) * along - Math.sin(v.yaw) * across;
+    // the ground on the low side, a little out from the middle
+    if (querySupportSurface(city, v.pos.x + outX * 0.8, v.pos.z + outZ * 0.8, v.pos.y).y < perch - 0.25) {
+      v.pos.x += outX * EDGE_SLIDE * dt;
+      v.pos.z += outZ * EDGE_SLIDE * dt;
+    }
   }
 
   if (touching) {
@@ -248,7 +263,7 @@ export function stepVehiclePhysics(
     v.airTime = 0;
     v.lastLaunchPos = null;
     const safeGround = city.terrain ? surf.surfaceId === 'ground' : v.pos.y <= 0.15;
-    if (!surf.isRamp && !surf.isWater && safeGround) {
+    if (touching === 4 && !surf.isRamp && !surf.isWater && safeGround) {
       v.lastSafePos = { x: v.pos.x, y: surf.y, z: v.pos.z };
       v.lastSafeYaw = v.yaw;
     }

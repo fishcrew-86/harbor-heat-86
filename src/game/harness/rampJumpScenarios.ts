@@ -1,6 +1,7 @@
 import type { VehicleArchetypeId } from '../data/types';
 import { resolvePlacementVec3 } from '../data/sites';
-import { distXZ, rampProfile } from '../sim/math';
+import { distXZ, querySupportSurface, rampProfile } from '../sim/math';
+import { settleBody } from '../sim/sprungBody';
 import type { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -87,6 +88,35 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(noseUp > -0.09, `the nose shouldn't kick up as the tail lands (${noseUp.toFixed(2)})`);
       expect(turn < 0.12, `the body shouldn't snap level in one step (${turn.toFixed(2)})`);
       expect(Math.abs(car.pos.y) < 0.06 && Math.abs(car.pitch) < 0.05, `it should settle within a second (${car.pos.y.toFixed(2)} m, ${car.pitch.toFixed(2)})`);
+    },
+  },
+  {
+    name: 'driving (#515): a car rolled over the quay or a roof edge never stays hanging from it',
+    run: (h) => {
+      const { city } = h.sim;
+      const car = h.sim.getLocalVehicle()!;
+      h.press('enter_exit'); // nobody at the wheel
+      const roof = city.buildings.find((b) => b.id === 'bldg_lab_terrace')!;
+      const top = querySupportSurface(city, roof.x, roof.z, 9).y;
+      const spots = [
+        { x: 30, y: 0, z: city.canalMinZ, dir: 1 }, // synthetic fixture: the canal quay
+        { x: roof.x, y: top, z: roof.z - roof.depth / 2, dir: -1 }, // synthetic fixture: the terrace's north edge
+      ];
+      for (const [i, edge] of spots.entries()) {
+        for (const turn of [0, Math.PI, Math.PI / 2, Math.PI / 4]) {
+          for (let past = -2; past <= 1.5; past += 0.25) {
+            settleBody(car);
+            car.pos = { x: edge.x, y: edge.y, z: edge.z + edge.dir * past };
+            car.lastSafePos = { x: edge.x, y: edge.y, z: edge.z - edge.dir * 8 };
+            car.vel = { x: 0, y: 0, z: 0 };
+            car.yaw = turn;
+            car.grounded = true;
+            h.wait(4);
+            const tip = Math.max(Math.abs(car.pitch), Math.abs(car.roll));
+            expect(tip < 0.5, `edge ${i}, turned ${turn.toFixed(1)}, ${past} m past: left hanging at ${(tip * 57.3).toFixed(0)} degrees (${JSON.stringify(car.pos)})`);
+          }
+        }
+      }
     },
   },
   {

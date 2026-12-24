@@ -55,6 +55,8 @@ export interface BodyStep {
   touching: number;
   /** the fastest a wheel met the ground this step (m/s) */
   hit: number;
+  /** the highest ground a wheel is resting on */
+  perch: number;
 }
 
 /** Where the wheels sit under the body: half the track and half the wheelbase */
@@ -194,7 +196,8 @@ export function stepSprungBody(v: VehicleState, spec: VehicleArchetypeSpec, city
     const t = clamp(w.y - v.pos.y - planeY(v, w.x, w.z), -HANG, MAX_TRAVEL);
     v.wheelTravel[i] = Math.max(t, v.wheelTravel[i] - 1.6 * dt);
   }
-  return { touching, hit };
+  const perch = Math.max(-Infinity, ...wheels.filter((_, i) => travel[i] > -HANG).map((w) => w.y));
+  return { touching, hit, perch };
 }
 
 /** Puts the body level and still, on wheels at rest */
