@@ -1,4 +1,5 @@
 import type { BuildingDef, CityConfig, RoadDef } from './types';
+import { isDressedShopProp } from './exchangeShops';
 import { propColliderBox, type PropAssetId, type PropInstance } from './propLibrary';
 import { querySupportSurface } from '../sim/math';
 import { findStreetLampPositions, isInsideRoad } from './streetLamps';
@@ -239,7 +240,8 @@ function buildLayout(city: CityConfig): StreetLayout {
       const len = Math.abs(r.dirX) > Math.abs(r.dirZ) ? [r.length, r.width] : [r.width, r.length];
       return rectOf(r.x, r.z, len[0], len[1], 2);
     }),
-    ...city.props.map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
+    // a shop's own furniture stands behind its walls: it takes no pavement from the people outside
+    ...city.props.filter((p) => !isDressedShopProp(p.id)).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
   ];
   const circles: { x: number; z: number; r: number }[] = [
     ...city.freightNodes.map((n) => ({ x: n.x, z: n.z, r: n.radius + 2.5 })),
@@ -507,4 +509,14 @@ function buildLayout(city: CityConfig): StreetLayout {
     keep, sidewalkRuns, entrances, doorways, props,
     get crosswalks() { return crossings ??= generateCrosswalks(city, sidewalkRuns, keep, props); },
   };
+}
+
+/** Whether any raised sidewalk lies inside `area` */
+export function onSidewalk(city: CityConfig, area: Rect): boolean {
+  return streetLayout(city).sidewalkRuns.some(({ road: r, side, a, b }) => {
+    const ns = r.orientation === 'ns';
+    const across = side * ((ns ? r.width : r.depth) + SIDEWALK_W) / 2, mid = (a + b) / 2, len = b - a + 1;
+    const run = ns ? rectOf(r.x + across, r.z + mid, SIDEWALK_W, len) : rectOf(r.x + mid, r.z + across, len, SIDEWALK_W);
+    return run.x0 < area.x1 && run.x1 > area.x0 && run.z0 < area.z1 && run.z1 > area.z0;
+  });
 }

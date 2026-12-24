@@ -1,5 +1,6 @@
 import type { BuildingDef, CityConfig, DeckSlabDef, InteriorDef, PropDef, RampDef, RoadGraphNode } from './types';
 import type { Site } from './sites';
+import { dressedShopProps } from './exchangeShops';
 
 const DISTRICT = 'Old Town';
 const roofY = 5.5;
@@ -104,7 +105,7 @@ const shopFixtures = shops.flatMap(({ id, x, z, width }): PropDef[] => [
   })),
   // a strip curtain across the stockroom doorway: walk-through, but it hides the back door from the street
   { id: `${id}_stock_curtain`, kind: 'partition', x, z: z - 2.6, baseY: 0, width: 4, depth: 0.08, height: 2.5, yaw: 0, color: 0x7d8b86, solid: false },
-]);
+]).concat(dressedShopProps(shops));
 
 export function addOldTown(city: CityConfig): CityConfig {
   const descent = { x: foundry.x, y: roofY, z: -71 };

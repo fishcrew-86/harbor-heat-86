@@ -1,4 +1,5 @@
-import { frontWindowHoles, SHOP_INTERIORS, wallAround } from './exchangeShopInteriors';
+import { frontWindowHoles, wallWithOpenings } from './shopInteriorKit';
+import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
 import { dressHarborBank } from './bankInterior';
 import { dressJewelryExchange } from './jewelryInterior';
@@ -16,7 +17,7 @@ import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
 import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
-import { streetLayout, pedestrianCrossings } from '../data/streetLayout';
+import { onSidewalk, SIDEWALK_TOP, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
@@ -24,7 +25,7 @@ import { keepCockpitsDry } from './boatMesh';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { buildAsciiBillboards } from './asciiBillboard';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade } from './atmosphere';
+import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -204,7 +205,7 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
 /**
  * Renders a hollow walkable Hero Interior building with open doorway, lintel, interior floor & landmark furniture.
  */
-function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
+function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.Group {
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
   const intr = b.interior!;
@@ -238,14 +239,8 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
   const dressShop = SHOP_INTERIORS[b.id];
   const addWall = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number) => {
     // a hand-dressed shop shows itself through its front windows: leave the openings out of the wall
-    if (dressShop && cz > 0 && sz === t) {
-      const pieces = wallAround([cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2], frontWindowHoles(b));
-      if (pieces.length > 1) {
-        for (const [x0, x1, y0, y1] of pieces) addWall((x0 + x1) / 2, (y0 + y1) / 2, cz, x1 - x0, y1 - y0, sz);
-        return;
-      }
-    }
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), wallMat);
+    const front = dressShop && cz > 0 && sz === t ? wallWithOpenings([-sx / 2, sx / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - cx, x1 - cx, y0 - cy, y1 - cy]), sz) : null;
+    const m = new THREE.Mesh(front ?? new THREE.BoxGeometry(sx, sy, sz), wallMat);
     m.position.set(cx, cy, cz);
     m.castShadow = true;
     m.receiveShadow = true;
@@ -348,8 +343,15 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
       0.72
     );
     const clearGlass = new THREE.MeshStandardMaterial({ color: 0x9cc4d6, roughness: 0.4, transparent: true, opacity: 0.14, depthWrite: false });
-    // Lit from within at night: seen from the street only, so the view out stays clear
-    const nightGlow = glowsAtNight(new THREE.MeshBasicMaterial({ color: 0xffd9a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), 'opacity', 0, 0.08);
+    // Lit from within at night: seen from the street only, so the view out stays clear. It multiplies what is behind
+    // the glass (shop x (1 + colour x opacity)) instead of adding a film over it, so the shop shines and keeps its colours
+    const nightGlow = glowsAtNight(new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.3, 1.1, 0.8), transparent: true, premultipliedAlpha: true, depthWrite: false, fog: false, toneMapped: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    }), 'opacity', 0, 1);
+    // and the light that falls from the windows onto the pavement
+    const spill = glowsAtNight(new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0xffc98a, transparent: true, blending: THREE.AdditiveBlending,
+      depthWrite: false }), 'opacity', 0, 0.5);
     const casingMat = flatMat(0xe9e0cc, 0.7);
     const frameMat = flatMat(0x28303a, 0.45, 0.55);
     const sillMat = flatMat(0xd6d2c8, 0.7, 0.1);
@@ -367,6 +369,18 @@ function createHollowInteriorBuilding(b: BuildingDef): THREE.Group {
         glow.position.z = 0.05;
         glow.userData.shopGlass = id;
         wg.add(glow);
+        // brightest against the wall and fading outward: half of the round falloff, its centre on the wall
+        const fan = new THREE.PlaneGeometry(w * 1.7, 3.6);
+        const uv = fan.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / 2);
+        const pool = new THREE.Mesh(fan, spill);
+        pool.rotation.x = -Math.PI / 2;
+        // just clear of whatever is out there, a raised sidewalk (and its kerb) or flat ground: any higher, or with a
+        // depth bias, and it would shine over the feet of a bench
+        const paving = onSidewalk(city, { x0: b.x + cx - w * 0.85, x1: b.x + cx + w * 0.85, z0: b.z + cz, z1: b.z + cz + 3.65 });
+        pool.position.set(cx, (paving ? SIDEWALK_TOP : 0) + 0.04, cz + 1.85);
+        pool.renderOrder = 2;
+        storefront.add(pool);
         // A pale casing round the opening indoors, so it reads as a window even when it looks onto a dark wall.
         // Set back 2 cm from the edge: flush with it, slivers would show through the glass and shimmer
         for (const s of [-1, 1]) {
@@ -491,8 +505,8 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   group.add(beacon);
 }
 
-function createBuildingMesh(b: BuildingDef): THREE.Group {
-  if (b.interior) return createHollowInteriorBuilding(b);
+function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
+  if (b.interior) return createHollowInteriorBuilding(b, city);
 
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
@@ -1079,7 +1093,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 4. Buildings (solid towers + 5 hollow walkable Hero Interiors)
   for (const b of city.buildings) {
-    root.add(createBuildingMesh(b));
+    root.add(createBuildingMesh(b, city));
   }
 
   // 5. Garage Decks, Pillars, Parapets
