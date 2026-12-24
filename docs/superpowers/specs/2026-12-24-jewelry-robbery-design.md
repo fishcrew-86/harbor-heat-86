@@ -74,7 +74,7 @@ Delivered as one PR.
   The static cases and safe leave `jewelryInterior.ts`.
 - **Models:** the drill, safe, alarm box and Jewelry Bag are made in Blender with Baku. The drill bit visibly turns.
 - **Sounds:** real recordings where one exists: glass, drill running, jam, safe door, jewelry, wire snip, warning beep, bell.
-- **Wire Cutters:** a sixth buyable tool: shop, belt icon, Tool Locker and saves. Old saves load without them.
+- **Wire Cutters:** a new buyable tool: shop, belt icon, Tool Locker and saves. Old saves load without them.
 
 ## Not in this PR
 The strongroom, guards, staff, customers and hostages, cameras, the cut vote (ADR-032), and the other Big Score buildings.
