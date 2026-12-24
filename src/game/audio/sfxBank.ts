@@ -175,6 +175,30 @@ export const SFX_BANK: Record<string, SfxDef> = {
       tone(ctx, out, 'triangle', 1975.5, t0 + 0.35, 0.004, 0.3, 0.8); // B6
     },
   },
+  elevator_ride: {
+    description: 'Elevator under way: a relay clunk, a low motor hum that rises and settles, and a tick for each floor passed',
+    durationSec: 1.6,
+    render: (ctx, out, t0) => {
+      noise(ctx, out, t0, 0.07, 'lowpass', 520, 0.45);
+      for (const [f, g] of [[58, 0.3], [116, 0.12], [174, 0.05]]) {
+        const osc = tone(ctx, out, 'sine', f, t0 + 0.03, 0.3, g, 1.15);
+        osc.frequency.linearRampToValueAtTime(f * 1.25, t0 + 0.55);
+        osc.frequency.linearRampToValueAtTime(f, t0 + 1.4);
+      }
+      for (let i = 0; i < 6; i++) noise(ctx, out, t0 + 0.25 + i * 0.19, 0.02, 'bandpass', 1900, 0.09, 2);
+    },
+  },
+  elevator_chime: {
+    description: 'Elevator arrival: one soft, round bell, then the doors rolling back',
+    durationSec: 1.6,
+    render: (ctx, out, t0) => {
+      tone(ctx, out, 'sine', 880, t0, 0.004, 0.26, 1.2);
+      tone(ctx, out, 'sine', 1760, t0, 0.003, 0.07, 0.6);
+      tone(ctx, out, 'sine', 2427, t0, 0.002, 0.03, 0.25);
+      noise(ctx, out, t0 + 0.3, 0.65, 'lowpass', 620, 0.16);
+      noise(ctx, out, t0 + 0.93, 0.06, 'lowpass', 380, 0.35);
+    },
+  },
   garage_door_open: {
     description: 'Roll-up garage door opening: motor hum, slats rattling up onto the drum, a clunk at the top',
     durationSec: 1.9,

@@ -46,6 +46,7 @@ import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
+import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
@@ -211,6 +212,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
   }
+  // after the static batches (its doors move), before the light pool (which takes its lights)
+  const lifts = createElevatorMeshes(sim.elevators.states);
+  cityScene.root.add(lifts.root);
   // Interior point lights are drawn through a fixed pool of the nearest ones (#130; ?lightpool=0 for A/B checks)
   const interiorLights = params.get('lightpool') === '0' ? null : createInteriorLightPool(cityScene.root);
   scene.add(cityScene.root);
@@ -218,6 +222,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   scene.add(doorMeshes.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
+  const scopeRim = document.createElement('div');
+  scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';
+  container.appendChild(scopeRim);
+  sim.onElevator = (e) => {
+    const me = sim.getLocalAgent().pos;
+    const far = Math.hypot(e.pos.x - me.x, e.pos.z - me.z) + Math.abs(e.pos.y - me.y);
+    if (far < 14) playGameSfx(e.kind === 'depart' ? 'elevator_ride' : 'elevator_chime', 1 - far / 16);
+  };
   glassFx.register(doorMeshes.root);
   const crowd = new PedestrianMeshes();
   const witnesses = new WitnessMarkers();
@@ -404,8 +416,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   };
   const onMouseMove = (e: MouseEvent) => {
     if (pointerLocked() || (e.buttons & 2) !== 0) {
-      mouseLookX += e.movementX;
-      mouseLookY += e.movementY;
+      const k = sim.tower.pose?.kind === 'scope' ? 0.22 : 1; // a telescope turns slowly
+      mouseLookX += e.movementX * k;
+      mouseLookY += e.movementY * k;
     }
   };
   const onMouseDown = (e: MouseEvent) => {
@@ -657,6 +670,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos);
+    lifts.update(snap.localAgent.pos);
+    cameraRig.viewPose = sim.tower.pose?.kind ?? null;
+    scopeRim.style.display = cameraRig.viewPose === 'scope' ? 'block' : 'none';
     labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, cameraRig.camera.position);
