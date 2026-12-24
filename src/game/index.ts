@@ -359,10 +359,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
   let fireHeld = false;
   const pointerLocked = () => document.pointerLockElement === renderer.domElement;
   /** The game let go of the mouse itself, to open something; otherwise it was the player, with Esc */
-  let mouseReleased = false;
+  let releasedAt = -Infinity;
   const releaseMouse = () => {
     if (!pointerLocked()) return;
-    mouseReleased = true;
+    releasedAt = performance.now();
     document.exitPointerLock();
   };
   /** Browsers refuse the mouse for about a second after Esc, so ask once more */
@@ -520,12 +520,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
     if (!pointerLocked()) {
       aimHeld = fireHeld = false;
       // Esc with the mouse captured never reaches the game as a key: losing the mouse is the only sign of it
-      if (!mouseReleased && document.hasFocus() && !menuOpen() && !gps.open) {
+      if (performance.now() - releasedAt > 1000 && document.hasFocus() && !menuOpen() && !gps.open) {
         if (sim.placementPreview?.active) sim.hideoutCancelPlacement();
         else openPauseMenu();
       }
+    } else if (menuOpen() || gps.open) {
+      releaseMouse(); // granted late, when something had already opened
     }
-    mouseReleased = false;
     updateCaptureHint();
   };
 
