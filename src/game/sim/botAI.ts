@@ -60,7 +60,7 @@ export function steerToward(vehicle: VehicleState, target: Pick<Vec3, 'x' | 'z'>
 }
 
 /** The nearest point on any street to `pos`, with the ends of that street (nearer one first) */
-function nearestStreet(city: CityConfig, pos: Point) {
+export function nearestStreet(city: CityConfig, pos: Point) {
   const nodes = new Map(city.roadGraph.map((n) => [n.id, n]));
   let best: { point: Point; near: RoadGraphNode; far: RoadGraphNode } | undefined, bestD = Infinity;
   for (const a of city.roadGraph) for (const id of a.neighbors) {
@@ -139,6 +139,13 @@ function aimPast(vehicle: VehicleState, aim: Point, traffic: readonly TrafficBod
     if (room > bestRoom) [best, bestRoom] = [shift, room];
   }
   return { x: aim.x + uz * best, z: aim.z - ux * best };
+}
+
+/** Back to a traffic lane after a chase or a search: by road, so a car across the canal takes the bridge (#485) */
+export function driveToLane(city: CityConfig, vehicle: VehicleState, lane: Point): BotDriveCommand {
+  if (Math.hypot(lane.x - vehicle.pos.x, lane.z - vehicle.pos.z) < 10) return steerToward(vehicle, lane, 6);
+  const route = roadRoute(city, vehicle.pos, { x: lane.x, y: 0, z: lane.z });
+  return steerToward(vehicle, aimAlong(route, vehicle.pos), 10);
 }
 
 function followRoadGraphToward(
@@ -265,6 +272,7 @@ export function createEmptyPlayerInput(): PlayerInput {
     drop: false,
     trade: false,
     toggleMask: false,
+    maskHeld: false,
     fireSidearm: false,
     jump: false,
     aim: false,

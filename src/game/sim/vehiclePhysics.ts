@@ -1,4 +1,4 @@
-import type { CityConfig, PlayerInput, VehicleState } from '../data/types';
+import type { CityConfig, PlayerInput, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
 import { stepBoatPhysics } from './boatPhysics';
@@ -138,12 +138,12 @@ export function stepVehiclePhysics(
 
     const speedNorm = clamp(Math.abs(fwdSpeed) / 7.0, 0, 1);
     const highSpeedDamp = lerp(1.0, 0.65, clamp(Math.abs(fwdSpeed) / 32.0, 0, 1));
-    const agility = v.archetype === 'coupe' ? 1.12 : v.archetype === 'van' || v.archetype === 'truck' ? 0.84 : 1.0;
+    const { agility = 1, grip = 9.4 } = HANDLING[v.archetype] ?? {};
     const driftTurnBoost = v.drifting ? 1.42 : 1.0;
     const turnDir = fwdSpeed >= -0.1 ? 1 : -1;
     v.yaw += -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir * dt;
 
-    const lateralGrip = v.drifting ? 2.1 : v.archetype === 'coupe' ? 11.2 : 9.4;
+    const lateralGrip = v.drifting ? 2.1 : grip;
     latSpeed *= Math.exp(-lateralGrip * dt);
 
     const nFwdX = Math.sin(v.yaw);
@@ -302,7 +302,7 @@ export function stepVehiclePhysics(
   v.pitch = lerp(v.pitch, targetPitch, clamp(dt * (v.grounded ? 9 : 1.7), 0, 1));
 
   // Heavier 1980s suspension roll on sedans/vans/trucks
-  const rollWeight = v.archetype === 'van' || v.archetype === 'truck' ? 0.14 : 0.1;
+  const rollWeight = HANDLING[v.archetype]?.roll ?? 0.1;
   const targetRoll = v.grounded
     ? clamp(v.steerAngle * (signedFwd / 22) * (v.drifting ? rollWeight * 1.6 : rollWeight), -0.2, 0.2)
     : 0;
@@ -311,7 +311,19 @@ export function stepVehiclePhysics(
   if (v.pos.y < -6) recoverVehicle(v);
 }
 
-// Match the body and bumper overhangs in vehicleBodies and entityMeshes.
+// How eagerly each one turns, how hard its tyres hold a corner, and how far it leans; the sedan is the yardstick.
+// The muscle car lets its tail go early, the exotic sticks and stays flat, and the tall ones lean.
+const HANDLING: Partial<Record<VehicleArchetypeId, { agility?: number; grip?: number; roll?: number }>> = {
+  coupe: { agility: 1.12, grip: 11.2 },
+  van: { agility: 0.84, roll: 0.14 },
+  truck: { agility: 0.84, roll: 0.14 },
+  pickup: { agility: 0.92, grip: 8.8, roll: 0.12 },
+  muscle: { agility: 1.02, grip: 7.8, roll: 0.12 },
+  offroad: { agility: 0.98, grip: 9, roll: 0.14 },
+  exotic: { agility: 1.16, grip: 12.5, roll: 0.06 },
+};
+
+// Match the bumper overhangs of the models in art/baku/cars.js.
 // A push bar extends only the nose, so the footprint centre moves forward.
 function roadBody(v: VehicleState) {
   const spec = VEHICLE_ARCHETYPES[v.archetype];

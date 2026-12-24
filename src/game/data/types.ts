@@ -7,7 +7,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'boat' | 'plane';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -54,7 +54,7 @@ export interface InteriorDef {
   dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top' | 'tower' | 'tower_top' | 'walk_in';
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -298,6 +298,9 @@ export interface SpawnPointDef {
   z: number;
   yaw: number;
   label: string;
+  /** Paint and stripe colours; the kind of spawn picks them when absent */
+  color?: number;
+  accentColor?: number;
 }
 
 export interface RoadGraphNode {
@@ -325,7 +328,26 @@ export interface SecurityDoorDef {
   vault: boolean;
 }
 
+/** An OTIS elevator (ADR-023): one shaft with a cab at each stop, all at the same x and z */
+export interface ElevatorDef {
+  id: string;
+  buildingId: string;
+  label: string;
+  /** Middle of the cab */
+  x: number;
+  z: number;
+  /** Which way out through the doors */
+  nx: number;
+  nz: number;
+  width: number;
+  /** From the doors to the back wall */
+  depth: number;
+  /** Lowest first. `floor` is what the counter runs through on the way */
+  stops: { id: string; label: string; short: string; floor: number; y: number }[];
+}
+
 export interface CityConfig {
+  elevators?: ElevatorDef[];
   securityDoors?: SecurityDoorDef[];
   gpsExits?: Record<string, { roadNodeId: string; via: Vec3[] }>;
   wayfindingSigns?: { label: string; sublabel: string; pos: Vec3; baseY: number; yaw: number; width: number; color: string }[];
@@ -518,6 +540,8 @@ export interface AgentState {
   /** Utility belt (Mask + contextual heist tools) */
   utilityBelt: Record<UtilityToolId, boolean>;
   masked: boolean;
+  /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
+  maskUp?: MaskUpState;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
@@ -534,6 +558,15 @@ export interface AgentState {
   botPath?: string[];
   botHostileToLocal?: boolean;
   walkPhase: number;
+}
+
+export interface MaskUpState {
+  /** true: putting it on; false: taking it off */
+  to: boolean;
+  /** Seconds since [X] went down */
+  sec: number;
+  /** The vehicle it began in, if any: getting in or out stops it */
+  vehicleId?: string | null;
 }
 
 export interface ActiveHeistProgress {
@@ -666,6 +699,8 @@ export interface CareerEconomyState {
   lastWeekSummary: string | null;
   dayTimeSec: number;
   dayLengthSec: number;
+  /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
+  townClock?: { timeSec: number; day: number };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
   cleanCash: number;
@@ -697,7 +732,8 @@ export interface CareerEconomyState {
   /** Owned items stored in the Hideout Placeable Inventory (not yet placed, #220, ADR-022) */
   placeableInventory: PlaceableInventoryItem[];
   /** Your printers in hands, in a trunk or on the ground: world items aren't saved, so these come back as stowed (#287) */
-  loosePrinters: { kind: ItemKind; value: number; printer: PrinterState }[];
+  /** Printers and Power Coolers you carry or left lying around: they come back stowed after a reload */
+  loosePrinters: { kind: ItemKind; value: number; printer?: PrinterState }[];
   /** Your guns in hands, in a trunk or on the ground, so they come back after a reload; null until the first save (#354) */
   guns: SavedGun[] | null;
   fish: { mullet: number; bass: number; butterfly: number };
@@ -763,6 +799,8 @@ export interface PlayerInput {
   drop: boolean;
   trade: boolean;
   toggleMask: boolean;
+  /** [X] is still down: the hold runs only while it is */
+  maskHeld: boolean;
   /** One click of the trigger */
   fireSidearm: boolean;
   /** The trigger is down: automatic guns keep firing */
