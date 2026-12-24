@@ -271,14 +271,15 @@ export class PedestrianMeshes {
     if (!stumbling) {
       // the way they walk; standing, the way they face
       const by = turn((distance > 0.0001 ? Math.atan2(dx, dz) : p.yaw) - pose.yaw) * (1 - Math.exp(-dt * 11));
-      // an about-turn takes most of half a second, and after a stumble they come round slower still
-      const most = dt * (pose.steady < 1 ? 1.5 + 2.5 * pose.steady : 8);
+      // after a stumble they come round slowly
+      const most = pose.steady < 1 ? dt * (1.5 + 2.5 * pose.steady) : Infinity;
       pose.yaw += Math.max(-most, Math.min(most, by));
     }
     pose.phase = (pose.phase + distance / (1.24 * p.scale)) % 1;
-    // a quarter of a second into a stride and out of it, so the arms don't jerk; a push has them moving at once
-    const stride = (p.speed > 0 || stumbling ? 1 : 0) - pose.weight, most = stumbling ? 1 : dt / 0.25;
-    pose.weight += Math.max(-most, Math.min(most, stride * (1 - Math.exp(-dt * 14))));
+    // finding their balance they ease into a stride and out of it, so the arms don't jerk
+    const stride = ((p.speed > 0 || stumbling ? 1 : 0) - pose.weight) * (1 - Math.exp(-dt * 14));
+    const ease = !stumbling && pose.steady < 1 ? dt / 0.25 : 1;
+    pose.weight += Math.max(-ease, Math.min(ease, stride));
     // tipped by the push, and upright again as it wears off
     const pace = dt > 0 ? distance / dt : 0;
     const tip = stumbling && distance > 0.0001 ? (LEAN * Math.min(1, pace / 1.6)) / Math.hypot(dx, dz) : 0;
