@@ -18,6 +18,8 @@ import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { inFenceBackRoom } from '../data/fenceShop';
+import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
+import { LabStations, labVisit } from './labStations';
 import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
 import {
@@ -49,6 +51,7 @@ import type {
   PrinterStatus,
   Vec3,
   SpatialValidationReport,
+  StoreOrder,
   UtilityToolId,
   VehicleArchetypeId,
   VehicleState,
@@ -87,7 +90,6 @@ import {
   saveCareerToStorage,
   startNextFreightJob,
   tickCareerEconomy,
-  updateBridgeRoadblocks,
   upgradeRealEstate,
   useBankCounter,
   stashDirtyCash,
@@ -101,9 +103,13 @@ import {
   stepAgentOnFoot,
   pushAgentOutOfVehicles,
   tryToggleEnterExitVehicle,
+  findBoatLanding,
+  liftAshore,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
+import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
 import {
@@ -129,7 +135,7 @@ import {
   type SolidBox,
   querySupportSurface, structuresNear,
 } from './math';
-import { buildDoorColliders, buildGarageDoors, buildSwingDoors, doorInReach, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import {
   recoverVehicle,
@@ -296,10 +302,13 @@ export class GameSimulation {
   /** Working doors: garages and hangars (#273), shops and public buildings (#280). And what they block right now (a new array whenever that changes) */
   public readonly doors: DoorState[];
   public doorColliders: SolidBox[];
+  /** The SynChem lab's machines, drawers and freezers */
+  public readonly lab = new LabStations();
   /** The static colliders and the doors together, rebuilt only when a door moves */
   private solidColliders: SolidBox[];
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
+  private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
   public readonly players = new Map<string, PlayerSession>();
   public readonly rng: SimRng;
@@ -449,7 +458,6 @@ export class GameSimulation {
   private fireBufferSec = 0;
   private fireBufferInput: { origin: PlayerInput['aimOrigin']; dir: PlayerInput['aimDir'] } | null = null;
 
-  private triggeredSecrets: Set<string> = new Set();
   /** crates kicked out of a plane and still falling, or just landed (#257) */
   private airDroppedCrates = new Set<string>();
   private collectedLitterIds: Set<string> = new Set();
@@ -516,7 +524,7 @@ export class GameSimulation {
     this.staticColliders = cachedColliders.staticColliders;
     this.props = new PropField(this.city);
     this.shotColliders = cachedColliders.shotColliders;
-    this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
+    this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city), ...buildSecurityDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
     this.glass = new ShopGlass(this.city, this.doors, pane => {
       this.perception.notice('glass', pane);
       this.roomSync.sendGlassBreak(pane.id);
@@ -531,11 +539,11 @@ export class GameSimulation {
         brokenPanes: () => this.glass.broken.keys(),
         onGlass: (ids, historical) => this.glass.receive(ids, historical),
         onHostWorldSync: (blockedBridgeIds) => {
-          this.career.blockedBridgeIds = blockedBridgeIds;
+          this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
-        onDoorPressed: (doorId) => {
+        onDoorPressed: (doorId, holdSec) => {
           const door = this.doors.find(({ def }) => def.id === doorId);
-          if (door) pressDoor(door);
+          if (door) pressDoor(door, holdSec);
         },
       },
       wsUrl
@@ -586,7 +594,6 @@ export class GameSimulation {
     this.fishing.cast = null;
     this.sleepRemaining = 0;
     this.taxi = null;
-    this.triggeredSecrets.clear();
     this.policeStop = null;
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = 0;
     this.activeHeist = null;
@@ -617,7 +624,7 @@ export class GameSimulation {
     const prev = this.career.heat;
     this.career.heat = Math.min(HEAT.max, this.career.heat + amount);
     if (this.career.heat !== prev) {
-      updateBridgeRoadblocks(this.career, this.city, this.townClock);
+      this.syncBridges();
       this.sandbox.pushEvent(reason ? `HEAT ${this.career.heat}/5 — ${reason}` : `HEAT ${this.career.heat}/5`, 'alert');
       if (this.career.heat >= HEAT.lockdown && prev < HEAT.lockdown) {
         const total = this.city.bridges.filter((b) => b.kind === 'city_exit').length;
@@ -626,6 +633,10 @@ export class GameSimulation {
         this.sandbox.pushEvent(`BRIDGES LOCKED ${locked}/${total} — FIND THE GREEN GANTRY`, 'alert');
       }
     }
+  }
+
+  private syncBridges(): void {
+    this.bridgeLockdown.sync(this.career, this.city, this.townClock, this.roomSync);
   }
 
   /**
@@ -887,7 +898,7 @@ export class GameSimulation {
       if (o.bulky) {
         if (me.vehicleId !== o.carrier || Math.hypot(me.pos.x - home.x, me.pos.z - home.z) > Math.max(home.width, home.depth) / 2 + 6) return null;
       } else if (me.vehicleId || me.insideBuildingId !== home.id) return null;
-      return { prompt: `[E] Unpack ${o.label} at home`, allowed: true };
+      return { prompt: `[E] Unpack ${o.label} at home`, allowed: true, blocked: this.unpackBlocked(o, me) };
     }
     const drop = resolveCityPlacementVec3(this.city, o.drop);
     if (distXZ(me.pos, drop) > 5 || Math.abs(me.pos.y - drop.y) > 3) return null;
@@ -902,11 +913,17 @@ export class GameSimulation {
     const o = this.career.order;
     const action = this.orderAction(me);
     if (!o || !action) return false;
+    if (action.blocked) {
+      // Let [E] through: what's in the way (moving cargo, the gun on the floor) is often sorted out with it (#479)
+      this.sandbox.pushEvent(action.blocked, 'info');
+      return false;
+    }
     if (!action.allowed) {
       this.sandbox.pushEvent(action.prompt, 'info');
     } else if (!o.carrier) {
       o.carrier = o.bulky ? me.vehicleId : me.id;
       this.routeOrder();
+      saveCareerToStorage(this.career);
       this.sandbox.pushEvent(`Collected ${o.label} · ${o.bulky ? 'drive this vehicle home' : 'step inside your hideout'} and press [E].`, 'gold');
     } else {
       this.unpackDelivery();
@@ -920,6 +937,23 @@ export class GameSimulation {
     if (label === DROP_LABEL || label === 'DELIVERY · Hideout') this.career.pinnedWaypoint = null;
   }
 
+  /** The gun an ammo or suppressor order is for */
+  private orderGun(o: StoreOrder): GunItemKind | null {
+    if (o.product.startsWith('suppressor:')) return o.product.slice(11) as GunItemKind;
+    return o.refill ? (o.product as GunItemKind) : null;
+  }
+
+  /** Why a parcel can't be unpacked at home yet, or null when it can */
+  private unpackBlocked(o: StoreOrder, me: AgentState): string | null {
+    if (Object.hasOwn(UTILITY_TOOL_SHOP, o.product)) {
+      return equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
+    }
+    const kind = this.orderGun(o);
+    if (!kind || this.carriedGun(me, kind)) return null;
+    const owned = this.career.guns?.some((g) => g.kind === kind) || this.career.storedGear.some((g) => 'gun' in g && g.gun.kind === kind);
+    return owned ? `Carry your ${GUNS[kind].shortLabel} to unpack this order.` : null; // a lost gun gets a refund
+  }
+
   private unpackDelivery(): void {
     const c = this.career, me = this.getLocalAgent(), order = c.order!;
     const { product, label } = order;
@@ -929,21 +963,24 @@ export class GameSimulation {
       c.placeableInventory.push({ id, kind: furniture.kind, value: furniture.value });
     } else if (Object.hasOwn(UTILITY_TOOL_SHOP, product)) {
       const tool = product as UtilityToolId;
-      if (equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed) {
-        this.sandbox.pushEvent('Place your Tool Locker to unpack this tool.', 'info');
-        return;
-      }
       if (equippedTools(me.utilityBelt).length >= 3) c.storedGear.push({ tool });
       else me.utilityBelt[tool] = true;
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
     } else {
-      const accessory = product.startsWith('suppressor:');
-      const kind = (accessory ? product.slice(11) : product) as GunItemKind;
-      if (order.refill || accessory) {
+      const forGun = this.orderGun(order);
+      const accessory = !!forGun && !order.refill;
+      const kind = forGun ?? (product as GunItemKind);
+      if (forGun) {
         const gun = this.carriedGun(me, kind);
         if (!gun) {
-          this.sandbox.pushEvent(`Carry your ${GUNS[kind].shortLabel} to unpack this order.`, 'info');
+          // The gun is gone, so this is no use to you: send it back, or it blocks the shop for good (#478)
+          const refund = order.price ?? (accessory ? GUNS[kind].suppressorCost ?? 0 : GUNS[kind].ammoCost);
+          if (order.dirty ?? true) c.dirtyCash += refund;
+          else c.cleanCash += refund;
+          this.clearOrder();
+          saveCareerToStorage(c);
+          this.sandbox.pushEvent(`Sent back ${label}: you no longer own a ${GUNS[kind].shortLabel}. Refunded $${refund.toLocaleString()}.`, 'success');
           return;
         }
         if (accessory) gun.suppressor = 'fitted';
@@ -1320,6 +1357,7 @@ export class GameSimulation {
         this.sandbox.pushEvent('The crate went into the sea: lost.', 'alert');
         continue;
       }
+      const slid = slideOffRoof(crate, this.city, this.staticColliders);
       if (run && drop && distXZ(crate.pos, { x: drop.x, y: 0, z: drop.z }) <= AIR_DROP_ZONE) {
         crate.consumed = true;
         run.delivered++;
@@ -1333,15 +1371,38 @@ export class GameSimulation {
         }
         saveCareerToStorage(this.career);
       } else {
-        this.sandbox.pushEvent('The crate landed off the drop: land, pick it up and carry it onto the pad.', 'info');
+        this.sandbox.pushEvent(`The crate ${slid ? 'slid off a roof' : 'landed off the drop'}: land, pick it up and carry it onto the pad.`, 'info');
       }
     }
   }
 
-  private tryTakeSmuggleRun(local: AgentState): boolean {
+  /** The private hangar whose office desk you are standing at */
+  private hangarOfficeAt(local: AgentState) {
+    if (local.vehicleId) return undefined;
     const hangar = this.city.buildings.find((b) => b.id === local.insideBuildingId && b.interior?.role === 'hangar');
     const office = hangar && this.city.sites.find(({ id }) => id === hangar.id)?.nodes.office;
-    if (!hangar || !office || distXZ(local.pos, { x: office.x, y: 0, z: office.z }) > 3.5) return false;
+    return office && distXZ(local.pos, { x: office.x, y: 0, z: office.z }) <= 3.5 ? hangar : undefined;
+  }
+
+  private missingSmuggleCrates(run: { crates: number; delivered: number }): number {
+    const live = liveSmuggleCrates(this.career, this.items, this.getLocalAgent().id, this.city, this.staticColliders);
+    return Math.max(0, run.crates - run.delivered - live);
+  }
+
+  private hangarOfficePrompt(): string {
+    const run = this.career.activeSmuggleRun;
+    if (!run) {
+      const pay = SMUGGLE_CRATES * deliveryPay(SMUGGLE_PAY_PER_CRATE, townHours(this.townClock));
+      return `[E] Take a smuggling run · ${SMUGGLE_CRATES} crates · $${pay.toLocaleString()} Dirty`;
+    }
+    const missing = this.missingSmuggleCrates(run);
+    if (missing > 0) return `[E] Replace ${missing} lost crate${missing > 1 ? 's' : ''}`;
+    return `Smuggling run · ${run.delivered}/${run.crates} delivered to the ${run.dropName}`;
+  }
+
+  private tryTakeSmuggleRun(local: AgentState): boolean {
+    const hangar = this.hangarOfficeAt(local);
+    if (!hangar) return false;
     const stand = this.city.sites.find(({ id }) => id === hangar.id)?.nodes.plane_stand;
     const base = stand ?? { x: hangar.x, z: hangar.z };
     const stock = (count: number) => {
@@ -1354,8 +1415,7 @@ export class GameSimulation {
     if (run) {
       // crates lost to a reload, a bust or a raid are replaced, so a run can always be finished; delivered ones are
       // already paid and never come back
-      const live = this.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed).length;
-      const missing = Math.max(0, run.crates - run.delivered - live);
+      const missing = this.missingSmuggleCrates(run);
       if (missing > 0) {
         stock(missing);
         const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
@@ -1374,7 +1434,8 @@ export class GameSimulation {
     const drop = drops[idx % drops.length];
     const dropNode = drop.nodes.drop;
     const dropName = SMUGGLE_DROP_NAMES[drop.id] ?? 'island drop';
-    stock(SMUGGLE_CRATES);
+    // a crate still out there from an earlier run is used first
+    stock(this.missingSmuggleCrates({ crates: SMUGGLE_CRATES, delivered: 0 }));
     this.career.activeSmuggleRun = { dropSiteId: drop.id, dropName, crates: SMUGGLE_CRATES, delivered: 0, payPerCrate: SMUGGLE_PAY_PER_CRATE };
     this.career.pinnedWaypoint = { label: `AIR DROP: ${dropName}`, x: dropNode.x, z: dropNode.z };
     saveCareerToStorage(this.career);
@@ -1391,7 +1452,7 @@ export class GameSimulation {
     const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
     if (!drop || distXZ(local.pos, { x: drop.x, y: 0, z: drop.z }) > SMUGGLE_DROP_RADIUS) return;
     let landed = false;
-    for (let slot = 0; slot < local.slots.length; slot++) {
+    for (let slot = 0; slot < local.slots.length && run.delivered < run.crates; slot++) {
       const crate = this.items.find((it) => it.id === local.slots[slot] && it.kind === 'smuggle_crate' && !it.consumed);
       if (!crate) continue;
       local.slots[slot] = null;
@@ -1434,16 +1495,46 @@ export class GameSimulation {
       );
       return;
     }
-    if (current) {
-      for (const item of this.items) {
-        if (item.freightJobId === current.id && !item.consumed) this.removeFreight(item);
-      }
-      this.sandbox.pushEvent(`Dropped contract: ${current.title}`, 'info');
-    }
+    if (current) this.dropFreightContract();
     this.replacementOffer = -1;
     const res = startNextFreightJob(this.career, index, (prefix) => this.nextId(prefix), townHours(this.townClock));
     this.sandbox.pushEvent(res.msg, 'success');
     this.spawnContractCargo();
+    saveCareerToStorage(this.career);
+  }
+
+  private dropFreightContract(): void {
+    const job = this.career.activeFreightJob;
+    if (!job) return;
+    for (const item of this.items) {
+      if (item.freightJobId === job.id && !item.consumed) this.removeFreight(item);
+    }
+    this.clearFreightPin();
+    this.career.activeFreightJob = null;
+    this.sandbox.pushEvent(`Dropped contract: ${job.title}`, 'info');
+  }
+
+  /** Clears the pin only if it points at this job's depots, never one you set yourself */
+  private clearFreightPin(): void {
+    const job = this.career.activeFreightJob;
+    const pin = this.career.pinnedWaypoint;
+    if (!job || !pin) return;
+    const depots = this.city.freightNodes.filter((n) => n.id === job.pickupNodeId || n.id === job.dropoffNodeId);
+    if (depots.some((n) => distXZ({ x: pin.x, y: 0, z: pin.z }, { x: n.x, y: 0, z: n.z }) < 1)) this.career.pinnedWaypoint = null;
+  }
+
+  /** Cancel an accepted freight contract or smuggling run from the phone's Journal (#482) */
+  public cancelJob(kind: 'freight' | 'smuggle'): void {
+    const run = this.career.activeSmuggleRun;
+    if (kind === 'freight' && this.career.activeFreightJob?.kind === 'pallet') {
+      this.dropFreightContract();
+      this.spawnContractCargo(); // clears its pallets out of stored cars too
+    } else if (kind === 'smuggle' && run) {
+      returnSmuggleCrates(this.career, this.items, (it) => this.removeFreight(it));
+      this.career.activeSmuggleRun = null;
+      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = null;
+      this.sandbox.pushEvent(`Smuggling run to the ${run.dropName} cancelled. Its crates went back.`, 'info');
+    } else return;
     saveCareerToStorage(this.career);
   }
 
@@ -1520,7 +1611,8 @@ export class GameSimulation {
   private localDoorUser(local: AgentState): DoorUser {
     const lv = this.getLocalVehicle();
     return { pos: local.pos, yaw: lv?.yaw ?? local.yaw, speed: lv?.speed ?? 0, driving: lv !== null,
-      ownsBuildingId: this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null };
+      ownsBuildingId: this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null,
+      hasAccess: (id) => this.career.utilityBelt.keycard || (id === LAB_ID && labVisit(this.career).badge) };
   }
 
   /** Open doors for whoever they sense, close them behind, and never on a person, a vehicle or an item (#273) */
@@ -1529,7 +1621,8 @@ export class GameSimulation {
     const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id);
     const users: DoorUser[] = [
       this.localDoorUser(local),
-      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null })),
+      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null,
+        hasAccess: (id: string) => Boolean(p.keycard || (id === LAB_ID && p.labBadge)) })),
       ...bots.map((v) => ({ pos: v.pos, yaw: v.yaw, speed: v.speed, driving: true, ownsBuildingId: null })),
     ];
     const bodies: DoorBody[] = [
@@ -1556,6 +1649,32 @@ export class GameSimulation {
     if (!buildingId) return false;
     const active = this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null;
     return buildingId === active;
+  }
+
+  /** [E] at one of the SynChem lab's stations */
+  private useLabStation(local: AgentState): boolean {
+    const res = this.lab.use(local, this.career, this.elapsedSec);
+    if (!res) return false;
+    if (res.sample) {
+      const sample = createItem('lab_sample', { ...local.pos });
+      if (!giveItemToAgent(local, sample)) {
+        this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
+        return true;
+      }
+      this.items.push(sample);
+      this.lab.take(local, this.career);
+      if (res.firstTheft) this.addCrimeHeat(1, 'SynChem reported a theft!');
+    }
+    if (res.releaseSec) {
+      for (const d of this.doors) {
+        if (d.def.kind !== 'security' || d.def.buildingId !== LAB_ID || d.def.vault) continue;
+        pressDoor(d, res.releaseSec);
+        this.roomSync.sendDoorPressed(d.def.id, res.releaseSec);
+      }
+    }
+    if (res.sample || res.saved) saveCareerToStorage(this.career);
+    this.sandbox.pushEvent(res.text, res.tone);
+    return true;
   }
 
   /** Returns the owning crew/player name if another player owns this hideout (cannot be purchased). */
@@ -2539,6 +2658,8 @@ export class GameSimulation {
       order.carrier = null;
       this.routeOrder();
     }
+    // Moving cargo comes back from career.moving. Older saves also listed it here, which left empty boxes (#477).
+    this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.kind !== 'moving_box' && p.kind !== 'moving_crate');
     for (const placed of this.career.placedHideoutItems) {
       if (home && placed.hideoutId !== home.id && isEssential(placed.kind)) this.relocateEssential(placed, home);
       if (isGun(placed.kind)) continue;
@@ -2568,18 +2689,19 @@ export class GameSimulation {
       this.items.push(gun);
       giveItemToAgent(localAgent, gun);
     }
-    this.collectedLitterIds.clear();
+    const scooped = this.career.scoopedLitter;
+    this.collectedLitterIds = new Set(scooped?.week === this.career.week && scooped.day === this.career.day ? scooped.ids : []);
     this.lastLitterResetDay = this.career.day;
 
     // Rooftop & Mezzanine Secret Stash Items
-    const rooftopSecret = this.city.secretTriggers.find((s) => s.id === 'secret_rooftop_stash');
-    if (rooftopSecret) {
-      this.items.push(createItem('cyber_stash', { x: rooftopSecret.x, y: rooftopSecret.baseY + 0.25, z: rooftopSecret.z }));
+    for (const id of ['secret_rooftop_stash', 'secret_mezzanine_stash']) {
+      const secret = this.city.secretTriggers.find((s) => s.id === id);
+      if (!secret || this.career.takenSecretCrateIds?.includes(id)) continue;
+      const crate = createItem('cyber_stash', { x: secret.x, y: secret.baseY + 0.25, z: secret.z });
+      crate.secretStashId = id;
+      this.items.push(crate);
     }
-    const mezzSecret = this.city.secretTriggers.find((s) => s.id === 'secret_mezzanine_stash');
-    if (mezzSecret) {
-      this.items.push(createItem('cyber_stash', { x: mezzSecret.x, y: mezzSecret.baseY + 0.25, z: mezzSecret.z }));
-    }
+    for (const id of this.career.paidSecretIds ?? []) this.sandbox.stunts.discoveredSecrets.add(id);
 
     this.sandbox.pushEvent('Welcome to Harbor City, 1986. Check your phone [P] for work.', 'gold');
     if (refund > 0) this.sandbox.pushEvent(`Your old hideout racks were bought back: $${refund.toLocaleString()} Dirty Cash is in your stash. Buy money printers in [U].`, 'gold');
@@ -2593,6 +2715,7 @@ export class GameSimulation {
     const inOutskirts = isInOutskirts(this.city, local.pos.z);
 
     this.updateCurfewPatrols(local);
+    this.syncBridges();
     // Combine static colliders with dynamic Bridge Roadblock Barricades
     const barricadeColliders = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
     // Prop-library props: stand knocked ones back up, then knock over what fast vehicles are about to hit
@@ -2664,6 +2787,7 @@ export class GameSimulation {
       if (input.interact || input.fireSidearm) this.hideoutConfirmPlacement();
     } else {
       if (input.recover && local.masked && !local.vehicleId) this.startReload(local);
+      if (input.recover && this.wreckedBoat()) this.liftFromWreck(local);
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const fishing = this.fishing.step(local, this.career, dt, input.interact, input.drop, this.sandbox.pushEvent);
       if (input.drop && flying) {
@@ -2966,7 +3090,7 @@ export class GameSimulation {
       if (heat > this.career.heat) this.addHeat(heat - this.career.heat, 'Suspect identified!');
       else if (heat < this.career.heat) {
         this.career.heat = heat;
-        updateBridgeRoadblocks(this.career, this.city, this.townClock);
+        this.syncBridges();
       }
       if (checkStop && !this.career.heat) {
         this.nextStopCheck = this.elapsedSec + 0.25;
@@ -3047,6 +3171,8 @@ export class GameSimulation {
         masked: local.masked,
         aiming: Boolean(!lv && input?.aim && activeItem && isGun(activeItem.kind)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
+        keycard: this.career.utilityBelt.keycard,
+        labBadge: labVisit(this.career).badge,
       },
       this.career.blockedBridgeIds,
       dt
@@ -3313,6 +3439,14 @@ export class GameSimulation {
     );
   }
 
+  /** An item picked up in the Hideout is no longer saved as lying there, or a reload would bring back a copy (#477) */
+  private forgetPlacement(item: ItemEntity): void {
+    if (!item.placedHideoutItemId) return;
+    this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== item.placedHideoutItemId);
+    item.placedHideoutItemId = undefined;
+    saveCareerToStorage(this.career);
+  }
+
   /** Dirty cash you pick up goes onto the bundle already in your hands, so a few wallets don't fill every slot */
   private mergeHeldCash(local: AgentState, picked: ItemEntity): boolean {
     const bundle = local.slots
@@ -3325,6 +3459,7 @@ export class GameSimulation {
     if (slot >= 0) local.slots[slot] = null;
     picked.holderId = null;
     picked.consumed = true;
+    this.forgetPlacement(picked);
     local.activeSlot = local.slots.indexOf(bundle.id);
     this.sandbox.pushEvent(`Picked up $${picked.value.toLocaleString()} · holding ${bundle.label}`, 'gold');
     return true;
@@ -3396,6 +3531,7 @@ export class GameSimulation {
       this.roomSync.sendDoorPressed(door.def.id);
       return;
     }
+    if (this.useLabStation(local)) return;
     // 1. Outskirts Chop Shop Carjacking Delivery (eject player AT Outskirts BEFORE relocating burner!)
     const lv = this.getLocalVehicle();
     if (lv) {
@@ -3409,7 +3545,8 @@ export class GameSimulation {
         this.career.cleanCash += CHOP_PAY_CLEAN;
         this.career.dirtyCash += CHOP_PAY_DIRTY;
         // Eject player right here at Outskirts Chop Shop FIRST
-        tryToggleEnterExitVehicle(local, this.vehicles);
+        this.exitOrEnter(local);
+        const unloaded = this.unloadOntoGround(lv);
         // Recycle stolen burner back to city & keep isStolen=true (repeatable, gated by CHOP_SHOP_COOLDOWN_SEC)
         lv.pos = resolveCityPlacementVec3(this.city, 'spawn_burner_1');
         lv.vel = { x: 0, y: 0, z: 0 };
@@ -3417,7 +3554,7 @@ export class GameSimulation {
         lv.disabled = false;
         lv.isStolen = true;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CHOP SHOP DELIVERY: +$${CHOP_PAY_CLEAN} Clean & +$${CHOP_PAY_DIRTY} Dirty Cash.`, 'success');
+        this.sandbox.pushEvent(`CHOP SHOP DELIVERY: +$${CHOP_PAY_CLEAN} Clean & +$${CHOP_PAY_DIRTY} Dirty Cash.${unloaded ? ' They left your trunk loot on the ground.' : ''}`, 'success');
         return;
       }
 
@@ -3451,12 +3588,18 @@ export class GameSimulation {
         const pay = count * 600;
         this.career.cleanCash += pay;
         this.career.heat = Math.max(0, this.career.heat - 1);
-        updateBridgeRoadblocks(this.career, this.city, this.townClock);
+        this.syncBridges();
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CITY HALL: Turned in ${count} bag(s) for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
       }
-      if (!local.vehicleId) {
+      if (!local.vehicleId && !local.slots.includes(null)) {
+        // at a car, [E] still loads it or gets you in
+        if (!findNearestVehicleRearTrunk(local, this.vehicles) && !this.nearVehicleCabDoor(local)) {
+          this.sandbox.pushEvent('Your hands are full. Free one for a Community Service bag.', 'info');
+          return;
+        }
+      } else if (!local.vehicleId) {
         const freeBag = createItem('garbage_bag', local.pos);
         freeBag.trashCount = 0;
         this.items.push(freeBag);
@@ -3479,6 +3622,8 @@ export class GameSimulation {
         );
         if (streetLitter) {
           this.collectedLitterIds.add(streetLitter.id);
+          this.career.scoopedLitter = { week: this.career.week, day: this.career.day, ids: [...this.collectedLitterIds] };
+          saveCareerToStorage(this.career);
           held.trashCount = Math.min(5, (held.trashCount ?? 0) + 1);
           held.label = `Garbage Bag (${held.trashCount}/5)`;
           this.sandbox.pushEvent(`Collected city litter! Bag now ${held.trashCount}/5—return to City Hall for Clean Cash.`, 'success');
@@ -3487,8 +3632,8 @@ export class GameSimulation {
       }
     }
 
-    // 4. Rear-Bumper Hinged Trunk Loading/Unloading (on foot!)
-    if (!local.vehicleId) {
+    // 4. Rear-Bumper Hinged Trunk Loading/Unloading (on foot!). Loot at your feet comes first (#483).
+    if (!local.vehicleId && !this.lootAtFeet(local)) {
       const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
       if (trunkCar?.impounded) {
         this.sandbox.pushEvent(`${trunkCar.label} is impounded: the trunk stays shut until you pay the fee.`, 'alert');
@@ -3522,7 +3667,8 @@ export class GameSimulation {
     }
 
     // 5. Start Tiered Heist / Street Hustle Node (Lockpick / Extort / Keycard / Timed Bank Drill)
-    if (!local.vehicleId && !this.activeHeist) {
+    // Loot you can carry comes first, or the heist spot would keep it out of reach (#483)
+    if (!local.vehicleId && !this.activeHeist && !this.looseLoot(local)) {
       for (const hn of this.city.heistNodes) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           if (!local.masked) {
@@ -3679,7 +3825,7 @@ export class GameSimulation {
 
     // 6b. Sell goods to the fence, in the back room behind the TV repair shop (#271)
     if (inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)) {
-      const res = cashInCarriedItems(local, this.items, ['cyber_stash']);
+      const res = cashInCarriedItems(local, this.items, ['cyber_stash', 'lab_sample']);
       if (res.total > 0) {
         this.career.dirtyCash += res.total;
         saveCareerToStorage(this.career);
@@ -3690,24 +3836,67 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
-    const nearestLoose = local.vehicleId ? undefined : this.items
-      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && !skipPickup(i) && distXZ(local.pos, i.pos) < 3.6 && Math.abs(local.pos.y - i.pos.y) < 2.2)
-      .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
+    const skipPickup = (i: ItemEntity) => this.skipPickup(local, i);
+    const nearestLoose = this.nearestLoose(local);
     if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
     const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
-      if (picked.placedHideoutItemId) {
-        this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== picked.placedHideoutItemId);
-        picked.placedHideoutItemId = undefined;
+      this.forgetPlacement(picked);
+      this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
+      if (picked.secretStashId) {
+        (this.career.takenSecretCrateIds ??= []).push(picked.secretStashId);
+        picked.secretStashId = undefined;
         saveCareerToStorage(this.career);
       }
-      this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
+      return;
+    }
+
+    if (nearestLoose && !this.vehicles.some((v) => !v.driverId && distXZ(local.pos, v.pos) < 4.2)) {
+      this.sandbox.pushEvent(`Your hands are full. Drop something [G] to pick up the ${nearestLoose.label}.`, 'info');
       return;
     }
 
     // 8. Unified [E] interact: enter nearby vehicle when on foot
     this.toggleLocalEnterExit(local);
+  }
+
+  /** Items in another room and hideout furniture that is set down can't be picked up with [E] */
+  private skipPickup(local: AgentState, i: ItemEntity): boolean {
+    return !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
+  }
+
+  private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {
+    if (local.vehicleId) return undefined;
+    return this.items
+      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && (!i.movingOwner || i.movingOwner === local.id) && !this.skipPickup(local, i) && distXZ(local.pos, i.pos) < reach && Math.abs(local.pos.y - i.pos.y) < 2.2)
+      .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
+  }
+
+  /** The nearest loose item, if you have a hand for it. Loose cash also joins cash you already hold. */
+  private looseLoot(local: AgentState, reach?: number): ItemEntity | undefined {
+    const item = this.nearestLoose(local, reach);
+    const canHold = local.slots.includes(null) || (item?.kind === 'cash_dirty' && this.isHoldingKind(local, 'cash_dirty'));
+    return canHold ? item : undefined;
+  }
+
+  /** Loot right in front of you with your hand empty: picked up before a trunk is opened or unloaded */
+  private lootAtFeet(local: AgentState): ItemEntity | undefined {
+    return getActiveItem(local, this.items) ? undefined : this.looseLoot(local, 1.6);
+  }
+
+  /** Leaves a car's trunk load on the ground where it stands. Returns how many items. */
+  private unloadOntoGround(car: VehicleState): number {
+    const load = this.items.filter((i) => i.inVehicleTrunkId === car.id && !i.consumed);
+    load.forEach((item, n) => {
+      const along = (n - (load.length - 1) / 2) * 0.9;
+      item.inVehicleTrunkId = null;
+      item.grounded = false;
+      item.vel = { x: 0, y: 0, z: 0 };
+      item.pos = { x: car.pos.x + Math.sin(car.yaw) * along, y: car.pos.y + 0.4, z: car.pos.z + Math.cos(car.yaw) * along };
+    });
+    car.trunkSlots = [];
+    car.trunkOpen = false;
+    return load.length;
   }
 
   private nearVehicleCabDoor(local: AgentState): VehicleState | null {
@@ -3740,8 +3929,13 @@ export class GameSimulation {
     return best;
   }
 
+  private exitOrEnter(local: AgentState) {
+    const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
+    return tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city, walls);
+  }
+
   private toggleLocalEnterExit(local: AgentState): void {
-    const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city);
+    const res = this.exitOrEnter(local);
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
@@ -3751,11 +3945,26 @@ export class GameSimulation {
       this.sandbox.pushEvent('Vehicle is locked!', 'alert');
     } else if (res.action === 'impounded' && res.vehicle) {
       this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk to get it back.`, 'alert');
+    } else if (res.action === 'no_landing' && this.wreckedBoat()) {
+      this.liftFromWreck(local);
     } else if (res.action === 'no_landing') {
       this.sandbox.pushEvent(res.vehicle && VEHICLE_ARCHETYPES[res.vehicle.archetype].air
         ? 'Land first: you can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
     } else if (res.action === 'bulk' && res.item) {
       this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
+    }
+  }
+
+  /** The boat you're sitting in, if it's wrecked: it can't sail, recover or reach a landing (#480) */
+  private wreckedBoat(): VehicleState | null {
+    const v = this.getLocalVehicle();
+    return v?.disabled && VEHICLE_ARCHETYPES[v.archetype].water ? v : null;
+  }
+
+  private liftFromWreck(local: AgentState): void {
+    const boat = this.wreckedBoat();
+    if (boat && liftAshore(local, boat, this.city, this.solidColliders)) {
+      this.sandbox.pushEvent(`A passing fisherman takes you ashore. ${boat.label} is wrecked.`, 'info');
     }
   }
 
@@ -3782,15 +3991,20 @@ export class GameSimulation {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
       crate.value = node.rewardValue;
       this.items.push(crate);
-      if (!giveItemToAgent(local, crate)) crate.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
-      this.sandbox.pushEvent('LAB VAULT BREACHED! Acquired high-value Cyber-Tech Stash Crate!', 'success');
+      const carried = giveItemToAgent(local, crate);
+      if (!carried) crate.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
+      const vaultDoor = this.doors.find((d) => d.def.id === LAB_VAULT_DOOR);
+      if (vaultDoor && node.id === 'heist_synchem_lab') vaultDoor.hold = 45;
+      this.sandbox.pushEvent(carried
+        ? 'LAB VAULT BREACHED! Acquired high-value Cyber-Tech Stash Crate!'
+        : 'LAB VAULT BREACHED! Your hands are full: the Cyber-Tech Stash Crate is at your feet.', 'success');
     } else {
       this.career.dirtyCash += node.rewardValue;
       this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
     }
 
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
-    this.addCrimeHeat(heatAdd, `${node.name} alarm triggered!`);
+    this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
     this.heistCooldowns.set(node.id, 45);
     saveCareerToStorage(this.career);
     this.activeHeist = null;
@@ -3928,7 +4142,7 @@ export class GameSimulation {
     const { toDebt } = chargeFine(this.career, fine);
     this.career.heat = 0;
     this.career.bustedTimer = 0;
-    this.career.blockedBridgeIds = [];
+    this.syncBridges();
     local.masked = false;
     local.reload = undefined;
     local.aiming = false;
@@ -3979,11 +4193,12 @@ export class GameSimulation {
   private checkZonesAndDeliveries(local: AgentState, dt: number): void {
     // Secret rooftop triggers
     for (const st of this.city.secretTriggers) {
-      if (this.triggeredSecrets.has(st.id)) continue;
+      if (this.career.paidSecretIds?.includes(st.id)) continue;
       if (distXZ(local.pos, { x: st.x, y: st.baseY, z: st.z }) < st.radius && Math.abs(local.pos.y - st.baseY) < 2.2) {
-        this.triggeredSecrets.add(st.id);
+        (this.career.paidSecretIds ??= []).push(st.id);
         this.sandbox.stunts.discoveredSecrets.add(st.id);
         this.career.dirtyCash += st.rewardCash;
+        saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`SECRET ROUTE DISCOVERED: ${st.name}! +$${st.rewardCash.toLocaleString()} Dirty Cash!`, 'gold');
       }
     }
@@ -4079,8 +4294,8 @@ export class GameSimulation {
     if (van) van.trunkOpen = true;
     this.career.cleanCash += pay;
     this.career.freightCompleted++;
+    this.clearFreightPin();
     this.career.activeFreightJob = null;
-    this.career.pinnedWaypoint = null;
     if (quote.spill) this.addHeat(1, 'Solvent spill reported at the depot.');
     const legit = this.legitWorkLowersExposure();
     saveCareerToStorage(this.career);
@@ -4157,8 +4372,8 @@ export class GameSimulation {
       return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
-    const delivery = this.orderAction(local)?.prompt;
-    if (delivery) return delivery;
+    const delivery = this.orderAction(local);
+    if (delivery && !delivery.blocked) return delivery.prompt;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
     if (this.laptopStatus().near) return '[U] Laptop · Darkweb Storefront';
@@ -4174,6 +4389,10 @@ export class GameSimulation {
 
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
+    const station = this.lab.prompt(local, this.career, this.elapsedSec);
+    if (station) return station;
+    const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
+    if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a Cloned Keycard or a staff badge`;
 
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const printer = this.printerInSight(local)?.printer;
@@ -4227,8 +4446,11 @@ export class GameSimulation {
       }
       const heldPrinter = getActiveItem(local, this.items);
       if (heldPrinter?.printer) return `[B] Place the ${ITEM_TEMPLATES[heldPrinter.kind].shortLabel} · Take it to the ${storageLabel} to hide it`;
+      if (delivery?.blocked) return delivery.blocked;
       return `${hideoutBldg.name.toUpperCase()} (${storageLabel}) · [B] Placement Mode · [U] Hideout Terminal`;
     }
+
+    if (this.hangarOfficeAt(local)) return this.hangarOfficePrompt();
 
     const front = this.ownedFrontAt(local);
     if (front) {
@@ -4249,13 +4471,18 @@ export class GameSimulation {
     }
 
     if (local.insideBuildingId === this.city.placements.fence?.siteId && !inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)
-      && this.isHoldingKind(local, 'cyber_stash')) return 'AL: "Not out here! Stockroom, behind the parts shelf."';
+      && (this.isHoldingKind(local, 'cyber_stash') || this.isHoldingKind(local, 'lab_sample'))) return 'AL: "Not out here! Stockroom, behind the parts shelf."';
     if (inFenceBackRoom(this.city, local.insideBuildingId, local.pos.x)) {
-      return this.isHoldingKind(local, 'cyber_stash') ? '[E] Sell goods to the Fence (Dirty Cash)' : 'FENCE: bring Cyber-Tech Stash Crates to sell';
+      return this.isHoldingKind(local, 'cyber_stash') || this.isHoldingKind(local, 'lab_sample') ? '[E] Sell goods to the Fence (Dirty Cash)' : 'FENCE: bring Cyber-Tech Stash Crates to sell';
     }
 
     const lv = this.getLocalVehicle();
     if (lv) {
+      if (this.wreckedBoat()) {
+        return findBoatLanding(this.city, lv)
+          ? `${lv.label} is wrecked · [E] Step off · [R] Get a lift to the mainland`
+          : `${lv.label} is wrecked · [E] Get a lift to the mainland`;
+      }
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
       if (chop && lv.isStolen && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         return this.chopShopCooldownSec > 0
@@ -4271,15 +4498,21 @@ export class GameSimulation {
     }
 
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
-    if (recycle && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
+    if (recycle && !local.vehicleId && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
       const held = getActiveItem(local, this.items);
-      return held?.kind === 'garbage_bag'
-        ? `[E] Turn In Litter Bag (+$${((held.trashCount ?? 0) * 600).toLocaleString()} Clean Cash & -1 Heat)`
-        : '[E] Take Community Service Bag';
+      if (held?.kind === 'garbage_bag') {
+        return held.trashCount
+          ? `[E] Turn In Litter Bag (+$${(held.trashCount * 600).toLocaleString()} Clean Cash & -1 Heat)`
+          : 'Bag is empty · fill it with street litter';
+      }
+      if (local.slots.includes(null)) return '[E] Take Community Service Bag';
+      if (!findNearestVehicleRearTrunk(local, this.vehicles) && !this.nearVehicleCabDoor(local)) return 'Hands full · free one for a Community Service bag';
     }
 
     if (!local.vehicleId) {
+      const atFeet = this.lootAtFeet(local);
       const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
+      if (trunkCar && atFeet) return `[E] Pick up ${atFeet.label}`;
       if (trunkCar?.impounded) return `${trunkCar.label}: IMPOUNDED · pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk`;
       if (trunkCar) {
         const spec = VEHICLE_ARCHETYPES[trunkCar.archetype];
@@ -4306,16 +4539,14 @@ export class GameSimulation {
         );
         if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
       }
+      const loot = this.looseLoot(local);
+      if (loot) return `[E] Pick up ${loot.label}`;
       for (const hn of this.city.heistNodes) {
-        if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+        if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
+          const cd = this.heistCooldowns.get(hn.id) ?? 0;
+          if (cd > 0) return `${hn.name} · security lockdown (${Math.ceil(cd)}s)`;
           if (!local.masked) return `[X] Mask up to start ${hn.name}`;
           return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${hn.requiredTool}` : ''})`;
-        }
-      }
-      for (const it of this.items) {
-        if (it.holderId || it.inVehicleTrunkId || it.consumed) continue;
-        if (distXZ(local.pos, it.pos) < 3.6 && Math.abs(local.pos.y - it.pos.y) < 2.2 && this.sameRoom(local, it.pos)) {
-          return `[E] Pick up ${it.label}`;
         }
       }
       // [E] enter is refused while any bulk cargo is carried (agentPhysics), so never offer it then
@@ -4329,6 +4560,8 @@ export class GameSimulation {
         }
         return `[E] Enter ${v.label}`;
       }
+      const tooMany = this.nearestLoose(local);
+      if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
     }
 
     for (const a of this.agents) {

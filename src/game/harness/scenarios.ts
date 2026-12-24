@@ -2578,9 +2578,9 @@ const scenarios: Scenario[] = [
       if (car) car.driverId = null;
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
-      const roles = new Set(['quick_stop', 'front_shop']);
+      const roles = new Set(['quick_stop', 'front_shop', 'lab']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops and public buildings have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops, public buildings and the lab have swing doors`);
       }
       doors.forEach((door, i) => {
         const { def } = door;
@@ -4304,6 +4304,29 @@ const scenarios: Scenario[] = [
       const shot = s.shotEvents[s.shotEvents.length - 1];
       expect(shot.hit === 'world' && bot.health === 100, `the deck floor should stop the bullet (hit ${shot.hit}, bot ${bot.health} HP)`);
       expect(Math.abs(shot.to.y - deck.topY) < 0.05, `impact should be on the deck surface (y ${shot.to.y.toFixed(2)} vs ${deck.topY})`);
+    },
+  },
+  {
+    name: 'autopilot (#474): walking out of and into a building works in short slices, as the video recorder calls it',
+    run: (h) => {
+      const s = h.sim;
+      if (s.getLocalVehicle()) h.press('enter_exit');
+      const me = s.getLocalAgent();
+      const home = s.city.buildings.find((b) => b.id === s.career.activeHideoutId)!;
+      const inSlices = (target: string, radius?: number) => {
+        let status = '';
+        for (let i = 0; i < 400 && status !== 'arrived'; i++) ({ status } = h.goto(target, { timeoutSec: 0.15, radius }));
+        return status;
+      };
+      me.pos = { x: home.x - 4, y: me.pos.y, z: home.z };
+      h.wait(0.2);
+      expect(me.insideBuildingId === home.id, 'should start inside the hideout');
+      const van = h.cheatGiveVehicle('van');
+      const parked = s.vehicles.find((v) => v.id === van)!;
+      const out = h.listPOIs().find((p) => p.id === home.id)!.doorway!;
+      parked.pos = { x: out.x + (out.x - home.x) * 0.8, y: 0, z: out.z + (out.z - home.z) * 0.8 };
+      expect(inSlices(van, 3) === 'arrived', `should walk out to the van, stuck at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
+      expect(inSlices(home.id) === 'arrived' && me.insideBuildingId === home.id, `should walk back in, stuck at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
     },
   },
   {
