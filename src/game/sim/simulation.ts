@@ -139,6 +139,7 @@ import {
   querySupportSurface, structuresNear,
 } from './math';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { emptyStash, restock, stashTips } from './secretStash';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import {
@@ -480,6 +481,8 @@ export class GameSimulation {
   private readonly policeFleet = new PoliceFleet();
   private noCarBoxes?: SolidBox[];
   private raidHoldSec = 0;
+  /** Stash tips already texted (#23) */
+  private knownTips: string[] = [];
   private chopShopCooldownSec = 0;
   /** Sim time until which a second Accept replaces the active contract (asked to confirm first) */
   private replaceContractUntil = 0;
@@ -2773,13 +2776,8 @@ export class GameSimulation {
     this.lastLitterResetDay = this.career.day;
 
     // Rooftop & Mezzanine Secret Stash Items
-    for (const id of ['secret_rooftop_stash', 'secret_mezzanine_stash']) {
-      const secret = this.city.secretTriggers.find((s) => s.id === id);
-      if (!secret || this.career.takenSecretCrateIds?.includes(id)) continue;
-      const crate = createItem('cyber_stash', { x: secret.x, y: secret.baseY + 0.25, z: secret.z });
-      crate.secretStashId = id;
-      this.items.push(crate);
-    }
+    restock(this.career, this.city, this.items);
+    this.knownTips = stashTips(this.career, this.city).map((t) => t.id);
     for (const id of this.career.paidSecretIds ?? []) this.sandbox.stunts.discoveredSecrets.add(id);
 
     this.sandbox.pushEvent('Welcome to Harbor City, 1986. Check your phone [P] for work.', 'gold');
@@ -2851,6 +2849,7 @@ export class GameSimulation {
     if (this.career.day !== this.lastLitterResetDay) {
       this.collectedLitterIds.clear();
       this.lastLitterResetDay = this.career.day;
+      this.restockStashes();
     }
 
     if (input.enterExitVehicle) {
@@ -3527,6 +3526,19 @@ export class GameSimulation {
     saveCareerToStorage(this.career);
   }
 
+  /** A new work day: top up the secret stashes, and text any tip you haven't had (#23) */
+  private restockStashes(): void {
+    restock(this.career, this.city, this.items);
+    const tips = stashTips(this.career, this.city);
+    for (const t of tips) if (!this.knownTips.includes(t.id)) this.sandbox.pushEvent(`TEXT, no number: "${t.text}" Saved in your Journal [P]`, 'gold');
+    this.knownTips = tips.map((t) => t.id);
+  }
+
+  /** Whether a secret stash has anything left for you: its glowing ring shows only then */
+  public stashWaiting(id: string): boolean {
+    return !this.career.paidSecretIds?.includes(id) || this.items.some((i) => i.secretStashId === id && !i.consumed);
+  }
+
   /** Dirty cash you pick up goes onto the bundle already in your hands, so a few wallets don't fill every slot */
   private mergeHeldCash(local: AgentState, picked: ItemEntity): boolean {
     const bundle = local.slots
@@ -3847,16 +3859,15 @@ export class GameSimulation {
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
     const skipPickup = (i: ItemEntity) => this.skipPickup(local, i);
     const nearestLoose = this.nearestLoose(local);
-    if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
+    if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) {
+      if (emptyStash(this.career, nearestLoose)) saveCareerToStorage(this.career);
+      return;
+    }
     const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
       this.forgetPlacement(picked);
       this.sandbox.pushEvent(`Picked up ${picked.label}`, 'gold');
-      if (picked.secretStashId) {
-        (this.career.takenSecretCrateIds ??= []).push(picked.secretStashId);
-        picked.secretStashId = undefined;
-        saveCareerToStorage(this.career);
-      }
+      if (emptyStash(this.career, picked)) saveCareerToStorage(this.career);
       return;
     }
 

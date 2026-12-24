@@ -680,6 +680,8 @@ export interface CareerEconomyState {
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   takenSecretCrateIds?: string[];
+  /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
+  secretEmptied?: Record<string, number>;
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;
