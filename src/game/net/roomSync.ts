@@ -1,4 +1,4 @@
-import type { Vec3, VehicleArchetypeId } from '../data/types';
+import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 
 export interface PeerStatePacket {
   peerId: string;
@@ -14,6 +14,19 @@ export interface PeerStatePacket {
   speed: number;
   heldItemLabel: string | null;
   heat: number;
+  /** Optional on-foot pose hints (#342); older clients omit these and show a normal walk. */
+  masked?: boolean;
+  /** Putting the mask on or taking it off (#545) */
+  maskUp?: MaskUpState;
+  aiming?: boolean;
+  carryingBulk?: boolean;
+  /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */
+  keycard?: boolean;
+  labBadge?: boolean;
+  /** A spot they marked on the map for the crew (#398) */
+  pin?: { x: number; z: number };
+  /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
+  riding?: { driverId: string; seat: number };
   ts: number;
 }
 
@@ -22,7 +35,7 @@ export type RoomSyncMessage =
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
-  | { type: 'door'; peerId: string; doorId: string }
+  | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'leave'; peerId: string };
 
 export interface RoomSyncCallbacks {
@@ -30,8 +43,8 @@ export interface RoomSyncCallbacks {
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
   brokenPanes?: () => Iterable<string>;
   onGlass?: (ids: string[], historical: boolean) => void;
-  /** Another player pressed a door's button (#273) */
-  onDoorPressed?: (doorId: string) => void;
+  /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
+  onDoorPressed?: (doorId: string, holdSec?: number) => void;
 }
 
 /**
@@ -117,7 +130,7 @@ export class RoomSyncAdapter {
       this.callbacks.onRemoteEvent(msg.text);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
-      this.callbacks.onDoorPressed?.(msg.doorId);
+      this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -153,8 +166,8 @@ export class RoomSyncAdapter {
   }
 
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
-  public sendDoorPressed(doorId: string): void {
-    this.transmit({ type: 'door', peerId: this.peerId, doorId });
+  public sendDoorPressed(doorId: string, holdSec?: number): void {
+    this.transmit({ type: 'door', peerId: this.peerId, doorId, holdSec });
   }
 
   public dispose(): void {

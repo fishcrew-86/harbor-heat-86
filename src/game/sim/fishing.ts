@@ -41,7 +41,7 @@ export class Fishing {
     if (this.cast) return this.cast.age >= this.cast.bite ? '[E] REEL NOW · Line tight!' : 'Fishing · Wait for the bite…';
     const value = saleValue(c);
     const sell = value ? ` · [G] Sell all $${value} Clean` : '';
-    return (a.utilityBelt.rod ? '[E] Cast · Harbor Rod' : 'Fishing · Equip Harbor Rod [U]') + sell;
+    return (a.utilityBelt.rod ? '[E] Cast · Harbor Rod' : 'Fishing · Order a Harbor Rod on your laptop') + sell;
   }
 
   step(a: AgentState, c: CareerEconomyState, dt: number, interact: boolean, sell: boolean,

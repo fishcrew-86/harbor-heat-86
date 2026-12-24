@@ -36,10 +36,11 @@ Raw HTTP works too: `curl -s 127.0.0.1:4180 -d '{"cmd":"goto","target":"hideout"
 | `observe` | `observe [radius=45]` | Player, vehicle, wallet, heat, blocked bridges, job, heist, raid, `prompt` (what E/F/T does now), **new** events since last observe, nearby vehicles/items/agents/places with distance, compass bearing, and ahead/left/right/behind |
 | `pois` | `pois` | All named destinations |
 | `goto` | `goto <target> [--fast] [timeout=90] [radius=] [--stay-in-car]` | Road-graph autopilot (walks or drives). Targets: POI id, alias (`hideout`, `fence`, `bank`, `lab`, `laundromat`, `chop_shop`, `recycling`), `job`, `waypoint`, a vehicle/item id, or `x,z`. Driving to a narrow-door interior parks at the door, hops out, and walks in. Returns `arrived`/`timeout`/`stuck`/`busted` |
-| `press` | `press <button>` | `interact` (E), `enter_exit` (F), `drop` (G), `hand_off` (T), `toggle_mask` (X), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
+| `press` | `press <button>` | `interact` (E), `enter_exit` (F), `drop` (G), `hand_off` (T), `toggle_mask` (holds X until the mask is on or off, about 3 s), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
 | `hold` | `hold throttle=1 steer=0.3 for=2 [--handbrake] [--sprint] [--fire] [turn=90]` | Raw driving/walking. `steer>0` = right; `turn>0` = turn right on foot |
 | `wait` | `wait <seconds>` | Heists progress while you stay close; heat cools in the Outskirts |
-| `menu` | `menu <action>` | HUD buttons: `accept_freight`, `freight:<0-5>`, `buy_locker`, `buy_sidearm`, `pay_debt`, `take_stash`, `repair_respray`, `ram_bumper`, `upgrade_estate`, `hire_ai_fleet`, `fleet:<slot>:<east\|pier\|park>`, `buy_tool:<tool>`, `buy_gun:<kind>` (ammo if you carry one), `buy_suppressor:<kind>`, `buy_printer:<printer_small\|printer_medium\|printer_huge>`, `buy_front:<id>` |
+| `menu` | `menu <action>` | Phone buttons: `accept_freight`, `freight:<0-5>`, `pay_debt` |
+| `screen` | `screen <action> [key]` | A button on the open item screen. `press interact` at a usable item or counter opens it, a second `press interact` does `screen.main`, and `screen close` shuts it. `help` lists every screen's buttons, e.g. `screen order drill`, `screen take_item 0`, `screen route 1:pier` |
 | `reset` | `reset [seed]` | Fresh career and world |
 | `cheat` | `cheat teleport=x,z clean= dirty= heat= give=<item> tool=<tool> vehicle=<coupe|sedan|van|truck>` | **Test setup only** (new careers start with only the crew sedan; use `vehicle=` to add others) — don't use when judging normal play |
 
@@ -112,8 +113,9 @@ Playwright's bundled Chromium is used when installed (`npx playwright install ch
 
 Run `npm run test:scenarios -- curfew` and `npm run test:scenarios -- air-drops`.
 In town, watch the wallet at 22:00 and 05:00. The blue gantry frames fade over
-15 game minutes. Green and red still indicate bridge access. The Outskirts
-pause the same clock.
+15 game minutes. Green and red still indicate bridge access. Curfew and the
+HUD clock follow the shared Town Clock (which never stops); the Outskirts
+only pause your personal rent clock.
 
 Manual freight and smuggling crates earn 40% extra at handoff or successful
 landing, even if accepted earlier. Jobly shows the current rate. Taxi fares
@@ -146,7 +148,7 @@ The short Yard → East run pays the same as one $600 recycling unit. A 100m sta
 
 ### Laptop orders (#310)
 
-Use `observe` to locate `laptop.placed`. Walk within 2.5 m inside your own hideout. Use `menu buy_tool:jammer`, `menu buy_printer:printer_small` or `menu buy_locker`. The matching [U] buttons are on the laptop. Orders charge once and arrive after 15 simulation seconds. Follow the GPS to Chrome Alley, press [E] to collect, then [E] at home to unpack. Use a van or box truck for bulky orders and return in that vehicle. On foot, unpack inside your home. Check `order` in the observation for time left, carrier and cargo.
+Use `observe` to locate `laptop.placed`. Walk within 2.5 m inside your own hideout. `press interact` to open the laptop, then use `screen order jammer`, `screen order printer_small` or `screen order tool_locker`. Orders charge once and arrive after 15 simulation seconds. Follow the GPS to Chrome Alley, press [E] to collect, then [E] at home to unpack. Use a van or box truck for bulky orders and return in that vehicle. On foot, unpack inside your home. Check `order` in the observation for time left, carrier and cargo.
 ### Dockside fishing (#394)
 
-Use `menu buy_tool:rod` with $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3`. Follow a Fishing diamond on the GPS. At the water, `press interact` to cast and again during the three-second bite window. Walk away to cancel. Observe the fish counts in `player.fish`. At a fishing spot with an empty hand and no active line, `press drop` sells all fish for Clean Cash.
+Order it on the laptop with `screen order rod` and $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3`. Follow a Fishing diamond on the GPS. At the water, `press interact` to cast and again during the three-second bite window. Walk away to cancel. Observe the fish counts in `player.fish`. At a fishing spot with an empty hand and no active line, `press drop` sells all fish for Clean Cash.

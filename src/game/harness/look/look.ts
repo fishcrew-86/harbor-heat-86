@@ -29,7 +29,7 @@ import { parseWords } from '../commands';
 const ROOT = process.cwd();
 const VIEWER_PATH = '/src/game/harness/look/viewer.html';
 
-const UI_TARGETS: Record<string, { selector: string | null; panel?: 'phone' | 'hideout' | 'map' | 'help' | 'debug' }> = {
+const UI_TARGETS: Record<string, { selector: string | null; panel?: 'phone' | 'screen' | 'map' | 'help' | 'debug' }> = {
   hud: { selector: null },
   compass: { selector: '.sr-compass' },
   'top-left': { selector: '.sr-top-left' },
@@ -38,7 +38,8 @@ const UI_TARGETS: Record<string, { selector: string | null; panel?: 'phone' | 'h
   'bottom-right': { selector: '.sr-bottom-right' },
   prompt: { selector: '.sr-prompt' },
   phone: { selector: '.sr-phone-modal', panel: 'phone' },
-  hideout: { selector: '.sr-hq-modal', panel: 'hideout' },
+  // whichever item screen --do opened, e.g. --do "cheat station=laptop" (#542)
+  screen: { selector: '.is-screen', panel: 'screen' },
   map: { selector: '.sr-gps-overlay', panel: 'map' },
   gps: { selector: '.sr-gps' },
   help: { selector: '.sr-help', panel: 'help' },

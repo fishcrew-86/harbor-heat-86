@@ -3,8 +3,9 @@ import { JAMB, LEAF_HEIGHT } from '../sim/shopGlass';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { playGameSfx } from '../audio/sfxPlayer';
 import type { Vec3 } from '../data/types';
-import { SLIDE_PANEL_OFFSETS, SWING_ANGLE, slidePanels, type DoorDef, type DoorState } from '../sim/doors';
+import { SLIDE_PANEL_OFFSETS, SWING_ANGLE, securityLeaves, slidePanels, type DoorDef, type DoorState } from '../sim/doors';
 import { eraGrade, glowsAtNight } from './atmosphere';
+import { holdStill } from './nearDetail';
 
 /**
  * Draws the working doors (#273) from the simulation's door states. Each door is a few merged meshes: its moving
@@ -74,6 +75,26 @@ function hangarWindows(def: DoorDef): THREE.BufferGeometry {
   return mergeGeometries([-1, 0, 1].map((s) => new THREE.PlaneGeometry(w * 0.24, 0.6).translate(s * w * 0.3, def.height * 0.78, 0.1)));
 }
 
+/** One leaf of a keycard door: brushed steel, a wired window and a coloured band; the vault's is thick, ribbed and bolted */
+function securityLeaf(def: DoorDef, side: number): THREE.BufferGeometry {
+  const w = def.width / 2;
+  const h = def.height;
+  if (def.vault) {
+    return mergeGeometries([
+      box(0x8b979c, w, h - 0.02, 0.3, 0, h / 2, 0),
+      ...[0.35, 1.05, 1.75, 2.45].map((y) => box(0x5b6569, w - 0.1, 0.22, 0.38, 0, y, 0)),
+      box(def.accent, 0.16, h - 0.06, 0.34, -side * (w / 2 - 0.09), h / 2, 0),
+      ...[0.7, 1.4, 2.1].flatMap((y) => [-0.32, 0, 0.32].map((x) => box(0x3b4448, 0.09, 0.09, 0.36, x, y, 0))),
+    ]);
+  }
+  return mergeGeometries([
+    box(0xa9b3b5, w, h - 0.02, 0.1, 0, h / 2, 0),
+    box(0x24343a, w * 0.42, 0.75, 0.12, 0, 1.65, 0),
+    box(def.accent, w, 0.14, 0.115, 0, 1.05, 0),
+    box(0x2b3134, 0.03, h - 0.04, 0.112, -side * (w / 2 - 0.015), h / 2, 0),
+  ]);
+}
+
 function frame(def: DoorDef): THREE.BufferGeometry {
   const half = def.width / 2;
   const t = def.wallThickness;
@@ -81,6 +102,10 @@ function frame(def: DoorDef): THREE.BufferGeometry {
   if (def.kind === 'rollup') {
     for (const s of [-1, 1]) for (const z of [-0.11, 0.11]) parts.push(box(0x3a4145, 0.14, def.height, 0.07, s * (half - 0.05), def.height / 2, z));
     parts.push(box(0x24282b, def.width, 0.03, 0.4, 0, 0.1, 0)); // the sill it shuts onto
+  } else if (def.kind === 'security') {
+    const deep = t + 0.08;
+    for (const s of [-1, 1]) parts.push(box(0x4b565a, 0.1, def.height, deep, s * (half + 0.04), def.height / 2, 0));
+    parts.push(box(0x4b565a, def.width + 0.18, 0.12, deep, 0, def.height, 0), box(0x24282b, def.width, 0.02, deep, 0, 0.08, 0));
   } else {
     const reach = half * 3;
     parts.push(box(0x3a3f44, reach, 0.55, 0.5, 0, def.height + 0.07, 0.24)); // top track, over the panels' heads, and floor guide
@@ -95,7 +120,7 @@ function frame(def: DoorDef): THREE.BufferGeometry {
 
 /** The fixed part of a swing door: jambs, a bar over the leaves and one under the lintel, and a threshold */
 function swingFrame(def: DoorDef): THREE.BufferGeometry {
-  const c = def.solid ? 0x3a3f44 : 0x8b9296;
+  const c = def.home ? 0xe6ddc8 : def.solid ? 0x3a3f44 : 0x8b9296;
   const bar = (y: number, h: number, d: number) => box(c, def.width, h, d, 0, y, 0);
   return mergeGeometries([
     ...[-1, 1].map((s) => box(c, JAMB, def.height, 0.16, s * (def.width - JAMB) / 2, def.height / 2, 0)),
@@ -115,8 +140,8 @@ function swingLeaf(def: DoorDef): THREE.BufferGeometry {
     at(0, post, 0.1, LEAF_HEIGHT, c), at(w - post, w, 0.1, LEAF_HEIGHT, c),
     at(post, w - post, 0.1, sill, c), at(post, w - post, LEAF_HEIGHT - post, LEAF_HEIGHT, c),
     at(w - 0.025, w, 0.1, LEAF_HEIGHT, 0x15181a, 0.066), // a dark rubber edge where the leaves meet
-    ...(def.solid ? [at(0.12, w - 0.12, 0.14, 0.42, 0xb8a36a, 0.07)] : []),
-    ...[-1, 1].flatMap((s) => [
+    ...(def.home ? [at(0.3, w - 0.3, 0.32, 1.12, 0xe6ddc8, 0.068), at(0.34, w - 0.34, 0.36, 1.08, c, 0.074), ...[-1, 1].map((s) => box(0xc9a45c, 0.07, 0.07, 0.07, 0.13 - w, 1.05, s * 0.065))] : def.solid ? [at(0.12, w - 0.12, 0.14, 0.42, 0xb8a36a, 0.07)] : []),
+    ...(def.home ? [] : [-1, 1]).flatMap((s) => [
       box(def.solid ? 0xb8a36a : def.accent, w - 0.3, 0.07, 0.04, -w / 2, 1.08, s * 0.1),
       ...[0.2, w - 0.2].map((x) => box(0x3a3f44, 0.05, 0.05, 0.08, -x, 1.08, s * 0.06)),
     ]),
@@ -146,8 +171,12 @@ function panes(...rects: [number, number, number, number][]): THREE.BufferGeomet
 /** Beside the opening, inside and out: [z in door space, which way it faces]. A hangar's panels slide over the wall,
  *  so its outside button stands on a post in front of them. */
 function buttonSpots(def: DoorDef, t: number): [number, number][] {
-  return def.kind === 'rollup' ? [[t / 2 + 0.05, 1], [-t / 2 - 0.05, -1]] : [[SLIDE_PANEL_OFFSETS[1] + 0.7, 1], [-t - 0.05, -1]];
+  return def.kind !== 'slide' ? [[t / 2 + 0.05, 1], [-t / 2 - 0.05, -1]] : [[SLIDE_PANEL_OFFSETS[1] + 0.7, 1], [-t - 0.05, -1]];
 }
+
+/** Past these, a glass door's panes and its shadow are too small to see (metres) */
+const GLASS_RANGE = 120;
+const SHADOW_RANGE = 80;
 
 export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Group; update: (doors: readonly DoorState[], ear: Vec3) => void } {
   const root = new THREE.Group();
@@ -165,6 +194,12 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
     const g = new THREE.Group();
     g.position.set(def.x, def.baseY, def.z);
     g.rotation.y = Math.atan2(def.nx, def.nz);
+    const swung = { now: true }; // set whenever a panel moves
+    holdStill(g, () => {
+      const moved = swung.now;
+      swung.now = false;
+      return moved;
+    });
     const mesh = (geo: THREE.BufferGeometry, m: THREE.Material) => {
       const out = new THREE.Mesh(geo, m);
       out.castShadow = out.receiveShadow = true;
@@ -175,10 +210,12 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       const half = def.width / 2 - JAMB;
       const post = def.solid ? 0.24 : 0.09;
       const metal = def.solid ? steel : shopMetal;
-      mesh(swingFrame(def), metal);
+      const outline = mesh(swingFrame(def), metal);
+      const glazing = [new THREE.Group()]; // groups, as a smashed pane is hidden by itself
+      g.add(glazing[0]);
       const transom = new THREE.Mesh(panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane);
       transom.userData.shopGlass = def.id+'/top';
-      g.add(transom);
+      glazing[0].add(transom);
       const leafGeo = swingLeaf(def);
       const leafGlass = panes([post - half + 0.01, -post, def.solid ? 1.3 : 0.32, LEAF_HEIGHT - post]);
       const panels = [1, -1].map((s) => {
@@ -186,16 +223,24 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
         leaf.position.x = s * half;
         const window = new THREE.Mesh(leafGlass, pane);
         window.userData.shopGlass = def.id+'/'+s;
-        leaf.add(window);
+        const holder = new THREE.Group();
+        holder.add(window);
+        leaf.add(holder);
+        glazing.push(holder);
         return leaf;
       });
       root.add(g);
-      return { light: null, panels, drawn: NaN, moving: 0 };
+      return { light: null, panels, glazing, casters: [outline, ...panels], swung, drawn: NaN, moving: 0 };
     }
     mesh(frame(def), steel);
     const light = mesh(mergeGeometries(buttonSpots(def, def.wallThickness).map(([z, side]) =>
       new THREE.BoxGeometry(0.1, 0.1, 0.06).translate(def.width / 2 + 0.55, 1.46, z + side * 0.06))), shut);
     light.castShadow = false;
+    if (def.kind === 'security') {
+      const panels = [-1, 1].map((s) => mesh(securityLeaf(def, s), steel));
+      root.add(g);
+      return { light, panels, swung, drawn: NaN, moving: 0 };
+    }
     const panelGeo = def.kind === 'slide' ? hangarPanel(def) : curtain(def);
     const panels = Array.from({ length: def.kind === 'slide' ? 4 : 1 }, () => mesh(panelGeo, steel));
     if (def.kind === 'slide') {
@@ -204,7 +249,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       panels[1].scale.x = panels[3].scale.x = 1.08; // the back pair reach behind the front pair, so no light shows between
     }
     root.add(g);
-    return { light, panels, drawn: NaN, moving: 0 };
+    return { light, panels, swung, drawn: NaN, moving: 0 };
   });
 
   const update = (states: readonly DoorState[], ear: Vec3) => {
@@ -212,6 +257,8 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       const rig = rigs[i];
       const dist = Math.hypot(ear.x - def.x, ear.y - def.baseY, ear.z - def.z);
       if (def.kind === 'swing') {
+        for (const pane of rig.glazing!) pane.visible = dist < GLASS_RANGE;
+        for (const part of rig.casters!) part.castShadow = dist < SHADOW_RANGE;
         const near = 1 - dist / SWING_EARSHOT;
         if (near > 0 && moving !== rig.moving) {
           if (moving === 1) playGameSfx(def.solid ? 'swing_door_push' : 'shop_door_push', near);
@@ -220,18 +267,24 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
         rig.moving = moving;
         if (open === rig.drawn) return;
         rig.drawn = open;
+      rig.swung.now = true;
         rig.panels[0].rotation.y = open * SWING_ANGLE;
         rig.panels[1].rotation.y = Math.PI - open * SWING_ANGLE;
         return;
       }
       if (moving !== rig.moving && moving !== 0) {
         const near = 1 - dist / EARSHOT;
-        if (near > 0) playGameSfx(def.kind === 'slide' ? 'hangar_door_slide' : moving > 0 ? 'garage_door_open' : 'garage_door_close', near * near);
+        if (near > 0) playGameSfx(def.kind === 'slide' || def.kind === 'security' ? 'hangar_door_slide' : moving > 0 ? 'garage_door_open' : 'garage_door_close', near * near);
       }
       rig.moving = moving;
       if (open === rig.drawn) return;
       rig.drawn = open;
+      rig.swung.now = true;
       rig.light!.material = open > 0 ? opened : shut;
+      if (def.kind === 'security') {
+        securityLeaves(def, open).forEach((x, k) => { rig.panels[k].position.x = x; });
+        return;
+      }
       if (def.kind === 'slide') {
         slidePanels(def, open).forEach((p, k) => rig.panels[k].position.set(p.along, 0, p.out));
         return;

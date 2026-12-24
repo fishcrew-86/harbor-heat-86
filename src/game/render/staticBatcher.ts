@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { nightGlowSignature } from './atmosphere';
+import { nearGroupOf } from './nearDetail';
 
 /**
  * Static scene batching: the city is built from hundreds of small boxes, each its own mesh with its own
@@ -79,7 +80,7 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
   const rootInverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
 
   const canonical = new Map<string, THREE.Material>();
-  const groups = new Map<string, { material: THREE.Material; cast: boolean; receive: boolean; order: number; parts: THREE.BufferGeometry[]; sources: THREE.Mesh[] }>();
+  const groups = new Map<string, { material: THREE.Material; cast: boolean; receive: boolean; order: number; near: number; parts: THREE.BufferGeometry[]; sources: THREE.Mesh[] }>();
   let meshesBefore = 0;
   const center = new THREE.Vector3();
 
@@ -128,12 +129,13 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
     geo.morphAttributes = {};
     geo.clearGroups();
 
+    const near = nearGroupOf(mesh); // drawn only near the camera, so never merged with what always is
     mesh.getWorldPosition(center);
     const cell = `${Math.floor(center.x / CELL)},${Math.floor(center.z / CELL)}`;
-    const gk = `${key}#${mesh.castShadow}${mesh.receiveShadow}#${mesh.renderOrder}#${cell}`;
+    const gk = `${key}#${mesh.castShadow}${mesh.receiveShadow}#${mesh.renderOrder}#${cell}#${near?.uuid ?? ''}`;
     let g = groups.get(gk);
     if (!g) {
-      g = { material, cast: mesh.castShadow, receive: mesh.receiveShadow, order: mesh.renderOrder, parts: [], sources: [] };
+      g = { material, cast: mesh.castShadow, receive: mesh.receiveShadow, order: mesh.renderOrder, near: near?.userData.nearRange ?? 0, parts: [], sources: [] };
       groups.set(gk, g);
     }
     g.parts.push(geo);
@@ -153,6 +155,7 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
     batch.castShadow = g.cast;
     batch.receiveShadow = g.receive;
     batch.renderOrder = g.order;
+    if (g.near) batch.userData.nearRange = g.near;
     batch.matrixAutoUpdate = false;
     root.add(batch);
     batch.updateMatrix();

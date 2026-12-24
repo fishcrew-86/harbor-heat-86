@@ -96,7 +96,7 @@ export function dropActiveItem(agent: AgentState, items: ItemEntity[], tossSpeed
 /**
  * Enforces Compact vs Heavy Bulk rules:
  * - Compact items fit in any vehicle trunk.
- * - Heavy Bulk items (Bank Vault Gold Duffels, Freight Pallets) require Cargo Van or Freight Truck!
+ * - Heavy Bulk items (Bank Vault Gold Duffels, Freight Pallets) require a pickup, van or truck!
  */
 export function loadOrUnloadVehicleTrunk(
   agent: AgentState,
@@ -122,7 +122,7 @@ export function loadOrUnloadVehicleTrunk(
       return { ok: false, message: 'Steel needs a box truck. Pin yours in Jobly [P].' };
     }
     if (active.category === 'bulk' && !spec.canHoldBulk) {
-      return { ok: false, message: `${active.label} is HEAVY BULK—requires Cargo Van or Freight Truck!` };
+      return { ok: false, message: `${active.label} is HEAVY BULK—requires a pickup, van or truck!` };
     }
     agent.slots[agent.activeSlot] = null;
     active.holderId = null;
@@ -164,7 +164,11 @@ export function handOffActiveItem(
   return { ok: true, item: active };
 }
 
-export function spillOneItemOnImpact(agent: AgentState, items: ItemEntity[]): ItemEntity | null {
+export function spillOneItemOnImpact(
+  agent: AgentState,
+  items: ItemEntity[],
+  roll: () => number = Math.random
+): ItemEntity | null {
   for (let i = 0; i < agent.slots.length; i++) {
     const id = agent.slots[i];
     if (!id) continue;
@@ -173,7 +177,7 @@ export function spillOneItemOnImpact(agent: AgentState, items: ItemEntity[]): It
     agent.slots[i] = null;
     item.holderId = null;
     item.grounded = false;
-    const angle = Math.random() * Math.PI * 2;
+    const angle = roll() * Math.PI * 2;
     item.pos = { x: agent.pos.x, y: agent.pos.y + 1.5, z: agent.pos.z };
     item.vel = { x: Math.cos(angle) * 5.0, y: 5.5, z: Math.sin(angle) * 5.0 };
     return item;

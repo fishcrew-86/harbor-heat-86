@@ -158,6 +158,11 @@ class Driver {
     await this.page.evaluate((p) => window.__HARBOR_HEAT_DEBUG__!.setFreePose(p), pose);
   }
 
+  /** A real key press, for what the harness has no button for ([C] changes the camera) */
+  async key(key: string): Promise<void> {
+    await this.page.keyboard.press(key);
+  }
+
   async hud(visible: boolean): Promise<void> {
     await this.page.evaluate((v) => window.__HARBOR_HEAT_DEBUG__!.setHudVisible(v), visible);
   }
@@ -185,11 +190,16 @@ async function freight(d: Driver): Promise<string[]> {
   };
   const press = (button: 'interact' | 'enter_exit') => d.run({ cmd: 'press', button });
   const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  // The autopilot doesn't avoid traffic, and bumping a cruiser would end the job in an arrest (#474): this shows freight, not a chase
+  const go: Driver['goto'] = (target, opts = {}) => d.goto(target, { ...opts, onSlice: async (sec, ob) => {
+    if (ob.heat > 0) await d.run({ cmd: 'cheat', heat: 0 });
+    await opts.onSlice?.(sec, ob);
+  } });
 
   await d.caption('Sedans cannot haul bulk freight: get the cargo van');
   await press('enter_exit');
   const vanId = ((await d.run({ cmd: 'cheat', giveVehicle: 'van' })).result as string[])[0].replace('vehicle:', '');
-  must(await d.goto(vanId, { radius: 3 }), 'walk to van');
+  must(await go(vanId, { radius: 3 }), 'walk to van');
   await press('enter_exit');
 
   await d.caption('Accept a freight pallet job');
@@ -198,14 +208,14 @@ async function freight(d: Driver): Promise<string[]> {
   await d.wait(1.5);
 
   await d.caption('Driving the van to the pallet pickup');
-  must(await d.goto('job', { fast: true }), 'drive to pickup');
+  must(await go('job', { fast: true }), 'drive to pickup');
   await press('enter_exit');
 
   await d.caption('Grab the pallet');
   o = await obs();
   const pallet = o.nearby.items.find((i) => i.kind === 'freight_pallet');
   if (!pallet) throw new Error('pallet not found at pickup');
-  must(await d.goto(pallet.id, { radius: 2 }), 'walk to pallet');
+  must(await go(pallet.id, { radius: 2 }), 'walk to pallet');
   d.rec(true); // clip 1: grab, carry to the rear doors, load
   await press('interact');
   await d.wait(0.3);
@@ -213,7 +223,7 @@ async function freight(d: Driver): Promise<string[]> {
   await d.wait(0.3);
 
   await d.caption('Load it into the van trunk');
-  must(await d.goto(`rear:${vanId}`, { radius: 1.2 }), 'walk to rear bumper');
+  must(await go(`rear:${vanId}`, { radius: 1.2 }), 'walk to rear bumper');
   await press('interact');
   await d.wait(0.5);
   await d.still('load_preview');
@@ -226,7 +236,7 @@ async function freight(d: Driver): Promise<string[]> {
   d.rec(false);
   await d.caption('Back in the van: deliver to the docks');
   // Agents are pushed out of car bodies, so a van's centre is ~3 m from where you can stand at its side.
-  must(await d.goto(vanId, { radius: 3.6 }), 'walk back to van');
+  must(await go(vanId, { radius: 3.6 }), 'walk back to van');
   await press('enter_exit');
   await d.wait(0.5);
   const before = (await obs()).wallet.clean;
@@ -234,7 +244,7 @@ async function freight(d: Driver): Promise<string[]> {
   let lastFast = -99;
   let fastShots = 0;
   // the job target disappears the moment the pallet is delivered, so "unknown_target" here means done
-  const drive = await d.goto('job', {
+  const drive = await go('job', {
     fast: true,
     maxSec: 300,
     onSlice: async (sec, ob) => {
@@ -579,8 +589,58 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   return log;
 }
 
+/** Masking up (#545). Long: record one view at a time with maskup-street, -front, -first, -switch or -home. */
+async function maskup(d: Driver, only?: string): Promise<string[]> {
+  const STILLS = [1, 2.2, 2.4, 2.55, 2.7, 2.8, 2.9, 3, 3.1, 3.2];
+  const pull = async (name: string, throttle = 0, during?: (t: number) => Promise<void>) => {
+    d.rec(true);
+    await d.wait(0.5);
+    let shot = 0;
+    for (let t = 0; t < 3.24; t += d.slice) {
+      await d.run({ cmd: 'hold', input: { mask: t < 2.1, throttle }, seconds: d.slice });
+      await d.frame();
+      await during?.(t);
+      if (t >= STILLS[shot]) await d.still(`${name}_${STILLS[shot++]}`);
+    }
+    await d.wait(1);
+    await d.still(`${name}_done`);
+    d.rec(false);
+  };
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.wait(1);
+  const home = (await d.run({ cmd: 'observe' })).obs!.player.pos; // a new game starts in the hideout
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const start = { x: road.x + 9, z: road.z + 18 };
+  for (const view of ['street', 'front', 'first', 'switch', 'home']) {
+    if (only && view !== only) continue;
+    await d.freeCam(null);
+    await d.run({ cmd: 'cheat', teleport: { x: home.x, z: home.z, yaw: Math.PI } });
+    if ((await d.run({ cmd: 'observe' })).obs!.player.masked) await d.run({ cmd: 'press', button: 'toggle_mask' });
+    await d.caption(view === 'home' ? 'Mask on, then off, at the hideout' : `Masking up (${view})`);
+    if (view === 'home') {
+      await d.wait(0.5);
+      await pull('home_on');
+      await pull('home_off');
+      continue;
+    }
+    await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z, yaw: 0 } });
+    if (view === 'front') await d.freeCam([start.x + 1.1, 1.75, start.z + 2.6, start.x, 1.35, start.z]);
+    if (view === 'first') await d.key('KeyC');
+    await d.wait(1);
+    let switched = 0;
+    await pull(view, view === 'street' ? 0.5 : 0, view !== 'switch' ? undefined : async (t) => {
+      if (switched === 0 && t > 2.5) { switched = 1; await d.key('KeyC'); }
+      if (switched === 1 && t > 2.95) { switched = 2; await d.key('KeyC'); }
+    });
+    if (view === 'first') await d.key('KeyC');
+    await d.freeCam(null);
+  }
+  return [];
+}
+
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians,
-  'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2) };
+  'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
+  maskup, ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

@@ -145,6 +145,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     shortLabel: 'Tech Crate',
     weightKg: 22,
   },
+  lab_sample: {
+    kind: 'lab_sample',
+    category: 'compact',
+    label: 'SynChem Sample Case',
+    value: 1500,
+    colorHex: 0xe08a2e,
+    illicit: true,
+    bustFine: 300,
+    shortLabel: 'Sample Case',
+  },
   vault_duffel: {
     kind: 'vault_duffel',
     category: 'bulk',

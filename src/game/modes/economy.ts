@@ -4,19 +4,29 @@ import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
 import type { BuildingDef, CareerEconomyState, CityConfig, ItemKind, UtilityToolId } from '../data/types';
 
+export const SAVE_SCHEMA_VERSION = 2;
 const STORAGE_KEY = 'harbor_heat_save_v1';
 const careerStorageKeys = new WeakMap<CareerEconomyState, string>();
+const ephemeralCareers = new WeakSet<CareerEconomyState>();
 /** Saves written before the Harbor Heat '86 rename; read once so nobody loses progress. */
 const LEGACY_STORAGE_KEY = 'chrome_harbor_sandbox_v1';
 
+/** Mark a non-local player session's career so saveCareerToStorage never writes it to localStorage. */
+export function markEphemeralCareer(state: CareerEconomyState): void {
+  ephemeralCareers.add(state);
+}
+
 export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
   return {
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    nextIdSeq: 0,
     week: 1,
     day: 1,
     lastWeekSummary: null,
@@ -32,6 +42,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     restedSec: 0,
     restedTier: 0,
     launderedTodayByFront: {},
+    frontSafes: {},
     loanSharkDebt: 0,
     dailyRent: WORK_WEEK_RENT[1],
     realEstateTier: 1,
@@ -76,38 +87,78 @@ export function loadCareerFromStorage(bayIndex = 1, profile?: string): CareerEco
   return career;
 }
 
+/**
+ * The save a browser tab plays on. Bay 1 (or no `?bay=`, or a bay that doesn't exist) keeps the original save; every
+ * other bay has its own, so two tabs never overwrite each other (#481). A save made before that is copied to the bay it
+ * was last played in, whichever bay opens first: playing on the original save marks it as bay 1's.
+ */
+export function careerProfileForBay(base: string, bay: number | undefined, bays: readonly { bayIndex: number }[]): string {
+  const ownSave = (index: unknown) => index !== 1 && bays.some((b) => b.bayIndex === index);
+  const profileOf = (index: number) => `${base}-bay${index}`;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const shared = localStorage.getItem(`${STORAGE_KEY}:${base}`);
+      const owner = shared ? JSON.parse(shared).bayIndex : undefined;
+      if (shared && ownSave(owner) && !localStorage.getItem(`${STORAGE_KEY}:${profileOf(owner)}`)) {
+        localStorage.setItem(`${STORAGE_KEY}:${profileOf(owner)}`, shared);
+      }
+    } catch {
+      // an unreadable shared save has nothing to move
+    }
+  }
+  return bay !== undefined && ownSave(bay) ? profileOf(bay) : base;
+}
+
+/** Pure, lossless save migration (preserves heat, raids, bayIndex, and schemaVersion > 2). */
+export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex = 1): CareerEconomyState {
+  const parsed = { ...raw } as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown };
+  // Migrate pre-rename saves (Syndicate Debt -> Loan Shark Debt)
+  if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
+  delete parsed.syndicateDebt;
+  delete parsed.ownedVehicleArchetypes; // removed unwired vehicle-buying field
+  const validBay = typeof parsed.bayIndex === 'number' && Number.isFinite(parsed.bayIndex) && parsed.bayIndex >= 1
+    ? Math.round(parsed.bayIndex)
+    : fallbackBayIndex;
+  const defaults = createInitialCareerState(validBay);
+  for (const tool of Object.keys(defaults.utilityBelt) as UtilityToolId[]) {
+    const owned = parsed.utilityBelt?.[tool];
+    if (typeof owned === 'boolean') defaults.utilityBelt[tool] = owned;
+  }
+  const storedGear = Array.isArray(parsed.storedGear) ? [...parsed.storedGear] : [];
+  for (const tool of equippedTools(defaults.utilityBelt).slice(3)) {
+    defaults.utilityBelt[tool] = false;
+    storedGear.push({ tool });
+  }
+  const incomingVersion = typeof parsed.schemaVersion === 'number' && Number.isFinite(parsed.schemaVersion)
+    ? parsed.schemaVersion
+    : 1;
+  return {
+    ...defaults,
+    ...parsed,
+    schemaVersion: Math.max(SAVE_SCHEMA_VERSION, incomingVersion),
+    nextIdSeq: typeof parsed.nextIdSeq === 'number' && Number.isFinite(parsed.nextIdSeq) ? Math.max(0, Math.floor(parsed.nextIdSeq)) : 0,
+    fleetContracts: Array.from({ length: parsed.aiFleetCount ?? 0 }, (_, i) =>
+      parsed.fleetContracts?.[i] ?? newContract()),
+    placeableInventory: parsed.safeDirtyCash === undefined
+      ? [...(parsed.placeableInventory ?? []), { id: 'legacy_stash', kind: 'strongbox', value: 0 }]
+      : parsed.placeableInventory ?? [],
+    utilityBelt: defaults.utilityBelt,
+    storedGear,
+    storedRoadCars: parsed.storedRoadCars ?? {},
+    vehicleCondition: parsed.vehicleCondition ?? {},
+    bayIndex: validBay,
+  };
+}
+
 function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyState {
   if (typeof localStorage === 'undefined') return createInitialCareerState(bayIndex);
   try {
     const raw = localStorage.getItem(key) ?? (key === STORAGE_KEY ? localStorage.getItem(LEGACY_STORAGE_KEY) : null);
     if (!raw) return createInitialCareerState(bayIndex);
-    const parsed = JSON.parse(raw) as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown };
-    // Migrate pre-rename saves (Syndicate Debt -> Loan Shark Debt)
-    if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
-    delete parsed.syndicateDebt;
-    delete parsed.ownedVehicleArchetypes; // removed unwired vehicle-buying field
-    const defaults = createInitialCareerState(bayIndex);
-    for (const tool of Object.keys(defaults.utilityBelt) as UtilityToolId[]) {
-      const owned = parsed.utilityBelt?.[tool];
-      if (typeof owned === 'boolean') defaults.utilityBelt[tool] = owned;
-    }
-    const storedGear = parsed.storedGear ?? [];
-    for (const tool of equippedTools(defaults.utilityBelt).slice(3)) {
-      defaults.utilityBelt[tool] = false;
-      storedGear.push({ tool });
-    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const migrated = migrateCareerSave(parsed, bayIndex);
     return {
-      ...defaults,
-      ...parsed,
-      fleetContracts: Array.from({ length: parsed.aiFleetCount ?? 0 }, (_, i) =>
-        parsed.fleetContracts?.[i] ?? newContract()),
-      placeableInventory: parsed.safeDirtyCash === undefined
-        ? [...(parsed.placeableInventory ?? []), { id: 'legacy_stash', kind: 'strongbox', value: 0 }]
-        : parsed.placeableInventory ?? [],
-      utilityBelt: defaults.utilityBelt,
-      storedGear,
-      storedRoadCars: parsed.storedRoadCars ?? {},
-      vehicleCondition: parsed.vehicleCondition ?? {},
+      ...migrated,
       bayIndex,
       heat: 0,
       bustedTimer: 0,
@@ -138,6 +189,7 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
   for (const id of Object.keys(state.launderedTodayByFront)) {
     if (!validFrontIds.has(id)) delete state.launderedTodayByFront[id];
   }
+  returnLostFrontSafes(state);
 
   // 3. Hidden storage (#45): drop any unknown item kinds, keep valid stashed items
   state.hiddenItems = (state.hiddenItems ?? []).filter((entry) => Boolean(entry && ITEM_TEMPLATES[entry.kind]));
@@ -267,17 +319,20 @@ export function lowerExposure(state: CareerEconomyState, amount: number): number
 
 export const BANK_WITHDRAWAL = 1000;
 
-/** At the bank: the whole Wallet goes into the Bank, or with an empty Wallet $1,000 comes out. */
-export function useBankCounter(state: CareerEconomyState): { ok: boolean; msg: string } {
-  if (state.cleanCash > 0) {
-    const amount = state.cleanCash;
-    state.bankCash += amount;
-    state.cleanCash = 0;
-    saveCareerToStorage(state);
-    return { ok: true, msg: `Deposited $${amount.toLocaleString()} into the Bank ($${state.bankCash.toLocaleString()} safe).` };
-  }
-  const amount = Math.min(BANK_WITHDRAWAL, state.bankCash);
-  if (amount <= 0) return { ok: false, msg: 'Your Wallet and Bank account are both empty.' };
+/** At the bank: the whole Wallet goes into the Bank */
+export function depositWallet(state: CareerEconomyState): { ok: boolean; msg: string } {
+  const amount = state.cleanCash;
+  if (amount <= 0) return { ok: false, msg: 'Your Wallet is empty.' };
+  state.bankCash += amount;
+  state.cleanCash = 0;
+  saveCareerToStorage(state);
+  return { ok: true, msg: `Deposited $${amount.toLocaleString()} into the Bank ($${state.bankCash.toLocaleString()} safe).` };
+}
+
+/** At the bank: up to this much comes out into the Wallet */
+export function withdrawFromBank(state: CareerEconomyState, wanted: number): { ok: boolean; msg: string } {
+  const amount = Math.min(wanted, state.bankCash);
+  if (!(amount > 0)) return { ok: false, msg: 'Your Bank account is empty.' };
   state.bankCash -= amount;
   state.cleanCash += amount;
   saveCareerToStorage(state);
@@ -314,8 +369,8 @@ export function stashDirtyCash(state: CareerEconomyState): { ok: boolean; msg: s
 }
 
 /**
- * From the hideout terminal: the whole stash comes back out onto you. A separate button rather than a second
- * [E] press, so pressing [E] twice at the hideout can't undo the stash.
+ * The whole stash comes back out onto you. A separate button on its screen rather than another [E] press, so
+ * pressing [E] twice can't undo the stash.
  */
 export function takeFromStash(state: CareerEconomyState): { ok: boolean; msg: string } {
   if (state.hideoutDirtyCash <= 0) return { ok: false, msg: 'The hideout stash is empty.' };
@@ -327,23 +382,41 @@ export function takeFromStash(state: CareerEconomyState): { ok: boolean; msg: st
 }
 
 export function saveCareerToStorage(state: CareerEconomyState): void {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined' || ephemeralCareers.has(state)) return;
   try {
+    if (!state.schemaVersion || state.schemaVersion < SAVE_SCHEMA_VERSION) state.schemaVersion = SAVE_SCHEMA_VERSION;
     localStorage.setItem(careerStorageKeys.get(state) ?? STORAGE_KEY, JSON.stringify(state));
   } catch {
     // ignore quota errors
   }
 }
 
-export function updateBridgeRoadblocks(state: CareerEconomyState, city: CityConfig): void {
+/** Leaving the page: keeps the time of day in the save that's already there, and touches nothing else in it */
+export function saveTownClock(state: CareerEconomyState): void {
+  if (typeof localStorage === 'undefined' || ephemeralCareers.has(state) || !state.townClock) return;
+  const key = careerStorageKeys.get(state) ?? STORAGE_KEY;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), townClock: state.townClock }));
+  } catch {
+    // an unreadable or full save stays as it is
+  }
+}
+
+export function updateBridgeRoadblocks(
+  state: CareerEconomyState,
+  city: CityConfig,
+  heat: number,
+  clock: { timeSec: number; day: number }
+): void {
   const exitBridges = city.bridges.filter((b) => b.kind === 'city_exit');
-  if (state.heat < HEAT.lockdown) {
+  if (heat < HEAT.lockdown) {
     state.blockedBridgeIds = [];
     return;
   }
   if (state.blockedBridgeIds.length === 2) return;
   // Dynamically barricade 2 of the 3 Exit Bridges, leaving 1 shifting bridge open!
-  const openIdx = Math.floor((state.dayTimeSec / 35 + state.day) % exitBridges.length);
+  const openIdx = Math.floor((clock.timeSec / 35 + clock.day) % exitBridges.length);
   state.blockedBridgeIds = exitBridges.filter((_, idx) => idx !== openIdx).map((b) => b.id);
 }
 
@@ -360,6 +433,7 @@ export function tickCareerEconomy(
   // Phase-gated Day Clock: pauses while inside Outskirts Settlement!
   state.clockPausedInOutskirts = inOutskirts;
   if (!inOutskirts) {
+    if (tickFrontSafes(state, city, dt, pushEvent)) saveCareerToStorage(state);
     state.dayTimeSec += dt;
     if (state.dayTimeSec >= state.dayLengthSec) {
       advanceWorkDay(state, city, pushEvent, roll);
@@ -375,18 +449,15 @@ export function tickCareerEconomy(
       const raid = state.activeRaid;
       const loss = Math.min(state.dirtyCash, 4500);
       state.dirtyCash -= loss;
-      // A raid brought on by a laundering drop goes through the front's books: the drop's clean cash is seized
-      // from the Bank and the counter is shut for the rest of the day.
-      const books = Math.min(raid.stakeClean ?? 0, state.bankCash);
-      state.bankCash -= books;
-      if (raid.stakeClean !== undefined) state.launderedTodayByFront[raid.frontId] = FRONT_DAILY_LAUNDER_CAP;
-      const seized = [loss > 0 ? `$${loss.toLocaleString()} Dirty Cash` : '', books > 0 ? `$${books.toLocaleString()} laundered cash from the Bank` : ''].filter(Boolean);
-      pushEvent(`RAID COMPLETED at ${raid.frontName}! Seized ${seized.length ? seized.join(' and ') : 'nothing'}${raid.stakeClean !== undefined ? ' · counter shut for today' : ''}.`, 'alert');
+      const safe = seizeFrontSafe(state, raid.frontId);
+      if (raid.fromDrop) state.launderedTodayByFront[raid.frontId] = FRONT_DAILY_LAUNDER_CAP;
+      const seized = [loss > 0 ? `$${loss.toLocaleString()} Dirty Cash` : '', safe > 0 ? `$${safe.toLocaleString()} from the safe` : ''].filter(Boolean);
+      pushEvent(`RAID COMPLETED at ${raid.frontName}! Seized ${seized.length ? seized.join(' and ') : 'nothing'}${raid.fromDrop ? ' · counter shut for today' : ''}.`, 'alert');
       state.activeRaid = null;
       saveCareerToStorage(state);
     }
-  } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && Math.random() < dt * 0.012) {
-    const frontId = state.ownedFrontIds[Math.floor(Math.random() * state.ownedFrontIds.length)];
+  } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && roll() < dt * 0.012) {
+    const frontId = state.ownedFrontIds[Math.floor(roll() * state.ownedFrontIds.length)];
     const front = city.frontBusinesses.find((f) => f.id === frontId);
     if (front) {
       state.activeRaid = {
@@ -408,7 +479,6 @@ export function tickCareerEconomy(
     if (state.heatClearTimer >= 4.5) {
       state.heatClearTimer = 0;
       state.heat = Math.max(0, state.heat - 1);
-      updateBridgeRoadblocks(state, city);
       pushEvent(state.heat === 0 ? 'OUTSKIRTS SAFE: Criminal Heat cleared!' : `Heat cooling in Outskirts (${state.heat}/5)...`, 'success');
     }
   } else {
@@ -480,7 +550,7 @@ export function advanceWorkDay(
     const netWorth =
       cleanFunds(state) +
       state.dirtyCash +
-      state.hideoutDirtyCash + state.safeDirtyCash +
+      state.hideoutDirtyCash + state.safeDirtyCash + cashInFrontSafes(state) +
       state.ownedFrontIds.length * 9000 +
       state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0) +
       (state.realEstateTier - 1) * 18000 -
@@ -566,13 +636,13 @@ export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, fr
 }
 
 /** Laundering rules agreed by the crew on #21 */
-export const FRONT_DAILY_LAUNDER_CAP = 10000;
+export { FRONT_DAILY_LAUNDER_CAP };
 export const FIRST_FRONT_DIRTY_MULTIPLIER = 3;
 export const FRONT_REFUSES_AT_HEAT = 3;
 
 /**
- * Drop dirty cash on you at an owned front: it comes back as clean cash in the Bank at the front's rate, up to
- * FRONT_DAILY_LAUNDER_CAP per front per day. At heat 3+ the front refuses ("cops are watching the place"); at
+ * Drop dirty cash on you at an owned front: it goes into the safe and turns into clean cash in the Bank bit by bit, at
+ * the front's rate (frontSafe.ts), up to FRONT_DAILY_LAUNDER_CAP per front per day. At heat 3+ the front refuses ("cops are watching the place"); at
  * heat 1-2 each drop may bring a raid on that front (raidRiskPerDrop per heat level). `roll` is injectable for tests.
  */
 export function launderAtFront(
@@ -586,16 +656,16 @@ export function launderAtFront(
   if (state.heat >= FRONT_REFUSES_AT_HEAT) return { ok: false, msg: `${front.name} won't take your cash at heat ${state.heat}: the cops are watching the place.` };
   const done = state.launderedTodayByFront[frontId] ?? 0;
   const room = FRONT_DAILY_LAUNDER_CAP - done;
-  if (room <= 0) return { ok: false, msg: `${front.name} has washed its $${FRONT_DAILY_LAUNDER_CAP.toLocaleString()} for today. Come back tomorrow.` };
+  if (room <= 0) return { ok: false, msg: `${front.name} has taken its $${FRONT_DAILY_LAUNDER_CAP.toLocaleString()} for today. Come back tomorrow.` };
   const amount = Math.min(state.dirtyCash, room);
   if (amount <= 0) return { ok: false, msg: 'No dirty cash on you to drop.' };
   state.dirtyCash -= amount;
   const cleanOut = Math.round(amount * front.launderRate);
-  state.bankCash += cleanOut; // laundered money comes out as bankable clean cash
+  putInFrontSafe(state, frontId, amount);
   state.launderedTodayByFront[frontId] = done + amount;
   let raided = false;
   if (state.heat > 0 && !state.activeRaid && roll() < front.raidRiskPerDrop * state.heat) {
-    state.activeRaid = { frontId: front.id, frontName: front.name, x: front.x, z: front.z, timeRemainingSec: 55, active: true, stakeClean: cleanOut };
+    state.activeRaid = { frontId: front.id, frontName: front.name, x: front.x, z: front.z, timeRemainingSec: 55, active: true, fromDrop: true };
     raided = true;
   }
   saveCareerToStorage(state);
@@ -603,19 +673,8 @@ export function launderAtFront(
   return {
     ok: true,
     raided,
-    msg: `Laundered $${amount.toLocaleString()} Dirty -> +$${cleanOut.toLocaleString()} Clean to the Bank (${Math.round(front.launderRate * 100)}%) · $${left.toLocaleString()} left today${raided ? ` · THE COPS NOTICED: RAID INCOMING. Hold the front or lose the $${cleanOut.toLocaleString()}` : ''}`,
+    msg: `$${amount.toLocaleString()} Dirty in the safe -> $${cleanOut.toLocaleString()} Clean to the Bank as it's laundered · all done in ${launderTimeLeft(launderSecLeft(state, frontId))} · $${left.toLocaleString()} left today${raided ? ` · THE COPS NOTICED: RAID INCOMING. Hold the front or lose the $${cashInFrontSafe(state, frontId).toLocaleString()} in the safe` : ''}`,
   };
-}
-
-export function upgradeRealEstate(state: CareerEconomyState): { ok: boolean; msg: string } {
-  if (state.realEstateTier >= 3) return { ok: false, msg: 'Max Outskirts Real Estate tier reached!' };
-  const nextTier = (state.realEstateTier + 1) as 2 | 3;
-  const spec = REAL_ESTATE_TIERS[nextTier];
-  if (!payClean(state, spec.costClean)) return { ok: false, msg: `Need $${spec.costClean.toLocaleString()} Clean Cash.` };
-  state.realEstateTier = nextTier;
-  state.powerCapacity = Math.max(state.powerCapacity, spec.powerCap);
-  saveCareerToStorage(state);
-  return { ok: true, msg: `Upgraded HQ to ${spec.name}! (${spec.powerCap} Power Limit, ${spec.maxAiFleet} AI Fleet slots)` };
 }
 
 /**
@@ -685,11 +744,16 @@ export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg:
   return { ok: true, msg: `Dispatched AI Company Van #${state.aiFleetCount} across Harbor City!` };
 }
 
-export function startNextFreightJob(state: CareerEconomyState, index: number): { ok: boolean; msg: string } {
+export function startNextFreightJob(
+  state: CareerEconomyState,
+  index: number,
+  nextId: (prefix: string) => string = (prefix) => `${prefix}_${Date.now()}`,
+  hour: number = gameHours(state)
+): { ok: boolean; msg: string } {
   const tpl = FREIGHT_JOBS[index];
   if (!tpl || state.freightCompleted < tpl.unlock) return { ok: false, msg: 'Finish more freight runs to unlock this route.' };
   state.activeFreightJob = {
-    id: `freight_${Date.now()}`,
+    id: nextId('freight'),
     offerIndex: index,
     kind: tpl.kind,
     title: tpl.title,
@@ -698,7 +762,7 @@ export function startNextFreightJob(state: CareerEconomyState, index: number): {
     payoutClean: tpl.payoutClean,
     pickedUp: false,
   };
-  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, gameHours(state)) : tpl.payoutClean;
+  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
   return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 

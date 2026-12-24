@@ -1,4 +1,5 @@
 import type { BuildingDef, CityConfig, RoadDef } from './types';
+import { isShopFurniture } from './exchangeShops';
 import { propColliderBox, type PropAssetId, type PropInstance } from './propLibrary';
 import { querySupportSurface } from '../sim/math';
 import { findStreetLampPositions, isInsideRoad } from './streetLamps';
@@ -231,7 +232,7 @@ function buildLayout(city: CityConfig): StreetLayout {
   const runwayIds = new Set(city.landingStrips?.map((strip) => strip.id));
   const noKerb = (r: RoadDef) => r.shape === 'circle' || r.surface === 'dirt' || runwayIds.has(r.id);
   const buildingRects = city.buildings.map((bd) => rectOf(bd.x, bd.z, bd.width, bd.depth));
-  const interiorRects = city.buildings.filter((bd) => bd.interior).map((bd) => rectOf(bd.x, bd.z, bd.width, bd.depth, 1.5));
+  const interiorRects = city.buildings.filter((bd) => bd.interior && bd.interior.dressing !== 'walk_in').map((bd) => rectOf(bd.x, bd.z, bd.width, bd.depth, 1.5));
   const blockers: Rect[] = [
     ...city.decks.map((d) => rectOf(d.x, d.z, d.width, d.depth, 1)),
     ...city.pillars.map((p) => rectOf(p.x, p.z, p.width, p.depth, 1)),
@@ -239,7 +240,8 @@ function buildLayout(city: CityConfig): StreetLayout {
       const len = Math.abs(r.dirX) > Math.abs(r.dirZ) ? [r.length, r.width] : [r.width, r.length];
       return rectOf(r.x, r.z, len[0], len[1], 2);
     }),
-    ...city.props.map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
+    // a shop's own furniture stands behind its walls: it takes no pavement from the people outside
+    ...city.props.filter((p) => !isShopFurniture(p.id) && !p.id.startsWith('wi_')).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
   ];
   const circles: { x: number; z: number; r: number }[] = [
     ...city.freightNodes.map((n) => ({ x: n.x, z: n.z, r: n.radius + 2.5 })),
@@ -347,7 +349,9 @@ function buildLayout(city: CityConfig): StreetLayout {
   const distToRoad = (x: number, z: number) =>
     Math.min(...roadRects.map((rc) => Math.hypot(Math.max(rc.x0 - x, 0, x - rc.x1), Math.max(rc.z0 - z, 0, z - rc.z1))));
   city.buildings.forEach((bd, i) => {
-    if (bd.interior || bd.houseRoof || bd.shopfront || bd.baseY > 0.5 || bd.width < 5 || bd.depth < 5) return;
+    // a walk-in building's yard is laid out like any other's; only its entrance is drawn with the building
+    const walkIn = bd.interior?.dressing === 'walk_in';
+    if ((bd.interior && !walkIn) || bd.houseRoof || bd.shopfront || bd.baseY > 0.5 || bd.width < 5 || bd.depth < 5) return;
     // the face nearest a road gets the entrance
     const faces = [
       { nx: 0, nz: 1, w: bd.width },
@@ -359,7 +363,7 @@ function buildLayout(city: CityConfig): StreetLayout {
     const f = faces[0];
     if (f.d > 14) return;
     const e = { building: bd, index: i, fx: bd.x + f.nx * (bd.width / 2), fz: bd.z + f.nz * (bd.depth / 2), yaw: Math.atan2(f.nx, f.nz), faceW: f.w, tall: bd.height > 14 };
-    entrances.push(e);
+    if (!walkIn) entrances.push(e);
     // keep the doorway and the path out to the kerb free of furniture (solid props must never block a door)
     const [dx, dz] = localToWorld(e.fx, e.fz, e.yaw, 0, 1.6);
     doorways.push({ buildingId: bd.id, x: dx, z: dz, r: (e.tall ? 2.6 : 1.6) / 2 + 2 });
@@ -507,4 +511,14 @@ function buildLayout(city: CityConfig): StreetLayout {
     keep, sidewalkRuns, entrances, doorways, props,
     get crosswalks() { return crossings ??= generateCrosswalks(city, sidewalkRuns, keep, props); },
   };
+}
+
+/** Whether any raised sidewalk lies inside `area` */
+export function onSidewalk(city: CityConfig, area: Rect): boolean {
+  return streetLayout(city).sidewalkRuns.some(({ road: r, side, a, b }) => {
+    const ns = r.orientation === 'ns';
+    const across = side * ((ns ? r.width : r.depth) + SIDEWALK_W) / 2, mid = (a + b) / 2, len = b - a + 1;
+    const run = ns ? rectOf(r.x + across, r.z + mid, SIDEWALK_W, len) : rectOf(r.x + mid, r.z + across, len, SIDEWALK_W);
+    return run.x0 < area.x1 && run.x1 > area.x0 && run.z0 < area.z1 && run.z1 > area.z0;
+  });
 }

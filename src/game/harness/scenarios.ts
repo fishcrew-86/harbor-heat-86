@@ -1,3 +1,5 @@
+import type { SimContext } from '../sim/featureModule';
+import { createIdGen, createSimRng, createTownClock, formatTownClock, tickTownClock, townHours } from '../sim/simClock';
 import { deliveryPay, curfewLight } from '../data/curfew';
 import { tickPrinters } from '../modes/printers';
 import { fitsHideout, blockPrinters } from '../sim/placement';
@@ -34,6 +36,7 @@ import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { crewScenarios } from './crewScenarios';
 import { civilianScenarios } from './civilianScenarios';
+import { crewMapScenarios } from './crewMapScenarios';
 import { gunScenarios } from './gunScenarios';
 import { holdUpScenarios } from './holdUpScenarios';
 import { onFootAIScenarios } from './onFootAIScenarios';
@@ -49,7 +52,7 @@ import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { hiddenRoom, hideoutBackYaw, getHideoutListing, getHideoutKeypadWorldPos, getHideoutPlacementSlots, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { coolerPowered } from '../modes/coolerPower';
 import { FREIGHT_JOBS } from '../data/economyConfig';
-import { tryPickupNearestItem, giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
+import { tryPickupNearestItem, giveItemToAgent, loadOrUnloadVehicleTrunk, spillOneItemOnImpact } from '../sim/itemSystem';
 import { stepAgentOnFoot, tryToggleEnterExitVehicle } from '../sim/agentPhysics';
 import { isNavigableWater } from '../sim/boatPhysics';
 import { resolveVehicleToVehicleCollisions, stepVehiclePhysics } from '../sim/vehiclePhysics';
@@ -63,7 +66,7 @@ import { createItem } from '../sim/itemSystem';
 import { glowsAtNight } from '../render/atmosphere';
 import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
-import { cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
+import { SAVE_SCHEMA_VERSION, createInitialCareerState, markEphemeralCareer, migrateCareerSave, cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
 
 /**
  * Playable scenario tests: each one plays a real gameplay loop through the agent harness
@@ -134,6 +137,12 @@ function placePrinter(h: AgentHarness, kind: PrinterKind, slotId: string) {
 function facePrinterSlot(h: AgentHarness, home: BuildingDef, slotId: string): void {
   const slot = getHideoutPlacementSlots(home).find((x) => x.id === slotId)!;
   h.cheatTeleport(slot.x, slot.z - 2.2, home.baseY, 0);
+}
+
+/** Opens the printer you're facing and takes it off its spot */
+function pickUpPrinter(h: AgentHarness): void {
+  h.press('interact');
+  h.screen('pick_up');
 }
 
 /** Holds [E] down for this long, then lets go */
@@ -308,6 +317,137 @@ const scenarios: Scenario[] = [
     }),
   },
   {
+    name: 'seam (#5): SimFeatureModule lifecycle, offline command rejection, live resetWorld getters, and taxi module',
+    run: h => {
+      const s = h.sim;
+      let ticks = 0;
+      let resets = 0;
+      let lastPingPlayer = '';
+      let capturedCtx: SimContext | undefined;
+      s.registerModule({
+        id: 'test_ping',
+        tick(ctx) { ticks++; capturedCtx = ctx; },
+        handleCommand(_ctx, playerId, cmd) {
+          if (cmd.type !== 'ping') return false;
+          lastPingPlayer = playerId;
+          return true;
+        },
+        reset(ctx) { resets++; capturedCtx = ctx; },
+      });
+      h.wait(0.1);
+      expect(ticks > 0 && capturedCtx !== undefined, 'module tick fired');
+      expect(s.dispatchCommand('local', { type: 'ping' }) && lastPingPlayer === 'local', 'local command routed');
+      expect(!s.dispatchCommand('ghost', { type: 'ping' }), 'unknown player rejected');
+      const p2 = createInitialCareerState(2);
+      s.registerPlayer({ playerId: 'p2', agentId: 'agent_p2', bayIndex: 2, career: p2, online: false });
+      expect(!s.dispatchCommand('p2', { type: 'ping' }), 'offline player rejected');
+      s.resetWorld();
+      expect(resets === 1, `expected 1 reset, got ${resets}`);
+      const liveCtx = capturedCtx as unknown as SimContext;
+      expect(liveCtx.items === s.items && liveCtx.vehicles === s.vehicles && liveCtx.agents === s.agents, 'live getters after resetWorld');
+      // Real consumer: taxi module rejects online non-local player, handles local buy
+      s.career.cleanCash = 5000;
+      const p2Online = createInitialCareerState(2);
+      s.registerPlayer({ playerId: 'p2_online', agentId: 'agent_p2o', bayIndex: 2, career: p2Online, online: true });
+      expect(!s.dispatchCommand('p2_online', { type: 'taxi', payload: 'buy' }) && !s.career.taxiMedallion, 'taxi must reject non-local online player');
+      expect(s.dispatchCommand('local', { type: 'taxi', payload: 'buy' }) && s.career.taxiMedallion, 'taxi module handled buy');
+    },
+  },
+  {
+    name: 'seam (#4): TownClock drives shared world hours while Outskirts pauses personal dayTimeSec',
+    run: h => {
+      enterHideout(h);
+      const t0 = h.sim.getSnapshot().townClock.timeSec;
+      const p0 = h.sim.career.dayTimeSec;
+      h.wait(5);
+      const snap = h.sim.getSnapshot();
+      expect(snap.townClock.timeSec >= t0 + 4.9, `expected townClock to advance: ${t0} -> ${snap.townClock.timeSec}`);
+      expect(h.sim.career.dayTimeSec === p0, `expected personal dayTimeSec paused in Outskirts: ${p0} -> ${h.sim.career.dayTimeSec}`);
+    },
+  },
+  {
+    name: 'seam (#3): multi-player online/offline timers, TownClock independence, and reload ID non-collision',
+    run: () => withSaves(() => {
+      const simA = new GameSimulation('det-a', undefined, HARBOR_CITY, 'seam3-a', 1, 4242);
+      const simB = new GameSimulation('det-b', undefined, HARBOR_CITY, 'seam3-b', 1, 4242);
+      for (let i = 0; i < 5; i++) {
+        expect(simA.rng.next() === simB.rng.next(), `seed rng mismatch at ${i}`);
+        expect(simA.nextId('order') === simB.nextId('order'), `seed id mismatch at ${i}`);
+      }
+      // Reload ID non-collision via persisted nextIdSeq
+      const p1Id = simA.nextId('placed');
+      saveCareerToStorage(simA.career);
+      const reloaded = new GameSimulation('det-a2', undefined, HARBOR_CITY, 'seam3-a', 1, 4242);
+      const nextId = reloaded.nextId('placed');
+      expect(nextId !== p1Id && reloaded.idGen.seq > Number(p1Id.split('_')[1]), `reload id collision: ${p1Id} vs ${nextId}`);
+      // Multi-player session online/offline + TownClock independence
+      const p2Career = createInitialCareerState(2);
+      p2Career.cleanCash = 9999;
+      simA.registerPlayer({ playerId: 'p2', agentId: 'agent_p2', bayIndex: 2, career: p2Career, online: false });
+      const t0 = simA.townClock.timeSec;
+      const p1Day0 = simA.career.dayTimeSec;
+      const p2Day0 = p2Career.dayTimeSec;
+      // Local agent starts in Outskirts; TownClock still advances, p1 & offline p2 stay paused
+      const idle = createEmptyPlayerInput();
+      for (let i = 0; i < 60; i++) simA.step(idle, 1 / 60);
+      expect(simA.townClock.timeSec > t0 + 0.9, 'TownClock must advance in Outskirts');
+      expect(simA.career.dayTimeSec === p1Day0 && p2Career.dayTimeSec === p2Day0, 'Outskirts/offline timers paused');
+      // Bring p2 online (no agent in sim -> treated as in city), advance 1s: p2 ticks while p1 stays in Outskirts
+      simA.setPlayerOnline('p2', true);
+      for (let i = 0; i < 60; i++) simA.step(idle, 1 / 60);
+      expect(p2Career.dayTimeSec > p2Day0 + 0.9, 'online p2 should tick personal timer');
+      // Verify p2 never overwrote p1's saved career
+      const checkP1 = loadCareerFromStorage(1, 'seam3-a');
+      expect(checkP1.cleanCash !== 9999, 'p2 must never overwrite p1 localStorage');
+    }),
+  },
+  {
+    name: 'seam (#2): schema v2 lossless migration, future version preservation, and ephemeral save isolation',
+    run: () => withSaves(() => {
+      expect(SAVE_SCHEMA_VERSION === 2, 'schema version 2');
+      const v1 = migrateCareerSave({ cleanCash: 100, heat: 3, bayIndex: 4 }, 1);
+      expect(v1.schemaVersion === 2 && v1.cleanCash === 100 && v1.heat === 3 && v1.bayIndex === 4, 'lossless v1 migration');
+      const v3 = migrateCareerSave({ schemaVersion: 3, cleanCash: 500, futureFlag: true } as Record<string, unknown>, 1) as unknown as Record<string, unknown>;
+      expect(v3.schemaVersion === 3 && v3.cleanCash === 500 && v3.futureFlag === true, 'preserve v3 + unknown keys');
+      const p1 = loadCareerFromStorage(1);
+      p1.cleanCash = 7777;
+      saveCareerToStorage(p1);
+      const p2 = createInitialCareerState(2);
+      p2.cleanCash = 1234;
+      markEphemeralCareer(p2);
+      saveCareerToStorage(p2);
+      const reloaded = loadCareerFromStorage(1);
+      expect(reloaded.cleanCash === 7777 && reloaded.schemaVersion === 2, `p2 overwrote p1 save: ${reloaded.cleanCash}`);
+      const mkAgent = () => ({ id: 'a', pos: { x: 0, y: 0, z: 0 }, slots: ['it_1'] } as unknown as Parameters<typeof spillOneItemOnImpact>[0]);
+      const itA = createItem('cash_dirty', { x: 0, y: 0, z: 0 }); itA.id = 'it_1';
+      const itB = createItem('cash_dirty', { x: 0, y: 0, z: 0 }); itB.id = 'it_1';
+      spillOneItemOnImpact(mkAgent(), [itA], () => 0.25);
+      spillOneItemOnImpact(mkAgent(), [itB], () => 0.25);
+      expect(itA.vel.x === itB.vel.x && itA.vel.z === itB.vel.z, 'deterministic spill');
+    }),
+  },
+  {
+    name: 'seam (#1): TownClock wrap, seeded SimRng determinism, and SimIdGen startSeq',
+    run: () => {
+      const clock = createTownClock(360, 359, 1);
+      tickTownClock(clock, 2);
+      expect(clock.timeSec === 1 && clock.day === 2, `wrap expected 1/day 2, got ${clock.timeSec}/${clock.day}`);
+      expect(townHours({ timeSec: 0, dayLengthSec: 360 }) === 6, '6am epoch');
+      expect(formatTownClock({ timeSec: 0, dayLengthSec: 360 }) === '06:00', 'format 06:00');
+      const r1 = createSimRng(12345), r2 = createSimRng(12345);
+      for (let i = 0; i < 10; i++) {
+        const a = r1.next(), b = r2.next();
+        expect(a === b && a >= 0 && a < 1, `rng mismatch at ${i}: ${a} vs ${b}`);
+      }
+      for (let i = 0; i < 20; i++) {
+        const v = r1.int(10);
+        expect(Number.isInteger(v) && v >= 0 && v < 10, `int out of range: ${v}`);
+      }
+      const gen = createIdGen(5);
+      expect(gen.nextId('placed') === 'placed_6' && gen.nextId('pinv') === 'pinv_7' && gen.seq === 7, 'id gen');
+    },
+  },
+  {
     name: 'curfew (#4): quote at acceptance and pay once at the handoff rate across shift changes',
     run: () => {
       for (const hour of [21.99, 22, 23.99, 0, 4.99, 5]) {
@@ -318,6 +458,7 @@ const scenarios: Scenario[] = [
         const trip = new AgentHarness({ seed: 7 });
         const s = trip.sim;
         s.career.dayTimeSec = accepted;
+        s.townClock.timeSec = accepted;
         trip.menu('accept_freight');
         const job = s.career.activeFreightJob!;
         const quote = Math.round(job.payoutClean * (accepted === 0 ? 1 : 1.4)).toLocaleString();
@@ -329,6 +470,7 @@ const scenarios: Scenario[] = [
         expect(giveItemToAgent(s.getLocalAgent(), pallet), 'load failed');
         const cash = s.career.cleanCash;
         s.career.dayTimeSec = delivered;
+        s.townClock.timeSec = delivered;
         trip.wait(.4);
         const expected = Math.round(job.payoutClean * (delivered === 270 ? 1.4 : 1));
         expect(pallet.consumed && s.career.cleanCash - cash === expected, 'wrong payout at ' + delivered);
@@ -341,6 +483,7 @@ const scenarios: Scenario[] = [
       const s = h.sim;
       const shift = () => s.vehicles.filter(v => v.id.startsWith('curfew_'));
       s.career.dayTimeSec = 240;
+      s.townClock.timeSec = 240;
       const watcher = s.getLocalAgent();
       const posts = s.city.spawns.filter(p => p.kind === 'police_cruiser');
       const look = (yaw: number) => { watcher.yaw = yaw; const car = s.getLocalVehicle(); if (car) car.yaw = yaw; };
@@ -350,6 +493,7 @@ const scenarios: Scenario[] = [
       expect(units.length > 0 && units.length <= 2, 'night patrol count ' + units.length);
       const ids = units.map(v => v.driverId);
       s.career.dayTimeSec = 345;
+      s.townClock.timeSec = 345;
       const me = s.getLocalAgent();
       for (const v of units) { v.pos.x = me.pos.x + 150; v.pos.z = me.pos.z; v.pos.y = me.pos.y; }
       look(Math.PI / 2);
@@ -379,6 +523,7 @@ const scenarios: Scenario[] = [
       h.wait(.4);
       expect(!s.policeStop, 'daytime checkpoint stop');
       s.career.dayTimeSec = 250;
+      s.townClock.timeSec = 250;
       cop.yaw = Math.PI;
       h.wait(.4);
       expect(!s.policeStop, 'unseen checkpoint stop');
@@ -404,8 +549,7 @@ const scenarios: Scenario[] = [
       const keypad = getHideoutKeypadWorldPos(home);
       h.cheatCash(50000, 0);
       h.cheatTeleport(keypad.x, keypad.z, home.baseY);
-      h.press('interact');
-      h.press('interact');
+      h.use();
       expect(c.activeHideoutId === home.id && c.powerCapacity === 14, 'buy Tier 3');
       // Moving Day (#424) packs the starter laptop into a moving load when switching Hideouts.
       for (const load of s.items.filter(i => i.movingOwner === me.id && !i.consumed)) {
@@ -493,8 +637,7 @@ const scenarios: Scenario[] = [
       const pad = getHideoutKeypadWorldPos(home);
       const funds = cleanFunds(state);
       first.cheatTeleport(pad.x, pad.z, home.baseY);
-      first.press('interact');
-      first.press('interact');
+      first.use();
       expect(state.activeHideoutId === home.id && cleanFunds(state) === funds - getHideoutListing(home)!.costClean, 'full move price');
       expect(!state.placedHideoutItems.length && !state.safeDirtyCash && !state.hiddenItems.length && state.moving?.length === 2, 'everything packed');
       expect(first.sim.items.filter(i => i.movingOrigin === origin).length === 2, 'old home staging');
@@ -1022,6 +1165,7 @@ const scenarios: Scenario[] = [
       const exits = sim.city.bridges.filter((bridge) => bridge.kind === 'city_exit');
       const alternate = exits.findIndex((bridge) => bridge.id !== preferred);
       sim.career.dayTimeSec = ((alternate - sim.career.day % exits.length + exits.length) % exits.length) * 35;
+      sim.townClock.timeSec = ((alternate - sim.townClock.day % exits.length + exits.length) % exits.length) * 35;
       sim.addHeat(3);
 
       expect(sim.career.blockedBridgeIds.includes(preferred), 'the live lockdown should close the preferred bridge');
@@ -1439,6 +1583,7 @@ const scenarios: Scenario[] = [
       // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
       const before = sim.career.dirtyCash;
       sim.career.dayTimeSec = 270; // Midnight. Only a successful landing earns the curfew bonus.
+      sim.townClock.timeSec = 270;
       const nightPay = Math.round(run.payPerCrate * 1.4);
       airborne(drop.x, drop.z + 120, Math.PI, 34);
       fly(14, () => plane.pos.z - drop.z <= 64);
@@ -1763,7 +1908,8 @@ const scenarios: Scenario[] = [
       local.pos = { ...counter };
       local.vel = { x: 0, y: 0, z: 0 };
       h.sim.career.cleanCash = 900;
-      h.press('interact');
+      h.use();
+      h.screen('close');
       expect(h.sim.career.bankCash === 900 && h.sim.career.cleanCash === 0, 'the new teller point should accept deposits');
 
       const lower = city.ramps.find(({ id }) => id === 'bank_stair_lower')!;
@@ -2438,9 +2584,9 @@ const scenarios: Scenario[] = [
       if (car) car.driverId = null;
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
-      const roles = new Set(['quick_stop', 'front_shop']);
+      const roles = new Set(['quick_stop', 'front_shop', 'lab']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops and public buildings have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops, public buildings and the lab have swing doors`);
       }
       doors.forEach((door, i) => {
         const { def } = door;
@@ -2631,7 +2777,7 @@ const scenarios: Scenario[] = [
       const site = city.sites.find(({ id }) => id === 'bldg_front_laundromat')!;
       const shell = city.buildings.find(({ id }) => id === site.id)!;
       const front = city.frontBusinesses.find(({ id }) => id === 'front_laundromat')!;
-      expect(front.x === -76 && front.z === -16, `the purchase spot should stay on the pavement, got ${front.x},${front.z}`);
+      expect(front.x === -89.4 && front.z === -17.8, `the purchase spot should sit inside at the service desk, got ${front.x},${front.z}`);
       const local = h.sim.getLocalAgent();
       h.sim.getLocalVehicle()!.driverId = null;
       local.vehicleId = null;
@@ -2696,7 +2842,8 @@ const scenarios: Scenario[] = [
       // round the parts shelf, through the hidden doorway
       walk([[-5, 0], [-5, 6.5], [0, 6.5], [-0.2, 0]]);
       if (!local.slots.some(Boolean)) h.cheatGiveItem('cyber_stash');
-      h.press('interact');
+      h.use();
+      h.screen('close');
       expect(cash() > before, `the back room should buy: ${h.observe().events}`);
       walk([[5, 1.6]]);
       walk([[11.5, 1.6]], true); // no back door onto the street
@@ -2901,6 +3048,7 @@ const scenarios: Scenario[] = [
       expect(!s.career.activeFreightJob, 'truck took a fare');
       v.archetype = 'coupe';
       s.career.dayTimeSec = s.career.dayLengthSec * 0.65;
+      s.townClock.timeSec = s.townClock.dayLengthSec * 0.65;
       s.taxiAction('wanted');
       const first = s.taxi!;
       expect(first.hails === 4 && first.rider === 'Wanted', 'expected a night shift');
@@ -2956,7 +3104,11 @@ const scenarios: Scenario[] = [
       const s = h.sim, c = s.career;
       s.fleetRoll = () => 1;
       const cash = c.cleanCash, bank = c.bankCash;
-      h.menu('hire_ai_fleet');
+      const home = enterHideout(h);
+      const slot = getHideoutPlacementSlots(home).find((x) => x.id === 'floor_3')!;
+      c.placedHideoutItems.push({ id: 'dispatch', kind: 'fleet_screen', value: 0, hideoutId: home.id, x: slot.x, y: slot.y, z: slot.z, yaw: 0 });
+      h.cheatStation('fleet_screen');
+      h.screen('hire');
       const run = s.fleetRuns[0];
       expect(c.cleanCash === cash - 3500 && !!run, 'first hire must fit the starting wallet');
       const remaining = run.seconds;
@@ -2965,13 +3117,17 @@ const scenarios: Scenario[] = [
         run.seconds === remaining, 'Outskirts must pause fleet jobs and income');
       h.cheatTeleport(99, 48, 0);
       h.wait(4);
-      h.menu('fleet:1:pier');
+      h.cheatStation('fleet_screen');
+      h.screen('route', '1:pier');
+      h.cheatTeleport(99, 48, 0);
       expect(run.route === 'east' && c.bankCash === bank, 'no payout or repricing en route');
       for (let t = 0; t < 60 && !run.contract.deliveries; t++) h.wait(1);
       expect(c.bankCash === bank + 700, 'East Freight net after upkeep');
       for (let t = 0; t < 60 && run.contract.deliveries < 2; t++) h.wait(1);
       expect(c.bankCash === bank + 2000, 'pier net after upkeep');
-      h.menu('fleet:1:park');
+      h.cheatStation('fleet_screen');
+      h.screen('route', '1:park');
+      h.cheatTeleport(99, 48, 0);
       h.wait(45);
       expect(run.status === 'Parked' && run.contract.deliveries === 2, 'park at yard without passive pay');
       const saved = new AgentHarness({ roomId: 'fleet-save' });
@@ -2989,10 +3145,9 @@ const scenarios: Scenario[] = [
       const cash = career.cleanCash;
       if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
       const home = enterHideout(h);
-      const desk = h.sim.laptopStatus().placed!;
-      h.cheatTeleport(desk.x, desk.z, desk.y);
       career.dirtyCash = 8000;
-      h.menu('buy_tool:rod');
+      h.cheatStation('laptop');
+      h.screen('order', 'rod');
       expect(career.order && !career.order.illicit && career.dirtyCash === 8000, 'legal rod order');
       const drop = resolveCityPlacementVec3(city, 'drop_chrome');
       h.cheatTeleport(drop.x, drop.z, drop.y);
@@ -3192,38 +3347,43 @@ const scenarios: Scenario[] = [
 
       // Repair & Respray: free refusal at full health; otherwise the price follows the damage (min $50, $800 for a wreck)
       before = cash();
-      h.menu('repair_respray');
-      expect(cash() === before && lastEvent().includes('perfect shape'), `repair at full health: charged $${before - cash()}, "${lastEvent()}"`);
+      const bay = h.sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray')!;
+      h.cheatTeleport(bay.x, bay.z, bay.baseY);
+      expect(!h.sim.screens.stations(h.sim.getLocalAgent()).length, 'nothing to do in the bay for a car in perfect shape');
       sedan.health = sedan.maxHealth * 0.99; // one curb scrape
-      h.menu('repair_respray');
+      h.use();
       expect(cash() === before - 50 && sedan.health === sedan.maxHealth, `a scrape should cost the $50 minimum, charged $${before - cash()}`);
       before = cash();
       sedan.health = sedan.maxHealth * 0.4;
-      h.menu('repair_respray');
+      h.use();
       expect(cash() === before - 480 && sedan.health === sedan.maxHealth, `60% damage should cost $480, charged $${before - cash()}`);
       before = cash();
       sedan.health = 0;
       sedan.disabled = true;
-      h.menu('repair_respray');
+      h.use();
       expect(cash() === before - 800 && !sedan.disabled, `a wreck should cost the full $800, charged $${before - cash()}`);
 
       // Ram bumper: your fleet's box truck is parked across the Outskirts at the freight yard, so sitting in the sedan fits nothing
       const freightTruck = h.sim.vehicles.find((v) => v.archetype === 'truck')!;
       before = cash();
-      h.menu('ram_bumper');
+      sedan.health--;
+      h.wait(0.1);
+      if (!h.sim.screens.open) h.press('interact');
+      h.screen('bumper');
       expect(cash() === before && !freightTruck.hasRamBumper, `ram bumper went to someone else's truck (charged $${before - cash()})`);
       h.press('enter_exit');
       const vanId = h.cheatGiveVehicle('van');
       const van = h.sim.vehicles.find((v) => v.id === vanId)!;
-      h.menu('ram_bumper');
+      h.cheatStation(bay.id);
+      h.screen('bumper');
       expect(van.hasRamBumper && cash() === before - 2500 && lastEvent().includes(van.label), `bumper should go on your parked ${van.label}: "${lastEvent()}"`);
 
       // On foot, far from every vehicle you own: nothing to repair, nothing charged
       sedan.health = 40;
       const me = h.sim.getLocalAgent();
-      h.cheatTeleport(me.pos.x + 60, me.pos.z);
+      for (const v of [sedan, van]) v.pos.x += 60;
       before = cash();
-      h.menu('repair_respray');
+      h.screen('repair');
       expect(cash() === before && sedan.health === 40, `repaired a car ${Math.round(Math.hypot(sedan.pos.x - me.pos.x, sedan.pos.z - me.pos.z))} m away`);
     },
   },
@@ -3466,7 +3626,7 @@ const scenarios: Scenario[] = [
       const r = h.goto('fence', { fast: true, timeoutSec: 200 });
       expect(r.status === 'arrived' || r.status === 'busted', `goto fence -> ${r.status}`);
       if (r.status === 'busted') return; // getting caught is a legitimate outcome
-      h.press('interact');
+      h.use();
       o = h.observe();
       expect(h.sim.career.dirtyCash === before + 16000, `fence paid ${h.sim.career.dirtyCash - before}: ${o.events}`);
     },
@@ -3497,10 +3657,12 @@ const scenarios: Scenario[] = [
       const door = resolveCityPlacementVec3(h.sim.city, 'bank_counter');
       h.press('enter_exit');
       h.cheatTeleport(door.x, door.z + 1.5);
-      expect(h.observe().prompt?.includes('Deposit'), `bank door should offer a deposit: ${h.observe().prompt}`);
-      h.press('interact');
+      expect(h.observe().prompt?.includes('Clearing House Bank'), `the teller should open the bank: ${h.observe().prompt}`);
+      h.use();
       expect(W() === 0 && B() === wallet, `deposit: wallet ${W()}, bank ${B()}`);
       h.press('interact');
+      expect(W() === 0, 'another [E] must not take the deposit back out');
+      h.screen('withdraw', '1000');
       expect(W() === 1000 && B() === wallet - 1000, `withdraw: wallet ${W()}, bank ${B()}`);
       // clean payments come out of the Bank first, then the Wallet, and say so
       const bank = B();
@@ -3510,7 +3672,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'hidden storage (#45): [E] hides crates up to the tier limit, they survive a reload, the terminal gives them back',
+    name: 'hidden storage (#45): the safe takes crates up to the tier limit, they survive a reload, and it gives them back',
     run: (h) => {
       const g = globalThis as { localStorage?: unknown };
       const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -3527,34 +3689,38 @@ const scenarios: Scenario[] = [
         h.cheatCash(undefined, 0);
         const crates = [h.cheatGiveItem('cyber_stash'), h.cheatGiveItem('cyber_stash')];
         const crateValue = h.sim.items.find((i) => i.id === crates[0])!.value;
-        expect(h.observe().prompt?.includes('Hide the Tech Crate'), `the hideout should offer to hide a held crate: ${h.observe().prompt}`);
-        h.press('interact');
-        h.press('interact');
+        expect(h.observe().prompt?.includes('Take the Tech Crate to the'), `the room should point at the safe: ${h.observe().prompt}`);
+        h.cheatStation('hidden_safe');
+        h.use();
+        h.use();
         expect(c().hiddenItems.length === 2 && !hands().includes('Cyber-Tech'), `both crates should be hidden: ${c().hiddenItems.length} hidden, hands ${hands()}`);
         expect(hands().includes('Sidearm'), `the pistol stays on you: ${hands()}`);
 
         // tier 1 holds 2: a third stays in your hands, and dirty cash still stashes past it
         h.cheatGiveItem('cyber_stash');
-        expect(h.observe().prompt?.includes('full'), `a full store should say so: ${h.observe().prompt}`);
+        expect(h.observe().screen?.main?.blocked?.includes('full'), `a full store should say so: ${JSON.stringify(h.observe().screen)}`);
+        h.press('interact');
+        expect(h.observe().events.at(-1)?.includes('Hidden storage is full'), `[E] says it's full: ${h.observe().events.at(-1)}`);
         placeEssential(h, 'lockbox');
         h.cheatCash(undefined, 12000);
-        h.press('interact');
+        h.cheatStation('cash_stash');
+        h.use();
         const msg = h.observe().events.at(-1) ?? '';
         expect(c().hiddenItems.length === 2 && c().hideoutDirtyCash === 12000 && c().dirtyCash === 0, `with storage full, [E] should still stash the cash: stash ${c().hideoutDirtyCash}`);
         expect(msg.includes('$12,000') && !c().safeDirtyCash, `all deposited cash should remain exposed: ${msg}`);
-        h.press('interact');
-        expect(h.observe().events.at(-1)?.includes('Hidden storage is full'), `then [E] says it's full: ${h.observe().events.at(-1)}`);
 
         // saved: a reload keeps what's hidden
         h.sim.resetWorld();
         expect(c().hiddenItems.length === 2 && c().hiddenItems.every((i) => i.kind === 'cyber_stash'), `hidden items should survive a reload: ${JSON.stringify(c().hiddenItems)}`);
 
-        // the terminal hands one back, with its value
+        // the safe hands one back, with its value
         h.press('enter_exit');
         arrived(h, 'hideout');
-        h.menu('take_hidden');
+        h.cheatStation('hidden_safe');
+        h.screen('take_item', '0');
+        h.screen('close');
         const back = h.sim.items.find((i) => i.kind === 'cyber_stash' && i.holderId === h.sim.getLocalAgent().id && !i.consumed);
-        expect(back && back.value === crateValue && c().hiddenItems.length === 1, `take_hidden should give back a crate worth ${crateValue}: ${back?.value}, ${c().hiddenItems.length} left`);
+        expect(back && back.value === crateValue && c().hiddenItems.length === 1, `the safe should give back a crate worth ${crateValue}: ${back?.value}, ${c().hiddenItems.length} left`);
         const player = h.sim.getLocalAgent();
         player.activeSlot = player.slots.indexOf(back!.id);
         h.press('drop');
@@ -3594,8 +3760,11 @@ const scenarios: Scenario[] = [
       arrived(h, 'hideout');
       h.cheatCash(undefined, 0);
       h.cheatGiveItem('cyber_stash');
-      h.press('interact');
+      h.cheatStation('hidden_safe');
+      h.use();
+      h.screen('close');
       expect(c().hiddenItems.length === 1, 'one crate hidden');
+      arrived(h, 'hideout');
       const floorId = h.cheatGiveItem('cyber_stash');
       const floor = sim.items.find((i) => i.id === floorId)!;
       me().activeSlot = me().slots.indexOf(floorId);
@@ -3690,7 +3859,8 @@ const scenarios: Scenario[] = [
       h.press('interact');
       expect(!c.hideoutDirtyCash && Number(sim.career.dirtyCash) === 17500, 'no stash, no deposit');
       const box = placeEssential(h, 'shoebox');
-      h.press('interact');
+      h.cheatStation('cash_stash');
+      h.use();
       expect(Number(sim.career.hideoutDirtyCash) === 5000 && Number(sim.career.dirtyCash) === 12500, 'excess stays on player');
       sim.essentialAction('pack', box.id);
       expect(c.placedHideoutItems.includes(box), 'cannot pack a full stash');
@@ -3721,14 +3891,15 @@ const scenarios: Scenario[] = [
       arrived(h, 'hideout');
       placeEssential(h, 'lockbox');
       const carried = c.dirtyCash;
-      expect(h.observe().prompt?.includes('Stash'), `hideout should offer to stash: ${h.observe().prompt}`);
-      h.press('interact');
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('[E] Lockbox'), `the lockbox should be usable: ${h.observe().prompt}`);
+      h.use();
       expect(c.dirtyCash === 0 && c.hideoutDirtyCash === carried, `stash: on you ${c.dirtyCash}, stashed ${c.hideoutDirtyCash}`);
-      // a second [E] must not undo it: taking cash out is a hideout terminal button
+      // another [E] must not undo it: taking cash out is its own button
       h.press('interact');
       expect(c.dirtyCash === 0 && c.hideoutDirtyCash === carried, `a second [E] should leave the stash alone: on you ${c.dirtyCash}, stashed ${c.hideoutDirtyCash}`);
-      h.menu('take_stash');
-      expect(c.dirtyCash === carried && c.hideoutDirtyCash === 0, `terminal take-out: on you ${c.dirtyCash}, stashed ${c.hideoutDirtyCash}`);
+      h.screen('take');
+      expect(c.dirtyCash === carried && c.hideoutDirtyCash === 0, `take-out: on you ${c.dirtyCash}, stashed ${c.hideoutDirtyCash}`);
       h.press('interact');
       expect(c.hideoutDirtyCash === carried, 'restash before the bust');
       h.cheatCash(undefined, 700); // fresh dirty cash on you, e.g. from a heist
@@ -3832,7 +4003,7 @@ const scenarios: Scenario[] = [
         const desk = resolveCityPlacementVec3(sim.city, 'impound_counter');
         sim.career.bankCash = IMPOUND_FEE;
         h.cheatTeleport(desk.x, desk.z);
-        h.press('interact');
+        h.use();
         expect(!sedan().impounded && sim.career.impoundedVehicleIds.length === 0, `paying the fee should clear the saved impound: ${JSON.stringify(sim.career.impoundedVehicleIds)}`);
         sim.resetWorld();
         expect(!sedan().impounded && sim.getLocalVehicle()?.id === sedanId, 'after paying and reloading, the sedan is yours again at the hideout');
@@ -3905,24 +4076,24 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'launder: first front bought dirty at 3x, then drops at its counter pay the Bank, capped per day',
+    name: 'launder: first front bought dirty at 3x, then drops at its counter go in the safe, capped per day',
     run: (h) => {
       const c = h.sim.career;
       const dirty = () => c.dirtyCash;
       const bank = () => c.bankCash;
       const front = h.sim.city.frontBusinesses.find((f) => f.id === 'front_laundromat')!;
       h.cheatCash(0, front.costClean * 3 + 7500);
-      h.menu(`buy_front:${front.id}`);
+      h.press('enter_exit');
+      h.cheatTeleport(front.x, front.z + 1);
+      h.use();
       expect(c.ownedFrontIds.includes(front.id) && dirty() === 7500, `first front should cost $${front.costClean * 3} dirty, dirty left ${dirty()}`);
       // a second front can't be bought dirty
       const pawn = h.sim.city.frontBusinesses.find((f) => f.id === 'front_pawn')!;
       expect(!buyFrontBusiness({ ...c, dirtyCash: 10 ** 6, cleanCash: 0, bankCash: 0 }, h.sim.city, pawn.id).ok, 'only the first front can be bought with dirty cash');
 
-      h.press('enter_exit');
-      h.cheatTeleport(front.x, front.z + 1);
-      expect(h.observe().prompt?.includes('Launder $7,500'), `counter should offer to launder: ${h.observe().prompt}`);
+      expect(h.observe().screen?.main?.label === 'Launder $7,500', `the Front should offer to launder: ${JSON.stringify(h.observe().screen)}`);
       h.press('interact');
-      expect(dirty() === 0 && bank() === Math.round(7500 * front.launderRate), `7,500 at ${front.launderRate}: bank ${bank()}`);
+      expect(dirty() === 0 && bank() === 0 && c.frontSafes[front.id].dirty === 7500, `the drop should sit in the safe first: bank ${bank()}`);
       // the daily cap: only what's left of $10,000 goes through, then the counter refuses
       h.cheatCash(undefined, 5000);
       h.press('interact');
@@ -3938,7 +4109,7 @@ const scenarios: Scenario[] = [
   {
     name: 'launder: fronts refuse drops at heat 3+, and a drop at heat 1-2 can bring a raid',
     run: (h) => {
-      const c: typeof h.sim.career = { ...h.sim.career, ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, activeRaid: null, dirtyCash: 4000, bankCash: 0 };
+      const c: typeof h.sim.career = { ...h.sim.career, ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, frontSafes: {}, activeRaid: null, dirtyCash: 4000, bankCash: 0 };
       const city = h.sim.city;
       expect(!launderAtFront({ ...c, heat: 3 }, city, 'front_laundromat').ok, 'heat 3 should be refused');
       expect(!launderAtFront({ ...c, heat: 0 }, city, 'front_pawn').ok, 'a front you do not own should refuse');
@@ -3948,15 +4119,14 @@ const scenarios: Scenario[] = [
       expect(launderAtFront(warm, city, 'front_laundromat', () => 0.2).raided === true && warm.activeRaid?.frontId === 'front_laundromat', 'heat 2 at 12% per level: a 0.2 roll should bring a raid');
       const lucky = { ...c, heat: 1 };
       expect(launderAtFront(lucky, city, 'front_laundromat', () => 0.2).raided === false, 'heat 1 at 12%: a 0.2 roll should pass');
-      // a raid nobody holds goes through the books: the drop's clean cash leaves the Bank and the counter shuts
+      // a raid nobody holds empties the safe and shuts the counter; what's already in the Bank is safe
       const live = h.sim.career;
-      Object.assign(live, { ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, activeRaid: null, dirtyCash: 4000, bankCash: 0, heat: 2 });
+      Object.assign(live, { ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, frontSafes: {}, activeRaid: null, dirtyCash: 4000, bankCash: 700, heat: 2 });
       const drop = launderAtFront(live, city, 'front_laundromat', () => 0);
-      const stake = Math.round(4000 * city.frontBusinesses.find((f) => f.id === 'front_laundromat')!.launderRate);
-      expect(drop.raided === true && live.bankCash === stake, `forced raid on a $4,000 drop: bank ${live.bankCash}`);
+      expect(drop.raided === true && live.frontSafes.front_laundromat.dirty === 4000, 'forced raid on a $4,000 drop');
       h.wait(60); // far from the front (at the hideout), so nobody holds it
       const bankAfter = () => live.bankCash;
-      expect(live.activeRaid === null && bankAfter() === 0, `an unheld raid should seize the drop's $${stake} from the Bank, bank ${bankAfter()}`);
+      expect(live.activeRaid === null && !live.frontSafes.front_laundromat && bankAfter() === 700, `an unheld raid should empty the safe and leave the Bank alone, bank ${bankAfter()}`);
       expect(live.launderedTodayByFront.front_laundromat === FRONT_DAILY_LAUNDER_CAP, 'the counter should be shut for the day');
     },
   },
@@ -3969,8 +4139,9 @@ const scenarios: Scenario[] = [
       placeEssential(h, 'lockbox');
       const onYou = h.sim.career.dirtyCash;
       const stash = h.sim.career.hideoutDirtyCash;
-      h.press('interact');
-      expect(h.sim.career.hideoutDirtyCash === stash + 5000 && h.sim.career.dirtyCash === onYou, `stash +${h.sim.career.hideoutDirtyCash - stash}, on you +${h.sim.career.dirtyCash - onYou}`);
+      h.cheatStation('cash_stash');
+      h.use();
+      expect(h.sim.career.hideoutDirtyCash === stash + 5000 + onYou && h.sim.career.dirtyCash === 0, `stash +${h.sim.career.hideoutDirtyCash - stash}, on you +${h.sim.career.dirtyCash - onYou}`);
     },
   },
   {
@@ -4075,7 +4246,7 @@ const scenarios: Scenario[] = [
 
       // 3. Walls stop bullets: player and bot on opposite sides of a building.
       const wall = s.staticColliders
-        .filter((b) => !b.isBarricade && b.maxY > 4 && b.maxX - b.minX > 6 && b.maxZ - b.minZ > 6)
+        .filter((b) => !b.isBarricade && b.maxY > 4 && b.minY < 0.5 && b.maxX - b.minX > 6 && b.id.endsWith('_wn')) // a north wall without a door, however thin
         .sort((a, b) => Math.hypot((a.minX + a.maxX) / 2 - me.pos.x, (a.minZ + a.maxZ) / 2 - me.pos.z) - Math.hypot((b.minX + b.maxX) / 2 - me.pos.x, (b.minZ + b.maxZ) / 2 - me.pos.z))[0];
       expect(wall, 'no building to test against');
       const cx = (wall.minX + wall.maxX) / 2;
@@ -4163,6 +4334,29 @@ const scenarios: Scenario[] = [
       const shot = s.shotEvents[s.shotEvents.length - 1];
       expect(shot.hit === 'world' && bot.health === 100, `the deck floor should stop the bullet (hit ${shot.hit}, bot ${bot.health} HP)`);
       expect(Math.abs(shot.to.y - deck.topY) < 0.05, `impact should be on the deck surface (y ${shot.to.y.toFixed(2)} vs ${deck.topY})`);
+    },
+  },
+  {
+    name: 'autopilot (#474): walking out of and into a building works in short slices, as the video recorder calls it',
+    run: (h) => {
+      const s = h.sim;
+      if (s.getLocalVehicle()) h.press('enter_exit');
+      const me = s.getLocalAgent();
+      const home = s.city.buildings.find((b) => b.id === s.career.activeHideoutId)!;
+      const inSlices = (target: string, radius?: number) => {
+        let status = '';
+        for (let i = 0; i < 400 && status !== 'arrived'; i++) ({ status } = h.goto(target, { timeoutSec: 0.15, radius }));
+        return status;
+      };
+      me.pos = { x: home.x - 4, y: me.pos.y, z: home.z };
+      h.wait(0.2);
+      expect(me.insideBuildingId === home.id, 'should start inside the hideout');
+      const van = h.cheatGiveVehicle('van');
+      const parked = s.vehicles.find((v) => v.id === van)!;
+      const out = h.listPOIs().find((p) => p.id === home.id)!.doorway!;
+      parked.pos = { x: out.x + (out.x - home.x) * 0.8, y: 0, z: out.z + (out.z - home.z) * 0.8 };
+      expect(inSlices(van, 3) === 'arrived', `should walk out to the van, stuck at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
+      expect(inSlices(home.id) === 'arrived' && me.insideBuildingId === home.id, `should walk back in, stuck at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
     },
   },
   {
@@ -4699,6 +4893,10 @@ const scenarios: Scenario[] = [
       gang.botHostileToLocal = false;
       h.hold({}, 0.1);
       expect(bots.every(a => a.botState === 'patrol'), 'resume patrol after pursuit');
+      // step out of the gang car's way: bumping into it would rightly start the chase again
+      h.cheatTeleport(starts[0].x + 40, starts[0].z);
+      // a cruiser caught mid-turn finishes it before it takes its place in a lane
+      for (let i = 0; i < 20 && !patrols.every(v => sim.traffic!.patrolBody(v)); i++) h.hold({}, 0.5);
       expect(patrols.every(v => sim.traffic!.patrolBody(v)), 'rejoin lane traffic after pursuit');
     },
   },
@@ -5185,26 +5383,26 @@ const scenarios: Scenario[] = [
       h.press('interact');
       expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'pressing [E] away from doorway keypad must not buy hideout');
 
-      // Step to the doorway For Sale Keypad: 1st [E] inspects & asks to confirm; 2nd [E] buys
+      // Step to the doorway For Sale Keypad: [E] opens the listing; [E] again buys
       const keypadPos = getHideoutKeypadWorldPos(shed!);
       h.cheatCash(1000, 0);
       h.cheatTeleport(keypadPos.x, keypadPos.z, 0);
       h.wait(0.1);
       const buyPrompt = h.observe().prompt ?? '';
       expect(
-        buyPrompt.includes('For Sale Keypad') && buyPrompt.includes('Tier 3') && buyPrompt.includes('Secret Hidden Room'),
-        `expected Tier 3 For Sale Keypad prompt, got "${buyPrompt}"`
+        buyPrompt.includes('For sale') && buyPrompt.includes('$42,000'),
+        `expected a For Sale Keypad prompt, got "${buyPrompt}"`
       );
-      // 1st [E] inspects & arms 2-step confirmation (does not purchase yet)
+      // 1st [E] opens the listing (does not purchase yet), and a double tap doesn't buy either
       h.press('interact');
-      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), '1st [E] should only arm confirmation');
-      // 2nd [E] without enough Clean Cash -> purchase refused
-      h.press('interact');
+      expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), '1st [E] should only open the listing');
+      expect(h.sim.getSnapshot().screen?.listing?.tier === 3, 'the listing should show the tier');
+      // [E] without enough Clean Cash -> purchase refused
+      h.use();
       expect(!h.sim.career.ownedHideoutIds.includes(shed!.id), 'should not own hideout without funds');
-      // Pay Clean Cash -> 1st [E] arms confirm, 2nd [E] completes purchase (single-hideout rule), unlocks Tier 3
+      // With the Clean Cash, [E] completes the purchase (single-hideout rule) and unlocks Tier 3
       h.cheatCash(50000, 0);
-      h.press('interact');
-      h.press('interact');
+      h.use();
       expect(
         h.sim.career.ownedHideoutIds.length === 1 && h.sim.career.ownedHideoutIds[0] === shed!.id,
         `expected single-hideout ownership [${shed!.id}], got ${JSON.stringify(h.sim.career.ownedHideoutIds)}`
@@ -5218,8 +5416,9 @@ const scenarios: Scenario[] = [
       const otherBayKp = getHideoutKeypadWorldPos(otherBay!);
       h.cheatTeleport(otherBayKp.x, otherBayKp.z, 0);
       h.wait(0.1);
-      expect(h.observe().prompt?.includes('Owned by'), `expected other crew bay prompt, got "${h.observe().prompt}"`);
-      h.press('interact');
+      expect(h.observe().prompt?.includes('owned by'), `expected other crew bay prompt, got "${h.observe().prompt}"`);
+      h.use();
+      h.screen('close');
       expect(h.sim.career.activeHideoutId === shed!.id, 'must not be able to purchase another crew bay');
 
       const peerHideout = h.sim.city.buildings.find((b) => b.id === 'motel_annex_unit_1')!;
@@ -5242,8 +5441,9 @@ const scenarios: Scenario[] = [
       const peerKp = getHideoutKeypadWorldPos(peerHideout);
       h.cheatTeleport(peerKp.x, peerKp.z, 0);
       h.wait(0.1);
-      expect(h.observe().prompt?.includes('Owned by Alex'), `expected peer-owned prompt, got "${h.observe().prompt}"`);
-      h.press('interact');
+      expect(h.observe().prompt?.includes('owned by Alex'), `expected peer-owned prompt, got "${h.observe().prompt}"`);
+      h.use();
+      h.screen('close');
       expect(h.sim.career.activeHideoutId === shed!.id, 'must not be able to purchase a remote peer hideout');
       h.sim.roomSync.peers.delete('peer_alex');
 
@@ -5268,19 +5468,21 @@ const scenarios: Scenario[] = [
       h.press('interact');
       expect(h.sim.career.placedHideoutItems.every(i => i.kind === 'laptop'), 'picking up placed item should clear it from placedHideoutItems');
 
-      // Store illicit item in Tier 3 Secret Hidden Room with [E] -> raid-proof, then retrieve directly at the room
+      // Store an illicit item in the Tier 3 Secret Hidden Room -> raid-proof, then take it back out there
       const hiddenBefore = h.sim.career.hiddenItems.length;
-      h.press('interact');
+      const roomPos = getHideoutStorageWorldPos(shed!);
+      h.cheatTeleport(roomPos.x, roomPos.z, 0);
+      h.wait(0.1);
+      h.use();
       expect(
         h.sim.career.hiddenItems.length === hiddenBefore + 1 && h.sim.career.hiddenItems.at(-1)?.hideoutId === shed!.id,
         'expected cyber_stash stored in Tier 3 Secret Hidden Room'
       );
-      // Move into the Secret Hidden Room alcove and press [E] to retrieve
-      const roomPos = getHideoutStorageWorldPos(shed!);
-      h.cheatTeleport(roomPos.x, roomPos.z, 0);
-      h.wait(0.1);
       h.press('interact');
-      expect(h.sim.career.hiddenItems.length === hiddenBefore, 'expected [E] at Secret Hidden Room to retrieve stored item');
+      expect(h.sim.career.hiddenItems.length === hiddenBefore + 1, 'another [E] must not take it straight back out');
+      h.screen('take_item', String(hiddenBefore));
+      h.screen('close');
+      expect(h.sim.career.hiddenItems.length === hiddenBefore, 'the Secret Hidden Room should give the item back');
 
       const career = h.sim.career;
       const starter = h.sim.city.buildings.find((b) => b.garageBayNumber === career.bayIndex)!;
@@ -5322,7 +5524,7 @@ const scenarios: Scenario[] = [
       const motel2Kp = getHideoutKeypadWorldPos(motel2);
       h.cheatTeleport(motel2Kp.x, motel2Kp.z, 0);
       h.wait(0.1);
-      expect(h.observe().prompt?.includes('Owned by BayTenPeer'), `expected bay-10 home unit reserved for peer, got "${h.observe().prompt}"`);
+      expect(h.observe().prompt?.includes('owned by BayTenPeer'), `expected bay-10 home unit reserved for peer, got "${h.observe().prompt}"`);
       h.sim.roomSync.peers.delete('peer_bay10');
 
       // Regression (#218 review): dropping the starter sidearm inside your hideout must not duplicate it on reload
@@ -5472,14 +5674,15 @@ const scenarios: Scenario[] = [
       h.wait(5);
       expect(Math.round(placed.printer!.stored) === 1000, 'uncollected cash blocks more printing after rollover');
       facePrinterSlot(h, hideout, 'floor_3');
-      h.press('interact');
+      h.use();
       h.wait(36);
       expect(placed.printer!.stored > 90 && placed.printer!.stored < 115, `should print again once emptied on a new day, got ${placed.printer!.stored}`);
       // away from your own hideout the shop is shut
       h.cheatTeleport(hideout.x, hideout.z + 60, 0);
       c.dirtyCash = 50000;
-      h.menu('buy_printer:printer_small');
-      expect(c.placeableInventory.length === 0 && c.dirtyCash === 50000, 'printers must only sell inside your own hideout');
+      h.sim.placeOrder('printer_small');
+      h.wait(0.1);
+      expect(!c.order && c.placeableInventory.length === 0 && c.dirtyCash === 50000, 'printers must only sell inside your own hideout');
     },
   },
   {
@@ -5492,7 +5695,7 @@ const scenarios: Scenario[] = [
       expect(h.sim.career.powerUsed === 4 && small.printer!.status !== 'printing' && small.printer!.stored === 0, `4/4 power is taken: ${JSON.stringify(small.printer)}`);
       expect(second.printer!.stored > 0, 'the second Medium fits and should print');
       facePrinterSlot(h, enterHideout(h), 'floor_3');
-      holdInteract(h, 0.7);
+      pickUpPrinter(h);
       h.wait(10);
       const after = small.printer!.status as string;
       expect(after === 'printing' && small.printer!.stored > 0, 'the Small should start once a Medium is picked up');
@@ -5507,9 +5710,10 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'printers: tap collects, hold picks up, never both',
+    name: 'printers: [E] opens it and [E] again collects; picking it up is its own button',
     run: (h) => {
       const c = h.sim.career;
+      const dirty = () => c.dirtyCash;
       const home = enterHideout(h);
       const placed = placePrinter(h, 'printer_small', 'floor_3');
       c.dirtyCash = 0;
@@ -5517,36 +5721,37 @@ const scenarios: Scenario[] = [
       placed.printer!.printedToday = 1000; // stopped, so the numbers hold still
       h.wait(0.1);
       expect(h.sim.getSnapshot().printerCard?.stored === 600, `card should show $600: ${JSON.stringify(h.sim.getSnapshot().printerCard)}`);
-      holdInteract(h, 0.2);
-      expect(c.dirtyCash === 600 && c.placedHideoutItems.includes(placed), `a tap should collect $600 and leave it placed, got ${c.dirtyCash}`);
-
-      placed.printer!.stored = 400;
-      const held = () => h.sim.items.find((i) => i.kind === 'printer_small' && i.holderId === h.sim.getLocalAgent().id);
-      // turning away mid-hold cancels: no pickup, no collect
-      h.wait(1 / 60, { interact: true, interactHeld: true });
-      h.wait(0.2, { interactHeld: true });
-      h.sim.getLocalAgent().yaw = Math.PI;
-      h.wait(0.8, { interactHeld: true });
-      h.wait(0.1);
-      expect(!held() && c.dirtyCash === 600 && placed.printer!.stored === 400, 'turning away should cancel the hold');
-
-      // near it but not looking at it: [E] must never grab it
       h.press('interact');
-      expect(!held() && c.placedHideoutItems.includes(placed), 'a tap while facing away must not pick the printer up');
+      expect(h.observe().screen?.main?.label === 'Collect $600' && dirty() === 0, `opening it takes nothing: ${JSON.stringify(h.observe().screen)}`);
+      h.use();
+      expect(dirty() === 600 && c.placedHideoutItems.includes(placed), `[E] should collect $600 and leave it placed, got ${c.dirtyCash}`);
+
+      const held = () => h.sim.items.find((i) => i.kind === 'printer_small' && i.holderId === h.sim.getLocalAgent().id);
+      // turning away closes it, and [E] with your back to it never grabs it
+      placed.printer!.stored = 400;
+      h.sim.getLocalAgent().yaw = Math.PI;
+      h.wait(0.1);
+      expect(!h.observe().screen, 'turning away should close the screen');
+      h.press('interact');
+      expect(!held() && dirty() === 600 && placed.printer!.stored === 400, 'nothing happens while facing away');
+
+      // holding [E] is just a press
+      facePrinterSlot(h, home, 'floor_3');
+      holdInteract(h, 1.5);
+      expect(h.observe().screen?.id === 'printer' && !held() && placed.printer!.stored === 400, 'holding [E] only opens it');
 
       // full hands: it stays put
       c.dirtyCash = 0;
       const me = h.sim.getLocalAgent();
       while (me.slots.includes(null)) h.cheatGiveItem('garbage_bag');
-      facePrinterSlot(h, home, 'floor_3');
-      holdInteract(h, 0.7);
+      h.screen('pick_up');
       expect(!held() && placed.printer!.stored === 400 && c.dirtyCash === 0, 'full hands should leave the printer and its cash alone');
       for (const id of me.slots) h.sim.items.find((i) => i.id === id)!.consumed = true;
       me.slots = [null, null, null];
 
-      holdInteract(h, 1.5);
-      expect(held()?.printer?.stored === 400 && c.dirtyCash === 0, 'holding should pick it up with its cash inside');
-      expect(!c.placedHideoutItems.includes(placed), 'a carried printer is no longer placed');
+      h.screen('pick_up');
+      expect(held()?.printer?.stored === 400 && c.dirtyCash === 0, 'it should come along with its cash inside');
+      expect(!c.placedHideoutItems.includes(placed) && !h.observe().screen, 'a carried printer is no longer placed, and its screen is gone');
     },
   },
   {
@@ -5567,11 +5772,13 @@ const scenarios: Scenario[] = [
         beside.z = besideItem.pos.z = at.z + 1.5;
         for (const p of [aimed, beside]) Object.assign(p.printer!, { stored: 300, printedToday: 1000 });
         h.cheatTeleport(at.x, at.z, me.pos.y, 0);
-        holdInteract(h, 0.2);
-        expect(stored() === '0,300', `a tap should empty the one straight ahead (side ${side}): ${stored()}`);
+        h.use();
+        h.screen('close');
+        expect(stored() === '0,300', `[E] should empty the one straight ahead (side ${side}): ${stored()}`);
         // turning to the other one picks that one instead
         h.cheatTeleport(at.x, at.z, me.pos.y, Math.atan2(side, 1.5));
-        holdInteract(h, 0.2);
+        h.use();
+        h.screen('close');
         expect(stored() === '0,0', `turning towards the nearer one should use it (side ${side})`);
       }
       // in one line of sight, the nearer wins
@@ -5579,13 +5786,14 @@ const scenarios: Scenario[] = [
       beside.z = besideItem.pos.z = at.z + 1.4;
       for (const p of [aimed, beside]) p.printer!.stored = 300;
       h.cheatTeleport(at.x, at.z, me.pos.y, 0);
-      holdInteract(h, 0.2);
+      h.use();
+      h.screen('close');
       expect(stored() === '300,0', 'with both dead ahead, the nearer one should be used');
       beside.x = besideItem.pos.x = at.x + 1;
       beside.z = besideItem.pos.z = at.z + 1.5;
       h.cheatTeleport(at.x, at.z, me.pos.y, 0);
-      holdInteract(h, 0.7);
-      expect(!c.placedHideoutItems.includes(aimed) && c.placedHideoutItems.includes(beside), 'holding should pick up the one straight ahead');
+      pickUpPrinter(h);
+      expect(!c.placedHideoutItems.includes(aimed) && c.placedHideoutItems.includes(beside), 'it should pick up the one straight ahead');
     },
   },
   {
@@ -5637,17 +5845,16 @@ const scenarios: Scenario[] = [
     run: (h) => {
       const sim = h.sim, c = sim.career;
       c.dirtyCash = 12000;
-      h.menu('buy_tool:drill');
+      sim.placeOrder('drill');
       expect(!c.order && c.dirtyCash === 12000, 'cannot order while driving');
       const home = enterHideout(h);
-      h.menu('buy_tool:drill');
+      sim.placeOrder('drill');
       expect(!c.order && c.dirtyCash === 12000, 'cannot order across the room');
-      const desk = sim.laptopStatus().placed!;
-      h.cheatTeleport(desk.x, desk.z, desk.y);
-      h.menu('buy_tool:drill');
+      h.cheatStation('laptop');
+      h.screen('order', 'drill');
       const order = () => sim.career.order;
       expect(order()?.product === 'drill' && Number(c.dirtyCash) === 6500 && !c.utilityBelt.drill, 'pay once without instant gear');
-      h.menu('buy_tool:jammer');
+      h.screen('order', 'jammer');
       expect(order()?.product === 'drill' && Number(c.dirtyCash) === 6500, 'no double spending');
       const drop = resolveCityPlacementVec3(sim.city, 'drop_chrome');
       expect(c.pinnedWaypoint?.x === drop.x && c.pinnedWaypoint.z === drop.z, 'GPS should lead to the alley');
@@ -5672,7 +5879,8 @@ const scenarios: Scenario[] = [
         c.activeHideoutId = desk.hideoutId = id;
         const home = enterHideout(h);
         Object.assign(desk, { x: home.x, z: home.z, y: home.baseY });
-        h.menu('buy_printer:printer_small');
+        h.cheatStation('laptop');
+        h.screen('order', 'printer_small');
         expect(c.order && !c.order.bulky, 'island order requires a truck');
         const drop = resolveCityPlacementVec3(sim.city, 'drop_chrome');
         h.cheatTeleport(drop.x, drop.z, drop.y);
@@ -5692,14 +5900,15 @@ const scenarios: Scenario[] = [
       const sim = h.sim, c = sim.career, me = sim.getLocalAgent();
       const sedan = sim.getLocalVehicle()!;
       const home = enterHideout(h);
-      const desk = sim.laptopStatus().placed!;
-      h.cheatTeleport(desk.x, desk.z, desk.y);
-      sim.packLaptop();
-      h.menu('buy_printer:printer_small');
+      h.cheatStation('laptop');
+      h.screen('pack');
+      expect(!h.observe().screen, 'packing the laptop should close it');
+      sim.placeOrder('printer_small');
       expect(!c.order, 'packed laptop cannot take orders');
       facePrinterSlot(h, home, 'floor_3');
       expect(sim.hideoutStartPlacementFromInventory('desk') && sim.hideoutConfirmPlacement(), 'redeploy laptop');
-      h.menu('buy_printer:printer_small');
+      h.cheatStation('laptop');
+      h.screen('order', 'printer_small');
       h.wait(16);
       const drop = resolveCityPlacementVec3(sim.city, 'drop_chrome');
       const order = () => sim.career.order;
@@ -5730,9 +5939,8 @@ const scenarios: Scenario[] = [
       const h = new AgentHarness({ roomId: 'store-save' });
       const sim = h.sim;
       enterHideout(h);
-      const desk = sim.laptopStatus().placed!;
-      h.cheatTeleport(desk.x, desk.z, desk.y);
-      h.menu('buy_locker');
+      h.cheatStation('laptop');
+      h.screen('order', 'tool_locker');
       h.wait(4);
       const paid = sim.career.cleanCash + sim.career.bankCash;
       sim.resetWorld();
@@ -5760,9 +5968,8 @@ const scenarios: Scenario[] = [
     run: (h) => {
       const sim = h.sim;
       enterHideout(h);
-      const desk = sim.laptopStatus().placed!;
-      h.cheatTeleport(desk.x, desk.z, desk.y);
-      h.menu('buy_tool:jammer');
+      h.cheatStation('laptop');
+      h.screen('order', 'jammer');
       h.wait(16);
       const drop = resolveCityPlacementVec3(sim.city, 'drop_chrome');
       h.cheatTeleport(drop.x, drop.z, drop.y);
@@ -5783,7 +5990,7 @@ const scenarios: Scenario[] = [
     run: (h) => {
       const sim = h.sim, c = sim.career, me = sim.getLocalAgent();
       c.dirtyCash = 20000;
-      sim.lockerAction('buy');
+      sim.placeOrder('tool_locker');
       expect(!c.placeableInventory.length, 'bought locker outside home');
       enterHideout(h);
       h.wait(0.1);
@@ -5899,7 +6106,7 @@ const scenarios: Scenario[] = [
       };
       const toHands = (slot: string) => {
         facePrinterSlot(first, home, slot);
-        holdInteract(first, 0.7);
+        pickUpPrinter(first);
       };
       fill(100, 'floor_1');
       fill(200, 'floor_3');
@@ -5912,7 +6119,8 @@ const scenarios: Scenario[] = [
       expect(c.hiddenItems.length === 0, 'away from the safe, [E] must not hide a held printer');
       const safe = getHideoutStorageWorldPos(home);
       first.cheatTeleport(safe.x + 1, safe.z - 2, home.baseY, Math.PI);
-      first.press('interact');
+      first.use();
+      first.screen('close');
       expect(c.hiddenItems.at(-1)?.printer?.stored === 300, `the safe should keep the printer and its cash: ${first.observe().events}`);
       fill(400, 'floor_3');
       toHands('floor_3');
@@ -5954,7 +6162,8 @@ const scenarios: Scenario[] = [
       const placed = placePrinter(h, 'printer_small', 'floor_3');
       placed.printer!.stored = 250;
       placed.printer!.printedToday = 1000;
-      holdInteract(h, 0.7);
+      facePrinterSlot(h, enterHideout(h), 'floor_3');
+      pickUpPrinter(h);
       h.press('drop');
       h.wait(1.5);
       expect(c.placedHideoutItems.filter(i => i.printer).length === 1 && c.placedHideoutItems.find(i => i.printer)?.printer?.stored === 250, 'a dropped printer should stay yours with its cash');
@@ -5962,8 +6171,7 @@ const scenarios: Scenario[] = [
       const next = h.sim.city.buildings.find((b) => b.id.startsWith('motel_annex_'))!;
       const keypad = getHideoutKeypadWorldPos(next);
       h.cheatTeleport(keypad.x, keypad.z, next.baseY);
-      h.press('interact');
-      h.press('interact');
+      h.use();
       expect(c.activeHideoutId === next.id, `should have moved: ${h.observe().events}`);
       expect(!c.placedHideoutItems.some((p) => p.printer) && c.moving?.some(p => p.furniture.some(i => i.printer?.stored === 250)) === true, 'a printer should come along packed, with its cash');
       expect(h.sim.items.every((i) => !i.printer || i.consumed), 'no second copy may stay behind');
@@ -6423,6 +6631,7 @@ const scenarios: Scenario[] = [
       expect(level() === 2 && !h.sim.career.heat, 'a second body raises the zone without personal Heat');
     },
   },
+  ...crewMapScenarios,
   ...gunScenarios,
   ...holdUpScenarios,
   ...onFootAIScenarios,
@@ -6499,11 +6708,11 @@ function checkImpound(h: AgentHarness): void {
 
   // the fee is clean cash at the desk; with none, nothing happens
   h.cheatTeleport(desk.x, desk.z);
-  expect(h.observe().prompt?.includes('impound fee'), `desk prompt: ${h.observe().prompt}`);
-  h.press('interact');
+  expect(h.observe().prompt?.includes('Impound desk'), `desk prompt: ${h.observe().prompt}`);
+  h.use();
   expect(car.impounded, 'no money, no release');
   c.bankCash = IMPOUND_FEE + 100;
-  h.press('interact');
+  h.use();
   expect(!car.impounded && c.bankCash === 100, `fee paid from the Bank: bank ${c.bankCash}`);
 
   arrived(h, car.id, { radius: 2.5 });
@@ -6573,6 +6782,7 @@ function estimateWeight(name: string, cached: Record<string, number>): number {
 const STATIC_SCENARIO_FILES = new Set([
   'crewScenarios.ts',
   'civilianScenarios.ts',
+  'crewMapScenarios.ts',
   'gunScenarios.ts',
   'holdUpScenarios.ts',
 ]);
