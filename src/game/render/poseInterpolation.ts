@@ -70,6 +70,7 @@ export class PoseInterpolator {
       yaw: keepFacing ? a.yaw : lerpAngle(p.yaw, a.yaw, t),
       pitch: keepFacing ? a.pitch : p.pitch + (a.pitch - p.pitch) * t,
       walkPhase: p.walkPhase + (a.walkPhase - p.walkPhase) * t,
+      maskUp: a.maskUp && { ...a.maskUp, sec: Math.max(0, a.maskUp.sec - (1 - t) / 60) },
     };
   }
 

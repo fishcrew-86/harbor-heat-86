@@ -1,3 +1,4 @@
+import { handsOnMask } from '../sim/maskUp';
 import * as THREE from 'three';
 import { ACTION_CUES, RELOAD_CUES, shotSfx } from '../audio/gunSounds';
 import { playGameSfx } from '../audio/sfxPlayer';
@@ -129,7 +130,7 @@ export class GunFx {
     if (!heldId) return 'none';
     const held = snap.items.find((i) => i.id === heldId);
     if (!held || !isGun(held.kind)) return 'none';
-    if (agent.isLocal && !agent.masked) return 'concealed';
+    if ((agent.isLocal && !agent.masked) || handsOnMask(agent)) return 'concealed';
     const justShot = agent.isLocal && simSec - this.lastLocalShotSec < RAISED_AFTER_SHOT_SEC && simSec >= this.lastLocalShotSec;
     // A shot this frame that update() has not played yet: raise the gun now so the flash leaves the muzzle.
     const pendingShot = this.lastSeq >= 0 && snap.shotEvents.some((e) => e.seq > this.lastSeq && e.shooterId === agent.id && e.kind === 'shot');
@@ -157,7 +158,7 @@ export class GunFx {
 
     const me = snap.localAgent;
     const pose = this.gunPose(me, snap, simSec);
-    const visible = showCrosshair && pose !== 'none' && pose !== 'concealed' && me.alive;
+    const visible = showCrosshair && !me.maskUp && pose !== 'none' && pose !== 'concealed' && me.alive;
     this.crosshair.style.display = visible ? 'block' : 'none';
     if (visible) {
       const hitAge = simSec - this.hitMarkSec;
@@ -193,7 +194,7 @@ export class GunFx {
       if (!itemRig || !rig) continue;
       const item = snap.items.find((i) => i.id === heldId);
       if (!item || !isGun(item.kind) || item.holderId !== a.id) continue;
-      if (!rig.root.visible || (a.isLocal && !a.masked)) {
+      if (!rig.root.visible || (a.isLocal && !a.masked) || handsOnMask(a)) {
         itemRig.root.visible = false;
         continue;
       }

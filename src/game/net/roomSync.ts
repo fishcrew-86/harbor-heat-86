@@ -1,4 +1,4 @@
-import type { Vec3, VehicleArchetypeId } from '../data/types';
+import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import type { StoreAct, StoreState } from '../sim/storeHeist';
 
 export interface PeerStatePacket {
@@ -17,6 +17,8 @@ export interface PeerStatePacket {
   heat: number;
   /** Optional on-foot pose hints (#342); older clients omit these and show a normal walk. */
   masked?: boolean;
+  /** Putting the mask on or taking it off (#545) */
+  maskUp?: MaskUpState;
   aiming?: boolean;
   carryingBulk?: boolean;
   /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */

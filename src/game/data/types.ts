@@ -7,7 +7,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'boat' | 'plane';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -301,6 +301,9 @@ export interface SpawnPointDef {
   z: number;
   yaw: number;
   label: string;
+  /** Paint and stripe colours; the kind of spawn picks them when absent */
+  color?: number;
+  accentColor?: number;
 }
 
 export interface RoadGraphNode {
@@ -540,6 +543,8 @@ export interface AgentState {
   /** Utility belt (Mask + contextual heist tools) */
   utilityBelt: Record<UtilityToolId, boolean>;
   masked: boolean;
+  /** Putting the mask on or taking it off right now (sim/maskUp.ts) */
+  maskUp?: MaskUpState;
   insideBuildingId: string | null;
   health: number;
   alive: boolean;
@@ -565,6 +570,15 @@ export interface AgentState {
   /** Times this player has been shot, and from where, for the flash and sound */
   hurts?: number;
   hurtFrom?: Vec3;
+}
+
+export interface MaskUpState {
+  /** true: putting it on; false: taking it off */
+  to: boolean;
+  /** Seconds since [X] went down */
+  sec: number;
+  /** The vehicle it began in, if any: getting in or out stops it */
+  vehicleId?: string | null;
 }
 
 export interface ActiveHeistProgress {
@@ -799,6 +813,8 @@ export interface PlayerInput {
   drop: boolean;
   trade: boolean;
   toggleMask: boolean;
+  /** [X] is still down: the hold runs only while it is */
+  maskHeld: boolean;
   /** One click of the trigger */
   fireSidearm: boolean;
   /** The trigger is down: automatic guns keep firing */
