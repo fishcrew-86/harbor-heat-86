@@ -31,6 +31,7 @@ export interface HudCallbacks {
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
   onAcceptFreight: (index?: number) => void;
+  onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onKeyRack: (id: string) => void;
   onOrder: (product: string) => void;
