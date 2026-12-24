@@ -11,6 +11,7 @@ export function placementSize(kind: ItemKind): [number, number, number] {
     case 'laptop': return [1.9, 1.54, 1.6];
     case 'tool_locker': return [0.9, 1.65, 0.55];
     case 'power_cooler': return [0.58, 0.74, 0.46];
+    case 'jewelry_bag': return [0.62, 0.36, 0.36];
     case 'vault_duffel': return [0.64, 0.34, 0.34];
     case 'freight_pallet': return [1.1, 0.56, 0.9];
     case 'cyber_stash': return [0.46, 0.28, 0.36];

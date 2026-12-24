@@ -1,5 +1,14 @@
 import { UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { GEM_ID } from '../data/jewelryHeist';
+import type { UtilityToolId } from '../data/types';
 import { equippedTools, migrateCareerSave } from '../modes/economy';
+import { createEmptyPlayerInput } from '../sim/botAI';
+import { GameSimulation } from '../sim/simulation';
+import { member } from '../sim/storeCrew';
+import { newStore, type StoreAct } from '../sim/storeHeist';
+import { CrewRoom } from '../../../server/crewRoom';
+import type { ServerMessage } from '../../../server/types';
+import { validateClientMessage } from '../../../server/validators';
 import type { AgentHarness } from './agentHarness';
 import { deliverFixture } from './storeFixture';
 
@@ -8,7 +17,7 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
-export const storeHeistScenarios = [
+export const storeHeistScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
     name: 'jewelry robbery (#558): the mask takes no belt slot, so drill, jammer and wire cutters fit beside it',
     run: (h: AgentHarness) => {
@@ -38,3 +47,500 @@ export const storeHeistScenarios = [
     },
   },
 ];
+
+// ------------------------------------------------------------------------------------------------------------------
+type Local = [lx: number, lz: number, y?: number];
+/** Where you stand for each job, in the building's own metres (east +x, south +z), and what you look at */
+const SAFE: Local = [12, 9.4, 4], SAFE_AT: Local = [13.2, 9.5, 4];
+const CASES: Local[] = [-8.5, -3.5, 1].flatMap((lx) => [1.8, 5.2].map((lz): Local => [lx, lz]));
+const BOXES: [Local, Local][] = [
+  [[-5.4, -12], [-5.4, -11]], [[5.5, -9.6], [5.5, -10.6]], [[-12.6, -7.6, 4], [-13.6, -7.6, 4]], [[9.4, -7.7, 4], [9.4, -6.6, 4]], [[6.2, 0.5, 4], [5.2, 0.5, 4]],
+];
+
+function robber(h: AgentHarness, { guards = false, tools = ['drill', 'cutters'] as UtilityToolId[], masked = true } = {}) {
+  const { sim } = h, me = sim.getLocalAgent(), store = sim.robbery.store;
+  if (sim.getLocalVehicle()) h.press('enter_exit');
+  const shell = sim.city.buildings.find(({ id }) => id === GEM_ID)!;
+  me.slots = [null, null, null];
+  me.masked = masked;
+  for (const t of tools) me.utilityBelt[t] = true;
+  if (!guards) store.state.crew = [];
+  const world = ([lx, lz, y = 0]: Local) => ({ x: shell.x + lx, y, z: shell.z + lz });
+  const face = (to: Local) => { me.yaw = Math.atan2(world(to).x - me.pos.x, world(to).z - me.pos.z); };
+  const stand = (at: Local, look?: Local) => {
+    me.pos = world(at);
+    me.vel = { x: 0, y: 0, z: 0 };
+    if (look) face(look);
+  };
+  const atCase = (i: number) => stand([CASES[i][0], CASES[i][1] + (i % 2 ? 1.1 : -1.1)], CASES[i]);
+  const hold = (sec: number) => {
+    h.wait(1 / 60, { interact: true, interactHeld: true });
+    h.wait(sec, { interactHeld: true });
+    h.wait(0.05);
+  };
+  const prompt = () => sim.getSnapshot().contextPrompt ?? '';
+  const heard = (text: string) => sim.sandbox.eventLog.some((e) => e.text.includes(text));
+  const bags = () => me.slots.filter((id) => sim.items.find((i) => i.id === id)?.kind === 'jewelry_bag').length;
+  const cut = () => { store.act('test', { do: 'cut' }); };
+  return { sim, me, store, get s() { return store.state; }, world, stand, face, atCase, hold, prompt, heard, bags, cut };
+}
+const guard = (g: ReturnType<typeof robber>, id: string, at: Local, yaw = 0) => {
+  const n = member(id, 'guard', g.world(at), yaw);
+  g.s.crew.push(n);
+  return () => g.s.crew.find((x) => x.id === id)!;
+};
+
+storeHeistScenarios.push(
+  {
+    name: 'jewelry robbery (#558): smash a case by hand or by bullet, and take each piece once',
+    run: (h: AgentHarness) => {
+      const g = robber(h, { masked: false });
+      g.cut();
+      g.atCase(0);
+      h.press('interact');
+      expect(!g.s.cases[0].broken && g.prompt().includes('mask'), `unmasked you only look: ${g.prompt()}`);
+      g.me.masked = true;
+      expect(g.prompt() === '[E] Smash the glass', g.prompt());
+      h.press('interact');
+      expect(g.s.cases[0].broken, 'the glass should break');
+      const cash = g.sim.career.dirtyCash;
+      h.press('interact');
+      expect(g.sim.career.dirtyCash === cash + 900 && !g.s.cases[0].small, 'the small pieces are pocketed as Dirty Cash');
+      h.press('interact');
+      expect(g.sim.career.dirtyCash === cash + 900, 'they can be taken once');
+      g.stand([-3.5, -1.5], CASES[2]);
+      h.cheatGiveItem('sidearm');
+      g.me.pitch = -0.2;
+      h.press('fire');
+      expect(g.s.cases[2].broken, 'a bullet breaks the glass too');
+      expect(g.s.cases.filter((c) => c.tray).length === 2, 'two cases hold a big tray');
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): a big tray goes in a bag that fills your hands and pays at the Hideout',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      g.cut();
+      const i = g.s.cases.findIndex((c) => c.tray);
+      Object.assign(g.s.cases[i], { broken: true, small: false });
+      g.atCase(i);
+      g.hold(0.8);
+      expect(g.bags() === 0, 'letting go early packs nothing');
+      g.hold(1.6);
+      expect(g.bags() === 1 && !g.s.cases[i].tray, 'the tray should be bagged and in your hands');
+      const other = g.s.cases.findIndex((c) => c.tray);
+      Object.assign(g.s.cases[other], { broken: true, small: false });
+      g.atCase(other);
+      g.hold(1.6);
+      expect(g.bags() === 1 && g.prompt().includes('Free your hands'), `one bag at a time: ${g.prompt()}`);
+      h.press('drop');
+      h.wait(1.5);
+      expect(g.s.bags.length === 1 && g.bags() === 0, 'a bag set down in the store is shared with everyone');
+      const [bag] = g.s.bags;
+      g.me.pos = { x: bag.pos.x - 0.8, y: 0, z: bag.pos.z };
+      g.me.yaw = Math.PI / 2;
+      h.press('interact');
+      expect(g.bags() === 1 && !g.s.bags.length, `and can be picked up again: ${g.prompt()}`);
+      const home = g.sim.city.buildings.find((b) => b.id === g.sim.career.activeHideoutId)!, cash = g.sim.career.dirtyCash;
+      h.cheatTeleport(home.x, home.z, home.baseY);
+      h.wait(0.2);
+      expect(g.sim.career.dirtyCash === cash + 4000 && g.bags() === 0, `it should pay $4,000: ${g.sim.career.dirtyCash - cash}`);
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): the drill runs alone, jams, restarts and opens the safe',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      g.cut();
+      expect(g.s.safe.jams.length >= 1 && g.s.safe.jams.length <= 2, 'one or two jams');
+      g.stand(SAFE, SAFE_AT);
+      g.hold(1.6);
+      expect(g.s.drill && g.sim.getSnapshot().drillOut, `the drill should be on the safe: ${g.prompt()}`);
+      g.stand([0, 0]);
+      let jams = 0;
+      for (let sec = 0; sec < 90 && !g.s.safe.open; sec++) {
+        h.wait(1);
+        if (!g.s.drill?.jammed) continue;
+        jams++;
+        const at = g.s.safe.drilled;
+        h.wait(3);
+        expect(g.s.safe.drilled === at, 'a jammed drill stands still');
+        g.stand(SAFE, SAFE_AT);
+        g.hold(3.1);
+        expect(!g.s.drill?.jammed, 'holding [E] restarts it');
+        g.stand([0, 0]);
+      }
+      expect(g.s.safe.open && jams >= 1 && !g.sim.getSnapshot().drillOut && g.me.utilityBelt.drill, `the safe opens and the drill comes back: jams ${jams}`);
+      g.stand(SAFE, SAFE_AT);
+      h.press('interact');
+      const bag = g.sim.items.find((i) => i.id === g.me.slots[g.me.activeSlot]);
+      expect(bag?.kind === 'jewelry_bag' && bag.value === 9000 && !g.s.safe.loot, 'with one bag of diamonds inside');
+      h.press('interact');
+      expect(g.bags() === 1, 'and only one');
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): the alarm warns for 12 s, a jammer adds 30 s once, then the bell opens a Search Zone',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      g.atCase(0);
+      h.press('interact');
+      expect(g.store.stage === 'alarm_delay' && g.sim.getSnapshot().storeAlarmSec! > 11, 'the first broken case starts the warning');
+      h.wait(11);
+      expect(!g.store.ringing, 'not yet');
+      const zones = g.sim.perception.zones.length;
+      h.wait(1.2);
+      expect(g.store.ringing && g.sim.perception.zones.length === zones + 1 && g.sim.career.heat === 0, 'the bell opens a zone, with no Heat of its own');
+      g.sim.robbery.reset();
+      g.s.crew = [];
+      g.me.utilityBelt.jammer = true;
+      g.atCase(0);
+      h.press('interact');
+      h.wait(38);
+      expect(!g.store.ringing && g.s.alarm.jammed, 'the jammer buys 30 s');
+      h.wait(5);
+      expect(g.store.ringing, 'but only once');
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): wires can be cut at any of the five spots, before or during the warning but not after',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      BOXES.forEach(([at, look], spot) => {
+        g.sim.robbery.reset();
+        g.s.crew = [];
+        g.s.box = spot;
+        g.stand(at, look);
+        expect(g.prompt().includes('cut the alarm'), `box ${spot} should be in reach: ${g.prompt()}`);
+        if (spot % 2) g.store.warn();
+        g.hold(3.1);
+        expect(g.s.alarm.cut, `box ${spot} should be cut`);
+        g.store.act('test', { do: 'smash', i: 0 });
+        h.wait(13);
+        expect(g.store.stage === 'quiet', 'no warning and no bell');
+      });
+      g.sim.robbery.reset();
+      g.s.crew = [];
+      g.store.warn();
+      h.wait(12.5);
+      g.stand(...BOXES[g.s.box]);
+      g.hold(3.1);
+      expect(!g.s.alarm.cut && g.prompt().includes('Too late'), `after the bell it is too late: ${g.prompt()}`);
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): the alarm box moves on every restock, and all five spots come up',
+    run: (h: AgentHarness) => {
+      const g = robber(h), seen = new Set<number>();
+      for (let n = 0; n < 60; n++) {
+        const last = g.s.box;
+        g.store.restock();
+        expect(g.s.box !== last, 'never the same spot twice running');
+        expect(g.s.cases.filter((c) => c.tray).length === 2 && g.s.crew.length === 2, 'two trays and two guards each time');
+        seen.add(g.s.box);
+      }
+      expect(seen.size === 5, `spots used: ${[...seen]}`);
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): guards walk their rounds through doors and stairs without getting stuck',
+    run: (h: AgentHarness) => {
+      const g = robber(h, { guards: true, masked: false });
+      g.stand([-20, 0]);
+      const spots = new Map<string, Set<string>>();
+      let still = 0;
+      for (let i = 0; i < 150; i++) {
+        h.wait(1);
+        for (const n of g.s.crew) {
+          expect(g.store.inside(n.pos), `${n.id} left the store: ${JSON.stringify(n.pos)}`);
+          const seen = spots.get(n.id) ?? new Set();
+          seen.add(`${Math.round(n.pos.x / 4)},${Math.round(n.pos.y / 4)},${Math.round(n.pos.z / 4)}`);
+          spots.set(n.id, seen);
+          if (n.speed < 0.05) still++;
+        }
+      }
+      expect(g.s.crew.length === 2 && !g.store.robbed, 'both guards at work, nothing wrong');
+      expect([...spots.values()].every((s) => s.size >= 4), `they should get about: ${[...spots.values()].map((s) => s.size)}`);
+      expect(new Set([...spots.get('gem_guard_2')!].map((k) => k.split(',')[1])).size === 2, 'the second guard uses the stairs');
+      expect(still < 220, `they stand still too long: ${still} of 300`);
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): a guard who sees your mask starts the warning and shoots; at 0 health you are Busted',
+    run: (h: AgentHarness) => {
+      const g = robber(h, { masked: false });
+      const n = guard(g, 'gem_guard_1', [-6, 0], -Math.PI / 2);
+      g.stand([-12.5, 0], [-6, 0]);
+      h.wait(1);
+      expect(g.store.stage === 'quiet' && !n().alert, 'a shopper is no trouble');
+      g.stand([-12.5, 0], [-6, 0]);
+      n().pos = g.world([-6, 0]);
+      g.me.masked = true;
+      let hurt = false;
+      for (let i = 0; i < 40 && g.me.masked; i++) {
+        h.wait(0.5);
+        hurt ||= g.me.health < 100 && (g.me.hurts ?? 0) > 0;
+      }
+      expect(g.heard('ALARM WARNING'), 'they start the warning');
+      expect(hurt && g.heard('BUSTED') && !g.me.masked && g.me.health === 100, 'shots hurt, and at 0 you are Busted');
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): health comes back once nobody is shooting',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      g.store.grant(g.sim.roomSync.peerId, { kind: 'hit', value: 40, from: g.world([0, 0]) });
+      h.wait(0.1);
+      const health = () => g.me.health;
+      expect(health() === 60, `hit for 40: ${g.me.health}`);
+      h.wait(4);
+      expect(health() === 60, 'not at once');
+      h.wait(8);
+      expect(health() === 100, `recovered: ${g.me.health}`);
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): a gun from behind makes a guard surrender; tie them, or they raise the alarm',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      const n = guard(g, 'gem_guard_1', [0, 0], Math.PI / 2);
+      h.cheatGiveItem('sidearm');
+      g.stand([-2.5, 0], [0, 0]);
+      h.wait(0.6, { aim: true });
+      expect(n().pose === 'handsUp' && g.store.stage === 'quiet', `they should give up quietly: ${n().pose}`);
+      g.stand([-1.4, 0], [0, 0]);
+      expect(g.prompt().includes('tie them up'), g.prompt());
+      g.hold(2.1);
+      expect(n().pose === 'tied', 'tied up');
+      h.wait(8);
+      expect(n().pose === 'tied' && g.store.stage === 'quiet', 'and quiet from then on');
+      // the second one is left alone
+      const m = guard(g, 'gem_guard_2', [0, -8.6], Math.PI / 2);
+      g.stand([-2.5, -8.6], [0, -8.6]);
+      h.wait(0.6, { aim: true });
+      expect(m().pose === 'handsUp', 'the second gives up too');
+      g.stand([-16, 0]);
+      h.wait(5);
+      expect(!m().pose && g.heard('ALARM WARNING'), 'walk off and they raise the alarm');
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): guards can be shot, and a loud shot brings the other one',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      const n = guard(g, 'gem_guard_1', [0, 0], Math.PI / 2), m = guard(g, 'gem_guard_2', [0, -8.6], Math.PI / 2);
+      const id = h.cheatGiveItem('sidearm')!;
+      g.sim.items.find((i) => i.id === id)!.ammo = 12;
+      g.stand([-3, 0], [0, 0]);
+      for (let i = 0; i < 10 && n().pose !== 'down'; i++) {
+        g.stand([-3, 0]);
+        g.me.yaw = Math.atan2(n().pos.x - g.me.pos.x, n().pos.z - g.me.pos.z);
+        g.me.pitch = -0.1;
+        h.press('fire');
+        h.wait(0.3);
+      }
+      expect(n().pose === 'down', `the guard should go down: ${n().health}`);
+      expect(m().alert && g.store.stage === 'alarm_delay', 'the other guard heard it');
+      expect(g.sim.career.heat === 0, 'no Heat unless someone outside sees');
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): officers walk in, pull the drill, shut the safe, seize the bags and leave; then it closes',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      Object.assign(g.s.safe, { drilled: 2, jams: [] });
+      g.store.act(g.sim.roomSync.peerId, { do: 'fit' });
+      g.store.act('test', { do: 'smash', i: 0 });
+      g.s.alarm.run.alarmGraceSec = 0.1;
+      for (const at of [[0, 3.5], [0, -14]] as Local[]) g.store.act('test', { do: 'drop', pos: g.world(at), value: 4000 });
+      g.stand([-30, 40]);
+      h.wait(17);
+      expect(!g.s.crew.some((n) => n.role === 'officer'), 'they take a while to come');
+      h.wait(10);
+      expect(g.s.crew.filter((n) => n.role === 'officer').length === 2, 'two officers');
+      for (let i = 0; i < 90 && !g.s.closed; i++) {
+        h.wait(1);
+        if (g.s.closed) break;
+        if (!g.s.drill && !g.s.safe.open) expect(g.s.safe.drilled >= 2, 'the safe keeps its progress when the drill is pulled');
+      }
+      expect(!g.s.drill && !g.s.safe.open && !g.s.bags.length, `everything secured: ${JSON.stringify({ drill: g.s.drill, bags: g.s.bags, crew: g.s.crew.map((n) => [n.id, n.pos, n.alert]) })}`);
+      expect(g.s.closed > 590, 'and the store closes');
+      expect(g.me.utilityBelt.drill && !g.sim.getSnapshot().drillOut, 'your drill is back on your belt');
+      h.wait(20);
+      expect(!g.s.crew.length, `the officers have gone: ${JSON.stringify(g.s.crew.map((n) => n.pos))}`);
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): officers shut an open safe, which needs a full new drilling',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      Object.assign(g.s.safe, { open: true, drilled: 60, jams: [] });
+      g.store.act('test', { do: 'smash', i: 0 });
+      g.s.alarm.run.alarmGraceSec = 0.1;
+      g.me.masked = false;
+      g.stand([-8, -9.5, 4]); // stays inside, so it can't close
+      for (let i = 0; i < 90 && g.s.safe.open; i++) h.wait(1);
+      expect(!g.s.safe.open && g.s.safe.loot && g.s.safe.drilled === 0 && !g.s.closed, 'shut, locked, still full, and open for business while you are in');
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): with no bell it closes after 60 s empty; doors lock but let you out; it reopens restocked',
+    run: (h: AgentHarness) => {
+      const g = robber(h);
+      g.cut();
+      g.store.act('test', { do: 'smash', i: 0 });
+      g.store.act('test', { do: 'drop', pos: g.world([0, 3.5]), value: 4000 });
+      g.stand([-12, 0]);
+      h.wait(70);
+      expect(!g.s.closed, 'never while someone is inside');
+      g.stand([-20, 0]);
+      h.wait(55);
+      expect(!g.s.closed, 'not yet');
+      h.wait(6);
+      expect(g.s.closed > 0 && !g.s.bags.length, 'closed, and the bag is gone');
+      const walk = (from: Local, to: Local) => {
+        g.stand(from, to);
+        for (let i = 0; i < 180; i++) { g.face(to); h.sim.step({ ...createEmptyPlayerInput(), throttle: 1 }, 1 / 60); }
+        const at = g.world(to);
+        return Math.hypot(at.x - g.me.pos.x, at.z - g.me.pos.z) < 0.6;
+      };
+      const ways: [string, Local, Local][] = [['front', [-16.5, 0], [-12, 0]], ['alley', [0, -13], [0, -9]], ['side', [2.9, 13], [2.9, 9.4]]];
+      for (const [name, out, inside] of ways) {
+        expect(!walk(out, inside), `the ${name} door should be locked`);
+        expect(walk(inside, out), `the ${name} door should let you out, stopped at ${JSON.stringify(g.me.pos)}`);
+      }
+      g.stand([7.2, -7.6, 8.5]);
+      walk([7.2, -7.6, 8.5], [7.2, -9.5, 8.5]);
+      expect(g.me.pos.y > 8, 'the roof hatch is covered');
+      const box = g.s.box;
+      g.stand([-20, 0]);
+      g.s.closed = 1;
+      h.wait(1.5);
+      expect(!g.s.closed && g.s.cases.every((c) => !c.broken && c.small) && g.s.box !== box && g.s.crew.length === 2, 'reopened with new stock, a moved box and new guards');
+      expect(walk([-16.5, 0], [-12, 0]), 'and the door works');
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): friends share one robbery, race for a tray, join late, and carry on when the host leaves',
+    run: () => {
+      const room = channelRoom();
+      try {
+        const { host, guest, all } = room;
+        const act = (sim: GameSimulation, a: StoreAct) => (sim.robbery as unknown as { ask(x: StoreAct): void }).ask(a);
+        const me = guest.getLocalAgent();
+        const bagsOf = (sim: GameSimulation) => sim.items.filter((i) => i.kind === 'jewelry_bag' && !i.consumed).length;
+        host.robbery.store.act('test', { do: 'cut' });
+        act(guest, { do: 'smash', i: 1 });
+        room.run(0.3);
+        for (const sim of all) expect(sim.robbery.state.cases[1].broken, 'a guest breaks a case for everyone');
+        const tray = host.robbery.state.cases.findIndex((c) => c.tray);
+        act(host, { do: 'smash', i: tray });
+        room.run(0.2);
+        act(host, { do: 'tray', i: tray });
+        act(guest, { do: 'tray', i: tray });
+        room.run(0.3);
+        expect(bagsOf(host) === 1 && bagsOf(guest) === 0, `only one of you gets the tray: ${bagsOf(host)}, ${bagsOf(guest)}`);
+        const cash = guest.career.dirtyCash;
+        act(guest, { do: 'small', i: 1 });
+        room.run(0.3);
+        expect(guest.career.dirtyCash === cash + 900, 'the guest is paid by the host, once');
+        act(guest, { do: 'fit' });
+        room.run(0.5);
+        expect(host.robbery.state.drill?.by === guest.roomSync.peerId && guest.getSnapshot().drillOut && !host.getSnapshot().drillOut, "the guest's drill");
+        // a late joiner, even one who becomes host, takes over the robbery as it stands
+        const late = room.join('runner_00000');
+        room.run(0.5);
+        expect(late.roomSync.isHost && late.robbery.state.cases[1].broken && late.robbery.state.drill, 'the newcomer knows it all');
+        const drilled = late.robbery.state.safe.drilled;
+        room.run(2);
+        expect(late.robbery.state.safe.drilled > drilled + 1.5 && guest.robbery.state.cases[1].broken, 'and runs it from there');
+        room.leave(late);
+        act(guest, { do: 'smash', i: 0 });
+        room.run(0.5);
+        expect(host.robbery.state.cases[0].broken && guest.robbery.state.cases[0].broken, 'when the host leaves it carries on');
+        void me;
+      } finally {
+        room.close();
+      }
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): a friend sees the same guards, is shot by them, and can be told from the host',
+    run: () => {
+      const room = channelRoom();
+      try {
+        const { host, guest } = room, me = guest.getLocalAgent();
+        const shell = host.city.buildings.find(({ id }) => id === GEM_ID)!;
+        host.getLocalAgent().vehicleId = null;
+        me.vehicleId = null;
+        me.pos = { x: shell.x - 12.5, y: 0, z: shell.z };
+        me.masked = true;
+        host.robbery.state.crew = [member('gem_guard_1', 'guard', { x: shell.x - 6, y: 0, z: shell.z }, -Math.PI / 2)];
+        room.run(6);
+        const [a, b] = [host, guest].map((s) => s.agents.find((x) => x.id === 'gem_guard_1'));
+        expect(a && b && Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) < 1, 'both see the guard in one place');
+        expect((me.hurts ?? 0) > 0 && !(host.getLocalAgent().hurts), 'only the one they shoot at is hurt');
+        expect(guest.shotEvents.some((e) => e.shooterId === 'gem_guard_1'), 'and hears the shots');
+      } finally {
+        room.close();
+      }
+    },
+  },
+  {
+    name: 'jewelry robbery (#558): the crew server keeps the newest store, passes it on and turns bad messages away',
+    run: () => {
+      const state = { ...newStore(7), rev: 5 };
+      expect(validateClientMessage({ type: 'store', state }).ok, 'a real store is valid');
+      expect(!validateClientMessage({ type: 'store', state: { ...state, cases: [] } }).ok, 'one without cases is not');
+      expect(!validateClientMessage({ type: 'store', state: { ...state, junk: 'x'.repeat(20_000) } }).ok, 'nor a huge one');
+      expect(!validateClientMessage({ type: 'store_act', act: { do: 'explode' } }).ok, 'nor an unknown act');
+      expect(!validateClientMessage({ type: 'store_act', act: { do: 'drop', pos: { x: 0, y: 0, z: 0 }, value: 1e9 } }).ok, 'nor a billion-dollar bag');
+      const saves = new Map<string, unknown>();
+      const crew = new CrewRoom('GEMS-86', { load: () => null, save: (code: string, s: unknown) => { saves.set(code, s); } } as never);
+      const client = (id: string) => ({ sessionId: id, sent: [] as ServerMessage[], send(m: ServerMessage) { this.sent.push(m); } });
+      const [a, b, c] = ['a', 'b', 'c'].map(client);
+      crew.onJoin(a, 'anna', 'Anna');
+      crew.onJoin(b, 'ben', 'Ben');
+      crew.onMessage(a, { type: 'store', state });
+      crew.onMessage(b, { type: 'store', state: { ...state, rev: 2 } });
+      crew.onMessage(b, { type: 'store_act', act: { do: 'smash', i: 3 } });
+      expect(b.sent.some((m) => m.type === 'store' && m.state.rev === 5), 'the store is passed on');
+      expect(!a.sent.some((m) => m.type === 'store'), 'an older one is dropped');
+      expect(a.sent.some((m) => m.type === 'store_act' && m.peerId === 'ben' && m.act.i === 3), 'asks are passed on with who asked');
+      crew.onJoin(c, 'cy', 'Cy');
+      expect(c.sent.some((m) => m.type === 'welcome' && m.store?.rev === 5), 'a newcomer is told');
+    },
+  },
+);
+
+/** Two or more real games in one room, on a shared in-memory channel */
+function channelRoom() {
+  const original = globalThis.BroadcastChannel;
+  const open = new Set<{ onmessage: ((e: { data: unknown }) => void) | null }>();
+  class TestChannel {
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    constructor() { open.add(this); }
+    postMessage(data: unknown) { for (const other of [...open]) if (other !== this) other.onmessage?.({ data: structuredClone(data) }); }
+    close() { open.delete(this); }
+  }
+  globalThis.BroadcastChannel = TestChannel as unknown as typeof BroadcastChannel;
+  const all: GameSimulation[] = [];
+  const add = (id: string) => {
+    const sim = new GameSimulation('gem-room', undefined, undefined, undefined, undefined, 7);
+    (sim.roomSync as unknown as { peerId: string }).peerId = id;
+    all.push(sim);
+    return sim;
+  };
+  const run = (sec: number) => {
+    for (let i = 0; i < sec * 60; i++) for (const sim of all) sim.step(createEmptyPlayerInput(), 1 / 60);
+  };
+  const host = add('runner_aaaaa'), guest = add('runner_bbbbb');
+  run(0.3);
+  for (const sim of all) sim.robbery.state.crew = [];
+  return {
+    host, guest, all, run,
+    join: (id: string) => { const sim = add(id); return sim; },
+    leave: (sim: GameSimulation) => { all.splice(all.indexOf(sim), 1); sim.dispose(); },
+    close: () => { for (const sim of all) sim.dispose(); globalThis.BroadcastChannel = original; },
+  };
+}

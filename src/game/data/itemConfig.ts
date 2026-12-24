@@ -159,6 +159,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 2500,
     shortLabel: 'Gold Duffel',
   },
+  jewelry_bag: {
+    kind: 'jewelry_bag',
+    category: 'bulk',
+    label: 'Jewelry Bag (BULK)',
+    value: 4000,
+    colorHex: 0x1f2937,
+    illicit: true,
+    bustFine: 1000,
+    shortLabel: 'Jewelry Bag',
+  },
   freight_pallet: {
     kind: 'freight_pallet',
     category: 'bulk',

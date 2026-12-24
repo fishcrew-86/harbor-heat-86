@@ -1,7 +1,7 @@
 import type { Site } from './sites';
 
 type SiteNode = Site['nodes'][string];
-import type { BuildingDef, CityConfig, DeckSlabDef, PillarDef, PropDef, RampDef } from './types';
+import type { BuildingDef, CityConfig, DeckSlabDef, PillarDef, PropDef, RampDef, SecurityDoorDef } from './types';
 
 /**
  * Harbor Gem Exchange (#101): the first Big Score built to the ADR-020 layout template, east of Exchange
@@ -37,8 +37,13 @@ const building: BuildingDef = {
   interior: {
     doorSide: 'west', secondaryDoorSide: 'north', additionalDoorSides: ['south'], doorOffsets: { south: SIDE_DOOR_X }, doorWidth: 3.6, doorHeight: 3, wallThickness: 0.36,
     floorColor: 0x3d3a38, role: 'big_score', label: 'SHOWROOM & STRONGROOM', dressing: 'jewelry_exchange',
+    // across the mouth of the hatch house on the roof
+    roofDoors: [{ id: 'gem_door_roof', ...at(7.2, -8.5), baseY: H, nx: 0, nz: 1, width: 2.3, height: 2.3, wallThickness: 0.2 }],
   },
 };
+
+/** The display cases, two rows of three: solid counters below, glass on top */
+const CASES: [number, number][] = [-8.5, -3.5, 1].flatMap((lx) => [1.8, 5.2].map((lz): [number, number] => [lx, lz]));
 
 // Walls and fittings: solid props, so the sim, the camera and the validator all see them.
 const solid = (id: string, kind: PropDef['kind'], lx: number, lz: number, width: number, depth: number, height: number,
@@ -56,7 +61,7 @@ const props: PropDef[] = [
   solid('wall_vault_west_low', 'partition', 5, -3.75, 0.45, 5.5, UNDER_DECK, 0x6d777a),
   solid('wall_vault_west_high', 'partition', 5, 5, 0.45, 12, H - 0.34, 0x6d777a),
   // showroom: display cases (cover), the sales counter, and a solid block under the grand stair
-  ...[-8.5, -3.5, 1].flatMap((lx) => [1.8, 5.2].map((lz) => solid(`case_${lx}_${lz}`, 'counter', lx, lz, 3, 1.2, 1.1, 0x2f3a3c))),
+  ...CASES.map(([lx, lz]) => solid(`case_${lx}_${lz}`, 'counter', lx, lz, 3, 1.2, 1.1, 0x2f3a3c)),
   solid('sales_counter', 'counter', -5, -4.2, 6, 1.1, 1.15, 0x5a3f2e),
   solid('under_stair', 'partition', -8, STAIR_Z, 6, 2.6, 1.9, 0x8c8275),
   // two full-height columns in the open half of the showroom (cover for a loud entry)
@@ -146,9 +151,37 @@ const roofPath = [
 ];
 const node = (lx: number, lz: number, yaw: number, baseY = 0, approach?: SiteNode['approach']): SiteNode =>
   ({ ...at(lx, lz), baseY, yaw, ...(approach ? { approach } : {}) });
+/** What a robbery needs (#558): the cases, the manager's safe, and the five places the alarm box can hang */
+const robbery: Record<string, SiteNode> = {
+  ...Object.fromEntries(CASES.map(([lx, lz], i) => [`case_${i}`, node(lx, lz, 0)])),
+  safe: node(13.2, 9.5, -Math.PI / 2, UPPER),
+  alarm_alley: node(-5.4, -11, Math.PI, 1.5),
+  alarm_corridor: node(5.5, -10.64, 0, 1.5),
+  alarm_offices: node(-13.64, -7.6, Math.PI / 2, UPPER + 1.5),
+  alarm_security: node(9.4, -6.65, Math.PI, UPPER + 1.5),
+  alarm_manager: node(5.23, 0.5, Math.PI / 2, UPPER + 1.5),
+};
+/** Where the guards and officers walk (data/jewelryHeist.ts joins these up) */
+const walks: Record<string, SiteNode> = Object.fromEntries(Object.entries({
+  street: [-25, 15], front: [-17, 0], lobby: [-11.8, 0], floor_w: [-6, 0], floor_m: [-1.25, 0], floor_e: [3.6, 0],
+  aisle_w: [-11.8, 3.5], aisle_1: [-6, 3.5], aisle_2: [-1.25, 3.5], aisle_e: [3.6, 3.5],
+  stair_foot: [3, STAIR_Z], stair_top: [-11.1, STAIR_Z, UPPER], balcony: [-12.5, STAIR_Z, UPPER],
+  gallery_w: [-12.5, -3.6, UPPER], gallery: [-4.8, -3.6, UPPER], offices: [-4.8, -9, UPPER], offices_w: [-11.5, -8.4, UPPER],
+  security: [7.2, -9, UPPER], manager_door: [7.2, -6.5, UPPER], manager_n: [7.2, -3.5, UPPER], manager_s: [7.4, 8.4, UPPER], at_safe: [12, 8.9, UPPER],
+  staff_door: [-11.8, -8.6], corridor: [0, -8.6], corridor_e: [9.2, -8.6],
+  back: [0, -12.2], alley: [0, -15], alley_mouth: [0, -27], far_alley: [-37, -27],
+}).map(([id, [lx, lz, y = 0]]) => [`walk_${id}`, node(lx, lz, 0, y)]));
+
+/** The strongroom's vault door: shut until that has a heist of its own */
+const vaultDoor: SecurityDoorDef = {
+  id: 'gem_door_vault', buildingId: ID, label: 'vault door', ...at(9.2, -6.5), baseY: 0, nx: 0, nz: -1, width: 2.4, height: UNDER_DECK, vault: true,
+};
+
 const site: Site = {
   id: ID, district: 'North Exchange', tierHint: 'full_interior',
   nodes: {
+    ...robbery,
+    ...walks,
     front_entry: node(-14, 0, Math.PI / 2, 0, { roadNodeId: FRONT_ROAD, via: frontIn }),
     back_entry: node(0, -11, 0, 0, { roadNodeId: ROAD, via: alleyIn }),
     side_entry: node(SIDE_DOOR_X, 11, Math.PI, 0, { roadNodeId: FRONT_ROAD, via: sideIn }),
@@ -183,6 +216,7 @@ export function addJewelryExchange(city: CityConfig): CityConfig {
     districts: city.districts.map((d) => (d.id === 'dist_north_exchange' ? { ...d, maxX: Math.max(d.maxX, CX + W / 2 + 13) } : d)),
     buildings: [...city.buildings, building],
     sites: [...city.sites, site],
+    securityDoors: [...(city.securityDoors ?? []), vaultDoor],
     placements: {
       ...city.placements,
       jewelry_counter: { siteId: ID, nodeId: 'counter' },

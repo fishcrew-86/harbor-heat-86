@@ -58,7 +58,7 @@ export class PoliceFleet {
     if (this.checkIn > 0) return;
     this.checkIn = CHECK_SEC;
     for (const cop of w.agents) {
-      if (!cop.isPolice || !cop.alive) continue;
+      if (!cop.isPolice || !cop.alive || cop.storeCrew) continue;
       const car = w.vehicles.find((v) => v.id === cop.vehicleId);
       if (car && !car.disabled && !car.impounded) {
         this.stranded.delete(cop.id);
