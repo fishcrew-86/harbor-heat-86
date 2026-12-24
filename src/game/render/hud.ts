@@ -1,5 +1,6 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
+import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
@@ -671,7 +672,7 @@ export class GameHUD {
       })
       .join('');
 
-    const { mullet, bass, butterfly } = snap.career.fish;
+    const catches = snap.career.catches;
     const beltBadges = (Object.keys(snap.localAgent.utilityBelt) as UtilityToolId[])
       .filter((k) => snap.localAgent.utilityBelt[k] && BELT_ICONS[k])
       .map((k) => `<span class="sr-belt-chip"><svg viewBox="0 0 12 12"><path d="${BELT_ICONS[k].path}" fill="currentColor" fill-rule="evenodd"/></svg>${BELT_ICONS[k].name}</span>`)
@@ -681,7 +682,7 @@ export class GameHUD {
     this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle));
     setHtml(this.bottomLeft, `
       <div class="sr-band"><span class="sr-band-title">HANDS</span>${beltBadges ? `<span class="sr-belt" title="Tools on your belt">${beltBadges}</span>` : ''}</div>
-      ${mullet + bass + butterfly ? `<div class="sr-catch">Mullet ${mullet} · Bass ${bass} · <span>★ Butterflyfish ${butterfly}</span></div>` : ''}
+      ${catches.length ? `<div class="sr-catch">Catch ${catches.length} fish · <span>$${saleValue(snap.career).toLocaleString()}</span></div>` : ''}
       <div class="sr-slots">${slotHtml}</div>
     `);
 

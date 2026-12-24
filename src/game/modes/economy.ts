@@ -1,4 +1,5 @@
 import { deliveryPay } from '../data/curfew';
+import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, stashRoom } from '../data/essentials';
 import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
@@ -50,7 +51,8 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     activeHideoutId: null,
     placedHideoutItems: [],
     placeableInventory: [],
-    fish: { mullet: 0, bass: 0, butterfly: 0 },
+    catches: [],
+    fishRecords: {},
     storedGear: [],
     loosePrinters: [],
     guns: null,
@@ -116,6 +118,12 @@ export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex
   if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
   delete parsed.syndicateDebt;
   delete parsed.ownedVehicleArchetypes; // removed unwired vehicle-buying field
+  // Fish were counts before they had weights (#556): each becomes one of the usual size, worth what it was
+  const counts = (parsed as { fish?: Partial<Record<FishId, number>> }).fish;
+  delete (parsed as { fish?: unknown }).fish;
+  if (!Array.isArray(parsed.catches)) {
+    parsed.catches = FISH_IDS.flatMap((fish) => Array.from({ length: Math.max(0, Math.floor(counts?.[fish] ?? 0)) }, () => ({ fish, lb: FISH[fish].lb[1] })));
+  }
   const validBay = typeof parsed.bayIndex === 'number' && Number.isFinite(parsed.bayIndex) && parsed.bayIndex >= 1
     ? Math.round(parsed.bayIndex)
     : fallbackBayIndex;

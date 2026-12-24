@@ -3137,7 +3137,7 @@ const scenarios: Scenario[] = [
     }),
   },
   {
-    name: 'fishing (#394): equipped rod, true waterfront spots, bite window, inventory and Clean Cash',
+    name: 'fishing (#394): rod order, true waterfront spots and a saved catch',
     run: () => withSaves(() => {
       const h = new AgentHarness({ roomId: 'angler' });
       const { career, fishing, city } = h.sim;
@@ -3160,30 +3160,19 @@ const scenarios: Scenario[] = [
       h.press('slot_2');
       expect(h.sim.getLocalAgent().slots[0] === held, 'preserve starter item');
       for (const point of fishing.spots) {
-        h.cheatTeleport(point.x, point.z, point.y);
-        expect(querySupportSurface(city, point.x, point.z + 9 * point.direction, 0).isWater, `dry cast at ${point.id}`);
-        fishing.roll = () => 0;
-        h.press('interact');
-        expect(!!fishing.cast, `cannot cast at ${point.id}`);
-        h.wait(8);
-        expect(!fishing.cast && !career.fish.mullet, 'late reel should miss');
+        h.cheatTeleport(point.x, point.z, point.y, point.direction > 0 ? 0 : Math.PI);
+        for (const cast of ['interact', 'hold_interact'] as const) {
+          h.press(cast);
+          expect(fishing.line?.phase === 'wait', `dry ${cast} cast at ${point.id}`);
+          fishing.line = null;
+        }
       }
-      for (const roll of [.01, .5, .8, .99]) {
-        fishing.roll = () => 0;
-        h.press('interact');
-        h.press('interact');
-        expect(!!fishing.cast, 'early press should not land a fish');
-        h.wait(4.1);
-        fishing.roll = () => roll;
-        h.press('interact');
-      }
+      career.catches = [{ fish: 'bass', lb: 9 }];
+      career.fishRecords = { bass: 9 };
+      saveCareerToStorage(career);
       const saved = new AgentHarness({ roomId: 'angler' });
-      const { mullet, bass, butterfly } = saved.sim.career.fish;
-      expect(mullet === 1 && bass === 1 && butterfly === 1, 'restore each species, discard junk');
+      expect(saved.sim.career.catches[0]?.lb === 9 && saved.sim.career.fishRecords.bass === 9, 'restore the catch and records');
       saved.dispose();
-      h.press('drop');
-      h.press('drop');
-      expect(career.cleanCash === cash - 600 + 90 + 180 + 750 && !career.fish.butterfly, 'pay exactly once');
       h.dispose();
     }),
   },

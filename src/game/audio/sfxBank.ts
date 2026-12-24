@@ -13,6 +13,7 @@
  * Live gameplay plays them through src/game/audio/sfxPlayer.ts (pickup, trunk load, payout).
  */
 
+import { FISHING_SFX } from './fishingSounds';
 import { GUN_SFX } from './gunSounds';
 import { horn, previewPass } from './trafficAudio';
 
@@ -122,6 +123,7 @@ function bodyThud(ctx: BaseAudioContext, out: AudioNode, t0: number, level: numb
 }
 
 export const SFX_BANK: Record<string, SfxDef> = {
+  ...FISHING_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
   ui_click: {

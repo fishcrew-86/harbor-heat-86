@@ -1,7 +1,9 @@
+import { fightFish, FISH, fishPrice, lbText, pickFish, rollWeight, type CaughtFish } from '../data/fishConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, CareerEconomyState, CityConfig, Vec3 } from '../data/types';
+import type { AgentState, CareerEconomyState, CityConfig, PlayerInput, Vec3 } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
-import { distXZ } from './math';
+import { FishFight, type FightEnd } from './fishFight';
+import { distXZ, querySupportSurface } from './math';
 
 export function fishingSpots(city: CityConfig) {
   return ['pier_fishing', 'dock_fishing', 'bank_fishing']
@@ -9,81 +11,238 @@ export function fishingSpots(city: CityConfig) {
     .map(id => ({ ...resolveCityPlacementVec3(city, id), id, direction: id === 'bank_fishing' ? -1 : 1 }));
 }
 
-const catches = {
-  mullet: { label: 'Harbor mullet', price: 90 },
-  bass: { label: 'Striped bass', price: 180 },
-  butterfly: { label: '★ EXOTIC · Butterflyfish', price: 750 },
-};
-type Fish = keyof typeof catches;
-export function saleValue({ fish }: CareerEconomyState) {
-  return fish.mullet * catches.mullet.price + fish.bass * catches.bass.price + fish.butterfly * catches.butterfly.price;
+export const saleValue = (c: CareerEconomyState) => c.catches.reduce((sum, f) => sum + fishPrice(f), 0);
+
+const CAST_MIN = 6;
+const CAST_MAX = 22;
+const CHARGE_SEC = 1.1;
+export const FLIGHT_SEC = 0.8;
+/** The float goes under for this long */
+export const TAKE_SEC = 1.3;
+const SPOT_M = 3;
+/** How far along the dock you can follow a fish */
+const ROAM_M = 7;
+const JUNK = 0.08;
+
+type Report = (text: string, tone: 'info' | 'success' | 'alert') => void;
+type Spot = ReturnType<typeof fishingSpots>[number];
+export type FishingCue = 'cast' | 'plop' | 'nibble' | 'take' | 'snap' | 'lost' | 'landed' | 'record';
+
+export interface FishingLine {
+  phase: 'charge' | 'wait' | 'fight' | 'show';
+  spot: Spot;
+  /** Seconds in this phase */
+  age: number;
+  /** How far back the rod is drawn, 0 to 1 */
+  charge: number;
+  /** Where the player stood and faced when casting */
+  from: Vec3;
+  yaw: number;
+  distance: number;
+  /** Null: junk */
+  fish: CaughtFish | null;
+  /** When each nibble comes, then the real take */
+  nibbles: number[];
+  take: number;
+  fight: FishFight | null;
+  record: boolean;
 }
 
 export class Fishing {
-  readonly spots: ReturnType<typeof fishingSpots>;
-  cast: { spot: Vec3 & { direction: number }; age: number; bite: number } | null = null;
+  readonly spots: Spot[];
+  line: FishingLine | null = null;
   roll = Math.random;
-  constructor(city: CityConfig) {
+  /** Sounds and splashes for the renderer to play and clear */
+  cues: FishingCue[] = [];
+  /** The optional tension bar, for players who can't hear or read the line */
+  showTension = false;
+  private dt = 0;
+
+  constructor(private city: CityConfig) {
     this.spots = fishingSpots(city);
   }
 
-  near(a: AgentState) {
+  near(a: AgentState, reach = SPOT_M) {
     if (a.alive && !a.vehicleId && !a.masked)
-      return this.spots.find(p => Math.abs(a.pos.y - p.y) < 1.5 && distXZ(a.pos, p) < 3);
+      return this.spots.find(p => Math.abs(a.pos.y - p.y) < 1.5 && distXZ(a.pos, p) < reach);
+  }
+
+  /** The float is under: strike now */
+  get biting() {
+    const l = this.line;
+    return l?.phase === 'wait' && l.age >= l.take;
   }
 
   prompt(a: AgentState, c: CareerEconomyState) {
+    const l = this.line;
+    if (l?.phase === 'charge') return 'Release to cast';
+    if (l?.phase === 'wait') return this.biting ? '[E] Strike!' : 'Watch the float · [E] Strike or reel in';
+    if (l?.phase === 'fight') return 'Hold click or [E] to reel · Mouse swings the rod · [W] [S] Drag';
+    if (l?.phase === 'show') return '[E] Keep it';
     if (!this.near(a)) return null;
     if (a.slots[a.activeSlot]) {
       const free = a.slots.indexOf(null);
       return free < 0 ? 'Fishing · Free a hand to cast' : `[${free + 1}] Free hand for fishing`;
     }
-    if (this.cast) return this.cast.age >= this.cast.bite ? '[E] REEL NOW · Line tight!' : 'Fishing · Wait for the bite…';
     const value = saleValue(c);
-    const sell = value ? ` · [G] Sell all $${value} Clean` : '';
-    return (a.utilityBelt.rod ? '[E] Cast · Harbor Rod' : 'Fishing · Order a Harbor Rod on your laptop') + sell;
+    const sell = value ? ` · [G] Sell all $${value.toLocaleString()} Clean` : '';
+    return (a.utilityBelt.rod ? '[E] Hold to cast · Harbor Rod' : 'Fishing · Buy a Harbor Rod on your laptop') + sell;
   }
 
-  step(a: AgentState, c: CareerEconomyState, dt: number, interact: boolean, sell: boolean,
-    report: (text: string, tone: 'info' | 'success' | 'alert') => void) {
+  /** What the rest of the game may still do with the player's input while a line is out. */
+  steer(a: AgentState, input: PlayerInput): PlayerInput {
+    const l = this.line;
+    if (!l) return input;
+    const quiet = { ...input, interact: false, drop: false, trade: false, fireSidearm: false, fireHeld: false, jump: false };
+    if (l.phase !== 'fight') return quiet;
+    // the mouse and W/S belong to the rod now; A and D still walk the dock
+    const walked = this.walked(a);
+    const strafe = (input.strafe > 0 && walked >= ROAM_M) || (input.strafe < 0 && walked <= -ROAM_M) ? 0 : input.strafe;
+    return { ...quiet, throttle: 0, steer: 0, strafe, sprint: false, lookDeltaX: 0, lookDeltaY: 0 };
+  }
+
+  /** True while fishing has a use for [E] and [G]. */
+  step(a: AgentState, c: CareerEconomyState, hour: number, dt: number, input: PlayerInput, report: Report): boolean {
+    const l = this.line;
+    this.dt = dt;
+    const held = Boolean(input.interactHeld || input.fireHeld);
+    const pressed = input.interact || input.fireSidearm;
+    if (l) {
+      const reach = l.phase === 'fight' ? SPOT_M + ROAM_M + 1 : SPOT_M + 2;
+      if (!a.utilityBelt.rod || a.slots[a.activeSlot] || this.near(a, reach) !== l.spot) {
+        this.line = null;
+        return false;
+      }
+      l.age += dt;
+      if (l.phase === 'charge') this.stepCharge(l, a, held, hour, dt, report);
+      else if (l.phase === 'wait') this.stepWait(l, pressed, report);
+      else if (l.phase === 'fight') this.stepFight(l, a, c, held, dt, input, report);
+      else if (l.age > 0.5 && (pressed || l.age > 8 || Math.abs(input.throttle) > 0.1)) this.line = null;
+      return true;
+    }
+
     const spot = a.slots[a.activeSlot] ? undefined : this.near(a);
-    if (!a.utilityBelt.rod || spot !== this.cast?.spot) this.cast = null;
     if (!spot) return false;
-    if (!this.cast && sell && saleValue(c)) {
+    if (input.drop && saleValue(c)) {
       const total = saleValue(c);
       c.cleanCash += total;
-      c.fish = { mullet: 0, bass: 0, butterfly: 0 };
+      c.catches = [];
       saveCareerToStorage(c);
-      report(`Catch sold · +$${total} Clean Cash`, 'success');
+      report(`Catch sold · +$${total.toLocaleString()} Clean Cash`, 'success');
       return true;
     }
-    if (!a.utilityBelt.rod) return false;
-    if (!this.cast) {
-      if (!interact) return false;
-      a.yaw = spot.direction > 0 ? 0 : Math.PI;
-      this.cast = { spot, age: 0, bite: 4 + this.roll() * 5 };
-      return true;
-    }
-    if (Math.cos(a.yaw) * spot.direction < .7) {
-      this.cast = null;
-      return false;
-    }
-    const line = this.cast;
-    line.age += dt;
-    if (line.age > line.bite + 3) {
-      report('Fish got away · cast again', 'info');
-      this.cast = null;
-    } else if (interact && line.age >= line.bite) {
-      this.cast = null;
-      const roll = this.roll();
-      if (roll < .1) report('Old tin can · recycled at the dock', 'info');
-      else {
-        const kind: Fish = roll < .68 ? 'mullet' : roll < .95 ? 'bass' : 'butterfly';
-        c.fish[kind]++;
-        saveCareerToStorage(c);
-        report(`${catches[kind].label} · $${catches[kind].price} · kept`, kind === 'butterfly' ? 'success' : 'info');
-      }
-    }
+    if (!a.utilityBelt.rod || !pressed) return false;
+    this.line = {
+      phase: 'charge', spot, age: 0, charge: 0, from: { ...a.pos }, yaw: a.yaw, distance: 0,
+      fish: null, nibbles: [], take: Infinity, fight: null, record: false,
+    };
     return true;
   }
+
+  private walked(a: AgentState) {
+    const { from, yaw } = this.line!;
+    return -(a.pos.x - from.x) * Math.cos(yaw) + (a.pos.z - from.z) * Math.sin(yaw);
+  }
+
+  private stepCharge(l: FishingLine, a: AgentState, held: boolean, hour: number, dt: number, report: Report) {
+    if (held) {
+      l.charge = Math.min(1, l.charge + dt / CHARGE_SEC);
+      return;
+    }
+    const distance = castDistance(l.charge);
+    const x = a.pos.x + Math.sin(a.yaw) * distance;
+    const z = a.pos.z + Math.cos(a.yaw) * distance;
+    if (!querySupportSurface(this.city, x, z, a.pos.y).isWater) {
+      report('No water there. Face the harbor to cast.', 'info');
+      this.line = null;
+      return;
+    }
+    Object.assign(l, { phase: 'wait', age: 0, from: { ...a.pos }, yaw: a.yaw, distance });
+    this.cue('cast');
+    this.nextBite(l, hour, FLIGHT_SEC);
+  }
+
+  /** Something new finds the bait. */
+  private nextBite(l: FishingLine, hour: number, after: number) {
+    const junk = this.roll() < JUNK;
+    const id = pickFish(hour, l.spot.id, this.roll);
+    l.fish = junk ? null : { fish: id, lb: rollWeight(id, this.roll) };
+    let t = after + 2.2 + this.roll() * 5.5;
+    l.nibbles = (junk ? [] : FISH[id].nibbles).map(gap => (t += gap) - gap);
+    l.take = t;
+  }
+
+  private stepWait(l: FishingLine, pressed: boolean, report: Report) {
+    if (l.age < FLIGHT_SEC) return;
+    if (this.crossed(l, FLIGHT_SEC)) this.cue('plop');
+    if (l.nibbles.some(t => this.crossed(l, t))) this.cue('nibble');
+    if (this.crossed(l, l.take)) this.cue('take');
+    if (pressed && this.biting) {
+      const spec = l.fish ? fightFish(l.fish) : { power: 0.38, stamina: 1, moves: [], softMouth: 0.6 };
+      Object.assign(l, { phase: 'fight', age: 0, fight: new FishFight(spec, l.distance, this.roll) });
+    } else if (pressed) {
+      const spooked = l.nibbles.length > 0 && l.age >= l.nibbles[0];
+      report(spooked ? 'Too early · it spooked. Wait for the float to go under.' : 'Line reeled in', 'info');
+      this.line = null;
+    } else if (l.age > l.take + TAKE_SEC) {
+      report('It took the bait and left', 'info');
+      this.cue('lost');
+      this.line = null;
+    }
+  }
+
+  /** The line reached this moment during the current step */
+  private crossed(l: FishingLine, t: number) {
+    return l.age >= t && l.age - this.dt < t;
+  }
+
+  private stepFight(l: FishingLine, a: AgentState, c: CareerEconomyState, held: boolean, dt: number, input: PlayerInput, report: Report) {
+    const fight = l.fight!;
+    if (input.trade) this.showTension = !this.showTension;
+    a.yaw = l.yaw;
+    fight.step({
+      // the press that struck isn't also a pull on the reel
+      reel: held && l.age > 0.25,
+      swing: input.lookDeltaX * 0.007 || -fight.rod * 0.6 * dt,
+      drag: input.throttle * 0.8 * dt + (input.wheel ?? 0) * 0.08,
+      walked: this.walked(a),
+    }, dt);
+    if (!fight.end) return;
+    if (fight.end !== 'landed') {
+      const big = l.fish && l.fish.lb > FISH[l.fish.fish].lb[1] * 1.8;
+      report(`${lossText(fight.end, fight)}${big ? ' · That was a big one.' : ''}`, 'alert');
+      this.cue(fight.end === 'snapped' ? 'snap' : 'lost');
+      this.line = null;
+      return;
+    }
+    if (!l.fish) {
+      report('Old tin can · recycled at the dock', 'info');
+      this.cue('landed');
+      this.line = null;
+      return;
+    }
+    const best = c.fishRecords[l.fish.fish] ?? 0;
+    l.record = l.fish.lb > best;
+    if (l.record) c.fishRecords[l.fish.fish] = l.fish.lb;
+    c.catches.push(l.fish);
+    saveCareerToStorage(c);
+    report(`${FISH[l.fish.fish].label} · ${lbText(l.fish.lb)} · $${fishPrice(l.fish)}`, l.record ? 'success' : 'info');
+    this.cue(l.record && best > 0 ? 'record' : 'landed');
+    Object.assign(l, { phase: 'show', age: 0 });
+  }
+
+  private cue(kind: FishingCue) {
+    this.cues.push(kind);
+    if (this.cues.length > 12) this.cues.shift(); // nothing plays them in the headless harness
+  }
+}
+
+/** How far a cast held this long goes, in metres */
+export const castDistance = (charge: number) => CAST_MIN + (CAST_MAX - CAST_MIN) * charge;
+
+function lossText(end: FightEnd, fight: FishFight): string {
+  if (end === 'snapped') return fight.move?.kind === 'wrap' ? 'The line wore through on the post' : fight.reeling ? 'Line snapped · you were reeling against it' : 'Line snapped · the drag was too tight';
+  if (end === 'threw') return fight.move?.kind === 'headShake' ? 'It shook the hook loose' : fight.tension > 0.5 ? 'The hook tore out · you pulled too hard' : 'The line went slack and the hook fell out';
+  if (end === 'spooled') return 'It took every metre of line you had';
+  return 'It dived into the rocks and broke you off';
 }

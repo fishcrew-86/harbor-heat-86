@@ -4,7 +4,7 @@ import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
-import { createFishingRig } from './render/fishingRig';
+import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
@@ -161,6 +161,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const scene = new THREE.Scene();
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
+  const fishingHud = createFishingHud(container);
   let traffic: TrafficMeshes | undefined;
   let fleet: TrafficFleet | undefined;
   // The base URL also supports local co-op through BroadcastChannel. Detach
@@ -291,6 +292,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const drivingKeys = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
   let mouseLookX = 0;
   let mouseLookY = 0;
+  /** Wheel notches since the last sim step: a reel's drag (#556) */
+  let wheel = 0;
   /** a plane's virtual control stick, driven by the mouse (#255) */
   let flightStick = 0;
   let fireRequested = false;
@@ -428,6 +431,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (e.button === 2) aimHeld = false;
     if (e.button === 0) fireHeld = false;
   };
+  const onWheel = (e: WheelEvent) => {
+    if (pointerLocked()) wheel -= Math.sign(e.deltaY);
+  };
   // Right mouse is aim: never pop the browser's context menu over the game.
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLockChange = () => {
@@ -440,6 +446,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   window.addEventListener('mousemove', onMouseMove);
   renderer.domElement.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
+  renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
   renderer.domElement.addEventListener('contextmenu', onContextMenu);
   document.addEventListener('pointerlockchange', onPointerLockChange);
   document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -481,6 +488,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       inp.strafe = inp.steer;
       inp.lookDeltaX = mouseLookX;
       inp.lookDeltaY = mouseLookY;
+      inp.wheel = wheel;
       // Driving, the chase camera follows the car; hold Alt to swing it around with the mouse (#138)
       // A passenger has no wheel to hold, so their mouse always looks around (#238).
       cameraRig.setVehicleFreeLook(Boolean(sim.rideAlong.ride) || (Boolean(sim.getLocalVehicle()) && (keys.has('AltLeft') || keys.has('AltRight'))), mouseLookX, mouseLookY);
@@ -516,6 +524,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     }
     mouseLookX = 0;
     mouseLookY = 0;
+    wheel = 0;
     fireRequested = false;
     updateCaptureHint();
     edgePress.clear();
@@ -619,7 +628,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
-      if (a.isLocal) fishingRig.sync(rig, sim.fishing.cast);
+      if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
       // an open boat has no cabin: its driver stands at the helm (#233)
@@ -726,6 +735,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
 
+    fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     gps.canvas.hidden = !overlaysVisible;
     if (overlaysVisible || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
@@ -755,6 +765,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const updateCameraFocus = () => {
     const wp = sim.career.pinnedWaypoint;
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
+    cameraRig.waterPoint = fishingRig.watch;
+    cameraRig.showingCatch = fishingRig.showing;
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateTrafficMeshes = () => {
@@ -924,7 +936,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && sim.fishing.line?.phase !== 'fight' && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
@@ -955,6 +967,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('mousemove', onMouseMove);
     renderer.domElement.removeEventListener('mousedown', onMouseDown);
+    renderer.domElement.removeEventListener('wheel', onWheel);
     window.removeEventListener('mouseup', onMouseUp);
     renderer.domElement.removeEventListener('contextmenu', onContextMenu);
     document.removeEventListener('pointerlockchange', onPointerLockChange);
@@ -964,6 +977,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     window.removeEventListener('resize', onResize);
     sim.dispose();
     fishingRig.dispose();
+    fishingHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();

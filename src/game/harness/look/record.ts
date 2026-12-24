@@ -9,6 +9,7 @@ import type { VehicleArchetypeId } from '../../data/types';
 import { HARBOR_CITY } from '../../data/harborCity';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
+import { fishingSpots } from '../../sim/fishing';
 import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
 
 /**
@@ -584,8 +585,68 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   return log;
 }
 
+/** Fishing (#556): each fish from bite to photo, answering every move the way a careful player would. View: behind, side or low. */
+async function fishing(d: Driver, view: 'behind' | 'side' | 'low', catches: string[]): Promise<string[]> {
+  const log: string[] = [];
+  const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  if ((await obs()).vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  const spot = fishingSpots(HARBOR_CITY)[0];
+  await d.run({ cmd: 'cheat', teleport: { x: spot.x, z: spot.z, y: spot.y, yaw: 0 }, giveTool: 'rod' });
+  await d.run({ cmd: 'press', button: 'slot_2' });
+  const y = spot.y + 1.5;
+  if (view !== 'behind') await d.freeCam(view === 'side' ? [spot.x - 7, y + 0.6, spot.z + 3, spot.x, y - 0.4, spot.z + 3] : [spot.x - 1.6, y - 1.1, spot.z - 2.6, spot.x + 0.2, y, spot.z + 3]);
+  await d.wait(0.6);
+  for (const fish of catches) {
+    await d.caption(`Fishing: ${fish.split(':')[0]}`);
+    d.rec(true);
+    await d.hold({ interact: true }, 0.55);
+    await d.still(`${view}_charge`);
+    await d.wait(0.35);
+    await d.still(`${view}_cast`);
+    await d.run({ cmd: 'cheat', fish });
+    await d.wait(1);
+    await d.still(`${view}_float`);
+    d.rec(false);
+    let f = (await obs()).player.fishing;
+    while (f?.phase === 'wait' && !f.biting) { await d.wait(1 / 60); f = (await obs()).player.fishing; }
+    d.rec(true);
+    await d.wait(0.25);
+    await d.still(`${view}_take`);
+    await d.run({ cmd: 'press', button: 'interact' });
+    const seen = new Set<string>();
+    let sec = 0, told = 0, walked = 0;
+    for (; sec < 90; sec += d.slice) {
+      f = (await obs()).player.fishing;
+      if (f?.phase !== 'fight') break;
+      const m = f.move ?? null;
+      told = m ? told + d.slice : 0;
+      if (m && told > 0.9 && !seen.has(m)) { seen.add(m); await d.still(`${view}_${m}`); }
+      if (!m && f.tension! > 0.4 && !seen.has('reel')) { seen.add('reel'); await d.still(`${view}_reel`); }
+      const answer = told > 0.35;
+      const want = m === 'run' ? 0.35 : m === 'dive' ? 0.7 : 0.6;
+      const strafe = answer && m === 'wrap' ? f.side! : 0;
+      walked += Math.abs(strafe);
+      await d.run({ cmd: 'hold', seconds: d.slice, input: {
+        interact: !(answer && (m === 'run' || m === 'headShake')) && f.tension! < 0.9,
+        throttle: Math.abs(want - f.drag!) > 0.06 ? Math.sign(want - f.drag!) : 0, strafe,
+        turnDeg: answer && m === 'turn' ? -f.side! * 60 * d.slice : 0,
+      } });
+      await d.frame();
+    }
+    await d.wait(0.9);
+    await d.still(`${view}_${fish.split(':')[0]}_end`);
+    log.push(`${fish}: ${f?.phase ?? 'lost'} after ${sec.toFixed(1)} s, saw ${[...seen].join(', ')}`);
+    await d.wait(1.2);
+    await d.run({ cmd: 'press', button: 'interact' });
+    await d.wait(0.3);
+  }
+  await d.freeCam(null);
+  return log;
+}
+
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians,
-  'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2) };
+  'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
+  fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

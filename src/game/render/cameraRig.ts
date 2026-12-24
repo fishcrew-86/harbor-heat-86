@@ -54,6 +54,13 @@ const WALL_AIM = 2.3;
 const FOOT_BOOM_BACK = 4.4;
 const FOOT_BOOM_RIGHT = 0.45;
 const FOOT_BOOM_UP = 2.25;
+/** Fishing (#556): the lens climbs, steps aside and looks down, so the dock edge doesn't hide the float. */
+const FISH_RAISE = 2.1;
+const FISH_SHIFT = 0.95;
+const FISH_AIM = 0.62;
+/** Showing off a catch: the lens moves in and lowers. */
+const CATCH_CLOSER = 1.9;
+const CATCH_LOWER = 0.65;
 /** A wall-squeezed on-foot lens climbs until it is at least this far from the player's body centre. */
 const FOOT_MIN_FRAME_DIST = 4.3;
 /** Orbit offsets (radians, tried both ways) when a parked car hides the player from behind. */
@@ -164,6 +171,12 @@ export class CameraRig {
   private focusPos = new THREE.Vector3();
   /** World-space interest point the on-foot lens frames beside the player (set per frame by the game, or null). */
   public focusPoint: THREE.Vector3 | null = null;
+  /** Where a fishing line meets the water, or null */
+  public waterPoint: THREE.Vector3 | null = null;
+  public showingCatch = false;
+  private catchK = 0;
+  private fishK = 0;
+  private fishPos = new THREE.Vector3();
   /** Smoothed 0..1 weight of the wall swing-out (the lens slides away from a wall right beside the player). */
   private wallK = 0;
   private footTargetPos = new THREE.Vector3();
@@ -494,8 +507,8 @@ export class CameraRig {
     const rz = Math.sin(yaw);
     // Carrying a pallet: from straight behind, the body hides the load, so the lens swings out to the shoulder side
     // for a three-quarter view of the load and the braced stance.
-    const freeRight = (FOOT_BOOM_RIGHT + this.focusK * FOCUS_SHIFT + this.carryK * CARRY_SHIFT - this.wallK * WALL_TUCK) * this.footShoulderK + this.nearCarShift;
-    const freeBack = FOOT_BOOM_BACK + this.focusK * FOCUS_BACK + this.carryK * CARRY_BACK + (this.nearCarRaise / NEAR_CAR_RAISE) * NEAR_CAR_BACK;
+    const freeRight = (FOOT_BOOM_RIGHT + this.focusK * FOCUS_SHIFT + this.carryK * CARRY_SHIFT - this.wallK * WALL_TUCK + this.fishK * FISH_SHIFT) * this.footShoulderK + this.nearCarShift;
+    const freeBack = FOOT_BOOM_BACK + this.focusK * FOCUS_BACK + this.carryK * CARRY_BACK + (this.nearCarRaise / NEAR_CAR_RAISE) * NEAR_CAR_BACK - this.catchK * CATCH_CLOSER;
     const right = freeRight + (AIM_BOOM_RIGHT - freeRight) * this.aimK;
     const back = freeBack + (AIM_BOOM_BACK - freeBack) * this.aimK;
     return out.set(agent.pos.x - fx * back + rx * right, agent.pos.y + height, agent.pos.z - fz * back + rz * right);
@@ -620,6 +633,10 @@ export class CameraRig {
     if (hasFocus) this.focusPos.lerp(this.scratch3, this.focusK > 0.02 && continuous ? ease(5, true) : 1);
     this.focusK = continuous ? this.focusK + (focusTarget - this.focusK) * ease(focusTarget > this.focusK ? 2.5 : 1.8, true) : focusTarget;
 
+    if (this.waterPoint) this.fishPos.lerp(this.waterPoint, this.fishK > 0.02 && continuous ? ease(4, true) : 1);
+    this.catchK = continuous ? this.catchK + ((this.showingCatch ? 1 : 0) - this.catchK) * ease(4, true) : this.showingCatch ? 1 : 0;
+    this.fishK = continuous ? this.fishK + ((this.waterPoint ? 1 : 0) - this.fishK) * ease(3, true) : this.waterPoint ? 1 : 0;
+
     // Track active player turning so automatic wall-orbit and shoulder swaps never fight mouse look on narrow stairs.
     if (continuous && this.lastFootYaw !== null) {
       let dyaw = agent.yaw - this.lastFootYaw;
@@ -658,7 +675,7 @@ export class CameraRig {
     this.wallK = continuous ? this.wallK + (wallTarget - this.wallK) * ease(3, true) : wallTarget;
     this.footShoulderK = continuous ? this.footShoulderK + (this.footShoulder - this.footShoulderK) * ease(4, true) : this.footShoulder;
 
-    const freeHeight = FOOT_BOOM_UP - agent.pitch * 1.3 + this.nearCarRaise + this.focusK * FOCUS_RAISE + this.wallK * 0.35 - this.carryK * CARRY_LOWER;
+    const freeHeight = FOOT_BOOM_UP - agent.pitch * 1.3 + this.nearCarRaise + this.focusK * FOCUS_RAISE + this.wallK * 0.35 - this.carryK * CARRY_LOWER + this.fishK * FISH_RAISE - this.catchK * CATCH_LOWER;
     const height = freeHeight + (AIM_BOOM_UP - agent.pitch * 0.7 - freeHeight) * aimK;
     let orbitTarget = 0;
     // Backed against a wall the straight-behind boom is mostly blocked: orbit along the wall instead of
@@ -717,6 +734,7 @@ export class CameraRig {
       this.scratch2.y = agent.pos.y + 0.9;
       targetLook.lerp(this.scratch2, FOCUS_AIM * this.focusK * freeK);
     }
+    if (this.fishK > 0.001) targetLook.lerp(this.fishPos, FISH_AIM * this.fishK);
     // Aiming follows the mouse tightly; free walking keeps its softer glide.
     const smooth = this.currentPos.distanceToSquared(targetPos) > SNAP_DIST_SQ ? 1 : ease(12 + 18 * aimK, continuous);
     this.currentPos.lerp(targetPos, smooth);
@@ -739,7 +757,8 @@ export class CameraRig {
     const hx = Math.hypot(this.resolvedPos.x - agent.pos.x, this.resolvedPos.z - agent.pos.z);
     const dy = this.resolvedPos.y - bodyY;
     // The aim framing sits close on purpose: only a lens squeezed closer than that climbs.
-    const minFrame = FOOT_MIN_FRAME_DIST + (2.2 - FOOT_MIN_FRAME_DIST) * this.aimK;
+    const freeFrame = FOOT_MIN_FRAME_DIST - this.catchK * (CATCH_CLOSER + 0.3);
+    const minFrame = freeFrame + (2.2 - freeFrame) * this.aimK;
     if (hx * hx + dy * dy < minFrame * minFrame) {
       lift = Math.max(0, bodyY + Math.sqrt(Math.max(0, minFrame * minFrame - hx * hx)) - this.resolvedPos.y);
     }
