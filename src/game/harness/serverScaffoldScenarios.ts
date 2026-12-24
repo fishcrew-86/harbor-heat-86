@@ -84,6 +84,34 @@ export const serverScaffoldScenarios: ServerScenario[] = [
     },
   },
   {
+    name: 'server scaffold (#227): what a player wears, carries, rides and drives reaches the others, and bad details are dropped',
+    run: () => {
+      const room = new CrewRoom('HARBOR-87', new MemorySaveStore());
+      room.onCreate();
+      const a = makeClient('sess-a'), b = makeClient('sess-b');
+      room.onJoin(a.client, 'player_alex', 'Alex');
+      room.onJoin(b.client, 'player_sam', 'Sam');
+      const base = { peerId: 'player_alex', name: 'Alex', archetype: 'van', inVehicle: true, pos: vec(1, 0, 2), yaw: 0, pitch: 0, roll: 0, speed: 4, heldItemLabel: null, heat: 0 };
+      const seen = (extra: object) => {
+        b.inbox.length = 0;
+        room.onMessage(a.client, { type: 'state', payload: { ...base, ...extra } });
+        const got = b.inbox.find((m) => m.type === 'peer_state');
+        expect(got?.type === 'peer_state', 'the position itself must always get through');
+        return got.payload as unknown as Record<string, unknown>;
+      };
+      const extra = {
+        masked: true, aiming: false, carryingBulk: true, keycard: true, labBadge: false, activeHideoutId: 'hideout_pier_warehouse',
+        riding: { driverId: 'player_sam', seat: 2 }, car: { color: 0x123456, accent: 0xabcdef, ram: true, steer: -0.4, damaged: false },
+      };
+      const full = seen(extra);
+      for (const [key, value] of Object.entries(extra)) expect(JSON.stringify(full[key]) === JSON.stringify(value), `${key} arrived as ${JSON.stringify(full[key])}`);
+      const bad = seen({ masked: 'yes', activeHideoutId: '../etc', riding: { driverId: 'player_sam', seat: -1 }, car: { ...extra.car, color: Number.NaN }, admin: true });
+      for (const key of ['masked', 'activeHideoutId', 'riding', 'car', 'admin']) expect(!(key in bad), `a bad ${key} got through`);
+      const older = seen({});
+      expect(!('riding' in older) && !('car' in older), 'an older game sends none of these');
+    },
+  },
+  {
     name: 'server scaffold (#227): 8-bay persistent ownership and offline Hideout reservation across reloads',
     run: () => {
       const store = new MemorySaveStore();
