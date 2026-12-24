@@ -128,6 +128,7 @@ export function createCrateReel(container: HTMLElement): CrateReel {
       const since = t - REEL_SPIN_SEC;
       const color = RARITY_STYLE[reveal.roll.rarity].color;
       sub.textContent = done ? 'Unlocked' : 'Decrypting…';
+      title.textContent = `${done ? 'Cracked' : 'Cracking'} · ${reveal.crateLabel}`;
       result.style.opacity = done ? String(Math.min(1, since / 0.15)) : '0';
       flash.style.opacity = done ? String(Math.max(0, 0.85 - since * 1.1)) : '0';
       root.style.borderColor = done ? color : '#ff2e88';

@@ -114,7 +114,7 @@ export function rollCrate(tier: LockedCrateKind, seed: number): CrateRoll {
   for (let i = 0; i < REEL_CELLS; i++) {
     strip.push(i === REEL_STOP ? loot : pickLoot(pickRarity(tier, rng.next()), rng.next()));
   }
-  return { seed: seed >>> 0, tier, rarity, loot, strip, stopIndex: REEL_STOP, stopOffset: 0.2 + rng.next() * 0.6 };
+  return { seed: seed >>> 0, tier, rarity, loot, strip, stopIndex: REEL_STOP, stopOffset: 0.4 + rng.next() * 0.2 };
 }
 
 export function averageLootValue(rarity: CrateRarity): number {
