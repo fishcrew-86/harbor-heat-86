@@ -17,6 +17,7 @@ import { dressSynchemLab } from './synchemLabInterior';
 import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
 import { towerOf } from '../data/towers';
 import { dressTower, dressTowerTop } from './towerInterior';
+import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
@@ -231,21 +232,25 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
   // a tower draws its own walls: glass at the street and round the top, windowed storeys between
   if (intr.dressing === 'credit_tower') {
     dressCreditTower(group, b.color, b.accentColor ?? 0xe6b43c);
+    holdStill(group);
     addNeonDressing(group, { ...b, noRoofBeacon: true });
     return group;
   }
   const spec = towerOf(b.id);
   if (spec && intr.dressing === 'tower') {
     dressTower(group, b, spec);
+    holdStill(group);
     addNeonDressing(group, { ...b, noRoofBeacon: true });
     return group;
   }
   if (spec && intr.dressing === 'tower_top') {
     dressTowerTop(group, b, city.buildings.find(({ id }) => id === spec.id)!, spec);
+    holdStill(group);
     return group;
   }
   if (intr.dressing === 'credit_tower_top') {
     dressCreditTowerTop(group, b.color, b.accentColor ?? 0xe6b43c);
+    holdStill(group);
     return group;
   }
 

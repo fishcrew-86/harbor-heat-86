@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CAB, CROWN_D, CROWN_W, LOBBY_CEILING, TOP_CEILING, TOP_Y } from '../data/creditTower';
-import { createInteriorKit, type Draw } from './interiorKit';
+import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
 import { towerBody, towerCrown, towerFront, towerHelipad, towerRoofHouse, towerTerrace } from './towerShell';
 
 /**
@@ -198,6 +198,7 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   }
   sign('TELEPHONES', '', 2, 0.34, 7, 2.5, 12.5, N, BRONZE, m.brass);
   sign('MAIL', '', 1.2, 0.34, -7, 2.5, 12.5, N, BRONZE, m.brass);
+  mergeStatic(group, m.glass);
 }
 
 export function dressCreditTowerTop(group: THREE.Group, color: number, accent: number): void {
@@ -342,4 +343,5 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   sock.position.set(9.65, H + 2.75, -8.3);
   group.add(sock);
   scope(-9.8, -7.8, 2.4, H);
+  mergeStatic(group, m.glass);
 }

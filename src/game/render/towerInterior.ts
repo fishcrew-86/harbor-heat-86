@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CAB_D, CROWN_H, LOBBY_H, TERRACE, TOP_H, towerFrame, towerPieces, type TowerSpec } from '../data/towers';
 import type { BuildingDef } from '../data/types';
 import { dataFace, drawPieces, type Palette } from './furnitureMeshes';
-import { createInteriorKit, type Draw } from './interiorKit';
+import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
 import { towerBody, towerCrown, towerFront, towerHelipad, towerRoofHouse, towerTerrace } from './towerShell';
 
 /** The look of each tower in data/towers.ts: its colours, floors, light and wall pieces. Furniture is furnitureMeshes.ts. */
@@ -102,7 +102,10 @@ function setUp(outer: THREE.Group, b: BuildingDef, spec: TowerSpec) {
   const group = new THREE.Group();
   group.rotation.y = (spec.turn * N) / 2;
   outer.add(group);
-  const kit = createInteriorKit(group);
+  const plain = createInteriorKit(group);
+  // a few shared finishes, so the static batcher can join pieces of different colours
+  const kit = { ...plain, std: (color: number, roughness: number, metalness = 0) =>
+    plain.std(color, roughness < 0.65 ? 0.55 : 0.85, metalness < 0.15 ? 0 : 0.3) };
   const t = THEMES[spec.theme];
   const { std, glow } = kit;
   const tints = new Map<number, THREE.Material>();
@@ -192,6 +195,7 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
   // brass-collared columns, matching the map's own
   for (const s of [-1, 1]) for (const [y, h, w] of [[0.18, 0.2, 0.9], [3.9, 0.1, 0.88]]) box(m.trim, w, h, w, s * 5.9, y, cabZ - 5.4 - (D - 22) / 4);
   drawPieces(group, towerPieces(spec, b).f1, m);
+  mergeStatic(group, m.glass);
 }
 
 export function dressTowerTop(outer: THREE.Group, crown: BuildingDef, body: BuildingDef, spec: TowerSpec): void {
@@ -246,4 +250,5 @@ export function dressTowerTop(outer: THREE.Group, crown: BuildingDef, body: Buil
   const { top, roof } = towerPieces(spec, body);
   drawPieces(group, top, m);
   drawPieces(group, roof, m, H);
+  mergeStatic(group, m.glass);
 }

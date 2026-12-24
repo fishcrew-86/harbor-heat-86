@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pieceSize, type Piece, type PieceKind } from '../data/furniture';
 import { createVehicleRig } from './entityMeshes';
+import { nearOnly } from './nearDetail';
 import { createInteriorKit, type Draw } from './interiorKit';
 
 /** How each piece in data/furniture.ts looks. A piece is drawn in its own frame: middle at the floor, front to +z. */
@@ -419,14 +420,19 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
   },
 };
 
+/** Furniture is a few pixels tall behind glass from here */
+const PIECE_RANGE = 70;
+
 /** Draws every piece of a floor at height `y` */
 export function drawPieces(parent: THREE.Group, pieces: Piece[], m: Palette, y = 0): void {
+  const floor = nearOnly(new THREE.Group(), PIECE_RANGE);
+  parent.add(floor);
   for (const p of pieces) {
     const group = new THREE.Group();
     group.position.set(p.x, y, p.z);
     group.rotation.y = ((p.turn ?? 0) * N) / 2;
     const { width: w, depth: d, height: h } = pieceSize(p);
     DRAW[p.kind]({ ...createInteriorKit(group), m, p, w, d, h, group });
-    parent.add(group);
+    floor.add(group);
   }
 }
