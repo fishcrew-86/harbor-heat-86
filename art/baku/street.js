@@ -396,5 +396,32 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
   box(g, 'paint_lo', 1, 1, 0.5, 0, 0.5, 0);
   for (const s of [-1, 1]) { for (const i of range(9)) box(g, 'paint', 0.1, 0.9, 0.3, -0.445 + i * 0.111, 0.5, s * 0.3); for (const y of [0.04, 0.5, 0.96]) box(g, 'paint_trim', 1, 0.05, 0.4, 0, y, s * 0.4); for (const x of [-0.488, 0, 0.488]) box(g, 'paint_trim', 0.024, 1, 0.4, x, 0.5, s * 0.4); }
 }
+{ const g = 'st_trailer'; // a stake-sided boat-yard trailer, 6.4 x 1.2 x 2.4 along x, drawbar at +x
+  for (const s of [-1, 1]) {
+    box(g, 'metal_dark', 5.5, 0.16, 0.12, -0.42, 0.52, s * 0.72);
+    box(g, 'metal_paint', 5.6, 0.12, 0.08, -0.4, 0.64, s * 1.13); box(g, 'red', 0.03, 0.09, 0.22, -3.215, 0.6, s * 0.95);
+    for (const x of [-0.95, -0.15]) { turned(g, 'rubber', 'z', [x, 0.36, s * 1.0 - 0.12], [[0, 0.31], [0.04, 0.36], [0.2, 0.36], [0.24, 0.31]], 12); turned(g, 'metal_mark', 'z', [x, 0.36, s * 1.0 + (s > 0 ? 0.11 : -0.135)], [[0, 0.2], [0.025, 0.16]], 8); }
+    prism(g, 'metal_paint_lo', [[s * 0.86, 0.72], [s * 1.18, 0.72], [s * 1.18, 0.78], [s * 0.86, 0.78]], -1.5, 0.4);
+    for (const x of [-3.1, -2.05, -1.0, 0.05, 1.1, 2.3]) box(g, 'metal_dark', 0.07, 0.52, 0.06, x, 0.93, s * 1.1);
+    for (const y of [0.88, 1.1]) box(g, 'wood', 5.5, 0.15, 0.035, -0.4, y, s * 1.145);
+    rod(g, 'metal_dark', [2.3, 0.52, s * 0.72], [3.1, 0.5, 0], 0.11, 0.12);
+  }
+  for (const y of [0.88, 1.1]) for (const x of [-3.12, 2.32]) box(g, 'wood_lo', 0.035, 0.15, 2.2, x, y, 0);
+  for (const i of range(8)) box(g, i % 2 ? 'wood' : 'slat_hi', 0.67, 0.05, 2.2, -2.8 + i * 0.686, 0.7, 0);
+  box(g, 'metal_steel', 0.2, 0.1, 0.14, 3.1, 0.5, 0); turned(g, 'metal_steel', 'y', [2.75, 0.06, 0.16], [[0, 0.08], [0.03, 0.08], [0.04, 0.03], [0.6, 0.03]], 8);
+  // what it carries: a tarped load roped down, and two coils
+  loft(g, 'net', [[0.725, 1.15, 0.8], [1.0, 1.1, 0.76], [1.16, 0.7, 0.45]].map(([y, x, z]) => [[-1.6 - x, y, -z], [-1.6 + x, y, -z], [-1.6 + x, y, z], [-1.6 - x, y, z]]), 0.03);
+  for (const x of [-2.2, -1.0]) path(g, 'rope', [[x, 0.74, -0.86], [x, 1.02, -0.8], [x, 1.185, -0.42], [x, 1.185, 0.42], [x, 1.02, 0.8], [x, 0.74, 0.86]], 0.04);
+  for (const [z, c] of [[-0.45, 'rope'], [0.4, 'float']]) for (const i of range(3)) turned(g, c, 'y', [1.1, 0.727 + i * 0.075, z], [[0, 0.32], [0.035, 0.36], [0.07, 0.32]], 12);
+}
+{ const g = 'st_vent_stack'; // a rooftop extractor, 2.2 x 2.2 x 2.2
+  box(g, 'metal_dark', 2.2, 0.14, 2.2, 0, 0.07, 0); box(g, 'metal_paint', 2.0, 1.1, 2.0, 0, 0.69, 0, 0.03); box(g, 'metal_paint_lo', 2.1, 0.07, 2.1, 0, 1.27, 0, 0.015);
+  for (const s of [-1, 1]) {
+    box(g, 'iron', 1.5, 0.7, 0.02, 0, 0.72, s * 1.0); for (const i of range(6)) box(g, 'metal_paint_hi', 1.44, 0.035, 0.07, 0, 0.45 + i * 0.108, s * 1.02, 0, s * 0.5);
+    box(g, 'metal_paint_lo', 0.02, 0.86, 0.9, s * 1.005, 0.7, -0.25); box(g, 'metal_chrome', 0.03, 0.16, 0.04, s * 1.02, 0.72, 0.1); box(g, 'metal_mark', 0.012, 0.16, 0.26, s * 1.012, 0.95, 0.62);
+  }
+  for (const [x, z, r] of [[-0.48, -0.42, 0.34], [0.5, -0.42, 0.34]]) { turned(g, 'metal_steel', 'y', [x, 1.3, z], [[0, r + 0.06], [0.05, r + 0.06], [0.06, r], [0.55, r]], 12); turned(g, 'metal_paint_lo', 'y', [x, 1.92, z], [[0, r + 0.14], [0.05, r + 0.15], [0.26, 0.05]], 12); for (const a of [0.8, 2.9, 5]) rod(g, 'metal_dark', [x + Math.cos(a) * r * 0.9, 1.82, z + Math.sin(a) * r * 0.9], [x + Math.cos(a) * r * 0.9, 1.95, z + Math.sin(a) * r * 0.9], 0.035); }
+  path(g, 'metal_steel', [[0.1, 1.28, 0.55], [0.1, 1.75, 0.55], [0.1, 1.95, 0.72], [0.1, 1.95, 1.0]], 0.3, 0.3, [1, 0, 0]); box(g, 'iron', 0.24, 0.24, 0.02, 0.1, 1.95, 1.0);
+}
 
 await ba.asset.export(await finish(params.out));

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { HIDEOUT_AREAS, hideoutAreaFrame } from '../data/hideoutAreas';
 import type { CityConfig, PropDef } from '../data/types';
-import { artModel, artParts, hasArt } from './artModels';
+import { hasArt, type ArtPlacement } from './artModels';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
+import { mergeStreetArt, streetPlace } from './streetArt';
 
 /**
  * Shaped dressing for the upgrade hideout compounds (#197). The map data keeps simple boxes for collision; these
@@ -69,6 +70,7 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
   const axes = (p: PropDef) => (p.width >= p.depth ? { len: p.width, wid: p.depth, rotY: 0 } : { len: p.depth, wid: p.width, rotY: Math.PI / 2 });
   const sandbagMatrices: THREE.Matrix4[] = [];
 
+  const yardCars: ArtPlacement[] = [];
   for (const area of HIDEOUT_AREAS) {
     const prefix = `${area.id}_`;
     if (!city.props.some((p) => p.id.startsWith(prefix))) continue;
@@ -91,15 +93,8 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
         }
       };
       if (hasArt('lm_yard_car_paint')) {
-        for (const { geometry } of artParts('lm_yard_car_paint')) car.add(new THREE.Mesh(geometry, paint));
-        // an instanced copy each, as the city's batcher would lose the trim's baked colours
-        for (const part of artModel('lm_yard_car_trim').children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]) {
-          const trim = new THREE.InstancedMesh(part.geometry, part.material, 1);
-          trim.setMatrixAt(0, new THREE.Matrix4());
-          car.add(trim);
-        }
+        yardCars.push(streetPlace('lm_yard_car_paint', body.x, body.baseY, body.z, rotY, 1, 1, 1, { paint: body.color }), streetPlace('lm_yard_car_trim', body.x, body.baseY, body.z, rotY));
         lights();
-        car.traverse((o) => { o.castShadow = o.receiveShadow = true; });
         root.add(car);
         continue;
       }
@@ -206,7 +201,7 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
       return { x: p.x + o.x, z: p.z + o.z, rotY, len, wid };
     };
     for (const p of areaProps.filter((q) => /_(container|net_crates|crates|trailer|dumpster|scrap_bin|ice_machine|bait_freezer|vent_stack)$/.test(q.id))) {
-      if (hasArt('st_bench') && !/_(trailer|vent_stack)$/.test(p.id)) continue; // the street models bring their own detail
+      if (hasArt('st_bench')) continue; // the street models bring their own detail
       const kind = p.id.slice(prefix.length);
       const dark = litMat(new THREE.Color(p.color).multiplyScalar(0.6).getHex(), 0.85);
       for (const side of [-1, 1]) {
@@ -428,6 +423,7 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
     bags.castShadow = bags.receiveShadow = true;
     root.add(bags);
   }
+  mergeStreetArt(root, yardCars);
   return root;
 }
 

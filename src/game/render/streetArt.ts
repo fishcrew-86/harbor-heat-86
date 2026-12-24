@@ -246,6 +246,8 @@ export class StreetArt {
         return p.id === 'night_owl_news_boxes' && this.put('st_news_2', x, y, z, 0, w / 1.1, h / 0.95, d / 0.45);
       case 'crate':
         if (/_(net_)?crates$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return run('st_wood_crate', 1.2, h / 0.8, wid / 1.2) > 0;
+        if (/_trailer$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return this.put('st_trailer', x, y, z, turn, len / 6.4, h / 1.2, wid / 2.4, shades('metal_paint', 0x3f6f8a, 1.12, 0.7));
+        if (/_vent_stack$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return this.put('st_vent_stack', x, y, z, 0, w / 2.2, h / 2.2, d / 2.2, shades('metal_paint', color, 1.12, 0.72));
         if (/_empties/.test(p.id)) return this.put('st_wood_crate', x, y, z, 0, w / 1.2, h / 0.8, d / 1.2);
         if (p.id === 'exchange_paper_pallet') return this.put('st_pallet_low', x, y, z, 0, w / 1.2, h / 0.6, d);
         if (/_boat_\d+_hull$/.test(p.id)) return this.put('st_boat_hull', x, y, z, turn, len / 8, h / 1.75, wid / 2.6, { paint: color });
