@@ -1,6 +1,10 @@
 import { deliverFixture } from './storeFixture';
 import { GUN_ITEM_KINDS, gunAmmoText, GUNS, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
+import { SHOP_FIXTURES } from '../data/exchangeShops';
 import type { AgentState, GunItemKind, ItemEntity } from '../data/types';
+import { SHOP_INTERIORS } from '../render/shopInteriors';
+import { castRay, type RayWorld } from '../sim/ballistics';
+import type { SolidBox } from '../sim/math';
 import { GameSimulation } from '../sim/simulation';
 import { AgentHarness } from './agentHarness';
 import { readFileSync } from 'node:fs';
@@ -100,6 +104,53 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       expect(glass.broken.size === 2 && !glass.historical.has(first.id), 'duplicate changed a live break');
       expect(glass.historical.size === 1 && glass.historical.has(second.id), 'history must not replay a crash');
       expect(!h.sim.perception.zones.length, 'sync must not create another crime report');
+    },
+  },
+  {
+    name: 'glass (#514): a shot goes in through every dressed shop window, but not through the wall, and nobody walks through',
+    run: (h) => {
+      const me = standReady(h), sim = h.sim;
+      const { bulletColliders } = sim as unknown as { bulletColliders: SolidBox[] };
+      const fronts = sim.glass.windows.filter(p => p.id.includes('/front/') && SHOP_FIXTURES[p.id.split('/')[0]]);
+      expect(fronts.length === 2 * Object.keys(SHOP_FIXTURES).length, `two front windows a shop, got ${fronts.length}`);
+      expect(Object.keys(SHOP_FIXTURES).every(id => SHOP_INTERIORS[id]) && Object.keys(SHOP_INTERIORS).every(id => SHOP_FIXTURES[id]), 'the shops drawn with see-through windows should be the ones open to bullets');
+      const world: RayWorld = { colliders: bulletColliders, vehicles: [], agents: [], ignoreAgentId: null };
+      for (const p of fronts) {
+        const out = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
+        /** How far a level shot from 0.3 m outside gets, this far along and up from the middle of the glass */
+        const reach = (along: number, up: number) => castRay(world,
+          { x: p.x + out.x * 0.3 + out.z * along, y: p.y + up, z: p.z + out.z * 0.3 - out.x * along }, { x: -out.x, y: 0, z: -out.z }, 1).t;
+        // the wall face is 0.32 m away; past it a shelf or booth may still stop the shot
+        for (const [along, up] of [[0, 0], [p.width / 2 - 0.05, 0], [0.05 - p.width / 2, 0], [0, p.height / 2 - 0.05], [0, 0.05 - p.height / 2]]) {
+          expect(reach(along, up) > 0.5, `${p.id}: a shot at (${along.toFixed(1)}, ${up.toFixed(1)}) should go in, stopped after ${reach(along, up).toFixed(2)} m`);
+        }
+        for (const [along, up] of [[p.width / 2 + 0.05, 0], [-p.width / 2 - 0.05, 0], [0, p.height / 2 + 0.05], [0, -p.height / 2 - 0.05]]) {
+          expect(reach(along, up) < 0.4, `${p.id}: the wall at (${along.toFixed(1)}, ${up.toFixed(1)}) should stop it`);
+        }
+      }
+
+      buy(h, 'sidearm');
+      const pane = fronts.find(p => p.id === 'exchange_records/front/1')!;
+      const x = Math.sin(pane.yaw), z = Math.cos(pane.yaw);
+      const bot = target(h, 4);
+      const pose = (y: number) => {
+        h.cheatTeleport(pane.x + x * 3, pane.z + z * 3, y, pane.yaw + Math.PI);
+        me.pitch = 0;
+        bot.pos = { x: pane.x - x * 1.1, y, z: pane.z - z * 1.1 };
+        bot.vel = { x: 0, y: 0, z: 0 };
+      };
+      pose(pane.y - 1.7);
+      bot.health = 100;
+      h.press('fire');
+      expect(sim.glass.broken.has(pane.id), 'the shot should break the window');
+      expect(sim.shotEvents.at(-1)?.hit === 'agent' && bot.health < 100, `and hit who is standing behind it: ${JSON.stringify(sim.shotEvents.at(-1))}`);
+      h.wait(1);
+      pose(pane.y - 1.7);
+      const hurt = bot.health;
+      h.press('fire');
+      expect(bot.health < hurt || !bot.alive, 'the next shot should go through the empty frame too');
+      h.hold({ throttle: 1 }, 2);
+      expect((me.pos.x - pane.x) * x + (me.pos.z - pane.z) * z > 0, 'nobody walks in through the window');
     },
   },
   {
