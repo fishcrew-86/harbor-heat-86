@@ -1135,11 +1135,15 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
     }
   } else if (item.kind === 'organ_cooler') {
     // a 1980s picnic cooler doing the wrong job: red tub, white lid and swing handle, frost, and a taped-on label
+    const box = new THREE.Group();
+    box.scale.setScalar(0.7); // small enough to carry in one hand, like the sample case
+    box.position.y = -0.045;
+    root.add(box);
     const part = (w: number, h: number, d: number, x: number, y: number, z: number, color: number, rough = 0.55) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flatMat(color, rough));
       m.position.set(x, y, z);
       m.castShadow = true;
-      root.add(m);
+      box.add(m);
       return m;
     };
     part(0.56, 0.26, 0.34, 0, 0, 0, 0xc9392e);
