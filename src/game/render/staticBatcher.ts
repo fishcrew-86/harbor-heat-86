@@ -101,6 +101,7 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
     const m = mesh.material;
     const tint = m instanceof THREE.MeshStandardMaterial && !m.vertexColors && !m.map &&
       !m.emissiveMap && m.emissive.getHex() === 0 && !nightGlowSignature(m) ? m.color : null;
+    if (m.vertexColors && !mesh.geometry.attributes.color) return; // nothing to paint it with
     const key = materialKey(m, !!tint);
     if (key === null) return;
 
@@ -118,7 +119,7 @@ export function batchStaticMeshes(root: THREE.Object3D, keep: unknown[]): BatchS
     const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
     geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld));
     // flat-shaded geometry carries no useful normals; keep the attribute set uniform for merging
-    for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') geo.deleteAttribute(name);
+    for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv' && !(name === 'color' && m.vertexColors)) geo.deleteAttribute(name);
     if (!geo.attributes.normal) geo.computeVertexNormals();
     if (tint) {
       const rgb = new Float32Array(geo.attributes.position.count * 3);

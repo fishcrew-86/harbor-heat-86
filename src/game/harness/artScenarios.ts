@@ -1,0 +1,62 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { batchStaticMeshes } from '../render/staticBatcher';
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+const DIR = new URL('../../assets/models/art/', import.meta.url);
+
+interface Gltf {
+  accessors: { count: number }[];
+  materials: { name: string }[];
+  meshes: { primitives: { indices: number }[] }[];
+  nodes: { name: string; mesh?: number; children?: number[] }[];
+  scenes: { nodes: number[] }[];
+}
+const read = (file: string): Gltf => {
+  const data = readFileSync(new URL(file, DIR));
+  return JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
+};
+
+/** The shared Blender model library (render/artModels.ts, #554) */
+export const artScenarios: { name: string; run: () => void }[] = [
+  {
+    name: 'art: every library model has its own name and stays within the triangle budget',
+    run: () => {
+      const files = readdirSync(DIR).filter((f) => f.endsWith('.glb'));
+      expect(files.length >= 9, `expected every model family, found ${files.join()}`);
+      const seen = new Map<string, string>();
+      for (const file of files) {
+        const gltf = read(file);
+        for (const id of gltf.scenes[0].nodes) {
+          const node = gltf.nodes[id];
+          expect(!seen.has(node.name), `${node.name} is in both ${seen.get(node.name)} and ${file}`);
+          seen.set(node.name, file);
+          expect(node.mesh !== undefined, `${node.name} in ${file} has no mesh`);
+          const triangles = gltf.meshes[node.mesh!].primitives.reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0);
+          expect(triangles > 0 && triangles <= 3000, `${node.name} in ${file} has ${triangles} triangles`);
+        }
+      }
+    },
+  },
+  {
+    name: 'art: static batching keeps the colours painted on a model',
+    run: () => {
+      const paint = new THREE.MeshStandardMaterial({ vertexColors: true });
+      const root = new THREE.Group();
+      for (const x of [2, 4]) {
+        const geometry = new THREE.BoxGeometry();
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count * 3).fill(x / 8), 3));
+        const mesh = new THREE.Mesh(geometry, paint);
+        mesh.position.x = x;
+        root.add(mesh);
+      }
+      batchStaticMeshes(root, []);
+      const colors = (root.children[0] as THREE.Mesh).geometry.getAttribute('color');
+      expect(root.children.length === 1 && colors?.count === 72, 'both painted boxes should share one draw and keep a colour per corner');
+      expect(colors.getX(0) === 0.25 && colors.getX(71) === 0.5, 'each box should keep its own paint');
+    },
+  },
+];
