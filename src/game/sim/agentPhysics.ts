@@ -1,6 +1,7 @@
 import { MAINLAND } from '../data/exchangeTerrain';
 import type { AgentState, CityConfig, ItemEntity, PlayerInput, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { handsOnMask } from './maskUp';
 import {
   clamp,
   distXZ,
@@ -53,7 +54,7 @@ export function stepAgentOnFoot(
     agent.yaw -= input.steer * 2.5 * dt;
   }
 
-  agent.aiming = Boolean(input.aim && (!agent.isLocal || agent.masked));
+  agent.aiming = Boolean(input.aim && (!agent.isLocal || (agent.masked && !handsOnMask(agent))));
   const grounded = agent.grounded ?? true;
   const baseSpeed = agent.aiming ? WALK_SPEED * AIM_SPEED_K : input.sprint ? SPRINT_SPEED : WALK_SPEED;
   const speed = baseSpeed * carryWeightPenalty;
