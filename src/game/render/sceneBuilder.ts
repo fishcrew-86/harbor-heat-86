@@ -17,7 +17,7 @@ import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
 import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
-import { onSidewalk, SIDEWALK_TOP, streetLayout, pedestrianCrossings } from '../data/streetLayout';
+import { onSidewalk, rectOf, SIDEWALK_TOP, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
@@ -237,9 +237,12 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
   }
 
   const dressShop = SHOP_INTERIORS[b.id];
+  // shop interiors and storefronts are drawn facing local +z, then turned the way the shop faces
+  const shopYaw = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[intr.doorSide];
+  const out = intr.doorSide === 'north' ? -1 : 1; // dressed shops face south or north
   const addWall = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number) => {
     // a hand-dressed shop shows itself through its front windows: leave the openings out of the wall
-    const front = dressShop && cz > 0 && sz === t ? wallWithOpenings([-sx / 2, sx / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - cx, x1 - cx, y0 - cy, y1 - cy]), sz) : null;
+    const front = dressShop && cz * out > 0 && sz === t ? wallWithOpenings([-sx / 2, sx / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - cx, x1 - cx, y0 - cy, y1 - cy]), sz) : null;
     const m = new THREE.Mesh(front ?? new THREE.BoxGeometry(sx, sy, sz), wallMat);
     m.position.set(cx, cy, cz);
     m.castShadow = true;
@@ -312,10 +315,15 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
 
   // Role-specific interior landmarks
   if (intr.role === 'quick_stop') {
-    dressShop?.(group, b);
+    if (dressShop) {
+      const room = new THREE.Group();
+      room.rotation.y = shopYaw;
+      group.add(room);
+      dressShop(room, b);
+    }
     // The storefront (canopy, fascia sign, projecting blade sign, framed glass windows) faces local +z.
     const storefront = new THREE.Group();
-    storefront.rotation.y = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 }[intr.doorSide];
+    storefront.rotation.y = shopYaw;
     group.add(storefront);
     const alongZ = intr.doorSide === 'south' || intr.doorSide === 'north';
     const faceW = alongZ ? b.width : b.depth; // width of the shop front
@@ -377,7 +385,7 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
         pool.rotation.x = -Math.PI / 2;
         // just clear of whatever is out there, a raised sidewalk (and its kerb) or flat ground: any higher, or with a
         // depth bias, and it would shine over the feet of a bench
-        const paving = onSidewalk(city, { x0: b.x + cx - w * 0.85, x1: b.x + cx + w * 0.85, z0: b.z + cz, z1: b.z + cz + 3.65 });
+        const paving = onSidewalk(city, rectOf(b.x + out * cx, b.z + out * (cz + 1.825), w * 1.7, 3.65));
         pool.position.set(cx, (paving ? SIDEWALK_TOP : 0) + 0.04, cz + 1.85);
         pool.renderOrder = 2;
         storefront.add(pool);

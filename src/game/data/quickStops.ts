@@ -1,3 +1,4 @@
+import { SHOP_FIXTURES } from './exchangeShops';
 import type { Site } from './sites';
 import type { BuildingDef, CityConfig, DoorSide, InteriorDef, PropDef } from './types';
 
@@ -45,11 +46,10 @@ const DOCKS = 'Neon Pier Docks';
 const PORT = 'Container Port';
 const MARSH = 'South Marsh';
 const QUAY = 70; // the walk along the canal behind the dockside shops
-const docks = (id: string, name: string, x: number, road: string, face: number, color: number, accentColor: number, fixtures: LocalBox[] = []): QuickStopLot => ({
+const docks = (id: string, name: string, x: number, road: string, face: number, color: number, accentColor: number): QuickStopLot => ({
   id, name, district: DOCKS, x, z: 64, face, deep: 9, height: 5.2, color, accentColor, front: 'north', road,
   frontVia: [[x, 48]],
   backVia: [[x + face / 2 + 1.5, 48], [x + face / 2 + 1.5, QUAY], [x, QUAY]],
-  fixtures,
 });
 const port = (id: string, name: string, x: number, color: number, accentColor: number, fixtures: LocalBox[] = []): QuickStopLot => ({
   id, name, district: PORT, x, z: 63.5, face: 14, deep: 10, height: 5.4, color, accentColor, front: 'north', road: 'port_gate',
@@ -59,18 +59,10 @@ const port = (id: string, name: string, x: number, color: number, accentColor: n
 });
 
 export const QUICK_STOP_LOTS: QuickStopLot[] = [
-  docks('docks_bait', 'Hook & Line Bait', -150, 'n_ww', 14, 0x9fb3a6, 0x3f8fa8, [
-    { id: 'bait_tank', kind: 'counter', u: -4.6, v: 1.6, du: 2.6, dv: 1, height: 1.1, color: 0x5d8f9c },
-  ]),
-  docks('docks_donuts', 'Night Shift Donuts', -40, 'n_wc', 14, 0xe2c9b0, 0xe07aa0, [
-    { id: 'donut_case', kind: 'counter', u: -3.2, v: 0.4, du: 3, dv: 1, height: 1.15, color: 0xd9a77c },
-  ]),
-  docks('docks_diner', 'Pier Nine Diner', -178, 'n_ww', 16, 0xcfd6d2, 0xd0453b, [
-    { id: 'booth', kind: 'table', u: -5.2, v: 2, du: 1.8, dv: 2.6, height: 0.95, color: 0xb9473f },
-  ]),
-  docks('docks_liquor', 'Tide Line Liquor', 150, 'n_we', 14, 0xb59c80, 0x6b8fd0, [
-    { id: 'wall_shelf', kind: 'counter', u: -6.2, v: 0.6, du: 0.7, dv: 4.4, height: 2, color: 0x6b4a32 },
-  ]),
+  docks('docks_bait', 'Hook & Line Bait', -150, 'n_ww', 14, 0x9fb3a6, 0x3f8fa8),
+  docks('docks_donuts', 'Night Shift Donuts', -40, 'n_wc', 14, 0xe2c9b0, 0xe07aa0),
+  docks('docks_diner', 'Pier Nine Diner', -178, 'n_ww', 16, 0xcfd6d2, 0xd0453b),
+  docks('docks_liquor', 'Tide Line Liquor', 150, 'n_we', 14, 0xb59c80, 0x6b8fd0),
   port('port_mart', 'Dockgate Mini Mart', 230, 0xc9c2a8, 0xe0a030, [
     { id: 'cooler', kind: 'counter', u: -6.2, v: 0.4, du: 0.8, dv: 4.6, height: 2.1, color: 0xcfe0e4 },
   ]),
@@ -125,6 +117,8 @@ function build(lot: QuickStopLot) {
     // a strip curtain across the stockroom doorway: walk-through, but it hides the back door from the street
     box({ id: 'stock_curtain', kind: 'partition', u: 0, v: stockroomV, du: 4, dv: 0.08, height: 2.6, color: 0x7d8b86, solid: false }),
     ...(lot.fixtures ?? []).map(box),
+    // a hand-dressed shop's furniture (data/docksShops.ts)
+    ...(SHOP_FIXTURES[lot.id] ?? []).map(({ id, kind, x, z, w, d, h }) => box({ id, kind, u: x, v: z, du: w, dv: d, height: h, color: 0x987d66 })),
     // its own street furniture by the front: a bench under the left window, a bin at the right corner
     box({ id: 'bench', kind: 'table', u: -(F / 2 - 2.4), v: D / 2 + 1.1, du: 2.4, dv: 0.6, height: 0.55, color: 0x8a5a3a }),
     box({ id: 'bin', kind: 'counter', u: F / 2 - 0.9, v: D / 2 + 0.9, du: 0.6, dv: 0.6, height: 0.95, color: 0x2f5a3e }),

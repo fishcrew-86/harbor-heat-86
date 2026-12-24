@@ -6,7 +6,7 @@ import { createInteriorKit, type Draw } from './interiorKit';
 
 /**
  * What the hand-dressed Quick Stops share. Local frame: the building's centre, front door towards +z, stockroom behind
- * the wall at z = stockZ. Solid pieces sit on the boxes in data/exchangeShops.ts and data/oldTownShops.ts.
+ * the wall at z = stockZ. Solid pieces sit on the boxes in data/exchangeShops.ts, data/oldTownShops.ts and data/docksShops.ts.
  */
 export const CEIL = 3.9; // hung below the building's glowing accent band
 export const WALL = 0.36;
@@ -142,7 +142,7 @@ export function shopKit(group: THREE.Group, b: BuildingDef, stockZ: number, coun
     for (const sx of [-0.47, 0.47]) for (const s of [-1, 1]) box(steel, 0.05, 1.64, 0.05, x + sx, 0.88, z + s * (len / 2 - 0.03));
     for (const y of [0.19, 0.88]) for (let i = 0; i < 4; i++) {
       const h = 0.34 + r() * 0.24;
-      box(cartons[i % 3], 0.72, h, 0.56, x + (r() - 0.5) * 0.12, y + h / 2, z + (i - 1.5) * (len / 4.18));
+      box(cartons[i % 3], 0.72, h, Math.min(0.56, len / 4.4), x + (r() - 0.5) * 0.12, y + h / 2, z + (i - 1.5) * (len / 4.18));
     }
     box(std(0xfff3d6, 0.5), 1.2, 0.05, 0.16, 0, CEIL - 0.04, mid);
     light(0xffe2b0, 5, 6, 0, 2.8, mid);
@@ -150,10 +150,10 @@ export function shopKit(group: THREE.Group, b: BuildingDef, stockZ: number, coun
   const tube = glow(0xfdf6e6, 0xfff0d0, 0.75, 0.45);
   /** A ceiling light panel, and the light it gives. Kept low: at night the camera's exposure opens up and pale walls
    *  flare. Short-ranged: these lights cast no shadows, so a longer reach would light the street and the building next door. */
-  const panel = (x: number, z: number, color: number, power: number, w = 1.15, d = 0.55) => {
+  const panel = (x: number, z: number, color: number, power: number, w = 1.15, d = 0.55, reach = 5.6) => {
     box(std(0x8d8a82, 0.6), w + 0.1, 0.06, d + 0.1, x, CEIL - 0.03, z);
     box(tube, w, 0.05, d, x, CEIL - 0.055, z);
-    light(color, power, 5.6, x, 2.8, z);
+    light(color, power, reach, x, 2.8, z);
   };
   /** Small lights along the front wall, too short to reach the awning on its other side */
   const frontWall = (xs: number[], color: number) => {

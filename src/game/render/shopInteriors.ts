@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { BuildingDef } from '../data/types';
+import { dressBait, dressDonuts, dressPier, dressTide } from './docksShopInteriors';
 import { dressDiner, dressMart, dressRecords, dressVideo } from './exchangeShopInteriors';
 import { dressCafe, dressLiquor, dressMarket, dressPawn } from './oldTownShopInteriors';
 
@@ -13,4 +14,8 @@ export const SHOP_INTERIORS: Record<string, ((group: THREE.Group, b: BuildingDef
   old_town_lunch_counter: dressCafe,
   old_town_corner_market: dressMarket,
   old_town_liquor: dressLiquor,
+  docks_bait: dressBait,
+  docks_donuts: dressDonuts,
+  docks_diner: dressPier,
+  docks_liquor: dressTide,
 };
