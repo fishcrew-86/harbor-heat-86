@@ -208,9 +208,10 @@ const taper = (g, m, w, h, d, k, x, y, z, bevel = 0) =>
       box(g, 'metal_alu', 0.014, 0.014, 0.004, s * 0.3, -0.105, t * 0.4175);
     }
     // the stencil: two worn bars and an "up" arrow, sprayed over the planks
-    for (const [w, x] of [[0.2, -0.15], [0.17, 0.16]]) box(g, 'red', w, 0.075, 0.004, x, 0.281, s * 0.3985);
-    quad(g, 'red', [[-0.26, 0.09, s * 0.3995], [-0.13, 0.09, s * 0.3995], [-0.195, 0.165, s * 0.3995], [-0.195, 0.165, s * 0.3995]], [0, 0, s]);
-    box(g, 'red', 0.045, 0.065, 0.004, -0.195, 0.045, s * 0.3985);
+    for (const [w, y] of [[0.22, 0.345], [0.15, 0.29]]) box(g, 'red', w, 0.034, 0.004, -0.2 + w / 2, y, s * 0.3985);
+    const u = -0.285;
+    quad(g, 'red', [[u - 0.05, 0.3, s * 0.3995], [u + 0.05, 0.3, s * 0.3995], [u, 0.37, s * 0.3995], [u, 0.37, s * 0.3995]], [0, 0, s]);
+    box(g, 'red', 0.034, 0.075, 0.004, u, 0.265, s * 0.3985);
   }
   // rope from each top corner to an iron ring, and the packed canopy strapped down beside it
   for (const x of [1, -1]) for (const z of [1, -1]) path(g, 'rope', [[x * 0.37, 0.468, z * 0.37], [x * 0.2, 0.476, z * 0.215], [x * 0.035, 0.482, z * 0.035]], 0.03, 0.026, [0, 1, 0]);
@@ -453,8 +454,8 @@ const cornerLabel = (g, x, y, z, s) => {
   const ruff = (y, r, j) => range(10).map((i) => { const a = (i / 10) * Math.PI * 2, b = r * (i % 2 ? 0.72 : 1.1); return [Math.cos(a) * b, y + (i % 2 ? 0 : j) , Math.sin(a) * b]; });
   loft(g, 'gloss_bagDark', [ruff(0.262, 0.04, 0), ruff(0.31, 0.068, 0), ruff(0.352, 0.1, 0.028)]);
   // a circuit board through a split, and a dead monitor's plug
-  const split = [0.21, 0.055, 0.155];
-  quad(g, 'lining', [[0.13, -0.02, 0.205], [0.262, -0.012, 0.108], [0.245, 0.125, 0.105], [0.128, 0.118, 0.19]].map(([x, y, z]) => [x * 1.03, y, z * 1.03]), [1, 0, 1]);
+  const split = [0.199, 0.055, 0.146];
+  quad(g, 'lining', [[0.13, -0.02, 0.205], [0.262, -0.012, 0.108], [0.245, 0.125, 0.105], [0.128, 0.118, 0.19]].map(([x, y, z]) => [x * 1.005, y, z * 1.005]), [1, 0, 1]);
   askew(g, 'board', 0.115, 0.1, 0.012, split[0], split[1], split[2] + 0.018, 0.92);
   askew(g, 'metal_gold', 0.1, 0.012, 0.016, split[0], split[1] + 0.052, split[2] + 0.018, 0.92);
   askew(g, 'ink', 0.036, 0.036, 0.024, split[0] + 0.008, split[1] + 0.004, split[2] + 0.026, 0.92);

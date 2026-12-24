@@ -584,12 +584,14 @@ scaled(0.75, () => {
   disc(g, B, 'x', 0.075, ...at(-0.2, -0.02).slice(1), 0.024, 0.05, 8);
 }
 
-// ---- Turntable under a show car: chequer-plate deck, bulbs round the skirt
+// ---- Turntable under a show car. Floors come up to 0.1 and the tyres stand at 0.12, so its top lies between
 {
   const g = 'leisure_turntable', n = 32;
-  turned(g, 'dark', 'y', [0, 0, 0], [[0, 2.82], [0.05, 2.82]], n); turned(g, 'metal_trim', 'y', [0, 0.05, 0], [[0, 2.85], [0.03, 2.85], [0.05, 2.78]], n); turned(g, 'grey', 'y', [0, 0.1, 0], [[0, 2.74], [0.008, 2.74]], n);
-  turned(g, 'dark', 'y', [0, 0.108, 0], [[0, 2.5], [0.006, 2.5]], n);
-  for (const i of up(16)) { const a = (i / 16) * 2 * PI; rod(g, 'grey', [Math.sin(a) * 0.5, 0.1155, Math.cos(a) * 0.5], [Math.sin(a) * 2.45, 0.1155, Math.cos(a) * 2.45], 0.035, 0.004, [Math.cos(a), 0, -Math.sin(a)]); }
+  wall(g, 'dark', [[0, 2.82], [0.06, 2.82]], n); wall(g, 'metal_trim', [[0.05, 2.85], [0.112, 2.85]], n);
+  const ring = (r, y) => up(n).map((i) => { const a = ((i + 0.5) / n) * 2 * PI; return [Math.sin(a) * r, y, Math.cos(a) * r]; });
+  const band = (mat, r0, y0, r1, y1) => sheet(g, mat, [...ring(r0, y0), ...ring(r1, y1)], up(n).map((i) => [i, (i + 1) % n, n + (i + 1) % n, n + i]), () => [0, 1, 0]);
+  band('metal_trim', 2.85, 0.112, 2.72, 0.119); band('grey', 2.72, 0.119, 2.5, 0.119); lid(g, 'dark', 0.115, 2.5, n);
+  for (const i of up(16)) { const a = (i / 16) * 2 * PI, c = Math.cos(a), d = Math.sin(a), q = (r, t) => [d * r + c * t, 0.1185, c * r - d * t]; sheet(g, 'grey', [q(0.5, -0.02), q(0.5, 0.02), q(2.5, 0.03), q(2.5, -0.03)], [[0, 1, 2, 3]], () => [0, 1, 0]); }
 }
 
 const res = await ba.asset.export(await finish(params.out));

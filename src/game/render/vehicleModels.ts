@@ -59,6 +59,7 @@ export const loadVehicleModel = (kind: VehicleModelKind): Promise<THREE.Group> =
 export function mountVehicleModel(kind: VehicleModelKind, rigRoot: THREE.Object3D, body: THREE.Group, paint: Paint, size: [number, number, number], ready: (part: (name: string) => THREE.Object3D) => void): void {
   const standIn = new THREE.Mesh(new THREE.BoxGeometry(...size), paint.skin);
   standIn.position.y = size[1] / 2;
+  standIn.onBeforeRender = () => {}; // keeps the static batcher off it: a show car's box, once merged into the city, could never be taken away
   body.add(standIn);
   loadVehicleModel(kind).then(
     (scene) => {
@@ -76,6 +77,7 @@ export function mountVehicleModel(kind: VehicleModelKind, rigRoot: THREE.Object3
       body.add(model);
       delete rigRoot.userData.occlusionFade; // the see-through fade lists a rig's materials once: list the new ones
       ready((name) => model.getObjectByName(name) ?? new THREE.Object3D());
+      rigRoot.updateWorldMatrix(true, true); // a show car's building has stopped placing its contents by now (holdStill)
     },
   ).catch((err) => {
     delete models[kind]; // try again for the next one

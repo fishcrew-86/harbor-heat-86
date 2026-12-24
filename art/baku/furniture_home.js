@@ -146,7 +146,7 @@ puff('chair_chrome', 'seat', 0.44, 0.3, 0.065, 0, 0.79, -0.235, { up: true, c: 0
 seam('chair_chrome', 'cream', 0.44, 0.3, 0, 0, 0.79, -0.235, { up: true, c: 0.07, tilt: -0.14 });
 
 // ---- stools
-turned('stool_chrome', 'metal_chrome', 'y', [0, 0, 0], [[0, 0.2], [0.02, 0.2], [0.045, 0.12], [0.09, 0.045], [0.6, 0.032], [0.66, 0.07]], 12);
+turned('stool_chrome', 'metal_chrome', 'y', [0, 0, 0], [[0, 0.2], [0.065, 0.2], [0.085, 0.12], [0.13, 0.045], [0.6, 0.032], [0.66, 0.07]], 12);
 hoop('stool_chrome', 'metal_chrome', 0.16, 0.012, 0, 0.27, 0, 10);
 for (const a of [0, 2.1, 4.2]) rod('stool_chrome', 'metal_chrome', [0, 0.27, 0], [Math.cos(a) * 0.16, 0.27, Math.sin(a) * 0.16], 0.014);
 turned('stool_chrome', 'metal_chrome', 'y', [0, 0.655, 0], [[0, 0.185], [0.012, 0.202], [0.045, 0.202], [0.05, 0.19]], 14);
@@ -162,12 +162,12 @@ turned('stool_wood', 'metal_trim', 'y', [0, 0.698, 0], [[0, 0.187], [0.008, 0.18
 for (const s of [-1, 1]) {
   path('lounger', 'metal_chrome', [[s * 0.32, 0.3, -0.36], [s * 0.32, 0.3, 0.9]], 0.035, 0.035);
   rod('lounger', 'metal_chrome', [s * 0.32, 0.3, -0.36], [s * 0.32, 0.72, -0.93], 0.035);
-  path('lounger', 'metal_chrome', [[s * 0.32, 0.29, 0.62], [s * 0.32, 0.015, 0.72], [s * 0.32, 0.015, 0.8]], 0.03, 0.03, [1, 0, 0]);
+  path('lounger', 'metal_chrome', [[s * 0.32, 0.29, 0.62], [s * 0.32, 0.055, 0.72], [s * 0.32, 0.055, 0.8]], 0.03, 0.03, [1, 0, 0]);
   rod('lounger', 'metal_chrome', [s * 0.32, 0.29, -0.2], [s * 0.32, 0.1, -0.42], 0.03);
   turned('lounger', 'dark', 'x', [s * 0.32 - 0.025, 0.09, -0.44], [[0, 0.09], [0.05, 0.09]], 10);
   turned('lounger', 'top', 'x', [s * 0.32 - 0.03, 0.09, -0.44], [[0, 0.04], [0.06, 0.04]], 8);
 }
-for (const [a, b] of [[[0, 0.3, 0.9], 0], [[0, 0.72, -0.93], 0], [[0, 0.015, 0.8], 0]].map(([p]) => [[-0.32, p[1], p[2]], [0.32, p[1], p[2]]])) rod('lounger', 'metal_chrome', a, b, 0.032);
+for (const [a, b] of [[[0, 0.3, 0.9], 0], [[0, 0.72, -0.93], 0], [[0, 0.055, 0.8], 0]].map(([p]) => [[-0.32, p[1], p[2]], [0.32, p[1], p[2]]])) rod('lounger', 'metal_chrome', a, b, 0.032);
 for (const i of range(4)) puff('lounger', i % 2 ? 'orange' : 'cream', 0.62, 0.09, 0.305, 0, 0.35, 0.76 - i * 0.305, { c: 0.03, i: 0.022 });
 for (const i of range(3)) { const t = 0.12 + i * 0.235; puff('lounger', i % 2 ? 'orange' : 'cream', 0.62, 0.09, 0.24, 0, 0.345 + t * 0.593, -0.37 - t * 0.805, { c: 0.03, i: 0.022, tilt: 0.635 }); }
 puff('lounger', 'orange', 0.44, 0.09, 0.22, 0, 0.8, -0.8, { c: 0.06, i: 0.03, tilt: 0.635 });
@@ -209,7 +209,7 @@ turned('table_laid', 'dark', 'y', [0.44, 0.464, 0.04], [[0, 0.025], [0.06, 0.022
 // ---- cafe table: cast foot, laminate top with a metal band, and what stands on every cafe table
 for (const i of range(4)) {
   const a = (i + 0.5) * Math.PI / 2, [c, s] = [Math.cos(a), Math.sin(a)];
-  loft('cafe_table', 'metal_dark', [[0.03, 0.05, 0.12, 0.03], [0.2, 0.02, 0.055, 0.03], [0.29, 0, 0.035, 0.022]].map(([r, lo, hi, w]) => [[-w, lo], [w, lo], [w * 0.6, hi], [-w * 0.6, hi]].map(([u, y]) => [c * r - s * u, y, s * r + c * u])));
+  loft('cafe_table', 'metal_dark', [[0.03, 0.07, 0.15, 0.034], [0.2, 0.03, 0.1, 0.034], [0.29, 0, 0.075, 0.026]].map(([r, lo, hi, w]) => [[-w, lo], [w, lo], [w * 0.6, hi], [-w * 0.6, hi]].map(([u, y]) => [c * r - s * u, y, s * r + c * u])));
 }
 turned('cafe_table', 'metal_dark', 'y', [0, 0.04, 0], [[0, 0.05], [0.1, 0.05], [0.13, 0.034], [0.62, 0.034], [0.68, 0.075]], 10);
 turned('cafe_table', 'metal_chrome', 'y', [0, 0.72, 0], [[0, 0.42], [0.008, 0.45], [0.044, 0.45], [0.05, 0.444]], 20);
@@ -465,7 +465,7 @@ box('basin_set', 'glow_white', 0.4, 0.04, 0.03, 0, 1.945, -0.19, 0.01);
 
 // ---- standard lamps
 for (const [g, stem] of [['lamp_drum', 'wood'], ['lamp_cone', 'metal_trim']]) {
-  turned(g, 'metal_trim', 'y', [0, 0, 0], [[0, 0.18], [0.02, 0.18], [0.035, 0.12], [0.06, 0.03]], 14);
+  turned(g, 'metal_trim', 'y', [0, 0, 0], [[0, 0.18], [0.06, 0.18], [0.075, 0.12], [0.1, 0.03]], 14);
   if (g === 'lamp_drum') turned(g, stem, 'y', [0, 0.05, 0], [[0, 0.03], [0.2, 0.022], [0.55, 0.026], [0.6, 0.04], [0.65, 0.026], [1.2, 0.018], [1.42, 0.02], [1.46, 0.045], [1.5, 0.018]], 8);
   else turned(g, stem, 'y', [0, 0.05, 0], [[0, 0.016], [1.55, 0.016]], 8);
 }

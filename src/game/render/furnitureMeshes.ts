@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { pieceSize, type Piece, type PieceKind } from '../data/furniture';
 import { createVehicleRig } from './entityMeshes';
-import { placeArt, type ArtPlacement } from './artModels';
+import { artModel, hasArt, placeArt, type ArtPlacement } from './artModels';
 import { artForPiece, type FurnitureTones } from './furnitureArt';
 import { nearOnly } from './nearDetail';
 import { createInteriorKit, type Draw } from './interiorKit';
@@ -321,8 +321,11 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
     box(m.wood, 0.5, 0.04, 0.12, 0.5, 1.21, -0.2);
   },
   show_car: ({ cyl, m, p, group }) => {
-    cyl(m.dark, 2.75, 0.06, 0, 0.09, 0, 'y', 40);
-    cyl(m.trim, 2.85, 0.04, 0, 0.08, 0, 'y', 40);
+    if (hasArt('leisure_turntable')) group.add(artModel('leisure_turntable', { metal_trim: m.tones.trim }));
+    else {
+      cyl(m.dark, 2.75, 0.06, 0, 0.09, 0, 'y', 40);
+      cyl(m.trim, 2.85, 0.04, 0, 0.08, 0, 'y', 40);
+    }
     const car = createVehicleRig({ archetype: 'coupe', color: p.color ?? 0xc23a3a, accentColor: 0xe8e4da, hasRamBumper: false } as Parameters<typeof createVehicleRig>[0]).root;
     car.position.y = 0.12;
     group.add(car);

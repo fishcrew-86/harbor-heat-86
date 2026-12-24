@@ -53,6 +53,7 @@ import { createNearDetail } from './render/nearDetail';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { FREIGHT_JOBS } from './data/economyConfig';
 import { HARBOR_CITY } from './data/harborCity';
 import { careerProfileForBay, saveTownClock } from './modes/economy';
 import { GameSimulation } from './sim/simulation';
@@ -635,7 +636,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     for (const item of snap.items) {
       let rig = itemRigs.get(item.id);
       if (!rig) {
-        rig = createItemRig(item);
+        const haul = snap.career.activeFreightJob; // the player's own pallets show what they carry
+        rig = createItemRig({ ...item, freightCargo: haul && item.freightJobId === haul.id ? FREIGHT_JOBS[haul.offerIndex ?? 0]?.cargo : undefined });
         scene.add(rig.root);
         itemRigs.set(item.id, rig);
       }
