@@ -432,8 +432,10 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     name: 'civilians: a stumble does no damage and keeps the trip',
     run: (h) => {
       const t = town(h), p = walker(t);
+      // shoved along the pavement: someone knocked off the kerb plans a new way back instead
+      const [dx, dz] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([x, z]) => [0.5, 1].every((m) => t.nav.isWalkable(p.pos.x + x * m, p.pos.z + z * m)))!;
       const goal = (p as unknown as { path: Vec3[] }).path.at(-1);
-      expect(t.pop.hit(p.id, hitOn(p, { damage: 0, knockdown: false, dv: { x: 1.5, y: 0, z: 0 } })) === 'stumbled' && p.state === 'stumbling', 'it should stumble them'); // synthetic fixture
+      expect(t.pop.hit(p.id, hitOn(p, { damage: 0, knockdown: false, dv: { x: dx * 1.5, y: 0, z: dz * 1.5 } })) === 'stumbled' && p.state === 'stumbling', 'it should stumble them'); // synthetic fixture
       const sec = until(t, () => p.pos, () => p.state !== 'stumbling', 2, 'the stumble should end');
       expect(sec > 0.5 && sec < 0.7, `it lasted ${sec.toFixed(2)} s`);
       expect(p.health === 150 && !p.ragdoll && (p as unknown as { path: Vec3[] }).path.at(-1) === goal, 'same health and the same trip');

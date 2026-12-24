@@ -93,7 +93,9 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
     }
     for (let j = i + 1; j < city.buildings.length; j++) {
       const o = city.buildings[j];
-      if (boxesOverlapXZ(b.x, b.z, b.width, b.depth, o.x, o.z, o.width, o.depth)) {
+      // one may stand on the other's roof (a tower's crown), but not share its height
+      const apart = b.baseY >= o.baseY + o.height - TOLERANCE || o.baseY >= b.baseY + b.height - TOLERANCE;
+      if (!apart && boxesOverlapXZ(b.x, b.z, b.width, b.depth, o.x, o.z, o.width, o.depth)) {
         issues.push({ severity: 'error', code: 'BUILDING_OVERLAP', entityId: b.id, message: `Building ${b.id} overlaps ${o.id}` });
       }
     }
