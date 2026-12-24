@@ -6,6 +6,7 @@ import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
+import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, type BulkHold, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
@@ -407,6 +408,15 @@ function syncStrap(rig: AgentRig, hold: BulkHold | null, bob: number): void {
 /** Puts the ski mask on or off, with the hair tucked under it */
 export function setMasked(rig: AgentRig, masked: boolean): void {
   rig.maskMesh.visible = masked;
+  // back where it is worn, after a mask-up moved it (maskPose.ts)
+  const worn = (rig.maskMesh.userData.worn ??= rig.maskMesh.position.clone()) as THREE.Vector3;
+  rig.maskMesh.position.copy(worn);
+  rig.maskMesh.rotation.x = rig.head.rotation.x = 0;
+  rig.maskMesh.scale.setScalar(1);
+  rig.hair?.scale.setScalar(1);
+  for (const arm of [rig.leftArm, rig.rightArm]) arm.position.copy((arm.userData.joint ??= arm.position.clone()) as THREE.Vector3);
+  if (rig.maskMesh.userData.geometry) rig.maskMesh.geometry = rig.maskMesh.userData.geometry as THREE.BufferGeometry;
+  if (rig.maskMesh.userData.material) rig.maskMesh.material = rig.maskMesh.userData.material as THREE.Material;
   if (rig.hair) rig.hair.visible = !masked;
 }
 
@@ -506,6 +516,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -0.06;
     rig.leftArm.rotation.z = 0.06;
   }
+  if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
 }
 
 /**
