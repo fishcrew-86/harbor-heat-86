@@ -337,7 +337,6 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
   root.updateMatrixWorld(true);
   root.traverse((o) => {
     o.matrixAutoUpdate = false;
-    o.matrixWorldAutoUpdate = false;
   });
   return { root, update };
 }
