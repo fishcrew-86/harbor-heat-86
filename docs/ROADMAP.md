@@ -21,13 +21,13 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 
 - [ ] **Lock ADR-013** — Colyseus single persistent Harbor City with crew-code join.
 - [ ] **Defer ADR-030 (Jolt Physics `#405`), ADR-029 (Mistreevous/Yuka AI), and ADR-023 (50–75% building rescaling `#242` / OTIS elevators `#240`)** to post-MVP expansion.
-- [ ] **Lock the 2-line co-op rule:**
-  1. Cash-out: bag-carrier keeps cash (optional split) or auto-split?
-  2. Downed state: instant hospital respawn + drop illicit bags (friends can grab them), or wait for revive?
+- [x] **Co-op rules decided:** parties, knockdown and the heist cut vote (ADR-032).
 
 ---
 
 ### Queue 1 — `core-hub` *(1 in flight at a time)*
+
+**Multiplayer comes first:** items 2 and 6 below lead, so every later feature is built and tested with friends. Parties and knockdown (ADR-032) follow them.
 
 1. **Clear existing colliding PRs in order:**
    - [ ] `#311` (Key Rack) & `#312` (Fleet Screen)
@@ -44,9 +44,11 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [ ] Migrate remaining `[U]` orphans (in-person Front buying, Quick-Spray Auto Bay repairs/respray, in-person Loan Shark payment, `[E]` laptop use).
    - [ ] Delete the legacy `[U]` Hideout Terminal.
 4. **Wire combat & heat ladder (`#47`):**
-   - [ ] Plug in `onFootAI.ts`, actual player health damage from cops/gangs, 4-tier heat escalation (detain → PIT/blockade → shoot/spike strips → bridge lockdown), and hospital recovery (on top of existing bust/impound/raid code).
+   - [ ] Plug in `onFootAI.ts`, actual player health damage from cops/gangs, all 5 heat levels (#47, including the police helicopter and citywide lockdown), gangs shooting back, and hospital recovery (on top of existing bust/impound/raid code).
 5. **Wire heists & street orders (`#20`, `#365`, `#3`):**
-   - [ ] Plug `heistEngine.ts` + Search Zone alarms into Harbor Credit Bank & Lab Vault (Big Score template) and Apt Breach & Shakedown (Quick Stop template).
+   - [ ] Plug `heistEngine.ts` + Search Zone alarms into Harbor Credit Bank (the one full Big Score).
+   - [ ] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20).
+   - [ ] Heist cut vote with Lock In (ADR-032).
    - [ ] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
 6. **Connect client to Colyseus (`#25`, `#238`):**
    - [ ] Replace/delete `roomSync.ts` and connect the client to the persistent Colyseus server.
@@ -59,6 +61,11 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [ ] **Review queue & housekeeping:** Review/merge the 5 Baku art PRs (`#426`, `#428`, `#430`, `#432`, `#434`) and close stale/superseded issues (`#338`, `#2`, completed map-cutover umbrellas).
 - [ ] **Map & Site placements:** Add **Hospital** & **Loan Shark** Site nodes (placeholders on existing buildings are fine until dedicated art lands), move `front_laundromat`'s `counter` inside the building, and add 4–6 district Alley Dead-Drop placements (beyond `drop_chrome`).
 - [ ] **Bank interior prep:** Add utilitarian ADR-020 interior mezzanine + missing Site nodes (`breach`, `getaway`, `guard_*`, `camera_*`) to `harborBank.ts` / `bankInterior.ts`. *(Do not over-polish firefight cover inside the `24×18 m` footprint — `#242` rescales it post-MVP.)*
+- [ ] **Continuous time (ADR-025):** remove the Outskirts clock pause, make a day about 24 minutes, freeze everything an offline player owns or owes. Touches `economy.ts`, `fleet.ts`, `hud.ts` and `simulation.ts`, so treat it as `core-hub`.
+- [ ] **Resume session (ADR-025):** reloading or reconnecting within two real hours puts the player back where they were, with their carried items and active jobs.
+- [ ] **Smuggling hazards:** radar ceiling and Coast Guard patrol boats (`#452`, `#456`), then wire them into the game.
+- [ ] **First session:** join screen, pause/settings menu with a controls screen, and a skippable chain of welcome texts on the burner phone.
+- [ ] **Performance:** hold the frame rate bar below; measure early, before police and multiplayer add load.
 - [ ] **Cargo weight scalar (`#7`):** Add `weightKg` in `itemConfig.ts`, `maxCargoKg` in `vehicleConfig.ts`, and a simple mass-ratio handling scalar in `vehiclePhysics.ts` & `planePhysics.ts` (accel/brake/turn/climb).
 - [ ] **Verify smuggler plane runs (`#6` / `#263`):** Verify existing offshore bush-plane runs end-to-end and fix any hard blockers.
 - [ ] **Standalone `src/game/sim/onFootAI.ts` (+ unit tests):** Stateless on-foot cop/guard loop (`patrol → LOS → Search Zone inspect / chase / shoot`) behind a thin interface so ADR-029 can replace it post-MVP. *(Note: `botAI.ts` is currently vehicle-only.)*
@@ -72,10 +79,17 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 
 ### MVP Exit Gate (Locked When Complete)
 
-- [ ] 2–3 friends join **one persistent Harbor City** via link + crew code (`#25`).
+Sized for 8 crew members with 2–3 online.
+
+- [ ] Friends join **one persistent Harbor City** through a Cloudflare tunnel link + crew code (`#25`), served from a crew member's home.
 - [ ] Each player owns a separate persistent Hideout Bay (`#227`), with zero `[U]` menu (`#313`).
-- [ ] Friends see each other on foot (`#342`) and can ride together in cars, vans, boats, and the bush plane (minimal `#238`).
-- [ ] Every core loop operates at **95%** end-to-end: full Bank Heist (stealth or loud) → launder payout at a Front (`#21`), curfew street dead-drops (`#3`), weighted offshore plane smuggling (`#6`/`#7`), and real combat/heat/hospital stakes (`#47`).
+- [ ] Friends can party up, revive each other and vote on heist cuts (ADR-032).
+- [ ] Friends see each other on foot (`#342`) and can get in, ride and get out of cars, vans, boats and the bush plane (minimal `#238`; no shooting from seats).
+- [ ] Time is continuous, and an offline player's money, debts and Hideout freeze (ADR-025).
+- [ ] Every core loop operates at **95%** end-to-end: full Bank Heist (stealth or loud) → launder payout at a Front (`#21`), stick-ups in all 16 shops (`#20`), burner-phone orders with a supplier pickup and a deadline, curfew paying more (`#3`), plane and boat smuggling with cargo weight, radar and patrol boats (`#6`/`#7`), and all 5 police levels with gang fire and hospital (`#47`).
+- [ ] A new friend can find their first job from the join screen and phone texts alone.
+- [ ] **165 fps at all times on Noah's PC at the High preset.** 1% lows are exempt, with no floor on them.
+- [ ] One full 2–3 player playtest.
 - [ ] Existing Play-Your-Way loops pass regression checks (Freight, Taxi, Fishing, AI Fleet).
 - [ ] `npm run typecheck`, `npm run verify:spatial` (0 errors), `npm run build`, and `npm run test:scenarios` all pass.
 
