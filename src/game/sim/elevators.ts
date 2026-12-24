@@ -91,7 +91,7 @@ export class Elevators {
     const cab = a.alive && !a.vehicleId ? this.cabOf(a) : null;
     if (!cab) return null;
     const { e, stop } = cab;
-    if (e.ride && e.ride.phase !== 'pick') return null;
+    if (e.ride && e.ride.phase !== 'pick') return `${e.def.stops[e.ride.to].y > e.def.stops[stop].y ? 'Going up' : 'Going down'} · Floor ${counterText(e, stop)}`;
     const next = this.next(e, stop, heat);
     if (next === undefined) return LOCKDOWN_TEXT;
     const name = e.def.stops[next].label;

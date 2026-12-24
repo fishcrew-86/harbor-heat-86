@@ -7,6 +7,9 @@ import { createInteriorKit } from './interiorKit';
 /** The elevators' cabs, sliding doors and lit counters (#240), drawn from the simulation's door states. Door space: z out of the cab. */
 const NEAR = 60;
 const DOOR_H = 2.6;
+const WINDOW_H = 0.78;
+/** How often a landing goes by */
+const LANDING_SEC = 0.3;
 
 /** Joins every plain mesh that shares a material, as the doors and buttons keep a cab out of the city's static batches */
 function mergeStatic(group: THREE.Group): void {
@@ -75,21 +78,24 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
     }, 0.36, 0.1, 0, y, z, yaw);
     plate(DOOR_H + 0.02, front + 0.146, 0);
     // the floor buttons, by the doors inside
-    box(brass, 0.36, 0.7, 0.03, half + 0.3, 1.35, front - 0.12);
+    box(brass, 0.4, 1.05, 0.05, half + 0.3, 1.52, front - 0.145);
     mergeStatic(group);
 
+    const shaftDark = std(0x1a1614, 0.9);
+    const landingLit = new THREE.MeshBasicMaterial({ color: 0xffd99a });
     const lit = new THREE.MeshBasicMaterial({ color: 0xffc45a });
     const unlit = new THREE.MeshBasicMaterial({ color: 0x5d4a2a });
-    const buttons = def.stops.map((_, k) => box(unlit, 0.09, 0.09, 0.03, half + 0.3, 1.14 + k * 0.2, front - 0.145));
+    const buttons = def.stops.map((_, k) => box(unlit, 0.09, 0.09, 0.03, half + 0.3, 1.14 + k * 0.2, front - 0.175));
 
     // one counter, shown over the doors outside and in
     const map = paint(() => {}, 128, 64);
     const ctx = (map?.image as HTMLCanvasElement | undefined)?.getContext('2d') ?? null;
     if (map) {
       const mat = new THREE.MeshBasicMaterial({ map });
-      for (const [y, z, yaw] of [[DOOR_H + 0.29, front + 0.115, 0], [DOOR_H - 0.17, front - 0.115, Math.PI]]) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.26), mat);
-        m.position.set(0, y, z);
+      // over the doors outside and in, and at eye height above the buttons
+      for (const [x, y, z, yaw, w] of [[0, DOOR_H + 0.29, front + 0.115, 0, 0.52], [0, DOOR_H - 0.17, front - 0.115, Math.PI, 0.52], [half + 0.3, 1.86, front - 0.175, Math.PI, 0.36]]) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), mat);
+        m.position.set(x, y, z);
         m.rotation.y = yaw;
         group.add(m);
       }
@@ -102,13 +108,32 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
         m.position.set(mat === brass ? -s * (w / 2 - 0.03) : 0, DOOR_H / 2 + 0.05, lz);
         leaf.add(m);
       }
+      // a narrow window with the lit landings sliding past it, and a kick plate
+      const part = (mat: THREE.Material, w2: number, h: number, d: number, y: number) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w2, h, d), mat);
+        m.position.y = y;
+        leaf.add(m);
+        return m;
+      };
+      part(brass, 0.2, 0.86, 0.06, 1.55);
+      part(shaftDark, 0.14, WINDOW_H, 0.066, 1.55);
+      part(brass, w - 0.12, 0.26, 0.056, 0.26);
+      const landing = part(landingLit, 0.14, 0.16, 0.07, 1.55);
       leaf.position.z = front - 0.14;
       group.add(leaf);
-      return { leaf, s, w };
+      return { leaf, s, w, landing };
     });
     let shown = '';
     const draw = () => {
-      for (const { leaf, s, w } of leaves) leaf.position.x = s * (w / 2 + e.open[i] * (half - 0.02));
+      const r = e.ride?.phase === 'travel' ? e.ride : null;
+      const up = r && def.stops[r.to].y > def.stops[r.from].y ? 1 : -1;
+      for (const { leaf, s, w, landing } of leaves) {
+        leaf.position.x = s * (w / 2 + e.open[i] * (half - 0.02));
+        landing.visible = r !== null;
+        // landings pass downwards on the way up
+        const pass = r ? (r.t / LANDING_SEC) % 1 : 0;
+        landing.position.y = 1.55 + up * (0.5 - pass) * (WINDOW_H - 0.16);
+      }
       buttons.forEach((b, k) => { b.material = e.ride && e.ride.to === k ? lit : unlit; });
       const text = counterText(e, i);
       if (!ctx || !map || text === shown) return;
