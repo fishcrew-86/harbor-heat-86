@@ -2624,7 +2624,7 @@ export class GameSimulation {
       giveItemToAgent(localAgent, gun);
     }
     const scooped = this.career.scoopedLitter;
-    this.collectedLitterIds = new Set(scooped?.day === this.career.day ? scooped.ids : []);
+    this.collectedLitterIds = new Set(scooped?.week === this.career.week && scooped.day === this.career.day ? scooped.ids : []);
     this.lastLitterResetDay = this.career.day;
 
     // Rooftop & Mezzanine Secret Stash Items
@@ -3512,8 +3512,8 @@ export class GameSimulation {
         return;
       }
       if (!local.vehicleId && !local.slots.includes(null)) {
-        // at the back of a car, [E] still loads it
-        if (!findNearestVehicleRearTrunk(local, this.vehicles)) {
+        // at a car, [E] still loads it or gets you in
+        if (!findNearestVehicleRearTrunk(local, this.vehicles) && !this.nearVehicleCabDoor(local)) {
           this.sandbox.pushEvent('Your hands are full. Free one for a Community Service bag.', 'info');
           return;
         }
@@ -3540,7 +3540,7 @@ export class GameSimulation {
         );
         if (streetLitter) {
           this.collectedLitterIds.add(streetLitter.id);
-          this.career.scoopedLitter = { day: this.career.day, ids: [...this.collectedLitterIds] };
+          this.career.scoopedLitter = { week: this.career.week, day: this.career.day, ids: [...this.collectedLitterIds] };
           saveCareerToStorage(this.career);
           held.trashCount = Math.min(5, (held.trashCount ?? 0) + 1);
           held.label = `Garbage Bag (${held.trashCount}/5)`;
@@ -4344,7 +4344,7 @@ export class GameSimulation {
           : 'Bag is empty · fill it with street litter';
       }
       if (local.slots.includes(null)) return '[E] Take Community Service Bag';
-      if (!findNearestVehicleRearTrunk(local, this.vehicles)) return 'Hands full · free one for a Community Service bag';
+      if (!findNearestVehicleRearTrunk(local, this.vehicles) && !this.nearVehicleCabDoor(local)) return 'Hands full · free one for a Community Service bag';
     }
 
     if (!local.vehicleId) {

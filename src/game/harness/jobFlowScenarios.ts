@@ -2,6 +2,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import { streetLayout } from '../data/streetLayout';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { saveCareerToStorage } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
@@ -126,6 +127,12 @@ export const jobFlowScenarios: JobFlowScenario[] = [
       expect(!c.activeSmuggleRun && !crates(h).length && !c.hiddenItems.length && !c.pinnedWaypoint, 'cancelling a run takes every crate back');
       expect(c.dirtyCash === cash, 'cancelling pays nothing');
 
+      toHangarOffice(h);
+      h.press('interact');
+      c.placedHideoutItems.push({ id: 'crate-at-home', hideoutId: c.activeHideoutId!, kind: 'smuggle_crate', value: 0, x: 0, y: 0, z: 0, yaw: 0 });
+      sim.cancelJob('smuggle');
+      expect(!c.placedHideoutItems.some((p) => p.kind === 'smuggle_crate'), 'a crate set down at home would come back after a reload');
+
       c.taxiMedallion = true;
       const car = sim.vehicles.find((v) => v.archetype === 'sedan' && v.ownerId === sim.getLocalAgent().id)!;
       sim.getLocalAgent().vehicleId = car.id;
@@ -187,6 +194,14 @@ export const jobFlowScenarios: JobFlowScenario[] = [
       h.press('interact');
       expect(bags() === before, `${bags() - before} bags were left on the floor`);
       expect(events(h).some((e) => e.includes('hands are full')), 'the player should be told why');
+
+      const car = h.sim.vehicles.find((v) => v.archetype === 'sedan' && v.ownerId === me.id)!;
+      car.pos = { ...me.pos, x: me.pos.x + 1.8 };
+      car.vel = { x: 0, y: 0, z: 0 };
+      car.yaw = 0;
+      expect(h.observe().prompt?.startsWith('[E] Enter'), `at a car door: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(me.vehicleId === car.id, 'full hands should not stop you getting into your car');
     },
   },
   {
@@ -215,6 +230,11 @@ export const jobFlowScenarios: JobFlowScenario[] = [
       const again = new AgentHarness();
       expect(again.sim.getSnapshot().collectedLitterIds.join() === scooped.join(), 'the litter came back after a reload');
       expect(again.sim.career.order?.carrier, 'the parcel went back to the Dead-Drop after a reload');
+      again.sim.career.week++;
+      saveCareerToStorage(again.sim.career);
+      const nextWeek = new AgentHarness();
+      expect(!nextWeek.sim.getSnapshot().collectedLitterIds.length, 'the same day next week brings new litter');
+      nextWeek.sim.dispose();
       again.sim.career.day++;
       again.wait(0.1);
       expect(!again.sim.getSnapshot().collectedLitterIds.length, 'a new day brings new litter');

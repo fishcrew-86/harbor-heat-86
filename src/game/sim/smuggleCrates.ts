@@ -27,6 +27,7 @@ export function returnSmuggleCrates(career: CareerEconomyState, items: ItemEntit
   for (const it of items) if (isCrate(it) && !it.consumed) remove(it);
   const keep = (it: { kind: string }) => !isCrate(it);
   career.hiddenItems = career.hiddenItems.filter(keep);
+  career.placedHideoutItems = career.placedHideoutItems.filter(keep);
   for (const id of Object.keys(career.storedRoadCars)) career.storedRoadCars[id] = career.storedRoadCars[id].filter(keep);
   for (const parcel of career.moving ?? []) parcel.hidden = parcel.hidden.filter(keep);
 }
