@@ -109,6 +109,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { RideAlong } from './rideAlong';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, inspectionChance, steerToward } from './botAI';
@@ -308,6 +309,8 @@ export class GameSimulation {
   private solidColliders: SolidBox[];
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
+  /** Riding as a passenger with a friend (#238) */
+  public readonly rideAlong: RideAlong;
   private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
   public readonly players = new Map<string, PlayerSession>();
@@ -548,6 +551,7 @@ export class GameSimulation {
       },
       wsUrl
     );
+    this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(this.career, this.city);
@@ -3027,6 +3031,7 @@ export class GameSimulation {
         }
       }
     }
+    this.rideAlong.step(local, dt, this.solidColliders);
     this.updatePlacementPreview(local);
 
     // Tick heist cooldowns & dead police unit respawns
@@ -3062,7 +3067,7 @@ export class GameSimulation {
       const peers = [...this.roomSync.peers.values()];
       const observers = [local.pos, ...peers.map((p) => p.pos)];
       const bodies = this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => a.pos);
-      bodies.push(...peers.filter((p) => !p.inVehicle).map((p) => p.pos));
+      bodies.push(...peers.filter((p) => !p.inVehicle && !p.riding).map((p) => p.pos));
       const cars: TrafficBody[] = this.vehicles.filter((v) => !v.impounded).map((v) => ({
         vehicle: { yaw: v.yaw, width: VEHICLE_ARCHETYPES[v.archetype].width },
         pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 + 0.35,
@@ -3206,6 +3211,7 @@ export class GameSimulation {
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
+        riding: this.rideAlong.ride ?? undefined,
       },
       this.career.blockedBridgeIds,
       dt
@@ -3499,6 +3505,7 @@ export class GameSimulation {
   }
 
   private handleLocalInteract(local: AgentState): void {
+    if (this.pressRide(local)) return;
     const cargo = getActiveItem(local, this.items);
     const c = this.career;
     if (cargo?.movingOwner === local.id && !local.vehicleId && local.insideBuildingId && local.insideBuildingId === c.activeHideoutId) {
@@ -3932,7 +3939,14 @@ export class GameSimulation {
     return tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city, walls);
   }
 
+  /** [E] at a friend's vehicle takes a passenger seat; while riding it gets you out (#238) */
+  private pressRide(local: AgentState): boolean {
+    const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
+    return this.rideAlong.press(local, this.vehicles, this.items, walls);
+  }
+
   private toggleLocalEnterExit(local: AgentState): void {
+    if (this.pressRide(local)) return;
     const res = this.exitOrEnter(local);
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
@@ -4126,6 +4140,7 @@ export class GameSimulation {
       for (const v of this.vehicles) {
         if (v.isPersonalOwned && distXZ(local.pos, v.pos) <= 24.0) searchTrunk(v);
       }
+      local.vehicleId = null; // a passenger is taken out of the friend's car (#238)
       local.pos = resolveCityPlacementVec3(this.city, 'hideout_agent_return');
     }
 
@@ -4372,6 +4387,8 @@ export class GameSimulation {
 
     const delivery = this.orderAction(local);
     if (delivery && !delivery.blocked) return delivery.prompt;
+    const ride = this.rideAlong.prompt(local, this.vehicles, this.items);
+    if (ride || this.rideAlong.ride) return ride;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
     if (this.laptopStatus().near) return '[U] Laptop · Darkweb Storefront';

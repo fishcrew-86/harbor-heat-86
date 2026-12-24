@@ -1,0 +1,159 @@
+import type { VehicleArchetypeId } from '../data/types';
+import { createRemotePeerMotion, stepRemotePeerMotion } from '../net/remotePeerState';
+import type { PeerStatePacket } from '../net/roomSync';
+import { AgentHarness } from './agentHarness';
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+/** Players in one room, each with their own game: every packet one sends reaches the others, as over the network */
+function room(...names: string[]) {
+  const players = names.map((name) => ({ name, h: new AgentHarness() }));
+  for (const { name, h } of players) {
+    const net = h.sim.roomSync;
+    Object.defineProperty(net, 'peerId', { value: name });
+    net.broadcastState = (packet) => {
+      for (const other of players) if (other.h !== h) other.h.sim.roomSync.peers.set(name, structuredClone({ ...packet, name, peerId: name, ts: Date.now() }) as PeerStatePacket);
+    };
+  }
+  const hs = players.map((p) => p.h);
+  return { hs, tick: (sec: number, input: Parameters<AgentHarness['wait']>[1] = {}) => {
+    // the first player holds `input`; the others just wait
+    for (let t = 0; t < sec; t += 0.05) hs.forEach((h, i) => h.wait(0.05, i ? {} : input));
+  } };
+}
+
+const me = (h: AgentHarness) => h.sim.getLocalAgent();
+const seatOf = (h: AgentHarness) => h.sim.rideAlong.ride?.seat ?? -1;
+const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** Puts `h` at the wheel of a fresh vehicle at a named spawn */
+function drive(h: AgentHarness, spawnId: string, archetype: VehicleArchetypeId) {
+  const spawn = h.sim.city.spawns.find((s) => s.id === spawnId)!;
+  const v = h.sim.vehicles.find((c) => !c.driverId && c.isPersonalOwned === false && !c.impounded)!;
+  v.archetype = archetype;
+  v.pos = { x: spawn.x, y: spawn.baseY ?? 0, z: spawn.z };
+  v.yaw = spawn.yaw;
+  v.driverId = me(h).id;
+  me(h).vehicleId = v.id;
+  me(h).insideBuildingId = null;
+  return v;
+}
+
+function standBeside(h: AgentHarness, pos: { x: number; y: number; z: number }) {
+  const a = me(h);
+  a.vehicleId = null;
+  a.insideBuildingId = null;
+  a.pos = { x: pos.x + 2, y: pos.y, z: pos.z };
+}
+
+export const rideAlongScenarios: { name: string; run: () => void }[] = [
+  {
+    name: 'passengers (#238): [E] rides with a friend, follows their car, waits for it to stop and steps out beside it',
+    run: () => {
+      const { hs: [a, b], tick } = room('a_driver', 'b_rider');
+      const car = drive(a, 'spawn_burner_1', 'sedan');
+      tick(0.2);
+      standBeside(b, car.pos);
+      tick(0.1);
+      expect(b.observe().prompt?.includes('Ride with a_driver'), `no offer to ride: "${b.observe().prompt}"`);
+      b.press('interact');
+      expect(b.sim.rideAlong.ride?.seat === 0, 'the first passenger rides shotgun');
+      expect(!b.sim.getLocalVehicle(), 'a passenger must not get the controls');
+      tick(0.2);
+      expect(a.sim.roomSync.peers.get('b_rider')?.riding?.driverId === 'a_driver', 'the driver should know who is aboard');
+      const from = { ...car.pos };
+      tick(1.6, { throttle: 1 });
+      expect(gap(car.pos, from) > 5 && Math.abs(car.speed) > 4, `the car should be driving: ${gap(car.pos, from).toFixed(1)} m, ${car.speed.toFixed(1)} m/s`);
+      expect(gap(me(b).pos, car.pos) < 2.5, `the passenger is ${gap(me(b).pos, car.pos).toFixed(1)} m from the car`);
+      b.press('interact');
+      expect(b.sim.rideAlong.ride, 'nobody gets out of a moving car');
+      car.speed = 0;
+      car.vel = { x: 0, y: 0, z: 0 };
+      tick(1.5, { handbrake: true });
+      expect(b.observe().prompt?.includes('Get out'), `expected the way out, got "${b.observe().prompt}"`);
+      b.press('interact');
+      expect(!b.sim.rideAlong.ride && !me(b).vehicleId, 'the passenger should be out');
+      const off = gap(me(b).pos, car.pos);
+      expect(off > 1 && off < 5, `stepped out ${off.toFixed(1)} m from the car`);
+    },
+  },
+  {
+    name: 'passengers (#238): seats fill in order, a full car says so, and the same seat taken twice sorts itself out',
+    run: () => {
+      const { hs: [a, b, c], tick } = room('a_driver', 'b_rider', 'c_rider');
+      const car = drive(a, 'spawn_burner_1', 'coupe');
+      tick(0.2);
+      standBeside(b, car.pos);
+      standBeside(c, car.pos);
+      // both press before either has heard from the other
+      b.press('interact');
+      c.press('interact');
+      tick(0.3);
+      expect(b.sim.rideAlong.ride?.seat === 0, 'the lower id keeps the seat');
+      expect(!c.sim.rideAlong.ride && !me(c).vehicleId, 'a coupe has one passenger seat, so the other is put out');
+      standBeside(c, car.pos);
+      tick(0.1);
+      expect(c.observe().prompt?.includes('full'), `expected a full car, got "${c.observe().prompt}"`);
+
+      const van = drive(a, 'spawn_burner_1', 'van');
+      tick(0.3);
+      expect(!b.sim.rideAlong.ride, 'swapping vehicles ends the ride');
+      for (const h of [b, c]) {
+        standBeside(h, van.pos);
+        h.wait(0.05);
+        h.press('interact');
+        tick(0.2);
+      }
+      expect(seatOf(b) === 0 && seatOf(c) === 1, 'a van seats them one after the other');
+    },
+  },
+  {
+    name: 'passengers (#238): a boat lets them off at a dock only, and a driver who leaves never strands them at sea',
+    run: () => {
+      const { hs: [a, b], tick } = room('a_driver', 'b_rider');
+      const boat = drive(a, 'spawn_smugglers_cay_dock_boat', 'boat');
+      tick(0.3);
+      const aboard = () => {
+        standBeside(b, { ...boat.pos, y: boat.pos.y + 1.5 });
+        b.press('interact');
+        expect(b.sim.rideAlong.ride, 'should board the boat');
+      };
+      aboard();
+      b.press('interact');
+      expect(!b.sim.rideAlong.ride && me(b).pos.y > b.sim.city.waterY + 1, 'at the dock you step off onto it');
+      aboard();
+      boat.pos.x -= 40;
+      tick(1);
+      b.press('interact');
+      expect(b.sim.rideAlong.ride, 'there is nothing to step onto out here');
+      b.sim.roomSync.peers.delete('a_driver');
+      b.wait(0.1);
+      expect(!b.sim.rideAlong.ride && !me(b).vehicleId, 'the ride ends with its driver');
+      expect(me(b).pos.y > b.sim.city.waterY + 1, 'the passenger should be on dry ground');
+    },
+  },
+  {
+    name: "passengers (#238): a friend's car moves evenly between its packets",
+    run: () => {
+      const speed = 24;
+      const packet = (t: number): PeerStatePacket => ({
+        peerId: 'p', name: 'P', archetype: 'sedan', bayIndex: 1, inVehicle: true, yaw: 0, pitch: 0, roll: 0, speed, heldItemLabel: null, heat: 0, ts: 0,
+        pos: { x: 0, y: 0, z: speed * t },
+      });
+      const motion = createRemotePeerMotion(packet(0));
+      const steps: number[] = [];
+      let last = packet(0);
+      for (let i = 1; i <= 240; i++) {
+        if (i % 4 === 0) last = packet(i / 60);
+        const was = motion.pos.z;
+        stepRemotePeerMotion(motion, last, 1 / 60);
+        if (i > 120) steps.push((motion.pos.z - was) * 60);
+      }
+      const swing = Math.max(...steps) - Math.min(...steps);
+      expect(swing < speed * 0.1, `speed swings by ${swing.toFixed(1)} m/s between packets`);
+      expect(Math.abs(motion.pos.z - speed * 4) < 2.5, `${Math.abs(motion.pos.z - speed * 4).toFixed(1)} m behind`);
+    },
+  },
+];

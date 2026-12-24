@@ -71,7 +71,10 @@ function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time
   vis.root.position.set(vis.motion.pos.x, vis.motion.pos.y, vis.motion.pos.z);
   vis.root.rotation.y = vis.motion.yaw;
 
-  if (peer.inVehicle) {
+  if (peer.riding) {
+    // their friend's vehicle carries them; an open boat seats them where you can see them (index.ts)
+    vis.agentRig.root.visible = vis.vehicleRig.root.visible = false;
+  } else if (peer.inVehicle) {
     vis.agentRig.root.visible = false;
     vis.vehicleRig.root.visible = true;
     vis.vehicleRig.root.position.set(0, 0, 0);
@@ -83,7 +86,7 @@ function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time
     const gun = peer.aiming ? 'aim' : 'none';
     syncAgentRig(vis.agentRig, synth, false, Boolean(peer.carryingBulk), gun, time);
     vis.agentRig.root.position.set(0, 0, 0);
-    vis.agentRig.root.rotation.y = 0;
+    vis.agentRig.root.rotation.set(0, 0, 0);
   }
 }
 

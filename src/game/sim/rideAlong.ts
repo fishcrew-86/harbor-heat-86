@@ -1,0 +1,183 @@
+import type { AgentState, CityConfig, ItemEntity, VehicleState } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
+import type { PeerStatePacket } from '../net/roomSync';
+import { liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
+import { getPassengerCapacity, getSeatSpecs } from './passengerSeats';
+import { querySupportSurface, type SolidBox } from './math';
+
+/** Whose vehicle a player rides in, and which of its passenger seats they have */
+export interface Ride {
+  driverId: string;
+  seat: number;
+}
+
+interface Room {
+  readonly peerId: string;
+  readonly peers: ReadonlyMap<string, PeerStatePacket>;
+}
+
+const REACH = 4.2;
+const SAME_SPOT = 1;
+/** Faster than this (m/s) nobody climbs in or out */
+const STEP_SPEED = 2;
+
+/**
+ * Riding in a friend's vehicle (#238). Every player simulates their own vehicle and sends it to the others, so a
+ * passenger is carried by the friend's packets: `car` is a stand-in for that vehicle in this player's world. The rider
+ * sends their seat, which is how everyone else knows it is taken.
+ */
+export class RideAlong {
+  ride: Ride | null = null;
+  car: VehicleState | null = null;
+  private motion: RemotePeerMotion | null = null;
+  private aboard = new Set<string>();
+
+  constructor(private readonly room: Room, private readonly city: CityConfig, private readonly say: (text: string, tone: 'info' | 'alert') => void) {}
+
+  /** The seats of `driverId`'s vehicle that other players hold */
+  private taken(driverId: string): Map<number, string> {
+    const seats = new Map<number, string>();
+    for (const p of this.room.peers.values()) {
+      if (p.riding?.driverId !== driverId) continue;
+      const holder = seats.get(p.riding.seat);
+      if (!holder || p.peerId < holder) seats.set(p.riding.seat, p.peerId);
+    }
+    return seats;
+  }
+
+  private freeSeat(driver: PeerStatePacket): number {
+    const taken = this.taken(driver.peerId);
+    return getSeatSpecs(driver.archetype).findIndex((_, i) => !taken.has(i));
+  }
+
+  /**
+   * The friend's vehicle within reach, unless an empty one is clearly nearer. Every player's world has its own copy of a
+   * parked car, so a friend sitting in one may be on top of yours: theirs wins.
+   */
+  private driverInReach(local: AgentState, vehicles: readonly VehicleState[]): PeerStatePacket | null {
+    if (local.vehicleId || !local.alive) return null;
+    const far = (pos: { x: number; z: number }) => Math.hypot(pos.x - local.pos.x, pos.z - local.pos.z);
+    let best: PeerStatePacket | null = null;
+    let reach = REACH;
+    for (const v of vehicles) if (!v.driverId) reach = Math.min(reach, far(v.pos) + SAME_SPOT);
+    for (const p of this.room.peers.values()) {
+      if (!p.inVehicle || far(p.pos) >= reach || Math.abs(p.pos.y - local.pos.y) > (VEHICLE_ARCHETYPES[p.archetype].water ? 2.8 : 2.2)) continue;
+      best = p;
+      reach = far(p.pos);
+    }
+    return best;
+  }
+
+  prompt(local: AgentState, vehicles: readonly VehicleState[], items: readonly ItemEntity[]): string | null {
+    if (this.ride) return Math.abs(this.car?.speed ?? 0) > STEP_SPEED ? null : '[E] Get out';
+    const driver = this.driverInReach(local, vehicles);
+    if (!driver) return null;
+    if (Math.abs(driver.speed) > STEP_SPEED) return null;
+    if (items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))) return 'Too big for the cabin';
+    const seat = this.freeSeat(driver);
+    return seat < 0 ? `${driver.name}'s ${driver.archetype} is full` : `[E] Ride with ${driver.name} (${getSeatSpecs(driver.archetype)[seat].label})`;
+  }
+
+  /** [E]: takes a seat with a friend, or gets out. True when that used the press. */
+  press(local: AgentState, vehicles: readonly VehicleState[], items: ItemEntity[], colliders: SolidBox[]): boolean {
+    if (this.ride) {
+      this.climbOut(local, colliders);
+      return true;
+    }
+    const driver = this.driverInReach(local, vehicles);
+    if (!driver || Math.abs(driver.speed) > STEP_SPEED) return false;
+    const bulk = items.find((it) => it.category === 'bulk' && local.slots.includes(it.id));
+    const seat = this.freeSeat(driver);
+    if (bulk) this.say(`${bulk.label} is too big for the cabin.`, 'alert');
+    else if (seat < 0) this.say(`Every seat with ${driver.name} is taken (${getPassengerCapacity(driver.archetype)}).`, 'info');
+    else {
+      this.ride = { driverId: driver.peerId, seat };
+      this.motion = createRemotePeerMotion(driver);
+      this.car = standIn(driver, this.motion, this.city);
+      local.vehicleId = this.car.id;
+      local.insideBuildingId = null;
+      local.aiming = false;
+      local.reload = undefined;
+      this.say(`Riding with ${driver.name}. [E] to get out when you stop.`, 'info');
+    }
+    return true;
+  }
+
+  private climbOut(local: AgentState, colliders: SolidBox[]): void {
+    if (Math.abs(this.car!.speed) > STEP_SPEED) {
+      this.say('Wait until you stop.', 'info');
+      return;
+    }
+    const res = tryToggleEnterExitVehicle(local, [this.car!], [], this.city, colliders);
+    if (res.action === 'exited') this.end();
+    else this.say(VEHICLE_ARCHETYPES[this.car!.archetype].air ? 'You can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
+  }
+
+  /** The driver got out, left or swapped vehicle: stand beside where it was, or on the nearest dry ground */
+  private putOut(local: AgentState, colliders: SolidBox[]): void {
+    const car = this.car!;
+    if (tryToggleEnterExitVehicle(local, [car], [], this.city, colliders).action !== 'exited') liftAshore(local, car, this.city, colliders);
+    local.vehicleId = null;
+    this.end();
+    this.say('The ride is over.', 'info');
+  }
+
+  private end(): void {
+    this.ride = this.car = this.motion = null;
+  }
+
+  /** Once a tick, after the vehicles have moved */
+  step(local: AgentState, dt: number, colliders: SolidBox[]): void {
+    this.announceRiders();
+    if (!this.ride) return;
+    // an arrest, a hospital trip or a night's sleep took the player out of the seat
+    if (local.vehicleId !== this.car!.id || !local.alive) {
+      if (local.vehicleId === this.car!.id) local.vehicleId = null;
+      this.end();
+      return;
+    }
+    const driver = this.room.peers.get(this.ride.driverId);
+    if (!driver?.inVehicle || driver.archetype !== this.car!.archetype) return this.putOut(local, colliders);
+    // two players took the same seat at the same moment: everyone agrees that the lower id keeps it
+    const holder = this.taken(driver.peerId).get(this.ride.seat);
+    if (holder && holder < this.room.peerId) {
+      const seat = this.freeSeat(driver);
+      if (seat < 0) return this.putOut(local, colliders);
+      this.ride = { ...this.ride, seat };
+    }
+    stepRemotePeerMotion(this.motion!, driver, dt);
+    this.car = standIn(driver, this.motion!, this.city);
+    local.pos = { ...this.car.pos };
+    local.vel = { ...this.car.vel };
+    local.yaw = this.car.yaw;
+  }
+
+  /** Tells a driver who climbs in and out */
+  private announceRiders(): void {
+    const now = new Set<string>();
+    for (const p of this.room.peers.values()) {
+      if (p.riding?.driverId !== this.room.peerId) continue;
+      now.add(p.peerId);
+      if (!this.aboard.has(p.peerId)) this.say(`${p.name} got in.`, 'info');
+    }
+    for (const id of this.aboard) if (!now.has(id)) this.say(`${this.room.peers.get(id)?.name ?? 'Your passenger'} got out.`, 'info');
+    this.aboard = now;
+  }
+}
+
+/** A friend's vehicle as this player's game needs it: where it is and how it moves, never simulated */
+export function standIn(driver: PeerStatePacket, motion: RemotePeerMotion, city?: CityConfig): VehicleState {
+  const spec = VEHICLE_ARCHETYPES[driver.archetype];
+  const pos = { ...motion.pos };
+  return {
+    id: `ride_${driver.peerId}`, archetype: driver.archetype, label: driver.archetype, ownerId: driver.peerId, driverId: driver.peerId,
+    isPersonalOwned: false, isStolen: false, hasRamBumper: false, locked: false, trunkOpen: false, trunkSlots: [], color: 0x3b4452, accentColor: 0,
+    pos, yaw: motion.yaw, pitch: motion.pitch, roll: motion.roll, speed: driver.speed,
+    vel: { x: Math.sin(motion.yaw) * driver.speed, y: 0, z: Math.cos(motion.yaw) * driver.speed },
+    grounded: !spec.air || !city || pos.y - querySupportSurface(city, pos.x, pos.z, pos.y).y < 0.6,
+    steerAngle: 0, wheelSpin: 0, gear: 1, rpm: 0.2, airTilt: 0, suspension: 0, suspensionVel: 0, drifting: false,
+    health: spec.maxHealth, maxHealth: spec.maxHealth, disabled: false, sirenActive: false, airTime: 0, lastLaunchPos: null,
+    lastSafePos: { ...pos }, lastSafeYaw: motion.yaw, impactFlash: 0,
+  };
+}

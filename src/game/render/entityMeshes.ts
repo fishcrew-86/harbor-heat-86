@@ -13,7 +13,7 @@ import { createKeyRack } from './keyRackMesh';
 import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
-import type { AgentState, ItemEntity, VehicleState } from '../data/types';
+import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
@@ -939,7 +939,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
-  rig.root.rotation.y = a.yaw;
+  rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
   setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 
@@ -1021,16 +1021,44 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
  * the swell and lean into turns with it, and lean a little further into the steer themselves.
  */
 export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
+  sitInBoat(rig, boat, a, HELM_SEAT);
+  rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  // hands forward and down onto the wheel, turning it with the steer
+  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
+  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
+}
+
+/** A passenger in an open boat (#238), hands on their knees. `seat` is the middle of the seat's top, in the hull. */
+export function poseAsPassenger(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, seat: Vec3): void {
+  sitInBoat(rig, boat, a, seat);
+  rig.rightArm.rotation.set(-0.62, 0.1, 0);
+  rig.leftArm.rotation.set(-0.62, -0.1, 0);
+  bendElbow(rig.rightArm, -0.45);
+  bendElbow(rig.leftArm, -0.45);
+}
+
+const HELM_SEAT: Vec3 = { x: -0.4, y: 0.75, z: -1.28 };
+/** The seated hips are this far above the rig's origin (its hip joint is 0.86 up, the seat of the trousers below it) */
+const SEATED_HIP = 0.79;
+const SEAT_AT = new THREE.Matrix4();
+const PARENT_INVERSE = new THREE.Matrix4();
+
+function sitInBoat(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, seat: Vec3): void {
   rig.root.visible = true;
   setMasked(rig, a.masked);
   // the seats and hull always hide the pilot's legs: don't outline them through the boat
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = false;
   boat.bodyGroup.updateWorldMatrix(true, false);
-  // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
-  rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));
-  boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
+  // the rig may hang under another player's group, so the seat is worked out in its parent's space
+  SEAT_AT.makeTranslation(seat.x, seat.y - SEATED_HIP, seat.z).premultiply(boat.bodyGroup.matrixWorld);
+  if (rig.root.parent) {
+    rig.root.parent.updateWorldMatrix(true, false);
+    SEAT_AT.premultiply(PARENT_INVERSE.copy(rig.root.parent.matrixWorld).invert());
+  }
+  rig.root.position.setFromMatrixPosition(SEAT_AT);
+  rig.root.quaternion.setFromRotationMatrix(SEAT_AT);
   rig.body.position.y = 0;
-  rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  rig.body.rotation.set(0.04, 0, 0);
   poseTorso(rig.torso, { torsoYaw: 0, shoulders: 0, breath: 0 });
   rig.hips.rotation.y = 0;
   bendElbow(rig.leftArm, 0);
@@ -1039,9 +1067,6 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
     leg.rotation.set(-1.45, 0, 0);
     (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);
   }
-  // hands forward and down onto the wheel, turning it with the steer
-  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
-  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
 }
 
 const holds = new WeakMap<ItemRig, BulkHold>();
