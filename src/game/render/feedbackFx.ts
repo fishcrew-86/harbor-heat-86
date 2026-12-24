@@ -1087,6 +1087,8 @@ export class FeedbackFx {
     const freight = c.freightCompleted > this.prevFreight;
     this.prevFreight = c.freightCompleted;
     if (gain < 1) return;
+    // mid-robbery the alarm countdown owns the middle of the screen: the wallet and the event log say it (#558)
+    if (snap.hud.eventLog.some((e) => e.age < 1.5 && e.text.startsWith('Pocketed the small pieces'))) return;
     const isDirty = dDirty > dClean;
     // it went somewhere safe if the pocket on you did not grow by it
     const safe = isDirty ? c.dirtyCash - prev.onYouDirty < dDirty : c.cleanCash - prev.wallet < dClean;

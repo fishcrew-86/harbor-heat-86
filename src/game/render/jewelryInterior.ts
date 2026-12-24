@@ -129,7 +129,7 @@ export function dressJewelryExchange(group: THREE.Group): void {
 
   // Showroom: polished marble with a carpet runner from the front door, gem vitrines on the display cases.
   box(marble, 18.6, 0.02, 17.2, -4.5, 0.07, 2.25);
-  box(carpet, 14, 0.02, 2.4, -7, 0.09, 0);
+  box(carpet, 13.4, 0.02, 2.4, -6.7, 0.09, 0); // stops short of the sliding doors
   for (const lx of [-8.5, -3.5, 1]) {
     for (const lz of [1.8, 5.2]) {
       box(velvet, 2.8, 0.04, 1, lx, 1.13, lz);
@@ -463,7 +463,8 @@ export function dressJewelryExchange(group: THREE.Group): void {
   for (let y = 4.3; y < 8.5; y += 0.35) box(steel, 1.2, 0.04, 0.05, 7.2, y, -10.5);
 
   // a brass wall lamp over the safe, so the manager can read the dial and a robber the drill (#558)
-  box(brass, 0.3, 0.08, 0.5, 13.45, 6.3, 9.5);
+  box(brass, 0.05, 0.3, 0.34, 13.62, 6.26, 9.5);
+  box(brass, 0.34, 0.08, 0.5, 13.47, 6.3, 9.5);
   box(opal, 0.26, 0.05, 0.44, 13.42, 6.24, 9.5);
   light(0xffe0b0, 6, 8, 11.6, 6.4, 8);
   placard('ROOF HATCH', 'MAINTENANCE ACCESS', 2.2, 9.9, 6.6, -10.62, 0, '#20282a');

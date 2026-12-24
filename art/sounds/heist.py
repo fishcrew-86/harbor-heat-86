@@ -13,10 +13,10 @@ out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file_
 os.makedirs(out, exist_ok=True)
 PARTS = {'glass': 'break/glass', 'bag': 'bag/drop', 'keys': 'keys/bunch', 'chain': 'chain/rattle', 'drill': 'drill/electric', 'grinder': 'grinder/angle',
          'trunk': 'car_trunk/slam', 'gate': 'gate/metal', 'creak': 'door/creak', 'latch': 'door/opening', 'snip': 'scissors/snip', 'zip': 'zipper/jacket',
-         'beep': 'countdown/beep', 'bell': 'bell/desk', 'punch': 'punch/body'}
+         'bell': 'bell/desk', 'punch': 'punch/body'}
 tmp = tempfile.mkdtemp()
 with open(os.path.join(tmp, 'spec.json'), 'w') as f:
-    json.dump({'sounds': [{'name': n, 'want': s.replace('/', ' '), 'sound': s} for n, s in PARTS.items()]}, f)
+    json.dump({'sounds': [{'name': n, 'want': s.replace('/', ' '), 'sound': s, 'seed': 4 if n == 'glass' else 0} for n, s in PARTS.items()]}, f)
 subprocess.run(['earshot', 'make', '--spec', os.path.join(tmp, 'spec.json'), '-o', tmp], check=True, stdout=subprocess.DEVNULL)
 
 
@@ -56,7 +56,7 @@ def steady(x, sec=2.0, lap=0.3):
     return x
 
 
-write('gem_glass', 0.7, part('glass'), (0.03, part('glass', semis=-5, db=-5)))
+write('gem_glass', 0.7, part('glass'))
 write('gem_take', 0.35, part('keys', 1.2, 1.75, semis=3, fade_in=0.03, fade_out=0.15))
 write('gem_bag', 0.5, part('bag'), (0.12, part('chain', 0.1, 0.6, semis=4, db=-14, fade_in=0.05, fade_out=0.2)))
 write('gem_drill', 0.5, steady(part('drill', 0.9, 2.3, semis=-3, fade_in=0.03, fade_out=0.03)))
@@ -66,7 +66,10 @@ write('gem_safe_open', 0.45, part('trunk', semis=2, db=-6), (0.15, part('creak',
 write('gem_safe_shut', 0.6, part('trunk', semis=-7), (0.02, part('gate', semis=-5, db=-5, low=3000, fade_out=0.5)))
 write('gem_snip', 0.4, part('snip', semis=-3))
 write('gem_tie', 0.35, part('zip', 0.45, 0.85, semis=-2, fade_out=0.05), (0.38, part('snip', semis=2, db=-6)))
-write('gem_beep', 0.3, part('beep', semis=7, fade_out=0.05))
+# a square wave with its edge taken off, like an alarm panel's buzzer
+t = np.arange(int(0.12 * SR)) / SR
+beep = np.sign(np.sin(2 * np.pi * 1000 * t)) * np.clip(np.minimum(t / 0.004, (0.12 - t) / 0.008), 0, 1)
+write('gem_beep', 0.3, sosfiltfilt(butter(2, 6000, 'low', fs=SR, output='sos'), np.concatenate([beep, np.zeros(int(0.1 * SR))])))
 # a clapper on a gong bell: one recorded strike, sixteen times a second
 strike = part('bell', semis=-4, fade_out=0.4)[:int(0.9 * SR)]
 rng = np.random.default_rng(86)

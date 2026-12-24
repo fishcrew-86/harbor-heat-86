@@ -508,6 +508,22 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.body.rotation.x += 0.22 * Math.sin(t * Math.PI);
   }
   if (a.pose) poseBeaten(rig, a.pose);
+  showZipTie(rig, a.pose === 'tied');
+}
+
+const ZIP_TIE = new THREE.BoxGeometry(0.3, 0.05, 0.17);
+const ZIP_TIE_MAT = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 });
+
+/** The yellow tie round a held-up guard's wrists (#558), made the first time someone is tied */
+function showZipTie(rig: AgentRig, on: boolean): void {
+  let tie = rig.body.userData.zipTie as THREE.Mesh | undefined;
+  if (!tie) {
+    if (!on) return;
+    tie = rig.body.userData.zipTie = new THREE.Mesh(ZIP_TIE, ZIP_TIE_MAT);
+    tie.position.set(0, 1.04, -0.27);
+    rig.body.add(tie);
+  }
+  tie.visible = on;
 }
 
 /** Out of the fight at the Gem Exchange (#558): hands up, on their knees with their hands tied behind them, or on the floor */
