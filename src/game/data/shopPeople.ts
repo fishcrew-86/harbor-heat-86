@@ -31,7 +31,7 @@ export const STICK_UP = {
 export const CLERK_MOODS = {
   steady: { tillSec: 4, alarmSec: 4, line: 'The clerk puts their hands up. Get to the till.' },
   nervous: { tillSec: 3, alarmSec: 6, line: 'The clerk is shaking. This will be quick.' },
-  brave: { tillSec: 5.5, alarmSec: 2.5, line: 'This clerk is stalling. Keep them covered.' },
+  brave: { tillSec: 5.5, alarmSec: 2.5, line: 'This clerk is taking their time. Keep them covered.' },
 } as const;
 export type ClerkMood = keyof typeof CLERK_MOODS;
 

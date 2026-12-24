@@ -236,7 +236,7 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.wait(0.2, AIM);
       away();
       h.wait(HOLD_UP.coverSec + CLERK_MOODS.steady.alarmSec - 0.5);
-      expect(clerkOf(h, shop).call && heatOf(h) === 0, 'the clerk should be going for the alarm');
+      expect(clerkOf(h, shop).call && heatOf(h) === 0 && said(h, 'going for the alarm'), 'the clerk should be going for the alarm, and you are told');
       face(h, node(h, shop, 'clerk'));
       h.wait(0.2, AIM);
       expect(clerkOf(h, shop).state === 'heldUp' && !clerkOf(h, shop).call, 'covering them again should stop it');
@@ -262,12 +262,14 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.wait(0.2, AIM);
       expect(people(h, shop).length > 1, 'there should be a customer');
       h.wait(STICK_UP.customerSec - 1);
-      expect(people(h, shop)[1].call && clerkOf(h, shop).state === 'heldUp', 'the customer is on the phone while the clerk is covered');
+      expect(people(h, shop)[1].call && clerkOf(h, shop).state === 'heldUp' && said(h, 'calling the police'), 'the customer is on the phone while the clerk is covered, and you are told');
       face(h, node(h, shop, 'customer'));
       h.wait(0.2, AIM);
       expect(people(h, shop)[1].state === 'heldUp' && !people(h, shop)[1].call, 'aiming at the customer should stop the call');
       h.wait(HOLD_UP.coverSec + STICK_UP.customerSec + 0.2);
       expect(heatOf(h) === STICK_UP.alarmHeat && said(h, 'customer called'), 'left alone they get through');
+      h.wait(0.1);
+      expect(people(h, shop)[1].state === 'heldUp', 'after that they stand with their hands up while a gun is about');
     },
   },
   {

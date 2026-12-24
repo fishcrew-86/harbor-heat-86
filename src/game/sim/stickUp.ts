@@ -237,11 +237,15 @@ export class StickUps {
         body.call = undefined;
         continue;
       }
-      body.state = 'idle';
+      // with nothing left to raise, a customer keeps their hands up until the guns have left
+      body.state = !alert && scene.scared && here.length && !p.isClerk ? 'heldUp' : 'idle';
       if (!alert) {
         body.call = undefined;
         if (!here.length) body.yaw = p.homeYaw;
         continue;
+      }
+      if (p.left === p.alarmSec && here.some((g) => g.isLocal)) {
+        this.hooks.say(p.isClerk ? 'The clerk is going for the alarm! Aim at them to stop it.' : 'A customer is calling the police! Aim at them to stop it.', 'alert');
       }
       p.left -= dt;
       // the clerk reaches under the counter; a customer picks up the phone
