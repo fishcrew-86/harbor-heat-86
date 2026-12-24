@@ -73,6 +73,7 @@ import {
   isIllicit,
   payImpoundFee,
   hiddenSlotCap,
+  BELT_SLOTS,
   equippedTools,
   reservedHiddenSlots, hiddenCount,
   stashInTheOpen,
@@ -819,7 +820,6 @@ export class GameSimulation {
     } else if (action === 'store') {
       const tool = equippedTools(me.utilityBelt).find(t => t === key);
       if (tool) {
-        if (tool === 'mask' && me.masked) return warn('Take off your mask first [X].');
         me.utilityBelt[tool] = false;
         gear.push({ tool });
       } else {
@@ -838,7 +838,7 @@ export class GameSimulation {
         entry.hidden = !entry.hidden;
       } else {
         if ('tool' in entry) {
-          if (equippedTools(me.utilityBelt).length >= 3) return warn('Store a tool to free a belt slot.');
+          if (equippedTools(me.utilityBelt).length >= BELT_SLOTS) return warn('Store a tool to free a belt slot.');
           me.utilityBelt[entry.tool] = true;
         } else {
           const gun = Object.assign(createItem(entry.gun.kind, me.pos), entry.gun);
@@ -966,7 +966,7 @@ export class GameSimulation {
   /** Why a parcel can't be unpacked at home yet, or null when it can */
   private unpackBlocked(o: StoreOrder, me: AgentState): string | null {
     if (Object.hasOwn(UTILITY_TOOL_SHOP, o.product)) {
-      return equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
+      return o.product !== 'mask' && equippedTools(me.utilityBelt).length >= BELT_SLOTS && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
     }
     const kind = this.orderGun(o);
     if (!kind || this.carriedGun(me, kind)) return null;
@@ -983,7 +983,7 @@ export class GameSimulation {
       c.placeableInventory.push({ id, kind: furniture.kind, value: furniture.value });
     } else if (Object.hasOwn(UTILITY_TOOL_SHOP, product)) {
       const tool = product as UtilityToolId;
-      if (equippedTools(me.utilityBelt).length >= 3) c.storedGear.push({ tool });
+      if (tool !== 'mask' && equippedTools(me.utilityBelt).length >= BELT_SLOTS) c.storedGear.push({ tool });
       else me.utilityBelt[tool] = true;
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
@@ -2351,7 +2351,7 @@ export class GameSimulation {
     this.career.storedGear = this.career.storedGear.filter(g => {
       if (lockerProtected || g.hidden) return true;
       if ('tool' in g) {
-        if (g.tool === 'mask' || g.tool === 'lockpick') return true;
+        if (g.tool === 'lockpick' || g.tool === 'cutters') return true;
         lostTools.push(UTILITY_TOOL_SHOP[g.tool].label);
       } else took.push(g.gun.kind);
       return false;
@@ -2437,7 +2437,7 @@ export class GameSimulation {
       vehicleId: car.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
+      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
       masked: false,
       insideBuildingId: null,
       health: 100,
@@ -2535,7 +2535,7 @@ export class GameSimulation {
       vehicleId: car.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
+      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
       masked: false,
       insideBuildingId: null,
       health: 100,

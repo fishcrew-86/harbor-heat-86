@@ -37,7 +37,7 @@ export type ItemKind =
   | 'smuggle_crate'
   | 'lab_sample';
 
-export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
+export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters';
 
 export type DoorSide = 'north' | 'south' | 'east' | 'west';
 

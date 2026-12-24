@@ -67,6 +67,12 @@ export const UTILITY_TOOL_SHOP: Record<
     costClean: 6500,
     description: 'Cracks the Harbor Credit Bank Vault for Heavy Gold Duffels.',
   },
+  cutters: {
+    label: 'Wire Cutters',
+    costDirty: 700,
+    costClean: 900,
+    description: "Cuts a store's alarm wires at the alarm box, if you can find it.",
+  },
 };
 
 /** Money printers (ADR-019), all priced in Dirty Cash. `floorOnly` ones are too big for the workbench. */
