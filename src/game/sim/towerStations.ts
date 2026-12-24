@@ -1,4 +1,5 @@
-import { TOWER_STATIONS, type TowerStation } from '../data/creditTower';
+import type { TowerStation } from '../data/creditTower';
+import { ALL_TOWER_STATIONS } from '../data/towers';
 import type { AgentState, PlayerInput } from '../data/types';
 
 /** What [E] does at a tower's seats, telescopes, coffee machine and papers (#241). Nothing here pays or costs anything. */
@@ -14,7 +15,7 @@ export class TowerStations {
     if (a.vehicleId || !a.alive) return null;
     let best: TowerStation | null = null;
     let bestScore = Infinity;
-    for (const s of TOWER_STATIONS) {
+    for (const s of ALL_TOWER_STATIONS) {
       const dx = s.pos.x - a.pos.x;
       const dz = s.pos.z - a.pos.z;
       const d = Math.hypot(dx, dz);
