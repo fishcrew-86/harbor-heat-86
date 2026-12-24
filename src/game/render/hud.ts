@@ -493,15 +493,10 @@ export class GameHUD {
     let objMain = this.phoneOpen ? 'Find work in <b>Jobly</b>' : 'Press <kbd>P</kbd> to find work on the phone';
     let objSub = '';
     let objTone = 'idle';
-    // A new player's cards (#563): the text, then the way out of the garage, then the truck
-    const wayOut = 'Way out: <b>the garage door</b>';
+    // A new player's first card (#563)
     if (hasNewText(snap.career)) {
       objKicker = 'NEW TEXT';
       objMain = 'Pick up your phone'; // the text itself says to press P
-    } else if (goal?.exit) {
-      objKicker = 'YOUR GARAGE';
-      objSub = objMain;
-      objMain = wayOut;
     }
     const run = snap.career.activeSmuggleRun;
     if (run) {
@@ -527,7 +522,7 @@ export class GameHUD {
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
       if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
         objKicker = 'FIRST, A TRUCK';
-        objMain = goal?.exit ? wayOut : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
+        objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
         objSub = goal?.exit ? `Then get in the ${esc(TRUCK_PIN)}` : `Then pick up at ${esc(target)}`;
       }
       objTone = 'job';

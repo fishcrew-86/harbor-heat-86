@@ -33,7 +33,7 @@ export const firstSessionScenarios: FirstSessionScenario[] = [
       readTexts(c); // [P] opens the phone on the text
       expect(textStage(c) === 2 && !hasNewText(c), 'opening the phone brings the job text, already on screen');
       expect(newest(h).buttons[0].action === 'open-jobly', 'the job text opens Jobly');
-      expect(guide() === 'Garage door', `then the way out: ${guide()}`);
+      expect(!guide(), `take the job before being sent out: ${guide()}`);
 
       h.menu('accept_freight');
       expect(textStage(c) === 3 && hasNewText(c), 'taking the job sends the next text');

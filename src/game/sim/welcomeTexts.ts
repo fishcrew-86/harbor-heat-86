@@ -73,7 +73,7 @@ function textFor(stage: TextStage, c: CareerEconomyState, city: CityConfig, hour
       return cab
         ? { body: `Your rider is at ${place(job?.pickupNodeId)}. Follow the pink marker and stop right next to them.`, buttons: [{ action: 'job-pin', label: 'Show the rider' }] }
         : {
-            body: `Borrow our truck for free: follow the arrow. Drive to ${place(job?.pickupNodeId)}, get out, press E at the pallet. I'll text you the drop-off: $${deliveryPay(job?.payoutClean ?? 0, hour).toLocaleString('en-US')} on delivery.`,
+            body: `Borrow our truck for free: follow the arrow. Drive to ${place(job?.pickupNodeId)}, get out, press E at the pallet. I'll text you where it goes. You get $${deliveryPay(job?.payoutClean ?? 0, hour).toLocaleString('en-US')} on delivery.`,
             buttons: [hauling ? { action: 'job-pin', label: 'Show the pickup' } : { action: 'truck', label: 'Show the truck' }],
           };
     case 4:
@@ -112,11 +112,11 @@ export function wayOut(c: CareerEconomyState, city: CityConfig, me: Pick<AgentSt
 
 /**
  * Where the objective card and the arrows point: the pin, except that a new player still in the garage is sent to its
- * door first. The first text comes before that: until it is read, nothing competes with it.
+ * door before the truck. Until a job is taken there is nothing to walk to, so nothing competes with the texts.
  */
 export function guidePoint(c: CareerEconomyState, city: CityConfig, me: Pick<AgentState, 'insideBuildingId' | 'vehicleId'>): { label: string; x: number; z: number; exit?: true } | null {
   const pin = c.pinnedWaypoint;
-  const door = (pin ? pin.label === TRUCK_PIN : textStage(c) === 2) ? wayOut(c, city, me) : null;
+  const door = pin?.label === TRUCK_PIN ? wayOut(c, city, me) : null;
   return door ? { label: 'Garage door', x: door.x, z: door.z, exit: true } : pin ?? null;
 }
 
