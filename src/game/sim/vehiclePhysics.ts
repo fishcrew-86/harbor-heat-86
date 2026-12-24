@@ -1,6 +1,6 @@
 import type { CityConfig, PlayerInput, RampDef, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
+import { clamp, distXZ, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
 import { resolveRampSides } from './rampSides';
 import { settleBody, stepSprungBody } from './sprungBody';
 import { stepBoatPhysics } from './boatPhysics';
@@ -40,6 +40,8 @@ const CREST_PULL = 43;
 /** Sideways grip (m/s²) before the tyres let go, and with the handbrake locking the rear wheels (#515) */
 const GRIP = { coupe: 56, sedan: 43, van: 32, truck: 29, police: 48, boat: 0, plane: 0 };
 const GRIP_HANDBRAKE = 8;
+/** How far a car can tip with its middle still on solid ground (radians) */
+const SILL_LEAN = 0.42;
 /** How fast a car that has tipped over an edge slides off it (m/s) */
 const EDGE_SLIDE = 2.5;
 /** How quickly the car takes up the turn the front wheels ask for (per second) */
@@ -47,6 +49,14 @@ const TURN_IN = 22;
 const TURN_IN_HEAVY = 15;
 /** Share of the engine's pull that is gone by top speed: quick off the line, then it has to work for it */
 const PULL_FADE = 0.65;
+
+/** No drop or water within 3 m: somewhere a car can be put back without rolling straight off again */
+function solidAround(city: CityConfig, x: number, z: number, y: number): boolean {
+  return [[3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dz]) => {
+    const s = querySupportSurface(city, x + dx, z + dz, y);
+    return !s.isWater && s.y > y - 1;
+  });
+}
 
 export function stepVehiclePhysics(
   v: VehicleState,
@@ -212,6 +222,7 @@ export function stepVehiclePhysics(
       v.pos = { x: v.pos.x, y: 0.1, z: shoreZ };
     }
     v.vel = { x: 0, y: 0, z: 0 };
+    settleBody(v);
     v.grounded = true;
     v.airTime = 0;
     v.lastLaunchPos = null;
@@ -235,6 +246,17 @@ export function stepVehiclePhysics(
     v.vel.y = Math.max(v.vel.y, climb);
   }
 
+  // A wheel or two off an edge, but solid ground under the middle: it comes to rest on its sill
+  if (touching && touching < 4 && surf.y > perch - 0.25 && v.pos.y < surf.y + 0.35) {
+    if (Math.abs(v.roll) > SILL_LEAN) {
+      v.roll = Math.sign(v.roll) * SILL_LEAN;
+      v.rollVel = 0;
+    }
+    if (Math.abs(v.pitch) > SILL_LEAN) {
+      v.pitch = Math.sign(v.pitch) * SILL_LEAN;
+      v.pitchVel = 0;
+    }
+  }
   // Tipped over an edge, the car slides off it instead of hanging there by the wheels still on top
   if (touching && touching < 4 && Math.max(Math.abs(v.pitch), Math.abs(v.roll)) > 0.5) {
     const along = Math.abs(v.pitch) > 0.5 ? Math.sign(v.pitch) : 0;
@@ -263,7 +285,7 @@ export function stepVehiclePhysics(
     v.airTime = 0;
     v.lastLaunchPos = null;
     const safeGround = city.terrain ? surf.surfaceId === 'ground' : v.pos.y <= 0.15;
-    if (touching === 4 && !surf.isRamp && !surf.isWater && safeGround) {
+    if (touching === 4 && !surf.isRamp && !surf.isWater && safeGround && distXZ(v.pos, v.lastSafePos) > 1 && solidAround(city, v.pos.x, v.pos.z, surf.y)) {
       v.lastSafePos = { x: v.pos.x, y: surf.y, z: v.pos.z };
       v.lastSafeYaw = v.yaw;
     }

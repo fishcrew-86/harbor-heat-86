@@ -1,7 +1,9 @@
 import type { VehicleArchetypeId } from '../data/types';
 import { resolvePlacementVec3 } from '../data/sites';
-import { distXZ, querySupportSurface, rampProfile } from '../sim/math';
+import { buildSolidColliders, distXZ, querySupportSurface, rampProfile } from '../sim/math';
+import { stepVehiclePhysics } from '../sim/vehiclePhysics';
 import { settleBody } from '../sim/sprungBody';
+import { createEmptyPlayerInput } from '../sim/botAI';
 import type { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -95,7 +97,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     run: (h) => {
       const { city } = h.sim;
       const car = h.sim.getLocalVehicle()!;
-      h.press('enter_exit'); // nobody at the wheel
+      const parked = { ...createEmptyPlayerInput(), handbrake: true }, solids = buildSolidColliders(city);
       const roof = city.buildings.find((b) => b.id === 'bldg_lab_terrace')!;
       const top = querySupportSurface(city, roof.x, roof.z, 9).y;
       const spots = [
@@ -111,7 +113,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
             car.vel = { x: 0, y: 0, z: 0 };
             car.yaw = turn;
             car.grounded = true;
-            h.wait(4);
+            for (let i = 0; i < 240; i++) stepVehiclePhysics(car, parked, city, solids, 1 / 60);
             const tip = Math.max(Math.abs(car.pitch), Math.abs(car.roll));
             expect(tip < 0.5, `edge ${i}, turned ${turn.toFixed(1)}, ${past} m past: left hanging at ${(tip * 57.3).toFixed(0)} degrees (${JSON.stringify(car.pos)})`);
           }

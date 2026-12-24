@@ -90,7 +90,6 @@ import {
   saveCareerToStorage,
   startNextFreightJob,
   tickCareerEconomy,
-  updateBridgeRoadblocks,
   upgradeRealEstate,
   useBankCounter,
   stashDirtyCash,
@@ -108,6 +107,7 @@ import {
   liftAshore,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
+import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
 import { ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, inspectionChance, steerToward, unwedge } from './botAI';
@@ -307,6 +307,7 @@ export class GameSimulation {
   private solidColliders: SolidBox[];
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
+  private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
   public readonly players = new Map<string, PlayerSession>();
   public readonly rng: SimRng;
@@ -538,11 +539,11 @@ export class GameSimulation {
         brokenPanes: () => this.glass.broken.keys(),
         onGlass: (ids, historical) => this.glass.receive(ids, historical),
         onHostWorldSync: (blockedBridgeIds) => {
-          this.career.blockedBridgeIds = blockedBridgeIds;
+          this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
-        onDoorPressed: (doorId) => {
+        onDoorPressed: (doorId, holdSec) => {
           const door = this.doors.find(({ def }) => def.id === doorId);
-          if (door) pressDoor(door);
+          if (door) pressDoor(door, holdSec);
         },
       },
       wsUrl
@@ -624,7 +625,7 @@ export class GameSimulation {
     const prev = this.career.heat;
     this.career.heat = Math.min(HEAT.max, this.career.heat + amount);
     if (this.career.heat !== prev) {
-      updateBridgeRoadblocks(this.career, this.city, this.townClock);
+      this.syncBridges();
       this.sandbox.pushEvent(reason ? `HEAT ${this.career.heat}/5 — ${reason}` : `HEAT ${this.career.heat}/5`, 'alert');
       if (this.career.heat >= HEAT.lockdown && prev < HEAT.lockdown) {
         const total = this.city.bridges.filter((b) => b.kind === 'city_exit').length;
@@ -633,6 +634,10 @@ export class GameSimulation {
         this.sandbox.pushEvent(`BRIDGES LOCKED ${locked}/${total} — FIND THE GREEN GANTRY`, 'alert');
       }
     }
+  }
+
+  private syncBridges(): void {
+    this.bridgeLockdown.sync(this.career, this.city, this.townClock, this.roomSync);
   }
 
   /**
@@ -1564,7 +1569,8 @@ export class GameSimulation {
     const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id);
     const users: DoorUser[] = [
       this.localDoorUser(local),
-      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null, hasAccess: () => true })),
+      ...peers.map((p) => ({ pos: p.pos, yaw: p.yaw, speed: p.speed, driving: p.inVehicle, ownsBuildingId: p.activeHideoutId ?? null,
+        hasAccess: (id: string) => Boolean(p.keycard || (id === LAB_ID && p.labBadge)) })),
       ...bots.map((v) => ({ pos: v.pos, yaw: v.yaw, speed: v.speed, driving: true, ownsBuildingId: null })),
     ];
     const bodies: DoorBody[] = [
@@ -1608,7 +1614,11 @@ export class GameSimulation {
       if (res.firstTheft) this.addCrimeHeat(1, 'SynChem reported a theft!');
     }
     if (res.releaseSec) {
-      for (const d of this.doors) if (d.def.kind === 'security' && d.def.buildingId === LAB_ID && !d.def.vault) d.hold = res.releaseSec;
+      for (const d of this.doors) {
+        if (d.def.kind !== 'security' || d.def.buildingId !== LAB_ID || d.def.vault) continue;
+        pressDoor(d, res.releaseSec);
+        this.roomSync.sendDoorPressed(d.def.id, res.releaseSec);
+      }
     }
     if (res.sample || res.saved) saveCareerToStorage(this.career);
     this.sandbox.pushEvent(res.text, res.tone);
@@ -2653,6 +2663,7 @@ export class GameSimulation {
     const inOutskirts = isInOutskirts(this.city, local.pos.z);
 
     this.updateCurfewPatrols(local);
+    this.syncBridges();
     // Combine static colliders with dynamic Bridge Roadblock Barricades
     const barricadeColliders = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
     // Prop-library props: stand knocked ones back up, then knock over what fast vehicles are about to hit
@@ -3066,7 +3077,7 @@ export class GameSimulation {
       if (heat > this.career.heat) this.addHeat(heat - this.career.heat, 'Suspect identified!');
       else if (heat < this.career.heat) {
         this.career.heat = heat;
-        updateBridgeRoadblocks(this.career, this.city, this.townClock);
+        this.syncBridges();
       }
       if (checkStop && !this.career.heat) {
         this.nextStopCheck = this.elapsedSec + 0.25;
@@ -3147,6 +3158,8 @@ export class GameSimulation {
         masked: local.masked,
         aiming: Boolean(!lv && input?.aim && activeItem && isGun(activeItem.kind)),
         carryingBulk: Boolean(!lv && activeItem && activeItem.category === 'bulk'),
+        keycard: this.career.utilityBelt.keycard,
+        labBadge: labVisit(this.career).badge,
       },
       this.career.blockedBridgeIds,
       dt
@@ -3475,7 +3488,7 @@ export class GameSimulation {
         this.career.cleanCash += CHOP_PAY_CLEAN;
         this.career.dirtyCash += CHOP_PAY_DIRTY;
         // Eject player right here at Outskirts Chop Shop FIRST
-        tryToggleEnterExitVehicle(local, this.vehicles);
+        this.exitOrEnter(local);
         const unloaded = this.unloadOntoGround(lv);
         // Recycle stolen burner back to city & keep isStolen=true (repeatable, gated by CHOP_SHOP_COOLDOWN_SEC)
         lv.pos = resolveCityPlacementVec3(this.city, 'spawn_burner_1');
@@ -3518,7 +3531,7 @@ export class GameSimulation {
         const pay = count * 600;
         this.career.cleanCash += pay;
         this.career.heat = Math.max(0, this.career.heat - 1);
-        updateBridgeRoadblocks(this.career, this.city, this.townClock);
+        this.syncBridges();
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CITY HALL: Turned in ${count} bag(s) for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
@@ -3850,8 +3863,13 @@ export class GameSimulation {
     return best;
   }
 
+  private exitOrEnter(local: AgentState) {
+    const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
+    return tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city, walls);
+  }
+
   private toggleLocalEnterExit(local: AgentState): void {
-    const res = tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city);
+    const res = this.exitOrEnter(local);
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
       this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
@@ -4058,7 +4076,7 @@ export class GameSimulation {
     const { toDebt } = chargeFine(this.career, fine);
     this.career.heat = 0;
     this.career.bustedTimer = 0;
-    this.career.blockedBridgeIds = [];
+    this.syncBridges();
     local.masked = false;
     local.reload = undefined;
     local.aiming = false;

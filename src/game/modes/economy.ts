@@ -366,18 +366,17 @@ export function saveCareerToStorage(state: CareerEconomyState): void {
 export function updateBridgeRoadblocks(
   state: CareerEconomyState,
   city: CityConfig,
-  clock?: { timeSec: number; day: number }
+  heat: number,
+  clock: { timeSec: number; day: number }
 ): void {
   const exitBridges = city.bridges.filter((b) => b.kind === 'city_exit');
-  if (state.heat < HEAT.lockdown) {
+  if (heat < HEAT.lockdown) {
     state.blockedBridgeIds = [];
     return;
   }
   if (state.blockedBridgeIds.length === 2) return;
   // Dynamically barricade 2 of the 3 Exit Bridges, leaving 1 shifting bridge open!
-  const timeSec = clock ? clock.timeSec : state.dayTimeSec;
-  const day = clock ? clock.day : state.day;
-  const openIdx = Math.floor((timeSec / 35 + day) % exitBridges.length);
+  const openIdx = Math.floor((clock.timeSec / 35 + clock.day) % exitBridges.length);
   state.blockedBridgeIds = exitBridges.filter((_, idx) => idx !== openIdx).map((b) => b.id);
 }
 
@@ -442,7 +441,6 @@ export function tickCareerEconomy(
     if (state.heatClearTimer >= 4.5) {
       state.heatClearTimer = 0;
       state.heat = Math.max(0, state.heat - 1);
-      updateBridgeRoadblocks(state, city);
       pushEvent(state.heat === 0 ? 'OUTSKIRTS SAFE: Criminal Heat cleared!' : `Heat cooling in Outskirts (${state.heat}/5)...`, 'success');
     }
   } else {

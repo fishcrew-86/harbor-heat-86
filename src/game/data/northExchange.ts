@@ -1,3 +1,4 @@
+import { dressedShopProps } from './exchangeShops';
 import { addHarborBank } from './harborBank';
 import { addJewelryExchange } from './jewelryExchange';
 import { addArtGallery } from './artGallery';
@@ -132,12 +133,7 @@ const shopFixtures: PropDef[] = buildings.flatMap((building) => {
 });
 
 const storefrontProps: PropDef[] = [
-  { id: 'sunrise_diner_booth', kind: 'table', x: 22.4, z: SOUTH - 31.4, baseY: 0, width: 3, depth: 1.8, yaw: 0, height: 0.95, color: 0xd1af80, solid: true },
-  { id: 'sunrise_diner_booth_seat', kind: 'counter', x: 19.4, z: SOUTH - 31.4, baseY: 0, width: 1.2, depth: 2.3, yaw: 0, height: 0.85, color: 0x9c4841, solid: true },
-  { id: 'flip_side_record_bin', kind: 'counter', x: 101.2, z: SOUTH - 53, baseY: 0, width: 2.2, depth: 2.4, yaw: 0, height: 1.15, color: 0x6a4f69, solid: true },
-  { id: 'rewind_video_display', kind: 'counter', x: 142, z: SOUTH - 145.4, baseY: 0, width: 1.3, depth: 3.5, yaw: 0, height: 1.8, color: 0xb38d4c, solid: true },
-  { id: 'night_owl_cooler', kind: 'counter', x: 128.8, z: SOUTH - 107.8, baseY: 0, width: 0.9, depth: 5.6, yaw: 0, height: 2.1, color: 0xcfe0e4, solid: true },
-  { id: 'night_owl_aisle', kind: 'counter', x: 132.6, z: SOUTH - 107.4, baseY: 0, width: 1, depth: 4, yaw: 0, height: 1.5, color: 0xb94f3d, solid: true },
+  ...dressedShopProps(buildings),
   { id: 'night_owl_bench', kind: 'table', x: 130.4, z: SOUTH - 101.9, baseY: 0, width: 2.8, depth: 0.65, height: 0.58, yaw: 0, color: 0x9d6541, solid: true },
   { id: 'night_owl_news_boxes', kind: 'counter', x: 141.2, z: SOUTH - 101.9, baseY: 0, width: 1.2, depth: 0.5, height: 1, yaw: 0, color: 0x2f6fa8, solid: true },
   { id: 'night_owl_atm', kind: 'counter', x: 143.1, z: SOUTH - 102.6, baseY: 0, width: 1, depth: 0.7, yaw: 0, height: 1.9, color: 0x52616a, solid: true },
