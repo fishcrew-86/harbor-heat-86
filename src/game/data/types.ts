@@ -54,7 +54,7 @@ export interface InteriorDef {
   dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab' | 'credit_tower' | 'credit_tower_top';
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -325,7 +325,26 @@ export interface SecurityDoorDef {
   vault: boolean;
 }
 
+/** An OTIS elevator (ADR-023): one shaft with a cab at each stop, all at the same x and z */
+export interface ElevatorDef {
+  id: string;
+  buildingId: string;
+  label: string;
+  /** Middle of the cab */
+  x: number;
+  z: number;
+  /** Which way out through the doors */
+  nx: number;
+  nz: number;
+  width: number;
+  /** From the doors to the back wall */
+  depth: number;
+  /** Lowest first. `floor` is what the counter runs through on the way */
+  stops: { id: string; label: string; short: string; floor: number; y: number }[];
+}
+
 export interface CityConfig {
+  elevators?: ElevatorDef[];
   securityDoors?: SecurityDoorDef[];
   gpsExits?: Record<string, { roadNodeId: string; via: Vec3[] }>;
   wayfindingSigns?: { label: string; sublabel: string; pos: Vec3; baseY: number; yaw: number; width: number; color: string }[];

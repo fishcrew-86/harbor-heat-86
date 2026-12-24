@@ -19,6 +19,8 @@ import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
+import { Elevators, type ElevatorEvent } from './elevators';
+import { TowerStations } from './towerStations';
 import { LabStations, labVisit } from './labStations';
 import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
@@ -288,6 +290,8 @@ function getCityColliders(city: CityConfig): { staticColliders: SolidBox[]; shot
 export class GameSimulation {
   public readonly fishing: Fishing;
   public readonly city: CityConfig;
+  public elevators: Elevators;
+  public readonly tower = new TowerStations();
   public readonly staticColliders: SolidBox[];
   /** Prop-library props: rigid ones block, light ones get knocked over by fast vehicles */
   public readonly props: PropField;
@@ -530,7 +534,8 @@ export class GameSimulation {
       this.roomSync.sendGlassBreak(pane.id);
     });
     this.doorColliders = buildDoorColliders(this.doors);
-    this.solidColliders = [...this.staticColliders, ...this.doorColliders];
+    this.elevators = new Elevators(this.city);
+    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
 
     this.roomSync = new RoomSyncAdapter(
       roomId,
@@ -542,6 +547,9 @@ export class GameSimulation {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
         onDoorPressed: (doorId, holdSec) => {
+          // a crewmate picking a floor: whoever shares the cab goes too
+          const lift = /^(lift_\w+)-(\d+)-(\d+)$/.exec(doorId);
+          if (lift) this.elevators.start(lift[1], Number(lift[2]), Number(lift[3]));
           const door = this.doors.find(({ def }) => def.id === doorId);
           if (door) pressDoor(door, holdSec);
         },
@@ -1586,15 +1594,34 @@ export class GameSimulation {
         bodies.push({ pos: { x: local.pos.x - Math.sin(local.yaw) * back, y: local.pos.y, z: local.pos.z - Math.cos(local.yaw) * back }, radius: 0.9, camera: true });
       }
     }
-    if (!stepDoors(this.doors, users, bodies, dt)) return;
-    this.doorColliders = buildDoorColliders(this.doors);
-    this.solidColliders = [...this.staticColliders, ...this.doorColliders];
+    const doorsMoved = stepDoors(this.doors, users, bodies, dt);
+    const lifts = this.elevators.step(local, users.filter((u) => !u.driving), dt);
+    for (const e of lifts.events) this.onElevator?.(e);
+    if (!doorsMoved && !lifts.moved) return;
+    if (doorsMoved) this.doorColliders = buildDoorColliders(this.doors);
+    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
   }
 
   private isOwnedHideout(buildingId: string | null): boolean {
     if (!buildingId) return false;
     const active = this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null;
     return buildingId === active;
+  }
+
+  /** Set by the browser, for the elevator's sounds */
+  public onElevator: ((e: ElevatorEvent) => void) | null = null;
+
+  /** [E] in an elevator's cab, or at a tower's seats, telescopes and papers */
+  private useTower(local: AgentState): boolean {
+    const ride = this.elevators.press(local, this.career.heat);
+    if (ride) {
+      if ('refused' in ride) this.sandbox.pushEvent(ride.refused, 'alert');
+      else this.roomSync.sendDoorPressed(`${ride.id}-${ride.from}-${ride.to}`);
+      return true;
+    }
+    const used = this.tower.use(local, this.elapsedSec);
+    if (used?.say) this.sandbox.pushEvent(used.say, 'info');
+    return used !== null;
   }
 
   /** [E] at one of the SynChem lab's stations */
@@ -2957,6 +2984,8 @@ export class GameSimulation {
       } else if (a.isLocal) {
         const before = { ...a.pos };
         stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
+        a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
+        this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
         pushAgentOutOfVehicles(a, this.vehicles);
         if (holdingBulk) {
@@ -3463,7 +3492,7 @@ export class GameSimulation {
       this.roomSync.sendDoorPressed(door.def.id);
       return;
     }
-    if (this.useLabStation(local)) return;
+    if (this.useTower(local) || this.useLabStation(local)) return;
     // 1. Outskirts Chop Shop Carjacking Delivery (eject player AT Outskirts BEFORE relocating burner!)
     const lv = this.getLocalVehicle();
     if (lv) {
@@ -4311,6 +4340,8 @@ export class GameSimulation {
 
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
+    const tower = this.elevators.prompt(local, this.career.heat) ?? this.tower.prompt(local, this.elapsedSec);
+    if (tower) return tower;
     const station = this.lab.prompt(local, this.career, this.elapsedSec);
     if (station) return station;
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
