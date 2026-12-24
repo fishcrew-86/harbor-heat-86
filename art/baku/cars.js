@@ -241,12 +241,13 @@ if (S.trunk === 'lid') {
   sheet('body', 'carpet', [...b, ...u], [[0, 1, 2, 3], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]], ([x, y, z]) => [-x * (Math.abs(x) > 0.5 ? 1 : 0), y < 0.43 ? 1 : 0, Math.abs(x) > 0.5 ? 0 : (z0 + z1) / 2 - z]);
 }
 if (S.trunk === 'gate') {
-  deck('body', 'skin', [T0, C.zC], COLS);
-  const [ys, w] = sh(T0), yh = S.sill + 0.16;
+  const [ys, w] = sh(T0), yh = S.sill + 0.16, e = 0.74 / w;
+  for (const k of [[-1, -e], [e, 1]]) deck('body', 'skin', [T0, C.zC], k);
   both((s) => quad('body', 'skin', [s * w, ys, T0], [s * 0.74, ys, T0], [s * 0.74, S.sill, T0], [s * sideX(T0, S.sill), S.sill, T0], [0, 0, -1]));
   quad('body', 'skin', [-0.74, S.sill, T0], [0.74, S.sill, T0], [0.74, yh, T0], [-0.74, yh, T0], [0, 0, -1]);
   box('body', 'floorboard', 1.5, 0.03, 0.62, 0, 0.66, T0 + 0.33, 0); both((s) => box('body', 'liner', 0.03, 0.6, 1.35, s * 0.76, 0.85, T0 + 0.7, 0)); // the load bay
   pivot('trunk', 0, yh, T0);
+  deck('trunk', 'skin', [T0, C.zC], [-e, 0, e]); // the sill goes down with the gate
   box('trunk', 'skin', 1.46, ys - yh, 0.05, 0, (ys + yh) / 2, T0 + 0.005, 0.01);
   box('trunk', 'inB', 1.3, ys - yh - 0.12, 0.01, 0, (ys + yh) / 2, T0 + 0.036);
   // spare wheel on the gate
@@ -266,11 +267,11 @@ if (S.trunk === 'bed') {
   quad('body', 'liner', [-w, fl, z0], [w, fl, z0], [w, fl, z1], [-w, fl, z1], [0, 1, 0]);
   for (let i = -4; i <= 4; i++) box('body', 'floorboard', 0.05, 0.012, z1 - z0 - 0.04, i * 0.17, fl + 0.006, (z0 + z1) / 2);
   quad('body', 'liner', [-w, fl, z1], [w, fl, z1], [w, ys(z1), z1], [-w, ys(z1), z1], [0, 0, -1]);
-  quad('body', 'skin', [-w, S.sill, z0], [w, S.sill, z0], [w, fl - 0.02, z0], [-w, fl - 0.02, z0], [0, 0, -1]);
+  quad('body', 'skin', [-w, S.sill, z0], [w, S.sill, z0], [w, fl, z0], [-w, fl, z0], [0, 0, -1]);
   quad('body', 'skin', [-0.96, C.yb, C.zC], [0.96, C.yb, C.zC], [0.96, C.yb - 0.02, z1], [-0.96, C.yb - 0.02, z1], [0, 1, -0.2]);
   quad('body', 'skin', [-w, C.yb, z1], [w, C.yb, z1], [w, C.yb + 0.03, C.zC], [-w, C.yb + 0.03, C.zC], [0, 0.6, -1]);
   pivot('trunk', 0, fl - 0.01, z0 + 0.02);
-  box('trunk', 'skin', w * 2 - 0.05, ys(z0) - fl + 0.01, 0.05, 0, (ys(z0) + fl) / 2, z0 + 0.02, 0.01);
+  box('trunk', 'skin', w * 2 - 0.03, ys(z0) - fl + 0.01, 0.05, 0, (ys(z0) + fl) / 2, z0 + 0.02, 0.01);
   box('trunk', 'skin', w * 2 - 0.4, 0.17, 0.02, 0, (ys(z0) + fl) / 2, z0 - 0.012, 0.012);
   box('trunk', 'grille', 0.22, 0.05, 0.02, 0, ys(z0) - 0.06, z0 - 0.014, 0.006);
   // roll bar with spot lamps behind the cab
@@ -345,8 +346,9 @@ both((s) => {
   box('body', 'mirror', S.hold ? 0.14 : 0.16, mh - 0.03, 0.008, s * mx, my, mz - 0.038);
   rod('body', mm, [s * (sh(mz)[1] - 0.1), my - 0.07, mz + 0.02], [s * (mx - 0.05), my - 0.02, mz], 0.035, 0.025, [0, 1, 0]);
   // front side marker
-  const fz = half - 0.24; box('body', s > 0 ? 'turnL' : 'turnR', 0.012, 0.055, 0.16, onSide(s, fz, sh(fz)[0] - 0.17)[0], sh(fz)[0] - 0.17, fz);
-  if (T0 < 0) { const rz = T0 + 0.22; box('body', 'tail', 0.012, 0.055, 0.14, onSide(s, rz, sh(rz)[0] - 0.2)[0], sh(rz)[0] - 0.2, rz); }
+  const low = K === 'pickup' || K === 'offroad' ? 0.14 : 0; // clear of their side stripes
+  const fz = half - 0.24; box('body', s > 0 ? 'turnL' : 'turnR', 0.012, 0.055, 0.16, onSide(s, fz, sh(fz)[0] - 0.17 - low)[0], sh(fz)[0] - 0.17 - low, fz);
+  if (T0 < 0) { const rz = T0 + 0.22; box('body', 'tail', 0.012, 0.055, 0.14, onSide(s, rz, sh(rz)[0] - 0.2 - low)[0], sh(rz)[0] - 0.2 - low, rz); }
 });
 // bumpers wrap round the corners
 const bump = (end, y, h, d, mat, out = 0.05, back = 0.3) => { const w = sh(end)[1] + S.bulge, k = Math.sign(end - (T0 + half) / 2), w2 = sideX(end - k * back, y) + 0.02; const p = [[w2, end - k * back], [w - 0.01, end + k * (out - 0.045)], [w * 0.8, end + k * out], [-w * 0.8, end + k * out], [-(w - 0.01), end + k * (out - 0.045)], [-w2, end - k * back]]; wrap('body', mat, k > 0 ? p : p.map(([x, z]) => [-x, z]), y, h, d); };

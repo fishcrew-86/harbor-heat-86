@@ -80,9 +80,9 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       bodyGroup.add(door);
     }
 
-  let parts: ((name: string) => THREE.Object3D) | undefined;
+  let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
   mountVehicleModel(kind, root, bodyGroup, { ...shared(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
-    parts = part;
+    dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {
@@ -104,7 +104,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
     const cabin = new THREE.LOD();
     const inside = new THREE.Group();
-    inside.add(...['cabin', 'steer', 'needle_speed', 'needle_rpm'].map(part));
+    inside.add(part('cabin'), ...Object.values(dials));
     cabin.addLevel(inside, 0);
     cabin.addLevel(new THREE.Object3D(), CABIN_RANGE);
     bodyGroup.add(cabin);
@@ -139,11 +139,11 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       if (parts) parts('glass').visible = !inside; // tinted for the street, too dark to drive behind
     },
     animate: (s) => {
-      if (!parts) return;
+      if (!dials) return;
       const top = VEHICLE_ARCHETYPES[kind].maxSpeed;
-      turnWheel(parts('steer'), STEER_TILT[kind] ?? 0.36, -s.steerAngle * 2.4);
-      setNeedle(parts('needle_speed'), Math.abs(s.speed) / top);
-      setNeedle(parts('needle_rpm'), s.driverId ? 0.12 + s.rpm * 0.8 : 0);
+      turnWheel(dials.steer, STEER_TILT[kind] ?? 0.36, -s.steerAngle * 2.4);
+      setNeedle(dials.needle_speed, Math.abs(s.speed) / top);
+      setNeedle(dials.needle_rpm, s.driverId ? 0.12 + s.rpm * 0.8 : 0);
     },
   };
 }
