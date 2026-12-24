@@ -6,6 +6,7 @@ import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
+import { poseMaskUp } from './maskPose';
 import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, type BulkHold, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
@@ -15,6 +16,7 @@ import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { RoadLayout } from '../data/roadLayout';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
@@ -28,6 +30,8 @@ export interface VehicleRig {
   wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
   trunkPivot: THREE.Group;
+  /** The 4x4's rear window, which is out of the way while its tailgate is down */
+  hatch?: THREE.Object3D;
   /** Van / box-truck barn doors (hinged at the rear corners); `userData.openYaw` is their fully open swing. */
   rearDoors: THREE.Group[];
   ramBumperMesh: THREE.Mesh;
@@ -39,15 +43,13 @@ export interface VehicleRig {
    * drawn from here: in a van/truck doorway behind the barn doors, or just under a car's trunk lid.
    */
   cargoAnchor: THREE.Group;
-  cargoStyle: 'doors' | 'lid';
+  cargoStyle: RoadLayout['cargoStyle'];
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];
-  /** A boat's foam wake (#233), stretched behind it with speed */
-  wake?: THREE.Mesh;
   /** Moves the parts of a Blender-built body: propeller, control surfaces, helm (#306) */
   animate?: (v: VehicleState, elapsed: number) => void;
 }
@@ -115,19 +117,10 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // landing thump (#135): the body sinks on its springs, wheels stay on the road
   rig.bodyGroup.position.y = -v.suspension;
   rig.ramBumperMesh.visible = v.hasRamBumper;
-  if (rig.wake) {
-    const s = Math.abs(v.speed);
-    rig.wake.visible = s > 1.2;
-    rig.wake.scale.set(0.7 + Math.min(1, s / 20) * 0.6, 1, Math.max(0.01, s * 0.45));
-    // white water at the transom once it's moving
-    for (const c of rig.root.children) {
-      if (c.userData.foam === 'boil') c.visible = s > 1.2;
-    }
-  }
-
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
   rig.trunkPivot.rotation.x += (targetTrunkRot - rig.trunkPivot.rotation.x) * 0.2;
+  if (rig.hatch) rig.hatch.visible = Math.abs(rig.trunkPivot.rotation.x) < 0.1;
   for (const d of rig.rearDoors) {
     const target = v.trunkOpen ? (d.userData.openYaw as number) : 0;
     d.rotation.y += (target - d.rotation.y) * 0.16;
@@ -210,15 +203,19 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     hip.position.set(side * 0.11, 0.86, 0);
     const thigh = new THREE.Mesh(taperedBox(0.17, 0.44, 0.19, 1.15), jeansMat);
     thigh.position.y = -0.22;
+    thigh.name = 'trouser'; // names let dressPolice (policeUniform.ts) recolour the clothes
     // knee joint: shin, shoe and sole hang from it so a heavy carry can bend the knees
     const knee = new THREE.Group();
     knee.position.y = -0.42;
     const shin = new THREE.Mesh(taperedBox(0.15, 0.4, 0.17, 1.1), jeansMat);
     shin.position.y = -0.2;
+    shin.name = 'trouser';
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.3), shoeMat);
     shoe.position.set(0, -0.4, 0.05);
+    shoe.name = 'shoe';
     const sole = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.035, 0.31), soleMat);
     sole.position.set(0, -0.445, 0.05);
+    sole.name = 'sole';
     knee.add(shin, shoe, sole);
     hip.add(thigh, knee);
     hip.userData.knee = knee;
@@ -232,6 +229,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   // pelvis + belt
   const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.22), jeansMat);
   pelvis.position.y = 0.9;
+  pelvis.name = 'trouser';
   const belt = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.05, 0.23), beltMat);
   belt.position.y = 0.97;
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.02), frameMat);
@@ -243,14 +241,18 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   tee.position.y = 1.27;
   const jacketL = new THREE.Mesh(taperedBox(0.17, 0.6, 0.26, 1.15), jacketMat);
   jacketL.position.set(-0.155, 1.27, 0);
+  jacketL.name = 'jacket';
   const jacketR = jacketL.clone();
   jacketR.position.x = 0.155;
   const back = new THREE.Mesh(taperedBox(0.48, 0.6, 0.06, 1.15), jacketMat);
   back.position.set(0, 1.27, -0.11);
+  back.name = 'jacket';
   const pads = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.27), jacketMat);
   pads.position.y = 1.55;
+  pads.name = 'jacket';
   const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.02), lapelMat);
   lapelL.position.set(-0.08, 1.4, 0.135);
+  lapelL.name = 'lapel';
   lapelL.rotation.z = -0.25;
   const lapelR = lapelL.clone();
   lapelR.position.x = 0.08;
@@ -293,11 +295,13 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     shoulder.position.set(side * 0.29, 1.5, 0);
     const upper = new THREE.Mesh(taperedBox(0.14, 0.34, 0.15, 1.1), jacketMat);
     upper.position.y = -0.17;
+    upper.name = 'jacket';
     // elbow joint: forearm, cuff and hand hang from it, so two hands can hold a long gun
     const elbow = new THREE.Group();
     elbow.position.y = -ELBOW_DROP;
     const fore = new THREE.Mesh(taperedBox(0.12, 0.28, 0.13, 1.1), jacketMat);
     fore.position.y = ELBOW_DROP - 0.47;
+    fore.name = 'jacket';
     const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.04, 0.135), teeMat); // pushed-up sleeves show the tee
     cuff.position.y = ELBOW_DROP - 0.585;
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.1), skinMat);
@@ -377,6 +381,15 @@ const bendElbow = (arm: THREE.Group, bend: number) => (arm.userData.elbow as THR
 /** Puts the ski mask on or off, with the hair tucked under it */
 export function setMasked(rig: AgentRig, masked: boolean): void {
   rig.maskMesh.visible = masked;
+  // back where it is worn, after a mask-up moved it (maskPose.ts)
+  const worn = (rig.maskMesh.userData.worn ??= rig.maskMesh.position.clone()) as THREE.Vector3;
+  rig.maskMesh.position.copy(worn);
+  rig.maskMesh.rotation.x = rig.head.rotation.x = 0;
+  rig.maskMesh.scale.setScalar(1);
+  rig.hair?.scale.setScalar(1);
+  for (const arm of [rig.leftArm, rig.rightArm]) arm.position.copy((arm.userData.joint ??= arm.position.clone()) as THREE.Vector3);
+  if (rig.maskMesh.userData.geometry) rig.maskMesh.geometry = rig.maskMesh.userData.geometry as THREE.BufferGeometry;
+  if (rig.maskMesh.userData.material) rig.maskMesh.material = rig.maskMesh.userData.material as THREE.Material;
   if (rig.hair) rig.hair.visible = !masked;
 }
 
@@ -470,6 +483,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -0.06;
     rig.leftArm.rotation.z = 0.06;
   }
+  if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
 }
 
 /**
