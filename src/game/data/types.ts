@@ -428,6 +428,8 @@ export interface ItemEntity {
   holderId: string | null;
   /** When physically placed inside an owned hideout, links back to CareerEconomyState.placedHideoutItems (#217) */
   placedHideoutItemId?: string;
+  /** The secret stash this crate belongs to, until someone takes it (#476) */
+  secretStashId?: string;
   /** For money printers (#287) */
   printer?: PrinterState;
   /** Guns: rounds in the magazine, rounds in spare magazines, and its suppressor if one was bought */
@@ -659,6 +661,9 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
+  paidSecretIds?: string[];
+  takenSecretCrateIds?: string[];
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;
@@ -728,6 +733,8 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
+  /** Street litter already scooped today, so a reload doesn't put it back (#482) */
+  scoopedLitter?: { week: number; day: number; ids: string[] };
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
