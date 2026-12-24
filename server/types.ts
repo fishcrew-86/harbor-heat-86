@@ -1,5 +1,7 @@
 export const SAVE_SCHEMA_VERSION = 2 as const;
 export const MAX_CREW_PLAYERS = 8 as const;
+/** Goes up when an older game could no longer play with this server */
+export const PROTOCOL = 1 as const;
 
 export interface Vec3Wire {
   x: number;
@@ -62,11 +64,26 @@ export interface CrewRoomSave {
   players: Record<string, PersistedPlayerRecord>;
 }
 
+/** The first message of every connection. `key` is the browser's own secret: it is how a returning player gets their bay back. */
+export interface HelloMessage {
+  type: 'hello';
+  protocol: number;
+  code: string;
+  key: string;
+  name: string;
+}
+
+/** Errors that end the connection for good: trying again would only get the same answer */
+export const HELLO_ERRORS = ['wrong_code', 'old_version', 'bad_key', 'room_full', 'replaced'] as const;
+
 export type ClientMessage =
   | { type: 'state'; payload: PeerStateWire }
   | { type: 'claim_hideout'; hideoutId: string }
   | { type: 'release_hideout'; hideoutId: string }
-  | { type: 'door'; doorId: string }
+  | { type: 'door'; doorId: string; holdSec?: number }
+  /** Left the town but still connected, or about to go */
+  | { type: 'away' }
+  | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   | { type: 'save_career'; careerJson: string }
@@ -91,7 +108,8 @@ export type ServerMessage =
   | { type: 'peer_leave'; peerId: string }
   | { type: 'world_sync'; townClockSec: number; dayNumber: number; blockedBridgeIds: string[] }
   | { type: 'hideout_updated'; hideoutId: string; ownerId: string | null }
-  | { type: 'door'; peerId: string; doorId: string }
+  | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
+  | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'error'; code: string; message: string };

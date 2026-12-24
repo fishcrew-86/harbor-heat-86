@@ -20,6 +20,9 @@ interface OnlineSession {
   lastState: PeerStateWire | null;
 }
 
+/** Games forget a silent player after this long too */
+const HOST_QUIET_MS = 4000;
+
 export type JoinResult =
   | { ok: true; bayIndex: number }
   | { ok: false; error: 'invalid_player_id' | 'invalid_name' | 'room_full' };
@@ -131,6 +134,12 @@ export class CrewRoom {
           ts: this.now(),
         };
         session.lastState = stamped;
+        if (stamped.name !== session.name) {
+          // an invite link lets them in before they have typed their name
+          session.name = stamped.name;
+          this.saveState.players[session.playerId].name = stamped.name;
+          this.persist();
+        }
         this.broadcast({ type: 'peer_state', payload: stamped }, client.sessionId);
         break;
       }
@@ -165,10 +174,20 @@ export class CrewRoom {
         break;
       }
       case 'door': {
-        this.broadcast({ type: 'door', peerId: session.playerId, doorId: msg.doorId }, client.sessionId);
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
+        break;
+      }
+      case 'bridge_smashed': {
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
+        break;
+      }
+      case 'away': {
+        session.lastState = null;
+        this.broadcast({ type: 'peer_leave', peerId: session.playerId }, client.sessionId);
         break;
       }
       case 'glass': {
+        if (!this.mayHost(session)) return;
         const seen = new Set(this.saveState.brokenGlassIds);
         const added: string[] = [];
         for (const id of msg.ids) {
@@ -198,8 +217,10 @@ export class CrewRoom {
         break;
       }
       case 'set_blocked_bridges': {
+        if (!this.mayHost(session)) return;
+        const changed = msg.blockedBridgeIds.join() !== this.saveState.blockedBridgeIds.join();
         this.saveState.blockedBridgeIds = [...msg.blockedBridgeIds];
-        this.persist();
+        if (changed) this.persist();
         this.broadcast({
           type: 'world_sync',
           townClockSec: this.saveState.townClockSec,
@@ -222,6 +243,13 @@ export class CrewRoom {
     this.broadcast({ type: 'peer_leave', peerId: session.playerId });
   }
 
+  /** The last player left: the town tidies up, so nobody comes back to old roadblocks and every window broken */
+  public onEmpty(): void {
+    this.saveState.brokenGlassIds = [];
+    this.saveState.blockedBridgeIds = [];
+    this.persist();
+  }
+
   public onDispose(): void {
     this.persist();
     this.sessions.clear();
@@ -229,6 +257,16 @@ export class CrewRoom {
 
   public getSnapshot(): Readonly<CrewRoomSave> {
     return this.saveState;
+  }
+
+  /**
+   * Until the server runs the town itself, one player's game does: the lowest id of everyone heard from lately. The
+   * games pick theirs the same way (RoomSyncAdapter.isHost).
+   */
+  private mayHost(session: OnlineSession): boolean {
+    const since = this.now() - HOST_QUIET_MS;
+    const ids = [...this.sessions.values()].filter((s) => s === session || (s.lastState?.ts ?? 0) >= since).map((s) => s.playerId);
+    return ids.sort()[0] === session.playerId;
   }
 
   private assignOrFindBay(playerId: string): number | null {

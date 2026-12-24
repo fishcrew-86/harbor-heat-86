@@ -39,7 +39,10 @@
 .fs-bar { height: 5px; overflow: hidden; background: #ffffff22; }
 .fs-bar i { display: block; width: 40%; height: 100%; background: #45d6ff; animation: fs-load 1.5s ease-in-out infinite alternate; }
 .fs-ready .fs-bar i { width: 100%; background: #4ff0b0; animation: none; }
-.fs-failed .fs-bar { display: none; }
+.fs-failed .fs-bar, .fs-asking .fs-bar { display: none; }
+.fs-code { margin-top: 12px; }
+.fs-code input { letter-spacing: 0.08em; text-transform: uppercase; }
+.fs-asking .fs-status { color: #ffe07a; }
 @keyframes fs-load { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
 .fs-first { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px clamp(14px, 2.3vw, 30px); margin: 0; padding: 14px 12px; background: #140a26e6; border-top: 2px solid #ff4f9a; }
 .fs-first div { display: flex; align-items: center; gap: 7px; white-space: nowrap; }

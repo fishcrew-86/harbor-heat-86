@@ -43,6 +43,18 @@ export type RoomSyncMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'leave'; peerId: string };
 
+/** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
+export interface RoomTransport {
+  /** The server decides who you are */
+  readonly peerId: string;
+  readonly connected: boolean;
+  start(onMessage: (msg: RoomSyncMessage) => void): void;
+  send(msg: RoomSyncMessage): void;
+  /** Called every step */
+  poll(): void;
+  close(): void;
+}
+
 export interface RoomSyncCallbacks {
   onRemoteEvent: (text: string) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
@@ -76,10 +88,20 @@ export class RoomSyncAdapter {
   private sendAccumulator = 0;
   private callbacks: RoomSyncCallbacks;
 
-  constructor(roomId: string, callbacks: RoomSyncCallbacks, private readonly wsUrl?: string) {
+  constructor(roomId: string, callbacks: RoomSyncCallbacks, private readonly wsUrl?: string, private readonly crew?: RoomTransport) {
     this.roomId = roomId;
     this.callbacks = callbacks;
-    this.peerId = `runner_${Math.random().toString(36).slice(2, 7)}`;
+    this.peerId = crew?.peerId ?? `runner_${Math.random().toString(36).slice(2, 7)}`;
+    if (crew) {
+      crew.start((msg) => {
+        try {
+          this.handleIncoming(msg);
+        } catch (error) {
+          console.error('Could not use a message from the crew', error);
+        }
+      });
+      return;
+    }
 
     if (typeof BroadcastChannel !== 'undefined') {
       this.channel = new BroadcastChannel(`harbor-heat-${roomId}`);
@@ -91,6 +113,11 @@ export class RoomSyncAdapter {
 
   /** Opens the relay connection when there is none. A lost one is tried again every few seconds while the game runs. */
   private connect(): void {
+    if (this.crew) {
+      this.crew.poll();
+      this.wsConnected = this.crew.connected;
+      return;
+    }
     if (!this.wsUrl || this.socket || typeof WebSocket === 'undefined' || Date.now() < this.retryAt) return;
     this.retryAt = Date.now() + RETRY_MS;
     try {
@@ -162,6 +189,7 @@ export class RoomSyncAdapter {
   }
 
   private transmit(msg: RoomSyncMessage): void {
+    this.crew?.send(msg);
     this.channel?.postMessage(msg);
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(msg));
@@ -211,6 +239,7 @@ export class RoomSyncAdapter {
 
   public dispose(): void {
     this.sendLeave();
+    this.crew?.close();
     this.channel?.close();
     this.socket?.close();
   }

@@ -28,6 +28,8 @@ npm run dev
 
 The base URL loads Harbor City, the game's map (see [`docs/MAP_SPEC.md`](docs/MAP_SPEC.md)). To test two players on one computer, open a second tab with `?bay=2`: tabs talk over `BroadcastChannel`, and each bay has its own save, so without it both tabs play (and overwrite) the same career. `?ws=ws://your-relay:port` connects through a WebSocket relay that passes every message on to the others. The repo has no relay yet (#25).
 
+**Play with friends:** `npm run crew` serves the game and a shared town from one address, with a crew code to get in. See [`server/README.md`](server/README.md).
+
 Solo play starts with 15 civilian cars. Use `?traffic=0` to turn them off or choose `?traffic=5`, `?traffic=15` or `?traffic=25`. The default fleet pauses when another tab joins and stays off in named rooms and WebSocket sessions. Explicit counts in shared sessions are for host-only testing.
 
 ### Verification Commands (Run Before Opening a PR)
