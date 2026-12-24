@@ -1,4 +1,5 @@
-import { curfewLight } from './data/curfew';
+import { curfewLight, inCurfew } from './data/curfew';
+import { createCoastGuardVisuals } from './render/coastGuardVisuals';
 import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
 import { createDeadDrop } from './render/deadDrop';
@@ -19,15 +20,16 @@ import {
   createAgentRig,
   poseAtHelm,
   createItemRig,
-  createRemotePeerRig,
   createVehicleRig,
   syncAgentRig,
+  itemHold,
   syncItemRig,
   syncVehicleRig,
   type AgentRig,
   type ItemRig,
   type VehicleRig,
 } from './render/entityMeshes';
+import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressCrew } from './render/crewMeshes';
 import { VEHICLE_ARCHETYPES } from './data/vehicleConfig';
 import { GameHUD } from './render/hud';
@@ -39,11 +41,14 @@ import { bindAudioUnlock, createTrafficAudio, playGameSfx } from './audio/sfxPla
 import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
+import { createLabStationFx } from './render/labStationFx';
 import { GlassFx } from './render/glassFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
-import { gameHours } from './modes/economy';
+import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { HARBOR_CITY } from './data/harborCity';
+import { careerProfileForBay } from './modes/economy';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -104,13 +109,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const params = new URLSearchParams(window.location.search);
   // Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it used as a preview, so
   // preview progress carries over; careers from the old town aren't loaded.
-  const careerProfile = 'north-exchange';
   const roomId = params.get('room') || 'harbor-heat-01';
   const wsUrl = params.get('ws') || undefined;
   const showDebug = params.get('debug') === '1';
 
   // 1. Initialize Simulation
   const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
+  const careerProfile = careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays);
   const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
   sim.wakeAtBed();
   fetch(new URL('pedestrians.json', document.baseURI))
@@ -170,16 +175,19 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const setClockHour = (hour: number) => {
     if (!Number.isFinite(hour)) return;
     const frac = ((((hour - 6) % 24) + 24) % 24) / 24;
+    sim.townClock.timeSec = frac * sim.townClock.dayLengthSec;
     sim.career.dayTimeSec = frac * sim.career.dayLengthSec;
   };
   if (params.get('hour') !== null) setClockHour(Number(params.get('hour')));
   const updateLighting = () => {
     const focus = sim.getLocalAgent().pos;
-    lighting.update(gameHours(sim.career), new THREE.Vector3(focus.x, 0, focus.z));
+    lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z));
   };
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
+  const coastGuard = createCoastGuardVisuals(sim.city);
+  cityScene.root.add(coastGuard.group);
   const roomPanels = new Map<string, { panel: THREE.Object3D; closed: number }>();
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
@@ -202,6 +210,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   scene.add(cityScene.root);
   const doorMeshes = createDoorMeshes(sim.doors);
   scene.add(doorMeshes.root);
+  const labFx = createLabStationFx(sim.city);
+  scene.add(labFx.root);
   glassFx.register(doorMeshes.root);
   const crowd = new PedestrianMeshes();
   const witnesses = new WitnessMarkers();
@@ -230,6 +240,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         gps.toggleOverlay(true);
       },
       onAcceptFreight: index => sim.hideoutAcceptFreightJob(index),
+      onCancelJob: kind => sim.cancelJob(kind),
       onKeyRack: id => sim.rackAction(id),
       onLocker: (action, key) => sim.lockerAction(action, key),
       onOrder: product => sim.placeOrder(product),
@@ -264,7 +275,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
   const itemRigs = new Map<string, ItemRig>();
-  const peerMeshes = new Map<string, THREE.Group>();
+  const peerMeshes = new Map<string, RemotePeerVisual>();
 
   // 5. Keyboard + Mouse-Look Input Tracking
   const keys = new Set<string>();
@@ -555,7 +566,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
       const held = a.slots[a.activeSlot];
       if (a.isLocal) cameraRig.carryingBulk = held !== null && bulkIds.has(held);
-      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, held !== null && bulkIds.has(held), gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
+      const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
+      syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       if (a.isLocal) fishingRig.sync(rig, sim.fishing.cast);
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
@@ -600,32 +613,38 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos);
+    labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, cameraRig.camera.position);
     // Crosshair, shot tracers/flash/sparks/sound
     gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localVehicle && !gps.open && !hud.isAnyModalBlockingPointer() && !cameraRig.debugPreset && !cameraRig.freePose);
 
-    // Sync remote multiplayer peers
+    // Sync remote multiplayer peers (#342)
     const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
-    for (const [id, mesh] of peerMeshes) {
+    for (const [id, vis] of peerMeshes) {
       if (!activePeerIds.has(id)) {
-        scene.remove(mesh);
+        scene.remove(vis.root);
         peerMeshes.delete(id);
       }
     }
     for (const peer of snap.peers) {
-      let mesh = peerMeshes.get(peer.peerId);
-      if (!mesh) {
-        mesh = createRemotePeerRig(peer);
-        scene.add(mesh);
-        peerMeshes.set(peer.peerId, mesh);
+      let vis = peerMeshes.get(peer.peerId);
+      if (!vis) {
+        vis = createRemotePeerVisual(peer, (rig, bay) => {
+          void dressCrew(rig, bay);
+        });
+        scene.add(vis.root);
+        peerMeshes.set(peer.peerId, vis);
+      } else {
+        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
       }
-      mesh.position.set(peer.pos.x, peer.pos.y, peer.pos.z);
-      mesh.rotation.y = peer.yaw;
     }
 
     // Sync City Exit Bridge Status Light Gantries (Green = Open, Flashing Red = Blocked!)
-    const watchLight = curfewLight(gameHours(sim.career));
+    const curHour = townHours(sim.townClock);
+    const watchLight = curfewLight(curHour);
+    const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
+    coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
       handle.watchMat.emissiveIntensity = watchLight * 0.65;
       const blocked = snap.career.blockedBridgeIds.includes(bridgeId);
@@ -678,7 +697,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateTrafficMeshes = () => {
     if (traffic?.root.visible && sim.traffic)
-      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, gameHours(sim.career), cameraRig.camera);
+      traffic.update(sim.traffic.cars, poses.alpha, sim.elapsedSec, townHours(sim.townClock), cameraRig.camera);
   };
   const renderOnce = () => {
     poses.alpha = 1;
