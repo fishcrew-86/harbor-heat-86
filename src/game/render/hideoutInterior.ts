@@ -102,7 +102,7 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
   box(darkSteel, 1.2, 0.9, 4.2, benchX, 0.45, 0.8);
   box(wood, 1.32, 0.08, 4.35, benchX, 0.94, 0.8);
   box(steel, 0.12, 1.5, 4.3, sideWallX - 0.06, 1.7, 0.8);
-  labelPlate('ITEM BENCH', '[Q] PLACE LOOT  ·  SAVES HERE', 2.6, 0.52, sideWallX, 2.7, 0.8, -Math.PI / 2);
+  labelPlate('ITEM BENCH', '[G] PLACE LOOT  ·  SAVES HERE', 2.6, 0.52, sideWallX, 2.7, 0.8, -Math.PI / 2);
 
   // Overhead industrial fluorescent ceiling lights
   const ceilY = Math.min(h - 0.35, 5.4);

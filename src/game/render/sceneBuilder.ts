@@ -14,6 +14,7 @@ import { dressPrison } from './prisonInterior';
 import { dressLaundromat } from './laundromatInterior';
 import { dressFenceShop } from './fenceInterior';
 import { dressSynchemLab } from './synchemLabInterior';
+import { dressCreditTower, dressCreditTowerTop } from './creditTowerInterior';
 import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
@@ -234,6 +235,17 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   floor.position.y = 0.03;
   floor.receiveShadow = true;
   group.add(floor);
+
+  // a tower draws its own walls: glass at the street and round the top, windowed storeys between
+  if (intr.dressing === 'credit_tower') {
+    dressCreditTower(group, b.color, b.accentColor ?? 0xe6b43c);
+    addNeonDressing(group, { ...b, noRoofBeacon: true });
+    return group;
+  }
+  if (intr.dressing === 'credit_tower_top') {
+    dressCreditTowerTop(group, b.color, b.accentColor ?? 0xe6b43c);
+    return group;
+  }
 
   if (!detailed) {
     const roof = new THREE.Mesh(new THREE.BoxGeometry(b.width, 0.55, b.depth), wallMat);
@@ -1361,6 +1373,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const prop of city.props) {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
+    if (prop.id.startsWith('ct_') && (prop.kind === 'counter' || prop.kind === 'table')) continue; // drawn by creditTowerInterior.ts
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);

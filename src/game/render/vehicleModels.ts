@@ -3,15 +3,24 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import boatUrl from '../../assets/models/boat.glb?url';
 import planeUrl from '../../assets/models/plane.glb?url';
+import coupeUrl from '../../assets/models/car_coupe.glb?url';
+import sedanUrl from '../../assets/models/car_sedan.glb?url';
+import policeUrl from '../../assets/models/car_police.glb?url';
+import vanUrl from '../../assets/models/car_van.glb?url';
+import truckUrl from '../../assets/models/car_truck.glb?url';
+import type { VehicleArchetypeId } from '../data/types';
 import { glowsAtNight } from './atmosphere';
 import { batchStaticMeshes } from './staticBatcher';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 
-/** Blender-built vehicle bodies (art/baku/plane.js and boat.js, #306): loading, paint and the named moving parts. */
-export type VehicleModelKind = 'plane' | 'boat';
+/** Blender-built vehicle bodies (art/baku/plane.js, boat.js and cars.js): loading, paint and the named moving parts. */
+export type VehicleModelKind = VehicleArchetypeId;
 type Paint = Record<string, THREE.Material>;
 
-const MODEL_URL: Record<VehicleModelKind, string> = { plane: planeUrl, boat: boatUrl };
+const MODEL_URL: Record<VehicleModelKind, string> = {
+  plane: planeUrl, boat: boatUrl,
+  coupe: coupeUrl, sedan: sedanUrl, police: policeUrl, van: vanUrl, truck: truckUrl,
+};
 const models: Partial<Record<VehicleModelKind, Promise<THREE.Group>>> = {};
 
 const flat = (color: number, roughness: number, metalness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
@@ -76,6 +85,9 @@ function mergeStaticMaterial(model: THREE.Group, targetMat: THREE.Material, skip
   for (const g of parts) g.dispose();
 }
 
+/** The model as exported, shared by every vehicle of its kind: clone it before changing it */
+export const loadVehicleModel = (kind: VehicleModelKind): Promise<THREE.Group> => (models[kind] ??= new GLTFLoader().loadAsync(MODEL_URL[kind]).then(({ scene }) => scene));
+
 /**
  * Puts a vehicle's body in `body`, painted, and hands its parts to `ready`. A plain box of `size` stands in until the
  * model has loaded, and stays if it can't.
@@ -92,7 +104,7 @@ export function mountVehicleModel(
   const standIn = new THREE.Mesh(new THREE.BoxGeometry(...size), paint.skin);
   standIn.position.y = size[1] / 2;
   body.add(standIn);
-  (models[kind] ??= new GLTFLoader().loadAsync(MODEL_URL[kind]).then(({ scene }) => scene)).then(
+  loadVehicleModel(kind).then(
     (scene) => {
       const model = scene.clone();
       model.traverse((o) => {
@@ -100,7 +112,7 @@ export function mountVehicleModel(
         if (!mesh.isMesh) return;
         const { name } = mesh.material as THREE.Material;
         mesh.material = paint[name] ?? shared()[name] ?? mesh.material;
-        mesh.castShadow = name !== 'screen';
+        mesh.castShadow = name !== 'screen' && name !== 'glass';
         mesh.receiveShadow = true;
       });
       const skipSubtrees = movingPartNames
@@ -110,7 +122,8 @@ export function mountVehicleModel(
       for (const sub of skipSubtrees) sub.traverse((o) => skipSet.add(o));
       if (paint.skin) mergeStaticMaterial(model, paint.skin, skipSet);
       if (paint.glow) mergeStaticMaterial(model, paint.glow, skipSet);
-      batchStaticMeshes(model, [paint.skin, paint.glow], { skipSubtrees, singleCell: true });
+      // the skin, glow and siren lights change at runtime, so they keep their own materials
+      batchStaticMeshes(model, [paint.skin, paint.glow, paint.sirenL, paint.sirenR], { skipSubtrees, singleCell: true });
       body.remove(standIn);
       standIn.geometry.dispose();
       body.add(model);
