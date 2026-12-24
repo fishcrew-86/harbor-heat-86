@@ -81,8 +81,10 @@ function robber(h: AgentHarness, { guards = false, tools = ['drill', 'cutters'] 
   const prompt = () => sim.getSnapshot().contextPrompt ?? '';
   const heard = (text: string) => sim.sandbox.eventLog.some((e) => e.text.includes(text));
   const bags = () => me.slots.filter((id) => sim.items.find((i) => i.id === id)?.kind === 'jewelry_bag').length;
+  /** A store nobody has touched: a plain reset picks the saved robbery up again */
+  const fresh = () => { delete sim.career.gemExchange; sim.robbery.reset(); };
   const cut = () => { store.act('test', { do: 'cut' }); };
-  return { sim, me, store, get s() { return store.state; }, world, stand, face, atCase, hold, prompt, heard, bags, cut };
+  return { sim, me, store, get s() { return store.state; }, world, stand, face, atCase, hold, prompt, heard, bags, cut, fresh };
 }
 const guard = (g: ReturnType<typeof robber>, id: string, at: Local, yaw = 0) => {
   const n = member(id, 'guard', g.world(at), yaw);
@@ -191,7 +193,7 @@ storeHeistScenarios.push(
       const zones = g.sim.perception.zones.length;
       h.wait(1.2);
       expect(g.store.ringing && g.sim.perception.zones.length === zones + 1 && g.sim.career.heat === 0, 'the bell opens a zone, with no Heat of its own');
-      g.sim.robbery.reset();
+      g.fresh();
       g.s.crew = [];
       g.me.utilityBelt.jammer = true;
       g.atCase(0);
@@ -207,7 +209,7 @@ storeHeistScenarios.push(
     run: (h: AgentHarness) => {
       const g = robber(h);
       BOXES.forEach(([at, look], spot) => {
-        g.sim.robbery.reset();
+        g.fresh();
         g.s.crew = [];
         g.s.box = spot;
         g.stand(at, look);
@@ -219,7 +221,7 @@ storeHeistScenarios.push(
         h.wait(13);
         expect(g.store.stage === 'quiet', 'no warning and no bell');
       });
-      g.sim.robbery.reset();
+      g.fresh();
       g.s.crew = [];
       g.store.warn();
       h.wait(12.5);
