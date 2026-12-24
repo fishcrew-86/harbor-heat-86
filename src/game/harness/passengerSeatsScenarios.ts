@@ -55,6 +55,9 @@ export const passengerSeatsScenarios: PassengerScenario[] = [
             approx(s.localOffset.x, s.exitOffset.x) &&
             approx(s.localOffset.z, s.exitOffset.z);
           expect(!sameOffset, `${arch}/${s.id} exit offset must sit outside the seat offset`);
+          // +x is the vehicle's left, so a seat called left or right has to be there, and you get out on that side
+          const side = s.id.endsWith('_left') ? 1 : s.id.endsWith('_right') ? -1 : 0;
+          expect(side === 0 || (s.localOffset.x * side > 0 && s.exitOffset.x * side > 0), `${arch}/${s.id} is on the other side`);
         }
       }
       for (const arch of ALL_ARCHETYPES) for (const s of getSeatSpecs(arch)) { // +X is the vehicle's left, where the driver sits

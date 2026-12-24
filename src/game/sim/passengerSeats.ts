@@ -54,18 +54,18 @@ export const VEHICLE_PASSENGER_SEATS: Record<VehicleArchetypeId, readonly Passen
     seat('rear_jump', 'Jump Seat', 0, 0.72, 0.65, -1.85, 0, 0.65),
   ],
   pickup: [
-    seat('front_right', 'Shotgun', 0.42, 0.62, -0.1, 1.7, 0, -0.1),
+    seat('front_right', 'Shotgun', -0.42, 0.62, -0.1, -1.7, 0, -0.1),
   ],
   muscle: [
-    seat('front_right', 'Shotgun', 0.37, 0.38, -0.4, 1.6, 0, -0.4),
+    seat('front_right', 'Shotgun', -0.37, 0.38, -0.4, -1.6, 0, -0.4),
   ],
   offroad: [
-    seat('front_right', 'Shotgun', 0.42, 0.7, -0.3, 1.65, 0, -0.3),
-    seat('rear_left', 'Rear Left', -0.35, 0.7, -1.0, -1.65, 0, -1.0),
-    seat('rear_right', 'Rear Right', 0.35, 0.7, -1.0, 1.65, 0, -1.0),
+    seat('front_right', 'Shotgun', -0.42, 0.7, -0.3, -1.65, 0, -0.3),
+    seat('rear_left', 'Rear Left', 0.35, 0.7, -1.0, 1.65, 0, -1.0),
+    seat('rear_right', 'Rear Right', -0.35, 0.7, -1.0, -1.65, 0, -1.0),
   ],
   exotic: [
-    seat('front_right', 'Shotgun', 0.37, 0.25, -0.3, 1.65, 0, -0.3),
+    seat('front_right', 'Shotgun', -0.37, 0.25, -0.3, -1.65, 0, -0.3),
   ],
   boat: [
     // the bucket seat beside the helm and the two ends of the stern bench (art/baku/boat.js)
