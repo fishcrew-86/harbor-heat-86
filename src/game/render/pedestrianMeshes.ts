@@ -25,7 +25,7 @@ const NOD = Math.tan(0.21), TILT = 0.56; // radians: heads tilt up to 32 degrees
 /** Getting up goes over three moves that run into each other: shares of the time each starts and ends at */
 const MOVES = [[0, 0.42], [0.3, 0.72], [0.6, 1]] as const;
 const JUMP = 1; // metres: further than this between two steps and they were put there, not walked
-const STEADY_SEC = 0.7; // to find their balance after a stumble
+const STEADY_SEC = 1.2; // to find their balance after a stumble
 const LEAN = 0.35; // how far a stumbling body tips
 
 /** Half-way up, in JOINTS order: across (left is +x), up, forward */
@@ -271,8 +271,8 @@ export class PedestrianMeshes {
     if (!stumbling) {
       // the way they walk; standing, the way they face
       const by = turn((distance > 0.0001 ? Math.atan2(dx, dz) : p.yaw) - pose.yaw) * (1 - Math.exp(-dt * 11));
-      // nobody spins on the spot, and after a stumble they come round slower still
-      const most = dt * (1.5 + 2.5 * pose.steady);
+      // an about-turn takes most of half a second, and after a stumble they come round slower still
+      const most = dt * (pose.steady < 1 ? 1.5 + 2.5 * pose.steady : 8);
       pose.yaw += Math.max(-most, Math.min(most, by));
     }
     pose.phase = (pose.phase + distance / (1.24 * p.scale)) % 1;
