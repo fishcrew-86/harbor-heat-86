@@ -43,6 +43,9 @@ function armed(h: AgentHarness, { masked = true, count = 1 } = {}): AgentState {
 function standAhead(h: AgentHarness, metres: number, index = 0): Pedestrian {
   const pop = h.sim.population!, me = h.sim.getLocalAgent();
   const person = pop.people[index], spot = { ...person.pos };
+  // a parked car beside them would shove the player back and take the [E] press
+  const parked = h.sim.vehicles.filter((v) => !v.driverId && Math.hypot(v.pos.x - spot.x, v.pos.z - spot.z) < 10);
+  for (const v of parked) h.sim.vehicles.splice(h.sim.vehicles.indexOf(v), 1);
   const rays = { colliders: h.sim.staticColliders, vehicles: h.sim.vehicles, agents: [], ignoreAgentId: null };
   for (let i = 0; i < 16; i++) {
     const yaw = (i * Math.PI) / 8, dx = Math.sin(yaw), dz = Math.cos(yaw);

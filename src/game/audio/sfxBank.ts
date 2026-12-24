@@ -16,6 +16,7 @@
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { PREVIEW_SEC, previewEngine } from './engineAudio';
 import { GUN_SFX } from './gunSounds';
+import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
 
 export interface SfxDef {
@@ -274,6 +275,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   },
   ...GUN_SFX,
   ...ENGINE_PREVIEWS,
+  ...MASK_SFX,
   hit_marker: {
     description: 'Hit confirmation tick when a shot lands on a person',
     durationSec: 0.12,
