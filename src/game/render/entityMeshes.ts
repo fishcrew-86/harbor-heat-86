@@ -6,14 +6,14 @@ import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
-import { LIGHT_ITEM, poseTorso, stridePhase, walkBob, walkPose, type Hands } from './crewPose';
+import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, type BulkHold, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
 import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
-import type { AgentState, ItemEntity, VehicleState } from '../data/types';
+import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
@@ -923,22 +923,23 @@ export function setMasked(rig: AgentRig, masked: boolean): void {
   if (rig.hair) rig.hair.visible = !masked;
 }
 
-/**
- * Hands on the two sides of a bulk load held in front of the body, fingers in the pallet's fork pockets
- * (see BULK_CARRY_* in feedbackFx: shoulder -> hand is (0.23 out, -0.43 down, 0.36 forward)).
- */
-const BULK_ARM_PITCH = -0.55; // both forearms reach forward under the deck
-const BULK_ARM_SPREAD = 0.235;
+/** Under a bulk load the body leans back this far (rad): enough to read as weight, little enough to keep the load in reach */
+const BULK_LEAN = 0.06;
+/** Elbows bow out and back around a load held in both hands */
+const BULK_ELBOW = new THREE.Vector3(0.8, -0.4, -0.45);
+const ELBOW_POLE = new THREE.Vector3();
+const ARM_SPACE = new THREE.Matrix4();
 
 /**
- * `bulkCarry`: the active hand slot holds bulk cargo (a freight pallet, a duffel): the arms reach forward and
- * out to grip its sides, the stride shortens and the torso leans back against the weight.
+ * `bulkCarry`: the active hand slot holds bulk cargo (a freight pallet, a crate, a duffel). Pass its `bulkHold`
+ * so both hands take the sides of that load (#377); `true` holds a pallet-sized one. The stride shortens and the
+ * body leans back a little against the weight.
  */
-export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
+export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
   rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
-  rig.root.rotation.y = a.yaw;
+  rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
   setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 
@@ -948,7 +949,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   const phase = stridePhase(a.walkPhase);
   const swing = Math.sin(phase) * stride * moving;
   // Under a bulk load the torso leans back over a wide stance with the knees bent: thighs forward, shins back.
-  const brace = bulkCarry ? 0.34 - 0.45 : 0;
+  const brace = bulkCarry ? BULK_LEAN - 0.45 : 0;
   rig.rightLeg.rotation.x = swing + brace;
   rig.leftLeg.rotation.x = -swing + brace;
   const holding = gun !== 'concealed' && a.slots[a.activeSlot] !== null;
@@ -960,7 +961,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.rightLeg.rotation.z = bulkCarry ? 0.16 : 0;
   // bob twice per stride, lean slightly into the run
   rig.body.position.y = walkBob(phase) * moving - (bulkCarry ? 0.085 : 0); // sinks onto the bent knees
-  rig.body.rotation.x = bulkCarry ? -0.34 : pose.lean;
+  rig.body.rotation.x = bulkCarry ? -BULK_LEAN : pose.lean;
   // Under a heavy load the walk turns into a side-to-side waddle, so the weight reads at a glance.
   rig.body.rotation.z = bulkCarry ? Math.sin(phase) * 0.07 * moving : pose.sway;
   poseTorso(rig.torso, pose);
@@ -988,10 +989,17 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.leftArm.rotation.x = swing * 0.8;
     rig.leftArm.rotation.z = 0.06;
   } else if (holding && bulkCarry) {
-    rig.rightArm.rotation.x = BULK_ARM_PITCH;
-    rig.leftArm.rotation.x = BULK_ARM_PITCH;
-    rig.rightArm.rotation.z = -BULK_ARM_SPREAD;
-    rig.leftArm.rotation.z = BULK_ARM_SPREAD;
+    // Both hands on the load's sides, where feedbackFx carries it: the targets are in the holder's frame, and the load
+    // rides the same walk bob, so they're moved into the torso's space (it leans and twists) before reaching.
+    const hold = bulkCarry === true ? PALLET_HOLD : bulkCarry;
+    rig.body.updateMatrix();
+    rig.torso.updateMatrix();
+    ARM_SPACE.multiplyMatrices(rig.body.matrix, rig.torso.matrix).invert();
+    const y = hold.gripY + walkBob(phase) * moving;
+    for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
+      HELD_AT.set(side * hold.halfWidth, y, hold.gripZ).applyMatrix4(ARM_SPACE);
+      reachWithArm(arm, HELD_AT, ELBOW_POLE.set(side * BULK_ELBOW.x, BULK_ELBOW.y, BULK_ELBOW.z));
+    }
   } else if (holding) {
     // a light item rides by the right hip (stepWorldItems): that hand holds it, the other arm swings
     rig.body.updateMatrix();
@@ -1013,16 +1021,44 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
  * the swell and lean into turns with it, and lean a little further into the steer themselves.
  */
 export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, steer: number): void {
+  sitInBoat(rig, boat, a, HELM_SEAT);
+  rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  // hands forward and down onto the wheel, turning it with the steer
+  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
+  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
+}
+
+/** A passenger in an open boat (#238), hands on their knees. `seat` is the middle of the seat's top, in the hull. */
+export function poseAsPassenger(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, seat: Vec3): void {
+  sitInBoat(rig, boat, a, seat);
+  rig.rightArm.rotation.set(-0.62, 0.1, 0);
+  rig.leftArm.rotation.set(-0.62, -0.1, 0);
+  bendElbow(rig.rightArm, -0.45);
+  bendElbow(rig.leftArm, -0.45);
+}
+
+const HELM_SEAT: Vec3 = { x: -0.4, y: 0.75, z: -1.28 };
+/** The seated hips are this far above the rig's origin (its hip joint is 0.86 up, the seat of the trousers below it) */
+const SEATED_HIP = 0.79;
+const SEAT_AT = new THREE.Matrix4();
+const PARENT_INVERSE = new THREE.Matrix4();
+
+function sitInBoat(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, seat: Vec3): void {
   rig.root.visible = true;
   setMasked(rig, a.masked);
   // the seats and hull always hide the pilot's legs: don't outline them through the boat
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = false;
   boat.bodyGroup.updateWorldMatrix(true, false);
-  // hips on the helm seat (its top at 0.75 in the hull, the rig's hip joint 0.86 above its origin)
-  rig.root.position.copy(boat.bodyGroup.localToWorld(new THREE.Vector3(-0.4, -0.04, -1.28)));
-  boat.bodyGroup.getWorldQuaternion(rig.root.quaternion);
+  // the rig may hang under another player's group, so the seat is worked out in its parent's space
+  SEAT_AT.makeTranslation(seat.x, seat.y - SEATED_HIP, seat.z).premultiply(boat.bodyGroup.matrixWorld);
+  if (rig.root.parent) {
+    rig.root.parent.updateWorldMatrix(true, false);
+    SEAT_AT.premultiply(PARENT_INVERSE.copy(rig.root.parent.matrixWorld).invert());
+  }
+  rig.root.position.setFromMatrixPosition(SEAT_AT);
+  rig.root.quaternion.setFromRotationMatrix(SEAT_AT);
   rig.body.position.y = 0;
-  rig.body.rotation.set(0.12, 0, -steer * 0.16);
+  rig.body.rotation.set(0.04, 0, 0);
   poseTorso(rig.torso, { torsoYaw: 0, shoulders: 0, breath: 0 });
   rig.hips.rotation.y = 0;
   bendElbow(rig.leftArm, 0);
@@ -1031,9 +1067,34 @@ export function poseAtHelm(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 
     leg.rotation.set(-1.45, 0, 0);
     (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.5, 0, 0);
   }
-  // hands forward and down onto the wheel, turning it with the steer
-  rig.rightArm.rotation.set(-0.95 + steer * 0.12, 0.18, -0.05);
-  rig.leftArm.rotation.set(-0.95 - steer * 0.12, -0.18, 0.05);
+}
+
+const holds = new WeakMap<ItemRig, BulkHold>();
+/**
+ * How a bulk item is carried (#377), measured once from the parts you can see in its own space. `bounds` counts
+ * hidden parts too, such as a crate's folded parachute, which would put the hands metres apart.
+ */
+export function itemHold(rig: ItemRig): BulkHold {
+  let hold = holds.get(rig);
+  if (!hold) {
+    rig.root.updateMatrixWorld(true);
+    const toLocal = rig.root.matrixWorld.clone().invert();
+    const box = new THREE.Box3();
+    const part = new THREE.Box3();
+    // the root itself may be hidden this frame (stowed in another hand slot): only its hidden parts are skipped
+    const visit = (o: THREE.Object3D): void => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.geometry.computeBoundingBox();
+        box.union(part.copy(mesh.geometry.boundingBox!).applyMatrix4(toLocal.clone().multiply(mesh.matrixWorld)));
+      }
+      for (const child of o.children) if (child.visible) visit(child);
+    };
+    visit(rig.root);
+    hold = bulkHold(box.isEmpty() ? rig.bounds : box);
+    holds.set(rig, hold);
+  }
+  return hold;
 }
 
 /** Puts an arm's hand at `target` (in the body's own space) by bending the elbow, which points towards `pole` */
@@ -1081,6 +1142,22 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
     );
     neonTrim.position.y = 0.08;
     root.add(crate, neonTrim);
+  } else if (item.kind === 'lab_sample') {
+    // an insulated carry case: orange shell, white lid, a dark seal and a handle
+    const part = (w: number, h: number, d: number, y: number, color: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flatMat(color, 0.6));
+      m.position.y = y;
+      root.add(m);
+    };
+    part(0.38, 0.17, 0.25, -0.03, 0xe08a2e);
+    part(0.385, 0.02, 0.255, 0.065, 0x2b3033);
+    part(0.38, 0.06, 0.25, 0.1, 0xeef0ea);
+    part(0.16, 0.03, 0.04, 0.17, 0x2b3033);
+    for (const x of [-0.07, 0.07]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.04), flatMat(0x2b3033, 0.6));
+      leg.position.set(x, 0.145, 0);
+      root.add(leg);
+    }
   } else if (item.kind === 'vault_duffel') {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.42), flatMat(0x1f2937, 0.85));
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));

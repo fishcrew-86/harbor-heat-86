@@ -34,7 +34,8 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
-  | 'smuggle_crate';
+  | 'smuggle_crate'
+  | 'lab_sample';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
@@ -49,9 +50,11 @@ export interface InteriorDef {
   doorOffsets?: Partial<Record<DoorSide, number>>;
   /** A side's own door size, e.g. a truck-sized loading dock; other sides use doorWidth x doorHeight */
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
+  /** A side whose opening is a loading dock: it gets a roll-up door that anyone can open with its button */
+  dockSide?: DoorSide;
   detailedBank?: boolean;
   /** A hand-dressed hero interior (ADR-020): its roof is walkable decks and its detail comes from a dressing function */
-  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence';
+  dressing?: 'jewelry_exchange' | 'art_gallery' | 'casino' | 'armored_depot' | 'evidence_lockup' | 'police_station' | 'city_hall' | 'prison' | 'laundromat' | 'fence' | 'synchem_lab';
   doorWidth: number;
   doorHeight: number;
   wallThickness: number;
@@ -306,7 +309,24 @@ export interface RoadGraphNode {
   neighbors: string[];
 }
 
+/** A sliding keycard door inside a building. Its normal points at the less secure side; leaving is always free. */
+export interface SecurityDoorDef {
+  id: string;
+  buildingId: string;
+  label: string;
+  x: number;
+  z: number;
+  baseY: number;
+  nx: number;
+  nz: number;
+  width: number;
+  height: number;
+  /** Opens only when its heist cracks it, not for a keycard */
+  vault: boolean;
+}
+
 export interface CityConfig {
+  securityDoors?: SecurityDoorDef[];
   gpsExits?: Record<string, { roadNodeId: string; via: Vec3[] }>;
   wayfindingSigns?: { label: string; sublabel: string; pos: Vec3; baseY: number; yaw: number; width: number; color: string }[];
   initialDrivePlacementId?: string;
@@ -405,6 +425,8 @@ export interface ItemEntity {
   holderId: string | null;
   /** When physically placed inside an owned hideout, links back to CareerEconomyState.placedHideoutItems (#217) */
   placedHideoutItemId?: string;
+  /** The secret stash this crate belongs to, until someone takes it (#476) */
+  secretStashId?: string;
   /** For money printers (#287) */
   printer?: PrinterState;
   /** Guns: rounds in the magazine, rounds in spare magazines, and its suppressor if one was bought */
@@ -529,8 +551,8 @@ export interface ActiveRaidState {
   z: number;
   timeRemainingSec: number;
   active: boolean;
-  /** A raid brought on by a laundering drop: the clean cash that drop made, seized from the Bank if the raid succeeds */
-  stakeClean?: number;
+  /** Brought on by a laundering drop: if it succeeds, the counter also shuts for the day */
+  fromDrop?: boolean;
 }
 
 /** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
@@ -604,6 +626,9 @@ export interface StoreOrder {
   refill: boolean;
   bulky: boolean;
   illicit: boolean;
+  /** What was paid and in which cash, for a refund. Missing on orders saved before #478 */
+  price?: number;
+  dirty?: boolean;
   remaining: number;
   carrier: string | null;
   drop: string;
@@ -633,6 +658,9 @@ export interface CareerEconomyState {
   order?: StoreOrder;
   laptopGranted?: boolean;
   maskOn?: boolean;
+  /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
+  paidSecretIds?: string[];
+  takenSecretCrateIds?: string[];
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;
@@ -653,6 +681,10 @@ export interface CareerEconomyState {
   restedTier: number;
   /** Dirty cash dropped at each owned front today (capped per front per day) */
   launderedTodayByFront: Record<string, number>;
+  /** Dirty cash being laundered in each front's safe: what's left, time spent on the current load, and the clean cash paid out so far */
+  frontSafes: Record<string, { dirty: number; loadSec: number; paid: number }>;
+  /** What this player has done at the SynChem lab today: sample cases taken, the spare badge found */
+  labVisit?: { day: number; taken: string[]; badge: boolean };
   loanSharkDebt: number;
   dailyRent: number;
   realEstateTier: 1 | 2 | 3; // 1=Outskirts Garage, 2=Waterfront Depot, 3=Hillside Estate
@@ -700,6 +732,8 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
+  /** Street litter already scooped today, so a reload doesn't put it back (#482) */
+  scoopedLitter?: { week: number; day: number; ids: string[] };
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */

@@ -31,6 +31,7 @@ export interface HudCallbacks {
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
   onAcceptFreight: (index?: number) => void;
+  onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onKeyRack: (id: string) => void;
   onOrder: (product: string) => void;
@@ -943,7 +944,7 @@ export class GameHUD {
     } else {
       const hp = Math.round(snap.localAgent.health);
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${snap.localAgent.insideBuildingId ? 'INTERIOR' : 'ON FOOT'}</span><span class="sr-band-right">HP ${hp}%</span></div>
+        <div class="sr-band"><span class="sr-band-title">${snap.localAgent.insideBuildingId ? 'INTERIOR' : snap.localAgent.vehicleId ? 'PASSENGER' : 'ON FOOT'}</span><span class="sr-band-right">HP ${hp}%</span></div>
         <div class="sr-bar-row"><span>HEALTH</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${Math.max(0, Math.min(100, hp))}%"></div></div></div>
       `);
     }

@@ -14,6 +14,8 @@
  *     - Optionally converts static PNGs to compact WebP via ffmpeg, pushes to a GitHub Gist,
  *       resolves the full 40-char commit SHA, verifies HTTP 200, and prints ready-to-paste Markdown.
  *     - Turns every video into an animated WebP, which plays inside the PR on phones too, plus an MP4 to download.
+ *     - Each issue has its own secret gist, made on the first upload and found again by its description (#507).
+ *       The issue comes from the branch name; elsewhere, name the gist with --tag or pass --gist.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -172,9 +174,23 @@ function convertVideo(ffmpeg, src, animated, mp4) {
   console.error(`⚠ ${path.basename(src)} is over 5 MB even at the smallest size. Trim it, so it loads on a phone.`);
 }
 
+/** This issue's own gist on the current account. One shared gist fills up, and then GitHub rejects every upload. */
+function gistForIssue(tag) {
+  const branch = run('git', ['branch', '--show-current']);
+  const issue = /^\w+\/(\d+)-/.exec(branch)?.[1];
+  const name = issue ? `issue-${issue}` : tag || (branch !== 'main' && branch);
+  if (!name) fail('No issue branch is checked out: pass --tag <name> or --gist <id>.');
+  const description = `harbor-heat-86 PR media: ${name}`;
+  const found = run('gh', ['api', 'gists?per_page=100', '--paginate', '--jq', `.[] | select(.description == ${JSON.stringify(description)}) | .id`]).split('\n')[0].trim();
+  if (found) return found;
+  // a gist can't start empty, and gh won't create one from an image
+  const url = run('gh', ['gist', 'create', '--desc', description, '--filename', 'README.md', '-'], { input: `Pictures and clips for ${name}.\n`, stdio: ['pipe', 'pipe', 'pipe'] });
+  console.log(`✓ Made a gist for ${name}: ${url}`);
+  return url.split('/').pop();
+}
+
 async function gistCmd(flags) {
   const dir = path.resolve(flags.dir ?? fail('--dir <dir> is required'));
-  const gistId = flags.gist ?? 'a52ad97c31862e2c3dcddc3b8f5d6a0f';
   const tag = flags.tag ? `${flags.tag.replace(/[^a-z0-9._-]+/gi, '_')}_` : '';
   const ffmpeg = findFfmpeg();
 
@@ -182,6 +198,7 @@ async function gistCmd(flags) {
   if (!files.length) fail(`No media files found in ${dir}`);
   if (!ffmpeg && files.some((f) => VIDEO.test(f))) fail('Videos need ffmpeg: GitHub only plays them inside a PR as animated images.');
 
+  const gistId = flags.gist ?? gistForIssue(flags.tag);
   const cloneDir = path.join(os.tmpdir(), `hh-gist-${gistId}`);
   if (!fs.existsSync(cloneDir)) {
     run('gh', ['gist', 'clone', gistId, cloneDir]);
