@@ -9,7 +9,6 @@ export interface PassengerSeatSpec {
   exitOffset: Vec3;
 }
 
-/** `sx` and `ex` are how far to the vehicle's right, which is -X */
 const seat = (
   id: string,
   label: string,
@@ -22,8 +21,8 @@ const seat = (
 ): PassengerSeatSpec => ({
   id,
   label,
-  localOffset: { x: -sx, y: sy, z: sz },
-  exitOffset: { x: -ex, y: ey, z: ez },
+  localOffset: { x: sx, y: sy, z: sz },
+  exitOffset: { x: ex, y: ey, z: ez },
 });
 
 /**
