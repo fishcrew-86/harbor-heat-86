@@ -390,6 +390,17 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
         issues.push({ severity: 'error', code: 'SPAWN_IN_COLLIDER', entityId: sp.id, message: `Spawn ${sp.id} overlaps collider ${box.id}` });
       }
     }
+    // nothing may be left in the way up a ramp: its foot, and a car's length more than its clear approach
+    for (const r of city.ramps) {
+      if (r.stairs || Math.abs(sp.baseY - r.baseY) > 1) continue;
+      const dx = sp.x - r.x;
+      const dz = sp.z - r.z;
+      const along = dx * r.dirX + dz * r.dirZ + r.length / 2; // from the foot, up the ramp
+      const across = Math.abs(dx * r.dirZ - dz * r.dirX);
+      if (along > -(r.approachClearance + 5) && along < r.length && across < r.width / 2 + 2.5) {
+        issues.push({ severity: 'error', code: 'SPAWN_ON_RAMP', entityId: sp.id, message: `Spawn ${sp.id} blocks the way up ${r.id}` });
+      }
+    }
     for (let j = i + 1; j < city.spawns.length; j++) {
       const other = city.spawns[j];
       const d = Math.hypot(sp.x - other.x, sp.z - other.z);

@@ -436,7 +436,10 @@ export const coopScenarios: { name: string; run: () => void }[] = [
       boardFriend(room, b, a);
       b.sim.career.utilityBelt.keycard = true;
       a.sim.addHeat(2);
+      const mark = { x: Math.round(me(b).pos.x), z: Math.round(me(b).pos.z) };
+      room.click(a, (sim) => sim.pinOnMap({ label: 'Meet here', ...mark }));
       room.tick(0.3);
+      expect(gap(seen(b, 'a')?.pin ?? { x: Infinity, z: 0 }, mark) === 0, 'b should see where a marked the map');
       stand(b, { ...me(b).pos });
       me(b).masked = true;
       room.tick(0.3);
