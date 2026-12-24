@@ -9,7 +9,7 @@ export type PieceKind =
   | 'table' | 'cafe' | 'desk' | 'terminal' | 'counter' | 'bar' | 'coffee' | 'drafting' | 'bench'
   | 'bookcase' | 'files' | 'safe' | 'mainframe' | 'screens' | 'plant' | 'planter' | 'directory' | 'statue' | 'globe'
   | 'flag' | 'engine' | 'clay' | 'show_car' | 'turnstile' | 'rail' | 'booth' | 'vault' | 'piano' | 'jukebox'
-  | 'ac' | 'pool' | 'dish' | 'tank' | 'scope';
+  | 'floor_lamp' | 'sculpture' | 'ac' | 'pool' | 'dish' | 'tank' | 'scope';
 
 export interface Piece {
   kind: PieceKind;
@@ -31,10 +31,10 @@ const SIZE: Record<PieceKind, [width: number, depth: number, height: number]> = 
   table: [1.5, 1, 0.46], cafe: [0.9, 0.9, 0.78], desk: [2.2, 1, 0.8], terminal: [1.5, 0.85, 1.25], counter: [4, 0.9, 1.12], bar: [4, 0.8, 1.12],
   coffee: [1.4, 0.7, 1.5], drafting: [1.6, 0.9, 1.15], bench: [3, 0.9, 1.35],
   bookcase: [3, 0.5, 2.3], files: [2.4, 0.6, 1.4], safe: [1, 0.9, 1.4], mainframe: [1.6, 0.9, 2], screens: [5, 0.4, 3], plant: [0.9, 0.9, 0.8],
-  planter: [4, 1, 0.9], directory: [2.2, 0.36, 2.2], statue: [1.1, 1.1, 2.9], globe: [0.7, 0.7, 1.3], flag: [0.4, 0.4, 2.7],
+  planter: [4, 1, 0.9], directory: [2.2, 0.36, 2.2], statue: [1.5, 1.1, 2.9], globe: [0.7, 0.7, 1.3], flag: [0.4, 0.4, 2.7],
   engine: [1.3, 1, 1.4], clay: [2, 4.4, 1.35], show_car: [2.2, 4.8, 1.5], turnstile: [0.34, 1.5, 1.05], rail: [4, 0.12, 1.05],
   booth: [1.8, 1.8, 2.5], vault: [3, 0.7, 3], piano: [1.6, 1.9, 1.2], jukebox: [1, 0.7, 1.6],
-  ac: [3, 1.8, 1.5], pool: [6, 3.4, 0.55], dish: [1.8, 1.8, 2.6], tank: [2.8, 2.8, 3.6], scope: [0.4, 0.4, 1.1],
+  floor_lamp: [0.4, 0.4, 1.9], sculpture: [1.5, 1.5, 2.8], ac: [3, 1.8, 1.5], pool: [6, 3.4, 0.55], dish: [1.8, 1.8, 2.6], tank: [2.8, 2.8, 3.6], scope: [0.4, 0.4, 1.1],
 };
 
 export const pieceSize = (p: Piece) => {

@@ -31,6 +31,73 @@ const checker = ([a, b]: [string, string]): Draw => (ctx, w, h) => {
   ctx.strokeRect(w / 2, h / 2, w / 2, h / 2);
 };
 
+/** The long pictures on the lobby's side walls */
+const MURALS: Partial<Record<TowerSpec['theme'], Draw>> = {
+  auto: (ctx, w, h) => {
+    ['#e8b04c', '#e07a3e', '#c8443a', '#7e1f22'].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(0, (h * i) / 4, w, h / 4 + 1);
+    });
+    ctx.fillStyle = '#1b1c20';
+    ctx.fillRect(0, h * 0.8, w, h * 0.2);
+    // a long low coupe in profile
+    ctx.fillStyle = '#f2efe6';
+    ctx.beginPath();
+    const at: [number, number][] = [[0.12, 0.74], [0.13, 0.58], [0.34, 0.52], [0.45, 0.34], [0.62, 0.33], [0.74, 0.5], [0.88, 0.55], [0.9, 0.74]];
+    at.forEach(([x, y], i) => (i ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
+    ctx.fill();
+    ctx.fillStyle = '#29414f';
+    ctx.beginPath();
+    for (const [i, [x, y]] of ([[0.38, 0.51], [0.465, 0.385], [0.61, 0.375], [0.69, 0.5]] as [number, number][]).entries()) (i ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h));
+    ctx.fill();
+    for (const x of [0.25, 0.77]) for (const [r, c] of [[0.13, '#1b1c20'], [0.07, '#cfd4d6']] as [number, string][]) {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(x * w, h * 0.74, r * h, 0, 7);
+      ctx.fill();
+    }
+  },
+  reserve: (ctx, w, h) => {
+    // a banknote, the size of a wall
+    ctx.fillStyle = '#b9c6a6';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#35563f';
+    for (let i = 0; i < 4; i++) {
+      ctx.lineWidth = i ? 2 : 10;
+      ctx.strokeRect(8 + i * 9, 8 + i * 9, w - 16 - i * 18, h - 16 - i * 18);
+    }
+    for (let i = 0; i < 14; i++) {
+      ctx.beginPath();
+      ctx.ellipse(w / 2, h / 2, h * (0.36 + i * 0.012), h * (0.4 - i * 0.006), 0, 0, 7);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#35563f';
+    ctx.textAlign = 'center';
+    ctx.font = `bold ${Math.round(h * 0.5)}px Georgia`;
+    ctx.fillText('86', w / 2, h * 0.67);
+    ctx.font = `bold ${Math.round(h * 0.2)}px Georgia`;
+    for (const x of [0.13, 0.87]) for (const y of [0.34, 0.82]) ctx.fillText('86', w * x, h * y);
+  },
+  apex: (ctx, w, h) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#2a1838');
+    sky.addColorStop(0.6, '#c14b8a');
+    sky.addColorStop(1, '#ffb26b');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffd98a';
+    ctx.beginPath();
+    ctx.arc(w * 0.55, h * 0.62, h * 0.3, 0, 7);
+    ctx.fill();
+    ctx.fillStyle = '#c14b8a';
+    for (let i = 0; i < 4; i++) ctx.fillRect(w * 0.3, h * (0.6 + i * 0.075), w * 0.5, h * 0.022);
+    ctx.fillStyle = '#1d3f57';
+    ctx.fillRect(0, h * 0.84, w, h * 0.16);
+    ctx.fillStyle = '#1b1026';
+    [0.05, 0.12, 0.2, 0.27, 0.78, 0.86, 0.93].forEach((x, i) => ctx.fillRect(w * x, h * (0.5 + ((i * 3) % 5) * 0.07), w * 0.055, h));
+  },
+};
+
 function setUp(outer: THREE.Group, b: BuildingDef, spec: TowerSpec) {
   const group = new THREE.Group();
   group.rotation.y = (spec.turn * N) / 2;
@@ -86,7 +153,7 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
   for (const z of [-D / 2 + 1.6, (lampZ[0] + lampZ[1]) / 2, front - 1.2]) box(m.wood, W - 0.8, 0.28, 0.36, 0, LOBBY_H - 0.19, z);
   for (const x of [-1, 0, 1]) for (const z of lampZ) box(m.lamp, bay * 0.42, 0.05, 2, x * bay, LOBBY_H - 0.1, z);
   for (const x of [-1, 1]) {
-    for (const z of lampZ) light(t.light, 14, 19, x * bay, 3.1, z);
+    for (const z of lampZ) light(t.light, spec.theme === 'neon' ? 9 : 14, 19, x * (bay + 1.6), 3.1, z); // clear of the columns, which would glare
     light(t.light, 11, 14, x * W * 0.24, 3.4, D / 2 - 2.6);
   }
   light(t.light, 12, 16, 0, 3.1, lampZ[1]);
@@ -117,6 +184,13 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
       face(dataFace(m.screens, 9, s + 3), 6, 2.5, s * (W / 2 - 0.56), 3.1, 1.8 - (D - 24) / 4 + 2.4, -s * N / 2, true);
     }
   }
+  const mural = MURALS[spec.theme];
+  if (mural) for (const s of [-1, 1]) {
+    box(m.trim, 0.08, 2.5, D / 2 - 2.6, s * (W / 2 - 0.47), 2.8, D / 4 + 0.2);
+    face(mural, D / 2 - 2.8, 2.3, s * (W / 2 - 0.52), 2.8, D / 4 + 0.2, -s * N / 2);
+  }
+  // brass-collared columns, matching the map's own
+  for (const s of [-1, 1]) for (const [y, h, w] of [[0.18, 0.2, 0.9], [3.9, 0.1, 0.88]]) box(m.trim, w, h, w, s * 5.9, y, cabZ - 5.4 - (D - 22) / 4);
   drawPieces(group, towerPieces(spec, b).f1, m);
 }
 
@@ -154,7 +228,7 @@ export function dressTowerTop(outer: THREE.Group, crown: BuildingDef, body: Buil
   if (spec.theme === 'exchange') for (const s of [-1, 1]) {
     // the big board hangs over each trading pit
     box(m.black, 5, 1.1, 0.16, s * 6.2, 3.5, 1.4);
-    face(dataFace('stocks', 4, s + 6), 4.8, 0.96, s * 6.2, 3.5, 1.31, N, true);
+    for (const [z, yaw] of [[1.31, N], [1.49, 0]]) face(dataFace('stocks', 4, s + 6), 4.8, 0.96, s * 6.2, 3.5, z, yaw, true);
     for (const x of [-2, 2]) box(m.steel, 0.04, 0.4, 0.04, s * 6.2 + x, 4.2, 1.4);
   }
 

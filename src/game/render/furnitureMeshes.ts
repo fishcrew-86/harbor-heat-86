@@ -56,7 +56,7 @@ export const dataFace = (kind: Palette['screens'], rows: number, seed: number): 
     } else {
       ctx.textAlign = 'left';
       ctx.fillStyle = i % 5 === seed % 5 ? '#ff6ec7' : '#4fe0ea';
-      ctx.fillText(`${(i + 1) * 10} ${['LET A=', 'GOSUB ', 'PRINT ', 'IF N>', 'POKE '][n % 5]}${n * 41}${'.'.repeat(n % 7)}`, w * (0.04 + (n % 3) * 0.05), y);
+      ctx.fillText(`${(i + 1) * 10} ${['LET A=', 'GOSUB ', 'PRINT ', 'IF N>', 'POKE '][n % 5]}${n * 41}  REM ${['BADGE', 'TAPE 4', 'RELAY', 'VOICE', 'DREAMS?'][(n + i) % 5]}`, w * (0.04 + (n % 3) * 0.05), y);
     }
   }
 };
@@ -193,12 +193,12 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
   bookcase: ({ box, m, w }) => {
     box(m.wood, w, 2.3, 0.08, 0, 1.15, -0.2);
     for (const s of [-1, 1]) box(m.wood, 0.06, 2.3, 0.48, s * (w / 2 - 0.03), 1.15, 0);
-    const spines = [m.seat, m.green, m.cream, m.dark, m.red];
+    const spines = [m.seat, m.green, m.cream, m.dark, m.tint(0x4a5a78)];
     for (let r = 0; r < 5; r++) {
       box(m.wood, w, 0.06, 0.48, 0, 0.06 + r * 0.55, 0);
       if (r === 4) break;
-      const n = Math.floor((w - 0.2) / 0.34);
-      rows(n, 0.34, (x, i) => { if ((i * 7 + r * 3) % 9) box(spines[(i * 3 + r) % 5], 0.3, 0.32 + ((i * 5 + r) % 4) * 0.035, 0.28, x, 0.27 + r * 0.55, 0); });
+      const n = Math.floor((w - 0.2) / 0.22);
+      rows(n, 0.22, (x, i) => { if ((i * 7 + r * 3) % 9) box(spines[(i * 3 + r) % 5], 0.17, 0.32 + ((i * 5 + r) % 4) * 0.035, 0.28, x, 0.27 + r * 0.55, 0); });
     }
   },
   files: ({ box, m, w, h, d }) => {
@@ -250,17 +250,39 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
     face(boardFace(m), 1.9, 1.48, 0, 1.36, -0.065, N, true);
   },
   statue: ({ box, cyl, m }) => {
+    // the scales of the treasury, never quite level
     box(m.stone, 1.05, 0.2, 1.05, 0, 0.1, 0);
-    box(m.top, 0.85, 0.7, 0.85, 0, 0.55, 0);
-    box(m.trim, 0.5, 0.18, 0.02, 0, 0.6, 0.435);
-    cyl(m.trim, 0.26, 1.0, 0, 1.4, 0, 'y', 10);
-    cyl(m.trim, 0.21, 0.5, 0, 2.1, 0, 'y', 10);
-    for (const s of [-1, 1]) box(m.trim, 0.11, 0.62, 0.12, s * 0.3, 2.05 + (s > 0 ? 0.32 : -0.05), 0.04).rotation.z = s > 0 ? -0.5 : 0.18;
-    cyl(m.trim, 0.14, 0.28, 0, 2.52, 0, 'y', 10);
-    cyl(m.trim, 0.2, 0.05, 0.46, 2.72, 0.04, 'y', 12);
+    box(m.top, 0.85, 0.8, 0.85, 0, 0.6, 0);
+    box(m.trim, 0.5, 0.18, 0.02, 0, 0.62, 0.435);
+    cyl(m.trim, 0.24, 0.08, 0, 1.04, 0);
+    cyl(m.trim, 0.06, 1.7, 0, 1.9, 0, 'y', 10);
+    cyl(m.trim, 0.11, 0.2, 0, 2.8, 0, 'y', 10);
+    box(m.trim, 1.3, 0.07, 0.07, 0, 2.6, 0).rotation.z = 0.12;
+    for (const s of [-1, 1]) {
+      const y = 2.6 + s * 0.075;
+      for (const k of [-1, 1]) box(m.trim, 0.02, 0.72, 0.02, s * 0.62 + k * 0.11, y - 0.36, 0).rotation.z = k * 0.3;
+      cyl(m.trim, 0.27, 0.05, s * 0.62, y - 0.72, 0, 'y', 20);
+      if (s < 0) for (const k of [0, 1, 2]) cyl(m.amber, 0.08, 0.05, s * 0.62 + (k - 1) * 0.1, y - 0.67 + (k % 2) * 0.05, 0, 'y', 12);
+    }
+  },
+  sculpture: ({ box, cyl, m, group }) => {
+    box(m.dark, 1.4, 0.3, 1.4, 0, 0.15, 0);
+    cyl(m.trim, 0.1, 0.5, 0, 0.5, 0);
+    for (const [r, y, a, mat] of [[0.72, 1.35, 0.3, m.trim], [0.52, 1.75, 1.3, m.screen], [0.36, 2.2, 2.2, m.amber]] as [number, number, number, THREE.Material][]) {
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 10, 36), mat);
+      hoop.position.set(0, y, 0);
+      hoop.rotation.set(a * 0.35, a, 0);
+      group.add(hoop);
+    }
+  },
+  floor_lamp: ({ cyl, m }) => {
+    cyl(m.trim, 0.18, 0.04, 0, 0.02, 0);
+    cyl(m.trim, 0.025, 1.6, 0, 0.82, 0, 'y', 8);
+    cyl(m.lamp, 0.24, 0.32, 0, 1.75, 0);
   },
   globe: ({ cyl, m, group }) => {
     cyl(m.wood, 0.28, 0.5, 0, 0.25, 0, 'y', 12);
+    cyl(m.trim, 0.05, 0.2, 0, 0.57, 0, 'y', 8);
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 12), m.tint(0x4f7f8c));
     ball.position.y = 0.98;
     group.add(ball);
@@ -359,13 +381,27 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
   },
   dish: ({ box, cyl, m, group }) => {
     box(m.dark, 1.2, 0.2, 1.2, 0, 0.1, 0);
-    cyl(m.steel, 0.1, 1.3, 0, 0.8, 0, 'y', 10);
-    const bowl = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 8, 0, N * 2, 0, 0.95), m.tint(0xdfe3e2).clone());
+    cyl(m.steel, 0.1, 1.5, 0, 0.9, 0, 'y', 10);
+    // the bowl opens upwards, then the whole head tips towards the sky in front
+    const head = new THREE.Group();
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(1.3, 24, 8, 0, N * 2, 0, 0.9), m.tint(0xdfe3e2).clone());
     (bowl.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
-    bowl.rotation.x = -2.2;
-    bowl.position.set(0, 2.3, 0.75);
-    group.add(bowl);
-    cyl(m.steel, 0.03, 1.1, 0, 2.05, -0.5, 'z', 6).rotation.x = N / 2 + 0.95;
+    bowl.rotation.x = N;
+    bowl.position.y = 1.3;
+    head.add(bowl);
+    for (let i = 0; i < 3; i++) {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.15, 6), m.steel);
+      const a = (i * N * 2) / 3;
+      strut.position.set(Math.sin(a) * 0.42, 0.78, Math.cos(a) * 0.42);
+      strut.rotation.set(-Math.cos(a) * 0.72, 0, Math.sin(a) * 0.72);
+      head.add(strut);
+    }
+    const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.22, 10), m.red);
+    feed.position.y = 1.2;
+    head.add(feed);
+    head.position.set(0, 1.65, 0);
+    head.rotation.x = 0.8;
+    group.add(head);
   },
   tank: ({ box, cyl, m, h, group }) => {
     for (const x of [-1, 1]) for (const z of [-1, 1]) box(m.steel, 0.14, 1, 0.14, x * 0.85, 0.5, z * 0.85);
