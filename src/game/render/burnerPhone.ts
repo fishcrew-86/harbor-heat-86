@@ -6,7 +6,7 @@ import { HEAT } from '../data/heatRules';
 import { cashInFrontSafes } from '../modes/frontSafe';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
-import { FREIGHT_TRUCK_ID, hasNewText, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
+import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
 import type { HudCallbacks } from './hud';
 
 const apps = {
@@ -175,7 +175,8 @@ export class BurnerPhone {
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, textStage(c), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const hauling = !!s.localVehicle && hauls(s.localVehicle);
+    const sig = [app, textStage(c), hauling, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -236,7 +237,7 @@ export class BurnerPhone {
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
     } else if (app === 'Texts') {
-      const thread = textThread(c, this.city, townHours(s.townClock));
+      const thread = textThread(c, this.city, townHours(s.townClock), hauling);
       body = `<small>${text(TEXT_SENDER.toUpperCase())}</small>` + thread.map((t, i) => {
         const newest = i === thread.length - 1;
         return `<p class="bp-text" ${newest ? '' : 'data-old'}>${text(t.body)}</p>`

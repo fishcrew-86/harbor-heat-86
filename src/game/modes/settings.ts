@@ -10,7 +10,8 @@ export interface GameSettings {
 
 const KEY = 'hh-settings';
 const DEFAULTS: GameSettings = { volume: 1, muted: false, mouseSpeed: 1, invertY: false };
-export const MOUSE_SPEED = { min: 0.2, max: 3 };
+/** As far below normal as above it, so normal is the middle of the slider */
+export const MOUSE_SPEED = { min: 1 / 3, max: 3 };
 
 const within = (v: unknown, min: number, max: number, fallback: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;

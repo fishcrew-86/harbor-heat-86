@@ -54,7 +54,7 @@ export function stopTexts(c: CareerEconomyState): void {
   saveCareerToStorage(c);
 }
 
-function textFor(stage: TextStage, c: CareerEconomyState, city: CityConfig, hour: number): PhoneText {
+function textFor(stage: TextStage, c: CareerEconomyState, city: CityConfig, hour: number, hauling: boolean): PhoneText {
   const job = c.activeFreightJob;
   const place = (id?: string) => city.freightNodes.find((n) => n.id === id)?.name ?? 'the marker';
   const cab = job?.kind === 'taxi';
@@ -73,8 +73,8 @@ function textFor(stage: TextStage, c: CareerEconomyState, city: CityConfig, hour
       return cab
         ? { body: `Your rider is at ${place(job?.pickupNodeId)}. Follow the pink marker and stop right next to them.`, buttons: [{ action: 'job-pin', label: 'Show the rider' }] }
         : {
-            body: `First you need a truck. Borrow ours, it's free: follow the arrow to it and get in. Then drive to ${place(job?.pickupNodeId)}, get out and press E at the pallet.`,
-            buttons: [{ action: 'truck', label: 'Show the truck' }, { action: 'job-pin', label: 'Show the pickup' }],
+            body: `Borrow our truck for free: follow the arrow. Drive to ${place(job?.pickupNodeId)}, get out, press E at the pallet. I'll text you the drop-off: $${deliveryPay(job?.payoutClean ?? 0, hour).toLocaleString('en-US')} on delivery.`,
+            buttons: [hauling ? { action: 'job-pin', label: 'Show the pickup' } : { action: 'truck', label: 'Show the truck' }],
           };
     case 4:
       return cab
@@ -88,12 +88,12 @@ function textFor(stage: TextStage, c: CareerEconomyState, city: CityConfig, hour
   }
 }
 
-/** What the Texts app shows, newest last: the text before stays up so the thread makes sense */
-export function textThread(c: CareerEconomyState, city: CityConfig, hour: number): PhoneText[] {
+/** What the Texts app shows, newest last: the text before stays up so the thread makes sense. `hauling`: in a van or truck */
+export function textThread(c: CareerEconomyState, city: CityConfig, hour: number, hauling = false): PhoneText[] {
   const stage = textStage(c);
   if (stage === 0) return [];
-  const newest = textFor(stage, c, city, hour);
-  return stage === 1 || stage === 5 ? [newest] : [textFor((stage - 1) as TextStage, c, city, hour), newest];
+  const newest = textFor(stage, c, city, hour, hauling);
+  return stage === 1 || stage === 5 ? [newest] : [textFor((stage - 1) as TextStage, c, city, hour, hauling), newest];
 }
 
 /** Where the job on hand wants you now */
@@ -110,7 +110,18 @@ export function wayOut(c: CareerEconomyState, city: CityConfig, me: Pick<AgentSt
   return city.sites.find((s) => s.id === me.insideBuildingId)?.nodes.front_entry ?? null;
 }
 
-const hauls = (v: VehicleState) => (v.archetype === 'van' || v.archetype === 'truck') && !v.impounded && !v.disabled;
+/**
+ * Where the objective card and the arrows point: the pin, except that a new player still in the garage is sent to its
+ * door first. The first text comes before that: until it is read, nothing competes with it.
+ */
+export function guidePoint(c: CareerEconomyState, city: CityConfig, me: Pick<AgentState, 'insideBuildingId' | 'vehicleId'>): { label: string; x: number; z: number; exit?: true } | null {
+  const pin = c.pinnedWaypoint;
+  const door = (pin ? pin.label === TRUCK_PIN : textStage(c) === 2) ? wayOut(c, city, me) : null;
+  return door ? { label: 'Garage door', x: door.x, z: door.z, exit: true } : pin ?? null;
+}
+
+/** Can carry a pallet away */
+export const hauls = (v: VehicleState) => (v.archetype === 'van' || v.archetype === 'truck') && !v.impounded && !v.disabled;
 
 export function createWelcomeModule(sim: GameSimulation): SimFeatureModule {
   /** The job whose pin was already moved to the truck. Once only: after that the player's own pins stand. */

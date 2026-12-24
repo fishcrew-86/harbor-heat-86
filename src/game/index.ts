@@ -313,7 +313,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
   const settingRows: SettingRow[] = [
     { section: 'Sound', label: 'Sound', kind: 'choice', options: onOff, get: () => (settings.muted ? 'off' : 'on'), set: (v) => change(() => { settings.muted = v === 'off'; }) },
     { section: 'Sound', label: 'Volume', kind: 'range', min: 0, max: 1, step: 0.05, show: percent, get: () => settings.volume, set: (v) => change(() => { settings.volume = v; }) },
-    { section: 'Mouse', label: 'Speed', kind: 'range', ...MOUSE_SPEED, step: 0.1, show: percent, get: () => settings.mouseSpeed, set: (v) => change(() => { settings.mouseSpeed = v; }) },
+    { section: 'Mouse', label: 'Speed', kind: 'range', min: -1, max: 1, step: 0.1, show: (v) => percent(MOUSE_SPEED.max ** v), get: () => Math.log(settings.mouseSpeed) / Math.log(MOUSE_SPEED.max), set: (v) => change(() => { settings.mouseSpeed = MOUSE_SPEED.max ** v; }) },
     { section: 'Mouse', label: 'Invert mouse up/down', note: 'Also flips the nose when you fly with the mouse', kind: 'choice', options: onOff, get: () => (settings.invertY ? 'on' : 'off'), set: (v) => change(() => { settings.invertY = v === 'on'; }) },
     { section: 'Picture', label: 'Full screen', kind: 'choice', options: onOff, get: () => (document.fullscreenElement ? 'on' : 'off'), set: (v) => { if ((v === 'on') !== Boolean(document.fullscreenElement)) toggleFullscreen(); } },
   ];

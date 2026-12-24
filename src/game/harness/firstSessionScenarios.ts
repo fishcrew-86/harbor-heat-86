@@ -4,7 +4,7 @@ import { careerProfileForBay, hasSavedCareer } from '../modes/economy';
 import { cleanName, hasPlayed, NAME_MAX, wantsJoinScreen } from '../modes/joining';
 import { loadSettings, saveSettings } from '../modes/settings';
 import { GameSimulation } from '../sim/simulation';
-import { FREIGHT_TRUCK_ID, hasNewText, jobPin, readTexts, startWelcomeTexts, stopTexts, textStage, textThread, TRUCK_PIN, wayOut } from '../sim/welcomeTexts';
+import { FREIGHT_TRUCK_ID, guidePoint, hasNewText, jobPin, readTexts, startWelcomeTexts, stopTexts, textStage, textThread, TRUCK_PIN, wayOut } from '../sim/welcomeTexts';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 
@@ -28,9 +28,12 @@ export const firstSessionScenarios: FirstSessionScenario[] = [
       h.sim.wakeAtBed();
       h.wait(0.5);
       expect(textStage(c) === 1 && hasNewText(c), 'the first text should be waiting');
+      const guide = () => guidePoint(c, h.sim.city, h.sim.getLocalAgent())?.label;
+      expect(h.sim.getLocalAgent().insideBuildingId && !guide(), `nothing competes with the first text: ${guide()}`);
       readTexts(c); // [P] opens the phone on the text
       expect(textStage(c) === 2 && !hasNewText(c), 'opening the phone brings the job text, already on screen');
       expect(newest(h).buttons[0].action === 'open-jobly', 'the job text opens Jobly');
+      expect(guide() === 'Garage door', `then the way out: ${guide()}`);
 
       h.menu('accept_freight');
       expect(textStage(c) === 3 && hasNewText(c), 'taking the job sends the next text');
@@ -38,12 +41,17 @@ export const firstSessionScenarios: FirstSessionScenario[] = [
       h.wait(0.1);
       const pin = c.pinnedWaypoint;
       expect(pin?.label === TRUCK_PIN && pin.x === truck.pos.x && pin.z === truck.pos.z, `without a truck, the way to the truck comes first: ${pin?.label}`);
+      expect(guide() === 'Garage door', `the arrow must not point through the wall: ${guide()}`);
+      const buttons = (hauling: boolean) => textThread(c, h.sim.city, 12, hauling).at(-1)!.buttons.map((b) => b.action).join();
+      expect(buttons(false) === 'truck' && buttons(true) === 'job-pin', 'the pickup is offered once you can carry the pallet');
+      expect(newest(h).body.includes('$700'), `the text says what the job pays: ${newest(h).body}`);
       const go = (target: string, radius?: number) => {
         const res = h.goto(target, { radius, timeoutSec: 240 });
         expect(res.status === 'arrived', `${target}: ${res.status}, ${res.distanceRemaining} m left (${res.note ?? ''})`);
       };
       if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
       go(FREIGHT_TRUCK_ID, 3.6);
+      expect(guide() === TRUCK_PIN, `outside, on to the truck: ${guide()}`);
       h.press('enter_exit');
       expect(h.sim.getLocalVehicle()?.id === FREIGHT_TRUCK_ID, 'the free truck should let a new player in');
       expect(c.pinnedWaypoint?.label.startsWith('PICKUP'), `in the truck the pin goes back to the pallet: ${c.pinnedWaypoint?.label}`);
@@ -94,9 +102,9 @@ export const firstSessionScenarios: FirstSessionScenario[] = [
       expect(pin() !== TRUCK_PIN, 'no job, no truck');
 
       take();
-      h.sim.setPinnedWaypoint(jobPin(c, h.sim.city)); // "Show the pickup"
+      h.sim.setPinnedWaypoint(jobPin(c, h.sim.city)); // the player pins the pickup
       h.wait(1);
-      expect(pin().startsWith('PICKUP'), `the button wins and stays: ${pin()}`);
+      expect(pin().startsWith('PICKUP'), `the player's pin wins and stays: ${pin()}`);
 
       take();
       stopTexts(c);
