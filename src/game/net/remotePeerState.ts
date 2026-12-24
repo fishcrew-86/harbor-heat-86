@@ -84,7 +84,8 @@ export function stepRemotePeerMotion(
   const dz = target.pos.z - motion.pos.z;
   const distSq = dx * dx + dy * dy + dz * dz;
 
-  if (distSq > SNAP_DISTANCE_SQ || dt <= 0) {
+  // a floor's worth of height at once is an elevator ride, not a fall
+  if (distSq > SNAP_DISTANCE_SQ || Math.abs(dy) > 4.5 || dt <= 0) {
     motion.pos.x = peer.pos.x;
     motion.pos.y = peer.pos.y;
     motion.pos.z = peer.pos.z;

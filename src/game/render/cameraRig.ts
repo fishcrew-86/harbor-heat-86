@@ -83,6 +83,7 @@ const AIM_FOV_DROP = 12;
 const AIM_BLEND_RATE = 11;
 /** Default vertical field of view; the chase preset widens it with speed. */
 const BASE_FOV = 58;
+const SCOPE_FOV = 11;
 /** Rate (1/s) at which the lens blends from one framing preset to the next (driving, on foot, loading). */
 const PRESET_BLEND_RATE = 5.5;
 
@@ -102,6 +103,8 @@ export class CameraRig {
   public freePose: CameraPose | null = null;
   public debugPreset: { target: DebugTargetId; angle: DebugAngleId } | null = null;
   public isFirstPersonInterior = false;
+  /** Sitting in a seat or looking through a telescope: both are first person, wherever the player is */
+  public viewPose: 'sit' | 'scope' | null = null;
 
   private currentPos = new THREE.Vector3(-54, 4.5, 146);
   private currentLook = new THREE.Vector3(-54, 1.2, 132);
@@ -992,12 +995,12 @@ export class CameraRig {
           collectOccludingVehicles(this.collisionWorld, this.resolvedPos, this.scratch, localVehicle.id, this.occludingVehicleIds);
         }
       }
-    } else if (localAgent.insideBuildingId !== null || this.playMode === 'driver') {
+    } else if (localAgent.insideBuildingId !== null || this.viewPose || this.playMode === 'driver') {
       // Crisp First-Person Interior / Aim Camera (zero wall/roof clipping!)
       this.frameKind = 'fps';
       this.isFirstPersonInterior = true;
       this.hidesLocalBody = true;
-      const eyeY = localAgent.pos.y + 1.56;
+      const eyeY = localAgent.pos.y + (this.viewPose === 'sit' ? 1.12 : 1.56);
       const cosP = Math.cos(localAgent.pitch);
       const sinP = Math.sin(localAgent.pitch);
       targetPos.set(localAgent.pos.x, eyeY, localAgent.pos.z);
@@ -1028,7 +1031,7 @@ export class CameraRig {
       return;
     }
     // Driver and first-person views cut directly to the new pose.
-    this.fovTarget = BASE_FOV;
+    this.fovTarget = this.viewPose === 'scope' ? SCOPE_FOV : BASE_FOV;
     this.presetBlend = 0;
     this.applyPose(this.currentPos, this.currentLook, this.currentPos, dt, false);
   }

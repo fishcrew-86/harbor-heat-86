@@ -17,11 +17,11 @@ Where **Clean Cash** is kept safe from robbery, busts and raids.
 _Avoid_: Account, savings
 
 **Dirty Cash**:
-Money from crime that can't be spent openly until it is **Laundered**. It is physical: either on a player or stored at their **Hideout**.
+Money from crime that can't be spent openly until it is **Laundered**. It is physical: on a player, stored at their **Hideout**, or in a **Front**'s safe until it is laundered.
 _Avoid_: Black money, illegal cash
 
 **Laundering**:
-Turning **Dirty Cash** into **Clean Cash** through a **Front**.
+Turning **Dirty Cash** into **Clean Cash** through a **Front**, bit by bit over time.
 _Avoid_: Washing, cleaning
 
 **Front**:
