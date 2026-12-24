@@ -376,7 +376,7 @@ const FIST_ON_STRAP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(
 const TURN = new THREE.Quaternion();
 
 /** Hi-vis webbing: it still shows on an unlit street */
-const STRAP_MAT = new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.8, metalness: 0.02, emissive: 0xf2c230, emissiveIntensity: 0.16, flatShading: true });
+const STRAP_MAT = new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.8, metalness: 0.02, emissive: 0xf2c230, emissiveIntensity: 0.06, flatShading: true });
 /** The lifting strap a bulk load hangs in (#458): under it and up both sides into the fists. Pass null to put it away. */
 function syncStrap(rig: AgentRig, hold: BulkHold | null, bob: number): void {
   let strap = rig.root.userData.strap as THREE.Group | undefined;
