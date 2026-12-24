@@ -234,6 +234,7 @@ if (S.trunk === 'lid') {
   const w = 0.62, y0 = 0.42, z0 = T0 + 0.08, z1 = zc - 0.06, yt = sh(T0)[0] - 0.02;
   const b = [[-w, y0, z0], [w, y0, z0], [w, y0, z1], [-w, y0, z1]], u = b.map(([x, , z]) => [x, yt, z]);
   both((q) => quad('body', 'trim', [q * w, yt, z0 - 0.06], [q * 0.86 * sh(z1)[1], yt, z0 - 0.06], [q * 0.86 * sh(z1)[1], yt, z1 + 0.08], [q * w, yt, z1 + 0.08], [0, 1, 0]));
+  quad('body', 'trim', [-0.86 * sh(zc)[1], yt - 0.02, zc - 0.012], [0.86 * sh(zc)[1], yt - 0.02, zc - 0.012], [0.86 * sh(zc)[1], topY(zc, 0.86) - 0.004, zc - 0.012], [-0.86 * sh(zc)[1], topY(zc, 0.86) - 0.004, zc - 0.012], [0, 0, -1]); // shuts the boot off from the cabin
   // gutters from that ledge up to the deck, where the deck rises towards the window
   both((q) => zs.slice(1).forEach((z, i) => { const e = (k, y) => [q * 0.84 * sh(k)[1], y, k]; quad('body', 'trim', e(zs[i], yt - 0.03), e(z, yt - 0.03), e(z, topY(z, 0.84)), e(zs[i], topY(zs[i], 0.84)), [-q, 0, 0]); }));
   for (const [a, b2] of [[z0 - 0.07, z0], [z1, z1 + 0.08]]) quad('body', 'trim', [-w, yt, a], [w, yt, a], [w, yt, b2], [-w, yt, b2], [0, 1, 0]);
@@ -381,7 +382,7 @@ if (K === 'sedan' || K === 'police') {
   bars(0.66, 0.2, gy, p ? 5 : 15, p ? 'trim' : 'chrome', p);
   if (!p) { box('body', 'chrome', 0.72, 0.03, 0.04, 0, gy + 0.115, half + 0.012, 0.006); box('body', 'chrome', 0.025, 0.07, 0.02, 0, topY(half - 0.05, 0) + 0.03, half - 0.05, 0.004); }
   both((s) => { lampF(s * 0.46, gy + 0.01, 0.19, 0.13); lampF(s * 0.67, gy + 0.01, 0.17, 0.13); lampF(s * 0.56, gy - 0.105, 0.38, 0.045, s > 0 ? 'turnL' : 'turnR');
-    tailF(s * 0.6, 0.76, 0.4, 0.17); tailF(s * 0.44, 0.76, 0.07, 0.11, 'plate', T0 - 0.004); box('body', m, 0.44, 0.012, 0.03, s * 0.6, 0.76, T0 - 0.022);
+    tailF(s * 0.6, 0.76, p ? 0.44 : 0.4, p ? 0.2 : 0.17); tailF(s * 0.44, 0.76, 0.07, 0.11, 'plate', T0 - 0.004); if (!p) box('body', m, 0.44, 0.012, 0.03, s * 0.6, 0.76, T0 - 0.022);
     box('body', p ? 'trim' : 'chrome', 0.02, 0.035, 1.7, onSide(s, 0, 0.6)[0], 0.6, 0, 0.005);
     if (!p) { box('body', 'chrome', 0.02, 0.03, 0.42, onSide(s, 1.98, 0.6)[0] - s * 0.006, 0.6, 1.97, 0.005); box('body', 'chrome', 0.02, 0.03, 0.36, onSide(s, -1.95, 0.6)[0], 0.6, -1.95, 0.005); box('body', 'chrome', 0.015, 0.03, 1.86, onSide(s, 0, 0.3)[0], 0.3, 0, 0.004); }
   });
@@ -472,7 +473,7 @@ if (K === 'pickup') {
 if (K === 'van') {
   const gy = 0.8; bump(half, 0.48, 0.18, 0.12, 'trim', 0.08); box('body', 'trim', 1.94, 0.16, 0.14, 0, 0.45, T0 - 0.09, 0.02);
   bars(0.96, 0.2, gy, 4, 'trim', true); both((s) => { lampF(s * 0.63, gy + 0.02, 0.2, 0.15); lampF(s * 0.82, gy + 0.02, 0.09, 0.15, s > 0 ? 'turnL' : 'turnR'); 
-    box('body', 'tail', 0.03, 0.34, 0.1, s * 0.985, 1.0, T0 + 0.03, 0.006); box('body', s > 0 ? 'turnL' : 'turnR', 0.03, 0.1, 0.1, s * 0.99, 0.76, T0 + 0.03, 0.006); tailF(s * 0.78, 0.45, 0.24, 0.08, 'tail', T0 - 0.155);
+    box('body', 'tail', 0.09, 0.4, 0.1, s * 0.975, 1.02, T0 + 0.02, 0.006); box('body', s > 0 ? 'turnL' : 'turnR', 0.09, 0.12, 0.1, s * 0.98, 0.74, T0 + 0.02, 0.006); tailF(s * 0.79, 0.45, 0.3, 0.1, 'tail', T0 - 0.155); tailF(s * 0.56, 0.45, 0.12, 0.1, s > 0 ? 'turnL' : 'turnR', T0 - 0.155);
     for (const [z0, z1] of [[-2.45, -1.99], [-1.0, 1.05]]) { stripe('accent', s, z0, z1, 0.98, 0.09); box('body', 'trim', 0.02, 0.1, z1 - z0, onSide(s, 0, 0.6)[0], 0.6, (z0 + z1) / 2, 0.005); }
     rod('body', 'trim', [s * 0.8, C.yr + 0.12, -2.2], [s * 0.8, C.yr + 0.12, 1.0], 0.035); for (const z of [-2.2, -1.1, 0, 1.0]) rod('body', 'trim', [s * 0.8, C.yr + 0.04, z], [s * 0.8, C.yr + 0.12, z], 0.03); });
   for (const z of [-1.7, -0.6, 0.5]) rod('body', 'trim', [-0.8, C.yr + 0.12, z], [0.8, C.yr + 0.12, z], 0.03);
