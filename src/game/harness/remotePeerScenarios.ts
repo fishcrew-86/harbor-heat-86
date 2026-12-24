@@ -5,6 +5,8 @@ import {
   stepRemotePeerMotion,
 } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
+import { isGun } from '../data/gunConfig';
+import { isPrinter } from '../data/itemConfig';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { coop } from './coopRoom';
 import type { AgentHarness } from './agentHarness';
@@ -78,6 +80,7 @@ export const remotePeerScenarios: RemotePeerScenario[] = [
       expect(bulkAgent.masked === true, 'masked peer should propagate masked=true');
       expect(bulkAgent.slots[0] !== null, 'bulk-carrying peer should populate active slot');
       expect(buildSyntheticPeerAgent(motion, makePeer({ heldKind: 'cash_dirty' })).slots[0] !== null, 'so should a peer holding cash (#581)');
+      expect(!isGun('constructor' as never) && !isPrinter('constructor' as never), 'a made-up item must not pass for a real one');
     },
   },
   {
