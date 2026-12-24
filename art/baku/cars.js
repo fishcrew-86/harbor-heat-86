@@ -196,7 +196,7 @@ both((s) => {
   rod('body', 'skin', A(s), F(s), 0.07, 0.05, [0, 0, 1]);
   // the inside of the pillar and of the roof rails is trimmed, or slivers of paint show where they meet
   const inn = (q, dx, dy, dz) => [q[0] - s * dx, q[1] - dy, q[2] - dz];
-  rod('cabin', 'trim', inn(A(s), 0.012, 0, 0.016), inn(F(s), 0.012, 0.012, 0.016), 0.074, 0.05, [0, 0, 1]);
+  rod('cabin', 'trim', inn(A(s), 0.012, 0, 0.016), inn(lerp(A(s), F(s), 1.05), 0.012, 0.012, 0.016), 0.074, 0.05, [0, 0, 1]);
   rod('cabin', 'trim', inn(F(s), 0.014, 0.016, -0.02), inn([s * C.wr, C.yr, C.zR], 0.014, 0.016, 0), 0.056, 0.05, [1, 0, 0]);
   if (s > 0) rod('cabin', 'trim', inn(F(1), 0, 0.004, 0.01), inn(F(-1), 0, 0.004, 0.01), 0.056, 0.036, [0, 0, 1]);
   const c0 = CC(s), c1 = flip(cBase, s), c2 = flip(cTop, s), c3 = RR(s), o = (p) => [p[0] + s * 0.012, p[1], p[2]], i = (p) => [p[0] - s * 0.03, p[1], p[2]];
