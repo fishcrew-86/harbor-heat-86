@@ -23,7 +23,19 @@ export interface PeerStatePacket {
   labBadge?: boolean;
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
+  /** How the vehicle they drive looks (#238). Older clients omit it and show a plain grey one. */
+  car?: PeerCar;
   ts: number;
+}
+
+export interface PeerCar {
+  color: number;
+  accent: number;
+  ram: boolean;
+  /** Steering angle, as VehicleState.steerAngle */
+  steer: number;
+  /** Badly enough hurt to smoke */
+  damaged: boolean;
 }
 
 export type RoomSyncMessage =

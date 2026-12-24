@@ -8,6 +8,12 @@ const YAW_SMOOTH_RATE = 14;
 /** Longest a vehicle is carried on along its course while its next packet is late (s) */
 const MAX_COAST = 0.25;
 
+/** As vehiclePhysics.ts rolls every wheel */
+const WHEEL_RADIUS = 0.38;
+
+/** What a friend's vehicle looks like until their game says */
+export const PLAIN_CAR = { color: 0x3b4452, accent: PLAYER_CREW_COLORS.primary, ram: false };
+
 export interface RemotePeerMotion {
   pos: Vec3;
   yaw: number;
@@ -21,6 +27,9 @@ export interface RemotePeerMotion {
   age: number;
   course: Vec3;
   yawRate: number;
+  /** Their vehicle's wheels: how far they have rolled and which way the front ones point */
+  wheelSpin: number;
+  steer: number;
 }
 
 export function lerpAngle(from: number, to: number, t: number): number {
@@ -43,6 +52,8 @@ export function createRemotePeerMotion(peer: PeerStatePacket): RemotePeerMotion 
     age: 0,
     course: { x: Math.sin(peer.yaw) * peer.speed, y: 0, z: Math.cos(peer.yaw) * peer.speed },
     yawRate: 0,
+    wheelSpin: 0,
+    steer: peer.car?.steer ?? 0,
   };
 }
 
@@ -107,6 +118,10 @@ export function stepRemotePeerMotion(
   }
 
   motion.vehicleArchetype = peer.archetype ?? 'sedan';
+  if (peer.inVehicle && dt > 0) {
+    motion.wheelSpin += (peer.speed / WHEEL_RADIUS) * dt;
+    motion.steer += ((peer.car?.steer ?? 0) - motion.steer) * (1 - Math.exp(-YAW_SMOOTH_RATE * dt));
+  }
   if (dt > 0 && !peer.inVehicle && motion.smoothedSpeed > 0.25) {
     motion.walkPhase += dt * motion.smoothedSpeed * 1.6;
   }
