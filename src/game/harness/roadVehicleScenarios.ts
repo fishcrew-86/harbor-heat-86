@@ -103,6 +103,23 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
     },
   },
   {
+    name: 'new cars: the Boardwalk Parking Ramp is clear for a run-up and a jump',
+    run: () => {
+      const h = new AgentHarness();
+      const ramp = h.sim.city.ramps.find((r) => r.id === 'tideline_garage_ramp')!;
+      const back = ramp.length / 2 + 48; // a sedan's run-up from before the foot
+      h.cheatTeleport(ramp.x - ramp.dirX * back, ramp.z - ramp.dirZ * back, ramp.baseY, Math.atan2(ramp.dirX, ramp.dirZ));
+      const car = h.sim.getLocalVehicle()!;
+      const health = car.health;
+      let top = 0;
+      for (let i = 0; i < 50; i++) {
+        h.hold({ throttle: 1 }, 0.1);
+        top = Math.max(top, car.pos.y);
+      }
+      expect(top > ramp.topY && car.health > health - 10, `got ${top.toFixed(2)} m up, health ${health} to ${car.health.toFixed(0)}`);
+    },
+  },
+  {
     name: 'new cars: the pickup hauls bulk, the others only take small goods',
     run: () => {
       for (const kind of ['pickup', 'muscle', 'offroad', 'exotic'] as const) {

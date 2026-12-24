@@ -5,7 +5,7 @@ import type { BuildingDef, CityConfig, RoadDef, RoadGraphNode } from './types';
 export const MAINLAND = { minX: -500, maxX: 500, minZ: -400, maxZ: 350 };
 const ISLANDS = [
   { id: 'lighthouse', name: 'Lighthouse Island', x: 624, z: -224, halfX: 65, halfZ: 90, runwayLength: 108 },
-  { id: 'smugglers_cay', name: 'Smugglers? Cay', x: 626, z: 340, halfX: 78, halfZ: 77, runwayLength: 92 },
+  { id: 'smugglers_cay', name: "Smugglers' Cay", x: 626, z: 340, halfX: 78, halfZ: 77, runwayLength: 92 },
   { id: 'rocky_island', name: 'Rocky Island', x: -656, z: -244, halfX: 75, halfZ: 93, runwayLength: 84 },
 ] as const;
 
