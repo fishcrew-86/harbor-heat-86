@@ -52,3 +52,17 @@ export function bakeVerticalAO(geo: THREE.BufferGeometry, opts: VerticalAOOption
 
   geo.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
 }
+
+/**
+ * The shading a plain box wall ends up with (dark at the foot, clear at the top, straight in between), for a wall with
+ * openings cut in it: its extra corners partway up would make `bakeVerticalAO` streak.
+ */
+export function bakeLinearAO(geo: THREE.BufferGeometry, { minY, height, bottomFactor = 0.74 }: VerticalAOOptions): void {
+  const pos = geo.attributes.position;
+  const rgb = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, Math.min(1, (pos.getY(i) - minY) / height));
+    rgb.fill(bottomFactor + (1 - bottomFactor) * t, i * 3, i * 3 + 3);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+}
