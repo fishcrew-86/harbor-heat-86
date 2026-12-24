@@ -128,7 +128,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
     map.repeat.set(W / 2, D / 2);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(W - WALL_T * 2, D - WALL_T * 2), new THREE.MeshStandardMaterial({ map, roughness: 0.6 }));
     floor.rotation.x = -N / 2;
-    floor.position.y = 0.07;
+    floor.position.y = 0.1; // over the 8 cm pavement that runs in under some buildings
     floor.receiveShadow = true;
     room.add(floor);
   }

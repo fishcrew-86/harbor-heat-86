@@ -561,6 +561,21 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
     box(m.steel, 0.26, 0.14, 0.5, 0.1, 0.98, 0.06);
     cyl(m.trim, 0.12, 0.03, 0.1, 0.86, d / 2 - 0.12, 'z', 14);
   },
+  flowers: ({ box, cyl, m, w, h }) => {
+    // buckets of cut flowers on a stepped stand
+    const petals = [0xe2587a, 0xf0c040, 0xf2ece0, 0xd8463c, 0xb07ad0, 0xf08a3c];
+    for (const [r, y, z] of [[0, 0.12, 0.2], [1, h * 0.42, -0.2]]) {
+      box(m.wood, w, y, 0.4, 0, y / 2, z);
+      rows(Math.floor(w / 0.46), 0.46, (x, i) => {
+        cyl(m.steel, 0.16, 0.3, x, y + 0.15, z, 'y', 10);
+        for (let k = 0; k < 7; k++) {
+          const a = k * 2.4 + i, q = k ? 0.14 : 0, up = y + 0.5 + (k % 3) * 0.07;
+          box(m.green, 0.03, 0.26, 0.03, x + Math.sin(a) * q * 0.7, up - 0.13, z + Math.cos(a) * q * 0.7);
+          box(m.tint(petals[(i * 2 + r * 3) % 6]), 0.12, 0.1, 0.12, x + Math.sin(a) * q, up, z + Math.cos(a) * q).rotation.y = a;
+        }
+      });
+    }
+  },
   crates: ({ box, m }) => {
     const crate = (w: number, h: number, d: number, x: number, y: number, z: number) => {
       box(m.tint(0xa9824f), w, h, d, x, y + h / 2, z).castShadow = true;

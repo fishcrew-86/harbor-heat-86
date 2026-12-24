@@ -42,7 +42,7 @@ const cafe: Plan = (hw, hd, words) => {
     walls: [], lamps: grid(hw, -hd, hd),
     pieces: [
       { kind: 'bar', x: 0, z: hd - 2.4, turn: 2, len: hw * 1.2 }, ...spread(-hw * 0.5, hw * 0.5, 1.3).map((x): Piece => ({ kind: 'stool', x, z: hd - 3.2 })),
-      ...(hw > 6 ? [-1, 1].map((s): Piece => ({ kind: 'planter', x: s * 3.2, z: -1.4, turn: 1, len: 2.6 })) : []),
+      ...(hw > 6 ? [-1, 1].map((s): Piece => ({ kind: 'flowers', x: s * 3.2, z: -1.4, turn: s > 0 ? 1 : 3, len: 2.4 })) : []),
       w.back('coffee', -1.6), w.back('kitchen', 1.5, { len: 2.6 }), w.back('fridge', hw - 1.4), w.right('jukebox', hd - 2.8, read(words, 'Read the song list')),
       ...[-1, 1].flatMap((s): Piece[] => spread(-hd + 1.5, hd - 4.6, 2.4).flatMap((z): Piece[] => [
         { kind: 'cafe', x: s * (hw - 1.7), z }, { kind: 'stool', x: s * (hw - 0.6), z, turn: s > 0 ? 3 : 1 }, { kind: 'stool', x: s * (hw - 2.7), z, turn: s > 0 ? 1 : 3 }])),
@@ -63,24 +63,39 @@ const office: Plan = (hw, hd, words) => {
       ...[-1, 1].flatMap((s) => spread(2.7, hw - 1.6, 3).flatMap((dx, c) => desks.flatMap((dz, i): Piece[] => [
         { kind: (i + c) % 2 ? 'desk' : 'terminal', x: s * dx, z: dz, turn: 2 }, { kind: 'chair', x: s * dx, z: dz + 1, turn: 2 }]))),
       w.front('sofa', -hw + 1.9, { len: 2.4 }), w.front('plant', hw - 0.7),
-      w.back('bookcase', -hw + 1.8, { len: 2.6 }), { kind: 'desk', x: 0.8, z: hd - 1.7, turn: 2, ...read(words, 'Read the memo') }, { kind: 'chair', x: 0.8, z: hd - 0.7, turn: 2 },
+      ...spread(-hw + 1.8, -2.4, 3.2).map((x) => w.back('bookcase', x, { len: 2.6 })), ...(hw > 8 ? [w.back('sofa', hw * 0.55)] : []),
+      ...(hw > 8 && hd - z > 5 ? [-1, 1].flatMap((s): Piece[] => [
+        { kind: 'desk', x: s * hw * 0.5, z: (z + hd) / 2 - 0.4, len: 3, dep: 1.2 }, ...[-1, 1].flatMap((q) => [-0.8, 0.8].map((x): Piece => ({ kind: 'chair', x: s * hw * 0.5 + x, z: (z + hd) / 2 - 0.4 + q * 1, turn: q > 0 ? 2 : 0 })))]) : []),
+      { kind: 'desk', x: 0.8, z: hd - 1.7, turn: 2, ...read(words, 'Read the memo') }, { kind: 'chair', x: 0.8, z: hd - 0.7, turn: 2 },
       w.right('files', (z + hd) / 2, { len: 1.8 }), w.left('coffee', (z + hd) / 2 - 0.3),
     ],
   };
 };
 
-/** Letterboxes and a sitting area, and the one flat whose door is open */
+/** Letterboxes and a sitting area, and a row of small flats with their doors open */
 const flats: Plan = (hw, hd, words) => {
   const w = against(hw, hd);
   const z = hd - Math.min(7, hd * 1.1);
+  const n = Math.max(1, Math.floor((hw * 2) / 8));
+  const wide = (hw * 2) / n;
+  const homes = Array.from({ length: n }, (_, i) => -hw + wide * (i + 0.5));
   return {
-    walls: [{ along: 'x', at: z, from: -hw, to: hw, gaps: [[-0.8, 0.8]] }],
-    lamps: [...grid(hw, -hd, z), [-hw / 2, (z + hd) / 2], [hw / 2, (z + hd) / 2]],
+    walls: [
+      { along: 'x', at: z, from: -hw, to: hw, gaps: homes.map((x): [number, number] => [x - 0.8, x + 0.8]) },
+      ...homes.slice(1).map((x) => ({ along: 'z' as const, at: x - wide / 2, from: z, to: hd })),
+    ],
+    lamps: [...grid(hw, -hd, z), ...homes.map((x): [number, number] => [x, (z + hd) / 2])],
     pieces: [
       ...spread(-hd + 1.4, z - 1.2, 2.3).map((p) => w.right('lockers', p, { len: 2 })),
-      ...spread(-hd + 2, z - 1.8, 6).flatMap((p): Piece[] => [w.left('sofa', p, { len: 2.4 })]), { kind: 'nightstand', x: 1.8, z: z - 0.35, turn: 2, ...read(words, 'Read the notice') },
-      { kind: 'plant', x: -1.7, z: z - 0.6 }, w.back('bed', -hw + 1.2), w.left('wardrobe', z + 1, { len: 1.4 }), w.back('kitchen', hw - 1.5, { len: 2.6 }),
-      { kind: 'cafe', x: hw - 1.4, z: z + 1.5 }, { kind: 'chair', x: hw - 2.5, z: z + 1.5, turn: 1 }, w.back('tv', 0.2),
+      ...spread(-hd + 2, z - 1.8, 6).flatMap((p): Piece[] => [w.left('sofa', p, { len: 2.4 })]), { kind: 'nightstand', x: homes[n - 1] - 1.8, z: z - 0.35, turn: 2, ...read(words, 'Read the notice') },
+      ...homes.map((x): Piece => ({ kind: 'plant', x: x + 1.7, z: z - 0.6 })),
+      ...homes.flatMap((x, i): Piece[] => {
+        const l = x - wide / 2 + 0.12, r = x + wide / 2 - 0.12;
+        return [
+          w.back(i % 2 ? 'sofa' : 'bed', l + (i % 2 ? 1.5 : 1.1), i % 2 ? { len: 2.4 } : {}), { kind: 'wardrobe', x: l + 0.36, z: z + 1.1, turn: 1, len: 1.4 }, w.back('kitchen', r - 1.4, { len: 2.4 }), w.back('tv', x + 0.35),
+          { kind: 'cafe', x: r - 0.8, z: z + 1.6 }, { kind: 'chair', x: r - 1.8, z: z + 1.6, turn: 1 }, { kind: 'basin', x: r - 0.3, z: z + 3.4, turn: 3 },
+        ];
+      }),
     ],
   };
 };
@@ -98,6 +113,7 @@ const motel: Plan = (hw, hd, words) => {
       ...[-1, 1].flatMap((s) => spread(4, hw - 4, 4.6).flatMap((x) => spread(-hd + 3.6, z - 4.4, 5).flatMap((p): Piece[] => [
         { kind: 'table', x: s * x, z: p, len: 1.4, dep: 1 }, { kind: 'armchair', x: s * x - 1.4, z: p, turn: 1 }, { kind: 'armchair', x: s * x + 1.4, z: p, turn: 3 }, { kind: 'plant', x: s * x, z: p + 1.5 }]))),
       ...[-1, 1].flatMap((s): Piece[] => [
+        ...(hw > 8 ? [w.back('sofa', s * hw * 0.5 - 3, { len: 2.4 }), w.back('desk', s * hw * 0.5 + 3.2), { kind: 'chair', x: s * hw * 0.5 + 3.2, z: hd - 1.6 } as Piece] : []),
         w.back('bed', s * hw * 0.5), w.back('nightstand', s * hw * 0.5 + 1.3), { kind: 'tv', x: s * 0.42, z: z + 3.4, turn: s > 0 ? 1 : 3 },
         s > 0 ? w.right('wardrobe', z + 1.2) : w.left('wardrobe', z + 1.2), s > 0 ? w.right('basin', z + 3.2) : w.left('basin', z + 3.2)]),
     ],
@@ -140,6 +156,9 @@ const workshop = (job: PieceKind): Plan => (hw, hd, words) => {
     pieces: [
       ...(hw > 6 ? spread(-hw / 2 + 0.6, hw / 2 - 0.6, width + 2.2) : [0]).filter(() => hd * 2 > depth + 6).map((x): Piece => ({ kind: job, x, z: 0.9, ...(job === 'engine' ? read(words, 'Read the tag') : {}) })),
       ...spread(-hd + 2, hd - 2.6, 3.4).flatMap((z, i): Piece[] => [w.left(i % 2 ? 'lathe' : 'workbench', z), w.right(i % 2 ? 'shelf' : 'lathe', z)]),
+      // in the big shops the floor between the door and the jobs is stacked with work in hand
+      ...(hw > 6 && hd > 7 ? [-1, 1].flatMap((s) => spread(3.2, hw - 4.6, 3.6).flatMap((x, i): Piece[] => [
+        { kind: i % 2 ? 'crates' : 'workbench', x: s * x, z: -hd * 0.5 }, ...(hd > 9.5 && depth < 2 ? [{ kind: i % 2 ? 'lathe' : 'crates', x: s * x, z: hd * 0.52, turn: 2 } as Piece] : [])])) : []),
       w.back('lockers', -1.4, { len: 2.4 }), w.back('desk', 1.4, read(words, 'Read the job sheet')), w.front('crates', -hw + 2.4), w.front('crates', hw - 2.4),
     ],
   };
@@ -195,7 +214,7 @@ const bathhouse: Plan = (hw, hd, words) => {
     walls: [], lamps: grid(hw, -hd, hd),
     pieces: [
       { kind: 'pool', x: 0, z: 1.6, len: hw * 0.95, dep: hd * 0.8 }, ...spread(-1.5, hd - 2.4, 1.7).flatMap((z): Piece[] => [w.left('lounger', z, { turn: 1, x: -hw + 1.05 }), w.right('lounger', z, { turn: 3, x: hw - 1.05 })]),
-      w.front('counter', -hw + 2.8, read(words, 'Read the rules')), w.front('lockers', hw - 2.8, { len: 3.4 }), w.back('plant', -hw + 0.8), w.back('plant', hw - 0.8), w.back('planter', 0),
+      w.front('counter', -hw + 2.8, read(words, 'Read the rules')), w.front('lockers', hw - 2.8, { len: 3.4 }), w.back('plant', -hw + 0.8), w.back('plant', hw - 0.8), w.back('flowers', 0),
     ],
   };
 };
@@ -246,7 +265,7 @@ export const TRADES: Record<string, [door: DoorSide, look: RoomLook, plan: Plan,
   link_needle_and_thread: ['south', L.shop, shop('rack'), 'SIGN: "Alterations while you wait. Questions while you leave."'],
   link_newsstand: ['south', L.shop, shop('shelf'), 'HEADLINE: "MAYOR DENIES EVERYTHING, IN ORDER."'],
   link_camera_shop: ['south', L.shop, shop('shelf'), 'SIGN: "One hour photo. We do look at them."'],
-  link_plant_shop: ['south', { ...L.shop, wall: 0xb9c7a4 }, shop('planter', 'coffee'), 'SIGN: "Funeral wreaths: ask about our regulars\' discount."'],
+  link_plant_shop: ['south', { ...L.shop, wall: 0xb9c7a4 }, shop('flowers', 'coffee'), 'SIGN: "Funeral wreaths: ask about our regulars\' discount."'],
   bldg_front_pawn: ['east', L.shop, shop('shelf'), 'SIGN: "No refunds. No receipts. No eye contact."'],
   tideline_cafe: ['south', L.cafe, cafe, 'SONG LIST: "B4 is broken. B4 is always broken."'],
   exchange_telegraph: ['south', L.office, office, 'MEMO: "We sell news. We do not become it. See me, Dale."'],
