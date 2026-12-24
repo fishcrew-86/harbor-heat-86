@@ -851,6 +851,13 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       const onPavement = (p: { x: number; z: number }) => nav.isWalkable(p.x, p.z) && nav.crossingAt(p.x, p.z) === null;
       // at a junction, where a car waits for its turn until nobody is crossing
       const ahead = fleet.cars.flatMap((car) => data.lanes[car.lane].stops.filter((s) => s.distance > car.s + 8 && s.distance > car.path.length - 12).map((stop) => ({ car, stop })));
+      // the crossing a patrol is closest to, so that an officer comes by and finds the body
+      const police = h.sim.agents.filter((a) => a.isPolice && a.alive);
+      const beat = ({ stop }: (typeof ahead)[number]) => {
+        const { x0, x1, z0, z1 } = crossings[stop.crossing - 1].strip;
+        return Math.min(...police.map((a) => Math.hypot(a.pos.x - (x0 + x1) / 2, a.pos.z - (z0 + z1) / 2)));
+      };
+      if (respond) ahead.sort((a, b) => beat(a) - beat(b));
       const found = ahead.find(({ car, stop }) => {
         const { x0, x1, z0, z1 } = crossings[stop.crossing - 1].strip;
         // traffic takes anyone within 0.4 m of the strip for someone about to cross

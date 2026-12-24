@@ -1,4 +1,4 @@
-import type { Vec3, VehicleArchetypeId } from '../data/types';
+import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 
 export interface PeerStatePacket {
   peerId: string;
@@ -16,11 +16,17 @@ export interface PeerStatePacket {
   heat: number;
   /** Optional on-foot pose hints (#342); older clients omit these and show a normal walk. */
   masked?: boolean;
+  /** Putting the mask on or taking it off (#545) */
+  maskUp?: MaskUpState;
   aiming?: boolean;
   carryingBulk?: boolean;
   /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */
   keycard?: boolean;
   labBadge?: boolean;
+  /** A spot they marked on the map for the crew (#398) */
+  pin?: { x: number; z: number };
+  /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
+  riding?: { driverId: string; seat: number };
   ts: number;
 }
 

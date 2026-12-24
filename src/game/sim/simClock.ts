@@ -19,6 +19,20 @@ export function tickTownClock(clock: TownClock, dt: number): void {
   }
 }
 
+/** The Town Clock a save was left at; saves from before it was stored fall back to the rent clock */
+export function restoreTownClock(save: { dayLengthSec: number; dayTimeSec: number; day: number; townClock?: { timeSec: number; day: number } }): TownClock {
+  const { timeSec, day } = save.townClock ?? {};
+  const valid = Number.isFinite(timeSec) && Number.isFinite(day) && timeSec! >= 0 && timeSec! < save.dayLengthSec && day! >= 1;
+  return valid ? createTownClock(save.dayLengthSec, timeSec, day) : createTownClock(save.dayLengthSec, save.dayTimeSec, save.day);
+}
+
+const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI'];
+
+/** The day the HUD and the phone show */
+export function townWeekday(clock: Pick<TownClock, 'day'>): { weekday: string; week: number } {
+  return { weekday: WEEKDAYS[(clock.day - 1) % WEEKDAYS.length] ?? `DAY ${clock.day}`, week: Math.floor((clock.day - 1) / WEEKDAYS.length) + 1 };
+}
+
 /** 0..24 hour clock starting at 06:00 when timeSec === 0 (matches economy.ts gameHours). */
 export function townHours(clock: Pick<TownClock, 'timeSec' | 'dayLengthSec'>): number {
   const frac = Math.min(0.9999, Math.max(0, clock.timeSec / clock.dayLengthSec));

@@ -1,71 +1,85 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import type { TrafficFleet } from '../sim/traffic';
-import { buildCarBody } from './vehicleBodies';
+import { ROAD_LAYOUT } from '../data/roadLayout';
+import { TRAFFIC_KINDS, trafficKind, type TrafficFleet } from '../sim/traffic';
 
+type Kind = (typeof TRAFFIC_KINDS)[number];
 const paints = [0x982f31, 0x3b8291, 0xe5c898, 0x434e75, 0xce6829, 0x40725e, 0xb8c2ca, 0x693c53];
-const radius = 0.38;
-const metal = (color: number) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.55, metalness: 0.24 });
+const metal = (color: number) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.5, metalness: 0.2 });
 const lamp = () => new THREE.MeshBasicMaterial({ toneMapped: false });
 
-// Collapse the existing civilian model into one instance batch per surface.
-function model(style: 'sedan' | 'coupe', count: number, root: THREE.Group) {
-  const { length: l, width: w } = VEHICLE_ARCHETYPES[style];
-  const paint = metal(0xffffff), head = lamp(), tail = lamp(), left = lamp(), right = lamp();
-  const trim = metal(0x20222c), chrome = metal(0xb9bec5);
-  const { group, profile } = buildCarBody(style, l, w, radius, {
-    body: paint, accent: chrome, trim, chrome, glass: metal(0x294055), head, tail,
-    white: metal(0xefe3cb), grille: trim,
-  });
-  for (const side of [-1, 1]) {
-    for (const front of [true, false]) {
-      const light = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.07), side < 0 ? right : left);
-      light.position.set(side*(w/2-0.12), front ? profile.yNose - (style === 'coupe' ? 0.13 : 0.2) :
-        profile.yDeck-0.2, (front ? 1 : -1)*(l/2+0.075));
-      group.add(light);
+/** Every piece of the named parts under one material (or all but one), merged in the model's own space */
+function merged(scene: THREE.Group, parts: string[], want: (material: string) => boolean, tint = false): THREE.BufferGeometry | null {
+  scene.updateMatrixWorld(true);
+  const pieces: THREE.BufferGeometry[] = [];
+  for (const name of parts) scene.getObjectByName(name)?.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !want(o.material.name)) return;
+    const source = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const geo = new THREE.BufferGeometry().setAttribute('position', source.attributes.position).setAttribute('normal', source.attributes.normal);
+    if (tint) {
+      const { r, g, b } = o.material.color;
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: geo.attributes.position.count }, () => [r, g, b]).flat(), 3));
     }
-  }
-  group.updateMatrixWorld();
-  const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  group.traverse(o => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
-    geo.applyMatrix4(o.matrixWorld);
-    geo.deleteAttribute('uv');
-    const list = parts.get(o.material) ?? [];
-    list.push(geo);
-    parts.set(o.material, list);
+    pieces.push(geo.applyMatrix4(o.matrixWorld));
   });
-  const batches = Array.from(parts, ([material, pieces]) => {
-    const batch = new THREE.InstancedMesh(mergeGeometries(pieces), material, count);
-    batch.castShadow = material === paint;
+  return pieces.length ? mergeGeometries(pieces) : null;
+}
+
+/** One instance batch per paint that changes, and one for the rest. The glass is dark, since nobody models the driver. */
+function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group) {
+  const paint = metal(0xffffff), head = lamp(), tail = lamp(), left = lamp(), right = lamp(), glass = metal(0x22323f);
+  const rest = metal(0xffffff);
+  rest.vertexColors = true;
+  const own: Record<string, THREE.Material> = { skin: paint, head, tail, turnL: left, turnR: right, glass };
+  const batches = [...Object.entries(own), ['', rest] as const].flatMap(([name, material]) => {
+    const geometry = merged(scene, ['body', 'glass', 'hatch', 'trunk'], (m) => (name ? m === name : !own[m]), !name);
+    if (!geometry) return [];
+    const batch = new THREE.InstancedMesh(geometry, material, count);
+    batch.castShadow = material === paint || material === glass;
     batch.receiveShadow = true;
+    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    batch.frustumCulled = false; // the fleet moves across the entire district
+    batch.count = 0;
     root.add(batch);
-    return batch;
+    return [batch];
   });
-  return { paint, head, tail, left, right, batches, axle: profile.axleZ, track: w/2-0.16, used: 0 };
+  return { paint, head, tail, left, right, batches, used: 0 };
 }
 
 export class TrafficMeshes {
   readonly root = new THREE.Group();
-  private models: ReturnType<typeof model>[];
+  private models: Partial<Record<Kind, ReturnType<typeof model>>> = {};
+  private disposed = false;
   private tyres: THREE.InstancedMesh;
   private hubs: THREE.InstancedMesh;
   private shade: THREE.InstancedMesh;
   private transform = new THREE.Matrix4();
   private local = new THREE.Matrix4();
+  private readonly flip = new THREE.Matrix4().makeRotationY(Math.PI);
   private color = new THREE.Color();
+  private readonly size = new THREE.Vector3();
   private readonly frustum = new THREE.Frustum();
-  // Covers the entire coupe or sedan, including lights, wheels and contact shadow.
+  // Covers the entire car, including lights, wheels and contact shadow.
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 4);
 
-  constructor(count: number) {
-    this.models = [model('sedan', count, this.root), model('coupe', count, this.root)];
+  /** `load` fetches the car models; the wheels and shadows are there from the start */
+  constructor(count: number, load?: (kind: Kind) => Promise<THREE.Group>) {
+    const { wheelR } = ROAD_LAYOUT.sedan;
     const wheel = (r: number, width: number, color: number) => new THREE.InstancedMesh(
       new THREE.CylinderGeometry(r, r, width, 12).rotateZ(Math.PI/2), metal(color), count*4);
-    this.tyres = wheel(radius, 0.28, 0x191a20);
-    this.hubs = wheel(0.21, 0.30, 0xc7c9cb);
+    this.tyres = wheel(wheelR, 0.23, 0x191a20);
+    this.hubs = wheel(wheelR * 0.62, 0.25, 0xc7c9cb);
+    if (load) for (const kind of TRAFFIC_KINDS) load(kind).then((scene) => {
+      if (this.disposed) return;
+      this.models[kind] = model(kind, scene, count, this.root);
+      if (kind !== 'sedan') return;
+      const tyre = merged(scene, ['wheel'], (m) => m === 'tyre'), hub = merged(scene, ['wheel'], (m) => m !== 'tyre', true);
+      if (tyre) this.tyres.geometry = tyre;
+      if (hub) {
+        this.hubs.geometry = hub;
+        this.hubs.material = Object.assign(metal(0xffffff), { vertexColors: true });
+      }
+    }).catch((err) => console.warn(`Could not load the ${kind} for traffic`, err));
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.8, 4).rotateX(-Math.PI/2),
       new THREE.MeshBasicMaterial({ color: 0x090b12, transparent: true, opacity: 0.45, depthWrite: false }), count);
     this.root.add(this.tyres, this.hubs, this.shade);
@@ -82,10 +96,10 @@ export class TrafficMeshes {
       this.frustum.setFromProjectionMatrix(this.transform.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     }
     const dark = hour < 6 || hour >= 18;
-    for (const m of this.models) m.used = 0;
+    for (const m of Object.values(this.models)) m.used = 0;
     let wheels = 0, shadows = 0;
     for (const car of cars) {
-      const m = this.models[car.id % 3 === 0 ? 1 : 0];
+      const kind = trafficKind(car.id), m = this.models[kind];
       const old = car.previous, delta = car.yaw-old.yaw;
       const x = old.x + alpha*(car.pos.x-old.x), z = old.z + alpha*(car.pos.z-old.z);
       this.bounds.center.set(x, 0.8, z);
@@ -94,7 +108,7 @@ export class TrafficMeshes {
       const world = this.transform.makeRotationY(yaw).setPosition(x, 0, z);
       const intent = car.change?.signal ?? (car.path.length-car.s < 22 ? car.path.turn : 0);
       const signal = (seconds + car.id*0.17) % 0.8 < 0.4 ? intent : 0;
-      for (const batch of m.batches) {
+      if (m) for (const batch of m.batches) {
         batch.setMatrixAt(m.used, world);
         const mat = batch.material;
         if (mat === m.paint) batch.setColorAt(m.used, this.color.setHex(paints[car.id % paints.length]));
@@ -105,11 +119,13 @@ export class TrafficMeshes {
           batch.setColorAt(m.used, this.color.setHex(lit ? 0xffa009 : 0x663008).multiplyScalar(lit ? 2 : 1));
         }
       }
-      m.used++;
-      const angle = (car.travel - (1-alpha)*car.speed/60)/radius;
+      if (m) m.used++;
+      const { wheelR, axles, track } = ROAD_LAYOUT[kind];
+      const angle = (car.travel - (1-alpha)*car.speed/60)/wheelR;
       for (let i = 0; i < 4; i++) {
-        const wheel = this.local.makeRotationX(angle)
-          .setPosition(i%2 ? m.track : -m.track, radius, i<2 ? m.axle : -m.axle).premultiply(world);
+        // the modelled hub faces +x, so the right-hand wheels are turned round
+        const wheel = (i%2 ? this.local.makeRotationX(angle) : this.local.makeRotationX(-angle).premultiply(this.flip))
+          .scale(this.size.setScalar(wheelR / ROAD_LAYOUT.sedan.wheelR)).setPosition(i%2 ? track : -track, wheelR, axles[i<2 ? 1 : 0]).premultiply(world);
         this.tyres.setMatrixAt(wheels, wheel);
         this.hubs.setMatrixAt(wheels++, wheel);
       }
@@ -117,7 +133,7 @@ export class TrafficMeshes {
     }
     this.tyres.count = this.hubs.count = wheels;
     this.shade.count = shadows;
-    for (const m of this.models) for (const batch of m.batches) batch.count = m.used;
+    for (const m of Object.values(this.models)) for (const batch of m.batches) batch.count = m.used;
     for (const o of this.root.children) if (o instanceof THREE.InstancedMesh) {
       o.visible = o.count > 0;
       if (!o.visible) continue;
@@ -127,6 +143,7 @@ export class TrafficMeshes {
   }
 
   dispose() {
+    this.disposed = true;
     for (const o of this.root.children) if (o instanceof THREE.InstancedMesh) {
       o.geometry.dispose();
       o.material.dispose();
