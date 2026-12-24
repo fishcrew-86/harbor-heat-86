@@ -1,3 +1,4 @@
+import { clampToEdge, type CrewMarker } from './crewMarkers';
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
 import { sampleHeightfield } from '../data/terrain';
@@ -72,8 +73,8 @@ export function gpsPlaces(city: CityConfig): GpsPlace[] {
 }
 
 /** Prefer named places and nearby intersections, then accept a point on the visible roadway. */
-export function pickGpsPin(city: CityConfig, places: GpsPlace[], x: number, z: number, placeRadius: number, roadRadius: number): Waypoint | null {
-  let best: GpsPlace | null = null;
+export function pickGpsPin(city: CityConfig, places: Waypoint[], x: number, z: number, placeRadius: number, roadRadius: number): Waypoint | null {
+  let best: Waypoint | null = null;
   let bestDist = placeRadius;
   for (const p of places) {
     const d = Math.hypot(p.x - x, p.z - z);
@@ -141,6 +142,8 @@ export class GpsMinimap {
   private readonly overlay = document.createElement('dialog');
   private readonly context: CanvasRenderingContext2D;
   private readonly places: GpsPlace[];
+  private crew: readonly CrewMarker[] = [];
+  private readonly crewKey = document.createElement('span');
   private zoom = 1;
   private route: RoadGraphNode[] = [];
   private routeKey = '';
@@ -227,6 +230,8 @@ export class GpsMinimap {
       ['#8fbfaa', '▬', 'Open bridge'],
       ['#ef705d', '▬', 'Barricaded bridge'],
     ].map(([c, s, t]) => `<span><b style="color:${c}">${s}</b> ${t}</span>`).join('');
+    this.crewKey.innerHTML = '<b style="color:#c08bff">▼</b> Friend · <b style="color:#c08bff">⚑</b> their pin';
+    legend.append(this.crewKey);
     this.overlay.append(toolbar, help, legend);
     container.appendChild(this.overlay);
     this.overlay.addEventListener('cancel', (event) => {
@@ -239,7 +244,7 @@ export class GpsMinimap {
       const bounds = canvas.getBoundingClientRect();
       const x = this.centerX + ((event.clientX - bounds.left) * canvas.width / bounds.width - canvas.width / 2) / this.scale;
       const z = this.centerZ + ((event.clientY - bounds.top) * canvas.height / bounds.height - canvas.height / 2) / this.scale;
-      const pin = pickGpsPin(city, this.places, x, z, 14 / this.scale, 24 / this.scale);
+      const pin = pickGpsPin(city, [...this.crew.flatMap(({ pin }) => pin ?? []), ...this.places], x, z, 14 / this.scale, 24 / this.scale);
       if (pin) setWaypoint(pin);
     });
     canvas.addEventListener('contextmenu', (event) => {
@@ -319,8 +324,11 @@ export class GpsMinimap {
 
   draw(player: Vec3, yaw: number, waypoint: Waypoint | null, closedBridges: string[],
     zones: readonly import('../sim/perception').SearchZone[] = [],
-    vans: readonly { slot: number; pos: Vec3 }[] | null = null): void {
+    vans: readonly { slot: number; pos: Vec3 }[] | null = null,
+    crew: readonly CrewMarker[] = []): void {
     const { canvas, context: ctx, city } = this;
+    this.crew = crew;
+    this.crewKey.hidden = !crew.length;
     // Reuse the corner GPS and its world projection for dispatch.
     if (!this.open) {
       const size = vans ? FULL_SIZE : CORNER_SIZE;
@@ -509,6 +517,11 @@ export class GpsMinimap {
         ctx.fillStyle = closed ? '#ef705d' : '#bfe8d4';
         ctx.fillText(closed ? 'BLOCKED' : 'OPEN', x, y);
       }
+      // friends keep their own spot clear of place names
+      for (const { pos } of crew) {
+        const x = mapX(pos.x), y = mapZ(pos.z);
+        taken.push({ left: x - 24, right: x + 24, top: y - 12, bottom: y + 30 });
+      }
       this.drawPlaces(mapX, mapZ, width, height, taken);
     }
 
@@ -556,12 +569,19 @@ export class GpsMinimap {
       }
       ctx.restore();
     }
+    this.drawCrew(mapX, mapZ, width, height);
     // player arrow: points where you face. Forward is (sin yaw, cos yaw) in x/z, so yaw 0 faces +z (south, down
     // the map); the arrow is drawn pointing down and turned by -yaw.
+    this.drawArrow(mapX(player.x), mapZ(player.z), yaw, '#f9f3e6');
+  }
+
+  private drawArrow(x: number, y: number, yaw: number, color: string, size = 1): void {
+    const ctx = this.context;
     ctx.save();
-    ctx.translate(mapX(player.x), mapZ(player.z));
+    ctx.translate(x, y);
     ctx.rotate(-yaw);
-    ctx.fillStyle = '#f9f3e6';
+    ctx.scale(size, size);
+    ctx.fillStyle = color;
     ctx.strokeStyle = '#202524';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -573,6 +593,54 @@ export class GpsMinimap {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+  }
+
+  /** Friends as arrows in their own colour, and the spots they pinned. The corner map keeps far ones at its edge. */
+  private drawCrew(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number): void {
+    const ctx = this.context;
+    const spot = (p: { x: number; z: number }, inset: number) => {
+      const at = clampToEdge(mapX(p.x), mapZ(p.z), width, height, inset);
+      return this.open && at.off ? null : at;
+    };
+    for (const { pin, color } of this.crew) {
+      const at = pin && spot(pin, 20);
+      if (!at) continue;
+      // a map pin with its tip on the spot
+      ctx.beginPath();
+      ctx.arc(at.x, at.y - 13, 6.5, Math.PI * 0.85, Math.PI * 2.15);
+      ctx.lineTo(at.x, at.y);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#202524';
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(at.x, at.y - 13, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#202524';
+      ctx.fill();
+    }
+    for (const { pos, yaw, label, color } of this.crew) {
+      const at = spot(pos, 16);
+      if (!at) continue;
+      this.drawArrow(at.x, at.y, yaw, color, this.open ? 1.6 : 1.3);
+      // a name tag in their colour, which reads over streets and other names
+      ctx.font = '700 12px system-ui, sans-serif';
+      const w = ctx.measureText(label).width + 10;
+      const left = Math.max(2, Math.min(width - w - 2, at.x - w / 2));
+      const top = at.y > height - 34 ? at.y - 30 : at.y + 13;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#202524';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.rect(left, top, w, 16);
+      ctx.stroke();
+      ctx.fill();
+      ctx.fillStyle = '#202524';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(label, left + 5, top + 12.5);
+    }
   }
 
   private drawPlaces(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number, taken: Rect[]): void {

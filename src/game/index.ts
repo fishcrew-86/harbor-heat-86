@@ -55,6 +55,7 @@ import { AgentHarness } from './harness/agentHarness';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
 import { PoseInterpolator } from './render/poseInterpolation';
 import { batchStaticMeshes } from './render/staticBatcher';
+import { crewMarkers } from './render/crewMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
 
 export type HudPanelId = 'phone' | 'hideout' | 'map' | 'help' | 'debug';
@@ -263,7 +264,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     showDebug
   );
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
-  const gps = new GpsMinimap(container, sim.city, (point) => sim.setPinnedWaypoint(point));
+  const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point));
 
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
@@ -676,7 +677,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (overlaysVisible || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
-        hud.hideoutOpen && snap.dispatch.near ? snap.dispatch.vans : null);
+        hud.hideoutOpen && snap.dispatch.near ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint));
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
 
