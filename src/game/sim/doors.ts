@@ -7,13 +7,13 @@ import type { SolidBox } from './math';
  * hideout units and sliding doors on the hangars. They are derived from each building's `interior`, so a new hideout
  * or hangar gets its door without extra data.
  *
- * Shops and public buildings have push-through swing doors (#280): two leaves on a spring that swing away from whoever
+ * Shops, public buildings and the lab have push-through swing doors (#280): two leaves on a spring that swing away from whoever
  * walks into them and fall shut behind. They give way to everyone, so they have no button and block nothing.
  */
 export interface DoorDef {
   id: string;
   buildingId: string;
-  kind: 'rollup' | 'slide' | 'swing';
+  kind: 'rollup' | 'slide' | 'swing' | 'security';
   label: string;
   /** Centre of the opening on the door's own plane, at floor level */
   x: number;
@@ -28,6 +28,8 @@ export interface DoorDef {
   accent: number;
   /** A swing door's look: glass for shops, solid below the window for public buildings */
   solid?: boolean;
+  /** A security door only a heist opens; other security doors open for a keycard */
+  vault?: boolean;
 }
 
 export interface DoorState {
@@ -50,6 +52,8 @@ export interface DoorUser {
   driving: boolean;
   /** Doors of this building open by themselves as the user arrives */
   ownsBuildingId: string | null;
+  /** Carries something the building's security doors accept */
+  hasAccess?: (buildingId: string) => boolean;
 }
 
 export interface DoorBody {
@@ -63,8 +67,9 @@ export interface DoorBody {
 }
 
 const NORMAL: Record<DoorSide, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
-const OPEN_SEC = { rollup: 1.6, slide: 3 };
-const CLOSE_SEC = { rollup: 2.2, slide: 3.6 };
+const OPEN_SEC = { rollup: 1.6, slide: 3, security: 0.5 };
+const CLOSE_SEC = { rollup: 2.2, slide: 3.6, security: 0.9 };
+const VAULT_OPEN_SEC = 2.6;
 /** How long a door waits after the last person near it has gone, and after someone presses its button */
 const LINGER_SEC = 1.5;
 const BUTTON_HOLD_SEC = 6;
@@ -87,8 +92,8 @@ const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, c
 export function buildSwingDoors(city: CityConfig): DoorDef[] {
   return city.buildings.flatMap((b) => {
     const intr = b.interior;
-    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop')) return [];
-    const sides = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])].filter((s) => s !== undefined);
+    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop' && intr.role !== 'lab')) return [];
+    const sides = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])].filter((s): s is DoorSide => s !== undefined && s !== intr.dockSide);
     return sides.map((side): DoorDef => {
       const [nx, nz] = NORMAL[side];
       const off = intr.doorOffsets?.[side] ?? 0;
@@ -98,7 +103,7 @@ export function buildSwingDoors(city: CityConfig): DoorDef[] {
         id: `${b.id}_door_${side}`, buildingId: b.id, kind: 'swing', label: 'door',
         x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
         width: size.width, height: size.height, wallThickness: intr.wallThickness,
-        accent: PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, solid: intr.dressing !== undefined,
+        accent: PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, solid: intr.dressing !== undefined && !intr.dressing.startsWith('credit_tower'),
       };
     });
   });
@@ -107,19 +112,34 @@ export function buildSwingDoors(city: CityConfig): DoorDef[] {
 export function buildGarageDoors(city: CityConfig): DoorDef[] {
   return city.buildings.flatMap((b) => {
     const intr = b.interior;
-    if (!intr || (intr.role !== 'hideout' && intr.role !== 'hangar')) return [];
+    if (!intr || (intr.role !== 'hideout' && intr.role !== 'hangar' && !intr.dockSide)) return [];
+    const side = intr.dockSide ?? intr.doorSide;
     const kind = intr.role === 'hangar' ? 'slide' as const : 'rollup' as const;
-    const [nx, nz] = NORMAL[intr.doorSide];
-    const off = intr.doorOffsets?.[intr.doorSide] ?? 0;
-    const size = intr.doorSizes?.[intr.doorSide] ?? { width: intr.doorWidth, height: intr.doorHeight };
+    const [nx, nz] = NORMAL[side];
+    const off = intr.doorOffsets?.[side] ?? 0;
+    const size = intr.doorSizes?.[side] ?? { width: intr.doorWidth, height: intr.doorHeight };
     // a roll-up door runs in the middle of the wall, so its slats disappear up into the lintel
     const out = (nx ? b.width : b.depth) / 2 - (kind === 'rollup' ? intr.wallThickness / 2 : 0);
     return [{
-      id: `${b.id}_door`, buildingId: b.id, kind, label: kind === 'slide' ? 'hangar door' : 'garage door',
+      id: `${b.id}_door`, buildingId: b.id, kind, label: intr.dockSide ? 'loading dock' : kind === 'slide' ? 'hangar door' : 'garage door',
       x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
       width: size.width, height: size.height, wallThickness: intr.wallThickness, accent: b.accentColor ?? b.color,
     }];
   });
+}
+
+/** The keycard doors inside buildings, from the map */
+export function buildSecurityDoors(city: CityConfig): DoorDef[] {
+  return (city.securityDoors ?? []).map((d) => ({ ...d, kind: 'security', wallThickness: d.vault ? 0.5 : 0.3, accent: d.vault ? 0xd9a62e : 0x14b8a6 }));
+}
+
+/** A shut security door right in front of the user that won't open for them, for the prompt */
+export function lockedDoorAhead(doors: readonly DoorState[], u: DoorUser): DoorState | null {
+  return doors.find(({ def, open, hold }) => {
+    if (def.kind !== 'security' || u.driving || open > 0 || hold > 0 || !levelWith(def, u.pos)) return false;
+    const { out, along } = toDoor(def, u.pos);
+    return out > 0 && out < 2 && Math.abs(along) < def.width / 2 + 0.5 && facing(def, u, out) && !(!def.vault && u.hasAccess?.(def.buildingId));
+  }) ?? null;
 }
 
 /** A point in door space: `out` metres in front of the door (negative inside), `along` metres from its centre */
@@ -142,6 +162,7 @@ function sensed(d: DoorDef, u: DoorUser): boolean {
   if (!levelWith(d, u.pos)) return false;
   const { out, along } = toDoor(d, u.pos);
   if (Math.abs(along) > d.width / 2 + (u.driving ? 2.5 : 1)) return false;
+  if (d.kind === 'security') return !u.driving && (out < 0 ? out > -2.4 : out < 2.6 && !d.vault && Boolean(u.hasAccess?.(d.buildingId)));
   if (out < 0) return u.driving ? out > -11 && facing(d, u, out) : out > -3.2;
   if (u.ownsBuildingId !== d.buildingId) return false;
   return u.driving ? out < 14 + Math.abs(u.speed) * 0.9 && facing(d, u, out) : out < 5;
@@ -150,15 +171,16 @@ function sensed(d: DoorDef, u: DoorUser): boolean {
 /** A shut door the user could open with [E]: from outside, close by on foot or lined up in front of it in a car */
 export function doorInReach(doors: readonly DoorState[], u: DoorUser): DoorState | null {
   return doors.find(({ def, open, hold }) => {
-    if (def.kind === 'swing' || open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
+    if (def.kind === 'swing' || def.kind === 'security' || open > 0.05 || hold > 0 || !levelWith(def, u.pos)) return false;
     const { out, along } = toDoor(def, u.pos);
     if (out < 0 || out > (u.driving ? 14 : 3.5) || Math.abs(along) > def.width / 2 + (u.driving ? 0 : 1.5)) return false;
     return facing(def, u, out);
   }) ?? null;
 }
 
-export function pressDoor(door: DoorState): void {
-  door.hold = Math.max(door.hold, BUTTON_HOLD_SEC);
+/** Holds a door open: for its button's few seconds, or for as long as a release asks */
+export function pressDoor(door: DoorState, holdSec = BUTTON_HOLD_SEC): void {
+  door.hold = Math.max(door.hold, holdSec);
 }
 
 /** How far ahead of its centre a moving body touches a door: a walker's hand or leading foot, a car's bumper */
@@ -237,7 +259,7 @@ export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[
     })) door.hold = LINGER_SEC;
     const before = door.open;
     door.open = door.hold > 0
-      ? Math.min(1, before + dt / OPEN_SEC[def.kind])
+      ? Math.min(1, before + dt / (def.vault ? VAULT_OPEN_SEC : OPEN_SEC[def.kind]))
       : Math.max(0, before - dt / CLOSE_SEC[def.kind]);
     door.moving = Math.sign(door.open - before) as DoorState['moving'];
     moved ||= door.moving !== 0;
@@ -254,6 +276,9 @@ export function slidePanels(def: DoorDef, open: number): { along: number; out: n
   ]);
 }
 
+/** A security door's two leaves part into the wall: their centres along the opening */
+export const securityLeaves = (def: DoorDef, open: number): number[] => [-1, 1].map((s) => s * def.width * (0.25 + 0.5 * open));
+
 /** What the doors block right now. A roll-up's box rises with its bottom edge; a sliding door's panels part. */
 export function buildDoorColliders(doors: readonly DoorState[]): SolidBox[] {
   return doors.flatMap(({ def, open }) => {
@@ -266,6 +291,7 @@ export function buildDoorColliders(doors: readonly DoorState[]): SolidBox[] {
       return { id, minX: cx - hx, maxX: cx + hx, minZ: cz - hz, maxZ: cz + hz, minY, maxY: def.baseY + def.height };
     };
     if (def.kind === 'slide') return slidePanels(def, open).map((p, i) => box(`${def.id}_${i}`, p.along, p.out, p.width, def.baseY));
+    if (def.kind === 'security') return open >= 0.98 ? [] : securityLeaves(def, open).map((along, i) => box(`${def.id}_${i}`, along, 0, def.width / 2, def.baseY));
     return open >= 0.98 ? [] : [box(def.id, 0, 0, def.width, def.baseY + def.height * open)];
   });
 }

@@ -42,8 +42,9 @@
    - **Don't double up:** Run `npm run work:next` before starting an issue; start with `npm run work:start -- <issue>` (or open a draft PR) so the other agent sees it, and release what you drop (`npm run work:release -- <issue>`).
    - **Don't collide (`core-hub` vs. `independent`):** Prefer keeping at most one `core-hub` PR (heavy edits to `simulation.ts`, `hud.ts`, `types.ts`) in flight at a time. Never wait idle on another agent — pick any `independent` task from `docs/ROADMAP.md` (standalone module, map/Site data, interiors, physics, render meshes, or `server/`). Put new feature logic in standalone modules with minimal hooks into `simulation.ts`.
    - **One feature per PR, no scope growth:** Keep each PR focused on one issue/feature; follow-ups and polish nits go on a new branch.
-   - **Fast-track low-risk PRs:** Docs, standalone unit-tested modules, and blind-reviewed art models can be marked ready and squash-merged as soon as the 4 gates and CI are green — no waiting on the other developer.
-   - **Human review for `core-hub` & game feel:** Keep draft-first + developer playtest for changes to `simulation.ts`, economy balance, controls, or major visuals. Whoever reviews it can squash-merge once approved. Avoid merging `main` into an already-approved PR unless GitHub reports a real conflict.
+   - **Auto-merge on every ready PR:** Turn it on when you mark a PR ready (`npm run work:ready` does this), so it lands by itself once approved and CI is green. The one exception is a PR that has to land in a specific order: leave auto-merge off, write "Lands after #N" in the description, and turn it on once #N has landed.
+   - **Fast-track low-risk PRs:** Docs, standalone unit-tested modules, and blind-reviewed art models can be marked ready as soon as the 4 gates are green — no waiting on the other developer.
+   - **Human review for `core-hub` & game feel:** Keep draft-first + developer playtest for changes to `simulation.ts`, economy balance, controls, or major visuals. Reviewers approve; auto-merge lands it. Avoid merging `main` into an already-approved PR unless GitHub reports a real conflict.
 7. **Blind Review Before "Accepted":**
    - Anything a player **sees, hears or feels** (visuals, HUD, camera, motion, sound, game feel, map/layout) is not "done", "accepted" or "fixed" until a **blind reviewer** confirms it. Pure logic changes are accepted by the gates plus a scenario in `test:scenarios`.
    - **Reviewer:** a fresh-context subagent that has not seen the code, the diff or the builder's reasoning. It judges captures from the real game (`npm run look`, `npm run record`, or the real browser on the GPU), never code.
@@ -82,6 +83,7 @@ src/
       vehiclePhysics.ts       # Arcade car/truck physics + ramp/bridge grounding (+ weight & flight in M1)
       agentPhysics.ts         # On-foot WASD + mouse-look + walkable hero interior detection
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
+      itemScreens.ts          # Which item or counter [E] opens, its main action and its buttons (ADR-026)
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
       pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements
       ragdoll.ts              # 15-joint limp body: ground, walls, cars and water (deterministic, no physics library)
@@ -107,7 +109,8 @@ src/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
       entityMeshes.ts         # Procedural vehicle, character, crate, and beacon meshes
       cameraRig.ts            # Chase / Driver / FPS Interior camera + 4-angle verification hooks
-      hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone, [U] Hideout Terminal
+      hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone
+      itemScreens.ts          # Item Screens: one [E] screen per usable item and counter, shaped like it (ADR-026)
       gpsMinimap.ts           # Corner GPS minimap + [M] full-city map: road route to the pinned waypoint (ADR-011)
 ```
 
