@@ -397,7 +397,8 @@ export const savedSessionScenarios = [
     p.h.wait(0.5);
     const ground = { ...plane.lastSafePos };
     const drop = p.sim.city.sites.find(({ id }) => id === run()!.dropSiteId)!.nodes.drop;
-    Object.assign(plane, { grounded: false, pos: { x: drop.x, y: 40, z: drop.z - 64 }, yaw: 0, speed: 34, power: 0.45, vel: { x: 0, y: 0, z: 34 } });
+    Object.assign(plane, { grounded: false, pos: { x: drop.x, y: 40, z: drop.z - 64 }, yaw: 0, speed: 34, power: 0.45 });
+    plane.vel.z = plane.speed;
     p.h.press('drop');
     const falling = p.live('smuggle_crate').find((i) => i.chute);
     expect(falling, 'a crate should be under its parachute');
