@@ -3,7 +3,8 @@ import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { formatTownClock, townHours } from '../sim/simClock';
+import { cashInFrontSafes } from '../modes/frontSafe';
+import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
 import type { HudCallbacks } from './hud';
 
@@ -36,8 +37,8 @@ export class PhoneMenu {
 
   accept(index = 0): void {
     if (this.app !== 'Jobly') return;
-    this.actions.onAcceptFreight(index);
-    this.close();
+    // replacing a job takes a second tap, so the phone stays open for it
+    if (this.actions.onAcceptFreight(index) !== false) this.close();
   }
 }
 
@@ -164,8 +165,8 @@ export class BurnerPhone {
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
-      c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, c.loanSharkDebt, job?.id, job?.pickedUp,
+    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+      c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
     if (!reset && sig === this.previous) {
@@ -216,6 +217,7 @@ export class BurnerPhone {
       }
     } else if (app === 'Wallet') {
       body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
+        ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
         ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? '<button data-action="pay">Pay loan shark</button>' : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
@@ -236,7 +238,7 @@ export class BurnerPhone {
     this.root.classList.toggle('bp-wide', app === 'Journal');
     this.root.style.setProperty('--accent', accent);
     this.root.innerHTML = `<div class="bp-brand">HARBOR <b>86</b><i></i> VHF</div>
-      <div class="bp-lcd"><div class="bp-status">DAY ${c.day} <span>${clock}</span> ▂▄▆</div>
+      <div class="bp-lcd"><div class="bp-status">${townWeekday(s.townClock).weekday} <span>${clock}</span> ▂▄▆</div>
       <div class="bp-title">${app || 'Burner'}<span> / ${app ? 'APP' : 'HOME'}</span></div>
       <div class="bp-content">${body}</div></div>
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;

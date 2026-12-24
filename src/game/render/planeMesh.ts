@@ -63,7 +63,6 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
     chassisMat: skin, cargoAnchor, cargoStyle: 'lid',
     exhaustLocal: new THREE.Vector3(0.42, 0.84, 2.65),
     rearWheelLocal: [new THREE.Vector3(-1.12, 0, L * 0.27), new THREE.Vector3(1.12, 0, L * 0.27)],
-    holdMat: null,
     animate: (s, t) => animate?.(s, t),
   };
 }
