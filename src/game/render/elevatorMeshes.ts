@@ -57,9 +57,9 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
     box(walnut, def.width, DOOR_H, 0.04, 0, DOOR_H / 2, -front + 0.02);
     for (const s of [-1, 1]) {
       box(walnut, 0.04, DOOR_H, def.depth, s * (hw - 0.02), DOOR_H / 2, 0);
-      box(brass, 0.05, 0.06, def.depth - 0.4, s * (hw - 0.09), 1.0, -0.1);
+      box(brass, 0.05, 0.06, def.depth - 0.3, s * (hw - 0.09), 1.0, -0.09);
     }
-    box(brass, def.width - 0.4, 0.06, 0.05, 0, 1.0, -front + 0.09);
+    box(brass, def.width - 0.13, 0.06, 0.05, 0, 1.0, -front + 0.09);
     box(steel, def.width, 0.08, def.depth, 0, DOOR_H + 0.04, 0);
     box(lamp, 1.5, 0.04, 1.2, 0, DOOR_H - 0.01, -0.1);
     light(0xffe2b8, 1.8, 3.4, 0, 1.7, -0.3);
@@ -93,7 +93,7 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
     if (map) {
       const mat = new THREE.MeshBasicMaterial({ map });
       // over the doors outside and in, and at eye height above the buttons
-      for (const [x, y, z, yaw, w] of [[0, DOOR_H + 0.29, front + 0.115, 0, 0.52], [0, DOOR_H - 0.17, front - 0.115, Math.PI, 0.52], [half + 0.3, 1.86, front - 0.175, Math.PI, 0.36]]) {
+      for (const [x, y, z, yaw, w] of [[0, DOOR_H + 0.29, front + 0.125, 0, 0.52], [0, DOOR_H - 0.17, front - 0.115, Math.PI, 0.52], [half + 0.3, 1.86, front - 0.175, Math.PI, 0.36]]) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), mat);
         m.position.set(x, y, z);
         m.rotation.y = yaw;

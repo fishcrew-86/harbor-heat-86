@@ -143,8 +143,8 @@ export const elevatorScenarios: { name: string; run: (h: AgentHarness) => void }
       const routes: Record<string, Path> = {
         directory: [[0, -10], [-4.6, -5]], guest_book: [[0, -10], [0, -5], [8.4, -5]],
         sofa_lobby_w: [[0, -10], [-10, -9], [-11.8, -6.9]], sofa_lobby_s: [[0, -10], [-8, -9], [-8.2, -4.2], [-10.2, -4]],
-        coffee: [[0, 3.6], [-5.4, 6.4]], sofa_top: [[0, 3.6], [0, -4.6], [4.6, -4.6]], desk_chair: [[0, 3.6], [4, 2], [4.4, 5.8], [5.9, 5.7]],
-        desk_papers: [[0, 3.6], [7.2, 2.2]], terrace_scope: [[0, -7], [0, -10], [12.4, -10.2]], roof_scope: [[0, 3.6], [-9, -7]],
+        coffee: [[0, 3.6], [-5.4, 6.4]], sofa_top: [[0, 3.6], [0, -4.6], [4.6, -4.6]], desk_chair: [[0, 3.6], [4.5, 3.6], [4.6, 5.7], [5.9, 5.7]],
+        desk_papers: [[0, 3.6], [3, 0.8], [7.2, 0.8], [7.2, 2.2]], terrace_scope: [[0, -7], [0, -10], [12.4, -10.2]], roof_scope: [[0, 3.6], [-9, -7]],
       };
       for (const s of TOWER_STATIONS) {
         const from: [number, number] = s.pos.y === 0 ? [0, -11.5] : [0, 3.6];

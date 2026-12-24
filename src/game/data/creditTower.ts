@@ -79,6 +79,11 @@ const top: PropDef[] = [
   solid('desk', 'counter', 7.2, 3.6, 3, 1.2, 0.8, WALNUT, TOP_Y),
   solid('desk_chair', 'counter', 7.2, 5.5, 0.9, 0.9, 1.15, LEATHER, TOP_Y),
   solid('bookcase', 'counter', 5.2, 8.2, 5, 0.6, 2.3, WALNUT, TOP_Y),
+  solid('visitor_w', 'counter', 5.6, 1.95, 0.75, 0.75, 0.95, LEATHER, TOP_Y),
+  solid('visitor_e', 'counter', 8.8, 1.95, 0.75, 0.75, 0.95, LEATHER, TOP_Y),
+  solid('credenza', 'counter', 10.1, 5.2, 0.6, 2.6, 0.85, WALNUT, TOP_Y),
+  solid('globe', 'counter', 9.6, 7.6, 0.7, 0.7, 1.3, WALNUT, TOP_Y),
+  solid('floor_lamp', 'counter', 3.4, 5.9, 0.3, 0.3, 1.9, BRASS, TOP_Y),
   solid('top_plant_nw', 'counter', -9.9, -7.9, 0.8, 0.8, 0.7, STONE, TOP_Y),
   solid('top_plant_ne', 'counter', 9.9, -7.9, 0.8, 0.8, 0.7, STONE, TOP_Y),
   // the terrace

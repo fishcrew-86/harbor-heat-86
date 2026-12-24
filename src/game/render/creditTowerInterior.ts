@@ -137,7 +137,10 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   box(m.brass, 7.1, 0.12, 2.7, 0, 3.58, -D / 2 - 1.2);
   for (const x of [-2.2, 0, 2.2]) box(m.lamp, 0.5, 0.04, 0.5, x, 3.51, -D / 2 - 1.2);
   light(0xffe2b4, 6, 10, 0, 2.6, -D / 2 - 2);
-  sign('HARBOR CREDIT TOWER', '', 6.2, 0.7, 0, 4.35, -D / 2 - 0.12, N, BRONZE, m.brass);
+  // a stone band up to the first whole row of windows (they are 3.5 m apart), with the tower's name on it
+  box(std(color, 0.7), W + 0.1, 7 - LOBBY_CEILING, D + 0.1, 0, (7 + LOBBY_CEILING) / 2, 0).castShadow = true;
+  for (const y of [LOBBY_CEILING + 0.1, 6.9]) box(std(0x8a7040, 1, 0), W + 0.24, 0.22, D + 0.24, 0, y, 0);
+  sign('HARBOR CREDIT TOWER', '', 9, 1.05, 0, 6.1, -D / 2 - 0.12, N, BRONZE, m.brass);
 
   /* ---------------- the lobby ---------------- */
   const marble = paint(checker('#d8cfbd', '#b7a98f', 'rgba(70,55,40,0.35)'), 128, 128);
@@ -194,7 +197,7 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   box(m.walnut, 2.1, 0.14, 0.42, -4.6, 0.12, -3.2);
   for (const s of [-1, 1]) box(m.brass, 0.08, 2.1, 0.1, -4.6 + s * 1.04, 1.1, -3.2);
   box(m.walnut, 2.04, 1.62, 0.12, -4.6, 1.36, -3.2);
-  face((ctx, w, h) => {
+  const directory: Draw = (ctx, w, h) => {
     ctx.fillStyle = '#14100d';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#f3e2b4';
@@ -208,7 +211,9 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
       ctx.fillText(no, 34, 130 + i * 62);
       ctx.fillText(name, 108, 130 + i * 62, w - 130);
     });
-  }, 1.9, 1.48, -4.6, 1.36, -3.265, N, true);
+  };
+  face(directory, 1.9, 1.48, -4.6, 1.36, -3.265, N, true);
+  face(directory, 1.9, 1.48, -4.6, 1.36, -3.135, 0, true);
 
   sofa(3.4, -13.2, -6, E);
   sofa(3.2, -10.2, -2.7, N);
@@ -231,7 +236,7 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
       ctx.fillText('2 - 9  STAFF', w / 2, h * 0.72, w - 40);
     }, 1.6, 0.32, x, 3.12, 5.47, N, true);
   }
-  box(m.stone, 1.6, LOBBY_CEILING - 3, 0.2, 0, (LOBBY_CEILING + 3) / 2, CAB.z - CAB.depth / 2);
+  box(std(0xcfc6b4, 0.82, 0.12), 1.6, LOBBY_CEILING - 2.6, 0.22, 0, (LOBBY_CEILING + 2.6) / 2, CAB.z - CAB.depth / 2);
   sign('HARBOR CREDIT TOWER', '', 6.4, 0.66, 0, 4.2, 5.42, N, BRONZE, m.brass);
 
   // mail boxes and pay phones behind the elevators
@@ -248,7 +253,7 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
 
 export function dressCreditTowerTop(group: THREE.Group, color: number, accent: number): void {
   const kit = createInteriorKit(group);
-  const { std, box, cyl, light, sign } = kit;
+  const { std, box, cyl, light, face, sign } = kit;
   const m = materials(kit);
   const { sofa, plant, table, scope } = furniture(kit, m);
   const wall = std(color, 0.84, 0.06);
@@ -288,14 +293,16 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   for (const x of [-6.9, 0, 6.6]) for (const z of [-4.6, 1.2]) box(m.lamp, 1.7, 0.04, 0.5, x, TOP_CEILING - 0.05, z);
   for (const [x, z] of [[-6.9, -3], [6.2, -4], [6.2, 3.4], [-4.4, 5]]) light(0xffe4c0, 12, 15, x, 2.7, z);
 
-  box(m.stone, 1.6, H - 3.4, 0.2, 0, (H + 2.6) / 2, CAB.z - CAB.depth / 2);
+  box(std(0xcfc6b4, 0.82, 0.12), 1.6, TOP_CEILING - 2.6, 0.22, 0, (TOP_CEILING + 2.6) / 2, CAB.z - CAB.depth / 2);
+  for (const x of [-9, -3.4, 3.4, 9]) box(m.walnut, 0.24, 0.2, CROWN_D - 0.6, x, TOP_CEILING - 0.12, 0);
+  for (const z of [-7.2, -2, 3.6]) box(m.walnut, CROWN_W - 0.6, 0.2, 0.24, 0, TOP_CEILING - 0.12, z);
   // a runner from the elevator to the terrace doors, with the bank's seal set in it
   box(m.carpet, 2.6, 0.02, 12.4, 0, 0.076, -2.4);
   for (const s of [-1, 1]) box(m.brass, 0.05, 0.022, 12.4, s * 1.3, 0.077, -2.4);
   cyl(m.brass, 1.05, 0.02, 0, 0.086, -1.6, 'y', 32);
-  cyl(m.dark, 0.95, 0.02, 0, 0.09, -1.6, 'y', 32);
-  for (const [w, x] of [[0.14, -0.34], [0.14, 0], [0.14, 0.34]]) box(m.brass, w, 0.02, 0.72, x, 0.096, -1.6);
-  for (const z of [-2.06, -1.14]) box(m.brass, 1.1, 0.02, 0.12, 0, 0.096, z);
+  cyl(m.dark, 0.95, 0.03, 0, 0.09, -1.6, 'y', 32);
+  for (const [w, x] of [[0.14, -0.34], [0.14, 0], [0.14, 0.34]]) box(m.cream, w, 0.03, 0.72, x, 0.105, -1.6);
+  for (const z of [-2.06, -1.14]) box(m.cream, 1.1, 0.03, 0.12, 0, 0.105, z);
 
   // the boardroom
   table(1.7, 5.6, 0.78, -6.9, -3.2);
@@ -331,7 +338,48 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   box(m.leather, 0.8, 0.14, 0.8, 7.2, 0.5, 5.5);
   box(m.leather, 0.8, 0.85, 0.14, 7.2, 0.98, 5.88);
   for (const s of [-1, 1]) box(m.walnut, 0.08, 0.08, 0.6, 7.2 + s * 0.42, 0.76, 5.5);
-  box(m.walnut, 5, 2.3, 0.08, 5.2, 1.15, 8.45);
+  // a walnut wall behind the books, with the founder's portrait over them
+  box(m.walnut, 5.6, TOP_CEILING, 0.12, 5.2, TOP_CEILING / 2, 8.5);
+  box(m.brass, 1.4, 1.5, 0.06, 5.2, 3.3, 8.42);
+  face((ctx, w, h) => {
+    ctx.fillStyle = '#2c3a33';
+    ctx.fillRect(0, 0, w, h);
+    const blob = (c: string, x: number, y: number, rx: number, ry: number) => {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.ellipse(x * w, y * h, rx * w, ry * h, 0, 0, 7);
+      ctx.fill();
+    };
+    blob('#1d1a1e', 0.5, 1.02, 0.4, 0.36);
+    blob('#e9e2d2', 0.5, 0.78, 0.1, 0.12);
+    blob('#d8a67e', 0.5, 0.44, 0.16, 0.22);
+    blob('#8d8a86', 0.5, 0.25, 0.18, 0.09);
+    blob('#8d8a86', 0.5, 0.53, 0.1, 0.03);
+    ctx.fillStyle = '#7a2028';
+    ctx.fillRect(w * 0.48, h * 0.78, w * 0.04, h * 0.22);
+  }, 1.24, 1.34, 5.2, 3.3, 8.38, N);
+  // the office round the desk: a rug, two visitors' chairs, a credenza, a globe, a standing lamp
+  box(m.carpet, 6.6, 0.02, 5.4, 7.0, 0.075, 4.2);
+  box(m.brass, 6.2, 0.022, 5.0, 7.0, 0.0755, 4.2);
+  box(m.carpet, 6.1, 0.024, 4.9, 7.0, 0.076, 4.2);
+  for (const x of [5.6, 8.8]) {
+    box(m.leather, 0.72, 0.2, 0.7, x, 0.4, 2.0);
+    box(m.leather, 0.72, 0.55, 0.14, x, 0.72, 1.7);
+    for (const s of [-1, 1]) box(m.leather, 0.12, 0.3, 0.7, x + s * 0.32, 0.6, 2.0);
+    box(m.brass, 0.5, 0.28, 0.5, x, 0.16, 2.0);
+  }
+  box(m.walnut, 0.6, 0.85, 2.6, 10.1, 0.43, 5.2);
+  for (const z of [4.35, 5.2, 6.05]) box(m.brass, 0.02, 0.04, 0.3, 9.79, 0.6, z);
+  box(m.steel, 0.36, 0.3, 0.5, 10.1, 1.0, 4.6);
+  for (let i = 0; i < 3; i++) cyl(i ? m.amber : m.green, 0.05, 0.32, 10.1, 1.02, 5.5 + i * 0.18, 'y', 8);
+  cyl(m.walnut, 0.28, 0.5, 9.6, 0.25, 7.6, 'y', 12);
+  const globe = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 12), std(0x4f7f8c, 0.5));
+  globe.position.set(9.6, 0.98, 7.6);
+  group.add(globe);
+  cyl(m.brass, 0.4, 0.03, 9.6, 0.98, 7.6, 'y', 24);
+  cyl(m.brass, 0.03, 1.7, 3.4, 0.85, 5.9);
+  cyl(m.lamp, 0.24, 0.32, 3.4, 1.78, 5.9, 'y', 14);
+  box(m.walnut, 5, 2.3, 0.08, 5.2, 1.15, 8.42);
   for (let r = 0; r < 5; r++) {
     box(m.walnut, 5, 0.06, 0.5, 5.2, 0.06 + r * 0.55, 8.22);
     if (r === 4) break;
