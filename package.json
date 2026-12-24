@@ -16,6 +16,7 @@
     "agent:serve": "tsx src/game/harness/server.ts",
     "agent": "tsx src/game/harness/client.ts",
     "test:scenarios": "npm run --silent ensure:nav && tsx src/game/harness/scenarios.ts",
+    "test:scripts": "node --test scripts/merge-bot.test.mjs",
     "look": "tsx src/game/harness/look/look.ts",
     "look:ab": "node scripts/pr-media.mjs",
     "record": "tsx src/game/harness/look/record.ts",

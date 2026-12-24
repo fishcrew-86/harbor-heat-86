@@ -1,0 +1,56 @@
+# Turns on auto-merge for approved PRs and points stacked PRs at main when the PR below them lands.
+# The merge queue does the testing and merging. Setup and rules: docs/MERGE_BOT.md
+name: Merge bot
+
+on:
+  pull_request_review:
+    types: [submitted]
+  # _target: uses the workflow on main. Safe here because no PR code is checked out or run.
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-bot-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  merge-bot:
+    # Off until the GitHub App is set up (MERGE_BOT_APP_ID). Reviews on fork PRs get no secrets, so skip them.
+    if: >-
+      vars.MERGE_BOT_APP_ID != '' &&
+      (
+        (github.event_name == 'pull_request_target' && github.event.pull_request.merged) ||
+        (
+          github.event_name == 'pull_request_review' &&
+          github.event.review.state == 'approved' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout bot script from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      # Not GITHUB_TOKEN: events it causes don't start other workflows, so CI and the queue checks wouldn't run
+      - name: Sign in as the merge bot
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.MERGE_BOT_APP_ID }}
+          private-key: ${{ secrets.MERGE_BOT_PRIVATE_KEY }}
+
+      - name: Update PRs
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name == 'pull_request_review' && 'approved' || 'landed' }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/merge-bot.mjs "$EVENT" "$PR_NUMBER"

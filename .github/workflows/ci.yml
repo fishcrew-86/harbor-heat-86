@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited] # edited: a stacked PR was pointed at main
   push:
     branches: [main]
   # the merge queue tests main + the PR together before it lands; the required `verify` check must report there (#147)
@@ -10,6 +11,10 @@ on:
 
 jobs:
   verify:
+    # `edited` also fires for title and description edits, which need no run. A skipped job counts as a pass, so it
+    # must not be called `verify` then, or it could hide a failed run.
+    if: github.event.action != 'edited' || github.event.changes.base
+    name: ${{ (github.event.action != 'edited' || github.event.changes.base) && 'verify' || 'verify not needed' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,6 +28,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Script tests
+        run: npm run test:scripts
 
       - name: TypeScript typecheck
         run: npm run typecheck
