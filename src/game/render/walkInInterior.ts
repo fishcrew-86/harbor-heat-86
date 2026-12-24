@@ -69,7 +69,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   const f = walkInFrame(spec.door, b);
   group.rotation.y = f.yaw;
   outer.add(group);
-  const room = nearOnly(new THREE.Group(), 90);
+  const room = nearOnly(new THREE.Group(), 50);
   group.add(room);
   const shell = createInteriorKit(group);
   const kit = createInteriorKit(room);
@@ -207,5 +207,16 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   shell.light(0xffd9a0, house ? 5 : 8, house ? 8 : 10, 0, 2.6, -D / 2 - 1.3);
   drawPieces(room, spec.pieces, m);
   mergeStatic(room, m.glass);
+  // 56 of these rooms: the city's batcher joins what shares a finish, so give everything one of three. No shadows
+  // either, as the sun never gets past the roof
+  room.traverse((o) => {
+    if (o !== room) delete o.userData.nearRange;
+    if (!(o instanceof THREE.Mesh)) return;
+    o.castShadow = false;
+    o.receiveShadow = true;
+    const mat: unknown = o.material;
+    if (!(mat instanceof THREE.MeshStandardMaterial) || mat.map || mat.transparent) return;
+    [mat.roughness, mat.metalness] = mat.metalness > 0 ? [0.44, 0.3] : [mat.roughness < 0.65 ? 0.55 : 0.85, 0];
+  });
   mergeStatic(group, m.glass);
 }
