@@ -460,6 +460,8 @@ export function resolveHorizontalCollisions(
   const maxEntityY = pos.y + entityHeight;
 
   for (const box of colliders) {
+    // most of the city is nowhere near: drop those first, this runs for every mover every step
+    if (pos.x + radius <= box.minX || pos.x - radius >= box.maxX || pos.z + radius <= box.minZ || pos.z - radius >= box.maxZ) continue;
     if (maxEntityY <= box.minY + 0.05 || minEntityY >= box.maxY - 0.08) {
       continue;
     }

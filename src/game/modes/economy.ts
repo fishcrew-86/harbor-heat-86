@@ -319,17 +319,20 @@ export function lowerExposure(state: CareerEconomyState, amount: number): number
 
 export const BANK_WITHDRAWAL = 1000;
 
-/** At the bank: the whole Wallet goes into the Bank, or with an empty Wallet $1,000 comes out. */
-export function useBankCounter(state: CareerEconomyState): { ok: boolean; msg: string } {
-  if (state.cleanCash > 0) {
-    const amount = state.cleanCash;
-    state.bankCash += amount;
-    state.cleanCash = 0;
-    saveCareerToStorage(state);
-    return { ok: true, msg: `Deposited $${amount.toLocaleString()} into the Bank ($${state.bankCash.toLocaleString()} safe).` };
-  }
-  const amount = Math.min(BANK_WITHDRAWAL, state.bankCash);
-  if (amount <= 0) return { ok: false, msg: 'Your Wallet and Bank account are both empty.' };
+/** At the bank: the whole Wallet goes into the Bank */
+export function depositWallet(state: CareerEconomyState): { ok: boolean; msg: string } {
+  const amount = state.cleanCash;
+  if (amount <= 0) return { ok: false, msg: 'Your Wallet is empty.' };
+  state.bankCash += amount;
+  state.cleanCash = 0;
+  saveCareerToStorage(state);
+  return { ok: true, msg: `Deposited $${amount.toLocaleString()} into the Bank ($${state.bankCash.toLocaleString()} safe).` };
+}
+
+/** At the bank: up to this much comes out into the Wallet */
+export function withdrawFromBank(state: CareerEconomyState, wanted: number): { ok: boolean; msg: string } {
+  const amount = Math.min(wanted, state.bankCash);
+  if (!(amount > 0)) return { ok: false, msg: 'Your Bank account is empty.' };
   state.bankCash -= amount;
   state.cleanCash += amount;
   saveCareerToStorage(state);
@@ -366,8 +369,8 @@ export function stashDirtyCash(state: CareerEconomyState): { ok: boolean; msg: s
 }
 
 /**
- * From the hideout terminal: the whole stash comes back out onto you. A separate button rather than a second
- * [E] press, so pressing [E] twice at the hideout can't undo the stash.
+ * The whole stash comes back out onto you. A separate button on its screen rather than another [E] press, so
+ * pressing [E] twice can't undo the stash.
  */
 export function takeFromStash(state: CareerEconomyState): { ok: boolean; msg: string } {
   if (state.hideoutDirtyCash <= 0) return { ok: false, msg: 'The hideout stash is empty.' };
@@ -672,17 +675,6 @@ export function launderAtFront(
     raided,
     msg: `$${amount.toLocaleString()} Dirty in the safe -> $${cleanOut.toLocaleString()} Clean to the Bank as it's laundered · all done in ${launderTimeLeft(launderSecLeft(state, frontId))} · $${left.toLocaleString()} left today${raided ? ` · THE COPS NOTICED: RAID INCOMING. Hold the front or lose the $${cashInFrontSafe(state, frontId).toLocaleString()} in the safe` : ''}`,
   };
-}
-
-export function upgradeRealEstate(state: CareerEconomyState): { ok: boolean; msg: string } {
-  if (state.realEstateTier >= 3) return { ok: false, msg: 'Max Outskirts Real Estate tier reached!' };
-  const nextTier = (state.realEstateTier + 1) as 2 | 3;
-  const spec = REAL_ESTATE_TIERS[nextTier];
-  if (!payClean(state, spec.costClean)) return { ok: false, msg: `Need $${spec.costClean.toLocaleString()} Clean Cash.` };
-  state.realEstateTier = nextTier;
-  state.powerCapacity = Math.max(state.powerCapacity, spec.powerCap);
-  saveCareerToStorage(state);
-  return { ok: true, msg: `Upgraded HQ to ${spec.name}! (${spec.powerCap} Power Limit, ${spec.maxAiFleet} AI Fleet slots)` };
 }
 
 /**
