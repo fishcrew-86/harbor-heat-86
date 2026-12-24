@@ -719,8 +719,11 @@ export function createHarborEnvironment(renderer: THREE.WebGLRenderer): THREE.We
 export interface PostFx {
   render: () => void;
   setSize: (w: number, h: number) => void;
-  /** Adds a screen effect (e.g. speed blur) after bloom and before the film grade. */
-  addEffect: (pass: Pass) => void;
+  /**
+   * Adds a screen effect (e.g. speed blur) after bloom and before the film grade. Low quality has no passes: there, `overlay`
+   * (if given) is blended over the finished picture while the effect is on.
+   */
+  addEffect: (pass: Pass, overlay?: THREE.Material) => void;
   setQuality: (preset: QualityPreset) => void;
   getSceneRenderTarget: () => THREE.WebGLRenderTarget | null;
   dispose: () => void;
@@ -732,7 +735,7 @@ const FS_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(pos
 const fogColU = { value: new THREE.Color(0xc8d8e8) };
 const sunDirU = { value: new THREE.Vector3(0.3, 0.6, 0.5).normalize() };
 const sunColU = { value: new THREE.Color(0xfff4e0) };
-const nightU = { value: 0 };
+export const nightU = { value: 0 };
 const fogDensityU = { value: 1 };
 
 /** Scene render into a depth target + exponential height fog with sun in-scatter and aerial perspective. */
@@ -864,6 +867,7 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   const fxaa = new ShaderPass(CrispFXAAShader);
   composer.addPass(fxaa);
 
+  const overlays: { pass: Pass; quad: FullScreenQuad }[] = [];
   let mode: QualityPreset['postFxMode'] = 'high';
   let bloomScale = 0.75;
   let viewW = Math.max(1, size.x);
@@ -901,6 +905,10 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       if (mode === 'direct') {
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
+        const autoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        for (const { pass, quad } of overlays) if (pass.enabled) quad.render(renderer);
+        renderer.autoClear = autoClear;
         return;
       }
       bloom.strength = 0.20 + 0.42 * nightU.value;
@@ -908,7 +916,10 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       composer.render();
     },
     setSize: resize,
-    addEffect: (pass: Pass) => composer.insertPass(pass, composer.passes.indexOf(grade)),
+    addEffect: (pass: Pass, overlay?: THREE.Material) => {
+      composer.insertPass(pass, composer.passes.indexOf(grade));
+      if (overlay) overlays.push({ pass, quad: new FullScreenQuad(overlay) });
+    },
     setQuality,
     getSceneRenderTarget: () => (mode === 'direct' ? null : atmo.target),
     dispose: () => {
