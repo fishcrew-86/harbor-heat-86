@@ -47,7 +47,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [ ] Plug in `onFootAI.ts`, actual player health damage from cops/gangs, all 5 heat levels (#47, including the police helicopter and citywide lockdown), gangs shooting back, and hospital recovery (on top of existing bust/impound/raid code).
 5. **Wire heists & street orders (`#20`, `#365`, `#3`):**
    - [ ] Plug `heistEngine.ts` + Search Zone alarms into Harbor Credit Bank (the one full Big Score).
-   - [ ] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20).
+   - [x] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20, #564). Opening the back room for more is still to do.
    - [ ] Heist cut vote with Lock In (ADR-032).
    - [ ] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
 6. **Connect client to Colyseus (`#25`, `#238`):**

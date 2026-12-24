@@ -238,7 +238,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (far < 14) playGameSfx(e.kind === 'depart' ? 'elevator_ride' : 'elevator_chime', 1 - far / 16);
   };
   glassFx.register(doorMeshes.root);
-  const crowd = new PedestrianMeshes();
+  const crowd = new PedestrianMeshes(50 + 14); // the crowd, and the clerks and customers of the shops nearby
   const witnesses = new WitnessMarkers();
   scene.add(witnesses);
   scene.add(crowd.root);
@@ -577,7 +577,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
-    witnesses.visible = overlaysVisible && snap.isHost;
+    witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
     if (traffic && sim.traffic) traffic.root.visible = snap.isHost;
 

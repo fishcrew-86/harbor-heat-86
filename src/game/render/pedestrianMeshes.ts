@@ -20,6 +20,7 @@ const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const J = Object.fromEntries(JOINTS.map((j, i) => [j, i])) as Record<Joint, number>;
 const UPPER: readonly number[] = [J.head, J.neck, J.chest, J.shoulderL, J.shoulderR, J.elbowL, J.elbowR, J.handL, J.handR];
+const INDOORS = 2.4; // shop lamps barely reach people, who would be silhouettes at night
 const BLEND_SEC = 0.2; // from the last drawn pose into a ragdoll or a stumble
 const NOD = Math.tan(0.21), TILT = 0.56; // radians: heads tilt up to 32 degrees round a neck nodded by 12
 /** Getting up goes over three moves that run into each other: shares of the time each starts and ends at */
@@ -95,6 +96,7 @@ export class PedestrianMeshes {
   private colour = new THREE.Color();
   private time = 0;
   private fade = 1;
+  private bright = 1;
   private scale = 1;
   private goal = joints();
   private across = new THREE.Vector3();
@@ -145,7 +147,7 @@ export class PedestrianMeshes {
     part.updateMatrix();
     const i = this.parts.count++;
     this.parts.setMatrixAt(i, this.matrix.multiplyMatrices(frame, part.matrix));
-    this.parts.setColorAt(i, this.colour.setHex(colour));
+    this.parts.setColorAt(i, this.colour.setHex(colour).multiplyScalar(this.bright));
     this.fades.setX(i, this.fade);
   }
 
@@ -166,6 +168,7 @@ export class PedestrianMeshes {
       const { pos } = pose;
       this.scale = p.scale;
       this.fade = p.fade;
+      this.bright = p.indoors ? INDOORS : 1;
       // asphalt top
       const lift = p.pos.y === 0 ? 0.026 : 0;
       const limp = pose.limp, most = fresh ? 1 : dt / BLEND_SEC;

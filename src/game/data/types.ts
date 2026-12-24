@@ -691,6 +691,8 @@ export interface CareerEconomyState {
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   takenSecretCrateIds?: string[];
+  /** Quick Stop tills you know were emptied, and how long until each can be robbed again (#564) */
+  tills?: Record<string, { readyIn: number; visit: number; by?: string }>;
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;
