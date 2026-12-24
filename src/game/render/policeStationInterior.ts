@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { hasArt } from './artModels';
-import { eraGrade, glowsAtNight } from './atmosphere';
+import { createWindowMaterial, eraGrade, glowsAtNight } from './atmosphere';
+import { pickWindow } from './exteriorArt';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, tileFloor, type WallStyle } from './landmarkArt';
 
 /** Metro Police Precinct HQ (#211) dressing, in local metres around (CX=-162, CZ=-6). */
@@ -20,12 +21,8 @@ export function dressPoliceStation(group: THREE.Group): void {
   const white = std(0xf2f4f8, 0.85);
   const deskWood = std(0x4a3b2e, 0.65);
 
-  const windowGlass = glowsAtNight(
-    new THREE.MeshStandardMaterial({ color: 0x3f6885, roughness: 0.12, metalness: 0.55, emissive: 0xcce4ff }),
-    'emissiveIntensity',
-    0.04,
-    0.65
-  );
+  // the same lit and dark rooms as every other building's windows
+  const windowGlass = createWindowMaterial(0xffffff, 1.25);
   const blueBeacon = glowsAtNight(
     new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, roughness: 0.2 }),
     'emissiveIntensity',
@@ -163,7 +160,9 @@ export function dressPoliceStation(group: THREE.Group): void {
     const wg = new THREE.Group();
     wg.position.set(x, y, z);
     wg.rotation.y = rotY;
-    wg.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), windowGlass));
+    const pane = new THREE.BoxGeometry(w, h, 0.08);
+    pickWindow(pane, `police${x},${y},${z}`);
+    wg.add(new THREE.Mesh(pane, windowGlass));
     for (const [fw, fh, fx, fy] of [
       [w + 0.14, 0.09, 0, h / 2],
       [w + 0.14, 0.09, 0, -h / 2],

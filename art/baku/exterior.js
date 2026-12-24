@@ -7,7 +7,7 @@ await ba.session.reset({});
 const { box, prism, turned, rod, path, sheet, loft, finish } = kit({
   wall: 0xb0a898, seam: 0x6c665c, trim: 0xe2d9c4, roof: 0x5a4a42, stain: 0x6a6258, brick: 0x9a5a44, paint: 0x3d6a6a, mortar: 0x6d4436,
   dark: 0x24282b, iron: 0x3a4145, shade: 0x8f8877, pane: 0x34505e, sheen: 0x7fa3b2, wood: 0x8a6a4a, woodDark: 0x5e4632, leaf: 0x4f7a3a, bloom: 0xd2503c,
-  cream: 0xe9e0cc, curtain: 0xc98a5a, concrete: 0xa9a69c, concreteDark: 0x85837b, tar: 0x3c3d40, hazard: 0xd9b23c, red: 0xb5382c, rope: 0xc9b184, white: 0xe8e6dc,
+  cream: 0xe9e0cc, curtain: 0xc98a5a, concrete: 0xa9a69c, concreteDark: 0x85837b, tar: 0x3c3d40, hazard: 0xd9b23c, red: 0xb5382c, rope: 0xc9b184, white: 0xe8e6dc, strap: 0x434b50, capping: 0x47565c, zinc: 0xb9beba,
   metal_steel: 0x8d979b, metal_dark: 0x4a5358, metal_pale: 0xc3c8c4, metal_brass: 0xb8a36a, metal_paint: 0x47565c, glow_bulb: 0xffe2ae, gloss_glass: 0x2c4450,
 });
 /** Unit length moulding from a [z, y] outline */
@@ -20,10 +20,11 @@ const bolt = (g, x, y, z, r = 0.025, axis = 'z') => turned(g, 'metal_steel', axi
 run('ex_cornice', 'trim', [[0, 0], [0.07, 0], [0.09, 0.08], [0.2, 0.14], [0.26, 0.16], [0.26, 0.27], [0.33, 0.33], [0.33, 0.4], [0, 0.44]]);
 run('ex_corbel', 'brick', [[0, 0], [0.06, 0], [0.06, 0.1], [0.13, 0.1], [0.13, 0.22], [0.2, 0.22], [0.2, 0.36], [0, 0.36]]);
 run('ex_corbel', 'trim', [[0, 0.36], [0.25, 0.36], [0.25, 0.44], [0, 0.48]]);
-run('ex_coping', 'metal_paint', [[0, 0], [0.13, 0], [0.13, 0.03], [0.11, 0.05], [0.11, 0.15], [0.14, 0.17], [0, 0.21]]);
+// roof edges are matt: a polished edge throws a white spark from every lamp in the rooms below
+run('ex_coping', 'capping', [[0, 0], [0.13, 0], [0.13, 0.03], [0.11, 0.05], [0.11, 0.15], [0.14, 0.17], [0, 0.21]]);
 run('ex_belt', 'trim', [[0, 0], [0.05, 0], [0.13, 0.07], [0.13, 0.15], [0, 0.19]]);
-run('ex_channel', 'metal_dark', [[0, 0], [0.17, 0], [0.17, 0.025], [0.13, 0.07], [0, 0.07]]);
-run('ex_gutter', 'metal_pale', [[0, 0.02], [0.03, 0], [0.1, 0], [0.14, 0.05], [0.15, 0.13], [0.125, 0.13], [0.11, 0.06], [0.03, 0.05], [0, 0.13]]);
+run('ex_channel', 'strap', [[0, 0], [0.17, 0], [0.17, 0.025], [0.13, 0.07], [0, 0.07]]);
+run('ex_gutter', 'zinc', [[0, 0.02], [0.03, 0], [0.1, 0], [0.14, 0.05], [0.15, 0.13], [0.125, 0.13], [0.11, 0.06], [0.03, 0.05], [0, 0.13]]);
 run('ex_fascia', 'trim', [[0, 0], [0.04, 0], [0.04, 0.2], [0, 0.2]]);
 // a lapped board with its shadow line painted on: a real lip that thin breaks up into dashes from across a street
 run('ex_lap', 'wall', [[0, 0.035], [0.04, 0.035], [0.012, 0.3], [0, 0.3]]);
@@ -34,8 +35,8 @@ box('ex_dentil', 'trim', 0.17, 0.14, 0.13, 0, 0.07, 0.06);
 prism('ex_modillion', 'trim', [[0, 0], [0.05, 0], [0.09, 0.1], [0.2, 0.18], [0.25, 0.2], [0.25, 0.3], [0, 0.3]], -0.09, 0.09);
 box('ex_modillion', 'shade', 0.08, 0.14, 0.02, 0, 0.1, 0.075);
 // a strap that holds the lit band to the wall
-box('ex_band_clip', 'metal_dark', 0.09, 1.2, 0.05, 0, 0.6, 0.14);
-for (const y of [0.03, 1.17]) box('ex_band_clip', 'metal_dark', 0.16, 0.12, 0.17, 0, y, 0.085);
+box('ex_band_clip', 'strap', 0.09, 1.2, 0.05, 0, 0.6, 0.14);
+for (const y of [0.03, 1.17]) box('ex_band_clip', 'strap', 0.16, 0.12, 0.17, 0, y, 0.085);
 
 /* ---------------- uprights, stretched up a wall ---------------- */
 prism('ex_pier', 'wall', [[0, 0], [0.11, 0], [0.11, 1], [0, 1]], -0.25, 0.25, 0);
@@ -43,7 +44,7 @@ prism('ex_pier_foot', 'concreteDark', [[0, 0], [0.17, 0], [0.17, 0.42], [0.12, 0
 prism('ex_pier_head', 'trim', [[0, 0], [0.12, 0], [0.18, 0.09], [0.18, 0.2], [0, 0.22]], -0.31, 0.31);
 box('ex_batten', 'wall', 0.075, 1, 0.045, 0, 0.5, 0.0225);
 loft('ex_rib', 'wall', [0, 1].map((y) => [[-0.13, y, 0], [-0.06, y, 0.06], [0.06, y, 0.06], [0.13, y, 0]]));
-box('ex_quoin', 'trim', 0.5, 0.36, 0.09, 0, 0.18, 0.02, 0.022);
+box('ex_quoin', 'trim', 0.5, 0.36, 0.09, 0, 0.18, 0.02);
 // a concrete buttress, splayed at the foot
 prism('ex_buttress', 'concrete', [[0, 0], [0.34, 0], [0.34, 0.5], [0.2, 1.1], [0.2, 4.3], [0, 4.75]], -0.32, 0.32, 0.03);
 box('ex_buttress', 'concreteDark', 0.72, 0.3, 0.3, 0, 0.15, 0.17, 0.03);
@@ -279,6 +280,59 @@ box('ex_duct', 'metal_pale', 1, 0.5, 0.6, 0, 0.5, 0); for (const s of [-1, 1]) b
 }
 for (const x of [-0.22, 0.22]) box('ex_ladder', 'metal_dark', 0.05, 1, 0.05, x, 0.5, 0.14);
 for (let i = 0; i < 3; i++) box('ex_ladder', 'metal_dark', 0.42, 0.035, 0.035, 0, 0.17 + i * 0.333, 0.14);
+
+/* ---------------- landmarks: police HQ, City Hall and the hangars ---------------- */
+{ // fluted pilaster 1 m high to stretch, with its base and cap
+  for (const s of [-1, 1]) box('ex_pilaster', 'trim', 0.12, 1, 0.13, s * 0.31, 0.5, 0.065);
+  box('ex_pilaster', 'trim', 0.52, 1, 0.07, 0, 0.5, 0.035);
+  for (const x of [-0.125, 0.125]) box('ex_pilaster', 'trim', 0.1, 1, 0.13, x, 0.5, 0.065);
+  prism('ex_pilaster_foot', 'trim', [[0, 0], [0.24, 0], [0.24, 0.26], [0.19, 0.32], [0.19, 0.4], [0, 0.44]], -0.47, 0.47);
+  prism('ex_pilaster_cap', 'trim', [[0, 0], [0.17, 0], [0.17, 0.08], [0.25, 0.26], [0.27, 0.3], [0.27, 0.42], [0, 0.42]], -0.5, 0.5);
+  box('ex_pilaster_cap', 'shade', 1.01, 0.03, 0.02, 0, 0.12, 0.175);
+}
+{ // stone surround for a tall civic window, 2.4 x 3.2 m, centred on the window
+  const g = 'ex_civic_surround';
+  for (const s of [-1, 1]) { box(g, 'trim', 0.22, 3.4, 0.13, s * 1.41, 0, 0.065); prism(g, 'trim', [[0, 1.72], [0.1, 1.72], [0.24, 1.98], [0.24, 2.06], [0, 2.06]], s * 1.41 - 0.11, s * 1.41 + 0.11); }
+  box(g, 'trim', 2.6, 0.3, 0.12, 0, 1.86, 0.06);
+  for (const s of [-1, 1]) rod(g, 'trim', [s * 1.72, 2.12, 0.14], [0, 2.72, 0.14], 0.14, 0.28, [0, 1, 0]);
+  box(g, 'trim', 3.5, 0.13, 0.28, 0, 2.1, 0.14); sheet(g, 'shade', [[-1.6, 2.12, 0.05], [1.6, 2.12, 0.05], [0, 2.7, 0.05]], [[0, 1, 2]], () => [0, 0, 1]);
+  for (const s of [-1, 1]) prism(g, 'trim', [[0, -2.12], [0.08, -2.08], [0.2, -1.75], [0, -1.75]], s * 1.2 - 0.09, s * 1.2 + 0.09);
+  box(g, 'trim', 0.3, 0.44, 0.2, 0, 1.88, 0.1);
+}
+{ // 1.5 m of stone balustrade
+  const g = 'ex_balustrade';
+  box(g, 'trim', 1.5, 0.14, 0.3, 0, 0.07, 0); box(g, 'trim', 1.5, 0.13, 0.34, 0, 0.93, 0); box(g, 'trim', 0.24, 0.8, 0.28, -0.63, 0.47, 0);
+  for (const x of [-0.28, 0.06, 0.4]) loft(g, 'trim', [[0.14, 0.05], [0.4, 0.1], [0.87, 0.045]].map(([y, r]) => [[x - r, y, -r], [x + r, y, -r], [x + r, y, r], [x - r, y, r]]));
+}
+{ // clock lantern for the middle of City Hall's roof
+  const g = 'ex_cupola';
+  box(g, 'trim', 4.4, 0.35, 4.4, 0, 0.175, 0, 0.04); box(g, 'wall', 3.7, 1.7, 3.7, 0, 1.2, 0); box(g, 'trim', 4.1, 0.24, 4.1, 0, 2.15, 0, 0.04);
+  for (const [dx, dz] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    const sign = dx + dz, axis = dx ? 'x' : 'z', on = (u, y, out) => [dx * out + dz * u, y, dz * out - dx * u];
+    for (const [mat, r, d] of [['capping', 0.72, 0.06], ['cream', 0.62, 0.09]]) turned(g, mat, axis, on(0, 1.2, 1.84), [[0, r], [sign * d, r]], 16);
+    rod(g, 'dark', on(0, 1.2, 1.94), on(0.02, 1.68, 1.94), 0.06, 0.02, on(1, 0, 0)); rod(g, 'dark', on(0, 1.2, 1.94), on(0.3, 1.34, 1.94), 0.07, 0.02, [0, 1, 0]);
+    for (const u of [-1.05, 0]) turned(g, 'trim', 'y', on(u, 2.27, 1.05), [[0, 0.17], [0.12, 0.13], [1.75, 0.11], [1.9, 0.18]], 8);
+  }
+  box(g, 'shade', 1.3, 1.9, 1.3, 0, 3.2, 0); box(g, 'trim', 2.9, 0.26, 2.9, 0, 4.28, 0, 0.04);
+  turned(g, 'paint', 'y', [0, 4.4, 0], [[0, 1.3], [0.35, 1.24], [0.8, 0.98], [1.15, 0.55], [1.3, 0.16]], 12); turned(g, 'metal_brass', 'y', [0, 5.68, 0], [[0, 0.16], [0.12, 0.2], [0.3, 0.08], [1.2, 0.02]], 8);
+}
+{ // the force's star on a roundel, 1.7 m across, centred
+  const g = 'ex_star_badge', pt = (i, r, z) => { const a = Math.PI / 2 + i * Math.PI / 5; return [Math.cos(a) * r, Math.sin(a) * r, z]; };
+  turned(g, 'metal_brass', 'z', [0, 0, 0], [[0, 0.85], [0.08, 0.82]], 20); turned(g, 'paint', 'z', [0, 0, 0.08], [[0, 0.74], [0.02, 0.73]], 20);
+  const v = [[0, 0, 0.2]], f = []; for (let i = 0; i < 10; i++) { v.push(pt(i, i % 2 ? 0.28 : 0.68, 0.105)); f.push([0, i + 1, ((i + 1) % 10) + 1]); }
+  sheet(g, 'metal_brass', v, f, () => [0, 0, 1]);
+}
+{ // high barred light over the cells
+  const g = 'ex_cell_window';
+  box(g, 'gloss_glass', 1.5, 0.62, 0.03, 0, 0.42, 0.015); for (const s of [-1, 1]) box(g, 'concrete', 0.16, 0.94, 0.12, s * 0.82, 0.42, 0.06);
+  prism(g, 'concrete', [[0, -0.06], [0.19, -0.04], [0.19, 0.06], [0, 0.11]], -0.98, 0.98); box(g, 'concrete', 1.9, 0.2, 0.16, 0, 0.82, 0.08);
+  for (let i = 0; i < 6; i++) box(g, 'iron', 0.045, 0.66, 0.045, -0.625 + i * 0.25, 0.42, 0.085); box(g, 'iron', 1.5, 0.05, 0.03, 0, 0.42, 0.08);
+}
+{ // security grille over a ground-floor window, 3.4 x 2.2 m, centred
+  const g = 'ex_grille';
+  for (const s of [-1, 1]) { box(g, 'iron', 3.5, 0.06, 0.05, 0, s * 1.05, 0.2); for (const x of [-1.7, 1.7]) box(g, 'iron', 0.06, 0.06, 0.2, x, s * 1.05, 0.1); }
+  box(g, 'iron', 3.5, 0.05, 0.05, 0, 0, 0.2); for (let i = 0; i < 11; i++) box(g, 'iron', 0.035, 2.2, 0.035, -1.7 + i * 0.34, 0, 0.2);
+}
 
 /* ---------------- gantries and bridges ---------------- */
 { // 1 m of box truss lying along x, 0.55 square, centred on its axis

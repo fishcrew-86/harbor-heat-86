@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, StreetGantryDef } from '../data/types';
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { streetLayout } from '../data/streetLayout';
 import { ceilingOf } from '../data/walkIns';
+import { CAB } from '../data/creditTower';
+import { CAB_D, CROWN_H, TERRACE, TOP_H, towerFrame, towerOf } from '../data/towers';
 import { artParts, hasArt, type Finish, type Tint } from './artModels';
-import { getFacadeTexture } from './atmosphere';
+import { createWindowMaterial, getFacadeTexture } from './atmosphere';
 
 /**
  * Dresses the outsides of the buildings, gantries and bridges with parts built in Blender (art/baku/exterior.js).
@@ -23,8 +26,8 @@ const LAYERS: Record<Layer, { range: number; cell: number; shadow: boolean }> = 
 };
 interface Put { model: string; tint?: Tint; matrix: THREE.Matrix4; layer: Layer }
 
-/** These are dressed by hand already, or belong to a Big Score */
-const LEAVE = new Set(['police_station', 'city_hall', 'laundromat', 'fence', 'synchem_lab', 'casino', 'jewelry_exchange', 'art_gallery', 'armored_depot', 'evidence_lockup', 'prison']);
+/** These belong to a Big Score, or are the lab */
+const LEAVE = new Set(['synchem_lab', 'casino', 'jewelry_exchange', 'art_gallery', 'armored_depot', 'evidence_lockup', 'prison']);
 
 type Style = 'brick' | 'office' | 'works' | 'sea' | 'tower' | 'shop' | 'house' | 'unit';
 const BRICK = /linden_flats|union_press|cinema|courtyard|engine_house|foundry|pattern_shop|alley_west|front_pawn|needle|exchange_arcade/;
@@ -265,10 +268,10 @@ function crown(walls: Wall[], b: BuildingDef, style: Style, look: Look): number 
     const cap = (model: string, y: number, tint: Tint, reach: number, sy: number, sz: number) => {
       for (const [p, q] of w.gaps(0, -w.len / 2 - reach, w.len / 2 + reach, h - 0.1, h - 0.02, 0.3)) w.put(model, (p + q) / 2, y, 'far', tint, [q - p, sy, sz]);
     };
-    if (flat) cap('ex_coping', h - 0.2, { metal_paint: 0x565e60 }, 0.14, 0.95, 1.05);
+    if (flat) cap('ex_coping', h - 0.2, { capping: 0x565e60 }, 0.14, 0.95, 1.05);
     else if (style === 'brick') cap('ex_corbel', h - 0.3, look.mixed, 0.25, 1, 1);
     else if (style === 'office') cap('ex_cornice', h - 0.27, look.trim, 0.33, 1, 1);
-    else cap('ex_coping', h - 0.14, { metal_paint: style === 'sea' ? 0xe4dfd0 : 0x565e60 }, 0.2, 1.35, 1.4);
+    else cap('ex_coping', h - 0.14, { capping: style === 'sea' ? 0xe4dfd0 : 0x565e60 }, 0.2, 1.35, 1.4);
     if (!b.accentColor) continue;
     w.along('ex_channel', foot - 0.04, 0.06, 'mid', undefined, 0.17);
     const n = Math.max(2, Math.round(w.len / 3));
@@ -581,6 +584,330 @@ function dressUnit(w: Wall, b: BuildingDef, look: Look, foot: number, front: boo
   }
 }
 
+/* ---------------- landmarks: buildings with a front of their own ---------------- */
+
+type Landmark = 'police' | 'city_hall' | 'laundromat' | 'fence' | 'bank' | 'hangar' | 'tower_top';
+function landmarkOf(b: BuildingDef): Landmark | undefined {
+  const i = b.interior;
+  if (i?.detailedBank) return 'bank';
+  if (i?.role === 'hangar') return 'hangar';
+  switch (i?.dressing) {
+    case 'police_station': return 'police';
+    case 'city_hall': case 'laundromat': case 'fence': return i.dressing;
+    case 'tower_top': case 'credit_tower_top': return 'tower_top';
+    default: return undefined;
+  }
+}
+
+/** Points a pane of glass at one window of the lit window grid, so it is dark, warm or curtained like any other window */
+export function pickWindow(geometry: THREE.BufferGeometry, key: string): void {
+  const uv = geometry.getAttribute('uv') as THREE.BufferAttribute;
+  const [col, row] = [Math.floor(chance(`${key}col`) * 8), Math.floor(chance(`${key}row`) * 8)];
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (col * 32 + 5.5 + uv.getX(i) * 19) / 256, 1 - (row * 32 + 6.5 + (1 - uv.getY(i)) * 17) / 256);
+}
+
+/** A row of framed windows on a blank wall, each lit or dark like the rest of the city's */
+function windowRow(w: Wall, y: number, places: readonly number[], look: Look, panes: THREE.BufferGeometry[]): void {
+  for (const u of places) {
+    if (!w.fit('ex_win_office', u, y, [2.6, -0.55, 3.2], 'mid', look.trim)) continue;
+    const pane = new THREE.PlaneGeometry(2, 2.1);
+    pickWindow(pane, `${w.b.id}${w.side}${y}${u}`);
+    const [x, z] = w.world(u - 0.094, 0.012);
+    panes.push(pane.rotateY(w.yaw).translate(x, w.b.baseY + y + 1.86, z));
+  }
+}
+
+const stains = (w: Wall, look: Look, top: number, n: number, key: string): void => {
+  for (let c = 0; c < n; c++) {
+    const u = ((c + 0.2 + 0.6 * chance(`${key}st${c}`)) / n - 0.5) * w.len;
+    const tall = 0.8 + chance(`${key}sh${c}`) * 1.3;
+    if (w.free([u - 0.3, u + 0.3, top - tall, top])) w.put('ex_stain', u, top - tall, 'near', look.stain, [0.6, tall, 1]);
+  }
+};
+/** Capping over a roof edge that is already there, `reach` out from the wall */
+const capping = (walls: readonly Wall[], y: number, reach: number, color: number): void => {
+  for (const w of walls) w.put('ex_coping', 0, y, 'far', { capping: color }, [w.len + reach * 2, 1, reach / 0.13]);
+};
+/** A plain pier with its foot and head, wherever the wall is clear */
+function pier(w: Wall, u: number, y0: number, y1: number, tint: Tint, head: Tint): void {
+  for (const [p, q] of w.up('ex_pier', u, y0, y1, 0.3, 'mid', tint, 1.4)) {
+    if (p < 0.1) w.put('ex_pier_foot', u, 0, 'mid');
+    if (q > y1 - 0.1) w.put('ex_pier_head', u, y1 - 0.22, 'mid', head);
+    w.take([u - 0.34, u + 0.34, p, q]);
+  }
+}
+
+function dressLandmark(kind: Landmark, b: BuildingDef, walls: Map<DoorSide, Wall>, look: Look, out: Put[], panes: THREE.BufferGeometry[]): void {
+  const all = [...walls.values()];
+  const i = b.interior!;
+  for (const side of [i.doorSide, i.secondaryDoorSide, ...(i.additionalDoorSides ?? [])]) if (side && kind !== 'tower_top') {
+    const [nx, nz] = NORMAL[side];
+    const u = (i.doorOffsets?.[side] ?? 0) * (nz - nx);
+    const half = (i.doorSizes?.[side]?.width ?? i.doorWidth) / 2;
+    walls.get(side)!.take([u - half, u + half, 0, (i.doorSizes?.[side]?.height ?? i.doorHeight) + 0.3]);
+  }
+  const door = i.doorSide;
+  const on = (model: string, x: number, y: number, z: number, layer: Layer = 'far', tint?: Tint, yaw = 0, scale?: [number, number, number]) =>
+    out.push({ model, tint, layer, matrix: at(b.x + x, b.baseY + y, b.z + z, yaw, scale) });
+
+  if (kind === 'police') {
+    const pale = { trim: 0xc3cad2 };
+    capping(all, 15.05, 0.42, 0x3a4854);
+    for (const w of all) {
+      const ns = w.side === 'north' || w.side === 'south';
+      const cols = ns ? [-9.5, -3.2, 3.2, 9.5] : [-8.5, -3, 3, 8.5];
+      const wide = ns ? 3.4 : 3.2;
+      for (const u of cols) for (const y of [7.2, 12.1]) {
+        w.put('ex_sill', u, y - 1.27, 'mid', pale, [wide + 0.3, 1, 1.15]);
+        w.put('ex_hood', u, y + 1.13, 'mid', pale, [wide + 0.3, 1, 1.1]);
+        if (chance(`${w.side}${u}${y}ac`) < 0.2) w.put('ex_ac_window', u - wide / 4, y - 1.12, 'near');
+      }
+      if (w.side === 'east') {
+        for (const u of [-8.2, 8.2]) { w.put('ex_grille', u, 2.2, 'mid'); w.put('ex_sill', u, 0.98, 'mid', pale, [3.7, 1, 1]); }
+        w.fit('ex_star_badge', 0, 7.3, [1.9, 0.95, 0.95], 'mid', { paint: 0x1d3a66 });
+        w.put('ex_lamp_cage', -5.6, 2.3, 'near');
+        w.put('ex_lamp_cage', 5.6, 2.3, 'near');
+      }
+      const tint = { wall: mixed(b.color, 0xd5dbe0, 0.45) };
+      const edge = w.len / 2 - 0.34;
+      for (const u of ns ? [-edge, -6.35, 0, 6.35, edge] : [-edge, -5.75, 0, 5.75, edge]) pier(w, u, 0.75, 14.35, tint, pale);
+      for (const u of [-edge, edge]) w.put('ex_pier_foot', u, 0, 'mid', undefined, [1, 1.5, 1.95]);
+      if (w.side === 'south' || w.side === 'west') {
+        // the cells run along these two sides: small barred lights, too high to see in
+        for (const u of cols) w.fit('ex_cell_window', u, 2.7, [2.1, 0.1, 1], 'mid');
+        downpipe(w, edge - 0.62, 14.3);
+        w.fit('ex_cable_box', cols[0] + 1.6, 0.05, [0.9, 0.05, 1.1], 'near');
+        w.fit('ex_meter', cols[2] - 1.5, 1.15, [0.7, 0.2, 0.8], 'near');
+      } else if (w.side === 'north') {
+        for (const u of [-9.5, 9.5]) w.fit('ex_louvre', u, 2.3, [1.4, 0.15, 0.95], 'mid');
+        for (const u of [-3, 3]) w.fit('ex_lamp_cage', u, 2.4, [0.5, 0.1, 0.5], 'near');
+      }
+      stains(w, look, 4.6, 4, `${b.id}${w.side}`);
+      stains(w, look, 9.4, 4, `${b.id}${w.side}b`);
+    }
+    // the landing circle in the middle of the roof stays clear
+    on('ex_chiller', -11.6, 15, -4.6);
+    on('ex_stack', -12, 15, -1.6);
+    on('ex_turbine', -12, 15, 9.8);
+    on('ex_stack', 12.2, 15, -9.9);
+    return;
+  }
+
+  if (kind === 'city_hall') {
+    const stone = { trim: 0xe6dfcd };
+    for (const w of all) {
+      const ns = w.side === 'north' || w.side === 'south';
+      const cols = ns ? [-11.5, -5.8, 5.8, 11.5] : w.side === 'west' ? [-6.5, 0, 6.5] : [-6.5, 6.5];
+      const north = w.side === 'north';
+      for (const u of cols) w.put('ex_civic_surround', u, 3.2, 'mid', stone);
+      const edge = w.len / 2 - 0.5;
+      for (const u of north ? [-edge, edge] : ns ? [-edge, -8.65, -2.9, 2.9, 8.65, edge] : [-edge, -3.25, 3.25, edge]) {
+        if (!w.free([u - 0.45, u + 0.45, 0.8, 7.6])) continue;
+        w.put('ex_pilaster', u, 0.65, 'mid', stone, [1, 7.1, 1]);
+        w.put('ex_pilaster_foot', u, 0.6, 'mid', stone);
+        w.put('ex_pilaster_cap', u, 7.72, 'mid', stone);
+        w.take([u - 0.5, u + 0.5, 0.6, 8.2]);
+      }
+      // blocks under the frieze, and a balustrade over the cornice; the portico has its own
+      const n = Math.round(w.len / 1.25);
+      for (let i = 0; i < n; i++) {
+        const u = ((i + 0.5) / n - 0.5) * w.len;
+        if (!north || Math.abs(u) > 11.2) w.put('ex_modillion', u, 8.24, 'near', stone, [1.3, 1, 1.35]);
+      }
+      const m = Math.round(w.len / 1.5);
+      for (let i = 0; i < m; i++) {
+        const u = ((i + 0.5) / m - 0.5) * w.len;
+        w.put('ex_balustrade', u, 9.18, 'mid', stone, [w.len / m / 1.5, 1, 1], 0.12);
+      }
+      if (!north) {
+        w.along('ex_belt', 6.55, 0.19, 'mid', stone);
+        if (w.side === 'south') {
+          w.fit('ex_meter', 1.6, 1.15, [0.7, 0.2, 0.8], 'near');
+          w.fit('ex_louvre', -0.6, 1.2, [1.4, 0.15, 0.95], 'mid');
+        }
+      } else for (const u of [-13.9, 13.9]) w.fit('ex_lamp_cage', u, 2.5, [0.4, 0.1, 0.5], 'near');
+      stains(w, look, 6.4, 5, `${b.id}${w.side}`);
+    }
+    on('ex_cupola', 0, 9, 1.5, 'far', { ...stone, wall: b.color, paint: 0x5c8c7c });
+    on('ex_hvac', -10.5, 9, 6.5);
+    on('ex_stack', 10.8, 9, 6.8);
+    on('ex_stack', 9.6, 9, 7.6);
+    return;
+  }
+
+  if (kind === 'laundromat') {
+    const teal = 0x2f7d80;
+    capping(all, 7.86, 0.24, 0x3d5c60);
+    for (const w of all) {
+      const edge = w.len / 2 - 0.34;
+      const front = w.side === door;
+      for (const u of front ? [-edge, edge] : [-edge, 0, edge]) pier(w, u, 0, 7.5, { wall: mixed(b.color, 0xffffff, 0.35) }, look.trim);
+      if (front) continue;
+      // a tiled foot, then the machines' vents, each with its streak of lint
+      for (const [p, q] of w.gaps(0, -w.len / 2 + 0.6, w.len / 2 - 0.6, 0.05, 1.1, 0.6)) w.put('ex_panel', (p + q) / 2, 0.05, 'mid', { wall: teal }, [q - p, 1, 0.6]);
+      w.along('ex_belt', 1.05, 0.19, 'mid', look.trim);
+      w.along('ex_belt', 3.75, 0.19, 'mid', look.trim);
+      const dryers = w.side === 'south';
+      if (dryers) for (let i = 0; i < 8; i++) {
+        const u = 1.3 + i * 0.85;
+        if (w.fit('ex_vent', u, 2.35, [0.4, 0.05, 0.4], 'mid', undefined, [1.3, 1.3, 1.3])) w.put('ex_stain', u, 1.45, 'near', look.stain, [0.35, 0.9, 1]);
+      }
+      for (const u of dryers ? [-6.6, -2.8] : [-w.len / 4, w.len / 4]) {
+        if (w.fit('ex_works_window', u, 1.75, [2.7, 0.2, 1.8], 'mid', look.trim)) continue;
+        w.fit('ex_louvre', u, 2, [1.4, 0.15, 0.95], 'mid');
+      }
+      if (!dryers) {
+        w.fit('ex_condenser', w.len / 8 - 0.4, 5.1, [1.2, 0.4, 0.8], 'mid');
+        w.fit('ex_fan', -w.len / 3.2, 4.9, [1.2, 0.1, 1.05], 'mid');
+        w.fit('ex_louvre', w.len / 3.2, 5, [1.4, 0.15, 0.95], 'mid');
+      }
+      downpipe(w, edge - 0.62, 7.45);
+      stains(w, look, 7.4, 6, `${b.id}${w.side}`);
+    }
+    return;
+  }
+
+  if (kind === 'fence') {
+    const stone = { trim: 0xcdbf9f };
+    capping(all, 11.92, 0.28, 0x51483e);
+    for (const w of all) {
+      const front = w.side === door;
+      for (const s of [-1, 1]) for (let y = 0.85, i = 0; y < 11; y += 0.44, i++) {
+        const wide = i % 2 ? 0.5 : 0.76;
+        const u = s * (w.len / 2 - wide / 2 + 0.02);
+        if (w.free([u - wide / 2, u + wide / 2, y, y + 0.38])) w.put('ex_quoin', u, y, 'mid', stone, [wide / 0.5, 1, 1]);
+      }
+      w.take([w.len / 2 - 0.82, w.len / 2, 0.8, 11.4], [-w.len / 2, -w.len / 2 + 0.82, 0.8, 11.4]);
+      const n = Math.round(w.len / 0.75);
+      for (let i = 0; i < n; i++) w.put('ex_dentil', ((i + 0.5) / n - 0.5) * w.len, 11.36, 'near', stone);
+      for (const y of [6.7, 9.6]) for (const u of [-5.6, 0, 5.6]) {
+        w.put('ex_quoin', u, y + 0.92, 'mid', stone, [0.5, 0.85, 1.6]);
+        const what = chance(`${w.side}${y}${u}`);
+        if (what < 0.22) w.put('ex_ac_window', u - 0.38, y - 0.92, 'mid');
+        else if (what < 0.36) w.put('ex_window_box', u, y - 1.12, 'mid', undefined, undefined, 0.06);
+      }
+      if (front) { downpipe(w, w.len / 2 - 1.05, 11.35, { metal_paint: 0x3d4a44 }); continue; }
+      downpipe(w, w.len / 2 - 1.05, 11.35, { metal_paint: 0x3d4a44 });
+      w.along('ex_belt', 3.3, 0.19, 'mid', stone);
+      for (const u of [-5.6, 0, 5.6]) if (w.side === 'east' ? u !== 0 : u !== 5.6) w.fit('ex_works_window', u, 1.3, [2.7, 0.2, 1.8], 'mid', look.trim);
+      service(w, w.side === 'east' ? 0 : 5.6, 3.2, `${b.id}${w.side}`, look, false);
+      stains(w, look, 4.7, 5, `${b.id}${w.side}`);
+      stains(w, look, 11.3, 5, `${b.id}${w.side}b`);
+    }
+    // a repair man's roof: somewhere to try the aerials
+    for (const [x, z, yaw] of [[-6, -6.4, 0.3], [-3.4, -7, 1.2], [6.6, -6.2, 2.2]] as const) on('ex_aerial', x, 12, z, 'far', undefined, yaw);
+    on('ex_dish', -5.6, 12, 5.8, 'far', undefined, -0.7);
+    on('ex_water_tank', 5.8, 12, 5.6);
+    on('ex_stack', 1.6, 12, 7.4);
+    return;
+  }
+
+  if (kind === 'bank') {
+    const stone = { trim: 0xe4ddcc };
+    for (const w of all) {
+      for (const [p, q] of w.gaps(0, -w.len / 2 - 0.33, w.len / 2 + 0.33, 13.75, 13.98, 0.4)) w.put('ex_cornice', (p + q) / 2, 13.73, 'far', stone, [q - p, 1, 1]);
+      const n = Math.round(w.len / 1.5);
+      for (let i = 0; i < n; i++) {
+        const u = ((i + 0.5) / n - 0.5) * w.len;
+        if (w.free([u - 0.1, u + 0.1, 13.4, 13.7])) w.put('ex_modillion', u, 13.42, 'near', stone);
+      }
+      const edge = w.len / 2 - 0.56;
+      const long = w.len > 20;
+      // the pilasters clear the doorways, with a window in each gap
+      const places = long ? [-9.35, -5.25, 0, 5.25, 9.35] : [-5.8, 0, 5.8];
+      for (const u of long ? [-edge, -7.3, -3.2, 3.2, 7.3, edge] : [-edge, -3.2, 3.2, edge]) {
+        for (const [p, q] of w.up('ex_pilaster', u, 0.4, 13, 0.47, 'mid', stone, 1.8)) {
+          w.put('ex_pilaster_cap', u, q - 0.1, 'mid', stone);
+          w.put('ex_pilaster_foot', u, p - (p < 0.5 ? 0.4 : 0), 'mid', stone, [1, p < 0.5 ? 1.9 : 1, 1]);
+          w.take([u - 0.5, u + 0.5, p - 0.4, q + 0.35]);
+        }
+      }
+      w.along('ex_panel', 0.02, 0.8, 'mid', { wall: 0x4b4a4c });
+      for (const y of [9.6, 5.3]) windowRow(w, y, places, look, panes);
+      w.along('ex_belt', 5.1, 0.19, 'mid', stone);
+      w.along('ex_belt', 9.5, 0.19, 'mid', stone);
+      const open = [door, i.secondaryDoorSide, ...(i.additionalDoorSides ?? [])].includes(w.side);
+      if (open) for (const u of [-4, 4]) w.fit('ex_lamp_cage', u, 2.3, [0.3, 0.1, 0.5], 'near');
+      for (const [i, u] of places.entries()) {
+        if (i % 2) w.fit('ex_louvre', u, 2.2, [1.4, 0.15, 0.95], 'mid');
+        else w.fit('ex_works_window', u, 1.6, [2.7, 0.2, 1.8], 'mid', stone);
+      }
+      stains(w, look, 13.3, 6, `${b.id}${w.side}`);
+    }
+    return;
+  }
+
+  if (kind === 'hangar') {
+    const tin = { wall: mixed(b.color, 0xffffff, 0.18) };
+    const accent = { paint: b.accentColor ?? 0xd9822b };
+    const foot = b.height - 0.75;
+    for (const w of all) {
+      const front = w.side === door;
+      const ends = w.side === 'north' || w.side === 'south';
+      w.along('ex_channel', foot - 0.04, 0.06, 'mid', undefined, 0.17);
+      const clips = Math.round(w.len / 3);
+      for (let i = 0; i <= clips; i++) w.put('ex_band_clip', -w.len / 2 + 0.15 + (i * (w.len - 0.3)) / clips, foot - 0.02, 'near', undefined, [1, 0.62, 1]);
+      if (!front) {
+        w.along('ex_panel', 0.02, 0.8, 'mid', { wall: 0x7d7f7a });
+        // the frame shows through the cladding every few metres
+        const bays = Math.round(w.len / 5);
+        for (let i = 0; i <= bays; i++) pier(w, Math.max(-w.len / 2 + 0.34, Math.min(w.len / 2 - 0.34, (i / bays - 0.5) * w.len)), 0, foot - 0.05, { wall: 0x68737a }, { trim: 0x7a858a });
+        for (let i = 0; i < bays; i++) {
+          const u = ((i + 0.5) / bays - 0.5) * w.len;
+          if (w.side === 'north' || w.side === 'west' ? i % 2 === 0 : i % 2) w.fit('ex_works_window', u, 4.7, [2.7, 0.2, 1.8], 'mid', look.trim);
+          else w.fit(i % 3 ? 'ex_louvre' : 'ex_fan', u, 5, [1.4, 0.15, 1.05], 'mid');
+          if (i % 2) service(w, u, 4.2, `${b.id}${w.side}${i}`, look, false);
+          else if (i === 0) w.fit('ex_cable_box', u, 0.85, [0.9, 0.05, 1.1], 'near');
+        }
+        const ribs = Math.floor((w.len - 1.2) / 0.7);
+        for (let i = 0; i <= ribs; i++) w.up('ex_rib', (i - ribs / 2) * 0.7, 0.84, foot - 0.05, 0.15, 'mid', tin, 0.4);
+        if (!ends) for (const u of [-w.len / 2 + 1.1, w.len / 2 - 1.1]) downpipe(w, u, foot - 0.05);
+      } else for (const s of [-1, 1]) {
+        w.fit('ex_lamp_goose', s * (w.len / 2 - 1.9), 6.9, [0.5, 0.35, 0.3], 'mid', accent);
+        pier(w, s * (w.len / 2 - 0.34), 0, foot - 0.05, { wall: 0x68737a }, { trim: 0x7a858a });
+        w.fit('ex_cable_box', s * (w.len / 2 - 1.6), 0.05, [0.9, 0.05, 1.1], 'near');
+        w.up('ex_conduit', s * (w.len / 2 - 1.6), 1.05, 6.4, 0.05, 'near', undefined, 0.6);
+      }
+      if (!ends) w.put('ex_gutter', 0, b.height - 0.2, 'far', undefined, [w.len + 0.6, 1, 1], 0.3);
+      else {
+        // a big louvre in the arch, over the building's own colour
+        w.put('ex_gable_vent', 0, b.height + 0.9, 'mid', { trim: 0x7a858a }, [3.4, 2.9, 1], 0.3);
+        for (const u of [-5, 5]) w.put('ex_louvre', u, b.height + 0.8, 'mid', undefined, undefined, 0.3);
+        w.put('ex_belt', 0, b.height + 0.3, 'mid', { trim: 0x7a858a }, [w.len - 0.8, 1, 1], 0.3);
+      }
+    }
+    // turning vents along the ridge of the arched roof
+    for (const z of [-8, 0, 8]) on('ex_turbine', 0, b.height + (b.width / 2 + 0.3) * 0.42 - 0.1, z, 'far', undefined, 0, [1.5, 1.5, 1.5]);
+    return;
+  }
+
+  // a tower's glass top floor
+  const spec = towerOf(b.id);
+  for (const w of all) {
+    const band = CROWN_H - 0.85;
+    w.put('ex_coping', 0, CROWN_H - 0.55, 'far', { capping: 0x565e60 }, [w.len + 0.28, 1.1, 1.05]);
+    w.put('ex_channel', 0, band - 0.06, 'mid', undefined, [w.len + 0.34, 1, 1]);
+    const n = Math.round(w.len / 3);
+    for (let i = 0; i <= n; i++) w.put('ex_band_clip', -w.len / 2 + 0.15 + (i * (w.len - 0.3)) / n, band - 0.02, 'near', undefined, [1, 0.29, 0.95]);
+    w.put('ex_belt', 0, TOP_H - 0.06, 'mid', look.trim, [w.len + 0.26, 1.2, 1.3]);
+    // fins up the corners, and brackets under the eave between the panes
+    for (const s of [-1, 1]) w.put('ex_fin', s * (w.len / 2 - 0.14), 0.06, 'mid', look.trim, [1, TOP_H - 0.1, 0.7]);
+    const m = Math.round((w.len - 0.9) / 2.1);
+    for (let i = 1; i < m; i++) w.put('ex_modillion', -w.len / 2 + 0.45 + ((w.len - 0.9) * i) / m, TOP_H - 0.34, 'near', look.trim, [0.8, 1, 0.8]);
+  }
+  // plant on the roof of the elevator house, out of reach
+  const body = spec && towerFrame(spec, { x: b.x, z: b.z, width: b.width + TERRACE * 2, depth: b.depth + TERRACE * 2 });
+  const shaft = (body ? body.cabZ - CAB_D / 2 : CAB.z - CAB.depth / 2) + 1.2;
+  const put = (model: string, lx: number, lz: number, y: number, scale: [number, number, number], tint?: Tint) => {
+    const [x, z] = body ? body.turned(lx, lz) : [lx, lz];
+    on(model, x, CROWN_H + y, z, 'far', tint, body?.yaw ?? 0, scale);
+  };
+  for (const s of [-1, 1]) put('ex_cap', 0, shaft + s * 1.5, 3.18, [3.8, 0.9, 0.3], { concrete: 0xb0aa9c });
+  for (const s of [-1, 1]) put('ex_cap', s * 1.75, shaft, 3.18, [0.3, 0.9, 3], { concrete: 0xb0aa9c });
+  put('ex_chiller', -0.75, shaft + 0.2, 3.2, [0.9, 0.9, 0.9]);
+  put('ex_stack', 0.5, shaft - 0.9, 3.2, [1, 1, 1]);
+}
+
 /* ---------------- roofs ---------------- */
 
 /** Machinery on roofs nobody walks, drives or lands on */
@@ -860,10 +1187,12 @@ export function dressExteriors(root: THREE.Object3D, city: CityConfig, built: re
   const boxes = solidBoxes(root);
   const props = streetLayout(city).props;
   const puts: Put[] = [...extra];
+  const panes: THREE.BufferGeometry[] = [];
   for (const { b, group } of built) {
     const dressing = b.interior?.dressing;
-    if ((dressing && LEAVE.has(dressing)) || b.interior?.detailedBank || b.interior?.role === 'big_score' || b.interior?.role === 'hangar' || dressing === 'tower_top' || dressing === 'credit_tower_top') continue;
-    const style = styleOf(b);
+    const landmark = landmarkOf(b);
+    if ((dressing && LEAVE.has(dressing)) || (b.interior?.role === 'big_score' && !landmark)) continue;
+    const style = landmark === 'laundromat' ? 'works' : landmark === 'fence' ? 'brick' : styleOf(b);
     const look = lookOf(b, style);
     const near = boxes.filter((x) => x.max.x > b.x - b.width / 2 - 1 && x.min.x < b.x + b.width / 2 + 1 && x.max.z > b.z - b.depth / 2 - 1 && x.min.z < b.z + b.depth / 2 + 1);
     const walls = new Map(SIDES.map((s) => [s, new Wall(puts, b, s)]));
@@ -878,12 +1207,17 @@ export function dressExteriors(root: THREE.Object3D, city: CityConfig, built: re
         const u = px * nz - pz * nx;
         if (off > -0.3 && off < 1.1 && Math.abs(u) < w.len / 2) w.take([u - 0.9, u + 0.9, 0, 1.8]);
       }
-      if (style === 'house' || style === 'unit') continue;
+      if (style === 'house' || style === 'unit' || landmark) continue;
       if (style === 'tower') w.take([-w.len / 2, w.len / 2, 0, 7]);
       else if (w.side === door && b.interior?.dressing === 'walk_in') w.take([-w.len / 2 + 0.68, w.len / 2 - 0.68, 0, 3.12]);
       else if (style === 'shop' && [b.interior?.doorSide, b.interior?.secondaryDoorSide].includes(w.side)) w.take([-2.3, 2.3, 0, 3.9]);
     }
     if (style === 'house') { dressHouse(walls, b, look, puts); continue; }
+    if (landmark) {
+      dressLandmark(landmark, b, walls, look, puts, panes);
+      if (landmark === 'laundromat') dressRoof(b, style, look, near, puts);
+      continue;
+    }
     // a wall hard up against the next building, or another unit, is never seen
     const seen = [...walls.values()].filter((w) => {
       const [x, z] = w.world(0, 0.8);
@@ -903,5 +1237,7 @@ export function dressExteriors(root: THREE.Object3D, city: CityConfig, built: re
     if (!walked && style !== 'tower') dressRoof(b, style, look, near, puts);
   }
   dressDecks(city, puts);
-  return draw(puts.filter((p) => hasArt(p.model)));
+  const art = draw(puts.filter((p) => hasArt(p.model)));
+  if (panes.length) art.add(new THREE.Mesh(mergeGeometries(panes), createWindowMaterial(0xffffff, 1.25)));
+  return art;
 }
