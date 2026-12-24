@@ -33,24 +33,25 @@ const MASK: Key[] = [
   [0.38, 0, -0.17, 0.38, 0.2, 0.7, 1],
   [0.52, 0, 0.2, 0.36, -0.1, 0.8, 1.15],
   [0.59, 0, 0.42, 0.24, -0.2, 0.85, 1.22],
-  [0.65, 0, 0.47, 0.03, -0.1, 0.9, 1.22],
-  [0.74, 0, 0.24, 0.07, 0, 1, 1.24],
-  [0.82, 0, 0.05, 0.05, 0, 1, 1.22],
+  [0.65, 0, 0.47, 0, -0.05, 0.9, 1.24],
+  [0.74, 0, 0.24, -0.01, 0, 1, 1.28],
+  [0.82, 0, 0.05, 0, 0, 1, 1.24],
   [0.9, 0, 0, 0, 0, 1, 1],
 ];
-/** Its narrow neck is also pulled open front to back while it passes the nose */
-const DEEP: Key[] = [[0.6, 1], [0.7, 1.35], [0.8, 1.35], [0.88, 1]];
+/** How much wider the hands pull its narrow neck, so it goes over hair and nose */
+const FLARE: Key[] = [[0.44, 0], [0.6, 0.85], [0.78, 0.7], [0.88, 0]];
 /** Each hand against the mask: out to the side, up, forward (m) */
 const GRIP: Key[] = [
   [0, 0.1, 0.02, 0.03],
   [0.4, 0.12, 0, 0.02],
-  [0.6, 0.16, -0.05, 0.01],
-  [0.82, 0.15, -0.02, 0.03],
+  [0.6, 0.2, -0.05, 0.01],
+  [0.78, 0.19, -0.04, 0.02],
+  [0.84, 0.15, -0.02, 0.03],
   [0.88, 0.2, -0.04, 0.05],
   [1, 0.34, -0.3, 0.14],
 ];
 /** The hair pressed flat as the cloth comes over it: across, up */
-const HAIR: Key[] = [[0.64, 1, 1], [0.76, 0.7, 0.86]];
+const HAIR: Key[] = [[0.73, 1, 1], [0.8, 0.74, 0.86]];
 /** A little light on the cloth while it moves, or at night it is lost against hair and jacket */
 const GLOW: Key[] = [[0.12, 0], [0.25, 1], [0.85, 1], [1, 0]];
 /** How much the arms leave their walk for the mask */
@@ -63,6 +64,26 @@ const target = new THREE.Vector3();
 const pole = new THREE.Vector3();
 const walkArm = new THREE.Quaternion();
 const walkElbow = new THREE.Quaternion();
+
+/** Widens the mask's neck on a copy of its own geometry; setMasked puts the original back */
+function flare(mask: THREE.Mesh, amount: number): void {
+  const worn = (mask.userData.geometry ??= mask.geometry) as THREE.BufferGeometry;
+  const from = worn.getAttribute('position');
+  let open = mask.userData.open as THREE.BufferGeometry | undefined;
+  if (!open) {
+    open = mask.userData.open = worn.clone();
+    open.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(from.count * 3), 3));
+  }
+  const to = open.getAttribute('position');
+  for (let i = 0; i < from.count; i++) {
+    const y = from.getY(i);
+    const z = from.getZ(i);
+    const pulled = amount * (1 - THREE.MathUtils.smoothstep(y, -0.04, 0.2));
+    to.setXYZ(i, from.getX(i) * (1 + pulled), y, z * (1 + pulled) + (z > 0 ? 0.08 * pulled : 0)); // further in front, for the nose
+  }
+  to.needsUpdate = true;
+  mask.geometry = open;
+}
 
 /**
  * The third-person pull (#545), over whatever the walk has set: out from the jacket, up over the head in both hands and
@@ -87,7 +108,8 @@ export function poseMaskUp(rig: AgentRig, m: MaskUpState): void {
   const [x, y, z, nod, full, open] = track(MASK, t);
   mask.position.add(target.set(x, y, z)); // setMasked put it back in place first
   mask.rotation.x = nod;
-  mask.scale.set(open, full, open * track(DEEP, t)[0]);
+  mask.scale.set(open, full, open);
+  flare(mask, track(FLARE, t)[0]);
   rig.head.rotation.x = track(NOD, t)[0];
 
   const [weight] = track(REACH, t);
