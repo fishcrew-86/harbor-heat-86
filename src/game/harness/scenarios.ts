@@ -2578,9 +2578,9 @@ const scenarios: Scenario[] = [
       if (car) car.driverId = null;
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
-      const roles = new Set(['quick_stop', 'front_shop']);
+      const roles = new Set(['quick_stop', 'front_shop', 'lab']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops and public buildings have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops, public buildings and the lab have swing doors`);
       }
       doors.forEach((door, i) => {
         const { def } = door;
@@ -4046,7 +4046,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'launder: first front bought dirty at 3x, then drops at its counter pay the Bank, capped per day',
+    name: 'launder: first front bought dirty at 3x, then drops at its counter go in the safe, capped per day',
     run: (h) => {
       const c = h.sim.career;
       const dirty = () => c.dirtyCash;
@@ -4063,7 +4063,7 @@ const scenarios: Scenario[] = [
       h.cheatTeleport(front.x, front.z + 1);
       expect(h.observe().prompt?.includes('Launder $7,500'), `counter should offer to launder: ${h.observe().prompt}`);
       h.press('interact');
-      expect(dirty() === 0 && bank() === Math.round(7500 * front.launderRate), `7,500 at ${front.launderRate}: bank ${bank()}`);
+      expect(dirty() === 0 && bank() === 0 && c.frontSafes[front.id].dirty === 7500, `the drop should sit in the safe first: bank ${bank()}`);
       // the daily cap: only what's left of $10,000 goes through, then the counter refuses
       h.cheatCash(undefined, 5000);
       h.press('interact');
@@ -4079,7 +4079,7 @@ const scenarios: Scenario[] = [
   {
     name: 'launder: fronts refuse drops at heat 3+, and a drop at heat 1-2 can bring a raid',
     run: (h) => {
-      const c: typeof h.sim.career = { ...h.sim.career, ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, activeRaid: null, dirtyCash: 4000, bankCash: 0 };
+      const c: typeof h.sim.career = { ...h.sim.career, ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, frontSafes: {}, activeRaid: null, dirtyCash: 4000, bankCash: 0 };
       const city = h.sim.city;
       expect(!launderAtFront({ ...c, heat: 3 }, city, 'front_laundromat').ok, 'heat 3 should be refused');
       expect(!launderAtFront({ ...c, heat: 0 }, city, 'front_pawn').ok, 'a front you do not own should refuse');
@@ -4089,15 +4089,14 @@ const scenarios: Scenario[] = [
       expect(launderAtFront(warm, city, 'front_laundromat', () => 0.2).raided === true && warm.activeRaid?.frontId === 'front_laundromat', 'heat 2 at 12% per level: a 0.2 roll should bring a raid');
       const lucky = { ...c, heat: 1 };
       expect(launderAtFront(lucky, city, 'front_laundromat', () => 0.2).raided === false, 'heat 1 at 12%: a 0.2 roll should pass');
-      // a raid nobody holds goes through the books: the drop's clean cash leaves the Bank and the counter shuts
+      // a raid nobody holds empties the safe and shuts the counter; what's already in the Bank is safe
       const live = h.sim.career;
-      Object.assign(live, { ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, activeRaid: null, dirtyCash: 4000, bankCash: 0, heat: 2 });
+      Object.assign(live, { ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, frontSafes: {}, activeRaid: null, dirtyCash: 4000, bankCash: 700, heat: 2 });
       const drop = launderAtFront(live, city, 'front_laundromat', () => 0);
-      const stake = Math.round(4000 * city.frontBusinesses.find((f) => f.id === 'front_laundromat')!.launderRate);
-      expect(drop.raided === true && live.bankCash === stake, `forced raid on a $4,000 drop: bank ${live.bankCash}`);
+      expect(drop.raided === true && live.frontSafes.front_laundromat.dirty === 4000, 'forced raid on a $4,000 drop');
       h.wait(60); // far from the front (at the hideout), so nobody holds it
       const bankAfter = () => live.bankCash;
-      expect(live.activeRaid === null && bankAfter() === 0, `an unheld raid should seize the drop's $${stake} from the Bank, bank ${bankAfter()}`);
+      expect(live.activeRaid === null && !live.frontSafes.front_laundromat && bankAfter() === 700, `an unheld raid should empty the safe and leave the Bank alone, bank ${bankAfter()}`);
       expect(live.launderedTodayByFront.front_laundromat === FRONT_DAILY_LAUNDER_CAP, 'the counter should be shut for the day');
     },
   },
@@ -4304,6 +4303,29 @@ const scenarios: Scenario[] = [
       const shot = s.shotEvents[s.shotEvents.length - 1];
       expect(shot.hit === 'world' && bot.health === 100, `the deck floor should stop the bullet (hit ${shot.hit}, bot ${bot.health} HP)`);
       expect(Math.abs(shot.to.y - deck.topY) < 0.05, `impact should be on the deck surface (y ${shot.to.y.toFixed(2)} vs ${deck.topY})`);
+    },
+  },
+  {
+    name: 'autopilot (#474): walking out of and into a building works in short slices, as the video recorder calls it',
+    run: (h) => {
+      const s = h.sim;
+      if (s.getLocalVehicle()) h.press('enter_exit');
+      const me = s.getLocalAgent();
+      const home = s.city.buildings.find((b) => b.id === s.career.activeHideoutId)!;
+      const inSlices = (target: string, radius?: number) => {
+        let status = '';
+        for (let i = 0; i < 400 && status !== 'arrived'; i++) ({ status } = h.goto(target, { timeoutSec: 0.15, radius }));
+        return status;
+      };
+      me.pos = { x: home.x - 4, y: me.pos.y, z: home.z };
+      h.wait(0.2);
+      expect(me.insideBuildingId === home.id, 'should start inside the hideout');
+      const van = h.cheatGiveVehicle('van');
+      const parked = s.vehicles.find((v) => v.id === van)!;
+      const out = h.listPOIs().find((p) => p.id === home.id)!.doorway!;
+      parked.pos = { x: out.x + (out.x - home.x) * 0.8, y: 0, z: out.z + (out.z - home.z) * 0.8 };
+      expect(inSlices(van, 3) === 'arrived', `should walk out to the van, stuck at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
+      expect(inSlices(home.id) === 'arrived' && me.insideBuildingId === home.id, `should walk back in, stuck at (${me.pos.x.toFixed(1)}, ${me.pos.z.toFixed(1)})`);
     },
   },
   {

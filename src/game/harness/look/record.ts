@@ -186,11 +186,16 @@ async function freight(d: Driver): Promise<string[]> {
   };
   const press = (button: 'interact' | 'enter_exit') => d.run({ cmd: 'press', button });
   const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  // The autopilot doesn't avoid traffic, and bumping a cruiser would end the job in an arrest (#474): this shows freight, not a chase
+  const go: Driver['goto'] = (target, opts = {}) => d.goto(target, { ...opts, onSlice: async (sec, ob) => {
+    if (ob.heat > 0) await d.run({ cmd: 'cheat', heat: 0 });
+    await opts.onSlice?.(sec, ob);
+  } });
 
   await d.caption('Sedans cannot haul bulk freight: get the cargo van');
   await press('enter_exit');
   const vanId = ((await d.run({ cmd: 'cheat', giveVehicle: 'van' })).result as string[])[0].replace('vehicle:', '');
-  must(await d.goto(vanId, { radius: 3 }), 'walk to van');
+  must(await go(vanId, { radius: 3 }), 'walk to van');
   await press('enter_exit');
 
   await d.caption('Accept a freight pallet job');
@@ -199,14 +204,14 @@ async function freight(d: Driver): Promise<string[]> {
   await d.wait(1.5);
 
   await d.caption('Driving the van to the pallet pickup');
-  must(await d.goto('job', { fast: true }), 'drive to pickup');
+  must(await go('job', { fast: true }), 'drive to pickup');
   await press('enter_exit');
 
   await d.caption('Grab the pallet');
   o = await obs();
   const pallet = o.nearby.items.find((i) => i.kind === 'freight_pallet');
   if (!pallet) throw new Error('pallet not found at pickup');
-  must(await d.goto(pallet.id, { radius: 2 }), 'walk to pallet');
+  must(await go(pallet.id, { radius: 2 }), 'walk to pallet');
   d.rec(true); // clip 1: grab, carry to the rear doors, load
   await press('interact');
   await d.wait(0.3);
@@ -214,7 +219,7 @@ async function freight(d: Driver): Promise<string[]> {
   await d.wait(0.3);
 
   await d.caption('Load it into the van trunk');
-  must(await d.goto(`rear:${vanId}`, { radius: 1.2 }), 'walk to rear bumper');
+  must(await go(`rear:${vanId}`, { radius: 1.2 }), 'walk to rear bumper');
   await press('interact');
   await d.wait(0.5);
   await d.still('load_preview');
@@ -227,7 +232,7 @@ async function freight(d: Driver): Promise<string[]> {
   d.rec(false);
   await d.caption('Back in the van: deliver to the docks');
   // Agents are pushed out of car bodies, so a van's centre is ~3 m from where you can stand at its side.
-  must(await d.goto(vanId, { radius: 3.6 }), 'walk back to van');
+  must(await go(vanId, { radius: 3.6 }), 'walk back to van');
   await press('enter_exit');
   await d.wait(0.5);
   const before = (await obs()).wallet.clean;
@@ -235,7 +240,7 @@ async function freight(d: Driver): Promise<string[]> {
   let lastFast = -99;
   let fastShots = 0;
   // the job target disappears the moment the pallet is delivered, so "unknown_target" here means done
-  const drive = await d.goto('job', {
+  const drive = await go('job', {
     fast: true,
     maxSec: 300,
     onSlice: async (sec, ob) => {
