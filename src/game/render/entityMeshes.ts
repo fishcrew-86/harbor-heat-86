@@ -1137,7 +1137,8 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
     // a 1980s picnic cooler doing the wrong job: red tub, white lid and swing handle, frost, and a taped-on label
     const box = new THREE.Group();
     box.scale.setScalar(0.7); // small enough to carry in one hand, like the sample case
-    box.position.y = -0.045;
+    box.name = 'hangs';
+    box.position.y = -0.045; // stands on the ground
     root.add(box);
     const part = (w: number, h: number, d: number, x: number, y: number, z: number, color: number, rough = 0.55) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flatMat(color, rough));
@@ -1295,6 +1296,8 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  const hangs = rig.root.getObjectByName('hangs');
+  if (hangs) hangs.position.y = item.holderId ? -0.165 : -0.045; // from its handle, in the fist
   const chute = rig.root.getObjectByName('chute');
   if (chute) chute.visible = Boolean(item.chute);
 }
