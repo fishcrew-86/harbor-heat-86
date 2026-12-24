@@ -21,6 +21,17 @@ export interface PeerStateWire {
   heat: number;
   bayIndex?: number;
   activeHideoutId?: string | null;
+  masked?: boolean;
+  aiming?: boolean;
+  carryingBulk?: boolean;
+  keycard?: boolean;
+  labBadge?: boolean;
+  /** Whose vehicle they ride in, and which passenger seat they have */
+  riding?: { driverId: string; seat: number };
+  /** How the vehicle they drive looks */
+  car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
+  /** A spot they marked on the map for the crew */
+  pin?: { x: number; z: number };
   ts?: number;
 }
 

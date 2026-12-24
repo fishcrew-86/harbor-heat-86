@@ -155,6 +155,17 @@ function seededRandom(seed: number): () => number {
   };
 }
 
+/** True when `p` is on the straight walk from `a` to `b`, past its start */
+function onLeg(p: { x: number; z: number }, a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.1) return false;
+  const along = ((p.x - a.x) * dx + (p.z - a.z) * dz) / len;
+  const aside = Math.abs((p.x - a.x) * dz - (p.z - a.z) * dx) / len;
+  return along > 0.1 && along <= len && aside < 0.6;
+}
+
 export class AgentHarness {
   public sim: GameSimulation;
   private seenEventIds = new Set<number>();
@@ -292,7 +303,8 @@ export class AgentHarness {
       if (!b.interior) continue;
       const off = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[b.interior.doorSide];
       const half = (off[0] !== 0 ? b.width : b.depth) * 0.5;
-      const hidden = city.sites.find((s) => s.id === b.id)?.nodes.hidden_door;
+      const nodes = city.sites.find((s) => s.id === b.id)?.nodes;
+      const hidden = nodes?.hidden_door ?? nodes?.inner_door;
       const insideRoute = hidden && [...(hidden.approach?.via ?? []), hidden]
         .filter((p) => Math.abs(p.x - b.x) < b.width * 0.5 && Math.abs(p.z - b.z) < b.depth * 0.5);
       pois.push({
@@ -327,6 +339,7 @@ export class AgentHarness {
       if (hostPoi) {
         p.doorway = hostPoi.doorway;
         p.driveIn = hostPoi.driveIn;
+        p.insideRoute = hostPoi.insideRoute;
       }
     }
     return pois;
@@ -422,6 +435,11 @@ export class AgentHarness {
       for (const p of poi.insideRoute ?? []) waypoints.push({ x: p.x, z: p.z, must: true });
     }
     waypoints.push({ x: finalPt.x, z: finalPt.z, final: true });
+    // Already part way through the doorways (a caller stepping `goto` in short slices, #474)? Carry on from there
+    // instead of going back to the first one every time.
+    let joined = 0;
+    for (let i = 0; i + 1 < waypoints.length && waypoints[i].must; i++) if (onLeg(local.pos, waypoints[i], waypoints[i + 1])) joined = i + 1;
+    waypoints.splice(0, joined);
 
     const startEvents = new Set(this.sim.sandbox.eventLog.map((e) => e.id));
     let wpIdx = 0;
