@@ -11,12 +11,12 @@ const POINTS = 72;
  * strip's place and half width at the stern in boat widths; `spread` and `grow` are how fast each widens, in m/s.
  */
 const RIBBONS = [
-  { side: -1, out: 0.4, spread: 1.15, half: 0.1, grow: 0.3, alpha: 1 },
-  { side: 1, out: 0.4, spread: 1.15, half: 0.1, grow: 0.3, alpha: 1 },
+  { side: -1, out: 0.34, spread: 1.15, half: 0.08, grow: 0.3, alpha: 1 },
+  { side: 1, out: 0.34, spread: 1.15, half: 0.08, grow: 0.3, alpha: 1 },
   { side: 0, out: 0, spread: 0, half: 0.34, grow: 0.42, alpha: 0.7 },
 ];
 /** Fine drops round the spray, and the grid of each side's sheet of water: along the hull, and out from it */
-const DROPS = 160;
+const DROPS = 220;
 const ALONG = 14;
 const OUT = 5;
 /** Metres a second at which the bow starts to throw spray, and the speed at which it throws the most */
@@ -27,7 +27,7 @@ let paints: { foam: THREE.Material; mist: THREE.Material } | undefined;
 /** Shared by every boat. Unlit white would shine at night, so both dim with the daylight. */
 const paint = () => (paints ??= {
   foam: glowsAtNight(new THREE.MeshBasicMaterial({ map: foamTexture(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 'opacity', 0.95, 0.3),
-  mist: glowsAtNight(new THREE.PointsMaterial({ map: dropTexture(), size: 0.13, transparent: true, depthWrite: false }), 'opacity', 0.75, 0.28),
+  mist: glowsAtNight(new THREE.PointsMaterial({ map: dropTexture(), size: 0.09, transparent: true, depthWrite: false }), 'opacity', 0.75, 0.28),
 });
 
 interface TrailPoint { x: number; z: number; yaw: number; at: number; run: number; strength: number }
@@ -107,7 +107,7 @@ export function createBoatWake(L: number, W: number): { group: THREE.Group; upda
             const k = (r * POINTS + i) * 3 + e, across = mid + (e - 1) * half;
             const x = p.x + Math.cos(p.yaw) * across - v.pos.x, z = p.z - Math.sin(p.yaw) * across - v.pos.z;
             position.setXYZ(k, x * cos - z * sin, 0, x * sin + z * cos);
-            color.setW(k, e === 1 && i <= points.length ? ribbon.alpha * p.strength * fade ** 1.4 : 0);
+            color.setW(k, e === 1 && i <= points.length ? ribbon.alpha * p.strength * fade ** 1.4 * Math.min(1, (now.run - p.run) / 1.1) : 0); // soft where it leaves the hull;
             uv.setXY(k, (e - 1) * half * 0.45 + r * 0.37, p.run * 0.28);
           }
         }
@@ -119,17 +119,17 @@ export function createBoatWake(L: number, W: number): { group: THREE.Group; upda
     spray.visible = sheets.visible = throwing > 0;
     if (!spray.visible) return;
     const push = 0.35 + 0.65 * throwing;
-    /** The hull's half width at the waterline, `u` of the way from where the water breaks at the bow back to the stern */
-    const hull = (u: number) => W * (0.16 + 0.3 * Math.min(1, u * 2.2));
-    const zAt = (u: number) => L * (0.3 - 0.72 * u);
+    /** Just outside the hull's side, `u` of the way back from where the lifted bow meets the water */
+    const hull = (u: number) => W * (0.42 + 0.1 * Math.min(1, u * 2.5));
+    const zAt = (u: number) => L * (0.17 - 0.66 * u);
     for (const s of [0, 1])
       for (let i = 0; i <= ALONG; i++) {
-        const u = i / ALONG, lift = 0.5 * push * Math.sin(Math.PI * Math.min(1, u * 1.15 + 0.06)), reach = (0.15 + 1.5 * u) * push;
+        const u = i / ALONG, lift = 0.34 * push * Math.sin(Math.PI * Math.min(1, u * 1.1)), reach = (0.1 + 1.6 * u) * push;
         const ripple = 0.85 + 0.15 * Math.sin(elapsed * 23 + i * 1.7 + s * 2);
         for (let j = 0; j <= OUT; j++) {
           const w = j / OUT, k = (s * (ALONG + 1) + i) * (OUT + 1) + j;
-          sheetPos.setXYZ(k, (s ? 1 : -1) * (hull(u) + reach * w), 0.36 + lift * ripple * Math.sin(Math.PI * (0.12 + 0.88 * w)), zAt(u) - 0.5 * w * push);
-          sheetColor.setW(k, Math.min(1, u * 5) * (1 - u) ** 0.7 * (1 - w) ** 0.8 * (0.45 + 0.55 * throwing));
+          sheetPos.setXYZ(k, (s ? 1 : -1) * (hull(u) + reach * w), 0.34 + lift * ripple * Math.sin(Math.PI * w), zAt(u) - 0.5 * w * push);
+          sheetColor.setW(k, Math.min(1, u * 3) * (1 - u) ** 0.7 * Math.min(1, 0.3 + w * 2) * (1 - w) ** 0.8 * (0.45 + 0.55 * throwing));
           sheetUv.setXY(k, w * 0.6 + s * 0.5, u * 1.3 - (run + speed * (elapsed - (points[0]?.at ?? elapsed))) * 0.12);
         }
       }
@@ -137,7 +137,7 @@ export function createBoatWake(L: number, W: number): { group: THREE.Group; upda
     for (let i = 0; i < DROPS; i++) {
       const side = i % 2 ? 1 : -1, a = noise(i), b = noise(i + 311), c = noise(i + 727);
       const t = ((elapsed * (1.7 + a * 0.6) + b) % 1) * 0.55; // seconds since this drop left the sheet
-      const u = 0.08 + 0.5 * b, y = 0.5 + (0.9 + 1.9 * c) * push * t - 4.9 * t * t;
+      const u = 0.08 + 0.5 * b, y = 0.4 + (0.7 + 1.5 * c) * push * t - 4.9 * t * t;
       const shown = i / DROPS < 0.3 + 0.7 * throwing && y > 0.34; // the rest wait out of sight
       drops.setXYZ(i, side * (hull(u) + (0.3 + (1.6 + 2 * a) * t) * push), shown ? y : -50, zAt(u) - speed * 0.16 * t);
     }

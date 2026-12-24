@@ -55,7 +55,8 @@ export const boatDressingScenarios: { name: string; run: () => void }[] = [
       const boats = sim.vehicles.filter((v) => v.archetype === 'boat');
       update(sim.vehicles);
       expect(boats.length > 0 && lines.length === boats.length, `${lines.length} moorings for ${boats.length} boats`);
-      for (const l of lines) expect(l.visible && l.children.length === 2, 'a moored boat should have a bow line and a stern line');
+      for (const l of lines) expect(l.visible && l.children.length === 4, // each line and its cleat
+         'a moored boat should have a bow line and a stern line');
       update(sim.vehicles.map((v) => (v === boats[0] ? { ...v, driverId: 'someone' } : v)));
       expect(lines.filter((l) => l.visible).length === boats.length - 1, 'only the boat in use should cast off');
     },

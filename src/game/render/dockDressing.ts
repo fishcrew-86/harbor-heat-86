@@ -63,7 +63,7 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
         const hold = new THREE.Vector3(spawn.x + sin * along + cos * side * out, (spawn.baseY ?? 0) + up, spawn.z + cos * along - sin * side * out);
         // made fast a little further along the dock than on the boat, as far as the dock reaches
         const spread = Math.sign(along) * 0.7;
-        const foot = clampTo(deck, hold.x + sin * spread, hold.z + cos * spread, 0.28);
+        const foot = clampTo(deck, hold.x + sin * spread, hold.z + cos * spread, 0.12);
         const bitt = new THREE.Vector3(foot.x, deck.topY, foot.z);
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.3, 7), iron);
         post.position.copy(bitt).y += 0.15;
@@ -74,10 +74,13 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
         group.add(post, bar);
         bitt.y += 0.2;
         const slack = bitt.clone().lerp(hold, 0.5);
-        slack.y -= 0.35;
+        slack.y -= 0.12;
         const line = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(bitt, slack, hold), 10, 0.028, 5), rope);
         line.castShadow = true;
-        lines.add(line);
+        const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.24), iron);
+        cleat.position.copy(hold);
+        cleat.rotation.y = spawn.yaw;
+        lines.add(line, cleat);
       }
     }
     group.add(lines);
