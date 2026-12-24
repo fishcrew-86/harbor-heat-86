@@ -434,7 +434,10 @@ const ARM_SPACE = new THREE.Matrix4();
  */
 export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
   rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
-  if (!rig.root.visible) return;
+  if (!rig.root.visible) {
+    syncStrap(rig, null, 0); // a seat in a boat shows the body again without coming through here
+    return;
+  }
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
   setMasked(rig, a.masked);
