@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleRig } from './entityMeshes';
-import { crewPaint, mountVehicleModel } from './vehicleModels';
+import { crewPaint, mountVehicleModel, softLight } from './vehicleModels';
 
 /** World-to-hull transform of each boat afloat, for the water shader; a free slot points far away */
 const AFLOAT = 8;
@@ -29,6 +29,12 @@ export function keepCockpitsDry(water: THREE.Material): void {
 
 /** The steering wheel turns about its column, which leans back towards the pilot */
 const COLUMN = new THREE.Vector3(0, -Math.sin(0.9), Math.cos(0.9));
+let helmPaints: Record<'dash' | 'wheel', Record<string, THREE.Material>> | undefined;
+/** The pilot sits right behind these, so the wheel and dials stay readable at night and don't glare in the sun */
+const helmPaint = () => (helmPaints ??= {
+  dash: { teak: softLight(0x9a7350, 0.14), mark: softLight(0xc23a2e, 0.7) },
+  wheel: { trim: softLight(0x3d434d, 0.45), chrome: softLight(0xaab2bb, 0.3) },
+});
 
 /**
  * A low-poly 1980s speedboat (#233), modelled in Blender (#306): a white deep-V hull with stripes in the crew colour,
@@ -52,12 +58,15 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     });
   }
   let animate: VehicleRig['animate'];
-  mountVehicleModel('boat', root, body, crewPaint(hullMat, v.accentColor, 1.2), [W, 0.6, L], (part) => {
+  mountVehicleModel('boat', root, body, { ...crewPaint(hullMat, v.accentColor, 1.2), ...helmPaint().dash }, [W, 0.6, L], (part) => {
     const [helm, outboard, screw] = ['helm', 'outboard', 'screw'].map(part);
+    helm.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.material = helmPaint().wheel[o.userData.paint] ?? o.material;
+    });
     outboard.attach(screw); // the screw swings with the motor
     animate = (s) => {
       const steer = THREE.MathUtils.clamp(s.steerAngle, -1, 1);
-      helm.quaternion.setFromAxisAngle(COLUMN, -steer * 1.6);
+      helm.quaternion.setFromAxisAngle(COLUMN, steer * 1.6);
       outboard.rotation.y = steer * 0.45;
       screw.rotation.z = s.wheelSpin;
     };

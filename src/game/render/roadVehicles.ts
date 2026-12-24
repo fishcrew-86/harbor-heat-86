@@ -33,15 +33,20 @@ const shared = () => (sharedPaint ??= {
   slot: new THREE.MeshBasicMaterial({ color: 0x9a7f22 }),
 });
 
-const cabinPaints = new Map<THREE.Material, THREE.Material>();
-/** Trim inside the cabin catches a little light of its own, so the dashboard reads in shade and after dark */
-function cabinPaint(m: THREE.Material): THREE.Material {
+const cabinPaints = new Map<THREE.Material, THREE.Material>(), wheelPaints = new Map<THREE.Material, THREE.Material>();
+/**
+ * Trim inside the cabin catches a little light of its own, so the dashboard reads in shade and after dark; the
+ * dark steering wheel needs more to stand out from the dash behind it */
+function cabinPaint(m: THREE.Material, wheel: boolean): THREE.Material {
   if (!(m instanceof THREE.MeshStandardMaterial) || m.emissive.getHex()) return m;
-  let own = cabinPaints.get(m) as THREE.MeshStandardMaterial | undefined;
+  const paints = wheel ? wheelPaints : cabinPaints;
+  let own = paints.get(m) as THREE.MeshStandardMaterial | undefined;
   if (!own) {
     own = m.clone();
     own.emissive.copy(m.color);
-    cabinPaints.set(m, glowsAtNight(own, 'emissiveIntensity', 0.06, 0.16));
+    const dark = Math.max(m.color.r, m.color.g, m.color.b) < 0.1;
+    if (wheel && dark) own.emissive.addScalar(0.03);
+    paints.set(m, glowsAtNight(own, 'emissiveIntensity', 0.06, wheel && dark ? 0.5 : 0.16));
   }
   return own;
 }
@@ -119,10 +124,11 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     if (kind === 'offroad') rig.hatch = part('hatch');
     if (at.opens) hang(trunkPivot, 'trunk');
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
-    for (const o of [part('cabin'), dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material); });
+    const cabinPart = part('cabin');
+    for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
     const cabin = new THREE.LOD();
     const inside = new THREE.Group();
-    inside.add(part('cabin'), ...Object.values(dials));
+    inside.add(cabinPart, ...Object.values(dials));
     cabin.addLevel(inside, 0);
     cabin.addLevel(new THREE.Object3D(), CABIN_RANGE);
     bodyGroup.add(cabin);
