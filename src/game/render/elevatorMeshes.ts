@@ -64,7 +64,7 @@ export function createElevatorMeshes(states: ElevatorState[]): { root: THREE.Gro
     box(lamp, 1.5, 0.04, 1.2, 0, DOOR_H - 0.01, -0.1);
     light(0xffe2b8, 1.8, 3.4, 0, 1.7, -0.3);
     // the head over the doors, and the brass frame round them
-    box(steel, def.width + 0.4, 0.5, 0.2, 0, DOOR_H + 0.25, front);
+    box(steel, def.width + 0.36, 0.5, 0.16, 0, DOOR_H + 0.25, front); // set back from the wall face, so the two never flicker
     for (const s of [-1, 1]) box(brass, 0.12, DOOR_H, 0.26, s * (half + 0.06), DOOR_H / 2, front + 0.01);
     box(brass, ELEVATOR_DOOR_WIDTH + 0.24, 0.12, 0.26, 0, DOOR_H + 0.02, front + 0.01);
     box(steel, ELEVATOR_DOOR_WIDTH, 0.02, 0.3, 0, 0.1, front);

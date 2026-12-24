@@ -426,7 +426,9 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   // the elevator's roof house, its mast and beacon
   box(wall, 3.6, 0.2, 3.1, 0, H + 3.1, CAB.z).castShadow = true;
   light(0xffdcae, 5, 11, 0, H + 2.4, CAB.z - 3);
-  box(m.lamp, 1.2, 0.08, 0.16, 0, H + 2.85, CAB.z - CAB.depth / 2 - 0.2);
+  box(wall, 1.6, 0.4, 0.22, 0, H + 2.8, CAB.z - CAB.depth / 2);
+  // a lamp either side of the floor counter, clear of it
+  for (const x of [-1.1, 1.1]) box(m.lamp, 0.3, 0.12, 0.14, x, H + 2.82, CAB.z - CAB.depth / 2 - 0.17);
   cyl(m.steel, 0.07, 5, 1, H + 5.7, CAB.z + 0.6, 'y', 8);
   box(neonMaterial(0xff2030, 4), 0.4, 0.4, 0.4, 1, H + 8.3, CAB.z + 0.6);
   box(m.steel, 3, 1.3, 1.8, 6.5, H + 0.68, 7.2);
