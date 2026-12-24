@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { artMaterial, artParts, hasArt, type Finish, type Tint } from './artModels';
 import { eraGrade } from './atmosphere';
 import { nearOnly } from './nearDetail';
+import { printPanel, type PrintName } from './roomPrints';
 
 /**
  * Builds the hideouts' and landmarks' interiors: wall linings, ceilings and the shaped models of art/baku/landmarks.js.
@@ -190,6 +191,16 @@ export function pilasters(room: RoomArt, axis: 'x' | 'z', n: 1 | -1, at: number,
   }
 }
 
+/** Checked floor tiles about `size` across, laid just over the building's slab (its top is at 0.06) */
+export function tileFloor(room: RoomArt, x0: number, x1: number, z0: number, z1: number, size: number, a: number, b: number): void {
+  const [nx, nz] = [Math.max(1, Math.round((x1 - x0) / size)), Math.max(1, Math.round((z1 - z0) / size))];
+  const [w, d] = [(x1 - x0) / nx, (z1 - z0) / nz];
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+    const g = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x0 + (i + 0.5) * w, 0.066, z0 + (k + 0.5) * d);
+    room.paint(g, shade((i + k) % 2 ? a : b, 0.97 + hash(i, k) * 0.06), 'matte');
+  }
+}
+
 /* ---------------- ceilings ---------------- */
 export type CeilingKind = 'joists' | 'timber' | 'tiles' | 'ribs' | 'coffers';
 /** A ceiling whose underside is at `y`, over w x d metres round (x, z) */
@@ -226,6 +237,18 @@ export function hangCeiling(room: RoomArt, kind: CeilingKind, w: number, d: numb
       else if (hash(i + w, k) < 0.4) room.box(shade(deck, 0.93), w / nx - 0.05, 0.008, d / nz - 0.05, cx, y - 0.004, cz);
     }
   }
+}
+
+/** A framed picture or poster, centred on (x, y, z) and facing `yaw`. The print joins the city's batches. */
+export function hangPrint(parent: THREE.Object3D, room: RoomArt, name: PrintName, w: number, h: number, x: number, y: number, z: number, yaw: number, frame = 0x6a452e): void {
+  const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+  const bar = (bw: number, bh: number, u: number, v: number) => room.box(frame, bw, bh, 0.05, x + u * c + 0.025 * s, y + v, z - u * s + 0.025 * c, { yaw });
+  for (const e of [-1, 1]) { bar(w + 0.12, 0.06, 0, e * (h / 2 + 0.03)); bar(0.06, h, e * (w / 2 + 0.03), 0); }
+  const panel = printPanel(name, w, h);
+  if (!panel) return;
+  panel.position.set(x + s * 0.02, y, z + c * 0.02);
+  panel.rotation.y = yaw;
+  parent.add(panel);
 }
 
 /* ---------------- props drawn here instead of as plain boxes ---------------- */

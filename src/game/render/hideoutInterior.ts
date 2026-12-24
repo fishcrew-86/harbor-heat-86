@@ -3,7 +3,8 @@ import { getHideoutListing, hideoutBackYaw, hideoutHasRearDoor, hideoutKeypadLoc
 import type { BuildingDef } from '../data/types';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
-import { createRoomArt, hangCeiling, lineWall, shade, type CeilingKind, type RoomArt, type WallStyle } from './landmarkArt';
+import { PRINTS, type PrintName } from './roomPrints';
+import { createRoomArt, hangCeiling, hangPrint, lineWall, shade, type CeilingKind, type RoomArt, type WallStyle } from './landmarkArt';
 
 /** What each kind of hideout is lined with, by the start of its building id */
 interface HideoutLook extends WallStyle { ceiling: CeilingKind; deck: number; beam: number; floor: number; theme: 'garage' | 'motel' | 'salvage' | 'boats' | 'loft' | 'station' | 'bunker' }
@@ -17,6 +18,11 @@ const LOOKS: [string, HideoutLook][] = [
   ['rocky_bunkers', { kind: 'concrete', wall: 0xb9bbb0, dado: 0x7b8464, rail: 0xd9b23c, trim: 0x565d50, ceiling: 'ribs', deck: 0xa3a69c, beam: 0x868a80, floor: 0x8d8f88, theme: 'bunker' }],
 ];
 const GARAGE: HideoutLook = { kind: 'block', wall: 0xd8d0ba, dado: 0x63827e, rail: 0xd08a3c, trim: 0x4b5a5c, ceiling: 'joists', deck: 0xb3aa98, beam: 0x59666c, floor: 0x918d84, theme: 'garage' };
+/** The three posters each kind has on its walls: beside the bench, on the west wall and by the door */
+const POSTERS: Record<HideoutLook['theme'], [PrintName, PrintName, PrintName]> = {
+  garage: ['engine', 'tyres', 'calendar'], motel: ['sunset', 'calendar', 'hours'], salvage: ['load', 'tyres', 'calendar'], boats: ['tide', 'yacht', 'calendar'],
+  loft: ['laser', 'bold', 'festival'], station: ['tide', 'lighthouse', 'calendar'], bunker: ['safety', 'routes', 'rota'],
+};
 /** The accent band round the roof reaches this far down inside, so the ceiling hangs just below it */
 const ROOF_DEPTH = 0.78;
 /** An empty room this far away cannot be made out through its door */
@@ -142,10 +148,10 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
       box(tubeGlow, 3.0, 0.05, 0.2, 0, ceilY - 0.06, lz);
     }
   }
-  const mainLight = new THREE.PointLight(0xfff0dc, 12 + spanW * spanD * 0.1, 26, 1.5);
-  mainLight.position.set(0, ceilY - 0.9, 0.2);
+  const mainLight = new THREE.PointLight(0xfff0dc, 9 + spanW * spanD * 0.08, 26, 1.5);
+  mainLight.position.set(0, ceilY - 1.5, 0.2);
   root.add(mainLight);
-  lineShell(room, b, look, hw - wallT, hd - wallT, ceilingY);
+  lineShell(root, room, b, look, hw - wallT, hd - wallT, ceilingY);
 
   /* ---------------- Tiered Hidden Storage Visuals ---------------- */
   // Doorway For Sale / Access Keypad beside the primary entrance (ADR-022)
@@ -275,7 +281,7 @@ export function dressHideoutInterior(parent: THREE.Group, b: BuildingDef): void 
  * Walls, floor and ceiling, and the fixed odds and ends hung on them: above head height, or flat against the front wall,
  * so the floor stays free for the player's own things. `ix` and `iz` reach from the middle to the walls' inner faces.
  */
-function lineShell(room: RoomArt, b: BuildingDef, look: HideoutLook, ix: number, iz: number, top: number): void {
+function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: HideoutLook, ix: number, iz: number, top: number): void {
   const { doorWidth = 7, doorHeight = 4.2 } = b.interior ?? {};
   const half = doorWidth / 2 + 0.16;
   const head = doorHeight + 0.34;
@@ -306,6 +312,11 @@ function lineShell(room: RoomArt, b: BuildingDef, look: HideoutLook, ix: number,
   // the back wall: a shelf out of reach over the desk
   room.art('lm_shelf_high', ix - 1.9, 2.75, iz - 0.045, Math.PI);
   room.art('room_clock', 0.2, 2.6, iz - 0.05, Math.PI);
+
+  const [byBench, onWest, byDoor] = POSTERS[look.theme];
+  hangPrint(root, room, byBench, PRINTS[byBench].size[0] * 1.3, PRINTS[byBench].size[1] * 1.3, ix - 0.045, 2.1, -2.6, -Math.PI / 2, look.trim);
+  hangPrint(root, room, onWest, PRINTS[onWest].size[0] * 1.3, PRINTS[onWest].size[1] * 1.3, -ix + 0.045, 2.0, 0.5, Math.PI / 2, look.trim);
+  hangPrint(root, room, byDoor, PRINTS[byDoor].size[0], PRINTS[byDoor].size[1], -(doorWidth / 2 + 1.3), 2.35, -iz + 0.045, 0, look.trim);
 
   // pipes along the west wall, high up
   const west = -ix + 0.05;

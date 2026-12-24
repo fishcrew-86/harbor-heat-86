@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
-import { createRoomArt, hangCeiling, lineWall, pilasters, type WallStyle } from './landmarkArt';
+import { createRoomArt, hangCeiling, hangPrint, lineWall, pilasters, tileFloor, type WallStyle } from './landmarkArt';
 
 /** Harbor City Hall & Courthouse (#209) dressing, in local metres around (CX, CZ). */
 export function dressCityHall(group: THREE.Group): void {
@@ -19,7 +19,6 @@ export function dressCityHall(group: THREE.Group): void {
   const steel = std(0x5d6770, 0.42, 0.6);
   const crimson = std(0x7c1d28, 0.9);
   const marble = std(0xebe5d8, 0.45, 0.05);
-  const darkTile = std(0x2d3b4e, 0.55, 0.05);
   const white = std(0xf4f1ea, 0.85);
   const leather = std(0x281e1a, 0.6);
 
@@ -191,9 +190,9 @@ export function dressCityHall(group: THREE.Group): void {
 
   /* ---------------- Interior: Public Rotunda Lobby (North) ---------------- */
   // Floors lie on the slab, whose top is at 0.06
-  // Checkered marble floor border + central civic seal
-  box(marble, 29.2, 0.02, 9.0, 0, 0.065, -6.1);
-  for (const x of [-10, -5, 0, 5, 10]) box(darkTile, 1.8, 0.025, 1.8, x, 0.069, -6.0);
+  // Checkered marble in the lobby round the civic seal, parquet in the courtroom
+  tileFloor(room, -14.64, 14.64, -10.64, -1.5, 1.45, 0xe9e2d2, 0xbfb29b);
+  tileFloor(room, -14.64, 14.64, -1.5, 10.64, 0.98, 0xa8774c, 0x966741);
   cyl(navy, 1.75, 0.03, 0, 0.071, -6.0, 24);
   cyl(gold, 1.25, 0.035, 0, 0.073, -6.0, 24);
   cyl(navy, 0.85, 0.04, 0, 0.075, -6.0, 24);
@@ -225,7 +224,7 @@ export function dressCityHall(group: THREE.Group): void {
     box(mahogany, 3.2, 0.55, 0.1, 8.5, 0.82, z + 0.3);
     for (const dx of [-1.55, 1.55]) box(gold, 0.08, 0.4, 0.65, 8.5 + dx, 0.72, z);
   }
-  light(0xfff1d6, 34, 24, 0, 5.2, -6.0);
+  light(0xfff1d6, 44, 32, 0, 4.2, -6.0);
 
   /* ---------------- Interior: Harbor County Courtroom (South) ---------------- */
   // Crimson center carpet runner & mahogany wall wainscoting
@@ -278,6 +277,15 @@ export function dressCityHall(group: THREE.Group): void {
     box(gold, 0.28, 0.08, 0.22, 0, 1.49, 7.35); // gavel block
   }
   signFace('HARBOR COUNTY COURT', 'HON. PRESIDING JUSTICE', 6.8, 1.4, 0, 4.8, 10.55, Math.PI);
+  // Past mayors in the lobby, the county's founders in court
+  const GILT = 0xc79f58;
+  for (const x of [7.6, 9.3, 11.0]) hangPrint(group, room, 'portrait', 0.95, 1.22, x, 2.8, -1.75, Math.PI, GILT);
+  hangPrint(group, room, 'city', 2.6, 1.9, -14.55, 3.1, -8.4, Math.PI / 2, GILT);
+  hangPrint(group, room, 'yacht', 2.6, 1.8, 14.55, 3.1, -8.4, -Math.PI / 2, GILT);
+  hangPrint(group, room, 'lighthouse', 1.3, 1.8, 11.2, 3.0, -10.55, 0, GILT);
+  hangPrint(group, room, 'hills', 2.4, 1.7, -11.2, 3.0, -10.55, 0, GILT);
+  for (const x of [-12.2, -7, 7, 12.2]) hangPrint(group, room, 'portrait', 1.25, 1.6, x, 4.1, 10.55, Math.PI, GILT);
+  for (const z of [4.4, 9.2]) for (const s of [-1, 1]) hangPrint(group, room, s < 0 ? 'hills' : 'sunset', 2, 1.4, s * 14.55, 4.1, z === 4.4 && s > 0 ? 5.9 : z, (-s * Math.PI) / 2, GILT);
   // Golden Scales of Justice emblem above the judge's bench
   if (!room.art('lm_scales', 0, 2.65, 10.56, Math.PI)) {
     cyl(gold, 0.06, 1.2, 0, 3.3, 10.5, 8);
@@ -312,7 +320,7 @@ export function dressCityHall(group: THREE.Group): void {
     cyl(gold, 0.65, 0.12, x, 6.5, z, 12);
     box(lampGlow, 1.1, 0.14, 1.1, x, 6.42, z);
   }
-  light(0xffe8c2, 36, 24, 0, 5.2, 4.2);
+  light(0xffe8c2, 44, 32, 0, 4.2, 4.2);
   front.finish(group);
   room.finish(group, 80);
 }

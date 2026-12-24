@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
-import { createRoomArt, hangCeiling, lineWall, type WallStyle } from './landmarkArt';
+import { createRoomArt, hangCeiling, hangPrint, lineWall, tileFloor, type WallStyle } from './landmarkArt';
 
 /** Metro Police Precinct HQ (#211) dressing, in local metres around (CX=-162, CZ=-6). */
 export function dressPoliceStation(group: THREE.Group): void {
@@ -308,8 +308,8 @@ export function dressPoliceStation(group: THREE.Group): void {
     box(darkSteel, 2.2, 0.08, 0.28, x, 5.2, z);
     box(tubeGlow, 2.0, 0.05, 0.18, x, 5.14, z);
   }
-  light(0xf4f2ea, 26, 20, 9.0, 4.3, 0);
-  light(0xf4f2ea, 26, 20, -4.5, 4.3, -4.0);
+  light(0xf4f2ea, 38, 24, 9.0, 4.3, 0);
+  light(0xf4f2ea, 38, 24, -4.5, 4.3, -4.0);
   light(0xe6eef4, 15, 14, -6.0, 4.2, 7.5);
 
   // Painted block walls and an office ceiling: without one the lights hang in the dark under the helipad
@@ -327,8 +327,16 @@ export function dressPoliceStation(group: THREE.Group): void {
   // the cells' side walls, painted to match
   for (const x of [-8.5, -3.5, 1.5]) for (const n of [1, -1] as const) lineWall(room, { axis: 'x', n, at: x + n * 0.125, from: 5.6, to: 11.6, top: 3.6 }, look);
   hangCeiling(room, 'tiles', 27.28, 23.28, 0, top, 0, 0xd9d8cc, 0x9aa1a3);
+  tileFloor(room, -13.64, 13.64, -11.64, 11.64, 1.2, 0xa9b1b0, 0x8f9a9c);
   room.art('lm_badge', 8, 2.1, 11.58, Math.PI, 1.7, { paint: 0x4a6480, paint_d: 0x223650 });
   for (const s of [-1, 1]) room.art('lm_flag', 8 + s * 2.2, 0.06, 11.1, Math.PI, 1, s > 0 ? { paint: 0xb03a34 } : { paint: 0x34558a });
+  hangPrint(group, room, 'routes', 2.4, 1.6, -13.56, 2.4, -9.4, Math.PI / 2, 0x33475c);
+  hangPrint(group, room, 'rota', 1.2, 0.95, -3, 2.4, -11.56, 0, 0x33475c);
+  hangPrint(group, room, 'planner', 1.7, 1.1, -12.2, 2.6, -11.56, 0, 0x33475c);
+  hangPrint(group, room, 'portrait', 0.8, 1.02, 4.2, 2.6, 11.56, Math.PI);
+  hangPrint(group, room, 'portrait', 0.8, 1.02, 5.3, 2.6, 11.56, Math.PI);
+  hangPrint(group, room, 'staff', 1.1, 0.72, 5.6, 2.2, -11.56, 0, 0x33475c);
+  hangPrint(group, room, 'safety', 0.9, 1.2, 9, 2.3, -11.56, 0, 0x33475c);
   room.art('room_noticeboard', 13.58, 1.5, -6.4, -Math.PI / 2, 1.3);
   room.art('room_clock', 13.58, 3.1, 5.4, -Math.PI / 2, 1.4);
   room.art('room_noticeboard', -6.2, 2.5, -11.58, 0, 1.3);

@@ -5,7 +5,7 @@ import cabinetUrl from '../../assets/models/hangarCabinet.glb?url';
 import type { BuildingDef, CityConfig } from '../data/types';
 import { hasArt } from './artModels';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
-import { createRoomArt, hangCeiling, isDressedLandmarkProp, lineWall, shade, type WallStyle } from './landmarkArt';
+import { createRoomArt, hangCeiling, hangPrint, isDressedLandmarkProp, lineWall, shade, type WallStyle } from './landmarkArt';
 
 /**
  * Dressing for the private hangars at the County Airstrip (#234): an arched metal roof, hazard-striped jambs round
@@ -272,6 +272,10 @@ function dressHangar(root: THREE.Group, b: BuildingDef): void {
   const inside = new THREE.Group();
   inside.position.set(b.x, b.baseY, b.z);
   root.add(inside);
+  hangPrint(inside, room, 'engine', 1.7, 1.25, -ix + 0.05, 2.6, -5, Math.PI / 2, 0x4b565c);
+  hangPrint(inside, room, 'routes', 2, 1.35, -ix + 0.05, 2.6, -2.2, Math.PI / 2, 0x4b565c);
+  hangPrint(inside, room, 'safety', 0.9, 1.2, 0.9, 2.4, north, 0, 0xd9a63c);
+  hangPrint(inside, room, 'load', 1.1, 0.7, 6.6, 2.4, north, 0, 0x4b565c);
   room.finish(inside, 110);
 }
 

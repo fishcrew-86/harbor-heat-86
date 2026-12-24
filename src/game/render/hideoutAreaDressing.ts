@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HIDEOUT_AREAS, hideoutAreaFrame } from '../data/hideoutAreas';
 import type { CityConfig, PropDef } from '../data/types';
+import { artModel, artParts, hasArt } from './artModels';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
 
 /**
@@ -82,28 +83,47 @@ export function dressHideoutAreas(city: CityConfig): THREE.Group {
       car.position.set(body.x, body.baseY, body.z);
       car.rotation.y = rotY;
       const paint = litMat(body.color, 0.5, 0.35);
+      const lights = () => {
+        for (const s of [-1, 1]) for (const t of [-1, 1]) {
+          const light = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.32), s > 0 ? lampGlass : mat(0xb02a22, 0.4));
+          light.position.set(s * (len / 2 + 0.01), 0.66, t * (wid / 2 - 0.3));
+          car.add(light);
+        }
+      };
+      if (hasArt('lm_yard_car_paint')) {
+        for (const { geometry } of artParts('lm_yard_car_paint')) car.add(new THREE.Mesh(geometry, paint));
+        // an instanced copy each, as the city's batcher would lose the trim's baked colours
+        for (const part of artModel('lm_yard_car_trim').children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]) {
+          const trim = new THREE.InstancedMesh(part.geometry, part.material, 1);
+          trim.setMatrixAt(0, new THREE.Matrix4());
+          car.add(trim);
+        }
+        lights();
+        car.traverse((o) => { o.castShadow = o.receiveShadow = true; });
+        root.add(car);
+        continue;
+      }
       const shell = new THREE.Mesh(new THREE.BoxGeometry(len, 0.55, wid), paint);
       shell.position.y = 0.55;
       const hood = new THREE.Mesh(new THREE.BoxGeometry(len * 0.98, 0.06, wid * 0.96), mat(body.color, 0.4, 0.4));
       hood.position.y = 0.85;
       car.add(shell, hood);
+      lights();
       for (const s of [-1, 1]) {
         const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, wid * 0.94), mat(0x2b2d30, 0.6, 0.5));
         bumper.position.set(s * (len / 2 + 0.03), 0.38, 0);
         car.add(bumper);
         for (const t of [-1, 1]) {
-          const light = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.32), s > 0 ? lampGlass : mat(0xb02a22, 0.4));
-          light.position.set(s * (len / 2 + 0.01), 0.66, t * (wid / 2 - 0.3));
           const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 10), tyre);
           wheel.rotation.x = Math.PI / 2;
           wheel.position.set(s * (len / 2 - 0.8), 0.34, t * (wid / 2 - 0.08));
-          car.add(light, wheel);
+          car.add(wheel);
         }
       }
       car.traverse((o) => { o.castShadow = true; });
       root.add(car);
     }
-    for (const cabin of areaProps.filter((p) => p.id.endsWith('_cabin'))) {
+    for (const cabin of hasArt('lm_yard_car_paint') ? [] : areaProps.filter((p) => p.id.endsWith('_cabin'))) {
       const { len, wid, rotY } = axes(cabin);
       const h = cabin.height - 0.85;
       const roof = add(new THREE.BoxGeometry(len * 0.86, 0.08, wid * 0.9), mat(byId.get(cabin.id.replace(/_cabin$/, '_body'))?.color ?? cabin.color, 0.5, 0.35),

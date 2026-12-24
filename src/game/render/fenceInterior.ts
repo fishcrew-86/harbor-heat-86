@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FENCE_CEILING as CEIL } from '../data/fenceShop';
 import { hasArt } from './artModels';
 import { createInteriorKit, type Draw } from './interiorKit';
-import { createRoomArt } from './landmarkArt';
+import { createRoomArt, hangCeiling, tileFloor } from './landmarkArt';
 
 /** Al's TV & Radio Repair and the fence behind it (#271): dressing, in the building's local metres (solid props: data/fenceShop.ts). */
 export function dressFenceShop(group: THREE.Group): void {
@@ -85,7 +85,7 @@ export function dressFenceShop(group: THREE.Group): void {
     planks.repeat.set(3, 14);
   }
   floorAt(new THREE.MeshStandardMaterial({ map: planks, color: planks ? 0xffffff : 0x6b4b34, roughness: 0.8 }), ew + 0.1, ex);
-  floorAt(lino, 6.65, -4.83);
+  if (!shaped) floorAt(lino, 6.65, -4.83);
   // the shop: tired plaster, a green dado, a tiled ceiling
   const dado = std(0x6f7f66, 0.85);
   const plain = (w: number, d: number, x: number, z: number) => {
@@ -98,6 +98,8 @@ export function dressFenceShop(group: THREE.Group): void {
   box(plaster, 0.06, CEIL - 3, 4, -8.12, (CEIL + 3) / 2, 0);
   plain(0.06, 13.7, BACK - 0.13, -1.3);
   box(std(0xb3ad9a, 0.95), 6.6, 0.1, 16.3, -4.85, 3.75, 0);
+  hangCeiling(room, 'tiles', 6.5, 16.2, -4.85, 3.695, 0, 0xc4bea9, 0x9b9580);
+  tileFloor(room, -8.1, -1.62, -8.1, 8.1, 0.8, 0xa9aa94, 0x8f927c);
   for (const z of [-5, 0, 5]) {
     box(steel, 0.5, 0.07, 2.3, -5.2, 3.67, z);
     for (const dx of [-0.13, 0.13]) box(tube, 0.09, 0.06, 2.1, -5.2 + dx, 3.62, z);

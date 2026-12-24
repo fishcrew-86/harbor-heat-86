@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { hasArt } from './artModels';
 import { eraGrade } from './atmosphere';
-import { createRoomArt, lineWall, type WallStyle } from './landmarkArt';
+import { createRoomArt, hangPrint, lineWall, tileFloor, type WallStyle } from './landmarkArt';
 
 export function dressHarborBank(group: THREE.Group): void {
   const shaped = hasArt('lm_counter');
@@ -100,8 +100,8 @@ export function dressHarborBank(group: THREE.Group): void {
   placard('HARBOR CREDIT BANK', 'LOBBY  /  TELLER SERVICES', 5.8, 0, 5.08, 3.7);
   placard('SECURITY', 'STAFF ACCESS', 3.8, -6.2, 2.85, -1.17);
   placard('VAULT AND SERVICE EXIT', 'AUTHORIZED PERSONNEL', 5.3, 0, 3.95, -1.22);
-  box(steel, 1.1, 0.88, 0.22, -9.4, 1.65, -7.25);
-  box(screen, 0.83, 0.58, 0.03, -9.4, 1.69, -7.12);
+  box(steel, 1.1, 0.88, 0.22, -9.4, 2.8, -7.65); // the camera monitor, over the filing cabinets
+  box(screen, 0.83, 0.58, 0.03, -9.4, 2.84, -7.52);
   if (shaped) {
     room.art('lm_vault_door', 6, 0.32, -6.23, 0, 0.96);
     room.counter(-7, -5.1, 4.2, 1.1, 1.3, 0, { wood: 0x5f7269, trim: 0x3d4a45, top: 0xb58d5c });
@@ -128,6 +128,7 @@ export function dressHarborBank(group: THREE.Group): void {
       spoke.rotation.z = angle;
     }
   }
+  for (const s of [-1, 1]) hangPrint(group, room, s < 0 ? 'yacht' : 'city', 2, 1.4, s * 11.06, 2.75, 3.5, (-s * Math.PI) / 2, 0xb49a5d);
   // the staff side: panelled partitions and walls, up to the lobby ceiling's height
   const look: WallStyle = { kind: 'wainscot', wall: 0xd8cbb0, dado: 0x5f7a6e, rail: 0xb49a5d, trim: 0x4d6158 };
   for (const [from, to] of [[-11.1, -3], [3, 11.1]] as const) {
@@ -136,6 +137,9 @@ export function dressHarborBank(group: THREE.Group): void {
     lineWall(room, { axis: 'z', n: 1, at: -8.1, from, to, top: 5.4 }, look);
   }
   lineWall(room, { axis: 'z', n: 1, at: -8.1, from: -2.6, to: 2.6, y0: 3.95, top: 5.4 }, look);
+  hangPrint(group, room, 'planner', 1.6, 1, -6.4, 2.6, -8.03, 0, 0x4d6158);
+  hangPrint(group, room, 'hours', 0.8, 1, -4.6, 2.5, -8.03, 0, 0x4d6158);
+  tileFloor(room, -11.1, 11.1, -8.1, -0.65, 1.2, 0xb3b8a8, 0x98a093);
   lineWall(room, { axis: 'x', n: -1, at: 11.1, from: -8.1, to: -1.6, top: 5.4 }, look);
   lineWall(room, { axis: 'x', n: 1, at: -11.1, from: -8.1, to: -2.65, top: 5.4 }, look);
 
