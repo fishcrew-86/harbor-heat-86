@@ -23,6 +23,8 @@ export interface PeerStatePacket {
   labBadge?: boolean;
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
+  /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
+  riding?: { driverId: string; seat: number };
   ts: number;
 }
 

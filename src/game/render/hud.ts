@@ -22,7 +22,7 @@ import type {
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
-import { formatTownClock, townHours } from '../sim/simClock';
+import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { Vector3, type Camera } from 'three';
 
@@ -31,7 +31,8 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
-  onAcceptFreight: (index?: number) => void;
+  /** False when the contract wasn't taken yet */
+  onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onKeyRack: (id: string) => void;
@@ -59,6 +60,8 @@ const EVENT_SHOW_SEC = 6;
 const EVENT_FADE_SEC = 0.6;
 /** How long a returning player sees the key-hint strip before it fades (#134) */
 const HINT_SHOW_MS = 20_000;
+/** How long the reason [U] did nothing stays up */
+const NOTICE_MS = 4000;
 
 /** Counts page loads (sessions) in localStorage; ?sessions=N overrides it for captures. */
 function countSession(): number {
@@ -82,7 +85,6 @@ const prettyRoute = (s: string): string => s.replace(/\s*->\s*/g, ' → ');
 /** Heat pips ramp from amber to hot magenta-red so the level reads at a glance even when empty. */
 const HEAT_RAMP = ['#ffd23f', '#ffa53a', '#ff7a3d', '#ff4a4a', '#ff1f6b'];
 /** The work week is five rent days; naming them explains the old bare "1/5". */
-const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI'];
 
 /**
  * Sets an element's HTML only when it differs from what this helper last wrote there. The HUD rebuilds its
@@ -182,13 +184,19 @@ const PRINTER_STATUS: Record<PrinterStatus, [string, string]> = {
 
 /** Context prompt: "[E] Do thing · [U] Other" -> keycaps, matching the bottom hint strip. */
 const promptHtml = (text: string): string =>
-  esc(text).replace(/\[([A-Z0-9])\]\s*/g, '<kbd>$1</kbd>').replace(/\s+·\s+/g, '<span class="sr-prompt-sep"></span>');
+  '<span class="sr-prompt-row">' + esc(text).replace(/\[([A-Z0-9])\]\s*/g, '<kbd>$1</kbd>')
+    .split(/\s+·\s+(?![^()]*\))/) // a "·" inside brackets belongs to its part
+    .map((part) => `<span class="sr-prompt-part">${part}</span>`).join('') + '</span>';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export class GameHUD {
   /** Cash already credited but not shown yet (the payout bills are still flying in); set each frame by the renderer. */
   private walletKey = '';
+  /** While set, the prompt says why [U] did nothing, instead of the usual hint */
+  private noticeUntil = 0;
+  /** A mouse button is down on the Hideout menu: rebuilding it now would lose the click */
+  private hideoutPressed = false;
   private walletOpenUntil = 0;
   public cashDisplayHold = { clean: 0, dirty: 0 };
   /** Set per frame by the game: a delivery is winding down (unloading, then paid), so the job card holds it. */
@@ -326,6 +334,16 @@ export class GameHUD {
     this.hideoutModal = document.createElement('div');
     this.hideoutModal.className = 'sr-modal sr-hq-modal';
     this.hideoutModal.style.display = 'none';
+    this.hideoutModal.addEventListener('pointerdown', () => {
+      this.hideoutPressed = true;
+      const release = () => {
+        window.removeEventListener('pointerup', release);
+        window.removeEventListener('pointercancel', release);
+        setTimeout(() => { this.hideoutPressed = false; }); // the click itself comes right after pointerup
+      };
+      window.addEventListener('pointerup', release);
+      window.addEventListener('pointercancel', release);
+    });
     this.root.appendChild(this.hideoutModal);
 
     // === 4-ANGLE VERIFICATION BAR (Hidden until [V] or ?debug=1) ===
@@ -410,8 +428,12 @@ export class GameHUD {
     return this.debugVisible;
   }
 
-  public toggleHelp(): void {
-    this.helpVisible = !this.helpVisible;
+  public toggleHelp(force?: boolean): void {
+    this.helpVisible = force ?? !this.helpVisible;
+    if (this.helpVisible) {
+      this.togglePhone(false);
+      this.toggleHideout(false);
+    }
     this.helpModal.style.display = this.helpVisible ? 'block' : 'none';
     this.keyHints.classList.toggle('sr-keyhints-help', this.helpVisible);
   }
@@ -419,11 +441,13 @@ export class GameHUD {
   public toggleDebugBar(): void {
     this.debugVisible = !this.debugVisible;
     this.debugBar.style.display = this.debugVisible ? 'flex' : 'none';
+    if (!this.debugVisible) this.callbacks.onSetDebugCamera(null, 'approach'); // never leave the player on a fixed camera
   }
 
   public togglePhone(force?: boolean): void {
     this.phoneOpen = force !== undefined ? force : !this.phoneOpen;
     if (this.phoneOpen) {
+      this.toggleHelp(false);
       this.hideoutOpen = false;
       this.hideoutModal.style.display = 'none';
     }
@@ -435,12 +459,12 @@ export class GameHUD {
     const next = force !== undefined ? force : !this.hideoutOpen;
     // Restrict Hideout Terminal [U] to Outskirts Settlement (keeps bridge extraction meaningful!)
     if (next && this.latestSnap && !this.latestSnap.inOutskirts) {
-      setHtml(this.promptEl, 'Return to Outskirts Settlement across an Exit Bridge to access Hideout Terminal [U]!');
-      this.promptEl.style.opacity = '1';
+      this.noticeUntil = performance.now() + NOTICE_MS;
       return;
     }
     this.hideoutOpen = next;
     if (this.hideoutOpen) {
+      this.toggleHelp(false);
       this.phoneOpen = false;
       this.phoneModal.style.display = 'none';
     }
@@ -816,11 +840,9 @@ export class GameHUD {
     const metaEl = this.topRight.querySelector('#sr-top-meta') as HTMLDivElement;
     const paused = snap.career.clockPausedInOutskirts;
     const clock = formatTownClock(snap.townClock);
-    const townDay = snap.townClock.day;
-    const weekday = WEEKDAYS[(townDay - 1) % WEEKDAYS.length] ?? `DAY ${townDay}`;
-    const townWeek = Math.floor((townDay - 1) / WEEKDAYS.length) + 1;
+    const { weekday, week } = townWeekday(snap.townClock);
     setHtml(metaEl, `
-      <div class="sr-band"><span class="sr-band-title">${weekday}</span><span class="sr-band-right">WEEK ${townWeek}</span></div>
+      <div class="sr-band"><span class="sr-band-title">${weekday}</span><span class="sr-band-right">WEEK ${week}</span></div>
     `);
 
     const fundsEl = this.topRight.querySelector('#sr-funds') as HTMLDivElement;
@@ -887,7 +909,10 @@ export class GameHUD {
       `);
     }
 
-    if (snap.contextPrompt) {
+    if (now < this.noticeUntil) {
+      setHtml(this.promptEl, promptHtml('The Hideout Terminal only works in the Outskirts, across an Exit Bridge.'));
+      this.promptEl.style.opacity = '1';
+    } else if (snap.contextPrompt) {
       // taking a wallet (#380) shows how long is left to hold [E]
       const bar = snap.robProgress === null ? '' : `<div class="sr-prn-hold"><div style="width:${Math.round(snap.robProgress * 100)}%"></div></div>`;
       const html = promptHtml(snap.contextPrompt) + bar;
@@ -951,7 +976,7 @@ export class GameHUD {
     } else {
       const hp = Math.round(snap.localAgent.health);
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${snap.localAgent.insideBuildingId ? 'INTERIOR' : 'ON FOOT'}</span><span class="sr-band-right">HP ${hp}%</span></div>
+        <div class="sr-band"><span class="sr-band-title">${snap.localAgent.insideBuildingId ? 'INTERIOR' : snap.localAgent.vehicleId ? 'PASSENGER' : 'ON FOOT'}</span><span class="sr-band-right">HP ${hp}%</span></div>
         <div class="sr-bar-row"><span>HEALTH</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${Math.max(0, Math.min(100, hp))}%"></div></div></div>
       `);
     }
@@ -963,7 +988,7 @@ export class GameHUD {
       const beltSig = JSON.stringify([snap.dispatch.near, snap.keyRack, c.roadKey, snap.laptop.near, c.order?.product, c.order?.carrier, Math.ceil(c.order?.remaining ?? 0), snap.localAgent.utilityBelt, snap.localAgent.slots, c.storedGear, snap.locker.inside, snap.locker.near, c.hiddenItems.length]);
       const raidSec = c.activeRaid ? Math.ceil(c.activeRaid.timeRemainingSec) : 0;
       const sig = `${c.taxiMedallion}|${snap.taxi?.carId}|${c.activeFreightJob?.pickedUp}|${c.cleanCash}|${c.bankCash}|${c.dirtyCash}|${c.hideoutDirtyCash}|${c.safeDirtyCash}|${c.loanSharkDebt}|${c.day}|${c.powerUsed}/${c.powerCapacity}|${c.ownedFrontIds.length}|${c.aiFleetCount}|${snap.fleetRuns.map(r => [r.status, r.contract.assignment, r.contract.earnings, r.contract.expenses]).join()}|${c.realEstateTier}|${c.placeableInventory.length}|${beltSig}|${raidSec}`;
-      if (sig !== this.lastModalSig) {
+      if (sig !== this.lastModalSig && !this.hideoutPressed) {
         this.lastModalSig = sig;
         this.renderHideoutModal(snap);
       }
@@ -1222,14 +1247,20 @@ export class GameHUD {
       .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) { opacity: 0.8; gap: 0; padding: 5px 10px 5px 8px; font-size: 11.5px; }
       .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) > :not(.sr-hint-help) { display: none; }
       .sr-hint { display: inline-flex; align-items: center; gap: 3px; text-transform: uppercase; }
-      .sr-prompt { position: absolute; bottom: 64px; display: flex; align-items: center; gap: 2px; white-space: nowrap; left: 50%; transform: translateX(-50%); max-width: 560px; text-align: center; background: var(--hh-panel); border-left: 5px solid var(--hh-gold); color: #ffe9a8; padding: 7px 16px; font: 700 13.5px/1.25 var(--hh-label); letter-spacing: 0.03em; transition: opacity 0.15s; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
+      .sr-prompt { position: absolute; bottom: 64px; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 5px 2px; width: max-content; left: 50%; transform: translateX(-50%); max-width: min(680px, calc(100vw - 390px)); box-sizing: border-box; text-align: center; background: var(--hh-panel); border-left: 5px solid var(--hh-gold); color: #ffe9a8; padding: 7px 16px; font: 700 13.5px/1.25 var(--hh-label); letter-spacing: 0.03em; transition: opacity 0.15s; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
       .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; } .sr-prompt kbd { font-size: 13px; min-width: 20px; padding: 2px 5px 3px; margin: 0 7px 0 0; }
       .sr-printer-card { position: absolute; top: 46%; left: calc(50% + 150px); width: 236px; background: var(--hh-panel); padding: 0 10px 10px 9px; transition: opacity 0.15s; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
       .sr-printer-card .sr-bar { margin-top: 5px; }
       .sr-prn-state { font: 700 12px/1 var(--hh-label); padding: 4px 7px; margin: 0 -9px 0 auto; background: var(--hh-void); white-space: nowrap; } .sr-prn-on { color: #4ade80; } .sr-prn-wait { color: #ffc24a; } .sr-prn-off { color: #ff7a70; }
       .sr-prn-row { display: flex; justify-content: space-between; padding: 8px 0 0; font: 700 13.5px/1.2 var(--hh-label); color: #ffe9a8; } .sr-prn-cash { font-size: 18px; color: #f5b700; }
       .sr-prn-hold { height: 4px; margin-top: 6px; } .sr-prn-hold div { height: 100%; background: var(--hh-gold); }
-      .sr-prompt-sep { display: inline-block; width: 1px; height: 14px; margin: 0 10px; background: rgba(255,233,168,0.4); }
+      .sr-prompt .sr-prn-hold { flex: 0 0 100%; margin-top: 0; }
+      /* Smaller windows: the prompt goes above the corner panels, and the key hints between them */
+      @media (max-width: 1400px) { .sr-prompt { bottom: 94px; } }
+      @media (max-width: 1100px) { .sr-keyhints { left: 352px; right: 246px; transform: none; justify-content: center; gap: 10px; padding: 6px 8px; } .sr-printer-card { left: calc(50% + 70px); } }
+      /* the divider at the start of each line falls outside the row and is cut off, so a wrapped prompt has none left over */
+      .sr-prompt-row { display: flex; flex-wrap: wrap; row-gap: 5px; overflow: hidden; margin-right: -22px; text-align: left; }
+      .sr-prompt-part { position: relative; left: -11px; padding: 1px 10px 2px; background: linear-gradient(rgba(255,233,168,0.4), rgba(255,233,168,0.4)) 0 50% / 1px 14px no-repeat; }
       .sr-belt { margin-left: auto; display: flex; gap: 3px; }
       .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px 2px 3px; background: var(--hh-void); color: #f3e8ff; font: 700 12px/1 var(--hh-label); letter-spacing: 0.06em; }
       .sr-belt-chip svg { width: 11px; height: 11px; color: var(--hh-gold); }

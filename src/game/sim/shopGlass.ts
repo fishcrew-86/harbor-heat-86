@@ -1,6 +1,8 @@
+import { SHOP_FIXTURES } from '../data/exchangeShops';
 import type { BuildingDef, CityConfig, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { SWING_ANGLE, type DoorState } from './doors';
+import type { SolidBox } from './math';
 
 export const JAMB = 0.1, LEAF_HEIGHT = 2.35;
 type Pane = Vec3 & { id: string; width: number; height: number; yaw: number };
@@ -18,14 +20,41 @@ export function shopWindows(b: BuildingDef): Pane[] {
   ]);
 }
 
+/** A Quick Stop's windows where they stand in the city */
+function placed(b: BuildingDef, windows = shopWindows(b)): Pane[] {
+  if (!b.interior) return [];
+  const yaw = { south: 0, north: Math.PI, east: Math.PI/2, west: -Math.PI/2 }[b.interior.doorSide];
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return windows.map(p => ({ ...p, yaw: yaw+p.yaw, y: b.baseY+p.y,
+    x: b.x+c*p.x+s*p.z, z: b.z-s*p.x+c*p.z }));
+}
+
+/**
+ * The walls as a bullet meets them: the see-through front windows of the hand-dressed shops are open, so a shot breaks
+ * the glass and carries on, as it does through a shop door (#514). Everything on foot still meets the whole wall, and so
+ * does sight. The side windows are panels on a solid wall, and stay solid.
+ */
+export function openShopFronts(city: CityConfig, boxes: readonly SolidBox[]): SolidBox[] {
+  const holes = city.buildings.filter(b => SHOP_FIXTURES[b.id])
+    .flatMap(b => placed(b, shopWindows(b).filter(w => w.yaw === 0)).map(pane => ({ wall: b.id+'_w', pane })));
+  const near = 0.05; // the glass hangs just off the wall's face
+  return boxes.flatMap(box => {
+    const pane = holes.find(({ wall, pane: p }) => box.id.startsWith(wall) && p.y > box.minY && p.y < box.maxY
+      && p.x > box.minX-near && p.x < box.maxX+near && p.z > box.minZ-near && p.z < box.maxZ+near)?.pane;
+    if (!pane) return [box];
+    const [lo, hi] = [pane.y-pane.height/2, pane.y+pane.height/2], half = pane.width/2;
+    const beside = Math.abs(Math.cos(pane.yaw)) > 0.5
+      ? [{ ...box, maxX: pane.x-half }, { ...box, minX: pane.x+half }]
+      : [{ ...box, maxZ: pane.z-half }, { ...box, minZ: pane.z+half }];
+    const across = Math.abs(Math.cos(pane.yaw)) > 0.5
+      ? { ...box, minX: pane.x-half, maxX: pane.x+half } : { ...box, minZ: pane.z-half, maxZ: pane.z+half };
+    return [...beside, { ...across, maxY: lo }, { ...across, minY: hi }];
+  });
+}
+
 function panes(city: CityConfig): Pane[] {
   return city.buildings.flatMap(b => {
-    if (b.interior?.role === 'quick_stop') {
-      const yaw = { south: 0, north: Math.PI, east: Math.PI/2, west: -Math.PI/2 }[b.interior.doorSide];
-      const c = Math.cos(yaw), s = Math.sin(yaw);
-      return shopWindows(b).map(p => ({ ...p, yaw: yaw+p.yaw, y: b.baseY+p.y,
-        x: b.x+c*p.x+s*p.z, z: b.z-s*p.x+c*p.z }));
-    }
+    if (b.interior?.role === 'quick_stop') return placed(b);
     if (!b.shopfront || b.interior) return [];
     const width = (b.width-3.8)/2, z = b.z+b.depth/2;
     return [
