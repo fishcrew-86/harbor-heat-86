@@ -67,6 +67,7 @@ export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
     pelvis: hips, torso, head, hair: head, mask: head,
     thigh_l: leftLeg, thigh_r: rightLeg, shin_l: leftLeg.userData.knee, shin_r: rightLeg.userData.knee,
     upper_arm_l: leftArm, upper_arm_r: rightArm, forearm_l: leftArm.userData.elbow, forearm_r: rightArm.userData.elbow,
+    hand_l: leftArm.userData.wrist, hand_r: rightArm.userData.wrist,
   };
   const masked = rig.maskMesh.visible;
   const outlined = Boolean(rig.maskMesh.userData.hasSilhouette);

@@ -6,7 +6,7 @@ import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
-import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, type BulkHold, type Hands } from './crewPose';
+import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, type BulkHold, type Hands } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
@@ -148,6 +148,7 @@ function hashColor(n: number): number {
 /** How far down the arm the elbow and the middle of the hand are */
 const ELBOW_DROP = 0.335;
 const HAND_DROP = 0.66;
+const WRIST_DROP = 0.6;
 
 function taperedBox(w: number, h: number, d: number, taper: number): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -293,6 +294,11 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     elbow.add(fore, cuff, hand);
     shoulder.add(upper, elbow);
     shoulder.userData.elbow = elbow;
+    // the crew's fists hang from here (crewMeshes.ts), so they can turn square to what they hold
+    const wrist = new THREE.Group();
+    wrist.position.y = ELBOW_DROP - WRIST_DROP;
+    elbow.add(wrist);
+    shoulder.userData.wrist = wrist;
     // Yaw after pitch, so a raised arm can angle in toward the body's centre line (gun grip).
     shoulder.rotation.order = 'YXZ';
     return shoulder;
@@ -360,7 +366,41 @@ const BODY_INVERSE = new THREE.Matrix4();
 const ELBOW_BACK = new THREE.Vector3(-0.5, -1, -0.5);
 
 /** Sets the whole turn, so nothing is left over from a pose that reached for something */
-const bendElbow = (arm: THREE.Group, bend: number) => (arm.userData.elbow as THREE.Group).rotation.set(bend, 0, 0);
+function bendElbow(arm: THREE.Group, bend: number): void {
+  (arm.userData.elbow as THREE.Group).rotation.set(bend, 0, 0);
+  (arm.userData.wrist as THREE.Group).quaternion.identity();
+}
+
+/** A fist round an upright strap: turned about X from hanging straight down */
+const FIST_ON_STRAP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.45);
+const TURN = new THREE.Quaternion();
+
+/** The lifting strap a bulk load hangs in (#458): under it and up both sides into the fists. Pass null to put it away. */
+function syncStrap(rig: AgentRig, hold: BulkHold | null, bob: number): void {
+  let strap = rig.root.userData.strap as THREE.Group | undefined;
+  if (!strap) {
+    if (!hold) return;
+    strap = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), flatMat(0xf2c230, 0.8, 0.02));
+      band.castShadow = true;
+      strap.add(band);
+    }
+    rig.root.userData.strap = strap;
+    rig.root.add(strap);
+  }
+  strap.visible = hold !== null;
+  if (!hold) return;
+  const x = hold.halfWidth - STRAP.inFromHand;
+  const low = hold.bottom - STRAP.thick;
+  const high = hold.gripY + STRAP.aboveHand;
+  strap.position.set(0, bob, hold.gripZ);
+  strap.children.forEach((band, i) => {
+    if (i === 2) band.scale.set(2 * x + STRAP.thick, STRAP.thick, STRAP.wide);
+    else band.scale.set(STRAP.thick, high - low, STRAP.wide);
+    band.position.set(i === 2 ? 0 : i ? -x : x, i === 2 ? low + STRAP.thick / 2 : (low + high) / 2, 0);
+  });
+}
 
 /** Puts the ski mask on or off, with the hair tucked under it */
 export function setMasked(rig: AgentRig, masked: boolean): void {
@@ -411,6 +451,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.body.rotation.z = bulkCarry ? Math.sin(phase) * 0.07 * moving : pose.sway;
   poseTorso(rig.torso, pose);
   rig.hips.rotation.y = pose.hipsYaw;
+  syncStrap(rig, holding && bulkCarry ? (bulkCarry === true ? PALLET_HOLD : bulkCarry) : null, walkBob(phase) * moving);
   bendElbow(rig.leftArm, pose.elbowL);
   bendElbow(rig.rightArm, pose.elbowR);
   // Arms hang along local -Y. rotation.x < 0 swings a hand forward; rotation.z spreads it outward, which is
@@ -434,16 +475,21 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.leftArm.rotation.x = swing * 0.8;
     rig.leftArm.rotation.z = 0.06;
   } else if (holding && bulkCarry) {
-    // Both hands on the load's sides, where feedbackFx carries it: the targets are in the holder's frame, and the load
+    // Both fists on the lifting strap at the load's sides, where feedbackFx carries it: the targets are in the holder's frame, and the load
     // rides the same walk bob, so they're moved into the torso's space (it leans and twists) before reaching.
     const hold = bulkCarry === true ? PALLET_HOLD : bulkCarry;
     rig.body.updateMatrix();
     rig.torso.updateMatrix();
     ARM_SPACE.multiplyMatrices(rig.body.matrix, rig.torso.matrix).invert();
-    const y = hold.gripY + walkBob(phase) * moving;
+    const wrists = wristsAt(hold);
+    const y = wrists.y + walkBob(phase) * moving;
     for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
-      HELD_AT.set(side * hold.halfWidth, y, hold.gripZ).applyMatrix4(ARM_SPACE);
-      reachWithArm(arm, HELD_AT, ELBOW_POLE.set(side * BULK_ELBOW.x, BULK_ELBOW.y, BULK_ELBOW.z));
+      HELD_AT.set(side * wrists.x, y, wrists.z).applyMatrix4(ARM_SPACE);
+      reachWithArm(arm, HELD_AT, ELBOW_POLE.set(side * BULK_ELBOW.x, BULK_ELBOW.y, BULK_ELBOW.z), WRIST_DROP);
+      // square to the strap whatever the arm and the body are doing
+      const { wrist, elbow } = arm.userData as { wrist: THREE.Group; elbow: THREE.Group };
+      TURN.copy(rig.body.quaternion).multiply(rig.torso.quaternion).multiply(arm.quaternion).multiply(elbow.quaternion).invert();
+      wrist.quaternion.copy(TURN).multiply(FIST_ON_STRAP);
     }
   } else if (holding) {
     // a light item rides by the right hip (stepWorldItems): that hand holds it, the other arm swings
@@ -543,11 +589,12 @@ export function itemHold(rig: ItemRig): BulkHold {
 }
 
 /** Puts an arm's hand at `target` (in the body's own space) by bending the elbow, which points towards `pole` */
-export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THREE.Vector3): void {
+export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THREE.Vector3, length = HAND_DROP): void {
   const down = new THREE.Vector3(0, -1, 0);
-  const lower = HAND_DROP - ELBOW_DROP;
+  const lower = length - ELBOW_DROP;
+  (arm.userData.wrist as THREE.Group).quaternion.identity();
   const to = target.clone().sub(arm.position);
-  const dist = Math.min(to.length(), HAND_DROP - 0.001);
+  const dist = Math.min(to.length(), length - 0.001);
   const dir = to.normalize();
   const side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
   const cos = THREE.MathUtils.clamp((ELBOW_DROP ** 2 + dist ** 2 - lower ** 2) / (2 * ELBOW_DROP * dist), -1, 1);
