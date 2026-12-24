@@ -685,6 +685,8 @@ export interface CareerEconomyState {
   lastWeekSummary: string | null;
   dayTimeSec: number;
   dayLengthSec: number;
+  /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
+  townClock?: { timeSec: number; day: number };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
   cleanCash: number;
@@ -716,7 +718,8 @@ export interface CareerEconomyState {
   /** Owned items stored in the Hideout Placeable Inventory (not yet placed, #220, ADR-022) */
   placeableInventory: PlaceableInventoryItem[];
   /** Your printers in hands, in a trunk or on the ground: world items aren't saved, so these come back as stowed (#287) */
-  loosePrinters: { kind: ItemKind; value: number; printer: PrinterState }[];
+  /** Printers and Power Coolers you carry or left lying around: they come back stowed after a reload */
+  loosePrinters: { kind: ItemKind; value: number; printer?: PrinterState }[];
   /** Your guns in hands, in a trunk or on the ground, so they come back after a reload; null until the first save (#354) */
   guns: SavedGun[] | null;
   fish: { mullet: number; bass: number; butterfly: number };
