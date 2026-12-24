@@ -3,12 +3,13 @@ import type { Vec3, VehicleArchetypeId } from '../data/types';
 export interface PassengerSeatSpec {
   id: string;
   label: string;
-  /** Local offset relative to vehicle origin: +X = right, +Y = up, +Z = forward. */
+  /** Local offset relative to vehicle origin: +X = left (the driver's side), +Y = up, +Z = forward. */
   localOffset: Vec3;
   /** Local kerb/dock exit offset when disembarking. */
   exitOffset: Vec3;
 }
 
+/** `sx` and `ex` are how far to the vehicle's right, which is -X */
 const seat = (
   id: string,
   label: string,
@@ -21,8 +22,8 @@ const seat = (
 ): PassengerSeatSpec => ({
   id,
   label,
-  localOffset: { x: sx, y: sy, z: sz },
-  exitOffset: { x: ex, y: ey, z: ez },
+  localOffset: { x: -sx, y: sy, z: sz },
+  exitOffset: { x: -ex, y: ey, z: ez },
 });
 
 /**

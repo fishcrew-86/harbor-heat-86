@@ -94,6 +94,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       bodyGroup.add(door);
     }
 
+  const rig: { hatch?: THREE.Object3D } = {}; // filled in once the model has loaded
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
   mountVehicleModel(kind, root, bodyGroup, { ...shared(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
@@ -115,6 +116,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       o.position.set(0, 0, 0);
       hinge.add(o);
     };
+    if (kind === 'offroad') rig.hatch = part('hatch');
     if (at.opens) hang(trunkPivot, 'trunk');
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
     for (const o of [part('cabin'), dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material); });
@@ -144,30 +146,31 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   cargoAnchor.position.set(...at.cargo);
   bodyGroup.add(cargoAnchor);
 
-  return {
+  return Object.assign(rig, {
     root, bodyGroup, frontWheelPivots, wheelMeshes, smokeMesh, trunkPivot, rearDoors, ramBumperMesh,
     sirenBarL: sirens?.sirenL, sirenBarR: sirens?.sirenR,
     chassisMat, cargoAnchor, cargoStyle: at.cargoStyle,
     exhaustLocal: new THREE.Vector3(...at.exhaust),
     rearWheelLocal: [-1, 1].map((s) => new THREE.Vector3(s * at.track, 0.08, at.axles[0] - at.wheelR * 0.4)),
     roof: at.roof, side: at.side,
-    setInside: (inside) => {
+    setInside: (inside: boolean) => {
       if (glass) glass.visible = !inside; // tinted for the street, too dark to drive behind
+      if (rig.hatch && inside) rig.hatch.visible = false;
     },
-    animate: (s) => {
+    animate: (s: VehicleState) => {
       if (!dials) return;
       const top = VEHICLE_ARCHETYPES[kind].maxSpeed;
-      turnWheel(dials.steer, STEER_TILT[kind] ?? 0.36, -s.steerAngle * 2.4);
+      turnWheel(dials.steer, STEER_TILT[kind] ?? 0.36, s.steerAngle * 2.4);
       setNeedle(dials.needle_speed, Math.abs(s.speed) / top);
       setNeedle(dials.needle_rpm, s.driverId ? 0.12 + s.rpm * 0.8 : 0);
     },
-  };
+  });
 }
 
 /** How far the steering wheel's face leans back from upright */
 const STEER_TILT: Partial<Record<RoadKind, number>> = { truck: 0.75, van: 0.55 };
 const axis = new THREE.Vector3();
-/** Turns the steering wheel about its column; `angle` > 0 is to the left */
+/** Turns the steering wheel about its column; `angle` > 0 is to the right */
 function turnWheel(wheel: THREE.Object3D, tilt: number, angle: number): void {
   wheel.quaternion.setFromAxisAngle(axis.set(0, Math.sin(tilt), -Math.cos(tilt)), -angle);
 }

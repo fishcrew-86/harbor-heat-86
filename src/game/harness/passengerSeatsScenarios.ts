@@ -57,6 +57,10 @@ export const passengerSeatsScenarios: PassengerScenario[] = [
           expect(!sameOffset, `${arch}/${s.id} exit offset must sit outside the seat offset`);
         }
       }
+      for (const arch of ALL_ARCHETYPES) for (const s of getSeatSpecs(arch)) { // +X is the vehicle's left, where the driver sits
+        const side = /left|port/.test(s.id) ? 1 : /right|starboard|copilot/.test(s.id) ? -1 : 0;
+        expect(!side || (s.localOffset.x * side > 0 && s.exitOffset.x * side > 0), `${arch}/${s.id} is on the wrong side`);
+      }
       expect(getPassengerCapacity('coupe') === 1, 'coupe should have 1 passenger seat');
       expect(getPassengerCapacity('truck') === 2, 'truck should have 2 passenger seats');
       expect(getPassengerCapacity('sedan') === 3, 'sedan should have 3 passenger seats');

@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
+import * as THREE from 'three';
+import { DRIVER_EYE, ROAD_LAYOUT, type RoadKind } from '../data/roadLayout';
 import { isHauler, VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
+import { CameraRig } from '../render/cameraRig';
 import { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -16,6 +18,37 @@ interface Gltf {
 }
 
 export const roadVehicleScenarios: { name: string; run: () => void }[] = [
+  {
+    name: 'driver view: the camera sits in the seat, tilts with the car and lets go of it on the way out',
+    run: () => {
+      const { sim } = new AgentHarness();
+      const me = sim.getLocalAgent();
+      for (const kind of Object.keys(ROAD_LAYOUT) as RoadKind[]) {
+        const rig = new CameraRig(16 / 9);
+        const car = { ...sim.vehicles[0], archetype: kind, pos: { x: 10, y: 2, z: -5 }, yaw: 0.8, pitch: 0.1, roll: -0.12, suspension: 0.05 };
+        const chaseNear = rig.camera.near;
+        rig.togglePlayMode();
+        for (let i = 0; i < 60; i++) rig.update({ ...me, vehicleId: car.id }, car, car, 1 / 60);
+        const root = new THREE.Object3D(), body = new THREE.Object3D();
+        root.position.set(car.pos.x, car.pos.y, car.pos.z);
+        root.rotation.y = car.yaw;
+        body.position.y = -car.suspension;
+        body.rotation.set(car.pitch, 0, car.roll);
+        root.add(body);
+        root.updateMatrixWorld(true);
+        const eye = body.worldToLocal(rig.camera.position.clone());
+        const [x, y, z] = DRIVER_EYE[kind]!;
+        expect(eye.distanceTo(new THREE.Vector3(x, y, z)) < 0.02, `${kind}: the eye is at ${eye.toArray().map((n) => n.toFixed(2))}`);
+        expect(x > 0 && x < ROAD_LAYOUT[kind].side[0] && y < ROAD_LAYOUT[kind].roof, `${kind}: the eye is outside the driver's side of the cabin`);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(rig.camera.quaternion).transformDirection(body.matrixWorld.clone().invert());
+        expect(Math.abs(up.x) < 0.02, `${kind}: the view doesn't roll with the body`);
+        expect(rig.insideVehicleId === car.id && rig.hidesLocalBody, `${kind}: the driver's own windows and body should be hidden`);
+        rig.togglePlayMode();
+        rig.update({ ...me, vehicleId: car.id }, car, car, 1 / 60);
+        expect(rig.insideVehicleId === null && rig.camera.near === chaseNear, `${kind}: the chase view kept the cabin's settings`);
+      }
+    },
+  },
   {
     name: 'road vehicles: every model has its moving parts, fits its hitbox and stands on its wheels',
     run: () => {

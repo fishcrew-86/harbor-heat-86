@@ -29,6 +29,8 @@ export interface VehicleRig {
   wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
   trunkPivot: THREE.Group;
+  /** The 4x4's rear window, which is out of the way while its tailgate is down */
+  hatch?: THREE.Object3D;
   /** Van / box-truck barn doors (hinged at the rear corners); `userData.openYaw` is their fully open swing. */
   rearDoors: THREE.Group[];
   ramBumperMesh: THREE.Mesh;
@@ -131,6 +133,7 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
   rig.trunkPivot.rotation.x += (targetTrunkRot - rig.trunkPivot.rotation.x) * 0.2;
+  if (rig.hatch) rig.hatch.visible = Math.abs(rig.trunkPivot.rotation.x) < 0.1;
   for (const d of rig.rearDoors) {
     const target = v.trunkOpen ? (d.userData.openYaw as number) : 0;
     d.rotation.y += (target - d.rotation.y) * 0.16;

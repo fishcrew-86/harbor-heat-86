@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AgentState, DebugAngleId, DebugTargetId, VehicleState } from '../data/types';
-import { DRIVER_EYE } from '../data/roadLayout';
+import { DRIVER_EYE, type DriverEye } from '../data/roadLayout';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   castCameraBoom,
@@ -793,7 +793,7 @@ export class CameraRig {
   }
 
   /** The view from the driver's seat: fixed to the body, so the cabin holds still and the world pitches and rolls */
-  private updateCockpit(v: VehicleState, eye: [number, number, number], dt: number, settled: boolean): void {
+  private updateCockpit(v: VehicleState, eye: DriverEye, dt: number, settled: boolean): void {
     this.frameKind = 'driver';
     this.insideVehicleId = v.id;
     this.hidesLocalBody = true;
@@ -805,8 +805,9 @@ export class CameraRig {
       this.carLookYaw -= this.carLookYaw * back;
       this.carLookPitch -= this.carLookPitch * back;
     }
-    const side = this.carLookYaw, down = COCKPIT_DOWN + this.carLookPitch;
-    this.currentPos.set(...eye).applyQuaternion(turn).add(this.scratch.set(v.pos.x, v.pos.y - v.suspension, v.pos.z));
+    const [x, y, z, rest = COCKPIT_DOWN] = eye;
+    const side = Math.max(-2.4, Math.min(2.4, this.carLookYaw)), down = rest + this.carLookPitch;
+    this.currentPos.set(x, y, z).applyQuaternion(turn).add(this.scratch.set(v.pos.x, v.pos.y - v.suspension, v.pos.z));
     this.currentLook.set(Math.sin(side) * Math.cos(down), -Math.sin(down), Math.cos(side) * Math.cos(down)).applyQuaternion(turn).add(this.currentPos);
     this.boomFrac = 1;
     this.fovTarget = COCKPIT_FOV;
