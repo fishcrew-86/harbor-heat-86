@@ -80,6 +80,8 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     realEstateTier: whole(1, 3),
     aiFleetCount: whole(0, 5),
     exposure: whole(0, 10),
+    // an unpaid debt really can grow past any amount: it stops there, a reload doesn't pay it off
+    loanSharkDebt: (v, key) => amount(typeof v === 'number' ? Math.min(v, MOST) : v, key),
     restedTier: whole(0, 3),
     townClock: shape({ timeSec: between(0, 1e6), day: whole(1, 1e7) }),
     moving: list(shape({ origin: text, kind: oneOf({ moving_box: 1, moving_crate: 1 }), cash: amount, gear,

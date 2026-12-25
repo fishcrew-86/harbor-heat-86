@@ -103,6 +103,16 @@ export const saveGuardScenarios: { name: string; run: (h: AgentHarness) => void 
     }),
   },
   {
+    name: 'saves: a debt left to grow past a billion is not forgiven by a reload',
+    run: () => withSavedCareer(() => {
+      let h = open(1);
+      h.sim.career.loanSharkDebt = 2_356_230_078;
+      h = reopen(h, 2, () => {});
+      expect(h.sim.career.loanSharkDebt === 1e9, `a debt of $2.4 billion became $${h.sim.career.loanSharkDebt}`);
+      h.dispose();
+    }),
+  },
+  {
     name: 'saves: furniture whose spot is lost goes back to the inventory',
     run: () => withSavedCareer(() => {
       const h = reopen(open(1), 2, (save) => { save.placedHideoutItems.find((p: Save) => p.kind === 'laptop').x = null; });
