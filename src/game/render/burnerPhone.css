@@ -85,3 +85,4 @@
 .bp-load:disabled strong { color: inherit; }
 .bp-runs header { display: flex; align-items: center; justify-content: space-between; }
 .bp-runs button[data-action=truck] { padding: 5px 9px; color: #82f0dd; background: #19343d; }
+.bp-volume { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
