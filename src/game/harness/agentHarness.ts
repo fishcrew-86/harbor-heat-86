@@ -1,5 +1,7 @@
 import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
+import { newFrontRaid } from '../modes/frontRaid';
+import { putInFrontSafe } from '../modes/frontSafe';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
@@ -729,7 +731,7 @@ export class AgentHarness {
         ? { title: job.title, kind: job.kind, pickedUp: job.pickedUp, next: job.pickedUp ? job.dropoffNodeId : job.pickupNodeId, payout: job.payoutClean }
         : null,
       heist: snap.activeHeist ? { name: snap.activeHeist.label, progress: round1(snap.activeHeist.progress) } : null,
-      raid: c.activeRaid ? { front: c.activeRaid.frontName, secondsLeft: Math.ceil(c.activeRaid.timeRemainingSec) } : null,
+      raid: c.activeRaid ? { front: c.activeRaid.frontName, secondsLeft: Math.ceil(c.activeRaid.timeRemainingSec), stage: c.activeRaid.stage ?? 'coming', working: Boolean(c.activeRaid.working) } : null,
       prompt: snap.contextPrompt,
       screen: snap.screen ? { id: snap.screen.id, name: snap.screen.name, main: snap.screen.main } : null,
       events,
@@ -814,6 +816,18 @@ export class AgentHarness {
   public cheatCash(clean?: number, dirty?: number): void {
     if (clean !== undefined) this.sim.career.cleanCash = clean;
     if (dirty !== undefined) this.sim.career.dirtyCash = dirty;
+  }
+
+  /** Own a Front, put Dirty Cash in its safe and start a Front Raid on it now (#517). Returns the Front's id, or 'unknown'. */
+  public cheatFrontRaid(frontId: string, safe: number): string {
+    const c = this.sim.career;
+    const front = this.sim.city.frontBusinesses.find((f) => f.id === frontId || f.kind === frontId);
+    if (!front) return 'unknown';
+    if (!c.ownedFrontIds.includes(front.id)) c.ownedFrontIds.push(front.id);
+    if (safe > 0) putInFrontSafe(c, front.id, safe);
+    c.activeRaid = newFrontRaid(front);
+    this.sim.sandbox.pushEvent(`RAID ON ${front.name.toUpperCase()} — STOP THE OFFICERS OR EMPTY THE SAFE`, 'alert');
+    return front.id;
   }
 
   public cheatHeat(heat: number): void {

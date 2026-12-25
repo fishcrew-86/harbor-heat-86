@@ -116,6 +116,7 @@ import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleC
 import { openShopFronts, ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, driveToLane, inspectionChance } from './botAI';
 import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
+import { FrontRaidTeam, isRaidCrew, type RaidWorld } from './frontRaidTeam';
 import {
   cashInCarriedItems,
   createItem,
@@ -480,7 +481,8 @@ export class GameSimulation {
   private policeRespawnTimers: Map<string, number> = new Map();
   private readonly policeFleet = new PoliceFleet();
   private noCarBoxes?: SolidBox[];
-  private raidHoldSec = 0;
+  /** The police who come for a Front's safe (#517) */
+  public readonly frontRaid = new FrontRaidTeam();
   private chopShopCooldownSec = 0;
   /** Sim time until which a second Accept replaces the active contract (asked to confirm first) */
   private replaceContractUntil = 0;
@@ -2589,6 +2591,24 @@ export class GameSimulation {
     };
   }
 
+  /** What the Front Raid team (#517) needs from the world */
+  private raidWorld(local: AgentState, colliders: SolidBox[]): RaidWorld {
+    return {
+      city: this.city, career: this.career, local, agents: this.agents, vehicles: this.vehicles, colliders,
+      inView: (p) => this.inPlayerView(local, p),
+      spawnCruiser: (id, at) => {
+        const sp = this.city.spawns.find((s) => s.archetype === 'police')!;
+        this.spawnVehicle({ ...sp, id, label: 'Raid Cruiser', x: at.x, baseY: at.y, z: at.z, yaw: at.yaw });
+        return this.vehicles[this.vehicles.length - 1];
+      },
+      removeVehicle: (v) => this.removeCruiser(v),
+      addAgent: (a) => void this.agents.push(a),
+      removeAgent: (a) => { this.agents = this.agents.filter((x) => x !== a); },
+      push: (text, tone) => this.sandbox.pushEvent(text, tone),
+      addHeat: (amount, reason) => this.addHeat(amount, reason),
+    };
+  }
+
   private removeCruiser(car: VehicleState): void {
     (this.traffic ?? this.patrolFleet)?.releasePatrol(car);
     this.vehicles = this.vehicles.filter((v) => v !== car);
@@ -2632,6 +2652,7 @@ export class GameSimulation {
 
   private spawnWorldEntities(): void {
     this.nextShiftCheck = 0;
+    this.frontRaid.clear();
     this.policeFleet.clear();
     this.policeRespawnTimers.clear();
     this.vehicles = [];
@@ -2975,7 +2996,7 @@ export class GameSimulation {
       } else if (v.driverId) {
         const bot = driver;
         if (bot && bot.isBot) {
-          let cmd: ReturnType<typeof computeBotVehicleInput> | undefined = computeBotVehicleInput(
+          let cmd: ReturnType<typeof computeBotVehicleInput> | undefined = this.frontRaid.drive(this.city, v) ?? computeBotVehicleInput(
             bot,
             v,
             local,
@@ -3094,6 +3115,7 @@ export class GameSimulation {
         }
       }
     }
+    this.frontRaid.step(this.raidWorld(local, footColliders), dt);
     this.rideAlong.step(local, dt, this.solidColliders);
     this.updatePlacementPreview(local);
 
@@ -3455,7 +3477,7 @@ export class GameSimulation {
       if (deadCar && deadCar.driverId === target.id) deadCar.driverId = null;
       target.vehicleId = null;
     }
-    if (target.isPolice) this.policeRespawnTimers.set(target.id, 25);
+    if (target.isPolice && !isRaidCrew(target.id)) this.policeRespawnTimers.set(target.id, 25);
     spillOneItemOnImpact(target, this.items, () => this.rng.next());
     this.sandbox.pushEvent(`SHOT HIT! Neutralized ${target.name}!`, 'alert');
     return true;
@@ -4271,23 +4293,6 @@ export class GameSimulation {
     this.tickAirDrops();
 
     this.stepFreight(local, dt);
-
-    // Hold-and-Evacuate City Front Raid Defense: stay within 14m for 8s while raiders converge -> clears raid & adds +1 Heat!
-    if (this.career.activeRaid && this.career.activeRaid.active) {
-      if (distXZ(local.pos, { x: this.career.activeRaid.x, y: 0, z: this.career.activeRaid.z }) < 14) {
-        this.raidHoldSec += 1 / 60;
-        if (this.raidHoldSec >= 8.0) {
-          this.raidHoldSec = 0;
-          this.sandbox.pushEvent(`SECURED ${this.career.activeRaid.frontName} FROM RAID! +1 Heat — evacuate across an Exit Bridge!`, 'success');
-          this.career.activeRaid = null;
-          this.addHeat(1, 'Escaping defended City Front raid!');
-        }
-      } else {
-        this.raidHoldSec = Math.max(0, this.raidHoldSec - 1 / 120);
-      }
-    } else {
-      this.raidHoldSec = 0;
-    }
 
     // Bank Vault / Outskirts Hideout Bulk Gold Duffel dropoff!
     if (local.insideBuildingId === this.city.placements.hideout?.siteId) {

@@ -245,6 +245,12 @@ export const SITES: Site[] = [
       shakedown: { x: -76, baseY: 0, z: 14, yaw: 0 },
       loan_shark: { x: -76, baseY: 0, z: 18, yaw: 0 },
       counter: { x: -76, baseY: 0, z: 22, yaw: 0 },
+      // Front Raid (#517): no safe in this shop yet, so the officer works at the till behind the counter
+      raid_curb: { x: -73, baseY: 0, z: 27, yaw: Math.PI, approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }] } },
+      raid_safe: {
+        x: -88, baseY: 0, z: 20.7, yaw: 0,
+        approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }, { x: -73, y: 0, z: 27 }, { x: -76.5, y: 0, z: 14 }, { x: -81.5, y: 0, z: 14 }, { x: -86, y: 0, z: 18.5 }] },
+      },
     },
   },
   {
@@ -292,6 +298,12 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       service_bay: { x: -26, baseY: 0, z: 34, yaw: 0 },
+      // Front Raid (#517): no safe in the bay yet, so the officer works at the office desk at the back
+      raid_curb: { x: -24.5, baseY: 0, z: 37, yaw: Math.PI, approach: { roadNodeId: 'n_wc', via: [{ x: -24.5, y: 0, z: 46 }] } },
+      raid_safe: {
+        x: -27.4, baseY: 0, z: 16.2, yaw: Math.PI,
+        approach: { roadNodeId: 'n_wc', via: [{ x: -24.5, y: 0, z: 46 }, { x: -24.5, y: 0, z: 37 }, { x: -26, y: 0, z: 32.5 }, { x: -26, y: 0, z: 27.5 }, { x: -26, y: 0, z: 17.2 }] },
+      },
     },
   },
   {

@@ -4,6 +4,7 @@ import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
 import { cashInFrontSafes } from '../modes/frontSafe';
+import { raidStatus } from '../modes/frontRaid';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
 import type { HudCallbacks } from './hud';
@@ -165,7 +166,7 @@ export class BurnerPhone {
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid && raidStatus(raid, c),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -221,7 +222,7 @@ export class BurnerPhone {
         ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? '<button data-action="pay">Pay loan shark</button>' : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
-      body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
+      body = (raid ? `<div class="bp-raid">${text(raidStatus(raid, c))}</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';

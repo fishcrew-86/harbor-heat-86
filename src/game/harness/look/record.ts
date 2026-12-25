@@ -684,7 +684,69 @@ async function maskup(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom,
+/**
+ * A Front Raid at the laundromat (#517): the cruiser pulls up, two officers walk in through the door, one works on the
+ * safe in the back office, and when the clock runs out they take the cash and leave. Ends on the register showing it.
+ */
+async function raid(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const site = HARBOR_CITY.sites.find((s) => s.id === 'bldg_front_laundromat')!;
+  const { raid_curb: curb, front_entry: door, raid_safe: safe, back_office: office } = site.nodes;
+  const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  const forecourt = [curb.x + 10, 5, curb.z - 12, (curb.x + door.x) / 2, 1.2, (curb.z + door.z) / 2];
+  const inside = [office.x, 2.5, office.z + 1.5, safe.x, 0.9, safe.z - 0.6];
+  if ((await obs()).vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  // the player waits round the corner, out of the shot, so the police drive up to an empty forecourt
+  await d.run({ cmd: 'cheat', teleport: { x: curb.x + 16, z: curb.z - 18, yaw: Math.PI } });
+  await d.freeCam(forecourt);
+  await d.wait(1);
+  await d.caption('Front Raid: police drive up to the laundromat');
+  await d.run({ cmd: 'cheat', frontRaid: { front: 'front_laundromat', safe: 5000 } });
+  let arrived = -1;
+  for (let t = 0; t < 70; t += d.slice) {
+    await d.wait(d.slice);
+    const stage = (await obs()).raid?.stage;
+    if (arrived < 0 && stage !== 'coming') {
+      arrived = t;
+      log.push(`cruiser parked after ${t.toFixed(1)} s`);
+      await d.still('parked');
+    }
+    if (arrived >= 0 && t > arrived + 3 && Math.abs(t - arrived - 4) < d.slice) await d.still('walking_in');
+    if (arrived >= 0 && t > arrived + 9) break;
+  }
+  await d.freeCam(inside);
+  await d.caption('An officer works on the safe in the back office');
+  for (let t = 0; t < 14; t += d.slice) {
+    await d.wait(d.slice);
+    if ((await obs()).raid?.working && t > 3) break;
+  }
+  await d.wait(4);
+  await d.still('at_safe');
+  const left = (await obs()).raid?.secondsLeft ?? 0;
+  log.push(`officer at the safe, ${left} s left`);
+  await d.run({ cmd: 'wait', seconds: Math.max(0, left - 4) }); // skip ahead, unrecorded, to the last seconds
+  await d.caption('Nobody stopped them: the safe is seized');
+  for (let t = 0; t < 9; t += d.slice) {
+    await d.wait(d.slice);
+    if (Math.abs(t - 5) < d.slice / 2) await d.still('seized');
+  }
+  await d.freeCam(forecourt);
+  await d.caption('The officers walk out and drive off');
+  await d.wait(14);
+  await d.still('leaving');
+  await d.freeCam(null);
+  const front = HARBOR_CITY.frontBusinesses.find((f) => f.id === 'front_laundromat')!;
+  await d.run({ cmd: 'cheat', teleport: { x: front.x + 1.2, z: front.z, yaw: -Math.PI / 2 } });
+  await d.caption('The register shows what was taken');
+  await d.wait(1);
+  await d.run({ cmd: 'press', button: 'interact' });
+  await d.wait(3);
+  await d.still('register');
+  log.push((await obs()).events.filter((e) => /RAID|POLICE|OFFICER/.test(e)).join(' / '));
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { raid, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   maskup, ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 

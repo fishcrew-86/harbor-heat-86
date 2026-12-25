@@ -23,6 +23,7 @@ import type {
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
+import { raidStatus } from '../modes/frontRaid';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { Vector3, type Camera } from 'three';
@@ -574,7 +575,7 @@ export class GameHUD {
       <div class="sr-obj-body">
         <div class="sr-obj-main">${objMain}</div>
         ${objSub ? `<div class="sr-obj-sub">${objSub}</div>` : ''}
-        ${raid ? `<div class="sr-obj-raid">RAID ON ${esc(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : ''}
+        ${raid ? `<div class="sr-obj-raid">${esc(raidStatus(raid, snap.career))}</div>` : ''}
       </div>
     `);
     // A changed objective flashes the card itself instead of repeating it in the feed

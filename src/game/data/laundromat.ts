@@ -75,6 +75,11 @@ export function addLaundromat(city: CityConfig): CityConfig {
         ...s.nodes,
         service_desk: inside(-1.4, -1.8, -Math.PI / 2, [p3(0, 0)]),
         back_office: inside(-5.6, 2.6, Math.PI, [p3(-1, 0), p3(-1, 4.5), p3(-5.6, 4.5)]),
+        // Front Raid (#517): the cruiser parks on the forecourt (in the lane the front door's route already keeps clear),
+        // and the officers walk from it, through the shop and the office door, past the desk to the safe
+        raid_curb: { ...at(13, -6), baseY: 0, yaw: 0, approach: { roadNodeId: 'n_mw', via: [p3(13, -28)] } },
+        raid_safe: { ...at(-7.5, -5), baseY: 0, yaw: Math.PI, approach: { roadNodeId: 'n_mw',
+          via: [p3(13, -28), p3(13, -6), p3(11.5, -1), p3(7, 0), p3(-1, 0), p3(-1, 4.5), p3(-5.8, 4.5), p3(-5.8, -4.6)] } },
       },
     }),
   };

@@ -2,6 +2,7 @@ import type { AgentState, CityConfig, VehicleState, Vec3 } from '../data/types';
 import { nearestStreet } from './botAI';
 import { distXZ, querySupportSurface, type SolidBox } from './math';
 import type { SearchZone } from './perception';
+import { isRaidCrew } from './frontRaidTeam';
 
 /** How long an officer goes without a working car, out of your sight, before the precinct sends them out again */
 const STRANDED_SEC = 30;
@@ -58,7 +59,7 @@ export class PoliceFleet {
     if (this.checkIn > 0) return;
     this.checkIn = CHECK_SEC;
     for (const cop of w.agents) {
-      if (!cop.isPolice || !cop.alive) continue;
+      if (!cop.isPolice || !cop.alive || isRaidCrew(cop.id)) continue; // a raid team goes home on its own (#517)
       const car = w.vehicles.find((v) => v.id === cop.vehicleId);
       if (car && !car.disabled && !car.impounded) {
         this.stranded.delete(cop.id);
