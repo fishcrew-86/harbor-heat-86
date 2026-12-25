@@ -186,7 +186,10 @@ const STOREY = 3.5;
  */
 function dressWindowGrid(mesh: THREE.Mesh<THREE.BoxGeometry>, walls: Map<DoorSide, Wall>, style: Style, look: Look, ground: number, top: number, boards: ReadonlySet<DoorSide>): void {
   const uv = mesh.geometry.attributes.uv as THREE.BufferAttribute;
-  const { height } = mesh.geometry.parameters;
+  const { height, heightSegments } = mesh.geometry.parameters;
+  // a tall wall is split into bands for its shading, so its corners aren't always four
+  const perWall = 2 * (heightSegments + 1);
+  const firstCorner = [0, perWall, 0, 0, 2 * perWall + 8, 3 * perWall + 8];
   const b = walls.values().next().value!.b;
   const mid = mesh.getWorldPosition(new THREE.Vector3());
   const y0 = mid.y - b.baseY - height / 2;
@@ -199,10 +202,11 @@ function dressWindowGrid(mesh: THREE.Mesh<THREE.BoxGeometry>, walls: Map<DoorSid
     const side = SIDES.find((s) => Math.round(v.x) === NORMAL[s][0] && Math.round(v.z) === NORMAL[s][1])!;
     const wall = walls.get(side)!;
     const len = wall.len;
+    const at = firstCorner[f];
     let [bays, rows, pitchU, pitchY, u0, first] = [Math.max(1, Math.round(len / BAY)), 0, 0, 0, -len / 2, start];
     if (boards.has(side)) {
       // a billboard hangs on this wall and was measured to the old grid: leave that, and frame the whole windows
-      const [uA, vA] = [uv.getX(f * 4) * 8, uv.getY(f * 4 + 2) * 8];
+      const [uA, vA] = [uv.getX(at) * 8, uv.getY(at + perWall - 2) * 8];
       const skipU = Math.ceil(uA - 1e-6) - uA;
       const skipV = Math.ceil(vA - 1e-6) - vA;
       [pitchU, pitchY] = [BAY, STOREY];
@@ -214,14 +218,17 @@ function dressWindowGrid(mesh: THREE.Mesh<THREE.BoxGeometry>, walls: Map<DoorSid
       rows = Math.round((top - start) / STOREY);
       if ((top - start) / STOREY < 0.6) rows = 0;
       if (!rows) {
-        for (let i = 0; i < 4; i++) uv.setXY(f * 4 + i, 0.01, 0.01);
+        for (let i = 0; i < perWall; i++) uv.setXY(at + i, 0.01, 0.01);
         return;
       }
       pitchU = len / bays;
       pitchY = (top - start) / rows;
       const from = Math.floor(chance(`${b.id}${side}u`) * 8);
       const up = Math.floor(chance(`${b.id}${side}v`) * 8);
-      for (let i = 0; i < 4; i++) uv.setXY(f * 4 + i, (from + (i % 2 ? bays : 0)) / 8, (up + ((i < 2 ? y0 + height : y0) - start) / pitchY) / 8);
+      for (let i = 0; i < perWall; i++) {
+        const y = y0 + height * (1 - Math.floor(i / 2) / heightSegments);
+        uv.setXY(at + i, (from + (i % 2 ? bays : 0)) / 8, (up + (y - start) / pitchY) / 8);
+      }
     }
     const [sx, sy] = [pitchU / BAY, pitchY / STOREY];
     const frame = FRAMES[style] ?? 'ex_win_office';

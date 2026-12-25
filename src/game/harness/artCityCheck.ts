@@ -26,6 +26,7 @@ const { HARBOR_CITY } = await import('../data/harborCity');
 const { artMaterial, hasArt, registerArt } = await import('../render/artModels');
 const { buildCityScene } = await import('../render/sceneBuilder');
 const { batchStaticMeshes } = await import('../render/staticBatcher');
+const { getFacadeTexture } = await import('../render/atmosphere');
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -78,7 +79,29 @@ function models(file: string): THREE.Group {
 for (const file of readdirSync(DIR).filter((f) => f.endsWith('.glb'))) registerArt(models(file));
 expect(hasArt('st_bench'), 'the models should be registered');
 const { root } = buildCityScene(HARBOR_CITY);
+// painted windows run evenly up a wall however many bands it is split into, or they slide out of their frames
+let bandedWalls = 0;
+root.traverse((o) => {
+  if (!(o instanceof THREE.Mesh) || !(o.geometry instanceof THREE.BoxGeometry) || o.material.map !== getFacadeTexture()) return;
+  const { heightSegments: bands } = o.geometry.parameters;
+  const { uv, normal } = o.geometry.attributes;
+  if (bands < 2) return;
+  bandedWalls++;
+  const perWall = 2 * (bands + 1);
+  for (let i = 0; i < uv.count; i += Math.abs(normal.getY(i)) > 0.5 ? 4 : perWall) {
+    if (Math.abs(normal.getY(i)) > 0.5) continue;
+    for (let row = 0; row <= bands; row++) for (const side of [0, 1]) {
+      const at = i + row * 2 + side;
+      const even = uv.getY(i) + ((uv.getY(i + perWall - 2) - uv.getY(i)) * row) / bands;
+      expect(Math.abs(uv.getY(at) - even) < 1e-5 && Math.abs(uv.getX(at) - uv.getX(i + side)) < 1e-5, `the painted windows are bent on the wall at ${o.getWorldPosition(new THREE.Vector3()).toArray().map(Math.round)}`);
+    }
+  }
+});
+expect(bandedWalls > 5, `expected tall walls split into bands, found ${bandedWalls}`);
+const hubs = () => { let n = 0; root.traverse((o) => { if (o.userData.awaitsModel) n++; }); return n; };
+const hubsBefore = hubs();
 batchStaticMeshes(root, []);
+expect(hubsBefore > 0 && hubs() === hubsBefore, `display cars should keep the hubs their wheels load into: ${hubs()} of ${hubsBefore} left`);
 let painted = 0;
 /** Runs a material's shader changes on a bare shader and looks for the finish in the result */
 const readsMarks = (m: THREE.Material): boolean => {

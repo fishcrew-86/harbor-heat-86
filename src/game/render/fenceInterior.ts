@@ -32,6 +32,7 @@ export function dressFenceShop(group: THREE.Group): void {
   const crt = glow(0x5fa896, 0x45d6b8, 0.4, 0.8);
   const amber = glow(0xffc45a, 0xffa020, 0.7, 1.5);
   const redGlow = glow(0xff6a5a, 0xff2a1a, 0.7, 1.4);
+  const showcase = glow(0xb99c6b, 0xffd9a0, 0.12, 0.55);
   const glass = new THREE.MeshStandardMaterial({ color: 0xbfe3e8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.26, depthWrite: false });
   const windows = [glow(0x6f8ea6, 0xffd89a, 0.02, 0.7), glow(0x6f8ea6, 0xffc880, 0.02, 0.12), glow(0x6f8ea6, 0xdcecff, 0.02, 0.5)];
   const plaster = std(0xc9bd9e, 0.92);
@@ -380,14 +381,26 @@ export function dressFenceShop(group: THREE.Group): void {
   sign("AL'S TV & RADIO REPAIR", 'SETS MENDED  ·  SINCE 1961', 8, 1.05, -9.28, 4.35, 0, -Math.PI / 2, DULL, steel);
   for (let i = 0; i < 17; i++) box(i % 2 ? paper : dado, 1.3, 0.05, 0.98, -9.7, 3.42, -7.84 + i * 0.98).rotation.z = 0.22;
   for (const s of [-1, 1]) {
-    box(std(0x2b3436, 0.4, 0.3), 0.08, 1.8, 4.4, -9.04, 1.9, s * 5.3);
-    for (const [k, c] of [beige, darkWood, red].entries()) {
-      const z = s * 5.3 - 1.4 + k * 1.4;
-      box(c, 0.1, 0.8, 1, -9.07, 1.5, z);
-      box(k === 1 ? crt : dark, 0.04, 0.58, 0.68, -9.13, 1.53, z - 0.1);
+    // a shallow bay on the wall: a lit pegboard back, two tiers of sets for sale, and the glass
+    const mid = s * 5.3;
+    box(showcase, 0.04, 1.9, 4.4, -9.03, 1.9, mid);
+    box(darkWood, 0.44, 0.07, 4.4, -9.24, 1.0, mid);
+    box(darkWood, 0.3, 0.05, 4.3, -9.17, 1.98, mid);
+    for (let k = 0; k < 4; k++) {
+      const on = (k + (s > 0 ? 1 : 0)) % 3 === 0;
+      const z = mid - 1.62 + k * 1.08;
+      if (room.art('lm_tv', -9.23, 1.035, z, -Math.PI / 2, [1.05, 1, 0.68], on ? undefined : { wood: [0x3b3a3c, 0x7a4f2c, 0x9c3328, 0xcfc6ae][k] })) {
+        if (on) box(crt, 0.012, 0.33, 0.44, -9.41, 1.37, z - 0.09);
+      } else {
+        box([beige, darkWood, red, dark][k], 0.3, 0.6, 0.85, -9.23, 1.34, z);
+        box(on ? crt : dark, 0.02, 0.4, 0.55, -9.39, 1.36, z);
+      }
+      room.art('lm_boombox', -9.18, 2.005, z, -Math.PI / 2, [0.95, 1, 0.9], { paint: [0xcfc6ae, 0x2f3438, 0x7d8588, 0x9c3328][k] });
     }
-    for (const z of [-2.2, 0, 2.2]) box(dado, 0.14, 1.9, 0.09, -9.1, 1.9, s * 5.3 + z);
-    for (const y of [0.95, 2.85]) box(dado, 0.16, 0.1, 4.5, -9.1, y, s * 5.3);
+    box(glass, 0.02, 1.8, 4.4, -9.5, 1.9, mid);
+    for (const z of [-2.2, 0, 2.2]) box(dado, 0.1, 1.9, 0.07, -9.49, 1.9, mid + z);
+    for (const z of [-2.2, 2.2]) box(dado, 0.48, 1.9, 0.07, -9.26, 1.9, mid + z);
+    for (const y of [0.92, 2.88]) box(dado, 0.54, 0.1, 4.52, -9.27, y, mid);
   }
   light(0xf0e4c4, 6, 9, -10.6, 2.8, 0);
 

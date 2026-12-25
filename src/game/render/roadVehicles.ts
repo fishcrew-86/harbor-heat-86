@@ -84,6 +84,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       pivot.position.set(side * at.track, at.wheelR, z);
       const spin = new THREE.Group();
       const hub = new THREE.Group();
+      hub.userData.awaitsModel = true; // empty until the model loads: the static batcher clears away bare groups
       if (side < 0) hub.rotation.y = Math.PI; // the wheel's outer face is modelled towards +x
       root.add(pivot.add(spin.add(hub)));
       wheelMeshes.push(spin);

@@ -36,7 +36,7 @@ import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
-import { applyWorldTopUVs, getAsphaltMaps, getWaterMaps } from './surfaceTextures';
+import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
@@ -83,6 +83,13 @@ function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshS
   });
 }
 
+/** A `flatMat` with a ground texture over its colour; the mesh needs `applyWorldTopUVs(..., GROUND_UV)` */
+function groundMatOf(color: number, map: THREE.Texture | null): THREE.MeshStandardMaterial {
+  const m = flatMat(color, 0.94, 0.02);
+  m.map = map;
+  return m;
+}
+
 /**
  * Marks a material as a thin overlay lying on another opaque surface (a lane dash on the road, the parking
  * pad on a drivable roof). These sit only 1-4 cm above what they cover, which depth precision cannot
@@ -114,7 +121,7 @@ function createSignTexture(title: string, subtitle?: string, bgHex = '#1e3a5f', 
   ctx.fillStyle = '#f8fafc';
   ctx.textAlign = 'center';
   ctx.font = `bold ${titleSize}px monospace`;
-  ctx.fillText(title, 256, subtitle ? 58 : 76, 472);
+  ctx.fillText(title, 256, subtitle ? 58 : 64 + titleSize * 0.36, 472);
 
   if (subtitle) {
     ctx.fillStyle = '#fcd34d';
@@ -1006,9 +1013,14 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
     }
   }
 
-  const groundMat = flatMat(0xffffff, 0.94, 0.02);
-  groundMat.color.set(0xffffff);
-  groundMat.vertexColors = true;
+  // paved yards show their slabs; natural districts show earth and grass
+  const [pavedMat, soilMat] = [getPavingMap(), getSoilMap()].map((map) => {
+    const m = groundMatOf(0xffffff, map);
+    m.color.set(0xffffff);
+    m.vertexColors = true;
+    return m;
+  });
+  const isNatural = (cell: number) => naturalDistricts.some((area) => vx[cell] >= area.minX && vx[cell] <= area.maxX && vz[cell] >= area.minZ && vz[cell] <= area.maxZ);
 
   const CHUNK_QUADS = 30;
   const BLOCK_QUADS = 10;
@@ -1021,7 +1033,8 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
       const ccEnd = Math.min(cc0 + CHUNK_QUADS, maxCols);
       const positions: number[] = [];
       const colors: number[] = [];
-      const indices: number[] = [];
+      const paved: number[] = [];
+      const natural: number[] = [];
       const localIndex = new Map<number, number>();
       const pushVert = (cell: number): number => {
         const hit = localIndex.get(cell);
@@ -1055,6 +1068,7 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
               }
             }
           }
+          const indices = isNatural(ref) || isNatural(r1 * field.columns + c1) ? natural : paved;
           if (flatUniform) {
             const tl = pushVert(r0 * field.columns + c0);
             const bl = pushVert(r1 * field.columns + c0);
@@ -1077,20 +1091,26 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
         }
       }
 
-      if (!indices.length) continue;
+      if (!paved.length && !natural.length) continue;
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      geometry.setIndex(indices);
+      geometry.setIndex([...paved, ...natural]);
       geometry.computeVertexNormals();
-      geometry.computeBoundingSphere();
-      geometry.computeBoundingBox();
-      const ground = new THREE.Mesh(geometry, groundMat);
-      ground.receiveShadow = true;
-      ground.castShadow = false;
-      ground.matrixAutoUpdate = false;
-      ground.updateMatrix();
-      root.add(ground);
+      applyWorldTopUVs(geometry, 0, 0, GROUND_UV);
+      for (const [indices, material] of [[paved, pavedMat], [natural, soilMat]] as const) {
+        if (!indices.length) continue;
+        const part = paved.length && natural.length ? geometry.clone() : geometry;
+        part.setIndex(indices);
+        part.computeBoundingSphere();
+        part.computeBoundingBox();
+        const ground = new THREE.Mesh(part, material);
+        ground.receiveShadow = true;
+        ground.castShadow = false;
+        ground.matrixAutoUpdate = false;
+        ground.updateMatrix();
+        root.add(ground);
+      }
     }
   }
 }
@@ -1300,7 +1320,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const streetArt = new StreetArt();
   for (const sign of city.wayfindingSigns ?? []) {
     if (isReplacedByBakuWayfinding(sign.label)) continue;
-    const texture = createSignTexture(sign.label, sign.sublabel, sign.color);
+    // a plate with only a unit's number on it fills the board
+    const texture = createSignTexture(sign.label, sign.sublabel, sign.color, sign.sublabel ? 32 : 76);
     if (!texture) continue;
     const faceHeight = sign.width / 3.4;
     const group = new THREE.Group();
@@ -1336,7 +1357,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 5. Garage Decks, Pillars, Parapets
   for (const d of city.decks) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), flatMat(d.color, 0.88, 0.05));
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), groundMatOf(d.color, d.id.endsWith('_lawn') ? getSoilMap() : getPavingMap()));
+    applyWorldTopUVs(slab.geometry, d.x, d.z, GROUND_UV);
     slab.position.set(d.x, d.topY - d.thickness * 0.5, d.z);
     slab.castShadow = true;
     slab.receiveShadow = true;
@@ -1515,6 +1537,26 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
         shrub.scale.set(1.35, 0.8, 0.8);
         shrub.castShadow = true;
         root.add(shrub);
+      }
+    } else if (/_(paving|driveway)$/.test(prop.id)) {
+      // a yard's concrete, and the tarmac lane let into it between two concrete edges
+      const lane = prop.id.endsWith('_driveway') && asphalt;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), lane ? groundMatOf(0xffffff, asphalt.map) : groundMatOf(prop.color, getPavingMap()));
+      applyWorldTopUVs(slab.geometry, prop.x, prop.z, GROUND_UV);
+      slab.position.set(prop.x, prop.baseY + prop.height / 2, prop.z);
+      slab.receiveShadow = true;
+      root.add(slab);
+      if (!lane) continue;
+      const rim = 0.2;
+      const concrete = flatMat(0x9a978f, 0.94, 0.02);
+      for (const [w, d, dx, dz] of [
+        [rim, prop.depth, -prop.width / 2, 0], [rim, prop.depth, prop.width / 2, 0],
+        [prop.width + rim, rim, 0, -prop.depth / 2], [prop.width + rim, rim, 0, prop.depth / 2],
+      ]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(w, prop.height + 0.02, d), concrete);
+        edge.position.set(prop.x + dx, prop.baseY + (prop.height + 0.02) / 2, prop.z + dz);
+        edge.receiveShadow = true;
+        root.add(edge);
       }
     } else {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), flatMat(prop.color, 0.82, 0.12));

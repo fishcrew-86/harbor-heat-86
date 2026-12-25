@@ -7,7 +7,7 @@ import { buildPropMeshes, type PropMeshes } from './propMeshes';
 import { artParts, hasArt, type ArtPlacement } from './artModels';
 import { nearOnly } from './nearDetail';
 import { DIM_LIFT, mergeStreetArt, streetMaterial, streetPlace } from './streetArt';
-import { getConcreteMaps } from './surfaceTextures';
+import { getAsphaltMaps, getConcreteMaps, getPavingMap, getSoilMap } from './surfaceTextures';
 
 /**
  * Street set dressing (#33): sidewalks with kerbs, painted edge lines, building entrances and awnings,
@@ -120,6 +120,8 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const b = new Batch();
 
   const concreteMaps = getConcreteMaps();
+  const asphalt = getAsphaltMaps();
+  const ground = (color: number, map: THREE.Texture | null) => new THREE.MeshStandardMaterial({ color, map, roughness: 0.96, metalness: 0.01 });
   const kerbMat = prop(0x6b6a66, 0.92, 0.03);
   kerbMat.vertexColors = true;
   const M = {
@@ -132,10 +134,10 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
     }),
     kerb: kerbMat,
     edgeLine: prop(0xe8e4d8, 0.7, 0.02),
-    grass: mat(0x6f8a4a, 0.97, 0), // light enough to stay green, not a black hole, under the night lamps
-    dirt: mat(0x6f6252, 0.97, 0),
-    gravel: mat(0x86817a, 0.96, 0.02),
-    lotTar: mat(0x45454a, 0.9, 0.02),
+    grass: ground(0x6f8a4a, getSoilMap()), // light enough to stay green, not a black hole, under the night lamps
+    dirt: ground(0x7a6c5a, getSoilMap()),
+    gravel: ground(0x86817a, getPavingMap()),
+    lotTar: asphalt ? ground(0xffffff, asphalt.map) : mat(0x45454a, 0.9, 0.02),
     lotLine: mat(0xd8d2c0, 0.7, 0.02),
     hydrant: prop(0xc62828, 0.55, 0.2),
     newsBlue: prop(0x1f5fbf, 0.5, 0.25),
@@ -340,11 +342,10 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       }
     }
 
-  // Grass beds and tarmac lots go near-black at night and read as holes in the ground: give each patch a pale
-  // concrete edge on its outer sides only (not between neighbouring cells of the same kind), so it has a rim.
+  // Every patch gets a pale concrete edge on its outer sides only (not between neighbouring cells of the same
+  // kind): without one it reads as a loose sheet by day, and the dark ones as holes in the ground at night.
   const RIM = 0.18;
   for (const [key, m] of cellKinds) {
-    if (m !== M.grass && m !== M.lotTar) continue;
     const [x, z] = key.split(',').map(Number);
     const same = (dx: number, dz: number) => cellKinds.get(`${x + dx * CELL},${z + dz * CELL}`) === m;
     if (!same(0, -1)) b.box(CELL, 0.06, RIM, M.sidewalk, x + CELL / 2, 0.03, z + RIM / 2);
@@ -365,14 +366,14 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
 /** Tufts scattered over the grass lots, in patches that are only drawn near the camera */
 function growGrass(cells: readonly [number, number][], size: number): THREE.Group {
   const PATCH = 48;
-  const PER_CELL = 5;
+  const PER_CELL = 12;
   const rand = rng(0x86_0634); // its own numbers, so the litter and bushes stay where they were
   const patches = new Map<string, THREE.Matrix4[]>();
   for (const [x, z] of cells) {
     const key = `${Math.floor(x / PATCH)},${Math.floor(z / PATCH)}`;
     const list = patches.get(key) ?? [];
     for (let i = 0; i < PER_CELL; i++) {
-      const s = 0.7 + rand() * 0.6;
+      const s = 0.38 + rand() * 0.42;
       list.push(streetPlace('st_grass', x + 0.4 + rand() * (size - 0.8), 0.02, z + 0.4 + rand() * (size - 0.8), rand() * 6.28, s).matrix);
     }
     patches.set(key, list);
