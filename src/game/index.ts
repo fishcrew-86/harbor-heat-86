@@ -796,7 +796,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // inside the HUD, whose fonts and colours it uses
   const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
   const updateRadio = () => {
-    const now = paused || document.hidden ? null : sim.carRadio.now();
+    const now = held() || document.hidden ? null : sim.carRadio.now();
     radio ??= createRadioPlayer();
     const ear = sim.getLocalAgent().pos;
     const siren = Boolean(now) && sim.vehicles.some((v) => v.sirenActive && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
