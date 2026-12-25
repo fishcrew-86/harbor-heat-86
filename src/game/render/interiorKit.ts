@@ -1,7 +1,30 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { eraGrade, glowsAtNight } from './atmosphere';
 
 export type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+
+/** Joins a group's plain meshes that share a material, or just those of `only`: for what the city's static batches leave out (moving things, glass) */
+export function mergeStatic(group: THREE.Group, only?: THREE.Material): void {
+  const byMat = new Map<THREE.Material, THREE.Mesh[]>();
+  for (const o of [...group.children]) {
+    if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.children.length && (!only || o.material === only)) byMat.set(o.material, [...(byMat.get(o.material) ?? []), o]);
+  }
+  for (const [mat, meshes] of byMat) {
+    if (meshes.length < 2) continue;
+    const parts = meshes.map((m) => {
+      m.updateMatrix();
+      const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      return g;
+    });
+    const merged = new THREE.Mesh(mergeGeometries(parts), mat);
+    merged.castShadow = meshes.some((m) => m.castShadow);
+    merged.receiveShadow = true;
+    for (const m of meshes) group.remove(m);
+    group.add(merged);
+  }
+}
 
 /** Shared building blocks for hand-dressed interiors: matte materials, boxes, cylinders, painted faces, tube lights. */
 export function createInteriorKit(group: THREE.Group) {

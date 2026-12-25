@@ -158,6 +158,11 @@ class Driver {
     await this.page.evaluate((p) => window.__HARBOR_HEAT_DEBUG__!.setFreePose(p), pose);
   }
 
+  /** A real key press, for what the harness has no button for ([C] changes the camera) */
+  async key(key: string): Promise<void> {
+    await this.page.keyboard.press(key);
+  }
+
   async hud(visible: boolean): Promise<void> {
     await this.page.evaluate((v) => window.__HARBOR_HEAT_DEBUG__!.setHudVisible(v), visible);
   }
@@ -464,6 +469,52 @@ async function jumps(d: Driver): Promise<string[]> {
   return log;
 }
 
+/** The loft ramp's boom (#229): shut across the ramp, it swings up as a car pulls up the ramp and drops behind it */
+async function boom(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const r = HARBOR_CITY.ramps.find((ramp) => ramp.id === 'rooftop_loft_ramp')!;
+  const back = r.length / 2 + 12;
+  const sx = r.x - r.dirX * back;
+  const sz = r.z - r.dirZ * back;
+  // from the kerb beside the ramp foot, side-on to the boom
+  const foot = { x: r.x - r.dirX * (r.length / 2), z: r.z - r.dirZ * (r.length / 2) };
+  await d.hud(false);
+  d.rec(false);
+  await d.freeCam([foot.x + r.dirZ * 14 - r.dirX * 9, 3.2, foot.z - r.dirX * 14 - r.dirZ * 9, foot.x, 1.2, foot.z]);
+  await d.placeCar(sx, 0, sz, Math.atan2(r.dirX, r.dirZ));
+  if (!(await d.run({ cmd: 'observe' })).obs!.vehicle) {
+    // get in: walk up beside the car, then put it back on the ramp's line
+    await d.run({ cmd: 'cheat', teleport: { x: sx + r.dirZ * 2.4, z: sz - r.dirX * 2.4 } });
+    await d.wait(0.4);
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await d.wait(0.8);
+    await d.placeCar(sx, 0, sz, Math.atan2(r.dirX, r.dirZ));
+  }
+  await d.wait(1);
+  await d.caption('Loft ramp boom: shut, opens for the car, shuts behind it');
+  d.rec(true);
+  await d.wait(1.5);
+  await d.still('boom_shut');
+  let shot = false;
+  for (let t = 0; t < 7; t += d.slice) {
+    const res = await d.run({ cmd: 'hold', input: { throttle: 0.45 }, seconds: d.slice });
+    await d.frame();
+    const p = res.obs?.player.pos;
+    // the still as the car reaches the foot of the ramp, under the raised arm
+    if (!shot && p && Math.hypot(p.x - foot.x, p.z - foot.z) < 3) {
+      shot = true;
+      await d.still('boom_open');
+    }
+  }
+  await d.wait(3);
+  await d.still('boom_shut_again');
+  d.rec(false);
+  log.push(JSON.stringify((await d.run({ cmd: 'observe' })).obs!.vehicle));
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
 /** Working doors (#273): the owner's door opens by itself, another bay's and a hangar's on [E], each from two views */
 async function doors(d: Driver): Promise<string[]> {
   const defs = buildGarageDoors(HARBOR_CITY);
@@ -612,8 +663,58 @@ async function crates(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, crates,
-  'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2) };
+/** Masking up (#545). Long: record one view at a time with maskup-street, -front, -first, -switch or -home. */
+async function maskup(d: Driver, only?: string): Promise<string[]> {
+  const STILLS = [1, 2.2, 2.4, 2.55, 2.7, 2.8, 2.9, 3, 3.1, 3.2];
+  const pull = async (name: string, throttle = 0, during?: (t: number) => Promise<void>) => {
+    d.rec(true);
+    await d.wait(0.5);
+    let shot = 0;
+    for (let t = 0; t < 3.24; t += d.slice) {
+      await d.run({ cmd: 'hold', input: { mask: t < 2.1, throttle }, seconds: d.slice });
+      await d.frame();
+      await during?.(t);
+      if (t >= STILLS[shot]) await d.still(`${name}_${STILLS[shot++]}`);
+    }
+    await d.wait(1);
+    await d.still(`${name}_done`);
+    d.rec(false);
+  };
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.wait(1);
+  const home = (await d.run({ cmd: 'observe' })).obs!.player.pos; // a new game starts in the hideout
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const start = { x: road.x + 9, z: road.z + 18 };
+  for (const view of ['street', 'front', 'first', 'switch', 'home']) {
+    if (only && view !== only) continue;
+    await d.freeCam(null);
+    await d.run({ cmd: 'cheat', teleport: { x: home.x, z: home.z, yaw: Math.PI } });
+    if ((await d.run({ cmd: 'observe' })).obs!.player.masked) await d.run({ cmd: 'press', button: 'toggle_mask' });
+    await d.caption(view === 'home' ? 'Mask on, then off, at the hideout' : `Masking up (${view})`);
+    if (view === 'home') {
+      await d.wait(0.5);
+      await pull('home_on');
+      await pull('home_off');
+      continue;
+    }
+    await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z, yaw: 0 } });
+    if (view === 'front') await d.freeCam([start.x + 1.1, 1.75, start.z + 2.6, start.x, 1.35, start.z]);
+    if (view === 'first') await d.key('KeyC');
+    await d.wait(1);
+    let switched = 0;
+    await pull(view, view === 'street' ? 0.5 : 0, view !== 'switch' ? undefined : async (t) => {
+      if (switched === 0 && t > 2.5) { switched = 1; await d.key('KeyC'); }
+      if (switched === 1 && t > 2.95) { switched = 2; await d.key('KeyC'); }
+    });
+    if (view === 'first') await d.key('KeyC');
+    await d.freeCam(null);
+  }
+  return [];
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crates,
+  'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
+  maskup, ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

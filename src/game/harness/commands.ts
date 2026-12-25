@@ -16,8 +16,9 @@ export type HarnessCommand =
   | { cmd: 'wait'; seconds: number }
   | ({ cmd: 'goto'; target: string } & GotoOptions)
   | { cmd: 'menu'; action: MenuAction }
+  | { cmd: 'screen'; action: string; key?: string }
   | { cmd: 'reset'; seed?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; crateSeed?: number };
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; station?: string; crateSeed?: number };
 
 export interface CommandResponse {
   ok: boolean;
@@ -36,9 +37,10 @@ export const HELP = {
     press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit(F) drop(G) hand_off(T) toggle_mask(X) fire suppressor(Q) jump(Space) recover(R; on foot: reload) lock(K) shift_up shift_down slot_1..3',
     hold: '{cmd:"hold", input:{throttle?,steer?,strafe?,handbrake?,sprint?,aim?,fire?,turnDeg?}, seconds} — raw driving/walking. steer>0 turns RIGHT in a vehicle; turnDeg>0 turns right on foot',
     wait: '{cmd:"wait", seconds} — let time pass (heists progress while you stay close, heat cools in Outskirts)',
-    menu: '{cmd:"menu", action} — HUD buttons: accept_freight freight:<0-5> buy_locker buy_sidearm pay_debt take_stash take_hidden repair_respray ram_bumper upgrade_estate hire_ai_fleet fleet:<slot>:<east|pier|park> buy_tool:<mask|lockpick|keycard|jammer|drill|rod> buy_gun:<sidearm|smg|bolt_rifle|shotgun|assault_rifle|machine_gun> (or ammo, if you carry one) buy_suppressor:<sidearm|smg|bolt_rifle> buy_printer:<printer_small|printer_medium|printer_huge> buy_front:<front_id>',
+    menu: '{cmd:"menu", action} — phone buttons: accept_freight freight:<0-5> pay_debt',
+    screen: '{cmd:"screen", action, key?} — a button on the open item screen (press interact at a usable item or counter opens it; interact again presses obs.screen.main; close shuts it). laptop: order <product> | route | place <id|keys> | sell <id> | stow | pack. tool_locker: store/take/protect <key> | pack. key_rack: key <vehicle id> | pack. cash_stash: put | take | pack. hidden_safe: hide_item | hide_cash | take_cash | take_item <n>. bed: rest | pack. fleet_screen: job | hire | route <slot>:<east|pier|park> | pack. printer: collect | pick_up. front: buy | launder | repair | bumper. auto_bay: repair | bumper | exit. bank: deposit | withdraw <amount>. fence: sell. precinct: pay <vehicle id>. keypad: buy',
     reset: '{cmd:"reset", seed?} — fresh career & world',
-    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck, placeCivilian?:{x,z}, crateSeed? (the next locked crate cracked rolls this seed)} — test setup only; do not use when judging normal play',
+    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}, station?:<screen id or front id> (go there and open its screen), crateSeed? (the next locked crate cracked rolls this seed)} — test setup only; do not use when judging normal play',
   },
   tips: [
     'Bearings are compass degrees: 0 = North (toward the city core, -Z), 90 = East. dir = ahead/left/right/behind relative to you.',
@@ -75,6 +77,9 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
       }
       case 'menu':
         h.menu(c.action);
+        break;
+      case 'screen':
+        h.screen(c.action, c.key);
         break;
       case 'reset':
         h.reset(c.seed);
@@ -118,6 +123,10 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
           const started = h.sim.hideoutStartPlacementFromInventory(id);
           done.push(`placePreview:${started ? c.placePreview : 'blocked'}`);
         }
+        if (c.station) {
+          h.cheatStation(c.station);
+          done.push(`station:${c.station}`);
+        }
         result = done;
         break;
       }
@@ -133,7 +142,7 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
 /**
  * Parse CLI-style words into a command, e.g.
  *   goto fence --fast           press interact          hold throttle=1 steer=0.3 [pitch=1] for=2
- *   wait 5                      menu buy_tool:drill     cheat dirty=20000 heat=3 give=cyber_stash
+ *   wait 5                      menu accept_freight     screen order drill     cheat dirty=20000 heat=3 give=cyber_stash
  *   reset 42                    observe                 pois
  */
 export function parseWords(words: string[]): HarnessCommand {
@@ -177,6 +186,7 @@ export function parseWords(words: string[]): HarnessCommand {
           sprint: bool(flags.sprint),
           fire: bool(flags.fire),
           aim: bool(flags.aim),
+          mask: bool(flags.mask),
         },
       };
     case 'goto':
@@ -190,6 +200,8 @@ export function parseWords(words: string[]): HarnessCommand {
       };
     case 'menu':
       return { cmd: 'menu', action: positional[0] as MenuAction };
+    case 'screen':
+      return { cmd: 'screen', action: positional[0], key: positional[1] };
     case 'reset':
       return { cmd: 'reset', seed: num(positional[0] ?? flags.seed) };
     case 'cheat': {
@@ -207,6 +219,7 @@ export function parseWords(words: string[]): HarnessCommand {
         giveTool: typeof flags.tool === 'string' ? (flags.tool as UtilityToolId) : undefined,
         giveVehicle: typeof flags.vehicle === 'string' ? (flags.vehicle as VehicleArchetypeId) : undefined,
         placeCivilian: civ ? { x: civ[0], z: civ[1] } : undefined,
+        station: typeof flags.station === 'string' ? flags.station : undefined,
         placePreview: typeof flags.place_preview === 'string' ? (flags.place_preview as ItemKind) : undefined,
         crateSeed: num(flags.crateseed),
       };
