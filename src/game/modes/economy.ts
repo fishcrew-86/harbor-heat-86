@@ -412,6 +412,27 @@ export function saveTownClock(state: CareerEconomyState): void {
   }
 }
 
+/** Another tab takes this career over (#574): saves it one last time and never again. Returns the save. */
+export function handOverCareer(state: CareerEconomyState): string | null {
+  saveCareerToStorage(state);
+  markEphemeralCareer(state);
+  try {
+    return localStorage.getItem(careerStorageKeys.get(state) ?? STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Puts a save handed over by another tab in place, before it's loaded (#574) */
+export function receiveCareer(profile: string, save: string | null): void {
+  const key = `${STORAGE_KEY}:${profile}`;
+  try {
+    if (save !== null && localStorage.getItem(key) !== save) localStorage.setItem(key, save);
+  } catch {
+    // storage is off or full: play on whatever is there
+  }
+}
+
 export function updateBridgeRoadblocks(
   state: CareerEconomyState,
   city: CityConfig,

@@ -57,10 +57,11 @@ import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/a
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { HARBOR_CITY } from './data/harborCity';
-import { careerProfileForBay, hasSavedCareer, saveTownClock } from './modes/economy';
+import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer, saveTownClock } from './modes/economy';
 import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
 import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
-import type { JoinScreen } from './render/joinScreen';
+import { reloadAndTake, type BayTab } from './net/bayTabs';
+import { JoinScreen } from './render/joinScreen';
 import { PauseMenu, type SettingRow } from './render/pauseMenu';
 import { TextToast } from './render/textToast';
 import { GameSimulation } from './sim/simulation';
@@ -71,6 +72,8 @@ import { PoseInterpolator } from './render/poseInterpolation';
 import { batchStaticMeshes } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
+
+export { receiveCareer } from './modes/economy';
 
 export type HudPanelId = 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug';
 
@@ -120,20 +123,28 @@ export interface FrameStat {
   cam: [number, number, number];
 }
 
-/** With a `join` screen up, the player only enters the town (and friends only see them) once they press Start. */
-export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): () => void {
+const bayFromUrl = (params: URLSearchParams) => (params.has('bay') ? Number(params.get('bay')) : undefined);
+
+/**
+ * The save this address plays on. Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it
+ * used as a preview, so preview progress carries over; careers from the old town aren't loaded.
+ */
+export const careerProfile = (params: URLSearchParams) => careerProfileForBay('north-exchange', bayFromUrl(params), HARBOR_CITY.garageBays);
+
+/**
+ * With a `join` screen up, the player only enters the town (and friends only see them) once they press Start.
+ * `bay` tells the game when another tab takes over its save (#574).
+ */
+export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, bay?: BayTab): () => void {
   const params = new URLSearchParams(window.location.search);
-  // Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it used as a preview, so
-  // preview progress carries over; careers from the old town aren't loaded.
   const roomId = params.get('room') || 'harbor-heat-01';
   const wsUrl = params.get('ws') || undefined;
   const showDebug = params.get('debug') === '1';
 
   // 1. Initialize Simulation
-  const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
-  const careerProfile = careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays);
-  const newcomer = join !== undefined && !hasSavedCareer(careerProfile);
-  const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
+  const profile = careerProfile(params);
+  const newcomer = join !== undefined && !hasSavedCareer(profile);
+  const sim = new GameSimulation(roomId, wsUrl, undefined, profile, bayFromUrl(params));
   if (newcomer) startWelcomeTexts(sim.career);
   sim.wakeAtBed();
   fetch(new URL('pedestrians.json', document.baseURI))
@@ -1062,7 +1073,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
     grabMouse();
   });
 
-  return () => {
+  const dispose = () => {
     cancelAnimationFrame(rafId);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
@@ -1090,4 +1101,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
     renderer.dispose();
     container.innerHTML = '';
   };
+  bay?.whenMoved((save) => {
+    const saved = save ? handOverCareer(sim.career) : null;
+    markEphemeralCareer(sim.career);
+    setMasterVolume(0);
+    dispose();
+    join?.close();
+    void new JoinScreen(document.body).ask('moved').then(reloadAndTake);
+    return saved;
+  });
+  return dispose;
 }

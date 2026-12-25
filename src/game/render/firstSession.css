@@ -31,6 +31,10 @@
 .fs-join-card input::placeholder { color: #9483ad; }
 .fs-join-card input:focus { outline: none; border-color: #45d6ff; }
 .fs-hint { margin: 6px 0 0; font-size: 14px; font-weight: 500; color: #cbbbe0; }
+.fs-notice, .fs-asking .fs-join-card > :not(.fs-notice, .fs-start) { display: none; }
+.fs-asking .fs-notice { display: block; }
+.fs-notice h2 { margin: 0 0 6px; font: 700 22px/1.2 var(--hh-label); color: #ffd23f; }
+.fs-notice p { margin: 0 0 4px; font-weight: 500; color: #e6dbf2; }
 .fs-start { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 12px; padding: 12px 14px; font: 700 22px/1.2 var(--hh-label); color: #1c1030; background: #ffd23f; border: 0; cursor: pointer; }
 .fs-start:hover { background: #ffe07a; }
 .fs-start:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
