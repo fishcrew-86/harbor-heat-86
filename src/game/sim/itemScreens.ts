@@ -75,7 +75,8 @@ export class ItemScreens {
   public open: { id: StationId; ref: string; atSec: number } | null = null;
   /** You put something away since opening: [E] never takes it straight back out */
   private put = false;
-  private settledAt = 0;
+  /** The big button just turned from one thing into another */
+  private turned: { from: string; to: string; untilSec: number } | null = null;
 
   constructor(private sim: GameSimulation) {}
 
@@ -142,7 +143,7 @@ export class ItemScreens {
   public openStation(s: Station): void {
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
     this.put = false;
-    this.settledAt = 0;
+    this.turned = null;
   }
 
   public close(): void {
@@ -299,11 +300,12 @@ export class ItemScreens {
     if (!open || !this.open) return;
     if (action === 'close') return this.close();
     if (action === 'main') return this.pressMain();
-    const before = this.view()?.main;
-    if (before?.action === action && before.key === key && sim.elapsedSec < this.settledAt) return;
+    const button = () => { const m = this.view()?.main; return m ? `${m.action}|${m.key}` : ''; };
+    const pressed = `${action}|${key}`, before = button(), { turned } = this;
+    if (turned && sim.elapsedSec < turned.untilSec && pressed === (pressed === before ? turned.to : turned.from)) return;
     this.run(action, key);
-    const after = this.view()?.main;
-    if (after && (after.action !== before?.action || after.key !== before.key)) this.settledAt = sim.elapsedSec + SETTLE_SEC;
+    const after = button();
+    if (after && after !== before) this.turned = { from: pressed, to: after, untilSec: sim.elapsedSec + SETTLE_SEC };
   }
 
   private run(action: string, key: string): void {

@@ -81,6 +81,8 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         h.cheatStation('auto_bay');
         h.press('interact');
         h.press('interact');
+        h.screen('repair'); // a click on the old button, before the screen redraws
+        expect(lastEvent(h).includes('repaired'), `${kind}: the receipt should stay: ${lastEvent(h)}`);
         expect(v.health === v.maxHealth && c.cleanCash === 4600, `${kind}: one repair at $400, but $${c.cleanCash} is left`);
         expect(me.vehicleId === v.id, `${kind}: the second press threw you out`);
         expect(h.sim.getSnapshot().screen?.vehicle?.health === 1, `${kind}: the work order should show the car is fine`);
