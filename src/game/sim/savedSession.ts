@@ -51,6 +51,7 @@ interface Session {
   policeRespawn: [string, number][];
   heist: ActiveHeistProgress | null;
   heistCooldowns: [string, number][];
+  lootGot?: string[];
   chopCooldown: number;
   /** Civilians who already gave up their wallet */
   robbed: number[];
@@ -99,6 +100,7 @@ function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number
     policeRespawn: [...sim['policeRespawnTimers']],
     heist: sim.activeHeist,
     heistCooldowns: sim.sharedHeists.saved(),
+    lootGot: sim.sharedLoot.saved(),
     chopCooldown: sim['chopShopCooldownSec'],
     robbed: [...robbedBefore, ...(sim.population?.people.filter((w) => w.robbed).map((w) => w.id) ?? [])],
     cast: cast && { spot: cast.spot.id, age: cast.age, bite: cast.bite },
@@ -325,6 +327,7 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
 
   sim['airDroppedCrates'] = new Set(session.airDropped.flatMap((id) => items.get(id)?.id ?? []));
   sim.sharedHeists.restore(session.heistCooldowns.map(([id, sec]) => [id, num(sec)]));
+  sim.sharedLoot.restore(session.lootGot);
   sim['policeRespawnTimers'] = new Map(session.policeRespawn.map(([id, sec]) => [id, num(sec)]));
   sim['chopShopCooldownSec'] = num(session.chopCooldown);
   sim.activeHeist = session.heist;

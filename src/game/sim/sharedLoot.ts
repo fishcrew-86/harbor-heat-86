@@ -8,6 +8,7 @@ import { createItem } from './itemSystem';
 const LOOT_KINDS: readonly ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'vault_duffel', 'garbage_bag'];
 /** A pickup the server hasn't answered by now is forgotten here; the answer still counts when it comes (s) */
 const ANSWER_SEC = 3;
+const SAVED_PICKUPS = 50;
 
 const isLoot = (kind: ItemKind): boolean => isGun(kind) || LOOT_KINDS.includes(kind);
 /** Cargo of a job, furniture and crates of a run belong to one player and stay in their game */
@@ -33,6 +34,8 @@ export class SharedLoot {
   /** Had by this player, so it's shared once it lies on the ground. Crates the town puts out are everyone's own. */
   private readonly mine = new WeakSet<ItemEntity>();
   private readonly got = new Set<string>();
+  /** Picked up, but not in the save yet: the server keeps it for us until then */
+  private unconfirmed: string[] = [];
   /** What the server said before the first step: only then is a resumed session (#565) in place */
   private early: LootMessage[] | null = [];
   private count = 0;
@@ -129,7 +132,7 @@ export class SharedLoot {
         const wanted = this.asked.delete(id);
         const item = this.ground.get(id) ?? this.offered.get(id);
         if (by === this.room.peerId && msg.item) {
-          this.room.sendLoot({ type: 'loot_got', id });
+          this.unconfirmed.push(id);
           if (this.got.has(id)) return;
           this.got.add(id);
           const picked = item ?? fromWire(msg.item);
@@ -139,6 +142,7 @@ export class SharedLoot {
           picked.townLootId = picked.lootOffer = undefined;
           this.mine.add(picked);
           this.receive(picked);
+          this.save();
           return;
         }
         if (item) this.remove(id, item);
@@ -154,6 +158,20 @@ export class SharedLoot {
         break;
       }
     }
+  }
+
+  /** At the end of a step, after any save: what was picked up is safe here, so the server can let go of it */
+  confirm(): void {
+    for (const id of this.unconfirmed.splice(0)) this.room.sendLoot({ type: 'loot_got', id });
+  }
+
+  /** The last pickups, for the session save: the server may offer them again if it never heard `loot_got` */
+  saved(): string[] {
+    return [...this.got].slice(-SAVED_PICKUPS);
+  }
+
+  restore(ids: unknown): void {
+    if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') this.got.add(id);
   }
 
   private add(wire: LootWire): void {

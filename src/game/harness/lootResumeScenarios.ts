@@ -101,4 +101,37 @@ export const lootResumeScenarios: { name: string; run: () => void }[] = [
     f.grab(a, 0.5);
     expect(own(a) === 1 && town(a) + town(b) + own(b) === 0, 'and picking it up takes it from the town');
   }),
+  scenario('a crash just after picking something up does not lose it', (f, a, b) => {
+    f.give(a);
+    a.press('drop');
+    f.room.tick(6);
+    f.grab(b, 0.5);
+    expect(own(b) === 1, 'b has the crate');
+    b = f.reload(b, true);
+    expect(own(b) === 1 && town(a) + own(a) === 0, `b should still have the crate, not ${own(b)}`);
+  }),
+  scenario('reloading before the server has answered [E] still gets it, once', (f, a, b) => {
+    f.give(a);
+    a.press('drop');
+    f.room.tick(1);
+    f.room.player(b).delayMs = 400;
+    f.grab(b, 0.5);
+    expect(own(b) === 0 && town(a) === 0, 'the server gave it to b, who has not heard');
+    b = f.reload(b, false);
+    expect(own(b) === 1 && town(a) + town(b) === 0, `b should have the crate, not ${own(b)}`);
+    b = f.reload(b, true);
+    expect(own(b) === 1, `and only one after another reload, not ${own(b)}`);
+  }),
+  scenario('a crash before the server hears that you have it does not give it twice', (f, a, b) => {
+    f.give(a);
+    a.press('drop');
+    f.room.tick(1);
+    f.room.player(b).delayMs = 400;
+    f.grab(b, 0.5);
+    for (let i = 0; i < 60 && own(b) === 0; i++) f.room.tick(1 / 60);
+    f.room.tick(1 / 60);
+    expect(own(b) === 1 && f.room.server!.room.getSnapshot().loot!.hands.length === 1, 'b has it, and the server has not heard so');
+    b = f.reload(b, true);
+    expect(own(b) === 1, `one crate, not ${own(b)}`);
+  }),
 ];

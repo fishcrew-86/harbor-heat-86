@@ -3309,6 +3309,7 @@ export class GameSimulation {
       dt
     );
     this.session?.endStep();
+    this.sharedLoot.confirm();
   }
 
   /** [R] on foot: swaps in rounds from the spare magazines. Putting the gun away or getting in a car stops it. */
