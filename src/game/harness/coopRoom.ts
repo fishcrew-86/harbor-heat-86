@@ -49,7 +49,7 @@ export interface Books {
 /** What a player has: every dollar they hold, and every item in their hands, vehicles, home and world */
 export function booksOf(h: AgentHarness): Books {
   const c = h.sim.career;
-  const live = h.sim.items.filter((i) => !i.consumed);
+  const live = h.sim.items.filter((i) => !i.consumed && !i.townLootId);
   const cash = live.filter((i) => i.kind === 'cash_dirty').reduce((sum, i) => sum + i.value, 0);
   const safes = Object.values(c.frontSafes).reduce((sum, s) => sum + s.dirty, 0);
   const goods = [
@@ -279,6 +279,14 @@ export class CoopRoom {
     for (const s of [...this.sockets]) if (s.owner === p) this.as(p, s.drop);
   }
 
+  /** Their network works again. The game finds out by trying. */
+  back(h: AgentHarness): void {
+    this.player(h).offline = false;
+  }
+
+  /** What this player has now is what `coop` counts from */
+  recount: (h: AgentHarness) => void = () => {};
+
   private step(inputs: Map<Player, PlayerInput>, dt: number): void {
     this.nowMs += dt * 1000;
     for (;;) {
@@ -336,6 +344,10 @@ export function coop(link: Link, run: (room: CoopRoom, earned: (h: AgentHarness,
       const h = join.apply(room, args);
       opened.set(h, booksOf(h));
       return h;
+    };
+    room.recount = (h) => {
+      opened.set(h, booksOf(h));
+      change.delete(h);
     };
     room.leave = (h) => {
       check(h);

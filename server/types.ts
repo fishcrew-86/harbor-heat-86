@@ -65,6 +65,8 @@ export interface CrewRoomSave {
   /** Hideout site ID -> playerId (persists even when player is offline, ADR-022 / #227) */
   hideoutReservations: Record<string, string>;
   players: Record<string, PersistedPlayerRecord>;
+  /** Missing in towns saved before loot was shared */
+  loot?: LootSave;
 }
 
 /** The first message of every connection. `key` is the browser's own secret: it is how a returning player gets their bay back. */
@@ -79,6 +81,28 @@ export interface HelloMessage {
 /** Errors that end the connection for good: trying again would only get the same answer */
 export const HELLO_ERRORS = ['wrong_code', 'old_version', 'bad_key', 'room_full', 'replaced'] as const;
 
+/** Something a player dropped in town. `pos` and `vel` are how it left their hands: every game works out where it lands. */
+export interface LootWire {
+  id: string;
+  kind: string;
+  label: string;
+  value: number;
+  pos: Vec3Wire;
+  vel: Vec3Wire;
+  yaw: number;
+  ammo?: number;
+  spareAmmo?: number;
+  suppressor?: 'fitted' | 'off';
+  trashCount?: number;
+}
+
+/** See TownLoot */
+export interface LootSave {
+  ground: LootWire[];
+  hands: { to: string; item: LootWire }[];
+  seen: string[];
+}
+
 export type ClientMessage =
   | { type: 'state'; payload: PeerStateWire }
   | { type: 'claim_hideout'; hideoutId: string }
@@ -89,6 +113,11 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
+  | { type: 'loot_drop'; item: LootWire }
+  /** Asking for it. Without `keep` it leaves the town. */
+  | { type: 'loot_take'; id: string; keep: boolean }
+  /** It arrived in the game */
+  | { type: 'loot_got'; id: string }
   | { type: 'save_career'; careerJson: string }
   | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
 
@@ -105,6 +134,7 @@ export type ServerMessage =
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
       onlinePeers: PeerStateWire[];
+      loot: LootWire[];
       careerJson: string | null;
     }
   | { type: 'peer_state'; payload: PeerStateWire }
@@ -115,4 +145,9 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'loot_added'; item: LootWire }
+  /** `item` only for the player who gets it. `by` is empty when it just left the town. */
+  | { type: 'loot_taken'; id: string; by: string; item?: LootWire }
+  /** The ground is full: it stays with whoever dropped it */
+  | { type: 'loot_refused'; id: string }
   | { type: 'error'; code: string; message: string };

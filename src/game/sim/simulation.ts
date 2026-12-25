@@ -21,6 +21,7 @@ import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
+import { SharedLoot } from './sharedLoot';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
 import { LabStations, labVisit } from './labStations';
@@ -479,6 +480,7 @@ export class GameSimulation {
   private collectedLitterIds: Set<string> = new Set();
   private lastLitterResetDay = 1;
   readonly sharedHeists: SharedHeists;
+  readonly sharedLoot: SharedLoot;
   private policeRespawnTimers: Map<string, number> = new Map();
   private readonly policeFleet = new PoliceFleet();
   private noCarBoxes?: SolidBox[];
@@ -564,6 +566,7 @@ export class GameSimulation {
         onHostWorldSync: (blockedBridgeIds) => {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
+        onLoot: (msg) => this.sharedLoot.hear(msg),
         onBridgeSmashed: (bridgeId) => this.bridgeLockdown.smash(this.career, bridgeId),
         onDoorPressed: (doorId, holdSec) => {
           // a crewmate picking a floor: whoever shares the cab goes too
@@ -577,6 +580,7 @@ export class GameSimulation {
       crew
     );
     this.sharedHeists = new SharedHeists(this.roomSync);
+    this.sharedLoot = new SharedLoot(this.roomSync, (item) => this.receiveLoot(item), (text) => this.sandbox.pushEvent(text, 'info'));
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -1047,8 +1051,8 @@ export class GameSimulation {
   /** Keeps the save's list of your guns. Returns 'guns' when one came or went, 'ammo' when only their state changed. */
   private syncGuns(): 'guns' | 'ammo' | null {
     const before = this.career.guns;
-    const now = this.items.flatMap(({ kind, ammo = 0, spareAmmo = 0, suppressor, consumed, holderId }) =>
-      isGun(kind) && !consumed && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, ammo, spareAmmo, suppressor }] : []);
+    const now = this.items.flatMap(({ kind, ammo = 0, spareAmmo = 0, suppressor, consumed, holderId, townLootId }) =>
+      isGun(kind) && !consumed && !townLootId && (!holderId || holderId === LOCAL_AGENT_ID) ? [{ kind, ammo, spareAmmo, suppressor }] : []);
     this.career.guns = now;
     if (before?.length !== now.length) return 'guns';
     return now.some((g, i) => g.kind !== before[i].kind || g.ammo !== before[i].ammo || g.spareAmmo !== before[i].spareAmmo || g.suppressor !== before[i].suppressor) ? 'ammo' : null;
@@ -3136,6 +3140,7 @@ export class GameSimulation {
 
     // 5. Step world items
     stepWorldItems(this.items, this.agents, this.city, dt);
+    this.sharedLoot.step(this.items, local.id, dt);
     // like the police and the items, every player's game has its own people
     if (this.population) {
       const peers = [...this.roomSync.peers.values()];
@@ -3585,6 +3590,20 @@ export class GameSimulation {
     return true;
   }
 
+  /** The crew server says this is yours now */
+  private receiveLoot(item: ItemEntity): void {
+    const local = this.getLocalAgent();
+    if (!this.items.includes(item)) this.items.push(item);
+    if (item.kind === 'cash_dirty' && this.mergeHeldCash(local, item)) return;
+    if (local.alive && !(local.vehicleId && item.category === 'bulk') && giveItemToAgent(local, item)) {
+      local.activeSlot = local.slots.indexOf(item.id);
+      this.sandbox.pushEvent(`Picked up ${item.label}`, 'gold');
+      return;
+    }
+    // no hand free any more: down it goes again, for whoever comes by
+    Object.assign(item, { pos: { ...local.pos, y: local.pos.y + 0.6 }, vel: { x: 0, y: 0, z: 0 }, grounded: false });
+  }
+
   private pushShotEvent(ev: Omit<ShotEvent, 'seq'>): void {
     this.shotEvents.push({ ...ev, seq: ++this.shotSeq });
     if (this.shotEvents.length > 16) this.shotEvents.shift();
@@ -3669,6 +3688,7 @@ export class GameSimulation {
   }
 
   private handleLocalInteract(local: AgentState): void {
+    if (this.sharedLoot.asking) return; // a hand is already out for something
     if (this.rideAlong.ride) {
       this.pressRide(local);
       return;
@@ -3892,6 +3912,10 @@ export class GameSimulation {
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
     const skipPickup = (i: ItemEntity) => this.skipPickup(local, i);
     const nearestLoose = this.nearestLoose(local);
+    if (nearestLoose?.townLootId && this.looseLoot(local)) {
+      this.sharedLoot.take(nearestLoose);
+      return;
+    }
     if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
     const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
     if (picked) {
@@ -3916,7 +3940,7 @@ export class GameSimulation {
 
   /** Items in another room and hideout furniture that is set down can't be picked up with [E] */
   private skipPickup(local: AgentState, i: ItemEntity): boolean {
-    return !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
+    return !this.sameRoom(local, i.pos) || this.sharedLoot.busy(i) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
   }
 
   private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {
@@ -4061,12 +4085,14 @@ export class GameSimulation {
       const duffel = createItem('vault_duffel', { x: node.x, y: node.baseY + 0.5, z: node.z });
       duffel.value = node.rewardValue;
       this.items.push(duffel);
+      this.sharedLoot.claim(duffel);
       if (!giveItemToAgent(local, duffel)) duffel.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
       this.sandbox.pushEvent('BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load into a Cargo Van trunk!', 'success');
     } else if (node.rewardKind === 'cyber_stash') {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
       crate.value = node.rewardValue;
       this.items.push(crate);
+      this.sharedLoot.claim(crate);
       const carried = giveItemToAgent(local, crate);
       if (!carried) crate.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
       const vaultDoor = this.doors.find((d) => d.def.id === LAB_VAULT_DOOR);

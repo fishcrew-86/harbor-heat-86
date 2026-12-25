@@ -1,4 +1,4 @@
-import type { ClientMessage, PeerStateWire } from './types';
+import type { ClientMessage, LootWire, PeerStateWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -11,6 +11,7 @@ const MAX_BRIDGE_IDS = 16;
 const MAX_DOOR_HOLD_SEC = 60;
 const MAX_HEIST_HITS = 32;
 const MAX_LOCKDOWN_SEC = 600;
+const MAX_LOOT_VALUE = 100_000_000;
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isNonEmptyStr = (v: unknown, maxLen: number): v is string =>
@@ -107,6 +108,28 @@ function validatePeerState(raw: unknown): { ok: true; payload: PeerStateWire } |
   };
 }
 
+const isVec = (v: unknown, most: number): v is Vec3Wire => {
+  const p = v as Vec3Wire | null | undefined;
+  return !!p && [p.x, p.y, p.z].every((n) => isFiniteNum(n) && Math.abs(n) <= most);
+};
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999;
+
+function validateLoot(raw: unknown): LootWire | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const i = raw as Record<string, unknown>;
+  if (!isValidId(i.id) || !isValidId(i.kind) || !isNonEmptyStr(i.label, 64)) return null;
+  if (!isFiniteNum(i.value) || i.value < 0 || i.value > MAX_LOOT_VALUE || !isFiniteNum(i.yaw)) return null;
+  if (!isVec(i.pos, 10_000) || !isVec(i.vel, 250)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return {
+    id: i.id, kind: i.kind, label: i.label, value: i.value, pos: vec(i.pos), vel: vec(i.vel), yaw: i.yaw,
+    ...(isCount(i.ammo) ? { ammo: i.ammo } : {}),
+    ...(isCount(i.spareAmmo) ? { spareAmmo: i.spareAmmo } : {}),
+    ...(i.suppressor === 'fitted' || i.suppressor === 'off' ? { suppressor: i.suppressor } : {}),
+    ...(isCount(i.trashCount) ? { trashCount: i.trashCount } : {}),
+  };
+}
+
 /** Strictly validates any untrusted client message before mutating room state. */
 export function validateClientMessage(
   raw: unknown,
@@ -154,6 +177,18 @@ export function validateClientMessage(
         return { ok: false, error: 'invalid_career_json' };
       }
       return { ok: true, msg: { type: 'save_career', careerJson: m.careerJson } };
+    }
+    case 'loot_drop': {
+      const item = validateLoot(m.item);
+      return item ? { ok: true, msg: { type: 'loot_drop', item } } : { ok: false, error: 'invalid_loot' };
+    }
+    case 'loot_take': {
+      if (!isValidId(m.id) || typeof m.keep !== 'boolean') return { ok: false, error: 'invalid_loot' };
+      return { ok: true, msg: { type: 'loot_take', id: m.id, keep: m.keep } };
+    }
+    case 'loot_got': {
+      if (!isValidId(m.id)) return { ok: false, error: 'invalid_loot' };
+      return { ok: true, msg: { type: 'loot_got', id: m.id } };
     }
     case 'set_blocked_bridges': {
       if (!Array.isArray(m.blockedBridgeIds) || m.blockedBridgeIds.length > MAX_BRIDGE_IDS) {

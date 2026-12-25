@@ -5,6 +5,7 @@ import {
   type PeerStateWire,
   type ServerMessage,
 } from './types';
+import { emptyLoot, TownLoot } from './townLoot';
 import { isValidId, normalizeCrewCode, validateClientMessage } from './validators';
 
 export interface RoomClient {
@@ -39,6 +40,7 @@ export class CrewRoom {
   private readonly store: SaveStore;
   private readonly now: () => number;
   private saveState: CrewRoomSave;
+  private loot: TownLoot;
   private readonly sessions = new Map<string, OnlineSession>();
   /** When the last save failed, or null when the disk has everything */
   private saveFailedAt: number | null = null;
@@ -50,6 +52,7 @@ export class CrewRoom {
     this.store = store;
     this.now = now;
     this.saveState = createEmptyCrewSave(this.crewCode, this.now());
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
   }
 
   public onCreate(): void {
@@ -60,6 +63,7 @@ export class CrewRoom {
       this.saveState = createEmptyCrewSave(this.crewCode, this.now());
       this.persist();
     }
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
   }
 
   public onJoin(client: RoomClient, playerId: string, name: string): JoinResult {
@@ -111,8 +115,11 @@ export class CrewRoom {
       bayOwners: { ...this.saveState.bayOwners },
       hideoutReservations: { ...this.saveState.hideoutReservations },
       onlinePeers,
+      loot: [...this.loot.ground],
       careerJson: this.saveState.players[playerId].careerJson,
     });
+
+    for (const item of this.loot.onTheWay(playerId)) client.send({ type: 'loot_taken', id: item.id, by: playerId, item });
 
     this.persist();
     return { ok: true, bayIndex };
@@ -210,6 +217,35 @@ export class CrewRoom {
       }
       case 'chat_event': {
         this.broadcast({ type: 'chat_event', peerId: session.playerId, text: msg.text }, client.sessionId);
+        break;
+      }
+      case 'loot_drop': {
+        const { item } = msg;
+        const result = this.loot.drop(item);
+        if (result === 'full') client.send({ type: 'loot_refused', id: item.id });
+        else if (result === 'added') {
+          this.persist();
+          this.broadcast({ type: 'loot_added', item });
+        } else if (this.loot.has(item.id)) client.send({ type: 'loot_added', item });
+        else client.send({ type: 'loot_taken', id: item.id, by: '' });
+        break;
+      }
+      case 'loot_take': {
+        const { id, keep } = msg;
+        const me = session.playerId;
+        const item = this.loot.take(me, id, keep) ?? this.loot.onTheWay(me).find((i) => i.id === id);
+        if (!item) {
+          client.send({ type: 'loot_taken', id, by: '' });
+          return;
+        }
+        this.persist();
+        client.send({ type: 'loot_taken', id, by: keep ? me : '', ...(keep ? { item } : {}) });
+        this.broadcast({ type: 'loot_taken', id, by: keep ? me : '' }, client.sessionId);
+        break;
+      }
+      case 'loot_got': {
+        this.loot.got(session.playerId, msg.id);
+        this.persist();
         break;
       }
       case 'save_career': {

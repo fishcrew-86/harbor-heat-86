@@ -135,6 +135,7 @@ export class CrewLink implements RoomTransport {
       case 'welcome':
         for (const peer of msg.onlinePeers) tell({ type: 'state', payload: asPacket(peer) });
         if (msg.brokenGlassIds.length) tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });
+        tell({ type: 'loot', items: msg.loot });
         if (this.lost) this.say('Back with the crew.');
         this.lost = false;
         break;
@@ -151,6 +152,9 @@ export class CrewLink implements RoomTransport {
       case 'glass':
       case 'chat_event':
       case 'bridge_smashed':
+      case 'loot_added':
+      case 'loot_taken':
+      case 'loot_refused':
         tell(msg);
         break;
       case 'error':
@@ -194,8 +198,14 @@ export class CrewLink implements RoomTransport {
         return { type: 'chat_event', text: msg.text };
       case 'bridge_smashed':
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
+      case 'loot_drop':
+      case 'loot_take':
+      case 'loot_got':
+        return msg;
       case 'leave':
         return { type: 'away' };
+      default: // only the server says these
+        return null;
     }
   }
 
