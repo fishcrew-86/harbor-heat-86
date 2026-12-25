@@ -108,6 +108,7 @@ import {
   liftAshore,
 } from './agentPhysics';
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
+import { carWalledOff, walledOff } from './walls';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
@@ -571,6 +572,7 @@ export class GameSimulation {
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
+    this.rideAlong.canReach = (from, to) => !walledOff(from, to, this.solidColliders);
     migrateCareerForCity(this.career, this.city);
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
@@ -3600,8 +3602,8 @@ export class GameSimulation {
     const [station] = this.screens.stations(local);
     if (!station || this.lootAtFeet(local)) return null;
     if (station.id === 'fence' && !this.isHoldingKind(local, 'cyber_stash') && !this.isHoldingKind(local, 'lab_sample') && this.looseLoot(local)) return null;
-    const car = (findNearestVehicleRearTrunk(local, this.vehicles) ?? this.nearVehicleCabDoor(local))?.pos
-      ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.vehicles) : null);
+    const car = (findNearestVehicleRearTrunk(local, this.carsInReach(local)) ?? this.nearVehicleCabDoor(local))?.pos
+      ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.carsInReach(local)) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
     if (car && !(station.home && station.aim > 0.75 && station.d < distXZ(local.pos, car))) return null;
     const heist = !this.activeHeist && !this.looseLoot(local) && this.city.heistNodes.some((hn) =>
@@ -3788,7 +3790,7 @@ export class GameSimulation {
 
     // 4. Rear-Bumper Hinged Trunk Loading/Unloading (on foot!). Loot at your feet comes first (#483).
     if (!local.vehicleId && !this.lootAtFeet(local)) {
-      const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
+      const trunkCar = findNearestVehicleRearTrunk(local, this.carsInReach(local));
       if (trunkCar?.impounded) {
         this.sandbox.pushEvent(`${trunkCar.label} is impounded: the trunk stays shut until you pay the fee.`, 'alert');
         return;
@@ -3860,7 +3862,7 @@ export class GameSimulation {
 
     // 7. Pick Up Nearest Loose Physical Item (on foot only!)
     // A loose wallet goes onto the dirty cash already in your hands, also when no slot is free (#380)
-    const skipPickup = (i: ItemEntity) => this.skipPickup(local, i);
+    const skipPickup = (i: ItemEntity) => this.skipPickup(local, i) || walledOff(local.pos, i.pos, this.solidColliders);
     const nearestLoose = this.nearestLoose(local);
     if (nearestLoose?.kind === 'cash_dirty' && this.mergeHeldCash(local, nearestLoose)) return;
     const picked = tryPickupNearestItem(local, this.items, 3.6, skipPickup);
@@ -3875,7 +3877,7 @@ export class GameSimulation {
       return;
     }
 
-    if (nearestLoose && !this.rideAlong.offer(local, this.vehicles) && !this.vehicles.some((v) => !v.driverId && distXZ(local.pos, v.pos) < 4.2)) {
+    if (nearestLoose && !this.rideAlong.offer(local, this.carsInReach(local)) && !this.carsInReach(local).some((v) => !v.driverId && distXZ(local.pos, v.pos) < 4.2)) {
       this.sandbox.pushEvent(`Your hands are full. Drop something [G] to pick up the ${nearestLoose.label}.`, 'info');
       return;
     }
@@ -3892,7 +3894,7 @@ export class GameSimulation {
   private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {
     if (local.vehicleId) return undefined;
     return this.items
-      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && (!i.movingOwner || i.movingOwner === local.id) && !this.skipPickup(local, i) && distXZ(local.pos, i.pos) < reach && Math.abs(local.pos.y - i.pos.y) < 2.2)
+      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && (!i.movingOwner || i.movingOwner === local.id) && !this.skipPickup(local, i) && distXZ(local.pos, i.pos) < reach && Math.abs(local.pos.y - i.pos.y) < 2.2 && !walledOff(local.pos, i.pos, this.solidColliders))
       .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
   }
 
@@ -3923,13 +3925,19 @@ export class GameSimulation {
     return load.length;
   }
 
+  /** The vehicles without a wall or a shut door in between. In one, nothing is in the way of getting out. */
+  private carsInReach(local: AgentState): VehicleState[] {
+    if (local.vehicleId) return this.vehicles;
+    return this.vehicles.filter((v) => distXZ(local.pos, v.pos) < 12 && !carWalledOff(local.pos, v, this.solidColliders));
+  }
+
   private nearVehicleCabDoor(local: AgentState): VehicleState | null {
     if (local.vehicleId) return null;
     if (this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))) return null;
-    if (findNearestVehicleRearTrunk(local, this.vehicles)) return null;
+    if (findNearestVehicleRearTrunk(local, this.carsInReach(local))) return null;
     let best: VehicleState | null = null;
     let bestD = 3.8;
-    for (const v of this.vehicles) {
+    for (const v of this.carsInReach(local)) {
       if (v.driverId || v.impounded) continue;
       const d = distXZ(local.pos, v.pos);
       if (d < bestD && this.besideCab(local, v.pos)) {
@@ -3953,26 +3961,26 @@ export class GameSimulation {
     return this.items.some((it) => {
       if (it.holderId || it.inVehicleTrunkId || it.consumed) return false;
       const d = distXZ(local.pos, it.pos);
-      return d < 2.2 && d + 0.4 < carDistance && Math.abs(local.pos.y - it.pos.y) < 2.0;
+      return d < 2.2 && d + 0.4 < carDistance && Math.abs(local.pos.y - it.pos.y) < 2.0 && !walledOff(local.pos, it.pos, this.solidColliders);
     });
   }
 
   /** nearVehicleCabDoor, for a car a friend waits in. [F] reaches further. */
   private nearFriendsDoor(local: AgentState): boolean {
-    const pos = this.rideAlong.offer(local, this.vehicles);
+    const pos = this.rideAlong.offer(local, this.carsInReach(local));
     return !!pos && !this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))
-      && !findNearestVehicleRearTrunk(local, this.vehicles) && this.besideCab(local, pos) && !this.lootCloserThan(local, distXZ(local.pos, pos));
+      && !findNearestVehicleRearTrunk(local, this.carsInReach(local)) && this.besideCab(local, pos) && !this.lootCloserThan(local, distXZ(local.pos, pos));
   }
 
   private exitOrEnter(local: AgentState) {
     const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
-    return tryToggleEnterExitVehicle(local, this.vehicles, this.items, this.city, walls);
+    return tryToggleEnterExitVehicle(local, this.carsInReach(local), this.items, this.city, walls);
   }
 
   /** [E] at a friend's vehicle takes a passenger seat; while riding it gets you out (#238) */
   private pressRide(local: AgentState): boolean {
     const walls = [...this.solidColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)];
-    return this.rideAlong.press(local, this.vehicles, this.items, walls);
+    return this.rideAlong.press(local, this.carsInReach(local), this.items, walls);
   }
 
   public toggleLocalEnterExit(local: AgentState): void {
@@ -4418,7 +4426,7 @@ export class GameSimulation {
 
     const delivery = this.orderAction(local);
     if (delivery && !delivery.blocked) return delivery.prompt;
-    const ride = this.rideAlong.prompt(local, this.vehicles, this.items);
+    const ride = this.rideAlong.prompt(local, this.carsInReach(local), this.items);
     if (this.rideAlong.ride) return ride;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
@@ -4450,7 +4458,7 @@ export class GameSimulation {
 
     const hideoutBldg = this.currentHideoutBuilding(local);
     // Loot, a car or a heist spot in reach is what [E] does: say that instead of describing the room
-    const busy = this.lootAtFeet(local) ?? this.looseLoot(local) ?? findNearestVehicleRearTrunk(local, this.vehicles) ?? this.nearVehicleCabDoor(local);
+    const busy = this.lootAtFeet(local) ?? this.looseLoot(local) ?? findNearestVehicleRearTrunk(local, this.carsInReach(local)) ?? this.nearVehicleCabDoor(local);
     if (hideoutBldg && this.isOwnedHideout(hideoutBldg.id) && !local.vehicleId) {
       const storageLabel = getHideoutListing(hideoutBldg)?.storageLabel ?? 'hidden storage';
       const heldPrinter = getActiveItem(local, this.items);
@@ -4496,7 +4504,7 @@ export class GameSimulation {
 
     if (!local.vehicleId) {
       const atFeet = this.lootAtFeet(local);
-      const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
+      const trunkCar = findNearestVehicleRearTrunk(local, this.carsInReach(local));
       if (trunkCar && atFeet) return `[E] Pick up ${atFeet.label}`;
       if (trunkCar?.impounded) return `${trunkCar.label}: IMPOUNDED · pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk`;
       if (trunkCar) {
@@ -4538,7 +4546,7 @@ export class GameSimulation {
       if (ride) return ride;
       // [E] enter is refused while any bulk cargo is carried (agentPhysics), so never offer it then
       const carryingBulk = this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id));
-      for (const v of this.vehicles) {
+      for (const v of this.carsInReach(local)) {
         if (v.driverId || distXZ(local.pos, v.pos) >= 4.2) continue;
         if (carryingBulk) {
           return VEHICLE_ARCHETYPES[v.archetype]?.canHoldBulk
