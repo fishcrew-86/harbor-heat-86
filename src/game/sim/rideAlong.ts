@@ -184,7 +184,7 @@ export function standIn(driver: PeerStatePacket, motion: RemotePeerMotion, city?
     pos, yaw: motion.yaw, pitch: motion.pitch, roll: motion.roll, speed: driver.speed,
     vel: { x: Math.sin(motion.yaw) * driver.speed, y: 0, z: Math.cos(motion.yaw) * driver.speed },
     grounded: !spec.air || !city || pos.y - querySupportSurface(city, pos.x, pos.z, pos.y).y < 0.6,
-    steerAngle: 0, wheelSpin: 0, gear: 1, rpm: 0.2, airTilt: 0, suspension: 0, suspensionVel: 0, drifting: false,
+    steerAngle: 0, wheelSpin: 0, gear: 1, rpm: 0.2, airTilt: 0, pitchVel: 0, rollVel: 0, yawVel: 0, wheelTravel: [0, 0, 0, 0], drifting: false,
     health: spec.maxHealth, maxHealth: spec.maxHealth, disabled: false, sirenActive: false, airTime: 0, lastLaunchPos: null,
     lastSafePos: { ...pos }, lastSafeYaw: motion.yaw, impactFlash: 0,
   };

@@ -145,11 +145,11 @@ const storefrontProps: PropDef[] = [
   { id: 'night_owl_atm', kind: 'counter', x: 143.1, z: SOUTH - 102.6, baseY: 0, width: 1, depth: 0.7, yaw: 0, height: 1.9, color: 0x52616a, solid: true },
 ];
 
-const rampStyle = { width: 7, dirX: 0, dirZ: -1, baseY: 0, topY: 4, launchImpulse: 1, solidBase: true, color: 0x908981, stripeColor: 0xe7b849, approachClearance: 7 };
+const rampStyle = { width: 7, dirX: 0, dirZ: -1, baseY: 0, topY: 4, solidBase: true, color: 0x908981, stripeColor: 0xe7b849, approachClearance: 7 };
 const ramps: RampDef[] = [
   { ...rampStyle, id: 'exchange_garage_ramp', name: 'Exchange Garage entrance', category: 'garage', x: 42, z: SOUTH - 112, length: 20, landingTargetId: 'exchange_garage_deck' },
   { ...rampStyle, id: 'exchange_terrace_return', name: 'Exchange Terrace street descent', category: 'return', x: 65, z: SOUTH - 109, length: 30, landingTargetId: 'exchange_roof' },
-  { ...rampStyle, id: 'exchange_drop_ramp', name: 'Exchange Garage alley jump', category: 'stunt', x: 42, z: SOUTH - 142, baseY: 4, topY: 5.4, length: 8, launchImpulse: 1, approachClearance: 5 },
+  { ...rampStyle, id: 'exchange_drop_ramp', name: 'Exchange Garage alley jump', category: 'stunt', x: 42, z: SOUTH - 141, baseY: 4, topY: 5.15, length: 10, approachClearance: 5 },
 ];
 const arrivalSite: Site = {
   id: 'exchange_garage_apron', district: DISTRICT, tierHint: 'exterior',
