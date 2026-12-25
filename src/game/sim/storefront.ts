@@ -1,13 +1,19 @@
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { GUNS, GUN_ITEM_KINDS, spareRounds } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
-import type { CareerEconomyState, ItemEntity, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
+import type { CareerEconomyState, ItemEntity, ItemKind, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
 import { equippedTools, payClean } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
 
 // Only list Essentials registered by the active item catalog (#308, #309).
-const homeProducts = new Set<string>(['fleet_screen', 'power_cooler', 'tool_locker', 'bed_mid', 'bed_top', 'shoebox', 'lockbox', 'strongbox']);
+const homeProducts = new Set<string>(['fleet_screen', 'power_cooler', 'rat_pen', 'tool_locker', 'bed_mid', 'bed_top', 'shoebox', 'lockbox', 'strongbox']);
 export const furnishings = Object.values(ITEM_TEMPLATES).filter(item => homeProducts.has(item.kind));
+
+/** Things whose name alone doesn't say what they do */
+const LABELS: Partial<Record<ItemKind, string>> = {
+  power_cooler: 'Power Cooler (+25% within 3 m, 1 power)',
+  rat_pen: 'Rat Pen (breeds rats to sell, 1 power)',
+};
 
 export const DELIVERY_SEC = 15;
 export const DROP_LABEL = 'DEAD-DROP · Chrome Alley';
@@ -51,7 +57,7 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
     // One of each is enough, also while it's packed for Moving Day (#484)
     const single = item.kind === 'fleet_screen' || item.kind === 'tool_locker';
     const owned = single && [...c.placedHideoutItems, ...c.placeableInventory, ...(c.moving ?? []).flatMap(p => p.furniture)].some(i => i.kind === item.kind);
-    rows.push({ tab: 'Hideout', product: item.kind as StoreProduct, label: item.kind === 'power_cooler' ? 'Power Cooler (+25% within 3 m, 1 power)' : item.shortLabel ?? item.label,
+    rows.push({ tab: 'Hideout', product: item.kind as StoreProduct, label: LABELS[item.kind] ?? item.shortLabel ?? item.label,
       price: item.value, dirty: false, illicit: false, bulky: !['shoebox', 'lockbox'].includes(item.kind),
       refill: false, blocked: owned ? 'Already owned' : undefined });
   }

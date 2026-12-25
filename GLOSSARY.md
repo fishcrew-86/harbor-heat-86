@@ -142,6 +142,10 @@ _Avoid_: Rack, Credit Printer, printer rack
 The most **Dirty Cash** a **Money Printer** can print in one in-game day.
 _Avoid_: Cap, yield
 
+**Rat Pen**:
+A **Hideout** rack that breeds rats to sell for **Clean Cash**. The feed decides whether it raises Feeder Rats or the dearer Fancy Rats.
+_Avoid_: Cage, breeder, farm
+
 **Power Limit**:
 How many printers and devices a **Hideout** can keep switched on at once.
 _Avoid_: Power capacity, power grid

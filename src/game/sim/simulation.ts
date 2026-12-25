@@ -47,6 +47,7 @@ import type {
   GunItemKind,
   ItemEntity,
   ItemKind,
+  PlaceableInventoryItem,
   PlacementPreviewState,
   SandboxHUDState,
   PlayerInput,
@@ -1777,7 +1778,7 @@ export class GameSimulation {
     door.open = door.travel * door.travel * (3 - 2 * door.travel);
   }
 
-  private sameRoom(local: AgentState, p: { x: number; z: number }): boolean {
+  public sameRoom(local: AgentState, p: { x: number; z: number }): boolean {
     const home = this.currentHideoutBuilding(local);
     const room = home && hiddenRoom(home);
     return !room || room.contains(local.pos) === room.contains(p);
@@ -2199,6 +2200,7 @@ export class GameSimulation {
     const pid = this.nextId('placed');
     let placedValue = ITEM_TEMPLATES[p.kind]?.value ?? 0;
     let printer: ItemEntity['printer'];
+    let ratPen: PlaceableInventoryItem['ratPen'];
 
     if (p.source === 'inventory') {
       const idx = this.career.placeableInventory.findIndex((x) => x.id === p.sourceId);
@@ -2208,6 +2210,7 @@ export class GameSimulation {
       }
       const [inv] = this.career.placeableInventory.splice(idx, 1);
       placedValue = inv.value;
+      ratPen = inv.ratPen;
       const entity = createItem(p.kind, { x: p.x, y: p.y, z: p.z });
       entity.value = placedValue;
       printer = entity.printer = inv.printer ?? entity.printer;
@@ -2246,6 +2249,7 @@ export class GameSimulation {
       z: p.z,
       yaw: p.yaw,
       printer,
+      ratPen,
     });
     this.savePrinters();
     this.sandbox.pushEvent(
@@ -2284,7 +2288,7 @@ export class GameSimulation {
     if (this.placementSnapEnabled) {
       const slots = getHideoutPlacementSlots(hideout);
       let bestDist = 1.35;
-      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
+      const floorOnly = p.kind === 'fleet_screen' || p.kind === 'key_rack' || isBed(p.kind) || p.kind === 'laptop' || p.kind === 'tool_locker' || p.kind === 'rat_pen' || isPrinter(p.kind) && PRINTER_CATALOG[p.kind].floorOnly;
       for (const s of slots) {
         if (floorOnly && s.id.startsWith('bench')) continue;
         if (this.placementTaken(p, s.x, s.z, s.yaw + this.placementYawOffset)) continue;
@@ -3271,7 +3275,7 @@ export class GameSimulation {
     }
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
     this.printerSaveSec += dt;
-    const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing');
+    const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing' || p.ratPen?.status === 'breeding');
     this.stepOrder(dt);
     this.stepGunSave(dt);
     const fleetChanged = this.syncVehicleCondition();
@@ -3950,7 +3954,7 @@ export class GameSimulation {
 
   /** Items in another room and hideout furniture that is set down can't be picked up with [E] */
   private skipPickup(local: AgentState, i: ItemEntity): boolean {
-    return !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
+    return !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack' || i.kind === 'rat_pen') && i.placedHideoutItemId);
   }
 
   private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {

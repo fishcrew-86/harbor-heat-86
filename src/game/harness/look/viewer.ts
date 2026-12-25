@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { crewModelsSettled } from '../../render/crewMeshes';
 import { gunModelsSettled } from '../../render/gunMeshes';
 import { printerBodiesSettled } from '../../render/printerMeshes';
+import { ratPenSettled } from '../../render/ratPenMesh';
 import { vehicleModelsSettled } from '../../render/vehicleModels';
 import { SFX_BANK } from '../../audio/sfxBank';
 import { analyzeSound, encodeWav, FFT_SIZE, spectrogram, type SoundReport } from './audioAnalysis';
@@ -188,7 +189,7 @@ async function loadGltf(base64: string): Promise<THREE.Object3D> {
 async function model(spec: string | { name: string; gltfBase64: string }): Promise<ModelStats> {
   const id = typeof spec === 'string' ? spec : spec.name;
   const obj = typeof spec === 'string' ? await buildModel(spec) : await loadGltf(spec.gltfBase64);
-  await Promise.all([printerBodiesSettled(), gunModelsSettled(), crewModelsSettled(), vehicleModelsSettled()]);
+  await Promise.all([printerBodiesSettled(), ratPenSettled(), gunModelsSettled(), crewModelsSettled(), vehicleModelsSettled()]);
   const stats = measure(id, obj);
   drawModelSheet(id, obj, stats);
   return stats;

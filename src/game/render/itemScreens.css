@@ -85,7 +85,7 @@
 .is-desktop button { position: relative; display: grid; justify-items: center; gap: 10px; background: none; box-shadow: none; font-size: 18px; }
 .is-desktop .is-tile { width: 84px; border-radius: 21px; }
 .is-badge { position: absolute; right: 4px; top: 0; padding: 2px 7px; border-radius: 15px; background: #db204a; border: 2px solid #12222a; font: bold 14px var(--hh-mono); }
-.is-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.is-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
 .is-screen .is-tabs button { background: #19343d; }
 .is-screen .is-tabs button.is-on, .is-screen .is-switch button.is-on { background: var(--accent); color: #141529; }
 .is-shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -226,6 +226,20 @@
 .is-notes i:nth-child(5) { transform: translate(6px, -10px) rotate(-2deg); }
 .is-notes i:nth-child(6) { transform: translate(0, -13px); }
 .is-printer_huge { border-width: 8px; }
+
+/* --- rat pen: a timber rack with a wire cage */
+.sr-modal.is-rat_pen { width: min(500px, 96vw); }
+.is-rack { padding: 0 14px 14px; border: 4px solid #6d4622; border-radius: 6px; background: linear-gradient(#a8753f, #8a5c33); }
+.is-board7 { display: flex; align-items: center; justify-content: space-between; margin: 0 -14px 10px; padding: 6px 16px; background: #c23a30; border-bottom: 4px solid #6d4622; font: bold 22px var(--hh-mono); letter-spacing: 8px; }
+.is-cage { display: grid; grid-template-columns: repeat(6, 1fr); padding: 0 12px; border: 4px solid #2a8a86; border-radius: 4px; background: repeating-linear-gradient(90deg, #6f787f66 0 2px, transparent 2px 22px), linear-gradient(#e9dec0 34px, #d8b964 34px 46px, #2a8a86 46px) 0 0 / 100% 50px; }
+.is-rat { display: grid; place-items: end center; height: 50px; padding-bottom: 5px; }
+.is-rat:nth-child(n + 7) { height: 46px; padding-bottom: 1px; }
+.is-screen .is-rat svg { width: 44px; stroke: #33292b; stroke-width: 1.4; fill: #a38c79; }
+.is-screen .is-rat.is-fancy svg { fill: #fffaf0; stroke: #1e1d2a; }
+.is-rack .is-lcd { margin-top: 10px; }
+.is-rack .is-content { padding-top: 4px; }
+.is-screen .is-feeds button.is-on { box-shadow: inset 0 0 0 2px var(--accent), 0 3px #11111b; }
+.is-card .is-name small { margin-top: 2px; }
 
 /* --- a Front's cash register */
 .sr-modal.is-front { --accent: #ffd164; width: min(500px, 96vw); }

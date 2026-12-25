@@ -14,6 +14,7 @@ import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
 import { createLocker } from './lockerMesh';
+import { createRatPen, type RatPenModel } from './ratPenMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -90,6 +91,7 @@ export interface ItemRig {
   syncLocker?: (open: boolean, dt: number) => void;
   syncCooler?: (powered: boolean, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
+  syncRats?: RatPenModel['syncRats'];
   gun?: GunModel;
 }
 
@@ -604,6 +606,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
+  if (item.kind === 'rat_pen') return createRatPen();
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
     const model = createPrinterModel(item.kind);

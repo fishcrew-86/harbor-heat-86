@@ -2,11 +2,13 @@ import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { FLEET_ROUTES, hirePrice } from '../data/fleetConfig';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
+import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus } from '../data/ratPen';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import type { ScreenView } from '../sim/itemScreens';
+import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { offers, type Offer } from '../sim/storefront';
@@ -25,9 +27,13 @@ const nameOf = (kind: ItemKind) => ITEM_TEMPLATES[kind]?.shortLabel ?? ITEM_TEMP
 
 type LaptopApp = 'Darkweb' | 'Orders' | 'Hideout';
 const APPS: Record<LaptopApp, string> = { Darkweb: VIOLET, Orders: GOLD, Hideout: MINT };
-const TAB_COLOR: Record<Offer['tab'], string> = { Tools: BLUE, Weapons: RED, Hideout: MINT };
+type ShopTab = Offer['tab'] | 'Sell';
+const TAB_COLOR: Record<ShopTab, string> = { Tools: BLUE, Weapons: RED, Hideout: MINT, Sell: GOLD };
 const PRINTER_LIGHT: Record<PrinterStatus, [string, string]> = {
   printing: ['PRINTING', MINT], daily_max: ['DONE FOR TODAY', GOLD], full: ['FULL', GOLD], no_power: ['NO POWER', RED],
+};
+const PEN_LIGHT: Record<RatPenStatus, [string, string]> = {
+  breeding: ['BREEDING', MINT], full: ['FULL', GOLD], no_feed: ['NO FEED', GOLD], no_power: ['NO POWER', RED],
 };
 
 function btn(action: string, label: string, { key = '', cls = '', off = false }: { key?: string; cls?: string; off?: boolean } = {}): string {
@@ -53,7 +59,7 @@ export class ItemScreenUI {
   private seenEvent = -1;
   private html = '';
   private app: LaptopApp | null = null;
-  private tab: Offer['tab'] = 'Tools';
+  private tab: ShopTab = 'Tools';
   private pointerDown = false;
 
   constructor(private root: HTMLElement, private onAction: (action: string, key: string) => void) {
@@ -68,7 +74,7 @@ export class ItemScreenUI {
       if (!action) return;
       const key = el.dataset.key ?? '';
       if (action === 'app') this.app = (key as LaptopApp) || null;
-      else if (action === 'tab') this.tab = key as Offer['tab'];
+      else if (action === 'tab') this.tab = key as ShopTab;
       else return this.onAction(action, key);
       this.pointerDown = false;
       this.draw(true);
@@ -161,6 +167,7 @@ export class ItemScreenUI {
       case 'bed': return this.bed(s, v);
       case 'fleet_screen': return this.fleet(s, v);
       case 'printer': return this.printer(v);
+      case 'rat_pen': return this.ratPen(v);
       case 'front': return this.register(s, v);
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);
@@ -199,8 +206,9 @@ export class ItemScreenUI {
   private shop(s: SimSnapshot): string {
     const { career: c, localAgent: me } = s;
     const held = s.items.filter((i) => !i.consumed && me.slots.includes(i.id));
-    const tabs = (Object.keys(TAB_COLOR) as Offer['tab'][]).map((t) =>
+    const tabs = (Object.keys(TAB_COLOR) as ShopTab[]).map((t) =>
       btn('tab', t, { key: t, cls: t === this.tab ? 'is-on' : '' })).join('');
+    if (this.tab === 'Sell') return `<div class="is-tabs">${tabs}</div>${this.sell(s)}`;
     const cards = offers(c, held, !!s.locker.placed).filter((o) => o.tab === this.tab).map((o) => {
       const picture = o.product.startsWith('suppressor:') ? 'suppressor' : o.product;
       const short = (o.dirty ? c.dirtyCash : c.cleanCash + c.bankCash) < o.price;
@@ -213,6 +221,16 @@ export class ItemScreenUI {
     return `<div class="is-tabs">${tabs}</div>
       ${c.order ? `<p class="is-warn">One order at a time. Collect ${esc(c.order.label)} first.</p>` : ''}
       <div class="is-shelf">${cards}</div>`;
+  }
+
+  /** What buyers will take off you (#395) */
+  private sell({ career: c }: SimSnapshot): string {
+    const boxed = boxedRats(c);
+    const cards = (Object.keys(RATS) as RatKind[]).filter((k) => boxed[k]).map((k) =>
+      btn('sell_rats', `${icon('rat_pen', GOLD)}<span class="is-name">${boxed[k]} ${boxed[k] === 1 ? RATS[k].label : RATS[k].plural}<small>${RATS[k].buyer} · ${usd(RATS[k].price)} each</small></span>
+        <strong class="is-clean">Sell for ${usd(boxed[k] * RATS[k].price)} clean</strong>`, { key: k, cls: 'is-card' })).join('');
+    return cards ? `<div class="is-shelf">${cards}</div><p class="is-dim">Buyers pay straight into your Bank.</p>`
+      : '<div class="is-empty">Nothing to sell yet<small>Raise rats in a Rat Pen and box them up. They sell here.</small></div>';
   }
 
   private orders({ career: { order: o } }: SimSnapshot): string {
@@ -351,6 +369,28 @@ export class ItemScreenUI {
           <div class="is-knobs"><i></i><i></i><i></i></div></div>
         <div class="is-tray"><div class="is-notes">${'<i></i>'.repeat(notes)}</div><strong>${usd(p.stored)}</strong><span>Dirty Cash in the tray</span></div></div>
       <div class="is-pair">${mainBtn(v)}${btn('pick_up', 'Pick it up')}</div>`;
+  }
+
+  private ratPen(v: ScreenView): string {
+    const p = v.ratPen;
+    if (!p) return '';
+    const [state, color] = PEN_LIGHT[p.status];
+    const rat = (kind: string) => `<i class="is-rat is-${kind}">${icon('rat_pen')}</i>`;
+    const grown = p.grown.feeder + p.grown.fancy, boxed = p.boxed.feeder + p.boxed.fancy;
+    const names = (n: typeof p.grown) => (Object.keys(RATS) as RatKind[]).filter((k) => n[k]).map((k) => `${n[k]} ${n[k] === 1 ? RATS[k].label : RATS[k].plural}`).join(' · ');
+    const next = { breeding: `${RAT_PEN.litter} ${RATS[p.raising].plural} in ${launderTimeLeft(p.litterSec)}`, full: 'Box them up to make room', no_feed: 'Fill the hopper to start', no_power: 'Your hideout is at its Power Limit' }[p.status];
+    const feeds = (Object.keys(RAT_FEEDS) as RatFeed[]).map((k) => {
+      const { label, raises } = RAT_FEEDS[k], cost = p.fills[k], swap = p.feed !== k && p.feedLeft > 0;
+      return btn('feed', `${label} · ${cost ? usd(cost) : 'full'}<small>Raises ${RATS[raises].plural}, ${usd(RATS[raises].price)} each${swap ? '. Replaces what’s in there' : ''}</small>`, { key: k, off: !cost, cls: p.feed === k && p.feedLeft > 0 ? 'is-on' : '' });
+    }).join('');
+    return `<div class="is-rack"><div class="is-board7"><b>RATS</b><i class="is-led" style="--ink:${color}"></i></div>
+        <div class="is-cage">${rat('feeder').repeat(p.grown.feeder)}${rat('fancy').repeat(p.grown.fancy)}${'<i class="is-rat is-none"></i>'.repeat(Math.max(0, RAT_PEN.room - grown))}</div>
+        <div class="is-lcd"><div class="is-status">${state}<span>${next}</span></div>
+          <div class="is-content">${row('Grown', `${grown} / ${RAT_PEN.room}`)}${row('Feed and water', `${pct(p.feedLeft)}%`)}${bar(p.feedLeft, p.feedLeft > 0.2 ? MINT : GOLD)}${row('Boxed to sell', boxed ? names(p.boxed) : 'None')}</div></div></div>
+      ${mainBtn(v)}
+      <div class="is-pair is-feeds">${feeds}</div>
+      ${btn('pack', 'Pack up the pen', { cls: 'is-quiet is-wide' })}
+      <p class="is-dim">Sell boxed rats on your laptop: Darkweb, Sell. The breeding pair always stays.</p>`;
   }
 
   // --- counters in town -------------------------------------------------------------------------------------------
