@@ -4,6 +4,7 @@ import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { glowsAtNight } from './atmosphere';
 import type { VehicleRig } from './entityMeshes';
+import { batchStaticMeshes } from './staticBatcher';
 import { mountVehicleModel } from './vehicleModels';
 
 const flat = (color: number, roughness: number, metalness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
@@ -28,10 +29,31 @@ const shared = () => (sharedPaint ??= {
   turnR: lit(0xff9a20, 0.3, 1.2),
   gauge: lit(0xf3efe4, 0.25, 1.1),
   needle: lit(0xff4a20, 0.5, 1.5),
-  lcd: lit(0x46ff9a, 0.7, 1.4),
+  lcd: lit(0x46ff9a, 0.7, 0.55),
   lamp: new THREE.MeshBasicMaterial({ color: 0xfff1d0 }),
   slot: new THREE.MeshBasicMaterial({ color: 0x9a7f22 }),
 });
+
+/** Parts that move or are hidden on their own, so the body's batches leave them out */
+const MOVING_PARTS = ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'needle_speed', 'needle_rpm', 'glass', 'hatch'];
+
+const cabinPaints = new Map<THREE.Material, THREE.Material>(), wheelPaints = new Map<THREE.Material, THREE.Material>();
+/**
+ * Trim inside the cabin catches a little light of its own, so the dashboard reads in shade and after dark; the
+ * dark steering wheel needs more to stand out from the dash behind it */
+function cabinPaint(m: THREE.Material, wheel: boolean): THREE.Material {
+  if (!(m instanceof THREE.MeshStandardMaterial) || m.emissive.getHex()) return m;
+  const paints = wheel ? wheelPaints : cabinPaints;
+  let own = paints.get(m) as THREE.MeshStandardMaterial | undefined;
+  if (!own) {
+    own = m.clone();
+    own.emissive.copy(m.color);
+    const dark = Math.max(m.color.r, m.color.g, m.color.b) < 0.1;
+    if (wheel && dark) own.emissive.addScalar(0.03);
+    paints.set(m, glowsAtNight(own, 'emissiveIntensity', 0.06, wheel && dark ? 0.5 : 0.16));
+  }
+  return own;
+}
 
 /** The cabin is only worth drawing when you can see into it */
 const CABIN_RANGE = 28;
@@ -55,6 +77,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const wheelGroup = new THREE.Group(); // tilts with the body, while each wheel rides on its own spring (#515)
   root.add(wheelGroup);
   const wheelPivots: THREE.Group[] = [];
+  let glass: THREE.Object3D | undefined;
   const wheelMeshes: THREE.Object3D[] = [];
   const frontWheelPivots: THREE.Group[] = [];
   const hubs: THREE.Group[] = [];
@@ -88,6 +111,11 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
   mountVehicleModel(kind, root, bodyGroup, { ...shared(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
+    glass = part('glass');
+    const cabinPart = part('cabin');
+    for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
+    // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
+    for (const name of ['wheel', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) batchStaticMeshes(part(name), [chassisMat], { singleCell: true });
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {
@@ -110,11 +138,11 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
     const cabin = new THREE.LOD();
     const inside = new THREE.Group();
-    inside.add(part('cabin'), ...Object.values(dials));
+    inside.add(cabinPart, ...Object.values(dials));
     cabin.addLevel(inside, 0);
     cabin.addLevel(new THREE.Object3D(), CABIN_RANGE);
     bodyGroup.add(cabin);
-  });
+  }, MOVING_PARTS);
   if (kind === 'van') bodyGroup.add(...liveryPanels(1.0, 1.56, -1.0, 2.6, 0.62, 0.028));
   if (kind === 'truck') bodyGroup.add(...liveryPanels(1.128, 2.1, -0.82, 3.4, 0.95));
 
@@ -144,6 +172,10 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     exhaustLocal: new THREE.Vector3(...at.exhaust),
     rearWheelLocal: [-1, 1].map((s) => new THREE.Vector3(s * at.track, 0.08, at.axles[0] - at.wheelR * 0.4)),
     roof: at.roof, side: at.side,
+    setInside: (inside: boolean) => {
+      if (glass) glass.visible = !inside; // tinted for the street, too dark to drive behind
+      if (rig.hatch && inside) rig.hatch.visible = false;
+    },
     animate: (s: VehicleState) => {
       if (!dials) return;
       const top = VEHICLE_ARCHETYPES[kind].maxSpeed;
