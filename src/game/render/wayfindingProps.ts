@@ -70,8 +70,8 @@ function applyMaterialTreatment(root: THREE.Object3D): void {
   });
 }
 
-/** Between the posts of marshTrailGate.glb (m) */
-const TRAIL_GATE_SPAN = 4.6;
+/** Between the inner sides of the feet of marshTrailGate.glb (m) */
+const TRAIL_GATE_SPAN = 3.85;
 
 function mountModel(parent: THREE.Group, url: string, x: number, y: number, z: number, yaw: number, scale = 1): void {
   const anchor = new THREE.Group();
@@ -120,7 +120,7 @@ export function buildBakuWayfindingProps(city: CityConfig): THREE.Group {
     mountModel(group, atmKioskUrl, atmProp.x, atmProp.baseY, atmProp.z, 0);
   }
 
-  // 4. Weathered timber trailhead gate over the South Marsh dirt track, a post on either side of it
+  // 4. Weathered timber trailhead gate over the South Marsh dirt track, a foot on either side of it
   const marshSign = (city.wayfindingSigns ?? []).find((s) => s.label.trim().toUpperCase() === 'SOUTH MARSH');
   const track = city.roads.find((r) => r.id === 'marsh_track_1');
   if (marshSign && track) {
