@@ -1,4 +1,5 @@
 import { clampToEdge, type CrewMarker } from './crewMarkers';
+import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
 import { sampleHeightfield } from '../data/terrain';
@@ -56,6 +57,25 @@ export function gpsCurbPoint(city: CityConfig, waypoint: { x: number; z: number 
   return best;
 }
 
+/** How far `p` is from the straight stretch between `a` and `b`. */
+function distToStretch(p: { x: number; z: number }, a: { x: number; z: number }, b: { x: number; z: number }): number {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
+}
+
+/**
+ * The route goes corner to corner, but you start and stop part-way along a road. Leaves out a first corner that is
+ * behind you and a last one that is past where you turn off, so the line never doubles back.
+ */
+export function trimRoute<T extends { x: number; z: number }>(route: readonly T[], from: { x: number; z: number } | null, curb: { x: number; z: number }): T[] {
+  const ON_ROAD_M = 8;
+  const out = [...route];
+  if (out.length > 1 && distToStretch(curb, out[out.length - 2], out[out.length - 1]) < 1) out.pop();
+  if (from && out.length && distToStretch(from, out[0], out[1] ?? curb) < ON_ROAD_M) out.shift();
+  return out;
+}
+
 /** Named places the full map marks and lets you pin by name (what the old paper map showed). */
 export function gpsPlaces(city: CityConfig): GpsPlace[] {
   const places: GpsPlace[] = [
@@ -96,6 +116,20 @@ export function pickGpsPin(city: CityConfig, places: Waypoint[], x: number, z: n
   return { label: district ? `GPS PIN · ${district.name}` : 'GPS PIN', x: point.x, z: point.z };
 }
 
+/** Zooms the corner minimap out toward the full-city overview while flying (#263). */
+export function flightMinimapScale(
+  baseScale: number,
+  overviewScale: number,
+  altitudeY: number,
+  isAirbornePlane: boolean,
+): number {
+  if (!isAirbornePlane) return baseScale;
+  const altK = Math.max(0, Math.min(1, altitudeY / 85));
+  // Widen quickly over the first 20 m and reach the overview by ~85 m. Zero at ground level, so take-off never snaps.
+  const t = 0.35 * Math.max(0, Math.min(1, altitudeY / 20)) + 0.65 * altK;
+  return baseScale + (overviewScale - baseScale) * t;
+}
+
 /** Moves the map center so a point's screen offset survives a zoom change. */
 export function gpsZoomCenter(center: { x: number; z: number }, offset: { x: number; z: number }, oldScale: number, newScale: number) {
   const worldShift = 1 / oldScale - 1 / newScale;
@@ -105,17 +139,20 @@ export function gpsZoomCenter(center: { x: number; z: number }, offset: { x: num
 type Rect = { left: number; right: number; top: number; bottom: number };
 const overlaps = (taken: Rect[], r: Rect) => taken.some((t) => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top);
 
-const PLACE_STYLE: Record<GpsPlaceKind, { color: string; shape: 'circle' | 'square' | 'diamond' | 'triangle' | 'star' }> = {
+const PLACE_STYLE: Record<GpsPlaceKind, { color: string; shape: 'circle' | 'square' | 'diamond' | 'triangle' | 'star' | 'fish' }> = {
   heist: { color: '#f08a3c', shape: 'triangle' },
   front: { color: '#5ec8e5', shape: 'square' },
-  fishing: { color: '#45e7e3', shape: 'diamond' },
+  fishing: { color: '#45e7e3', shape: 'fish' },
   freight: { color: '#8fd0a8', shape: 'diamond' },
   stunt: { color: '#ff4f9a', shape: 'star' },
   hideout: { color: '#ffd15b', shape: 'circle' },
 };
 
 const CORNER_SIZE = { w: 256, h: 216 };
+const CORNER_CSS_MAX = 230;
 const FULL_SIZE = { w: 960, h: 620 };
+/** Narrower than this on screen, the full map draws at its real size, so names and icons don't shrink with it */
+const FULL_MAP_MIN_W = 700;
 
 function drawTerrainMask(city: CityConfig): HTMLCanvasElement | undefined {
   const field = city.terrain;
@@ -136,14 +173,61 @@ function drawTerrainMask(city: CityConfig): HTMLCanvasElement | undefined {
   return mask;
 }
 
+function buildStaticBasemap(city: CityConfig, terrainMask?: HTMLCanvasElement): HTMLCanvasElement | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const cw = 1024;
+  const ch = Math.max(1, Math.round(cw * (city.worldHalfZ / Math.max(1, city.worldHalfX))));
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  const sx = cw / (2 * city.worldHalfX);
+  const sz = ch / (2 * city.worldHalfZ);
+  const mx = (x: number) => (x + city.worldHalfX) * sx;
+  const mz = (z: number) => (z + city.worldHalfZ) * sz;
+  const box = (x: number, z: number, w: number, d: number) => ctx.fillRect(mx(x - w / 2), mz(z - d / 2), w * sx, d * sz);
+  if (city.terrain && terrainMask) {
+    const field = city.terrain;
+    ctx.drawImage(terrainMask, mx(field.minX), mz(field.minZ),
+      terrainMask.width * field.cellSize * sx, terrainMask.height * field.cellSize * sz);
+  } else {
+    ctx.fillStyle = '#343631';
+    box(0, (city.canalMinZ - city.worldHalfZ) / 2, city.worldHalfX * 2, city.canalMinZ + city.worldHalfZ);
+    box(0, (city.canalMaxZ + city.worldHalfZ) / 2, city.worldHalfX * 2, city.worldHalfZ - city.canalMaxZ);
+  }
+  for (const road of city.roads) {
+    ctx.fillStyle = road.surface === 'dirt' ? '#b59262' : '#a09e8c';
+    if (road.shape === 'circle') {
+      ctx.beginPath();
+      ctx.ellipse(mx(road.x), mz(road.z), road.width * sx / 2, road.width * sz / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      box(road.x, road.z, road.width, road.depth);
+    }
+  }
+  ctx.fillStyle = '#626057';
+  for (const building of city.buildings) box(building.x, building.z, building.width, building.depth);
+  return canvas;
+}
+
+const isPinned = (m: Waypoint, waypoint: Waypoint | null) => !!waypoint && Math.hypot(m.x - waypoint.x, m.z - waypoint.z) < 1;
+
+type ShownPlace = { place: GpsPlace; x: number; y: number };
+
 export class GpsMinimap {
   private readonly terrainMask?: HTMLCanvasElement;
+  private readonly staticMapCanvas?: HTMLCanvasElement;
   readonly canvas = document.createElement('canvas');
   private readonly overlay = document.createElement('dialog');
   private readonly context: CanvasRenderingContext2D;
   private readonly places: GpsPlace[];
   private crew: readonly CrewMarker[] = [];
   private readonly crewKey = document.createElement('span');
+  private own: readonly OwnMarker[] = [];
+  private readonly ownKeys = new Map<OwnMarkerKind, HTMLElement>();
+  /** Your own markers as last drawn, in canvas pixels: the badge, and the place it marks. A click lands on what you see. */
+  private ownHits: { marker: OwnMarker; at: Spot; x: number; y: number }[] = [];
   private zoom = 1;
   private route: RoadGraphNode[] = [];
   private routeKey = '';
@@ -157,7 +241,8 @@ export class GpsMinimap {
 
   constructor(container: HTMLElement, private readonly city: CityConfig, setWaypoint: (point: Waypoint | null) => void) {
     this.terrainMask = drawTerrainMask(city);
-    this.places = gpsPlaces(city);
+    this.staticMapCanvas = buildStaticBasemap(city, this.terrainMask);
+    this.places = gpsPlaces(city).filter(({ kind }) => kind !== 'hideout'); // yours can move: see ownMarkers
     const canvas = this.canvas;
     canvas.width = CORNER_SIZE.w;
     canvas.height = CORNER_SIZE.h;
@@ -224,12 +309,21 @@ export class GpsMinimap {
       ['#f08a3c', '▲', 'Heist target'],
       ['#5ec8e5', '■', 'Front business'],
       ['#8fd0a8', '◆', 'Freight · chop shop · recycling'],
-      ['#45e7e3', '◆', 'Fishing'],
+      ['#45e7e3', '<svg width="14" height="10" viewBox="-7 -5 14 10"><path fill="currentColor" d="M7 0Q2 -6 -3 -1L-7 -4V4L-3 1Q2 6 7 0Z"/></svg>', 'Fishing'],
       ['#ff4f9a', '★', 'Stunt jump'],
-      ['#ffd15b', '●', 'Your hideout'],
       ['#8fbfaa', '▬', 'Open bridge'],
       ['#ef705d', '▬', 'Barricaded bridge'],
     ].map(([c, s, t]) => `<span><b style="color:${c}">${s}</b> ${t}</span>`).join('');
+    for (const [kind, text] of OWN_LEGEND) {
+      const row = document.createElement('span');
+      const icon = document.createElement('canvas');
+      icon.width = icon.height = 36;
+      Object.assign(icon.style, { width: '18px', height: '18px', verticalAlign: '-4px', marginRight: '4px' });
+      drawOwnIcon(icon.getContext('2d')!, kind, 18, 18, 16);
+      row.append(icon, text);
+      this.ownKeys.set(kind, row);
+      legend.append(row);
+    }
     this.crewKey.innerHTML = '<b style="color:var(--hh-ink)">▼</b> Friend and their pin, in their colour';
     legend.append(this.crewKey);
     this.overlay.append(toolbar, help, legend);
@@ -242,8 +336,12 @@ export class GpsMinimap {
     canvas.addEventListener('click', (event) => {
       if (this.dragged) return;
       const bounds = canvas.getBoundingClientRect();
-      const x = this.centerX + ((event.clientX - bounds.left) * canvas.width / bounds.width - canvas.width / 2) / this.scale;
-      const z = this.centerZ + ((event.clientY - bounds.top) * canvas.height / bounds.height - canvas.height / 2) / this.scale;
+      const px = (event.clientX - bounds.left) * canvas.width / bounds.width;
+      const py = (event.clientY - bounds.top) * canvas.height / bounds.height;
+      const mine = this.ownHits.find(({ at }) => Math.hypot(at.x - px, at.y - py) <= at.r + 2)?.marker;
+      if (mine) return setWaypoint({ label: mine.label, x: mine.x, z: mine.z });
+      const x = this.centerX + (px - canvas.width / 2) / this.scale;
+      const z = this.centerZ + (py - canvas.height / 2) / this.scale;
       const pin = pickGpsPin(city, [...this.crew.flatMap(({ pin }) => pin ?? []), ...this.places], x, z, 14 / this.scale, 24 / this.scale);
       if (pin) setWaypoint(pin);
     });
@@ -301,7 +399,10 @@ export class GpsMinimap {
       Object.assign(canvas.style, { position: 'static', width: '100%', display: 'block', touchAction: 'none' });
       this.overlay.insertBefore(canvas, this.overlay.lastChild);
       this.overlay.showModal();
+      this.fitFullMap();
+      window.addEventListener('resize', this.fitFullMap);
     } else {
+      window.removeEventListener('resize', this.fitFullMap);
       this.overlay.close();
       canvas.width = CORNER_SIZE.w;
       canvas.height = CORNER_SIZE.h;
@@ -309,6 +410,13 @@ export class GpsMinimap {
       this.overlay.parentElement?.insertBefore(canvas, this.overlay);
     }
   }
+
+  private readonly fitFullMap = (): void => {
+    const shown = this.canvas.clientWidth;
+    const narrow = shown > 0 && shown < FULL_MAP_MIN_W;
+    this.canvas.width = narrow ? shown : FULL_SIZE.w;
+    this.canvas.height = narrow ? Math.round(shown * this.city.worldHalfZ / this.city.worldHalfX) : FULL_SIZE.h;
+  };
 
   private zoomBy(direction: number, cursor?: { x: number; z: number }): void {
     const previous = this.zoom;
@@ -325,10 +433,15 @@ export class GpsMinimap {
   draw(player: Vec3, yaw: number, waypoint: Waypoint | null, closedBridges: string[],
     zones: readonly import('../sim/perception').SearchZone[] = [],
     vans: readonly { slot: number; pos: Vec3 }[] | null = null,
-    crew: readonly CrewMarker[] = []): void {
+    crew: readonly CrewMarker[] = [],
+    airborne = false,
+    own: readonly OwnMarker[] = []): void {
     const { canvas, context: ctx, city } = this;
     this.crew = crew;
     this.crewKey.hidden = !crew.length;
+    this.own = vans && !this.open ? [] : own;
+    this.ownHits = [];
+    if (this.open) for (const [kind, row] of this.ownKeys) row.hidden = !own.some((m) => m.kind === kind);
     // Reuse the corner GPS and its world projection for dispatch.
     if (!this.open) {
       const size = vans ? FULL_SIZE : CORNER_SIZE;
@@ -337,12 +450,14 @@ export class GpsMinimap {
         canvas.height = size.h;
         canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 17vw, 230px)';
       }
-      canvas.style.bottom = vans ? '26vh' : '128px';
+      // under the money panel at its tallest, over the health panel; the Fleet Screen sits to its left (itemScreens.css)
+      canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '128px';
     }
     const width = canvas.width;
     const height = canvas.height;
     const overviewScale = Math.min(width / (2 * city.worldHalfX), height / (2 * city.worldHalfZ));
-    const scale = vans && !this.open ? overviewScale : (this.open ? overviewScale : 0.85) * this.zoom;
+    const cornerBase = flightMinimapScale(0.85, overviewScale, player.y, airborne);
+    const scale = vans && !this.open ? overviewScale : (this.open ? overviewScale : cornerBase) * this.zoom;
     this.scale = scale;
     this.centerX = this.open ? this.panX : vans ? 0 : player.x;
     this.centerZ = this.open ? this.panZ : vans ? 0 : player.z;
@@ -352,27 +467,37 @@ export class GpsMinimap {
 
     ctx.fillStyle = '#1d4f78';
     ctx.fillRect(0, 0, width, height);
-    if (city.terrain && this.terrainMask) {
-      const field = city.terrain;
-      ctx.drawImage(this.terrainMask, mapX(field.minX), mapZ(field.minZ),
-        this.terrainMask.width * field.cellSize * scale, this.terrainMask.height * field.cellSize * scale);
+    if (this.staticMapCanvas) {
+      ctx.drawImage(
+        this.staticMapCanvas,
+        mapX(-city.worldHalfX),
+        mapZ(-city.worldHalfZ),
+        city.worldHalfX * 2 * scale,
+        city.worldHalfZ * 2 * scale,
+      );
     } else {
-      ctx.fillStyle = '#343631';
-      box(0, (city.canalMinZ - city.worldHalfZ) / 2, city.worldHalfX * 2, city.canalMinZ + city.worldHalfZ);
-      box(0, (city.canalMaxZ + city.worldHalfZ) / 2, city.worldHalfX * 2, city.worldHalfZ - city.canalMaxZ);
-    }
-    for (const road of city.roads) {
-      ctx.fillStyle = road.surface === 'dirt' ? '#b59262' : '#a09e8c';
-      if (road.shape === 'circle') {
-        ctx.beginPath();
-        ctx.arc(mapX(road.x), mapZ(road.z), road.width * scale / 2, 0, Math.PI * 2);
-        ctx.fill();
+      if (city.terrain && this.terrainMask) {
+        const field = city.terrain;
+        ctx.drawImage(this.terrainMask, mapX(field.minX), mapZ(field.minZ),
+          this.terrainMask.width * field.cellSize * scale, this.terrainMask.height * field.cellSize * scale);
       } else {
-        box(road.x, road.z, road.width, road.depth);
+        ctx.fillStyle = '#343631';
+        box(0, (city.canalMinZ - city.worldHalfZ) / 2, city.worldHalfX * 2, city.canalMinZ + city.worldHalfZ);
+        box(0, (city.canalMaxZ + city.worldHalfZ) / 2, city.worldHalfX * 2, city.worldHalfZ - city.canalMaxZ);
       }
+      for (const road of city.roads) {
+        ctx.fillStyle = road.surface === 'dirt' ? '#b59262' : '#a09e8c';
+        if (road.shape === 'circle') {
+          ctx.beginPath();
+          ctx.arc(mapX(road.x), mapZ(road.z), road.width * scale / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          box(road.x, road.z, road.width, road.depth);
+        }
+      }
+      ctx.fillStyle = '#626057';
+      for (const building of city.buildings) box(building.x, building.z, building.width, building.depth);
     }
-    ctx.fillStyle = '#626057';
-    for (const building of city.buildings) box(building.x, building.z, building.width, building.depth);
     for (const bridge of city.bridges) {
       ctx.fillStyle = closedBridges.includes(bridge.id) ? '#ef705d' : '#8fbfaa';
       box(bridge.x, bridge.z, bridge.lengthX, bridge.widthZ);
@@ -408,8 +533,9 @@ export class GpsMinimap {
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(mapX(player.x), mapZ(player.z));
-        for (const node of this.route) ctx.lineTo(mapX(node.x), mapZ(node.z));
         const curb = gpsCurbPoint(city, waypoint);
+        // on a roof or ramp the way down comes first, so nothing is skipped there
+        for (const node of trimRoute(this.route, gpsExit(city, player) ? null : player, curb)) ctx.lineTo(mapX(node.x), mapZ(node.z));
         ctx.lineTo(mapX(curb.x), mapZ(curb.z));
         ctx.lineTo(mapX(waypoint.x), mapZ(waypoint.z));
         // dark casing under the gold line so the route reads on pale roads
@@ -486,18 +612,26 @@ export class GpsMinimap {
     }
 
     const taken: Rect[] = []; // where names already are
+    const shown = this.open ? this.shownPlaces(mapX, mapZ, width, height) : [];
+    const route = this.open && waypoint ? this.routeSpots(mapX, mapZ, player, waypoint) : [];
+    this.placeOwn(mapX, mapZ, width, height, [...shown.map(({ x, y }) => ({ x, y, r: 5 })), ...route], player, waypoint);
+    for (const { at: { x, y, r } } of this.ownHits) taken.push({ left: x - r, right: x + r, top: y - r, bottom: y + r });
     if (this.open) {
-      // district names first: they claim their space, and place names that would collide wait for a zoom-in
+      const narrow = width < FULL_MAP_MIN_W;
+      // district names first: they claim their space around your own badges, and place names that would collide wait for a zoom-in
       ctx.textAlign = 'center';
-      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.font = narrow ? '600 11px system-ui, sans-serif' : '600 13px system-ui, sans-serif';
       ctx.lineWidth = 3;
       ctx.strokeStyle = '#202524';
       ctx.fillStyle = '#f9f3e6';
       for (const district of city.districts) {
-        const x = mapX((district.minX + district.maxX) / 2);
-        const z = mapZ(district.minZ) + 16;
         const halfWidth = ctx.measureText(district.name).width / 2 + 3;
+        const middle = mapX((district.minX + district.maxX) / 2);
+        const x = narrow && middle > 0 && middle < width ? Math.max(halfWidth, Math.min(width - halfWidth, middle)) : middle;
+        const z = mapZ(district.minZ) + 16;
         const label = { left: x - halfWidth, right: x + halfWidth, top: z - 12, bottom: z + 4 };
+        // small map: a name with icons on top of it can't be read, so it waits for a zoom-in
+        if (narrow && shown.some((m) => m.x > label.left - 6 && m.x < label.right + 6 && m.y > label.top - 6 && m.y < label.bottom + 6)) continue;
         if (label.left < 0 || label.right > width || z < 14 || z > height || overlaps(taken, label)) continue;
         taken.push(label);
         ctx.strokeText(district.name, x, z);
@@ -513,11 +647,17 @@ export class GpsMinimap {
         const y = mapZ(bridge.z) + 4;
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#202524';
-        ctx.strokeText(closed ? 'BLOCKED' : 'OPEN', x, y);
+        // the bridges are too close together for words on a narrow map: a cross on the blocked ones
+        const status = scale > 0.35 ? (closed ? 'BLOCKED' : 'OPEN') : closed ? '✕' : '';
+        ctx.strokeText(status, x, y);
         ctx.fillStyle = closed ? '#ef705d' : '#bfe8d4';
-        ctx.fillText(closed ? 'BLOCKED' : 'OPEN', x, y);
+        ctx.fillText(status, x, y);
       }
-      this.drawPlaces(mapX, mapZ, width, height, taken);
+      // place names keep off the route and your arrow
+      for (const { x, y, r } of [...route, { x: mapX(player.x), y: mapZ(player.z), r: 7 }]) taken.push({ left: x - r, right: x + r, top: y - r, bottom: y + r });
+      this.drawPlaces(shown, width, taken, waypoint);
+    } else {
+      this.drawOwn(waypoint);
     }
 
     if (!this.open) {
@@ -653,11 +793,83 @@ export class GpsMinimap {
     }
   }
 
-  private drawPlaces(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number, taken: Rect[]): void {
+  /** Points along the route, so badges and names leave it clear to follow. */
+  private routeSpots(mapX: (x: number) => number, mapZ: (z: number) => number, player: Vec3, waypoint: Waypoint): Spot[] {
+    const curb = gpsCurbPoint(this.city, waypoint);
+    const line = [player, ...trimRoute(this.route, gpsExit(this.city, player) ? null : player, curb), curb, waypoint].map((p) => ({ x: mapX(p.x), y: mapZ(p.z) }));
+    return line.slice(1).flatMap((b, i) => {
+      const a = line[i], steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6);
+      return Array.from({ length: steps }, (_, s) => ({ x: a.x + (b.x - a.x) * s / steps, y: a.y + (b.y - a.y) * s / steps, r: 2 }));
+    });
+  }
+
+  /** Finds a spot for each of your own markers. One that would cover something else stands beside it, on a line to its place. */
+  private placeOwn(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number,
+    marks: Spot[], player: Vec3, waypoint: Waypoint | null): void {
+    // the corner map shrinks with the window, so its badges grow to stay readable
+    const r = this.open ? (width < FULL_MAP_MIN_W ? 7 : 9) : 9 * Math.min(1.7, CORNER_CSS_MAX / Math.max(112, Math.min(CORNER_CSS_MAX, window.innerWidth * 0.17)));
+    const me = { x: mapX(player.x), y: mapZ(player.z), r: 7 };
+    const spots = [...marks, me];
+    if (waypoint) {
+      const at = clampToEdge(mapX(waypoint.x), mapZ(waypoint.z), width, height, 14);
+      if (!at.off) spots.push({ ...at, r: this.open ? 10 : 6 });
+      else if (!this.open) spots.push({ ...at, r: 26 }); // its edge arrow and distance
+    }
+    // the pinned one goes first and stays on its place: the route ends there
+    for (const marker of [...this.own].sort((a, b) => Number(isPinned(b, waypoint)) - Number(isPinned(a, waypoint)))) {
+      const x = mapX(marker.x), y = mapZ(marker.z);
+      if (x < 0 || y < 0 || x > width || y > height) continue;
+      const jobStop = marker.kind === 'pickup' || marker.kind === 'dropoff';
+      if (!this.open && !jobStop) {
+        if (Math.hypot(x - me.x, y - me.y) < me.r + r) continue; // you're standing at it
+        if (this.scale < 0.5 && marker.kind !== 'hideout') continue; // up in a plane: only the big things
+      }
+      const at = isPinned(marker, waypoint) ? { x, y, r } : freeSpot(x, y, r, spots, width, height);
+      spots.push(at);
+      this.ownHits.push({ marker, at, x, y });
+    }
+  }
+
+  private drawOwn(waypoint: Waypoint | null): void {
     const ctx = this.context;
-    const shown = this.places
+    for (const { at, x, y } of this.ownHits) {
+      if (at.x === x && at.y === y) continue;
+      for (const [color, line, dot] of [['#202524', 4, 3.5], ['#f9f3e6', 1.8, 2.2]] as const) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(at.x, at.y);
+        ctx.strokeStyle = ctx.fillStyle = color;
+        ctx.lineWidth = line;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x, y, dot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    for (const { marker, at } of this.ownHits) {
+      if (isPinned(marker, waypoint)) {
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, at.r + 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd15b';
+        ctx.strokeStyle = '#202524';
+        ctx.lineWidth = 2;
+        ctx.fill();
+        ctx.stroke();
+      }
+      drawOwnIcon(ctx, marker.kind, at.x, at.y, at.r);
+    }
+  }
+
+  private shownPlaces(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number): ShownPlace[] {
+    return this.places
+      // your own marker stands in for the place it's on
+      .filter((place) => !this.own.some((m) => Math.hypot(m.x - place.x, m.z - place.z) < 1))
       .map((place) => ({ place, x: mapX(place.x), y: mapZ(place.z) }))
       .filter(({ x, y }) => x >= -8 && y >= -8 && x <= width + 8 && y <= height + 8);
+  }
+
+  private drawPlaces(shown: ShownPlace[], width: number, taken: Rect[], waypoint: Waypoint | null): void {
+    const ctx = this.context;
     // markers first, each claiming its spot, so no name is written over another place's marker
     for (const { place, x, y } of shown) {
       const { color, shape } = PLACE_STYLE[place.kind];
@@ -680,6 +892,14 @@ export class GpsMinimap {
         ctx.lineTo(x - 5.5, y + 4.5);
         ctx.lineTo(x + 5.5, y + 4.5);
         ctx.closePath();
+      } else if (shape === 'fish') {
+        ctx.moveTo(x + 7, y);
+        ctx.quadraticCurveTo(x + 2, y - 6, x - 3, y - 1);
+        ctx.lineTo(x - 7, y - 4);
+        ctx.lineTo(x - 7, y + 4);
+        ctx.lineTo(x - 3, y + 1);
+        ctx.quadraticCurveTo(x + 2, y + 6, x + 7, y);
+        ctx.closePath();
       } else {
         ctx.moveTo(x, y - 6);
         ctx.lineTo(x + 6, y);
@@ -691,13 +911,19 @@ export class GpsMinimap {
       ctx.stroke();
       taken.push({ left: x - 7, right: x + 7, top: y - 7, bottom: y + 7 });
     }
-    // then names, right of the marker or else left of it, only where they fit (zooming in reveals the rest)
+    this.drawOwn(waypoint);
+    // then names, yours first, right of the marker or else left of it, only where they fit (zooming in reveals the rest)
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    for (const { place, x, y } of shown) {
+    ctx.textBaseline = 'alphabetic';
+    const names = [
+      ...this.ownHits.map(({ marker, at }) => ({ place: marker, x: at.x, y: at.y, gap: at.r + (isPinned(marker, waypoint) ? 7 : 3) })),
+      ...shown.map((s) => ({ ...s, gap: 9 })),
+    ];
+    for (const { place, x, y, gap } of names) {
       const w = ctx.measureText(place.label).width;
-      const right = { left: x + 9, right: x + 9 + w, top: y - 6, bottom: y + 6 };
-      const left = { left: x - 9 - w, right: x - 9, top: y - 6, bottom: y + 6 };
+      const right = { left: x + gap, right: x + gap + w, top: y - 6, bottom: y + 6 };
+      const left = { left: x - gap - w, right: x - gap, top: y - 6, bottom: y + 6 };
       const label = [right, left].find((r) => r.left >= 0 && r.right <= width && !overlaps(taken, r));
       if (!label) continue;
       taken.push(label);

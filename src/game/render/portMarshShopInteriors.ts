@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { BuildingDef } from '../data/types';
-import { clock, mug, neon, tackle, type Kit } from './docksShopInteriors';
+import { clock, mug, neon, tackleWall, type Kit } from './docksShopInteriors';
 import type { Draw } from './interiorKit';
 import { boards, bottles, clear, tiles } from './oldTownShopInteriors';
+import type { StockKind } from './shopArt';
 import { CEIL, covers, goods, neonText, poster, rand, shopKit } from './shopInteriorKit';
 
 /** Hand-dressed port and marsh shops: Dockgate Mini Mart, Longshore Lunch, Marsh Road Gas and Reedline Bait & Tackle (shared parts: shopInteriorKit.ts). */
@@ -17,9 +18,15 @@ function ceiling(k: Kit, xs: number[], zs: number[], clerk: number, color: numbe
 }
 
 /** A tall shelf behind the counter: painted stock, real ledges, and a poster on the end that faces the window */
-function backShelf(k: Kit, body: THREE.Material, stock: Draw, rows: number, end: Draw) {
+function backShelf(k: Kit, body: THREE.Material, seed: number, kinds: readonly StockKind[], end: Draw) {
   const p = k.fixture('back_shelf');
   const face = p.x - p.w / 2;
+  const rows = kinds.length;
+  const stock = goods(seed, 26, rows, [...kinds]);
+  if (k.display({ x: p.x, z: p.z, len: p.d, deep: p.w, h: 2.14, yaw: -IN, kinds, color: k.hex(body), trim: 0xb8332a, seed })) {
+    k.mural(end, 256, p.w - 0.16, 1.7, p.x, 1.2, p.z + p.d / 2 + 0.03, 0);
+    return;
+  }
   k.box(body, p.w - 0.04, 2.14, p.d, p.x + 0.02, 1.13, p.z);
   k.mural(stock, 1536, p.d - 0.1, 2, face + 0.03, 1.16, p.z, -IN);
   for (let j = 0; j <= rows; j++) k.box(body, 0.1, 0.035, p.d, face + 0.03, 0.16 + (j * 2) / rows, p.z);
@@ -79,23 +86,26 @@ export function dressDockgate(group: THREE.Group, b: BuildingDef): void {
   // glass-door coolers down the left wall
   const cool = fixture('cooler');
   const face = cool.x + cool.w / 2;
-  box(white, cool.w - 0.08, 2.1, cool.d, cool.x - 0.04, 1.11, cool.z);
-  mural(goods(57, 30, 5, ['bottle', 'tin', 'bottle', 'tin', 'bottle']), 1536, cool.d - 0.16, 1.6, face - 0.07, 1.06, cool.z, IN);
-  for (let i = 0; i <= 5; i++) box(steel, 0.08, 1.68, 0.06, face - 0.04, 1.06, cool.z - cool.d / 2 + 0.04 + i * ((cool.d - 0.08) / 5));
-  for (const y of [0.22, 1.9]) box(steel, 0.08, 0.07, cool.d, face - 0.04, y, cool.z);
-  for (let i = 0; i < 5; i++) box(black, 0.05, 0.4, 0.03, face + 0.01, 1.1, cool.z - cool.d / 2 + 0.18 + i * ((cool.d - 0.08) / 5));
+  if (!k.display({ x: cool.x - 0.02, z: cool.z, len: cool.d, deep: cool.w, h: 2.1, yaw: IN, kinds: ['bottle', 'tin', 'bottle', 'tin', 'bottle'], color: 0xe4e6e2, trim: 0xa4a9aa, doors: 5, ends: 'steel' })) {
+    box(white, cool.w - 0.08, 2.1, cool.d, cool.x - 0.04, 1.11, cool.z);
+    mural(goods(57, 30, 5, ['bottle', 'tin', 'bottle', 'tin', 'bottle']), 1536, cool.d - 0.16, 1.6, face - 0.07, 1.06, cool.z, IN);
+    for (let i = 0; i <= 5; i++) box(steel, 0.08, 1.68, 0.06, face - 0.04, 1.06, cool.z - cool.d / 2 + 0.04 + i * ((cool.d - 0.08) / 5));
+    for (const y of [0.22, 1.9]) box(steel, 0.08, 0.07, cool.d, face - 0.04, y, cool.z);
+    for (let i = 0; i < 5; i++) box(black, 0.05, 0.4, 0.03, face + 0.01, 1.1, cool.z - cool.d / 2 + 0.18 + i * ((cool.d - 0.08) / 5));
+  }
   light(0xcfeaf0, 1.2, 2.4, -5, 1.4, cool.z);
   sign('COLD POP · COLD MILK', '', 3, 0.42, -6.55, 2.62, cool.z, IN, { bg: '#2f5f66', fg: '#f4ecd4', trim: '#e0a030' }, steel);
 
   // one aisle of tins and boxes, thermos flasks along the top
   const isle = fixture('aisle_shelf');
-  box(white, isle.w - 0.1, 1.38, isle.d, isle.x, 0.76, isle.z);
   box(amber, isle.w, 0.05, isle.d + 0.04, isle.x, 1.45, isle.z);
-  for (const s of [-1, 1]) {
+  const stocked = k.display({ x: isle.x, z: isle.z, len: isle.d, deep: isle.w, h: 1.37, yaw: IN, kinds: ['tin', 'box', 'tin'], color: 0xe4ddc8, trim: k.hex(amber), both: true });
+  if (!stocked) box(white, isle.w - 0.1, 1.38, isle.d, isle.x, 0.76, isle.z);
+  if (!stocked) for (const s of [-1, 1]) {
     mural(goods(91 + s, 18, 3, ['tin', 'box', 'tin']), 1280, isle.d - 0.08, 1.22, isle.x + s * (isle.w / 2 - 0.02), 0.8, isle.z, s * IN);
     for (let j = 0; j <= 3; j++) box(white, 0.12, 0.03, isle.d, isle.x + s * (isle.w / 2 - 0.02), 0.19 + j * 0.407, isle.z);
   }
-  mural(poster('#d9962e', '#26343a', 'SHIFT SNACKS', 'EAT STANDING UP', 'bolt'), 256, 0.84, 1.3, isle.x, 0.78, isle.z + isle.d / 2 + 0.006, 0);
+  mural(poster('#d9962e', '#26343a', 'SHIFT SNACKS', 'EAT STANDING UP', 'bolt'), 256, 0.84, 1.3, isle.x, 0.78, isle.z + isle.d / 2 + 0.03, 0);
   for (let i = 0; i < 7; i++) {
     const z = isle.z - 1.2 + i * 0.4;
     cyl([red, teal, yellow][i % 3], 0.07, 0.24, isle.x + (i % 2 ? 0.2 : -0.2), 1.6, z, 'y', 14);
@@ -116,7 +126,7 @@ export function dressDockgate(group: THREE.Group, b: BuildingDef): void {
 
   // the counter: till, scratch tickets, lighters
   k.counter(COUNTER_Z, COUNTER_D, teal, cream, amber);
-  mural(goods(12, 22, 2, ['box', 'box']), 1024, 2.2, 0.5, cx - 0.67, 0.58, COUNTER_Z + 0.3, -IN);
+  if (!k.counterRack(COUNTER_Z + 0.2, 2.3, 0.7, ['box', 'box'], teal, cream)) mural(goods(12, 22, 2, ['box', 'box']), 1024, 2.2, 0.5, cx - 0.67, 0.58, COUNTER_Z + 0.3, -IN);
   k.register(cx + 0.15, 1.11, 0);
   box(black, 0.6, 0.06, 0.9, cx - 0.2, 1.14, 1.2);
   for (let i = 0; i < 4; i++) box([red, yellow, teal, white][i], 0.5, 0.02, 0.18, cx - 0.2, 1.18, 0.87 + i * 0.22);
@@ -124,7 +134,7 @@ export function dressDockgate(group: THREE.Group, b: BuildingDef): void {
   cyl(clear(), 0.11, 0.28, cx, 1.25, 2.25, 'y', 16);
   cyl(red, 0.095, 0.18, cx, 1.21, 2.25, 'y', 16);
   cyl(chrome, 0.11, 0.03, cx, 1.4, 2.25, 'y', 16);
-  backShelf(k, white, goods(29, 26, 5, ['box', 'tin', 'box', 'bottle', 'box']), 5, poster('#2f5f66', '#f0dfb0', 'SMOKES', 'BATTERIES · FILM', 'city'));
+  backShelf(k, white, 29, ['box', 'tin', 'box', 'bottle', 'box'], poster('#2f5f66', '#f0dfb0', 'SMOKES', 'BATTERIES · FILM', 'city'));
   sign('TOBACCO · FILM · FUSES', '', 2.8, 0.4, 6.55, 2.62, 1, -IN, { bg: '#b8332a', fg: '#f4ecd4', trim: '#e0a030' }, steel);
 
   // hot dogs, frozen slush and coffee under the right window
@@ -158,6 +168,7 @@ export function dressDockgate(group: THREE.Group, b: BuildingDef): void {
   ceiling(k, [-4.6, 0.4], [1.8, 0], 5, 0xffeccc, 4.6, 3.6);
   k.frontWall([-4.8, -2.8, 3, 5], 0xffeccc);
   k.stockroom(7, 5.75, -3.7, 1.8);
+  k.fitOut();
 }
 
 /* ------------------------------------------------------------------ Longshore Lunch */
@@ -306,6 +317,7 @@ export function dressLongshore(group: THREE.Group, b: BuildingDef): void {
   ceiling(k, [-4.4, 0.4], [1.8, 0], 5, 0xfff0d0, 4.6, 3.6);
   k.frontWall([-4.8, -2.8, 3, 5], 0xfff0d0);
   k.stockroom(7, 5.75, -3.7, 1.8);
+  k.fitOut();
 }
 
 /* ------------------------------------------------------------------ Marsh Road Gas */
@@ -330,10 +342,11 @@ export function dressMarshGas(group: THREE.Group, b: BuildingDef): void {
   // parts on the left wall: oil, filters, bulbs, fan belts over the top
   const parts = fixture('parts_wall');
   const face = parts.x + parts.w / 2;
-  box(blue, parts.w - 0.06, 2.16, parts.d, parts.x - 0.03, 1.14, parts.z);
-  mural(goods(17, 34, 5, ['tin', 'box', 'tin', 'box', 'tin']), 2048, parts.d - 0.1, 2, face - 0.05, 1.16, parts.z, IN);
-  for (let j = 0; j <= 5; j++) box(steel, 0.12, 0.035, parts.d, face - 0.02, 0.16 + j * 0.4, parts.z);
-  mural(poster('#c0362a', '#f4ecd4', 'OIL', 'CHECK IT. PLEASE.', 'bolt'), 256, 0.6, 1.9, parts.x - 0.02, 1.15, parts.z + parts.d / 2 + 0.006, 0);
+  const stocked = k.display({ x: parts.x, z: parts.z, len: parts.d, deep: parts.w, h: 2.16, yaw: IN, kinds: ['tin', 'box', 'tin', 'box', 'tin'], color: k.hex(blue), trim: k.hex(steel), seed: 1 });
+  if (!stocked) box(blue, parts.w - 0.06, 2.16, parts.d, parts.x - 0.03, 1.14, parts.z);
+  if (!stocked) mural(goods(17, 34, 5, ['tin', 'box', 'tin', 'box', 'tin']), 2048, parts.d - 0.1, 2, face - 0.05, 1.16, parts.z, IN);
+  if (!stocked) for (let j = 0; j <= 5; j++) box(steel, 0.12, 0.035, parts.d, face - 0.02, 0.16 + j * 0.4, parts.z);
+  mural(poster('#c0362a', '#f4ecd4', 'OIL', 'CHECK IT. PLEASE.', 'bolt'), 256, 0.6, 1.9, parts.x - 0.02, 1.15, parts.z + parts.d / 2 + 0.03, 0);
   for (let i = 0; i < 9; i++) {
     const belt = new THREE.Mesh(new THREE.TorusGeometry(0.17 + (i % 3) * 0.03, 0.016, 6, 22), rubber);
     belt.position.set(-7.54, 2.75, parts.z - 2 + i * 0.5);
@@ -404,7 +417,7 @@ export function dressMarshGas(group: THREE.Group, b: BuildingDef): void {
 
   // the counter: till, jerky, the key nobody wants to borrow
   k.counter(COUNTER_Z, COUNTER_D, red, white, chrome);
-  mural(goods(61, 22, 2, ['box', 'box']), 1024, 2.2, 0.5, cx - 0.67, 0.58, COUNTER_Z + 0.3, -IN);
+  if (!k.counterRack(COUNTER_Z + 0.2, 2.3, 0.7, ['box', 'tin'], white, red)) mural(goods(61, 22, 2, ['box', 'box']), 1024, 2.2, 0.5, cx - 0.67, 0.58, COUNTER_Z + 0.3, -IN);
   k.register(cx + 0.15, 1.11, 0);
   cyl(clear(), 0.12, 0.3, cx - 0.25, 1.26, 0.8, 'y', 16);
   for (let i = 0; i < 6; i++) cyl(std(0x6a3424, 0.8), 0.014, 0.26, cx - 0.25 + Math.cos(i) * 0.06, 1.25, 0.8 + Math.sin(i) * 0.06, 'y', 6);
@@ -414,12 +427,13 @@ export function dressMarshGas(group: THREE.Group, b: BuildingDef): void {
   box(wood, 0.5, 0.26, 0.24, cx + 0.05, 1.24, 2.15); // a radio
   cyl(black, 0.08, 0.02, cx - 0.21, 1.24, 2.15, 'x', 16);
   cyl(chrome, 0.006, 0.4, cx + 0.2, 1.56, 2.22, 'y', 5);
-  backShelf(k, white, goods(47, 26, 5, ['box', 'box', 'tin', 'box', 'bottle']), 5, poster('#2f5278', '#f4ecd4', 'MARSH RD', 'NEXT GAS: 40 MILES', 'sun'));
+  backShelf(k, white, 47, ['box', 'box', 'tin', 'box', 'bottle'], poster('#2f5278', '#f4ecd4', 'MARSH RD', 'NEXT GAS: 40 MILES', 'sun'));
   sign('JERKY · FUSES · MAPS', '', 2.8, 0.4, 7.55, 2.62, 1, -IN, { bg: '#2f5278', fg: '#f4ecd4', trim: '#e3b13a' }, steel);
 
   // the cola machine on the right wall
   const cola = fixture('cola_machine');
   box(red, cola.w, 1.84, cola.d, cola.x, 0.99, cola.z);
+  k.machineTrim(cola.x, cola.z, cola.w, cola.d, 1.92, k.hex(red));
   mural((ctx, w, h) => {
     ctx.fillStyle = '#b52f26';
     ctx.fillRect(0, 0, w, h);
@@ -493,6 +507,7 @@ export function dressMarshGas(group: THREE.Group, b: BuildingDef): void {
   ceiling(k, [-5.4, 0], [2.4, 0], 5.9, 0xfff0d8, 4.2, 4);
   k.frontWall([-5.6, -3, 3, 5.6], 0xfff0d8);
   k.stockroom(8, 6.75, -4.7, 1.8);
+  k.fitOut();
 }
 
 /* ------------------------------------------------------------------ Reedline Bait & Tackle */
@@ -634,7 +649,7 @@ export function dressReedline(group: THREE.Group, b: BuildingDef): void {
   cyl(clear(), 0.1, 0.26, cx - 0.2, 1.24, 1.95, 'y', 16);
   cyl(yellow, 0.085, 0.1, cx - 0.2, 1.17, 1.95, 'y', 16);
   cyl(tin, 0.17, 0.03, cx + 0.05, 1.13, 2.3, 'y', 18);
-  backShelf(k, plank, tackle(43, 14, 5), 5, poster('#4a5636', '#f0dfb0', 'REEDLINE', 'EST. BEFORE THE ROAD', 'sun'));
+  if (!tackleWall(k, plank, moss)) backShelf(k, plank, 43, ['box', 'tin', 'box', 'box', 'tin'], poster('#4a5636', '#f0dfb0', 'REEDLINE', 'EST. BEFORE THE ROAD', 'sun'));
   sign('FLIES · LINE · LIES', '', 2.6, 0.4, 6.55, 2.62, 1, -IN, { bg: '#4a5636', fg: '#f0e6c4', trim: '#e3b13a' }, dark);
 
   // crickets and jars under the right window
@@ -674,4 +689,5 @@ export function dressReedline(group: THREE.Group, b: BuildingDef): void {
   ceiling(k, [-4.6, 0.4], [1.8, 0], 5, 0xffeac0, 4.6, 3.6);
   k.frontWall([-4.8, -2.8, 3, 5], 0xffeac0);
   k.stockroom(7, 5.75, -3.7, 1.8);
+  k.fitOut();
 }
