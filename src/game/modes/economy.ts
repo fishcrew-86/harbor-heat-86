@@ -1,5 +1,5 @@
 import { deliveryPay } from '../data/curfew';
-import { activeEssential, stashRoom } from '../data/essentials';
+import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
 import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
@@ -351,6 +351,7 @@ export function hiddenSlotCap(state: CareerEconomyState): number {
 
 export function stashInTheOpen(state: CareerEconomyState, city: CityConfig): number {
   const stash = activeEssential(state, false);
+  if (!stash && packedForMove(state, (kind) => isEssential(kind) && !isBed(kind))) return 0;
   if (stash && state.hideoutDirtyCash) {
     const home = city.buildings.find(b => b.id === stash.hideoutId);
     if (home && hiddenRoom(home)?.contains(stash)) return 0;
@@ -580,6 +581,11 @@ export function equippedTools(belt: Record<UtilityToolId, boolean>) {
 
 export function reservedHiddenSlots(c: CareerEconomyState) {
   return (c.moving ?? []).reduce((n, p) => n + p.hidden.length + p.gear.length, 0);
+}
+
+/** Whether furniture like this is still in a Moving Box or Crate, so it and what it holds are not in your new Hideout yet */
+export function packedForMove(c: CareerEconomyState, is: (kind: ItemKind) => boolean): boolean {
+  return (c.moving ?? []).some((load) => load.furniture.some((i) => is(i.kind)));
 }
 
 // Pack before the purchase save so a reload can never duplicate a printer or lose a safe.
