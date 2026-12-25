@@ -7,6 +7,7 @@ import { createPopulation } from '../sim/pedestrians';
 import { pedestrianCrossings } from '../data/streetLayout';
 import type { VehicleState } from '../data/types';
 import { LAB_VAULT_DOOR } from '../data/synchemLab';
+import { SavedSession } from '../sim/savedSession';
 import { HEIST_LOCKDOWN_SEC } from '../sim/sharedHeists';
 import type { AgentHarness } from './agentHarness';
 import { navFile } from './bakeNav';
@@ -413,6 +414,27 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
         expect(h.sim.career.blockedBridgeIds.length === 1, `${name} should have the other bridge locked`);
       }
       expect(b.sim.sandbox.eventLog.filter((e) => e.text.includes('SMASHED')).length === 1, 'the ram should cost armor once');
+    }),
+  },
+  {
+    name: "co-op (#566): bridges a friend's Heat had locked are open when you come back without them",
+    run: coop('relay', (room) => {
+      const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
+      const session = room.click(a, (sim) => new SavedSession(sim));
+      room.click(a, () => session.start());
+      room.recount(a);
+      room.tick(0.3);
+      b.cheatHeat(4);
+      room.tick(1);
+      expect(locked(a) && a.sim.career.heat === 0, "b's Heat should lock a's bridges");
+      room.click(a, () => session.leave());
+      const storage = room.leave(a);
+      room.leave(b);
+      const again = room.join('a', { bay: 1, storage });
+      room.click(again, (sim) => new SavedSession(sim).start());
+      room.recount(again);
+      room.tick(1);
+      expect(!locked(again), `nobody is wanted, but these are locked: ${locked(again)}`);
     }),
   },
   {
