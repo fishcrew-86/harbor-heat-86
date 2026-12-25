@@ -13,6 +13,7 @@ const K = kit({
   plank_a: 0xb38d58, plank_b: 0xa47d4b, plank_c: 0xc09b66, batten: 0x86602f, gap: 0x4a3420,
   lathe: 0x4f7a6a, lathe_dark: 0x3a5c50, lathe_light: 0x668f7e, press: 0x3f5f6c, press_dark: 0x2d4650, press_light: 0x587c8a,
   white: 0xdfe3e2, white_dark: 0xb4bcbd,
+  paint: 0x3f6f9c, paint_dark: 0x30557a, trim: 0xc9ccc8, cloth_a: 0xb8402f, cloth_a_lo: 0x97332a, cloth_b: 0xe7dfca, cloth_b_lo: 0xc9bfa6, stock_a: 0xb8332a, stock_b: 0xe3b13a, stock_c: 0x2f6f78, glass_pane: 0xbfe0e6,
   glow_screen: 0x1f8a7c, glow_text: 0xa4f7e0, glow_amber: 0xffc45a, glow_red: 0xff5a48, glow_lamp: 0xfff1d2,
 });
 const { finish } = K;
@@ -824,6 +825,154 @@ onX('lockers_end', 'body_dark', 0.0145, [[-0.18, 0.3, 0.18, 0.31], [-0.18, 1.6, 
     range(3).forEach((i) => { const a = i * Math.PI * 2 / 3 + 0.5; rod(g, 'metal_steel', [Math.cos(a) * 0.84, 0.36, Math.sin(a) * 0.84], [Math.cos(a) * 0.05, 1.12, Math.sin(a) * 0.05], 0.028); });
     turned(g, 'red', 'y', [0, 1.0, 0], [[0, 0.045], [0.06, 0.09], [0.2, 0.09], [0.24, 0.05]], 10); turned(g, 'cream', 'y', [0, 0.95, 0], [[0, 0.07], [0.05, 0.03]], 8);
   }, 0, 1.65, 0, 0, 0.8);
+}
+
+/* ---------------- the hand-dressed shops (shopInteriorKit.ts, laundromatInterior.ts, fenceInterior.ts) ---------------- */
+// `paint`, `paint_dark`, `trim`, `cloth_a/b`, `stock_a/b/c` are recoloured by each shop. Runs are a metre long and stretch.
+/** A framed panel in a face at z = 0, looking to +z: rails proud of a sunk middle, inside x0..x1, y0..y1 */
+const framed = (g, m, dark, x0, x1, y0, y1, z, dir = 1, rail = 0.07) => {
+  onZ(g, dark, z + dir * 0.002, [[x0 + rail, y0 + rail, x1 - rail, y1 - rail]], dir);
+  for (const [a, b, c, d] of [[x0, y0, x1, y0 + rail], [x0, y1 - rail, x1, y1], [x0, y0 + rail, x0 + rail, y1 - rail], [x1 - rail, y0 + rail, x1, y1 - rail]]) box(g, m, c - a, d - b, 0.018, (a + c) / 2, (b + d) / 2, z + dir * 0.009);
+  onZ(g, m, z + dir * 0.004, [[x0 + rail + 0.035, y0 + rail + 0.035, x1 - rail - 0.035, y1 - rail - 0.035]], dir);
+};
+{ // the counter: panels to the customer, open shelves with bags and a cash drawer behind
+  const g = 'shop_counter';
+  box(g, 'soot', 1, 0.1, 1.14, 0, 0.05, 0);
+  box(g, 'paint', 1, 0.96, 0.05, 0, 0.58, 0.605); // front
+  framed(g, 'paint', 'paint_dark', -0.49, 0.49, 0.12, 0.9, 0.63);
+  box(g, 'trim', 1, 0.045, 0.03, 0, 0.94, 0.645); box(g, 'trim', 1, 0.03, 0.02, 0, 0.115, 0.64);
+  box(g, 'paint_dark', 1, 0.03, 1.2, 0, 0.115, 0); box(g, 'paint_dark', 1, 0.025, 1.16, 0, 0.5, 0);
+  for (const s of [-1, 1]) box(g, 'paint', 0.03, 0.95, 1.2, s * 0.485, 0.585, -0.02);
+  box(g, 'paint', 1, 0.12, 0.04, 0, 1.0, -0.6);
+  box(g, 'paint', 0.88, 0.13, 0.03, 0, 0.88, -0.61); box(g, 'trim', 0.2, 0.025, 0.03, 0, 0.89, -0.64);
+  box(g, 'paper', 0.26, 0.16, 0.34, -0.26, 0.21, -0.35); box(g, 'plank_b', 0.3, 0.2, 0.36, 0.2, 0.23, -0.36); onZ(g, 'cream', -0.545, [[0.12, 0.2, 0.28, 0.26]], -1);
+  range(5).forEach((i) => box(g, i % 2 ? 'plank_a' : 'plank_b', 0.24, 0.022, 0.3, -0.24 + (i % 2) * 0.012, 0.525 + i * 0.022, -0.36)); // paper bags
+  box(g, 'red_dark', 0.1, 0.24, 0.26, 0.12, 0.635, -0.38); box(g, 'teal_dark', 0.08, 0.22, 0.26, 0.22, 0.625, -0.38); box(g, 'mustard', 0.07, 0.2, 0.25, 0.31, 0.615, -0.38);
+  box(g, 'top', 1, 0.06, 1.44, 0, 1.08, 0, 0); box(g, 'trim', 1, 0.03, 1.452, 0, 1.075, 0);
+}
+{ // outside to +x
+  const g = 'shop_counter_end';
+  box(g, 'paint', 0.03, 0.98, 1.26, 0, 0.56, 0); box(g, 'soot', 0.03, 0.09, 1.16, -0.02, 0.05, 0);
+  place(() => { framed(g, 'paint', 'paint_dark', -0.62, -0.005, 0.12, 0.98, 0.015); framed(g, 'paint', 'paint_dark', 0.005, 0.62, 0.12, 0.98, 0.015); }, 0, 0, 0, Math.PI / 2);
+  box(g, 'trim', 0.045, 0.045, 1.28, 0.012, 0.94, 0); box(g, 'top', 0.05, 0.06, 1.44, 0.015, 1.08, 0); box(g, 'trim', 0.05, 0.03, 1.452, 0.02, 1.075, 0);
+}
+{ // heavy cloth in pleats, gathered at the hooks and fuller at the hem; a hem band and a chain weight
+  const g = 'shop_curtain', n = 12, levels = [[2.5, 0.022, 0], [2.36, 0.036, 0.3], [1.3, 0.05, 0.5], [0.16, 0.066, 0.8], [0.03, 0.068, 0.8]];
+  const at = (i, [y, a, w]) => [-0.5 + i / n + (i % n ? Math.sin(i * 2.4) * 0.014 * w : 0), y, (i % 2 ? a : -a) * (0.8 + 0.2 * Math.cos(i % n * 1.7))];
+  for (const dir of [1, -1]) for (const [k, m] of ['cloth_a', 'cloth_a_lo', 'cloth_b', 'cloth_b_lo'].entries()) {
+    const list = [];
+    levels.slice(1).forEach((lo, j) => range(n).forEach((i) => { const c = (Math.floor(i / 2) % 2) * 2 + (i % 2); if (c === k) list.push([at(i, lo), at(i + 1, lo), at(i + 1, levels[j]), at(i, levels[j])]); }));
+    quads(g, m, list, [0, 0, dir]);
+  }
+  turned(g, 'metal_steel', 'x', [-0.5, 2.56, 0], [[0, 0.017], [1, 0.017]], 6);
+  range(6).forEach((i) => box(g, 'metal_dark', 0.012, 0.075, 0.05, -0.5 + (i + 0.5) / 6, 2.535, 0));
+}
+/* stock: a metre of it, front to +z, in runs of three as the shelves are filled */
+const run3 = (i) => ['stock_a', 'stock_b', 'stock_c'][Math.floor(i / 3) % 3];
+// (nobody sees the backs of the round ones, so only the four sides towards the room are drawn)
+const shown = (g, m, x, z, prof) => { const p = (k, r) => { const a = (k * 60 - 30) * Math.PI / 180; return [x + Math.cos(a) * r, z + Math.sin(a) * r]; };
+  const list = prof.slice(1).flatMap(([y1, r1], j) => range(4).map((k) => { const [y0, r0] = prof[j]; return [[p(k, r0), y0], [p(k + 1, r0), y0], [p(k + 1, r1), y1], [p(k, r1), y1]].map(([[u, w], y]) => [u, y, w]); }));
+  sheet(g, m, list.flat(), list.map((_, i) => range(4).map((k) => i * 4 + k)), (q) => [q[0] - x, 0, q[2] - z]); };
+range(18).forEach((i) => { // tins, two high
+  const g = 'shop_tins', k = i % 9, y = i > 8 ? 0.132 : 0, x = (k - 4) * 0.111;
+  shown(g, run3(k + (i > 8 ? 3 : 0)), x, 0, [[y, 0.049], [y + 0.11, 0.049]]); shown(g, 'metal_steel', x, 0, [[y + 0.11, 0.051], [y + 0.128, 0.051]]);
+  sheet(g, 'metal_steel', range(6).map((q) => { const a = (q * 60 - 30) * Math.PI / 180; return [x + Math.cos(a) * 0.051, y + 0.128, Math.sin(a) * 0.051]; }), [range(6)], () => [0, 1, 0]);
+  onZ(g, 'cream', 0.0515, [[x - 0.022, y + 0.03, x + 0.022, y + 0.08]]);
+});
+range(10).forEach((i) => { // packets of three sizes, now and then one pulled forward
+  const g = 'shop_boxes', h = [0.24, 0.2, 0.27][Math.floor(i / 3) % 3], x = (i - 4.5) * 0.1, z = i % 7 === 4 ? 0.02 : 0;
+  box(g, run3(i), 0.09, h, 0.13, x, h / 2, z);
+  onZ(g, 'cream', z + 0.0665, [[x - 0.045, h * 0.62, x + 0.045, h * 0.8]]); onZ(g, 'ink', z + 0.0665, [[x - 0.022, h * 0.22, x + 0.022, h * 0.45]]);
+});
+range(11).forEach((i) => { // bottles
+  const g = 'shop_bottles', x = (i - 5) * 0.091, k = Math.floor(i / 3) % 3, h = [0.29, 0.25, 0.28][k], r = [0.034, 0.04, 0.036][k];
+  shown(g, run3(i), x, 0, [[0, r], [h * 0.58, r], [h * 0.74, 0.014], [h * 0.92, 0.014]]);
+  shown(g, 'metal_trim', x, 0, [[h * 0.9, 0.018], [h, 0.016]]); onY(g, 'metal_trim', h, [[x - 0.013, -0.013, x + 0.013, 0.013]]);
+  shown(g, 'cream', x, 0, [[h * 0.16, r + 0.002], [h * 0.42, r + 0.002]]);
+});
+{ // the end of a shelf unit: pegboard with packets on hooks. One metre square, front to +z
+  const g = 'shop_pegs';
+  box(g, 'paint', 1, 1, 0.02, 0, 0.5, 0.01); both((s) => box(g, 'paint', 0.05, 1, 0.045, s * 0.475, 0.5, 0.022)); box(g, 'trim', 1, 0.05, 0.05, 0, 0.975, 0.025);
+  onZ(g, 'paint_dark', 0.0215, range(40).map((i) => { const x = -0.4 + (i % 8) * 0.114, y = 0.1 + Math.floor(i / 8) * 0.2; return [x - 0.008, y - 0.008, x + 0.008, y + 0.008]; }));
+  range(9).forEach((i) => { const x = (i % 3 - 1) * 0.29, y = 0.07 + Math.floor(i / 3) * 0.3; box(g, 'metal_steel', 0.012, 0.012, 0.1, x, y + 0.235, 0.07);
+    range(2).forEach((j) => { box(g, run3(i * 3 + Math.floor(i / 3) * 3), 0.2, 0.2, 0.02, x, y + 0.11, 0.05 + j * 0.035); }); onZ(g, 'cream', 0.0965, [[x - 0.1, y + 0.17, x + 0.1, y + 0.21]]); onZ(g, 'ink', 0.0965, [[x - 0.05, y + 0.06, x + 0.05, y + 0.12]]); });
+}
+{ // the closed side of a cabinet, a metre square, front to +z
+  const g = 'shop_side';
+  box(g, 'paint', 1, 1, 0.02, 0, 0.5, 0.01); framed(g, 'paint', 'paint_dark', -0.5, 0.5, 0.06, 0.5, 0.02); framed(g, 'paint', 'paint_dark', -0.5, 0.5, 0.5, 1, 0.02); box(g, 'soot', 1, 0.055, 0.03, 0, 0.0275, 0.014);
+}
+{ // the side or back of a drinks machine or a cooler: pressed ribs, louvres, a rating plate and a flex
+  const g = 'shop_steel_side';
+  box(g, 'paint', 1, 1, 0.02, 0, 0.5, 0.01, 0); both((s) => box(g, 'trim', 0.04, 1, 0.045, s * 0.48, 0.5, 0.022)); box(g, 'trim', 1, 0.03, 0.045, 0, 0.985, 0.022); box(g, 'soot', 1, 0.06, 0.04, 0, 0.03, 0.02);
+  rows(4, 0.19, (x) => box(g, 'paint', 0.09, 0.54, 0.018, x, 0.66, 0.028, 0.008));
+  range(6).forEach((i) => box(g, 'paint_dark', 0.62, 0.02, 0.03, -0.1, 0.11 + i * 0.037, 0.026, 0, -0.5));
+  box(g, 'metal_steel', 0.13, 0.06, 0.008, 0.32, 0.27, 0.024); onZ(g, 'ink', 0.0285, range(3).map((i) => [0.27, 0.252 + i * 0.015, 0.37, 0.258 + i * 0.015]));
+  both((s) => range(4).forEach((i) => box(g, 'metal_dark', 0.014, 0.008, 0.01, s * 0.48, 0.14 + i * 0.25, 0.048)));
+}
+{ // a glass cooler door, a metre by a metre
+  const g = 'shop_cool_door';
+  both((s) => { box(g, 'metal_steel', 0.055, 1, 0.05, s * 0.4725, 0.5, 0.025); box(g, 'black', 0.014, 0.93, 0.03, s * 0.44, 0.5, 0.02); });
+  for (const y of [0.02, 0.98]) box(g, 'metal_steel', 1, 0.04, 0.05, 0, y, 0.025);
+  box(g, 'black', 0.03, 0.22, 0.05, 0.43, 0.52, 0.085); both((s) => box(g, 'black', 0.03, 0.02, 0.06, 0.43, 0.52 + s * 0.1, 0.06));
+  quads(g, 'glass_pane', [[[-0.43, 0.04, 0.03], [0.43, 0.04, 0.03], [0.43, 0.96, 0.03], [-0.43, 0.96, 0.03]]], [0, 0, 1]);
+}
+{ // a diner booth's bench, front to +z
+  const g = 'shop_booth', w = 2.1;
+  box(g, 'metal_dark', w - 0.1, 0.1, 0.46, 0, 0.05, 0); box(g, 'paint_dark', w - 0.03, 0.26, 0.5, 0, 0.23, 0); box(g, 'metal_steel', w, 0.035, 0.53, 0, 0.115, 0);
+  rows(7, 0.292, (x) => { // stuffed channels, seat and back
+    loft(g, 'paint', [-1, -0.7, 0.7, 1].map((k) => { const i = Math.abs(k) === 1 ? 0.022 : 0; return [[-0.11, 0.36], [0.27 - i, 0.36], [0.285 - i, 0.43], [0.25 - i, 0.485 - i], [-0.11, 0.47 - i]].map(([z, y]) => [x + k * 0.143, y, z]); }));
+    loft(g, 'paint', [-1, -0.7, 0.7, 1].map((k) => { const i = Math.abs(k) === 1 ? 0.02 : 0; return [[-0.24, 0.42], [-0.075 - i, 0.42], [-0.05 - i, 0.7], [-0.09 - i, 1.0], [-0.24, 1.0]].map(([z, y]) => [x + k * 0.143, y, z]); }));
+  });
+  box(g, 'paint_dark', w, 0.7, 0.04, 0, 0.68, -0.255); framed(g, 'paint', 'paint_dark', -w / 2, 0, 0.36, 1.02, -0.262, -1); framed(g, 'paint', 'paint_dark', 0, w / 2, 0.36, 1.02, -0.262, -1);
+  box(g, 'cream', w + 0.02, 0.11, 0.2, 0, 1.075, -0.17, 0.02); box(g, 'cream', w, 0.022, 0.03, 0, 0.485, 0.262);
+  both((s) => { prism(g, 'paint_dark', [[-0.28, 0.1], [0.27, 0.1], [0.27, 0.5], [-0.03, 0.56], [-0.09, 1.02], [-0.28, 1.02]], s * w / 2 - 0.012, s * w / 2 + 0.012); });
+}
+{ // its table
+  const g = 'shop_booth_table', w = 1.9;
+  box(g, 'white', w, 0.035, 0.8, 0, 0.7825, 0, 0.008); box(g, 'metal_steel', w + 0.02, 0.05, 0.82, 0, 0.752, 0); both((s) => onZ(g, 'metal_dark', s * 0.4115, [[-0.94, 0.748, 0.94, 0.756]], s));
+  onY(g, 'cream_dark', 0.802, [[-0.86, -0.34, 0.86, -0.325], [-0.86, 0.325, 0.86, 0.34], [-0.86, -0.34, -0.845, 0.34], [0.845, -0.34, 0.86, 0.34]]);
+  both((s) => { turned(g, 'metal_steel', 'y', [s * 0.55, 0, 0], [[0, 0.2], [0.025, 0.2], [0.06, 0.06], [0.1, 0.045], [0.7, 0.045], [0.73, 0.12]], 8); });
+}
+{ // a ship's wheel on the wall, middle at the origin
+  const g = 'shop_wheel', n = 8, tau = Math.PI * 2, ring = (r, z, k) => [Math.cos((k / 16) * tau) * r, Math.sin((k / 16) * tau) * r, z];
+  for (const [k, m] of ['wood_light', 'wood'].entries()) range(n).forEach((i) => { const a = i * 2 + k; loft(g, m, [a, a + 1].map((q) => [ring(0.35, 0.03, q), ring(0.35, 0.09, q), ring(0.38, 0.105, q), ring(0.43, 0.105, q), ring(0.46, 0.09, q), ring(0.46, 0.03, q)])); });
+  range(16).forEach((q) => { const [a, b] = [ring(0.415, 0.107, q), ring(0.415, 0.107, q + 1)]; rod(g, 'metal_trim', a, b, 0.006, 0.02, [0, 0, 1]); });
+  range(n).forEach((i) => { const a = (i / n) * tau + tau / 32, d = [Math.cos(a), Math.sin(a), 0], p = (r) => [d[0] * r, d[1] * r, 0.06];
+    const lathe = [[0.07, 0.022], [0.16, 0.03], [0.24, 0.018], [0.34, 0.024], [0.46, 0.016], [0.5, 0.026], [0.57, 0.024], [0.6, 0.012]], u = [-d[1], d[0], 0];
+    loft(g, 'wood', lathe.map(([r, t]) => range(6).map((j) => { const b = (j / 6) * tau; return [p(r)[0] + u[0] * Math.cos(b) * t, p(r)[1] + u[1] * Math.cos(b) * t, 0.06 + Math.sin(b) * t]; }))); });
+  turned(g, 'wood_dark', 'z', [0, 0, 0], [[0, 0.12], [0.1, 0.12], [0.115, 0.1]], 8); turned(g, 'metal_trim', 'z', [0, 0, 0.11], [[0, 0.085], [0.02, 0.075], [0.045, 0.025]], 8);
+}
+{ // two crossed oars: leathers, painted tips, a lashing where they meet. Foot at y = 0
+  const g = 'shop_oars';
+  both((s) => { const t = 0.36 * s, at = (r, o, z) => [Math.sin(t) * r + Math.cos(t) * o, 0.86 + Math.cos(t) * r - Math.sin(t) * o, z + 0.035 + (s > 0 ? 0.045 : 0)];
+    const cut = (m, list) => loft(g, m, list.map(([r, w, d]) => range(6).map((j) => { const a = (j / 6) * Math.PI * 2; return at(r, Math.cos(a) * w, Math.sin(a) * d); })));
+    cut('wood_light', [[0.92, 0.012, 0.012], [0.9, 0.024, 0.024], [0.76, 0.02, 0.02], [0.74, 0.027, 0.027], [-0.3, 0.025, 0.025]]);
+    cut('brown', [[0.36, 0.032, 0.032], [0.14, 0.032, 0.032]]); cut('metal_trim', [[0.385, 0.038, 0.038], [0.36, 0.038, 0.038]]);
+    cut('wood_light', [[-0.28, 0.026, 0.026], [-0.4, 0.06, 0.018], [-0.6, 0.085, 0.012]]); cut('paint', [[-0.6, 0.086, 0.013], [-0.72, 0.09, 0.012]]); cut('cream', [[-0.72, 0.09, 0.012], [-0.75, 0.09, 0.012]]); cut('paint', [[-0.75, 0.09, 0.012], [-0.88, 0.08, 0.01]]); });
+  range(4).forEach((i) => rod(g, 'plank_c', [-0.06, 0.83 + i * 0.02, 0.09], [0.06, 0.83 + i * 0.02, 0.09], 0.016, 0.1)); both((s) => box(g, 'metal_dark', 0.03, 0.05, 0.05, s * 0.2, 1.36, 0.025));
+}
+/** A sealed carton: seam, tape down each end, a label and an arrow */
+const carton = (g, m, w, h, d, x, y, z, yaw = 0, mark = 'red') => place(() => {
+  box(g, m, w, h, d, 0, h / 2, 0); onY(g, 'plank_c', h + 0.0015, [[-w / 2, -0.032, w / 2, 0.032]]); both((s) => { onX(g, 'plank_c', s * (w / 2 + 0.0015), [[-0.032, h * 0.68, 0.032, h]], s);
+    onZ(g, 'cream', s * (d / 2 + 0.0015), [[-w * 0.34, h * 0.28, w * 0.06, h * 0.62]], s); onZ(g, 'ink', s * (d / 2 + 0.003), [[-w * 0.3, h * 0.48, -w * 0.02, h * 0.53], [-w * 0.3, h * 0.37, -w * 0.1, h * 0.42]], s);
+    onZ(g, mark, s * (d / 2 + 0.0015), [[w * 0.2, h * 0.2, w * 0.24, h * 0.55], [w * 0.3, h * 0.2, w * 0.34, h * 0.55], [w * 0.17, h * 0.55, w * 0.37, h * 0.6], [-w / 2, h * 0.86, w / 2, h * 0.93]], s); });
+}, x, y, z, yaw);
+{ // stockroom shelving, 1.4 m long and a metre deep
+  const g = 'shop_rack';
+  both((s) => both((t) => box(g, 'metal_dark', 0.045, 1.98, 0.045, s * 0.675, 0.99, t * 0.475)));
+  for (const y of [0.16, 0.85, 1.6]) { box(g, 'metal_steel', 1.36, 0.02, 0.96, 0, y, 0); both((t) => box(g, 'metal_dark', 1.36, 0.06, 0.02, 0, y - 0.01, t * 0.475)); }
+  both((s) => { rod(g, 'metal_dark', [s * 0.675, 0.2, -0.46], [s * 0.675, 0.82, 0.46], 0.02); rod(g, 'metal_dark', [s * 0.675, 0.88, 0.46], [s * 0.675, 1.56, -0.46], 0.02); });
+  carton(g, 'plank_a', 0.56, 0.42, 0.7, -0.34, 0.17, 0, 0.04); carton(g, 'plank_b', 0.5, 0.32, 0.62, 0.3, 0.17, 0.05, -0.08, 'teal'); carton(g, 'plank_c', 0.4, 0.2, 0.5, 0.32, 0.49, 0.03, 0.1, 'blue');
+  carton(g, 'plank_b', 0.5, 0.36, 0.66, 0.36, 0.86, 0, 0.05, 'orange'); carton(g, 'plank_c', 0.44, 0.44, 0.6, -0.4, 0.86, 0.05, -0.06); 
+  carton(g, 'plank_a', 0.46, 0.3, 0.6, -0.36, 1.61, 0, 0.08, 'green'); range(3).forEach((i) => box(g, i % 2 ? 'paper' : 'cream', 0.3, 0.07, 0.42, 0.06 + (i % 2) * 0.02, 1.645 + i * 0.07, 0)); turned(g, 'blue', 'y', [0.44, 1.61, 0.1], [[0, 0.11], [0.26, 0.12], [0.27, 0.13]], 8);
+}
+carton('shop_carton', 'plank_a', 0.6, 0.44, 0.5, 0, 0, 0, 0, 'orange');
+carton('shop_carton_low', 'plank_b', 0.6, 0.3, 0.46, 0, 0, 0, 0, 'teal');
+{ // a mop standing in its bucket
+  const g = 'shop_mop';
+  loft(g, 'mustard', [[0.05, 0.15, 0.12], [0.34, 0.2, 0.16]].map(([y, a, b]) => [[-a + 0.03, -b], [a - 0.03, -b], [a, -b + 0.03], [a, b - 0.03], [a - 0.03, b], [-a + 0.03, b], [-a, b - 0.03], [-a, -b + 0.03]].map(([x, z]) => [x, y, z])));
+  box(g, 'gap', 0.32, 0.012, 0.24, 0, 0.342, 0); box(g, 'metal_steel', 0.2, 0.1, 0.3, 0.1, 0.4, 0, 0.01); both((s) => both((t) => turned(g, 'black', 'x', [s * 0.13 - 0.012, 0.03, t * 0.1], [[0, 0.03], [0.024, 0.03]], 6)));
+  rod(g, 'wood_light', [-0.05, 0.3, 0], [-0.13, 1.5, -0.14], 0.03); box(g, 'cream_dark', 0.12, 0.14, 0.12, -0.05, 0.36, 0, 0.02);
 }
 
 await ba.asset.export(await finish(params.out));

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { HIDEOUT_AREAS, atHideoutRamp, hideoutAreaFrame } from '../data/hideoutAreas';
 import type { CityConfig, PropDef } from '../data/types';
-import { hasArt, type ArtPlacement } from './artModels';
+import { artParts, hasArt, type ArtPlacement } from './artModels';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
-import { mergeStreetArt, streetPlace } from './streetArt';
+import { mergeStreetArt, shade, StreetArt, streetMaterial, streetPlace } from './streetArt';
 
 /**
  * Shaped dressing for the upgrade hideout compounds (#197). The map data keeps simple boxes for collision; these
@@ -91,6 +91,11 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
   const sandbagMatrices: THREE.Matrix4[] = [];
 
   const yardCars: ArtPlacement[] = [];
+  /** the yards' library models; the ones people steer by at night (gates, barriers, booms) go in `lit` and catch more light */
+  const art = hasArt('st_booth');
+  const placed: ArtPlacement[] = [];
+  const lit: ArtPlacement[] = [];
+  const footFences = new StreetArt();
   for (const area of HIDEOUT_AREAS) {
     const prefix = `${area.id}_`;
     if (!city.props.some((p) => p.id.startsWith(prefix))) continue;
@@ -156,6 +161,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     const profile = new THREE.Shape([[-0.5, 0], [0.5, 0], [0.5, 0.09], [0.26, 0.33], [0.2, 1], [-0.2, 1], [-0.26, 0.33], [-0.5, 0.09]].map(([a, b]) => new THREE.Vector2(a, b)));
     for (const b of areaProps.filter((p) => /_barrier(_mid|_w|_m)?_\d+$/.test(p.id))) {
       const { len, wid, rotY } = axes(b);
+      if (art) {
+        lit.push(streetPlace('st_barrier', b.x, b.baseY, b.z, rotY, len / 1.9, b.height / 0.9, wid / 0.6));
+        continue;
+      }
       const geo = new THREE.ExtrudeGeometry(profile, { depth: len, bevelEnabled: false });
       geo.translate(0, 0, -len / 2);
       geo.scale(wid, b.height, 1);
@@ -172,6 +181,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     /* ---------------- sandbag nests: staggered courses of bags ---------------- */
     for (const s of areaProps.filter((p) => /_sandbags_\d+_-?1$/.test(p.id))) {
       const { len, wid, rotY } = axes(s);
+      if (art) {
+        placed.push(streetPlace('st_sandbags', s.x, s.baseY, s.z, rotY, len / 1.8, s.height / 0.95, wid / 0.7));
+        continue;
+      }
       const courses = 4;
       const ch = s.height / courses;
       for (let c = 0; c < courses; c++) {
@@ -273,7 +286,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
 
     /* ---------------- roof AC unit: casing, fan grille, fins ---------------- */
     const ac = P('roof_unit');
-    if (ac) {
+    if (ac && hasArt('ex_hvac')) {
+      const { len, wid, rotY } = axes(ac);
+      placed.push(streetPlace('ex_hvac', ac.x, ac.baseY, ac.z, rotY, len / 2.66, ac.height / 1.58, wid / 1.76));
+    } else if (ac) {
       add(new THREE.BoxGeometry(ac.width, ac.height - 0.1, ac.depth), mat(0xc7cac6, 0.6, 0.3), ac.x, ac.baseY + 0.1 + (ac.height - 0.1) / 2, ac.z);
       add(new THREE.BoxGeometry(ac.width + 0.1, 0.1, ac.depth + 0.1), steel, ac.x, ac.baseY + 0.05, ac.z);
       const fan = add(new THREE.CylinderGeometry(Math.min(ac.width, ac.depth) * 0.36, Math.min(ac.width, ac.depth) * 0.36, 0.06, 14), mat(0x2b2f33, 0.5, 0.5),
@@ -288,6 +304,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
 
     /* ---------------- tyre stacks ---------------- */
     for (const tyres of areaProps.filter((p) => p.id.endsWith('_tyres'))) {
+      if (art) {
+        placed.push(streetPlace('st_tyres', tyres.x, tyres.baseY, tyres.z, 0, tyres.width / 2, tyres.height / 1.1, tyres.depth / 2));
+        continue;
+      }
       for (const [dx, dz, count] of [[-0.5, -0.5, 3], [0.5, 0.4, 2], [-0.4, 0.55, 1]] as const) {
         for (let k = 0; k < count; k++) {
           const t = add(new THREE.TorusGeometry(0.4, 0.16, 6, 12), tyre, tyres.x + dx, tyres.baseY + 0.16 + k * 0.33, tyres.z + dz);
@@ -299,6 +319,11 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     /* ---------------- vans: a tall box body on wheels, a raked windscreen, a stripe down each side (#229) ---------------- */
     for (const v of areaProps.filter((p) => p.id.endsWith('_van'))) {
       const { len, wid, rotY } = axes(v);
+      if (art) {
+        placed.push(streetPlace(v.id.endsWith('_wreck_van') ? 'st_van_wreck' : 'st_van', v.x, v.baseY, v.z, rotY, len / 5.2, v.height / 2.3, wid / 2.1,
+          { paint: v.color, paint_lo: shade(v.color, 0.62) }));
+        continue;
+      }
       const g = new THREE.Group();
       g.position.set(v.x, v.baseY, v.z);
       g.rotation.y = rotY;
@@ -336,6 +361,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     /* ---------------- a boat on its trailer: a frame on two wheels, a white hull with a stripe and a windscreen ---------------- */
     for (const p of areaProps.filter((q) => q.id.endsWith('_trailer'))) {
       const { len, wid, rotY } = axes(p);
+      if (art) {
+        placed.push(streetPlace('st_boat_trailer', p.x, p.baseY, p.z, rotY, len / 6.4, p.height / 1.2, wid / 2.4, { paint_trim: 0x2f5f8a }));
+        continue;
+      }
       const g = new THREE.Group();
       g.position.set(p.x, p.baseY, p.z);
       g.rotation.y = rotY;
@@ -374,6 +403,14 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     /* ---------------- pallet stacks: slatted pallets under shrink-wrapped cartons, with a strap ---------------- */
     for (const p of areaProps.filter((q) => q.id.endsWith('_pallets'))) {
       const { len, wid, rotY } = axes(p);
+      if (art) {
+        // a tall stack is one loaded pallet on another; together they are 1.57 m
+        const tall = p.height > 1.3;
+        const k = p.height / (tall ? 1.57 : 0.97);
+        if (tall) placed.push(streetPlace('st_pallet_low', p.x, p.baseY, p.z, rotY, len / 1.2, k, wid));
+        placed.push(streetPlace('st_pallet_high', p.x, p.baseY + (tall ? 0.6 * k : 0), p.z, rotY, len / 1.2, k, wid));
+        continue;
+      }
       const wood = litMat(0x8a6a42, 0.9);
       const load = litMat(0xb08a5a, 0.85);
       const palletH = 0.14;
@@ -393,6 +430,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
 
     /* ---------------- oil drums: four 55-gallon drums with rims and a hazard band ---------------- */
     for (const p of areaProps.filter((q) => q.id.endsWith('_drums'))) {
+      if (art) {
+        placed.push(streetPlace('st_drum_four', p.x, p.baseY, p.z, 0, p.width / 1.6, p.height, p.depth / 1.6, { metal_drum: p.color, metal_drum_lo: shade(p.color, 0.66) }));
+        continue;
+      }
       const paint = litMat(p.color, 0.6, 0.35);
       const rim = mat(new THREE.Color(p.color).multiplyScalar(0.55).getHex(), 0.5, 0.5);
       const r = Math.min(p.width, p.depth) / 4 - 0.03;
@@ -411,7 +452,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
 
     /* ---------------- the vehicle gate's leaf: a barred steel gate, slid back along the fence ---------------- */
     const leafProp = P('gate_leaf');
-    if (leafProp) {
+    if (leafProp && art) {
+      const { len, rotY } = axes(leafProp);
+      lit.push(streetPlace('st_gate_leaf', leafProp.x, leafProp.baseY, leafProp.z, rotY, len / 8, leafProp.height / 2.1, 1));
+    } else if (leafProp) {
       const { len, rotY } = axes(leafProp);
       const g = new THREE.Group();
       g.position.set(leafProp.x, leafProp.baseY, leafProp.z);
@@ -463,7 +507,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const g = new THREE.Group();
       g.position.set(x, y, z);
       g.rotation.y = Math.atan2(dir[0], dir[1]);
-      if (post !== null) {
+      if (art) {
+        placed.push(streetPlace('st_flood', x, y, z, g.rotation.y));
+        if (post !== null) placed.push(streetPlace('st_flood_pole', x, y, z, g.rotation.y, 1, (y - post) / 2.7, 1));
+      } else if (post !== null) {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, y - post, 6), steel);
         pole.position.y = -(y - post) / 2;
         g.add(pole);
@@ -476,8 +523,10 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const housing = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.28), mat(0x2f3438, 0.5, 0.5));
       const lens = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 0.04), floodGlass);
       lens.position.z = 0.15;
-      head.add(housing, lens);
-      g.add(arm, head);
+      if (art) head.add(lens);
+      else head.add(housing, lens);
+      if (!art) g.add(arm);
+      g.add(head);
       g.traverse((o) => { o.castShadow = true; });
       root.add(g);
       pool(poolAt.x, f.G, poolAt.z, poolSize, floodPoolMat);
@@ -526,17 +575,19 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     const hinge = f.at(-f.hw, sg.v0 - 0.25);
     const head = f.at(-f.hw, (sg.v0 + sg.v1) / 2);
     const vAlongX = Math.abs(f.nx) > 0.5;
-    add(new THREE.BoxGeometry(vAlongX ? sg.v1 - sg.v0 + 0.9 : 0.16, 0.16, vAlongX ? 0.16 : sg.v1 - sg.v0 + 0.9), hazardLit, head.x, f.G + 2.48, head.z);
+    if (art) lit.push(streetPlace('st_gate_header', head.x, f.G + 2.48, head.z, vAlongX ? 0 : Math.PI / 2, sg.v1 - sg.v0 + 0.9, 1, 1));
+    else add(new THREE.BoxGeometry(vAlongX ? sg.v1 - sg.v0 + 0.9 : 0.16, 0.16, vAlongX ? 0.16 : sg.v1 - sg.v0 + 0.9), hazardLit, head.x, f.G + 2.48, head.z);
     const leafEnd = f.at(-f.hw + 1.7, sg.v0 - 0.25);
     const leaf = new THREE.Group();
     leaf.position.set((hinge.x + leafEnd.x) / 2, f.G, (hinge.z + leafEnd.z) / 2);
     leaf.rotation.y = Math.atan2(leafEnd.z - hinge.z, -(leafEnd.x - hinge.x));
-    for (const y of [0.15, 2]) {
+    if (art) lit.push(streetPlace('st_side_leaf', leaf.position.x, leaf.position.y, leaf.position.z, leaf.rotation.y));
+    else for (const y of [0.15, 2]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.07, 0.07), hazardLit);
       rail.position.y = y;
       leaf.add(rail);
     }
-    for (let k = 0; k <= 5; k++) {
+    if (!art) for (let k = 0; k <= 5; k++) {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.85, 0.05), hazardLit);
       bar.position.set(-0.8 + k * 0.32, 1.07, 0);
       leaf.add(bar);
@@ -548,10 +599,12 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const footV = sg.v0 - 1 - 12.6;
       for (const u of [-f.hw - 3, -f.hw - 0.2]) {
         const p = f.at(u, footV);
-        add(new THREE.BoxGeometry(0.32, 2.6, 0.32), hazardLit, p.x, 1.3, p.z);
+        if (art) lit.push(streetPlace('st_gatepost', p.x, 0, p.z, 0, 0.32 / 0.5, 2.6 / 2.4, 0.32 / 0.5));
+        else add(new THREE.BoxGeometry(0.32, 2.6, 0.32), hazardLit, p.x, 1.3, p.z);
       }
       const top = f.at(-f.hw - 1.6, footV);
-      add(new THREE.BoxGeometry(vAlongX ? 0.18 : 3.02, 0.18, vAlongX ? 3.02 : 0.18), hazardLit, top.x, 2.6, top.z);
+      if (art) lit.push(streetPlace('st_gate_header', top.x, 2.6, top.z, vAlongX ? Math.PI / 2 : 0, 3.02, 1.1, 1.1));
+      else add(new THREE.BoxGeometry(vAlongX ? 0.18 : 3.02, 0.18, vAlongX ? 3.02 : 0.18), hazardLit, top.x, 2.6, top.z);
       add(new THREE.BoxGeometry(0.5, 0.16, 0.3), lampGlass, top.x, 2.79, top.z);
       pool(top.x, 0, top.z, 9);
       // short fence panels either side, so the frame is a gate in a fence, not a frame on its own
@@ -559,6 +612,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       for (const [ua, ub] of [[-f.hw - 6.5, -f.hw - 3.15], [-f.hw - 0.05, -f.hw + 0.6]] as const) {
         const c = f.at((ua + ub) / 2, footV);
         const L = ub - ua;
+        if (footFences.prop({ id: `${prefix}foot_fence`, kind: 'railing', x: c.x, z: c.z, baseY: 0, width: vAlongX ? 0.1 : L, depth: vAlongX ? L : 0.1, height: 2.4, yaw: 0, solid: false, color: 0x8a9396 })) continue;
         for (const y of [0.2, 1.2, 2.2]) add(new THREE.BoxGeometry(vAlongX ? 0.07 : L, 0.07, vAlongX ? L : 0.07), fenceMat, c.x, y, c.z);
         for (let k = 0; k <= Math.round(L / 1.1); k++) {
           const q = f.at(ua + (L * k) / Math.round(L / 1.1), footV);
@@ -569,12 +623,13 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const lh = f.at(-f.hw - 3, footV - 0.8);
       footLeaf.position.set(lh.x, 0, lh.z);
       footLeaf.rotation.y = Math.atan2(-f.nx, -f.nz) + Math.PI / 2;
-      for (const y of [0.15, 2]) {
+      if (art) lit.push(streetPlace('st_side_leaf', lh.x, 0, lh.z, footLeaf.rotation.y));
+      else for (const y of [0.15, 2]) {
         const rail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.07, 0.07), hazardLit);
         rail.position.y = y;
         footLeaf.add(rail);
       }
-      for (let k = 0; k <= 5; k++) {
+      if (!art) for (let k = 0; k <= 5; k++) {
         const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.85, 0.05), hazardLit);
         bar.position.set(-0.8 + k * 0.32, 1.07, 0);
         footLeaf.add(bar);
@@ -586,22 +641,29 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     const booth = P('booth');
     if (booth) {
       const wall = mat(booth.color, 0.8);
-      add(new THREE.BoxGeometry(booth.width, 1.0, booth.depth), wall, booth.x, booth.baseY + 0.5, booth.z);
+      if (art) placed.push(streetPlace('st_booth', booth.x, booth.baseY, booth.z, 0, booth.width / 2.2, booth.height / 2.7, booth.depth / 2.2,
+        { paint: booth.color, paint_hi: shade(booth.color, 1.12), paint_lo: shade(booth.color, 0.55) }));
+      else add(new THREE.BoxGeometry(booth.width, 1.0, booth.depth), wall, booth.x, booth.baseY + 0.5, booth.z);
       add(new THREE.BoxGeometry(booth.width - 0.05, 1.1, booth.depth - 0.05), windowGlow, booth.x, booth.baseY + 1.55, booth.z);
-      for (const s of [-1, 1]) for (const t of [-1, 1]) {
+      if (!art) for (const s of [-1, 1]) for (const t of [-1, 1]) {
         add(new THREE.BoxGeometry(0.12, 1.1, 0.12), wall, booth.x + s * (booth.width / 2 - 0.06), booth.baseY + 1.55, booth.z + t * (booth.depth / 2 - 0.06));
       }
-      add(new THREE.BoxGeometry(booth.width + 0.6, 0.18, booth.depth + 0.6), mat(0x3e4246, 0.7), booth.x, booth.baseY + 2.2, booth.z);
-      add(new THREE.BoxGeometry(booth.width + 0.62, 0.1, booth.depth + 0.62), hazard, booth.x, booth.baseY + 2.08, booth.z);
-      add(new THREE.BoxGeometry(booth.width * 0.7, 0.4, booth.depth * 0.7), mat(0x3e4246, 0.7), booth.x, booth.baseY + 2.49, booth.z);
+      if (!art) {
+        add(new THREE.BoxGeometry(booth.width + 0.6, 0.18, booth.depth + 0.6), mat(0x3e4246, 0.7), booth.x, booth.baseY + 2.2, booth.z);
+        add(new THREE.BoxGeometry(booth.width + 0.62, 0.1, booth.depth + 0.62), hazard, booth.x, booth.baseY + 2.08, booth.z);
+        add(new THREE.BoxGeometry(booth.width * 0.7, 0.4, booth.depth * 0.7), mat(0x3e4246, 0.7), booth.x, booth.baseY + 2.49, booth.z);
+      }
       pool(booth.x, booth.baseY, booth.z, 10);
       // the boom at the foot of the ramp, on the far side of the ramp from the compound's sign: it lies shut across
       // the ramp, and swings up while a vehicle is at the foot or on the ramp (#229)
       const foot = f.at(f.gateU - 3.9, -f.RAMP - 0.6);
-      add(new THREE.BoxGeometry(0.55, 1.1, 0.55), mat(0xd9d6cc, 0.7), foot.x, 0.55, foot.z);
-      add(new THREE.BoxGeometry(0.6, 0.12, 0.6), hazard, foot.x, 0.2, foot.z);
+      if (art) lit.push(streetPlace('st_boom_post', foot.x, 0, foot.z, Math.atan2(-f.rz, f.rx)));
+      else {
+        add(new THREE.BoxGeometry(0.55, 1.1, 0.55), mat(0xd9d6cc, 0.7), foot.x, 0.55, foot.z);
+        add(new THREE.BoxGeometry(0.6, 0.12, 0.6), hazard, foot.x, 0.2, foot.z);
+      }
       // a red warning lamp on the post's head, lit by day and glowing at night
-      add(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 10), mat(0x2b2d30, 0.6, 0.5), foot.x, 1.2, foot.z);
+      if (!art) add(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 10), mat(0x2b2d30, 0.6, 0.5), foot.x, 1.2, foot.z);
       add(new THREE.SphereGeometry(0.14, 10, 6), glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xff3a2a, emissive: 0xff2a1a, roughness: 0.3 }),
         'emissiveIntensity', 0.6, 3), foot.x, 1.36, foot.z);
       pool(foot.x, 0, foot.z, 14, floodPoolMat);
@@ -610,32 +672,41 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       arm.rotation.order = 'YXZ';
       arm.rotation.set(0, Math.atan2(-f.rz, f.rx), BOOM_SHUT);
       const segs = 8;
-      // a thick arm in bold red and white bands, which catch a little light even by day
-      const band = (color: number) => glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(color), emissive: color, roughness: 0.5, flatShading: true }),
-        'emissiveIntensity', 0.12, 0.6);
-      const [red, white] = [band(0xd42a1e), band(0xf6f3ea)];
-      for (let k = 0; k < segs; k++) {
-        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.2), k % 2 ? red : white);
-        seg.position.x = 0.3 + 0.45 + k * 0.9;
-        arm.add(seg);
+      if (art) {
+        for (const { geometry, finish } of artParts('st_boom_arm')) {
+          const part = new THREE.Mesh(geometry, streetMaterial(finish, 0.6));
+          part.castShadow = true;
+          arm.add(part);
+        }
+      } else {
+        // a thick arm in bold red and white bands, which catch a little light even by day
+        const band = (color: number) => glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(color), emissive: color, roughness: 0.5, flatShading: true }),
+          'emissiveIntensity', 0.12, 0.6);
+        const [red, white] = [band(0xd42a1e), band(0xf6f3ea)];
+        for (let k = 0; k < segs; k++) {
+          const seg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.2), k % 2 ? red : white);
+          seg.position.x = 0.3 + 0.45 + k * 0.9;
+          arm.add(seg);
+        }
+        // a round STOP disc hung from the middle of the arm
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 16), red);
+        disc.rotation.x = Math.PI / 2;
+        disc.position.set(0.3 + segs * 0.45, -0.38, 0);
+        const discRim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.04, 16), white);
+        discRim.rotation.x = Math.PI / 2;
+        discRim.position.set(0.3 + segs * 0.45, -0.38, 0);
+        arm.add(disc, discRim);
+        // a counterweight behind the pivot
+        const weight = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.26, 0.2), new THREE.MeshStandardMaterial({ color: eraGrade(0x3e4246), roughness: 0.6, metalness: 0.4, flatShading: true }));
+        weight.position.x = -0.3;
+        arm.add(weight);
       }
-      // a round STOP disc hung from the middle of the arm
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 16), red);
-      disc.rotation.x = Math.PI / 2;
-      disc.position.set(0.3 + segs * 0.45, -0.38, 0);
-      const discRim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.04, 16), white);
-      discRim.rotation.x = Math.PI / 2;
-      discRim.position.set(0.3 + segs * 0.45, -0.38, 0);
-      arm.add(disc, discRim);
-      // a counterweight behind the pivot
-      const weight = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.26, 0.2), new THREE.MeshStandardMaterial({ color: eraGrade(0x3e4246), roughness: 0.6, metalness: 0.4, flatShading: true }));
-      weight.position.x = -0.3;
-      arm.add(weight);
       root.add(arm);
       // the fork the arm rests in when shut, just past the far side of the ramp
       const rest = f.at(f.gateU - 3.9 + 0.3 + segs * 0.9 - 0.2, -f.RAMP - 0.6);
-      add(new THREE.BoxGeometry(0.16, 0.94, 0.16), mat(0xd9d6cc, 0.7), rest.x, 0.47, rest.z);
-      add(new THREE.BoxGeometry(0.2, 0.06, 0.2), hazard, rest.x, 0.92, rest.z);
+      if (art) lit.push(streetPlace('st_boom_rest', rest.x, 0, rest.z, arm.rotation.y));
+      else add(new THREE.BoxGeometry(0.16, 0.94, 0.16), mat(0xd9d6cc, 0.7), rest.x, 0.47, rest.z);
+      if (!art) add(new THREE.BoxGeometry(0.2, 0.06, 0.2), hazard, rest.x, 0.92, rest.z);
       booms.push({ arm, area, angle: BOOM_SHUT });
     }
   }
@@ -654,7 +725,9 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     bags.castShadow = bags.receiveShadow = true;
     root.add(bags);
   }
-  mergeStreetArt(root, yardCars);
+  mergeStreetArt(root, [...yardCars, ...placed]);
+  mergeStreetArt(root, lit, 0.45);
+  footFences.build(root);
   let lastSec: number | null = null;
   return {
     group: root,

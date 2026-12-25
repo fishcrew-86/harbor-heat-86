@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
-import { createRoomArt, hangCeiling, hangPrint, lineWall, pilasters, tileFloor, type WallStyle } from './landmarkArt';
+import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, pilasters, tileFloor, type WallStyle } from './landmarkArt';
 
 /** Harbor City Hall & Courthouse (#209) dressing, in local metres around (CX, CZ). */
 export function dressCityHall(group: THREE.Group): void {
@@ -198,19 +198,23 @@ export function dressCityHall(group: THREE.Group): void {
   cyl(navy, 0.85, 0.04, 0, 0.075, -6.0, 24);
 
   // City Clerk / Community Service counter
+  const at = mapFurniture(room, 'bldg_city_hall');
+  const clerk = at('ch_clerk_counter');
   if (shaped) {
-    room.counter(-9.2, -5.8, 5.7, 1.18, 1.12, Math.PI);
-    room.art('lm_terminal', -10.5, 1.18, -5.7);
-    room.art('lm_papers', -8.2, 1.18, -5.8, Math.PI);
-    room.art('lm_papers', -7.3, 1.18, -5.65, 2.6);
-    for (const dx of [-1.6, 1.4]) room.art('lm_court_chair', -9.2 + dx, 0.06, -4.6, Math.PI);
+    const dy = clerk.h + 0.08;
+    clerk.counter(Math.PI, [0.1, 0.08, 0.12]);
+    clerk.art('lm_terminal', { dx: -1.3, dy, dz: 0.1 });
+    clerk.art('lm_papers', { dx: 1, dy, yaw: Math.PI });
+    clerk.art('lm_papers', { dx: 1.9, dy, dz: 0.15, yaw: 2.6 });
+    for (const dx of [-1.6, 1.4]) clerk.art('lm_court_chair', { dx, dy: 0.06, dz: 1.2, yaw: Math.PI });
   } else {
     // City Clerk / Community Service counter details
-    box(marble, 5.7, 0.08, 1.12, -9.2, 1.14, -5.8);
-    box(gold, 5.7, 0.06, 0.06, -9.2, 1.24, -6.28);
-    box(std(0xd6d2c6, 0.5), 0.48, 0.38, 0.4, -10.5, 1.37, -5.8);
-    box(crtGlow, 0.36, 0.26, 0.04, -10.5, 1.38, -5.58);
-    box(white, 0.4, 0.08, 0.3, -8.2, 1.22, -5.8);
+    const { x, z } = clerk;
+    box(marble, 5.7, 0.08, 1.12, x, 1.14, z);
+    box(gold, 5.7, 0.06, 0.06, x, 1.24, z - 0.48);
+    box(std(0xd6d2c6, 0.5), 0.48, 0.38, 0.4, x - 1.3, 1.37, z);
+    box(crtGlow, 0.36, 0.26, 0.04, x - 1.3, 1.38, z + 0.22);
+    box(white, 0.4, 0.08, 0.3, x + 1, 1.22, z);
   }
   // Community Service trash-bag dispenser bin beside the clerk desk
   box(navy, 0.8, 0.9, 0.7, -12.6, 0.45, -5.8);
@@ -219,10 +223,11 @@ export function dressCityHall(group: THREE.Group): void {
   signFace('COURTROOM 1', 'HARBOR COUNTY SUPERIOR COURT', 4.8, 0.9, 0, 4.4, -1.72, Math.PI);
 
   // Lobby waiting benches backs & armrests
-  for (const z of [-7.8, -4.4]) {
-    if (room.art('lm_pew', 8.5, 0, z, Math.PI)) continue;
-    box(mahogany, 3.2, 0.55, 0.1, 8.5, 0.82, z + 0.3);
-    for (const dx of [-1.55, 1.55]) box(gold, 0.08, 0.4, 0.65, 8.5 + dx, 0.72, z);
+  for (const id of ['ch_lobby_bench_n', 'ch_lobby_bench_s']) {
+    const bench = at(id);
+    if (bench.art('lm_pew', { yaw: Math.PI, fit: [3.2, 0.55, 0.7] })) continue;
+    box(mahogany, bench.w, 0.55, 0.1, bench.x, 0.82, bench.z + 0.3);
+    for (const dx of [-1.55, 1.55]) box(gold, 0.08, 0.4, 0.65, bench.x + dx, 0.72, bench.z);
   }
   light(0xfff1d6, 44, 32, 0, 4.2, -6.0);
 
@@ -257,24 +262,29 @@ export function dressCityHall(group: THREE.Group): void {
   hangCeiling(room, 'coffers', 29.28, 8.96, 0, top, -6.16, 0xe9e0cc, 0xcdbfa2);
   hangCeiling(room, 'coffers', 29.28, 11.96, 0, top, 4.66, 0xe9e0cc, 0xcdbfa2);
   // Raised Judge's Bench + high-back leather chair + gavel + Superior Court emblem wall
+  const judge = at('ch_judge_bench');
   if (shaped) {
-    room.counter(0, 7.8, 6.4, 1.45, 1.95, Math.PI);
-    room.art('lm_judge_chair', 0, 0.06, 9.4, Math.PI);
-    room.art('lm_gavel', -0.7, 1.45, 7.7, 2.6);
-    room.art('lm_papers', 0.7, 1.45, 7.9);
-    for (const s of [-1, 1]) room.art('lm_flag', s * 3.6, 0.06, 9.9, Math.PI, 1, s > 0 ? { paint: 0xb03a34 } : { paint: 0x34558a });
+    const dy = judge.h + 0.1;
+    judge.counter(Math.PI, [0.2, 0.1, 0.15]);
+    judge.art('lm_judge_chair', { dy: 0.06, dz: 1.6, yaw: Math.PI });
+    judge.art('lm_gavel', { dx: -0.7, dy, dz: -0.1, yaw: 2.6 });
+    judge.art('lm_papers', { dx: 0.7, dy, dz: 0.1 });
+    for (const s of [-1, 1]) judge.art('lm_flag', { dx: s * 3.6, dy: 0.06, dz: 2.1, yaw: Math.PI, tint: s > 0 ? { paint: 0xb03a34 } : { paint: 0x34558a } });
     // the witness box and the jury's: panelled rails round their chairs
-    room.counter(-4.8, 6.78, 1.6, 1.1, 0.14, Math.PI);
-    for (const s of [-1, 1]) room.counter(-4.8 + s * 0.73, 7.4, 1.4, 1.1, 0.14, (s * Math.PI) / 2);
-    room.art('lm_court_chair', -4.8, 0.06, 7.5, Math.PI);
-    room.counter(-11.37, 4.4, 6.2, 1.1, 0.14, Math.PI / 2);
-    for (const s of [-1, 1]) room.counter(-12.4, 4.4 + s * 3.03, 2.2, 1.1, 0.14, s > 0 ? 0 : Math.PI);
-    for (let i = 0; i < 12; i++) room.art('lm_court_chair', i < 6 ? -12.0 : -13.0, 0.06, 1.95 + (i % 6) * 0.98, Math.PI / 2);
+    const witness = at('ch_witness_box');
+    witness.rail(0, 0.08 - witness.d / 2, witness.w, Math.PI, 0);
+    for (const s of [-1, 1]) witness.rail(s * (witness.w / 2 - 0.07), 0, witness.d, (s * Math.PI) / 2, 0);
+    witness.art('lm_court_chair', { dy: 0.06, dz: 0.1, yaw: Math.PI });
+    const jury = at('ch_jury_box');
+    jury.rail(jury.w / 2 - 0.07, 0, jury.d, Math.PI / 2, 0.05);
+    for (const s of [-1, 1]) jury.rail(0, s * (jury.d / 2 - 0.07), jury.w, s > 0 ? 0 : Math.PI, 0.05);
+    for (let i = 0; i < 12; i++) jury.art('lm_court_chair', { dx: i < 6 ? 0.4 : -0.6, dy: 0.06, dz: ((i % 6) - 2.5) * 0.98, yaw: Math.PI / 2 });
   } else {
-    box(mahogany, 6.4, 0.1, 1.95, 0, 1.4, 7.8);
-    box(gold, 6.4, 0.08, 0.08, 0, 1.48, 6.86);
-    box(leather, 0.9, 1.35, 0.8, 0, 1.15, 9.2); // judge's chair
-    box(gold, 0.28, 0.08, 0.22, 0, 1.49, 7.35); // gavel block
+    const { x, z } = judge;
+    box(mahogany, 6.4, 0.1, 1.95, x, 1.4, z);
+    box(gold, 6.4, 0.08, 0.08, x, 1.48, z - 0.94);
+    box(leather, 0.9, 1.35, 0.8, x, 1.15, z + 1.4); // judge's chair
+    box(gold, 0.28, 0.08, 0.22, x, 1.49, z - 0.45); // gavel block
   }
   signFace('HARBOR COUNTY COURT', 'HON. PRESIDING JUSTICE', 6.8, 1.4, 0, 4.8, 10.55, Math.PI);
   // Past mayors in the lobby, the county's founders in court
@@ -297,20 +307,21 @@ export function dressCityHall(group: THREE.Group): void {
   }
 
   // Counsel tables (chairs, legal pads) + jury box benches + public gallery pew backs
+  const counsel = ['ch_counsel_w', 'ch_counsel_e'].map(at);
   if (shaped) {
-    for (const x of [-4.2, 4.2]) {
-      room.art('lm_court_table', x, 0, 3.6);
-      for (const dx of [-0.8, 0.8]) { room.art('lm_papers', x + dx, 0.858, 3.45, Math.PI); room.art('lm_court_chair', x + dx, 0.06, 2.6); }
+    for (const table of counsel) {
+      table.art('lm_court_table', { fit: [3.2, 0.85, 1.1] });
+      for (const dx of [-0.8, 0.8]) { table.art('lm_papers', { dx, dy: table.h + 0.008, dz: -0.15, yaw: Math.PI }); table.art('lm_court_chair', { dx, dy: 0.06, dz: -1 }); }
     }
-    for (const x of [-5.8, 5.8]) room.art('lm_pew', x, 0, 0.4, 0, [1.4375, 1.15, 1.05]);
+    for (const id of ['ch_pew_w', 'ch_pew_e']) at(id).art('lm_pew', { fit: [3.2, 0.9 / 1.15, 0.75 / 1.05] });
   } else {
-    for (const x of [-4.2, 4.2]) {
-      box(white, 0.36, 0.04, 0.28, x - 0.6, 0.87, 3.5);
-      box(white, 0.36, 0.04, 0.28, x + 0.6, 0.87, 3.5);
-      for (const dx of [-0.8, 0.8]) box(leather, 0.55, 0.85, 0.55, x + dx, 0.45, 2.6);
+    for (const { x, z } of counsel) {
+      for (const dx of [-0.6, 0.6]) box(white, 0.36, 0.04, 0.28, x + dx, 0.87, z - 0.1);
+      for (const dx of [-0.8, 0.8]) box(leather, 0.55, 0.85, 0.55, x + dx, 0.45, z - 1);
     }
-    box(gold, 2.3, 0.06, 6.3, -12.4, 1.1, 4.4);
-    for (const x of [-5.8, 5.8]) box(mahogany, 4.6, 0.45, 0.1, x, 1.1, 0.06);
+    const jury = at('ch_jury_box');
+    box(gold, jury.w + 0.1, 0.06, jury.d + 0.1, jury.x, 1.1, jury.z);
+    for (const { x, z, w } of ['ch_pew_w', 'ch_pew_e'].map(at)) box(mahogany, w, 0.45, 0.1, x, 1.1, z - 0.34);
   }
 
   // Overhead courtroom chandeliers / warm lighting

@@ -3,6 +3,8 @@ import { getHideoutListing, hideoutBackYaw, hideoutHasRearDoor, hideoutKeypadLoc
 import type { BuildingDef } from '../data/types';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
+import { nearOnly } from './nearDetail';
+import { bayFloor } from './roomPatterns';
 import { PRINTS, type PrintName } from './roomPrints';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, shade, type CeilingKind, type RoomArt, type WallStyle } from './landmarkArt';
 
@@ -297,10 +299,17 @@ function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: Hideo
   hangCeiling(room, look.ceiling, ix * 2, iz * 2, 0, top, 0, look.deck, look.beam);
 
   // a poured floor in bays, no two quite the same grey
-  room.box(shade(look.floor, 0.72), ix * 2, 0.004, iz * 2, 0, 0.061, 0);
-  const [nx, nz] = [Math.round(ix / 1.25), Math.round(iz / 1.25)];
-  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
-    room.box(shade(look.floor, 0.94 + (((i * 7 + k * 5) % 6) / 5) * 0.1), (ix * 2) / nx - 0.03, 0.008, (iz * 2) / nz - 0.03, -ix + ((i + 0.5) * ix * 2) / nx, 0.064, -iz + ((k + 0.5) * iz * 2) / nz);
+  room.box(look.floor, ix * 2, 0.006, iz * 2, 0, 0.061, 0);
+  const map = bayFloor(eraGrade(look.floor));
+  if (map) { // painted, as real 3 cm gaps break into dashes a few metres off
+    const geo = new THREE.PlaneGeometry(ix * 2, iz * 2);
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < 4; i++) uv.setXY(i, (uv.getX(i) * Math.round(ix / 1.25)) / 4, (uv.getY(i) * Math.round(iz / 1.25)) / 4);
+    const floor = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.85 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0.068;
+    floor.receiveShadow = true;
+    root.add(nearOnly(new THREE.Group().add(floor), SEEN_FROM));
   }
   room.art('room_drain', -1.4, 0.066, 0.1);
   if (look.theme === 'garage' || look.theme === 'salvage') for (const s of [-1, 1]) room.box(0xd9b23c, 0.12, 0.006, 3.4, s * (doorWidth / 2 - 0.5), 0.069, -iz + 1.9);
@@ -315,7 +324,7 @@ function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: Hideo
 
   const [byBench, onWest, byDoor] = POSTERS[look.theme];
   hangPrint(root, room, byBench, PRINTS[byBench].size[0] * 1.3, PRINTS[byBench].size[1] * 1.3, ix - 0.045, 2.1, -2.6, -Math.PI / 2, look.trim);
-  hangPrint(root, room, onWest, PRINTS[onWest].size[0] * 1.3, PRINTS[onWest].size[1] * 1.3, -ix + 0.045, 2.0, 0.5, Math.PI / 2, look.trim);
+  hangPrint(root, room, onWest, PRINTS[onWest].size[0] * 1.3, PRINTS[onWest].size[1] * 1.3, -ix + 0.045, 2.0, look.theme === 'loft' ? 1.6 : 0.5, Math.PI / 2, look.trim); // the loft has a steel column at the middle
   hangPrint(root, room, byDoor, PRINTS[byDoor].size[0], PRINTS[byDoor].size[1], -(doorWidth / 2 + 1.3), 2.35, -iz + 0.045, 0, look.trim);
 
   // pipes along the west wall, high up
@@ -350,8 +359,9 @@ function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: Hideo
       break;
     case 'loft': {
       // a fat air duct along the ceiling with an outlet at each end
-      room.cyl(0xaab0ac, 0.34, iz * 2 - 0.2, -ix + 1.5, top - 0.75, 0, 'z', 'metal', 12);
-      for (let z = -iz + 1; z < iz; z += 2.2) room.cyl(0x8d979c, 0.37, 0.07, -ix + 1.5, top - 0.75, z, 'z', 'metal', 12);
+      room.cyl(0xaab0ac, 0.34, iz * 2, -ix + 1.5, top - 0.75, 0, 'z', 'metal', 12);
+      for (const s of [-1, 1]) room.cyl(0x8d979c, 0.42, 0.05, -ix + 1.5, top - 0.75, s * (iz - 0.045), 'z', 'metal', 12); // a collar where it goes through the wall
+      for (let z = -iz + 1; z < iz - 0.2; z += 2.2) room.cyl(0x8d979c, 0.37, 0.07, -ix + 1.5, top - 0.75, z, 'z', 'metal', 12);
       for (const z of [-iz + 2.1, 0.9]) { room.box(0x8d979c, 0.6, 0.3, 0.6, -ix + 1.5, top - 1.15, z, { finish: 'metal' }); room.box(0x2a2d31, 0.48, 0.02, 0.48, -ix + 1.5, top - 1.31, z); }
       for (const s of [-1, 1]) for (const z of [-iz + 0.3, 0, iz - 0.3]) room.box(look.beam, 0.05, top, 0.26, s * (ix - 0.055), top / 2, z);
       lamps([-iz + 2.5]);

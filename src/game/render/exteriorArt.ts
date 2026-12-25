@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { BridgeDef, BuildingDef, CityConfig, DoorSide, StreetGantryDef } from '../data/types';
+import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, StreetGantryDef } from '../data/types';
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { streetLayout } from '../data/streetLayout';
 import { ceilingOf } from '../data/walkIns';
 import { CAB } from '../data/creditTower';
 import { CAB_D, CROWN_H, TERRACE, TOP_H, towerFrame, towerOf } from '../data/towers';
 import { artParts, hasArt, type Finish, type Tint } from './artModels';
-import { createWindowMaterial, getFacadeTexture } from './atmosphere';
+import { createWindowMaterial, eraGrade, getFacadeTexture } from './atmosphere';
 
 /**
  * Dresses the outsides of the buildings, gantries and bridges with parts built in Blender (art/baku/exterior.js).
@@ -42,6 +42,9 @@ function styleOf(b: BuildingDef): Style {
   if (i?.dressing === 'tower' || i?.dressing === 'credit_tower') return 'tower';
   return BRICK.test(b.id) ? 'brick' : SEA.test(b.id) ? 'sea' : WORKS.test(b.id) ? 'works' : 'office';
 }
+
+/** Lapped boards, painted on (see `sidingMaterial`): 1 m of one 0.3 m board */
+const SIDING = 'siding';
 
 /** The same number every time for the same thing, from 0 to 1 */
 function chance(key: string): number {
@@ -127,7 +130,7 @@ function lookOf(b: BuildingDef, style: Style): Look {
   const paint = pick(PAINTS, `${b.id}paint`);
   const wall = b.color;
   return {
-    wall: { wall }, trim: { trim }, paint: { paint, trim }, stain: { stain: shade(wall, 0.72) }, roof: { roof: b.houseRoof?.color ?? 0x5a4a42 },
+    wall: { wall }, trim: { trim }, paint: { paint, trim }, stain: { stain: shade(wall, 0.88) }, roof: { roof: b.houseRoof?.color ?? 0x5a4a42 },
     mixed: { wall, trim, paint, brick: shade(wall, 0.92) },
   };
 }
@@ -405,7 +408,7 @@ function dressHouse(walls: Map<DoorSide, Wall>, b: BuildingDef, look: Look, out:
   const { front, axis, rise } = b.houseRoof!;
   const h = b.height;
   const door = b.interior?.doorSide ?? front;
-  const boards = { wall: b.color, seam: shade(b.color, 0.74) };
+  const boards = { wall: b.color };
   const number = 100 + Math.floor(chance(b.id) * 80) * 2 + Number(b.id.replace(/\D/g, '')) % 2;
   for (const w of walls.values()) {
     const isFront = w.side === door;
@@ -425,10 +428,10 @@ function dressHouse(walls: Map<DoorSide, Wall>, b: BuildingDef, look: Look, out:
       w.take([left ? a - 0.55 : a - 0.12, right ? z + 0.55 : z + 0.12, 0.55, 2.75]);
     }
     if (isFront) w.take([-2.05, 2.05, 0, 3.2]);
-    for (const s of [-1, 1]) { w.put('ex_batten', s * (w.len / 2 - 0.06), 0, 'mid', { wall: look.trim.trim }, [2, h, 1.25]); w.take([s * (w.len / 2 - 0.06) - 0.08, s * (w.len / 2 - 0.06) + 0.08, 0, h]); }
-    w.put('ex_belt', 0, 0.02, 'mid', { trim: 0x8f8a80 }, [w.len, 1.1, 0.7]);
+    for (const s of [-1, 1]) { w.put('ex_batten', s * (w.len / 2 - 0.06), 0, 'mid', { wall: look.trim.trim }, [2, h, 0.6]); w.take([s * (w.len / 2 - 0.06) - 0.08, s * (w.len / 2 - 0.06) + 0.08, 0, h]); }
+    w.put('ex_belt', 0, 0.02, 'mid', { trim: 0x8f8a80 }, [w.len, 1.1, 0.3]);
     // lapped boards between the openings
-    for (let y = 0.25; y < h - 0.12; y += 0.3) w.along('ex_lap', y, Math.min(0.3, h - y), 'near', boards);
+    for (let y = 0.25; y < h - 0.12; y += 0.3) w.along(SIDING, y, Math.min(0.3, h - y), 'near', boards);
     w.proud = 0.03;
     if (isFront) {
       for (const s of [-1, 1]) w.put('ex_porch_bracket', s * 1.76, 2.32, 'mid', look.trim, [1, 0.98, 1]);
@@ -446,7 +449,7 @@ function dressHouse(walls: Map<DoorSide, Wall>, b: BuildingDef, look: Look, out:
       w.take([-0.4, 0.4, h + rise * 0.3, h + rise * 0.3 + 0.66]);
       for (let y = 0.02; y < rise - 0.35; y += 0.3) {
         const reach = half * (1 - (y + 0.3) / rise) - 0.12;
-        for (const [p, q] of w.gaps(0, -reach, reach, h + y, h + y + 0.3, 0.2)) w.put('ex_lap', (p + q) / 2, h + y, 'mid', boards, [q - p, 1, 1], HOUSE_EAVE);
+        for (const [p, q] of w.gaps(0, -reach, reach, h + y, h + y + 0.3, 0.2)) w.put(SIDING, (p + q) / 2, h + y, 'mid', boards, [q - p, 1, 1], HOUSE_EAVE);
       }
       w.put('ex_gable_vent', 0, h + rise * 0.3, 'mid', look.trim, [1, 1, 1], HOUSE_EAVE);
       const slope = Math.hypot(half, rise);
@@ -537,7 +540,7 @@ function dressUnit(w: Wall, b: BuildingDef, look: Look, foot: number, front: boo
     for (let c = 0; c <= n; c++) w.up(model, (c - n / 2) * step, 0.02, foot - 0.02, boards ? 0.06 : 0.14, 'mid', { wall: shade(color, boards ? 0.7 : 0.85) }, 0.35);
   } else if (kind === 'lighthouse_station' || kind === 'motel_annex') {
     const to = kind === 'motel_annex' ? 0.9 : foot - 0.2;
-    for (let y = 0.05; y < to; y += 0.3) w.along('ex_lap', y, 0.29, 'near', kind === 'motel_annex' ? { wall: look.paint.paint, seam: shade(look.paint.paint, 0.74) } : { wall: color, seam: shade(color, 0.74) });
+    for (let y = 0.05; y < to; y += 0.3) w.along(SIDING, y, 0.29, 'near', kind === 'motel_annex' ? { wall: look.paint.paint } : { wall: color });
     if (kind === 'motel_annex') w.along('ex_sill', 0.97, 0.13, 'mid', look.trim);
   } else {
     // blockwork: two flush courses standing just proud
@@ -575,12 +578,12 @@ function dressUnit(w: Wall, b: BuildingDef, look: Look, foot: number, front: boo
     if (kind === 'bay') for (const s of [-1, 1]) w.fit('ex_louvre', s * (half + gap / 2 + 0.7), i.doorHeight + 0.45, [1.3, 0.1, 0.95], 'mid');
   } else {
     downpipe(w, w.len / 2 - 0.85, foot - 0.05);
-    for (const [n, u] of [-w.len / 4, w.len / 4].entries()) service(w, u, foot, `${key}${n}`, look, !boards && kind !== 'motel_annex');
+    for (const [n, u] of [-w.len / 4, w.len / 4].entries()) service(w, u, foot, `${key}${n}`, { ...look, stain: { stain: shade(color, 0.88) } }, !boards && kind !== 'motel_annex');
   }
   for (let c = 0; c < 4; c++) {
     const u = (chance(`${key}st${c}`) - 0.5) * (w.len - 2);
     const tall = 0.7 + chance(`${key}sh${c}`) * 1.2;
-    if (!boards && w.free([u - 0.3, u + 0.3, foot - tall, foot - 0.05])) w.put('ex_stain', u, foot - 0.05 - tall, 'near', look.stain, [0.55, tall, 4]);
+    if (!boards && w.free([u - 0.3, u + 0.3, foot - tall, foot - 0.05])) w.put('ex_stain', u, foot - 0.05 - tall, 'near', { stain: shade(color, 0.88) }, [0.55, tall, 4]);
   }
 }
 
@@ -1078,14 +1081,81 @@ function dressDecks(city: CityConfig, out: Put[]): void {
   }
 }
 
+/** The sides of a solid ramp: a pale face with a plinth, piers up to the slope and a moulding under the kerb */
+function dressRamp(r: RampDef, out: Put[]): void {
+  const h = r.topY - r.baseY;
+  if (r.stairs || !r.solidBase || h < 1.2) return;
+  const wall = { wall: mixed(r.color, 0xfff6e2, 0.5) };
+  const pierTint = { wall: mixed(r.color, 0xfff6e2, 0.25) };
+  const slope = Math.atan2(h, r.length);
+  for (const s of [-1, 1]) {
+    const [nx, nz] = [-r.dirZ * s, r.dirX * s];
+    const yaw = Math.atan2(nx, nz);
+    const [cx, cz] = [r.x + (nx * r.width) / 2, r.z + (nz * r.width) / 2];
+    const rise = nz * r.dirX - nx * r.dirZ > 0 ? 1 : -1; // whether it climbs to the viewer's right
+    /** `t` metres up the ramp from its foot, `y` above its base */
+    const put = (model: string, t: number, y: number, layer: Layer, tint?: Tint, scale?: [number, number, number], roll = 0) =>
+      out.push({ model, layer, tint, matrix: at(cx + r.dirX * (t - r.length / 2), r.baseY + y, cz + r.dirZ * (t - r.length / 2), yaw, scale, roll) });
+    put('ex_ramp_side', 0, 0, 'far', wall, [r.length * rise, h, 1]);
+    put('ex_fascia', r.length / 2 + 0.2, h / 2 - 0.23, 'mid', { trim: mixed(r.color, 0xfff6e2, 0.7) }, [Math.hypot(r.length, h) - 1.2, 1, 2], slope * rise);
+    const foot = (0.95 / h) * r.length;
+    if (h > 1.6) put('ex_panel', (foot + r.length) / 2, 0, 'mid', { wall: 0x5b5a56 }, [r.length - foot, 0.6, 1]);
+    const n = Math.max(1, Math.round((r.length - foot) / 3.6));
+    for (let i = 0; i <= n; i++) {
+      const t = Math.min(r.length - 0.3, foot + 0.6 + (i * (r.length - foot - 0.9)) / n);
+      const top = ((t - 0.25) / r.length) * h - 0.2;
+      put('ex_pier', t, 0, 'mid', pierTint, [1, top, 1]);
+      if (top > 1.3) put('ex_pier_foot', t, 0, 'mid');
+      if (i < n && top > 1.8) {
+        const u = t + (r.length - foot - 0.9) / n / 2;
+        if (i % 2 === 0 && top > 2.4) put('ex_louvre', u, top - 1.1, 'near');
+        else put('ex_stain', u, top - 1.5, 'near', { stain: shade(wall.wall, 0.88) }, [0.7, 1.2, 2]);
+      }
+    }
+  }
+}
+
 /* ---------------- drawing ---------------- */
 
-const trimmed = new Map<string, { finish: Finish; geometry: THREE.BufferGeometry; material: THREE.Material }[]>();
+/**
+ * The boards' shadow lines are a texture, not strips: a line that thin is less than a pixel wide from across a street and
+ * breaks into dashes, where a texture fades it into the wall.
+ */
+let siding: { finish: 'siding'; geometry: THREE.BufferGeometry; material: THREE.Material } | undefined;
+function sidingPart() {
+  if (siding) return siding;
+  const rows = 32;
+  const data = new Uint8Array(rows * 4 * 4).fill(255);
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 4; x++) data.fill(y === 4 ? 225 : 175, (y * 4 + x) * 4, (y * 4 + x) * 4 + 3);
+  const map = new THREE.DataTexture(data, 4, rows, THREE.RGBAFormat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.anisotropy = 8;
+  map.needsUpdate = true;
+  const geometry = new THREE.PlaneGeometry(1, 0.3).toNonIndexed();
+  const p = geometry.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i), p.getY(i) + 0.15, p.getY(i) > 0 ? 0.014 : 0.04);
+  geometry.computeVertexNormals();
+  return (siding = { finish: 'siding', geometry, material: new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.85, metalness: 0 }) });
+}
+
+const trimmed = new Map<string, { finish: Finish | 'siding'; geometry: THREE.BufferGeometry; material: THREE.Material }[]>();
 /** A part's geometry without the faces that lie flat against the wall */
 function wallParts(model: string, tint?: Tint) {
   const key = `${model}|${tint ? JSON.stringify(tint) : ''}`;
   let parts = trimmed.get(key);
   if (parts) return parts;
+  if (model === SIDING) {
+    const { finish, material, geometry } = sidingPart();
+    const g = geometry.clone();
+    const c = new THREE.Color(eraGrade(tint!.wall));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).map((_, i) => [c.r, c.g, c.b][i % 3]), 3));
+    parts = [{ finish, material, geometry: g }];
+    trimmed.set(key, parts);
+    return parts;
+  }
   parts = artParts(model, tint).map(({ geometry, finish, material }) => {
     const [p, n, c] = ['position', 'normal', 'color'].map((k) => geometry.getAttribute(k));
     const keep: number[] = [];
@@ -1123,7 +1193,7 @@ function draw(puts: readonly Put[]): THREE.Group {
     const group = new THREE.Group();
     if (layer.range) group.userData.nearRange = layer.range;
     root.add(group);
-    const show = (geometry: THREE.BufferGeometry, material: THREE.Material, finish: Finish, matrices: readonly THREE.Matrix4[]) => {
+    const show = (geometry: THREE.BufferGeometry, material: THREE.Material, finish: Finish | 'siding', matrices: readonly THREE.Matrix4[]) => {
       // instanced even when single: the static batcher leaves these alone, as they are already joined
       const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
@@ -1140,7 +1210,7 @@ function draw(puts: readonly Put[]): THREE.Group {
       if (l) l.push(p);
       else same.set(k, [p]);
     }
-    const joined = new Map<Finish, { material: THREE.Material; items: { g: THREE.BufferGeometry; m: THREE.Matrix4 }[] }>();
+    const joined = new Map<Finish | 'siding', { material: THREE.Material; items: { g: THREE.BufferGeometry; m: THREE.Matrix4 }[] }>();
     for (const items of same.values()) for (const { geometry, material, finish } of wallParts(items[0].model, items[0].tint)) {
       if (items.every((p) => p.matrix.determinant() > 0) && items.length * geometry.getAttribute('position').count > 12000) { show(geometry, material, finish, items.map((p) => p.matrix)); continue; }
       const j = joined.get(finish) ?? { material, items: [] };
@@ -1156,7 +1226,8 @@ function join(items: readonly { g: THREE.BufferGeometry; m: THREE.Matrix4 }[]): 
   const count = items.reduce((n, { g }) => n + g.getAttribute('position').count, 0);
   const position = new Float32Array(count * 3);
   const color = new Float32Array(count * 3);
-  const normal = new Int8Array(count * 4); // only shadows read it: the faces are flat-shaded
+  const normal = new Int8Array(count * 4);
+  const uv = items[0].g.hasAttribute('uv') ? new Float32Array(count * 2) : undefined;
   const [v, n3] = [new THREE.Vector3(), new THREE.Matrix3()];
   let o = 0;
   for (const { g, m } of items) {
@@ -1164,6 +1235,7 @@ function join(items: readonly { g: THREE.BufferGeometry; m: THREE.Matrix4 }[]): 
     n3.getNormalMatrix(m);
     const mirrored = m.determinant() < 0;
     color.set(c.array as Float32Array, o * 3);
+    uv?.set(g.getAttribute('uv').array as Float32Array, o * 2);
     for (let i = 0; i < p.count; i++, o++) {
       // a mirrored part's corners go round the other way, so swap two of each three
       const from = mirrored ? i - (i % 3) + [0, 2, 1][i % 3] : i;
@@ -1176,6 +1248,7 @@ function join(items: readonly { g: THREE.BufferGeometry; m: THREE.Matrix4 }[]): 
   out.setAttribute('position', new THREE.BufferAttribute(position, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
   out.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return out;
 }
 
@@ -1237,7 +1310,8 @@ export function dressExteriors(root: THREE.Object3D, city: CityConfig, built: re
     if (!walked && style !== 'tower') dressRoof(b, style, look, near, puts);
   }
   dressDecks(city, puts);
-  const art = draw(puts.filter((p) => hasArt(p.model)));
+  for (const ramp of city.ramps) dressRamp(ramp, puts);
+  const art = draw(puts.filter((p) => p.model === SIDING || hasArt(p.model)));
   if (panes.length) art.add(new THREE.Mesh(mergeGeometries(panes), createWindowMaterial(0xffffff, 1.25)));
   return art;
 }

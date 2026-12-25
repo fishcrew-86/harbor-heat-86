@@ -4,11 +4,11 @@ import type { BuildingDef } from '../data/types';
 import { pieceSize } from '../data/furniture';
 import { drawPieces, makePalette } from './furnitureMeshes';
 import { modules } from './furnitureArt';
-import type { ArtPlacement } from './artModels';
+import { hasArt, type ArtPlacement } from './artModels';
 import { createInteriorKit, mergeStatic } from './interiorKit';
 import { nearOnly } from './nearDetail';
 import { createFitter, drawFittings, face, hasRoomArt, hungAt, leanOn, placed, type Face } from './roomArt';
-import { floorMap, FLOORS, mapToMetres, shadeMap, SHADES, type Shade } from './roomPatterns';
+import { floorMap, FLOORS, mapToMetres, shadeMap, SHADES, sharedMap, type Shade } from './roomPatterns';
 import { PRINTS, type PrintName } from './roomPrints';
 import { neonText } from './shopInteriorKit';
 import { STYLES } from './walkInStyles';
@@ -37,6 +37,19 @@ const STRAPS: Partial<Record<RoomKind, string[]>> = {
   shop: ['CASH OR CARD', 'ASK AT THE COUNTER', 'OPEN SATURDAYS'], cafe: ['HOT COFFEE ALL DAY'], motel: ['VACANCIES', 'COLOR TV'], arcade: ['CHANGE GIVEN'], cinema: ['TWO SHOWS NIGHTLY'], bath: ['TOWELS 50c'], club: ['MEMBERS ONLY'],
 };
 const DARK_TRIM: RoomKind[] = ['arcade', 'cinema', 'club'];
+/** Floor paint, one metre of it: worn, and fading out at both edges so a far-off line thins instead of breaking up */
+const floorPaint = () => sharedMap('floor-paint', (ctx, w, h) => {
+  const across = ctx.createLinearGradient(0, 0, w, 0);
+  for (const [at, a] of [[0, 0], [0.12, 0], [0.32, 1], [0.68, 1], [0.88, 0], [1, 0]]) across.addColorStop(at, `rgba(184,146,58,${a})`);
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = across;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${0.15 + ((i * 7) % 5) * 0.07})`;
+    ctx.fillRect((i * 29) % w, (i * 53) % h, 3 + (i % 4) * 2, 4 + (i % 5) * 3);
+  }
+}, 64, 256);
 const mod = (n: number, m: number) => ((n % m) + m) % m;
 
 /** The ground floor and, for a house, the walls to the eaves. sceneBuilder draws everything above and the signs */
@@ -342,11 +355,22 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       art.on(faces[2], 'riser', s * (hw - 0.5), FLOOR, 0.03, [1, ceil - 0.4 - FLOOR, 1]);
       art.on(faces[2], 'valve', s * (hw - 0.5), 1.75, 0.03);
     }
-    const yellow = kit.std(0xb8923a, 0.85);
     const stop = Math.min(hd - 1, ...spec.pieces.filter((p) => Math.abs(p.x) - pieceSize(p).width / 2 < 1.7).map((p) => p.z - Math.max(pieceSize(p).depth, (p.turn ?? 0) % 2 ? pieceSize(p).width : 0) / 2 - 0.35));
     const start = -hd + 0.1;
-    for (const s of [-1, 1]) kit.box(yellow, 0.1, 0.006, stop - start, s * 1.5, FLOOR + 0.003, (stop + start) / 2);
-    if (stop < hd - 1.5) kit.box(yellow, 3.1, 0.006, 0.1, 0, FLOOR + 0.003, stop);
+    // flat, as the sides of a raised line break into dashes far off, and 4 mm up so it never fights the floor
+    const paint = floorPaint();
+    const yellow = new THREE.MeshStandardMaterial({ map: paint, color: paint ? 0xffffff : 0xb8923a, roughness: 0.85, transparent: true, depthWrite: false });
+    const line = (len: number, x: number, z: number, turned: boolean) => {
+      const geo = new THREE.PlaneGeometry(0.17, len);
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < 4; i++) uv.setY(i, uv.getY(i) * len);
+      const strip = new THREE.Mesh(geo, yellow);
+      strip.rotation.set(-N / 2, 0, turned ? N / 2 : 0);
+      strip.position.set(x, FLOOR + 0.004, z);
+      room.add(strip);
+    };
+    for (const s of [-1, 1]) line(stop - start, s * 1.5, (stop + start) / 2, false);
+    if (stop < hd - 1.5) line(2.9, 0, stop - 0.05, true);
     art.add('drain', 0, FLOOR, Math.min(start + 3.2, stop - 0.6));
   }
   spec.lamps.forEach(([x, z], i) => {
@@ -377,6 +401,22 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       kit.box(m.lamp, 1.4, 0.05, 0.26, x, ceil - 0.1, z);
     }
     kit.light(spec.look.light, house ? 13 : 15, house ? 12 : 13, x, ceil - 0.95, z);
+  }
+  // shelves and machines out on the floor are seen from behind too: packets on a pegboard, or a ribbed steel back
+  if (!plain && hasArt('shop_pegs')) for (const p of spec.pieces) if (!backs.has(p) && ['shelf', 'bookcase', 'jukebox', 'cabinet'].includes(p.kind)) {
+    const back = (((p.turn ?? 0) + 2) * N) / 2;
+    const { width, depth, height } = pieceSize(p);
+    const [bx, bz] = [Math.round(Math.sin(back)), Math.round(Math.cos(back))];
+    const goods = p.kind === 'shelf';
+    const n = goods ? Math.max(1, Math.round(width / 1.2)) : 1;
+    const wide = goods ? width - 0.04 : width * 0.8;
+    const tall = goods ? height - 0.1 : height * 0.68;
+    const wood = shade(spec.look.wood, 1.1);
+    const tint: Record<string, number> = goods ? { paint: 0xd8cba8, paint_dark: 0x8a7c5c, trim: wood, stock_a: [0xb8332a, 0x4f8a48][mod(Math.round(p.x), 2)], stock_b: 0xe3b13a, stock_c: 0x2f6f78 } : { paint: wood, paint_dark: shade(wood, 0.6), trim: spec.look.trim };
+    for (let i = 0; i < n; i++) {
+      const u = ((i + 0.5) / n - 0.5) * wide;
+      lamps.push(placed(goods ? 'shop_pegs' : 'shop_steel_side', p.x + bx * (depth / 2 - 0.01) + bz * u, FLOOR + 0.05, p.z + bz * (depth / 2 - 0.01) - bx * u, back, [wide / n, tall, goods ? 0.8 : 1], tint));
+    }
   }
   drawFittings(room, lamps);
   // the front step, the path light and a hood over the doors

@@ -305,6 +305,7 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   if (marble) {
     marble.wrapS = marble.wrapT = THREE.RepeatWrapping;
     marble.repeat.set(W / 2, D / 2);
+    marble.anisotropy = 8;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, D - 0.8), new THREE.MeshStandardMaterial({ map: marble, roughness: 0.38 }));
     floor.rotation.x = -N / 2;
     floor.position.y = 0.07;
@@ -323,7 +324,7 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
     for (const s of [-1, 1]) {
       box(m.brass, 0.1, 0.1, 2.8, x + s * 1.35, LOBBY_CEILING - 0.12, z);
       box(m.brass, 2.6, 0.1, 0.1, x, LOBBY_CEILING - 0.12, z + s * 1.35);
-      for (const [w, d, dx, dz] of [[0.03, 2.6, s * 0.44, 0], [2.6, 0.03, 0, s * 0.44]]) box(m.brass, w, 0.05, d, x + dx, LOBBY_CEILING - 0.125, z + dz);
+      for (const [w, d, dx, dz] of [[0.05, 2.6, s * 0.44, 0], [2.6, 0.05, 0, s * 0.44]]) box(m.brass, w, 0.05, d, x + dx, LOBBY_CEILING - 0.125, z + dz);
     }
   }
   for (const [x, z] of [[-7.2, -5.1], [7.2, -5.1], [0, 1.8], [-7.2, 1.8], [7.2, 1.8]]) light(0xffe6c0, 15, 19, x, 3.1, z);

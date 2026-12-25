@@ -541,14 +541,23 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
     }
   }
   // Facade sign on the south (+z) face and, for wide towers, the east face.
+  // Over the doors of a walk-in building it fits between the entrance canopy and the roof band.
+  const over = (side: DoorSide, w: number, y: number): [w: number, y: number] => {
+    const foot = b.height - (b.roofDriveable ? 0.75 : 1.3);
+    if (b.interior?.dressing !== 'walk_in' || b.interior.doorSide !== side || y - w / 8 > 3.4) return [w, y];
+    const h = Math.min(w / 4, foot - 3.4);
+    return [h * 4, Math.max(3.4 + h / 2, Math.min(y, foot - h / 2))];
+  };
   const signW = Math.min(b.width - 2, 14);
   if (signW >= 5 && b.height >= 6 && !b.noNeonSign) {
-    const sign = createNeonSign(b.name, col, signW);
-    sign.position.set(0, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4), b.depth / 2 + 0.15);
+    const [w, y] = over('south', signW, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4));
+    const sign = createNeonSign(b.name, col, w);
+    sign.position.set(0, y, b.depth / 2 + 0.15);
     group.add(sign);
     if (b.depth - 2 >= 5) {
-      const side = createNeonSign(b.name, col2, Math.min(b.depth - 2, 14));
-      side.position.set(b.width / 2 + 0.15, Math.min(b.height - 2.5, 4.6 + (seed % 4) * 2), 0);
+      const [sideW, sideY] = over('east', Math.min(b.depth - 2, 14), Math.min(b.height - 2.5, 4.6 + (seed % 4) * 2));
+      const side = createNeonSign(b.name, col2, sideW);
+      side.position.set(b.width / 2 + 0.15, sideY, 0);
       side.rotation.y = Math.PI / 2;
       group.add(side);
     }

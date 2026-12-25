@@ -203,9 +203,11 @@ export function createNeonSignTexture(text: string, colorHex: number): THREE.Can
   const hit = signCache.get(key);
   if (hit) return hit;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
+  // drawn at twice the size it is laid out at: the biggest boards are 14 m wide
+  c.width = 1024;
+  c.height = 256;
   const g = c.getContext('2d')!;
+  g.scale(2, 2);
   g.fillStyle = '#000';
   g.fillRect(0, 0, 512, 128);
   const col = '#' + colorHex.toString(16).padStart(6, '0');

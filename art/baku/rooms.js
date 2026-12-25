@@ -9,7 +9,7 @@ await ba.session.reset({});
 const { box, prism, turned, rod, path, loft, finish } = kit({
   casing: 0xe6ddc8, casing_dark: 0xc4b99e, wall: 0xd9c9a3, fabric: 0x9a5a34, fabric_dark: 0x7c4528, wood: 0x7a4f34, wood_dark: 0x553522, trim: 0xc9a45c,
   paint: 0x3f5a6a, paint_dark: 0x2e4350, cream: 0xe9e2cf, ivory: 0xd8cfb8, black: 0x232225, grey: 0x7d8280, paper: 0xf1ebdc, yellow: 0xe3b23c, red: 0xb8362c,
-  blue: 0x2f5f88, green: 0x4d7a50, teal: 0x2f8a86, orange: 0xd9742c, cork: 0xb98a56, rubber: 0x34322f, coir: 0x9a7648, coir_dark: 0x6d5030,
+  blue: 0x2f5f88, green: 0x4d7a50, teal: 0x2f8a86, orange: 0xd9742c, cork: 0xb98a56, rubber: 0x34322f, rubber_light: 0x484640, coir: 0x9a7648, coir_dark: 0x6d5030,
   metal_steel: 0x9ba19f, metal_dark: 0x565b5c, metal_brass: 0xc9a045, metal_galv: 0xaab0ac, metal_paint: 0xd9d5c6, metal_rust: 0x8a5a40, metal_copper: 0xb0714a,
   gloss_red: 0xc23428, gloss_white: 0xeee9dc, gloss_green: 0x3b6b52, gloss_black: 0x1d1d20, gloss_glaze: 0x4a7f86,
   glow_warm: 0xffefcf, glow_tube: 0xfffaea, glow_red: 0xff5a48, glow_amber: 0xffc45a, glow_green: 0x7dffb0,
@@ -21,16 +21,16 @@ const circle = (n, r, at) => range(n).map((i) => at(Math.cos((i / n) * TAU) * r,
 const screw = (g, x, y, z, r = 0.012) => turned(g, 'metal_steel', 'z', [x, y, z], [[0, r], [0.006, r * 0.7]], 6);
 
 /* ---------- runs: 1 m long, stretched along x ---------- */
-// a profile is an outline of [out from the wall, up]
+// a profile is an outline of [out from the wall, up]. Faces are 3 cm or more: narrower ones break into dashes across a room
 const run = (g, mat, outline) => prism(g, mat, outline, -0.5, 0.5);
-run('room_run_skirting', 'casing', [[0, 0], [0.034, 0], [0.034, 0.105], [0.022, 0.125], [0.026, 0.14], [0.012, 0.16], [0, 0.16]]);
-run('room_run_skirting', 'casing_dark', [[0.03, 0], [0.052, 0], [0.05, 0.022], [0.034, 0.034]]);
-run('room_run_rail', 'casing', [[0, 0], [0.016, 0.006], [0.02, 0.03], [0.042, 0.05], [0.042, 0.068], [0.024, 0.084], [0, 0.09]]);
-run('room_run_cornice', 'casing', [[0, 0], [0, -0.21], [0.02, -0.21], [0.03, -0.17], [0.055, -0.115], [0.1, -0.06], [0.155, -0.032], [0.155, 0]]);
-run('room_run_cornice', 'casing_dark', [[0, -0.205], [0, -0.245], [0.026, -0.245], [0.03, -0.215]]);
-run('room_run_trim', 'casing', [[0, 0], [0, -0.09], [0.022, -0.09], [0.03, -0.03], [0.05, -0.02], [0.05, 0]]);
+run('room_run_skirting', 'casing', [[0, 0.04], [0.034, 0.04], [0.034, 0.115], [0, 0.16]]);
+run('room_run_skirting', 'casing_dark', [[0, 0], [0.045, 0], [0.034, 0.045], [0, 0.045]]);
+run('room_run_rail', 'casing', [[0, 0], [0.042, 0.035], [0.042, 0.07], [0, 0.095]]);
+run('room_run_cornice', 'casing', [[0, 0], [0, -0.21], [0.03, -0.2], [0.065, -0.11], [0.155, -0.04], [0.155, 0]]);
+run('room_run_cornice', 'casing_dark', [[0, -0.2], [0, -0.255], [0.02, -0.255], [0.03, -0.2]]);
+run('room_run_trim', 'casing', [[0, 0], [0, -0.09], [0.02, -0.09], [0.05, -0.035], [0.05, 0]]);
 run('room_run_bumper', 'yellow', [[0, 0], [0.02, 0], [0.034, 0.03], [0.034, 0.09], [0.02, 0.12], [0, 0.12]]);
-run('room_run_bumper', 'black', [[0, 0.12], [0.012, 0.12], [0.012, 0.145], [0, 0.145]]);
+run('room_run_bumper', 'black', [[0, 0.12], [0.02, 0.12], [0.004, 0.165], [0, 0.165]]);
 // a steel I-beam and a chamfered timber one, hanging from their tops
 box('room_run_ibeam', 'paint', 1, 0.035, 0.24, 0, -0.0175, 0);
 box('room_run_ibeam', 'paint_dark', 1, 0.24, 0.05, 0, -0.155, 0);
@@ -50,7 +50,13 @@ turned('room_duct', 'metal_galv', 'x', [-1, -0.3, 0], [[0, 0.2], [2, 0.2]], 12);
 for (const x of [-0.98, 0, 0.98]) turned('room_duct', 'metal_steel', 'x', [x - 0.025, -0.3, 0], [[0, 0.214], [0.05, 0.214]], 12);
 for (const z of [-0.2, 0.2]) box('room_duct', 'metal_dark', 0.03, 0.3, 0.012, -0.5, -0.15, z * 1.06);
 box('room_duct', 'metal_dark', 0.03, 0.012, 0.45, -0.5, -0.512, 0);
-turned('room_duct_end', 'metal_galv', 'x', [0, -0.3, 0], [[0, 0.21], [0.05, 0.215], [0.07, 0.18]], 12);
+// the end of a run: an elbow up through a collar in the ceiling, 0.31 m over the duct's own top
+{
+  const ring = (a) => range(12).map((i) => { const t = ((i + 0.5) / 12) * TAU, r = 0.26 + Math.cos(t) * 0.2; return [Math.sin(a) * r, -0.04 - Math.cos(a) * r, Math.sin(t) * 0.2]; });
+  loft('room_duct_end', 'metal_galv', [...range(5).map((i) => ring((i / 4) * TAU / 4)), ring(TAU / 4).map(([x, , z]) => [x, 0.31, z])]);
+  turned('room_duct_end', 'metal_steel', 'x', [-0.025, -0.3, 0], [[0, 0.214], [0.05, 0.214]], 12); turned('room_duct_end', 'metal_steel', 'y', [0.26, -0.03, 0], [[0, 0.214], [0.05, 0.214]], 12);
+  turned('room_duct_end', 'metal_steel', 'y', [0.26, 0.31, 0], [[0, 0.29], [-0.03, 0.29], [-0.05, 0.22]], 12);
+}
 // an outlet that blows down and out
 loft('room_duct_outlet', 'metal_galv', [[-0.42, 0.13], [-0.52, 0.17], [-0.6, 0.24]].map(([y, r]) => [[-r, y, -r], [r, y, -r], [r, y, r], [-r, y, r]]));
 box('room_duct_outlet', 'metal_dark', 0.42, 0.01, 0.42, 0, -0.603, 0);
@@ -206,7 +212,7 @@ turned('room_shelf', 'coir', 'y', [0.28, 0.218, 0.11], [[0, 0.05], [0.09, 0.065]
 for (const i of range(7)) { const a = i / 7 * TAU, r = i % 2 ? 0.14 : 0.1; loft('room_shelf', 'green', [[[0.28, 0.3, 0.11], [0.29, 0.3, 0.12], [0.28, 0.31, 0.12]], [[0.28 + Math.cos(a) * r - 0.02, 0.42 - (i % 3) * 0.05, 0.11 + Math.sin(a) * r * 0.5], [0.28 + Math.cos(a) * r + 0.02, 0.42 - (i % 3) * 0.05, 0.11 + Math.sin(a) * r * 0.5], [0.28 + Math.cos(a) * r, 0.44 - (i % 3) * 0.05, 0.12 + Math.sin(a) * r * 0.5]]]); }
 box('room_shelf', 'metal_brass', 0.15, 0.19, 0.02, 0.48, 0.31, 0.12, 0.006, -0.15); box('room_shelf', 'paper', 0.115, 0.15, 0.006, 0.48, 0.31, 0.132, 0, -0.15);
 // a picture frame, 1 x 1 with the picture 0.86 across, stretched to the print it holds
-for (const s of [-1, 1]) { box('room_frame', 'wood', 1, 0.06, 0.045, 0, 0.5 + s * 0.47, 0.0225, 0.014); box('room_frame', 'wood', 0.06, 0.88, 0.045, s * 0.47, 0.5, 0.0225, 0.014); box('room_frame', 'trim', 0.88, 0.014, 0.03, 0, 0.5 + s * 0.433, 0.02); box('room_frame', 'trim', 0.014, 0.88, 0.03, s * 0.433, 0.5, 0.02); }
+for (const s of [-1, 1]) { box('room_frame', 'wood', 1, 0.06, 0.045, 0, 0.5 + s * 0.47, 0.0225, 0.014); box('room_frame', 'wood', 0.06, 0.88, 0.045, s * 0.47, 0.5, 0.0225, 0.014); box('room_frame', 'trim', 0.88, 0.03, 0.024, 0, 0.5 + s * 0.426, 0.016); box('room_frame', 'trim', 0.014, 0.88, 0.03, s * 0.433, 0.5, 0.02); }
 box('room_frame', 'paper', 0.88, 0.88, 0.012, 0, 0.5, 0.008);
 // an arched mirror
 const arch = (w, h, r) => [[-w, 0], [w, 0], ...range(7).map((i) => [Math.cos(i / 6 * Math.PI) * w, h + Math.sin(i / 6 * Math.PI) * r])];
@@ -279,21 +285,23 @@ box('room_blind', 'casing', 0.985, 0.05, 0.06, 0, -0.025, 0.05, 0.008); for (con
 for (const x of [-0.36, 0.36]) box('room_blind', 'trim', 0.018, 0.57, 0.003, x, -0.33, 0.077); rod('room_blind', 'cream', [0.44, -0.05, 0.08], [0.44, -0.95, 0.08], 0.006); turned('room_blind', 'wood', 'y', [0.44, -0.95, 0.08], [[0, 0.006], [-0.03, 0.014], [-0.045, 0.008]], 6);
 // mats and rugs lie flat: base on y = 0
 box('room_doormat', 'coir', 1.5, 0.024, 0.85, 0, 0.012, 0, 0.008); for (const s of [-1, 1]) { box('room_doormat', 'coir_dark', 1.38, 0.006, 0.05, 0, 0.026, s * 0.34); box('room_doormat', 'coir_dark', 0.05, 0.006, 0.63, s * 0.665, 0.026, 0); } for (const i of range(5)) box('room_doormat', 'coir_dark', 0.055, 0.006, 0.34, -0.4 + i * 0.2, 0.026, 0);
-box('room_mat_rubber', 'rubber', 2.4, 0.016, 1.3, 0, 0.008, 0, 0.006); for (const i of range(15)) box('room_mat_rubber', i % 7 ? 'grey' : 'black', 0.035, 0.006, 1.16, (i - 7) * 0.155, 0.018, 0);
+box('room_mat_rubber', 'rubber', 2.4, 0.016, 1.3, 0, 0.008, 0, 0.006); for (const i of range(15)) box('room_mat_rubber', i % 7 ? 'rubber_light' : 'black', 0.07, 0.004, 1.16, (i - 7) * 0.155, 0.018, 0);
 box('room_rug', 'fabric', 3, 0.012, 2, 0, 0.006, 0); box('room_rug', 'cream', 2.76, 0.004, 1.76, 0, 0.014, 0); box('room_rug', 'fabric_dark', 2.64, 0.004, 1.64, 0, 0.018, 0); box('room_rug', 'fabric', 2.2, 0.004, 1.2, 0, 0.022, 0);
 const lozenge = (mat, x, z, w, d, y) => loft('room_rug', mat, [y, y + 0.004].map((h) => [[x - w, h, z], [x, h, z - d], [x + w, h, z], [x, h, z + d]]));
 for (const x of [-0.72, 0, 0.72]) { lozenge('cream', x, 0, 0.34, 0.5, 0.025); lozenge('trim', x, 0, 0.26, 0.38, 0.029); lozenge('fabric_dark', x, 0, 0.14, 0.2, 0.033); }
 for (const s of [-1, 1]) { for (const i of range(7)) lozenge('cream', (i - 3) * 0.4, s * 0.71, 0.09, 0.06, 0.022); for (const i of range(16)) box('room_rug', 'cream', 0.07, 0.006, 0.045, s * 1.53, 0.003, (i - 7.5) * 0.125); }
 for (const [i, [r, m]] of [[1.1, 'fabric'], [0.96, 'cream'], [0.84, 'trim'], [0.7, 'fabric_dark'], [0.52, 'cream'], [0.4, 'fabric'], [0.2, 'trim']].entries()) turned('room_rug_round', m, 'y', [0, 0, 0], [[0, r], [0.01 + i * 0.004, r - 0.012]], 24, 0.8);
 // a floor drain
-box('room_drain', 'metal_dark', 0.5, 0.008, 0.5, 0, 0.004, 0); for (const s of [-1, 1]) { box('room_drain', 'metal_steel', 0.56, 0.014, 0.05, 0, 0.007, s * 0.255); box('room_drain', 'metal_steel', 0.05, 0.014, 0.5, s * 0.255, 0.007, 0); } for (const i of range(7)) box('room_drain', 'metal_steel', 0.03, 0.012, 0.48, (i - 3) * 0.065, 0.008, 0);
+box('room_drain', 'metal_dark', 0.5, 0.008, 0.5, 0, 0.004, 0); for (const s of [-1, 1]) { box('room_drain', 'metal_steel', 0.56, 0.014, 0.05, 0, 0.007, s * 0.255); box('room_drain', 'metal_steel', 0.05, 0.014, 0.5, s * 0.255, 0.007, 0); } for (const i of range(5)) box('room_drain', 'metal_steel', 0.05, 0.012, 0.48, (i - 2) * 0.092, 0.008, 0);
 
 /* ---------- grand rooms: towers, lift lobbies, hotels ---------- */
 // a pilaster 1 m tall between its foot and head, stretched to the ceiling
-box('room_pilaster', 'wood', 0.42, 1, 0.07, 0, 0.5, 0.035); for (const x of [-0.12, -0.04, 0.04, 0.12]) box('room_pilaster', 'wood_dark', 0.03, 0.92, 0.012, x, 0.5, 0.074);
-for (const [g, d] of [['room_pilaster_foot', 1], ['room_pilaster_head', -1]]) { box(g, 'wood', 0.5, 0.2, 0.11, 0, d * 0.1, 0.055, 0.01); box(g, 'trim', 0.47, 0.035, 0.1, 0, d * 0.215, 0.05, 0.006); }
+// its flutes are painted on by towerArt.ts, as strips this thin break into dashes a few metres off
+box('room_pilaster', 'wood', 0.42, 1, 0.07, 0, 0.5, 0.035);
+for (const [g, d] of [['room_pilaster_foot', 1], ['room_pilaster_head', -1]]) { box(g, 'wood', 0.5, 0.2, 0.11, 0, d * 0.1, 0.055, 0.01); box(g, 'trim', 0.47, 0.06, 0.095, 0, d * 0.228, 0.0475); }
 // raised panel for the lower wall, 1 x 0.8 m
-for (const s of [-1, 1]) { box('room_panel', 'wood_dark', 0.9, 0.03, 0.022, 0, 0.4 + s * 0.33, 0.011, 0.008); box('room_panel', 'wood_dark', 0.03, 0.63, 0.022, s * 0.435, 0.4, 0.011, 0.008); } box('room_panel', 'wood', 0.72, 0.5, 0.02, 0, 0.4, 0.01, 0.014);
+for (const s of [-1, 1]) { box('room_panel', 'wood_dark', 0.9, 0.05, 0.01, 0, 0.4 + s * 0.32, 0.005); box('room_panel', 'wood_dark', 0.05, 0.6, 0.01, s * 0.425, 0.4, 0.005); }
+loft('room_panel', 'wood', [[0.002, 0.36, 0.25], [0.02, 0.32, 0.21]].map(([z, w, h]) => [[-w, 0.4 - h, z], [w, 0.4 - h, z], [w, 0.4 + h, z], [-w, 0.4 + h, z]]));
 // a brass call plate with two lit buttons, and an ashtray stand
 box('room_callplate', 'metal_brass', 0.14, 0.3, 0.014, 0, 0.15, 0.007, 0.006); for (const y of [0.1, 0.2]) { turned('room_callplate', 'metal_dark', 'z', [0, y, 0.014], [[0, 0.036], [0.006, 0.034]], 12); turned('room_callplate', 'glow_amber', 'z', [0, y, 0.02], [[0, 0.025], [0.006, 0.022]], 10); }
 // three brass letter slots with a flap each

@@ -88,6 +88,7 @@ export function fillOut(room: Pick<WalkIn, 'look' | 'pieces' | 'walls'>, hw: num
   const sides: [turn: 1 | 2 | 3, half: number][] = [[2, hw], [1, hd], [3, hd]];
   for (const [turn, half] of sides) for (let q = -half + 1; q < half - 0.6 && added.length < limit; q += 0.5) for (let t = 0; t < fills.length; t++) {
     const [k, len] = fills[(n + t) % fills.length];
+    if (kind === 'cinema' && k === 'cabinet' && (turn === 2 || q > -hd * 0.3)) continue; // by the doors, not beside the screen or on its wall
     const p: Piece = { kind: k, x: 0, z: 0, turn, ...(len ? { len } : {}) };
     const { depth, width, height } = pieceSize(p);
     if (house && height > 1) { // under a house window only low things

@@ -5,7 +5,7 @@ import cabinetUrl from '../../assets/models/hangarCabinet.glb?url';
 import type { BuildingDef, CityConfig } from '../data/types';
 import { hasArt } from './artModels';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
-import { createRoomArt, hangCeiling, hangPrint, isDressedLandmarkProp, lineWall, shade, type WallStyle } from './landmarkArt';
+import { createRoomArt, hangCeiling, hangPrint, isDressedLandmarkProp, lineWall, mapFurniture, shade, type WallStyle } from './landmarkArt';
 
 /**
  * Dressing for the private hangars at the County Airstrip (#234): an arched metal roof, hazard-striped jambs round
@@ -130,7 +130,7 @@ export function dressHangars(city: CityConfig): THREE.Group {
     flat(16, 16, poolMat, front + 6, b.baseY + 0.06, b.z);
     // the workshop wall: a pegboard of tools over the workbench, and an engine on a stand beside it
     const north = b.z - b.depth / 2 + 0.3;
-    if (hasArt('lm_engine')) dressHangar(root, b);
+    if (hasArt('lm_engine')) dressHangar(root, b, city);
     else {
       add(new THREE.BoxGeometry(4, 1.6, 0.06), mat(0xb59a72, 0.9), b.x - 2, b.baseY + 2.1, north + 0.05, false);
       for (let k = 0; k < 9; k++) {
@@ -239,8 +239,12 @@ export function dressHangars(city: CityConfig): THREE.Group {
 }
 
 /** The inside of a private hangar: ribbed steel walls, a trussed ceiling and the workshop. All three are the same. */
-function dressHangar(root: THREE.Group, b: BuildingDef): void {
-  const room = createRoomArt('private_hangar');
+function dressHangar(root: THREE.Group, b: BuildingDef, city: CityConfig): void {
+  // hangars furnished alike in the map share their meshes
+  const mine = city.props.filter((p) => p.id.startsWith(`${b.id}_`));
+  const layout = mine.map((p) => [p.id.slice(b.id.length), p.x - b.x, p.baseY - b.baseY, p.z - b.z, p.width, p.height, p.depth, p.yaw].map((v) => (typeof v === 'number' ? v.toFixed(3) : v)).join());
+  const room = createRoomArt(`private_hangar${layout.join('|')}`);
+  const at = mapFurniture(room, b.id, city);
   const wall = b.interior!.wallThickness;
   const [ix, iz] = [b.width / 2 - wall, b.depth / 2 - wall];
   const top = b.height - 0.78; // the accent band round the roof reaches down to here
@@ -250,21 +254,24 @@ function dressHangar(root: THREE.Group, b: BuildingDef): void {
   lineWall(room, { axis: 'x', n: 1, at: -ix, from: -iz, to: iz, top }, look);
   lineWall(room, { axis: 'x', n: -1, at: ix, from: -iz, to: -door, top }, look);
   lineWall(room, { axis: 'x', n: -1, at: ix, from: door, to: iz, top }, look);
-  lineWall(room, { axis: 'z', n: -1, at: 5.6, from: -ix, to: -3.6, top: 2.8 }, { ...look, kind: 'panel', wall: 0xd7d2c4 });
+  const office = at(`${b.id}_office_wall_z`);
+  lineWall(room, { axis: 'z', n: -1, at: office.z - office.d / 2, from: -ix, to: office.x + office.w / 2 + 0.1, top: office.h }, { ...look, kind: 'panel', wall: 0xd7d2c4 });
   hangCeiling(room, 'joists', ix * 2, iz * 2, 0, top, 0, 0xb4b6ae, 0x5f6b71);
   // poured floor bays, and a yellow line round the aircraft's stand
   room.box(0x6d716f, ix * 2, 0.004, iz * 2, 0, 0.061, 0);
   for (let i = 0; i < 6; i++) for (let k = 0; k < 7; k++) room.box(shade(0x969790, 0.94 + ((i * 7 + k * 5) % 6) * 0.02), (ix * 2) / 6 - 0.03, 0.008, (iz * 2) / 7 - 0.03, -ix + ((i + 0.5) * ix) / 3, 0.064, -iz + ((k + 0.5) * iz * 2) / 7);
   for (const s of [-1, 1]) room.box(0xd9b23c, ix + 2.2, 0.006, 0.12, (ix - 2.2) / 2, 0.07, s * 5.1);
   const north = -iz + 0.05;
-  room.art('lm_bench', -2, 0, -10.8, 0, [0.92, 0.97, 0.91]);
-  room.art('lm_pegboard', -2, 1.4, north, 0, 0.92);
-  room.art('lm_engine', -6, 0.06, -10.1);
-  room.art('lm_tool_chest', 2.6, 0, -11.1, 0, 1, { paint: 0xc4742c, paint_d: 0xa65f22 });
-  room.art('lm_drums', 6.5, 0, -10.9, 0, 1, { paint: 0x3d6f8f });
-  room.art('lm_tug', 5, 0, 9.4);
-  room.art('lm_tarp_load', 0.5, 0, 9.6);
-  room.art('lm_shelf_high', 2.6, 2.4, north);
+  const bench = at(`${b.id}_workbench`);
+  const chest = at(`${b.id}_tool_chest`);
+  bench.art('lm_bench', { fit: [4 / 0.92, 0.95 / 0.97, 1.2 / 0.91] });
+  room.art('lm_pegboard', bench.x, 1.4, north, 0, 0.92);
+  room.art('lm_engine', bench.x - 4, 0.06, -10.1);
+  chest.art('lm_tool_chest', { fit: [1.4, 1.3, 0.7], tint: { paint: 0xc4742c, paint_d: 0xa65f22 } });
+  at(`${b.id}_fuel_drums`).art('lm_drums', { fit: [2.2, 1.1, 1.4], tint: { paint: 0x3d6f8f } });
+  at(`${b.id}_tug`).art('lm_tug', { fit: [2.4, 1.2, 1.6] });
+  at(`${b.id}_tarp_load`).art('lm_tarp_load', { fit: [3, 1.6, 2] });
+  room.art('lm_shelf_high', chest.x, 2.4, north);
   room.art('lm_fusebox', 8.4, 1.4, north);
   room.art('lm_extinguisher', 4.4, 1, north);
   room.art('lm_heater', -ix + 1, top - 1.35, -iz + 1.2, Math.PI / 4);

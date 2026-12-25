@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { HARBOR_CITY } from '../data/harborCity';
+import type { CityConfig } from '../data/types';
 import { artMaterial, artParts, hasArt, type Finish, type Tint } from './artModels';
 import { eraGrade } from './atmosphere';
 import { nearOnly } from './nearDetail';
@@ -99,6 +101,49 @@ export function createRoomArt(key?: string) {
   return { box, cyl, art, counter, paint, finish };
 }
 export type RoomArt = ReturnType<typeof createRoomArt>;
+
+/* ---------------- furniture that stands on a map prop ---------------- */
+/** Where a model stands on its prop: a shift from the prop's middle, and the way it faces when the prop is not turned */
+interface Stand { dx?: number; dy?: number; dz?: number; yaw?: number; scale?: Vec3 | number; tint?: Tint;
+  /** The prop size (along the model's own width, height and depth) that the model fits as built. It stretches to any other. */
+  fit?: Vec3 }
+
+/**
+ * Looks up a building's solid furniture in the map data, in the building's own metres. The map is the only place that
+ * says where a piece stands, how big it is and how it is turned, so moving a prop there moves its model as well.
+ */
+export function mapFurniture(room: RoomArt, buildingId: string, city: CityConfig = HARBOR_CITY) {
+  const b = city.buildings.find((q) => q.id === buildingId);
+  if (!b) throw new Error(`No building ${buildingId} in the map`);
+  return (propId: string) => {
+    const p = city.props.find((q) => q.id === propId);
+    if (!p) throw new Error(`No prop ${propId} in the map for ${buildingId}`);
+    const [x, y, z] = [p.x - b.x, p.baseY - b.baseY, p.z - b.z];
+    const [w, h, d] = [p.width, p.height, p.depth];
+    const [c, s] = [Math.cos(p.yaw), Math.sin(p.yaw)];
+    const at = (dx: number, dz: number): [number, number] => [x + dx * c + dz * s, z - dx * s + dz * c];
+    const sideways = (yaw: number) => Math.abs(Math.sin(yaw)) > 0.7;
+    return {
+      x, y, z, w, h, d,
+      art(model: string, { dx = 0, dy = 0, dz = 0, yaw = 0, scale = 1, tint, fit }: Stand = {}): boolean {
+        const [ax, az] = at(dx, dz);
+        const [mw, md] = sideways(yaw) ? [d, w] : [w, d];
+        return room.art(model, ax, y + dy, az, yaw + p.yaw, fit ? [mw / fit[0], h / fit[1], md / fit[2]] : scale, tint);
+      },
+      /** A counter over the whole prop, standing out from it by `over` in length, height and depth */
+      counter(yaw: number, over: Vec3, tint?: Tint, dz = 0): void {
+        const [ax, az] = at(0, dz);
+        const [len, depth] = sideways(yaw) ? [d, w] : [w, d];
+        room.counter(ax, az, len + over[0], h + over[1], depth + over[2], yaw + p.yaw, tint, y);
+      },
+      /** A run of counter front only, `len` long and as high as the prop and `lift` more */
+      rail(dx: number, dz: number, len: number, yaw: number, lift: number): void {
+        const [ax, az] = at(dx, dz);
+        room.counter(ax, az, len, h + lift, 0.14, yaw + p.yaw, undefined, y);
+      },
+    };
+  };
+}
 
 /* ---------------- walls ---------------- */
 export type WallKind = 'block' | 'brick' | 'plank' | 'panel' | 'tin' | 'concrete' | 'wainscot';

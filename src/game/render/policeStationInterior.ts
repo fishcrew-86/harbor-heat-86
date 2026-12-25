@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { hasArt } from './artModels';
 import { createWindowMaterial, eraGrade, glowsAtNight } from './atmosphere';
 import { pickWindow } from './exteriorArt';
-import { createRoomArt, hangCeiling, hangPrint, lineWall, tileFloor, type WallStyle } from './landmarkArt';
+import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, tileFloor, type RoomArt, type WallStyle } from './landmarkArt';
 
 /** Metro Police Precinct HQ (#211) dressing, in local metres around (CX=-162, CZ=-6). */
 export function dressPoliceStation(group: THREE.Group): void {
@@ -12,6 +12,7 @@ export function dressPoliceStation(group: THREE.Group): void {
   const shaped = hasArt('lm_counter');
   const front = createRoomArt(); // the entrance, seen from the street
   const room = createRoomArt();
+  const at = mapFurniture(room, 'bldg_police_hq');
   const concrete = std(0xadb7c2, 0.78);
   const granite = std(0x323942, 0.5, 0.15);
   const navy = std(0x162947, 0.6, 0.2);
@@ -74,7 +75,7 @@ export function dressPoliceStation(group: THREE.Group): void {
     l.position.set(x, y, z);
     group.add(l);
   };
-  const signFace = (title: string, sub: string, w: number, h: number, x: number, y: number, z: number, yaw: number) => {
+  const signFace = (title: string, sub: string, w: number, h: number, x: number, y: number, z: number, yaw: number, bothSides = false) => {
     const backing = box(navy, w + 0.24, h + 0.2, 0.14, x, y, z);
     backing.rotation.y = yaw;
     if (typeof document === 'undefined') return;
@@ -96,10 +97,14 @@ export function dressPoliceStation(group: THREE.Group): void {
     ctx.fillText(sub, 256, canvas.height * 0.78, 464);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
-    m.position.set(x + Math.sin(yaw) * 0.08, y, z + Math.cos(yaw) * 0.08);
-    m.rotation.y = yaw;
-    group.add(m);
+    const face = new THREE.MeshBasicMaterial({ map: tex });
+    // a hung sign is read from behind as well
+    for (const turn of bothSides ? [yaw, yaw + Math.PI] : [yaw]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), face);
+      m.position.set(x + Math.sin(turn) * 0.08, y, z + Math.cos(turn) * 0.08);
+      m.rotation.y = turn;
+      group.add(m);
+    }
   };
 
   /* ---------------- Exterior: 1980s Metro Police HQ Facade, Blue Precinct Globes, Helipad ---------------- */
@@ -207,67 +212,83 @@ export function dressPoliceStation(group: THREE.Group): void {
 
   // Booking & Impound Counter: top, bulletproof glass partition, mullions, CRT monitors, sign
   const enamel = { wood: 0x4a6480, trim: 0x2c3d52, top: 0xb58d5c };
+  const booking = at('hq_booking_counter');
+  const { x: bx, z: bz } = booking;
   if (shaped) {
-    room.counter(4.5, 1.5, 7.55, 1.23, 1.15, Math.PI / 2, enamel);
-    for (const z of [0.4, 3.6]) room.art('lm_terminal', 4.4, 1.23, z, -Math.PI / 2);
-    for (const z of [2.2, -1.2]) room.art('lm_papers', 4.35, 1.23, z, -Math.PI / 2);
+    const dy = booking.h + 0.08;
+    booking.counter(Math.PI / 2, [0.15, 0.08, 0.15], enamel);
+    for (const dz of [-1.1, 2.1]) booking.art('lm_terminal', { dx: -0.1, dy, dz, yaw: -Math.PI / 2 });
+    for (const dz of [0.7, -2.7]) booking.art('lm_papers', { dx: -0.15, dy, dz, yaw: -Math.PI / 2 });
   } else {
-    box(deskWood, 1.15, 0.08, 7.55, 4.5, 1.19, 1.5);
-    box(std(0xd6d2c6, 0.5), 0.45, 0.38, 0.42, 4.35, 1.42, 0.4);
-    box(crtGlow, 0.04, 0.26, 0.32, 4.58, 1.44, 0.4);
-    box(white, 0.35, 0.06, 0.28, 4.6, 1.26, 2.4);
+    box(deskWood, 1.15, 0.08, 7.55, bx, 1.19, bz);
+    box(std(0xd6d2c6, 0.5), 0.45, 0.38, 0.42, bx - 0.15, 1.42, bz - 1.1);
+    box(crtGlow, 0.04, 0.26, 0.32, bx + 0.08, 1.44, bz - 1.1);
+    box(white, 0.35, 0.06, 0.28, bx + 0.1, 1.26, bz + 0.9);
   }
-  box(bulletGlass, 0.06, 1.75, 7.4, 4.95, 2.1, 1.5);
-  for (const z of [-2.15, 0.25, 2.75, 5.15]) box(darkSteel, 0.12, 1.85, 0.12, 4.95, 2.1, z);
-  box(darkSteel, 0.14, 0.12, 7.5, 4.95, 3.0, 1.5);
-  signFace('BOOKING & IMPOUND', 'BAIL  ·  REPORTS  ·  VEHICLE RELEASE', 5.6, 0.95, 4.95, 3.85, 1.5, Math.PI / 2);
+  const glassX = bx + 0.45;
+  box(bulletGlass, 0.06, 1.75, booking.d, glassX, 2.1, bz);
+  for (const dz of [-3.65, -1.25, 1.25, 3.65]) box(darkSteel, 0.12, 1.85, 0.12, glassX, 2.1, bz + dz);
+  box(darkSteel, 0.14, 0.12, booking.d + 0.1, glassX, 3.0, bz);
+  signFace('BOOKING & IMPOUND', 'BAIL  ·  REPORTS  ·  VEHICLE RELEASE', 5.6, 0.95, glassX, 3.85, bz, Math.PI / 2, true);
 
   // Lobby waiting bench backs
-  for (const z of [-7.8, 7.8]) if (!room.art('lm_pew', 10.6, 0, z, -Math.PI / 2)) box(deskWood, 0.12, 0.5, 3.2, 11.05, 0.82, z);
+  for (const id of ['hq_lobby_bench_n', 'hq_lobby_bench_s']) {
+    const bench = at(id);
+    if (!bench.art('lm_pew', { yaw: -Math.PI / 2, fit: [3.2, 0.55, 1] })) box(deskWood, 0.12, 0.5, bench.d, bench.x + 0.45, 0.82, bench.z);
+  }
 
   /* ---------------- Interior: Three Holding Cells (South-West Wing) ---------------- */
-  for (let i = 0; i < 46; i++) box(steel, 0.055, 3.6, 0.055, -13.4 + i * 0.325, 1.8, 5.5);
-  for (const y of [0.15, 1.8, 3.55]) box(darkSteel, 15.1, 0.09, 0.12, -6.0, y, 5.5);
-  for (const [lx, n] of [[-11.0, 1], [-6.0, 2], [-1.0, 3]] as const) {
-    signFace(`HOLDING CELL ${n}`, 'DETAINEES ONLY', 1.9, 0.55, lx, 4.15, 5.42, Math.PI);
-    if (room.art('lm_bunk', lx, 0, 10.6, Math.PI, 1, { cloth: 0x5a6b7c, cloth_d: 0x8c9aa6 })) {
-      room.art('lm_toilet', lx + 1.6, 0.06, 11.25, Math.PI);
+  const bars = at('hq_cell_bars');
+  const spacing = 0.325;
+  const count = Math.floor(bars.w / spacing);
+  for (let i = 0; i < count; i++) box(steel, 0.055, bars.h, 0.055, bars.x + (i - (count - 1) / 2) * spacing, bars.h / 2, bars.z);
+  for (const y of [0.15, 1.8, 3.55]) box(darkSteel, bars.w + 0.1, 0.09, 0.12, bars.x, y, bars.z);
+  for (const n of [1, 2, 3]) {
+    const bunk = at(`hq_cell_bunk_${n}`);
+    signFace(`HOLDING CELL ${n}`, 'DETAINEES ONLY', 1.9, 0.55, bunk.x, 4.15, bars.z - 0.08, Math.PI, true);
+    if (bunk.art('lm_bunk', { yaw: Math.PI, fit: [2.2, 0.52, 0.75], tint: { cloth: 0x5a6b7c, cloth_d: 0x8c9aa6 } })) {
+      bunk.art('lm_toilet', { dx: 1.6, dy: 0.06, dz: 0.65, yaw: Math.PI });
       continue;
     }
-    box(std(0x5a6b7c, 0.9), 2.0, 0.12, 0.65, lx, 0.6, 10.6); // bunk mattress
-    box(steel, 0.48, 0.45, 0.48, lx + 1.5, 0.23, 10.8); // stainless toilet
+    box(std(0x5a6b7c, 0.9), 2.0, 0.12, 0.65, bunk.x, 0.6, bunk.z); // bunk mattress
+    box(steel, 0.48, 0.45, 0.48, bunk.x + 1.5, 0.23, bunk.z + 0.2); // stainless toilet
   }
 
   /* ---------------- Interior: Metro Dispatch & Detective Command (North-West Wing) ---------------- */
   // 5-screen CRT dispatch console bank
+  const dispatch = at('hq_dispatch_console');
   if (shaped) {
     for (let i = 0; i < 5; i++) {
-      room.art('lm_dispatch', -10.2, 0, -7.06 + i * 1.28, Math.PI / 2, 1, { paint: 0x4a6480, paint_d: 0x35495f });
-      if (i % 2 === 0) room.art('chair_office', -8.9, 0.06, -7.06 + i * 1.28, -Math.PI / 2 + (i - 2) * 0.12);
+      const dz = (i - 2) * (dispatch.d / 5);
+      dispatch.art('lm_dispatch', { dz, yaw: Math.PI / 2, tint: { paint: 0x4a6480, paint_d: 0x35495f } });
+      if (i % 2 === 0) dispatch.art('chair_office', { dx: 1.3, dy: 0.06, dz, yaw: -Math.PI / 2 + (i - 2) * 0.12 });
     }
-    for (let i = 0; i < 10; i++) room.art('lm_locker', -9.54 + i * 0.52, 0, -11.2, 0, 1, { paint: 0x5f7a92, paint_d: 0x4a6278 });
+    const lockers = at('hq_locker_bank');
+    for (let i = 0; i < 10; i++) lockers.art('lm_locker', { dx: (i - 4.5) * (lockers.w / 10), tint: { paint: 0x5f7a92, paint_d: 0x4a6278 } });
   } else {
-    box(deskWood, 1.5, 0.08, 6.5, -10.2, 1.09, -4.5);
+    box(deskWood, 1.5, 0.08, 6.5, dispatch.x, 1.09, dispatch.z);
     for (let i = 0; i < 5; i++) {
-      const mz = -6.8 + i * 1.15;
-      box(std(0xd6d2c6, 0.5), 0.46, 0.42, 0.52, -10.4, 1.34, mz);
-      box(crtGlow, 0.04, 0.3, 0.4, -10.15, 1.35, mz);
+      const mz = dispatch.z - 2.3 + i * 1.15;
+      box(std(0xd6d2c6, 0.5), 0.46, 0.42, 0.52, dispatch.x - 0.2, 1.34, mz);
+      box(crtGlow, 0.04, 0.3, 0.4, dispatch.x + 0.05, 1.35, mz);
     }
   }
-  signFace('METRO DISPATCH', 'HARBOR CITY 911  ·  ALL UNITS', 6.4, 1.15, -13.6, 3.65, -4.5, Math.PI / 2);
+  signFace('METRO DISPATCH', 'HARBOR CITY 911  ·  ALL UNITS', 6.4, 1.15, -13.6, 3.65, dispatch.z, Math.PI / 2);
 
   // Detective desks with glowing CRTs & chairs
-  for (const z of [-6.5, -2.2]) {
-    if (room.art('lm_steel_desk', -3.5, 0, z, Math.PI, 1, { paint: 0x6d7c78, paint_d: 0x5a6965 })) {
-      room.art('lm_terminal', -4.0, 1.0, z - 0.1);
-      if (!room.art('chair_office', -3.5, 0.06, z + 1.1, Math.PI)) box(darkSteel, 0.55, 0.85, 0.55, -3.5, 0.45, z + 1.05);
+  for (const id of ['hq_detective_desk_n', 'hq_detective_desk_s']) {
+    const desk = at(id);
+    const { x, z } = desk;
+    if (desk.art('lm_steel_desk', { yaw: Math.PI, fit: [2.8, 1, 1.3], tint: { paint: 0x6d7c78, paint_d: 0x5a6965 } })) {
+      desk.art('lm_terminal', { dx: -0.5, dy: desk.h, dz: -0.1 });
+      if (!desk.art('chair_office', { dy: 0.06, dz: 1.1, yaw: Math.PI })) box(darkSteel, 0.55, 0.85, 0.55, x, 0.45, z + 1.05);
       continue;
     }
-    box(deskWood, 2.9, 0.06, 1.4, -3.5, 1.03, z);
-    box(std(0xd6d2c6, 0.5), 0.44, 0.36, 0.38, -2.8, 1.24, z);
-    box(crtGlow, 0.34, 0.24, 0.03, -2.8, 1.25, z + 0.2);
-    box(white, 0.34, 0.06, 0.26, -4.2, 1.09, z);
-    box(darkSteel, 0.55, 0.85, 0.55, -3.5, 0.45, z + 1.05);
+    box(deskWood, 2.9, 0.06, 1.4, x, 1.03, z);
+    box(std(0xd6d2c6, 0.5), 0.44, 0.36, 0.38, x + 0.7, 1.24, z);
+    box(crtGlow, 0.34, 0.24, 0.03, x + 0.7, 1.25, z + 0.2);
+    box(white, 0.34, 0.06, 0.26, x - 0.7, 1.09, z);
+    box(darkSteel, 0.55, 0.85, 0.55, x, 0.45, z + 1.05);
   }
 
   // Mugshot height-chart wall & overhead fluorescent troffers
@@ -293,13 +314,14 @@ export function dressPoliceStation(group: THREE.Group): void {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.5), new THREE.MeshBasicMaterial({ map: tex }));
-    m.position.set(-12.9, 1.45, 2.2);
+    const chart = at('hq_mugshot_wall');
+    m.position.set(chart.x + 0.2, 1.45, chart.z);
     m.rotation.y = Math.PI / 2;
     group.add(m);
   }
 
   // Suspended interior ceiling lights
-  for (const [x, z] of [[9.0, 0], [0, -4.5], [-6.5, -4.5], [-6.0, 7.5]] as const) {
+  for (const [x, z] of [[9.0, 0], [0, -4.5], [-6.5, -4.5], [-11.2, 7.6], [-6.0, 7.6], [-1.0, 7.6]] as const) {
     if (room.art('lm_striplight', x, 5.18, z, 0, [0.72, 1, 1])) {
       for (const dz of [-0.08, 0.08]) box(tubeGlow, 2.2, 0.06, 0.06, x, 5.2, z + dz);
       continue;
@@ -309,7 +331,8 @@ export function dressPoliceStation(group: THREE.Group): void {
   }
   light(0xf4f2ea, 38, 24, 9.0, 4.3, 0);
   light(0xf4f2ea, 38, 24, -4.5, 4.3, -4.0);
-  light(0xe6eef4, 15, 14, -6.0, 4.2, 7.5);
+  // over the west cell: from the middle one it left the far wall's lit side facing away
+  light(0xe6eef4, 24, 15, -11.2, 4.2, 7.6);
 
   // Painted block walls and an office ceiling: without one the lights hang in the dark under the helipad
   const look: WallStyle = { kind: 'block', wall: 0xcfd3cf, dado: 0x4f6a86, rail: 0xd8ad49, trim: 0x33475c };
@@ -324,7 +347,9 @@ export function dressPoliceStation(group: THREE.Group): void {
   lineWall(room, { axis: 'z', n: -1, at: 11.64, from: -13.64, to: 13.64, top }, look);
   lineWall(room, { axis: 'x', n: 1, at: -13.64, from: -11.64, to: 11.64, top }, look);
   // the cells' side walls, painted to match
-  for (const x of [-8.5, -3.5, 1.5]) for (const n of [1, -1] as const) lineWall(room, { axis: 'x', n, at: x + n * 0.125, from: 5.6, to: 11.6, top: 3.6 }, look);
+  const sides = ['hq_cell_div_w', 'hq_cell_div_e', 'hq_cell_div_end'].map(at);
+  for (const side of sides) for (const n of [1, -1] as const) lineWall(room, { axis: 'x', n, at: side.x + (n * side.w) / 2, from: side.z - side.d / 2 + 0.1, to: 11.6, top: side.h }, look);
+  dressCells(group, room, sides.map((side) => side.x - side.w / 2), sides[2].x + sides[2].w / 2);
   hangCeiling(room, 'tiles', 27.28, 23.28, 0, top, 0, 0xd9d8cc, 0x9aa1a3);
   tileFloor(room, -13.64, 13.64, -11.64, 11.64, 1.2, 0xa9b1b0, 0x8f9a9c);
   room.art('lm_badge', 8, 2.1, 11.58, Math.PI, 1.7, { paint: 0x4a6480, paint_d: 0x223650 });
@@ -342,4 +367,69 @@ export function dressPoliceStation(group: THREE.Group): void {
   room.art('lm_extinguisher', 2.9, 1.0, -11.58);
   front.finish(group);
   room.finish(group, 80);
+}
+
+/** Paint on a wall: a stencilled word or a prisoner's tally, drawn on a clear sheet */
+function wallPaint(group: THREE.Group, w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, x: number, y: number, z: number, yaw: number): void {
+  if (typeof document === 'undefined') return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = Math.round(256 * (h / w));
+  draw(canvas.getContext('2d')!, canvas.width, canvas.height);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, roughness: 0.9, alphaTest: 0.4 }));
+  m.position.set(x, y, z);
+  m.rotation.y = yaw;
+  m.receiveShadow = true;
+  group.add(m);
+}
+
+/**
+ * What hangs in the three cells, and on the wall the lobby sees. `east` is each cell's east wall, as the prisoner sees
+ * it, and `lobby` the face of the last one on the public's side. All of it is flat to the walls or above head height.
+ */
+function dressCells(group: THREE.Group, room: RoomArt, east: number[], lobby: number): void {
+  const back = 11.59;
+  east.forEach((x, i) => {
+    const wall = x - 0.04;
+    const mid = x - 2.375;
+    room.art('lm_vent', mid - 0.9, 2.75, back, Math.PI);
+    room.art('lm_bulkhead', mid + 0.9, 3.05, back, Math.PI);
+    room.art('lm_cell_mirror', mid + 1.6, 1.45, back, Math.PI);
+    // stencilled as big as a door, so nobody is ever put in the wrong one
+    wallPaint(group, 1.5, 0.75, (ctx, w, h) => {
+      ctx.fillStyle = '#33475c';
+      ctx.textAlign = 'center';
+      ctx.font = `bold ${h * 0.86}px Impact, Arial Black, sans-serif`;
+      ctx.fillText(`C-${i + 1}`, w / 2, h * 0.84, w * 0.94);
+    }, wall, 2.5, 7.4, -Math.PI / 2);
+    hangPrint(group, room, i === 1 ? 'hands' : 'staff', 0.84, 0.54, wall, 2.1, 9.1, -Math.PI / 2, 0x33475c);
+    // days counted beside the bunk
+    wallPaint(group, 0.9, 0.36, (ctx, w, h) => {
+      ctx.strokeStyle = '#4d555c';
+      ctx.lineWidth = 4;
+      for (let k = 0; k < 9 + i * 4; k++) {
+        const [u, v] = [(k % 10) + Math.floor((k % 10) / 5) * 0.7, Math.floor(k / 10)];
+        ctx.beginPath();
+        if (k % 5 === 4) { ctx.moveTo((u - 4.1) * w * 0.085 + 6, h * (0.4 + v * 0.48)); ctx.lineTo(u * w * 0.085 - 6, h * (0.08 + v * 0.48)); }
+        else { ctx.moveTo((u + 0.4) * w * 0.085, h * (0.06 + v * 0.48)); ctx.lineTo((u + 0.4) * w * 0.085 + 3, h * (0.42 + v * 0.48)); }
+        ctx.stroke();
+      }
+    }, wall, 1.55, 10.4, -Math.PI / 2);
+  });
+  // conduit along the west cell's outer wall, down to a junction box
+  const west = -13.56;
+  room.cyl(0x8d979c, 0.03, 5.9, west, 3.3, 8.6, 'z');
+  for (const z of [6.2, 7.8, 9.4, 11]) room.box(0x4a535a, 0.06, 0.1, 0.05, west, 3.3, z, { finish: 'metal' });
+  room.art('lm_vent', west - 0.04, 2.5, 9.6, Math.PI / 2);
+  room.cyl(0x8d979c, 0.03, 0.9, west, 2.85, 6.6, 'y');
+  room.box(0x5f6b71, 0.12, 0.34, 0.26, west, 2.25, 6.6, { finish: 'metal' });
+  // the public's side of the end wall: the pay phone, visiting hours and the wanted board
+  const front = lobby + 0.04;
+  room.art('lm_payphone', front, 1.05, 6.5, Math.PI / 2);
+  room.art('room_noticeboard', front, 1.55, 8.9, Math.PI / 2, 1.5);
+  hangPrint(group, room, 'hours', 0.7, 0.87, front, 2.05, 7.33, Math.PI / 2, 0x33475c);
+  hangPrint(group, room, 'certificate', 0.8, 0.6, front, 2.3, 10.75, Math.PI / 2);
+  room.art('room_clock', front, 3.1, 8.9, Math.PI / 2, 1.2);
 }

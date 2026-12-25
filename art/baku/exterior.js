@@ -10,25 +10,26 @@ const { box, prism, turned, rod, path, sheet, loft, finish } = kit({
   cream: 0xe9e0cc, curtain: 0xc98a5a, concrete: 0xa9a69c, concreteDark: 0x85837b, tar: 0x3c3d40, hazard: 0xd9b23c, red: 0xb5382c, rope: 0xc9b184, white: 0xe8e6dc, strap: 0x434b50, capping: 0x47565c, zinc: 0xb9beba,
   metal_steel: 0x8d979b, metal_dark: 0x4a5358, metal_pale: 0xc3c8c4, metal_brass: 0xb8a36a, metal_paint: 0x47565c, glow_bulb: 0xffe2ae, gloss_glass: 0x2c4450,
 });
+// The game draws without smoothing, so a sliver under a pixel wide breaks into dashes. Ledges have level tops: a sloped one
+// catches the sun and shows from below as a dotted white line.
 /** Unit length moulding from a [z, y] outline */
 const run = (name, mat, outline) => prism(name, mat, outline, -0.5, 0.5);
 /** A louvre slat, seen only from the front: one tilted face, as there are thousands of them */
 const slat = (g, mat, w, h, x, y, z) => sheet(g, mat, [[x - w / 2, y - h / 2, z + 0.014], [x + w / 2, y - h / 2, z + 0.014], [x + w / 2, y + h / 2, z - 0.014], [x - w / 2, y + h / 2, z - 0.014]], [[0, 1, 2, 3]], () => [0, 0, 1]);
+/** A louvre blade leaning out at the top, so only its shaded face shows from the street */
+const blade = (g, mat, w, h, x, y, z) => sheet(g, mat, [[x - w / 2, y - h / 2, z - 0.025], [x + w / 2, y - h / 2, z - 0.025], [x + w / 2, y + h / 2, z + 0.025], [x - w / 2, y + h / 2, z + 0.025]], [[0, 1, 2, 3]], () => [0, 0, 1]);
 const bolt = (g, x, y, z, r = 0.025, axis = 'z') => turned(g, 'metal_steel', axis, [x, y, z], [[0, r], [r * 0.9, r * 0.8]], 6);
 
 /* ---------------- mouldings, stretched along a whole wall ---------------- */
-run('ex_cornice', 'trim', [[0, 0], [0.07, 0], [0.09, 0.08], [0.2, 0.14], [0.26, 0.16], [0.26, 0.27], [0.33, 0.33], [0.33, 0.4], [0, 0.44]]);
+run('ex_cornice', 'trim', [[0, 0], [0.07, 0], [0.09, 0.08], [0.2, 0.14], [0.26, 0.16], [0.26, 0.27], [0.33, 0.33], [0.33, 0.44], [0, 0.44]]);
 run('ex_corbel', 'brick', [[0, 0], [0.06, 0], [0.06, 0.1], [0.13, 0.1], [0.13, 0.22], [0.2, 0.22], [0.2, 0.36], [0, 0.36]]);
-run('ex_corbel', 'trim', [[0, 0.36], [0.25, 0.36], [0.25, 0.44], [0, 0.48]]);
+run('ex_corbel', 'trim', [[0, 0.36], [0.25, 0.36], [0.25, 0.48], [0, 0.48]]);
 // roof edges are matt: a polished edge throws a white spark from every lamp in the rooms below
-run('ex_coping', 'capping', [[0, 0], [0.13, 0], [0.13, 0.03], [0.11, 0.05], [0.11, 0.15], [0.14, 0.17], [0, 0.21]]);
-run('ex_belt', 'trim', [[0, 0], [0.05, 0], [0.13, 0.07], [0.13, 0.15], [0, 0.19]]);
-run('ex_channel', 'strap', [[0, 0], [0.17, 0], [0.17, 0.025], [0.13, 0.07], [0, 0.07]]);
+run('ex_coping', 'capping', [[0, 0], [0.13, 0], [0.14, 0.05], [0.14, 0.21], [0, 0.21]]);
+run('ex_belt', 'trim', [[0, 0], [0.13, 0.05], [0.13, 0.19], [0, 0.19]]);
+run('ex_channel', 'strap', [[0, 0], [0.17, 0], [0.17, 0.07], [0, 0.07]]);
 run('ex_gutter', 'zinc', [[0, 0.02], [0.03, 0], [0.1, 0], [0.14, 0.05], [0.15, 0.13], [0.125, 0.13], [0.11, 0.06], [0.03, 0.05], [0, 0.13]]);
 run('ex_fascia', 'trim', [[0, 0], [0.04, 0], [0.04, 0.2], [0, 0.2]]);
-// a lapped board with its shadow line painted on: a real lip that thin breaks up into dashes from across a street
-run('ex_lap', 'wall', [[0, 0.035], [0.04, 0.035], [0.012, 0.3], [0, 0.3]]);
-sheet('ex_lap', 'seam', [[-0.5, 0, 0.014], [0.5, 0, 0.014], [0.5, 0.036, 0.04], [-0.5, 0.036, 0.04]], [[0, 1, 2, 3]], () => [0, 0, 1]);
 run('ex_course', 'roof', [[0, 0], [0.5, -0.02], [0.5, 0.045], [0, 0.01]]);
 run('ex_ridge', 'roof', [[-0.2, -0.09], [-0.17, -0.03], [0, 0.07], [0.17, -0.03], [0.2, -0.09]]);
 box('ex_dentil', 'trim', 0.17, 0.14, 0.13, 0, 0.07, 0.06);
@@ -41,16 +42,17 @@ for (const y of [0.03, 1.17]) box('ex_band_clip', 'strap', 0.16, 0.12, 0.17, 0, 
 /* ---------------- uprights, stretched up a wall ---------------- */
 prism('ex_pier', 'wall', [[0, 0], [0.11, 0], [0.11, 1], [0, 1]], -0.25, 0.25, 0);
 prism('ex_pier_foot', 'concreteDark', [[0, 0], [0.17, 0], [0.17, 0.42], [0.12, 0.5], [0, 0.5]], -0.31, 0.31);
-prism('ex_pier_head', 'trim', [[0, 0], [0.12, 0], [0.18, 0.09], [0.18, 0.2], [0, 0.22]], -0.31, 0.31);
+prism('ex_pier_head', 'trim', [[0, 0], [0.12, 0], [0.18, 0.09], [0.18, 0.22], [0, 0.22]], -0.31, 0.31);
 box('ex_batten', 'wall', 0.075, 1, 0.045, 0, 0.5, 0.0225);
 loft('ex_rib', 'wall', [0, 1].map((y) => [[-0.13, y, 0], [-0.06, y, 0.06], [0.06, y, 0.06], [0.13, y, 0]]));
-box('ex_quoin', 'trim', 0.5, 0.36, 0.09, 0, 0.18, 0.02);
+box('ex_quoin', 'trim', 0.5, 0.44, 0.09, 0, 0.22, 0.02); // each stands on the last: a joint is too thin to draw
 // a concrete buttress, splayed at the foot
 prism('ex_buttress', 'concrete', [[0, 0], [0.34, 0], [0.34, 0.5], [0.2, 1.1], [0.2, 4.3], [0, 4.75]], -0.32, 0.32, 0.03);
 box('ex_buttress', 'concreteDark', 0.72, 0.3, 0.3, 0, 0.15, 0.17, 0.03);
 for (const y of [1.6, 2.9]) box('ex_buttress', 'concreteDark', 0.65, 0.035, 0.012, 0, y, 0.203);
 box('ex_panel', 'wall', 1, 1, 0.05, 0, 0.5, 0.025);
-sheet('ex_stain', 'stain', [[-0.5, 1, 0.012], [0.5, 1, 0.012], [0.36, 0.55, 0.012], [0.12, 0.08, 0.012], [0.02, 0, 0.012], [-0.1, 0.3, 0.012], [-0.3, 0.42, 0.012]], [[0, 1, 2, 3, 4, 5, 6]], () => [0, 0, 1]);
+// faint runs of rain dirt, each a little shorter than the last
+for (const [x, w, y] of [[-0.3, 0.2, 0.35], [-0.02, 0.26, 0], [0.27, 0.16, 0.5]]) sheet('ex_stain', 'stain', [[x - w / 2, 1, 0.012], [x + w / 2, 1, 0.012], [x + w / 2, y + 0.2, 0.012], [x, y, 0.012], [x - w / 2, y + 0.2, 0.012]], [[0, 1, 2, 3, 4]], () => [0, 0, 1]);
 
 /* ---------------- windows laid over the lit window grid: one 3 x 3.5 m bay each, glass left open ---------------- */
 const CX = -0.094, CY = 1.86, HW = 0.99, HH = 1.04;
@@ -69,19 +71,19 @@ const ledge = (g, mat, outline, y, half) => prism(g, mat, outline.map(([z, h]) =
 surround('ex_win_sash', 'cream'); bars('ex_win_sash', 'cream', [0], [], 0.07); box('ex_win_sash', 'cream', HW * 2, 0.09, 0.08, CX, CY + 0.05, 0.04);
 ledge('ex_win_sash', 'trim', [[0, 0], [0.1, 0], [0.12, 0.2], [0.12, 0.28], [0, 0.28]], HEAD, 1.18);
 box('ex_win_sash', 'trim', 0.26, 0.38, 0.17, CX, HEAD + 0.15, 0.085, 0.015);
-ledge('ex_win_sash', 'trim', [[0, 0], [0.13, 0.03], [0.2, 0.06], [0.2, 0.15], [0, 0.18]], FOOT - 0.16, 1.14);
+ledge('ex_win_sash', 'trim', [[0, 0], [0.13, 0.03], [0.2, 0.06], [0.2, 0.18], [0, 0.18]], FOOT - 0.16, 1.14);
 // metal casements under a flat hood, for offices
 surround('ex_win_office', 'metal_dark'); bars('ex_win_office', 'metal_dark', [-0.34, 0.34], [0.42]);
-ledge('ex_win_office', 'trim', [[0, 0], [0.18, 0.02], [0.18, 0.1], [0, 0.15]], FOOT - 0.13, 1.12);
-ledge('ex_win_office', 'trim', [[0, 0], [0.24, 0.02], [0.24, 0.09], [0, 0.14]], HEAD, 1.12);
+ledge('ex_win_office', 'trim', [[0, 0], [0.18, 0.02], [0.18, 0.15], [0, 0.15]], FOOT - 0.13, 1.12);
+ledge('ex_win_office', 'trim', [[0, 0], [0.24, 0.02], [0.24, 0.14], [0, 0.14]], HEAD, 1.12);
 // steel factory sash with an opening light
 surround('ex_win_steel', 'metal_paint', 0.08, 0.07); bars('ex_win_steel', 'metal_paint', [-0.5, 0, 0.5], [-0.34, 0.34], 0.04);
 box('ex_win_steel', 'metal_paint', HW + 0.04, 0.07, 0.1, CX, CY - HH * 0.34, 0.06);
-ledge('ex_win_steel', 'concrete', [[0, 0], [0.16, 0.03], [0.16, 0.12], [0, 0.17]], FOOT - 0.15, 1.16);
+ledge('ex_win_steel', 'concrete', [[0, 0], [0.16, 0.03], [0.16, 0.17], [0, 0.17]], FOOT - 0.15, 1.16);
 box('ex_win_steel', 'concrete', 2.36, 0.2, 0.08, CX, CY + HH + 0.12, 0.04, 0.012);
 // louvred shutters, for the seafront
 surround('ex_win_shutter', 'white'); bars('ex_win_shutter', 'white', [0], [0.1], 0.06);
-ledge('ex_win_shutter', 'white', [[0, 0], [0.17, 0.03], [0.17, 0.11], [0, 0.15]], FOOT - 0.13, 1.1);
+ledge('ex_win_shutter', 'white', [[0, 0], [0.17, 0.03], [0.17, 0.15], [0, 0.15]], FOOT - 0.13, 1.1);
 for (const s of [-1, 1]) {
   const x = CX + s * 1.235;
   box('ex_win_shutter', 'paint', 0.32, 2.1, 0.06, x, CY, 0.03);
@@ -94,8 +96,8 @@ box('ex_win_tower', 'shade', 1.9, 0.44, 0.045, CX, 0.42, 0.022);
 prism('ex_fin', 'trim', [[0, 0], [0.16, 0], [0.16, 1], [0, 1]], -0.13, 0.13);
 
 /* ---------------- openings that are really there, and painted-on ones for blank walls ---------------- */
-run('ex_sill', 'trim', [[0, 0], [0.12, 0.02], [0.17, 0.05], [0.17, 0.1], [0, 0.13]]);
-prism('ex_hood', 'trim', [[0, 0], [0.07, 0], [0.1, 0.1], [0.2, 0.15], [0.2, 0.2], [0, 0.26]], -0.5, 0.5);
+run('ex_sill', 'trim', [[0, 0], [0.17, 0.04], [0.17, 0.13], [0, 0.13]]);
+prism('ex_hood', 'trim', [[0, 0], [0.07, 0], [0.1, 0.1], [0.2, 0.15], [0.2, 0.26], [0, 0.26]], -0.5, 0.5);
 box('ex_shutter', 'paint', 0.42, 1.5, 0.04, 0, 0.75, 0.02);
 for (const y of [0.04, 0.72, 1.46]) box('ex_shutter', 'paint', 0.42, 0.08, 0.055, 0, y, 0.035);
 for (const s of [-1, 1]) box('ex_shutter', 'paint', 0.06, 1.5, 0.055, s * 0.18, 0.75, 0.035);
@@ -157,8 +159,8 @@ box('ex_meter', 'hazard', 0.13, 0.09, 0.01, 0, 0.14, 0.178);
 turned('ex_conduit', 'metal_steel', 'y', [0, 0, 0.045], [[0, 0.028], [1, 0.028]], 6);
 // intake louvre
 box('ex_louvre', 'metal_dark', 1.1, 0.75, 0.03, 0, 0.375, 0.015); for (const s of [-1, 1]) box('ex_louvre', 'metal_steel', 0.07, 0.8, 0.09, s * 0.54, 0.375, 0.045);
-for (const y of [0, 0.75]) box('ex_louvre', 'metal_steel', 1.15, 0.07, 0.09, 0, y, 0.045);
-for (let i = 0; i < 5; i++) box('ex_louvre', 'metal_steel', 1.02, 0.12, 0.02, 0, 0.11 + i * 0.13, 0.05, 0, 0.7);
+for (const y of [0, 0.75]) box('ex_louvre', 'metal_dark', 1.15, 0.12, 0.06, 0, y, 0.03);
+for (let i = 0; i < 5; i++) blade('ex_louvre', 'metal_steel', 1.02, 0.1, 0, 0.11 + i * 0.13, 0.055);
 // exhaust fan in a round housing under a rain hood
 box('ex_fan', 'metal_steel', 0.95, 0.95, 0.06, 0, 0.475, 0.03, 0.015); turned('ex_fan', 'metal_pale', 'z', [0, 0.475, 0.05], [[0, 0.42], [0.16, 0.42]], 14); turned('ex_fan', 'dark', 'z', [0, 0.475, 0.2], [[0, 0.37], [0.015, 0.37]], 14);
 for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; rod('ex_fan', 'metal_steel', [0, 0.475, 0.225], [Math.cos(a) * 0.34, 0.475 + Math.sin(a) * 0.34, 0.225], 0.17, 0.02, [-Math.sin(a), Math.cos(a), 0.4]); }
@@ -193,7 +195,7 @@ box('ex_number_plate', 'dark', 0.46, 0.26, 0.02, 0, 0.13, 0.01, 0.01); box('ex_n
 box('ex_letterbox', 'red', 0.36, 0.3, 0.14, 0, 0.17, 0.07, 0.02); prism('ex_letterbox', 'red', [[0, 0.3], [0.17, 0.27], [0.17, 0.3], [0, 0.36]], -0.2, 0.2); box('ex_letterbox', 'dark', 0.24, 0.025, 0.01, 0, 0.23, 0.143); box('ex_letterbox', 'cream', 0.16, 0.08, 0.008, 0, 0.12, 0.143);
 prism('ex_porch_bracket', 'trim', [[0, 0], [0.09, 0], [0.09, 0.2], [0.3, 0.52], [0.6, 0.6], [0.6, 0.7], [0, 0.7]], -0.05, 0.05, 0.012);
 box('ex_porch_post', 'trim', 0.16, 2.8, 0.16, 0, 1.4, 0.08, 0.02); for (const [y, h] of [[0.15, 0.3], [2.62, 0.14]]) box('ex_porch_post', 'trim', 0.24, h, 0.23, 0, y, 0.1, 0.015);
-box('ex_gable_vent', 'trim', 0.7, 0.62, 0.05, 0, 0.31, 0.025, 0.012); box('ex_gable_vent', 'dark', 0.54, 0.46, 0.012, 0, 0.31, 0.052); for (let i = 0; i < 4; i++) box('ex_gable_vent', 'trim', 0.54, 0.08, 0.015, 0, 0.14 + i * 0.11, 0.065, 0, 0.6);
+box('ex_gable_vent', 'trim', 0.7, 0.62, 0.05, 0, 0.31, 0.025, 0.012); box('ex_gable_vent', 'dark', 0.54, 0.46, 0.012, 0, 0.31, 0.052); for (let i = 0; i < 4; i++) blade('ex_gable_vent', 'trim', 0.54, 0.08, 0, 0.14 + i * 0.11, 0.07);
 
 /* ---------------- hideout units ---------------- */
 box('ex_jamb', 'metal_dark', 0.22, 1, 0.1, 0, 0.5, 0.05);
@@ -216,9 +218,9 @@ prism('ex_cable_box', 'metal_paint', [[0, 0], [0.22, 0], [0.22, 0.9], [0.18, 0.9
 { // packaged air handler: casing, louvres, two fans
   const g = 'ex_hvac';
   for (const s of [-1, 1]) box(g, 'metal_dark', 2.5, 0.18, 0.14, 0, 0.09, s * 0.7);
-  box(g, 'metal_pale', 2.6, 1.15, 1.7, 0, 0.755, 0, 0.04); box(g, 'metal_steel', 2.66, 0.08, 1.76, 0, 1.36, 0, 0.02);
+  box(g, 'metal_pale', 2.6, 1.15, 1.7, 0, 0.755, 0, 0.04); box(g, 'metal_steel', 2.66, 0.16, 1.76, 0, 1.32, 0, 0.02);
   for (const x of [-0.62, 0.62]) { turned(g, 'metal_dark', 'y', [x, 1.38, 0], [[0, 0.52], [0.2, 0.52]], 12); turned(g, 'dark', 'y', [x, 1.57, 0], [[0, 0.45], [0.02, 0.45]], 12); for (let i = 0; i < 2; i++) box(g, 'metal_steel', i ? 0.05 : 0.96, 0.03, i ? 0.96 : 0.05, x, 1.605, 0); }
-  for (const s of [-1, 1]) { box(g, 'dark', 1.1, 0.72, 0.02, -0.6, 0.76, s * 0.855); for (let i = 0; i < 5; i++) box(g, 'metal_steel', 1.1, 0.05, 0.04, -0.6, 0.47 + i * 0.145, s * 0.87); box(g, 'metal_steel', 0.9, 0.85, 0.02, 0.62, 0.76, s * 0.856); box(g, 'metal_dark', 0.05, 0.16, 0.05, 0.28, 0.78, s * 0.875); }
+  for (const s of [-1, 1]) { box(g, 'dark', 1.1, 0.72, 0.02, -0.6, 0.76, s * 0.855); for (let i = 0; i < 4; i++) box(g, 'metal_dark', 1.1, 0.09, 0.02, -0.6, 0.49 + i * 0.18, s * 0.87); box(g, 'metal_steel', 0.9, 0.85, 0.02, 0.62, 0.76, s * 0.856); box(g, 'metal_dark', 0.05, 0.16, 0.05, 0.28, 0.78, s * 0.875); }
 }
 { // round-topped condenser
   const g = 'ex_chiller';
@@ -358,6 +360,8 @@ box('ex_jersey_joint', 'concreteDark', 0.05, 0.8, 0.3, 0, 0.41, 0); for (const s
   turned(g, 'metal_steel', 'x', [-1, 0.42, 0], [[0, 0.05], [2, 0.05]], 7); turned(g, 'metal_steel', 'x', [-1, 0.21, 0], [[0, 0.032], [2, 0.032]], 6);
 }
 box('ex_bearing', 'concrete', 1.9, 0.3, 2.3, 0, -0.15, 0, 0.05); for (const s of [-1, 1]) { box('ex_bearing', 'dark', 0.5, 0.12, 0.6, s * 0.45, 0.05, 0); box('ex_bearing', 'metal_steel', 0.6, 0.05, 0.7, s * 0.45, 0.13, 0); }
+// the side of a solid ramp: 1 m along, rising 1 m to the right
+sheet('ex_ramp_side', 'wall', [[0, 0, 0.02], [1, 0, 0.02], [1, 1, 0.02]], [[0, 1, 2]], () => [0, 0, 1]);
 run('ex_deck_edge', 'concrete', [[0, 0], [0.12, 0.06], [0.12, 0.3], [0.16, 0.34], [0.16, 0.42], [0, 0.42]]);
 // coping for a parapet, 1 m wide, stretched to its thickness
 prism('ex_cap', 'concrete', [[-0.5, 0], [0.5, 0], [0.5, 0.07], [0.4, 0.13], [-0.4, 0.13], [-0.5, 0.07]], -0.5, 0.5);

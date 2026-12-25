@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CityConfig, PropDef } from '../data/types';
-import { HIDEOUT_AREAS } from '../data/hideoutAreas';
+import { HIDEOUT_AREAS, hideoutAreaFrame } from '../data/hideoutAreas';
 import { artMaterial, artParts, hasArt, type ArtPlacement, type Finish, type Tint } from './artModels';
 import type { PropInstance } from '../data/propLibrary';
 import { glowsAtNight } from './atmosphere';
@@ -241,12 +241,18 @@ export class StreetArt {
         return SEAT.test(p.id) && this.put('st_slat_bench', x, y, z, turn, len / 2.4, h / 0.55, wid / 0.6, { slat: color, slat_hi: shade(color, 1.1) });
       case 'counter':
         if (/^(docks|port|marsh)_\w+_bin$/.test(p.id)) return this.put('st_shop_bin', x, y, z, 0, w / 0.6, h / 0.95, d / 0.62);
-        if (/_(ice_machine|bait_freezer)$/.test(p.id)) return this.put('st_ice_machine', x, y, z, p.yaw, w / ICE.x, h / ICE.y, d / ICE.z);
+        if (/_(ice_machine|bait_freezer)$/.test(p.id)) {
+          // the front faces the compound's road side, so the yard sees it; on a quarter turn its width lies along z
+          const area = HIDEOUT_AREAS.find((q) => p.id.startsWith(`${q.id}_`));
+          const f = area && hideoutAreaFrame(area);
+          const yaw = f ? Math.atan2(f.nx, f.nz) : p.yaw;
+          const quarter = Math.abs(Math.sin(yaw)) > 0.5;
+          return this.put('st_ice_machine', x, y, z, yaw, (quarter ? d : w) / ICE.x, h / ICE.y, (quarter ? w : d) / ICE.z);
+        }
         if (/gas_pump/.test(p.id)) return this.put('st_shop_pump', x, y, z, turn, len / 1.2, h / 1.75, wid / 0.8, { paint: color, paint_lo: shade(color, 0.75), paint_trim: 0xb5382e });
         return p.id === 'night_owl_news_boxes' && this.put('st_news_2', x, y, z, 0, w / 1.1, h / 0.95, d / 0.45);
       case 'crate':
         if (/_(net_)?crates$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return run('st_wood_crate', 1.2, h / 0.8, wid / 1.2) > 0;
-        if (/_trailer$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return this.put('st_trailer', x, y, z, turn, len / 6.4, h / 1.2, wid / 2.4, shades('metal_paint', 0x3f6f8a, 1.12, 0.7));
         if (/_vent_stack$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return this.put('st_vent_stack', x, y, z, 0, w / 2.2, h / 2.2, d / 2.2, shades('metal_paint', color, 1.12, 0.72));
         if (/_empties/.test(p.id)) return this.put('st_wood_crate', x, y, z, 0, w / 1.2, h / 0.8, d / 1.2);
         if (p.id === 'exchange_paper_pallet') return this.put('st_pallet_low', x, y, z, 0, w / 1.2, h / 0.6, d);

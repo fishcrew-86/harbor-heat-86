@@ -4,7 +4,7 @@ import { createInteriorKit } from './interiorKit';
 import { nearOnly } from './nearDetail';
 import { createFitter, face, hasRoomArt, leanOn, type Face } from './roomArt';
 import type { Piece } from '../data/furniture';
-import { floorMap, FLOORS, mapToMetres, shadeMap, SHADES, type FloorPattern, type Shade } from './roomPatterns';
+import { floorMap, FLOORS, FLUTES, mapToMetres, shadeMap, SHADES, type FloorPattern, type Shade } from './roomPatterns';
 import type { PrintName } from './roomPrints';
 
 /** Panelling, mouldings and fittings for the towers' lobbies and top floors, in the tower's own frame (street at -z). */
@@ -64,12 +64,20 @@ export function fitOutTower(group: THREE.Group, o: Floor): void {
   facing.emissive.copy(facing.color);
   facing.emissiveIntensity = 0.2;
   for (const f of [...sides, behind]) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(f.nx ? 0.012 : f.q1 - f.q0, ceiling - 1.2, f.nx ? f.q1 - f.q0 : 0.012), facing);
-    const [x, z] = art.spot(f, (f.q0 + f.q1) / 2, 0.006);
+    // flat, as the end of a thin board shows as a broken line down the corner
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(f.q1 - f.q0, ceiling - 1.2), facing);
+    const [x, z] = art.spot(f, (f.q0 + f.q1) / 2, 0.005);
     mesh.position.set(x, (ceiling + 1.2) / 2, z);
+    mesh.rotation.y = art.yawOf(f);
     room.add(mesh);
   }
 
+  // flutes as one see-through sheet over each pilaster: its texture blurs evenly with distance where thin strips flicker
+  const flutes: THREE.Matrix4[] = [];
+  const flute = (f: Face, q: number, y0: number, y1: number, w: number, out: number) => {
+    const [x, z] = art.spot(f, q, out + 0.004);
+    flutes.push(new THREE.Matrix4().compose(new THREE.Vector3(x, (y0 + y1) / 2, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), art.yawOf(f)), new THREE.Vector3(w, y1 - y0, 1)));
+  };
   const foot = 0.08;
   const railAt = 1.19;
   let n = 0;
@@ -97,6 +105,7 @@ export function fitOutTower(group: THREE.Group, o: Floor): void {
       art.take(f, q, 0, 0.54, ceiling);
       art.on(f, 'pilaster_foot', q, foot);
       art.on(f, 'pilaster', q, foot + 0.18, 0, [1, top - 0.36 - foot, 1]);
+      flute(f, q, foot + 0.2, top - 0.2, 0.42, 0.07);
       art.on(f, 'pilaster_head', q, top);
     }
     const slots = Math.max(1, Math.floor(len / 1.85));
@@ -109,14 +118,22 @@ export function fitOutTower(group: THREE.Group, o: Floor): void {
     for (let q = f.q0 + 1; q < f.q1; q += 6) art.hang(f, 'socket', q, 0.8, 0.012, 0.2);
     if (len > 6) art.hang(f, 'grille', (f.q0 + f.q1) / 2, 3, 0, ceiling - 0.85);
   }
-  // fluted facings on the columns
+  // fluted facings on the columns, wide enough to meet at the corners
   for (const [x, z, r] of o.columns ?? []) for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const f = face(nx, nz, (nx ? x : z) + (nx + nz) * r, (nx ? z : x) - r, (nx ? z : x) + r);
-    art.on(f, 'pilaster', (f.q0 + f.q1) / 2, 0.28, 0, [1.35, ceiling - 0.62, 0.7], { wood: stone, wood_dark: shade(t.core, 0.72) });
+    art.on(f, 'pilaster', (f.q0 + f.q1) / 2, 0.28, 0, [(r * 2 + 0.028) / 0.42, ceiling - 0.62, 0.2], { wood: stone });
+    flute(f, (f.q0 + f.q1) / 2, 0.28, ceiling - 0.34, r * 1.7, 0.014);
   }
   o.lamps.forEach(([x, z], i) => { const k = x > 0 ? -1 : 1; art.add(['vent', 'sprinkler', 'smoke'][i % 3], x + k * 0.2, ceiling - 0.055, z + (i % 2 ? 1.5 : -1.5)); });
   art.add('mat_rubber', 0, o.lobby ? 0.1 : 0.09, o.lobby ? -D / 2 + 1.4 : -D / 2 + 1.1);
   art.draw();
+  const map = FLUTES();
+  if (map && flutes.length) {
+    const sheet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }), flutes.length);
+    flutes.forEach((m, i) => sheet.setMatrixAt(i, m));
+    sheet.computeBoundingSphere();
+    room.add(sheet);
+  }
 }
 
 /** A ceiling slab with a shared pattern, softly lit by itself so it isn't black between the lamps */

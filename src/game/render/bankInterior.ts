@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { hasArt } from './artModels';
 import { eraGrade } from './atmosphere';
-import { createRoomArt, hangPrint, lineWall, tileFloor, type WallStyle } from './landmarkArt';
+import { createRoomArt, hangPrint, lineWall, mapFurniture, tileFloor, type WallStyle } from './landmarkArt';
 
 export function dressHarborBank(group: THREE.Group): void {
   const shaped = hasArt('lm_counter');
@@ -78,23 +78,30 @@ export function dressHarborBank(group: THREE.Group): void {
     group.add(face);
   };
 
+  const at = mapFurniture(room, 'bldg_clearing_bank');
+  const vault = at('bank_vault_blast_wall');
   // Teller glazing, brass rails, ledger trays and desk terminals.
-  for (const [x, width, label] of [[-6, 5.6, 'TELLER'], [6, 4.6, 'ACCOUNT SERVICES']] as const) {
+  for (const [id, label, about, dz, lift, deep] of [
+    ['bank_teller_counter', 'TELLER', 'DEPOSITS / WITHDRAWALS', 0.1, 0.08, 0.13],
+    ['bank_service_counter', 'ACCOUNT SERVICES', 'CHANGES / ENQUIRIES', -0.1, 0.13, 0.18],
+  ] as const) {
+    const desk = at(id);
+    const [x, z, width] = [desk.x, desk.z + dz, desk.w];
     if (shaped) {
-      room.counter(x, 3.1, width + 0.15, 1.28, 1.43, 0, { wood: 0x7a5038, trim: 0x4a3024, top: 0x4f7064 });
-      room.art('lm_terminal', x + 0.9, 1.28, 2.72, Math.PI);
-      room.art('lm_papers', x - 0.7, 1.28, 2.75, Math.PI);
+      desk.counter(0, [0.15, lift, deep], { wood: 0x7a5038, trim: 0x4a3024, top: 0x4f7064 }, dz);
+      desk.art('lm_terminal', { dx: 0.9, dy: desk.h + lift, dz: dz - 0.38, yaw: Math.PI });
+      desk.art('lm_papers', { dx: -0.7, dy: desk.h + lift, dz: dz - 0.35, yaw: Math.PI });
     } else {
-      box(walnut, width + 0.15, 0.12, 1.43, x, 1.22, 3.1);
-      box(steel, 0.68, 0.43, 0.4, x + 0.7, 1.51, 2.78);
-      box(screen, 0.47, 0.29, 0.025, x + 0.7, 1.53, 3);
+      box(walnut, width + 0.15, 0.12, 1.43, x, 1.22, z);
+      box(steel, 0.68, 0.43, 0.4, x + 0.7, 1.51, z - 0.32);
+      box(screen, 0.47, 0.29, 0.025, x + 0.7, 1.53, z - 0.1);
     }
-    box(brass, width + 0.13, 0.05, 0.06, x, 1.15, 3.81);
-    box(glass, width - 0.24, 1.1, 0.085, x, 1.9, 3.2);
-    for (const divider of [-1, 0, 1]) box(brass, 0.045, 1.2, 0.06, x + divider * (width / 2 - 0.15), 1.92, 3.27);
-    box(brass, width - 0.2, 0.05, 0.09, x, 2.48, 3.27);
-    box(stone, 0.44, 0.055, 0.29, x - 0.65, 1.32, 3.54);
-    placard(label, x < 0 ? 'DEPOSITS / WITHDRAWALS' : 'CHANGES / ENQUIRIES', 4.2, x, 3.06, 3.24);
+    box(brass, width + 0.13, 0.05, 0.06, x, 1.15, z + 0.71);
+    box(glass, width - 0.24, 1.1, 0.085, x, 1.9, z + 0.1);
+    for (const divider of [-1, 0, 1]) box(brass, 0.045, 1.2, 0.06, x + divider * (width / 2 - 0.15), 1.92, z + 0.17);
+    box(brass, width - 0.2, 0.05, 0.09, x, 2.48, z + 0.17);
+    box(stone, 0.44, 0.055, 0.29, x - 0.65, 1.32, z + 0.44);
+    placard(label, about, 4.2, x, 3.06, z + 0.14);
   }
 
   placard('HARBOR CREDIT BANK', 'LOBBY  /  TELLER SERVICES', 5.8, 0, 5.08, 3.7);
@@ -103,28 +110,33 @@ export function dressHarborBank(group: THREE.Group): void {
   box(steel, 1.1, 0.88, 0.22, -9.4, 2.8, -7.65); // the camera monitor, over the filing cabinets
   box(screen, 0.83, 0.58, 0.03, -9.4, 2.84, -7.52);
   if (shaped) {
-    room.art('lm_vault_door', 6, 0.32, -6.23, 0, 0.96);
-    room.counter(-7, -5.1, 4.2, 1.1, 1.3, 0, { wood: 0x5f7269, trim: 0x3d4a45, top: 0xb58d5c });
-    for (const dx of [-1.2, 0.1]) room.art('lm_terminal', -7 + dx, 1.1, -5.2, Math.PI);
-    room.art('lm_papers', -5.7, 1.1, -5.1, Math.PI);
-    for (let i = 0; i < 5; i++) room.art('lm_files', -11 + i * 0.6, 0, -7.8, 0, 1, { paint: 0x7f8d83, paint_d: 0x6c7a70 });
-    room.art('lm_bank_bench', -9.5, 0, 6.4, 0, 1, { cloth: 0x4f7868, cloth_d: 0x38584c });
-    room.art('lm_bank_bench', 9, 0, 6.8, Math.PI, 0.97, { cloth: 0x4f7868, cloth_d: 0x38584c });
+    vault.art('lm_vault_door', { dy: 0.32, dz: 0.47, scale: 0.96 });
+    const desk = at('bank_security_desk');
+    desk.counter(0, [0, 0, 0], { wood: 0x5f7269, trim: 0x3d4a45, top: 0xb58d5c });
+    for (const dx of [-1.2, 0.1]) desk.art('lm_terminal', { dx, dy: desk.h, dz: -0.1, yaw: Math.PI });
+    desk.art('lm_papers', { dx: 1.3, dy: desk.h, yaw: Math.PI });
+    const files = at('bank_record_cabinets');
+    const drawers = Math.round(files.w / 0.6);
+    for (let i = 0; i < drawers; i++) files.art('lm_files', { dx: (i - (drawers - 1) / 2) * 0.6, tint: { paint: 0x7f8d83, paint_d: 0x6c7a70 } });
+    for (const [id, yaw] of [['bank_lobby_bench_west', 0], ['bank_lobby_bench_east', Math.PI]] as const) {
+      const bench = at(id);
+      bench.art('lm_bank_bench', { yaw, scale: bench.w / 3.6, tint: { cloth: 0x4f7868, cloth_d: 0x38584c } });
+    }
   } else {
     const disk = new THREE.Mesh(new THREE.CylinderGeometry(1.68, 1.68, 0.35, 32), steel);
     disk.rotation.x = Math.PI / 2;
-    disk.position.set(6, 2, -6.24);
+    disk.position.set(vault.x, 2, vault.z + 0.46);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.065, 8, 36), brass);
-    rim.position.set(6, 2, -6.02);
+    rim.position.set(vault.x, 2, vault.z + 0.68);
     const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.045, 8, 20), brass);
-    wheel.position.set(6, 2, -5.95);
+    wheel.position.set(vault.x, 2, vault.z + 0.75);
     group.add(disk, rim, wheel);
     for (let i = 0; i < 8; i++) {
       const a = i * Math.PI / 4;
-      box(brass, 0.085, 0.085, 0.06, 6 + Math.cos(a) * 1.37, 2 + Math.sin(a) * 1.37, -6.04);
+      box(brass, 0.085, 0.085, 0.06, vault.x + Math.cos(a) * 1.37, 2 + Math.sin(a) * 1.37, vault.z + 0.66);
     }
     for (const angle of [0, Math.PI / 2]) {
-      const spoke = box(brass, 0.81, 0.05, 0.05, 6, 2, -5.95);
+      const spoke = box(brass, 0.81, 0.05, 0.05, vault.x, 2, vault.z + 0.75);
       spoke.rotation.z = angle;
     }
   }

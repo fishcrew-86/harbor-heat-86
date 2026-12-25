@@ -1,14 +1,20 @@
 import * as THREE from 'three';
 import { FENCE_CEILING as CEIL } from '../data/fenceShop';
 import { hasArt } from './artModels';
-import { createInteriorKit, type Draw } from './interiorKit';
-import { createRoomArt, hangCeiling, tileFloor } from './landmarkArt';
+import type { Draw } from './interiorKit';
+import { createRoomArt, hangCeiling, mapFurniture, tileFloor } from './landmarkArt';
+import { face as wallFace } from './roomArt';
+import { mapToMetres, shadeMap, SHADES } from './roomPatterns';
+import { createShopArt, hangAll } from './shopArt';
+import { FILL } from './shopInteriorKit';
 
 /** Al's TV & Radio Repair and the fence behind it (#271): dressing, in the building's local metres (solid props: data/fenceShop.ts). */
 export function dressFenceShop(group: THREE.Group): void {
-  const { std, glow, box, cyl, light, paint, face, sign } = createInteriorKit(group);
+  const kit = createShopArt(group, FILL, false);
+  const { std, glow, box, cyl, light, paint, face, sign } = kit;
   const shaped = hasArt('lm_counter');
   const room = createRoomArt();
+  const at = mapFurniture(room, 'bldg_fence');
   const wood = std(0x6a4830, 0.7);
   const darkWood = std(0x3f2b20, 0.75);
   const steel = std(0x59625f, 0.45, 0.5);
@@ -57,6 +63,7 @@ export function dressFenceShop(group: THREE.Group): void {
     m.rotation.y = yaw;
     m.receiveShadow = true;
     group.add(m);
+    kit.shell.add(m);
   };
   const ew = 9.54; // the back room: brick on all four sides, plank floor
   const ex = BACK + 0.1 + ew / 2;
@@ -79,6 +86,7 @@ export function dressFenceShop(group: THREE.Group): void {
     f.position.set(x, 0.07, 0);
     f.receiveShadow = true;
     group.add(f);
+    kit.shell.add(f);
   };
   if (planks) {
     planks.wrapS = planks.wrapT = THREE.RepeatWrapping;
@@ -88,16 +96,24 @@ export function dressFenceShop(group: THREE.Group): void {
   if (!shaped) floorAt(lino, 6.65, -4.83);
   // the shop: tired plaster, a green dado, a tiled ceiling
   const dado = std(0x6f7f66, 0.85);
+  const [rough, boarded] = [plaster.clone(), dado.clone()];
+  if (kit.ready) Object.assign(rough, { map: shadeMap('plaster') });
+  if (kit.ready) Object.assign(boarded, { map: shadeMap('beadboard') });
   const plain = (w: number, d: number, x: number, z: number) => {
-    box(plaster, w, CEIL, d, x, CEIL / 2, z);
-    box(dado, w + 0.02, 1, d + 0.02, x, 0.5, z);
+    const upper = box(rough, w, CEIL, d, x, CEIL / 2, z) as THREE.Mesh;
+    const lower = box(boarded, w + 0.02, 1, d + 0.02, x, 0.5, z) as THREE.Mesh;
+    for (const [m, shade] of [[upper, 'plaster'], [lower, 'beadboard']] as const) {
+      m.geometry = m.geometry.clone(); // laid out in metres from where it stands, so not shared
+      mapToMetres([m], SHADES[shade].size as [number, number]);
+      kit.shell.add(m);
+    }
   };
   plain(6.6, 0.06, -4.85, -8.12);
   plain(6.6, 0.06, -4.85, 8.12);
   for (const s of [-1, 1]) plain(0.06, 6.1, -8.12, s * 5.05);
   box(plaster, 0.06, CEIL - 3, 4, -8.12, (CEIL + 3) / 2, 0);
   plain(0.06, 13.7, BACK - 0.13, -1.3);
-  box(std(0xb3ad9a, 0.95), 6.6, 0.1, 16.3, -4.85, 3.75, 0);
+  kit.shell.add(box(std(0xb3ad9a, 0.95), 6.6, 0.1, 16.3, -4.85, 3.75, 0));
   hangCeiling(room, 'tiles', 6.5, 16.2, -4.85, 3.695, 0, 0xc4bea9, 0x9b9580);
   tileFloor(room, -8.1, -1.62, -8.1, 8.1, 0.8, 0xa9aa94, 0x8f927c);
   for (const z of [-5, 0, 5]) {
@@ -105,8 +121,8 @@ export function dressFenceShop(group: THREE.Group): void {
     for (const dx of [-0.13, 0.13]) box(tube, 0.09, 0.06, 2.1, -5.2 + dx, 3.62, z);
     light(0xf0f4ea, 8, 10, -5.2, 2.8, z);
   }
-  box(std(0x6b5d4c, 0.95), ew, 0.1, 16.3, ex, CEIL + 0.06, 0);
-  for (let i = 0; i < 5; i++) box(darkWood, 0.2, 0.26, 16.3, -0.6 + i * 2, CEIL - 0.1, 0);
+  kit.shell.add(box(std(0x6b5d4c, 0.95), ew, 0.1, 16.3, ex, CEIL + 0.06, 0));
+  for (let i = 0; i < 5; i++) kit.shell.add(box(darkWood, 0.2, 0.26, 16.3, -0.6 + i * 2, CEIL - 0.1, 0));
   const pendant = (x: number, z: number, y: number) => {
     cyl(dark, 0.015, CEIL - y, x, (CEIL + y) / 2, z, 'y', 6);
     const shade = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.26, 16, 1, true), std(0x2f5a48, 0.5, 0.2));
@@ -148,25 +164,39 @@ export function dressFenceShop(group: THREE.Group): void {
     tag(x + 0.2, SHELF[0] + 0.12, -7.36);
   }
   // the counter: a set in pieces, tools, the till, a bell
-  if (shaped) room.counter(-3.6, -1.8, 6.2, 1.115, 1, -Math.PI / 2, { wood: 0x8a7a5e, trim: 0x5d5140, top: 0xc2b088 });
+  const till = at('fnc_counter');
+  if (shaped) till.counter(-Math.PI / 2, [0.2, 0.065, 0.2], { wood: 0x8a7a5e, trim: 0x5d5140, top: 0xc2b088 });
   else {
-    box(std(0xb5a582, 0.6), 1, 0.07, 6.2, -3.6, 1.08, -1.8);
-    for (let i = 0; i < 5; i++) box(std(0x75684f, 0.8), 0.03, 0.75, 1, -4.02, 0.52, -4.2 + i * 1.2);
+    box(std(0xb5a582, 0.6), 1, 0.07, 6.2, till.x, 1.08, till.z);
+    for (let i = 0; i < 5; i++) box(std(0x75684f, 0.8), 0.03, 0.75, 1, till.x - 0.42, 0.52, till.z - 2.4 + i * 1.2);
   }
-  box(darkWood, 0.5, 0.5, 0.75, -3.5, 1.37, -2.6);
-  box(dark, 0.03, 0.38, 0.6, -3.77, 1.38, -2.6);
-  for (let i = 0; i < 5; i++) cyl(i % 2 ? chrome : amber, 0.035, 0.14, -3.75 + (i % 2) * 0.1, 1.19, -1.9 + i * 0.16, 'y', 8);
-  for (let i = 0; i < 3; i++) box(i ? chrome : red, 0.28, 0.03, 0.05, -3.65, 1.13, -0.8 + i * 0.12).rotation.y = i * 0.5;
-  box(beige, 0.5, 0.26, 0.5, -3.5, 1.25, 0.6);
-  box(amber, 0.02, 0.08, 0.3, -3.76, 1.3, 0.6);
-  cyl(brass, 0.07, 0.05, -3.85, 1.14, -3.7, 'y', 12);
+  box(darkWood, 0.5, 0.5, 0.75, till.x + 0.1, 1.37, till.z - 0.8);
+  box(dark, 0.03, 0.38, 0.6, till.x - 0.17, 1.38, till.z - 0.8);
+  for (let i = 0; i < 5; i++) cyl(i % 2 ? chrome : amber, 0.035, 0.14, till.x - 0.15 + (i % 2) * 0.1, 1.19, till.z - 0.1 + i * 0.16, 'y', 8);
+  for (let i = 0; i < 3; i++) box(i ? chrome : red, 0.28, 0.03, 0.05, till.x - 0.05, 1.13, till.z + 1 + i * 0.12).rotation.y = i * 0.5;
+  box(beige, 0.5, 0.26, 0.5, till.x + 0.1, 1.25, till.z + 2.4);
+  box(amber, 0.02, 0.08, 0.3, till.x - 0.16, 1.3, till.z + 2.4);
+  cyl(brass, 0.07, 0.05, till.x - 0.25, 1.14, till.z - 1.9, 'y', 12);
   sign('REPAIRS', 'TVS · RADIOS · HI-FI  ·  ALLOW 6 WEEKS', 3.4, 0.7, BACK - 0.2, 2.75, -1.8, -Math.PI / 2, DULL, steel);
-  sign('BACK IN 5 MINUTES', '', 1.1, 0.26, -4.04, 0.85, 0.6, -Math.PI / 2, DULL, steel);
+  sign('BACK IN 5 MINUTES', '', 1.1, 0.26, till.x - 0.44, 0.85, till.z + 2.4, -Math.PI / 2, DULL, steel);
   // the parts shelf, boxes of valves and fuses on its shop side; behind it, the doorway nobody mentions
   for (let r = 0; r < 4; r++) {
     box(wood, 0.34, 0.04, 4.1, -3.98, 0.3 + r * 0.56, 3.4);
     for (let i = 0; i < 9; i++) if ((i + r) % 5 && i + r < 11 && !room.art('lm_parts_bin', -4.0, 0.32 + r * 0.56, 1.62 + i * 0.445, -Math.PI / 2, [1, 0.95 + (i % 3) * 0.2, 1],
       [{ paint: 0xcfc6ae, paint_d: 0xb3a98e }, { paint: 0xa87f52, paint_d: 0x86623c }, { paint: 0x3d5a78, paint_d: 0x2c4359 }, { paint: 0x6f7f66, paint_d: 0x55634e }, { paint: 0xefe9d8, paint_d: 0x9c3328 }][(i * 2 + r) % 5])) box([beige, crate, goods[4], dado, paper][(i * 2 + r) % 5], 0.26, 0.24 + (i % 3) * 0.06, 0.36, -3.98, 0.47 + r * 0.56, 1.62 + i * 0.445);
+  }
+  // the unit's ends, back and top, over the map's plain slab
+  if (kit.ready) {
+    const parts = at('fnc_parts_shelf');
+    const tint = { paint: 0x8a6a48, paint_dark: 0x5f4630, trim: 0x6a4830 };
+    for (const s of [-1, 1]) {
+      box(wood, 0.84, parts.h + 0.02, 0.05, parts.x - 0.16, parts.h / 2, parts.z + s * (parts.d / 2 + 0.03));
+      kit.put('shop_side', parts.x - 0.16, 0.07, parts.z + s * (parts.d / 2 + 0.05), s > 0 ? 0 : Math.PI, [0.84, parts.h - 0.07, 1], tint);
+    }
+    kit.row('shop_side', parts.x + parts.w / 2, 0.07, parts.z, Math.PI / 2, parts.d, { h: parts.h - 0.07, d: 1, tint });
+    box(darkWood, 0.92, 0.07, parts.d + 0.2, parts.x - 0.16, parts.h + 0.03, parts.z);
+    box(darkWood, 0.8, 0.1, parts.d, parts.x - 0.12, 0.12, parts.z);
+    for (const [n, dz, yaw] of [['shop_carton', -1.4, 1.6], ['shop_carton_low', -0.5, 1.45], ['shop_carton', 1.3, 1.7]] as const) kit.put(n, parts.x - 0.1, parts.h + 0.065, parts.z + dz, yaw, 0.9);
   }
   sign('STOCKROOM', 'PARTS ONLY', 1, 0.34, BACK - 0.16, 3, 6.5, -Math.PI / 2, DULL, steel);
   for (const z of [5.56, 7.44]) box(darkWood, 0.36, 2.7, 0.1, BACK, 1.35, z);
@@ -222,7 +252,7 @@ export function dressFenceShop(group: THREE.Group): void {
   }
   box(glass, 3.4, 0.02, 0.78, 5.6, 1.13, -3.8);
   const slats = (x: number, z: number, w: number, d: number, h: number, stamp: string) => {
-    if (!room.art('lm_crate', x, 0, z)) for (const y of [0.1, h / 2, h - 0.1]) box(crate, w + 0.05, 0.14, 0.04, x, y, z + d / 2 + 0.01);
+    if (!room.art('lm_crate', x, 0, z, 0, [w / 1.8, h / 1.5, d / 1.7])) for (const y of [0.1, h / 2, h - 0.1]) box(crate, w + 0.05, 0.14, 0.04, x, y, z + d / 2 + 0.01);
     if (!shaped) for (const s of [-1, 1]) box(crate, 0.14, h, 0.05, x + s * (w / 2 - 0.07), h / 2, z + d / 2 + 0.02);
     face((ctx, cw, ch) => {
       ctx.fillStyle = '#93704a';
@@ -233,8 +263,10 @@ export function dressFenceShop(group: THREE.Group): void {
       ctx.fillText(stamp, cw / 2, ch * 0.66, cw - 30);
     }, w * 0.7, 0.3, x, h * 0.72, z + d / 2 + 0.05, 0);
   };
-  slats(-0.4, -7.1, 1.8, 1.7, 1.5, 'PIER 9');
-  slats(7.1, 0, 1.8, 1.7, 1.5, 'THIS WAY UP');
+  for (const [id, stamp] of [['fnc_crate_a', 'PIER 9'], ['fnc_crate_b', 'THIS WAY UP']] as const) {
+    const { x, z, w, d, h } = at(id);
+    slats(x, z, w, d, h, stamp);
+  }
   for (const [x, y, z, m] of [[3, 0.2, 7.15, red], [3, 0.2, 7.6, goods[4]], [3, 0.56, 7.35, brass], [3, 0.92, 7.45, red]] as const) {
     cyl(m, 0.2, 2.5, x, y, z, 'x', 12);
     for (const s of [-1, 1]) cyl(paper, 0.1, 0.03, x + s * 1.25, y, z, 'x', 10);
@@ -257,16 +289,17 @@ export function dressFenceShop(group: THREE.Group): void {
     box(cash, 0.16, 0.09, 0.32, x, y, z);
     box(paper, 0.165, 0.095, 0.06, x, y, z);
   };
-  if (shaped) room.counter(2.6, 3.6, 4.4, 1.065, 1.05, Math.PI, { wood: 0x6a4630, trim: 0x422c20, top: 0x8a5f40 });
-  else box(darkWood, 4.4, 0.07, 1.05, 2.6, 1.03, 3.6);
-  for (let i = 0; i < 8; i++) brick(3.6 + (i % 4) * 0.22, 1.12 + Math.floor(i / 4) * 0.095, 3.7);
-  cyl(brass, 0.02, 0.4, 2.4, 1.27, 3.6);
-  box(brass, 0.6, 0.03, 0.03, 2.4, 1.47, 3.6);
-  for (const s of [-1, 1]) cyl(brass, 0.12, 0.02, 2.4 + s * 0.28, 1.25 + s * 0.03, 3.6, 'y', 14);
-  box(red, 0.4, 0.05, 0.3, 1.6, 1.09, 3.5).rotation.y = 0.15;
-  cyl(dark, 0.1, 0.04, 0.9, 1.08, 3.7);
-  cyl(brass, 0.018, 0.4, 0.9, 1.28, 3.7);
-  cyl(bulb, 0.12, 0.1, 0.9, 1.5, 3.7);
+  const desk = at('fnc_desk');
+  if (shaped) desk.counter(Math.PI, [0.2, 0.065, 0.15], { wood: 0x6a4630, trim: 0x422c20, top: 0x8a5f40 });
+  else box(darkWood, 4.4, 0.07, 1.05, desk.x, 1.03, desk.z);
+  for (let i = 0; i < 8; i++) brick(desk.x + 1 + (i % 4) * 0.22, 1.12 + Math.floor(i / 4) * 0.095, desk.z + 0.1);
+  cyl(brass, 0.02, 0.4, desk.x - 0.2, 1.27, desk.z);
+  box(brass, 0.6, 0.03, 0.03, desk.x - 0.2, 1.47, desk.z);
+  for (const s of [-1, 1]) cyl(brass, 0.12, 0.02, desk.x - 0.2 + s * 0.28, 1.25 + s * 0.03, desk.z, 'y', 14);
+  box(red, 0.4, 0.05, 0.3, desk.x - 1, 1.09, desk.z - 0.1).rotation.y = 0.15;
+  cyl(dark, 0.1, 0.04, desk.x - 1.7, 1.08, desk.z + 0.1);
+  cyl(brass, 0.018, 0.4, desk.x - 1.7, 1.28, desk.z + 0.1);
+  cyl(bulb, 0.12, 0.1, desk.x - 1.7, 1.5, desk.z + 0.1);
   const chair = (x: number, z: number, yaw: number) => {
     if (room.art('chair_office', x, 0.07, z, yaw + Math.PI)) return; // `yaw` is the way its back is
     box(dark, 0.55, 0.08, 0.55, x, 0.52, z).rotation.y = yaw;
@@ -274,7 +307,7 @@ export function dressFenceShop(group: THREE.Group): void {
     cyl(chrome, 0.04, 0.4, x, 0.28, z);
     for (const a of [0, Math.PI / 3, -Math.PI / 3]) box(dark, 0.62, 0.05, 0.07, x, 0.1, z).rotation.y = a;
   };
-  chair(2.6, 4.7, 0);
+  chair(desk.x, desk.z + 1.1, 0);
   chair(6.5, 3.4, -Math.PI / 2);
   // the bench: a piece on felt, a lamp, and three cameras' worth of shop and street
   box(std(0x2f5a48, 0.9), 0.8, 0.02, 1.3, 7.55, 0.92, 3.1);
@@ -357,5 +390,30 @@ export function dressFenceShop(group: THREE.Group): void {
     for (const y of [0.95, 2.85]) box(dado, 0.16, 0.1, 4.5, -9.1, y, s * 5.3);
   }
   light(0xf0e4c4, 6, 9, -10.6, 2.8, 0);
+
+  /* ---------------- fittings on what wall is left ---------------- */
+  const shopEast = BACK - 0.17;
+  const shop = [wallFace(1, 0, -8.08, -8.08, -2.08), wallFace(1, 0, -8.08, 2.08, 8.08), wallFace(0, -1, 8.08, -8.08, shopEast), wallFace(-1, 0, shopEast, -8.08, 5.5), wallFace(0, 1, -8.08, -8.08, shopEast)];
+  const den = [wallFace(1, 0, BACK + 0.12, -8.13, 5.5), wallFace(0, -1, 8.13, BACK + 0.12, 8.13), wallFace(-1, 0, 8.13, -8.13, 8.13), wallFace(0, 1, -8.13, BACK + 0.12, 8.13)];
+  // the racks, the parts shelf, the safe and the bench come from the map, so the walls have to be told
+  shop[4].used.push([-8, -1.8, 0, 2.5]);
+  shop[2].used.push([-8.08, -5.3, 0, 4]);
+  den[3].used.push([1.9, 8.1, 0, 2.5], [-1.4, 0.6, 0, 1.6]);
+  den[1].used.push([1.7, 4.3, 0, 1.5], [6.5, 8.13, 0, 2]);
+  den[2].used.push([2.2, 6, 0, 1.6], [-1, 1, 0, 1.6]);
+  kit.finish([...shop, ...den], { casing: 0xa99f80, casing_dark: 0x7d745a, wood: 0x6a4830, wood_dark: 0x3f2b20, trim: 0xc79a45, paint: 0x59625f, paint_dark: 0x3b4341 }, (art) => {
+    for (const f of shop) {
+      art.run(f, 'skirting', 0.06, 0.012, { casing: 0x4a3d34, casing_dark: 0x352b25 });
+      art.run(f, 'rail', 0.96, 0.01);
+      art.run(f, 'trim', 3.69, 0);
+    }
+    for (const f of den) art.run(f, 'skirting', 0.06, 0, { casing: 0x3f2b20, casing_dark: 0x2c1e16 });
+    hangAll(art, [shop[0], shop[2], shop[3], shop[4]], ['clock', 'print:hours', 'noticeboard', 'print:invader', 'extinguisher', 'print:laser', 'toolboard', 'print:days', 'fusebox', 'shelf']);
+    hangAll(art, den, ['toolboard', 'fusebox', 'hooks', 'phone', 'shelf', 'mirror', 'extinguisher', 'noticeboard', 'clock']);
+    for (const f of [...shop, ...den]) for (let q = f.q0 + 0.9; q < f.q1 - 0.3; q += 3.4) art.hang(f, 'socket', q, 0.7);
+    art.hang(shop[3], 'grille', -5.5, 2, 0, 3.1);
+    art.add('mat_rubber', -7.3, 0.08, 0, Math.PI / 2, [1.4, 1, 1]);
+    for (const [name, x, z] of [['vent', -3.2, -2.4], ['sprinkler', -6.6, 2.5], ['smoke', -3.2, 2.5]] as const) art.add(name, x, 3.685, z);
+  });
   room.finish(group, 70);
 }

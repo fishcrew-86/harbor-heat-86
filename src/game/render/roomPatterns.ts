@@ -201,6 +201,26 @@ export const floorMap = (name: FloorPattern, a: string, b: string) => {
   const px = name === 'concrete' || name === 'boards' ? 512 : 256;
   return texture(`floor:${name}:${a}:${b}`, FLOORS[name].draw(a, b), px, px);
 };
+/** Poured concrete in bays, four by four, no two neighbours quite the same grey; the joints are soft so they fade with distance */
+export const bayFloor = (color: number) => texture(`bays:${color}`, (ctx, w, h) => {
+  const tone = (k: number) => `#${new THREE.Color(color).multiplyScalar(k).getHexString()}`;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { ctx.fillStyle = tone(0.93 + (((i * 7 + j * 5 + ((i * j) % 3)) % 6) / 5) * 0.12); ctx.fillRect((i * w) / 4, (j * h) / 4, w / 4, h / 4); }
+  specks(ctx, w, h, 700, 'rgba(40,36,30,0.05)', 3); specks(ctx, w, h, 400, 'rgba(255,250,240,0.06)', 3, 13);
+  for (const [size, a] of [[4, 0.13], [2, 0.3]]) {
+    ctx.fillStyle = `rgba(30,24,20,${a})`;
+    for (let i = 0; i <= 4; i++) { ctx.fillRect((i * w) / 4 - size / 2, 0, size, h); ctx.fillRect(0, (i * h) / 4 - size / 2, w, size); }
+  }
+}, 512, 512);
+/** Four soft grooves in shadow, see-through between, for laying over a pilaster */
+export const FLUTES = () => texture('flutes', (ctx, w, h) => {
+  ctx.clearRect(0, 0, w, h);
+  for (const k of [0.2, 0.4, 0.6, 0.8]) {
+    const g = ctx.createLinearGradient((k - 0.055) * w, 0, (k + 0.055) * w, 0);
+    for (const [at, a] of [[0, 0], [0.25, 0.42], [0.7, 0.26], [1, 0]]) g.addColorStop(at, `rgba(24,14,8,${a})`);
+    ctx.fillStyle = g;
+    ctx.fillRect((k - 0.055) * w, h * 0.03, 0.11 * w, h * 0.94);
+  }
+}, 128, 128);
 export const sharedMap = (key: string, draw: Draw, w: number, h: number) => texture(key, draw, w, h);
 
 /** Lays a repeating pattern over a group's boxes at its real size, wherever each box is */
