@@ -12,7 +12,7 @@ function withPage(run: (page: { root: HTMLElement; drawn: () => number; fire: (t
   const on = new Map<string, () => void>();
   const addEventListener = (type: string, fn: () => void) => { on.set(type, fn); };
   let drawn = 0;
-  const part = { textContent: '', scrollTop: 0, dataset: {}, focus() {} };
+  const part = { textContent: '', scrollTop: 0, dataset: {}, classList: { contains: () => false }, focus() {} };
   const root = {
     set innerHTML(_: string) { drawn++; },
     style: { setProperty() {} }, classList: { toggle() {} },
