@@ -19,7 +19,9 @@ Start at the Exchange Garage apron. Take the ramp to the garage deck, cross the 
 
 Take Exchange Link west to Alder Point. Turn north onto Alder Court to reach the turnaround. On foot, look for Wren Passage and the west footway. The loading lane behind Exchange Link has two aprons.
 
-The Ring Street building site (#643, `data/constructionSite.ts`) fills the block between Casting Street and West Harbor Ave. It has two gates on Casting Street, one on West Harbor Ave and one on Midtown Cross. Scaffold stairs by the south gate climb to the three open floors. Keep x -200 to -134, z -120 to -104 clear of anything solid: the tunnel ramp will be dug there, going down to the east from the `portal` node.
+The Ring Street building site (#643, `data/constructionSite.ts`) fills the block between Casting Street and West Harbor Ave. It has two gates on Casting Street, one on West Harbor Ave and one on Midtown Cross. Scaffold stairs by the south gate climb to the three open floors. The tunnel ramp goes down to the east from the `portal` node.
+
+The tunnels (#643, `data/tunnelNetwork.ts`) are one network north of the canal, floor at -7 m: a loop under Old Town with a junction at each corner, an underground bay off its north-west corner, and five ways out. The building site, North Exchange, Container Port and canal drain exits take every road vehicle; the stairs in the alley by the laundromat are for people. Rooms, ramps and holes are listed there and `tunnelDig.ts` works out the floors, walls and ceilings. Placements: `tunnel_portal`, `tunnel_bay`, `tunnel_truck`, `tunnel_quay` and `tunnel_exit_*`. Signs are worked out from the road graph (`data/tunnelSigns.ts`).
 
 For Tideline Boardwalk, follow Waterfront Boulevard west past Neon Pier. The parking ramp leads across the service bridge to the motor hotel roof. The back-lane ramp descends to the service lane, and the shorter stunt drop leads into the recovery yard.
 

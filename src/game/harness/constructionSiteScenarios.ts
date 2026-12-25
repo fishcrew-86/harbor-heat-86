@@ -1,3 +1,4 @@
+import { TUNNELS_ID } from '../data/tunnelNetwork';
 import { readFileSync } from 'node:fs';
 import type { Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { FENCE, fence, FLOOR, GATES, HAUL_RAMP, KICKER, pieces, PODIUM, PORTAL, stairs, WORKS_ID } from '../data/constructionSite';
@@ -134,19 +135,19 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'construction site (#643): the lane kept for the tunnel ramp is open sand from end to end',
+    name: 'construction site (#643): nothing but the tunnel ramp is in the lane kept for it, and a truck drives down it',
     run: (h) => {
       const { city } = h.sim;
       for (const b of h.sim.staticColliders) {
         const hit = b.maxX > PORTAL.x0 && b.minX < PORTAL.x1 && b.maxZ > PORTAL.z0 && b.minZ < PORTAL.z1;
-        expect(!hit || b.minY > 6 || b.id.includes('barrier'), `${b.id} stands in the lane`);
+        expect(!hit || b.minY > 6 || b.id.includes('barrier') || b.id.startsWith(TUNNELS_ID), `${b.id} stands in the lane`);
       }
       for (const list of [city.decks, city.pillars, city.buildings]) for (const b of list) {
         expect(b.x + b.width / 2 <= PORTAL.x0 || b.x - b.width / 2 >= PORTAL.x1 || b.z + b.depth / 2 <= PORTAL.z0 || b.z - b.depth / 2 >= PORTAL.z1, `${b.id} stands in the lane`);
       }
       const portal = node(h, 'portal');
       const car = drive(h, 'truck', FENCE.x0 + 4, portal.z, portal.yaw);
-      expect(roll(h, car, 1, 10, () => car.pos.x > PORTAL.x1 - 4) && car.health === car.maxHealth && Math.abs(car.pos.y) < 0.1, `a truck should drive its length (${show(car.pos)})`);
+      expect(roll(h, car, 1, 10, () => car.pos.x > PORTAL.x1 - 4) && car.health === car.maxHealth && car.pos.y < -5, `a truck should drive down the ramp to its foot (${show(car.pos)})`);
     },
   },
   {

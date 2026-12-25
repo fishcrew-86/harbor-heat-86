@@ -325,7 +325,7 @@ export const belowGroundScenarios: { name: string; run: (h: AgentHarness) => voi
       h.wait(0.2);
       expect(!h.sim.career.belowGround, 'the street is not remembered');
       const good = { x: AT.x, y: AT.floor, z: AT.z, yaw: 0, at: Date.now() };
-      const tries = [{ ...good, at: Date.now() - 3 * 3600_000 }, { ...good, x: NaN }, { ...good, y: 0 }, { ...good, z: AT.z + 60 }, 'nonsense', null];
+      const tries = [{ ...good, at: Date.now() - 3 * 3600_000 }, { ...good, x: NaN }, { ...good, y: 0 }, { ...good, z: AT.z + 30 }, 'nonsense', null];
       for (const bad of tries) {
         h.sim.career.belowGround = bad as typeof good;
         const was = { ...me.pos };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { TunnelDef, TunnelRect } from '../data/tunnels';
 import { inOpening, rampRect, tunnelCeiling, tunnelRamps, tunnelSupport } from '../sim/belowGround';
 import { sampleRampSurface } from '../sim/math';
@@ -184,6 +185,15 @@ export function buildTunnels(tunnels: readonly TunnelDef[]): THREE.Group {
     made.receiveShadow = isOpen;
     group.add(made);
   }
+
+  // The faces above are paper-thin, and the sun slips past the foot of a wall: a block just behind it, out of sight, stops that
+  const blocks = tunnels.flatMap((t) => t.walls).map((w) => {
+    const top = w.topY - 0.1;
+    return new THREE.BoxGeometry(w.width - 0.2, top - w.baseY, w.depth - 0.2).translate(w.x, (top + w.baseY) / 2, w.z);
+  });
+  const earth = new THREE.Mesh(mergeGeometries(blocks), new THREE.MeshStandardMaterial({ color: WALL, roughness: 1 }));
+  earth.castShadow = true;
+  group.add(earth);
 
   // where nobody named lamps, plain tubes
   const tube = new THREE.MeshBasicMaterial({ color: 0xffdca8 });

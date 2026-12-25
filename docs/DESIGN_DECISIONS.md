@@ -465,7 +465,10 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Tunnels are data:** floors, ramps, walls, ceilings, openings and exits in `src/game/data/`. The same data makes the ground, the colliders, the drawing and the `verify:spatial` checks. One connected network is one tunnel.
   - **Levels:** the height you are at decides which ground you stand on. In an opening there is only the tunnel. Under a ceiling, the street belongs to whoever is above it.
   - **Two levels don't meet:** people, cars and items above each other can't be used, hit, robbed or handed things through the street.
-  - **Police** on the street don't route through a tunnel unless they or their target are below.
+  - **Police** on the street don't route through a tunnel unless they or their target are below. When you go down, the nearer half follow and the rest wait at other ways out. Being below hides you from the street but doesn't clear Heat.
+  - **Traffic and civilians** stay on the street.
+  - **Ways out:** four for every road vehicle and one on foot. The GPS only uses the ones you fit through.
+  - **Light:** tunnels take no sun or sky. Lamps, headlights, a work light and muzzle flashes are worked out in the materials, not with real lights.
   - **Reloading** below the street within two hours (ADR-025) puts you back on the tunnel floor, in your own car if you drove it. On the street you still wake at your bed.
 - **Rationale:** Tunnels can then be drawn and changed like roads, without code for each one. Reloading to your bed would make a tunnel a free way out of a chase.
 - **Considered Options:** a separate map that you load into (rejected: no chase could follow you in).

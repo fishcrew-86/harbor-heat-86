@@ -271,6 +271,8 @@ export function addTunnelNetwork(city: CityConfig): CityConfig {
       ...Object.fromEntries((Object.keys(EXIT_SIGNS) as ExitKey[]).map((key) => [`tunnel_exit_${key}`, { siteId: ID, nodeId: `exit_${key}` }])),
       tunnel_quay: { siteId: ID, nodeId: 'quay' },
     },
+    // lamps and bins stay out of the way where a ramp meets the road
+    kerbGates: [...(city.kerbGates ?? []), { axis: 'x', at: 40, from: PORT_X - 6, to: PORT_X + 6 }, { axis: 'x', at: 57, from: -198, to: -185 }, { axis: 'z', at: -127, from: -186, to: -175 }],
     wayfindingSigns: [...(city.wayfindingSigns ?? []), ...plates],
   };
 }
