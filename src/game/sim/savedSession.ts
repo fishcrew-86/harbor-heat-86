@@ -3,7 +3,7 @@ import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { LAB_VAULT_DOOR } from '../data/synchemLab';
 import type { ActiveHeistProgress, AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { migrateCareerForCity, readSuspendedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
+import { migrateCareerForCity, readSuspendedSave, replacedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
 import { isSoundSession } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
@@ -25,6 +25,8 @@ export const RESUME_WITHIN_MS = 2 * 60 * 60 * 1000;
 /** With nothing else to save, the session is still written this often */
 export const SESSION_SAVE_SEC = 5;
 const VERSION = 1;
+/** Losing a career is worth reading twice: the line stays up this much longer than others */
+const NOTICE_EXTRA_SEC = 14;
 
 interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ownerId' | 'isPersonalOwned' | 'isStolen' | 'hasRamBumper' | 'locked'
   | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw'> {
@@ -382,6 +384,15 @@ export class SavedSession {
     this.attach();
     this.write();
     return resumed;
+  }
+
+  /** The player is in the town, past the join screen: what they have to know about the save they started from */
+  entered(): void {
+    const replaced = replacedSave(this.sim.career);
+    if (!replaced) return;
+    const { sandbox } = this.sim;
+    sandbox.pushEvent(`Your saved game couldn't be read, so you're starting a new one. ${replaced.kept ? 'The old save was kept, not deleted.' : "There was no room to keep the old save."}`, 'alert');
+    sandbox.eventLog[0].age = -NOTICE_EXTRA_SEC;
   }
 
   /** From here on every save of this career has the session in it. Needed again after the world is reset. */

@@ -16,6 +16,10 @@ export const SAVE_SCHEMA_VERSION = 2;
 const STORAGE_KEY = 'harbor_heat_save_v1';
 const careerStorageKeys = new WeakMap<CareerEconomyState, string>();
 const ephemeralCareers = new WeakSet<CareerEconomyState>();
+/** New careers that replaced a save nobody could read, and whether a copy of that save was kept */
+const unreadableSaves = new WeakMap<CareerEconomyState, { kept: boolean }>();
+export const replacedSave = (state: CareerEconomyState): { kept: boolean } | undefined => unreadableSaves.get(state);
+
 /** Puts the running game into every save of its career (sim/savedSession.ts). `hold` is true in the middle of a step. */
 export interface SessionWriter {
   hold(): boolean;
@@ -213,13 +217,17 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
     return career;
   } catch (error) {
     console.warn(`Could not read the save: ${error}`);
-    try {
-      // the new game is about to be saved over it
-      if (raw) localStorage.setItem(`${key}:unreadable`, raw);
-    } catch {
-      // no room for a copy
+    const career = createInitialCareerState(bayIndex);
+    if (raw) {
+      let kept = true;
+      try {
+        localStorage.setItem(`${key}:unreadable`, raw); // the new game is about to be saved over it
+      } catch {
+        kept = false; // no room for a copy
+      }
+      unreadableSaves.set(career, { kept });
     }
-    return createInitialCareerState(bayIndex);
+    return career;
   }
 }
 

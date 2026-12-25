@@ -171,6 +171,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   if (newcomer) startWelcomeTexts(sim.career);
   const session = new SavedSession(sim);
   session.start();
+  if (!join) session.entered();
   fetch(new URL('pedestrians.json', document.baseURI))
     .then((response) => {
       if (!response.ok) throw new Error(String(response.status));
@@ -1252,6 +1253,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     join?.ready((name) => {
       sim.setPlayerName(name);
       started = true;
+      session.entered();
       grabMouse();
     });
   };

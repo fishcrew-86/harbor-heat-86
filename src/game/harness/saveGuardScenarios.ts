@@ -134,6 +134,40 @@ export const saveGuardScenarios: { name: string; run: (h: AgentHarness) => void 
     }),
   },
   {
+    name: 'saves: the player is told that the save could not be read, and whether the old one was kept',
+    run: () => withSavedCareer(() => {
+      const told = (h: AgentHarness) => h.sim.sandbox.eventLog.filter((e) => e.text.includes("couldn't be read")).map((e) => e.text);
+      const enter = (visit: number) => {
+        const h = open(visit);
+        h.wait(20); // the town runs on behind the join screen
+        h.sim.session!.entered();
+        h.wait(15);
+        return h;
+      };
+      let h = enter(1);
+      expect(!told(h).length, 'a new player has lost nothing');
+      h.dispose();
+      const tear = () => localStorage.setItem(KEY, localStorage.getItem(KEY)!.slice(0, 900));
+      tear();
+      h = enter(2);
+      expect(told(h).length === 1 && told(h)[0].includes('The old save was kept'), `should be told once, 15 s in: ${told(h)}`);
+      h.sim.session!.leave();
+      h.dispose();
+      h = enter(3);
+      expect(!told(h).length, 'the new game reads fine: nothing to tell');
+      h.dispose();
+      tear();
+      const { setItem } = localStorage;
+      localStorage.setItem = (key, value) => {
+        if (key.endsWith(':unreadable')) throw new Error('QuotaExceededError');
+        setItem(key, value);
+      };
+      h = enter(4);
+      expect(told(h).length === 1 && told(h)[0].includes('no room'), `should not claim that a copy was kept: ${told(h)}`);
+      h.dispose();
+    }),
+  },
+  {
     name: 'saves: with storage full or blocked the game runs and says that it is not being saved',
     run: () => withSavedCareer(() => {
       const warned = (h: AgentHarness) => h.sim.sandbox.eventLog.filter((e) => e.text.includes("isn't being saved")).length;
