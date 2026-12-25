@@ -11,6 +11,8 @@ const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
 const REQUEST_AFTER = 6;
 const REQUEST_SECONDS = 10;
+/** Nobody waits this long at a crossing or a junction: whoever does is stuck behind something */
+const JAM_SECONDS = 45;
 
 // Explicit counts retain the host-only test mode in shared rooms.
 export function trafficCount(params: URLSearchParams, peers: number): number {
@@ -137,6 +139,19 @@ export class TrafficFleet {
     }
   }
 
+  /**
+   * A car stuck behind something for good finds another way once nobody is looking: it starts again on a clear lane far
+   * from the jam. `seen` covers where it stands and where it turns up.
+   */
+  clearJams(dt: number, occupied: readonly Point[], seen: (p: Vec3) => boolean) {
+    for (const car of this.cars) {
+      car.stopped = car.speed < 0.1 ? (car.stopped ?? 0)+dt : 0;
+      if (car.stopped < JAM_SECONDS) continue;
+      const moved = !seen(car.pos) && this.replace(car, { ...car.pos }, occupied, seen);
+      car.stopped = moved ? 0 : JAM_SECONDS-2; // look again in two seconds
+    }
+  }
+
   // Lane drivers stay on their paths. Resolve the host against each moving
   // rectangle along its shallowest separating axis, preserving tangential speed.
   resolveContact(player: VehicleState) {
@@ -195,6 +210,30 @@ export class TrafficFleet {
       if (local.length) return local[Math.floor(this.random()*local.length)];
     }
     return choices[Math.floor(this.random()*choices.length)];
+  }
+
+  /**
+   * Somebody has taken this car (#397). Its place in traffic starts again on a clear lane as far off as there is one,
+   * out of `seen`. False if the town has no such lane just now.
+   */
+  replace(car: Driver, from: Point, occupied: readonly Point[], seen: (p: Vec3) => boolean): boolean {
+    let lane = -1, farthest = 100;
+    for (const [i, l] of this.lanes.entries()) {
+      const p = { ...mix(l.start, l.end, 0.4), y: 0 };
+      const d = distance(p, from);
+      if (d <= farthest || this.cars.some(o => o !== car && (o.lane === i || distance(o.pos, p) < 12)) ||
+          occupied.some(o => distance(o, p) < 12) || seen(p)) continue;
+      farthest = d;
+      lane = i;
+    }
+    if (lane < 0) return false;
+    for (const [key, owner] of this.owners) if (owner === car) this.owners.delete(key);
+    const path = this.choose(lane);
+    Object.assign(car, { lane, path, s: path.length*0.4, speed: 0, ticket: 0, change: undefined, reserved: undefined,
+      lineWait: 0, blockedSeconds: 0, obstructed: 0, braking: false });
+    pose(car);
+    Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
+    return true;
   }
 
   releasePatrol(v: VehicleState) {
