@@ -2,7 +2,7 @@ import { FREIGHT_JOBS } from '../data/economyConfig';
 import { GUNS } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
-import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { CareerEconomyState, ItemEntity } from '../data/types';
 import { readStreetOrderInbox } from '../sim/streetOrders';
 
 /**
@@ -52,6 +52,20 @@ const gun = shape({ kind: oneOf(GUNS), ammo: amount, spareAmmo: amount });
 const thing = { kind: oneOf(ITEM_TEMPLATES), value: amount, printer };
 const cargo = shape({ ...thing, id: text, label: text, category: text, pos: vec, vel: vec, yaw: place });
 const stowed = shape({ ...thing, id: text });
+
+/** Where goods from another version's session wait in `kept` */
+const GOODS = 'goods';
+
+/** Takes the waiting goods that this version knows out of the save, to be put back into the world */
+export function takeKnownGoods(career: CareerEconomyState): ItemEntity[] {
+  const waiting = career.kept?.[GOODS] ?? [];
+  const isKnown = (x: unknown) => isPlain(x) && has(ITEM_TEMPLATES, x.kind);
+  if (!waiting.some(isKnown)) return [];
+  const { [GOODS]: _taken, ...others } = career.kept!;
+  const unknown = waiting.filter((x) => !isKnown(x));
+  career.kept = unknown.length ? { ...others, [GOODS]: unknown } : others;
+  return list(cargo)(waiting.filter(isKnown), GOODS) as ItemEntity[];
+}
 
 /** Checks a loaded career field by field against what a new career looks like. */
 export function mendCareer(raw: Plain, fresh: object): Plain {
@@ -147,15 +161,21 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
   const [order] = orders(raw.order === undefined ? [] : [raw.order], 'order') as unknown[];
   if (order) out.order = order;
   else delete out.order;
+  // What you carried, loaded or put down is in the session (sim/savedSession.ts), which this version is about to write anew.
+  // Left out is what comes back another way: job cargo, crates nobody has found yet, and guns and printers, which the career lists too.
+  const listed = new Set([...(kept.guns ?? []), ...(kept.loosePrinters ?? [])].map((x) => (x as Plain).kind));
+  const lying = isPlain(raw.session) && Array.isArray(raw.session.items) ? raw.session.items.filter(isPlain) : [];
+  kept[GOODS] = [...(kept[GOODS] ?? []), ...lying.filter((x) => !isKnown(x) && !listed.has(x.kind) && !x.consumed && !x.freightJobId && !x.movingOrigin && !x.secretStashId)];
   for (const key of Object.keys(kept)) if (!kept[key].length) delete kept[key];
   if (Object.keys(kept).length) out.kept = kept;
   else delete out.kept;
   return out;
 }
 
+// a car only another version knows is no reason to throw the rest away: it stays behind, and its load lies where it stood
 const SESSION = shape({
   me: shape({ pos: vec, yaw: place, pitch: place, health: amount, slots: list(maybe(text)), activeSlot: whole(0, 2), vehicleId: maybe(text) }),
-  cars: list(shape({ id: text, archetype: oneOf(VEHICLE_ARCHETYPES), label: text, trunkSlots: list(text), health: amount, pos: vec, yaw: place, lastSafePos: vec, lastSafeYaw: place })),
+  cars: list(shape({ id: text, archetype: text, label: text, trunkSlots: list(text), health: amount, pos: vec, yaw: place, lastSafePos: vec, lastSafeYaw: place })),
   bots: list(shape({ id: text, pos: vec, yaw: place, health: amount, vehicleId: maybe(text) })),
   items: list(shape({ id: text, kind: text, category: text, label: text, value: amount, pos: vec, vel: vec, printer })),
   airDropped: list(text),

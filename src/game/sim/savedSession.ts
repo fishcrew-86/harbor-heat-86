@@ -4,7 +4,7 @@ import { LAB_VAULT_DOOR } from '../data/synchemLab';
 import type { ActiveHeistProgress, AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { migrateCareerForCity, readSuspendedSave, replacedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
-import { isSoundSession } from '../modes/saveGuard';
+import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
 import { createItem } from './itemSystem';
@@ -381,9 +381,24 @@ export class SavedSession {
   start(): boolean {
     const resumed = this.resume();
     if (!resumed) this.sim.wakeAtBed();
+    this.returnGoods();
     this.attach();
     this.write();
     return resumed;
+  }
+
+  /** Goods another version saved and this one knows: on the floor in front of you. In a car they wait for a next time. */
+  private returnGoods(): void {
+    const { sim } = this;
+    const me = sim.getLocalAgent();
+    if (me.vehicleId) return;
+    const goods = takeKnownGoods(sim.career);
+    for (const saved of goods) {
+      const item = createItem(saved.kind, me.pos);
+      sim.items.push(Object.assign(item, saved, { id: item.id, pos: { ...me.pos, y: me.pos.y + 0.5 }, vel: { x: 0, y: 0, z: 0 },
+        holderId: null, inVehicleTrunkId: null, grounded: false }));
+    }
+    if (goods.length) sim.sandbox.pushEvent(`At your feet, kept from another version of the game: ${goods.map((g) => g.label).join(', ')}.`, 'gold');
   }
 
   /** The player is in the town, past the join screen: what they have to know about the save they started from */
