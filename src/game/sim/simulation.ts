@@ -4361,7 +4361,8 @@ export class GameSimulation {
     // a friend comes first: what a gang's driver is given is gone for good
     const friend = this.friendBeside(local);
     if (friend) {
-      const { text, given } = handOver(local, friend, this.items, this.sharedLoot);
+      const { text, given, news } = handOver(local, friend, this.items, this.sharedLoot);
+      if (news) this.roomSync.sendNews(news);
       this.sandbox.pushEvent(text, given ? 'gold' : 'info');
       return;
     }

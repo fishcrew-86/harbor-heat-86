@@ -27,8 +27,8 @@ export function handOverPrompt(local: AgentState, friend: PeerStatePacket, items
   return held && onFoot(local, friend) && !loot.keeps(held) ? `[T] Give ${held.label} to ${friend.name}` : null;
 }
 
-/** [T] beside a friend sets what you hold down between you, where the crew server lets them pick it up (#25). Returns what to say. */
-export function handOver(local: AgentState, friend: PeerStatePacket, items: ItemEntity[], loot: SharedLoot): { text: string; given: boolean } {
+/** [T] beside a friend sets what you hold down between you, where the crew server lets them pick it up (#25). Returns what to say, and what to tell the crew. */
+export function handOver(local: AgentState, friend: PeerStatePacket, items: ItemEntity[], loot: SharedLoot): { text: string; given: boolean; news?: string } {
   const held = getActiveItem(local, items);
   if (!held) return { text: 'Nothing held to hand off.', given: false };
   if (!onFoot(local, friend)) return { text: `You and ${friend.name} both have to be on foot for that.`, given: false };
@@ -40,5 +40,5 @@ export function handOver(local: AgentState, friend: PeerStatePacket, items: Item
   held.pos = { x: local.pos.x + dx * part, y: local.pos.y + 0.6, z: local.pos.z + dz * part };
   held.vel = { x: 0, y: 0, z: 0 };
   loot.claim(held);
-  return { text: `Put the ${held.label} down for ${friend.name}. They can take it with [E]`, given: true };
+  return { text: `Put the ${held.label} down for ${friend.name}. They can take it with [E]`, given: true, news: `${local.name} put the ${held.label} down for ${friend.name}.` };
 }

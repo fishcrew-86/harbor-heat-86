@@ -231,6 +231,23 @@ export const sharedLootScenarios: { name: string; run: () => void }[] = [
     expect(printer.holderId === me(a).id, 'a printer should stay in your hands');
     earned(a, 0, ['printer_small']);
   }),
+  scenario('the friend [T] is for hears about it, also where the crate is too far away to have a prompt', (room, earned) => {
+    const [a, b] = street(room, ['a', 'b']);
+    a.sim.setPlayerName('Vinnie');
+    b.sim.setPlayerName('Marisol');
+    b.cheatTeleport(me(a).pos.x + 6, me(a).pos.z, 0, 0);
+    give(a, 'cyber_stash');
+    room.tick(0.3);
+    a.press('hand_off');
+    room.tick(0.5);
+    expect(!b.observe().prompt?.includes('Pick up'), 'it lies out of reach');
+    expect(said(b, 'Vinnie put the Cyber-Tech Stash Crate down for Marisol'), `b heard "${b.sim.sandbox.eventLog[0]?.text}"`);
+    earned(a, 0);
+    goTo(b, inTown(b)[0]);
+    b.press('interact');
+    room.tick(0.5);
+    earned(b, 0, ['cyber_stash']);
+  }),
   scenario('job cargo stays in your own game, and so does a drop when the ground is full', (room, earned) => {
     const [a, b] = street(room, ['a', 'b']);
     give(a, 'freight_pallet', { freightJobId: 'job' });

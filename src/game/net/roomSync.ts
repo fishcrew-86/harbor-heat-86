@@ -275,6 +275,11 @@ export class RoomSyncAdapter {
     this.crew?.send(msg);
   }
 
+  /** A line of text for everyone else in town */
+  public sendNews(text: string): void {
+    this.transmit({ type: 'chat_event', peerId: this.peerId, text });
+  }
+
   public sendHome(msg: HomeMessage): void {
     this.crew?.send(msg);
   }
