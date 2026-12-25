@@ -1,0 +1,287 @@
+import { HEAT, POLICE_TACTICS } from '../data/heatRules';
+import { resolveCityPlacementVec3 } from '../data/sites';
+import type { AgentState, VehicleState } from '../data/types';
+import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { HOSPITAL_BILL } from '../sim/hospital';
+import { HELI_ALTITUDE } from '../sim/policeHelicopter';
+import { AgentHarness } from './agentHarness';
+import { withSavedCareer } from './saveFixture';
+
+/** The police heat ladder, gang fire and the hospital (#47). Auto-discovered by scenarios.ts. */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+function until(h: AgentHarness, sec: number, done: () => boolean, input = {}, each?: () => void): number {
+  for (let t = 0; t < sec; t += 0.1) {
+    if (done()) return t;
+    each?.();
+    h.wait(0.1, input);
+  }
+  return done() ? sec : Infinity;
+}
+
+/** Everyone but `keep` (police and gangs) is off duty, so one crew is in play */
+function onlyCrew(h: AgentHarness, keep: AgentState[]): void {
+  for (const a of h.sim.agents) if (a.isBot && !a.isFleetDriver && !keep.includes(a)) a.alive = false;
+}
+
+/** The long straight north-south boulevard through the middle of town */
+const boulevard = (h: AgentHarness) => h.sim.city.roads.find((r) => r.id === 'road_central_blvd_n')!;
+
+/** In your car at the south end of the boulevard, facing up it (+z), with a free run ahead */
+function onBoulevard(h: AgentHarness): VehicleState {
+  const r = boulevard(h);
+  h.cheatTeleport(r.x + r.width / 4, r.z - r.depth / 2 + 8, 0, 0);
+  const car = h.sim.getLocalVehicle();
+  expect(car, 'you should start in your car');
+  return car;
+}
+
+const policeCars = (h: AgentHarness) => h.sim.vehicles.filter((v) => v.archetype === 'police');
+const officer = (h: AgentHarness, car: VehicleState) => h.sim.agents.find((a) => a.id === car.driverId)!;
+const helipad = (h: AgentHarness) => resolveCityPlacementVec3(h.sim.city, 'police_helipad');
+const events = (h: AgentHarness) => h.sim.sandbox.eventLog.map((e) => e.text);
+
+/** On foot in the street by the first police dispatch point, `gap` m in front of a parked cruiser */
+function facingCruiser(h: AgentHarness, gap: number): { me: AgentState; cop: AgentState; car: VehicleState } {
+  if (h.sim.getLocalVehicle()) h.press('enter_exit');
+  h.wait(0.3);
+  const sp = h.sim.city.spawns.find((s) => s.id === 'spawn_police_1')!;
+  const yaw = sp.yaw ?? 0;
+  h.cheatTeleport(sp.x + Math.sin(yaw) * gap, sp.z + Math.cos(yaw) * gap, sp.baseY, yaw + Math.PI);
+  const me = h.sim.getLocalAgent();
+  for (const it of h.sim.items) if (it.holderId === me.id) it.consumed = true;
+  me.slots = [null, null, null];
+  me.health = 100;
+  const car = policeCars(h)[0];
+  const cop = officer(h, car);
+  onlyCrew(h, [cop]);
+  Object.assign(car, { pos: { x: sp.x, y: sp.baseY, z: sp.z }, yaw, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+  cop.pos = { ...car.pos };
+  return { me, cop, car };
+}
+
+export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'heat ladder (#47): Heat 1 officers detain you on suspicion without a shot',
+    run: (h) => {
+      const { cop } = facingCruiser(h, 9);
+      const busts = () => events(h).filter((t) => t.startsWith('BUSTED')).length;
+      const t = until(h, 15, () => busts() > 0, {}, () => (h.sim.career.heat = HEAT.detain));
+      expect(t < Infinity, 'the officer should walk up and detain you');
+      expect(!h.sim.shotEvents.some((e) => e.shooterId === cop.id), 'nobody shoots at Heat 1');
+      expect(!h.sim.downed && h.sim.getLocalAgent().health === 100, 'a detain does not hurt you');
+    },
+  },
+  {
+    name: 'heat ladder (#47): Heat 2 a cruiser lines up on your rear quarter and PITs you into a spin',
+    run: (h) => {
+      const car = onBoulevard(h);
+      const cruiser = policeCars(h)[0];
+      onlyCrew(h, [officer(h, cruiser)]);
+      // Right behind you, a little to your right, already rolling
+      const north = (speed: number) => ({ vel: { x: 0, y: 0, z: speed }, speed });
+      Object.assign(cruiser, { pos: { x: car.pos.x + 1.5, y: 0, z: car.pos.z - 9 }, yaw: 0 }, north(9));
+      Object.assign(car, north(8));
+      h.sim.career.heat = HEAT.pit;
+      const goal = h.sim.policeResponse.pursuitGoal(cruiser, car, HEAT.pit, h.sim.elapsedSec);
+      // where your car will be in a moment: the cruiser leads you
+      const soon = car.pos.z + car.vel.z * 0.35;
+      expect(goal && goal.z < soon - 0.5 && goal.x > car.pos.x + 0.5, 'the cruiser aims at your right rear quarter, not your middle');
+      expect(!h.sim.policeResponse.pursuitGoal(cruiser, car, 1, h.sim.elapsedSec), 'no PIT at Heat 1');
+      let spunAt = Infinity, yawBefore = car.yaw;
+      for (let t = 0; t < 20 && spunAt === Infinity; t += 0.1) {
+        h.sim.career.heat = HEAT.pit;
+        yawBefore = car.yaw;
+        h.wait(0.1, { throttle: 0.55 });
+        if (h.sim.policeResponse.isSpinning(car.id)) spunAt = t;
+      }
+      expect(spunAt < Infinity, 'the cruiser should PIT you within 20 s');
+      expect(events(h).some((t) => t.startsWith('PIT MANOEUVRE')), 'the log says what happened');
+      h.wait(0.5, { throttle: 0.55 });
+      expect(Math.abs(car.yaw - yawBefore) > 1, `the PIT should spin the car round (turned ${Math.abs(car.yaw - yawBefore).toFixed(2)} rad)`);
+    },
+  },
+  {
+    name: 'heat ladder (#47): Heat 2 puts a blockade across the road ahead, and it stops your car',
+    run: (h) => {
+      const car = onBoulevard(h);
+      onlyCrew(h, []);
+      h.sim.career.heat = HEAT.blockade - 1;
+      h.wait(3, { throttle: 1 });
+      expect(!h.sim.policeResponse.roadblocks.length, 'no roadblocks below Heat 2');
+      const t = until(h, 6, () => h.sim.policeResponse.roadblocks.length > 0, { throttle: 1 }, () => (h.sim.career.heat = HEAT.blockade));
+      expect(t < Infinity, 'a blockade should go down ahead of you');
+      const block = h.sim.policeResponse.roadblocks[0];
+      expect(block.kind === 'blockade' && block.z > car.pos.z + 30 && block.axis === 'x', 'across your road, well ahead of you');
+      expect(!h.sim.policeResponse.roadblocks.some((r) => r.kind === 'spikes'), 'no spike strips at Heat 2');
+      until(h, 15, () => car.pos.z > block.z, { throttle: 1 }, () => (h.sim.career.heat = HEAT.blockade));
+      expect(car.pos.z < block.z, `the blockade should stop you (car at ${(car.pos.z - block.z).toFixed(1)} m past it)`);
+      h.sim.career.heat = 0;
+      h.wait(0.2);
+      expect(!h.sim.policeResponse.roadblocks.length && !h.sim.policeResponse.colliders().length, 'the police clear it once Heat is gone');
+    },
+  },
+  {
+    name: 'heat ladder (#47): Heat 3 lays a spike strip ahead; across it your tyres are shredded until a repair',
+    run: (h) => {
+      const car = onBoulevard(h);
+      onlyCrew(h, []);
+      const strip = () => h.sim.policeResponse.roadblocks.find((r) => r.kind === 'spikes');
+      expect(until(h, 6, () => !!strip(), { throttle: 1 }, () => (h.sim.career.heat = HEAT.spikes)) < Infinity, 'a spike strip should go down ahead');
+      const at = strip()!;
+      expect(at.z > car.pos.z + 20, 'ahead of you on your road');
+      expect(until(h, 12, () => h.sim.policeResponse.flats.has(car.id), { throttle: 1 }, () => (h.sim.career.heat = HEAT.spikes)) < Infinity, 'driving over it shreds your tyres');
+      expect(events(h).some((t) => t.startsWith('SPIKED')), 'the log tells you');
+      h.wait(3, { throttle: 1 });
+      const speed = Math.hypot(car.vel.x, car.vel.z);
+      expect(speed <= POLICE_TACTICS.flatTyreMaxSpeed + 0.01, `on flat tyres you crawl (${speed.toFixed(1)} m/s)`);
+      h.sim.policeResponse.repaired(car.id);
+      h.sim.career.heat = 0;
+      h.wait(3, { throttle: 1 });
+      expect(Math.hypot(car.vel.x, car.vel.z) > POLICE_TACTICS.flatTyreMaxSpeed + 2, 'new tyres: full speed again');
+    },
+  },
+  {
+    name: 'heat ladder (#47): Heat 3 officers shoot and the hits hurt; at Heat 2 they only come to arrest',
+    run: (h) => {
+      const { me, cop } = facingCruiser(h, 12);
+      until(h, 6, () => me.health < 100, {}, () => (h.sim.career.heat = HEAT.shoot));
+      expect(h.sim.shotEvents.some((e) => e.shooterId === cop.id), 'the officer fires at Heat 3');
+      expect(me.health < 100, 'a hit costs health');
+      const h2 = new AgentHarness({ seed: 3 });
+      const second = facingCruiser(h2, 12);
+      until(h2, 6, () => false, {}, () => (h2.sim.career.heat = HEAT.aggressive));
+      expect(!h2.sim.shotEvents.some((e) => e.shooterId === second.cop.id), 'no shooting at Heat 2');
+      h2.dispose();
+    },
+  },
+  {
+    name: 'heat ladder (#47): Heat 4 locks two bridges and sends the helicopter, whose searchlight keeps you wanted outdoors',
+    run: (h) => {
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      onlyCrew(h, []);
+      const r = boulevard(h);
+      h.cheatTeleport(r.x, r.z, 0);
+      const heli = h.sim.helicopter;
+      h.cheatHeat(HEAT.shoot);
+      h.wait(1);
+      expect(!heli.active && !h.sim.career.blockedBridgeIds.length, 'no helicopter and open bridges at Heat 3');
+      h.cheatHeat(HEAT.lockdown);
+      expect(h.sim.career.blockedBridgeIds.length === 2, 'two of the three exit bridges lock at Heat 4');
+      expect(events(h).some((t) => t.startsWith('BRIDGES LOCKED 2/3')), 'with the lockdown banner');
+      h.wait(0.5);
+      const pad = helipad(h);
+      expect(heli.active && Math.hypot(heli.pos.x - pad.x, heli.pos.z - pad.z) < 15, 'the helicopter lifts off the precinct roof');
+      const me = h.sim.getLocalAgent();
+      expect(until(h, 30, () => heli.spotting, {}, () => (h.sim.career.heat = HEAT.lockdown)) < Infinity, 'it finds you and holds you in its light');
+      expect(heli.pos.y > me.pos.y + HELI_ALTITUDE - 5 && Math.hypot(heli.pos.x - me.pos.x, heli.pos.z - me.pos.z) < 30, 'flying overhead');
+      // Out of every officer's sight and far outside the search zone, the light alone keeps the Heat on you
+      h.sim.perception.tracked && (h.sim.perception.tracked.radius = 1);
+      h.wait(20);
+      expect(h.sim.career.heat === HEAT.lockdown, `the searchlight keeps Heat from cooling (Heat ${h.sim.career.heat})`);
+    },
+  },
+  {
+    name: 'heat ladder (#47): a roof hides you from the helicopter, and it flies home once Heat drops',
+    run: (h) => {
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      onlyCrew(h, []);
+      const bank = h.sim.city.buildings.find((b) => b.interior?.role === 'bank_vault')!;
+      h.cheatTeleport(bank.x, bank.z + bank.depth / 2 + 6, bank.baseY);
+      const heli = h.sim.helicopter;
+      h.cheatHeat(HEAT.lockdown);
+      expect(until(h, 30, () => heli.spotting, {}, () => (h.sim.career.heat = HEAT.lockdown)) < Infinity, 'it finds you in the street');
+      h.cheatTeleport(bank.x, bank.z, bank.baseY);
+      h.wait(0.2);
+      expect(h.sim.getLocalAgent().insideBuildingId === bank.id && !heli.spotting, 'indoors the light cannot see you');
+      h.cheatHeat(0);
+      const pad = helipad(h);
+      expect(until(h, 60, () => !heli.active) < Infinity, 'it flies back and lands on the precinct roof');
+      expect(Math.hypot(heli.pos.x - pad.x, heli.pos.z - pad.z) < 1, 'on its pad');
+    },
+  },
+  {
+    name: 'heat ladder (#47): Heat 5 locks every bridge and cruisers shoot on sight, through your car too',
+    run: (h) => {
+      const car = onBoulevard(h);
+      const cruiser = policeCars(h)[0];
+      const cop = officer(h, cruiser);
+      onlyCrew(h, [cop]);
+      h.cheatHeat(HEAT.citywide);
+      expect(h.sim.career.blockedBridgeIds.length === 3, `every exit bridge locks (${h.sim.career.blockedBridgeIds.length})`);
+      expect(events(h).some((t) => t.includes('CITYWIDE LOCKDOWN')), 'citywide lockdown banner');
+      // Parked across the road in front of you, in sight but too far to step out
+      Object.assign(cruiser, { pos: { x: car.pos.x - 4, y: 0, z: car.pos.z + 20 }, yaw: Math.PI / 2, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+      const me = h.sim.getLocalAgent();
+      const carHealth = car.health;
+      until(h, 10, () => me.health < 100, {}, () => (h.sim.career.heat = HEAT.citywide));
+      expect(h.sim.shotEvents.some((e) => e.shooterId === cop.id), 'the officer fires from the cruiser');
+      expect(car.health < carHealth && me.health < 100, `rounds dent your car (${carHealth} -> ${car.health}) and find you (${me.health} HP)`);
+      const h4 = new AgentHarness({ seed: 5 });
+      const car4 = onBoulevard(h4);
+      const c4 = policeCars(h4)[0];
+      const cop4 = officer(h4, c4);
+      onlyCrew(h4, [cop4]);
+      Object.assign(c4, { pos: { x: car4.pos.x - 4, y: 0, z: car4.pos.z + 20 }, yaw: Math.PI / 2, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+      until(h4, 4, () => false, {}, () => (h4.sim.career.heat = HEAT.lockdown));
+      expect(!h4.sim.shotEvents.some((e) => e.shooterId === cop4.id && cop4.vehicleId), 'below Heat 5 nobody shoots from a cruiser');
+      h4.dispose();
+    },
+  },
+  {
+    name: 'heat ladder (#47): shot down by the police you wake at the hospital, without your illicit goods and dirty cash, with a bill and no Heat',
+    run: () => withSavedCareer(() => {
+      const h = new AgentHarness({ seed: 21 });
+      const { me } = facingCruiser(h, 12);
+      const gun = createItem('sidearm', me.pos);
+      h.sim.items.push(gun);
+      giveItemToAgent(me, gun);
+      const legit = createItem('freight_pallet', me.pos);
+      h.sim.items.push(legit);
+      Object.assign(h.sim.career, { dirtyCash: 1200, cleanCash: 400, bankCash: 0, loanSharkDebt: 0 });
+      me.health = 20;
+      expect(until(h, 20, () => !!h.sim.downed, {}, () => (h.sim.career.heat = HEAT.shoot)) < Infinity, 'the officer should shoot you down');
+      expect(!me.alive, 'you lie where you fell');
+      expect(h.observe().prompt === 'YOU ARE DOWN', 'no waking up straight away');
+      h.press('interact');
+      h.wait(0.1);
+      expect(h.sim.downed, 'pressing [E] too soon does nothing');
+      h.wait(2.5);
+      expect(h.observe().prompt?.includes('Wake up at the hospital'), `then it offers the hospital: ${h.observe().prompt}`);
+      h.press('interact');
+      h.wait(0.1);
+      const you = h.sim.getLocalAgent();
+      const hospital = resolveCityPlacementVec3(h.sim.city, 'hospital_dropoff');
+      expect(you.alive && you.health === 100 && !h.sim.downed, 'you wake up healed');
+      expect(Math.hypot(you.pos.x - hospital.x, you.pos.z - hospital.z) < 1.5, 'at the hospital');
+      expect(gun.consumed && !you.slots.includes(gun.id), 'your gun is gone');
+      expect(h.sim.career.dirtyCash === 0, 'and the dirty cash on you');
+      // The police don't rob you: the bill comes out of your Wallet, and what it can't cover goes to Loan Shark Debt
+      expect(h.sim.career.cleanCash === 0 && h.sim.career.loanSharkDebt === HOSPITAL_BILL - 400, `bill: Wallet $${h.sim.career.cleanCash}, debt $${h.sim.career.loanSharkDebt}`);
+      expect(h.sim.career.heat === 0 && !h.sim.career.blockedBridgeIds.length, 'the Heat is off');
+      expect(events(h).some((t) => t.startsWith('HOSPITAL')), `the log sums it up: ${events(h)[0]}`);
+      h.dispose();
+    }),
+  },
+  {
+    name: 'heat ladder (#47): shot down at the wheel, you are pulled out of the car to wait for the hospital',
+    run: (h) => {
+      const car = onBoulevard(h);
+      const cruiser = policeCars(h)[0];
+      const cop = officer(h, cruiser);
+      onlyCrew(h, [cop]);
+      Object.assign(cruiser, { pos: { x: car.pos.x - 4, y: 0, z: car.pos.z + 20 }, yaw: Math.PI / 2, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+      h.sim.getLocalAgent().health = 4;
+      expect(until(h, 20, () => !!h.sim.downed, {}, () => (h.sim.career.heat = HEAT.citywide)) < Infinity, 'shots through the car should put you down');
+      const me = h.sim.getLocalAgent();
+      expect(!me.vehicleId && car.driverId !== me.id, 'out of the car, on the road');
+      h.wait(3);
+      h.press('interact');
+      h.wait(0.1);
+      expect(h.sim.getLocalAgent().alive && !h.sim.getLocalAgent().vehicleId, 'awake at the hospital, on foot');
+    },
+  },
+];

@@ -79,7 +79,7 @@ export class Elevators {
   }
 
   private choices(e: ElevatorState, stop: number, heat: number): number[] {
-    return e.def.stops.map((_, i) => i).filter((i) => i !== stop && (heat < HEAT.lockdown || e.def.stops[i].y < e.def.stops[stop].y));
+    return e.def.stops.map((_, i) => i).filter((i) => i !== stop && (heat < HEAT.elevatorLockdown || e.def.stops[i].y < e.def.stops[stop].y));
   }
 
   private next(e: ElevatorState, stop: number, heat: number): number | undefined {

@@ -414,6 +414,11 @@ export function updateBridgeRoadblocks(
     state.blockedBridgeIds = [];
     return;
   }
+  // Citywide lockdown (#47): every exit bridge closes
+  if (heat >= HEAT.citywide) {
+    state.blockedBridgeIds = exitBridges.map((b) => b.id);
+    return;
+  }
   if (state.blockedBridgeIds.length === 2) return;
   // Dynamically barricade 2 of the 3 Exit Bridges, leaving 1 shifting bridge open!
   const openIdx = Math.floor((clock.timeSec / 35 + clock.day) % exitBridges.length);
@@ -456,7 +461,7 @@ export function tickCareerEconomy(
       state.activeRaid = null;
       saveCareerToStorage(state);
     }
-  } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.lockdown && !inOutskirts && roll() < dt * 0.012) {
+  } else if (state.ownedFrontIds.length > 0 && state.heat >= HEAT.frontRaid && !inOutskirts && roll() < dt * 0.012) {
     const frontId = state.ownedFrontIds[Math.floor(roll() * state.ownedFrontIds.length)];
     const front = city.frontBusinesses.find((f) => f.id === frontId);
     if (front) {

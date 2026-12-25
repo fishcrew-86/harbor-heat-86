@@ -189,7 +189,7 @@ export class CrewOnFoot {
       const door = doorSpot(car);
       const dx = door.x - bot.pos.x, dz = door.z - bot.pos.z, d = Math.hypot(dx, dz) || 1;
       decision = { ...still, mode: 'patrol', moveDir: { x: dx / d, z: dz / d }, sprint: d > 6, lookYaw: Math.atan2(dx, dz) };
-    } else if (bot.isPolice && ctx.heat < HEAT.lockdown && !bot.botHostileToLocal) {
+    } else if (bot.isPolice && ctx.heat < HEAT.shoot && !bot.botHostileToLocal) {
       decision = this.arrest(bot, m, ctx, hour, zones, sight, dt) ?? still;
     } else {
       const target = { id: ctx.local.id, pos: ctx.local.pos, alive: ctx.local.alive, hostile: !!bot.botHostileToLocal, heat: ctx.heat };

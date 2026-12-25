@@ -1,4 +1,5 @@
 import type { AgentState, Vec3 } from '../data/types';
+import { HEAT } from '../data/heatRules';
 import type { RayWorld } from './ballistics';
 import { canSee, type SearchZone } from './perception';
 
@@ -73,7 +74,7 @@ export function createOnFootGuard(
 
 function isTargetValidForRole(role: OnFootRole, t: OnFootTarget): boolean {
   if (!t.alive) return false;
-  if (role === 'police') return t.hostile || t.heat >= 3;
+  if (role === 'police') return t.hostile || t.heat >= HEAT.shoot;
   return t.hostile;
 }
 
