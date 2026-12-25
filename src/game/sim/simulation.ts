@@ -189,6 +189,8 @@ export interface SimSnapshot {
   townClock: TownClock;
   taxi: TaxiShift | null;
   nextContract: typeof dispatchJobs[number];
+  /** What it would pay right now, curfew bonus included */
+  nextContractPay: number;
   policeStop: PoliceStop | null;
   activeHeist: ActiveHeistProgress | null;
   currentDistrict: string;
@@ -4589,6 +4591,7 @@ export class GameSimulation {
       townClock: { ...this.townClock },
       taxi: this.taxi,
       nextContract: dispatchJobs[0],
+      nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),
       policeStop: this.policeStop,
       radio: this.carRadio.now(),
       dispatch: this.dispatchStatus(),
