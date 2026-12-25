@@ -3006,7 +3006,8 @@ export class GameSimulation {
       } else {
         stepVehiclePhysics(
           v,
-          { throttle: 0, steer: 0, handbrake: true, shiftUp: false, shiftDown: false, recover: false },
+          // an empty plane shuts its engine down: its power otherwise stays where the pilot left it
+          { throttle: VEHICLE_ARCHETYPES[v.archetype].air ? -1 : 0, steer: 0, handbrake: true, shiftUp: false, shiftDown: false, recover: false },
           this.city,
           activeColliders,
           dt,
