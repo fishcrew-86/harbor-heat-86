@@ -49,9 +49,13 @@ async function boot(container: HTMLElement): Promise<void> {
     if (join) await drawn(); // building the town blocks the page for a while
     const loading = import('./game');
     loading.catch(() => {}); // reported below; joining may take a while
+    // The town is built from these. Any that won't load in time show their code-built shape instead.
+    const models = import('./game/render/artModels').then(({ loadArtModels }) => loadArtModels((done, total) => join?.loading(done / total)));
+    models.catch(() => {});
     const crew = join && await hasCrewServer(params) ? await joinCrew(join, params) : undefined;
     const { careerProfile, mountHarborHeatGame, receiveCareer } = await loading;
     if (crew) {
+      await models;
       // The server lets a player in once, so it closes their other tab itself
       await drawn();
       let close = () => {};
@@ -71,9 +75,11 @@ async function boot(container: HTMLElement): Promise<void> {
         join ??= new JoinScreen(document.body);
         await join.ask('taken');
       }
+      await models; // the other tab plays on until this one is nearly ready
       await bay.take();
-      if (join) await drawn();
     }
+    await models;
+    if (join) await drawn();
     receiveCareer(profile, bay.handed);
     mountHarborHeatGame(container, join, undefined, bay);
   } catch (err) {

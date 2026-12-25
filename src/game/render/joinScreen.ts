@@ -125,6 +125,12 @@ export class JoinScreen {
     });
   }
 
+  /** How much of the town's models has arrived, 0 to 1 */
+  loading(share: number): void {
+    if (this.knock) return; // the line is about your crew code
+    this.status.textContent = share < 1 ? `Loading Harbor City… ${Math.round(share * 100)}%` : 'Building Harbor City…';
+  }
+
   /** The town is ready: `enter` runs on Start, at once if it was already pressed */
   ready(enter: (name: string) => void): void {
     this.enter = enter;
