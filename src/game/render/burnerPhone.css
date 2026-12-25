@@ -97,3 +97,4 @@
 .bp-order i { font-style: normal; }
 .bp-order button { flex: 1; margin-top: 9px; padding: 8px 6px; background: var(--accent); color: #141529; }
 .bp-order button + button { background: #334950; color: white; }
+.bp-volume { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

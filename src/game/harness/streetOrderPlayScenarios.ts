@@ -1,6 +1,7 @@
 import { CURFEW_BONUS } from '../data/curfew';
 import { DEAD_DROPS } from '../data/placements';
 import { resolveCityPlacementVec3 } from '../data/sites';
+import { createItem } from '../sim/itemSystem';
 import { packageCost, type StreetOrder } from '../sim/streetOrders';
 import { leadingTexts, readTexts, startWelcomeTexts, stopTexts } from '../sim/welcomeTexts';
 import { AgentHarness } from './agentHarness';
@@ -323,6 +324,29 @@ export const streetOrderPlayScenarios = [
       h.sim.setPinnedWaypoint(pin);
       h.sim.dispatchCommand('local', { type: 'street_order', payload: { action: 'cancel', id: order.id } });
       expect(pinned(h) === pin.label, 'your own pin stays');
+    },
+  },
+  {
+    name: 'street orders (#3): with full hands at the dead-drop, the prompt also says what [E] does there',
+    run: (h: AgentHarness) => {
+      const order = takeOrder(h);
+      const me = h.sim.getLocalAgent();
+      standAt(h, order.supplierId);
+      for (const slot of me.slots.keys()) {
+        if (me.slots[slot]) continue;
+        const item = createItem('cash_dirty', me.pos);
+        h.sim.items.push(item);
+        item.holderId = me.id;
+        me.slots[slot] = item.id;
+      }
+      h.wait(0.1);
+      expect(h.observe().prompt?.startsWith('Dead-Drop · free a hand'), `nothing else here: ${h.observe().prompt}`);
+      const car = h.sim.vehicles.find((v) => v.archetype === 'sedan')!;
+      car.driverId = null;
+      car.pos = { ...me.pos, x: me.pos.x + 2.4 };
+      h.wait(0.1);
+      const prompt = h.observe().prompt ?? '';
+      expect(prompt.startsWith('[E]') && prompt.includes('free a hand'), `[E] is about the car now: ${prompt}`);
     },
   },
 ];

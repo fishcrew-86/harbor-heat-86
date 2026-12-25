@@ -200,6 +200,10 @@ export class CrewRoom {
         this.broadcast({ type: 'peer_leave', peerId: session.playerId }, client.sessionId);
         break;
       }
+      case 'radio': {
+        this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
+        break;
+      }
       case 'glass': { // anyone's: whoever is first breaks it, and a second time changes nothing
         const seen = new Set(this.saveState.brokenGlassIds);
         const added: string[] = [];

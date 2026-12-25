@@ -55,6 +55,8 @@ export interface PeerStateWire {
   labBadge?: boolean;
   /** Whose vehicle they ride in, and which passenger seat they have */
   riding?: { driverId: string; seat: number };
+  /** The radio in the vehicle they drive: its setting and their broadcast clock */
+  radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
   car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
   /** A spot they marked on the map for the crew */
@@ -150,6 +152,7 @@ export type ClientMessage =
   | { type: 'away' }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   | { type: 'loot_drop'; item: LootWire }
@@ -185,6 +188,7 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'loot_added'; item: LootWire }

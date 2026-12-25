@@ -2,6 +2,7 @@ import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, S
 import type { HeistNews } from '../sim/sharedHeists';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { RadioSetting } from '../data/radioStations';
 
 /** How long after losing the relay to try it again (ms) */
 const RETRY_MS = 3000;
@@ -42,6 +43,8 @@ export interface PeerStatePacket extends HeistNews {
   parked?: ParkedCar;
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
+  /** The radio in the vehicle they drive (#404). `sec` is their clock, so passengers hear the same moment of the song. */
+  radio?: { setting: RadioSetting; sec: number };
   ts: number;
 }
 
@@ -67,6 +70,7 @@ export type RoomSyncMessage =
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
+  | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -93,6 +97,8 @@ export interface RoomSyncCallbacks {
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
+  /** A passenger tuned the radio in this player's vehicle (#404) */
+  onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -224,6 +230,8 @@ export class RoomSyncAdapter {
       this.callbacks.onLoot?.(msg);
     } else if (msg.type === 'homes' || msg.type === 'hideout_updated') {
       this.callbacks.onHome?.(msg);
+    } else if (msg.type === 'radio') {
+      if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -264,6 +272,10 @@ export class RoomSyncAdapter {
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
   public sendDoorPressed(doorId: string, holdSec?: number): void {
     this.transmit({ type: 'door', peerId: this.peerId, doorId, holdSec });
+  }
+
+  public sendRadio(driverId: string, setting: RadioSetting): void {
+    this.transmit({ type: 'radio', peerId: this.peerId, driverId, setting });
   }
 
   /** Loot is shared through the crew server only: without one nobody could say who was first */

@@ -150,6 +150,7 @@ export class CrewLink implements RoomTransport {
         tell({ type: 'host_world', hostId: 'server', blockedBridgeIds: msg.blockedBridgeIds });
         break;
       case 'door':
+      case 'radio':
       case 'glass':
       case 'chat_event':
       case 'bridge_smashed':
@@ -158,7 +159,7 @@ export class CrewLink implements RoomTransport {
       case 'loot_taken':
       case 'loot_refused':
       case 'hideout_updated':
-        tell(msg);
+        tell(msg as RoomSyncMessage);
         break;
       case 'error':
         if (isRefusal(msg.code)) this.end(msg.message);
@@ -195,6 +196,8 @@ export class CrewLink implements RoomTransport {
         return msg.forPeer === undefined ? { type: 'glass', ids: msg.ids } : null;
       case 'door':
         return { type: 'door', doorId: msg.doorId, holdSec: msg.holdSec };
+      case 'radio':
+        return { type: 'radio', driverId: msg.driverId, setting: msg.setting };
       case 'chat_event':
         return { type: 'chat_event', text: msg.text };
       case 'bridge_smashed':

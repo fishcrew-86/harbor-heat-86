@@ -10,7 +10,9 @@ import type { SimSnapshot } from '../sim/simulation';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
 import { packageCost, streetOrderQuote, type StreetOrder } from '../sim/streetOrders';
 import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
+import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import type { HudCallbacks } from './hud';
+import { radioLabel } from './radioDisplay';
 
 const apps = {
   Jobly: ['#ffd164', 'M3 9h18v11H3z M8 9V5h8v4 M3 13h18 M11 12v3h2v-3'],
@@ -19,6 +21,7 @@ const apps = {
   Journal: ['#c4a4ff', 'M6 3h14v18H6z M3 7h5 M3 12h5 M3 17h5 M11 8h6 M11 12h5'],
   Map: ['#6dceff', 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16'],
   Texts: ['#ff9fd0', 'M3 4h18v13H11l-5 4v-4H3z M7 8.5h10 M7 12.5h6'],
+  Radio: ['#ffa36b', 'M3 9h18v11H3z M6 9l11-6 M6 13h6 M6 16h6 M18 14.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0'],
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
@@ -149,6 +152,10 @@ export class BurnerPhone {
         if (truck) this.menu.map({ label: TRUCK_PIN, x: truck.pos.x, z: truck.pos.z });
         return;
       }
+      else if (action === 'volume-down' || action === 'volume-up') {
+        stepRadioVolume(action === 'volume-up' ? 1 : -1);
+        return this.update(this.current);
+      }
       else if (action === 'pay') this.actions.onPayDebt();
       else if (action === 'cancel-freight' || action === 'cancel-smuggle') {
         actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
@@ -213,7 +220,8 @@ export class BurnerPhone {
     const job = c.activeFreightJob;
     const orders = c.streetOrders?.offers ?? [];
     const hauling = !!s.localVehicle && hauls(s.localVehicle);
-    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
+    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -291,6 +299,13 @@ export class BurnerPhone {
       } else if (!thread.length) {
         body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Dirty Cash.</p>';
       }
+    } else if (app === 'Radio') {
+      const level = Math.round(radioVolume() * 10);
+      body = `<small>${onAir ? 'ON AIR' : 'NO RADIO HERE'}</small><h2>${text(onAir ? onAir.station : 'Get in a vehicle')}</h2>
+        <p>${text(onAir?.track || 'Press , and . in a vehicle to change station.')}</p>
+        <div class="bp-row">Volume<b>${'▮'.repeat(level)}${'▯'.repeat(10 - level)}</b></div>
+        <div class="bp-volume"><button data-action="volume-down">Quieter</button><button data-action="volume-up">Louder</button></div>
+        <p>Only changes what you hear.</p>`;
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));

@@ -135,6 +135,18 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
       expect(crate.holderId === me(b).id, 'the passenger should still hold the crate');
     }),
   },
+  ...bothLinks("a passenger hears the driver's radio and can change the station for both (#404)", (link) => coop(link, (room) => {
+    const a = room.join('a', { delayMs: 60 }), b = room.join('b', { delayMs: 60 });
+    room.tick(0.4);
+    boardFriend(room, b, a);
+    room.tick(0.4);
+    const heard = () => [a, b].map((h) => h.sim.carRadio.now()?.setting).join();
+    const first = a.sim.carRadio.now()!.setting;
+    expect(heard() === `${first},${first}`, `driver and passenger hear ${heard()}`);
+    b.press('radio_next');
+    room.tick(2.5); // longer than the passenger's own turn counts without the driver
+    expect(!heard().includes(first) && new Set(heard().split(',')).size === 1, `after the passenger tuned from ${first} they hear ${heard()}`);
+  })),
   {
     name: 'co-op (#566): two friends take the last seat in the same moment, and one gets it',
     run: coop('relay', (room) => {

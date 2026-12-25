@@ -120,6 +120,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { CarRadio, type RadioNow } from './carRadio';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
@@ -192,6 +193,8 @@ export interface SimSnapshot {
   peers: PeerStatePacket[];
   localAgent: AgentState;
   localVehicle: VehicleState | null;
+  /** The radio of the vehicle you sit in (#404); null on foot */
+  radio: RadioNow | null;
   hud: SandboxHUDState;
   career: CareerEconomyState;
   townClock: TownClock;
@@ -335,6 +338,7 @@ export class GameSimulation {
   public readonly roomSync: RoomSyncAdapter;
   /** Riding as a passenger with a friend (#238) */
   public readonly rideAlong: RideAlong;
+  public readonly carRadio = new CarRadio(this);
   private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
   public readonly players = new Map<string, PlayerSession>();
@@ -592,6 +596,7 @@ export class GameSimulation {
           const door = this.doors.find(({ def }) => def.id === doorId);
           if (door) pressDoor(door, holdSec);
         },
+        onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
       },
       typeof link === 'string' ? link : undefined,
       crew
@@ -1532,7 +1537,7 @@ export class GameSimulation {
       this.replacementOffer = index;
       this.replaceContractUntil = this.elapsedSec + REPLACE_CONTRACT_CONFIRM_SEC;
       this.sandbox.pushEvent(
-        `Drop current job "${current.title}"? Press Accept again within ${REPLACE_CONTRACT_CONFIRM_SEC}s to replace it.`,
+        `Drop current job "${current.title}"? Press again within ${REPLACE_CONTRACT_CONFIRM_SEC}s to replace it.`,
         'alert'
       );
       return false;
@@ -2892,6 +2897,7 @@ export class GameSimulation {
       local.activeSlot = input.selectSlot;
     }
 
+    if (input.tuneRadio) this.carRadio.tune(input.tuneRadio);
     if (input.toggleMask && local.utilityBelt.mask) {
       if (local.masked && (local.vehicleId || !this.isOwnedHideout(local.insideBuildingId))) {
         this.sandbox.pushEvent('Remove your mask inside your own hideout.', 'info');
@@ -3339,6 +3345,7 @@ export class GameSimulation {
         riding: this.rideAlong.ride ?? undefined,
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec),
+        radio: lv ? this.carRadio.now() ?? undefined : undefined,
       },
       this.career.blockedBridgeIds,
       dt
@@ -4560,7 +4567,13 @@ export class GameSimulation {
     }
 
     const street = this.streetOrders.prompt(local);
-    if (street) return street;
+    if (!street || street.startsWith('[E]')) return street ?? this.promptBesideOrders(local);
+    // no free hand for the package: [E] still does whatever else is here, so say that first
+    const other = this.promptBesideOrders(local);
+    return other?.startsWith('[E]') ? `${other} · ${street}` : street;
+  }
+
+  private promptBesideOrders(local: AgentState): string | null {
     const delivery = this.orderAction(local);
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.vehicles, this.items);
@@ -4734,6 +4747,7 @@ export class GameSimulation {
       streetOrder: this.streetOrders.current(),
       nextContract: dispatchJobs[0],
       policeStop: this.policeStop,
+      radio: this.carRadio.now(),
       dispatch: this.dispatchStatus(),
       laptop: this.laptopStatus(),
       fleetRuns: this.fleetRuns,

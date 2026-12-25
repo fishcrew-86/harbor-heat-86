@@ -64,6 +64,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (riding && isValidId(riding.driverId) && Number.isInteger(riding.seat) && (riding.seat as number) >= 0 && (riding.seat as number) < MAX_SEATS) {
     out.riding = { driverId: riding.driverId, seat: riding.seat as number };
   }
+  const radio = p.radio as Record<string, unknown> | null | undefined;
+  if (radio && isValidId(radio.setting) && isFiniteNum(radio.sec) && radio.sec >= 0) out.radio = { setting: radio.setting, sec: radio.sec };
   const car = p.car as Record<string, unknown> | null | undefined;
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
     out.car = { color: car.color, accent: car.accent, ram: car.ram === true, steer: car.steer, damaged: car.damaged === true };
@@ -200,6 +202,10 @@ export function validateClientMessage(
     case 'bridge_smashed': {
       if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };
       return { ok: true, msg: { type: 'bridge_smashed', bridgeId: m.bridgeId } };
+    }
+    case 'radio': {
+      if (!isValidId(m.driverId) || !isValidId(m.setting)) return { ok: false, error: 'invalid_radio' };
+      return { ok: true, msg: { type: 'radio', driverId: m.driverId, setting: m.setting } };
     }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {
