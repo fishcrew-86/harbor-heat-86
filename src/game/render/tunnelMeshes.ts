@@ -154,9 +154,9 @@ export function buildTunnels(tunnels: readonly TunnelDef[]): THREE.Group {
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const ex = o.x + (dx * o.width) / 2, ez = o.z + (dz * o.depth) / 2;
       if ((tunnelSupport(tunnels, ex - dx * 0.1, ez - dz * 0.1, 0, 0)?.y ?? 0) > -0.3) continue;
-      const box = new THREE.Mesh(new THREE.BoxGeometry(dx ? 0.4 : o.width, 0.14, dx ? o.depth + 0.8 : 0.4), edge);
-      box.position.set(ex + dx * 0.18, 0.05, ez + dz * 0.18);
-      box.castShadow = box.receiveShadow = true;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(dx ? 0.4 : o.width, 0.24, dx ? o.depth + 0.8 : 0.4), edge);
+      box.position.set(ex + dx * 0.15, 0, ez + dz * 0.15);
+      box.receiveShadow = true;
       group.add(box);
     }
   }
