@@ -10,6 +10,7 @@ import type { ScreenView } from '../sim/itemScreens';
 import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { offers, type Offer } from '../sim/storefront';
+import { fitToWindow } from './fitToWindow';
 import { icon } from './itemScreenIcons';
 import './itemScreens.css';
 
@@ -62,6 +63,7 @@ export class ItemScreenUI {
     // a redraw between press and release would swallow the click
     root.addEventListener('pointerdown', () => { this.pointerDown = true; });
     window.addEventListener('pointerup', () => { setTimeout(() => { this.pointerDown = false; }); });
+    window.addEventListener('resize', () => { if (this.isOpen) fitToWindow(root); });
     root.onclick = (e) => {
       const el = (e.target as Element).closest('button');
       const action = el?.dataset.action;
@@ -143,6 +145,7 @@ export class ItemScreenUI {
     this.root.className = `sr-modal is-screen is-${view.id}`;
     this.root.setAttribute('aria-label', view.name);
     this.root.innerHTML = html;
+    fitToWindow(this.root);
     this.tickClock();
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
     const same = buttons.find((b) => b.dataset.action === action && b.dataset.key === key);
