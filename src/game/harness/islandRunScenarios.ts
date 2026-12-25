@@ -173,4 +173,33 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
       }
     },
   },
+  {
+    name: 'island run: something dropped at sea floats on the water, and you can pull it aboard your boat',
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      const boat = sim.vehicles.find((v) => VEHICLE_ARCHETYPES[v.archetype].water)!;
+      h.press('enter_exit');
+      boat.driverId = me.id;
+      me.vehicleId = boat.id;
+      // far out, where no shore is in reach
+      boat.pos = { x: sim.city.worldHalfX - 60, y: sim.city.waterY, z: 0 };
+      h.wait(0.1);
+      me.slots = [null, null, null];
+      h.cheatGiveItem('cyber_stash');
+      me.activeSlot = 0;
+      const item = sim.items.find((it) => it.id === me.slots[0])!;
+      h.press('drop');
+      h.wait(3);
+      expect(!item.holderId && item.grounded, 'it should be in the water');
+      expect(Math.abs(item.pos.y - sim.city.waterY) < 0.3, `it should float on the water, not ${(item.pos.y - sim.city.waterY).toFixed(1)} m above it`);
+      const dx = item.pos.x - boat.pos.x;
+      const dz = item.pos.z - boat.pos.z;
+      const side = Math.abs(dx * Math.cos(boat.yaw) - dz * Math.sin(boat.yaw));
+      expect(side > VEHICLE_ARCHETYPES.boat.width / 2 + 0.3, `it should land clear of the hull, not ${side.toFixed(1)} m from its middle`);
+      expect(h.observe().prompt?.includes(`Pull ${item.label} aboard`), `should offer it: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(item.holderId === me.id && me.slots[me.activeSlot] === item.id && me.vehicleId === boat.id, 'and [E] takes it back');
+    },
+  },
 ];
