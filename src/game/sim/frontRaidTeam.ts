@@ -2,6 +2,7 @@ import type { AgentState, CareerEconomyState, CityConfig, FrontBusinessDef, Vec3
 import { RAID_GETAWAY_M, loseFrontRaid, winFrontRaid } from '../modes/frontRaid';
 import { saveCareerToStorage } from '../modes/economy';
 import { stepAgentOnFoot } from './agentPhysics';
+import { reachAhead, type DoorState } from './doors';
 import { roadRoute, steerToward, type BotDriveCommand } from './botAI';
 import { normalizeAngle, type SolidBox } from './math';
 
@@ -78,6 +79,8 @@ export interface RaidWorld {
   agents: readonly AgentState[];
   vehicles: readonly VehicleState[];
   colliders: SolidBox[];
+  /** The Front's door: officers push it open as they come to it, as a person does */
+  doors: readonly DoorState[];
   /** In front of the player with nothing in the way */
   inView: (p: Vec3) => boolean;
   /** A police cruiser at this spot */
@@ -307,6 +310,7 @@ export class FrontRaidTeam {
     a.yaw = turn(a.yaw, want, TURN_RATE * dt);
     const facing = Math.cos(normalizeAngle(want - a.yaw));
     const slow = last && d < 1.2 ? 0.45 : 1;
+    reachAhead(w.doors, a.pos, a.vel, dt);
     stepAgentOnFoot(a, { throttle: Math.max(0, facing) * slow * WALK_K, steer: 0, strafe: 0, lookDeltaX: 0, lookDeltaY: 0, sprint: false }, w.city, w.colliders, dt);
     // stuck on a corner or a person: try the next point, and past the last one just stand there
     if (distXZ(a.pos, o.last) > 0.3) {

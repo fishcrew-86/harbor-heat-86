@@ -2594,7 +2594,7 @@ export class GameSimulation {
   /** What the Front Raid team (#517) needs from the world */
   private raidWorld(local: AgentState, colliders: SolidBox[]): RaidWorld {
     return {
-      city: this.city, career: this.career, local, agents: this.agents, vehicles: this.vehicles, colliders,
+      city: this.city, career: this.career, local, agents: this.agents, vehicles: this.vehicles, colliders, doors: this.doors,
       inView: (p) => this.inPlayerView(local, p),
       spawnCruiser: (id, at) => {
         const sp = this.city.spawns.find((s) => s.archetype === 'police')!;

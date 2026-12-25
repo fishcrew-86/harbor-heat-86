@@ -81,6 +81,31 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
+    name: 'front raid (#517): the officers push the door open as they come to it, going in and coming out',
+    run: (h) => {
+      const { c, officers, cruiser } = raided(h);
+      const door = h.sim.doors.find((d) => d.def.buildingId === 'bldg_front_laundromat' && d.def.kind === 'swing')!;
+      const { def } = door;
+      let crossings = 0, out = false;
+      const watch = () => {
+        for (const a of officers()) {
+          if (a.vehicleId) continue;
+          const dx = a.pos.x - def.x, dz = a.pos.z - def.z;
+          const across = dx * def.nx + dz * def.nz, along = -dx * def.nz + dz * def.nx;
+          if (Math.abs(across) > 0.3 || Math.abs(along) > def.width / 2) continue;
+          crossings++;
+          expect(Math.abs(door.open) > 0.5, `the door should be open as ${a.name} steps through it (open ${door.open.toFixed(2)}, ${across.toFixed(2)} m from it)`);
+        }
+      };
+      for (let t = 0; t < 90 && c.activeRaid?.stage !== 'at_safe'; t += 1 / 60) { h.wait(1 / 60); watch(); }
+      expect(crossings > 0, 'both officers should have walked in through the door');
+      const inward = crossings;
+      c.activeRaid = null; // called off: they walk back out to the cruiser
+      for (let t = 0; t < 60 && !out; t += 1 / 60) { h.wait(1 / 60); watch(); out = officers().every((a) => a.vehicleId) || !cruiser(); }
+      expect(crossings > inward, 'and back out through it');
+    },
+  },
+  {
     name: 'front raid (#517): cash already laundered into the Bank is untouched',
     run: (h) => {
       const { c, until } = raided(h, 2000);

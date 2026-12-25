@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { LAUNDROMAT_CEILING as CEIL } from '../data/laundromat';
 import { createInteriorKit } from './interiorKit';
 
+/** Name of every brick of cash on the office desk and in the safe: hidden once a Front Raid has seized the safe (#517) */
+export const FRONT_SAFE_CASH = 'frontSafeCash';
+
 /** Spin-Cycle Laundromat (#267) dressing, in the building's local metres (solid props: data/laundromat.ts). */
 export function dressLaundromat(group: THREE.Group): void {
   const { std, glow, box, cyl, light, paint, face, sign } = createInteriorKit(group);
@@ -200,9 +203,11 @@ export function dressLaundromat(group: THREE.Group): void {
 
   /* ---------------- the back office: the other laundry ---------------- */
   box(std(0x5c4a3c, 0.95), 4, 0.02, 14.4, -6.2, 0.07, 0);
+  // the takings are named so the game can take them away when the police seize the safe
+  const [takingsCash, band] = [std(0x6d9a5a, 0.8), std(0xf3f0e6, 0.9)];
   const brick = (x: number, y: number, z: number) => {
-    box(cash, 0.32, 0.09, 0.16, x, y, z);
-    box(paper, 0.06, 0.095, 0.165, x, y, z);
+    box(takingsCash, 0.32, 0.09, 0.16, x, y, z).name = FRONT_SAFE_CASH;
+    box(band, 0.06, 0.095, 0.165, x, y, z).name = FRONT_SAFE_CASH;
   };
   for (let i = 0; i < 12; i++) brick(-7.5 + (i % 2) * 0.36, 0.91 + Math.floor(i / 4) * 0.095, -1.7 + (Math.floor(i / 2) % 2) * 0.2);
   box(steel, 0.36, 0.22, 0.34, -7.3, 0.97, -0.9); // the note counter

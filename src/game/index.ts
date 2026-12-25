@@ -34,6 +34,8 @@ import {
 } from './render/entityMeshes';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressForRole } from './render/policeUniform';
+import { FRONT_SAFE_CASH } from './render/laundromatInterior';
+import { cashInFrontSafe } from './modes/frontSafe';
 import { getSeatSpecs } from './sim/passengerSeats';
 import { standIn, type Ride } from './sim/rideAlong';
 import { dressCrew } from './render/crewMeshes';
@@ -243,6 +245,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
   });
+  /** The laundromat's takings on the desk and in the safe, hidden after a Front Raid seized them (#517) */
+  const frontSafeCash: THREE.Object3D[] = [];
+  cityScene.root.traverse((o) => { if (o.name === FRONT_SAFE_CASH) frontSafeCash.push(o); });
   const glassFx = new GlassFx(scene, cityScene.root);
   glassFx.optimizeStaticPanes(cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
@@ -263,7 +268,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       mergeSmallCellsBelowVerts: 36_000,
     });
     for (const ig of cityScene.interiorGroups) {
-      batchStaticMeshes(ig, [], { sharedAtlases, singleCell: true });
+      batchStaticMeshes(ig, frontSafeCash, { sharedAtlases, singleCell: true });
     }
     const freezeStats = freezeStaticSubtree(cityScene.root, [
       ...[...roomPanels.values()].map((r) => r.panel),
@@ -670,6 +675,11 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const syncSceneMeshes = (dt = 0) => {
     const snap = sim.getSnapshot();
+    if (frontSafeCash.length) {
+      const laundromat = sim.city.frontBusinesses.find((f) => f.kind === 'laundromat');
+      const shown = !laundromat || !sim.frontRaid.seized.get(laundromat.id) || cashInFrontSafe(snap.career, laundromat.id) > 0;
+      for (const brick of frontSafeCash) brick.visible = shown;
+    }
     syncDeadDrop(snap.career.order);
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);

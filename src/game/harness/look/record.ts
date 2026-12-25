@@ -742,13 +742,19 @@ async function raid(d: Driver): Promise<string[]> {
   }
   await d.freeCam(forecourt);
   await d.caption('The officers walk out and drive off');
-  // the still: an officer back at the cruiser's door, the car still parked
-  let shot = false;
+  // closing in on the cruiser, the camera moves to the shop door, so the light spilling out of the shop falls on the
+  // officers' backs; the still is an officer at the cruiser's door, the car still parked
+  let shot = false, close = false;
   for (let t = 0; t < 30; t += d.slice) {
     await d.wait(d.slice);
     const team = (await obs()).raidTeam;
     const car = team?.car;
-    if (!shot && car && Math.abs(car.speed) < 0.5 && team.officers.some((a) => !a.inCar && near(a, car, 4))) {
+    const walking = team?.officers.filter((a) => !a.inCar) ?? [];
+    if (!close && car && walking.some((a) => near(a, car, 5))) {
+      close = true;
+      await d.freeCam([door.x + 1.6, 2.1, door.z - 0.6, car.x + 0.5, 0.9, car.z - 0.5]);
+    }
+    if (!shot && car && Math.abs(car.speed) < 0.5 && walking.some((a) => near(a, car, 2.2))) {
       shot = true;
       await d.still('leaving');
     }
