@@ -382,6 +382,7 @@ export class GameHUD {
         <div><b>Left / Right Mouse</b></div><div>On foot: Fire the gun in hand, hold for automatics (draws it from another slot) / Hold to Aim over the shoulder</div>
         <div><b>R / Q</b></div><div>On foot with a gun: Reload / Fit or remove its suppressor</div>
                 <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, and every item or counter you can use. Press [E] again for its main button, Esc to close</div>
+        <div><b>Flying a plane</b></div><div>W / S: Throttle · A / D: Bank · Up / Down arrows or Mouse: Pitch · G: Air-drop</div>
         <div><b>G</b></div><div>Drop / Toss held item</div>
         <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
         <div><b>X</b></div><div>Hold to mask up for weapons and heists. Remove inside your hideout.</div>

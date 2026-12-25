@@ -7,6 +7,10 @@ export const CIVILIAN_TUNING = {
   fatalSpeed: 18,
   minCarDamage: 10,
   maxCarDamage: 140,
+  /** A single shot this strong knocks someone down; a weaker one makes them stumble */
+  shotKnockdown: 60,
+  /** How hard a bullet shoves them (m/s) */
+  shotPush: 2.5,
   /** One source hurts the same person at most this often */
   hitCooldownSec: 1,
   /** Below this health people limp, at this share of their pace */

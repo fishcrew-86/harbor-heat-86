@@ -136,6 +136,10 @@ export function gpsZoomCenter(center: { x: number; z: number }, offset: { x: num
   return { x: center.x + offset.x * worldShift, z: center.z + offset.z * worldShift };
 }
 
+/** Where a district name may move on the full map to stay readable (pixels), nearest first */
+const NAME_SHIFTS = [0, -8, 8, -16, 16, -24, 24]
+  .flatMap((dz) => [0, -25, 25, -50, 50, -75, 75, -100, 100, -115, 115].map((dx) => [dx, dz] as const))
+  .sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 type Rect = { left: number; right: number; top: number; bottom: number };
 const overlaps = (taken: Rect[], r: Rect) => taken.some((t) => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top);
 
@@ -624,18 +628,37 @@ export class GpsMinimap {
       ctx.lineWidth = 3;
       ctx.strokeStyle = '#202524';
       ctx.fillStyle = '#f9f3e6';
-      for (const district of city.districts) {
-        const halfWidth = ctx.measureText(district.name).width / 2 + 3;
-        const middle = mapX((district.minX + district.maxX) / 2);
-        const x = narrow && middle > 0 && middle < width ? Math.max(halfWidth, Math.min(width - halfWidth, middle)) : middle;
-        const z = mapZ(district.minZ) + 16;
-        const label = { left: x - halfWidth, right: x + halfWidth, top: z - 12, bottom: z + 4 };
+      const gates = city.bridges.filter((b) => b.kind === 'city_exit').map((b) => ({ x: mapX(b.x), y: mapZ(b.z) + 4 }));
+      // no icon or bridge status over it
+      const clear = (l: Rect) => !shown.some((m) => m.x > l.left - 6 && m.x < l.right + 6 && m.y > l.top - 6 && m.y < l.bottom + 6)
+        && !gates.some((g) => g.x + 24 > l.left && g.x - 24 < l.right && g.y + 3 > l.top && g.y - 9 < l.bottom);
+      const fits = (l: Rect) => l.left >= 0 && l.right <= width && l.top >= 2 && l.bottom <= height + 4 && !overlaps(taken, l);
+      const names: (Rect & { x: number; z: number; text: string; west: number; east: number })[] = [];
+      for (const { name, minX, maxX, minZ } of city.districts) {
+        const half = ctx.measureText(name).width / 2 + 3;
+        const middle = mapX((minX + maxX) / 2);
+        const x = narrow && middle > 0 && middle < width ? Math.max(half, Math.min(width - half, middle)) : middle;
+        const z = mapZ(minZ) + 16;
+        const label = { x, z, text: name, west: mapX(minX), east: mapX(maxX), left: x - half, right: x + half, top: z - 12, bottom: z + 4 };
+        // names that would collide with another district's wait for a zoom-in
+        if (!overlaps(names, label)) names.push(label);
+      }
+      const settled = names.filter((l) => clear(l) && fits(l));
+      taken.push(...settled);
+      // the others move to the nearest spot in or right beside their district where nothing covers them
+      for (const l of names) {
+        if (settled.includes(l)) continue;
+        const spots = NAME_SHIFTS.map(([dx, dz]) => ({ ...l, x: l.x + dx, z: l.z + dz, left: l.left + dx, right: l.right + dx, top: l.top + dz, bottom: l.bottom + dz }))
+          .filter((s) => fits(s) && (s.x === l.x || (s.x > l.west - 30 && s.x < l.east + 30)));
         // small map: a name with icons on top of it can't be read, so it waits for a zoom-in
-        if (narrow && shown.some((m) => m.x > label.left - 6 && m.x < label.right + 6 && m.y > label.top - 6 && m.y < label.bottom + 6)) continue;
-        if (label.left < 0 || label.right > width || z < 14 || z > height || overlaps(taken, label)) continue;
-        taken.push(label);
-        ctx.strokeText(district.name, x, z);
-        ctx.fillText(district.name, x, z);
+        const spot = spots.find(clear) ?? (narrow ? undefined : spots[0]);
+        if (!spot) continue;
+        taken.push(spot);
+        settled.push(spot);
+      }
+      for (const l of settled) {
+        ctx.strokeText(l.text, l.x, l.z);
+        ctx.fillText(l.text, l.x, l.z);
       }
       // exit bridge status, as the paper map had it
       ctx.font = '700 10px system-ui, sans-serif';
