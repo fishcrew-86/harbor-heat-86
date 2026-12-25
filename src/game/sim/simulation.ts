@@ -2173,6 +2173,7 @@ export class GameSimulation {
       placedValue = inv.value;
       const entity = createItem(p.kind, { x: p.x, y: p.y, z: p.z });
       entity.value = placedValue;
+      if (p.kind === 'cash_dirty') entity.label = `$${placedValue.toLocaleString()} Dirty Cash`;
       printer = entity.printer = inv.printer ?? entity.printer;
       fillTrashBag(entity, inv.trashCount);
       trashCount = entity.trashCount;
