@@ -88,7 +88,12 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
   };
   /** a prop's box as a long axis and a short one: rotY turns local +x onto the long side */
   const axes = (p: PropDef) => (p.width >= p.depth ? { len: p.width, wid: p.depth, rotY: 0 } : { len: p.depth, wid: p.width, rotY: Math.PI / 2 });
-  const sandbagMatrices: THREE.Matrix4[] = [];
+  // burlap, not putty: a darker, smooth-shaded bag in three worn tones, with only a faint warm lift at night, so the
+  // nests keep their shape under the lamps instead of going pale and flat (#229)
+  const sandbagGeo = new THREE.SphereGeometry(1, 12, 8);
+  const sandbagMat = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x2a1e10, roughness: 1, metalness: 0 }),
+    'emissiveIntensity', 0, 0.6);
+  const sandbagTones = [0x8a7450, 0x76633f, 0x9a8258].map((c) => new THREE.Color(eraGrade(c)));
 
   const yardCars: ArtPlacement[] = [];
   /** the yards' library models; the ones people steer by at night (gates, barriers, booms) go in `lit` and catch more light */
@@ -97,6 +102,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
   const lit: ArtPlacement[] = [];
   const footFences = new StreetArt();
   for (const area of HIDEOUT_AREAS) {
+    const areaSandbags: THREE.Matrix4[] = [];
     const prefix = `${area.id}_`;
     if (!city.props.some((p) => p.id.startsWith(prefix))) continue;
     const f = hideoutAreaFrame(area);
@@ -200,7 +206,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
               new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY + ((k + c + r) % 3 - 1) * 0.06),
               new THREE.Vector3(bagL * 0.62, ch * 0.66, wid * 0.36),
             );
-            sandbagMatrices.push(m);
+            areaSandbags.push(m);
           }
         }
       }
@@ -709,22 +715,19 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       if (!art) add(new THREE.BoxGeometry(0.2, 0.06, 0.2), hazard, rest.x, 0.92, rest.z);
       booms.push({ arm, area, angle: BOOM_SHUT });
     }
+
+    if (areaSandbags.length) {
+      const bags = new THREE.InstancedMesh(sandbagGeo, sandbagMat, areaSandbags.length);
+      areaSandbags.forEach((m, i) => {
+        bags.setMatrixAt(i, m);
+        bags.setColorAt(i, sandbagTones[(i * 7 + (i >> 2)) % 3]);
+      });
+      bags.computeBoundingSphere();
+      bags.castShadow = bags.receiveShadow = true;
+      root.add(bags);
+    }
   }
 
-  if (sandbagMatrices.length) {
-    // burlap, not putty: a darker, smooth-shaded bag in three worn tones, with only a faint warm lift at night, so the
-    // nests keep their shape under the lamps instead of going pale and flat (#229)
-    const burlap = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x2a1e10, roughness: 1, metalness: 0 }),
-      'emissiveIntensity', 0, 0.6);
-    const bags = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), burlap, sandbagMatrices.length);
-    const tones = [0x8a7450, 0x76633f, 0x9a8258].map((c) => new THREE.Color(eraGrade(c)));
-    sandbagMatrices.forEach((m, i) => {
-      bags.setMatrixAt(i, m);
-      bags.setColorAt(i, tones[(i * 7 + (i >> 2)) % 3]);
-    });
-    bags.castShadow = bags.receiveShadow = true;
-    root.add(bags);
-  }
   mergeStreetArt(root, [...yardCars, ...placed]);
   mergeStreetArt(root, lit, 0.45);
   footFences.build(root);

@@ -192,7 +192,7 @@ export class PedestrianMeshes {
   private frame = new THREE.Matrix4();
 
   constructor(capacity = 50) {
-    const cloth = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true });
+    const cloth = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
     const batch = (geometry: THREE.BufferGeometry, most: number): THREE.InstancedMesh => {
       for (const name of ['fade', 'look']) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(most).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
       const mesh = new THREE.InstancedMesh(geometry, cloth, most);
