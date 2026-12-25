@@ -642,6 +642,34 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
       leg.position.set(x, 0.145, 0);
       root.add(leg);
     }
+  } else if (item.kind === 'organ_cooler') {
+    // a 1980s picnic cooler doing the wrong job: red tub, white lid and swing handle, frost, and a taped-on label
+    const box = new THREE.Group();
+    box.scale.setScalar(0.7); // small enough to carry in one hand, like the sample case
+    box.name = 'hangs';
+    box.position.y = -0.045; // stands on the ground
+    root.add(box);
+    const part = (w: number, h: number, d: number, x: number, y: number, z: number, color: number, rough = 0.55) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flatMat(color, rough));
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      box.add(m);
+      return m;
+    };
+    part(0.56, 0.26, 0.34, 0, 0, 0, 0xc9392e);
+    part(0.6, 0.05, 0.38, 0, -0.11, 0, 0x9c2820);
+    part(0.62, 0.035, 0.4, 0, 0.145, 0, 0xcfe9f2, 0.3); // frost under the lid
+    part(0.61, 0.07, 0.39, 0, 0.195, 0, 0xf2f0e6);
+    part(0.46, 0.02, 0.24, 0, 0.24, 0, 0xdedbcd);
+    for (const x of [-0.325, 0.325]) part(0.03, 0.26, 0.05, x, 0.17, 0, 0xf2f0e6);
+    part(0.68, 0.035, 0.05, 0, 0.31, 0, 0xf2f0e6);
+    for (const side of [-1, 1]) {
+      part(0.3, 0.15, 0.012, 0, 0.01, side * 0.172, 0xf6f1e7);
+      part(0.3, 0.045, 0.014, 0, 0.05, side * 0.173, 0x1f6fb5);
+      part(0.2, 0.014, 0.014, 0, 0.005, side * 0.173, 0x2b3033);
+      part(0.14, 0.014, 0.014, -0.03, -0.028, side * 0.173, 0x2b3033);
+      part(0.05, 0.09, 0.03, 0, 0.165, side * 0.2, 0x9aa3a8, 0.35); // latch
+    }
   } else if (item.kind === 'vault_duffel') {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.42), flatMat(0x1f2937, 0.85));
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));
@@ -777,6 +805,9 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  const hangs = rig.root.getObjectByName('hangs');
+  // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
+  if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);
   const chute = rig.root.getObjectByName('chute');
   if (chute) chute.visible = Boolean(item.chute);
 }

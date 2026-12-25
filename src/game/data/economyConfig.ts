@@ -35,8 +35,11 @@ export interface FreightTemplate {
   kind: 'pallet';
   pickupNodeId: string;
   dropoffNodeId: string;
+  /** In Dirty Cash when the load is illegal */
   payoutClean: number;
-  cargo: 'supply' | 'fragile' | 'heavy' | 'chilled' | 'hazard' | 'valuable';
+  cargo: 'supply' | 'fragile' | 'heavy' | 'chilled' | 'hazard' | 'valuable' | 'organ';
+  /** Illegal cargo: pays Dirty Cash, police seize it, and any vehicle will do (#396) */
+  illegal?: boolean;
   requirement: string;
   unlock: number;
   deadline: number;
@@ -59,4 +62,6 @@ export const FREIGHT_JOBS: FreightTemplate[] = [
     requirement: 'Solvents · +1 Heat below 75%', payoutClean: 825, unlock: 2, deadline: 75, routeMeters: 290 },
   { kind: 'pallet', cargo: 'valuable', title: 'Yard -> Pier', pickupNodeId: yard, dropoffNodeId: pier,
     requirement: 'Bullion · +1 Heat at pickup', payoutClean: 1250, unlock: 3, deadline: 100, routeMeters: 490 },
+  { kind: 'pallet', cargo: 'organ', illegal: true, title: 'East -> Pier', pickupNodeId: east, dropoffNodeId: pier,
+    requirement: 'Organs · Any vehicle · Illegal', payoutClean: 1800, unlock: 2, deadline: 60, routeMeters: 390 },
 ];

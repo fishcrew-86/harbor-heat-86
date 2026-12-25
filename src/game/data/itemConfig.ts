@@ -143,6 +143,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 300,
     shortLabel: 'Sample Case',
   },
+  organ_cooler: {
+    kind: 'organ_cooler',
+    category: 'compact',
+    label: 'Organ Cooler',
+    value: 0, // worth something only to the people waiting for it
+    colorHex: 0xd9483b,
+    illicit: true,
+    bustFine: 1500,
+    shortLabel: 'Organ Cooler',
+  },
   vault_duffel: {
     kind: 'vault_duffel',
     category: 'bulk',

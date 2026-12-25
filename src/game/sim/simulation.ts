@@ -17,6 +17,7 @@ import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
+import { KnockMeter, knockedCondition } from './organRun';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { Elevators, type ElevatorEvent } from './elevators';
@@ -1503,7 +1504,7 @@ export class GameSimulation {
     return true;
   }
 
-  private dropFreightContract(): void {
+  private dropFreightContract(why = 'Dropped contract'): void {
     const job = this.career.activeFreightJob;
     if (!job) return;
     for (const item of this.items) {
@@ -1511,7 +1512,7 @@ export class GameSimulation {
     }
     this.clearFreightPin();
     this.career.activeFreightJob = null;
-    this.sandbox.pushEvent(`Dropped contract: ${job.title}`, 'info');
+    this.sandbox.pushEvent(`${why}: ${job.title}`, 'info');
   }
 
   /** Clears the pin only if it points at this job's depots, never one you set yourself */
@@ -1563,7 +1564,7 @@ export class GameSimulation {
     job.transitSec = job.traveled = 0;
     this.career.pinnedWaypoint = { label: `PICKUP: ${pickup.name}`, x: pickup.x, z: pickup.z };
     for (const offset of heavy ? [-1.4, 1.4] : [0]) {
-      const pallet = createItem('freight_pallet', { x: pickup.x + offset, y: pickup.baseY + .35, z: pickup.z });
+      const pallet = createItem(offer.cargo === 'organ' ? 'organ_cooler' : 'freight_pallet', { x: pickup.x + offset, y: pickup.baseY + .35, z: pickup.z });
       pallet.freightTargetNodeId = job.dropoffNodeId;
       pallet.freightJobId = job.id;
       pallet.needsTruck = heavy;
@@ -1922,7 +1923,7 @@ export class GameSimulation {
   public hideableInHands(local: AgentState): ItemEntity | null {
     const held = local.slots
       .map((id) => (id ? this.items.find((i) => i.id === id) : undefined))
-      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && !isGun(i.kind));
+      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && !isGun(i.kind) && !i.freightJobId);
     const active = local.slots[local.activeSlot];
     return held.find((i) => i.id === active) ?? held[0] ?? null;
   }
@@ -4319,6 +4320,8 @@ export class GameSimulation {
   /** How far from the drop-off ring a parked van can stand and still be unloaded on foot (#72) */
   private static readonly UNLOAD_REACH = 8;
 
+  private readonly coolerKnocks = new KnockMeter();
+
   private stepFreight(local: AgentState, dt: number) {
     const job = this.career.activeFreightJob;
     if (!job || job.kind !== 'pallet') return;
@@ -4326,6 +4329,11 @@ export class GameSimulation {
     const drop = this.city.freightNodes.find(n => n.id === job.dropoffNodeId);
     if (!drop) return;
     const cargo = this.items.filter(i => i.freightJobId === job.id && !i.consumed);
+    if (offer.illegal && !cargo.length) {
+      this.dropFreightContract('The police have the cooler. Contract lost'); // nobody else can take it
+      saveCareerToStorage(this.career);
+      return;
+    }
     if (cargo.length !== (offer.cargo === 'heavy' ? 2 : 1)) return;
     const vehicle = this.getLocalVehicle();
     const inHand = cargo.length === 1 && cargo[0].holderId === local.id;
@@ -4335,27 +4343,45 @@ export class GameSimulation {
       job.pickedUp = true;
       this.career.pinnedWaypoint = { label: `DELIVER: ${drop.name}`, x: drop.x, z: drop.z };
       if (offer.cargo === 'valuable') this.addHeat(1, 'Police are tracking this bullion shipment.');
+      if (offer.illegal) {
+        this.sandbox.pushEvent(`COOLER ABOARD! ${offer.deadline}s before it warms up. Drive gently, and keep away from the police.`, 'success');
+        return;
+      }
       this.sandbox.pushEvent(inHand ? 'PALLET IN HAND! Load at the rear doors [E].' : `FREIGHT PALLET LOADED! Drive to ${drop.name}.`, 'success');
       return;
     }
     job.transitSec = (job.transitSec ?? 0) + dt;
+    if (offer.illegal) {
+      const knock = this.coolerKnocks.step(loaded || (inHand && vehicle) ? vehicle : null, dt);
+      if (knock) {
+        cargo[0].freightIntegrity = knockedCondition(cargo[0].freightIntegrity ?? 100, knock);
+        this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(cargo[0].freightIntegrity)}% intact`, 'alert');
+      }
+    }
     if (loaded) job.traveled = (job.traveled ?? 0) + Math.abs(vehicle.speed) * dt;
     if (distXZ(local.pos, { x: drop.x, y: drop.baseY, z: drop.z }) >= drop.radius + 2.5) return;
     const van = loaded ? vehicle : !vehicle && !inHand ? this.parkedFreightNearDropoff(local, drop)?.vehicle : null;
+    const seat = vehicle ?? this.rideAlong.car; // yours, or a friend's you ride in
+    if (inHand && seat && Math.abs(seat.speed) >= 1.2) return;
     if (!inHand && (!van || Math.abs(van.speed) >= 1.2 || !cargo.every(i => i.inVehicleTrunkId === van.id))) return;
-    if (offer.cargo !== 'supply' && !isHauler(van?.archetype)) return;
+    if (offer.cargo !== 'supply' && !offer.illegal && !isHauler(van?.archetype)) return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
     const quote = freightQuote(job, cargo);
     const pay = deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock));
     for (const item of cargo) this.removeFreight(item);
     if (van) van.trunkOpen = true;
-    this.career.cleanCash += pay;
+    if (offer.illegal) this.career.dirtyCash += pay;
+    else this.career.cleanCash += pay;
     this.career.freightCompleted++;
     this.clearFreightPin();
     this.career.activeFreightJob = null;
     if (quote.spill) this.addHeat(1, 'Solvent spill reported at the depot.');
-    const legit = this.legitWorkLowersExposure();
+    const legit = offer.illegal ? '' : this.legitWorkLowersExposure();
     saveCareerToStorage(this.career);
+    if (offer.illegal) {
+      this.sandbox.pushEvent(`ORGAN COOLER DELIVERED! +$${pay.toLocaleString()} Dirty Cash (${Math.round(quote.condition)}% intact${quote.late ? ' · warm' : ''})!`, 'success');
+      return;
+    }
     const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '');
     this.sandbox.pushEvent(`FREIGHT PALLET DELIVERED! +$${pay.toLocaleString()} Clean Cash (${Math.round(quote.condition)}% cargo integrity${note})!${legit}`, 'success');
   }
@@ -4374,7 +4400,7 @@ export class GameSimulation {
 
   /** A live freight pallet in a vehicle hold, bound for this drop-off (not one left over from a dropped contract) */
   private isJobPalletInVan(it: ItemEntity, dropoffId: string): boolean {
-    return it.freightJobId === this.career.activeFreightJob?.id && it.kind === 'freight_pallet' && !it.consumed && !!it.inVehicleTrunkId && it.freightTargetNodeId === dropoffId;
+    return it.freightJobId === this.career.activeFreightJob?.id && !it.consumed && !!it.inVehicleTrunkId && it.freightTargetNodeId === dropoffId;
   }
 
   /** On foot at the drop-off while the job's pallet is still in a van too far away to unload (#72) */
@@ -4383,13 +4409,15 @@ export class GameSimulation {
     if (!fj || fj.kind !== 'pallet' || !fj.pickedUp || local.vehicleId) return null;
     const dropoff = this.city.freightNodes.find((n) => n.id === fj.dropoffNodeId);
     if (!dropoff || distXZ(local.pos, { x: dropoff.x, y: 0, z: dropoff.z }) >= dropoff.radius + 2.5) return null;
-    const needsVan = dispatchJobs[fj.offerIndex ?? 0].cargo !== 'supply';
+    const { cargo, illegal } = dispatchJobs[fj.offerIndex ?? 0];
+    const needsVan = cargo !== 'supply' && !illegal;
     if (this.items.some((it) => it.kind === 'freight_pallet' && !it.consumed && it.holderId === local.id)) {
       return needsVan ? 'Load the pallet into a van or truck and park on the dock to deliver' : null;
     }
     const mine = (it: ItemEntity) => this.vehicles.some((v) => v.id === it.inVehicleTrunkId && v.ownerId === local.id);
     if (!this.items.some((it) => this.isJobPalletInVan(it, dropoff.id) && mine(it))) return null;
     if (needsVan) return 'Drive the loaded van or truck onto the dock to deliver';
+    if (illegal) return 'The cooler is still in your car · drive it onto the dock, or carry it here from the trunk [E]';
     return 'The pallet is still in your van · drive it onto the dock, or carry it here from the rear doors [E]';
   }
 
