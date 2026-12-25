@@ -27,8 +27,9 @@ export class TextToast {
       this.since = nowSec;
       if (stage) this.onArrive();
     }
-    this.el.hidden = !stage || phoneOpen;
-    if (this.el.hidden) return;
+    const hidden = !stage || phoneOpen;
+    if (this.el.hidden !== hidden) this.el.hidden = hidden; // setting it at all costs the page a style pass, every frame
+    if (hidden) return;
     const short = nowSec - this.since > SHOW_SEC;
     const body = textThread(c, this.city, townHours(snap.townClock)).at(-1)!.body;
     const html = short
