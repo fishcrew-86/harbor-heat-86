@@ -5,6 +5,8 @@ import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { poseMaskUp } from './maskPose';
@@ -48,6 +50,8 @@ export interface VehicleRig {
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];
+  /** Seen from the driver's seat, or not */
+  setInside?: (inside: boolean) => void;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];
@@ -320,6 +324,15 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const rightArm = makeArm(-1);
   const leftArm = makeArm(1);
   torso.add(leftArm, rightArm);
+
+  // Batch rigid limb sub-groups so each NPC costs ~11 draws instead of 36 while staying compatible with dressCrew & silhouettes.
+  batchStaticMeshes(hips, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(torso, [head, leftArm, rightArm], { singleCell: true, keepNames: true });
+  batchStaticMeshes(head, [maskMesh], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
 
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
