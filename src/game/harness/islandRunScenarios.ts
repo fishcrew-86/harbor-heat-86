@@ -202,4 +202,31 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
       expect(item.holderId === me.id && me.slots[me.activeSlot] === item.id && me.vehicleId === boat.id, 'and [E] takes it back');
     },
   },
+  {
+    name: 'island run: at the edge of the map a boat and a plane are told so, once',
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      h.press('enter_exit');
+      const boat = sim.vehicles.find((v) => VEHICLE_ARCHETYPES[v.archetype].water)!;
+      const plane = sim.vehicles.find((v) => v.id === `spawn_${HANGAR}_plane`)!;
+      for (const v of [boat, plane]) {
+        sim.sandbox.eventLog = [];
+        const old = sim.getLocalVehicle();
+        if (old) old.driverId = null;
+        me.vehicleId = v.id;
+        v.driverId = me.id;
+        const flying = v === plane;
+        v.pos = { x: sim.city.worldHalfX - 40, y: flying ? 60 : sim.city.waterY, z: 0 };
+        v.yaw = Math.PI / 2;
+        v.grounded = !flying;
+        v.speed = flying ? 40 : 0;
+        v.power = flying ? 0.6 : 0;
+        h.hold({ throttle: 1 }, 9);
+        const said = sim.sandbox.eventLog.filter((e) => e.text.startsWith('Edge of the map')).length;
+        expect(said === 1, `${v.label}: should say it once, said it ${said} times`);
+        h.wait(10);
+      }
+    },
+  },
 ];

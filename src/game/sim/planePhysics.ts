@@ -36,6 +36,7 @@ function roomAhead(v: VehicleState, city: CityConfig): boolean {
 
 export interface PlaneStepEvents {
   onCrash?: (v: VehicleState, why: string) => void;
+  onMapEdge?: (v: VehicleState) => void;
 }
 
 export function stepPlanePhysics(
@@ -123,6 +124,7 @@ export function stepPlanePhysics(
     v.pos.x = clamp(v.pos.x, -limX, limX);
     v.pos.z = clamp(v.pos.z, -limZ, limZ);
     v.yaw += Math.PI;
+    events?.onMapEdge?.(v);
   }
 
   const crash = (why: string) => {

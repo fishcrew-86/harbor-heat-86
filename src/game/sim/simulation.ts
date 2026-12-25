@@ -479,6 +479,8 @@ export class GameSimulation {
 
   /** the run is still on, but none of its crates are: lost at sea, seized, or left behind by a reload */
   private smuggleCratesGone = false;
+  /** holding the throttle at the edge of the map says so once, not every bounce */
+  private mapEdgeQuietUntil = 0;
   /** crates kicked out of a plane and still falling, or just landed (#257) */
   private airDroppedCrates = new Set<string>();
   private collectedLitterIds: Set<string> = new Set();
@@ -2988,6 +2990,11 @@ export class GameSimulation {
           if (veh.id === local.vehicleId) {
             this.sandbox.pushEvent('SPLASHED IN HARBOR CANAL! Heavy vehicles cannot clear the 32m gap—recovered to shore.', 'alert');
           }
+        },
+        onMapEdge: (veh: VehicleState) => {
+          if (veh.id !== local.vehicleId || this.elapsedSec < this.mapEdgeQuietUntil) return;
+          this.mapEdgeQuietUntil = this.elapsedSec + 10;
+          this.sandbox.pushEvent('Edge of the map: nothing but open sea out there. Head back.', 'info');
         },
         onPlaneCrash: (veh: VehicleState, why: string) => {
           if (veh.id === local.vehicleId) {
