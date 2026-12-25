@@ -37,6 +37,7 @@ import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolu
 import { applyWorldTopUVs, getAsphaltMaps, getWaterMaps } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
+import { HALL_COLUMN_ID } from '../data/cityHall';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -1416,6 +1417,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
+    if (prop.id.startsWith(HALL_COLUMN_ID)) continue; // drawn by cityHallInterior.ts
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));

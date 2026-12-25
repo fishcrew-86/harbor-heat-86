@@ -237,7 +237,7 @@ export function structuresNear(city: CityConfig, x: number, z: number, cache: Ma
 /**
  * Emits hollow perimeter wall colliders with a clean doorway opening for walkable Hero Interiors.
  */
-function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[]): void {
+function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[], maxY: number): void {
   const intr = b.interior!;
   const t = intr.wallThickness;
   const minX = b.x - b.width * 0.5;
@@ -245,7 +245,6 @@ function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[]): void {
   const minZ = b.z - b.depth * 0.5;
   const maxZ = b.z + b.depth * 0.5;
   const minY = b.baseY;
-  const maxY = b.baseY + b.height;
   const openings = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])];
   const off = (side: DoorSide) => intr.doorOffsets?.[side] ?? 0;
   const half = (side: DoorSide) => (intr.doorSizes?.[side]?.width ?? intr.doorWidth) * 0.5;
@@ -283,19 +282,32 @@ function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[]): void {
   }
 }
 
+/** In the ids of the overhead signs' legs; the civilians' walking grid leaves these out (bakeNav.ts) */
+export const SIGN_LEG = '_sign_leg_';
+
 export function buildSolidColliders(city: CityConfig): SolidBox[] {
   const boxes: SolidBox[] = [];
 
+  // the legs of the overhead street signs (0.55 m, on a 1.1 m foot low enough to step over)
+  for (const g of city.gantries) {
+    for (const side of [-1, 1]) {
+      const x = g.x + Math.cos(g.yaw) * side * g.spanWidth * 0.5;
+      const z = g.z - Math.sin(g.yaw) * side * g.spanWidth * 0.5;
+      boxes.push({ id: `${g.id}${SIGN_LEG}${side}`, minX: x - 0.4, maxX: x + 0.4, minZ: z - 0.4, maxZ: z + 0.4, minY: g.baseY, maxY: g.baseY + g.height });
+    }
+  }
+
   for (const b of city.buildings) {
+    const top = b.baseY + b.height;
     if (b.interior) {
-      pushHollowBuildingWalls(b, boxes);
+      pushHollowBuildingWalls(b, boxes, top);
     } else {
       boxes.push({
         id: b.id,
         minX: b.x - b.width * 0.5,
         maxX: b.x + b.width * 0.5,
         minY: b.baseY,
-        maxY: b.baseY + b.height,
+        maxY: top,
         minZ: b.z - b.depth * 0.5,
         maxZ: b.z + b.depth * 0.5,
       });
