@@ -168,7 +168,9 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       h.cheatTeleport(fence.x, fence.z, fence.y);
       h.wait(0.3);
       const before = sim.career.dirtyCash;
-      h.press('interact');
+      h.press('interact'); // opens the Fence's screen (ADR-026)
+      h.wait(0.3);
+      h.press('interact'); // its main action: sell
       expect(sim.career.dirtyCash === before + loot.value && loot.consumed, `the Fence should pay $${loot.value}: ${before} -> ${sim.career.dirtyCash}`);
     },
   },
