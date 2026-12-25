@@ -117,7 +117,7 @@ const decks: DeckSlabDef[] = [
 ];
 
 const stair = { category: 'return', width: 3, length: 13, approachClearance: 3.2, color: 0x6c7173, stripeColor: 0xd9b25a,
-  launchImpulse: 1, solidBase: false, stairs: true } as const;
+  solidBase: false, stairs: true } as const;
 const ramps: RampDef[] = [
   { ...stair, id: 'gem_grand_stair', name: 'Gem Exchange grand stair', ...at(-5, STAIR_Z), length: 12, width: 2.6,
     baseY: 0, topY: UPPER, dirX: -1, dirZ: 0, solidBase: true, color: 0x7a5a44, landingTargetId: 'gem_upper_balcony' },
