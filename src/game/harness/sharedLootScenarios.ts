@@ -49,6 +49,9 @@ function give(h: AgentHarness, kind: ItemKind, extra: Partial<ItemEntity> = {}):
 const goTo = (h: AgentHarness, item: ItemEntity) => h.cheatTeleport(item.pos.x + 0.6, item.pos.z, 0, 0);
 const loose = (h: AgentHarness, kind: ItemKind) => h.sim.items.find((i) => i.kind === kind && !i.consumed && !i.holderId && !i.secretStashId && Math.hypot(i.pos.x - me(h).pos.x, i.pos.z - me(h).pos.z) < 8)!;
 
+/** Side by side, out of reach of every parked car's door */
+const h2h = (a: AgentHarness, b: AgentHarness) => b.cheatTeleport(me(a).pos.x + 1.5, me(a).pos.z, 0, 0);
+
 /** Two or more friends in the street. What they stand there with is thrown away first, so the books start clean. */
 function street(room: CoopRoom, names: string[], delayMs = 40): AgentHarness[] {
   const all = names.map((n) => room.join(n, { delayMs }));
@@ -198,6 +201,35 @@ export const sharedLootScenarios: { name: string; run: () => void }[] = [
     room.tick(1.5);
     expect(!held(b, 'cyber_stash').length && inTown(a).length === 1 && inTown(b).length === 1, 'it should lie there for everyone again');
     earned(b, 0, ['lab_sample', 'lab_sample']);
+  }),
+  scenario('[T] beside a friend gives it to them, not to a gang driver who passes', (room, earned) => {
+    const [a, b] = street(room, ['a', 'b']);
+    const crate = give(a, 'cyber_stash', { value: 7777 });
+    // a Pier Rats car stops closer to a than b is
+    const driver = a.sim.agents.find((x) => x.isBot && !x.isPolice && !x.isFleetDriver && !x.botHostileToLocal && x.vehicleId)!;
+    const car = a.sim.vehicles.find((v) => v.id === driver.vehicleId)!;
+    const pullUp = () => {
+      Object.assign(car.pos, { x: me(a).pos.x - 1, z: me(a).pos.z });
+      Object.assign(driver.pos, car.pos);
+    };
+    h2h(a, b);
+    pullUp();
+    a.press('hand_off');
+    room.tick(1);
+    expect(!driver.slots.includes(crate.id), `the gang drove off with it: "${a.sim.sandbox.eventLog[0]?.text}"`);
+    expect(said(a, 'They can take it with [E]'), `a should be told, got "${a.sim.sandbox.eventLog[0]?.text}"`);
+    goTo(b, loose(b, 'cyber_stash'));
+    b.press('interact');
+    room.tick(0.5);
+    expect(held(b, 'cyber_stash')[0]?.value === 7777 && !inTown(a).length && !inTown(b).length, 'b should have it, and nobody else');
+    earned(b, 0, ['cyber_stash']);
+    // furniture is yours alone, and nothing changes hands with the line down
+    const printer = give(a, 'printer_small');
+    h2h(a, b);
+    pullUp();
+    a.press('hand_off');
+    expect(printer.holderId === me(a).id, 'a printer should stay in your hands');
+    earned(a, 0, ['printer_small']);
   }),
   scenario('job cargo stays in your own game, and so does a drop when the ground is full', (room, earned) => {
     const [a, b] = street(room, ['a', 'b']);

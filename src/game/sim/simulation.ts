@@ -22,6 +22,7 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { SharedLoot } from './sharedLoot';
+import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
 import { LabStations, labVisit } from './labStations';
@@ -4283,7 +4284,18 @@ export class GameSimulation {
     );
   }
 
+  private friendBeside(local: AgentState): PeerStatePacket | null {
+    return friendInReach(local, this.roomSync.peers.values(), (p) => this.sameRoom(local, p.pos));
+  }
+
   private handleLocalHandOff(local: AgentState): void {
+    // a friend comes first: what a gang's driver is given is gone for good
+    const friend = this.friendBeside(local);
+    if (friend) {
+      const { text, given } = handOver(local, friend, this.items, this.sharedLoot);
+      this.sandbox.pushEvent(text, given ? 'gold' : 'info');
+      return;
+    }
     let nearest: AgentState | null = null;
     let bestD = 6.2;
     for (const a of this.agents) {
@@ -4607,6 +4619,9 @@ export class GameSimulation {
       const tooMany = this.nearestLoose(local);
       if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
     }
+
+    const friend = this.friendBeside(local);
+    if (friend) return handOverPrompt(local, friend, this.items, this.sharedLoot);
 
     for (const a of this.agents) {
       if (a.id === local.id || !a.alive || a.isPolice || a.isFleetDriver || a.botHostileToLocal) continue;
