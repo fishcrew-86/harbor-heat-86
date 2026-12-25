@@ -40,6 +40,8 @@ import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolu
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
+import { HALL_COLUMN_ID } from '../data/cityHall';
+import { ROOM_SOLID_ID } from '../data/roomSolids';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -1450,6 +1452,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
+    if (prop.id.startsWith(HALL_COLUMN_ID)) continue; // drawn by cityHallInterior.ts
+    if (prop.id.startsWith(ROOM_SOLID_ID)) continue; // drawn by the room's own interior renderer
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (streetArt.prop(prop)) continue; // trees, fences, benches, containers and the like, modelled in Blender
     if (prop.kind === 'lamp') {

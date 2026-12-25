@@ -134,7 +134,7 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   c.taxiFares = (c.taxiFares ?? 0) + 1;
   const legit = ride.rider !== 'Wanted' && lowerExposure(c, 1) > 0;
   endShift(sim);
-  sim.sandbox.pushEvent(`Fare complete +$${pay} clean · ${Math.round(quality * 100)}% ride · $${tip} tip${legit ? ' · Exposure -1' : ''}`, 'success');
+  sim.sandbox.pushEvent(`Fare complete +$${pay.toLocaleString()} clean · ${Math.round(quality * 100)}% ride · $${tip.toLocaleString()} tip${legit ? ' · Exposure -1' : ''}`, 'success');
 }
 
 export function createTaxiModule(sim: GameSimulation): SimFeatureModule {

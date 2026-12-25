@@ -249,7 +249,7 @@ export function structuresNear(city: CityConfig, x: number, z: number, cache: Ma
 /**
  * Emits hollow perimeter wall colliders with a clean doorway opening for walkable Hero Interiors.
  */
-function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[]): void {
+function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[], maxY: number): void {
   const intr = b.interior!;
   const t = intr.wallThickness;
   const minX = b.x - b.width * 0.5;
@@ -257,7 +257,6 @@ function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[]): void {
   const minZ = b.z - b.depth * 0.5;
   const maxZ = b.z + b.depth * 0.5;
   const minY = b.baseY;
-  const maxY = b.baseY + b.height;
   const openings = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])];
   const off = (side: DoorSide) => intr.doorOffsets?.[side] ?? 0;
   const half = (side: DoorSide) => (intr.doorSizes?.[side]?.width ?? intr.doorWidth) * 0.5;
@@ -295,19 +294,65 @@ function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[]): void {
   }
 }
 
+/**
+ * The lower steps of a stair, up to where there is headroom underneath: nobody walks in through them from the side or
+ * from behind. Slices that stop a little below the steps, so whoever is on the stair never touches them.
+ */
+function pushStairBase(r: RampDef, boxes: SolidBox[]): void {
+  const FROM = 1.25; // m, anything lower you step up onto (maxStepUp above)
+  const HEADROOM = 2.15;
+  const RISE = 0.3; // m of height a slice
+  const run = r.length / (r.topY - r.baseY); // m along for each m up
+  for (let up = FROM; up < HEADROOM - 0.01; up += RISE) {
+    const along = (up + RISE / 2) * run - r.length / 2;
+    const x = r.x + r.dirX * along;
+    const z = r.z + r.dirZ * along;
+    const hx = (r.dirX ? RISE * run : r.width) / 2;
+    const hz = (r.dirX ? r.width : RISE * run) / 2;
+    boxes.push({ id: `${r.id}_steps_${up.toFixed(2)}`, minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz, minY: r.baseY, maxY: r.baseY + up - 0.5 });
+  }
+}
+
+/** The widest vehicle radius (vehicleConfig.ts), and how far up its collision body starts */
+const WIDEST_CAR = 1.9;
+const CAR_STEP = 0.5;
+
+/** How much lower a building's box stops when a steep ramp leads onto its roof, or a car's nose meets the wall before its middle is up */
+function roofEdgeGive(city: CityConfig, b: BuildingDef): number {
+  if (!b.roofDriveable) return 0;
+  return Math.max(0, ...city.ramps
+    .filter((r) => r.category === 'return' && r.landingTargetId === b.id)
+    .map((r) => WIDEST_CAR * (r.topY - r.baseY) / r.length - CAR_STEP + 0.05));
+}
+
+/** In the ids of the overhead signs' legs; the civilians' walking grid leaves these out (bakeNav.ts) */
+export const SIGN_LEG = '_sign_leg_';
+
 export function buildSolidColliders(city: CityConfig): SolidBox[] {
   const boxes: SolidBox[] = [];
 
+  for (const r of city.ramps) if (r.stairs) pushStairBase(r, boxes);
+
+  // the legs of the overhead street signs (0.55 m, on a 1.1 m foot low enough to step over)
+  for (const g of city.gantries) {
+    for (const side of [-1, 1]) {
+      const x = g.x + Math.cos(g.yaw) * side * g.spanWidth * 0.5;
+      const z = g.z - Math.sin(g.yaw) * side * g.spanWidth * 0.5;
+      boxes.push({ id: `${g.id}${SIGN_LEG}${side}`, minX: x - 0.4, maxX: x + 0.4, minZ: z - 0.4, maxZ: z + 0.4, minY: g.baseY, maxY: g.baseY + g.height });
+    }
+  }
+
   for (const b of city.buildings) {
+    const top = b.baseY + b.height - roofEdgeGive(city, b);
     if (b.interior) {
-      pushHollowBuildingWalls(b, boxes);
+      pushHollowBuildingWalls(b, boxes, top);
     } else {
       boxes.push({
         id: b.id,
         minX: b.x - b.width * 0.5,
         maxX: b.x + b.width * 0.5,
         minY: b.baseY,
-        maxY: b.baseY + b.height,
+        maxY: top,
         minZ: b.z - b.depth * 0.5,
         maxZ: b.z + b.depth * 0.5,
       });

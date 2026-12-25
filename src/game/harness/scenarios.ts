@@ -42,6 +42,7 @@ import { holdUpScenarios } from './holdUpScenarios';
 import { onFootAIScenarios } from './onFootAIScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
 import { purchaseHideout, tickCareerEconomy } from '../modes/economy';
+import { SETTLE_SEC } from '../sim/itemScreens';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
@@ -2987,7 +2988,7 @@ const scenarios: Scenario[] = [
       expect(!h.observe().player.mode.includes('driving'), 'expected unified [E] interact to exit vehicle');
       h.press('interact'); // free garbage bag at City Hall
       let o = h.observe();
-      const bagSlot = o.player.hands.findIndex((s) => s.includes('Scrap Bag'));
+      const bagSlot = o.player.hands.findIndex((s) => s.includes('Community Service Bag'));
       expect(bagSlot >= 0, `no garbage bag in hands: ${o.player.hands}`);
       h.press(`slot_${bagSlot + 1}` as 'slot_1'); // free bag lands in an empty slot — make it the active hand
       const litter = streetLayout(h.sim.city).props.find((p) => p.asset === 'litter' && p.z > 100)
@@ -3637,7 +3638,7 @@ const scenarios: Scenario[] = [
       expect(h.observe().heist, 'lab heist did not start');
       h.wait(7.5);
       let o = h.observe();
-      expect(o.player.hands.some((s) => s.includes('Cyber-Tech Stash')), `no stash crate: ${o.events}`);
+      expect(o.player.hands.some((s) => s.includes('Tech Crate')), `no stash crate: ${o.events}`);
       expect(o.heat >= 1, 'heist should raise heat');
       const before = h.sim.career.dirtyCash;
       const r = h.goto('fence', { fast: true, timeoutSec: 200 });
@@ -3710,7 +3711,7 @@ const scenarios: Scenario[] = [
         h.cheatStation('hidden_safe');
         h.use();
         h.use();
-        expect(c().hiddenItems.length === 2 && !hands().includes('Cyber-Tech'), `both crates should be hidden: ${c().hiddenItems.length} hidden, hands ${hands()}`);
+        expect(c().hiddenItems.length === 2 && !hands().includes('Tech Crate'), `both crates should be hidden: ${c().hiddenItems.length} hidden, hands ${hands()}`);
         expect(hands().includes('Sidearm'), `the pistol stays on you: ${hands()}`);
 
         // tier 1 holds 2: a third stays in your hands, and dirty cash still stashes past it
@@ -3981,7 +3982,7 @@ const scenarios: Scenario[] = [
       expect(c.activeFreightJob === job, 'the freight job should carry on');
       expect(van.impounded === true, 'the van should be at the impound lot (#44 acceptance)');
       expect(c.bankCash === 0 && c.loanSharkDebt === debtBefore + fine - 1000, `fine $${fine}: bank ${c.bankCash}, debt +${c.loanSharkDebt - debtBefore}`);
-      expect(bust.includes(`Fine $${fine.toLocaleString()}`) && bust.includes('to debt') && bust.includes('Kept: E-Waste Bag, Freight Pallet'), `the bust message should state the fine and what was kept: ${bust}`);
+      expect(bust.includes(`Fine $${fine.toLocaleString()}`) && bust.includes('to debt') && bust.includes('Kept: Service Bag, Freight Pallet'), `the bust message should state the fine and what was kept: ${bust}`);
     },
   },
   {
@@ -4109,6 +4110,7 @@ const scenarios: Scenario[] = [
       expect(!buyFrontBusiness({ ...c, dirtyCash: 10 ** 6, cleanCash: 0, bankCash: 0 }, h.sim.city, pawn.id).ok, 'only the first front can be bought with dirty cash');
 
       expect(h.observe().screen?.main?.label === 'Launder $7,500', `the Front should offer to launder: ${JSON.stringify(h.observe().screen)}`);
+      h.wait(SETTLE_SEC); // a press right after buying counts as a double press
       h.press('interact');
       expect(dirty() === 0 && bank() === 0 && c.frontSafes[front.id].dirty === 7500, `the drop should sit in the safe first: bank ${bank()}`);
       // the daily cap: only what's left of $10,000 goes through, then the counter refuses

@@ -70,7 +70,7 @@ export function checkout(c: CareerEconomyState, offer: Offer): string | null {
   if (c.order) return 'Complete the current delivery first.';
   if (offer.blocked) return offer.blocked;
   const { price, dirty, label, product, refill, bulky, illicit } = offer;
-  if (dirty ? c.dirtyCash < price : !payClean(c, price)) return `Need $${price} ${dirty ? 'Dirty' : 'Clean'} Cash.`;
+  if (dirty ? c.dirtyCash < price : !payClean(c, price)) return `Need $${price.toLocaleString()} ${dirty ? 'Dirty' : 'Clean'} Cash.`;
   if (dirty) c.dirtyCash -= price;
   c.order = { product, label, refill, bulky, illicit, price, dirty, remaining: DELIVERY_SEC, carrier: null, drop: DEAD_DROPS[0] };
   return null;

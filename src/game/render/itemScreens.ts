@@ -10,6 +10,7 @@ import type { ScreenView } from '../sim/itemScreens';
 import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { offers, type Offer } from '../sim/storefront';
+import { fitToWindow } from './fitToWindow';
 import { icon } from './itemScreenIcons';
 import './itemScreens.css';
 
@@ -62,6 +63,7 @@ export class ItemScreenUI {
     // a redraw between press and release would swallow the click
     root.addEventListener('pointerdown', () => { this.pointerDown = true; });
     window.addEventListener('pointerup', () => { setTimeout(() => { this.pointerDown = false; }); });
+    window.addEventListener('resize', () => { if (this.isOpen) fitToWindow(root); });
     root.onclick = (e) => {
       const el = (e.target as Element).closest('button');
       const action = el?.dataset.action;
@@ -143,6 +145,7 @@ export class ItemScreenUI {
     this.root.className = `sr-modal is-screen is-${view.id}`;
     this.root.setAttribute('aria-label', view.name);
     this.root.innerHTML = html;
+    fitToWindow(this.root);
     this.tickClock();
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
     const same = buttons.find((b) => b.dataset.action === action && b.dataset.key === key);
@@ -273,10 +276,12 @@ export class ItemScreenUI {
       const inHand = car.id === career.roadKey;
       const [state, color] = car.impounded ? ['IMPOUNDED', RED] : car.stored ? ['PARKED AWAY', MINT] : inHand ? ['KEY IN HAND', GOLD] : ['OUT IN TOWN', BLUE];
       const action = car.impounded ? 'Pay at the precinct' : car.stored ? 'Take the key' : car.tow ? 'Tow it home' : 'Hang the key';
+      const notes = car.impounded ? [] : car.illicit ? ['unload illicit goods first'] : [
+        ...(car.repair ? ['repair included'] : []), ...(car.fee ? [`${usd(car.fee)} clean`] : []), ...(car.tow && car.cargo ? ['cargo stays there'] : [])];
       return `<div class="is-hook ${car.stored ? '' : 'is-gone'}"><i class="is-peg"></i>
         <svg class="is-key" viewBox="0 0 40 74" aria-hidden="true"><circle cx="20" cy="17" r="13"/><circle cx="20" cy="11" r="4"/><path d="M17 29h6v38l-3 4-3-4zM23 50h6v5h-6zM23 59h5v4h-5z"/></svg>
         <div class="is-keytag">${icon(kind, color)}<b>${esc(car.label)}</b>${tag(state, color)}</div>
-        ${v.main?.key === car.id ? mainBtn(v) : btn('key', `${action}${car.fee ? `<small>${car.repair ? 'repair included · ' : ''}${usd(car.fee)} clean</small>` : car.tow && !car.impounded ? '<small>cargo stays behind</small>' : ''}`, { key: car.id, off: car.impounded })}</div>`;
+        ${v.main?.key === car.id ? mainBtn(v) : btn('key', `${action}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`, { key: car.id, off: car.impounded })}</div>`;
     }).join('');
     return `<div class="is-board"><div class="is-plate">KEYS</div><div class="is-hooks">${keys || '<p>No vehicles of yours to hang up.</p>'}</div>
       ${btn('pack', 'Take the rack down', { cls: 'is-quiet' })}</div>`;
@@ -335,7 +340,7 @@ export class ItemScreenUI {
         <div class="is-content is-scroll"><div class="is-routes">${routes}</div>
           ${lanes || '<div class="is-empty">No vans yet<small>A hired van runs freight for you and pays into the Bank.</small></div>'}</div></div></div>
       <div class="is-panel">${btn('hire', `Hire a van<small>${c.aiFleetCount >= max ? 'Needs a bigger hideout' : `${usd(hirePrice(c.aiFleetCount))} clean`}</small>`, { off: c.aiFleetCount >= max })}
-        ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContract.payoutClean)}</small></span>`, { cls: 'is-main' })}
+        ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small></span>`, { cls: 'is-main' })}
         ${btn('pack', 'Take it down', { cls: 'is-quiet' })}</div>`;
   }
 
@@ -378,7 +383,7 @@ export class ItemScreenUI {
     const car = v.vehicle;
     if (!car) return '<div class="is-bay"><p class="is-dim">Park your own car outside for repairs.</p></div>';
     const fine = car.health >= 1 && !car.disabled;
-    const bumper = car.bumper === 'fits' ? btn('bumper', `Fit it<small>${usd(RAM_BUMPER_COST)} clean</small>`) : `<b>${car.bumper === 'fitted' ? 'Fitted' : 'Vans and trucks only'}</b>`;
+    const bumper = car.bumper === 'fits' ? btn('bumper', `Fit it<small>${usd(RAM_BUMPER_COST)} clean</small>`) : `<b>${car.bumper === 'fitted' ? 'Fitted' : 'Pickups, 4x4s, vans and trucks only'}</b>`;
     return `<div class="is-bay"><div class="is-car">${icon(car.archetype, car.disabled ? RED : MINT)}<div><b>${esc(car.label)}</b><small>${car.disabled ? 'WRECKED' : `${pct(car.health)}% condition`}</small>${bar(car.health, car.health > 0.5 ? MINT : RED)}</div></div>
       <div class="is-line"><span>Repair and respray</span>${fine ? '<b>Perfect shape</b>' : v.main?.action === 'repair' ? `<b>${usd(car.cost)}</b>` : btn('repair', `Repair<small>${usd(car.cost)} clean</small>`)}</div>
       <div class="is-line"><span>Armored ram bumper<small>Smashes one bridge roadblock</small></span>${bumper}</div></div>`;

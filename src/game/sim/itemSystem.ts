@@ -6,6 +6,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { distXZ, querySupportSurface } from './math';
 
 let itemCounter = 1;
+const USED_ITEM_SEC = 5;
 
 export function createItem(templateKey: keyof typeof ITEM_TEMPLATES, pos: Vec3): ItemEntity {
   const tpl = ITEM_TEMPLATES[templateKey];
@@ -204,6 +205,23 @@ export function cashInCarriedItems(
     total += item.value;
   }
   return { cashedIn, total };
+}
+
+/**
+ * Takes used-up items (sold, delivered, merged into a bundle) off the list, or a long session keeps every one of them.
+ * They go on the second look, so the screen and other players' games have seen them used up first.
+ */
+export class UsedItems {
+  private seen = new WeakSet<ItemEntity>();
+  private sec = 0;
+
+  sweep(items: ItemEntity[], dt: number): ItemEntity[] {
+    if ((this.sec += dt) < USED_ITEM_SEC) return items;
+    this.sec = 0;
+    const kept = items.filter((i) => !(i.consumed && this.seen.has(i)));
+    for (const i of kept) if (i.consumed) this.seen.add(i);
+    return kept;
+  }
 }
 
 export function stepWorldItems(items: ItemEntity[], agents: AgentState[], city: CityConfig, dt: number): void {

@@ -610,8 +610,8 @@ export function dressCasino(group: THREE.Group): void {
   box(black, 0.5, 0.3, 0.4, -9.5, 1.25, -6.6);
 
   // the count room: money counters and bagged cash on the table, a sign over the door
-  for (const dz of [-1, 0, 1]) box(black, 0.5, 0.25, 0.4, -16, 1.03, -6.5 + dz);
-  for (let i = 0; i < 6; i++) box(cash, 0.32, 0.2, 0.18, -16.2 + (i % 2) * 0.4, 1.0 + Math.floor(i / 2) * 0.2, -4.6);
+  for (const z of [-8.4, -7.7, -7]) box(black, 0.5, 0.25, 0.4, -16, 1.03, z);
+  for (let i = 0; i < 6; i++) box(cash, 0.32, 0.2, 0.18, -16.2 + (i % 2) * 0.4, 1.0 + Math.floor(i / 2) * 0.2, -6.45);
   placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -2.8, -Math.PI / 2);
   light(0xf4f8ff, 6, 7, -14.5, 3.6, -5);
 

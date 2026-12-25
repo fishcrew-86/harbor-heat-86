@@ -60,6 +60,8 @@ export interface ScreenView {
 
 /** A second [E] this soon after opening is a double tap, not a decision */
 export const OPEN_GUARD_SEC = 0.3;
+/** So is a second press this soon after the big button turned into something else: buying a Front mustn't launder too */
+export const SETTLE_SEC = 0.5;
 const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
@@ -73,6 +75,8 @@ export class ItemScreens {
   public open: { id: StationId; ref: string; atSec: number } | null = null;
   /** You put something away since opening: [E] never takes it straight back out */
   private put = false;
+  /** The big button just turned from one thing into another */
+  private turned: { from: string; to: string; untilSec: number } | null = null;
 
   constructor(private sim: GameSimulation) {}
 
@@ -91,7 +95,8 @@ export class ItemScreens {
     if (car) {
       const bay = sim.city.frontBusinesses.find((f) => f.kind === 'auto_respray');
       const work = car.health < car.maxHealth || car.disabled || (sim.takesBumper(car) && !car.hasRamBumper);
-      if (bay && work && flat(car.pos, bay) < 7) add('auto_bay', bay.id, bay, false, bay.name);
+      // once open it stays until you drive off or close it, so you see the job is done
+      if (bay && (work || this.open?.id === 'auto_bay') && flat(car.pos, bay) < 7) add('auto_bay', bay.id, bay, false, bay.name);
       return found;
     }
     if (me.vehicleId) return found; // riding in a friend's car (#238)
@@ -138,6 +143,7 @@ export class ItemScreens {
   public openStation(s: Station): void {
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
     this.put = false;
+    this.turned = null;
   }
 
   public close(): void {
@@ -294,6 +300,17 @@ export class ItemScreens {
     if (!open || !this.open) return;
     if (action === 'close') return this.close();
     if (action === 'main') return this.pressMain();
+    const button = () => { const m = this.view()?.main; return m ? `${m.action}|${m.key}` : ''; };
+    const pressed = `${action}|${key}`, before = button(), { turned } = this;
+    if (turned && sim.elapsedSec < turned.untilSec && pressed === (pressed === before ? turned.to : turned.from)) return;
+    this.run(action, key);
+    const after = button();
+    if (after && after !== before) this.turned = { from: pressed, to: after, untilSec: sim.elapsedSec + SETTLE_SEC };
+  }
+
+  private run(action: string, key: string): void {
+    const { sim } = this, open = this.open!;
+    const me = sim.getLocalAgent();
     const c = sim.career;
     const say = (res: { ok: boolean; msg: string }, good: 'success' | 'gold' = 'success') => sim.sandbox.pushEvent(res.msg, res.ok ? good : 'info');
     switch (`${open.id}:${action}`) {
@@ -415,7 +432,7 @@ export class ItemScreens {
 
   private vehicleView(): ScreenView['vehicle'] {
     const { sim } = this;
-    const v = sim.getServiceVehicle();
+    const v = sim.shopCar();
     if (!v) return null;
     return {
       label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, cost: repairCost(v),

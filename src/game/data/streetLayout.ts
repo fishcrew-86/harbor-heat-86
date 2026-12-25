@@ -1,3 +1,5 @@
+import { ROOM_SOLID_ID } from './roomSolids';
+import { WAYFINDING_POST_ID } from './wayfindingPosts';
 import type { BuildingDef, CityConfig, RoadDef } from './types';
 import { isShopFurniture } from './exchangeShops';
 import { propColliderBox, type PropAssetId, type PropInstance } from './propLibrary';
@@ -241,7 +243,8 @@ function buildLayout(city: CityConfig): StreetLayout {
       return rectOf(r.x, r.z, len[0], len[1], 2);
     }),
     // a shop's own furniture stands behind its walls: it takes no pavement from the people outside
-    ...city.props.filter((p) => !isShopFurniture(p.id) && !p.id.startsWith('wi_')).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
+    // and collision-only props change nothing about where the street dressing goes
+    ...city.props.filter((p) => !isShopFurniture(p.id) && !p.id.startsWith('wi_') && !p.id.startsWith(ROOM_SOLID_ID) && !p.id.startsWith(WAYFINDING_POST_ID)).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
   ];
   const circles: { x: number; z: number; r: number }[] = [
     ...city.freightNodes.map((n) => ({ x: n.x, z: n.z, r: n.radius + 2.5 })),
@@ -412,7 +415,12 @@ function buildLayout(city: CityConfig): StreetLayout {
     const x0 = bd.x + nx * hw;
     return [{ x0: Math.min(x0, x0 + nx * reach), x1: Math.max(x0, x0 + nx * reach), z0: bd.z - hd - wing, z1: bd.z + hd + wing }];
   });
-  const inHardKeepOut = (x: number, z: number) => keepOut.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
+  // ...and off the ramps: a pole would come up through the slope
+  const slopes: Rect[] = city.ramps.map((r) => {
+    const alongX = Math.abs(r.dirX) > Math.abs(r.dirZ);
+    return rectOf(r.x, r.z, alongX ? r.length : r.width, alongX ? r.width : r.length, 1);
+  });
+  const inHardKeepOut = (x: number, z: number) => keepOut.some((c) => Math.hypot(x - c.x, z - c.z) < c.r) || slopes.some((r) => inRect(r, x, z));
   const inKeepOut = (x: number, z: number) => inHardKeepOut(x, z) || shopFronts.some((r) => inRect(r, x, z));
   for (let i = props.length - 1; i >= 0; i--) {
     const lamp = props[i];

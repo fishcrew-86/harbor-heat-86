@@ -40,7 +40,7 @@ export class Fishing {
     }
     if (this.cast) return this.cast.age >= this.cast.bite ? '[E] REEL NOW · Line tight!' : 'Fishing · Wait for the bite…';
     const value = saleValue(c);
-    const sell = value ? ` · [G] Sell all $${value} Clean` : '';
+    const sell = value ? ` · [G] Sell all $${value.toLocaleString()} Clean` : '';
     return (a.utilityBelt.rod ? '[E] Cast · Harbor Rod' : 'Fishing · Order a Harbor Rod on your laptop') + sell;
   }
 
@@ -54,7 +54,7 @@ export class Fishing {
       c.cleanCash += total;
       c.fish = { mullet: 0, bass: 0, butterfly: 0 };
       saveCareerToStorage(c);
-      report(`Catch sold · +$${total} Clean Cash`, 'success');
+      report(`Catch sold · +$${total.toLocaleString()} Clean Cash`, 'success');
       return true;
     }
     if (!a.utilityBelt.rod) return false;
