@@ -45,18 +45,23 @@ function inFront(material: THREE.Material): void {
   };
 }
 
-const DARK_SHADER = {
-  uniforms: { tDiffuse: { value: null }, dark: { value: 0 }, slot: { value: 0 } },
-  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `
-    uniform sampler2D tDiffuse;
+const DARK_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const CLOTH = `
     uniform float dark, slot;
     varying vec2 vUv;
+    const vec3 CLOTH_COLOR = vec3(0.002, 0.0025, 0.004);
+    float cloth() {
+      float edge = length((vUv - 0.5) / vec2(0.3 + 1.2 * slot, 0.02 + 1.2 * slot * slot));
+      return dark * (slot > 0.0 ? smoothstep(0.55, 1.0, edge) : 1.0);
+    }`;
+const DARK_SHADER = {
+  uniforms: { tDiffuse: { value: null }, dark: { value: 0 }, slot: { value: 0 } },
+  vertexShader: DARK_VERT,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;${CLOTH}
     void main() {
       vec4 seen = texture2D(tDiffuse, vUv);
-      float edge = length((vUv - 0.5) / vec2(0.3 + 1.2 * slot, 0.02 + 1.2 * slot * slot));
-      float cloth = slot > 0.0 ? smoothstep(0.55, 1.0, edge) : 1.0;
-      gl_FragColor = vec4(mix(seen.rgb, vec3(0.002, 0.0025, 0.004), cloth * dark), seen.a);
+      gl_FragColor = vec4(mix(seen.rgb, CLOTH_COLOR, cloth()), seen.a);
     }`,
 };
 
@@ -71,6 +76,14 @@ export class MaskUpFx {
   private readonly label: HTMLElement;
   /** Cloth over the lens. Switched off when there is none, so it costs nothing. */
   public readonly dark = new ShaderPass(DARK_SHADER);
+  /** The same cloth to blend over the picture on low quality, which has no passes */
+  public readonly darkOverlay = new THREE.ShaderMaterial({
+    uniforms: { dark: this.dark.uniforms.dark, slot: this.dark.uniforms.slot },
+    vertexShader: DARK_VERT,
+    fragmentShader: `${CLOTH}
+    void main() { gl_FragColor = vec4(CLOTH_COLOR, cloth()); }`,
+    transparent: true, depthTest: false, depthWrite: false,
+  });
   private lastPull = -1;
   private readonly hem = new THREE.Vector3();
   private readonly away = new THREE.Vector3();

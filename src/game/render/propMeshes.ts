@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PropAssetId, PropInstance } from '../data/propLibrary';
 
 /**
@@ -117,12 +118,29 @@ export function buildPropMeshes(instances: readonly PropInstance[], materials: R
   const rest = (p: PropInstance, out: THREE.Matrix4) => out.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z);
   const mtx = new THREE.Matrix4();
   for (const [asset, parts] of Object.entries(PROP_PARTS) as [PropAssetId, Part[]][]) {
+    // Merge same-material parts with identical variant masks into a single InstancedMesh per asset
+    const buckets = new Map<string, { matKey: PropMaterialKey; variants: number[] | undefined; parts: Part[] }>();
     for (const part of parts) {
-      const owners = instances.filter((p) => p.asset === asset && (!part.variants || part.variants.includes(p.variant)));
+      const key = `${part.mat}|${part.variants ? part.variants.join(',') : '*'}`;
+      let b = buckets.get(key);
+      if (!b) buckets.set(key, (b = { matKey: part.mat, variants: part.variants, parts: [] }));
+      b.parts.push(part);
+    }
+    for (const bucket of buckets.values()) {
+      const owners = instances.filter((p) => p.asset === asset && (!bucket.variants || bucket.variants.includes(p.variant)));
       if (!owners.length) continue;
-      const mat = materials[part.mat];
-      const mesh = new THREE.InstancedMesh(partGeometry(part), mat, owners.length);
-      mesh.name = `${asset}:${part.mat}`;
+      const mat = materials[bucket.matKey];
+      const geos = bucket.parts.map((part) => {
+        const g = partGeometry(part);
+        const nonIdx = g.index ? g.toNonIndexed() : g;
+        if (nonIdx !== g) g.dispose();
+        return nonIdx;
+      });
+      const mergedGeo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      if (geos.length > 1) for (const g of geos) g.dispose();
+      if (!mergedGeo) continue;
+      const mesh = new THREE.InstancedMesh(mergedGeo, mat, owners.length);
+      mesh.name = `${asset}:${bucket.matKey}`;
       mesh.castShadow = !(mat as THREE.MeshStandardMaterial).transparent;
       mesh.receiveShadow = true;
       owners.forEach((p, i) => {
