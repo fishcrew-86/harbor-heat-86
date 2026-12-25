@@ -1,8 +1,13 @@
 import { playSfx, SFX_BANK } from './sfxBank';
+import { RadioPlayer } from './radioPlayer';
 import { TrafficAudio } from './trafficAudio';
 
 export function createTrafficAudio() {
   return ctx?.state === 'running' && master ? new TrafficAudio(ctx, master) : undefined;
+}
+
+export function createRadioPlayer() {
+  return ctx?.state === 'running' ? new RadioPlayer(ctx) : undefined;
 }
 
 /**

@@ -113,6 +113,7 @@ src/
       hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone
       itemScreens.ts          # Item Screens: one [E] screen per usable item and counter, shaped like it (ADR-026)
       gpsMinimap.ts           # Corner GPS minimap + [M] full-city map: road route to the pinned waypoint (ADR-011)
+      ownMarkers.ts           # What's yours on that map: Hideout, vehicles, impound, fronts, job stops
 ```
 
 ---
