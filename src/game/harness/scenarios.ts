@@ -309,7 +309,7 @@ const scenarios: Scenario[] = [
       expect(!first.consumed, 'confirmation must match the offer');
       h.menu('freight:1');
       expect(first.consumed, 'abandoned pallet left in world');
-      expect(!h.observe().events.some(e => e.includes('Press Accept again')), 'stale replacement prompt');
+      expect(!h.observe().events.some(e => e.includes('Press again within')), 'stale replacement prompt');
       const next = new AgentHarness({ roomId: 'freight-save' });
       const job = next.sim.career.activeFreightJob!;
       expect(job.offerIndex === 1 && !job.pickedUp && next.sim.items.filter(i => i.freightJobId === job.id).length === 1, 'reload cargo at depot');
@@ -4154,7 +4154,7 @@ const scenarios: Scenario[] = [
       const first = h.sim.career.activeFreightJob!;
       h.menu('accept_freight');
       expect(h.sim.career.activeFreightJob === first, 'one press should not replace the active job');
-      expect(h.observe().events.some((e) => e.includes('Press Accept again')), `should ask to confirm: ${h.observe().events}`);
+      expect(h.observe().events.some((e) => e.includes('Press again within')), `should ask to confirm: ${h.observe().events}`);
       h.menu('accept_freight');
       const second = h.sim.career.activeFreightJob!;
       expect(second !== first, 'the confirming press should replace the job');

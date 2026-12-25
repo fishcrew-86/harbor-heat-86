@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CityConfig, Vec3 } from '../data/types';
 import { BANK_SITE_ID, type BankHeistView } from '../sim/bankHeist';
+import { artModel, hasArt } from './artModels';
 import { eraGrade } from './atmosphere';
 
 /**
@@ -45,15 +46,23 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
   const leaf = new THREE.Group();
   leaf.position.set(R, 0, 0);
   hinge.add(leaf);
-  const disk = mesh(new THREE.CylinderGeometry(R, R, 0.35, 32), steel, leaf);
-  disk.rotation.x = Math.PI / 2;
-  mesh(new THREE.TorusGeometry(1.5, 0.065, 8, 36), brass, leaf, 0, 0, 0.22);
-  mesh(new THREE.TorusGeometry(0.43, 0.045, 8, 20), brass, leaf, 0, 0, 0.29);
-  for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4;
-    box(brass, 0.085, 0.085, 0.06, leaf, Math.cos(a) * 1.37, Math.sin(a) * 1.37, 0.2);
+  if (hasArt('lm_vault_door')) {
+    // the Blender door from #555 (3.5 m across, centred 1.75 m up), scaled and placed as bankInterior.ts placed it
+    const art = artModel('lm_vault_door');
+    art.scale.setScalar(0.96);
+    art.position.set(0, -1.75 * 0.96, 0.01);
+    leaf.add(art);
+  } else {
+    const disk = mesh(new THREE.CylinderGeometry(R, R, 0.35, 32), steel, leaf);
+    disk.rotation.x = Math.PI / 2;
+    mesh(new THREE.TorusGeometry(1.5, 0.065, 8, 36), brass, leaf, 0, 0, 0.22);
+    mesh(new THREE.TorusGeometry(0.43, 0.045, 8, 20), brass, leaf, 0, 0, 0.29);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      box(brass, 0.085, 0.085, 0.06, leaf, Math.cos(a) * 1.37, Math.sin(a) * 1.37, 0.2);
+    }
+    for (const angle of [0, Math.PI / 2]) box(brass, 0.81, 0.05, 0.05, leaf, 0, 0, 0.29).rotation.z = angle;
   }
-  for (const angle of [0, Math.PI / 2]) box(brass, 0.81, 0.05, 0.05, leaf, 0, 0, 0.29).rotation.z = angle;
   for (const y of [-0.9, 0.9]) box(steel, 0.32, 0.4, 0.3, hinge, 0.05, y, 0.12); // hinge knuckles
   // what the open door shows: a dark strongroom with gold stacked inside
   const inside = new THREE.Group();

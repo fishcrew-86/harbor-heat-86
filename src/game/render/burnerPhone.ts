@@ -6,7 +6,9 @@ import { HEAT } from '../data/heatRules';
 import { cashInFrontSafes } from '../modes/frontSafe';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
+import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import type { HudCallbacks } from './hud';
+import { radioLabel } from './radioDisplay';
 
 const apps = {
   Jobly: ['#ffd164', 'M3 9h18v11H3z M8 9V5h8v4 M3 13h18 M11 12v3h2v-3'],
@@ -14,6 +16,7 @@ const apps = {
   Heat: ['#ff7989', 'M6 16v-5a6 6 0 0 1 12 0v5 M4 16h16v4H4z M12 1v1 M3 4l2 2 M21 4l-2 2 M10 11v2'],
   Journal: ['#c4a4ff', 'M6 3h14v18H6z M3 7h5 M3 12h5 M3 17h5 M11 8h6 M11 12h5'],
   Map: ['#6dceff', 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16'],
+  Radio: ['#ffa36b', 'M3 9h18v11H3z M6 9l11-6 M6 13h6 M6 16h6 M18 14.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0'],
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
@@ -109,6 +112,10 @@ export class BurnerPhone {
         if (truck) this.menu.map({ label: 'Bayline box truck', x: truck.pos.x, z: truck.pos.z });
         return;
       }
+      else if (action === 'volume-down' || action === 'volume-up') {
+        stepRadioVolume(action === 'volume-up' ? 1 : -1);
+        return this.update(this.current);
+      }
       else if (action === 'pay') this.actions.onPayDebt();
       else if (action === 'cancel-freight' || action === 'cancel-smuggle') {
         actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
@@ -165,7 +172,8 @@ export class BurnerPhone {
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
+    const sig = [app, onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -225,6 +233,13 @@ export class BurnerPhone {
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
+    } else if (app === 'Radio') {
+      const level = Math.round(radioVolume() * 10);
+      body = `<small>${onAir ? 'ON AIR' : 'NO RADIO HERE'}</small><h2>${text(onAir ? onAir.station : 'Get in a vehicle')}</h2>
+        <p>${text(onAir?.track || 'Press , and . in a vehicle to change station.')}</p>
+        <div class="bp-row">Volume<b>${'▮'.repeat(level)}${'▯'.repeat(10 - level)}</b></div>
+        <div class="bp-volume"><button data-action="volume-down">Quieter</button><button data-action="volume-up">Louder</button></div>
+        <p>Only changes what you hear.</p>`;
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));

@@ -335,7 +335,12 @@ export class ItemScreens {
       case 'hidden_safe:take_cash': return sim.essentialAction('recover', '');
       case 'hidden_safe:take_item': return sim.hideoutTakeHidden(Number(key));
 
-      case 'fleet_screen:job': this.close(); return sim.dispatchAction('job');
+      case 'fleet_screen:job': {
+        const had = c.activeFreightJob?.id;
+        sim.dispatchAction('job');
+        if (c.activeFreightJob?.id !== had) this.close(); // otherwise it asks for a second press, or says why not
+        return;
+      }
       case 'fleet_screen:hire':
       case 'fleet_screen:pack': return sim.dispatchAction(action as 'hire' | 'pack');
       case 'fleet_screen:route': {
