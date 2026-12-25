@@ -78,7 +78,7 @@ export function addConstructionSiteArt(root: THREE.Object3D): void {
   const sections = Math.round((CRANE.mast - 1) / 3);
   for (let i = 0; i < sections; i++) crane.push(streetPlace('cs_crane_mast', CRANE.x, 1 + i * 3, CRANE.z, (i % 2) * Math.PI));
   for (const i of [6, 12]) crane.push(streetPlace('cs_crane_lamp', CRANE.x, 1 + i * 3, CRANE.z));
-  crane.push(streetPlace('cs_crane_head', CRANE.x, CRANE.mast, CRANE.z));
+  for (const part of ['head', 'jib', 'tail']) crane.push(streetPlace(`cs_crane_${part}`, CRANE.x, CRANE.mast, CRANE.z));
 
   for (const p of pieces) (p.y > 0 ? put : small)(`cs_${p.model}`, p.x, p.y, p.z, p.turn * QUARTER);
   for (const [i, r] of fence.entries()) {

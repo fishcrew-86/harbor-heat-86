@@ -185,7 +185,7 @@ const site: Site = {
 
 /**
  * Ways into the yard for whoever drives by the road graph, so a police car comes in by a gate instead of nosing at the
- * fence. Two spurs that don't meet: nothing cuts through the site, and patrols (which pick 'city' nodes) stay out of it.
+ * fence. Two spurs that don't meet: nothing cuts through the site. None is a 'city' node, so patrols keep their usual rounds.
  */
 const SOUTH_GATE = `${ID}_south_gate`;
 const spur = (street: string, points: [number, number][]): RoadGraphNode[] => points.map(([x, z], i) => {
@@ -205,7 +205,7 @@ function withLanes(graph: RoadGraphNode[]): RoadGraphNode[] {
       if (ends.includes(n.id)) return { ...n, neighbors: n.neighbors.map((id) => id === other ? SOUTH_GATE : id) };
       return n.id === yard ? { ...n, neighbors: [...n.neighbors, lanes[yard][0].id] } : n;
     }),
-    { id: SOUTH_GATE, x: gateX, z: midtownCross, zone: 'city', neighbors: [...ends, lanes[SOUTH_GATE][0].id] },
+    { id: SOUTH_GATE, x: gateX, z: midtownCross, zone: 'outskirts', neighbors: [...ends, lanes[SOUTH_GATE][0].id] },
     ...lanes[yard], ...lanes[SOUTH_GATE],
   ];
 }

@@ -129,33 +129,37 @@ rod('cs_scaffold_brace', 'metal_steel', [-0.5, 0, 0], [0.5, 1, 0], 0.06);
   }
   for (const x of [-0.22, 0.22]) box(g, 'metal_steel', 0.05, 3, 0.05, x, 1.5, -0.62); for (const y of range(5)) box(g, 'metal_steel', 0.44, 0.04, 0.04, 0, 0.3 + y * 0.6, -0.62);
 }
-{ const g = 'cs_crane_head', J = 45, T = 13.5; // stands on the mast; the jib reaches out along +x
+/** A red warning lamp */
+const lamp = (g, x, y) => { box(g, 'metal_dark', 0.34, 0.14, 0.34, x, y, 0); turned(g, 'glow_red', 'y', [x, y + 0.07, 0], [[0, 0.55], [0.7, 0.55], [1.05, 0.28]], 8); };
+{ const g = 'cs_crane_head'; // stands on the mast; the jib reaches out along +x
   turned(g, 'metal_dark', 'y', [0, 0, 0], [[0, 1.35], [0.3, 1.35], [0.3, 1.1], [0.7, 1.1]], 14); box(g, 'metal_crane', 2.6, 0.4, 2.3, 0, 0.85, 0, 0.03);
   // the peak
   for (const z of [-0.8, 0.8]) { rod(g, 'metal_crane', [0.9, 1, z], [0, 8.6, z * 0.25], 0.22); rod(g, 'metal_crane', [-0.9, 1, z], [0, 8.6, z * 0.25], 0.22); for (const k of [0.3, 0.6]) box(g, 'metal_crane_lo', 1.8 * (1 - k), 0.12, 0.12, 0, 1 + 7.6 * k, z * (1 - 0.75 * k)); }
   for (const s of [-1, 1]) for (const k of [0.3, 0.6]) box(g, 'metal_crane_lo', 0.12, 0.12, 1.6 * (1 - 0.75 * k), s * 0.9 * (1 - k), 1 + 7.6 * k, 0);
   box(g, 'metal_crane', 0.6, 0.3, 0.6, 0, 8.65, 0);
-  // the jib: a three-sided lattice
-  const n = 20, lo = 1.55, hi = 3.05, w = 0.65, x0 = 1.2, dx = (J - x0) / n;
-  for (const z of [-w, w]) box(g, 'metal_crane', J - x0, 0.18, 0.18, (J + x0) / 2, lo, z); box(g, 'metal_crane', J - x0 - 0.8, 0.2, 0.2, (J + x0) / 2 - 0.4, hi, 0);
-  for (const i of range(n)) { const x = x0 + i * dx, m = x + dx / 2; for (const s of [-1, 1]) { rod(g, 'metal_crane', [x, lo, s * w], [m, hi, 0], 0.09); rod(g, 'metal_crane', [m, hi, 0], [x + dx, lo, s * w], 0.09); } rod(g, 'metal_crane_lo', [x, lo, i % 2 ? w : -w], [x + dx, lo, i % 2 ? -w : w], 0.08); }
-  // the tail with its winch and ballast
-  for (const z of [-0.8, 0.8]) { box(g, 'metal_crane', T, 0.3, 0.2, -T / 2, 1.45, z); for (const y of [2.05, 2.55]) box(g, 'metal_crane', T - 1.5, 0.05, 0.05, -T / 2 + 0.3, y, z); for (const i of range(7)) box(g, 'metal_crane', 0.05, 1.1, 0.05, -1.4 - i * 1.9, 2, z); }
-  box(g, 'metal_dark', T - 1, 0.06, 1.5, -T / 2, 1.6, 0); for (const i of range(4)) box(g, i % 2 ? 'concrete_hi' : 'concrete', 0.78, 2.6, 1.9, -T + 0.6 + i * 0.84, 0.95, 0, 0.04);
-  box(g, 'metal_steel', 1.9, 1.1, 1.3, -7.6, 2.2, 0, 0.04); turned(g, 'metal_dark', 'z', [-5.6, 2.15, -0.5], [[0, 0.5], [0.06, 0.5], [0.07, 0.36], [0.93, 0.36], [0.94, 0.5], [1, 0.5]], 12);
-  for (const [x, y] of [[16, hi], [33, hi], [-T + 2, 1.7]]) for (const z of [-0.14, 0.14]) rod(g, 'metal_dark', [0, 8.6, z], [x, y, z], 0.1);
+  for (const [x, y] of [[16, 3.05], [33, 3.05], [-11.5, 1.7]]) for (const z of [-0.14, 0.14]) rod(g, 'metal_dark', [0, 8.6, z], [x, y, z], 0.1);
   // the driver's cab, lit, on the south side under the jib
   box(g, 'cream', 1.9, 0.75, 1.5, 1.7, 0.05, 1.75, 0.04); box(g, 'metal_crane', 2.05, 0.18, 1.65, 1.7, 1.72, 1.75, 0.03); box(g, 'glow_warm', 1.74, 1.1, 1.34, 1.7, 1.02, 1.75);
   for (const x of [0.79, 1.7, 2.61]) for (const z of [1.04, 2.46]) box(g, 'metal_dark', 0.09, 1.24, 0.09, x, 1.03, z); box(g, 'metal_dark', 2, 0.1, 1.6, 1.7, -0.36, 1.75);
+  lamp(g, 0, 8.85);
+}
+{ const g = 'cs_crane_jib', J = 45; // a three-sided lattice, on the same origin as the head
+  const n = 20, lo = 1.55, hi = 3.05, w = 0.65, x0 = 1.2, dx = (J - x0) / n;
+  for (const z of [-w, w]) box(g, 'metal_crane', J - x0, 0.18, 0.18, (J + x0) / 2, lo, z); box(g, 'metal_crane', J - x0 - 0.8, 0.2, 0.2, (J + x0) / 2 - 0.4, hi, 0);
+  for (const i of range(n)) { const x = x0 + i * dx, m = x + dx / 2; for (const s of [-1, 1]) { rod(g, 'metal_crane', [x, lo, s * w], [m, hi, 0], 0.09); rod(g, 'metal_crane', [m, hi, 0], [x + dx, lo, s * w], 0.09); } rod(g, 'metal_crane_lo', [x, lo, i % 2 ? w : -w], [x + dx, lo, i % 2 ? -w : w], 0.08); }
   // trolley, falls and hook, 16 m down
   box(g, 'metal_dark', 1.5, 0.3, 1.5, 29, 1.25, 0, 0.03); for (const z of [-0.28, 0.28]) box(g, 'dark', 0.07, 15.4, 0.07, 29, -6.6, z); box(g, 'metal_crane', 0.5, 1.1, 0.9, 29, -14.6, 0, 0.06); for (const s of [-1, 1]) box(g, 'dark', 0.52, 0.2, 0.2, 29, -14.6, s * 0.25);
   path(g, 'metal_dark', [[29, -15.1, 0], [29, -15.8, 0], [29.3, -16.1, 0], [29.55, -15.8, 0]], 0.17, 0.17, [0, 0, 1]);
+  lamp(g, J - 0.5, hi + 0.12); lamp(g, J / 2 + 1, hi + 0.12);
+  for (const i of range(15)) box(g, 'glow_white', 0.42, 0.34, 0.42, x0 + 1.4 + i * 2.95, lo - 0.26, 0);
+}
+{ const g = 'cs_crane_tail', T = 13.5; // the other way, with its winch and ballast
+  for (const z of [-0.8, 0.8]) { box(g, 'metal_crane', T, 0.3, 0.2, -T / 2, 1.45, z); for (const y of [2.05, 2.55]) box(g, 'metal_crane', T - 1.5, 0.05, 0.05, -T / 2 + 0.3, y, z); for (const i of range(7)) box(g, 'metal_crane', 0.05, 1.1, 0.05, -1.4 - i * 1.9, 2, z); }
+  box(g, 'metal_dark', T - 1, 0.06, 1.5, -T / 2, 1.6, 0); for (const i of range(4)) box(g, i % 2 ? 'concrete_hi' : 'concrete', 0.78, 2.6, 1.9, -T + 0.6 + i * 0.84, 0.95, 0, 0.04);
+  box(g, 'metal_steel', 1.9, 1.1, 1.3, -7.6, 2.2, 0, 0.04); turned(g, 'metal_dark', 'z', [-5.6, 2.15, -0.5], [[0, 0.5], [0.06, 0.5], [0.07, 0.36], [0.93, 0.36], [0.94, 0.5], [1, 0.5]], 12);
   // a name board each side of the tail
   for (const s of [-1, 1]) { box(g, 'white', 4.6, 1.1, 0.06, -4.6, 2.35, s * 0.94); box(g, 'red', 4.6, 0.26, 0.07, -4.6, 1.93, s * 0.945); }
-  // warning lamps on the peak and both ends, and a string of bulbs along the jib
-  const lamp = (x, y) => { box(g, 'metal_dark', 0.34, 0.14, 0.34, x, y, 0); turned(g, 'glow_red', 'y', [x, y + 0.07, 0], [[0, 0.55], [0.7, 0.55], [1.05, 0.28]], 8); };
-  lamp(0, 8.85); lamp(J - 0.5, hi + 0.12); lamp(J / 2 + 1, hi + 0.12); lamp(-T + 0.2, 2.4);
-  for (const i of range(15)) box(g, 'glow_white', 0.42, 0.34, 0.42, x0 + 1.4 + i * 2.95, lo - 0.26, 0);
+  lamp(g, -T + 0.2, 2.4);
   for (const i of range(4)) box(g, 'glow_white', 0.42, 0.34, 0.42, -2.4 - i * 2.6, 1.3, 0);
 }
 { const g = 'cs_crane_lamp'; for (const s of [-1, 1]) { box(g, 'metal_dark', 0.16, 0.3, 0.5, s * 1.08, 0, 0); box(g, 'glow_red', 0.34, 0.42, 0.42, s * 1.3, 0, 0, 0.06); } }
