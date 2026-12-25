@@ -393,6 +393,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const keys = new Set<string>();
   const edgePress = new Set<string>();
   let screenHadCursor = false;
+  let mapHadCursor = false;
   const drivingKeys = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
   let mouseLookX = 0;
   let mouseLookY = 0;
@@ -866,12 +867,18 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
     // An item screen needs the cursor; closing it gives the mouse back to the game
-    if (hud.screens.isOpen !== screenHadCursor) {
-      screenHadCursor = hud.screens.isOpen;
+    // (so do the phone and the controls)
+    if (hud.isAnyModalBlockingPointer() !== screenHadCursor) {
+      screenHadCursor = hud.isAnyModalBlockingPointer();
       if (screenHadCursor) {
         gps.toggleOverlay(false);
         document.exitPointerLock?.();
       } else if (!hud.isAnyModalBlockingPointer() && !gps.open) renderer.domElement.requestPointerLock?.();
+    }
+    // so does the big map, also when it's closed with its own button
+    if (gps.open !== mapHadCursor) {
+      mapHadCursor = gps.open;
+      if (!gps.open && !hud.isAnyModalBlockingPointer() && !pointerLocked()) renderer.domElement.requestPointerLock?.();
     }
   };
 
