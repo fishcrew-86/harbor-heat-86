@@ -623,6 +623,12 @@ export class GameSimulation {
     return best;
   }
 
+  /** The car the auto shop works on: one that needs a repair, then one a bumper still fits, then the nearest */
+  public shopCar(): VehicleState | null {
+    return this.getServiceVehicle((v) => v.health < v.maxHealth || v.disabled)
+      ?? this.getServiceVehicle((v) => this.takesBumper(v) && !v.hasRamBumper) ?? this.getServiceVehicle();
+  }
+
   /** Reload the career save and respawn every world entity */
   public resetWorld(): void {
     this.sandbox.reset();
@@ -1593,8 +1599,7 @@ export class GameSimulation {
   }
 
   public hideoutRepairAndRespray(): void {
-    const local = this.getLocalAgent();
-    const v = this.getServiceVehicle();
+    const v = this.shopCar();
     if (!v) {
       this.sandbox.pushEvent('Bring your vehicle here (or sit in it) to Repair & Respray.', 'info');
       return;
@@ -2301,7 +2306,8 @@ export class GameSimulation {
   }
 
   public hideoutEquipRamBumper(): void {
-    const van = this.getServiceVehicle((v) => this.takesBumper(v));
+    const shown = this.shopCar();
+    const van = shown && this.takesBumper(shown) ? shown : this.getServiceVehicle((v) => this.takesBumper(v));
     if (!van) {
       this.sandbox.pushEvent('Bring your own pickup, 4x4, van or box truck here (or sit in it) to fit an Armored Ram Bumper.', 'info');
       return;

@@ -135,4 +135,18 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(lastEvent(h) === 'Need $36,000 Dirty Cash.', `wrong message: ${lastEvent(h)}`);
     },
   },
+  {
+    name: 'shops: with two cars outside, the auto shop shows and repairs the damaged one',
+    run: (h) => {
+      const { sim } = h, me = sim.getLocalAgent(), sedan = car(h, 'sedan'), truck = car(h, 'truck');
+      h.cheatCash(5000, 0);
+      h.cheatStation('front_respray');
+      for (const [v, away] of [[sedan, 7], [truck, 14]] as const) v.pos.x = me.pos.x + away, v.pos.z = me.pos.z;
+      truck.health = truck.maxHealth / 2;
+      const shown = sim.getSnapshot().screen?.vehicle;
+      expect(shown?.archetype === 'truck' && shown.health === 0.5, `it shows the ${shown?.label} at ${shown?.health}`);
+      h.screen('repair');
+      expect(truck.health === truck.maxHealth && sim.career.cleanCash === 4600, `the truck should be fixed: ${lastEvent(h)}`);
+    },
+  },
 ];

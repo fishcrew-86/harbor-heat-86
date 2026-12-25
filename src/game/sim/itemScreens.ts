@@ -430,7 +430,7 @@ export class ItemScreens {
 
   private vehicleView(): ScreenView['vehicle'] {
     const { sim } = this;
-    const v = sim.getServiceVehicle();
+    const v = sim.shopCar();
     if (!v) return null;
     return {
       label: v.label, archetype: v.archetype, health: Math.max(0, v.health / v.maxHealth), disabled: v.disabled, cost: repairCost(v),
