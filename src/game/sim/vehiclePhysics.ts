@@ -409,6 +409,9 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): Veh
         const relNormal = rvx * nx + rvz * nz;
 
         if (relNormal < 0) {
+          // who rammed whom: the one driving into the other faster, going in (the hit itself passes that speed on)
+          const intoB = a.vel.x * nx + a.vel.z * nz;
+          const intoA = -(b.vel.x * nx + b.vel.z * nz);
           const impulse = -relNormal * 1.1;
           a.vel.x -= nx * impulse * ratioA;
           a.vel.z -= nz * impulse * ratioA;
@@ -417,13 +420,12 @@ export function resolveVehicleToVehicleCollisions(vehicles: VehicleState[]): Veh
 
           const impactSpeed = -relNormal;
           if (impactSpeed > 4.5) {
-            const speedA = Math.hypot(a.vel.x, a.vel.z) * specA.mass;
-            const speedB = Math.hypot(b.vel.x, b.vel.z) * specB.mass;
-            const attacker = speedA >= speedB ? a : b;
+            const attacker = intoB >= intoA ? a : b;
             const victim = attacker === a ? b : a;
             const dmg = clamp((impactSpeed - 4.0) * 2.1, 4, 38);
             victim.health = Math.max(0, victim.health - dmg);
-            attacker.health = Math.max(10, attacker.health - dmg * (attacker.hasRamBumper ? 0.15 : 0.35));
+            // ramming alone never finishes off the rammer, and never mends a car already below that
+            attacker.health = Math.min(attacker.health, Math.max(10, attacker.health - dmg * (attacker.hasRamBumper ? 0.15 : 0.35)));
             if (victim.health <= 0) victim.disabled = true;
             victim.impactFlash = 1.0;
             attacker.impactFlash = 0.6;
