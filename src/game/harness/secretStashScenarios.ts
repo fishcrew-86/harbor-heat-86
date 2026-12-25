@@ -126,6 +126,29 @@ export const secretStashScenarios: { name: string; run: (h: AgentHarness) => voi
     }),
   },
   {
+    name: 'secret stash: a drop the Journal points to is there even when a resumed session left it out (#23)',
+    run: (h) => {
+      const c = h.sim.career, [roof] = IDS;
+      c.paidSecretIds = [roof];
+      c.takenSecretCrateIds = [roof];
+      c.secretEmptied = { [roof]: careerDay(c) - SECRET_STASH.restockDays };
+      h.sim.items = h.sim.items.filter((i) => i.secretStashId !== roof); // the first crate, long gone
+      h.wait(0.1);
+      const [drop] = inStash(h, roof);
+      expect(drop && stashTips(c, h.sim.city).some((t) => t.point), 'a due drop should be waiting');
+      // what resuming a session does: only what it saved comes back, without a stash you have been to
+      h.sim.items = h.sim.items.filter((i) => i !== drop);
+      h.wait(0.1);
+      const back = inStash(h, roof);
+      expect(back.length === 1 && back[0].kind === drop.kind && back[0].value === drop.value && h.sim.stashWaiting(roof), 'the same drop should be back, with the ring lit');
+      visit(h, roof);
+      h.press('slot_2');
+      h.press('interact');
+      h.wait(1);
+      expect(inStash(h, roof).length === 0 && !h.sim.stashWaiting(roof), 'once taken it is gone');
+    },
+  },
+  {
     name: 'secret stash: cash from a stash that joins the bundle in your hands empties it too (#23)',
     run: () => withSavedCareer(() => {
       const h = new AgentHarness({ seed: 7 });

@@ -2906,7 +2906,7 @@ export class GameSimulation {
     if (this.career.day !== this.lastLitterResetDay) {
       this.collectedLitterIds.clear();
       this.lastLitterResetDay = this.career.day;
-      this.restockStashes();
+      this.textStashTips();
     }
 
     if (input.enterExitVehicle) {
@@ -3588,9 +3588,8 @@ export class GameSimulation {
     saveCareerToStorage(this.career);
   }
 
-  /** A new work day: top up the secret stashes, and text any tip you haven't had (#23) */
-  private restockStashes(): void {
-    restock(this.career, this.city, this.items);
+  /** A new work day: text any stash tip you haven't had (#23) */
+  private textStashTips(): void {
     const tips = stashTips(this.career, this.city);
     for (const t of tips) if (!this.knownTips.includes(t.id)) this.sandbox.pushEvent(`TEXT, no number: "${t.text}" Saved in your Journal [P]`, 'gold');
     this.knownTips = tips.map((t) => t.id);
@@ -4352,6 +4351,7 @@ export class GameSimulation {
   }
 
   private checkZonesAndDeliveries(local: AgentState, dt: number): void {
+    restock(this.career, this.city, this.items); // also after a resumed session (#565), which doesn't bring drops back
     // Secret rooftop triggers
     for (const st of this.city.secretTriggers) {
       if (this.career.paidSecretIds?.includes(st.id)) continue;
