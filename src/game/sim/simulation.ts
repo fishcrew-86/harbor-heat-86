@@ -4446,7 +4446,13 @@ export class GameSimulation {
     }
 
     const street = this.streetOrders.prompt(local);
-    if (street) return street;
+    if (!street || street.startsWith('[E]')) return street ?? this.promptBesideOrders(local);
+    // no free hand for the package: [E] still does whatever else is here, so say that first
+    const other = this.promptBesideOrders(local);
+    return other?.startsWith('[E]') ? `${other} · ${street}` : street;
+  }
+
+  private promptBesideOrders(local: AgentState): string | null {
     const delivery = this.orderAction(local);
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.vehicles, this.items);
