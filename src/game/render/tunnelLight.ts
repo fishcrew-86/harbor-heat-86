@@ -135,7 +135,7 @@ vec3 tunnelAmber(vec4 lamp, vec3 p, vec3 n) {
 	return vec3(${AMBER.toArray().map((v) => v.toFixed(4)).join(', ')}) * ${AMBER_GLOW.toFixed(2)} * lamp.w * (0.1 + 0.9 * max(0.0, dot(d, n) / sqrt(far2 + 0.01))) * edge * edge / (1.0 + far2 * ${AMBER_FALL.toFixed(3)});
 }
 vec3 tunnelLights(vec3 p, vec3 n) {
-	vec3 sum = tunnelNear(tunnelWork, vec3(1.0, 0.95, 0.84), 0.16, p, n) + tunnelNear(tunnelFlash, vec3(1.0, 0.72, 0.34), 0.05, p, n);
+	vec3 sum = tunnelNear(tunnelWork, vec3(1.0, 0.95, 0.84), 0.42, p, n) + tunnelNear(tunnelFlash, vec3(1.0, 0.72, 0.34), 0.05, p, n);
 	for (int i = 0; i < ${BEAMS}; i++) {
 		if (tunnelBeam[i].w <= 0.0) continue;
 		vec3 d = p - tunnelBeam[i].xyz;
@@ -177,7 +177,7 @@ export function setTunnelLamps(tunnels: readonly TunnelDef[]): void {
   TUNNEL_UNIFORMS.tunnelMap.value = texture;
   TUNNEL_UNIFORMS.tunnelFrame.value.set(x0, z0, 1 / w, 1 / h);
   const work = tunnels.flatMap(lampsOf).find((l) => l.kind === 'work');
-  if (work) TUNNEL_UNIFORMS.tunnelWork.value.set(work.x, work.y, work.z, 5.5);
+  if (work) TUNNEL_UNIFORMS.tunnelWork.value.set(work.x, work.y, work.z, 12);
   field = { x0, z0, w, h, data };
 }
 
