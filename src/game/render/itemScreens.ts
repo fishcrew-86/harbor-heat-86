@@ -276,10 +276,12 @@ export class ItemScreenUI {
       const inHand = car.id === career.roadKey;
       const [state, color] = car.impounded ? ['IMPOUNDED', RED] : car.stored ? ['PARKED AWAY', MINT] : inHand ? ['KEY IN HAND', GOLD] : ['OUT IN TOWN', BLUE];
       const action = car.impounded ? 'Pay at the precinct' : car.stored ? 'Take the key' : car.tow ? 'Tow it home' : 'Hang the key';
+      const notes = car.impounded ? [] : car.illicit ? ['unload illicit goods first'] : [
+        ...(car.repair ? ['repair included'] : []), ...(car.fee ? [`${usd(car.fee)} clean`] : []), ...(car.tow && car.cargo ? ['cargo stays there'] : [])];
       return `<div class="is-hook ${car.stored ? '' : 'is-gone'}"><i class="is-peg"></i>
         <svg class="is-key" viewBox="0 0 40 74" aria-hidden="true"><circle cx="20" cy="17" r="13"/><circle cx="20" cy="11" r="4"/><path d="M17 29h6v38l-3 4-3-4zM23 50h6v5h-6zM23 59h5v4h-5z"/></svg>
         <div class="is-keytag">${icon(kind, color)}<b>${esc(car.label)}</b>${tag(state, color)}</div>
-        ${v.main?.key === car.id ? mainBtn(v) : btn('key', `${action}${car.fee ? `<small>${car.repair ? 'repair included · ' : ''}${usd(car.fee)} clean</small>` : car.tow && !car.impounded ? '<small>cargo stays behind</small>' : ''}`, { key: car.id, off: car.impounded })}</div>`;
+        ${v.main?.key === car.id ? mainBtn(v) : btn('key', `${action}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`, { key: car.id, off: car.impounded })}</div>`;
     }).join('');
     return `<div class="is-board"><div class="is-plate">KEYS</div><div class="is-hooks">${keys || '<p>No vehicles of yours to hang up.</p>'}</div>
       ${btn('pack', 'Take the rack down', { cls: 'is-quiet' })}</div>`;

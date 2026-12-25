@@ -719,7 +719,11 @@ export class GameSimulation {
           impounded: !!car.impounded || c.impoundedVehicleIds.includes(id) });
       }
     }
-    return { inside, near, placed: !!rack, cars };
+    return { inside, near, placed: !!rack, cars: cars.map((row) => {
+      const slots = row.stored ? [] : this.savedFleet.get(row.id)!.trunkSlots;
+      const load = this.items.filter((i) => !i.consumed && slots.includes(i.id));
+      return { ...row, cargo: load.length > 0, illicit: load.some((i) => isIllicit(i.kind)) };
+    }) };
   }
 
   private pickupSpot(car: VehicleState) {
@@ -792,7 +796,7 @@ export class GameSimulation {
     } else {
       if (car.driverId || Math.abs(car.speed) > .5) return warn('Wait for an empty, stopped vehicle.');
       const cargo = this.items.filter(i => !i.consumed && car.trunkSlots.includes(i.id));
-      if (cargo.some(i => isIllicit(i.kind))) return warn('Unload illicit goods before hanging the key.');
+      if (cargo.some(i => isIllicit(i.kind))) return warn(entry.tow ? 'Unload the illicit goods before a tow.' : 'Unload illicit goods before hanging the key.');
       if (entry.fee && !payClean(c, entry.fee)) return warn('Not enough Clean Cash for recovery.');
       if (entry.repair) {
         car.health = car.maxHealth;
@@ -810,7 +814,7 @@ export class GameSimulation {
       this.vehicles = this.vehicles.filter(v => v !== car);
       c.storedRoadCars[id] = entry.tow ? [] : cargo;
       if (c.roadKey === id) c.roadKey = null;
-      this.sandbox.pushEvent(entry.label + (entry.tow ? ' towed. Cargo left at the pickup.' : ' stored.'), 'success');
+      this.sandbox.pushEvent(entry.label + (entry.tow ? ` towed.${cargo.length ? ' Its cargo is on the ground where it stood.' : ''}` : ' stored.'), 'success');
     }
     this.syncVehicleCondition();
     saveCareerToStorage(c);
