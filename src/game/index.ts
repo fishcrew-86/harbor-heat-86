@@ -67,6 +67,7 @@ import {
 import { createNearDetail } from './render/nearDetail';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { settleBody } from './sim/sprungBody';
 import { FREIGHT_JOBS } from './data/economyConfig';
 import { HARBOR_CITY } from './data/harborCity';
 import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer } from './modes/economy';
@@ -362,7 +363,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
   const shaderWarmup = createShaderWarmup(renderer, scene, cameraRig.camera, () => postFx.getSceneRenderTarget());
   setAsyncShaderPrewarmer((obj) => shaderWarmup.warmupSubtree(obj));
-  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders));
+  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
   const hud = new GameHUD(
     container,
     sim.city,
@@ -1110,8 +1111,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         v.pos = { x, y, z };
         v.vel = { x: 0, y: 0, z: 0 };
         v.yaw = yaw;
-        v.pitch = 0;
-        v.roll = 0;
+        settleBody(v);
         renderOnce();
       }
     },

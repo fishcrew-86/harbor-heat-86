@@ -25,14 +25,14 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
       const me = sim.getLocalAgent();
       for (const kind of Object.keys(ROAD_LAYOUT) as RoadKind[]) {
         const rig = new CameraRig(16 / 9);
-        const car = { ...sim.vehicles[0], archetype: kind, yaw: 0.8, pitch: 0.1, roll: -0.12, suspension: 0.05 };
+        const parked = sim.vehicles[0];
+        const car = { ...parked, archetype: kind, yaw: 0.8, pitch: 0.1, roll: -0.12, pos: { ...parked.pos, y: parked.pos.y - 0.05 } }; // sunk on its springs
         const chaseNear = rig.camera.near;
         rig.togglePlayMode();
         for (let i = 0; i < 60; i++) rig.update({ ...me, vehicleId: car.id }, car, car, 1 / 60);
         const root = new THREE.Object3D(), body = new THREE.Object3D();
         root.position.set(car.pos.x, car.pos.y, car.pos.z);
         root.rotation.y = car.yaw;
-        body.position.y = -car.suspension;
         body.rotation.set(car.pitch, 0, car.roll);
         root.add(body);
         root.updateMatrixWorld(true);

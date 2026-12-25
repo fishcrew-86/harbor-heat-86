@@ -115,9 +115,19 @@ function backOff(vehicle: VehicleState, cmd: BotDriveCommand, traffic: readonly 
   const blocked = traffic.some(({ pos, radius }) => {
     const dx = pos.x - vehicle.pos.x, dz = pos.z - vehicle.pos.z;
     const gap = dx * fx + dz * fz - half - radius;
-    return gap > -half && gap < (reversing ? 4 : 0.5) && Math.abs(dx * fz - dz * fx) < PASS_ROOM && Math.abs(pos.y - vehicle.pos.y) < 2;
+    return gap > -half && gap < (reversing ? 4 : 1) && Math.abs(dx * fz - dz * fx) < PASS_ROOM && Math.abs(pos.y - vehicle.pos.y) < 2;
   });
   return blocked ? { ...cmd, throttle: -0.7, steer: -cmd.steer, handbrake: false } : cmd;
+}
+
+/** Pushing against a wall without moving: after a second, back away from it for a moment and try again */
+export function unwedge(vehicle: VehicleState, cmd: BotDriveCommand, dt: number): BotDriveCommand {
+  let wedged = vehicle.wedged ?? 0;
+  if (wedged < 0) wedged = Math.min(0, wedged + dt);
+  else if (cmd.throttle > 0.3 && !cmd.handbrake && Math.abs(vehicle.speed) < 0.6) wedged = wedged + dt > 1 ? -1.5 : wedged + dt;
+  else wedged = 0;
+  vehicle.wedged = wedged;
+  return wedged < 0 ? { ...cmd, throttle: -0.8, steer: -cmd.steer, handbrake: false } : cmd;
 }
 
 /** Shifts the aim sideways, staying on the road, to pass traffic in the way (#371) */
