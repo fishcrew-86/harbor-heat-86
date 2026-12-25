@@ -201,6 +201,8 @@ export interface SimSnapshot {
   robProgress: number | null;
   roomId: string;
   peerCount: number;
+  /** A smuggling run is on, but all its crates are lost */
+  smuggleCratesGone: boolean;
   isHost: boolean;
   wsConnected: boolean;
   shotEvents: ShotEvent[];
@@ -474,6 +476,8 @@ export class GameSimulation {
   private fireBufferSec = 0;
   private fireBufferInput: { origin: PlayerInput['aimOrigin']; dir: PlayerInput['aimDir'] } | null = null;
 
+  /** the run is still on, but none of its crates are: lost at sea, seized, or left behind by a reload */
+  private smuggleCratesGone = false;
   /** crates kicked out of a plane and still falling, or just landed (#257) */
   private airDroppedCrates = new Set<string>();
   private collectedLitterIds: Set<string> = new Set();
@@ -615,6 +619,7 @@ export class GameSimulation {
   public resetWorld(): void {
     this.sandbox.reset();
     this.fishing.cast = null;
+    this.smuggleCratesGone = false;
     this.sleepRemaining = 0;
     this.screens.close();
     this.taxi = null;
@@ -1451,7 +1456,23 @@ export class GameSimulation {
     return true;
   }
 
+  /** With no crates left to fly, says so and points the run's own pin at the nearest hangar office for new ones */
+  private watchSmuggleCrates(local: AgentState): void {
+    const run = this.career.activeSmuggleRun;
+    const gone = !!run && this.missingSmuggleCrates(run) >= run.crates - run.delivered;
+    if (gone === this.smuggleCratesGone) return;
+    this.smuggleCratesGone = gone;
+    if (!run || !gone) return;
+    this.sandbox.pushEvent('No crates left for your smuggling run: pick up new ones at a hangar office.', 'alert');
+    if (!this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) return;
+    const [office] = this.city.buildings.filter((b) => b.interior?.role === 'hangar')
+      .flatMap((b) => this.city.sites.find(({ id }) => id === b.id)?.nodes.office ?? [])
+      .sort((a, b) => Math.hypot(a.x - local.pos.x, a.z - local.pos.z) - Math.hypot(b.x - local.pos.x, b.z - local.pos.z));
+    if (office) this.career.pinnedWaypoint = { label: 'AIR DROP CRATES: hangar office', x: office.x, z: office.z };
+  }
+
   private tickSmuggleRun(local: AgentState): void {
+    this.watchSmuggleCrates(local);
     const run = this.career.activeSmuggleRun;
     if (!run || local.vehicleId) return;
     const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
@@ -4621,6 +4642,7 @@ export class GameSimulation {
       screen: this.screens.view(),
       roomId: this.roomSync.roomId,
       peerCount: this.roomSync.peers.size + 1,
+      smuggleCratesGone: this.smuggleCratesGone,
       isHost: this.roomSync.isHost,
       wsConnected: this.roomSync.wsConnected,
       shotEvents: this.shotEvents,

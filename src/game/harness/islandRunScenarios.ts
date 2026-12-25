@@ -1,7 +1,9 @@
 import type { ItemEntity } from '../data/types';
+import { saveCareerToStorage } from '../modes/economy';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { querySupportSurface } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
+import { withSavedCareer } from './saveFixture';
 
 /** What goes wrong on a run out to the islands. Discovered and run by scenarios.ts. */
 
@@ -102,5 +104,40 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
         crate.holderId = null;
       }
     },
+  },
+  {
+    name: 'island run: with every crate lost, the run sends you back to a hangar office for new ones',
+    run: (h) => withSavedCareer(() => {
+      const { sim } = h;
+      const pin = () => sim.career.pinnedWaypoint!;
+      const pinnedToOffice = () => sim.city.sites.some(({ nodes }) => nodes.office && Math.hypot(nodes.office.x - pin().x, nodes.office.z - pin().z) < 1);
+      atOffice(h);
+      h.wait(0.1);
+      expect(!sim.getSnapshot().smuggleCratesGone && !pinnedToOffice(), 'with crates in the hangar the run points to the drop');
+      const drop = sim.city.sites.find(({ id }) => id === sim.career.activeSmuggleRun!.dropSiteId)!.nodes.drop;
+      const [one, two] = crates(h);
+      dropOver(h, one, drop.x + 100, drop.z);
+      expect(one.consumed && !sim.getSnapshot().smuggleCratesGone, 'one lost at sea: the other can still be flown');
+      dropOver(h, two, drop.x + 100, drop.z);
+      expect(two.consumed && sim.getSnapshot().smuggleCratesGone, 'both lost: the run should know it has none left');
+      expect(pinnedToOffice(), `the pin should point to a hangar office, not ${pin().label}`);
+      expect(sim.sandbox.eventLog.some((e) => e.text.startsWith('No crates left')), 'and it should say so');
+      sim.getLocalVehicle()!.driverId = null;
+      sim.getLocalAgent().vehicleId = null;
+      atOffice(h);
+      h.wait(0.1);
+      expect(crates(h).length === 2 && !sim.getSnapshot().smuggleCratesGone && !pinnedToOffice(), 'new crates: back to the drop');
+      // a reload keeps the run but not its crates
+      sim.resetWorld();
+      h.wait(0.1);
+      expect(sim.getSnapshot().smuggleCratesGone && pinnedToOffice(), `after a reload it should send you for new crates, not to ${pin().label}`);
+      // a pin of your own is never moved
+      atOffice(h);
+      sim.setPinnedWaypoint({ label: 'MY PIN', x: drop.x, z: drop.z });
+      saveCareerToStorage(sim.career);
+      sim.resetWorld();
+      h.wait(0.1);
+      expect(pin().label === 'MY PIN', 'your own pin should stay');
+    }),
   },
 ];
