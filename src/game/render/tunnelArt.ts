@@ -197,10 +197,10 @@ const backDecal = (s: TunnelSign): Decal => ({
     g.fillStyle = '#b8b2a0'; g.font = `700 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CLEARANCE 14 FT', w / 2, h * 0.53);
   },
 });
-/** The way to the water, on the wall before the gate and on the gate itself */
+/** The way to the water: one arrow on the gate's post, and the name on the gate itself */
 function canalSigns(): Decal[] {
   const middle = (GATE.x0 + GATE.x1) / 2;
-  const word = (key: string, text: string, w: number, h: number, matrix: THREE.Matrix4, way?: 'left' | 'right' | 'ahead'): Decal => ({
+  const word = (key: string, text: string, w: number, h: number, matrix: THREE.Matrix4, way?: 'left' | 'right'): Decal => ({
     key, w, h, matrix, px: 100, draw: (g, cw, ch) => {
       g.fillStyle = '#123247'; g.fillRect(0, 0, cw, ch);
       g.strokeStyle = g.fillStyle = '#e2dccb'; g.lineWidth = 6; g.strokeRect(7, 7, cw - 14, ch - 14);
@@ -210,11 +210,10 @@ function canalSigns(): Decal[] {
     },
   });
   return [
-    word('canal-wall', 'CANAL', 4.4, 1.1, at(GATE.x0 - 3, -0.85, GATE.wall - 0.03, Math.PI), 'left'),
-    // and one sticking out from the gate's post, square to you as you drive up
+    // one sticking out from the gate's post, square to you as you drive up
     word('canal-post', 'CANAL', 4, 1.2, at(GATE.x0 - 0.75, QUAY_Y + 5.3, GATE.sluice - 2.6, yawOf(-1, 0)), 'right'),
     word('canal-post-back', 'CANAL', 4, 1.2, at(GATE.x0 - 0.7, QUAY_Y + 5.3, GATE.sluice - 2.6, yawOf(1, 0)), 'left'),
-    word('canal-gate', 'CANAL', 5, 1.2, at(middle, QUAY_Y + 5.62, GATE.sluice - 0.16, Math.PI), 'ahead'),
+    word('canal-gate', 'CANAL', 5, 1.2, at(middle, QUAY_Y + 5.62, GATE.sluice - 0.16, Math.PI)),
     word('drain-gate', 'TUNNEL', 5, 1.2, at(middle, QUAY_Y + 5.62, GATE.sluice + 0.16, 0)),
   ];
 }

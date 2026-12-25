@@ -43,11 +43,11 @@ export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, bel
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   }
   ctx.lineJoin = 'round';
-  const wide = below ? Math.max(5, 10 * scale) : 2.4;
+  const wide = below ? Math.max(5, 10 * scale) : 3.2;
   const strokes = [[INK, wide + (below ? 3 : 2.4)], [TUNNEL_COLOR, wide]] as const;
   for (const [color, width] of strokes) for (const { a, b, foot } of tunnelStretches(city)) {
     ctx.lineCap = below ? 'round' : 'butt';
-    ctx.setLineDash(below && !foot ? [] : foot ? [2.5, 2.5] : [7, 4]);
+    ctx.setLineDash(below && !foot ? [] : foot ? [2.5, 2.5] : [9, 4]);
     ctx.beginPath();
     ctx.moveTo(mapX(a.x), mapZ(a.z));
     ctx.lineTo(mapX(b.x), mapZ(b.z));
