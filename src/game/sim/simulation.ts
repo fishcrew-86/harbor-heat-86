@@ -1873,10 +1873,9 @@ export class GameSimulation {
     const inv = c.placeableInventory.find(i => i.id === id);
     if (action === 'sell') {
       if (!inv || !isEssential(inv.kind) || !inv.value) return;
-      const price = Math.floor(inv.value / 2);
-      c.cleanCash += price;
+      c.cleanCash += Math.floor(inv.value / 2);
       c.placeableInventory.splice(c.placeableInventory.indexOf(inv), 1);
-      this.sandbox.pushEvent(`Sold ${ESSENTIALS[inv.kind].label} for $${price.toLocaleString()} Clean Cash`, 'success');
+      this.sandbox.pushEvent(`Sold ${ESSENTIALS[inv.kind].label} for $${Math.floor(inv.value / 2).toLocaleString()} Clean Cash`, 'success');
     } else if (action === 'hide' || action === 'recover') {
       if (!this.nearHideoutHiddenStorage(local, home)) return info('Stand beside Hidden Storage.');
       const amount = action === 'hide' ? Math.min(c.dirtyCash, Math.max(0, hiddenCashCap(c) - c.safeDirtyCash - (c.moving ?? []).reduce((n, p) => n + p.cash, 0))) : -c.safeDirtyCash;
