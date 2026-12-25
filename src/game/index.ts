@@ -49,6 +49,7 @@ import { RadioDisplay } from './render/radioDisplay';
 import { bindAudioUnlock, createRadioPlayer, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
+import { removeRig } from './render/disposeRig';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
@@ -701,7 +702,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
     for (const [id, rig] of vehicleRigs) {
       if (!activeVehIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         vehicleRigs.delete(id);
       }
     }
@@ -725,7 +726,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const activeAgentIds = new Set(snap.agents.map((a) => a.id));
     for (const [id, rig] of agentRigs) {
       if (!activeAgentIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         agentRigs.delete(id);
       }
     }
@@ -760,7 +761,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const activeItemIds = new Set(snap.items.map((i) => i.id));
     for (const [id, rig] of itemRigs) {
       if (!activeItemIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         itemRigs.delete(id);
         culledWorldItems.delete(id);
       }
@@ -821,7 +822,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
     for (const [id, vis] of peerMeshes) {
       if (!activePeerIds.has(id)) {
-        scene.remove(vis.root);
+        removeRig(vis.root);
         peerMeshes.delete(id);
       }
     }
