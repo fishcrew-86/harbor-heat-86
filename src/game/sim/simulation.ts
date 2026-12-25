@@ -5,7 +5,7 @@ import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
-import { checkout, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
+import { checkout, homeDock, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
 import { FleetRun } from './fleet';
 import { fleetBay, newContract } from '../data/fleetConfig';
@@ -4167,6 +4167,7 @@ export class GameSimulation {
     }
     const lv = this.getLocalVehicle();
     let impounded: VehicleState | null = null;
+    let boatHome = false;
     if (lv) {
       // Caught in a car: it goes to the precinct impound lot as it is (no free repair) and you're
       // walked out of the front desk. A stolen car goes back to the street; it was never yours.
@@ -4191,6 +4192,7 @@ export class GameSimulation {
       }
       local.vehicleId = null; // a passenger is taken out of the friend's car (#238)
       local.pos = resolveCityPlacementVec3(this.city, 'hideout_agent_return');
+      boatHome = this.returnDockBoat();
     }
 
     const seizedDirty = this.career.dirtyCash;
@@ -4223,9 +4225,24 @@ export class GameSimulation {
     const took = [...(parcel ? [parcel] : []), ...tools.map(tool => UTILITY_TOOL_SHOP[tool].label), ...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
     const fineText = fine === 0 ? 'No fine' : `Fine $${fine.toLocaleString()}${toDebt > 0 ? ` ($${toDebt.toLocaleString()} to debt)` : ' paid'}`;
     this.sandbox.pushEvent(
-      `BUSTED · Seized: ${took.length > 0 ? took.join(', ') : 'nothing'} · ${fineText}${kept.length > 0 ? ` · Kept: ${names(kept).join(', ')}` : ''}${impounded ? ` · ${impounded.label} impounded: $${IMPOUND_FEE.toLocaleString()} at the precinct desk` : lv ? ' · Released at the precinct' : ' · Back at the hideout'}`,
+      `BUSTED · Seized: ${took.length > 0 ? took.join(', ') : 'nothing'} · ${fineText}${kept.length > 0 ? ` · Kept: ${names(kept).join(', ')}` : ''}${impounded ? ` · ${impounded.label} impounded: $${IMPOUND_FEE.toLocaleString()} at the precinct desk` : lv ? ' · Released at the precinct' : ` · Back at the hideout${boatHome ? ', with your boat at the dock' : ''}`}`,
       'alert'
     );
+  }
+
+  /** An island home's own boat goes back to its dock, fit to sail, or an arrest would leave you no way off. True when it moved. */
+  private returnDockBoat(): boolean {
+    const spawnId = `spawn_${homeDock(this.career)}_boat`;
+    const boat = this.vehicles.find((v) => v.id === spawnId);
+    const mooring = this.city.spawns.find((s) => s.id === spawnId);
+    if (!boat || !mooring || boat.driverId) return false;
+    const pos = { x: mooring.x, y: mooring.baseY, z: mooring.z };
+    if (!boat.disabled && distXZ(boat.pos, pos) < 12) return false;
+    Object.assign(boat, {
+      pos, vel: { x: 0, y: 0, z: 0 }, yaw: mooring.yaw, speed: 0, lastSafePos: { ...pos }, lastSafeYaw: mooring.yaw,
+      health: boat.disabled ? boat.maxHealth : boat.health, disabled: false,
+    });
+    return true;
   }
 
   private handleLocalHandOff(local: AgentState): void {

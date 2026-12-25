@@ -63,7 +63,12 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
 }
 
 export function isDockHome(c: Pick<CareerEconomyState, 'activeHideoutId'>) {
-  return HIDEOUT_AREAS.some(a => a.dock && c.activeHideoutId?.startsWith(a.id + '_unit_'));
+  return !!homeDock(c);
+}
+
+/** The dock Site of a home that can only be reached by boat */
+export function homeDock(c: Pick<CareerEconomyState, 'activeHideoutId'>) {
+  return HIDEOUT_AREAS.find(a => a.dock && c.activeHideoutId?.startsWith(a.id + '_unit_'))?.dock;
 }
 
 export function checkout(c: CareerEconomyState, offer: Offer): string | null {
