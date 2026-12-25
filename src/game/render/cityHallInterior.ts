@@ -129,6 +129,7 @@ export function dressCityHall(group: THREE.Group): void {
   }
   box(limestone, 21.8, 0.95, 4.8, 0, 7.6, -13.2); // portico entablature slab
   box(gold, 21.9, 0.1, 4.9, 0, 7.12, -13.2); // gold trim frieze
+  box(std(0xb08d45, 0.95), 21.6, 0.02, 4.6, 0, 7.06, -13.2); // its ceiling is matt: polished, the lobby's light shone back off it as a white glare
   // Classical pediment over the portico
   if (!front.art('lm_pediment', 0, 8.08, -15.15, Math.PI)) {
     for (let i = 0; i < 6; i++) box(limestone, 21.4 - i * 3.1, 0.32, 0.55, 0, 8.24 + i * 0.32, -15.35);

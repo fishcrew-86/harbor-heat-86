@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sampleHeightfield } from '../data/terrain';
 import type { CityConfig } from '../data/types';
 import { inRect, localToWorld, rng, SIDEWALK_TOP, SIDEWALK_W, streetLayout } from '../data/streetLayout';
 import { glowsAtNight } from './atmosphere';
@@ -323,7 +324,9 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
         cx >= district.minX && cx <= district.maxX && cz >= district.minZ && cz <= district.maxZ
       )) continue;
       const corners = [[x, z], [x + CELL, z], [x, z + CELL], [x + CELL, z + CELL], [cx, cz]];
-      const free = corners.every(([px, pz]) =>
+      // the patches are flat: on a slope (the islands' shores) they would hang over the ground people walk on
+      const level = corners.every(([px, pz]) => Math.abs((city.terrain && sampleHeightfield(city.terrain, px, pz)?.y) ?? 0) < 0.05);
+      const free = level && corners.every(([px, pz]) =>
         !inRoad(px, pz, SIDEWALK_W + 0.6) &&
         !inCanal(pz, 3) &&
         !walls.some((r) => inRect(r, px, pz)) &&

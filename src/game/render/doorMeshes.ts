@@ -205,7 +205,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
     frameMtx.makeRotationY(g.rotation.y).setPosition(def.x, def.baseY, def.z);
     places.add(g);
     const own = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, surface: THREE.Material, cast = false): Part => {
-      const p: Part = { part: new THREE.Object3D(), geometry, surface, cast };
+      const p: Part = { part: new THREE.Mesh(geometry, surface), geometry, surface, cast };
       parent.add(p.part);
       parts.push(p);
       return p;
@@ -216,14 +216,14 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       const metal = def.solid ? steel : shopMetal;
       (def.solid ? steelFrames : shopFrames).push(swingFrame(def).applyMatrix4(frameMtx));
       const transom = own(g, panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane);
-      transom.part.userData.shopGlass = def.id+'/top';
+      transom.part.userData = { shopGlass: def.id+'/top', glassPane: true, drawnElsewhere: true };
       const leafGeo = swingLeaf(def);
       const leafGlass = panes([post - half + 0.01, -post, def.solid ? 1.3 : 0.32, LEAF_HEIGHT - post]);
       const leaves = [1, -1].map((s) => {
         const leaf = own(g, leafGeo, metal);
         leaf.part.position.x = s * half;
         const window = own(leaf.part, leafGlass, pane);
-        window.part.userData.shopGlass = def.id+'/'+s;
+        window.part.userData = { shopGlass: def.id+'/'+s, glassPane: true, drawnElsewhere: true };
         return { leaf, window };
       });
       return {

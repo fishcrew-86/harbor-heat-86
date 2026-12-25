@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { playGameSfx } from '../audio/sfxPlayer';
 import type { ShopGlass } from '../sim/shopGlass';
-import type { Vec3 } from '../data/types';
+import type { CityConfig, Vec3 } from '../data/types';
 import { nightGlowSignature } from './atmosphere';
 import { DrawnTogether } from './drawTogether';
+import { BrokenGlass } from './brokenGlass';
 
 const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 const STREAK_SHOW_DIST = 102;
@@ -21,6 +22,8 @@ interface CullableStreak {
   y: number;
   z: number;
   hiddenByDist: boolean;
+  /** Light from the shop rather than glass: it stays when the window breaks */
+  stays: boolean;
 }
 
 /** What makes two see-through surfaces look alike */
@@ -39,11 +42,13 @@ export class GlassFx {
   private readonly instancedMeshes: THREE.InstancedMesh[] = [];
   private readonly sheets: DrawnTogether[] = [];
   private readonly cullableStreaks: CullableStreak[] = [];
+  private readonly leftovers: BrokenGlass;
   private readonly chip = new THREE.Object3D();
   private readonly shards = new THREE.InstancedMesh(
     new THREE.TetrahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xbcecff }), 384);
 
-  constructor(scene: THREE.Scene, root: THREE.Object3D) {
+  constructor(scene: THREE.Scene, root: THREE.Object3D, city: CityConfig) {
+    this.leftovers = new BrokenGlass(scene, city);
     this.register(root);
     this.shards.frustumCulled = false;
     this.shards.count = 0;
@@ -114,7 +119,7 @@ export class GlassFx {
       for (const mesh of list) {
         mesh.getWorldPosition(pos);
         const i = sheet.add(mesh.geometry, mesh.matrixWorld);
-        this.cullableStreaks.push({ show: (on) => sheet.show(i, on), id: String(mesh.userData.shopGlass), x: pos.x, y: pos.y, z: pos.z, hiddenByDist: false });
+        this.cullableStreaks.push({ show: (on) => sheet.show(i, on), id: String(mesh.userData.shopGlass), x: pos.x, y: pos.y, z: pos.z, hiddenByDist: false, stays: mesh.userData.glassGlow === true });
         mesh.removeFromParent();
       }
     }
@@ -157,7 +162,7 @@ export class GlassFx {
       if (!this.bursts.has(id)) {
         this.bursts.set(id, glass.historical.has(id) ? -Infinity : time);
         this.brokenIds.add(id);
-        for (const pane of this.panes) if (pane.userData.shopGlass === id) pane.visible = false;
+        for (const pane of this.panes) if (pane.userData.shopGlass === id && !pane.userData.glassGlow) pane.visible = false;
         const refs = this.instancedPanes.get(id);
         if (refs) {
           for (const ref of refs) {
@@ -165,17 +170,18 @@ export class GlassFx {
             ref.mesh.instanceMatrix.needsUpdate = true;
           }
         }
-        if (glass.historical.has(id)) continue;
+        this.leftovers.add(p, this.panes);
         const distance = Math.hypot(p.x-listener.x, p.z-listener.z, p.y-listener.y);
-        if (distance < 40) volume = Math.max(volume, (1-distance/40)**2);
+        if (distance < 40 && !glass.historical.has(id)) volume = Math.max(volume, (1-distance/40)**2);
       }
       const t = time-this.bursts.get(id)!;
+      const groundY = this.leftovers.show(p, t, viewer);
       if (t > 1.15) continue;
       const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
       for (let i=0; i<48 && count<mesh.instanceMatrix.count; i++) {
         const along = ((i*17%48)/48-0.5)*p.width + Math.sin(i*4)*t;
         const out = 0.09 + (0.45+i%9*0.27)*t;
-        const floor = p.y-p.height/2-0.3;
+        const floor = groundY+0.02;
         const y = p.y+((i*31%47)/47-0.5)*p.height + (i%8)*0.34*t - 4.9*t*t;
         if (y < floor) continue;
         chip.position.set(p.x+c*along+s*out, y, p.z-s*along+c*out);
@@ -186,7 +192,7 @@ export class GlassFx {
       }
     }
     for (const st of this.cullableStreaks) {
-      if (this.brokenIds.has(st.id)) {
+      if (this.brokenIds.has(st.id) && !st.stays) {
         st.show(false);
         continue;
       }
@@ -213,6 +219,7 @@ export class GlassFx {
       inst.geometry.dispose();
       inst.dispose();
     }
+    this.leftovers.dispose();
     this.shards.geometry.dispose();
     this.shards.material.dispose();
     this.shards.dispose();

@@ -288,7 +288,8 @@ export function shopKit(group: THREE.Group, b: BuildingDef, stockZ: number, coun
     kit.finish([...shop, ...rear], { casing: room.trim, casing_dark: darker(room.trim), wood, wood_dark: darker(wood), trim: 0xc9a45c, paint: 0x4c6068, paint_dark: 0x33434a }, (art) => {
       for (const f of [...shop, ...rear]) {
         art.run(f, 'skirting', 0.06, 0, { casing: 0x4a3d34, casing_dark: 0x352b25 });
-        art.run(f, 'rail', room.rail - 0.05, 0);
+        const open = f === shop[4] || f === shop[5] ? holes.filter(([a, z, sill, head]) => z > f.q0 && a < f.q1 && sill < room.rail + 0.05 && head > room.rail - 0.05) : [];
+        art.run({ ...f, doors: [...f.doors, ...open.map(([a, z, , head]): Face['doors'][number] => [a, z, head])] }, 'rail', room.rail - 0.05, 0); // not across the windows
         art.run(f, 'trim', CEIL - 0.005, 0);
       }
       for (const f of [face(0, 1, shopSide, -2.02, 2.02), face(0, -1, backSide, -2.02, 2.02), face(0, -1, iz, -1.95, 1.95)]) art.run(f, 'trim', CEIL - 0.005, 0);
