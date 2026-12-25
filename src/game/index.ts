@@ -47,6 +47,7 @@ import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { bindAudioUnlock, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
+import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
@@ -631,6 +632,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Cars and people are drawn between their last two sim poses, so motion is even at any refresh rate.
   const poses = new PoseInterpolator();
   const civilianSounds = new CivilianSounds();
+  const footsteps = new Footsteps(sim.city);
   const noInterp = params.get('interp') === '0';
 
   /** The friend's vehicle a passenger rides in, exactly as it's drawn, for the camera to follow (#238) */
@@ -819,6 +821,13 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
     }
     seatBoatCrews(snap);
+    // Footsteps (#593): yours, and friends' faded by distance
+    const walkers = [localWalker(snap.localAgent, Boolean(sim.rideAlong.ride))];
+    for (const p of snap.peers) {
+      const vis = peerMeshes.get(p.peerId);
+      if (vis) walkers.push(peerWalker(p, vis.motion));
+    }
+    footsteps.update(walkers, cameraRig.camera.position, playGameSfx);
 
     // Sync City Exit Bridge Status Light Gantries (Green = Open, Flashing Red = Blocked!)
     const curHour = townHours(sim.townClock);
