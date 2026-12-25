@@ -7,6 +7,7 @@
   {"name": "tile", "sound": "step/tile", "n": 12},
   {"name": "metal", "sound": "step/metal", "n": 12},
   {"name": "grass", "sound": "step/grass", "n": 12},
+  {"name": "leaves", "sound": "step/leaves", "n": 8},
   {"name": "land_concrete", "sound": "land/concrete", "n": 8},
   {"name": "land_wood", "sound": "land/wood", "n": 8},
   {"name": "land_grass", "sound": "land/grass", "n": 8},

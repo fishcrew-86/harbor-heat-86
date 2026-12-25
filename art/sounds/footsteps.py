@@ -8,12 +8,14 @@ commercial too, without credit. This cuts every single step out of those takes f
 where a second hit would start, so nothing plays a ghost step), gives each surface its own character and room, keeps
 only steps that are clearly different from each other, and levels each surface's steps alike.
 
-    pavement   concrete and stone steps with a little gravel grit under them, dry: outdoors, no room
-    tile       hard bright clicks with an indoor room tail
+    pavement   concrete and stone steps with gritty gravel scuff (3-6 kHz) under them, fully dry: outdoors, no room
+    tile       hard bright clicks with an audible indoor room tail (about half a second)
     wood       short, dull steps with a hint of a small room
-    boardwalk  old floorboards moved lower, ringing like hollow planks over water, with the plank knocking back
-    metal      boot steps on steel plate
-    grass      soft crunches, the top rolled off
+    boardwalk  old floorboards ringing as hollow planks (a woody knock at 200-800 Hz), the board knocking back
+    metal      boot steps on steel plate, each with a short ring
+    grass      a soft swish and rustle of grass and leaves (2-8 kHz), little low thud
+
+Every tail dies away on its own or over a fade of 50 ms or more: nothing stops dead.
 """
 import glob, os, re, sys
 import numpy as np, soundfile as sf
@@ -63,11 +65,19 @@ def steps_in(path, longest):
         if peak > 0.05 * SR or len(seg) < 0.08 * SR:  # a slow swell or a scrap: not a clean heel strike
             continue
         floor = np.minimum.accumulate(env[peak:])
-        again = np.nonzero((env[peak:] > floor + 8) & (np.arange(len(floor)) + peak > 0.06 * SR))[0]
+        again = np.nonzero((env[peak:] > floor + 8) & (np.arange(len(floor)) + peak > 0.08 * SR))[0]
         if len(again):
-            seg = seg[:max(int(0.06 * SR), peak + again[0] - int(0.005 * SR))]
-        cuts.append(seg)
+            seg = seg[:peak + again[0]]  # the second hit fades out below
+        cuts.append(fade_out(seg, 0.05))
     return cuts
+
+
+def fade_out(x, sec):
+    """Let the tail die away over `sec` (at most half the sound), never a hard stop"""
+    x = x.copy()
+    f = int(min(sec, len(x) / SR * 0.5) * SR)
+    x[-f:] *= np.cos(np.linspace(0, np.pi / 2, f)) ** 2
+    return x
 
 
 def takes(name, longest):
@@ -76,12 +86,9 @@ def takes(name, longest):
 
 
 def fit(x, sec):
-    """Exactly `sec` long: padded with silence or faded out at the end"""
+    """At most `sec` long, the last 60 ms faded out if it has to be shortened"""
     n = int(sec * SR)
-    x = np.concatenate([x, np.zeros(max(0, n - len(x)))])[:n]
-    f = int(min(0.05, sec * 0.3) * SR)
-    x[-f:] *= np.cos(np.linspace(0, np.pi / 2, f)) ** 2
-    return x
+    return fade_out(x[:n], 0.06) if len(x) > n else x
 
 
 def pitch(x, semitones):
@@ -107,7 +114,7 @@ def room(x, rt, wet, tone):
 
 def modes(x, freqs, decay, wet):
     """A body ringing after the hit: planks, a steel deck"""
-    t = np.arange(int(decay * 4 * SR)) / SR
+    t = np.arange(int(decay * 7 * SR)) / SR  # long enough to die away (-60 dB) on its own
     ir = sum(np.sin(2 * np.pi * f * (1 + rng.uniform(-0.04, 0.04)) * t) * np.exp(-t / (decay * (1 - 0.15 * k))) for k, f in enumerate(freqs))
     ir /= np.sqrt(np.sum(ir * ir))
     body = fftconvolve(x, ir)
@@ -116,10 +123,15 @@ def modes(x, freqs, decay, wet):
 
 
 def planks(x):
-    """Hollow boards over water: lower, a boom of the planks, and the board knocking back a moment later"""
-    x = modes(pitch(x, -2), [92, 141, 218, 333], 0.07, 0.35)
-    knock = lp(x[:int(0.05 * SR)], 900)
-    return layer(x, knock, -9, at=rng.uniform(0.045, 0.075))
+    """Hollow boards over water: the plank's woody knock (200-800 Hz) ringing on, and the board knocking back a moment
+    later. No low boom: that reads as earth, not wood."""
+    x = modes(hp(x, 160), [236, 395, 571, 788], 0.045, 0.5)
+    knock = bp(x[:int(0.04 * SR)], 300, 900)
+    return layer(x, knock, -8, at=rng.uniform(0.05, 0.08))
+
+
+def bp(x, lo, hi):
+    return sosfiltfilt(butter(2, [lo, hi], 'band', fs=SR, output='sos'), x)
 
 
 def bright(x, amount):
@@ -153,6 +165,8 @@ def level(seg, db):
     loudest = np.sqrt(np.convolve(heard * heard, np.ones(n) / n, mode='valid').max())
     seg = seg * 10 ** (db / 20) / (loudest + 1e-9)
     seg[:int(0.001 * SR)] *= np.linspace(0, 1, int(0.001 * SR))
+    seg = np.trim_zeros(seg, 'b')
+    seg = fade_out(seg, 0.03)  # what is left of the tail by now is far down: this only keeps the very end clean
     return seg / max(1, np.abs(seg).max() / 0.89)
 
 
@@ -165,25 +179,26 @@ def alternate(*pools):
 grit = takes('gravel', 0.2)
 metal_steps = takes('metal', 0.4)
 stone_steps = takes('stone', 0.25)
+leaves = takes('leaves', 0.3)
 land_concrete = takes('land_concrete', 0.5)
 
 # name: (the candidate steps, how many different ones to keep, level dBFS)
 SURFACES = {
-    'pavement': (lambda: [fit(layer(hp(s, 90), grit[i % len(grit)], -15, at=0.004), 0.24)
-                          for i, s in enumerate(alternate(takes('concrete', 0.24), stone_steps))], 8, -17),
-    'tile': (lambda: [fit(room(bright(hp(s, 100), 0.6), 0.55, 0.3, 6500), 0.6) for s in takes('tile', 0.22)], 8, -16.5),
-    'wood': (lambda: [fit(room(lp(hp(s, 70), 3200), 0.28, 0.16, 2400), 0.32) for s in takes('wood', 0.16)], 8, -18),
-    'boardwalk': (lambda: [fit(lp(planks(hp(s, 50)), 5000), 0.5) for s in takes('floorboard', 0.36)], 8, -17),
-    'metal': (lambda: [fit(hp(s, 70), 0.4) for s in metal_steps], 8, -16),
-    'grass': (lambda: [fit(lp(hp(s, 80), 5500), 0.3) for s in takes('grass', 0.3)], 8, -19.5),
-    'land_pavement': (lambda: [fit(layer(hp(s, 50), stone_steps[i % len(stone_steps)], -6), 0.45)
-                               for i, s in enumerate(land_concrete)], 4, -14),
-    'land_tile': (lambda: [fit(room(bright(hp(s, 60), 0.5), 0.6, 0.3, 6500), 0.8) for s in land_concrete], 4, -14),
-    'land_metal': (lambda: [fit(modes(layer(hp(s, 50), metal_steps[i % len(metal_steps)], 0), [415, 683, 1129, 1871, 2650], 0.12, 0.35), 0.8)
+    'pavement': (lambda: [fit(layer(hp(s, 150), bp(grit[i % len(grit)], 2800, 6500), -4, at=0.003), 0.3)
+                          for i, s in enumerate(alternate(takes('concrete', 0.26), stone_steps))], 8, -17),
+    'tile': (lambda: [room(bright(hp(s, 120), 0.8), 0.55, 0.7, 7000) for s in takes('tile', 0.22)], 8, -16.5),
+    'wood': (lambda: [room(lp(hp(s, 90), 3200), 0.28, 0.2, 2400) for s in takes('wood', 0.18)], 8, -18),
+    'boardwalk': (lambda: [lp(planks(s), 6000) for s in takes('floorboard', 0.3)], 8, -17),
+    'metal': (lambda: [modes(hp(s, 90), [523, 867, 1338, 2104], 0.05, 0.3) for s in metal_steps], 8, -16),
+    'grass': (lambda: [fit(layer(hp(s, 320), hp(leaves[i % len(leaves)], 1800), -4, at=0.005), 0.35)
+                       for i, s in enumerate(takes('grass', 0.3))], 8, -19.5),
+    'land_pavement': (lambda: [layer(hp(s, 60), stone_steps[i % len(stone_steps)], -6) for i, s in enumerate(land_concrete)], 4, -14),
+    'land_tile': (lambda: [room(bright(hp(s, 70), 0.6), 0.6, 0.6, 7000) for s in land_concrete], 4, -14),
+    'land_metal': (lambda: [modes(layer(hp(s, 60), metal_steps[i % len(metal_steps)], 0), [415, 683, 1129, 1871, 2650], 0.12, 0.35)
                             for i, s in enumerate(land_concrete)], 4, -13),
-    'land_wood': (lambda: [fit(room(lp(hp(s, 50), 3500), 0.3, 0.14, 2400), 0.55) for s in takes('land_wood', 0.5)], 4, -14.5),
-    'land_boardwalk': (lambda: [fit(lp(planks(hp(s, 40)), 5000), 0.7) for s in takes('land_wood', 0.5)], 4, -14),
-    'land_grass': (lambda: [fit(lp(hp(s, 50), 2800), 0.5) for s in alternate(takes('land_grass', 0.5), takes('land_soft', 0.4))], 4, -18),
+    'land_wood': (lambda: [room(lp(hp(s, 60), 3500), 0.3, 0.16, 2400) for s in takes('land_wood', 0.5)], 4, -14.5),
+    'land_boardwalk': (lambda: [lp(planks(s), 6000) for s in takes('land_wood', 0.5)], 4, -14),
+    'land_grass': (lambda: [fit(lp(hp(s, 60), 2800), 0.5) for s in alternate(takes('land_grass', 0.5), takes('land_soft', 0.4))], 4, -18),
 }
 
 os.makedirs(out, exist_ok=True)

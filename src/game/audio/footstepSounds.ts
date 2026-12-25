@@ -13,12 +13,13 @@ const FILES = import.meta.glob<string>('../../assets/sounds/steps/*.ogg', { eage
 
 /**
  * How each gait treads: its level, its pitch range and its band. A slow step is a light one: much quieter, with the
- * weight (lows) and the snap (highs) taken out. A car passing close covers a walk for a moment.
+ * weight (lows) and the snap (highs) taken out. A walk is rolled off over 6.5 kHz, so a car passing close covers it
+ * for a moment, highs and all.
  */
 const TREAD: Record<Gait, { gain: number; rate: [number, number]; highpass: number; lowpass: number }> = {
-  slow: { gain: 0.065, rate: [0.97, 1.02], highpass: 220, lowpass: 2600 },
-  walk: { gain: 0.17, rate: [0.97, 1.03], highpass: 20, lowpass: 14000 },
-  sprint: { gain: 0.24, rate: [1.0, 1.06], highpass: 20, lowpass: 18000 },
+  slow: { gain: 0.041, rate: [0.97, 1.02], highpass: 220, lowpass: 2600 },
+  walk: { gain: 0.107, rate: [0.97, 1.03], highpass: 20, lowpass: 6500 },
+  sprint: { gain: 0.15, rate: [1.0, 1.06], highpass: 20, lowpass: 11000 },
 };
 /** Under a door, a reload or a car going by; a gunshot is far over all of it */
 const LAND_GAIN = 0.35;
