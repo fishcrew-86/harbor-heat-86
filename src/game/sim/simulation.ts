@@ -2385,7 +2385,8 @@ export class GameSimulation {
   }
 
   private spawnAiFleetVan(slot = Math.max(1, this.career.aiFleetCount)): void {
-    const id = `fleet_van_${this.vehicles.length + 1}`;
+    // by hire slot: the number of cars in town goes down again, and two vans must never share an id
+    const id = `fleet_van_${slot}`;
     const spec = VEHICLE_ARCHETYPES.van;
     const car: VehicleState = {
       id,
