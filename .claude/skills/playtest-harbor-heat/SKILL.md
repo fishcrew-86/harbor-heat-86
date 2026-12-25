@@ -23,7 +23,8 @@ Full reference: `docs/AGENT_PLAYTEST.md`. Harness code: `src/game/harness/`.
    - Travel: `goto <target> --fast` (POI id, alias like `hideout`/`fence`/`bank`/`lab`/`chop_shop`/`recycling`, `job`, item/vehicle id, or `x,z`).
    - Buttons: `press interact` (E), `press enter_exit` (F), `press slot_2`, `press fire`, …
    - Fine control: `hold throttle=1 steer=-0.4 for=1.5`
-   - Menus: `menu accept_freight`, `menu buy_tool:drill`, …
+   - Phone: `menu accept_freight`, …
+   - Items and counters: `press interact` opens the screen, again does its main action; other buttons with `screen order drill`, `screen take`, …
 4. Check the `goto` result status: `arrived` / `stuck` / `timeout` / `busted`. On `stuck`, `observe`, then `hold` to back out or try another route.
 
 ## Rules
@@ -39,7 +40,7 @@ One shot per call, no server needed. Read the printed PNG paths with your image 
 
 - `npm run look -- list` shows what can be inspected.
 - 3D model: `npm run look -- model vehicle:van item:freight_pallet path/to/new.glb`. Check the contact sheet, `sizeM`, and `warnings`.
-- UI: `npm run look -- ui hideout phone top-right --do "cheat dirty=20000"`. Check the image and the extracted `text`.
+- UI: `npm run look -- ui phone top-right --do "cheat dirty=20000"`, or an item screen: `npm run look -- ui screen --do "cheat station=laptop"`. Check the image and the extracted `text`.
 - Scene: `npm run look -- scene --view canal_stunt:side --do "goto bank"`. Repeat `--view` for more angles.
 - Sound: `npm run look -- sound sfx:siren_wail path/to/new.wav`. Read the spectrogram PNG, `summary`, and `warnings`.
 

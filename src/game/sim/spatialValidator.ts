@@ -93,7 +93,9 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
     }
     for (let j = i + 1; j < city.buildings.length; j++) {
       const o = city.buildings[j];
-      if (boxesOverlapXZ(b.x, b.z, b.width, b.depth, o.x, o.z, o.width, o.depth)) {
+      // one may stand on the other's roof (a tower's crown), but not share its height
+      const apart = b.baseY >= o.baseY + o.height - TOLERANCE || o.baseY >= b.baseY + b.height - TOLERANCE;
+      if (!apart && boxesOverlapXZ(b.x, b.z, b.width, b.depth, o.x, o.z, o.width, o.depth)) {
         issues.push({ severity: 'error', code: 'BUILDING_OVERLAP', entityId: b.id, message: `Building ${b.id} overlaps ${o.id}` });
       }
     }
@@ -386,6 +388,17 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
       if (sp.baseY + 1.8 <= box.minY || sp.baseY + 0.3 >= box.maxY) continue;
       if (sp.x >= box.minX - 1.5 && sp.x <= box.maxX + 1.5 && sp.z >= box.minZ - 2.3 && sp.z <= box.maxZ + 2.3) {
         issues.push({ severity: 'error', code: 'SPAWN_IN_COLLIDER', entityId: sp.id, message: `Spawn ${sp.id} overlaps collider ${box.id}` });
+      }
+    }
+    // nothing may be left in the way up a ramp: its foot, and a car's length more than its clear approach
+    for (const r of city.ramps) {
+      if (r.stairs || Math.abs(sp.baseY - r.baseY) > 1) continue;
+      const dx = sp.x - r.x;
+      const dz = sp.z - r.z;
+      const along = dx * r.dirX + dz * r.dirZ + r.length / 2; // from the foot, up the ramp
+      const across = Math.abs(dx * r.dirZ - dz * r.dirX);
+      if (along > -(r.approachClearance + 5) && along < r.length && across < r.width / 2 + 2.5) {
+        issues.push({ severity: 'error', code: 'SPAWN_ON_RAMP', entityId: sp.id, message: `Spawn ${sp.id} blocks the way up ${r.id}` });
       }
     }
     for (let j = i + 1; j < city.spawns.length; j++) {
