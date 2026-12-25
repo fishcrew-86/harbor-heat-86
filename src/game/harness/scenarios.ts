@@ -3431,8 +3431,8 @@ const scenarios: Scenario[] = [
       const ram = h.sim.vehicles.find((v) => v.driverId && v.driverId !== h.sim.getLocalAgent().id)!;
       expect(ram, 'need a bot car to ram the sedan');
       const fwd = { x: Math.sin(sedan.yaw), z: Math.cos(sedan.yaw) };
-      // Both vehicles approach so the first bumper contact delivers a hard hit to the sedan.
-      sedan.vel = { x: fwd.x * 30, y: 0, z: fwd.z * 30 };
+      // Both vehicles approach, the gang car faster: it does the ramming, so the sedan takes the hard hit.
+      sedan.vel = { x: fwd.x * 20, y: 0, z: fwd.z * 20 };
       ram.pos = { x: sedan.pos.x + fwd.x * 7, y: sedan.pos.y, z: sedan.pos.z + fwd.z * 7 };
       ram.yaw = sedan.yaw + Math.PI;
       ram.vel = { x: -fwd.x * 30, y: 0, z: -fwd.z * 30 };
