@@ -2736,8 +2736,8 @@ export class GameSimulation {
       { spawnId: 'spawn_bot_pier_rats', id: 'bot_pier_rats', name: 'Pier Rats Driver', gang: 'pier_rats' },
       { spawnId: 'spawn_bot_scrapyard_kings', id: 'bot_scrapyard_kings', name: 'Scrapyard Kings Driver', gang: 'scrapyard_kings' },
       { spawnId: 'spawn_bot_chrome_alley', id: 'bot_chrome_alley', name: 'Chrome Alley Crew Driver', gang: 'chrome_alley_crew' },
-      { spawnId: 'spawn_police_1', id: 'bot_police_1', name: 'Cyber-Precinct Unit 01', gang: null, police: true },
-      { spawnId: 'spawn_police_2', id: 'bot_police_2', name: 'Cyber-Precinct Unit 02', gang: null, police: true },
+      { spawnId: 'spawn_police_1', id: 'bot_police_1', name: 'Metro Police Unit 01', gang: null, police: true },
+      { spawnId: 'spawn_police_2', id: 'bot_police_2', name: 'Metro Police Unit 02', gang: null, police: true },
     ];
 
     for (const bd of botDefs) this.spawnDriver(bd);
@@ -4088,8 +4088,8 @@ export class GameSimulation {
       const vaultDoor = this.doors.find((d) => d.def.id === LAB_VAULT_DOOR);
       if (vaultDoor && node.id === 'heist_synchem_lab') vaultDoor.hold = 45;
       this.sandbox.pushEvent(carried
-        ? 'LAB VAULT BREACHED! Acquired high-value Cyber-Tech Stash Crate!'
-        : 'LAB VAULT BREACHED! Your hands are full: the Cyber-Tech Stash Crate is at your feet.', 'success');
+        ? 'LAB VAULT BREACHED! Acquired high-value Tech Crate!'
+        : 'LAB VAULT BREACHED! Your hands are full: the Tech Crate is at your feet.', 'success');
     } else {
       this.career.dirtyCash += node.rewardValue;
       this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');

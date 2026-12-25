@@ -3621,7 +3621,7 @@ const scenarios: Scenario[] = [
       expect(h.observe().heist, 'lab heist did not start');
       h.wait(7.5);
       let o = h.observe();
-      expect(o.player.hands.some((s) => s.includes('Cyber-Tech Stash')), `no stash crate: ${o.events}`);
+      expect(o.player.hands.some((s) => s.includes('Tech Crate')), `no stash crate: ${o.events}`);
       expect(o.heat >= 1, 'heist should raise heat');
       const before = h.sim.career.dirtyCash;
       const r = h.goto('fence', { fast: true, timeoutSec: 200 });
@@ -3694,7 +3694,7 @@ const scenarios: Scenario[] = [
         h.cheatStation('hidden_safe');
         h.use();
         h.use();
-        expect(c().hiddenItems.length === 2 && !hands().includes('Cyber-Tech'), `both crates should be hidden: ${c().hiddenItems.length} hidden, hands ${hands()}`);
+        expect(c().hiddenItems.length === 2 && !hands().includes('Tech Crate'), `both crates should be hidden: ${c().hiddenItems.length} hidden, hands ${hands()}`);
         expect(hands().includes('Sidearm'), `the pistol stays on you: ${hands()}`);
 
         // tier 1 holds 2: a third stays in your hands, and dirty cash still stashes past it

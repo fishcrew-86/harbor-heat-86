@@ -38,10 +38,10 @@ export const UTILITY_TOOL_SHOP: Record<
     description: 'Cast at fishing spots marked on the map.',
   },
   mask: {
-    label: 'Cyber Mask [X]',
+    label: 'Mask [X]',
     costDirty: 800,
     costClean: 1000,
-    description: 'Conceals identity during street jobs; flags you to Cyber-Precinct patrols in the City.',
+    description: 'Conceals identity during street jobs; flags you to Metro Police patrols in the City.',
   },
   lockpick: {
     label: 'Lockpick Kit',
@@ -126,7 +126,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   cyber_stash: {
     kind: 'cyber_stash',
     category: 'compact',
-    label: 'Cyber-Tech Stash Crate',
+    label: 'Tech Crate',
     value: 9500,
     colorHex: 0x06b6d4,
     illicit: true,
