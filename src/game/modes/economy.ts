@@ -5,6 +5,7 @@ import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
+import { mendCareer } from './saveGuard';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
@@ -39,6 +40,15 @@ export function readSuspendedSave(state: CareerEconomyState): { career: CareerEc
 }
 /** Saves written before the Harbor Heat '86 rename; read once so nobody loses progress. */
 const LEGACY_STORAGE_KEY = 'chrome_harbor_sandbox_v1';
+
+/** The browser's storage; null when there is none, or when the browser blocks it (then even looking at it throws) */
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /** Mark a non-local player session's career so saveCareerToStorage never writes it to localStorage. */
 export function markEphemeralCareer(state: CareerEconomyState): void {
@@ -112,7 +122,7 @@ export function loadCareerFromStorage(bayIndex = 1, profile?: string): CareerEco
 /** Whether this profile has been played before (#563) */
 export function hasSavedCareer(profile: string): boolean {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(`${STORAGE_KEY}:${profile}`) !== null;
+    return (storage()?.getItem(`${STORAGE_KEY}:${profile}`) ?? null) !== null;
   } catch {
     return false;
   }
@@ -126,7 +136,7 @@ export function hasSavedCareer(profile: string): boolean {
 export function careerProfileForBay(base: string, bay: number | undefined, bays: readonly { bayIndex: number }[]): string {
   const ownSave = (index: unknown) => index !== 1 && bays.some((b) => b.bayIndex === index);
   const profileOf = (index: number) => `${base}-bay${index}`;
-  if (typeof localStorage !== 'undefined') {
+  if (storage()) {
     try {
       const shared = localStorage.getItem(`${STORAGE_KEY}:${base}`);
       const owner = shared ? JSON.parse(shared).bayIndex : undefined;
@@ -142,7 +152,7 @@ export function careerProfileForBay(base: string, bay: number | undefined, bays:
 
 /** Pure, lossless save migration (preserves heat, raids, bayIndex, and schemaVersion > 2). */
 export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex = 1): CareerEconomyState {
-  const parsed = { ...raw } as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown; session?: unknown };
+  const parsed = mendCareer(raw, createInitialCareerState(fallbackBayIndex)) as Partial<CareerEconomyState> & { syndicateDebt?: number; ownedVehicleArchetypes?: unknown; session?: unknown };
   delete parsed.session; // not part of the career: see readSuspendedSave
   // Migrate pre-rename saves (Syndicate Debt -> Loan Shark Debt)
   if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
@@ -183,11 +193,13 @@ export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex
 }
 
 function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyState {
-  if (typeof localStorage === 'undefined') return createInitialCareerState(bayIndex);
+  if (!storage()) return createInitialCareerState(bayIndex);
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(key) ?? (key === STORAGE_KEY ? localStorage.getItem(LEGACY_STORAGE_KEY) : null);
+    raw = localStorage.getItem(key) ?? (key === STORAGE_KEY ? localStorage.getItem(LEGACY_STORAGE_KEY) : null);
     if (!raw) return createInitialCareerState(bayIndex);
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed !== 'object' || !parsed || Array.isArray(parsed)) throw new Error('not a save');
     const migrated = migrateCareerSave(parsed, bayIndex);
     const career: CareerEconomyState = {
       ...migrated,
@@ -199,7 +211,14 @@ function readCareerFromStorage(bayIndex: number, key: string): CareerEconomyStat
     };
     if (parsed.session) suspendedSaves.set(career, raw);
     return career;
-  } catch {
+  } catch (error) {
+    console.warn(`Could not read the save: ${error}`);
+    try {
+      // the new game is about to be saved over it
+      if (raw) localStorage.setItem(`${key}:unreadable`, raw);
+    } catch {
+      // no room for a copy
+    }
     return createInitialCareerState(bayIndex);
   }
 }
@@ -219,7 +238,10 @@ export function migrateCareerForCity(state: CareerEconomyState, city: CityConfig
 
   // 2. Owned fronts & daily laundering counters
   const validFrontIds = new Set(city.frontBusinesses.map((f) => f.id));
-  state.ownedFrontIds = Array.from(new Set(state.ownedFrontIds.filter((id) => validFrontIds.has(id))));
+  const fronts = Array.from(new Set([...state.ownedFrontIds, ...((state.kept?.ownedFrontIds ?? []) as string[])]));
+  state.ownedFrontIds = fronts.filter((id) => validFrontIds.has(id));
+  const unknownFronts = fronts.filter((id) => !validFrontIds.has(id)); // another version's: bought and paid for
+  if (unknownFronts.length || state.kept?.ownedFrontIds) state.kept = { ...state.kept, ownedFrontIds: unknownFronts };
   for (const id of Object.keys(state.launderedTodayByFront)) {
     if (!validFrontIds.has(id)) delete state.launderedTodayByFront[id];
   }
@@ -415,22 +437,25 @@ export function takeFromStash(state: CareerEconomyState): { ok: boolean; msg: st
   return { ok: true, msg: `Took $${amount.toLocaleString()} Dirty Cash from the stash.` };
 }
 
-export function saveCareerToStorage(state: CareerEconomyState): void {
-  if (typeof localStorage === 'undefined' || ephemeralCareers.has(state)) return;
+/** Returns false when the browser wouldn't take it: storage full or blocked */
+export function saveCareerToStorage(state: CareerEconomyState): boolean {
+  if (ephemeralCareers.has(state)) return true;
   const writer = sessionWriters.get(state);
-  if (writer?.hold()) return;
+  if (writer?.hold()) return true;
   try {
+    if (typeof localStorage === 'undefined') return true; // no browser: the headless game
     if (!state.schemaVersion || state.schemaVersion < SAVE_SCHEMA_VERSION) state.schemaVersion = SAVE_SCHEMA_VERSION;
     localStorage.setItem(careerStorageKeys.get(state) ?? STORAGE_KEY, JSON.stringify(writer ? { ...state, session: writer.capture() } : state));
+    return true;
   } catch {
-    // ignore quota errors
+    return false;
   }
 }
 
 /** The save as it is in storage right now, whoever wrote it last */
 export function storedSave(state: CareerEconomyState): string | null {
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage.getItem(careerStorageKeys.get(state) ?? STORAGE_KEY);
+    return storage()?.getItem(careerStorageKeys.get(state) ?? STORAGE_KEY) ?? null;
   } catch {
     return null;
   }
