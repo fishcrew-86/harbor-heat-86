@@ -1,5 +1,5 @@
 import { HARBOR_CITY } from '../data/harborCity';
-import { handOverCareer, receiveCareer, saveCareerToStorage, saveTownClock } from '../modes/economy';
+import { handOverCareer, receiveCareer, saveCareerToStorage } from '../modes/economy';
 import { BayTab, CLAIM_MS, HANDOVER_MS, type TabEnv } from '../net/bayTabs';
 import { GameSimulation } from '../sim/simulation';
 import { withSavedCareer } from './saveFixture';
@@ -289,7 +289,7 @@ export const bayTabScenarios: { name: string; run: () => void | Promise<void> }[
       a.career.cleanCash = 1;
       saveCareerToStorage(a.career);
       a.career.townClock = { timeSec: 1, day: 99 } as never;
-      saveTownClock(a.career);
+      saveCareerToStorage(a.career);
       const after = open().career;
       expect(after.cleanCash === cash + 50 && after.townClock?.day !== 99, 'the old tab wrote over the save');
       receiveCareer('bay-tab', null);

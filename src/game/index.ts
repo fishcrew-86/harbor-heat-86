@@ -67,7 +67,7 @@ import { createNearDetail } from './render/nearDetail';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { HARBOR_CITY } from './data/harborCity';
-import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer, saveTownClock } from './modes/economy';
+import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer } from './modes/economy';
 import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
 import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
 import { reloadAndTake, type BayTab } from './net/bayTabs';
