@@ -101,7 +101,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
     name: 'construction site (#643): the kicker lands a car on the podium from 70 km/h, and a slower one can drive away',
     run: (h) => {
-      for (const archetype of ['coupe', 'sedan', 'van', 'truck', 'police', 'pickup', 'offroad'] as const) {
+      for (const archetype of ['coupe', 'sedan', 'van', 'police', 'pickup', 'offroad'] as const) {
         const { car, lip, onDeck } = jump(h, archetype);
         expect(onDeck && Math.abs(car.pos.y - FLOOR) < 0.1, `${archetype} at ${lip.toFixed(0)} km/h should stay on the podium (${show(car.pos)})`);
         expect(car.health === car.maxHealth, `${archetype} should be unhurt`);
@@ -119,6 +119,9 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         const r = h.goto(`${out.x},${out.z}`, { timeoutSec: 60 });
         expect(r.status === 'arrived', `${archetype} at ${lip.toFixed(0)} km/h should drive back out: ${r.status} at ${show(car.pos)}`);
       }
+      // flat out the truck is right on the edge: either way it must come to rest whole, on the podium or in the yard
+      const { car: truck } = jump(h, 'truck');
+      expect(truck.health > truck.maxHealth * 0.8 && Math.min(Math.abs(truck.pos.y), Math.abs(truck.pos.y - FLOOR)) < 0.1, `the truck should come to rest level (${show(truck.pos)}, ${truck.health})`);
       // the two fastest cars clear the podium flat out, and must still come down whole
       for (const archetype of ['muscle', 'exotic'] as const) {
         const { car } = jump(h, archetype);

@@ -102,8 +102,8 @@ export const pieces: WorksPiece[] = [
   // barriers down both sides of the run-up point the way to the kicker
   ...[-242.6, -239.4, -236.2].flatMap((x) => [at('jersey', x, -75.4), at('jersey', x, -93.6)]),
   // the yard office and stores, north of the run-up
-  at('cabins', -238.6, -99.8), at('cabin', -238.6, -103.6), at('loo', -233.4, -101.4), at('loo', -231.8, -101.4), at('fuel', -228.6, -103), at('timber', -243, -96.4), at('timber', -239.4, -96.4),
-  at('digger', -225.4, -97.6), at('heap', -219, -101.4), at('culverts', -228.6, -99.4), at('drum', -232, -96), at('skip', -205, -101.4),
+  at('cabins', -228.6, -103.4), at('cabin', -236.2, -103.4), at('loo', -224.1, -103.4), at('loo', -222.6, -103.4), at('fuel', -234.4, -99.6), at('timber', -243, -96.4), at('timber', -239.4, -96.4),
+  at('digger', -225.4, -97.6), at('heap', -219, -101.4), at('culverts', -239.2, -99.6), at('drum', -232, -96), at('skip', -242.4, -103.4),
   // between the crane and the haul ramp
   at('pipes', -173.5, -98.4), at('culverts', -164.6, -98.6), at('digger', -153.6, -98.2), at('heap', -142.6, -97.6), at('rebar', -196.4, -100.6), at('blocks', -180.4, -97.6), at('blocks', -180.4, -99.4),
   // stores in the dry under the frame
@@ -136,7 +136,7 @@ const run = (kind: FenceRun['kind'], axis: FenceRun['axis'], line: number, from:
   ({ id: `${ID}_${kind}_${axis}_${Math.round(-line)}_${Math.round(-from)}`, kind, axis, at: line, from, to });
 export const fence: FenceRun[] = [
   // low by the jump, so whoever drives by sees the kicker
-  run('hoarding', 'z', FENCE.x0, GATES.portal.z1, -101), run('wall', 'z', FENCE.x0, -101, GATES.jump.z0),
+  run('wall', 'z', FENCE.x0, GATES.portal.z1, GATES.jump.z0),
   run('wall', 'z', FENCE.x0, GATES.jump.z1, -62), run('hoarding', 'z', FENCE.x0, -62, FENCE.z1),
   run('wall', 'x', FENCE.z1, FENCE.x0, -231), run('hoarding', 'x', FENCE.z1, -231, -219), run('wall', 'x', FENCE.z1, -219, -201), run('hoarding', 'x', FENCE.z1, -201, -183),
   run('wall', 'x', FENCE.z1, -183, -165), run('hoarding', 'x', FENCE.z1, -165, GATES.south.x0), run('hoarding', 'x', FENCE.z1, GATES.south.x1, -140.4), run('wall', 'x', FENCE.z1, -140.4, FENCE.x1),

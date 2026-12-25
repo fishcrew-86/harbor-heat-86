@@ -163,7 +163,7 @@ const lamp = (g, x, y) => { box(g, 'metal_dark', 0.34, 0.14, 0.34, x, y, 0); tur
   for (const i of range(6)) box(g, 'glow_warm', 0.62, 0.46, 0.62, -2 - i * 2.02, 1.2, 0);
 }
 { const g = 'cs_crane_lamp'; for (const s of [-1, 1]) { box(g, 'metal_dark', 0.16, 0.3, 0.5, s * 1.08, 0, 0); box(g, 'glow_red', 0.7, 0.8, 0.8, s * 1.45, 0, 0, 0.1); } }
-for (const s of [-1, 1]) for (const y of [0.4, 1.9]) box('cs_crane_bulbs', 'glow_warm', 0.4, 0.4, 0.4, s * 1.05, y, s * 1.05); // a pair of bulbs for each mast section
+for (const s of [-1, 1]) box('cs_crane_bulbs', 'glow_warm', 0.4, 0.4, 0.4, s * 1.05, 0.4, s * 1.05); // a pair of bulbs up the mast
 
 /* ---------------- things standing about ---------------- */
 { const g = 'cs_tank', y = 1.72, R = 1.36;
