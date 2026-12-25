@@ -507,6 +507,16 @@ function buildLayout(city: CityConfig): StreetLayout {
     }
   }
 
+  // Nothing stands in a gate's opening. Moved last, and never dropped, so every other prop keeps its id and spot.
+  for (const { axis, at, from, to } of city.kerbGates ?? []) {
+    const across = axis === 'x' ? 'z' : 'x';
+    for (const p of props) {
+      if (p.asset === 'litter' || Math.abs(p[across] - at) > SIDEWALK_W + 1 || p[axis] < from || p[axis] > to) continue;
+      const past = p.asset === 'street_lamp' ? 1 : 3;
+      p[axis] = p[axis] - from < to - p[axis] ? from - past : to + past;
+    }
+  }
+
   // A tunnel's openings come last: they take away what would stand in the hole, and everything else stays where it was
   const holes = (city.tunnels ?? []).flatMap((t) => t.openings.map((o) => rectOf(o.x, o.z, o.width, o.depth, 1)));
   if (holes.length) {

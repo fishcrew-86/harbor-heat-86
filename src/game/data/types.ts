@@ -387,6 +387,8 @@ export interface CityConfig {
   props: PropDef[];
   /** Solid boxes that aren't a prop, wall or pillar: beams and girders up in the air (#643) */
   solids?: import('../sim/math').SolidBox[];
+  /** Openings in a kerb-side fence: lamps and street furniture slide along the kerb to clear them (#643) */
+  kerbGates?: { axis: 'x' | 'z'; at: number; from: number; to: number }[];
   spawns: SpawnPointDef[];
   roadGraph: RoadGraphNode[];
   /** What lies below the street (#643) */

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { FENCE, fence, FLOOR, GATES, HAUL_RAMP, KICKER, pieces, PODIUM, PORTAL, stairs, WORKS_ID } from '../data/constructionSite';
-import { pedestrianCrossings } from '../data/streetLayout';
+import { pedestrianCrossings, streetLayout } from '../data/streetLayout';
 import type { Bake } from '../sim/pedestrianNav';
 import { createPopulation } from '../sim/pedestrians';
 import { navFile } from './bakeNav';
@@ -60,6 +60,10 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     name: 'construction site (#643): a car, a van and a truck drive in and out through every opening',
     run: (h) => {
       const gates = ['gate_portal', 'gate_jump', 'gate_haul', 'gate_south'];
+      for (const { axis, at, from, to } of h.sim.city.kerbGates!) for (const p of streetLayout(h.sim.city).props) {
+        const across = axis === 'x' ? 'z' : 'x';
+        expect(p.asset === 'litter' || Math.abs(p[across] - at) > 4 || p[axis] < from || p[axis] > to, `${p.id} stands in a gate at ${p.x}, ${p.z}`);
+      }
       for (const id of gates) for (const archetype of ['sedan', 'van', 'truck'] as const) {
         const gate = node(h, id), street = gate.approach!.via![0];
         const dir = { x: Math.sin(gate.yaw), z: Math.cos(gate.yaw) };
