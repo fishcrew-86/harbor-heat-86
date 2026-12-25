@@ -152,13 +152,14 @@ export class StickUps {
     return true;
   }
 
-  prompt(gunmen: readonly Gunman[], tills: Tills): string | null {
+  /** `loot`: something lies in reach that [E] is about once the till is empty, such as its cash when your hands were full */
+  prompt(gunmen: readonly Gunman[], tills: Tills, loot = false): string | null {
     if (this.hold) return 'Emptying the till… keep holding [E]';
     const me = gunmen.find((g) => g.isLocal);
     if (!me) return null;
     const scene = [...this.scenes.values()].find((s) => inside(s.shop.building, me.pos));
     if (!scene || scene.people[0].body.state !== 'heldUp') return null;
-    if (!this.full(scene, tills)) return 'This till is empty · let it fill up again';
+    if (!this.full(scene, tills)) return loot ? null : 'This till is empty · let it fill up again';
     return this.atTill(gunmen) ? '[E] Hold to empty the till' : 'Keep the clerk covered · get to the till and hold [E]';
   }
 

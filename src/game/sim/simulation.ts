@@ -4554,7 +4554,7 @@ export class GameSimulation {
 
     const fishing = this.fishing.prompt(local, this.career);
     if (fishing) return fishing;
-    const till = this.stickUps.prompt(this.gunmen(local), this.tills);
+    const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)));
     if (till) return till;
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
     if (this.population?.people.some((p) => p.state === 'heldUp' && distXZ(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';

@@ -289,6 +289,8 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       h.wait(1);
       const loose = h.sim.items.find((i) => i.kind === 'cash_dirty' && !i.consumed && !i.holderId);
       expect(loose?.value === v.cash && gap(loose.pos, a.pos) < 1, 'the cash should lie at your feet');
+      const prompt = String(h.sim.getSnapshot().contextPrompt);
+      expect(prompt.includes('Hands full') && prompt.includes(loose.label), `the prompt should be about the cash, not "${prompt}"`);
       a.slots[a.slots.findIndex((_, i) => i !== a.activeSlot)] = null;
       h.press('interact');
       expect(cashIn(h)[0]?.value === v.cash, 'with a hand free you can pick it up');
