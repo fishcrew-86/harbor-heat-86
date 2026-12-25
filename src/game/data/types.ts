@@ -688,6 +688,8 @@ export interface MovingPackage {
 export interface CareerEconomyState {
   schemaVersion?: number;
   nextIdSeq?: number;
+  /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
+  kept?: Record<string, unknown[]>;
   moving?: MovingPackage[];
   order?: StoreOrder;
   laptopGranted?: boolean;

@@ -3,6 +3,7 @@ import { ITEM_TEMPLATES } from '../data/itemConfig';
 import type { ActiveHeistProgress, AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { migrateCareerForCity, readSuspendedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
+import { isSoundSession } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { createItem } from './itemSystem';
 import { clamp, footprintsOverlap, getContainingInteriorBuilding, querySupportSurface, resolveHorizontalCollisions } from './math';
@@ -358,6 +359,7 @@ export class SavedSession {
   private due = false;
   private lastSave = 0;
   private lastHeat = 0;
+  private unsaved = false;
   /** From the resumed session, until the civilians have loaded */
   private robbed: number[] = [];
 
@@ -403,6 +405,7 @@ export class SavedSession {
       const { townClock } = saved.career;
       if (session.v !== VERSION || !(Math.abs(this.now() - session.at) < RESUME_WITHIN_MS)
         || session.clock?.timeSec !== townClock?.timeSec || session.clock?.day !== townClock?.day) return false;
+      if (!isSoundSession(session)) throw new Error('unreadable session');
       const robbed = session.robbed.map(num);
       restore(this.sim, saved, session);
       this.robbed = robbed;
@@ -438,7 +441,9 @@ export class SavedSession {
   }
 
   private write(): void {
-    saveCareerToStorage(this.sim.career);
+    const saved = saveCareerToStorage(this.sim.career);
+    if (!saved && !this.unsaved) this.sim.sandbox.pushEvent("Your game isn't being saved: this browser's storage is full or blocked.", 'alert');
+    this.unsaved = !saved;
     this.due = false;
     this.lastSave = this.sim.elapsedSec;
   }
