@@ -1,3 +1,4 @@
+import { artModel, artNames, hasArt } from '../../render/artModels';
 import { STRIDE_RATE } from '../../render/crewPose';
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
@@ -45,10 +46,14 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   'pedestrian:limp': () => person({ state: 'down', ragdoll: fallen() }),
   'pedestrian:rising': () => person({ state: 'gettingUp', ragdoll: fallen(), rise: 0.5 }),
   'pedestrian:heldUp': () => person({ state: 'heldUp' }),
+  'pedestrian:calling': () => person({ id: 9, call: { run: 0 } as Pedestrian['call'] }),
+  'pedestrian:fading': () => person({ id: 5, fade: 0.5 }),
+  ...Object.fromEntries(Array.from({ length: 24 }, (_, id) => [`pedestrian:${id}`, () => person({ id })])),
 };
 
-const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'street_package', 'vault_duffel', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge'];
-const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
+const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'street_package', 'vault_duffel', 'smuggle_crate', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge',
+  'moving_box', 'moving_crate', 'power_cooler', 'tool_locker', 'laptop', 'fleet_screen', 'key_rack'];
+const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', 'fare', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
 /** `crew:<bay>+<pose>` */
 const CREW_POSES = ['masked', 'walk', 'run', 'light', 'bulk', 'aim'];
@@ -111,6 +116,10 @@ export async function buildModel(id: string): Promise<THREE.Object3D> {
   if (CUSTOM_MODELS[id]) return CUSTOM_MODELS[id]();
 
   const [kind, rawArg = ''] = id.split(/:(.*)/s);
+  if (kind === 'art') {
+    if (!hasArt(rawArg)) throw new Error(`Unknown art model "${rawArg}". Try: ${artNames().join(', ')}`);
+    return artModel(rawArg);
+  }
   if (kind === 'vehicle') {
     const [arch, mod] = rawArg.split('+') as [VehicleArchetypeId, string | undefined];
     if (!VEHICLE_ARCHETYPES[arch]) throw new Error(`Unknown vehicle archetype "${arch}". Try: ${Object.keys(VEHICLE_ARCHETYPES).join(', ')}`);
@@ -139,8 +148,8 @@ export async function buildModel(id: string): Promise<THREE.Object3D> {
               ? agents.find((a) => a.gang === (rawArg.slice(5) as GangId))
               : agents.find((a) => !a.isLocal && !a.isPolice && !a.gang && !a.isFleetDriver);
     const gang = rawArg.startsWith('gang:') ? GANGS[rawArg.slice(5) as GangId] : undefined;
-    if (!match && !gang && rawArg !== 'fleet_driver') throw new Error(`Unknown agent look "${rawArg}". Try: ${AGENT_LOOKS.join(', ')}`);
-    return createAgentRig(match?.suitColor ?? gang?.suit ?? 0x334155, match?.tieColor ?? gang?.tie ?? 0x94a3b8).root;
+    if (!match && !gang && rawArg !== 'fleet_driver' && !['civilian', 'fare'].includes(rawArg)) throw new Error(`Unknown agent look "${rawArg}". Try: ${AGENT_LOOKS.join(', ')}`);
+    return createAgentRig(match?.suitColor ?? gang?.suit ?? ({ fleet_driver: 0x1e3a5f, fare: 0xffb322 }[rawArg] ?? 0x334155), match?.tieColor ?? gang?.tie ?? 0x94a3b8).root;
   }
   if (kind === 'gun' || kind === 'held') {
     const [gunKind, mod] = rawArg.split('+') as [GunKind, string | undefined];

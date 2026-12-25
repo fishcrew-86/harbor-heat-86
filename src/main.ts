@@ -16,6 +16,9 @@ async function boot(container: HTMLElement): Promise<void> {
     if (takeBack) join?.start();
     if (join) await drawn(); // building the town blocks the page for a while
     const { careerProfile, mountHarborHeatGame, receiveCareer } = await import('./game');
+    // The town is built from these. Any that won't load in time show their code-built shape instead.
+    const { loadArtModels } = await import('./game/render/artModels');
+    const models = loadArtModels((done, total) => join?.loading(done / total));
     // One tab per save (#574): nothing reads or writes it until it's ours
     const profile = careerProfile(params);
     const bay = new BayTab(profile);
@@ -24,9 +27,11 @@ async function boot(container: HTMLElement): Promise<void> {
         join ??= new JoinScreen(document.body);
         await join.ask('taken');
       }
+      await models; // the other tab plays on until this one is nearly ready
       await bay.take();
-      if (join) await drawn();
     }
+    await models;
+    if (join) await drawn();
     receiveCareer(profile, bay.handed);
     mountHarborHeatGame(container, join, bay);
   } catch (err) {
