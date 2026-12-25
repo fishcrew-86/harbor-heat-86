@@ -9,10 +9,10 @@ where a second hit would start, so nothing plays a ghost step), gives each surfa
 only steps that are clearly different from each other, and levels each surface's steps alike.
 
     pavement   concrete and stone steps with gritty gravel scuff (3-6 kHz) under them, fully dry: outdoors, no room
-    tile       hard bright clicks with an audible indoor room tail (about half a second)
-    wood       short, dull steps with a hint of a small room
-    boardwalk  old floorboards ringing as hollow planks (a woody knock at 200-800 Hz), the board knocking back
-    metal      boot steps on steel plate, each with a short ring
+    tile       hard bright clicks in a hard room: clear first reflections and a tail of about 0.6 s
+    wood       short, dull steps in a small room: first reflections off close walls and a 0.2 s tail
+    boardwalk  old floorboards ringing as hollow planks outdoors (a woody knock at 300-800 Hz), no room
+    metal      boot steps on steel plate, each with a short pitched ring (about 640 Hz and its bell-like partials)
     grass      a soft swish and rustle of grass and leaves (2-8 kHz), little low thud
 
 Every tail dies away on its own or over a fade of 50 ms or more: nothing stops dead.
@@ -85,6 +85,14 @@ def takes(name, longest):
     return [s for f in files for s in steps_in(f, longest)]
 
 
+def die_away(x, sec):
+    """A rustle has no clean end of its own: make its last `sec` die away smoothly, 45 dB down to the end"""
+    x = x.copy()
+    n = int(min(sec, len(x) / SR * 0.6) * SR)
+    x[-n:] *= np.exp(np.linspace(0, np.log(10 ** (-45 / 20)), n))
+    return x
+
+
 def fit(x, sec):
     """At most `sec` long, the last 60 ms faded out if it has to be shortened"""
     n = int(sec * SR)
@@ -103,11 +111,13 @@ def layer(x, y, db, at=0.0):
     return out
 
 
-def room(x, rt, wet, tone):
-    """A small room: a short pre-delay, then a lowpassed tail dying away over `rt` s"""
+def room(x, rt, wet, tone, early=()):
+    """A room: the walls' first reflections (`early`: delay ms, level), then a lowpassed tail dying away over `rt` s"""
     t = np.arange(int(rt * SR)) / SR
     ir = lp(rng.standard_normal(len(t)) * np.exp(-6.9 * t / rt), tone)
     ir = np.concatenate([np.zeros(int(0.007 * SR)), ir / np.sqrt(np.sum(ir * ir))])
+    for ms, g in early:
+        ir[int(ms / 1000 * SR)] += g
     tail = fftconvolve(x, ir)
     return np.concatenate([x, np.zeros(len(tail) - len(x))]) + wet * tail
 
@@ -123,11 +133,9 @@ def modes(x, freqs, decay, wet):
 
 
 def planks(x):
-    """Hollow boards over water: the plank's woody knock (200-800 Hz) ringing on, and the board knocking back a moment
-    later. No low boom: that reads as earth, not wood."""
-    x = modes(hp(x, 160), [236, 395, 571, 788], 0.045, 0.5)
-    knock = bp(x[:int(0.04 * SR)], 300, 900)
-    return layer(x, knock, -8, at=rng.uniform(0.05, 0.08))
+    """Hollow boards over water, outdoors: the plank's woody knock (300-800 Hz) ringing on. No low boom (that reads as
+    earth) and no second strike (that reads as a double step)."""
+    return modes(hp(x, 180), [312, 468, 641, 823], 0.06, 0.6)
 
 
 def bp(x, lo, hi):
@@ -179,25 +187,28 @@ def alternate(*pools):
 grit = takes('gravel', 0.2)
 metal_steps = takes('metal', 0.4)
 stone_steps = takes('stone', 0.25)
-leaves = takes('leaves', 0.3)
+leaves = takes('leaves', 0.7)
+# first reflections (ms, level): a small room's close walls, and a tiled hall's harder, farther ones
+SMALL_ROOM = [(5, 0.55), (9, 0.45), (14, 0.35), (21, 0.3), (29, 0.2)]
+TILE_WALLS = [(8, 0.5), (15, 0.45), (24, 0.35), (37, 0.3), (52, 0.2)]
 land_concrete = takes('land_concrete', 0.5)
 
 # name: (the candidate steps, how many different ones to keep, level dBFS)
 SURFACES = {
     'pavement': (lambda: [fit(layer(hp(s, 150), bp(grit[i % len(grit)], 2800, 6500), -4, at=0.003), 0.3)
                           for i, s in enumerate(alternate(takes('concrete', 0.26), stone_steps))], 8, -17),
-    'tile': (lambda: [room(bright(hp(s, 120), 0.8), 0.55, 0.7, 7000) for s in takes('tile', 0.22)], 8, -16.5),
-    'wood': (lambda: [room(lp(hp(s, 90), 3200), 0.28, 0.2, 2400) for s in takes('wood', 0.18)], 8, -18),
-    'boardwalk': (lambda: [lp(planks(s), 6000) for s in takes('floorboard', 0.3)], 8, -17),
-    'metal': (lambda: [modes(hp(s, 90), [523, 867, 1338, 2104], 0.05, 0.3) for s in metal_steps], 8, -16),
-    'grass': (lambda: [fit(layer(hp(s, 320), hp(leaves[i % len(leaves)], 1800), -4, at=0.005), 0.35)
-                       for i, s in enumerate(takes('grass', 0.3))], 8, -19.5),
+    'tile': (lambda: [room(bright(hp(s, 160), 1.3), 0.6, 0.9, 8000, TILE_WALLS) for s in takes('tile', 0.22)], 8, -16.5),
+    'wood': (lambda: [room(lp(hp(s, 90), 3000), 0.2, 0.45, 2600, SMALL_ROOM) for s in takes('wood', 0.18)], 8, -18),
+    'boardwalk': (lambda: [lp(planks(s), 7000) for s in takes('floorboard', 0.3)], 8, -17),
+    'metal': (lambda: [modes(hp(s, 90), [640, 1766, 3010], 0.085, 0.45) for s in metal_steps], 8, -16),
+    'grass': (lambda: [die_away(layer(hp(s, 320), hp(leaves[i % len(leaves)], 1800), -4, at=0.005), 0.3)
+                       for i, s in enumerate(takes('grass', 0.7))], 8, -15),
     'land_pavement': (lambda: [layer(hp(s, 60), stone_steps[i % len(stone_steps)], -6) for i, s in enumerate(land_concrete)], 4, -14),
-    'land_tile': (lambda: [room(bright(hp(s, 70), 0.6), 0.6, 0.6, 7000) for s in land_concrete], 4, -14),
+    'land_tile': (lambda: [room(bright(hp(s, 70), 0.8), 0.6, 0.8, 8000, TILE_WALLS) for s in land_concrete], 4, -14),
     'land_metal': (lambda: [modes(layer(hp(s, 60), metal_steps[i % len(metal_steps)], 0), [415, 683, 1129, 1871, 2650], 0.12, 0.35)
                             for i, s in enumerate(land_concrete)], 4, -13),
-    'land_wood': (lambda: [room(lp(hp(s, 60), 3500), 0.3, 0.16, 2400) for s in takes('land_wood', 0.5)], 4, -14.5),
-    'land_boardwalk': (lambda: [lp(planks(s), 6000) for s in takes('land_wood', 0.5)], 4, -14),
+    'land_wood': (lambda: [room(lp(hp(s, 60), 3500), 0.2, 0.4, 2600, SMALL_ROOM) for s in takes('land_wood', 0.5)], 4, -14.5),
+    'land_boardwalk': (lambda: [lp(planks(s), 7000) for s in takes('land_wood', 0.5)], 4, -14),
     'land_grass': (lambda: [fit(lp(hp(s, 60), 2800), 0.5) for s in alternate(takes('land_grass', 0.5), takes('land_soft', 0.4))], 4, -18),
 }
 

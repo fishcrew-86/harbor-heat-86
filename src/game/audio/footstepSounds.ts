@@ -28,7 +28,7 @@ const takes = new Map<string, AudioBuffer[]>();
 const loading = new Map<string, Promise<void>>();
 const bags = new Map<string, { next: number[]; last: number[] }>();
 
-/** The next take from a shuffled bag of them all, never one of the two played last (no A-B-A) */
+/** The next take from a shuffled bag of them all, never one of the last four played (no A-B-A, no pair coming straight back) */
 function deal(name: string, count: number): number {
   let bag = bags.get(name);
   if (!bag) bags.set(name, (bag = { next: [], last: [] }));
@@ -38,13 +38,13 @@ function deal(name: string, count: number): number {
       const j = Math.floor(Math.random() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
     }
-    // a fresh bag must not open with what the old one just played
+    // a fresh bag must not open with what the old one just played, so a take never comes back within four steps
     const recent = bag.last;
     order.sort((a, b) => Number(recent.includes(a)) - Number(recent.includes(b)));
     bag.next = order;
   }
   const take = bag.next.shift()!;
-  bag.last = [take, ...bag.last].slice(0, 2);
+  bag.last = [take, ...bag.last].slice(0, Math.min(4, count - 2));
   return take;
 }
 
@@ -83,7 +83,8 @@ function play(ctx: BaseAudioContext, out: AudioNode, t0: number, name: string, g
 const steps: Record<string, SfxDef> = {};
 for (const surface of FOOT_SURFACES) {
   for (const gait of GAITS) {
-    const { gain, rate, highpass, lowpass } = TREAD[gait];
+    // grass is all swish and no thud, so a slow step there keeps its highs (or it is gone) and loses its weight instead
+    const { gain, rate, highpass, lowpass } = surface === 'grass' && gait === 'slow' ? { ...TREAD.slow, highpass: 400, lowpass: 7000 } : TREAD[gait];
     steps[stepSfx(surface, gait)] = {
       description: `One ${gait === 'slow' ? 'slow, light' : gait === 'walk' ? 'walking' : 'sprinting'} footstep on ${surface}`,
       durationSec: 0.65,
