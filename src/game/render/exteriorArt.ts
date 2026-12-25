@@ -1088,7 +1088,7 @@ function dressDecks(city: CityConfig, out: Put[]): void {
   }
 }
 
-/** The sides of a solid ramp: a pale face with a plinth, piers up to the slope and a moulding under the kerb */
+/** The sides of a solid ramp: a plinth, piers up to the slope with brick bays between them, and a moulding under the kerb */
 function dressRamp(r: RampDef, out: Put[]): void {
   const h = r.topY - r.baseY;
   if (r.stairs || !r.solidBase || h < 1.2) return;
@@ -1114,9 +1114,20 @@ function dressRamp(r: RampDef, out: Put[]): void {
       put('ex_pier', t, 0, 'mid', pierTint, [1, top, 1]);
       if (top > 1.3) put('ex_pier_foot', t, 0, 'mid');
       if (i < n && top > 1.8) {
-        const u = t + (r.length - foot - 0.9) / n / 2;
-        if (i % 2 === 0 && top > 2.4) put('ex_louvre', u, top - 1.1, 'near');
-        else put('ex_stain', u, top - 1.5, 'near', { stain: shade(wall.wall, 0.88) }, [0.7, 1.2, 2]);
+        const gap = (r.length - foot - 0.9) / n;
+        const u = t + gap / 2;
+        // Each bay is filled in with brick up to a sill that steps up with the slope, and has one piece of works kit on it
+        const fill = Math.min(top - 0.35, 3.2);
+        put('ex_panel', u, 0.6, 'mid', { wall: i % 3 === 1 ? 0xb07a60 : 0xb9836a }, [gap - 0.5, fill - 0.6, 1.4]);
+        put('ex_sill', u, fill - 0.04, 'mid', { trim: mixed(r.color, 0xfff6e2, 0.7) }, [gap - 0.5, 1, 1]);
+        const kit = fill > 2.4 ? i % 3 : 3;
+        if (kit === 0) put('ex_louvre', u, fill - 1.15, 'mid', undefined, [1, 1, 1.8]);
+        else if (kit === 1) {
+          put('ex_meter', u - 0.5, 1.05, 'near', undefined, [1, 1, 1.3]);
+          put('ex_conduit', u - 0.5, 1.67, 'near', undefined, [1, fill - 1.75, 2]);
+          put('ex_cable_box', u + 0.55, 0.62, 'near', undefined, [1, 1, 1.2]);
+        } else if (kit === 2) put('ex_lamp_cage', u, fill - 0.75, 'near', undefined, [1, 1, 1.3]);
+        else put('ex_stain', u, fill - 0.95, 'near', { stain: 0x94604a }, [0.7, 0.8, 4]);
       }
     }
   }

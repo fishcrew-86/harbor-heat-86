@@ -89,8 +89,30 @@ for (const a of [0.6, 2.7, 4.7]) limb('st_tree_small', 'bark_lo', [[-0.02, 1.1, 
 foliage('st_tree_small', [[0, 2.35, 0, 0.8, 0.68, 1], [0.6, 1.95, 0.2, 0.5, 0.42], [-0.55, 2, 0.3, 0.5, 0.42], [0, 1.95, -0.6, 0.5, 0.42], [0.25, 2.85, 0.1, 0.45, 0.35]]);
 
 // bushes, hedges, bed planting
-foliage('st_bush_a', [[0, 0.36, 0, 0.46, 0.42], [0.36, 0.26, 0.12, 0.32, 0.3], [-0.34, 0.28, 0.16, 0.32, 0.3], [0.05, 0.25, -0.35, 0.34, 0.28], [0.08, 0.24, 0.36, 0.26, 0.24]], undefined, 0.14, 0);
-foliage('st_bush_b', [[-0.18, 0.34, 0, 0.42, 0.44], [0.3, 0.25, -0.08, 0.38, 0.32], [0.08, 0.2, 0.32, 0.32, 0.24]], undefined, 0.14, 0);
+/** A leafy shrub: a dark core covered in overlapping leaves that lie along it like shingles, tips lifted, paler on top */
+function shrub(g, balls, leaves) {
+  foliage(g, balls.map(([x, y, z, rx, ry]) => [x, y * 0.92, z, rx * 0.86, ry * 0.86]), ['leaf_lo', 'leaf_lo', 'leaf_lo'], 0.06, 0);
+  const total = balls.reduce((t, b) => t + b[3] * b[4], 0);
+  for (const ball of balls) {
+    const [x, y, z, rx, ry] = ball, count = Math.round((leaves * rx * ry) / total);
+    for (const i of range(count)) {
+      const q = 1 - ((i + 0.5) / count) * 1.75, a = i * 2.4 + rnd() * 0.5, flat = Math.sqrt(1 - q * q); // even over the ball, none underneath
+      const n = [Math.cos(a) * flat, q, Math.sin(a) * flat];
+      const at = [x + n[0] * rx * 0.84, y + n[1] * ry * 0.84, z + n[2] * rx * 0.84];
+      if (at[1] < 0.04 || balls.some((o) => o !== ball && Math.hypot((at[0] - o[0]) / o[3], (at[1] - o[1]) / o[4], (at[2] - o[2]) / o[3]) < 0.8)) continue;
+      const turn = rnd() * TAU, lie = [Math.cos(turn) * q + n[0] * 0.3, 0.75 - q * 0.5, Math.sin(turn) * q + n[2] * 0.3]; // up the sides, any way on top
+      const dot = lie.reduce((t, c, k) => t + c * n[k], 0), along = lie.map((c, k) => c - n[k] * dot), l = Math.hypot(...along) || 1;
+      const d = along.map((c, k) => (c / l) * 0.85 + n[k] * 0.55), side = cross(d, n), len = 0.17 + rnd() * 0.08, w = len * 0.3;
+      const mid = at.map((c, k) => c + d[k] * len * 0.45 + n[k] * 0.012), tip = at.map((c, k) => c + d[k] * len);
+      const v = [at, mid.map((c, k) => c + side[k] * w), tip, mid.map((c, k) => c - side[k] * w), at.map((c, k) => (c + tip[k]) / 2 - n[k] * 0.012)];
+      const shadeOf = q + (rnd() - 0.5) * 0.7, f = [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
+      sheet(g, shadeOf > 0.55 ? 'leaf_hi' : shadeOf < -0.6 ? 'leaf_lo' : 'leaf', v, f, () => n);
+      if (q < 0.75) sheet(g, 'leaf', [at, v[1], tip, v[3]], [[0, 1, 2], [0, 2, 3]], () => n.map((c) => -c));
+    }
+  }
+}
+shrub('st_bush_a', [[0, 0.36, 0, 0.42, 0.4], [0.34, 0.25, 0.12, 0.3, 0.27], [-0.32, 0.27, 0.16, 0.3, 0.28], [0.05, 0.24, -0.34, 0.31, 0.26], [0.08, 0.22, 0.36, 0.25, 0.22]], 165);
+shrub('st_bush_b', [[-0.18, 0.34, 0, 0.39, 0.41], [0.3, 0.25, -0.08, 0.35, 0.3], [0.08, 0.2, 0.32, 0.3, 0.23]], 130);
 for (const [x, y, z, m] of [[0.42, 0.52, 0.02, 'bloom_c'], [0.18, 0.5, -0.26, 'bloom_c'], [-0.28, 0.74, 0.16, 'bloom_c'], [0.2, 0.38, 0.52, 'bloom_c'], [-0.5, 0.5, 0.16, 'bloom_c'], [0.6, 0.34, 0.1, 'bloom_c']]) foliage('st_bush_b', [[x, y, z, 0.055, 0.05]], [m, m, m], 0);
 for (const [i, x, z] of [[0, -0.32, 0.05], [1, 0, -0.12], [2, 0.3, 0.08], [3, -0.1, 0.2], [4, 0.18, -0.22], [5, -0.24, -0.2]]) {
   foliage('st_flowers', [[x, 0.1, z, 0.17, 0.13]], undefined, 0.14, 0);

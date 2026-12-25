@@ -25,6 +25,11 @@ const POSTERS: Record<HideoutLook['theme'], [PrintName, PrintName, PrintName]> =
   garage: ['engine', 'tyres', 'calendar'], motel: ['sunset', 'calendar', 'hours'], salvage: ['load', 'tyres', 'calendar'], boats: ['tide', 'yacht', 'calendar'],
   loft: ['laser', 'bold', 'festival'], station: ['tide', 'lighthouse', 'calendar'], bunker: ['safety', 'routes', 'rota'],
 };
+/** The three stripes painted round each kind's walls */
+const STRIPES: Record<HideoutLook['theme'], [number, number, number]> = {
+  garage: [0xc8553d, 0xd9973f, 0x3f7f7a], motel: [0x2f8f8a, 0xd98a5a, 0xb5524a], salvage: [0xc8803c, 0x7f3f2e, 0x4c6a6e], boats: [0x2f7f8a, 0xe6ddc8, 0xd2694a],
+  loft: [0xd05a86, 0x4fa3a8, 0xe0a84a], station: [0xb8443a, 0xf0ead8, 0x3f5f7c], bunker: [0xd9b23c, 0x565d50, 0xb5662f],
+};
 /** The accent band round the roof reaches this far down inside, so the ceiling hangs just below it */
 const ROOF_DEPTH = 0.78;
 let wearTex: THREE.CanvasTexture | null = null;
@@ -340,6 +345,17 @@ function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: Hideo
   }
   hangCeiling(room, look.ceiling, ix * 2, iz * 2, 0, top, 0, look.deck, look.beam);
 
+  // period stripes round the bare upper wall; they stop at the door frame
+  const sideOnly = hideoutHasRearDoor(b);
+  STRIPES[look.theme].forEach((color, i) => {
+    const y = 3.62 - i * 0.2;
+    for (const s of [-1, 1]) {
+      room.box(color, 0.03, 0.15, iz * 2 - 0.1, s * (ix - 0.05), y, 0);
+      for (const z of [-iz + 0.05, iz - 0.05]) if (z < 0 || sideOnly) room.box(color, ix - half, 0.15, 0.03, s * (half + (ix - half) / 2), y, z);
+    }
+    if (!sideOnly) room.box(color, ix * 2 - 0.1, 0.15, 0.03, 0, y, iz - 0.05);
+  });
+
   // a poured floor in bays, no two quite the same grey
   room.box(look.floor, ix * 2, 0.006, iz * 2, 0, 0.061, 0);
   const map = bayFloor(eraGrade(look.floor));
@@ -386,6 +402,12 @@ function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: Hideo
   room.art('room_firstaid', east, 1.5, 3.6, -Math.PI / 2);
   room.art('room_hooks', east, 1.6, iz - 1.5, -Math.PI / 2);
   room.art('room_mat_rubber', ix - 2.2, 0.074, 0.8, Math.PI / 2, [1.6, 1, 1.1]);
+  if (look.theme !== 'motel' && look.theme !== 'station') {
+    // a ladder hung flat along the wall, over head height
+    for (const y of [2.62, 2.98]) room.box(0xb08a52, 0.05, 0.06, 3.2, east - 0.06, y, -iz + 3.1);
+    for (let i = 0; i < 10; i++) room.box(0x8f6c3e, 0.035, 0.32, 0.035, east - 0.06, 2.8, -iz + 1.7 + i * 0.31);
+    for (const z of [-0.9, 0.9]) room.box(0x4a535a, 0.12, 0.05, 0.05, east - 0.05, 2.56, -iz + 3.1 + z, { finish: 'metal' });
+  }
   if (look.theme !== 'motel') room.art('room_toolboard', west, 1.5, -iz + 1.5, Math.PI / 2);
   for (const s of [-1, 1]) for (const z of [-iz + 0.6, 0, iz - 0.6]) room.art('room_socket', s * (ix - 0.045), 0.45, z + 0.5, (-s * Math.PI) / 2);
   const lamps = (z: number[]) => { for (const s of [-1, 1]) for (const q of z) room.art('lm_bulkhead', s * (ix - 0.05), 3.3, q, (-s * Math.PI) / 2); };
