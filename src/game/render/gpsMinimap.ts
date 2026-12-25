@@ -141,8 +141,47 @@ function drawTerrainMask(city: CityConfig): HTMLCanvasElement | undefined {
   return mask;
 }
 
+function buildStaticBasemap(city: CityConfig, terrainMask?: HTMLCanvasElement): HTMLCanvasElement | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const cw = 1024;
+  const ch = Math.max(1, Math.round(cw * (city.worldHalfZ / Math.max(1, city.worldHalfX))));
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  const sx = cw / (2 * city.worldHalfX);
+  const sz = ch / (2 * city.worldHalfZ);
+  const mx = (x: number) => (x + city.worldHalfX) * sx;
+  const mz = (z: number) => (z + city.worldHalfZ) * sz;
+  const box = (x: number, z: number, w: number, d: number) => ctx.fillRect(mx(x - w / 2), mz(z - d / 2), w * sx, d * sz);
+  if (city.terrain && terrainMask) {
+    const field = city.terrain;
+    ctx.drawImage(terrainMask, mx(field.minX), mz(field.minZ),
+      terrainMask.width * field.cellSize * sx, terrainMask.height * field.cellSize * sz);
+  } else {
+    ctx.fillStyle = '#343631';
+    box(0, (city.canalMinZ - city.worldHalfZ) / 2, city.worldHalfX * 2, city.canalMinZ + city.worldHalfZ);
+    box(0, (city.canalMaxZ + city.worldHalfZ) / 2, city.worldHalfX * 2, city.worldHalfZ - city.canalMaxZ);
+  }
+  for (const road of city.roads) {
+    ctx.fillStyle = road.surface === 'dirt' ? '#b59262' : '#a09e8c';
+    if (road.shape === 'circle') {
+      ctx.beginPath();
+      ctx.ellipse(mx(road.x), mz(road.z), road.width * sx / 2, road.width * sz / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      box(road.x, road.z, road.width, road.depth);
+    }
+  }
+  ctx.fillStyle = '#626057';
+  for (const building of city.buildings) box(building.x, building.z, building.width, building.depth);
+  return canvas;
+}
+
 export class GpsMinimap {
   private readonly terrainMask?: HTMLCanvasElement;
+  private readonly staticMapCanvas?: HTMLCanvasElement;
   readonly canvas = document.createElement('canvas');
   private readonly overlay = document.createElement('dialog');
   private readonly context: CanvasRenderingContext2D;
@@ -162,6 +201,7 @@ export class GpsMinimap {
 
   constructor(container: HTMLElement, private readonly city: CityConfig, setWaypoint: (point: Waypoint | null) => void) {
     this.terrainMask = drawTerrainMask(city);
+    this.staticMapCanvas = buildStaticBasemap(city, this.terrainMask);
     this.places = gpsPlaces(city);
     const canvas = this.canvas;
     canvas.width = CORNER_SIZE.w;
@@ -358,27 +398,37 @@ export class GpsMinimap {
 
     ctx.fillStyle = '#1d4f78';
     ctx.fillRect(0, 0, width, height);
-    if (city.terrain && this.terrainMask) {
-      const field = city.terrain;
-      ctx.drawImage(this.terrainMask, mapX(field.minX), mapZ(field.minZ),
-        this.terrainMask.width * field.cellSize * scale, this.terrainMask.height * field.cellSize * scale);
+    if (this.staticMapCanvas) {
+      ctx.drawImage(
+        this.staticMapCanvas,
+        mapX(-city.worldHalfX),
+        mapZ(-city.worldHalfZ),
+        city.worldHalfX * 2 * scale,
+        city.worldHalfZ * 2 * scale,
+      );
     } else {
-      ctx.fillStyle = '#343631';
-      box(0, (city.canalMinZ - city.worldHalfZ) / 2, city.worldHalfX * 2, city.canalMinZ + city.worldHalfZ);
-      box(0, (city.canalMaxZ + city.worldHalfZ) / 2, city.worldHalfX * 2, city.worldHalfZ - city.canalMaxZ);
-    }
-    for (const road of city.roads) {
-      ctx.fillStyle = road.surface === 'dirt' ? '#b59262' : '#a09e8c';
-      if (road.shape === 'circle') {
-        ctx.beginPath();
-        ctx.arc(mapX(road.x), mapZ(road.z), road.width * scale / 2, 0, Math.PI * 2);
-        ctx.fill();
+      if (city.terrain && this.terrainMask) {
+        const field = city.terrain;
+        ctx.drawImage(this.terrainMask, mapX(field.minX), mapZ(field.minZ),
+          this.terrainMask.width * field.cellSize * scale, this.terrainMask.height * field.cellSize * scale);
       } else {
-        box(road.x, road.z, road.width, road.depth);
+        ctx.fillStyle = '#343631';
+        box(0, (city.canalMinZ - city.worldHalfZ) / 2, city.worldHalfX * 2, city.canalMinZ + city.worldHalfZ);
+        box(0, (city.canalMaxZ + city.worldHalfZ) / 2, city.worldHalfX * 2, city.worldHalfZ - city.canalMaxZ);
       }
+      for (const road of city.roads) {
+        ctx.fillStyle = road.surface === 'dirt' ? '#b59262' : '#a09e8c';
+        if (road.shape === 'circle') {
+          ctx.beginPath();
+          ctx.arc(mapX(road.x), mapZ(road.z), road.width * scale / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          box(road.x, road.z, road.width, road.depth);
+        }
+      }
+      ctx.fillStyle = '#626057';
+      for (const building of city.buildings) box(building.x, building.z, building.width, building.depth);
     }
-    ctx.fillStyle = '#626057';
-    for (const building of city.buildings) box(building.x, building.z, building.width, building.depth);
     for (const bridge of city.bridges) {
       ctx.fillStyle = closedBridges.includes(bridge.id) ? '#ef705d' : '#8fbfaa';
       box(bridge.x, bridge.z, bridge.lengthX, bridge.widthZ);

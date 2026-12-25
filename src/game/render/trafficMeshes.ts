@@ -30,6 +30,7 @@ function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group)
   const paint = metal(0xffffff), head = lamp(), tail = lamp(), left = lamp(), right = lamp(), glass = metal(0x22323f);
   const rest = metal(0xffffff);
   rest.vertexColors = true;
+  const white = new THREE.Color(0xffffff);
   const own: Record<string, THREE.Material> = { skin: paint, head, tail, turnL: left, turnR: right, glass };
   const batches = [...Object.entries(own), ['', rest] as const].flatMap(([name, material]) => {
     const geometry = merged(scene, ['body', 'glass', 'hatch', 'trunk'], (m) => (name ? m === name : !own[m]), !name);
@@ -40,6 +41,7 @@ function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group)
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     batch.frustumCulled = false; // the fleet moves across the entire district
     batch.count = 0;
+    if (name && material !== glass) batch.setColorAt(0, white); // so the warm-up compiles the per-car colour version
     root.add(batch);
     return [batch];
   });
