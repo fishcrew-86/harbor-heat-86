@@ -900,7 +900,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
         Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype]?.air && !snap.localVehicle.grounded),
-        ownMarkers(sim.city, snap));
+        ownMarkers(sim.city, snap), !snap.localVehicle);
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
     cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);

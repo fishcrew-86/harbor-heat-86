@@ -7,6 +7,8 @@ import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
 import { querySupportSurface } from '../sim/math';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
+import { TUNNEL_COST } from '../sim/botAI';
+import { drawLevel, drawTunnelExits, drawTunnels, isUnder, TUNNEL_COLOR } from './gpsTunnels';
 
 /**
  * Corner GPS minimap (ADR-011). North-up, centred on the player, with the road route to the pinned waypoint.
@@ -16,17 +18,17 @@ import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
  */
 
 export type Waypoint = { label: string; x: number; z: number };
-export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing';
+export type GpsPlaceKind = 'tunnel' | 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing';
 export interface GpsPlace extends Waypoint {
   kind: GpsPlaceKind;
 }
 
-/** The road route from `from` to the waypoint, avoiding closed bridges; empty when no connected route exists. */
-export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z: number }, closedBridgeIds: string[]): RoadGraphNode[] {
+/** The road route from `from` to the waypoint, avoiding closed bridges and ways your car doesn't fit; empty when no connected route exists. */
+export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z: number }, closedBridgeIds: string[], onFoot = false): RoadGraphNode[] {
   const exit = gpsExit(city, from);
-  const start = exit ? city.roadGraph.find((node) => node.id === exit.roadNodeId) : findNearestRoadNode(city, from);
+  const start = exit ? city.roadGraph.find((node) => node.id === exit.roadNodeId) : findNearestRoadNode(city, from, onFoot);
   if (!start) return [];
-  const route = findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds);
+  const route = findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds, { onFoot, tunnelCost: TUNNEL_COST });
   if (!route) return [];
   const approach = exit?.via.map((point, index): RoadGraphNode => ({
     ...point, id: `${start.id}-approach-${index}`, zone: start.zone, neighbors: [],
@@ -81,6 +83,7 @@ export function gpsPlaces(city: CityConfig): GpsPlace[] {
   const places: GpsPlace[] = [
     ...fishingSpots(city).map(p => ({ kind: 'fishing' as const, label: 'Fishing · ' + p.id.split('_')[0], x: p.x, z: p.z })),
     ...city.heistNodes.map((n) => ({ kind: 'heist' as const, label: n.name, x: n.x, z: n.z })),
+    ...(city.tunnels ?? []).flatMap((t) => t.exits).map((e) => ({ kind: 'tunnel' as const, label: e.name, x: e.x, z: e.z })),
     ...city.frontBusinesses.map((f) => ({ kind: 'front' as const, label: f.name, x: f.x, z: f.z })),
     ...city.freightNodes.filter((n) => n.kind !== 'taxi_stand').map((n) => ({ kind: 'freight' as const, label: n.name, x: n.x, z: n.z })),
     ...city.ramps.filter((r) => r.id === 'ramp_canal_stunt').map((r) => ({ kind: 'stunt' as const, label: r.name, x: r.x, z: r.z })),
@@ -139,7 +142,8 @@ export function gpsZoomCenter(center: { x: number; z: number }, offset: { x: num
 type Rect = { left: number; right: number; top: number; bottom: number };
 const overlaps = (taken: Rect[], r: Rect) => taken.some((t) => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top);
 
-const PLACE_STYLE: Record<GpsPlaceKind, { color: string; shape: 'circle' | 'square' | 'diamond' | 'triangle' | 'star' | 'fish' }> = {
+const PLACE_STYLE: Record<GpsPlaceKind, { color: string; shape: 'circle' | 'square' | 'diamond' | 'triangle' | 'star' | 'fish' | 'arch' }> = {
+  tunnel: { color: TUNNEL_COLOR, shape: 'arch' },
   heist: { color: '#f08a3c', shape: 'triangle' },
   front: { color: '#5ec8e5', shape: 'square' },
   fishing: { color: '#45e7e3', shape: 'fish' },
@@ -311,6 +315,7 @@ export class GpsMinimap {
       ['#8fd0a8', '◆', 'Freight · chop shop · recycling'],
       ['#45e7e3', '<svg width="14" height="10" viewBox="-7 -5 14 10"><path fill="currentColor" d="M7 0Q2 -6 -3 -1L-7 -4V4L-3 1Q2 6 7 0Z"/></svg>', 'Fishing'],
       ['#ff4f9a', '★', 'Stunt jump'],
+      [TUNNEL_COLOR, '╍', 'Tunnel and its ways in'],
       ['#8fbfaa', '▬', 'Open bridge'],
       ['#ef705d', '▬', 'Barricaded bridge'],
     ].map(([c, s, t]) => `<span><b style="color:${c}">${s}</b> ${t}</span>`).join('');
@@ -435,7 +440,8 @@ export class GpsMinimap {
     vans: readonly { slot: number; pos: Vec3 }[] | null = null,
     crew: readonly CrewMarker[] = [],
     airborne = false,
-    own: readonly OwnMarker[] = []): void {
+    own: readonly OwnMarker[] = [],
+    onFoot = false): void {
     const { canvas, context: ctx, city } = this;
     this.crew = crew;
     this.crewKey.hidden = !crew.length;
@@ -503,6 +509,9 @@ export class GpsMinimap {
       box(bridge.x, bridge.z, bridge.lengthX, bridge.widthZ);
     }
 
+    const below = drawTunnels(ctx, city, player, mapX, mapZ, scale);
+    if (!this.open) drawTunnelExits(ctx, city, mapX, mapZ, 5); // the full map marks them as places, by name
+
     for (const zone of zones) {
       const x = mapX(zone.pos.x), z = mapZ(zone.pos.z), r = zone.radius * scale;
       ctx.save();
@@ -522,10 +531,10 @@ export class GpsMinimap {
       ctx.restore();
     }
     if (waypoint) {
-      const start = findNearestRoadNode(city, player);
-      const key = JSON.stringify([start?.id, gpsExit(city, player), waypoint.x, waypoint.z, closedBridges]);
+      const start = findNearestRoadNode(city, player, onFoot);
+      const key = JSON.stringify([start?.id, onFoot, gpsExit(city, player), waypoint.x, waypoint.z, closedBridges]);
       if (key !== this.routeKey) {
-        this.route = gpsRoute(city, player, waypoint, closedBridges);
+        this.route = gpsRoute(city, player, waypoint, closedBridges, onFoot);
         this.routeKey = key;
       }
       if (this.route.length) {
@@ -545,6 +554,18 @@ export class GpsMinimap {
         ctx.strokeStyle = '#ffd15b';
         ctx.lineWidth = this.open ? 3.5 : 4;
         ctx.stroke();
+        // the part under the street, in the tunnels' own dashes
+        ctx.strokeStyle = below ? '#202524' : TUNNEL_COLOR;
+        ctx.setLineDash([5, 6]);
+        ctx.beginPath();
+        this.route.forEach((node, i) => {
+          const from = this.route[i - 1];
+          if (!from || !isUnder(from, node)) return;
+          ctx.moveTo(mapX(from.x), mapZ(from.z));
+          ctx.lineTo(mapX(node.x), mapZ(node.z));
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
       const wx = mapX(waypoint.x);
       const wz = mapZ(waypoint.z);
@@ -660,6 +681,7 @@ export class GpsMinimap {
       this.drawOwn(waypoint);
     }
 
+    if (below) drawLevel(ctx, width, this.open);
     if (!this.open) {
       // north marker for the corner map
       ctx.font = '700 12px system-ui, sans-serif';
@@ -891,6 +913,11 @@ export class GpsMinimap {
         ctx.moveTo(x, y - 6);
         ctx.lineTo(x - 5.5, y + 4.5);
         ctx.lineTo(x + 5.5, y + 4.5);
+        ctx.closePath();
+      } else if (shape === 'arch') {
+        ctx.moveTo(x - 6, y + 5);
+        ctx.arc(x, y, 6, Math.PI, 0);
+        ctx.lineTo(x + 6, y + 5);
         ctx.closePath();
       } else if (shape === 'fish') {
         ctx.moveTo(x + 7, y);

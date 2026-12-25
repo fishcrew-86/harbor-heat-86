@@ -1,0 +1,92 @@
+import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
+import { isBelowGround } from '../sim/belowGround';
+
+/**
+ * The tunnels on the corner minimap and the [M] map (#643, ADR-011). From the street they are a dashed line under
+ * everything; down in them the streets go dark and the tunnels are what you see. Same canvas, no second map.
+ */
+export const TUNNEL_COLOR = '#c79bff';
+const INK = '#202524';
+type Map2D = (v: number) => number;
+interface Stretch { a: RoadGraphNode; b: RoadGraphNode; foot: boolean }
+
+const found = new WeakMap<CityConfig, Stretch[]>();
+/** Every stretch of road that is under the street, the ramps included, once each */
+export function tunnelStretches(city: CityConfig): Stretch[] {
+  let list = found.get(city);
+  if (!list) {
+    const nodes = new Map(city.roadGraph.map((n) => [n.id, n]));
+    list = city.roadGraph.flatMap((a) => a.neighbors.flatMap((id): Stretch[] => {
+      const b = nodes.get(id);
+      return b && a.id < b.id && isUnder(a, b) ? [{ a, b, foot: !!(a.footOnly || b.footOnly) }] : [];
+    }));
+    found.set(city, list);
+  }
+  return list;
+}
+
+/** A stretch between two road nodes that runs below ground */
+export const isUnder = (a: Pick<RoadGraphNode, 'zone'>, b: Pick<RoadGraphNode, 'zone'>) => a.zone === 'tunnel' || b.zone === 'tunnel';
+
+export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, player: Vec3, mapX: Map2D, mapZ: Map2D, scale: number): boolean {
+  if (!city.tunnels?.length) return false;
+  const below = isBelowGround(city, player);
+  ctx.save();
+  if (below) {
+    ctx.fillStyle = 'rgba(12, 8, 20, 0.66)';
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
+  ctx.lineJoin = 'round';
+  const wide = below ? Math.max(5, 10 * scale) : 2.4;
+  const strokes = [[INK, wide + (below ? 3 : 2.4)], [TUNNEL_COLOR, wide]] as const;
+  for (const [color, width] of strokes) for (const { a, b, foot } of tunnelStretches(city)) {
+    ctx.lineCap = below ? 'round' : 'butt';
+    ctx.setLineDash(below && !foot ? [] : foot ? [2.5, 2.5] : [7, 4]);
+    ctx.beginPath();
+    ctx.moveTo(mapX(a.x), mapZ(a.z));
+    ctx.lineTo(mapX(b.x), mapZ(b.z));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = foot ? Math.max(2, width * 0.55) : width;
+    ctx.stroke();
+  }
+  if (below) {
+    // rooms that are more than a line, like the bay
+    ctx.setLineDash([]);
+    ctx.fillStyle = TUNNEL_COLOR;
+    for (const t of city.tunnels) for (const f of t.floors) if (Math.min(f.width, f.depth) > 11) ctx.fillRect(mapX(f.x - f.width / 2), mapZ(f.z - f.depth / 2), f.width * scale, f.depth * scale);
+  }
+  ctx.restore();
+  return below;
+}
+
+/** The ways in and out: a small arch, white where a car fits and hollow where only a person does */
+export function drawTunnelExits(ctx: CanvasRenderingContext2D, city: CityConfig, mapX: Map2D, mapZ: Map2D, r: number): void {
+  for (const { x, z, fits } of (city.tunnels ?? []).flatMap((t) => t.exits)) {
+    const cx = mapX(x), cy = mapZ(z);
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy + r * 0.8);
+    ctx.arc(cx, cy, r, Math.PI, 0);
+    ctx.lineTo(cx + r, cy + r * 0.8);
+    ctx.closePath();
+    ctx.fillStyle = fits === 'cars' ? TUNNEL_COLOR : INK;
+    ctx.strokeStyle = fits === 'cars' ? INK : TUNNEL_COLOR;
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+/** Says which level you are on, along the top of the map */
+export function drawLevel(ctx: CanvasRenderingContext2D, width: number, open: boolean): void {
+  const text = 'IN THE TUNNELS';
+  ctx.save();
+  ctx.font = `700 ${open ? 14 : 12}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 16, h = open ? 24 : 20;
+  ctx.fillStyle = TUNNEL_COLOR;
+  ctx.fillRect((width - w) / 2, 6, w, h);
+  ctx.fillStyle = INK;
+  ctx.fillText(text, width / 2, 6 + h / 2 + 1);
+  ctx.restore();
+}
