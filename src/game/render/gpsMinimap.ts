@@ -392,7 +392,8 @@ export class GpsMinimap {
         canvas.height = size.h;
         canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 17vw, 230px)';
       }
-      canvas.style.bottom = vans ? '26vh' : '128px';
+      // under the money panel at its tallest, over the health panel; the Fleet Screen sits to its left (itemScreens.css)
+      canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '128px';
     }
     const width = canvas.width;
     const height = canvas.height;
