@@ -141,6 +141,16 @@ export function buildTunnels(tunnels: readonly TunnelDef[]): THREE.Group {
   mesh('open', new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.02 }));
   mesh('covered', lampLit());
 
+  // The faces above are paper-thin, and the sun slips past the foot of a wall: a block just behind it, out of sight, stops that
+  const earth = new THREE.MeshStandardMaterial({ color: WALL, roughness: 1 });
+  for (const t of tunnels) for (const w of t.walls) {
+    const top = w.topY - 0.1;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(w.width - 0.2, top - w.baseY, w.depth - 0.2), earth);
+    box.position.set(w.x, (top + w.baseY) / 2, w.z);
+    box.castShadow = true;
+    group.add(box);
+  }
+
   const tube = new THREE.MeshBasicMaterial({ color: 0xffdca8 });
   for (const l of lamps) {
     const box = new THREE.Mesh(new THREE.BoxGeometry(l.alongX ? 1.6 : 0.3, 0.12, l.alongX ? 0.3 : 1.6), tube);
