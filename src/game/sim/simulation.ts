@@ -755,8 +755,8 @@ export class GameSimulation {
       car.locked = false;
       car.trunkSlots = [];
       for (const item of c.storedRoadCars[id]) {
-        // Live item IDs restart on login. Never alias a newly spawned item.
-        if (this.items.some(i => i.id === item.id)) item.id = createItem(item.kind, car.pos).id;
+        // Live item IDs restart on login, so a stored one could match an item made now or later: always take a new one.
+        item.id = createItem(item.kind, car.pos).id;
         item.pos = { ...car.pos };
         item.inVehicleTrunkId = id;
         this.items.push(item);
