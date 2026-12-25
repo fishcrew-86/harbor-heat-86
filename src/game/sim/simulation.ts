@@ -3170,7 +3170,7 @@ export class GameSimulation {
         this.policeRespawnTimers.set(copId, rem - dt);
       }
     }
-    if (this.roomSync.isHost) this.policeFleet.step(dt, this.policeWorld(local));
+    this.policeFleet.step(dt, this.policeWorld(local));
 
     // 5. Step world items
     stepWorldItems(this.items, this.agents, this.city, dt);
