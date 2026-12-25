@@ -422,6 +422,7 @@ export function buildSolidColliders(city: CityConfig): SolidBox[] {
       maxZ: prop.z + prop.depth * 0.5,
     });
   }
+  if (city.solids) boxes.push(...city.solids);
 
   if (city.tunnels) boxes.push(...tunnelSolids(city.tunnels));
 

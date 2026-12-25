@@ -190,6 +190,8 @@ export interface StreetGantryDef {
 export interface DistrictDef {
   isolatedIsland?: boolean;
   naturalGround?: boolean;
+  /** Natural ground that is bare sand (#643) */
+  sand?: boolean;
   id: string;
   name: string;
   zone: 'city' | 'outskirts';
@@ -381,6 +383,8 @@ export interface CityConfig {
   frontBusinesses: FrontBusinessDef[];
   secretTriggers: SecretTriggerDef[];
   props: PropDef[];
+  /** Solid boxes that aren't a prop, wall or pillar: beams and girders up in the air (#643) */
+  solids?: import('../sim/math').SolidBox[];
   spawns: SpawnPointDef[];
   roadGraph: RoadGraphNode[];
   /** What lies below the street (#643) */

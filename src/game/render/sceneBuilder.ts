@@ -37,6 +37,7 @@ import { buildTunnels, openingEdges, roundOpenings } from './tunnelMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
+import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
@@ -979,6 +980,7 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
   const stone = new THREE.Color(eraGrade(0x9a9992));
   const grass = new THREE.Color(eraGrade(0x777b52));
   const mud = new THREE.Color(eraGrade(0x766953));
+  const sand = new THREE.Color(eraGrade(0xdcc592));
   const landColor = new THREE.Color();
 
   const vertCount = field.rows * field.columns;
@@ -1003,7 +1005,8 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
       if (district) {
         const distanceToEdge = Math.min(x - district.minX, district.maxX - x, z - district.minZ, district.maxZ - z);
         const blend = Math.min(1, distanceToEdge / 12);
-        landColor.lerp(y < city.waterY + 1.3 ? mud : grass, blend);
+        if (district.sand) landColor.lerp(sand, Math.min(1, distanceToEdge / 4));
+        else landColor.lerp(y < city.waterY + 1.3 ? mud : grass, blend);
       }
       cr[cell] = landColor.r;
       cg[cell] = landColor.g;
@@ -1375,6 +1378,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 5. Garage Decks, Pillars, Parapets
   for (const d of city.decks) {
+    if (drawsWorks(d.id)) continue;
     const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), groundMatOf(d.color, d.id.endsWith('_lawn') ? getSoilMap() : getPavingMap()));
     applyWorldTopUVs(slab.geometry, d.x, d.z, GROUND_UV);
     slab.position.set(d.x, d.topY - d.thickness * 0.5, d.z);
@@ -1383,6 +1387,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(slab);
   }
   for (const p of city.pillars) {
+    if (drawsWorks(p.id)) continue;
     const h = p.topY - p.baseY;
     const pil = new THREE.Mesh(new THREE.BoxGeometry(p.width, h, p.depth), flatMat(p.color, 0.85, 0.08));
     pil.position.set(p.x, p.baseY + h * 0.5, p.z);
@@ -1400,7 +1405,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 6. Ramps
   for (const r of city.ramps) {
-    root.add(r.stairs ? createServiceStairMesh(r) : createSolidRampMesh(r));
+    if (!drawsWorks(r.id)) root.add(r.stairs ? createServiceStairMesh(r) : createSolidRampMesh(r));
   }
 
   // 7. Bridges (Service Bridge + 3 City Exit Bridges)
@@ -1472,6 +1477,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
+    if (drawsWorks(prop.id)) continue;
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (streetArt.prop(prop)) continue; // trees, fences, benches, containers and the like, modelled in Blender
     if (prop.kind === 'lamp') {
@@ -1587,6 +1593,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   streetArt.build(root);
+  addConstructionSiteArt(root);
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
