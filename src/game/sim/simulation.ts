@@ -3138,6 +3138,11 @@ export class GameSimulation {
         fleet.step(dt, people.map((p) => p.pos).concat(bodies), cars.concat(fallen, bodies.map(pos => ({
           pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
         }))));
+        if (this.traffic) {
+          const near = local.vehicleId ? 120 : 30;
+          this.traffic.clearJams(dt, [...cars.map((c) => c.pos), ...people.map((p) => p.pos), ...bodies],
+            (p) => observers.some((o) => distXZ(o, p) < near) || this.inPlayerView(local, p));
+        }
         // Lane motion runs after normal physics. Publish final poses and
         // exit-crossing reservations before pedestrians make their decisions.
         for (const v of this.vehicles) {
