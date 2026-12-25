@@ -45,6 +45,15 @@ export interface PeerStateWire {
   ts?: number;
 }
 
+/** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
+export interface ShotWire {
+  gun: string;
+  suppressed: boolean;
+  from: Vec3Wire;
+  /** The bullet, or every pellet */
+  hits: { to: Vec3Wire; solid: boolean }[];
+}
+
 export interface PersistedPlayerRecord {
   playerId: string;
   name: string;
@@ -114,6 +123,7 @@ export type ClientMessage =
   /** Left the town but still connected, or about to go */
   | { type: 'away' }
   | { type: 'bridge_smashed'; bridgeId: string }
+  | { type: 'shot'; shot: ShotWire }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   | { type: 'loot_drop'; item: LootWire }
@@ -146,6 +156,7 @@ export type ServerMessage =
   | { type: 'hideout_updated'; hideoutId: string; ownerId: string | null }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
+  | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'loot_added'; item: LootWire }

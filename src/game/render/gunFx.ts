@@ -6,18 +6,25 @@ import { GUNS, isGun } from '../data/gunConfig';
 import type { AgentState, ItemEntity, ShotEvent } from '../data/types';
 import type { SimSnapshot } from '../sim/simulation';
 import type { AgentRig, ItemRig } from './entityMeshes';
-import { gunModelKind } from './gunMeshes';
+import { heard } from './hearing';
+import { ShotStreak } from './shotStreak';
+import { gunModelKind, type GunModel } from './gunMeshes';
 import { clearLongGunPose, foldBipod, holdPistol, poseLongGun } from './gunPoses';
 
 /** After a shot the gun stays raised this long (seconds) even without holding aim. */
-const RAISED_AFTER_SHOT_SEC = 0.7;
-const TRACER_SEC = 0.07;
-const FLASH_SEC = 0.05;
+export const RAISED_AFTER_SHOT_SEC = 0.7;
+const STALE_SHOT_MS = 600;
 const SPARK_SEC = 0.32;
 const HIT_MARK_SEC = 0.22;
 /** The slide snaps back, then runs forward more slowly (seconds from the shot) */
 const SLIDE_BACK_SEC = 0.03;
 const SLIDE_HOME_SEC = 0.15;
+
+/** `age` is the time since the shot. An empty magazine leaves the slide locked back. */
+export function cycleSlide(gun: GunModel, age: number, empty: boolean): void {
+  const back = age < SLIDE_BACK_SEC ? age / SLIDE_BACK_SEC : empty ? 1 : 1 - (age - SLIDE_BACK_SEC) / (SLIDE_HOME_SEC - SLIDE_BACK_SEC);
+  gun.cycle(THREE.MathUtils.clamp(back, 0, 1));
+}
 
 interface Spark {
   mesh: THREE.Mesh;
@@ -44,19 +51,18 @@ export class GunFx {
   private hitMarkSec = -Infinity;
   private hitMarkKill = false;
 
-  /** One per pellet, all sharing a material */
-  private readonly tracers: THREE.Mesh[] = [];
-  private readonly tracerMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, fog: false, depthWrite: false });
-  private tracerT0 = -Infinity;
-  private readonly flash: THREE.Mesh;
   private readonly flashLight: THREE.PointLight;
-  private flashT0 = -Infinity;
+  private readonly streak: ShotStreak;
+  /** Friends' shots take turns with these, so two firing at once don't wipe out each other's or yours */
+  private readonly friendStreaks: ShotStreak[];
+  private nextStreak = 0;
+  /** Friends' shots of this frame, played once the friends are posed */
+  private friendShots: ShotEvent[] = [];
   private readonly sparks: Spark[] = [];
   private readonly sparkGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
   private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, fog: false });
   private readonly bloodMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c, transparent: true, fog: false });
   private readonly tmpV = new THREE.Vector3();
-  private readonly tmpV2 = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
 
   constructor(
@@ -86,31 +92,13 @@ export class GunFx {
     `;
     overlayRoot.appendChild(style);
 
-    // Tracer: a thin glowing box stretched from muzzle to impact.
-    const tracerGeo = new THREE.BoxGeometry(0.025, 0.025, 1).translate(0, 0, 0.5);
-    for (let i = 0; i < Math.max(...Object.values(GUNS).map((g) => g.pellets)); i++) {
-      const tracer = new THREE.Mesh(tracerGeo, this.tracerMat);
-      tracer.visible = false;
-      tracer.raycast = () => {};
-      this.tracers.push(tracer);
-      scene.add(tracer);
-    }
-    // Muzzle flash: a small star of crossed quads plus a light that is always in the scene (intensity 0 at
-    // rest), so firing never changes the light count and never recompiles shaders.
-    const flashGeo = new THREE.BufferGeometry();
-    const quads: number[] = [];
-    for (const a of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
-      const c = Math.cos(a) * 0.14;
-      const s = Math.sin(a) * 0.14;
-      quads.push(-c, -s, 0, c, s, 0, c, s, 0.32, -c, -s, 0, c, s, 0.32, -c, -s, 0.32);
-    }
-    flashGeo.setAttribute('position', new THREE.Float32BufferAttribute(quads, 3));
-    this.flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, side: THREE.DoubleSide, fog: false, depthWrite: false }));
-    this.flash.visible = false;
-    this.flash.raycast = () => {};
-    scene.add(this.flash);
+    // The light is always in the scene (intensity 0 at rest), so firing never changes the light count and never
+    // recompiles shaders.
     this.flashLight = new THREE.PointLight(0xffb54a, 0, 9, 2);
     scene.add(this.flashLight);
+    const pellets = Math.max(...Object.values(GUNS).map((g) => g.pellets));
+    this.streak = new ShotStreak(scene, this.flashLight, pellets);
+    this.friendStreaks = [0, 1, 2].map(() => new ShotStreak(scene, this.flashLight, pellets));
   }
 
   /** How the agent's rig should hold its gun this frame. */
@@ -140,10 +128,7 @@ export class GunFx {
       if (!gun) continue;
       gun.setSuppressed(item.suppressor === 'fitted');
       if (item.kind === 'machine_gun') foldBipod(gun);
-      const age = simSec - (this.firedSec.get(item.id) ?? -Infinity);
-      // An empty magazine leaves the slide locked back.
-      const back = age < SLIDE_BACK_SEC ? age / SLIDE_BACK_SEC : item.ammo === 0 ? 1 : 1 - (age - SLIDE_BACK_SEC) / (SLIDE_HOME_SEC - SLIDE_BACK_SEC);
-      gun.cycle(THREE.MathUtils.clamp(back, 0, 1));
+      cycleSlide(gun, simSec - (this.firedSec.get(item.id) ?? -Infinity), item.ammo === 0);
     }
 
     const me = snap.localAgent;
@@ -204,7 +189,9 @@ export class GunFx {
     for (const ev of events) {
       if (ev.seq <= this.lastSeq) continue;
       this.lastSeq = ev.seq;
-      this.playShot(ev, snap, simSec, itemRigs);
+      if (!ev.friendAtMs) this.playShot(ev, snap, simSec, itemRigs);
+      // a hidden tab doesn't draw: coming back to it must not play every shot it missed
+      else if (Date.now() - ev.friendAtMs < STALE_SHOT_MS) this.friendShots.push(ev);
     }
   }
 
@@ -259,27 +246,21 @@ export class GunFx {
       mesh.updateWorldMatrix(true, false);
       rig?.gun?.muzzle(from);
     }
-    const bullets = [{ to: ev.to, hit: ev.hit }, ...(ev.pellets ?? [])];
-    this.tracerT0 = simSec;
-    this.tracers.forEach((tracer, i) => {
-      const len = bullets[i] ? from.distanceTo(this.tmpV2.copy(bullets[i].to)) : 0;
-      tracer.userData.live = len > 0.05;
-      if (!tracer.userData.live) return;
-      tracer.position.copy(from);
-      tracer.lookAt(this.tmpV2);
-      tracer.scale.set(1, 1, len);
-    });
-    const to = this.tmpV2.copy(ev.to);
-    this.flash.position.copy(from);
-    this.flash.lookAt(to);
-    this.flash.rotateZ(Math.random() * Math.PI);
-    this.flashLight.position.copy(from);
-    this.flashT0 = ev.suppressed ? -Infinity : simSec; // a suppressor hides the flash
+    this.drawShot(ev, this.streak, from, simSec);
+    if (local && ev.hit === 'agent') {
+      this.hitMarkSec = simSec;
+      this.hitMarkKill = ev.killed;
+      playGameSfx('hit_marker');
+    }
+  }
 
-    for (const bullet of bullets) {
-      if (bullet.hit === 'none') continue;
-      to.copy(bullet.to);
-      const isFlesh = bullet.hit === 'agent';
+  /** The streak from the muzzle and the sparks where it lands */
+  private drawShot(ev: ShotEvent, streak: ShotStreak, from: THREE.Vector3, simSec: number): void {
+    const bullets = [{ to: ev.to, hit: ev.hit }, ...(ev.pellets ?? [])].map(({ to, hit }) => ({ to: new THREE.Vector3(to.x, to.y, to.z), hit }));
+    streak.fire(from, bullets.map((b) => b.to), ev.suppressed, simSec);
+    for (const { to, hit } of bullets) {
+      if (hit === 'none') continue;
+      const isFlesh = hit === 'agent';
       const back = this.tmpQ.setFromUnitVectors(new THREE.Vector3(0, 0, 1), from.clone().sub(to).normalize());
       for (let i = 0; i < (bullets.length > 1 ? 2 : isFlesh ? 5 : 7); i++) {
         const mesh = new THREE.Mesh(this.sparkGeo, isFlesh ? this.bloodMat : this.sparkMat);
@@ -290,27 +271,33 @@ export class GunFx {
         this.scene.add(mesh);
       }
     }
-    if (local && ev.hit === 'agent') {
-      this.hitMarkSec = simSec;
-      this.hitMarkKill = ev.killed;
-      playGameSfx('hit_marker');
+  }
+
+  /** Who fired this frame, so that they are posed with the gun up before `playFriendShots` */
+  public friendsFiring(): ReadonlySet<string> {
+    return new Set(this.friendShots.map((ev) => ev.shooterId));
+  }
+
+  /** Call after the friends are posed: `gunOf` is the gun in a friend's hands, if it is drawn. */
+  public playFriendShots(simSec: number, camera: THREE.Camera, gunOf: (peerId: string) => ItemRig | null): void {
+    for (const ev of this.friendShots) {
+      const from = new THREE.Vector3(ev.from.x, ev.from.y, ev.from.z);
+      const { volume, pan } = heard(from, camera, ev.suppressed);
+      if (volume > 0) playGameSfx(shotSfx(ev.gun, ev.suppressed), volume, pan);
+      const rig = gunOf(ev.shooterId);
+      if (rig?.gun) {
+        rig.root.updateWorldMatrix(true, true);
+        rig.gun.muzzle(from);
+      }
+      const streak = this.friendStreaks[this.nextStreak++ % this.friendStreaks.length];
+      this.drawShot(ev, streak, from, simSec);
+      streak.animate(simSec); // `update` has already run: without this a slow frame rate would never show it
     }
+    this.friendShots = [];
   }
 
   private animate(simSec: number): void {
-    const ta = simSec - this.tracerT0;
-    const tracing = ta >= 0 && ta < TRACER_SEC;
-    for (const tracer of this.tracers) tracer.visible = tracing && tracer.userData.live;
-    if (tracing) this.tracerMat.opacity = 0.9 * (1 - ta / TRACER_SEC);
-
-    const fa = simSec - this.flashT0;
-    const flashOn = fa >= 0 && fa < FLASH_SEC;
-    this.flash.visible = flashOn;
-    this.flashLight.intensity = flashOn ? 11 * (1 - fa / FLASH_SEC) : 0;
-    if (flashOn) {
-      (this.flash.material as THREE.MeshBasicMaterial).opacity = 1 - fa / FLASH_SEC;
-      this.flash.scale.setScalar(0.8 + fa * 8);
-    }
+    for (const streak of [this.streak, ...this.friendStreaks]) streak.animate(simSec);
 
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const s = this.sparks[i];

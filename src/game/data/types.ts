@@ -842,6 +842,8 @@ export interface ShotEvent {
   suppressed: boolean;
   /** Where a shotgun's other pellets went */
   pellets?: { to: Vec3; hit: ShotEvent['hit'] }[];
+  /** Fired in a friend's game, and when we heard of it (Date.now) */
+  friendAtMs?: number;
 }
 
 export type DebugTargetId =

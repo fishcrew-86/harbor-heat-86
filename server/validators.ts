@@ -1,4 +1,4 @@
-import type { ClientMessage, LootWire, PeerStateWire, Vec3Wire } from './types';
+import type { ClientMessage, LootWire, PeerStateWire, ShotWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -131,6 +131,23 @@ function validateLoot(raw: unknown): LootWire | null {
   };
 }
 
+/** A shot that hits nothing ends beyond the edge of the map */
+const MAX_SHOT_REACH = 11_000;
+const MAX_PELLETS = 16;
+
+function validateShot(raw: unknown): ShotWire | null {
+  const s = raw as Record<string, unknown> | null | undefined;
+  if (!s || !isValidId(s.gun) || typeof s.suppressed !== 'boolean' || !isVec(s.from, 10_000)) return null;
+  if (!Array.isArray(s.hits) || !s.hits.length || s.hits.length > MAX_PELLETS) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  const hits: ShotWire['hits'] = [];
+  for (const hit of s.hits) {
+    if (!isVec(hit?.to, MAX_SHOT_REACH)) return null;
+    hits.push({ to: vec(hit.to), solid: hit.solid === true });
+  }
+  return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
+}
+
 /** Strictly validates any untrusted client message before mutating room state. */
 export function validateClientMessage(
   raw: unknown,
@@ -154,6 +171,10 @@ export function validateClientMessage(
     }
     case 'away':
       return { ok: true, msg: { type: 'away' } };
+    case 'shot': {
+      const shot = validateShot(m.shot);
+      return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };
+    }
     case 'bridge_smashed': {
       if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };
       return { ok: true, msg: { type: 'bridge_smashed', bridgeId: m.bridgeId } };

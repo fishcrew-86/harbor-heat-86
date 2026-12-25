@@ -899,8 +899,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         peerMeshes.delete(id);
       }
     }
+    const firing = gunFx.friendsFiring();
     for (const peer of snap.peers) {
       let vis = peerMeshes.get(peer.peerId);
+      if (firing.has(peer.peerId)) vis?.hands.fired(sim.elapsedSec);
       if (!vis) {
         vis = createRemotePeerVisual(peer, (rig, bay) => {
           void dressCrew(rig, bay);
@@ -912,6 +914,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       }
     }
     seatBoatCrews(snap);
+    gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
     friendTags.visible = overlaysVisible;
     if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.motion.pos, cameraRig.camera.position);
