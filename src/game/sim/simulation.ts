@@ -141,6 +141,7 @@ import {
 } from './math';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
+import { isWreckedPlane, towPlaneHome, wreckedPlanePrompt } from './planeTow';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import {
   recoverVehicle,
@@ -2886,6 +2887,7 @@ export class GameSimulation {
     } else {
       if (input.recover && local.masked && !local.vehicleId && !handsOnMask(local)) this.startReload(local);
       if (input.recover && this.wreckedBoat()) this.liftFromWreck(local);
+      if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
       const fishing = this.fishing.step(local, this.career, dt, input.interact && !onScreen, input.drop, this.sandbox.pushEvent);
@@ -2961,6 +2963,7 @@ export class GameSimulation {
         onPlaneCrash: (veh: VehicleState, why: string) => {
           if (veh.id === local.vehicleId) {
             this.sandbox.pushEvent(`CRASHED: the ${veh.label} ${why}. Recovered to your last safe ground (-45 airframe).`, 'alert');
+            if (veh.health <= 0) this.sandbox.pushEvent(`${veh.label} is wrecked. Press [R] for a tow home.`, 'alert');
           }
         },
       };
@@ -4015,6 +4018,14 @@ export class GameSimulation {
     }
   }
 
+  private towWreckedPlane(): void {
+    const plane = this.getLocalVehicle();
+    if (!plane || !isWreckedPlane(plane)) return;
+    const { msg, repaired } = towPlaneHome(this.city, plane, REPAIR_FULL_COST, () => payClean(this.career, REPAIR_FULL_COST) !== null);
+    this.sandbox.pushEvent(msg, repaired ? 'success' : 'alert');
+    if (repaired) saveCareerToStorage(this.career);
+  }
+
   private stepActiveHeist(local: AgentState, dt: number): void {
     if (!this.activeHeist) return;
     const node = this.city.heistNodes.find((n) => n.id === this.activeHeist!.nodeId);
@@ -4468,6 +4479,7 @@ export class GameSimulation {
       && (this.isHoldingKind(local, 'cyber_stash') || this.isHoldingKind(local, 'lab_sample'))) return 'AL: "Not out here! Stockroom, behind the parts shelf."';
     const lv = this.getLocalVehicle();
     if (lv) {
+      if (isWreckedPlane(lv)) return wreckedPlanePrompt(this.city, lv, REPAIR_FULL_COST);
       if (this.wreckedBoat()) {
         return findBoatLanding(this.city, lv)
           ? `${lv.label} is wrecked · [E] Step off · [R] Get a lift to the mainland`
