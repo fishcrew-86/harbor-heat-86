@@ -1,4 +1,4 @@
-import type { ClientMessage, LootWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, CruiserWire, LootWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -32,6 +32,8 @@ export interface PeerStatePacket extends HeistNews {
   /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */
   keycard?: boolean;
   labBadge?: boolean;
+  /** The police cars after them (sim/sharedPolice.ts) */
+  police?: CruiserWire[];
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */

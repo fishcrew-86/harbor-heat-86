@@ -9,6 +9,17 @@ export interface Vec3Wire {
   z: number;
 }
 
+/** A police car chasing the player who tells of it */
+export interface CruiserWire {
+  id: string;
+  pos: Vec3Wire;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  speed: number;
+  siren: boolean;
+}
+
 export interface PeerStateWire {
   peerId: string;
   name: string;
@@ -42,6 +53,8 @@ export interface PeerStateWire {
   /** The place they are robbing, and those they finished with the seconds each stays shut */
   heist?: string;
   heistHits?: Record<string, number>;
+  /** The police cars after them */
+  police?: CruiserWire[];
   ts?: number;
 }
 

@@ -41,6 +41,7 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
+import { FriendPolice } from './render/friendPolice';
 import { MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
@@ -624,6 +625,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   // Cars and people are drawn between their last two sim poses, so motion is even at any refresh rate.
   const poses = new PoseInterpolator();
+  const friendPolice = new FriendPolice(scene);
   const civilianSounds = new CivilianSounds();
   const noInterp = params.get('interp') === '0';
 
@@ -798,6 +800,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
       }
     }
+    friendPolice.update(snap.peers, dt, sim.elapsedSec);
     seatBoatCrews(snap);
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 
