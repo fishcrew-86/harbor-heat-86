@@ -9,7 +9,7 @@ import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { poseMaskUp } from './maskPose';
-import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, type BulkHold, type Hands } from './crewPose';
+import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, walkPose, wristsAt, STRAP, STAND, FIST_ON_HIP, ARM_SWING_SEC, easeStance, plantedFoot, stepRound, type BulkHold, type Feet, type Hands, type Stance } from './crewPose';
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
@@ -74,6 +74,8 @@ export interface AgentRig {
   maskMesh: THREE.Mesh;
   /** Everything the ski mask hides (crew bodies only) */
   hair?: THREE.Object3D;
+  /** How they stand about (crew bodies only) */
+  stance?: Stance;
 }
 
 export interface ItemRig {
@@ -463,6 +465,7 @@ const ARM_SPACE = new THREE.Matrix4();
 export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
   rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) {
+    rig.root.userData.standing = undefined;
     syncStrap(rig, null, 0); // a seat in a boat shows the body again without coming through here
     return;
   }
@@ -470,6 +473,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
   setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
+  if (rig.stance) rememberArms(rig);
 
   const speed = Math.hypot(a.vel.x, a.vel.z);
   const moving = Math.min(1, Math.max(0, (speed - 0.2) / 2));
@@ -485,6 +489,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   const pose = walkPose({ phase, speed, time, hands });
   (rig.rightLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeR, 0, 0);
   (rig.leftLeg.userData.knee as THREE.Group | undefined)?.rotation.set(bulkCarry ? 0.85 : pose.kneeL, 0, 0);
+  rig.leftLeg.rotation.y = rig.rightLeg.rotation.y = 0;
   rig.leftLeg.rotation.z = bulkCarry ? -0.16 : 0;
   rig.rightLeg.rotation.z = bulkCarry ? 0.16 : 0;
   // bob twice per stride, lean slightly into the run
@@ -547,7 +552,95 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
     rig.rightArm.rotation.z = -0.06;
     rig.leftArm.rotation.z = 0.06;
   }
+  if (rig.stance) standEasy(rig, rig.stance, hands, speed < 0.2 && !a.maskUp, a.yaw, time, pose.breath);
   if (a.maskUp && !bulkCarry) poseMaskUp(rig, a.maskUp);
+}
+
+/** What a crew member's stance carries over from one drawn frame to the next */
+interface Standing {
+  time: number;
+  yaw: number;
+  /** How far the legs, and the chest and arms, are into the stance (0 to 1) */
+  legs: number;
+  chest: number;
+  feet: Feet;
+  hands: Hands;
+  /** Both arms (upper and forearm each) as last drawn, and as they were when the hands took up something else */
+  drawn: THREE.Quaternion[];
+  from: THREE.Quaternion[];
+  changedAt: number;
+}
+const HIP_POLE = new THREE.Vector3();
+const HANGING = new THREE.Quaternion();
+const BENT = new THREE.Quaternion();
+const armJoints = (rig: AgentRig): THREE.Object3D[] => [rig.leftArm, rig.leftArm.userData.elbow, rig.rightArm, rig.rightArm.userData.elbow];
+
+/** Notes how the arms were last drawn, before this frame's pose goes on */
+function rememberArms(rig: AgentRig): void {
+  const was = rig.root.userData.standing as Standing | undefined;
+  if (was) armJoints(rig).forEach((joint, i) => was.drawn[i].copy(joint.quaternion));
+}
+
+/**
+ * Eases a crew member who stops into their stance, and back out as they set off (#551). The legs keep it whatever the
+ * hands do, except under a heavy load; the chest and arms only with free hands. Turning on the spot, they step round.
+ */
+function standEasy(rig: AgentRig, stance: Stance, hands: Hands, still: boolean, yaw: number, time: number, breath: number): void {
+  let now = rig.root.userData.standing as Standing | undefined;
+  const legsStand = hands !== 'bulk' && still;
+  const chestStands = hands === 'free' && still;
+  const dt = now ? time - now.time : -1;
+  if (!now || dt < 0 || dt > 0.5) {
+    // first seen in a while (just got out of a car): already standing
+    const quats = () => armJoints(rig).map(() => new THREE.Quaternion());
+    now = { time, yaw, legs: Number(legsStand), chest: Number(chestStands), feet: { left: 0, right: 0, stepping: 0, t: 0 }, hands, drawn: quats(), from: quats(), changedAt: -1 };
+    rig.root.userData.standing = now;
+  } else {
+    now.legs = hands === 'bulk' ? 0 : easeStance(now.legs, legsStand, dt);
+    now.chest = hands === 'bulk' || hands === 'gun_aim' ? 0 : easeStance(now.chest, chestStands, dt);
+    stepRound(now.feet, now.legs > 0 ? yaw - now.yaw : 0, dt);
+    if (now.hands !== hands) {
+      now.from.forEach((q, i) => q.copy(now!.drawn[i]));
+      now.changedAt = time;
+    }
+    Object.assign(now, { time, yaw, hands });
+  }
+  const { slack } = stance;
+  const legs = THREE.MathUtils.smoothstep(now.legs, 0, 1);
+  const chest = THREE.MathUtils.smoothstep(now.chest, 0, 1);
+  if (legs > 0) {
+    for (const [leg, side, turned] of [[rig.leftLeg, 1, now.feet.left], [rig.rightLeg, -1, now.feet.right]] as const) {
+      const l = side === slack ? STAND.slackLeg : STAND.firmLeg;
+      const foot = plantedFoot(side, turned);
+      const lift = now.feet.stepping === side ? Math.sin(Math.PI * now.feet.t) : 0;
+      leg.rotation.x -= (l.forward + foot.forward + 0.3 * lift) * legs;
+      leg.rotation.y = (side * l.toe + turned) * legs;
+      leg.rotation.z += (side * l.out * stance.wide + foot.left) * legs;
+      (leg.userData.knee as THREE.Group).rotation.x += (l.knee + 0.55 * lift) * legs;
+    }
+  }
+  if (chest > 0) {
+    for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
+      const elbow = arm.userData.elbow as THREE.Group;
+      if (stance.fist && side !== slack) {
+        HANGING.copy(arm.quaternion);
+        BENT.copy(elbow.quaternion);
+        reachWithArm(arm, HELD_AT.set(side * FIST_ON_HIP.x, FIST_ON_HIP.y, FIST_ON_HIP.z), HIP_POLE.set(side, 0, -0.35));
+        arm.quaternion.slerpQuaternions(HANGING, arm.quaternion.clone(), chest);
+        elbow.quaternion.slerpQuaternions(BENT, elbow.quaternion.clone(), chest);
+        continue;
+      }
+      const r = side === slack ? STAND.slackArm : STAND.firmArm;
+      arm.rotation.x -= r.forward * chest;
+      arm.rotation.z += side * r.out * stance.wide * chest;
+      elbow.rotation.x -= r.elbow * chest;
+    }
+    // the chest turns towards the slack leg and tips over the firm one
+    poseTorso(rig.torso, { torsoYaw: rig.torso.rotation.y + slack * STAND.torsoYaw * chest, shoulders: rig.torso.rotation.z + slack * STAND.shoulders * chest, breath });
+  }
+  // Drawing, putting away or picking up: the arms swing over from where they were. Aiming and a heavy load need the hands there at once.
+  const swing = now.changedAt < 0 || hands === 'gun_aim' || hands === 'bulk' ? 1 : (time - now.changedAt) / ARM_SWING_SEC;
+  if (swing < 1) armJoints(rig).forEach((joint, i) => joint.quaternion.slerpQuaternions(now!.from[i], HANGING.copy(joint.quaternion), THREE.MathUtils.smoothstep(swing, 0, 1)));
 }
 
 /**

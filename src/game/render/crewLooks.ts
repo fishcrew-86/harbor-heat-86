@@ -1,5 +1,7 @@
 /** The crew's looks (#341): which Blender-built body each garage bay gets, and its colours. The bodies are in crewMeshes.ts. */
 
+import type { Stance } from './crewPose';
+
 export type CrewModel = 1 | 2 | 3 | 4 | 5 | 6;
 /** Material names used in art/baku/crew.js */
 export type CrewPaint =
@@ -72,6 +74,21 @@ export function crewLookIndex(bay: number): number {
 }
 
 const SHADES: Record<CrewShade, ['skin' | 'shirt' | 'trousers' | 'hair' | 'mask', number]> = { skin_dark: ['skin', 0.8], trousers_dark: ['trousers', 0.78], hair_light: ['hair', 1.18], shirt_dark: ['shirt', 0.82], mask_light: ['mask', 1.7] };
+
+/** How much of the soft night light each paint catches (#551): most on the face and hands, a little on the clothes */
+export const nightLight = (paint: CrewPaint): number =>
+  paint === 'mask' || paint === 'mask_light' || paint === 'lens' ? 0 : NIGHT_LIGHT[paint] ?? 0.3;
+const NIGHT_LIGHT: Partial<Record<CrewPaint, number>> = { skin: 1, skin_dark: 1, lip: 1, white: 0.8, iris: 1, eye: 0.6, hair: 0.6, hair_light: 0.6 };
+
+/** How each body stands about. The fist on the hip suits the power jacket. */
+export const CREW_STANCE: Record<CrewModel, Stance> = {
+  1: { slack: 1, wide: 0.9 },
+  2: { slack: 1, wide: 0.7, fist: true },
+  3: { slack: -1, wide: 1.35 },
+  4: { slack: -1, wide: 0.8 },
+  5: { slack: 1, wide: 1.15 },
+  6: { slack: -1, wide: 0.7 },
+};
 
 /** The colour of one paint in a look */
 export function crewColor(look: CrewLook, paint: CrewPaint): number {

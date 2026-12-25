@@ -7,7 +7,8 @@ import crew3Url from '../../assets/models/crew_3.glb?url';
 import crew4Url from '../../assets/models/crew_4.glb?url';
 import crew5Url from '../../assets/models/crew_5.glb?url';
 import crew6Url from '../../assets/models/crew_6.glb?url';
-import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
+import { glowsAtNight } from './atmosphere';
+import { CREW_JOINTS, CREW_LOOKS, CREW_STANCE, crewColor, crewLookIndex, nightLight, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
 import { addOccludedSilhouette, setMasked, type AgentRig } from './entityMeshes';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 
@@ -17,8 +18,26 @@ const CREW_URL: Record<CrewModel, string> = { 1: crew1Url, 2: crew2Url, 3: crew3
 type Parts = Map<string, THREE.BufferGeometry>;
 
 let cloth: THREE.MeshStandardMaterial | undefined;
-/** One material for every crew member: their colours are painted onto the corners */
-const crewMaterial = () => (cloth ??= new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 }));
+/** How strong the night light on a face is */
+const NIGHT_LIGHT = 0.23;
+/**
+ * One material for every crew member: their colours are painted onto the corners. After dark a soft light from
+ * the lens's side keeps faces readable on an unlit street (#551). It shades the facets like a lamp would, so nobody
+ * looks lit from inside; `nightLight` says how much each paint catches.
+ */
+function crewMaterial(): THREE.MeshStandardMaterial {
+  if (cloth) return cloth;
+  cloth = glowsAtNight(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03, emissive: 0xffeedd }), 'emissiveIntensity', 0, NIGHT_LIGHT);
+  cloth.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float nightLight;\nvarying float vNightLight;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNightLight = nightLight;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vNightLight;')
+      .replace('#include <emissivemap_fragment>', 'float lamp = max(0.0, dot(normal, normalize(vec3(-0.55, 0.5, 0.67))));\ntotalEmissiveRadiance *= diffuseColor.rgb * vNightLight * (0.12 + 0.88 * lamp * lamp);');
+  };
+  return cloth;
+}
 
 /** Joins a part's pieces into one mesh, so a whole character costs about a dozen draw calls */
 function paintPart(part: THREE.Object3D, look: CrewLook): THREE.BufferGeometry {
@@ -29,9 +48,11 @@ function paintPart(part: THREE.Object3D, look: CrewLook): THREE.BufferGeometry {
     const piece = new THREE.BufferGeometry();
     piece.setIndex(mesh.geometry.index);
     for (const key of ['position', 'normal']) piece.setAttribute(key, mesh.geometry.getAttribute(key));
-    const c = new THREE.Color(crewColor(look, (mesh.material as THREE.Material).name as CrewPaint));
+    const paint = (mesh.material as THREE.Material).name as CrewPaint;
+    const c = new THREE.Color(crewColor(look, paint));
     const n = piece.getAttribute('position').count;
     piece.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+    piece.setAttribute('nightLight', new THREE.BufferAttribute(new Float32Array(n).fill(nightLight(paint)), 1));
     pieces.push(piece);
   });
   return mergeGeometries(pieces);
@@ -70,6 +91,7 @@ export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
     upper_arm_l: leftArm, upper_arm_r: rightArm, forearm_l: leftArm.userData.elbow, forearm_r: rightArm.userData.elbow,
     hand_l: leftArm.userData.wrist, hand_r: rightArm.userData.wrist,
   };
+  rig.stance = CREW_STANCE[CREW_LOOKS[index].model];
   const masked = rig.maskMesh.visible;
   const outlined = Boolean(rig.maskMesh.userData.hasSilhouette);
   for (const joint of new Set(Object.values(joints))) {
