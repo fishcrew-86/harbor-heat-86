@@ -1,3 +1,4 @@
+import { HEIST_LOCKDOWN_SEC } from '../sim/sharedHeists';
 import type { AgentHarness } from './agentHarness';
 import { coop, type Link } from './coopRoom';
 
@@ -9,6 +10,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 
 const scenario = (name: string, run: Parameters<typeof coop>[1], link: Link = 'server') => ({ name: `playing together (#25): ${name}`, run: coop(link, run) as () => void });
 const me = (h: AgentHarness) => h.sim.getLocalAgent();
+const said = (h: AgentHarness, text: string) => h.sim.sandbox.eventLog.some((e) => e.text.includes(text));
 
 function heistAt(h: AgentHarness, id: string) {
   const node = h.sim.city.heistNodes.find((n) => n.id === id)!;
@@ -42,4 +44,34 @@ export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
       room.tick(node.durationSec);
       earned(a, node.rewardValue);
     })),
+  ...(['relay', 'server'] as const).map((link) => scenario(`a robbed place stays shut for newcomers after the robber left for good, and then opens (${link})`, (room, earned) => {
+    const a = room.join('a', { delayMs: 40 }), b = room.join('b', { delayMs: 40 });
+    room.tick(0.5);
+    const node = heistAt(b, 'heist_shop_extort');
+    b.press('interact');
+    room.tick(node.durationSec + 0.5);
+    earned(b, node.rewardValue);
+    me(a).pos.x += 30;
+    room.tick(5);
+    room.leave(b);
+    room.tick(1);
+    // `Z` has the lowest id of all, so they host the moment they come
+    const late = room.join('Z', { delayMs: 40 });
+    room.tick(1);
+    const left = [a, late].map((h) => h.sim.sharedHeists.lockdown(node.id));
+    expect(left[0] > 30 && Math.abs(left[0] - left[1]) < 1, `shut for ${left.map((s) => s.toFixed(1)).join(' s and ')} s`);
+    heistAt(late, node.id);
+    late.press('interact');
+    expect(!late.sim.activeHeist && said(late, 'recently hit'), 'and the newcomer is told');
+    // the one who knew leaves too: the word is passed on again
+    room.leave(a);
+    room.tick(1);
+    me(late).pos.x += 30;
+    const last = room.join('d', { delayMs: 40 });
+    room.tick(1);
+    expect(last.sim.sharedHeists.lockdown(node.id) > 25, 'it is shut for the next one as well');
+    me(last).pos.x += 30;
+    room.tick(HEIST_LOCKDOWN_SEC - 8);
+    for (const h of [late, last]) expect(!h.sim.sharedHeists.lockdown(node.id), `it should be open again, not shut for ${h.sim.sharedHeists.lockdown(node.id)} s more`);
+  }, link)),
 ];

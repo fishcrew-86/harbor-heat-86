@@ -30,9 +30,14 @@ interface Room {
  * This travels in the state each player sends anyway, so late friends know too, and a robber who drops out lets go.
  */
 export class SharedHeists {
-  /** Seconds left, for heists done here and for all that this player knows of. Only their own are passed on. */
+  /**
+   * Seconds left, for heists done here and for all that this player knows of. Only their own are passed on, and those of
+   * a robber who left: from then on everyone who heard of it keeps the word.
+   */
   private readonly mine = new Map<string, number>();
   private readonly shut = new Map<string, number>();
+  /** Who told of each one */
+  private readonly from = new Map<string, string>();
   private readonly read = new WeakSet<PeerStatePacket>();
   private steppedAt = 0;
   /** Gave way here a moment ago, to `by` as far as was known then */
@@ -54,7 +59,9 @@ export class SharedHeists {
       for (const [id, sec] of Object.entries(peer.heistHits ?? {})) {
         if (!(sec > 0)) continue;
         this.shut.set(id, Math.max(this.shut.get(id) ?? 0, Math.min(sec, HEIST_LOCKDOWN_SEC)));
-        if (id === onNow) lost = { stop: true, by: peer.name, done: true };
+        this.from.set(id, peer.peerId);
+        // the last bit of an old lockdown can come late: that is no reason to stop
+        if (id === onNow && sec > 1) lost = { stop: true, by: peer.name, done: true };
       }
       // both started before hearing of the other: everyone agrees that the lower id was first
       if (onNow && peer.heist === onNow && peer.peerId < this.room.peerId && !lost) {
@@ -63,6 +70,12 @@ export class SharedHeists {
         const sure = [...this.room.peers.keys()].every((id) => peer.peerId <= id);
         this.gaveWay = { id: onNow, by: peer.name, sec: sure ? 0 : SETTLE_SEC };
       }
+    }
+    for (const [id, teller] of this.from) {
+      if (this.room.peers.has(teller)) continue;
+      this.from.delete(id);
+      const sec = this.shut.get(id);
+      if (sec && !this.mine.has(id)) this.mine.set(id, sec);
     }
     if (lost?.done) this.gaveWay = null;
     if (lost?.done || !this.gaveWay || (this.gaveWay.sec -= dt) > 0) return lost;
