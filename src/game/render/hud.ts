@@ -9,7 +9,7 @@ import { crewMarkers } from './crewMarkers';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
 import { ItemScreenUI } from './itemScreens';
-import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP, handLabel } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { gunAmmoText, GUNS, isGun } from '../data/gunConfig';
 import type {
@@ -714,7 +714,7 @@ export class GameHUD {
         let sub = 'EMPTY';
         if (it) {
           if (isGun(it.kind)) sub = !snap.localAgent.masked ? 'Hidden · Hold [X]' : `${snap.localAgent.reload?.gunId === it.id ? 'Reloading' : gunAmmoText(it)} · ${it.suppressor === 'fitted' ? 'Silent ' : ''}${GUNS[it.kind].shortLabel}`; // ammo first: the slot cuts off long names
-          else sub = it.label;
+          else sub = handLabel(it);
         }
         return `<div class="sr-slot ${active ? 'sr-slot-active' : ''} ${it ? '' : 'sr-slot-empty'}"><span class="sr-slot-num">${idx + 1}</span><span class="sr-slot-label">${esc(sub)}</span></div>`;
       })
@@ -1042,7 +1042,7 @@ export class GameHUD {
       .sr-catch span { color: var(--hh-gold); }
       .sr-slots { display: flex; gap: 5px; }
       .sr-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: var(--hh-ink); }
-      .sr-slot-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sr-slot-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.1; overflow: hidden; }
       .sr-slot-empty { color: rgba(253,243,231,0.75); letter-spacing: 0.12em; font-size: 12px; border-style: dashed; background: transparent; }
       .sr-slot-active { flex: 1.8; border-color: var(--hh-gold); background: rgba(255,210,63,0.14); color: #ffe9a8; font-weight: 700; }
       .sr-slot-num { flex: 0 0 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 12px/1 var(--hh-label); }
