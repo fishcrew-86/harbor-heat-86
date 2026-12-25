@@ -1,6 +1,8 @@
 import type { RampDef } from '../data/types';
 import * as THREE from 'three';
 import { HALL_COLUMN_ID } from '../data/cityHall';
+import { airDropBeacons, beaconFootBoxes, marshTrailGate, WAYFINDING_POST_ID } from '../data/wayfindingPosts';
+import { streetLayout } from '../data/streetLayout';
 import { batchStaticMeshes, fillsLater } from '../render/staticBatcher';
 import { sampleRampSurface } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
@@ -55,6 +57,54 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(!me.vehicleId, 'should be on foot');
       const walked = throughPosts(h, posts, me, 0.5);
       expect(!walked.length, `walked through ${walked.join(', ')}`);
+    },
+  },
+  {
+    name: "world: nobody walks or drives through the gas price sign, the marsh gate's feet or the air-drop beacons",
+    run: (h) => {
+      const posts: Spot[] = h.sim.city.props.filter((p) => p.id.startsWith(WAYFINDING_POST_ID));
+      const beacons = beaconFootBoxes(h.sim.city).map((b): Spot => ({ id: b.id, x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }));
+      expect(posts.length === 4 && beacons.length === 6, `${posts.length} posts and ${beacons.length} beacon parts found`);
+      const drove = throughPosts(h, posts, h.sim.getLocalVehicle()!, 1);
+      expect(!drove.length, `drove through ${drove.join(', ')}`);
+      h.press('enter_exit');
+      const me = h.sim.getLocalAgent();
+      expect(!me.vehicleId, 'should be on foot');
+      const walked = throughPosts(h, [...posts, ...beacons], me, 0.5);
+      expect(!walked.length, `walked through ${walked.join(', ')}`);
+    },
+  },
+  {
+    name: 'world: the biggest truck fits through the marsh gate, and no plane gets stuck at an air-drop beacon',
+    run: (h) => {
+      const car = h.sim.getLocalVehicle()!;
+      const gate = marshTrailGate(h.sim.city)!;
+      car.archetype = 'truck';
+      for (const side of [-2, 0, 2]) {
+        h.cheatTeleport(gate.x + side, gate.z - 8, 0, 0);
+        for (let i = 0; i < 600 && car.pos.z < gate.z + 8; i++) h.hold({ throttle: 0.5 }, TICK);
+        expect(car.pos.z >= gate.z + 8, `the truck stopped ${(gate.z - car.pos.z).toFixed(1)} m before the gate, ${side} m off the middle`);
+      }
+      car.archetype = 'plane';
+      for (const b of airDropBeacons(h.sim.city)) {
+        // a plane has no reverse, so taxi at each beacon and on past it
+        for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+          h.cheatTeleport(b.x - Math.sin(yaw) * 6, b.z - Math.cos(yaw) * 6, 0, yaw);
+          for (let i = 0; i < 6 * 60 && Math.hypot(car.pos.x - b.x, car.pos.z - b.z) < 7; i++) h.hold({ throttle: 0.4 }, TICK);
+          expect(Math.hypot(car.pos.x - b.x, car.pos.z - b.z) >= 7, `the plane is stuck at ${b.id}, heading ${yaw.toFixed(1)}`);
+        }
+      }
+    },
+  },
+  {
+    name: 'world: no street lamp or other street furniture comes up through a ramp',
+    run: (h) => {
+      const { city } = h.sim;
+      const wrong = streetLayout(city).props.filter((p) => city.ramps.some((r) => {
+        const slope = sampleRampSurface(r, p.x, p.z);
+        return slope && r.baseY < p.y + 0.3 && slope.y > p.y + 0.1;
+      }));
+      expect(!wrong.length, `in a ramp: ${wrong.map((p) => `${p.asset} at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).join('; ')}`);
     },
   },
   {

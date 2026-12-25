@@ -6,6 +6,7 @@ import { SIDEWALK_TOP, SIDEWALK_W, rectOf, streetLayout, pedestrianCrossings, ty
 import { sampleHeightfield } from '../data/terrain';
 import type { CityConfig } from '../data/types';
 import { buildSolidColliders, isOverCanalWater, SIGN_LEG } from '../sim/math';
+import { WAYFINDING_POST_ID } from '../data/wayfindingPosts';
 import { cell, offsets, step, type Bake } from '../sim/pedestrianNav';
 
 export const navFile = new URL('../../../public/pedestrians.json', import.meta.url);
@@ -86,7 +87,7 @@ export function bakeNav(city: CityConfig): Bake {
   for (const box of [...keep.buildingRects, ...keep.blockers]) clear(box);
   for (const b of buildSolidColliders(city)) {
     // Cutting these out of the pavement held traffic up for over 30 s at the shared crossings (#290 scenario).
-    if (b.id.includes(SIGN_LEG)) continue;
+    if (b.id.includes(SIGN_LEG) || b.id.includes(WAYFINDING_POST_ID)) continue;
     raster({ x0: b.minX - 0.35, x1: b.maxX + 0.35, z0: b.minZ - 0.35, z1: b.maxZ + 0.35 }, (id) => {
       const tile = grid.get(id);
       if (tile && tile.cm / 100 < b.maxY && tile.cm / 100 + 1.8 > b.minY) grid.delete(id);

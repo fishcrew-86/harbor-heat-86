@@ -32,6 +32,7 @@ import {
   getHideoutStorageWorldPos,
   isPointInsideHideoutPlacementBounds,
 } from '../data/hideoutCatalog';
+import { beaconFootBoxes } from '../data/wayfindingPosts';
 import { streetLayout } from '../data/streetLayout';
 import { GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
 import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
@@ -328,6 +329,7 @@ export class GameSimulation {
   public readonly lab = new LabStations();
   /** The static colliders and the doors together, rebuilt only when a door moves */
   private solidColliders: SolidBox[];
+  private readonly beaconBoxes: SolidBox[];
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
   /** Riding as a passenger with a friend (#238) */
@@ -557,6 +559,7 @@ export class GameSimulation {
       this.perception.notice('glass', pane);
       this.roomSync.sendGlassBreak(pane.id);
     });
+    this.beaconBoxes = beaconFootBoxes(this.city);
     this.doorColliders = buildDoorColliders(this.doors);
     this.elevators = new Elevators(this.city);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
@@ -2851,7 +2854,7 @@ export class GameSimulation {
     this.stepWorldDoors(local, dt);
     const activeColliders = barricadeColliders.length > 0 ? [...this.solidColliders, ...barricadeColliders] : this.solidColliders;
     this.stepRoomDoor(dt);
-    const footColliders = [...activeColliders, ...this.props.solid()];
+    const footColliders = [...activeColliders, ...this.props.solid(), ...this.beaconBoxes];
     const interior = this.currentHideoutBuilding(local);
     const room = interior && hiddenRoom(interior);
     if (room) footColliders.push(...room.walls, room.panel(this.roomDoor.home === interior.id ? this.roomDoor.open : 0));

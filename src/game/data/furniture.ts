@@ -64,9 +64,12 @@ export const pieceUse = (p: Piece) => USES[p.kind] ?? (p.text ? { kind: 'read' a
 
 const KIND: Partial<Record<PieceKind, PropDef['kind']>> = { table: 'table', cafe: 'table', rail: 'railing', planter: 'planter', booth: 'partition', vault: 'partition' };
 
+/** Walkers go straight through anything lower than about 0.5 m, so low tables and loungers collide a little taller than they are drawn */
+const KNEE = 0.55;
+
 /** The piece's collision box, `turn` counting any turn of the building round it as well */
 export function pieceProp(id: string, p: Piece, x: number, z: number, baseY: number, turn: number): PropDef {
   const { width, depth, height } = pieceSize(p);
   const side = turn % 2 === 1;
-  return { id, kind: KIND[p.kind] ?? 'counter', x, z, baseY, width: side ? depth : width, depth: side ? width : depth, height, yaw: 0, color: p.color ?? 0x86573a, solid: true };
+  return { id, kind: KIND[p.kind] ?? 'counter', x, z, baseY, width: side ? depth : width, depth: side ? width : depth, height: Math.max(height, KNEE), yaw: 0, color: p.color ?? 0x86573a, solid: true };
 }
