@@ -54,4 +54,35 @@ export const heistGetawayScenarios: { name: string; run: (h: AgentHarness) => vo
       expect(said.includes('at your feet') && !said.includes('Grabbed'), `the message should say where it is: ${said}`);
     },
   },
+  {
+    name: 'heist getaway: loot dropped facing a wall stays on your side of it, and in the open it still flies ahead',
+    run: (h) => {
+      const me = h.sim.getLocalAgent();
+      if (me.vehicleId) h.press('enter_exit');
+      const shop = h.sim.city.buildings.find((b) => b.id === 'exchange_mart')!;
+      const wall = shop.x - shop.width / 2; // its west wall has no door or window
+      const drop = (x: number, z: number, y: number, yaw: number) => {
+        h.cheatTeleport(x, z, y, yaw);
+        const duffel = createItem('vault_duffel', me.pos);
+        h.sim.items.push(duffel);
+        giveItemToAgent(me, duffel);
+        me.activeSlot = me.slots.indexOf(duffel.id);
+        h.press('drop');
+        h.wait(2);
+        return duffel;
+      };
+      for (const side of [1, -1]) { // in the shop, then out in the alley
+        const duffel = drop(wall + side, shop.z - shop.depth * 0.3, shop.baseY, -side * Math.PI / 2);
+        expect((me.insideBuildingId === shop.id) === (side > 0), 'should stand on the side being tested');
+        expect((duffel.pos.x - wall) * side > 0, `it went through the wall, ${((duffel.pos.x - wall) * side).toFixed(1)} m from it`);
+        h.press('interact');
+        expect(duffel.holderId === me.id, `it can be picked up again: ${h.observe().prompt}`);
+        me.slots[me.slots.indexOf(duffel.id)] = null;
+        duffel.consumed = true;
+      }
+      const street = h.sim.city.freightNodes.find((n) => n.kind === 'taxi_stand')!;
+      const duffel = drop(street.x, street.z, street.baseY, 0);
+      expect(duffel.pos.z - street.z > 1.5, `a throw in the open should fly ahead, not ${(duffel.pos.z - street.z).toFixed(1)} m`);
+    },
+  },
 ];

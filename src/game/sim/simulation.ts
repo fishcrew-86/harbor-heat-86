@@ -3511,10 +3511,24 @@ export class GameSimulation {
     return landing.pos;
   }
 
+  /** Thrown at a wall or a shut door it would fly through, often out of reach for good: it lands at your feet instead */
+  private keepThisSideOfWalls(local: AgentState, dropped: ItemEntity): void {
+    const spot = this.landingSpot(dropped);
+    const reach = distXZ(local.pos, spot);
+    if (reach < 0.01) return;
+    const chest = { x: local.pos.x, y: local.pos.y + 1.2, z: local.pos.z };
+    const world: RayWorld = { colliders: this.solidColliders, ramps: [], vehicles: [], agents: [], ignoreAgentId: null };
+    const ahead = { x: (spot.x - local.pos.x) / reach, y: 0, z: (spot.z - local.pos.z) / reach };
+    if (castRay(world, chest, ahead, reach + 0.2).kind === 'none') return;
+    dropped.pos = { ...local.pos, y: local.pos.y + 0.5 };
+    dropped.vel = { x: 0, y: 0, z: 0 };
+  }
+
   /** Put down what's in your hand. In your own Hideout it stays there and is saved, however you put it down (#484). */
   private setDownHeld(local: AgentState, verb: 'Dropped' | 'Set down', tossSpeed?: number): void {
     const dropped = dropActiveItem(local, this.items, tossSpeed);
     if (!dropped) return;
+    this.keepThisSideOfWalls(local, dropped);
     const hideout = this.currentHideoutBuilding(local);
     if (!hideout || !this.isOwnedHideout(hideout.id) || isGun(dropped.kind) || dropped.movingOwner || dropped.freightJobId) {
       this.sandbox.pushEvent(`${verb} ${dropped.label}`, 'info');
