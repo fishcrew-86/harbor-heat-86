@@ -129,6 +129,8 @@ import {
   giveItemToAgent,
   handOffActiveItem,
   loadOrUnloadVehicleTrunk,
+  cabinRefusal,
+  whyNotInTrunk,
   spillOneItemOnImpact,
   stepWorldItems,
   tryPickupNearestItem,
@@ -4129,7 +4131,7 @@ export class GameSimulation {
       this.sandbox.pushEvent(res.vehicle && VEHICLE_ARCHETYPES[res.vehicle.archetype].air
         ? 'Land first: you can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
     } else if (res.action === 'bulk' && res.item) {
-      this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
+      this.sandbox.pushEvent(cabinRefusal(res.item, res.vehicle), 'alert');
     }
   }
 
@@ -4678,6 +4680,8 @@ export class GameSimulation {
         const spec = VEHICLE_ARCHETYPES[trunkCar.archetype];
         // name the action [E] will actually do: load what is in hand, take the last load out, or open the doors
         const inHand = getActiveItem(local, this.items);
+        const refused = trunkCar.trunkOpen && inHand ? whyNotInTrunk(inHand, trunkCar) : null;
+        if (refused) return refused;
         const action = !trunkCar.trunkOpen
           ? `Open ${trunkCar.label} Trunk`
           : inHand

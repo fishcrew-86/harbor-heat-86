@@ -92,6 +92,25 @@ export function dropActiveItem(agent: AgentState, items: ItemEntity[], tossSpeed
   return item;
 }
 
+/** Why this can't be loaded into that vehicle, or null when it can */
+export function whyNotInTrunk(item: ItemEntity, vehicle: VehicleState): string | null {
+  const spec = VEHICLE_ARCHETYPES[vehicle.archetype];
+  if (item.needsTruck && vehicle.archetype !== 'truck') return 'Steel needs a box truck. Pin yours in Jobly [P]';
+  if (item.category === 'bulk' && !spec.canHoldBulk) {
+    return `${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} won't fit the ${vehicle.label} · needs a pickup, van, truck or plane`;
+  }
+  if (vehicle.trunkSlots.length >= spec.trunkCapacity) return `${vehicle.label} trunk is full (${spec.trunkCapacity}/${spec.trunkCapacity})`;
+  return null;
+}
+
+/** What you hear when you try to get in with a bulk load in your hands */
+export function cabinRefusal(item: ItemEntity, vehicle?: VehicleState): string {
+  const refused = vehicle && whyNotInTrunk(item, vehicle);
+  const next = refused && !item.needsTruck && !VEHICLE_ARCHETYPES[vehicle.archetype].canHoldBulk
+    ? 'Find a pickup, van, truck or plane. Load it in the trunk first' : refused || 'Load it in the trunk first';
+  return `${item.label} is too big for the cabin. ${next}.`;
+}
+
 /**
  * Enforces Compact vs Heavy Bulk rules:
  * - Compact items fit in any vehicle trunk.
@@ -113,15 +132,8 @@ export function loadOrUnloadVehicleTrunk(
 
   const active = getActiveItem(agent, items);
   if (active) {
-    if (vehicle.trunkSlots.length >= spec.trunkCapacity) {
-      return { ok: false, message: `${vehicle.label} trunk is full (${spec.trunkCapacity}/${spec.trunkCapacity}).` };
-    }
-    if (active.needsTruck && vehicle.archetype !== 'truck') {
-      return { ok: false, message: 'Steel needs a box truck. Pin yours in Jobly [P].' };
-    }
-    if (active.category === 'bulk' && !spec.canHoldBulk) {
-      return { ok: false, message: `${active.label} is HEAVY BULK—requires a pickup, van or truck!` };
-    }
+    const refused = whyNotInTrunk(active, vehicle);
+    if (refused) return { ok: false, message: `${refused}.` };
     agent.slots[agent.activeSlot] = null;
     active.holderId = null;
     active.inVehicleTrunkId = vehicle.id;

@@ -93,4 +93,30 @@ export const jobPayoutScenarios: { name: string; run: (h: AgentHarness) => void 
       expect(mine() === before + 900 && !entry(h, 'Dirty Cash'), `the cash should be counted once: +${mine() - before}`);
     },
   },
+  {
+    name: 'job payout: behind a car that cannot take your load, the prompt says why instead of offering to load it',
+    run: (h) => {
+      const { sim } = h;
+      if (sim.getLocalVehicle()) h.press('enter_exit');
+      const carId = behind(h, 'sedan'), car = sim.vehicles.find((v) => v.id === carId)!;
+      h.cheatGiveItem('vault_duffel');
+      const me = sim.getLocalAgent();
+      me.activeSlot = me.slots.indexOf(sim.items.find((i) => i.kind === 'vault_duffel' && i.holderId === me.id)!.id);
+      h.wait(0.1);
+      const prompt = h.observe().prompt ?? '';
+      expect(!prompt.includes('[E]') && prompt.includes("won't fit"), `a sedan can't take a duffel: ${prompt}`);
+      h.press('interact');
+      expect(car.trunkSlots.length === 0 && said(h, "won't fit"), '[E] should say the same');
+      h.press('enter_exit');
+      expect(!sim.getLocalVehicle() && said(h, 'Find a pickup, van, truck or plane'), 'and getting in should name what can carry it');
+      const vanId = behind(h, 'van'), van = sim.vehicles.find((v) => v.id === vanId)!;
+      sim.vehicles.splice(sim.vehicles.indexOf(car), 1);
+      h.wait(0.1);
+      expect(h.observe().prompt?.startsWith('[E] Load'), `a van takes it: ${h.observe().prompt}`);
+      const room = VEHICLE_ARCHETYPES.van.trunkCapacity;
+      van.trunkSlots = Array.from({ length: room }, (_, i) => `full_${i}`);
+      h.wait(0.1);
+      expect(h.observe().prompt?.includes('trunk is full'), `a full van should say so: ${h.observe().prompt}`);
+    },
+  },
 ];
