@@ -249,7 +249,7 @@ export const SITES: Site[] = [
       raid_curb: { x: -73, baseY: 0, z: 27, yaw: Math.PI, approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }] } },
       raid_safe: {
         x: -88, baseY: 0, z: 20.7, yaw: 0,
-        approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }, { x: -73, y: 0, z: 27 }, { x: -76.5, y: 0, z: 14 }, { x: -81.5, y: 0, z: 14 }, { x: -86, y: 0, z: 18.5 }] },
+        approach: { roadNodeId: 'n_ww', via: [{ x: -73, y: 0, z: 46 }, { x: -73, y: 0, z: 27 }, { x: -76.5, y: 0, z: 14 }, { x: -81.5, y: 0, z: 14 }, { x: -83.6, y: 0, z: 15 }, { x: -83.6, y: 0, z: 19.8 }, { x: -86, y: 0, z: 19.8 }] },
       },
     },
   },
