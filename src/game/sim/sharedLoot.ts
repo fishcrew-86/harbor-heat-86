@@ -102,6 +102,14 @@ export class SharedLoot {
     return false;
   }
 
+  /** Why a friend couldn't pick this up if you put it down for them, or null when they can */
+  keeps(item: ItemEntity): string | null {
+    if (!canShare(item)) return `Only you can use the ${item.label}. You keep it.`;
+    if (this.room.lootLine === 'open') return null;
+    return this.room.lootLine ? 'No connection to the crew server. You keep it until you are back.'
+      : `Friends can only take things from you in a crew server's town. You keep the ${item.label}.`;
+  }
+
   get asking(): boolean {
     return this.asked.size > 0;
   }

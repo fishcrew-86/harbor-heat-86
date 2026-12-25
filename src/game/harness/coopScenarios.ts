@@ -242,9 +242,9 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
       me(a).activeSlot = me(a).slots.indexOf(mine.id);
       room.tick(0.3);
       expect(seen(b, 'a')?.heldItemLabel === mine.label, 'b should see what a carries');
-      // [T] has no friend to give to: it must not make the crate disappear
+      // [T] beside b: only the crew server can bring it to them, so without one a keeps it
       a.press('hand_off');
-      expect(mine.holderId === me(a).id, 'a should still hold it');
+      expect(room.server ? !mine.holderId && !mine.consumed : mine.holderId === me(a).id, room.server ? 'it should lie there for b' : 'a should still hold it');
       a.press('drop');
       room.tick(1);
       expect(!mine.holderId && !mine.consumed, 'a dropped crate should lie there');
