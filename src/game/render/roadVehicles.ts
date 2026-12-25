@@ -82,6 +82,9 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const siren = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9 });
   const sirens = kind === 'police' ? { sirenL: siren(0xef4444), sirenR: siren(0x3b82f6) } : null;
 
+  const wheelGroup = new THREE.Group(); // tilts with the body, while each wheel rides on its own spring (#515)
+  root.add(wheelGroup);
+  const wheelPivots: THREE.Group[] = [];
   let glass: THREE.Object3D | undefined;
   const wheelMeshes: THREE.Object3D[] = [];
   const frontWheelPivots: THREE.Group[] = [];
@@ -94,7 +97,8 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       const hub = new THREE.Group();
       hub.userData.awaitsModel = true; // empty until the model loads: the static batcher clears away bare groups
       if (side < 0) hub.rotation.y = Math.PI; // the wheel's outer face is modelled towards +x
-      root.add(pivot.add(spin.add(hub)));
+      wheelGroup.add(pivot.add(spin.add(hub)));
+      wheelPivots.push(pivot);
       wheelMeshes.push(spin);
       hubs.push(hub);
       if (end) frontWheelPivots.push(pivot);
@@ -173,7 +177,10 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   bodyGroup.add(cargoAnchor);
 
   return Object.assign(rig, {
-    root, bodyGroup, frontWheelPivots, wheelMeshes, smokeMesh, trunkPivot, rearDoors, ramBumperMesh,
+    root, bodyGroup,
+    // built rear left, rear right, front left, front right; `wheelTravel` runs front right, front left, rear right, rear left
+    sprungWheels: { group: wheelGroup, pivots: [3, 2, 1, 0].map((i) => wheelPivots[i]), restY: at.wheelR },
+    frontWheelPivots, wheelMeshes, smokeMesh, trunkPivot, rearDoors, ramBumperMesh,
     sirenBarL: sirens?.sirenL, sirenBarR: sirens?.sirenR,
     chassisMat, cargoAnchor, cargoStyle: at.cargoStyle,
     exhaustLocal: new THREE.Vector3(...at.exhaust),

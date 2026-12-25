@@ -3,6 +3,7 @@ import type { AgentState, DebugAngleId, DebugTargetId, VehicleState } from '../d
 import { DRIVER_EYE, type DriverEye } from '../data/roadLayout';
 import { riderEye } from '../sim/carSeats';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { StuntCamera } from './stuntCamera';
 import {
   castCameraBoom,
   ceilingAbove,
@@ -114,7 +115,8 @@ export class CameraRig {
   public readonly occludingVehicleIds = new Set<string>();
 
   private collisionWorld: CameraCollisionWorld | null = null;
-  private frameKind: 'none' | 'chase' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
+  private readonly stuntCamera = new StuntCamera();
+  private frameKind: 'none' | 'chase' | 'stunt' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
   /** True while the trunk-loading shot is framed (the renderer thins the player so the hold reads). */
   public get isTrunkShot(): boolean {
     return this.frameKind === 'trunk';
@@ -813,7 +815,7 @@ export class CameraRig {
     }
     const [x, y, z, rest = COCKPIT_DOWN] = eye;
     const side = Math.max(-2.4, Math.min(2.4, this.carLookYaw)), down = rest + this.carLookPitch;
-    this.currentPos.set(x, y, z).applyQuaternion(turn).add(this.scratch.set(v.pos.x, v.pos.y - v.suspension, v.pos.z));
+    this.currentPos.set(x, y, z).applyQuaternion(turn).add(v.pos);
     this.currentLook.set(Math.sin(side) * Math.cos(down), -Math.sin(down), Math.cos(side) * Math.cos(down)).applyQuaternion(turn).add(this.currentPos);
     this.boomFrac = 1;
     this.fovTarget = COCKPIT_FOV;
@@ -868,6 +870,23 @@ export class CameraRig {
     const targetLook = new THREE.Vector3();
     const prevFrame = this.frameKind;
 
+    if (localVehicle && this.playMode === 'chase' && !VEHICLE_ARCHETYPES[localVehicle.archetype].air && this.stuntCamera.update(localVehicle, this.collisionWorld, dt)) {
+      // a hard cut to the roadside, and another back to the chase camera once the car is down
+      const shot = this.stuntCamera;
+      this.frameKind = 'stunt';
+      this.hidesLocalBody = false;
+      this.isFirstPersonInterior = false;
+      this.hasShown = false;
+      this.camera.fov = shot.fov;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.copy(shot.pos);
+      this.camera.lookAt(shot.look);
+      return;
+    }
+    if (prevFrame === 'stunt') {
+      this.camera.fov = this.fovTarget;
+      this.camera.updateProjectionMatrix();
+    }
     if (localVehicle) {
       this.isFirstPersonInterior = false;
       const vFwdX = Math.sin(localVehicle.yaw);

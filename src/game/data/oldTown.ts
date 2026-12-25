@@ -30,16 +30,16 @@ const buildings: BuildingDef[] = [
     width: 13, depth: 13, height: 8, color: 0xb7a68d, accentColor: 0x78a899 },
 ];
 const rampStyle = {
-  width: 7, baseY: 0, topY: roofY, launchImpulse: 1, solidBase: true,
+  width: 7, baseY: 0, topY: roofY, solidBase: true,
   color: 0x857c73, stripeColor: 0xebbd5e, approachClearance: 7,
 };
 const ramps: RampDef[] = [
   { ...rampStyle, id: 'old_town_garage_ramp', name: 'Foundry Garage Approach', category: 'garage',
     x: -281, z: deckZ, length: 24, dirX: -1, dirZ: 0, landingTargetId: garage.id },
   { ...rampStyle, id: 'old_town_foundry_return', name: 'Foundry Street Descent', category: 'return',
-    x: foundry.x, z: -58, length: 26, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
+    x: foundry.x, z: -61, length: 20, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
   { ...rampStyle, id: 'old_town_yard_drop', name: 'Foundry Yard Drop', category: 'stunt',
-    x: -303, z: -92, length: 6, dirX: 0, dirZ: -1, baseY: roofY, topY: 6.75, launchImpulse: 1.05 },
+    x: -303, z: -91, length: 8, dirX: 0, dirZ: -1, baseY: roofY, topY: 6.75 },
 ];
 const exitRoadNode = 'old_town_foundry_exit';
 const roadNodes: RoadGraphNode[] = [
