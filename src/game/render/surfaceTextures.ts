@@ -166,6 +166,101 @@ export function getConcreteMaps(): SurfaceMapPair | null {
   return concreteCache;
 }
 
+/** Metres of ground one unit of UV covers in the two textures below: pass it to `applyWorldTopUVs`. */
+export const GROUND_UV = 6;
+
+let pavingCache: THREE.CanvasTexture | null | undefined;
+let soilCache: THREE.CanvasTexture | null | undefined;
+
+/** A seamless ground texture covering `metres` square, drawn over the shared concrete grain. */
+function groundTexture(size: number, metres: number, draw: (g: CanvasRenderingContext2D, pxPerMetre: number, rand: () => number) => void): THREE.CanvasTexture | null {
+  const grain = getConcreteMaps()?.map;
+  if (!grain) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, size, size);
+  let n = 0;
+  draw(g, size / metres, () => hash2i(n++, size, 419));
+  g.globalCompositeOperation = 'multiply';
+  for (let x = 0; x < size; x += TEX_SIZE) for (let y = 0; y < size; y += TEX_SIZE) g.drawImage(grain.image as HTMLCanvasElement, x, y);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.setScalar(GROUND_UV / metres);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** A soft round mark, drawn again across each edge it crosses so the texture still tiles. */
+function blot(g: CanvasRenderingContext2D, size: number, x: number, y: number, r: number, rgb: string, alpha: number): void {
+  for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+    const [cx, cy] = [x + dx, y + dy];
+    if (cx + r < 0 || cx - r > size || cy + r < 0 || cy - r > size) continue;
+    const fade = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+    fade.addColorStop(0, `rgba(${rgb},${alpha})`);
+    fade.addColorStop(0.6, `rgba(${rgb},${alpha * 0.7})`);
+    fade.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = fade;
+    g.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+}
+
+/** Poured concrete yard: 4 m slabs with joints, a few relaid ones, hairline cracks and oil stains. Multiplies the ground colour. */
+export function getPavingMap(): THREE.CanvasTexture | null {
+  if (pavingCache !== undefined) return pavingCache;
+  const size = 1024;
+  return (pavingCache = groundTexture(size, 24, (g, m, rand) => {
+    const slab = size / 6;
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
+      const tone = rand() < 0.12 ? 206 : 232 + Math.floor(rand() * 23);
+      g.fillStyle = `rgb(${tone},${tone},${tone - 3})`;
+      g.fillRect(i * slab, j * slab, slab + 1, slab + 1);
+    }
+    for (let i = 0; i < 26; i++) blot(g, size, rand() * size, rand() * size, (0.5 + rand() * 1.6) * m, '70,62,54', 0.1 + rand() * 0.14);
+    for (let i = 0; i < 9; i++) blot(g, size, rand() * size, rand() * size, (0.15 + rand() * 0.3) * m, '30,28,30', 0.35);
+    // a dark joint with a worn, paler lip beside it
+    for (let i = 0; i < 6; i++) {
+      const at = Math.round(i * slab);
+      g.fillStyle = 'rgba(255,255,250,0.5)';
+      g.fillRect(at + 2, 0, 2, size);
+      g.fillRect(0, at + 2, size, 2);
+      g.fillStyle = 'rgba(62,58,54,0.62)';
+      g.fillRect(at, 0, 2, size);
+      g.fillRect(0, at, size, 2);
+    }
+    // cracks start at a joint and wander across one slab
+    g.strokeStyle = 'rgba(58,54,50,0.6)';
+    g.lineWidth = 1.6;
+    for (let i = 0; i < 8; i++) {
+      const [sx, sy] = [Math.floor(rand() * 6) * slab, Math.floor(rand() * 6) * slab];
+      let [x, y] = [sx + (0.2 + rand() * 0.6) * slab, sy + 2];
+      g.beginPath();
+      g.moveTo(x, y);
+      while (y < sy + slab * (0.55 + rand() * 0.5) && y < sy + slab) {
+        x = Math.max(sx, Math.min(sx + slab, x + (rand() - 0.5) * 26));
+        y += 9 + rand() * 12;
+        g.lineTo(x, Math.min(y, sy + slab));
+      }
+      g.stroke();
+    }
+  }));
+}
+
+/** Grass, earth and gravel: worn and thick patches with short flecks. Multiplies the ground colour. */
+export function getSoilMap(): THREE.CanvasTexture | null {
+  if (soilCache !== undefined) return soilCache;
+  const size = 512;
+  return (soilCache = groundTexture(size, 12, (g, m, rand) => {
+    for (let i = 0; i < 34; i++) blot(g, size, rand() * size, rand() * size, (0.5 + rand() * 1.5) * m, rand() < 0.6 ? '86,82,58' : '120,104,76', 0.16 + rand() * 0.16);
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = rand() < 0.65 ? 'rgba(48,50,30,0.14)' : 'rgba(255,255,236,0.3)';
+      g.fillRect(rand() * (size - 4), rand() * (size - 8), 1.5, 2 + rand() * 4);
+    }
+  }));
+}
+
 /** Seamless multi-wave harbor canal bump + roughness variation for crisp sun & skyline glints. */
 export function getWaterMaps(): WaterMapPair | null {
   if (typeof document === 'undefined') return null;

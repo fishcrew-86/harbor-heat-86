@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { copyNightGlow, copyNightGlowScaled, nightGlowSignature, scaledNightGlowSignature } from './atmosphere';
 import { buildCanvasAtlases, isAtlasEligibleTexture, isUvUnitRange, remapUvToAtlas, type BuiltCanvasAtlases } from './canvasAtlas';
 import { nearGroupOf } from './nearDetail';
+import { describeSurface } from './surfaceHints';
 
 /**
  * Static scene batching: the city is built from thousands of small boxes and signs, each its own mesh with
@@ -84,11 +85,12 @@ function applyVertexEmissiveHook(mat: THREE.MeshStandardMaterial): void {
       '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n  totalEmissiveRadiance *= vColor.rgb;\n#endif',
     );
   };
+  describeSurface(mat, { glowsOwn: true });
   mat.customProgramCacheKey = () => 'vertex-emissive-v1';
 }
 
 /** Collects every Object3D and Material reachable from runtime handles (arrays, maps, plain objects). */
-function collectKept(values: unknown[], objects: Set<THREE.Object3D>, materials: Set<THREE.Material>): void {
+export function collectKept(values: unknown[], objects: Set<THREE.Object3D>, materials: Set<THREE.Material>): void {
   const seen = new Set<unknown>();
   const visit = (v: unknown, depth: number): void => {
     if (!v || typeof v !== 'object' || seen.has(v) || depth > 4) return;
@@ -127,6 +129,7 @@ function materialKey(
   emRatio: number | null,
 ): string | null {
   if (!(m instanceof THREE.MeshStandardMaterial) && !(m instanceof THREE.MeshBasicMaterial)) return null;
+  if (m.userData.batchAsIs) return m.uuid; // its colours are already in the corners
   const mapKey = m.map ? (atlasPageUuid ?? m.map.uuid) : '-';
   const glowKey = emRatio !== null ? scaledNightGlowSignature(m, emRatio) : nightGlowSignature(m);
   const parts: (string | number | boolean)[] = [
@@ -278,6 +281,7 @@ export function batchStaticMeshes(
     const isStdEmissiveTint = emRatio !== null;
     const tint = isStdTint || isStdEmissiveTint || isBasicTint ? (m as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial).color : null;
     const quantizePbr = isStdTint || isStdEmissiveTint;
+    if (m.vertexColors && !mesh.geometry.attributes.color) return; // nothing to paint it with
     const key = materialKey(m, !!tint, atlasPageUuid, quantizePbr, emRatio);
     if (key === null) return;
 
@@ -317,7 +321,7 @@ export function batchStaticMeshes(
     geo.applyMatrix4(worldToRoot);
     // flat-shaded geometry carries no useful normals; keep the attribute set uniform for merging
     for (const name of Object.keys(geo.attributes)) {
-      if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'color') geo.deleteAttribute(name);
+      if (name !== 'position' && name !== 'normal' && name !== 'uv' && !(name === 'color' && (tint || m.vertexColors))) geo.deleteAttribute(name);
     }
     if (!geo.attributes.normal) geo.computeVertexNormals();
     if (tint) {
