@@ -234,7 +234,7 @@ export function computeBotVehicleInput(
     bot.botState = 'patrol';
     vehicle.sirenActive = false;
     if (lanePatrol) return IDLE_CMD;
-    const cityNodes = city.roadGraph.filter((n) => n.zone === 'city');
+    const cityNodes = city.roadGraph.filter((n) => n.zone === 'city' && !n.offPatrol);
     const idx = (Math.floor(elapsedSec / 11) + bot.id.charCodeAt(bot.id.length - 1)) % cityNodes.length;
     const wp = cityNodes[idx];
     return followRoadGraphToward(city, vehicle, { x: wp.x, y: 0, z: wp.z }, 15, false, [], traffic);
@@ -249,7 +249,7 @@ export function computeBotVehicleInput(
   // 4. Default road-graph city traffic patrol
   bot.botState = 'patrol';
   if (lanePatrol) return IDLE_CMD;
-  const cityNodes = city.roadGraph.filter((n) => n.zone === 'city');
+  const cityNodes = city.roadGraph.filter((n) => n.zone === 'city' && !n.offPatrol);
   const idx = (Math.floor(elapsedSec / 12) + bot.id.charCodeAt(bot.id.length - 1)) % cityNodes.length;
   const wp = cityNodes[idx];
   return followRoadGraphToward(city, vehicle, { x: wp.x, y: 0, z: wp.z }, 15.5, false, blockedBridgeIds, traffic);

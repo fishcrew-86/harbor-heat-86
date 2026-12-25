@@ -315,6 +315,8 @@ export interface RoadGraphNode {
   zone: 'city' | 'outskirts' | 'bridge';
   bridgeId?: string;
   neighbors: string[];
+  /** On the road network, but not a stop on anyone's patrol round */
+  offPatrol?: boolean;
 }
 
 /** A sliding keycard door inside a building. Its normal points at the less secure side; leaving is always free. */
