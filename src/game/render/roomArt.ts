@@ -68,6 +68,7 @@ export function drawFittings(parent: THREE.Object3D, list: readonly ArtPlacement
     const mesh = new THREE.InstancedMesh(joined, artMaterial(finish), 1);
     mesh.setMatrixAt(0, new THREE.Matrix4());
     mesh.name = 'room-fittings';
+    mesh.userData.still = true;
     mesh.receiveShadow = finish !== 'glow';
     mesh.computeBoundingBox();
     mesh.computeBoundingSphere();

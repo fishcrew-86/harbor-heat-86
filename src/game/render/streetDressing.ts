@@ -308,7 +308,11 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const cellKinds = new Map<string, THREE.Material>();
   const groundHalfX = city.groundDressingHalfX ?? city.worldHalfX;
   const groundHalfZ = city.groundDressingHalfZ ?? city.worldHalfZ;
-  for (let x = -city.worldHalfX + CELL; x < city.worldHalfX - CELL; x += CELL)
+  for (let x = -city.worldHalfX + CELL; x < city.worldHalfX - CELL; x += CELL) {
+    // only what stands in this strip of the map: checking the whole city for every cell took seconds
+    const walls = buildingRects.filter((r) => r.x0 - 1 <= x + CELL && r.x1 + 1 >= x).map((r) => ({ x0: r.x0 - 1, x1: r.x1 + 1, z0: r.z0 - 1, z1: r.z1 + 1 }));
+    const things = blockers.filter((r) => r.x0 <= x + CELL && r.x1 >= x);
+    const round = circles.filter((c) => c.x - c.r <= x + CELL && c.x + c.r >= x);
     for (let z = -city.worldHalfZ + CELL; z < city.worldHalfZ - CELL; z += CELL) {
       const cx = x + CELL / 2;
       const cz = z + CELL / 2;
@@ -322,9 +326,9 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       const free = corners.every(([px, pz]) =>
         !inRoad(px, pz, SIDEWALK_W + 0.6) &&
         !inCanal(pz, 3) &&
-        !buildingRects.some((r) => inRect({ x0: r.x0 - 1, x1: r.x1 + 1, z0: r.z0 - 1, z1: r.z1 + 1 }, px, pz)) &&
-        !blockers.some((r) => inRect(r, px, pz)) &&
-        !circles.some((c) => Math.hypot(px - c.x, pz - c.z) < c.r)
+        !walls.some((r) => inRect(r, px, pz)) &&
+        !things.some((r) => inRect(r, px, pz)) &&
+        !round.some((c) => Math.hypot(px - c.x, pz - c.z) < c.r)
       );
       if (!free) continue;
       const k = (Math.abs(Math.floor(cx / 30) * 7 + Math.floor(cz / 30) * 13) >>> 0) % kinds.length;
@@ -341,6 +345,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
         litter(cx, cz, rand() * 6);
       }
     }
+  }
 
   // Every patch gets a pale concrete edge on its outer sides only (not between neighbouring cells of the same
   // kind): without one it reads as a loose sheet by day, and the dark ones as holes in the ground at night.

@@ -1215,6 +1215,7 @@ function draw(puts: readonly Put[]): THREE.Group {
       // instanced even when single: the static batcher leaves these alone, as they are already joined
       const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.userData.still = true;
       mesh.castShadow = layer.shadow && finish !== 'glow';
       mesh.receiveShadow = true;
       mesh.computeBoundingBox();

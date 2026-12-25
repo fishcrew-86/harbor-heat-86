@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { eraGrade } from './atmosphere';
+import { describeSurface } from './surfaceHints';
 
 /**
  * The world's shared Blender models: src/assets/models/art/<family>.glb, built by art/baku/<family>.js. Every named
@@ -49,6 +50,7 @@ export function readsFinish<T extends THREE.MeshStandardMaterial>(material: T): 
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${pick(0)};`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor = ${pick(1)};`);
   };
+  describeSurface(material, { marks: true }, before);
   material.clone = () => readsFinish(new THREE.MeshStandardMaterial().copy(material) as T);
   return material;
 }
@@ -59,7 +61,7 @@ export function artMaterial(finish: Finish): THREE.Material {
   finish = drawnAs(finish);
   let m = materials.get(finish);
   if (!m) {
-    if (finish === 'glow') m = new THREE.MeshBasicMaterial({ vertexColors: true });
+    if (finish === 'glow') { m = new THREE.MeshBasicMaterial({ vertexColors: true }); m.userData.batchAsIs = true; }
     else if (finish === 'glass') m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.1, depthWrite: false });
     else {
       m = readsFinish(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }));
@@ -174,6 +176,7 @@ export function placeArt(parent: THREE.Object3D, placements: readonly ArtPlaceme
   for (const list of groups.values()) {
     for (const { geometry, material, finish } of artParts(list[0].model, list[0].tint)) {
       const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+      mesh.userData.still = true;
       mesh.name = `art:${list[0].model}`;
       list.forEach((p, i) => mesh.setMatrixAt(i, p.matrix));
       mesh.castShadow = shadows && finish !== 'glass' && finish !== 'glow';

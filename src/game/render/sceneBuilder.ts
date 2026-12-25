@@ -63,6 +63,8 @@ export interface BuiltCityScene {
   billboardGroup: THREE.Group;
   billboardScreens: THREE.Mesh[];
   dynamicRoots: THREE.Object3D[];
+  /** Shown and hidden, or moved, as the game runs */
+  comeAndGo: THREE.Object3D[];
   updateBillboards: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
@@ -1660,6 +1662,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     billboardGroup: asciiBillboards.group,
     billboardScreens: asciiBillboards.screens,
     dynamicRoots: [waypointPad],
+    comeAndGo: [waypointPad, ...nodeRings, ...dressing.litterGroups.values()],
     updateBillboards: asciiBillboards.update,
     updateProps,
     updateLitter,

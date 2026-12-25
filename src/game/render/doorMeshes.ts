@@ -5,6 +5,7 @@ import { playGameSfx } from '../audio/sfxPlayer';
 import type { Vec3 } from '../data/types';
 import { SLIDE_PANEL_OFFSETS, SWING_ANGLE, securityLeaves, slidePanels, type DoorDef, type DoorState } from '../sim/doors';
 import { eraGrade, glowsAtNight } from './atmosphere';
+import { DrawnTogether } from './drawTogether';
 import { holdStill } from './nearDetail';
 
 /**
@@ -189,6 +190,9 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
   const steelFrames: THREE.BufferGeometry[] = [];
   const shopFrames: THREE.BufferGeometry[] = [];
   const frameMtx = new THREE.Matrix4();
+  // swing doors' leaves and glass: `part` only holds the place, and one call draws all of them that share a surface
+  interface Part { part: THREE.Object3D; geometry: THREE.BufferGeometry; surface: THREE.Material; drawn?: { by: DrawnTogether; i: number } }
+  const swinging: Part[] = [];
 
   const rigs = doors.map(({ def }) => {
     const g = new THREE.Group();
@@ -213,28 +217,29 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       const post = def.solid ? 0.24 : 0.09;
       const metal = def.solid ? steel : shopMetal;
       (def.solid ? steelFrames : shopFrames).push(swingFrame(def).applyMatrix4(frameMtx));
-      const paneWraps: THREE.Group[] = [];
-      const transomWrap = new THREE.Group();
-      const transom = new THREE.Mesh(panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane);
-      transom.userData.shopGlass = def.id+'/top';
-      transomWrap.add(transom);
-      g.add(transomWrap);
-      paneWraps.push(transomWrap);
+      const own = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, surface: THREE.Material): Part => {
+        const p: Part = { part: new THREE.Object3D(), geometry, surface };
+        parent.add(p.part);
+        swinging.push(p);
+        return p;
+      };
+      const transom = own(g, panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane);
+      transom.part.userData.shopGlass = def.id+'/top';
       const leafGeo = swingLeaf(def);
       const leafGlass = panes([post - half + 0.01, -post, def.solid ? 1.3 : 0.32, LEAF_HEIGHT - post]);
-      const panels = [1, -1].map((s) => {
-        const leaf = mesh(leafGeo, metal, false);
-        leaf.position.x = s * half;
-        const wrap = new THREE.Group();
-        const window = new THREE.Mesh(leafGlass, pane);
-        window.userData.shopGlass = def.id+'/'+s;
-        wrap.add(window);
-        leaf.add(wrap);
-        paneWraps.push(wrap);
-        return leaf;
+      const leaves = [1, -1].map((s) => {
+        const leaf = own(g, leafGeo, metal);
+        leaf.part.position.x = s * half;
+        const window = own(leaf.part, leafGlass, pane);
+        window.part.userData.shopGlass = def.id+'/'+s;
+        return { leaf, window };
       });
+      g.visible = false; // nothing in it is drawn from here
       root.add(g);
-      return { group: g, light: null, panels, paneWraps, swung, drawn: NaN, moving: 0 };
+      return {
+        group: g, light: null, panels: leaves.map((l) => l.leaf.part) as THREE.Mesh[], swung, drawn: NaN, moving: 0,
+        glass: [transom, ...leaves.map((l) => l.window)], parts: [transom, ...leaves.flatMap((l) => [l.leaf, l.window])],
+      };
     }
     steelFrames.push(frame(def).applyMatrix4(frameMtx));
     const light = mesh(mergeGeometries(buttonSpots(def, def.wallThickness).map(([z, side]) =>
@@ -242,7 +247,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
     if (def.kind === 'security') {
       const panels = [-1, 1].map((s) => mesh(securityLeaf(def, s), steel, false));
       root.add(g);
-      return { group: g, light, panels, paneWraps: null as THREE.Group[] | null, swung, drawn: NaN, moving: 0 };
+      return { group: g, light, panels, swung, drawn: NaN, moving: 0, glass: [], parts: [] };
     }
     const panelGeo = def.kind === 'slide' ? hangarPanel(def) : curtain(def);
     const castPanel = def.kind === 'slide';
@@ -253,8 +258,14 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       panels[1].scale.x = panels[3].scale.x = 1.08; // the back pair reach behind the front pair, so no light shows between
     }
     root.add(g);
-    return { group: g, light, panels, paneWraps: null as THREE.Group[] | null, swung, drawn: NaN, moving: 0 };
+    return { group: g, light, panels, swung, drawn: NaN, moving: 0, glass: [], parts: [] };
   });
+  root.updateMatrixWorld(true);
+  for (const surface of new Set(swinging.map((p) => p.surface))) {
+    const list = swinging.filter((p) => p.surface === surface);
+    const by = new DrawnTogether(root, surface, list.length, list.map((p) => p.geometry), { receiveShadow: surface !== pane });
+    for (const p of list) p.drawn = { by, i: by.add(p.geometry, p.part.matrixWorld) };
+  }
 
   if (steelFrames.length) {
     const merged = mergeGeometries(steelFrames, false);
@@ -283,10 +294,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       const dist = Math.hypot(ear.x - def.x, ear.y - def.baseY, ear.z - def.z);
       const camDist = Math.hypot(viewer.x - def.x, viewer.y - def.baseY, viewer.z - def.z);
       if (rig.light) rig.light.visible = camDist <= 85;
-      if (rig.paneWraps) {
-        const showGlass = camDist <= 115;
-        for (const w of rig.paneWraps) w.visible = showGlass;
-      }
+      for (const { part, drawn } of rig.glass) drawn!.by.show(drawn!.i, camDist <= 115 && part.visible); // hidden once broken
       if (def.kind === 'swing') {
         const near = 1 - dist / SWING_EARSHOT;
         if (near > 0 && moving !== rig.moving) {
@@ -301,6 +309,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
         rig.panels[1].rotation.y = Math.PI - open * SWING_ANGLE;
         for (const p of rig.panels) p.updateMatrix();
         rig.group.updateMatrixWorld(true);
+        for (const { part, drawn } of rig.parts) drawn!.by.move(drawn!.i, part.matrixWorld);
         return;
       }
       if (moving !== rig.moving && moving !== 0) {

@@ -14,6 +14,7 @@ import offroadUrl from '../../assets/models/car_offroad.glb?url';
 import exoticUrl from '../../assets/models/car_exotic.glb?url';
 import type { VehicleArchetypeId } from '../data/types';
 import { glowsAtNight } from './atmosphere';
+import { packCity } from './cityPack';
 import { batchStaticMeshes } from './staticBatcher';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 
@@ -132,6 +133,7 @@ export function mountVehicleModel(
       if (paint.glow) mergeStaticMaterial(model, paint.glow, skipSet);
       // the skin, glow and siren lights change at runtime, so they keep their own materials
       batchStaticMeshes(model, [paint.skin, paint.glow, paint.sirenL, paint.sirenR], { skipSubtrees, singleCell: true });
+      packCity(model, [paint.skin, paint.glow, paint.sirenL, paint.sirenR], { skip: skipSubtrees, singleCell: true, tag: 'car' });
       body.remove(standIn);
       standIn.geometry.dispose();
       body.add(model);

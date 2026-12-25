@@ -97,6 +97,7 @@ export function createRoomArt(key?: string) {
       // a one-copy InstancedMesh stays out of the city's static batches, which would lose its baked colours
       const mesh = new THREE.InstancedMesh(geometry, artMaterial(f), 1);
       mesh.setMatrixAt(0, new THREE.Matrix4());
+      mesh.userData.still = true;
       mesh.castShadow = !near && f !== 'glass' && f !== 'glow';
       mesh.receiveShadow = f !== 'glow';
       group.add(mesh);

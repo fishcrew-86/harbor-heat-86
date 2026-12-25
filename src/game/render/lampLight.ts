@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { describeSurface } from './surfaceHints';
 
 /**
  * Street-lamp light on the things standing under it. The pools on the ground are painted on, so on their own they leave
@@ -50,13 +51,21 @@ export function setLamps(lamps: readonly { x: number; z: number }[]): void {
   frame.value.set(x0, z0, 1 / (w * TEXEL), 1 / (h * TEXEL));
 }
 
+export const LAMP_UNIFORMS = { lampMap: map, lampFrame: frame, lampGlow };
+/** The shader that adds the lamps' light to a surface's own. `strength` is a number or a shader value */
+export const LAMP_FRAGMENT = (strength: string): string => /* glsl */ `	if (lampGlow > 0.0) {
+		float lampFall = texture2D(lampMap, (vLampAt.xz - lampFrame.xy) * lampFrame.zw).r * (1.0 - smoothstep(6.0, 9.0, vLampAt.y));
+		float lampUp = 0.6 + 0.4 * inverseTransformDirection(normal, viewMatrix).y;
+		totalEmissiveRadiance += diffuseColor.rgb * (vec3(1.0, 0.6, 0.26) * lampFall * lampUp * ${strength} + vec3(0.05, 0.055, 0.09)) * lampGlow;
+	}`;
+
 /** Makes a standard material catch the street lamps. Keeps any shader change the material already has. */
 export function catchesLamps<T extends THREE.MeshStandardMaterial>(material: T, strength = 0.9): T {
   const before = material.onBeforeCompile, key = material.customProgramCacheKey();
   material.customProgramCacheKey = () => `${key}|lamps${strength}`;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
-    Object.assign(shader.uniforms, { lampMap: map, lampFrame: frame, lampGlow });
+    Object.assign(shader.uniforms, LAMP_UNIFORMS);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLampAt;')
       .replace('#include <project_vertex>', `#include <project_vertex>
 	vec4 lampAt = vec4(transformed, 1.0);
@@ -71,11 +80,8 @@ uniform vec4 lampFrame;
 uniform float lampGlow;`)
       // the heads hang at 7 m: faces turned up to them catch most, and nothing above them catches any
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-	if (lampGlow > 0.0) {
-		float lampFall = texture2D(lampMap, (vLampAt.xz - lampFrame.xy) * lampFrame.zw).r * (1.0 - smoothstep(6.0, 9.0, vLampAt.y));
-		float lampUp = 0.6 + 0.4 * inverseTransformDirection(normal, viewMatrix).y;
-		totalEmissiveRadiance += diffuseColor.rgb * (vec3(1.0, 0.6, 0.26) * lampFall * lampUp * ${strength.toFixed(2)} + vec3(0.05, 0.055, 0.09)) * lampGlow;
-	}`);
+${LAMP_FRAGMENT(strength.toFixed(2))}`);
   };
+  describeSurface(material, { lamps: strength }, before);
   return material;
 }

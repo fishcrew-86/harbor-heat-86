@@ -6,6 +6,7 @@ import { artMaterial, artParts, drawnAs, hasArt, readsFinish, type ArtPlacement,
 import type { PropInstance } from '../data/propLibrary';
 import { glowsAtNight } from './atmosphere';
 import { catchesLamps } from './lampLight';
+import { describeSurface } from './surfaceHints';
 
 /**
  * Blender-built street furniture, trees, fences and yard clutter (art/baku/street.js). Things that never move are
@@ -36,6 +37,7 @@ export function streetMaterial(finish: Finish, lift = NIGHT_LIFT): THREE.Materia
     s.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vColor.rgb${soft};`);
     };
+    describeSurface(s, { glowsOwn: true, soft: !!soft, dimLamps: !!soft }); // it scales the lamps' light too, as that is added first
     s.customProgramCacheKey = () => `street-lift${soft}`;
     if (finish !== 'glow') catchesLamps(readsFinish(s), 0.6);
     s.name = `street-${finish}`;

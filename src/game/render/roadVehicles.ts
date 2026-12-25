@@ -4,6 +4,7 @@ import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { glowsAtNight } from './atmosphere';
 import type { VehicleRig } from './entityMeshes';
+import { packCity } from './cityPack';
 import { batchStaticMeshes } from './staticBatcher';
 import { mountVehicleModel } from './vehicleModels';
 
@@ -112,7 +113,10 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     const cabinPart = part('cabin');
     for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
     // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
-    for (const name of ['wheel', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) batchStaticMeshes(part(name), [chassisMat], { singleCell: true });
+    for (const name of ['wheel', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) {
+      batchStaticMeshes(part(name), [chassisMat], { singleCell: true });
+      packCity(part(name), [chassisMat], { singleCell: true, tag: 'car' }); // then into one mesh, whatever the finish
+    }
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {

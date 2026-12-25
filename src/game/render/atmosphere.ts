@@ -56,6 +56,9 @@ const nightOnlyObjects: THREE.Object3D[] = [];
 export function nightGlowSignature(target: object): string {
   return glowSignatures.get(target) ?? '';
 }
+/** Every day/night track of a material */
+export const nightGlowOf = (target: object): readonly { key: string; day: number; night: number }[] =>
+  glowSignatures.has(target) ? glowRegistry.filter((g) => g.target === target) : [];
 /** Register a material so its glow follows the day/night cycle. */
 export function glowsAtNight<T extends Glowable>(target: T, key: 'emissiveIntensity' | 'opacity', day: number, night: number): T {
   glowRegistry.push({ target, key, day, night });

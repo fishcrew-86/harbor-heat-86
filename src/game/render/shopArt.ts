@@ -4,6 +4,7 @@ import { createInteriorKit } from './interiorKit';
 import { nearOnly } from './nearDetail';
 import { createFitter, drawFittings, hasRoomArt, placed, type Face, type Fitter } from './roomArt';
 import type { PrintName } from './roomPrints';
+import { describeSurface } from './surfaceHints';
 
 /**
  * Brings the hand-dressed shops up to the detail of the walk-in rooms: bevelled boxes, Blender models from
@@ -87,6 +88,7 @@ function selfLit(material: THREE.Material, fill: number): THREE.Material {
       before.call(own, shader, renderer);
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * ${fill.toFixed(3)};`);
     };
+    describeSurface(own, { fill }, before);
     own.customProgramCacheKey = () => `${key}|shop-fill-${fill}`;
     filled.set(material, own);
   }

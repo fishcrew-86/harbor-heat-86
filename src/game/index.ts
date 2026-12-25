@@ -74,6 +74,8 @@ import { AgentHarness } from './harness/agentHarness';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
 import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
+import { packCity } from './render/cityPack';
+import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
@@ -266,6 +268,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     for (const ig of cityScene.interiorGroups) {
       batchStaticMeshes(ig, [], { sharedAtlases, singleCell: true });
     }
+    // then join what is left by surface, whatever its colour or glow (?pack=0 skips it, for A/B checks)
+    const packStats = params.get('pack') === '0' ? null : [
+      packCity(cityScene.root, keepHandles, { skip: [...cityScene.interiorGroups, ...cityScene.comeAndGo, coastGuard.group] }),
+      ...cityScene.interiorGroups.map((ig) => packCity(ig, keepHandles, { singleCell: true })),
+    ];
+    uploadPictures(renderer);
     const freezeStats = freezeStaticSubtree(cityScene.root, [
       ...[...roomPanels.values()].map((r) => r.panel),
       ...cityScene.secretBeacons,
@@ -273,7 +281,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       ...cityScene.hideoutBooms,
       ...[...cityScene.bridgeHandles.values()].map((h) => h.barricadeGroup),
     ]);
-    if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[freeze]', freezeStats);
+    if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[cityPack]', packStats, '[freeze]', freezeStats);
   }
   const nearDetail = createNearDetail(cityScene.root);
   // after the static batches (its doors move), before the light pool (which takes its lights)
@@ -547,6 +555,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.domElement.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
   renderer.domElement.addEventListener('contextmenu', onContextMenu);
+  // the city's geometry is only kept on the graphics card, so if that restarts it has to be built again
+  const onCardBack = () => window.location.reload();
+  renderer.domElement.addEventListener('webglcontextrestored', onCardBack);
   document.addEventListener('pointerlockchange', onPointerLockChange);
   document.addEventListener('fullscreenchange', onFullscreenChange);
   window.addEventListener('blur', onBlur);
@@ -1137,6 +1148,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     renderer.domElement.removeEventListener('mousedown', onMouseDown);
     window.removeEventListener('mouseup', onMouseUp);
     renderer.domElement.removeEventListener('contextmenu', onContextMenu);
+    renderer.domElement.removeEventListener('webglcontextrestored', onCardBack);
     document.removeEventListener('pointerlockchange', onPointerLockChange);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     window.removeEventListener('blur', onBlur);

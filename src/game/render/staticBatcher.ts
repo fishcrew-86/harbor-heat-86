@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { copyNightGlow, copyNightGlowScaled, nightGlowSignature, scaledNightGlowSignature } from './atmosphere';
 import { buildCanvasAtlases, isAtlasEligibleTexture, isUvUnitRange, remapUvToAtlas, type BuiltCanvasAtlases } from './canvasAtlas';
 import { nearGroupOf } from './nearDetail';
+import { describeSurface } from './surfaceHints';
 
 /**
  * Static scene batching: the city is built from thousands of small boxes and signs, each its own mesh with
@@ -84,11 +85,12 @@ function applyVertexEmissiveHook(mat: THREE.MeshStandardMaterial): void {
       '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n  totalEmissiveRadiance *= vColor.rgb;\n#endif',
     );
   };
+  describeSurface(mat, { glowsOwn: true });
   mat.customProgramCacheKey = () => 'vertex-emissive-v1';
 }
 
 /** Collects every Object3D and Material reachable from runtime handles (arrays, maps, plain objects). */
-function collectKept(values: unknown[], objects: Set<THREE.Object3D>, materials: Set<THREE.Material>): void {
+export function collectKept(values: unknown[], objects: Set<THREE.Object3D>, materials: Set<THREE.Material>): void {
   const seen = new Set<unknown>();
   const visit = (v: unknown, depth: number): void => {
     if (!v || typeof v !== 'object' || seen.has(v) || depth > 4) return;
