@@ -592,7 +592,8 @@ export class GpsMinimap {
 
     const taken: Rect[] = []; // where names already are
     const shown = this.open ? this.shownPlaces(mapX, mapZ, width, height) : [];
-    this.placeOwn(mapX, mapZ, width, height, shown.map(({ x, y }) => ({ x, y, r: 5 })), player, waypoint);
+    const route = this.open && waypoint ? this.routeSpots(mapX, mapZ, player, waypoint) : [];
+    this.placeOwn(mapX, mapZ, width, height, [...shown.map(({ x, y }) => ({ x, y, r: 5 })), ...route], player, waypoint);
     for (const { at: { x, y, r } } of this.ownHits) taken.push({ left: x - r, right: x + r, top: y - r, bottom: y + r });
     if (this.open) {
       const narrow = width < FULL_MAP_MIN_W;
@@ -608,6 +609,8 @@ export class GpsMinimap {
         const x = narrow && middle > 0 && middle < width ? Math.max(halfWidth, Math.min(width - halfWidth, middle)) : middle;
         const z = mapZ(district.minZ) + 16;
         const label = { left: x - halfWidth, right: x + halfWidth, top: z - 12, bottom: z + 4 };
+        // small map: a name with icons on top of it can't be read, so it waits for a zoom-in
+        if (narrow && shown.some((m) => m.x > label.left - 6 && m.x < label.right + 6 && m.y > label.top - 6 && m.y < label.bottom + 6)) continue;
         if (label.left < 0 || label.right > width || z < 14 || z > height || overlaps(taken, label)) continue;
         taken.push(label);
         ctx.strokeText(district.name, x, z);
@@ -629,6 +632,8 @@ export class GpsMinimap {
         ctx.fillStyle = closed ? '#ef705d' : '#bfe8d4';
         ctx.fillText(status, x, y);
       }
+      // place names keep off the route and your arrow
+      for (const { x, y, r } of [...route, { x: mapX(player.x), y: mapZ(player.z), r: 7 }]) taken.push({ left: x - r, right: x + r, top: y - r, bottom: y + r });
       this.drawPlaces(shown, width, taken, waypoint);
     } else {
       this.drawOwn(waypoint);
@@ -767,11 +772,20 @@ export class GpsMinimap {
     }
   }
 
+  /** Points along the route, so badges and names leave it clear to follow. */
+  private routeSpots(mapX: (x: number) => number, mapZ: (z: number) => number, player: Vec3, waypoint: Waypoint): Spot[] {
+    const line = [player, ...this.route, waypoint].map((p) => ({ x: mapX(p.x), y: mapZ(p.z) }));
+    return line.slice(1).flatMap((b, i) => {
+      const a = line[i], steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6);
+      return Array.from({ length: steps }, (_, s) => ({ x: a.x + (b.x - a.x) * s / steps, y: a.y + (b.y - a.y) * s / steps, r: 2 }));
+    });
+  }
+
   /** Finds a spot for each of your own markers. One that would cover something else stands beside it, on a line to its place. */
   private placeOwn(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number,
     marks: Spot[], player: Vec3, waypoint: Waypoint | null): void {
     // the corner map shrinks with the window, so its badges grow to stay readable
-    const r = this.open ? 9 : 9 * Math.min(1.7, CORNER_CSS_MAX / Math.max(112, Math.min(CORNER_CSS_MAX, window.innerWidth * 0.17)));
+    const r = this.open ? (width < FULL_MAP_MIN_W ? 7 : 9) : 9 * Math.min(1.7, CORNER_CSS_MAX / Math.max(112, Math.min(CORNER_CSS_MAX, window.innerWidth * 0.17)));
     const me = { x: mapX(player.x), y: mapZ(player.z), r: 7 };
     const spots = [...marks, me];
     if (waypoint) {
@@ -779,7 +793,8 @@ export class GpsMinimap {
       if (!at.off) spots.push({ ...at, r: this.open ? 10 : 6 });
       else if (!this.open) spots.push({ ...at, r: 26 }); // its edge arrow and distance
     }
-    for (const marker of this.own) {
+    // the pinned one goes first and stays on its place: the route ends there
+    for (const marker of [...this.own].sort((a, b) => Number(isPinned(b, waypoint)) - Number(isPinned(a, waypoint)))) {
       const x = mapX(marker.x), y = mapZ(marker.z);
       if (x < 0 || y < 0 || x > width || y > height) continue;
       const jobStop = marker.kind === 'pickup' || marker.kind === 'dropoff';
@@ -787,7 +802,7 @@ export class GpsMinimap {
         if (Math.hypot(x - me.x, y - me.y) < me.r + r) continue; // you're standing at it
         if (this.scale < 0.5 && marker.kind !== 'hideout') continue; // up in a plane: only the big things
       }
-      const at = freeSpot(x, y, r, isPinned(marker, waypoint) ? spots.filter((s) => Math.hypot(s.x - x, s.y - y) > 1) : spots, width, height);
+      const at = isPinned(marker, waypoint) ? { x, y, r } : freeSpot(x, y, r, spots, width, height);
       spots.push(at);
       this.ownHits.push({ marker, at, x, y });
     }
