@@ -4,6 +4,7 @@ import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
+import { StreetOrderMeshes } from './render/streetOrders';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -68,12 +69,13 @@ import { createNearDetail } from './render/nearDetail';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { HARBOR_CITY } from './data/harborCity';
-import { careerProfileForBay, hasSavedCareer } from './modes/economy';
+import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer } from './modes/economy';
 import { SavedSession } from './sim/savedSession';
 import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
 import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
-import type { JoinScreen } from './render/joinScreen';
+import { reloadAndTake, type BayTab } from './net/bayTabs';
 import type { CrewLink } from './net/crewLink';
+import { JoinScreen } from './render/joinScreen';
 import { PauseMenu, type SettingRow } from './render/pauseMenu';
 import { TextToast } from './render/textToast';
 import { GameSimulation } from './sim/simulation';
@@ -86,6 +88,8 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
+
+export { receiveCareer } from './modes/economy';
 
 export type HudPanelId = 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug';
 
@@ -140,20 +144,29 @@ export interface FrameStat {
   cam: [number, number, number];
 }
 
-/** With a `join` screen up, the player only enters the town (and friends only see them) once they press Start. */
-export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, crew?: CrewLink): () => void {
+const bayFromUrl = (params: URLSearchParams) => (params.has('bay') ? Number(params.get('bay')) : undefined);
+
+/**
+ * The save this address plays on. Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it
+ * used as a preview, so preview progress carries over; careers from the old town aren't loaded.
+ */
+export const careerProfile = (params: URLSearchParams) => careerProfileForBay('north-exchange', bayFromUrl(params), HARBOR_CITY.garageBays);
+
+/**
+ * With a `join` screen up, the player only enters the town (and friends only see them) once they press Start.
+ * `bay` tells the game when another tab takes over its save (#574). A crew server settles that itself.
+ */
+export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, crew?: CrewLink, bay?: BayTab): () => void {
   const params = new URLSearchParams(window.location.search);
-  // Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it used as a preview, so
-  // preview progress carries over; careers from the old town aren't loaded.
   const roomId = params.get('room') || 'harbor-heat-01';
   const wsUrl = params.get('ws') || undefined;
   const showDebug = params.get('debug') === '1';
 
   // 1. Initialize Simulation
-  const preferredBay = crew ? crew.bayIndex : params.has('bay') ? Number(params.get('bay')) : undefined;
-  const careerProfile = careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays);
-  const newcomer = join !== undefined && !hasSavedCareer(careerProfile);
-  const sim = new GameSimulation(roomId, crew ?? wsUrl, undefined, careerProfile, preferredBay);
+  const preferredBay = crew ? crew.bayIndex : bayFromUrl(params);
+  const profile = crew ? careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays) : careerProfile(params);
+  const newcomer = join !== undefined && !hasSavedCareer(profile);
+  const sim = new GameSimulation(roomId, crew ?? wsUrl, undefined, profile, preferredBay);
   if (newcomer) startWelcomeTexts(sim.career);
   const session = new SavedSession(sim);
   session.start();
@@ -214,6 +227,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const envRT = createHarborEnvironment(renderer);
   scene.environment = envRT.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
+  const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
@@ -353,6 +367,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
       onPhoneMap: (point) => {
         if (point) sim.setPinnedWaypoint(point);
         gps.toggleOverlay(true);
@@ -773,6 +788,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const syncSceneMeshes = (dt = 0) => {
     const snap = sim.getSnapshot();
     syncDeadDrop(snap.career.order);
+    streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
@@ -1245,7 +1261,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     });
   } else open();
 
-  return () => {
+  const dispose = () => {
     cancelAnimationFrame(rafId);
     warmupVeil?.remove();
     setAsyncShaderPrewarmer(null);
@@ -1281,4 +1297,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     renderer.dispose();
     container.innerHTML = '';
   };
+  bay?.whenMoved((save) => {
+    const saved = save ? handOverCareer(sim.career) : null;
+    markEphemeralCareer(sim.career);
+    setMasterVolume(0);
+    dispose();
+    join?.close();
+    void new JoinScreen(document.body).ask('moved').then(reloadAndTake);
+    return saved;
+  });
+  return dispose;
 }

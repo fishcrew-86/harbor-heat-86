@@ -1,4 +1,5 @@
 import { crewKey, knownCode, saveCode, wantsJoinScreen } from './game/modes/joining';
+import { BayTab, reloadedToTake } from './game/net/bayTabs';
 import { CrewLink } from './game/net/crewLink';
 import { JoinScreen, showEnded } from './game/render/joinScreen';
 
@@ -33,23 +34,40 @@ function joinCrew(join: JoinScreen, params: URLSearchParams): Promise<CrewLink> 
 
 async function boot(container: HTMLElement): Promise<void> {
   const params = new URLSearchParams(window.location.search);
-  const join = wantsJoinScreen(params, navigator.webdriver) ? new JoinScreen(document.body) : undefined;
+  let join = wantsJoinScreen(params, navigator.webdriver) ? new JoinScreen(document.body) : undefined;
   try {
+    const takeBack = reloadedToTake();
+    if (takeBack) join?.start();
     if (join) await drawn(); // building the town blocks the page for a while
     const loading = import('./game');
     loading.catch(() => {}); // reported below; joining may take a while
     const crew = join && await hasCrewServer(params) ? await joinCrew(join, params) : undefined;
-    const { mountHarborHeatGame } = await loading;
-    if (crew) await drawn();
-    let close = () => {};
+    const { careerProfile, mountHarborHeatGame, receiveCareer } = await loading;
     if (crew) {
+      // The server lets a player in once, so it closes their other tab itself
+      await drawn();
+      let close = () => {};
       // it may already have ended while the town was being built
       crew.onEnd = (message) => setTimeout(() => {
         close();
         showEnded(document.body, message);
       });
+      close = mountHarborHeatGame(container, join, crew);
+      return;
     }
-    close = mountHarborHeatGame(container, join, crew);
+    // One tab per save (#574): nothing reads or writes it until it's ours
+    const profile = careerProfile(params);
+    const bay = new BayTab(profile);
+    if (takeBack || !(await bay.claim())) {
+      if (!takeBack) {
+        join ??= new JoinScreen(document.body);
+        await join.ask('taken');
+      }
+      await bay.take();
+      if (join) await drawn();
+    }
+    receiveCareer(profile, bay.handed);
+    mountHarborHeatGame(container, join, undefined, bay);
   } catch (err) {
     join?.fail();
     throw err;

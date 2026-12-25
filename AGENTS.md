@@ -104,6 +104,7 @@ src/
       economy.ts              # Clean/Dirty cash, bills, Loan Shark Debt, fronts, hideout upgrades, localStorage save
       sandbox.ts              # Unified Sandbox session: HUD event log + stunt-jump records (only mode)
     net/
+      bayTabs.ts              # One browser tab per save: claiming a garage and handing it to another tab (#574)
       roomSync.ts             # BroadcastChannel + optional ?ws= WebSocket host-authority sync
     render/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
