@@ -703,16 +703,23 @@ async function raid(d: Driver): Promise<string[]> {
   await d.caption('Front Raid: police drive up to the laundromat');
   await d.run({ cmd: 'cheat', frontRaid: { front: 'front_laundromat', safe: 5000 } });
   let arrived = -1;
+  let atDoor = -1;
+  const near = (o: { x: number; z: number }, p: { x: number; z: number }, m: number) => Math.hypot(o.x - p.x, o.z - p.z) < m;
   for (let t = 0; t < 70; t += d.slice) {
     await d.wait(d.slice);
-    const stage = (await obs()).raid?.stage;
-    if (arrived < 0 && stage !== 'coming') {
+    const o = await obs();
+    if (arrived < 0 && o.raid?.stage !== 'coming') {
       arrived = t;
       log.push(`cruiser parked after ${t.toFixed(1)} s`);
       await d.still('parked');
     }
-    if (arrived >= 0 && t > arrived + 3 && Math.abs(t - arrived - 4) < d.slice) await d.still('walking_in');
-    if (arrived >= 0 && t > arrived + 9) break;
+    // the first officer stepping through the open door, then both inside
+    if (arrived >= 0 && atDoor < 0 && o.raidTeam?.officers.some((a) => !a.inCar && near(a, door, 1.2))) {
+      atDoor = t;
+      await d.still('walking_in');
+    }
+    if (atDoor >= 0 && Math.abs(t - atDoor - 1.5) < d.slice / 2) await d.still('walking_in');
+    if (atDoor >= 0 && t > atDoor + 5) break;
   }
   await d.freeCam(inside);
   await d.caption('An officer works on the safe in the back office');
@@ -726,14 +733,29 @@ async function raid(d: Driver): Promise<string[]> {
   log.push(`officer at the safe, ${left} s left`);
   await d.run({ cmd: 'wait', seconds: Math.max(0, left - 4) }); // skip ahead, unrecorded, to the last seconds
   await d.caption('Nobody stopped them: the safe is seized');
-  for (let t = 0; t < 9; t += d.slice) {
+  let over = -1;
+  for (let t = 0; t < 12; t += d.slice) {
     await d.wait(d.slice);
-    if (Math.abs(t - 5) < d.slice / 2) await d.still('seized');
+    if (over < 0 && !(await obs()).raid) over = t;
+    if (over >= 0 && Math.abs(t - over - 1) < d.slice / 2) await d.still('seized');
+    if (over >= 0 && t > over + 1.5) break;
   }
   await d.freeCam(forecourt);
   await d.caption('The officers walk out and drive off');
-  await d.wait(14);
-  await d.still('leaving');
+  // the still: an officer back at the cruiser's door, the car still parked
+  let shot = false;
+  for (let t = 0; t < 30; t += d.slice) {
+    await d.wait(d.slice);
+    const team = (await obs()).raidTeam;
+    const car = team?.car;
+    if (!shot && car && Math.abs(car.speed) < 0.5 && team.officers.some((a) => !a.inCar && near(a, car, 4))) {
+      shot = true;
+      await d.still('leaving');
+    }
+    if (!car || (shot && Math.abs(car.speed) > 3 && t > 6)) break;
+  }
+  if (!shot) await d.still('leaving');
+  await d.wait(2);
   await d.freeCam(null);
   const front = HARBOR_CITY.frontBusinesses.find((f) => f.id === 'front_laundromat')!;
   await d.run({ cmd: 'cheat', teleport: { x: front.x + 1.2, z: front.z, yaw: -Math.PI / 2 } });

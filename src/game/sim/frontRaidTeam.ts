@@ -35,7 +35,7 @@ const PARKED_M = 2.8;
 const LATE_SEC = 45;
 /** Close enough to a waypoint to head for the next one; the last one is the spot itself */
 const WAYPOINT_M = 0.55;
-const SPOT_M = 0.4;
+const SPOT_M = 0.15;
 /** A purposeful walk, a little slower than the player's */
 const WALK_K = 0.75;
 /** Turn rate on foot (rad/s) */
@@ -95,7 +95,7 @@ interface Officer {
   mode: 'riding' | 'walk' | 'post' | 'out';
   path: Point[];
   next: number;
-  /** stands at the safe (0) or keeps watch a step behind (1) */
+  /** works on the safe (0) or keeps watch beside them (1) */
   role: 0 | 1;
   stuck: number;
   last: Point;
@@ -105,6 +105,9 @@ interface Officer {
 interface Team {
   frontId: string;
   plan: RaidPlan;
+  /** The officers' ways in, side by side so the two never stack up: the first ends at the safe, the second beside it */
+  lead: Point[];
+  side: Point[];
   carId: string;
   /** in: driving there; parked; away: driving off */
   car: 'in' | 'parked' | 'away';
@@ -268,7 +271,8 @@ export class FrontRaidTeam {
       if (!a || o.down || o.mode === 'riding') continue;
       // back the way they came, from the nearest point of it (nobody walks back to the safe first), to the cruiser
       const car = w.vehicles.find((v) => v.id === t.carId);
-      this.sendTo(w, o, [...fromNearest([...t.plan.walkIn.slice(1)].reverse(), a.pos), car ? doorSpot(car, o.role) : t.plan.walkIn[0]], 'out');
+      const way = o.role === 0 ? t.lead : t.side;
+      this.sendTo(w, o, [...fromNearest([...way.slice(1)].reverse(), a.pos), car ? doorSpot(car, o.role) : way[0]], 'out');
     }
     const car = w.vehicles.find((v) => v.id === t.carId);
     if (car && t.car === 'in' && t.officers.some((o) => o.mode === 'riding' && !o.down)) t.car = 'away';
@@ -285,8 +289,7 @@ export class FrontRaidTeam {
 
   /** One step along the officer's path. True once they stand on its last point. */
   private walk(w: RaidWorld, o: Officer, a: AgentState, dt: number): boolean {
-    // the one keeping watch stops a step short of the safe
-    const end = o.mode === 'walk' && o.role === 1 ? Math.max(1, o.path.length - 2) : o.path.length - 1;
+    const end = o.path.length - 1;
     if (o.next > end) return true;
     const target = o.path[o.next];
     const d = distXZ(a.pos, target);
@@ -329,7 +332,7 @@ export class FrontRaidTeam {
       a.vel = { x: 0, y: 0, z: 0 };
       a.grounded = true;
       a.botState = 'raid';
-      this.sendTo(w, o, [...t.plan.walkIn.slice(1)]);
+      this.sendTo(w, o, [...(o.role === 0 ? t.lead : t.side).slice(1)]);
     });
   }
 
@@ -355,7 +358,10 @@ export class FrontRaidTeam {
     const carId = `${RAID_CREW_PREFIX}cruiser_${n}`;
     const car = w.spawnCruiser(carId, there ? plan.curb : { x: start.x, y: 0, z: start.z, yaw: Math.atan2(plan.curb.x - start.x, plan.curb.z - start.z) });
     car.sirenActive = true;
-    const t: Team = { frontId: front.id, plan, carId, car: 'in', officers: [], sec: 0, leaving: false, leaveSec: 0, start: { x: start.x, z: start.z } };
+    const t: Team = {
+      frontId: front.id, plan, ...sideBySide(plan, w.colliders), carId, car: 'in', officers: [], sec: 0, leaving: false, leaveSec: 0,
+      start: { x: start.x, z: start.z },
+    };
     for (const role of [0, 1] as const) {
       const id = `${RAID_CREW_PREFIX}officer_${n}_${role}`;
       w.addAgent(officerAgent(id, role === 0 ? 'Raid Officer Kowalski' : 'Raid Officer Reyes', car));
@@ -368,7 +374,8 @@ export class FrontRaidTeam {
       if (raid.stage === 'at_safe') {
         for (const o of t.officers) {
           const a = w.agents.find((x) => x.id === o.id)!;
-          const spot = o.role === 0 ? plan.walkIn[plan.walkIn.length - 1] : plan.walkIn[Math.max(1, plan.walkIn.length - 2)];
+          const way = o.role === 0 ? t.lead : t.side;
+          const spot = way[way.length - 1];
           a.pos = { x: spot.x, y: plan.curb.y, z: spot.z };
           a.yaw = plan.safeYaw;
           o.mode = 'post';
@@ -412,6 +419,44 @@ function startPoint(w: RaidWorld, plan: RaidPlan): Point {
 /** Brakes when going faster than it wants to: a cruiser pulling up shouldn't coast into the shop */
 function paced(v: VehicleState, cmd: BotDriveCommand, speed: number): BotDriveCommand {
   return v.speed > speed + 1.5 ? { ...cmd, throttle: -0.8 } : cmd;
+}
+
+/** How far to the side each officer walks, tried widest first while there is room: the two keep to opposite sides */
+const BESIDE_M = [0.95, 0.7, 0.45, 0.3, 0.15, 0];
+const LEAD_M = [0.45, 0.3, 0.15, 0];
+/** Room an officer needs round a point */
+const BODY_M = 0.4;
+
+const clearOf = (p: Point, boxes: readonly SolidBox[]): boolean =>
+  !boxes.some((b) => b.maxY > 0.3 && b.minY < 1.8 && p.x > b.minX - BODY_M && p.x < b.maxX + BODY_M && p.z > b.minZ - BODY_M && p.z < b.maxZ + BODY_M);
+
+/**
+ * The two officers' ways in, side by side instead of single file: the walk moved to opposite sides wherever there's
+ * room. The first ends on the safe spot itself, the second beside it rather than behind.
+ */
+function sideBySide(plan: RaidPlan, boxes: readonly SolidBox[]): { lead: Point[]; side: Point[] } {
+  const path = plan.walkIn;
+  const lead: Point[] = [path[0]], side: Point[] = [path[0]];
+  let sign = 1;
+  const shift = (p: Point, nx: number, nz: number, widths: number[], prefer: number, fixed: boolean): [Point, number] => {
+    for (const m of widths) for (const sg of fixed ? [prefer] : [prefer, -prefer]) {
+      const q = { x: p.x + nx * m * sg, z: p.z + nz * m * sg };
+      if (m === 0 || clearOf(q, boxes)) return [q, sg];
+    }
+    return [p, prefer];
+  };
+  for (let i = 1; i < path.length - 1; i++) {
+    const a = path[i - 1], b = path[i + 1], p = path[i];
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+    const [q, sg] = shift(p, dz / len, -dx / len, BESIDE_M, sign, false);
+    sign = sg;
+    side.push(q);
+    lead.push(shift(p, dz / len, -dx / len, LEAD_M, -sign, true)[0]);
+  }
+  const safe = path[path.length - 1];
+  lead.push(safe);
+  side.push(shift(safe, Math.cos(plan.safeYaw), -Math.sin(plan.safeYaw), BESIDE_M, sign, false)[0]);
+  return { lead, side };
 }
 
 /** The rest of a path from the point on it nearest to `pos` */
