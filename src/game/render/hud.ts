@@ -752,9 +752,8 @@ export class GameHUD {
               !v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : ''}`
             : `<span class="sr-gear"><small>GEAR</small>${gearLabel}</span>`}
           ${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}
-          ${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}
         </div>
-        <div class="sr-bar-row"><span>ARMOR</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${hpPct}%"></div></div></div>
+        <div class="sr-bar-row"><span>ARMOR</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${hpPct}%"></div></div>${v.disabled ? '<b class="sr-tag-red">DISABLED</b>' : ''}</div>
       `);
     } else {
       const hp = Math.round(snap.localAgent.health);
@@ -1054,7 +1053,7 @@ export class GameHUD {
       .sr-gear small { font-size: 11px; letter-spacing: 0.12em; color: #ddd2ea; margin-bottom: 1px; }
       .sr-tag-gold { font: 700 10.5px/1 var(--hh-label); padding: 3px 5px; background: var(--hh-gold); color: #1c1030; letter-spacing: 0.08em; }
       .sr-tag-mint { font: 700 12px/1 var(--hh-label); padding: 4px 7px; background: var(--hh-mint); color: #062a1c; letter-spacing: 0.08em; box-shadow: 3px 3px 0 rgba(5,2,10,0.5); }
-      .sr-stall { animation: sr-stall-blink 0.5s steps(1) infinite; } @keyframes sr-stall-blink { 50% { opacity: 0.25; } } .sr-tag-red { font: 700 11px/1 var(--hh-label); padding: 3px 6px; background: #e11d48; color: #fff; letter-spacing: 0.1em; box-shadow: 3px 3px 0 rgba(5,2,10,0.5); }
+      .sr-stall { animation: sr-stall-blink 0.5s steps(1) infinite; } @keyframes sr-stall-blink { 50% { opacity: 0.25; } } .sr-speed-row:has(.sr-stall) .sr-unit { display: none; } .sr-tag-red { font: 700 11px/1 var(--hh-label); padding: 3px 6px; background: #e11d48; color: #fff; letter-spacing: 0.1em; box-shadow: 3px 3px 0 rgba(5,2,10,0.5); }
       .sr-bar-row { display: flex; align-items: center; gap: 8px; font: 700 12.5px/1 var(--hh-label); letter-spacing: 0.1em; color: #ddd2ea; margin-top: 4px; }
       .sr-bar-row span { width: 50px; letter-spacing: 0.04em; }
       .sr-bar { position: relative; flex: 1; height: 8px; background: rgba(255,255,255,0.08); overflow: hidden; }
