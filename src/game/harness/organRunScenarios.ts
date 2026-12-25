@@ -93,6 +93,28 @@ export const organRunScenarios: { name: string; run: (h: AgentHarness) => void }
     },
   },
   {
+    name: 'organ run (#396): once knocks cannot make it any worse you are told so, once',
+    run: (h) => {
+      const { s, cooler, car } = aboard(h);
+      const told = () => s.sandbox.eventLog.filter((e) => e.text.includes('took a knock'));
+      const bump = () => {
+        s.sandbox.eventLog.length = 0;
+        move(car, 14);
+        h.wait(0.05);
+        move(car, 0);
+        h.wait(0.2);
+      };
+      cooler.freightIntegrity = 100;
+      bump();
+      expect(told().length > 0 && !told().some((e) => e.text.includes('worse')), `ordinary knocks: ${told().map((e) => e.text)}`);
+      cooler.freightIntegrity = 30;
+      bump();
+      expect(cooler.freightIntegrity === 25 && told().length === 1 && told()[0].text.includes("can't get any worse"), `the last one that counts: ${told().map((e) => e.text)}`);
+      bump();
+      expect(cooler.freightIntegrity === 25 && !told().length, `after that nothing changes, so nothing is said: ${told().map((e) => e.text)}`);
+    },
+  },
+  {
     name: 'organ run (#396): crashes and hard landings damage the cooler, ordinary driving does not',
     run: (h) => {
       const { me, s, cooler, car } = aboard(h);

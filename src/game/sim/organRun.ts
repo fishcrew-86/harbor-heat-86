@@ -12,7 +12,8 @@ const WARM_VALUE = 0.25;
 export const KNOCK_SPEED = 8;
 const KNOCK_LOSS_PER_MS = 2.5;
 const KNOCK_WINDOW_SEC = 0.1;
-const LOWEST_CONDITION = 25;
+/** Knocks can't make it any worse than this */
+export const LOWEST_CONDITION = 25;
 
 /** Share of the pay the cooler's temperature leaves: all of it until the deadline, then down to WARM_VALUE at twice that */
 export function coolerFreshness(job: Pick<FreightJobState, 'transitSec'>, offer: Pick<FreightTemplate, 'deadline'>): number {

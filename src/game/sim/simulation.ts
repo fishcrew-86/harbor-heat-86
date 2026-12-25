@@ -17,7 +17,7 @@ import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
-import { KnockMeter, knockedCondition } from './organRun';
+import { KnockMeter, knockedCondition, LOWEST_CONDITION } from './organRun';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { Elevators, type ElevatorEvent } from './elevators';
@@ -4460,7 +4460,7 @@ export class GameSimulation {
       this.career.pinnedWaypoint = { label: `DELIVER: ${drop.name}`, x: drop.x, z: drop.z };
       if (offer.cargo === 'valuable') this.addHeat(1, 'Police are tracking this bullion shipment.');
       if (offer.illegal) {
-        this.sandbox.pushEvent(`COOLER ABOARD! ${offer.deadline}s before it warms up. Drive gently, and keep away from the police.`, 'success');
+        this.sandbox.pushEvent(`${inHand && !vehicle ? 'COOLER IN HAND' : 'COOLER ABOARD'}! ${offer.deadline}s before it warms up. Drive gently, and keep away from the police.`, 'success');
         return;
       }
       this.sandbox.pushEvent(inHand ? 'PALLET IN HAND! Load at the rear doors [E].' : `FREIGHT PALLET LOADED! Drive to ${drop.name}.`, 'success');
@@ -4470,8 +4470,10 @@ export class GameSimulation {
     if (offer.illegal) {
       const knock = this.coolerKnocks.step(loaded || (inHand && vehicle) ? vehicle : null, dt);
       if (knock) {
-        cargo[0].freightIntegrity = knockedCondition(cargo[0].freightIntegrity ?? 100, knock);
-        this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(cargo[0].freightIntegrity)}% intact`, 'alert');
+        const before = cargo[0].freightIntegrity ?? 100, left = knockedCondition(before, knock);
+        cargo[0].freightIntegrity = left;
+        const worst = left > LOWEST_CONDITION ? '' : '. It can\'t get any worse';
+        if (left < before) this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(left)}% intact${worst}`, 'alert');
       }
     }
     if (loaded) job.traveled = (job.traveled ?? 0) + Math.abs(vehicle.speed) * dt;
