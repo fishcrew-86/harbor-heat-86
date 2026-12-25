@@ -118,11 +118,14 @@ export const footstepScenarios: { name: string; run: (h: AgentHarness) => void }
       ear.jump();
       ear.hold({ throttle: 1 }, 1.2);
       const after = ear.heard.slice(before);
-      const lands = after.filter((e) => e.sfx === 'land_hard');
+      const lands = after.filter((e) => e.sfx === 'land_pavement');
       expect(lands.length === 1, `one landing thump after the jump, got: ${after.map((e) => e.sfx).join(', ')}`);
       const landT = lands[0].t;
       expect(!after.some((e) => e.sfx.startsWith('step_') && e.t < landT), 'no steps in the air');
-      expect(after.some((e) => e.sfx.startsWith('step_') && e.t > landT), 'the walk should carry on after the landing');
+      const next = after.find((e) => e.sfx.startsWith('step_') && e.t > landT);
+      expect(next, 'the walk should carry on after the landing');
+      // the landing is a footfall: the next step comes a good part of a stride later, not as a double hit
+      expect(next.t - landT >= 0.95 / expectedRate(5.4), `the first step came ${(next.t - landT).toFixed(3)} s after the landing`);
     },
   },
   {

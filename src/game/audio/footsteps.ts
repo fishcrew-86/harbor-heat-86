@@ -48,6 +48,8 @@ export class FootstepTracker {
   private step: number | null = null;
   private fall = 0;
   private airborne = false;
+  /** After a landing the next step waits a whole half stride, as if the landing were the last step; sooner, it flams with the thump */
+  private quietUntil = -Infinity;
 
   update(s: FootState): FootEvent[] {
     if (!s.onFoot) {
@@ -61,14 +63,18 @@ export class FootstepTracker {
       this.airborne = true;
       this.fall = Math.max(this.fall, -(s.velY ?? 0));
     } else if (this.airborne) {
-      if (this.fall >= LAND_FROM) events.push({ kind: 'land', strength: Math.min(1, 0.6 + (this.fall - LAND_FROM) / 10) });
+      if (this.fall >= LAND_FROM) {
+        events.push({ kind: 'land', strength: Math.min(1, 0.6 + (this.fall - LAND_FROM) / 10) });
+        this.quietUntil = stridePhase(s.walkPhase) + Math.PI;
+      }
       this.airborne = false;
       this.fall = 0;
       this.step = index; // the landing is the step: the walk picks up from here
     }
     if (this.step === null) this.step = index;
     // a teleport or a long hitch must not fire a burst of steps
-    if (index !== this.step && s.speed > STILL && !this.airborne && events.length === 0 && Math.abs(index - this.step) < 4) {
+    const settled = stridePhase(s.walkPhase) >= this.quietUntil;
+    if (index !== this.step && settled && s.speed > STILL && !this.airborne && events.length === 0 && Math.abs(index - this.step) < 4) {
       events.push({ kind: 'step', foot: index % 2 === 0 ? 'right' : 'left', gait: gaitFor(s.speed) });
     }
     this.step = index;
@@ -137,13 +143,8 @@ export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
 export const heardAt = (d: number): number => Math.max(0, 1 - d / 30) / (1 + (d / 7) ** 2);
 
 export const stepSfx = (surface: FootSurface, gait: Gait): string => `step_${surface}_${gait}`;
-/** A landing: a hard thump on stone, tile and steel (steel also rings with a step), a hollow one on planks */
-export function landSfx(surface: FootSurface): string[] {
-  if (surface === 'grass') return ['land_grass'];
-  if (surface === 'wood' || surface === 'boardwalk') return ['land_wood'];
-  if (surface === 'metal') return ['land_hard', 'step_metal_sprint'];
-  return ['land_hard'];
-}
+/** A landing carries its surface: steel rings, planks boom, grass gives */
+export const landSfx = (surface: FootSurface): string => `land_${surface}`;
 
 export interface Walker extends FootState {
   id: string;
@@ -170,7 +171,7 @@ export class Footsteps {
       const surface = footSurfaceAt(this.city, w.pos);
       for (const e of events) {
         if (e.kind === 'step') play(stepSfx(surface, e.gait), volume);
-        else for (const id of landSfx(surface)) play(id, volume * e.strength);
+        else play(landSfx(surface), volume * e.strength);
       }
     }
   }

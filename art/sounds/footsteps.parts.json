@@ -1,13 +1,14 @@
 {"sounds": [
-  {"name": "pavement", "sound": "step/concrete", "n": 12},
+  {"name": "concrete", "sound": "step/concrete", "n": 12},
+  {"name": "stone", "sound": "step/stone", "n": 12},
+  {"name": "gravel", "sound": "step/gravel", "n": 8},
   {"name": "wood", "sound": "step/wood", "n": 12},
-  {"name": "boardwalk", "sound": "step/floorboard", "n": 12},
+  {"name": "floorboard", "sound": "step/floorboard", "n": 12},
   {"name": "tile", "sound": "step/tile", "n": 12},
   {"name": "metal", "sound": "step/metal", "n": 12},
-  {"name": "grass", "sound": "step/lawn", "n": 12},
-  {"name": "stone", "sound": "step/stone", "n": 12},
-  {"name": "dry_grass", "sound": "step/grass", "n": 12},
-  {"name": "land_hard", "sound": "land/concrete", "n": 5},
-  {"name": "land_wood", "sound": "land/wood", "n": 5},
-  {"name": "land_grass", "sound": "land/grass", "n": 5}
+  {"name": "grass", "sound": "step/grass", "n": 12},
+  {"name": "land_concrete", "sound": "land/concrete", "n": 8},
+  {"name": "land_wood", "sound": "land/wood", "n": 8},
+  {"name": "land_grass", "sound": "land/grass", "n": 8},
+  {"name": "land_soft", "sound": "land/soft", "n": 8}
 ]}

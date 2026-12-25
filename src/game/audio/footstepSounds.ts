@@ -4,27 +4,48 @@ import { FOOT_SURFACES, FootstepTracker, GAITS, landSfx, stepSfx, type FootSurfa
 
 /**
  * Footstep sounds (#593): single steps cut from earshot's new takes of public-domain recordings by
- * art/sounds/footsteps.py, six to a surface and three to a landing. Each play takes a different step than the last,
- * at a slightly different pitch and level, so a walk never sounds like one sample on repeat.
+ * art/sounds/footsteps.py: six to eight clearly different steps to a surface and four landings, each surface with its
+ * own character (gritty dry pavement, bright tile in a room, dull wood, hollow boardwalk planks, steel, soft grass).
+ * Steps are dealt from a shuffled bag, never one of the last two again, at a slightly different pitch and level, so a
+ * walk never sounds like one sample on repeat.
  */
 const FILES = import.meta.glob<string>('../../assets/sounds/steps/*.ogg', { eager: true, query: '?url', import: 'default' });
 
-/** How each gait treads: its level, its pitch range and how bright it is */
-const TREAD: Record<Gait, { gain: number; rate: [number, number]; lowpass: number }> = {
-  slow: { gain: 0.2, rate: [0.94, 0.99], lowpass: 3200 },
-  walk: { gain: 0.3, rate: [0.97, 1.03], lowpass: 12000 },
-  sprint: { gain: 0.42, rate: [1.02, 1.08], lowpass: 16000 },
+/**
+ * How each gait treads: its level, its pitch range and its band. A slow step is a light one: much quieter, with the
+ * weight (lows) and the snap (highs) taken out. A car passing close covers a walk for a moment.
+ */
+const TREAD: Record<Gait, { gain: number; rate: [number, number]; highpass: number; lowpass: number }> = {
+  slow: { gain: 0.065, rate: [0.97, 1.02], highpass: 220, lowpass: 2600 },
+  walk: { gain: 0.17, rate: [0.97, 1.03], highpass: 20, lowpass: 14000 },
+  sprint: { gain: 0.24, rate: [1.0, 1.06], highpass: 20, lowpass: 18000 },
 };
-/** A walking step sits under a door, a reload or a car going by, a sprint about level with them, a gunshot far over */
-const LAND_GAIN = 0.5;
-
-const TAKE_NAMES: Record<FootSurface, string> = {
-  pavement: 'pavement', wood: 'wood', boardwalk: 'boardwalk', tile: 'tile', metal: 'metal', grass: 'grass',
-};
+/** Under a door, a reload or a car going by; a gunshot is far over all of it */
+const LAND_GAIN = 0.35;
 
 const takes = new Map<string, AudioBuffer[]>();
 const loading = new Map<string, Promise<void>>();
-const played = new Map<string, number>();
+const bags = new Map<string, { next: number[]; last: number[] }>();
+
+/** The next take from a shuffled bag of them all, never one of the two played last (no A-B-A) */
+function deal(name: string, count: number): number {
+  let bag = bags.get(name);
+  if (!bag) bags.set(name, (bag = { next: [], last: [] }));
+  if (!bag.next.length) {
+    const order = [...Array(count).keys()];
+    for (let i = count - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    // a fresh bag must not open with what the old one just played
+    const recent = bag.last;
+    order.sort((a, b) => Number(recent.includes(a)) - Number(recent.includes(b)));
+    bag.next = order;
+  }
+  const take = bag.next.shift()!;
+  bag.last = [take, ...bag.last].slice(0, 2);
+  return take;
+}
 
 function load(ctx: BaseAudioContext, name: string): Promise<void> {
   let job = loading.get(name);
@@ -38,41 +59,43 @@ function load(ctx: BaseAudioContext, name: string): Promise<void> {
   return job;
 }
 
-/** One take of `name`, never the one it played last, through a level and a filter */
-function play(ctx: BaseAudioContext, out: AudioNode, t0: number, name: string, gain: number, rate: [number, number], lowpass: number): void {
+/** One take of `name` from its bag, through a level and a band */
+function play(ctx: BaseAudioContext, out: AudioNode, t0: number, name: string, gain: number, rate: [number, number], highpass: number, lowpass: number): void {
   const buffers = takes.get(name);
   if (!buffers?.length) return; // still loading: silent rather than late
-  const take = buffers.length < 2 ? 0 : ((played.get(name) ?? 0) + 1 + Math.floor(Math.random() * (buffers.length - 1))) % buffers.length;
-  played.set(name, take);
+  const take = deal(name, buffers.length);
   const src = ctx.createBufferSource();
   src.buffer = buffers[take];
   src.playbackRate.value = rate[0] + Math.random() * (rate[1] - rate[0]);
   const level = ctx.createGain();
   level.gain.value = gain * 10 ** ((Math.random() - 0.5) * 3 / 20); // +-1.5 dB
-  const tone = ctx.createBiquadFilter();
-  tone.type = 'lowpass';
-  tone.frequency.value = lowpass;
-  src.connect(tone).connect(level).connect(out);
+  const low = ctx.createBiquadFilter();
+  low.type = 'highpass';
+  low.frequency.value = highpass;
+  const top = ctx.createBiquadFilter();
+  top.type = 'lowpass';
+  top.frequency.value = lowpass;
+  src.connect(low).connect(top).connect(level).connect(out);
   src.start(t0);
 }
 
 const steps: Record<string, SfxDef> = {};
 for (const surface of FOOT_SURFACES) {
   for (const gait of GAITS) {
-    const { gain, rate, lowpass } = TREAD[gait];
+    const { gain, rate, highpass, lowpass } = TREAD[gait];
     steps[stepSfx(surface, gait)] = {
-      description: `One ${gait === 'slow' ? 'slow, soft' : gait === 'walk' ? 'walking' : 'sprinting'} footstep on ${surface}`,
-      durationSec: 0.42,
-      load: (ctx) => load(ctx, TAKE_NAMES[surface]),
-      render: (ctx, out, t0) => play(ctx, out, t0, TAKE_NAMES[surface], gain, rate, lowpass),
+      description: `One ${gait === 'slow' ? 'slow, light' : gait === 'walk' ? 'walking' : 'sprinting'} footstep on ${surface}`,
+      durationSec: 0.65,
+      load: (ctx) => load(ctx, surface),
+      render: (ctx, out, t0) => play(ctx, out, t0, surface, gain, rate, highpass, lowpass),
     };
   }
 }
-const lands: Record<string, SfxDef> = Object.fromEntries((['land_hard', 'land_wood', 'land_grass'] as const).map((name) => [name, {
-  description: `Feet landing after a jump or a fall (${name.slice(5)})`,
-  durationSec: 0.55,
-  load: (ctx: BaseAudioContext) => load(ctx, name),
-  render: (ctx: BaseAudioContext, out: AudioNode, t0: number) => play(ctx, out, t0, name, LAND_GAIN, [0.95, 1.02], 14000),
+const lands: Record<string, SfxDef> = Object.fromEntries(FOOT_SURFACES.map((surface) => [landSfx(surface), {
+  description: `Feet landing on ${surface} after a jump or a fall`,
+  durationSec: 0.85,
+  load: (ctx: BaseAudioContext) => load(ctx, landSfx(surface)),
+  render: (ctx: BaseAudioContext, out: AudioNode, t0: number) => play(ctx, out, t0, landSfx(surface), LAND_GAIN, [0.96, 1.02], 20, 16000),
 }]));
 
 export const FOOTSTEP_SFX: Record<string, SfxDef> = { ...steps, ...lands };
@@ -106,7 +129,7 @@ export function walkCues(segments: { surface: FootSurface; gait: Gait | 'stand';
     t += 2 * 7 / 22; // up and down again
     tracker.update({ walkPhase, speed: 5.4, onFoot: true, grounded: false, velY: -7 });
     const land = tracker.update({ walkPhase, speed: 5.4, onFoot: true, grounded: true, velY: 0 })[0];
-    if (land?.kind === 'land') cues.push([t, landSfx(last.surface)]);
+    if (land?.kind === 'land') cues.push([t, [landSfx(last.surface)]]);
   }
   return cues;
 }
