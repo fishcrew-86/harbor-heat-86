@@ -4357,7 +4357,8 @@ export class GameSimulation {
     if (loaded) job.traveled = (job.traveled ?? 0) + Math.abs(vehicle.speed) * dt;
     if (distXZ(local.pos, { x: drop.x, y: drop.baseY, z: drop.z }) >= drop.radius + 2.5) return;
     const van = loaded ? vehicle : !vehicle && !inHand ? this.parkedFreightNearDropoff(local, drop)?.vehicle : null;
-    if (inHand && vehicle && Math.abs(vehicle.speed) >= 1.2) return;
+    const seat = vehicle ?? this.rideAlong.car; // yours, or a friend's you ride in
+    if (inHand && seat && Math.abs(seat.speed) >= 1.2) return;
     if (!inHand && (!van || Math.abs(van.speed) >= 1.2 || !cargo.every(i => i.inVehicleTrunkId === van.id))) return;
     if (offer.cargo !== 'supply' && !offer.illegal && !isHauler(van?.archetype)) return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
