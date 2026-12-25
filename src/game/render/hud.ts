@@ -646,7 +646,7 @@ export class GameHUD {
     // Only cash explicitly put into Hidden Storage is safe in a raid.
     const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
-    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">SAFE $${hiddenStash.toLocaleString()}</span>`);
+    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">HIDDEN $${hiddenStash.toLocaleString()}</span>`);
     if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
     // Exposure only shows once the police have something on you (#45)
     const exposure = snap.career.exposure;
