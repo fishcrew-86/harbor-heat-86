@@ -528,7 +528,7 @@ const FS_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(pos
 const fogColU = { value: new THREE.Color(0xc8d8e8) };
 const sunDirU = { value: new THREE.Vector3(0.3, 0.6, 0.5).normalize() };
 const sunColU = { value: new THREE.Color(0xfff4e0) };
-const nightU = { value: 0 };
+export const nightU = { value: 0 };
 const fogDensityU = { value: 1 };
 
 /** Scene render into a depth target + exponential height fog with sun in-scatter and aerial perspective. */
