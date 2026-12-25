@@ -164,10 +164,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   garbage_bag: {
     kind: 'garbage_bag',
     category: 'compact',
-    label: 'E-Waste Scrap Bag',
+    label: 'Community Service Bag',
     value: 600,
     colorHex: 0x1e293b,
-    shortLabel: 'E-Waste Bag',
+    shortLabel: 'Service Bag',
   },
   sidearm: gunTemplate('sidearm'),
   smg: gunTemplate('smg'),
@@ -213,8 +213,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   },
 };
 
-/** An item's name in a hand slot, which cuts off long ones. A label with an amount or a count in it stays as it is */
+/** An item's name in a hand slot, which cuts off long ones. An amount stays as it is; a count stays behind the short name */
 export function handLabel(item: { kind: ItemKind; label: string }): string {
   const usual = ITEM_TEMPLATES[item.kind];
-  return usual?.shortLabel && item.label === usual.label && !item.label.startsWith('$') ? usual.shortLabel : item.label;
+  if (!usual?.shortLabel || item.label.startsWith('$')) return item.label;
+  if (item.kind === 'garbage_bag') return item.label.replace(usual.label, usual.shortLabel);
+  return item.label === usual.label ? usual.shortLabel : item.label;
 }

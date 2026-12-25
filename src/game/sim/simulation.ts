@@ -3812,7 +3812,7 @@ export class GameSimulation {
           this.career.scoopedLitter = { week: this.career.week, day: this.career.day, ids: [...this.collectedLitterIds] };
           saveCareerToStorage(this.career);
           held.trashCount = Math.min(5, (held.trashCount ?? 0) + 1);
-          held.label = `Garbage Bag (${held.trashCount}/5)`;
+          held.label = `${ITEM_TEMPLATES.garbage_bag.label} (${held.trashCount}/5)`;
           this.sandbox.pushEvent(`Collected city litter! Bag now ${held.trashCount}/5—return to City Hall for Clean Cash.`, 'success');
           return;
         }
@@ -4533,7 +4533,7 @@ export class GameSimulation {
       const held = getActiveItem(local, this.items);
       if (held?.kind === 'garbage_bag') {
         return held.trashCount
-          ? `[E] Turn In Litter Bag (+$${(held.trashCount * 600).toLocaleString()} Clean Cash & -1 Heat)`
+          ? `[E] Turn In Community Service Bag (+$${(held.trashCount * 600).toLocaleString()} Clean Cash & -1 Heat)`
           : 'Bag is empty · fill it with street litter';
       }
       if (local.slots.includes(null)) return '[E] Take Community Service Bag';

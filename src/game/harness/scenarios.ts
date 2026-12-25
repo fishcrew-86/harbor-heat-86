@@ -2975,7 +2975,7 @@ const scenarios: Scenario[] = [
       expect(!h.observe().player.mode.includes('driving'), 'expected unified [E] interact to exit vehicle');
       h.press('interact'); // free garbage bag at City Hall
       let o = h.observe();
-      const bagSlot = o.player.hands.findIndex((s) => s.includes('Scrap Bag'));
+      const bagSlot = o.player.hands.findIndex((s) => s.includes('Community Service Bag'));
       expect(bagSlot >= 0, `no garbage bag in hands: ${o.player.hands}`);
       h.press(`slot_${bagSlot + 1}` as 'slot_1'); // free bag lands in an empty slot — make it the active hand
       const litter = streetLayout(h.sim.city).props.find((p) => p.asset === 'litter' && p.z > 100)
@@ -3965,7 +3965,7 @@ const scenarios: Scenario[] = [
       expect(c.activeFreightJob === job, 'the freight job should carry on');
       expect(van.impounded === true, 'the van should be at the impound lot (#44 acceptance)');
       expect(c.bankCash === 0 && c.loanSharkDebt === debtBefore + fine - 1000, `fine $${fine}: bank ${c.bankCash}, debt +${c.loanSharkDebt - debtBefore}`);
-      expect(bust.includes(`Fine $${fine.toLocaleString()}`) && bust.includes('to debt') && bust.includes('Kept: E-Waste Bag, Freight Pallet'), `the bust message should state the fine and what was kept: ${bust}`);
+      expect(bust.includes(`Fine $${fine.toLocaleString()}`) && bust.includes('to debt') && bust.includes('Kept: Service Bag, Freight Pallet'), `the bust message should state the fine and what was kept: ${bust}`);
     },
   },
   {
