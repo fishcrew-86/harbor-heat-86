@@ -163,10 +163,13 @@ export const bayTabScenarios: { name: string; run: () => void | Promise<void> }[
     expect(await browser.open().claim(), 'a dead tab locked the player out');
   }),
   ...both('two tabs opened at the same moment: exactly one plays', async (make) => {
-    const browser = make();
-    const claims = [browser.open(), browser.open(), browser.open()].map((t) => t.bay.claim());
-    await browser.run(3000);
-    expect((await Promise.all(claims)).filter(Boolean).length === 1, 'exactly one tab should play');
+    for (let i = 0; i < 30; i++) { // the tabs' random ids settle it, so try many orders
+      const browser = make();
+      const claims = [browser.open(), browser.open(), browser.open()].map((t) => t.bay.claim());
+      await browser.run(3000);
+      const playing = (await Promise.all(claims)).filter(Boolean).length;
+      expect(playing === 1, `exactly one tab should play, not ${playing}`);
+    }
   }),
   ...both('taking over: the old tab saves and stops before the new one starts, both ways', async (make) => {
     const browser = make();

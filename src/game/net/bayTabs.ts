@@ -139,6 +139,7 @@ export class BayTab {
     if (msg.type === 'who') {
       const first = this.askedAt < msg.since || (this.askedAt === msg.since && this.id < msg.from);
       if (this.held || first) this.post({ type: 'here', to: msg.from });
+      else if (this.askedAt !== Infinity) this.answered = true; // it was first, and may have missed that we asked
     } else if (msg.type === 'mine') {
       if (this.held) this.leave(false);
     } else if (msg.type === 'take') {
