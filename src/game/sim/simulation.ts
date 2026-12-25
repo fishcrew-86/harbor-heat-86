@@ -1846,6 +1846,13 @@ export class GameSimulation {
     const inv = c.placeableInventory.find(i => i.id === id);
     if (action === 'sell') {
       if (!inv || !isEssential(inv.kind) || !inv.value) return;
+      // Moving Day packs the Cash Stash with your cash still in it: keep a box the cash fits in
+      const cash = c.hideoutDirtyCash;
+      if (cash && !isBed(inv.kind) && ESSENTIALS[inv.kind].capacity >= cash && !activeEssential(c, false) &&
+          ![...c.placeableInventory, ...(c.moving ?? []).flatMap(p => p.furniture)].some(i =>
+            i.id !== inv.id && isEssential(i.kind) && ESSENTIALS[i.kind].capacity >= cash)) {
+        return info(`Your $${cash.toLocaleString()} is in the ${ESSENTIALS[inv.kind].label}. Place it and take the cash out first.`);
+      }
       c.cleanCash += Math.floor(inv.value / 2);
       c.placeableInventory.splice(c.placeableInventory.indexOf(inv), 1);
     } else if (action === 'hide' || action === 'recover') {
