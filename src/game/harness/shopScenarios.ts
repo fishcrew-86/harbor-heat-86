@@ -149,4 +149,18 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(truck.health === truck.maxHealth && sim.career.cleanCash === 4600, `the truck should be fixed: ${lastEvent(h)}`);
     },
   },
+  {
+    name: 'shops: City Hall puts the litter bag in the hand you use, and a second press gives no second bag',
+    run: (h) => {
+      const { sim } = h, me = sim.getLocalAgent();
+      if (me.vehicleId) h.press('enter_exit');
+      const desk = sim.city.freightNodes.find((n) => n.kind === 'recycling')!;
+      h.cheatTeleport(desk.x, desk.z, desk.baseY);
+      h.press('interact');
+      h.press('interact');
+      const bags = sim.items.filter((i) => i.kind === 'garbage_bag' && i.holderId === me.id);
+      expect(bags.length === 1, `you hold ${bags.length} bags`);
+      expect(me.slots[me.activeSlot] === bags[0].id, 'the bag should be the item in use, or [E] picks up no litter');
+    },
+  },
 ];

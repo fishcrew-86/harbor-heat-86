@@ -3788,6 +3788,7 @@ export class GameSimulation {
         freeBag.trashCount = 0;
         this.items.push(freeBag);
         if (giveItemToAgent(local, freeBag)) {
+          local.activeSlot = local.slots.indexOf(freeBag.id); // litter only goes in the bag you hold
           this.sandbox.pushEvent('City Hall issued you a Community Service bag (0/5). Scoop litter around the city and bring it back for Clean Cash.', 'success');
           return;
         }
