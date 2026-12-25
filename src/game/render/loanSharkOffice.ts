@@ -35,6 +35,8 @@ export function dressLoanShark(city: CityConfig): THREE.Group {
   sign.position.set(0, 2.72, -2.08);
   const seat = new THREE.Group();
   seat.position.y = FLOOR;
+  seat.name = 'loan-shark';
+  seat.userData.loadsLate = true; // still empty when the city is batched, which throws bare groups away
   office.add(back, sign, seat);
   root.add(nearOnly(new THREE.Group(), 50).add(office));
   new GLTFLoader().loadAsync(url).then(({ scene }) => {
@@ -46,6 +48,7 @@ export function dressLoanShark(city: CityConfig): THREE.Group {
       if (m.name === 'teal') m.emissive.copy(m.color).multiplyScalar(0.5); // the banker's lamp
     });
     seat.add(scene);
+    seat.updateWorldMatrix(true, true); // the office was placed before the model came, and nothing there moves again
   }).catch((err) => console.warn('Could not load the loan shark model', err));
 
   // on the street: a sign that sticks out beside the door, read from along the alley, and one in a pane of the window facing out

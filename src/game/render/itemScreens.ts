@@ -212,7 +212,7 @@ export class ItemScreenUI {
     const cards = offers(c, held, !!s.locker.placed).filter((o) => o.tab === this.tab).map((o) => {
       const picture = o.product.startsWith('suppressor:') ? 'suppressor' : o.product;
       const short = (o.dirty ? c.dirtyCash : c.cleanCash + c.bankCash) < o.price;
-      const label = isPrinter(o.product as ItemKind) ? `${o.label} · ${usd(PRINTER_CATALOG[o.product as 'printer_small'].dailyMax)} a day` : o.label;
+      const label = isPrinter(o.product as ItemKind) ? `${o.label} · ${usd(PRINTER_CATALOG[o.product as 'printer_small'].dailyMax)} a day` : o.about ? `${o.label} (${o.about})` : o.label;
       return btn('order', `${icon(picture, TAB_COLOR[o.tab])}<span class="is-name">${esc(label)}</span>
         <span class="is-tags">${o.illicit ? tag('ILLICIT', RED) : tag('LEGAL', MINT)}${tag(o.bulky ? 'VAN' : 'HAND', '#a9b7c9')}</span>
         <strong class="${o.dirty ? 'is-dirty' : 'is-clean'}">${o.blocked ? esc(o.blocked) : `${usd(o.price)} ${o.dirty ? 'dirty' : 'clean'}`}</strong>`,
