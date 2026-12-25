@@ -35,6 +35,13 @@ export function chopPay(v: Pick<VehicleState, 'archetype' | 'health' | 'maxHealt
 const NAMES: Partial<Record<VehicleArchetypeId, string>> = { sedan: 'Sedan', coupe: 'Coupe' };
 export const civilianCarName = (kind: VehicleArchetypeId): string => NAMES[kind] ?? VEHICLE_ARCHETYPES[kind].name;
 
+/** The pin a stolen car sets, so you know where to sell it. It never replaces another pin. */
+export const CHOP_PIN = 'SELL THE CAR: Rustvale Chop Shop';
+
+/** That pin has done its job once no car you took is near you: sold, towed, left behind, or you were busted */
+export const chopPinDone = (pin: { label: string } | null, me: AgentState, vehicles: readonly VehicleState[]): boolean =>
+  pin?.label === CHOP_PIN && !vehicles.some((v) => v.isStolen && (v.driverId === me.id || v.ownerId === me.id) && distXZ(v.pos, me.pos) < CAR_THEFT.towedBeyond);
+
 export interface TrafficCar { id: number; pos: Vec3; speed: number }
 
 /** The car in traffic you could pull the driver out of: beside you, in front of you or right up close, and slow enough */

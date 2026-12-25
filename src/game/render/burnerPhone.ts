@@ -6,6 +6,7 @@ import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
 import { DEBT_DAILY_GROWTH } from '../modes/economy';
 import { cashInFrontSafes } from '../modes/frontSafe';
+import { CHOP_PIN, chopPay } from '../sim/carTheft';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import { stashTips } from '../sim/secretStash';
 import type { SimSnapshot } from '../sim/simulation';
@@ -76,6 +77,11 @@ export function journal(s: SimSnapshot, city: CityConfig) {
       cancel: 'smuggle',
     });
   }
+  const chop = city.freightNodes.find(n => n.kind === 'chop_shop');
+  if (chop && s.localVehicle?.isStolen) entries.push({
+    title: 'Stolen car', detail: 'The chop shop in the Outskirts pays ' + money(chopPay(s.localVehicle)) + ' Dirty Cash for the ' + s.localVehicle.label,
+    point: { label: CHOP_PIN, x: chop.x, z: chop.z },
+  });
   if (heist) {
     const node = city.heistNodes.find(n => n.id === heist.nodeId);
     if (node) entries.push({

@@ -115,7 +115,7 @@ import { canSee, Perception } from './perception';
 import { CarRadio, type RadioNow } from './carRadio';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
-import { CAR_THEFT, carsToTow, chopPay, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
+import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
 import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
@@ -3774,7 +3774,9 @@ export class GameSimulation {
         lv.disabled = false;
         lv.isStolen = true;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Dirty Cash.${unloaded ? ' They left your trunk loot on the ground.' : ''}`, 'success');
+        this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Dirty Cash.`, 'success');
+        // a line of its own: the screen shows a sale as the payout, not as text
+        if (unloaded) this.sandbox.pushEvent('They left your trunk loot on the ground.', 'info');
         return;
       }
 
@@ -4074,8 +4076,16 @@ export class GameSimulation {
     // the driver's door is on the car's left, which is +x
     this.population?.throwOut({ x: pos.x + Math.cos(yaw) * 1.6, y: pos.y, z: pos.z - Math.sin(yaw) * 1.6 }, pos);
     Object.assign(local, { vehicleId: stolen.id, insideBuildingId: null, pos: { ...pos }, yaw, aiming: false });
-    this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop gives $${chopPay(stolen).toLocaleString()} Dirty Cash for it`, 'gold');
+    const way = this.pinChopShop() ? 'pinned on your map' : 'the phone\'s Journal shows the way';
+    this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop in the Outskirts pays $${chopPay(stolen).toLocaleString()} Dirty Cash for it · ${way}`, 'gold');
     return true;
+  }
+
+  /** Points the way to the chop shop, unless a job's pin or one of your own is up */
+  private pinChopShop(): boolean {
+    const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
+    if (chop) this.career.pinnedWaypoint ??= { label: CHOP_PIN, x: chop.x, z: chop.z };
+    return this.career.pinnedWaypoint?.label === CHOP_PIN;
   }
 
   public toggleLocalEnterExit(local: AgentState): void {
@@ -4088,6 +4098,7 @@ export class GameSimulation {
         this.sandbox.pushEvent('Bush Plane — [W/S] throttle, [A/D] bank, [↑/↓]/Mouse pitch, [G] air-drop', 'info');
       } else {
         this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
+        if (isTrafficTheft(res.vehicle)) this.pinChopShop();
       }
     } else if (res.action === 'exited') {
       this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, hold [X] mask', 'info');
@@ -4376,6 +4387,7 @@ export class GameSimulation {
     this.tickAirDrops();
 
     this.stepFreight(local, dt);
+    if (chopPinDone(this.career.pinnedWaypoint, local, this.vehicles)) this.career.pinnedWaypoint = null;
 
     // Hold-and-Evacuate City Front Raid Defense: stay within 14m for 8s while raiders converge -> clears raid & adds +1 Heat!
     if (this.career.activeRaid && this.career.activeRaid.active) {

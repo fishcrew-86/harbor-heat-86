@@ -1,4 +1,5 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
+import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { offers, type Offer } from '../sim/storefront';
@@ -750,7 +751,7 @@ export class GameHUD {
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const kmhStr = String(kmh).padStart(3, '0');
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span><span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
+        <div class="sr-band"><span class="sr-band-title">${esc((isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name).toUpperCase())}</span><span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
         <div class="sr-speed-row">
           <span class="sr-speed">${sevenSeg(kmhStr, 30)}<span class="sr-vh">${kmh}</span></span>
           <span class="sr-unit">KM/H</span>

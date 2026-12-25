@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pedestrianCrossings } from '../data/streetLayout';
-import { CAR_THEFT, chopPay } from '../sim/carTheft';
+import { journal } from '../render/burnerPhone';
+import { CAR_THEFT, CHOP_PIN, chopPay } from '../sim/carTheft';
 import type { Bake } from '../sim/pedestrianNav';
 import { createPopulation } from '../sim/pedestrians';
 import { TrafficFleet, trafficKind, trafficPaint } from '../sim/traffic';
@@ -117,6 +118,42 @@ export const carTheftScenarios: { name: string; run: (h: AgentHarness) => void }
       h.press('interact');
       expect(h.sim.career.dirtyCash === dirtyCash + pay && h.sim.career.cleanCash === cleanCash, 'paid in Dirty Cash only');
       expect(!h.sim.vehicles.includes(mine) && !h.sim.getLocalAgent().vehicleId, 'the car stays with them and you are on foot');
+    },
+  },
+  {
+    name: 'car theft (#397): the chop shop is pinned until the car is sold or left, and never over another pin',
+    run: (h) => {
+      const c = h.sim.career, chop = h.sim.city.freightNodes.find((n) => n.kind === 'chop_shop')!;
+      const pin = () => c.pinnedWaypoint?.label;
+      const steal = () => { besideTraffic(h); h.sim.sandbox.eventLog.length = 0; h.press('interact'); return h.sim.getLocalVehicle()!; };
+      const said = () => h.sim.sandbox.eventLog.map((e) => e.text).join(' | ');
+      c.pinnedWaypoint = null;
+      const mine = steal();
+      expect(pin() === CHOP_PIN && c.pinnedWaypoint!.x === chop.x && c.pinnedWaypoint!.z === chop.z, `the way to the chop shop should be pinned, not ${pin()}`);
+      expect(said().includes('in the Outskirts') && said().includes('pinned on your map'), `the message should say where: ${said()}`);
+      h.press('enter_exit');
+      h.wait(0.5);
+      expect(pin() === CHOP_PIN, 'stepping out for a moment keeps it');
+      h.cheatTeleport(chop.x, chop.z, chop.baseY);
+      h.wait(0.1);
+      expect(Math.hypot(mine.pos.x - chop.x, mine.pos.z - chop.z) > CAR_THEFT.towedBeyond && !pin(), `a car left behind takes the pin with it: ${pin()}`);
+
+      const sold = steal();
+      h.sim.vehicles = h.sim.vehicles.filter((v) => v !== mine);
+      sold.pos = { x: chop.x, y: chop.baseY, z: chop.z };
+      c.heat = 0;
+      h.press('interact');
+      expect(!h.sim.vehicles.includes(sold) && !pin(), `sold, so the pin goes: ${pin()}`);
+
+      h.sim.pinOnMap({ label: 'MY PIN', x: chop.x, z: chop.z });
+      steal();
+      expect(pin() === 'MY PIN' && said().includes('Journal'), `a pin of your own stays, and you are told where to look: ${pin()}, ${said()}`);
+      const entry = journal(h.sim.getSnapshot(), h.sim.city).find((e) => e.title === 'Stolen car');
+      expect(entry?.point?.x === chop.x, 'the Journal should show the way');
+      h.press('enter_exit');
+      h.cheatTeleport(chop.x, chop.z, chop.baseY);
+      h.wait(0.2);
+      expect(pin() === 'MY PIN', 'and it stays when the car is gone');
     },
   },
   {
