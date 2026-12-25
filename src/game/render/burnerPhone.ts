@@ -3,7 +3,8 @@ import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { formatTownClock, townHours } from '../sim/simClock';
+import { cashInFrontSafes } from '../modes/frontSafe';
+import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
 import type { HudCallbacks } from './hud';
 
@@ -36,13 +37,13 @@ export class PhoneMenu {
 
   accept(index = 0): void {
     if (this.app !== 'Jobly') return;
-    this.actions.onAcceptFreight(index);
-    this.close();
+    // replacing a job takes a second tap, so the phone stays open for it
+    if (this.actions.onAcceptFreight(index) !== false) this.close();
   }
 }
 
 function journal(s: SimSnapshot, city: CityConfig) {
-  const entries: { title: string; detail: string; point: Point }[] = [];
+  const entries: { title: string; detail: string; point: Point; cancel?: 'freight' | 'smuggle' }[] = [];
   const { activeFreightJob: job, activeSmuggleRun: run } = s.career;
   const heist = s.activeHeist;
   if (job) {
@@ -51,6 +52,7 @@ function journal(s: SimSnapshot, city: CityConfig) {
       title: job.kind === 'taxi' ? 'Night cab' : 'Freight',
       detail: (job.pickedUp ? 'Drop off at ' : 'Pick up at ') + node.name + ' · ' + money(job.kind === 'pallet' ? deliveryPay(job.payoutClean, townHours(s.townClock)) : job.payoutClean),
       point: { label: node.name, x: node.x, z: node.z },
+      cancel: job.kind === 'pallet' ? 'freight' : undefined,
     });
   }
   if (run) {
@@ -58,6 +60,7 @@ function journal(s: SimSnapshot, city: CityConfig) {
     if (drop) entries.push({
       title: 'Air delivery', detail: run.delivered + ' of ' + run.crates + ' crates delivered to ' + run.dropName,
       point: { label: run.dropName, x: drop.x, z: drop.z },
+      cancel: 'smuggle',
     });
   }
   if (heist) {
@@ -87,7 +90,7 @@ export class BurnerPhone {
   private previous = '';
   private homeFocus = 'Jobly';
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -107,6 +110,10 @@ export class BurnerPhone {
         return;
       }
       else if (action === 'pay') this.actions.onPayDebt();
+      else if (action === 'cancel-freight' || action === 'cancel-smuggle') {
+        actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
+        return close();
+      }
       else if (action === 'pin') return this.menu.map(journal(this.current, city)[this.selected]?.point);
       else if (action.startsWith('task')) this.selected = Number(action.slice(4));
       else {
@@ -158,8 +165,8 @@ export class BurnerPhone {
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, c.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
-      c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, c.loanSharkDebt, job?.id, job?.pickedUp,
+    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+      c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
     if (!reset && sig === this.previous) {
@@ -210,6 +217,7 @@ export class BurnerPhone {
       }
     } else if (app === 'Wallet') {
       body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
+        ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
         ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? '<button data-action="pay">Pay loan shark</button>' : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
@@ -223,14 +231,14 @@ export class BurnerPhone {
       const entry = list[this.selected];
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
-        <div><small>ACTIVE / ${entry.title}</small><h2>${text(entry.detail)}</h2><button data-action="pin">Show on map</button></div></div>`
+        <div><small>ACTIVE / ${entry.title}</small><h2>${text(entry.detail)}</h2><button data-action="pin">Show on map</button>${entry.cancel ? `<button data-action="cancel-${entry.cancel}">Cancel this job</button>` : ''}</div></div>`
         : '<h2>No active work</h2><p>Open Jobly to take a contract.</p>';
     }
     this.root.classList.toggle('bp-guide', app === 'Heat');
     this.root.classList.toggle('bp-wide', app === 'Journal');
     this.root.style.setProperty('--accent', accent);
     this.root.innerHTML = `<div class="bp-brand">HARBOR <b>86</b><i></i> VHF</div>
-      <div class="bp-lcd"><div class="bp-status">DAY ${c.day} <span>${clock}</span> ▂▄▆</div>
+      <div class="bp-lcd"><div class="bp-status">${townWeekday(s.townClock).weekday} <span>${clock}</span> ▂▄▆</div>
       <div class="bp-title">${app || 'Burner'}<span> / ${app ? 'APP' : 'HOME'}</span></div>
       <div class="bp-content">${body}</div></div>
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;

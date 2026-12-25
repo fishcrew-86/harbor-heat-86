@@ -25,7 +25,7 @@ const NOD = Math.tan(0.21), TILT = 0.56; // radians: heads tilt up to 32 degrees
 /** Getting up goes over three moves that run into each other: shares of the time each starts and ends at */
 const MOVES = [[0, 0.42], [0.3, 0.72], [0.6, 1]] as const;
 const JUMP = 1; // metres: further than this between two steps and they were put there, not walked
-const STEADY_SEC = 0.7; // to find their balance after a stumble
+const STEADY_SEC = 1.2; // to find their balance after a stumble
 const LEAN = 0.35; // how far a stumbling body tips
 
 /** Half-way up, in JOINTS order: across (left is +x), up, forward */
@@ -118,6 +118,7 @@ export class PedestrianMeshes {
     ditherFade(cloth);
     this.parts = new THREE.InstancedMesh(box, cloth, capacity * 48);
     this.parts.receiveShadow = true;
+    this.parts.setColorAt(0, this.colour.setHex(0xffffff));
     this.shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x151228, transparent: true, opacity: 0.28, depthWrite: false }), capacity);
     for (const mesh of [this.parts, this.shade]) {
@@ -271,12 +272,15 @@ export class PedestrianMeshes {
     if (!stumbling) {
       // the way they walk; standing, the way they face
       const by = turn((distance > 0.0001 ? Math.atan2(dx, dz) : p.yaw) - pose.yaw) * (1 - Math.exp(-dt * 11));
-      // after a stumble they come round slowly
-      const most = pose.steady < 1 ? dt * (1.5 + 4 * pose.steady) : Infinity;
+      // nobody snaps right round in a frame or two, and after a stumble they come round slowly
+      const most = pose.steady < 1 ? dt * (1.5 + 2.5 * pose.steady) : dt * 22;
       pose.yaw += Math.max(-most, Math.min(most, by));
     }
     pose.phase = (pose.phase + distance / (1.24 * p.scale)) % 1;
-    pose.weight += ((p.speed > 0 || stumbling ? 1 : 0) - pose.weight) * (1 - Math.exp(-dt * 14));
+    // finding their balance they ease into a stride and out of it, so the arms don't jerk
+    const stride = ((p.speed > 0 || stumbling ? 1 : 0) - pose.weight) * (1 - Math.exp(-dt * 14));
+    const ease = !stumbling && pose.steady < 1 ? dt / 0.25 : 1;
+    pose.weight += Math.max(-ease, Math.min(ease, stride));
     // tipped by the push, and upright again as it wears off
     const pace = dt > 0 ? distance / dt : 0;
     const tip = stumbling && distance > 0.0001 ? (LEAN * Math.min(1, pace / 1.6)) / Math.hypot(dx, dz) : 0;

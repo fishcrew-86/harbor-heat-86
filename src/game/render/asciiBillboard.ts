@@ -29,7 +29,8 @@ export interface AsciiBillboardSpec {
 
 export interface AsciiBillboardHandle {
   group: THREE.Group;
-  update: (elapsedSec: number) => void;
+  screens: THREE.Mesh[];
+  update: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
 }
 
 const SCALE_RAMP = '.:;+=*%#';
@@ -137,7 +138,7 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
     mount: 'facade_south',
     width: 18,
     height: 9,
-    centerY: 16.5,
+    centerY: 13, // one row of windows clear of the roof band
   },
   {
     buildingId: 'exchange_telegraph',
@@ -626,9 +627,10 @@ class KoiPondAnimator implements BillboardAnimator {
  */
 export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHandle {
   const group = new THREE.Group();
-  const animators: BillboardAnimator[] = [];
+  const screens: THREE.Mesh[] = [];
+  const entries: { anim: BillboardAnimator; x: number; y: number; z: number; lastTickSec: number; phase: number }[] = [];
   if (typeof document === 'undefined') {
-    return { group, update: () => {} };
+    return { group, screens, update: () => {} };
   }
 
   const steelMat = new THREE.MeshStandardMaterial({ color: eraGrade(0x262d36), roughness: 0.55, metalness: 0.65 });
@@ -646,7 +648,6 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
     if (!b) continue;
 
     const anim = spec.theme === 'koi_pond' ? new KoiPondAnimator(spec) : new AsciiBillboardAnimator(spec, i + 1);
-    animators.push(anim);
     const pal = THEME_PALETTES[spec.theme];
 
     const rig = new THREE.Group();
@@ -677,6 +678,7 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
     );
     screen.position.z = 0.04;
     rig.add(screen);
+    screens.push(screen);
 
     // Overhead catwalk boom + 3 floodlight heads
     const boomY = h / 2 + 0.62;
@@ -734,12 +736,33 @@ export function buildAsciiBillboards(buildings: BuildingDef[]): AsciiBillboardHa
     }
 
     group.add(rig);
+    entries.push({
+      anim,
+      x: rig.position.x,
+      y: rig.position.y,
+      z: rig.position.z,
+      lastTickSec: -Infinity,
+      phase: (i / Math.max(1, HARBOR_ASCII_BILLBOARDS.length)) * (1 / BOARD_FPS),
+    });
   }
 
   return {
     group,
-    update: (elapsedSec: number) => {
-      for (const a of animators) a.update(elapsedSec);
+    screens,
+    update: (elapsedSec: number, cameraPos?: THREE.Vector3) => {
+      const interval = 1 / BOARD_FPS;
+      for (const e of entries) {
+        if (cameraPos && Math.hypot(cameraPos.x - e.x, cameraPos.y - e.y, cameraPos.z - e.z) > 220) continue;
+        // Stagger redraw gates across frames while passing true elapsedSec into anim.update()
+        const since = elapsedSec - e.lastTickSec;
+        if (since >= 0 && since < interval) continue;
+        if (e.lastTickSec === -Infinity && e.phase > 0) {
+          e.lastTickSec = elapsedSec - interval + e.phase;
+          continue;
+        }
+        e.lastTickSec = elapsedSec;
+        e.anim.update(elapsedSec);
+      }
     },
   };
 }

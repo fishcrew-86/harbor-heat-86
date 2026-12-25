@@ -17,11 +17,11 @@ Where **Clean Cash** is kept safe from robbery, busts and raids.
 _Avoid_: Account, savings
 
 **Dirty Cash**:
-Money from crime that can't be spent openly until it is **Laundered**. It is physical: either on a player or stored at their **Hideout**.
+Money from crime that can't be spent openly until it is **Laundered**. It is physical: on a player, stored at their **Hideout**, or in a **Front**'s safe until it is laundered.
 _Avoid_: Black money, illegal cash
 
 **Laundering**:
-Turning **Dirty Cash** into **Clean Cash** through a **Front**.
+Turning **Dirty Cash** into **Clean Cash** through a **Front**, bit by bit over time.
 _Avoid_: Washing, cleaning
 
 **Front**:
@@ -93,6 +93,10 @@ _Avoid_: Hideout shop, terminal
 **Dead-Drop**:
 A hidden pickup spot in the city where orders and goods are left to be collected.
 _Avoid_: Drop point, mailbox
+
+**Item Screen**:
+The screen a usable item or counter opens with [E], drawn as that object.
+_Avoid_: Terminal, panel, popup
 
 **Essentials**:
 The placeable items that give a **Hideout** its basic functions: laptop, bed, **Cash Stash**, **Tool Locker**, **Key Rack** and **Fleet Screen**.

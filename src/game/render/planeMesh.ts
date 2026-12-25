@@ -48,7 +48,7 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
       if (s.grounded) for (const w of wheels) w.rotation.x += (s.speed / 0.42) * dt;
       last = { t, spin: s.wheelSpin, pitch: s.pitch };
     };
-  });
+  }, ['prop', 'rudder', 'elevator', 'aileron_l', 'aileron_r', 'wheel_l', 'wheel_r']);
 
   const smokeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 4), new THREE.MeshBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.5 }));
   smokeMesh.visible = false;
@@ -63,7 +63,6 @@ export function createPlaneRig(v: Pick<VehicleState, 'archetype' | 'color' | 'ac
     chassisMat: skin, cargoAnchor, cargoStyle: 'lid',
     exhaustLocal: new THREE.Vector3(0.42, 0.84, 2.65),
     rearWheelLocal: [new THREE.Vector3(-1.12, 0, L * 0.27), new THREE.Vector3(1.12, 0, L * 0.27)],
-    holdMat: null,
     animate: (s, t) => animate?.(s, t),
   };
 }
