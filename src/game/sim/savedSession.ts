@@ -3,8 +3,8 @@ import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { LAB_VAULT_DOOR } from '../data/synchemLab';
 import type { ActiveHeistProgress, AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { migrateCareerForCity, readSuspendedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
-import { isSoundSession } from '../modes/saveGuard';
+import { migrateCareerForCity, readSuspendedSave, replacedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
+import { isSoundSession, takeKnownGoods } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
 import { pressDoor } from './doors';
 import { createItem } from './itemSystem';
@@ -25,6 +25,8 @@ export const RESUME_WITHIN_MS = 2 * 60 * 60 * 1000;
 /** With nothing else to save, the session is still written this often */
 export const SESSION_SAVE_SEC = 5;
 const VERSION = 1;
+/** Losing a career is worth reading twice: the line stays up this much longer than others */
+const NOTICE_EXTRA_SEC = 14;
 
 interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ownerId' | 'isPersonalOwned' | 'isStolen' | 'hasRamBumper' | 'locked'
   | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw'> {
@@ -390,9 +392,33 @@ export class SavedSession {
   start(): boolean {
     const resumed = this.resume();
     if (!resumed) this.sim.wakeAtBed();
+    this.returnGoods();
     this.attach();
     this.write();
     return resumed;
+  }
+
+  /** Goods another version saved and this one knows: on the floor in front of you. In a car they wait for a next time. */
+  private returnGoods(): void {
+    const { sim } = this;
+    const me = sim.getLocalAgent();
+    if (me.vehicleId) return;
+    const goods = takeKnownGoods(sim.career);
+    for (const saved of goods) {
+      const item = createItem(saved.kind, me.pos);
+      sim.items.push(Object.assign(item, saved, { id: item.id, pos: { ...me.pos, y: me.pos.y + 0.5 }, vel: { x: 0, y: 0, z: 0 },
+        holderId: null, inVehicleTrunkId: null, grounded: false }));
+    }
+    if (goods.length) sim.sandbox.pushEvent(`At your feet, kept from another version of the game: ${goods.map((g) => g.label).join(', ')}.`, 'gold');
+  }
+
+  /** The player is in the town, past the join screen: what they have to know about the save they started from */
+  entered(): void {
+    const replaced = replacedSave(this.sim.career);
+    if (!replaced) return;
+    const { sandbox } = this.sim;
+    sandbox.pushEvent(`Your saved game couldn't be read, so you're starting a new one. ${replaced.kept ? 'The old save was kept, not deleted.' : "There was no room to keep the old save."}`, 'alert');
+    sandbox.eventLog[0].age = -NOTICE_EXTRA_SEC;
   }
 
   /** From here on every save of this career has the session in it. Needed again after the world is reset. */

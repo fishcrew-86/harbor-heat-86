@@ -74,6 +74,80 @@ export const saveGuardScenarios: { name: string; run: (h: AgentHarness) => void 
     }),
   },
   {
+    name: 'saves: goods from another version, carried, in a trunk or on the ground, wait in the save and come back once',
+    run: () => {
+      const gadget = 'gadget_from_a_branch';
+      const known = 'lab_sample';
+      for (const [away, strangeCar] of [[false, false], [true, false], [false, true]]) withSavedCareer(() => {
+        let ms = 1e12;
+        const load = () => {
+          const h = new AgentHarness({ seed: 7 });
+          return { h, resumed: new SavedSession(h.sim, () => ms).start() };
+        };
+        const leave = (h: AgentHarness, change: (save: Save) => void) => {
+          h.sim.session!.leave();
+          h.dispose();
+          const save = JSON.parse(localStorage.getItem(KEY)!);
+          change(save);
+          localStorage.setItem(KEY, JSON.stringify(save));
+        };
+        const count = (h: AgentHarness) => h.sim.items.filter((i) => i.kind === known && !i.consumed).length;
+        let { h } = load();
+        if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+        const me = h.sim.getLocalAgent();
+        const car = h.sim.vehicles.find((v) => v.isPersonalOwned)!;
+        const before = count(h);
+        for (const where of ['hand', 'ground', 'trunk']) {
+          const id = h.cheatGiveItem(known);
+          const item = h.sim.items.find((i) => i.id === id)!;
+          if (where === 'hand') continue;
+          me.slots[me.slots.indexOf(item.id)] = null;
+          item.holderId = null;
+          if (where !== 'trunk') continue;
+          item.inVehicleTrunkId = car.id;
+          car.trunkSlots.push(item.id);
+        }
+        h.wait(0.2);
+        expect(count(h) === before + 3, 'three of them to begin with');
+        h.cheatGiveItem('cash_dirty');
+        const cash = () => h.sim.items.filter((i) => i.kind === 'cash_dirty' && !i.consumed).length;
+        leave(h, (save) => {
+          for (const item of save.session.items) if (item.kind === known) Object.assign(item, { kind: gadget, wheels: 4 });
+          // a gun is in the career's own list as well: kept there, and not a second time
+          save.guns.push({ kind: 'gun_from_a_branch', ammo: 1, spareAmmo: 1 });
+          save.session.items.push({ ...save.session.items[0], id: 'branch_gun', kind: 'gun_from_a_branch' });
+          if (strangeCar) save.session.cars.find((c: Save) => c.id === car.id).archetype = gadget;
+        });
+
+        // this version can't show them, but plays on and saves
+        if (away) ms += RESUME_WITHIN_MS * 2;
+        let next = load();
+        h = next.h;
+        expect(next.resumed === !away, `the session should ${away ? 'be over' : 'go on'}${strangeCar ? ', without the car nobody knows' : ''}`);
+        expect(away || cash() === 1, 'what this version does know should still be in your hands');
+        h.wait(6);
+        for (let i = 0; i < 2; i++) {
+          leave(h, (save) => {
+            const { goods, guns } = save.kept;
+            expect(guns.length === 1, `the gun should be kept once, not ${guns.length} times`);
+            expect(goods.length === before + 3 && goods.every((g: Save) => g.kind === gadget && g.wheels === 4), `all kept whole and once: ${JSON.stringify(goods)}`);
+          });
+          h = load().h;
+          h.wait(1);
+        }
+
+        // and a version that knows them hands them back
+        leave(h, (save) => { for (const item of save.kept.goods) item.kind = known; });
+        for (let i = 0; i < 2; i++) {
+          h = load().h;
+          h.wait(1);
+          expect(count(h) === before + 3 && !h.sim.career.kept?.goods, `visit ${i + 1}: ${count(h)} of ${before + 3} came back`);
+          leave(h, () => {});
+        }
+      });
+    },
+  },
+  {
     name: 'saves: any damaged field is mended on its own and never makes you rich',
     run: () => withSavedCareer(() => {
       let h = open(1);
@@ -130,6 +204,40 @@ export const saveGuardScenarios: { name: string; run: (h: AgentHarness) => void 
       const h = open(2);
       h.wait(0.5);
       expect(localStorage.getItem(`${KEY}:unreadable`) === torn, 'a copy of the torn save should be there');
+      h.dispose();
+    }),
+  },
+  {
+    name: 'saves: the player is told that the save could not be read, and whether the old one was kept',
+    run: () => withSavedCareer(() => {
+      const told = (h: AgentHarness) => h.sim.sandbox.eventLog.filter((e) => e.text.includes("couldn't be read")).map((e) => e.text);
+      const enter = (visit: number) => {
+        const h = open(visit);
+        h.wait(20); // the town runs on behind the join screen
+        h.sim.session!.entered();
+        h.wait(15);
+        return h;
+      };
+      let h = enter(1);
+      expect(!told(h).length, 'a new player has lost nothing');
+      h.dispose();
+      const tear = () => localStorage.setItem(KEY, localStorage.getItem(KEY)!.slice(0, 900));
+      tear();
+      h = enter(2);
+      expect(told(h).length === 1 && told(h)[0].includes('The old save was kept'), `should be told once, 15 s in: ${told(h)}`);
+      h.sim.session!.leave();
+      h.dispose();
+      h = enter(3);
+      expect(!told(h).length, 'the new game reads fine: nothing to tell');
+      h.dispose();
+      tear();
+      const { setItem } = localStorage;
+      localStorage.setItem = (key, value) => {
+        if (key.endsWith(':unreadable')) throw new Error('QuotaExceededError');
+        setItem(key, value);
+      };
+      h = enter(4);
+      expect(told(h).length === 1 && told(h)[0].includes('no room'), `should not claim that a copy was kept: ${told(h)}`);
       h.dispose();
     }),
   },
