@@ -3746,7 +3746,7 @@ export class GameSimulation {
         this.career.heat = Math.max(0, this.career.heat - 1);
         this.syncBridges();
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CITY HALL: Turned in ${count} bag(s) for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
+        this.sandbox.pushEvent(`CITY HALL: Turned in ${count} ${count === 1 ? 'piece' : 'pieces'} of litter for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
       }
       if (!local.vehicleId && !local.slots.includes(null)) {
