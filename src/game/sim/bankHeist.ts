@@ -118,6 +118,8 @@ interface Run {
 
 const fwd = (yaw: number) => ({ x: Math.sin(yaw), z: Math.cos(yaw) });
 const right = (yaw: number) => ({ x: -Math.cos(yaw), z: Math.sin(yaw) });
+/** The one alarm countdown every label shows */
+export const alarmSecLeft = (e: HeistRunState) => Math.ceil(e.alarmGraceSec);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
 
 export class BankHeist {
@@ -175,9 +177,9 @@ export class BankHeist {
     if (mix !== 'cameras') {
       const where = { counter: 'on the teller counter', security_office: 'on the security desk', guard_lobby: "at the lobby guard's post", guard_vault: "at the vault guard's post" }[keyNode];
       // on the security desk it lies beside the console, not on top of it
-      const thing = keyNode === 'counter' ? this.at(keyNode, 1.55, 0, 1.29)
+      const thing = keyNode === 'counter' ? this.at(keyNode, 1.55, 0.7, 1.29)
         : keyNode === 'security_office' ? this.at(keyNode, 1.35, 1.2, 1.12) : this.at(keyNode, 0, 0, 1.12);
-      const stand = keyNode === 'counter' ? this.at(keyNode, 0.6) : keyNode === 'security_office' ? this.at(keyNode, 0.35, 1.2) : this.at(keyNode, 0.9);
+      const stand = keyNode === 'counter' ? this.at(keyNode, 0.6, 0.7) : keyNode === 'security_office' ? this.at(keyNode, 0.35, 1.2) : this.at(keyNode, 0.9);
       objectives.push({ id: 'keycard', label: `Lift the vault keycard ${where}`, nodeId: keyNode, pos: thing, stand, yaw: thing.yaw, done: false });
     }
     const door = this.at('vault_door', 0.55, 0, 1.0);
@@ -315,7 +317,7 @@ export class BankHeist {
           run.jamUsed = true;
           jamHeistAlarm(e);
           this.say('Spotted on camera, but your Alarm Jammer kills the signal. It only works once.', 'gold');
-        } else this.say(`Spotted on camera! The alarm rings in ${Math.ceil(e.alarmGraceSec)}s: loop the cameras to stop it.`, 'alert');
+        } else this.say('Spotted on camera! The alarm countdown has started: loop the cameras to stop it.', 'alert');
       }
     }
 
@@ -429,7 +431,7 @@ export class BankHeist {
     const o = this.target(me);
     if (!run || !o) {
       if (run?.drilling && !me.vehicleId && distXZ(me.pos, this.node('vault_door')) < 4) {
-        return `DRILLING the vault: ${Math.round(run.engine.breachProgress * 100)}% · ${Math.ceil(this.drillSecLeft())}s`;
+        return `DRILLING the vault: ${Math.round(run.engine.breachProgress * 100)}% · ${Math.ceil(this.drillSecLeft())}s to go${run.engine.escalation === 'alarm_delay' ? ` · ALARM IN ${alarmSecLeft(run.engine)}s` : ''}`;
       }
       return null;
     }
@@ -487,11 +489,11 @@ export class BankHeist {
     const started = run.drilling || e.stage !== 'approach' || run.objectives.some((o) => o.done);
     if (!near && !this.carriedBags(me).length) return null;
     if (!started && !me.masked) return null;
-    const status = run.forced ? 'LOUD' : e.escalation === 'loud' ? 'ALARM' : e.escalation === 'alarm_delay' ? `ALARM IN ${Math.ceil(e.alarmGraceSec)}s`
+    const status = run.forced ? 'LOUD' : e.escalation === 'loud' ? 'ALARM' : e.escalation === 'alarm_delay' ? `ALARM IN ${alarmSecLeft(e)}s`
       : e.escalation === 'suspicion' ? 'SUSPICION' : 'QUIET';
     const next = run.objectives.find((o) => !o.done && !(o.id === 'drill' && run.drilling));
     let main: string;
-    if (e.stage === 'approach') main = run.drilling ? `Drilling the vault · ${Math.ceil(this.drillSecLeft())}s` : next?.label ?? 'Drill the vault door';
+    if (e.stage === 'approach') main = run.drilling ? `Drill: ${Math.ceil(this.drillSecLeft())}s to the vault` : next?.label ?? 'Drill the vault door';
     else if (e.bagsCollected === 0) main = 'Grab a gold duffel from the vault';
     else main = `Get ${BANK_HEIST.getawayRadius} m from the getaway with the bags`;
     const ticks = run.objectives.map((o) => `${o.done ? '✓' : '·'} ${o.id === 'cameras' ? 'Cameras' : o.id === 'keycard' ? 'Keycard' : 'Vault'}`).join('  ');

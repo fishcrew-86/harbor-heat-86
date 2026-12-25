@@ -123,7 +123,13 @@ export const bankHeistScenarios: { name: string; run: (h: AgentHarness) => void 
       h.wait(1);
       expect(view().escalation === 'alarm_delay', `the camera should start the warning: ${view().escalation}, watching ${view().watching}`);
       expect(h.sim.perception.zones.length === 0, 'no Search Zone during the warning');
-      h.wait(12.2);
+      h.wait(4.3);
+      // every countdown on screen reads the same live value (#597 review)
+      const left = Math.ceil(view().alarmSec);
+      expect(view().card?.kicker === `BIG SCORE · ALARM IN ${left}s`, `header: ${view().card?.kicker}, ${left}s left`);
+      const stale = h.sim.sandbox.eventLog.map((e) => e.text).filter((t) => /alarm[^.]*\d+\s*s/i.test(t));
+      expect(!stale.length, `event text should not freeze a countdown: ${stale.join(' | ')}`);
+      h.wait(7.9);
       expect(view().escalation === 'loud' && view().searchZone, `the alarm should ring: ${view().escalation}`);
       const vault = site.nodes.vault;
       const zone = h.sim.perception.zones.find((z) => Math.hypot(z.pos.x - vault.x, z.pos.z - vault.z) <= z.radius);

@@ -67,21 +67,34 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
 
   // --- the drill clamped to the door ---------------------------------------------------------------------------------
   const drill = new THREE.Group();
-  drill.position.set(doorFace.x - 0.75, 0, doorFace.z + 0.2); // on the lock side, clear of the hatch frame's post
+  drill.position.set(doorFace.x - 0.75, 2, doorFace.z + 0.2); // on the lock side, clear of the hatch frame's post
   root.add(drill);
-  box(yellow, 0.42, 0.36, 0.5, drill, 0, 2, 0.45);
-  box(dark, 0.43, 0.06, 0.4, drill, 0, 2, 0.45);
-  for (const x of [-0.25, 0.25]) {
-    box(dark, 0.05, 2, 0.05, drill, x, 1, 0.55).rotation.x = -0.12; // tripod legs to the floor
-    box(dark, 0.05, 0.05, 0.6, drill, x, 2, 0.25);
+  // a steel plate clamped to the door face by two red magnetic feet, the rig bolted to it
+  box(steel, 0.62, 0.62, 0.04, drill, 0, 0, 0);
+  for (const y of [-0.24, 0.24]) {
+    box(std(0xc93a2b, 0.5), 0.5, 0.09, 0.07, drill, 0, y, 0.05);
+    box(dark, 0.05, 0.05, 0.36, drill, -0.22, y, 0.2);
+    box(dark, 0.05, 0.05, 0.36, drill, 0.22, y, 0.2);
   }
-  const bit = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 8), std(0xc9d0d4, 0.3, 0.7), drill, 0, 2, 0.05);
-  bit.rotation.x = Math.PI / 2;
-  const screen = box(new THREE.MeshBasicMaterial({ color: 0x0d1a12 }), 0.26, 0.12, 0.02, drill, 0, 2.3, 0.71);
-  const barMat = new THREE.MeshBasicMaterial({ color: 0x66efd0 });
-  const bar = box(barMat, 0.22, 0.05, 0.01, drill, 0, 2.3, 0.725);
-  screen.rotation.x = bar.rotation.x = -0.3;
-  const spark = mesh(new THREE.SphereGeometry(0.06, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffb347 }), drill, 0, 2, -0.14);
+  box(yellow, 0.4, 0.34, 0.34, drill, 0, 0, 0.42);
+  box(dark, 0.41, 0.06, 0.3, drill, 0, 0, 0.42);
+  for (let i = 0; i < 4; i++) box(dark, 0.26, 0.016, 0.01, drill, 0, -0.1 + i * 0.05, 0.595); // vents
+  // the turning chuck and bit, with a stripe so the spin shows
+  const chuck = new THREE.Group();
+  chuck.position.set(0, 0, 0.16);
+  drill.add(chuck);
+  mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 10), std(0x8f989f, 0.35, 0.6), chuck).rotation.x = Math.PI / 2;
+  box(yellow, 0.15, 0.03, 0.125, chuck);
+  const bit = chuck;
+  // a lit readout on top: time left as a glowing bar
+  const screen = box(new THREE.MeshBasicMaterial({ color: 0x08130d }), 0.3, 0.13, 0.02, drill, 0, 0.24, 0.48);
+  const bar = box(new THREE.MeshBasicMaterial({ color: 0x7dffd8 }), 0.26, 0.06, 0.01, drill, 0, 0.24, 0.495);
+  screen.rotation.x = bar.rotation.x = -0.5;
+  const glow = new THREE.PointLight(0xff9a3a, 0, 2.5, 2);
+  glow.position.set(0, 0, 0.3);
+  drill.add(glow);
+  const sparks = Array.from({ length: 7 }, () =>
+    mesh(new THREE.SphereGeometry(0.025, 5, 3), new THREE.MeshBasicMaterial({ color: 0xffc35a }), drill, 0, 0, 0.08));
   drill.visible = false;
 
   // --- CCTV cameras on their wall mounts ----------------------------------------------------------------------------
@@ -124,12 +137,15 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
 
   // --- the vault keycard, and the guard's podium when it waits at a guard post ---------------------------------------
   const card = new THREE.Group();
-  card.scale.setScalar(1.5); // big enough to spot from across the room
+  card.scale.setScalar(1.9); // big enough to spot from across the room
   root.add(card);
-  box(new THREE.MeshStandardMaterial({ color: 0xf4f1e8, emissive: 0x222018, roughness: 0.4 }), 0.13, 0.012, 0.085, card);
-  box(std(0x2f6fae, 0.4), 0.13, 0.013, 0.02, card, 0, 0.001, -0.02);
-  box(std(0xc93a2b, 0.6), 0.025, 0.01, 0.26, card, -0.05, 0, 0.15); // lanyard
-  box(std(0xc93a2b, 0.6), 0.16, 0.01, 0.025, card, 0.02, 0, 0.28);
+  box(new THREE.MeshStandardMaterial({ color: 0xfffbef, emissive: 0x6a6658, roughness: 0.35 }), 0.13, 0.012, 0.085, card);
+  box(new THREE.MeshStandardMaterial({ color: 0x3f8ee0, emissive: 0x123a66, roughness: 0.4 }), 0.13, 0.013, 0.022, card, 0, 0.001, -0.02);
+  box(new THREE.MeshStandardMaterial({ color: 0xffd164, emissive: 0x5a4210, roughness: 0.3, metalness: 0.4 }), 0.026, 0.014, 0.02, card, -0.04, 0.002, 0.02); // chip
+  // the lanyard coiled flat beside it, inside the card's own footprint
+  box(std(0xc93a2b, 0.6), 0.012, 0.008, 0.06, card, 0.07, 0, 0.0);
+  box(std(0xc93a2b, 0.6), 0.04, 0.008, 0.012, card, 0.085, 0, 0.032);
+  box(std(0xc93a2b, 0.6), 0.012, 0.008, 0.06, card, 0.1, 0, 0.0);
   const podium = new THREE.Group();
   root.add(podium);
   box(walnut, 0.6, 1.06, 0.46, podium, 0, 0.53, 0);
@@ -151,11 +167,18 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
       const d = view?.drill;
       drill.visible = Boolean(d) && !open;
       if (d && !open) {
-        if (d.running) bit.rotation.y = now * 30;
+        if (d.running) bit.rotation.z = now * 30;
         bar.scale.x = Math.max(0.02, d.progress);
-        bar.position.x = -0.11 * (1 - d.progress);
-        spark.visible = d.running && Math.sin(now * 40) > -0.2;
-        spark.scale.setScalar(0.6 + 0.5 * Math.abs(Math.sin(now * 23)));
+        bar.position.x = -0.13 * (1 - d.progress);
+        glow.intensity = d.running ? 1.2 + 0.8 * Math.abs(Math.sin(now * 31)) : 0;
+        // sparks spray out and down from the bit, a new shower every few frames
+        sparks.forEach((sp, i) => {
+          const t = (now * 3 + i / sparks.length) % 1;
+          const a = i * 2.4 + Math.floor(now * 3 + i / sparks.length) * 1.7;
+          sp.visible = d.running;
+          sp.position.set(Math.cos(a) * 0.35 * t, Math.sin(a) * 0.2 * t - 0.5 * t * t, 0.1 + 0.25 * t);
+          sp.scale.setScalar(1.2 - t);
+        });
       }
 
       for (const [id, lamp] of lamps) {
@@ -182,7 +205,7 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
       if (key && view && view.seed !== shownSeed) {
         shownSeed = view.seed;
         card.position.copy(local(key.pos, key.pos.y));
-        card.rotation.y = key.yaw + 0.5;
+        card.rotation.y = key.yaw + 0.3;
         podium.position.copy(local(key.pos, 0));
         podium.rotation.y = key.yaw;
       }
