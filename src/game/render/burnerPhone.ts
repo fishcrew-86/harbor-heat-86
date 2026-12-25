@@ -8,7 +8,7 @@ import { DEBT_DAILY_GROWTH } from '../modes/economy';
 import { cashInFrontSafes } from '../modes/frontSafe';
 import { CHOP_PIN, chopPay } from '../sim/carTheft';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
-import { lootEntries } from '../sim/lootAdvice';
+import { cashAdvice, lootEntries } from '../sim/lootAdvice';
 import { stashTips } from '../sim/secretStash';
 import type { SimSnapshot } from '../sim/simulation';
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
@@ -94,7 +94,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
   const bundle = s.items.find(i => i.kind === 'cash_dirty' && !i.consumed && i.holderId === s.localAgent.id);
   if (bundle) {
     const { x, z } = resolveCityPlacementVec3(city, 'hideout');
-    entries.push({ title: 'Dirty Cash', detail: money(bundle.value) + ' in your hands. Put it in your Cash Stash at home', point: { label: 'Your Hideout', x, z } });
+    entries.push({ title: 'Dirty Cash', detail: money(bundle.value) + ' in your hands. ' + cashAdvice(s.career), point: { label: 'Your Hideout', x, z } });
   }
   for (const tip of stashTips(s.career, city)) entries.push({ title: 'Tip', detail: tip.text, point: tip.point, tip: true });
   return entries;

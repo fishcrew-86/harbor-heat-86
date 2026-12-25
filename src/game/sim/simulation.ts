@@ -145,7 +145,7 @@ import {
   querySupportSurface, structuresNear,
 } from './math';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
-import { LootAdvice } from './lootAdvice';
+import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
 import { validateCitySpatialInvariants } from './spatialValidator';
@@ -1218,7 +1218,7 @@ export class GameSimulation {
     this.items.push(cash);
     const held = this.mergeHeldCash(local, cash) || giveItemToAgent(local, cash);
     local.activeSlot = gun;
-    this.sandbox.pushEvent(held ? `Till emptied: $${value.toLocaleString()} Dirty Cash in your hands. Get out, then put it in your Cash Stash at home.`
+    this.sandbox.pushEvent(held ? `Till emptied: $${value.toLocaleString()} Dirty Cash in your hands. ${cashAdvice(this.career)}.`
       : `$${value.toLocaleString()} Dirty Cash is at your feet. Free a hand [G], then pick it up [E]`, 'gold');
     saveCareerToStorage(this.career);
   }

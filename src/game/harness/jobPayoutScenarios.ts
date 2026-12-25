@@ -31,6 +31,12 @@ function behind(h: AgentHarness, archetype: 'sedan' | 'van'): string {
   return id;
 }
 
+/** Something bought earlier and already standing in your Hideout */
+function placeAtHome(h: AgentHarness, kind: 'shoebox'): void {
+  const { career: c } = h.sim, desk = c.placedHideoutItems.find((p) => p.kind === 'laptop')!;
+  c.placedHideoutItems.push({ ...desk, id: `test_${kind}`, kind, y: 0, z: desk.z - 4 });
+}
+
 export const jobPayoutScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
     name: 'job payout: with a Tech Crate on you the game says who buys it, until it is sold',
@@ -68,6 +74,23 @@ export const jobPayoutScenarios: { name: string; run: (h: AgentHarness) => void 
       h.cheatTeleport(x, z);
       h.goto('hideout', { timeoutSec: 15 });
       expect(sim.career.dirtyCash === cash + 26000 && !entry(h, 'Loot'), `the pin should be where it pays: +${sim.career.dirtyCash - cash}`);
+    },
+  },
+  {
+    name: 'job payout: with till cash and no Cash Stash yet you are told to get one, and then to use it',
+    run: (h) => {
+      const { sim } = h;
+      if (sim.getLocalVehicle()) h.press('enter_exit');
+      sim['takeTillCash'](900);
+      expect(said(h, 'Till emptied') && said(h, 'order a Shoebox'), `a new Hideout has no Cash Stash: ${sim.sandbox.eventLog[0].text}`);
+      expect(entry(h, 'Dirty Cash')?.detail.includes('order a Shoebox'), `nor should the Journal send you to one: ${entry(h, 'Dirty Cash')?.detail}`);
+      placeAtHome(h, 'shoebox');
+      expect(!entry(h, 'Dirty Cash')?.detail.includes('order'), 'with one at home, that is where it goes');
+      const mine = () => sim.career.dirtyCash + sim.career.hideoutDirtyCash;
+      const before = mine();
+      h.cheatStation('cash_stash');
+      h.press('interact');
+      expect(mine() === before + 900 && !entry(h, 'Dirty Cash'), `the cash should be counted once: +${mine() - before}`);
     },
   },
 ];
