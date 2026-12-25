@@ -415,7 +415,12 @@ function buildLayout(city: CityConfig): StreetLayout {
     const x0 = bd.x + nx * hw;
     return [{ x0: Math.min(x0, x0 + nx * reach), x1: Math.max(x0, x0 + nx * reach), z0: bd.z - hd - wing, z1: bd.z + hd + wing }];
   });
-  const inHardKeepOut = (x: number, z: number) => keepOut.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
+  // ...and off the ramps: a pole would come up through the slope
+  const slopes: Rect[] = city.ramps.map((r) => {
+    const alongX = Math.abs(r.dirX) > Math.abs(r.dirZ);
+    return rectOf(r.x, r.z, alongX ? r.length : r.width, alongX ? r.width : r.length, 1);
+  });
+  const inHardKeepOut = (x: number, z: number) => keepOut.some((c) => Math.hypot(x - c.x, z - c.z) < c.r) || slopes.some((r) => inRect(r, x, z));
   const inKeepOut = (x: number, z: number) => inHardKeepOut(x, z) || shopFronts.some((r) => inRect(r, x, z));
   for (let i = props.length - 1; i >= 0; i--) {
     const lamp = props[i];

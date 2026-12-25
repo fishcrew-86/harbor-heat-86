@@ -2,6 +2,7 @@ import type { RampDef } from '../data/types';
 import * as THREE from 'three';
 import { HALL_COLUMN_ID } from '../data/cityHall';
 import { airDropBeacons, beaconFootBoxes, marshTrailGate, WAYFINDING_POST_ID } from '../data/wayfindingPosts';
+import { streetLayout } from '../data/streetLayout';
 import { batchStaticMeshes, fillsLater } from '../render/staticBatcher';
 import { sampleRampSurface } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
@@ -93,6 +94,17 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
           expect(Math.hypot(car.pos.x - b.x, car.pos.z - b.z) >= 7, `the plane is stuck at ${b.id}, heading ${yaw.toFixed(1)}`);
         }
       }
+    },
+  },
+  {
+    name: 'world: no street lamp or other street furniture comes up through a ramp',
+    run: (h) => {
+      const { city } = h.sim;
+      const wrong = streetLayout(city).props.filter((p) => city.ramps.some((r) => {
+        const slope = sampleRampSurface(r, p.x, p.z);
+        return slope && r.baseY < p.y + 0.3 && slope.y > p.y + 0.1;
+      }));
+      expect(!wrong.length, `in a ramp: ${wrong.map((p) => `${p.asset} at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).join('; ')}`);
     },
   },
   {
