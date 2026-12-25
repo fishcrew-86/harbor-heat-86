@@ -1679,6 +1679,7 @@ export class GameSimulation {
         return true;
       }
       this.items.push(sample);
+      local.activeSlot = local.slots.indexOf(sample.id);
       this.lab.take(local, this.career);
       if (res.firstTheft) this.addCrimeHeat(1, 'SynChem reported a theft!');
     }
@@ -4034,6 +4035,7 @@ export class GameSimulation {
     if (this.activeHeist.progress < 1) return;
 
     // Heist Complete! Spawn physical loot!
+    const freeHand = local.slots.indexOf(null);
     if (node.rewardKind === 'vault_duffel') {
       const duffel = createItem('vault_duffel', { x: node.x, y: node.baseY + 0.5, z: node.z });
       duffel.value = node.rewardValue;
@@ -4056,6 +4058,8 @@ export class GameSimulation {
       this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
     }
 
+    // The loot is what you hold now, like anything you pick up: [E] at a trunk must load it, not your gun
+    if (node.rewardKind !== 'dirty_cash' && freeHand >= 0) local.activeSlot = freeHand;
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
     this.heistCooldowns.set(node.id, 45);
