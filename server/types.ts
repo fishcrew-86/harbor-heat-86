@@ -159,6 +159,8 @@ export type ServerMessage =
       brokenGlassIds: string[];
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
+      /** Names of the players in `hideoutReservations`, who may be away */
+      ownerNames?: Record<string, string>;
       onlinePeers: PeerStateWire[];
       loot: LootWire[];
       careerJson: string | null;
@@ -166,7 +168,7 @@ export type ServerMessage =
   | { type: 'peer_state'; payload: PeerStateWire }
   | { type: 'peer_leave'; peerId: string }
   | { type: 'world_sync'; townClockSec: number; dayNumber: number; blockedBridgeIds: string[] }
-  | { type: 'hideout_updated'; hideoutId: string; ownerId: string | null }
+  | { type: 'hideout_updated'; hideoutId: string; ownerId: string | null; ownerName?: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }

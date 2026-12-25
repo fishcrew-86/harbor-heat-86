@@ -114,6 +114,7 @@ export class CrewRoom {
       brokenGlassIds: [...this.saveState.brokenGlassIds],
       bayOwners: { ...this.saveState.bayOwners },
       hideoutReservations: { ...this.saveState.hideoutReservations },
+      ownerNames: Object.fromEntries(Object.values(this.saveState.hideoutReservations).map((id) => [id, this.saveState.players[id]?.name ?? 'a friend'])),
       onlinePeers,
       loot: [...this.loot.ground],
       careerJson: this.saveState.players[playerId].careerJson,
@@ -167,7 +168,7 @@ export class CrewRoom {
         }
         this.saveState.hideoutReservations[msg.hideoutId] = session.playerId;
         this.persist();
-        this.broadcast({ type: 'hideout_updated', hideoutId: msg.hideoutId, ownerId: session.playerId });
+        this.broadcast({ type: 'hideout_updated', hideoutId: msg.hideoutId, ownerId: session.playerId, ownerName: session.name });
         break;
       }
       case 'release_hideout': {

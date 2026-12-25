@@ -47,8 +47,15 @@ export type LootMessage =
   | Extract<ServerMessage, { type: 'loot_added' | 'loot_taken' | 'loot_refused' }>
   | Extract<ClientMessage, { type: 'loot_drop' | 'loot_take' | 'loot_got' }>;
 
+/** Who owns which home, to and from the crew server (sim/crewHomes.ts) */
+export type HomeMessage =
+  | { type: 'homes'; owners: Record<string, string>; names: Record<string, string> }
+  | Extract<ServerMessage, { type: 'hideout_updated' }>
+  | Extract<ClientMessage, { type: 'claim_hideout' | 'release_hideout' }>;
+
 export type RoomSyncMessage =
   | LootMessage
+  | HomeMessage
   | { type: 'state'; payload: PeerStatePacket }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
@@ -72,6 +79,7 @@ export interface RoomTransport {
 
 export interface RoomSyncCallbacks {
   onLoot?: (msg: LootMessage) => void;
+  onHome?: (msg: HomeMessage) => void;
   onRemoteEvent: (text: string) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
   /** Another player rammed through a bridge's roadblock */
@@ -210,6 +218,8 @@ export class RoomSyncAdapter {
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
     } else if (msg.type === 'loot' || msg.type === 'loot_added' || msg.type === 'loot_taken' || msg.type === 'loot_refused') {
       this.callbacks.onLoot?.(msg);
+    } else if (msg.type === 'homes' || msg.type === 'hideout_updated') {
+      this.callbacks.onHome?.(msg);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -258,6 +268,10 @@ export class RoomSyncAdapter {
   }
 
   public sendLoot(msg: LootMessage): void {
+    this.crew?.send(msg);
+  }
+
+  public sendHome(msg: HomeMessage): void {
     this.crew?.send(msg);
   }
 

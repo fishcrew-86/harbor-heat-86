@@ -136,6 +136,7 @@ export class CrewLink implements RoomTransport {
         for (const peer of msg.onlinePeers) tell({ type: 'state', payload: asPacket(peer) });
         tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });
         tell({ type: 'loot', items: msg.loot });
+        tell({ type: 'homes', owners: msg.hideoutReservations, names: msg.ownerNames ?? {} });
         if (this.lost) this.say('Back with the crew.');
         this.lost = false;
         break;
@@ -156,13 +157,12 @@ export class CrewLink implements RoomTransport {
       case 'loot_added':
       case 'loot_taken':
       case 'loot_refused':
+      case 'hideout_updated':
         tell(msg);
         break;
       case 'error':
         if (isRefusal(msg.code)) this.end(msg.message);
         else console.warn(`The crew server refused a message: ${msg.code}`);
-        break;
-      case 'hideout_updated': // homes move to the server with everyone's saves
         break;
     }
   }
@@ -204,6 +204,8 @@ export class CrewLink implements RoomTransport {
       case 'loot_drop':
       case 'loot_take':
       case 'loot_got':
+      case 'claim_hideout':
+      case 'release_hideout':
         return msg;
       case 'leave':
         return { type: 'away' };

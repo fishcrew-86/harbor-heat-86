@@ -26,6 +26,7 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { SharedLoot } from './sharedLoot';
+import { CrewHomes } from './crewHomes';
 import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
@@ -489,6 +490,7 @@ export class GameSimulation {
   private lastLitterResetDay = 1;
   readonly sharedHeists: SharedHeists;
   readonly sharedLoot: SharedLoot;
+  readonly crewHomes: CrewHomes;
   private policeRespawnTimers: Map<string, number> = new Map();
   private readonly policeFleet = new PoliceFleet();
   private readonly sharedPolice = new SharedPolice();
@@ -578,6 +580,7 @@ export class GameSimulation {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
         onLoot: (msg) => this.sharedLoot.hear(msg),
+        onHome: (msg) => this.crewHomes.hear(msg),
         onShot: (peerId, shot) => this.hearFriendShot(peerId, shot),
         onBridgeSmashed: (bridgeId) => this.bridgeLockdown.smash(this.career, bridgeId),
         onDoorPressed: (doorId, holdSec) => {
@@ -594,6 +597,7 @@ export class GameSimulation {
     this.sharedHeists = new SharedHeists(this.roomSync);
     this.sharedLoot = new SharedLoot(this.roomSync, (item) => this.receiveLoot(item), (text) => this.sandbox.pushEvent(text, 'info'),
       () => saveCareerToStorage(this.career));
+    this.crewHomes = new CrewHomes(this.roomSync, (id) => this.buyHideout(id), (text) => this.sandbox.pushEvent(text, 'info'));
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -1733,6 +1737,8 @@ export class GameSimulation {
       if (peer.activeHideoutId && peer.activeHideoutId === b.id) return peer.name;
       if (homeBay !== undefined && peer.bayIndex === homeBay) return peer.name;
     }
+    const away = this.crewHomes.ownerOf(b.id);
+    if (away) return away;
     if (b.garageBayNumber !== undefined && b.garageBayNumber !== this.career.bayIndex) {
       return `Crew Bay ${b.garageBayNumber}`;
     }
@@ -3160,6 +3166,7 @@ export class GameSimulation {
     // 5. Step world items
     stepWorldItems(this.items, this.agents, this.city, dt);
     this.sharedLoot.step(this.items, local.id, dt);
+    this.crewHomes.step(this.boughtHome(), dt);
     // like the police and the items, every player's game has its own people
     if (this.population) {
       const peers = [...this.roomSync.peers.values()];
@@ -3697,7 +3704,14 @@ export class GameSimulation {
     if (!b) return 'Not for sale';
     if (b.garageBayNumber === this.career.bayIndex) return `${b.name} · your starter bay, not for sale`;
     const owner = this.hideoutOwnerOtherThanLocal(b);
-    return owner ? `${b.name} · owned by ${owner}` : null;
+    if (owner) return `${b.name} · owned by ${owner}`;
+    return this.crewHomes.unsure ? `${b.name} · no connection to the crew server` : null;
+  }
+
+  /** The home this player paid for, or null in a starter bay */
+  private boughtHome(): string | null {
+    const home = this.city.buildings.find((b) => b.id === this.career.activeHideoutId);
+    return home && home.garageBayNumber === undefined ? home.id : null;
   }
 
   /** Buy the home you stand in at its For Sale Keypad (#217, ADR-022). It replaces your current one. */
@@ -3707,6 +3721,13 @@ export class GameSimulation {
     if (!home || home.id !== buildingId || this.isOwnedHideout(home.id) || !this.nearHideoutKeypad(local, home)) return;
     const no = this.whyNotForSale(home.id);
     if (no) return this.sandbox.pushEvent(`${no}.`, 'alert');
+    if (!this.crewHomes.ask(home.id)) this.buyHideout(home.id);
+  }
+
+  private buyHideout(buildingId: string): void {
+    const local = this.getLocalAgent();
+    const home = this.city.buildings.find((b) => b.id === buildingId);
+    if (!home) return;
     const previous = this.career.activeHideoutId;
     const packed = new Set(this.career.placedHideoutItems.map((p) => p.id));
     const res = purchaseHideout(this.career, home, null);
