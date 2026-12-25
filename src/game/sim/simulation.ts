@@ -61,6 +61,7 @@ import type {
 } from '../data/types';
 import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { strikeCivilians } from './civilianHits';
+import { StickUps, readTills, type Gunman, type Tills } from './stickUp';
 import { type CivilianEvent, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
 import type { RagdollWorld } from './ragdoll';
 import { isHauler, VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -209,6 +210,8 @@ export interface SimSnapshot {
 }
 
 const LOCAL_AGENT_ID = 'local_runner';
+/** What a friend's hand slot says when they hold a gun */
+const GUN_LABELS: ReadonlySet<string> = new Set(Object.values(GUNS).map((g) => g.label));
 /** How close you stand to use a printer, measured to its middle */
 const PRINTER_REACH: Record<PrinterKind, number> = { printer_small: 2.5, printer_medium: 2.7, printer_huge: 3.3 };
 const PRINTER_SAVE_SEC = 5;
@@ -567,9 +570,21 @@ export class GameSimulation {
           const door = this.doors.find(({ def }) => def.id === doorId);
           if (door) pressDoor(door, holdSec);
         },
+        tills: () => this.tills,
+        onTills: (tills) => this.stickUps.merge(this.tills, tills),
+        onTillClaim: (shopId, visit, peerId) => this.stickUps.grant(this.tills, shopId, visit, peerId),
       },
       wsUrl
     );
+    this.stickUps = new StickUps(this.city, {
+      peerId: () => this.roomSync.peerId,
+      isHost: () => this.roomSync.isHost,
+      claim: (shopId, visit) => this.roomSync.sendTillClaim(shopId, visit),
+      share: (tills) => this.roomSync.sendTills(tills),
+      pay: (cash) => this.takeTillCash(cash),
+      heat: (amount, reason) => this.addCrimeHeat(amount, reason),
+      say: (text, tone) => this.sandbox.pushEvent(text, tone),
+    });
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -618,12 +633,14 @@ export class GameSimulation {
     this.sleepRemaining = 0;
     this.screens.close();
     this.taxi = null;
+    this.stickUps.reset();
     this.policeStop = null;
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = 0;
     this.activeHeist = null;
     this.players.clear();
     const loaded = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(loaded, this.city);
+    if (loaded.tills) loaded.tills = readTills(loaded.tills);
     this.career = loaded;
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
@@ -1074,6 +1091,8 @@ export class GameSimulation {
   private printerSaveSec = 0;
   /** [E] held on someone you are holding up (#380) */
   private robHold: { id: number; sec: number } | null = null;
+  /** Quick Stop stick-ups (#564) */
+  public readonly stickUps: StickUps;
   private maskHintSec = -Infinity;
 
   /** The placed printer you're looking most directly at, close enough to use; the nearer of two in line. World items in your hideout are only ever yours. */
@@ -1168,6 +1187,33 @@ export class GameSimulation {
     this.items.push(wallet);
     this.sandbox.pushEvent(`They dropped their wallet: $${cash.toLocaleString()} Dirty Cash. [E] to pick it up`, 'gold');
     this.addCrimeHeat(HOLD_UP.heat, 'Armed robbery!');
+  }
+
+  private get tills(): Tills {
+    return this.career.tills ??= {};
+  }
+
+  /** Everyone masked with a gun out: you, and any friend you can see holding one */
+  private gunmen(local: AgentState): Gunman[] {
+    const out: Gunman[] = [...this.roomSync.peers.values()]
+      .filter((p) => p.masked && !p.inVehicle && !p.riding && (p.aiming || GUN_LABELS.has(p.heldItemLabel ?? '')))
+      .map((p) => ({ pos: p.pos, yaw: p.yaw, aiming: Boolean(p.aiming), isLocal: false }));
+    if (local.masked && this.armedOnFoot(local)) out.push({ pos: local.pos, yaw: local.yaw, aiming: Boolean(local.aiming), isLocal: true });
+    return out;
+  }
+
+  /** The till's cash goes into your hands, with the gun still up, or at your feet if they are full */
+  private takeTillCash(value: number): void {
+    const local = this.getLocalAgent(), gun = local.activeSlot;
+    const cash = createItem('cash_dirty', { ...local.pos, y: local.pos.y + 0.6 });
+    cash.value = value;
+    cash.label = `$${value.toLocaleString()} Dirty Cash`;
+    this.items.push(cash);
+    const held = this.mergeHeldCash(local, cash) || giveItemToAgent(local, cash);
+    local.activeSlot = gun;
+    this.sandbox.pushEvent(held ? `Till emptied: $${value.toLocaleString()} Dirty Cash in your hands. Get out!`
+      : `$${value.toLocaleString()} Dirty Cash is at your feet. Free a hand [G], then pick it up [E]`, 'gold');
+    saveCareerToStorage(this.career);
   }
 
   public collectFromPrinter(item: ItemEntity): void {
@@ -2891,11 +2937,14 @@ export class GameSimulation {
 
       if (input.interact && !onScreen && !fishing && !this.interactOrder()) {
         const victim = this.victimInReach(local);
-        if (victim) this.robHold = { id: victim.id, sec: 0 };
+        const atTill = this.stickUps.press(this.gunmen(local), this.tills);
+        if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
+        else if (atTill) this.robHold = null;
         else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
         else this.handleLocalInteract(local);
       }
       this.stepHoldUp(local, input.interactHeld, dt);
+      this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills });
     }
 
     if (input.trade) {
@@ -4501,6 +4550,8 @@ export class GameSimulation {
 
     const fishing = this.fishing.prompt(local, this.career);
     if (fishing) return fishing;
+    const till = this.stickUps.prompt(this.gunmen(local), this.tills);
+    if (till) return till;
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
     if (this.population?.people.some((p) => p.state === 'heldUp' && distXZ(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
 
@@ -4644,7 +4695,7 @@ export class GameSimulation {
   public getSnapshot(): SimSnapshot {
     const local = this.getLocalAgent();
     return {
-      pedestrians: this.population?.people ?? [],
+      pedestrians: [...(this.population?.people ?? []), ...this.stickUps.people()],
       civilianEvents: this.population?.events ?? [],
       vehicles: this.vehicles,
       agents: this.agents,
@@ -4667,7 +4718,7 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : null,
+      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : this.stickUps.progress,
       printerCard: this.printerCard(local),
       screen: this.screens.view(),
       roomId: this.roomSync.roomId,

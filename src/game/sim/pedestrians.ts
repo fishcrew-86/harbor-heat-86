@@ -38,6 +38,8 @@ export interface Pedestrian {
   fade: number;
   /** Already robbed (#380): they won't hand over a second wallet */
   robbed?: boolean;
+  /** Works or shops indoors (#564), away from the sun and street lamps */
+  indoors?: boolean;
 }
 
 export interface CivilianHit {

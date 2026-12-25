@@ -697,6 +697,8 @@ export interface CareerEconomyState {
   takenSecretCrateIds?: string[];
   /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
   secretEmptied?: Record<string, number>;
+  /** Quick Stop tills you know were emptied, and how long until each can be robbed again (#564) */
+  tills?: Record<string, { readyIn: number; visit: number; by?: string }>;
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;

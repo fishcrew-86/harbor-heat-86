@@ -1,4 +1,5 @@
 import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import type { Tills } from '../sim/stickUp';
 
 export interface PeerStatePacket {
   peerId: string;
@@ -36,6 +37,8 @@ export type RoomSyncMessage =
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
+  | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
+  | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'leave'; peerId: string };
 
 export interface RoomSyncCallbacks {
@@ -45,6 +48,10 @@ export interface RoomSyncCallbacks {
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
+  /** Quick Stop tills (#564): this player's list, someone else's, and (host only) a player who has just emptied one */
+  tills?: () => Tills;
+  onTills?: (tills: unknown) => void;
+  onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
 }
 
 /**
@@ -114,6 +121,8 @@ export class RoomSyncAdapter {
       if (!this.peers.has(msg.payload.peerId) && this.isHost) {
         const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
         if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, forPeer: msg.payload.peerId, ids });
+        const tills = this.callbacks.tills?.() ?? {};
+        if (Object.keys(tills).length) this.sendTills(tills);
       }
       this.peers.set(msg.payload.peerId, { ...msg.payload, ts: Date.now() });
     } else if (msg.type === 'host_world') {
@@ -131,6 +140,11 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
+    } else if (msg.type === 'till_claim') {
+      if (msg.peerId === this.peerId || !this.isHost || !Number.isInteger(msg.visit)) return;
+      this.callbacks.onTillClaim?.(msg.shopId, msg.visit, msg.peerId);
+    } else if (msg.type === 'tills') {
+      if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -168,6 +182,15 @@ export class RoomSyncAdapter {
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
   public sendDoorPressed(doorId: string, holdSec?: number): void {
     this.transmit({ type: 'door', peerId: this.peerId, doorId, holdSec });
+  }
+
+  /** Asks the host for a till; the host answers everyone with `sendTills` */
+  public sendTillClaim(shopId: string, visit: number): void {
+    this.transmit({ type: 'till_claim', peerId: this.peerId, shopId, visit });
+  }
+
+  public sendTills(tills: Tills): void {
+    this.transmit({ type: 'tills', peerId: this.peerId, tills });
   }
 
   public dispose(): void {
