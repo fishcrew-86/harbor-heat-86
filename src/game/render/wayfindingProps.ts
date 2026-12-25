@@ -70,8 +70,12 @@ function applyMaterialTreatment(root: THREE.Object3D): void {
   });
 }
 
-function mountModel(parent: THREE.Group, url: string, x: number, y: number, z: number, yaw: number): void {
+/** Between the posts of marshTrailGate.glb (m) */
+const TRAIL_GATE_SPAN = 4.6;
+
+function mountModel(parent: THREE.Group, url: string, x: number, y: number, z: number, yaw: number, scale = 1): void {
   const anchor = new THREE.Group();
+  anchor.scale.setScalar(scale);
   anchor.position.set(x, y, z);
   anchor.rotation.y = yaw;
   parent.add(fillsLater(anchor));
@@ -107,7 +111,7 @@ export function buildBakuWayfindingProps(city: CityConfig): THREE.Group {
   // 2. Retro roadside gas station price totem beside Marsh Road Gas canopy
   const canopy = city.decks.find((d) => d.id === 'marsh_gas_canopy');
   if (canopy) {
-    mountModel(group, gasTotemUrl, canopy.x - 9.5, 0, canopy.z - 13.5, -Math.PI / 2);
+    mountModel(group, gasTotemUrl, canopy.x - 6, 0, canopy.z - 10, -Math.PI / 2); // on the corner of the lot, clear of both roads
   }
 
   // 3. 1980s walk-up ATM kiosk replacing the plain grey Night Owl box
@@ -116,10 +120,11 @@ export function buildBakuWayfindingProps(city: CityConfig): THREE.Group {
     mountModel(group, atmKioskUrl, atmProp.x, atmProp.baseY, atmProp.z, 0);
   }
 
-  // 4. Weathered timber trailhead gate centered over the primary South Marsh dirt track entry
+  // 4. Weathered timber trailhead gate over the South Marsh dirt track, a post on either side of it
   const marshSign = (city.wayfindingSigns ?? []).find((s) => s.label.trim().toUpperCase() === 'SOUTH MARSH');
-  if (marshSign) {
-    mountModel(group, marshTrailGateUrl, marshSign.pos.x + 5.5, marshSign.baseY, marshSign.pos.z, marshSign.yaw);
+  const track = city.roads.find((r) => r.id === 'marsh_track_1');
+  if (marshSign && track) {
+    mountModel(group, marshTrailGateUrl, track.x, marshSign.baseY, marshSign.pos.z, marshSign.yaw, track.width / TRAIL_GATE_SPAN);
   }
 
   return group;
