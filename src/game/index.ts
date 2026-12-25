@@ -243,7 +243,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
   });
-  const glassFx = new GlassFx(scene, cityScene.root);
+  const glassFx = new GlassFx(scene, cityScene.root, sim.city);
   glassFx.optimizeStaticPanes(cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
   // game animates at runtime (beacons, animated billboard screens, bridge barricades) stays a separate object.
