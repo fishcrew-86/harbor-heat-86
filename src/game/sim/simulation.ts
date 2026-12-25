@@ -29,6 +29,7 @@ import {
   getHideoutListing,
   getHideoutPlacementSlots,
   hiddenRoom,
+  hideoutFixtures,
   getHideoutStorageWorldPos,
   isPointInsideHideoutPlacementBounds,
 } from '../data/hideoutCatalog';
@@ -2845,6 +2846,7 @@ export class GameSimulation {
     const footColliders = [...activeColliders, ...this.props.solid()];
     const interior = this.currentHideoutBuilding(local);
     const room = interior && hiddenRoom(interior);
+    if (interior) footColliders.push(...hideoutFixtures(interior));
     if (room) footColliders.push(...room.walls, room.panel(this.roomDoor.home === interior.id ? this.roomDoor.open : 0));
 
     // 1. Discrete local player actions
