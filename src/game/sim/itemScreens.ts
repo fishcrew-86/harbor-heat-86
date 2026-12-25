@@ -18,7 +18,7 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'security_console';
 
 export interface Station {
   id: StationId;
@@ -64,7 +64,7 @@ const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Clearing House Bank',
-  fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad',
+  fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad', security_console: 'Security Console',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -131,6 +131,11 @@ export class ItemScreens {
       if (flat(me.pos, at) < 3.5 && Math.abs(me.pos.y - at.y) < 2) add('bank', 'bank', at, false);
     }
     if (inFenceBackRoom(sim.city, me.insideBuildingId, me.pos.x)) add('fence', 'fence', me.pos, false);
+    // the bank run's CCTV console (#594), wherever this run put it
+    const cctv = sim.bankHeist.console();
+    if (cctv && flat(me.pos, cctv.pos) < 2 && Math.abs(me.pos.y - cctv.pos.y) < 2) {
+      add('security_console', cctv.nodeId, cctv.pos, false, cctv.nodeId === 'cctv_relay' ? 'CCTV Relay' : NAMES.security_console);
+    }
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
     return found.sort((a, b) => score(b) - score(a));
   }
@@ -177,6 +182,7 @@ export class ItemScreens {
         return sim.whyNotForSale(s.ref) ?? `[E] For sale: ${listing?.name} · ${usd(listing?.costClean ?? 0)} Clean`;
       }
       case 'bank': return `[E] ${s.name} · teller`;
+      case 'security_console': return `[E] ${s.name} · bank cameras`;
       case 'precinct': {
         const car = sim.vehicles.find((v) => v.impounded && v.ownerId === me.id);
         return `[E] ${s.name}${car ? ` · ${usd(IMPOUND_FEE)} for your ${car.label}` : ''}`;
@@ -277,6 +283,11 @@ export class ItemScreens {
         if (car) main('pay', `Pay ${usd(IMPOUND_FEE)}`, !this.canPayClean(IMPOUND_FEE) && 'Not enough Clean Cash', car.id);
         break;
       }
+      case 'security_console': {
+        const loop = sim.bankHeist.consoleMain();
+        main('loop', loop.label, loop.blocked);
+        break;
+      }
       case 'keypad': {
         const listing = view.listing = this.listing(open.ref) ?? undefined;
         if (listing) main('buy', `Buy · ${usd(listing.costClean)} Clean`, sim.whyNotForSale(open.ref) ?? (!this.canPayClean(listing.costClean) && 'Not enough Clean Cash'));
@@ -298,6 +309,7 @@ export class ItemScreens {
     const say = (res: { ok: boolean; msg: string }, good: 'success' | 'gold' = 'success') => sim.sandbox.pushEvent(res.msg, res.ok ? good : 'info');
     switch (`${open.id}:${action}`) {
       case 'laptop:order': return sim.placeOrder(key);
+      case 'security_console:loop': return sim.bankHeist.loopCameras();
       case 'laptop:route': return sim.routeOrder();
       case 'laptop:pack': return sim.packLaptop();
       case 'laptop:place': return void sim.hideoutStartPlacementFromInventory(key);

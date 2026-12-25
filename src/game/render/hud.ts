@@ -559,6 +559,13 @@ export class GameHUD {
       objKicker = 'FREIGHT JOB';
       objMain = this.deliveryBeat === 'unloading' ? 'Unloading at the dock…' : '<b>Delivered</b> · paid';
       objTone = 'job';
+    } else if (snap.bankHeist?.card) {
+      // the Harbor Credit Bank run (#594)
+      const card = snap.bankHeist.card;
+      objKicker = esc(card.kicker);
+      objMain = `<b>${esc(card.main)}</b>`;
+      objSub = esc(card.sub);
+      objTone = 'job';
     } else if (wp) {
       objKicker = 'WAYPOINT';
       objMain = `<b>${esc(wp.label)}</b>`;

@@ -92,22 +92,7 @@ export function dressHarborBank(group: THREE.Group): void {
   placard('VAULT AND SERVICE EXIT', 'AUTHORIZED PERSONNEL', 5.3, 0, 3.95, -1.22);
   box(steel, 1.1, 0.88, 0.22, -9.4, 1.65, -7.25);
   box(screen, 0.83, 0.58, 0.03, -9.4, 1.69, -7.12);
-  const disk = new THREE.Mesh(new THREE.CylinderGeometry(1.68, 1.68, 0.35, 32), steel);
-  disk.rotation.x = Math.PI / 2;
-  disk.position.set(6, 2, -6.24);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.065, 8, 36), brass);
-  rim.position.set(6, 2, -6.02);
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.045, 8, 20), brass);
-  wheel.position.set(6, 2, -5.95);
-  group.add(disk, rim, wheel);
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4;
-    box(brass, 0.085, 0.085, 0.06, 6 + Math.cos(a) * 1.37, 2 + Math.sin(a) * 1.37, -6.04);
-  }
-  for (const angle of [0, Math.PI / 2]) {
-    const spoke = box(brass, 0.81, 0.05, 0.05, 6, 2, -5.95);
-    spoke.rotation.z = angle;
-  }
+  // The round vault door swings open, so it lives with the heist's moving parts (render/bankHeistFx.ts, #594).
 
   for (const [x, y, z, intensity] of [[-6, 4.8, 4.8, 22], [6, 4.8, 4.8, 22], [0, 4.25, -0.65, 11],
     [-6, 4.15, -5.3, 15], [4.5, 4.1, -4.4, 18], [8, 11, -4, 12]]) {

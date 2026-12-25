@@ -32,6 +32,7 @@ import { SIDEWALK_W, streetLayout, pedestrianCrossings } from '../data/streetLay
 import { PROP_PARTS } from '../render/propMeshes';
 import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
+import { BANK_HEIST } from '../sim/bankHeist';
 import { createEmptyPlayerInput, roadRoute } from '../sim/botAI';
 import { AgentHarness } from './agentHarness';
 import { crewScenarios } from './crewScenarios';
@@ -1945,14 +1946,16 @@ const scenarios: Scenario[] = [
       walk(Math.PI, () => local.pos.z <= middle.z, 0.35);
       land(vault.baseY);
       expect(local.insideBuildingId === site.id, 'the hatch should lead into the security corridor');
-      walk(-Math.PI / 2, () => local.pos.x <= vault.x);
+      expect(h.sim.bankHeist.active, 'coming in through the roof lays out the bank run (#594)');
+      const door = site.nodes.vault_door;
+      walk(-Math.PI / 2, () => local.pos.x <= door.x);
+      walk(Math.PI, () => local.pos.z <= door.z);
       h.press('toggle_mask');
       h.press('interact');
-      expect((h.sim.activeHeist as { nodeId: string } | null)?.nodeId === 'heist_bank_vault', 'vault remains playable after entering from the roof');
-      const heist = city.heistNodes.find(({ id }) => id === 'heist_bank_vault')!;
-      h.wait(heist.durationSec + 0.2);
-      expect(local.slots.some((slot) => h.sim.items.some((item) => item.id === slot && item.kind === 'vault_duffel')),
-        'the existing vault should still award its duffel after the drill finishes');
+      expect(h.sim.bankHeist.view(local)?.drill?.running, `the vault remains playable after entering from the roof: ${h.observe().prompt}`);
+      h.wait(BANK_HEIST.breachSec / 1.5 + 0.2);
+      expect(h.sim.items.some((item) => item.kind === 'vault_duffel' && !item.holderId && !item.consumed),
+        'the vault should give up its duffels after the drill finishes');
     },
   },
   {

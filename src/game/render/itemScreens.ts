@@ -167,6 +167,7 @@ export class ItemScreenUI {
       case 'fence': return this.fence(s, v);
       case 'precinct': return this.impound(s, v);
       case 'keypad': return this.keypad(s, v);
+      case 'security_console': return this.cctv(s, v);
     }
   }
 
@@ -416,6 +417,20 @@ export class ItemScreenUI {
           ${i ? btn('pay', `Release<small>${usd(IMPOUND_FEE)} clean</small>`, { key: car.id }) : `<b>${usd(IMPOUND_FEE)}</b>`}</div>`).join('')
           || '<div class="is-line"><span>No vehicle of yours is held here.</span></div>'}
         <div class="is-stamp">${cars.length ? 'HELD' : 'CLEAR'}</div></div>${mainBtn(v)}${cashChips(s)}`;
+  }
+
+  /** The bank's CCTV monitors (#594): a feed per camera, recording until it is looped */
+  private cctv(s: SimSnapshot, v: ScreenView): string {
+    const bank = s.bankHeist;
+    const looped = bank ? !bank.camerasLive : false;
+    const feeds = (bank?.cameras ?? []).map((cam) => {
+      const name = cam.nodeId.replace('camera_', '').toUpperCase();
+      const state = looped ? tag('LOOP', BLUE) : bank?.watching === cam.nodeId ? tag('● YOU', RED) : tag('● REC', RED);
+      return `<div class="is-feed${looped ? ' is-looped' : ''}"><small>CAM ${esc(name)}</small>${state}</div>`;
+    }).join('');
+    return `<div class="is-cctv"><div class="is-marquee">HARBOR CREDIT <b>SECURITY</b></div>
+      <div class="is-feeds">${feeds}</div>
+      <p class="is-dim">${looped ? 'The tapes play an empty bank on a loop.' : 'Loop the tapes and the cameras show an empty bank.'}</p>${mainBtn(v)}</div>`;
   }
 
   private keypad(s: SimSnapshot, v: ScreenView): string {
