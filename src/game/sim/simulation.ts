@@ -140,6 +140,8 @@ import {
   type SolidBox,
   querySupportSurface, structuresNear,
 } from './math';
+import { sameLevel } from './belowGround';
+import { noteBelowGround } from './belowGroundResume';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
 import { validateCitySpatialInvariants } from './spatialValidator';
@@ -263,6 +265,7 @@ interface CachedCityColliders {
   decks: CityConfig['decks'];
   bridges: CityConfig['bridges'];
   props: CityConfig['props'];
+  tunnels: CityConfig['tunnels'];
   staticColliders: SolidBox[];
   shotColliders: SolidBox[];
   bulletColliders: SolidBox[];
@@ -277,7 +280,8 @@ function getCityColliders(city: CityConfig): Pick<CachedCityColliders, 'staticCo
     hit.parapets === city.parapets &&
     hit.decks === city.decks &&
     hit.bridges === city.bridges &&
-    hit.props === city.props
+    hit.props === city.props &&
+    hit.tunnels === city.tunnels
   ) {
     return hit;
   }
@@ -289,6 +293,7 @@ function getCityColliders(city: CityConfig): Pick<CachedCityColliders, 'staticCo
     decks: city.decks,
     bridges: city.bridges,
     props: city.props,
+    tunnels: city.tunnels,
     staticColliders,
     shotColliders,
     bulletColliders: openShopFronts(city, shotColliders),
@@ -593,6 +598,11 @@ export class GameSimulation {
     return this.vehicles.find((v) => v.id === local.vehicleId) ?? null;
   }
 
+  /** Metres along the ground, or endless when the street lies between them (#643) */
+  private apart(a: Vec3, b: Vec3): number {
+    return sameLevel(this.city, a, b) ? distXZ(a, b) : Infinity;
+  }
+
   /**
    * The vehicle a hideout or garage service applies to: the one the player is driving, otherwise the nearest
    * vehicle they own within 30 m that nobody else is driving. Never someone else's car across the map.
@@ -605,7 +615,7 @@ export class GameSimulation {
     let bestDist = 30;
     for (const v of this.vehicles) {
       if (v.ownerId !== local.id || (v.driverId && v.driverId !== local.id) || !accepts(v)) continue;
-      const d = distXZ(local.pos, v.pos);
+      const d = this.apart(local.pos, v.pos);
       if (d < bestDist) {
         bestDist = d;
         best = v;
@@ -715,8 +725,8 @@ export class GameSimulation {
       const sin = Math.abs(Math.sin(n.yaw)), cos = Math.abs(Math.cos(n.yaw));
       const x = (spec.width * cos + spec.length * sin) / 2 + .3;
       const z = (spec.length * cos + spec.width * sin) / 2 + .3;
-      const blocked = (p: {x:number;z:number}, radius: number) =>
-        Math.abs(p.x - n.x) < x + radius && Math.abs(p.z - n.z) < z + radius;
+      const blocked = (p: Vec3, radius: number) =>
+        Math.abs(p.x - n.x) < x + radius && Math.abs(p.z - n.z) < z + radius && sameLevel(this.city, p, { x: n.x, y: n.baseY, z: n.z });
       if ([...this.solidColliders, ...this.props.solid()].some(b => b.minY < n.baseY + spec.height &&
           b.maxY > n.baseY + .1 && b.minX < n.x + x && b.maxX > n.x - x && b.minZ < n.z + z && b.maxZ > n.z - z)) continue;
       if (this.vehicles.some(v => {
@@ -1114,7 +1124,7 @@ export class GameSimulation {
     if (!pop) return null;
     const fx = Math.sin(local.yaw), fz = Math.cos(local.yaw);
     const eye = { x: local.pos.x, y: local.pos.y + 1.4, z: local.pos.z };
-    const rays = { colliders: this.staticColliders, vehicles: this.vehicles, agents: [], ignoreAgentId: null };
+    const rays = { colliders: this.staticColliders, tunnels: this.city.tunnels, vehicles: this.vehicles, agents: [], ignoreAgentId: null };
     let best: Pedestrian | null = null, bestAim: number = HOLD_UP.aimCos;
     for (const p of pop.people) {
       const dx = p.pos.x - local.pos.x, dz = p.pos.z - local.pos.z, d = Math.hypot(dx, dz);
@@ -1133,7 +1143,7 @@ export class GameSimulation {
   /** Someone you are holding up, close enough to take from */
   private victimInReach(local: AgentState): Pedestrian | null {
     if (!this.armedOnFoot(local) || !local.masked) return null;
-    return this.population?.people.find((p) => p.state === 'heldUp' && distXZ(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
+    return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
   }
 
   /**
@@ -1148,14 +1158,14 @@ export class GameSimulation {
     if (target && local.masked) pop.holdUp(target.id, local.pos);
     for (const p of pop.people) {
       if (p.state !== 'heldUp') continue;
-      const d = distXZ(p.pos, local.pos);
+      const d = this.apart(p.pos, local.pos);
       if (d > HOLD_UP.releaseRange) pop.release(p.id);
       else if (armed && local.masked && d <= HOLD_UP.reach) pop.holdUp(p.id, local.pos);
     }
     const hold = this.robHold;
     if (!hold) return;
     const victim = pop.people.find((p) => p.id === hold.id);
-    if (!interactHeld || !victim || victim.state !== 'heldUp' || !armed || distXZ(victim.pos, local.pos) > HOLD_UP.reach + 0.5) {
+    if (!interactHeld || !victim || victim.state !== 'heldUp' || !armed || this.apart(victim.pos, local.pos) > HOLD_UP.reach + 0.5) {
       this.robHold = null;
       return;
     }
@@ -1363,7 +1373,7 @@ export class GameSimulation {
         continue;
       }
       const slid = slideOffRoof(crate, this.city, this.staticColliders);
-      if (run && drop && distXZ(crate.pos, { x: drop.x, y: 0, z: drop.z }) <= AIR_DROP_ZONE) {
+      if (run && drop && this.apart(crate.pos, { x: drop.x, y: 0, z: drop.z }) <= AIR_DROP_ZONE) {
         crate.consumed = true;
         run.delivered++;
         const pay = deliveryPay(run.payPerCrate, townHours(this.townClock));
@@ -1455,7 +1465,7 @@ export class GameSimulation {
     const run = this.career.activeSmuggleRun;
     if (!run || local.vehicleId) return;
     const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
-    if (!drop || distXZ(local.pos, { x: drop.x, y: 0, z: drop.z }) > SMUGGLE_DROP_RADIUS) return;
+    if (!drop || this.apart(local.pos, { x: drop.x, y: 0, z: drop.z }) > SMUGGLE_DROP_RADIUS) return;
     let landed = false;
     for (let slot = 0; slot < local.slots.length && run.delivered < run.crates; slot++) {
       const crate = this.items.find((it) => it.id === local.slots[slot] && it.kind === 'smuggle_crate' && !it.consumed);
@@ -2583,7 +2593,7 @@ export class GameSimulation {
     const dist = Math.hypot(dx, dy, dz);
     const world: RayWorld = {
       colliders: [...this.shotColliders, ...this.doorColliders],
-      ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null,
+      ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null,
     };
     return castRay(world, { x: local.pos.x, y: eye, z: local.pos.z }, { x: dx / dist, y: dy / dist, z: dz / dist }, dist).kind === 'none';
   }
@@ -3015,7 +3025,7 @@ export class GameSimulation {
             patrol.releasePatrol(v);
           }
           // a cruiser boxing the player in keeps pushing; anywhere else a wedged bot backs out
-          if (cmd && distXZ(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
+          if (cmd && this.apart(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
           this.noCarBoxes ??= closedToCars(this.city);
           const walls = bot.isFleetDriver ? activeColliders : [...activeColliders, ...closedTo(v, this.noCarBoxes)];
           if (cmd) stepVehiclePhysics(v, cmd, this.city, walls, dt, false);
@@ -3191,7 +3201,7 @@ export class GameSimulation {
       const world = {
         colliders: checkStop || this.perception.needsSight || this.career.heat || this.population?.people.some(p => p.call?.identifies)
           ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
-        ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
+        ramps: this.city.ramps, tunnels: this.city.tunnels, agents: [], vehicles: [], ignoreAgentId: null,
       };
       this.perception.step(dt, this.agents, this.population?.people ?? [], hour, world);
       const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts);
@@ -3259,6 +3269,8 @@ export class GameSimulation {
     const modCtx = this.getModuleContext();
     for (const mod of this.modules) mod.tick?.(modCtx, dt);
     this.checkZonesAndDeliveries(local, dt);
+
+    noteBelowGround(this.career, this.city, local);
 
     // 11. Broadcast state via Host-Authority RoomSync
     const activeItem = getActiveItem(local, this.items);
@@ -3377,7 +3389,7 @@ export class GameSimulation {
     const barricades = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
     const rayWorld: RayWorld = {
       colliders: [...this.bulletColliders, ...this.doorColliders, ...barricades],
-      ramps: this.city.ramps,
+      ramps: this.city.ramps, tunnels: this.city.tunnels,
       vehicles: this.vehicles,
       agents: this.agents,
       ignoreAgentId: local.id,
@@ -3500,10 +3512,10 @@ export class GameSimulation {
         const pavement = pop.pavementAt(x, z, y);
         return pavement !== undefined && pavement > base && pavement <= y + 0.35 ? { y: pavement, isWater: false } : { y: base, isWater };
       },
-      boxes,
+      boxes: this.city.tunnels ? boxes.filter((b) => !b.ceiling) : boxes,
       cars: [...bodiesOfCars, ...traffic],
     };
-    const rays = { colliders: this.staticColliders, vehicles: [], agents: [], ignoreAgentId: null };
+    const rays = { colliders: this.staticColliders, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null };
     const seen = (p: Vec3) => observers.some((o) => {
       const eye = { x: o.x, y: o.y + 1.6, z: o.z };
       const dx = p.x - eye.x, dy = p.y + 0.5 - eye.y, dz = p.z - eye.z, far = Math.hypot(dx, dy, dz);
@@ -3701,7 +3713,7 @@ export class GameSimulation {
     const lv = this.getLocalVehicle();
     if (lv) {
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
-      if (chop && lv.isStolen && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
+      if (chop && lv.isStolen && this.apart(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         if (this.chopShopCooldownSec > 0) {
           this.sandbox.pushEvent(`Chop shop is busy stripping the last car—come back in ${Math.ceil(this.chopShopCooldownSec)}s.`, 'info');
           return;
@@ -3740,7 +3752,7 @@ export class GameSimulation {
 
     // 3. Community Service Recycling (Requires trashCount > 0 to cash in; empty bag cannot be exploited!)
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
-    if (recycle && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
+    if (recycle && this.apart(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
       const held = getActiveItem(local, this.items);
       if (held && held.kind === 'garbage_bag') {
         const count = held.trashCount ?? 0;
@@ -3783,7 +3795,7 @@ export class GameSimulation {
           (p) =>
             p.asset === 'litter' &&
             !this.collectedLitterIds.has(p.id) &&
-            distXZ(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+            this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
         );
         if (streetLitter) {
           this.collectedLitterIds.add(streetLitter.id);
@@ -3893,7 +3905,7 @@ export class GameSimulation {
       return;
     }
 
-    if (nearestLoose && !this.rideAlong.offer(local, this.vehicles) && !this.vehicles.some((v) => !v.driverId && distXZ(local.pos, v.pos) < 4.2)) {
+    if (nearestLoose && !this.rideAlong.offer(local, this.vehicles) && !this.vehicles.some((v) => !v.driverId && this.apart(local.pos, v.pos) < 4.2)) {
       this.sandbox.pushEvent(`Your hands are full. Drop something [G] to pick up the ${nearestLoose.label}.`, 'info');
       return;
     }
@@ -3949,7 +3961,7 @@ export class GameSimulation {
     let bestD = 3.8;
     for (const v of this.vehicles) {
       if (v.driverId || v.impounded) continue;
-      const d = distXZ(local.pos, v.pos);
+      const d = this.apart(local.pos, v.pos);
       if (d < bestD && this.besideCab(local, v.pos)) {
         best = v;
         bestD = d;
@@ -4107,7 +4119,7 @@ export class GameSimulation {
     const dist = Math.hypot(d.x, d.y, d.z);
     if (dist < 0.5) return true;
     const world: RayWorld = {
-      colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null,
+      colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, tunnels: this.city.tunnels, vehicles: [], agents: [], ignoreAgentId: null,
     };
     return castRay(world, from, { x: d.x / dist, y: d.y / dist, z: d.z / dist }, dist).kind === 'none';
   }
@@ -4205,7 +4217,7 @@ export class GameSimulation {
     } else {
       // On-foot bust: Police also search the trunk of any personal owned vehicle parked within 24m
       for (const v of this.vehicles) {
-        if (v.isPersonalOwned && distXZ(local.pos, v.pos) <= 24.0) searchTrunk(v);
+        if (v.isPersonalOwned && this.apart(local.pos, v.pos) <= 24.0) searchTrunk(v);
       }
       local.vehicleId = null; // a passenger is taken out of the friend's car (#238)
       local.pos = resolveCityPlacementVec3(this.city, 'hideout_agent_return');
@@ -4292,7 +4304,7 @@ export class GameSimulation {
 
     // Hold-and-Evacuate City Front Raid Defense: stay within 14m for 8s while raiders converge -> clears raid & adds +1 Heat!
     if (this.career.activeRaid && this.career.activeRaid.active) {
-      if (distXZ(local.pos, { x: this.career.activeRaid.x, y: 0, z: this.career.activeRaid.z }) < 14) {
+      if (this.apart(local.pos, { x: this.career.activeRaid.x, y: 0, z: this.career.activeRaid.z }) < 14) {
         this.raidHoldSec += 1 / 60;
         if (this.raidHoldSec >= 8.0) {
           this.raidHoldSec = 0;
@@ -4358,7 +4370,7 @@ export class GameSimulation {
     }
     job.transitSec = (job.transitSec ?? 0) + dt;
     if (loaded) job.traveled = (job.traveled ?? 0) + Math.abs(vehicle.speed) * dt;
-    if (distXZ(local.pos, { x: drop.x, y: drop.baseY, z: drop.z }) >= drop.radius + 2.5) return;
+    if (this.apart(local.pos, { x: drop.x, y: drop.baseY, z: drop.z }) >= drop.radius + 2.5) return;
     const van = loaded ? vehicle : !vehicle && !inHand ? this.parkedFreightNearDropoff(local, drop)?.vehicle : null;
     if (!inHand && (!van || Math.abs(van.speed) >= 1.2 || !cargo.every(i => i.inVehicleTrunkId === van.id))) return;
     if (offer.cargo !== 'supply' && !isHauler(van?.archetype)) return;
@@ -4385,7 +4397,7 @@ export class GameSimulation {
       const v = this.vehicles.find((veh) => veh.id === it.inVehicleTrunkId);
       // only your own van: a crewmate's parked van never unloads into your payout
       if (!v || v.ownerId !== local.id || v.driverId || Math.abs(v.speed) >= 1.2) continue;
-      if (distXZ(v.pos, { x: dropoff.x, y: 0, z: dropoff.z }) < dropoff.radius + GameSimulation.UNLOAD_REACH) return { pallet: it, vehicle: v };
+      if (this.apart(v.pos, { x: dropoff.x, y: 0, z: dropoff.z }) < dropoff.radius + GameSimulation.UNLOAD_REACH) return { pallet: it, vehicle: v };
     }
     return null;
   }
@@ -4400,7 +4412,7 @@ export class GameSimulation {
     const fj = this.career.activeFreightJob;
     if (!fj || fj.kind !== 'pallet' || !fj.pickedUp || local.vehicleId) return null;
     const dropoff = this.city.freightNodes.find((n) => n.id === fj.dropoffNodeId);
-    if (!dropoff || distXZ(local.pos, { x: dropoff.x, y: 0, z: dropoff.z }) >= dropoff.radius + 2.5) return null;
+    if (!dropoff || this.apart(local.pos, { x: dropoff.x, y: 0, z: dropoff.z }) >= dropoff.radius + 2.5) return null;
     const needsVan = dispatchJobs[fj.offerIndex ?? 0].cargo !== 'supply';
     if (this.items.some((it) => it.kind === 'freight_pallet' && !it.consumed && it.holderId === local.id)) {
       return needsVan ? 'Load the pallet into a van or truck and park on the dock to deliver' : null;
@@ -4448,7 +4460,7 @@ export class GameSimulation {
     const fishing = this.fishing.prompt(local, this.career);
     if (fishing) return fishing;
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
-    if (this.population?.people.some((p) => p.state === 'heldUp' && distXZ(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
+    if (this.population?.people.some((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
 
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
@@ -4491,7 +4503,7 @@ export class GameSimulation {
           : `${lv.label} is wrecked · [E] Get a lift to the mainland`;
       }
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
-      if (chop && lv.isStolen && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
+      if (chop && lv.isStolen && this.apart(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         return this.chopShopCooldownSec > 0
           ? `Chop shop busy (${Math.ceil(this.chopShopCooldownSec)}s)`
           : `[E] Deliver Stolen Car to Chop Shop (+$${CHOP_PAY_CLEAN} Clean / +$${CHOP_PAY_DIRTY} Dirty)`;
@@ -4501,7 +4513,7 @@ export class GameSimulation {
     }
 
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
-    if (recycle && !local.vehicleId && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
+    if (recycle && !local.vehicleId && this.apart(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
       const held = getActiveItem(local, this.items);
       if (held?.kind === 'garbage_bag') {
         return held.trashCount
@@ -4539,7 +4551,7 @@ export class GameSimulation {
       const heldBag = getActiveItem(local, this.items);
       if (heldBag && heldBag.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
         const nearLitter = streetLayout(this.city).props.some(
-          (p) => p.asset === 'litter' && !this.collectedLitterIds.has(p.id) && distXZ(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+          (p) => p.asset === 'litter' && !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
         );
         if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
       }
@@ -4557,7 +4569,7 @@ export class GameSimulation {
       // [E] enter is refused while any bulk cargo is carried (agentPhysics), so never offer it then
       const carryingBulk = this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id));
       for (const v of this.vehicles) {
-        if (v.driverId || distXZ(local.pos, v.pos) >= 4.2) continue;
+        if (v.driverId || this.apart(local.pos, v.pos) >= 4.2) continue;
         if (carryingBulk) {
           return VEHICLE_ARCHETYPES[v.archetype]?.canHoldBulk
             ? `Too big for the cabin · [E] Load it at the ${v.label} rear doors`
@@ -4571,7 +4583,7 @@ export class GameSimulation {
 
     for (const a of this.agents) {
       if (a.id === local.id || !a.alive || a.isPolice || a.isFleetDriver || a.botHostileToLocal) continue;
-      if (distXZ(local.pos, a.pos) < 6.0) {
+      if (this.apart(local.pos, a.pos) < 6.0) {
         const held = getActiveItem(local, this.items);
         if (held) return `[T] Hand off ${held.label} to ${a.name}`;
       }

@@ -1,5 +1,6 @@
 import type { BuildingDef, CityConfig, DoorSide, RampDef, Vec3 } from '../data/types';
 import { sampleHeightfield } from '../data/terrain';
+import { tunnelSolids, tunnelSupport } from './belowGround';
 
 export interface SurfaceHit {
   y: number;
@@ -20,6 +21,8 @@ export interface SolidBox {
   maxZ: number;
   isBarricade?: boolean;
   bridgeId?: string;
+  /** The slab over a tunnel: it stops you from above or below, never sideways out from under it */
+  ceiling?: boolean;
 }
 
 export function clamp(v: number, min: number, max: number): number {
@@ -167,6 +170,8 @@ export function querySupportSurface(city: CityConfig, x: number, z: number, curr
     isRamp: false,
     isWater: overWater,
   };
+  const below = city.tunnels && tunnelSupport(city.tunnels, x, z, currentY, best.y);
+  if (below) best = below;
 
   const maxStepUp = 1.25;
 
@@ -417,6 +422,8 @@ export function buildSolidColliders(city: CityConfig): SolidBox[] {
       maxZ: prop.z + prop.depth * 0.5,
     });
   }
+
+  if (city.tunnels) boxes.push(...tunnelSolids(city.tunnels));
 
   return boxes;
 }

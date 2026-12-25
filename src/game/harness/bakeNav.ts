@@ -84,6 +84,7 @@ export function bakeNav(city: CityConfig): Bake {
   const clear = (box: Rect) => raster({ x0: box.x0 - 0.35, x1: box.x1 + 0.35,
     z0: box.z0 - 0.35, z1: box.z1 + 0.35 }, (id) => grid.delete(id));
   for (const box of [...keep.buildingRects, ...keep.blockers]) clear(box);
+  for (const t of city.tunnels ?? []) for (const o of t.openings) clear(rectOf(o.x, o.z, o.width, o.depth));
   for (const b of buildSolidColliders(city)) {
     raster({ x0: b.minX - 0.35, x1: b.maxX + 0.35, z0: b.minZ - 0.35, z1: b.maxZ + 0.35 }, (id) => {
       const tile = grid.get(id);
