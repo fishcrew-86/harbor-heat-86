@@ -109,6 +109,18 @@ export function getDistrictAt(city: CityConfig, x: number, z: number): string {
   return z >= city.canalMaxZ ? 'OUTSKIRTS TERRITORY' : 'HARBOR CITY';
 }
 
+/** How sharply a stunt ramp curls up: almost flat at the foot, and at the lip 2.3 times as steep as a straight ramp */
+const KICKER_CURVE = 2;
+
+/** Height above the ramp's base and slope (rise per metre) at `t`, 0 at the foot and 1 at the lip. Stunt ramps are exponential kickers; ramps you drive up onto a deck stay straight. */
+export function rampProfile(ramp: RampDef, t: number): { rise: number; slope: number } {
+  const height = ramp.topY - ramp.baseY;
+  if (ramp.category !== 'stunt' && ramp.category !== 'canal_stunt') return { rise: height * t, slope: height / ramp.length };
+  const span = Math.exp(KICKER_CURVE) - 1;
+  const grown = Math.exp(KICKER_CURVE * t);
+  return { rise: height * (grown - 1) / span, slope: height * KICKER_CURVE * grown / span / ramp.length };
+}
+
 /**
  * Exact elevation & normal on a ramp if (x, z) lies inside its footprint.
  */
@@ -128,8 +140,8 @@ export function sampleRampSurface(ramp: RampDef, x: number, z: number): { y: num
   }
 
   const t = clamp((along + halfL) / ramp.length, 0, 1);
-  const y = ramp.baseY + (ramp.topY - ramp.baseY) * t;
-  const slope = (ramp.topY - ramp.baseY) / ramp.length;
+  const { rise, slope } = rampProfile(ramp, t);
+  const y = ramp.baseY + rise;
   const nx = -ramp.dirX * slope;
   const ny = 1;
   const nz = -ramp.dirZ * slope;
