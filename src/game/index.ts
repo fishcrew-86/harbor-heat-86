@@ -224,7 +224,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
   const keepTownClock = () => saveTownClock(sim.career);
+  const sayGoodbye = () => sim.roomSync.sendLeave();
   window.addEventListener('pagehide', keepTownClock);
+  window.addEventListener('pagehide', sayGoodbye);
   let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
@@ -942,7 +944,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
     gps.canvas.hidden = !overlaysVisible;
     if (overlaysVisible || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
-        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
+        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, sim.perception.zones,
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
         Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype]?.air && !snap.localVehicle.grounded));
     }
@@ -1249,6 +1251,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
     window.removeEventListener('pagehide', keepTownClock);
+    window.removeEventListener('pagehide', sayGoodbye);
     silenceTraffic();
     postFx.dispose();
     envRT.dispose();

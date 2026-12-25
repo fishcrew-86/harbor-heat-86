@@ -15,14 +15,23 @@ export function roomHeat(ownHeat: number, room: RoomPeers): number {
 export class BridgeLockdown {
   private lastHeat = 0;
   private hostLocked = false;
+  /** Roadblocks rammed down since the bridges locked */
+  private readonly smashed = new Set<string>();
 
   /** Call every tick, and right after your own Heat changes. Only acts when the room's Heat has changed. */
   sync(career: CareerEconomyState, city: CityConfig, clock: { timeSec: number; day: number }, room: RoomPeers): void {
     const heat = roomHeat(career.heat, room);
     if (heat === this.lastHeat) return;
     this.lastHeat = heat;
+    this.smashed.clear();
     if (heat < HEAT.lockdown) this.hostLocked = false;
     updateBridgeRoadblocks(career, city, heat, clock);
+  }
+
+  /** Someone rammed through a roadblock: it stays down, also while the host's older lists still arrive */
+  smash(career: CareerEconomyState, bridgeId: string): void {
+    this.smashed.add(bridgeId);
+    career.blockedBridgeIds = career.blockedBridgeIds.filter((id) => id !== bridgeId);
   }
 
   /**
@@ -36,6 +45,6 @@ export class BridgeLockdown {
     // An empty list while someone is wanted is real only once this host has locked them (every barricade was smashed)
     if (!locked && wanted && !this.hostLocked) return;
     this.hostLocked = locked || (wanted && this.hostLocked);
-    career.blockedBridgeIds = blockedBridgeIds;
+    career.blockedBridgeIds = blockedBridgeIds.filter((id) => !this.smashed.has(id));
   }
 }
