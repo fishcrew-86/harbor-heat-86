@@ -164,6 +164,14 @@ function followRoadGraphToward(
   return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, aimAlong(route, vehicle.pos), traffic), desiredSpeed, aggressive), traffic);
 }
 
+/** Cruisers pull up beside a suspect who has stopped, close enough for the arrest (7.2 m), instead of ramming them (#639) */
+const ARREST = { suspectSpeed: 3.5, gap: 6.2, braking: 14 };
+
+function pullUp(vehicle: VehicleState, cmd: BotDriveCommand, distance: number): BotDriveCommand {
+  if (distance <= ARREST.gap) return vehicle.speed > 1 ? { ...cmd, throttle: -1, handbrake: true } : { ...IDLE_CMD, handbrake: true };
+  return vehicle.speed > Math.max(3, Math.sqrt(2 * ARREST.braking * (distance - ARREST.gap))) ? { ...cmd, throttle: -1 } : cmd;
+}
+
 /**
  * Street-following A* AI for Cyber-Precinct Police Cruisers, Autonomous Freight Vans,
  * and Hostile Street Crew Patrols.
@@ -180,7 +188,8 @@ export function computeBotVehicleInput(
   lanePatrol = false,
   traffic: readonly TrafficBody[] = [],
   zones: readonly import('./perception').SearchZone[] = [],
-  lastSeen?: Vec3
+  lastSeen?: Vec3,
+  suspectSpeed = Infinity
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -203,7 +212,10 @@ export function computeBotVehicleInput(
       bot.botState = 'police_pursuit';
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
-      return followRoadGraphToward(city, vehicle, lastSeen ?? localAgent.pos, chaseSpeed, heat >= HEAT.aggressive, [], traffic);
+      const goal = lastSeen ?? localAgent.pos;
+      const cmd = followRoadGraphToward(city, vehicle, goal, chaseSpeed, heat >= HEAT.aggressive, [], traffic);
+      return suspectSpeed < ARREST.suspectSpeed && Math.abs(goal.y - vehicle.pos.y) < 2.5 && distXZ(goal, localAgent.pos) < 3
+        ? pullUp(vehicle, cmd, distXZ(vehicle.pos, goal)) : cmd;
     }
     if (zones.length) {
       bot.botState = 'search';
