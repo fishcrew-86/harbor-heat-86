@@ -1,6 +1,7 @@
 import type { RampDef } from '../data/types';
 import * as THREE from 'three';
 import { HALL_COLUMN_ID } from '../data/cityHall';
+import { OUTSIDE_SOLID_ID } from '../data/roomSolids';
 import { airDropBeacons, beaconFootBoxes, marshTrailGate, WAYFINDING_POST_ID } from '../data/wayfindingPosts';
 import { streetLayout } from '../data/streetLayout';
 import { batchStaticMeshes, fillsLater } from '../render/staticBatcher';
@@ -71,6 +72,20 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
       const me = h.sim.getLocalAgent();
       expect(!me.vehicleId, 'should be on foot');
       const walked = throughPosts(h, [...posts, ...beacons], me, 0.5);
+      expect(!walked.length, `walked through ${walked.join(', ')}`);
+    },
+  },
+  {
+    name: "world: nobody walks or drives through the police globes, the casino's planters, the depot's posts or the lockup's columns",
+    run: (h) => {
+      const posts: Spot[] = h.sim.city.props.filter((p) => p.id.startsWith(OUTSIDE_SOLID_ID));
+      expect(posts.length === 14, `${posts.length} pieces found`);
+      const drove = throughPosts(h, posts, h.sim.getLocalVehicle()!, 1);
+      expect(!drove.length, `drove through ${drove.join(', ')}`);
+      h.press('enter_exit');
+      const me = h.sim.getLocalAgent();
+      expect(!me.vehicleId, 'should be on foot');
+      const walked = throughPosts(h, posts, me, 0.5);
       expect(!walked.length, `walked through ${walked.join(', ')}`);
     },
   },

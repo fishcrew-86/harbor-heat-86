@@ -6,9 +6,11 @@ import type { CityConfig, PropDef } from './types';
  * coffee tables drawn just under it are listed at 0.55 m, like the low tables in furniture.ts.
  */
 export const ROOM_SOLID_ID = 'room_solid_';
+/** The pieces that stand outside, by a building's doors */
+export const OUTSIDE_SOLID_ID = `${ROOM_SOLID_ID}outside_`;
 
-/** Name, x and z from the building's middle, width (x), depth (z), height */
-type Solid = [name: string, x: number, z: number, w: number, d: number, h: number];
+/** Name, x and z from the building's middle, width (x), depth (z), height, and how far up its floor is */
+type Solid = [name: string, x: number, z: number, w: number, d: number, h: number, floor?: number];
 
 const at = (name: string, spots: [number, number][], w: number, d: number, h: number): Solid[] =>
   spots.map(([x, z], i) => [`${name}_${i}`, x, z, w, d, h]);
@@ -28,6 +30,7 @@ const ROOMS: Record<string, Solid[]> = {
   bldg_front_laundromat: [
     ['seats', 2.6, -3.3, 4.3, 0.6, 1.05],
     ['cartons', -4.9, 6.3, 0.9, 1.2, 1],
+    ['mop_bucket', -3.4, 6.6, 0.45, 0.4, 0.55],
   ],
   bldg_fence: at('chair', [[2.6, 4.7], [6.5, 3.4]], 0.6, 0.6, 1.1),
   bldg_pierlight_casino: [
@@ -47,10 +50,12 @@ const ROOMS: Record<string, Solid[]> = {
     ['vault_door', 9.85, -1.62, 2.3, 0.35, 2.9],
     ['offcut_bin', 16.5, -2.9, 0.6, 0.6, 0.7],
     ['rope', 8, 6.1, 1.6, 0.2, 0.95],
+    ['hand_truck', 13.25, 6.5, 0.7, 0.5, 1.3],
   ],
   bldg_armored_depot: [
     ['cash_pallet', -12.8, 9.6, 1.2, 1, 0.66],
     ['waiting_chairs', 17.1, -5.7, 0.6, 2.4, 1.1],
+    ['operator_chair', 15.25, -7.4, 0.7, 0.6, 1.3, 4.5],
   ],
   bldg_evidence_lockup: [
     ['file_boxes', -13.7, 7.2, 2.2, 0.4, 1.1],
@@ -61,6 +66,7 @@ const ROOMS: Record<string, Solid[]> = {
     ['typing_desk', -8, 9.5, 1.8, 0.9, 0.8],
     ['typing_chair', -8, 10.6, 0.5, 0.5, 1],
     ['archive_boxes', -9, 11.4, 1.7, 0.4, 0.7],
+    ['bin', 5.3, 12.2, 0.6, 0.6, 0.6],
   ],
   ...Object.fromEntries([1, 2, 3].map((n): [string, Solid[]] => [`private_hangar_${n}`, [['engine_stand', -6, -10.1, 0.9, 1.2, 1.7]]])),
   bldg_synchem_lab: [['drum_pallet', 11.8, 10.8, 1.1, 1, 1.1]],
@@ -71,10 +77,18 @@ const ROOMS: Record<string, Solid[]> = {
   ],
 };
 
+const OUTSIDE: Record<string, Solid[]> = {
+  bldg_police_hq: at('globe', [[17.9, -3.02], [17.9, 3.02]], 0.65, 0.65, 2),
+  bldg_pierlight_casino: at('planter', [[12.2, 11.8], [17, 11.8]], 0.7, 0.7, 1.6),
+  bldg_armored_depot: at('post', [-9, -7, -5, -3, 3, 5, 7, 9].map((z): [number, number] => [21.5, z]), 0.34, 0.34, 1),
+  bldg_evidence_lockup: at('column', [[-3.2, 14.6], [3.2, 14.6]], 0.64, 0.64, 4.1),
+};
+
 export function addRoomSolids(city: CityConfig): CityConfig {
-  const solids = city.buildings.flatMap((b) => (ROOMS[b.id] ?? []).map(([name, x, z, width, depth, height]): PropDef => ({
-    id: `${ROOM_SOLID_ID}${b.id}_${name}`, kind: 'counter', x: b.x + x, z: b.z + z, baseY: b.baseY,
-    width, depth, height, yaw: 0, color: 0, solid: true,
-  })));
-  return { ...city, props: [...city.props, ...solids] };
+  const place = (prefix: string, pieces: Record<string, Solid[]>) => city.buildings.flatMap((b) => (pieces[b.id] ?? [])
+    .map(([name, x, z, width, depth, height, floor = 0]): PropDef => ({
+      id: `${prefix}${b.id}_${name}`, kind: 'counter', x: b.x + x, z: b.z + z, baseY: b.baseY + floor,
+      width, depth, height, yaw: 0, color: 0, solid: true,
+    })));
+  return { ...city, props: [...city.props, ...place(ROOM_SOLID_ID, ROOMS), ...place(OUTSIDE_SOLID_ID, OUTSIDE)] };
 }
