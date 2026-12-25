@@ -187,10 +187,14 @@ export class RoomSyncAdapter {
       this.callbacks.onHostWorldSync?.(msg.blockedBridgeIds);
     } else if (msg.type === 'glass') {
       if (msg.peerId === this.peerId || !Array.isArray(msg.ids)) return;
-      if (msg.forPeer !== undefined) {
-        if (msg.forPeer !== this.peerId) return;
-      } else if (msg.peerId !== [this.peerId, ...this.peers.keys()].sort()[0]) return;
-      this.callbacks.onGlass?.(msg.ids, msg.forPeer !== undefined);
+      const history = msg.forPeer !== undefined;
+      if (history && msg.forPeer !== this.peerId) return;
+      this.callbacks.onGlass?.(msg.ids, history);
+      if (history && this.crew) {
+        // what broke here while the line was down
+        const known = new Set(msg.ids);
+        this.sendGlassBreak(Array.from(this.callbacks.brokenPanes?.() ?? []).filter((id) => !known.has(id)));
+      }
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
@@ -236,8 +240,9 @@ export class RoomSyncAdapter {
     }
   }
 
-  sendGlassBreak(id: string): void {
-    if (this.isHost) this.transmit({ type: 'glass', peerId: this.peerId, ids: [id] });
+  /** Whoever breaks a window says so. Every game skips panes it already has broken, so two at once are still one. */
+  sendGlassBreak(ids: string[]): void {
+    if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, ids });
   }
 
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
