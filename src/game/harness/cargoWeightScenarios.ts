@@ -179,7 +179,7 @@ export const cargoWeightScenarios: CargoScenario[] = [
     },
   },
   {
-    name: 'cargo weight (#7): loaded bush plane needs longer takeoff roll and climbs slower than empty',
+    name: 'cargo weight (#7): loaded bush plane needs a longer takeoff roll, climbs slower, turns wider and stops longer than empty',
     run: () => {
       const city = flatCity();
       const emptyPlane = makeVehicle('plane-empty', 'plane');
@@ -229,6 +229,31 @@ export const cargoWeightScenarios: CargoScenario[] = [
         `loaded plane should climb slower (${climbLoaded.pos.y.toFixed(1)}m vs ${climbEmpty.pos.y.toFixed(1)}m)`
       );
       expect(climbLoaded.pos.y > 40, `loaded plane should still climb cleanly, got ${climbLoaded.pos.y.toFixed(1)}m`);
+
+      // 3. A loaded plane flies slower, but still needs more room to turn and to stop
+      /** Metres flown per radian turned in a settled full-power bank */
+      const turnRadius = (loaded: boolean): number => {
+        const p = makeVehicle('plane-turn', 'plane');
+        if (loaded) { p.trunkSlots = ['c1', 'c2', 'c3']; p.cargoMassKg = 225; }
+        Object.assign(p, { grounded: false, pos: pt(0, 0, 150), speed: 50, power: 1 });
+        const bank = () => stepVehiclePhysics(p, emptyInput({ throttle: 1, steer: 1 }), city, [], 1 / 60);
+        for (let i = 0; i < 900; i++) bank();
+        const yaw = p.yaw;
+        bank();
+        return (p.speed / 60) / Math.abs(p.yaw - yaw);
+      };
+      const wide = turnRadius(true), tight = turnRadius(false);
+      expect(wide > tight * 1.05, `loaded plane should turn wider (${wide.toFixed(0)}m vs ${tight.toFixed(0)}m)`);
+
+      const stopRoll = (loaded: boolean): number => {
+        const p = makeVehicle('plane-stop', 'plane');
+        if (loaded) { p.trunkSlots = ['c1', 'c2', 'c3']; p.cargoMassKg = 225; }
+        Object.assign(p, { speed: 32, power: 0 });
+        for (let i = 0; i < 900 && p.speed > 0; i++) stepVehiclePhysics(p, emptyInput({ handbrake: true }), city, [], 1 / 60);
+        return p.pos.z;
+      };
+      const long = stopRoll(true), short = stopRoll(false);
+      expect(long > short + 3 && long < 50, `loaded plane should need more runway to stop, but fit the island strips (${long.toFixed(0)}m vs ${short.toFixed(0)}m)`);
     },
   },
 ];

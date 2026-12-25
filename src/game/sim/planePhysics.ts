@@ -54,7 +54,7 @@ export function stepPlanePhysics(
 
   if (v.grounded) {
     // taxi and take-off roll
-    speed += (thrust - DRAG * speed * speed - (input.handbrake ? 12 : 0.6)) * dt;
+    speed += (thrust - DRAG * speed * speed - (input.handbrake ? 12 * cargo.brakeScale : 0.6)) * dt;
     if (input.throttle < -0.05 && (v.power ?? 0) <= 0.01) speed -= 6 * dt;
     speed = Math.max(0, speed);
     const steerRate = clamp(speed / 6, 0, 1) * lerp(1, 0.25, clamp(speed / effRotateSpeed, 0, 1));
@@ -75,7 +75,7 @@ export function stepPlanePhysics(
     const targetRoll = steer * 0.75;
     v.roll = lerp(v.roll, targetRoll, clamp(dt * (Math.abs(steer) > 0.05 ? 2.2 : 1.4), 0, 1));
     // arcade: a turn about 2.5x tighter than real physics, so a full circle fits over a few city blocks
-    v.yaw += -(TURN_BOOST * GRAVITY * Math.tan(v.roll) / Math.max(speed, 16)) * dt;
+    v.yaw += -(TURN_BOOST * cargo.turnScale * GRAVITY * Math.tan(v.roll) / Math.max(speed, 16)) * dt;
     // pitch: the stick moves the nose; let go and it settles into gentle level flight; a stall drops it
     let climbTarget = pitchIn > 0 ? pitchIn * 0.55 * cargo.climbScale : pitchIn * 0.55;
     if (Math.abs(pitchIn) < 0.05) climbTarget = 0.02;

@@ -18,6 +18,9 @@ export interface PlaneCargoFactors {
   rotateSpeedScale: number;
   climbScale: number;
   stallSpeedScale: number;
+  /** A loaded plane flies slower, which alone would turn it tighter and stop it shorter: these outweigh that */
+  turnScale: number;
+  brakeScale: number;
 }
 
 /**
@@ -76,6 +79,8 @@ export function computePlaneCargoFactors(loadRatio: number): PlaneCargoFactors {
     rotateSpeedScale: Math.min(1.24, 1 + 0.16 * r),
     climbScale: Math.max(0.60, 1 - 0.28 * r),
     stallSpeedScale: Math.min(1.16, 1 + 0.10 * r),
+    turnScale: 1 - 0.32 * r,
+    brakeScale: 1 - 0.15 * r,
   };
 }
 
