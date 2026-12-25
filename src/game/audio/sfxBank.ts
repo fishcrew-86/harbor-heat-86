@@ -13,6 +13,8 @@
  * Live gameplay plays them through src/game/audio/sfxPlayer.ts (pickup, trunk load, payout).
  */
 
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { PREVIEW_SEC, previewEngine } from './engineAudio';
 import { GUN_SFX } from './gunSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
@@ -121,6 +123,13 @@ function bodyThud(ctx: BaseAudioContext, out: AudioNode, t0: number, level: numb
   noise(ctx, muffle, t0 + 0.06, 0.22, 'lowpass', 180, 1.3 * level, 0.6);
   noise(ctx, muffle, t0 + 0.02, 0.34, 'bandpass', 620, 0.5 * level, 0.5);
 }
+
+/** Each vehicle's engine from starting up to pulling away and stopping, for listening; the game runs them live (engineAudio.ts) */
+const ENGINE_PREVIEWS: Record<string, SfxDef> = Object.fromEntries(Object.values(VEHICLE_ARCHETYPES).map(({ id, name, maxSpeed }) => [`engine_${id}`, {
+  description: `${name}: starts, idles, pulls away through the gears, lifts off and stops`,
+  durationSec: PREVIEW_SEC,
+  render: previewEngine(id, maxSpeed),
+}]));
 
 export const SFX_BANK: Record<string, SfxDef> = {
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
@@ -265,6 +274,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
     },
   },
   ...GUN_SFX,
+  ...ENGINE_PREVIEWS,
   ...MASK_SFX,
   hit_marker: {
     description: 'Hit confirmation tick when a shot lands on a person',

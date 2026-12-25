@@ -49,7 +49,8 @@ import { GunFx } from './render/gunFx';
 import { MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
-import { bindAudioUnlock, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
+import { bindAudioUnlock, createEngineAudio, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
+import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
@@ -217,8 +218,11 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (!sim.traffic) traffic.root.visible = false;
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
+  let engineAudio: ReturnType<typeof createEngineAudio>;
   const silenceTraffic = () => trafficAudio?.stop();
+  const silenceEngines = () => engineAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
+  document.addEventListener('visibilitychange', silenceEngines); // no frames run while hidden
   const keepTownClock = () => saveTownClock(sim.career);
   window.addEventListener('pagehide', keepTownClock);
   let disposed = false;
@@ -644,6 +648,19 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (!car || !vis) return null;
     const { pos, yaw, pitch, roll } = vis.motion;
     return { ...car, pos, yaw, pitch, roll };
+  };
+
+  /** The engine the player drives or rides behind, and friends' (#238) */
+  const crewEngines = (): RunningEngine[] => {
+    const mine = sim.getLocalVehicle();
+    const engines: RunningEngine[] = mine && !mine.disabled ? [{ id: mine.id, kind: mine.archetype, pos: mine.pos, vel: mine.vel, speed: mine.speed, revs: mine.rpm, own: true }] : [];
+    for (const p of sim.roomSync.peers.values()) {
+      const vis = p.inVehicle && peerMeshes.get(p.peerId);
+      if (!vis) continue;
+      const { pos, yaw } = vis.motion;
+      engines.push({ id: p.peerId, kind: p.archetype, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, speed: p.speed, revs: revsAtSpeed(p.speed, VEHICLE_ARCHETYPES[p.archetype].maxSpeed), own: sim.rideAlong.ride?.driverId === p.peerId });
+    }
+    return engines;
   };
 
   /** Everyone aboard shows in their seat (#238): drivers at the wheel or helm, and passengers wherever they ride */
@@ -1085,11 +1102,15 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
     updateTrafficMeshes();
+    const { camera } = cameraRig;
+    camera.updateMatrixWorld();
+    const axes = camera.matrixWorld.elements;
+    if (!paused && !document.hidden) {
+      engineAudio ??= createEngineAudio();
+      engineAudio?.update(crewEngines(), { position: camera.position, rightX: axes[0], rightZ: axes[2] }, cameraRig.playMode === 'driver');
+    } else silenceEngines();
     if (sim.traffic && sim.roomSync.isHost && !paused && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
-      const camera = cameraRig.camera;
-      camera.updateMatrixWorld();
-      const axes = camera.matrixWorld.elements;
       trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2] });
     } else silenceTraffic();
     skyDome.position.copy(cameraRig.camera.position);
@@ -1167,8 +1188,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
+    document.removeEventListener('visibilitychange', silenceEngines);
     window.removeEventListener('pagehide', keepTownClock);
     silenceTraffic();
+    silenceEngines();
     postFx.dispose();
     envRT.dispose();
     renderer.dispose();
