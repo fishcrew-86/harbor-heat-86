@@ -3,6 +3,12 @@ import { FIRST_CONTROLS } from '../data/controls';
 import { cleanName, hasPlayed, NAME_MAX, NO_NAME, saveName, savedName } from '../modes/joining';
 import { keycaps } from './keycaps';
 
+/** What the card says when this garage is, or was, open in another tab (#574) */
+const NOTICES = {
+  taken: { title: 'Already open in another tab', body: 'If you play here, the other tab saves and stops. You keep your money and progress.', button: 'Play here instead' },
+  moved: { title: 'Your game moved to another tab', body: 'You can close this tab. If you bring the game back, the other tab saves and stops. You keep your money and progress.', button: 'Bring it back here' },
+};
+
 /**
  * What you see before you spawn (#563). It is on screen before the game code loads, and nothing here moves by script,
  * so it keeps looking alive while the browser is busy building the town.
@@ -16,6 +22,8 @@ export class JoinScreen {
   private enter: ((name: string) => void) | null = null;
   /** Start was pressed before the town was ready */
   private waiting = false;
+  /** Set while the card asks about another tab */
+  private answered: (() => void) | null = null;
 
   constructor(host: HTMLElement) {
     const back = hasPlayed();
@@ -26,6 +34,7 @@ export class JoinScreen {
       <div class="fs-join-col">
         <h1 class="fs-logo"><span>HARBOR</span><span>HEAT <i>’86</i></span></h1>
         <form class="fs-join-card">
+          <div class="fs-notice" role="alert"></div>
           <label for="fs-name">Your name</label>
           <input id="fs-name" maxlength="${NAME_MAX}" placeholder="${NO_NAME}" aria-describedby="fs-no-name" autocomplete="off" spellcheck="false">
           <p id="fs-no-name" class="fs-hint">Leave it empty and you’ll be called ${NO_NAME}.</p>
@@ -41,8 +50,10 @@ export class JoinScreen {
     this.input.value = name;
     this.root.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
-      this.waiting = true;
-      this.go();
+      this.root.classList.remove('fs-asking');
+      this.start();
+      this.answered?.();
+      this.answered = null;
     });
     host.appendChild(this.root);
     // One key gets a returning player in; a new one can type a name first
@@ -57,7 +68,29 @@ export class JoinScreen {
     this.go();
   }
 
+  /** Go in as soon as the town is ready */
+  start(): void {
+    this.waiting = true;
+    this.go();
+  }
+
+  /** Swaps the name card for a notice, until the player presses its button (#574) */
+  ask(notice: keyof typeof NOTICES): Promise<void> {
+    const { title, body, button } = NOTICES[notice];
+    this.waiting = this.button.disabled = this.input.disabled = false;
+    this.root.querySelector('.fs-notice')!.innerHTML = `<h2>${title}</h2><p>${body}</p>`;
+    this.button.innerHTML = `${button} <kbd>Enter</kbd>`;
+    this.root.classList.add('fs-asking');
+    this.button.focus();
+    return new Promise((done) => { this.answered = done; });
+  }
+
+  close(): void {
+    this.root.remove();
+  }
+
   fail(): void {
+    this.root.classList.remove('fs-asking');
     this.root.classList.add('fs-failed');
     this.button.disabled = true;
     this.status.textContent = 'The game could not start. Reload the page, or try another browser.';
