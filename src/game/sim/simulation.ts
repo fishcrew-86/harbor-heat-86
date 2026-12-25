@@ -120,6 +120,7 @@ import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleC
 import { openShopFronts, ShopGlass } from './shopGlass';
 import { computeBotVehicleInput, driveToLane, inspectionChance } from './botAI';
 import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
+import { SharedPolice } from './sharedPolice';
 import {
   cashInCarriedItems,
   createItem,
@@ -484,6 +485,7 @@ export class GameSimulation {
   readonly sharedLoot: SharedLoot;
   private policeRespawnTimers: Map<string, number> = new Map();
   private readonly policeFleet = new PoliceFleet();
+  private readonly sharedPolice = new SharedPolice();
   private noCarBoxes?: SolidBox[];
   private raidHoldSec = 0;
   private chopShopCooldownSec = 0;
@@ -3305,6 +3307,7 @@ export class GameSimulation {
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         riding: this.rideAlong.ride ?? undefined,
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
+        ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec),
       },
       this.career.blockedBridgeIds,
       dt
