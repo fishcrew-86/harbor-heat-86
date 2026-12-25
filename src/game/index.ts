@@ -487,11 +487,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     }
     if (!keys.has(code)) {
       edgePress.add(code);
-      if (code === 'KeyC') cameraRig.togglePlayMode();
+      const inMenu = hud.isAnyModalBlockingPointer(); // these two act on the game behind it
+      if (code === 'KeyC' && !inMenu) cameraRig.togglePlayMode();
       if (code === 'KeyH') hud.toggleHelp();
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
-      if (code === 'KeyB') sim.hideoutTogglePlacementMode();
+      if (code === 'KeyB' && !inMenu) sim.hideoutTogglePlacementMode();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         sim.hideoutCancelPlacement();
