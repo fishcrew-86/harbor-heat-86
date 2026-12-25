@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { catchesLamps } from './lampLight';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import crew1Url from '../../assets/models/crew_1.glb?url';
@@ -34,9 +35,9 @@ function crewMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNightLight = nightLight;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vNightLight;')
-      .replace('#include <emissivemap_fragment>', 'float lamp = max(0.0, dot(normal, normalize(vec3(-0.55, 0.5, 0.67))));\ntotalEmissiveRadiance *= diffuseColor.rgb * vNightLight * (0.12 + 0.88 * lamp * lamp);');
+      .replace('#include <emissivemap_fragment>', 'float lamp = max(0.0, dot(normal, normalize(vec3(-0.55, 0.5, 0.67))));\ntotalEmissiveRadiance *= diffuseColor.rgb * vNightLight * (0.12 + 0.88 * lamp * lamp);\n#include <emissivemap_fragment>');
   };
-  return cloth;
+  return catchesLamps(cloth); // after the night light, which only dims the glow above it
 }
 
 /** Joins a part's pieces into one mesh, so a whole character costs about a dozen draw calls */
