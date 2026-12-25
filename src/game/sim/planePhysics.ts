@@ -4,7 +4,8 @@ import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type Sol
 
 /**
  * Arcade bush plane (#255, ADR-008): fun first, like the cars and the boat.
- * - W/S set the engine's power; on the ground the plane taxis, A/D steer the nosewheel and Space brakes.
+ * - W/S set the engine's power; on the ground the plane taxis, A/D steer the nosewheel and Space brakes. Holding S
+ *   once it stands still backs it up slowly, or one that rolled nose first up to a wall could never leave.
  * - Past rotation speed, pulling the nose up (mouse up, or R) lifts it off.
  * - In the air A/D bank it into a turn, the nose follows pitch input, and with the controls let go it rolls level
  *   and eases into level flight. Too slow and it stalls: the nose drops until it has the speed to fly again.
@@ -21,6 +22,8 @@ const LAND_SINK = 4.5;
 const LAND_NOSE = 0.28;
 const LAND_ROLL = 0.35;
 const TURN_BOOST = 2.5;
+/** Backing up on the ground (m/s) */
+const REVERSE_MAX = 2.5;
 
 export interface PlaneStepEvents {
   onCrash?: (v: VehicleState, why: string) => void;
@@ -44,16 +47,23 @@ export function stepPlanePhysics(
   v.steerAngle = lerp(v.steerAngle, steer, clamp(dt * 6, 0, 1));
   // v.pitch is drawn with + = nose down, so the climb angle is its negative
   let climb = -v.pitch;
-  let speed = Math.max(0, v.speed);
+  let speed = v.grounded ? v.speed : Math.max(0, v.speed);
   const health = 0.75 + 0.25 * (v.health / v.maxHealth);
   const thrust = (v.power ?? 0) * spec.accelForce * health;
 
   if (v.grounded) {
     // taxi and take-off roll
-    speed += (thrust - DRAG * speed * speed - (input.handbrake ? 12 : 0.6)) * dt;
-    if (input.throttle < -0.05 && (v.power ?? 0) <= 0.01) speed -= 6 * dt;
-    speed = Math.max(0, speed);
-    const steerRate = clamp(speed / 6, 0, 1) * lerp(1, 0.25, clamp(speed / ROTATE_SPEED, 0, 1));
+    const back = alive && input.throttle < -0.05 && (v.power ?? 0) <= 0.01;
+    if (speed <= 0 && back && !input.handbrake) {
+      speed = Math.max(-REVERSE_MAX, speed - 3 * dt);
+    } else if (speed < 0) {
+      speed = Math.min(0, speed + (thrust + (input.handbrake ? 12 : 3)) * dt);
+    } else {
+      speed += (thrust - DRAG * speed * speed - (input.handbrake ? 12 : 0.6)) * dt;
+      if (back) speed -= 6 * dt;
+      speed = Math.max(0, speed);
+    }
+    const steerRate = clamp(speed / 6, -1, 1) * lerp(1, 0.25, clamp(speed / ROTATE_SPEED, 0, 1));
     v.yaw += -v.steerAngle * 1.1 * steerRate * dt;
     v.roll = lerp(v.roll, 0, clamp(dt * 6, 0, 1));
     // a tail-dragger sits a little nose-up until the tail lifts on the roll
@@ -154,7 +164,8 @@ export function stepPlanePhysics(
       return;
     }
     const vn = v.vel.x * col.normalX + v.vel.z * col.normalZ;
-    if (vn < 0) v.speed = Math.max(0, v.speed * 0.3);
+    // only the part going into the wall is lost, so a plane squeezed in between two things can still crawl out
+    if (vn < 0) v.speed -= vn * (fx * col.normalX + fz * col.normalZ);
   }
 
   v.gear = 1;
