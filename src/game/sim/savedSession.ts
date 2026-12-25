@@ -42,7 +42,8 @@ interface Session {
   /** An older build keeps this session but moves the career on; then the two clocks differ and the session is void */
   clock: { timeSec: number; day: number } | null;
   me: Pick<AgentState, 'pos' | 'yaw' | 'pitch' | 'health' | 'slots' | 'activeSlot' | 'vehicleId'>;
-  riding: boolean;
+  /** The friend whose passenger they were. Older saves only say that there was one. */
+  riding: string | boolean;
   cars: SavedCar[];
   bots: SavedBot[];
   items: ItemEntity[];
@@ -89,7 +90,7 @@ function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number
     v: VERSION, at, tab,
     clock: sim.career.townClock ?? null,
     me: { pos: me.pos, yaw: me.yaw, pitch: me.pitch, health: me.health, slots: me.slots, activeSlot: me.activeSlot, vehicleId: me.vehicleId },
-    riding: sim.rideAlong.ride !== null,
+    riding: sim.rideAlong.ride?.driverId ?? false,
     cars: saveCars(sim, bots),
     bots: bots.map(({ id, pos, yaw, vehicleId, alive, health, botState, botHostileToLocal }) =>
       ({ id, pos, yaw, vehicleId, alive, health, botState, botHostileToLocal })),
@@ -349,7 +350,14 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
   const say = sim.sandbox.pushEvent;
   sim.sandbox.eventLog = [];
   say("Welcome back. You're where you left off.", 'gold');
-  if (session.riding) say('Your ride moved on without you.', 'info');
+  if (session.riding) {
+    const beside = me.pos;
+    me.pos = vec(session.me.pos); // a boat's seat is not on dry ground
+    if (!sim.rideAlong.resume(String(session.riding), me, sim.vehicles, sim.items, sim['solidColliders'])) {
+      me.pos = beside;
+      say('Your ride moved on without you.', 'info');
+    }
+  }
   if (job?.kind === 'taxi') {
     if (restoreFare(sim, session, cars)) Object.assign(career, { activeFreightJob: job, pinnedWaypoint: pin });
     else say('Your cab fare was cancelled.', 'info');

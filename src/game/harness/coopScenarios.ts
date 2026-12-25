@@ -136,6 +136,38 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
     }),
   },
   {
+    name: "co-op (#238): a rider who reloads is back in the friend's car, unless it has driven off",
+    run: coop('server', (room) => {
+      const a = room.join('a', { delayMs: 40 });
+      a.sim.setPlayerName('Vinnie');
+      let b = room.join('b', { delayMs: 40 });
+      let session = room.click(b, (sim) => new SavedSession(sim));
+      room.click(b, () => session.start());
+      room.recount(b);
+      boardFriend(room, b, a);
+      room.tick(0.5);
+      const reload = (away: () => void) => {
+        room.click(b, () => session.leave());
+        room.recount(b);
+        const storage = room.leave(b);
+        away();
+        b = room.join('b', { delayMs: 40, storage });
+        session = room.click(b, (sim) => new SavedSession(sim));
+        expect(room.click(b, () => session.start()), 'the session should resume');
+        room.recount(b);
+        room.tick(0.5);
+      };
+      reload(() => room.tick(1));
+      expect(b.sim.rideAlong.ride?.driverId === 'a' && seen(a, 'b')?.riding, `b should sit in Vinnie's car, the prompt says "${b.observe().prompt}"`);
+      expect(!said(b, 'moved on'), 'the ride is still here');
+
+      const from = { ...carOf(a).pos };
+      reload(() => room.tick(4, [[a, { throttle: 1 }]]));
+      expect(gap(carOf(a).pos, from) > 10, 'Vinnie should have driven off');
+      expect(!b.sim.rideAlong.ride && !me(b).vehicleId && said(b, 'moved on without you') && gap(me(b).pos, from) < 5, 'b stands where the car was');
+    }),
+  },
+  {
     name: 'co-op (#566): two friends take the last seat in the same moment, and one gets it',
     run: coop('relay', (room) => {
       const [a, b, c] = ['a', 'b', 'c'].map((n) => room.join(n, { delayMs: 60 }));
