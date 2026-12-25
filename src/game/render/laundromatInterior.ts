@@ -10,6 +10,7 @@ export function dressLaundromat(group: THREE.Group): void {
   const orange = std(0xd9772f, 0.6);
   const chrome = std(0xb9c2c6, 0.25, 0.7);
   const steel = std(0x707b80, 0.4, 0.5);
+  const wallRail = std(0x9aa3a6, 0.75); // not shiny: a thin bright edge breaks up into white specks
   const dark = std(0x24292d, 0.5, 0.3);
   const enamel = std(0xe9ebe6, 0.4);
   const wood = std(0x6b4a34, 0.65);
@@ -62,11 +63,11 @@ export function dressLaundromat(group: THREE.Group): void {
     floor.receiveShadow = true;
     group.add(floor);
   }
-  // wall linings: teal tile below a chrome rail, cream above (the east wall is split round the street door)
+  // wall linings: teal tile below a steel rail, cream above (the east wall is split round the street door)
   const lining = (w: number, d: number, x: number, z: number) => {
     box(teal, w, 1.3, d, x, 0.65, z);
     box(cream, w, CEIL - 1.3, d, x, 1.3 + (CEIL - 1.3) / 2, z);
-    box(chrome, w + 0.03, 0.06, d + 0.03, x, 1.3, z);
+    box(wallRail, w + 0.03, 0.06, d + 0.03, x, 1.3, z);
   };
   lining(16.4, 0.06, 0, -7.17);
   lining(16.4, 0.06, 0, 7.17);
@@ -212,8 +213,14 @@ export function dressLaundromat(group: THREE.Group): void {
   cyl(dark, 0.09, 0.04, -7.6, 0.87, 0.4);
   cyl(chrome, 0.02, 0.45, -7.6, 1.08, 0.4);
   cyl(green, 0.13, 0.12, -7.5, 1.3, 0.4);
-  box(dark, 0.55, 0.08, 0.55, -5.9, 0.5, -0.6); // the chair
-  box(dark, 0.08, 0.65, 0.55, -5.62, 0.85, -0.6);
+  const vinyl = std(0x9c4a32, 0.7);
+  box(vinyl, 0.55, 0.1, 0.55, -5.9, 0.52, -0.6); // the chair, in worn red vinyl: all black, its back looked like a loose slab
+  box(vinyl, 0.09, 0.68, 0.52, -5.62, 0.86, -0.6);
+  for (const z of [-0.8, -0.4]) box(chrome, 0.03, 0.6, 0.04, -5.56, 0.76, z);
+  for (const z of [-0.89, -0.31]) { // armrests, from the seat up and back into the backrest
+    box(chrome, 0.04, 0.24, 0.03, -6.08, 0.65, z);
+    box(dark, 0.5, 0.04, 0.05, -5.87, 0.78, z);
+  }
   cyl(chrome, 0.04, 0.45, -5.9, 0.25, -0.6);
   for (const a of [0, Math.PI / 3, -Math.PI / 3]) box(dark, 0.62, 0.05, 0.07, -5.9, 0.1, -0.6).rotation.y = a;
   // the safe, ajar, with money inside
