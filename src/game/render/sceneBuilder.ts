@@ -23,6 +23,7 @@ import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
+import { dressExteriors, exitBridgeParts, gantryParts, hasExteriorArt, serviceBridgeParts, type BuiltBuilding } from './exteriorArt';
 import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
 import { onSidewalk, rectOf, SIDEWALK_TOP, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
@@ -32,9 +33,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { keepCockpitsDry } from './boatMesh';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
+import { lampPart, StreetArt } from './streetArt';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
-import { applyWorldTopUVs, getAsphaltMaps, getWaterMaps } from './surfaceTextures';
+import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
@@ -61,6 +63,8 @@ export interface BuiltCityScene {
   billboardGroup: THREE.Group;
   billboardScreens: THREE.Mesh[];
   dynamicRoots: THREE.Object3D[];
+  /** Shown and hidden, or moved, as the game runs */
+  comeAndGo: THREE.Object3D[];
   updateBillboards: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
@@ -79,6 +83,13 @@ function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshS
     metalness,
     flatShading: true,
   });
+}
+
+/** A `flatMat` with a ground texture over its colour; the mesh needs `applyWorldTopUVs(..., GROUND_UV)` */
+function groundMatOf(color: number, map: THREE.Texture | null): THREE.MeshStandardMaterial {
+  const m = flatMat(color, 0.94, 0.02);
+  m.map = map;
+  return m;
 }
 
 /**
@@ -112,7 +123,7 @@ function createSignTexture(title: string, subtitle?: string, bgHex = '#1e3a5f', 
   ctx.fillStyle = '#f8fafc';
   ctx.textAlign = 'center';
   ctx.font = `bold ${titleSize}px monospace`;
-  ctx.fillText(title, 256, subtitle ? 58 : 76, 472);
+  ctx.fillText(title, 256, subtitle ? 58 : 64 + titleSize * 0.36, 472);
 
   if (subtitle) {
     ctx.fillStyle = '#fcd34d';
@@ -365,7 +376,7 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
     }
   }
   // a hangar is lit by its own white striplights, not tinted by its trim colour (#234)
-  const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
+  const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : intr.role === 'hideout' ? new THREE.Color(b.accentColor ?? 0xffc878).lerp(new THREE.Color(0xfff1dc), 0.8) : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
   // the laundromat, the fence and the lab light themselves, under ceilings that hang near this height
   if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && intr.dressing !== 'synchem_lab' && !dressShop) group.add(interiorLight);
@@ -430,10 +441,12 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
       const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), dressShop && rotY === 0 ? clearGlass : glass);
       wg.add(pane);
       pane.userData.shopGlass = id;
+      pane.userData.glassPane = true;
       if (dressShop && rotY === 0) {
         const glow = new THREE.Mesh(new THREE.PlaneGeometry(w, h), nightGlow);
         glow.position.z = 0.05;
         glow.userData.shopGlass = id;
+        glow.userData.glassGlow = true;
         wg.add(glow);
         // brightest against the wall and fading outward: half of the round falloff, its centre on the wall
         const fan = new THREE.PlaneGeometry(w * 1.7, 3.6);
@@ -568,14 +581,23 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
     }
   }
   // Facade sign on the south (+z) face and, for wide towers, the east face.
+  // Over the doors of a walk-in building it fits between the entrance canopy and the roof band.
+  const over = (side: DoorSide, w: number, y: number): [w: number, y: number] => {
+    const foot = b.height - (b.roofDriveable ? 0.75 : 1.3);
+    if (b.interior?.dressing !== 'walk_in' || b.interior.doorSide !== side || y - w / 8 > 3.4) return [w, y];
+    const h = Math.min(w / 4, foot - 3.4);
+    return [h * 4, Math.max(3.4 + h / 2, Math.min(y, foot - h / 2))];
+  };
   const signW = Math.min(b.width - 2, 14);
   if (signW >= 5 && b.height >= 6 && !b.noNeonSign) {
-    const sign = createNeonSign(b.name, col, signW);
-    sign.position.set(0, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4), b.depth / 2 + 0.15);
+    const [w, y] = over('south', signW, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4));
+    const sign = createNeonSign(b.name, col, w);
+    sign.position.set(0, y, b.depth / 2 + 0.15);
     group.add(sign);
     if (b.depth - 2 >= 5) {
-      const side = createNeonSign(b.name, col2, Math.min(b.depth - 2, 14));
-      side.position.set(b.width / 2 + 0.15, Math.min(b.height - 2.5, 4.6 + (seed % 4) * 2), 0);
+      const [sideW, sideY] = over('east', Math.min(b.depth - 2, 14), Math.min(b.height - 2.5, 4.6 + (seed % 4) * 2));
+      const side = createNeonSign(b.name, col2, sideW);
+      side.position.set(b.width / 2 + 0.15, sideY, 0);
       side.rotation.y = Math.PI / 2;
       group.add(side);
     }
@@ -748,7 +770,7 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: I
     pad.position.y = b.height + 0.02;
     pad.receiveShadow = true;
     group.add(pad);
-  } else if (b.hasRoofDetails && !b.crownHeight) {
+  } else if (b.hasRoofDetails && !b.crownHeight && !hasExteriorArt()) {
     const hvacMat = flatMat(0x6e747c, 0.75, 0.2);
     const box1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.6, 2.8), hvacMat);
     box1.position.set(-b.width * 0.22, b.height + 0.8, -b.depth * 0.15);
@@ -768,7 +790,7 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
   const steelMat = flatMat(0x475569, 0.55, 0.5);
   const hw = g.spanWidth * 0.5;
   const topY = g.height + 1.25;
-  for (const sx of [-hw, hw]) {
+  for (const sx of hasExteriorArt() ? [] : [-hw, hw]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, topY, 0.55), steelMat);
     leg.position.set(sx, topY * 0.5, 0);
     leg.castShadow = true;
@@ -779,7 +801,7 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
 
   const beam = new THREE.Mesh(new THREE.BoxGeometry(g.spanWidth + 0.6, 0.45, 0.45), steelMat);
   beam.position.set(0, topY, 0);
-  group.add(beam);
+  if (!hasExteriorArt()) group.add(beam);
 
   const hexStr = `#${g.color.toString(16).padStart(6, '0')}`;
   const tex = createSignTexture(g.label, g.sublabel, hexStr);
@@ -795,7 +817,7 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
 
   // Hanger brackets linking the suspended sign board cleanly up to the overhead beam
   const hangerH = topY - (boardY + 1.15);
-  for (const hx of [-boardW * 0.35, boardW * 0.35]) {
+  for (const hx of hasExteriorArt() ? [] : [-boardW * 0.35, boardW * 0.35]) {
     const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.18, Math.max(0.1, hangerH), 0.18), steelMat);
     hanger.position.set(hx, boardY + 1.15 + hangerH * 0.5, 0);
     group.add(hanger);
@@ -912,7 +934,7 @@ function createCityExitBridgeMesh(br: BridgeDef, roadMat: THREE.MeshStandardMate
   }
 
   // Concrete side jersey barriers
-  for (const side of [-1, 1]) {
+  for (const side of hasExteriorArt() ? [] : [-1, 1]) {
     const bx = br.x + side * (br.lengthX * 0.5 - 0.32);
     const barrier = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.05, br.widthZ), concreteMat);
     barrier.position.set(bx, 0.525, br.z);
@@ -995,9 +1017,14 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
     }
   }
 
-  const groundMat = flatMat(0xffffff, 0.94, 0.02);
-  groundMat.color.set(0xffffff);
-  groundMat.vertexColors = true;
+  // paved yards show their slabs; natural districts show earth and grass
+  const [pavedMat, soilMat] = [getPavingMap(), getSoilMap()].map((map) => {
+    const m = groundMatOf(0xffffff, map);
+    m.color.set(0xffffff);
+    m.vertexColors = true;
+    return m;
+  });
+  const isNatural = (cell: number) => naturalDistricts.some((area) => vx[cell] >= area.minX && vx[cell] <= area.maxX && vz[cell] >= area.minZ && vz[cell] <= area.maxZ);
 
   const CHUNK_QUADS = 30;
   const BLOCK_QUADS = 10;
@@ -1010,7 +1037,8 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
       const ccEnd = Math.min(cc0 + CHUNK_QUADS, maxCols);
       const positions: number[] = [];
       const colors: number[] = [];
-      const indices: number[] = [];
+      const paved: number[] = [];
+      const natural: number[] = [];
       const localIndex = new Map<number, number>();
       const pushVert = (cell: number): number => {
         const hit = localIndex.get(cell);
@@ -1044,6 +1072,7 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
               }
             }
           }
+          const indices = isNatural(ref) || isNatural(r1 * field.columns + c1) ? natural : paved;
           if (flatUniform) {
             const tl = pushVert(r0 * field.columns + c0);
             const bl = pushVert(r1 * field.columns + c0);
@@ -1066,20 +1095,26 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
         }
       }
 
-      if (!indices.length) continue;
+      if (!paved.length && !natural.length) continue;
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      geometry.setIndex(indices);
+      geometry.setIndex([...paved, ...natural]);
       geometry.computeVertexNormals();
-      geometry.computeBoundingSphere();
-      geometry.computeBoundingBox();
-      const ground = new THREE.Mesh(geometry, groundMat);
-      ground.receiveShadow = true;
-      ground.castShadow = false;
-      ground.matrixAutoUpdate = false;
-      ground.updateMatrix();
-      root.add(ground);
+      applyWorldTopUVs(geometry, 0, 0, GROUND_UV);
+      for (const [indices, material] of [[paved, pavedMat], [natural, soilMat]] as const) {
+        if (!indices.length) continue;
+        const part = paved.length && natural.length ? geometry.clone() : geometry;
+        part.setIndex(indices);
+        part.computeBoundingSphere();
+        part.computeBoundingBox();
+        const ground = new THREE.Mesh(part, material);
+        ground.receiveShadow = true;
+        ground.castShadow = false;
+        ground.matrixAutoUpdate = false;
+        ground.updateMatrix();
+        root.add(ground);
+      }
     }
   }
 }
@@ -1286,9 +1321,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const g of city.gantries) {
     root.add(createStreetGantryMesh(g));
   }
+  const streetArt = new StreetArt();
   for (const sign of city.wayfindingSigns ?? []) {
     if (isReplacedByBakuWayfinding(sign.label)) continue;
-    const texture = createSignTexture(sign.label, sign.sublabel, sign.color);
+    // a plate with only a unit's number on it fills the board
+    const texture = createSignTexture(sign.label, sign.sublabel, sign.color, sign.sublabel ? 32 : 76);
     if (!texture) continue;
     const faceHeight = sign.width / 3.4;
     const group = new THREE.Group();
@@ -1299,6 +1336,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
       new THREE.MeshBasicMaterial({ map: texture }),
     );
     board.position.y = sign.pos.y - sign.baseY;
+    if (streetArt.sign(sign)) {
+      group.add(board);
+      root.add(group);
+      continue;
+    }
     const backing = new THREE.Mesh(new THREE.PlaneGeometry(sign.width, faceHeight), flatMat(0x465056, 0.7));
     backing.position.set(0, board.position.y, -0.025);
     backing.rotation.y = Math.PI;
@@ -1314,13 +1356,13 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   // 4. Buildings (solid towers + 5 hollow walkable Hero Interiors)
-  for (const b of city.buildings) {
-    root.add(createBuildingMesh(b, city, interiorVolumes));
-  }
+  const built: BuiltBuilding[] = city.buildings.map((b) => ({ b, group: createBuildingMesh(b, city, interiorVolumes) }));
+  root.add(...built.map(({ group }) => group));
 
   // 5. Garage Decks, Pillars, Parapets
   for (const d of city.decks) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), flatMat(d.color, 0.88, 0.05));
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), groundMatOf(d.color, d.id.endsWith('_lawn') ? getSoilMap() : getPavingMap()));
+    applyWorldTopUVs(slab.geometry, d.x, d.z, GROUND_UV);
     slab.position.set(d.x, d.topY - d.thickness * 0.5, d.z);
     slab.castShadow = true;
     slab.receiveShadow = true;
@@ -1375,7 +1417,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (fn.kind === 'recycling') {
       // City Hall community-service signboard on two posts
       const postMat = flatMat(0x3f4650);
-      for (const side of [-1, 1]) {
+      if (!streetArt.serviceBoard(fn.x, fn.baseY, fn.z - 3.4)) for (const side of [-1, 1]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), postMat);
         post.position.set(fn.x + side * 2.6, fn.baseY + 2.1, fn.z - 3.4);
         post.castShadow = true;
@@ -1417,6 +1459,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
+    if (streetArt.prop(prop)) continue; // trees, fences, benches, containers and the like, modelled in Blender
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1499,6 +1542,26 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
         shrub.castShadow = true;
         root.add(shrub);
       }
+    } else if (/_(paving|driveway)$/.test(prop.id)) {
+      // a yard's concrete, and the tarmac lane let into it between two concrete edges
+      const lane = prop.id.endsWith('_driveway') && asphalt;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), lane ? groundMatOf(0xffffff, asphalt.map) : groundMatOf(prop.color, getPavingMap()));
+      applyWorldTopUVs(slab.geometry, prop.x, prop.z, GROUND_UV);
+      slab.position.set(prop.x, prop.baseY + prop.height / 2, prop.z);
+      slab.receiveShadow = true;
+      root.add(slab);
+      if (!lane) continue;
+      const rim = 0.2;
+      const concrete = flatMat(0x9a978f, 0.94, 0.02);
+      for (const [w, d, dx, dz] of [
+        [rim, prop.depth, -prop.width / 2, 0], [rim, prop.depth, prop.width / 2, 0],
+        [prop.width + rim, rim, 0, -prop.depth / 2], [prop.width + rim, rim, 0, prop.depth / 2],
+      ]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(w, prop.height + 0.02, d), concrete);
+        edge.position.set(prop.x + dx, prop.baseY + (prop.height + 0.02) / 2, prop.z + dz);
+        edge.receiveShadow = true;
+        root.add(edge);
+      }
     } else {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), flatMat(prop.color, 0.82, 0.12));
       mesh.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1509,10 +1572,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   }
 
+  streetArt.build(root);
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
-  const lighting = createStreetLighting(city);
+  const lighting = createStreetLighting(city, lampPart);
   root.add(lighting.group);
   root.add(createDistantSkyline(city));
 
@@ -1579,6 +1643,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const asciiBillboards = buildAsciiBillboards(city.buildings);
   root.add(asciiBillboards.group);
   root.add(buildBakuWayfindingProps(city));
+  // last, so the parts go round everything that is already on a wall or a roof
+  if (hasExteriorArt()) root.add(dressExteriors(root, city, built, [
+    ...city.gantries.flatMap(gantryParts),
+    ...city.bridges.flatMap((br) => (br.kind === 'service' ? serviceBridgeParts(br) : exitBridgeParts(br, br.gantryZ ?? br.z, br.lengthX * 0.5 + 0.3, 14))),
+  ]));
 
   const updateLitter = (collectedIds: readonly string[]) => {
     const set = new Set(collectedIds);
@@ -1595,6 +1664,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     billboardGroup: asciiBillboards.group,
     billboardScreens: asciiBillboards.screens,
     dynamicRoots: [waypointPad],
+    comeAndGo: [waypointPad, ...nodeRings, ...dressing.litterGroups.values()],
     updateBillboards: asciiBillboards.update,
     updateProps,
     updateLitter,
