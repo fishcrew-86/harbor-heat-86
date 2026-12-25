@@ -45,7 +45,8 @@ import { GunFx } from './render/gunFx';
 import { MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
-import { bindAudioUnlock, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
+import { RadioDisplay } from './render/radioDisplay';
+import { bindAudioUnlock, createRadioPlayer, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
@@ -65,6 +66,7 @@ import {
 import { createNearDetail } from './render/nearDetail';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { FREIGHT_JOBS } from './data/economyConfig';
 import { HARBOR_CITY } from './data/harborCity';
 import { careerProfileForBay, saveTownClock } from './modes/economy';
 import { GameSimulation } from './sim/simulation';
@@ -73,8 +75,11 @@ import { AgentHarness } from './harness/agentHarness';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
 import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
+import { packCity } from './render/cityPack';
+import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
+import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
 import { createCrateReel } from './render/crateReel';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
@@ -214,8 +219,11 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (!sim.traffic) traffic.root.visible = false;
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
+  let radio: ReturnType<typeof createRadioPlayer>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
+  const silenceRadio = () => radio?.silence();
+  document.addEventListener('visibilitychange', silenceRadio);
   const keepTownClock = () => saveTownClock(sim.career);
   window.addEventListener('pagehide', keepTownClock);
   let disposed = false;
@@ -244,7 +252,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
   });
-  const glassFx = new GlassFx(scene, cityScene.root);
+  const glassFx = new GlassFx(scene, cityScene.root, sim.city);
   glassFx.optimizeStaticPanes(cityScene.root);
   // Merge the static city into a few hundred batches (?batch=0 skips it, for A/B checks). Every handle the
   // game animates at runtime (beacons, animated billboard screens, bridge barricades) stays a separate object.
@@ -266,6 +274,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     for (const ig of cityScene.interiorGroups) {
       batchStaticMeshes(ig, [], { sharedAtlases, singleCell: true });
     }
+    // then join what is left by surface, whatever its colour or glow (?pack=0 skips it, for A/B checks)
+    const packStats = params.get('pack') === '0' ? null : [
+      packCity(cityScene.root, keepHandles, { skip: [...cityScene.interiorGroups, ...cityScene.comeAndGo, coastGuard.group] }),
+      ...cityScene.interiorGroups.map((ig) => packCity(ig, keepHandles, { singleCell: true })),
+    ];
+    uploadPictures(renderer);
     const freezeStats = freezeStaticSubtree(cityScene.root, [
       ...[...roomPanels.values()].map((r) => r.panel),
       ...cityScene.secretBeacons,
@@ -273,7 +287,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       ...cityScene.hideoutBooms,
       ...[...cityScene.bridgeHandles.values()].map((h) => h.barricadeGroup),
     ]);
-    if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[freeze]', freezeStats);
+    if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[cityPack]', packStats, '[freeze]', freezeStats);
   }
   const nearDetail = createNearDetail(cityScene.root);
   // after the static batches (its doors move), before the light pool (which takes its lights)
@@ -549,6 +563,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.domElement.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
   renderer.domElement.addEventListener('contextmenu', onContextMenu);
+  // the city's geometry is only kept on the graphics card, so if that restarts it has to be built again
+  const onCardBack = () => window.location.reload();
+  renderer.domElement.addEventListener('webglcontextrestored', onCardBack);
   document.addEventListener('pointerlockchange', onPointerLockChange);
   document.addEventListener('fullscreenchange', onFullscreenChange);
   window.addEventListener('blur', onBlur);
@@ -623,6 +640,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (edgePress.has('Digit2')) inp.selectSlot = 1;
       if (edgePress.has('Digit3')) inp.selectSlot = 2;
     }
+    // the dial works with the phone open too, whose Radio app shows the station
+    inp.tuneRadio = Number(edgePress.has('Period')) - Number(edgePress.has('Comma'));
     mouseLookX = 0;
     mouseLookY = 0;
     fireRequested = false;
@@ -671,6 +690,18 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (sim.rideAlong.ride && !cameraRig.hidesLocalBody) seat(agentRigs.get(snap.localAgent.id), snap.localAgent, sim.rideAlong.ride);
   };
 
+  const SIREN_NEAR = 70;
+  // inside the HUD, whose fonts and colours it uses
+  const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
+  const updateRadio = () => {
+    const now = paused || document.hidden ? null : sim.carRadio.now();
+    radio ??= createRadioPlayer();
+    const ear = sim.getLocalAgent().pos;
+    const siren = Boolean(now) && sim.vehicles.some((v) => v.sirenActive && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
+    radio?.update(now, hud.phoneOpen || siren);
+    radioDisplay.update(now, radio?.noSignal ?? false, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
+  };
+
   const syncSceneMeshes = (dt = 0) => {
     const snap = sim.getSnapshot();
     syncDeadDrop(snap.career.order);
@@ -699,6 +730,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const pose = poses.vehicle(v);
       syncVehicleRig(rig, pose, sim.elapsedSec);
       rig.setInside?.(v.id === cameraRig.insideVehicleId);
+      rig.far?.(rig.root.position.distanceTo(cameraRig.camera.position) * Math.min(1, cameraRig.camera.fov / 60), !v.trunkOpen && Math.abs(rig.trunkPivot.rotation.x) < 0.02 && rig.rearDoors.every((d) => Math.abs(d.rotation.y) < 0.02) && v.impactFlash <= 0.1);
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
     }
@@ -753,7 +785,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     for (const item of snap.items) {
       let rig = itemRigs.get(item.id);
       if (!rig) {
-        rig = createItemRig(item);
+        const haul = snap.career.activeFreightJob; // the player's own pallets show what they carry
+        rig = createItemRig({ ...item, freightCargo: haul && item.freightJobId === haul.id ? FREIGHT_JOBS[haul.offerIndex ?? 0]?.cargo : undefined });
         scene.add(rig.root);
         itemRigs.set(item.id, rig);
       }
@@ -860,7 +893,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
-        Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype]?.air && !snap.localVehicle.grounded));
+        Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype]?.air && !snap.localVehicle.grounded),
+        ownMarkers(sim.city, snap));
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
     cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);
@@ -1078,6 +1112,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const axes = camera.matrixWorld.elements;
       trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2] });
     } else silenceTraffic();
+    updateRadio();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
     feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
@@ -1139,6 +1174,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     renderer.domElement.removeEventListener('mousedown', onMouseDown);
     window.removeEventListener('mouseup', onMouseUp);
     renderer.domElement.removeEventListener('contextmenu', onContextMenu);
+    renderer.domElement.removeEventListener('webglcontextrestored', onCardBack);
     document.removeEventListener('pointerlockchange', onPointerLockChange);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     window.removeEventListener('blur', onBlur);
@@ -1153,6 +1189,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
+    document.removeEventListener('visibilitychange', silenceRadio);
+    silenceRadio();
     window.removeEventListener('pagehide', keepTownClock);
     silenceTraffic();
     postFx.dispose();
