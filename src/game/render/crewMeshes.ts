@@ -7,6 +7,7 @@ import crew3Url from '../../assets/models/crew_3.glb?url';
 import crew4Url from '../../assets/models/crew_4.glb?url';
 import crew5Url from '../../assets/models/crew_5.glb?url';
 import crew6Url from '../../assets/models/crew_6.glb?url';
+import { glowsAtNight } from './atmosphere';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
 import { addOccludedSilhouette, setMasked, type AgentRig } from './entityMeshes';
 import { prewarmAsyncSubtree } from './shaderWarmup';
@@ -19,6 +20,27 @@ type Parts = Map<string, THREE.BufferGeometry>;
 let cloth: THREE.MeshStandardMaterial | undefined;
 /** One material for every crew member: their colours are painted onto the corners */
 const crewMaterial = () => (cloth ??= new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 }));
+
+
+let litCloth: THREE.MeshStandardMaterial | undefined;
+/** The same paint with the glow of the dashboard on it: seats catch it too, and people without it are black shapes at night */
+function cabinMaterial(): THREE.MeshStandardMaterial {
+  if (litCloth) return litCloth;
+  litCloth = crewMaterial().clone();
+  litCloth.emissive.set(0xffffff);
+  litCloth.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;');
+  };
+  return glowsAtNight(litCloth, 'emissiveIntensity', 0.04, 0.2);
+}
+
+/** Lights a crew member for a seat in a closed car (#238), or for outdoors again */
+export function lightForCabin(rig: AgentRig, inside: boolean): void {
+  if (Boolean(rig.root.userData.cabinLit) === inside) return;
+  rig.root.userData.cabinLit = inside;
+  const [from, to] = inside ? [crewMaterial(), cabinMaterial()] : [cabinMaterial(), crewMaterial()];
+  rig.root.traverse((o) => { if (o instanceof THREE.Mesh && o.material === from) o.material = to; });
+}
 
 /** Joins a part's pieces into one mesh, so a whole character costs about a dozen draw calls */
 function paintPart(part: THREE.Object3D, look: CrewLook): THREE.BufferGeometry {
@@ -84,6 +106,7 @@ export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
     if (name === 'mask') rig.maskMesh = mesh;
     if (name === 'hair') rig.hair = mesh;
   }
+  rig.root.userData.cabinLit = false; // new parts wear the outdoor paint
   setMasked(rig, masked);
   if (outlined) addOccludedSilhouette(rig);
   prewarmAsyncSubtree(rig.root, false);

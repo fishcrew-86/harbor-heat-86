@@ -27,44 +27,44 @@ const seat = (
 
 /**
  * Passenger seat layout and exit offsets for every vehicle/vessel/aircraft (#238).
- * rideAlong.ts seats players in them. The driver sits front left in a car and at the helm, on the right, in a boat.
+ * rideAlong.ts seats players in them; a road vehicle's match its model (seatY and seatZ in art/baku/cars.js). The driver sits front left in a car and at the helm, on the right, in a boat.
  */
 export const VEHICLE_PASSENGER_SEATS: Record<VehicleArchetypeId, readonly PassengerSeatSpec[]> = {
   coupe: [
-    seat('front_right', 'Shotgun', -0.48, 0.35, 0.15, -1.55, 0, 0.15),
+    seat('front_right', 'Shotgun', -0.37, 0.4, -0.28, -1.55, 0, 0.15),
   ],
   sedan: [
-    seat('front_right', 'Shotgun', -0.5, 0.38, 0.25, -1.6, 0, 0.25),
-    seat('rear_left', 'Rear Left', 0.5, 0.38, -0.75, 1.6, 0, -0.75),
-    seat('rear_right', 'Rear Right', -0.5, 0.38, -0.75, -1.6, 0, -0.75),
+    seat('front_right', 'Shotgun', -0.37, 0.52, -0.22, -1.6, 0, 0.25),
+    seat('rear_left', 'Rear Left', 0.37, 0.52, -0.8, 1.6, 0, -0.75),
+    seat('rear_right', 'Rear Right', -0.37, 0.52, -0.8, -1.6, 0, -0.75),
   ],
   police: [
-    seat('front_right', 'Partner', -0.5, 0.38, 0.25, -1.6, 0, 0.25),
-    seat('rear_left', 'Rear Left', 0.5, 0.38, -0.75, 1.6, 0, -0.75),
-    seat('rear_right', 'Rear Right', -0.5, 0.38, -0.75, -1.6, 0, -0.75),
+    seat('front_right', 'Partner', -0.37, 0.54, -0.22, -1.6, 0, 0.25),
+    seat('rear_left', 'Rear Left', 0.37, 0.54, -0.82, 1.6, 0, -0.75),
+    seat('rear_right', 'Rear Right', -0.37, 0.54, -0.82, -1.6, 0, -0.75),
   ],
   van: [
-    seat('front_right', 'Shotgun', -0.58, 0.55, 0.85, -1.75, 0, 0.85),
+    seat('front_right', 'Shotgun', -0.47, 0.86, 0.84, -1.75, 0, 0.85),
     seat('cargo_left', 'Crew Left', 0.62, 0.5, -0.8, 1.75, 0, -0.8),
     seat('cargo_right', 'Crew Right', -0.62, 0.5, -0.8, -1.75, 0, -0.8),
   ],
   truck: [
-    seat('front_right', 'Co-Driver', -0.62, 0.72, 1.45, -1.85, 0, 1.45),
-    seat('rear_jump', 'Jump Seat', 0, 0.72, 0.65, -1.85, 0, 0.65),
+    seat('front_right', 'Co-Driver', -0.5, 1.04, 1.72, -1.85, 0, 1.45),
+    seat('rear_jump', 'Middle Seat', 0, 1.04, 1.72, -1.85, 0, 0.65),
   ],
   pickup: [
-    seat('front_right', 'Shotgun', -0.42, 0.62, -0.1, -1.7, 0, -0.1),
+    seat('front_right', 'Shotgun', -0.42, 0.76, -0.02, -1.7, 0, -0.1),
   ],
   muscle: [
-    seat('front_right', 'Shotgun', -0.37, 0.38, -0.4, -1.6, 0, -0.4),
+    seat('front_right', 'Shotgun', -0.37, 0.46, -0.3, -1.6, 0, -0.4),
   ],
   offroad: [
-    seat('front_right', 'Shotgun', -0.42, 0.7, -0.3, -1.65, 0, -0.3),
-    seat('rear_left', 'Rear Left', 0.35, 0.7, -1.0, 1.65, 0, -1.0),
-    seat('rear_right', 'Rear Right', -0.35, 0.7, -1.0, -1.65, 0, -1.0),
+    seat('front_right', 'Shotgun', -0.42, 0.8, -0.2, -1.65, 0, -0.3),
+    seat('rear_left', 'Rear Left', 0.35, 0.8, -1.02, 1.65, 0, -1.0),
+    seat('rear_right', 'Rear Right', -0.35, 0.8, -1.02, -1.65, 0, -1.0),
   ],
   exotic: [
-    seat('front_right', 'Shotgun', -0.37, 0.25, -0.3, -1.65, 0, -0.3),
+    seat('front_right', 'Shotgun', -0.37, 0.31, -0.16, -1.65, 0, -0.3),
   ],
   boat: [
     // the bucket seat beside the helm and the two ends of the stern bench (art/baku/boat.js)

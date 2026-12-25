@@ -56,7 +56,7 @@ function cabinPaint(m: THREE.Material, wheel: boolean): THREE.Material {
 }
 
 /** The cabin is only worth drawing when you can see into it */
-const CABIN_RANGE = 28;
+export const CABIN_RANGE = 28;
 
 /** A road vehicle modelled in Blender (art/baku/cars.js): a hollow shell with a furnished cabin, turning wheels and working dials */
 export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'accentColor' | 'hasRamBumper'>): VehicleRig {
@@ -165,6 +165,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     exhaustLocal: new THREE.Vector3(...at.exhaust),
     rearWheelLocal: [-1, 1].map((s) => new THREE.Vector3(s * at.track, 0.08, at.axles[0] - at.wheelR * 0.4)),
     roof: at.roof, side: at.side,
+    steering: () => dials && { hub: dials.steer.position, radius: 0.185, tilt: STEER_TILT[kind] ?? 0.36 },
     setInside: (inside: boolean) => {
       if (glass) glass.visible = !inside; // tinted for the street, too dark to drive behind
       if (rig.hatch && inside) rig.hatch.visible = false;
