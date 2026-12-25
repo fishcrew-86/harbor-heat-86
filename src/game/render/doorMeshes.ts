@@ -216,7 +216,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
       const paneWraps: THREE.Group[] = [];
       const transomWrap = new THREE.Group();
       const transom = new THREE.Mesh(panes([-half, half, LEAF_HEIGHT + 0.11, def.height - 0.1]), pane);
-      transom.userData.shopGlass = def.id+'/top';
+      transom.userData = { shopGlass: def.id+'/top', glassPane: true };
       transomWrap.add(transom);
       g.add(transomWrap);
       paneWraps.push(transomWrap);
@@ -227,7 +227,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
         leaf.position.x = s * half;
         const wrap = new THREE.Group();
         const window = new THREE.Mesh(leafGlass, pane);
-        window.userData.shopGlass = def.id+'/'+s;
+        window.userData = { shopGlass: def.id+'/'+s, glassPane: true };
         wrap.add(window);
         leaf.add(wrap);
         paneWraps.push(wrap);
