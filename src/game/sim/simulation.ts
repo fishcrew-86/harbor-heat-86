@@ -4116,8 +4116,9 @@ export class GameSimulation {
       if (VEHICLE_ARCHETYPES[res.vehicle.archetype].air) {
         this.sandbox.pushEvent('Bush Plane — [W/S] throttle, [A/D] bank, [↑/↓]/Mouse pitch, [G] air-drop', 'info');
       } else {
-        this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
-        if (isTrafficTheft(res.vehicle)) this.pinChopShop();
+        const hot = res.vehicle.isStolen && !isTrafficTheft(res.vehicle);
+        this.sandbox.pushEvent(`Entered ${res.vehicle.label}${hot ? `. The chop shop in the Outskirts pays $${chopPay(res.vehicle).toLocaleString()} Dirty Cash for it` : ''}`, 'info');
+        if (res.vehicle.isStolen) this.pinChopShop();
       }
     } else if (res.action === 'exited') {
       this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, hold [X] mask', 'info');

@@ -119,4 +119,28 @@ export const jobPayoutScenarios: { name: string; run: (h: AgentHarness) => void 
       expect(h.observe().prompt?.includes('trunk is full'), `a full van should say so: ${h.observe().prompt}`);
     },
   },
+  {
+    name: 'job payout: getting into a parked burner says what the chop shop pays and pins it, but never over another pin',
+    run: (h) => {
+      const { sim } = h, me = sim.getLocalAgent();
+      if (sim.getLocalVehicle()) h.press('enter_exit');
+      const car = sim.vehicles.find((v) => v.isStolen && !v.driverId)!;
+      const chop = sim.city.freightNodes.find((n) => n.kind === 'chop_shop')!;
+      const getIn = () => {
+        h.cheatTeleport(car.pos.x + 2, car.pos.z, car.pos.y);
+        h.press('enter_exit');
+        expect(me.vehicleId === car.id, `should be in the burner: ${h.observe().prompt}`);
+      };
+      const mine = { label: 'Somewhere else', x: car.pos.x, z: car.pos.z };
+      sim.career.pinnedWaypoint = mine;
+      getIn();
+      expect(sim.career.pinnedWaypoint === mine, 'your own pin stays');
+      h.press('enter_exit');
+      sim.career.pinnedWaypoint = null;
+      getIn();
+      const pin = sim.career.pinnedWaypoint as { x: number; z: number } | null;
+      expect(pin?.x === chop.x && pin.z === chop.z, 'the chop shop should be pinned');
+      expect(said(h, 'The chop shop in the Outskirts pays $'), `and named: ${sim.sandbox.eventLog[0].text}`);
+    },
+  },
 ];
