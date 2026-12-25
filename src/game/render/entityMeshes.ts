@@ -521,7 +521,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   showZipTie(rig, a.pose === 'tied');
 }
 
-const ZIP_TIE = new THREE.BoxGeometry(0.3, 0.05, 0.17);
+const ZIP_TIE = new THREE.BoxGeometry(0.27, 0.032, 0.14);
 const ZIP_TIE_MAT = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 });
 
 /** The yellow tie round a held-up guard's wrists (#558), made the first time someone is tied */
