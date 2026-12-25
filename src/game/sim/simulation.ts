@@ -3980,7 +3980,11 @@ export class GameSimulation {
     const res = this.exitOrEnter(local);
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
-      this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
+      if (VEHICLE_ARCHETYPES[res.vehicle.archetype].air) {
+        this.sandbox.pushEvent('Bush Plane — [W/S] throttle, [A/D] bank, [↑/↓]/Mouse pitch, [G] air-drop', 'info');
+      } else {
+        this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
+      }
     } else if (res.action === 'exited') {
       this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, hold [X] mask', 'info');
     } else if (res.action === 'locked') {
