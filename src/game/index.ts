@@ -850,7 +850,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
 
-    for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
+    cityScene.secretBeacons.forEach((b, i) => {
+      b.visible = sim.stashWaiting(sim.city.secretTriggers[i].id);
+      b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
+    });
 
     gps.canvas.hidden = !overlaysVisible;
     if (overlaysVisible || gps.open) {

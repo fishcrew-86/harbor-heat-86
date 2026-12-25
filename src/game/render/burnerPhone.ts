@@ -5,6 +5,7 @@ import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
 import { cashInFrontSafes } from '../modes/frontSafe';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
+import { stashTips } from '../sim/secretStash';
 import type { SimSnapshot } from '../sim/simulation';
 import type { HudCallbacks } from './hud';
 
@@ -43,7 +44,7 @@ export class PhoneMenu {
 }
 
 function journal(s: SimSnapshot, city: CityConfig) {
-  const entries: { title: string; detail: string; point: Point; cancel?: 'freight' | 'smuggle' }[] = [];
+  const entries: { title: string; detail: string; point?: Point; tip?: boolean; cancel?: 'freight' | 'smuggle' }[] = [];
   const { activeFreightJob: job, activeSmuggleRun: run } = s.career;
   const heist = s.activeHeist;
   if (job) {
@@ -70,6 +71,7 @@ function journal(s: SimSnapshot, city: CityConfig) {
       point: { label: node.name, x: node.x, z: node.z },
     });
   }
+  for (const tip of stashTips(s.career, city)) entries.push({ title: 'Tip', detail: tip.text, point: tip.point, tip: true });
   return entries;
 }
 
@@ -168,6 +170,7 @@ export class BurnerPhone {
     const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
+      c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(),
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
     if (!reset && sig === this.previous) {
       const time = this.root.querySelector('.bp-status span')!;
@@ -231,7 +234,7 @@ export class BurnerPhone {
       const entry = list[this.selected];
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
-        <div><small>ACTIVE / ${entry.title}</small><h2>${text(entry.detail)}</h2><button data-action="pin">Show on map</button>${entry.cancel ? `<button data-action="cancel-${entry.cancel}">Cancel this job</button>` : ''}</div></div>`
+        <div><small>${entry.tip ? 'TEXT / NO NUMBER' : `ACTIVE / ${entry.title}`}</small><h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="cancel-${entry.cancel}">Cancel this job</button>` : ''}</div></div>`
         : '<h2>No active work</h2><p>Open Jobly to take a contract.</p>';
     }
     this.root.classList.toggle('bp-guide', app === 'Heat');
