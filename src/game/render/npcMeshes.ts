@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { catchesLamps } from './lampLight';
 import { GANGS } from '../data/itemConfig';
-import { artParts, hasArt, type Tint, artMaterial, type Finish } from './artModels';
+import { artParts, hasArt, readsFinish, type Tint, artMaterial, type Finish } from './artModels';
 import { CREW_JOINTS } from './crewLooks';
 import type { AgentRig } from './entityMeshes';
 
@@ -9,7 +9,7 @@ const litCloth = new Map<Finish, THREE.MeshStandardMaterial>();
 /** The shared art finish for people, who stand under the street lamps at night */
 function lampLit(finish: Finish): THREE.MeshStandardMaterial {
   let m = litCloth.get(finish);
-  if (!m) litCloth.set(finish, (m = catchesLamps(artMaterial(finish).clone() as THREE.MeshStandardMaterial)));
+  if (!m) litCloth.set(finish, (m = catchesLamps(readsFinish(artMaterial(finish).clone() as THREE.MeshStandardMaterial))));
   return m;
 }
 

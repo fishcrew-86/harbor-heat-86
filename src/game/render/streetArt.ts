@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CityConfig, PropDef } from '../data/types';
 import { HIDEOUT_AREAS, hideoutAreaFrame } from '../data/hideoutAreas';
-import { artMaterial, artParts, hasArt, type ArtPlacement, type Finish, type Tint } from './artModels';
+import { artMaterial, artParts, drawnAs, hasArt, readsFinish, type ArtPlacement, type Finish, type Tint } from './artModels';
 import type { PropInstance } from '../data/propLibrary';
 import { glowsAtNight } from './atmosphere';
 import { catchesLamps } from './lampLight';
@@ -18,6 +18,7 @@ export const DIM_LIFT = 0.16;
 const lifted = new Map<string, THREE.Material>();
 /** The shared art finish with a faint glow of each corner's own colour after dark, as all street furniture has (#76) */
 export function streetMaterial(finish: Finish, lift = NIGHT_LIFT): THREE.Material {
+  finish = drawnAs(finish);
   const key = `${finish}:${lift}`;
   let m = lifted.get(key);
   if (m) return m;
@@ -26,6 +27,7 @@ export function streetMaterial(finish: Finish, lift = NIGHT_LIFT): THREE.Materia
     const s = finish === 'glow'
       ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 })
       : artMaterial(finish).clone() as THREE.MeshStandardMaterial;
+    s.userData = {}; // litter and barrier arms use it and must stay apart from the static batches
     s.emissive.setHex(0xffffff);
     if (finish === 'glow') glowsAtNight(s, 'emissiveIntensity', 0.4, 1.6);
     else glowsAtNight(s, 'emissiveIntensity', 0, lift);
@@ -35,7 +37,7 @@ export function streetMaterial(finish: Finish, lift = NIGHT_LIFT): THREE.Materia
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vColor.rgb${soft};`);
     };
     s.customProgramCacheKey = () => `street-lift${soft}`;
-    if (finish !== 'glow') catchesLamps(s, 0.6);
+    if (finish !== 'glow') catchesLamps(readsFinish(s), 0.6);
     s.name = `street-${finish}`;
     m = s;
   }
@@ -73,26 +75,39 @@ const lampBowl = new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xf
 const NO_SHADOW = /^st_(bed_|bush|flowers|soil|grass|reeds|litter|fence_|rail_|picket|sign_foot|yard_foot|yard_lens|slat|shop_bin|piling)/;
 
 const CELL = 120;
-/** Draws things that never move: one mesh per finish and map cell, so what is behind the camera is skipped */
+/** Things lower than this are left out beyond SMALL_RANGE, where they are a few pixels tall. The rest show from anywhere, in bigger cells. */
+const SMALL = 2.6;
+const SMALL_RANGE = 180;
+const BIG_CELL = 240;
+const size = new THREE.Box3();
+/** Draws things that never move: one solid mesh per map cell, so what is behind the camera is skipped */
 export function mergeStreetArt(parent: THREE.Object3D, placements: readonly ArtPlacement[], lift = DIM_LIFT): void {
-  const cells = new Map<string, { material: THREE.Material; cast: boolean; parts: THREE.BufferGeometry[] }>();
+  const cells = new Map<string, { material: THREE.Material; cast: boolean; small: boolean; parts: THREE.BufferGeometry[] }>();
   for (const p of placements) {
-    const cell = `${Math.floor(p.matrix.elements[12] / CELL)},${Math.floor(p.matrix.elements[14] / CELL)}`;
+    size.makeEmpty();
+    for (const { geometry } of artParts(p.model, p.tint)) {
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      size.union(geometry.boundingBox!);
+    }
+    const small = !size.isEmpty() && size.applyMatrix4(p.matrix).max.y - size.min.y < SMALL;
+    const across = small ? CELL : BIG_CELL;
+    const cell = `${small}${Math.floor(p.matrix.elements[12] / across)},${Math.floor(p.matrix.elements[14] / across)}`;
     for (const { geometry, finish } of artParts(p.model, p.tint)) {
       const bowl = p.model === 'st_yard_lens';
       const cast = finish !== 'glass' && finish !== 'glow' && !NO_SHADOW.test(p.model);
       const key = `${cell}|${bowl ? 'bowl' : finish}|${cast}`;
       let c = cells.get(key);
-      if (!c) cells.set(key, (c = { material: bowl ? lampBowl : streetMaterial(finish, lift), cast, parts: [] }));
+      if (!c) cells.set(key, (c = { material: bowl ? lampBowl : streetMaterial(finish, lift), cast, small, parts: [] }));
       c.parts.push(geometry.clone().applyMatrix4(p.matrix));
     }
   }
-  for (const { material, cast, parts } of cells.values()) {
+  for (const { material, cast, small, parts } of cells.values()) {
     const mesh = new THREE.Mesh(mergeGeometries(parts), material);
     for (const g of parts) g.dispose();
     mesh.name = 'street-art';
     mesh.castShadow = cast;
     mesh.receiveShadow = true;
+    if (small) mesh.userData.nearRange = SMALL_RANGE;
     parent.add(mesh);
   }
 }

@@ -258,7 +258,8 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       mesh.rotation.y = rand() * 6;
       g.add(mesh);
     }
-    root.add(g);
+    // in a group of its own, as picking the litter up hides `g`
+    root.add(nearOnly(new THREE.Group(), 60).add(g));
     litterGroups.set(p.id, g);
   }
 

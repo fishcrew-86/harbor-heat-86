@@ -70,10 +70,10 @@ function palette(): THREE.DataTexture {
 }
 /** A part's geometry with each corner's paint as a number. The library bakes colours in, so ask it for a grey per paint and read them back. */
 function numbered(shape: Shape): THREE.BufferGeometry {
-  const greys = PAINTS.map((_, i) => 0x101010 + i * 0x0c0c0c), level = greys.map((g) => new THREE.Color(eraGrade(g)).r);
+  const greys = PAINTS.map((_, i) => 0x101010 + i * 0x0c0c0c), level = greys.map((g) => new THREE.Color(eraGrade(g)).g); // red may carry the finish
   const from = artParts(`ped_${shape}`, Object.fromEntries(PAINTS.map((p, i) => [p, greys[i]])))[0].geometry;
   const colour = from.getAttribute('color'), paint = new Float32Array(colour.count);
-  for (let i = 0; i < paint.length; i++) paint[i] = level.reduce((best, v, k) => (Math.abs(v - colour.getX(i)) < Math.abs(level[best] - colour.getX(i)) ? k : best), 0);
+  for (let i = 0; i < paint.length; i++) paint[i] = level.reduce((best, v, k) => (Math.abs(v - colour.getY(i)) < Math.abs(level[best] - colour.getY(i)) ? k : best), 0);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', from.getAttribute('position').clone());
   geometry.setAttribute('normal', from.getAttribute('normal').clone());

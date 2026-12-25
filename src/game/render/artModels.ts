@@ -9,8 +9,8 @@ import { eraGrade } from './atmosphere';
  * scene code can place them like any other geometry. Without them (tests, a failed download) the code-built shapes show.
  *
  * A material's name says how it is drawn. `metal_`, `gloss_`, `glow_` and `glass_` are finishes; anything else is matte.
- * Callers can recolour a material by its full name ("tint"). Colours are baked into the corners, so a model costs one
- * draw call per finish however many colours it has, and repeats are drawn as instances.
+ * Callers can recolour a material by its full name ("tint"). Colours and solid finishes are baked into the corners, so a
+ * model costs one draw call however many of each it has (glow and glass are drawn apart), and repeats are instances.
  */
 export type Finish = 'matte' | 'metal' | 'gloss' | 'glow' | 'glass';
 export type Tint = Readonly<Record<string, number>>;
@@ -23,16 +23,43 @@ const built = new Map<string, ArtPart[]>();
 
 const finishOf = (slot: string): Finish => FINISHES.find((f) => slot.startsWith(`${f}_`)) ?? 'matte';
 
+/** Roughness and metalness of the solid finishes */
+const SOLID = { matte: [0.85, 0], metal: [0.44, 0.3], gloss: [0.4, 0.02] } as const;
+/**
+ * A colour's red is 0 to 1, so the solid finish rides on top of it: nothing for matte, 2 more for metal and 4 for gloss.
+ * That way every solid part of the city can share a mesh, and joining geometry carries the finish along with the colour.
+ */
+export const finishMark = (finish: Finish): number => (finish === 'metal' ? 2 : finish === 'gloss' ? 4 : 0);
+/** The finish a part is drawn with once its corners are marked */
+export const drawnAs = (finish: Finish): Finish => (finish === 'metal' || finish === 'gloss' ? 'matte' : finish);
+
+/** Makes a standard material read the marks. A material's `clone` leaves this out, so a clone needs it again. */
+export function readsFinish<T extends THREE.MeshStandardMaterial>(material: T): T {
+  const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => `${key}|finish`;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    const pick = (i: 0 | 1) => `vFinish > 1.5 ? ${SOLID.gloss[i].toFixed(2)} : vFinish > 0.5 ? ${SOLID.metal[i].toFixed(2)} : ${SOLID.matte[i].toFixed(2)}`;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFinish;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\n\tvFinish = floor(vColor.r * 0.5);\n\tvColor.r -= vFinish * 2.0;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFinish;')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${pick(0)};`)
+      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = ${pick(1)};`);
+  };
+  return material;
+}
+
 const materials = new Map<Finish, THREE.Material>();
-/** One material per finish for the whole city */
+/** One material for everything solid in the city, one for what glows and one for glass */
 export function artMaterial(finish: Finish): THREE.Material {
+  finish = drawnAs(finish);
   let m = materials.get(finish);
   if (!m) {
     if (finish === 'glow') m = new THREE.MeshBasicMaterial({ vertexColors: true });
     else if (finish === 'glass') m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.1, depthWrite: false });
     else {
-      const [roughness, metalness] = finish === 'metal' ? [0.44, 0.3] : finish === 'gloss' ? [0.4, 0.02] : [0.85, 0];
-      m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness, metalness });
+      m = readsFinish(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }));
+      m.userData.batchAsIs = true; // the static batcher may join meshes that share it, but not swap it for another
     }
     m.name = `art-${finish}`;
     materials.set(finish, m);
@@ -97,7 +124,7 @@ export const artNames = (): string[] => [...sources.keys()].sort();
 
 const tintKey = (tint?: Tint) => (tint ? Object.keys(tint).sort().map((k) => `${k}:${tint[k]}`).join() : '');
 
-/** A model's geometry in its own frame, one part per finish. Shared: never change or dispose it. */
+/** A model's geometry in its own frame: one solid part, and one each for what glows and for glass. Shared: never change or dispose it. */
 export function artParts(model: string, tint?: Tint): ArtPart[] {
   const key = `${model}|${tintKey(tint)}`;
   let parts = built.get(key);
@@ -110,9 +137,10 @@ export function artParts(model: string, tint?: Tint): ArtPart[] {
     g.setAttribute('position', geometry.getAttribute('position'));
     g.setAttribute('normal', geometry.getAttribute('normal'));
     const rgb = new Float32Array(geometry.getAttribute('position').count * 3);
+    c.r += finishMark(finish);
     for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
     g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
-    byFinish.set(finish, [...(byFinish.get(finish) ?? []), g]);
+    byFinish.set(drawnAs(finish), [...(byFinish.get(drawnAs(finish)) ?? []), g]);
   }
   parts = [...byFinish].map(([finish, list]) => ({ finish, geometry: mergeGeometries(list), material: artMaterial(finish) }));
   built.set(key, parts);

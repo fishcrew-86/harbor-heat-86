@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HARBOR_CITY } from '../data/harborCity';
 import type { CityConfig } from '../data/types';
-import { artMaterial, artParts, hasArt, type Finish, type Tint } from './artModels';
+import { artMaterial, artParts, drawnAs, finishMark, hasArt, type Finish, type Tint } from './artModels';
 import { eraGrade } from './atmosphere';
 import { nearOnly } from './nearDetail';
 import { printPanel, type PrintName } from './roomPrints';
@@ -28,6 +28,9 @@ export const shade = (color: number, k: number): number => {
   return new THREE.Color(Math.min(1, c.r * k), Math.min(1, c.g * k), Math.min(1, c.b * k)).getHex();
 };
 
+/** A room is only seen through its doors and windows, so from further off it is left out */
+const INDOORS = 110;
+
 /**
  * Collects a room's pieces. Rooms given the same `key` are the same room: the first is built, and the rest only have to
  * be asked for the same pieces, which costs nothing.
@@ -41,10 +44,11 @@ export function createRoomArt(key?: string) {
     const g = geo.index ? geo.toNonIndexed() : geo;
     g.deleteAttribute('uv');
     const c = new THREE.Color(finish === 'glow' ? color : eraGrade(color));
+    c.r += finishMark(finish);
     const rgb = new Float32Array(g.getAttribute('position').count * 3);
     for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
     g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
-    put(finish, g);
+    put(drawnAs(finish), g);
   };
   const box = (color: number, w: number, h: number, d: number, x: number, y: number, z: number, { finish = 'matte', yaw = 0, tilt = 0 }: BoxOptions = {}) => {
     if (ready) return;
@@ -86,7 +90,7 @@ export function createRoomArt(key?: string) {
       list = [...parts].map(([f, geos]) => [f, mergeGeometries(geos)]);
       if (key) joined.set(key, list);
     }
-    const group = near ? nearOnly(new THREE.Group(), near) : new THREE.Group();
+    const group = nearOnly(new THREE.Group(), near || INDOORS);
     group.name = 'landmark-art';
     parent.add(group);
     for (const [f, geometry] of list) {

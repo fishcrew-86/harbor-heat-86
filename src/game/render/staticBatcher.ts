@@ -127,6 +127,7 @@ function materialKey(
   emRatio: number | null,
 ): string | null {
   if (!(m instanceof THREE.MeshStandardMaterial) && !(m instanceof THREE.MeshBasicMaterial)) return null;
+  if (m.userData.batchAsIs) return m.uuid; // its colours are already in the corners
   const mapKey = m.map ? (atlasPageUuid ?? m.map.uuid) : '-';
   const glowKey = emRatio !== null ? scaledNightGlowSignature(m, emRatio) : nightGlowSignature(m);
   const parts: (string | number | boolean)[] = [
