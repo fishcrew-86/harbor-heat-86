@@ -129,17 +129,17 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   rig.root.rotation.y = v.yaw;
   rig.bodyGroup.rotation.x = v.pitch;
   rig.bodyGroup.rotation.z = v.roll;
-  moveVehicleParts(rig, v, elapsed);
-}
-
-/** Everything about a vehicle that moves or changes on it, wherever it stands */
-export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: number): void {
   // the wheels sit in the tilted body and each rides up and down on its own spring (#515)
   const wheels = rig.sprungWheels;
   if (wheels) {
     wheels.group.rotation.set(v.pitch, 0, v.roll);
     wheels.pivots.forEach((p, i) => { p.position.y = wheels.restY + (v.wheelTravel[i] ?? 0); });
   }
+  moveVehicleParts(rig, v, elapsed);
+}
+
+/** Everything about a vehicle that moves or changes on it, wherever it stands */
+export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: number): void {
   rig.ramBumperMesh.visible = v.hasRamBumper;
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import * as THREE from 'three';
+import type { PeerStatePacket } from '../net/roomSync';
 
 /**
  * Builds and batches the whole city with the real Blender models and fails if a painted mesh lost its colours,
@@ -28,6 +29,9 @@ const { buildCityScene } = await import('../render/sceneBuilder');
 const { batchStaticMeshes } = await import('../render/staticBatcher');
 const { getFacadeTexture } = await import('../render/atmosphere');
 const { trafficCabin } = await import('../render/trafficDrivers');
+const { createRemotePeerVisual } = await import('../render/remotePeerRig');
+const { moveVehicleParts } = await import('../render/entityMeshes');
+const { standIn } = await import('../sim/rideAlong');
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -128,6 +132,17 @@ for (const { attributes: { color } } of trafficCabin.drivers('sedan', new THREE.
   expect(paints.size >= 6, `a driver in traffic has only ${paints.size} colours`);
   expect(Array.from({ length: color.count }, (_, i) => color.getX(i)).every((red) => red <= 1), 'a driver in traffic still carries finishes in their colours');
 }
+// on a slope a friend's car leans as one piece, wheels and all
+const friend = {
+  peerId: 'friend', name: 'Vinnie', bayIndex: 1, ts: 0, pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0.2, roll: 0.1, speed: 0,
+  inVehicle: true, archetype: 'sedan', vehicleId: 'v',
+} as unknown as PeerStatePacket;
+const seen = createRemotePeerVisual(friend);
+moveVehicleParts(seen.vehicleRig, standIn(friend, seen.motion), 0);
+seen.root.updateMatrixWorld(true);
+const lean = (o: THREE.Object3D) => o.getWorldQuaternion(new THREE.Quaternion());
+const apart = lean(seen.vehicleRig.bodyGroup).angleTo(lean(seen.vehicleRig.sprungWheels!.group));
+expect(apart < 0.001, `a friend's wheels lean ${apart.toFixed(2)} rad away from their car`);
 expect(readsMarks(artMaterial('metal').clone()), 'a copy of the art material should still read the finish');
 let metal = 0;
 const all = new Map<string, number>(), shadows = new Map<string, number>();
