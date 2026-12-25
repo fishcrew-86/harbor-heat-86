@@ -1,5 +1,6 @@
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
+import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
@@ -13,6 +14,7 @@ import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, wal
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
+import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -23,11 +25,14 @@ import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
 import { createPlaneRig } from './planeMesh';
+import type { FarCar } from './farCar';
 import { createRoadRig } from './roadVehicles';
 
 export interface VehicleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  /** All four wheels, tilted with the body; pivots in the order of `VehicleState.wheelTravel` */
+  sprungWheels?: { group: THREE.Group; pivots: THREE.Group[]; restY: number };
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
@@ -51,6 +56,8 @@ export interface VehicleRig {
   rearWheelLocal: THREE.Vector3[];
   /** Seen from the driver's seat, or not */
   setInside?: (inside: boolean) => void;
+  /** Swaps in one plain mesh when the car is far off */
+  far?: FarCar;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];
@@ -118,8 +125,12 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   rig.root.rotation.y = v.yaw;
   rig.bodyGroup.rotation.x = v.pitch;
   rig.bodyGroup.rotation.z = v.roll;
-  // landing thump (#135): the body sinks on its springs, wheels stay on the road
-  rig.bodyGroup.position.y = -v.suspension;
+  // the wheels sit in the tilted body and each rides up and down on its own spring (#515)
+  const wheels = rig.sprungWheels;
+  if (wheels) {
+    wheels.group.rotation.set(v.pitch, 0, v.roll);
+    wheels.pivots.forEach((p, i) => { p.position.y = wheels.restY + (v.wheelTravel[i] ?? 0); });
+  }
   rig.ramBumperMesh.visible = v.hasRamBumper;
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
@@ -334,7 +345,9 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
-  return { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
+  const rig: AgentRig = { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
+  dressNpc(rig, suitColor, tieColor);
+  return rig;
 }
 
 /**
@@ -596,7 +609,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
   if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
@@ -604,6 +617,9 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
+  // the shapes below stand in when the Blender models aren't loaded
+  const art = createArtItem(item.kind, item.freightCargo);
+  if (art) return art;
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
     const model = createPrinterModel(item.kind);

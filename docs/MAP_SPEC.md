@@ -62,23 +62,24 @@ Author districts, road graphs, blocks and landmarks by hand. Generate meshes, co
 
 ## Vehicle vertical movement
 
-Cars follow real gravity (9.8 m/s², ADR-021). A grounded car rides its surface. Where the surface turns away under it at a ramp's lip, a crest or a deck edge, the car's springs soak up the first 5 m/s of upward speed. Only half of any excess becomes air. Design every slope, crest and jump against this rule:
+Cars follow real gravity (9.8 m/s², ADR-021) and their bodies ride on four springs. Where ordinary ground falls away at the top of a drive-up ramp, a crest or a deck edge, the car is held down while its wheels still reach the road, so only a fast car flies. A stunt ramp throws the car along its lip. Design every slope, crest and jump against these rules:
 
 - **Driveable ramps** (garage, deck, terrace and return ramps): keep them at about 15° or less, so a car stays planted over the top at normal speed and only hops at high speed. Make each ramp's top meet its deck or roof flush, with no step.
 - **Hills and road crests** follow the same rule. A gentle crest keeps cars down, and a sharp break-over at speed throws them a little. Shape terrain crests on purpose where a hop is wanted.
-- **Stunt jumps** are free-standing kickers that curve up into a steep lip (#168). The lip angle decides the jump: 35° catches some air, and 45–55° makes the big jumps. Each jump has a real gap, a named landing target and a minimum clearing speed. A car below that speed falls into a drop-down recovery.
-- **Landings:** cars land on their wheels, bounce once on the springs and keep most of their speed. Size each landing zone for the arc at full throttle with no nitro.
+- **Stunt jumps** are free-standing kickers that curl up from an almost flat foot (#168). They are 10–12 m long and rise 1.7–2.4 m, with a lip of about 17–20°. Speed does the rest: a longer run-up is a longer jump. Each jump has a real gap, a named landing target and a minimum clearing speed. A car below that speed falls into a drop-down recovery.
+- **Placement:** no ramp stands on a street; `verify:spatial` fails if one does. Put stunt ramps where GTA V does: vacant lots, yards, plazas, quays and roofs beside the street, with the run-up in the open and the flight over a road, water or a rooftop.
+- **Landings:** cars come down nose first, squat, bounce once on the springs and keep most of their speed. Size each landing zone for the arc at full throttle with no nitro.
 
-Coupe time in the air and rise above the lip, by lip angle and speed:
+Speed at the lip, time in the air and distance from the lip, flat out from a normal run-up (15 m on the rooftop, 30–40 m on the street):
 
-| Lip angle | 54 km/h | 90 km/h | 122 km/h |
-| --- | --- | --- | --- |
-| 14° (garage ramp) | stays planted | 0.2 s, +0.1 m | 0.4 s, +0.2 m |
-| 35° | 1.6 s, +0.8 m | 2.1 s, +2.3 m | 2.4 s, +4.4 m |
-| 45° | 2.2 s, +2.3 m | 2.8 s, +6.0 m | 3.5 s, +10.7 m |
-| 55° | 3.1 s, +5.9 m | 4.0 s, +14.3 m | 5.0 s, +24.4 m |
+| Ramp | Coupe | Sedan | Van | Truck |
+| --- | --- | --- | --- | --- |
+| Rooftop | 73 km/h, 2.2 s, 43 m | 65 km/h, 2.0 s, 36 m | 57 km/h, 1.7 s, 28 m | 53 km/h, 1.6 s, 25 m |
+| Plaza | 90 km/h, 1.4 s, 34 m | 80 km/h, 1.1 s, 25 m | 69 km/h, 18 m (short of the roof) | 62 km/h, 19 m (short of the roof) |
+| Canal | 90 km/h, 2.5 s, 59 m | 80 km/h, 2.2 s, 48 m | 67 km/h, 1.8 s, 33 m | 60 km/h, 30 m (in the water) |
+| Midtown gap | 90 km/h, 2.0 s, 49 m | 81 km/h, 1.8 s, 39 m | 69 km/h, 1.5 s, 29 m | 61 km/h, 1.4 s, 24 m |
 
-Check a jump with the scenario in `test:scenarios` and the `npm run record -- jumps` recording. The table above is measured from a 1 m run-up at the stated speed with a light throttle.
+Top speeds are 97 km/h (coupe), 85 (sedan), 70 (van), 63 (truck) and 94 (police). The targets are placed for the sedan at full speed. A jump predicted to last 1.25 s or more is shown from the roadside camera, so keep a clear spot beside the flight that can see the landing. Check a jump with the `ramps:` scenarios in `test:scenarios` and the `npm run record -- jumps` recording.
 
 ## Navigation and acceptance
 

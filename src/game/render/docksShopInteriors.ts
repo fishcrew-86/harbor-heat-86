@@ -34,6 +34,7 @@ export function neon(k: Kit, x: number, y: number, w: number, h: number, draw: D
 
 /** A life ring hung flat on a wall */
 function lifeRing(group: THREE.Group, k: Kit, x: number, y: number, z: number, yaw: number, r = 0.36) {
+  if (k.put('lm_lifering', x, y - r * 1.27, z, yaw, (r * 2.54) / 0.92)) return;
   const ring = new THREE.Group();
   const white = k.std(0xeeeae0, 0.75);
   const red = k.std(0xc2362e, 0.7);
@@ -54,6 +55,7 @@ export function mug(k: Kit, x: number, y: number, z: number, mat: THREE.Material
 }
 
 function stool(k: Kit, x: number, z: number, h: number, metal: THREE.Material, seat: THREE.Material) {
+  if (k.stool(x, z, h, seat)) return;
   k.cyl(metal, 0.18, 0.03, x, 0.085, z, 'y', 16);
   k.cyl(metal, 0.04, h - 0.14, x, h / 2, z, 'y', 10);
   k.cyl(seat, 0.18, 0.08, x, h - 0.04, z, 'y', 18);
@@ -191,9 +193,11 @@ export function dressBait(group: THREE.Group, b: BuildingDef): void {
   // boxed tackle behind the counter
   const shelf = fixture('back_shelf');
   const sx = shelf.x - shelf.w / 2;
-  box(plank, shelf.w - 0.04, 2.14, shelf.d, shelf.x + 0.02, 1.13, shelf.z);
-  mural(tackle(7, 14, 5), 1536, shelf.d - 0.1, 2, sx + 0.035, 1.16, shelf.z, -IN);
-  for (let j = 0; j <= 5; j++) box(dark, 0.1, 0.035, shelf.d, sx + 0.03, 0.16 + j * 0.4, shelf.z);
+  if (!tackleWall(k, plank, dark)) {
+    box(plank, shelf.w - 0.04, 2.14, shelf.d, shelf.x + 0.02, 1.13, shelf.z);
+    mural(tackle(7, 14, 5), 1536, shelf.d - 0.1, 2, sx + 0.035, 1.16, shelf.z, -IN);
+    for (let j = 0; j <= 5; j++) box(dark, 0.1, 0.035, shelf.d, sx + 0.03, 0.16 + j * 0.4, shelf.z);
+  }
   sign('LURES · LINE · SINKERS', '', 2.8, 0.38, 6.55, 2.62, 1, -IN, { bg: '#4f7a4c', fg: '#f4ecd4', trim: '#e3b13a' }, dark);
 
   // the bait freezer under the right window
@@ -249,6 +253,16 @@ export function dressBait(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-4.6, 1.3], [-4.6, -0.6], [0.4, 1.3], [0.4, -0.6], [5, 1]] as const) k.panel(x, z, 0xfff0d2, 4.2, 1.15, 0.55, REACH);
   k.frontWall([-4.8, -2.8, 3, 5], 0xfff0d2);
   k.stockroom(7, 5.75, -3.2, 1.8);
+  k.fitOut();
+}
+
+/** The shelf behind a bait shop's counter: boxes and tins below, cards of lures on a pegboard above. False without the models */
+export function tackleWall(k: Kit, body: THREE.Material, trim: THREE.Material): boolean {
+  const p = k.fixture('back_shelf');
+  const [color, edge] = [k.hex(body), k.hex(trim)];
+  if (!k.display({ x: p.x, z: p.z, len: p.d, deep: p.w, h: 1.05, yaw: -IN, kinds: ['box', 'tin'], color, trim: edge, seed: 1 })) return false;
+  k.box(body, p.w - 0.3, 1.1, p.d - 0.04, p.x + 0.15, 1.65, p.z);
+  return k.row('shop_pegs', p.x - p.w / 2 + 0.3, 1.11, p.z, -IN, p.d - 0.04, { h: 1.1, tint: { paint: color, paint_dark: edge, trim: edge } });
 }
 
 /** Hanging cards and small boxes of tackle, a shelf at a time */
@@ -487,6 +501,7 @@ export function dressDonuts(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-4.6, 1.3], [-4.6, -0.6], [0.4, 1.3], [0.4, -0.6], [5, 1]] as const) k.panel(x, z, 0xffe6cc, 4.2, 1.15, 0.55, REACH);
   k.frontWall([-4.8, -2.8, 3, 5], 0xffe6cc);
   k.stockroom(7, 5.75, -3.2, 1.8);
+  k.fitOut();
 }
 
 /* ------------------------------------------------------------------ Pier Nine Diner */
@@ -526,15 +541,17 @@ export function dressPier(group: THREE.Group, b: BuildingDef): void {
 
   // two booths down the left wall
   PIER_BOOTH_Z.forEach((z, i) => {
-    box(white, 1.86, 0.06, 0.8, -6.5, 0.77, z);
-    box(chrome, 1.88, 0.035, 0.82, -6.5, 0.765, z);
-    cyl(chrome, 0.05, 0.66, -6.4, 0.4, z, 'y', 10);
-    cyl(chrome, 0.24, 0.04, -6.4, 0.09, z, 'y', 16);
-    for (const s of [-1, 1]) {
-      const sz = z + s * 0.98;
-      box(red, 2.1, 0.4, 0.5, -6.5, 0.28, sz - s * 0.03);
-      box(red, 2.1, 0.62, 0.18, -6.5, 0.82, sz + s * 0.19);
-      box(white, 2.11, 0.1, 0.19, -6.5, 1.09, sz + s * 0.19);
+    if (!k.booth(-6.5, z, 2.1, red)) {
+      box(white, 1.86, 0.06, 0.8, -6.5, 0.77, z);
+      box(chrome, 1.88, 0.035, 0.82, -6.5, 0.765, z);
+      cyl(chrome, 0.05, 0.66, -6.4, 0.4, z, 'y', 10);
+      cyl(chrome, 0.24, 0.04, -6.4, 0.09, z, 'y', 16);
+      for (const s of [-1, 1]) {
+        const sz = z + s * 0.98;
+        box(red, 2.1, 0.4, 0.5, -6.5, 0.28, sz - s * 0.03);
+        box(red, 2.1, 0.62, 0.18, -6.5, 0.82, sz + s * 0.19);
+        box(white, 2.11, 0.1, 0.19, -6.5, 1.09, sz + s * 0.19);
+      }
     }
     sauces(-7.25, 0.8, z);
     plate(-6.15, 0.8, z - 0.2, i ? 'chowder' : 'fish');
@@ -553,14 +570,17 @@ export function dressPier(group: THREE.Group, b: BuildingDef): void {
 
   // one table in the middle
   const table = fixture('table');
-  cyl(white, 0.48, 0.05, table.x, 0.775, table.z, 'y', 24);
-  cyl(chrome, 0.49, 0.03, table.x, 0.76, table.z, 'y', 24);
-  cyl(chrome, 0.045, 0.66, table.x, 0.4, table.z, 'y', 10);
-  cyl(chrome, 0.25, 0.04, table.x, 0.09, table.z, 'y', 16);
+  if (!k.table(table.x, table.z, 0.8, white)) {
+    cyl(white, 0.48, 0.05, table.x, 0.775, table.z, 'y', 24);
+    cyl(chrome, 0.49, 0.03, table.x, 0.76, table.z, 'y', 24);
+    cyl(chrome, 0.045, 0.66, table.x, 0.4, table.z, 'y', 10);
+    cyl(chrome, 0.25, 0.04, table.x, 0.09, table.z, 'y', 16);
+  }
   sauces(table.x - 0.2, 0.8, table.z + 0.02);
   mug(k, table.x + 0.2, 0.8, table.z - 0.15, white);
   for (const s of [-1, 1]) {
     const cz = table.z + s * 0.95;
+    if (k.chair(table.x, cz, s > 0 ? Math.PI : 0, navy)) continue;
     for (const p of [-0.18, 0.18]) for (const q of [-0.18, 0.18]) box(chrome, 0.03, 0.42, 0.03, table.x + p, 0.27, cz + q);
     box(navy, 0.42, 0.06, 0.42, table.x, 0.48, cz);
     box(navy, 0.42, 0.3, 0.05, table.x, 0.8, cz + s * 0.2);
@@ -640,11 +660,13 @@ export function dressPier(group: THREE.Group, b: BuildingDef): void {
 
   // walls: neon, a ship's wheel, the clock
   neon(k, -5.4, 2.5, 3, 1.1, neonText([['Pier Nine', '#ff5a48', 0.44, 0.52], ['CHOWDER · CHIPS · GOSSIP', '#4ae0d0', 0.16, 0.82]]), 0xff8a60);
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 28), wood);
-  wheel.position.set(-2.95, 2.5, BACK + 0.09);
-  group.add(wheel);
-  cyl(brass, 0.1, 0.12, -2.95, 2.5, BACK + 0.09, 'z', 16);
-  for (let i = 0; i < 4; i++) cyl(wood, 0.026, 1.16, -2.95, 2.5, BACK + 0.09, 'y', 8).rotation.z = (i * Math.PI) / 4;
+  if (!k.put('shop_wheel', -2.95, 2.5, BACK - 0.01)) {
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 28), wood);
+    wheel.position.set(-2.95, 2.5, BACK + 0.09);
+    group.add(wheel);
+    cyl(brass, 0.1, 0.12, -2.95, 2.5, BACK + 0.09, 'z', 16);
+    for (let i = 0; i < 4; i++) cyl(wood, 0.026, 1.16, -2.95, 2.5, BACK + 0.09, 'y', 8).rotation.z = (i * Math.PI) / 4;
+  }
   clock(k, red, 3.2, 2.7);
   sign('CATCH OF THE DAY', 'ASK. DON’T ASK WHERE.', 2.3, 0.62, 5.6, 2.6, BACK + 0.03, 0, { bg: '#2f4f74', fg: '#efece2', trim: '#e3b13a' }, wood);
   mural(poster('#2f4f74', '#efe8d4', 'HARBOR DAYS', 'BOAT RACES · BRASS BAND', 'sun'), 384, 0.9, 1.15, -5.4, 1.3, BACK + 0.005, 0);
@@ -655,6 +677,7 @@ export function dressPier(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-4.6, 1.3], [-4.6, -0.6], [0.4, 1.3], [0.4, -0.6], [5.8, 1]] as const) k.panel(x, z, 0xffe8c4, 4.2, 1.15, 0.55, REACH);
   k.frontWall([-5.6, -3, 3, 5.6], 0xffe8c4);
   k.stockroom(8, 6.75, -3.2, 1.8);
+  k.fitOut();
 }
 
 /* ------------------------------------------------------------------ Tide Line Liquor */
@@ -686,10 +709,12 @@ export function dressTide(group: THREE.Group, b: BuildingDef): void {
   // the long shelf on the left wall
   const shelf = fixture('wall_shelf');
   const face = shelf.x + shelf.w / 2;
-  box(wood, shelf.w - 0.06, 2.16, shelf.d, shelf.x - 0.03, 1.14, shelf.z);
-  mural(bottles(71, 33, 5, '#2c2320'), 2048, shelf.d - 0.12, 2, face - 0.05, 1.16, shelf.z, IN);
-  for (let j = 0; j <= 5; j++) box(wood, 0.12, 0.035, shelf.d, face - 0.02, 0.16 + j * 0.4, shelf.z);
-  for (let i = 0; i <= 3; i++) box(dark, 0.13, 2.16, 0.06, face - 0.02, 1.14, shelf.z - shelf.d / 2 + 0.03 + (i * (shelf.d - 0.06)) / 3);
+  if (!k.display({ x: shelf.x, z: shelf.z, len: shelf.d, deep: shelf.w, h: 2.16, yaw: IN, kinds: ['bottle', 'bottle', 'bottle', 'bottle', 'bottle'], color: k.hex(wood), trim: k.hex(brass) })) {
+    box(wood, shelf.w - 0.06, 2.16, shelf.d, shelf.x - 0.03, 1.14, shelf.z);
+    mural(bottles(71, 33, 5, '#2c2320'), 2048, shelf.d - 0.12, 2, face - 0.05, 1.16, shelf.z, IN);
+    for (let j = 0; j <= 5; j++) box(wood, 0.12, 0.035, shelf.d, face - 0.02, 0.16 + j * 0.4, shelf.z);
+    for (let i = 0; i <= 3; i++) box(dark, 0.13, 2.16, 0.06, face - 0.02, 1.14, shelf.z - shelf.d / 2 + 0.03 + (i * (shelf.d - 0.06)) / 3);
+  }
   sign('RUM · MORE RUM · GIN', '', 3, 0.42, -6.55, 2.72, shelf.z, IN, { bg: '#33507e', fg: '#f4e6c0', trim: '#c79a3c' }, dark);
 
   // three rum barrels on the floor with bottles stood on them
@@ -741,11 +766,13 @@ export function dressTide(group: THREE.Group, b: BuildingDef): void {
   // a lit beer fridge behind it
   const fridge = fixture('beer_fridge');
   const fx = fridge.x - fridge.w / 2;
-  box(steel, fridge.w - 0.04, 2.16, fridge.d, fridge.x + 0.02, 1.14, fridge.z);
-  mural(bottles(113, 27, 5, '#6f939e'), 1536, fridge.d - 0.16, 1.86, fx + 0.03, 1.12, fridge.z, -IN, true);
-  box(navy, 0.1, 0.2, fridge.d, fx + 0.03, 2.13, fridge.z);
-  for (let i = 0; i <= 3; i++) box(steel, 0.08, 1.96, 0.07, fx + 0.02, 1.12, fridge.z - fridge.d / 2 + 0.035 + (i * (fridge.d - 0.07)) / 3);
-  for (let i = 0; i < 3; i++) box(black, 0.05, 0.5, 0.03, fx - 0.02, 1.15, fridge.z - 0.72 + i * 1.18);
+  if (!k.display({ x: fridge.x, z: fridge.z, len: fridge.d, deep: fridge.w, h: 1.96, yaw: -IN, kinds: ['bottle', 'tin', 'bottle', 'tin', 'bottle'], color: 0x8f999c, trim: 0xb9c0c2, doors: 3, ends: 'steel', seed: 1 })) {
+    box(steel, fridge.w - 0.04, 2.16, fridge.d, fridge.x + 0.02, 1.14, fridge.z);
+    mural(bottles(113, 27, 5, '#6f939e'), 1536, fridge.d - 0.16, 1.86, fx + 0.03, 1.12, fridge.z, -IN, true);
+    box(navy, 0.1, 0.2, fridge.d, fx + 0.03, 2.13, fridge.z);
+    for (let i = 0; i <= 3; i++) box(steel, 0.08, 1.96, 0.07, fx + 0.02, 1.12, fridge.z - fridge.d / 2 + 0.035 + (i * (fridge.d - 0.07)) / 3);
+    for (let i = 0; i < 3; i++) box(black, 0.05, 0.5, 0.03, fx - 0.02, 1.15, fridge.z - 0.72 + i * 1.18);
+  }
   light(0xd8f0ff, 1.3, 2.4, 5.1, 1.9, 1);
   sign('COLD AS THE HARBOR', '', 2.8, 0.42, 6.55, 2.68, 1, -IN, { bg: '#33507e', fg: '#e6f2f4', trim: '#8fc4d6' }, steel);
 
@@ -786,18 +813,22 @@ export function dressTide(group: THREE.Group, b: BuildingDef): void {
       ctx.stroke();
     }
   }, 0x80b0ff);
-  for (const s of [-1, 1]) {
-    const oar = new THREE.Group();
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.2, 8), wood);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.42, 0.03), s > 0 ? red : navy);
-    blade.position.y = -0.72;
-    oar.add(shaft, blade);
-    oar.position.set(-2.62, 2.6, BACK + 0.05 + (s > 0 ? 0.05 : 0));
-    oar.rotation.z = s * 0.42;
-    group.add(oar);
+  if (!k.put('shop_oars', -2.64, 1.62, STOCK_Z + 0.17, 0, [1, 1, 1], { paint: k.hex(red) })) {
+    for (const s of [-1, 1]) {
+      const oar = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.2, 8), wood);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.42, 0.03), s > 0 ? red : navy);
+      blade.position.y = -0.72;
+      oar.add(shaft, blade);
+      oar.position.set(-2.62, 2.6, BACK + 0.05 + (s > 0 ? 0.05 : 0));
+      oar.rotation.z = s * 0.42;
+      group.add(oar);
+    }
   }
-  mural(bottles(37, 18, 2, '#2c2320'), 1024, 2.6, 0.84, -4.6, 1.2, BACK + 0.09, 0);
-  box(wood, 2.7, 0.94, 0.1, -4.6, 1.2, BACK + 0.03);
+  if (!k.display({ x: -4.6, z: STOCK_Z + 0.31, len: 2.7, deep: 0.28, h: 0.94, y: 0.73, yaw: 0, kinds: ['bottle', 'bottle'], color: k.hex(wood), trim: k.hex(brass), seed: 1 })) {
+    mural(bottles(37, 18, 2, '#2c2320'), 1024, 2.6, 0.84, -4.6, 1.2, BACK + 0.09, 0);
+    box(wood, 2.7, 0.94, 0.1, -4.6, 1.2, BACK + 0.03);
+  }
   clock(k, brass, 3.1, 2.7);
   sign('LAST ORDERS', 'BEFORE HIGH TIDE', 1.9, 0.6, 5.1, 2.65, BACK + 0.03, 0, { bg: '#1f1e22', fg: '#ffc23c', trim: '#7fb4ff' }, brass);
   sign('NO TABS', 'YES, EVEN YOU, CAPTAIN', 1.7, 0.5, 5.1, 1.75, BACK + 0.03, 0, { bg: '#7a2430', fg: '#e8dfc6', trim: '#c79a3c' }, dark);
@@ -809,4 +840,5 @@ export function dressTide(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-4.7, 1.3], [-4.7, -0.6], [0.4, 1.3], [0.4, -0.6], [5, 1]] as const) k.panel(x, z, 0xffe4b8, 4.2, 1.15, 0.55, REACH);
   k.frontWall([-4.8, -2.8, 3, 5], 0xffe4b8);
   k.stockroom(7, 5.75, -3.2, 1.8);
+  k.fitOut();
 }

@@ -66,6 +66,8 @@ import {
 import { createNearDetail } from './render/nearDetail';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
+import { settleBody } from './sim/sprungBody';
+import { FREIGHT_JOBS } from './data/economyConfig';
 import { HARBOR_CITY } from './data/harborCity';
 import { careerProfileForBay, saveTownClock } from './modes/economy';
 import { GameSimulation } from './sim/simulation';
@@ -74,6 +76,8 @@ import { AgentHarness } from './harness/agentHarness';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
 import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
+import { packCity } from './render/cityPack';
+import { uploadPictures } from './render/pictureSheets';
 import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './render/staticBatcher';
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
@@ -270,6 +274,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     for (const ig of cityScene.interiorGroups) {
       batchStaticMeshes(ig, [], { sharedAtlases, singleCell: true });
     }
+    // then join what is left by surface, whatever its colour or glow (?pack=0 skips it, for A/B checks)
+    const packStats = params.get('pack') === '0' ? null : [
+      packCity(cityScene.root, keepHandles, { skip: [...cityScene.interiorGroups, ...cityScene.comeAndGo, coastGuard.group] }),
+      ...cityScene.interiorGroups.map((ig) => packCity(ig, keepHandles, { singleCell: true })),
+    ];
+    uploadPictures(renderer);
     const freezeStats = freezeStaticSubtree(cityScene.root, [
       ...[...roomPanels.values()].map((r) => r.panel),
       ...cityScene.secretBeacons,
@@ -277,7 +287,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       ...cityScene.hideoutBooms,
       ...[...cityScene.bridgeHandles.values()].map((h) => h.barricadeGroup),
     ]);
-    if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[freeze]', freezeStats);
+    if (params.get('debug') === '1') console.info('[staticBatcher]', stats, '[cityPack]', packStats, '[freeze]', freezeStats);
   }
   const nearDetail = createNearDetail(cityScene.root);
   // after the static batches (its doors move), before the light pool (which takes its lights)
@@ -324,7 +334,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
   const shaderWarmup = createShaderWarmup(renderer, scene, cameraRig.camera, () => postFx.getSceneRenderTarget());
   setAsyncShaderPrewarmer((obj) => shaderWarmup.warmupSubtree(obj));
-  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders));
+  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
   const hud = new GameHUD(
     container,
     sim.city,
@@ -551,6 +561,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   renderer.domElement.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
   renderer.domElement.addEventListener('contextmenu', onContextMenu);
+  // the city's geometry is only kept on the graphics card, so if that restarts it has to be built again
+  const onCardBack = () => window.location.reload();
+  renderer.domElement.addEventListener('webglcontextrestored', onCardBack);
   document.addEventListener('pointerlockchange', onPointerLockChange);
   document.addEventListener('fullscreenchange', onFullscreenChange);
   window.addEventListener('blur', onBlur);
@@ -715,6 +728,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const pose = poses.vehicle(v);
       syncVehicleRig(rig, pose, sim.elapsedSec);
       rig.setInside?.(v.id === cameraRig.insideVehicleId);
+      rig.far?.(rig.root.position.distanceTo(cameraRig.camera.position) * Math.min(1, cameraRig.camera.fov / 60), !v.trunkOpen && Math.abs(rig.trunkPivot.rotation.x) < 0.02 && rig.rearDoors.every((d) => Math.abs(d.rotation.y) < 0.02) && v.impactFlash <= 0.1);
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
     }
@@ -769,7 +783,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     for (const item of snap.items) {
       let rig = itemRigs.get(item.id);
       if (!rig) {
-        rig = createItemRig(item);
+        const haul = snap.career.activeFreightJob; // the player's own pallets show what they carry
+        rig = createItemRig({ ...item, freightCargo: haul && item.freightJobId === haul.id ? FREIGHT_JOBS[haul.offerIndex ?? 0]?.cargo : undefined });
         scene.add(rig.root);
         itemRigs.set(item.id, rig);
       }
@@ -983,8 +998,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         v.pos = { x, y, z };
         v.vel = { x: 0, y: 0, z: 0 };
         v.yaw = yaw;
-        v.pitch = 0;
-        v.roll = 0;
+        settleBody(v);
         renderOnce();
       }
     },
@@ -1156,6 +1170,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     renderer.domElement.removeEventListener('mousedown', onMouseDown);
     window.removeEventListener('mouseup', onMouseUp);
     renderer.domElement.removeEventListener('contextmenu', onContextMenu);
+    renderer.domElement.removeEventListener('webglcontextrestored', onCardBack);
     document.removeEventListener('pointerlockchange', onPointerLockChange);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     window.removeEventListener('blur', onBlur);

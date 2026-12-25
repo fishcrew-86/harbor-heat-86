@@ -14,6 +14,7 @@ import offroadUrl from '../../assets/models/car_offroad.glb?url';
 import exoticUrl from '../../assets/models/car_exotic.glb?url';
 import type { VehicleArchetypeId } from '../data/types';
 import { glowsAtNight } from './atmosphere';
+import { packCity } from './cityPack';
 import { batchStaticMeshes } from './staticBatcher';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 
@@ -45,7 +46,7 @@ const shared = (): Paint => (sharedPaint ??= {
   gauge: softLight(0xf3efe4, 0.35),
   teak: flat(0x9a7350, 0.8, 0.05),
   mark: flat(0xc23a2e, 0.6, 0.1),
-  screen: new THREE.MeshStandardMaterial({ color: 0x3a566e, roughness: 0.15, metalness: 0.5, flatShading: true, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
+  screen: new THREE.MeshStandardMaterial({ color: 0x3a566e, roughness: 0.15, metalness: 0.5, flatShading: true, transparent: true, opacity: 0.5, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }),
   red: lamp(0xff3030, 3),
   green: lamp(0x30ff60, 3),
   white: lamp(0xfff6e0, 2.4),
@@ -109,6 +110,7 @@ export function mountVehicleModel(
 ): void {
   const standIn = new THREE.Mesh(new THREE.BoxGeometry(...size), paint.skin);
   standIn.position.y = size[1] / 2;
+  standIn.onBeforeRender = () => {}; // keeps the static batcher off it: a show car's box, once merged into the city, could never be taken away
   body.add(standIn);
   loadVehicleModel(kind).then(
     (scene) => {
@@ -131,11 +133,13 @@ export function mountVehicleModel(
       if (paint.glow) mergeStaticMaterial(model, paint.glow, skipSet);
       // the skin, glow and siren lights change at runtime, so they keep their own materials
       batchStaticMeshes(model, [paint.skin, paint.glow, paint.sirenL, paint.sirenR], { skipSubtrees, singleCell: true });
+      packCity(model, [paint.skin, paint.glow, paint.sirenL, paint.sirenR], { skip: skipSubtrees, singleCell: true, tag: 'car' });
       body.remove(standIn);
       standIn.geometry.dispose();
       body.add(model);
       delete rigRoot.userData.occlusionFade; // the see-through fade lists a rig's materials once: list the new ones
       ready((name) => model.getObjectByName(name) ?? new THREE.Object3D());
+      rigRoot.updateWorldMatrix(true, true); // a show car's building has stopped placing its contents by now (holdStill)
       prewarmAsyncSubtree(model, true);
     },
   ).catch((err) => {

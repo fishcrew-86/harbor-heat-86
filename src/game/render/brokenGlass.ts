@@ -77,7 +77,7 @@ const DRAW_DIST = 90;
 const LANDED_SEC = 0.55;
 
 export class BrokenGlass {
-  private readonly left = new Map<string, { frame: THREE.Mesh; ground: THREE.Mesh | null; groundY: number }>();
+  private readonly left = new Map<string, { frame: THREE.Mesh; ground: THREE.Mesh | null; groundY: number; follow: (() => void) | null }>();
   // it catches a little street light at night, so it still reads against a dark shop
   private readonly material = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xb4dbe8, emissive: 0xa9d6ea, vertexColors: true,
     side: THREE.DoubleSide, roughness: 0.25, metalness: 0, transparent: true, opacity: 0.55, depthWrite: false, flatShading: true }), 'emissiveIntensity', 0, 0.32);
@@ -88,13 +88,24 @@ export class BrokenGlass {
   add(p: Pane, panes: readonly THREE.Object3D[]): void {
     const frame = new THREE.Mesh(undefined, this.material);
     const pane = panes.find((o): o is THREE.Mesh => o.userData.shopGlass === p.id && o.userData.glassPane === true);
+    let follow: (() => void) | null = null;
     if (pane?.parent) {
       pane.geometry.computeBoundingBox();
       const box = pane.geometry.boundingBox!;
       frame.geometry = frameShards(p.id, box.max.x - box.min.x, box.max.y - box.min.y);
       box.getCenter(frame.position).applyEuler(pane.rotation).add(pane.position);
       frame.rotation.copy(pane.rotation);
-      pane.parent.add(frame);
+      if (pane.userData.drawnElsewhere) { // the pane only marks the place, inside something hidden: keep up with it from outside
+        const place = pane.parent;
+        const local = frame.matrix.compose(frame.position, frame.quaternion, frame.scale).clone();
+        frame.matrixAutoUpdate = false;
+        follow = () => {
+          frame.matrix.multiplyMatrices(place.matrixWorld, local);
+          frame.updateMatrixWorld(true);
+        };
+        follow();
+        this.scene.add(frame);
+      } else pane.parent.add(frame);
     } else {
       frame.geometry = frameShards(p.id, p.width, p.height);
       frame.position.set(p.x, p.y, p.z);
@@ -112,13 +123,14 @@ export class BrokenGlass {
       ground.rotation.y = p.yaw;
       this.scene.add(ground);
     }
-    this.left.set(p.id, { frame, ground, groundY: floor.y });
+    this.left.set(p.id, { frame, ground, groundY: floor.y, follow });
   }
 
   /** `sec` since it broke. Returns how high the ground is that the falling glass lands on. */
   show(p: Pane, sec: number, viewer: Vec3): number {
-    const { frame, ground, groundY } = this.left.get(p.id)!;
+    const { frame, ground, groundY, follow } = this.left.get(p.id)!;
     frame.visible = Math.hypot(viewer.x - p.x, viewer.y - p.y, viewer.z - p.z) < DRAW_DIST;
+    if (frame.visible) follow?.();
     if (ground) ground.visible = frame.visible && sec > LANDED_SEC;
     return groundY;
   }
