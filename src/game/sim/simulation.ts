@@ -3663,6 +3663,13 @@ export class GameSimulation {
     this.sandbox.pushEvent(res.msg, res.ok ? 'gold' : 'alert');
   }
 
+  /** At a car by City Hall's bag desk, [E] loads it or gets you in once you have a bag or no hand for one, unless you have litter to hand in */
+  private carComesFirst(local: AgentState, held: ItemEntity | null | undefined): boolean {
+    if (local.vehicleId || (held?.kind === 'garbage_bag' && held.trashCount)) return false;
+    if (local.slots.includes(null) && !this.isHoldingKind(local, 'garbage_bag')) return false;
+    return Boolean(findNearestVehicleRearTrunk(local, this.vehicles) || this.nearVehicleCabDoor(local) || this.nearFriendsDoor(local));
+  }
+
   private handleLocalInteract(local: AgentState): void {
     if (this.rideAlong.ride) {
       this.pressRide(local);
@@ -3744,7 +3751,9 @@ export class GameSimulation {
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
     if (recycle && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
       const held = getActiveItem(local, this.items);
-      if (held && held.kind === 'garbage_bag') {
+      if (this.carComesFirst(local, held)) {
+        // on to the car below
+      } else if (held && held.kind === 'garbage_bag') {
         const count = held.trashCount ?? 0;
         if (count <= 0) {
           this.sandbox.pushEvent('Bag is empty. Scoop litter around the city with [E], then bring it back to City Hall.', 'info');
@@ -3759,13 +3768,9 @@ export class GameSimulation {
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CITY HALL: Turned in ${count} bag(s) for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
-      }
-      if (!local.vehicleId && !local.slots.includes(null)) {
-        // at a car, [E] still loads it or gets you in
-        if (!findNearestVehicleRearTrunk(local, this.vehicles) && !this.nearVehicleCabDoor(local) && !this.nearFriendsDoor(local)) {
-          this.sandbox.pushEvent('Your hands are full. Free one for a Community Service bag.', 'info');
-          return;
-        }
+      } else if (!local.vehicleId && !local.slots.includes(null)) {
+        this.sandbox.pushEvent('Your hands are full. Free one for a Community Service bag.', 'info');
+        return;
       } else if (!local.vehicleId) {
         const freeBag = createItem('garbage_bag', local.pos);
         freeBag.trashCount = 0;
@@ -4520,7 +4525,8 @@ export class GameSimulation {
     }
 
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
-    if (recycle && !local.vehicleId && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
+    if (recycle && !local.vehicleId && distXZ(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2 &&
+        !this.carComesFirst(local, getActiveItem(local, this.items))) {
       const held = getActiveItem(local, this.items);
       if (held?.kind === 'garbage_bag') {
         return held.trashCount
@@ -4528,7 +4534,7 @@ export class GameSimulation {
           : 'Bag is empty · fill it with street litter';
       }
       if (local.slots.includes(null)) return '[E] Take Community Service Bag';
-      if (!findNearestVehicleRearTrunk(local, this.vehicles) && !this.nearVehicleCabDoor(local) && !this.nearFriendsDoor(local)) return 'Hands full · free one for a Community Service bag';
+      return 'Hands full · free one for a Community Service bag';
     }
 
     if (!local.vehicleId) {
