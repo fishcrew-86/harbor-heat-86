@@ -493,7 +493,9 @@ export class BankHeist {
       : e.escalation === 'suspicion' ? 'SUSPICION' : 'QUIET';
     const next = run.objectives.find((o) => !o.done && !(o.id === 'drill' && run.drilling));
     let main: string;
-    if (e.stage === 'approach') main = run.drilling ? `Drill: ${Math.ceil(this.drillSecLeft())}s to the vault` : next?.label ?? 'Drill the vault door';
+    const loopFirst = e.escalation === 'alarm_delay' && run.objectives.some((o) => o.id === 'cameras' && !o.done);
+    if (loopFirst) main = 'Loop the cameras first: stop the alarm';
+    else if (e.stage === 'approach') main = run.drilling ? `Drill: ${Math.ceil(this.drillSecLeft())}s to the vault` : next?.label ?? 'Drill the vault door';
     else if (e.bagsCollected === 0) main = 'Grab a gold duffel from the vault';
     else main = `Get ${BANK_HEIST.getawayRadius} m from the getaway with the bags`;
     const ticks = run.objectives.map((o) => `${o.done ? '✓' : '·'} ${o.id === 'cameras' ? 'Cameras' : o.id === 'keycard' ? 'Keycard' : 'Vault'}`).join('  ');

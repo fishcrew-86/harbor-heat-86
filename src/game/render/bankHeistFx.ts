@@ -59,7 +59,13 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
   const inside = new THREE.Group();
   inside.position.set(doorFace.x, 2, doorFace.z - 0.17);
   root.add(inside);
-  mesh(new THREE.CircleGeometry(1.5, 32), new THREE.MeshBasicMaterial({ color: 0x0b0c0e }), inside);
+  mesh(new THREE.CircleGeometry(1.5, 32), std(0x4a3f33, 0.8), inside);
+  // warm strip lights along the strongroom ceiling, and the light they throw on the gold, shelves and door edge
+  const strip = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
+  for (const y of [1.05, 0.95]) box(strip, 1.6, 0.05, 0.02, inside, 0, y, 0.04);
+  const vaultLight = new THREE.PointLight(0xffc27a, 4, 4.5, 1.6);
+  vaultLight.position.set(0, 0.6, 0.5);
+  inside.add(vaultLight);
   const gold = new THREE.MeshStandardMaterial({ color: 0xf2c24a, emissive: 0x6b4a08, emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.8 });
   for (let row = 0; row < 3; row++) for (let i = 0; i < 4 - row; i++) box(gold, 0.36, 0.14, 0.05, inside, (i - (3 - row) / 2) * 0.4, -0.95 + row * 0.15, 0.03);
   for (const y of [-0.2, 0.4]) box(steel, 2.2, 0.04, 0.05, inside, 0, y, 0.03); // shelves
@@ -98,12 +104,13 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
   drill.visible = false;
 
   // --- CCTV cameras on their wall mounts ----------------------------------------------------------------------------
-  const lamps = new Map<string, THREE.MeshBasicMaterial>();
+  const lamps = new Map<string, { lamp: THREE.MeshBasicMaterial; halo: THREE.MeshBasicMaterial; glow: THREE.PointLight }>();
   for (const [id, n] of Object.entries(site.nodes)) {
     if (!id.startsWith('camera_')) continue;
     const cam = new THREE.Group();
     cam.position.copy(local(n, n.baseY));
     cam.rotation.y = n.yaw ?? 0;
+    cam.scale.setScalar(1.35); // reads from across the lobby
     root.add(cam);
     box(dark, 0.08, 0.3, 0.08, cam, 0, 0.15, -0.25); // bracket up to the ceiling line
     const head = new THREE.Group();
@@ -113,8 +120,14 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
     box(cream, 0.26, 0.03, 0.52, head, 0, 0.11, 0.02); // sun hood
     mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.06, 12), dark, head, 0, 0, 0.25).rotation.x = Math.PI / 2;
     const lamp = new THREE.MeshBasicMaterial({ color: 0x400808 });
-    mesh(new THREE.SphereGeometry(0.03, 8, 6), lamp, head, 0.07, 0.05, 0.235);
-    lamps.set(id, lamp);
+    mesh(new THREE.SphereGeometry(0.045, 10, 8), lamp, head, 0.07, 0.05, 0.24);
+    // a soft halo and a faint light so the lamp glows at a distance
+    const halo = new THREE.MeshBasicMaterial({ color: 0xff3a22, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending });
+    mesh(new THREE.SphereGeometry(0.1, 10, 8), halo, head, 0.07, 0.05, 0.24);
+    const glow = new THREE.PointLight(0xff2a1a, 0.8, 1.6, 2);
+    glow.position.set(0.07, 0.05, 0.32);
+    head.add(glow);
+    lamps.set(id, { lamp, halo, glow });
   }
 
   // --- the camera loop: CCTV monitors on the security desk, or a relay box by the back door --------------------------
@@ -125,7 +138,7 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
     return box(new THREE.MeshBasicMaterial({ color: 0x2f6b4c }), 0.36, 0.27, 0.01, deskSet, x, 0.19, 0.205);
   };
   const deskScreens = [crt(-0.24), crt(0.24)];
-  box(dark, 0.5, 0.04, 0.2, deskSet, 0, 0.02, 0.34); // switcher with its buttons
+  box(dark, 0.46, 0.04, 0.09, deskSet, 0, 0.02, 0.24); // switcher with its buttons, on the desk top
   const relay = new THREE.Group();
   root.add(relay);
   box(std(0x7c8478, 0.6, 0.2), 0.56, 0.74, 0.18, relay);
@@ -181,10 +194,12 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
         });
       }
 
-      for (const [id, lamp] of lamps) {
+      for (const [id, { lamp, halo, glow }] of lamps) {
         const live = Boolean(view?.camerasLive);
-        const blink = view?.watching === id ? Math.sin(now * 18) > 0 : true;
-        lamp.color.setHex(live && blink ? 0xff2a1a : 0x2a1010);
+        const on = live && (view?.watching === id ? Math.sin(now * 18) > 0 : true);
+        lamp.color.setHex(on ? 0xff2a1a : 0x2a1010);
+        halo.opacity = on ? 0.45 : 0;
+        glow.intensity = on ? 0.8 : 0;
       }
 
       const loop = view?.stage !== 'complete' ? view?.objectives.find((o) => o.id === 'cameras') : undefined;
@@ -197,6 +212,7 @@ export function createBankHeistFx(city: CityConfig): { root: THREE.Group; update
         // both are built facing +z, toward whoever uses them
         target.position.copy(local(loop.pos, loop.pos.y));
         target.rotation.y = deskSet.visible ? loop.yaw + Math.PI : loop.yaw;
+        if (deskSet.visible) deskSet.translateZ(-0.15); // set back so the switcher sits on the desk, not over its edge
       }
 
       const key = view?.stage === 'approach' ? view.objectives.find((o) => o.id === 'keycard') : undefined;

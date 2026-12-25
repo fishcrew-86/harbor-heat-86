@@ -70,7 +70,7 @@ export function addHarborBank(city: CityConfig): CityConfig {
         security_office: { x: -89, z: -69.4, baseY: 0, yaw: Math.PI },
         breach: { x: -82, z: -74.5, baseY: 0, yaw: 0 },
         getaway: { x: -82, z: -48, baseY: 0, yaw: Math.PI / 2 },
-        guard_lobby: { x: -82, z: -61, baseY: 0, yaw: 0 },
+        guard_lobby: { x: -84.6, z: -59.6, baseY: 0, yaw: Math.PI / 2 }, // beside the entrance runner, facing the way in
         guard_vault: { x: -82, z: -70.5, baseY: 0, yaw: Math.PI },
         camera_lobby: { x: -72, z: -58.5, baseY: 3.2, yaw: -2.4 },
         camera_hall: { x: -92, z: -69, baseY: 3.2, yaw: 1.73 },
