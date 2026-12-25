@@ -44,3 +44,49 @@ export function hasPlayed(): boolean {
     return false;
   }
 }
+
+const CODE_KEY = 'hh-crew-code';
+const CREW_KEY = 'hh-crew-key';
+const CODE_MAX = 12;
+
+export const cleanCode = (raw: string): string => raw.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, CODE_MAX);
+
+/** The crew code from an invite link (`#code=...`, which browsers never send to a server), or the one used last time */
+export function knownCode(hash: string): string {
+  const invited = cleanCode(new URLSearchParams(hash.replace(/^#/, '')).get('code') ?? '');
+  if (invited) return invited;
+  try {
+    return cleanCode(localStorage.getItem(CODE_KEY) ?? '');
+  } catch {
+    return '';
+  }
+}
+
+export function saveCode(code: string): void {
+  try {
+    localStorage.setItem(CODE_KEY, code);
+  } catch {
+    // they can type it again
+  }
+}
+
+/**
+ * How the crew server knows this browser again: a secret only it ever sees. `player` tells two players in one browser
+ * apart, for testing (`?bay=2`).
+ */
+export function crewKey(player = ''): string {
+  const name = player ? `${CREW_KEY}-${player}` : CREW_KEY;
+  try {
+    const kept = localStorage.getItem(name);
+    if (kept && /^[a-f0-9]{32}$/.test(kept)) return kept;
+  } catch {
+    // no storage: a new player on every visit
+  }
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  try {
+    localStorage.setItem(name, key);
+  } catch {
+    // as above
+  }
+  return key;
+}

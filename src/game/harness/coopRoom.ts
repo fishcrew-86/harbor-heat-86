@@ -2,6 +2,9 @@ import { createEmptyPlayerInput } from '../sim/botAI';
 import type { PlayerInput } from '../data/types';
 import { GameSimulation } from '../sim/simulation';
 import { AgentHarness, TICK_DT } from './agentHarness';
+import { CrewHost, type Caller } from '../../../server/crewHost';
+import { MemorySaveStore } from '../../../server/diskStore';
+import { CrewLink, JoinError } from '../net/crewLink';
 
 /**
  * Two or three whole games in one process, connected the way friends' browsers are (#566). Each player has their own
@@ -10,10 +13,15 @@ import { AgentHarness, TICK_DT } from './agentHarness';
  *
  * - `tabs`: players share one browser, linked by BroadcastChannel (and one localStorage).
  * - `relay`: players are on their own machines, linked by `?ws=` through a relay that passes every message to the others.
+ * - `server`: the same, but through the crew server's CrewHost and the game's CrewLink (#25), as with `npm run crew`.
  */
-export type Link = 'tabs' | 'relay';
+export type Link = 'tabs' | 'relay' | 'server';
 
 const RELAY = 'ws://localhost:7999';
+const CODE = 'HARBOR-86';
+/** A browser's key that says whose it is, so ids are names here too */
+const keyOf = (name: string) => Buffer.from(name.padEnd(16)).toString('hex');
+const nameOf = (key: string) => Buffer.from(key, 'hex').toString().trim();
 
 interface Endpoint {
   owner: Player;
@@ -70,6 +78,10 @@ export class CoopRoom {
   private current: Player | null = null;
   private readonly sharedStorage = new Map<string, string>();
   private readonly restore: () => void;
+  /** The crew server, when they play through one */
+  server: CrewHost | null = null;
+  readonly store = new MemorySaveStore();
+  private readonly links = new Map<Player, CrewLink>();
 
   constructor(private readonly link: Link) {
     const names = ['BroadcastChannel', 'WebSocket', 'localStorage'] as const;
@@ -83,6 +95,7 @@ export class CoopRoom {
       });
     };
     const room = this;
+    if (link === 'server') this.startServer();
     const set = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
 
     set('localStorage', {
@@ -121,12 +134,23 @@ export class CoopRoom {
         receive: (data: unknown) => this.onmessage?.({ data: data as string }),
         drop: () => this.shut(),
       };
+      private caller: Caller | null = null;
       constructor(readonly url: string) {
         const { owner } = this.end;
         room.after(2 * owner.delayMs, () => {
           if (this.readyState === 3) return;
           if (owner.offline) return this.shut();
           this.readyState = 1;
+          if (link === 'server') {
+            if (!room.server) return this.shut();
+            this.caller = room.server.connect({
+              send: (msg) => {
+                const text = JSON.stringify(msg);
+                if (!owner.offline) room.after(owner.delayMs, () => !owner.offline && this.readyState === 1 && this.end.receive(text), owner);
+              },
+              close: () => room.after(owner.delayMs, () => this.shut(), owner),
+            });
+          }
           room.sockets.add(this.end);
           this.onopen?.();
         }, owner);
@@ -135,10 +159,18 @@ export class CoopRoom {
         if (this.readyState === 3) return;
         this.readyState = 3;
         room.sockets.delete(this.end);
+        // a network that died says nothing: the server only notices when pings go unanswered
+        if (this.end.owner.offline) room.later(40_000, () => this.caller?.gone());
+        else this.caller?.gone();
         this.onclose?.();
       }
       send(data: string) {
         room.log(this.end.owner, JSON.parse(data));
+        const { owner } = this.end;
+        if (this.caller) {
+          if (!owner.offline) room.after(owner.delayMs, () => !owner.offline && this.caller!.receive(data), owner);
+          return;
+        }
         for (const to of room.sockets) if (to !== this.end) room.send(this.end.owner, to.owner, () => room.sockets.has(to) && to.receive(data));
       }
       close() {
@@ -148,12 +180,40 @@ export class CoopRoom {
     Date.now = () => Math.floor(this.nowMs);
   }
 
+  startServer(): void {
+    this.server = new CrewHost(CODE, this.store, () => Math.floor(this.nowMs), (run, ms) => this.later(ms, run), nameOf);
+  }
+
+  linkOf(h: AgentHarness): CrewLink {
+    return this.links.get(this.player(h))!;
+  }
+
+  /** The server's computer goes down, and everyone's connection with it */
+  stopServer(): void {
+    this.server?.close();
+    this.server = null;
+    for (const s of [...this.sockets]) this.as(s.owner, s.drop);
+  }
+
+  /** What a browser gets for this code and name. `onTime` runs while it waits. */
+  knock(p: Player, code = CODE): CrewLink | JoinError {
+    let answer: CrewLink | JoinError | null = null;
+    this.as(p, () => CrewLink.knock({ url: RELAY, code, key: keyOf(p.name), name: p.name }, (a) => { answer = a; }));
+    for (let i = 0; i < 600 && !answer; i++) this.step(new Map(), TICK_DT);
+    if (!answer) throw new Error('the server never answered');
+    return answer;
+  }
+
   private log(from: Player, msg: unknown): void {
     this.sent.push({ from: from.name, msg: msg as CoopRoom['sent'][number]['msg'] });
   }
 
   private after(ms: number, run: () => void, as: Player): void {
-    this.queue.push({ at: this.nowMs + ms, seq: this.seq++, run: () => this.as(as, run) });
+    this.later(ms, () => this.as(as, run));
+  }
+
+  private later(ms: number, run: () => void): void {
+    this.queue.push({ at: this.nowMs + ms, seq: this.seq++, run });
   }
 
   /** Messages between two players arrive in the order they were sent, however the delay changes */
@@ -179,7 +239,10 @@ export class CoopRoom {
   /** Opens the game. The lowest name in the room hosts, as the lowest id does. `storage` is an earlier visit's. */
   join(name: string, { bay = this.players.length + 1, delayMs = 0, storage }: { bay?: number; delayMs?: number; storage?: Map<string, string> } = {}): AgentHarness {
     const p = { name, delayMs, offline: false, asleep: false, storage: storage ?? (this.link === 'tabs' ? this.sharedStorage : new Map()) } as Player;
-    const sim = this.as(p, () => new GameSimulation('coop', this.link === 'relay' ? RELAY : undefined, undefined, `coop-bay${bay}`, bay));
+    const crew = this.link === 'server' ? this.knock(p) : undefined;
+    if (crew instanceof JoinError) throw crew;
+    if (crew) this.links.set(p, crew);
+    const sim = this.as(p, () => new GameSimulation('coop', crew ?? (this.link === 'relay' ? RELAY : undefined), undefined, `coop-bay${crew?.bayIndex ?? bay}`, bay));
     Object.defineProperty(sim.roomSync, 'peerId', { value: name });
     const step = sim.step.bind(sim);
     this.stepOf.set(p, step);
@@ -254,9 +317,9 @@ export class CoopRoom {
  * Plays `run` in a room, then counts every player's money and goods. They must be what they were when that player
  * joined, plus what `run` says was earned or spent with `earned`.
  */
-export function coop(link: Link, run: (room: CoopRoom, earned: (h: AgentHarness, money: number, goods?: string[]) => void) => void): () => void {
-  return () => {
-    const room = new CoopRoom(link);
+export function coop(link: Link, run: (room: CoopRoom, earned: (h: AgentHarness, money: number, goods?: string[]) => void) => void): (() => void) & { link: Link; over: (link: Link) => () => void } {
+  const over = (by: Link) => () => {
+    const room = new CoopRoom(by);
     const opened = new Map<AgentHarness, Books>();
     const change = new Map<AgentHarness, { money: number; goods: string[] }>();
     const { join, leave } = room;
@@ -288,4 +351,5 @@ export function coop(link: Link, run: (room: CoopRoom, earned: (h: AgentHarness,
       room.close();
     }
   };
+  return Object.assign(over(link), { link, over });
 }

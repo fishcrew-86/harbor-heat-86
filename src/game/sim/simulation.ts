@@ -99,7 +99,7 @@ import {
 } from '../modes/economy';
 import { printerCash, refundLegacyRacks } from '../modes/printers';
 import { recordStuntJump, SandboxSession } from '../modes/sandbox';
-import { RoomSyncAdapter, type PeerStatePacket } from '../net/roomSync';
+import { RoomSyncAdapter, type PeerStatePacket, type RoomTransport } from '../net/roomSync';
 import {
   findNearestVehicleRearTrunk,
   stepAgentOnFoot,
@@ -501,12 +501,15 @@ export class GameSimulation {
 
   constructor(
     roomId = 'harbor-heat-01',
-    wsUrl?: string,
+    /** A relay's address, or the crew server that let this player in: then it also gave them their bay */
+    link?: string | (RoomTransport & { readonly bayIndex: number }),
     city = HARBOR_CITY,
     private readonly careerProfile?: string,
     preferredBay?: number,
     seed?: number,
   ) {
+    const crew = typeof link === 'object' ? link : undefined;
+    if (crew) preferredBay = crew.bayIndex;
     this.rng = createSimRng(seed);
     this.idGen = createIdGen(0);
     this.townClock = createTownClock(360, 0, 1);
@@ -516,7 +519,8 @@ export class GameSimulation {
     const selectedBay = city.garageBays.find((bay) => bay.bayIndex === preferredBay)?.bayIndex ?? 1;
     const ids = starterBayPlacementIds(selectedBay);
     this.starterBayIndex = city.placements[ids.entry] ? selectedBay : undefined;
-    this.explicitPreferredBay = preferredBay !== undefined && preferredBay === selectedBay;
+    // ?bay= sends you to that bay to try it; the crew server's bay is only where you began, before you bought a home
+    this.explicitPreferredBay = !crew && preferredBay !== undefined && preferredBay === selectedBay;
     for (const [key, placement] of Object.entries(city.placements)) {
       const m = /^starter_bay_(\d+)_entry$/.exec(key);
       if (m) this.homeBayByBuildingId.set(placement.siteId, Number(m[1]));
@@ -568,7 +572,8 @@ export class GameSimulation {
           if (door) pressDoor(door, holdSec);
         },
       },
-      wsUrl
+      typeof link === 'string' ? link : undefined,
+      crew
     );
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
 
@@ -579,6 +584,7 @@ export class GameSimulation {
     this.registerModule(createTaxiModule(this));
     this.registerModule(createWelcomeModule(this));
     this.resetWorld();
+    this.roomSync.open();
   }
 
   private playerName = '';

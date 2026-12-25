@@ -70,6 +70,7 @@ import { careerProfileForBay, hasSavedCareer, saveTownClock } from './modes/econ
 import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
 import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
 import type { JoinScreen } from './render/joinScreen';
+import type { CrewLink } from './net/crewLink';
 import { PauseMenu, type SettingRow } from './render/pauseMenu';
 import { TextToast } from './render/textToast';
 import { GameSimulation } from './sim/simulation';
@@ -137,7 +138,7 @@ export interface FrameStat {
 }
 
 /** With a `join` screen up, the player only enters the town (and friends only see them) once they press Start. */
-export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): () => void {
+export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, crew?: CrewLink): () => void {
   const params = new URLSearchParams(window.location.search);
   // Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it used as a preview, so
   // preview progress carries over; careers from the old town aren't loaded.
@@ -146,10 +147,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
   const showDebug = params.get('debug') === '1';
 
   // 1. Initialize Simulation
-  const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
+  const preferredBay = crew ? crew.bayIndex : params.has('bay') ? Number(params.get('bay')) : undefined;
   const careerProfile = careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays);
   const newcomer = join !== undefined && !hasSavedCareer(careerProfile);
-  const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
+  const sim = new GameSimulation(roomId, crew ?? wsUrl, undefined, careerProfile, preferredBay);
   if (newcomer) startWelcomeTexts(sim.career);
   sim.wakeAtBed();
   fetch(new URL('pedestrians.json', document.baseURI))
@@ -175,7 +176,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
         });
       }
       // Solo patrols still need junctions when civilian density is zero.
-      if (!wsUrl && !params.has('room') && !sim.traffic && !disposed)
+      if (!crew && !wsUrl && !params.has('room') && !sim.traffic && !disposed)
         sim.patrolFleet = new TrafficFleet(data.lanes, crossings, 0);
     })
     .catch((error) => console.error('Could not load pedestrian population', error));

@@ -1,12 +1,40 @@
-# Harbor Heat '86 — Crew Server Scaffold (`#25`, `#227`)
+# Harbor Heat '86: crew server
 
-Standalone authoritative room scaffold for small-crew persistent sessions (<8 friends total, 2–3 online at once, ADR-001 / ADR-022).
+One address that serves the game and the town your crew shares (ADR-013, #25).
 
-## Modules
-- `server/types.ts` — Schema v2 `CrewRoomSave`, `ClientMessage`, and `ServerMessage` contracts.
-- `server/validators.ts` — Crew-code normalization and strict runtime validation for all untrusted client messages.
-- `server/diskStore.ts` — Atomic JSON disk persistence (`DiskSaveStore`) + in-memory test double (`MemorySaveStore`).
-- `server/crewRoom.ts` — `CrewRoom` implementing the Colyseus lifecycle (`onCreate`, `onJoin`, `onMessage`, `onLeave`, `onDispose`), 8-bay persistent ownership, and offline Hideout reservation (`#227`).
+## Run it
 
-## Wiring Plan (Queue 1 #6)
-When the client replaces `src/game/net/roomSync.ts`, mount `CrewRoom` inside a Colyseus `Room` wrapper (or lightweight Node WebSocket server) forwarding `onCreate` / `onJoin` / `onMessage` / `onLeave` / `onDispose` directly into `CrewRoom`.
+```bash
+npm run crew
+```
+
+It builds the game, starts the server and prints a crew code with an invite link. Open the link yourself, then send friends the same kind of link with an address they can reach. Whoever has the code can join, so only share it with the crew.
+
+| Setting | What it does |
+|---|---|
+| `CREW_CODE=FISH-86` | Your own code: 4 to 12 letters, digits or dashes. Otherwise one is made up on the first run and kept in `data/crew-code.txt`. |
+| `PORT=4187` | Another port than 4186. |
+| `DATA_DIR=...` | Where the town is saved. Normally `data/`, which git ignores. |
+| `npm run crew -- --lan` | Also lets in computers on your own network. Without it, only this computer can connect. |
+
+**Friends elsewhere** need a tunnel to your computer, for example Cloudflare's: `cloudflared tunnel --url http://localhost:4186`. Send them the address it prints, with `/#code=YOUR-CODE` behind it.
+
+**Keep the same address.** A browser remembers who you are and your save per address. The free tunnel above gets a new address every time, so everyone would start over in a new bay. For real play, use a tunnel with a fixed address until saves live on the server.
+
+**Try it alone:** open the link, then open `http://localhost:4186/?bay=2` in a second tab. `?bay=` only makes the tab a different player here; the server picks the bay.
+
+## What friends share so far
+
+- Shared: seeing each other walk, drive and ride along, names and pins on the map, bays, doors, broken windows and locked bridges.
+- Not yet: items, police, pedestrians, shops, heists, the clock and saves. Each player's game still has its own.
+
+## How it fits together
+
+- `index.ts`: the program. Serves `dist/`, and connects sockets to the host.
+- `webSocket.ts`: the bit of the WebSocket protocol we need, so there is nothing to install.
+- `crewHost.ts`: the door. Checks the code, recognises returning browsers, keeps one connection per player.
+- `crewRoom.ts`: the town. Bays, who is online, and what everybody gets told.
+- `validators.ts`, `types.ts`: every message, and the checks each one has to pass.
+- `diskStore.ts`: saves the town as one JSON file.
+
+In the game, `src/game/net/crewLink.ts` is the other end of the line. `coopScenarios.ts` and `crewServerScenarios.ts` play whole games through it.

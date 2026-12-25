@@ -2,10 +2,13 @@ import type { ClientMessage, PeerStateWire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
+/** Parts of the map, such as the window `flip_side/front/1`. Only ever compared and passed on, never used as a file name. */
+const MAP_ID_RE = /^[a-zA-Z0-9_:./~-]{1,96}$/;
 const MAX_CHAT_LEN = 200;
 const MAX_CAREER_BYTES = 256_000;
 const MAX_GLASS_BATCH = 64;
 const MAX_BRIDGE_IDS = 16;
+const MAX_DOOR_HOLD_SEC = 60;
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isNonEmptyStr = (v: unknown, maxLen: number): v is string =>
@@ -18,10 +21,12 @@ export function normalizeCrewCode(raw: string): string | null {
   return CREW_CODE_RE.test(trimmed) ? trimmed : null;
 }
 
-/** Validates an identifier used for player IDs, hideout IDs, door IDs, or glass pane IDs. */
+/** Validates an identifier used for player IDs and hideout IDs. */
 export function isValidId(raw: unknown): raw is string {
   return typeof raw === 'string' && SAFE_ID_RE.test(raw);
 }
+
+const isMapId = (raw: unknown): raw is string => typeof raw === 'string' && MAP_ID_RE.test(raw);
 
 const FLAGS = ['masked', 'aiming', 'carryingBulk', 'keycard', 'labBadge'] as const;
 const MAX_SEATS = 8;
@@ -112,8 +117,15 @@ export function validateClientMessage(
       return { ok: true, msg: { type: m.type, hideoutId: m.hideoutId } };
     }
     case 'door': {
-      if (!isValidId(m.doorId)) return { ok: false, error: 'invalid_door_id' };
-      return { ok: true, msg: { type: 'door', doorId: m.doorId } };
+      if (!isMapId(m.doorId)) return { ok: false, error: 'invalid_door_id' };
+      const holds = isFiniteNum(m.holdSec) && m.holdSec >= 0 && m.holdSec <= MAX_DOOR_HOLD_SEC;
+      return { ok: true, msg: { type: 'door', doorId: m.doorId, ...(holds ? { holdSec: m.holdSec as number } : {}) } };
+    }
+    case 'away':
+      return { ok: true, msg: { type: 'away' } };
+    case 'bridge_smashed': {
+      if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };
+      return { ok: true, msg: { type: 'bridge_smashed', bridgeId: m.bridgeId } };
     }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_GLASS_BATCH) {
@@ -121,7 +133,7 @@ export function validateClientMessage(
       }
       const ids: string[] = [];
       for (const id of m.ids) {
-        if (!isValidId(id)) return { ok: false, error: 'invalid_glass_id' };
+        if (!isMapId(id)) return { ok: false, error: 'invalid_glass_id' };
         ids.push(id);
       }
       return { ok: true, msg: { type: 'glass', ids } };

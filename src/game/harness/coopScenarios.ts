@@ -66,9 +66,9 @@ function heistAt(h: AgentHarness, id: string) {
 }
 
 const bothLinks = (name: string, run: (link: Link) => () => void) =>
-  (['tabs', 'relay'] as const).map((link) => ({ name: `co-op (#566): ${name} (${link})`, run: run(link) }));
+  (['tabs', 'relay', 'server'] as const).map((link) => ({ name: `co-op (#566): ${name} (${link})`, run: run(link) }));
 
-export const coopScenarios: { name: string; run: () => void }[] = [
+const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = [
   ...bothLinks('three friends see each other, one hosts, and a late friend catches up', (link) => coop(link, (room) => {
     const b = room.join('b', { delayMs: 40 });
     const c = room.join('c', { delayMs: 40 });
@@ -467,3 +467,9 @@ export const coopScenarios: { name: string; run: () => void }[] = [
     }),
   },
 ];
+
+/** What was written for the relay has to hold on the crew server as well */
+const onServer = played.flatMap(({ name, run }) =>
+  'over' in run && run.link === 'relay' && !name.endsWith('(relay)') ? [{ name: `${name} (server)`, run: run.over('server') }] : []);
+
+export const coopScenarios: { name: string; run: () => void }[] = [...played, ...onServer];
