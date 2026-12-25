@@ -743,7 +743,8 @@ export class GameSimulation {
     if (!entry || !car) return;
     if (entry.impounded) return warn('Release this vehicle at the impound first.');
     if (entry.stored) {
-      if (c.roadKey) return warn('Hang your current key first.');
+      // the key of an impounded car can't be hung, so it doesn't keep your other one on the rack
+      if (c.roadKey && !c.impoundedVehicleIds.includes(c.roadKey)) return warn('Hang your current key first.');
       const node = this.pickupSpot(car);
       if (!node) return warn('Both pickup spaces blocked. Vehicle remains stored.');
       car.pos = { x: node.x, y: node.baseY, z: node.z };
