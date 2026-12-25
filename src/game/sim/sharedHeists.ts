@@ -59,6 +59,16 @@ export class SharedHeists {
     return null;
   }
 
+  /** For a reload in the middle of play (#565). Only for this player: friends have kept count themselves. */
+  saved(): [string, number][] {
+    return [...this.shut];
+  }
+
+  restore(saved: readonly [string, number][]): void {
+    this.shut.clear();
+    for (const [id, sec] of saved) this.shut.set(id, sec);
+  }
+
   finish(id: string): void {
     this.mine.set(id, HEIST_LOCKDOWN_SEC);
     this.shut.set(id, HEIST_LOCKDOWN_SEC);

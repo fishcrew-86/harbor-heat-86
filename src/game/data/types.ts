@@ -472,6 +472,8 @@ export interface ItemEntity {
   consumed: boolean;
   /** Lies in the town for anybody: the crew server's name for it (sim/sharedLoot.ts). It isn't this player's. */
   townLootId?: string;
+  /** Dropped for the town under this name, and the crew server hasn't answered. A reload asks again with the same name. */
+  lootOffer?: string;
 }
 
 export interface VehicleState {

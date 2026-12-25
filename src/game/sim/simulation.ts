@@ -1,6 +1,7 @@
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import type { ShotWire } from '../../../server/types';
 import type { PlayerSession } from './playerSession';
+import type { SavedSession } from './savedSession';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
 import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
@@ -584,7 +585,8 @@ export class GameSimulation {
       crew
     );
     this.sharedHeists = new SharedHeists(this.roomSync);
-    this.sharedLoot = new SharedLoot(this.roomSync, (item) => this.receiveLoot(item), (text) => this.sandbox.pushEvent(text, 'info'));
+    this.sharedLoot = new SharedLoot(this.roomSync, (item) => this.receiveLoot(item), (text) => this.sandbox.pushEvent(text, 'info'),
+      () => saveCareerToStorage(this.career));
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -2822,7 +2824,11 @@ export class GameSimulation {
     if (refund > 0) this.sandbox.pushEvent(`Your old hideout racks were bought back: $${refund.toLocaleString()} Dirty Cash is in your stash. Buy money printers on your laptop.`, 'gold');
   }
 
+  /** Writes the running game into its save (savedSession.ts); only the browser and its tests have one */
+  public session?: SavedSession;
+
   public step(input: PlayerInput, dt: number): void {
+    this.session?.beginStep();
     this.elapsedSec += dt;
     this.sandbox.tick(dt);
 
@@ -3312,6 +3318,8 @@ export class GameSimulation {
       this.career.blockedBridgeIds,
       dt
     );
+    this.session?.endStep();
+    this.sharedLoot.confirm();
   }
 
   /** [R] on foot: swaps in rounds from the spare magazines. Putting the gun away or getting in a car stops it. */
