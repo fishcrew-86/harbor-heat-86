@@ -3,7 +3,8 @@ import { registerHooks } from 'node:module';
 import * as THREE from 'three';
 
 /**
- * Builds and batches the whole city with the real Blender models and fails if a painted mesh lost its colours.
+ * Builds and batches the whole city with the real Blender models and fails if a painted mesh lost its colours,
+ * or is drawn by a material that can't read the finish stored with them (artModels.ts).
  * Run by artScenarios.ts in its own process. With ART_STATS=1 it also lists what costs the most triangles.
  */
 registerHooks({
@@ -22,7 +23,7 @@ const pen: unknown = new Proxy(() => {}, {
 Object.assign(globalThis, { document: { createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => pen }) } });
 
 const { HARBOR_CITY } = await import('../data/harborCity');
-const { hasArt, registerArt } = await import('../render/artModels');
+const { artMaterial, hasArt, registerArt } = await import('../render/artModels');
 const { buildCityScene } = await import('../render/sceneBuilder');
 const { batchStaticMeshes } = await import('../render/staticBatcher');
 
@@ -79,6 +80,26 @@ expect(hasArt('st_bench'), 'the models should be registered');
 const { root } = buildCityScene(HARBOR_CITY);
 batchStaticMeshes(root, []);
 let painted = 0;
+/** Runs a material's shader changes on a bare shader and looks for the finish in the result */
+const readsMarks = (m: THREE.Material): boolean => {
+  const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
+  const shader = { vertexShader, fragmentShader, uniforms: {} };
+  m.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
+  return shader.vertexShader.split('varying float vFinish').length === 2 && shader.fragmentShader.split('varying float vFinish').length === 2;
+};
+const marked = new Map<THREE.BufferGeometry, boolean>();
+const isMarked = (g: THREE.BufferGeometry): boolean => {
+  let is = marked.get(g);
+  if (is === undefined) {
+    const { array, itemSize } = g.attributes.color;
+    is = false;
+    for (let i = 0; i < array.length && !is; i += itemSize) is = array[i] > 1.5;
+    marked.set(g, is);
+  }
+  return is;
+};
+expect(readsMarks(artMaterial('metal').clone()), 'a copy of the art material should still read the finish');
+let metal = 0;
 const all = new Map<string, number>(), shadows = new Map<string, number>();
 root.traverse((o) => {
   const mesh = o as THREE.Mesh;
@@ -92,9 +113,13 @@ root.traverse((o) => {
     if (!m.vertexColors) continue;
     painted++;
     expect(mesh.geometry.attributes.color, `${name} lost its painted colours and would be drawn black`);
+    if (!isMarked(mesh.geometry)) continue;
+    metal++;
+    expect(readsMarks(m), `${name} has metal or gloss parts that its material can't read: they would be drawn pink`);
   }
 });
 expect(painted > 100, `expected the city to use the painted models, found ${painted}`);
+expect(metal > 50, `expected plenty of metal and gloss parts, found ${metal}`);
 if (process.env.ART_STATS) {
   for (const [what, list] of [['all', all], ['shadows', shadows]] as const) {
     console.log(`${what}: ${Math.round([...list.values()].reduce((a, b) => a + b, 0))}`);

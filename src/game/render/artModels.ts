@@ -33,7 +33,10 @@ export const finishMark = (finish: Finish): number => (finish === 'metal' ? 2 : 
 /** The finish a part is drawn with once its corners are marked */
 export const drawnAs = (finish: Finish): Finish => (finish === 'metal' || finish === 'gloss' ? 'matte' : finish);
 
-/** Makes a standard material read the marks. A material's `clone` leaves this out, so a clone needs it again. */
+/**
+ * Makes a standard material read the marks, and its clones too: three.js leaves shader changes out of a clone, and one that
+ * can't read the marks draws metal in pink. Anything that replaces `onBeforeCompile` outright has to call this again.
+ */
 export function readsFinish<T extends THREE.MeshStandardMaterial>(material: T): T {
   const before = material.onBeforeCompile, key = material.customProgramCacheKey();
   material.customProgramCacheKey = () => `${key}|finish`;
@@ -46,6 +49,7 @@ export function readsFinish<T extends THREE.MeshStandardMaterial>(material: T): 
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${pick(0)};`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor = ${pick(1)};`);
   };
+  material.clone = () => readsFinish(new THREE.MeshStandardMaterial().copy(material) as T);
   return material;
 }
 

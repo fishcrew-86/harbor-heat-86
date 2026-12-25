@@ -82,10 +82,12 @@ function selfLit(material: THREE.Material, fill: number): THREE.Material {
   let own = filled.get(material);
   if (!own) {
     own = material.clone();
-    own.onBeforeCompile = (shader) => {
+    const before = own.onBeforeCompile, key = own.customProgramCacheKey();
+    own.onBeforeCompile = (shader, renderer) => {
+      before.call(own, shader, renderer);
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * ${fill.toFixed(3)};`);
     };
-    own.customProgramCacheKey = () => `shop-fill-${fill}`;
+    own.customProgramCacheKey = () => `${key}|shop-fill-${fill}`;
     filled.set(material, own);
   }
   return own;
