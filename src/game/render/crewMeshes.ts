@@ -22,17 +22,17 @@ let cloth: THREE.MeshStandardMaterial | undefined;
 const crewMaterial = () => (cloth ??= new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 }));
 
 
-let litCloth: THREE.MeshStandardMaterial | undefined;
-/** The same paint with the glow of the dashboard on it: seats catch it too, and people without it are black shapes at night */
-function cabinMaterial(): THREE.MeshStandardMaterial {
-  if (litCloth) return litCloth;
-  litCloth = crewMaterial().clone();
-  litCloth.emissive.set(0xffffff);
-  litCloth.onBeforeCompile = (shader) => {
+/** The crew's paint with the glow of the dashboard on it: seats catch it too, and people without it are black shapes at night */
+export function dashLit(day: number, night: number): THREE.MeshStandardMaterial {
+  const lit = crewMaterial().clone();
+  lit.emissive.set(0xffffff);
+  lit.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;');
   };
-  return glowsAtNight(litCloth, 'emissiveIntensity', 0.04, 0.2);
+  return glowsAtNight(lit, 'emissiveIntensity', day, night);
 }
+let litCloth: THREE.MeshStandardMaterial | undefined;
+export const cabinMaterial = () => (litCloth ??= dashLit(0.04, 0.2));
 
 /** Lights a crew member for a seat in a closed car (#238), or for outdoors again */
 export function lightForCabin(rig: AgentRig, inside: boolean): void {
