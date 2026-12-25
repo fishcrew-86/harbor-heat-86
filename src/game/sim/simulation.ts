@@ -2057,6 +2057,10 @@ export class GameSimulation {
       this.sandbox.pushEvent('Press [E] to unpack before placing items.', 'info');
       return false;
     }
+    if (held?.freightJobId) {
+      this.sandbox.pushEvent('That pallet belongs to your freight job. Press [G] to set it down.', 'info');
+      return false;
+    }
     if (held && !isGun(held.kind) && held.kind !== 'cash_dirty') {
       return this.beginPlacement('hand', held.id, held.kind, hideout);
     }
@@ -2750,7 +2754,9 @@ export class GameSimulation {
       this.routeOrder();
     }
     // Moving cargo comes back from career.moving. Older saves also listed it here, which left empty boxes (#477).
-    this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.kind !== 'moving_box' && p.kind !== 'moving_crate');
+    // The same goes for freight pallets: the depot puts a job's load out again.
+    this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.kind !== 'moving_box' && p.kind !== 'moving_crate' && p.kind !== 'freight_pallet');
+    this.career.placeableInventory = this.career.placeableInventory.filter((p) => p.kind !== 'freight_pallet');
     for (const placed of this.career.placedHideoutItems) {
       if (home && placed.hideoutId !== home.id && isEssential(placed.kind)) this.relocateEssential(placed, home);
       if (isGun(placed.kind)) continue;
