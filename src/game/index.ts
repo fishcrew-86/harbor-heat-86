@@ -72,6 +72,7 @@ import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
 import type { JoinScreen } from './render/joinScreen';
 import { PauseMenu, type SettingRow } from './render/pauseMenu';
 import { TextToast } from './render/textToast';
+import { SavedSession } from './sim/savedSession';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -151,7 +152,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
   const newcomer = join !== undefined && !hasSavedCareer(careerProfile);
   const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
   if (newcomer) startWelcomeTexts(sim.career);
-  sim.wakeAtBed();
+  const session = new SavedSession(sim);
+  session.start();
   fetch(new URL('pedestrians.json', document.baseURI))
     .then((response) => {
       if (!response.ok) throw new Error(String(response.status));
@@ -223,8 +225,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
-  const keepTownClock = () => saveTownClock(sim.career);
-  window.addEventListener('pagehide', keepTownClock);
+  // Phones often drop a hidden page without another word, so hiding it saves too
+  const saveSession = () => session.leave();
+  const saveWhenHidden = () => {
+    if (document.hidden) session.leave();
+  };
+  window.addEventListener('pagehide', saveSession);
+  document.addEventListener('visibilitychange', saveWhenHidden);
   let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
@@ -1035,6 +1042,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
     },
     resetWorld: () => {
       sim.resetWorld();
+      session.attach();
       renderOnce();
     },
     setHeat: (heat) => {
@@ -1248,7 +1256,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen): 
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
-    window.removeEventListener('pagehide', keepTownClock);
+    window.removeEventListener('pagehide', saveSession);
+    document.removeEventListener('visibilitychange', saveWhenHidden);
     silenceTraffic();
     postFx.dispose();
     envRT.dispose();
