@@ -80,7 +80,7 @@ export class BrokenGlass {
   private readonly left = new Map<string, { frame: THREE.Mesh; ground: THREE.Mesh | null; groundY: number }>();
   // it catches a little street light at night, so it still reads against a dark shop
   private readonly material = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xb4dbe8, emissive: 0xa9d6ea, vertexColors: true,
-    side: THREE.DoubleSide, roughness: 0.25, metalness: 0, transparent: true, opacity: 0.55, flatShading: true }), 'emissiveIntensity', 0, 0.32);
+    side: THREE.DoubleSide, roughness: 0.25, metalness: 0, transparent: true, opacity: 0.55, depthWrite: false, flatShading: true }), 'emissiveIntensity', 0, 0.32);
 
   constructor(private readonly scene: THREE.Scene, private readonly city: CityConfig) {}
 
