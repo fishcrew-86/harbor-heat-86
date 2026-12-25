@@ -70,6 +70,8 @@ interface Walker extends Pedestrian {
   stalled: number;
   anchor: Vec3;
   trail: Vec3[];
+  /** The nearest they have been to the next point of their path, and for how long they have come no nearer */
+  closest?: { to: Vec3; gap: number; sec: number };
   path: Vec3[];
   search?: ReturnType<NavProvider['requestPath']>;
   pending: number;
@@ -646,6 +648,12 @@ export class PedestrianPopulation {
       return;
     }
     const goal = w.path[0], remaining = distance(p, goal);
+    // Two people can sidestep each other for ever without standing still: one that gets no nearer goes somewhere else
+    if (w.closest?.to !== goal || remaining < w.closest.gap - 0.3) w.closest = { to: goal, gap: remaining, sec: 0 };
+    else if (w.state !== 'waiting' && (w.closest.sec += dt) > 3) {
+      Object.assign(w, { path: [], closest: undefined, state: 'idle', speed: 0, stalled: 0, pause: this.random() });
+      return;
+    }
     let heading = Math.atan2(goal.x - p.x, goal.z - p.z);
     const crossing = this.nav.crossingAt(p.x, p.z);
     // Pick a passing line before contact. Keep opposite directions on opposite
@@ -719,8 +727,6 @@ export class PedestrianPopulation {
       // Back out along known pavement in single-file gaps before replanning.
       w.path = crossing ? [] : w.trail.splice(0).reverse();
       w.stalled = 0;
-      // two who met head on don't set off again in step
-      if (!w.path.length) w.pause = this.random() * 1.5;
       w.state = w.path.length ? 'walking' : 'idle';
     }
   }
