@@ -78,32 +78,41 @@ export const stairs: RampDef[] = [
 
 /* ---------------- things standing about ---------------- */
 export type WorksModel = 'tank' | 'pipes' | 'culverts' | 'slabs' | 'cabin' | 'drum' | 'mixer' | 'loo' | 'skip' | 'heap' | 'floodlight' | 'barrier'
-  | 'blocks' | 'timber' | 'rebar' | 'digger' | 'crane_base' | 'stub' | 'formwork' | 'jersey' | 'fuel' | 'cabins' | 'silo' | 'truss' | 'flag';
+  | 'blocks' | 'timber' | 'rebar' | 'digger' | 'crane_base' | 'stub' | 'formwork' | 'jersey' | 'fuel' | 'cabins' | 'silo' | 'truss' | 'flag' | 'tower' | 'panels' | 'board_l' | 'board_r';
 /** What each model blocks: along its length, up, and across. A heap's skirt of loose sand is left open. */
 const SIZE: Record<WorksModel, [number, number, number]> = {
   tank: [8.2, 3.2, 3], pipes: [8, 1.5, 2.7], culverts: [5, 2.7, 3.3], slabs: [4.2, 1.9, 2.4], cabin: [7.2, 2.9, 2.7], drum: [1.7, 1.7, 1.1],
   mixer: [2, 1.6, 1.2], loo: [1.2, 2.4, 1.2], skip: [3.6, 1.35, 1.9], heap: [5, 1.5, 4.2], floodlight: [1.1, 7.6, 1.1], barrier: [2.4, 1, 0.5],
   blocks: [1.3, 1.25, 1.1], timber: [3, 0.9, 1.3], rebar: [6, 0.55, 1.1], digger: [6.4, 2.9, 2.5], crane_base: [5.2, 1.1, 5.2],
   stub: [COLUMN, 1.7, COLUMN], formwork: [7.18, 2.4, 0.2], jersey: [3, 0.82, 0.6], fuel: [2.2, 1.7, 1.3], cabins: [7.2, 5.7, 2.7], silo: [2.6, 8.4, 2.6], truss: [8, 2.35, 1.8], flag: [0.3, 5, 0.3],
+  tower: [2.6, 7.4, 2.6], panels: [4, 3, 1.5], board_l: [2.3, 3.9, 2.3], board_r: [2.3, 3.9, 2.3],
 };
 export interface WorksPiece { id: string; model: WorksModel; x: number; z: number; y: number; /** quarter turns to the left */ turn: number }
 let made = 0;
 const at = (model: WorksModel, x: number, z: number, turn = 0, y = 0): WorksPiece => ({ id: `${ID}_${model}_${made++}`, model, x, z, y, turn });
 export const CRANE = { x: -186, z: -99.4, mast: 52, reach: 45, tail: 13.5 };
+/** The lamp mast that lights the top floor */
+export const TOP_LAMP = { x: -188, z: -70.4 };
+/** Offcuts, sacks and rubble along the inside of the fence: x, z, turn. Low enough to step and drive over. */
+export const LITTER: [number, number, number][] = [[-243.4, -106.2, 0.3], [-240.2, -97.7, 1.2], [-243.9, -70, 0.9], [-233, -72, 0.2], [-242, -58.6, 0.1], [-236, -58.6, 2.2], [-224.4, -58.6, 1.1], [-219.6, -58.6, 0.4],
+  [-213.4, -58.6, 2.7], [-201.4, -58.6, 1.8], [-227, -72.2, 0.5], [-214.6, -72.6, 1.6], [-232, -106, 0.2], [-204, -70.4, 2.4], [-160, -58.6, 0.2], [-134, -58.6, 1.3], [-131, -95, 0.6], [-176, -95.4, 2]];
 export const pieces: WorksPiece[] = [
   at('crane_base', CRANE.x, CRANE.z),
   // the corner by Foundry Street, seen first from the road
-  at('tank', -238.4, -64.6), at('tank', -238.4, -60.6), at('pipes', -238.6, -69.4), at('heap', -228.6, -60.4), at('pipes', -229, -69.4),
+  at('tank', -238.4, -64.6), at('tank', -238.4, -60.6), at('pipes', -238.6, -69.4), at('heap', -227, -60.4), at('pipes', -229, -69.4),
+  at('panels', -243.6, -64, -1), at('tower', -231.6, -58.5),
   // precast stacks beside the kicker, and the steel and formwork yard behind them
   at('slabs', -229.4, -74.4), at('slabs', -224.6, -74.4), at('slabs', -219.8, -74.4), at('truss', -217.4, -69.6), at('truss', -217.4, -66.6), at('silo', -221.4, -63.4), at('mixer', -218, -62.6), at('blocks', -223.8, -58.8),
-  at('blocks', -215.4, -59), at('blocks', -213.6, -59), at('blocks', -215.4, -60.8), at('rebar', -207.6, -71.4), at('rebar', -207.6, -69.4), at('timber', -206.4, -66), at('timber', -206.4, -63.6), at('drum', -210.6, -60), at('drum', -208, -60), at('heap', -203.4, -59.8),
+  at('blocks', -215.4, -59), at('blocks', -213.6, -59), at('blocks', -215.4, -60.8), at('rebar', -207.6, -71.4), at('rebar', -207.6, -69.4), at('timber', -206.4, -66), at('timber', -206.4, -63.6), at('drum', -210.6, -62.4), at('drum', -208, -61.6), at('cabins', -206.8, -58.4),
+  // painted boards either side of the jump gate, turned to the traffic
+  at('board_l', -243.3, -73.1, -1.5), at('board_r', -243.3, -99.6, -0.5),
   // flags at the kicker's four corners, to be seen from the street
   ...[-1, 1].flatMap((side) => [KICKER.x - 5, KICKER.x + 5.8].map((x) => at('flag', x, JUMP_Z + side * (KICKER.width / 2 + 0.75)))),
   // barriers down both sides of the run-up point the way to the kicker
   ...[-242.6, -239.4, -236.2].flatMap((x) => [at('jersey', x, -75.4), at('jersey', x, -93.6)]),
   // the yard office and stores, north of the run-up
-  at('cabins', -228.6, -103.4), at('cabin', -236.2, -103.4), at('loo', -224.1, -103.4), at('loo', -222.6, -103.4), at('fuel', -234.4, -99.6), at('timber', -243, -96.4), at('timber', -239.4, -96.4),
-  at('digger', -225.4, -97.6), at('heap', -219, -101.4), at('culverts', -239.2, -99.6), at('drum', -232, -96), at('skip', -242.4, -103.4),
+  at('cabins', -228.6, -103.4), at('cabin', -236.2, -103.4), at('loo', -224.1, -103.4), at('loo', -222.6, -103.4), at('fuel', -234.4, -99.6), at('tower', -243, -104.3), at('timber', -238.6, -96.4),
+  at('digger', -225.4, -97.6), at('heap', -219, -101.4), at('culverts', -239, -99.6), at('drum', -232, -96), at('skip', -242.6, -95.9),
   // between the crane and the haul ramp
   at('pipes', -173.5, -98.4), at('culverts', -164.6, -98.6), at('digger', -153.6, -98.2), at('heap', -142.6, -97.6), at('rebar', -196.4, -100.6), at('blocks', -180.4, -97.6), at('blocks', -180.4, -99.4),
   // stores in the dry under the frame
@@ -120,6 +129,7 @@ export const pieces: WorksPiece[] = [
   at('formwork', FRAME.x0 + 0.2, mid(COLUMN_Z[2], COLUMN_Z[3]), 3, FLOOR), at('formwork', FRAME.x0 + 0.2, mid(COLUMN_Z[1], COLUMN_Z[2]), 3, FLOOR * 2),
   at('blocks', -196, -73.4, 0, FLOOR), at('blocks', -194.2, -73.2, 0, FLOOR), at('timber', -186, -63, 0, FLOOR), at('mixer', -180.6, -71.8, 1, FLOOR),
   at('rebar', -190, -66, 0, FLOOR * 2), at('blocks', -181, -73.6, 0, FLOOR * 2), at('timber', -184.5, -63.4, 0, FLOOR * 3), at('blocks', -195.6, -72.6, 1, FLOOR * 3),
+  at('floodlight', TOP_LAMP.x, TOP_LAMP.z, 0, FLOOR * 3),
   // concrete barriers keep a car that lands wide from going over the podium's north edge
   ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => at('jersey', -188.6 + i * 3.05, PODIUM.z0 + 1.2, 0, FLOOR)),
 ];
@@ -132,6 +142,11 @@ const pieceProps: PropDef[] = pieces.map(({ id, model, x, z, y, turn }) => {
 export interface FenceRun { id: string; kind: 'hoarding' | 'wall'; axis: 'x' | 'z'; at: number; from: number; to: number }
 export const FENCE_SIZE = { hoarding: { h: 2.4, t: 0.2 }, wall: { h: 1.05, t: 0.4 } } as const;
 export const GATES = { portal: { z0: -119.2, z1: -107 }, jump: { z0: -92.6, z1: -76.4 }, haul: { z0: -91.4, z1: -79 }, south: { x0: -157, x1: -146.4 } };
+/** What the street furniture leaves clear: each opening and a little to the sides, wider by the jump so the ramp is in plain view */
+const kerbGates: NonNullable<CityConfig['kerbGates']> = [
+  { axis: 'z', at: FENCE.x0, from: GATES.portal.z0 - 1, to: GATES.portal.z1 + 1 }, { axis: 'z', at: FENCE.x0, from: GATES.jump.z0 - 3.5, to: GATES.jump.z1 + 3.5 },
+  { axis: 'z', at: FENCE.x1, from: GATES.haul.z0 - 1, to: GATES.haul.z1 + 1 }, { axis: 'x', at: FENCE.z1, from: GATES.south.x0, to: GATES.south.x1 },
+];
 const run = (kind: FenceRun['kind'], axis: FenceRun['axis'], line: number, from: number, to: number): FenceRun =>
   ({ id: `${ID}_${kind}_${axis}_${Math.round(-line)}_${Math.round(-from)}`, kind, axis, at: line, from, to });
 export const fence: FenceRun[] = [
@@ -237,6 +252,7 @@ export function addConstructionSite(city: CityConfig): CityConfig {
     ramps: [...city.ramps, KICKER, HAUL_RAMP, ...stairs],
     props: [...city.props, ...pieceProps, ...fenceProps, ...rails],
     solids: [...(city.solids ?? []), ...solids],
+    kerbGates: [...(city.kerbGates ?? []), ...kerbGates],
     roadGraph: withLanes(city.roadGraph),
     sites: [...city.sites, site],
     placements: {

@@ -82,8 +82,8 @@ const SMALL = 2.6;
 const SMALL_RANGE = 180;
 const BIG_CELL = 240;
 const size = new THREE.Box3();
-/** Draws things that never move: one solid mesh per map cell, so what is behind the camera is skipped. `alwaysShown` keeps low things in view from afar too. */
-export function mergeStreetArt(parent: THREE.Object3D, placements: readonly ArtPlacement[], lift = DIM_LIFT, alwaysShown = false): void {
+/** Draws things that never move: one solid mesh per map cell, so what is behind the camera is skipped. `alwaysShown` keeps low things in view from afar too, `oneCell` keeps a compact place in one piece wherever the cells' edges fall. */
+export function mergeStreetArt(parent: THREE.Object3D, placements: readonly ArtPlacement[], lift = DIM_LIFT, alwaysShown = false, oneCell = false): void {
   const cells = new Map<string, { material: THREE.Material; cast: boolean; small: boolean; parts: THREE.BufferGeometry[] }>();
   for (const p of placements) {
     size.makeEmpty();
@@ -93,7 +93,7 @@ export function mergeStreetArt(parent: THREE.Object3D, placements: readonly ArtP
     }
     const small = !alwaysShown && !size.isEmpty() && size.applyMatrix4(p.matrix).max.y - size.min.y < SMALL;
     const across = small ? CELL : BIG_CELL;
-    const cell = `${small}${Math.floor(p.matrix.elements[12] / across)},${Math.floor(p.matrix.elements[14] / across)}`;
+    const cell = oneCell ? `${small}` : `${small}${Math.floor(p.matrix.elements[12] / across)},${Math.floor(p.matrix.elements[14] / across)}`;
     for (const { geometry, finish } of artParts(p.model, p.tint)) {
       const bowl = p.model === 'st_yard_lens';
       const cast = finish !== 'glass' && finish !== 'glow' && !NO_SHADOW.test(p.model);
