@@ -32,6 +32,7 @@ import {
   type AgentRig,
   type ItemRig,
   type VehicleRig,
+  moveVehicleParts,
 } from './render/entityMeshes';
 import { sitInCar } from './render/carCrew';
 import { CABIN_RANGE } from './render/roadVehicles';
@@ -669,7 +670,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const who = { masked: Boolean(p.masked) };
       if (p.inVehicle) {
         // a friend's vehicle runs its own animation too, which is also what keeps the sea out of a boat's cockpit
-        vis.vehicleRig.animate?.(standIn(p, vis.motion), sim.elapsedSec);
+        moveVehicleParts(vis.vehicleRig, standIn(p, vis.motion), sim.elapsedSec);
         vis.vehicleRig.setInside?.(cameraRig.insideVehicleId === `ride_${p.peerId}`);
         if (p.archetype === 'boat') poseAtHelm(vis.agentRig, vis.vehicleRig, who, 0);
         else if (cabinShows(vis.vehicleRig)) sitInCar(vis.agentRig, vis.vehicleRig, p.archetype, 'driver', who.masked);

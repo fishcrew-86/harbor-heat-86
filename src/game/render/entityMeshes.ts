@@ -1,3 +1,4 @@
+import { SMOKES_BELOW } from '../sim/vehiclePhysics';
 import { HELM_SEAT } from '../data/roadLayout';
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
@@ -123,6 +124,11 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   rig.bodyGroup.rotation.z = v.roll;
   // landing thump (#135): the body sinks on its springs, wheels stay on the road
   rig.bodyGroup.position.y = -v.suspension;
+  moveVehicleParts(rig, v, elapsed);
+}
+
+/** Everything about a vehicle that moves or changes on it, wherever it stands */
+export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: number): void {
   rig.ramBumperMesh.visible = v.hasRamBumper;
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
@@ -136,7 +142,7 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   for (const p of rig.frontWheelPivots) p.rotation.y = -v.steerAngle * 0.45;
   for (const w of rig.wheelMeshes) w.rotation.x = v.wheelSpin;
   rig.animate?.(v, elapsed);
-  rig.smokeMesh.visible = v.health < v.maxHealth * 0.45 || v.disabled;
+  rig.smokeMesh.visible = v.health < v.maxHealth * SMOKES_BELOW || v.disabled;
   if (rig.smokeMesh.visible) {
     rig.smokeMesh.position.y = 1.2 + ((elapsed * 1.4) % 0.8);
     const s = 0.7 + ((elapsed * 1.4) % 0.8);
