@@ -4,6 +4,7 @@ import type { VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { glowsAtNight } from './atmosphere';
 import type { VehicleRig } from './entityMeshes';
+import { batchStaticMeshes } from './staticBatcher';
 import { mountVehicleModel } from './vehicleModels';
 
 const flat = (color: number, roughness: number, metalness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
@@ -32,6 +33,9 @@ const shared = () => (sharedPaint ??= {
   lamp: new THREE.MeshBasicMaterial({ color: 0xfff1d0 }),
   slot: new THREE.MeshBasicMaterial({ color: 0x9a7f22 }),
 });
+
+/** Parts that move or are hidden on their own, so the body's batches leave them out */
+const MOVING_PARTS = ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'needle_speed', 'needle_rpm', 'glass', 'hatch'];
 
 const cabinPaints = new Map<THREE.Material, THREE.Material>(), wheelPaints = new Map<THREE.Material, THREE.Material>();
 /**
@@ -110,6 +114,10 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   mountVehicleModel(kind, root, bodyGroup, { ...shared(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
     glass = part('glass');
+    const cabinPart = part('cabin');
+    for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
+    // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
+    for (const name of ['wheel', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) batchStaticMeshes(part(name), [chassisMat], { singleCell: true });
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {
@@ -130,15 +138,13 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     if (kind === 'offroad') rig.hatch = part('hatch');
     if (at.opens) hang(trunkPivot, 'trunk');
     else rearDoors.forEach((d, i) => hang(d, i ? 'door_r' : 'door_l'));
-    const cabinPart = part('cabin');
-    for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
     const cabin = new THREE.LOD();
     const inside = new THREE.Group();
     inside.add(cabinPart, ...Object.values(dials));
     cabin.addLevel(inside, 0);
     cabin.addLevel(new THREE.Object3D(), CABIN_RANGE);
     bodyGroup.add(cabin);
-  });
+  }, MOVING_PARTS);
   if (kind === 'van') bodyGroup.add(...liveryPanels(1.0, 1.56, -1.0, 2.6, 0.62, 0.028));
   if (kind === 'truck') bodyGroup.add(...liveryPanels(1.128, 2.1, -0.82, 3.4, 0.95));
 

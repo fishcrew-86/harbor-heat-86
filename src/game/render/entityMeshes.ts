@@ -5,6 +5,8 @@ import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { poseMaskUp } from './maskPose';
@@ -208,15 +210,19 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     hip.position.set(side * 0.11, 0.86, 0);
     const thigh = new THREE.Mesh(taperedBox(0.17, 0.44, 0.19, 1.15), jeansMat);
     thigh.position.y = -0.22;
+    thigh.name = 'trouser'; // names let dressPolice (policeUniform.ts) recolour the clothes
     // knee joint: shin, shoe and sole hang from it so a heavy carry can bend the knees
     const knee = new THREE.Group();
     knee.position.y = -0.42;
     const shin = new THREE.Mesh(taperedBox(0.15, 0.4, 0.17, 1.1), jeansMat);
     shin.position.y = -0.2;
+    shin.name = 'trouser';
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.3), shoeMat);
     shoe.position.set(0, -0.4, 0.05);
+    shoe.name = 'shoe';
     const sole = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.035, 0.31), soleMat);
     sole.position.set(0, -0.445, 0.05);
+    sole.name = 'sole';
     knee.add(shin, shoe, sole);
     hip.add(thigh, knee);
     hip.userData.knee = knee;
@@ -230,6 +236,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   // pelvis + belt
   const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.22), jeansMat);
   pelvis.position.y = 0.9;
+  pelvis.name = 'trouser';
   const belt = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.05, 0.23), beltMat);
   belt.position.y = 0.97;
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.02), frameMat);
@@ -241,14 +248,18 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   tee.position.y = 1.27;
   const jacketL = new THREE.Mesh(taperedBox(0.17, 0.6, 0.26, 1.15), jacketMat);
   jacketL.position.set(-0.155, 1.27, 0);
+  jacketL.name = 'jacket';
   const jacketR = jacketL.clone();
   jacketR.position.x = 0.155;
   const back = new THREE.Mesh(taperedBox(0.48, 0.6, 0.06, 1.15), jacketMat);
   back.position.set(0, 1.27, -0.11);
+  back.name = 'jacket';
   const pads = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.27), jacketMat);
   pads.position.y = 1.55;
+  pads.name = 'jacket';
   const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.02), lapelMat);
   lapelL.position.set(-0.08, 1.4, 0.135);
+  lapelL.name = 'lapel';
   lapelL.rotation.z = -0.25;
   const lapelR = lapelL.clone();
   lapelR.position.x = 0.08;
@@ -291,11 +302,13 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     shoulder.position.set(side * 0.29, 1.5, 0);
     const upper = new THREE.Mesh(taperedBox(0.14, 0.34, 0.15, 1.1), jacketMat);
     upper.position.y = -0.17;
+    upper.name = 'jacket';
     // elbow joint: forearm, cuff and hand hang from it, so two hands can hold a long gun
     const elbow = new THREE.Group();
     elbow.position.y = -ELBOW_DROP;
     const fore = new THREE.Mesh(taperedBox(0.12, 0.28, 0.13, 1.1), jacketMat);
     fore.position.y = ELBOW_DROP - 0.47;
+    fore.name = 'jacket';
     const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.04, 0.135), teeMat); // pushed-up sleeves show the tee
     cuff.position.y = ELBOW_DROP - 0.585;
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.1), skinMat);
@@ -311,6 +324,15 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const rightArm = makeArm(-1);
   const leftArm = makeArm(1);
   torso.add(leftArm, rightArm);
+
+  // Batch rigid limb sub-groups so each NPC costs ~11 draws instead of 36 while staying compatible with dressCrew & silhouettes.
+  batchStaticMeshes(hips, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(torso, [head, leftArm, rightArm], { singleCell: true, keepNames: true });
+  batchStaticMeshes(head, [maskMesh], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
 
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;

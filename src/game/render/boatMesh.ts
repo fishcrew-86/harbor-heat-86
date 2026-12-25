@@ -71,7 +71,7 @@ export function createBoatRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       outboard.rotation.y = steer * 0.45;
       screw.rotation.z = s.wheelSpin;
     };
-  });
+  }, ['helm', 'outboard', 'screw']);
 
   const wake = createBoatWake(L, W);
   root.add(wake.group);

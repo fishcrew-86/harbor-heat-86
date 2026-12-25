@@ -46,6 +46,7 @@ function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group,
   const rest = metal(0xffffff);
   for (const m of [paint, rest]) Object.assign(m, { side: THREE.DoubleSide, shadowSide: THREE.BackSide }); // the shell's far side shows through the windows
   rest.vertexColors = true;
+  const white = new THREE.Color(0xffffff);
   const own: Record<string, THREE.Material> = { skin: paint, head, tail, turnL: left, turnR: right, glass };
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, shadow: boolean) => {
     const batch = new THREE.InstancedMesh(geometry, material, count);
@@ -54,6 +55,7 @@ function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group,
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     batch.frustumCulled = false; // the fleet moves across the entire district
     batch.count = 0;
+    if (material !== glass && Object.values(own).includes(material)) batch.setColorAt(0, white); // so the warm-up compiles the per-car colour version
     root.add(batch);
     return batch;
   };
