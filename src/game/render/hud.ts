@@ -1032,6 +1032,26 @@ export class GameHUD {
       /* Smaller windows: the prompt goes above the corner panels, and the key hints between them */
       @media (max-width: 1400px) { .sr-prompt { bottom: 94px; } }
       @media (max-width: 1100px) { .sr-keyhints { left: 352px; right: 246px; transform: none; justify-content: center; gap: 10px; padding: 6px 8px; } .sr-printer-card { left: calc(50% + 70px); } }
+      /* Narrow windows: the compass takes its own row, the corner panels sit under it, and the hands go above the health */
+      @media (max-width: 960px) {
+        .sr-compass { left: 14px; width: calc(100vw - 28px); }
+        .sr-compass-alerts { top: 62px; width: max-content; }
+        .sr-top-left { top: 68px; width: min(340px, calc(100vw - 224px)); }
+        .sr-top-right { top: 68px; }
+        .sr-compass-alerts:not(:empty) ~ .sr-top-left, .sr-compass-alerts:not(:empty) ~ .sr-top-right { top: 90px; }
+        .sr-top-left .sr-stripes { display: none; }
+        .sr-obj-sub { white-space: normal; }
+        .sr-banner { top: 40%; flex-direction: column; text-align: center; border: solid #ffd23f; border-width: 3px 0; }
+        .sr-banner::before, .sr-banner::after { display: none; }
+        .sr-banner-tail { justify-content: center; }
+        .sr-bottom-left { bottom: 79px; width: min(330px, calc(100vw - 150px)); }
+        .sr-keyhints { left: 14px; right: auto; gap: 6px; padding: 6px 6px 6px 4px; font-size: 11.5px; letter-spacing: 0; }
+        .sr-prompt { left: 14px; bottom: 184px; transform: none; max-width: calc(100vw - 48px - max(112px, 17vw)); }
+        .sr-printer-card { left: auto; right: 14px; }
+        .sr-modal.sr-help { width: min(490px, 96vw); max-height: 97vh; overflow: auto; z-index: 3; }
+        .sr-modal .sr-help-grid { grid-template-columns: 100px 1fr; }
+      }
+      @media (max-width: 560px) { .sr-cmp-row { gap: 6px; } .sr-district .sr-chrome { font-size: 11px; letter-spacing: 0; } }
       /* the divider at the start of each line falls outside the row and is cut off, so a wrapped prompt has none left over */
       .sr-prompt-row { display: flex; flex-wrap: wrap; row-gap: 5px; overflow: hidden; margin-right: -22px; text-align: left; }
       .sr-prompt-part { position: relative; left: -11px; padding: 1px 10px 2px; background: linear-gradient(rgba(255,233,168,0.4), rgba(255,233,168,0.4)) 0 50% / 1px 14px no-repeat; }
