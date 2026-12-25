@@ -255,7 +255,7 @@ export class BurnerPhone {
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
-        + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
+        + '<p>Laundering at a Front gets riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
     } else if (app === 'Radio') {
       const level = Math.round(radioVolume() * 10);
       body = `<small>${onAir ? 'ON AIR' : 'NO RADIO HERE'}</small><h2>${text(onAir ? onAir.station : 'Get in a vehicle')}</h2>
