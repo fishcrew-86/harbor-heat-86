@@ -2657,9 +2657,10 @@ export class GameSimulation {
 
   /** Reuse the two police dispatch points. Never replace a car in view or end an active pursuit. */
   private updateCurfewPatrols(local: AgentState) {
-    if (!this.roomSync.isHost || this.elapsedSec < this.nextShiftCheck) return;
+    if (this.elapsedSec < this.nextShiftCheck) return;
     this.nextShiftCheck = this.elapsedSec + 1;
-    const night = inCurfew(townHours(this.townClock));
+    // only the host has a night shift: for who becomes a guest it is over
+    const night = this.roomSync.isHost && inCurfew(townHours(this.townClock));
     for (const sp of this.city.spawns) {
       if (sp.kind !== 'police_cruiser') continue;
       const spawnId = `curfew_${sp.id}`;

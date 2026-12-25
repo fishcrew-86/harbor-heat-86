@@ -1,3 +1,6 @@
+import { HARBOR_CITY } from '../data/harborCity';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { VehicleState } from '../data/types';
 import { HEIST_LOCKDOWN_SEC } from '../sim/sharedHeists';
 import type { AgentHarness } from './agentHarness';
 import { coop, type Link } from './coopRoom';
@@ -9,6 +12,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 }
 
 const scenario = (name: string, run: Parameters<typeof coop>[1], link: Link = 'server') => ({ name: `playing together (#25): ${name}`, run: coop(link, run) as () => void });
+const STREET = HARBOR_CITY.spawns.find((s) => s.id === 'spawn_player_sedan')!;
 const me = (h: AgentHarness) => h.sim.getLocalAgent();
 const said = (h: AgentHarness, text: string) => h.sim.sandbox.eventLog.some((e) => e.text.includes(text));
 
@@ -20,6 +24,15 @@ function heistAt(h: AgentHarness, id: string) {
   h.cheatTeleport(node.x, node.z, node.baseY);
   me(h).masked = true;
   return node;
+}
+
+/** At the wheel in the open street, `ahead` metres along it and standing still */
+function drive(h: AgentHarness, ahead: number, yaw = 0): VehicleState {
+  const car = h.sim.getLocalVehicle() ?? h.sim.vehicles.find((v) => v.ownerId === me(h).id && !VEHICLE_ARCHETYPES[v.archetype].water)!;
+  Object.assign(car, { driverId: me(h).id, speed: 0, yaw, vel: { x: 0, y: 0, z: 0 } });
+  car.pos = { ...car.pos, x: STREET.x, z: STREET.z - 14 + ahead };
+  me(h).vehicleId = car.id;
+  return car;
 }
 
 export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
@@ -74,4 +87,24 @@ export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
     room.tick(HEIST_LOCKDOWN_SEC - 8);
     for (const h of [late, last]) expect(!h.sim.sharedHeists.lockdown(node.id), `it should be open again, not shut for ${h.sim.sharedHeists.lockdown(node.id)} s more`);
   }, link)),
+  scenario("a host who becomes a guest at night doesn't keep the night shift's cruisers", (room) => {
+    const b = room.join('b');
+    const extra = () => b.sim.vehicles.filter((v) => v.id.startsWith('curfew_')).length + b.sim.agents.filter((x) => x.id.startsWith('driver_curfew_')).length;
+    const away = () => { // out of the officers' sight, looking all around
+      drive(b, 0);
+      for (let i = 0; i < 40; i++) {
+        me(b).yaw += Math.PI / 2;
+        b.sim.career.heat = 0;
+        room.tick(1);
+      }
+    };
+    const { dayLengthSec } = b.sim.career;
+    b.sim.townClock.timeSec = ((23 + 18) % 24) / 24 * dayLengthSec;
+    away();
+    expect(extra() > 0, 'the host gets a night shift');
+    const a = room.join('a');
+    away();
+    expect(a.sim.roomSync.isHost && !b.sim.roomSync.isHost, 'a hosts now');
+    expect(!extra(), `b still has ${extra()} of the night shift`);
+  }, 'relay'),
 ];
