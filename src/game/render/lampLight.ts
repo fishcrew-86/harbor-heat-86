@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describeSurface } from './surfaceHints';
+import { BELOW, TUNNEL_GLSL, TUNNEL_UNIFORMS } from './tunnelLight';
 
 /**
  * Street-lamp light on the things standing under it. The pools on the ground are painted on, so on their own they leave
@@ -25,8 +26,17 @@ export const lampFalloff = (distance: number): number => {
   return t * t;
 };
 
+type Spot = { x: number; z: number };
+let street: readonly Spot[] = [], site: readonly Spot[] = [];
+/** Floodlights that never fall over, lit along with the street lamps */
+export function setSiteLamps(lamps: readonly Spot[]): void {
+  site = lamps;
+  setLamps(street);
+}
 /** Draws the map again: at the start, and when a lamp is knocked down or put back */
-export function setLamps(lamps: readonly { x: number; z: number }[]): void {
+export function setLamps(streetLamps: readonly Spot[]): void {
+  street = streetLamps;
+  const lamps = [...street, ...site];
   if (!lamps.length) return;
   const x0 = Math.min(...lamps.map((l) => l.x)) - REACH - TEXEL, z0 = Math.min(...lamps.map((l) => l.z)) - REACH - TEXEL;
   const w = Math.ceil((Math.max(...lamps.map((l) => l.x)) + REACH + TEXEL - x0) / TEXEL);
@@ -65,7 +75,7 @@ export function catchesLamps<T extends THREE.MeshStandardMaterial>(material: T, 
   material.customProgramCacheKey = () => `${key}|lamps${strength}`;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
-    Object.assign(shader.uniforms, LAMP_UNIFORMS);
+    Object.assign(shader.uniforms, LAMP_UNIFORMS, TUNNEL_UNIFORMS);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLampAt;')
       .replace('#include <project_vertex>', `#include <project_vertex>
 	vec4 lampAt = vec4(transformed, 1.0);
@@ -77,10 +87,14 @@ export function catchesLamps<T extends THREE.MeshStandardMaterial>(material: T, 
 varying vec3 vLampAt;
 uniform sampler2D lampMap;
 uniform vec4 lampFrame;
-uniform float lampGlow;`)
+uniform float lampGlow;
+${TUNNEL_GLSL}`)
       // the heads hang at 7 m: faces turned up to them catch most, and nothing above them catches any
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-${LAMP_FRAGMENT(strength.toFixed(2))}`);
+	if (vLampAt.y < ${BELOW.toFixed(1)}) totalEmissiveRadiance += diffuseColor.rgb * tunnelLit(vLampAt, inverseTransformDirection(normal, viewMatrix)) * 0.8;
+	else {
+${LAMP_FRAGMENT(strength.toFixed(2))}
+	}`);
   };
   describeSurface(material, { lamps: strength }, before);
   return material;

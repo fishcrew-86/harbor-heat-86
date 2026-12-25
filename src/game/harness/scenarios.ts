@@ -4921,14 +4921,16 @@ const scenarios: Scenario[] = [
     name: 'police driving (#371): a route never turns back for the junction the car just left',
     run: (h) => {
       const city = h.sim.city, nodes = new Map(city.roadGraph.map(n => [n.id, n]));
+      const high = (n: { baseY?: number }) => n.baseY ?? 0; // some of the roads are in the tunnels (#643)
       let checked = 0;
       for (const a of city.roadGraph) for (const id of a.neighbors) {
         const b = nodes.get(id)!;
-        for (const goal of city.roadGraph) {
-          if (findRoadPath(city, { ...a, y: 0 }, { ...goal, y: 0 })[1] !== b) continue;
+        for (const goal of city.roadGraph.filter(n => !n.footOnly)) { // no car goes to the stairs
+          if (findRoadPath(city, { ...a, y: high(a) }, { ...goal, y: high(goal) }, [],
+            { avoidTunnels: a.zone !== 'tunnel' && goal.zone !== 'tunnel' })[1] !== b) continue; // as a patrol does
           for (const t of [0.2, 0.45, 0.55, 0.8]) {
-            const car = { x: a.x + (b.x-a.x)*t, y: 0, z: a.z + (b.z-a.z)*t };
-            const next = roadRoute(city, car, { ...goal, y: 0 })[1];
+            const car = { x: a.x + (b.x-a.x)*t, y: high(a) + (high(b)-high(a))*t, z: a.z + (b.z-a.z)*t };
+            const next = roadRoute(city, car, { ...goal, y: high(goal) })[1];
             expect(Math.hypot(next.x-b.x, next.z-b.z) < 0.01, `from ${a.id} past ${t} of the way to ${id}, heading for ${goal.id}`);
             checked++;
           }

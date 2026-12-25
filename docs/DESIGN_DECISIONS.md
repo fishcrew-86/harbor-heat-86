@@ -456,3 +456,19 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Cut vote:** after a party's heist, the members who were on it split the take. Each proposes every member's share, totalling 100%, so lowering one share means giving it to someone else. Everyone sees every proposal live. A **Lock In** button confirms a choice, and only locked choices count. A locked choice can't be changed. The split pays as soon as more than half lock the same one (both of two). After 60 seconds without that, the take splits evenly.
 - **Rationale:** Invites keep rival and allied crews possible. Knockdown rewards playing together. A visible vote lets friends argue over the cut without anyone being able to take it alone or stall it.
 - **Considered Options:** the whole server as one party (rejected: no rivals); cuts agreed before the heist (rejected: the crew wants to settle it after); the bag carrier keeping the cash (rejected: same reason).
+
+---
+
+## ADR-035: Tunnels Under the Street
+- **Status:** Proposed
+- **Decision:**
+  - **Tunnels are data:** floors, ramps, walls, ceilings, openings and exits in `src/game/data/`. The same data makes the ground, the colliders, the drawing and the `verify:spatial` checks. One connected network is one tunnel.
+  - **Levels:** the height you are at decides which ground you stand on. In an opening there is only the tunnel. Under a ceiling, the street belongs to whoever is above it.
+  - **Two levels don't meet:** people, cars and items above each other can't be used, hit, robbed or handed things through the street.
+  - **Police** on the street don't route through a tunnel unless they or their target are below. When you go down, the nearer half follow and the rest wait at other ways out. Being below hides you from the street but doesn't clear Heat.
+  - **Traffic and civilians** stay on the street.
+  - **Ways out:** four for every road vehicle and one on foot. The GPS only uses the ones you fit through.
+  - **Light:** tunnels take no sun or sky. Lamps, headlights, a work light and muzzle flashes are worked out in the materials, not with real lights.
+  - **Reloading** below the street within two hours (ADR-025) puts you back on the tunnel floor, in your own car if you drove it. On the street you still wake at your bed.
+- **Rationale:** Tunnels can then be drawn and changed like roads, without code for each one. Reloading to your bed would make a tunnel a free way out of a chase.
+- **Considered Options:** a separate map that you load into (rejected: no chase could follow you in).

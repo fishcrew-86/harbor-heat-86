@@ -1,4 +1,5 @@
 import { curfewLight } from '../data/curfew';
+import { lampLevel, TUNNEL_UNIFORMS } from './tunnelLight';
 import * as THREE from 'three';
 import { lampGlow as lampGlowU, setLamps } from './lampLight';
 import { nearInstances } from './nearDetail';
@@ -1006,7 +1007,7 @@ export function sunDirection(hour: number, out = new THREE.Vector3()): THREE.Vec
 
 export interface TimeOfDayLighting {
   /** Set the clock (hours, 0-24) and the point the shadow frustum should follow. */
-  update: (hour: number, focus: THREE.Vector3) => void;
+  update: (hour: number, focus: THREE.Vector3, cover?: number) => void;
   applyQuality: (preset: QualityPreset) => void;
   sun: THREE.DirectionalLight;
 }
@@ -1037,7 +1038,10 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   let texel = (2 * shadowD) / shadowMapSize;
 
   const watchBlue = new THREE.Color(0x36329c);
-  const update = (hour: number, focus: THREE.Vector3) => {
+  const lampSky = new THREE.Color(0xffcf9a), lampGround = new THREE.Color(0x6b5138);
+  /** `cover` 0..1: how far under the street the camera is (#643). Down there the tunnel's lamps light people and cars, day and night. */
+  const update = (hour: number, focus: THREE.Vector3, cover = 0) => {
+    const lit = cover > 0 ? lampLevel(focus.x, focus.z) : 0;
     const k = sampleKeys(hour);
     const { a, b, t } = k;
     sunDirection(hour, dir);
@@ -1068,6 +1072,15 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     sunColU.value.copy(sun.color);
     nightU.value = k.night;
     fogDensityU.value = k.fogDensity;
+    // what comes in at the tunnel mouths
+    TUNNEL_UNIFORMS.tunnelDay.value.copy(hemi.color).lerp(sun.color, 0.35).multiplyScalar(hemi.intensity * 0.55 + sun.intensity * 0.12);
+    if (cover > 0) {
+      hemi.color.lerp(lampSky, cover);
+      hemi.groundColor.lerp(lampGround, cover);
+      hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, 0.16 + 0.6 * Math.min(1, lit), cover);
+      scene.environmentIntensity *= 1 - (0.94 - 0.2 * Math.min(1, lit)) * cover;
+      fogDensityU.value *= 1 - 0.85 * cover;
+    }
     // lamps switch on through dusk; everything else glows with the night factor
     const glow = Math.min(1, Math.max(0, (k.night - 0.08) / 0.5));
     lampGlowU.value = glow;

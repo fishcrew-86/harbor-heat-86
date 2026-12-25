@@ -190,6 +190,8 @@ export interface StreetGantryDef {
 export interface DistrictDef {
   isolatedIsland?: boolean;
   naturalGround?: boolean;
+  /** Natural ground that is bare sand (#643) */
+  sand?: boolean;
   id: string;
   name: string;
   zone: 'city' | 'outskirts';
@@ -306,8 +308,12 @@ export interface RoadGraphNode {
   id: string;
   x: number;
   z: number;
-  zone: 'city' | 'outskirts' | 'bridge';
+  zone: 'city' | 'outskirts' | 'bridge' | 'tunnel';
   bridgeId?: string;
+  /** The road's height here, for a node down in a tunnel (street level when absent) */
+  baseY?: number;
+  /** A way for people only: a stair, a narrow passage */
+  footOnly?: true;
   neighbors: string[];
 }
 
@@ -379,8 +385,14 @@ export interface CityConfig {
   frontBusinesses: FrontBusinessDef[];
   secretTriggers: SecretTriggerDef[];
   props: PropDef[];
+  /** Solid boxes that aren't a prop, wall or pillar: beams and girders up in the air (#643) */
+  solids?: import('../sim/math').SolidBox[];
+  /** Openings in a kerb-side fence: lamps and street furniture slide along the kerb to clear them (#643) */
+  kerbGates?: { axis: 'x' | 'z'; at: number; from: number; to: number }[];
   spawns: SpawnPointDef[];
   roadGraph: RoadGraphNode[];
+  /** What lies below the street (#643) */
+  tunnels?: import('./tunnels').TunnelDef[];
   /** baseY: the bay's floor, for one up on a raised deck (#196) */
   garageBays: { bayIndex: number; x: number; z: number; yaw: number; baseY?: number }[];
 }
@@ -711,6 +723,8 @@ export interface CareerEconomyState {
   dayLengthSec: number;
   /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
   townClock?: { timeSec: number; day: number };
+  /** Where you were in a tunnel when this was saved, and when (real time): a reload soon after brings you back there (#643) */
+  belowGround?: { x: number; y: number; z: number; yaw: number; at: number; vehicleId?: string };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
   cleanCash: number;
@@ -883,5 +897,6 @@ export interface SpatialValidationReport {
   checkedBridges: number;
   checkedGantries: number;
   checkedSpawns: number;
+  checkedTunnels: number;
   issues: SpatialIssue[];
 }

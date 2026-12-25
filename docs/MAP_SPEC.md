@@ -19,6 +19,10 @@ Start at the Exchange Garage apron. Take the ramp to the garage deck, cross the 
 
 Take Exchange Link west to Alder Point. Turn north onto Alder Court to reach the turnaround. On foot, look for Wren Passage and the west footway. The loading lane behind Exchange Link has two aprons.
 
+The Ring Street building site (#643, `data/constructionSite.ts`) fills the block between Casting Street and West Harbor Ave. It has two gates on Casting Street, one on West Harbor Ave and one on Midtown Cross. Scaffold stairs by the south gate climb to the three open floors. The tunnel ramp goes down to the east from the `portal` node.
+
+The tunnels (#643, `data/tunnelNetwork.ts`) are one network north of the canal, floor at -7 m: a loop under Old Town with a junction at each corner, an underground bay off its north-west corner, and five ways out. The building site, North Exchange, Container Port and canal drain exits take every road vehicle; the stairs in the alley by the laundromat are for people. Rooms, ramps and holes are listed there and `tunnelDig.ts` works out the floors, walls and ceilings. Placements: `tunnel_portal`, `tunnel_bay`, `tunnel_truck`, `tunnel_quay` and `tunnel_exit_*`. Signs are worked out from the road graph (`data/tunnelSigns.ts`).
+
 For Tideline Boardwalk, follow Waterfront Boulevard west past Neon Pier. The parking ramp leads across the service bridge to the motor hotel roof. The back-lane ramp descends to the service lane, and the shorter stunt drop leads into the recovery yard.
 
 For Old Town, follow North Ring Street west and turn south onto Casting Street. The Foundry Garage ramp runs west across the walkover to the foundry roof. The southern ramp returns to Foundry Street. The separate north drop lands in the lower yard. Follow Yard Lane east to get back to Casting Street.
@@ -78,6 +82,9 @@ Speed at the lip, time in the air and distance from the lip, flat out from a nor
 | Plaza | 90 km/h, 1.4 s, 34 m | 80 km/h, 1.1 s, 25 m | 69 km/h, 18 m (short of the roof) | 62 km/h, 19 m (short of the roof) |
 | Canal | 90 km/h, 2.5 s, 59 m | 80 km/h, 2.2 s, 48 m | 67 km/h, 1.8 s, 33 m | 60 km/h, 30 m (in the water) |
 | Midtown gap | 90 km/h, 2.0 s, 49 m | 81 km/h, 1.8 s, 39 m | 69 km/h, 1.5 s, 29 m | 61 km/h, 1.4 s, 24 m |
+| Ring Street | 94 km/h, 1.8 s, 45 m | 82 km/h, 1.4 s, 32 m | 68 km/h, 1.0 s, 20 m | 61 km/h, 1.0 s, 19 m (only just) |
+
+The Ring Street jump lands on `ring_street_works_podium`. A sedan needs about 65 km/h at the lip. A slower car drops into the open yard or rolls on under the podium, which has no walls, and drives out by any gate. Flat out, the muscle car and the exotic clear the podium and come down by West Harbor Ave. The site's gates are listed in `kerbGates`: street lamps and furniture slide along the kerb to clear them, and nothing else in the city moves.
 
 Top speeds are 97 km/h (coupe), 85 (sedan), 70 (van), 63 (truck) and 94 (police). The targets are placed for the sedan at full speed. A jump predicted to last 1.25 s or more is shown from the roadside camera, so keep a clear spot beside the flight that can see the landing. Check a jump with the `ramps:` scenarios in `test:scenarios` and the `npm run record -- jumps` recording.
 

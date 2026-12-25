@@ -9,8 +9,10 @@ import type {
   VehicleState,
   Vec3,
 } from '../data/types';
+import { isBelowGround, sameLevel } from './belowGround';
 import { clamp, distXZ, isInOutskirts, normalizeAngle } from './math';
 import { findRoadPath } from './pathfinding';
+import type { HuntGoal } from './tunnelHunt';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { TrafficBody } from './pedestrians';
 
@@ -25,6 +27,10 @@ export interface BotDriveCommand {
 
 type Point = Pick<Vec3, 'x' | 'z'>;
 const LOOK_AHEAD = 14; // m
+/** A chase takes a tunnel when it is clearly the shorter way */
+export const TUNNEL_COST = 1.25;
+/** Between walls a car slows to this before a turn (m/s) */
+const TUNNEL_TURN = 11;
 const PASS_ROOM = 2.6; // m between the middles of two cars side by side
 
 const IDLE_CMD: BotDriveCommand = {
@@ -60,12 +66,13 @@ export function steerToward(vehicle: VehicleState, target: Pick<Vec3, 'x' | 'z'>
 }
 
 /** The nearest point on any street to `pos`, with the ends of that street (nearer one first) */
-export function nearestStreet(city: CityConfig, pos: Point) {
+export function nearestStreet(city: CityConfig, pos: Point & { y?: number }) {
+  const below = pos.y !== undefined && isBelowGround(city, pos as Vec3);
   const nodes = new Map(city.roadGraph.map((n) => [n.id, n]));
   let best: { point: Point; near: RoadGraphNode; far: RoadGraphNode } | undefined, bestD = Infinity;
   for (const a of city.roadGraph) for (const id of a.neighbors) {
     const b = nodes.get(id);
-    if (!b) continue;
+    if (!b || a.footOnly || b.footOnly || (a.zone === 'tunnel' || b.zone === 'tunnel') !== below) continue;
     const t = along(a, b, pos);
     if (t > 0.5) continue; // found again from the other end
     const point = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
@@ -82,20 +89,21 @@ function along(a: Point, b: Point, pos: Point): number {
 }
 
 /** The way there by road: from the car's place on its own street to the point on a street nearest the goal */
-export function roadRoute(city: CityConfig, from: Vec3, to: Vec3, avoidBridgeIds: string[] = []): Point[] {
+export function roadRoute(city: CityConfig, from: Vec3, to: Vec3, avoidBridgeIds: string[] = [], tunnelCost?: number): Point[] {
   const start = nearestStreet(city, from), end = nearestStreet(city, to);
   if (!start || !end) return [to];
   if (start.near === end.near && start.far === end.far || start.near === end.far && start.far === end.near) return [start.point, end.point];
-  const nodes = findRoadPath(city, { ...start.near, y: 0 }, { ...end.near, y: 0 }, avoidBridgeIds);
+  const nodes = findRoadPath(city, { ...start.near, y: start.near.baseY ?? 0 }, { ...end.near, y: end.near.baseY ?? 0 }, avoidBridgeIds,
+    { tunnelCost, avoidTunnels: !tunnelCost && !isBelowGround(city, from) && !isBelowGround(city, to) }); // only a chase goes underground to get around (#643)
   // No going back to the junction behind the car (#371), or past the goal to the junction after it
   if (nodes[1] === start.far) nodes.shift();
   if (nodes.length > 1 && nodes[nodes.length - 2] === end.far) nodes.pop();
   return [start.point, ...nodes, end.point];
 }
 
-/** The point `LOOK_AHEAD` metres along the route. Getting back onto the route comes out of that distance. */
-function aimAlong(route: Point[], pos: Point): Point {
-  let from = route[0], left = LOOK_AHEAD - Math.hypot(from.x - pos.x, from.z - pos.z);
+/** The point `ahead` metres along the route. Getting back onto the route comes out of that distance. */
+function aimAlong(route: Point[], pos: Point, ahead = LOOK_AHEAD): Point {
+  let from = route[0], left = ahead - Math.hypot(from.x - pos.x, from.z - pos.z);
   for (const to of route) {
     const d = Math.hypot(to.x - from.x, to.z - from.z);
     if (left <= 0) break;
@@ -165,12 +173,20 @@ function followRoadGraphToward(
   desiredSpeed: number,
   aggressive: boolean,
   avoidBridgeIds: string[],
-  traffic: readonly TrafficBody[]
+  traffic: readonly TrafficBody[],
+  tunnelCost?: number
 ): BotDriveCommand {
-  if (distXZ(vehicle.pos, goalPos) < 24) {
+  const dx = Math.abs(goalPos.x - vehicle.pos.x), dz = Math.abs(goalPos.z - vehicle.pos.z);
+  // down in a tunnel only what lies in the same stretch is straight ahead (#643)
+  if (Math.hypot(dx, dz) < 24 && sameLevel(city, vehicle.pos, goalPos) && (!isBelowGround(city, vehicle.pos) || Math.min(dx, dz) < 4)) {
     return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, goalPos, traffic), desiredSpeed, aggressive), traffic);
   }
-  const route = roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds);
+  const route = roadRoute(city, vehicle.pos, goalPos, avoidBridgeIds, tunnelCost);
+  if (vehicle.speed > TUNNEL_TURN && isBelowGround(city, vehicle.pos)) {
+    const aim = aimAlong(route, vehicle.pos, vehicle.speed * 1.2);
+    const turn = normalizeAngle(Math.atan2(aim.x - vehicle.pos.x, aim.z - vehicle.pos.z) - vehicle.yaw);
+    if (Math.abs(turn) > 0.2) return { ...steerToward(vehicle, aimAlong(route, vehicle.pos), 0), throttle: -0.8, handbrake: false };
+  }
   return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, aimAlong(route, vehicle.pos), traffic), desiredSpeed, aggressive), traffic);
 }
 
@@ -190,7 +206,9 @@ export function computeBotVehicleInput(
   lanePatrol = false,
   traffic: readonly TrafficBody[] = [],
   zones: readonly import('./perception').SearchZone[] = [],
-  lastSeen?: Vec3
+  lastSeen?: Vec3,
+  /** Where this car goes while the one they chase is in the tunnels (tunnelHunt.ts) */
+  hunt?: HuntGoal
 ): BotDriveCommand {
   if (!bot.alive || vehicle.disabled) return IDLE_CMD;
 
@@ -213,7 +231,8 @@ export function computeBotVehicleInput(
       bot.botState = 'police_pursuit';
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
-      return followRoadGraphToward(city, vehicle, lastSeen ?? localAgent.pos, chaseSpeed, heat >= HEAT.aggressive, [], traffic);
+      if (hunt?.wait && distXZ(vehicle.pos, hunt.pos) < 7) return IDLE_CMD;
+      return followRoadGraphToward(city, vehicle, hunt?.pos ?? lastSeen ?? localAgent.pos, chaseSpeed, heat >= HEAT.aggressive, [], traffic, TUNNEL_COST);
     }
     if (zones.length) {
       bot.botState = 'search';
@@ -221,11 +240,12 @@ export function computeBotVehicleInput(
       const unit = bot.id.charCodeAt(bot.id.length-1);
       const sweep = Math.floor(elapsedSec/10);
       const zone = zones[(unit + Math.floor(sweep/2)) % zones.length];
-      const nodes = city.roadGraph.filter(n => Math.hypot(n.x-zone.pos.x, n.z-zone.pos.z) <= zone.radius);
+      const deep = isBelowGround(city, zone.pos);
+      const nodes = city.roadGraph.filter(n => !n.footOnly && (n.zone === 'tunnel') === deep && Math.hypot(n.x-zone.pos.x, n.z-zone.pos.z) <= zone.radius);
       // Keep a stable destination on approach. Sweep only inside the search area.
       const inside = distXZ(vehicle.pos, zone.pos) <= zone.radius;
       const node = nodes.length ? nodes[(unit + (inside ? sweep : 0)) % nodes.length] : undefined;
-      const goal = node ? { x: node.x, y: 0, z: node.z } : zone.pos;
+      const goal = node ? { x: node.x, y: node.baseY ?? 0, z: node.z } : zone.pos;
       // The road can end just outside the circle. Cross the last few metres
       // at low speed and hold there rather than routing back onto the street.
       if (!node && distXZ(vehicle.pos, goal) <= zone.radius + 12) {

@@ -1,5 +1,6 @@
 import type { CityConfig, PlayerInput, RampDef, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { duckUnderCeiling, isBelowGround } from './belowGround';
 import { clamp, distXZ, lerp, querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
 import { resolveRampSides } from './rampSides';
 import { settleBody, stepSprungBody } from './sprungBody';
@@ -283,7 +284,7 @@ export function stepVehiclePhysics(
     v.grounded = true;
     v.airTime = 0;
     v.lastLaunchPos = null;
-    const safeGround = city.terrain ? surf.surfaceId === 'ground' : v.pos.y <= 0.15;
+    const safeGround = (city.terrain ? surf.surfaceId === 'ground' : v.pos.y <= 0.15) || isBelowGround(city, v.pos);
     if (touching === 4 && !surf.isRamp && !surf.isWater && safeGround && distXZ(v.pos, v.lastSafePos) > 1 && solidAround(city, v.pos.x, v.pos.z, surf.y)) {
       v.lastSafePos = { x: v.pos.x, y: surf.y, z: v.pos.z };
       v.lastSafeYaw = v.yaw;
@@ -298,6 +299,7 @@ export function stepVehiclePhysics(
     v.airTime += dt;
   }
 
+  duckUnderCeiling(city, v, spec.height, spec.radius);
   // Horizontal solid wall/building/pillar/barricade collisions
   const wall = resolveHorizontalCollisions(v.pos, spec.radius, spec.height, colliders);
   const side = resolveRampSides(v.pos, spec.radius, spec.height, city.ramps);
@@ -334,7 +336,7 @@ export function stepVehiclePhysics(
   const prevGearCap = v.gear <= 1 ? 0 : gearCaps[v.gear - 1] * 0.6;
   v.rpm = clamp((horizSpeed - prevGearCap) / Math.max(3, gearCap - prevGearCap), 0.15, 1.0);
 
-  if (v.pos.y < -6) recoverVehicle(v);
+  if (v.pos.y < -6 && !isBelowGround(city, v.pos)) recoverVehicle(v);
 }
 
 // How eagerly each one turns, and how much sideways grip (m/s²) its tyres have before they let go (#515); the sedan is the

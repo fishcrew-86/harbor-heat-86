@@ -182,6 +182,7 @@ interface CachedStreetLayout {
   pillars: CityConfig['pillars'];
   ramps: CityConfig['ramps'];
   bridges: CityConfig['bridges'];
+  tunnels: CityConfig['tunnels'];
   layout: StreetLayout;
 }
 const cache = new WeakMap<CityConfig['buildings'], CachedStreetLayout>();
@@ -200,7 +201,8 @@ export function streetLayout(city: CityConfig): StreetLayout {
     hit.decks === city.decks &&
     hit.pillars === city.pillars &&
     hit.ramps === city.ramps &&
-    hit.bridges === city.bridges
+    hit.bridges === city.bridges &&
+    hit.tunnels === city.tunnels
   ) {
     return hit.layout;
   }
@@ -212,6 +214,7 @@ export function streetLayout(city: CityConfig): StreetLayout {
     pillars: city.pillars,
     ramps: city.ramps,
     bridges: city.bridges,
+    tunnels: city.tunnels,
     layout,
   });
   return layout;
@@ -502,6 +505,23 @@ function buildLayout(city: CityConfig): StreetLayout {
       put(asset, x, n.baseY, z, a + Math.PI / 2, asset === 'pallet_stack' && rand() < 0.6 ? 1 : 0);
       placed.push({ x, z });
     }
+  }
+
+  // Nothing stands in a gate's opening. Moved last, and never dropped, so every other prop keeps its id and spot.
+  for (const { axis, at, from, to } of city.kerbGates ?? []) {
+    const across = axis === 'x' ? 'z' : 'x';
+    for (const p of props) {
+      if (p.asset === 'litter' || Math.abs(p[across] - at) > SIDEWALK_W + 1 || p[axis] < from || p[axis] > to) continue;
+      const past = p.asset === 'street_lamp' ? 1 : 3;
+      p[axis] = p[axis] - from < to - p[axis] ? from - past : to + past;
+    }
+  }
+
+  // A tunnel's openings come last: they take away what would stand in the hole, and everything else stays where it was
+  const holes = (city.tunnels ?? []).flatMap((t) => t.openings.map((o) => rectOf(o.x, o.z, o.width, o.depth, 1)));
+  if (holes.length) {
+    blockers.push(...holes);
+    props.splice(0, props.length, ...props.filter((p) => !holes.some((r) => inRect(r, p.x, p.z))));
   }
 
   const keep = { inRoad, inCanal, inWorld, buildingRects, blockers, circles };
