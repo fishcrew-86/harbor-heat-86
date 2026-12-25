@@ -163,6 +163,15 @@ export class StickUps {
     return this.atTill(gunmen) ? '[E] Hold to empty the till' : 'Keep the clerk covered · get to the till and hold [E]';
   }
 
+  /** Standing at a full till without what it takes: what is still missing. `gunSlot`: 1 to 3, or 0 without a gun on you. */
+  hint(me: { pos: Vec3; masked: boolean; hasMask: boolean; gunOut: boolean; gunSlot: number }, tills: Tills): string | null {
+    const scene = [...this.scenes.values()].find((s) => inside(s.shop.building, me.pos) && distXZ(me.pos, s.shop.till) <= STICK_UP.reach);
+    if (!scene || !this.full(scene, tills) || (me.masked && me.gunOut)) return null;
+    if (!me.gunSlot || !(me.masked || me.hasMask)) return 'This till can be robbed with a mask and a gun';
+    // the mask comes first: guns stay hidden without it (ADR-027)
+    return !me.masked ? 'Hold [X] Mask up to rob the till' : `[${me.gunSlot}] Take out your gun to rob the till`;
+  }
+
   /** Host only: the first to ask for a full till gets it, and everyone hears who. Asking again only repeats the answer. */
   grant(tills: Tills, shopId: string, visit: number, by: string): void {
     if (!this.shops.has(shopId)) return;

@@ -225,6 +225,35 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
     },
   },
   {
+    name: 'stick-ups (#564): at the till you are told what a robbery still needs, and nowhere else',
+    run: (h) => {
+      const a = armed(h);
+      const shop = shopsOf(h)[0];
+      visitLike(h, shop, () => true);
+      const gun = a.activeSlot, prompt = () => String(h.sim.getSnapshot().contextPrompt ?? '');
+      const at = (nodeId: string) => { stand(h, shop, nodeId); h.wait(0.1); };
+      a.masked = false;
+      at('customer');
+      expect(!prompt().includes('till'), `no hint while you just look round the shop: ${prompt()}`);
+      at('counter');
+      expect(prompt() === 'Hold [X] Mask up to rob the till', `gun in hand, no mask: ${prompt()}`);
+      a.activeSlot = a.slots.indexOf(null);
+      expect(prompt() === 'Hold [X] Mask up to rob the till', `neither: the mask comes first: ${prompt()}`);
+      h.press('toggle_mask');
+      expect(prompt() === `[${gun + 1}] Take out your gun to rob the till`, `mask on, gun put away: ${prompt()}`);
+      h.press(`slot_${gun + 1}` as 'slot_1');
+      h.wait(0.1);
+      expect(prompt() === '[E] Hold to empty the till', `doing what the hints say should get you there: ${prompt()}`);
+      const id = a.slots[gun];
+      a.slots[gun] = null;
+      expect(prompt() === 'This till can be robbed with a mask and a gun', `no gun on you: ${prompt()}`);
+      a.slots[gun] = id;
+      a.masked = false;
+      h.sim.career.tills![shop].readyIn = 60;
+      expect(!prompt().includes('till'), `an empty till is no use to you: ${prompt()}`);
+    },
+  },
+  {
     name: 'stick-ups (#564): a clerk you stop covering hits the silent alarm once, and the till still opens',
     run: (h) => {
       const a = armed(h);
