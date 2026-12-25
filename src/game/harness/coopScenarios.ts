@@ -339,6 +339,8 @@ const played: { name: string; run: ReturnType<typeof coop> | (() => void) }[] = 
     room.tick(0.1);
     expect(c.observe().prompt?.includes('security lockdown'), `a late friend's prompt says "${c.observe().prompt}"`);
     me(a).pos.x += 30; // out of the officers' way
+    b.cheatHeat(0); // this is about the place, not about b's getaway
+    me(b).masked = false;
     room.tick(HEIST_LOCKDOWN_SEC);
     for (const h of [a, b, c]) expect(!h.sim.sharedHeists.lockdown(node.id), 'it should open again for everyone, and not be kept shut by an echo');
   })),
