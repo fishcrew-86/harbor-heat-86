@@ -2991,7 +2991,7 @@ export class GameSimulation {
         },
         onCanalSplash: (veh: VehicleState) => {
           if (veh.id === local.vehicleId) {
-            this.sandbox.pushEvent('SPLASHED IN HARBOR CANAL! Heavy vehicles cannot clear the 32m gap—recovered to shore.', 'alert');
+            this.sandbox.pushEvent(`SPLASH! The ${veh.label} is back on dry land.`, 'alert');
           }
         },
         onPlaneCrash: (veh: VehicleState, why: string) => {
