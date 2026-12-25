@@ -1728,6 +1728,7 @@ export class GameSimulation {
         return true;
       }
       this.items.push(sample);
+      local.activeSlot = local.slots.indexOf(sample.id);
       this.lab.take(local, this.career);
       if (res.firstTheft) this.addCrimeHeat(1, 'SynChem reported a theft!');
     }
@@ -3556,10 +3557,24 @@ export class GameSimulation {
     return landing.pos;
   }
 
+  /** Thrown at a wall or a shut door it would fly through, often out of reach for good: it lands at your feet instead */
+  private keepThisSideOfWalls(local: AgentState, dropped: ItemEntity): void {
+    const spot = this.landingSpot(dropped);
+    const reach = distXZ(local.pos, spot);
+    if (reach < 0.01) return;
+    const chest = { x: local.pos.x, y: local.pos.y + 1.2, z: local.pos.z };
+    const world: RayWorld = { colliders: this.solidColliders, ramps: [], vehicles: [], agents: [], ignoreAgentId: null };
+    const ahead = { x: (spot.x - local.pos.x) / reach, y: 0, z: (spot.z - local.pos.z) / reach };
+    if (castRay(world, chest, ahead, reach + 0.2).kind === 'none') return;
+    dropped.pos = { ...local.pos, y: local.pos.y + 0.5 };
+    dropped.vel = { x: 0, y: 0, z: 0 };
+  }
+
   /** Put down what's in your hand. In your own Hideout it stays there and is saved, however you put it down (#484). */
   private setDownHeld(local: AgentState, verb: 'Dropped' | 'Set down', tossSpeed?: number): void {
     const dropped = dropActiveItem(local, this.items, tossSpeed);
     if (!dropped) return;
+    this.keepThisSideOfWalls(local, dropped);
     const hideout = this.currentHideoutBuilding(local);
     if (!hideout || !this.isOwnedHideout(hideout.id) || isGun(dropped.kind) || dropped.movingOwner || dropped.freightJobId) {
       this.sandbox.pushEvent(`${verb} ${dropped.label}`, 'info');
@@ -4142,12 +4157,15 @@ export class GameSimulation {
     if (this.activeHeist.progress < 1) return;
 
     // Heist Complete! Spawn physical loot!
+    const freeHand = local.slots.indexOf(null);
     if (node.rewardKind === 'vault_duffel') {
       const duffel = createItem('vault_duffel', { x: node.x, y: node.baseY + 0.5, z: node.z });
       duffel.value = node.rewardValue;
       this.items.push(duffel);
       if (!giveItemToAgent(local, duffel)) duffel.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
-      this.sandbox.pushEvent('BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load into a Cargo Van trunk!', 'success');
+      this.sandbox.pushEvent(duffel.holderId
+        ? 'BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load into a Cargo Van trunk!'
+        : 'BANK VAULT CRACKED! Your hands are full: the Gold Duffel is at your feet.', 'success');
     } else if (node.rewardKind === 'cyber_stash') {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
       crate.value = node.rewardValue;
@@ -4164,6 +4182,8 @@ export class GameSimulation {
       this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
     }
 
+    // The loot is what you hold now, like anything you pick up: [E] at a trunk must load it, not your gun
+    if (node.rewardKind !== 'dirty_cash' && freeHand >= 0) local.activeSlot = freeHand;
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
     this.heistCooldowns.set(node.id, 45);
