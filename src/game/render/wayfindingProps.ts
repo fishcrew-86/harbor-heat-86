@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityConfig } from '../data/types';
 import { glowsAtNight } from './atmosphere';
-import { batchStaticMeshes } from './staticBatcher';
+import { batchStaticMeshes, fillsLater } from './staticBatcher';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 import airDropBeaconUrl from '../../assets/models/airDropBeacon.glb?url';
 import gasTotemUrl from '../../assets/models/gasTotem.glb?url';
@@ -74,7 +74,7 @@ function mountModel(parent: THREE.Group, url: string, x: number, y: number, z: n
   const anchor = new THREE.Group();
   anchor.position.set(x, y, z);
   anchor.rotation.y = yaw;
-  parent.add(anchor);
+  parent.add(fillsLater(anchor));
   void loadTemplate(url).then((template) => {
     if (!template) return;
     const instance = template.clone(true);

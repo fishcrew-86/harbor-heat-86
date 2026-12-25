@@ -5,7 +5,7 @@ import deskUrl from '../../assets/models/hangarDesk.glb?url';
 import cabinetUrl from '../../assets/models/hangarCabinet.glb?url';
 import type { BuildingDef, CityConfig } from '../data/types';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
-import { batchStaticMeshes } from './staticBatcher';
+import { batchStaticMeshes, fillsLater } from './staticBatcher';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 
 /**
@@ -213,7 +213,7 @@ export function dressHangars(city: CityConfig): THREE.Group {
     holder.position.set(p.x, p.baseY, p.z);
     // Desk faces north (-Z) toward the player entering the office; cabinet backs against west wall facing east (+X)
     holder.rotation.y = isDesk ? Math.PI : Math.PI / 2;
-    root.add(holder);
+    root.add(fillsLater(holder));
     void loadOfficeModel(isDesk ? deskUrl : cabinetUrl, isDesk)
       .then((tpl) => {
         const instance = tpl.clone();

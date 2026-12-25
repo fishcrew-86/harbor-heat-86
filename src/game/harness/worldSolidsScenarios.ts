@@ -1,5 +1,7 @@
 import type { RampDef } from '../data/types';
+import * as THREE from 'three';
 import { HALL_COLUMN_ID } from '../data/cityHall';
+import { batchStaticMeshes, fillsLater } from '../render/staticBatcher';
 import { sampleRampSurface } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 
@@ -113,6 +115,21 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
         for (let i = 0; i < 900 && past() < 4; i++) h.hold({ throttle: 0.5 }, TICK);
         expect(past() >= 4 && car.pos.y > r.topY - 0.2, `the ${id} stopped ${(-past()).toFixed(1)} m short of the roof`);
       }
+    },
+  },
+  {
+    name: 'world: a prop whose model loads after the city is batched still shows up',
+    run: () => {
+      const city = new THREE.Group();
+      const holder = fillsLater(new THREE.Group());
+      const empty = new THREE.Group();
+      city.add(holder, empty);
+      batchStaticMeshes(city, []);
+      holder.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+      let shown = 0;
+      city.traverse((o) => { if (o instanceof THREE.Mesh) shown++; });
+      expect(shown === 1, 'the late model is not in the city');
+      expect(empty.parent === null, 'groups that stay empty should still be pruned');
     },
   },
 ];

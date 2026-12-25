@@ -445,6 +445,12 @@ function isLeafRenderOrHelper(o: THREE.Object3D): boolean {
   return Boolean(anyO.isMesh || anyO.isLight || anyO.isCamera || anyO.isLine || anyO.isPoints || anyO.isSprite);
 }
 
+/** Marks a group whose model is still loading, so it isn't pruned as empty and the model has somewhere to go. */
+export function fillsLater<T extends THREE.Object3D>(holder: T): T {
+  holder.userData.fillsLater = true;
+  return holder;
+}
+
 /** Bottom-up pruning of empty static Groups left behind after merging their meshes. */
 function pruneEmptyGroups(root: THREE.Object3D, keptObjects: Set<THREE.Object3D>): number {
   let pruned = 0;
