@@ -51,7 +51,7 @@ interface Session {
   policeStop: PoliceStop | null;
   policeRespawn: [string, number][];
   heist: ActiveHeistProgress | null;
-  heistCooldowns: [string, number][];
+  heistCooldowns: ReturnType<GameSimulation['sharedHeists']['saved']>;
   lootGot?: string[];
   chopCooldown: number;
   /** Civilians who already gave up their wallet */
@@ -293,7 +293,7 @@ function restoreFare(sim: GameSimulation, session: Session, cars: Map<string, Ve
   return true;
 }
 
-function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readSuspendedSave>>, session: Session): void {
+function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readSuspendedSave>>, session: Session, away: number): void {
   const { career } = saved;
   const { activeFreightJob: job, pinnedWaypoint: pin } = career;
   migrateCareerForCity(career, sim.city); // takes a cab fare off you, which restoreFare can give back
@@ -327,7 +327,7 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
   recoverLostCargo(sim);
 
   sim['airDroppedCrates'] = new Set(session.airDropped.flatMap((id) => items.get(id)?.id ?? []));
-  sim.sharedHeists.restore(session.heistCooldowns.map(([id, sec]) => [id, num(sec)]));
+  sim.sharedHeists.restore(session.heistCooldowns.map(([id, sec, own]) => [id, num(sec), own]), away);
   sim.sharedLoot.restore(session.lootGot);
   sim['policeRespawnTimers'] = new Map(session.policeRespawn.map(([id, sec]) => [id, num(sec)]));
   sim['chopShopCooldownSec'] = num(session.chopCooldown);
@@ -410,7 +410,7 @@ export class SavedSession {
         || session.clock?.timeSec !== townClock?.timeSec || session.clock?.day !== townClock?.day) return false;
       if (!isSoundSession(session)) throw new Error('unreadable session');
       const robbed = session.robbed.map(num);
-      restore(this.sim, saved, session);
+      restore(this.sim, saved, session, Math.max(0, this.now() - session.at) / 1000);
       this.robbed = robbed;
       return true;
     } catch (error) {
