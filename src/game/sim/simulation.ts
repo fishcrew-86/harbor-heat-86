@@ -142,6 +142,7 @@ import {
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
 import { validateCitySpatialInvariants } from './spatialValidator';
+import { CrewOnFoot, aimShot, type CrewContext } from './crewOnFoot';
 import {
   recoverVehicle,
   resolveVehicleToVehicleCollisions,
@@ -478,6 +479,8 @@ export class GameSimulation {
   private lastLitterResetDay = 1;
   private heistCooldowns: Map<string, number> = new Map();
   private policeRespawnTimers: Map<string, number> = new Map();
+  /** Police and gang drivers out of their cars on foot (#461) */
+  private crewOnFoot = new CrewOnFoot();
   private readonly policeFleet = new PoliceFleet();
   private noCarBoxes?: SolidBox[];
   private raidHoldSec = 0;
@@ -2632,6 +2635,7 @@ export class GameSimulation {
 
   private spawnWorldEntities(): void {
     this.nextShiftCheck = 0;
+    this.crewOnFoot.clear();
     this.policeFleet.clear();
     this.policeRespawnTimers.clear();
     this.vehicles = [];
@@ -2927,6 +2931,14 @@ export class GameSimulation {
     this.fireBufferSec = Math.max(0, this.fireBufferSec - dt);
     if (local.shootCooldown > 0) local.shootCooldown = Math.max(0, local.shootCooldown - dt);
 
+    // 1b. Police and gang drivers step out of their cars when you're close, and back in when you're gone (#461)
+    if (this.roomSync.isHost) {
+      for (const ev of this.crewOnFoot.updateSeats(this.agents, this.vehicles, this.crewContext(local), dt)) {
+        this.armCrew(ev.agentId);
+        this.sandbox.pushEvent(ev.text, 'alert');
+      }
+    }
+
     // 2. Step all vehicles
     const canFreeRecover = this.career.heat === 0;
     // Economy ticks later in the frame. Use the same zone snapshot for dispatch.
@@ -3076,6 +3088,8 @@ export class GameSimulation {
             a.insideBuildingId = inside ? inside.id : null;
           }
         }
+      } else if (this.crewOnFoot.isOut(a.id)) {
+        this.stepCrewOnFoot(a, local, footColliders, dt);
       } else if (a.isLocal) {
         const before = { ...a.pos };
         stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
@@ -3438,6 +3452,102 @@ export class GameSimulation {
     }
     const blen = Math.hypot(bx, by, bz) || 1;
     return castRay(world, chest, { x: bx / blen, y: by / blen, z: bz / blen }, range);
+  }
+
+  private crewContext(local: AgentState): CrewContext {
+    return { local, localCar: this.getLocalVehicle(), heat: this.career.heat, inOutskirts: isInOutskirts(this.city, local.pos.z) };
+  }
+
+  /** A crew member stepping out carries a pistol in hand (and drops it if downed) */
+  private armCrew(agentId: string): void {
+    const bot = this.agents.find((a) => a.id === agentId);
+    if (!bot || bot.slots.some((id) => id && this.items.some((i) => i.id === id && isGun(i.kind)))) return;
+    const gun = createItem('sidearm', bot.pos);
+    gun.holderId = bot.id;
+    this.items.push(gun);
+    const slot = Math.max(0, bot.slots.indexOf(null));
+    bot.slots[slot] = gun.id;
+    bot.activeSlot = slot;
+  }
+
+  /** Move a police or gang member who is out of their car, and fire if their brain says so (#461) */
+  private stepCrewOnFoot(bot: AgentState, local: AgentState, colliders: SolidBox[], dt: number): void {
+    const sight: RayWorld = {
+      colliders: [...this.shotColliders, ...this.doorColliders],
+      ramps: this.city.ramps, vehicles: this.vehicles, agents: [], ignoreAgentId: null,
+    };
+    const { input, decision } = this.crewOnFoot.step(bot, this.vehicles, this.crewContext(local), townHours(this.townClock), this.perception.zones, sight, dt);
+    stepAgentOnFoot(bot, input, this.city, colliders, dt);
+    pushAgentOutOfVehicles(bot, this.vehicles);
+    if (decision.fireAt && decision.damage > 0 && this.roomSync.isHost) this.crewShot(bot, local, decision.damage);
+  }
+
+  private crewShot(bot: AgentState, local: AgentState, damage: number): void {
+    const from = { x: bot.pos.x, y: bot.pos.y + 1.4, z: bot.pos.z };
+    // Deterministic roll per shot, so replays and tests agree
+    const roll = (((this.shotSeq + 1) * 2654435761 + bot.id.charCodeAt(bot.id.length - 1) * 40503) >>> 0) % 1000 / 1000;
+    const shot = aimShot(from, local.pos, roll);
+    const world: RayWorld = {
+      colliders: [...this.shotColliders, ...this.doorColliders, ...buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds)],
+      ramps: this.city.ramps, vehicles: this.vehicles, agents: this.agents, ignoreAgentId: bot.id,
+    };
+    const hit = castRay(world, from, shot.dir, shot.range);
+    this.pushShotEvent({
+      shooterId: bot.id, kind: 'shot', from, to: hit.point, hit: hit.kind,
+      targetId: hit.agent?.id ?? hit.vehicle?.id ?? null, killed: false, gun: 'sidearm', suppressed: false,
+    });
+    if (hit.kind === 'agent' && hit.agent === local) this.hurtLocal(local, damage, bot);
+  }
+
+  /** You were shot by a police or gang member on foot (#461) */
+  private hurtLocal(local: AgentState, damage: number, shooter: AgentState): void {
+    local.health = Math.max(0, local.health - damage);
+    if (local.health > 0) {
+      this.sandbox.pushEvent(`HIT by ${shooter.name}! (${Math.round(local.health)} HP)`, 'alert');
+      return;
+    }
+    if (shooter.isPolice) {
+      this.triggerBusted(local);
+      local.health = 100;
+    } else {
+      this.gangKnockdown(local, shooter);
+    }
+    // They got what they came for: stand down and head back to the car
+    for (const a of this.agents) {
+      if (shooter.isPolice ? a.isPolice : a.gang === shooter.gang) a.botHostileToLocal = false;
+    }
+  }
+
+  /**
+   * Downed by a gang (ADR-015): they take the Illicit Goods and dirty cash on you, and the clean cash in your
+   * Wallet. You get back up hurt (the hospital and its bill are #47). Saved at once, so a reload can't undo it.
+   */
+  private gangKnockdown(local: AgentState, shooter: AgentState): void {
+    let taken = 0;
+    if (!local.vehicleId) {
+      for (let i = 0; i < local.slots.length; i++) {
+        const it = local.slots[i] ? this.items.find((x) => x.id === local.slots[i]) : undefined;
+        if (!it || !isIllicit(it.kind)) continue;
+        it.consumed = true;
+        it.holderId = null;
+        local.slots[i] = null;
+        taken++;
+      }
+    }
+    const dirty = this.career.dirtyCash;
+    const wallet = this.career.cleanCash;
+    this.career.dirtyCash = 0;
+    this.career.cleanCash = 0;
+    local.health = 25;
+    local.aiming = false;
+    saveCareerToStorage(this.career);
+    const gang = shooter.gang ? GANGS[shooter.gang].name : shooter.name;
+    const lost = [
+      dirty > 0 ? `$${dirty.toLocaleString()} Dirty Cash` : '',
+      wallet > 0 ? `$${wallet.toLocaleString()} from your Wallet` : '',
+      taken ? `${taken} illicit item${taken > 1 ? 's' : ''}` : '',
+    ].filter(Boolean).join(', ');
+    this.sandbox.pushEvent(`${gang} knocked you down!${lost ? ` They took ${lost}.` : ''}`, 'alert');
   }
 
   /** Returns true when it kills them */
