@@ -540,6 +540,10 @@ export class GameHUD {
       const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
       objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
       objSub = `${airborne ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
+      if (snap.smuggleCratesGone) {
+        objMain = 'Crates lost: get new ones at a <b>hangar office</b>';
+        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)}`;
+      }
       objTone = 'job';
     } else if (fj) {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
@@ -750,7 +754,7 @@ export class GameHUD {
           <span class="sr-speed">${sevenSeg(kmhStr, 30)}<span class="sr-vh">${kmh}</span></span>
           <span class="sr-unit">KM/H</span>
           ${spec.air && v.disabled ? '' /* no room beside DISABLED, and it isn't going anywhere */ : spec.air
-            ? `<span class="sr-gear"><small>ALT M</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>${
+            ? `<span class="sr-gear"><small>ALT</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>${
               !v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : ''}`
             : `<span class="sr-gear"><small>GEAR</small>${gearLabel}</span>`}
           ${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}

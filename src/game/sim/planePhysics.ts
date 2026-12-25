@@ -24,6 +24,15 @@ const LAND_ROLL = 0.35;
 const TURN_BOOST = 2.5;
 /** Backing up on the ground (m/s) */
 const REVERSE_MAX = 2.5;
+/** Dry ground a recovered plane needs ahead of its nose, or it is back in the water before the pilot can react (m) */
+const SAFE_ROOM = 24;
+
+function roomAhead(v: VehicleState, city: CityConfig): boolean {
+  for (let m = SAFE_ROOM; m > 0; m -= 6) {
+    if (querySupportSurface(city, v.pos.x + Math.sin(v.yaw) * m, v.pos.z + Math.cos(v.yaw) * m, v.pos.y).isWater) return false;
+  }
+  return true;
+}
 
 export interface PlaneStepEvents {
   onCrash?: (v: VehicleState, why: string) => void;
@@ -135,8 +144,9 @@ export function stepPlanePhysics(
       v.speed = 0;
     } else {
       v.pos.y = surf.y;
-      // only firm, dry ground well above the sea counts as somewhere safe to recover to (not a marsh bank)
-      if (!surf.isRamp && surf.y > city.waterY + 1.2 && v.speed < 30) {
+      // only firm, dry ground well above the sea counts as somewhere safe to recover to (not a marsh bank), with
+      // room ahead: put back at the very edge with power still on, one mistake used to wreck the whole plane
+      if (!surf.isRamp && surf.y > city.waterY + 1.2 && v.speed < 30 && roomAhead(v, city)) {
         v.lastSafePos = { x: v.pos.x, y: surf.y, z: v.pos.z };
         v.lastSafeYaw = v.yaw;
       }
