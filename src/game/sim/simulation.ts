@@ -89,6 +89,7 @@ import {
   migrateCareerForCity,
   payClean,
   payLoanSharkDebt,
+  packedForMove,
   purchaseHideout,
   saveCareerToStorage,
   startNextFreightJob,
@@ -2323,7 +2324,7 @@ export class GameSimulation {
     const building = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
     const room = building && hiddenRoom(building);
     const locker = this.career.placedHideoutItems.find(p => p.hideoutId === building?.id && p.kind === 'tool_locker');
-    const lockerProtected = locker && room?.contains(locker);
+    const lockerProtected = locker ? room?.contains(locker) : packedForMove(this.career, (kind) => kind === 'tool_locker');
     const inRaidArea = (pos: { x: number; z: number }) => {
       if (room?.contains(pos) || distance(pos, home) > HIDEOUT_RAID_RADIUS) return false;
       if (!homeBay) return true;
