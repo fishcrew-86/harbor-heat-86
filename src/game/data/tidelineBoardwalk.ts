@@ -19,7 +19,7 @@ const bridge: BridgeDef = {
   color: 0x7d8486, railColor: 0xb5c9c2,
 };
 const rampStyle = {
-  width: 7, baseY: 0, topY: roofY, launchImpulse: 1, solidBase: true, color: 0x81827b,
+  width: 7, baseY: 0, topY: roofY, solidBase: true, color: 0x81827b,
   stripeColor: 0xe0bc59, approachClearance: 7,
 };
 const ramps: RampDef[] = [
@@ -28,7 +28,7 @@ const ramps: RampDef[] = [
   { ...rampStyle, id: 'tideline_roof_return', name: 'Hotel Back Lane Descent', category: 'return',
     x: -338, z: -9, length: 26, dirX: 0, dirZ: 1, landingTargetId: hotel.id },
   { ...rampStyle, id: 'tideline_lower_yard_jump', name: 'Garage Service Yard Drop', category: 'stunt',
-    x: -303, z: 9, length: 8, dirX: 0, dirZ: -1, baseY: roofY, topY: 7.4, launchImpulse: 1.05 },
+    x: -303, z: 10, length: 10, dirX: 0, dirZ: -1, baseY: roofY, topY: 7.4 },
 ];
 const buildings: BuildingDef[] = [
   hotel,
