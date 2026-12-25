@@ -10,7 +10,7 @@ export class DrawnTogether {
   private readonly ids: number[] = [];
 
   /** `corners` and `indices` are the totals of the different geometries that will be added */
-  constructor(parent: THREE.Object3D, material: THREE.Material, count: number, geometries: Iterable<THREE.BufferGeometry>, look: { receiveShadow?: boolean; renderOrder?: number } = {}) {
+  constructor(parent: THREE.Object3D, material: THREE.Material, count: number, geometries: Iterable<THREE.BufferGeometry>, look: { castShadow?: boolean; receiveShadow?: boolean; renderOrder?: number } = {}) {
     const different = [...new Set(geometries)];
     const corners = different.reduce((n, g) => n + g.attributes.position.count, 0);
     const indices = different.reduce((n, g) => n + (g.index?.count ?? 0), 0);
@@ -18,6 +18,7 @@ export class DrawnTogether {
     this.batch.name = 'drawn-together';
     this.batch.sortObjects = false;
     this.batch.frustumCulled = false; // it checks each of its meshes instead
+    this.batch.castShadow = !!look.castShadow;
     this.batch.receiveShadow = !!look.receiveShadow;
     this.batch.renderOrder = look.renderOrder ?? 0;
     for (const g of different) this.shapes.set(g, this.batch.addGeometry(g));

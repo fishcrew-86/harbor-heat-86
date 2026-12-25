@@ -25,6 +25,7 @@ import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
 import { createPlaneRig } from './planeMesh';
+import type { FarCar } from './farCar';
 import { createRoadRig } from './roadVehicles';
 
 export interface VehicleRig {
@@ -53,6 +54,8 @@ export interface VehicleRig {
   rearWheelLocal: THREE.Vector3[];
   /** Seen from the driver's seat, or not */
   setInside?: (inside: boolean) => void;
+  /** Swaps in one plain mesh when the car is far off */
+  far?: FarCar;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];

@@ -69,6 +69,9 @@ export function nearGroupOf(o: THREE.Object3D): THREE.Object3D | null {
   return null;
 }
 
+/** Metres across a block whose near-only things are passed over together */
+const BLOCK = 60;
+
 /** Merged scenery that never moves once built */
 const FIXED = new Set(['static-batch', 'street-art', 'room-fittings', 'exterior-art', 'chain-link']);
 
@@ -85,8 +88,27 @@ export function createNearDetail(root: THREE.Object3D): (camera: THREE.Vector3) 
     const box = new THREE.Box3().setFromObject(o);
     if (!box.isEmpty()) found.push({ o, bounds: box.getBoundingSphere(new THREE.Sphere()), range: o.userData.nearRange });
   });
+  // most are hidden, but three.js still looks at each one several times a frame: keep them by the block, and hide whole blocks
+  const blocks = new Map<string, THREE.Object3D>();
+  const near = found.map(({ o, bounds, range }) => {
+    if (o.parent !== root) return { o, bounds, range, block: null };
+    const key = `${Math.floor(bounds.center.x / BLOCK)},${Math.floor(bounds.center.z / BLOCK)}`;
+    let block = blocks.get(key);
+    if (!block) {
+      blocks.set(key, (block = new THREE.Object3D()));
+      block.name = 'near-block';
+      holdStill(block);
+      root.add(block);
+    }
+    block.add(o);
+    return { o, bounds, range, block };
+  });
   return (camera) => {
-    for (const { o, bounds, range } of found) o.visible = bounds.distanceToPoint(camera) < range;
+    for (const block of blocks.values()) block.visible = false;
+    for (const { o, bounds, range, block } of near) {
+      o.visible = bounds.distanceToPoint(camera) < range;
+      if (block && o.visible) block.visible = true;
+    }
     for (const update of scattered) update(camera);
   };
 }

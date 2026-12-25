@@ -46,7 +46,7 @@ const shared = (): Paint => (sharedPaint ??= {
   gauge: softLight(0xf3efe4, 0.35),
   teak: flat(0x9a7350, 0.8, 0.05),
   mark: flat(0xc23a2e, 0.6, 0.1),
-  screen: new THREE.MeshStandardMaterial({ color: 0x3a566e, roughness: 0.15, metalness: 0.5, flatShading: true, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
+  screen: new THREE.MeshStandardMaterial({ color: 0x3a566e, roughness: 0.15, metalness: 0.5, flatShading: true, transparent: true, opacity: 0.5, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }),
   red: lamp(0xff3030, 3),
   green: lamp(0x30ff60, 3),
   white: lamp(0xfff6e0, 2.4),

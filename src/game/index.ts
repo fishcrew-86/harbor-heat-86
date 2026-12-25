@@ -708,6 +708,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       const pose = poses.vehicle(v);
       syncVehicleRig(rig, pose, sim.elapsedSec);
       rig.setInside?.(v.id === cameraRig.insideVehicleId);
+      rig.far?.(rig.root.position.distanceTo(cameraRig.camera.position) * Math.min(1, cameraRig.camera.fov / 60), !v.trunkOpen && Math.abs(rig.trunkPivot.rotation.x) < 0.02 && rig.rearDoors.every((d) => Math.abs(d.rotation.y) < 0.02) && v.impactFlash <= 0.1);
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
     }

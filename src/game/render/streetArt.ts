@@ -153,7 +153,7 @@ function chainLink(): THREE.MeshStandardMaterial | null {
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  const m = new THREE.MeshStandardMaterial({ map, color: 0x9aa3a4, emissive: 0x9aa3a4, roughness: 0.6, metalness: 0.2, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshStandardMaterial({ map, color: 0x9aa3a4, emissive: 0x9aa3a4, roughness: 0.6, metalness: 0.2, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   return glowsAtNight(m, 'emissiveIntensity', 0, 0.12);
 }
 

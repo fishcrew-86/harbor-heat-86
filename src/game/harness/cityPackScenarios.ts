@@ -3,6 +3,7 @@ import { glowsAtNight } from '../render/atmosphere';
 import { readsFinish } from '../render/artModels';
 import { packCity } from '../render/cityPack';
 import { DrawnTogether } from '../render/drawTogether';
+import { createFarCar } from '../render/farCar';
 import { catchesLamps } from '../render/lampLight';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -109,6 +110,37 @@ export const cityPackScenarios: { name: string; run: () => void }[] = [
       const x = (i: number) => mesh.getMatrixAt(i, new THREE.Matrix4()).elements[12];
       expect(root.children.length === 1 && [0, 1, 2].map((i) => mesh.getVisibleAt(i)).join() === 'true,false,true', 'the wrong one was hidden');
       expect(x(0) === 0 && x(2) === 9, 'the wrong one was moved');
+    },
+  },
+  {
+    name: 'far car: one mesh stands in from down the street, and the parts come back up close or when it opens',
+    run: () => {
+      const root = new THREE.Group(), body = new THREE.Group(), model = new THREE.Group(), trunk = new THREE.Group();
+      const skin = new THREE.MeshStandardMaterial({ color: 0xcc2211 }), chrome = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.9 });
+      root.position.setX(40);
+      root.add(body);
+      body.add(model, trunk);
+      model.add(box(skin), box(chrome, 2));
+      packCity(model, [skin], { singleCell: true, tag: 'car' });
+      trunk.position.setX(5);
+      trunk.rotation.x = -1; // open while the model loads
+      trunk.add(box(skin));
+      const far = createFarCar(root, body, model, [trunk], skin)!;
+      const one = body.children.find((o) => o.name === 'far-car') as THREE.Mesh;
+      expect(one, 'no far car was made');
+      expect(near(trunk.rotation.x, -1), 'copying the car shut its trunk');
+      const size = new THREE.Box3().setFromBufferAttribute(one.geometry.attributes.position as THREE.BufferAttribute);
+      expect(near(size.min.x, -0.5) && near(size.max.x, 5.5) && near(size.max.y, 0.5), `the far car measures ${JSON.stringify(size)}`);
+      const shows = (what: string, distance: number, plain: boolean, single: boolean) => {
+        far(distance, plain);
+        expect(one.visible === single && trunk.visible !== single && model.children.every((m) => m.visible !== single), `${what}: wrong version shown`);
+      };
+      shows('close', 10, true, false);
+      shows('far', 60, true, true);
+      shows('a little nearer', 45, true, true);
+      shows('close again', 40, true, false);
+      shows('back over the near line', 45, true, false);
+      shows('far but open', 60, false, false);
     },
   },
 ];

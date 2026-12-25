@@ -80,7 +80,7 @@ function primeSceneBuffers(
   const saved: Array<[THREE.Object3D, boolean]> = [];
   const far: THREE.Object3D[] = []; // small things hidden until you come near: sent now, not in the middle of a drive
   scene.traverse((obj) => {
-    if (obj.userData.nearRange && !obj.visible) {
+    if ((obj.userData.nearRange || obj.name === 'near-block') && !obj.visible) {
       far.push(obj);
       obj.visible = true;
     }
