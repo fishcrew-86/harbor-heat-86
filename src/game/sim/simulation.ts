@@ -3984,7 +3984,9 @@ export class GameSimulation {
     if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], seen)) return false;
     const towed = carsToTow(this.vehicles, this.items, local.pos, seen);
     this.vehicles = this.vehicles.filter((v) => !towed.includes(v));
-    this.spawnVehicle({ id: stolenCarId(++this.carsStolen), kind: 'street_car', archetype: kind, x: pos.x, z: pos.z, baseY: pos.y, yaw, label: `Stolen ${civilianCarName(kind)}` });
+    // a resumed session (#565) can bring back stolen cars from before the count started
+    do this.carsStolen++; while (this.vehicles.some((v) => v.id === stolenCarId(this.carsStolen)));
+    this.spawnVehicle({ id: stolenCarId(this.carsStolen), kind: 'street_car', archetype: kind, x: pos.x, z: pos.z, baseY: pos.y, yaw, label: `Stolen ${civilianCarName(kind)}` });
     const stolen = this.vehicles[this.vehicles.length - 1];
     Object.assign(stolen, { color: trafficPaint(car.id), isStolen: true, driverId: local.id, ownerId: local.id });
     this.addCrimeHeat(1, 'Car theft!', 'witness');
