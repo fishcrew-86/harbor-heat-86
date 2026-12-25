@@ -4,9 +4,9 @@ import { FOOT_SURFACES, FootstepTracker, GAITS, landSfx, stepSfx, type FootSurfa
 
 /**
  * Footstep sounds (#593): single steps cut from earshot's new takes of public-domain recordings by
- * art/sounds/footsteps.py: six to eight clearly different steps to a surface and four landings, each surface with its
+ * art/sounds/footsteps.py: ten to twelve clearly different steps to a surface and four landings, each surface with its
  * own character (gritty dry pavement, bright tile in a room, dull wood, hollow boardwalk planks, steel, soft grass).
- * Steps are dealt from a shuffled bag, never one of the last two again, at a slightly different pitch and level, so a
+ * Steps are dealt from a shuffled bag, never one of the last six again, at a slightly different pitch and level, so a
  * walk never sounds like one sample on repeat.
  */
 const FILES = import.meta.glob<string>('../../assets/sounds/steps/*.ogg', { eager: true, query: '?url', import: 'default' });
@@ -17,9 +17,9 @@ const FILES = import.meta.glob<string>('../../assets/sounds/steps/*.ogg', { eage
  * for a moment, highs and all.
  */
 const TREAD: Record<Gait, { gain: number; rate: [number, number]; highpass: number; lowpass: number }> = {
-  slow: { gain: 0.041, rate: [0.97, 1.02], highpass: 220, lowpass: 2600 },
-  walk: { gain: 0.107, rate: [0.97, 1.03], highpass: 20, lowpass: 6500 },
-  sprint: { gain: 0.15, rate: [1.0, 1.06], highpass: 20, lowpass: 11000 },
+  slow: { gain: 0.0365, rate: [0.97, 1.02], highpass: 220, lowpass: 2600 },
+  walk: { gain: 0.095, rate: [0.97, 1.03], highpass: 20, lowpass: 6500 },
+  sprint: { gain: 0.134, rate: [1.0, 1.06], highpass: 20, lowpass: 11000 },
 };
 /** Under a door, a reload or a car going by; a gunshot is far over all of it */
 const LAND_GAIN = 0.35;
@@ -28,7 +28,7 @@ const takes = new Map<string, AudioBuffer[]>();
 const loading = new Map<string, Promise<void>>();
 const bags = new Map<string, { next: number[]; last: number[] }>();
 
-/** The next take from a shuffled bag of them all, never one of the last four played (no A-B-A, no pair coming straight back) */
+/** The next take from a shuffled bag of them all, never one of the last six played (no A-B-A, no pair coming straight back) */
 function deal(name: string, count: number): number {
   let bag = bags.get(name);
   if (!bag) bags.set(name, (bag = { next: [], last: [] }));
@@ -38,13 +38,13 @@ function deal(name: string, count: number): number {
       const j = Math.floor(Math.random() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
     }
-    // a fresh bag must not open with what the old one just played, so a take never comes back within four steps
+    // a fresh bag must not open with what the old one just played, so a take never comes back within six steps
     const recent = bag.last;
     order.sort((a, b) => Number(recent.includes(a)) - Number(recent.includes(b)));
     bag.next = order;
   }
   const take = bag.next.shift()!;
-  bag.last = [take, ...bag.last].slice(0, Math.min(4, count - 2));
+  bag.last = [take, ...bag.last].slice(0, Math.min(6, count - 2));
   return take;
 }
 
@@ -84,7 +84,11 @@ const steps: Record<string, SfxDef> = {};
 for (const surface of FOOT_SURFACES) {
   for (const gait of GAITS) {
     // grass is all swish and no thud, so a slow step there keeps its highs (or it is gone) and loses its weight instead
-    const { gain, rate, highpass, lowpass } = surface === 'grass' && gait === 'slow' ? { ...TREAD.slow, highpass: 400, lowpass: 7000 } : TREAD[gait];
+    const tread = surface === 'grass' && gait === 'slow' ? { ...TREAD.slow, highpass: 400, lowpass: 7000 } : TREAD[gait];
+    const { gain, highpass, lowpass } = tread;
+    // steel rings at a pitch: spread it +-5% so no two steps ring the same note
+    const mid = (tread.rate[0] + tread.rate[1]) / 2;
+    const rate: [number, number] = surface === 'metal' ? [mid * 0.95, mid * 1.05] : tread.rate;
     steps[stepSfx(surface, gait)] = {
       description: `One ${gait === 'slow' ? 'slow, light' : gait === 'walk' ? 'walking' : 'sprinting'} footstep on ${surface}`,
       durationSec: 0.65,

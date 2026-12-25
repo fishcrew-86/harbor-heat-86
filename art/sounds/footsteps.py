@@ -8,10 +8,10 @@ commercial too, without credit. This cuts every single step out of those takes f
 where a second hit would start, so nothing plays a ghost step), gives each surface its own character and room, keeps
 only steps that are clearly different from each other, and levels each surface's steps alike.
 
-    pavement   concrete and stone steps with gritty gravel scuff (3-6 kHz) under them, fully dry: outdoors, no room
+    pavement   concrete and stone steps with gritty gravel scuff and crunch (1.5-6.5 kHz), fully dry, tails dying away
     tile       hard bright clicks in a hard room: clear first reflections and a tail of about 0.6 s
-    wood       short, dull steps in a small room: first reflections off close walls and a 0.2 s tail
-    boardwalk  old floorboards ringing as hollow planks outdoors (a woody knock at 300-800 Hz), no room
+    wood       low, dull steps indoors, in a small room you can hear: close first reflections and a 0.25 s tail
+    boardwalk  a dry, bright, hollow wooden tock outdoors: loud pitched plank tones (480-1010 Hz), no room
     metal      boot steps on steel plate, each with a short pitched ring (about 640 Hz and its bell-like partials)
     grass      a soft swish and rustle of grass and leaves (2-8 kHz), little low thud
 
@@ -42,12 +42,14 @@ def envelope_db(x, win=0.004):
 
 
 def steps_in(path, longest):
-    """Each single step in a take: from 3 ms before its attack until it has died away, the next one starts, or the
-    sound swells again (a toe slap or a second foot) more than 60 ms in"""
+    """Each single step in a take: from 3 ms before its attack until it has died away, the next one starts, or another
+    footfall begins. The toe coming down 60-150 ms after the heel is part of the same step and stays: cutting it off
+    is what stops a tail short."""
     x, sr = sf.read(path, always_2d=True)
     assert sr == SR, path
     x = x.mean(axis=1)
     db = envelope_db(x)
+    smooth = envelope_db(x, 0.015)
     top = db.max()
     starts, i, hold = [], 0, int(0.12 * SR)
     while i < len(db):
@@ -60,14 +62,17 @@ def steps_in(path, longest):
     for k, s in enumerate(starts):
         a = max(0, s - int(0.003 * SR))
         b = min(len(x), a + int(longest * SR), starts[k + 1] - int(0.01 * SR) if k + 1 < len(starts) else len(x))
-        seg, env = x[a:b].copy(), db[a:b]
+        seg, env = x[a:b].copy(), smooth[a:b]
         peak = int(np.argmax(np.abs(seg)))
         if peak > 0.05 * SR or len(seg) < 0.08 * SR:  # a slow swell or a scrap: not a clean heel strike
             continue
+        # another footfall: the (15 ms) level climbing 10 dB back up, to within 15 dB of the step's own peak, after the
+        # heel and toe are done
         floor = np.minimum.accumulate(env[peak:])
-        again = np.nonzero((env[peak:] > floor + 8) & (np.arange(len(floor)) + peak > 0.08 * SR))[0]
+        again = np.nonzero((env[peak:] > floor + 10) & (env[peak:] > env.max() - 15) & (np.arange(len(floor)) + peak > 0.16 * SR))[0]
         if len(again):
-            seg = seg[:peak + again[0]]  # the second hit fades out below
+            quiet = peak + int(np.argmin(env[peak:peak + again[0]]))  # the lull before the next footfall rises
+            seg = die_away(seg[:quiet], 0.08)
         cuts.append(fade_out(seg, 0.05))
     return cuts
 
@@ -81,8 +86,16 @@ def fade_out(x, sec):
 
 
 def takes(name, longest):
-    files = sorted(glob.glob(os.path.join(parts, f'{name}_[0-9]*.wav')), key=lambda p: int(re.findall(r'_(\d+)\.wav$', p)[0]))
-    return [s for f in files for s in steps_in(f, longest)]
+    """Every usable step of `name`'s takes, and of its second batch (`<name>_b`, more seeds) when there is one"""
+    def batch(n):
+        return sorted(glob.glob(os.path.join(parts, f'{n}_[0-9]*.wav')), key=lambda p: int(re.findall(r'_(\d+)\.wav$', p)[0]))
+    return [s for f in batch(name) + batch(f'{name}_b') for s in steps_in(f, longest)]
+
+
+def scuff(sec=0.09):
+    """Grit under a shoe: a crunch of 1.5-6 kHz noise dying away over about `sec`"""
+    t = np.arange(int(sec * 3 * SR)) / SR
+    return bp(rng.standard_normal(len(t)), 1500, 6000) * np.exp(-t / (sec / 2.5))
 
 
 def die_away(x, sec):
@@ -133,9 +146,10 @@ def modes(x, freqs, decay, wet):
 
 
 def planks(x):
-    """Hollow boards over water, outdoors: the plank's woody knock (300-800 Hz) ringing on. No low boom (that reads as
-    earth) and no second strike (that reads as a double step)."""
-    return modes(hp(x, 180), [312, 468, 641, 823], 0.06, 0.6)
+    """Hollow boards over water, outdoors: a dry, bright wooden tock. The board's noise dies away smoothly under loud,
+    clearly pitched plank tones (480-1010 Hz). No low boom (that reads as earth), no second strike, no room."""
+    # the plank is struck once: the shoe's own noise fades out over 30-90 ms (before any toe-down), the plank rings on
+    return modes(die_away(hp(x, 260)[:int(0.09 * SR)], 0.06), [482, 721, 1013], 0.065, 1.1)
 
 
 def bp(x, lo, hi):
@@ -164,11 +178,33 @@ def pick(name, candidates, keep):
     return picked
 
 
+def ungate(x):
+    """Some recordings were gated: their tail falls off a cliff into silence. Carry each such tail on down with a
+    breath of matching noise dying away to -60 dB, so it ends the way a real one does."""
+    x = x.copy()
+    n = int(0.002 * SR)
+    env = envelope_db(x, 0.002)
+    top = env.max()
+    peak = int(np.argmax(env))
+    for i in range(peak, len(x) - 2 * n, n):
+        if env[i] < top - 25 and env[i + 2 * n] < env[i] - 15 and env[i + 2 * n:i + 30 * n].max() < env[i] - 12:
+            t = np.arange(int(0.1 * SR)) / SR
+            rms = np.sqrt(np.mean(x[i - 4 * n:i] ** 2))
+            tail = bp(rng.standard_normal(len(t)), 400, 5000)
+            tail *= rms / np.sqrt(np.mean(tail[:4 * n] ** 2)) * np.exp(-t / 0.014)
+            end = min(len(x), i + len(t))
+            x = np.concatenate([x, np.zeros(max(0, i + len(t) - len(x)))])
+            x[i:i + len(t)] += tail
+            break
+    return x
+
+
 def level(seg, db):
     """Every step of a surface as loud as the others: the loudest 100 ms, without the rumble and a little brighter,
     about as a loudness meter weighs it. Never over -1 dBFS."""
-    seg = hp(seg, 45)
-    heard = hp(seg, 120) + 0.4 * hp(seg, 2000)
+    seg = hp(ungate(seg), 45)
+    walked = lp(seg, 6500)  # as a walk plays it (footstepSounds.ts), so every surface walks at one level
+    heard = hp(walked, 120) + 0.4 * hp(walked, 2000)
     n = int(0.1 * SR)
     loudest = np.sqrt(np.convolve(heard * heard, np.ones(n) / n, mode='valid').max())
     seg = seg * 10 ** (db / 20) / (loudest + 1e-9)
@@ -193,23 +229,25 @@ SMALL_ROOM = [(5, 0.55), (9, 0.45), (14, 0.35), (21, 0.3), (29, 0.2)]
 TILE_WALLS = [(8, 0.5), (15, 0.45), (24, 0.35), (37, 0.3), (52, 0.2)]
 land_concrete = takes('land_concrete', 0.5)
 
-# name: (the candidate steps, how many different ones to keep, level dBFS)
+# name: (the candidate steps, how many different ones to keep, level dBFS). The step levels are matched so every
+# surface walks equally loud in the game (measured on a walk route), pavement leading.
 SURFACES = {
-    'pavement': (lambda: [fit(layer(hp(s, 150), bp(grit[i % len(grit)], 2800, 6500), -4, at=0.003), 0.3)
-                          for i, s in enumerate(alternate(takes('concrete', 0.26), stone_steps))], 8, -17),
-    'tile': (lambda: [room(bright(hp(s, 160), 1.3), 0.6, 0.9, 8000, TILE_WALLS) for s in takes('tile', 0.22)], 8, -16.5),
-    'wood': (lambda: [room(lp(hp(s, 90), 3000), 0.2, 0.45, 2600, SMALL_ROOM) for s in takes('wood', 0.18)], 8, -18),
-    'boardwalk': (lambda: [lp(planks(s), 7000) for s in takes('floorboard', 0.3)], 8, -17),
-    'metal': (lambda: [modes(hp(s, 90), [640, 1766, 3010], 0.085, 0.45) for s in metal_steps], 8, -16),
+    'pavement': (lambda: [die_away(layer(layer(hp(s, 150), bp(grit[i % len(grit)], 2800, 6500), -3, at=0.003), scuff(), -8, at=0.004), 0.2)
+                          for i, s in enumerate(alternate(takes('concrete', 0.3), takes('stone', 0.3)))], 12, -17),
+    'tile': (lambda: [room(bright(hp(s, 160), 1.3), 0.6, 0.9, 8000, TILE_WALLS) for s in takes('tile', 0.22)], 10, -19),
+    'wood': (lambda: [room(die_away(lp(hp(s, 60), 2200), 0.1), 0.25, 0.75, 2000, SMALL_ROOM) for s in takes('wood', 0.2)], 12, -19),
+    'boardwalk': (lambda: [lp(planks(s), 9000) for s in takes('floorboard', 0.3)], 12, -16),
+    'metal': (lambda: [modes(hp(s, 90), [640, 1766, 3010], 0.085, 0.45) for s in metal_steps], 12, -18.5),
     'grass': (lambda: [die_away(layer(hp(s, 320), hp(leaves[i % len(leaves)], 1800), -4, at=0.005), 0.3)
-                       for i, s in enumerate(takes('grass', 0.7))], 8, -15),
+                       for i, s in enumerate(takes('grass', 0.7))], 12, -20),
     'land_pavement': (lambda: [layer(hp(s, 60), stone_steps[i % len(stone_steps)], -6) for i, s in enumerate(land_concrete)], 4, -14),
     'land_tile': (lambda: [room(bright(hp(s, 70), 0.8), 0.6, 0.8, 8000, TILE_WALLS) for s in land_concrete], 4, -14),
     'land_metal': (lambda: [modes(layer(hp(s, 60), metal_steps[i % len(metal_steps)], 0), [415, 683, 1129, 1871, 2650], 0.12, 0.35)
                             for i, s in enumerate(land_concrete)], 4, -13),
-    'land_wood': (lambda: [room(lp(hp(s, 60), 3500), 0.2, 0.4, 2600, SMALL_ROOM) for s in takes('land_wood', 0.5)], 4, -14.5),
-    'land_boardwalk': (lambda: [lp(planks(s), 7000) for s in takes('land_wood', 0.5)], 4, -14),
-    'land_grass': (lambda: [fit(lp(hp(s, 60), 2800), 0.5) for s in alternate(takes('land_grass', 0.5), takes('land_soft', 0.4))], 4, -18),
+    'land_wood': (lambda: [room(lp(hp(s, 60), 2400), 0.25, 0.6, 2000, SMALL_ROOM) for s in takes('land_wood', 0.5)], 4, -14.5),
+    'land_boardwalk': (lambda: [lp(planks(s), 9000) for s in takes('land_wood', 0.5)], 4, -14),
+    'land_grass': (lambda: [die_away(layer(lp(hp(s, 60), 4000), hp(leaves[i % len(leaves)], 1500), -5, at=0.01), 0.25)
+                            for i, s in enumerate(alternate(takes('land_grass', 0.5), takes('land_soft', 0.4)))], 4, -17),
 }
 
 os.makedirs(out, exist_ok=True)
