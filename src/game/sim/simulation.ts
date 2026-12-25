@@ -1489,7 +1489,7 @@ export class GameSimulation {
       this.replacementOffer = index;
       this.replaceContractUntil = this.elapsedSec + REPLACE_CONTRACT_CONFIRM_SEC;
       this.sandbox.pushEvent(
-        `Drop current job "${current.title}"? Press Accept again within ${REPLACE_CONTRACT_CONFIRM_SEC}s to replace it.`,
+        `Drop current job "${current.title}"? Press again within ${REPLACE_CONTRACT_CONFIRM_SEC}s to replace it.`,
         'alert'
       );
       return false;
