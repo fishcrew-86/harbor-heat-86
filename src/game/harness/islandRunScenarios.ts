@@ -1,4 +1,5 @@
 import type { ItemEntity } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { querySupportSurface } from '../sim/math';
@@ -139,5 +140,37 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
       h.wait(0.1);
       expect(pin().label === 'MY PIN', 'your own pin should stay');
     }),
+  },
+  {
+    name: "island run: a speedboat's hold opens from every dock it ties up at",
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      h.press('enter_exit');
+      const boats = sim.vehicles.filter((v) => VEHICLE_ARCHETYPES[v.archetype].water);
+      expect(boats.length === 4, `should find four boats, got ${boats.length}`);
+      for (const boat of boats) {
+        // the deck closest to the stern
+        const stern = VEHICLE_ARCHETYPES.boat.length / 2 + 0.55;
+        const at = { x: boat.pos.x - Math.sin(boat.yaw) * stern, z: boat.pos.z - Math.cos(boat.yaw) * stern };
+        const decks = sim.city.decks.filter((d) => d.topY > 0 && d.topY < 1).map((d) => ({
+          y: d.topY,
+          x: Math.max(d.x - d.width / 2 + 0.2, Math.min(d.x + d.width / 2 - 0.2, at.x)),
+          z: Math.max(d.z - d.depth / 2 + 0.2, Math.min(d.z + d.depth / 2 - 0.2, at.z)),
+        }));
+        const [deck] = decks.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z));
+        h.cheatTeleport(deck.x, deck.z, deck.y);
+        h.wait(0.2);
+        expect(h.observe().prompt?.includes(`Open ${boat.label} Trunk`), `${boat.label}: the dock should offer its hold: ${h.observe().prompt}`);
+        me.slots = [null, null, null];
+        h.cheatGiveItem('cyber_stash');
+        me.activeSlot = 0;
+        h.press('interact');
+        h.press('interact');
+        expect(boat.trunkSlots.length === 1 && !me.slots[0], `${boat.label}: the crate should go in`);
+        h.press('interact');
+        expect(!boat.trunkSlots.length && me.slots[0], `${boat.label}: and come back out`);
+      }
+    },
   },
 ];
