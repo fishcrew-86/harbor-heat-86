@@ -26,6 +26,7 @@ import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { Vector3, type Camera } from 'three';
+import type { QualityPresetId } from './graphicsQuality';
 
 export interface HudCallbacks {
   onToggleCamera: () => void;
@@ -39,6 +40,7 @@ export interface HudCallbacks {
   onPayDebt: () => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
+  onSetQuality?: (id: QualityPresetId) => void;
 }
 
 /** Event-feed lines are shown for this long after they appear, fading out over the last EVENT_FADE_SEC. */
@@ -210,6 +212,9 @@ export class GameHUD {
   public phoneOpen = false;
   private helpVisible = false;
   private debugVisible = false;
+  private qualityTag = 'AUTO';
+  private lastFps = 0;
+  private gfxMetaEl: HTMLSpanElement | null = null;
   private latestSnap: SimSnapshot | null = null;
   private objSig = '';
   private lastHeat = -1;
@@ -359,6 +364,15 @@ export class GameHUD {
     this.helpModal.style.display = 'none';
     this.helpModal.innerHTML = `
       <div class="sr-modal-head"><span>HARBOR HEAT '86 // FIELD MANUAL</span><button class="sr-btn sr-btn-sm" id="sr-help-close">CLOSE [H]</button></div>
+      <div class="sr-help-gfx">
+        <span class="sr-help-gfx-lbl">GRAPHICS</span>
+        <div class="sr-help-gfx-btns">
+          <button class="sr-btn sr-btn-sm" data-quality="low">LOW</button>
+          <button class="sr-btn sr-btn-sm" data-quality="medium">MEDIUM</button>
+          <button class="sr-btn sr-btn-sm" data-quality="high">HIGH</button>
+        </div>
+        <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
+      </div>
       <div class="sr-help-grid">
         <div><b>W / S / A / D</b></div><div>Drive / Steer · On foot: Walk + Strafe, Mouse to look (click the game once to capture the mouse, on foot and driving; Esc to release)</div>
         <div><b>ALT (hold)</b></div><div>Driving: look around with the mouse; let go and the camera swings back behind the car</div>
@@ -377,6 +391,33 @@ export class GameHUD {
     `;
     this.root.appendChild(this.helpModal);
     this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
+    this.gfxMetaEl = this.helpModal.querySelector('#sr-help-gfx-meta');
+    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.quality as QualityPresetId | undefined;
+        if (id) callbacks.onSetQuality?.(id);
+      });
+    });
+  }
+
+  public setGraphicsQuality(id: QualityPresetId, tag?: string): void {
+    if (tag) this.qualityTag = tag;
+    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      btn.classList.toggle('sr-btn-active', btn.dataset.quality === id);
+    });
+    this.refreshGfxMeta(true);
+  }
+
+  public setFps(fps: number): void {
+    if (fps === this.lastFps) return;
+    this.lastFps = fps;
+    if (this.helpVisible) this.refreshGfxMeta(false);
+  }
+
+  private refreshGfxMeta(force: boolean): void {
+    if (!this.gfxMetaEl || (!force && !this.helpVisible)) return;
+    const fpsText = this.lastFps > 0 ? `${this.lastFps} FPS` : '-- FPS';
+    this.gfxMetaEl.textContent = `${fpsText} · ${this.qualityTag}`;
   }
 
   public isAnyModalBlockingPointer(): boolean {
@@ -403,6 +444,7 @@ export class GameHUD {
     }
     this.helpModal.style.display = this.helpVisible ? 'block' : 'none';
     this.keyHints.classList.toggle('sr-keyhints-help', this.helpVisible);
+    if (this.helpVisible) this.refreshGfxMeta(true);
   }
 
   public toggleDebugBar(): void {
@@ -1025,6 +1067,10 @@ export class GameHUD {
       @media (min-width: 1100px) {
       }
       .sr-help { width: 490px; }
+      .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin-bottom: 10px; background: rgba(255,255,255,0.06); border-left: 3px solid var(--hh-cyan); }
+      .sr-help-gfx-lbl { font: 700 11px/1 var(--hh-label); letter-spacing: 0.12em; color: #ddd2ea; }
+      .sr-help-gfx-btns { display: flex; gap: 4px; }
+      .sr-help-gfx-meta { margin-left: auto; font: 700 11px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-cyan); white-space: nowrap; }
       .sr-help-grid { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 12.5px; color: var(--hh-ink); }
       .sr-help-tip { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: #fcd34d; line-height: 1.4; }
       .sr-debug-bar { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 6px; background: rgba(15, 20, 26, 0.92); border: 1px solid #26b5c4; padding: 6px 10px; }
