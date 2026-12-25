@@ -89,7 +89,6 @@ import {
   markEphemeralCareer,
   migrateCareerForCity,
   payClean,
-  payLoanSharkDebt,
   purchaseHideout,
   saveCareerToStorage,
   startNextFreightJob,
@@ -2271,11 +2270,6 @@ export class GameSimulation {
     p.valid = clear && fits && inBounds && !this.placementTaken(p, tx, tz, yaw);
   }
 
-  public payDebt(): void {
-    const res = payLoanSharkDebt(this.career);
-    this.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
-  }
-
   public takesBumper(v: VehicleState): boolean {
     return isHauler(v.archetype) || v.archetype === 'offroad';
   }
@@ -3612,6 +3606,7 @@ export class GameSimulation {
     const [station] = this.screens.stations(local);
     if (!station || this.lootAtFeet(local)) return null;
     if (station.id === 'fence' && !this.isHoldingKind(local, 'cyber_stash') && !this.isHoldingKind(local, 'lab_sample') && this.looseLoot(local)) return null;
+    if (station.id === 'loan_shark' && this.looseLoot(local)) return null; // paying takes no goods, so loot by the desk always comes first
     const car = (findNearestVehicleRearTrunk(local, this.vehicles) ?? this.nearVehicleCabDoor(local))?.pos
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.vehicles) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins

@@ -4,7 +4,7 @@ import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
-import { IMPOUND_FEE, equippedTools, hiddenCashCap } from '../modes/economy';
+import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import type { ScreenView } from '../sim/itemScreens';
 import { formatTownClock } from '../sim/simClock';
@@ -166,6 +166,7 @@ export class ItemScreenUI {
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
       case 'precinct': return this.impound(s, v);
+      case 'loan_shark': return this.loanShark(s, v);
       case 'keypad': return this.keypad(s, v);
     }
   }
@@ -416,6 +417,16 @@ export class ItemScreenUI {
           ${i ? btn('pay', `Release<small>${usd(IMPOUND_FEE)} clean</small>`, { key: car.id }) : `<b>${usd(IMPOUND_FEE)}</b>`}</div>`).join('')
           || '<div class="is-line"><span>No vehicle of yours is held here.</span></div>'}
         <div class="is-stamp">${cars.length ? 'HELD' : 'CLEAR'}</div></div>${mainBtn(v)}${cashChips(s)}`;
+  }
+
+  private loanShark(s: SimSnapshot, v: ScreenView): string {
+    const c = s.career, owed = c.loanSharkDebt, have = c.cleanCash + c.bankCash;
+    const part = [500, 1000, 5000].map((n) => btn('pay', usd(n), { key: String(n), off: n >= owed || n > have })).join('');
+    return `<div class="is-clip"></div><div class="is-paper"><div class="is-head"><b>I.O.U.</b><span>PRIVATE LOANS</span></div>
+        <div class="is-owed"><small>You owe</small><strong>${usd(owed)}</strong></div>
+        ${owed > 0 ? `<div class="is-line"><span>Grows every day</span><b>${pct(DEBT_DAILY_GROWTH)}%</b></div><div class="is-line"><span>If you wait until tomorrow</span><b>${usd(debtTomorrow(owed))}</b></div>
+          <div class="is-part"><span>Pay part</span>${part}</div>` : '<div class="is-line"><span>"We\'re square. Unpaid rent and fines end up on my desk."</span></div><div class="is-stamp">PAID</div>'}</div>
+      ${mainBtn(v)}${cashChips(s)}`;
   }
 
   private keypad(s: SimSnapshot, v: ScreenView): string {

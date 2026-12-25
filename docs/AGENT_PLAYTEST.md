@@ -39,10 +39,10 @@ Raw HTTP works too: `curl -s 127.0.0.1:4180 -d '{"cmd":"goto","target":"hideout"
 | `press` | `press <button>` | `interact` (E), `enter_exit` (F), `drop` (G), `hand_off` (T), `toggle_mask` (holds X until the mask is on or off, about 3 s), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
 | `hold` | `hold throttle=1 steer=0.3 for=2 [--handbrake] [--sprint] [--fire] [turn=90]` | Raw driving/walking. `steer>0` = right; `turn>0` = turn right on foot |
 | `wait` | `wait <seconds>` | Heists progress while you stay close; heat cools in the Outskirts |
-| `menu` | `menu <action>` | Phone buttons: `accept_freight`, `freight:<0-5>`, `pay_debt` |
+| `menu` | `menu <action>` | Phone buttons: `accept_freight`, `freight:<0-5>` |
 | `screen` | `screen <action> [key]` | A button on the open item screen. `press interact` at a usable item or counter opens it, a second `press interact` does `screen.main`, and `screen close` shuts it. `help` lists every screen's buttons, e.g. `screen order drill`, `screen take_item 0`, `screen route 1:pier` |
 | `reset` | `reset [seed]` | Fresh career and world |
-| `cheat` | `cheat teleport=x,z clean= dirty= heat= give=<item> tool=<tool> vehicle=<coupe|sedan|van|truck>` | **Test setup only** (new careers start with only the crew sedan; use `vehicle=` to add others) — don't use when judging normal play |
+| `cheat` | `cheat teleport=x,z clean= dirty= debt= heat= give=<item> tool=<tool> vehicle=<coupe|sedan|van|truck>` | **Test setup only** (new careers start with only the crew sedan; use `vehicle=` to add others) — don't use when judging normal play |
 
 Add `--full` to the CLI to keep empty/null fields in the output.
 

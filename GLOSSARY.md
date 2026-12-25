@@ -28,6 +28,10 @@ _Avoid_: Washing, cleaning
 A business a player owns that is used for **Laundering**.
 _Avoid_: Front Shop, shell business
 
+**Loan Shark**:
+The lender in the back office of the Chrome Alley pawn shop, and the only person who takes payment of **Loan Shark Debt**.
+_Avoid_: Broker, lender
+
 **Loan Shark Debt**:
 Money a player owes the loan shark, which grows every day it goes unpaid.
 _Avoid_: Loan, debt balance

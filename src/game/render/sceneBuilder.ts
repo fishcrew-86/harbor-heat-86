@@ -21,6 +21,7 @@ import { dressWalkIn } from './walkInInterior';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
+import { dressLoanShark } from './loanSharkOffice';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
 import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
@@ -1511,6 +1512,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
+  root.add(dressLoanShark(city)); // the loan shark's desk and signs (#317)
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
   const lighting = createStreetLighting(city);
   root.add(lighting.group);

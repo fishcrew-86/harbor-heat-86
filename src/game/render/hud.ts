@@ -38,7 +38,6 @@ export interface HudCallbacks {
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
-  onPayDebt: () => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
   onSetQuality?: (id: QualityPresetId) => void;

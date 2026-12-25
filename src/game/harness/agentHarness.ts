@@ -63,7 +63,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'pay_debt';
+export type MenuAction = `freight:${number}` | 'accept_freight';
 
 export interface PointOfInterest {
   id: string;
@@ -260,7 +260,6 @@ export class AgentHarness {
     const s = this.sim;
     if (action.startsWith('freight:')) s.hideoutAcceptFreightJob(Number(action.slice(8)));
     else if (action === 'accept_freight') s.hideoutAcceptFreightJob();
-    else if (action === 'pay_debt') s.payDebt();
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);
   }
@@ -319,6 +318,8 @@ export class AgentHarness {
       pois.push({ id: br.id, name: br.name, kind: 'exit_bridge', x: br.x, y: br.topY, z: br.z });
     }
     for (const gb of city.garageBays) pois.push({ id: `bay_${gb.bayIndex}`, name: `Garage Bay ${gb.bayIndex} apron`, kind: 'garage_bay', x: gb.x, y: 0, z: gb.z });
+
+    if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
 
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));
@@ -782,7 +783,7 @@ export class AgentHarness {
     };
     const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
-    const counter = { bank: 'bank_counter', precinct: 'impound_counter' }[id];
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
     const at = placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)

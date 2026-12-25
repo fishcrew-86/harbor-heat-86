@@ -841,7 +841,6 @@ const scenarios: Scenario[] = [
       let closed = false;
       const menu = new PhoneMenu({
         onAcceptFreight: () => h.sim.hideoutAcceptFreightJob(),
-        onPayDebt: () => h.sim.payDebt(),
         onPhoneMap: () => { throw new Error('Jobly opened the map'); },
       }, () => { closed = true; });
       const offer = h.sim.getSnapshot().nextContract;

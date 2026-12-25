@@ -337,7 +337,6 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       },
       onAcceptFreight: index => sim.hideoutAcceptFreightJob(index),
       onCancelJob: kind => sim.cancelJob(kind),
-      onPayDebt: () => sim.payDebt(),
       onScreen: (action, key) => sim.screens.act(action, key),
       onSetQuality: (id) => applyQuality(id, true),
     },

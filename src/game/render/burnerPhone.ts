@@ -1,8 +1,10 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
+import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
+import { DEBT_DAILY_GROWTH } from '../modes/economy';
 import { cashInFrontSafes } from '../modes/frontSafe';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import { stashTips } from '../sim/secretStash';
@@ -18,7 +20,7 @@ const apps = {
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
-type Actions = Pick<HudCallbacks, 'onAcceptFreight' | 'onPayDebt' | 'onPhoneMap'>;
+type Actions = Pick<HudCallbacks, 'onAcceptFreight' | 'onPhoneMap'>;
 const money = (n: number) => '$' + n.toLocaleString('en-US');
 const text = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
@@ -42,6 +44,13 @@ export class PhoneMenu {
     if (this.actions.onAcceptFreight(index) !== false) this.close();
   }
 }
+
+/** Where the loan shark sits, and the shop you walk through to get there (#317) */
+export function loanSharkPoint(city: CityConfig): Point {
+  const { x, z } = resolveCityPlacementVec3(city, 'loan_shark');
+  return { label: 'Loan Shark', x, z };
+}
+const loanSharkShop = (city: CityConfig) => city.frontBusinesses.find((f) => f.buildingId === city.placements.loan_shark.siteId)?.name ?? 'the pawn shop';
 
 function journal(s: SimSnapshot, city: CityConfig) {
   const entries: { title: string; detail: string; point?: Point; tip?: boolean; cancel?: 'freight' | 'smuggle' }[] = [];
@@ -111,7 +120,7 @@ export class BurnerPhone {
         if (truck) this.menu.map({ label: 'Bayline box truck', x: truck.pos.x, z: truck.pos.z });
         return;
       }
-      else if (action === 'pay') this.actions.onPayDebt();
+      else if (action === 'shark') return this.menu.map(loanSharkPoint(city));
       else if (action === 'cancel-freight' || action === 'cancel-smuggle') {
         actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
         return close();
@@ -222,7 +231,7 @@ export class BurnerPhone {
       body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
         ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
-        + (c.loanSharkDebt ? '<button data-action="pay">Pay loan shark</button>' : '<p>Debt paid in full.</p>');
+        + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>

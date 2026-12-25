@@ -15,7 +15,7 @@ import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
  */
 
 export type Waypoint = { label: string; x: number; z: number };
-export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing';
+export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing' | 'loan_shark';
 export interface GpsPlace extends Waypoint {
   kind: GpsPlaceKind;
 }
@@ -68,6 +68,10 @@ export function gpsPlaces(city: CityConfig): GpsPlace[] {
   if (city.placements.hideout) {
     const hideout = resolveCityPlacementVec3(city, 'hideout');
     places.push({ kind: 'hideout', label: 'Your Hideout', x: hideout.x, z: hideout.z });
+  }
+  if (city.placements.loan_shark) {
+    const shark = resolveCityPlacementVec3(city, 'loan_shark');
+    places.push({ kind: 'loan_shark', label: 'Loan Shark', x: shark.x, z: shark.z });
   }
   return places;
 }
@@ -126,6 +130,7 @@ const PLACE_STYLE: Record<GpsPlaceKind, { color: string; shape: 'circle' | 'squa
   freight: { color: '#8fd0a8', shape: 'diamond' },
   stunt: { color: '#ff4f9a', shape: 'star' },
   hideout: { color: '#ffd15b', shape: 'circle' },
+  loan_shark: { color: '#ff5a5f', shape: 'circle' },
 };
 
 const CORNER_SIZE = { w: 256, h: 216 };
@@ -281,6 +286,7 @@ export class GpsMinimap {
       ['#45e7e3', '◆', 'Fishing'],
       ['#ff4f9a', '★', 'Stunt jump'],
       ['#ffd15b', '●', 'Your hideout'],
+      ['#ff5a5f', '●', 'Loan shark'],
       ['#8fbfaa', '▬', 'Open bridge'],
       ['#ef705d', '▬', 'Barricaded bridge'],
     ].map(([c, s, t]) => `<span><b style="color:${c}">${s}</b> ${t}</span>`).join('');
@@ -757,14 +763,18 @@ export class GpsMinimap {
       ctx.stroke();
       taken.push({ left: x - 7, right: x + 7, top: y - 7, bottom: y + 7 });
     }
-    // then names, right of the marker or else left of it, only where they fit (zooming in reveals the rest)
+    // then names, right of the marker or else left of it, or past another marker that touches it, only where they fit
+    // (zooming in reveals the rest)
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.textAlign = 'left';
     for (const { place, x, y } of shown) {
       const w = ctx.measureText(place.label).width;
       const right = { left: x + 9, right: x + 9 + w, top: y - 6, bottom: y + 6 };
       const left = { left: x - 9 - w, right: x - 9, top: y - 6, bottom: y + 6 };
-      const label = [right, left].find((r) => r.left >= 0 && r.right <= width && !overlaps(taken, r));
+      const beyond = (side: -1 | 1) => shown
+        .filter((o) => (o.x - x) * side > 0 && Math.abs(o.x - x) < 14 && Math.abs(o.y - y) < 8)
+        .map((o) => (side > 0 ? { ...right, left: o.x + 9, right: o.x + 9 + w } : { ...left, left: o.x - 9 - w, right: o.x - 9 }));
+      const label = [right, left, ...beyond(-1), ...beyond(1)].find((r) => r.left >= 0 && r.right <= width && !overlaps(taken, r));
       if (!label) continue;
       taken.push(label);
       ctx.lineWidth = 3;
