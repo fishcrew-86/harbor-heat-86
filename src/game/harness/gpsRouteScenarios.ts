@@ -3,6 +3,7 @@ import { gpsCurbPoint, gpsRoute, trimRoute } from '../render/gpsMinimap';
 
 const expect = (ok: boolean, why: string) => { if (!ok) throw new Error(why); };
 type P = { x: number; z: number };
+const at = (x: number, z: number): P => ({ x, z });
 const length = (line: P[]) => line.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - line[i].x, p.z - line[i].z), 0);
 /** Straight back on yourself somewhere along the line. */
 const doublesBack = (line: P[]) => line.some((p, i) => {
@@ -34,10 +35,10 @@ export const gpsRouteScenarios = [
   {
     name: 'GPS route: corners you really have to turn at are kept',
     run: () => {
-      const corners = [{ x: 0, z: 0 }, { x: 100, z: 0 }, { x: 100, z: 100 }];
-      expect(trimRoute(corners, { x: -30, z: 0 }, { x: 160, z: 100 }).length === 3, 'start and stop are outside the corners: keep them all');
-      expect(trimRoute(corners, { x: 40, z: 3 }, { x: 100, z: 60 }).length === 1, 'part-way along both roads: only the turn is left');
-      expect(trimRoute(corners, null, { x: 100, z: 60 }).length === 2, 'on a roof: the first point stays');
+      const corners = [at(0, 0), at(100, 0), at(100, 100)];
+      expect(trimRoute(corners, at(-30, 0), at(160, 100)).length === 3, 'start and stop are outside the corners: keep them all');
+      expect(trimRoute(corners, at(40, 3), at(100, 60)).length === 1, 'part-way along both roads: only the turn is left');
+      expect(trimRoute(corners, null, at(100, 60)).length === 2, 'on a roof: the first point stays');
     },
   },
 ];
