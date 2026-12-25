@@ -159,6 +159,8 @@ row('x', SOUTH, EAST + c, PORT_X - h); row('z', PORT_X, SOUTH, PORT_FOOT); row('
 row('z', WEST, EXCHANGE_FOOT, NORTH - c);
 for (const [x, z] of [[WEST, NORTH], [EAST, NORTH], [WEST, SOUTH], [EAST, SOUTH]]) amber(x, z);
 amber(STAIR.x + STAIR.w / 2 - 0.1, STAIR.foot - 6, -1, 0);
+// one hangs inside every mouth, so a way in shows from the street at night
+for (const [x, z] of [[PORTAL_FOOT + 2.5, NORTH], [WEST, EXCHANGE_FOOT + 2.5], [PORT_X, PORT_FOOT - 2.5], [DRAIN_FOOT - 2.5, DRAIN_Z]]) amber(x, z);
 // the bay: one on the north wall, one by the pipes, and the white light over the tables
 amber(-148.4, BAY.z0 + 0.1, 0, 1); amber(BAY.x1 - 0.1, -124, -1, 0);
 export const TRUCK = { x: -161.4, z: -138.4, length: 7.4, width: 2.7, height: 3.1 };

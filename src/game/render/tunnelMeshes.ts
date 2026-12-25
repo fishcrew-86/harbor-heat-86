@@ -210,6 +210,27 @@ export function buildTunnels(tunnels: readonly TunnelDef[]): THREE.Group {
   return group;
 }
 
+/** Light and tracks painted flat on the ground stop where the ground does */
+export function holesInPaint(root: THREE.Object3D, tunnels: readonly TunnelDef[], names: readonly string[]): void {
+  const n = (v: number) => v.toFixed(3);
+  const cut = tunnels.flatMap((t) => t.openings).map((o) => `if (abs(vPaintAt.x - ${n(o.x)}) < ${n(o.width / 2)} && abs(vPaintAt.y - ${n(o.z)}) < ${n(o.depth / 2)}) discard;`).join('\n');
+  for (const mesh of root.children) {
+    if (!names.includes(mesh.name) || !(mesh instanceof THREE.Mesh)) continue;
+    const m = mesh.material as THREE.Material;
+    m.customProgramCacheKey = () => 'holes-in-paint';
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPaintAt;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+	vec4 paintAt = vec4(transformed, 1.0);
+	#ifdef USE_INSTANCING
+		paintAt = instanceMatrix * paintAt;
+	#endif
+	vPaintAt = (modelMatrix * paintAt).xz;`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vPaintAt;').replace('void main() {', `void main() {\n${cut}`);
+    };
+  }
+}
+
 /** Leaves out what earth is in front of: from the street only what shows through a hole is drawn, and below only what is near */
 export function cullTunnels(group: THREE.Object3D, tunnels: readonly TunnelDef[], eye: { x: number; y: number; z: number }): void {
   const under = eye.y < BELOW && tunnelCeiling(tunnels, eye.x, eye.z, eye.y) !== null;

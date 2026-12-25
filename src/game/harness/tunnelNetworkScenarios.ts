@@ -1,5 +1,7 @@
 import { saveTownClock } from '../modes/economy';
 import { HARBOR_TUNNELS, type ExitKey } from '../data/tunnelNetwork';
+import { tunnelSigns } from '../data/tunnelSigns';
+import { gpsPlaces, gpsRoute } from '../render/gpsMinimap';
 import { findPlacement } from '../data/sites';
 import type { Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -83,6 +85,50 @@ function follow(h: AgentHarness, car: VehicleState, way: readonly Vec3[], speed:
 const VEHICLE_EXITS: ExitKey[] = ['exchange', 'port', 'drain'];
 
 export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'tunnels: every board and stencil points the way that gets there, and stencils send no car to the stairs',
+    run: () => {
+      const { city } = town().sim, { roadGraph } = city;
+      // the signs count metres underground, never over the street
+      const ours = new Set(roadGraph.filter((n) => n.id.startsWith(HARBOR_TUNNELS.id)).map((n) => n.id));
+      const under = { ...city, roadGraph: roadGraph.filter((n) => ours.has(n.id)).map((n) => ({ ...n, neighbors: n.neighbors.filter((to) => ours.has(to)) })) };
+      const signs = tunnelSigns(roadGraph, HARBOR_TUNNELS, 15, 10);
+      const below = roadGraph.filter((n) => n.zone === 'tunnel' && !n.footOnly);
+      const turned = { ahead: 0, right: 1, left: -1 };
+      expect(signs.filter((s) => s.kind === 'board').length >= 8 && signs.some((s) => s.kind === 'stencil'), 'there are hardly any signs');
+      for (const s of signs) for (const { arrow, exits } of s.lines) for (const { id, metres } of exits) {
+        const exit = HARBOR_TUNNELS.exits.find((e) => e.id === id)!, top = roadGraph.find((n) => n.id === exit.roadNodeId)!;
+        // you read it facing it, so ahead of you is behind the sign; a stencil you pass, and walk along its wall
+        const ahead = { x: -s.nx, z: -s.nz }, k = turned[arrow];
+        const go = k ? { x: -ahead.z * k, z: ahead.x * k } : ahead;
+        const junction = s.kind === 'board' ? { x: s.x + ahead.x * 9, z: s.z + ahead.z * 9 } : { x: s.x - ahead.x * 5, z: s.z - ahead.z * 5 };
+        const start = below.concat(roadGraph.filter((n) => n.id === top.id || n.footOnly))
+          .filter((n) => Math.abs((n.x - junction.x) * go.z - (n.z - junction.z) * go.x) < 3 && (n.x - junction.x) * go.x + (n.z - junction.z) * go.z > 3)
+          .sort((a, b) => Math.hypot(a.x - junction.x, a.z - junction.z) - Math.hypot(b.x - junction.x, b.z - junction.z))[0];
+        expect(start, `the ${s.kind} at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) points ${arrow} at a wall for ${id}`);
+        const pathLength = (from: { x: number; z: number }) => {
+          const path = findConnectedRoadPath(under, { x: from.x, y: -7, z: from.z }, { x: top.x, y: top.baseY ?? 0, z: top.z }, [], { onFoot: true });
+          expect(path, `no way to ${id}`);
+          return path.reduce((sum, n, i) => (i ? sum + Math.hypot(n.x - path[i - 1].x, n.z - path[i - 1].z) : 0), 0);
+        };
+        const real = Math.hypot(start.x - junction.x, start.z - junction.z) + pathLength(start);
+        expect(Math.abs(real - metres) < 12, `the ${s.kind} at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) says ${metres.toFixed(0)} m ${arrow} to ${id}, and it is ${real.toFixed(0)}`);
+        expect(s.kind !== 'stencil' || !top.footOnly, `a stencil sends cars to ${id}`);
+      }
+    },
+  },
+  {
+    name: 'tunnels: the GPS never sends a car or a truck down the stairs, does send you down them on foot, and shows every way in',
+    run: () => {
+      const { city } = town().sim, bay = findPlacement(city.sites, city.placements.tunnel_bay)!.node, stairs = findPlacement(city.sites, city.placements.tunnel_exit_alley)!.node;
+      const from = { x: stairs.x, y: 0, z: stairs.z }, usesStairs = (onFoot: boolean) => gpsRoute(city, from, bay, [], onFoot).some((n) => n.footOnly);
+      expect(!usesStairs(false), 'the GPS takes a car down the stairs');
+      expect(usesStairs(true), 'the GPS does not know the stairs on foot');
+      const out = gpsRoute(city, { x: bay.x, y: bay.baseY, z: bay.z }, stairs, [], false);
+      expect(out.some((n) => n.zone === 'tunnel') && !out.some((n) => n.footOnly), 'the GPS does not take a car out of the bay by a ramp');
+      expect(gpsPlaces(city).filter((p) => p.kind === 'tunnel').length === HARBOR_TUNNELS.exits.length, 'the map does not show every way in');
+    },
+  },
   {
     name: 'tunnels: a car and the box truck drive in through the site portal and out at every other vehicle exit, and back',
     run: () => {

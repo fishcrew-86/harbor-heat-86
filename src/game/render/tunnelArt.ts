@@ -54,8 +54,8 @@ const at = (x: number, y: number, z: number, yaw: number, flat = false) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(flat ? -Math.PI / 2 : 0, yaw, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
 
 /** All the paint on one sheet: a single mesh */
-function paint(parent: THREE.Object3D, decals: readonly Decal[]): void {
-  const W = 4096, H = 2048, GAP = 4;
+function paint(parent: THREE.Object3D, decals: readonly Decal[], own = 0.012, H = 2048): void {
+  const W = 4096, GAP = 4;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d')!;
@@ -85,7 +85,7 @@ function paint(parent: THREE.Object3D, decals: readonly Decal[]): void {
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
   const material = litByTunnel(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    { key: '-paint', light: '(tunnelLit(vBelow, belowN) * 1.15 + 0.012)' });
+    { key: `-paint${own}`, light: `(tunnelLit(vBelow, belowN) * 1.15 + ${own.toFixed(3)})` });
   material.userData.batchAsIs = true;
   const mesh = new THREE.Mesh(mergeGeometries(parts), material);
   mesh.name = 'tunnel-covered';
@@ -321,9 +321,11 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
   merge(group, below);
   shadows(group, pieces);
   paint(group, [
-    ...signs.map(signDecal), ...truckPaint(), ...floorPaint(),
+    ...signs.filter((s) => s.kind !== 'board').map(signDecal), ...truckPaint(), ...floorPaint(),
     mural(0, BAY.x0, -123, 1, 0), mural(1, -156.6, BAY.z0, 0, 1, 5.4), mural(2, BAY.x1, -134.5, -1, 0), mural(3, -96, -107, 0, -1), mural(4, -15, -80, -1, 0), mural(0, 60, -39, 0, -1), mural(2, -243, 6, 1, 0),
   ]);
+  // the boards are lit from inside, so they read from a dark stretch
+  paint(group, signs.filter((s) => s.kind === 'board').map(signDecal), 0.42, 1024);
   tunnels.add(group);
   mergeStreetArt(root, above);
 }

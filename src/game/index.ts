@@ -400,7 +400,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
-  const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
+  const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians), (pos) => throughEarth(pos));
   const maskUpFx = new MaskUpFx(scene, container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {

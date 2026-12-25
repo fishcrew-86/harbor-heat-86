@@ -56,9 +56,9 @@ export function tunnelSigns(graph: readonly RoadGraphNode[], tunnel: TunnelDef, 
       const dir = heading(from, n.id);
       const onward = around.filter((w) => w.to !== from);
       if (onward.length > 1) {
-        // every way out goes on the arm that gets there first
+        // every way out goes on the arm that gets there first; one behind you is left off, not sent round the loop
         const best = new Map<string, { arm: string; metres: number }>();
-        for (const { to, length } of onward) for (const e of reach(to, n.id)) {
+        for (const { to, length } of around) for (const e of reach(to, n.id)) {
           const metres = e.metres + length;
           if (metres < (best.get(e.id)?.metres ?? Infinity)) best.set(e.id, { arm: to, metres });
         }
@@ -83,12 +83,15 @@ export function tunnelSigns(graph: readonly RoadGraphNode[], tunnel: TunnelDef, 
       // facing the wall on that side, is `to` on your right?
       const wall = { x: -dir.z * side, z: dir.x * side };
       const right = turnOf(wall.x, wall.z, dir.x, dir.z) === 'right';
-      const nearest = (start: string, closed: string, extra: number) => reach(start, closed).filter((e) => !onFoot.has(e.id)).map((e) => ({ ...e, metres: e.metres + extra })).sort((p, q) => p.metres - q.metres).slice(0, 1);
+      const from = (start: string, closed: string, extra: number) => reach(start, closed).filter((e) => !onFoot.has(e.id)).map((e) => ({ ...e, metres: e.metres + extra }));
+      const back = from(a.id, to, along), on = from(to, a.id, length - along);
+      // the nearest exit each way, of those that way is the shorter one for
+      const nearest = (these: typeof back, those: typeof back) => these.filter((e) => !those.some((o) => o.id === e.id && o.metres < e.metres)).sort((p, q) => p.metres - q.metres).slice(0, 1);
       signs.push({
         kind: 'stencil', x: a.x + dir.x * along + wall.x * wide / 2, y: 0, z: a.z + dir.z * along + wall.z * wide / 2, nx: -wall.x, nz: -wall.z,
         lines: [
-          { arrow: right ? 'left' : 'right', exits: nearest(a.id, to, along) },
-          { arrow: right ? 'right' : 'left', exits: nearest(to, a.id, length - along) },
+          { arrow: right ? 'left' : 'right', exits: nearest(back, on) },
+          { arrow: right ? 'right' : 'left', exits: nearest(on, back) },
         ].filter((l) => l.exits.length) as SignLine[],
       });
     }

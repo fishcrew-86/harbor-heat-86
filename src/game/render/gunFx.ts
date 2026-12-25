@@ -72,7 +72,7 @@ export class GunFx {
   constructor(
     private readonly scene: THREE.Scene,
     overlayRoot: HTMLElement,
-    private readonly onRecoil: (radians: number) => void
+    private readonly onRecoil: (radians: number) => void, private readonly through: (pos: { x: number; y: number; z: number }) => number = () => 1
   ) {
     this.crosshair = document.createElement('div');
     this.crosshair.className = 'hh-crosshair';
@@ -256,7 +256,10 @@ export class GunFx {
       this.lastLocalShotSec = simSec;
       this.onRecoil(GUNS[ev.gun].kick);
     }
-    playGameSfx(shotSfx(ev.gun, ev.suppressed));
+    const loud = this.through(ev.from), shot = shotSfx(ev.gun, ev.suppressed);
+    playGameSfx(shot, loud);
+    // a tunnel answers twice (#643)
+    if (ev.from.y < BELOW && !ev.suppressed) for (const [ms, volume] of [[130, 0.3], [290, 0.14]]) setTimeout(() => playGameSfx(shot, loud * volume), ms);
 
     // Use the rendered gun, including its position during the trunk transfer.
     const from = this.tmpV.set(ev.from.x, ev.from.y, ev.from.z);

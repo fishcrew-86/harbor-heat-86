@@ -34,7 +34,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { keepCockpitsDry } from './boatMesh';
 import { tunnelFootprints } from '../sim/belowGround';
 import { addTunnelArt, drawsTunnel } from './tunnelArt';
-import { buildTunnels, openingEdges, roundOpenings } from './tunnelMeshes';
+import { buildTunnels, holesInPaint, openingEdges, roundOpenings } from './tunnelMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
@@ -1598,7 +1598,10 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   streetArt.build(root);
   addConstructionSiteArt(root);
-  if (tunnels) addTunnelArt(root, tunnels, city);
+  if (tunnels) {
+    addTunnelArt(root, tunnels, city);
+    holesInPaint(root, city.tunnels!, ['works-ground-light', 'works-tracks']);
+  }
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
