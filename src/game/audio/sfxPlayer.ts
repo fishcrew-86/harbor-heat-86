@@ -25,7 +25,18 @@ function ensureContext(): AudioContext | null {
     master = ctx.createGain();
     master.gain.value = FULL_GAIN * volume;
     master.connect(ctx.destination);
-    for (const def of Object.values(SFX_BANK)) void def.load?.(ctx).catch(() => {});
+    const loaders = Object.values(SFX_BANK)
+      .map((def) => def.load)
+      .filter((fn): fn is (c: BaseAudioContext) => Promise<void> => Boolean(fn));
+    const audioCtx = ctx;
+    const loadBatch = (offset: number) => {
+      if (offset >= loaders.length) return;
+      const slice = loaders.slice(offset, offset + 2);
+      void Promise.allSettled(slice.map((fn) => fn(audioCtx))).then(() => {
+        if (offset + 2 < loaders.length) setTimeout(() => loadBatch(offset + 2), 30);
+      });
+    };
+    loadBatch(0);
   } catch {
     ctx = null;
   }
