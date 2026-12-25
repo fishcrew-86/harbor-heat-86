@@ -165,6 +165,10 @@ export const TRUCK = { x: -161.4, z: -138.4, length: 7.4, width: 2.7, height: 3.
 export const WORK_LIGHT = { x: -163.4, z: -133.2 };
 lamps.push({ id: `${ID}_lamp_work`, x: WORK_LIGHT.x, y: FLOOR + 2.7, z: WORK_LIGHT.z, kind: 'work' });
 
+/** Painted parking places in the bay: two against the north wall, two against the west */
+export const PARK = { wide: 3.4, long: 5.8 };
+export const PARKING = [{ x: -153.4, z: BAY.z0 + 3.2, nose: 'north' }, { x: -150, z: BAY.z0 + 3.2, nose: 'north' }, { x: BAY.x0 + 3.2, z: -129.4, nose: 'west' }, { x: BAY.x0 + 3.2, z: -126, nose: 'west' }] as const;
+
 /* ---------------- things standing about ---------------- */
 export type TunnelModel = 'truck' | 'table' | 'work_light' | 'cable_drum' | 'pipe_stack' | 'pipe_elbow' | 'crates' | 'column' | 'jersey' | 'bollard' | 'parapet' | 'sluice' | 'stair_rail';
 export interface TunnelPiece { id: string; model: TunnelModel; x: number; z: number; y: number; /** quarter turns to the left */ turn: number; width: number; depth: number; height: number; solid?: false }
@@ -228,7 +232,7 @@ const site: Site = {
     /** Where a buyer stands at the armoured truck's side hatch (#397) */
     truck_counter: at(-162.2, -134.6, yaw.north, FLOOR),
     truck_keeper: at(-162.2, -136.6, yaw.south, FLOOR),
-    ...Object.fromEntries([-157, -153.6, -150.2].map((x, i) => [`bay_parking_${i + 1}`, at(x, -136.4, yaw.north, FLOOR)])),
+    ...Object.fromEntries(PARKING.map((p, i) => [`bay_parking_${i + 1}`, at(p.x, p.z, p.nose === 'north' ? yaw.north : yaw.west, FLOOR)])),
     exit_works: at(PORTAL_TOP - 5, NORTH, yaw.west),
     exit_exchange: { ...at(WEST, EXCHANGE_TOP - 5, yaw.north), approach: { roadNodeId: 'alder_link', via: [{ x: WEST + 6, y: 0, z: EXCHANGE_TOP - 7 }] } },
     exit_port: { ...at(PORT_X, PORT_TOP + 3, yaw.south), approach: { roadNodeId: node('port_road'), via: [] } },
@@ -237,6 +241,17 @@ const site: Site = {
     quay: at((QUAY.x0 + QUAY.x1) / 2, QUAY.z0 + 2, yaw.north, QUAY_Y),
   },
 };
+
+/** A plate over the mouth of each ramp, and one by the stairs */
+const plate = (label: string, sublabel: string, x: number, z: number, facing: number, width = 4.6, y = 2.9) =>
+  ({ label, sublabel, pos: { x, y, z }, baseY: 0, yaw: facing, width, color: '#0b2033' });
+const plates = [
+  plate('WORKS TUNNEL', 'NO PUBLIC ACCESS', PORTAL_FOOT + 0.2, NORTH, yaw.west),
+  plate('WORKS TUNNEL', 'TRUCKS OK - 15 FT', WEST, EXCHANGE_FOOT + 0.2, yaw.north),
+  plate('WORKS TUNNEL', 'TRUCKS OK - 15 FT', PORT_X, PORT_FOOT - 0.2, yaw.south),
+  plate('STORM DRAIN 4', 'CITY WATER DEPT', DRAIN_FOOT - 0.2, DRAIN_Z, yaw.east),
+  plate('STAFF STAIRS', 'KEEP OUT', STAIR.x, STAIR.foot - 0.2, yaw.south, 2.4, 2.3),
+];
 
 export function addTunnelNetwork(city: CityConfig): CityConfig {
   return {
@@ -254,5 +269,6 @@ export function addTunnelNetwork(city: CityConfig): CityConfig {
       ...Object.fromEntries((Object.keys(EXIT_SIGNS) as ExitKey[]).map((key) => [`tunnel_exit_${key}`, { siteId: ID, nodeId: `exit_${key}` }])),
       tunnel_quay: { siteId: ID, nodeId: 'quay' },
     },
+    wayfindingSigns: [...(city.wayfindingSigns ?? []), ...plates],
   };
 }

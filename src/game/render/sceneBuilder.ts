@@ -33,6 +33,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { keepCockpitsDry } from './boatMesh';
 import { tunnelFootprints } from '../sim/belowGround';
+import { addTunnelArt, drawsTunnel } from './tunnelArt';
 import { buildTunnels, openingEdges, roundOpenings } from './tunnelMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
@@ -63,6 +64,8 @@ export interface BuiltCityScene {
   bridgeHandles: Map<string, BridgeVisualHandle>;
   /** the raised hideout compounds' ramp booms (#229), and their swing toward open while a vehicle is at the ramp */
   hideoutBooms: HideoutDressing['booms'];
+  /** Drawn from their own corners, so never batched; `cullTunnels` hides what earth is in front of */
+  tunnels?: THREE.Group;
   updateHideoutBooms: HideoutDressing['updateBooms'];
   billboardGroup: THREE.Group;
   billboardScreens: THREE.Mesh[];
@@ -1155,6 +1158,7 @@ function createDrapedRoad(road: RoadDef, field: Heightfield, material: THREE.Mat
 
 export function buildCityScene(city: CityConfig): BuiltCityScene {
   const root = new THREE.Group();
+  let tunnels: THREE.Group | undefined;
   const secretBeacons: THREE.Mesh[] = [];
   const bridgeHandles = new Map<string, BridgeVisualHandle>();
   const interiorVolumes: InteriorCullVolume[] = [];
@@ -1163,7 +1167,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   if (city.terrain) {
     addHeightfield(root, city.terrain, city);
-    if (city.tunnels) root.add(buildTunnels(city.tunnels));
+    if (city.tunnels) root.add((tunnels = buildTunnels(city.tunnels)));
   } else {
     const cityDepth = city.canalMinZ - (-city.worldHalfZ - 20);
     const cityGround = new THREE.Mesh(new THREE.BoxGeometry(fullW, 2.4, cityDepth), flatMat(0x9a9992, 0.94, 0.02));
@@ -1477,7 +1481,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
-    if (drawsWorks(prop.id)) continue;
+    if (drawsWorks(prop.id) || drawsTunnel(prop.id)) continue;
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (streetArt.prop(prop)) continue; // trees, fences, benches, containers and the like, modelled in Blender
     if (prop.kind === 'lamp') {
@@ -1594,6 +1598,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   streetArt.build(root);
   addConstructionSiteArt(root);
+  if (tunnels) addTunnelArt(root, tunnels, city);
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
@@ -1692,6 +1697,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     interiorGroups: interiorVolumes.map((v) => v.group),
     updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
     hideoutBooms: hideoutDressing.booms,
+    tunnels,
     updateHideoutBooms: hideoutDressing.updateBooms,
   };
 }

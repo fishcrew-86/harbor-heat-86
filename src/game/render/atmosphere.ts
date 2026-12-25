@@ -1,4 +1,5 @@
 import { curfewLight } from '../data/curfew';
+import { lampLevel, TUNNEL_UNIFORMS } from './tunnelLight';
 import * as THREE from 'three';
 import { lampGlow as lampGlowU, setLamps } from './lampLight';
 import { nearInstances } from './nearDetail';
@@ -1040,6 +1041,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   const lampSky = new THREE.Color(0xffcf9a), lampGround = new THREE.Color(0x6b5138);
   /** `cover` 0..1: how far under the street the camera is (#643). Down there the tunnel's lamps light people and cars, day and night. */
   const update = (hour: number, focus: THREE.Vector3, cover = 0) => {
+    const lit = cover > 0 ? lampLevel(focus.x, focus.z) : 0;
     const k = sampleKeys(hour);
     const { a, b, t } = k;
     sunDirection(hour, dir);
@@ -1070,11 +1072,13 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     sunColU.value.copy(sun.color);
     nightU.value = k.night;
     fogDensityU.value = k.fogDensity;
+    // what comes in at the tunnel mouths
+    TUNNEL_UNIFORMS.tunnelDay.value.copy(hemi.color).lerp(sun.color, 0.35).multiplyScalar(hemi.intensity * 0.55 + sun.intensity * 0.12);
     if (cover > 0) {
       hemi.color.lerp(lampSky, cover);
       hemi.groundColor.lerp(lampGround, cover);
-      hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, 0.9, cover);
-      scene.environmentIntensity *= 1 - 0.8 * cover;
+      hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, 0.16 + 0.6 * Math.min(1, lit), cover);
+      scene.environmentIntensity *= 1 - (0.94 - 0.2 * Math.min(1, lit)) * cover;
       fogDensityU.value *= 1 - 0.85 * cover;
     }
     // lamps switch on through dusk; everything else glows with the night factor

@@ -48,6 +48,8 @@ import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { RadioDisplay } from './render/radioDisplay';
 import { bindAudioUnlock, createRadioPlayer, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
+import { setHeadlights } from './render/tunnelLight';
+import { cullTunnels } from './render/tunnelMeshes';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
@@ -247,6 +249,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   if (params.get('hour') !== null) setClockHour(Number(params.get('hour')));
   const updateLighting = () => {
     const focus = sim.getLocalAgent().pos;
+    if (sim.city.tunnels && cityScene.tunnels) {
+      setHeadlights(sim.vehicles, cameraRig.camera.position);
+      cullTunnels(cityScene.tunnels, sim.city.tunnels, cameraRig.camera.position);
+    }
     lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), sim.city.tunnels && tunnelCover(sim.city.tunnels, cameraRig.camera.position));
   };
 
@@ -269,6 +275,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       cityScene.billboardScreens,
       cityScene.bridgeHandles,
       cityScene.hideoutBooms,
+      cityScene.tunnels,
       glassFx.panes,
     ];
     const sharedAtlases = buildCanvasAtlases(collectAtlasTextures(cityScene.root, keepHandles));

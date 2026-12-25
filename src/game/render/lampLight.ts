@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describeSurface } from './surfaceHints';
+import { BELOW, TUNNEL_GLSL, TUNNEL_UNIFORMS } from './tunnelLight';
 
 /**
  * Street-lamp light on the things standing under it. The pools on the ground are painted on, so on their own they leave
@@ -74,7 +75,7 @@ export function catchesLamps<T extends THREE.MeshStandardMaterial>(material: T, 
   material.customProgramCacheKey = () => `${key}|lamps${strength}`;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
-    Object.assign(shader.uniforms, LAMP_UNIFORMS);
+    Object.assign(shader.uniforms, LAMP_UNIFORMS, TUNNEL_UNIFORMS);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLampAt;')
       .replace('#include <project_vertex>', `#include <project_vertex>
 	vec4 lampAt = vec4(transformed, 1.0);
@@ -86,10 +87,14 @@ export function catchesLamps<T extends THREE.MeshStandardMaterial>(material: T, 
 varying vec3 vLampAt;
 uniform sampler2D lampMap;
 uniform vec4 lampFrame;
-uniform float lampGlow;`)
+uniform float lampGlow;
+${TUNNEL_GLSL}`)
       // the heads hang at 7 m: faces turned up to them catch most, and nothing above them catches any
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-${LAMP_FRAGMENT(strength.toFixed(2))}`);
+	if (vLampAt.y < ${BELOW.toFixed(1)}) totalEmissiveRadiance += diffuseColor.rgb * tunnelLit(vLampAt, inverseTransformDirection(normal, viewMatrix)) * 0.8;
+	else {
+${LAMP_FRAGMENT(strength.toFixed(2))}
+	}`);
   };
   describeSurface(material, { lamps: strength }, before);
   return material;
