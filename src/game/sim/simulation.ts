@@ -27,6 +27,7 @@ import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { SharedLoot } from './sharedLoot';
 import { CrewHomes } from './crewHomes';
+import { FriendCars } from './friendCars';
 import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
@@ -491,6 +492,7 @@ export class GameSimulation {
   readonly sharedHeists: SharedHeists;
   readonly sharedLoot: SharedLoot;
   readonly crewHomes: CrewHomes;
+  readonly friendCars = new FriendCars();
   private policeRespawnTimers: Map<string, number> = new Map();
   private readonly policeFleet = new PoliceFleet();
   private readonly sharedPolice = new SharedPolice();
@@ -1661,7 +1663,7 @@ export class GameSimulation {
     ];
     const bodies: DoorBody[] = [
       ...this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => ({ pos: a.pos, radius: 0.5, vel: a.vel })),
-      ...this.vehicles.map((v) => ({ pos: v.pos, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2, vel: v.vel })),
+      ...[...this.vehicles, ...this.friendCars.cars].map((v) => ({ pos: v.pos, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2, vel: v.vel })),
       ...peers.map((p) => ({ pos: p.pos, radius: p.inVehicle ? VEHICLE_ARCHETYPES[p.archetype].length / 2 : 0.5,
         vel: { x: Math.sin(p.yaw) * p.speed, z: Math.cos(p.yaw) * p.speed } })),
       ...this.items.filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed).map((i) => ({ pos: i.pos, radius: 0.5 })),
@@ -3131,7 +3133,7 @@ export class GameSimulation {
         a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
-        pushAgentOutOfVehicles(a, this.vehicles, footColliders);
+        pushAgentOutOfVehicles(a, [...this.vehicles, ...this.friendCars.cars], footColliders);
         if (holdingBulk) {
           const carried = distXZ(before, a.pos);
           for (const sid of a.slots) {
@@ -3144,6 +3146,7 @@ export class GameSimulation {
       }
     }
     this.rideAlong.step(local, dt, this.solidColliders);
+    this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
     this.updatePlacementPreview(local);
 
     // Tick heist cooldowns & dead police unit respawns
@@ -3173,7 +3176,7 @@ export class GameSimulation {
       const observers = [local.pos, ...peers.map((p) => p.pos)];
       const bodies = this.agents.filter((a) => a.alive && !a.vehicleId).map((a) => a.pos);
       bodies.push(...peers.filter((p) => !p.inVehicle && !p.riding).map((p) => p.pos));
-      const cars: TrafficBody[] = this.vehicles.filter((v) => !v.impounded).map((v) => ({
+      const cars: TrafficBody[] = [...this.vehicles, ...this.friendCars.cars].filter((v) => !v.impounded).map((v) => ({
         vehicle: { yaw: v.yaw, width: VEHICLE_ARCHETYPES[v.archetype].width },
         pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 + 0.35,
       }));
@@ -3326,6 +3329,7 @@ export class GameSimulation {
         keycard: this.career.utilityBelt.keycard,
         labBadge: labVisit(this.career).badge,
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
+        parked: this.friendCars.news(local, this.vehicles),
         riding: this.rideAlong.ride ?? undefined,
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec),
@@ -4111,6 +4115,9 @@ export class GameSimulation {
         ? 'Land first: you can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
     } else if (res.action === 'bulk' && res.item) {
       this.sandbox.pushEvent(`${res.item.label} is too big for the cabin. Load it in the trunk first.`, 'alert');
+    } else if (res.action === 'none') {
+      const theirs = this.friendCars.prompt(local, this.roomSync.peers);
+      if (theirs) this.sandbox.pushEvent(`${theirs}.`, 'info');
     }
   }
 
@@ -4695,7 +4702,7 @@ export class GameSimulation {
       }
     }
 
-    return null;
+    return this.friendCars.prompt(local, this.roomSync.peers);
   }
 
   private isHoldingKind(agent: AgentState, kind: ItemEntity['kind']): boolean {

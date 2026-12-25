@@ -797,14 +797,15 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;
 
     // Sync vehicles
-    const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
+    const drawnVehicles = [...snap.vehicles, ...sim.friendCars.cars];
+    const activeVehIds = new Set(drawnVehicles.map((v) => v.id));
     for (const [id, rig] of vehicleRigs) {
       if (!activeVehIds.has(id)) {
         scene.remove(rig.root);
         vehicleRigs.delete(id);
       }
     }
-    for (const v of snap.vehicles) {
+    for (const v of drawnVehicles) {
       let rig = vehicleRigs.get(v.id);
       if (!rig) {
         rig = createVehicleRig(v);

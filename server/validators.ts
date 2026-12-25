@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, Vec3Wire } from './types';
+import type { ClientMessage, CruiserWire, LootWire, ParkedWire, PeerStateWire, ShotWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -46,6 +46,14 @@ function validateCruiser(raw: unknown): CruiserWire | null {
   return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true };
 }
 
+function validateParked(raw: unknown): ParkedWire | null {
+  const v = raw as Record<string, unknown> | null | undefined;
+  if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
+  if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
+  const { x, y, z } = v.pos;
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true };
+}
+
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
 function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const out: Partial<PeerStateWire> = {};
@@ -62,6 +70,8 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
+  const parked = validateParked(p.parked);
+  if (parked) out.parked = parked;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
   if (isValidId(p.heist)) out.heist = p.heist;

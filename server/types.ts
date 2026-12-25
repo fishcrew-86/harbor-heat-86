@@ -20,6 +20,17 @@ export interface CruiserWire {
   siren: boolean;
 }
 
+export interface ParkedWire {
+  archetype: string;
+  pos: Vec3Wire;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  color: number;
+  accent: number;
+  ram: boolean;
+}
+
 export interface PeerStateWire {
   peerId: string;
   name: string;
@@ -48,6 +59,8 @@ export interface PeerStateWire {
   car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
+  /** The vehicle they got out of, and where it stands */
+  parked?: ParkedWire;
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
   /** The place they are robbing, and those they finished with the seconds each stays shut */

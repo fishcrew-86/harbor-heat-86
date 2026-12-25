@@ -1,10 +1,13 @@
-import type { ClientMessage, CruiserWire, LootWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 
 /** How long after losing the relay to try it again (ms) */
 const RETRY_MS = 3000;
+
+/** The vehicle a friend got out of (sim/friendCars.ts) */
+export type ParkedCar = ParkedWire & { archetype: VehicleArchetypeId };
 
 export interface PeerStatePacket extends HeistNews {
   peerId: string;
@@ -36,6 +39,7 @@ export interface PeerStatePacket extends HeistNews {
   police?: CruiserWire[];
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
+  parked?: ParkedCar;
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
   ts: number;

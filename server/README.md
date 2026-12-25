@@ -25,7 +25,7 @@ It builds the game, starts the server and prints a crew code with an invite link
 
 ## What friends share so far
 
-- Shared: seeing each other walk, drive and ride along, names and pins on the map, bays, doors, windows anyone shoots out or drives through (broken for everybody until the last player leaves), locked bridges, which heist spots are being robbed or have just been, gunshots (seen and heard, they hurt nobody in your game), and loot on the ground: money, stolen goods, guns and bags anyone drops. Dropped loot stays in town when its owner leaves or the server restarts. Bought homes are kept too: nobody else can buy yours while you are away.
+- Shared: seeing each other walk, drive and ride along, the car a friend got out of (only its owner can use it), names and pins on the map, bays, doors, windows anyone shoots out or drives through (broken for everybody until the last player leaves), locked bridges, which heist spots are being robbed or have just been, gunshots (seen and heard, they hurt nobody in your game), and loot on the ground: money, stolen goods, guns and bags anyone drops. Dropped loot stays in town when its owner leaves or the server restarts. Bought homes are kept too: nobody else can buy yours while you are away.
 - Not yet: what's in a car's trunk, job cargo, police, pedestrians, shops, the clock and saves. Each player's game still has its own.
 
 ## How it fits together
