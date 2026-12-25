@@ -459,6 +459,8 @@ export class GameSimulation {
   private nextStopCheck = 0;
   private zoneRollAt = 0;
   private ramUntil = 0;
+  /** another car just shoved yours: where that throws you is not your doing */
+  private shovedUntil = 0;
   public readonly perception = new Perception();
   public readonly glass: ShopGlass;
   public traffic?: import('./traffic').TrafficFleet;
@@ -632,7 +634,7 @@ export class GameSimulation {
     this.screens.close();
     this.taxi = null;
     this.policeStop = null;
-    this.nextStopCheck = this.zoneRollAt = this.ramUntil = 0;
+    this.nextStopCheck = this.zoneRollAt = this.ramUntil = this.shovedUntil = 0;
     this.activeHeist = null;
     this.players.clear();
     const loaded = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -3097,7 +3099,9 @@ export class GameSimulation {
       }
 
       // Collision impulses can push a stopped driver. Use speed before the impulse for police attribution.
-      const ram = attacker?.isLocal && attackerCar && Math.abs(attackerCar.speed) > 4 && hit.impactSpeed > 7.5;
+      if (victim?.isLocal && hit.impactSpeed > 4) this.shovedUntil = this.elapsedSec + 1;
+      const ram = attacker?.isLocal && attackerCar && Math.abs(attackerCar.speed) > 4 && hit.impactSpeed > 7.5
+        && this.elapsedSec >= this.shovedUntil;
       const stop = this.policeStop;
       if (stop?.anchor && stop.carId && (stop.carId === hit.attackerId || stop.carId === hit.victimId) && !ram) {
         stop.pushed = true;

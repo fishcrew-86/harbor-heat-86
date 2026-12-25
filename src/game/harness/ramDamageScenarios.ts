@@ -32,4 +32,38 @@ export const scenarios: { name: string; run: (h: AgentHarness) => void }[] = [
       if (!(lost > 0 && 100 - other.health > lost * 2)) throw new Error(`the car that was struck should take most of it: rammer lost ${lost}, the other ${100 - other.health}`);
     },
   },
+  {
+    name: 'ramming: being shoved into a cruiser by another car is not your crime, driving into one is',
+    run: (h) => {
+      const { sim } = h, mine = sim.getLocalVehicle()!;
+      const [shover, cruiser] = sim.agents.filter((a) => a.isPolice).map((a) => sim.vehicles.find((v) => v.id === a.vehicleId)!);
+      sim.vehicles = [mine, shover, cruiser];
+      const start = { ...mine.pos }, ahead = { x: Math.sin(mine.yaw), z: Math.cos(mine.yaw) };
+      const place = (car: typeof mine, metres: number, speed: number) => Object.assign(car, {
+        yaw: mine.yaw, speed, health: car.maxHealth, disabled: false,
+        pos: { x: start.x + ahead.x * metres, y: start.y, z: start.z + ahead.z * metres }, vel: { x: ahead.x * speed, y: 0, z: ahead.z * speed },
+      });
+      let crimes = 0, touched = false;
+      const notice = sim.perception.notice.bind(sim.perception);
+      sim.perception.notice = (kind, pos) => {
+        if (kind === 'crime') crimes++;
+        notice(kind, pos);
+      };
+      const crash = (speed: number, behind: number) => {
+        place(shover, -7, behind);
+        place(mine, 0, speed);
+        place(cruiser, 6, 0);
+        touched = false;
+        for (let i = 0; i < 40; i++) {
+          h.wait(1 / 60);
+          touched ||= cruiser.health < cruiser.maxHealth;
+        }
+        if (!touched) throw new Error('the cruiser in front should have been hit');
+        return crimes;
+      };
+      if (crash(0, 32)) throw new Error('you were shoved into the cruiser, and got the blame');
+      h.wait(2);
+      if (!crash(18, 0)) throw new Error('driving into a cruiser should still be a crime');
+    },
+  },
 ];
