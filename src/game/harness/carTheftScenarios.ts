@@ -147,7 +147,7 @@ export const carTheftScenarios: { name: string; run: (h: AgentHarness) => void }
 
       h.sim.pinOnMap({ label: 'MY PIN', x: chop.x, z: chop.z });
       steal();
-      expect(pin() === 'MY PIN' && said().includes('Journal'), `a pin of your own stays, and you are told where to look: ${pin()}, ${said()}`);
+      expect(pin() === 'MY PIN' && said().includes('phone [P], Journal'), `a pin of your own stays, and you are told where to look: ${pin()}, ${said()}`);
       const entry = journal(h.sim.getSnapshot(), h.sim.city).find((e) => e.title === 'Stolen car');
       expect(entry?.point?.x === chop.x, 'the Journal should show the way');
       h.press('enter_exit');

@@ -95,7 +95,7 @@ export const organRunScenarios: { name: string; run: (h: AgentHarness) => void }
   {
     name: 'organ run (#396): once knocks cannot make it any worse you are told so, once',
     run: (h) => {
-      const { s, cooler, car } = aboard(h);
+      const { s, job, cooler, car } = aboard(h);
       const told = () => s.sandbox.eventLog.filter((e) => e.text.includes('took a knock'));
       const bump = () => {
         s.sandbox.eventLog.length = 0;
@@ -106,11 +106,13 @@ export const organRunScenarios: { name: string; run: (h: AgentHarness) => void }
       };
       cooler.freightIntegrity = 100;
       bump();
-      expect(told().length > 0 && !told().some((e) => e.text.includes('worse')), `ordinary knocks: ${told().map((e) => e.text)}`);
+      expect(told().length > 0 && !told().some((e) => e.text.includes('More knocks')), `ordinary knocks: ${told().map((e) => e.text)}`);
       cooler.freightIntegrity = 30;
       bump();
-      expect(cooler.freightIntegrity === 25 && told().length === 1 && told()[0].text.includes("can't get any worse"), `the last one that counts: ${told().map((e) => e.text)}`);
+      expect(cooler.freightIntegrity === 25 && told().length === 1 && told()[0].text.includes("More knocks won't cut the pay"), `the last one that counts: ${told().map((e) => e.text)}`);
+      const pay = coolerPayLeft(job, s.items);
       bump();
+      expect(coolerPayLeft(job, s.items) === pay, 'and the pay really stays the same');
       expect(cooler.freightIntegrity === 25 && !told().length, `after that nothing changes, so nothing is said: ${told().map((e) => e.text)}`);
     },
   },

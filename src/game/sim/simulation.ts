@@ -4076,7 +4076,7 @@ export class GameSimulation {
     // the driver's door is on the car's left, which is +x
     this.population?.throwOut({ x: pos.x + Math.cos(yaw) * 1.6, y: pos.y, z: pos.z - Math.sin(yaw) * 1.6 }, pos);
     Object.assign(local, { vehicleId: stolen.id, insideBuildingId: null, pos: { ...pos }, yaw, aiming: false });
-    const way = this.pinChopShop() ? 'pinned on your map' : 'the phone\'s Journal shows the way';
+    const way = this.pinChopShop() ? 'pinned on your map' : 'way there: phone [P], Journal';
     this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop in the Outskirts pays $${chopPay(stolen).toLocaleString()} Dirty Cash for it · ${way}`, 'gold');
     return true;
   }
@@ -4472,7 +4472,7 @@ export class GameSimulation {
       if (knock) {
         const before = cargo[0].freightIntegrity ?? 100, left = knockedCondition(before, knock);
         cargo[0].freightIntegrity = left;
-        const worst = left > LOWEST_CONDITION ? '' : '. It can\'t get any worse';
+        const worst = left > LOWEST_CONDITION ? '' : '. More knocks won\'t cut the pay';
         if (left < before) this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(left)}% intact${worst}`, 'alert');
       }
     }
