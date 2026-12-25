@@ -95,7 +95,7 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
     cover: [
       ...car('car_a', -18, 7, false, 0x7a3b2f),
       ...car('car_b', 13, 9, true, 0x35506b),
-      box('ice_machine', 'counter', -27.6, 19, 1.4, 1.2, 1.9, 0xdde4e6),
+      box('ice_machine', 'counter', -27.2, 21.3, 1.4, 1.2, 1.9, 0xdde4e6),
       box('dumpster', 'dumpster', -27.5, 8, 3.2, 1.6, 1.5, 0x3d6f8f),
       ...barriers('barrier', 24, 2, 3),
       // more cover along the road fence either side of the gate: pale vans side-on to the highway stand out against
@@ -284,8 +284,8 @@ function build(area: HideoutArea, firstBay: number) {
     id: `${area.id}_unit_${i + 1}`, name: `${area.unitName} ${i + 1}`, district: area.district,
     ...at(u0 + W * (i + 0.5), Y + D / 2), baseY: G,
     width: Math.abs(rx) * W + Math.abs(nx) * D, depth: Math.abs(rz) * W + Math.abs(nz) * D, height: area.unitH,
-    // a boathouse's back faces the water, so its name goes on the door plate, not in neon on the back
-    color: area.color, accentColor: area.accents[i % area.accents.length], noRoofBeacon: true, ...(area.jetty ? { noNeonSign: true } : {}),
+    // every unit's name goes on the plate over its door, not in neon
+    color: area.color, accentColor: area.accents[i % area.accents.length], noRoofBeacon: true, noNeonSign: true,
     interior: { doorSide: area.road, doorWidth: 7, doorHeight: 4.2, wallThickness: 0.6, floorColor: 0x5c6066, role: 'hideout',
       label: `${area.unitName.toUpperCase()} ${i + 1} — HIDEOUT` },
   }));
@@ -446,8 +446,8 @@ function build(area: HideoutArea, firstBay: number) {
   const sign = { label: area.name.toUpperCase(), sublabel: `UNITS 1–${n}`,
     pos: G ? p3(gateU + 7.5, -RAMP + 1, 3.2) : p3(gateU + gate / 2 + 2.2, -1.6, 3.2), baseY: 0,
     yaw: outward, width: 3.6, color: '#2b3a3f' };
-  // a compact number plate above the cyan lintel over each door; a unit whose door faces south already has its name in neon there
-  const plates = area.road === 'south' ? [] : buildings.map((b, i) => ({
+  // a compact number plate above the cyan lintel over each door
+  const plates = buildings.map((b, i) => ({
     label: `${area.unitName.toUpperCase()} ${i + 1}`, sublabel: '', pos: p3(u0 + W * (i + 0.5), Y - 0.2, G + 5.75),
     baseY: G + 5.75 - 0.45, yaw: outward, width: 2.8, color: '#2b3a3f',
   }));

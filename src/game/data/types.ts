@@ -1,3 +1,4 @@
+import type { RadioSetting } from './radioStations';
 export interface Vec3 {
   x: number;
   y: number;
@@ -523,6 +524,8 @@ export interface VehicleState {
   impactFlash: number;
   /** A plane's engine power setting, 0..1, which the throttle keys raise and lower (#255) */
   power?: number;
+  /** What its radio is tuned to; unset until someone gets in (#404) */
+  radio?: RadioSetting;
 }
 
 export interface AgentState {
@@ -749,6 +752,8 @@ export interface CareerEconomyState {
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
   vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
+  /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
+  radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];
   powerCapacity: number;
   powerUsed: number;
@@ -826,6 +831,8 @@ export interface PlayerInput {
   aimDir: Vec3 | null;
   recover: boolean;
   lockCar: boolean;
+  /** Turn the radio's dial: -1 back, +1 on (#404) */
+  tuneRadio?: number;
   selectSlot: number | null;
   /** A plane's pitch (#255): +1 pulls the nose up, -1 pushes it down (mouse up/down, or R/F) */
   flightPitch?: number;

@@ -110,6 +110,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { CarRadio, type RadioNow } from './carRadio';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
@@ -181,6 +182,8 @@ export interface SimSnapshot {
   peers: PeerStatePacket[];
   localAgent: AgentState;
   localVehicle: VehicleState | null;
+  /** The radio of the vehicle you sit in (#404); null on foot */
+  radio: RadioNow | null;
   hud: SandboxHUDState;
   career: CareerEconomyState;
   townClock: TownClock;
@@ -322,6 +325,7 @@ export class GameSimulation {
   public readonly roomSync: RoomSyncAdapter;
   /** Riding as a passenger with a friend (#238) */
   public readonly rideAlong: RideAlong;
+  public readonly carRadio = new CarRadio(this);
   private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
   public readonly players = new Map<string, PlayerSession>();
@@ -565,6 +569,7 @@ export class GameSimulation {
           const door = this.doors.find(({ def }) => def.id === doorId);
           if (door) pressDoor(door, holdSec);
         },
+        onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
       },
       wsUrl
     );
@@ -1491,7 +1496,7 @@ export class GameSimulation {
       this.replacementOffer = index;
       this.replaceContractUntil = this.elapsedSec + REPLACE_CONTRACT_CONFIRM_SEC;
       this.sandbox.pushEvent(
-        `Drop current job "${current.title}"? Press Accept again within ${REPLACE_CONTRACT_CONFIRM_SEC}s to replace it.`,
+        `Drop current job "${current.title}"? Press again within ${REPLACE_CONTRACT_CONFIRM_SEC}s to replace it.`,
         'alert'
       );
       return false;
@@ -2843,6 +2848,7 @@ export class GameSimulation {
       local.activeSlot = input.selectSlot;
     }
 
+    if (input.tuneRadio) this.carRadio.tune(input.tuneRadio);
     if (input.toggleMask && local.utilityBelt.mask) {
       if (local.masked && (local.vehicleId || !this.isOwnedHideout(local.insideBuildingId))) {
         this.sandbox.pushEvent('Remove your mask inside your own hideout.', 'info');
@@ -3279,6 +3285,7 @@ export class GameSimulation {
         labBadge: labVisit(this.career).badge,
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         riding: this.rideAlong.ride ?? undefined,
+        radio: lv ? this.carRadio.now() ?? undefined : undefined,
       },
       this.career.blockedBridgeIds,
       dt
@@ -3991,7 +3998,11 @@ export class GameSimulation {
     const res = this.exitOrEnter(local);
     if (res.action === 'entered' && res.vehicle) {
       if (this.savedFleet.get(res.vehicle.id) === res.vehicle) this.career.roadKey = res.vehicle.id;
-      this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
+      if (VEHICLE_ARCHETYPES[res.vehicle.archetype].air) {
+        this.sandbox.pushEvent('Bush Plane — [W/S] throttle, [A/D] bank, [↑/↓]/Mouse pitch, [G] air-drop', 'info');
+      } else {
+        this.sandbox.pushEvent(`Entered ${res.vehicle.label}`, 'info');
+      }
     } else if (res.action === 'exited') {
       this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, hold [X] mask', 'info');
     } else if (res.action === 'locked') {
@@ -4590,6 +4601,7 @@ export class GameSimulation {
       taxi: this.taxi,
       nextContract: dispatchJobs[0],
       policeStop: this.policeStop,
+      radio: this.carRadio.now(),
       dispatch: this.dispatchStatus(),
       laptop: this.laptopStatus(),
       fleetRuns: this.fleetRuns,

@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sampleHeightfield } from '../data/terrain';
 import type { CityConfig } from '../data/types';
 import { inRect, localToWorld, rng, SIDEWALK_TOP, SIDEWALK_W, streetLayout } from '../data/streetLayout';
 import { glowsAtNight } from './atmosphere';
 import { buildPropMeshes, type PropMeshes } from './propMeshes';
-import { getConcreteMaps } from './surfaceTextures';
+import { artParts, hasArt, type ArtPlacement } from './artModels';
+import { nearOnly } from './nearDetail';
+import { DIM_LIFT, mergeStreetArt, streetMaterial, streetPlace } from './streetArt';
+import { getAsphaltMaps, getConcreteMaps, getPavingMap, getSoilMap } from './surfaceTextures';
 
 /**
  * Street set dressing (#33): sidewalks with kerbs, painted edge lines, building entrances and awnings,
@@ -117,6 +121,8 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const b = new Batch();
 
   const concreteMaps = getConcreteMaps();
+  const asphalt = getAsphaltMaps();
+  const ground = (color: number, map: THREE.Texture | null) => new THREE.MeshStandardMaterial({ color, map, roughness: 0.96, metalness: 0.01 });
   const kerbMat = prop(0x6b6a66, 0.92, 0.03);
   kerbMat.vertexColors = true;
   const M = {
@@ -129,10 +135,10 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
     }),
     kerb: kerbMat,
     edgeLine: prop(0xe8e4d8, 0.7, 0.02),
-    grass: mat(0x6f8a4a, 0.97, 0), // light enough to stay green, not a black hole, under the night lamps
-    dirt: mat(0x6f6252, 0.97, 0),
-    gravel: mat(0x86817a, 0.96, 0.02),
-    lotTar: mat(0x45454a, 0.9, 0.02),
+    grass: ground(0x6f8a4a, getSoilMap()), // light enough to stay green, not a black hole, under the night lamps
+    dirt: ground(0x7a6c5a, getSoilMap()),
+    gravel: ground(0x86817a, getPavingMap()),
+    lotTar: asphalt ? ground(0xffffff, asphalt.map) : mat(0x45454a, 0.9, 0.02),
     lotLine: mat(0xd8d2c0, 0.7, 0.02),
     hydrant: prop(0xc62828, 0.55, 0.2),
     newsBlue: prop(0x1f5fbf, 0.5, 0.25),
@@ -223,7 +229,12 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const canGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.12, 6);
   canGeo.rotateZ(Math.PI / 2);
   const litterGroups = new Map<string, THREE.Group>();
+  const planted: ArtPlacement[] = [];
   const litter: PropFn = (x, z, yaw) => {
+    if (hasArt('st_litter_a')) {
+      planted.push(streetPlace(`st_litter_${'abc'[planted.length % 3]}`, x, 0.032, z, yaw));
+      return;
+    }
     for (let i = 0; i < 3; i++) {
       const [px, pz] = local(x, z, yaw, (rand() - 0.5) * 1.6, (rand() - 0.5) * 1.2);
       if (rand() < 0.6) b.quad(0.22, 0.16, M.paper, px, y0 + 0.011, pz, rand() * 6);
@@ -233,7 +244,16 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   for (const p of layout.props) {
     if (p.asset !== 'litter') continue;
     const g = new THREE.Group();
-    for (let i = 0; i < 3; i++) {
+    const model = `st_litter_${'abc'[litterGroups.size % 3]}`;
+    if (hasArt(model)) {
+      for (const { geometry, finish } of artParts(model)) {
+        const mesh = new THREE.Mesh(geometry, streetMaterial(finish));
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      }
+      g.position.set(p.x, y0, p.z);
+      g.rotation.y = p.yaw;
+    } else for (let i = 0; i < 3; i++) {
       const [px, pz] = local(p.x, p.z, p.yaw, (rand() - 0.5) * 1.6, (rand() - 0.5) * 1.2);
       const isPaper = rand() < 0.6;
       const mesh = new THREE.Mesh(isPaper ? paperGeo : canGeo, isPaper ? M.paper : M.can);
@@ -241,7 +261,8 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       mesh.rotation.y = rand() * 6;
       g.add(mesh);
     }
-    root.add(g);
+    // in a group of its own, as picking the litter up hides `g`
+    root.add(nearOnly(new THREE.Group(), 60).add(g));
     litterGroups.set(p.id, g);
   }
 
@@ -288,7 +309,11 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const cellKinds = new Map<string, THREE.Material>();
   const groundHalfX = city.groundDressingHalfX ?? city.worldHalfX;
   const groundHalfZ = city.groundDressingHalfZ ?? city.worldHalfZ;
-  for (let x = -city.worldHalfX + CELL; x < city.worldHalfX - CELL; x += CELL)
+  for (let x = -city.worldHalfX + CELL; x < city.worldHalfX - CELL; x += CELL) {
+    // only what stands in this strip of the map: checking the whole city for every cell took seconds
+    const walls = buildingRects.filter((r) => r.x0 - 1 <= x + CELL && r.x1 + 1 >= x).map((r) => ({ x0: r.x0 - 1, x1: r.x1 + 1, z0: r.z0 - 1, z1: r.z1 + 1 }));
+    const things = blockers.filter((r) => r.x0 <= x + CELL && r.x1 >= x);
+    const round = circles.filter((c) => c.x - c.r <= x + CELL && c.x + c.r >= x);
     for (let z = -city.worldHalfZ + CELL; z < city.worldHalfZ - CELL; z += CELL) {
       const cx = x + CELL / 2;
       const cz = z + CELL / 2;
@@ -299,12 +324,14 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
         cx >= district.minX && cx <= district.maxX && cz >= district.minZ && cz <= district.maxZ
       )) continue;
       const corners = [[x, z], [x + CELL, z], [x, z + CELL], [x + CELL, z + CELL], [cx, cz]];
-      const free = corners.every(([px, pz]) =>
+      // the patches are flat: on a slope (the islands' shores) they would hang over the ground people walk on
+      const level = corners.every(([px, pz]) => Math.abs((city.terrain && sampleHeightfield(city.terrain, px, pz)?.y) ?? 0) < 0.05);
+      const free = level && corners.every(([px, pz]) =>
         !inRoad(px, pz, SIDEWALK_W + 0.6) &&
         !inCanal(pz, 3) &&
-        !buildingRects.some((r) => inRect({ x0: r.x0 - 1, x1: r.x1 + 1, z0: r.z0 - 1, z1: r.z1 + 1 }, px, pz)) &&
-        !blockers.some((r) => inRect(r, px, pz)) &&
-        !circles.some((c) => Math.hypot(px - c.x, pz - c.z) < c.r)
+        !walls.some((r) => inRect(r, px, pz)) &&
+        !things.some((r) => inRect(r, px, pz)) &&
+        !round.some((c) => Math.hypot(px - c.x, pz - c.z) < c.r)
       );
       if (!free) continue;
       const k = (Math.abs(Math.floor(cx / 30) * 7 + Math.floor(cz / 30) * 13) >>> 0) % kinds.length;
@@ -314,17 +341,19 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       if (m === M.lotTar) {
         for (let s = 0; s < 3; s++) b.quad(0.12, 4.2, M.lotLine, x + 1 + s * 2.2, 0.036, cz);
       } else if (m === M.grass && rand() < 0.3) {
-        b.add(UNIT_BUSH, M.bush, cx + (rand() - 0.5) * 3, 0.35, cz + (rand() - 0.5) * 3, rand() * 6, 1.2, 0.8, 1.2);
+        const [bx, bz, turn] = [cx + (rand() - 0.5) * 3, cz + (rand() - 0.5) * 3, rand() * 6];
+        if (hasArt('st_bush_a')) planted.push(streetPlace(turn < 3.6 ? 'st_bush_a' : 'st_bush_b', bx, 0.02, bz, turn, 0.95));
+        else b.add(UNIT_BUSH, M.bush, bx, 0.35, bz, turn, 1.2, 0.8, 1.2);
       } else if (m === M.dirt && rand() < 0.25) {
         litter(cx, cz, rand() * 6);
       }
     }
+  }
 
-  // Grass beds and tarmac lots go near-black at night and read as holes in the ground: give each patch a pale
-  // concrete edge on its outer sides only (not between neighbouring cells of the same kind), so it has a rim.
+  // Every patch gets a pale concrete edge on its outer sides only (not between neighbouring cells of the same
+  // kind): without one it reads as a loose sheet by day, and the dark ones as holes in the ground at night.
   const RIM = 0.18;
   for (const [key, m] of cellKinds) {
-    if (m !== M.grass && m !== M.lotTar) continue;
     const [x, z] = key.split(',').map(Number);
     const same = (dx: number, dz: number) => cellKinds.get(`${x + dx * CELL},${z + dz * CELL}`) === m;
     if (!same(0, -1)) b.box(CELL, 0.06, RIM, M.sidewalk, x + CELL / 2, 0.03, z + RIM / 2);
@@ -337,5 +366,38 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
     M.sidewalk, M.kerb, M.edgeLine, M.grass, M.dirt, M.gravel, M.lotTar, M.lotLine, M.paper, M.can,
   ]);
   b.build(root, NO_SHADOW);
+  mergeStreetArt(root, planted);
+  if (hasArt('st_grass')) root.add(growGrass([...cellKinds].flatMap(([key, m]) => (m === M.grass ? [key.split(',').map(Number) as [number, number]] : [])), CELL));
   return { group: root, props, litterGroups };
+}
+
+/** Tufts scattered over the grass lots, in patches that are only drawn near the camera */
+function growGrass(cells: readonly [number, number][], size: number): THREE.Group {
+  const PATCH = 48;
+  const PER_CELL = 12;
+  const rand = rng(0x86_0634); // its own numbers, so the litter and bushes stay where they were
+  const patches = new Map<string, THREE.Matrix4[]>();
+  for (const [x, z] of cells) {
+    const key = `${Math.floor(x / PATCH)},${Math.floor(z / PATCH)}`;
+    const list = patches.get(key) ?? [];
+    for (let i = 0; i < PER_CELL; i++) {
+      const s = 0.38 + rand() * 0.42;
+      list.push(streetPlace('st_grass', x + 0.4 + rand() * (size - 0.8), 0.02, z + 0.4 + rand() * (size - 0.8), rand() * 6.28, s).matrix);
+    }
+    patches.set(key, list);
+  }
+  const lawn = new THREE.Group();
+  for (const list of patches.values()) {
+    const patch = nearOnly(new THREE.Group(), 60);
+    for (const { geometry, finish } of artParts('st_grass')) {
+      const mesh = new THREE.InstancedMesh(geometry, streetMaterial(finish, DIM_LIFT), list.length);
+      list.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.receiveShadow = true;
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+      patch.add(mesh);
+    }
+    lawn.add(patch);
+  }
+  return lawn;
 }

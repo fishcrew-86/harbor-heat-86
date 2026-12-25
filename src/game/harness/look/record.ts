@@ -118,9 +118,9 @@ class Driver {
       if (!el) {
         el = document.createElement('div');
         el.id = 'agent-caption';
-        // A small chapter chip under the compass, clear of the game's own HUD (hotbar, prompt, controls strip)
+        // A small chapter chip under the compass, its alerts and the bridge banner
         el.style.cssText =
-          'position:fixed;left:50%;top:44px;transform:translateX(-50%);z-index:99;background:rgba(12,8,20,.6);color:rgba(253,230,138,.85);font:700 11px monospace;letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:3px;pointer-events:none';
+          'position:fixed;left:50%;top:130px;transform:translateX(-50%);z-index:99;background:rgba(12,8,20,.6);color:rgba(253,230,138,.85);font:700 11px monospace;letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:3px;pointer-events:none';
         document.body.appendChild(el);
       }
       el.textContent = t;

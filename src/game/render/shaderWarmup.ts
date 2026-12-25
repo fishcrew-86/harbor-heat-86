@@ -78,7 +78,12 @@ function primeSceneBuffers(
   getRenderTarget: () => THREE.WebGLRenderTarget | null,
 ): void {
   const saved: Array<[THREE.Object3D, boolean]> = [];
+  const far: THREE.Object3D[] = []; // small things hidden until you come near: sent now, not in the middle of a drive
   scene.traverse((obj) => {
+    if ((obj.userData.nearRange || obj.name === 'near-block') && !obj.visible) {
+      far.push(obj);
+      obj.visible = true;
+    }
     const anyObj = obj as THREE.Mesh;
     if (anyObj.isMesh || (obj as THREE.Points).isPoints || (obj as THREE.Line).isLine || (obj as THREE.Sprite).isSprite) {
       saved.push([obj, obj.frustumCulled]);
@@ -97,6 +102,7 @@ function primeSceneBuffers(
     renderer.setRenderTarget(prevRT);
     scratch?.dispose();
     for (const [obj, prevCulled] of saved) obj.frustumCulled = prevCulled;
+    for (const obj of far) obj.visible = false;
   }
 }
 
