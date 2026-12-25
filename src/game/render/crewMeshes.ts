@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { catchesLamps } from './lampLight';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import crew1Url from '../../assets/models/crew_1.glb?url';
@@ -19,7 +20,7 @@ type Parts = Map<string, THREE.BufferGeometry>;
 
 let cloth: THREE.MeshStandardMaterial | undefined;
 /** One material for every crew member: their colours are painted onto the corners */
-const crewMaterial = () => (cloth ??= new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 }));
+const crewMaterial = () => (cloth ??= catchesLamps(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 })));
 
 
 /** The crew's paint with the glow of the dashboard on it: seats catch it too, and people without it are black shapes at night */
