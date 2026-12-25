@@ -20,7 +20,7 @@ import { ceilingOf, walkInOf } from '../data/walkIns';
 import { dressWalkIn } from './walkInInterior';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
-import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
+import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
 import { dressExteriors, exitBridgeParts, gantryParts, hasExteriorArt, serviceBridgeParts, type BuiltBuilding } from './exteriorArt';
@@ -53,6 +53,9 @@ export interface BuiltCityScene {
     vehicles?: readonly { pos: { x: number; z: number } }[]
   ) => void;
   bridgeHandles: Map<string, BridgeVisualHandle>;
+  /** the raised hideout compounds' ramp booms (#229), and their swing toward open while a vehicle is at the ramp */
+  hideoutBooms: HideoutDressing['booms'];
+  updateHideoutBooms: HideoutDressing['updateBooms'];
   billboardGroup: THREE.Group;
   updateBillboards: (elapsedSec: number) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
@@ -1362,7 +1365,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   streetArt.build(root);
-  root.add(dressHideoutAreas(city));
+  const hideoutDressing = dressHideoutAreas(city);
+  root.add(hideoutDressing.group);
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
   const lighting = createStreetLighting(city, lampPart);
   root.add(lighting.group);
@@ -1452,5 +1456,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     updateBillboards: asciiBillboards.update,
     updateProps,
     updateLitter,
+    hideoutBooms: hideoutDressing.booms,
+    updateHideoutBooms: hideoutDressing.updateBooms,
   };
 }
