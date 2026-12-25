@@ -998,7 +998,7 @@ export class GameHUD {
       .sr-pocket small { font-size: 11px; opacity: .85; }
       .sr-funds { display: flex; flex-direction: column; }
       .sr-lbl-clean { color: #6dffc4; } .sr-lbl-dirty { color: #ffdf5e; }
-      .sr-fund-safe { margin-top: 5px; display: flex; justify-content: flex-end; gap: 8px; font: 700 12px/1.2 var(--hh-label); letter-spacing: 0.06em; }
+      .sr-fund-safe { margin-top: 5px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 8px; white-space: nowrap; font: 700 12px/1.2 var(--hh-label); letter-spacing: 0.06em; }
       .sr-safe-lbl { color: var(--hh-ink); background: rgba(255,255,255,0.12); padding: 0 4px; margin-right: auto; }
       .sr-safe-clean { color: var(--hh-mint); } .sr-safe-dirty { color: var(--hh-gold); }
       .sr-lcd-sub { font: 700 12px/1 var(--hh-label); letter-spacing: 0.14em; color: #d6cae4; margin: 3px 0 1px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 3px; }
