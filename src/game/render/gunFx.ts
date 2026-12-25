@@ -325,7 +325,7 @@ export class GunFx {
     this.flashLight.intensity = flashOn ? 11 * (1 - fa / FLASH_SEC) : 0;
     // the concrete of a tunnel throws it back from much further off (#643)
     const { x, y, z } = this.flashLight.position;
-    TUNNEL_UNIFORMS.tunnelFlash.value.set(x, y, z, y < BELOW ? this.flashLight.intensity * 0.35 : 0);
+    TUNNEL_UNIFORMS.tunnelFlash.value.set(x, y, z, y < BELOW ? this.flashLight.intensity * 0.18 : 0);
     if (flashOn) {
       (this.flash.material as THREE.MeshBasicMaterial).opacity = 1 - fa / FLASH_SEC;
       this.flash.scale.setScalar(0.8 + fa * 8);

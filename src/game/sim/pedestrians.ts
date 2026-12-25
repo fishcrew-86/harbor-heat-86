@@ -719,6 +719,8 @@ export class PedestrianPopulation {
       // Back out along known pavement in single-file gaps before replanning.
       w.path = crossing ? [] : w.trail.splice(0).reverse();
       w.stalled = 0;
+      // two who met head on don't set off again in step
+      if (!w.path.length) w.pause = this.random() * 1.5;
       w.state = w.path.length ? 'walking' : 'idle';
     }
   }
