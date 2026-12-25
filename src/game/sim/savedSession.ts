@@ -1,10 +1,12 @@
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
+import { LAB_VAULT_DOOR } from '../data/synchemLab';
 import type { ActiveHeistProgress, AgentState, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { migrateCareerForCity, readSuspendedSave, saveCareerToStorage, storedSave, writeSessionWith } from '../modes/economy';
 import { isSoundSession } from '../modes/saveGuard';
 import { AGENT_RADIUS, bodyFits, liftAshore, nearestDryGround, PITCH_LIMIT } from './agentPhysics';
+import { pressDoor } from './doors';
 import { createItem } from './itemSystem';
 import { clamp, footprintsOverlap, getContainingInteriorBuilding, querySupportSurface, resolveHorizontalCollisions } from './math';
 import type { Perception } from './perception';
@@ -364,6 +366,13 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
   }
 }
 
+/** The cracked vault stays open for as long as the lab is locked down, or its sample cases would be shut in until the next heist */
+function reopenLabVault(sim: GameSimulation, session: Session, away: number): void {
+  const left = (session.heistCooldowns.find(([id]) => id === 'heist_synchem_lab')?.[1] ?? 0) - away;
+  const vault = sim.doors.find(({ def }) => def.id === LAB_VAULT_DOOR);
+  if (vault && left > 0) pressDoor(vault, left);
+}
+
 export class SavedSession {
   private readonly tab = `${Date.now()}-${Math.random()}`;
   private inStep = false;
@@ -420,6 +429,7 @@ export class SavedSession {
       const robbed = session.robbed.map(num);
       restore(this.sim, saved, session, Math.max(0, this.now() - session.at) / 1000);
       this.robbed = robbed;
+      reopenLabVault(this.sim, session, Math.max(0, this.now() - session.at) / 1000);
       return true;
     } catch (error) {
       console.warn('Could not resume the session', error);
