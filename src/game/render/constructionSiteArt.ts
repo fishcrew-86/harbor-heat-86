@@ -15,8 +15,9 @@ export const drawsWorks = (id: string): boolean => id.startsWith(WORKS_ID) && ha
 
 const QUARTER = Math.PI / 2;
 const mid = (a: number, b: number) => (a + b) / 2;
-/** Floodlit spots on the sand: x, z, radius */
-const POOLS: [number, number, number][] = [[-221.6, -66, 17], [-209, -96, 17], [-151, -94, 15], [-141, -74, 15], [-237, -95, 10], [-180, -108, 16], [-233, -83, 14], [-210, -78, 14], [-224, -112, 14]];
+/** Floodlit spots on the sand: x, z, radius, strength */
+const POOLS: [number, number, number, number][] = [[-238, -84.5, 17, 1], [-224, -91, 17, 1], [-208, -84, 18, 1], [-228, -64, 17, 0.9], [-210, -64, 15, 0.9], [-236, -96, 13, 0.9], [-214, -99, 15, 0.9], [-225, -112, 17, 0.8], [-196, -110, 18, 0.8], [-170, -110, 18, 0.7],
+  [-172, -97, 15, 0.8], [-150, -95, 17, 1], [-140, -76, 17, 1], [-150, -64, 14, 0.9], [-143, -112, 14, 0.7], [-214, -84, 46, 0.4], [-160, -90, 46, 0.4]];
 /** Bulbs under the floors: a column bay and the storey's floor */
 const BULBS = [0, 1, 2].flatMap((floor) => [0, 2, 4].flatMap((bay) => [0, 1, 2].filter((row) => (row > 0 || floor === 0) && (floor < 2 || bay < 3)).map((row) => (
   { x: mid(COLUMN_X[bay], COLUMN_X[bay + 1]), z: mid(COLUMN_Z[row], COLUMN_Z[row + 1]), y: floor * FLOOR }))));
@@ -69,7 +70,10 @@ export function addConstructionSiteArt(root: THREE.Object3D): void {
     put('cs_scaffold_leg', out, 0, z, 0, 1, top); small('cs_scaffold_foot', out, 0, z);
     if (i) for (let y = 0; y < (i === 1 ? 1 : 2); y++) put('cs_scaffold_brace', out, y * FLOOR + 0.1, mid(legs[i - 1], z), (i + y) % 2 ? QUARTER : -QUARTER, Math.abs(legs[i - 1] - z), FLOOR - 0.2, 1);
   }
-  for (const r of rails) small('cs_rail', r.x, r.baseY, r.z, r.width > r.depth ? 0 : QUARTER, Math.max(r.width, r.depth));
+  for (const r of rails) {
+    const along = r.width > r.depth, length = Math.max(r.width, r.depth), n = Math.max(1, Math.round(length / 1.7));
+    for (let i = 0; i < n; i++) { const t = length * ((i + 0.5) / n - 0.5); small('cs_rail', r.x + (along ? t : 0), r.baseY, r.z + (along ? 0 : t), along ? 0 : QUARTER, length / n, 1, 1); }
+  }
 
   put('cs_kicker', KICKER.x, 0, KICKER.z, QUARTER);
   put('cs_haul', HAUL_RAMP.x, 0, HAUL_RAMP.z, -QUARTER);
@@ -77,10 +81,14 @@ export function addConstructionSiteArt(root: THREE.Object3D): void {
   // the crane
   const sections = Math.round((CRANE.mast - 1) / 3);
   for (let i = 0; i < sections; i++) crane.push(streetPlace('cs_crane_mast', CRANE.x, 1 + i * 3, CRANE.z, (i % 2) * Math.PI));
+  for (let i = 2; i < sections; i += 2) crane.push(streetPlace('cs_crane_bulbs', CRANE.x, 1 + i * 3, CRANE.z));
   for (const i of [6, 12]) crane.push(streetPlace('cs_crane_lamp', CRANE.x, 1 + i * 3, CRANE.z));
   for (const part of ['head', 'jib', 'tail']) crane.push(streetPlace(`cs_crane_${part}`, CRANE.x, CRANE.mast, CRANE.z));
 
-  for (const p of pieces) (p.y > 0 ? put : small)(`cs_${p.model}`, p.x, p.y, p.z, p.turn * QUARTER);
+  for (const p of pieces) {
+    if (p.model === 'cabins') for (const y of [0, 2.75]) put('cs_cabin', p.x, y, p.z, p.turn * QUARTER);
+    else (p.y > 0 ? put : small)(`cs_${p.model}`, p.x, p.y, p.z, p.turn * QUARTER);
+  }
   for (const [i, r] of fence.entries()) {
     const length = r.to - r.from, n = Math.max(1, Math.round(length / 3));
     // the street side faces out
@@ -98,29 +106,83 @@ export function addConstructionSiteArt(root: THREE.Object3D): void {
 
   mergeStreetArt(root, near);
   mergeStreetArt(root, far, 0.26, true);
-  mergeStreetArt(root, crane, 0.42, true); // a landmark, so it keeps more of its yellow after dark
+  mergeStreetArt(root, crane, 2.4, true); // floodlit steel: a landmark after dark too
+  addHalos(root);
 
   // light on the ground: floodlights on the sand, bulbs on the floors
-  setSiteLamps(POOLS.map(([x, z]) => ({ x, z })));
-  const flat = (map: THREE.Texture, color: number, spots: { x: number; y: number; z: number; w: number; d: number }[], opacity: [number, number] | number) => {
+  setSiteLamps(POOLS.filter(([, , radius]) => radius < 20).map(([x, z]) => ({ x, z })));
+  const flat = (map: THREE.Texture, color: number, spots: { x: number; y: number; z: number; w: number; d: number; k?: number }[], opacity: [number, number] | number) => {
     const m = new THREE.MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
     if (typeof opacity === 'number') m.opacity = opacity; else { m.blending = THREE.AdditiveBlending; glowsAtNight(m, 'opacity', ...opacity); }
     const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-QUARTER), m, spots.length);
     spots.forEach((s, i) => mesh.setMatrixAt(i, new THREE.Matrix4().makeScale(s.w, 1, s.d).setPosition(s.x, s.y, s.z)));
+    if (spots.some((s) => s.k)) spots.forEach((s, i) => mesh.setColorAt(i, new THREE.Color().setScalar(s.k ?? 1)));
     mesh.computeBoundingSphere();
     mesh.name = 'works-ground-light';
     root.add(mesh);
   };
   const glow = radialTexture();
-  flat(glow, 0xffdfae, POOLS.map(([x, z, r]) => ({ x, y: 0.05, z, w: r * 2, d: r * 2 })), [0, 0.6]);
+  flat(glow, 0xffc887, POOLS.map(([x, z, r, k]) => ({ x, y: 0.05, z, w: r * 2, d: r * 2, k })), [0, 0.62]);
   flat(glow, 0xffb868, BULBS.map((b) => ({ x: b.x, y: b.y + 0.05, z: b.z, w: 9, d: 9 })), [0, 0.36]);
-  // wheel tracks worn into the sand
-  const track = (x0: number, x1: number, z0: number, z1: number) => (x1 - x0 > z1 - z0
-    ? [-0.85, 0.85].map((o) => ({ x: mid(x0, x1), y: 0.03, z: mid(z0, z1) + o, w: x1 - x0, d: 1.1 }))
-    : [-0.85, 0.85].map((o) => ({ x: mid(x0, x1) + o, y: 0.03, z: mid(z0, z1), w: 1.1, d: z1 - z0 })));
-  const lane = mid(PORTAL.z0, PORTAL.z1), gate = mid(GATES.south.x0, GATES.south.x1);
-  flat(glow, 0x5d4526, [
-    ...track(-249, KICKER.x - 6, KICKER.z, KICKER.z), ...track(-248, -196, lane, lane), ...track(-214, -140, lane + 1.5, lane + 1.5), ...track(-211, -211, -119, -62),
-    ...track(-149, -128, HAUL_RAMP.z, HAUL_RAMP.z), ...track(gate, gate, -80, -54), ...track(-216, -200, -76, -76),
-  ], 0.34);
+  // damp, driven-over sand under the work areas, and the tracks worn between them
+  flat(glow, 0x5d4526, [[-226, -66, 34, 18], [-208, -65, 22, 20], [-233, -99, 30, 16], [-214, -98, 24, 14], [-209, -84.5, 22, 14], [-150, -90, 26, 18], [-142, -70, 22, 24], [-238, -84.5, 20, 9]]
+    .map(([x, z, w, d]) => ({ x, y: 0.03, z, w, d })), 0.4);
+  addTracks(root);
+}
+
+/** The glow round the crane's lamps, so it reads from streets away: x along the jib, y above the mast top */
+function addHalos(root: THREE.Object3D): void {
+  const halos = (color: number, size: number, night: number, spots: [number, number, number][]) => {
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(spots.flatMap(([x, y, z]) => [CRANE.x + x, CRANE.mast + y, CRANE.z + z]), 3));
+    const m = glowsAtNight(new THREE.PointsMaterial({ map: radialTexture(), color, size, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 'opacity', 0, night);
+    const points = new THREE.Points(g, m);
+    points.name = 'works-crane-glow';
+    root.add(points);
+  };
+  halos(0xff3020, 9, 0.95, [[0, 9.6, 0], [CRANE.reach - 0.5, 3.9, 0], [CRANE.reach / 2 + 1, 3.9, 0], [0.2 - CRANE.tail, 3.2, 0], [0, -33, 0], [0, -15, 0]]);
+  halos(0xffc070, 11, 0.8, [[1.7, 1, 1.75]]);
+  halos(0xffc070, 4.5, 0.55, Array.from({ length: 11 }, (_, i): [number, number, number] => [3.2 + i * 4.04, 1.2, 0]));
+}
+
+/** Tyre tracks: pairs of ribbons that follow the lines people drive, printed with a tread */
+function addTracks(root: THREE.Object3D): void {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return;
+  const fade = g.createLinearGradient(0, 0, 64, 0);
+  for (const [at, a] of [[0, 0], [0.2, 0.75], [0.8, 0.75], [1, 0]]) fade.addColorStop(at, `rgba(255,255,255,${a})`);
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 64, 64);
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = 'rgba(0,0,0,0.5)';
+  for (let y = 0; y < 64; y += 16) { g.fillRect(8, y, 20, 6); g.fillRect(36, y + 8, 20, 6); }
+  const map = new THREE.CanvasTexture(c);
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  const run = KICKER.z, lane = mid(PORTAL.z0, PORTAL.z1), gate = mid(GATES.south.x0, GATES.south.x1), round = PODIUM.z0 - 2.4;
+  const lines: [number, number][][] = [
+    [[-249, run], [KICKER.x - 5.5, run]], [[-249, run + 2.6], [-240, run + 1.2], [KICKER.x - 5.6, run + 0.9]], [[-249, run - 3], [-239, run - 1.4], [KICKER.x - 5.6, run - 1]],
+    [[-248, run - 4], [-236, run - 6], [-224, run - 7.2], [-212, run - 5], [-203, run - 1], [-190, run]], [[-216, run], [-206, run], [-198, run + 1]],
+    [[-248, lane - 2], [-225, lane], [-196, lane], [-140, lane]], [[-248, lane - 4], [-222, lane - 1], [-212, lane + 4], [-209.5, -96], [-210, run], [-211, -74]],
+    [[-206, lane], [-208, -100], [-205, round], [-180, round], [-152, round], [-143, -88], [-128, run]], [[-128, run + 1.4], [HAUL_RAMP.x + 8.2, run + 0.4]], [[gate, -53], [gate, -66], [-147, -78], [-139, run], [-128, run - 1]], [[gate + 1.4, -53], [gate + 1, -78]],
+  ];
+  const position: number[] = [], uv: number[] = [];
+  for (const line of lines) {
+    const curve = new THREE.CatmullRomCurve3(line.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+    const length = curve.getLength(), n = Math.ceil(length / 1.5), at = curve.getSpacedPoints(n);
+    for (const wheel of [-0.8, 0.8]) {
+      const edge = (i: number, o: number) => { const a = at[Math.max(0, i - 1)], b = at[Math.min(n, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z); return [at[i].x - (b.z - a.z) / l * o, 0.035, at[i].z + (b.x - a.x) / l * o]; };
+      for (let i = 0; i < n; i++) {
+        const [a, b, p, q] = [edge(i, wheel - 0.2), edge(i, wheel + 0.2), edge(i + 1, wheel - 0.2), edge(i + 1, wheel + 0.2)], v = length / n * i / 0.8, w = length / n * (i + 1) / 0.8;
+        position.push(...a, ...b, ...p, ...b, ...q, ...p);
+        uv.push(0, v, 1, v, 0, w, 1, v, 1, w, 0, w);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(position, 3)).setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, color: 0x4a3518, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }));
+  mesh.name = 'works-tracks';
+  root.add(mesh);
 }

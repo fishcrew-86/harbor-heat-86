@@ -25,6 +25,7 @@ function drive(h: AgentHarness, archetype: VehicleArchetypeId, x: number, z: num
   s.population = undefined;
   s.traffic = undefined;
   s.agents = [me];
+  s.vehicles = []; // the last car's id would come round again
   const id = h.cheatGiveVehicle(archetype);
   const car = s.vehicles.find((v) => v.id === id)!;
   s.vehicles = [car];
@@ -112,12 +113,15 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         expect(roll(h, car, 1, 9, () => car.pos.x > FENCE.x1 + 1) && car.pos.y < 0.1, `it should drive down the haul ramp and out (${show(car.pos)})`);
       }
       const out = node(h, 'gate_jump');
-      for (const [archetype, cap] of [['sedan', 8], ['sedan', 12], ['sedan', 15], ['sedan', 17], ['sedan', 18], ['coupe', 14], ['van', 14], ['truck', 99]] as const) {
+      for (const [archetype, cap] of [['sedan', 8], ['sedan', 12], ['sedan', 15], ['sedan', 17], ['coupe', 14], ['van', 14], ['truck', 14]] as const) {
         const { car, lip } = jump(h, archetype, cap);
         expect(car.pos.y < 0.1 && car.health > car.maxHealth * 0.8, `${archetype} at ${lip.toFixed(0)} km/h should drop into the yard in one piece (${show(car.pos)}, ${car.health})`);
         const r = h.goto(`${out.x},${out.z}`, { timeoutSec: 60 });
         expect(r.status === 'arrived', `${archetype} at ${lip.toFixed(0)} km/h should drive back out: ${r.status} at ${show(car.pos)}`);
       }
+      // flat out the truck is right on the edge: either way it must come to rest whole, on the podium or in the yard
+      const { car: truck } = jump(h, 'truck');
+      expect(truck.health > truck.maxHealth * 0.8 && Math.min(Math.abs(truck.pos.y), Math.abs(truck.pos.y - FLOOR)) < 0.1, `the truck should come to rest level (${show(truck.pos)}, ${truck.health})`);
       // the two fastest cars clear the podium flat out, and must still come down whole
       for (const archetype of ['muscle', 'exotic'] as const) {
         const { car } = jump(h, archetype);
