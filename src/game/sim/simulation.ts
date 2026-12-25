@@ -190,6 +190,8 @@ export interface SimSnapshot {
   townClock: TownClock;
   taxi: TaxiShift | null;
   nextContract: typeof dispatchJobs[number];
+  /** What it would pay right now, curfew bonus included */
+  nextContractPay: number;
   policeStop: PoliceStop | null;
   activeHeist: ActiveHeistProgress | null;
   currentDistrict: string;
@@ -3751,7 +3753,7 @@ export class GameSimulation {
         this.career.heat = Math.max(0, this.career.heat - 1);
         this.syncBridges();
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CITY HALL: Turned in ${count} bag(s) for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
+        this.sandbox.pushEvent(`CITY HALL: Turned in ${count} ${count === 1 ? 'piece' : 'pieces'} of litter for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
       }
       if (!local.vehicleId && !local.slots.includes(null)) {
@@ -4602,6 +4604,7 @@ export class GameSimulation {
       townClock: { ...this.townClock },
       taxi: this.taxi,
       nextContract: dispatchJobs[0],
+      nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),
       policeStop: this.policeStop,
       radio: this.carRadio.now(),
       dispatch: this.dispatchStatus(),
