@@ -28,6 +28,8 @@ export const CREW_JOINTS: Record<string, [number, number, number]> = {
   upper_arm_r: [-0.29, 1.5, 0],
   forearm_l: [0.29, 1.165, 0],
   forearm_r: [-0.29, 1.165, 0],
+  hand_l: [0.29, 0.9, 0],
+  hand_r: [-0.29, 0.9, 0],
 };
 
 const COMMON = { belt: 0x3b2415, lens: 0x1b1b22, metal: 0xd4af37, eye: 0x2a1c18, white: 0xf3efe6, mask: 0x1a2130 };

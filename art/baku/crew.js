@@ -19,7 +19,7 @@ for (const [n, h] of Object.entries(PAL)) {
 const J = {
   pelvis: [0, 0, 0], torso: [0, 0, 0], head: [0, 1.62, 0], hair: [0, 1.62, 0], mask: [0, 1.62, 0],
   thigh_l: [0.11, 0.86, 0], thigh_r: [-0.11, 0.86, 0], shin_l: [0.11, 0.44, 0], shin_r: [-0.11, 0.44, 0],
-  upper_arm_l: [0.29, 1.5, 0], upper_arm_r: [-0.29, 1.5, 0], forearm_l: [0.29, 1.165, 0], forearm_r: [-0.29, 1.165, 0],
+  upper_arm_l: [0.29, 1.5, 0], upper_arm_r: [-0.29, 1.5, 0], forearm_l: [0.29, 1.165, 0], forearm_r: [-0.29, 1.165, 0], hand_l: [0.29, 0.9, 0], hand_r: [-0.29, 0.9, 0],
 };
 const groups = {};
 const range = (n) => [...Array(n).keys()];
@@ -125,7 +125,7 @@ function shoe(g, x, boot) {
 }
 /** Hand in a loose fist round the gun grip, its centre 0.66 below the shoulder */
 function hand(e, s, k = 1) {
-  const g = `forearm_${e}`, x = s * 0.29;
+  const g = `hand_${e}`, x = s * 0.29;
   body(g, 'skin', [[0.945, 0.027 * k, 0.031 * k, x], [0.882, 0.029 * k, 0.039 * k, x, 0.002], [0.85, 0.03 * k, 0.047 * k, x + s * 0.002, 0.002], [0.822, 0.021 * k, 0.045 * k, x + s * 0.005, 0.001]], 8, 0.7);
   box(g, 'skin_dark', x, 0.814, 0.001, 0.036 * k, 0.03, 0.078 * k); // the dark between the fingers
   // four fingers, curled in from the knuckles

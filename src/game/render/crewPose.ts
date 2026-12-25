@@ -92,6 +92,8 @@ export interface BulkHold {
   halfWidth: number;
   gripY: number;
   gripZ: number;
+  /** The load's underside, where the lifting strap passes under it */
+  bottom: number;
 }
 
 /** Hands this high and this far ahead of the feet; the load's near face this far ahead, clear of the belly */
@@ -101,6 +103,20 @@ const BULK_NEAR_FACE = 0.1;
 const BULK_GRIP_IN = 0.18;
 const BULK_MAX_HALF_WIDTH = 0.55; // wider than this and the hands stop at arm's length, on the load's face
 
+/** The middle of the hand rides this far out from the load's side */
+const HAND_FROM_LOAD = 0.035;
+/** From the wrist to the middle of the fist */
+const WRIST_TO_HAND = 0.06;
+
+/**
+ * Where the wrists go to hold the lifting strap (#458), as (±x, y, z) in the holder's frame: straight behind the fists,
+ * so the forearms come in from outside the load instead of through its face.
+ */
+export const wristsAt = (hold: BulkHold) => ({ x: hold.halfWidth, y: hold.gripY + 0.01, z: hold.gripZ - WRIST_TO_HAND });
+
+/** The strap (m): up both sides of the load, through the fists and out at the top */
+export const STRAP = { wide: 0.05, thick: 0.012, aboveHand: 0.12, inFromHand: 0.02 };
+
 type Bounds = { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
 
 export function bulkHold(b: Bounds): BulkHold {
@@ -109,9 +125,10 @@ export function bulkHold(b: Bounds): BulkHold {
   return {
     forward,
     up: BULK_HAND_Y - gripLocalY,
-    halfWidth: Math.min(BULK_MAX_HALF_WIDTH, Math.max(Math.abs(b.min.x), b.max.x) + 0.035),
+    halfWidth: Math.min(BULK_MAX_HALF_WIDTH, Math.max(Math.abs(b.min.x), b.max.x) + HAND_FROM_LOAD),
     gripY: BULK_HAND_Y,
     gripZ: BULK_NEAR_FACE + Math.min(BULK_GRIP_IN, 0.45 * (b.max.z - b.min.z)),
+    bottom: BULK_HAND_Y - gripLocalY + b.min.y,
   };
 }
 
