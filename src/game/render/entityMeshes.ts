@@ -551,7 +551,7 @@ function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void 
     }
   }
   if (pose === 'handsUp') return;
-  rig.leftLeg.rotation.x = rig.rightLeg.rotation.x = pose === 'tied' ? -0.12 : 0;
+  rig.leftLeg.rotation.x = rig.rightLeg.rotation.x = pose === 'tied' ? -1.25 : 0;
   if (pose === 'down') {
     rig.body.position.y = 0.22;
     rig.body.rotation.x = -Math.PI / 2;
@@ -559,8 +559,8 @@ function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void 
     rig.rightLeg.rotation.z = -0.12;
     return;
   }
-  for (const leg of [rig.leftLeg, rig.rightLeg]) (leg.userData.knee as THREE.Group | undefined)?.rotation.set(1.66, 0, 0);
-  rig.body.position.y = -0.36;
+  for (const leg of [rig.leftLeg, rig.rightLeg]) (leg.userData.knee as THREE.Group | undefined)?.rotation.set(2.5, 0, 0);
+  rig.body.position.y = -0.5; // sat back on their heels
   rig.body.rotation.x = 0.12;
 }
 
