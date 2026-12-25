@@ -236,3 +236,9 @@ export function getItemWeightKg(kind: ItemKind): number {
   if (tpl?.weightKg !== undefined) return tpl.weightKg;
   return tpl?.category === 'bulk' ? 60 : 8;
 }
+
+/** An item's name in a hand slot, which cuts off long ones. A label with an amount or a count in it stays as it is */
+export function handLabel(item: { kind: ItemKind; label: string }): string {
+  const usual = ITEM_TEMPLATES[item.kind];
+  return usual?.shortLabel && item.label === usual.label && !item.label.startsWith('$') ? usual.shortLabel : item.label;
+}

@@ -222,8 +222,8 @@ class PuffField {
     }
   }
 
-  /** Build the camera-facing instance matrices for the current lens. */
-  compose(camera: THREE.Camera): void {
+  /** Build the camera-facing instance matrices for the current lens. Puffs within `clear` metres of it aren't drawn. */
+  compose(camera: THREE.Camera, clear = 0): void {
     camera.getWorldQuaternion(this.q);
     const alpha = this.alpha.array as Float32Array;
     for (let i = 0; i < MAX_PUFFS; i++) {
@@ -243,6 +243,7 @@ class PuffField {
       const k = i * 3;
       this.roll.setFromAxisAngle(this.fwd, this.spin[i] + t * 0.8);
       this.p.set(this.pos[k], this.pos[k + 1], this.pos[k + 2]);
+      if (clear) alpha[i] *= THREE.MathUtils.clamp(this.p.distanceTo(camera.position) - size / 2 - clear, 0, 1);
       this.s.set(size, size, size);
       this.mesh.setMatrixAt(i, this.m.compose(this.p, this.roll.premultiply(this.q), this.s));
     }
@@ -376,6 +377,7 @@ export class FeedbackFx {
   private puffs = new PuffField();
   private layer: HTMLDivElement;
   private toastEl: HTMLDivElement;
+  private screenOpen = false;
   private toast: { t0: number; dur: number } | null = null;
   private walletDeltaEl: HTMLDivElement;
   private lastSimSec: number | null = null;
@@ -500,6 +502,7 @@ export class FeedbackFx {
   public update(snap: SimSnapshot, simSec: number, itemRigs: Map<string, ItemRig>, vehicleRigs: Map<string, VehicleRig>, camPos: THREE.Vector3): void {
     const dt = this.lastSimSec === null ? 0 : Math.min(0.3, Math.max(0, simSec - this.lastSimSec));
     this.lastSimSec = simSec;
+    this.screenOpen = snap.screen !== null && snap.screen !== undefined;
     this.syncCargo(snap, simSec, itemRigs, vehicleRigs);
     this.updateSlotPreview(snap, simSec, itemRigs, vehicleRigs);
     if (dt > 0) {
@@ -525,12 +528,12 @@ export class FeedbackFx {
   }
 
   /** Call after the camera has its final pose for the frame: puffs face the lens, toast/payout/speed pass. */
-  public updateOverlay(camera: THREE.Camera, simSec: number): void {
+  public updateOverlay(camera: THREE.Camera, simSec: number, insideCar = false): void {
     const host = this.layer.parentElement;
     const W = host?.clientWidth || window.innerWidth;
     const H = host?.clientHeight || window.innerHeight;
     camera.updateMatrixWorld();
-    this.puffs.compose(camera);
+    this.puffs.compose(camera, insideCar ? 1.6 : 0); // no smoke in the cabin
     this.updateRings(simSec);
     this.updateSpeedPass(camera, simSec, W / Math.max(1, H));
     this.updateToast(simSec);
@@ -567,9 +570,14 @@ export class FeedbackFx {
     const age = t ? simSec - t.t0 : -1;
     // Key moments get the stage: the other HUD panels step back while a cue is up (the wallet stays, bills land there).
     const moment = !!(t && age >= 0 && age <= t.dur); // ends with the headline, so the wallet's landing shows at full brightness
-    document.body.classList.toggle('hh-moment', moment);
+    document.body.classList.toggle('hh-moment', moment && !this.screenOpen);
     if (!t || age > t.dur || age < -0.01) {
       this.toast = null;
+      this.toastEl.style.display = 'none';
+      return;
+    }
+    // never over an open item screen, which would hide its text and buttons; the wallet still shows the gain
+    if (this.screenOpen) {
       this.toastEl.style.display = 'none';
       return;
     }

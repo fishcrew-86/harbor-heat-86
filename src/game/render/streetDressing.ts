@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sampleHeightfield } from '../data/terrain';
 import type { CityConfig } from '../data/types';
 import { inRect, localToWorld, rng, SIDEWALK_TOP, SIDEWALK_W, streetLayout } from '../data/streetLayout';
 import { glowsAtNight } from './atmosphere';
 import { buildPropMeshes, type PropMeshes } from './propMeshes';
+import { getConcreteMaps } from './surfaceTextures';
 
 /**
  * Street set dressing (#33): sidewalks with kerbs, painted edge lines, building entrances and awnings,
@@ -15,33 +17,59 @@ import { buildPropMeshes, type PropMeshes } from './propMeshes';
  * ground breakup and litter are static and merged into one mesh per material.
  */
 
-/** Collects transformed geometry per material and merges it into one mesh each. */
+const DRESSING_CELL = 400;
+
+/** Collects transformed geometry per (material, spatial cell) and merges it into frustum-cullable chunks. */
 class Batch {
-  private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  private parts = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
-  add(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, yaw = 0, sx = 1, sy = 1, sz = 1, pitch = 0): void {
+  add(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, yaw = 0, sx = 1, sy = 1, sz = 1, pitch = 0, aoBottom = 1): void {
     const g = (geo.index ? geo.toNonIndexed() : geo.clone()) as THREE.BufferGeometry;
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
     this.e.set(pitch, yaw, 0, 'YXZ');
     this.q.setFromEuler(this.e);
     this.m.compose(new THREE.Vector3(x, y, z), this.q, new THREE.Vector3(sx, sy, sz));
     g.applyMatrix4(this.m);
-    let list = this.parts.get(mat);
-    if (!list) this.parts.set(mat, (list = []));
-    list.push(g);
+    const std = mat as THREE.MeshStandardMaterial;
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    if (std.map || std.roughnessMap) {
+      const uvs = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {
+        uvs[i * 2] = pos.getX(i) / 6;
+        uvs[i * 2 + 1] = pos.getZ(i) / 6;
+      }
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    }
+    if (std.vertexColors) {
+      const rgb = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const ao = aoBottom < 1 ? aoBottom + (1 - aoBottom) * Math.max(0, Math.min(1, pos.getY(i) / SIDEWALK_TOP)) : 1;
+        rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = ao;
+      }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+    }
+    const key = `${mat.uuid}|${Math.floor(x / DRESSING_CELL)},${Math.floor(z / DRESSING_CELL)}`;
+    let bucket = this.parts.get(key);
+    if (!bucket) this.parts.set(key, (bucket = { mat, geos: [] }));
+    bucket.geos.push(g);
   }
-  box(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, yaw = 0, pitch = 0): void {
-    this.add(UNIT_BOX, mat, x, y, z, yaw, w, h, d, pitch);
+  box(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, yaw = 0, pitch = 0, aoBottom = 1): void {
+    this.add(UNIT_BOX, mat, x, y, z, yaw, w, h, d, pitch, aoBottom);
   }
-  build(root: THREE.Group, shadows = true): void {
-    for (const [mat, geos] of this.parts) {
+  quad(w: number, d: number, mat: THREE.Material, x: number, y: number, z: number, yaw = 0): void {
+    this.add(UNIT_QUAD, mat, x, y, z, yaw, w, 1, d);
+  }
+  build(root: THREE.Group, noShadow: ReadonlySet<THREE.Material> = new Set()): void {
+    for (const { mat, geos } of this.parts.values()) {
       if (!geos.length) continue;
       const merged = mergeGeometries(geos, false);
       if (!merged) continue;
+      merged.computeBoundingSphere();
+      merged.computeBoundingBox();
       const mesh = new THREE.Mesh(merged, mat);
-      mesh.castShadow = shadows && !(mat as THREE.MeshStandardMaterial).transparent;
+      mesh.castShadow = !noShadow.has(mat) && !(mat as THREE.MeshStandardMaterial).transparent;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
@@ -53,6 +81,7 @@ class Batch {
 }
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const UNIT_QUAD = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const UNIT_CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
 const UNIT_BUSH = new THREE.DodecahedronGeometry(0.5, 0);
 
@@ -88,9 +117,18 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const rand = rng(0x86_0087); // litter and ground breakup only: placement comes from the layout
   const b = new Batch();
 
+  const concreteMaps = getConcreteMaps();
+  const kerbMat = prop(0x6b6a66, 0.92, 0.03);
+  kerbMat.vertexColors = true;
   const M = {
-    sidewalk: mat(0x8c8a84, 0.93, 0.02),
-    kerb: prop(0x6b6a66, 0.9, 0.04),
+    sidewalk: new THREE.MeshStandardMaterial({
+      color: 0x92908a,
+      map: concreteMaps?.map ?? null,
+      roughness: 0.95,
+      roughnessMap: concreteMaps?.roughnessMap ?? null,
+      metalness: 0.02,
+    }),
+    kerb: kerbMat,
     edgeLine: prop(0xe8e4d8, 0.7, 0.02),
     grass: mat(0x6f8a4a, 0.97, 0), // light enough to stay green, not a black hole, under the night lamps
     dirt: mat(0x6f6252, 0.97, 0),
@@ -136,15 +174,15 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
     const cx = ns ? r.x + run.side * off : r.x + mid;
     const cz = ns ? r.z + mid : r.z + run.side * off;
     b.box(ns ? SIDEWALK_W : len, SIDEWALK_TOP, ns ? len : SIDEWALK_W, M.sidewalk, cx, SIDEWALK_TOP / 2, cz);
-    // kerb lip on the road edge
+    // kerb lip on the road edge (baked gutter-contact AO)
     const kx = ns ? r.x + run.side * ((r.width / 2) + 0.1) : cx;
     const kz = ns ? cz : r.z + run.side * ((r.depth / 2) + 0.1);
-    b.box(ns ? 0.2 : len, SIDEWALK_TOP + 0.03, ns ? len : 0.2, M.kerb, kx, (SIDEWALK_TOP + 0.03) / 2, kz);
+    b.box(ns ? 0.2 : len, SIDEWALK_TOP + 0.03, ns ? len : 0.2, M.kerb, kx, (SIDEWALK_TOP + 0.03) / 2, kz, 0, 0, 0.68);
     // paving joints every 3 m
     for (let t = run.a + 1.5; t < run.b; t += 3) {
       const jx = ns ? cx : r.x + t;
       const jz = ns ? r.z + t : cz;
-      b.box(ns ? SIDEWALK_W - 0.3 : 0.05, 0.004, ns ? 0.05 : SIDEWALK_W - 0.3, M.kerb, jx, SIDEWALK_TOP + 0.002, jz);
+      b.quad(ns ? SIDEWALK_W - 0.3 : 0.05, ns ? 0.05 : SIDEWALK_W - 0.3, M.kerb, jx, SIDEWALK_TOP + 0.004, jz);
     }
   }
   // solid white edge lines, 0.5 m inside each road edge, broken at junctions (same width everywhere)
@@ -166,7 +204,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
           if (end - start >= 2) {
             const m = (start + end) / 2;
             const len = end - start;
-            b.box(ns ? 0.16 : len, 0.012, ns ? len : 0.16, M.edgeLine, ns ? x : r.x + m, 0.031, ns ? r.z + m : z);
+            b.quad(ns ? 0.16 : len, ns ? len : 0.16, M.edgeLine, ns ? x : r.x + m, 0.037, ns ? r.z + m : z);
           }
           start = null;
         }
@@ -189,7 +227,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
   const litter: PropFn = (x, z, yaw) => {
     for (let i = 0; i < 3; i++) {
       const [px, pz] = local(x, z, yaw, (rand() - 0.5) * 1.6, (rand() - 0.5) * 1.2);
-      if (rand() < 0.6) b.box(0.22, 0.01, 0.16, M.paper, px, y0 + 0.006, pz, rand() * 6);
+      if (rand() < 0.6) b.quad(0.22, 0.16, M.paper, px, y0 + 0.011, pz, rand() * 6);
       else b.add(UNIT_CYL, M.can, px, y0 + 0.035, pz, rand() * 6, 0.07, 0.12, 0.07, Math.PI / 2);
     }
   };
@@ -262,7 +300,9 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
         cx >= district.minX && cx <= district.maxX && cz >= district.minZ && cz <= district.maxZ
       )) continue;
       const corners = [[x, z], [x + CELL, z], [x, z + CELL], [x + CELL, z + CELL], [cx, cz]];
-      const free = corners.every(([px, pz]) =>
+      // the patches are flat: on a slope (the islands' shores) they would hang over the ground people walk on
+      const level = corners.every(([px, pz]) => Math.abs((city.terrain && sampleHeightfield(city.terrain, px, pz)?.y) ?? 0) < 0.05);
+      const free = level && corners.every(([px, pz]) =>
         !inRoad(px, pz, SIDEWALK_W + 0.6) &&
         !inCanal(pz, 3) &&
         !buildingRects.some((r) => inRect({ x0: r.x0 - 1, x1: r.x1 + 1, z0: r.z0 - 1, z1: r.z1 + 1 }, px, pz)) &&
@@ -275,7 +315,7 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
       cellKinds.set(`${x},${z}`, m);
       b.box(CELL, 0.03, CELL, m, cx, 0.015, cz);
       if (m === M.lotTar) {
-        for (let s = 0; s < 3; s++) b.box(0.12, 0.006, 4.2, M.lotLine, x + 1 + s * 2.2, 0.033, cz);
+        for (let s = 0; s < 3; s++) b.quad(0.12, 4.2, M.lotLine, x + 1 + s * 2.2, 0.036, cz);
       } else if (m === M.grass && rand() < 0.3) {
         b.add(UNIT_BUSH, M.bush, cx + (rand() - 0.5) * 3, 0.35, cz + (rand() - 0.5) * 3, rand() * 6, 1.2, 0.8, 1.2);
       } else if (m === M.dirt && rand() < 0.25) {
@@ -296,6 +336,9 @@ export function buildStreetDressing(city: CityConfig): StreetDressing {
     if (!same(1, 0)) b.box(RIM, 0.06, CELL, M.sidewalk, x + CELL - RIM / 2, 0.03, z + CELL / 2);
   }
 
-  b.build(root);
+  const NO_SHADOW = new Set<THREE.Material>([
+    M.sidewalk, M.kerb, M.edgeLine, M.grass, M.dirt, M.gravel, M.lotTar, M.lotLine, M.paper, M.can,
+  ]);
+  b.build(root, NO_SHADOW);
   return { group: root, props, litterGroups };
 }
