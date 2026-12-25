@@ -56,6 +56,25 @@ export function gpsCurbPoint(city: CityConfig, waypoint: { x: number; z: number 
   return best;
 }
 
+/** How far `p` is from the straight stretch between `a` and `b`. */
+function distToStretch(p: { x: number; z: number }, a: { x: number; z: number }, b: { x: number; z: number }): number {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
+}
+
+/**
+ * The route goes corner to corner, but you start and stop part-way along a road. Leaves out a first corner that is
+ * behind you and a last one that is past where you turn off, so the line never doubles back.
+ */
+export function trimRoute<T extends { x: number; z: number }>(route: readonly T[], from: { x: number; z: number } | null, curb: { x: number; z: number }): T[] {
+  const ON_ROAD_M = 8;
+  const out = [...route];
+  if (out.length > 1 && distToStretch(curb, out[out.length - 2], out[out.length - 1]) < 1) out.pop();
+  if (from && out.length && distToStretch(from, out[0], out[1] ?? curb) < ON_ROAD_M) out.shift();
+  return out;
+}
+
 /** Named places the full map marks and lets you pin by name (what the old paper map showed). */
 export function gpsPlaces(city: CityConfig): GpsPlace[] {
   const places: GpsPlace[] = [
@@ -474,8 +493,9 @@ export class GpsMinimap {
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(mapX(player.x), mapZ(player.z));
-        for (const node of this.route) ctx.lineTo(mapX(node.x), mapZ(node.z));
         const curb = gpsCurbPoint(city, waypoint);
+        // on a roof or ramp the way down comes first, so nothing is skipped there
+        for (const node of trimRoute(this.route, gpsExit(city, player) ? null : player, curb)) ctx.lineTo(mapX(node.x), mapZ(node.z));
         ctx.lineTo(mapX(curb.x), mapZ(curb.z));
         ctx.lineTo(mapX(waypoint.x), mapZ(waypoint.z));
         // dark casing under the gold line so the route reads on pale roads
