@@ -4693,7 +4693,7 @@ export class GameSimulation {
     }
 
     const friend = this.friendBeside(local);
-    if (friend) return handOverPrompt(local, friend, this.items, this.sharedLoot);
+    if (friend) return handOverPrompt(local, friend, this.items, this.sharedLoot) ?? this.friendCars.prompt(local, this.roomSync.peers);
 
     for (const a of this.agents) {
       if (a.id === local.id || !a.alive || a.isPolice || a.isFleetDriver || a.botHostileToLocal) continue;

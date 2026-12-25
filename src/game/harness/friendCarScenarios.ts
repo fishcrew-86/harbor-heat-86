@@ -66,7 +66,7 @@ export const friendCarScenarios: { name: string; run: () => void }[] = [
     const car = drive(a);
     a.press('enter_exit');
     room.tick(0.5);
-    onFoot(a, STREET.x + 12, STREET.z - 14);
+    me(b).activeSlot = 2; // nothing in hand to give Vinnie, who still stands there
     onFoot(b, car.pos.x + 3, car.pos.z, -Math.PI / 2);
     room.tick(1.5, [[b, { throttle: 1 }]]);
     const half = VEHICLE_ARCHETYPES[car.archetype].width / 2;
