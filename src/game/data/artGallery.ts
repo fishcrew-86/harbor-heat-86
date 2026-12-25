@@ -128,7 +128,7 @@ const decks: DeckSlabDef[] = [
 ];
 
 const stair = { category: 'return', width: 3, length: 12, approachClearance: 3.2, color: 0x6c7173, stripeColor: 0x3aa7a3,
-  launchImpulse: 1, solidBase: false, stairs: true } as const;
+  solidBase: false, stairs: true } as const;
 const ramps: RampDef[] = [
   { ...stair, id: 'gal_grand_stair', name: 'Gallery grand stair', ...at(-8.2, STAIR_Z), width: 2.4,
     baseY: 0, topY: UPPER, dirX: -1, dirZ: 0, solidBase: true, color: 0x8a7a66, landingTargetId: 'gal_balcony_west' },

@@ -119,7 +119,7 @@ import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, 
 import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
-import { computeBotVehicleInput, driveToLane, inspectionChance } from './botAI';
+import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
 import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
 import {
   cashInCarriedItems,
@@ -1336,8 +1336,10 @@ export class GameSimulation {
       gear: 1,
       rpm: 0.2,
       airTilt: 0,
-      suspension: 0,
-      suspensionVel: 0,
+      pitchVel: 0,
+      rollVel: 0,
+      yawVel: 0,
+      wheelTravel: [0, 0, 0, 0],
       drifting: false,
       grounded: true,
       health: spec.maxHealth,
@@ -2467,8 +2469,10 @@ export class GameSimulation {
       gear: 1,
       rpm: 0.2,
       airTilt: 0,
-      suspension: 0,
-      suspensionVel: 0,
+      pitchVel: 0,
+      rollVel: 0,
+      yawVel: 0,
+      wheelTravel: [0, 0, 0, 0],
       drifting: false,
       grounded: true,
       health: spec.maxHealth,
@@ -2561,8 +2565,10 @@ export class GameSimulation {
       gear: 1,
       rpm: 0.2,
       airTilt: 0,
-      suspension: 0,
-      suspensionVel: 0,
+      pitchVel: 0,
+      rollVel: 0,
+      yawVel: 0,
+      wheelTravel: [0, 0, 0, 0],
       drifting: false,
       grounded: true,
       health: spec.maxHealth,
@@ -2991,6 +2997,9 @@ export class GameSimulation {
       run.driver.freightGoal = run.step(this.career, dt, this.fleetRoll, this.sandbox.pushEvent);
     }
     const fleet = this.traffic ?? this.patrolFleet;
+    // Bots steer round each other's cars as well as the traffic, or two that meet nose to nose push for ever
+    const bots = this.vehicles.filter((v) => v.driverId && v.driverId !== local.id && this.agents.some((a) => a.id === v.driverId && a.isBot))
+      .map((v) => ({ id: v.id, pos: v.pos, vel: v.vel, radius: VEHICLE_ARCHETYPES[v.archetype].length / 2 }));
     const solo = this.population && this.roomSync.isHost && !this.roomSync.peers.size;
     const walkers = fleet && this.population ? this.population.people.map(p => p.pos) : [];
     for (const v of this.vehicles) {
@@ -3041,7 +3050,7 @@ export class GameSimulation {
             this.elapsedSec,
             this.career.activeRaid,
             !!patrol,
-            fleet?.cars,
+            [...(fleet?.cars ?? []), ...bots.filter((b) => b.id !== v.id)],
             this.perception.zones,
             this.perception.tracked?.pos
           );
@@ -3055,6 +3064,8 @@ export class GameSimulation {
             this.initializedPatrols.add(v);
             patrol.releasePatrol(v);
           }
+          // a cruiser boxing the player in keeps pushing; anywhere else a wedged bot backs out
+          if (cmd && distXZ(v.pos, local.pos) > 10) cmd = unwedge(v, cmd, dt);
           this.noCarBoxes ??= closedToCars(this.city);
           const walls = bot.isFleetDriver ? activeColliders : [...activeColliders, ...closedTo(v, this.noCarBoxes)];
           if (cmd) stepVehiclePhysics(v, cmd, this.city, walls, dt, false);
