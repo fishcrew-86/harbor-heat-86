@@ -591,7 +591,7 @@ function packHome(c: CareerEconomyState) {
   for (const kind of ['moving_box', 'moving_crate'] as const) {
     const large = kind === 'moving_crate';
     const furniture = c.placedHideoutItems.filter(i => bulky(i.kind) === large)
-      .map(({ id, kind, value, printer }) => ({ id, kind, value, printer }));
+      .map(({ id, kind, value, printer, trashCount }) => ({ id, kind, value, printer, trashCount }));
     const hidden = c.hiddenItems.filter(i => bulky(i.kind) === large);
     const gear = large ? [] : c.storedGear.filter(g => g.hidden);
     const cash = large ? 0 : c.safeDirtyCash;

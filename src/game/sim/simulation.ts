@@ -120,6 +120,7 @@ import {
   cashInCarriedItems,
   createItem,
   dropActiveItem,
+  fillTrashBag,
   getActiveItem,
   giveItemToAgent,
   handOffActiveItem,
@@ -2148,6 +2149,7 @@ export class GameSimulation {
     const pid = this.nextId('placed');
     let placedValue = ITEM_TEMPLATES[p.kind]?.value ?? 0;
     let printer: ItemEntity['printer'];
+    let trashCount: number | undefined;
 
     if (p.source === 'inventory') {
       const idx = this.career.placeableInventory.findIndex((x) => x.id === p.sourceId);
@@ -2160,6 +2162,8 @@ export class GameSimulation {
       const entity = createItem(p.kind, { x: p.x, y: p.y, z: p.z });
       entity.value = placedValue;
       printer = entity.printer = inv.printer ?? entity.printer;
+      fillTrashBag(entity, inv.trashCount);
+      trashCount = entity.trashCount;
       entity.yaw = p.yaw;
       entity.placedHideoutItemId = pid;
       this.items.push(entity);
@@ -2179,6 +2183,7 @@ export class GameSimulation {
       entity.placedHideoutItemId = pid;
       placedValue = entity.value;
       printer = entity.printer;
+      trashCount = entity.trashCount;
     }
 
     if (isEssential(p.kind)) {
@@ -2195,6 +2200,7 @@ export class GameSimulation {
       z: p.z,
       yaw: p.yaw,
       printer,
+      trashCount,
     });
     this.savePrinters();
     this.sandbox.pushEvent(
@@ -2758,6 +2764,7 @@ export class GameSimulation {
       item.yaw = placed.yaw;
       item.placedHideoutItemId = placed.id;
       placed.printer = item.printer = placed.printer ?? item.printer;
+      fillTrashBag(item, placed.trashCount);
       this.items.push(item);
     }
 
@@ -3523,6 +3530,7 @@ export class GameSimulation {
     dropped.placedHideoutItemId = id;
     this.career.placedHideoutItems.push({
       id, hideoutId: hideout.id, kind: dropped.kind, value: dropped.value, ...spot, yaw: dropped.yaw, printer: dropped.printer,
+      trashCount: dropped.trashCount,
     });
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(
