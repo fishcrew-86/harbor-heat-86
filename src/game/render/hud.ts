@@ -747,7 +747,7 @@ export class GameHUD {
         <div class="sr-speed-row">
           <span class="sr-speed">${sevenSeg(kmhStr, 30)}<span class="sr-vh">${kmh}</span></span>
           <span class="sr-unit">KM/H</span>
-          ${spec.air
+          ${spec.air && v.disabled ? '' /* no room beside DISABLED, and it isn't going anywhere */ : spec.air
             ? `<span class="sr-gear"><small>ALT M</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>${
               !v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : ''}`
             : `<span class="sr-gear"><small>GEAR</small>${gearLabel}</span>`}
