@@ -10,6 +10,7 @@ import crew6Url from '../../assets/models/crew_6.glb?url';
 import { glowsAtNight } from './atmosphere';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
 import { addOccludedSilhouette, setMasked, type AgentRig } from './entityMeshes';
+import { prewarmAsyncSubtree } from './shaderWarmup';
 
 /** The crew's Blender-built bodies (art/baku/crew.js, #341), fitted onto the joints of the box body. */
 const CREW_URL: Record<CrewModel, string> = { 1: crew1Url, 2: crew2Url, 3: crew3Url, 4: crew4Url, 5: crew5Url, 6: crew6Url };
@@ -108,4 +109,5 @@ export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
   rig.root.userData.cabinLit = false; // new parts wear the outdoor paint
   setMasked(rig, masked);
   if (outlined) addOccludedSilhouette(rig);
+  prewarmAsyncSubtree(rig.root, false);
 }
