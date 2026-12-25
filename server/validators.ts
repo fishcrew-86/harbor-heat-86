@@ -9,6 +9,8 @@ const MAX_CAREER_BYTES = 256_000;
 const MAX_GLASS_BATCH = 64;
 const MAX_BRIDGE_IDS = 16;
 const MAX_DOOR_HOLD_SEC = 60;
+const MAX_HEIST_HITS = 32;
+const MAX_LOCKDOWN_SEC = 600;
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isNonEmptyStr = (v: unknown, maxLen: number): v is string =>
@@ -50,6 +52,11 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
+  if (isValidId(p.heist)) out.heist = p.heist;
+  if (p.heistHits && typeof p.heistHits === 'object') {
+    const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
+    if (hits.length) out.heistHits = Object.fromEntries(hits);
+  }
   return out;
 }
 

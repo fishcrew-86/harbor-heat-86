@@ -25,8 +25,8 @@ It builds the game, starts the server and prints a crew code with an invite link
 
 ## What friends share so far
 
-- Shared: seeing each other walk, drive and ride along, names and pins on the map, bays, doors, broken windows and locked bridges.
-- Not yet: items, police, pedestrians, shops, heists, the clock and saves. Each player's game still has its own.
+- Shared: seeing each other walk, drive and ride along, names and pins on the map, bays, doors, broken windows, locked bridges, and which heist spots are being robbed or have just been.
+- Not yet: items, police, pedestrians, shops, the clock and saves. Each player's game still has its own.
 
 ## How it fits together
 
