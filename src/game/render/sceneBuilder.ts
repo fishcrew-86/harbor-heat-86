@@ -32,6 +32,8 @@ import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { keepCockpitsDry } from './boatMesh';
+import { tunnelFootprints } from '../sim/belowGround';
+import { buildTunnels, openingEdges, roundOpenings } from './tunnelMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
@@ -1018,6 +1020,10 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
   });
   const isNatural = (cell: number) => naturalDistricts.some((area) => vx[cell] >= area.minX && vx[cell] <= area.maxX && vz[cell] >= area.minZ && vz[cell] <= area.maxZ);
 
+  const holes = openingEdges(city.tunnels ?? []);
+  /** Does a hole reach into the squares between these two grid corners? */
+  const cutsInto = (h: (typeof holes)[number], from: number, to: number) => h.x1 > vx[from] && h.x0 < vx[to] && h.z1 > vz[from] && h.z0 < vz[to];
+
   const CHUNK_QUADS = 30;
   const BLOCK_QUADS = 10;
   const maxRows = field.rows - 1;
@@ -1032,6 +1038,8 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
       const paved: number[] = [];
       const natural: number[] = [];
       const localIndex = new Map<number, number>();
+      const holed = holes.filter((h) => h.x1 > vx[cr0 * field.columns + cc0] && h.x0 < vx[cr0 * field.columns + ccEnd] &&
+        h.z1 > vz[cr0 * field.columns + cc0] && h.z0 < vz[crEnd * field.columns + cc0]);
       const pushVert = (cell: number): number => {
         const hit = localIndex.get(cell);
         if (hit !== undefined) return hit;
@@ -1051,7 +1059,7 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
           const rRef = cr[ref];
           const gRef = cg[ref];
           const bRef = cb[ref];
-          let flatUniform = true;
+          let flatUniform = !holed.some((h) => cutsInto(h, ref, r1 * field.columns + c1));
           for (let r = r0; r <= r1 && flatUniform; r++) {
             for (let c = c0; c <= c1; c++) {
               const cell = r * field.columns + c;
@@ -1076,6 +1084,19 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
               for (let c = c0; c < c1; c++) {
                 const cell = r * field.columns + c;
                 const below = cell + field.columns;
+                const cutting = holed.filter((h) => cutsInto(h, cell, below + 1));
+                if (cutting.length) {
+                  // the street stops exactly at a tunnel's opening
+                  for (const [x0, x1, z0, z1] of roundOpenings([vx[cell], vx[cell + 1], vz[cell], vz[below]], cutting)) {
+                    const at = positions.length / 3;
+                    for (const [x, z] of [[x0, z0], [x0, z1], [x1, z0], [x1, z1]]) {
+                      positions.push(x, sampleHeightfield(field, x, z)?.y ?? vy[cell], z);
+                      colors.push(cr[cell], cg[cell], cb[cell]);
+                    }
+                    indices.push(at, at + 1, at + 2, at + 2, at + 1, at + 3);
+                  }
+                  continue;
+                }
                 const tl = pushVert(cell);
                 const bl = pushVert(below);
                 const tr = pushVert(cell + 1);
@@ -1139,6 +1160,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   if (city.terrain) {
     addHeightfield(root, city.terrain, city);
+    if (city.tunnels) root.add(buildTunnels(city.tunnels));
   } else {
     const cityDepth = city.canalMinZ - (-city.worldHalfZ - 20);
     const cityGround = new THREE.Mesh(new THREE.BoxGeometry(fullW, 2.4, cityDepth), flatMat(0x9a9992, 0.94, 0.02));
@@ -1171,7 +1193,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     })
   );
   canalWater.position.set(0, city.waterY - 0.3, canalZ);
-  keepCockpitsDry(canalWater.material);
+  keepCockpitsDry(canalWater.material, tunnelFootprints(city.tunnels ?? []));
   root.add(canalWater);
 
   // Canal Landing Apron stripe on South Outskirts Shore opposite Secret Canal Stunt Crossing (x=62, z=104..116)

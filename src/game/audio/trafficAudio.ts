@@ -2,7 +2,8 @@ import type { Vec3 } from '../data/types';
 import type { TrafficFleet } from '../sim/traffic';
 
 type Car = Pick<TrafficFleet['cars'][number], 'id' | 'pos' | 'speed' | 'vel' | 'obstructed'>;
-type Listener = { position: Vec3; rightX: number; rightZ: number };
+/** `through`: how much of a sound at a place gets to the ear, 1 when left out (a street heard from a tunnel, #643) */
+type Listener = { position: Vec3; rightX: number; rightZ: number; through?: (pos: Vec3) => number };
 
 export function audibleTraffic(cars: readonly Car[], listener: Listener) {
   const nearby = [];
@@ -11,7 +12,7 @@ export function audibleTraffic(cars: readonly Car[], listener: Listener) {
     const d = Math.hypot(x, car.pos.y-listener.position.y, z);
     if (d >= 55) continue;
     const range = Math.max(3, d);
-    nearby.push({ car, d, level: (1-d/55) / (1+(d/12)**2),
+    nearby.push({ car, d, level: (1-d/55) / (1+(d/12)**2) * (listener.through?.(car.pos) ?? 1),
       pan: 0.85*(x*listener.rightX+z*listener.rightZ)/range,
       doppler: 343/(343+(x*car.vel.x+z*car.vel.z)/range) });
   }
