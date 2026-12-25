@@ -1,3 +1,4 @@
+import { FREIGHT_JOBS } from '../data/economyConfig';
 import { GUNS } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { DEAD_DROP_NAMES, DEAD_DROPS } from '../data/placements';
@@ -101,7 +102,9 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     welcome: shape({ opened: flag, read: amount }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
-    activeFreightJob: maybe(shape({ id: text, kind: oneOf({ pallet: 1, taxi: 1 }), title: text, pickupNodeId: text, dropoffNodeId: text, payoutClean: amount,
+    // the first jobs had no kind, and called their pay something else
+    activeFreightJob: maybe(shape({ id: text, kind: (v) => (v === 'taxi' ? v : 'pallet'), title: text, pickupNodeId: text, dropoffNodeId: text,
+      payoutClean: (v) => (v === undefined ? FREIGHT_JOBS[0].payoutClean : amount(v, '')),
       traveled: maybe(amount), transitSec: maybe(amount) })),
     activeSmuggleRun: maybe(shape({ dropSiteId: text, dropName: text, crates: amount, delivered: amount, payPerCrate: amount })),
     streetOrders: (v) => {
