@@ -301,6 +301,18 @@ function pushStairBase(r: RampDef, boxes: SolidBox[]): void {
   }
 }
 
+/** The widest vehicle radius (vehicleConfig.ts), and how far up its collision body starts */
+const WIDEST_CAR = 1.9;
+const CAR_STEP = 0.5;
+
+/** How much lower a building's box stops when a steep ramp leads onto its roof, or a car's nose meets the wall before its middle is up */
+function roofEdgeGive(city: CityConfig, b: BuildingDef): number {
+  if (!b.roofDriveable) return 0;
+  return Math.max(0, ...city.ramps
+    .filter((r) => r.category === 'return' && r.landingTargetId === b.id)
+    .map((r) => WIDEST_CAR * (r.topY - r.baseY) / r.length - CAR_STEP + 0.05));
+}
+
 /** In the ids of the overhead signs' legs; the civilians' walking grid leaves these out (bakeNav.ts) */
 export const SIGN_LEG = '_sign_leg_';
 
@@ -319,7 +331,7 @@ export function buildSolidColliders(city: CityConfig): SolidBox[] {
   }
 
   for (const b of city.buildings) {
-    const top = b.baseY + b.height;
+    const top = b.baseY + b.height - roofEdgeGive(city, b);
     if (b.interior) {
       pushHollowBuildingWalls(b, boxes, top);
     } else {

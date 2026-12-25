@@ -100,4 +100,19 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(!wrong.length, `stopped on ${wrong.join(', ')}`);
     },
   },
+  {
+    name: 'world: the Terrace Exit Ramp takes a car, a van and the biggest truck up onto the roof',
+    run: (h) => {
+      const r = h.sim.city.ramps.find((q) => q.id === 'ramp_terrace_return')!;
+      const car = h.sim.getLocalVehicle()!;
+      const foot = spot(r, -r.length / 2 - 3, 0);
+      for (const id of ['sedan', 'van', 'truck'] as const) {
+        car.archetype = id;
+        h.cheatTeleport(foot.x, foot.z, 0, Math.atan2(r.dirX, r.dirZ));
+        const past = () => (car.pos.x - r.x) * r.dirX + (car.pos.z - r.z) * r.dirZ - r.length / 2;
+        for (let i = 0; i < 900 && past() < 4; i++) h.hold({ throttle: 0.5 }, TICK);
+        expect(past() >= 4 && car.pos.y > r.topY - 0.2, `the ${id} stopped ${(-past()).toFixed(1)} m short of the roof`);
+      }
+    },
+  },
 ];
