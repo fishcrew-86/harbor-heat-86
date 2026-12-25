@@ -33,6 +33,8 @@ export class SharedLoot {
   /** Had by this player, so it's shared once it lies on the ground. Crates the town puts out are everyone's own. */
   private readonly mine = new WeakSet<ItemEntity>();
   private readonly got = new Set<string>();
+  /** What the server said before the first step: only then is a resumed session (#565) in place */
+  private early: LootMessage[] | null = [];
   private count = 0;
   private readonly visit = Math.random().toString(36).slice(2, 10);
 
@@ -40,6 +42,8 @@ export class SharedLoot {
     private readonly room: Room,
     private readonly receive: (item: ItemEntity) => void,
     private readonly say: (text: string) => void,
+    /** What this player has just changed. Written before the server's side of it can be forgotten by a crash. */
+    private readonly save: () => void,
   ) {}
 
   /** This player's, though it never was in their hands: a bag that landed at their feet */
@@ -53,6 +57,15 @@ export class SharedLoot {
       if (sec <= dt) this.asked.delete(id);
       else this.asked.set(id, sec - dt);
     }
+    for (const item of items) {
+      if (!item.lootOffer || item.consumed || this.offered.has(item.lootOffer)) continue;
+      // from before a reload: it may be the town's by now, or a friend's
+      this.offered.set(item.lootOffer, item);
+      this.sendOffer(item.lootOffer, item);
+    }
+    const early = this.early ?? [];
+    this.early = null;
+    for (const msg of early) this.hear(msg);
     const offered = new Set(this.offered.values());
     for (const item of items) {
       if (item.consumed || item.townLootId) continue;
@@ -69,7 +82,13 @@ export class SharedLoot {
 
   private offer(item: ItemEntity): void {
     const id = `${this.room.peerId}-${this.visit}-${++this.count}`;
+    item.lootOffer = id;
     this.offered.set(id, item);
+    this.sendOffer(id, item);
+    this.save();
+  }
+
+  private sendOffer(id: string, item: ItemEntity): void {
     this.room.sendLoot({ type: 'loot_drop', item: toWire(id, item) });
   }
 
@@ -91,6 +110,7 @@ export class SharedLoot {
   }
 
   hear(msg: LootMessage): void {
+    if (this.early) return void this.early.push(msg);
     switch (msg.type) {
       case 'loot': {
         const there = new Set(msg.items.map((i) => i.id));
@@ -98,7 +118,7 @@ export class SharedLoot {
         for (const wire of msg.items) this.add(wire);
         this.asked.clear();
         // not on the list: the server never heard of it, or somebody has it already. It knows which.
-        for (const [id, item] of this.offered) this.room.sendLoot({ type: 'loot_drop', item: toWire(id, item) });
+        for (const [id, item] of this.offered) this.sendOffer(id, item);
         break;
       }
       case 'loot_added':
@@ -116,7 +136,7 @@ export class SharedLoot {
           if (!picked) return;
           this.ground.delete(id);
           this.offered.delete(id);
-          picked.townLootId = undefined;
+          picked.townLootId = picked.lootOffer = undefined;
           this.mine.add(picked);
           this.receive(picked);
           return;
@@ -128,7 +148,9 @@ export class SharedLoot {
       case 'loot_refused': {
         const item = this.offered.get(msg.id);
         this.offered.delete(msg.id);
-        if (item) this.mine.delete(item);
+        if (!item) break;
+        this.mine.delete(item);
+        item.lootOffer = undefined;
         break;
       }
     }
@@ -140,13 +162,14 @@ export class SharedLoot {
     this.offered.delete(wire.id);
     if (!item) return;
     item.townLootId = wire.id;
+    item.lootOffer = undefined;
     this.ground.set(wire.id, item);
   }
 
   private remove(id: string, item: ItemEntity): void {
     this.ground.delete(id);
     this.offered.delete(id);
-    item.townLootId = undefined;
+    item.townLootId = item.lootOffer = undefined;
     item.consumed = true;
   }
 }
