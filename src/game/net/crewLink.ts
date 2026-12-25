@@ -134,7 +134,7 @@ export class CrewLink implements RoomTransport {
     switch (msg.type) {
       case 'welcome':
         for (const peer of msg.onlinePeers) tell({ type: 'state', payload: asPacket(peer) });
-        if (msg.brokenGlassIds.length) tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });
+        tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });
         tell({ type: 'loot', items: msg.loot });
         if (this.lost) this.say('Back with the crew.');
         this.lost = false;

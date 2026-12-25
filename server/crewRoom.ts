@@ -6,7 +6,7 @@ import {
   type ServerMessage,
 } from './types';
 import { emptyLoot, TownLoot } from './townLoot';
-import { isValidId, normalizeCrewCode, validateClientMessage } from './validators';
+import { isValidId, MAX_BROKEN_GLASS, normalizeCrewCode, validateClientMessage } from './validators';
 
 export interface RoomClient {
   readonly sessionId: string;
@@ -199,12 +199,11 @@ export class CrewRoom {
         this.broadcast({ type: 'peer_leave', peerId: session.playerId }, client.sessionId);
         break;
       }
-      case 'glass': {
-        if (!this.mayHost(session)) return;
+      case 'glass': { // anyone's: whoever is first breaks it, and a second time changes nothing
         const seen = new Set(this.saveState.brokenGlassIds);
         const added: string[] = [];
         for (const id of msg.ids) {
-          if (!seen.has(id)) {
+          if (!seen.has(id) && seen.size < MAX_BROKEN_GLASS) {
             seen.add(id);
             this.saveState.brokenGlassIds.push(id);
             added.push(id);

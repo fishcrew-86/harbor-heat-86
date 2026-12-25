@@ -552,7 +552,7 @@ export class GameSimulation {
     this.doors = [...buildGarageDoors(this.city), ...buildSwingDoors(this.city), ...buildSecurityDoors(this.city)].map((def) => ({ def, open: 0, hold: 0, moving: 0 }));
     this.glass = new ShopGlass(this.city, this.doors, pane => {
       this.perception.notice('glass', pane);
-      this.roomSync.sendGlassBreak(pane.id);
+      this.roomSync.sendGlassBreak([pane.id]);
     });
     this.doorColliders = buildDoorColliders(this.doors);
     this.elevators = new Elevators(this.city);
@@ -2995,7 +2995,8 @@ export class GameSimulation {
       const patrol = solo && driver && driver.alive && driver.isBot && !driver.isFleetDriver &&
         !v.disabled && !v.impounded ? fleet : undefined;
       if (!patrol) fleet?.releasePatrol(v);
-      if (this.roomSync.isHost && !v.impounded) this.glass.ram(v, dt);
+      // everyone's own cars break windows, but only the host's traffic does: friends can't see yours
+      if ((this.roomSync.isHost || !(driver && driver.isBot)) && !v.impounded) this.glass.ram(v, dt);
       if (v.driverId === local.id) {
         stepVehiclePhysics(v, input, this.city, activeColliders, dt, canFreeRecover, callbacks);
       } else if (v.driverId) {
@@ -3449,8 +3450,8 @@ export class GameSimulation {
         if (burst) this.burstReportedSec = this.elapsedSec;
         this.perception.notice(suppressed ? 'suppressed' : 'shot', muzzle);
       }
-      for (const hit of hits) this.glass.shoot(muzzle, hit.point);
     }
+    for (const hit of hits) this.glass.shoot(muzzle, hit.point);
   }
 
   private castBullet(world: RayWorld, local: AgentState, origin: Vec3, dir: Vec3, minDist: number, maxRange: number): RayHit {

@@ -6,7 +6,8 @@ const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
 const MAP_ID_RE = /^[a-zA-Z0-9_:./~-]{1,96}$/;
 const MAX_CHAT_LEN = 200;
 const MAX_CAREER_BYTES = 256_000;
-const MAX_GLASS_BATCH = 64;
+/** More than the map has panes. The server can't tell made-up ones from real ones, so it also remembers no more than this. */
+export const MAX_BROKEN_GLASS = 1000;
 const MAX_BRIDGE_IDS = 16;
 const MAX_DOOR_HOLD_SEC = 60;
 const MAX_HEIST_HITS = 32;
@@ -180,7 +181,7 @@ export function validateClientMessage(
       return { ok: true, msg: { type: 'bridge_smashed', bridgeId: m.bridgeId } };
     }
     case 'glass': {
-      if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_GLASS_BATCH) {
+      if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {
         return { ok: false, error: 'invalid_glass_ids' };
       }
       const ids: string[] = [];
