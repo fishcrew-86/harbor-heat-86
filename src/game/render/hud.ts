@@ -949,6 +949,15 @@ export class GameHUD {
       .sr-tape-obj-off svg { animation: sr-blink 1s steps(2) infinite; }
       @keyframes sr-blink { 50% { opacity: 0.3; } }
       .sr-compass-alerts { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+      /* here the job card and wallet push the compass off centre: its alerts and the bridge banner stay under it, and the place name still fits */
+      @media (min-width: 961px) and (max-width: 1100px) {
+        .sr-compass-alerts, .sr-hud .sr-banner { left: calc(50% + 79px); }
+        .sr-hud .sr-banner { zoom: 0.8; top: 116px; }
+        .sr-cardinal { flex-basis: 58px; }
+        .sr-heat-lbl { letter-spacing: 0.02em; }
+        .sr-cmp-row { gap: 6px; }
+        .sr-district .sr-chrome { font-size: 11px; letter-spacing: 0; }
+      }
       .sr-banner { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); display: none; align-items: stretch; white-space: nowrap; pointer-events: none; box-shadow: 5px 5px 0 rgba(5,2,10,0.6); }
       .sr-banner::before, .sr-banner::after { content: ''; width: 18px; background: repeating-linear-gradient(-45deg, #160b24 0 5px, #ffd23f 5px 10px); }
       .sr-banner-head { padding: 7px 12px 6px; background: #e0173f; color: #fff; font: italic 900 17px/1 var(--hh-display); letter-spacing: 0.06em; text-shadow: 2px 2px 0 #5c0718; }
