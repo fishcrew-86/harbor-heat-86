@@ -48,6 +48,8 @@ const DEPLOY_MIN_SPEED = 8;
 /** A cruiser goes for the PIT within this range of a car moving faster than PIT_MIN_SPEED */
 const PIT_RANGE_M = 28;
 const PIT_MIN_SPEED = 6;
+/** Bot cars stop this far short of a blockade (m) */
+const HOLD_SHORT_M = 3;
 
 function flat(a: { x: number; z: number }, b: { x: number; z: number }): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
@@ -119,7 +121,7 @@ export class PoliceResponse {
   }
 
   /** Lay down and clear roadblocks, and shred the tyres of cars that cross a spike strip */
-  public step(city: CityConfig, heat: number, localCar: VehicleState | null, vehicles: readonly VehicleState[], nowSec: number): PoliceResponseEvent[] {
+  public step(city: CityConfig, heat: number, localCar: VehicleState | null, vehicles: readonly VehicleState[], nowSec: number, traffic: readonly { pos: Vec3 }[] = []): PoliceResponseEvent[] {
     const events: PoliceResponseEvent[] = [];
     this.roadblocks = this.roadblocks.filter((r) =>
       r.untilSec > nowSec && heat >= (r.kind === 'blockade' ? HEAT.blockade : HEAT.spikes));
@@ -129,7 +131,13 @@ export class PoliceResponse {
       const kind: RoadblockKind | null = want('spikes') ? 'spikes' : want('blockade') ? 'blockade' : null;
       const heading = Math.atan2(localCar.vel.x, localCar.vel.z);
       const spot = kind && roadAhead(city, localCar.pos, heading, kind === 'spikes' ? T.spikesAheadM : T.blockadeAheadM);
-      if (kind && spot && !this.roadblocks.some((r) => flat(r, spot) < 20)) {
+      // Never drop a barrier on top of a car already there
+      const clear = (sp: NonNullable<typeof spot>) => ![...vehicles, ...traffic].some((v) => {
+        const across = sp.axis === 'x' ? v.pos.x - sp.x : v.pos.z - sp.z;
+        const along = sp.axis === 'x' ? v.pos.z - sp.z : v.pos.x - sp.x;
+        return Math.abs(across) < sp.half + 2 && Math.abs(along) < 6;
+      });
+      if (kind && spot && clear(spot) && !this.roadblocks.some((r) => flat(r, spot) < 20)) {
         this.roadblocks.push({ id: `${kind}_${++this.seq}`, kind, ...spot, untilSec: nowSec + T.roadblockSec });
         this.nextDeploySec = nowSec + T.deployEverySec;
         events.push({ text: kind === 'spikes' ? 'SPIKE STRIP AHEAD!' : 'POLICE BLOCKADE AHEAD!', tone: 'alert' });
@@ -156,6 +164,37 @@ export class PoliceResponse {
       const hx = r.axis === 'x' ? r.half : BLOCKADE_DEPTH / 2, hz = r.axis === 'x' ? BLOCKADE_DEPTH / 2 : r.half;
       return { id: r.id, minX: r.x - hx, maxX: r.x + hx, minY: 0, maxY: BLOCKADE_HEIGHT, minZ: r.z - hz, maxZ: r.z + hz };
     });
+  }
+
+  /** Blockades as things street traffic stops short of, so lane cars queue behind the barrier line (#47) */
+  public trafficBodies(): { pos: Vec3; vel: Vec3; radius: number }[] {
+    const out: { pos: Vec3; vel: Vec3; radius: number }[] = [];
+    for (const r of this.roadblocks) {
+      if (r.kind !== 'blockade') continue;
+      for (let u = -r.half + 1; u <= r.half - 1 + 1e-6; u += 2) {
+        out.push({ pos: { x: r.axis === 'x' ? r.x + u : r.x, y: 0, z: r.axis === 'x' ? r.z : r.z + u }, vel: { x: 0, y: 0, z: 0 }, radius: 2.2 });
+      }
+    }
+    return out;
+  }
+
+  /** A bot driver heading for a blockade brakes and stops a car's length short of it, instead of nosing into it */
+  public holdShort<C extends { throttle: number; handbrake: boolean }>(v: VehicleState, cmd: C): C {
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+    const nose = VEHICLE_ARCHETYPES[v.archetype].length / 2;
+    for (const r of this.roadblocks) {
+      if (r.kind !== 'blockade') continue;
+      const dx = r.x - v.pos.x, dz = r.z - v.pos.z;
+      const across = r.axis === 'x' ? -dx : -dz;
+      if (Math.abs(across) > r.half + 1.5) continue;
+      // distance to the barrier line along the way the car faces
+      const toLine = r.axis === 'x' ? dz : dx;
+      const facing = r.axis === 'x' ? fz : fx;
+      const ahead = toLine * Math.sign(facing || 1);
+      if (Math.abs(facing) < 0.3 || ahead < 0 || ahead - nose > HOLD_SHORT_M + Math.max(0, v.speed) * 0.6) continue;
+      return { ...cmd, throttle: ahead - nose > HOLD_SHORT_M && v.speed < 2 ? Math.min(cmd.throttle, 0.3) : Math.min(cmd.throttle, v.speed > 0.5 ? -1 : 0), handbrake: ahead - nose <= HOLD_SHORT_M };
+    }
+    return cmd;
   }
 
   /**

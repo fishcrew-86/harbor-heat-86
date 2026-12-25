@@ -20,46 +20,73 @@ function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z
   return mesh;
 }
 
-const RED = mat(0xc62828, 0.55);
-const WHITE = mat(0xf1f1ea, 0.55);
 const STEEL = mat(0x2b2f36, 0.5, 0.6);
 const SPIKE = mat(0xb8bcc4, 0.35, 0.8);
-const YELLOW = mat(0xe0b02a, 0.6);
+const BLACK = mat(0x15161a, 0.7);
 
-function makeLamp(): { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial } {
+/** Retroreflective sheeting: lit by headlights and street lamps at night, so it glows a little after dark */
+function reflective(color: number): THREE.MeshStandardMaterial {
+  const m = mat(color, 0.45);
+  m.emissive.setHex(color);
+  m.emissiveIntensity = 0;
+  return m;
+}
+const RED = reflective(0xd32020);
+const WHITE = reflective(0xf4f4ee);
+const YELLOW = reflective(0xf2c230);
+/** Reflective materials and how bright they glow at full night */
+const REFLECTIVE: [THREE.MeshStandardMaterial, number][] = [[RED, 0.55], [WHITE, 0.45], [YELLOW, 0.5]];
+
+interface Lamp {
+  mat: THREE.MeshStandardMaterial;
+  halo: THREE.SpriteMaterial;
+}
+
+function makeLamp(parent: THREE.Object3D, x: number, y: number, z: number): Lamp {
   const m = new THREE.MeshStandardMaterial({ color: 0xffa000, emissive: 0xff8a00, emissiveIntensity: 0.4, roughness: 0.4 });
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 8), m);
-  return { mesh, mat: m };
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  const halo = new THREE.SpriteMaterial({
+    map: typeof document === 'undefined' ? undefined : radialTexture(), color: 0xffa630, transparent: true,
+    opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(halo);
+  sprite.scale.setScalar(1.6);
+  sprite.position.set(x, y + 0.05, z);
+  parent.add(sprite);
+  return { mat: m, halo };
 }
 
 interface RoadblockVisual {
   group: THREE.Group;
-  lamps: THREE.MeshStandardMaterial[];
+  lamps: Lamp[];
 }
 
-/** Alternating red and white barriers across the road, with flashing amber lamps on top */
+/** One sawhorse board in short alternating red and white blocks, so it reads striped */
+function stripedBoard(parent: THREE.Object3D, len: number, h: number, y: number, phase: number): void {
+  const n = Math.max(3, Math.round(len / 0.32));
+  const w = len / n;
+  for (let i = 0; i < n; i++) {
+    parent.add(box(w * 0.98, h, 0.12, (i + phase) % 2 ? WHITE : RED, -len / 2 + (i + 0.5) * w, y, 0));
+  }
+}
+
+/** Red and white striped sawhorses across the road, with flashing amber lamps on top */
 function makeBlockade(r: Roadblock): RoadblockVisual {
   const g = new THREE.Group();
   const span = r.half * 2;
   const n = Math.max(3, Math.round(span / 2.6));
   const len = span / n - 0.12;
-  const lamps: THREE.MeshStandardMaterial[] = [];
+  const lamps: Lamp[] = [];
   for (let i = 0; i < n; i++) {
     const u = -r.half + (i + 0.5) * (span / n);
     const seg = new THREE.Group();
     seg.position.set(u, 0, 0);
-    // A sawhorse: two legs and a striped board
-    for (const s of [-1, 1]) {
-      seg.add(box(0.12, 1.0, 0.7, STEEL, s * (len / 2 - 0.15), 0.5, 0));
-    }
-    seg.add(box(len, 0.34, 0.12, i % 2 ? WHITE : RED, 0, 0.92, 0));
-    seg.add(box(len * 0.9, 0.22, 0.1, i % 2 ? RED : WHITE, 0, 0.5, 0));
-    if (i % 2 === 0) {
-      const lamp = makeLamp();
-      lamp.mesh.position.set(0, 1.2, 0);
-      seg.add(lamp.mesh);
-      lamps.push(lamp.mat);
-    }
+    for (const s of [-1, 1]) seg.add(box(0.12, 1.0, 0.7, STEEL, s * (len / 2 - 0.15), 0.5, 0));
+    stripedBoard(seg, len, 0.34, 0.92, 0);
+    stripedBoard(seg, len * 0.9, 0.22, 0.5, 1);
+    lamps.push(makeLamp(seg, 0, 1.2, 0));
     g.add(seg);
   }
   g.position.set(r.x, 0, r.z);
@@ -68,15 +95,19 @@ function makeBlockade(r: Roadblock): RoadblockVisual {
   return { group: g, lamps };
 }
 
-/** A flat yellow-and-black strip with rows of steel spikes */
+/** A flat yellow-and-black strip with rows of steel spikes, and a flashing marker lamp at each end */
 function makeSpikes(r: Roadblock): RoadblockVisual {
   const g = new THREE.Group();
   const span = r.half * 2;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(span, 0.05, 0.45), YELLOW);
-  base.position.y = 0.04;
-  base.receiveShadow = true;
-  g.add(base);
   const count = Math.floor(span / 0.35);
+  // Yellow and black blocks along the strip
+  const blocks = Math.max(6, Math.round(span / 0.6));
+  for (let i = 0; i < blocks; i++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(span / blocks, 0.05, 0.5), i % 2 ? BLACK : YELLOW);
+    b.position.set(-r.half + (i + 0.5) * (span / blocks), 0.04, 0);
+    b.receiveShadow = true;
+    g.add(b);
+  }
   const spikeGeo = new THREE.ConeGeometry(0.05, 0.16, 4);
   const spikes = new THREE.InstancedMesh(spikeGeo, SPIKE, count * 2);
   const m = new THREE.Matrix4();
@@ -87,13 +118,14 @@ function makeSpikes(r: Roadblock): RoadblockVisual {
     }
   }
   g.add(spikes);
-  // Black chevrons on the base so it reads at speed
-  for (let i = 0; i < count; i += 3) {
-    g.add(box(0.14, 0.055, 0.46, STEEL, -r.half + (i + 0.5) * (span / count), 0.045, 0));
+  const lamps: Lamp[] = [];
+  for (const s of [-1, 1]) {
+    g.add(box(0.3, 0.3, 0.3, YELLOW, s * (r.half + 0.1), 0.15, 0));
+    lamps.push(makeLamp(g, s * (r.half + 0.1), 0.42, 0));
   }
   g.position.set(r.x, 0, r.z);
   if (r.axis === 'z') g.rotation.y = Math.PI / 2;
-  return { group: g, lamps: [] };
+  return { group: g, lamps };
 }
 
 function makeHelicopter(): { root: THREE.Group; rotor: THREE.Group; tailRotor: THREE.Group; red: THREE.MeshStandardMaterial; blue: THREE.MeshStandardMaterial; lamp: THREE.Object3D } {
@@ -151,11 +183,42 @@ function makeHelicopter(): { root: THREE.Group; rotor: THREE.Group; tailRotor: T
   return { root, rotor, tailRotor, red, blue, lamp };
 }
 
-/** Soft additive cone, brightest at the lamp; length 1 along -y from its origin, scaled to reach the ground */
-function makeBeam(): { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } {
-  const geo = new THREE.CylinderGeometry(0.25, LIGHT_RADIUS * 0.9, 1, 24, 1, true);
+/**
+ * The searchlight beam: an additive cone, brightest at the lamp and fading toward the ground and toward its edges,
+ * so it reads as light (stars and signs still show through). Length 1 along -y from its origin, scaled to reach.
+ */
+function makeBeam(): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
+  const geo = new THREE.CylinderGeometry(0.2, LIGHT_RADIUS * 0.7, 1, 32, 8, true);
   geo.translate(0, -0.5, 0);
-  const m = new THREE.MeshBasicMaterial({ color: 0xfff1c8, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uColor: { value: new THREE.Color(0xfff1c8) }, uOpacity: { value: 0.1 } },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vViewPos;
+      varying vec3 vNormalView;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = mv.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vViewPos;
+      varying vec3 vNormalView;
+      void main() {
+        // edges: faces seen side-on are the cone's rim, so they fade out
+        float facing = abs(dot(normalize(vNormalView), normalize(-vViewPos)));
+        float edge = pow(facing, 2.5);
+        // along: uv.y is 1 at the lamp and 0 on the ground
+        float along = 0.15 + 0.85 * pow(vUv.y, 1.6);
+        gl_FragColor = vec4(uColor * uOpacity * edge * along, 1.0);
+      }`,
+  });
   return { mesh: new THREE.Mesh(geo, m), mat: m };
 }
 
@@ -178,10 +241,17 @@ export function createHeatLadderVisuals(): {
     map: tex, color: 0xfff1c8, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
   });
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(LIGHT_RADIUS * 1.25, 28), poolMat);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(LIGHT_RADIUS * 1.4, 28), poolMat);
   pool.rotation.x = -Math.PI / 2;
   pool.visible = false;
   group.add(pool);
+  // A bright rim round the pool so it still reads on sunlit ground
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xffe27a, transparent: true, opacity: 0.85, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(LIGHT_RADIUS * 0.8, LIGHT_RADIUS * 1.1, 40), ringMat);
+  pool.add(ring); // lies flat with the pool
   const spot = new THREE.SpotLight(0xfff1c8, 0, 120, 0.2, 0.5, 1.2);
   spot.castShadow = false;
   group.add(spot);
@@ -206,8 +276,13 @@ export function createHeatLadderVisuals(): {
     }
     const flash = Math.sin(t * 8) > 0;
     for (const vis of shown.values()) {
-      vis.lamps.forEach((m, i) => (m.emissiveIntensity = (flash !== (i % 2 === 1) ? 1.6 : 0.2) * (0.6 + 0.4 * n)));
+      vis.lamps.forEach((l, i) => {
+        const on = flash !== (i % 2 === 1);
+        l.mat.emissiveIntensity = (on ? 2.2 : 0.2) * (0.6 + 0.4 * n);
+        l.halo.opacity = on ? 0.35 + 0.6 * n : 0.04;
+      });
     }
+    for (const [m, night] of REFLECTIVE) m.emissiveIntensity = night * n;
 
     // Helicopter
     heli.root.visible = h.active;
@@ -231,9 +306,10 @@ export function createHeatLadderVisuals(): {
     beam.mesh.scale.set(1, len, 1);
     // Point the cone's -y axis at the light pool
     beam.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), to.clone().sub(from).normalize());
-    beam.mat.opacity = 0.03 + 0.11 * n;
+    beam.mat.uniforms.uOpacity.value = 0.05 + 0.3 * n;
     pool.position.set(to.x, to.y + 0.03, to.z);
-    poolMat.opacity = 0.12 + 0.5 * n;
+    poolMat.opacity = 0.6 - 0.1 * n;
+    ringMat.opacity = 0.85 - 0.6 * n;
     spot.position.copy(from);
     spot.target.position.copy(to);
     spot.intensity = 40 + 260 * n;

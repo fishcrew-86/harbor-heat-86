@@ -3025,7 +3025,7 @@ export class GameSimulation {
           }
           this.noCarBoxes ??= closedToCars(this.city);
           const walls = bot.isFleetDriver ? activeColliders : [...activeColliders, ...closedTo(v, this.noCarBoxes)];
-          if (cmd) stepVehiclePhysics(v, cmd, this.city, walls, dt, false);
+          if (cmd) stepVehiclePhysics(v, this.policeResponse.holdShort(v, cmd), this.city, walls, dt, false);
         }
       } else {
         stepVehiclePhysics(
@@ -3165,7 +3165,7 @@ export class GameSimulation {
           .map((p) => ({ pos: p.pos, vel: { x: 0, y: 0, z: 0 }, radius: p.ragdoll ? 0.9 : 0.4 }));
         fleet.step(dt, people.map((p) => p.pos).concat(bodies), cars.concat(fallen, bodies.map(pos => ({
           pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
-        }))));
+        })), this.policeResponse.trafficBodies()));
         // Lane motion runs after normal physics. Publish final poses and
         // exit-crossing reservations before pedestrians make their decisions.
         for (const v of this.vehicles) {
@@ -3594,7 +3594,7 @@ export class GameSimulation {
    */
   private stepHeatLadder(local: AgentState, dt: number): void {
     const car = this.getLocalVehicle();
-    for (const ev of this.policeResponse.step(this.city, this.career.heat, car, this.vehicles, this.elapsedSec)) this.sandbox.pushEvent(ev.text, ev.tone);
+    for (const ev of this.policeResponse.step(this.city, this.career.heat, car, this.vehicles, this.elapsedSec, (this.traffic ?? this.patrolFleet)?.cars ?? [])) this.sandbox.pushEvent(ev.text, ev.tone);
     const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local);
     this.helicopter.step(this.career.heat, { pos: local.pos, covered }, resolveCityPlacementVec3(this.city, 'police_helipad'), dt);
     if (this.career.heat < HEAT.citywide || !local.alive || isInOutskirts(this.city, local.pos.z)) return;

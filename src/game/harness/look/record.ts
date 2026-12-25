@@ -793,7 +793,7 @@ async function heat(d: Driver): Promise<string[]> {
     await d.run({ cmd: 'cheat', heat: level });
     // it lifts off the precinct roof and flies over (fast-forwarded with --clip)
     await d.run({ cmd: 'wait', seconds: 13 });
-    await d.freeCam([roof.x - 30, roof.baseY + 4, roof.z - 30, roof.x, roof.baseY + 18, roof.z]);
+    await d.freeCam([roof.x - 44, roof.baseY + 4, roof.z - 44, roof.x, roof.baseY + 27, roof.z]);
     await d.caption(label);
     d.rec(true);
     await d.wait(6);
