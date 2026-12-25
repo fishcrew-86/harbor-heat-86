@@ -3,7 +3,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleState } from '../data/types';
 import { HEIST_LOCKDOWN_SEC } from '../sim/sharedHeists';
 import type { AgentHarness } from './agentHarness';
-import { coop, type Link } from './coopRoom';
+import { coop, type CoopRoom, type Link } from './coopRoom';
 
 /** Three friends and more, coming and going (#25) */
 
@@ -33,6 +33,18 @@ function drive(h: AgentHarness, ahead: number, yaw = 0): VehicleState {
   car.pos = { ...car.pos, x: STREET.x, z: STREET.z - 14 + ahead };
   me(h).vehicleId = car.id;
   return car;
+}
+
+const lengths = (...cars: VehicleState[]) => cars.reduce((sum, v) => sum + VEHICLE_ARCHETYPES[v.archetype].length / 2, 0);
+
+/** Two friends in the street: `a` got out of their car, and `b` sits in theirs, `behind` metres back */
+function carInTheWay(room: CoopRoom, behind: number) {
+  const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 60 }));
+  const theirs = drive(a, 0);
+  a.press('enter_exit');
+  room.tick(0.5);
+  expect(!me(a).vehicleId && b.sim.friendCars.cars.length, "b should see a's parked car");
+  return { a, b, theirs, mine: drive(b, -behind) };
 }
 
 export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
@@ -107,4 +119,43 @@ export const coopLeftoversScenarios: { name: string; run: () => void }[] = [
     expect(a.sim.roomSync.isHost && !b.sim.roomSync.isHost, 'a hosts now');
     expect(!extra(), `b still has ${extra()} of the night shift`);
   }, 'relay'),
+  scenario("a friend's parked car stops yours, and nobody is hurt or pushed around", (room) => {
+    const { a, b, theirs, mine } = carInTheWay(room, 14);
+    const was = { ...theirs.pos }, health = [mine.health, theirs.health, me(a).health, me(b).health];
+    room.tick(3, [[b, { throttle: 1 }]]);
+    const gap = theirs.pos.z - mine.pos.z;
+    expect(gap > lengths(mine, theirs) - 0.1 && gap < lengths(mine, theirs) + 3, `b should stand at its bumper, is ${gap.toFixed(1)} m from its middle`);
+    expect(Math.abs(mine.pos.y - was.y) < 0.3 && Math.abs(mine.speed) < 2, `b was thrown: ${mine.pos.y.toFixed(1)} m up at ${mine.speed.toFixed(1)} m/s`);
+    expect(Math.hypot(theirs.pos.x - was.x, theirs.pos.z - was.z) < 0.01, "a's car should not move");
+    expect([mine.health, theirs.health, me(a).health, me(b).health].join() === health.join(), 'nobody is hurt');
+    room.tick(2, [[b, { throttle: -1 }]]);
+    expect(theirs.pos.z - mine.pos.z > gap + 3, 'b can back away');
+  }),
+  scenario("a friend at the wheel who stands still stops you too, and is passed once they drive", (room) => {
+    const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 60 }));
+    const theirs = drive(a, 0);
+    const mine = drive(b, -14);
+    room.tick(0.5);
+    room.tick(3, [[b, { throttle: 1 }]]);
+    const gap = theirs.pos.z - mine.pos.z;
+    expect(gap > lengths(mine, theirs) - 0.1, `b is ${gap.toFixed(1)} m from its middle`);
+    const at = mine.pos.z;
+    room.tick(3, [[a, { throttle: 1 }], [b, { throttle: 1 }]]);
+    expect(mine.pos.z > at + 5, 'b follows when a drives off');
+  }),
+  scenario('a friend who parks on top of you, or in your only way out, never traps you', (room) => {
+    const { b, theirs, mine } = carInTheWay(room, 14);
+    room.tick(3, [[b, { throttle: 1 }]]);
+    expect(mine.pos.z < theirs.pos.z, 'it stops them at first');
+    room.tick(5, [[b, { throttle: 1 }]]);
+    expect(mine.pos.z > theirs.pos.z, 'whoever keeps pushing gets past in the end');
+    // b's car stands in the very spot where a's shows up
+    const [c] = [room.join('c', { delayMs: 60 })];
+    const on = drive(c, 1);
+    const spot = { ...on.pos };
+    room.tick(0.5);
+    expect(Math.hypot(on.pos.x - spot.x, on.pos.z - spot.z) < 0.3, 'c is not thrown out of the spot');
+    room.tick(1.5, [[c, { throttle: 1 }]]);
+    expect(on.pos.z > spot.z + 5, `c drives off, got ${(on.pos.z - spot.z).toFixed(1)} m`);
+  }),
 ];
