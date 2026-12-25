@@ -195,6 +195,8 @@ export function validateClientMessage(
     }
     case 'away':
       return { ok: true, msg: { type: 'away' } };
+    case 'pause':
+      return { ok: true, msg: { type: 'pause', on: m.on === true } };
     case 'shot': {
       const shot = validateShot(m.shot);
       return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };

@@ -6,6 +6,7 @@ import {
   type ServerMessage,
 } from './types';
 import { emptyLoot, TownLoot } from './townLoot';
+import { TownTime } from './townTime';
 import { isValidId, MAX_BROKEN_GLASS, normalizeCrewCode, validateClientMessage } from './validators';
 
 export interface RoomClient {
@@ -19,12 +20,16 @@ interface OnlineSession {
   name: string;
   bayIndex: number;
   lastState: PeerStateWire | null;
+  /** In the menu, alone in town as far as their game knows */
+  paused?: boolean;
 }
 
 /** Games forget a silent player after this long too */
 const HOST_QUIET_MS = 4000;
 /** A town that couldn't be written to disk is tried again this often */
 const SAVE_RETRY_MS = 5000;
+/** While people play the town is written at least this often, so a crash hardly costs it any time */
+const SAVE_EVERY_MS = 60_000;
 
 export type JoinResult =
   | { ok: true; bayIndex: number }
@@ -41,6 +46,7 @@ export class CrewRoom {
   private readonly now: () => number;
   private saveState: CrewRoomSave;
   private loot: TownLoot;
+  private time: TownTime;
   private readonly sessions = new Map<string, OnlineSession>();
   /** When the last save failed, or null when the disk has everything */
   private saveFailedAt: number | null = null;
@@ -53,6 +59,7 @@ export class CrewRoom {
     this.now = now;
     this.saveState = createEmptyCrewSave(this.crewCode, this.now());
     this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.time = new TownTime(this.saveState, this.now);
   }
 
   public onCreate(): void {
@@ -61,9 +68,10 @@ export class CrewRoom {
       this.saveState = existing;
     } else {
       this.saveState = createEmptyCrewSave(this.crewCode, this.now());
-      this.persist();
     }
     this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.time = new TownTime(this.saveState, this.now);
+    if (!existing) this.persist();
   }
 
   public onJoin(client: RoomClient, playerId: string, name: string): JoinResult {
@@ -77,6 +85,7 @@ export class CrewRoom {
       return { ok: false, error: 'room_full' };
     }
 
+    this.advanceTime();
     const ts = this.now();
     const existingPlayer = this.saveState.players[playerId];
     this.saveState.players[playerId] = {
@@ -136,10 +145,12 @@ export class CrewRoom {
       return;
     }
 
+    this.advanceTime();
     const msg = parsed.msg;
     switch (msg.type) {
       case 'state': {
-        if (this.saveFailedAt !== null && this.now() - this.saveFailedAt >= SAVE_RETRY_MS) this.persist();
+        const since = this.now() - (this.saveFailedAt ?? this.saveState.updatedAtMs);
+        if (since >= (this.saveFailedAt === null ? SAVE_EVERY_MS : SAVE_RETRY_MS)) this.persist();
         const stamped: PeerStateWire = {
           ...msg.payload,
           peerId: session.playerId,
@@ -198,6 +209,10 @@ export class CrewRoom {
       case 'away': {
         session.lastState = null;
         this.broadcast({ type: 'peer_leave', peerId: session.playerId }, client.sessionId);
+        break;
+      }
+      case 'pause': {
+        session.paused = msg.on;
         break;
       }
       case 'radio': {
@@ -281,6 +296,7 @@ export class CrewRoom {
   public onLeave(client: RoomClient): void {
     const session = this.sessions.get(client.sessionId);
     if (!session) return;
+    this.advanceTime();
     this.sessions.delete(client.sessionId);
     const rec = this.saveState.players[session.playerId];
     if (rec) rec.lastSeenMs = this.now();
@@ -315,6 +331,14 @@ export class CrewRoom {
     return ids.sort()[0] === session.playerId;
   }
 
+  /** Call before anything changes who is in town: the time since the last call went by under the old situation */
+  private advanceTime(): void {
+    const since = this.now() - HOST_QUIET_MS;
+    const all = [...this.sessions.values()];
+    // ADR-034: the menu stops the town only for someone alone in it
+    this.time.advance(all.some((s) => s.paused) && !all.some((s) => !s.paused && (s.lastState?.ts ?? 0) >= since));
+  }
+
   private assignOrFindBay(playerId: string): number | null {
     for (let bay = 1; bay <= MAX_CREW_PLAYERS; bay++) {
       if (this.saveState.bayOwners[bay] === playerId) return bay;
@@ -334,6 +358,7 @@ export class CrewRoom {
 
   /** A full disk, or a backup or virus scan holding the file, must not end the town for everyone in it */
   private persist(): void {
+    this.advanceTime();
     this.saveState.updatedAtMs = this.now();
     try {
       this.store.save(this.saveState);

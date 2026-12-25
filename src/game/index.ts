@@ -267,6 +267,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // ?hour=19.5 (captures/debug) sets that clock to the hour instead of pinning the sky separately.
   const setClockHour = (hour: number) => {
     if (!Number.isFinite(hour)) return;
+    sim.townTime.detached = true; // or friends' time would undo it
     const frac = ((((hour - 6) % 24) + 24) % 24) / 24;
     sim.townClock.timeSec = frac * sim.townClock.dayLengthSec;
     sim.career.dayTimeSec = frac * sim.career.dayLengthSec;
@@ -1209,6 +1210,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     renderer.info.reset();
     accumulator += frameDt;
     syncTraffic();
+    sim.townTime.pause(started && pauseMenu.isOpen && alone());
     if (held()) accumulator = 0;
     let steps = 0;
     while (accumulator >= FIXED_DT) {

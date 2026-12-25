@@ -1,4 +1,5 @@
-import { createIdGen, createSimRng, createTownClock, restoreTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
+import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
+import { TownTime } from './townTime';
 import type { ShotWire } from '../../../server/types';
 import type { PlayerSession } from './playerSession';
 import type { SavedSession } from './savedSession';
@@ -345,6 +346,8 @@ export class GameSimulation {
   public readonly rng: SimRng;
   public idGen: SimIdGen;
   public townClock: TownClock;
+  /** Keeps `townClock` the same for everyone in town */
+  public readonly townTime: TownTime;
 
   public get career(): CareerEconomyState {
     return this.players.get(this.localPlayerId)!.career;
@@ -582,6 +585,7 @@ export class GameSimulation {
         onRemoteEvent: (text) => this.sandbox.pushEvent(text, 'info'),
         brokenPanes: () => this.glass.broken.keys(),
         onGlass: (ids, historical) => this.glass.receive(ids, historical),
+        onTownTime: (days) => this.townTime.hear(days),
         onHostWorldSync: (blockedBridgeIds) => {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
@@ -606,6 +610,7 @@ export class GameSimulation {
       () => saveCareerToStorage(this.career));
     this.crewHomes = new CrewHomes(this.roomSync, (id) => this.buyHideout(id), (text) => this.sandbox.pushEvent(text, 'info'));
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
+    this.townTime = new TownTime(this.roomSync);
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(this.career, this.city);
@@ -3284,7 +3289,7 @@ export class GameSimulation {
     this.stepPoliceDetectionAndBust(local, inOutskirts, dt);
 
     // 9. Tick Sandbox Economy (Shared Town Clock + per-player online timers)
-    tickTownClock(this.townClock, dt);
+    this.townTime.step(this.townClock, dt);
     this.career.townClock = { timeSec: this.townClock.timeSec, day: this.townClock.day };
     this.stepRest(local, dt);
     for (const session of this.players.values()) {
@@ -3346,6 +3351,7 @@ export class GameSimulation {
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec),
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
+        town: this.townTime.news(this.townClock),
       },
       this.career.blockedBridgeIds,
       dt

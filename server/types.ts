@@ -96,6 +96,7 @@ export interface CrewRoomSave {
   crewCode: string;
   createdAtMs: number;
   updatedAtMs: number;
+  /** See TownTime */
   townClockSec: number;
   dayNumber: number;
   blockedBridgeIds: string[];
@@ -150,6 +151,8 @@ export type ClientMessage =
   | { type: 'door'; doorId: string; holdSec?: number }
   /** Left the town but still connected, or about to go */
   | { type: 'away' }
+  /** In the menu while alone in town, which stops its clock (ADR-034), or out of it again */
+  | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'radio'; driverId: string; setting: string }

@@ -1,5 +1,6 @@
 import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
+import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
@@ -45,6 +46,8 @@ export interface PeerStatePacket extends HeistNews {
   riding?: { driverId: string; seat: number };
   /** The radio in the vehicle they drive (#404). `sec` is their clock, so passengers hear the same moment of the song. */
   radio?: { setting: RadioSetting; sec: number };
+  /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
+  town?: TownTimeNews;
   ts: number;
 }
 
@@ -63,7 +66,10 @@ export type HomeMessage =
 export type RoomSyncMessage =
   | LootMessage
   | HomeMessage
-  | { type: 'state'; payload: PeerStatePacket }
+  /** `town` travels beside what is said about the player: the crew server has its own clock and never gets it */
+  | { type: 'state'; payload: Omit<PeerStatePacket, 'town'>; town?: TownTimeNews }
+  | { type: 'town_time'; days: number }
+  | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
@@ -89,6 +95,8 @@ export interface RoomSyncCallbacks {
   onLoot?: (msg: LootMessage) => void;
   onHome?: (msg: HomeMessage) => void;
   onRemoteEvent: (text: string) => void;
+  /** The crew server's clock */
+  onTownTime?: (days: number) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
   /** Another player rammed through a bridge's roadblock */
   onBridgeSmashed?: (bridgeId: string) => void;
@@ -201,7 +209,9 @@ export class RoomSyncAdapter {
         const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
         if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, forPeer: msg.payload.peerId, ids });
       }
-      this.peers.set(msg.payload.peerId, { ...msg.payload, ts: Date.now() });
+      this.peers.set(msg.payload.peerId, { ...msg.payload, town: msg.town, ts: Date.now() });
+    } else if (msg.type === 'town_time') {
+      this.callbacks.onTownTime?.(msg.days);
     } else if (msg.type === 'host_world') {
       if (msg.hostId === this.peerId || this.isHost) return;
       this.callbacks.onHostWorldSync?.(msg.blockedBridgeIds);
@@ -245,7 +255,7 @@ export class RoomSyncAdapter {
     }
   }
 
-  public broadcastState(packet: Omit<PeerStatePacket, 'peerId' | 'ts'>, blockedBridgeIds: string[], dt: number): void {
+  public broadcastState({ town, ...packet }: Omit<PeerStatePacket, 'peerId' | 'ts'>, blockedBridgeIds: string[], dt: number): void {
     this.connect();
     this.sendAccumulator += dt;
     const now = Date.now();
@@ -258,6 +268,7 @@ export class RoomSyncAdapter {
     this.transmit({
       type: 'state',
       payload: { ...packet, peerId: this.peerId, ts: now },
+      town,
     });
     if (this.isHost) {
       this.transmit({ type: 'host_world', hostId: this.peerId, blockedBridgeIds });
@@ -285,6 +296,11 @@ export class RoomSyncAdapter {
 
   public sendLoot(msg: LootMessage): void {
     this.crew?.send(msg);
+  }
+
+  /** Tabs and relays need no word of it: there the clock is the game's own */
+  public sendPause(on: boolean): void {
+    this.crew?.send({ type: 'pause', on });
   }
 
   /** A line of text for everyone else in town */

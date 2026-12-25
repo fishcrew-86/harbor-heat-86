@@ -133,6 +133,7 @@ export class CrewLink implements RoomTransport {
     const tell = this.onMessage;
     switch (msg.type) {
       case 'welcome':
+        tell({ type: 'town_time', days: townDays(msg) });
         for (const peer of msg.onlinePeers) tell({ type: 'state', payload: asPacket(peer) });
         tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });
         tell({ type: 'loot', items: msg.loot });
@@ -147,6 +148,7 @@ export class CrewLink implements RoomTransport {
         tell({ type: 'leave', peerId: msg.peerId });
         break;
       case 'world_sync':
+        tell({ type: 'town_time', days: townDays(msg) });
         tell({ type: 'host_world', hostId: 'server', blockedBridgeIds: msg.blockedBridgeIds });
         break;
       case 'door':
@@ -210,6 +212,8 @@ export class CrewLink implements RoomTransport {
       case 'claim_hideout':
       case 'release_hideout':
         return msg;
+      case 'pause':
+        return msg;
       case 'leave':
         return { type: 'away' };
       default: // only the server says these
@@ -234,6 +238,9 @@ function read(data: unknown): ServerMessage | null {
     return null;
   }
 }
+
+/** The server counts from midnight, but its days begin at 06:00 like the game's */
+const townDays = ({ dayNumber, townClockSec }: { dayNumber: number; townClockSec: number }): number => dayNumber + ((townClockSec / 3600 + 18) % 24) / 24;
 
 /** RoomSyncAdapter checks what it can't use, such as a vehicle this game doesn't have */
 const asPacket = (peer: PeerStateWire): PeerStatePacket => ({ bayIndex: 0, ts: 0, ...peer }) as PeerStatePacket;
