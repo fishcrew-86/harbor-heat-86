@@ -22,18 +22,31 @@ function seatedDriver(kind: VehicleArchetypeId, model: THREE.Group, [jacket, shi
   rig.root.traverseVisible((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const piece: THREE.BufferGeometry = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const { color: all, vertexColors } = o.material as THREE.MeshStandardMaterial;
+    const own = vertexColors ? piece.getAttribute('color') : undefined;
     for (const key of Object.keys(piece.attributes)) if (key !== 'position' && key !== 'normal') piece.deleteAttribute(key);
-    const { r, g, b } = (o.material as THREE.MeshStandardMaterial).color;
-    piece.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: piece.attributes.position.count * 3 }, (_, i) => [r, g, b][i % 3]), 3));
+    const rgb = new Float32Array(piece.attributes.position.count * 3);
+    for (let i = 0; i < rgb.length / 3; i++) {
+      // the art models carry their finish in the red (finishMark), which this cloth can't read
+      rgb.set(own ? [(own.getX(i) % 2) * all.r, own.getY(i) * all.g, own.getZ(i) * all.b] : [all.r, all.g, all.b], i * 3);
+    }
+    piece.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
     pieces.push(piece.applyMatrix4(o.matrixWorld));
   });
   return mergeGeometries(pieces);
 }
 
+/** One driver in every outfit. They have the same build and sit the same, so they share one body and only their colours are kept apart. */
+function seatedDrivers(kind: VehicleArchetypeId, model: THREE.Group): THREE.BufferGeometry[] {
+  const [first, ...others] = WARDROBE.map((outfit) => seatedDriver(kind, model, outfit));
+  for (const { attributes } of others) Object.assign(attributes, { position: first.attributes.position, normal: first.attributes.normal });
+  return [first, ...others];
+}
+
 /** What shows inside a traffic car that is close enough to look into (#238) */
 export const trafficCabin: TrafficCabin = {
   range: CABIN_RANGE,
-  drivers: (kind, model) => WARDROBE.map((outfit) => seatedDriver(kind, model, outfit)),
+  drivers: seatedDrivers,
   driverMaterial: () => (clothes ??= dashLit(0.16, 0.25)),
   material: cabinMaterial,
   // duller than the players' cars, or every passing windscreen would flash in the sun

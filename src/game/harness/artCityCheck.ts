@@ -27,6 +27,7 @@ const { artMaterial, hasArt, registerArt } = await import('../render/artModels')
 const { buildCityScene } = await import('../render/sceneBuilder');
 const { batchStaticMeshes } = await import('../render/staticBatcher');
 const { getFacadeTexture } = await import('../render/atmosphere');
+const { trafficCabin } = await import('../render/trafficDrivers');
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -121,6 +122,12 @@ const isMarked = (g: THREE.BufferGeometry): boolean => {
   }
   return is;
 };
+// the people at the wheel in traffic are copies of the art people, drawn with a cloth that doesn't read finishes
+for (const { attributes: { color } } of trafficCabin.drivers('sedan', new THREE.Group())) {
+  const paints = new Set(Array.from({ length: color.count }, (_, i) => [color.getX(i), color.getY(i), color.getZ(i)].map((c) => c.toFixed(2)).join()));
+  expect(paints.size >= 6, `a driver in traffic has only ${paints.size} colours`);
+  expect(Array.from({ length: color.count }, (_, i) => color.getX(i)).every((red) => red <= 1), 'a driver in traffic still carries finishes in their colours');
+}
 expect(readsMarks(artMaterial('metal').clone()), 'a copy of the art material should still read the finish');
 let metal = 0;
 const all = new Map<string, number>(), shadows = new Map<string, number>();
