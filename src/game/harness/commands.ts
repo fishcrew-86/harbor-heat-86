@@ -34,7 +34,7 @@ export const HELP = {
     observe: '{cmd:"observe", radius?:45} — what you see: player, vehicle, wallet, heat, job, prompt, new events, nearby vehicles/items/agents/places',
     pois: '{cmd:"pois"} — every named place you can goto (interiors, heists, freight/chop/recycling/taxi, fronts, secret stashes, bridges, bays)',
     goto: '{cmd:"goto", target, timeoutSec?:90, radius?, fast?:false, walkInside?:true} — autopilot along roads. target = POI id | alias (hideout, fence, bank, lab, laundromat, chop_shop, recycling) | job | waypoint | vehicle/item id | "x,z"',
-    press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit(F) drop(G) hand_off(T) toggle_mask(X) fire suppressor(Q) jump(Space) recover(R; on foot: reload) lock(K) shift_up shift_down slot_1..3',
+    press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit(F) drop(G) hand_off(T) toggle_mask(X) fire suppressor(Q) jump(Space) recover(R; on foot: reload) lock(K) radio_prev(,) radio_next(.) shift_up shift_down slot_1..3',
     hold: '{cmd:"hold", input:{throttle?,steer?,strafe?,handbrake?,sprint?,aim?,fire?,turnDeg?}, seconds} — raw driving/walking. steer>0 turns RIGHT in a vehicle; turnDeg>0 turns right on foot',
     wait: '{cmd:"wait", seconds} — let time pass (heists progress while you stay close, heat cools in Outskirts)',
     menu: '{cmd:"menu", action} — phone buttons: accept_freight freight:<0-5>',

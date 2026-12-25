@@ -157,4 +157,22 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(giveItemToAgent(me, createItem('garbage_bag', { ...me.pos })), 'hands still work with a screen open');
     },
   },
+  {
+    name: 'item screens (#542): with a job on, the Fleet Screen stays open for the second press that swaps it',
+    run: (h) => {
+      h.sim.wakeAtBed();
+      furnish(h, 'fleet_screen');
+      const job = () => h.sim.career.activeFreightJob?.id;
+      h.cheatStation('fleet_screen');
+      h.press('interact');
+      const first = job();
+      expect(first && !screen(h), 'with no job yet, one [E] takes it and closes the screen');
+      h.cheatStation('fleet_screen');
+      h.press('interact');
+      expect(job() === first && h.observe().events.some((e) => e.includes('Press again')), 'the first [E] only asks');
+      expect(screen(h)?.id === 'fleet_screen', 'the screen should stay open for the answer');
+      h.press('interact');
+      expect(job() && job() !== first && !screen(h), 'the second [E] swaps the job and closes the screen');
+    },
+  },
 ];

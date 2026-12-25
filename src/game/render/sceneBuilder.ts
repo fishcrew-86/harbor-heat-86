@@ -431,10 +431,12 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
       const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), dressShop && rotY === 0 ? clearGlass : glass);
       wg.add(pane);
       pane.userData.shopGlass = id;
+      pane.userData.glassPane = true;
       if (dressShop && rotY === 0) {
         const glow = new THREE.Mesh(new THREE.PlaneGeometry(w, h), nightGlow);
         glow.position.z = 0.05;
         glow.userData.shopGlass = id;
+        glow.userData.glassGlow = true;
         wg.add(glow);
         // brightest against the wall and fading outward: half of the round falloff, its centre on the wall
         const fan = new THREE.PlaneGeometry(w * 1.7, 3.6);

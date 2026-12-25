@@ -1,3 +1,4 @@
+import type { RadioSetting } from '../data/radioStations';
 import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import type { Tills } from '../sim/stickUp';
 
@@ -28,6 +29,8 @@ export interface PeerStatePacket {
   pin?: { x: number; z: number };
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
+  /** The radio in the vehicle they drive (#404). `sec` is their clock, so passengers hear the same moment of the song. */
+  radio?: { setting: RadioSetting; sec: number };
   ts: number;
 }
 
@@ -39,6 +42,7 @@ export type RoomSyncMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
+  | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
   | { type: 'leave'; peerId: string };
 
 export interface RoomSyncCallbacks {
@@ -52,6 +56,8 @@ export interface RoomSyncCallbacks {
   tills?: () => Tills;
   onTills?: (tills: unknown) => void;
   onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
+  /** A passenger tuned the radio in this player's vehicle (#404) */
+  onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
 }
 
 /**
@@ -145,6 +151,8 @@ export class RoomSyncAdapter {
       this.callbacks.onTillClaim?.(msg.shopId, msg.visit, msg.peerId);
     } else if (msg.type === 'tills') {
       if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
+    } else if (msg.type === 'radio') {
+      if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -191,6 +199,10 @@ export class RoomSyncAdapter {
 
   public sendTills(tills: Tills): void {
     this.transmit({ type: 'tills', peerId: this.peerId, tills });
+  }
+
+  public sendRadio(driverId: string, setting: RadioSetting): void {
+    this.transmit({ type: 'radio', peerId: this.peerId, driverId, setting });
   }
 
   public dispose(): void {

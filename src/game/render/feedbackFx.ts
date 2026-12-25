@@ -377,6 +377,7 @@ export class FeedbackFx {
   private puffs = new PuffField();
   private layer: HTMLDivElement;
   private toastEl: HTMLDivElement;
+  private screenOpen = false;
   private toast: { t0: number; dur: number } | null = null;
   private walletDeltaEl: HTMLDivElement;
   private lastSimSec: number | null = null;
@@ -501,6 +502,7 @@ export class FeedbackFx {
   public update(snap: SimSnapshot, simSec: number, itemRigs: Map<string, ItemRig>, vehicleRigs: Map<string, VehicleRig>, camPos: THREE.Vector3): void {
     const dt = this.lastSimSec === null ? 0 : Math.min(0.3, Math.max(0, simSec - this.lastSimSec));
     this.lastSimSec = simSec;
+    this.screenOpen = snap.screen !== null && snap.screen !== undefined;
     this.syncCargo(snap, simSec, itemRigs, vehicleRigs);
     this.updateSlotPreview(snap, simSec, itemRigs, vehicleRigs);
     if (dt > 0) {
@@ -568,9 +570,14 @@ export class FeedbackFx {
     const age = t ? simSec - t.t0 : -1;
     // Key moments get the stage: the other HUD panels step back while a cue is up (the wallet stays, bills land there).
     const moment = !!(t && age >= 0 && age <= t.dur); // ends with the headline, so the wallet's landing shows at full brightness
-    document.body.classList.toggle('hh-moment', moment);
+    document.body.classList.toggle('hh-moment', moment && !this.screenOpen);
     if (!t || age > t.dur || age < -0.01) {
       this.toast = null;
+      this.toastEl.style.display = 'none';
+      return;
+    }
+    // never over an open item screen, which would hide its text and buttons; the wallet still shows the gain
+    if (this.screenOpen) {
       this.toastEl.style.display = 'none';
       return;
     }
