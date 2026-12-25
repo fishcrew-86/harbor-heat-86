@@ -193,6 +193,10 @@
 
 /* --- fleet screen: a wall CRT over its control panel */
 .sr-modal.is-fleet_screen { --accent: #ffd164; width: min(760px, 96vw); }
+/* the van map (gpsMinimap.ts) is min(43vw, 66vh) wide on the right: beside it, not over it */
+@media (min-width: 1000px) {
+  .sr-modal.is-fleet_screen { left: auto; right: calc(min(43vw, 66vh) + 30px); transform: translateY(-50%); width: min(760px, 100vw - min(43vw, 66vh) - 44px); }
+}
 .is-crt { padding: 16px; border: 3px solid #17161e; border-radius: 26px; background: linear-gradient(115deg, #5b5969, #33313f); box-shadow: inset 0 3px #8b899a; }
 .is-crt .is-lcd { border-radius: 26px / 20px; border-width: 9px; }
 .is-crt .is-content { max-height: calc(97vh - 330px); min-height: 190px; }

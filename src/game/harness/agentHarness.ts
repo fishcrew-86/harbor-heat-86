@@ -39,6 +39,8 @@ export type ButtonAction =
   | 'jump' // Space on foot
   | 'recover' // R (only works at Heat 0)
   | 'lock' // K
+  | 'radio_prev' // ,
+  | 'radio_next' // .
   | 'shift_up'
   | 'shift_down'
   | 'slot_1'
@@ -224,6 +226,8 @@ export class AgentHarness {
       case 'jump': inp.jump = true; break;
       case 'recover': inp.recover = true; break;
       case 'lock': inp.lockCar = true; break;
+      case 'radio_prev': inp.tuneRadio = -1; break;
+      case 'radio_next': inp.tuneRadio = 1; break;
       case 'shift_up': inp.shiftUp = true; break;
       case 'shift_down': inp.shiftDown = true; break;
       case 'slot_1': inp.selectSlot = 0; break;

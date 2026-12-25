@@ -148,6 +148,7 @@ export function dressRecords(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-4.6, 2.6], [-4.6, -0.6], [0.6, 2.6], [1.2, 0], [4.7, 2.4]] as const) k.panel(x, z, 0xffe2b4, 5);
   k.frontWall([-5.4, 3.4, 5.6], 0xffe2b4);
   k.stockroom(8);
+  k.fitOut();
 }
 
 export function dressVideo(group: THREE.Group, b: BuildingDef): void {
@@ -320,6 +321,7 @@ export function dressVideo(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-4.6, 2.6], [-4.6, -0.6], [0.6, 2.6], [1, 0], [4.7, 2.4]] as const) k.panel(x, z, 0xf4f3ff, 4.2);
   k.frontWall([-5.4, 3, 5], 0xf4f3ff);
   k.stockroom(8);
+  k.fitOut();
 }
 
 export function dressDiner(group: THREE.Group, b: BuildingDef): void {
@@ -350,6 +352,7 @@ export function dressDiner(group: THREE.Group, b: BuildingDef): void {
   ribs(3.54, -0.55, 4.55);
   box(chrome, 0.16, 0.05, 5, 3.45, 0.24, 2);
   for (const z of DINER_STOOL_Z) {
+    if (k.stool(3.15, z, 0.79, red)) continue;
     cyl(chrome, 0.19, 0.04, 3.15, 0.09, z, 'y', 18);
     cyl(chrome, 0.045, 0.6, 3.15, 0.38, z, 'y', 10);
     cyl(chrome, 0.2, 0.05, 3.15, 0.68, z, 'y', 18);
@@ -484,16 +487,18 @@ export function dressDiner(group: THREE.Group, b: BuildingDef): void {
   // booths along the left wall, each under its own lamp and window
   const blind = glow(0xf6e8c4, 0xffe2a8, 0.55, 0.03);
   DINER_BOOTH_Z.forEach((z, i) => {
-    box(white, 1.96, 0.06, 0.8, -9.5, 0.77, z);
-    box(chrome, 1.98, 0.035, 0.82, -9.5, 0.765, z);
-    cyl(chrome, 0.05, 0.66, -9.4, 0.4, z, 'y', 10);
-    cyl(chrome, 0.24, 0.04, -9.4, 0.09, z, 'y', 16);
-    for (const s of [-1, 1]) {
-      const sz = z + s * 0.98;
-      box(red, 2.2, 0.4, 0.5, -9.5, 0.28, sz - s * 0.03);
-      box(red, 2.2, 0.62, 0.18, -9.5, 0.82, sz + s * 0.19);
-      box(white, 2.21, 0.1, 0.19, -9.5, 1.09, sz + s * 0.19);
-      for (let j = 0; j < 5; j++) box(std(0xa52c26, 0.7), 0.02, 0.5, 0.012, -10.4 + j * 0.44, 0.78, sz + s * 0.095);
+    if (!k.booth(-9.5, z, 2.2, red)) {
+      box(white, 1.96, 0.06, 0.8, -9.5, 0.77, z);
+      box(chrome, 1.98, 0.035, 0.82, -9.5, 0.765, z);
+      cyl(chrome, 0.05, 0.66, -9.4, 0.4, z, 'y', 10);
+      cyl(chrome, 0.24, 0.04, -9.4, 0.09, z, 'y', 16);
+      for (const s of [-1, 1]) {
+        const sz = z + s * 0.98;
+        box(red, 2.2, 0.4, 0.5, -9.5, 0.28, sz - s * 0.03);
+        box(red, 2.2, 0.62, 0.18, -9.5, 0.82, sz + s * 0.19);
+        box(white, 2.21, 0.1, 0.19, -9.5, 1.09, sz + s * 0.19);
+        for (let j = 0; j < 5; j++) box(std(0xa52c26, 0.7), 0.02, 0.5, 0.012, -10.4 + j * 0.44, 0.78, sz + s * 0.095);
+      }
     }
     condiments(-10.35, 0.8, z);
     if (i !== 1) {
@@ -510,14 +515,17 @@ export function dressDiner(group: THREE.Group, b: BuildingDef): void {
     light(0xffdba0, 2, 2.7, -8.8, 2, z - (i ? 0 : 0.3));
   });
   DINER_TABLES.forEach(([x, z], i) => {
-    cyl(white, 0.52, 0.05, x, 0.775, z, 'y', 24);
-    cyl(chrome, 0.53, 0.03, x, 0.76, z, 'y', 24);
-    cyl(chrome, 0.05, 0.66, x, 0.4, z, 'y', 10);
-    cyl(chrome, 0.26, 0.04, x, 0.09, z, 'y', 16);
+    if (!k.table(x, z, 0.8, white)) {
+      cyl(white, 0.52, 0.05, x, 0.775, z, 'y', 24);
+      cyl(chrome, 0.53, 0.03, x, 0.76, z, 'y', 24);
+      cyl(chrome, 0.05, 0.66, x, 0.4, z, 'y', 10);
+      cyl(chrome, 0.26, 0.04, x, 0.09, z, 'y', 16);
+    }
     condiments(x - 0.1, 0.8, z + 0.05);
     mug(x + 0.25, 0.8, z - 0.15 + i * 0.3);
     for (const s of [-1, 1]) {
       const cx = x + s * 0.95;
+      if (k.chair(cx, z, (-s * Math.PI) / 2, teal)) continue;
       box(teal, 0.42, 0.07, 0.42, cx, 0.5, z);
       box(teal, 0.05, 0.34, 0.42, cx + s * 0.2, 0.8, z);
       for (const a of [-0.18, 0.18]) for (const b of [-0.18, 0.18]) box(chrome, 0.03, 0.42, 0.03, cx + a, 0.27, z + b);
@@ -528,18 +536,20 @@ export function dressDiner(group: THREE.Group, b: BuildingDef): void {
   // the jukebox in the corner by the door
   const juke = fixture('jukebox');
   const jz = juke.z - juke.d / 2;
-  box(wood, juke.w, 1.24, juke.d - 0.06, juke.x, 0.68, juke.z + 0.02);
-  cyl(wood, juke.w / 2, juke.d - 0.06, juke.x, 1.24, juke.z + 0.02, 'z', 28);
-  const arcs: [number, THREE.Material][] = [[0.52, glow(0xff8a3c, 0xff6a1c, 0.8, 1.1)], [0.42, glow(0xffd75c, 0xffc030, 0.8, 1.1)], [0.32, glow(0x4ad8c8, 0x20c8b4, 0.8, 1.1)]];
-  arcs.forEach(([r, m]) => {
-    const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.032, 8, 24, Math.PI), m);
-    t.position.set(juke.x, 1.22, jz + 0.03);
-    group.add(t);
-    for (const s of [-1, 1]) box(m, 0.06, 0.9, 0.04, juke.x + s * r, 0.77, jz + 0.03);
-  });
-  box(cream, 0.5, 0.26, 0.05, juke.x, 1.2, jz + 0.03);
-  for (let i = 0; i < 6; i++) box(i % 2 ? red : black, 0.2, 0.025, 0.02, juke.x + (i < 3 ? -0.11 : 0.11), 1.13 + (i % 3) * 0.065, jz);
-  for (let i = 0; i < 5; i++) box(chrome, 0.5, 0.025, 0.03, juke.x, 0.35 + i * 0.12, jz + 0.03);
+  if (!k.put('leisure_jukebox', juke.x, 0.065, juke.z + 0.04, Math.PI, [juke.w / 0.98, 1.04, juke.d / 0.84])) {
+    box(wood, juke.w, 1.24, juke.d - 0.06, juke.x, 0.68, juke.z + 0.02);
+    cyl(wood, juke.w / 2, juke.d - 0.06, juke.x, 1.24, juke.z + 0.02, 'z', 28);
+    const arcs: [number, THREE.Material][] = [[0.52, glow(0xff8a3c, 0xff6a1c, 0.8, 1.1)], [0.42, glow(0xffd75c, 0xffc030, 0.8, 1.1)], [0.32, glow(0x4ad8c8, 0x20c8b4, 0.8, 1.1)]];
+    arcs.forEach(([r, m]) => {
+      const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.032, 8, 24, Math.PI), m);
+      t.position.set(juke.x, 1.22, jz + 0.03);
+      group.add(t);
+      for (const s of [-1, 1]) box(m, 0.06, 0.9, 0.04, juke.x + s * r, 0.77, jz + 0.03);
+    });
+    box(cream, 0.5, 0.26, 0.05, juke.x, 1.2, jz + 0.03);
+    for (let i = 0; i < 6; i++) box(i % 2 ? red : black, 0.2, 0.025, 0.02, juke.x + (i < 3 ? -0.11 : 0.11), 1.13 + (i % 3) * 0.065, jz);
+    for (let i = 0; i < 5; i++) box(chrome, 0.5, 0.025, 0.03, juke.x, 0.35 + i * 0.12, jz + 0.03);
+  }
   light(0xffa860, 0.5, 2.6, juke.x - 0.8, 1.4, 5.3);
 
   // walls: neon, a clock, framed specials
@@ -558,6 +568,7 @@ export function dressDiner(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-5.4, 2.6], [-5.4, -0.4], [0.4, 2.6], [0.4, 0], [5.6, 2.6], [5.6, -0.6]] as const) k.panel(x, z, 0xffe6bc, 4.6);
   k.frontWall([-6.2, -3.6, 3.6, 6.2], 0xffe6bc);
   k.stockroom(11);
+  k.fitOut();
 }
 
 export function dressMart(group: THREE.Group, b: BuildingDef): void {
@@ -590,13 +601,16 @@ export function dressMart(group: THREE.Group, b: BuildingDef): void {
   // glass-door coolers down the left wall
   const cool = fixture('cooler');
   const face = cool.x + cool.w / 2;
-  box(white, cool.w - 0.08, 2.1, cool.d, cool.x - 0.04, 1.11, cool.z);
-  mural(goods(52, 39, 5, ['bottle', 'tin', 'bottle', 'tin', 'bottle']), 2048, cool.d - 0.16, 1.6, face - 0.07, 1.06, cool.z, Math.PI / 2, true);
-  const door = (cool.d - 0.08) / 6;
-  for (let i = 0; i <= 6; i++) box(steel, 0.08, 1.68, 0.06, face - 0.04, 1.06, cool.z - cool.d / 2 + 0.04 + i * door);
-  for (const y of [0.22, 1.9]) box(steel, 0.08, 0.07, cool.d, face - 0.04, y, cool.z);
-  for (let i = 0; i < 6; i++) box(black, 0.05, 0.4, 0.03, face + 0.01, 1.1, cool.z - cool.d / 2 + 0.18 + i * door);
+  if (!k.display({ x: cool.x - 0.02, z: cool.z, len: cool.d, deep: cool.w, h: 2.1, yaw: Math.PI / 2, kinds: ['bottle', 'tin', 'bottle', 'tin', 'bottle'], color: 0xe4e6e2, trim: 0xa4a8a9, doors: 6, ends: 'steel' })) {
+    box(white, cool.w - 0.08, 2.1, cool.d, cool.x - 0.04, 1.11, cool.z);
+    mural(goods(52, 39, 5, ['bottle', 'tin', 'bottle', 'tin', 'bottle']), 2048, cool.d - 0.16, 1.6, face - 0.07, 1.06, cool.z, Math.PI / 2, true);
+    const door = (cool.d - 0.08) / 6;
+    for (let i = 0; i <= 6; i++) box(steel, 0.08, 1.68, 0.06, face - 0.04, 1.06, cool.z - cool.d / 2 + 0.04 + i * door);
+    for (const y of [0.22, 1.9]) box(steel, 0.08, 0.07, cool.d, face - 0.04, y, cool.z);
+    for (let i = 0; i < 6; i++) box(black, 0.05, 0.4, 0.03, face + 0.01, 1.1, cool.z - cool.d / 2 + 0.18 + i * door);
+  }
   box(white, 0.08, 0.46, 5.6, face - 0.08, 2.4, cool.z);
+  k.lightBox(cool.x - 0.06, cool.z, cool.w - 0.16, 5.62, 0.5, 2.15, 0xbf352b);
   mural((ctx, w, h) => {
     ctx.fillStyle = '#bf352b';
     ctx.fillRect(0, 0, w, h);
@@ -609,22 +623,25 @@ export function dressMart(group: THREE.Group, b: BuildingDef): void {
 
   // the aisle: crisps and tins either side, cereal along the top
   const isl = fixture('aisle_shelf');
-  box(cream, isl.w - 0.1, 1.3, isl.d, isl.x, 0.72, isl.z);
-  box(orange, isl.w, 0.05, isl.d + 0.04, isl.x, 1.38, isl.z);
-  for (const s of [-1, 1]) {
-    mural(goods(60 + s, 30, 3, ['box', 'box', 'tin']), 2048, isl.d - 0.08, 1.14, isl.x + s * (isl.w / 2 - 0.02), 0.76, isl.z, (s * Math.PI) / 2);
-    for (let j = 0; j <= 3; j++) box(white, 0.12, 0.03, isl.d, isl.x + s * (isl.w / 2 - 0.02), 0.19 + j * 0.38, isl.z);
+  if (!k.display({ x: isl.x, z: isl.z, len: isl.d, deep: isl.w, h: 1.32, yaw: Math.PI / 2, kinds: ['box', 'box', 'tin'], color: 0xe2dac2, trim: 0xece9e0, both: true, ends: 'pegs' })) {
+    box(cream, isl.w - 0.1, 1.3, isl.d, isl.x, 0.72, isl.z);
+      for (const s of [-1, 1]) {
+      mural(goods(60 + s, 30, 3, ['box', 'box', 'tin']), 2048, isl.d - 0.08, 1.14, isl.x + s * (isl.w / 2 - 0.02), 0.76, isl.z, (s * Math.PI) / 2);
+      for (let j = 0; j <= 3; j++) box(white, 0.12, 0.03, isl.d, isl.x + s * (isl.w / 2 - 0.02), 0.19 + j * 0.38, isl.z);
+    }
+    for (const s of [-1, 1]) mural(goods(66 + s, 7, 3, ['box', 'tin', 'box']), 512, isl.w - 0.14, 1.14, isl.x, 0.76, isl.z + s * (isl.d / 2 + 0.01), s > 0 ? 0 : Math.PI);
   }
-  for (const s of [-1, 1]) mural(goods(66 + s, 7, 3, ['box', 'tin', 'box']), 512, isl.w - 0.14, 1.14, isl.x, 0.76, isl.z + s * (isl.d / 2 + 0.01), s > 0 ? 0 : Math.PI);
-  box(cream, 0.5, 0.28, isl.d - 0.3, isl.x, 1.54, isl.z);
+  box(orange, isl.w, 0.05, isl.d + 0.04, isl.x, 1.4, isl.z);
+  box(cream, 0.5, 0.28, isl.d - 0.3, isl.x, 1.55, isl.z);
   for (const s of [-1, 1]) {
+    if (k.row('shop_boxes', isl.x, 1.425, isl.z, (s * Math.PI) / 2, isl.d - 0.3, { out: 0.33 })) continue;
     mural(goods(23 + s, 24, 1, ['box']), 1536, isl.d - 0.3, 0.34, isl.x + s * 0.256, 1.57, isl.z, (s * Math.PI) / 2);
     mural(goods(27 + s, 3, 1, ['box']), 256, 0.5, 0.34, isl.x, 1.57, isl.z + s * (isl.d / 2 - 0.144), s > 0 ? 0 : Math.PI);
   }
 
   // the counter: chocolate under the till, matches and lighters on top, cigarettes behind
   k.counter(1, 3.2, navy, white, orange);
-  mural(goods(9, 26, 3, ['box', 'box', 'box']), 1024, 2.3, 0.66, 3.52, 0.52, 1, -Math.PI / 2);
+  if (!k.counterRack(1, 2.4, 0.72, ['box', 'box'], navy, white)) mural(goods(9, 26, 3, ['box', 'box', 'box']), 1024, 2.3, 0.66, 3.52, 0.52, 1, -Math.PI / 2);
   k.register(4.35, 1.11, 0);
   box(black, 0.3, 0.3, 0.3, 4.05, 1.26, 1);
   for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) box([red, yellow, green, orange][(i + j) % 4], 0.02, 0.06, 0.045, 3.89, 1.18 + j * 0.085, 0.9 + i * 0.066);
@@ -634,9 +651,11 @@ export function dressMart(group: THREE.Group, b: BuildingDef): void {
   box(white, 0.3, 0.34, 0.34, 4.1, 1.28, 2.2);
   box(glow(0x3fae7a, 0x2fd08a, 0.7, 1), 0.02, 0.1, 0.22, 3.94, 1.36, 2.2); // the lottery machine
   const shelf = fixture('back_shelf');
-  box(navy, shelf.w, 2.24, shelf.d, shelf.x, 1.18, shelf.z);
-  mural(goods(77, 34, 6, ['box', 'box', 'box', 'box', 'tin', 'box']), 2048, shelf.d - 0.1, 2.05, shelf.x - shelf.w / 2 - 0.005, 1.2, shelf.z, -Math.PI / 2);
-  for (let j = 0; j <= 6; j++) box(white, 0.08, 0.025, shelf.d, shelf.x - shelf.w / 2 - 0.02, 0.18 + j * 0.342, shelf.z);
+  if (!k.display({ x: shelf.x, z: shelf.z, len: shelf.d, deep: shelf.w, h: 2.24, yaw: -Math.PI / 2, kinds: ['box', 'box', 'box', 'box', 'tin', 'box'], color: 0x2a3c66, trim: 0xece9e0, seed: 1 })) {
+    box(navy, shelf.w, 2.24, shelf.d, shelf.x, 1.18, shelf.z);
+    mural(goods(77, 34, 6, ['box', 'box', 'box', 'box', 'tin', 'box']), 2048, shelf.d - 0.1, 2.05, shelf.x - shelf.w / 2 - 0.005, 1.2, shelf.z, -Math.PI / 2);
+    for (let j = 0; j <= 6; j++) box(white, 0.08, 0.025, shelf.d, shelf.x - shelf.w / 2 - 0.02, 0.18 + j * 0.342, shelf.z);
+  }
   sign('CIGARETTES · FILM · ASPIRIN', 'EVERYTHING BUT SLEEP', 3.2, 0.52, 7.55, 2.8, shelf.z, -Math.PI / 2, { bg: '#2a3c66', fg: '#f4ecd4', trim: '#e8b83a' }, black);
 
   // slush, coffee and hot dogs along the right window
@@ -682,30 +701,32 @@ export function dressMart(group: THREE.Group, b: BuildingDef): void {
   // an arcade cabinet for the small hours
   const cab = fixture('arcade');
   const cx = cab.x - cab.w / 2;
-  box(black, cab.w - 0.06, 0.9, cab.d - 0.08, cab.x, 0.5, cab.z);
-  box(black, 0.5, 0.95, cab.d - 0.08, cab.x + 0.17, 1.4, cab.z);
-  for (const s of [-1, 1]) box(orange, cab.w - 0.1, 0.94, 0.04, cab.x, 0.52, cab.z + s * (cab.d / 2 - 0.02));
-  for (const s of [-1, 1]) box(orange, 0.56, 1, 0.04, cab.x + 0.16, 1.42, cab.z + s * (cab.d / 2 - 0.02));
-  box(steel, 0.3, 0.05, cab.d - 0.1, cx + 0.18, 0.97, cab.z);
-  cyl(red, 0.035, 0.05, cx + 0.16, 1.09, cab.z - 0.18, 'y', 10);
-  cyl(steel, 0.01, 0.1, cx + 0.16, 1.03, cab.z - 0.18, 'y', 6);
-  for (let i = 0; i < 2; i++) cyl(i ? yellow : red, 0.03, 0.03, cx + 0.16, 1, cab.z + 0.08 + i * 0.12, 'y', 10);
-  mural((ctx, w, h) => { // a boat dodging buoys
-    ctx.fillStyle = '#0b1030';
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#2f8fd0';
-    ctx.fillRect(0, h * 0.62, w, h * 0.38);
-    ctx.fillStyle = '#ffd75c';
-    ctx.fillRect(w * 0.2, h * 0.52, w * 0.26, h * 0.1);
-    ctx.fillRect(w * 0.28, h * 0.4, w * 0.1, h * 0.12);
-    ctx.fillStyle = '#ff5a48';
-    for (const [x, y] of [[0.62, 0.7], [0.8, 0.8], [0.5, 0.88]]) ctx.fillRect(w * x, h * y, w * 0.07, h * 0.07);
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.font = `bold ${Math.round(h * 0.13)}px monospace`;
-    ctx.fillText('HI 086400', w / 2, h * 0.17);
-  }, 192, 0.6, 0.5, cab.x - 0.095, 1.36, cab.z, -Math.PI / 2, true);
-  mural(neonText([['HARBOR RUN', '#ffc23c', 0.6, 0.7]]), 256, 0.64, 0.17, cab.x - 0.095, 1.75, cab.z, -Math.PI / 2, true);
+  if (!k.put('leisure_cabinet_chase', cab.x, 0.065, cab.z, -Math.PI / 2, [cab.d / 0.81, 1, cab.w / 0.84])) {
+    box(black, cab.w - 0.06, 0.9, cab.d - 0.08, cab.x, 0.5, cab.z);
+    box(black, 0.5, 0.95, cab.d - 0.08, cab.x + 0.17, 1.4, cab.z);
+    for (const s of [-1, 1]) box(orange, cab.w - 0.1, 0.94, 0.04, cab.x, 0.52, cab.z + s * (cab.d / 2 - 0.02));
+    for (const s of [-1, 1]) box(orange, 0.56, 1, 0.04, cab.x + 0.16, 1.42, cab.z + s * (cab.d / 2 - 0.02));
+    box(steel, 0.3, 0.05, cab.d - 0.1, cx + 0.18, 0.97, cab.z);
+    cyl(red, 0.035, 0.05, cx + 0.16, 1.09, cab.z - 0.18, 'y', 10);
+    cyl(steel, 0.01, 0.1, cx + 0.16, 1.03, cab.z - 0.18, 'y', 6);
+    for (let i = 0; i < 2; i++) cyl(i ? yellow : red, 0.03, 0.03, cx + 0.16, 1, cab.z + 0.08 + i * 0.12, 'y', 10);
+    mural((ctx, w, h) => { // a boat dodging buoys
+      ctx.fillStyle = '#0b1030';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#2f8fd0';
+      ctx.fillRect(0, h * 0.62, w, h * 0.38);
+      ctx.fillStyle = '#ffd75c';
+      ctx.fillRect(w * 0.2, h * 0.52, w * 0.26, h * 0.1);
+      ctx.fillRect(w * 0.28, h * 0.4, w * 0.1, h * 0.12);
+      ctx.fillStyle = '#ff5a48';
+      for (const [x, y] of [[0.62, 0.7], [0.8, 0.8], [0.5, 0.88]]) ctx.fillRect(w * x, h * y, w * 0.07, h * 0.07);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.font = `bold ${Math.round(h * 0.13)}px monospace`;
+      ctx.fillText('HI 086400', w / 2, h * 0.17);
+    }, 192, 0.6, 0.5, cab.x - 0.095, 1.36, cab.z, -Math.PI / 2, true);
+    mural(neonText([['HARBOR RUN', '#ffc23c', 0.6, 0.7]]), 256, 0.64, 0.17, cab.x - 0.095, 1.75, cab.z, -Math.PI / 2, true);
+  }
 
   // walls: the owl on its branch, the clock, what is on offer
   box(black, 4, 1.24, 0.08, -4.9, 2.42, back);
@@ -759,8 +780,10 @@ export function dressMart(group: THREE.Group, b: BuildingDef): void {
     ctx.fillRect(w * 0.06, h * 0.79, w * 0.22, h * 0.045);
   }, 1024, 3.9, 1.14, -4.9, 2.42, back + 0.045, 0, true);
   light(0xffc070, 1.4, 5.5, -4.9, 2.2, STOCK_Z + 1.7);
-  mural(goods(91, 24, 3, ['box', 'tin', 'box']), 1536, 3.9, 1.15, -4.6, 0.78, back + 0.06, 0);
-  box(white, 4, 1.24, 0.1, -4.6, 0.78, back);
+  if (!k.display({ x: -4.6, z: STOCK_Z + 0.31, len: 3.9, deep: 0.28, h: 1.24, y: 0.16, yaw: 0, kinds: ['box', 'tin', 'box'], color: 0xece9e0, trim: 0xe07a2c })) {
+    mural(goods(91, 24, 3, ['box', 'tin', 'box']), 1536, 3.9, 1.15, -4.6, 0.78, back + 0.06, 0);
+    box(white, 4, 1.24, 0.1, -4.6, 0.78, back);
+  }
   cyl(black, 0.33, 0.06, 2.9, 2.7, back, 'z', 28);
   cyl(glow(0xf4f0e2, 0xf4e8c8, 0.1, 0.5), 0.29, 0.07, 2.9, 2.7, back, 'z', 28);
   box(black, 0.03, 0.22, 0.02, 2.9, 2.8, back + 0.045);
@@ -775,4 +798,5 @@ export function dressMart(group: THREE.Group, b: BuildingDef): void {
   for (const [x, z] of [[-5.4, 2.4], [-5.4, -0.6], [0.4, 2.6], [0.4, -0.2], [5.6, 2.6], [5.6, -0.6]] as const) k.panel(x, z, 0xf6f0dc, 4.2);
   k.frontWall([-6, -3.6, 3.6, 6], 0xf6f0dc);
   k.stockroom(8);
+  k.fitOut();
 }

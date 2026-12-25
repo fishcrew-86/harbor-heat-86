@@ -76,10 +76,10 @@ export const TOWERS: TowerSpec[] = [
     top: [
       { kind: 'mainframe', x: -7, z: -6.6, turn: 1 }, { kind: 'mainframe', x: -7, z: -4.9, turn: 1 }, { kind: 'mainframe', x: -7, z: -3.2, turn: 1 }, { kind: 'mainframe', x: -7, z: -1.5, turn: 1 },
       { kind: 'mainframe', x: -4.2, z: -6.6, turn: 1 }, { kind: 'mainframe', x: -4.2, z: -4.9, turn: 1 }, { kind: 'mainframe', x: -4.2, z: -3.2, turn: 1 },
-      { kind: 'terminal', x: -6.4, z: 1.6, turn: 2, text: 'SCREEN: "BACKUP RUNNING. 4,113 DISKETTES REMAIN."', action: 'Read the screen' }, { kind: 'chair', x: -6.4, z: 3, turn: 2 },
+      { kind: 'terminal', x: -6.4, z: 1.6, text: 'SCREEN: "BACKUP RUNNING. 4,113 DISKETTES REMAIN."', action: 'Read the screen' }, { kind: 'chair', x: -6.4, z: 3, turn: 2 },
       { kind: 'bench', x: 6.9, z: -5.4, turn: 3, len: 4.4 }, { kind: 'stool', x: 5.7, z: -6.2, turn: 1 }, { kind: 'stool', x: 5.7, z: -4.6, turn: 1 },
       { kind: 'desk', x: 5.4, z: 4.8, turn: 2, len: 2.4, text: 'NOTE: "It asked me what I dream about. Unplugged it. Monday problem."', action: 'Read the note' }, { kind: 'chair', x: 5.4, z: 6.2, turn: 2 },
-      { kind: 'coffee', x: -4, z: 8.1, turn: 2 }, { kind: 'plant', x: 7.1, z: -8.1 }, { kind: 'files', x: -7.3, z: 6, turn: 1, len: 3 }, { kind: 'terminal', x: -3.6, z: 1.6, turn: 2 }, { kind: 'chair', x: -3.6, z: 3, turn: 2 }, { kind: 'floor_lamp', x: 3, z: -7.8 }, { kind: 'bench', x: 3.6, z: -2.4, turn: 3, len: 3 },
+      { kind: 'coffee', x: -4, z: 8.1, turn: 2 }, { kind: 'plant', x: 7.1, z: -8.1 }, { kind: 'files', x: -7.3, z: 6, turn: 1, len: 3 }, { kind: 'terminal', x: -3.6, z: 1.6 }, { kind: 'chair', x: -3.6, z: 3, turn: 2 }, { kind: 'floor_lamp', x: 3, z: -7.8 }, { kind: 'bench', x: 3.6, z: -2.4, turn: 3, len: 3 },
     ],
     roof: [{ kind: 'dish', x: -5, z: -5.6 }, { kind: 'dish', x: 5, z: -5.6 }, { kind: 'dish', x: -5.4, z: 0.6 }, { kind: 'ac', x: 5.6, z: 1.6, turn: 3 }, { kind: 'scope', x: 0, z: -7.8, turn: 2 }],
   },

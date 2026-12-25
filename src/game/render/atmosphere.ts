@@ -1,5 +1,7 @@
 import { curfewLight } from '../data/curfew';
 import * as THREE from 'three';
+import { lampGlow as lampGlowU, setLamps } from './lampLight';
+import { nearInstances } from './nearDetail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -54,6 +56,9 @@ const nightOnlyObjects: THREE.Object3D[] = [];
 export function nightGlowSignature(target: object): string {
   return glowSignatures.get(target) ?? '';
 }
+/** Every day/night track of a material */
+export const nightGlowOf = (target: object): readonly { key: string; day: number; night: number }[] =>
+  glowSignatures.has(target) ? glowRegistry.filter((g) => g.target === target) : [];
 /** Register a material so its glow follows the day/night cycle. */
 export function glowsAtNight<T extends Glowable>(target: T, key: 'emissiveIntensity' | 'opacity', day: number, night: number): T {
   glowRegistry.push({ target, key, day, night });
@@ -328,9 +333,11 @@ export function createNeonSignTexture(text: string, colorHex: number): THREE.Can
   const hit = signCache.get(key);
   if (hit) return hit;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
+  // drawn at twice the size it is laid out at: the biggest boards are 14 m wide
+  c.width = 1024;
+  c.height = 256;
   const g = c.getContext('2d')!;
+  g.scale(2, 2);
   g.fillStyle = '#000';
   g.fillRect(0, 0, 512, 128);
   const col = '#' + colorHex.toString(16).padStart(6, '0');
@@ -572,17 +579,23 @@ export interface StreetLighting {
 }
 
 /** Sodium-vapour street lamps: dark by day, warm pools and soft cones after dusk. */
-export function createStreetLighting(city: CityConfig): StreetLighting {
+export function createStreetLighting(city: CityConfig, shape?: (model: string) => { geometry: THREE.BufferGeometry; material: THREE.Material } | undefined): StreetLighting {
   const group = new THREE.Group();
   // lamp positions are prop-library 'street_lamp' instances from the shared street layout
   const lamps = streetLayout(city).props.filter((p) => p.asset === 'street_lamp');
   const n = lamps.length;
+  const out = new Set<string>();
+  setLamps(lamps);
   const poleGeo = new THREE.CylinderGeometry(0.1, 0.14, 7, 6);
   poleGeo.translate(0, 3.5, 0);
-  const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x5a5d63, roughness: 0.55, metalness: 0.6 }), n);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, emissive: PALETTE.sodium });
+  // the Blender lamp (art/baku/street.js) is a post with both heads' housings, and the bowls under them, which glow
+  const [post, bowls] = [shape?.('st_lamp'), shape?.('st_lamp_lens')];
+  const poles = new THREE.InstancedMesh(post?.geometry ?? poleGeo, post?.material ?? new THREE.MeshStandardMaterial({ color: 0x5a5d63, roughness: 0.55, metalness: 0.6 }), n);
+  const headMat = new THREE.MeshStandardMaterial({ color: bowls ? 0xcfc4a4 : 0x2a2a2a, emissive: PALETTE.sodium });
   glowsAtNight(headMat, 'emissiveIntensity', 0, 4);
-  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.25, 0.5), headMat, n);
+  // a post is thinner than a pixel from here; its glow and light cone still show
+  const placePole = nearInstances(poles, 260);
+  const heads = new THREE.InstancedMesh(bowls?.geometry ?? new THREE.BoxGeometry(1.1, 0.25, 0.5), headMat, n);
   const poolGeo = new THREE.PlaneGeometry(1, 1);
   poolGeo.rotateX(-Math.PI / 2);
   const poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: PALETTE.sodium, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
@@ -598,7 +611,7 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
   const col = new THREE.Color(PALETTE.sodium);
   lamps.forEach((l, i) => {
     mtx.makeTranslation(l.x, 0, l.z);
-    poles.setMatrixAt(i, mtx);
+    placePole(i, mtx);
     mtx.makeTranslation(l.x, 7.1, l.z);
     heads.setMatrixAt(i, mtx);
     mtx.makeScale(26, 1, 26).setPosition(l.x, 0.12, l.z);
@@ -616,7 +629,6 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
   const index = new Map(lamps.map((l, i) => [l.id, i]));
   const headOffset = new THREE.Matrix4().makeTranslation(0, 7.1, 0);
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
-  const knocked = new Set<string>();
   // a knocked-over lamp is dark: its lit head is swapped for an unlit one
   const deadHeads = new THREE.InstancedMesh(heads.geometry, new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6 }), n);
   for (let i = 0; i < n; i++) deadHeads.setMatrixAt(i, hidden);
@@ -629,16 +641,18 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
       const i = index.get(id);
       if (i === undefined) return;
       const l = lamps[i];
-      if (lit) knocked.delete(id);
-      else knocked.add(id);
-      deadHeads.visible = knocked.size > 0;
-      poles.setMatrixAt(i, world);
+      if (lit === out.has(id)) {
+        if (lit) out.delete(id); else out.add(id);
+        setLamps(lamps.filter((o) => !out.has(o.id)));
+      }
+      deadHeads.visible = out.size > 0;
+      placePole(i, world);
       mtx.copy(world).multiply(headOffset);
       heads.setMatrixAt(i, lit ? mtx : hidden);
       deadHeads.setMatrixAt(i, lit ? hidden : mtx);
       pools.setMatrixAt(i, lit ? mtx.makeScale(26, 1, 26).setPosition(l.x, 0.12, l.z) : hidden);
       cones.setMatrixAt(i, lit ? mtx.makeTranslation(l.x, 0, l.z) : hidden);
-      for (const m of [poles, heads, deadHeads, pools, cones]) m.instanceMatrix.needsUpdate = true;
+      for (const m of [heads, deadHeads, pools, cones]) m.instanceMatrix.needsUpdate = true;
     },
   };
 }
@@ -962,7 +976,6 @@ const KEYS: Key[] = [
   { h: 20.6, zenith: 0x121845, horizon: 0x6c3a86, fog: 0x3a2a5c, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.0,  night: 0.92, fogDensity: 0.7 },
 ];
 
-const lampGlowU = { value: 0 };
 const tmpA = new THREE.Color();
 const tmpB = new THREE.Color();
 function lerpHex(a: number, b: number, t: number, out: THREE.Color): THREE.Color {
