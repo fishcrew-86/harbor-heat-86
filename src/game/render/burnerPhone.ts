@@ -55,7 +55,7 @@ export function loanSharkPoint(city: CityConfig): Point {
 }
 const loanSharkShop = (city: CityConfig) => city.frontBusinesses.find((f) => f.buildingId === city.placements.loan_shark.siteId)?.name ?? 'the pawn shop';
 
-function journal(s: SimSnapshot, city: CityConfig) {
+export function journal(s: SimSnapshot, city: CityConfig) {
   const entries: { title: string; detail: string; point?: Point; tip?: boolean; cancel?: 'freight' | 'smuggle' }[] = [];
   const { activeFreightJob: job, activeSmuggleRun: run } = s.career;
   const heist = s.activeHeist;
@@ -82,6 +82,11 @@ function journal(s: SimSnapshot, city: CityConfig) {
       title: 'Heist', detail: heist.label + ' · ' + Math.round(heist.progress * 100) + '% complete',
       point: { label: node.name, x: node.x, z: node.z },
     });
+  }
+  const bundle = s.items.find(i => i.kind === 'cash_dirty' && !i.consumed && i.holderId === s.localAgent.id);
+  if (bundle) {
+    const { x, z } = resolveCityPlacementVec3(city, 'hideout');
+    entries.push({ title: 'Dirty Cash', detail: money(bundle.value) + ' in your hands. Put it in your Cash Stash at home', point: { label: 'Your Hideout', x, z } });
   }
   for (const tip of stashTips(s.career, city)) entries.push({ title: 'Tip', detail: tip.text, point: tip.point, tip: true });
   return entries;

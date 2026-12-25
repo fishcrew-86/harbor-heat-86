@@ -5,6 +5,7 @@ import type { AgentState, ItemEntity, PlayerInput } from '../data/types';
 import type { RoomSyncMessage } from '../net/roomSync';
 import type { Pedestrian } from '../sim/pedestrians';
 import { shopVisit, type ShopVisit } from '../sim/stickUp';
+import { journal } from '../render/burnerPhone';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 import { deliverFixture } from './storeFixture';
@@ -251,6 +252,21 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
       a.masked = false;
       h.sim.career.tills![shop].readyIn = 60;
       expect(!prompt().includes('till'), `an empty till is no use to you: ${prompt()}`);
+    },
+  },
+  {
+    name: 'stick-ups (#564): with the cash in your hands you are told where to take it, until it is there',
+    run: (h) => {
+      armed(h);
+      const shop = shopsOf(h)[0], v = visitLike(h, shop, (x) => !x.customer);
+      const entry = () => journal(h.sim.getSnapshot(), h.sim.city).find((e) => e.title === 'Dirty Cash');
+      expect(!entry(), 'nothing to stash yet');
+      stand(h, shop, 'counter');
+      holdTill(h, shop, CLERK_MOODS[v.mood].tillSec + 0.1);
+      expect(said(h, 'Cash Stash at home'), `the message should say what to do with it: ${h.sim.sandbox.eventLog[0].text}`);
+      expect(entry()?.detail.includes(`$${v.cash.toLocaleString()}`) && entry()?.point, `and the Journal keeps it: ${entry()?.detail}`);
+      cashIn(h)[0].consumed = true;
+      expect(!entry(), 'gone once the cash is');
     },
   },
   {

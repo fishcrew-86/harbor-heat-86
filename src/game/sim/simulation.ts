@@ -1217,7 +1217,7 @@ export class GameSimulation {
     this.items.push(cash);
     const held = this.mergeHeldCash(local, cash) || giveItemToAgent(local, cash);
     local.activeSlot = gun;
-    this.sandbox.pushEvent(held ? `Till emptied: $${value.toLocaleString()} Dirty Cash in your hands. Get out!`
+    this.sandbox.pushEvent(held ? `Till emptied: $${value.toLocaleString()} Dirty Cash in your hands. Get out, then put it in your Cash Stash at home.`
       : `$${value.toLocaleString()} Dirty Cash is at your feet. Free a hand [G], then pick it up [E]`, 'gold');
     saveCareerToStorage(this.career);
   }
