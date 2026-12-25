@@ -1,4 +1,5 @@
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
+import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
 import type { PlayerSession } from './playerSession';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
 import { deliveryPay, inCurfew } from '../data/curfew';
@@ -686,18 +687,22 @@ export class GameSimulation {
     const near = !!(inside && rack && distXZ(me.pos, rack) < 3 && Math.abs(me.pos.y - rack.y) < 2);
     const cars = [];
     if (near) {
-      const home = resolveCityPlacementVec3(this.city, 'hideout_vehicle_return');
-      for (const id of ['spawn_player_sedan', 'spawn_freight_truck']) {
+      for (const id of RACK_CARS) {
         const car = this.savedFleet.get(id);
         if (!car || car.ownerId !== me.id) continue;
         const stored = Object.hasOwn(c.storedRoadCars, id);
-        const tow = !stored && distXZ(car.pos, home) > 25;
-        const repair = !stored && car.disabled ? repairCost(car) : 0;
-        cars.push({ id, label: car.label, stored, tow, repair, fee: (tow ? 250 : 0) + repair,
+        cars.push({ id, label: car.label, stored, ...(stored ? { tow: false, repair: 0, fee: 0 } : this.recoveryFee(car)),
           impounded: !!car.impounded || c.impoundedVehicleIds.includes(id) });
       }
     }
     return { inside, near, placed: !!rack, cars };
+  }
+
+  /** What the Key Rack charges to get a car that is out in town back on its hook */
+  private recoveryFee(car: VehicleState) {
+    const tow = distXZ(car.pos, resolveCityPlacementVec3(this.city, 'hideout_vehicle_return')) > 25;
+    const repair = car.disabled ? repairCost(car) : 0;
+    return { tow, repair, fee: (tow ? 250 : 0) + repair };
   }
 
   private pickupSpot(car: VehicleState) {
@@ -4493,6 +4498,10 @@ export class GameSimulation {
       }
       const [bay] = this.screens.stations(local);
       if (bay) return this.screens.prompt(bay);
+      if (lv.disabled && !VEHICLE_ARCHETYPES[lv.archetype].air) {
+        const mine = RACK_CARS.includes(lv.id) && lv.ownerId === local.id;
+        return wreckedCarPrompt(mine ? this.recoveryFee(lv).fee : null, this.rackStatus().placed);
+      }
     }
 
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
