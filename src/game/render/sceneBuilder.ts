@@ -38,6 +38,7 @@ import { applyWorldTopUVs, getAsphaltMaps, getWaterMaps } from './surfaceTexture
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import { HALL_COLUMN_ID } from '../data/cityHall';
+import { ROOM_SOLID_ID } from '../data/roomSolids';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -1418,6 +1419,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
     if (prop.id.startsWith(HALL_COLUMN_ID)) continue; // drawn by cityHallInterior.ts
+    if (prop.id.startsWith(ROOM_SOLID_ID)) continue; // drawn by the room's own interior renderer
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));

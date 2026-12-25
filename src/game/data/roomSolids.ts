@@ -1,0 +1,69 @@
+import type { CityConfig, PropDef } from './types';
+
+/**
+ * Collision for furniture that the interior renderers draw without a prop of its own. These props only collide:
+ * sceneBuilder.ts skips them. Anything lower than knee height (0.5 m) never blocks a walker, so it isn't listed.
+ */
+export const ROOM_SOLID_ID = 'room_solid_';
+
+/** Name, x and z from the building's middle, width (x), depth (z), height */
+type Solid = [name: string, x: number, z: number, w: number, d: number, h: number];
+
+const at = (name: string, spots: [number, number][], w: number, d: number, h: number): Solid[] =>
+  spots.map(([x, z], i) => [`${name}_${i}`, x, z, w, d, h]);
+
+const ROOMS: Record<string, Solid[]> = {
+  bldg_city_hall: [
+    ['bin', -12.6, -5.8, 0.8, 0.7, 0.95],
+    ['judge_chair', 0, 9.2, 0.9, 0.8, 1.8],
+    ...at('counsel_chair', [[-5, 2.6], [-3.4, 2.6], [3.4, 2.6], [5, 2.6]], 0.55, 0.55, 0.87),
+  ],
+  bldg_police_hq: at('desk_chair', [[-3.5, -5.45], [-3.5, -1.15]], 0.55, 0.55, 0.88),
+  bldg_front_laundromat: [
+    ['seats', 2.6, -3.3, 4.3, 0.6, 1.05],
+    ['cartons', -4.9, 6.3, 0.9, 1.2, 1],
+  ],
+  bldg_fence: at('chair', [[2.6, 4.7], [6.5, 3.4]], 0.6, 0.6, 1.1),
+  bldg_pierlight_casino: [
+    ['vault_door', -12.9, -0.57, 0.7, 1.85, 2.4],
+    ['day_gate', -15.3, 2.7, 0.4, 2, 2.4],
+    ['cash_pallet', -9.8, 3.4, 1.3, 0.6, 1.15],
+    ['safe', -11, -10.2, 0.8, 0.8, 0.9],
+    ...at('dealer', [[1, -4.55], [1, 2.45], [6, -4.55], [11.5, 2.85], [11.5, -2.85]], 0.6, 0.3, 1.85),
+    ['players', 1.3, 4.6, 1.9, 0.5, 1.5],
+    ...at('stool', [[4.7, 4.8], [5.6, 4.8], [6.4, 4.8], [7.3, 4.8]], 0.4, 0.4, 0.8),
+  ],
+  bldg_art_gallery: [
+    ['leaning_frames', 16, -4.6, 0.7, 1.9, 1.5],
+    ['sheeted_sculpture', 5.8, 1.6, 0.9, 0.9, 1.7],
+    ['crate', 5.45, -1.1, 0.4, 1.4, 1.6],
+    ['climate_unit', 7, -1.4, 1.2, 0.6, 1.8],
+    ['vault_door', 9.85, -1.62, 2.3, 0.35, 2.9],
+    ['offcut_bin', 16.5, -2.9, 0.6, 0.6, 0.7],
+    ['rope', 8, 6.1, 1.6, 0.2, 0.95],
+  ],
+  bldg_armored_depot: [
+    ['cash_pallet', -12.8, 9.6, 1.2, 1, 0.66],
+    ['waiting_chairs', 17.1, -5.7, 0.6, 2.4, 1.1],
+  ],
+  bldg_evidence_lockup: [
+    ['file_boxes', -13.7, 7.2, 2.2, 0.4, 1.1],
+    // only the back half of each bench: the way in from the lobby runs along the front of the seats
+    ['bench_w', -5.48, 10.5, 0.28, 3, 1.1],
+    ['bench_e', 5.48, 10.5, 0.28, 3, 1.1],
+    ['file_cabinet', -4.6, 3.9, 0.7, 0.6, 1.1],
+    ['typing_desk', -8, 9.5, 1.8, 0.9, 0.8],
+    ['typing_chair', -8, 10.6, 0.5, 0.5, 1],
+    ['archive_boxes', -9, 11.4, 1.7, 0.4, 0.7],
+  ],
+  bldg_synchem_lab: [['drum_pallet', 11.8, 10.8, 1.1, 1, 1.1]],
+  bldg_credit_tower_top: at('boardroom_chair', [-5.5, -4.3, -3.2, -2, -1].flatMap((z): [number, number][] => [[-8.35, z], [-5.45, z]]), 0.5, 0.5, 1),
+};
+
+export function addRoomSolids(city: CityConfig): CityConfig {
+  const solids = city.buildings.flatMap((b) => (ROOMS[b.id] ?? []).map(([name, x, z, width, depth, height]): PropDef => ({
+    id: `${ROOM_SOLID_ID}${b.id}_${name}`, kind: 'counter', x: b.x + x, z: b.z + z, baseY: b.baseY,
+    width, depth, height, yaw: 0, color: 0, solid: true,
+  })));
+  return { ...city, props: [...city.props, ...solids] };
+}
