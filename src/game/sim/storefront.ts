@@ -48,12 +48,12 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
       dirty: true, illicit: true, bulky: true, refill: false });
   }
   for (const item of furnishings) {
-    const hasScreen = item.kind === 'fleet_screen' &&
-      [...c.placedHideoutItems, ...c.placeableInventory].some(i => i.kind === item.kind);
-    const hasLocker = item.kind === 'tool_locker' && (locker || c.placeableInventory.some(i => i.kind === item.kind));
+    // One of each is enough, also while it's packed for Moving Day (#484)
+    const single = item.kind === 'fleet_screen' || item.kind === 'tool_locker';
+    const owned = single && [...c.placedHideoutItems, ...c.placeableInventory, ...(c.moving ?? []).flatMap(p => p.furniture)].some(i => i.kind === item.kind);
     rows.push({ tab: 'Hideout', product: item.kind as StoreProduct, label: item.kind === 'power_cooler' ? 'Power Cooler (+25% within 3 m, 1 power)' : item.shortLabel ?? item.label,
       price: item.value, dirty: false, illicit: false, bulky: !['shoebox', 'lockbox'].includes(item.kind),
-      refill: false, blocked: hasScreen || hasLocker ? 'Already owned' : undefined });
+      refill: false, blocked: owned ? 'Already owned' : undefined });
   }
   // Dock-only homes receive flat-packed goods that travel with the buyer by boat.
   if (isDockHome(c)) {

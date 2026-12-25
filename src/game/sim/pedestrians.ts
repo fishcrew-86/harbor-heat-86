@@ -233,13 +233,16 @@ export class PedestrianPopulation {
     if (w?.state === 'heldUp') this.flee(w, w.threat ?? w.pos);
   }
 
-  /** Off at a run, to the reachable spot that takes them farthest from `from` */
+  /** Off at a run, to the reachable spot that takes them farthest from `from`, and not back past it if there's a choice */
   private flee(w: Walker, from: Vec3): void {
     let goal: Vec3 | null = null, best = -Infinity;
     for (let i = 0; i < 6; i++) {
       const p = this.nav.randomReachablePoint(w.pos, 15, 40, this.hitRandom);
-      if (p && distance(p, from) > best) {
-        best = distance(p, from);
+      if (!p) continue;
+      const past = (p.x - w.pos.x) * (from.x - w.pos.x) + (p.z - w.pos.z) * (from.z - w.pos.z) > 0;
+      const score = distance(p, from) - (past ? 100 : 0);
+      if (score > best) {
+        best = score;
         goal = p;
       }
     }

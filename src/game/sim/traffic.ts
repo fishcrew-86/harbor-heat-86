@@ -102,6 +102,11 @@ function pose(car: Driver) {
   car.vel.z = Math.cos(car.yaw)*car.speed;
 }
 
+/** What each civilian drives */
+export const TRAFFIC_KINDS = ['sedan', 'coupe', 'pickup', 'muscle', 'offroad'] as const;
+const MIX = ['coupe', 'sedan', 'pickup', 'sedan', 'offroad', 'sedan', 'coupe', 'pickup', 'muscle', 'sedan'] as const;
+export const trafficKind = (id: number): (typeof TRAFFIC_KINDS)[number] => MIX[id % MIX.length];
+
 /** Host-only lane simulation. Traffic never occupies an owned vehicle slot. */
 export class TrafficFleet {
   readonly cars: Driver[] = [];
@@ -138,7 +143,7 @@ export class TrafficFleet {
     const a = VEHICLE_ARCHETYPES[player.archetype];
     const ax = Math.sin(player.yaw), az = Math.cos(player.yaw);
     for (const car of this.cars) {
-      const b = VEHICLE_ARCHETYPES[car.id % 3 === 0 ? 'coupe' : 'sedan'];
+      const b = VEHICLE_ARCHETYPES[trafficKind(car.id)];
       const dx = player.pos.x - car.pos.x, dz = player.pos.z - car.pos.z;
       if (player.pos.y >= car.pos.y + b.height || car.pos.y >= player.pos.y + a.height ||
           dx*dx + dz*dz > ((a.length + a.width + b.length + b.width) / 2) ** 2) continue;

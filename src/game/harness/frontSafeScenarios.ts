@@ -75,10 +75,11 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const f = city.frontBusinesses.find((b) => b.id === ID)!;
       h.press('enter_exit');
       h.cheatTeleport(f.x, f.z + 1);
-      h.press('interact');
-      expect(h.observe().prompt?.includes('$6,000 being laundered · 3:3'), `it should show the time left: ${h.observe().prompt}`);
+      h.use();
+      const shown = () => h.sim.getSnapshot().screen?.front;
+      expect(shown()?.inSafe === 6000 && shown()!.secLeft > 205 && shown()!.secLeft < 220, `it should show the time left: ${JSON.stringify(shown())}`);
       c.activeRaid = { frontId: ID, frontName: f.name, x: f.x, z: f.z, timeRemainingSec: 50, active: true };
-      expect(h.observe().prompt?.includes('RAID · $6,000 still in the safe'), `laundering is on hold: ${h.observe().prompt}`);
+      expect(shown()?.raided && shown()?.inSafe === 6000, `laundering is on hold: ${JSON.stringify(shown())}`);
     },
   },
   {
