@@ -6,6 +6,7 @@ import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import { crewMarkers } from './crewMarkers';
+import { clearOfPanels } from './edgeArrow';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
 import { ItemScreenUI } from './itemScreens';
@@ -879,7 +880,8 @@ export class GameHUD {
     const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? bottom : top) - cy) / uy : Infinity;
     const t = Math.min(tx, ty);
     const px = cx + ux * t;
-    const py = cy + uy * t;
+    const map = host.querySelector('.sr-gps');
+    const py = map ? clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), map.getBoundingClientRect()) : cy + uy * t;
     const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
     const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
     this.edgeArrow.classList.remove('sr-edge-pin', 'sr-edge-side', 'sr-edge-pulse');
