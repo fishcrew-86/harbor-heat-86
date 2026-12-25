@@ -495,7 +495,6 @@ export class GameSimulation {
   private replacementOffer = -1;
 
   private readonly starterBayIndex?: number;
-  private readonly explicitPreferredBay: boolean;
   private readonly homeBayByBuildingId: Map<string, number> = new Map();
 
   constructor(
@@ -515,7 +514,6 @@ export class GameSimulation {
     const selectedBay = city.garageBays.find((bay) => bay.bayIndex === preferredBay)?.bayIndex ?? 1;
     const ids = starterBayPlacementIds(selectedBay);
     this.starterBayIndex = city.placements[ids.entry] ? selectedBay : undefined;
-    this.explicitPreferredBay = preferredBay !== undefined && preferredBay === selectedBay;
     for (const [key, placement] of Object.entries(city.placements)) {
       const m = /^starter_bay_(\d+)_entry$/.exec(key);
       if (m) this.homeBayByBuildingId.set(placement.siteId, Number(m[1]));
@@ -1750,8 +1748,7 @@ export class GameSimulation {
     const savedId = this.career.activeHideoutId;
     const savedBldg = savedId ? this.city.buildings.find((b) => b.id === savedId) : undefined;
     const isOtherStarterBay = savedBldg?.garageBayNumber !== undefined && savedBldg.garageBayNumber !== this.career.bayIndex;
-    const overriddenByBayPicker = this.explicitPreferredBay && !!starterId && savedId !== starterId;
-    if (!savedId || !savedBldg || isOtherStarterBay || overriddenByBayPicker) {
+    if (!savedId || !savedBldg || isOtherStarterBay) {
       if (starterId) this.career.activeHideoutId = starterId;
     }
     // Enforce single-hideout ownership & align tier/power with the active home building (#217 review)
