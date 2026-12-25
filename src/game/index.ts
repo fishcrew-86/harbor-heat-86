@@ -24,7 +24,7 @@ import {
   poseAtHelm,
   createItemRig,
   createVehicleRig,
-  dressUniform,
+  dressGuard,
   syncAgentRig,
   itemHold,
   syncItemRig,
@@ -34,6 +34,7 @@ import {
   type VehicleRig,
 } from './render/entityMeshes';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
+import { dressForRole } from './render/policeUniform';
 import { getSeatSpecs } from './sim/passengerSeats';
 import { standIn, type Ride } from './sim/rideAlong';
 import { dressCrew } from './render/crewMeshes';
@@ -66,6 +67,7 @@ import { AgentHarness } from './harness/agentHarness';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
 import { PoseInterpolator } from './render/poseInterpolation';
 import { batchStaticMeshes } from './render/staticBatcher';
+import { crewMarkers } from './render/crewMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
 
 export type HudPanelId = 'phone' | 'screen' | 'map' | 'help' | 'debug';
@@ -214,6 +216,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       cityScene.secretBeacons,
       cityScene.billboardGroup,
       cityScene.bridgeHandles,
+      cityScene.hideoutBooms,
       glassFx.panes,
     ]);
     if (params.get('debug') === '1') console.info('[staticBatcher]', stats);
@@ -276,7 +279,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     showDebug
   );
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
-  const gps = new GpsMinimap(container, sim.city, (point) => sim.setPinnedWaypoint(point));
+  const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point));
 
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
@@ -620,7 +623,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       let rig = agentRigs.get(a.id);
       if (!rig) {
         rig = createAgentRig(a.suitColor, a.tieColor);
-        if (a.storeCrew) dressUniform(rig, a.storeCrew);
+        if (a.storeCrew === 'guard') dressGuard(rig);
+        else dressForRole(rig, { isPolice: a.isPolice || a.storeCrew === 'officer', isLocal: a.isLocal });
         if (a.isLocal) {
           addOccludedSilhouette(rig);
           void dressCrew(rig, snap.career.bayIndex);
@@ -749,9 +753,10 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     if (overlaysVisible || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
-        snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null);
+        snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint));
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
+    cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);
 
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);

@@ -204,15 +204,19 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     hip.position.set(side * 0.11, 0.86, 0);
     const thigh = new THREE.Mesh(taperedBox(0.17, 0.44, 0.19, 1.15), jeansMat);
     thigh.position.y = -0.22;
+    thigh.name = 'trouser'; // names let dressPolice (policeUniform.ts) recolour the clothes
     // knee joint: shin, shoe and sole hang from it so a heavy carry can bend the knees
     const knee = new THREE.Group();
     knee.position.y = -0.42;
     const shin = new THREE.Mesh(taperedBox(0.15, 0.4, 0.17, 1.1), jeansMat);
     shin.position.y = -0.2;
+    shin.name = 'trouser';
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.3), shoeMat);
     shoe.position.set(0, -0.4, 0.05);
+    shoe.name = 'shoe';
     const sole = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.035, 0.31), soleMat);
     sole.position.set(0, -0.445, 0.05);
+    sole.name = 'sole';
     knee.add(shin, shoe, sole);
     hip.add(thigh, knee);
     hip.userData.knee = knee;
@@ -226,6 +230,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   // pelvis + belt
   const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.22), jeansMat);
   pelvis.position.y = 0.9;
+  pelvis.name = 'trouser';
   const belt = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.05, 0.23), beltMat);
   belt.position.y = 0.97;
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.02), frameMat);
@@ -237,14 +242,18 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   tee.position.y = 1.27;
   const jacketL = new THREE.Mesh(taperedBox(0.17, 0.6, 0.26, 1.15), jacketMat);
   jacketL.position.set(-0.155, 1.27, 0);
+  jacketL.name = 'jacket';
   const jacketR = jacketL.clone();
   jacketR.position.x = 0.155;
   const back = new THREE.Mesh(taperedBox(0.48, 0.6, 0.06, 1.15), jacketMat);
   back.position.set(0, 1.27, -0.11);
+  back.name = 'jacket';
   const pads = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.27), jacketMat);
   pads.position.y = 1.55;
+  pads.name = 'jacket';
   const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.02), lapelMat);
   lapelL.position.set(-0.08, 1.4, 0.135);
+  lapelL.name = 'lapel';
   lapelL.rotation.z = -0.25;
   const lapelR = lapelL.clone();
   lapelR.position.x = 0.08;
@@ -287,11 +296,13 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     shoulder.position.set(side * 0.29, 1.5, 0);
     const upper = new THREE.Mesh(taperedBox(0.14, 0.34, 0.15, 1.1), jacketMat);
     upper.position.y = -0.17;
+    upper.name = 'jacket';
     // elbow joint: forearm, cuff and hand hang from it, so two hands can hold a long gun
     const elbow = new THREE.Group();
     elbow.position.y = -ELBOW_DROP;
     const fore = new THREE.Mesh(taperedBox(0.12, 0.28, 0.13, 1.1), jacketMat);
     fore.position.y = ELBOW_DROP - 0.47;
+    fore.name = 'jacket';
     const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.04, 0.135), teeMat); // pushed-up sleeves show the tee
     cuff.position.y = ELBOW_DROP - 0.585;
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.1), skinMat);
@@ -314,10 +325,9 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   return { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
 }
 
-/** Turns a fresh body into a security guard or a police officer (#558): peaked cap, badge, tie, duty belt, uniform trousers and black shoes */
-export function dressUniform(rig: AgentRig, role: 'guard' | 'officer'): void {
-  const guard = role === 'guard';
-  const cloth = flatMat(guard ? 0x23262e : 0x14233f, 0.85, 0.02), black = flatMat(0x14151a, 0.45, 0.1), metal = flatMat(guard ? 0xe0b23c : 0xd5dbe2, 0.3, 0.7);
+/** Turns a fresh body into a security guard (#558): peaked cap, badge, tie, duty belt, uniform trousers and black shoes */
+export function dressGuard(rig: AgentRig): void {
+  const cloth = flatMat(0x23262e, 0.85, 0.02), black = flatMat(0x14151a, 0.45, 0.1), metal = flatMat(0xe0b23c, 0.3, 0.7);
   for (const leg of [rig.leftLeg, rig.rightLeg]) {
     const [thigh] = leg.children as THREE.Mesh[], [shin, shoe, sole] = (leg.userData.knee as THREE.Group).children as THREE.Mesh[];
     thigh.material = shin.material = cloth;
