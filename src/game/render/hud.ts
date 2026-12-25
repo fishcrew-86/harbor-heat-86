@@ -915,6 +915,8 @@ export class GameHUD {
       .sr-band { position: relative; display: flex; align-items: center; gap: 8px; height: 23px; margin: 0 -10px 6px -9px; padding: 0 9px 0 9px; background: var(--acc); color: var(--hh-void); white-space: nowrap; box-shadow: inset 0 -2px 0 rgba(0,0,0,0.25); }
       .sr-band-title { font: italic 900 13px/1 var(--hh-display); font-stretch: condensed; letter-spacing: 0.16em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; }
       .sr-band-right { margin-left: auto; font: 700 12px/1 var(--hh-label); letter-spacing: 0.1em; }
+      .sr-bottom-right .sr-band { height: auto; min-height: 23px; } /* a long vehicle name takes a second line */
+      .sr-bottom-right .sr-band-title { white-space: normal; padding: 4px 0; letter-spacing: 0.1em; }
       .sr-stripes { flex: 0 0 34px; height: 12px; transform: skewX(-28deg); background: linear-gradient(90deg, var(--hh-void) 0 2px, #ffd23f 2px 7px, var(--hh-void) 7px 9px, #ff8a3d 9px 14px, var(--hh-void) 14px 16px, #ff4f9a 16px 21px, var(--hh-void) 21px 23px, #b06bff 23px 28px, var(--hh-void) 28px 30px, #45d6ff 30px 34px); }
 
       .sr-compass { top: 10px; left: max(368px, calc(50% - 280px)); width: min(560px, calc(100vw - 368px - 210px)); padding: 0; overflow: hidden; } /* never under the objective card or the wallet */
