@@ -695,6 +695,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       }
       const pose = poses.vehicle(v);
       syncVehicleRig(rig, pose, sim.elapsedSec);
+      rig.setInside?.(v.id === cameraRig.insideVehicleId);
       const ghost = cameraRig.occludingVehicleIds.has(v.id) && v.id !== cameraRig.trunkShotVehicleId;
       easeObjectFade(rig.root, ghost ? OCCLUDER_ALPHA : 1);
     }
@@ -899,7 +900,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     updateTrafficMeshes();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
-    feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
+    feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateMaskUp();
     updateLighting();
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
@@ -1074,7 +1075,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     } else silenceTraffic();
     skyDome.position.copy(cameraRig.camera.position);
     hud.updateObjectiveMarker(cameraRig.camera);
-    feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec);
+    feedbackFx.updateOverlay(cameraRig.camera, sim.elapsedSec, cameraRig.insideVehicleId !== null);
     updateMaskUp();
     updateLighting();
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);

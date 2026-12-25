@@ -49,6 +49,8 @@ export interface VehicleRig {
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];
+  /** Seen from the driver's seat, or not */
+  setInside?: (inside: boolean) => void;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];

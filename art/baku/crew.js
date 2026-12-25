@@ -65,12 +65,14 @@ function strand(g, m, pts, n = 7, flat = 1) {
 const both = (f) => { f(1, 'l'); f(-1, 'r'); };
 
 // ---- shared anatomy
-/** Trousers: r = [hip, knee, calf, hem] radii */
+/** Level ring round the top of one thigh, which reaches the middle of the body; g grows it */
+const thighTop = (y, a, s, g = 0) => { const o = 0.11 + a * 0.95; return ring([y, (o - 0.002) / 2 + g, a * 1.1 + g, s * (o + 0.002) / 2]); };
+/** Trousers: r = [hip, knee, calf, hem] radii. The thighs meet between the legs */
 function legs(r, { boot = false, stripe = false } = {}) {
   const [a, k, c, h] = r;
   both((s, e) => {
     const x = s * 0.11;
-    body(`thigh_${e}`, 'trousers', [[0.95, a * 0.5, a * 0.62, x], [0.91, a * 0.8, a * 0.98, x], [0.84, a * 0.95, a * 1.1, x], [0.7, a * 0.95, a * 1.08, x], [0.55, (a + k) * 0.5, (a + k) * 0.53, x], [0.46, k, k * 1.06, x, 0.004], [0.41, k * 0.9, k * 0.95, x, 0.004], [0.375, k * 0.5, k * 0.55, x]]);
+    loft(`thigh_${e}`, 'trousers', [ring([0.95, a * 0.475 + 0.02, a * 1.04, s * (a * 0.475 + 0.055)]), thighTop(0.885, a, s), thighTop(0.76, a, s), ...[[0.66, a * 0.95, a * 1.06, x], [0.55, (a + k) * 0.5, (a + k) * 0.53, x], [0.46, k, k * 1.06, x, 0.004], [0.41, k * 0.9, k * 0.95, x, 0.004], [0.375, k * 0.5, k * 0.55, x]].map((q) => ring(q))]);
     body(`shin_${e}`, 'trousers', [[0.5, k * 0.5, k * 0.55, x], [0.475, k * 0.88, k * 0.92, x], [0.44, k * 0.97, k * 1.02, x, 0.002], [0.33, c, c * 1.12, x, -0.012], [0.2, (c + h) * 0.5, (c + h) * 0.53, x, -0.008], ...(boot ? [[0.17, 0.04, 0.045, x]] : [[0.1, h, h * 1.12, x, 0], [0.075, h * 0.98, h * 1.1, x, 0.004]])]);
     if (stripe) { box(`thigh_${e}`, 'accent', x + s * (a * 0.965), 0.66, 0, 0.012, 0.36, 0.026); slab(`shin_${e}`, 'accent', [[k * 0.97, 0.43, 0], [c, 0.33, -0.012], [h, 0.1, 0]].map(([q, y, z]) => [x + s * q, y, z + 0.013]).concat([[h, 0.1, 0], [c, 0.33, -0.012], [k * 0.97, 0.43, 0]].map(([q, y, z]) => [x + s * q, y, z - 0.013])), 0.014, 0); }
     shoe(`shin_${e}`, x, boot);
@@ -117,11 +119,12 @@ function arms(m, [r0, r1, r2, r3], end, { cuff = null, inset = 0.018, hk = 1, pa
     hand(e, s, hk);
   });
 }
-/** Pelvis and belt: hip and waist half widths, d how deep they are */
-function hips(hip, waist, d, { belt = 'belt', buckle = 'metal' } = {}) {
-  body('pelvis', 'trousers', [[0.828, hip * 0.5, d * 0.6], [0.858, hip * 0.9, d * 0.88], [0.895, hip, d * 0.99, 0, -0.004], [0.93, (hip + waist) * 0.51, d, 0, -0.004], [0.985, waist, d * 0.94], [1.0, waist * 0.97, d * 0.9]], 12);
+/** Pelvis and belt: a is the hip radius given to legs(), d the waist's depth. The thighs carry the outside of the hips up under the jacket, so no edge shows there when a leg swings; the seat fills the middle, flush with them */
+function hips(a, waist, d, { belt = 'belt', buckle = 'metal' } = {}) {
+  const seat = (y, front, side, up = 0) => [1, -1].flatMap((s) => range(5).map((k) => k + (s < 0 ? 5 : 0)).map((k) => { const edge = k % 5 === 0 || k % 5 === 4, [x, , z] = thighTop(y, a, s, edge ? front : side)[k]; return [x, edge ? y : y + up, z]; }));
+  loft('pelvis', 'trousers', [ring([0.75, 0.012, a * 0.8, 0, a * 0.08]), seat(0.812, -0.005, -0.02, 0.03), seat(0.885, 0.0015, -0.016), ...[[0.95, waist * 1.015, d * 0.98], [0.985, waist, d * 0.94], [1.0, waist * 0.97, d * 0.9]].map((q) => ring(q))]);
   if (!belt) return;
-  body('pelvis', belt, [[0.955, waist * 1.03, d * 0.985], [0.993, waist * 1.03, d * 0.975]], 12);
+  body('pelvis', belt, [[0.953, waist * 1.03, d * 1.005], [0.993, waist * 1.03, d * 0.985]], 10);
   if (buckle) box('pelvis', buckle, 0, 0.974, d * 0.985, 0.05, 0.034, 0.012);
 }
 /** The body under the clothes, in shirt cloth: w = half widths at waist, chest and shoulder; d depths at waist and chest */
@@ -166,7 +169,7 @@ const lapels = (m, z, { top = 1.535, bottom = 1.2, gap0 = 0.06, gap1 = 0.03, w =
 const CREW = {
   // 1. Feathered hair, moustache and aviators; cream blazer, sleeves pushed up, over a teal tee
   1() {
-    hips(0.172, 0.16, 0.115);
+    hips(0.1, 0.16, 0.115);
     legs([0.1, 0.077, 0.077, 0.068]);
     trunk('shirt', [0.158, 0.2, 0.2], [0.108, 0.122]);
     shell('torso', 'top', [[0.84, 0.226, 0.152, 0.1], [0.95, 0.206, 0.144, 0.075], [1.08, 0.188, 0.137, 0.05], [1.2, 0.2, 0.142, 0.034], [1.33, 0.228, 0.15, 0.062], [1.44, 0.25, 0.144, 0.078, -0.004], [1.53, 0.256, 0.112, 0.07, -0.01], [1.565, 0.222, 0.092, 0.062, -0.014], [1.595, 0.13, 0.08, 0.055, -0.014], [1.615, 0.088, 0.078, 0.052, -0.014]], 0.024);
@@ -192,7 +195,7 @@ const CREW = {
 
   // 2. Big perm and hoops; coral jacket with power shoulders, black tee, high-waisted light jeans
   2() {
-    hips(0.166, 0.14, 0.112);
+    hips(0.093, 0.14, 0.112);
     legs([0.093, 0.072, 0.071, 0.057]);
     trunk('shirt', [0.132, 0.162, 0.178], [0.094, 0.104], { bust: 0.036 });
     // jacket nipped at the waist, its hem over the belt so the body reads as one piece
@@ -210,7 +213,7 @@ const CREW = {
 
   // 3. Heavyset, full beard; bowling shirt worn loose, with a cream panel down each side of the buttons
   3() {
-    hips(0.2, 0.196, 0.15, { buckle: null });
+    hips(0.11, 0.196, 0.15, { buckle: null });
     legs([0.11, 0.077, 0.076, 0.066]);
     trunk('top', [0.2, 0.218, 0.205], [0.148, 0.145], { belly: 0.038 });
     body('torso', 'top', [[0.885, 0.24, 0.206], [0.96, 0.23, 0.2, 0, 0.012], [1.1, 0.218, 0.194, 0, 0.02], [1.22, 0.222, 0.182, 0, 0.012], [1.34, 0.234, 0.166, 0, 0.004], [1.44, 0.244, 0.15], [1.53, 0.25, 0.112, 0, -0.008], [1.57, 0.212, 0.09, 0, -0.012], [1.6, 0.1, 0.074, 0, -0.012]], 12);
@@ -231,7 +234,7 @@ const CREW = {
   // 4. Athletic; high ponytail and headband, zipped track jacket with mint trim and striped trousers
   4() {
     // a loose jacket that blouses out over its waistband, and baggy trousers gathered at the ankle
-    hips(0.176, 0.158, 0.114, { belt: 'top_dark', buckle: null });
+    hips(0.094, 0.158, 0.114, { belt: 'top_dark', buckle: null });
     legs([0.094, 0.083, 0.082, 0.056], { stripe: true });
     body('torso', 'top', [[0.94, 0.16, 0.122], [0.968, 0.176, 0.134], [0.995, 0.202, 0.154], [1.06, 0.205, 0.156], [1.16, 0.194, 0.146, 0, 0.004], [1.25, 0.196, 0.146, 0, 0.008], [1.33, 0.206, 0.15, 0, 0.01], [1.42, 0.222, 0.138, 0, 0.002], [1.52, 0.238, 0.108, 0, -0.01], [1.565, 0.2, 0.084, 0, -0.012], [1.595, 0.095, 0.074, 0, -0.012]], 12);
     body('torso', 'accent', [[0.922, 0.17, 0.128], [0.935, 0.18, 0.138], [0.968, 0.182, 0.14]], 12);
@@ -251,7 +254,7 @@ const CREW = {
 
   // 5. Lean, flat-top; red varsity jacket with pale sleeves over a white tee, grey jeans and high-tops
   5() {
-    hips(0.158, 0.15, 0.108);
+    hips(0.088, 0.15, 0.108);
     legs([0.088, 0.074, 0.073, 0.06], { boot: true });
     trunk('shirt', [0.148, 0.19, 0.195], [0.1, 0.114]);
     shell('torso', 'top', [[1.0, 0.172, 0.128, 0.075], [1.04, 0.194, 0.146, 0.07], [1.16, 0.196, 0.145, 0.062], [1.3, 0.215, 0.145, 0.062], [1.43, 0.238, 0.136, 0.07], [1.53, 0.25, 0.106, 0.064, -0.01], [1.565, 0.214, 0.088, 0.058, -0.014], [1.6, 0.11, 0.078, 0.05, -0.014]], 0.022);
@@ -271,7 +274,7 @@ const CREW = {
 
   // 6. Blonde bob with a fringe; denim jacket, collar up, over a yellow tee, boots
   6() {
-    hips(0.166, 0.148, 0.11);
+    hips(0.092, 0.148, 0.11);
     legs([0.092, 0.072, 0.07, 0.058], { boot: true });
     trunk('shirt', [0.14, 0.166, 0.182], [0.096, 0.106], { bust: 0.03 });
     shell('torso', 'top', [[0.99, 0.188, 0.136, 0.085], [1.1, 0.186, 0.135, 0.08], [1.2, 0.188, 0.14, 0.076, 0.006], [1.32, 0.196, 0.15, 0.078, 0.012], [1.43, 0.218, 0.132, 0.078, 0.002], [1.525, 0.238, 0.104, 0.07, -0.01], [1.565, 0.206, 0.086, 0.062, -0.014], [1.6, 0.11, 0.076, 0.052, -0.014]], 0.022);
