@@ -5,9 +5,7 @@ import type { PeerStatePacket } from '../net/roomSync';
 import { standIn } from '../sim/rideAlong';
 import { cruisersAfter } from '../sim/sharedPolice';
 import { createVehicleRig, syncVehicleRig, type VehicleRig } from './entityMeshes';
-import { easeObjectFade } from './occlusionFade';
 
-const FADE_RATE = 0.08;
 /** As vehiclePhysics.ts rolls every wheel */
 const WHEEL_RADIUS = 0.38;
 
@@ -17,8 +15,6 @@ interface Cruiser {
   /** The cruiser as last heard of, in the shape a friend's own vehicle has */
   packet: PeerStatePacket;
   heard: CruiserWire;
-  /** 0 to 1, how much of it is there */
-  shown: number;
   wheelSpin: number;
 }
 
@@ -27,7 +23,7 @@ const packetOf = (peer: PeerStatePacket, c: CruiserWire): PeerStatePacket => ({
   pos: c.pos, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed,
 });
 
-/** The police chasing your friends (#25), drawn where their games have them. They fade in and out rather than pop. */
+/** The police chasing your friends (#25), drawn where their games have them. */
 export class FriendPolice {
   private readonly cruisers = new Map<string, Cruiser>();
 
@@ -44,8 +40,7 @@ export class FriendPolice {
           const packet = packetOf(peer, c);
           const rig = createVehicleRig({ archetype: 'police', color: 0x16181d, accentColor: 0x1d4ed8, hasRamBumper: true });
           this.scene.add(rig.root);
-          easeObjectFade(rig.root, 0, 1);
-          car = { rig, packet, heard: c, motion: createRemotePeerMotion(packet), shown: 0, wheelSpin: 0 };
+          car = { rig, packet, heard: c, motion: createRemotePeerMotion(packet), wheelSpin: 0 };
           this.cruisers.set(key, car);
         } else if (car.heard !== c) {
           car.heard = c;
@@ -54,9 +49,7 @@ export class FriendPolice {
       }
     }
     for (const [key, car] of this.cruisers) {
-      const here = now.has(key);
-      car.shown += ((here ? 1 : 0) - car.shown) * FADE_RATE;
-      if (!here && car.shown < 0.02) {
+      if (!now.has(key)) {
         this.scene.remove(car.rig.root);
         this.cruisers.delete(key);
         continue;
@@ -64,7 +57,6 @@ export class FriendPolice {
       stepRemotePeerMotion(car.motion, car.packet, dt);
       car.wheelSpin += (car.packet.speed / WHEEL_RADIUS) * dt;
       syncVehicleRig(car.rig, { ...standIn(car.packet, car.motion), wheelSpin: car.wheelSpin, hasRamBumper: true, sirenActive: car.heard.siren }, time);
-      easeObjectFade(car.rig.root, here ? 1 : 0, FADE_RATE);
     }
   }
 }
