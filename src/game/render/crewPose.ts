@@ -67,6 +67,80 @@ export function walkPose({ phase, speed, time, hands }: { phase: number; speed: 
   };
 }
 
+/**
+ * How a crew member stands about (#551): their weight on one leg and the other knee slack, instead of to attention.
+ * `slack` is the side of the slack leg (1 left, -1 right); `fist` puts the hand on the other side to the hip.
+ */
+export interface Stance {
+  slack: 1 | -1;
+  /** How far the feet are apart: 1 is a relaxed stance */
+  wide: number;
+  fist?: boolean;
+}
+
+/** Turns of the joints in a stance, for the slack side and the side that carries the weight. Outward is positive. */
+export const STAND = {
+  slackLeg: { forward: 0.1, out: 0.09, toe: 0.3, knee: 0.12 },
+  firmLeg: { forward: -0.02, out: 0.05, toe: 0.14, knee: 0 },
+  slackArm: { forward: 0.03, out: 0.065, elbow: 0.26 },
+  firmArm: { forward: -0.05, out: 0.05, elbow: 0.14 },
+  torsoYaw: 0.09,
+  shoulders: 0.025,
+};
+/** Where a fist rests on the hip (m, in the chest's frame, for the left side) */
+export const FIST_ON_HIP = { x: 0.225, y: 1.0, z: 0.03 };
+
+/** How far into the stance they are (0 to 1), a frame of `dt` seconds later: it eases in and out so nothing snaps */
+export const easeStance = (at: number, standing: boolean, dt: number): number =>
+  Math.min(1, Math.max(0, at + (standing ? 3 : -8) * dt));
+
+/** How long the arms take from one job to the next, such as drawing a gun (s) */
+export const ARM_SWING_SEC = 0.13;
+
+/**
+ * Feet that stay planted while the body turns above them: how far each has been left behind (rad, positive to the
+ * left), and the one stepping round to catch up (1 left, -1 right), `t` of the way through its step.
+ */
+export interface Feet {
+  left: number;
+  right: number;
+  stepping: 1 | -1 | 0;
+  t: number;
+}
+const STEP_SEC = 0.15;
+/** A foot steps once it is this far behind, or sooner once the turning stops, and is never left further than the last (rad) */
+const STEP_AT = 0.3;
+const SETTLE_AT = 0.08;
+const MOST_TURNED = 0.75;
+
+/** Turns the body `turn` further over planted feet, stepping one foot at a time */
+export function stepRound(feet: Feet, turn: number, dt: number): void {
+  const by = Math.atan2(Math.sin(turn), Math.cos(turn));
+  const behind = (v: number) => Math.max(-MOST_TURNED, Math.min(MOST_TURNED, v - by));
+  feet.left = behind(feet.left);
+  feet.right = behind(feet.right);
+  if (!feet.stepping) {
+    const worst = Math.abs(feet.left) >= Math.abs(feet.right) ? 'left' : 'right';
+    if (Math.abs(feet[worst]) <= (Math.abs(by) > 0.2 * dt ? STEP_AT : SETTLE_AT)) return;
+    feet.stepping = worst === 'left' ? 1 : -1;
+    feet.t = 0;
+  }
+  const foot = feet.stepping === 1 ? 'left' : 'right';
+  const left = 1 - feet.t;
+  feet.t = Math.min(1, feet.t + dt / STEP_SEC);
+  feet[foot] *= (1 - feet.t) / left;
+  if (feet.t === 1) feet.stepping = 0;
+}
+
+/** How far a hip swings (rad) to keep a foot where it was planted after the body has turned; `side` is 1 for the left */
+export function plantedFoot(side: 1 | -1, turned: number): { forward: number; left: number } {
+  const x = side * 0.17;
+  const z = 0.04;
+  const c = Math.cos(turned);
+  const s = Math.sin(turned);
+  return { forward: (z * c - x * s - z) / 0.86, left: (x * c + z * s - x) / 0.86 };
+}
+
 const BELT = new THREE.Vector3(0, WAIST, 0);
 const turned = new THREE.Vector3();
 
@@ -92,6 +166,8 @@ export interface BulkHold {
   halfWidth: number;
   gripY: number;
   gripZ: number;
+  /** The load's underside, where the lifting strap passes under it */
+  bottom: number;
 }
 
 /** Hands this high and this far ahead of the feet; the load's near face this far ahead, clear of the belly */
@@ -101,6 +177,20 @@ const BULK_NEAR_FACE = 0.1;
 const BULK_GRIP_IN = 0.18;
 const BULK_MAX_HALF_WIDTH = 0.55; // wider than this and the hands stop at arm's length, on the load's face
 
+/** The middle of the hand rides this far out from the load's side */
+const HAND_FROM_LOAD = 0.035;
+/** From the wrist to the middle of the fist */
+const WRIST_TO_HAND = 0.06;
+
+/**
+ * Where the wrists go to hold the lifting strap (#458), as (±x, y, z) in the holder's frame: straight behind the fists,
+ * so the forearms come in from outside the load instead of through its face.
+ */
+export const wristsAt = (hold: BulkHold) => ({ x: hold.halfWidth, y: hold.gripY + 0.01, z: hold.gripZ - WRIST_TO_HAND });
+
+/** The strap (m): up both sides of the load, through the fists and out at the top */
+export const STRAP = { wide: 0.05, thick: 0.012, aboveHand: 0.12, inFromHand: 0.02 };
+
 type Bounds = { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
 
 export function bulkHold(b: Bounds): BulkHold {
@@ -109,9 +199,10 @@ export function bulkHold(b: Bounds): BulkHold {
   return {
     forward,
     up: BULK_HAND_Y - gripLocalY,
-    halfWidth: Math.min(BULK_MAX_HALF_WIDTH, Math.max(Math.abs(b.min.x), b.max.x) + 0.035),
+    halfWidth: Math.min(BULK_MAX_HALF_WIDTH, Math.max(Math.abs(b.min.x), b.max.x) + HAND_FROM_LOAD),
     gripY: BULK_HAND_Y,
     gripZ: BULK_NEAR_FACE + Math.min(BULK_GRIP_IN, 0.45 * (b.max.z - b.min.z)),
+    bottom: BULK_HAND_Y - gripLocalY + b.min.y,
   };
 }
 

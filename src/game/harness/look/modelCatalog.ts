@@ -8,7 +8,7 @@ import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { CREW_LOOKS } from '../../render/crewLooks';
 import { dressCrew } from '../../render/crewMeshes';
-import { createAgentRig, createItemRig, createVehicleRig, reachWithArm, setMasked, syncAgentRig } from '../../render/entityMeshes';
+import { createAgentRig, createItemRig, createVehicleRig, reachWithArm, syncAgentRig } from '../../render/entityMeshes';
 import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
 import { foldBipod, poseLongGun } from '../../render/gunPoses';
 import { createItem } from '../../sim/itemSystem';
@@ -101,14 +101,12 @@ async function crewMember(bay: number, pose?: string): Promise<THREE.Object3D> {
   if (pose && !CREW_POSES.includes(pose)) throw new Error(`Unknown crew pose "${pose}". Try: ${CREW_POSES.join(', ')}`);
   const rig = createAgentRig(0x334155, 0x94a3b8);
   await dressCrew(rig, bay);
-  if (pose === 'masked') setMasked(rig, true);
-  else if (pose) {
-    // mid-stride, with the pose the game would use
-    const me = sim().getLocalAgent();
-    const loaded = pose === 'light' || pose === 'bulk';
-    const a = { ...me, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: pose === 'run' ? 7 : pose === 'aim' ? 0 : 2.5 }, yaw: 0, pitch: 0, vehicleId: null, walkPhase: Math.PI / 2 / STRIDE_RATE, slots: loaded ? ['load', null, null] : [null, null, null], activeSlot: 0 };
-    syncAgentRig(rig, a as typeof me, false, pose === 'bulk', pose === 'aim' ? 'aim' : 'none');
-  }
+  // the pose the game would use: standing, or mid-stride
+  const me = sim().getLocalAgent();
+  const loaded = pose === 'light' || pose === 'bulk';
+  const walking = loaded || pose === 'walk';
+  const a = { ...me, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: pose === 'run' ? 7 : walking ? 2.5 : 0 }, yaw: 0, pitch: 0, vehicleId: null, masked: pose === 'masked', walkPhase: Math.PI / 2 / STRIDE_RATE, slots: loaded ? ['load', null, null] : [null, null, null], activeSlot: 0 };
+  syncAgentRig(rig, a as typeof me, false, pose === 'bulk', pose === 'aim' ? 'aim' : 'none');
   return rig.root;
 }
 
