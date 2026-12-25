@@ -62,6 +62,6 @@ function withRoads(city: CityConfig): RoadGraphNode[] {
 
 let made: CityConfig | undefined;
 /** Harbor City with the test tunnel under it */
-export const testTunnelCity = (): CityConfig => (made ??= { ...HARBOR_CITY, tunnels: [TEST_TUNNEL], roadGraph: withRoads(HARBOR_CITY) });
+export const testTunnelCity = (): CityConfig => (made ??= { ...HARBOR_CITY, tunnels: [TEST_TUNNEL, ...(HARBOR_CITY.tunnels ?? [])], roadGraph: withRoads(HARBOR_CITY) });
 /** The numbers scenarios measure from */
 export const TEST_TUNNEL_AT = { ...AT, floor: FLOOR, half: STRAIGHT / 2, ramp: RAMP, wide: WIDE };

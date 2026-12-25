@@ -438,7 +438,7 @@ export const belowGroundScenarios: { name: string; run: (h: AgentHarness) => voi
       const west = city.roadGraph.find((n) => n.id === 'tt_top_w')!, east = city.roadGraph.find((n) => n.id === 'tt_top_e')!;
       const through = findConnectedRoadPath(city, { ...west, y: 0 }, { ...east, y: 0 })!;
       expect(through.some((n) => n.zone === 'tunnel'), 'the tunnel joins its two ramps');
-      const around = findConnectedRoadPath(city, { ...west, y: 0 }, { ...east, y: 0 }, [], true)!;
+      const around = findConnectedRoadPath(city, { ...west, y: 0 }, { ...east, y: 0 }, [], { avoidTunnels: true })!;
       expect(!around.some((n) => n.zone === 'tunnel'), 'and there is a way round by the streets');
     },
   },
@@ -452,7 +452,7 @@ export const belowGroundScenarios: { name: string; run: (h: AgentHarness) => voi
         return validateTunnels({ ...city, tunnels: [t] }).map((i) => i.code);
       };
       const whole = validateCitySpatialInvariants(city);
-      expect(whole.checkedTunnels === 1 && whole.issues.length === 0, `the test tunnel should be valid: ${whole.issues.map((i) => i.code)}`);
+      expect(whole.checkedTunnels === city.tunnels!.length && whole.issues.length === 0, `the test tunnel should be valid: ${whole.issues.map((i) => i.code)}`);
       const breaks: [string, (t: typeof TEST_TUNNEL) => void][] = [
         ['TUNNEL_LOW_CEILING', (t) => { t.ceilings[0].y = AT.floor + 4; }],
         ['TUNNEL_CEILING_TOO_THIN', (t) => { t.ceilings[0].y = -0.5; }],

@@ -1,7 +1,7 @@
 import { SIDEWALK_W, streetLayout } from '../data/streetLayout';
 import { propColliderBox } from '../data/propLibrary';
 import { sampleHeightfield } from '../data/terrain';
-import { TUNNEL_CLEAR_HEIGHT, TUNNEL_MAX_SLOPE_DEG, type TunnelDef, type TunnelRect } from '../data/tunnels';
+import { TUNNEL_CLEAR_HEIGHT, TUNNEL_MAX_SLOPE_DEG, TUNNEL_MAX_STAIR_DEG, type TunnelDef, type TunnelRect } from '../data/tunnels';
 import type { CityConfig, SpatialIssue } from '../data/types';
 import { inRect, rampRect, tunnelRamps } from './belowGround';
 import { buildSolidColliders, sampleRampSurface } from './math';
@@ -50,7 +50,8 @@ export function validateTunnels(city: CityConfig): SpatialIssue[] {
     for (const r of t.ramps) {
       if (Math.abs(Math.abs(r.dirX) + Math.abs(r.dirZ) - 1) > 1e-6 || r.topY <= r.baseY) report('TUNNEL_RAMP_BAD', r.id, 'must run along x or z, up from baseY to topY');
       const slope = (Math.atan2(r.topY - r.baseY, r.length) * 180) / Math.PI;
-      if (slope > TUNNEL_MAX_SLOPE_DEG) report('TUNNEL_RAMP_TOO_STEEP', r.id, `climbs at ${slope.toFixed(1)} degrees, at most ${TUNNEL_MAX_SLOPE_DEG}`);
+      const most = r.stairs ? TUNNEL_MAX_STAIR_DEG : TUNNEL_MAX_SLOPE_DEG;
+      if (slope > most) report('TUNNEL_RAMP_TOO_STEEP', r.id, `climbs at ${slope.toFixed(1)} degrees, at most ${most}`);
       for (const [end, y] of [[1, r.topY], [-1, r.baseY]]) for (const across of [-0.4, 0, 0.4]) {
         const out = end * (r.length / 2 + OUTSIDE), x = r.x + r.dirX * out - r.dirZ * across * r.width, z = r.z + r.dirZ * out + r.dirX * across * r.width;
         if (!meets(x, z, y) && !(end > 0 && isStreet(x, z, y))) report('TUNNEL_RAMP_DISCONNECTED', r.id, `ends in nothing at y ${y}, ${end > 0 ? 'top' : 'foot'}`);
@@ -61,7 +62,8 @@ export function validateTunnels(city: CityConfig): SpatialIssue[] {
       const xs = steps(rect.x - rect.width / 2 + 0.05, rect.x + rect.width / 2 - 0.05), zs = steps(rect.z - rect.depth / 2 + 0.05, rect.z + rect.depth / 2 - 0.05);
       for (const x of xs) for (const z of zs) {
         const y = at(x, z), ground = streetY(x, z);
-        if (ground < city.waterY || (z > city.canalMinZ && z < city.canalMaxZ)) report('TUNNEL_IN_CANAL', rect.id, 'runs under water');
+        // a floor above the water may come out through the canal wall
+        if (ground < city.waterY || (y < city.waterY && z > city.canalMinZ && z < city.canalMaxZ)) report('TUNNEL_IN_CANAL', rect.id, 'runs under water');
         if (t.openings.some((o) => inRect(o, x, z))) continue;
         const roof = t.ceilings.find((c) => inRect(c, x, z));
         if (!roof) report('TUNNEL_UNCOVERED', rect.id, `has neither a ceiling nor an opening over (${x.toFixed(1)}, ${z.toFixed(1)})`);
@@ -88,7 +90,9 @@ export function validateTunnels(city: CityConfig): SpatialIssue[] {
     for (const o of t.openings) {
       for (const x of steps(o.x - o.width / 2 + 0.05, o.x + o.width / 2 - 0.05)) for (const z of steps(o.z - o.depth / 2 + 0.05, o.z + o.depth / 2 - 0.05)) {
         if (!heightsAt(x, z).length) report('TUNNEL_OPENING_BOTTOMLESS', o.id, `has no ramp or floor under (${x.toFixed(1)}, ${z.toFixed(1)})`);
-        if (Math.abs(streetY(x, z)) > FLUSH) report('TUNNEL_OPENING_UNEVEN', o.id, 'must lie in flat, dry ground at y 0');
+        // the bank may already be falling to the water, as long as there is still something to dig away
+        const lowest = Math.min(0, ...heightsAt(x, z));
+        if (streetY(x, z) > FLUSH || streetY(x, z) < lowest - FLUSH) report('TUNNEL_OPENING_UNEVEN', o.id, 'must lie in flat, dry ground at y 0');
       }
       const over = [...solids.filter((b) => b.minY < TUNNEL_CLEAR_HEIGHT), ...props].find((b) => overlap(o, b)) ??
         roads.find((r) => overlap(o, r, SIDEWALK_W));
@@ -96,7 +100,7 @@ export function validateTunnels(city: CityConfig): SpatialIssue[] {
     }
     // nothing of the city reaches down into it
     for (const r of [...pieces.map((p) => p.rect), ...t.walls]) {
-      const deep = solids.find((b) => b.minY < -MIN_SLAB && overlap(r, b));
+      const deep = solids.find((b) => b.minY < -MIN_SLAB && b.maxY > -MIN_SLAB && overlap(r, b));
       if (deep) report('TUNNEL_HITS_SOLID', r.id, `runs through ${deep.id}`);
     }
 

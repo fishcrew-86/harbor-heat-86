@@ -403,7 +403,8 @@ export function findBoatLanding(city: CityConfig, v: VehicleState): { x: number;
       const x = v.pos.x + Math.sin(a) * r;
       const z = v.pos.z + Math.cos(a) * r;
       const s = querySupportSurface(city, x, z, 1.5);
-      if (s.isWater || s.y < city.waterY + 1.2 || s.isRamp) continue;
+      // a quay may lie lower than the banks: built to stand on
+      if (s.isWater || s.y < city.waterY + (s.surfaceId === 'ground' ? 1.2 : 0.6) || s.isRamp) continue;
       if (r < bestD) {
         bestD = r;
         best = { x, y: s.y, z };

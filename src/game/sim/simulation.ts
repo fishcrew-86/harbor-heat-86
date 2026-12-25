@@ -110,6 +110,7 @@ import {
 import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } from './ballistics';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
@@ -460,6 +461,7 @@ export class GameSimulation {
   private zoneRollAt = 0;
   private ramUntil = 0;
   public readonly perception = new Perception();
+  private readonly tunnelHunt = new TunnelHunt();
   public readonly glass: ShopGlass;
   public traffic?: import('./traffic').TrafficFleet;
   public patrolFleet?: import('./traffic').TrafficFleet;
@@ -3012,7 +3014,8 @@ export class GameSimulation {
             !!patrol,
             [...(fleet?.cars ?? []), ...bots.filter((b) => b.id !== v.id)],
             this.perception.zones,
-            this.perception.tracked?.pos
+            this.perception.tracked?.pos,
+            this.tunnelHunt.goal(this.city, bot, this.agents, this.perception.tracked?.pos, this.elapsedSec)
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;

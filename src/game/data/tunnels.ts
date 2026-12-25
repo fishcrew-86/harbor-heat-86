@@ -19,6 +19,8 @@ export interface TunnelDef {
   ceilings: TunnelCeiling[];
   openings: TunnelRect[];
   exits: TunnelExit[];
+  /** Without any, a plain row of them down the middle */
+  lamps?: TunnelLamp[];
 }
 
 export interface TunnelRect {
@@ -34,14 +36,17 @@ export interface TunnelRect {
 export interface TunnelFloor extends TunnelRect { y: number }
 
 /** `dirX`/`dirZ` point UP the slope, `length` is measured flat along it and `width` across it */
-export type TunnelRamp = Pick<RampDef, 'id' | 'x' | 'z' | 'length' | 'width' | 'dirX' | 'dirZ' | 'baseY' | 'topY'>;
+export type TunnelRamp = Pick<RampDef, 'id' | 'x' | 'z' | 'length' | 'width' | 'dirX' | 'dirZ' | 'baseY' | 'topY' | 'stairs'>;
 
 export interface TunnelWall extends TunnelRect { baseY: number; topY: number }
 
 /** `y` is the underside */
 export interface TunnelCeiling extends TunnelRect { y: number }
 
-/** A way out, for police, the minimap and [M] (the tunnel network's PR uses them) */
+/** A lamp: amber ones in cages, `n` the wall it hangs on facing the tunnel (none: from the ceiling), or a white work light */
+export interface TunnelLamp { id: string; x: number; y: number; z: number; kind: 'amber' | 'work'; nx?: number; nz?: number }
+
+/** A way out, for police, the minimap and [M] */
 export interface TunnelExit {
   id: string;
   name: string;
@@ -56,3 +61,5 @@ export interface TunnelExit {
 /** Room a truck needs, and what the ramps may ask of it */
 export const TUNNEL_CLEAR_HEIGHT = 4.6;
 export const TUNNEL_MAX_SLOPE_DEG = 15;
+/** Stairs are for people */
+export const TUNNEL_MAX_STAIR_DEG = 35;

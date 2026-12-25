@@ -1,17 +1,26 @@
 import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
 import { isBelowGround } from './belowGround';
 
+export interface PathOptions {
+  /** Stay on the streets */
+  avoidTunnels?: boolean;
+  /** What a metre of tunnel counts for, so that nobody dives underground to save a few metres (1 or more) */
+  tunnelCost?: number;
+  /** Stairs and narrow passages too */
+  onFoot?: boolean;
+}
+
 /**
  * Lightweight A* pathfinder on the city's road intersection graph.
  * Powers street-following Police Cruisers and Autonomous Motor Town AI Freight Vans.
  */
-export function findNearestRoadNode(city: CityConfig, pos: Vec3): RoadGraphNode {
+export function findNearestRoadNode(city: CityConfig, pos: Vec3, onFoot = false): RoadGraphNode {
   let best = city.roadGraph[0];
   let bestD = Infinity;
   // down in a tunnel the street above is no road to be on, and the other way round (#643)
   const below = isBelowGround(city, pos) && city.roadGraph.some((n) => n.zone === 'tunnel');
   for (const n of city.roadGraph) {
-    if ((n.zone === 'tunnel') !== below) continue;
+    if ((n.zone === 'tunnel') !== below || (n.footOnly && !onFoot)) continue;
     const d = Math.hypot(n.x - pos.x, n.z - pos.z);
     if (d < bestD) {
       bestD = d;
@@ -26,9 +35,9 @@ export function findRoadPath(
   startPos: Vec3,
   goalPos: Vec3,
   avoidBridgeIds: string[] = [],
-  avoidTunnels = false
+  options: PathOptions = {}
 ): RoadGraphNode[] {
-  return findConnectedRoadPath(city, startPos, goalPos, avoidBridgeIds, avoidTunnels) ?? [findNearestRoadNode(city, goalPos)];
+  return findConnectedRoadPath(city, startPos, goalPos, avoidBridgeIds, options) ?? [findNearestRoadNode(city, goalPos, options.onFoot)];
 }
 
 export function findConnectedRoadPath(
@@ -36,12 +45,13 @@ export function findConnectedRoadPath(
   startPos: Vec3,
   goalPos: Vec3,
   avoidBridgeIds: string[] = [],
-  avoidTunnels = false
+  options: PathOptions = {}
 ): RoadGraphNode[] | undefined {
   if (city.roadGraph.length === 0) return undefined;
+  const { avoidTunnels = false, tunnelCost = 1, onFoot = false } = options;
   const nodeMap = new Map<string, RoadGraphNode>(city.roadGraph.map((n) => [n.id, n]));
-  const start = findNearestRoadNode(city, startPos);
-  const goal = findNearestRoadNode(city, goalPos);
+  const start = findNearestRoadNode(city, startPos, onFoot);
+  const goal = findNearestRoadNode(city, goalPos, onFoot);
   if (start.id === goal.id) return [goal];
 
   const open = new Set<string>([start.id]);
@@ -79,9 +89,9 @@ export function findConnectedRoadPath(
       const nb = nodeMap.get(nId);
       if (!nb) continue;
       if (nb.bridgeId && avoidBridgeIds.includes(nb.bridgeId)) continue;
-      if (avoidTunnels && nb.zone === 'tunnel') continue;
+      if ((avoidTunnels && nb.zone === 'tunnel') || (nb.footOnly && !onFoot)) continue;
 
-      const stepCost = Math.hypot(nb.x - current.x, nb.z - current.z);
+      const stepCost = Math.hypot(nb.x - current.x, nb.z - current.z) * (nb.zone === 'tunnel' ? tunnelCost : 1);
       const tentativeG = (gScore.get(currentId) ?? Infinity) + stepCost;
       if (tentativeG < (gScore.get(nId) ?? Infinity)) {
         cameFrom.set(nId, currentId);

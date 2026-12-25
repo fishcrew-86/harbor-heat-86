@@ -312,6 +312,8 @@ export interface RoadGraphNode {
   bridgeId?: string;
   /** The road's height here, for a node down in a tunnel (street level when absent) */
   baseY?: number;
+  /** A way for people only: a stair, a narrow passage */
+  footOnly?: true;
   neighbors: string[];
 }
 
