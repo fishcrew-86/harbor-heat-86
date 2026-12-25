@@ -733,28 +733,34 @@ async function raid(d: Driver): Promise<string[]> {
   log.push(`officer at the safe, ${left} s left`);
   await d.run({ cmd: 'wait', seconds: Math.max(0, left - 4) }); // skip ahead, unrecorded, to the last seconds
   await d.caption('Nobody stopped them: the safe is seized');
+  // the still once both officers have walked out of the office, so the emptied desk and safe are in plain view
   let over = -1;
-  for (let t = 0; t < 12; t += d.slice) {
+  for (let t = 0; t < 20; t += d.slice) {
     await d.wait(d.slice);
-    if (over < 0 && !(await obs()).raid) over = t;
-    if (over >= 0 && Math.abs(t - over - 1) < d.slice / 2) await d.still('seized');
-    if (over >= 0 && t > over + 1.5) break;
+    const o = await obs();
+    if (over < 0 && !o.raid) over = t;
+    const gone = (o.raidTeam?.officers ?? []).every((a) => a.inCar || !near(a, safe, 9));
+    if (over >= 0 && (gone || t > over + 8)) {
+      await d.still('seized');
+      break;
+    }
   }
   await d.freeCam(forecourt);
   await d.caption('The officers walk out and drive off');
-  // closing in on the cruiser, the camera moves to the shop door, so the light spilling out of the shop falls on the
-  // officers' backs; the still is an officer at the cruiser's door, the car still parked
+  // closing in on the cruiser, the camera moves round to its front quarter on the street side, with the lit shop
+  // windows and the headlights on them; the still is both officers at its doors, about to get in
   let shot = false, close = false;
   for (let t = 0; t < 30; t += d.slice) {
     await d.wait(d.slice);
     const team = (await obs()).raidTeam;
     const car = team?.car;
     const walking = team?.officers.filter((a) => !a.inCar) ?? [];
-    if (!close && car && walking.some((a) => near(a, car, 5))) {
+    if (!close && car && walking.some((a) => near(a, car, 6))) {
       close = true;
-      await d.freeCam([door.x + 1.6, 2.1, door.z - 0.6, car.x + 0.5, 0.9, car.z - 0.5]);
+      await d.freeCam([car.x + 3.5, 3.4, car.z + 7, car.x - 0.4, 0.9, car.z - 0.3]);
     }
-    if (!shot && car && Math.abs(car.speed) < 0.5 && walking.some((a) => near(a, car, 2.2))) {
+    const boarding = walking.length === 2 && walking.every((a) => near(a, car!, 2.2)) && walking.some((a) => near(a, car!, 1.8));
+    if (!shot && car && Math.abs(car.speed) < 0.5 && (boarding || (walking.length === 1 && near(walking[0], car, 1.8)))) {
       shot = true;
       await d.still('leaving');
     }

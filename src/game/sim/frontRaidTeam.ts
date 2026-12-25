@@ -103,6 +103,8 @@ interface Officer {
   stuck: number;
   last: Point;
   down: boolean;
+  /** Seconds before they set off (the second officer follows half a step behind), or stand at the car door getting in */
+  wait?: number;
 }
 
 interface Team {
@@ -189,9 +191,14 @@ export class FrontRaidTeam {
     for (const o of t.officers) {
       const a = agent(o);
       if (!a || o.down || o.mode === 'riding') continue;
-      if (o.mode === 'walk' || o.mode === 'out') {
+      if ((o.mode === 'walk' || o.mode === 'out') && (o.wait ?? 0) > 0) {
+        o.wait = (o.wait ?? 0) - dt;
+        a.vel = { x: 0, y: 0, z: 0 };
+        if (o.mode === 'out' && car && o.next >= o.path.length) a.yaw = turn(a.yaw, Math.atan2(car.pos.x - a.pos.x, car.pos.z - a.pos.z), TURN_RATE * dt);
+      } else if (o.mode === 'walk' || o.mode === 'out') {
         const done = this.walk(w, o, a, dt);
         if (done && o.mode === 'walk') o.mode = 'post';
+        else if (done && o.mode === 'out' && o.wait === undefined) o.wait = BOARD_SEC; // opening the door, getting in
         else if (done && o.mode === 'out') this.getIn(t, o, a, car);
       } else {
         a.vel = { x: 0, y: 0, z: 0 };
@@ -287,6 +294,7 @@ export class FrontRaidTeam {
     o.path = path;
     o.next = 0;
     o.stuck = 0;
+    o.wait = undefined;
     if (a) o.last = { x: a.pos.x, z: a.pos.z };
   }
 
@@ -337,6 +345,7 @@ export class FrontRaidTeam {
       a.grounded = true;
       a.botState = 'raid';
       this.sendTo(w, o, [...(o.role === 0 ? t.lead : t.side).slice(1)]);
+      if (o.role === 1) o.wait = FOLLOW_SEC;
     });
   }
 
@@ -424,6 +433,11 @@ function startPoint(w: RaidWorld, plan: RaidPlan): Point {
 function paced(v: VehicleState, cmd: BotDriveCommand, speed: number): BotDriveCommand {
   return v.speed > speed + 1.5 ? { ...cmd, throttle: -0.8 } : cmd;
 }
+
+/** How long the second officer waits before following the first in, so the two read as two: about half a step */
+const FOLLOW_SEC = 0.35;
+/** How long an officer stands at the cruiser's door getting in */
+const BOARD_SEC = 0.9;
 
 /** How far to the side each officer walks, tried widest first while there is room: the two keep to opposite sides */
 const BESIDE_M = [0.95, 0.7, 0.45, 0.3, 0.15, 0];
