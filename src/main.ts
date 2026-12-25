@@ -1,6 +1,6 @@
-import { crewKey, knownCode, saveCode, wantsJoinScreen } from './game/modes/joining';
+import { crewKey, knownCode, saveCode, spareCode, wantsJoinScreen } from './game/modes/joining';
 import { BayTab, reloadedToTake } from './game/net/bayTabs';
-import { CrewLink } from './game/net/crewLink';
+import { CrewLink, JoinError } from './game/net/crewLink';
 import { JoinScreen, showEnded } from './game/render/joinScreen';
 
 /** Two frames on, the join screen has been drawn. A hidden tab draws nothing, so don't wait for it. */
@@ -25,8 +25,16 @@ function joinCrew(join: JoinScreen, params: URLSearchParams): Promise<CrewLink> 
   const url = new URL('crew', document.baseURI);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return join.joinCrew(knownCode(window.location.hash), async (code, name) => {
-    const link = await CrewLink.join({ url: url.href, code, name, key: crewKey(params.get('bay') ?? '') });
-    saveCode(code);
+    const enter = async (tried: string) => {
+      const link = await CrewLink.join({ url: url.href, code: tried, name, key: crewKey(params.get('bay') ?? '') });
+      saveCode(tried);
+      return link;
+    };
+    const link = await enter(code).catch((error) => {
+      const spare = error instanceof JoinError && error.code === 'wrong_code' ? spareCode(code, window.location.hash) : null;
+      if (!spare) throw error;
+      return enter(spare);
+    });
     if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search);
     return link;
   });

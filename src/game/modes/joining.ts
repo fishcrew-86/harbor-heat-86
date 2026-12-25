@@ -51,15 +51,26 @@ const CODE_MAX = 12;
 
 export const cleanCode = (raw: string): string => raw.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, CODE_MAX);
 
+const invitedCode = (hash: string): string => cleanCode(new URLSearchParams(hash.replace(/^#/, '')).get('code') ?? '');
+
 /** The crew code from an invite link (`#code=...`, which browsers never send to a server), or the one used last time */
-export function knownCode(hash: string): string {
-  const invited = cleanCode(new URLSearchParams(hash.replace(/^#/, '')).get('code') ?? '');
-  if (invited) return invited;
+export const knownCode = (hash: string): string => invitedCode(hash) || savedCode();
+
+function savedCode(): string {
   try {
     return cleanCode(localStorage.getItem(CODE_KEY) ?? '');
   } catch {
     return '';
   }
+}
+
+/**
+ * The other code to try once when the server didn't know `code`: an old invite link must not lock out a browser that
+ * still has the right one. Null when `code` isn't the link's, so a mistyped code is just wrong.
+ */
+export function spareCode(code: string, hash: string): string | null {
+  const saved = savedCode();
+  return code === invitedCode(hash) && saved.length >= 4 && saved !== code ? saved : null;
 }
 
 export function saveCode(code: string): void {

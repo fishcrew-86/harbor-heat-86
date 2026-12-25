@@ -3,7 +3,7 @@ import { validateClientMessage } from '../../../server/validators';
 import { FrameReader, MAX_MESSAGE_BYTES } from '../../../server/webSocket';
 import { HARBOR_CITY } from '../data/harborCity';
 import { saveCareerToStorage } from '../modes/economy';
-import { cleanCode, knownCode } from '../modes/joining';
+import { cleanCode, knownCode, saveCode, spareCode } from '../modes/joining';
 import { JoinError } from '../net/crewLink';
 import { GameSimulation } from '../sim/simulation';
 import type { AgentHarness } from './agentHarness';
@@ -51,6 +51,19 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
     expect(Date.now() - from >= WRONG_CODE_MS, 'guessing must be slow');
     expect(room.server!.online === 1 && seenBy(a) === '', 'nobody came in');
     expect(!(room.knock(stranger('y'), ' harbor-86 ') instanceof JoinError), 'small letters and spaces are fine');
+  }),
+  scenario('an old invite link does not lock out a browser that has the right code', (room) => {
+    const a = room.join('a');
+    const old = '#code=OLD-CODE';
+    expect(room.click(a, () => spareCode('OLD-CODE', old)) === null, 'nothing saved, nothing to try');
+    room.click(a, () => saveCode('HARBOR-86'));
+    expect(room.click(a, () => knownCode(old)) === 'OLD-CODE', 'a new link still goes first: it may be to another town');
+    const no = room.knock(stranger('x'), 'OLD-CODE');
+    expect(no instanceof JoinError && no.code === 'wrong_code', 'the old one is refused');
+    const spare = room.click(a, () => spareCode('OLD-CODE', old));
+    expect(spare === 'HARBOR-86' && !(room.knock(stranger('y'), spare) instanceof JoinError), `the saved one gets them in, got ${spare}`);
+    expect(room.click(a, () => spareCode('HARBOR-86', old)) === null, 'and it is tried only once');
+    expect(room.click(a, () => spareCode('TYPED-1', old)) === null, 'a code typed by hand is just wrong');
   }),
   {
     name: 'crew server (#25): news that came in while the town was being built is not lost',
