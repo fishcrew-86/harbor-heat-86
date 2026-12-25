@@ -1,4 +1,6 @@
+import type { ItemEntity } from '../data/types';
 import { createEmptyPlayerInput } from '../sim/botAI';
+import { querySupportSurface } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 
 /** What goes wrong on a run out to the islands. Discovered and run by scenarios.ts. */
@@ -8,6 +10,39 @@ function expect(cond: unknown, msg: string): asserts cond {
 }
 
 const HANGAR = 'private_hangar_2';
+const office = (h: AgentHarness) => h.sim.city.sites.find(({ id }) => id === HANGAR)!.nodes.office;
+const crates = (h: AgentHarness) => h.sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
+
+function atOffice(h: AgentHarness): void {
+  if (h.sim.getLocalVehicle()) h.press('enter_exit');
+  const { x, z, baseY } = office(h);
+  h.cheatTeleport(x, z, baseY);
+  h.wait(0.2);
+  h.press('interact');
+}
+
+/** Fly over a spot with a crate in the hold, kick it out with [G], and set the plane down once it has landed */
+function dropOver(h: AgentHarness, crate: ItemEntity, x: number, z: number): void {
+  const { sim } = h;
+  const me = sim.getLocalAgent();
+  const plane = sim.vehicles.find((v) => v.id === `spawn_${HANGAR}_plane`)!;
+  crate.inVehicleTrunkId = plane.id;
+  plane.trunkSlots = [crate.id];
+  me.vehicleId = plane.id;
+  plane.driverId = me.id;
+  plane.pos = { x, y: 40, z };
+  plane.speed = 30;
+  plane.power = 0.5;
+  plane.pitch = plane.roll = 0;
+  plane.grounded = false;
+  h.press('drop');
+  expect(!plane.trunkSlots.length, 'the crate should leave the hold');
+  // straight down, so the test picks the spot and not the drift
+  crate.pos = { ...crate.pos, x, z };
+  crate.vel = { x: 0, y: -1, z: 0 };
+  for (let i = 0; i < 60 * 20 && !crate.grounded; i++) sim.step(createEmptyPlayerInput(), 1 / 60);
+  h.wait(0.1);
+}
 
 export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
@@ -39,6 +74,32 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
         h.hold({ throttle: 1 }, 1.2);
         h.hold({ throttle: -1, handbrake: true }, 3);
         expect(plane.health === after, `${where}: crashed again straight after being put back: ${plane.health}`);
+      }
+    },
+  },
+  {
+    name: 'island run: a crate dropped on an island roof slides down to where you can pick it up',
+    run: (h) => {
+      const { sim } = h;
+      atOffice(h);
+      const [crate] = crates(h);
+      const roofs = sim.city.buildings.filter((b) => /^(lighthouse_station|cay_sheds|rocky_bunkers)_unit_/.test(b.id));
+      expect(roofs.length === 9, `should find the island sheds, got ${roofs.length}`);
+      for (const roof of roofs) {
+        dropOver(h, crate, roof.x, roof.z);
+        expect(crate.pos.y < 2, `${roof.id}: the crate is still up on the roof at ${crate.pos.y.toFixed(1)} m`);
+        expect(sim.sandbox.eventLog.some((e) => e.text.includes('slid off a roof')), `${roof.id}: should say it slid off`);
+        const { x, y, z } = crate.pos;
+        const plane = sim.getLocalVehicle()!;
+        plane.driverId = null;
+        const me = sim.getLocalAgent();
+        me.vehicleId = null;
+        h.cheatTeleport(x, z, querySupportSurface(sim.city, x, z, y).y);
+        h.wait(0.1);
+        h.press('interact');
+        expect(crate.holderId === me.id, `${roof.id}: should be able to pick it up: ${h.observe().prompt}`);
+        me.slots = [null, null, null];
+        crate.holderId = null;
       }
     },
   },
