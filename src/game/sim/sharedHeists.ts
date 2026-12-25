@@ -2,6 +2,8 @@ import type { PeerStatePacket } from '../net/roomSync';
 
 /** How long a place stays shut after a heist */
 export const HEIST_LOCKDOWN_SEC = 45;
+/** No step for this long means the game stood still */
+const ASLEEP_SEC = 1;
 
 /** What a player's packets say about heists: the one they are on, and those they finished, with the seconds each stays shut */
 export interface HeistNews {
@@ -23,17 +25,17 @@ export class SharedHeists {
   private readonly mine = new Map<string, number>();
   private readonly shut = new Map<string, number>();
   private readonly read = new WeakSet<PeerStatePacket>();
+  private steppedAt = 0;
 
   constructor(private readonly room: Room) {}
 
   /** Every frame. Tells why a heist under way here has to stop, if it does. */
   step(dt: number, onNow: string | undefined): { by: string; done: boolean } | null {
-    for (const list of [this.mine, this.shut]) {
-      for (const [id, sec] of list) {
-        if (sec <= dt) list.delete(id);
-        else list.set(id, sec - dt);
-      }
-    }
+    // a tab in the background stands still, but the town doesn't
+    const now = Date.now();
+    const away = this.steppedAt ? (now - this.steppedAt) / 1000 : 0;
+    this.steppedAt = now;
+    this.pass(away > ASLEEP_SEC ? away : dt);
     let lost: { by: string; done: boolean } | null = null;
     for (const peer of this.room.peers.values()) {
       if (this.read.has(peer)) continue;
@@ -49,6 +51,15 @@ export class SharedHeists {
     return lost;
   }
 
+  private pass(seconds: number): void {
+    for (const list of [this.mine, this.shut]) {
+      for (const [id, sec] of list) {
+        if (sec <= seconds) list.delete(id);
+        else list.set(id, sec - seconds);
+      }
+    }
+  }
+
   lockdown(id: string): number {
     return this.shut.get(id) ?? 0;
   }
@@ -59,14 +70,20 @@ export class SharedHeists {
     return null;
   }
 
-  /** For a reload in the middle of play (#565). Only for this player: friends have kept count themselves. */
-  saved(): [string, number][] {
-    return [...this.shut];
+  /** For a reload in the middle of play (#565). True marks their own, which newcomers still have to hear about. */
+  saved(): [string, number, boolean][] {
+    return [...this.shut].map(([id, sec]) => [id, sec, this.mine.has(id)]);
   }
 
-  restore(saved: readonly [string, number][]): void {
+  /** `away`: the seconds since it was saved */
+  restore(saved: readonly [string, number, boolean?][], away: number): void {
+    this.mine.clear();
     this.shut.clear();
-    for (const [id, sec] of saved) this.shut.set(id, sec);
+    for (const [id, sec, own] of saved) {
+      this.shut.set(id, sec);
+      if (own === true) this.mine.set(id, sec);
+    }
+    this.pass(away);
   }
 
   finish(id: string): void {

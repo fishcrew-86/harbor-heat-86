@@ -42,7 +42,8 @@ interface Session {
   /** An older build keeps this session but moves the career on; then the two clocks differ and the session is void */
   clock: { timeSec: number; day: number } | null;
   me: Pick<AgentState, 'pos' | 'yaw' | 'pitch' | 'health' | 'slots' | 'activeSlot' | 'vehicleId'>;
-  riding: boolean;
+  /** The friend whose passenger they were. Older saves only say that there was one. */
+  riding: string | boolean;
   cars: SavedCar[];
   bots: SavedBot[];
   items: ItemEntity[];
@@ -51,7 +52,7 @@ interface Session {
   policeStop: PoliceStop | null;
   policeRespawn: [string, number][];
   heist: ActiveHeistProgress | null;
-  heistCooldowns: [string, number][];
+  heistCooldowns: ReturnType<GameSimulation['sharedHeists']['saved']>;
   lootGot?: string[];
   chopCooldown: number;
   /** Civilians who already gave up their wallet */
@@ -89,7 +90,7 @@ function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number
     v: VERSION, at, tab,
     clock: sim.career.townClock ?? null,
     me: { pos: me.pos, yaw: me.yaw, pitch: me.pitch, health: me.health, slots: me.slots, activeSlot: me.activeSlot, vehicleId: me.vehicleId },
-    riding: sim.rideAlong.ride !== null,
+    riding: sim.rideAlong.ride?.driverId ?? false,
     cars: saveCars(sim, bots),
     bots: bots.map(({ id, pos, yaw, vehicleId, alive, health, botState, botHostileToLocal }) =>
       ({ id, pos, yaw, vehicleId, alive, health, botState, botHostileToLocal })),
@@ -293,7 +294,7 @@ function restoreFare(sim: GameSimulation, session: Session, cars: Map<string, Ve
   return true;
 }
 
-function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readSuspendedSave>>, session: Session): void {
+function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readSuspendedSave>>, session: Session, away: number): void {
   const { career } = saved;
   const { activeFreightJob: job, pinnedWaypoint: pin } = career;
   migrateCareerForCity(career, sim.city); // takes a cab fare off you, which restoreFare can give back
@@ -327,7 +328,7 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
   recoverLostCargo(sim);
 
   sim['airDroppedCrates'] = new Set(session.airDropped.flatMap((id) => items.get(id)?.id ?? []));
-  sim.sharedHeists.restore(session.heistCooldowns.map(([id, sec]) => [id, num(sec)]));
+  sim.sharedHeists.restore(session.heistCooldowns.map(([id, sec, own]) => [id, num(sec), own]), away);
   sim.sharedLoot.restore(session.lootGot);
   sim['policeRespawnTimers'] = new Map(session.policeRespawn.map(([id, sec]) => [id, num(sec)]));
   sim['chopShopCooldownSec'] = num(session.chopCooldown);
@@ -349,7 +350,14 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
   const say = sim.sandbox.pushEvent;
   sim.sandbox.eventLog = [];
   say("Welcome back. You're where you left off.", 'gold');
-  if (session.riding) say('Your ride moved on without you.', 'info');
+  if (session.riding) {
+    const beside = me.pos;
+    me.pos = vec(session.me.pos); // a boat's seat is not on dry ground
+    if (!sim.rideAlong.resume(String(session.riding), me, sim.vehicles, sim.items, sim['solidColliders'])) {
+      me.pos = beside;
+      say('Your ride moved on without you.', 'info');
+    }
+  }
   if (job?.kind === 'taxi') {
     if (restoreFare(sim, session, cars)) Object.assign(career, { activeFreightJob: job, pinnedWaypoint: pin });
     else say('Your cab fare was cancelled.', 'info');
@@ -410,7 +418,7 @@ export class SavedSession {
         || session.clock?.timeSec !== townClock?.timeSec || session.clock?.day !== townClock?.day) return false;
       if (!isSoundSession(session)) throw new Error('unreadable session');
       const robbed = session.robbed.map(num);
-      restore(this.sim, saved, session);
+      restore(this.sim, saved, session, Math.max(0, this.now() - session.at) / 1000);
       this.robbed = robbed;
       return true;
     } catch (error) {

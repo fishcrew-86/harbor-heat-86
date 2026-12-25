@@ -63,6 +63,27 @@ export const sharedPoliceScenarios: { name: string; run: (h: AgentHarness) => vo
     }),
   },
   {
+    name: "shared police (#25): officers whose cruiser was wrecked go back to work in every friend's game, not only the host's",
+    run: coop('server', (room) => {
+      const all = [room.join('a'), room.join('b')];
+      room.tick(0.5);
+      const working = (h: AgentHarness) => h.sim.agents.filter((c) => c.isPolice && c.alive && h.sim.vehicles.some((v) => v.id === c.vehicleId && !v.disabled)).length;
+      const before = all.map(working);
+      expect(before.every((n) => n > 0), 'everyone has police');
+      for (const h of all) {
+        h.sim.getLocalVehicle()!.driverId = null;
+        h.sim.getLocalAgent().vehicleId = null;
+      }
+      for (const h of all) for (const v of h.sim.vehicles) if (h.sim.agents.some((c) => c.isPolice && c.id === v.driverId)) Object.assign(v, { health: 0, disabled: true });
+      expect(all.every((h) => !working(h)), 'all wrecked');
+      for (let i = 0; i < 12; i++) {
+        for (const h of all) h.sim.getLocalAgent().yaw += Math.PI / 2; // nobody comes back in plain sight
+        room.tick(5);
+      }
+      all.forEach((h, i) => expect(working(h) === before[i], `${room.player(h).name} has ${working(h)} of ${before[i]} officers at work`));
+    }),
+  },
+  {
     name: 'shared police (#25): cruisers that make no sense are left out, and the friend still shows',
     run: coop('relay', (room) => {
       const a = room.join('a');
