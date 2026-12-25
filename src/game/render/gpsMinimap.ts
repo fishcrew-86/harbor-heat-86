@@ -795,7 +795,8 @@ export class GpsMinimap {
 
   /** Points along the route, so badges and names leave it clear to follow. */
   private routeSpots(mapX: (x: number) => number, mapZ: (z: number) => number, player: Vec3, waypoint: Waypoint): Spot[] {
-    const line = [player, ...this.route, waypoint].map((p) => ({ x: mapX(p.x), y: mapZ(p.z) }));
+    const curb = gpsCurbPoint(this.city, waypoint);
+    const line = [player, ...trimRoute(this.route, gpsExit(this.city, player) ? null : player, curb), curb, waypoint].map((p) => ({ x: mapX(p.x), y: mapZ(p.z) }));
     return line.slice(1).flatMap((b, i) => {
       const a = line[i], steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6);
       return Array.from({ length: steps }, (_, s) => ({ x: a.x + (b.x - a.x) * s / steps, y: a.y + (b.y - a.y) * s / steps, r: 2 }));
