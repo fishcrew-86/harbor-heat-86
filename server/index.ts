@@ -69,12 +69,21 @@ function serve(req: http.IncomingMessage, res: http.ServerResponse): void {
     if (err || !stat.isFile()) return send(404, 'text/plain', 'Not found');
     // built files have their contents' hash in their name; anything else may change with the next build
     const hashed = rel.startsWith('/assets/');
-    res.writeHead(200, {
-      'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': stat.size,
+    // browsers ask for a part of a file to start a song midway
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
+    const start = range ? Number(range[1]) : 0;
+    const end = range?.[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
+    if (range && start > end) {
+      res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+      return void res.end();
+    }
+    res.writeHead(range ? 206 : 200, {
+      ...(range && { 'Content-Range': `bytes ${start}-${end}/${stat.size}` }), 'Accept-Ranges': 'bytes',
+      'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': end - start + 1,
       'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache', 'X-Content-Type-Options': 'nosniff',
     });
-    if (req.method === 'HEAD') return void res.end();
-    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    if (req.method === 'HEAD' || !stat.size) return void res.end();
+    fs.createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
   });
 }
 
