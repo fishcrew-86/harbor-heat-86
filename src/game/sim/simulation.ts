@@ -13,6 +13,7 @@ import type { FleetContract } from '../data/types';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
+import { createWelcomeModule } from './welcomeTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
@@ -575,7 +576,16 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(createWelcomeModule(this));
     this.resetWorld();
+  }
+
+  private playerName = '';
+
+  /** The name friends see (#563); '' keeps the default one */
+  public setPlayerName(name: string): void {
+    this.playerName = name;
+    if (name) this.getLocalAgent().name = name;
   }
 
   public getLocalAgent(): AgentState {
@@ -2662,7 +2672,7 @@ export class GameSimulation {
 
     const localAgent: AgentState = {
       id: LOCAL_AGENT_ID,
-      name: `Runner-01 (Bay ${this.career.bayIndex})`,
+      name: this.playerName || `Runner-01 (Bay ${this.career.bayIndex})`,
       isLocal: true,
       isBot: false,
       isPolice: false,

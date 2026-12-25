@@ -95,6 +95,7 @@ Options: `--do "<harness command>"` (repeatable; any command from the table abov
 
 - **3D model:** models face **+Z**, stand on **y = 0**, use **metres**. Register a factory in `CUSTOM_MODELS` in `src/game/harness/look/modelCatalog.ts`, or point `look model` at the `.glb/.gltf` file directly. The money printers and guns are built in Blender from `art/baku/printers.js`, `guns.js` and `crew.js`; their headers have the rebuild command. `gun:<kind>` shows a gun alone and `held:<kind>` in a character's hands (add `+suppressed`). The crew come from `crew.js`: `crew:1` to `crew:8` show each garage bay's character (add `+masked`, `+walk`, `+run`, `+light`, `+bulk` or `+aim`).
 - **Sound effect:** register it in `SFX_BANK` (`src/game/audio/sfxBank.ts`) as a Web Audio render function, so it plays live in-game and renders offline for analysis. Or analyse a `.wav/.mp3/.ogg` file directly.
+- **Join screen:** captures, recordings and any automated browser skip it and the welcome texts. Add `?join=1` (`npm run look -- ui join --query join=1`) to see it. The Esc menu is `ui pause`, `ui settings` and `ui controls`.
 - **UI panel:** add its selector to `UI_TARGETS` in `look.ts`, and a case to `openPanel` in `src/game/index.ts` if it's a modal.
 
 ## Agents can't actually hear

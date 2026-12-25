@@ -6,6 +6,7 @@ import { HEAT } from '../data/heatRules';
 import { cashInFrontSafes } from '../modes/frontSafe';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
+import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
 import type { HudCallbacks } from './hud';
 
 const apps = {
@@ -14,6 +15,7 @@ const apps = {
   Heat: ['#ff7989', 'M6 16v-5a6 6 0 0 1 12 0v5 M4 16h16v4H4z M12 1v1 M3 4l2 2 M21 4l-2 2 M10 11v2'],
   Journal: ['#c4a4ff', 'M6 3h14v18H6z M3 7h5 M3 12h5 M3 17h5 M11 8h6 M11 12h5'],
   Map: ['#6dceff', 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16'],
+  Texts: ['#ff9fd0', 'M3 4h18v13H11l-5 4v-4H3z M7 8.5h10 M7 12.5h6'],
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
@@ -90,7 +92,7 @@ export class BurnerPhone {
   private previous = '';
   private homeFocus = 'Jobly';
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onTexts'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -104,9 +106,15 @@ export class BurnerPhone {
         return close();
       }
       else if (action.startsWith('freight-')) return this.menu.accept(Number(action.slice(8)));
+      else if (action === 'open-jobly') this.menu.app = 'Jobly';
+      else if (action === 'job-pin') return this.menu.map(jobPin(this.current.career, city) ?? undefined);
+      else if (action === 'stop-texts') {
+        actions.onTexts('stop');
+        this.menu.app = undefined;
+      }
       else if (action === 'truck') {
-        const truck = this.current.vehicles.find(v => v.id === 'spawn_freight_truck');
-        if (truck) this.menu.map({ label: 'Bayline box truck', x: truck.pos.x, z: truck.pos.z });
+        const truck = this.current.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
+        if (truck) this.menu.map({ label: TRUCK_PIN, x: truck.pos.x, z: truck.pos.z });
         return;
       }
       else if (action === 'pay') this.actions.onPayDebt();
@@ -127,7 +135,7 @@ export class BurnerPhone {
   }
 
   open(s: SimSnapshot) {
-    this.menu.app = undefined;
+    this.menu.app = hasNewText(s.career) ? 'Texts' : undefined;
     this.homeFocus = 'Jobly';
     this.update(s, true);
   }
@@ -161,11 +169,14 @@ export class BurnerPhone {
   update(s: SimSnapshot, reset = false) {
     this.current = s;
     const c = s.career;
+    if (this.menu.app === 'Texts' && !c.welcome) this.menu.app = undefined;
     const app = this.menu.app;
+    if (app === 'Texts' && (hasNewText(c) || !c.welcome!.opened)) this.actions.onTexts('read');
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const hauling = !!s.localVehicle && hauls(s.localVehicle);
+    const sig = [app, textStage(c), hauling, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
@@ -180,15 +191,15 @@ export class BurnerPhone {
     const accent = app ? apps[app][0] : '#66efd0';
     let body = '';
     if (!app) {
-      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1 };
-      body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).map(name => {
+      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1, Texts: hasNewText(c) ? 1 : 0 };
+      body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).filter(name => name !== 'Texts' || c.welcome).map(name => {
         const [color, path] = apps[name];
         return `<button data-action="${name}" style="--ink:${color}"><span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>
           ${badges[name] ? `<b>${badges[name]}</b>` : ''}</span>${name}</button>`;
       }).join('') + '</div>';
     } else if (app === 'Jobly') {
-      const truck = s.vehicles.find(v => v.id === 'spawn_freight_truck');
+      const truck = s.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
         return `<button class="bp-load" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
@@ -225,6 +236,13 @@ export class BurnerPhone {
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
+    } else if (app === 'Texts') {
+      const thread = textThread(c, this.city, townHours(s.townClock), hauling);
+      body = `<small>${text(TEXT_SENDER.toUpperCase())}</small>` + thread.map((t, i) => {
+        const newest = i === thread.length - 1;
+        return `<p class="bp-text" ${newest ? '' : 'data-old'}>${text(t.body)}</p>`
+          + (newest ? t.buttons.map(b => `<button data-action="${b.action}">${b.label}</button>`).join('') + (t.note ? `<p class="bp-note">${text(t.note)}</p>` : '') : '');
+      }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));

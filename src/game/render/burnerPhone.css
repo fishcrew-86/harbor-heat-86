@@ -85,3 +85,8 @@
 .bp-load:disabled strong { color: inherit; }
 .bp-runs header { display: flex; align-items: center; justify-content: space-between; }
 .bp-runs button[data-action=truck] { padding: 5px 9px; color: #82f0dd; background: #19343d; }
+
+.bp-content .bp-text { margin: 10px 0 0; padding: 10px 12px; background: #19343d; border-left: 3px solid var(--accent); border-radius: 3px 10px 10px 3px; color: #ebfffa; font: 500 16px/1.35 var(--hh-label); }
+.bp-content .bp-text[data-old] { padding: 6px 12px; border-color: #728992; color: #a8b8bf; font-size: 14px; }
+.bp-content .bp-note { margin: 10px 2px 4px; color: #c3d6d9; font: 500 14px/1.35 var(--hh-label); }
+.bp-content .bp-quiet { background: none; color: #a8c4c8; font-size: 14px; padding: 6px; }

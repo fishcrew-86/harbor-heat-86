@@ -64,7 +64,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [ ] **Continuous time (ADR-025):** remove the Outskirts clock pause, make a day about 24 minutes, freeze everything an offline player owns or owes. Touches `economy.ts`, `fleet.ts`, `hud.ts` and `simulation.ts`, so treat it as `core-hub`.
 - [ ] **Resume session (ADR-025):** reloading or reconnecting within two real hours puts the player back where they were, with their carried items and active jobs.
 - [ ] **Smuggling hazards:** radar ceiling and Coast Guard patrol boats (`#452`, `#456`), then wire them into the game.
-- [ ] **First session:** join screen, pause/settings menu with a controls screen, and a skippable chain of welcome texts on the burner phone.
+- [x] **First session:** join screen, pause/settings menu with a controls screen, and a skippable chain of welcome texts on the burner phone.
 - [ ] **Performance:** hold the frame rate bar below; measure early, before police and multiplayer add load.
 - [ ] **Cargo weight scalar (`#7`):** Add `weightKg` in `itemConfig.ts`, `maxCargoKg` in `vehicleConfig.ts`, and a simple mass-ratio handling scalar in `vehiclePhysics.ts` & `planePhysics.ts` (accel/brake/turn/climb).
 - [ ] **Verify smuggler plane runs (`#6` / `#263`):** Verify existing offshore bush-plane runs end-to-end and fix any hard blockers.

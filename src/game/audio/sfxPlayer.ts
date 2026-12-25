@@ -13,6 +13,8 @@ export function createTrafficAudio() {
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let unlockBound = false;
+const FULL_GAIN = 0.55;
+let volume = 1;
 
 function ensureContext(): AudioContext | null {
   if (ctx) return ctx;
@@ -21,7 +23,7 @@ function ensureContext(): AudioContext | null {
   try {
     ctx = new Ctor();
     master = ctx.createGain();
-    master.gain.value = 0.55;
+    master.gain.value = FULL_GAIN * volume;
     master.connect(ctx.destination);
     const loaders = Object.values(SFX_BANK)
       .map((def) => def.load)
@@ -39,6 +41,12 @@ function ensureContext(): AudioContext | null {
     ctx = null;
   }
   return ctx;
+}
+
+/** The player's own volume for everything behind the master gain, 0..1 (#563) */
+export function setMasterVolume(level: number): void {
+  volume = level;
+  if (master && ctx) master.gain.setTargetAtTime(FULL_GAIN * level, ctx.currentTime, 0.02);
 }
 
 /** Resume audio on the first user gesture (autoplay policy). Safe to call more than once. */

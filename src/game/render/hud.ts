@@ -25,6 +25,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
+import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
 import { Vector3, type Camera } from 'three';
 import type { QualityPresetId } from './graphicsQuality';
 
@@ -38,6 +39,8 @@ export interface HudCallbacks {
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onPayDebt: () => void;
+  /** The Texts app (#563) */
+  onTexts: (action: 'read' | 'stop') => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
   onSetQuality?: (id: QualityPresetId) => void;
@@ -484,9 +487,10 @@ export class GameHUD {
     const wp = snap.career.pinnedWaypoint;
     let relBearing: number | null = null;
     let distStr = '';
-    if (wp) {
-      const dx = wp.x - snap.localAgent.pos.x;
-      const dz = wp.z - snap.localAgent.pos.z;
+    const goal = guidePoint(snap.career, this.city, snap.localAgent);
+    if (goal) {
+      const dx = goal.x - snap.localAgent.pos.x;
+      const dz = goal.z - snap.localAgent.pos.z;
       const dist = Math.hypot(dx, dz);
       const bearing = (Math.atan2(dx, -dz) * 180) / Math.PI;
       relBearing = ((bearing - deg + 540) % 360) - 180;
@@ -528,9 +532,14 @@ export class GameHUD {
     const fj = snap.career.activeFreightJob;
     const raid = snap.career.activeRaid;
     let objKicker = 'NO ACTIVE JOB';
-    let objMain = 'Press <kbd>P</kbd> to find work on the phone';
+    let objMain = this.phoneOpen ? 'Find work in <b>Jobly</b>' : 'Press <kbd>P</kbd> to find work on the phone';
     let objSub = '';
     let objTone = 'idle';
+    // A new player's first card (#563)
+    if (hasNewText(snap.career)) {
+      objKicker = 'NEW TEXT';
+      objMain = 'Pick up your phone'; // the text itself says to press P
+    }
     const run = snap.career.activeSmuggleRun;
     if (run) {
       // a smuggling run by air (#256)
@@ -553,6 +562,11 @@ export class GameHUD {
       }
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
+      if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
+        objKicker = 'FIRST, A TRUCK';
+        objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
+        objSub = goal?.exit ? `Then get in the ${esc(TRUCK_PIN)}` : `Then pick up at ${esc(target)}`;
+      }
       objTone = 'job';
     } else if (this.deliveryBeat) {
       // the job stays on the card until its payout has landed
@@ -804,7 +818,7 @@ export class GameHUD {
    */
   public updateObjectiveMarker(camera: Camera): void {
     const snap = this.latestSnap;
-    const wp = snap?.career.pinnedWaypoint;
+    const wp = snap && guidePoint(snap.career, this.city, snap.localAgent);
     const host = this.root.parentElement;
     if (!snap || !wp || !host || this.root.style.display === 'none') {
       this.edgeArrow.style.display = 'none';

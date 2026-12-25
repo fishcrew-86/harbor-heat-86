@@ -87,6 +87,15 @@ export function loadCareerFromStorage(bayIndex = 1, profile?: string): CareerEco
   return career;
 }
 
+/** Whether this profile has been played before (#563) */
+export function hasSavedCareer(profile: string): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(`${STORAGE_KEY}:${profile}`) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The save a browser tab plays on. Bay 1 (or no `?bay=`, or a bay that doesn't exist) keeps the original save; every
  * other bay has its own, so two tabs never overwrite each other (#481). A save made before that is copied to the bay it
