@@ -129,6 +129,7 @@ import {
   spillOneItemOnImpact,
   stepWorldItems,
   tryPickupNearestItem,
+  UsedItems,
 } from './itemSystem';
 import {
   buildBridgeBarricadeColliders,
@@ -481,6 +482,7 @@ export class GameSimulation {
 
   /** crates kicked out of a plane and still falling, or just landed (#257) */
   private airDroppedCrates = new Set<string>();
+  private readonly usedItems = new UsedItems();
   private collectedLitterIds: Set<string> = new Set();
   private lastLitterResetDay = 1;
   private heistCooldowns: Map<string, number> = new Map();
@@ -3124,6 +3126,7 @@ export class GameSimulation {
     if (this.roomSync.isHost) this.policeFleet.step(dt, this.policeWorld(local));
 
     // 5. Step world items
+    this.items = this.usedItems.sweep(this.items, dt);
     stepWorldItems(this.items, this.agents, this.city, dt);
     if (this.population && this.roomSync.isHost) {
       const peers = [...this.roomSync.peers.values()];
