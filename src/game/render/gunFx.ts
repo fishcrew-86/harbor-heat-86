@@ -7,7 +7,7 @@ import type { AgentState, ItemEntity, ShotEvent } from '../data/types';
 import type { SimSnapshot } from '../sim/simulation';
 import type { AgentRig, ItemRig } from './entityMeshes';
 import { gunModelKind } from './gunMeshes';
-import { clearLongGunPose, foldBipod, poseLongGun } from './gunPoses';
+import { clearLongGunPose, foldBipod, holdPistol, poseLongGun } from './gunPoses';
 
 /** After a shot the gun stays raised this long (seconds) even without holding aim. */
 const RAISED_AFTER_SHOT_SEC = 0.7;
@@ -18,13 +18,6 @@ const HIT_MARK_SEC = 0.22;
 /** The slide snaps back, then runs forward more slowly (seconds from the shot) */
 const SLIDE_BACK_SEC = 0.03;
 const SLIDE_HOME_SEC = 0.15;
-
-/** The pistol mesh's barrel points along its +Z with the grip below; in the arm's frame the hand points along -Y from the elbow. */
-const GUN_IN_HAND = new THREE.Matrix4().compose(
-  new THREE.Vector3(0, -0.398, 0.03),
-  new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2),
-  new THREE.Vector3(1, 1, 1)
-);
 
 interface Spark {
   mesh: THREE.Mesh;
@@ -62,11 +55,9 @@ export class GunFx {
   private readonly sparkGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
   private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, fog: false });
   private readonly bloodMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c, transparent: true, fog: false });
-  private readonly tmpM = new THREE.Matrix4();
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpV2 = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
-  private readonly tmpS = new THREE.Vector3();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -199,10 +190,7 @@ export class GunFx {
         poseLongGun(rig, itemRig.root, kind, this.gunPose(a, snap, simSec) === 'aim', a.pitch);
         continue;
       }
-      const elbow = rig.rightArm.userData.elbow as THREE.Group;
-      elbow.updateWorldMatrix(true, false);
-      this.tmpM.multiplyMatrices(elbow.matrixWorld, GUN_IN_HAND);
-      this.tmpM.decompose(itemRig.root.position, itemRig.root.quaternion, this.tmpS);
+      holdPistol(rig, itemRig.root);
     }
   }
 

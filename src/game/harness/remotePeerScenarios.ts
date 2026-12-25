@@ -5,6 +5,10 @@ import {
   stepRemotePeerMotion,
 } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
+import { isGun } from '../data/gunConfig';
+import { isPrinter } from '../data/itemConfig';
+import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { coop } from './coopRoom';
 import type { AgentHarness } from './agentHarness';
 
 interface RemotePeerScenario {
@@ -75,6 +79,8 @@ export const remotePeerScenarios: RemotePeerScenario[] = [
       const bulkAgent = buildSyntheticPeerAgent(motion, maskedBulk);
       expect(bulkAgent.masked === true, 'masked peer should propagate masked=true');
       expect(bulkAgent.slots[0] !== null, 'bulk-carrying peer should populate active slot');
+      expect(buildSyntheticPeerAgent(motion, makePeer({ heldKind: 'cash_dirty' })).slots[0] !== null, 'so should a peer holding cash (#581)');
+      expect(!isGun('constructor' as never) && !isPrinter('constructor' as never), 'a made-up item must not pass for a real one');
     },
   },
   {
@@ -89,5 +95,36 @@ export const remotePeerScenarios: RemotePeerScenario[] = [
       stepRemotePeerMotion(motion, makePeer({ pos: pt(100, 0, 0), yaw: 1.0 }), 0.05);
       expect(Math.abs(motion.pos.x - 100) < 0.01, `expected teleport snap to x=100, got ${motion.pos.x}`);
     },
+  },
+  {
+    name: 'remote peer (#581): friends see your load, but a gun only once your mask is on (server)',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      const me = a.sim.getLocalAgent(), car = a.sim.getLocalVehicle();
+      if (car) Object.assign(car, { driverId: null, speed: 0 });
+      me.vehicleId = null;
+      const seen = () => b.sim.getSnapshot().peers[0];
+      const hold = (kind: 'sidearm' | 'vault_duffel') => {
+        me.slots = [null, null, null];
+        me.activeSlot = 0;
+        const item = createItem(kind, me.pos);
+        a.sim.items.push(item);
+        giveItemToAgent(me, item);
+        if (kind === 'sidearm') item.suppressor = 'fitted';
+        room.tick(0.5);
+      };
+      hold('sidearm');
+      expect(!seen().heldKind && !seen().heldItemLabel && !seen().heldSuppressed, 'a gun under a coat must not be sent at all');
+      me.masked = true;
+      room.tick(0.5);
+      expect(seen().heldKind === 'sidearm' && seen().heldSuppressed, `b sees ${seen().heldKind}`);
+      hold('vault_duffel');
+      expect(seen().heldKind === 'vault_duffel' && seen().carryingBulk && !seen().heldSuppressed, `b sees ${seen().heldKind}`);
+      me.slots = [null, null, null];
+      room.tick(0.5);
+      expect(!seen().heldKind, 'empty hands again');
+      room.recount(a);
+    }),
   },
 ];

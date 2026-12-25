@@ -100,14 +100,14 @@ export const serverScaffoldScenarios: ServerScenario[] = [
         return got.payload as unknown as Record<string, unknown>;
       };
       const extra = {
-        masked: true, aiming: false, carryingBulk: true, keycard: true, labBadge: false, activeHideoutId: 'hideout_pier_warehouse',
+        masked: true, aiming: false, carryingBulk: true, heldKind: 'vault_duffel', heldSuppressed: false, keycard: true, labBadge: false, activeHideoutId: 'hideout_pier_warehouse',
         riding: { driverId: 'player_sam', seat: 2 }, car: { color: 0x123456, accent: 0xabcdef, ram: true, steer: -0.4, damaged: false },
         pin: { x: base.pos.x, z: base.pos.z }, maskUp: { to: true, sec: 2.4 },
       };
       const full = seen(extra);
       for (const [key, value] of Object.entries(extra)) expect(JSON.stringify(full[key]) === JSON.stringify(value), `${key} arrived as ${JSON.stringify(full[key])}`);
-      const bad = seen({ masked: 'yes', activeHideoutId: '../etc', riding: { driverId: 'player_sam', seat: -1 }, car: { ...extra.car, color: Number.NaN }, pin: { x: Number.NaN, z: base.pos.z }, maskUp: { to: true, sec: -1 }, admin: true });
-      for (const key of ['masked', 'activeHideoutId', 'riding', 'car', 'pin', 'maskUp', 'admin']) expect(!(key in bad), `a bad ${key} got through`);
+      const bad = seen({ masked: 'yes', heldKind: '<img>', heldSuppressed: 1, activeHideoutId: '../etc', riding: { driverId: 'player_sam', seat: -1 }, car: { ...extra.car, color: Number.NaN }, pin: { x: Number.NaN, z: base.pos.z }, maskUp: { to: true, sec: -1 }, admin: true });
+      for (const key of ['masked', 'heldKind', 'heldSuppressed', 'activeHideoutId', 'riding', 'car', 'pin', 'maskUp', 'admin']) expect(!(key in bad), `a bad ${key} got through`);
       const older = seen({});
       expect(!('riding' in older) && !('car' in older), 'an older game sends none of these');
     },

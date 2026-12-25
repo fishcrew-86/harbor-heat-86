@@ -1,6 +1,6 @@
 import type { ClientMessage, LootWire, ServerMessage } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
-import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 
 /** How long after losing the relay to try it again (ms) */
@@ -26,6 +26,9 @@ export interface PeerStatePacket extends HeistNews {
   maskUp?: MaskUpState;
   aiming?: boolean;
   carryingBulk?: boolean;
+  /** What to draw in their hands (#581). Missing for empty hands, a gun under a coat and older games. */
+  heldKind?: ItemKind;
+  heldSuppressed?: boolean;
   /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */
   keycard?: boolean;
   labBadge?: boolean;
