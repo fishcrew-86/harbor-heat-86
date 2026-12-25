@@ -243,6 +243,9 @@ export function repairCost(v: { health: number; maxHealth: number; disabled: boo
   return Math.max(REPAIR_MIN_COST, Math.min(REPAIR_FULL_COST, Math.round((REPAIR_FULL_COST * damage) / 10) * 10));
 }
 
+/** A van this close to your hideout's walls can unload: it takes in both of the home's parking spaces */
+const HOME_UNLOAD_M = 9;
+
 /** Metres the on-foot camera sits behind the player (cameraRig.ts FOOT_BOOM_BACK) */
 const CHASE_CAMERA_BACK = 4.4;
 
@@ -928,7 +931,7 @@ export class GameSimulation {
       const home = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
       if (!home) return null;
       if (o.bulky) {
-        if (me.vehicleId !== o.carrier || Math.hypot(me.pos.x - home.x, me.pos.z - home.z) > Math.max(home.width, home.depth) / 2 + 6) return null;
+        if (me.vehicleId !== o.carrier || Math.hypot(me.pos.x - home.x, me.pos.z - home.z) > Math.max(home.width, home.depth) / 2 + HOME_UNLOAD_M) return null;
       } else if (me.vehicleId || me.insideBuildingId !== home.id) return null;
       return { prompt: `[E] Unpack ${o.label} at home`, allowed: true, blocked: this.unpackBlocked(o, me) };
     }
@@ -989,17 +992,21 @@ export class GameSimulation {
   private unpackDelivery(): void {
     const c = this.career, me = this.getLocalAgent(), order = c.order!;
     const { product, label } = order;
+    let where = ' · [B] place from inventory';
     const furniture = furnishings.find(item => item.kind === product);
     if (furniture) {
       const id = product === 'tool_locker' ? 'locker' : this.nextId('order');
       c.placeableInventory.push({ id, kind: furniture.kind, value: furniture.value });
     } else if (Object.hasOwn(UTILITY_TOOL_SHOP, product)) {
       const tool = product as UtilityToolId;
-      if (equippedTools(me.utilityBelt).length >= 3) c.storedGear.push({ tool });
+      const full = equippedTools(me.utilityBelt).length >= 3;
+      if (full) c.storedGear.push({ tool });
       else me.utilityBelt[tool] = true;
+      where = full ? ' · belt full, it went in your Tool Locker' : '';
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
     } else {
+      where = '';
       const forGun = this.orderGun(order);
       const accessory = !!forGun && !order.refill;
       const kind = forGun ?? (product as GunItemKind);
@@ -1023,13 +1030,16 @@ export class GameSimulation {
       } else {
         const gun = createItem(kind, me.pos);
         this.items.push(gun);
-        if (!giveItemToAgent(me, gun)) Object.assign(gun, { pos: { ...me.pos, y: me.pos.y + .5 }, grounded: false }); // falls to the floor
+        if (!giveItemToAgent(me, gun)) {
+          Object.assign(gun, { pos: { ...me.pos, y: me.pos.y + .5 }, grounded: false });
+          where = ' · hands full, it fell at your feet';
+        }
       }
       this.syncGuns();
     }
     this.clearOrder();
     saveCareerToStorage(c);
-    this.sandbox.pushEvent(`Delivered ${label}${order.bulky ? ' · [B] place from inventory' : ''}`, 'success');
+    this.sandbox.pushEvent(`Delivered ${label}${where}`, 'success');
   }
 
   private carriedGun(local: AgentState, kind: GunItemKind): ItemEntity | undefined {
@@ -1858,8 +1868,10 @@ export class GameSimulation {
     const inv = c.placeableInventory.find(i => i.id === id);
     if (action === 'sell') {
       if (!inv || !isEssential(inv.kind) || !inv.value) return;
-      c.cleanCash += Math.floor(inv.value / 2);
+      const price = Math.floor(inv.value / 2);
+      c.cleanCash += price;
       c.placeableInventory.splice(c.placeableInventory.indexOf(inv), 1);
+      this.sandbox.pushEvent(`Sold ${ESSENTIALS[inv.kind].label} for $${price.toLocaleString()} Clean Cash`, 'success');
     } else if (action === 'hide' || action === 'recover') {
       if (!this.nearHideoutHiddenStorage(local, home)) return info('Stand beside Hidden Storage.');
       const amount = action === 'hide' ? Math.min(c.dirtyCash, Math.max(0, hiddenCashCap(c) - c.safeDirtyCash - (c.moving ?? []).reduce((n, p) => n + p.cash, 0))) : -c.safeDirtyCash;
