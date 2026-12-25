@@ -20,7 +20,7 @@ import { ceilingOf, walkInOf } from '../data/walkIns';
 import { dressWalkIn } from './walkInInterior';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
-import { dressHideoutAreas, isDressedHideoutProp } from './hideoutAreaDressing';
+import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
 import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
@@ -28,11 +28,15 @@ import { onSidewalk, rectOf, SIDEWALK_TOP, streetLayout, pedestrianCrossings } f
 import { propPose, type PropFallState } from './propMeshes';
 import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { keepCockpitsDry } from './boatMesh';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { buildAsciiBillboards } from './asciiBillboard';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
+import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { applyWorldTopUVs, getAsphaltMaps, getWaterMaps } from './surfaceTextures';
+import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
+import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -51,12 +55,21 @@ export interface BuiltCityScene {
     vehicles?: readonly { pos: { x: number; z: number } }[]
   ) => void;
   bridgeHandles: Map<string, BridgeVisualHandle>;
+  /** the raised hideout compounds' ramp booms (#229), and their swing toward open while a vehicle is at the ramp */
+  hideoutBooms: HideoutDressing['booms'];
+  updateHideoutBooms: HideoutDressing['updateBooms'];
   billboardGroup: THREE.Group;
-  updateBillboards: (elapsedSec: number) => void;
+  billboardScreens: THREE.Mesh[];
+  dynamicRoots: THREE.Object3D[];
+  updateBillboards: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
   /** Hide street litter patches that have been scooped into a garbage bag */
   updateLitter: (collectedIds: readonly string[]) => void;
+  /** Cullable interior detail groups kept separate from outer static batching */
+  interiorGroups: THREE.Group[];
+  /** Toggle interior detail groups based on distance from the camera to each building AABB */
+  updateInteriors: (cameraPos: THREE.Vector3, maxDistance: number) => void;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -212,7 +225,7 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
 /**
  * Renders a hollow walkable Hero Interior building with open doorway, lintel, interior floor & landmark furniture.
  */
-function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.Group {
+function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interiorVolumes: InteriorCullVolume[]): THREE.Group {
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
   const intr = b.interior!;
@@ -281,7 +294,13 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
     const [run, thick] = turnC ? [sx, sz] : [sz, sx];
     const front = dressShop && v > 0 && thick === t ? wallWithOpenings([-run / 2, run / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - u, x1 - u, y0 - cy, y1 - cy]), thick) : null;
     front?.rotateY(shopYaw);
-    const m = new THREE.Mesh(front ?? new THREE.BoxGeometry(sx, sy, sz), wallMat);
+    const geo = front ?? new THREE.BoxGeometry(sx, sy, sz);
+    if (cy - sy * 0.5 <= 0.1) {
+      const ao = { minY: -sy * 0.5, height: sy, bottomFactor: 0.74 };
+      if (front) bakeLinearAO(geo, ao);
+      else bakeVerticalAO(geo, { ...ao, aoHeight: Math.min(2.2, sy * 0.45) });
+    }
+    const m = new THREE.Mesh(geo, wallMat);
     m.position.set(cx, cy, cz);
     m.castShadow = true;
     m.receiveShadow = true;
@@ -352,6 +371,7 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
   if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && intr.dressing !== 'synchem_lab' && !dressShop) group.add(interiorLight);
 
   // Role-specific interior landmarks
+  const shellCount = group.children.length;
   if (intr.role === 'quick_stop') {
     if (dressShop) {
       const room = new THREE.Group();
@@ -460,13 +480,22 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
         mul.position.set(mx, 0, 0.02);
         wg.add(mul);
       }
-      // Subtle angled glass reflection streaks so windows unmistakably read as glass in daylight
+      // Subtle angled glass reflection streaks merged into one mesh per window
+      const streakGeos: THREE.BufferGeometry[] = [];
+      const streakMat4 = new THREE.Matrix4();
+      const streakQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -0.35));
       for (const [sx, sw] of [[-w * 0.22, 0.22], [-w * 0.08, 0.09], [w * 0.2, 0.18]] as const) {
-        const streak = new THREE.Mesh(new THREE.PlaneGeometry(sw, h * 0.78), sheenMat);
-        streak.position.set(sx, 0, 0.055);
-        streak.rotation.z = -0.35;
-        wg.add(streak);
+        const sg = new THREE.PlaneGeometry(sw, h * 0.78);
+        streakMat4.compose(new THREE.Vector3(sx, 0, 0.055), streakQuat, new THREE.Vector3(1, 1, 1));
+        sg.applyMatrix4(streakMat4);
+        streakGeos.push(sg);
+      }
+      const mergedStreaks = mergeGeometries(streakGeos, false);
+      for (const sg of streakGeos) sg.dispose();
+      if (mergedStreaks) {
+        const streak = new THREE.Mesh(mergedStreaks, sheenMat);
         streak.userData.shopGlass = id;
+        wg.add(streak);
       }
       storefront.add(wg);
     }
@@ -518,6 +547,9 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
   } else if (intr.role === 'hideout') {
     dressHideoutInterior(group, b);
   }
+
+  const vol = extractInteriorDetails(group, b, shellCount);
+  if (vol) interiorVolumes.push(vol);
 
   return group;
 }
@@ -573,9 +605,9 @@ function addGable(group: THREE.Group, b: BuildingDef): void {
   group.add(houseRoof);
 }
 
-function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
+function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: InteriorCullVolume[]): THREE.Group {
   const walkIn = b.interior?.dressing === 'walk_in' ? walkInOf(b.id) : undefined;
-  if (b.interior && !walkIn) return createHollowInteriorBuilding(b, city);
+  if (b.interior && !walkIn) return createHollowInteriorBuilding(b, city, interiorVolumes);
 
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
@@ -586,13 +618,29 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
     dressWalkIn(group, b, walkIn);
     holdStill(group);
   }
-  const bodyGeo = new THREE.BoxGeometry(b.width, b.height - from, b.depth);
-  applyWindowUVs(bodyGeo, b.width, b.height - from, b.depth);
+  const bodyH = b.height - from;
+  const minY = -bodyH * 0.5 - from; // the street, so a walk-in's upper floors aren't shaded like a ground floor
+  const bodyGeo = new THREE.BoxGeometry(b.width, bodyH, b.depth, 1, !b.houseRoof && b.height > 8 ? 2 : 1, 1);
+  applyWindowUVs(bodyGeo, b.width, bodyH, b.depth);
   if (from) {
     const uv = bodyGeo.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < 24; i++) if (i < 8 || i > 15) uv.setY(i, uv.getY(i) + from / 28);
+    const normal = bodyGeo.attributes.normal;
+    for (let i = 0; i < uv.count; i++) if (Math.abs(normal.getY(i)) < 0.5) uv.setY(i, uv.getY(i) + from / 28);
   }
-  const bodyMat = b.houseRoof ? flatMat(b.color, 0.91) : createWindowMaterial(b.color, 1.25);
+  let bodyMat: THREE.MeshStandardMaterial;
+  if (b.houseRoof) {
+    bakeVerticalAO(bodyGeo, { minY, height: b.height, bottomFactor: 0.74, aoHeight: Math.min(2.4, b.height * 0.5) });
+    bodyMat = flatMat(b.color, 0.93, 0.02);
+  } else {
+    bakeVerticalAO(bodyGeo, {
+      minY,
+      height: b.height,
+      bottomFactor: 0.72,
+      aoHeight: Math.min(7.5, b.height * 0.45),
+      tint: new THREE.Color(eraGrade(b.color)),
+    });
+    bodyMat = getSharedWindowMaterial(1.25);
+  }
   const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.position.y = (b.height + from) * 0.5;
   body.castShadow = true;
@@ -601,7 +649,9 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
 
   if (!b.houseRoof && !walkIn) {
     const lobbyH = Math.min(3.2, b.height * 0.45);
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.width + 0.14, lobbyH, b.depth + 0.14), flatMat(0x3a3e45, 0.88, 0.1));
+    const plinthGeo = new THREE.BoxGeometry(b.width + 0.14, lobbyH, b.depth + 0.14);
+    bakeVerticalAO(plinthGeo, { minY: -lobbyH * 0.5, height: lobbyH, bottomFactor: 0.68, aoHeight: lobbyH * 0.7 });
+    const plinth = new THREE.Mesh(plinthGeo, flatMat(0x3a3e45, 0.92, 0.04));
     plinth.position.y = lobbyH * 0.5;
     plinth.receiveShadow = true;
     group.add(plinth);
@@ -840,14 +890,15 @@ function createScaffoldingBridgeMesh(br: BridgeDef): THREE.Group {
  * Renders a City Exit Bridge spanning the Harbor Canal with towering Green/Red Status Light Gantry
  * and deployable Police Roadblock Barricades!
  */
-function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: BridgeVisualHandle } {
+function createCityExitBridgeMesh(br: BridgeDef, roadMat: THREE.MeshStandardMaterial): { group: THREE.Group; handle: BridgeVisualHandle } {
   const group = new THREE.Group();
-  const deckMat = flatMat(br.color, 0.9, 0.05);
   const concreteMat = flatMat(0x8a8f98, 0.88, 0.08);
   const steelMat = flatMat(0x374151, 0.55, 0.5);
 
   // Flush bridge road deck (top strictly at y = 0.015 matching roads!)
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(br.lengthX, br.thickness, br.widthZ), deckMat);
+  const deckGeo = new THREE.BoxGeometry(br.lengthX, br.thickness, br.widthZ);
+  applyWorldTopUVs(deckGeo, br.x, br.z, 8);
+  const deck = new THREE.Mesh(deckGeo, roadMat);
   deck.position.set(br.x, -br.thickness * 0.5 + 0.015, br.z);
   deck.receiveShadow = true;
   group.add(deck);
@@ -908,21 +959,29 @@ function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: 
 }
 
 function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig): void {
-  const positions: number[] = [];
-  const colors: number[] = [];
   const naturalDistricts = city.districts.filter((district) => district.naturalGround);
   const stone = new THREE.Color(eraGrade(0x9a9992));
   const grass = new THREE.Color(eraGrade(0x777b52));
   const mud = new THREE.Color(eraGrade(0x766953));
   const landColor = new THREE.Color();
-  const indices: number[] = [];
+
+  const vertCount = field.rows * field.columns;
+  const vx = new Float32Array(vertCount);
+  const vy = new Float32Array(vertCount);
+  const vz = new Float32Array(vertCount);
+  const cr = new Float32Array(vertCount);
+  const cg = new Float32Array(vertCount);
+  const cb = new Float32Array(vertCount);
+
   for (let row = 0; row < field.rows; row++) {
     for (let column = 0; column < field.columns; column++) {
       const cell = row * field.columns + column;
       const x = field.minX + column * field.cellSize;
       const y = field.heights[cell];
       const z = field.minZ + row * field.cellSize;
-      positions.push(x, y, z);
+      vx[cell] = x;
+      vy[cell] = y;
+      vz[cell] = z;
       const district = naturalDistricts.find((area) => x >= area.minX && x <= area.maxX && z >= area.minZ && z <= area.maxZ);
       landColor.copy(stone);
       if (district) {
@@ -930,24 +989,99 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
         const blend = Math.min(1, distanceToEdge / 12);
         landColor.lerp(y < city.waterY + 1.3 ? mud : grass, blend);
       }
-      colors.push(landColor.r, landColor.g, landColor.b);
-      if (row + 1 < field.rows && column + 1 < field.columns) {
-        const below = cell + field.columns;
-        indices.push(cell, below, cell + 1, cell + 1, below, below + 1);
-      }
+      cr[cell] = landColor.r;
+      cg[cell] = landColor.g;
+      cb[cell] = landColor.b;
     }
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
   const groundMat = flatMat(0xffffff, 0.94, 0.02);
   groundMat.color.set(0xffffff);
   groundMat.vertexColors = true;
-  const ground = new THREE.Mesh(geometry, groundMat);
-  ground.receiveShadow = true;
-  root.add(ground);
+
+  const CHUNK_QUADS = 30;
+  const BLOCK_QUADS = 10;
+  const maxRows = field.rows - 1;
+  const maxCols = field.columns - 1;
+
+  for (let cr0 = 0; cr0 < maxRows; cr0 += CHUNK_QUADS) {
+    const crEnd = Math.min(cr0 + CHUNK_QUADS, maxRows);
+    for (let cc0 = 0; cc0 < maxCols; cc0 += CHUNK_QUADS) {
+      const ccEnd = Math.min(cc0 + CHUNK_QUADS, maxCols);
+      const positions: number[] = [];
+      const colors: number[] = [];
+      const indices: number[] = [];
+      const localIndex = new Map<number, number>();
+      const pushVert = (cell: number): number => {
+        const hit = localIndex.get(cell);
+        if (hit !== undefined) return hit;
+        const idx = positions.length / 3;
+        positions.push(vx[cell], vy[cell], vz[cell]);
+        colors.push(cr[cell], cg[cell], cb[cell]);
+        localIndex.set(cell, idx);
+        return idx;
+      };
+
+      for (let r0 = cr0; r0 < crEnd; r0 += BLOCK_QUADS) {
+        const r1 = Math.min(r0 + BLOCK_QUADS, crEnd);
+        for (let c0 = cc0; c0 < ccEnd; c0 += BLOCK_QUADS) {
+          const c1 = Math.min(c0 + BLOCK_QUADS, ccEnd);
+          const ref = r0 * field.columns + c0;
+          const y0 = vy[ref];
+          const rRef = cr[ref];
+          const gRef = cg[ref];
+          const bRef = cb[ref];
+          let flatUniform = true;
+          for (let r = r0; r <= r1 && flatUniform; r++) {
+            for (let c = c0; c <= c1; c++) {
+              const cell = r * field.columns + c;
+              if (
+                Math.abs(vy[cell] - y0) >= 1e-4 ||
+                Math.abs(cr[cell] - rRef) + Math.abs(cg[cell] - gRef) + Math.abs(cb[cell] - bRef) >= 1e-3
+              ) {
+                flatUniform = false;
+                break;
+              }
+            }
+          }
+          if (flatUniform) {
+            const tl = pushVert(r0 * field.columns + c0);
+            const bl = pushVert(r1 * field.columns + c0);
+            const tr = pushVert(r0 * field.columns + c1);
+            const br = pushVert(r1 * field.columns + c1);
+            indices.push(tl, bl, tr, tr, bl, br);
+          } else {
+            for (let r = r0; r < r1; r++) {
+              for (let c = c0; c < c1; c++) {
+                const cell = r * field.columns + c;
+                const below = cell + field.columns;
+                const tl = pushVert(cell);
+                const bl = pushVert(below);
+                const tr = pushVert(cell + 1);
+                const br = pushVert(below + 1);
+                indices.push(tl, bl, tr, tr, bl, br);
+              }
+            }
+          }
+        }
+      }
+
+      if (!indices.length) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      geometry.computeBoundingSphere();
+      geometry.computeBoundingBox();
+      const ground = new THREE.Mesh(geometry, groundMat);
+      ground.receiveShadow = true;
+      ground.castShadow = false;
+      ground.matrixAutoUpdate = false;
+      ground.updateMatrix();
+      root.add(ground);
+    }
+  }
 }
 
 function createDrapedRoad(road: RoadDef, field: Heightfield, material: THREE.Material): THREE.Mesh {
@@ -972,6 +1106,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const root = new THREE.Group();
   const secretBeacons: THREE.Mesh[] = [];
   const bridgeHandles = new Map<string, BridgeVisualHandle>();
+  const interiorVolumes: InteriorCullVolume[] = [];
 
   const fullW = city.worldHalfX * 2 + 40;
 
@@ -991,11 +1126,24 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   // Harbor Canal Blue Water Plane (strictly tucked inside perimeter seawalls)
+  const waterMaps = getWaterMaps();
+  const canalZ = city.terrain ? 0 : (city.canalMinZ + city.canalMaxZ) * 0.5;
+  const waterGeo = new THREE.BoxGeometry(city.worldHalfX * 2, 0.6, city.terrain ? city.worldHalfZ * 2 : city.canalMaxZ - city.canalMinZ + 4);
+  applyWorldTopUVs(waterGeo, 0, canalZ, 18);
   const canalWater = new THREE.Mesh(
-    new THREE.BoxGeometry(city.worldHalfX * 2, 0.6, city.terrain ? city.worldHalfZ * 2 : city.canalMaxZ - city.canalMinZ + 4),
-    new THREE.MeshStandardMaterial({ color: 0x0b2a4a, roughness: 0.18, metalness: 0.6, emissive: 0x0a3a66, emissiveIntensity: 0.55 })
+    waterGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0x0b2a4a,
+      roughness: waterMaps ? 1.0 : 0.18,
+      roughnessMap: waterMaps?.roughnessMap ?? null,
+      bumpMap: waterMaps?.bumpMap ?? null,
+      bumpScale: 0.12,
+      metalness: 0.64,
+      emissive: 0x0a3a66,
+      emissiveIntensity: 0.40,
+    })
   );
-  canalWater.position.set(0, city.waterY - 0.3, city.terrain ? 0 : (city.canalMinZ + city.canalMaxZ) * 0.5);
+  canalWater.position.set(0, city.waterY - 0.3, canalZ);
   keepCockpitsDry(canalWater.material);
   root.add(canalWater);
 
@@ -1021,7 +1169,14 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   // 2. Asphalt road network + center dashed markings
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.88, metalness: 0.02 });
+  const asphalt = getAsphaltMaps();
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: asphalt ? 0xffffff : 0x3a3a3e,
+    map: asphalt?.map ?? null,
+    roughness: 0.96,
+    roughnessMap: asphalt?.roughnessMap ?? null,
+    metalness: 0.02,
+  });
   const lineMat = overlay(flatMat(0xd9be6c, 0.7, 0.05), 1);
   const dirtMat = flatMat(0x8e785c, 0.94);
   const crossings = pedestrianCrossings(city);
@@ -1036,6 +1191,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     const geometry = road.shape === 'circle'
       ? new THREE.CylinderGeometry(road.width / 2, road.width / 2, 0.025, 40)
       : new THREE.BoxGeometry(road.width, 0.025, road.depth);
+    if (road.surface !== 'dirt') applyWorldTopUVs(geometry, road.x, road.z, 8);
     const rMesh = new THREE.Mesh(geometry, road.surface === 'dirt' ? dirtMat : roadMat);
     rMesh.position.set(road.x, 0.0125, road.z);
     rMesh.receiveShadow = true;
@@ -1159,7 +1315,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 4. Buildings (solid towers + 5 hollow walkable Hero Interiors)
   for (const b of city.buildings) {
-    root.add(createBuildingMesh(b, city));
+    root.add(createBuildingMesh(b, city, interiorVolumes));
   }
 
   // 5. Garage Decks, Pillars, Parapets
@@ -1196,7 +1352,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (br.kind === 'service') {
       root.add(createScaffoldingBridgeMesh(br));
     } else {
-      const built = createCityExitBridgeMesh(br);
+      const built = createCityExitBridgeMesh(br, roadMat);
       root.add(built.group);
       bridgeHandles.set(br.id, built.handle);
     }
@@ -1353,7 +1509,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   }
 
-  root.add(dressHideoutAreas(city));
+  const hideoutDressing = dressHideoutAreas(city);
+  root.add(hideoutDressing.group);
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
   const lighting = createStreetLighting(city);
   root.add(lighting.group);
@@ -1386,6 +1543,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
       ring.visible =
         (!wp || Math.hypot(ring.position.x - wp.x, ring.position.z - wp.z) > 1.5) &&
         Math.hypot(ring.position.x - from.x, ring.position.z - from.z) > 4.5 &&
+        Math.hypot(ring.position.x - from.x, ring.position.z - from.z) <= 140 &&
         !vehicles.some((v) => Math.hypot(ring.position.x - v.pos.x, ring.position.z - v.pos.z) < 7);
 
     if (wp) {
@@ -1435,8 +1593,14 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     updateNodeRings,
     bridgeHandles,
     billboardGroup: asciiBillboards.group,
+    billboardScreens: asciiBillboards.screens,
+    dynamicRoots: [waypointPad],
     updateBillboards: asciiBillboards.update,
     updateProps,
     updateLitter,
+    interiorGroups: interiorVolumes.map((v) => v.group),
+    updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
+    hideoutBooms: hideoutDressing.booms,
+    updateHideoutBooms: hideoutDressing.updateBooms,
   };
 }
