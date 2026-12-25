@@ -3,6 +3,7 @@ import {
   BEAM, COLUMN_X, COLUMN_Z, CRANE, decks, fence, FENCE, FLOOR, FRAME, GATES, HAUL_RAMP, KICKER, LITTER, pieces, PODIUM, PORTAL, RAIL_X, rails, SLAB, stairs, TOP_LAMP, TOP_X, WORKS_ID,
 } from '../data/constructionSite';
 import { hasArt, type ArtPlacement } from './artModels';
+import { SIDEWALK_TOP } from '../data/streetLayout';
 import { glowsAtNight, radialTexture } from './atmosphere';
 import { setSiteLamps } from './lampLight';
 import { mergeStreetArt, streetPlace } from './streetArt';
@@ -15,7 +16,7 @@ export const drawsWorks = (id: string): boolean => id.startsWith(WORKS_ID) && ha
 
 const QUARTER = Math.PI / 2;
 const mid = (a: number, b: number) => (a + b) / 2;
-/** Floodlit spots on the sand: x, z, radius, strength */
+/** Floodlit spots on the sand, some reaching over the pavement: x, z, radius, strength */
 const POOLS: [number, number, number, number][] = [[-246, -84.5, 13, 1], [-238, -84.5, 17, 1], [-224, -91, 17, 1], [-208, -84, 18, 1], [-228, -64, 17, 0.9], [-210, -64, 15, 0.9], [-236, -96, 13, 0.9], [-214, -99, 15, 0.9], [-225, -112, 17, 0.8], [-196, -110, 18, 0.8], [-170, -110, 18, 0.7],
   [-172, -97, 15, 0.8], [-150, -95, 17, 1], [-140, -76, 17, 1], [-150, -64, 14, 0.9], [-143, -112, 14, 0.7], [-214, -84, 46, 0.4], [-160, -90, 46, 0.4]];
 /** Drawn with the frame, in one mesh: what is seen over the fence from streets away */
@@ -127,7 +128,7 @@ export function addConstructionSiteArt(root: THREE.Object3D): void {
     root.add(mesh);
   };
   const glow = radialTexture();
-  flat(glow, 0xffc887, [...POOLS.map(([x, z, r, k]) => ({ x, y: 0.05, z, w: r * 2, d: r * 2, k })), ...BULBS.map((b) => ({ x: b.x, y: b.y + 0.05, z: b.z, w: 9, d: 9, k: 0.55 })),
+  flat(glow, 0xffc887, [...POOLS.map(([x, z, r, k]) => ({ x, y: SIDEWALK_TOP + 0.04, z, w: r * 2, d: r * 2, k })), ...BULBS.map((b) => ({ x: b.x, y: b.y + 0.05, z: b.z, w: 9, d: 9, k: 0.55 })),
     { x: TOP_LAMP.x, y: FLOOR * 3 + 0.05, z: mid(FRAME.z0, FRAME.z1), w: 26, d: 20, k: 2 }], [0, 0.62]);
   // damp, driven-over sand under the work areas, and the tracks worn between them
   flat(glow, 0x5d4526, [[-226, -66, 34, 18], [-208, -65, 22, 20], [-233, -99, 30, 16], [-214, -98, 24, 14], [-209, -84.5, 22, 14], [-150, -90, 26, 18], [-142, -70, 22, 24], [-238, -84.5, 20, 9]]
