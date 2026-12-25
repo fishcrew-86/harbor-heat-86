@@ -40,7 +40,9 @@ const DRAIN_X = -238, DRAIN_Z = 65, DRAIN_FOOT = -233, DRAIN_RUN = 23;
 const BASIN = { x0: DRAIN_FOOT + DRAIN_RUN, x1: -200 }, DRAIN_TOP = BASIN.x1 + 5;
 /** The canal wall stands at z 72 and the bank falls away behind it */
 const WATERLINE = 72.6;
-const GATE = { x0: -209.2, x1: -201.2 };
+export const GATE = { x0: -209.2, x1: -201.2, wall: DRAIN_Z + WIDE / 2, sluice: 71.4 };
+/** A side passage off the bay, just wide enough to walk */
+const PASSAGE = { z0: -135.2, z1: -131.6 };
 const STAIR = { x: -70, w: 2.6, foot: -24, run: 12 };
 /** The bay lies along the north side of the way in from the portal */
 export const BAY = { x0: -168, x1: -145, z0: -141, z1: NORTH - WIDE / 2 };
@@ -57,6 +59,7 @@ const rooms = [
   eastWest('north_line', NORTH, WEST, EAST), eastWest('south_line', SOUTH, WEST, EAST),
   northSouth('west_line', WEST, NORTH, SOUTH), northSouth('east_line', EAST, NORTH, SOUTH),
   hall('hall_nw', WEST, NORTH), hall('hall_ne', EAST, NORTH), hall('hall_sw', WEST, SOUTH), hall('hall_se', EAST, SOUTH),
+  room('bay_passage', BAY.x0 - 11, BAY.x0, PASSAGE.z0, PASSAGE.z1),
   northSouth('exchange_line', WEST, EXCHANGE_FOOT, NORTH),
   eastWest('port_line', SOUTH, EAST, PORT_X + h), northSouth('port_foot', PORT_X, SOUTH - h, PORT_FOOT),
   eastWest('drain_line', SOUTH, DRAIN_X - h, WEST), northSouth('drain_south', DRAIN_X, SOUTH - h, DRAIN_Z + h),
@@ -146,7 +149,7 @@ const lamps: TunnelLamp[] = [];
 const amber = (x: number, z: number, nx = 0, nz = 0, y = nx || nz ? LAMP_Y : ROOF - 0.35) => lamps.push({ id: `${ID}_lamp_${lamps.length}`, x, y, z, kind: 'amber', ...(nx || nz ? { nx, nz } : {}) });
 /** Caged lamps on alternate walls, far enough apart that the dark in between is dark */
 const row = (along: 'x' | 'z', line: number, from: number, to: number) => {
-  const n = Math.max(1, Math.round((to - from) / 24));
+  const n = Math.max(1, Math.round((to - from) / 20));
   for (let i = 0; i < n; i++) {
     const t = from + ((i + 0.5) / n) * (to - from), side = (i % 2 ? 1 : -1) as number;
     if (along === 'x') amber(t, line + side * (h - 0.1), 0, -side);
@@ -159,20 +162,28 @@ row('x', SOUTH, EAST + c, PORT_X - h); row('z', PORT_X, SOUTH, PORT_FOOT); row('
 row('z', WEST, EXCHANGE_FOOT, NORTH - c);
 for (const [x, z] of [[WEST, NORTH], [EAST, NORTH], [WEST, SOUTH], [EAST, SOUTH]]) amber(x, z);
 amber(STAIR.x + STAIR.w / 2 - 0.1, STAIR.foot - 6, -1, 0);
-// one hangs inside every mouth, so a way in shows from the street at night
+// and one over every bend
+for (const [x, z] of [[PORT_X, SOUTH], [DRAIN_X, SOUTH], [DRAIN_X, DRAIN_Z]]) amber(x, z);
+// every way in: one inside the mouth, one over it on the street's side, and one on each of the ramp's walls
+amber(PORTAL_FOOT - 0.1, NORTH, -1, 0, -0.75); amber(WEST, EXCHANGE_FOOT - 0.1, 0, -1, -0.75); amber(PORT_X, PORT_FOOT + 0.1, 0, 1, -0.75); amber(DRAIN_FOOT + 0.1, DRAIN_Z, 1, 0, -0.75);
+for (const [up, side] of [[11, -1], [20, 1]]) {
+  const y = up > 15 ? -0.45 : -1.6, off = side * (h - 0.1);
+  amber(PORTAL_FOOT - up, NORTH + off, 0, -side, y); amber(WEST + off, EXCHANGE_FOOT - up, -side, 0, y); amber(PORT_X + off, PORT_FOOT + up, -side, 0, y);
+}
+amber(DRAIN_FOOT + 14, DRAIN_Z - h + 0.1, 0, 1, -0.9);
 for (const [x, z] of [[PORTAL_FOOT + 2.5, NORTH], [WEST, EXCHANGE_FOOT + 2.5], [PORT_X, PORT_FOOT - 2.5], [DRAIN_FOOT - 2.5, DRAIN_Z]]) amber(x, z);
 // the bay: one on the north wall, one by the pipes, and the white light over the tables
-amber(-155.4, BAY.z0 + 0.1, 0, 1); amber(BAY.x1 - 0.1, -124, -1, 0);
+amber(-155.4, BAY.z0 + 0.1, 0, 1); amber(BAY.x1 - 0.1, -124, -1, 0); amber(BAY.x0 - 10.9, (PASSAGE.z0 + PASSAGE.z1) / 2, 1, 0);
 export const TRUCK = { x: -161.4, z: -138.4, length: 7.4, width: 2.7, height: 3.1 };
 export const WORK_LIGHT = { x: -163.4, z: -133.2 };
 lamps.push({ id: `${ID}_lamp_work`, x: WORK_LIGHT.x, y: FLOOR + 2.7, z: WORK_LIGHT.z, kind: 'work' });
 
-/** Painted parking places in the bay: two against the north wall, two against the west */
+/** Painted parking places in the bay: one against the north wall, three against the west */
 export const PARK = { wide: 3.4, long: 5.8 };
-export const PARKING = [{ x: -153.4, z: BAY.z0 + 3.2, nose: 'north' }, { x: -150, z: BAY.z0 + 3.2, nose: 'north' }, { x: BAY.x0 + 3.2, z: -129.4, nose: 'west' }, { x: BAY.x0 + 3.2, z: -126, nose: 'west' }] as const;
+export const PARKING = [{ x: -153.4, z: BAY.z0 + 3.2, nose: 'north' }, { x: BAY.x0 + 3.2, z: -129.4, nose: 'west' }, { x: BAY.x0 + 3.2, z: -126, nose: 'west' }, { x: BAY.x0 + 3.2, z: -122.6, nose: 'west' }] as const;
 
 /* ---------------- things standing about ---------------- */
-export type TunnelModel = 'truck' | 'table' | 'work_light' | 'cable_drum' | 'pipe_stack' | 'pipe_elbow' | 'crates' | 'column' | 'jersey' | 'bollard' | 'parapet' | 'sluice' | 'stair_rail';
+export type TunnelModel = 'truck' | 'table' | 'work_light' | 'cable_drum' | 'drum_flat' | 'pipe_stack' | 'pipe_elbow' | 'crates' | 'column' | 'jersey' | 'bollard' | 'parapet' | 'sluice' | 'stair_rail';
 export interface TunnelPiece { id: string; model: TunnelModel; x: number; z: number; y: number; /** quarter turns to the left */ turn: number; width: number; depth: number; height: number; solid?: false }
 export const pieces: TunnelPiece[] = [];
 const put = (model: TunnelModel, x: number, z: number, [along, height, across]: readonly [number, number, number], turn = 0, y = FLOOR, solid = true) =>
@@ -180,10 +191,10 @@ const put = (model: TunnelModel, x: number, z: number, [along, height, across]: 
 put('truck', TRUCK.x, TRUCK.z, [TRUCK.length, TRUCK.height, TRUCK.width]);
 put('table', -163.2, -135.7, [1.9, 0.78, 0.8]); put('table', -161.1, -135.6, [1.9, 0.78, 0.8]);
 put('work_light', WORK_LIGHT.x, WORK_LIGHT.z, [0.7, 2.8, 0.7]);
-put('crates', -166.8, -134.2, [1.4, 1.5, 1.2], 1);
-put('cable_drum', -146.6, -119.2, [1.9, 1.9, 1.2], 1); put('cable_drum', -146.7, -121.4, [1.9, 1.9, 1.2], 1); put('cable_drum', -166.6, -119, [1.9, 1.9, 1.2]);
+put('crates', -166.8, -137.4, [1.4, 1.5, 1.2], 1);
+put('cable_drum', -146.6, -119.2, [1.9, 1.9, 1.2], 1); put('cable_drum', -146.7, -121.4, [1.9, 1.9, 1.2], 1); put('drum_flat', -151.7, -131.9, [1.9, 1.2, 1.9]);
 put('pipe_stack', -146.6, -128.4, [6, 1.5, 2.2], 1);
-put('pipe_elbow', -146, -139.9, [1.6, 5.4, 1.6]);
+put('pipe_elbow', -151.4, -134.1, [1.6, 5.4, 1.6]); put('pipe_elbow', -146, -139.9, [1.6, 5.4, 1.6]);
 for (const x of [-161, -153]) put('column', x, BAY.z1 - 0.6, [0.9, ROOF - FLOOR, 0.9]);
 
 /** A low concrete wall round each hole in the street, open where you drive in */
@@ -215,7 +226,7 @@ for (const side of [-1, 1]) put('bollard', STAIR.x + side * 0.7, STAIR.foot + ST
 // posts along the quay, near enough together to keep a car out of the canal
 export const QUAY = { x0: GATE.x0 - 2, x1: GATE.x1 + 2, z0: WATERLINE, z1: 77.6 };
 for (let x = QUAY.x0 + 0.4; x < QUAY.x1; x += 1.9) put('bollard', x, QUAY.z1 - 0.6, [0.3, 1, 0.3], 0, QUAY_Y);
-put('sluice', (GATE.x0 + GATE.x1) / 2, 71.4, [GATE.x1 - GATE.x0 + 2.4, 7.1, 1.2], 0, QUAY_Y, false);
+put('sluice', (GATE.x0 + GATE.x1) / 2, GATE.sluice, [GATE.x1 - GATE.x0 + 2.4, 7.1, 1.2], 0, QUAY_Y, false);
 
 const quay: DeckSlabDef = { id: `${ID}_quay`, label: 'Canal Drain Quay', x: (QUAY.x0 + QUAY.x1) / 2, z: (QUAY.z0 + QUAY.z1) / 2, width: QUAY.x1 - QUAY.x0, depth: QUAY.z1 - QUAY.z0, topY: QUAY_Y, thickness: 0.6, color: 0x9c968b };
 const props: PropDef[] = pieces.map((p) => ({ id: p.id, kind: 'partition', x: p.x, z: p.z, baseY: p.y, width: p.width, depth: p.depth, height: p.height, yaw: 0, color: 0xa29c91, solid: p.solid !== false }));
@@ -245,14 +256,14 @@ const site: Site = {
 };
 
 /** A plate over the mouth of each ramp, and one by the stairs */
-const plate = (label: string, sublabel: string, x: number, z: number, facing: number, width = 4.6, y = 2.9) =>
-  ({ label, sublabel, pos: { x, y, z }, baseY: 0, yaw: facing, width, color: '#0b2033' });
+const plate = (label: string, x: number, z: number, facing: number, width = 7, y = 2.9) =>
+  ({ label, sublabel: '', pos: { x, y, z }, baseY: 0, yaw: facing, width, color: '#0b2033' });
 const plates = [
-  plate('WORKS TUNNEL', 'NO PUBLIC ACCESS', PORTAL_FOOT + 0.2, NORTH, yaw.west),
-  plate('WORKS TUNNEL', 'TRUCKS OK - 15 FT', WEST, EXCHANGE_FOOT + 0.2, yaw.north),
-  plate('WORKS TUNNEL', 'TRUCKS OK - 15 FT', PORT_X, PORT_FOOT - 0.2, yaw.south),
-  plate('STORM DRAIN 4', 'CITY WATER DEPT', DRAIN_FOOT - 0.2, DRAIN_Z, yaw.east),
-  plate('STAFF STAIRS', 'KEEP OUT', STAIR.x, STAIR.foot - 0.2, yaw.south, 2.4, 2.3),
+  plate('TUNNEL', PORTAL_FOOT + 0.2, NORTH, yaw.west),
+  plate('TUNNEL', WEST, EXCHANGE_FOOT + 0.2, yaw.north),
+  plate('TUNNEL', PORT_X, PORT_FOOT - 0.2, yaw.south),
+  plate('DRAIN', DRAIN_FOOT - 0.2, DRAIN_Z, yaw.east),
+  plate('STAIRS', STAIR.x, STAIR.foot - 0.2, yaw.south, 2.8, 2.3),
 ];
 
 export function addTunnelNetwork(city: CityConfig): CityConfig {

@@ -78,6 +78,12 @@ const wheel = (g, x, z, side, flat = 0) => { // on its side, its foot on the gro
   for (const s of [-1, 1]) { turned(g, 'wood', 'x', [s * 0.5 - 0.05, 0.95, 0], [[0, 0.95], [0.1, 0.95]], 18); turned(g, 'wood_lo', 'x', [s * 0.555 - 0.012, 0.95, 0], [[0, 0.24], [0.024, 0.24]], 12); for (const a of range(6)) { const c = a * Math.PI / 3; rod(g, 'wood_hi', [s * 0.562, 0.95 + Math.sin(c) * 0.3, Math.cos(c) * 0.3], [s * 0.562, 0.95 + Math.sin(c) * 0.88, Math.cos(c) * 0.88], 0.14, 0.02, [0, -Math.sin(c + 1.57), Math.cos(c + 1.57)]); } }
   turned(g, 'dark', 'x', [-0.45, 0.95, 0], range(10).flatMap((i) => [[i * 0.09, 0.66], [i * 0.09 + 0.045, 0.7]]), 16);
 }
+{ const g = 'tn_spool_flat'; // the same, lying on its side
+  for (const y of [0, 1.1]) { turned(g, 'wood', 'y', [0, y, 0], [[0, 0.95], [0.1, 0.95]], 18); turned(g, 'wood_lo', 'y', [0, y + 0.1, 0], [[0, 0.24], [0.014, 0.24]], 12); }
+  for (const x of [-0.62, -0.31, 0, 0.31, 0.62]) box(g, 'top', 0.27, 0.018, 1.86 * Math.sqrt(1 - (x / 0.98) ** 2), x, 1.205, 0); box(g, 'dark', 0.2, 0.03, 0.2, 0, 1.215, 0);
+  turned(g, 'dark', 'y', [0, 0.1, 0], range(11).flatMap((i) => [[i * 0.09, 0.66], [i * 0.09 + 0.045, 0.7]]), 16);
+  rod(g, 'metal_dark', [0.3, 1.24, 0.35], [0.62, 1.24, 0.1], 0.05); box(g, 'red', 0.3, 0.16, 0.2, -0.35, 1.3, -0.25, 0.015);
+}
 { const g = 'tn_pipes'; // big pipes stacked on battens, 6 m along x
   for (const x of [-2.2, 2.2]) box(g, 'wood_lo', 0.2, 0.12, 2.1, x, 0.06, 0);
   for (const [i, [y, z]] of [[0.5, -0.76], [0.5, 0], [0.5, 0.76], [1.15, -0.38]].entries()) { const L = 5.9 - (i % 2) * 0.3; turned(g, ['metal_rust', 'metal_pipe', 'metal_rust_lo', 'metal_pipe'][i], 'x', [-L / 2, y, z], [[0, 0.37], [L, 0.37]], 12); for (const s of [-1, 1]) turned(g, 'dark', 'x', [s * L / 2 - 0.006, y, z], [[0, 0.3], [0.012, 0.3]], 12); for (const x of [-1.4, 1.4]) turned(g, 'metal_pipe_lo', 'x', [x, y, z], [[0, 0.4], [0.12, 0.4]], 12); }
@@ -104,7 +110,7 @@ turned('tn_main', 'metal_pipe', 'x', [-0.5, 0, 0.36], [[0, 0.19], [1, 0.19]], 8)
   box(g, 'metal_pipe_lo', 0.9, 1.3, 0.3, 0, 0.65, 0.15, 0.02); box(g, 'metal_pipe', 0.8, 1.16, 0.03, 0, 0.65, 0.31, 0.01); box(g, 'hazard', 0.24, 0.2, 0.01, -0.12, 0.95, 0.33); box(g, 'metal_dark', 0.05, 0.2, 0.05, 0.3, 0.65, 0.34); for (const x of [-0.2, 0.2]) box(g, 'metal_dark', 0.06, 2.4, 0.06, x, 2.5, 0.06);
 }
 { const g = 'tn_board'; // a hanging sign's frame, 8 m along x: its panel 0.8 high from y = 0 up, hangers above
-  box(g, 'metal_dark', 8.1, 0.88, 0.08, 0, 0.4, 0); for (const x of [-3, 0, 3]) box(g, 'metal_dark', 0.09, 0.2, 0.09, x, 0.86, 0);
+  box(g, 'metal_dark', 8.1, 0.88, 0.08, 0, 0.4, 0); for (const y of [-0.06, 0.86]) box(g, 'metal_steel', 8.22, 0.06, 0.16, 0, y, 0); for (const x of [-4.08, 4.08]) box(g, 'metal_steel', 0.06, 0.9, 0.16, x, 0.4, 0); for (const x of [-3, 0, 3]) box(g, 'metal_dark', 0.09, 0.2, 0.09, x, 0.86, 0);
 }
 { const g = 'tn_column', h = 5.4; box(g, 'concrete', 0.9, h, 0.9, 0, h / 2, 0, 0.05); box(g, 'concrete_lo', 1, 0.2, 1, 0, 0.1, 0, 0.02);
   for (const i of range(4)) box(g, i % 2 ? 'dark' : 'hazard', 0.915, 0.22, 0.915, 0, 0.4 + i * 0.22, 0); for (const y of [2.3, 3.8]) box(g, 'joint', 0.905, 0.03, 0.905, 0, y, 0);

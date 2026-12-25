@@ -26,7 +26,7 @@ const AMBER = new THREE.Color(0xffab5c);
 const LAMP_REACH = 17;
 const AMBER_GLOW = 2.1, AMBER_FALL = 0.075;
 /** What the darkest corner still gets: enough to feel your way, no more */
-const DARKEST = new THREE.Color(0x10131a).multiplyScalar(1.7);
+const DARKEST = new THREE.Color(0x10131a).multiplyScalar(7);
 
 /** Is there tunnel all the way between two points at lamp height? */
 function sees(tunnels: readonly TunnelDef[], a: { x: number; z: number }, b: { x: number; z: number }): boolean {
@@ -202,7 +202,7 @@ export function setHeadlights(vehicles: readonly VehicleState[], eye: Vec3): voi
 }
 
 /** Makes a standard material take its light from the tunnel instead of the sun and the sky */
-export function litByTunnel<T extends THREE.MeshStandardMaterial>(material: T, extra: { vertex?: [string, string]; light?: string; color?: string; glsl?: string; key?: string; /** Out in the open: the sun counts too */ sun?: boolean } = {}): T {
+export function litByTunnel<T extends THREE.MeshStandardMaterial>(material: T, extra: { vertex?: [string, string]; light?: string; /** Light on top of the surface's own colour */ shine?: string; color?: string; glsl?: string; key?: string; /** Out in the open: the sun counts too */ sun?: boolean } = {}): T {
   const before = material.onBeforeCompile, key = material.customProgramCacheKey();
   material.customProgramCacheKey = () => `${key}|tunnel${extra.key ?? ''}`;
   material.onBeforeCompile = (shader, renderer) => {
@@ -217,7 +217,8 @@ export function litByTunnel<T extends THREE.MeshStandardMaterial>(material: T, e
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 	${extra.sun ? '' : 'reflectedLight = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));'}
 	vec3 belowN = inverseTransformDirection(normal, viewMatrix);
-	totalEmissiveRadiance += diffuseColor.rgb * ${extra.light ?? 'tunnelLit(vBelow, belowN)'};`);
+	totalEmissiveRadiance += diffuseColor.rgb * ${extra.light ?? 'tunnelLit(vBelow, belowN)'};
+	${extra.shine ? `totalEmissiveRadiance += ${extra.shine};` : ''}`);
   };
   return material;
 }

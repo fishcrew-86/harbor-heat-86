@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  BAY, exitKey, EXIT_SIGNS, exits, FLOOR, HARBOR_TUNNELS, PARK, PARKING, pieces, ROOF, TRUCK, TUNNELS_ID, type TunnelPiece,
+  BAY, exitKey, EXIT_SIGNS, exits, FLOOR, GATE, HARBOR_TUNNELS, PARK, PARKING, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, type TunnelPiece,
 } from '../data/tunnelNetwork';
 import { tunnelSigns, type TunnelSign } from '../data/tunnelSigns';
 import type { CityConfig } from '../data/types';
@@ -186,6 +186,39 @@ function signDecal(s: TunnelSign): Decal {
   };
 }
 
+/** What you see of a board from behind */
+const backDecal = (s: TunnelSign): Decal => ({
+  key: 'board-back', w: 8, h: 0.8, matrix: at(s.x - s.nx * 0.05, ROOF - 0.56, s.z - s.nz * 0.05, yawOf(-s.nx, -s.nz)), px: 100,
+  draw: (g, w, h) => {
+    g.fillStyle = '#1b2422'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#a39d8b'; g.lineWidth = 4; g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = '#b98c22';
+    for (const x0 of [14, w - 154]) { g.save(); g.beginPath(); g.rect(x0, 14, 140, h - 28); g.clip(); for (let i = -2; i < 6; i++) { g.beginPath(); g.moveTo(x0 + i * 36, h); g.lineTo(x0 + i * 36 + 18, h); g.lineTo(x0 + i * 36 + 62, 0); g.lineTo(x0 + i * 36 + 44, 0); g.fill(); } g.restore(); }
+    g.fillStyle = '#b8b2a0'; g.font = `700 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CLEARANCE 14 FT', w / 2, h * 0.53);
+  },
+});
+/** The way to the water, on the wall before the gate and on the gate itself */
+function canalSigns(): Decal[] {
+  const middle = (GATE.x0 + GATE.x1) / 2;
+  const word = (key: string, text: string, w: number, h: number, matrix: THREE.Matrix4, way?: 'left' | 'right' | 'ahead'): Decal => ({
+    key, w, h, matrix, px: 100, draw: (g, cw, ch) => {
+      g.fillStyle = '#123247'; g.fillRect(0, 0, cw, ch);
+      g.strokeStyle = g.fillStyle = '#e2dccb'; g.lineWidth = 6; g.strokeRect(7, 7, cw - 14, ch - 14);
+      g.font = `700 ${Math.round(ch * 0.74)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(text, way ? cw * 0.42 : cw / 2, ch * 0.54, cw * (way ? 0.66 : 0.88));
+      if (way) arrow(g, way, cw * 0.87, ch / 2, ch * 0.28);
+    },
+  });
+  return [
+    word('canal-wall', 'CANAL', 4.4, 1.1, at(GATE.x0 - 3, -0.85, GATE.wall - 0.03, Math.PI), 'left'),
+    // and one sticking out from the gate's post, square to you as you drive up
+    word('canal-post', 'CANAL', 4, 1.2, at(GATE.x0 - 0.75, QUAY_Y + 5.3, GATE.sluice - 2.6, yawOf(-1, 0)), 'right'),
+    word('canal-post-back', 'CANAL', 4, 1.2, at(GATE.x0 - 0.7, QUAY_Y + 5.3, GATE.sluice - 2.6, yawOf(1, 0)), 'left'),
+    word('canal-gate', 'CANAL', 5, 1.2, at(middle, QUAY_Y + 5.62, GATE.sluice - 0.16, Math.PI), 'ahead'),
+    word('drain-gate', 'TUNNEL', 5, 1.2, at(middle, QUAY_Y + 5.62, GATE.sluice + 0.16, 0)),
+  ];
+}
+
 /** Spray paint: fat letters with a dark edge, a shine and a few runs */
 const tag = (g: Pen, text: string, x: number, y: number, size: number, fill: string, edge: string, tilt = -0.06) => {
   g.save();
@@ -277,7 +310,7 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
       }
     } else if (p.y > FLOOR) above.push(streetPlace(p.model === 'sluice' ? 'tn_sluice' : 'tn_bollard', p.x, p.y, p.z, yaw));
     else if (p.model === 'table') { put('tn_table', p.x, p.y, p.z, yaw); put(p.x < TRUCK.x - 0.5 ? 'tn_goods_a' : 'tn_goods_b', p.x, p.y + 0.775, p.z, Math.PI); }
-    else put({ truck: 'tn_truck', work_light: 'tn_work_light', cable_drum: 'tn_spool', pipe_stack: 'tn_pipes', pipe_elbow: 'tn_riser', crates: 'tn_crates', column: 'tn_column' }[p.model as string] ?? 'tn_bollard', p.x, p.y, p.z, yaw);
+    else put({ truck: 'tn_truck', work_light: 'tn_work_light', cable_drum: 'tn_spool', drum_flat: 'tn_spool_flat', pipe_stack: 'tn_pipes', pipe_elbow: 'tn_riser', crates: 'tn_crates', column: 'tn_column' }[p.model as string] ?? 'tn_bollard', p.x, p.y, p.z, yaw);
   }
 
   for (const l of HARBOR_TUNNELS.lamps ?? []) {
@@ -321,11 +354,12 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
   merge(group, below);
   shadows(group, pieces);
   paint(group, [
-    ...signs.filter((s) => s.kind !== 'board').map(signDecal), ...truckPaint(), ...floorPaint(),
+    ...signs.filter((s) => s.kind === 'stencil').map(signDecal), ...truckPaint(), ...floorPaint(),
     mural(0, BAY.x0, -123, 1, 0), mural(1, -156.6, BAY.z0, 0, 1, 5.4), mural(2, BAY.x1, -134.5, -1, 0), mural(3, -96, -107, 0, -1), mural(4, -15, -80, -1, 0), mural(0, 60, -39, 0, -1), mural(2, -243, 6, 1, 0),
   ]);
-  // the boards are lit from inside, so they read from a dark stretch
-  paint(group, signs.filter((s) => s.kind === 'board').map(signDecal), 0.42, 1024);
+  // the boards are lit from inside and the chevrons are reflective, so both read from a dark stretch
+  const boards = signs.filter((s) => s.kind === 'board');
+  paint(group, [...signs.filter((s) => s.kind !== 'stencil').map(signDecal), ...boards.map(backDecal), ...canalSigns()], 0.42, 1024);
   tunnels.add(group);
   mergeStreetArt(root, above);
 }

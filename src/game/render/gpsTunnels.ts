@@ -1,5 +1,5 @@
 import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
-import { isBelowGround } from '../sim/belowGround';
+import { isBelowGround, tunnelCeiling } from '../sim/belowGround';
 
 /**
  * The tunnels on the corner minimap and the [M] map (#643, ADR-011). From the street they are a dashed line under
@@ -28,9 +28,15 @@ export function tunnelStretches(city: CityConfig): Stretch[] {
 /** A stretch between two road nodes that runs below ground */
 export const isUnder = (a: Pick<RoadGraphNode, 'zone'>, b: Pick<RoadGraphNode, 'zone'>) => a.zone === 'tunnel' || b.zone === 'tunnel';
 
-export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, player: Vec3, mapX: Map2D, mapZ: Map2D, scale: number): boolean {
+/**
+ * Which level the map shows. It changes about halfway down a ramp, a little lower going in than coming out, so it never
+ * flickers on the way.
+ */
+export const showsTunnels = (city: CityConfig, pos: Vec3, was: boolean): boolean =>
+  isBelowGround(city, pos) && (pos.y < (was ? -3 : -3.8) || tunnelCeiling(city.tunnels!, pos.x, pos.z, pos.y) !== null);
+
+export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number): boolean {
   if (!city.tunnels?.length) return false;
-  const below = isBelowGround(city, player);
   ctx.save();
   if (below) {
     ctx.fillStyle = 'rgba(12, 8, 20, 0.66)';

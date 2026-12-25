@@ -1,6 +1,7 @@
 import { saveTownClock } from '../modes/economy';
 import { HARBOR_TUNNELS, type ExitKey } from '../data/tunnelNetwork';
 import { tunnelSigns } from '../data/tunnelSigns';
+import { showsTunnels } from '../render/gpsTunnels';
 import { gpsPlaces, gpsRoute } from '../render/gpsMinimap';
 import { findPlacement } from '../data/sites';
 import type { Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
@@ -85,6 +86,45 @@ function follow(h: AgentHarness, car: VehicleState, way: readonly Vec3[], speed:
 const VEHICLE_EXITS: ExitKey[] = ['exchange', 'port', 'drain'];
 
 export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'tunnels: a car takes every bend at a good pace, and nothing on the outside line stops it',
+    run: () => {
+      const h = town(), nodes = new Map(h.sim.city.roadGraph.map((n) => [n.id.replace(`${HARBOR_TUNNELS.id}_`, ''), n]));
+      for (const [from, bend, to] of [['se', 'port_turn', 'port_foot'], ['port_foot', 'port_turn', 'se'], ['sw', 'drain_turn', 'drain_corner'], ['drain_corner', 'drain_turn', 'sw']]) {
+        const [a, b, c] = [from, bend, to].map((id) => nodes.get(id)!), dir = (p: typeof a, q: typeof a) => { const d = Math.hypot(q.x - p.x, q.z - p.z); return { x: (q.x - p.x) / d, z: (q.z - p.z) / d }; };
+        const [into, out] = [dir(a, b), dir(b, c)];
+        // a wide way in, the inside of the bend, and a wide way out
+        const line = [...[40, 30, 20, 13].map((d) => ({ x: b.x - into.x * d - out.x * 2.2, z: b.z - into.z * d - out.z * 2.2 })), { x: b.x - into.x * 2.2 + out.x * 2.2, z: b.z - into.z * 2.2 + out.z * 2.2 },
+          ...[12, 24, 36].map((d) => ({ x: b.x + out.x * d + into.x * 1.6, z: b.z + out.z * d + into.z * 1.6 }))];
+        const car = drive(h, 'sedan', { ...line[0], y: -7 }, Math.atan2(into.x, into.z));
+        let slowest = Infinity, i = 1;
+        for (let t = 0; t < 25 && i < line.length; t += DT) {
+          const next = line[i];
+          if (Math.hypot(next.x - car.pos.x, next.z - car.pos.z) < 3.4) { i++; continue; }
+          const cmd = steerToward(car, next, i < 4 ? 14 : 11);
+          h.hold({ throttle: car.speed > 11.5 ? -0.5 : cmd.throttle, steer: cmd.steer }, DT);
+          if (i > 3) slowest = Math.min(slowest, car.speed);
+        }
+        expect(i === line.length && slowest > 6 && car.health === car.maxHealth, `${bend} from ${from}: slowest ${(slowest * 3.6).toFixed(0)} km/h, at ${show(car.pos)}, health ${car.health}/${car.maxHealth}`);
+      }
+    },
+  },
+  {
+    name: 'tunnels: the map changes level once on the way down a ramp and once on the way up',
+    run: () => {
+      const { city } = town().sim;
+      for (const r of HARBOR_TUNNELS.ramps) {
+        let shows = false;
+        const levels = [...Array(61).keys()].map((i) => (i <= 30 ? i / 30 : 2 - i / 30)).map((k) => {
+          const t = (0.5 - k) * r.length, y = r.topY + (r.baseY - r.topY) * k;
+          return { y, on: (shows = showsTunnels(city, { x: r.x + r.dirX * t * 0.99, y, z: r.z + r.dirZ * t * 0.99 }, shows)) };
+        });
+        const changes = levels.filter((l, i) => i && l.on !== levels[i - 1].on);
+        expect(changes.length === (r.baseY < -5 ? 2 : 0), `${r.id} changes level ${changes.length} times`);
+        for (const { y } of changes) expect(y < -2.5 && y > -4.5, `${r.id} changes level at ${y.toFixed(1)} m`);
+      }
+    },
+  },
   {
     name: 'tunnels: every board and stencil points the way that gets there, and stencils send no car to the stairs',
     run: () => {

@@ -264,11 +264,19 @@ varying vec3 vGrain;
 varying vec4 vLampA;
 varying vec4 vLampB;
 varying float vDay;
+float tWet = 0.0;
 float tHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float tNoise(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+/** A lamp's glint on standing water */
+vec3 tGlint(vec4 lamp, vec3 color, vec3 p) {
+	if (tWet <= 0.0 || lamp.w <= 0.0) return vec3(0.0);
+	vec3 d = lamp.xyz - p;
+	vec3 seen = reflect(normalize(p - cameraPosition), vec3(0.0, 1.0, 0.0));
+	return color * tWet * pow(max(0.0, dot(seen, normalize(d))), 26.0) * 0.5 / (1.0 + dot(d, d) * 0.02);
 }
 /** 1 on a line every so many metres, thinning to nothing with distance instead of flickering */
 float tLine(float at, float every, float half_) {
@@ -288,6 +296,17 @@ const POURED = /* glsl */ `
 			tone *= 1.0 - 0.3 * tLine(vGrain.x, 6.0, 0.018);
 			float damp = smoothstep(0.6, 0.78, broad);
 			tone *= 1.0 - 0.34 * damp;
+			if (kind > 0.5) {
+				// parking floors: slabs relaid at different times, worn to the stone, and puddles where it has sunk
+				tone *= 1.05 + 0.4 * tHash(floor(vBelow.xz / vec2(6.0, 4.5)));
+				tone *= 1.0 - 0.3 * tLine(vGrain.y, 4.5, 0.018);
+				tone *= 1.0 + 0.3 * smoothstep(0.55, 0.75, spots) * (0.4 + fine);
+				tone *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.03, abs(tNoise(at * 0.55 + 20.0) - 0.5))) * step(0.45, broad);
+				float pool = tNoise(at * 0.6 + 31.0) + 0.22 * (spots - 0.5);
+				tone *= 1.0 - 0.3 * smoothstep(0.55, 0.62, pool);
+				tWet = smoothstep(0.56, 0.74, pool) * (0.45 + 0.55 * spots);
+				tone *= 1.0 - 0.3 * tWet;
+			}
 			if (kind < 0.5) {
 				float off = abs(vGrain.y), w = fwidth(vGrain.y) + 0.01, worn = smoothstep(0.22, 0.6, spots * 0.7 + fine * 0.45);
 				tone *= 1.0 - 0.2 * smoothstep(0.55, 0.1, abs(abs(off - 2.3) - 0.85)) * (0.5 + 0.5 * broad);
@@ -341,6 +360,7 @@ varying float vDay;`,
       'vGrain = grain; vLampA = lampA; vLampB = lampB; vDay = day;'],
     glsl: CONCRETE,
     color: POURED,
-    light: open ? `(${lamps})` : `(tunnelDarkest + tunnelDay * vDay + ${lamps})`,
+    shine: 'tGlint(vLampA, vec3(1.0, 0.55, 0.2), vBelow) + tGlint(vLampB, vec3(1.0, 0.55, 0.2), vBelow) + tGlint(tunnelWork, vec3(0.5, 0.48, 0.42), vBelow)',
+    light: open ? `(tunnelDarkest + ${lamps})` : `(tunnelDarkest + tunnelDay * vDay + ${lamps})`,
   });
 }
