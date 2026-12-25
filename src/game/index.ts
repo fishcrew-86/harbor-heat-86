@@ -8,6 +8,7 @@ import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
+import { FriendTags } from './render/friendTags';
 import { createPopulation } from './sim/pedestrians';
 import { TRAFFIC_KINDS, TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
@@ -321,6 +322,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const crowd = new PedestrianMeshes();
   const witnesses = new WitnessMarkers();
   scene.add(witnesses);
+  const friendTags = new FriendTags();
+  scene.add(friendTags);
   scene.add(crowd.root);
   const taxiMeshes = new TaxiMeshes();
   scene.add(taxiMeshes.traveler.root);
@@ -910,6 +913,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     seatBoatCrews(snap);
 
+    friendTags.visible = overlaysVisible;
+    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.motion.pos, cameraRig.camera.position);
+
     // Sync City Exit Bridge Status Light Gantries (Green = Open, Flashing Red = Blocked!)
     const curHour = townHours(sim.townClock);
     const watchLight = curfewLight(curHour);
@@ -1247,6 +1253,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();
+    friendTags.dispose();
     glassFx.dispose();
     disposed = true;
     traffic?.dispose();
