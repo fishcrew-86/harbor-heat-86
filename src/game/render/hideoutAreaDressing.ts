@@ -3,6 +3,8 @@ import { HIDEOUT_AREAS, atHideoutRamp, hideoutAreaFrame } from '../data/hideoutA
 import type { CityConfig, PropDef } from '../data/types';
 import { artParts, hasArt, type ArtPlacement } from './artModels';
 import { PALETTE, eraGrade, glowsAtNight, radialTexture } from './atmosphere';
+import { nearOnly } from './nearDetail';
+import { createRoadRig } from './roadVehicles';
 import { mergeStreetArt, shade, StreetArt, streetMaterial, streetPlace } from './streetArt';
 
 /**
@@ -16,6 +18,9 @@ const DRESSED = /_(body|cabin|barrier(_mid|_w|_m)?_\d+|sandbags_\d+_-?1|roof_uni
 export function isDressedHideoutProp(id: string): boolean {
   return DRESSED.test(id) && HIDEOUT_AREAS.some((area) => id.startsWith(`${area.id}_`));
 }
+
+/** Parked cars stop being drawn this far away, like the small street furniture */
+const CARS_SEEN_FROM = 170;
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
 /** cover in the yard catches the compound's lamps at night: a faint lift of its own colour, so it never sinks to black */
@@ -95,7 +100,6 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     'emissiveIntensity', 0, 0.6);
   const sandbagTones = [0x8a7450, 0x76633f, 0x9a8258].map((c) => new THREE.Color(eraGrade(c)));
 
-  const yardCars: ArtPlacement[] = [];
   /** the yards' library models; the ones people steer by at night (gates, barriers, booms) go in `lit` and catch more light */
   const art = hasArt('st_booth');
   const placed: ArtPlacement[] = [];
@@ -115,6 +119,16 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       const car = new THREE.Group();
       car.position.set(body.x, body.baseY, body.z);
       car.rotation.y = rotY;
+      if (hasArt('st_booth')) {
+        // the same sedan people drive, parked; its nose is modelled towards +z, the yard's cars point along +x
+        const rig = createRoadRig({ archetype: 'sedan', color: body.color, accentColor: 0xb9b4a8, hasRamBumper: false });
+        rig.chassisMat.emissive.copy(rig.chassisMat.color);
+        glowsAtNight(rig.chassisMat, 'emissiveIntensity', 0, 0.34);
+        rig.root.position.set(body.x, body.baseY, body.z);
+        rig.root.rotation.y = rotY + Math.PI / 2;
+        root.add(nearOnly(new THREE.Group().add(rig.root), CARS_SEEN_FROM));
+        continue;
+      }
       const paint = litMat(body.color, 0.5, 0.35);
       const lights = () => {
         for (const s of [-1, 1]) for (const t of [-1, 1]) {
@@ -123,12 +137,6 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
           car.add(light);
         }
       };
-      if (hasArt('lm_yard_car_paint')) {
-        yardCars.push(streetPlace('lm_yard_car_paint', body.x, body.baseY, body.z, rotY, 1, 1, 1, { paint: body.color }), streetPlace('lm_yard_car_trim', body.x, body.baseY, body.z, rotY));
-        lights();
-        root.add(car);
-        continue;
-      }
       const shell = new THREE.Mesh(new THREE.BoxGeometry(len, 0.55, wid), paint);
       shell.position.y = 0.55;
       const hood = new THREE.Mesh(new THREE.BoxGeometry(len * 0.98, 0.06, wid * 0.96), mat(body.color, 0.4, 0.4));
@@ -149,7 +157,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
       car.traverse((o) => { o.castShadow = true; });
       root.add(car);
     }
-    for (const cabin of hasArt('lm_yard_car_paint') ? [] : areaProps.filter((p) => p.id.endsWith('_cabin'))) {
+    for (const cabin of hasArt('st_booth') ? [] : areaProps.filter((p) => p.id.endsWith('_cabin'))) {
       const { len, wid, rotY } = axes(cabin);
       const h = cabin.height - 0.85;
       const roof = add(new THREE.BoxGeometry(len * 0.86, 0.08, wid * 0.9), mat(byId.get(cabin.id.replace(/_cabin$/, '_body'))?.color ?? cabin.color, 0.5, 0.35),
@@ -728,7 +736,7 @@ export function dressHideoutAreas(city: CityConfig): HideoutDressing {
     }
   }
 
-  mergeStreetArt(root, [...yardCars, ...placed]);
+  mergeStreetArt(root, placed);
   mergeStreetArt(root, lit, 0.45);
   footFences.build(root);
   let lastSec: number | null = null;

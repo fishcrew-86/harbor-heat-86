@@ -173,6 +173,7 @@ export function shopKit(group: THREE.Group, b: BuildingDef, stockZ: number, coun
   };
   /** Strips across the stockroom doorway: they hide the back door from the street */
   const curtain = (mats: THREE.Material[], n: number) => {
+    for (const s of [-1, 1]) box(mats[0], 4.02, 0.32, 0.05, 0, 2.6, stockZ + s * 0.195); // a pelmet each side covers the rail and the gap over it
     const [a, b] = [kit.hex(mats[0]), kit.hex(mats[1 % mats.length])];
     if (kit.row('shop_curtain', 0, 0.03, stockZ, 0, 3.98, { tint: { cloth_a: a, cloth_a_lo: darker(a, 0.93), cloth_b: b, cloth_b_lo: darker(b, 0.93) } })) return;
     const w = 4 / n;

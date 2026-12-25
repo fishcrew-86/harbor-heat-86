@@ -127,6 +127,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     const hang = (hinge: THREE.Object3D, name: string) => {
       const o = part(name);
       hinge.position.copy(o.position);
+      hinge.matrixAutoUpdate = hinge.matrixWorldAutoUpdate = true; // a parked car's hinges were frozen with the city before the model arrived
       o.position.set(0, 0, 0);
       hinge.add(o);
     };

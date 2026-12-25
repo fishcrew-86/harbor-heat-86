@@ -27,6 +27,48 @@ const POSTERS: Record<HideoutLook['theme'], [PrintName, PrintName, PrintName]> =
 };
 /** The accent band round the roof reaches this far down inside, so the ceiling hangs just below it */
 const ROOF_DEPTH = 0.78;
+let wearTex: THREE.CanvasTexture | null = null;
+/** What cars leave on a garage floor, for the whole room: a worn painted bay, tyre tracks in from the door (at the bottom), oil and scuffs */
+function floorWear(): THREE.CanvasTexture {
+  if (wearTex) return wearTex;
+  const size = 1024;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const blot = (x: number, y: number, r: number, rgb: string, a: number) => {
+    const fade = g.createRadialGradient(x, y, 0, x, y, r);
+    fade.addColorStop(0, `rgba(${rgb},${a})`);
+    fade.addColorStop(0.65, `rgba(${rgb},${a * 0.6})`);
+    fade.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = fade;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  // the bay's lines, scuffed away in places
+  g.fillStyle = 'rgba(238,230,206,0.75)';
+  for (const x of [300, 716]) g.fillRect(x, 330, 10, 620);
+  g.fillRect(300, 330, 426, 10);
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 70; i++) blot(rand() < 0.5 ? 305 : 721, 330 + rand() * 620, 6 + rand() * 18, '0,0,0', 0.7);
+  g.globalCompositeOperation = 'source-over';
+  for (const [x, lean] of [[408, 0], [596, 0], [430, 26], [618, 26]]) {
+    for (let y = size; y > 420 + lean * 3; y -= 6) {
+      const fade = Math.min(1, (y - 400) / 380) * (lean ? 0.1 : 0.17);
+      const left = x - lean * (1 - (size - y) / 600);
+      g.fillStyle = `rgba(34,31,30,${fade * (0.8 + rand() * 0.2)})`;
+      g.fillRect(left, y, 26, 6);
+      g.fillRect(left + 4, y, 5, 6); // the tread's two darker ribs
+      g.fillRect(left + 17, y, 5, 6);
+    }
+  }
+  for (let i = 0; i < 16; i++) blot(120 + rand() * 780, 120 + rand() * 800, 26 + rand() * 70, '84,72,58', 0.12 + rand() * 0.12);
+  for (const [x, y, r] of [[502, 560, 62], [540, 610, 30], [470, 628, 18], [846, 470, 34], [190, 760, 26]]) blot(x, y, r, '26,22,20', 0.55);
+  wearTex = new THREE.CanvasTexture(c);
+  wearTex.colorSpace = THREE.SRGBColorSpace;
+  wearTex.anisotropy = 8;
+  return wearTex;
+}
 /** An empty room this far away cannot be made out through its door */
 const SEEN_FROM = 90;
 
@@ -309,7 +351,11 @@ function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: Hideo
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0.068;
     floor.receiveShadow = true;
-    root.add(nearOnly(new THREE.Group().add(floor), SEEN_FROM));
+    const wear = new THREE.Mesh(new THREE.PlaneGeometry(ix * 2, iz * 2), new THREE.MeshStandardMaterial({ map: floorWear(), transparent: true, depthWrite: false, roughness: 0.8 }));
+    wear.rotation.set(-Math.PI / 2, 0, Math.PI); // the texture's bottom edge lies along the door
+    wear.position.y = 0.072;
+    wear.receiveShadow = true;
+    root.add(nearOnly(new THREE.Group().add(floor, wear), SEEN_FROM));
   }
   room.art('room_drain', -1.4, 0.066, 0.1);
   if (look.theme === 'garage' || look.theme === 'salvage') for (const s of [-1, 1]) room.box(0xd9b23c, 0.12, 0.006, 3.4, s * (doorWidth / 2 - 0.5), 0.069, -iz + 1.9);
@@ -334,6 +380,14 @@ function lineShell(root: THREE.Group, room: RoomArt, b: BuildingDef, look: Hideo
     for (const [y, r] of [[pipeY, 0.055], [pipeY - 0.2, 0.035]] as const) room.cyl(color, r, iz * 2 - 0.1, west + 0.1, y, 0, 'z');
     for (let z = -iz + 0.8; z < iz; z += 2.4) room.box(0x4a535a, 0.17, 0.42, 0.06, west + 0.07, pipeY - 0.09, z, { finish: 'metal' });
   };
+  // what every bay has on its walls, hung clear of the floor
+  const east = ix - 0.045;
+  room.art('room_hosereel', east, 1.25, -iz + 1.5, -Math.PI / 2);
+  room.art('room_firstaid', east, 1.5, 3.6, -Math.PI / 2);
+  room.art('room_hooks', east, 1.6, iz - 1.5, -Math.PI / 2);
+  room.art('room_mat_rubber', ix - 2.2, 0.074, 0.8, Math.PI / 2, [1.6, 1, 1.1]);
+  if (look.theme !== 'motel') room.art('room_toolboard', west, 1.5, -iz + 1.5, Math.PI / 2);
+  for (const s of [-1, 1]) for (const z of [-iz + 0.6, 0, iz - 0.6]) room.art('room_socket', s * (ix - 0.045), 0.45, z + 0.5, (-s * Math.PI) / 2);
   const lamps = (z: number[]) => { for (const s of [-1, 1]) for (const q of z) room.art('lm_bulkhead', s * (ix - 0.05), 3.3, q, (-s * Math.PI) / 2); };
   switch (look.theme) {
     case 'garage':
