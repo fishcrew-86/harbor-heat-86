@@ -239,7 +239,8 @@ export class TrafficFleet {
     if (lane < 0) return v.pos;
     const l = this.lanes[lane], length = this.paths[lane][0].length;
     const pos = { ...mix(l.start, l.end, s/length), y: 0 };
-    if (!initial && !distant && distance(v.pos,pos) > 1)
+    // never lifted onto the lane from a tunnel under it (#643)
+    if (!initial && !distant && (distance(v.pos,pos) > 1 || Math.abs(v.pos.y) >= 2))
       return mix(l.start,l.end,(s+6)/length);
     const path = this.choose(lane, district);
     const car: Driver = { id: -1, lane, path, district, s, speed: Math.max(0, Math.min(v.speed, 12)),

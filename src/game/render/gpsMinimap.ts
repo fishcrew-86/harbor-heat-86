@@ -26,7 +26,7 @@ export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z:
   const exit = gpsExit(city, from);
   const start = exit ? city.roadGraph.find((node) => node.id === exit.roadNodeId) : findNearestRoadNode(city, from);
   if (!start) return [];
-  const route = findConnectedRoadPath(city, { x: start.x, y: 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds);
+  const route = findConnectedRoadPath(city, { x: start.x, y: start.baseY ?? 0, z: start.z }, { x: waypoint.x, y: 0, z: waypoint.z }, closedBridgeIds);
   if (!route) return [];
   const approach = exit?.via.map((point, index): RoadGraphNode => ({
     ...point, id: `${start.id}-approach-${index}`, zone: start.zone, neighbors: [],

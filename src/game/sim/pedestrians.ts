@@ -476,7 +476,7 @@ export class PedestrianPopulation {
     w.search = undefined;
     w.rise = 0;
     w.blocked = 0;
-    w.way = this.onPavement(pos.x, pos.z) && this.leadsOn(pos) ? { ...pos } : this.wayBack(pos, world, []);
+    w.way = this.onPavement(pos.x, pos.z, pos.y) && this.leadsOn(pos) ? { ...pos } : this.wayBack(pos, world, []);
     w.state = 'returning';
     if (!w.way) w.goneAt ??= this.now;
   }
@@ -492,8 +492,10 @@ export class PedestrianPopulation {
     return known;
   }
 
-  onPavement(x: number, z: number): boolean {
-    return this.nav.isWalkable(x, z) && this.nav.crossingAt(x, z) === null;
+  /** With a height, pavement a storey overhead doesn't count: someone in a tunnel under it isn't on it */
+  onPavement(x: number, z: number, y?: number): boolean {
+    return this.nav.isWalkable(x, z) && this.nav.crossingAt(x, z) === null &&
+      (y === undefined || (this.nav.nearestWalkable({ x, y, z }, 0.36)?.y ?? y) - y < 3);
   }
 
   /** The nearest pavement in a straight clear line, out of 16 directions: no walls, water, drops or `avoid` on the way */
@@ -513,7 +515,7 @@ export class PedestrianPopulation {
           continue;
         }
         way.y = ground.y;
-        if (!this.onPavement(x, z)) continue;
+        if (!this.onPavement(x, z, way.y)) continue;
         const goal = this.nav.nearestWalkable({ x, y: way.y, z }, 0.36);
         if (goal && this.leadsOn(goal)) return goal;
       }

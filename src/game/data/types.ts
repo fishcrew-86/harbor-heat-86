@@ -306,8 +306,10 @@ export interface RoadGraphNode {
   id: string;
   x: number;
   z: number;
-  zone: 'city' | 'outskirts' | 'bridge';
+  zone: 'city' | 'outskirts' | 'bridge' | 'tunnel';
   bridgeId?: string;
+  /** The road's height here, for a node down in a tunnel (street level when absent) */
+  baseY?: number;
   neighbors: string[];
 }
 
@@ -381,6 +383,8 @@ export interface CityConfig {
   props: PropDef[];
   spawns: SpawnPointDef[];
   roadGraph: RoadGraphNode[];
+  /** What lies below the street (#643) */
+  tunnels?: import('./tunnels').TunnelDef[];
   /** baseY: the bay's floor, for one up on a raised deck (#196) */
   garageBays: { bayIndex: number; x: number; z: number; yaw: number; baseY?: number }[];
 }
@@ -711,6 +715,8 @@ export interface CareerEconomyState {
   dayLengthSec: number;
   /** The Town Clock when this was saved. The rent clock above stops in the Outskirts, so it can't stand in for it. */
   townClock?: { timeSec: number; day: number };
+  /** Where you were in a tunnel when this was saved, and when (real time): a reload soon after brings you back there (#643) */
+  belowGround?: { x: number; y: number; z: number; yaw: number; at: number; vehicleId?: string };
   clockPausedInOutskirts: boolean;
   /** Wallet: clean cash on you (can be robbed) */
   cleanCash: number;
@@ -883,5 +889,6 @@ export interface SpatialValidationReport {
   checkedBridges: number;
   checkedGantries: number;
   checkedSpawns: number;
+  checkedTunnels: number;
   issues: SpatialIssue[];
 }

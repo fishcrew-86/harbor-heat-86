@@ -1,4 +1,5 @@
 import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
+import { isBelowGround } from './belowGround';
 
 /**
  * Lightweight A* pathfinder on the city's road intersection graph.
@@ -7,7 +8,10 @@ import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
 export function findNearestRoadNode(city: CityConfig, pos: Vec3): RoadGraphNode {
   let best = city.roadGraph[0];
   let bestD = Infinity;
+  // down in a tunnel the street above is no road to be on, and the other way round (#643)
+  const below = isBelowGround(city, pos) && city.roadGraph.some((n) => n.zone === 'tunnel');
   for (const n of city.roadGraph) {
+    if ((n.zone === 'tunnel') !== below) continue;
     const d = Math.hypot(n.x - pos.x, n.z - pos.z);
     if (d < bestD) {
       bestD = d;
@@ -21,16 +25,18 @@ export function findRoadPath(
   city: CityConfig,
   startPos: Vec3,
   goalPos: Vec3,
-  avoidBridgeIds: string[] = []
+  avoidBridgeIds: string[] = [],
+  avoidTunnels = false
 ): RoadGraphNode[] {
-  return findConnectedRoadPath(city, startPos, goalPos, avoidBridgeIds) ?? [findNearestRoadNode(city, goalPos)];
+  return findConnectedRoadPath(city, startPos, goalPos, avoidBridgeIds, avoidTunnels) ?? [findNearestRoadNode(city, goalPos)];
 }
 
 export function findConnectedRoadPath(
   city: CityConfig,
   startPos: Vec3,
   goalPos: Vec3,
-  avoidBridgeIds: string[] = []
+  avoidBridgeIds: string[] = [],
+  avoidTunnels = false
 ): RoadGraphNode[] | undefined {
   if (city.roadGraph.length === 0) return undefined;
   const nodeMap = new Map<string, RoadGraphNode>(city.roadGraph.map((n) => [n.id, n]));
@@ -73,6 +79,7 @@ export function findConnectedRoadPath(
       const nb = nodeMap.get(nId);
       if (!nb) continue;
       if (nb.bridgeId && avoidBridgeIds.includes(nb.bridgeId)) continue;
+      if (avoidTunnels && nb.zone === 'tunnel') continue;
 
       const stepCost = Math.hypot(nb.x - current.x, nb.z - current.z);
       const tentativeG = (gScore.get(currentId) ?? Infinity) + stepCost;
