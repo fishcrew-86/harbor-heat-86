@@ -3882,7 +3882,8 @@ export class GameSimulation {
             return;
           }
           if (hn.requiredTool && !local.utilityBelt[hn.requiredTool]) {
-            this.sandbox.pushEvent(`Requires ${hn.requiredTool.toUpperCase()} on your Utility Belt. Order one on your laptop.`, 'alert');
+            const stored = this.career.storedGear.some((g) => 'tool' in g && g.tool === hn.requiredTool);
+            this.sandbox.pushEvent(`You need a ${UTILITY_TOOL_SHOP[hn.requiredTool].label} for this. ${stored ? 'Yours is in your Tool Locker.' : 'Order one on your laptop.'}`, 'alert');
             return;
           }
           const jammed = hn.jammerSupported && local.utilityBelt.jammer;
@@ -4582,7 +4583,7 @@ export class GameSimulation {
           const cd = this.heistCooldowns.get(hn.id) ?? 0;
           if (cd > 0) return `${hn.name} · security lockdown (${Math.ceil(cd)}s)`;
           if (!local.masked) return `Hold [X] Mask up to start ${hn.name}`;
-          return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${hn.requiredTool}` : ''})`;
+          return `[E] Start ${hn.name} (Tier ${hn.tier}${hn.requiredTool ? ` · Needs ${UTILITY_TOOL_SHOP[hn.requiredTool].label}` : ''})`;
         }
       }
       if (ride) return ride;
