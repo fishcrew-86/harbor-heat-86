@@ -89,11 +89,15 @@ export class BurnerPhone {
   private selected = 0;
   private previous = '';
   private homeFocus = 'Jobly';
+  private pressing = false;
 
   constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
+    // a redraw between press and release would swallow the click
+    root.addEventListener('pointerdown', () => { this.pressing = true; });
+    for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => { setTimeout(() => { this.pressing = false; }); });
     root.onclick = e => {
       const action = (e.target as Element).closest('button')?.dataset.action;
       if (!action) return;
@@ -159,6 +163,7 @@ export class BurnerPhone {
   }
 
   update(s: SimSnapshot, reset = false) {
+    if (this.pressing && !reset) return;
     this.current = s;
     const c = s.career;
     const app = this.menu.app;
