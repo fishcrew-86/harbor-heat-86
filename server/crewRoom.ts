@@ -22,6 +22,8 @@ interface OnlineSession {
 
 /** Games forget a silent player after this long too */
 const HOST_QUIET_MS = 4000;
+/** A town that couldn't be written to disk is tried again this often */
+const SAVE_RETRY_MS = 5000;
 
 export type JoinResult =
   | { ok: true; bayIndex: number }
@@ -38,6 +40,8 @@ export class CrewRoom {
   private readonly now: () => number;
   private saveState: CrewRoomSave;
   private readonly sessions = new Map<string, OnlineSession>();
+  /** When the last save failed, or null when the disk has everything */
+  private saveFailedAt: number | null = null;
 
   constructor(crewCode: string, store: SaveStore, now: () => number = () => Date.now()) {
     const normalized = normalizeCrewCode(crewCode);
@@ -127,6 +131,7 @@ export class CrewRoom {
     const msg = parsed.msg;
     switch (msg.type) {
       case 'state': {
+        if (this.saveFailedAt !== null && this.now() - this.saveFailedAt >= SAVE_RETRY_MS) this.persist();
         const stamped: PeerStateWire = {
           ...msg.payload,
           peerId: session.playerId,
@@ -286,8 +291,16 @@ export class CrewRoom {
     }
   }
 
+  /** A full disk, or a backup or virus scan holding the file, must not end the town for everyone in it */
   private persist(): void {
     this.saveState.updatedAtMs = this.now();
-    this.store.save(this.saveState);
+    try {
+      this.store.save(this.saveState);
+      if (this.saveFailedAt !== null) console.log('The town is saved again.');
+      this.saveFailedAt = null;
+    } catch (error) {
+      if (this.saveFailedAt === null) console.error('Could not save the town. Everyone can play on; trying again every few seconds.', error);
+      this.saveFailedAt = this.now();
+    }
   }
 }

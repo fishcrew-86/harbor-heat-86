@@ -122,6 +122,33 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
     const { bayOwners } = room.server!.room.getSnapshot();
     expect(bayOwners[1] === 'a' && bayOwners[2] === 'b', `bays ${JSON.stringify(bayOwners)}`);
   }),
+  scenario("a save the disk refuses doesn't end the town, and is made up for once it can be", (room) => {
+    const a = room.join('a'), b = room.join('b');
+    room.tick(0.3);
+    const save = room.store.save.bind(room.store);
+    const { error, log } = console;
+    const told: string[] = [];
+    const lines = () => told.length;
+    console.error = (text: string) => void told.push(text);
+    console.log = (text: string) => void told.push(text);
+    try {
+      room.store.save = () => { throw new Error('ENOSPC: no space left on device'); };
+      const pane = a.sim.glass.windows.find((p) => p.id.endsWith('/front/1'))!;
+      const side = (d: number) => ({ x: pane.x + d * Math.sin(pane.yaw), y: pane.y, z: pane.z + d * Math.cos(pane.yaw) });
+      a.sim.glass.shoot(side(1), side(-1));
+      room.tick(12);
+      expect(b.sim.glass.broken.has(pane.id) && seenBy(a) === 'b' && seenBy(b) === 'a', 'both should play on');
+      expect(lines() === 1, `whoever runs the server is told once, got ${lines()}`);
+      const saved = () => room.store.load('HARBOR-86')!.brokenGlassIds.includes(pane.id);
+      expect(!saved(), 'the disk was full');
+      room.store.save = save;
+      room.tick(6);
+      expect(saved(), 'the window should be saved without anything else having to happen');
+      expect(lines() === 2, 'and they are told that it is');
+    } finally {
+      Object.assign(console, { error, log });
+    }
+  }),
   scenario('windows stay broken while anyone is in town, and are mended once everybody left', (room) => {
     const a = room.join('a');
     const pane = a.sim.glass.windows.find((p) => p.id.endsWith('/front/1'))!;
