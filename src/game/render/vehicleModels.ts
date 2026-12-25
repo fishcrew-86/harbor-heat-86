@@ -27,7 +27,8 @@ const models: Partial<Record<VehicleModelKind, Promise<THREE.Group>>> = {};
 
 const flat = (color: number, roughness: number, metalness: number) => new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
 const lamp = (color: number, emissiveIntensity: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity });
-const softLight = (color: number, night: number) => glowsAtNight(new THREE.MeshStandardMaterial({ color, emissive: color, roughness: 0.6, flatShading: true }), 'emissiveIntensity', 0, night);
+/** A matt paint that catches a little light of its own after dark */
+export const softLight = (color: number, night: number) => glowsAtNight(new THREE.MeshStandardMaterial({ color, emissive: color, roughness: 0.6, flatShading: true }), 'emissiveIntensity', 0, night);
 
 let sharedPaint: Paint | undefined;
 /** Paint that is the same on every vehicle; the hull and crew colours are each vehicle's own */
@@ -38,7 +39,7 @@ const shared = (): Paint => (sharedPaint ??= {
   steel: flat(0xa9b1ba, 0.35, 0.6),
   chrome: flat(0xdbe2ea, 0.25, 0.7),
   vinyl: softLight(0xf3efe4, 0.12), // pale seats and dials catch a little light after dark, so the cockpit reads
-  gauge: softLight(0xf3efe4, 1),
+  gauge: softLight(0xf3efe4, 0.35),
   teak: flat(0x9a7350, 0.8, 0.05),
   mark: flat(0xc23a2e, 0.6, 0.1),
   screen: new THREE.MeshStandardMaterial({ color: 0x3a566e, roughness: 0.15, metalness: 0.5, flatShading: true, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
@@ -73,6 +74,7 @@ export function mountVehicleModel(kind: VehicleModelKind, rigRoot: THREE.Object3
         if (!mesh.isMesh) return;
         const { name } = mesh.material as THREE.Material;
         mesh.material = paint[name] ?? shared()[name] ?? mesh.material;
+        mesh.userData.paint = name;
         mesh.castShadow = name !== 'screen' && name !== 'glass';
         mesh.receiveShadow = true;
       });
