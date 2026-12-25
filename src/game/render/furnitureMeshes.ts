@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { pieceSize, type Piece, type PieceKind } from '../data/furniture';
 import { createVehicleRig } from './entityMeshes';
+import { artModel, hasArt, placeArt, type ArtPlacement } from './artModels';
+import { artForPiece, type FurnitureTones } from './furnitureArt';
 import { nearOnly } from './nearDetail';
 import { createInteriorKit, type Draw } from './interiorKit';
 
@@ -16,6 +18,8 @@ export interface Palette {
   board: [string, string][];
   title: string;
   screens: 'stocks' | 'code';
+  /** The room's own colours, for tinting Blender-built pieces */
+  tones: FurnitureTones;
 }
 
 const N = Math.PI;
@@ -318,8 +322,11 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
     box(m.wood, 0.5, 0.04, 0.12, 0.5, 1.21, -0.2);
   },
   show_car: ({ cyl, m, p, group }) => {
-    cyl(m.dark, 2.75, 0.06, 0, 0.09, 0, 'y', 40);
-    cyl(m.trim, 2.85, 0.04, 0, 0.08, 0, 'y', 40);
+    if (hasArt('leisure_turntable')) group.add(artModel('leisure_turntable', { metal_trim: m.tones.trim }));
+    else {
+      cyl(m.dark, 2.75, 0.06, 0, 0.09, 0, 'y', 40);
+      cyl(m.trim, 2.85, 0.04, 0, 0.08, 0, 'y', 40);
+    }
     const car = createVehicleRig({ archetype: 'coupe', color: p.color ?? 0xc23a3a, accentColor: 0xe8e4da, hasRamBumper: false } as Parameters<typeof createVehicleRig>[0]).root;
     car.position.y = 0.12;
     group.add(car);
@@ -648,6 +655,15 @@ const DRAW: Record<PieceKind, (o: Pen) => void> = {
   },
 };
 
+/** The painted parts of pieces that are otherwise Blender models */
+const FACES: Partial<Record<PieceKind, (o: Pen) => void>> = {
+  screens: ({ face, m, w, h, d }) => {
+    const n = Math.round(w / 1.5);
+    rows(n, w / n, (x, i) => { for (const r of [0, 1]) face(dataFace(m.screens, 7, i * 2 + r), w / n - 0.12, h / 2 - 0.16, x, h * (0.3 + r * 0.48) + 0.05, d / 2 - 0.09, 0, true); });
+  },
+  directory: ({ face, m }) => { for (const s of [1, -1]) face(boardFace(m), 1.9, 1.48, 0, 1.36, s * 0.065, s > 0 ? 0 : N, true); },
+};
+
 /** The finishes a room's furniture is drawn in. Tints are shared, so matching pieces are drawn together */
 export function makePalette({ std, glow }: Pick<Kit, 'std' | 'glow'>, t: { wood: number; trim: number; seat: number; top: number; light: number }, title: string,
   screens: Palette['screens'] = 'stocks', board: Palette['board'] = []): Palette {
@@ -657,7 +673,7 @@ export function makePalette({ std, glow }: Pick<Kit, 'std' | 'glow'>, t: { wood:
     steel: std(0x8f989a, 0.45, 0.4), cream: std(0xece4d0, 0.8), green: std(0x4f6d46, 0.95), soil: std(0x3a2c22, 1), red: std(0xb8402f, 0.6), stone: std(0xb9b0a0, 0.85),
     lamp: glow(0xfff1d2, t.light, 0.6, 0.32), amber: glow(0xffc45a, 0xffa020, 0.7, 1.6), screen: glow(0x3fe0c0, 0x25d0b0, 0.7, 1.1), water: glow(0x4fc4dc, 0x1f9fc0, 0.25, 0.7),
     glass: new THREE.MeshStandardMaterial({ color: 0xbfd8dd, roughness: 1, transparent: true, opacity: 0.14, depthWrite: false }),
-    tint: (c) => tints.get(c) ?? tints.set(c, std(c, 0.6)).get(c)!, title, screens, board,
+    tint: (c) => tints.get(c) ?? tints.set(c, std(c, 0.6)).get(c)!, title, screens, board, tones: { wood: t.wood, trim: t.trim, seat: t.seat, top: t.top },
   };
 }
 
@@ -668,12 +684,21 @@ const PIECE_RANGE = 70;
 export function drawPieces(parent: THREE.Group, pieces: Piece[], m: Palette, y = 0): void {
   const floor = nearOnly(new THREE.Group(), PIECE_RANGE);
   parent.add(floor);
+  const placed: ArtPlacement[] = [];
   for (const p of pieces) {
     const group = new THREE.Group();
     group.position.set(p.x, y, p.z);
     group.rotation.y = ((p.turn ?? 0) * N) / 2;
     const { width: w, depth: d, height: h } = pieceSize(p);
+    const art = artForPiece({ p, w, d, h, tones: m.tones });
+    if (art) {
+      group.updateMatrix();
+      for (const a of art) placed.push({ ...a, matrix: a.matrix.clone().premultiply(group.matrix) });
+      if (FACES[p.kind]) { FACES[p.kind]!({ ...createInteriorKit(group), m, p, w, d, h, group }); floor.add(group); }
+      continue;
+    }
     DRAW[p.kind]({ ...createInteriorKit(group), m, p, w, d, h, group });
     floor.add(group);
   }
+  placeArt(floor, placed);
 }

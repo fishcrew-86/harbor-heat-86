@@ -66,4 +66,29 @@ export const brokenGlassScenarios: { name: string; run: () => void }[] = [
       left.dispose();
     },
   },
+  {
+    name: 'broken glass (#554): it shows and swings with a door whose own parts are hidden and drawn elsewhere',
+    run: () => {
+      const scene = new THREE.Scene(), left = new BrokenGlass(scene, HARBOR_CITY);
+      const window = new ShopGlass(HARBOR_CITY, [], () => {}).windows[0];
+      const places = new THREE.Group(), leaf = new THREE.Group();
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.9).translate(-0.6, 1.3, 0));
+      pane.userData = { shopGlass: window.id, glassPane: true, drawnElsewhere: true };
+      places.visible = false;
+      places.add(leaf);
+      leaf.add(pane);
+      scene.add(places);
+      left.add(window, [pane]);
+      left.show(window, 0.1, window);
+      expect(count(scene) === 1, 'the edges are hidden with the door');
+      const edges = scene.children[1];
+      const middle = () => new THREE.Box3().setFromObject(edges).getCenter(new THREE.Vector3());
+      expect(middle().distanceTo(new THREE.Vector3(-0.6, 1.3, 0)) < 0.2, 'the edges are not in the door');
+      leaf.rotation.y = Math.PI / 2;
+      leaf.updateMatrixWorld(true);
+      left.show(window, 0.2, window);
+      expect(middle().z > 0.4, 'the door swung and its glass stayed behind');
+      left.dispose();
+    },
+  },
 ];

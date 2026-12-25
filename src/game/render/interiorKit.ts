@@ -8,7 +8,7 @@ export type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number) => void
 export function mergeStatic(group: THREE.Group, only?: THREE.Material): void {
   const byMat = new Map<THREE.Material, THREE.Mesh[]>();
   for (const o of [...group.children]) {
-    if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.children.length && (!only || o.material === only)) byMat.set(o.material, [...(byMat.get(o.material) ?? []), o]);
+    if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && !Array.isArray(o.material) && !o.children.length && (!only || o.material === only)) byMat.set(o.material, [...(byMat.get(o.material) ?? []), o]);
   }
   for (const [mat, meshes] of byMat) {
     if (meshes.length < 2) continue;

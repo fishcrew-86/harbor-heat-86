@@ -113,7 +113,7 @@ async function launch(args: Args): Promise<Browser> {
 }
 
 async function startVite(): Promise<{ server: ViteDevServer; url: string }> {
-  const server = await createServer({ root: ROOT, logLevel: 'error', server: { port: 5290, strictPort: false, host: '127.0.0.1' } });
+  const server = await createServer({ root: ROOT, logLevel: 'error', cacheDir: process.env.LOOK_CACHE, server: { port: 5290, strictPort: false, host: '127.0.0.1', hmr: false, watch: null } });
   await server.listen();
   const url = server.resolvedUrls?.local[0] ?? 'http://127.0.0.1:5290/';
   return { server, url: url.replace(/\/$/, '') };
