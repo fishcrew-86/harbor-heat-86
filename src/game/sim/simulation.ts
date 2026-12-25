@@ -4183,7 +4183,10 @@ export class GameSimulation {
     }
 
     // The loot is what you hold now, like anything you pick up: [E] at a trunk must load it, not your gun
-    if (node.rewardKind !== 'dirty_cash' && freeHand >= 0) local.activeSlot = freeHand;
+    if (node.rewardKind !== 'dirty_cash') {
+      if (freeHand >= 0) local.activeSlot = freeHand;
+      else this.items[this.items.length - 1].grounded = false; // no hand for it: it falls to the floor
+    }
     const heatAdd = this.activeHeist.jammed ? Math.max(1, node.heatGain - 1) : node.heatGain;
     this.addCrimeHeat(heatAdd, this.activeHeist.jammed ? `${node.name} hit, alarm jammed` : `${node.name} alarm triggered!`);
     this.heistCooldowns.set(node.id, 45);

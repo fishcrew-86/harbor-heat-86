@@ -54,6 +54,21 @@ export const heistGetawayScenarios: { name: string; run: (h: AgentHarness) => vo
       expect(said.includes('at your feet') && !said.includes('Grabbed'), `the message should say where it is: ${said}`);
     },
   },
+  ...(['heist_bank_vault', 'heist_synchem_lab'] as const).map((id) => ({
+    name: `heist getaway: with full hands the loot from ${id} lies on the floor, not in the air`,
+    run: (h: AgentHarness) => {
+      const me = rob(h, id, true);
+      h.wait(2);
+      const loot = h.sim.items.find((i) => !i.holderId && !i.consumed && i.kind === (id === 'heist_bank_vault' ? 'vault_duffel' : 'cyber_stash')
+        && Math.hypot(i.pos.x - me.pos.x, i.pos.z - me.pos.z) < 3);
+      expect(loot, 'the loot should be beside you');
+      const dropped = createItem(loot.kind, { ...me.pos, y: me.pos.y + 1 });
+      dropped.grounded = false;
+      h.sim.items.push(dropped);
+      h.wait(3);
+      expect(Math.abs(loot.pos.y - dropped.pos.y) < 0.02, `it hangs ${(loot.pos.y - dropped.pos.y).toFixed(2)} m above where a dropped one lies`);
+    },
+  })),
   {
     name: 'heist getaway: loot dropped facing a wall stays on your side of it, and in the open it still flies ahead',
     run: (h) => {
