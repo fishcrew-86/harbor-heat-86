@@ -410,6 +410,27 @@ export function buildSolidColliders(city: CityConfig): SolidBox[] {
 }
 
 /**
+ * The body under every ramp drawn as a solid wedge: slices that stop a little below the slope, so nobody walks or
+ * drives in through a side or the tall end, and whoever is on the ramp never touches them.
+ */
+export function buildRampBaseColliders(ramps: readonly RampDef[]): SolidBox[] {
+  const BELOW = 0.5; // m, more than a truck's front reaches up the steepest slope
+  const RISE = 0.3; // m of height a slice
+  return ramps.filter((r) => r.solidBase && !r.stairs).flatMap((r) => {
+    const n = Math.ceil((r.topY - r.baseY) / RISE);
+    const len = r.length / n;
+    const hx = (r.dirX ? len : r.width) / 2;
+    const hz = (r.dirX ? r.width : len) / 2;
+    return Array.from({ length: n }, (_, i) => {
+      const along = (i + 0.5) * len - r.length / 2;
+      const x = r.x + r.dirX * along;
+      const z = r.z + r.dirZ * along;
+      return { id: `${r.id}_base_${i}`, minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz, minY: r.baseY, maxY: r.baseY + ((r.topY - r.baseY) * i) / n - BELOW };
+    }).filter((b) => b.maxY > b.minY);
+  });
+}
+
+/**
  * Generates dynamic barricade colliders for currently roadblocked City Exit Bridges.
  */
 export function buildBridgeBarricadeColliders(city: CityConfig, blockedBridgeIds: string[]): SolidBox[] {

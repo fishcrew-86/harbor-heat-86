@@ -133,6 +133,7 @@ import {
 } from './itemSystem';
 import {
   buildBridgeBarricadeColliders,
+  buildRampBaseColliders,
   buildSolidColliders,
   distXZ,
   footprintsOverlap,
@@ -320,6 +321,7 @@ export class GameSimulation {
   /** The SynChem lab's machines, drawers and freezers */
   public readonly lab = new LabStations();
   /** The static colliders and the doors together, rebuilt only when a door moves */
+  private readonly rampBases: SolidBox[];
   private solidColliders: SolidBox[];
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
@@ -548,7 +550,8 @@ export class GameSimulation {
     });
     this.doorColliders = buildDoorColliders(this.doors);
     this.elevators = new Elevators(this.city);
-    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
+    this.rampBases = buildRampBaseColliders(this.city.ramps);
+    this.solidColliders = [...this.staticColliders, ...this.rampBases, ...this.doorColliders, ...this.elevators.colliders()];
 
     this.roomSync = new RoomSyncAdapter(
       roomId,
@@ -1639,7 +1642,7 @@ export class GameSimulation {
     for (const e of lifts.events) this.onElevator?.(e);
     if (!doorsMoved && !lifts.moved) return;
     if (doorsMoved) this.doorColliders = buildDoorColliders(this.doors);
-    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
+    this.solidColliders = [...this.staticColliders, ...this.rampBases, ...this.doorColliders, ...this.elevators.colliders()];
   }
 
   public isOwnedHideout(buildingId: string | null): boolean {
