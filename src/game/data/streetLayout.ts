@@ -1,3 +1,5 @@
+import { ROOM_SOLID_ID } from './roomSolids';
+import { WAYFINDING_POST_ID } from './wayfindingPosts';
 import type { BuildingDef, CityConfig, RoadDef } from './types';
 import { isShopFurniture } from './exchangeShops';
 import { propColliderBox, type PropAssetId, type PropInstance } from './propLibrary';
@@ -241,7 +243,8 @@ function buildLayout(city: CityConfig): StreetLayout {
       return rectOf(r.x, r.z, len[0], len[1], 2);
     }),
     // a shop's own furniture stands behind its walls: it takes no pavement from the people outside
-    ...city.props.filter((p) => !isShopFurniture(p.id) && !p.id.startsWith('wi_')).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
+    // and collision-only props change nothing about where the street dressing goes
+    ...city.props.filter((p) => !isShopFurniture(p.id) && !p.id.startsWith('wi_') && !p.id.startsWith(ROOM_SOLID_ID) && !p.id.startsWith(WAYFINDING_POST_ID)).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
   ];
   const circles: { x: number; z: number; r: number }[] = [
     ...city.freightNodes.map((n) => ({ x: n.x, z: n.z, r: n.radius + 2.5 })),
