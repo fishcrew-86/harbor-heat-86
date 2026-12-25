@@ -1832,10 +1832,16 @@ export class GameSimulation {
     const local = this.getLocalAgent();
     if (c.restedSec > 0) local.health = 120;
     const bed = activeEssential(c, true);
-    if (!bed) return;
     const car = this.vehicles.find(v => v.id === local.vehicleId);
     if (car) car.driverId = null;
     local.vehicleId = null;
+    if (!bed) {
+      // The bed is packed or sold. You're still at home, not in the car at the garage you started in.
+      local.pos = resolveCityPlacementVec3(this.city, 'hideout_agent_return');
+      local.yaw = findPlacement(this.city.sites, this.city.placements.hideout_agent_return)?.node.yaw ?? local.yaw;
+      local.insideBuildingId = getContainingInteriorBuilding(this.city, local.pos)?.id ?? null;
+      return;
+    }
     local.insideBuildingId = home.id;
     // Stand beside the mattress, including when the player places it against a wall.
     const sides = [1, -1].map(sign => ({

@@ -1,5 +1,6 @@
 import type { CareerEconomyState } from '../data/types';
-import { createInitialCareerState, migrateCareerForCity, migrateCareerSave } from '../modes/economy';
+import { createInitialCareerState, migrateCareerForCity, migrateCareerSave, purchaseHideout, saveCareerToStorage } from '../modes/economy';
+import { distXZ } from '../sim/math';
 import { RESUME_WITHIN_MS, SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
@@ -141,5 +142,33 @@ export const saveGuardScenarios: { name: string; run: (h: AgentHarness) => void 
       expect(warned(h) === 1, `one warning when storage is blocked, not ${warned(h)}`);
       h.dispose();
     }),
+  },
+  {
+    name: 'saves: after moving home without a bed you start in the new home, not in the car at the old garage',
+    run: () => {
+      for (const id of ['motel_annex_unit_1', 'marsh_boathouse_unit_1', 'rooftop_loft_unit_1', 'salvage_shed_unit_1']) {
+        withSavedCareer(() => {
+          let h = open(1);
+          const { career, city } = h.sim;
+          const home = city.buildings.find((b) => b.id === id);
+          expect(home, `no home ${id}`);
+          career.bankCash = 1e6;
+          expect(purchaseHideout(career, home).ok, `should buy ${id}`);
+          saveCareerToStorage(career);
+          h.dispose();
+          h = open(9);
+          const me = h.sim.getLocalAgent();
+          h.wait(0.5);
+          expect(!me.vehicleId, `${id}: you should not sit in a car`);
+          expect(h.sim.career.activeHideoutId === id && me.insideBuildingId === id, `${id}: you should be inside, not at ${Math.round(me.pos.x)}, ${Math.round(me.pos.z)}`);
+          const start = { ...me.pos };
+          h.hold({ throttle: 1 }, 1);
+          const ahead = distXZ(me.pos, start);
+          h.hold({ throttle: -1 }, 1);
+          expect(ahead > 0.5 || distXZ(me.pos, start) > 0.5, `${id}: you should be free to walk`);
+          h.dispose();
+        });
+      }
+    },
   },
 ];
