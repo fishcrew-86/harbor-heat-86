@@ -222,8 +222,8 @@ class PuffField {
     }
   }
 
-  /** Build the camera-facing instance matrices for the current lens. */
-  compose(camera: THREE.Camera): void {
+  /** Build the camera-facing instance matrices for the current lens. Puffs within `clear` metres of it aren't drawn. */
+  compose(camera: THREE.Camera, clear = 0): void {
     camera.getWorldQuaternion(this.q);
     const alpha = this.alpha.array as Float32Array;
     for (let i = 0; i < MAX_PUFFS; i++) {
@@ -243,6 +243,7 @@ class PuffField {
       const k = i * 3;
       this.roll.setFromAxisAngle(this.fwd, this.spin[i] + t * 0.8);
       this.p.set(this.pos[k], this.pos[k + 1], this.pos[k + 2]);
+      if (clear) alpha[i] *= THREE.MathUtils.clamp(this.p.distanceTo(camera.position) - size / 2 - clear, 0, 1);
       this.s.set(size, size, size);
       this.mesh.setMatrixAt(i, this.m.compose(this.p, this.roll.premultiply(this.q), this.s));
     }
@@ -525,12 +526,12 @@ export class FeedbackFx {
   }
 
   /** Call after the camera has its final pose for the frame: puffs face the lens, toast/payout/speed pass. */
-  public updateOverlay(camera: THREE.Camera, simSec: number): void {
+  public updateOverlay(camera: THREE.Camera, simSec: number, insideCar = false): void {
     const host = this.layer.parentElement;
     const W = host?.clientWidth || window.innerWidth;
     const H = host?.clientHeight || window.innerHeight;
     camera.updateMatrixWorld();
-    this.puffs.compose(camera);
+    this.puffs.compose(camera, insideCar ? 1.6 : 0); // no smoke in the cabin
     this.updateRings(simSec);
     this.updateSpeedPass(camera, simSec, W / Math.max(1, H));
     this.updateToast(simSec);
@@ -620,7 +621,7 @@ export class FeedbackFx {
           rig.root.position.copy(this.tmp);
           rig.root.quaternion.copy(this.quat);
           const open = trunkIsOpen(vrig);
-          visible = vrig.root.visible && open;
+          visible = vrig.root.visible && (open || vrig.cargoStyle === 'bed'); // a bed's load shows with the tailgate up too
           placed = true;
           // under the cargo lamp the load stays a touch lit while the doors are open
           if (open) glow = 0.05;
@@ -788,7 +789,7 @@ export class FeedbackFx {
    */
   private trunkSlotWorld(vrig: VehicleRig, i: number, n: number, b: THREE.Box3, out: THREE.Vector3): THREE.Vector3 {
     n = Math.max(1, n);
-    if (vrig.cargoStyle === 'doors') {
+    if (vrig.cargoStyle !== 'lid') {
       const row = Math.floor(i / 2);
       // a lone load sits centred on the hold floor (framed square in the doorway); two-abreast once there are more
       // snapped to its painted bay: slots fill left then right, row by row from the doors

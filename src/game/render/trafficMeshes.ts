@@ -30,9 +30,10 @@ function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group)
   const paint = metal(0xffffff), head = lamp(), tail = lamp(), left = lamp(), right = lamp(), glass = metal(0x22323f);
   const rest = metal(0xffffff);
   rest.vertexColors = true;
+  const white = new THREE.Color(0xffffff);
   const own: Record<string, THREE.Material> = { skin: paint, head, tail, turnL: left, turnR: right, glass };
   const batches = [...Object.entries(own), ['', rest] as const].flatMap(([name, material]) => {
-    const geometry = merged(scene, ['body', 'glass', 'trunk'], (m) => (name ? m === name : !own[m]), !name);
+    const geometry = merged(scene, ['body', 'glass', 'hatch', 'trunk'], (m) => (name ? m === name : !own[m]), !name);
     if (!geometry) return [];
     const batch = new THREE.InstancedMesh(geometry, material, count);
     batch.castShadow = material === paint || material === glass;
@@ -40,6 +41,7 @@ function model(kind: Kind, scene: THREE.Group, count: number, root: THREE.Group)
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     batch.frustumCulled = false; // the fleet moves across the entire district
     batch.count = 0;
+    if (name && material !== glass) batch.setColorAt(0, white); // so the warm-up compiles the per-car colour version
     root.add(batch);
     return [batch];
   });
@@ -57,8 +59,9 @@ export class TrafficMeshes {
   private local = new THREE.Matrix4();
   private readonly flip = new THREE.Matrix4().makeRotationY(Math.PI);
   private color = new THREE.Color();
+  private readonly size = new THREE.Vector3();
   private readonly frustum = new THREE.Frustum();
-  // Covers the entire coupe or sedan, including lights, wheels and contact shadow.
+  // Covers the entire car, including lights, wheels and contact shadow.
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), 4);
 
   /** `load` fetches the car models; the wheels and shadows are there from the start */
@@ -124,7 +127,7 @@ export class TrafficMeshes {
       for (let i = 0; i < 4; i++) {
         // the modelled hub faces +x, so the right-hand wheels are turned round
         const wheel = (i%2 ? this.local.makeRotationX(angle) : this.local.makeRotationX(-angle).premultiply(this.flip))
-          .setPosition(i%2 ? track : -track, wheelR, axles[i<2 ? 1 : 0]).premultiply(world);
+          .scale(this.size.setScalar(wheelR / ROAD_LAYOUT.sedan.wheelR)).setPosition(i%2 ? track : -track, wheelR, axles[i<2 ? 1 : 0]).premultiply(world);
         this.tyres.setMatrixAt(wheels, wheel);
         this.hubs.setMatrixAt(wheels++, wheel);
       }
