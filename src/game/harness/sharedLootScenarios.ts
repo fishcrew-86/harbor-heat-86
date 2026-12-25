@@ -1,6 +1,7 @@
 import { validateClientMessage } from '../../../server/validators';
 import { MAX_LOOT } from '../../../server/townLoot';
 import { HARBOR_CITY } from '../data/harborCity';
+import { ITEM_TEMPLATES } from '../data/itemConfig';
 import type { ItemEntity, ItemKind } from '../data/types';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import type { AgentHarness } from './agentHarness';
@@ -241,7 +242,7 @@ export const sharedLootScenarios: { name: string; run: () => void }[] = [
     a.press('hand_off');
     room.tick(0.5);
     expect(!b.observe().prompt?.includes('Pick up'), 'it lies out of reach');
-    expect(said(b, 'Vinnie put the Cyber-Tech Stash Crate down for Marisol'), `b heard "${b.sim.sandbox.eventLog[0]?.text}"`);
+    expect(said(b, `Vinnie put the ${ITEM_TEMPLATES.cyber_stash.label} down for Marisol`), `b heard "${b.sim.sandbox.eventLog[0]?.text}"`);
     earned(a, 0);
     goTo(b, inTown(b)[0]);
     b.press('interact');
