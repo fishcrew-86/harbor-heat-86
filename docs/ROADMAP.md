@@ -62,7 +62,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [ ] **Map & Site placements:** Add **Hospital** & **Loan Shark** Site nodes (placeholders on existing buildings are fine until dedicated art lands), move `front_laundromat`'s `counter` inside the building, and add 4–6 district Alley Dead-Drop placements (beyond `drop_chrome`).
 - [ ] **Bank interior prep:** Add utilitarian ADR-020 interior mezzanine + missing Site nodes (`breach`, `getaway`, `guard_*`, `camera_*`) to `harborBank.ts` / `bankInterior.ts`. *(Do not over-polish firefight cover inside the `24×18 m` footprint — `#242` rescales it post-MVP.)*
 - [ ] **Continuous time (ADR-025):** remove the Outskirts clock pause, make a day about 24 minutes, freeze everything an offline player owns or owes. Touches `economy.ts`, `fleet.ts`, `hud.ts` and `simulation.ts`, so treat it as `core-hub`.
-- [ ] **Resume session (ADR-025):** reloading or reconnecting within two real hours puts the player back where they were, with their carried items and active jobs.
+- [x] **Resume session (ADR-025):** reloading or reconnecting within two real hours puts the player back where they were, with their carried items and active jobs.
 - [ ] **Smuggling hazards:** radar ceiling and Coast Guard patrol boats (`#452`, `#456`), then wire them into the game.
 - [x] **First session:** join screen, pause/settings menu with a controls screen, and a skippable chain of welcome texts on the burner phone.
 - [ ] **Performance:** hold the frame rate bar below; measure early, before police and multiplayer add load.

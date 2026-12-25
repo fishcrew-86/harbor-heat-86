@@ -57,7 +57,8 @@ import { createPostFx, createSkyDome, createTimeOfDayLighting } from './render/a
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { HARBOR_CITY } from './data/harborCity';
-import { careerProfileForBay, hasSavedCareer, saveTownClock } from './modes/economy';
+import { careerProfileForBay, hasSavedCareer } from './modes/economy';
+import { SavedSession } from './sim/savedSession';
 import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
 import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
 import type { JoinScreen } from './render/joinScreen';
@@ -136,7 +137,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const newcomer = join !== undefined && !hasSavedCareer(careerProfile);
   const sim = new GameSimulation(roomId, crew ?? wsUrl, undefined, careerProfile, preferredBay);
   if (newcomer) startWelcomeTexts(sim.career);
-  sim.wakeAtBed();
+  const session = new SavedSession(sim);
+  session.start();
   fetch(new URL('pedestrians.json', document.baseURI))
     .then((response) => {
       if (!response.ok) throw new Error(String(response.status));
@@ -185,9 +187,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
-  const keepTownClock = () => saveTownClock(sim.career);
+  // Phones often drop a hidden page without another word, so hiding it saves too
+  const saveSession = () => session.leave();
+  const saveWhenHidden = () => {
+    if (document.hidden) session.leave();
+  };
+  window.addEventListener('pagehide', saveSession);
+  document.addEventListener('visibilitychange', saveWhenHidden);
   const sayGoodbye = () => sim.roomSync.sendLeave();
-  window.addEventListener('pagehide', keepTownClock);
   window.addEventListener('pagehide', sayGoodbye);
   let disposed = false;
   const skyDome = createSkyDome();
@@ -923,6 +930,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     },
     resetWorld: () => {
       sim.resetWorld();
+      session.attach();
       renderOnce();
     },
     setHeat: (heat) => {
@@ -1088,7 +1096,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
-    window.removeEventListener('pagehide', keepTownClock);
+    window.removeEventListener('pagehide', saveSession);
+    document.removeEventListener('visibilitychange', saveWhenHidden);
     window.removeEventListener('pagehide', sayGoodbye);
     silenceTraffic();
     renderer.dispose();
