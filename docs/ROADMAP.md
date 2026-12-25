@@ -49,7 +49,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [ ] Plug `heistEngine.ts` + Search Zone alarms into Harbor Credit Bank (the one full Big Score).
    - [ ] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20).
    - [ ] Heist cut vote with Lock In (ADR-032).
-   - [ ] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
+   - [x] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
 6. **Connect client to Colyseus (`#25`, `#238`):**
    - [ ] Replace/delete `roomSync.ts` and connect the client to the persistent Colyseus server.
    - [ ] Wire minimal passenger enter/ride/exit (no turrets or mid-flight dropper roles yet).
@@ -70,7 +70,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [ ] **Verify smuggler plane runs (`#6` / `#263`):** Verify existing offshore bush-plane runs end-to-end and fix any hard blockers.
 - [ ] **Standalone `src/game/sim/onFootAI.ts` (+ unit tests):** Stateless on-foot cop/guard loop (`patrol → LOS → Search Zone inspect / chase / shoot`) behind a thin interface so ADR-029 can replace it post-MVP. *(Note: `botAI.ts` is currently vehicle-only.)*
 - [ ] **Standalone `src/game/sim/heistEngine.ts` (+ unit tests):** Big Score state machine (2–3 randomized micro-nodes, fail-forward quiet → Search Zone → loud escalation, greed-curve extra loot bags) + lightweight Quick Stop template, bound strictly to ADR-020 Site nodes.
-- [ ] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
+- [x] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
 - [ ] **Colyseus `server/` scaffold (`#25`, `#227`):** Crew-code room, persistent disk save loader, 8-bay offline Hideout ownership, and message validators.
 - [ ] **Remote peer & passenger visuals (`#342`, `#238`):** Render remote friends on foot via `crewMeshes.ts` (replacing hardcoded sedan rig in `entityMeshes.ts`) + add passenger seat transforms to cars, vans, boats, and bush plane.
 - [ ] **Regression & co-op scenarios (`scenarios.ts`):** Play-Your-Way checks (Freight, Taxi, Fishing, AI Fleet, Dirty → Clean Laundering `#21`) + 2–3 client headless co-op smoke test + launcher/Docker updates.

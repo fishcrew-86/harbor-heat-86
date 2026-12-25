@@ -35,7 +35,8 @@ export type ItemKind =
   | 'moving_crate'
   | 'power_cooler'
   | 'smuggle_crate'
-  | 'lab_sample';
+  | 'lab_sample'
+  | 'street_package';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
@@ -768,6 +769,8 @@ export interface CareerEconomyState {
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;
+  /** Texts and open street orders on the burner phone (#3) */
+  streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */

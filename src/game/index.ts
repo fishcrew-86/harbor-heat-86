@@ -4,6 +4,7 @@ import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
+import { StreetOrderMeshes } from './render/streetOrders';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -222,6 +223,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const envRT = createHarborEnvironment(renderer);
   scene.environment = envRT.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
+  const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
@@ -357,6 +359,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
       onPhoneMap: (point) => {
         if (point) sim.setPinnedWaypoint(point);
         gps.toggleOverlay(true);
@@ -776,6 +779,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const syncSceneMeshes = (dt = 0) => {
     const snap = sim.getSnapshot();
     syncDeadDrop(snap.career.order);
+    streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);

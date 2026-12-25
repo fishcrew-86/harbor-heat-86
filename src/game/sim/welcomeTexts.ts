@@ -34,6 +34,9 @@ export function textStage(c: CareerEconomyState): TextStage {
   return c.welcome.opened ? 2 : 1;
 }
 
+/** Still on the way to that first paid job. The last text only says well done, so by then other people may text too. */
+export const leadingTexts = (c: CareerEconomyState) => !!c.welcome && textStage(c) < 5;
+
 export const hasNewText = (c: CareerEconomyState) => !!c.welcome && textStage(c) > c.welcome.read;
 
 /** Only for a career that has just begun */

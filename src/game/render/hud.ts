@@ -5,6 +5,9 @@ import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
+import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { streetOrderQuote } from '../sim/streetOrders';
+import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
@@ -34,6 +37,7 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  onStreetOrder: (action: StreetOrderAction, id: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
@@ -541,7 +545,14 @@ export class GameHUD {
       objMain = 'Pick up your phone'; // the text itself says to press P
     }
     const run = snap.career.activeSmuggleRun;
-    if (run) {
+    const street = snap.streetOrder;
+    if (street) {
+      objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
+      objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
+        : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
+      objTone = 'job';
+    } else if (run) {
       // a smuggling run by air (#256)
       objKicker = 'SMUGGLING RUN';
       const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
@@ -594,6 +605,7 @@ export class GameHUD {
     // A changed objective flashes the card itself instead of repeating it in the feed
     const objSig = fj?.kind === 'pallet' && objTone === 'job'
       ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : street ? `${street.id}|${objMain}`
       : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
       const first = this.objSig === '';
