@@ -349,7 +349,8 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
 
   const say = sim.sandbox.pushEvent;
   sim.sandbox.eventLog = [];
-  say("Welcome back. You're where you left off.", 'gold');
+  const flying = car && me.vehicleId === car.id && VEHICLE_ARCHETYPES[car.archetype].air && !session.cars.find((c) => c.id === session.me.vehicleId)?.grounded;
+  say(flying ? "Welcome back. You were in the air, so your plane is back where it last stood." : "Welcome back. You're where you left off.", 'gold');
   if (session.riding) say('Your ride moved on without you.', 'info');
   if (job?.kind === 'taxi') {
     if (restoreFare(sim, session, cars)) Object.assign(career, { activeFreightJob: job, pinnedWaypoint: pin });
