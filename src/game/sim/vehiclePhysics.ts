@@ -25,6 +25,8 @@ export interface VehicleStepCallbacks {
   onCanalSplash?: (vehicle: VehicleState) => void;
   /** a plane came down too hard, nose first, on water or into a building (#255) */
   onPlaneCrash?: (vehicle: VehicleState, why: string) => void;
+  /** a boat or plane reached the edge of the map and was stopped or turned round */
+  onMapEdge?: (vehicle: VehicleState) => void;
 }
 
 /** Real gravity (#135, was 22): GTA-style hang time off ramps and crests. */
@@ -58,7 +60,7 @@ export function stepVehiclePhysics(
       recoverPlane(v, city);
       return;
     }
-    stepPlanePhysics(v, input, city, colliders, dt, { onCrash: callbacks?.onPlaneCrash });
+    stepPlanePhysics(v, input, city, colliders, dt, { onCrash: callbacks?.onPlaneCrash, onMapEdge: callbacks?.onMapEdge });
     return;
   }
   // a boat rides the water by its own rules (#233); recovering one puts it back on its last stretch of water
@@ -67,7 +69,7 @@ export function stepVehiclePhysics(
       recoverVehicle(v);
       return;
     }
-    stepBoatPhysics(v, input, city, colliders, dt);
+    stepBoatPhysics(v, input, city, colliders, dt, callbacks?.onMapEdge);
     return;
   }
   v.impactFlash = Math.max(0, v.impactFlash - dt * 3.5);

@@ -1,4 +1,5 @@
 import type { ItemEntity } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { querySupportSurface } from '../sim/math';
@@ -139,5 +140,93 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
       h.wait(0.1);
       expect(pin().label === 'MY PIN', 'your own pin should stay');
     }),
+  },
+  {
+    name: "island run: a speedboat's hold opens from every dock it ties up at",
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      h.press('enter_exit');
+      const boats = sim.vehicles.filter((v) => VEHICLE_ARCHETYPES[v.archetype].water);
+      expect(boats.length === 4, `should find four boats, got ${boats.length}`);
+      for (const boat of boats) {
+        // the deck closest to the stern
+        const stern = VEHICLE_ARCHETYPES.boat.length / 2 + 0.55;
+        const at = { x: boat.pos.x - Math.sin(boat.yaw) * stern, z: boat.pos.z - Math.cos(boat.yaw) * stern };
+        const decks = sim.city.decks.filter((d) => d.topY > 0 && d.topY < 1).map((d) => ({
+          y: d.topY,
+          x: Math.max(d.x - d.width / 2 + 0.2, Math.min(d.x + d.width / 2 - 0.2, at.x)),
+          z: Math.max(d.z - d.depth / 2 + 0.2, Math.min(d.z + d.depth / 2 - 0.2, at.z)),
+        }));
+        const [deck] = decks.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z));
+        h.cheatTeleport(deck.x, deck.z, deck.y);
+        h.wait(0.2);
+        expect(h.observe().prompt?.includes(`Open ${boat.label} Trunk`), `${boat.label}: the dock should offer its hold: ${h.observe().prompt}`);
+        me.slots = [null, null, null];
+        h.cheatGiveItem('cyber_stash');
+        me.activeSlot = 0;
+        h.press('interact');
+        h.press('interact');
+        expect(boat.trunkSlots.length === 1 && !me.slots[0], `${boat.label}: the crate should go in`);
+        h.press('interact');
+        expect(!boat.trunkSlots.length && me.slots[0], `${boat.label}: and come back out`);
+      }
+    },
+  },
+  {
+    name: 'island run: something dropped at sea floats on the water, and you can pull it aboard your boat',
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      const boat = sim.vehicles.find((v) => VEHICLE_ARCHETYPES[v.archetype].water)!;
+      h.press('enter_exit');
+      boat.driverId = me.id;
+      me.vehicleId = boat.id;
+      // far out, where no shore is in reach
+      boat.pos = { x: sim.city.worldHalfX - 60, y: sim.city.waterY, z: 0 };
+      h.wait(0.1);
+      me.slots = [null, null, null];
+      h.cheatGiveItem('cyber_stash');
+      me.activeSlot = 0;
+      const item = sim.items.find((it) => it.id === me.slots[0])!;
+      h.press('drop');
+      h.wait(3);
+      expect(!item.holderId && item.grounded, 'it should be in the water');
+      expect(Math.abs(item.pos.y - sim.city.waterY) < 0.3, `it should float on the water, not ${(item.pos.y - sim.city.waterY).toFixed(1)} m above it`);
+      const dx = item.pos.x - boat.pos.x;
+      const dz = item.pos.z - boat.pos.z;
+      const side = Math.abs(dx * Math.cos(boat.yaw) - dz * Math.sin(boat.yaw));
+      expect(side > VEHICLE_ARCHETYPES.boat.width / 2 + 0.3, `it should land clear of the hull, not ${side.toFixed(1)} m from its middle`);
+      expect(h.observe().prompt?.includes(`Pull ${item.label} aboard`), `should offer it: ${h.observe().prompt}`);
+      h.press('interact');
+      expect(item.holderId === me.id && me.slots[me.activeSlot] === item.id && me.vehicleId === boat.id, 'and [E] takes it back');
+    },
+  },
+  {
+    name: 'island run: at the edge of the map a boat and a plane are told so, once',
+    run: (h) => {
+      const { sim } = h;
+      const me = sim.getLocalAgent();
+      h.press('enter_exit');
+      const boat = sim.vehicles.find((v) => VEHICLE_ARCHETYPES[v.archetype].water)!;
+      const plane = sim.vehicles.find((v) => v.id === `spawn_${HANGAR}_plane`)!;
+      for (const v of [boat, plane]) {
+        sim.sandbox.eventLog = [];
+        const old = sim.getLocalVehicle();
+        if (old) old.driverId = null;
+        me.vehicleId = v.id;
+        v.driverId = me.id;
+        const flying = v === plane;
+        v.pos = { x: sim.city.worldHalfX - 40, y: flying ? 60 : sim.city.waterY, z: 0 };
+        v.yaw = Math.PI / 2;
+        v.grounded = !flying;
+        v.speed = flying ? 40 : 0;
+        v.power = flying ? 0.6 : 0;
+        h.hold({ throttle: 1 }, 9);
+        const said = sim.sandbox.eventLog.filter((e) => e.text.startsWith('Edge of the map')).length;
+        expect(said === 1, `${v.label}: should say it once, said it ${said} times`);
+        h.wait(10);
+      }
+    },
   },
 ];

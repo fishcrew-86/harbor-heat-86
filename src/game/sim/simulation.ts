@@ -11,6 +11,7 @@ import { laptopSlot } from '../data/hideoutCatalog';
 import { FleetRun } from './fleet';
 import { fleetBay, newContract } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
+import { dropOverSide, floatingInReach } from './afloat';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
@@ -482,6 +483,8 @@ export class GameSimulation {
 
   /** the run is still on, but none of its crates are: lost at sea, seized, or left behind by a reload */
   private smuggleCratesGone = false;
+  /** holding the throttle at the edge of the map says so once, not every bounce */
+  private mapEdgeQuietUntil = 0;
   /** crates kicked out of a plane and still falling, or just landed (#257) */
   private airDroppedCrates = new Set<string>();
   private collectedLitterIds: Set<string> = new Set();
@@ -2994,6 +2997,11 @@ export class GameSimulation {
             this.sandbox.pushEvent('SPLASHED IN HARBOR CANAL! Heavy vehicles cannot clear the 32m gap—recovered to shore.', 'alert');
           }
         },
+        onMapEdge: (veh: VehicleState) => {
+          if (veh.id !== local.vehicleId || this.elapsedSec < this.mapEdgeQuietUntil) return;
+          this.mapEdgeQuietUntil = this.elapsedSec + 10;
+          this.sandbox.pushEvent('Edge of the map: nothing but open sea out there. Head back.', 'info');
+        },
         onPlaneCrash: (veh: VehicleState, why: string) => {
           if (veh.id === local.vehicleId) {
             this.sandbox.pushEvent(`CRASHED: the ${veh.label} ${why}. Recovered to your last safe ground (-45 airframe).`, 'alert');
@@ -3547,6 +3555,7 @@ export class GameSimulation {
     const dropped = dropActiveItem(local, this.items, tossSpeed);
     if (!dropped) return;
     const hideout = this.currentHideoutBuilding(local);
+    dropOverSide(this.getLocalVehicle(), dropped);
     if (!hideout || !this.isOwnedHideout(hideout.id) || isGun(dropped.kind) || dropped.movingOwner || dropped.freightJobId) {
       this.sandbox.pushEvent(`${verb} ${dropped.label}`, 'info');
       return;
@@ -3751,6 +3760,9 @@ export class GameSimulation {
         return;
       }
 
+      const afloat = floatingInReach(lv, this.items, this.city, local.id);
+      if (afloat && this.liftAboard(local, afloat)) return;
+
       // Unified [E] interact: exit vehicle when not at a drive-in station
       this.toggleLocalEnterExit(local);
       return;
@@ -3924,6 +3936,15 @@ export class GameSimulation {
   }
 
   /** Items in another room and hideout furniture that is set down can't be picked up with [E] */
+  /** Takes something floating beside your boat into your hands. False with no hand free. */
+  private liftAboard(local: AgentState, item: ItemEntity): boolean {
+    if (item.kind === 'cash_dirty' && this.mergeHeldCash(local, item)) return true;
+    if (!giveItemToAgent(local, item)) return false;
+    local.activeSlot = local.slots.indexOf(item.id);
+    this.sandbox.pushEvent(`Pulled ${item.label} out of the water`, 'success');
+    return true;
+  }
+
   private skipPickup(local: AgentState, i: ItemEntity): boolean {
     return !this.sameRoom(local, i.pos) || Boolean((i.kind === 'laptop' || i.printer || isEssential(i.kind) || i.kind === 'fleet_screen' || i.kind === 'tool_locker' || i.kind === 'key_rack') && i.placedHideoutItemId);
   }
@@ -4528,6 +4549,8 @@ export class GameSimulation {
       }
       const [bay] = this.screens.stations(local);
       if (bay) return this.screens.prompt(bay);
+      const afloat = floatingInReach(lv, this.items, this.city, local.id);
+      if (afloat) return local.slots.includes(null) ? `[E] Pull ${afloat.label} aboard` : `Hands full · no room to pull the ${afloat.label} aboard`;
       if (lv.disabled && !VEHICLE_ARCHETYPES[lv.archetype].air) {
         const mine = RACK_CARS.includes(lv.id) && lv.ownerId === local.id;
         return wreckedCarPrompt(mine ? this.recoveryFee(lv).fee : null, this.rackStatus().placed);
