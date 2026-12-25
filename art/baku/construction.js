@@ -84,13 +84,13 @@ rod('cs_scaffold_brace', 'metal_steel', [-0.5, 0, 0], [0.5, 1, 0], 0.06);
 }
 
 /* ---------------- kicker and haul ramp: both climb towards +z, centred ---------------- */
-{ const g = 'cs_kicker', L = 12, W = 6.5, H = 1.9, n = 16;
+{ const g = 'cs_kicker', L = 12, W = 6.5, H = 1.95, n = 16;
   const rise = (t) => H * (Math.exp(2 * t) - 1) / (Math.exp(2) - 1); // the same curve as rampProfile() in sim/math.ts
   const at = (i) => [rise(i / n), -L / 2 + L * i / n];
   const lanes = [-W / 2, -W / 6, W / 6, W / 2];
   for (const i of range(n)) {
     const [y0, z0] = at(i), [y1, z1] = at(i + 1);
-    for (const k of range(3)) sheet(g, i < 6 ? ['ply_lo', 'wood', 'ply'][(i + k) % 3] : ['pale', 'pale_lo', 'concrete_hi'][(Math.floor(i / 3) + k) % 3], [[lanes[k], y0, z0], [lanes[k + 1], y0, z0], [lanes[k + 1], y1, z1], [lanes[k], y1, z1]], [[0, 1, 2, 3]], () => [0, 1, 0]);
+    for (const k of range(3)) sheet(g, i < 6 ? ['ply_lo', 'wood', 'ply'][(i + k) % 3] : ['white', 'pale', 'white'][(Math.floor(i / 3) + k) % 3], [[lanes[k], y0, z0], [lanes[k + 1], y0, z0], [lanes[k + 1], y1, z1], [lanes[k], y1, z1]], [[0, 1, 2, 3]], () => [0, 1, 0]);
     for (const s of [-1, 1]) { const x = s * W / 2; sheet(g, i % 2 ? 'ply' : 'ply_lo', [[x, 0, z0], [x, 0, z1], [x, y1, z1], [x, y0, z0]], [[0, 1, 2, 3]], () => [s, 0, 0]); rod(g, i % 4 < 2 ? 'hazard' : 'dark', [x - s * 0.09, y0 + 0.035, z0], [x - s * 0.09, y1 + 0.035, z1], 0.18, 0.07, [1, 0, 0]); }
   }
   for (const k of range(6)) box(g, k % 2 ? 'ply' : 'ply_hi', W / 6 - 0.02, H - 0.02, 0.06, -W / 2 + (k + 0.5) * W / 6, H / 2, L / 2 - 0.03); // the tall end
@@ -98,7 +98,7 @@ rod('cs_scaffold_brace', 'metal_steel', [-0.5, 0, 0], [0.5, 1, 0], 0.06);
   for (const s of [-1, 1]) for (const z of [0.5, 2.3, 4.1, 5.7]) { const y = rise((z + L / 2) / L); box(g, 'wood_lo', 0.1, y - 0.03, 0.14, s * (W / 2 + 0.05), y / 2 - 0.015, z); }
   for (const s of [-1, 1]) rod(g, 'wood_lo', [s * (W / 2 + 0.1), 0.06, 0.5], [s * (W / 2 + 0.1), rise(0.9) - 0.1, 4.9], 0.12, 0.05, [0, 1, 0]);
   // two painted arrows up the middle, a little off the slope
-  for (const c of [0.58, 0.8]) { const p = (u, t) => [u, rise(t) + 0.03, -L / 2 + L * t]; for (const s of [-1, 1]) sheet(g, 'hazard', [p(0, c + 0.1), p(0, c + 0.045), p(s * 1.5, c - 0.055), p(s * 1.5, c)], [[0, 1, 2, 3]], () => [0, 1, 0]); }
+  for (const c of [0.36, 0.58, 0.8]) { const p = (u, t) => [u, rise(t) + 0.03, -L / 2 + L * t]; for (const s of [-1, 1]) sheet(g, 'red', [p(0, c + 0.11), p(0, c + 0.045), p(s * 2.2, c - 0.075), p(s * 2.2, c - 0.02)], [[0, 1, 2, 3]], () => [0, 1, 0]); }
   // sand thrown over the foot
   sheet(g, 'sand', [[-2.9, 0.034, -6.7], [-1.2, 0.034, -7], [0.8, 0.034, -6.8], [2.8, 0.034, -6.5], [2.4, rise(0.13) + 0.03, -4.4], [0.9, rise(0.22) + 0.04, -3.4], [-0.6, rise(0.12) + 0.03, -4.55], [-2.2, rise(0.18) + 0.04, -3.8]], [[0, 1, 6, 7], [1, 2, 5, 6], [2, 3, 4, 5]], () => [0, 1, 0]);
 }
@@ -130,7 +130,7 @@ rod('cs_scaffold_brace', 'metal_steel', [-0.5, 0, 0], [0.5, 1, 0], 0.06);
   for (const x of [-0.22, 0.22]) box(g, 'metal_steel', 0.05, 3, 0.05, x, 1.5, -0.62); for (const y of range(5)) box(g, 'metal_steel', 0.44, 0.04, 0.04, 0, 0.3 + y * 0.6, -0.62);
 }
 /** A red warning lamp */
-const lamp = (g, x, y) => { box(g, 'metal_dark', 0.34, 0.14, 0.34, x, y, 0); turned(g, 'glow_red', 'y', [x, y + 0.07, 0], [[0, 0.55], [0.7, 0.55], [1.05, 0.28]], 8); };
+const lamp = (g, x, y) => { box(g, 'metal_dark', 0.34, 0.14, 0.34, x, y, 0); turned(g, 'glow_red', 'y', [x, y + 0.07, 0], [[0, 0.72], [0.9, 0.72], [1.3, 0.36]], 8); };
 { const g = 'cs_crane_head'; // stands on the mast; the jib reaches out along +x
   turned(g, 'metal_dark', 'y', [0, 0, 0], [[0, 1.35], [0.3, 1.35], [0.3, 1.1], [0.7, 1.1]], 14); box(g, 'metal_crane', 2.6, 0.4, 2.3, 0, 0.85, 0, 0.03);
   // the peak
@@ -151,7 +151,7 @@ const lamp = (g, x, y) => { box(g, 'metal_dark', 0.34, 0.14, 0.34, x, y, 0); tur
   box(g, 'metal_dark', 1.5, 0.3, 1.5, 29, 1.25, 0, 0.03); for (const z of [-0.28, 0.28]) box(g, 'dark', 0.07, 15.4, 0.07, 29, -6.6, z); box(g, 'metal_crane', 0.5, 1.1, 0.9, 29, -14.6, 0, 0.06); for (const s of [-1, 1]) box(g, 'dark', 0.52, 0.2, 0.2, 29, -14.6, s * 0.25);
   path(g, 'metal_dark', [[29, -15.1, 0], [29, -15.8, 0], [29.3, -16.1, 0], [29.55, -15.8, 0]], 0.17, 0.17, [0, 0, 1]);
   lamp(g, J - 0.5, hi + 0.12); lamp(g, J / 2 + 1, hi + 0.12);
-  for (const i of range(15)) box(g, 'glow_white', 0.42, 0.34, 0.42, x0 + 1.4 + i * 2.95, lo - 0.26, 0);
+  for (const i of range(22)) box(g, 'glow_warm', 0.62, 0.46, 0.62, x0 + 1 + i * 2.02, lo - 0.32, 0);
 }
 { const g = 'cs_crane_tail', T = 13.5; // the other way, with its winch and ballast
   for (const z of [-0.8, 0.8]) { box(g, 'metal_crane', T, 0.3, 0.2, -T / 2, 1.45, z); for (const y of [2.05, 2.55]) box(g, 'metal_crane', T - 1.5, 0.05, 0.05, -T / 2 + 0.3, y, z); for (const i of range(7)) box(g, 'metal_crane', 0.05, 1.1, 0.05, -1.4 - i * 1.9, 2, z); }
@@ -160,9 +160,10 @@ const lamp = (g, x, y) => { box(g, 'metal_dark', 0.34, 0.14, 0.34, x, y, 0); tur
   // a name board each side of the tail
   for (const s of [-1, 1]) { box(g, 'white', 4.6, 1.1, 0.06, -4.6, 2.35, s * 0.94); box(g, 'red', 4.6, 0.26, 0.07, -4.6, 1.93, s * 0.945); }
   lamp(g, -T + 0.2, 2.4);
-  for (const i of range(4)) box(g, 'glow_white', 0.42, 0.34, 0.42, -2.4 - i * 2.6, 1.3, 0);
+  for (const i of range(6)) box(g, 'glow_warm', 0.62, 0.46, 0.62, -2 - i * 2.02, 1.2, 0);
 }
-{ const g = 'cs_crane_lamp'; for (const s of [-1, 1]) { box(g, 'metal_dark', 0.16, 0.3, 0.5, s * 1.08, 0, 0); box(g, 'glow_red', 0.34, 0.42, 0.42, s * 1.3, 0, 0, 0.06); } }
+{ const g = 'cs_crane_lamp'; for (const s of [-1, 1]) { box(g, 'metal_dark', 0.16, 0.3, 0.5, s * 1.08, 0, 0); box(g, 'glow_red', 0.7, 0.8, 0.8, s * 1.45, 0, 0, 0.1); } }
+for (const s of [-1, 1]) for (const y of [0.4, 1.9]) box('cs_crane_bulbs', 'glow_warm', 0.4, 0.4, 0.4, s * 1.05, y, s * 1.05); // a pair of bulbs for each mast section
 
 /* ---------------- things standing about ---------------- */
 { const g = 'cs_tank', y = 1.72, R = 1.36;
@@ -240,6 +241,21 @@ const lamp = (g, x, y) => { box(g, 'metal_dark', 0.34, 0.14, 0.34, x, y, 0); tur
   loft(g, 'metal_dark', [-0.85, 0.15].map((z) => [[2.55, 0.1, z], [3.1, 0.02, z], [3.42, 0.35, z], [3.3, 1.0, z], [2.95, 0.98, z], [2.85, 0.45, z]])); for (const z of [-0.75, -0.45, -0.15, 0.08]) box(g, 'metal_steel', 0.28, 0.07, 0.12, 2.46, 0.08, z);
 }
 
+{ const g = 'cs_silo'; // a cement silo on legs, 8.6 m
+  turned(g, 'pale', 'y', [0, 2.2, 0], [[0, 0.3], [1.3, 1.3], [5.6, 1.3], [6.2, 0.7], [6.25, 0.3]], 14); for (const y of [3.5, 5.1, 6.7]) turned(g, 'metal_steel', 'y', [0, y, 0], [[0, 1.3], [0.01, 1.34], [0.12, 1.34], [0.13, 1.3]], 14); turned(g, 'metal_blue', 'y', [0, 5.3, 0], [[0, 1.3], [0.01, 1.32], [1.2, 1.32], [1.21, 1.3]], 14);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) { rod(g, 'metal_amber', [x * 1.05, 0, z * 1.05], [x * 0.95, 4, z * 0.95], 0.17); box(g, 'concrete', 0.5, 0.12, 0.5, x * 1.05, 0.06, z * 1.05); }
+  for (const s of [-1, 1]) { rod(g, 'metal_amber', [-1.05, 0.5, s * 1.03], [1, 2.6, s * 0.98], 0.1); rod(g, 'metal_amber', [s * 1.03, 0.5, 1.05], [s * 0.98, 2.6, -1], 0.1); rod(g, 'metal_steel', [s * 0.2, 0.1, 1.6], [s * 0.2, 8.2, 1.45], 0.05); } for (const i of range(16)) box(g, 'metal_steel', 0.4, 0.04, 0.04, 0, 0.5 + i * 0.5, 1.58 - i * 0.0095); turned(g, 'metal_dark', 'y', [0, 1.7, 0], [[0, 0.2], [0.55, 0.3]], 8);
+}
+{ const g = 'cs_flag'; // a pole with an orange pennant and a lamp on top
+  box(g, 'concrete', 0.5, 0.2, 0.5, 0, 0.1, 0); box(g, 'white', 0.11, 4.7, 0.11, 0, 2.5, 0); for (const y of [0.9, 1.9]) box(g, 'red', 0.13, 0.5, 0.13, 0, y, 0);
+  for (const s of [-1, 1]) sheet(g, 'poster_a', [[0, 4.7, s * 0.012], [0, 3.6, s * 0.012], [-0.8, 3.95, 0.12 + s * 0.012], [-1.7, 4.2, -0.05 + s * 0.012], [-0.8, 4.45, 0.12 + s * 0.012]], [[0, 1, 2, 3, 4]], () => [0, 0, s]); box(g, 'glow_amber', 0.26, 0.28, 0.26, 0, 4.98, 0, 0.04);
+}
+{ const g = 'cs_truss', L = 8; // two steel lattice girders, one on the other
+  for (const x of [-2.6, 2.6]) box(g, 'wood_lo', 0.2, 0.14, 2, x, 0.07, 0);
+  for (const [y0, m] of [[0.14, 'metal_dark'], [1.26, 'metal_steel']]) { const w = 0.75, h = 0.98; for (const z of [-w, w]) for (const y of [y0 + 0.07, y0 + h]) box(g, m, L, 0.13, 0.13, 0, y, z);
+    for (const i of range(7)) { const x = -L / 2 + (i + 0.5) * L / 7, d = L / 14; for (const z of [-w, w]) rod(g, m, [x - d, i % 2 ? y0 + 0.07 : y0 + h, z], [x + d, i % 2 ? y0 + h : y0 + 0.07, z], 0.08); box(g, m, 0.08, 0.08, w * 2, x - d + 0.04, y0 + h, 0); } }
+}
+
 /* ---------------- the fence: 3 m bays along x, street side +z ---------------- */
 for (const [g, h] of [['cs_hoarding_a', 2.4], ['cs_hoarding_b', 2.52]]) {
   const n = 10, w = 3 / n; // ribbed sheet
@@ -255,6 +271,6 @@ for (const [g, h] of [['cs_hoarding_a', 2.4], ['cs_hoarding_b', 2.52]]) {
   box(g, 'joint', 2.99, 0.92, 0.33, 0, 0.46, 0); for (const r of range(3)) for (const i of range(r % 2 ? 5 : 4)) { const w = r % 2 && (i === 0 || i === 4) ? 0.375 : 0.75, x = r % 2 ? (i === 0 ? -1.3125 : i === 4 ? 1.3125 : -1.5 + i * 0.75) : -1.125 + i * 0.75; box(g, (i * 2 + r) % 4 ? 'pale' : 'pale_lo', w - 0.03, 0.28, 0.37, x, 0.155 + r * 0.305, 0); }
   box(g, 'white', 3, 0.12, 0.44, 0, 0.99, 0);
 }
-{ const g = 'cs_gatepost'; box(g, 'metal_dark', 0.24, 2.7, 0.24, 0, 1.35, 0, 0.02); for (const i of range(3)) box(g, i % 2 ? 'dark' : 'hazard', 0.26, 0.3, 0.26, 0, 0.35 + i * 0.3, 0); box(g, 'hazard', 0.26, 0.3, 0.26, 0, 0.95, 0); box(g, 'glow_amber', 0.24, 0.22, 0.24, 0, 2.83, 0, 0.04); }
+{ const g = 'cs_gatepost'; box(g, 'metal_dark', 0.24, 2.7, 0.24, 0, 1.35, 0, 0.02); for (const i of range(3)) box(g, i % 2 ? 'dark' : 'hazard', 0.26, 0.3, 0.26, 0, 0.35 + i * 0.3, 0); box(g, 'hazard', 0.26, 0.3, 0.26, 0, 0.95, 0); box(g, 'glow_amber', 0.24, 0.22, 0.24, 0, 2.79, 0, 0.04); }
 
 await ba.asset.export(await finish(params.out));

@@ -80,9 +80,9 @@ Speed at the lip, time in the air and distance from the lip, flat out from a nor
 | Plaza | 90 km/h, 1.4 s, 34 m | 80 km/h, 1.1 s, 25 m | 69 km/h, 18 m (short of the roof) | 62 km/h, 19 m (short of the roof) |
 | Canal | 90 km/h, 2.5 s, 59 m | 80 km/h, 2.2 s, 48 m | 67 km/h, 1.8 s, 33 m | 60 km/h, 30 m (in the water) |
 | Midtown gap | 90 km/h, 2.0 s, 49 m | 81 km/h, 1.8 s, 39 m | 69 km/h, 1.5 s, 29 m | 61 km/h, 1.4 s, 24 m |
-| Ring Street | 94 km/h, 1.7 s, 44 m | 82 km/h, 1.3 s, 30 m | 68 km/h, 19 m | 61 km/h, 17 m (short, in the yard) |
+| Ring Street | 94 km/h, 1.8 s, 45 m | 82 km/h, 1.4 s, 32 m | 68 km/h, 1.0 s, 20 m | 61 km/h, 1.0 s, 19 m |
 
-The Ring Street jump lands on `ring_street_works_podium`. It needs 70 km/h at the lip in a sedan. A slower car drops into the open yard or rolls on under the podium, which has no walls, and drives out by any gate. Flat out, the muscle car and the exotic clear the podium and come down by West Harbor Ave.
+The Ring Street jump lands on `ring_street_works_podium`. A sedan needs about 65 km/h at the lip. A slower car drops into the open yard or rolls on under the podium, which has no walls, and drives out by any gate. Flat out, the muscle car and the exotic clear the podium and come down by West Harbor Ave.
 
 Top speeds are 97 km/h (coupe), 85 (sedan), 70 (van), 63 (truck) and 94 (police). The targets are placed for the sedan at full speed. A jump predicted to last 1.25 s or more is shown from the roadside camera, so keep a clear spot beside the flight that can see the landing. Check a jump with the `ramps:` scenarios in `test:scenarios` and the `npm run record -- jumps` recording.
 

@@ -25,6 +25,7 @@ function drive(h: AgentHarness, archetype: VehicleArchetypeId, x: number, z: num
   s.population = undefined;
   s.traffic = undefined;
   s.agents = [me];
+  s.vehicles = []; // the last car's id would come round again
   const id = h.cheatGiveVehicle(archetype);
   const car = s.vehicles.find((v) => v.id === id)!;
   s.vehicles = [car];
@@ -100,7 +101,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
     name: 'construction site (#643): the kicker lands a car on the podium from 70 km/h, and a slower one can drive away',
     run: (h) => {
-      for (const archetype of ['coupe', 'sedan', 'van', 'police', 'pickup', 'offroad'] as const) {
+      for (const archetype of ['coupe', 'sedan', 'van', 'truck', 'police', 'pickup', 'offroad'] as const) {
         const { car, lip, onDeck } = jump(h, archetype);
         expect(onDeck && Math.abs(car.pos.y - FLOOR) < 0.1, `${archetype} at ${lip.toFixed(0)} km/h should stay on the podium (${show(car.pos)})`);
         expect(car.health === car.maxHealth, `${archetype} should be unhurt`);
@@ -112,7 +113,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         expect(roll(h, car, 1, 9, () => car.pos.x > FENCE.x1 + 1) && car.pos.y < 0.1, `it should drive down the haul ramp and out (${show(car.pos)})`);
       }
       const out = node(h, 'gate_jump');
-      for (const [archetype, cap] of [['sedan', 8], ['sedan', 12], ['sedan', 15], ['sedan', 17], ['sedan', 18], ['coupe', 14], ['van', 14], ['truck', 99]] as const) {
+      for (const [archetype, cap] of [['sedan', 8], ['sedan', 12], ['sedan', 15], ['sedan', 17], ['coupe', 14], ['van', 14], ['truck', 14]] as const) {
         const { car, lip } = jump(h, archetype, cap);
         expect(car.pos.y < 0.1 && car.health > car.maxHealth * 0.8, `${archetype} at ${lip.toFixed(0)} km/h should drop into the yard in one piece (${show(car.pos)}, ${car.health})`);
         const r = h.goto(`${out.x},${out.z}`, { timeoutSec: 60 });

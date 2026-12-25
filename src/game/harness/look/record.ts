@@ -439,6 +439,7 @@ async function jumps(d: Driver): Promise<string[]> {
     ['ramp_canal_stunt', 'Canal crossing', 48],
     ['ramp_plaza', 'Plaza ramp', 44],
     ['ramp_midtown_gap', 'Midtown gap ramp', 42],
+    ['ring_street_works_kicker', 'Ring Street kicker', 39.5],
   ];
   await d.hud(false); // judge the car, not the HUD
   // the player starts on foot in the hideout: put the sedan on the first run-up, stand beside it and get in
