@@ -282,11 +282,32 @@ function pushHollowBuildingWalls(b: BuildingDef, boxes: SolidBox[], maxY: number
   }
 }
 
+/**
+ * The lower steps of a stair, up to where there is headroom underneath: nobody walks in through them from the side or
+ * from behind. Slices that stop a little below the steps, so whoever is on the stair never touches them.
+ */
+function pushStairBase(r: RampDef, boxes: SolidBox[]): void {
+  const FROM = 1.25; // m, anything lower you step up onto (maxStepUp above)
+  const HEADROOM = 2.15;
+  const RISE = 0.3; // m of height a slice
+  const run = r.length / (r.topY - r.baseY); // m along for each m up
+  for (let up = FROM; up < HEADROOM - 0.01; up += RISE) {
+    const along = (up + RISE / 2) * run - r.length / 2;
+    const x = r.x + r.dirX * along;
+    const z = r.z + r.dirZ * along;
+    const hx = (r.dirX ? RISE * run : r.width) / 2;
+    const hz = (r.dirX ? r.width : RISE * run) / 2;
+    boxes.push({ id: `${r.id}_steps_${up.toFixed(2)}`, minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz, minY: r.baseY, maxY: r.baseY + up - 0.5 });
+  }
+}
+
 /** In the ids of the overhead signs' legs; the civilians' walking grid leaves these out (bakeNav.ts) */
 export const SIGN_LEG = '_sign_leg_';
 
 export function buildSolidColliders(city: CityConfig): SolidBox[] {
   const boxes: SolidBox[] = [];
+
+  for (const r of city.ramps) if (r.stairs) pushStairBase(r, boxes);
 
   // the legs of the overhead street signs (0.55 m, on a 1.1 m foot low enough to step over)
   for (const g of city.gantries) {

@@ -1,4 +1,6 @@
+import type { RampDef } from '../data/types';
 import { HALL_COLUMN_ID } from '../data/cityHall';
+import { sampleRampSurface } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 
 /** Things around town that look solid are solid, and ramps go where they lead. Discovered and run by scenarios.ts. */
@@ -36,6 +38,8 @@ function throughPosts(h: AgentHarness, posts: Spot[], body: { pos: { x: number; 
   return [...new Set(wrong)];
 }
 
+const spot = (r: RampDef, up: number, side: number) => ({ x: r.x + r.dirX * up - r.dirZ * side, z: r.z + r.dirZ * up + r.dirX * side });
+
 export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
     name: "world: nobody walks or drives through the overhead signs' legs or City Hall's columns",
@@ -49,6 +53,51 @@ export const worldSolidsScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(!me.vehicleId, 'should be on foot');
       const walked = throughPosts(h, posts, me, 0.5);
       expect(!walked.length, `walked through ${walked.join(', ')}`);
+    },
+  },
+  {
+    name: 'world: nobody walks through the lower steps of a stair from the side or from behind',
+    run: (h) => {
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      const me = h.sim.getLocalAgent();
+      const wrong = new Set<string>();
+      for (const r of h.sim.city.ramps.filter((q) => q.stairs)) {
+        const run = r.length / (r.topY - r.baseY);
+        for (const rise of [1.5, 1.9]) {
+          const up = rise * run - r.length / 2;
+          const goal = spot(r, up, 0);
+          for (const from of [spot(r, up, -r.width / 2 - 1.2), spot(r, up, r.width / 2 + 1.2), spot(r, up + 3, 0)]) {
+            h.cheatTeleport(from.x, from.z, r.baseY);
+            for (let i = 0; i < 60; i++) {
+              me.yaw = Math.atan2(goal.x - me.pos.x, goal.z - me.pos.z);
+              h.hold({ throttle: 1 }, TICK);
+              const over = (sampleRampSurface(r, me.pos.x, me.pos.z)?.y ?? me.pos.y) - me.pos.y;
+              if (me.pos.y > r.baseY - 0.5 && over > 1 && over < 2) wrong.add(r.id);
+            }
+          }
+        }
+      }
+      expect(!wrong.size, `walked through the steps of ${[...wrong].join(', ')}`);
+    },
+  },
+  {
+    name: 'world: every stair can still be climbed to the top on foot',
+    run: (h) => {
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      const me = h.sim.getLocalAgent();
+      const wrong: string[] = [];
+      for (const r of h.sim.city.ramps.filter((q) => q.stairs)) {
+        const foot = spot(r, -r.length / 2 + 0.3, 0);
+        h.cheatTeleport(foot.x, foot.z, r.baseY, Math.atan2(r.dirX, r.dirZ));
+        let top = r.baseY;
+        for (let i = 0; i < 300; i++) {
+          me.yaw = Math.atan2(r.dirX, r.dirZ);
+          h.hold({ throttle: 1 }, TICK);
+          top = Math.max(top, me.pos.y);
+        }
+        if (top < r.topY - 0.4) wrong.push(`${r.id} (${top.toFixed(1)} of ${r.topY} m)`);
+      }
+      expect(!wrong.length, `stopped on ${wrong.join(', ')}`);
     },
   },
 ];
