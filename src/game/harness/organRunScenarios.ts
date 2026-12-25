@@ -1,5 +1,6 @@
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import type { VehicleArchetypeId, VehicleState } from '../data/types';
+import { coolerPayLeft } from '../sim/freight';
 import { giveItemToAgent, loadOrUnloadVehicleTrunk } from '../sim/itemSystem';
 import { coolerFreshness, KnockMeter } from '../sim/organRun';
 import { AgentHarness } from './agentHarness';
@@ -73,6 +74,22 @@ export const organRunScenarios: { name: string; run: (h: AgentHarness) => void }
       cooler.freightIntegrity = 80;
       deliver();
       expect(c.dirtyCash - before === Math.round(offer.payoutClean * 0.25 * 0.8), `paid ${c.dirtyCash - before}`);
+    },
+  },
+  {
+    name: 'organ run (#396): the pay on the job card counts knocks as well as the cold, and is what you get',
+    run: (h) => {
+      const { c, s, job, cooler, car, deliver } = aboard(h);
+      expect(coolerPayLeft(job, s.items) === 1, 'cold and whole: all of it');
+      move(car, 14);
+      h.wait(0.05);
+      move(car, 0);
+      h.wait(0.1);
+      const left = coolerPayLeft(job, s.items);
+      expect(cooler.freightIntegrity! < 100 && Math.abs(left - cooler.freightIntegrity! / 100) < 0.001, `the card shows ${left} of the pay for a cooler ${cooler.freightIntegrity}% intact`);
+      const before = c.dirtyCash;
+      deliver();
+      expect(c.dirtyCash - before === Math.round(offer.payoutClean * left), `paid ${c.dirtyCash - before}`);
     },
   },
   {

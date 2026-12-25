@@ -1,5 +1,5 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
-import { coolerFreshness } from '../sim/organRun';
+import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
@@ -555,8 +555,7 @@ export class GameHUD {
             : remaining > 0 ? `COLD FOR ${remaining}s` : 'PAY FALLING';
         }
       }
-      const load = FREIGHT_JOBS[fj.offerIndex ?? 0];
-      const coldShare = load.cargo === 'organ' ? coolerFreshness(fj, load) : 1; // watch the pay melt away
+      const coldShare = coolerPayLeft(fj, snap.items); // watch the pay melt away, by warmth and knocks
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}${fj.kind === 'pallet' && FREIGHT_JOBS[fj.offerIndex ?? 0].illegal ? ' DIRTY' : ''}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
       objTone = 'job';

@@ -13,3 +13,10 @@ export function freightQuote(job: FreightJobState, cargo: ItemEntity[]) {
   const amount = job.payoutClean * integrity * timeFactor * (detour ? .9 : 1);
   return { amount, condition, late, detour, spill: offer.cargo === 'hazard' && condition < 75 };
 }
+
+/** Share of an organ cooler's pay that is left right now, cold and knocks included; every other load shows its full pay */
+export function coolerPayLeft(job: FreightJobState, items: readonly ItemEntity[]): number {
+  if (FREIGHT_JOBS[job.offerIndex ?? 0].cargo !== 'organ') return 1;
+  const cargo = items.filter((i) => i.freightJobId === job.id && !i.consumed);
+  return cargo.length ? freightQuote(job, cargo).amount / job.payoutClean : 1;
+}
