@@ -4,6 +4,15 @@ import type { PeerStatePacket } from '../net/roomSync';
 export const HEIST_LOCKDOWN_SEC = 45;
 /** No step for this long means the game stood still */
 const ASLEEP_SEC = 1;
+/** By then the slowest friend's word is in too, and it is clear who of several was first (s) */
+const SETTLE_SEC = 0.8;
+
+/** A heist that has to stop, and what to tell its player: that can come a moment later */
+export interface HeistLost {
+  stop: boolean;
+  by?: string;
+  done: boolean;
+}
 
 /** What a player's packets say about heists: the one they are on, and those they finished, with the seconds each stays shut */
 export interface HeistNews {
@@ -26,29 +35,40 @@ export class SharedHeists {
   private readonly shut = new Map<string, number>();
   private readonly read = new WeakSet<PeerStatePacket>();
   private steppedAt = 0;
+  /** Gave way here a moment ago, to `by` as far as was known then */
+  private gaveWay: { id: string; by: string; sec: number } | null = null;
 
   constructor(private readonly room: Room) {}
 
   /** Every frame. Tells why a heist under way here has to stop, if it does. */
-  step(dt: number, onNow: string | undefined): { by: string; done: boolean } | null {
+  step(dt: number, onNow: string | undefined): HeistLost | null {
     // a tab in the background stands still, but the town doesn't
     const now = Date.now();
     const away = this.steppedAt ? (now - this.steppedAt) / 1000 : 0;
     this.steppedAt = now;
     this.pass(away > ASLEEP_SEC ? away : dt);
-    let lost: { by: string; done: boolean } | null = null;
+    let lost: HeistLost | null = null;
     for (const peer of this.room.peers.values()) {
       if (this.read.has(peer)) continue;
       this.read.add(peer);
       for (const [id, sec] of Object.entries(peer.heistHits ?? {})) {
         if (!(sec > 0)) continue;
         this.shut.set(id, Math.max(this.shut.get(id) ?? 0, Math.min(sec, HEIST_LOCKDOWN_SEC)));
-        if (id === onNow) lost = { by: peer.name, done: true };
+        if (id === onNow) lost = { stop: true, by: peer.name, done: true };
       }
       // both started before hearing of the other: everyone agrees that the lower id was first
-      if (onNow && peer.heist === onNow && peer.peerId < this.room.peerId) lost ??= { by: peer.name, done: false };
+      if (onNow && peer.heist === onNow && peer.peerId < this.room.peerId && !lost) {
+        lost = { stop: true, done: false };
+        // nobody comes before the lowest id of all, so that one needs no waiting
+        const sure = [...this.room.peers.keys()].every((id) => peer.peerId <= id);
+        this.gaveWay = { id: onNow, by: peer.name, sec: sure ? 0 : SETTLE_SEC };
+      }
     }
-    return lost;
+    if (lost?.done) this.gaveWay = null;
+    if (lost?.done || !this.gaveWay || (this.gaveWay.sec -= dt) > 0) return lost;
+    const { id, by } = this.gaveWay;
+    this.gaveWay = null;
+    return { stop: !!lost, by: this.robber(id) ?? by, done: false };
   }
 
   private pass(seconds: number): void {
@@ -64,10 +84,11 @@ export class SharedHeists {
     return this.shut.get(id) ?? 0;
   }
 
-  /** The friend who is robbing this place now */
+  /** The friend who is robbing this place now: the lowest id, as long as several think they are */
   robber(id: string): string | null {
-    for (const peer of this.room.peers.values()) if (peer.heist === id) return peer.name;
-    return null;
+    let first: PeerStatePacket | null = null;
+    for (const peer of this.room.peers.values()) if (peer.heist === id && (!first || peer.peerId < first.peerId)) first = peer;
+    return first?.name ?? null;
   }
 
   /** For a reload in the middle of play (#565). True marks their own, which newcomers still have to hear about. */

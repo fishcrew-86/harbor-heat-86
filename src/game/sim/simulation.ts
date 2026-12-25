@@ -3169,8 +3169,8 @@ export class GameSimulation {
     // Tick heist cooldowns & dead police unit respawns
     const beaten = this.sharedHeists.step(dt, this.activeHeist?.nodeId);
     if (beaten) {
-      this.sandbox.pushEvent(beaten.done ? `${beaten.by} already cleaned this place out.` : `${beaten.by} got here first.`, 'alert');
-      this.activeHeist = null;
+      if (beaten.by) this.sandbox.pushEvent(beaten.done ? `${beaten.by} already cleaned this place out.` : `${beaten.by} got here first.`, 'alert');
+      if (beaten.stop) this.activeHeist = null;
     }
     for (const [copId, rem] of this.policeRespawnTimers) {
       if (rem <= dt) {
