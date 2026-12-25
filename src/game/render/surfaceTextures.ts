@@ -1,0 +1,228 @@
+import * as THREE from 'three';
+
+/**
+ * Shared procedural tileable surface textures (256x256, RepeatWrapping, cached once at startup).
+ *
+ * Keeps draw-call count unchanged while breaking up flat plastic roads, sidewalks, and harbor water
+ * with subtle period-authentic asphalt grain, weathered coastal concrete, and gentle wave sheen.
+ */
+
+export interface SurfaceMapPair {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+}
+
+export interface WaterMapPair {
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+}
+
+const TEX_SIZE = 256;
+
+let asphaltCache: SurfaceMapPair | null | undefined;
+let concreteCache: SurfaceMapPair | null | undefined;
+let waterCache: WaterMapPair | null | undefined;
+
+function hash2i(x: number, y: number, seed: number): number {
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) | 0;
+  n = Math.imul(n, 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+/** Smooth periodic value noise wrapping seamlessly across `[0, 1) x [0, 1)` for zero tiling seams. */
+function periodicNoise(u: number, v: number, freq: number, seed: number): number {
+  const x = ((u * freq) % freq + freq) % freq;
+  const y = ((v * freq) % freq + freq) % freq;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = (x0 + 1) % freq;
+  const y1 = (y0 + 1) % freq;
+  const fx = x - x0;
+  const fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const n00 = hash2i(x0, y0, seed);
+  const n10 = hash2i(x1, y0, seed);
+  const n01 = hash2i(x0, y1, seed);
+  const n11 = hash2i(x1, y1, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+function makeCanvasTexture(
+  draw: (data: Uint8ClampedArray, size: number) => void,
+  colorSpace: THREE.ColorSpace,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = TEX_SIZE;
+  canvas.height = TEX_SIZE;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(TEX_SIZE, TEX_SIZE);
+  draw(img.data, TEX_SIZE);
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = colorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function clampByte(n: number): number {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+/** Seamless charcoal asphalt with fine mineral aggregate, gentle wear patches, and faint tar seams. */
+export function getAsphaltMaps(): SurfaceMapPair | null {
+  if (typeof document === 'undefined') return null;
+  if (asphaltCache !== undefined) return asphaltCache;
+
+  const map = makeCanvasTexture((data, s) => {
+    for (let y = 0; y < s; y++) {
+      const v = y / s;
+      for (let x = 0; x < s; x++) {
+        const u = x / s;
+        const fine = (periodicNoise(u, v, 64, 11) - 0.5) * 16;
+        const med = (periodicNoise(u, v, 16, 23) - 0.5) * 9;
+        const broad = (periodicNoise(u, v, 4, 37) - 0.5) * 7;
+        // Faint periodic tar crack / sealed seam line
+        const seam = Math.abs(Math.sin((u + periodicNoise(u, v, 8, 53) * 0.08) * Math.PI * 2));
+        const crack = seam < 0.02 && periodicNoise(u, v, 12, 71) > 0.62 ? -6 : 0;
+        const speck = hash2i(x, y, 97) > 0.96 ? 12 : 0;
+        const delta = fine + med + broad + crack + speck;
+        const idx = (y * s + x) * 4;
+        data[idx] = clampByte(54 + delta);
+        data[idx + 1] = clampByte(56 + delta);
+        data[idx + 2] = clampByte(62 + delta * 1.04);
+        data[idx + 3] = 255;
+      }
+    }
+  }, THREE.SRGBColorSpace);
+
+  const roughnessMap = makeCanvasTexture((data, s) => {
+    for (let y = 0; y < s; y++) {
+      const v = y / s;
+      for (let x = 0; x < s; x++) {
+        const u = x / s;
+        const patch = periodicNoise(u, v, 6, 101);
+        const grain = periodicNoise(u, v, 48, 131);
+        const wear = Math.pow(Math.sin(u * Math.PI * 2), 2) * 14;
+        const g = clampByte(216 + (patch - 0.5) * 28 + (grain - 0.5) * 16 - wear);
+        const idx = (y * s + x) * 4;
+        data[idx] = data[idx + 1] = data[idx + 2] = g;
+        data[idx + 3] = 255;
+      }
+    }
+  }, THREE.NoColorSpace);
+
+  asphaltCache = { map, roughnessMap };
+  return asphaltCache;
+}
+
+/** Neutral off-white coastal concrete/stucco (multiplies cleanly with material.color). */
+export function getConcreteMaps(): SurfaceMapPair | null {
+  if (typeof document === 'undefined') return null;
+  if (concreteCache !== undefined) return concreteCache;
+
+  const map = makeCanvasTexture((data, s) => {
+    for (let y = 0; y < s; y++) {
+      const v = y / s;
+      for (let x = 0; x < s; x++) {
+        const u = x / s;
+        const fine = (periodicNoise(u, v, 64, 211) - 0.5) * 14;
+        const broad = (periodicNoise(u, v, 6, 227) - 0.5) * 12;
+        const streak = (periodicNoise(u, v, 12, 239) - 0.5) * 6;
+        const d = fine + broad + streak;
+        const idx = (y * s + x) * 4;
+        data[idx] = clampByte(238 + d);
+        data[idx + 1] = clampByte(236 + d);
+        data[idx + 2] = clampByte(229 + d * 0.95);
+        data[idx + 3] = 255;
+      }
+    }
+  }, THREE.SRGBColorSpace);
+
+  const roughnessMap = makeCanvasTexture((data, s) => {
+    for (let y = 0; y < s; y++) {
+      const v = y / s;
+      for (let x = 0; x < s; x++) {
+        const u = x / s;
+        const broad = periodicNoise(u, v, 8, 251);
+        const fine = periodicNoise(u, v, 48, 263);
+        const g = clampByte(232 + (broad - 0.5) * 24 + (fine - 0.5) * 14);
+        const idx = (y * s + x) * 4;
+        data[idx] = data[idx + 1] = data[idx + 2] = g;
+        data[idx + 3] = 255;
+      }
+    }
+  }, THREE.NoColorSpace);
+
+  concreteCache = { map, roughnessMap };
+  return concreteCache;
+}
+
+/** Seamless multi-wave harbor canal bump + roughness variation for crisp sun & skyline glints. */
+export function getWaterMaps(): WaterMapPair | null {
+  if (typeof document === 'undefined') return null;
+  if (waterCache !== undefined) return waterCache;
+
+  const waveHeight = (u: number, v: number): number => {
+    const t = Math.PI * 2;
+    return (
+      Math.sin((u * 2 + v * 1) * t) * 0.34 +
+      Math.cos((u * -3 + v * 2) * t + 1.1) * 0.24 +
+      Math.sin((u * 5 + v * 4) * t + 2.4) * 0.16 +
+      Math.cos((u * 7 - v * 6) * t + 0.7) * 0.10 +
+      (periodicNoise(u, v, 16, 307) - 0.5) * 0.24
+    );
+  };
+
+  const bumpMap = makeCanvasTexture((data, s) => {
+    for (let y = 0; y < s; y++) {
+      const v = y / s;
+      for (let x = 0; x < s; x++) {
+        const u = x / s;
+        const h = clampByte(128 + waveHeight(u, v) * 115);
+        const idx = (y * s + x) * 4;
+        data[idx] = data[idx + 1] = data[idx + 2] = h;
+        data[idx + 3] = 255;
+      }
+    }
+  }, THREE.NoColorSpace);
+
+  const roughnessMap = makeCanvasTexture((data, s) => {
+    for (let y = 0; y < s; y++) {
+      const v = y / s;
+      for (let x = 0; x < s; x++) {
+        const u = x / s;
+        const crest = Math.max(-1, Math.min(1, waveHeight(u, v)));
+        const r = clampByte(56 - crest * 28 + (periodicNoise(u, v, 12, 331) - 0.5) * 12);
+        const idx = (y * s + x) * 4;
+        data[idx] = data[idx + 1] = data[idx + 2] = Math.max(26, Math.min(86, r));
+        data[idx + 3] = 255;
+      }
+    }
+  }, THREE.NoColorSpace);
+
+  waterCache = { bumpMap, roughnessMap };
+  return waterCache;
+}
+
+/** Write seamless world-space XZ UVs so adjacent road, water, and sidewalk segments share identical texel scale. */
+export function applyWorldTopUVs(geo: THREE.BufferGeometry, worldX: number, worldZ: number, tileSize: number): void {
+  const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
+  if (!pos || tileSize <= 0) return;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uvs[i * 2] = (pos.getX(i) + worldX) / tileSize;
+    uvs[i * 2 + 1] = (pos.getZ(i) + worldZ) / tileSize;
+  }
+  const attr = new THREE.Float32BufferAttribute(uvs, 2);
+  attr.needsUpdate = true;
+  geo.setAttribute('uv', attr);
+}

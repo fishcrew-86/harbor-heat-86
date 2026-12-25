@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BridgeDef, BuildingDef } from '../data/types';
 import { eraGrade, glowsAtNight } from './atmosphere';
 
@@ -345,40 +346,36 @@ export function buildExitBridgeGantry(
 ): THREE.MeshStandardMaterial {
   const isWest = br.id.includes('west');
   const isEast = br.id.includes('east');
+  const watchGeos: THREE.BufferGeometry[] = [];
+  const watchMatrix = new THREE.Matrix4();
+  const addWatch = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rz = 0) => {
+    watchMatrix.makeRotationZ(rz).setPosition(x, y, z);
+    geo.applyMatrix4(watchMatrix);
+    watchGeos.push(geo);
+  };
 
   // Lattice twin side towers (paired vertical chords + horizontal rungs)
   for (const side of [-1, 1]) {
     const tx = br.x + side * hw;
     for (const dz of [-0.45, 0.45]) {
-      const chord = new THREE.Mesh(new THREE.BoxGeometry(0.45, gantryH + 1.0, 0.45), watchMat);
-      chord.position.set(tx, (gantryH + 1.0) * 0.5, gz + dz);
-      chord.castShadow = true;
-      group.add(chord);
+      addWatch(new THREE.BoxGeometry(0.45, gantryH + 1.0, 0.45), tx, (gantryH + 1.0) * 0.5, gz + dz);
     }
     for (let y = 2.0; y < gantryH; y += 2.6) {
-      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.25, 1.05), watchMat);
-      rung.position.set(tx, y, gz);
-      group.add(rung);
+      addWatch(new THREE.BoxGeometry(0.4, 0.25, 1.05), tx, y, gz);
     }
   }
 
   // Double-chord overhead truss beam
   const span = br.lengthX + 2.2;
-  const botBeam = new THREE.Mesh(new THREE.BoxGeometry(span, 0.5, 0.9), watchMat);
-  botBeam.position.set(br.x, gantryH - 0.1, gz);
-  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(span, 0.45, 0.9), watchMat);
-  topBeam.position.set(br.x, gantryH + 1.35, gz);
-  group.add(botBeam, topBeam);
+  addWatch(new THREE.BoxGeometry(span, 0.5, 0.9), br.x, gantryH - 0.1, gz);
+  addWatch(new THREE.BoxGeometry(span, 0.45, 0.9), br.x, gantryH + 1.35, gz);
 
   // Diagonal truss web struts across the overhead span
   const bays = 6;
   const bayW = (span - 2.0) / bays;
   for (let i = 0; i < bays; i++) {
     const bx = br.x - (span - 2.0) * 0.5 + (i + 0.5) * bayW;
-    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.65, 0.35), watchMat);
-    strut.position.set(bx, gantryH + 0.62, gz);
-    strut.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.55;
-    group.add(strut);
+    addWatch(new THREE.BoxGeometry(0.22, 1.65, 0.35), bx, gantryH + 0.62, gz, (i % 2 === 0 ? 1 : -1) * 0.55);
   }
 
   // District-specific architectural crowns & trim
@@ -438,9 +435,15 @@ export function buildExitBridgeGantry(
 
   // Hanger brackets linking signboard up to the truss
   for (const sx of [-1, 1]) {
-    const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.0, 0.22), watchMat);
-    hanger.position.set(br.x + sx * (br.lengthX * 0.32), gantryH - 0.55, gz);
-    group.add(hanger);
+    addWatch(new THREE.BoxGeometry(0.22, 1.0, 0.22), br.x + sx * (br.lengthX * 0.32), gantryH - 0.55, gz);
+  }
+  const mergedWatch = mergeGeometries(watchGeos, false);
+  for (const geo of watchGeos) geo.dispose();
+  if (mergedWatch) {
+    const watchMesh = new THREE.Mesh(mergedWatch, watchMat);
+    watchMesh.castShadow = true;
+    watchMesh.receiveShadow = true;
+    group.add(watchMesh);
   }
 
   // Bright Glowing Status Light Bar (Green = Open, Flashing Red = Blocked!)
