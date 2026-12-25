@@ -2,10 +2,33 @@ import * as THREE from 'three';
 import { playGameSfx } from '../audio/sfxPlayer';
 import type { ShopGlass } from '../sim/shopGlass';
 import type { Vec3 } from '../data/types';
+import { nightGlowSignature } from './atmosphere';
+
+const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+const STREAK_SHOW_DIST = 102;
+const STREAK_HIDE_DIST = 110;
+
+interface InstancedPaneRef {
+  mesh: THREE.InstancedMesh;
+  index: number;
+}
+
+interface CullableStreak {
+  mesh: THREE.Object3D;
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  hiddenByDist: boolean;
+}
 
 export class GlassFx {
   readonly panes: THREE.Object3D[] = [];
   private readonly bursts = new Map<string, number>();
+  private readonly brokenIds = new Set<string>();
+  private readonly instancedPanes = new Map<string, InstancedPaneRef[]>();
+  private readonly instancedMeshes: THREE.InstancedMesh[] = [];
+  private readonly cullableStreaks: CullableStreak[] = [];
   private readonly chip = new THREE.Object3D();
   private readonly shards = new THREE.InstancedMesh(
     new THREE.TetrahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xbcecff }), 384);
@@ -21,13 +44,103 @@ export class GlassFx {
     root.traverse(o => { if (o.userData.shopGlass) this.panes.push(o); });
   }
 
-  update(glass: ShopGlass, time: number, listener: Vec3) {
+  /**
+   * Collapse static opaque storefront glass boxes into InstancedMeshes and distance-cull
+   * transparent glass reflection streaks without altering breaking or sound behavior.
+   */
+  optimizeStaticPanes(cityRoot: THREE.Object3D): void {
+    cityRoot.updateMatrixWorld(true);
+    const groups = new Map<string, { mat: THREE.Material; items: { mesh: THREE.Mesh; id: string; matrix: THREE.Matrix4 }[] }>();
+    const keptPanes: THREE.Object3D[] = [];
+    const pos = new THREE.Vector3();
+    const scaleMat = new THREE.Matrix4();
+
+    for (const obj of this.panes) {
+      const id = String(obj.userData.shopGlass);
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh || Array.isArray(mesh.material)) {
+        keptPanes.push(obj);
+        continue;
+      }
+      const mat = mesh.material;
+      if (mat.transparent) {
+        mesh.getWorldPosition(pos);
+        this.cullableStreaks.push({ mesh, id, x: pos.x, y: pos.y, z: pos.z, hiddenByDist: false });
+        keptPanes.push(obj);
+        continue;
+      }
+      if (!(mesh.geometry instanceof THREE.BoxGeometry) || !(mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshBasicMaterial)) {
+        keptPanes.push(obj);
+        continue;
+      }
+      const std = mat instanceof THREE.MeshStandardMaterial ? mat : null;
+      const key = [
+        mat.type,
+        mat.color.getHexString(),
+        std ? std.emissive.getHexString() : '-',
+        std ? std.emissiveIntensity : '-',
+        std ? std.roughness : '-',
+        std ? std.metalness : '-',
+        std ? std.flatShading : '-',
+        nightGlowSignature(mat),
+      ].join('|');
+      const { width, height, depth } = mesh.geometry.parameters;
+      scaleMat.makeScale(width, height, depth);
+      const worldMat = new THREE.Matrix4().multiplyMatrices(mesh.matrixWorld, scaleMat);
+      let g = groups.get(key);
+      if (!g) {
+        g = { mat, items: [] };
+        groups.set(key, g);
+      }
+      g.items.push({ mesh, id, matrix: worldMat });
+    }
+
+    for (const g of groups.values()) {
+      if (g.items.length < 2) {
+        for (const item of g.items) keptPanes.push(item.mesh);
+        continue;
+      }
+      const unitGeo = new THREE.BoxGeometry(1, 1, 1);
+      const inst = new THREE.InstancedMesh(unitGeo, g.mat, g.items.length);
+      inst.name = 'shopGlass-instanced';
+      inst.castShadow = false;
+      inst.receiveShadow = false;
+      for (let i = 0; i < g.items.length; i++) {
+        const item = g.items[i];
+        inst.setMatrixAt(i, item.matrix);
+        const list = this.instancedPanes.get(item.id) ?? [];
+        list.push({ mesh: inst, index: i });
+        this.instancedPanes.set(item.id, list);
+        item.mesh.removeFromParent();
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingBox();
+      inst.computeBoundingSphere();
+      inst.matrixAutoUpdate = false;
+      inst.matrixWorldAutoUpdate = false;
+      cityRoot.add(inst);
+      this.instancedMeshes.push(inst);
+    }
+
+    this.panes.length = 0;
+    this.panes.push(...keptPanes);
+  }
+
+  update(glass: ShopGlass, time: number, listener: Vec3, viewer: Vec3 = listener) {
     const mesh = this.shards, chip = this.chip;
     let count = 0, volume = 0;
     for (const [id, p] of glass.broken) {
       if (!this.bursts.has(id)) {
         this.bursts.set(id, glass.historical.has(id) ? -Infinity : time);
+        this.brokenIds.add(id);
         for (const pane of this.panes) if (pane.userData.shopGlass === id) pane.visible = false;
+        const refs = this.instancedPanes.get(id);
+        if (refs) {
+          for (const ref of refs) {
+            ref.mesh.setMatrixAt(ref.index, ZERO_MATRIX);
+            ref.mesh.instanceMatrix.needsUpdate = true;
+          }
+        }
         if (glass.historical.has(id)) continue;
         const distance = Math.hypot(p.x-listener.x, p.z-listener.z, p.y-listener.y);
         if (distance < 40) volume = Math.max(volume, (1-distance/40)**2);
@@ -48,6 +161,22 @@ export class GlassFx {
         mesh.setMatrixAt(count++, chip.matrix);
       }
     }
+    for (const st of this.cullableStreaks) {
+      if (this.brokenIds.has(st.id)) {
+        st.mesh.visible = false;
+        continue;
+      }
+      const dist = Math.hypot(viewer.x - st.x, viewer.y - st.y, viewer.z - st.z);
+      if (st.hiddenByDist) {
+        if (dist <= STREAK_SHOW_DIST) {
+          st.hiddenByDist = false;
+          st.mesh.visible = true;
+        }
+      } else if (dist > STREAK_HIDE_DIST) {
+        st.hiddenByDist = true;
+        st.mesh.visible = false;
+      }
+    }
     // Both leaves can break on the same impact.
     if (volume) playGameSfx('shop_glass', volume);
     mesh.count = count;
@@ -55,6 +184,10 @@ export class GlassFx {
   }
 
   dispose() {
+    for (const inst of this.instancedMeshes) {
+      inst.geometry.dispose();
+      inst.dispose();
+    }
     this.shards.geometry.dispose();
     this.shards.material.dispose();
     this.shards.dispose();
