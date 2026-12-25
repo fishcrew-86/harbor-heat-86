@@ -5,8 +5,8 @@ import { keycaps } from './keycaps';
 
 /** What the card says when this garage is, or was, open in another tab (#574) */
 const NOTICES = {
-  taken: { title: 'Already open in another tab', body: 'Your game runs in one tab at a time. Play here, and it saves there first, then carries on here with your money and progress.', button: 'Play here instead' },
-  moved: { title: 'Your game moved to another tab', body: 'It carries on there, so you can close this tab. Bring it back, and it saves there first.', button: 'Bring it back here' },
+  taken: { title: 'Already open in another tab', body: 'If you play here, the other tab saves and stops. You keep your money and progress.', button: 'Play here instead' },
+  moved: { title: 'Your game moved to another tab', body: 'You can close this tab. If you bring the game back, the other tab saves and stops. You keep your money and progress.', button: 'Bring it back here' },
 };
 
 /**

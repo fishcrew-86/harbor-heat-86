@@ -84,3 +84,4 @@
 @keyframes fs-in { from { transform: translateX(-24px); opacity: 0; } }
 @media (max-width: 1100px) { .fs-first { font-size: 14px; column-gap: 13px; } .fs-first kbd { min-width: 20px; padding: 2px 5px 3px; margin-right: 2px; font-size: 12px; } }
 @media (prefers-reduced-motion: reduce) { .fs-glint, .fs-toast { animation: none; } }
+.fs-asking .fs-start { margin-top: 18px; }
