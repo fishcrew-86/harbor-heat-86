@@ -145,6 +145,7 @@ import {
   querySupportSurface, structuresNear,
 } from './math';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
+import { LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
 import { validateCitySpatialInvariants } from './spatialValidator';
@@ -3295,6 +3296,7 @@ export class GameSimulation {
     const modCtx = this.getModuleContext();
     for (const mod of this.modules) mod.tick?.(modCtx, dt);
     this.checkZonesAndDeliveries(local, dt);
+    this.lootAdvice.step(local, this.items, (text) => this.sandbox.pushEvent(text, 'info'));
 
     // 11. Broadcast state via Host-Authority RoomSync
     const activeItem = getActiveItem(local, this.items);
@@ -4164,7 +4166,7 @@ export class GameSimulation {
       this.items.push(duffel);
       if (!giveItemToAgent(local, duffel)) duffel.pos = { x: local.pos.x, y: 0.4, z: local.pos.z };
       this.sandbox.pushEvent(duffel.holderId
-        ? 'BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load into a Cargo Van trunk!'
+        ? 'BANK VAULT CRACKED! Grabbed HEAVY BULK Gold Duffel—load it into a pickup, van or truck!'
         : 'BANK VAULT CRACKED! Your hands are full: the Gold Duffel is at your feet.', 'success');
     } else if (node.rewardKind === 'cyber_stash') {
       const crate = createItem('cyber_stash', { x: node.x, y: node.baseY + 0.5, z: node.z });
@@ -4460,6 +4462,7 @@ export class GameSimulation {
   private static readonly UNLOAD_REACH = 8;
 
   private readonly coolerKnocks = new KnockMeter();
+  private readonly lootAdvice = new LootAdvice();
 
   private stepFreight(local: AgentState, dt: number) {
     const job = this.career.activeFreightJob;

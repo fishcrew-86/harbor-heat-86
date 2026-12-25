@@ -1,0 +1,73 @@
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { journal } from '../render/burnerPhone';
+import type { AgentHarness } from './agentHarness';
+
+/** Jobs from start to payout: the next step is always clear, and what the game says is true. Run by scenarios.ts. */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+const entry = (h: AgentHarness, title: string) => journal(h.sim.getSnapshot(), h.sim.city).find((e) => e.title === title);
+const said = (h: AgentHarness, words: string) => h.sim.sandbox.eventLog.filter((e) => e.text.includes(words)).length;
+
+/** On foot, with the bank vault's duffel in your hands */
+function crackVault(h: AgentHarness): void {
+  const { sim } = h, node = sim.city.heistNodes.find((n) => n.id === 'heist_bank_vault')!;
+  if (sim.getLocalVehicle()) h.press('enter_exit');
+  h.cheatGiveTool('drill');
+  h.cheatTeleport(node.x, node.z, node.baseY);
+  sim.getLocalAgent().masked = true;
+  h.press('interact');
+  h.wait(node.durationSec + 0.3);
+}
+
+/** On foot behind one of your vehicles on an open street, with its doors open */
+function behind(h: AgentHarness, archetype: 'sedan' | 'van'): string {
+  const { sim } = h, id = h.cheatGiveVehicle(archetype), car = sim.vehicles.find((v) => v.id === id)!;
+  const street = sim.city.freightNodes.find((n) => n.kind === 'taxi_stand')!;
+  Object.assign(car, { pos: { x: street.x, y: street.baseY, z: street.z }, yaw: 0, trunkOpen: true });
+  h.cheatTeleport(street.x, street.z - VEHICLE_ARCHETYPES[archetype].length / 2 - 0.8, street.baseY, 0);
+  return id;
+}
+
+export const jobPayoutScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'job payout: with a Tech Crate on you the game says who buys it, until it is sold',
+    run: (h) => {
+      if (h.sim.getLocalVehicle()) h.press('enter_exit');
+      h.wait(0.1);
+      expect(!entry(h, 'Loot') && !said(h, 'The Fence buys'), 'nothing to sell yet');
+      const cash = h.sim.career.dirtyCash;
+      h.cheatGiveItem('cyber_stash');
+      h.wait(0.5);
+      expect(said(h, 'The Fence buys') === 1, 'you should be told once who buys it');
+      const loot = entry(h, 'Loot');
+      expect(loot && loot.detail.includes('$9,500'), `the Journal should keep it: ${loot?.detail}`);
+      const { x, z } = loot.point!;
+      h.cheatStation('fence');
+      const { pos } = h.sim.getLocalAgent();
+      expect(Math.hypot(pos.x - x, pos.z - z) < 3, 'the pin should lead to the Fence');
+      h.press('interact');
+      expect(h.sim.career.dirtyCash === cash + 9500 && !entry(h, 'Loot'), 'and the entry goes once it is sold');
+    },
+  },
+  {
+    name: 'job payout: the vault duffel is sent home from your hands and from your van, and pays there',
+    run: (h) => {
+      crackVault(h);
+      const { sim } = h;
+      expect(said(h, 'pickup, van or truck') && said(h, 'inside your Hideout'), `should say how and where to: ${sim.sandbox.eventLog.slice(0, 5).map((e) => e.text).join(' | ')}`);
+      expect(entry(h, 'Loot')?.detail.includes('$26,000'), 'the Journal should have it while you carry it');
+      const vanId = behind(h, 'van');
+      h.press('interact');
+      expect(sim.items.some((i) => i.kind === 'vault_duffel' && i.inVehicleTrunkId === vanId), 'the van should take it');
+      expect(entry(h, 'Loot')?.point, 'and still when it lies in your van');
+      h.press('interact');
+      const cash = sim.career.dirtyCash, { x, z } = entry(h, 'Loot')!.point!;
+      h.cheatTeleport(x, z);
+      h.goto('hideout', { timeoutSec: 15 });
+      expect(sim.career.dirtyCash === cash + 26000 && !entry(h, 'Loot'), `the pin should be where it pays: +${sim.career.dirtyCash - cash}`);
+    },
+  },
+];

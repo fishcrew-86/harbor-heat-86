@@ -8,6 +8,7 @@ import { DEBT_DAILY_GROWTH } from '../modes/economy';
 import { cashInFrontSafes } from '../modes/frontSafe';
 import { CHOP_PIN, chopPay } from '../sim/carTheft';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
+import { lootEntries } from '../sim/lootAdvice';
 import { stashTips } from '../sim/secretStash';
 import type { SimSnapshot } from '../sim/simulation';
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
@@ -89,6 +90,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
       point: { label: node.name, x: node.x, z: node.z },
     });
   }
+  entries.push(...lootEntries(city, s.localAgent, s.vehicles, s.items));
   const bundle = s.items.find(i => i.kind === 'cash_dirty' && !i.consumed && i.holderId === s.localAgent.id);
   if (bundle) {
     const { x, z } = resolveCityPlacementVec3(city, 'hideout');
