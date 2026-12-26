@@ -63,7 +63,17 @@ const WALL = 0xdfd8c8;
 const MAHOGANY = 0x4c2b1c;
 const TO_ROOF = H - 0.34;
 
+/** The portico's six columns and the two flagpole bases (local x), all on one line; drawn by cityHallInterior.ts */
+export const HALL_COLUMNS = [-9.4, -6.0, -2.7, 2.7, 6.0, 9.4];
+export const HALL_FLAGPOLES = [-12.8, 12.8];
+export const HALL_COLUMN_LINE = -14.6;
+/** Props with this prefix only collide */
+export const HALL_COLUMN_ID = 'ch_column_';
+
 const props: PropDef[] = [
+  ...HALL_COLUMNS.map((lx, i) => solid(`column_${i}`, 'partition', lx, HALL_COLUMN_LINE, 0.8, 0.8, 7, 0xe4dccb)),
+  ...HALL_FLAGPOLES.map((lx, i) => solid(`column_flag_${i}`, 'partition', lx, HALL_COLUMN_LINE, 0.8, 0.8, 1, 0x3a3d42)),
+
   // Lobby | Courtroom dividing wall (lz -1.5) with a 5 m central archway (lx -2.5..2.5)
   solid('wall_court_w', 'partition', -8.57, -1.5, 12.14, 0.36, TO_ROOF, WALL),
   solid('wall_court_e', 'partition', 8.57, -1.5, 12.14, 0.36, TO_ROOF, WALL),

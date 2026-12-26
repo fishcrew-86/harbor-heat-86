@@ -43,6 +43,7 @@ import { holdUpScenarios } from './holdUpScenarios';
 import { onFootAIScenarios } from './onFootAIScenarios';
 import { HARBOR_CITY } from '../data/harborCity';
 import { purchaseHideout, tickCareerEconomy } from '../modes/economy';
+import { SETTLE_SEC } from '../sim/itemScreens';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
@@ -2987,7 +2988,7 @@ const scenarios: Scenario[] = [
       expect(!h.observe().player.mode.includes('driving'), 'expected unified [E] interact to exit vehicle');
       h.press('interact'); // free garbage bag at City Hall
       let o = h.observe();
-      const bagSlot = o.player.hands.findIndex((s) => s.includes('Scrap Bag'));
+      const bagSlot = o.player.hands.findIndex((s) => s.includes('Community Service Bag'));
       expect(bagSlot >= 0, `no garbage bag in hands: ${o.player.hands}`);
       h.press(`slot_${bagSlot + 1}` as 'slot_1'); // free bag lands in an empty slot — make it the active hand
       const litter = streetLayout(h.sim.city).props.find((p) => p.asset === 'litter' && p.z > 100)
@@ -3970,7 +3971,7 @@ const scenarios: Scenario[] = [
       expect(c.activeFreightJob === job, 'the freight job should carry on');
       expect(van.impounded === true, 'the van should be at the impound lot (#44 acceptance)');
       expect(c.bankCash === 0 && c.loanSharkDebt === debtBefore + fine - 1000, `fine $${fine}: bank ${c.bankCash}, debt +${c.loanSharkDebt - debtBefore}`);
-      expect(bust.includes(`Fine $${fine.toLocaleString()}`) && bust.includes('to debt') && bust.includes('Kept: E-Waste Bag, Freight Pallet'), `the bust message should state the fine and what was kept: ${bust}`);
+      expect(bust.includes(`Fine $${fine.toLocaleString()}`) && bust.includes('to debt') && bust.includes('Kept: Service Bag, Freight Pallet'), `the bust message should state the fine and what was kept: ${bust}`);
     },
   },
   {
@@ -4098,6 +4099,7 @@ const scenarios: Scenario[] = [
       expect(!buyFrontBusiness({ ...c, dirtyCash: 10 ** 6, cleanCash: 0, bankCash: 0 }, h.sim.city, pawn.id).ok, 'only the first front can be bought with dirty cash');
 
       expect(h.observe().screen?.main?.label === 'Launder $7,500', `the Front should offer to launder: ${JSON.stringify(h.observe().screen)}`);
+      h.wait(SETTLE_SEC); // a press right after buying counts as a double press
       h.press('interact');
       expect(dirty() === 0 && bank() === 0 && c.frontSafes[front.id].dirty === 7500, `the drop should sit in the safe first: bank ${bank()}`);
       // the daily cap: only what's left of $10,000 goes through, then the counter refuses
@@ -4751,6 +4753,38 @@ const scenarios: Scenario[] = [
         expect(count > 0 && count < fleet.cars.length, 'submit only cars near the camera');
         expect(batches.filter(b => b.visible && b.geometry instanceof THREE.CylinderGeometry &&
           b.count === 4*count).length === 2, 'restore tyres and hubs with the visible cars');
+      } finally { view.dispose(); }
+    },
+  },
+  {
+    name: 'traffic (#238): a car close by shows its cabin and one driver through clear glass, and a far one neither',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 2);
+      const part = (name: string, material: string) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(), Object.assign(new THREE.MeshStandardMaterial(), { name: material }));
+        return Object.assign(new THREE.Group(), { name }).add(mesh);
+      };
+      const scene = new THREE.Group().add(part('body', 'skin'), part('glass', 'glass'), part('cabin', 'vinyl'));
+      const load = () => ({ then: (use: (m: THREE.Group) => void) => (use(scene), Promise.resolve()) }) as unknown as Promise<THREE.Group>;
+      const [seats, clothes, clear] = [0, 1, 2].map(() => new THREE.MeshStandardMaterial());
+      const view = new TrafficMeshes(2, load, { range: 28, drivers: () => [new THREE.BoxGeometry(), new THREE.BoxGeometry()], driverMaterial: () => clothes, material: () => seats, glass: () => clear });
+      const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+      const shown = (want: (m: THREE.Material) => boolean) => view.root.children.reduce((n, o) => n + (o instanceof THREE.InstancedMesh && want(o.material) ? o.count : 0), 0);
+      const dark = (m: THREE.Material) => m instanceof THREE.MeshStandardMaterial && m.color.getHex() === 0x22323f;
+      try {
+        const [near, far] = fleet.cars;
+        for (const [car, z] of [[near, -10], [far, -60]] as const) {
+          Object.assign(car.pos, { x: 0, y: 0, z });
+          car.previous = { ...car.previous, x: 0, z };
+        }
+        camera.position.set(0, 1.5, 0);
+        view.update(fleet.cars, 1, 0, 12, camera);
+        expect(shown((m) => m === clear) === 1 && shown((m) => m === seats) === 1 && shown((m) => m === clothes) === 1, 'the near car needs clear glass, seats and one driver');
+        expect(shown(dark) === 1, `the far car alone should have dark glass, not ${shown(dark)}`);
+        camera.translateZ(60); // backs away from both
+        view.update(fleet.cars, 1, 0, 12, camera);
+        expect(!shown((m) => m === clear || m === seats || m === clothes) && shown(dark) === 2, 'from afar both should be dark');
       } finally { view.dispose(); }
     },
   },

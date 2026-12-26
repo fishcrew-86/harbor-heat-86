@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HALL_COLUMNS, HALL_COLUMN_LINE, HALL_FLAGPOLES } from '../data/cityHall';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, pilasters, tileFloor, type WallStyle } from './landmarkArt';
@@ -121,11 +122,11 @@ export function dressCityHall(group: THREE.Group): void {
 
   // Grand North Portico (6 fluted limestone columns, pediment, entablature, lanterns)
   box(granite, 21.6, 0.16, 4.4, 0, 0.08, -13.1); // portico stone apron
-  for (const x of [-9.4, -6.0, -2.7, 2.7, 6.0, 9.4]) {
-    if (front.art('lm_column', x, 0.16, -14.6)) continue;
-    box(limestone, 0.95, 0.45, 0.95, x, 0.38, -14.6); // plinth base
-    cyl(limestone, 0.34, 6.2, x, 3.7, -14.6, 12); // shaft
-    box(limestone, 0.98, 0.35, 0.98, x, 6.95, -14.6); // capital
+  for (const x of HALL_COLUMNS) {
+    if (front.art('lm_column', x, 0.16, HALL_COLUMN_LINE)) continue;
+    box(limestone, 0.95, 0.45, 0.95, x, 0.38, HALL_COLUMN_LINE); // plinth base
+    cyl(limestone, 0.34, 6.2, x, 3.7, HALL_COLUMN_LINE, 12); // shaft
+    box(limestone, 0.98, 0.35, 0.98, x, 6.95, HALL_COLUMN_LINE); // capital
   }
   box(limestone, 21.8, 0.95, 4.8, 0, 7.6, -13.2); // portico entablature slab
   box(gold, 21.9, 0.1, 4.9, 0, 7.12, -13.2); // gold trim frieze
@@ -152,12 +153,12 @@ export function dressCityHall(group: THREE.Group): void {
   light(0xffe0a8, 4, 9, 16.4, 3.4, 0);
 
   // Twin flagpoles flanking the portico
-  for (const [x, flagCol] of [[-12.8, 0x2a4f8f], [12.8, 0xb83030]] as const) {
-    box(granite, 0.8, 0.5, 0.8, x, 0.25, -14.6);
-    cyl(steel, 0.06, 8.6, x, 4.7, -14.6, 8);
-    cyl(gold, 0.13, 0.22, x, 9.05, -14.6, 8);
-    box(std(flagCol, 0.8), 1.65, 0.95, 0.05, x + 0.85, 8.35, -14.6);
-    box(gold, 0.45, 0.45, 0.06, x + 0.85, 8.35, -14.6);
+  for (const [x, flagCol] of [[HALL_FLAGPOLES[0], 0x2a4f8f], [HALL_FLAGPOLES[1], 0xb83030]]) {
+    box(granite, 0.8, 0.5, 0.8, x, 0.25, HALL_COLUMN_LINE);
+    cyl(steel, 0.06, 8.6, x, 4.7, HALL_COLUMN_LINE, 8);
+    cyl(gold, 0.13, 0.22, x, 9.05, HALL_COLUMN_LINE, 8);
+    box(std(flagCol, 0.8), 1.65, 0.95, 0.05, x + 0.85, 8.35, HALL_COLUMN_LINE);
+    box(gold, 0.45, 0.45, 0.06, x + 0.85, 8.35, HALL_COLUMN_LINE);
   }
 
   // Tall mullioned civic windows on all 4 facades

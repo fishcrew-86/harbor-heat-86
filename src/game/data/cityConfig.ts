@@ -57,7 +57,7 @@ export const CITY_CONFIG: CityConfig = {
   gantries: [
     // Bold skyline-readable street & district overhead gantries
     { id: 'gantry_central_city', label: 'CHROME BLVD', sublabel: 'HARBOR CREDIT ROW ↑  |  NEON PIER ↓', x: 0, baseY: 0, z: -26, spanWidth: 20, height: 7.5, yaw: 0, color: 0x1e3a5f },
-    { id: 'gantry_midtown_west', label: 'CHROME ALLEY', sublabel: 'LAUNDROMAT ROW & FENCE', x: -64, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x7c2d12 },
+    { id: 'gantry_midtown_west', label: 'CHROME ALLEY', sublabel: 'LAUNDROMAT ROW & FENCE', x: -69, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x7c2d12 },
     { id: 'gantry_midtown_east', label: 'INDUSTRIAL LABS', sublabel: 'SYNCHEM & FREIGHT DOCK', x: 64, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x164e63 },
     { id: 'gantry_outskirts_hq', label: 'OUTSKIRTS SETTLEMENT', sublabel: 'GARAGE BAYS 1-4  ·  CHOP SHOP  ·  FREIGHT YARD', x: 0, baseY: 0, z: 112, spanWidth: 22, height: 8.5, yaw: 0, color: 0x065f46 },
   ],

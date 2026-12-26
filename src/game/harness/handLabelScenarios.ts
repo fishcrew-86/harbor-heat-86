@@ -10,7 +10,7 @@ export const handLabelScenarios: { name: string; run: () => void }[] = [{
     }
     is(handLabel({ kind: 'cash_dirty', label: ITEM_TEMPLATES.cash_dirty.label }), ITEM_TEMPLATES.cash_dirty.label);
     is(handLabel({ kind: 'cash_dirty', label: '$1,250 Dirty Cash' }), '$1,250 Dirty Cash');
-    is(handLabel({ kind: 'garbage_bag', label: 'Garbage Bag (3/5)' }), 'Garbage Bag (3/5)');
+    is(handLabel({ kind: 'garbage_bag', label: 'Community Service Bag (3/5)' }), 'Service Bag (3/5)');
     is(handLabel({ kind: 'moving_box', label: 'Moving Box' }), 'Moving Box');
   },
 }];

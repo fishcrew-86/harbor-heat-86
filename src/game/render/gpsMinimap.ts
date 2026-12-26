@@ -8,6 +8,7 @@ import { querySupportSurface } from '../sim/math';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
 import { drawLevel, drawTunnelExits, drawTunnels, isUnder, showsTunnels, TUNNEL_COLOR } from './gpsTunnels';
+import { fitToWindow } from './fitToWindow';
 
 /**
  * Corner GPS minimap (ADR-011). North-up, centred on the player, with the road route to the pinned waypoint.
@@ -354,6 +355,7 @@ export class GpsMinimap {
     legend.append(this.crewKey);
     this.overlay.append(toolbar, help, legend);
     container.appendChild(this.overlay);
+    window.addEventListener('resize', () => requestAnimationFrame(() => { if (this.open) fitToWindow(this.overlay); }));
     this.overlay.addEventListener('cancel', (event) => {
       event.preventDefault();
       this.toggleOverlay(false);
@@ -435,6 +437,7 @@ export class GpsMinimap {
       Object.assign(canvas.style, { position: 'absolute', width: 'clamp(112px, 17vw, 230px)', display: '', touchAction: '' });
       this.overlay.parentElement?.insertBefore(canvas, this.overlay);
     }
+    if (open) fitToWindow(this.overlay);
   }
 
   private readonly fitFullMap = (): void => {
