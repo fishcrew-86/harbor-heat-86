@@ -40,6 +40,11 @@ interface Spark {
  */
 export class GunFx {
   private readonly crosshair: HTMLDivElement;
+  /** Fully aimed down iron sights in first person: the gun's own sights are the aim, so the crosshair steps aside (hit markers still show) */
+  public sightsUp = false;
+  /** Fully aimed through a scope in first person: the screen becomes the scope view (the crosshair is its reticle) */
+  public scopedUp = false;
+  private readonly scope: HTMLDivElement;
   private lastSeq = -1;
   private lastLocalShotSec = -Infinity;
   /** When each gun last fired, by item id */
@@ -50,6 +55,8 @@ export class GunFx {
   private lastSuppressor: { gunId: string; state: ItemEntity['suppressor'] } | undefined;
   private hitMarkSec = -Infinity;
   private hitMarkKill = false;
+  /** Where your own shots leave when the gun you see isn't the body's (the first-person gun, #650) */
+  public localMuzzle: ((out: THREE.Vector3) => THREE.Vector3 | null) | null = null;
 
   private readonly flashLight: THREE.PointLight;
   private readonly streak: ShotStreak;
@@ -74,6 +81,9 @@ export class GunFx {
     this.crosshair.className = 'hh-crosshair';
     this.crosshair.innerHTML = '<i class="hh-ch-dot"></i><i class="hh-ch-l"></i><i class="hh-ch-r"></i><i class="hh-ch-t"></i><i class="hh-ch-b"></i><i class="hh-ch-x"></i>';
     overlayRoot.appendChild(this.crosshair);
+    this.scope = document.createElement('div');
+    this.scope.className = 'hh-scope';
+    overlayRoot.prepend(this.scope); // first, so the HUD draws over the scope's dark surround
     const style = document.createElement('style');
     style.textContent = `
       .hh-crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 30; display: none; --gap: 9px; }
@@ -88,6 +98,11 @@ export class GunFx {
       .hh-crosshair.hh-hit .hh-ch-x { display: block; }
       .hh-crosshair.hh-kill .hh-ch-x { color: #ff4d4d; }
       .hh-crosshair.hh-aim { --gap: 5px; }
+      .hh-crosshair.hh-sights i:not(.hh-ch-x) { display: none; }
+      .hh-scope { position: absolute; inset: 0; pointer-events: none; display: none;
+        background: radial-gradient(circle at 50% 50%, transparent 0, transparent 41vh, #0b0d10 41.6vh, #0b0d10 43vh, rgba(4,5,7,0.96) 43.4vh); }
+      .hh-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 82vh; height: 82vh; transform: translate(-50%, -50%); border-radius: 50%;
+        box-shadow: inset 0 0 6vh rgba(0,0,0,0.55); }
       .hh-crosshair.hh-hip i:not(.hh-ch-x) { opacity: 0.75; }
     `;
     overlayRoot.appendChild(style);
@@ -102,7 +117,7 @@ export class GunFx {
   }
 
   /** How the agent's rig should hold its gun this frame. */
-  public gunPose(agent: AgentState, snap: SimSnapshot, simSec: number): 'none' | 'concealed' | 'low' | 'aim' {
+  public gunPose(agent: AgentState, snap: Pick<SimSnapshot, 'items' | 'shotEvents'>, simSec: number): 'none' | 'concealed' | 'low' | 'aim' {
     if (agent.vehicleId) return 'none';
     const heldId = agent.slots[agent.activeSlot];
     if (!heldId) return 'none';
@@ -135,6 +150,7 @@ export class GunFx {
     const pose = this.gunPose(me, snap, simSec);
     const visible = showCrosshair && !me.maskUp && pose !== 'none' && pose !== 'concealed' && me.alive;
     this.crosshair.style.display = visible ? 'block' : 'none';
+    this.scope.style.display = visible && this.scopedUp && me.aiming ? 'block' : 'none';
     if (visible) {
       const hitAge = simSec - this.hitMarkSec;
       const hit = hitAge >= 0 && hitAge < HIT_MARK_SEC;
@@ -142,11 +158,12 @@ export class GunFx {
       this.crosshair.classList.toggle('hh-kill', hit && this.hitMarkKill);
       this.crosshair.classList.toggle('hh-aim', Boolean(me.aiming));
       this.crosshair.classList.toggle('hh-hip', !me.aiming);
+      this.crosshair.classList.toggle('hh-sights', this.sightsUp && Boolean(me.aiming));
     }
   }
 
   public setVisible(visible: boolean): void {
-    if (!visible) this.crosshair.style.display = 'none';
+    if (!visible) this.crosshair.style.display = this.scope.style.display = 'none';
   }
 
   /**
@@ -241,12 +258,16 @@ export class GunFx {
     if (gun && local) this.cues = (ACTION_CUES[ev.gun] ?? []).map(([sec, sfx]) => ({ atSec: simSec + sec, sfx, gunId: gun.id, reload: false }));
     const rig = gun ? itemRigs.get(gun.id) : undefined;
     const mesh = rig?.root;
-    if (mesh?.visible) {
+    // through the scope: no gun on screen, so no flash; the tracer starts well down range, clear of the scope view
+    const scopedShot = local && this.scopedUp;
+    // first person: from the gun on screen, which is drawn in front of everything, so the tracer starts clear of it
+    const near = scopedShot || Boolean(local && this.localMuzzle?.(from));
+    if (!near && mesh?.visible) {
       // The pose was set this frame, so refresh the world matrix before reading the muzzle from it.
       mesh.updateWorldMatrix(true, false);
       rig?.gun?.muzzle(from);
     }
-    this.drawShot(ev, this.streak, from, simSec);
+    this.drawShot(ev, this.streak, from, simSec, near, scopedShot ? 2 : near ? 0.25 : 0);
     if (local && ev.hit === 'agent') {
       this.hitMarkSec = simSec;
       this.hitMarkKill = ev.killed;
@@ -255,9 +276,9 @@ export class GunFx {
   }
 
   /** The streak from the muzzle and the sparks where it lands */
-  private drawShot(ev: ShotEvent, streak: ShotStreak, from: THREE.Vector3, simSec: number): void {
+  private drawShot(ev: ShotEvent, streak: ShotStreak, from: THREE.Vector3, simSec: number, near = false, lead = 0): void {
     const bullets = [{ to: ev.to, hit: ev.hit }, ...(ev.pellets ?? [])].map(({ to, hit }) => ({ to: new THREE.Vector3(to.x, to.y, to.z), hit }));
-    streak.fire(from, bullets.map((b) => b.to), ev.suppressed, simSec);
+    streak.fire(from, bullets.map((b) => b.to), ev.suppressed, simSec, near, lead);
     for (const { to, hit } of bullets) {
       if (hit === 'none') continue;
       const isFlesh = hit === 'agent';

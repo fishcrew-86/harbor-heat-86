@@ -243,7 +243,8 @@ export const SITES: Site[] = [
     tierHint: 'quick_stop',
     nodes: {
       shakedown: { x: -76, baseY: 0, z: 14, yaw: 0 },
-      loan_shark: { x: -76, baseY: 0, z: 18, yaw: 0 },
+      // indoors, on the customer's side of the desk in the pawn shop's back office (#317)
+      loan_shark: { x: -92.8, baseY: 0, z: 14, yaw: -Math.PI / 2 },
       counter: { x: -76, baseY: 0, z: 22, yaw: 0 },
     },
   },

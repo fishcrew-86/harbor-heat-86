@@ -33,6 +33,8 @@ export interface GunModel {
   /** Pistol action: 0 closed, 1 slide fully back with the hammer cocked */
   cycle: (back: number) => void;
   setSuppressed: (fitted: boolean) => void;
+  /** A named moving part of the loaded model (slide, bolt, pump, mag, trigger), or undefined before it loads */
+  part: (name: string) => THREE.Object3D | undefined;
 }
 
 const SLIDE_TRAVEL = 0.042;
@@ -93,6 +95,7 @@ export function createGunModel(kind: GunKind, suppressed = false): GunModel {
 
   return {
     root,
+    part: (name) => part(name),
     muzzle: (out) => {
       const tip = part(suppressed ? 'muzzle_suppressed' : 'muzzle');
       return tip ? tip.getWorldPosition(out) : root.localToWorld(out.set(0, 0.055, 0.178));

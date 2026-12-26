@@ -17,11 +17,13 @@ const round = (n: number) => Math.round(n * 100) / 100;
 export class SharedPolice {
   private readonly chasedAt = new Map<string, number>();
 
-  news(local: AgentState, agents: readonly AgentState[], vehicles: readonly VehicleState[], now: number): { police?: CruiserWire[] } {
+  /** `leftBy`: whether an officer of this car is out of it on foot, after you (#461) */
+  news(local: AgentState, agents: readonly AgentState[], vehicles: readonly VehicleState[], now: number, leftBy: (carId: string) => boolean = () => false): { police?: CruiserWire[] } {
     const near: { car: VehicleState; away: number }[] = [];
     for (const car of vehicles) {
-      const cop = car.archetype === 'police' && !car.disabled && car.driverId ? agents.find((a) => a.id === car.driverId) : undefined;
-      if (!cop?.isPolice || !cop.alive) continue;
+      if (car.archetype !== 'police' || car.disabled) continue;
+      const cop = car.driverId ? agents.find((a) => a.id === car.driverId) : undefined;
+      if (car.driverId ? !cop?.isPolice || !cop.alive : !leftBy(car.id)) continue;
       if (car.sirenActive) this.chasedAt.set(car.id, now);
       if (now - (this.chasedAt.get(car.id) ?? -Infinity) <= LINGER_SEC) near.push({ car, away: distXZ(car.pos, local.pos) });
     }

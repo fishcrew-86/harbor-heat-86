@@ -157,6 +157,8 @@ export class CrewLink implements RoomTransport {
       case 'chat_event':
       case 'bridge_smashed':
       case 'shot':
+      case 'till_claim':
+      case 'tills':
       case 'loot_added':
       case 'loot_taken':
       case 'loot_refused':
@@ -206,6 +208,10 @@ export class CrewLink implements RoomTransport {
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
       case 'shot':
         return { type: 'shot', shot: msg.shot };
+      case 'till_claim':
+        return { type: 'till_claim', shopId: msg.shopId, visit: msg.visit };
+      case 'tills':
+        return { type: 'tills', tills: msg.tills };
       case 'loot_drop':
       case 'loot_take':
       case 'loot_got':

@@ -1,3 +1,4 @@
+import { besideTraffic } from './carTheftScenarios';
 import { readFileSync } from 'node:fs';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { ItemEntity, ItemKind, Vec3 } from '../data/types';
@@ -155,6 +156,20 @@ export const savedSessionScenarios = [
     }
     p.h.wait(1);
     expect(near(p.me.pos, spot, 0.3), 'and you stay there');
+  }),
+
+  scenario('a stolen traffic car and a recently emptied till survive a reload', (p) => {
+    besideTraffic(p.h);
+    p.h.press('interact');
+    const car = p.sim.getLocalVehicle();
+    expect(car?.isStolen, 'expected to be driving a stolen car');
+    const shop = p.sim.city.buildings.find(b => b.interior?.role === 'quick_stop')!.id;
+    (p.career.tills ??= {})[shop] = { visit: 2, readyIn: 60 };
+    p.reload();
+    const restored = p.sim.getLocalVehicle();
+    expect(p.resumed && restored?.isStolen && restored.id === car.id, 'resume should keep the stolen car and driver');
+    const till = p.career.tills?.[shop];
+    expect(till?.visit === 2 && till.readyIn === 60, 'resume should preserve the till visit and cooldown');
   }),
 
   scenario('driving with cargo: the car is parked where it was, cargo aboard, you at the wheel', (p) => {

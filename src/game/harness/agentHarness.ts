@@ -58,6 +58,8 @@ export interface HoldInput {
   aim?: boolean;
   /** Hold the trigger: automatic guns keep firing */
   fire?: boolean;
+  /** Click the trigger once at the start (a single shot from any gun), e.g. while holding aim */
+  click?: boolean;
   /** Hold [X] (#545): one mask-up a call, or carries on with the one that is running */
   mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
@@ -65,7 +67,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'pay_debt' | 'text:accept' | 'text:decline';
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline';
 
 export interface PointOfInterest {
   id: string;
@@ -250,6 +252,7 @@ export class AgentHarness {
       inp.sprint = Boolean(input.sprint);
       inp.aim = Boolean(input.aim);
       inp.fireHeld = Boolean(input.fire);
+      inp.fireSidearm = Boolean(input.click) && i === 0;
       inp.maskHeld = Boolean(input.mask);
       inp.toggleMask = inp.maskHeld && i === 0;
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
@@ -264,7 +267,6 @@ export class AgentHarness {
     const s = this.sim;
     if (action.startsWith('freight:')) s.hideoutAcceptFreightJob(Number(action.slice(8)));
     else if (action === 'accept_freight') s.hideoutAcceptFreightJob();
-    else if (action === 'pay_debt') s.payDebt();
     else if (action === 'text:accept' || action === 'text:decline') {
       const text = s.streetOrders.inbox.offers.find((o) => o.status === 'pending');
       if (!text) throw new Error('No unanswered text on the phone.');
@@ -328,6 +330,8 @@ export class AgentHarness {
       pois.push({ id: br.id, name: br.name, kind: 'exit_bridge', x: br.x, y: br.topY, z: br.z });
     }
     for (const gb of city.garageBays) pois.push({ id: `bay_${gb.bayIndex}`, name: `Garage Bay ${gb.bayIndex} apron`, kind: 'garage_bay', x: gb.x, y: 0, z: gb.z });
+
+    if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
 
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));
@@ -800,7 +804,7 @@ export class AgentHarness {
     };
     const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
-    const counter = { bank: 'bank_counter', precinct: 'impound_counter' }[id];
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
     const at = placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
@@ -834,6 +838,21 @@ export class AgentHarness {
   public cheatCash(clean?: number, dirty?: number): void {
     if (clean !== undefined) this.sim.career.cleanCash = clean;
     if (dirty !== undefined) this.sim.career.dirtyCash = dirty;
+  }
+
+  /** Park a police (or hostile gang) car, stopped, 10 m ahead of you: test setup for the on-foot crews (#461) */
+  public cheatSummonCrew(kind: 'police' | 'gang'): string | null {
+    const me = this.sim.getLocalAgent();
+    const bot = this.sim.agents.find((a) => a.isBot && !a.isFleetDriver && a.alive && a.vehicleId && (kind === 'police' ? a.isPolice : !!a.gang));
+    const car = bot && this.sim.vehicles.find((v) => v.id === bot.vehicleId);
+    if (!bot || !car) return null;
+    car.pos = { x: me.pos.x + Math.sin(me.yaw) * 10, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * 10 };
+    car.yaw = me.yaw + Math.PI / 2;
+    car.vel = { x: 0, y: 0, z: 0 };
+    car.speed = 0;
+    bot.pos = { ...car.pos };
+    if (kind === 'gang') bot.botHostileToLocal = true;
+    return bot.id;
   }
 
   public cheatHeat(heat: number): void {

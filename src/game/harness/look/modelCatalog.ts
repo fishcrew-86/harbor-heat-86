@@ -51,7 +51,7 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   ...Object.fromEntries(Array.from({ length: 24 }, (_, id) => [`pedestrian:${id}`, () => person({ id })])),
 };
 
-const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'street_package', 'vault_duffel', 'smuggle_crate', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge',
+const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'organ_cooler', 'street_package', 'vault_duffel', 'smuggle_crate', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge', 'rat_pen',
   'moving_box', 'moving_crate', 'power_cooler', 'tool_locker', 'laptop', 'fleet_screen', 'key_rack'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', 'fare', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
@@ -169,6 +169,8 @@ export async function buildModel(id: string): Promise<THREE.Object3D> {
     const rig = itemRig.root;
     // a printer is shown working, with its tray part full
     if (isPrinter(rawArg as ItemKind)) itemRig.syncPrinter?.({ stored: 600, printedToday: 600, status: 'printing' }, true);
+    // and a pen with rats of both kinds, a litter, feed and a few boxes
+    itemRig.syncRats?.({ feedSec: 220, feed: 'premium', litterSec: 60, litterAteChow: false, grown: { feeder: 5, fancy: 4 }, boxed: { feeder: 6, fancy: 9 }, status: 'breeding' }, 1);
     await gunModelsSettled();
     const box = new THREE.Box3().setFromObject(rig, true);
     const holder = new THREE.Group();

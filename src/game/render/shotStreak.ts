@@ -24,6 +24,7 @@ export class ShotStreak {
   private readonly flash = new THREE.Mesh(flashGeo, this.flashMat);
   private tracerT0 = -Infinity;
   private flashT0 = -Infinity;
+  private near = false;
 
   constructor(scene: THREE.Scene, private readonly light: THREE.PointLight, pellets: number) {
     for (let i = 0; i < pellets; i++) this.tracers.push(new THREE.Mesh(tracerGeo, this.tracerMat));
@@ -34,7 +35,12 @@ export class ShotStreak {
     }
   }
 
-  public fire(from: THREE.Vector3, ends: THREE.Vector3[], suppressed: boolean, simSec: number): void {
+  /**
+   * `near`: from the first-person gun, under a metre from the camera. It draws its own flash on its muzzle, so only the
+   * light is ours. `lead`: how far down the shot the tracers start, in metres.
+   */
+  public fire(from: THREE.Vector3, ends: THREE.Vector3[], suppressed: boolean, simSec: number, near = false, lead = 0): void {
+    this.near = near;
     this.tracerT0 = simSec;
     this.tracers.forEach((tracer, i) => {
       const len = ends[i] ? from.distanceTo(ends[i]) : 0;
@@ -42,7 +48,9 @@ export class ShotStreak {
       if (!tracer.userData.live) return;
       tracer.position.copy(from);
       tracer.lookAt(ends[i]);
-      tracer.scale.set(1, 1, len);
+      const skip = Math.min(lead, len / 2);
+      tracer.translateZ(skip);
+      tracer.scale.set(1, 1, len - skip);
     });
     this.flash.position.copy(from);
     this.flash.lookAt(ends[0]);
@@ -50,6 +58,8 @@ export class ShotStreak {
     this.flashT0 = suppressed ? -Infinity : simSec; // a suppressor hides the flash
     if (suppressed) return;
     this.light.position.copy(from);
+    // the gun is right under the light: a metre down the shot it lights the scene instead
+    if (near) this.light.position.add(ends[0].clone().sub(from).normalize());
     this.light.userData.streak = this;
   }
 
@@ -61,8 +71,8 @@ export class ShotStreak {
 
     const fa = simSec - this.flashT0;
     const on = fa >= 0 && fa < FLASH_SEC;
-    this.flash.visible = on;
-    if (this.light.userData.streak === this) this.light.intensity = on ? 11 * (1 - fa / FLASH_SEC) : 0;
+    this.flash.visible = on && !this.near;
+    if (this.light.userData.streak === this) this.light.intensity = on ? 11 * (this.near ? 0.3 : 1) * (1 - fa / FLASH_SEC) : 0;
     if (!on) return;
     this.flashMat.opacity = 1 - fa / FLASH_SEC;
     this.flash.scale.setScalar(0.8 + fa * 8);

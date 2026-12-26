@@ -31,7 +31,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.sim.wakeAtBed(); // the starter mattress
       furnish(h, 'fleet_screen', 'key_rack', 'lockbox', 'tool_locker');
       h.cheatCash(20000, 20000);
-      const ids: StationId[] = ['laptop', 'tool_locker', 'key_rack', 'cash_stash', 'hidden_safe', 'bed', 'fleet_screen', 'front', 'bank', 'fence', 'precinct', 'keypad'];
+      const ids: StationId[] = ['laptop', 'tool_locker', 'key_rack', 'cash_stash', 'hidden_safe', 'bed', 'fleet_screen', 'front', 'bank', 'fence', 'precinct', 'keypad', 'loan_shark'];
       for (const id of ids) {
         h.cheatStation(id);
         // stand where the cheat put you and open it for real
