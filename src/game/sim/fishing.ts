@@ -1,5 +1,5 @@
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, CareerEconomyState, CityConfig, Vec3 } from '../data/types';
+import type { AgentState, CareerEconomyState, CityConfig } from '../data/types';
 import { saveCareerToStorage } from '../modes/economy';
 import { distXZ } from './math';
 
@@ -21,7 +21,7 @@ export function saleValue({ fish }: CareerEconomyState) {
 
 export class Fishing {
   readonly spots: ReturnType<typeof fishingSpots>;
-  cast: { spot: Vec3 & { direction: number }; age: number; bite: number } | null = null;
+  cast: { spot: ReturnType<typeof fishingSpots>[number]; age: number; bite: number } | null = null;
   roll = Math.random;
   constructor(city: CityConfig) {
     this.spots = fishingSpots(city);

@@ -199,7 +199,7 @@ interface Scenario {
   /** World seed; defaults to 1337. Use the seed from an issue's repro to replay it. */
   seed?: number;
   city?: typeof createNorthExchange;
-  run: (h: AgentHarness) => void;
+  run: (h: AgentHarness) => void | Promise<void>;
 }
 
 const scenarios: Scenario[] = [
@@ -6775,13 +6775,13 @@ interface ScenarioResult {
   ms: number;
 }
 
-function runSingleScenario(sc: Scenario): ScenarioResult {
+async function runSingleScenario(sc: Scenario): Promise<ScenarioResult> {
   const roomId = `scenario-${sc.name.length}`;
   const sim = sc.city ? new GameSimulation(roomId, undefined, sc.city()) : undefined;
   const h = new AgentHarness({ seed: sc.seed ?? 1337, roomId, sim });
   const t0 = Date.now();
   try {
-    sc.run(h);
+    await sc.run(h);
     const ms = Date.now() - t0;
     return { ok: true, output: `PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${ms}ms)`, ms };
   } catch (err) {
@@ -6839,9 +6839,9 @@ for (const file of discoveredFiles) {
 }
 
 if (!isMainThread && parentPort) {
-  parentPort.on('message', (msg: { type: string; index?: number }) => {
+  parentPort.on('message', async (msg: { type: string; index?: number }) => {
     if (msg.type === 'run' && typeof msg.index === 'number') {
-      const res = runSingleScenario(scenarios[msg.index]);
+      const res = await runSingleScenario(scenarios[msg.index]);
       parentPort!.postMessage({ type: 'done', index: msg.index, ...res });
     } else if (msg.type === 'exit') {
       process.exit(0);
@@ -6858,7 +6858,7 @@ if (!isMainThread && parentPort) {
   if (serial || selected.length <= 2) {
     let failed = 0;
     for (const { sc } of selected) {
-      const res = runSingleScenario(sc);
+      const res = await runSingleScenario(sc);
       console.log(res.output);
       if (!res.ok) failed++;
     }

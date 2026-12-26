@@ -1,6 +1,7 @@
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, tickTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
 import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
 import type { PlayerSession } from './playerSession';
+import type { SavedSession } from './savedSession';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
 import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
@@ -14,7 +15,10 @@ import type { FleetContract } from '../data/types';
 import { dropOverSide, floatingInReach } from './afloat';
 import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
+import { StreetOrderRuns } from './streetOrderRuns';
+import type { StreetOrder } from './streetOrders';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
+import { createWelcomeModule } from './welcomeTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
@@ -192,6 +196,8 @@ export interface SimSnapshot {
   career: CareerEconomyState;
   townClock: TownClock;
   taxi: TaxiShift | null;
+  /** The street order the job card shows (#3) */
+  streetOrder: StreetOrder | null;
   nextContract: typeof dispatchJobs[number];
   policeStop: PoliceStop | null;
   activeHeist: ActiveHeistProgress | null;
@@ -503,6 +509,8 @@ export class GameSimulation {
   /** The screens that usable items open with [E] (#542) */
   public readonly screens = new ItemScreens(this);
   public taxi: TaxiShift | null = null;
+  /** Customers texting the burner phone (#3) */
+  public readonly streetOrders = new StreetOrderRuns(this);
 
   public taxiAction(action: TaxiAction) {
     this.dispatchCommand(this.localPlayerId, { type: 'taxi', payload: action });
@@ -592,7 +600,17 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(this.streetOrders);
+    this.registerModule(createWelcomeModule(this));
     this.resetWorld();
+  }
+
+  private playerName = '';
+
+  /** The name friends see (#563); '' keeps the default one */
+  public setPlayerName(name: string): void {
+    this.playerName = name;
+    if (name) this.getLocalAgent().name = name;
   }
 
   public getLocalAgent(): AgentState {
@@ -1579,7 +1597,7 @@ export class GameSimulation {
     saveCareerToStorage(this.career);
   }
 
-  private removeFreight(item: ItemEntity) {
+  public removeFreight(item: ItemEntity) {
     const holder = this.agents.find(a => a.id === item.holderId);
     if (holder) holder.slots = holder.slots.map(id => id === item.id ? null : id);
     const van = this.vehicles.find(v => v.id === item.inVehicleTrunkId);
@@ -1855,10 +1873,16 @@ export class GameSimulation {
     const local = this.getLocalAgent();
     if (c.restedSec > 0) local.health = 120;
     const bed = activeEssential(c, true);
-    if (!bed) return;
     const car = this.vehicles.find(v => v.id === local.vehicleId);
     if (car) car.driverId = null;
     local.vehicleId = null;
+    if (!bed) {
+      // The bed is packed or sold. You're still at home, not in the car at the garage you started in.
+      local.pos = resolveCityPlacementVec3(this.city, 'hideout_agent_return');
+      local.yaw = findPlacement(this.city.sites, this.city.placements.hideout_agent_return)?.node.yaw ?? local.yaw;
+      local.insideBuildingId = getContainingInteriorBuilding(this.city, local.pos)?.id ?? null;
+      return;
+    }
     local.insideBuildingId = home.id;
     // Stand beside the mattress, including when the player places it against a wall.
     const sides = [1, -1].map(sign => ({
@@ -1963,7 +1987,7 @@ export class GameSimulation {
   public hideableInHands(local: AgentState): ItemEntity | null {
     const held = local.slots
       .map((id) => (id ? this.items.find((i) => i.id === id) : undefined))
-      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && !isGun(i.kind));
+      .filter((i): i is ItemEntity => !!i && isIllicit(i.kind) && i.kind !== 'cash_dirty' && !isGun(i.kind) && !i.freightJobId);
     const active = local.slots[local.activeSlot];
     return held.find((i) => i.id === active) ?? held[0] ?? null;
   }
@@ -2708,7 +2732,7 @@ export class GameSimulation {
 
     const localAgent: AgentState = {
       id: LOCAL_AGENT_ID,
-      name: `Runner-01 (Bay ${this.career.bayIndex})`,
+      name: this.playerName || `Runner-01 (Bay ${this.career.bayIndex})`,
       isLocal: true,
       isBot: false,
       isPolice: false,
@@ -2841,7 +2865,11 @@ export class GameSimulation {
     if (refund > 0) this.sandbox.pushEvent(`Your old hideout racks were bought back: $${refund.toLocaleString()} Dirty Cash is in your stash. Buy money printers on your laptop.`, 'gold');
   }
 
+  /** Writes the running game into its save (savedSession.ts); only the browser and its tests have one */
+  public session?: SavedSession;
+
   public step(input: PlayerInput, dt: number): void {
+    this.session?.beginStep();
     this.elapsedSec += dt;
     this.sandbox.tick(dt);
 
@@ -2944,7 +2972,7 @@ export class GameSimulation {
         this.setDownHeld(local, 'Dropped');
       }
 
-      if (input.interact && !onScreen && !fishing && !this.interactOrder()) {
+      if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
         const victim = this.victimInReach(local);
         if (victim) this.robHold = { id: victim.id, sec: 0 };
         else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
@@ -3335,6 +3363,7 @@ export class GameSimulation {
       this.career.blockedBridgeIds,
       dt
     );
+    this.session?.endStep();
   }
 
   /** [R] on foot: swaps in rounds from the spare magazines. Putting the gun away or getting in a car stops it. */
@@ -4500,6 +4529,14 @@ export class GameSimulation {
       return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
+    const street = this.streetOrders.prompt(local);
+    if (!street || street.startsWith('[E]')) return street ?? this.promptBesideOrders(local);
+    // no free hand for the package: [E] still does whatever else is here, so say that first
+    const other = this.promptBesideOrders(local);
+    return other?.startsWith('[E]') ? `${other} · ${street}` : street;
+  }
+
+  private promptBesideOrders(local: AgentState): string | null {
     const delivery = this.orderAction(local);
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.vehicles, this.items);
@@ -4672,6 +4709,7 @@ export class GameSimulation {
       career: this.career,
       townClock: { ...this.townClock },
       taxi: this.taxi,
+      streetOrder: this.streetOrders.current(),
       nextContract: dispatchJobs[0],
       policeStop: this.policeStop,
       radio: this.carRadio.now(),
