@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { createNearDetail, nearInstances } from '../render/nearDetail';
+import { shadersReady } from '../render/shaderWarmup';
 import { batchStaticMeshes } from '../render/staticBatcher';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -23,7 +24,24 @@ const read = (file: string): Gltf => {
 };
 
 /** The shared Blender model library (render/artModels.ts, #554) */
-export const artScenarios: { name: string; run: () => void }[] = [
+export const artScenarios: { name: string; run: () => void | Promise<void> }[] = [
+  {
+    name: 'loading: a stand-in thrown away while its shader compiles does not hold the game up for ever',
+    run: async () => {
+      const slow = new THREE.MeshStandardMaterial(), standIn = new THREE.MeshStandardMaterial();
+      let compiled = false;
+      const kept = new Map([slow, standIn].map((m) => [m, { currentProgram: { isReady: () => compiled } }]));
+      const renderer = { properties: { get: (m: THREE.Material) => kept.get(m as THREE.MeshStandardMaterial) ?? {} } } as unknown as THREE.WebGLRenderer;
+      let open = false;
+      const waiting = shadersReady(renderer, new Set([slow, standIn]), 5000).then(() => { open = true; });
+      kept.delete(standIn); // its model came
+      await new Promise((r) => setTimeout(r, 40));
+      expect(!open, 'it should still wait for the other shader');
+      compiled = true;
+      await waiting;
+      await shadersReady({ properties: { get: () => ({ currentProgram: { isReady: () => false } }) } } as unknown as THREE.WebGLRenderer, new Set([slow]), 30);
+    },
+  },
   {
     name: 'art: every library model has its own name and stays within the triangle budget',
     run: () => {

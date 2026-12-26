@@ -33,7 +33,7 @@ export const DEFAULT_HUSTLE_STATIONS: readonly HustleStationDef[] = [
   {
     id: 'chem_purifier',
     specialty: 'chemistry',
-    name: 'Synth-Chem Purifier',
+    name: 'SynChem Purifier',
     powerDraw: 2,
     costClean: 4800,
     recipes: [
@@ -105,7 +105,7 @@ export const DEFAULT_HUSTLE_STATIONS: readonly HustleStationDef[] = [
   {
     id: 'keycard_cloner',
     specialty: 'cyber_cloning',
-    name: 'Cyber Keycard Bench',
+    name: 'Keycard Duplicator',
     powerDraw: 1,
     costClean: 4200,
     recipes: [
