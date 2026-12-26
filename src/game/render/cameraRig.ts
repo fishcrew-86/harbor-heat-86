@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AgentState, DebugAngleId, DebugTargetId, VehicleState } from '../data/types';
 import { DRIVER_EYE, type DriverEye } from '../data/roadLayout';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { thinPropShift, type ThinOccluder } from './cameraThinProps';
 import { StuntCamera } from './stuntCamera';
 import {
   castCameraBoom,
@@ -81,6 +82,14 @@ const AIM_BOOM_UP = 1.78;
 const AIM_FOV_DROP = 12;
 /** Rate (1/s) the lens blends into and out of the aim framing. */
 const AIM_BLEND_RATE = 11;
+/**
+ * Thin props (#30): a lamp pole, tree trunk or sign post crossing the sight line to the player slides the
+ * on-foot lens sideways (at most THIN_SHIFT_MAX metres) until the pole passes beside the body instead of
+ * cutting it in half. The shift eases in at THIN_SHIFT_RATE and back out at THIN_SHIFT_RELEASE (1/s).
+ */
+const THIN_SHIFT_MAX = 1.1;
+const THIN_SHIFT_RATE = 5;
+const THIN_SHIFT_RELEASE = 2.2;
 /** Default vertical field of view; the chase preset widens it with speed. */
 const BASE_FOV = 58;
 const SCOPE_FOV = 11;
@@ -98,6 +107,12 @@ interface CameraPose {
  * covering the Two-Zone Bay Map (Exit Bridges, Outskirts Garage Bays, Canal Stunt Crossing, Garage Bridge, Ramps, Sedan).
  */
 export class CameraRig {
+  /** Thin street props (lamp poles, trunks, sign posts) the on-foot lens steers around; `isGone` skips knocked-over ones. */
+  public setThinOccluders(occluders: readonly ThinOccluder[], isGone?: (id: string) => boolean): void {
+    this.thinOccluders = occluders;
+    this.thinGone = isGone;
+  }
+
   public readonly camera: THREE.PerspectiveCamera;
   public playMode: PlayCameraMode = 'chase';
   public freePose: CameraPose | null = null;
@@ -116,6 +131,10 @@ export class CameraRig {
   private collisionWorld: CameraCollisionWorld | null = null;
   private readonly stuntCamera = new StuntCamera();
   private frameKind: 'none' | 'chase' | 'stunt' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
+  private thinOccluders: readonly ThinOccluder[] = [];
+  private thinGone: ((id: string) => boolean) | undefined;
+  /** Smoothed sideways lens shift (metres along the lens's right) that keeps a thin pole off the player. */
+  private thinShift = 0;
   /** True while the trunk-loading shot is framed (the renderer thins the player so the hold reads). */
   public get isTrunkShot(): boolean {
     return this.frameKind === 'trunk';
@@ -745,6 +764,7 @@ export class CameraRig {
       this.pivot.lerp(this.scratch, Math.min(1, sideFrac));
     }
     this.resolveBoom(null, 0.55, FOOT_RAISE_STEPS, dt, continuous, true);
+    this.steerPastThinProps(agent, crx, crz, freeK, dt, continuous);
 
     // 4. Squeezed by a wall: climb until the lens is back at the normal framing distance from the body.
     let lift = 0;
@@ -784,6 +804,33 @@ export class CameraRig {
       this.camera.rotateX(this.kickPitch);
       this.kickPitch *= Math.exp(-14 * dt);
     }
+  }
+
+  /**
+   * Slides the resolved on-foot lens sideways (along the lens's right, `rx`/`rz`) so no thin pole cuts across
+   * the player's body. The shift is worked out from the unshifted lens, so it cannot chase its own tail, and
+   * it is pulled back short of any wall it would slide into.
+   */
+  private steerPastThinProps(agent: AgentState, rx: number, rz: number, freeK: number, dt: number, continuous: boolean): void {
+    let want = 0;
+    if (this.thinOccluders.length && freeK > 0.01) {
+      const body = this.scratch2.set(agent.pos.x, agent.pos.y + 1.0, agent.pos.z);
+      const prefer = this.thinShift !== 0 ? Math.sign(this.thinShift) : this.footShoulderK >= 0 ? 1 : -1;
+      want = thinPropShift(this.thinOccluders, this.resolvedPos, body, { x: rx, z: rz }, prefer, THIN_SHIFT_MAX, this.thinGone) * freeK;
+    }
+    const rate = Math.abs(want) > Math.abs(this.thinShift) || Math.sign(want) !== Math.sign(this.thinShift) ? THIN_SHIFT_RATE : THIN_SHIFT_RELEASE;
+    this.thinShift = continuous ? this.thinShift + (want - this.thinShift) * (1 - Math.exp(-rate * dt)) : want;
+    if (Math.abs(this.thinShift) < 1e-3) {
+      this.thinShift = 0;
+      return;
+    }
+    const to = this.scratch3.set(this.resolvedPos.x + rx * this.thinShift, this.resolvedPos.y, this.resolvedPos.z + rz * this.thinShift);
+    const world = this.collisionWorld;
+    if (world) {
+      const hit = castCameraBoom(world, this.resolvedPos, to);
+      if (hit.len > 1e-3 && hit.dist < hit.len) to.lerp(this.resolvedPos, 1 - hit.dist / hit.len);
+    }
+    this.resolvedPos.copy(to);
   }
 
   /**
