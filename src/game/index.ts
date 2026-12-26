@@ -62,6 +62,7 @@ import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAud
 import { CivilianSounds } from './audio/civilianSounds';
 import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
+import { removeRig } from './render/disposeRig';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
@@ -746,8 +747,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const readInput = (): PlayerInput => {
     const inp = createEmptyPlayerInput();
     const modalBlocks = menuOpen() || gps.open;
-    const drivingWithMap = gps.open && sim.getLocalVehicle() !== null;
-    if (!modalBlocks || drivingWithMap) {
+    // you can also drive off from the auto shop's panel, which closes it
+    const driving = (gps.open || sim.screens.open?.id === 'auto_bay') && sim.getLocalVehicle() !== null;
+    if (!modalBlocks || driving) {
       // in a plane (#255) the up/down arrows and the mouse pitch the nose; W/S stay on the throttle
       const lv = sim.getLocalVehicle();
       const flying = Boolean(lv && VEHICLE_ARCHETYPES[lv.archetype].air);
@@ -909,7 +911,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const activeVehIds = new Set(drawnVehicles.map((v) => v.id));
     for (const [id, rig] of vehicleRigs) {
       if (!activeVehIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         vehicleRigs.delete(id);
       }
     }
@@ -934,7 +936,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const activeAgentIds = new Set(snap.agents.map((a) => a.id));
     for (const [id, rig] of agentRigs) {
       if (!activeAgentIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         agentRigs.delete(id);
       }
     }
@@ -974,7 +976,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const activeItemIds = new Set(snap.items.map((i) => i.id));
     for (const [id, rig] of itemRigs) {
       if (!activeItemIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         itemRigs.delete(id);
         culledWorldItems.delete(id);
       }
@@ -1038,7 +1040,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
     for (const [id, vis] of peerMeshes) {
       if (!activePeerIds.has(id)) {
-        scene.remove(vis.root);
+        removeRig(vis.root);
         peerMeshes.delete(id);
       }
     }
