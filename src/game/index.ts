@@ -43,6 +43,9 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
+import { isGun } from './data/gunConfig';
+import { FpsGun } from './render/fpsGun';
+import { showsFpsGun } from './render/fpsGunView';
 import { MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
@@ -419,6 +422,25 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
+  // the gun and hands you see in first person, where your own body is hidden (#650)
+  const fpsGun = new FpsGun();
+  scene.add(fpsGun.root);
+  gunFx.localMuzzle = (out) => fpsGun.muzzle(out);
+  let fpsGunSimSec = sim.elapsedSec;
+  const updateFpsGun = (frameDt?: number) => {
+    const dt = frameDt ?? Math.min(0.25, Math.max(0, sim.elapsedSec - fpsGunSimSec));
+    fpsGunSimSec = sim.elapsedSec;
+    const snap = { items: sim.items, shotEvents: sim.shotEvents };
+    const me = sim.getLocalAgent();
+    const heldId = me.vehicleId ? null : me.slots[me.activeSlot];
+    const held = heldId ? snap.items.find((i) => i.id === heldId && isGun(i.kind) && i.holderId === me.id) ?? null : null;
+    const pose = gunFx.gunPose(me, snap, sim.elapsedSec);
+    const show = showsFpsGun({
+      firstPerson: cameraRig.isFirstPersonInterior && cameraRig.hidesLocalBody, viewPose: Boolean(cameraRig.viewPose),
+      carryingBulk: cameraRig.carryingBulk, freeCamera: Boolean(cameraRig.debugPreset || cameraRig.freePose), gunPose: pose,
+    }, me);
+    fpsGun.update({ camera: cameraRig.camera, show, agent: me, gun: held, shotEvents: sim.shotEvents, simSec: sim.elapsedSec, dt, bay: sim.career.bayIndex });
+  };
   const maskUpFx = new MaskUpFx(scene, container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {
@@ -1054,6 +1076,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
     lightRooms();
     nearDetail(cameraRig.camera.position);
+    updateFpsGun();
     postFx.render();
   };
 
@@ -1232,6 +1255,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
     lightRooms();
     nearDetail(cameraRig.camera.position);
+    updateFpsGun(frameDt);
     postFx.render();
     recordFrameStat(rawDtMs, steps, performance.now() - cpuStart);
   };

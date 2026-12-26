@@ -696,9 +696,85 @@ async function maskup(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
+/** The first-person gun (#650): each gun drawn, carried, walked, aimed, fired and reloaded, then indoors against a wall */
+async function fpsgun(d: Driver, only?: string): Promise<string[]> {
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.wait(1);
+  // the public airstrip: open ground in the Outskirts, where the police make no arrests to take the guns away
+  const strip = HARBOR_CITY.roads.find((r) => r.id === 'public_airstrip')!;
+  const start = { x: strip.x + 14, z: strip.z - 30 };
+  await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z, yaw: 0 }, dirty: 50_000 });
+  for (let t = 0; t < 2.6; t += d.slice) await d.run({ cmd: 'hold', input: { mask: true }, seconds: d.slice });
+  await d.wait(0.5);
+  await d.key('KeyC');
+  d.rec(true);
+  const guns = ['sidearm', 'smg', 'shotgun', 'bolt_rifle'] as const;
+  for (const [i, gun] of guns.entries()) {
+    if (only && only !== gun && only !== 'indoors') continue;
+    if (only === 'indoors' && gun !== 'sidearm') continue;
+    if (i > 0 && !only) await d.run({ cmd: 'press', button: 'drop' }); // one gun at a time, in the first slot
+    await d.run({ cmd: 'cheat', giveItem: gun });
+    await d.run({ cmd: 'press', button: 'slot_1' });
+    if (only === 'indoors') break;
+    await d.run({ cmd: 'cheat', heat: 0 }); // shots in town draw the police, who would take the guns
+    await d.caption(`${gun}: drawn`);
+    await d.wait(0.12);
+    await d.still(`${gun}_drawing`);
+    await d.wait(0.8);
+    await d.still(`${gun}_idle`);
+    await d.caption(`${gun}: walk, sprint, look round`);
+    await d.hold({ throttle: 1 }, 1.2);
+    await d.still(`${gun}_walk`);
+    await d.hold({ throttle: 1, sprint: true }, 1.2);
+    await d.still(`${gun}_sprint`);
+    await d.hold({ turnDeg: 6 }, 0.5);
+    await d.still(`${gun}_turning`);
+    await d.wait(0.6);
+    await d.caption(`${gun}: aim down the sights and fire`);
+    await d.hold({ aim: true }, 0.6);
+    await d.still(`${gun}_aim`);
+    for (let n = 0; n < 3; n++) {
+      await d.run({ cmd: 'hold', input: { aim: true, fire: true }, seconds: 1 / 60 });
+      await d.frame();
+      await d.still(`${gun}_shot${n + 1}`);
+      await d.hold({ aim: true }, gun === 'bolt_rifle' ? 1.4 : gun === 'shotgun' ? 1 : 0.35);
+    }
+    await d.run({ cmd: 'cheat', heat: 0 });
+    await d.caption(`${gun}: hip fire, then reload`);
+    await d.run({ cmd: 'press', button: 'fire' });
+    await d.frame();
+    await d.still(`${gun}_hipshot`);
+    await d.wait(0.5);
+    await d.run({ cmd: 'press', button: 'recover' });
+    for (const at of [0.25, 0.45, 0.65, 0.9]) {
+      await d.wait(at * 0.6);
+      await d.still(`${gun}_reload`);
+    }
+    await d.run({ cmd: 'cheat', heat: 0 });
+    await d.wait(2.5);
+  }
+  if (!only || only === 'indoors') {
+    // the laundromat's back office: a small room, walked into each wall with the gun out
+    await d.caption('Indoors, face to the wall');
+    const office = { x: -88, z: -16 };
+    await d.run({ cmd: 'cheat', teleport: { ...office, yaw: Math.PI }, heat: 0 });
+    await d.wait(1.5);
+    await d.still('indoors');
+    for (const yaw of [0, Math.PI / 2, -Math.PI / 2]) {
+      await d.run({ cmd: 'cheat', teleport: { ...office, yaw }, heat: 0 });
+      await d.hold({ throttle: 1 }, 1.5);
+      await d.still('indoors_wall');
+      await d.hold({ aim: true }, 0.5);
+      await d.still('indoors_wall_aim');
+    }
+  }
+  d.rec(false);
+  return [];
+}
+
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
-  maskup, ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
+  maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

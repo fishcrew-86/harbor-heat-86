@@ -50,6 +50,8 @@ export class GunFx {
   private lastSuppressor: { gunId: string; state: ItemEntity['suppressor'] } | undefined;
   private hitMarkSec = -Infinity;
   private hitMarkKill = false;
+  /** Where your own shots leave when the gun you see isn't the body's (the first-person gun, #650) */
+  public localMuzzle: ((out: THREE.Vector3) => THREE.Vector3 | null) | null = null;
 
   /** One per pellet, all sharing a material */
   private readonly tracers: THREE.Mesh[] = [];
@@ -58,6 +60,8 @@ export class GunFx {
   private readonly flash: THREE.Mesh;
   private readonly flashLight: THREE.PointLight;
   private flashT0 = -Infinity;
+  /** The flash is sized for a gun seen from the chase camera; the first-person gun is under a metre away */
+  private flashScale = 1;
   private readonly sparks: Spark[] = [];
   private readonly sparkGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
   private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, fog: false });
@@ -123,7 +127,7 @@ export class GunFx {
   }
 
   /** How the agent's rig should hold its gun this frame. */
-  public gunPose(agent: AgentState, snap: SimSnapshot, simSec: number): 'none' | 'concealed' | 'low' | 'aim' {
+  public gunPose(agent: AgentState, snap: Pick<SimSnapshot, 'items' | 'shotEvents'>, simSec: number): 'none' | 'concealed' | 'low' | 'aim' {
     if (agent.vehicleId) return 'none';
     const heldId = agent.slots[agent.activeSlot];
     if (!heldId) return 'none';
@@ -266,7 +270,10 @@ export class GunFx {
     if (gun && local) this.cues = (ACTION_CUES[ev.gun] ?? []).map(([sec, sfx]) => ({ atSec: simSec + sec, sfx, gunId: gun.id, reload: false }));
     const rig = gun ? itemRigs.get(gun.id) : undefined;
     const mesh = rig?.root;
-    if (mesh?.visible) {
+    this.flashScale = 1;
+    if (local && this.localMuzzle?.(from)) {
+      this.flashScale = 0.28; // first person: from the gun on screen, a flash to match
+    } else if (mesh?.visible) {
       // The pose was set this frame, so refresh the world matrix before reading the muzzle from it.
       mesh.updateWorldMatrix(true, false);
       rig?.gun?.muzzle(from);
@@ -318,10 +325,11 @@ export class GunFx {
     const fa = simSec - this.flashT0;
     const flashOn = fa >= 0 && fa < FLASH_SEC;
     this.flash.visible = flashOn;
-    this.flashLight.intensity = flashOn ? 11 * (1 - fa / FLASH_SEC) : 0;
+    // a light under a metre from the lens would blow out the hands: dimmer in first person
+    this.flashLight.intensity = flashOn ? 11 * (this.flashScale < 1 ? 0.12 : 1) * (1 - fa / FLASH_SEC) : 0;
     if (flashOn) {
       (this.flash.material as THREE.MeshBasicMaterial).opacity = 1 - fa / FLASH_SEC;
-      this.flash.scale.setScalar(0.8 + fa * 8);
+      this.flash.scale.setScalar((0.8 + fa * 8) * this.flashScale);
     }
 
     for (let i = this.sparks.length - 1; i >= 0; i--) {
