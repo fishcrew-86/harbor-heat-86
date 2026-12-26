@@ -249,13 +249,14 @@ export class GpsMinimap {
     canvas.className = 'sr-gps';
     Object.assign(canvas.style, {
       position: 'absolute',
-      right: '16px',
-      bottom: '128px',
-      width: 'clamp(112px, 17vw, 230px)',
+      right: '14px',
+      bottom: '92px',
+      width: 'clamp(112px, 14vw, 196px)',
       height: 'auto',
-      border: '1px solid #05020a',
-      borderTop: '3px solid #45d6ff',
-      boxShadow: '4px 4px 0 rgba(5,2,10,0.6)',
+      border: '1px solid rgba(255,255,255,0.14)',
+      borderTop: '1px solid rgba(255,255,255,0.2)',
+      borderRadius: '4px',
+      boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
       zIndex: '2',
       cursor: 'crosshair',
     });
@@ -448,10 +449,10 @@ export class GpsMinimap {
       if (canvas.width !== size.w) {
         canvas.width = size.w;
         canvas.height = size.h;
-        canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 17vw, 230px)';
+        canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 14vw, 196px)';
       }
       // under the money panel at its tallest, over the health panel; the Fleet Screen sits to its left (itemScreens.css)
-      canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '128px';
+      canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '92px';
     }
     const width = canvas.width;
     const height = canvas.height;
