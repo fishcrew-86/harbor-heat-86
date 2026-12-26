@@ -7,7 +7,6 @@ import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
 import { querySupportSurface } from '../sim/math';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
-import { TUNNEL_COST } from '../sim/botAI';
 import { drawLevel, drawTunnelExits, drawTunnels, isUnder, showsTunnels, TUNNEL_COLOR } from './gpsTunnels';
 
 /**
@@ -22,6 +21,9 @@ export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' |
 export interface GpsPlace extends Waypoint {
   kind: GpsPlaceKind;
 }
+
+/** A tunnel has to be clearly the shorter way before the GPS sends you down it */
+const TUNNEL_COST = 1.25;
 
 /** The road route from `from` to the waypoint, avoiding closed bridges and ways your car doesn't fit; empty when no connected route exists. */
 export function gpsRoute(city: CityConfig, from: Vec3, waypoint: { x: number; z: number }, closedBridgeIds: string[], onFoot = false): RoadGraphNode[] {

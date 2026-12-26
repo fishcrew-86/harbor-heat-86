@@ -317,6 +317,31 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
     },
   },
   {
+    name: 'tunnels: a police car that waited at a way in turns round and leaves by the street',
+    run: () => {
+      for (const key of ['works', ...VEHICLE_EXITS] as ExitKey[]) for (const slew of key === 'works' ? [0, 0.7, -0.7] : [0.7]) {
+        const h = town(false), { sim } = h, at = outside(h, key);
+        const cop = sim.agents.find((a) => a.isPolice && a.vehicleId)!;
+        sim.agents = [sim.getLocalAgent(), cop];
+        const cruiser = sim.vehicles.find((v) => v.id === cop.vehicleId)!;
+        sim.vehicles = [cruiser];
+        const top = HARBOR_TUNNELS.exits.find((e) => e.id === `harbor_tunnels_exit_${key}`)!;
+        // nose at the ramp, as it stops when the one it chased went down there
+        Object.assign(cruiser, { pos: { x: top.x, y: 0, z: top.z }, yaw: Math.atan2(top.x - at.x, top.z - at.z) + slew, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+        cop.pos = { ...cruiser.pos };
+        sim.career.heat = 0;
+        let far = 0;
+        for (let i = 0; i < 25 * 60; i++) {
+          h.hold({}, DT);
+          expect(!isBelowGround(sim.city, cruiser.pos), `${key}: the police car drove down to ${show(cruiser.pos)}`);
+          far = Math.max(far, Math.hypot(cruiser.pos.x - top.x, cruiser.pos.z - top.z));
+        }
+        expect(far > 25, `${key}: the police car is stuck at the way in, got ${far.toFixed(0)} m away`);
+        h.dispose();
+      }
+    },
+  },
+  {
     name: 'tunnels: the slab hides you from an officer on the street, and an open ramp does not',
     run: () => {
       const h = town(false), { sim } = h;

@@ -101,8 +101,8 @@ export const pieces: WorksPiece[] = [
   // the corner by Foundry Street, seen first from the road
   at('tank', -238.4, -64.6), at('tank', -238.4, -60.6), at('pipes', -238.6, -69.4), at('heap', -227, -60.4), at('pipes', -229, -69.4),
   at('panels', -243.6, -64, -1), at('tower', -231.6, -58.5),
-  // precast stacks beside the kicker, and the steel and formwork yard behind them
-  at('slabs', -229.4, -74.4), at('slabs', -224.6, -74.4), at('slabs', -219.8, -74.4), at('truss', -217.4, -69.6), at('truss', -217.4, -66.6), at('silo', -221.4, -63.4), at('mixer', -218, -62.6), at('blocks', -223.8, -58.8),
+  // precast stacks and the steel and formwork yard, clear of the straight way from the jump gate to the tunnel ramp
+  at('slabs', -231.4, -66), at('slabs', -223.6, -66.4), at('slabs', -210.6, -67.4), at('truss', -217.4, -69.6), at('truss', -217.4, -66.6), at('silo', -221.4, -63.4), at('mixer', -218, -62.6), at('blocks', -223.8, -58.8),
   at('blocks', -215.4, -59), at('blocks', -213.6, -59), at('blocks', -215.4, -60.8), at('timber', -206.4, -66), at('timber', -206.4, -63.6), at('drum', -210.6, -62.4), at('drum', -208, -61.6), at('cabins', -206.8, -58.4),
   // painted boards either side of the jump gate, turned to the traffic
   at('board_l', -243.3, -73.1, -1.5), at('board_r', -243.3, -99.6, -0.5),
@@ -122,7 +122,7 @@ export const pieces: WorksPiece[] = [
   // the south yard, inside the Midtown Cross gate
   at('tank', -135.6, -70.4, 1), at('heap', -137.6, -61.8), at('slabs', -157.6, -67.6, 1), at('skip', -140.6, -74.6, 1), at('mixer', -141.4, -66.6),
   at('drum', -134.4, -99, 1), at('drum', -134.4, -101.2, 1), at('timber', -158.4, -77.2),
-  at('floodlight', -232.6, -73), at('floodlight', -232.2, -97.8), at('floodlight', -211.4, -57.9), at('floodlight', -203.6, -104), at('floodlight', -148, -97.4), at('floodlight', -133.6, -78),
+  at('floodlight', -233.8, -70.4), at('floodlight', -232.2, -97.8), at('floodlight', -211.4, -57.9), at('floodlight', -203.6, -104), at('floodlight', -148, -97.4), at('floodlight', -133.6, -78),
   at('barrier', -199.6, -67.8, 1),
   // up on the floors
   ...COLUMN_Z.slice(1).flatMap((z) => COLUMN_X.filter((x) => x < TOP_X).map((x) => at('stub', x, z, 0, FLOOR * 3))),
