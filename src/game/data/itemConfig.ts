@@ -70,6 +70,13 @@ export const UTILITY_TOOL_SHOP: Record<
   },
 };
 
+/**
+ * Decrypter Key (#15): a one-shot cracker for Locked Smuggled Crates, sold in the laptop storefront's Tools tab.
+ * Unlike the Cloned Keycard (a permanent belt tool), each key burns out on one crate, so every crack has a cost.
+ * Prices are a first pass (flagged for the crew in the PR).
+ */
+export const DECRYPTER_KEY = { label: 'Decrypter Key', costDirty: 1000, costClean: 1200 };
+
 /** Money printers (ADR-019), all priced in Dirty Cash. `floorOnly` ones are too big for the workbench. */
 export const PRINTER_CATALOG: Record<PrinterKind, { label: string; costDirty: number; power: number; dailyMax: number; floorOnly: boolean }> = {
   printer_small: { label: 'Small Printer', costDirty: 1500, power: 1, dailyMax: 1000, floorOnly: false },
@@ -205,6 +212,24 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     illicit: true,
     bustFine: 1500,
     shortLabel: 'Air Crate',
+  },
+  // Locked Smuggled Crates (#15). Illicit (ADR-015): smuggled goods, so a bust takes them and Hidden Storage hides them.
+  // `value` is roughly the crate's expected roll (see lockedCrates.ts); it only counts toward busts and storage.
+  crate_dockside: {
+    kind: 'crate_dockside', category: 'compact', label: 'Dockside Crate (Locked)', shortLabel: 'Dockside Crate',
+    value: 1500, colorHex: 0x9a6b3a, illicit: true,
+  },
+  crate_syndicate: {
+    kind: 'crate_syndicate', category: 'compact', label: 'Syndicate Tech Crate (Locked)', shortLabel: 'Syndicate Crate',
+    value: 3000, colorHex: 0x2b3442, illicit: true, bustFine: 500,
+  },
+  crate_vault: {
+    kind: 'crate_vault', category: 'compact', label: 'Black-Market Vault Crate (Locked)', shortLabel: 'Vault Crate',
+    value: 5000, colorHex: 0x1a1a1f, illicit: true, bustFine: 1000,
+  },
+  decrypter_key: {
+    kind: 'decrypter_key', category: 'compact', label: DECRYPTER_KEY.label, shortLabel: 'Decrypter',
+    value: DECRYPTER_KEY.costDirty, colorHex: 0xff2e88, illicit: true,
   },
   fleet_screen: {
     kind: 'fleet_screen', category: 'bulk', label: 'Fleet Screen', shortLabel: 'Fleet Screen',

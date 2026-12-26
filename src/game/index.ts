@@ -93,6 +93,7 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
+import { createCrateReel } from './render/crateReel';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 
@@ -368,6 +369,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const shaderWarmup = createShaderWarmup(renderer, scene, cameraRig.camera, () => postFx.getSceneRenderTarget());
   setAsyncShaderPrewarmer((obj) => shaderWarmup.warmupSubtree(obj));
   cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
+  // Locked crate reveal reel (#15)
+  const crateReel = createCrateReel(container);
   const hud = new GameHUD(
     container,
     sim.city,
@@ -1052,6 +1055,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    crateReel.update(sim.lockedCrates.reveal, sim.elapsedSec);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game

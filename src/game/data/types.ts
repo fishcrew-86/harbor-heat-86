@@ -41,7 +41,12 @@ export type ItemKind =
   | 'smuggle_crate'
   | 'lab_sample'
   | 'organ_cooler'
-  | 'street_package';
+  | 'street_package'
+  | LockedCrateKind
+  | 'decrypter_key';
+
+/** Locked Smuggled Crates (#15): cracked with a Decrypter Key for a seeded roll */
+export type LockedCrateKind = 'crate_dockside' | 'crate_syndicate' | 'crate_vault';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
@@ -674,7 +679,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'decrypter_key' | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -721,6 +726,8 @@ export interface CareerEconomyState {
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   takenSecretCrateIds?: string[];
+  /** Locked crate spots (#15) still waiting to restock: seconds of play left, by Placement id. Saved, so a reload can't restock them early. */
+  lockedCrateWaitSec?: Record<string, number>;
   /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
   secretEmptied?: Record<string, number>;
   /** Quick Stop tills you know were emptied, and how long until each can be robbed again (#564) */

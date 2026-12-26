@@ -647,6 +647,34 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   return log;
 }
 
+/** Locked Smuggled Crates (#15): crack a Dockside Crate, then a Vault Crate (staged rolls), inside your own hideout */
+async function crates(d: Driver): Promise<string[]> {
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  // indoors, out of sight of patrols: carrying contraband on the street can draw a police search mid-reel
+  const home = HARBOR_CITY.buildings.find((b) => b.id === 'bldg_hideout_bay1')!;
+  const log: string[] = [];
+  for (const [crate, seed, label] of [['crate_dockside', 4, 'Dockside Crate'], ['crate_vault', 43, 'Black-Market Vault Crate']] as const) {
+    d.rec(false);
+    await d.run({ cmd: 'cheat', teleport: { x: home.x, z: home.z, y: home.baseY, yaw: 0 }, crateSeed: seed });
+    for (const slot of ['slot_1', 'slot_2', 'slot_3'] as const) { // empty hands
+      await d.run({ cmd: 'press', button: slot });
+      await d.run({ cmd: 'press', button: 'drop' });
+    }
+    await d.run({ cmd: 'cheat', giveItem: crate });
+    await d.run({ cmd: 'cheat', giveItem: 'decrypter_key' });
+    const hands = (await d.run({ cmd: 'observe' })).obs!.player.hands as string[];
+    await d.run({ cmd: 'press', button: `slot_${hands.findIndex((h) => h.includes('Decrypter')) + 1}` as 'slot_1' });
+    await d.caption(`Crack a ${label} with a Decrypter Key`);
+    await d.wait(0.5);
+    d.rec(true);
+    await d.wait(0.6);
+    await d.run({ cmd: 'press', button: 'interact' });
+    await d.wait(8.2); // the whole reel: spin, hold and fade
+    log.push((await d.run({ cmd: 'observe' })).obs!.events.at(-1) ?? '');
+  }
+  return log;
+}
+
 /** Police and gang drivers step out on foot (#461): a cop arrest at Heat 1, a cop shootout at Heat 3, a gang ambush. */
 async function crews(d: Driver): Promise<string[]> {
   const log: string[] = [];
@@ -815,7 +843,7 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, crates,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 

@@ -58,6 +58,7 @@ export const PLACEMENTS = {
   fleet_5: { siteId: 'outskirts_freight_yard', nodeId: 'fleet_5' },
   pier_fishing: { siteId: 'harbor_ferry_terminal', nodeId: 'pier_fishing' },
   dock_fishing: { siteId: 'waterfront_cargo_apron', nodeId: 'dock_fishing' },
+  crate_dockside: { siteId: 'waterfront_cargo_apron', nodeId: 'crate_cache' },
   bank_fishing: { siteId: 'outskirts_cab_stand', nodeId: 'bank_fishing' },
   fleet_city: { siteId: 'east_industrial_ave', nodeId: 'freight_turnaround' },
   fleet_outskirts: { siteId: 'outskirts_freight_yard', nodeId: 'fleet_start' },

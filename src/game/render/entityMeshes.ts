@@ -1,4 +1,5 @@
 import { movingRig } from './movingMesh';
+import { createLockedCrateRig, isLockedCrateMesh } from './lockedCrateMesh';
 import { createCooler } from './coolerMesh';
 import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
@@ -91,6 +92,8 @@ export interface ItemRig {
   /** Local-space bounds of the model at rest (for seating it in a trunk or on a floor). */
   bounds: THREE.Box3;
   lidPivot?: THREE.Group;
+  /** a ground glow shown only while the item lies loose (locked crates, #15) */
+  halo?: THREE.Object3D;
   innerContentsGroup?: THREE.Group;
   lastContentsSig?: string;
   syncDispatch?: (routes: readonly string[]) => void;
@@ -620,6 +623,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
+  if (isLockedCrateMesh(item.kind)) return createLockedCrateRig(item.kind);
   if (item.kind === 'rat_pen') return createRatPen();
   // the shapes below stand in when the Blender models aren't loaded
   const art = createArtItem(item.kind, item.freightCargo);
@@ -819,6 +823,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
 }
 
 export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEntity[]): void {
+  if (rig.halo) rig.halo.visible = !item.holderId && !item.inVehicleTrunkId;
   if (rig.gun) {
     // Dropped, it lies on its side on the ground instead of standing on its grip.
     const dropped = item.holderId === null && item.inVehicleTrunkId === null;

@@ -165,6 +165,8 @@ export const SITES: Site[] = [
     nodes: {
       dock_fishing: { x: -76, baseY: 0, z: 70, yaw: 0 },
       dropoff: { x: -76, baseY: 0, z: 64, yaw: 0 },
+      // a Locked Dockside Crate washes up here (#15)
+      crate_cache: { x: -70, baseY: 0, z: 68, yaw: Math.PI * 0.75 },
     },
   },
   {

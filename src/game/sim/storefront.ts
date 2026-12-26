@@ -1,6 +1,6 @@
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { GUNS, GUN_ITEM_KINDS, spareRounds } from '../data/gunConfig';
-import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { DECRYPTER_KEY, ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type { CareerEconomyState, ItemEntity, ItemKind, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
 import { equippedTools, payClean } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
@@ -37,6 +37,10 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
       illicit: product !== 'rod' && product !== 'mask' && product !== 'lockpick', bulky: false, refill: false,
       blocked: owned ? 'Already owned' : !locker && equippedTools(c.utilityBelt).length >= 3 ? 'Place a Tool Locker first' : undefined });
   }
+  // One-shot key for Locked Smuggled Crates (#15): buy as many as you like, one delivery at a time
+  const keyDirty = c.dirtyCash >= DECRYPTER_KEY.costDirty;
+  rows.push({ tab: 'Tools', product: 'decrypter_key', label: `${DECRYPTER_KEY.label} (cracks 1 locked crate)`, dirty: keyDirty,
+    price: keyDirty ? DECRYPTER_KEY.costDirty : DECRYPTER_KEY.costClean, illicit: true, bulky: false, refill: false });
   for (const product of GUN_ITEM_KINDS) {
     const spec = GUNS[product];
     const gun = held.find(i => i.kind === product);

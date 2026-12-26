@@ -18,6 +18,7 @@ import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, s
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
+import { LockedCratesModule } from './lockedCratesModule';
 import { createWelcomeModule } from './welcomeTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
@@ -404,6 +405,8 @@ export class GameSimulation {
   }
 
   private readonly modules: SimFeatureModule[] = [];
+  /** Locked Smuggled Crates (#15): spawns, cracking and the reel's result */
+  public readonly lockedCrates = new LockedCratesModule(this);
   private moduleContext?: SimContext;
 
   private getModuleContext(): SimContext {
@@ -626,6 +629,7 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(this.lockedCrates);
     this.registerModule(this.streetOrders);
     this.registerModule(createWelcomeModule(this));
     this.resetWorld();
@@ -1057,6 +1061,10 @@ export class GameSimulation {
       else me.utilityBelt[tool] = true;
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
+    } else if (product === 'decrypter_key') {
+      const key = createItem('decrypter_key', me.pos);
+      this.items.push(key);
+      if (!giveItemToAgent(me, key)) key.pos = { ...me.pos, y: me.pos.y + .5 };
     } else {
       const forGun = this.orderGun(order);
       const accessory = !!forGun && !order.refill;
@@ -3045,7 +3053,7 @@ export class GameSimulation {
         this.setDownHeld(local, 'Dropped');
       }
 
-      if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
+      if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder() && !this.dispatchCommand(this.localPlayerId, { type: 'crack_crate' })) {
         const victim = this.victimInReach(local);
         const atTill = this.stickUps.press(this.gunmen(local), this.tills);
         if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
@@ -4866,6 +4874,8 @@ export class GameSimulation {
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.vehicles, this.items);
     if (this.rideAlong.ride) return ride;
+    const crack = this.lockedCrates.prompt(this.getModuleContext(), local, 'ready');
+    if (crack) return crack;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
 
@@ -5023,7 +5033,7 @@ export class GameSimulation {
       }
     }
 
-    return null;
+    return this.lockedCrates.prompt(this.getModuleContext(), local, 'hint');
   }
 
   private isHoldingKind(agent: AgentState, kind: ItemEntity['kind']): boolean {

@@ -79,11 +79,15 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       berth: { x: 632.6, z: 424, baseY: city.waterY + 0.05, yaw: Math.PI },
       // the other side of the dock, where the cay's own boat waits, leaving the berth free for arrivals (#109)
       mooring: { x: 619.4, z: 424, baseY: city.waterY + 0.05, yaw: Math.PI },
+      // a Locked Syndicate Tech Crate left on the deck for whoever gets there first (#15)
+      crate_cache: { x: 627.5, z: 414, baseY: 0.35, yaw: 0 },
     } },
     { id: 'rocky_island_dock', district: 'rocky_island', tierHint: 'exterior', nodes: {
       landing: { x: -572, z: -236, baseY: 0.35, yaw: -Math.PI / 2 },
       berth: { x: -572, z: -229.4, baseY: city.waterY + 0.05, yaw: -Math.PI / 2 },
       mooring: { x: -572, z: -242.6, baseY: city.waterY + 0.05, yaw: -Math.PI / 2 },
+      // a Locked Black-Market Vault Crate, out on the far island (#15)
+      crate_cache: { x: -586, z: -237.5, baseY: 0.35, yaw: Math.PI / 2 },
     } },
   );
   // an air drop beside each island strip (#256): where a smuggling run's crates are carried from the plane
@@ -128,6 +132,8 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       ...Object.fromEntries(drops.map(({ id }) => [id, { siteId: id, nodeId: 'drop' }])),
       smugglers_cay_berth: { siteId: 'smugglers_cay_dock', nodeId: 'berth' },
       rocky_island_berth: { siteId: 'rocky_island_dock', nodeId: 'berth' },
+      crate_syndicate: { siteId: 'smugglers_cay_dock', nodeId: 'crate_cache' },
+      crate_vault: { siteId: 'rocky_island_dock', nodeId: 'crate_cache' },
     },
     roads: [...city.roads, ...airportRoads,
       { id: 'exchange_coast_road', name: 'East Coast Road', x: 344, z: lighthouseZ, width: 332, depth: 12, orientation: 'ew' },
