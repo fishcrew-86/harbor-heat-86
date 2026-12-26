@@ -815,8 +815,186 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
+/** Harbor Credit Bank Big Score (#594): a quiet run (seed 15) and a loud run (seed 8), or the camera alarm alone */
+async function bank(d: Driver, part: 'runs' | 'alarm' = 'runs'): Promise<string[]> {
+  const log: string[] = [];
+  const site = HARBOR_CITY.sites.find((s) => s.id === 'bldg_clearing_bank')!;
+  const n = site.nodes;
+  const press = (button: 'interact' | 'enter_exit' | 'toggle_mask' | 'slot_1' | 'slot_2' | 'slot_3') => d.run({ cmd: 'press', button });
+  const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  const bankView = async () => (await obs()).bank;
+  const at = (p: { x: number; z: number }) => `${p.x.toFixed(2)},${p.z.toFixed(2)}`;
+  /** Walks straight at a spot inside the bank (goto would leave the building first for a bare coordinate) */
+  const walk = async (p: { x: number; z: number }, what: string, radius = 0.5) => {
+    for (let t = 0; t < 20; t += d.slice) {
+      const o = await obs();
+      const dx = p.x - o.player.pos.x, dz = p.z - o.player.pos.z, dist = Math.hypot(dx, dz);
+      if (dist < radius) return void log.push(`${what}: arrived`);
+      let turn = Math.atan2(dx, dz) - o.player.yaw;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      await d.run({ cmd: 'hold', input: { throttle: Math.min(1, dist / 1.5), turnDeg: (-turn * 180) / Math.PI }, seconds: d.slice });
+      await d.frame();
+    }
+    log.push(`${what}: timeout`);
+  };
+  const stand = async (id: string) => {
+    const o = (await bankView())!.objectives.find((x) => x.id === id)!;
+    await walk(n.vault, 'to the back hall', 1.2);
+    await walk(o.stand, `to the ${id}`);
+    await d.run({ cmd: 'cheat', teleport: { x: o.stand.x, z: o.stand.z, yaw: Math.atan2(o.pos.x - o.stand.x, o.pos.z - o.stand.z) } });
+    return o;
+  };
+  /** A free camera beside and behind the player, looking at the thing they use */
+  const over = async (p: { x: number; z: number }, from: { x: number; z: number }, y = 1.3) => {
+    const dx = from.x - p.x, dz = from.z - p.z, len = Math.hypot(dx, dz) || 1;
+    await d.freeCam([p.x + (dx / len) * 3.2 + (dz / len) * 1.2, 2.3, p.z + (dz / len) * 3.2 - (dx / len) * 1.2, p.x, y, p.z]);
+  };
+  const toolUp = async () => {
+    await d.run({ cmd: 'cheat', giveTool: 'mask' });
+    await d.run({ cmd: 'cheat', giveTool: 'drill' });
+    await d.run({ cmd: 'cheat', heat: 0 });
+  };
+  if ((await obs()).vehicle) await press('enter_exit');
+  await toolUp();
+
+  if (part === 'alarm') {
+    await d.caption('Camera alarm: masked in front of the lobby camera');
+    await d.run({ cmd: 'cheat', teleport: { x: n.front_entry.x, z: n.front_entry.z + 3, yaw: Math.PI } });
+    await d.goto('bldg_clearing_bank', { radius: 2 });
+    await d.run({ cmd: 'cheat', bankSeed: 3 });
+    const cam = n.camera_lobby;
+    const f = { x: Math.sin(cam.yaw ?? 0), z: Math.cos(cam.yaw ?? 0) };
+    await d.run({ cmd: 'cheat', teleport: { x: cam.x + f.x * 7, z: cam.z + f.z * 7, yaw: cam.yaw } });
+    await d.freeCam([cam.x - f.x * 1.3, 3.9, cam.z - f.z * 1.3, cam.x + f.x * 7, 1.2, cam.z + f.z * 7]);
+    await press('toggle_mask');
+    await d.wait(1.2);
+    await d.still('camera_spots_you');
+    await d.freeCam(null);
+    await d.caption('12 s warning: nobody loops the cameras');
+    await d.wait(6);
+    await d.still('alarm_countdown');
+    await d.wait(6.6);
+    await d.caption('The alarm rings: a Search Zone at the bank, no Heat');
+    await d.wait(1);
+    await d.still('alarm_search_zone');
+    log.push(`heat after the alarm: ${(await obs()).heat}`);
+    await d.wait(2);
+    return log;
+  }
+
+  // the getaway van at the bank's getaway spot
+  const vanId = ((await d.run({ cmd: 'cheat', giveVehicle: 'van' })).result as string[])[0].replace('vehicle:', '');
+  log.push(`walk to van: ${await d.goto(vanId, { radius: 3 })}`);
+  await press('enter_exit');
+  await d.placeCar(n.getaway.x, 0, n.getaway.z, n.getaway.yaw ?? 0);
+  await d.wait(0.5);
+  await press('enter_exit');
+
+  await d.caption('Quiet run (seed 15): case it unmasked, lift the keycard from the teller counter');
+  log.push(`into the bank: ${await d.goto('bldg_clearing_bank', { radius: 2 })}`);
+  await d.run({ cmd: 'cheat', bankSeed: 15 });
+  const key = (await bankView())!.objectives.find((x) => x.id === 'keycard')!;
+  await walk(key.stand, 'to the counter');
+  await d.run({ cmd: 'cheat', teleport: { x: key.stand.x, z: key.stand.z, yaw: Math.atan2(key.pos.x - key.stand.x, key.pos.z - key.stand.z) } });
+  await over(key.pos, key.stand, 1.25);
+  await d.wait(0.6);
+  await d.still('keycard_on_counter');
+  await press('interact');
+  await d.wait(0.6);
+  await d.still('keycard_taken');
+  await d.freeCam(null);
+
+  await d.caption('Loop the cameras at the CCTV relay ([E] opens it, [E] again loops)');
+  const relay = await stand('cameras');
+  await over(relay.pos, relay.stand, 1.3);
+  await d.wait(0.4);
+  await d.still('cctv_relay');
+  await press('interact');
+  await d.wait(0.8);
+  await d.still('cctv_screen');
+  await d.wait(0.4);
+  await press('interact');
+  await d.wait(0.8);
+  await d.still('cctv_looped');
+  await d.run({ cmd: 'screen', action: 'close' });
+  await d.freeCam(null);
+
+  await d.caption('Mask up and set the drill: keycard swiped, 9 s');
+  const door = await stand('drill');
+  await press('toggle_mask');
+  await press('interact');
+  await over(door.pos, door.stand, 1.6);
+  await d.wait(3);
+  await d.still('drill_running');
+  for (let i = 0; i < 40 && !(await bankView())?.vaultOpen; i++) await d.wait(0.25);
+  await d.caption('Vault open: four gold duffels, take two (greed)');
+  await d.freeCam([door.pos.x + 3.6, 2.5, door.pos.z + 3.4, door.pos.x - 0.6, 1.1, door.pos.z + 0.4]);
+  await d.wait(1.8);
+  await d.still('vault_open');
+  await d.freeCam(null);
+  for (let bag = 0; bag < 2; bag++) {
+    const loose = (await obs()).nearby.items.filter((i) => i.kind === 'vault_duffel').sort((a, b) => a.dist - b.dist)[0];
+    if (!loose) break;
+    log.push(`walk to bag: ${await d.goto(loose.id, { radius: 1.2 })}`);
+    await press('interact');
+  }
+  await d.still('two_bags');
+  log.push(`picked up: ${(await obs()).player.hands.join(', ')}`);
+  await d.caption('Two bags: slow going out to the van');
+  log.push(`out to the van: ${await d.goto(`rear:${vanId}`, { radius: 1.2, maxSec: 90 })}`);
+  log.push(`at the van: ${(await obs()).player.hands.join(', ')}`);
+  await press('interact'); // opens the doors
+  // load the bag in hand first: switching hands puts a bulk bag down
+  const holding = async () => (await obs()).player.hands.some((h) => h.startsWith('*') && h.includes('Duffel'));
+  if (await holding()) await press('interact');
+  for (const slot of ['slot_1', 'slot_2', 'slot_3'] as const) {
+    if (!(await obs()).player.hands[Number(slot.slice(-1)) - 1].includes('Duffel')) continue;
+    await press(slot);
+    if (await holding()) await press('interact');
+  }
+  log.push(`hands: ${(await obs()).player.hands.join(', ')}`);
+  log.push(`back in the van: ${await d.goto(vanId, { radius: 3.6 })}`);
+  await press('enter_exit');
+  await d.caption('Drive off: 60 m from the getaway with the bags');
+  const away = { x: n.getaway.x + 85, z: n.getaway.z };
+  log.push(`getaway: ${await d.goto(at(away), { fast: true, radius: 6, maxSec: 40 })}`);
+  await d.wait(1.5);
+  await d.still('got_away');
+  log.push(`trunk: ${(await obs()).vehicle?.trunk.join(', ')}`);
+
+  await d.caption('Loud run (seed 8): straight back to the vault, no keycard');
+  await press('enter_exit');
+  await d.run({ cmd: 'cheat', bankSeed: 8 });
+  await d.run({ cmd: 'cheat', teleport: { x: n.vault.x, z: n.vault.z, yaw: Math.PI } });
+  const door2 = await stand('drill');
+  await over(door2.pos, door2.stand, 1.6);
+  await d.wait(0.5);
+  await d.still('loud_prompt');
+  await press('interact');
+  await d.caption('LOUD: Heat and a Search Zone, the drill keeps going (18 s)');
+  await d.wait(1);
+  await d.still('loud_alarm');
+  await d.freeCam(null);
+  for (let i = 0; i < 80 && !(await bankView())?.vaultOpen; i++) await d.wait(0.25);
+  await d.freeCam([door2.pos.x + 3.6, 2.5, door2.pos.z + 3.4, door2.pos.x - 0.6, 1.1, door2.pos.z + 0.4]);
+  await d.wait(1.6);
+  await d.still('loud_vault_open');
+  await d.freeCam(null);
+  const bag = (await obs()).nearby.items.filter((i) => i.kind === 'vault_duffel').sort((a, b) => a.dist - b.dist)[0];
+  if (bag) {
+    log.push(`walk to bag: ${await d.goto(bag.id, { radius: 1.2 })}`);
+    await press('interact');
+  }
+  await d.caption('One bag and out the back door');
+  await walk(n.back_entry, 'out the back', 1);
+  await d.wait(1);
+  log.push(`heat: ${(await obs()).heat}`);
+  return log;
+}
+
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
+  bank, 'bank-alarm': (d) => bank(d, 'alarm'),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {

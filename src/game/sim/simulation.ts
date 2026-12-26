@@ -18,6 +18,7 @@ import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, s
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
 import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
+import { BankHeist, bulkCarryPenalty, createBankHeistModule, type BankHeistView } from './bankHeist';
 import { createWelcomeModule } from './welcomeTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
@@ -223,6 +224,8 @@ export interface SimSnapshot {
   screen: ScreenView | null;
   /** 0..1 while [E] is held to take a held-up person's wallet (#380); null otherwise */
   robProgress: number | null;
+  /** The Harbor Credit Bank run (#594), or null when none is planned */
+  bankHeist: BankHeistView | null;
   roomId: string;
   peerCount: number;
   /** A smuggling run is on, but all its crates are lost */
@@ -525,6 +528,10 @@ export class GameSimulation {
   /** The screens that usable items open with [E] (#542) */
   public readonly screens = new ItemScreens(this);
   public taxi: TaxiShift | null = null;
+  /** Harbor Credit Bank Big Score (#594) */
+  public readonly bankHeist: BankHeist = new BankHeist(this, () => ({
+    colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
+  }));
   /** Customers texting the burner phone (#3) */
   public readonly streetOrders = new StreetOrderRuns(this);
 
@@ -626,6 +633,7 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(createBankHeistModule(this.bankHeist));
     this.registerModule(this.streetOrders);
     this.registerModule(createWelcomeModule(this));
     this.resetWorld();
@@ -3237,7 +3245,8 @@ export class GameSimulation {
     }
 
     // 4. Sync agent positions / step on-foot WASD + Mouse-Look (update insideBuildingId even when driving into Hideout Bay 1!)
-    const holdingBulk = local.slots.some((sid) => sid && this.items.find((i) => i.id === sid)?.category === 'bulk');
+    const bulkHeld = local.slots.filter((sid) => sid && this.items.find((i) => i.id === sid)?.category === 'bulk').length;
+    const holdingBulk = bulkHeld > 0;
     for (const a of this.agents) {
       if (a.vehicleId) {
         const v = this.vehicles.find((c) => c.id === a.vehicleId);
@@ -3254,7 +3263,7 @@ export class GameSimulation {
         this.stepCrewOnFoot(a, local, footColliders, dt);
       } else if (a.isLocal) {
         const before = { ...a.pos };
-        stepAgentOnFoot(a, input, this.city, footColliders, dt, holdingBulk ? 0.78 : 1.0);
+        stepAgentOnFoot(a, input, this.city, footColliders, dt, bulkCarryPenalty(bulkHeld));
         a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
@@ -3593,6 +3602,7 @@ export class GameSimulation {
       }
       for (const hit of hits) this.glass.shoot(muzzle, hit.point);
     }
+    this.bankHeist.heardShot(muzzle, suppressed);
   }
 
   private castBullet(world: RayWorld, local: AgentState, origin: Vec3, dir: Vec3, minDist: number, maxRange: number): RayHit {
@@ -3898,6 +3908,11 @@ export class GameSimulation {
       .sort((a, b) => distXZ(a.pos, local.pos) - distXZ(b.pos, local.pos))[0];
   }
 
+  /** The old timed heists; the bank vault is a Big Score run now (#594) */
+  private timerHeists() {
+    return this.city.heistNodes.filter((hn) => hn.kind !== 'bank_vault');
+  }
+
   /** The usable item or counter [E] opens right now. Loot at your feet, a car you face and a heist spot come first. */
   private usableStation(local: AgentState): Station | null {
     const [station] = this.screens.stations(local);
@@ -3908,7 +3923,7 @@ export class GameSimulation {
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.vehicles) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
     if (car && !(station.home && station.aim > 0.75 && station.d < distXZ(local.pos, car))) return null;
-    const heist = !this.activeHeist && !this.looseLoot(local) && this.city.heistNodes.some((hn) =>
+    const heist = !this.activeHeist && !this.looseLoot(local) && this.timerHeists().some((hn) =>
       Math.abs(local.pos.y - hn.baseY) < 2 && Math.hypot(local.pos.x - hn.x, local.pos.z - hn.z) < 4.5);
     return heist ? null : station;
   }
@@ -4100,6 +4115,9 @@ export class GameSimulation {
       }
     }
 
+    // 3b2. The bank run's keycard and vault drill (#594), before the console on the same desk
+    if (!local.vehicleId && !this.lootAtFeet(local) && this.bankHeist.press(local)) return;
+
     // 3c. Usable items and counters open their own screen (#542)
     const station = this.usableStation(local);
     if (station) {
@@ -4149,7 +4167,7 @@ export class GameSimulation {
     // 5. Start Tiered Heist / Street Hustle Node (Lockpick / Extort / Keycard / Timed Bank Drill)
     // Loot you can carry comes first, or the heist spot would keep it out of reach (#483)
     if (!local.vehicleId && !this.activeHeist && !this.looseLoot(local)) {
-      for (const hn of this.city.heistNodes) {
+      for (const hn of this.timerHeists()) {
         if (Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           if (!local.masked) {
             this.sandbox.pushEvent('Hold [X] to put on your mask and start a heist.', 'info');
@@ -4890,6 +4908,8 @@ export class GameSimulation {
     if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a Cloned Keycard or a staff badge`;
 
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
+    const bankRun = !local.vehicleId && !this.lootAtFeet(local) && this.bankHeist.prompt(local);
+    if (bankRun) return bankRun;
     const station = !local.vehicleId && this.usableStation(local);
     if (station) return this.screens.prompt(station);
 
@@ -4988,7 +5008,7 @@ export class GameSimulation {
       }
       const loot = this.looseLoot(local);
       if (loot) return `[E] Pick up ${loot.label}`;
-      for (const hn of this.city.heistNodes) {
+      for (const hn of this.timerHeists()) {
         if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           const cd = this.heistCooldowns.get(hn.id) ?? 0;
           if (cd > 0) return `${hn.name} · security lockdown (${Math.ceil(cd)}s)`;
@@ -5059,6 +5079,7 @@ export class GameSimulation {
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
       robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : this.stickUps.progress,
+      bankHeist: this.bankHeist.view(local),
       printerCard: this.printerCard(local),
       screen: this.screens.view(),
       roomId: this.roomSync.roomId,

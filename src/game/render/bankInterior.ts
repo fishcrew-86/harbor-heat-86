@@ -110,7 +110,6 @@ export function dressHarborBank(group: THREE.Group): void {
   box(steel, 1.1, 0.88, 0.22, -9.4, 2.8, -7.65); // the camera monitor, over the filing cabinets
   box(screen, 0.83, 0.58, 0.03, -9.4, 2.84, -7.52);
   if (shaped) {
-    vault.art('lm_vault_door', { dy: 0.32, dz: 0.47, scale: 0.96 });
     const desk = at('bank_security_desk');
     desk.counter(0, [0, 0, 0], { wood: 0x5f7269, trim: 0x3d4a45, top: 0xb58d5c });
     for (const dx of [-1.2, 0.1]) desk.art('lm_terminal', { dx, dy: desk.h, dz: -0.1, yaw: Math.PI });
@@ -122,24 +121,8 @@ export function dressHarborBank(group: THREE.Group): void {
       const bench = at(id);
       bench.art('lm_bank_bench', { yaw, scale: bench.w / 3.6, tint: { cloth: 0x4f7868, cloth_d: 0x38584c } });
     }
-  } else {
-    const disk = new THREE.Mesh(new THREE.CylinderGeometry(1.68, 1.68, 0.35, 32), steel);
-    disk.rotation.x = Math.PI / 2;
-    disk.position.set(vault.x, 2, vault.z + 0.46);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.065, 8, 36), brass);
-    rim.position.set(vault.x, 2, vault.z + 0.68);
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.045, 8, 20), brass);
-    wheel.position.set(vault.x, 2, vault.z + 0.75);
-    group.add(disk, rim, wheel);
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4;
-      box(brass, 0.085, 0.085, 0.06, vault.x + Math.cos(a) * 1.37, 2 + Math.sin(a) * 1.37, vault.z + 0.66);
-    }
-    for (const angle of [0, Math.PI / 2]) {
-      const spoke = box(brass, 0.81, 0.05, 0.05, vault.x, 2, vault.z + 0.75);
-      spoke.rotation.z = angle;
-    }
   }
+  // The round vault door swings open, so it lives with the heist's moving parts (render/bankHeistFx.ts, #594).
   for (const s of [-1, 1]) hangPrint(group, room, s < 0 ? 'yacht' : 'city', 2, 1.4, s * 11.06, 2.75, 3.5, (-s * Math.PI) / 2, 0xb49a5d);
   // the staff side: panelled partitions and walls, up to the lobby ceiling's height
   const look: WallStyle = { kind: 'wainscot', wall: 0xd8cbb0, dado: 0x5f7a6e, rail: 0xb49a5d, trim: 0x4d6158 };

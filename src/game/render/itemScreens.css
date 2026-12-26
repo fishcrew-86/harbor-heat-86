@@ -312,6 +312,13 @@
 .is-scale > div { margin: 0 18px; padding: 8px; border-radius: 0 0 14px 14px; background: linear-gradient(#484653, #292734); }
 .is-scale span { display: block; font-size: 13px; }
 
+/* --- the bank's CCTV console (#594) */
+.sr-modal.is-security_console { width: min(520px, 96vw); }
+.is-cctv { padding: 0 20px 16px; border: 3px solid #17161e; border-radius: 14px; background: linear-gradient(115deg, #3b3f48, #1e2128); overflow: hidden; }
+.is-feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.is-feed { display: grid; gap: 8px; align-content: space-between; min-height: 92px; padding: 10px; border: 4px solid #101116; border-radius: 10px; background: repeating-linear-gradient(#2c4a3a 0 3px, #24402f 3px 6px); font: bold 13px var(--hh-mono); color: #b7f5cf; }
+.is-feed.is-looped { background: repeating-linear-gradient(#24405a 0 3px, #1d3650 3px 6px); }
+
 /* --- For Sale keypad */
 .sr-modal.is-keypad { width: min(500px, 96vw); }
 .is-forsale { display: grid; justify-items: center; margin: 0 40px 12px; padding: 0 12px 12px; border: 4px solid #f6f1e4; border-radius: 6px; background: #db204a; text-align: center; }

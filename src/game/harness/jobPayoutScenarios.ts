@@ -12,14 +12,11 @@ const entry = (h: AgentHarness, title: string) => journal(h.sim.getSnapshot(), h
 const said = (h: AgentHarness, words: string) => h.sim.sandbox.eventLog.filter((e) => e.text.includes(words)).length;
 
 /** On foot, with the bank vault's duffel in your hands */
+/** A vault duffel in your hands, as if carried out of the Harbor Credit vault (the bank is a Big Score run, #594) */
 function crackVault(h: AgentHarness): void {
-  const { sim } = h, node = sim.city.heistNodes.find((n) => n.id === 'heist_bank_vault')!;
-  if (sim.getLocalVehicle()) h.press('enter_exit');
-  h.cheatGiveTool('drill');
-  h.cheatTeleport(node.x, node.z, node.baseY);
-  sim.getLocalAgent().masked = true;
-  h.press('interact');
-  h.wait(node.durationSec + 0.3);
+  if (h.sim.getLocalVehicle()) h.press('enter_exit');
+  const me = h.sim.getLocalAgent(), id = h.cheatGiveItem('vault_duffel');
+  if (id) me.activeSlot = me.slots.indexOf(id);
 }
 
 /** On foot behind one of your vehicles on an open street, with its doors open */
@@ -63,7 +60,6 @@ export const jobPayoutScenarios: { name: string; run: (h: AgentHarness) => void 
     run: (h) => {
       crackVault(h);
       const { sim } = h;
-      expect(said(h, 'pickup, van or truck') && said(h, 'inside your Hideout'), `should say how and where to: ${sim.sandbox.eventLog.slice(0, 5).map((e) => e.text).join(' | ')}`);
       expect(entry(h, 'Loot')?.detail.includes('$26,000'), 'the Journal should have it while you carry it');
       const vanId = behind(h, 'van');
       h.press('interact');

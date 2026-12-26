@@ -26,11 +26,22 @@ function rob(h: AgentHarness, id: string, crowdedHands = false) {
   return me;
 }
 
+/** Loot in your hands: the lab's timed heist, or a duffel as if carried out of the Harbor Credit vault (the bank is a Big Score run, #594) */
+function lootInHands(h: AgentHarness, id: 'heist_bank_vault' | 'heist_synchem_lab') {
+  if (id !== 'heist_bank_vault') return rob(h, id);
+  const me = h.sim.getLocalAgent();
+  if (me.vehicleId) h.press('enter_exit');
+  const id2 = h.cheatGiveItem('vault_duffel');
+  expect(id2, 'a duffel should be given');
+  me.activeSlot = me.slots.indexOf(id2);
+  return me;
+}
+
 export const heistGetawayScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   ...(['heist_bank_vault', 'heist_synchem_lab'] as const).map((id) => ({
     name: `heist getaway: with your gun out, [E] at the van loads the loot from ${id} and not the gun`,
     run: (h: AgentHarness) => {
-      const me = rob(h, id);
+      const me = lootInHands(h, id);
       const loot = h.sim.items.find((i) => i.holderId === me.id && (i.kind === 'vault_duffel' || i.kind === 'cyber_stash'));
       expect(loot, 'the loot should be in your hands');
       const vanId = h.cheatGiveVehicle('van');
@@ -44,22 +55,12 @@ export const heistGetawayScenarios: { name: string; run: (h: AgentHarness) => vo
       expect(h.sim.items.some((i) => i.kind === 'sidearm' && i.holderId === me.id), 'the gun stays with you');
     },
   })),
-  {
-    name: 'heist getaway: cracking the bank vault with full hands says the duffel is on the floor',
-    run: (h) => {
-      rob(h, 'heist_bank_vault', true);
-      const duffel = h.sim.items.find((i) => i.kind === 'vault_duffel' && !i.consumed);
-      expect(duffel && !duffel.holderId, 'the duffel should be left on the floor');
-      const said = h.sim.sandbox.eventLog.find((e) => e.text.startsWith('BANK VAULT CRACKED'))?.text ?? '';
-      expect(said.includes('at your feet') && !said.includes('Grabbed'), `the message should say where it is: ${said}`);
-    },
-  },
-  ...(['heist_bank_vault', 'heist_synchem_lab'] as const).map((id) => ({
+  ...(['heist_synchem_lab'] as const).map((id) => ({
     name: `heist getaway: with full hands the loot from ${id} lies on the floor, not in the air`,
     run: (h: AgentHarness) => {
       const me = rob(h, id, true);
       h.wait(2);
-      const loot = h.sim.items.find((i) => !i.holderId && !i.consumed && i.kind === (id === 'heist_bank_vault' ? 'vault_duffel' : 'cyber_stash')
+      const loot = h.sim.items.find((i) => !i.holderId && !i.consumed && i.kind === 'cyber_stash'
         && Math.hypot(i.pos.x - me.pos.x, i.pos.z - me.pos.z) < 3);
       expect(loot, 'the loot should be beside you');
       const dropped = createItem(loot.kind, { ...me.pos, y: me.pos.y + 1 });

@@ -717,6 +717,7 @@ export class AgentHarness {
       player: {
         pos: { x: round1(me.pos.x), y: round1(me.pos.y), z: round1(me.pos.z) },
         heading: headingFromYaw(v ? v.yaw : me.yaw),
+        yaw: Math.round((v ? v.yaw : me.yaw) * 1000) / 1000,
         mode: v ? 'driving' : 'on_foot',
         district: getDistrictAt(this.sim.city, me.pos.x, me.pos.z),
         zone: isInOutskirts(this.sim.city, me.pos.z) ? 'outskirts' : 'city',
@@ -751,6 +752,12 @@ export class AgentHarness {
         ? { title: job.title, kind: job.kind, pickedUp: job.pickedUp, next: job.pickedUp ? job.dropoffNodeId : job.pickupNodeId, payout: job.payoutClean }
         : null,
       heist: snap.activeHeist ? { name: snap.activeHeist.label, progress: round1(snap.activeHeist.progress) } : null,
+      // the Harbor Credit Bank run (#594): its objectives, where to stand for each, and how far it has got
+      bank: snap.bankHeist ? {
+        seed: snap.bankHeist.seed, stage: snap.bankHeist.stage, escalation: snap.bankHeist.escalation, vaultOpen: snap.bankHeist.vaultOpen,
+        drill: snap.bankHeist.drill, bags: `${snap.bankHeist.bagsTaken}/${snap.bankHeist.bagsTotal}`,
+        objectives: snap.bankHeist.objectives.map(({ id, nodeId, done, pos, stand }) => ({ id, nodeId, done, pos, stand })),
+      } : null,
       raid: c.activeRaid ? { front: c.activeRaid.frontName, secondsLeft: Math.ceil(c.activeRaid.timeRemainingSec) } : null,
       prompt: snap.contextPrompt,
       screen: snap.screen ? { id: snap.screen.id, name: snap.screen.name, main: snap.screen.main } : null,

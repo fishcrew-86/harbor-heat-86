@@ -70,10 +70,14 @@ export function addHarborBank(city: CityConfig): CityConfig {
         security_office: { x: -89, z: -69.4, baseY: 0, yaw: Math.PI },
         breach: { x: -82, z: -74.5, baseY: 0, yaw: 0 },
         getaway: { x: -82, z: -48, baseY: 0, yaw: Math.PI / 2 },
-        guard_lobby: { x: -82, z: -61, baseY: 0, yaw: 0 },
+        guard_lobby: { x: -84.6, z: -59.6, baseY: 0, yaw: Math.PI / 2 }, // beside the entrance runner, facing the way in
         guard_vault: { x: -82, z: -70.5, baseY: 0, yaw: Math.PI },
         camera_lobby: { x: -72, z: -58.5, baseY: 3.2, yaw: -2.4 },
-        camera_hall: { x: -92, z: -69, baseY: 3.2, yaw: 0.6 },
+        camera_hall: { x: -92, z: -69, baseY: 3.2, yaw: 1.73 },
+        // Big Score spots (#594): the drill on the round vault door, the bags it gives up, the CCTV relay on the back wall
+        vault_door: { x: -76, z: -71.4, baseY: 0, yaw: Math.PI },
+        vault_loot: { x: -75.55, z: -70.5, baseY: 0, yaw: Math.PI },
+        cctv_relay: { x: -86.5, z: -73.6, baseY: 0, yaw: 0 },
       },
     } : site),
     placements: { ...city.placements, bank_counter: { siteId: BANK_ID, nodeId: 'counter' }, bank_roof_entry: { siteId: BANK_ID, nodeId: 'roof_entry' } },

@@ -55,7 +55,7 @@ export interface QuickStopConfig {
 const ALARM_GRACE_WINDOW_SEC = 12.0;
 const CLEAN_GHOST_BONUS = 1.2;
 
-function seededPick<T>(seed: number, salt: number, items: readonly T[]): T {
+export function seededPick<T>(seed: number, salt: number, items: readonly T[]): T {
   let x = ((seed ^ (salt * 0x9e3779b1)) >>> 0) + 0x6d2b79f5;
   x = Math.imul(x ^ (x >>> 15), 1 | x);
   x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
