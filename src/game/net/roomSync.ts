@@ -46,6 +46,8 @@ export interface PeerStatePacket extends HeistNews {
   parked?: ParkedCar;
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
+  /** How the vehicle they drive looks (#238). Older clients omit it and show a plain grey one. */
+  car?: PeerCar;
   /** The radio in the vehicle they drive (#404). `sec` is their clock, so passengers hear the same moment of the song. */
   radio?: { setting: RadioSetting; sec: number };
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
@@ -64,6 +66,16 @@ export type HomeMessage =
   | { type: 'homes'; owners: Record<string, string>; names: Record<string, string> }
   | Extract<ServerMessage, { type: 'hideout_updated' }>
   | Extract<ClientMessage, { type: 'claim_hideout' | 'release_hideout' }>;
+
+export interface PeerCar {
+  color: number;
+  accent: number;
+  ram: boolean;
+  /** Steering angle, as VehicleState.steerAngle */
+  steer: number;
+  /** Badly enough hurt to smoke */
+  damaged: boolean;
+}
 
 export type RoomSyncMessage =
   | LootMessage

@@ -1,8 +1,9 @@
 import type { AgentState, CityConfig, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
+import { SMOKES_BELOW } from './vehiclePhysics';
+import { createRemotePeerMotion, PLAIN_CAR, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
-import { liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
+import { type Rider, liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
 import { getPassengerCapacity, getSeatSpecs } from './passengerSeats';
 import { querySupportSurface, type SolidBox } from './math';
 
@@ -117,12 +118,16 @@ export class RideAlong {
     return this.ride !== null;
   }
 
+  private rider(): Rider {
+    return { seat: this.ride!.seat, others: [...this.room.peers.values()].filter((p) => !p.inVehicle && !p.riding).map((p) => p.pos) };
+  }
+
   private climbOut(local: AgentState, colliders: SolidBox[]): void {
     if (Math.abs(this.car!.speed) > STEP_SPEED) {
       this.say('Wait until you stop.', 'info');
       return;
     }
-    const res = tryToggleEnterExitVehicle(local, [this.car!], [], this.city, colliders);
+    const res = tryToggleEnterExitVehicle(local, [this.car!], [], this.city, colliders, this.rider());
     if (res.action === 'exited') this.end();
     else this.say(VEHICLE_ARCHETYPES[this.car!.archetype].air ? 'You can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
   }
@@ -130,7 +135,7 @@ export class RideAlong {
   /** The driver got out, left or swapped vehicle: stand beside where it was, or on the nearest dry ground */
   private putOut(local: AgentState, colliders: SolidBox[]): void {
     const car = this.car!;
-    if (tryToggleEnterExitVehicle(local, [car], [], this.city, colliders).action !== 'exited') liftAshore(local, car, this.city, colliders);
+    if (tryToggleEnterExitVehicle(local, [car], [], this.city, colliders, this.rider()).action !== 'exited') liftAshore(local, car, this.city, colliders);
     local.vehicleId = null;
     this.end();
     this.say('The ride is over.', 'info');
@@ -182,15 +187,16 @@ export class RideAlong {
 /** A friend's vehicle as this player's game needs it: where it is and how it moves, never simulated */
 export function standIn(driver: PeerStatePacket, motion: RemotePeerMotion, city?: CityConfig): VehicleState {
   const spec = VEHICLE_ARCHETYPES[driver.archetype];
+  const { color, accent, ram } = driver.car ?? PLAIN_CAR;
   const pos = { ...motion.pos };
   return {
     id: `ride_${driver.peerId}`, archetype: driver.archetype, label: driver.archetype, ownerId: driver.peerId, driverId: driver.peerId,
-    isPersonalOwned: false, isStolen: false, hasRamBumper: false, locked: false, trunkOpen: false, trunkSlots: [], color: 0x3b4452, accentColor: 0,
+    isPersonalOwned: false, isStolen: false, hasRamBumper: ram, locked: false, trunkOpen: false, trunkSlots: [], color, accentColor: accent,
     pos, yaw: motion.yaw, pitch: motion.pitch, roll: motion.roll, speed: driver.speed,
     vel: { x: Math.sin(motion.yaw) * driver.speed, y: 0, z: Math.cos(motion.yaw) * driver.speed },
     grounded: !spec.air || !city || pos.y - querySupportSurface(city, pos.x, pos.z, pos.y).y < 0.6,
-    steerAngle: 0, wheelSpin: 0, gear: 1, rpm: 0.2, airTilt: 0, pitchVel: 0, rollVel: 0, yawVel: 0, wheelTravel: [0, 0, 0, 0], drifting: false,
-    health: spec.maxHealth, maxHealth: spec.maxHealth, disabled: false, sirenActive: false, airTime: 0, lastLaunchPos: null,
+    steerAngle: motion.steer, wheelSpin: motion.wheelSpin, gear: 1, rpm: 0.2, airTilt: 0, pitchVel: 0, rollVel: 0, yawVel: 0, wheelTravel: [0, 0, 0, 0], drifting: false,
+    health: spec.maxHealth * (driver.car?.damaged ? SMOKES_BELOW * 0.9 : 1), maxHealth: spec.maxHealth, disabled: false, sirenActive: false, airTime: 0, lastLaunchPos: null,
     lastSafePos: { ...pos }, lastSafeYaw: motion.yaw, impactFlash: 0,
   };
 }

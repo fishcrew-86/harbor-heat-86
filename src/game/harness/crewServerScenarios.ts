@@ -215,6 +215,21 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
     expect(wires.every((w) => !w.isOpen()), 'who says nothing is sent away too');
     expect(seenBy(a) === 'b' && seenBy(b) === 'a', 'the friends never noticed');
   }),
+  scenario('friends rob the Gem Exchange together, and who joins later finds it as they left it', (room) => {
+    const a = room.join('a');
+    const b = room.join('b');
+    room.tick(0.5);
+    const smash = (h: AgentHarness, i: number) => (h.sim.robbery as unknown as { ask(act: { do: 'smash'; i: number }): void }).ask({ do: 'smash', i });
+    const broken = (h: AgentHarness) => h.sim.robbery.state.cases.map((c) => (c.broken ? 'x' : '.')).join('');
+    smash(a, 1);
+    smash(b, 4);
+    room.tick(0.6);
+    expect(broken(a) === '.x..x.' && broken(b) === '.x..x.', `both cases for both: ${broken(a)}, ${broken(b)}`);
+    const c = room.join('c');
+    room.tick(0.6);
+    expect(broken(c) === '.x..x.', `the newcomer sees ${broken(c)}`);
+    expect(broken(a) === '.x..x.', `and nothing is undone: ${broken(a)}`);
+  }),
   {
     name: 'crew server (#25): every window, door and bridge on the map gets past the checks',
     run: (h?: AgentHarness) => {
