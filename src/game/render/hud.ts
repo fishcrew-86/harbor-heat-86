@@ -24,6 +24,7 @@ import type {
   UtilityToolId,
   PrinterStatus,
 } from '../data/types';
+import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWeight';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
@@ -774,7 +775,7 @@ export class GameHUD {
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const kmhStr = String(kmh).padStart(3, '0');
-      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3; // the row below is full, so it takes the hold's place
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED * computePlaneCargoFactors(computeCargoLoadRatio(v)).stallSpeedScale + 3; // a load stalls sooner // the row below is full, so it takes the hold's place
       setHtml(this.bottomRight, `
         <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span>${stalling ? '<span class="sr-band-right sr-tag-red sr-stall">STALL</span>' : `<span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
         <div class="sr-speed-row">
