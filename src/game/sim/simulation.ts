@@ -3296,6 +3296,9 @@ export class GameSimulation {
           ? [...this.shotColliders, ...this.doorColliders, ...barricadeColliders] : [],
         ramps: this.city.ramps, agents: [], vehicles: [], ignoreAgentId: null,
       };
+      // Movement updates indoor cover this frame. Read it before the helicopter can aim through a roof.
+      const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local);
+      this.helicopter.step(this.career.heat, { pos: local.pos, covered }, resolveCityPlacementVec3(this.city, 'police_helipad'), dt);
       this.perception.step(dt, this.agents, this.population?.people ?? [], hour, world);
       const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts, this.helicopter.spotting);
       if (heat > this.career.heat) this.addHeat(heat - this.career.heat, 'Suspect identified!');
@@ -3681,14 +3684,12 @@ export class GameSimulation {
   }
 
   /**
-   * The heat ladder each step (#47): roadblocks and spike strips, the helicopter, and cruisers shooting on sight at
+   * The heat ladder each step (#47): roadblocks and spike strips, and cruisers shooting on sight at
    * Citywide Heat. Host only.
    */
   private stepHeatLadder(local: AgentState, dt: number): void {
     const car = this.getLocalVehicle();
     for (const ev of this.policeResponse.step(this.city, this.career.heat, car, this.vehicles, this.elapsedSec, (this.traffic ?? this.patrolFleet)?.cars ?? [])) this.sandbox.pushEvent(ev.text, ev.tone);
-    const covered = !!local.insideBuildingId || !!this.elevators.cabOf(local);
-    this.helicopter.step(this.career.heat, { pos: local.pos, covered }, resolveCityPlacementVec3(this.city, 'police_helipad'), dt);
     if (this.career.heat < HEAT.citywide || !local.alive || isInOutskirts(this.city, local.pos.z)) return;
     const hour = townHours(this.townClock);
     const sight: RayWorld = { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null };

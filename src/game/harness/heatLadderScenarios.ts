@@ -3,7 +3,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, VehicleState } from '../data/types';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { HOSPITAL_BILL } from '../sim/hospital';
-import { HELI_ALTITUDE } from '../sim/policeHelicopter';
+import { HELI_ALTITUDE, PoliceHelicopter } from '../sim/policeHelicopter';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
 
@@ -185,6 +185,26 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
     },
   },
   {
+    name: 'heat ladder (#47): moving between rooms and floors never steers the helicopter under cover',
+    run: (h) => {
+      const pad = helipad(h);
+      const a = new PoliceHelicopter(), b = new PoliceHelicopter();
+      const street = { x: pad.x + 40, y: 0, z: pad.z };
+      const upstairs = { x: street.x + 30, y: 25, z: street.z + 20 };
+      const step = (heli: PoliceHelicopter, pos: typeof street, covered: boolean) =>
+        heli.step(HEAT.lockdown, { pos, covered }, pad, 1 / 60);
+      step(a, upstairs, true);
+      expect(!a.lightOn && !a.spotting, 'no visible target on an indoor dispatch');
+      for (const heli of [a, b]) for (let i = 0; i < 600; i++) step(heli, street, false);
+      for (let i = 0; i < 360; i++) {
+        step(a, upstairs, true);
+        step(b, street, true);
+      }
+      expect(a.active && !a.lightOn && !a.spotting, 'no beam while the helicopter circles outside');
+      expect(a.pos.x === b.pos.x && a.pos.y === b.pos.y && a.pos.z === b.pos.z, 'hidden movement cannot steer the orbit');
+    },
+  },
+  {
     name: 'heat ladder (#47): a roof hides you from the helicopter, and it flies home once Heat drops',
     run: (h) => {
       if (h.sim.getLocalVehicle()) h.press('enter_exit');
@@ -194,9 +214,14 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       const heli = h.sim.helicopter;
       h.cheatHeat(HEAT.lockdown);
       expect(until(h, 30, () => heli.spotting, {}, () => (h.sim.career.heat = HEAT.lockdown)) < Infinity, 'it finds you in the street');
+      const street = { ...heli.light };
       h.cheatTeleport(bank.x, bank.z, bank.baseY);
       h.wait(0.2);
       expect(h.sim.getLocalAgent().insideBuildingId === bank.id && !heli.spotting, 'indoors the light cannot see you');
+      expect(heli.active && !heli.lightOn, 'the helicopter stays airborne but the beam and pool switch off');
+      expect(heli.light.x === street.x && heli.light.z === street.z, 'the light does not follow you through the roof');
+      h.cheatTeleport(bank.x, bank.z + bank.depth / 2 + 6, bank.baseY);
+      expect(until(h, 5, () => heli.lightOn && heli.spotting, {}, () => (h.sim.career.heat = HEAT.lockdown)) < Infinity, 'the light resumes tracking outdoors');
       h.cheatHeat(0);
       const pad = helipad(h);
       expect(until(h, 60, () => !heli.active) < Infinity, 'it flies back and lands on the precinct roof');

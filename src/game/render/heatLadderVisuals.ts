@@ -286,7 +286,7 @@ export function createHeatLadderVisuals(): {
 
     // Helicopter
     heli.root.visible = h.active;
-    beam.mesh.visible = pool.visible = h.active && !h.returning;
+    beam.mesh.visible = pool.visible = h.lightOn;
     spot.intensity = 0;
     if (!h.active) return;
     heli.root.position.set(h.pos.x, h.pos.y + 1.1, h.pos.z);

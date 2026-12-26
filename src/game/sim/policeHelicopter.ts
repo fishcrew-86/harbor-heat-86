@@ -41,20 +41,29 @@ export class PoliceHelicopter {
   /** heading home to land */
   public returning = false;
   private orbit = 0;
+  private lastOutside?: Vec3;
+  public lightOn = false;
 
   public reset(): void {
     this.active = false;
     this.returning = false;
     this.spotting = false;
+    this.lastOutside = undefined;
+    this.lightOn = false;
   }
 
   public step(heat: number, target: HeliTarget, pad: Vec3, dt: number): void {
+    // Don't dispatch to a hidden target or track movement between rooms and floors.
+    if (!target.covered && heat >= HEAT.helicopter) this.lastOutside = { ...target.pos };
+    const aim = this.lastOutside ?? pad;
+    this.lightOn = heat >= HEAT.helicopter && !target.covered;
     if (heat >= HEAT.helicopter) {
       if (!this.active) {
+        if (!this.lastOutside) return;
         this.active = true;
         this.pos = { ...pad };
         this.light = { x: pad.x, y: 0, z: pad.z };
-        this.yaw = Math.atan2(target.pos.x - pad.x, target.pos.z - pad.z);
+        this.yaw = Math.atan2(aim.x - pad.x, aim.z - pad.z);
       }
       this.returning = false;
     } else if (this.active) this.returning = true;
@@ -64,12 +73,12 @@ export class PoliceHelicopter {
     }
 
     // Cruise this high over you, and always well clear of the precinct roof
-    const cruise = Math.max(target.pos.y + HELI_ALTITUDE, pad.y + 12);
+    const cruise = Math.max(aim.y + HELI_ALTITUDE, pad.y + 12);
     let goal: { x: number; z: number };
     if (this.returning) goal = pad;
     else {
       this.orbit += (dt / ORBIT_SEC) * Math.PI * 2;
-      goal = { x: target.pos.x + Math.cos(this.orbit) * ORBIT_RADIUS, z: target.pos.z + Math.sin(this.orbit) * ORBIT_RADIUS };
+      goal = { x: aim.x + Math.cos(this.orbit) * ORBIT_RADIUS, z: aim.z + Math.sin(this.orbit) * ORBIT_RADIUS };
     }
     const dx = goal.x - this.pos.x, dz = goal.z - this.pos.z, d = Math.hypot(dx, dz);
     // Climb first off the pad, then fly; on the way home fly first, then set down
@@ -90,6 +99,10 @@ export class PoliceHelicopter {
       if (d < 0.5 && Math.abs(this.pos.y - pad.y) < 0.2) this.reset();
       return;
     }
+    if (!this.lightOn) {
+      this.spotting = false;
+      return;
+    }
     // The light pool chases you over the ground, a step behind
     const lx = target.pos.x - this.light.x, lz = target.pos.z - this.light.z, ld = Math.hypot(lx, lz);
     const ls = Math.min(ld, LIGHT_SPEED * dt);
@@ -105,7 +118,7 @@ export class PoliceHelicopter {
     }
     this.light.y = target.pos.y;
     const near = Math.hypot(this.pos.x - target.pos.x, this.pos.z - target.pos.z) <= SPOT_RANGE;
-    this.spotting = high && near && !target.covered && Math.hypot(target.pos.x - this.light.x, target.pos.z - this.light.z) <= LIGHT_RADIUS;
+    this.spotting = high && near && Math.hypot(target.pos.x - this.light.x, target.pos.z - this.light.z) <= LIGHT_RADIUS;
   }
 }
 
