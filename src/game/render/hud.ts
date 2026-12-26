@@ -24,6 +24,7 @@ import type {
   UtilityToolId,
   PrinterStatus,
 } from '../data/types';
+import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
@@ -569,6 +570,7 @@ export class GameHUD {
       objTone = 'job';
     }
     const run = snap.career.activeSmuggleRun;
+    const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
     if (street) {
       objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
@@ -576,11 +578,11 @@ export class GameHUD {
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
       objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
       objTone = 'job';
-    } else if (run) {
-      objKicker = 'SMUGGLING';
-      const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
-      objMain = airborne ? `<kbd>G</kbd> Drop over <b>${esc(run.dropName)}</b>` : `Fly to <b>${esc(run.dropName)}</b>`;
-      objSub = `${airborne ? '&lt;90 m · &lt;150 km/h · ' : ''}${run.delivered}/${run.crates} <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()}</span>`;
+    } else if (run && cardShowsSmuggleRun(this.city, snap.career, airborne)) {
+      // a smuggling run by air (#256)
+      objKicker = 'SMUGGLING RUN';
+      objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
+      objSub = `${airborne ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
       if (snap.smuggleCratesGone) {
         objMain = 'Crates lost: get new ones at a <b>hangar office</b>';
         objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)}`;
@@ -631,6 +633,7 @@ export class GameHUD {
         <div class="sr-obj-head"><span class="sr-obj-kicker">${objKicker}</span>${navHtml}</div>
         <div class="sr-obj-main">${objMain}</div>
         ${objSub ? `<div class="sr-obj-sub">${objSub}</div>` : ''}
+        ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Night cab' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
         ${raid ? `<div class="sr-obj-raid">RAID · ${esc(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : ''}
       `);
     }
@@ -1143,6 +1146,12 @@ export class GameHUD {
       .sr-btn-sm { padding: 4px 7px; font-size: 11px; }
       .sr-btn-gold { background: #ffd23f; color: #1c1030; }
       .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 0 0 100vmax rgba(0,0,0,0.45); font-family: var(--hh-label); }
+      .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; }
+      @media (max-width: 960px) {
+        .sr-radio { left: 14px !important; top: auto !important; bottom: 128px; transform: none !important; max-width: calc(100vw - 48px - max(112px, 17vw)); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+        .sr-modal.sr-help { width: min(490px, 96vw); max-height: 97vh; overflow: auto; z-index: 3; }
+        .sr-modal .sr-help-grid { grid-template-columns: 100px 1fr; }
+      }
       .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 10px; letter-spacing: 0.1em; }
       .sr-help { width: 490px; }
       .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin-bottom: 10px; background: rgba(255,255,255,0.06); border-left: 3px solid var(--hh-cyan); }

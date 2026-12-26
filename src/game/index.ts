@@ -491,6 +491,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const keys = new Set<string>();
   const edgePress = new Set<string>();
   let screenHadCursor = false;
+  let mapHadCursor = false;
   const drivingKeys = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
   let mouseLookX = 0;
   let mouseLookY = 0;
@@ -605,11 +606,12 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     if (!keys.has(code)) {
       edgePress.add(code);
-      if (code === 'KeyC') cameraRig.togglePlayMode();
+      const inMenu = hud.isAnyModalBlockingPointer(); // these two act on the game behind it
+      if (code === 'KeyC' && !inMenu) cameraRig.togglePlayMode();
       if (code === 'KeyH') hud.toggleHelp();
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
-      if (code === 'KeyB') sim.hideoutTogglePlacementMode();
+      if (code === 'KeyB' && !inMenu) sim.hideoutTogglePlacementMode();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         // Esc closes what is open first; with nothing open it is the menu
@@ -1044,12 +1046,18 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game
-    if (hud.screens.isOpen !== screenHadCursor) {
-      screenHadCursor = hud.screens.isOpen;
+    // (so do the phone and the controls)
+    if (hud.isAnyModalBlockingPointer() !== screenHadCursor) {
+      screenHadCursor = hud.isAnyModalBlockingPointer();
       if (screenHadCursor) {
         gps.toggleOverlay(false);
         releaseMouse();
       } else if (!menuOpen() && !gps.open) grabMouse();
+    }
+    // so does the big map, also when it's closed with its own button
+    if (gps.open !== mapHadCursor) {
+      mapHadCursor = gps.open;
+      if (!gps.open && !hud.isAnyModalBlockingPointer() && !pointerLocked()) renderer.domElement.requestPointerLock?.();
     }
   };
 

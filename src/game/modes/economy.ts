@@ -1,5 +1,5 @@
 import { deliveryPay } from '../data/curfew';
-import { activeEssential, stashRoom } from '../data/essentials';
+import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
 import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
@@ -415,6 +415,7 @@ export function hiddenSlotCap(state: CareerEconomyState): number {
 
 export function stashInTheOpen(state: CareerEconomyState, city: CityConfig): number {
   const stash = activeEssential(state, false);
+  if (!stash && packedForMove(state, (kind) => isEssential(kind) && !isBed(kind))) return 0;
   if (stash && state.hideoutDirtyCash) {
     const home = city.buildings.find(b => b.id === stash.hideoutId);
     if (home && hiddenRoom(home)?.contains(stash)) return 0;
@@ -669,6 +670,11 @@ export function reservedHiddenSlots(c: CareerEconomyState) {
   return (c.moving ?? []).reduce((n, p) => n + p.hidden.length + p.gear.length, 0);
 }
 
+/** Only the moving day protects packed storage. Adding to an old load never renews protection. */
+export function packedForMove(c: CareerEconomyState, is: (kind: ItemKind) => boolean): boolean {
+  return (c.moving ?? []).some((load) => load.packedOn?.week === c.week && load.packedOn.day === c.day && load.furniture.some((i) => is(i.kind)));
+}
+
 // Pack before the purchase save so a reload can never duplicate a printer or lose a safe.
 function packHome(c: CareerEconomyState) {
   const origin = c.activeHideoutId;
@@ -678,7 +684,7 @@ function packHome(c: CareerEconomyState) {
   for (const kind of ['moving_box', 'moving_crate'] as const) {
     const large = kind === 'moving_crate';
     const furniture = c.placedHideoutItems.filter(i => bulky(i.kind) === large)
-      .map(({ id, kind, value, printer }) => ({ id, kind, value, printer }));
+      .map(({ id, kind, value, printer, trashCount }) => ({ id, kind, value, printer, trashCount }));
     const hidden = c.hiddenItems.filter(i => bulky(i.kind) === large);
     const gear = large ? [] : c.storedGear.filter(g => g.hidden);
     const cash = large ? 0 : c.safeDirtyCash;
@@ -689,7 +695,7 @@ function packHome(c: CareerEconomyState) {
       existing.hidden.push(...hidden);
       existing.gear.push(...gear);
       existing.cash += cash;
-    } else moving.push({ origin, kind, furniture, hidden, gear, cash });
+    } else moving.push({ origin, kind, packedOn: { week: c.week, day: c.day }, furniture, hidden, gear, cash });
   }
   c.placedHideoutItems = [];
   c.hiddenItems = [];
