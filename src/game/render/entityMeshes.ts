@@ -262,6 +262,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   pelvis.name = 'trouser';
   const belt = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.05, 0.23), beltMat);
   belt.position.y = 0.97;
+  belt.name = 'belt';
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.02), frameMat);
   buckle.position.set(0, 0.97, 0.12);
   hips.add(pelvis, belt, buckle);
@@ -368,14 +369,11 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
 /** Turns a fresh body into a security guard (#558): peaked cap, badge, tie, duty belt, uniform trousers and black shoes */
 export function dressGuard(rig: AgentRig): void {
   const cloth = flatMat(0x23262e, 0.85, 0.02), black = flatMat(0x14151a, 0.45, 0.1), metal = flatMat(0xe0b23c, 0.3, 0.7);
-  for (const leg of [rig.leftLeg, rig.rightLeg]) {
-    const [thigh] = leg.children as THREE.Mesh[], [shin, shoe, sole] = (leg.userData.knee as THREE.Group).children as THREE.Mesh[];
-    thigh.material = shin.material = cloth;
-    shoe.material = sole.material = black;
-  }
-  const [pelvis, belt] = rig.hips.children as THREE.Mesh[];
-  pelvis.material = cloth;
-  belt.material = black;
+  // by name, as the body's parts are merged and in no fixed order
+  const swaps: Record<string, THREE.Material> = { trouser: cloth, shoe: black, sole: black, belt: black };
+  rig.root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && swaps[o.name]) (o as THREE.Mesh).material = swaps[o.name];
+  });
   const put = (parent: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
