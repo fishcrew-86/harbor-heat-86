@@ -112,7 +112,7 @@ export const stuckOrderScenarios: { name: string; run: (h: AgentHarness) => void
       const c = h.sim.career;
       c.dirtyCash = 50_000;
       const me = h.sim.getLocalAgent();
-      Object.assign(me.utilityBelt, { mask: true, lockpick: true, jammer: true });
+      Object.assign(me.utilityBelt, { keycard: true, lockpick: true, jammer: true });
       // ordered while a locker stood at home, which is now packed in the moving crate
       c.order = { product: 'drill', label: 'Thermal Vault Drill', refill: false, bulky: false, illicit: true, remaining: 0, carrier: me.id, drop: 'drop_chrome' };
       c.moving = [{ kind: 'moving_crate', origin: 'old_home', furniture: [{ id: 'locker', kind: 'tool_locker', value: 600 }], hidden: [], gear: [], cash: 0 }];

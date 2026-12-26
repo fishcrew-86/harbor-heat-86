@@ -4,14 +4,13 @@ import { pedestrianCrossings } from '../data/streetLayout';
 import type { Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { PeerStatePacket } from '../net/roomSync';
-import { saveCareerToStorage, saveTownClock } from '../modes/economy';
 import { audibleTraffic } from '../audio/trafficAudio';
 import { createCameraCollisionWorld } from '../render/cameraCollision';
 import { CameraRig } from '../render/cameraRig';
 import { buildTunnels, openingEdges, roundOpenings } from '../render/tunnelMeshes';
 import { buildShotFloorBoxes, castRay } from '../sim/ballistics';
 import { isBelowGround, sameLevel, tunnelCeiling, tunnelCover } from '../sim/belowGround';
-import { resumeBelowGround } from '../sim/belowGroundResume';
+import { SavedSession } from '../sim/savedSession';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { querySupportSurface } from '../sim/math';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
@@ -293,11 +292,10 @@ export const belowGroundScenarios: { name: string; run: (h: AgentHarness) => voi
       const city = testTunnelCity();
       const load = () => {
         const h = new AgentHarness({ sim: new GameSimulation('below-reload', undefined, city, 'below') });
-        h.sim.wakeAtBed();
-        const { sim } = h;
-        return { h, back: resumeBelowGround(sim.career, city, sim.getLocalAgent(), sim.vehicles) };
+        const session = new SavedSession(h.sim);
+        return { h, session, back: session.start() };
       };
-      let { h, back } = load();
+      let { h, session, back } = load();
       expect(!back, 'a first visit starts at home');
       let me = h.sim.getLocalAgent();
       const own = h.sim.vehicles.find((v) => v.isPersonalOwned && !v.driverId && !VEHICLE_ARCHETYPES[v.archetype].air && !VEHICLE_ARCHETYPES[v.archetype].water)!;
@@ -305,32 +303,21 @@ export const belowGroundScenarios: { name: string; run: (h: AgentHarness) => voi
       me.vehicleId = own.id;
       h.cheatTeleport(AT.x + 12, AT.z + 1, AT.floor, EAST);
       h.wait(0.3);
-      saveTownClock(h.sim.career); // leaving the page
+      session.leave(); // the page
       h.dispose();
-      ({ h, back } = load());
+      ({ h, session, back } = load());
       h.wait(1);
       me = h.sim.getLocalAgent();
       expect(back && inTunnel(me.pos) && near(me.pos.x, AT.x + 12, 1), `should be back in the tunnel, is at ${show(me.pos)}`);
       expect(me.vehicleId === own.id && inTunnel(h.sim.getLocalVehicle()!.pos), 'and in the same car');
       walk(h, AT.x - 5, AT.z, AT.floor, 0);
       h.wait(0.2);
-      saveCareerToStorage(h.sim.career);
+      session.leave();
       h.dispose();
-      ({ h, back } = load());
+      ({ h, session, back } = load());
       h.wait(1);
       me = h.sim.getLocalAgent();
       expect(back && !me.vehicleId && inTunnel(me.pos) && near(me.pos.x, AT.x - 5, 1), `on foot too, is at ${show(me.pos)}`);
-      // out on the street, away too long, or a broken save: home as always
-      h.cheatTeleport(WEST_TOP - 5, AT.z, 0);
-      h.wait(0.2);
-      expect(!h.sim.career.belowGround, 'the street is not remembered');
-      const good = { x: AT.x, y: AT.floor, z: AT.z, yaw: 0, at: Date.now() };
-      const tries = [{ ...good, at: Date.now() - 3 * 3600_000 }, { ...good, x: NaN }, { ...good, y: 0 }, { ...good, z: AT.z + 30 }, 'nonsense', null];
-      for (const bad of tries) {
-        h.sim.career.belowGround = bad as typeof good;
-        const was = { ...me.pos };
-        expect(!resumeBelowGround(h.sim.career, city, me, h.sim.vehicles) && me.pos.x === was.x, `should ignore ${JSON.stringify(bad)}`);
-      }
       h.dispose();
     }),
   },

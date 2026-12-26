@@ -1,4 +1,3 @@
-import { saveTownClock } from '../modes/economy';
 import { HARBOR_TUNNELS, type ExitKey } from '../data/tunnelNetwork';
 import { tunnelSigns } from '../data/tunnelSigns';
 import { showsTunnels } from '../render/gpsTunnels';
@@ -9,7 +8,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { steerToward } from '../sim/botAI';
 import { canSee } from '../sim/perception';
 import { isBelowGround, tunnelCeiling } from '../sim/belowGround';
-import { resumeBelowGround } from '../sim/belowGroundResume';
+import { SavedSession } from '../sim/savedSession';
 import { querySupportSurface } from '../sim/math';
 import { findConnectedRoadPath } from '../sim/pathfinding';
 import { GameSimulation } from '../sim/simulation';
@@ -333,10 +332,10 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
     run: () => withSavedCareer(() => {
       const load = () => {
         const h = new AgentHarness({ sim: new GameSimulation('tunnels-reload', undefined, undefined, 'tunnels') });
-        h.sim.wakeAtBed();
-        return { h, back: resumeBelowGround(h.sim.career, h.sim.city, h.sim.getLocalAgent(), h.sim.vehicles) };
+        const session = new SavedSession(h.sim);
+        return { h, session, back: session.start() };
       };
-      let { h, back } = load();
+      let { h, session, back } = load();
       expect(!back, 'a first visit starts at home');
       const me = h.sim.getLocalAgent(), bay = spot(h, 'tunnel_bay');
       const own = h.sim.vehicles.find((v) => v.isPersonalOwned && !v.driverId && !VEHICLE_ARCHETYPES[v.archetype].air && !VEHICLE_ARCHETYPES[v.archetype].water)!;
@@ -344,9 +343,9 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
       me.vehicleId = own.id;
       h.cheatTeleport(bay.x, bay.z, bay.y, bay.yaw);
       h.wait(0.3);
-      saveTownClock(h.sim.career); // leaving the page
+      session.leave(); // the page
       h.dispose();
-      ({ h, back } = load());
+      ({ h, session, back } = load());
       h.wait(1);
       const now = h.sim.getLocalAgent();
       expect(back && now.vehicleId === own.id && Math.hypot(now.pos.x - bay.x, now.pos.z - bay.z) < 1 && isBelowGround(h.sim.city, now.pos), `should be back in the bay, is at ${show(now.pos)}`);

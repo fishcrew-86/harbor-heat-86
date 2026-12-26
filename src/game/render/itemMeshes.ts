@@ -3,6 +3,7 @@ import type { FreightTemplate } from '../data/economyConfig';
 import type { ItemKind } from '../data/types';
 import { artModel, hasArt } from './artModels';
 import type { ItemRig } from './entityMeshes';
+import { catchesLamps } from './lampLight';
 
 /** What a freight contract is moving, when the pallet knows it */
 export type FreightCargo = FreightTemplate['cargo'];
@@ -55,11 +56,15 @@ export function createArtItem(kind: ItemKind, cargo?: FreightCargo): ItemRig | n
     root.add(chute);
   }
   // Cargo glows on its own under a van's lamp (feedbackFx setGlow), so it can't share the city's paint.
+  // Street lamps light it like the people beside it: without them a bag on the pavement is black at night.
   const paint = new Map<THREE.Material, THREE.Material>();
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const shared = o.material as THREE.Material;
-    if (!paint.has(shared)) paint.set(shared, shared.clone());
+    if (!paint.has(shared)) {
+      const own = shared.clone();
+      paint.set(shared, own instanceof THREE.MeshStandardMaterial ? catchesLamps(own) : own);
+    }
     o.material = paint.get(shared)!;
   });
   const [min, max] = size;

@@ -17,8 +17,9 @@ export class RadioDisplay {
   private hideAt = 0;
 
   constructor(container: HTMLElement) {
-    this.el.style.cssText = 'position:absolute;left:50%;top:104px;transform:translateX(-50%);padding:7px 14px;background:var(--hh-panel,rgba(17,10,31,0.88));color:#fdf3e7;border-left:5px solid #66efd0;font:700 13.5px/1.25 var(--hh-label,sans-serif);letter-spacing:0.03em;white-space:nowrap;pointer-events:none;z-index:4;opacity:0;transition:opacity 0.25s;box-shadow:4px 4px 0 rgba(5,2,10,0.55)';
-    this.el.innerHTML = '<span style="color:#66efd0"></span><span style="margin-left:10px"></span>';
+    this.el.className = 'sr-radio';
+    this.el.style.cssText = 'position:absolute;left:50%;top:64px;transform:translateX(-50%);padding:5px 12px;background:rgba(12,14,20,0.68);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#f3f5fa;border:1px solid rgba(255,255,255,0.12);border-radius:4px;font:600 12px/1.2 var(--hh-ui,system-ui,sans-serif);letter-spacing:0.02em;white-space:nowrap;pointer-events:none;z-index:4;opacity:0;transition:opacity 0.25s;box-shadow:0 2px 10px rgba(0,0,0,0.3)';
+    this.el.innerHTML = '<span style="color:#66efd0;font-weight:700"></span><span style="margin-left:8px;color:rgba(243,245,250,0.86)"></span>';
     container.appendChild(this.el);
   }
 
