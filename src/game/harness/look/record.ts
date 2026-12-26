@@ -756,7 +756,8 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   if (!only || only === 'indoors') {
     // the laundromat's back office: a small room, walked into each wall with the gun out
     await d.caption('Indoors, face to the wall');
-    const office = { x: -88, z: -16 };
+    const counter = HARBOR_CITY.sites.find((st) => st.id === 'bldg_front_laundromat')!.nodes.counter;
+    const office = { x: counter.x + 1.4, z: counter.z + 1.8 };
     await d.run({ cmd: 'cheat', teleport: { ...office, yaw: Math.PI }, heat: 0 });
     await d.wait(1.5);
     await d.still('indoors');
