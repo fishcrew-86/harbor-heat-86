@@ -272,7 +272,7 @@ export class GunFx {
     const mesh = rig?.root;
     this.flashScale = 1;
     if (local && this.localMuzzle?.(from)) {
-      this.flashScale = 0.28; // first person: from the gun on screen, a flash to match
+      this.flashScale = 0.42; // first person: from the gun on screen, a flash to match (wide enough to show round the slide when aiming)
     } else if (mesh?.visible) {
       // The pose was set this frame, so refresh the world matrix before reading the muzzle from it.
       mesh.updateWorldMatrix(true, false);
@@ -285,8 +285,11 @@ export class GunFx {
       tracer.userData.live = len > 0.05;
       if (!tracer.userData.live) return;
       tracer.position.copy(from);
+      // first person: start it clear of the gun on screen, which is drawn in front of everything
+      const lead = this.flashScale < 1 ? Math.min(0.25, len / 2) : 0;
       tracer.lookAt(this.tmpV2);
-      tracer.scale.set(1, 1, len);
+      tracer.translateZ(lead);
+      tracer.scale.set(1, 1, len - lead);
     });
     const to = this.tmpV2.copy(ev.to);
     this.flash.position.copy(from);

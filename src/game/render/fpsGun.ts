@@ -28,17 +28,17 @@ interface Hold {
   /** The left shoulder moves in for a long gun so the hand reaches the fore-end */
   leftShoulder: [number, number, number];
 }
-const PISTOL: Hold = { hip: [0.18, -0.2, -0.56], ads: [0, -0.06, -0.55], support: [0.035, -0.07, -0.015], leftShoulder: [-0.19, -0.32, -0.04] };
+const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.06, -0.66], support: [0.035, -0.07, -0.015], leftShoulder: [-0.19, -0.38, -0.08] };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
-  smg: { hip: [0.15, -0.2, -0.42], ads: [0, -0.122, -0.36], support: [-0.01, -0.03, 0.145], leftShoulder: [-0.14, -0.32, -0.08] },
+  smg: { hip: [0.15, -0.2, -0.42], ads: [0, -0.122, -0.36], support: [-0.01, -0.02, 0.19], leftShoulder: [-0.1, -0.33, -0.2] },
   bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12] },
-  shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.098, -0.43], support: [0, -0.04, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
+  shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], support: [0, -0.04, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
   assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12] },
   machine_gun: { hip: [0.16, -0.21, -0.38], ads: [0, -0.15, -0.33], support: [-0.02, -0.03, 0.3], leftShoulder: [-0.1, -0.3, -0.14] },
 };
 const holdOf = (kind: GunKind): Hold => (kind === 'pistol' ? PISTOL : LONG[kind]);
 
-const RIGHT_SHOULDER = new THREE.Vector3(0.2, -0.32, -0.04);
+const RIGHT_SHOULDER = new THREE.Vector3(0.2, -0.38, -0.08);
 /** Elbows point out and down */
 const RIGHT_POLE = new THREE.Vector3(1, -0.9, 0.3);
 const LEFT_POLE = new THREE.Vector3(-0.8, -1, 0.3);
@@ -47,15 +47,24 @@ const GRIP: [number, number, number] = [0, -0.035, -0.05];
 /** Where the left hand goes for a fresh magazine: down by the belt, off the bottom of the screen */
 const POUCH = new THREE.Vector3(-0.05, -0.55, -0.15);
 
-const RAISE_SEC = 0.3;
+const RAISE_SEC = 0.42;
 const LOWER_SEC = 0.18;
 const ADS_SEC = 0.16;
 const SLIDE_BACK_SEC = 0.03;
 const SLIDE_HOME_SEC = 0.15;
 const BOLT_TRAVEL = 0.07;
 const PUMP_TRAVEL = 0.09;
+const MAG_PULL = 0.3;
+/** Where the hand dips for each round fed into a shotgun or the rifle: low at the screen's edge, still in view */
+const ROUNDS = new THREE.Vector3(0.02, -0.36, -0.36);
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
+/** How far the magazine has been pulled down out of the well during a reload (metres in gun space), and whether it shows */
+function magDrop(reload: number): { drop: number; shown: boolean } {
+  if (reload <= 0) return { drop: 0, shown: true };
+  const drop = reload < 0.5 ? MAG_PULL * step(0.22, 0.38, reload) : MAG_PULL * (1 - step(0.62, 0.76, reload));
+  return { drop, shown: reload < 0.42 || reload > 0.53 };
+}
 const step = (a: number, b: number, t: number) => smooth(THREE.MathUtils.clamp((t - a) / (b - a), 0, 1));
 /** Rises over a..b, holds, falls over c..d */
 const hump = (a: number, b: number, c: number, d: number, t: number) => step(a, b, t) * (1 - step(c, d, t));
@@ -224,20 +233,23 @@ export class FpsGun {
     p.x -= this.swayYaw * 0.12;
     p.y -= this.swayPitch * 0.12;
     // recoil
-    p.z += this.recoil * 0.055;
-    p.y += this.recoil * 0.012;
-    rot.x += this.recoil * (0.13 + 0.07 * a);
+    // aimed, the camera kicks too, so the gun has to jump further against it to read
+    p.z += this.recoil * (0.055 + 0.04 * a);
+    p.y += this.recoil * (0.012 + 0.02 * a);
+    rot.x += this.recoil * (0.13 + 0.16 * a);
     rot.z += this.recoilRoll;
     // drawing it: up from below, muzzle down and in
-    p.y -= (1 - e) * 0.28;
-    rot.x -= (1 - e) * 0.95;
+    p.y -= (1 - e) * 0.36;
+    rot.x -= (1 - e) * 1.15;
     rot.y += (1 - e) * 0.35;
     // reloading: tip it up and over, then back
+    // reloading: brought up and in, tipped over so the magazine well and the other hand are in view
     const tilt = hump(0, 0.2, 0.8, 1, reload);
-    p.y -= tilt * 0.05;
-    p.x -= tilt * 0.03;
-    rot.x += tilt * 0.3;
-    rot.z += tilt * 0.55;
+    p.y += tilt * 0.11;
+    p.x -= tilt * 0.13;
+    p.z += tilt * 0.05;
+    rot.x += tilt * 0.35;
+    rot.z += tilt * 0.85;
     // the rifle's bolt and the shotgun's pump are worked after each shot (not while reloading)
     const since = f.simSec - this.firedSec;
     const action = this.kind === 'bolt_rifle' ? hump(0.28, 0.5, 0.85, 1.1, since) : this.kind === 'shotgun' ? hump(0.2, 0.36, 0.5, 0.68, since) : 0;
@@ -305,7 +317,7 @@ export class FpsGun {
     const bolt = rest('bolt');
     if (bolt) {
       const travel = this.kind === 'bolt_rifle' ? hump(0.4, 0.58, 0.72, 0.92, since) : this.kind === 'shotgun' ? 0 : since < 0.03 ? since / 0.03 : 1 - step(0.03, 0.09, since);
-      const charge = hump(0.84, 0.9, 0.93, 0.98, reload); // a long gun's charging handle at the end of a reload
+      const charge = this.kind === 'bolt_rifle' ? hump(0.04, 0.12, 0.86, 0.95, reload) : hump(0.84, 0.9, 0.93, 0.98, reload); // the rifle's bolt stays open while it is fed; others charge at the end
       bolt.position.z = (bolt.userData.rest as THREE.Vector3).z - BOLT_TRAVEL * Math.max(travel, charge) * (this.kind === 'bolt_rifle' ? 1 : 0.5);
     }
     const pump = rest('pump');
@@ -315,9 +327,9 @@ export class FpsGun {
     const mag = rest('mag');
     if (mag) {
       // out with the old one, in with the new
-      const out = Math.max(step(0.18, 0.3, reload) * (1 - step(0.62, 0.74, reload)), 0);
-      mag.position.y = (mag.userData.rest as THREE.Vector3).y - out * 0.25;
-      mag.visible = !(reload > 0.32 && reload < 0.58);
+      const { drop, shown } = magDrop(reload);
+      mag.position.y = (mag.userData.rest as THREE.Vector3).y - drop;
+      mag.visible = shown;
     }
     // the shotgun loads shell by shell: the pump hand dips for each
   }
@@ -328,12 +340,36 @@ export class FpsGun {
     const toView = (x: number, y: number, z: number, out: THREE.Vector3) => this.view.worldToLocal(m.root.localToWorld(out.set(x, y, z)));
     reachWithArm(this.arms.right, toView(...GRIP, this.tmp), RIGHT_POLE);
     const support = toView(...hold.support, new THREE.Vector3());
-    // the left hand fetches a magazine (or shells) from the belt and comes back
-    const fetch = this.kind === 'shotgun' ? hump(0.05, 0.18, 0.7, 0.85, reload) * (0.6 + 0.4 * Math.abs(Math.sin(reload * Math.PI * 5))) : hump(0.22, 0.36, 0.58, 0.74, reload);
-    support.lerp(POUCH, fetch);
+    if (reload > 0) support.copy(this.reloadHand(hold, reload, support, toView));
     // a pump stroke carries the fore-end hand with it
     if (this.kind === 'shotgun') support.z += action * 0.06;
     reachWithArm(this.arms.left, support, LEFT_POLE);
+  }
+
+  /**
+   * The off hand during a reload. With a magazine: to the well, pull the old one down and away off screen, come back
+   * with the new one, push it home and return to the fore-end. Shotgun and rifle: feed rounds in one by one.
+   */
+  private reloadHand(hold: Hold, p: number, support: THREE.Vector3, toView: (x: number, y: number, z: number, out: THREE.Vector3) => THREE.Vector3): THREE.Vector3 {
+    const out = new THREE.Vector3();
+    const mag = this.model!.part('mag')?.userData.rest as THREE.Vector3 | undefined;
+    if (!mag) {
+      // the shotgun's loading port is under the receiver; the rifle is fed from the top with its bolt open
+      const port = this.kind === 'bolt_rifle' ? toView(0, 0.09, -0.03, new THREE.Vector3()) : toView(0, -0.07, 0.06, new THREE.Vector3());
+      const feeding = hump(0.08, 0.16, 0.8, 0.9, p);
+      const rounds = this.kind === 'bolt_rifle' ? 3 : 4;
+      const u = THREE.MathUtils.clamp((p - 0.16) / 0.64, 0, 0.999) * rounds % 1;
+      const atPort = hump(0.3, 0.45, 0.7, 0.85, u);
+      out.copy(ROUNDS).lerp(port, atPort);
+      return support.clone().lerp(out, feeding);
+    }
+    const { drop } = magDrop(p);
+    const well = toView(mag.x, mag.y - 0.05 - drop, mag.z, new THREE.Vector3());
+    if (p < 0.2) return support.clone().lerp(well, step(0.08, 0.2, p));
+    if (p < 0.38 || (p >= 0.62 && p < 0.78)) return well;
+    if (p < 0.55) return well.clone().lerp(POUCH, p < 0.45 ? step(0.38, 0.45, p) : 1);
+    if (p < 0.62) return POUCH.clone().lerp(well, step(0.55, 0.62, p));
+    return well.lerp(support, step(0.78, 0.9, p));
   }
 
   /** Swap the stand-in arms for this crew member's own sleeves and hands once they load */

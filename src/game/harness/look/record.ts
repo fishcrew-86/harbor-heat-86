@@ -714,11 +714,14 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
     if (only === 'indoors' && gun !== 'sidearm') continue;
     if (i > 0 && !only) await d.run({ cmd: 'press', button: 'drop' }); // one gun at a time, in the first slot
     await d.run({ cmd: 'cheat', giveItem: gun });
-    await d.run({ cmd: 'press', button: 'slot_1' });
+    // the gun just given is the one to hold: the first slot, or the next one when a single gun is recorded
+    const hands = ((await d.run({ cmd: 'observe' })).obs!.player as unknown as { hands: string[] }).hands;
+    const slot = Math.max(0, hands.filter((h) => !h.endsWith('empty')).length - 1);
+    await d.run({ cmd: 'press', button: (['slot_1', 'slot_2', 'slot_3'] as const)[slot] });
     if (only === 'indoors') break;
     await d.run({ cmd: 'cheat', heat: 0 }); // shots in town draw the police, who would take the guns
     await d.caption(`${gun}: drawn`);
-    await d.wait(0.12);
+    await d.wait(0.1);
     await d.still(`${gun}_drawing`);
     await d.wait(0.8);
     await d.still(`${gun}_idle`);
@@ -734,7 +737,7 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
     await d.hold({ aim: true }, 0.6);
     await d.still(`${gun}_aim`);
     for (let n = 0; n < 3; n++) {
-      await d.run({ cmd: 'hold', input: { aim: true, fire: true }, seconds: 1 / 60 });
+      await d.run({ cmd: 'hold', input: { aim: true, click: true }, seconds: 1 / 60 });
       await d.frame();
       await d.still(`${gun}_shot${n + 1}`);
       await d.hold({ aim: true }, gun === 'bolt_rifle' ? 1.4 : gun === 'shotgun' ? 1 : 0.35);

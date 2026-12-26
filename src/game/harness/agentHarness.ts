@@ -58,6 +58,8 @@ export interface HoldInput {
   aim?: boolean;
   /** Hold the trigger: automatic guns keep firing */
   fire?: boolean;
+  /** Click the trigger once at the start (a single shot from any gun), e.g. while holding aim */
+  click?: boolean;
   /** Hold [X] (#545): one mask-up a call, or carries on with the one that is running */
   mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
@@ -250,6 +252,7 @@ export class AgentHarness {
       inp.sprint = Boolean(input.sprint);
       inp.aim = Boolean(input.aim);
       inp.fireHeld = Boolean(input.fire);
+      inp.fireSidearm = Boolean(input.click) && i === 0;
       inp.maskHeld = Boolean(input.mask);
       inp.toggleMask = inp.maskHeld && i === 0;
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;

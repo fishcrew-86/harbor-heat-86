@@ -181,6 +181,7 @@ export function parseWords(words: string[]): HarnessCommand {
           handbrake: bool(flags.handbrake),
           sprint: bool(flags.sprint),
           fire: bool(flags.fire),
+          click: bool(flags.click),
           aim: bool(flags.aim),
           mask: bool(flags.mask),
         },
