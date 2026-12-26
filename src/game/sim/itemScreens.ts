@@ -3,13 +3,15 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, FleetContract, FrontBusinessDef, ItemEntity, PrinterKind } from '../data/types';
+import type { AgentState, FleetContract, FrontBusinessDef, ItemEntity, ItemKind, PrinterKind } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
-  launderAtFront, payImpoundFee, saveCareerToStorage, withdrawFromBank,
+  launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
 import { cashInCarriedItems } from './itemSystem';
+import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
 
 /**
@@ -17,8 +19,8 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  * main action, Esc closes it, and so does walking away. The game keeps running behind it. Only one is open at a time.
  */
 export type StationId =
-  | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad';
+  | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen'
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk';
 
 export interface Station {
   id: StationId;
@@ -55,7 +57,17 @@ export interface ScreenView {
   goods?: { label: string; value: number }[];
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
+  ratPen?: RatPenView;
   listing?: HideoutListing;
+  trunk?: {
+    vehicleId: string;
+    label: string;
+    archetype: string;
+    capacity: number;
+    canHoldBulk: boolean;
+    isCargoHold: boolean;
+    items: { id: string; kind: ItemKind; label: string; bulk: boolean; illicit: boolean; needsTruck?: boolean }[];
+  };
 }
 
 /** A second [E] this soon after opening is a double tap, not a decision */
@@ -63,8 +75,8 @@ export const OPEN_GUARD_SEC = 0.3;
 const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
-  fleet_screen: 'Fleet Screen', printer: 'Money Printer', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Clearing House Bank',
-  fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad',
+  fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
+  fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -112,6 +124,7 @@ export class ItemScreens {
       }
       const printer = sim.printerInSight(me);
       if (printer) add('printer', printer.id, printer.pos, true, ITEM_TEMPLATES[printer.kind].shortLabel ?? NAMES.printer);
+      for (const pen of pensInReach(c, me)) if (sim.sameRoom(me, pen)) add('rat_pen', pen.id, pen, true);
       if (sim.nearHideoutHiddenStorage(me, building)) {
         add('hidden_safe', building.id, getHideoutStorageWorldPos(building), true, getHideoutListing(building)?.storageLabel);
       }
@@ -121,7 +134,7 @@ export class ItemScreens {
 
     const front = sim.city.frontBusinesses.find((f) => flat(me.pos, f) < 4 && Math.abs(me.pos.y - f.baseY) < 3);
     if (front) add('front', front.id, front, false, front.name);
-    const { impound_counter: impound, bank_counter: bank } = sim.city.placements;
+    const { impound_counter: impound, bank_counter: bank, loan_shark: shark } = sim.city.placements;
     if (impound) {
       const at = resolveCityPlacementVec3(sim.city, 'impound_counter');
       if (flat(me.pos, at) < 3.5 && Math.abs(me.pos.y - at.y) < 2) add('precinct', 'precinct', at, false);
@@ -129,6 +142,10 @@ export class ItemScreens {
     if (bank) {
       const at = resolveCityPlacementVec3(sim.city, 'bank_counter');
       if (flat(me.pos, at) < 3.5 && Math.abs(me.pos.y - at.y) < 2) add('bank', 'bank', at, false);
+    }
+    if (shark && me.insideBuildingId === shark.siteId) {
+      const at = resolveCityPlacementVec3(sim.city, 'loan_shark');
+      if (flat(me.pos, at) < 2.5) add('loan_shark', 'loan_shark', at, false);
     }
     if (inFenceBackRoom(sim.city, me.insideBuildingId, me.pos.x)) add('fence', 'fence', me.pos, false);
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
@@ -140,6 +157,11 @@ export class ItemScreens {
     this.put = false;
   }
 
+  public openTrunk(vehicle: { id: string; label: string }): void {
+    this.open = { id: 'trunk', ref: vehicle.id, atSec: this.sim.elapsedSec };
+    this.put = false;
+  }
+
   public close(): void {
     this.open = null;
   }
@@ -147,7 +169,12 @@ export class ItemScreens {
   /** Close when you've walked off, died, got in or out of a car, started placing something, or the thing is gone */
   public step(me: AgentState): void {
     const { open } = this;
-    if (open && !this.stations(me).some((s) => s.id === open.id && s.ref === open.ref)) this.close();
+    if (!open) return;
+    if (open.id === 'trunk') {
+      if (!me.alive || me.vehicleId || this.sim.placementPreview?.active || !this.sim.nearTrunkVehicle(me, open.ref)) this.close();
+      return;
+    }
+    if (!this.stations(me).some((s) => s.id === open.id && s.ref === open.ref)) this.close();
   }
 
   /** [E] while a screen is open */
@@ -172,6 +199,10 @@ export class ItemScreens {
         const card = this.printerView(s.ref);
         return `[E] ${s.name}${card ? ` · ${usd(card.stored)} inside` : ''}`;
       }
+      case 'rat_pen': {
+        const pen = penById(c, s.ref);
+        return `[E] ${s.name}${pen ? penNote(pen) : ''}`;
+      }
       case 'keypad': {
         const listing = this.listing(s.ref);
         return sim.whyNotForSale(s.ref) ?? `[E] For sale: ${listing?.name} · ${usd(listing?.costClean ?? 0)} Clean`;
@@ -181,6 +212,7 @@ export class ItemScreens {
         const car = sim.vehicles.find((v) => v.impounded && v.ownerId === me.id);
         return `[E] ${s.name}${car ? ` · ${usd(IMPOUND_FEE)} for your ${car.label}` : ''}`;
       }
+      case 'loan_shark': return `[E] ${s.name}${c.loanSharkDebt > 0 ? ` · you owe ${usd(c.loanSharkDebt)}` : ''}`;
       case 'fence': return this.goods(me).length ? '[E] Show the Fence your goods' : '[E] Talk to the Fence';
       default: return `[E] ${s.name}`;
     }
@@ -233,6 +265,13 @@ export class ItemScreens {
         main('collect', stored ? `Collect ${usd(stored)}` : 'Collect', !stored && 'Nothing to collect yet');
         break;
       }
+      case 'rat_pen': {
+        const pen = penById(c, open.ref);
+        if (!pen) break;
+        view.ratPen = penView(pen);
+        view.main = penMain(c, pen);
+        break;
+      }
       case 'front': {
         const def = sim.city.frontBusinesses.find((f) => f.id === open.ref)!;
         const owned = c.ownedFrontIds.includes(def.id);
@@ -251,7 +290,9 @@ export class ItemScreens {
         } else {
           const clean = c.cleanCash + c.bankCash >= def.costClean;
           const dirty = !clean && dirtyPrice !== null && c.dirtyCash >= dirtyPrice;
-          main('buy', dirty ? `Buy · ${usd(dirtyPrice!)} Dirty` : `Buy · ${usd(def.costClean)} Clean`, !clean && !dirty && 'Not enough cash');
+          main('buy', dirty ? `Buy · ${usd(dirtyPrice!)} Dirty` : `Buy · ${usd(def.costClean)} Clean`,
+            !clean && !dirty && (dirtyPrice !== null ? 'Not enough Clean or Dirty Cash' : 'Not enough Clean Cash'),
+            dirty ? 'dirty' : 'clean');
         }
         break;
       }
@@ -277,9 +318,55 @@ export class ItemScreens {
         if (car) main('pay', `Pay ${usd(IMPOUND_FEE)}`, !this.canPayClean(IMPOUND_FEE) && 'Not enough Clean Cash', car.id);
         break;
       }
+      case 'loan_shark': {
+        const owed = c.loanSharkDebt, have = c.cleanCash + c.bankCash;
+        if (owed > 0) main('pay', have >= owed ? `Pay it all · ${usd(owed)} Clean` : have > 0 ? `Pay ${usd(have)} · all you have` : 'Pay', have <= 0 && 'No Clean Cash');
+        break;
+      }
       case 'keypad': {
         const listing = view.listing = this.listing(open.ref) ?? undefined;
         if (listing) main('buy', `Buy · ${usd(listing.costClean)} Clean`, sim.whyNotForSale(open.ref) ?? (!this.canPayClean(listing.costClean) && 'Not enough Clean Cash'));
+        break;
+      }
+      case 'trunk': {
+        const v = sim.nearTrunkVehicle(me, open.ref);
+        if (!v) break;
+        const spec = VEHICLE_ARCHETYPES[v.archetype];
+        const isCargoHold = Boolean(spec.air || v.archetype === 'boat');
+        const trunkItems = v.trunkSlots
+          .map((id) => sim.items.find((i) => i.id === id && !i.consumed))
+          .filter((i): i is ItemEntity => Boolean(i))
+          .map((i) => ({
+            id: i.id,
+            kind: i.kind,
+            label: ITEM_TEMPLATES[i.kind]?.shortLabel ?? i.label,
+            bulk: i.category === 'bulk',
+            illicit: Boolean(ITEM_TEMPLATES[i.kind]?.illicit),
+            needsTruck: i.needsTruck,
+          }));
+        view.name = v.label;
+        view.trunk = {
+          vehicleId: v.id,
+          label: v.label,
+          archetype: v.archetype,
+          capacity: spec.trunkCapacity,
+          canHoldBulk: Boolean(spec.canHoldBulk),
+          isCargoHold,
+          items: trunkItems,
+        };
+        const activeId = me.slots[me.activeSlot];
+        const activeItem = activeId ? sim.items.find((i) => i.id === activeId && !i.consumed) : undefined;
+        const canLoad = activeItem
+          && trunkItems.length < spec.trunkCapacity
+          && !(activeItem.needsTruck && v.archetype !== 'truck')
+          && !(activeItem.category === 'bulk' && !spec.canHoldBulk);
+        if (canLoad) main('load', `Load ${ITEM_TEMPLATES[activeItem.kind]?.shortLabel ?? activeItem.label}`, false, activeItem.id);
+        else if (!this.put && trunkItems.length > 0) {
+          const last = trunkItems.at(-1)!;
+          main('unload', `Take ${last.label}`, !me.slots.includes(null) && 'Hands are full (3/3)', last.id);
+        } else {
+          main('close', isCargoHold ? 'Close Cargo Hold' : 'Close Trunk');
+        }
         break;
       }
     }
@@ -302,6 +389,7 @@ export class ItemScreens {
       case 'laptop:pack': return sim.packLaptop();
       case 'laptop:place': return void sim.hideoutStartPlacementFromInventory(key);
       case 'laptop:sell': return sim.essentialAction('sell', key);
+      case 'laptop:sell_rats': return this.ranch(sellRats(c, key));
       case 'laptop:stow': return void sim.hideoutStowHeldItem();
 
       case 'tool_locker:store':
@@ -318,7 +406,7 @@ export class ItemScreens {
       case 'cash_stash:put': return sim.stashCashOnYou();
       case 'cash_stash:take': return sim.hideoutTakeStash();
 
-      case 'hidden_safe:hide_item': this.put = sim.hideHeldItem() || this.put; return;
+      case 'hidden_safe:hide_item': this.put = sim.hideHeldItem(key || undefined) || this.put; return;
       case 'hidden_safe:hide_cash': this.put = true; return sim.essentialAction('hide', '');
       case 'hidden_safe:take_cash': return sim.essentialAction('recover', '');
       case 'hidden_safe:take_item': return sim.hideoutTakeHidden(Number(key));
@@ -345,7 +433,16 @@ export class ItemScreens {
         return;
       }
 
-      case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref));
+      case 'rat_pen:feed':
+      case 'rat_pen:box':
+      case 'rat_pen:pack': {
+        const pen = penById(c, open.ref);
+        if (!pen) return;
+        if (action === 'pack') sim.items = sim.items.filter((i) => i.placedHideoutItemId !== pen.id);
+        return this.ranch(action === 'feed' ? feedPen(c, pen, key) : action === 'box' ? boxPen(pen) : packPen(c, pen));
+      }
+
+      case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref, key === 'dirty' ? 'dirty' : key === 'clean' ? 'clean' : undefined));
       case 'front:launder': {
         const res = launderAtFront(c, sim.city, open.ref, () => sim.rng.next());
         sim.sandbox.pushEvent(res.msg, res.raided ? 'alert' : res.ok ? 'success' : 'info');
@@ -357,16 +454,30 @@ export class ItemScreens {
       case 'auto_bay:bumper': return sim.hideoutEquipRamBumper();
       case 'auto_bay:exit': this.close(); return sim.toggleLocalEnterExit(me);
 
-      case 'bank:deposit': this.put = true; return say(depositWallet(c));
+      case 'bank:deposit': this.put = true; return say(depositWallet(c, key ? Number(key) : undefined));
       case 'bank:withdraw': return say(withdrawFromBank(c, Number(key)));
 
       case 'fence:sell': {
+        if (key) {
+          const idx = me.slots.indexOf(key);
+          const item = idx >= 0 ? sim.items.find((i) => i.id === key && !i.consumed && (SELLABLE as readonly string[]).includes(i.kind)) : undefined;
+          if (!item) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');
+          me.slots[idx] = null;
+          item.holderId = null;
+          item.consumed = true;
+          c.dirtyCash += item.value;
+          saveCareerToStorage(c);
+          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} for +${usd(item.value)} Dirty Cash`, 'success');
+        }
         const res = cashInCarriedItems(me, sim.items, [...SELLABLE]);
         if (!res.total) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');
         c.dirtyCash += res.total;
         saveCareerToStorage(c);
         return sim.sandbox.pushEvent(`FENCE PAID: Sold ${res.cashedIn.length} item(s) for +${usd(res.total)} Dirty Cash`, 'success');
       }
+
+      case 'trunk:load': this.put = true; return sim.transferTrunkItem(open.ref, 'load', key);
+      case 'trunk:unload': return sim.transferTrunkItem(open.ref, 'unload', key);
 
       case 'precinct:pay': {
         const car = sim.vehicles.find((v) => v.id === key && v.impounded && v.ownerId === me.id);
@@ -376,11 +487,20 @@ export class ItemScreens {
         return sim.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'alert');
       }
 
+      case 'loan_shark:pay': return say(payLoanSharkDebt(c, key ? Number(key) : undefined));
+
       case 'keypad:buy': return sim.buyHideoutHere(open.ref);
     }
   }
 
+  private ranch(res: RanchResult | null): void {
+    if (!res) return;
+    if (res.ok) saveCareerToStorage(this.sim.career);
+    this.sim.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
+  }
+
   private stationName(id: StationId, ref: string): string {
+    if (id === 'trunk') return this.sim.vehicles.find((v) => v.id === ref)?.label ?? NAMES.trunk;
     return this.stations(this.sim.getLocalAgent()).find((s) => s.id === id && s.ref === ref)?.name ?? NAMES[id];
   }
 

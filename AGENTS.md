@@ -85,6 +85,7 @@ src/
       fishing.ts, fishFight.ts # Fishing: cast, nibbles and strike, then the fight itself (#556); fish are in data/fishConfig.ts
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
       itemScreens.ts          # Which item or counter [E] opens, its main action and its buttons (ADR-026)
+      ratRanch.ts             # Rat Pens (#395): feeding, boxing, packing and selling (breeding ticks in modes/ratPens.ts)
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
       pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements
       ragdoll.ts              # 15-joint limp body: ground, walls, cars and water (deterministic, no physics library)

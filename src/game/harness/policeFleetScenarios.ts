@@ -54,14 +54,46 @@ export const policeFleetScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(me.insideBuildingId === b.id, 'should be standing in the bank');
       const inside = (p: { x: number; z: number }, margin = 0) =>
         Math.abs(p.x - b.x) < b.width / 2 - margin && Math.abs(p.z - b.z) < b.depth / 2 - margin;
-      for (let i = 0; i < 100; i++) {
+      const cruisers = () => h.sim.vehicles.filter((v) => v.archetype === 'police');
+      // Officers on foot (#461) may follow you in, but only through one of the bank's doors
+      const intr = b.interior!;
+      const doorSides = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])].filter(Boolean);
+      const throughDoor = (from: { x: number; z: number }, to: { x: number; z: number }) => {
+        const dx = from.x - b.x, dz = from.z - b.z;
+        const side = Math.abs(dx) - b.width / 2 > Math.abs(dz) - b.depth / 2 ? (dx > 0 ? 'east' : 'west') : dz > 0 ? 'south' : 'north';
+        if (!doorSides.includes(side)) return false;
+        const along = side === 'north' || side === 'south' ? to.x - b.x : to.z - b.z;
+        const width = intr.doorSizes?.[side]?.width ?? intr.doorWidth;
+        return Math.abs(along - (intr.doorOffsets?.[side] ?? 0)) < width / 2;
+      };
+      const was = new Map<string, { x: number; z: number }>();
+      let walkedIn = false, lastBust = -1;
+      for (let i = 0; i < 1000; i++) {
         h.sim.career.heat = 2;
-        h.wait(1);
-        for (const cop of officers(h)) expect(!inside(cop.pos), `a cruiser drove into the bank after ${i} s`);
-        expect(inside(me.pos), `pushed out of the bank after ${i} s`);
+        h.wait(0.1);
+        for (const car of cruisers()) expect(!inside(car.pos), `a cruiser drove into the bank after ${(i / 10).toFixed(1)} s`);
+        for (const cop of officers(h)) {
+          const before = was.get(cop.id);
+          if (before && !inside(before) && inside(cop.pos)) {
+            expect(!cop.vehicleId, `${cop.name} got into the bank still seated in a cruiser`);
+            expect(throughDoor(before, cop.pos), `${cop.name} walked through the bank wall at ${(cop.pos.x - b.x).toFixed(1)}, ${(cop.pos.z - b.z).toFixed(1)}`);
+            walkedIn = true;
+          }
+          was.set(cop.id, { ...cop.pos });
+        }
+        if (!inside(me.pos)) {
+          // An officer who walked in by the door may arrest you: that's a bust, not a push through the wall
+          const bust = h.sim.sandbox.eventLog.find((e) => e.text.startsWith('BUSTED') && e.id > lastBust);
+          expect(walkedIn && bust, `pushed out of the bank after ${(i / 10).toFixed(1)} s`);
+          lastBust = bust.id;
+          h.cheatTeleport(b.x, b.z, b.baseY);
+          h.wait(0.1);
+        }
       }
       // Even a car right on top of you leaves you on your side of the wall
-      const car = rideOf(h, officers(h)[0])!;
+      const car = cruisers()[0];
+      const driver = h.sim.agents.find((a) => a.id === car.driverId);
+      if (driver) driver.vehicleId = null;
       car.driverId = null;
       h.cheatTeleport(b.x + b.width / 2 - 1.2, b.z, b.baseY);
       park(car, me.pos.x - 0.6, me.pos.z, b.baseY);
