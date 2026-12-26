@@ -6,6 +6,7 @@ import { fitsHideout, blockPrinters } from '../sim/placement';
 import { deliverFixture } from './storeFixture';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
+import { chopPay } from '../sim/carTheft';
 import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -249,7 +250,7 @@ const scenarios: Scenario[] = [
       expect(!item.consumed && h.observe().prompt?.includes('van or truck'), 'explain required vehicle');
     },
   },
-  ...FREIGHT_JOBS.map((offer, index): Scenario => ({
+  ...FREIGHT_JOBS.filter((offer) => !offer.illegal).map((offer, index): Scenario => ({
     name: `freight (#27): ${offer.cargo} · vehicle fit, settlement and reputation`,
     run: h => {
       const s = h.sim, c = s.career, me = s.getLocalAgent();
@@ -849,7 +850,6 @@ const scenarios: Scenario[] = [
       let closed = false;
       const menu = new PhoneMenu({
         onAcceptFreight: () => h.sim.hideoutAcceptFreightJob(),
-        onPayDebt: () => h.sim.payDebt(),
         onPhoneMap: () => { throw new Error('Jobly opened the map'); },
       }, () => { closed = true; });
       const offer = h.sim.getSnapshot().nextContract;
@@ -2598,7 +2598,7 @@ const scenarios: Scenario[] = [
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
       const roles = new Set(['quick_stop', 'front_shop', 'lab']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops, public buildings and the lab have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || b.id === 'bldg_jewelry_exchange'), `${b.id}: only shops, public buildings, the lab and the jeweller have swing doors`);
       }
       doors.forEach((door, i) => {
         const { def } = door;
@@ -3468,16 +3468,16 @@ const scenarios: Scenario[] = [
       h.press('enter_exit');
       expect(h.observe().vehicle?.stolen, 'should be driving the stolen burner');
       arrived(h, 'chop_shop', { fast: true, timeoutSec: 200 });
-      const before = h.sim.career.cleanCash;
+      const before = h.sim.career.dirtyCash, pay = chopPay(h.sim.getLocalVehicle()!);
       h.press('interact');
-      expect(h.sim.career.cleanCash === before + 150, `chop payout ${h.sim.career.cleanCash - before}`);
+      expect(pay > 0 && h.sim.career.dirtyCash === before + pay, `chop payout ${h.sim.career.dirtyCash - before}, expected ${pay}`);
       // Second delivery right away must be refused
       const burner = h.sim.vehicles.find((v) => v.id === 'spawn_burner_2')!;
       const chop = h.sim.city.freightNodes.find((n) => n.kind === 'chop_shop')!;
       burner.pos = { x: chop.x, y: 0, z: chop.z };
       h.press('enter_exit');
       h.press('interact');
-      expect(h.sim.career.cleanCash === before + 150, 'chop cooldown did not block a repeat delivery');
+      expect(h.sim.career.dirtyCash === before + pay, 'chop cooldown did not block a repeat delivery');
     },
   },
   {
@@ -3637,7 +3637,7 @@ const scenarios: Scenario[] = [
       expect(h.observe().heist, 'lab heist did not start');
       h.wait(7.5);
       let o = h.observe();
-      expect(o.player.hands.some((s) => s.includes('Cyber-Tech Stash')), `no stash crate: ${o.events}`);
+      expect(o.player.hands.some((s) => s.includes('Tech Stash')), `no stash crate: ${o.events}`);
       expect(o.heat >= 1, 'heist should raise heat');
       const before = h.sim.career.dirtyCash;
       const r = h.goto('fence', { fast: true, timeoutSec: 200 });
@@ -3674,7 +3674,7 @@ const scenarios: Scenario[] = [
       const door = resolveCityPlacementVec3(h.sim.city, 'bank_counter');
       h.press('enter_exit');
       h.cheatTeleport(door.x, door.z + 1.5);
-      expect(h.observe().prompt?.includes('Clearing House Bank'), `the teller should open the bank: ${h.observe().prompt}`);
+      expect(h.observe().prompt?.includes('Harbor Credit Bank'), `the teller should open the bank: ${h.observe().prompt}`);
       h.use();
       expect(W() === 0 && B() === wallet, `deposit: wallet ${W()}, bank ${B()}`);
       h.press('interact');
@@ -3710,7 +3710,7 @@ const scenarios: Scenario[] = [
         h.cheatStation('hidden_safe');
         h.use();
         h.use();
-        expect(c().hiddenItems.length === 2 && !hands().includes('Cyber-Tech'), `both crates should be hidden: ${c().hiddenItems.length} hidden, hands ${hands()}`);
+        expect(c().hiddenItems.length === 2 && !hands().includes('Tech Stash'), `both crates should be hidden: ${c().hiddenItems.length} hidden, hands ${hands()}`);
         expect(hands().includes('Sidearm'), `the pistol stays on you: ${hands()}`);
 
         // tier 1 holds 2: a third stays in your hands, and dirty cash still stashes past it
@@ -6011,6 +6011,7 @@ const scenarios: Scenario[] = [
       expect(!c.placeableInventory.length, 'bought locker outside home');
       enterHideout(h);
       h.wait(0.1);
+      me.utilityBelt.keycard = true;
       deliverFixture(sim, 'jammer');
       const before = c.dirtyCash;
       deliverFixture(sim, 'drill');
@@ -6050,10 +6051,11 @@ const scenarios: Scenario[] = [
       sim.lockerAction('store', 'jammer');
       sim.lockerAction('store', 'mask');
       sim.lockerAction('store', 'lockpick');
-      expect(c.storedGear.length === 4 && !c.guns?.length, 'stored gear duplicated or lost');
+      expect(me.utilityBelt.mask, 'the mask is worn, so it stays out of the locker');
+      expect(c.storedGear.length === 3 && !c.guns?.length, 'stored gear duplicated or lost');
       const raid = () => (sim as unknown as { runHideoutRaid(): void }).runHideoutRaid();
       raid();
-      expect(c.storedGear.map(g => 'tool' in g ? g.tool : g.gun.kind).join() === 'sidearm,mask,lockpick', 'wrong seizure');
+      expect(c.storedGear.map(g => 'tool' in g ? g.tool : g.gun.kind).join() === 'sidearm,lockpick', 'wrong seizure');
       sim.resetWorld();
       enterHideout(h);
       h.wait(0.1);
@@ -6062,7 +6064,7 @@ const scenarios: Scenario[] = [
       expect(gun && gun.ammo === 3 && gun.suppressor === 'off', 'lost gun state');
       sim.lockerAction('store', gun.id);
       raid();
-      expect(sim.career.storedGear.every(g => 'tool' in g) && sim.career.storedGear.length === 2, 'raid left pistol or took legal tools');
+      expect(sim.career.storedGear.every(g => 'tool' in g) && sim.career.storedGear.length === 1, 'raid left pistol or took legal tools');
     }),
   },
   {
@@ -6073,7 +6075,7 @@ const scenarios: Scenario[] = [
       sim.resetWorld();
       const carried = Object.entries(sim.career.utilityBelt).filter(([, yes]) => yes).map(([t]) => t);
       const stored = sim.career.storedGear.map(g => 'tool' in g ? g.tool : '');
-      expect(carried.length === 3 && stored.length === 2 && new Set([...carried, ...stored]).size === 5, 'migration lost or duplicated tools');
+      expect(carried.length === 4 && stored.length === 1 && new Set([...carried, ...stored]).size === 5, 'migration lost or duplicated tools');
     }),
   },
   {

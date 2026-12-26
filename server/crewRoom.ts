@@ -3,6 +3,7 @@ import {
   MAX_CREW_PLAYERS,
   type CrewRoomSave,
   type PeerStateWire,
+  type StoreWire,
   type ServerMessage,
 } from './types';
 import { isValidId, normalizeCrewCode, validateClientMessage } from './validators';
@@ -35,6 +36,8 @@ export class CrewRoom {
   private readonly now: () => number;
   private saveState: CrewRoomSave;
   private readonly sessions = new Map<string, OnlineSession>();
+  /** The newest word on the Gem Exchange robbery (#558). Not saved: a restarted server starts with a fresh store. */
+  private robbery: StoreWire | null = null;
 
   constructor(crewCode: string, store: SaveStore, now: () => number = () => Date.now()) {
     const normalized = normalizeCrewCode(crewCode);
@@ -101,6 +104,7 @@ export class CrewRoom {
       dayNumber: this.saveState.dayNumber,
       blockedBridgeIds: [...this.saveState.blockedBridgeIds],
       brokenGlassIds: [...this.saveState.brokenGlassIds],
+      store: this.robbery,
       bayOwners: { ...this.saveState.bayOwners },
       hideoutReservations: { ...this.saveState.hideoutReservations },
       onlinePeers,
@@ -186,6 +190,18 @@ export class CrewRoom {
           this.persist();
           this.broadcast({ type: 'glass', peerId: session.playerId, ids: added }, client.sessionId);
         }
+        break;
+      }
+      case 'store_act': {
+        this.broadcast({ type: 'store_act', peerId: session.playerId, act: msg.act }, client.sessionId);
+        break;
+      }
+      case 'store': {
+        // with friends in the room, neither an older state nor a newcomer's own robbery replaces the one in progress
+        const kept = this.robbery;
+        if (kept && this.sessions.size > 1 && (msg.state.epoch !== kept.epoch || msg.state.rev <= kept.rev)) break;
+        this.robbery = msg.state;
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
       }
       case 'chat_event': {

@@ -25,6 +25,7 @@ import {
   poseAtHelm,
   createItemRig,
   createVehicleRig,
+  dressGuard,
   syncAgentRig,
   itemHold,
   syncItemRig,
@@ -52,11 +53,13 @@ import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { RadioDisplay } from './render/radioDisplay';
 import { bindAudioUnlock, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
+import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
+import { StoreHeistFx } from './render/storeHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import {
@@ -346,6 +349,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   scene.add(doorMeshes.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
+  const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
+  scene.add(heistFx.root);
   const scopeRim = document.createElement('div');
   scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';
   container.appendChild(scopeRim);
@@ -355,7 +360,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     if (far < 14) playGameSfx(e.kind === 'depart' ? 'elevator_ride' : 'elevator_chime', 1 - far / 16);
   };
   glassFx.register(doorMeshes.root);
-  const crowd = new PedestrianMeshes();
+  const crowd = new PedestrianMeshes(50 + 14); // the crowd, and the clerks and customers of the shops nearby
   const witnesses = new WitnessMarkers();
   scene.add(witnesses);
   scene.add(crowd.root);
@@ -386,7 +391,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       },
       onAcceptFreight: index => sim.hideoutAcceptFreightJob(index),
       onCancelJob: kind => sim.cancelJob(kind),
-      onPayDebt: () => sim.payDebt(),
       onTexts: action => (action === 'read' ? readTexts : stopTexts)(sim.career),
       onScreen: (action, key) => sim.screens.act(action, key),
       onSetQuality: (id) => applyQuality(id, true),
@@ -627,6 +631,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyB' && !inMenu) sim.hideoutTogglePlacementMode();
+      if (code === 'KeyI' && !inMenu) sim.openNearestTrunkScreen();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         // Esc closes what is open first; with nothing open it is the menu
@@ -787,6 +792,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   // Cars and people are drawn between their last two sim poses, so motion is even at any refresh rate.
   const poses = new PoseInterpolator();
   const civilianSounds = new CivilianSounds();
+  const footsteps = new Footsteps(sim.city);
   const noInterp = params.get('interp') === '0';
 
   /** The friend's vehicle a passenger rides in, exactly as it's drawn, for the camera to follow (#238) */
@@ -843,7 +849,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
-    witnesses.visible = overlaysVisible && snap.isHost;
+    witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
     if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;
 
@@ -885,7 +891,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       let rig = agentRigs.get(a.id);
       if (!rig) {
         rig = createAgentRig(a.suitColor, a.tieColor);
-        dressForRole(rig, a);
+        if (a.storeCrew === 'guard') dressGuard(rig);
+        else dressForRole(rig, { isPolice: a.isPolice || a.storeCrew === 'officer', isLocal: a.isLocal });
         if (a.isLocal) {
           addOccludedSilhouette(rig);
           void dressCrew(rig, snap.career.bayIndex);
@@ -938,6 +945,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         culledWorldItems.delete(item.id);
       }
       rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
+      rig.syncRats?.(snap.career.placedHideoutItems.find((p) => p.id === item.placedHideoutItemId)?.ratPen, dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(snap.screen?.id === 'cash_stash', dt);
       if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
@@ -961,6 +969,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     scopeRim.style.display = cameraRig.viewPose === 'scope' ? 'block' : 'none';
     labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
+    heistFx.update(sim.elapsedSec, snap.localAgent);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
     // what you carry is put away while both hands are on the mask
     const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];
@@ -990,6 +999,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       }
     }
     seatBoatCrews(snap);
+    // Footsteps (#593): yours, and friends' faded by distance
+    const walkers = [localWalker(snap.localAgent, Boolean(sim.rideAlong.ride))];
+    for (const p of snap.peers) {
+      const vis = peerMeshes.get(p.peerId);
+      if (vis) walkers.push(peerWalker(p, vis.motion));
+    }
+    footsteps.update(walkers, cameraRig.camera.position, playGameSfx);
 
     // Sync City Exit Bridge Status Light Gantries (Green = Open, Flashing Red = Blocked!)
     const curHour = townHours(sim.townClock);
@@ -1021,7 +1037,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
 
-    for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
+    cityScene.secretBeacons.forEach((b, i) => {
+      b.visible = sim.stashWaiting(sim.city.secretTriggers[i].id);
+      b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
+    });
 
     const insideHideout = Boolean(
       snap.localAgent.insideBuildingId &&
