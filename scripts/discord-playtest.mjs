@@ -1075,19 +1075,19 @@ function buildWakePrompt({ manifestPath, repoRoot, decision }) {
 function runAgyWake({ agyBin, mode, model, autoApprove, repoRoot, stateDir, prompt }) {
   return new Promise((resolve, reject) => {
     const args = [
-      '--print',
       '--mode', mode,
       '--add-dir', repoRoot,
       '--log-file', path.join(stateDir, 'last-wake-agy.log'),
     ];
     if (model) args.push('--model', model);
     if (autoApprove) args.push('--dangerously-skip-permissions');
-    args.push(prompt);
+    const displayArgs = [...args, '--print=<prompt>'];
+    args.push(`--print=${prompt}`);
 
     const logPath = path.join(stateDir, 'last-wake.log');
     fs.mkdirSync(stateDir, { recursive: true });
     const logStream = fs.createWriteStream(logPath, { flags: 'w' });
-    logStream.write(`[${new Date().toISOString()}] Spawning: ${agyBin} ${args.slice(0, -1).join(' ')} <prompt>\n`);
+    logStream.write(`[${new Date().toISOString()}] Spawning: ${agyBin} ${displayArgs.join(' ')}\n`);
 
     const child = spawn(agyBin, args, {
       cwd: repoRoot,
