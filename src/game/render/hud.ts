@@ -1,4 +1,6 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
+import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
+import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
@@ -53,7 +55,6 @@ export interface HudCallbacks {
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
-  onPayDebt: () => void;
   /** The Texts app (#563) */
   onTexts: (action: 'read' | 'stop') => void;
   /** A button on the open item screen (#542) */
@@ -600,9 +601,14 @@ export class GameHUD {
         const budget = Math.ceil(offer.routeMeters - (fj.traveled ?? 0));
         objKicker = fj.pickedUp ? `${remaining > 0 ? remaining + 's' : 'LATE'} · ${budget >= 0 ? budget + 'm' : 'DETOUR'}`
           : offer.cargo === 'heavy' ? 'TRUCK · 2 LOADS' : 'VAN / TRUCK';
+        if (offer.illegal) {
+          objKicker = !fj.pickedUp ? 'ILLEGAL LOAD'
+            : remaining > 0 ? `COLD FOR ${remaining}s` : 'PAY FALLING';
+        }
       }
+      const coldShare = coolerPayLeft(fj, snap.items); // watch the pay melt away, by warmth and knocks
       objMain = `${verb} · <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}${fj.kind === 'pallet' && FREIGHT_JOBS[fj.offerIndex ?? 0].illegal ? ' DIRTY' : ''}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
       if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
         objKicker = 'FIRST, A TRUCK';
         objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
@@ -795,7 +801,7 @@ export class GameHUD {
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
-        <div class="sr-veh-head"><span>${esc(spec.name)}</span>${stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
+        <div class="sr-veh-head"><span>${esc(isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name)}</span>${stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
         <div class="sr-speed-row"><span class="sr-speed">${kmh}</span><span class="sr-unit">km/h</span>${v.disabled ? '' : spec.air
           ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
           : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>

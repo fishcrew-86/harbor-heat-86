@@ -82,6 +82,7 @@ function models(file: string): THREE.Group {
 for (const file of readdirSync(DIR).filter((f) => f.endsWith('.glb'))) registerArt(models(file));
 expect(hasArt('st_bench'), 'the models should be registered');
 const { root } = buildCityScene(HARBOR_CITY);
+expect(root.getObjectByName('loan-shark'), 'the batcher threw away the empty seat the loan shark is put in once he has loaded');
 // painted windows run evenly up a wall however many bands it is split into, or they slide out of their frames
 let bandedWalls = 0;
 root.traverse((o) => {

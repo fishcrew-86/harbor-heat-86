@@ -21,7 +21,7 @@ export function createItem(templateKey: keyof typeof ITEM_TEMPLATES, pos: Vec3):
     ammo: tpl.ammo,
     spareAmmo: isGun(tpl.kind) ? spareRounds(tpl.kind) : undefined,
     trashCount: tpl.kind === 'garbage_bag' ? 0 : undefined,
-    freightIntegrity: tpl.kind === 'freight_pallet' ? 100 : undefined,
+    freightIntegrity: tpl.kind === 'freight_pallet' || tpl.kind === 'organ_cooler' ? 100 : undefined,
     printer: isPrinter(tpl.kind) ? newPrinterState() : undefined,
     pos: { ...pos },
     vel: { x: 0, y: 0, z: 0 },
@@ -93,6 +93,25 @@ export function dropActiveItem(agent: AgentState, items: ItemEntity[], tossSpeed
   return item;
 }
 
+/** Why this can't be loaded into that vehicle, or null when it can */
+export function whyNotInTrunk(item: ItemEntity, vehicle: VehicleState): string | null {
+  const spec = VEHICLE_ARCHETYPES[vehicle.archetype];
+  if (item.needsTruck && vehicle.archetype !== 'truck') return 'Steel needs a box truck. Pin yours in Jobly [P]';
+  if (item.category === 'bulk' && !spec.canHoldBulk) {
+    return `${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} won't fit the ${vehicle.label} · needs a pickup, van, truck or plane`;
+  }
+  if (vehicle.trunkSlots.length >= spec.trunkCapacity) return `${vehicle.label} trunk is full (${spec.trunkCapacity}/${spec.trunkCapacity})`;
+  return null;
+}
+
+/** What you hear when you try to get in with a bulk load in your hands */
+export function cabinRefusal(item: ItemEntity, vehicle?: VehicleState): string {
+  const refused = vehicle && whyNotInTrunk(item, vehicle);
+  const next = refused && !item.needsTruck && !VEHICLE_ARCHETYPES[vehicle.archetype].canHoldBulk
+    ? 'Find a pickup, van, truck or plane. Load it in the trunk first' : refused || 'Load it in the trunk first';
+  return `${item.label} is too big for the cabin. ${next}.`;
+}
+
 /**
  * Enforces Compact vs Heavy Bulk rules:
  * - Compact items fit in any vehicle trunk.
@@ -115,15 +134,9 @@ export function loadOrUnloadVehicleTrunk(
 
   const active = getActiveItem(agent, items);
   if (active) {
-    if (vehicle.trunkSlots.length >= spec.trunkCapacity) {
-      return { ok: false, message: `${vehicle.label} trunk is full (${spec.trunkCapacity}/${spec.trunkCapacity} · ${formatCargoLoadGauge(vehicle, items)}).` };
-    }
-    if (active.needsTruck && vehicle.archetype !== 'truck') {
-      return { ok: false, message: 'Steel needs a box truck. Pin yours in Jobly [P].' };
-    }
-    if (active.category === 'bulk' && !spec.canHoldBulk) {
-      return { ok: false, message: `${active.label} is HEAVY BULK—requires a pickup, van or truck!` };
-    }
+    const refused = whyNotInTrunk(active, vehicle);
+    // a full trunk also says how heavy it is (#7)
+    if (refused) return { ok: false, message: refused.includes('trunk is full') ? `${refused.slice(0, -1)} · ${formatCargoLoadGauge(vehicle, items)}).` : `${refused}.` };
     agent.slots[agent.activeSlot] = null;
     active.holderId = null;
     active.inVehicleTrunkId = vehicle.id;
