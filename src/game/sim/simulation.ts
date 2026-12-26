@@ -173,6 +173,7 @@ import {
   recoverVehicle,
   resolveVehicleToVehicleCollisions,
   stepVehiclePhysics,
+  SMOKES_BELOW,
 } from './vehiclePhysics';
 
 export interface PrinterCard {
@@ -3479,6 +3480,7 @@ export class GameSimulation {
         labBadge: labVisit(this.career).badge,
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         riding: this.rideAlong.ride ?? undefined,
+        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
       },
       this.career.blockedBridgeIds,
