@@ -25,11 +25,16 @@ export const RARITY_STYLE: Record<CrateRarity, { label: string; color: string }>
   mythic: { label: 'MYTHIC', color: '#ffd23f' },
 };
 
-/** Odds of each rarity, per crate tier. Each row sums to 1 (checked in a scenario). */
+/**
+ * Odds of each rarity, per crate tier. Each row sums to 1 (checked in a scenario).
+ * The house wins over time: on every tier the average payout is under the key's price, and most openings lose.
+ * A lucky pull still pays big (a Mythic is 1 in 2,000 Dockside, 1 in 500 Syndicate, 1 in 333 Vault), and the
+ * harder-to-reach crates give back more.
+ */
 export const CRATE_ODDS: Record<LockedCrateKind, Record<CrateRarity, number>> = {
-  crate_dockside: { scrap: 0.55, street: 0.33, chrome: 0.1, prototype: 0.018, mythic: 0.002 },
-  crate_syndicate: { scrap: 0.53, street: 0.18, chrome: 0.17, prototype: 0.10, mythic: 0.02 },
-  crate_vault: { scrap: 0.51, street: 0.10, chrome: 0.14, prototype: 0.19, mythic: 0.06 },
+  crate_dockside: { scrap: 0.85, street: 0.135, chrome: 0.012, prototype: 0.0025, mythic: 0.0005 },
+  crate_syndicate: { scrap: 0.85, street: 0.12, chrome: 0.022, prototype: 0.006, mythic: 0.002 },
+  crate_vault: { scrap: 0.865, street: 0.09, chrome: 0.03, prototype: 0.012, mythic: 0.003 },
 };
 
 export interface CrateLoot {

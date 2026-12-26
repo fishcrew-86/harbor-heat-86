@@ -25,11 +25,11 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new AssertionFailed(msg);
 }
 
-/** Per tier: expected value as a multiple of the key's cost. Profitable, and better the further out the crate is. */
+/** Per tier: expected value as a multiple of the key's cost. Under 1 (the house wins over time), and better the further out the crate is. */
 const EV_BANDS: Record<LockedCrateKind, [number, number]> = {
-  crate_dockside: [1.2, 2.5],
-  crate_syndicate: [2, 4],
-  crate_vault: [4, 7],
+  crate_dockside: [0.7, 0.8],
+  crate_syndicate: [0.8, 0.9],
+  crate_vault: [0.9, 0.99],
 };
 
 /** First seed from 1 up that rolls the wanted rarity */
@@ -76,7 +76,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
     },
   },
   {
-    name: 'locked crates (#15): expected value per tier is profitable but not broken (and the roller matches the table)',
+    name: 'locked crates (#15): the house wins over time on every tier, most openings lose, and the roller matches the table',
     run: () => {
       const key = DECRYPTER_KEY.costDirty;
       const rows: string[] = [];
@@ -87,6 +87,7 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
           return sum + CRATE_ODDS[tier][rarity] * pool.filter(item => item.value < key).length / pool.length;
         }, 0);
         expect(lossChance >= 0.51, tier + ' should lose the key cost more often than it breaks even or wins');
+        expect(expectedCrateValue(tier) < key, tier + ' should pay back less than the key on average, so the house wins over time');
         const ev = expectedCrateValue(tier);
         const [lo, hi] = EV_BANDS[tier];
         rows.push(`${tier}: EV $${Math.round(ev).toLocaleString()} = ${(ev / key).toFixed(2)}x key ($${key}) · profit $${Math.round(ev - key).toLocaleString()}`);
