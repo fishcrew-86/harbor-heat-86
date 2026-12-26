@@ -151,8 +151,8 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       { id: 'port_crane_south_rail', x: 280, z: 36.25, baseY: 5, height: 0.9, width: 52, depth: 0.5, color: 0xc18d38 },
     ],
     ramps: [...city.ramps,
-      { id: 'port_crane_entry', name: 'Container Stack Approach', category: 'garage', x: 244, z: 32, width: 7, length: 20, dirX: 1, dirZ: 0, baseY: 0, topY: 5, launchImpulse: 1, solidBase: true, color: 0x777f83, stripeColor: 0xc18d38, approachClearance: 7, landingTargetId: 'port_crane_catwalk' },
-      { id: 'port_crane_return', name: 'Container Yard Return', category: 'return', x: 317, z: 32, width: 7, length: 22, dirX: -1, dirZ: 0, baseY: 0, topY: 5, launchImpulse: 1, solidBase: true, color: 0x777f83, stripeColor: 0xc18d38, approachClearance: 7, landingTargetId: 'port_crane_catwalk' },
+      { id: 'port_crane_entry', name: 'Container Stack Approach', category: 'garage', x: 244, z: 32, width: 7, length: 20, dirX: 1, dirZ: 0, baseY: 0, topY: 5, solidBase: true, color: 0x777f83, stripeColor: 0xc18d38, approachClearance: 7, landingTargetId: 'port_crane_catwalk' },
+      { id: 'port_crane_return', name: 'Container Yard Return', category: 'return', x: 317, z: 32, width: 7, length: 22, dirX: -1, dirZ: 0, baseY: 0, topY: 5, solidBase: true, color: 0x777f83, stripeColor: 0xc18d38, approachClearance: 7, landingTargetId: 'port_crane_catwalk' },
     ],
     props: [...city.props,
       // each air drop: a dark pad to set the crates on, a lamp over it, and a pile of empty crates beside it

@@ -139,7 +139,7 @@ const decks: DeckSlabDef[] = [
 ];
 
 const stair = { category: 'return', length: 12, approachClearance: 3, color: 0x69757a, stripeColor: RAIL,
-  launchImpulse: 1, stairs: true, dirZ: 0 } as const;
+  stairs: true, dirZ: 0 } as const;
 const ramps: RampDef[] = [
   { ...stair, id: 'syn_hall_stair', name: 'SynChem stair', ...at(1.15, 10.4), width: 2.1, baseY: 0, topY: UPPER,
     dirX: -1, solidBase: true, landingTargetId: 'syn_upper' },

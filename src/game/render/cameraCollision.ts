@@ -8,6 +8,8 @@ export interface CameraCollisionWorld {
   getVehicles(): readonly VehicleState[];
   /** Walkable surface height under (x, z) for a probe at height y. */
   groundAt(x: number, z: number, y: number): number;
+  /** Street lamps: too thin to stop the lens, but the jump camera picks a spot where they don't cross the shot (#515) */
+  posts?: readonly { x: number; y: number; z: number }[];
 }
 
 /**
@@ -38,7 +40,8 @@ export function createCameraCollisionWorld(
   getVehicles: () => readonly VehicleState[],
   getBlockedBridgeIds: () => readonly string[],
   /** Working doors (#273): a new array whenever one moves */
-  getDoors: () => readonly SolidBox[] = () => NO_DOORS
+  getDoors: () => readonly SolidBox[] = () => NO_DOORS,
+  posts: CameraCollisionWorld['posts'] = []
 ): CameraCollisionWorld {
   const base = [...staticColliders, ...buildCameraSlabColliders(city)];
   let key = '';
@@ -57,6 +60,7 @@ export function createCameraCollisionWorld(
       return colliders;
     },
     getVehicles,
+    posts,
     // Only surfaces at or just above the lens count as its ground. The sim's 1.25 m step-up would otherwise
     // "ground" a lens under a garage deck onto the deck's top, out of sight of the car below (#30).
     groundAt: (x, z, y) => querySupportSurface(city, x, z, y - 1.25 + LENS_GROUND_TOLERANCE).y,

@@ -220,6 +220,10 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
     }
   }
   for (const r of city.ramps) {
+    // Ramps stand beside a street, never on it, so traffic and pavements stay clear (#515)
+    const halfX = (r.dirX ? r.length : r.width) / 2, halfZ = (r.dirX ? r.width : r.length) / 2;
+    const street = city.roads.find((q) => Math.abs(r.x - q.x) < halfX + q.width / 2 - TOLERANCE && Math.abs(r.z - q.z) < halfZ + q.depth / 2 - TOLERANCE);
+    if (street) issues.push({ severity: 'error', code: 'RAMP_ON_STREET', entityId: r.id, message: `Ramp ${r.id} stands on street ${street.id}` });
     const entryX = r.x - r.dirX * (r.length * 0.5 + 0.1);
     const entryZ = r.z - r.dirZ * (r.length * 0.5 + 0.1);
     const support = querySupportSurface(city, entryX, entryZ, r.baseY + 0.2);

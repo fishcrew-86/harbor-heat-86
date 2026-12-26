@@ -23,6 +23,15 @@ export const DEAD_DROPS = [
   'drop_outskirts',
 ] as const;
 
+export const DEAD_DROP_NAMES: Record<(typeof DEAD_DROPS)[number], string> = {
+  drop_chrome: 'Chrome Alley',
+  drop_credit: 'Credit Row',
+  drop_industrial: 'Industrial Yard',
+  drop_docks: 'Neon Pier',
+  drop_scrapyard: 'Scrapyard',
+  drop_outskirts: 'Outskirts',
+};
+
 export const PLACEMENTS = {
   drop_chrome: { siteId: 'chrome_alley_plaza', nodeId: 'dead_drop' },
   drop_credit: { siteId: 'credit_plaza', nodeId: 'dead_drop' },

@@ -176,7 +176,7 @@ const decks: DeckSlabDef[] = [
 ];
 
 const stair = { category: 'return', width: 3, length: 12, approachClearance: 3.2, color: 0x6c7173, stripeColor: 0xc18d38,
-  launchImpulse: 1, solidBase: false, stairs: true } as const;
+  solidBase: false, stairs: true } as const;
 const ramps: RampDef[] = [
   { ...stair, id: 'dep_bay_stair', name: 'Depot bay stair', ...at(3, STAIR_Z), width: 2.4,
     baseY: 0, topY: UPPER, dirX: 1, dirZ: 0, solidBase: true, landingTargetId: 'dep_upper_east' },

@@ -112,7 +112,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         const car = h.sim.getLocalVehicle()!;
         car.vel = { x: 0, y: 0, z: 25 }; // synthetic fixture: a speed, not a place
         h.sim.policeStop = { carId: car.id, anchor: null, pullOverSec: 4, progress: 0, rate: 1 };
-        h.wait(1.2, { throttle: 1 });
+        h.wait(1.6, { throttle: 1 });
         expect(h.sim.policeStop, 'the stop should carry on over the bridge');
         const said: string[] = [];
         for (let t = 0; t < 4; t += 0.1) {
@@ -134,7 +134,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       car.isStolen = false;
       expect(h.observe().prompt?.includes('Stolen cars only'), `it should say why: ${h.observe().prompt}`);
       car.isStolen = true;
-      expect(h.observe().prompt?.includes('Deliver Stolen Car'), `a stolen one is welcome: ${h.observe().prompt}`);
+      expect(h.observe().prompt?.includes('to the Chop Shop'), `a stolen one is welcome: ${h.observe().prompt}`);
     },
   },
 ];
