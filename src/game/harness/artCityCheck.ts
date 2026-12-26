@@ -149,3 +149,19 @@ if (process.env.ART_STATS) {
     for (const [n, t] of [...list].sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log(`  ${Math.round(t)} ${n}`);
   }
 }
+
+// People's hands hang from their wrists, which are still empty when the arm is batched (#458)
+const { createAgentRig, syncAgentRig } = await import('../render/entityMeshes');
+const { PALLET_HOLD } = await import('../render/crewPose');
+const rig = createAgentRig(0x334155, 0x94a3b8);
+for (const arm of [rig.leftArm, rig.rightArm]) {
+  expect(arm.userData.wrist.parent === arm.userData.elbow, 'the wrist came off the arm, so the crew have no hands');
+}
+const carrier = {
+  id: 'a', isLocal: true, alive: true, vehicleId: null, masked: false, activeSlot: 0, slots: ['load', null, null], yaw: 0, pitch: 0, walkPhase: 0,
+  pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 },
+} as unknown as Parameters<typeof syncAgentRig>[1];
+syncAgentRig(rig, carrier, false, PALLET_HOLD);
+expect(rig.root.userData.strap.visible, 'a load you carry should hang in the lifting strap');
+syncAgentRig(rig, carrier, false, true);
+expect(!rig.root.userData.strap.visible, "a friend whose load isn't known here should not hold an empty strap");

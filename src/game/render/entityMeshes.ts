@@ -341,14 +341,15 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const leftArm = makeArm(1);
   torso.add(leftArm, rightArm);
 
+  // The wrists are kept: they are empty until the crew's fists hang there, and batching drops empty groups.
   // Batch rigid limb sub-groups so each NPC costs ~11 draws instead of 36 while staying compatible with dressCrew & silhouettes.
   batchStaticMeshes(hips, [], { singleCell: true, keepNames: true });
   batchStaticMeshes(torso, [head, leftArm, rightArm], { singleCell: true, keepNames: true });
   batchStaticMeshes(head, [maskMesh], { singleCell: true, keepNames: true });
   batchStaticMeshes(leftLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
   batchStaticMeshes(rightLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
-  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
-  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, [leftArm.userData.wrist as THREE.Object3D], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, [rightArm.userData.wrist as THREE.Object3D], { singleCell: true, keepNames: true });
 
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
