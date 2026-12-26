@@ -43,6 +43,9 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
+import { isGun } from './data/gunConfig';
+import { FpsGun } from './render/fpsGun';
+import { showsFpsGun } from './render/fpsGunView';
 import { MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
@@ -90,6 +93,7 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
+import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 
 export { receiveCareer } from './modes/economy';
@@ -419,6 +423,27 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
   const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
+  // the gun and hands you see in first person, where your own body is hidden (#650)
+  const fpsGun = new FpsGun();
+  scene.add(fpsGun.root);
+  gunFx.localMuzzle = (out) => fpsGun.muzzle(out);
+  let fpsGunSimSec = sim.elapsedSec;
+  const updateFpsGun = (frameDt?: number) => {
+    const dt = frameDt ?? Math.min(0.25, Math.max(0, sim.elapsedSec - fpsGunSimSec));
+    fpsGunSimSec = sim.elapsedSec;
+    const snap = { items: sim.items, shotEvents: sim.shotEvents };
+    const me = sim.getLocalAgent();
+    const heldId = me.vehicleId ? null : me.slots[me.activeSlot];
+    const held = heldId ? snap.items.find((i) => i.id === heldId && isGun(i.kind) && i.holderId === me.id) ?? null : null;
+    const pose = gunFx.gunPose(me, snap, sim.elapsedSec);
+    const show = showsFpsGun({
+      firstPerson: cameraRig.isFirstPersonInterior && cameraRig.hidesLocalBody, viewPose: Boolean(cameraRig.viewPose),
+      carryingBulk: cameraRig.carryingBulk, freeCamera: Boolean(cameraRig.debugPreset || cameraRig.freePose), gunPose: pose,
+    }, me);
+    fpsGun.update({ camera: cameraRig.camera, show, agent: me, gun: held, shotEvents: sim.shotEvents, simSec: sim.elapsedSec, dt, bay: sim.career.bayIndex });
+    gunFx.sightsUp = fpsGun.onIronSights;
+    gunFx.scopedUp = fpsGun.scoped;
+  };
   const maskUpFx = new MaskUpFx(scene, container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
   const updateMaskUp = () => {
@@ -481,6 +506,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const keys = new Set<string>();
   const edgePress = new Set<string>();
   let screenHadCursor = false;
+  let mapHadCursor = false;
   const drivingKeys = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
   let mouseLookX = 0;
   let mouseLookY = 0;
@@ -595,12 +621,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     }
     if (!keys.has(code)) {
       edgePress.add(code);
-      if (code === 'KeyC') cameraRig.togglePlayMode();
+      const inMenu = hud.isAnyModalBlockingPointer(); // these two act on the game behind it
+      if (code === 'KeyC' && !inMenu) cameraRig.togglePlayMode();
       if (code === 'KeyH') hud.toggleHelp();
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
-      if (code === 'KeyB') sim.hideoutTogglePlacementMode();
-      if (code === 'KeyI') sim.openNearestTrunkScreen();
+      if (code === 'KeyB' && !inMenu) sim.hideoutTogglePlacementMode();
+      if (code === 'KeyI' && !inMenu) sim.openNearestTrunkScreen();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         // Esc closes what is open first; with nothing open it is the menu
@@ -997,8 +1024,19 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
 
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
 
-    gps.canvas.hidden = !overlaysVisible;
-    if (overlaysVisible || gps.open) {
+    const insideHideout = Boolean(
+      snap.localAgent.insideBuildingId &&
+        sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId)?.interior?.role === 'hideout',
+    );
+    const showCornerMap = shouldShowCornerMinimap({
+      overlaysVisible,
+      insideHideout,
+      fleetScreenOpen: snap.screen?.id === 'fleet_screen',
+      placementActive: Boolean(sim.placementPreview?.active),
+      fullMapOpen: gps.open,
+    });
+    gps.canvas.hidden = !showCornerMap;
+    if (showCornerMap || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
@@ -1008,18 +1046,25 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
     cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);
 
+    hud.setMapOpen(gps.open);
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game
-    if (hud.screens.isOpen !== screenHadCursor) {
-      screenHadCursor = hud.screens.isOpen;
+    // (so do the phone and the controls)
+    if (hud.isAnyModalBlockingPointer() !== screenHadCursor) {
+      screenHadCursor = hud.isAnyModalBlockingPointer();
       if (screenHadCursor) {
         gps.toggleOverlay(false);
         releaseMouse();
       } else if (!menuOpen() && !gps.open) grabMouse();
+    }
+    // so does the big map, also when it's closed with its own button
+    if (gps.open !== mapHadCursor) {
+      mapHadCursor = gps.open;
+      if (!gps.open && !hud.isAnyModalBlockingPointer() && !pointerLocked()) renderer.domElement.requestPointerLock?.();
     }
   };
 
@@ -1055,6 +1100,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
     lightRooms();
     nearDetail(cameraRig.camera.position);
+    updateFpsGun();
     postFx.render();
   };
 
@@ -1233,6 +1279,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     cityScene.updateInteriors(cameraRig.camera.position, QUALITY_PRESETS[activeQuality].interiorCullDistance);
     lightRooms();
     nearDetail(cameraRig.camera.position);
+    updateFpsGun(frameDt);
     postFx.render();
     recordFrameStat(rawDtMs, steps, performance.now() - cpuStart);
   };

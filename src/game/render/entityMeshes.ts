@@ -167,8 +167,8 @@ function hashColor(n: number): number {
 
 /** Box with bevelled-looking proportions: a slightly tapered low-poly prism (wider at the top when taper > 1). */
 /** How far down the arm the elbow and the middle of the hand are */
-const ELBOW_DROP = 0.335;
-const HAND_DROP = 0.66;
+export const ELBOW_DROP = 0.335;
+export const HAND_DROP = 0.66;
 
 function taperedBox(w: number, h: number, d: number, taper: number): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);
