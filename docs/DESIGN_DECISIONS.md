@@ -37,7 +37,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-005: Automated Spatial Validation
 - **Status:** Locked (navigation is ADR-011)
-- **Decision:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`, and stunt ramps stay parameterized (`launchImpulse`). Add route or ramp config only together with the feature or check that reads it.
+- **Decision:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`, and stunt ramps stay parameterized (length, height and curve). Add route or ramp config only together with the feature or check that reads it.
 
 ---
 
@@ -238,15 +238,18 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - Vehicles fall at real gravity (9.8 m/s²). Nitro is removed: Shift does nothing in a car.
-  - A grounded car rides its surface. At a lip, a crest or a deck edge, the suspension soaks up the first 5 m/s of upward speed the ground would throw the car with, and half of any excess becomes air. Whether a car flies depends on the lip angle and its speed. A ramp has no extra "launch" boost.
-  - Driveable ramps (about 15° or less) keep cars planted at normal speed. A 35° lip catches some air, and big jumps need kickers that curve up to 45–55°.
-  - In the air, A/D turns a little and W/S tips the nose. Cars land on their wheels with one bounce of the springs, keep most of their speed, and only a very hard nose-down landing costs health.
+  - The car's body rides on four sprung wheels. It squats under power, dives under braking, leans in turns and drops its wheels in the air.
+  - Cars are quick off the line but modest at the top: 97 km/h for the coupe, 85 for the sedan. The tyres grip hard, and only the handbrake makes a car slide.
+  - A grounded car rides its surface. Where ordinary ground falls away (the top of a drive-up ramp, a crest, a deck edge), the car is held down while its wheels still reach the road, so only a fast car flies. A stunt ramp instead throws the car along its lip. No ramp has an extra "launch" boost.
+  - Driveable ramps (about 15° or less) keep cars planted at normal speed. Stunt ramps are kickers that curl up from an almost flat foot.
+  - In the air the nose follows the arc: up off the lip, then down towards the landing. A/D turns a little and W/S tips the nose. Cars land on their springs, keep most of their speed, and only a very hard nose-down landing costs health.
+  - A long jump cuts from the chase camera to a roadside camera that pans with the car, then cuts back after the landing.
   - AI drivers use the same physics.
   - Map design follows the rules in `docs/MAP_SPEC.md` ("Vehicle vertical movement").
 - **Rationale:** The driving should feel like GTA V (#132). With heavy gravity and a launch boost, cars felt sucked onto ramps and every ramp could fling them. Real gravity gives hang time, and tying take-off to the lip angle keeps garage ramps and hills drivable while jumps come from purpose-built kickers. Noah tuned the rule by driving it (#135).
 - **Considered Options:**
   - Real gravity with the old ramps' launch boost, kept so cars still reached the old landing zones (rejected: low, flat arcs that blind review rated worse than the old jumps).
-  - Real gravity where every ramp launches at its full angle (rejected after driving it: ordinary garage ramps threw cars into the air).
+  - Real gravity where every ramp, not only stunt ramps, launches at its full angle (rejected after driving it: ordinary garage ramps threw cars into the air).
 
 ---
 
@@ -453,3 +456,31 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Cut vote:** after a party's heist, the members who were on it split the take. Each proposes every member's share, totalling 100%, so lowering one share means giving it to someone else. Everyone sees every proposal live. A **Lock In** button confirms a choice, and only locked choices count. A locked choice can't be changed. The split pays as soon as more than half lock the same one (both of two). After 60 seconds without that, the take splits evenly.
 - **Rationale:** Invites keep rival and allied crews possible. Knockdown rewards playing together. A visible vote lets friends argue over the cut without anyone being able to take it alone or stall it.
 - **Considered Options:** the whole server as one party (rejected: no rivals); cuts agreed before the heist (rejected: the crew wants to settle it after); the bag carrier keeping the cash (rejected: same reason).
+
+---
+
+## ADR-033: The Loan Shark
+- **Status:** Proposed
+- **Decision:**
+  - **Place:** one loan shark for the whole town, at a desk at the back of the pawn shop in Chrome Alley. Always there: day, night and at any Heat. The GPS map marks the spot, and the phone's Wallet shows the debt and pins the way there.
+  - **Payment:** only in person, in Clean Cash (Bank first, then Wallet), part or all. You can't pay more than you owe, and Dirty Cash is refused.
+  - **No borrowing:** debt only comes from rent and fines you couldn't cover.
+  - **Growth:** 15% a day, with no limit and no collectors for now.
+  - **Your debt is yours:** a friend can't pay it for you.
+- **Rationale:** These are the smallest answers that make paying a debt a trip through town (ADR-014) without adding a new system. Refusing Dirty Cash keeps **Fronts** the only way to clean it.
+- **Considered Options:** borrowing, a debt limit, and collectors who seize items (left for later: each needs its own balance pass); an office of its own (not needed: the pawn shop had plenty of empty floor and is easy to find).
+
+---
+
+## ADR-034: Join Screen, Esc Menu & Welcome Texts
+- **Status:** Proposed
+- **Decision:**
+  - **Join screen:** a title, a name, Start and the first few controls, on screen before the town has loaded. Friends only see you once you press Start. Returning players press one key. There are no accounts: the name is kept in the browser.
+  - **Esc** closes whatever is open first. With nothing open it opens the menu: Resume, Settings and Controls.
+  - **Pausing:** alone in town, the menu stops the game, Town Clock included. With a friend in town it only covers your screen and the town keeps going. If a friend arrives while you are paused, the town starts again.
+  - **Settings** belong to the browser, not the career, and apply at once.
+  - **Welcome texts:** a new career gets five texts on the Burner Phone that lead to a first paid freight or taxi job. They follow what the player does, never block anything, and can be skipped. While they run, a player without a van or truck is pointed at the free Bayline box truck first, then at the pickup; a pin the player sets wins. Existing careers never get them.
+  - **One tab per garage:** a garage already open in another tab says so and doesn't start a second game on the same save. **Play here instead** makes the other tab save, stop and offer to bring the game back. Different garages run side by side.
+  - **Captures and tests** skip all of it, except one tab per garage.
+- **Rationale:** A new friend should find paid work without being told how. The town is shared, so one player can't stop it for the others, but stopping it for someone playing alone harms nobody.
+- **Considered Options:** never pausing (rejected: unfair to someone alone who answers the door); a scripted tutorial (rejected: it forces one way to play).

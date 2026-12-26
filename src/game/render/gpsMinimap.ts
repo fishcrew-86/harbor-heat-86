@@ -16,7 +16,7 @@ import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
  */
 
 export type Waypoint = { label: string; x: number; z: number };
-export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing';
+export type GpsPlaceKind = 'heist' | 'front' | 'freight' | 'stunt' | 'hideout' | 'fishing' | 'loan_shark';
 export interface GpsPlace extends Waypoint {
   kind: GpsPlaceKind;
 }
@@ -89,6 +89,10 @@ export function gpsPlaces(city: CityConfig): GpsPlace[] {
     const hideout = resolveCityPlacementVec3(city, 'hideout');
     places.push({ kind: 'hideout', label: 'Your Hideout', x: hideout.x, z: hideout.z });
   }
+  if (city.placements.loan_shark) {
+    const shark = resolveCityPlacementVec3(city, 'loan_shark');
+    places.push({ kind: 'loan_shark', label: 'Loan Shark', x: shark.x, z: shark.z });
+  }
   return places;
 }
 
@@ -146,6 +150,7 @@ const PLACE_STYLE: Record<GpsPlaceKind, { color: string; shape: 'circle' | 'squa
   freight: { color: '#8fd0a8', shape: 'diamond' },
   stunt: { color: '#ff4f9a', shape: 'star' },
   hideout: { color: '#ffd15b', shape: 'circle' },
+  loan_shark: { color: '#ff5a5f', shape: 'circle' },
 };
 
 const CORNER_SIZE = { w: 256, h: 216 };
@@ -249,13 +254,14 @@ export class GpsMinimap {
     canvas.className = 'sr-gps';
     Object.assign(canvas.style, {
       position: 'absolute',
-      right: '16px',
-      bottom: '128px',
-      width: 'clamp(112px, 17vw, 230px)',
+      right: '14px',
+      bottom: '92px',
+      width: 'clamp(112px, 14vw, 196px)',
       height: 'auto',
-      border: '1px solid #05020a',
-      borderTop: '3px solid #45d6ff',
-      boxShadow: '4px 4px 0 rgba(5,2,10,0.6)',
+      border: '1px solid rgba(255,255,255,0.14)',
+      borderTop: '1px solid rgba(255,255,255,0.2)',
+      borderRadius: '4px',
+      boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
       zIndex: '2',
       cursor: 'crosshair',
     });
@@ -311,6 +317,7 @@ export class GpsMinimap {
       ['#8fd0a8', '◆', 'Freight · chop shop · recycling'],
       ['#45e7e3', '<svg width="14" height="10" viewBox="-7 -5 14 10"><path fill="currentColor" d="M7 0Q2 -6 -3 -1L-7 -4V4L-3 1Q2 6 7 0Z"/></svg>', 'Fishing'],
       ['#ff4f9a', '★', 'Stunt jump'],
+      ['#ff5a5f', '●', 'Loan shark'],
       ['#8fbfaa', '▬', 'Open bridge'],
       ['#ef705d', '▬', 'Barricaded bridge'],
     ].map(([c, s, t]) => `<span><b style="color:${c}">${s}</b> ${t}</span>`).join('');
@@ -448,10 +455,10 @@ export class GpsMinimap {
       if (canvas.width !== size.w) {
         canvas.width = size.w;
         canvas.height = size.h;
-        canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 17vw, 230px)';
+        canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 14vw, 196px)';
       }
       // under the money panel at its tallest, over the health panel; the Fleet Screen sits to its left (itemScreens.css)
-      canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '128px';
+      canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '92px';
     }
     const width = canvas.width;
     const height = canvas.height;
@@ -912,7 +919,8 @@ export class GpsMinimap {
       taken.push({ left: x - 7, right: x + 7, top: y - 7, bottom: y + 7 });
     }
     this.drawOwn(waypoint);
-    // then names, yours first, right of the marker or else left of it, only where they fit (zooming in reveals the rest)
+    // then names, yours first, right of the marker or else left of it, or past another marker that touches it, only where they fit
+    // (zooming in reveals the rest)
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -924,7 +932,10 @@ export class GpsMinimap {
       const w = ctx.measureText(place.label).width;
       const right = { left: x + gap, right: x + gap + w, top: y - 6, bottom: y + 6 };
       const left = { left: x - gap - w, right: x - gap, top: y - 6, bottom: y + 6 };
-      const label = [right, left].find((r) => r.left >= 0 && r.right <= width && !overlaps(taken, r));
+      const beyond = (side: -1 | 1) => shown
+        .filter((o) => (o.x - x) * side > 0 && Math.abs(o.x - x) < 14 && Math.abs(o.y - y) < 8)
+        .map((o) => (side > 0 ? { ...right, left: o.x + 9, right: o.x + 9 + w } : { ...left, left: o.x - 9 - w, right: o.x - 9 }));
+      const label = [right, left, ...beyond(-1), ...beyond(1)].find((r) => r.left >= 0 && r.right <= width && !overlaps(taken, r));
       if (!label) continue;
       taken.push(label);
       ctx.lineWidth = 3;

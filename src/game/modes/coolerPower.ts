@@ -1,14 +1,24 @@
 import { isPrinter, PRINTER_CATALOG } from '../data/itemConfig';
-import type { CareerEconomyState } from '../data/types';
+import { RAT_PEN } from '../data/ratPen';
+import type { CareerEconomyState, ItemKind } from '../data/types';
 
-/** Mirror #288 placement order for the fan motors. A machine that cannot fit is skipped. */
-export function coolerPowered(c: CareerEconomyState, id?: string | null): boolean {
-  if (!id) return false;
-  let remaining = c.powerCapacity;
+const powerDraw = (kind: ItemKind): number =>
+  kind === 'power_cooler' ? 1 : kind === 'rat_pen' ? RAT_PEN.power : isPrinter(kind) ? PRINTER_CATALOG[kind].power : 0;
+
+/** Who gets power (ADR-019): in the order they were placed, skipping whatever doesn't fit under the Power Limit */
+export function poweredItems(c: Pick<CareerEconomyState, 'placedHideoutItems' | 'powerCapacity'>): { powered: Set<string>; used: number } {
+  let used = 0;
+  const powered = new Set<string>();
   for (const item of c.placedHideoutItems) {
-    const draw = item.kind === 'power_cooler' ? 1 : isPrinter(item.kind) ? PRINTER_CATALOG[item.kind].power : 0;
-    if (item.id === id) return item.kind === 'power_cooler' && remaining >= draw;
-    if (draw <= remaining) remaining -= draw;
+    const draw = powerDraw(item.kind);
+    if (!draw || used + draw > c.powerCapacity) continue;
+    used += draw;
+    powered.add(item.id);
   }
-  return false;
+  return { powered, used };
+}
+
+/** For the fan motors */
+export function coolerPowered(c: CareerEconomyState, id?: string | null): boolean {
+  return Boolean(id) && c.placedHideoutItems.some((p) => p.id === id && p.kind === 'power_cooler') && poweredItems(c).powered.has(id!);
 }
