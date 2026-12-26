@@ -207,3 +207,11 @@ for (const [kind, ahead] of [['sedan', 0.7], ['van', 0.75], ['exotic', 0.75], ['
     }
   }
 }
+
+// The Gem Exchange's guards (#558) get dressed on whatever body they have: a throw here stops the whole game from drawing
+const { dressGuard } = await import('../render/entityMeshes');
+expect(hasArt('person_civ_torso'), 'the people should have their shaped bodies by now');
+const guard = createAgentRig(0xb9c4cc, 0xd5dce0);
+const before = guard.head.children.length;
+dressGuard(guard);
+expect(guard.head.children.length > before, 'a guard should wear a cap');
