@@ -1,4 +1,4 @@
-import { crewKey, knownCode, saveCode, spareCode, wantsJoinScreen } from './game/modes/joining';
+import { crewKey, findCrewServer, knownCode, saveCode, spareCode, wantsJoinScreen } from './game/modes/joining';
 import { BayTab, reloadedToTake } from './game/net/bayTabs';
 import { CrewLink, JoinError } from './game/net/crewLink';
 import { JoinScreen, showEnded } from './game/render/joinScreen';
@@ -12,12 +12,9 @@ const drawn = () => new Promise<void>((done) => {
 /** Whether this address is a crew server (`npm run crew`), or only the game's files */
 async function hasCrewServer(params: URLSearchParams): Promise<boolean> {
   if (['solo', 'ws', 'room'].some((p) => params.has(p))) return false;
-  try {
-    const answer = await fetch(new URL('crew', document.baseURI), { signal: AbortSignal.timeout(5000) });
-    return answer.ok && Number((await answer.json()).crew) > 0;
-  } catch {
-    return false;
-  }
+  const found = await findCrewServer(() => fetch(new URL('crew', document.baseURI), { signal: AbortSignal.timeout(5000) }));
+  // No answer isn't a no: somebody who has the code is asked to try again, not started on a new career alone
+  return found ?? knownCode(window.location.hash) !== '';
 }
 
 /** The crew code, then the server's welcome. A code that worked is remembered, and leaves the address bar. */

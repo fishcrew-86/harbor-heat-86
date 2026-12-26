@@ -1212,7 +1212,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     accumulator += frameDt;
     syncTraffic();
     sim.townTime.pause(started && pauseMenu.isOpen && alone());
-    if (held()) accumulator = 0;
+    if (held()) {
+      accumulator = 0;
+      if (!paused) sim.roomSync.connect(); // the game's own steps do this otherwise
+    }
     let steps = 0;
     while (accumulator >= FIXED_DT) {
       poses.capture(sim.vehicles, sim.agents);

@@ -156,8 +156,8 @@ export class RoomSyncAdapter {
     });
   }
 
-  /** Opens the relay connection when there is none. A lost one is tried again every few seconds while the game runs. */
-  private connect(): void {
+  /** Opens the relay connection when there is none, and tries a lost one again every few seconds. Call it while the game is paused too. */
+  public connect(): void {
     if (this.crew) {
       this.crew.poll();
       this.wsConnected = this.crew.connected;

@@ -101,3 +101,27 @@ export function crewKey(player = ''): string {
   }
   return key;
 }
+
+/** Whether the address is a crew server: null when it still hasn't said after a few tries (a slow line, or it is just starting) */
+export async function findCrewServer(ask: () => Promise<Pick<Response, 'ok' | 'status' | 'text'>>, pauseMs = 1000): Promise<boolean | null> {
+  for (let tries = 0; tries < 3; tries++) {
+    if (tries) await new Promise((done) => setTimeout(done, pauseMs));
+    try {
+      const answer = await ask();
+      if (answer.status >= 500) continue;
+      const said = await answer.text();
+      return answer.ok && isCrewServer(said);
+    } catch {
+      // no answer: ask again
+    }
+  }
+  return null;
+}
+
+function isCrewServer(said: string): boolean {
+  try {
+    return Number(JSON.parse(said)?.crew) > 0;
+  } catch {
+    return false; // a page: only the game's files live here
+  }
+}

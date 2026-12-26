@@ -3,7 +3,7 @@ import { validateClientMessage } from '../../../server/validators';
 import { FrameReader, MAX_MESSAGE_BYTES } from '../../../server/webSocket';
 import { HARBOR_CITY } from '../data/harborCity';
 import { saveCareerToStorage } from '../modes/economy';
-import { cleanCode, knownCode, saveCode, spareCode } from '../modes/joining';
+import { cleanCode, findCrewServer, knownCode, saveCode, spareCode } from '../modes/joining';
 import { JoinError } from '../net/crewLink';
 import { GameSimulation } from '../sim/simulation';
 import type { AgentHarness } from './agentHarness';
@@ -110,6 +110,29 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
     const back = room.join('b', { storage: room.leave(b) });
     expect(back.sim.career.activeHideoutId === home.id, `should live in ${home.id}, but lives in ${back.sim.career.activeHideoutId}`);
   }),
+  {
+    name: 'crew server (#25): a server that is slow to answer is asked again, and only a real no means you play alone',
+    run: async () => {
+      const says = (...answers: (Response | null)[]) => {
+        let asked = 0;
+        const found = findCrewServer(async () => {
+          const answer = answers[asked++];
+          if (!answer) throw new Error('no answer');
+          return answer;
+        }, 0);
+        return found.then((is) => `${is} after ${asked}`);
+      };
+      const yes = () => new Response('{"crew":1}');
+      const tries = [
+        [await says(yes()), 'true after 1', 'a crew server'],
+        [await says(null, new Response('', { status: 502 }), yes()), 'true after 3', 'one that is still starting'],
+        [await says(null, null, null), 'null after 3', 'one that never answers'],
+        [await says(new Response('<!doctype html>')), 'false after 1', 'only the game itself'],
+        [await says(new Response('', { status: 404 })), 'false after 1', 'nothing there'],
+      ];
+      for (const [got, want, what] of tries) expect(got === want, `${what}: expected ${want}, got ${got}`);
+    },
+  },
   scenario('the same browser in a second tab takes over, and the first one stops for good', (room) => {
     const a = room.join('a'), b = room.join('b');
     room.tick(0.3);
