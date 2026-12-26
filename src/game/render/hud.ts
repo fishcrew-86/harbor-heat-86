@@ -1,15 +1,21 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
+import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
+import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
+import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { streetOrderQuote } from '../sim/streetOrders';
+import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
+import { clearOfPanels } from './edgeArrow';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
 import { ItemScreenUI } from './itemScreens';
-import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP, handLabel } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { gunAmmoText, GUNS, isGun } from '../data/gunConfig';
 import type {
@@ -20,29 +26,43 @@ import type {
   UtilityToolId,
   PrinterStatus,
 } from '../data/types';
+import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
+import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
 import { Vector3, type Camera } from 'three';
+import type { QualityPresetId } from './graphicsQuality';
+import {
+  formatBannerHeadline,
+  formatMinimalPrompt,
+  formatRentFooter,
+  formatSlotLabel,
+  shouldShowIdleObjective,
+  shouldShowOnFootHealth,
+} from './hudMinimal';
 
 export interface HudCallbacks {
   onToggleCamera: () => void;
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  onStreetOrder: (action: StreetOrderAction, id: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
-  onPayDebt: () => void;
+  /** The Texts app (#563) */
+  onTexts: (action: 'read' | 'stop') => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
+  onSetQuality?: (id: QualityPresetId) => void;
 }
 
 /** Event-feed lines are shown for this long after they appear, fading out over the last EVENT_FADE_SEC. */
-const EVENT_SHOW_SEC = 6;
+const EVENT_SHOW_SEC = 5;
 const EVENT_FADE_SEC = 0.6;
 /** How long a returning player sees the key-hint strip before it fades (#134) */
 const HINT_SHOW_MS = 20_000;
@@ -167,10 +187,14 @@ const PRINTER_STATUS: Record<PrinterStatus, [string, string]> = {
 };
 
 /** Context prompt: "[E] Do thing · [B] Other" -> keycaps, matching the bottom hint strip. */
-const promptHtml = (text: string): string =>
-  '<span class="sr-prompt-row">' + esc(text).replace(/\[([A-Z0-9])\]\s*/g, '<kbd>$1</kbd>')
+const promptHtml = (text: string): string => {
+  const formatted = esc(text)
+    .replace(/\[\s*\/\s*\]/g, '<kbd>[</kbd><kbd>]</kbd>')
+    .replace(/\[([A-Z0-9])\]\s*/g, '<kbd>$1</kbd>');
+  return '<span class="sr-prompt-row">' + formatted
     .split(/\s+·\s+(?![^()]*\))/) // a "·" inside brackets belongs to its part
     .map((part) => `<span class="sr-prompt-part">${part}</span>`).join('') + '</span>';
+};
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -210,6 +234,13 @@ export class GameHUD {
   public phoneOpen = false;
   private helpVisible = false;
   private debugVisible = false;
+  private mapOpen = false;
+  private sessionCount = 1;
+  private lastHudMs: number | null = null;
+  private idleVisibleSec = 0;
+  private qualityTag = 'AUTO';
+  private lastFps = 0;
+  private gfxMetaEl: HTMLSpanElement | null = null;
   private latestSnap: SimSnapshot | null = null;
   private objSig = '';
   private lastHeat = -1;
@@ -281,7 +312,8 @@ export class GameHUD {
     // keycap, which lists every key, and the strip comes back while the controls card is open (#134). ?sessions=N (captures) overrides the
     // count and shows the settled state at once.
     const forcedSessions = new URLSearchParams(globalThis.location?.search ?? '').has('sessions');
-    if (countSession() > 1) setTimeout(() => this.keyHints.classList.add('sr-keyhints-faded'), forcedSessions ? 0 : HINT_SHOW_MS);
+    this.sessionCount = countSession();
+    if (this.sessionCount > 1) setTimeout(() => this.keyHints.classList.add('sr-keyhints-faded'), forcedSessions ? 0 : HINT_SHOW_MS);
     this.keyHints.querySelector('#sr-chase-btn')?.addEventListener('click', callbacks.onProvokeChase);
     this.keyHints.querySelector('#sr-dbg-btn')?.addEventListener('click', () => this.toggleDebugBar());
 
@@ -359,6 +391,15 @@ export class GameHUD {
     this.helpModal.style.display = 'none';
     this.helpModal.innerHTML = `
       <div class="sr-modal-head"><span>HARBOR HEAT '86 // FIELD MANUAL</span><button class="sr-btn sr-btn-sm" id="sr-help-close">CLOSE [H]</button></div>
+      <div class="sr-help-gfx">
+        <span class="sr-help-gfx-lbl">GRAPHICS</span>
+        <div class="sr-help-gfx-btns">
+          <button class="sr-btn sr-btn-sm" data-quality="low">LOW</button>
+          <button class="sr-btn sr-btn-sm" data-quality="medium">MEDIUM</button>
+          <button class="sr-btn sr-btn-sm" data-quality="high">HIGH</button>
+        </div>
+        <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
+      </div>
       <div class="sr-help-grid">
         <div><b>W / S / A / D</b></div><div>Drive / Steer · On foot: Walk + Strafe, Mouse to look (click the game once to capture the mouse, on foot and driving; Esc to release)</div>
         <div><b>ALT (hold)</b></div><div>Driving: look around with the mouse; let go and the camera swings back behind the car</div>
@@ -372,15 +413,47 @@ export class GameHUD {
         <div><b>X</b></div><div>Hold to mask up for weapons and heists. Remove inside your hideout.</div>
         <div><b>P / M / B</b></div><div>Burner Phone [P] · GPS World Map [M] · Place hideout items [B]</div>
         <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
+        <div><b>, / .</b></div><div>In a vehicle: Previous / Next radio station. Volume is on the phone, under Radio</div>
       </div>
       <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (East Waterfront)!</div>
     `;
     this.root.appendChild(this.helpModal);
     this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
+    this.gfxMetaEl = this.helpModal.querySelector('#sr-help-gfx-meta');
+    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.quality as QualityPresetId | undefined;
+        if (id) callbacks.onSetQuality?.(id);
+      });
+    });
+  }
+
+  public setGraphicsQuality(id: QualityPresetId, tag?: string): void {
+    if (tag) this.qualityTag = tag;
+    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      btn.classList.toggle('sr-btn-active', btn.dataset.quality === id);
+    });
+    this.refreshGfxMeta(true);
+  }
+
+  public setFps(fps: number): void {
+    if (fps === this.lastFps) return;
+    this.lastFps = fps;
+    if (this.helpVisible) this.refreshGfxMeta(false);
+  }
+
+  private refreshGfxMeta(force: boolean): void {
+    if (!this.gfxMetaEl || (!force && !this.helpVisible)) return;
+    const fpsText = this.lastFps > 0 ? `${this.lastFps} FPS` : '-- FPS';
+    this.gfxMetaEl.textContent = `${fpsText} · ${this.qualityTag}`;
   }
 
   public isAnyModalBlockingPointer(): boolean {
     return this.phoneOpen || this.screens.isOpen || this.helpVisible;
+  }
+
+  public setMapOpen(open: boolean): void {
+    this.mapOpen = open;
   }
 
   public setVisible(visible: boolean): void {
@@ -403,6 +476,7 @@ export class GameHUD {
     }
     this.helpModal.style.display = this.helpVisible ? 'block' : 'none';
     this.keyHints.classList.toggle('sr-keyhints-help', this.helpVisible);
+    if (this.helpVisible) this.refreshGfxMeta(true);
   }
 
   public toggleDebugBar(): void {
@@ -442,9 +516,10 @@ export class GameHUD {
     const wp = snap.career.pinnedWaypoint;
     let relBearing: number | null = null;
     let distStr = '';
-    if (wp) {
-      const dx = wp.x - snap.localAgent.pos.x;
-      const dz = wp.z - snap.localAgent.pos.z;
+    const goal = guidePoint(snap.career, this.city, snap.localAgent);
+    if (goal) {
+      const dx = goal.x - snap.localAgent.pos.x;
+      const dz = goal.z - snap.localAgent.pos.z;
       const dist = Math.hypot(dx, dz);
       const bearing = (Math.atan2(dx, -dz) * 180) / Math.PI;
       relBearing = ((bearing - deg + 540) % 360) - 180;
@@ -460,112 +535,145 @@ export class GameHUD {
     setHtml(this.compassBar, `
       <div class="sr-cmp-row">
         <span class="sr-cardinal"><b>${cardinal}</b>${String(Math.round(deg) % 360).padStart(3, '0')}°</span>
-        <span class="sr-district"><span class="sr-chrome" title="${esc(snap.currentDistrict)}">${esc(shortDistrict(snap.currentDistrict))}</span></span>
-        <span class="sr-heat-wrap ${heat >= 3 ? 'sr-heat-hot' : ''} ${heatFlash ? 'sr-heat-flash' : ''}" title="${cooling ? `Police heat ${heat}/5: it cools down while you stay in the Safe Zone` : `Police heat ${heat}/5`}"><span class="sr-heat-lbl">${heatLabel}</span>${heatPips}</span>
-        ${snap.inOutskirts ? '<span class="sr-zone sr-zone-safe">SAFE ZONE</span>' : '<span class="sr-zone sr-zone-city">CITY</span>'}
+        <span class="sr-district" title="${esc(snap.currentDistrict)}">${esc(shortDistrict(snap.currentDistrict))}</span>
+        ${heat > 0 ? `<span class="sr-heat-wrap ${heat >= 3 ? 'sr-heat-hot' : ''} ${heatFlash ? 'sr-heat-flash' : ''}" title="${cooling ? `Police heat ${heat}/5: cooling in the Safe Zone` : `Police heat ${heat}/5`}"><span class="sr-heat-lbl">${heatLabel}</span>${heatPips}</span>` : ''}
+        ${snap.inOutskirts ? '<span class="sr-zone sr-zone-safe">SAFE</span>' : ''}
       </div>
       ${this.renderTape(deg, relBearing, crewPins)}
     `);
     const alerts: string[] = [];
-    if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE: HEAT COOLS DOWN HERE</span>');
-    if (snap.career.restedSec > 0) alerts.push(`<span>WELL RESTED · ${Math.ceil(snap.career.restedSec)}s</span>`);
+    if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE · HEAT COOLS</span>');
+    if (snap.career.restedSec > 0) alerts.push(`<span class="sr-tag-neutral">RESTED ${Math.ceil(snap.career.restedSec)}s</span>`);
     if (snap.localAgent.masked) alerts.push('<span class="sr-tag-red">MASKED</span>');
     if (snap.career.bustedTimer > 0.2) alerts.push(`<span class="sr-tag-red">BUSTED ${Math.round((snap.career.bustedTimer / 3.5) * 100)}%</span>`);
     const stop = snap.policeStop;
     if (stop) {
       const label = stop.carId ? 'VEHICLE SEARCH' : 'POLICE SEARCH';
       alerts.push(stop.anchor
-        ? `<span class="sr-tag-red">${label} · STAY STILL <progress max="1" value="${stop.progress.toFixed(2)}" style="width:108px;vertical-align:middle;accent-color:#ffc34b"></progress></span>`
+        ? `<span class="sr-tag-red">${label} · STAY STILL <progress max="1" value="${stop.progress.toFixed(2)}" style="width:96px;vertical-align:middle;accent-color:#ffd164"></progress></span>`
         : `<span class="sr-tag-red">POLICE · ${stop.carId ? 'PULL OVER' : 'STOP'} · ${Math.ceil(stop.pullOverSec)}s</span>`);
     }
     setHtml(this.compassAlerts, alerts.join(''));
 
-    // Objective card: what to do now, where it is, how far, which way
+    // Objective card: ultra-slim idle hint (auto-hides after 8 s on first session), compact active strip with the only distance readout.
     const briefEl = this.topLeft.querySelector('#sr-brief') as HTMLDivElement;
     const hour = townHours(snap.townClock);
     const fj = snap.career.activeFreightJob;
     const raid = snap.career.activeRaid;
-    let objKicker = 'NO ACTIVE JOB';
-    let objMain = 'Press <kbd>P</kbd> to find work on the phone';
+    let objKicker = '';
+    let objMain = '';
     let objSub = '';
     let objTone = 'idle';
+    // A new player's first card (#563)
+    if (hasNewText(snap.career)) {
+      objKicker = 'NEW TEXT';
+      objMain = 'Pick up your phone'; // the text itself says to press P
+      objTone = 'job';
+    }
     const run = snap.career.activeSmuggleRun;
-    if (run) {
+    const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
+    const street = snap.streetOrder;
+    if (street) {
+      objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
+      objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
+        : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
+      objTone = 'job';
+    } else if (run && cardShowsSmuggleRun(this.city, snap.career, airborne)) {
       // a smuggling run by air (#256)
       objKicker = 'SMUGGLING RUN';
-      const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
       objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-      objSub = `${airborne ? 'Under 90 m &amp; 150 km/h · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
+      objSub = `${airborne ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
+      if (snap.smuggleCratesGone) {
+        objMain = 'Crates lost: get new ones at a <b>hangar office</b>';
+        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)}`;
+      }
       objTone = 'job';
     } else if (fj) {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
       const target = this.city.freightNodes.find(n => n.id === stop)?.name ?? wp?.label ?? '';
-      const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off at' : 'Pick up fare at') : fj.pickedUp ? 'Deliver to' : 'Pick up at';
-      objKicker = snap.taxi ? `TAXI · ${snap.taxi.rider.toUpperCase()} · ${Math.ceil(snap.taxi.patience)}s` : 'FREIGHT JOB';
+      const verb = fj.kind === 'taxi' ? (fj.pickedUp ? 'Drop off' : 'Pick up fare') : fj.pickedUp ? 'Deliver' : 'Pick up';
+      objKicker = snap.taxi ? `TAXI · ${Math.ceil(snap.taxi.patience)}s` : 'FREIGHT';
       if (fj.kind === 'pallet') {
         const offer = FREIGHT_JOBS[fj.offerIndex ?? 0];
         const remaining = Math.ceil(offer.deadline - (fj.transitSec ?? 0));
         const budget = Math.ceil(offer.routeMeters - (fj.traveled ?? 0));
-        objKicker = fj.pickedUp ? `${remaining > 0 ? remaining + 's' : 'LATE'} · ${budget >= 0 ? budget + 'm left' : 'DETOUR'}`
-          : offer.cargo === 'heavy' ? '2 LOADS · TRUCK' : 'VAN OR TRUCK';
+        objKicker = fj.pickedUp ? `${remaining > 0 ? remaining + 's' : 'LATE'} · ${budget >= 0 ? budget + 'm' : 'DETOUR'}`
+          : offer.cargo === 'heavy' ? 'TRUCK · 2 LOADS' : 'VAN / TRUCK';
+        if (offer.illegal) {
+          objKicker = !fj.pickedUp ? 'ILLEGAL LOAD'
+            : remaining > 0 ? `COLD FOR ${remaining}s` : 'PAY FALLING';
+        }
       }
-      objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
+      const coldShare = coolerPayLeft(fj, snap.items); // watch the pay melt away, by warmth and knocks
+      objMain = `${verb} · <b>${esc(target || 'destination')}</b>`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}${fj.kind === 'pallet' && FREIGHT_JOBS[fj.offerIndex ?? 0].illegal ? ' DIRTY' : ''}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
+      if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
+        objKicker = 'FIRST, A TRUCK';
+        objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
+        objSub = goal?.exit ? `Then get in the ${esc(TRUCK_PIN)}` : `Then pick up at ${esc(target)}`;
+      }
       objTone = 'job';
     } else if (this.deliveryBeat) {
-      // the job stays on the card until its payout has landed
-      objKicker = 'FREIGHT JOB';
-      objMain = this.deliveryBeat === 'unloading' ? 'Unloading at the dock…' : '<b>Delivered</b> · paid';
+      objKicker = 'FREIGHT';
+      objMain = this.deliveryBeat === 'unloading' ? 'Unloading…' : '<b>Delivered</b>';
       objTone = 'job';
     } else if (wp) {
       objKicker = 'WAYPOINT';
       objMain = `<b>${esc(wp.label)}</b>`;
       objTone = 'job';
     }
-    const navHtml =
-      relBearing !== null
-        ? `<span class="sr-obj-nav"><span class="sr-obj-dial"><svg viewBox="0 0 20 20" style="transform:rotate(${relBearing.toFixed(1)}deg)"><path d="M10 2.5 L16 12 L10 9.2 L4 12 Z" fill="currentColor"/><rect x="9" y="12.5" width="2" height="4" fill="currentColor" opacity="0.55"/></svg></span>${distStr}</span>`
-        : '';
+    const modalOpen = this.phoneOpen || this.screens.isOpen || this.helpVisible || this.mapOpen;
+    if (objTone === 'idle' && !raid && !modalOpen && this.root.style.display !== 'none') {
+      if (this.lastHudMs !== null) this.idleVisibleSec += Math.min(0.25, Math.max(0, (now - this.lastHudMs) / 1000));
+    }
+    this.lastHudMs = now;
+    const showBrief = objTone !== 'idle' || Boolean(raid) || (!modalOpen && shouldShowIdleObjective(this.idleVisibleSec, this.sessionCount));
+    briefEl.style.display = showBrief ? '' : 'none';
+    const navHtml = relBearing !== null && objTone !== 'idle' ? `<span class="sr-obj-nav">${distStr}</span>` : '';
     briefEl.className = `sr-brief sr-obj-${objTone}`;
-    setHtml(briefEl, `
-      <div class="sr-obj-head"><span class="sr-obj-kicker sr-chrome">${objKicker}</span><span class="sr-stripes"></span>${navHtml}</div>
-      <div class="sr-obj-body">
+    if (objTone === 'idle' && !raid) {
+      setHtml(briefEl, `<div class="sr-obj-idle-line"><kbd>P</kbd> Find work</div>`);
+    } else {
+      setHtml(briefEl, `
+        <div class="sr-obj-head"><span class="sr-obj-kicker">${objKicker}</span>${navHtml}</div>
         <div class="sr-obj-main">${objMain}</div>
         ${objSub ? `<div class="sr-obj-sub">${objSub}</div>` : ''}
-        ${raid ? `<div class="sr-obj-raid">RAID ON ${esc(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : ''}
-      </div>
-    `);
+        ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Night cab' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
+        ${raid ? `<div class="sr-obj-raid">RAID · ${esc(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : ''}
+      `);
+    }
     // A changed objective flashes the card itself instead of repeating it in the feed
     const objSig = fj?.kind === 'pallet' && objTone === 'job'
       ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : street ? `${street.id}|${objMain}`
       : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
       const first = this.objSig === '';
-      if (!first && objTone !== 'idle') briefEl.animate?.([{ filter: 'brightness(2.2)', transform: 'translateX(-6px)' }, { filter: 'brightness(1)', transform: 'translateX(0)' }], { duration: 450, easing: 'ease-out' });
+      if (!first && objTone !== 'idle') briefEl.animate?.([{ filter: 'brightness(1.6)' }, { filter: 'brightness(1)' }], { duration: 300, easing: 'ease-out' });
       this.objSig = objSig;
     }
 
-    // Alert banner: newest bridge-lockdown / raid line, shown briefly in its own slab under the compass
+    // Alert banner: newest bridge-lockdown / raid line, shown briefly under the compass
     const banner = snap.hud.eventLog.find((e) => isBannerEvent(e.text) && e.age < BANNER_SHOW_SEC);
     const bannerSig = banner ? String(banner.id) : '';
     if (bannerSig !== this.bannerSig) {
       this.bannerSig = bannerSig;
       if (banner) {
         const [head, tail] = banner.text.split(/\s+—\s+/);
-        setHtml(this.bannerEl, `<span class="sr-banner-head">${esc(head)}</span>${tail ? `<span class="sr-banner-tail">${esc(tail)}</span>` : ''}`);
-        this.bannerEl.animate?.([{ transform: 'translateX(-50%) scaleX(0.2)', opacity: 0 }, { transform: 'translateX(-50%) scaleX(1)', opacity: 1 }], { duration: 220, easing: 'ease-out' });
+        setHtml(this.bannerEl, `<span class="sr-banner-head">${esc(formatBannerHeadline(head))}</span>${tail ? `<span class="sr-banner-tail">${esc(tail)}</span>` : ''}`);
+        this.bannerEl.animate?.([{ transform: 'translateX(-50%) scaleX(0.85)', opacity: 0 }, { transform: 'translateX(-50%) scaleX(1)', opacity: 1 }], { duration: 180, easing: 'ease-out' });
       }
     }
     this.bannerEl.style.display = banner ? 'flex' : 'none';
     if (banner) this.bannerEl.style.opacity = Math.max(0, Math.min(1, (BANNER_SHOW_SEC - banner.age) / BANNER_FADE_SEC)).toFixed(2);
 
-    // Event feed: newest 3 lines, each fades out a few seconds after it appears. Lines the objective card
-    // already shows are dropped, and the onboarding hint waits until there is no fresh objective to read.
+    // Event feed: newest 2 compact lines, 5 s TTL. Suppress "Placed ..." lines while an item screen is open.
     const logEl = this.topLeft.querySelector('#sr-log') as HTMLDivElement;
-    // Repeats of the same line collapse into one entry with a x2/x3 count.
     const feed: { text: string; tone: string; age: number; count: number }[] = [];
     for (const e of snap.hud.eventLog) {
       if (e.age >= EVENT_SHOW_SEC || (fj && e.text.startsWith('ACCEPTED CONTRACT')) || e.text.startsWith('Welcome to') || isBannerEvent(e.text)) continue;
+      if (snap.screen && /^Placed\s/.test(e.text)) continue;
       const text = feedText(e.text);
       if (!text) continue;
       const same = feed.find((f) => f.text === text);
@@ -573,156 +681,144 @@ export class GameHUD {
       else feed.push({ text, tone: e.tone, age: e.age, count: 1 });
     }
     setHtml(logEl, feed
-      .slice(0, 3)
+      .slice(0, 2)
       .map((e) => {
         const op = Math.max(0, Math.min(1, (EVENT_SHOW_SEC - e.age) / EVENT_FADE_SEC));
         return `<div class="sr-log-item sr-tone-${e.tone}" style="opacity:${op.toFixed(2)}">${esc(e.text)}${e.count > 1 ? ` <b class="sr-log-count">×${e.count}</b>` : ''}</div>`;
       })
       .join(''));
 
-    // Top-Right wallet: small LED plate. Head = Town Clock weekday/week; LCD = Town Clock (drives sky & curfew) + cash.
-    // The Outskirts only pause the personal rent clock, not the Town Clock.
+    // Top-Right wallet: crisp tabular sans, bright readable clock, spelled-out CLEAN / DIRTY (no C/D or 7-seg SVGs).
     const metaEl = this.topRight.querySelector('#sr-top-meta') as HTMLDivElement;
     const paused = snap.career.clockPausedInOutskirts;
     const clock = formatTownClock(snap.townClock);
-    const { weekday, week } = townWeekday(snap.townClock);
-    setHtml(metaEl, `
-      <div class="sr-band"><span class="sr-band-title">${weekday}</span><span class="sr-band-right">WEEK ${week}</span></div>
-    `);
+    const { weekday } = townWeekday(snap.townClock);
+    setHtml(metaEl, `<div class="sr-top-clock"><span>${weekday}</span><span class="sr-clock" id="sr-clock">${clock}</span></div>`);
 
     const fundsEl = this.topRight.querySelector('#sr-funds') as HTMLDivElement;
     const debt = snap.career.loanSharkDebt;
     const cleanCash = Math.max(0, snap.career.cleanCash - this.cashDisplayHold.clean);
-    const clean = `$${cleanCash.toLocaleString()}`;
     const dirtyCash = Math.max(0, snap.career.dirtyCash - this.cashDisplayHold.dirty);
-    const dirty = `$${dirtyCash.toLocaleString()}`;
-    const foot: string[] = [`<span>RENT $${snap.career.dailyRent.toLocaleString()}/DAY</span>`];
-    // what's safe from robbery and busts, under the cash you're carrying
+    const compact = (value: number) => value < 1e6 ? '$' + value.toLocaleString() : '$' + (value / 1e6).toFixed(1) + 'M';
+    const clean = compact(cleanCash);
+    const dirty = compact(dirtyCash);
     const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
-    // Only cash explicitly put into Hidden Storage is safe in a raid.
     const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
     if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">SAFE $${hiddenStash.toLocaleString()}</span>`);
-    if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
-    // Exposure only shows once the police have something on you (#45)
-    const exposure = snap.career.exposure;
-    const exposureRow =
-      exposure > 0
-        ? `<div class="sr-exposure ${exposure >= 6 ? 'sr-exposure-high' : ''}" title="Exposure rises when police seize illicit goods. Drops with quiet days and legit work."><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>`
-        : '';
-    const raidRow = [
-      inCurfew(hour) ? `<div class="sr-exposure sr-curfew" title="22:00–05:00 · Freight and smuggling deliveries"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
-      snap.career.hideoutRaidAtSec !== null ? `<div class="sr-exposure sr-exposure-high" title="Police were tipped off: they raid your hideout later today"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
-      openStash > 0 ? `<div class="sr-exposure" title="Dirty Cash in the stash: a raid can take it"><span>STASH IN THE OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
-    ].join('');
-    if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
-    // Open before the payout animation targets the cash row. Keep it open through the count-up.
+
     const walletKey = `${snap.career.cleanCash}|${snap.career.dirtyCash}|${snap.career.bankCash}|${hiddenStash}|${openStash}|${debt}`;
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
     this.walletKey = walletKey;
     const expanded = now < this.walletOpenUntil;
-    const compact = (value: number) => value < 1e6 ? '$' + value.toLocaleString() :
-      '$' + (value / 1e6).toFixed(1) + 'M';
+    const rentText = formatRentFooter(snap.career.dailyRent, paused, expanded);
+    const foot: string[] = [];
+    if (rentText) foot.push(`<span class="${paused ? 'sr-clk-stop' : ''}">${rentText}</span>`);
+    if (debt > 0) foot.push(`<span class="sr-debt">OWED $${debt.toLocaleString()}</span>`);
+    if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
+
+    const exposure = snap.career.exposure;
+    const extraRows = [
+      exposure > 0 ? `<div class="sr-meta-row ${exposure >= 6 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>` : '',
+      inCurfew(hour) ? `<div class="sr-meta-row sr-meta-curfew"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
+      snap.career.hideoutRaidAtSec !== null ? `<div class="sr-meta-row sr-meta-hot"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
+      openStash > 0 ? `<div class="sr-meta-row"><span>STASH OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
+    ].join('');
+
     setHtml(fundsEl, `
       <div class="sr-lcd">
-        <div class="sr-lcd-row"><span class="sr-lcd-lbl">TIME</span><span class="sr-clock" id="sr-clock">${sevenSeg(clock, 17)}<span class="sr-vh">${clock}</span></span></div>
-        ${expanded ? `<div class="sr-lcd-sub">ON YOU</div>
-        <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-clean">CLEAN</span><span class="sr-cash sr-cash-clean">${cashLed(clean, 13)}<span class="sr-vh">${clean}</span></span></div>
-        <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-dirty">DIRTY</span><span class="sr-cash sr-cash-dirty">${cashLed(dirty, 13)}<span class="sr-vh">${dirty}</span></span></div>` : `
-        <div class="sr-pocket">
-          <span class="sr-lbl-clean"><small>C</small> ${compact(cleanCash)}</span>
-          <span class="sr-lbl-dirty"><small>D</small> ${compact(dirtyCash)}</span>
-        </div>`}
+        <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-clean">CLEAN</span><span class="sr-cash sr-cash-clean">${clean}</span></div>
+        <div class="sr-lcd-row"><span class="sr-lcd-lbl sr-lbl-dirty">DIRTY</span><span class="sr-cash sr-cash-dirty">${dirty}</span></div>
       </div>
-      ${expanded ? `<div class="sr-fund-safe" title="Kept safe: Bank (clean) and hideout stash (dirty)"><span class="sr-safe-lbl">SAFE</span>${safe.join('')}</div>` : ''}
-      ${paused ? '<div class="sr-clk-stop" title="The Town Clock keeps running; rent day only advances in the City">RENT CLOCK PAUSED</div>' : ''}
-      ${expanded || debt > 0 || snap.peerCount > 1 ? `<div class="sr-fund-foot">${foot.join('')}</div>` : ''}
-      ${exposureRow}
-      ${raidRow}
+      ${expanded ? `<div class="sr-fund-safe">${safe.join('')}</div>` : ''}
+      ${foot.length ? `<div class="sr-fund-foot">${foot.join('')}</div>` : ''}
+      ${extraRows}
     `);
 
     const card = snap.printerCard;
-    this.printerCardEl.style.opacity = card ? '1' : '0';
+    this.printerCardEl.style.opacity = card && !this.isAnyModalBlockingPointer() && !this.mapOpen ? '1' : '0';
     if (card) {
       const [state, tone] = PRINTER_STATUS[card.status];
       setHtml(this.printerCardEl, `
-        <div class="sr-band"><span class="sr-band-title">${card.name.toUpperCase()}</span><span class="sr-prn-state ${tone}">${state}</span></div>
-        <div class="sr-prn-row"><span>TODAY</span><b>$${card.printedToday.toLocaleString()} / $${card.dailyMax.toLocaleString()}</b></div>
+        <div class="sr-prn-head"><span>${esc(card.name)}</span><span class="sr-prn-state ${tone}">${state}</span></div>
         <div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${Math.round((card.printedToday / card.dailyMax) * 100)}%"></div></div>
-        <div class="sr-prn-row"><span>CASH INSIDE</span><b class="sr-prn-cash">$${card.stored.toLocaleString()}</b></div>
+        <div class="sr-prn-row"><span>TODAY $${card.printedToday.toLocaleString()} / $${card.dailyMax.toLocaleString()}</span><b class="sr-prn-cash">INSIDE $${card.stored.toLocaleString()}</b></div>
       `);
     }
 
-    if (snap.contextPrompt) {
-      // taking a wallet (#380) shows how long is left to hold [E]
+    const modalBlocking = this.isAnyModalBlockingPointer() || this.mapOpen;
+    const isPlacement = Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
+    this.keyHints.classList.toggle('sr-hide-hints', isPlacement);
+    this.promptEl.classList.toggle('sr-placement-bar', isPlacement);
+    if (snap.contextPrompt && !modalBlocking) {
       const bar = snap.robProgress === null ? '' : `<div class="sr-prn-hold"><div style="width:${Math.round(snap.robProgress * 100)}%"></div></div>`;
-      const html = promptHtml(snap.contextPrompt) + bar;
-      setHtml(this.promptEl, html);
+      const promptText = formatMinimalPrompt(snap.contextPrompt, Boolean(card));
+      setHtml(this.promptEl, promptHtml(promptText) + bar);
       this.promptEl.style.opacity = '1';
     } else {
       this.promptEl.style.opacity = '0';
     }
 
-    // Bottom-Left: 3 Physical Hand Slots + Utility Belt Pills
+    // Bottom-Left: single compact row with dedicated [X] MASK indicator and nowrap hand slots
     const itemMap = new Map<string, ItemEntity>(snap.items.map((i) => [i.id, i]));
     const slotHtml = snap.localAgent.slots
       .map((id, idx) => {
         const it = id ? itemMap.get(id) : null;
         const active = idx === snap.localAgent.activeSlot;
-        let sub = 'EMPTY';
+        let sub = '—';
         if (it) {
-          if (isGun(it.kind)) sub = !snap.localAgent.masked ? 'Hidden · Hold [X]' : `${snap.localAgent.reload?.gunId === it.id ? 'Reloading' : gunAmmoText(it)} · ${it.suppressor === 'fitted' ? 'Silent ' : ''}${GUNS[it.kind].shortLabel}`; // ammo first: the slot cuts off long names
-          else sub = it.label;
+          if (isGun(it.kind)) sub = !snap.localAgent.masked ? formatSlotLabel('Hidden · Hold [X]') : `${snap.localAgent.reload?.gunId === it.id ? 'Reloading' : gunAmmoText(it)} · ${it.suppressor === 'fitted' ? 'Silent ' : ''}${GUNS[it.kind].shortLabel}`;
+          else sub = formatSlotLabel(handLabel(it));
         }
         return `<div class="sr-slot ${active ? 'sr-slot-active' : ''} ${it ? '' : 'sr-slot-empty'}"><span class="sr-slot-num">${idx + 1}</span><span class="sr-slot-label">${esc(sub)}</span></div>`;
       })
       .join('');
 
     const { mullet, bass, butterfly } = snap.career.fish;
+    const beltSvg = (k: UtilityToolId) => `<svg class="sr-belt-ico" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="${BELT_ICONS[k].path}"/></svg>`;
     const beltBadges = (Object.keys(snap.localAgent.utilityBelt) as UtilityToolId[])
-      .filter((k) => snap.localAgent.utilityBelt[k] && BELT_ICONS[k])
-      .map((k) => `<span class="sr-belt-chip"><svg viewBox="0 0 12 12"><path d="${BELT_ICONS[k].path}" fill="currentColor" fill-rule="evenodd"/></svg>${BELT_ICONS[k].name}</span>`)
+      .filter((k) => k !== 'mask' && snap.localAgent.utilityBelt[k] && BELT_ICONS[k])
+      .map((k) => `<span class="sr-belt-chip" title="${BELT_ICONS[k].name}">${beltSvg(k)}${BELT_ICONS[k].name}</span>`)
       .join('');
+    const maskChip = `<span class="sr-mask-chip ${snap.localAgent.masked ? 'sr-mask-on' : ''}" title="Hold [X] to ${snap.localAgent.masked ? 'remove mask inside hideout' : 'mask up'}">${beltSvg('mask')}HOLD <kbd>X</kbd> MASK</span>`;
 
-    // Hands can't be used from a car, so the panel fades out while driving (#29)
-    this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle));
+    // Hands can't be used in a car or while placing hideout items
+    this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle) || isPlacement);
     setHtml(this.bottomLeft, `
-      <div class="sr-band"><span class="sr-band-title">HANDS</span>${beltBadges ? `<span class="sr-belt" title="Tools on your belt">${beltBadges}</span>` : ''}</div>
-      ${mullet + bass + butterfly ? `<div class="sr-catch">Mullet ${mullet} · Bass ${bass} · <span>★ Butterflyfish ${butterfly}</span></div>` : ''}
+      <div class="sr-hands-meta">${maskChip}${beltBadges ? `<span class="sr-belt">${beltBadges}</span>` : ''}${mullet + bass + butterfly ? `<span class="sr-catch">M ${mullet} · B ${bass} · ★ ${butterfly}</span>` : ''}</div>
       <div class="sr-slots">${slotHtml}</div>
     `);
 
-    // Bottom-Right: Vehicle Telemetry & Trunk Status
+    // Bottom-Right: slim vehicle telemetry, or on-foot HP bar ONLY when damaged / wanted / masked
     const v = snap.localVehicle;
     if (v) {
       const spec = VEHICLE_ARCHETYPES[v.archetype];
       const kmh = Math.round(Math.abs(v.speed) * 3.6);
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
-      const kmhStr = String(kmh).padStart(3, '0');
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3;
+      this.bottomRight.style.display = 'block';
+      this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span><span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
-        <div class="sr-speed-row">
-          <span class="sr-speed">${sevenSeg(kmhStr, 30)}<span class="sr-vh">${kmh}</span></span>
-          <span class="sr-unit">KM/H</span>
-          ${spec.air
-            ? `<span class="sr-gear"><small>ALT M</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>${
-              !v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : ''}`
-            : `<span class="sr-gear"><small>GEAR</small>${gearLabel}</span>`}
-          ${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}
-          ${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}
-        </div>
+        <div class="sr-veh-head"><span>${esc(isTrafficTheft(v) ? civilianCarName(v.archetype) : spec.name)}</span>${stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
+        <div class="sr-speed-row"><span class="sr-speed">${kmh}</span><span class="sr-unit">km/h</span>${v.disabled ? '' : spec.air
+          ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
+          : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>
         <div class="sr-bar-row"><span>ARMOR</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${hpPct}%"></div></div></div>
       `);
     } else {
       const hp = Math.round(snap.localAgent.health);
-      setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${snap.localAgent.insideBuildingId ? 'INTERIOR' : snap.localAgent.vehicleId ? 'PASSENGER' : 'ON FOOT'}</span><span class="sr-band-right">HP ${hp}%</span></div>
-        <div class="sr-bar-row"><span>HEALTH</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${Math.max(0, Math.min(100, hp))}%"></div></div></div>
-      `);
+      const showHp = shouldShowOnFootHealth(hp, heat, snap.localAgent.masked);
+      this.bottomRight.style.display = showHp ? 'block' : 'none';
+      this.bottomRight.className = 'sr-panel sr-bottom-right sr-hp-only';
+      if (showHp) {
+        setHtml(this.bottomRight, `
+          <div class="sr-bar-row"><span>HP ${hp}%</span><div class="sr-bar"><div class="sr-bar-fill ${hp <= 35 ? 'sr-fill-red' : 'sr-fill-green'}" style="width:${Math.max(0, Math.min(100, hp))}%"></div></div></div>
+        `);
+      }
     }
 
-    // Live-refresh Hideout & Brick Phone modals whenever relevant state changes (no stale UI!)
+    // Live-refresh modals whenever state changes
     if (this.phoneOpen) this.phone.update(snap);
     this.screens.update(snap);
   }
@@ -762,9 +858,9 @@ export class GameHUD {
    */
   public updateObjectiveMarker(camera: Camera): void {
     const snap = this.latestSnap;
-    const wp = snap?.career.pinnedWaypoint;
+    const wp = snap && guidePoint(snap.career, this.city, snap.localAgent);
     const host = this.root.parentElement;
-    if (!snap || !wp || !host || this.root.style.display === 'none') {
+    if (!snap || !wp || !host || this.root.style.display === 'none' || this.isAnyModalBlockingPointer() || this.mapOpen) {
       this.edgeArrow.style.display = 'none';
       return;
     }
@@ -809,7 +905,7 @@ export class GameHUD {
         this.edgeArrow.style.top = `${(((1 - ndc.y) / 2) * H).toFixed(0)}px`;
         this.edgeArrow.style.setProperty('--pin-scale', scale.toFixed(2));
         const name = dist < 60 ? `<span class="sr-edge-name">${esc(wp.label.replace(/^[A-Z ]+:\s*/, ''))}</span> · ` : '';
-        setHtml(this.edgeArrow, `<span class="sr-edge-arrow"><svg viewBox="0 0 24 24"><path d="M12 22 L3 5 L12 9.5 L21 5 Z" fill="currentColor"/></svg></span><span class="sr-edge-dist">${name}${distStr}</span>`);
+        setHtml(this.edgeArrow, `<span class="sr-edge-arrow"><svg viewBox="0 0 24 24"><path d="M12 22 L3 5 L12 9.5 L21 5 Z" fill="currentColor" stroke="#11131a" stroke-width="1.6" stroke-linejoin="round"/></svg></span><span class="sr-edge-dist">${name}${distStr}</span>`);
         return;
       }
       this.wasPinInView = false;
@@ -821,11 +917,11 @@ export class GameHUD {
       nx = Math.abs(sx) < 0.01 ? 0 : Math.sign(sx) * 2;
       ny = Math.abs(sx) < 0.01 ? -2 : -0.4;
     }
-    // Clamp onto an inset rectangle that keeps clear of the compass (top) and the bottom panels
-    const left = 46;
-    const right = W - 46;
-    const top = 120;
-    const bottom = H - 150;
+    // Clamp onto an inset rectangle that keeps clear of the compact compass and bottom bars
+    const left = 36;
+    const right = W - 36;
+    const top = 66;
+    const bottom = H - 108;
     const cx = W / 2;
     const cy = (top + bottom) / 2;
     const dx = nx * (W / 2);
@@ -837,15 +933,17 @@ export class GameHUD {
     const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? bottom : top) - cy) / uy : Infinity;
     const t = Math.min(tx, ty);
     const px = cx + ux * t;
-    const py = cy + uy * t;
+    const map = host.querySelector('.sr-gps') as HTMLElement | null;
+    const mapRect = map && !map.hidden ? map.getBoundingClientRect() : new DOMRect(-1000, -1000, 0, 0);
+    const py = clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), mapRect);
     const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
-    const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
     this.edgeArrow.classList.remove('sr-edge-pin', 'sr-edge-side', 'sr-edge-pulse');
     this.edgeArrow.style.removeProperty('--pin-scale');
     this.edgeArrow.style.display = 'flex';
     this.edgeArrow.style.left = `${px.toFixed(0)}px`;
     this.edgeArrow.style.top = `${py.toFixed(0)}px`;
-    setHtml(this.edgeArrow, `<span class="sr-edge-arrow" style="transform:rotate(${angle.toFixed(1)}deg)"><svg viewBox="0 0 24 24"><path d="M22 12 L5 3 L9.5 12 L5 21 Z" fill="currentColor"/></svg></span><span class="sr-edge-dist">${distStr}</span>`);
+    // Chevron-only when off-screen so distance lives only once on the Objective Card
+    setHtml(this.edgeArrow, `<span class="sr-edge-arrow" style="transform:rotate(${angle.toFixed(1)}deg)"><svg viewBox="0 0 24 24"><path d="M22 12 L5 3 L9.5 12 L5 21 Z" fill="currentColor" stroke="#11131a" stroke-width="1.6" stroke-linejoin="round"/></svg></span>`);
   }
 
   private injectStyles(): void {
@@ -855,179 +953,220 @@ export class GameHUD {
     style.textContent = `
       * { box-sizing: border-box; }
       html, body, #app { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #14171c; font-family: 'Segoe UI', 'Inter', system-ui, monospace; }
-      .sr-hud { --hh-panel: rgba(17, 10, 31, 0.9); --hh-ink: #fdf3e7; --hh-dim: #b6a6c9; --hh-gold: #ffd23f; --hh-pink: #ff4f9a; --hh-cyan: #45d6ff; --hh-mint: #4ff0b0; --hh-purple: #b06bff; --hh-void: #160b24;
+      .sr-hud {
+        --hh-panel: rgba(12, 14, 20, 0.68);
+        --hh-hairline: rgba(255, 255, 255, 0.12);
+        --hh-blur: blur(6px);
+        --hh-ink: #f3f5fa;
+        --hh-dim: rgba(243, 245, 250, 0.68);
+        --hh-gold: #ffd23f;
+        --hh-pink: #ff5c8a;
+        --hh-cyan: #57d6ff;
+        --hh-mint: #52f0b0;
+        --hh-red: #ff5a6e;
+        --hh-purple: #b06bff;
+        --hh-void: #12151d;
+        --hh-ui: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
+        --hh-label: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', sans-serif;
         --hh-display: 'Arial Black', 'Helvetica Neue', Impact, sans-serif;
-        --hh-label: 'Bahnschrift', 'DIN Alternate', 'DIN Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
         --hh-mono: 'Consolas', 'Lucida Console', 'Courier New', monospace;
-        --acc: var(--hh-gold);
-        font-family: var(--hh-label); font-stretch: condensed; }
-      .sr-hud kbd { display: inline-block; min-width: 17px; padding: 1px 4px 2px; margin: 0 2px; border-radius: 0; background: linear-gradient(#f4ead8, #cdbfa9); color: #1c1030; font: 700 11px/1.15 var(--hh-label); font-stretch: normal; text-align: center; box-shadow: inset -1px -1px 0 #9d8e78, inset 1px 1px 0 #fff, 0 2px 0 #5a4c66; vertical-align: 1px; }
+        font-family: var(--hh-ui);
+        font-variant-numeric: tabular-nums;
+      }
+      .sr-hud kbd { display: inline-block; min-width: 16px; padding: 1px 4px; margin: 0 2px; border-radius: 3px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.28); color: #f8fafc; font: 700 10.5px/1.15 var(--hh-ui); text-align: center; vertical-align: 1px; }
       .sr-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-      .sr-seg { display: block; overflow: visible; fill: currentColor; filter: drop-shadow(0 0 3px currentColor); }
-      .sr-seg .off { fill: currentColor; opacity: 0.1; filter: none; }
 
-      /* Period frame: hard edges, bevel, hard drop shadow, accent side bar, colour band header, faint scanlines */
-      .sr-panel, .sr-brief, .sr-compass { position: absolute; background: var(--hh-panel); border: 1px solid #05020a; border-radius: 0; box-shadow: inset 1px 1px 0 rgba(255,255,255,0.14), inset -1px -1px 0 rgba(0,0,0,0.6), 4px 4px 0 rgba(5,2,10,0.55); }
-      .sr-panel, .sr-brief { padding: 0 10px 8px 14px; overflow: hidden; }
-      .sr-panel::before, .sr-brief::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--acc); }
-      .sr-panel::after, .sr-brief::after, .sr-compass::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 3px); }
-      .sr-band { position: relative; display: flex; align-items: center; gap: 8px; height: 23px; margin: 0 -10px 6px -9px; padding: 0 9px 0 9px; background: var(--acc); color: var(--hh-void); white-space: nowrap; box-shadow: inset 0 -2px 0 rgba(0,0,0,0.25); }
-      .sr-band-title { font: italic 900 13px/1 var(--hh-display); font-stretch: condensed; letter-spacing: 0.16em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; }
-      .sr-band-right { margin-left: auto; font: 700 12px/1 var(--hh-label); letter-spacing: 0.1em; }
-      .sr-stripes { flex: 0 0 34px; height: 12px; transform: skewX(-28deg); background: linear-gradient(90deg, var(--hh-void) 0 2px, #ffd23f 2px 7px, var(--hh-void) 7px 9px, #ff8a3d 9px 14px, var(--hh-void) 14px 16px, #ff4f9a 16px 21px, var(--hh-void) 21px 23px, #b06bff 23px 28px, var(--hh-void) 28px 30px, #45d6ff 30px 34px); }
+      /* Minimalist translucent perimeter scrims: crisp hairline borders, soft blur, zero scanlines or offset slabs */
+      .sr-panel, .sr-brief, .sr-compass {
+        position: absolute;
+        background: var(--hh-panel);
+        backdrop-filter: var(--hh-blur);
+        -webkit-backdrop-filter: var(--hh-blur);
+        border: 1px solid var(--hh-hairline);
+        border-radius: 4px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+      }
+      .sr-panel, .sr-brief { padding: 6px 9px; overflow: hidden; }
 
-      .sr-compass { top: 10px; left: max(368px, calc(50% - 280px)); width: min(560px, calc(100vw - 368px - 210px)); padding: 0; overflow: hidden; } /* never under the objective card or the wallet */
-      .sr-cmp-row { display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 8px 0 0; white-space: nowrap; }
-      .sr-cardinal { flex: 0 0 66px; align-self: stretch; display: flex; align-items: center; justify-content: center; gap: 4px; background: var(--hh-gold); color: var(--hh-void); font: 700 12px/1 var(--hh-label); letter-spacing: 0.04em; }
-      .sr-cardinal b { font-size: 14px; }
-      .sr-district { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 2px 4px 2px 2px; }
-      .sr-district .sr-chrome { font-size: 13.5px; }
-      .sr-chrome { font-family: var(--hh-display); font-style: italic; font-weight: 900; letter-spacing: 0.05em; text-transform: uppercase; color: #f4f7ff; background: linear-gradient(180deg, #ffffff 0%, #e6f4ff 36%, #8f7fb8 49%, #3a2560 52%, #ff9fd0 64%, #fff3fb 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(1px 1px 0 #5a1846) drop-shadow(0 0 1px rgba(0,0,0,0.6)); }
-      .sr-heat-wrap { flex: 0 0 auto; display: flex; align-items: center; gap: 3px; }
-      .sr-heat-lbl { font: 700 12px/1 var(--hh-label); letter-spacing: 0.14em; color: #e2d6f0; margin-right: 3px; }
-      .sr-heat-hot .sr-heat-lbl { color: #ff6b6b; }
-      .sr-heat-pip { width: 9px; height: 12px; transform: skewX(-14deg); border: 1px solid var(--pip); opacity: 0.45; }
-      .sr-heat-on { background: var(--pip); opacity: 1; box-shadow: 0 0 6px var(--pip); }
-      .sr-zone { flex: 0 0 80px; text-align: center; font: 700 12px/1 var(--hh-label); letter-spacing: 0.12em; padding: 4px 0 3px; }
-      .sr-zone-safe { background: var(--hh-mint); color: #062a1c; }
-      .sr-zone-city { background: var(--hh-pink); color: var(--hh-void); }
-      .sr-heat-flash .sr-heat-lbl { background: #ff1f6b; color: #fff; }
-      .sr-heat-lbl { padding: 2px 3px 1px; }
-      .sr-tape { position: relative; height: 18px; background: rgba(5,2,10,0.55); border-top: 1px solid rgba(255,255,255,0.08); overflow: hidden; }
-      .sr-tape-tick { position: absolute; bottom: 0; width: 1px; height: 5px; background: rgba(253,243,231,0.4); }
-      .sr-tape-lbl { position: absolute; top: 2px; transform: translateX(-50%); font: 700 12.5px/1 var(--hh-label); color: #d6cae4; letter-spacing: 0.05em; }
-      .sr-tape-major { color: var(--hh-ink); font-size: 13px; }
-      .sr-tape-center { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; margin-left: -5px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 5px solid var(--hh-gold); }
-      .sr-tape-obj { position: absolute; top: 1px; height: 16px; margin-left: -8px; color: var(--hh-pink); filter: drop-shadow(0 0 3px rgba(255,79,154,0.9)); }
-      .sr-tape-crew { position: absolute; top: 1px; margin-left: -6px; }
-      .sr-tape-crew svg { display: block; width: 12px; height: 16px; }
-      .sr-tape-obj svg { display: block; width: 16px; height: 16px; flex: 0 0 16px; }
+      .sr-compass { top: 10px; left: 50%; transform: translateX(-50%); width: min(360px, calc(100vw - 440px)); padding: 0; overflow: hidden; }
+      .sr-cmp-row { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 8px; white-space: nowrap; font-size: 11px; }
+      .sr-cardinal { flex: 0 0 auto; display: flex; align-items: baseline; gap: 3px; color: var(--hh-gold); font-weight: 700; letter-spacing: 0.02em; }
+      .sr-cardinal b { font-size: 11.5px; }
+      .sr-district { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--hh-ink); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; font-size: 10.5px; }
+      .sr-heat-wrap { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
+      .sr-heat-lbl { font: 700 9.5px/1 var(--hh-ui); letter-spacing: 0.08em; color: var(--hh-gold); margin-right: 2px; padding: 1px 3px; border-radius: 2px; }
+      .sr-heat-hot .sr-heat-lbl { color: var(--hh-red); }
+      .sr-heat-pip { width: 6px; height: 8px; border-radius: 1px; border: 1px solid var(--pip); opacity: 0.35; }
+      .sr-heat-on { background: var(--pip); opacity: 1; }
+      .sr-zone { flex: 0 0 auto; font: 700 9.5px/1 var(--hh-ui); letter-spacing: 0.08em; padding: 2px 5px; border-radius: 2px; }
+      .sr-zone-safe { background: rgba(82, 240, 176, 0.2); color: var(--hh-mint); border: 1px solid rgba(82, 240, 176, 0.45); }
+      .sr-heat-flash .sr-heat-lbl { background: var(--hh-red); color: #fff; }
+      .sr-tape { position: relative; height: 12px; border-top: 1px solid rgba(255,255,255,0.08); overflow: hidden; }
+      .sr-tape-tick { position: absolute; bottom: 0; width: 1px; height: 3px; background: rgba(243,245,250,0.32); }
+      .sr-tape-lbl { position: absolute; top: 1px; transform: translateX(-50%); font: 600 9.5px/1 var(--hh-ui); color: rgba(243,245,250,0.68); letter-spacing: 0.04em; }
+      .sr-tape-major { color: var(--hh-ink); font-weight: 700; }
+      .sr-tape-center { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; margin-left: -3px; border-left: 3px solid transparent; border-right: 3px solid transparent; border-bottom: 3px solid var(--hh-gold); }
+      .sr-tape-obj { position: absolute; top: 0; height: 12px; margin-left: -5px; color: var(--hh-gold); }
+      .sr-tape-crew { position: absolute; top: 0; margin-left: -4px; }
+      .sr-tape-crew svg { display: block; width: 9px; height: 12px; }
+      .sr-tape-obj svg { display: block; width: 10px; height: 11px; flex: 0 0 10px; }
       .sr-tape-obj-off svg { animation: sr-blink 1s steps(2) infinite; }
-      @keyframes sr-blink { 50% { opacity: 0.3; } }
-      .sr-compass-alerts { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
-      .sr-banner { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); display: none; align-items: stretch; white-space: nowrap; pointer-events: none; box-shadow: 5px 5px 0 rgba(5,2,10,0.6); }
-      .sr-banner::before, .sr-banner::after { content: ''; width: 18px; background: repeating-linear-gradient(-45deg, #160b24 0 5px, #ffd23f 5px 10px); }
-      .sr-banner-head { padding: 7px 12px 6px; background: #e0173f; color: #fff; font: italic 900 17px/1 var(--hh-display); letter-spacing: 0.06em; text-shadow: 2px 2px 0 #5c0718; }
-      .sr-banner-tail { padding: 7px 12px 6px; background: #160b24; color: var(--hh-gold); font: 700 14px/1.15 var(--hh-label); letter-spacing: 0.12em; display: flex; align-items: center; }
-      .sr-edge { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; color: var(--hh-pink); }
-      .sr-edge-pin { transform: translate(-50%, -100%) scale(var(--pin-scale, 1)); transform-origin: 50% 100%; flex-direction: column-reverse; } .sr-edge-pin.sr-edge-side { flex-direction: row; transform: translate(-22px, -100%) scale(var(--pin-scale, 1)); gap: 6px; align-items: flex-start; } .sr-edge-pin.sr-edge-side .sr-edge-dist { opacity: 0.85; } .sr-edge-pin.sr-edge-pulse .sr-edge-arrow { animation: sr-pin-pop 0.55s ease-in-out infinite; } @keyframes sr-pin-pop { 50% { transform: scale(1.18); filter: drop-shadow(0 0 12px rgba(255,210,63,1)) drop-shadow(2px 2px 0 #160b24); } } .sr-edge-name { color: var(--hh-gold); text-transform: uppercase; } .sr-edge-pin .sr-edge-dist { font-size: 14px; padding: 4px 7px 3px; } .sr-edge-pin .sr-edge-arrow { color: var(--hh-gold); width: 44px; height: 44px; filter: drop-shadow(0 0 0 #160b24) drop-shadow(0 0 2px #160b24) drop-shadow(0 0 6px rgba(255,210,63,0.9)) drop-shadow(2px 2px 0 #160b24); } .sr-edge-pin .sr-edge-dist { border-left-color: var(--hh-gold); }
-      .sr-edge-arrow { display: block; width: 38px; height: 38px; filter: drop-shadow(0 0 4px rgba(255,79,154,0.95)) drop-shadow(2px 2px 0 #160b24); animation: sr-pulse 1s ease-in-out infinite; }
+      @keyframes sr-blink { 50% { opacity: 0.35; } }
+      .sr-compass-alerts { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; pointer-events: none; }
+      .sr-banner { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 5px 12px; background: rgba(20, 12, 16, 0.84); backdrop-filter: var(--hh-blur); border: 1px solid rgba(255, 90, 110, 0.55); border-radius: 4px; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,0.35); }
+      .sr-banner-head { color: #ff6b7d; font: 800 12px/1 var(--hh-ui); letter-spacing: 0.08em; }
+      .sr-banner-tail { color: var(--hh-ink); font: 600 11px/1 var(--hh-ui); letter-spacing: 0.06em; opacity: 0.9; }
+
+      .sr-edge { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; color: var(--hh-gold); }
+      .sr-edge-pin { transform: translate(-50%, -100%) scale(var(--pin-scale, 1)); transform-origin: 50% 100%; flex-direction: column-reverse; }
+      .sr-edge-pin.sr-edge-side { flex-direction: row; transform: translate(-18px, -100%) scale(var(--pin-scale, 1)); gap: 5px; align-items: flex-start; }
+      .sr-edge-pin.sr-edge-pulse .sr-edge-arrow { animation: sr-pin-pop 0.55s ease-in-out infinite; }
+      @keyframes sr-pin-pop { 50% { transform: scale(1.14); } }
+      .sr-edge-name { color: var(--hh-gold); text-transform: uppercase; }
+      .sr-edge-arrow { display: block; width: 26px; height: 26px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.65)); animation: sr-pulse 1.2s ease-in-out infinite; }
+      .sr-edge-pin .sr-edge-arrow { width: 32px; height: 32px; }
       .sr-edge-arrow svg { display: block; width: 100%; height: 100%; }
-      .sr-edge-dist { white-space: nowrap; font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #fff; background: rgba(22,11,36,0.92); border-left: 3px solid var(--hh-pink); padding: 3px 5px 2px; }
+      .sr-edge-dist { white-space: nowrap; font: 700 11px/1 var(--hh-ui); letter-spacing: 0.04em; color: #fff; background: rgba(12,14,20,0.72); border: 1px solid rgba(255,255,255,0.16); border-radius: 3px; padding: 2px 5px; }
       @keyframes sr-pulse { 50% { opacity: 0.65; } }
 
-      .sr-top-left { position: absolute; top: 14px; left: 14px; width: 340px; pointer-events: none; }
-      .sr-brief { position: relative; --acc: var(--hh-pink); padding-bottom: 10px; }
-      .sr-obj-head { position: relative; display: flex; align-items: center; gap: 9px; height: 26px; margin: 0 -10px 8px -9px; padding: 0 9px; background: #160b24; white-space: nowrap; }
-      .sr-obj-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 3px; background: var(--acc); }
-      .sr-obj-kicker { font-size: 15px; line-height: 1; overflow: hidden; text-overflow: ellipsis; padding-right: 2px; }
-      .sr-obj-idle { --acc: #6f5a92; }
-      .sr-obj-idle .sr-obj-head::after { opacity: 0.45; }
-      .sr-obj-idle .sr-stripes { opacity: 0.6; }
-      .sr-obj-nav { margin-left: auto; display: flex; align-items: center; gap: 6px; padding: 3px 7px 3px 4px; background: var(--hh-pink); font: 700 14px/1 var(--hh-label); letter-spacing: 0.06em; color: var(--hh-void); }
-      .sr-obj-dial { display: inline-flex; width: 17px; height: 17px; border-radius: 50%; background: var(--hh-void); color: var(--hh-gold); }
-      .sr-obj-dial svg { width: 100%; height: 100%; }
-      .sr-obj-main { font: 400 17px/1.2 var(--hh-label); color: var(--hh-ink); text-shadow: 0 1px 1px rgba(0,0,0,0.6); }
-      .sr-obj-main b { color: var(--hh-gold); font-weight: 700; }
-      .sr-obj-idle .sr-obj-main { font-size: 15px; }
-      .sr-obj-sub { margin-top: 4px; font: 400 13px/1.2 var(--hh-label); color: #ddd0ee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sr-top-left { position: absolute; top: 10px; left: 12px; width: min(268px, 23vw); pointer-events: none; }
+      .sr-brief { position: relative; padding: 6px 9px; }
+      .sr-brief.sr-obj-idle { display: inline-block; width: auto; padding: 4px 8px; }
+      .sr-obj-idle-line { font: 600 11.5px/1.2 var(--hh-ui); color: var(--hh-ink); white-space: nowrap; }
+      .sr-obj-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; white-space: nowrap; }
+      .sr-obj-kicker { font: 700 10px/1 var(--hh-ui); letter-spacing: 0.09em; color: var(--hh-gold); text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; }
+      .sr-obj-nav { font: 700 11px/1 var(--hh-ui); color: var(--hh-cyan); flex: 0 0 auto; }
+      .sr-obj-main { font: 600 12.5px/1.25 var(--hh-ui); color: var(--hh-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sr-obj-main b { color: #fff; font-weight: 700; }
+      .sr-obj-sub { margin-top: 2px; font: 500 11px/1.2 var(--hh-ui); color: var(--hh-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .sr-obj-pay { color: var(--hh-mint); font-weight: 700; margin-left: 4px; }
-      .sr-obj-raid { margin-top: 6px; padding: 3px 6px; font: 700 12px/1.2 var(--hh-label); letter-spacing: 0.08em; color: #fff; background: #d6223b; }
-      .sr-log { margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-      .sr-log-item { max-width: 340px; font-size: 13px; line-height: 1.25; padding: 3px 9px 3px 8px; background: rgba(17,10,31,0.92); box-shadow: 3px 3px 0 rgba(5,2,10,0.45); text-shadow: 0 1px 1px rgba(0,0,0,0.6); transition: opacity 0.2s; }
+      .sr-obj-raid { margin-top: 4px; padding: 2px 5px; border-radius: 2px; font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.06em; color: #fff; background: rgba(255, 90, 110, 0.85); }
+      .sr-log { margin-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+      .sr-log-item { max-width: 100%; font: 500 11px/1.25 var(--hh-ui); padding: 3px 8px; background: rgba(12, 14, 20, 0.72); border: 1px solid rgba(255,255,255,0.08); border-radius: 3px; white-space: normal; transition: opacity 0.2s; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }
       .sr-log-count { color: #fff; font-weight: 700; }
-      .sr-tone-gold { color: #ffe27a; border-left: 4px solid #ffd23f; }
-      .sr-tone-alert { color: #ffb3b3; border-left: 4px solid #ff3b3b; }
-      .sr-tone-success { color: #8ff5cb; border-left: 4px solid #4ff0b0; }
-      .sr-tone-info { color: #e7dcf5; border-left: 4px solid #b06bff; }
+      .sr-tone-gold { color: #ffe285; border-left: 2px solid var(--hh-gold); }
+      .sr-tone-alert { color: #ffb3bc; border-left: 2px solid var(--hh-red); }
+      .sr-tone-success { color: #9df7cf; border-left: 2px solid var(--hh-mint); }
+      .sr-tone-info { color: var(--hh-ink); border-left: 2px solid rgba(255,255,255,0.3); }
 
       .sr-panel { pointer-events: auto; }
-      .sr-top-right { top: 14px; right: 14px; width: 186px; --acc: var(--hh-gold); }
-      .sr-clk-stop { margin-top: 5px; padding: 3px 0 2px; text-align: center; background: var(--hh-mint); color: #062a1c; font: 700 12px/1.1 var(--hh-label); letter-spacing: 0.02em; white-space: nowrap; }
-      .sr-lcd { display: flex; flex-direction: column; gap: 3px; padding: 5px 6px; background: #0a060e; border: 1px solid #05020a; box-shadow: inset 2px 2px 0 rgba(0,0,0,0.85), inset -1px -1px 0 rgba(255,255,255,0.08); }
-      .sr-lcd-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-      .sr-lcd-lbl { font: 700 13px/1 var(--hh-label); letter-spacing: 0.12em; color: #efe4d2; text-shadow: 0 1px 0 rgba(0,0,0,0.6); }
-      .sr-bottom-left { bottom: 14px; left: 14px; width: 330px; --acc: var(--hh-purple); transition: opacity 0.25s, transform 0.25s; }
-      .sr-bottom-left.sr-drive-hide { opacity: 0; transform: translateY(10px); pointer-events: none; }
-      .sr-bottom-right { bottom: 14px; right: 14px; width: 226px; --acc: var(--hh-cyan); }
-      .sr-clock { display: inline-flex; color: #ff6a3d; }
-      .sr-clock-held { color: #c46a4c; }
-      .sr-clock-held .sr-seg { filter: none; }
-      .sr-pocket { display: flex; justify-content: space-between; gap: 4px; padding-top: 4px; border-top: 1px solid #393047; font: 700 14px/1 var(--hh-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
-      .sr-pocket small { font-size: 11px; opacity: .85; }
-      .sr-funds { display: flex; flex-direction: column; }
-      .sr-lbl-clean { color: #6dffc4; } .sr-lbl-dirty { color: #ffdf5e; }
-      .sr-fund-safe { margin-top: 5px; display: flex; justify-content: flex-end; gap: 8px; font: 700 12px/1.2 var(--hh-label); letter-spacing: 0.06em; }
-      .sr-safe-lbl { color: var(--hh-ink); background: rgba(255,255,255,0.12); padding: 0 4px; margin-right: auto; }
+      .sr-top-right { top: 10px; right: 12px; width: 164px; padding: 5px 8px; }
+      .sr-top-clock { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding-bottom: 3px; margin-bottom: 3px; border-bottom: 1px solid rgba(255,255,255,0.09); font: 700 11px/1 var(--hh-ui); letter-spacing: 0.06em; color: var(--hh-dim); }
+      .sr-clock { color: #f8fafc; font-weight: 700; letter-spacing: 0.04em; }
+      .sr-lcd { display: flex; flex-direction: column; gap: 2px; }
+      .sr-lcd-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; line-height: 1.25; }
+      .sr-lcd-lbl { font: 700 10px/1 var(--hh-ui); letter-spacing: 0.08em; }
+      .sr-cash { font: 700 12.5px/1.15 var(--hh-ui); }
+      .sr-lbl-clean, .sr-cash-clean { color: var(--hh-mint); }
+      .sr-lbl-dirty, .sr-cash-dirty { color: var(--hh-gold); }
+      .sr-fund-safe { margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font: 700 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; }
       .sr-safe-clean { color: var(--hh-mint); } .sr-safe-dirty { color: var(--hh-gold); }
-      .sr-lcd-sub { font: 700 12px/1 var(--hh-label); letter-spacing: 0.14em; color: #d6cae4; margin: 3px 0 1px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 3px; }
-      .sr-cash { display: inline-flex; }
-      .sr-cash-clean { color: var(--hh-mint); } .sr-cash-dirty { color: var(--hh-gold); }
-      .sr-fund-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: 5px; font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #e2d6f0; white-space: nowrap; }
-      .sr-debt { color: #ff6b8a; }
-      .sr-exposure.sr-curfew { background: #28264e; color: #a2edff; border-color: #9187ff; padding-bottom: 4px; }
-      .sr-exposure { display: flex; justify-content: space-between; margin-top: 5px; padding: 4px 4px 0; border-top: 1px solid rgba(255,255,255,0.12); font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #ffb86b; } .sr-exposure-high { color: #fff1e6; background: rgba(255,112,48,0.32); border-top-color: #ff7a3d; padding-bottom: 3px; }
-      .sr-mode-row, .sr-action-row { display: flex; gap: 5px; flex-wrap: wrap; }
+      .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-top: 3px; font: 600 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-dim); white-space: nowrap; }
+      .sr-clk-stop { color: var(--hh-mint); font-weight: 700; }
+      .sr-debt { color: var(--hh-red); font-weight: 700; }
+      .sr-meta-row { display: flex; justify-content: space-between; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
+      .sr-meta-curfew { color: #b4dcff; }
+      .sr-meta-hot { color: #ff7b8a; }
+
+      .sr-bottom-left { bottom: 12px; left: 12px; width: min(332px, 28vw); padding: 5px 7px; transition: opacity 0.2s, transform 0.2s; }
+      .sr-bottom-left.sr-drive-hide { opacity: 0; transform: translateY(8px); pointer-events: none; }
+      .sr-hands-meta { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; }
+      .sr-mask-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border-radius: 3px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); color: var(--hh-dim); font: 700 9.5px/1.2 var(--hh-ui); letter-spacing: 0.06em; }
+      .sr-mask-chip kbd { min-width: 13px; padding: 0 3px; font-size: 9px; margin: 0; }
+      .sr-mask-on { background: rgba(255, 90, 110, 0.28); border-color: rgba(255, 90, 110, 0.65); color: #fff; }
+      .sr-belt { display: flex; gap: 3px; overflow: hidden; }
+      .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px; border-radius: 2px; background: rgba(255,255,255,0.08); color: var(--hh-dim); font: 700 9px/1.2 var(--hh-ui); letter-spacing: 0.05em; }
+      .sr-belt-ico { width: 10px; height: 10px; flex: 0 0 10px; opacity: 0.85; }
+      .sr-catch { margin-left: auto; font: 600 9.5px/1.2 var(--hh-ui); color: var(--hh-mint); }
+      .sr-slots { display: flex; gap: 4px; }
+      .sr-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 3px 5px; border-radius: 3px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); font-size: 10.5px; color: var(--hh-ink); }
+      .sr-slot-label { line-height: 1.15; white-space: normal; overflow-wrap: break-word; }
+      .sr-slot-empty { color: rgba(243,245,250,0.45); border-style: dashed; background: transparent; }
+      .sr-slot-active { flex: 1.2; border-color: rgba(255,210,63,0.75); background: rgba(255,210,63,0.12); color: #fff4c4; font-weight: 600; }
+      .sr-slot-num { flex: 0 0 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; border-radius: 2px; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 9.5px/1 var(--hh-ui); }
+      .sr-slot-active .sr-slot-num { background: var(--hh-gold); color: #161820; }
+
+      .sr-bottom-right { bottom: 12px; right: 14px; width: 196px; padding: 5px 8px; }
+      .sr-bottom-right.sr-hp-only { width: 156px; padding: 4px 8px; }
+      .sr-veh-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 2px; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.06em; color: var(--hh-dim); text-transform: uppercase; white-space: nowrap; }
+      .sr-veh-cap { color: var(--hh-cyan); }
+      .sr-speed-row { display: flex; align-items: baseline; gap: 5px; margin-bottom: 4px; white-space: nowrap; }
+      .sr-speed { font: 700 22px/1 var(--hh-ui); color: #f8fafc; letter-spacing: -0.02em; }
+      .sr-unit { font: 600 10px/1 var(--hh-ui); color: var(--hh-dim); }
+      .sr-gear { margin-left: auto; font: 700 12px/1 var(--hh-ui); color: var(--hh-cyan); }
+      .sr-air-stats { margin-left: auto; font: 600 10px/1 var(--hh-ui); color: var(--hh-cyan); }
+      .sr-bar-row { display: flex; align-items: center; gap: 7px; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-ink); }
+      .sr-bar-row span { white-space: nowrap; }
+      .sr-bar { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14); overflow: hidden; }
+      .sr-bar-fill { height: 100%; border-radius: 2px; transition: width 0.08s; }
+      .sr-fill-green { background: var(--hh-mint); }
+      .sr-fill-red { background: var(--hh-red); }
+
+      .sr-tag-gold { font: 700 9.5px/1 var(--hh-ui); padding: 2px 4px; border-radius: 2px; background: rgba(255,210,63,0.9); color: #161820; letter-spacing: 0.05em; }
+      .sr-tag-mint { font: 700 10px/1 var(--hh-ui); padding: 2px 6px; border-radius: 3px; background: rgba(82,240,176,0.22); border: 1px solid rgba(82,240,176,0.5); color: var(--hh-mint); letter-spacing: 0.05em; }
+      .sr-tag-neutral { font: 700 10px/1 var(--hh-ui); padding: 2px 6px; border-radius: 3px; background: rgba(12,14,20,0.68); border: 1px solid var(--hh-hairline); color: var(--hh-ink); letter-spacing: 0.05em; }
+      .sr-stall { animation: sr-stall-blink 0.5s steps(1) infinite; } @keyframes sr-stall-blink { 50% { opacity: 0.25; } }
+      .sr-tag-red { font: 700 10px/1 var(--hh-ui); padding: 2px 6px; border-radius: 3px; background: rgba(255,90,110,0.88); color: #fff; letter-spacing: 0.06em; }
+
+      .sr-keyhints { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 11px; align-items: center; white-space: nowrap; padding: 4px 10px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; font: 600 10.5px/1 var(--hh-ui); letter-spacing: 0.05em; color: var(--hh-ink); opacity: 0.82; transition: opacity 0.4s; }
+      .sr-keyhints .sr-btn { pointer-events: auto; }
+      .sr-keyhints.sr-hide-hints { display: none; }
+      .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) { opacity: 0.65; gap: 0; padding: 3px 7px; }
+      .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) > :not(.sr-hint-help) { display: none; }
+      .sr-hint { display: inline-flex; align-items: center; gap: 2px; text-transform: uppercase; }
+
+      .sr-prompt { position: absolute; bottom: 54px; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 4px 2px; width: max-content; left: 50%; transform: translateX(-50%); max-width: min(640px, calc(100vw - 260px)); box-sizing: border-box; text-align: center; background: rgba(12,14,20,0.72); backdrop-filter: var(--hh-blur); border: 1px solid rgba(255,255,255,0.16); border-radius: 4px; color: #f8fafc; padding: 5px 11px; font: 600 12px/1.2 var(--hh-ui); transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.3); pointer-events: none; }
+      .sr-prompt.sr-placement-bar { bottom: 12px; max-width: calc(100vw - 24px); padding: 5px 12px; }
+      .sr-prompt kbd { font-size: 11px; min-width: 17px; padding: 1px 4px; margin: 0 4px 0 0; }
+      .sr-prompt-row { display: flex; flex-wrap: wrap; row-gap: 3px; justify-content: center; }
+      .sr-prompt-part { padding: 0 7px; border-left: 1px solid rgba(255,255,255,0.22); }
+      .sr-prompt-part:first-child { border-left: none; padding-left: 0; }
+      .sr-prompt-part:last-child { padding-right: 0; }
+      .sr-prn-hold { height: 3px; margin-top: 4px; flex: 0 0 100%; background: rgba(255,255,255,0.14); border-radius: 2px; overflow: hidden; }
+      .sr-prn-hold div { height: 100%; background: var(--hh-gold); }
+
+      .sr-printer-card { position: absolute; top: 48%; left: calc(50% + 120px); width: 224px; background: var(--hh-panel); backdrop-filter: var(--hh-blur); border: 1px solid var(--hh-hairline); border-radius: 4px; padding: 6px 9px; transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(0,0,0,0.28); pointer-events: none; }
+      .sr-prn-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; font: 700 10.5px/1 var(--hh-ui); color: var(--hh-ink); text-transform: uppercase; letter-spacing: 0.05em; }
+      .sr-prn-state { font: 700 9.5px/1 var(--hh-ui); white-space: nowrap; }
+      .sr-prn-on { color: var(--hh-mint); } .sr-prn-wait { color: var(--hh-gold); } .sr-prn-off { color: var(--hh-red); }
+      .sr-prn-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-top: 4px; font: 600 10px/1.1 var(--hh-ui); color: var(--hh-dim); white-space: nowrap; }
+      .sr-prn-cash { font-size: 11px; color: var(--hh-gold); font-weight: 700; }
+
+      /* Compact scaling for 720p / short viewports so perimeter boxes stay airy */
+      @media (max-height: 820px), (max-width: 1366px) {
+        .sr-compass { width: min(336px, calc(100vw - 410px)); }
+        .sr-top-left { width: min(256px, 22vw); }
+        .sr-top-right { width: 158px; }
+        .sr-bottom-left { width: min(318px, 27vw); }
+        .sr-bottom-right { width: 188px; }
+        .sr-bottom-right.sr-hp-only { width: 146px; }
+      }
+      @media (max-width: 1020px) {
+        .sr-keyhints { left: 306px; right: 206px; transform: none; justify-content: center; gap: 6px; }
+      }
+
+      /* Modals & buttons keep the 1986 hardware / Field Manual look */
       .sr-btn { background: #2d2246; color: #f3e8ff; border: 1px solid #05020a; border-radius: 0; padding: 5px 8px; font: 700 11.5px/1.1 var(--hh-label); letter-spacing: 0.05em; cursor: pointer; box-shadow: inset 1px 1px 0 rgba(255,255,255,0.18), inset -1px -1px 0 rgba(0,0,0,0.5); }
       .sr-btn:hover { background: #4a3672; }
       .sr-btn-active { background: #ffd23f; color: #1c1030; }
       .sr-btn-sm { padding: 4px 7px; font-size: 11px; }
       .sr-btn-gold { background: #ffd23f; color: #1c1030; }
-      .sr-keyhints { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 16px; align-items: center; white-space: nowrap; padding: 6px 14px 6px 12px; background: var(--hh-panel); border-left: 5px solid var(--hh-gold); box-shadow: inset 1px 1px 0 rgba(255,255,255,0.12), 4px 4px 0 rgba(5,2,10,0.55); font: 700 12.5px/1 var(--hh-label); letter-spacing: 0.1em; color: #fff; }
-      .sr-keyhints .sr-btn { pointer-events: auto; }
-      .sr-keyhints { transition: opacity 0.6s, transform 0.6s; }
-      .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) { opacity: 0.8; gap: 0; padding: 5px 10px 5px 8px; font-size: 11.5px; }
-      .sr-keyhints.sr-keyhints-faded:not(.sr-keyhints-help) > :not(.sr-hint-help) { display: none; }
-      .sr-hint { display: inline-flex; align-items: center; gap: 3px; text-transform: uppercase; }
-      .sr-prompt { position: absolute; bottom: 64px; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 5px 2px; width: max-content; left: 50%; transform: translateX(-50%); max-width: min(680px, calc(100vw - 390px)); box-sizing: border-box; text-align: center; background: var(--hh-panel); border-left: 5px solid var(--hh-gold); color: #ffe9a8; padding: 7px 16px; font: 700 13.5px/1.25 var(--hh-label); letter-spacing: 0.03em; transition: opacity 0.15s; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
-      .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; } .sr-prompt kbd { font-size: 13px; min-width: 20px; padding: 2px 5px 3px; margin: 0 7px 0 0; }
-      .sr-printer-card { position: absolute; top: 46%; left: calc(50% + 150px); width: 236px; background: var(--hh-panel); padding: 0 10px 10px 9px; transition: opacity 0.15s; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
-      .sr-printer-card .sr-bar { margin-top: 5px; }
-      .sr-prn-state { font: 700 12px/1 var(--hh-label); padding: 4px 7px; margin: 0 -9px 0 auto; background: var(--hh-void); white-space: nowrap; } .sr-prn-on { color: #4ade80; } .sr-prn-wait { color: #ffc24a; } .sr-prn-off { color: #ff7a70; }
-      .sr-prn-row { display: flex; justify-content: space-between; padding: 8px 0 0; font: 700 13.5px/1.2 var(--hh-label); color: #ffe9a8; } .sr-prn-cash { font-size: 18px; color: #f5b700; }
-      .sr-prn-hold { height: 4px; margin-top: 6px; } .sr-prn-hold div { height: 100%; background: var(--hh-gold); }
-      .sr-prompt .sr-prn-hold { flex: 0 0 100%; margin-top: 0; }
-      /* Smaller windows: the prompt goes above the corner panels, and the key hints between them */
-      @media (max-width: 1400px) { .sr-prompt { bottom: 94px; } }
-      @media (max-width: 1100px) { .sr-keyhints { left: 352px; right: 246px; transform: none; justify-content: center; gap: 10px; padding: 6px 8px; } .sr-printer-card { left: calc(50% + 70px); } }
-      /* the divider at the start of each line falls outside the row and is cut off, so a wrapped prompt has none left over */
-      .sr-prompt-row { display: flex; flex-wrap: wrap; row-gap: 5px; overflow: hidden; margin-right: -22px; text-align: left; }
-      .sr-prompt-part { position: relative; left: -11px; padding: 1px 10px 2px; background: linear-gradient(rgba(255,233,168,0.4), rgba(255,233,168,0.4)) 0 50% / 1px 14px no-repeat; }
-      .sr-belt { margin-left: auto; display: flex; gap: 3px; }
-      .sr-belt-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px 2px 3px; background: var(--hh-void); color: #f3e8ff; font: 700 12px/1 var(--hh-label); letter-spacing: 0.06em; }
-      .sr-belt-chip svg { width: 11px; height: 11px; color: var(--hh-gold); }
-      .sr-catch { padding: 5px 0; color: #8bf5dc; font: 700 13px/1.2 var(--hh-label); }
-      .sr-catch span { color: var(--hh-gold); }
-      .sr-slots { display: flex; gap: 5px; }
-      .sr-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: var(--hh-ink); }
-      .sr-slot-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .sr-slot-empty { color: rgba(253,243,231,0.75); letter-spacing: 0.12em; font-size: 12px; border-style: dashed; background: transparent; }
-      .sr-slot-active { flex: 1.8; border-color: var(--hh-gold); background: rgba(255,210,63,0.14); color: #ffe9a8; font-weight: 700; }
-      .sr-slot-num { flex: 0 0 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 12px/1 var(--hh-label); }
-      .sr-slot-active .sr-slot-num { background: var(--hh-gold); color: var(--hh-void); }
-      .sr-speed-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-      .sr-speed { color: #ff6a3d; }
-      .sr-unit { font: 700 12.5px/1 var(--hh-label); color: #ddd2ea; letter-spacing: 0.12em; align-self: flex-end; margin-bottom: 2px; }
-      .sr-gear { margin-left: auto; display: flex; flex-direction: column; align-items: center; min-width: 34px; padding: 2px 5px 3px; background: var(--hh-void); border: 1px solid rgba(69,214,255,0.5); color: var(--hh-cyan); font: 700 17px/1 var(--hh-label); }
-      .sr-gear small { font-size: 11px; letter-spacing: 0.12em; color: #ddd2ea; margin-bottom: 1px; }
-      .sr-tag-gold { font: 700 10.5px/1 var(--hh-label); padding: 3px 5px; background: var(--hh-gold); color: #1c1030; letter-spacing: 0.08em; }
-      .sr-tag-mint { font: 700 12px/1 var(--hh-label); padding: 4px 7px; background: var(--hh-mint); color: #062a1c; letter-spacing: 0.08em; box-shadow: 3px 3px 0 rgba(5,2,10,0.5); }
-      .sr-stall { animation: sr-stall-blink 0.5s steps(1) infinite; } @keyframes sr-stall-blink { 50% { opacity: 0.25; } } .sr-tag-red { font: 700 11px/1 var(--hh-label); padding: 3px 6px; background: #e11d48; color: #fff; letter-spacing: 0.1em; box-shadow: 3px 3px 0 rgba(5,2,10,0.5); }
-      .sr-bar-row { display: flex; align-items: center; gap: 8px; font: 700 12.5px/1 var(--hh-label); letter-spacing: 0.1em; color: #ddd2ea; margin-top: 4px; }
-      .sr-bar-row span { width: 50px; letter-spacing: 0.04em; }
-      .sr-bar { position: relative; flex: 1; height: 8px; background: rgba(255,255,255,0.08); overflow: hidden; }
-      .sr-bar::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 7px, rgba(17,10,31,0.95) 7px 9px); }
-      .sr-bar-fill { height: 100%; transition: width 0.08s; }
-      .sr-fill-gold { background: linear-gradient(90deg, #ff8a3d, #ffd23f); }
-      .sr-fill-green { background: linear-gradient(90deg, #1fbf85, #4ff0b0); }
-      .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 18px 50px rgba(0,0,0,0.5); }
-      .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 10px; letter-spacing: 0.1em; }
-      @media (min-width: 1100px) {
+      .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 0 0 100vmax rgba(0,0,0,0.45); font-family: var(--hh-label); }
+      .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; }
+      @media (max-width: 960px) {
+        .sr-radio { left: 14px !important; top: auto !important; bottom: 128px; transform: none !important; max-width: calc(100vw - 48px - max(112px, 17vw)); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+        .sr-modal.sr-help { width: min(490px, 96vw); max-height: 97vh; overflow: auto; z-index: 3; }
+        .sr-modal .sr-help-grid { grid-template-columns: 100px 1fr; }
       }
+      .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 10px; letter-spacing: 0.1em; }
       .sr-help { width: 490px; }
-      .sr-help-grid { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 12.5px; color: var(--hh-ink); }
+      .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin-bottom: 10px; background: rgba(255,255,255,0.06); border-left: 3px solid var(--hh-cyan); }
+      .sr-help-gfx-lbl { font: 700 11px/1 var(--hh-label); letter-spacing: 0.12em; color: #ddd2ea; }
+      .sr-help-gfx-btns { display: flex; gap: 4px; }
+      .sr-help-gfx-meta { margin-left: auto; font: 700 11px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-cyan); white-space: nowrap; }
+      .sr-help-grid { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 12.5px; color: #fdf3e7; }
       .sr-help-tip { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: #fcd34d; line-height: 1.4; }
-      .sr-debug-bar { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 6px; background: rgba(15, 20, 26, 0.92); border: 1px solid #26b5c4; padding: 6px 10px; }
+      .sr-debug-bar { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 6px; background: rgba(15, 20, 26, 0.92); border: 1px solid #26b5c4; padding: 6px 10px; }
       .sr-dbg-label { font-size: 10px; font-weight: 800; color: #67e8f9; }
       .sr-select { background: #1e293b; color: #f8fafc; border: 1px solid rgba(255,255,255,0.2); font-size: 11px; padding: 3px 6px; }
     `;

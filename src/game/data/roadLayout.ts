@@ -30,3 +30,21 @@ export const ROAD_LAYOUT: Record<RoadKind, RoadLayout> = {
   offroad: { wheelR: 0.42, axles: [-1.24, 1.3], track: 0.82, roof: 2.2, side: [0.95, 0.82], cargo: [0, 0.68, -1.9], cargoStyle: 'boot', opens: -1.5, exhaust: [-0.6, 0.42, -2.15] },
   exotic: { wheelR: 0.345, axles: [-1.28, 1.3], track: 0.83, roof: 1.16, side: [0.93, 0.6], cargo: [0, 0.84, -1.95], cargoStyle: 'lid', opens: 1.1, exhaust: [-0.25, 0.25, -2.2] },
 };
+
+/**
+ * Where the driver's eyes are, for the first-person view: in the left-hand seat (the boat's helm is on the right).
+ * The truck's flat wheel sits low, so its driver looks further down (4th number, radians).
+ */
+export type DriverEye = [x: number, y: number, z: number, down?: number];
+export const DRIVER_EYE: Partial<Record<VehicleArchetypeId, DriverEye>> = {
+  coupe: [0.37, 1.0, -0.42],
+  sedan: [0.37, 1.2, -0.36],
+  police: [0.37, 1.22, -0.36],
+  van: [0.47, 1.62, 0.7],
+  truck: [0.5, 1.8, 1.5, 0.27],
+  pickup: [0.42, 1.45, -0.16],
+  muscle: [0.37, 1.12, -0.44],
+  offroad: [0.42, 1.52, -0.34],
+  exotic: [0.37, 0.93, -0.3],
+  boat: [-0.4, 1.35, -1.4, 0.2],
+};

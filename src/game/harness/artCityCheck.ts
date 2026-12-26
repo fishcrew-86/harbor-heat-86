@@ -1,0 +1,169 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import * as THREE from 'three';
+import type { ItemKind } from '../data/types';
+
+/**
+ * Builds and batches the whole city with the real Blender models and fails if a painted mesh lost its colours,
+ * or is drawn by a material that can't read the finish stored with them (artModels.ts).
+ * Run by artScenarios.ts in its own process. With ART_STATS=1 it also lists what costs the most triangles.
+ */
+registerHooks({
+  load: (url, context, next) => (/\.(glb|css|png|jpg|webp|mp3|ogg|wav)(\?|$)/.test(url)
+    ? { format: 'module', source: 'export default "";', shortCircuit: true } : next(url, context)),
+});
+// cars load themselves over the web, which this process doesn't have: their stand-ins do here
+const { warn } = console;
+console.warn = (...args: unknown[]) => { if (!/^Could not load the /.test(String(args[0]))) warn(...args); };
+// textures are painted on canvases: a blank one that accepts every drawing call will do, as only shapes are checked
+const pen: unknown = new Proxy(() => {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => 1 : key === 'data' ? new Uint8ClampedArray(4) : key === 'width' ? 1 : pen),
+  set: () => true,
+  apply: () => pen,
+});
+Object.assign(globalThis, { document: { createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => pen }) } });
+
+const { ITEM_TEMPLATES } = await import('../data/itemConfig');
+const { createArtItem } = await import('../render/itemMeshes');
+const { HARBOR_CITY } = await import('../data/harborCity');
+const { artMaterial, hasArt, registerArt } = await import('../render/artModels');
+const { buildCityScene } = await import('../render/sceneBuilder');
+const { batchStaticMeshes } = await import('../render/staticBatcher');
+const { getFacadeTexture } = await import('../render/atmosphere');
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+const DIR = new URL('../../assets/models/art/', import.meta.url);
+
+interface Gltf {
+  accessors: { count: number; bufferView: number; byteOffset?: number; componentType: number; type: string }[];
+  bufferViews: { byteOffset?: number }[];
+  materials: { name: string; pbrMetallicRoughness?: { baseColorFactor?: number[] } }[];
+  meshes: { primitives: { indices: number; material: number; attributes: { POSITION: number; NORMAL: number } }[] }[];
+  nodes: { name: string; mesh?: number; children?: number[] }[];
+  scenes: { nodes: number[] }[];
+}
+const read = (file: string): Gltf => {
+  const data = readFileSync(new URL(file, DIR));
+  return JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
+};
+
+/** The models of one file as the game's loader hands them over, read without a browser */
+function models(file: string): THREE.Group {
+  const data = readFileSync(new URL(file, DIR));
+  const gltf = read(file), start = 20 + data.readUInt32LE(12) + 8;
+  const numbers = (id: number) => {
+    const a = gltf.accessors[id];
+    const at = data.byteOffset + start + (gltf.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const n = a.count * (a.type === 'VEC3' ? 3 : 1);
+    const Type = a.componentType === 5126 ? Float32Array : a.componentType === 5125 ? Uint32Array : Uint16Array;
+    return new Type(data.buffer.slice(at, at + n * Type.BYTES_PER_ELEMENT) as ArrayBuffer);
+  };
+  const scene = new THREE.Group();
+  for (const id of gltf.scenes[0].nodes) {
+    const model = new THREE.Group();
+    model.name = gltf.nodes[id].name;
+    for (const p of gltf.meshes[gltf.nodes[id].mesh!].primitives) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(numbers(p.attributes.POSITION), 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(numbers(p.attributes.NORMAL), 3));
+      geometry.setIndex(new THREE.BufferAttribute(numbers(p.indices), 1));
+      const { name, pbrMetallicRoughness } = gltf.materials[p.material];
+      const [r, g, b] = pbrMetallicRoughness?.baseColorFactor ?? [1, 1, 1];
+      model.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ name, color: new THREE.Color(r, g, b) })));
+    }
+    scene.add(model);
+  }
+  return scene;
+}
+
+for (const file of readdirSync(DIR).filter((f) => f.endsWith('.glb'))) registerArt(models(file));
+expect(hasArt('st_bench'), 'the models should be registered');
+const { root } = buildCityScene(HARBOR_CITY);
+expect(root.getObjectByName('loan-shark'), 'the batcher threw away the empty seat the loan shark is put in once he has loaded');
+// painted windows run evenly up a wall however many bands it is split into, or they slide out of their frames
+let bandedWalls = 0;
+root.traverse((o) => {
+  if (!(o instanceof THREE.Mesh) || !(o.geometry instanceof THREE.BoxGeometry) || o.material.map !== getFacadeTexture()) return;
+  const { heightSegments: bands } = o.geometry.parameters;
+  const { uv, normal } = o.geometry.attributes;
+  if (bands < 2) return;
+  bandedWalls++;
+  const perWall = 2 * (bands + 1);
+  for (let i = 0; i < uv.count; i += Math.abs(normal.getY(i)) > 0.5 ? 4 : perWall) {
+    if (Math.abs(normal.getY(i)) > 0.5) continue;
+    for (let row = 0; row <= bands; row++) for (const side of [0, 1]) {
+      const at = i + row * 2 + side;
+      const even = uv.getY(i) + ((uv.getY(i + perWall - 2) - uv.getY(i)) * row) / bands;
+      expect(Math.abs(uv.getY(at) - even) < 1e-5 && Math.abs(uv.getX(at) - uv.getX(i + side)) < 1e-5, `the painted windows are bent on the wall at ${o.getWorldPosition(new THREE.Vector3()).toArray().map(Math.round)}`);
+    }
+  }
+});
+expect(bandedWalls > 5, `expected tall walls split into bands, found ${bandedWalls}`);
+const hubs = () => { let n = 0; root.traverse((o) => { if (o.userData.awaitsModel) n++; }); return n; };
+const hubsBefore = hubs();
+batchStaticMeshes(root, []);
+expect(hubsBefore > 0 && hubs() === hubsBefore, `display cars should keep the hubs their wheels load into: ${hubs()} of ${hubsBefore} left`);
+let painted = 0;
+/** Runs a material's shader changes on a bare shader and looks for the finish in the result */
+const readsMarks = (m: THREE.Material): boolean => {
+  const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
+  const shader = { vertexShader, fragmentShader, uniforms: {} };
+  m.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
+  return shader.vertexShader.split('varying float vFinish').length === 2 && shader.fragmentShader.split('varying float vFinish').length === 2;
+};
+const marked = new Map<THREE.BufferGeometry, boolean>();
+const isMarked = (g: THREE.BufferGeometry): boolean => {
+  let is = marked.get(g);
+  if (is === undefined) {
+    const { array, itemSize } = g.attributes.color;
+    is = false;
+    for (let i = 0; i < array.length && !is; i += itemSize) is = array[i] > 1.5;
+    marked.set(g, is);
+  }
+  return is;
+};
+expect(readsMarks(artMaterial('metal').clone()), 'a copy of the art material should still read the finish');
+let metal = 0;
+const all = new Map<string, number>(), shadows = new Map<string, number>();
+root.traverse((o) => {
+  const mesh = o as THREE.Mesh;
+  if (!mesh.isMesh) return;
+  const copies = mesh instanceof THREE.InstancedMesh ? mesh.count : 1;
+  const triangles = (mesh.geometry.index ?? mesh.geometry.attributes.position).count / 3 * copies;
+  const name = mesh.name || '(unnamed)';
+  all.set(name, (all.get(name) ?? 0) + triangles);
+  if (mesh.castShadow) shadows.set(name, (shadows.get(name) ?? 0) + triangles);
+  for (const m of [mesh.material].flat()) {
+    if (!m.vertexColors) continue;
+    painted++;
+    expect(mesh.geometry.attributes.color, `${name} lost its painted colours and would be drawn black`);
+    if (!isMarked(mesh.geometry)) continue;
+    metal++;
+    expect(readsMarks(m), `${name} has metal or gloss parts that its material can't read: they would be drawn pink`);
+  }
+});
+// crates and bags on the ground catch the street lamps, or they are black shapes at night
+let lit = 0;
+for (const kind of Object.keys(ITEM_TEMPLATES) as ItemKind[]) {
+  createArtItem(kind)?.root.traverse((o) => {
+    const m = (o as THREE.Mesh).material;
+    if (!(m instanceof THREE.MeshStandardMaterial)) return;
+    const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
+    const shader = { vertexShader, fragmentShader, uniforms: {} };
+    m.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
+    expect(shader.fragmentShader.includes('lampGlow') && readsMarks(m), `a ${kind} should catch the street lamps and keep its finish`);
+    lit++;
+  });
+}
+expect(lit >= 7, `expected every crate and bag to have a painted model, found ${lit} parts`);
+expect(painted > 100, `expected the city to use the painted models, found ${painted}`);
+expect(metal > 50, `expected plenty of metal and gloss parts, found ${metal}`);
+if (process.env.ART_STATS) {
+  for (const [what, list] of [['all', all], ['shadows', shadows]] as const) {
+    console.log(`${what}: ${Math.round([...list.values()].reduce((a, b) => a + b, 0))}`);
+    for (const [n, t] of [...list].sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log(`  ${Math.round(t)} ${n}`);
+  }
+}

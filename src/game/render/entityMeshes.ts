@@ -1,9 +1,12 @@
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
+import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { poseMaskUp } from './maskPose';
@@ -11,7 +14,10 @@ import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, wal
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
+import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
+import { createRatPen, type RatPenModel } from './ratPenMesh';
+import { loadParcel } from './deadDrop';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -21,11 +27,14 @@ import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
 import { createPlaneRig } from './planeMesh';
+import type { FarCar } from './farCar';
 import { createRoadRig } from './roadVehicles';
 
 export interface VehicleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  /** All four wheels, tilted with the body; pivots in the order of `VehicleState.wheelTravel` */
+  sprungWheels?: { group: THREE.Group; pivots: THREE.Group[]; restY: number };
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
@@ -47,6 +56,10 @@ export interface VehicleRig {
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];
+  /** Seen from the driver's seat, or not */
+  setInside?: (inside: boolean) => void;
+  /** Swaps in one plain mesh when the car is far off */
+  far?: FarCar;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];
@@ -86,6 +99,7 @@ export interface ItemRig {
   syncLocker?: (open: boolean, dt: number) => void;
   syncCooler?: (powered: boolean, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
+  syncRats?: RatPenModel['syncRats'];
   gun?: GunModel;
 }
 
@@ -114,8 +128,12 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   rig.root.rotation.y = v.yaw;
   rig.bodyGroup.rotation.x = v.pitch;
   rig.bodyGroup.rotation.z = v.roll;
-  // landing thump (#135): the body sinks on its springs, wheels stay on the road
-  rig.bodyGroup.position.y = -v.suspension;
+  // the wheels sit in the tilted body and each rides up and down on its own spring (#515)
+  const wheels = rig.sprungWheels;
+  if (wheels) {
+    wheels.group.rotation.set(v.pitch, 0, v.roll);
+    wheels.pivots.forEach((p, i) => { p.position.y = wheels.restY + (v.wheelTravel[i] ?? 0); });
+  }
   rig.ramBumperMesh.visible = v.hasRamBumper;
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
@@ -151,8 +169,8 @@ function hashColor(n: number): number {
 
 /** Box with bevelled-looking proportions: a slightly tapered low-poly prism (wider at the top when taper > 1). */
 /** How far down the arm the elbow and the middle of the hand are */
-const ELBOW_DROP = 0.335;
-const HAND_DROP = 0.66;
+export const ELBOW_DROP = 0.335;
+export const HAND_DROP = 0.66;
 
 function taperedBox(w: number, h: number, d: number, taper: number): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -318,10 +336,21 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const leftArm = makeArm(1);
   torso.add(leftArm, rightArm);
 
+  // Batch rigid limb sub-groups so each NPC costs ~11 draws instead of 36 while staying compatible with dressCrew & silhouettes.
+  batchStaticMeshes(hips, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(torso, [head, leftArm, rightArm], { singleCell: true, keepNames: true });
+  batchStaticMeshes(head, [maskMesh], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
+
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
-  return { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
+  const rig: AgentRig = { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
+  dressNpc(rig, suitColor, tieColor);
+  return rig;
 }
 
 /**
@@ -583,7 +612,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
   if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
@@ -591,6 +620,10 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
+  if (item.kind === 'rat_pen') return createRatPen();
+  // the shapes below stand in when the Blender models aren't loaded
+  const art = createArtItem(item.kind, item.freightCargo);
+  if (art) return art;
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
     const model = createPrinterModel(item.kind);
@@ -629,6 +662,41 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
       leg.position.set(x, 0.145, 0);
       root.add(leg);
     }
+  } else if (item.kind === 'organ_cooler') {
+    // a 1980s picnic cooler doing the wrong job: red tub, white lid and swing handle, frost, and a taped-on label
+    const box = new THREE.Group();
+    box.scale.setScalar(0.7); // small enough to carry in one hand, like the sample case
+    box.name = 'hangs';
+    box.position.y = -0.045; // stands on the ground
+    root.add(box);
+    const part = (w: number, h: number, d: number, x: number, y: number, z: number, color: number, rough = 0.55) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flatMat(color, rough));
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      box.add(m);
+      return m;
+    };
+    part(0.56, 0.26, 0.34, 0, 0, 0, 0xc9392e);
+    part(0.6, 0.05, 0.38, 0, -0.11, 0, 0x9c2820);
+    part(0.62, 0.035, 0.4, 0, 0.145, 0, 0xcfe9f2, 0.3); // frost under the lid
+    part(0.61, 0.07, 0.39, 0, 0.195, 0, 0xf2f0e6);
+    part(0.46, 0.02, 0.24, 0, 0.24, 0, 0xdedbcd);
+    for (const x of [-0.325, 0.325]) part(0.03, 0.26, 0.05, x, 0.17, 0, 0xf2f0e6);
+    part(0.68, 0.035, 0.05, 0, 0.31, 0, 0xf2f0e6);
+    for (const side of [-1, 1]) {
+      part(0.3, 0.15, 0.012, 0, 0.01, side * 0.172, 0xf6f1e7);
+      part(0.3, 0.045, 0.014, 0, 0.05, side * 0.173, 0x1f6fb5);
+      part(0.2, 0.014, 0.014, 0, 0.005, side * 0.173, 0x2b3033);
+      part(0.14, 0.014, 0.014, -0.03, -0.028, side * 0.173, 0x2b3033);
+      part(0.05, 0.09, 0.03, 0, 0.165, side * 0.2, 0x9aa3a8, 0.35); // latch
+    }
+  } else if (item.kind === 'street_package') {
+    // the dead-drop parcel at half size; an item rests 0.14 m above the ground
+    loadParcel().then((parcel) => {
+      parcel.scale.setScalar(0.5);
+      parcel.position.y = -0.14;
+      root.add(parcel);
+    }).catch((error) => console.warn('Street package model unavailable', error));
   } else if (item.kind === 'vault_duffel') {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.42), flatMat(0x1f2937, 0.85));
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));
@@ -764,6 +832,9 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  const hangs = rig.root.getObjectByName('hangs');
+  // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
+  if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);
   const chute = rig.root.getObjectByName('chute');
   if (chute) chute.visible = Boolean(item.chute);
 }
