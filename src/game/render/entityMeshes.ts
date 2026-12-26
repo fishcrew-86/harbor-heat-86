@@ -367,27 +367,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
 }
 
 /** Turns a fresh body into a security guard (#558): peaked cap, badge, tie, duty belt, uniform trousers and black shoes */
-export function dressGuard(rig: AgentRig): void {
-  const cloth = flatMat(0x23262e, 0.85, 0.02), black = flatMat(0x14151a, 0.45, 0.1), metal = flatMat(0xe0b23c, 0.3, 0.7);
-  // by name, as the body's parts are merged and in no fixed order
-  const swaps: Record<string, THREE.Material> = { trouser: cloth, shoe: black, sole: black, belt: black };
-  rig.root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh && swaps[o.name]) (o as THREE.Mesh).material = swaps[o.name];
-  });
-  const put = (parent: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    parent.add(m);
-  };
-  put(rig.head, cloth, 0.34, 0.1, 0.36, 0, 0.43, -0.01);
-  put(rig.head, cloth, 0.3, 0.08, 0.31, 0, 0.35, -0.01);
-  put(rig.head, black, 0.27, 0.025, 0.13, 0, 0.32, 0.19);
-  put(rig.head, metal, 0.07, 0.07, 0.02, 0, 0.42, 0.175);
-  put(rig.torso, black, 0.065, 0.36, 0.02, 0, 1.36, 0.145);
-  put(rig.torso, metal, 0.075, 0.09, 0.02, 0.17, 1.42, 0.15);
-  put(rig.hips, black, 0.07, 0.17, 0.12, -0.23, 0.88, 0); // the holster
-}
+export { dressGuard } from './policeUniform';
 
 /**
  * See-through silhouette for the local player: wherever a car, wall or prop stands between the lens and the
