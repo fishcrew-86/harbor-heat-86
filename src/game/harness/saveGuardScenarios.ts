@@ -1,5 +1,5 @@
 import type { CareerEconomyState } from '../data/types';
-import { createInitialCareerState, migrateCareerForCity, migrateCareerSave, purchaseHideout, saveCareerToStorage } from '../modes/economy';
+import { advanceWorkDay, createInitialCareerState, migrateCareerForCity, migrateCareerSave, purchaseHideout, saveCareerToStorage } from '../modes/economy';
 import { distXZ } from '../sim/math';
 import { RESUME_WITHIN_MS, SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
@@ -183,6 +183,8 @@ export const saveGuardScenarios: { name: string; run: (h: AgentHarness) => void 
       h.sim.career.loanSharkDebt = 2_356_230_078;
       h = reopen(h, 2, () => {});
       expect(h.sim.career.loanSharkDebt === 1e9, `a debt of $2.4 billion became $${h.sim.career.loanSharkDebt}`);
+      advanceWorkDay(h.sim.career, h.sim.city, () => {});
+      expect(h.sim.career.loanSharkDebt === 1e9, `and it stops there while you play, not at $${h.sim.career.loanSharkDebt}`);
       h.dispose();
     }),
   },

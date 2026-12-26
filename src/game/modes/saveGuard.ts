@@ -16,7 +16,7 @@ type Check = (value: unknown, key: string) => unknown;
 type Plain = Record<string, unknown>;
 
 /** More than anybody earns, and still a whole number the game can add to */
-const MOST = 1e9;
+export const MOST = 1e9;
 const isPlain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (table: object, key: unknown): boolean => typeof key === 'string' && Object.hasOwn(table, key);
 
