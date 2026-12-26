@@ -101,15 +101,9 @@ const spray = (g: Pen, color: string, width: number, path: () => void) => {
   for (const [wide, alpha] of [[2.1, 0.14], [1.45, 0.28], [1, 0.95]]) { g.globalAlpha = alpha; g.lineWidth = width * wide; g.beginPath(); path(); g.stroke(); }
   g.globalAlpha = 1;
 };
-/** An arrow by hand, `r` from its middle to its tip. One that goes 'in' runs along and then bends up, away from you. */
+/** An arrow by hand, `r` from its middle to its tip */
 const arrow = (g: Pen, way: Arrow, x: number, y: number, r: number, color: string) => {
-  const d = way.startsWith('left') ? -1 : 1, width = r * 0.24;
-  if (way.endsWith('_in')) {
-    const tip = x + d * r * 0.55;
-    spray(g, color, width, () => { g.moveTo(x - d * r, y + r * 0.62); g.quadraticCurveTo(tip, y + r * 0.72, tip, y - r * 0.75); });
-    spray(g, color, width, () => { g.moveTo(tip - r * 0.5, y - r * 0.22); g.lineTo(tip, y - r * 0.82); g.lineTo(tip + r * 0.46, y - r * 0.16); });
-    return;
-  }
+  const d = way === 'left' ? -1 : 1, width = r * 0.24;
   spray(g, color, width, () => { g.moveTo(x - d * r, y + r * 0.1); g.quadraticCurveTo(x, y - r * 0.12, x + d * r * 0.9, y); });
   spray(g, color, width, () => { g.moveTo(x + d * r * 0.36, y - r * 0.55); g.lineTo(x + d * r, y); g.lineTo(x + d * r * 0.3, y + r * 0.5); });
 };
@@ -161,10 +155,12 @@ function signDecal(s: TunnelSign): Decal {
     draw: (g, cw, ch) => {
       if (s.kind === 'turn') { arrow(g, s.lines[0].arrow, cw / 2, ch / 2, ch * 0.62, '#e2dccb'); return wear(g, cw, ch, seed, 0.4); }
       rows.forEach(({ arrow: way, text, color }, i) => {
-        const size = 0.4 * SPRAY_PX, y = (i + 0.5) * ROW * SPRAY_PX + 0.12 * SPRAY_PX, right = way.startsWith('right'), a = 0.36 * SPRAY_PX, room = cw - a * 2 - 40;
+        const size = 0.4 * SPRAY_PX, y = (i + 0.5) * ROW * SPRAY_PX + 0.12 * SPRAY_PX, right = way === 'right', a = 0.36 * SPRAY_PX, room = cw - a * 2 - 40;
         const tall = Math.min(size, size * room / wordWidth(text, size)), wide = wordWidth(text, tall);
-        arrow(g, way, right ? cw - a - 12 : a + 12, y, a, color);
-        sprayWord(g, text, right ? cw - a * 2 - 26 - wide : a * 2 + 26, y, tall, color, seed + i);
+        // inside an opening the words start at its corner, which is what you see first
+        const blank = s.kind === 'corner' ? room - wide : 0, shift = right ? -blank : blank;
+        arrow(g, way, (right ? cw - a - 12 : a + 12) + shift, y, a, color);
+        sprayWord(g, text, (right ? cw - a * 2 - 26 - wide : a * 2 + 26) + shift, y, tall, color, seed + i);
       });
       wear(g, cw, ch, seed, 0.35);
     },

@@ -136,11 +136,12 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
       expect(signs.filter((s) => s.kind === 'junction').length >= 14 && signs.some((s) => s.kind === 'between') && signs.some((s) => s.kind === 'turn'), 'there are hardly any marks');
       for (const s of signs) {
         expect(HARBOR_TUNNELS.walls.some((w) => Math.abs(s.x - s.nx * 0.3 - w.x) < w.width / 2 && Math.abs(s.z - s.nz * 0.3 - w.z) < w.depth / 2), `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) is not on a wall`);
+        expect(!HARBOR_TUNNELS.walls.some((w) => Math.abs(s.x + s.nx * 0.1 - w.x) < w.width / 2 && Math.abs(s.z + s.nz * 0.1 - w.z) < w.depth / 2), `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) is behind a wall`);
         for (const { arrow, exits } of s.lines) for (const { id, metres } of exits) {
           const what = `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`;
           const exit = HARBOR_TUNNELS.exits.find((e) => e.id === id)!, top = roadGraph.find((n) => n.id === exit.roadNodeId)!;
           // you read it facing the wall
-          const wall = { x: -s.nx, z: -s.nz }, k = arrow.startsWith('right') ? 1 : -1, go = { x: -wall.z * k, z: wall.x * k };
+          const wall = { x: -s.nx, z: -s.nz }, k = arrow === 'right' ? 1 : -1, go = { x: -wall.z * k, z: wall.x * k };
           const first = below.map((n) => ({ n, on: (n.x - s.x) * go.x + (n.z - s.z) * go.z, off: (n.x - s.x) * s.nx + (n.z - s.z) * s.nz }))
             .filter(({ on, off }) => on > 3 && off > 1 && off < HALL / 2 + 1).sort((a, b) => a.on - b.on)[0];
           expect(first, `${what} points ${arrow} at a wall for ${id}`);
@@ -150,9 +151,9 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
             return path.reduce((sum, n, i) => (i ? sum + Math.hypot(n.x - path[i - 1].x, n.z - path[i - 1].z) : 0), 0);
           };
           let real = first.on + length(first.n);
-          if (s.kind === 'junction' && first.on < 12) {
-            // it is sprayed just before the junction: take the arm it means
-            const way = arrow.endsWith('_in') ? wall : go;
+          if (s.kind === 'junction' && first.on < 18) {
+            // it is sprayed before the junction: take the arm it means, straight on or the stairs right beside it
+            const way = top.footOnly && first.on < 8 ? wall : go;
             const arm = under.roadGraph.find((n) => n.neighbors.includes(first.n.id) && (n.x - first.n.x) * way.x + (n.z - first.n.z) * way.z > 1);
             expect(arm, `${what} says ${arrow} for ${id}, and nothing goes that way`);
             real = Math.hypot(arm.x - first.n.x, arm.z - first.n.z) + length(arm);
@@ -320,6 +321,11 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
       h.hold({ handbrake: true }, 0.5);
       const seen = sim.perception.tracked?.pos;
       expect(seen && Math.hypot(seen.x - car.pos.x, seen.z - car.pos.z) < 3, 'the officer waiting there should notice you coming out');
+      // and away: they saw you leave, so nobody goes on guarding the way in
+      Object.assign(car, { pos: { x: from.x - 90, y: 0, z: from.z - 60 } });
+      sim.getLocalAgent().pos = { ...car.pos };
+      h.hold({ handbrake: true }, 3);
+      expect(cops.every((c) => !c.lookout), 'they should come after you again, not wait for you to come out twice');
       h.dispose();
     },
   },

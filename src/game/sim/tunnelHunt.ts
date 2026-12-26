@@ -22,6 +22,9 @@ function roadLength(city: CityConfig, from: Vec3, to: Vec3): number {
   return sum;
 }
 
+const mouthAt = (city: CityConfig, pos: Vec3): boolean =>
+  city.tunnels!.some((t) => t.exits.some((e) => Math.hypot(e.x - pos.x, e.z - pos.z) < AT_THE_MOUTH));
+
 export interface HuntGoal { pos: Vec3; /** A way out: stop across it */ wait: boolean }
 
 export class TunnelHunt {
@@ -29,6 +32,8 @@ export class TunnelHunt {
   private plannedAt = -Infinity;
   private seenPos?: Vec3;
   private seenAt = 0;
+  /** Last seen by a way in, but on the way out: don't take it that you went back down */
+  private cameOut = false;
 
   /** Where this officer drives, or undefined when the hunt isn't about the tunnels */
   goal(city: CityConfig, bot: AgentState, officers: readonly AgentState[], lastSeen: Vec3 | undefined, now: number): HuntGoal | undefined {
@@ -36,6 +41,8 @@ export class TunnelHunt {
     if (lastSeen !== this.seenPos) {
       this.seenPos = lastSeen;
       this.seenAt = now;
+      if (isBelowGround(city, lastSeen) || !mouthAt(city, lastSeen)) this.cameOut = false;
+      else if (this.goals.size) this.cameOut = true;
     }
     if (now - this.plannedAt >= REPLAN_SEC || now < this.plannedAt) {
       this.plannedAt = now;
@@ -47,7 +54,7 @@ export class TunnelHunt {
   private plan(city: CityConfig, officers: readonly AgentState[], lastSeen: Vec3, lost: number): Map<string, HuntGoal> {
     const goals = new Map<string, HuntGoal>();
     const exits = city.tunnels!.flatMap((t) => t.exits);
-    const mouth = lost > LOST_SEC ? exits.find((e) => Math.hypot(e.x - lastSeen.x, e.z - lastSeen.z) < AT_THE_MOUTH) : undefined;
+    const mouth = lost > LOST_SEC && !this.cameOut && mouthAt(city, lastSeen);
     if (!isBelowGround(city, lastSeen) && !mouth) return goals;
 
     const ways = exits.flatMap((e) => {
