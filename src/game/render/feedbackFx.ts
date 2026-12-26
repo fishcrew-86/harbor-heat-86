@@ -1459,11 +1459,9 @@ function injectStyles(): void {
   const style = document.createElement('style');
   style.id = 'hh-fx-styles';
   style.textContent = `
-    .sr-top-left, .sr-bottom-left, .sr-bottom-right, .sr-keyhints, .sr-compass { transition: opacity 0.25s ease; }
-    body.hh-moment .sr-top-left, body.hh-moment .sr-bottom-left, body.hh-moment .sr-bottom-right,
-    body.hh-moment .sr-keyhints, body.hh-moment .sr-compass { opacity: 0.35; }
+    .sr-top-left, .sr-bottom-left, .sr-bottom-right, .sr-keyhints, .sr-compass { transition: opacity 0.2s ease; }
     .hh-fx-layer::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 0.3s ease;
-      background: radial-gradient(ellipse at 50% 30%, rgba(10, 5, 20, 0) 35%, rgba(10, 5, 20, 0.5) 100%); }
+      background: radial-gradient(ellipse at 50% 30%, rgba(10, 5, 20, 0) 35%, rgba(10, 5, 20, 0.32) 100%); }
     body.hh-moment .hh-fx-layer::before { opacity: 1; }
     .hh-fx-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 4;
       --fx-display: 'Arial Black', 'Helvetica Neue', Impact, sans-serif;

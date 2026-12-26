@@ -5,7 +5,7 @@ import { HEAT } from '../data/heatRules';
 import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
-import { mendCareer } from './saveGuard';
+import { mendCareer, MOST } from './saveGuard';
 import { resetPrinterDay, tickPrinters } from './printers';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
@@ -616,7 +616,7 @@ export function advanceWorkDay(
 
   // Unpaid Loan Shark Debt compounds +15% each day
   if (state.loanSharkDebt > 0) {
-    state.loanSharkDebt = Math.round(state.loanSharkDebt * 1.15);
+    state.loanSharkDebt = Math.min(MOST, Math.round(state.loanSharkDebt * 1.15));
     pushEvent(`UNPAID LOAN SHARK DEBT COMPOUNDED: $${state.loanSharkDebt.toLocaleString()}`, 'alert');
   }
 
@@ -629,7 +629,7 @@ export function advanceWorkDay(
     const shortfall = rent - cleanFunds(state);
     state.bankCash = 0;
     state.cleanCash = 0;
-    state.loanSharkDebt += Math.round(shortfall * 1.25);
+    state.loanSharkDebt = Math.min(MOST, state.loanSharkDebt + Math.round(shortfall * 1.25));
     pushEvent(`RENT SHORTFALL! Added $${Math.round(shortfall * 1.25).toLocaleString()} to Loan Shark Debt.`, 'alert');
   }
 
