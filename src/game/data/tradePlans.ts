@@ -1,6 +1,6 @@
 import { pieceSize, type Piece, type PieceKind } from './furniture';
 import type { DoorSide } from './types';
-import type { RoomLook, WalkIn } from './walkIns';
+import type { RoomKind, RoomLook, WalkIn } from './walkIns';
 
 /** Every other walk-in building (#241): shops, offices, flats, motels, workshops and the odd ones out, sized to fit. */
 type Room = Pick<WalkIn, 'pieces' | 'walls' | 'lamps'>;
@@ -21,6 +21,8 @@ const spread = (a: number, b: number, step: number): number[] => {
 };
 const grid = (hw: number, z0: number, z1: number): [number, number][] =>
   spread(-hw + 3, hw - 3, 6.5).flatMap((x) => spread(z0 + 2, z1 - 2, 6.5).map((z): [number, number] => [x, z]));
+/** Half its width, and how far its side walls come out from the back wall */
+export const LOAN_OFFICE = { half: 2.6, deep: 3.4 };
 const read = (text: string, action = 'Read the note') => ({ text, action });
 
 /** A small shop: goods along the back and one side, the till on the other */
@@ -32,6 +34,20 @@ const shop = (goods: PieceKind, extra?: PieceKind): Plan => (hw, hd, words) => {
       { kind: 'counter', x: hw - 1.7, z: 0, turn: 3, len: Math.min(2.6, hd * 1.1) }, ...(hd > 2.7 ? [{ kind: 'stool', x: hw - 0.6, z: 0, turn: 3 } as Piece] : []),
       ...spread(-hw + 1.6, hw - 3.9, 2.7).map((x) => w.back(goods, x, { len: 2.3 })), w.left(goods, 0, { len: Math.min(2.4, hd) }),
       w.front('plant', hw - 0.7), w.front('nightstand', -hw + 0.7, read(words, 'Read the sign')), ...(extra ? [w.front(extra, -hw + 1.9, { turn: 0 })] : []),
+    ],
+  };
+};
+
+/** A shop with the loan shark's office in the middle of its back wall, facing the street door (#317) */
+const pawnShop: Plan = (hw, hd, words) => {
+  const w = against(hw, hd);
+  const room = shop('shelf')(hw, hd, words);
+  return {
+    walls: [-LOAN_OFFICE.half, LOAN_OFFICE.half].map((at) => ({ along: 'z' as const, at, from: hd - LOAN_OFFICE.deep, to: hd })),
+    lamps: [...room.lamps, [0, hd - 3.4]],
+    pieces: [
+      ...room.pieces.filter((p) => !(p.kind === 'shelf' && Math.abs(p.x) < LOAN_OFFICE.half + 1.3)),
+      { kind: 'loan_desk', x: 0, z: hd - 2.3, turn: 2 }, w.back('safe', 1.85), w.back('files', -1.65, { len: 1.5 }),
     ],
   };
 };
@@ -61,7 +77,7 @@ const office: Plan = (hw, hd, words) => {
     lamps: [...grid(hw, -hd, z), [-hw / 2, (z + hd) / 2], [hw / 2, (z + hd) / 2]],
     pieces: [
       ...[-1, 1].flatMap((s) => spread(2.7, hw - 1.6, 3).flatMap((dx, c) => desks.flatMap((dz, i): Piece[] => [
-        { kind: (i + c) % 2 ? 'desk' : 'terminal', x: s * dx, z: dz, turn: 2 }, { kind: 'chair', x: s * dx, z: dz + 1, turn: 2 }]))),
+        { kind: (i + c) % 2 ? 'desk' : 'terminal', x: s * dx, z: dz, turn: (i + c) % 2 ? 2 : 0 }, { kind: 'chair', x: s * dx, z: dz + 1, turn: 2 }]))),
       w.front('sofa', -hw + 1.9, { len: 2.4 }), w.front('plant', hw - 0.7),
       ...spread(-hw + 1.8, -2.4, 3.2).map((x) => w.back('bookcase', x, { len: 2.6 })), ...(hw > 8 ? [w.back('sofa', hw * 0.55)] : []),
       ...(hw > 8 && hd - z > 5 ? [-1, 1].flatMap((s): Piece[] => [
@@ -244,21 +260,21 @@ const lounge: Plan = (hw, hd, words) => {
   };
 };
 
-const look = (wall: number, floor: [string, string], wood: number, trim: number, seat: number, light = 0xffe4bc, boards = false): RoomLook => ({ wall, floor, wood, trim, seat, top: 0xe4dccb, light, boards });
+const look = (kind: RoomKind, wall: number, floor: [string, string], wood: number, trim: number, seat: number, light = 0xffe4bc, boards = false): RoomLook => ({ kind, wall, floor, wood, trim, seat, top: 0xe4dccb, light, boards });
 const L = {
-  shop: look(0xe3d3b0, ['#a97d50', '#9a7046'], 0x7a4f34, 0xc9a45c, 0x9a4a3a, 0xffe0b0, true),
-  cafe: look(0xd6c3a0, ['#e8dfcc', '#a84a3e'], 0x6b3f2c, 0xc8ccd0, 0xa83c38),
-  office: look(0xc4c0ae, ['#8d948c', '#858c84'], 0x7a5a3e, 0xa8a294, 0x4d6a72, 0xf6f0dc),
-  flats: look(0xb8a98c, ['#c9bda4', '#7d5d4a'], 0x5f4030, 0xb98a4a, 0x6b4a5c),
-  motel: look(0xd8b99c, ['#a06a52', '#96614a'], 0x6e4630, 0xd0a868, 0x3f7a78),
-  arcade: look(0x4a3c6a, ['#3a2f56', '#2c2444'], 0x2f2838, 0xd05aa8, 0x3fa0b0, 0xe8b0ff),
-  cinema: look(0x8c3a3c, ['#6a2630', '#7a2e36'], 0x4a2a22, 0xd9b364, 0x9c2f38, 0xffd9a8),
-  works: look(0x9aa09a, ['#84827a', '#7c7a72'], 0x6a5540, 0xd0a030, 0x3f5a6a, 0xfff0d6),
-  store: look(0xa89a80, ['#8c867a', '#837d71'], 0x8a6a44, 0xc8882e, 0x4a5a4a, 0xfff0d6),
-  phone: look(0xaab4b4, ['#b4b8b0', '#8e9a98'], 0x55616a, 0x9fb4bc, 0x3f6a7a, 0xeef4ff),
-  bath: look(0xb6d4d0, ['#dfeae6', '#8fbfc0'], 0x8a6240, 0xd8dcd8, 0x3f8f98, 0xf4fbf0),
-  light: look(0xe6e2d4, ['#8a5d39', '#7d5333'], 0x6b4630, 0xc9a45c, 0x2f4f6a, 0xffe4bc, true),
-  club: look(0x5c4a3e, ['#7d5b40', '#6f4f37'], 0x4f3426, 0xd0a868, 0x7a2f3a, 0xffd2a0, true),
+  shop: look('shop', 0xe3d3b0, ['#a97d50', '#9a7046'], 0x7a4f34, 0xc9a45c, 0x9a4a3a, 0xffe0b0, true),
+  cafe: look('cafe', 0xd6c3a0, ['#e8dfcc', '#a84a3e'], 0x6b3f2c, 0xc8ccd0, 0xa83c38),
+  office: look('office', 0xc4c0ae, ['#8d948c', '#858c84'], 0x7a5a3e, 0xa8a294, 0x4d6a72, 0xf6f0dc),
+  flats: look('flats', 0xb8a98c, ['#c9bda4', '#7d5d4a'], 0x5f4030, 0xb98a4a, 0x6b4a5c),
+  motel: look('motel', 0xd8b99c, ['#a06a52', '#96614a'], 0x6e4630, 0xd0a868, 0x3f7a78),
+  arcade: look('arcade', 0x4a3c6a, ['#3a2f56', '#2c2444'], 0x2f2838, 0xd05aa8, 0x3fa0b0, 0xe8b0ff),
+  cinema: look('cinema', 0x8c3a3c, ['#6a2630', '#7a2e36'], 0x4a2a22, 0xd9b364, 0x9c2f38, 0xffd9a8),
+  works: look('works', 0x9aa09a, ['#84827a', '#7c7a72'], 0x6a5540, 0xd0a030, 0x3f5a6a, 0xfff0d6),
+  store: look('store', 0xa89a80, ['#8c867a', '#837d71'], 0x8a6a44, 0xc8882e, 0x4a5a4a, 0xfff0d6),
+  phone: look('phone', 0xaab4b4, ['#b4b8b0', '#8e9a98'], 0x55616a, 0x9fb4bc, 0x3f6a7a, 0xeef4ff),
+  bath: look('bath', 0xb6d4d0, ['#dfeae6', '#8fbfc0'], 0x8a6240, 0xd8dcd8, 0x3f8f98, 0xf4fbf0),
+  light: look('light', 0xe6e2d4, ['#8a5d39', '#7d5333'], 0x6b4630, 0xc9a45c, 0x2f4f6a, 0xffe4bc, true),
+  club: look('club', 0x5c4a3e, ['#7d5b40', '#6f4f37'], 0x4f3426, 0xd0a868, 0x7a2f3a, 0xffd2a0, true),
 };
 
 export const TRADES: Record<string, [door: DoorSide, look: RoomLook, plan: Plan, words: string]> = {
@@ -266,7 +282,7 @@ export const TRADES: Record<string, [door: DoorSide, look: RoomLook, plan: Plan,
   link_newsstand: ['south', L.shop, shop('shelf'), 'HEADLINE: "MAYOR DENIES EVERYTHING, IN ORDER."'],
   link_camera_shop: ['south', L.shop, shop('shelf'), 'SIGN: "One hour photo. We do look at them."'],
   link_plant_shop: ['south', { ...L.shop, wall: 0xb9c7a4 }, shop('flowers', 'coffee'), 'SIGN: "Funeral wreaths: ask about our regulars\' discount."'],
-  bldg_front_pawn: ['east', L.shop, shop('shelf'), 'SIGN: "No refunds. No receipts. No eye contact."'],
+  bldg_front_pawn: ['east', L.shop, pawnShop, 'SIGN: "No refunds. No receipts. No eye contact."'],
   tideline_cafe: ['south', L.cafe, cafe, 'SONG LIST: "B4 is broken. B4 is always broken."'],
   exchange_telegraph: ['south', L.office, office, 'MEMO: "We sell news. We do not become it. See me, Dale."'],
   exchange_annex: ['north', L.office, office, 'MEMO: "Obituaries needs a volunteer. Not like that."'],
@@ -285,7 +301,7 @@ export const TRADES: Record<string, [door: DoorSide, look: RoomLook, plan: Plan,
   bldg_front_respray: ['south', L.works, workshop('show_car'), 'JOB SHEET: "Red to black. Customer in a hurry. Customers always are."'],
   bldg_outskirts_chop: ['north', L.works, workshop('show_car'), 'JOB SHEET: "If it has an owner, it is not ready yet."'],
   exchange_maintenance: ['south', L.works, workshop('engine'), 'JOB SHEET: "Pump 2 leaks. Pump 3 leaks more. Close pump 2."'],
-  old_town_foundry: ['south', L.works, workshop('engine'), 'TAG: "Pour date 6/3. Hot. Yes, still."'],
+  old_town_foundry: ['east', L.works, workshop('engine'), 'TAG: "Pour date 6/3. Hot. Yes, still."'],
   old_town_engine_house: ['south', L.works, workshop('engine'), 'TAG: "She runs. Nobody knows what she runs."'],
   old_town_pattern_shop: ['south', L.works, workshop('engine'), 'TAG: "Measure twice. Then ask Lou."'],
   bldg_east_freight: ['south', L.store, warehouse, 'MANIFEST: "40 crates of lamps. 41 delivered. Do not open 41."'],

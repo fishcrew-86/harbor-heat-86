@@ -1,5 +1,6 @@
 import { ESSENTIALS } from './essentials';
 import { GUNS } from './gunConfig';
+import { RAT_PEN } from './ratPen';
 import type { GangId, GunItemKind, ItemCategory, ItemKind, PrinterKind, UtilityToolId } from './types';
 
 export interface ItemTemplate {
@@ -143,6 +144,26 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 300,
     shortLabel: 'Sample Case',
   },
+  organ_cooler: {
+    kind: 'organ_cooler',
+    category: 'compact',
+    label: 'Organ Cooler',
+    value: 0, // worth something only to the people waiting for it
+    colorHex: 0xd9483b,
+    illicit: true,
+    bustFine: 1500,
+    shortLabel: 'Organ Cooler',
+  },
+  street_package: {
+    kind: 'street_package',
+    category: 'compact',
+    label: 'Street Package',
+    value: 1000,
+    colorHex: 0xb47846,
+    illicit: true,
+    bustFine: 200,
+    shortLabel: 'Street Package',
+  },
   vault_duffel: {
     kind: 'vault_duffel',
     category: 'bulk',
@@ -211,4 +232,14 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     colorHex: 0x38bdf8,
     shortLabel: 'Power Cooler',
   },
+  rat_pen: {
+    kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',
+    value: RAT_PEN.costClean, colorHex: 0xa8753f, illicit: false,
+  },
 };
+
+/** An item's name in a hand slot, which cuts off long ones. A label with an amount or a count in it stays as it is */
+export function handLabel(item: { kind: ItemKind; label: string }): string {
+  const usual = ITEM_TEMPLATES[item.kind];
+  return usual?.shortLabel && item.label === usual.label && !item.label.startsWith('$') ? usual.shortLabel : item.label;
+}

@@ -37,6 +37,8 @@ export type ButtonAction =
   | 'jump' // Space on foot
   | 'recover' // R (only works at Heat 0)
   | 'lock' // K
+  | 'radio_prev' // ,
+  | 'radio_next' // .
   | 'shift_up'
   | 'shift_down'
   | 'slot_1'
@@ -56,6 +58,8 @@ export interface HoldInput {
   aim?: boolean;
   /** Hold the trigger: automatic guns keep firing */
   fire?: boolean;
+  /** Click the trigger once at the start (a single shot from any gun), e.g. while holding aim */
+  click?: boolean;
   /** Hold [X] (#545): one mask-up a call, or carries on with the one that is running */
   mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
@@ -63,7 +67,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'pay_debt';
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline';
 
 export interface PointOfInterest {
   id: string;
@@ -222,6 +226,8 @@ export class AgentHarness {
       case 'jump': inp.jump = true; break;
       case 'recover': inp.recover = true; break;
       case 'lock': inp.lockCar = true; break;
+      case 'radio_prev': inp.tuneRadio = -1; break;
+      case 'radio_next': inp.tuneRadio = 1; break;
       case 'shift_up': inp.shiftUp = true; break;
       case 'shift_down': inp.shiftDown = true; break;
       case 'slot_1': inp.selectSlot = 0; break;
@@ -246,6 +252,7 @@ export class AgentHarness {
       inp.sprint = Boolean(input.sprint);
       inp.aim = Boolean(input.aim);
       inp.fireHeld = Boolean(input.fire);
+      inp.fireSidearm = Boolean(input.click) && i === 0;
       inp.maskHeld = Boolean(input.mask);
       inp.toggleMask = inp.maskHeld && i === 0;
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
@@ -260,7 +267,11 @@ export class AgentHarness {
     const s = this.sim;
     if (action.startsWith('freight:')) s.hideoutAcceptFreightJob(Number(action.slice(8)));
     else if (action === 'accept_freight') s.hideoutAcceptFreightJob();
-    else if (action === 'pay_debt') s.payDebt();
+    else if (action === 'text:accept' || action === 'text:decline') {
+      const text = s.streetOrders.inbox.offers.find((o) => o.status === 'pending');
+      if (!text) throw new Error('No unanswered text on the phone.');
+      s.dispatchCommand(s.localPlayerId, { type: 'street_order', payload: { action: action.slice(5), id: text.id } });
+    }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);
   }
@@ -319,6 +330,8 @@ export class AgentHarness {
       pois.push({ id: br.id, name: br.name, kind: 'exit_bridge', x: br.x, y: br.topY, z: br.z });
     }
     for (const gb of city.garageBays) pois.push({ id: `bay_${gb.bayIndex}`, name: `Garage Bay ${gb.bayIndex} apron`, kind: 'garage_bay', x: gb.x, y: 0, z: gb.z });
+
+    if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
 
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));
@@ -488,7 +501,7 @@ export class AgentHarness {
       if (ticks > 0 && ticks % 180 === 0) {
         if (dWpNow > bestWpDist - 1.0) {
           stuckChecks++;
-          unstickTicks = 70;
+          if (speed < 3) unstickTicks = 70; // already pulling away again: let it
           if (stuckChecks >= 4) {
             return { status: 'stuck', target: poi.id, simSeconds: round1(ticks * TICK_DT), distanceRemaining: round1(dFinal) };
           }
@@ -571,7 +584,7 @@ export class AgentHarness {
       return true;
     };
     // Obstacles to walk around: parked cars, and solid street props (benches, drums, bollards, ...)
-    const obstacles: { x: number; z: number; yaw: number; w: number; l: number }[] = [];
+    const obstacles: { x: number; z: number; yaw: number; w: number; l: number; big?: boolean }[] = [];
     for (const car of pad ? [] : this.sim.vehicles) {
       const spec = VEHICLE_ARCHETYPES[car.archetype];
       if (spec && !car.driverId) obstacles.push({ x: car.pos.x, z: car.pos.z, yaw: car.yaw, w: spec.width, l: spec.length });
@@ -581,11 +594,20 @@ export class AgentHarness {
       const z = (box.minZ + box.maxZ) / 2;
       if (box.maxY - box.minY > 0.5 && Math.hypot(x - pos.x, z - pos.z) < 12 + pad * 4) obstacles.push({ x, z, yaw: 0, w: box.maxX - box.minX + pad * 2, l: box.maxZ - box.minZ + pad * 2 });
     }
+    // ...and the sides of big ramps, unless the walker stands at the foot of the slope
+    for (const r of pad ? [] : this.sim.city.ramps) {
+      const along = (pos.x - r.x) * r.dirX + (pos.z - r.z) * r.dirZ;
+      const across = Math.abs((pos.z - r.z) * r.dirX - (pos.x - r.x) * r.dirZ);
+      const atFoot = across < r.width / 2 && along < 0;
+      if (r.solidBase && Math.abs(pos.y - r.baseY) < 0.5 && !atFoot && across < r.width / 2 + 12 && Math.abs(along) < r.length / 2 + 12) {
+        obstacles.push({ x: r.x, z: r.z, yaw: Math.atan2(r.dirX, r.dirZ), w: r.width, l: r.length, big: true });
+      }
+    }
     let best: { x: number; z: number } | null = null;
     let bestBlockDist = Infinity;
     for (const ob of obstacles) {
       const cd = Math.hypot(ob.x - pos.x, ob.z - pos.z);
-      if (cd > 12 + pad * 4 || cd > bestBlockDist) continue;
+      if ((cd > 12 + pad * 4 && !ob.big) || cd > bestBlockDist) continue;
       const fx = Math.sin(ob.yaw);
       const fz = Math.cos(ob.yaw);
       const rx = Math.cos(ob.yaw);
@@ -782,7 +804,7 @@ export class AgentHarness {
     };
     const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
-    const counter = { bank: 'bank_counter', precinct: 'impound_counter' }[id];
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
     const at = placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
@@ -793,6 +815,8 @@ export class AgentHarness {
     if (!at) throw new Error(`Nothing to use: ${id}. Place it in your hideout first.`);
     if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
     this.cheatTeleport(at.x, at.z, at.y);
+    // the Item Bench and the safe are solid, so you end up in front of them: face what you came for
+    if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);
     if (!sim.screens.stations(me).length) this.wait(0.3);
     const station = sim.screens.stations(me).find((s) => s.id === id || s.ref === id);
     if (!station) throw new Error(`${id} is out of reach at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`);
@@ -814,6 +838,21 @@ export class AgentHarness {
   public cheatCash(clean?: number, dirty?: number): void {
     if (clean !== undefined) this.sim.career.cleanCash = clean;
     if (dirty !== undefined) this.sim.career.dirtyCash = dirty;
+  }
+
+  /** Park a police (or hostile gang) car, stopped, 10 m ahead of you: test setup for the on-foot crews (#461) */
+  public cheatSummonCrew(kind: 'police' | 'gang'): string | null {
+    const me = this.sim.getLocalAgent();
+    const bot = this.sim.agents.find((a) => a.isBot && !a.isFleetDriver && a.alive && a.vehicleId && (kind === 'police' ? a.isPolice : !!a.gang));
+    const car = bot && this.sim.vehicles.find((v) => v.id === bot.vehicleId);
+    if (!bot || !car) return null;
+    car.pos = { x: me.pos.x + Math.sin(me.yaw) * 10, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * 10 };
+    car.yaw = me.yaw + Math.PI / 2;
+    car.vel = { x: 0, y: 0, z: 0 };
+    car.speed = 0;
+    bot.pos = { ...car.pos };
+    if (kind === 'gang') bot.botHostileToLocal = true;
+    return bot.id;
   }
 
   public cheatHeat(heat: number): void {
