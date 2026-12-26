@@ -3613,7 +3613,7 @@ export class GameSimulation {
       killed = this.population!.hit(id, {
         sourceId: `shot_${local.id}_${this.shotSeq}`, byPlayer: true, point: wound.point, damage: wound.damage,
         knockdown: wound.damage >= CIVILIAN_TUNING.shotKnockdown,
-        dv: { x: dir.x * CIVILIAN_TUNING.shotPush, y: 0, z: dir.z * CIVILIAN_TUNING.shotPush },
+        dv: { x: dir.x * CIVILIAN_TUNING.shotPush, y: wound.damage >= CIVILIAN_TUNING.shotKnockdown ? 0.6 : 0, z: dir.z * CIVILIAN_TUNING.shotPush },
       }) === 'killed' || killed;
     }
     for (const [target, hp] of damage) killed = this.shootAgent(target, hp) || killed;
@@ -4045,7 +4045,7 @@ export class GameSimulation {
     const lv = this.getLocalVehicle();
     if (lv) {
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
-      if (chop && lv.isStolen && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
+      if (chop && this.canChop(lv) && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         if (this.chopShopCooldownSec > 0) {
           this.sandbox.pushEvent(`Chop shop is busy stripping the last car—come back in ${Math.ceil(this.chopShopCooldownSec)}s.`, 'info');
           return;
@@ -4068,7 +4068,7 @@ export class GameSimulation {
         lv.vel = { x: 0, y: 0, z: 0 };
         lv.health = lv.maxHealth;
         lv.disabled = false;
-        lv.isStolen = true;
+        lv.isStolen = lv.id.startsWith('spawn_burner_');
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Dirty Cash.`, 'success');
         // a line of its own: the screen shows a sale as the payout, not as text
@@ -4385,6 +4385,12 @@ export class GameSimulation {
     const way = this.pinChopShop() ? 'pinned on your map' : 'way there: phone [P], Journal';
     this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop in the Outskirts pays $${chopPay(stolen).toLocaleString()} Dirty Cash for it · ${way}`, 'gold');
     return true;
+  }
+
+  /** Any non-personal (or stolen) road vehicle can be stripped at the chop shop */
+  private canChop(v: VehicleState): boolean {
+    const spec = VEHICLE_ARCHETYPES[v.archetype];
+    return (v.isStolen || !v.isPersonalOwned) && !spec.air && !spec.water;
   }
 
   /** Points the way to the chop shop, unless a job's pin or one of your own is up */
@@ -5007,7 +5013,7 @@ export class GameSimulation {
           : `${lv.label} is wrecked · [E] Get a lift to the mainland`;
       }
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
-      if (chop && lv.isStolen && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
+      if (chop && this.canChop(lv) && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         return this.chopShopCooldownSec > 0
           ? `Chop shop busy (${Math.ceil(this.chopShopCooldownSec)}s)`
           : this.career.heat >= CAR_THEFT.refusesAtHeat ? 'Chop shop: too hot. Lose the cops first'
