@@ -1,3 +1,4 @@
+import type { VehicleArchetypeId } from '../data/types';
 import { audibleEngines, engineLoop, engineOf, layerRpms, revsAtSpeed, type EngineSpec, type HeardEngine, type Listener, type RunningEngine } from './engineSound';
 
 type Layers = { rpm: number; buffer: AudioBuffer }[];
@@ -120,14 +121,14 @@ const later = (run: () => void) => (typeof requestIdleCallback === 'function' ? 
 
 export const PREVIEW_SEC = 13;
 /** Starts up, idles, pulls away through the gears, lifts off, brakes and idles again */
-export function previewEngine(kind: string, maxSpeed: number, muffled = false) {
+export function previewEngine(kind: VehicleArchetypeId, maxSpeed: number, muffled = false) {
   return (ctx: BaseAudioContext, out: AudioNode, t: number) => {
     const audio = new EngineAudio(ctx, out);
     let speed = 0;
     for (let i = 0; i < (PREVIEW_SEC - 1) * 60; i++) {
       const s = i / 60;
       speed = Math.max(0, speed + (s < 2.2 ? 0 : s < 8 ? maxSpeed * 0.3 * (1.05 - speed / maxSpeed) : s < 9.2 ? -2 : -maxSpeed * 0.5) / 60);
-      audio.update([{ id: 'x', kind, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, speed, revs: revsAtSpeed(speed, maxSpeed), own: true }], { position: { x: 0, y: 0, z: 0 }, rightX: 1, rightZ: 0 }, muffled, t + s);
+      audio.update([{ id: 'x', kind, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, speed, revs: revsAtSpeed(kind, speed), own: true }], { position: { x: 0, y: 0, z: 0 }, rightX: 1, rightZ: 0 }, muffled, t + s);
     }
     audio.stop(t + PREVIEW_SEC - 1);
   };

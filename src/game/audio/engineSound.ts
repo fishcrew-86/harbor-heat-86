@@ -1,4 +1,5 @@
-import type { Vec3 } from '../data/types';
+import type { Vec3, VehicleArchetypeId } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 
 /** What each engine is, and how its sound is computed: every firing is a pressure pulse through a ringing exhaust. */
 export interface EngineSpec {
@@ -107,9 +108,14 @@ export function engineLoop(spec: EngineSpec, rpm: number, sampleRate: number): F
 
 /** Top of each gear as a share of top speed (vehiclePhysics.ts) */
 const GEARS = [0.3, 0.5, 0.72, 0.9, 1];
-/** A friend's revs aren't sent, only their speed: work them out as their gearbox would. 0.15 is idle. */
-export function revsAtSpeed(speed: number, maxSpeed: number): number {
+/**
+ * A friend's revs aren't sent, only their speed: work them out as their gearbox would. 0.15 is idle.
+ * Planes and boats have no gears, so theirs rise and fall in one go.
+ */
+export function revsAtSpeed(kind: VehicleArchetypeId, speed: number): number {
+  const { maxSpeed, air, water } = VEHICLE_ARCHETYPES[kind];
   const v = Math.abs(speed) / maxSpeed;
+  if (air || water) return Math.min(1, 0.2 + 0.8 * v);
   const g = GEARS.findIndex((top) => v < top - 0.06);
   const gear = g < 0 ? GEARS.length - 1 : g;
   const from = gear ? GEARS[gear - 1] * 0.6 : 0;

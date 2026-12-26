@@ -57,14 +57,20 @@ export const engineSoundScenarios: { name: string; run: () => void }[] = [
       const { maxSpeed } = VEHICLE_ARCHETYPES.sedan;
       let drops = 0, before = 0;
       for (let v = 0; v <= maxSpeed; v += 0.1) {
-        const revs = revsAtSpeed(v, maxSpeed);
+        const revs = revsAtSpeed('sedan', v);
         expect(revs >= 0.15 && revs <= 1, `${revs} at ${v.toFixed(1)} m/s`);
         if (revs < before - 0.05) drops++;
         before = revs;
       }
       expect(drops === 4, `changed gear ${drops} times`);
-      expect(revsAtSpeed(0, maxSpeed) === 0.15 && Math.abs(car.speed) < 0.1, 'standing still is idling');
-      expect(revsAtSpeed(-5, maxSpeed) === revsAtSpeed(5, maxSpeed), 'reversing revs too');
+      expect(revsAtSpeed('sedan', 0) === 0.15 && Math.abs(car.speed) < 0.1, 'standing still is idling');
+      expect(revsAtSpeed('sedan', -5) === revsAtSpeed('sedan', 5), 'reversing revs too');
+      for (const kind of ['plane', 'boat'] as const) {
+        const top = VEHICLE_ARCHETYPES[kind].maxSpeed;
+        const revs = Array.from({ length: 101 }, (_, i) => revsAtSpeed(kind, (top * i) / 100));
+        expect(revs[0] < 0.3 && revs[100] === 1, `${kind}: from ${revs[0]} to ${revs[100]}`);
+        expect(revs.every((r, i) => !i || (r > revs[i - 1] && r - revs[i - 1] < 0.02)), `a ${kind} has no gears to change`);
+      }
     },
   },
   {

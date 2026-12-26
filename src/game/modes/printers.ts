@@ -1,10 +1,11 @@
 import { isPrinter, PRINTER_CATALOG } from '../data/itemConfig';
 import type { CareerEconomyState, PrinterState, PrinterStatus } from '../data/types';
+import { poweredItems } from './coolerPower';
 
 /** Money printer rules (ADR-019, #287): what prints, how fast, and who gets power. */
 
 /** Seconds of play a powered printer takes to fill its Daily Max: one in-game day */
-const FILL_SEC = 360;
+export const PRINTER_FILL_SEC = 360;
 const EPS = 1e-6;
 
 type PushEvent = (text: string, tone?: 'info' | 'gold' | 'alert' | 'success') => void;
@@ -26,16 +27,8 @@ const ALERTS: Partial<Record<PrinterStatus, string>> = {
  */
 export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: PushEvent): void {
   // Allocate in placement order, then apply powered coolers even to earlier machines.
-  let used = 0;
-  const powered = new Set<string>();
-  const coolers = [];
-  for (const p of state.placedHideoutItems) {
-    const draw = p.kind === 'power_cooler' ? 1 : isPrinter(p.kind) ? PRINTER_CATALOG[p.kind].power : 0;
-    if (!draw || used + draw > state.powerCapacity) continue;
-    used += draw;
-    powered.add(p.id);
-    if (p.kind === 'power_cooler') coolers.push(p);
-  }
+  const { powered, used } = poweredItems(state);
+  const coolers = state.placedHideoutItems.filter((p) => p.kind === 'power_cooler' && powered.has(p.id));
   for (const placed of state.placedHideoutItems) {
     if (!isPrinter(placed.kind)) continue;
     const { label, dailyMax: base } = PRINTER_CATALOG[placed.kind];
@@ -45,7 +38,7 @@ export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: P
       Math.hypot(p.x - placed.x, p.z - placed.z, p.y - placed.y) <= 3);
     const dailyMax = printer.cooled ? base * 1.25 : base;
     if (powered.has(placed.id)) {
-      const made = Math.max(0, Math.min(dailyMax - Math.max(printer.stored, printer.printedToday), (dailyMax / FILL_SEC) * dt));
+      const made = Math.max(0, Math.min(dailyMax - Math.max(printer.stored, printer.printedToday), (dailyMax / PRINTER_FILL_SEC) * dt));
       printer.stored += made;
       printer.printedToday += made;
       status = printer.printedToday >= dailyMax - EPS ? 'daily_max' : printer.stored >= dailyMax - EPS ? 'full' : 'printing';

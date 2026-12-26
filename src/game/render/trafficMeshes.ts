@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROAD_LAYOUT } from '../data/roadLayout';
-import { TRAFFIC_KINDS, trafficKind, type TrafficFleet } from '../sim/traffic';
+import { TRAFFIC_KINDS, trafficKind, trafficPaint, type TrafficFleet } from '../sim/traffic';
 
 type Kind = (typeof TRAFFIC_KINDS)[number];
 /** What a car shows inside when it's near (trafficDrivers.ts). Passed in, as it needs the crew's models and tests have none. */
@@ -16,7 +16,6 @@ export interface TrafficCabin {
   glass: () => THREE.Material;
 }
 
-const paints = [0x982f31, 0x3b8291, 0xe5c898, 0x434e75, 0xce6829, 0x40725e, 0xb8c2ca, 0x693c53];
 const metal = (color: number) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.5, metalness: 0.2 });
 const lamp = () => new THREE.MeshBasicMaterial({ toneMapped: false });
 
@@ -143,7 +142,7 @@ export class TrafficMeshes {
         if (inside && mat === m.glass) continue;
         const at = batch.count++;
         batch.setMatrixAt(at, world);
-        if (mat === m.paint) batch.setColorAt(at, this.color.setHex(paints[car.id % paints.length]));
+        if (mat === m.paint) batch.setColorAt(at, this.color.setHex(trafficPaint(car.id)));
         if (mat === m.head) batch.setColorAt(at, this.color.setHex(dark ? 0xfff4cc : 0xa69f8a));
         if (mat === m.tail) batch.setColorAt(at, this.color.setHex(car.braking ? 0xff0018 : dark ? 0x741018 : 0x601512));
         if (mat === m.left || mat === m.right) {

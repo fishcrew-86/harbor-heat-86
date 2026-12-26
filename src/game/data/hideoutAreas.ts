@@ -116,7 +116,7 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
   },
   {
     // the scrapyard's overflow, where Midtown Street runs on east past the auto tower
-    id: 'salvage_shed', name: 'Eastside Salvage Sheds', unitName: 'Shed', district: 'Scrapyard & Auto District', zone: 'city', x: 236, z: -56, road: 'south',
+    id: 'salvage_shed', name: 'Eastside Salvage Sheds', unitName: 'Salvage Shed', district: 'Scrapyard & Auto District', zone: 'city', x: 236, z: -56, road: 'south',
     roadNode: 'n_me', roadVia: [[218, -44]], units: 4, unitW: 14, unitD: 16, unitH: 6.5, yard: 22, gateU: 18,
     color: 0x8f8a7c, roofColor: 0x5d5a52, accents: [0xd9822b, 0x4f8fb8, 0xb5b03a, 0xa84a3a],
     cover: [
@@ -192,7 +192,7 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
   {
     // Smugglers' Cay (#109): weathered net sheds beside the dirt strip, reached by boat — a track runs up from the
     // dock at the cay's south tip to the gate, and the roof looks out over the strip
-    id: 'cay_sheds', name: 'Cay Net Sheds', unitName: 'Shed', district: "Smugglers' Cay", zone: 'city', x: 640, z: 340, road: 'west',
+    id: 'cay_sheds', name: 'Cay Net Sheds', unitName: 'Cay Shed', district: "Smugglers' Cay", zone: 'city', x: 640, z: 340, road: 'west',
     dock: 'smugglers_cay_dock', roadVia: [[626, 406.3, 0.35], [626, 405.7], [634.5, 397], [634.5, 354]], units: 3, unitW: 14, unitD: 16, unitH: 6,
     yard: 22, gateU: -14, color: 0x9c7862, roofColor: 0x5e5a50, accents: [0xd9a03a, 0x3f9fb0, 0xb94a3a],
     cover: [
