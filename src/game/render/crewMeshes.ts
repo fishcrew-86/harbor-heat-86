@@ -40,6 +40,27 @@ function crewMaterial(): THREE.MeshStandardMaterial {
   return catchesLamps(cloth); // after the night light, which only dims the glow above it
 }
 
+
+/** The crew's paint with the glow of the dashboard on it: seats catch it too, and people without it are black shapes at night */
+export function dashLit(day: number, night: number): THREE.MeshStandardMaterial {
+  const lit = crewMaterial().clone();
+  lit.emissive.set(0xffffff);
+  lit.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;');
+  };
+  return glowsAtNight(lit, 'emissiveIntensity', day, night);
+}
+let litCloth: THREE.MeshStandardMaterial | undefined;
+export const cabinMaterial = () => (litCloth ??= dashLit(0.04, 0.2));
+
+/** Lights a crew member for a seat in a closed car (#238), or for outdoors again */
+export function lightForCabin(rig: AgentRig, inside: boolean): void {
+  if (Boolean(rig.root.userData.cabinLit) === inside) return;
+  rig.root.userData.cabinLit = inside;
+  const [from, to] = inside ? [crewMaterial(), cabinMaterial()] : [cabinMaterial(), crewMaterial()];
+  rig.root.traverse((o) => { if (o instanceof THREE.Mesh && o.material === from) o.material = to; });
+}
+
 /** Joins a part's pieces into one mesh, so a whole character costs about a dozen draw calls */
 function paintPart(part: THREE.Object3D, look: CrewLook): THREE.BufferGeometry {
   const pieces: THREE.BufferGeometry[] = [];
@@ -117,6 +138,7 @@ export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
     if (name === 'mask') rig.maskMesh = mesh;
     if (name === 'hair') rig.hair = mesh;
   }
+  rig.root.userData.cabinLit = false; // new parts wear the outdoor paint
   setMasked(rig, masked);
   if (outlined) addOccludedSilhouette(rig);
   prewarmAsyncSubtree(rig.root, false);
