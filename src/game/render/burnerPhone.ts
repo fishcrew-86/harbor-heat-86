@@ -129,12 +129,11 @@ function textCard(o: StreetOrder, hour: number) {
 
 function risk(level: number) {
   if (level === 0) return 'Free recovery. Visible masks raise suspicion.';
-  if (level < HEAT.chase) return 'Keep a low profile.';
-  if (level < HEAT.aggressive) return 'City police chase you. Stop near a cop and you’ll get busted.';
-  if (level < HEAT.lockdown) return 'Police pursue more aggressively.';
-  if (level >= HEAT.hideoutRisk) return 'Lockdown. Higher chance of a hideout raid.';
-  if (level === HEAT.lockdown) return 'Two bridges close. Take the green gantry. Fronts risk raids in town.';
-  return 'Bridges stay locked. Fronts still risk raids.';
+  if (level < HEAT.aggressive) return 'Officers come to detain you. Stop near a cop and you’ll get busted.';
+  if (level < HEAT.shoot) return 'Cruisers try to spin your car out. Blockades go up ahead.';
+  if (level < HEAT.lockdown) return 'Police shoot. Spike strips go down ahead. Fronts risk raids.';
+  if (level < HEAT.citywide) return 'Two bridges close: take the green gantry. A helicopter tracks you.';
+  return 'Citywide lockdown: every bridge closed, cops shoot on sight, hideout raids likelier.';
 }
 
 export class BurnerPhone {

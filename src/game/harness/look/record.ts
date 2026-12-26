@@ -815,7 +815,91 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
+/**
+ * The police heat ladder (#47), one take per Heat level: Heat 1 a cop walks up to detain you; Heat 2 a blockade
+ * goes up across the boulevard ahead; Heat 3 a spike strip; Heat 4 the helicopter flies in and holds you in its
+ * searchlight; Heat 5 citywide lockdown with the helicopter overhead. Only harness commands, so the same loop
+ * records a "before" on a branch without the ladder. Run it with --hour=13 and --hour=22.
+ */
+async function heat(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const road = HARBOR_CITY.roads.find((r) => r.id === 'road_central_blvd_n')!;
+  const lane = road.x + road.width / 4;
+  const south = road.z - road.depth / 2 + 8;
+  const sp = HARBOR_CITY.spawns.find((s) => s.id === 'spawn_police_1')!;
+  const yaw = sp.yaw ?? 0;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
+  const drive = async (sec: number) => {
+    for (let t = 0; t < sec; t += d.slice) {
+      await d.run({ cmd: 'hold', input: { throttle: 1 }, seconds: d.slice });
+      await d.frame();
+    }
+  };
+  const fresh = async () => {
+    d.rec(false);
+    await d.run({ cmd: 'reset' });
+    await d.run({ cmd: 'wait', seconds: 0.5 });
+  };
+  await d.hud(false);
+
+  // Heat 1: on foot by the precinct's dispatch point, a cruiser parks ahead and the cop walks up to detain you
+  await fresh();
+  await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.run({ cmd: 'cheat', teleport: { x: sp.x, z: sp.z, y: sp.baseY, yaw: yaw + Math.PI }, dirty: 0 });
+  const mid = { x: sp.x + fx * 5, z: sp.z + fz * 5 };
+  await d.freeCam([mid.x + rx * 7.5 - fx * 1.5, sp.baseY + 1.9, mid.z + rz * 7.5 - fz * 1.5, mid.x, sp.baseY + 1, mid.z]);
+  await d.caption('Heat 1: officers detain you');
+  d.rec(true);
+  try {
+    await d.run({ cmd: 'cheat', summon: 'police', heat: 1 });
+  } catch {
+    await d.run({ cmd: 'cheat', heat: 1 });
+  }
+  await d.wait(5);
+  await d.still('heat1_detain');
+  log.push(`Heat 1: ${(await d.run({ cmd: 'observe' })).obs!.heat}`);
+
+  // Heat 2 and 3: driving up the boulevard, a blockade (2) or a spike strip (3) goes down ahead
+  // (the blockade goes up about 80 m ahead, the spike strip about 55 m)
+  for (const [level, label, cam] of [
+    [2, 'Heat 2: a blockade goes up ahead', [lane + 7, 5, south + 48, lane, 0.5, south + 82]],
+    [3, 'Heat 3: a spike strip ahead', [lane - 5, 3.5, south + 38, lane, 0, south + 58]],
+  ] as const) {
+    await fresh();
+    await d.run({ cmd: 'cheat', teleport: { x: lane, z: south, y: 0, yaw: 0 } });
+    await d.run({ cmd: 'cheat', heat: level });
+    await d.freeCam([...cam]);
+    await d.caption(label);
+    d.rec(true);
+    await drive(3.6);
+    await d.still(`heat${level}_road_a`);
+    await drive(5);
+    await d.still(`heat${level}_road_b`);
+    log.push(`${label}: heat ${(await d.run({ cmd: 'observe' })).obs!.heat}`);
+  }
+
+  // Heat 4 and 5: on the scrapyard garage roof, out of the cruisers' reach; the helicopter comes from the precinct
+  const roof = HARBOR_CITY.sites.find((s) => s.id === 'garage_rooftop')!.nodes.stash;
+  for (const [level, label] of [[4, 'Heat 4: bridges lock, the helicopter tracks you'], [5, 'Heat 5: citywide lockdown']] as const) {
+    await fresh();
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await d.run({ cmd: 'cheat', teleport: { x: roof.x, z: roof.z, y: roof.baseY, yaw: 0 } });
+    await d.run({ cmd: 'cheat', heat: level });
+    // it lifts off the precinct roof and flies over (fast-forwarded with --clip)
+    await d.run({ cmd: 'wait', seconds: 13 });
+    await d.freeCam([roof.x - 44, roof.baseY + 4, roof.z - 44, roof.x, roof.baseY + 27, roof.z]);
+    await d.caption(label);
+    d.rec(true);
+    await d.wait(6);
+    await d.still(`heat${level}_sky`);
+    log.push(`${label}: heat ${(await d.run({ cmd: 'observe' })).obs!.heat}`);
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { heat, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 

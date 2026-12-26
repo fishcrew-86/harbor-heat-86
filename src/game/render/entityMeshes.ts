@@ -435,10 +435,16 @@ const ARM_SPACE = new THREE.Matrix4();
  * body leans back a little against the weight.
  */
 export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
-  rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
+  // You, downed at 0 health (#47), lie where you fell until you wake at the hospital
+  const downed = !a.alive && a.isLocal;
+  rig.root.visible = (a.alive || downed) && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
+  if (downed) {
+    rig.root.rotateX(-Math.PI / 2);
+    rig.root.position.y += 0.22;
+  }
   setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 

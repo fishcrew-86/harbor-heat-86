@@ -51,6 +51,7 @@ export const PLACEMENTS = {
   litter_chrome_plaza: { siteId: 'litter_chrome_plaza', nodeId: 'pickup' },
   litter_ferry_terminal: { siteId: 'litter_ferry_terminal', nodeId: 'pickup' },
   precinct_return: { siteId: 'west_harbor_ave', nodeId: 'precinct_return' },
+  police_helipad: { siteId: 'bldg_police_hq', nodeId: 'helipad' },
   fleet_pier: { siteId: 'harbor_ferry_terminal', nodeId: 'freight_stop' },
   fleet_2: { siteId: 'outskirts_freight_yard', nodeId: 'fleet_2' },
   fleet_3: { siteId: 'outskirts_freight_yard', nodeId: 'fleet_3' },

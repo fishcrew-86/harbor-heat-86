@@ -148,7 +148,7 @@ export class Perception {
   }
 
   /** Apply identification and escape before the simulation updates bridge locks. */
-  track(dt: number, player: AgentState, agents: readonly AgentState[], hour: number, world: RayWorld, heat: number, outskirts: boolean) {
+  track(dt: number, player: AgentState, agents: readonly AgentState[], hour: number, world: RayWorld, heat: number, outskirts: boolean, spotted = false) {
     if (!heat) this.usedCars.clear();
     const switched = player.vehicleId && this.lastCar && player.vehicleId !== this.lastCar && !this.usedCars.has(player.vehicleId);
     if (this.lastCar) this.usedCars.add(this.lastCar);
@@ -176,7 +176,8 @@ export class Perception {
       this.unseen = 0;
     }
     const target = { ...player.pos, y: player.pos.y + 1.2 };
-    const seen = agents.some(a => a.isPolice && a.alive && canSee(a, target, hour, world));
+    // `spotted`: the police helicopter's searchlight is on you (#47)
+    const seen = spotted || agents.some(a => a.isPolice && a.alive && canSee(a, target, hour, world));
     // Legacy alarm and raid Heat starts at the incident.
     if (!this.tracked) {
       this.tracked = { pos: { ...player.pos }, level: heat, radius: 45 + heat*15, quiet: 0 };

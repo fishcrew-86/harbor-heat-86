@@ -68,6 +68,7 @@ import { glowsAtNight } from '../render/atmosphere';
 import { KOI_COUNT, KOI_POND_WIDTH, KOI_SCALE, KoiPond, koiEventsBetween } from '../render/koiPond';
 import { batchStaticMeshes } from '../render/staticBatcher';
 import { SAVE_SCHEMA_VERSION, createInitialCareerState, markEphemeralCareer, migrateCareerSave, cleanFunds, BUST_FINE_PER_HEAT, buyFrontBusiness, raiseExposure, EXPOSURE_MAX, IMPOUND_FEE, FRONT_DAILY_LAUNDER_CAP, launderAtFront, loadCareerFromStorage, payClean, saveCareerToStorage } from '../modes/economy';
+import { HEAT } from '../data/heatRules';
 
 /**
  * Playable scenario tests: each one plays a real gameplay loop through the agent harness
@@ -1177,7 +1178,7 @@ const scenarios: Scenario[] = [
       const alternate = exits.findIndex((bridge) => bridge.id !== preferred);
       sim.career.dayTimeSec = ((alternate - sim.career.day % exits.length + exits.length) % exits.length) * 35;
       sim.townClock.timeSec = ((alternate - sim.townClock.day % exits.length + exits.length) % exits.length) * 35;
-      sim.addHeat(3);
+      sim.addHeat(HEAT.lockdown);
 
       expect(sim.career.blockedBridgeIds.includes(preferred), 'the live lockdown should close the preferred bridge');
       const detour = route();
@@ -3652,7 +3653,7 @@ const scenarios: Scenario[] = [
     name: 'heat: roadblocks route around, outskirts cools heat to 0',
     run: (h) => {
       arrived(h, '0,40', { fast: true, timeoutSec: 120 }); // drive into the city (Waterfront Blvd)
-      h.cheatHeat(3);
+      h.cheatHeat(HEAT.lockdown);
       let o = h.observe();
       expect(o.blockedBridges.length === 2, `expected 2 blocked bridges, got ${o.blockedBridges}`);
       arrived(h, 'bay_1', { fast: true, timeoutSec: 240 });
@@ -6485,7 +6486,7 @@ const scenarios: Scenario[] = [
         sense.notice('crime', { ...me.pos, y: me.pos.y + 1.2 });
         h.wait(0.1);
       }
-      expect(heat() === 3 && sim.career.blockedBridgeIds.length > 0, 'zone level sets Heat and locks bridges');
+      expect(heat() === 3 && !sim.career.blockedBridgeIds.length, 'zone level sets Heat; the bridges wait for Heat 4 (#47)');
       me.pos.x += 2;
       h.wait(16);
       expect(heat() === 3 && sense.tracked?.pos.x === me.pos.x, 'visible player keeps Heat and updates last sighting');
@@ -6499,7 +6500,7 @@ const scenarios: Scenario[] = [
       h.wait(14.9);
       expect(heat() === 3 && sense.tracked?.pos.x === last.x && sense.tracked.pos.z === last.z, 'lost sight freezes the search center');
       h.wait(0.2);
-      expect(heat() === 2 && !sim.career.blockedBridgeIds.length, 'one step after 15 seconds reopens bridges');
+      expect(heat() === 2, 'one step after 15 seconds');
       const world = { colliders: [], agents: [], vehicles: [], ignoreAgentId: null };
       const change = (vehicleId: string | null) => {
         me.vehicleId = vehicleId;

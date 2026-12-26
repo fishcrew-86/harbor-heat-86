@@ -1,5 +1,6 @@
 import { curfewLight, inCurfew } from './data/curfew';
 import { createCoastGuardVisuals } from './render/coastGuardVisuals';
+import { createHeatLadderVisuals } from './render/heatLadderVisuals';
 import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
@@ -281,6 +282,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const cityScene = buildCityScene(sim.city);
   const coastGuard = createCoastGuardVisuals(sim.city);
   cityScene.root.add(coastGuard.group);
+  const heatLadder = createHeatLadderVisuals();
+  scene.add(heatLadder.group);
   const roomPanels = new Map<string, { panel: THREE.Object3D; closed: number }>();
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
@@ -996,6 +999,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     const watchLight = curfewLight(curHour);
     const nightAmt = curHour >= 21 || curHour < 5 ? 1 : curHour >= 18 ? (curHour - 18) / 3 : curHour < 7 ? 1 - (curHour - 5) / 2 : 0;
     coastGuard.update(sim.elapsedSec, inCurfew(curHour), nightAmt);
+    heatLadder.update(sim.policeResponse.roadblocks, sim.helicopter, sim.elapsedSec, nightAmt);
     for (const [bridgeId, handle] of cityScene.bridgeHandles) {
       handle.watchMat.emissiveIntensity = watchLight * 0.65;
       const blocked = snap.career.blockedBridgeIds.includes(bridgeId);
