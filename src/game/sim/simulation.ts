@@ -3188,7 +3188,8 @@ export class GameSimulation {
             !!patrol,
             [...(fleet?.cars ?? []), ...bots.filter((b) => b.id !== v.id)],
             this.perception.zones,
-            this.perception.tracked?.pos
+            this.perception.tracked?.pos,
+            Math.abs(this.getLocalVehicle()?.speed ?? Math.hypot(local.vel.x, local.vel.z))
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
@@ -3575,6 +3576,7 @@ export class GameSimulation {
       vehicles: this.vehicles,
       agents: this.agents,
       ignoreAgentId: local.id,
+      civilians: this.roomSync.isHost ? this.population?.people : undefined,
     };
 
     let origin = aimOrigin;
@@ -3594,12 +3596,26 @@ export class GameSimulation {
     const spread = local.aiming && spec.pellets === 1 ? spec.spread / 2 : spec.spread;
     const hits: RayHit[] = [];
     const damage = new Map<AgentState, number>();
+    const wounds = new Map<number, { damage: number; point: Vec3 }>();
     for (let i = 0; i < spec.pellets; i++) {
       const hit = this.castBullet(rayWorld, local, origin, strayed(dir, spread, i, spec.pellets, this.shotSeq), minDist, spec.range);
       hits.push(hit);
       if (hit.kind === 'agent' && hit.agent) damage.set(hit.agent, (damage.get(hit.agent) ?? 0) + spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1));
+      if (hit.civilian) {
+        const wound = wounds.get(hit.civilian.id) ?? { damage: 0, point: hit.point };
+        wound.damage += spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1);
+        wounds.set(hit.civilian.id, wound);
+      }
     }
     let killed = false;
+    // Each shot is its own source, so automatic fire isn't held to one wound a second as a car is
+    for (const [id, wound] of wounds) {
+      killed = this.population!.hit(id, {
+        sourceId: `shot_${local.id}_${this.shotSeq}`, byPlayer: true, point: wound.point, damage: wound.damage,
+        knockdown: wound.damage >= CIVILIAN_TUNING.shotKnockdown,
+        dv: { x: dir.x * CIVILIAN_TUNING.shotPush, y: 0, z: dir.z * CIVILIAN_TUNING.shotPush },
+      }) === 'killed' || killed;
+    }
     for (const [target, hp] of damage) killed = this.shootAgent(target, hp) || killed;
 
     // the bullet that found somebody leads, for the hit marker
@@ -4526,13 +4542,15 @@ export class GameSimulation {
       this.policeStop = null;
       return;
     }
-    if (isInOutskirts(this.city, local.pos.z)) {
-      this.policeStop = null; // no busts in the Outskirts, also when the stop began just outside
-      return;
-    }
     const car = this.getLocalVehicle();
     const speed = car ? Math.abs(car.speed) : Math.hypot(local.vel.x, local.vel.z);
     if (!stop.anchor && speed <= 0.8) stop.anchor = { ...local.pos };
+    // No busts in the Outskirts, also when the stop began just outside: whoever pulls over there is let go.
+    // Driving on is still running from the police (#639).
+    if (stop.anchor && isInOutskirts(this.city, local.pos.z)) {
+      this.policeStop = null;
+      return;
+    }
     if (!stop.anchor) stop.pullOverSec -= dt;
     const ran = stop.anchor ? distXZ(local.pos, stop.anchor) > 2 || Math.abs(local.pos.y - stop.anchor.y) > 2
       : stop.pullOverSec <= 0;
@@ -5002,6 +5020,9 @@ export class GameSimulation {
       if (lv.disabled && !VEHICLE_ARCHETYPES[lv.archetype].air) {
         const mine = RACK_CARS.includes(lv.id) && lv.ownerId === local.id;
         return wreckedCarPrompt(mine ? this.recoveryFee(lv).fee : null, this.rackStatus().placed);
+      }
+      if (chop && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2 && Math.abs(lv.speed) < 2) {
+        return 'Chop shop: "Stolen cars only." · [E] Get out';
       }
     }
 
