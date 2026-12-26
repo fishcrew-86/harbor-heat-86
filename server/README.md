@@ -25,23 +25,28 @@ It builds the game, starts the server and prints a crew code with an invite link
 
 ## Host it on a Raspberry Pi
 
-The Pi runs the latest **published release**, not `main`. Publishing a release with a tag like `v0.1.0` makes GitHub build the image (`.github/workflows/release-image.yml`). The Pi checks for a new one every few minutes. Drafts, pre-releases and other tags are ignored.
+The Pi runs a **published release**, not `main`. Publishing a release with a tag like `v0.1.0` makes GitHub build the image (`.github/workflows/release-image.yml`). Drafts, pre-releases and other tags are ignored. The Pi changes version only when you update it. How to publish and update: [`docs/RELEASING.md`](../docs/RELEASING.md).
 
 You need Docker on a 64-bit system and a Cloudflare Tunnel with a fixed address.
 
-1. Put `docker-compose.yml` from this repo in a folder of its own, such as `~/harbor-heat-86`. Beside it, make a `.env` file with your code: `CREW_CODE=FISH-86`.
+1. Put `docker-compose.yml` from this repo in a folder of its own, such as `~/harbor-heat-86`. Beside it, make a `.env` file with your code and the release to run:
+
+   ```
+   CREW_CODE=FISH-86
+   GAME_VERSION=v0.1.0
+   ```
+
 2. In that folder, run `docker compose up -d`. `docker compose logs` shows the crew code.
 3. Give the tunnel a public hostname that points to `http://localhost:4186`. This works when `cloudflared` runs directly on the Pi. A proxy in between, such as nginx, has to pass on WebSockets and the original `Host` header, or nobody can join.
-4. To update by itself, add this line with `crontab -e`:
-
-```cron
-*/5 * * * * cd "$HOME/harbor-heat-86" && docker compose pull -q && docker compose up -d
-```
 
 - **First release only:** GitHub may keep the new image private. An organization owner can make it public in the package's settings. Until then the Pi can't download it without signing in.
-- **An update restarts the server.** The town is kept and games rejoin by themselves, but publish when nobody is in the middle of a heist.
-- **Go back to an older version:** add `GAME_VERSION=v0.1.0` to `.env` and run `docker compose up -d`. Remove the line to follow the latest again.
-- **Back up the town:** `docker cp harbor-heat-86:/app/data ./town-backup`.
+- **An update restarts the server.** The town is kept and games rejoin by themselves, but update when nobody is in the middle of a heist.
+- **Optional: update by itself.** Leave `GAME_VERSION` out of `.env` and add the line below with `crontab -e`. Anyone who can publish a release then decides what runs on your Pi, and when it restarts.
+
+  ```cron
+  */5 * * * * cd "$HOME/harbor-heat-86" && docker compose pull -q && docker compose up -d
+  ```
+
 - **Try the image without a release:** `docker build -t harbor-heat-86 . && docker run --rm -p 4186:4186 harbor-heat-86`.
 
 ## What friends share so far

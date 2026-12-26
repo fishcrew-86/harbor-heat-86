@@ -1,4 +1,4 @@
-# Runs the latest published release of the game. Setup: server/README.md, "Host it on a Raspberry Pi".
+# Runs a published release of the game: GAME_VERSION in .env, or the latest if that is left out. Setup: server/README.md, "Host it on a Raspberry Pi".
 name: harbor-heat-86
 services:
   harbor-heat-86:

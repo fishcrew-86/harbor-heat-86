@@ -1,5 +1,5 @@
 # Publishing a GitHub release (tag v*) builds the game's server image and stores it on GitHub (GHCR).
-# The Raspberry Pi pulls `latest` from there by itself, so nothing on GitHub can reach the Pi:
+# The Raspberry Pi pulls it from there (docs/RELEASING.md), so nothing on GitHub can reach the Pi:
 # this repo is public, and a self-hosted runner on it could be made to run a stranger's code.
 name: Release image
 
