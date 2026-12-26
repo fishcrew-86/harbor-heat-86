@@ -3186,6 +3186,8 @@ export class GameSimulation {
       } else if (v.driverId) {
         const bot = driver;
         if (bot && bot.isBot) {
+          const hunt = this.tunnelHunt.goal(this.city, bot, this.agents, this.perception.tracked?.pos, this.elapsedSec);
+          bot.lookout = !!hunt?.wait && distXZ(v.pos, hunt.pos) < 16;
           let cmd: ReturnType<typeof computeBotVehicleInput> | undefined = computeBotVehicleInput(
             bot,
             v,
@@ -3199,7 +3201,7 @@ export class GameSimulation {
             [...(fleet?.cars ?? []), ...bots.filter((b) => b.id !== v.id)],
             this.perception.zones,
             this.perception.tracked?.pos,
-            this.tunnelHunt.goal(this.city, bot, this.agents, this.perception.tracked?.pos, this.elapsedSec)
+            hunt
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;

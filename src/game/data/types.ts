@@ -588,6 +588,8 @@ export interface AgentState {
   lastGroundY?: number;
   botState?: 'patrol' | 'search' | 'chase' | 'flee' | 'return_safe' | 'police_pursuit' | 'freight_route' | 'raid';
   botPath?: string[];
+  /** Watching a way out of the tunnels: looks round, not only ahead */
+  lookout?: boolean;
   botHostileToLocal?: boolean;
   walkPhase: number;
   /** A guard or officer in the Gem Exchange (#558): surrendered, tied up or shot down */

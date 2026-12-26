@@ -313,6 +313,13 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
       expect(lowest >= 3, `Heat should not drop for going under, fell to ${lowest}`);
       for (let i = 0; i < 60 * 60 && waiting < 2; i++) { h.hold({ handbrake: true }, DT); look(); }
       expect(waiting === 2, `both should wait at a way out, ${waiting} do`);
+      // out you come, behind the back of the one that waits there
+      const guard = sim.vehicles.find((v) => v.id === cops[0].vehicleId)!, back = { x: -Math.sin(guard.yaw) * 9, z: -Math.cos(guard.yaw) * 9 };
+      Object.assign(car, { pos: { x: guard.pos.x + back.x, y: guard.pos.y, z: guard.pos.z + back.z }, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
+      sim.getLocalAgent().pos = { ...car.pos };
+      h.hold({ handbrake: true }, 0.5);
+      const seen = sim.perception.tracked?.pos;
+      expect(seen && Math.hypot(seen.x - car.pos.x, seen.z - car.pos.z) < 3, 'the officer waiting there should notice you coming out');
       h.dispose();
     },
   },
