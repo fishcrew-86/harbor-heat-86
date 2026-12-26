@@ -811,6 +811,8 @@ export class AgentHarness {
     if (!at) throw new Error(`Nothing to use: ${id}. Place it in your hideout first.`);
     if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
     this.cheatTeleport(at.x, at.z, at.y);
+    // the Item Bench and the safe are solid, so you end up in front of them: face what you came for
+    if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);
     if (!sim.screens.stations(me).length) this.wait(0.3);
     const station = sim.screens.stations(me).find((s) => s.id === id || s.ref === id);
     if (!station) throw new Error(`${id} is out of reach at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`);

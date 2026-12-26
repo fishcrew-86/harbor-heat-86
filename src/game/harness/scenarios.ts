@@ -6387,7 +6387,7 @@ const scenarios: Scenario[] = [
       const peerId = '!earlier-host';
       sim.roomSync.peers.set(peerId, {
         peerId, name: 'Host', bayIndex: 2, archetype: 'sedan', inVehicle: false, pos: { ...player.pos, z: player.pos.z + 30 },
-        yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, ts: Date.now(),
+        yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, ts: Infinity, // peers time out by the real clock, which a busy computer outruns
       });
       h.wait(0.5);
       expect(!sim.roomSync.isHost && !sim.perception.suspicion(witness), 'client must not simulate witnesses');
