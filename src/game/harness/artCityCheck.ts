@@ -169,7 +169,7 @@ if (process.env.ART_STATS) {
 }
 
 // People's hands hang from their wrists, which are still empty when the arm is batched (#458)
-const { createAgentRig, syncAgentRig } = await import('../render/entityMeshes');
+const { createAgentRig, syncAgentRig, dressGuard } = await import('../render/entityMeshes');
 const { PALLET_HOLD } = await import('../render/crewPose');
 const rig = createAgentRig(0x334155, 0x94a3b8);
 for (const arm of [rig.leftArm, rig.rightArm]) {
@@ -183,3 +183,10 @@ syncAgentRig(rig, carrier, false, PALLET_HOLD);
 expect(rig.root.userData.strap.visible, 'a load you carry should hang in the lifting strap');
 syncAgentRig(rig, carrier, false, true);
 expect(!rig.root.userData.strap.visible, "a friend whose load isn't known here should not hold an empty strap");
+
+// The Gem Exchange's guards (#558) get dressed on whatever body they have: a throw here stops the whole game from drawing
+expect(hasArt('person_civ_torso'), 'the people should have their shaped bodies by now');
+const guard = createAgentRig(0xb9c4cc, 0xd5dce0);
+const before = guard.head.children.length;
+dressGuard(guard);
+expect(guard.head.children.length > before, 'a guard should wear a cap');
