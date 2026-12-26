@@ -58,7 +58,7 @@ export class PoliceFleet {
     if (this.checkIn > 0) return;
     this.checkIn = CHECK_SEC;
     for (const cop of w.agents) {
-      if (!cop.isPolice || !cop.alive) continue;
+      if (!cop.isPolice || !cop.alive || cop.storeCrew) continue;
       const car = w.vehicles.find((v) => v.id === cop.vehicleId);
       if (car && !car.disabled && !car.impounded) {
         this.stranded.delete(cop.id);
@@ -90,7 +90,9 @@ export class PoliceFleet {
       const spawnId = (ownId ?? '').replace(/^curfew_/, '').replace(/~\d+$/, '');
       const spawn = w.city.spawns.find((s) => s.id === spawnId) ?? w.city.spawns.find((s) => s.archetype === 'police');
       if (!spawn) return;
-      car = w.spawnCruiser(spawn.id, `${spawn.id}~${++this.replacements}`);
+      // a resumed session already has some replacements in it
+      do this.replacements++; while (w.vehicles.some((v) => v.id === `${spawn.id}~${this.replacements}`));
+      car = w.spawnCruiser(spawn.id, `${spawn.id}~${this.replacements}`);
       this.own.set(cop.id, car.id);
     }
     const spot = this.freeSpot(car, w);

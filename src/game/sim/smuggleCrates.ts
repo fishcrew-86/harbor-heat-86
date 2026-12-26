@@ -1,5 +1,6 @@
 import type { CareerEconomyState, CityConfig, ItemEntity, Vec3 } from '../data/types';
 import { querySupportSurface, resolveHorizontalCollisions, type SolidBox } from './math';
+import { sampleHeightfield } from '../data/terrain';
 
 const isCrate = (it: { kind: string }) => it.kind === 'smuggle_crate';
 
@@ -32,9 +33,14 @@ export function returnSmuggleCrates(career: CareerEconomyState, items: ItemEntit
   for (const parcel of career.moving ?? []) parcel.hidden = parcel.hidden.filter(keep);
 }
 
-/** A crate dropped onto a solid building slides off to the closest open ground beside it. True if it moved. */
+/** Lying on a roof or another high deck. Many, like the island sheds' flat roofs, have no way up. */
+const ROOF_M = 3;
+const onRoof = (city: CityConfig, x: number, y: number, z: number): boolean =>
+  y - Math.max(city.waterY, city.terrain ? sampleHeightfield(city.terrain, x, z)?.y ?? 0 : 0) > ROOF_M;
+
+/** A crate dropped onto a building slides off to the closest open ground beside it. True if it moved. */
 export function slideOffRoof(crate: ItemEntity, city: CityConfig, colliders: SolidBox[]): boolean {
-  if (!walledIn(city, colliders, crate.pos)) return false;
+  if (!walledIn(city, colliders, crate.pos) && !onRoof(city, crate.pos.x, crate.pos.y, crate.pos.z)) return false;
   for (let r = 1; r <= 60; r++) {
     const n = Math.ceil(r * 4);
     for (let k = 0; k < n; k++) {
@@ -42,7 +48,7 @@ export function slideOffRoof(crate: ItemEntity, city: CityConfig, colliders: Sol
       const x = crate.pos.x + Math.sin(a) * r;
       const z = crate.pos.z + Math.cos(a) * r;
       const y = querySupportSurface(city, x, z, crate.pos.y).y;
-      if (walledIn(city, colliders, { x, y, z })) continue;
+      if (onRoof(city, x, y, z) || walledIn(city, colliders, { x, y, z })) continue;
       crate.pos = { x, y: y + 0.14, z };
       crate.vel = { x: 0, y: 0, z: 0 };
       return true;
