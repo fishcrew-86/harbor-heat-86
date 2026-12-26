@@ -1,9 +1,12 @@
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
+import { createArtItem, type FreightCargo } from './itemMeshes';
 import { createLaptop } from './laptopMesh';
 import { createEssential } from './essentialMesh';
 import { isEssential } from '../data/essentials';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { batchStaticMeshes } from './staticBatcher';
 import { isGun } from '../data/gunConfig';
 import { isPrinter } from '../data/itemConfig';
 import { poseMaskUp } from './maskPose';
@@ -11,6 +14,7 @@ import { LIGHT_ITEM, PALLET_HOLD, bulkHold, poseTorso, stridePhase, walkBob, wal
 import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
 import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
+import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -21,11 +25,14 @@ import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
 import { createPlaneRig } from './planeMesh';
+import type { FarCar } from './farCar';
 import { createRoadRig } from './roadVehicles';
 
 export interface VehicleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  /** All four wheels, tilted with the body; pivots in the order of `VehicleState.wheelTravel` */
+  sprungWheels?: { group: THREE.Group; pivots: THREE.Group[]; restY: number };
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
@@ -47,6 +54,10 @@ export interface VehicleRig {
   /** Tailpipe tip and rear tyre contact points in vehicle-local space (for exhaust / dust particles). */
   exhaustLocal: THREE.Vector3;
   rearWheelLocal: THREE.Vector3[];
+  /** Seen from the driver's seat, or not */
+  setInside?: (inside: boolean) => void;
+  /** Swaps in one plain mesh when the car is far off */
+  far?: FarCar;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
   roof?: number;
   side?: [number, number];
@@ -114,8 +125,12 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   rig.root.rotation.y = v.yaw;
   rig.bodyGroup.rotation.x = v.pitch;
   rig.bodyGroup.rotation.z = v.roll;
-  // landing thump (#135): the body sinks on its springs, wheels stay on the road
-  rig.bodyGroup.position.y = -v.suspension;
+  // the wheels sit in the tilted body and each rides up and down on its own spring (#515)
+  const wheels = rig.sprungWheels;
+  if (wheels) {
+    wheels.group.rotation.set(v.pitch, 0, v.roll);
+    wheels.pivots.forEach((p, i) => { p.position.y = wheels.restY + (v.wheelTravel[i] ?? 0); });
+  }
   rig.ramBumperMesh.visible = v.hasRamBumper;
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
@@ -203,15 +218,19 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     hip.position.set(side * 0.11, 0.86, 0);
     const thigh = new THREE.Mesh(taperedBox(0.17, 0.44, 0.19, 1.15), jeansMat);
     thigh.position.y = -0.22;
+    thigh.name = 'trouser'; // names let dressPolice (policeUniform.ts) recolour the clothes
     // knee joint: shin, shoe and sole hang from it so a heavy carry can bend the knees
     const knee = new THREE.Group();
     knee.position.y = -0.42;
     const shin = new THREE.Mesh(taperedBox(0.15, 0.4, 0.17, 1.1), jeansMat);
     shin.position.y = -0.2;
+    shin.name = 'trouser';
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.3), shoeMat);
     shoe.position.set(0, -0.4, 0.05);
+    shoe.name = 'shoe';
     const sole = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.035, 0.31), soleMat);
     sole.position.set(0, -0.445, 0.05);
+    sole.name = 'sole';
     knee.add(shin, shoe, sole);
     hip.add(thigh, knee);
     hip.userData.knee = knee;
@@ -225,6 +244,7 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   // pelvis + belt
   const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.22), jeansMat);
   pelvis.position.y = 0.9;
+  pelvis.name = 'trouser';
   const belt = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.05, 0.23), beltMat);
   belt.position.y = 0.97;
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.02), frameMat);
@@ -236,14 +256,18 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   tee.position.y = 1.27;
   const jacketL = new THREE.Mesh(taperedBox(0.17, 0.6, 0.26, 1.15), jacketMat);
   jacketL.position.set(-0.155, 1.27, 0);
+  jacketL.name = 'jacket';
   const jacketR = jacketL.clone();
   jacketR.position.x = 0.155;
   const back = new THREE.Mesh(taperedBox(0.48, 0.6, 0.06, 1.15), jacketMat);
   back.position.set(0, 1.27, -0.11);
+  back.name = 'jacket';
   const pads = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.27), jacketMat);
   pads.position.y = 1.55;
+  pads.name = 'jacket';
   const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.02), lapelMat);
   lapelL.position.set(-0.08, 1.4, 0.135);
+  lapelL.name = 'lapel';
   lapelL.rotation.z = -0.25;
   const lapelR = lapelL.clone();
   lapelR.position.x = 0.08;
@@ -286,11 +310,13 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
     shoulder.position.set(side * 0.29, 1.5, 0);
     const upper = new THREE.Mesh(taperedBox(0.14, 0.34, 0.15, 1.1), jacketMat);
     upper.position.y = -0.17;
+    upper.name = 'jacket';
     // elbow joint: forearm, cuff and hand hang from it, so two hands can hold a long gun
     const elbow = new THREE.Group();
     elbow.position.y = -ELBOW_DROP;
     const fore = new THREE.Mesh(taperedBox(0.12, 0.28, 0.13, 1.1), jacketMat);
     fore.position.y = ELBOW_DROP - 0.47;
+    fore.name = 'jacket';
     const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.04, 0.135), teeMat); // pushed-up sleeves show the tee
     cuff.position.y = ELBOW_DROP - 0.585;
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.1), skinMat);
@@ -307,10 +333,21 @@ export function createAgentRig(suitColor: number, tieColor: number): AgentRig {
   const leftArm = makeArm(1);
   torso.add(leftArm, rightArm);
 
+  // Batch rigid limb sub-groups so each NPC costs ~11 draws instead of 36 while staying compatible with dressCrew & silhouettes.
+  batchStaticMeshes(hips, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(torso, [head, leftArm, rightArm], { singleCell: true, keepNames: true });
+  batchStaticMeshes(head, [maskMesh], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightLeg.userData.knee as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(leftArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
+  batchStaticMeshes(rightArm.userData.elbow as THREE.Object3D, [], { singleCell: true, keepNames: true });
+
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
-  return { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
+  const rig: AgentRig = { root, leftLeg, rightLeg, leftArm, rightArm, body, torso, hips, head, maskMesh };
+  dressNpc(rig, suitColor, tieColor);
+  return rig;
 }
 
 /**
@@ -572,7 +609,7 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { freightCargo?: FreightCargo }): ItemRig {
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
   if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
@@ -580,6 +617,9 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'>): It
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
+  // the shapes below stand in when the Blender models aren't loaded
+  const art = createArtItem(item.kind, item.freightCargo);
+  if (art) return art;
   const root = new THREE.Group();
   if (isPrinter(item.kind)) {
     const model = createPrinterModel(item.kind);

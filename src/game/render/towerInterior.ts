@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { CAB_D, CROWN_H, LOBBY_H, TERRACE, TOP_H, towerFrame, towerPieces, type TowerSpec } from '../data/towers';
 import type { BuildingDef } from '../data/types';
-import { dataFace, drawPieces, makePalette } from './furnitureMeshes';
+import type { Piece } from '../data/furniture';
+import { dataFace, drawPieces, makePalette, type Palette } from './furnitureMeshes';
 import { createNeonSign } from './atmosphere';
 import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
+import type { FloorPattern, Shade } from './roomPatterns';
+import type { PrintName } from './roomPrints';
+import { fitOutTower, patternedCeiling, towerTiles } from './towerArt';
 import { towerBody, towerCrown, towerFront, towerHelipad, towerRoofHouse, towerTerrace } from './towerShell';
 
 /** The look of each tower in data/towers.ts: its colours, floors, light and wall pieces. Furniture is furnitureMeshes.ts. */
@@ -19,17 +23,25 @@ const THEMES: Record<TowerSpec['theme'], Theme> = {
   apex: { wood: 0x4b3a5e, trim: 0xd8a0c0, seat: 0x7b4a78, top: 0xefe6ee, carpet: 0x5b4478, wall: 0xb9a9bd, core: 0xd5cad2, floor: ['#e8dfe6', '#c3aec4'], light: 0xffdcd2, sign: { bg: '#2a1838', fg: '#ffd6ee', trim: '#4fe0ea' } },
 };
 const N = Math.PI;
+/** Finished floors over each storey's base: the lobby's tiles, sceneBuilder's slab, tiles on that, and the paving outside */
+const LOBBY_FLOOR = 0.07;
+const SLAB = 0.06;
+const TOP_TILES = 0.066;
+const DECK = 0.03;
 
-const checker = ([a, b]: [string, string]): Draw => (ctx, w, h) => {
-  ctx.fillStyle = a;
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = b;
-  ctx.fillRect(0, 0, w / 2, h / 2);
-  ctx.fillRect(w / 2, h / 2, w / 2, h / 2);
-  ctx.strokeStyle = 'rgba(40,34,30,0.25)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(0, 0, w / 2, h / 2);
-  ctx.strokeRect(w / 2, h / 2, w / 2, h / 2);
+/** Stands the pieces on the finished floor. A rail stays put: it is a sleeve over the bars sceneBuilder draws. */
+function furnish(group: THREE.Group, pieces: Piece[], m: Palette, floor: number): void {
+  drawPieces(group, pieces.filter((p) => p.kind !== 'rail'), m, floor);
+  drawPieces(group, pieces.filter((p) => p.kind === 'rail'), m);
+}
+
+/** Each lobby's floor pattern, its ceiling and the pictures round it */
+const FINISH: Record<TowerSpec['theme'], { floor: FloorPattern; ceiling: Shade; prints: PrintName[] }> = {
+  auto: { floor: 'checker', ceiling: 'hung', prints: ['engine', 'tyres', 'sales', 'bold'] },
+  neon: { floor: 'checker', ceiling: 'hung', prints: ['bold', 'laser', 'planner', 'city'] },
+  reserve: { floor: 'cabochon', ceiling: 'plaster', prints: ['portrait', 'city', 'certificate', 'yacht'] },
+  exchange: { floor: 'terrazzo', ceiling: 'hung', prints: ['sales', 'routes', 'city', 'planner'] },
+  apex: { floor: 'cabochon', ceiling: 'plaster', prints: ['sunset', 'festival', 'bold', 'yacht'] },
 };
 
 /** The long pictures on the lobby's side walls */
@@ -113,19 +125,6 @@ function setUp(outer: THREE.Group, b: BuildingDef, spec: TowerSpec) {
   return { group, kit, t, m, accent: b.accentColor ?? 0xe6b43c };
 }
 
-/** A tiled floor `w` x `d`, one pattern square every 2 m */
-function tiles(group: THREE.Group, kit: ReturnType<typeof createInteriorKit>, colors: [string, string], w: number, d: number, y: number) {
-  const map = kit.paint(checker(colors), 128, 128);
-  if (!map) return;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(w / 2.4, d / 2.4);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map, roughness: 0.42 }));
-  floor.rotation.x = -N / 2;
-  floor.position.y = y;
-  floor.receiveShadow = true;
-  group.add(floor);
-}
-
 export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec): void {
   const { group, kit, t, m, accent } = setUp(outer, b, spec);
   const { std, box, light, sign, face } = kit;
@@ -144,18 +143,26 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
   named(b.depth, b.width / 2 + 0.15, 0, N / 2);
   if (spec.theme === 'exchange') named(b.width, 0, b.depth / 2 + 0.15, 0);
 
-  tiles(group, kit, t.floor, W - 0.8, D - 0.8, 0.07);
+  towerTiles(group, FINISH[spec.theme].floor, t.floor, W - 0.8, D - 0.8, LOBBY_FLOOR);
   const aisle = cabZ - 1.4 + D / 2;
   const carpet = std(t.carpet, 0.98);
   box(carpet, 3, 0.02, aisle - 0.6, 0, 0.085, -D / 2 + 0.5 + aisle / 2);
   for (const s of [-1, 1]) box(m.trim, 0.06, 0.025, aisle - 0.6, s * 1.5, 0.086, -D / 2 + 0.5 + aisle / 2);
   // ceiling: beams over lit panels
-  box(m.cream, W - 0.8, 0.06, D - 0.8, 0, LOBBY_H - 0.05, 0);
+  patternedCeiling(kit, FINISH[spec.theme].ceiling, 0xece4d0, W - 0.8, D - 0.8, 0.06, LOBBY_H - 0.05);
   const bay = W / 4.2;
   for (const x of [-1.5, -0.5, 0.5, 1.5]) box(m.wood, 0.36, 0.28, D - 0.8, x * bay, LOBBY_H - 0.19, 0);
   const lampZ = [-D / 2 + 4.2, -D / 2 + 4.2 + (cabZ + D / 2 - 6) * 0.62];
   for (const z of [-D / 2 + 1.6, (lampZ[0] + lampZ[1]) / 2, front - 1.2]) box(m.wood, W - 0.8, 0.28, 0.36, 0, LOBBY_H - 0.19, z);
-  for (const x of [-1, 0, 1]) for (const z of lampZ) box(m.lamp, bay * 0.42, 0.05, 2, x * (bay + 0.95), LOBBY_H - 0.1, z); // the outer rows clear of the columns
+  for (const x of [-1, 0, 1]) for (const z of lampZ) { // the outer rows clear of the columns
+    const [lx, w] = [x * (bay + 0.95), bay * 0.42];
+    box(m.lamp, w, 0.05, 2, lx, LOBBY_H - 0.1, z);
+    for (const s of [-1, 1]) {
+      box(m.trim, 0.09, 0.1, 2.18, lx + s * (w / 2 + 0.045), LOBBY_H - 0.12, z);
+      box(m.trim, w, 0.1, 0.09, lx, LOBBY_H - 0.12, z + s * 1.045);
+    }
+    for (const s of [-1, 0, 1]) box(m.trim, w, 0.05, 0.03, lx, LOBBY_H - 0.125, z + s * 0.5);
+  }
   for (const x of [-1, 1]) {
     for (const z of lampZ) light(t.light, spec.theme === 'neon' ? 9 : 14, 19, x * (bay + 1.6), 3.1, z); // clear of the columns, which would glare
     light(t.light, 11, 14, x * W * 0.24, 3.4, D / 2 - 2.6);
@@ -197,7 +204,18 @@ export function dressTower(outer: THREE.Group, b: BuildingDef, spec: TowerSpec):
   }
   // brass-collared columns, matching the map's own
   for (const s of [-1, 1]) for (const [y, h, w] of [[0.18, 0.2, 0.9], [3.9, 0.1, 0.88], [LOBBY_H - 0.17, 0.22, 0.94]]) box(m.trim, w, h, w, s * 5.9, y, cabZ - 5.4 - (D - 22) / 4);
-  drawPieces(group, towerPieces(spec, b).f1, m);
+  const lobby = towerPieces(spec, b).f1;
+  const board = 1.8 - (D - 24) / 4 + 2.4;
+  const half = (D / 2 - 2.6) / 2;
+  fitOutTower(group, {
+    tones: t, W, D, ceiling: LOBBY_H, cabZ, core: { half: 7, front: 1.4, back: 1.7 }, lobby: true, pieces: lobby, prints: FINISH[spec.theme].prints,
+    columns: [-1, 1].map((s): [number, number, number] => [s * 5.9, cabZ - 5.4 - (D - 22) / 4, 0.4]),
+    covered: (['left', 'right'] as const).flatMap((side): ['left' | 'right', number, number, number, number][] => [
+      ...(spec.theme === 'exchange' || spec.theme === 'neon' ? [[side, board - 3.15, board + 3.15, 1.7, 4.5]] as ['left' | 'right', number, number, number, number][] : []),
+      ...(mural ? [[side, D / 4 + 0.2 - half, D / 4 + 0.2 + half, 1.5, 4.1]] as ['left' | 'right', number, number, number, number][] : [])]),
+    lamps: [-1, 0, 1].flatMap((x) => lampZ.map((z): [number, number] => [x * (bay + 0.95), z])),
+  });
+  furnish(group, lobby, m, LOBBY_FLOOR);
   mergeStatic(group, m.glass);
 }
 
@@ -214,7 +232,8 @@ export function dressTowerTop(outer: THREE.Group, crown: BuildingDef, body: Buil
   /* ---------------- the top floor ---------------- */
   const carpet = std(t.carpet, 0.98);
   const room = cw / 2 - 2.4;
-  if (spec.theme === 'neon' || spec.theme === 'auto') tiles(group, kit, t.floor, cw - 0.6, cd - 0.6, 0.066);
+  const tiled = spec.theme === 'neon' || spec.theme === 'auto';
+  if (tiled) towerTiles(group, FINISH[spec.theme].floor, t.floor, cw - 0.6, cd - 0.6, TOP_TILES);
   for (const s of [-1, 1]) {
     box(m.trim, room, 0.02, front + cd / 2 - 1.2, s * (room / 2 + 1.9), 0.074, (front - cd / 2) / 2);
     box(carpet, room - 0.16, 0.022, front + cd / 2 - 1.36, s * (room / 2 + 1.9), 0.075, (front - cd / 2) / 2);
@@ -252,7 +271,13 @@ export function dressTowerTop(outer: THREE.Group, crown: BuildingDef, body: Buil
   towerRoofHouse(kit, m, std(crown.color, 0.84, 0.06), front);
 
   const { top, roof } = towerPieces(spec, body);
-  drawPieces(group, top, m);
-  drawPieces(group, roof, m, H);
+  fitOutTower(group, {
+    tones: t, W: cw, D: cd, ceiling: TOP_H - 0.04, cabZ, core: { half: 1.6, front: 1.3, back: 1.4 }, lobby: false, pieces: top, prints: FINISH[spec.theme].prints,
+    lamps: [-1, 1].flatMap((s) => [-cd * 0.15, cd * 0.15].map((z): [number, number] => [s * cw * 0.15, z])),
+  });
+  const outside = (p: Piece) => Math.abs(p.x) > cw / 2 || Math.abs(p.z) > cd / 2;
+  furnish(group, top.filter((p) => !outside(p)), m, tiled ? TOP_TILES : SLAB);
+  furnish(group, top.filter(outside), m, DECK);
+  furnish(group, roof, m, H + DECK);
   mergeStatic(group, m.glass);
 }

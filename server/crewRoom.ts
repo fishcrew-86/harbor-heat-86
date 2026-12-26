@@ -168,6 +168,10 @@ export class CrewRoom {
         this.broadcast({ type: 'door', peerId: session.playerId, doorId: msg.doorId }, client.sessionId);
         break;
       }
+      case 'radio': {
+        this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
+        break;
+      }
       case 'glass': {
         const seen = new Set(this.saveState.brokenGlassIds);
         const added: string[] = [];

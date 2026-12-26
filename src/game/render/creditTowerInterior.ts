@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { CAB, CROWN_D, CROWN_W, LOBBY_CEILING, TOP_CEILING, TOP_Y } from '../data/creditTower';
+import type { Piece } from '../data/furniture';
+import { type ArtPlacement, placeArt } from './artModels';
+import { drawPieces, makePalette } from './furnitureMeshes';
 import { createInteriorKit, type Draw, mergeStatic } from './interiorKit';
+import { nearOnly } from './nearDetail';
+import { hasRoomArt, placed } from './roomArt';
+import { fitOutTower, patternedCeiling } from './towerArt';
 import { towerBody, towerCrown, towerFront, towerHelipad, towerRoofHouse, towerTerrace } from './towerShell';
 
 /**
@@ -11,6 +17,7 @@ const W = 30;
 const D = 26;
 const N = Math.PI;
 const E = Math.PI / 2;
+const TONES = { wood: 0x86573a, trim: 0xd9b364, seat: 0x96493f, wall: 0xcfc6b4, core: 0xcfc6b4 };
 const BRONZE = { bg: '#2a1c14', fg: '#f3e2b4', trim: '#c79a4c' };
 
 function materials(kit: ReturnType<typeof createInteriorKit>) {
@@ -25,8 +32,11 @@ function materials(kit: ReturnType<typeof createInteriorKit>) {
   };
 }
 
+type Kit = ReturnType<typeof createInteriorKit>;
+type Materials = ReturnType<typeof materials>;
+
 /** Pieces both floors use, sitting on a floor at height `y` */
-function furniture(kit: ReturnType<typeof createInteriorKit>, m: ReturnType<typeof materials>) {
+function furniture(kit: Kit, m: Materials) {
   const { box, cyl } = kit;
   /** A sofa `len` long facing local yaw (0 = +z) */
   const sofa = (len: number, x: number, z: number, yaw: number, y = 0) => {
@@ -67,6 +77,69 @@ function furniture(kit: ReturnType<typeof createInteriorKit>, m: ReturnType<type
   return { sofa, plant, table, scope };
 }
 
+/** The floors' real heights: marble and its carpets, the top storey's slab and its carpets, the terrace and the roof */
+const MARBLE = 0.07;
+const LOBBY_CARPET = 0.095;
+const SLAB = 0.06;
+const TOP_CARPET = 0.086;
+const DECK = 0.03;
+const WOODS = { wood: TONES.wood, wood_dark: 0x58392a, trim: TONES.trim, fabric: TONES.seat, fabric_dark: 0x66322b };
+const DIRECTORY: [string, string][] = [['R', 'HELIPAD'], ['10', 'EXECUTIVE FLOOR & TERRACE'], ['2-9', 'HARBOR CREDIT  STAFF ONLY'], ['1', 'LOBBY  MAIL  TELEPHONES']];
+
+/** The library's furniture, each piece where its solid box is in data/creditTower.ts */
+function libraryFurniture(kit: Kit, group: THREE.Group) {
+  const palette = makePalette(kit, { wood: TONES.wood, trim: TONES.trim, seat: TONES.seat, top: 0xcfc6b4, light: 0xffdfae }, '', 'stocks', DIRECTORY);
+  const special = (list: ArtPlacement[]) => {
+    const near = nearOnly(new THREE.Group(), 70);
+    group.add(near);
+    placeArt(near, list);
+  };
+  return { pieces: (y: number, list: Piece[]) => drawPieces(group, list, palette, y), special };
+}
+
+function lobbyFurniture(kit: Kit, group: THREE.Group): void {
+  const { pieces, special } = libraryFurniture(kit, group);
+  pieces(MARBLE, [
+    // a counter gets a till or not from where it stands; this last centimetre keeps one off the reception desk
+    { kind: 'counter', x: 10, z: -5.01, turn: 3, len: 5.6, dep: 1.1 }, { kind: 'bookcase', x: 13.9, z: -5, turn: 3, len: 4.4 },
+    ...[-3, -1, 1, 3].map((x): Piece => ({ kind: 'turnstile', x, z: 1.6 })),
+    { kind: 'directory', x: -4.6, z: -3.2 }, { kind: 'plant', x: -13.5, z: -11.4 }, { kind: 'plant', x: 13.5, z: -11.4 },
+  ]);
+  pieces(LOBBY_CARPET, [
+    { kind: 'sofa', x: -13.2, z: -6, turn: 1, len: 3.4 }, { kind: 'sofa', x: -10.2, z: -2.7, turn: 2, len: 3.2 }, { kind: 'table', x: -10.2, z: -6, len: 1.5, dep: 1.5 },
+  ]);
+  // sleeves over the map's own rails, which start at the ground
+  pieces(0, [-8.9, 8.9].map((x): Piece => ({ kind: 'rail', x, z: 1.6, len: 11.4 })));
+  const wall = 12.54;
+  special([
+    placed('room_guestbook', 9.72, MARBLE + 1.12, -5, -E, [1, 1, 1], WOODS),
+    ...[-9.25, -7.75, -6.25, -4.75].map((x) => placed('room_mail_bay', x, MARBLE, wall, N, [1, 1, 1], WOODS)),
+    ...[-1, 0, 1].flatMap((i) => [
+      placed('room_phone_stall', 7 + i * 1.066, MARBLE, wall, N, [1, 1, 1], WOODS), placed('room_payphone', 7 + i * 1.066, MARBLE + 0.96, wall - 0.03, N, [1, 1, 1], { paint: 0x5a3b2a, paint_dark: 0x3c261b }),
+    ]),
+  ]);
+}
+
+function topFurniture(kit: Kit, group: THREE.Group, roof: number): void {
+  const { pieces, special } = libraryFurniture(kit, group);
+  pieces(TOP_CARPET, [
+    ...[0, 1, 2, 3, 4].flatMap((i) => [-1, 1].map((s): Piece => ({ kind: 'chair', x: -6.9 + s * 1.27, z: -5.4 + i * 1.1, turn: s > 0 ? 3 : 1 }))),
+    { kind: 'sofa', x: 5.4, z: -5.9, len: 3.4 }, { kind: 'table', x: 5.4, z: -3.6, len: 1.6, dep: 0.9 },
+    { kind: 'desk', x: 7.2, z: 3.6, turn: 2, len: 3, dep: 1.2 }, { kind: 'armchair', x: 5.6, z: 1.95 }, { kind: 'armchair', x: 8.8, z: 1.95 },
+  ]);
+  pieces(SLAB, [
+    { kind: 'coffee', x: -5.7, z: 7.75, turn: 2, len: 1.8 }, { kind: 'bar', x: -3.5, z: 7.7, turn: 2, len: 2.6, dep: 1 },
+    { kind: 'bookcase', x: 5.2, z: 8.2, turn: 2, len: 5 }, { kind: 'globe', x: 9.6, z: 7.6 }, { kind: 'floor_lamp', x: 3.4, z: 5.9 },
+    { kind: 'plant', x: -9.9, z: -7.9 }, { kind: 'plant', x: 9.9, z: -7.9 },
+  ]);
+  pieces(DECK, [{ kind: 'ac', x: -5, z: 10.9 }, { kind: 'ac', x: 5, z: 10.9 }, { kind: 'scope', x: 13.2, z: -11.2, turn: 1 }]);
+  pieces(roof + DECK, [{ kind: 'ac', x: 6.5, z: 7.2 }, { kind: 'scope', x: -9.8, z: -7.8, turn: 3 }]);
+  special([
+    placed('room_board_table', -6.9, TOP_CARPET, -3.2, E, [1, 1, 1], WOODS), placed('room_chair_high', 7.2, TOP_CARPET, 5.5, N, [1, 1, 1], WOODS),
+    placed('room_credenza', 10.1, TOP_CARPET, 5.2, -E, [1, 1, 1], WOODS),
+  ]);
+}
+
 const checker = (a: string, b: string, line: string): Draw => (ctx, w, h) => {
   ctx.fillStyle = a;
   ctx.fillRect(0, 0, w, h);
@@ -82,47 +155,10 @@ const checker = (a: string, b: string, line: string): Draw => (ctx, w, h) => {
   ctx.strokeRect(0, 0, w, h);
 };
 
-export function dressCreditTower(group: THREE.Group, color: number, accent: number): void {
-  const kit = createInteriorKit(group);
-  const { std, box, cyl, light, paint, face, sign } = kit;
-  const m = materials(kit);
+/** The plain furniture that stands in while the models aren't loaded */
+function lobbyBoxes(kit: Kit, m: Materials): void {
+  const { box, cyl, face } = kit;
   const { sofa, plant, table } = furniture(kit, m);
-  towerBody(kit, group, m, W, D, TOP_Y, color, accent);
-  towerFront(kit, m, m.dark, W, D, 2.6, color, 0x8a7040);
-  sign('HARBOR CREDIT TOWER', '', 9, 1.05, 0, 6.1, -D / 2 - 0.12, N, BRONZE, m.brass);
-
-  /* ---------------- the lobby ---------------- */
-  const marble = paint(checker('#d8cfbd', '#b7a98f', 'rgba(70,55,40,0.35)'), 128, 128);
-  if (marble) {
-    marble.wrapS = marble.wrapT = THREE.RepeatWrapping;
-    marble.repeat.set(W / 2, D / 2);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, D - 0.8), new THREE.MeshStandardMaterial({ map: marble, roughness: 0.38 }));
-    floor.rotation.x = -N / 2;
-    floor.position.y = 0.07;
-    floor.receiveShadow = true;
-    group.add(floor);
-  }
-  box(m.carpet, 3, 0.02, 12.6, 0, 0.085, -5.9);
-  for (const s of [-1, 1]) box(m.brass, 0.06, 0.025, 12.6, s * 1.5, 0.086, -5.9);
-  box(m.carpet, 6, 0.02, 6.6, -10.7, 0.085, -5.8);
-  // a coffered ceiling: beams over lit panels
-  box(m.pale, W - 0.8, 0.06, D - 0.8, 0, LOBBY_CEILING - 0.05, 0);
-  for (const x of [-10.8, -3.6, 3.6, 10.8]) box(m.walnut, 0.4, 0.3, D - 0.8, x, LOBBY_CEILING - 0.2, 0);
-  for (const z of [-8.6, -1.6, 5.2]) box(m.walnut, W - 0.8, 0.3, 0.4, 0, LOBBY_CEILING - 0.2, z);
-  for (const x of [-7.2, 0, 7.2]) for (const z of [-5.1, 1.8]) box(m.lamp, 2.6, 0.05, 2.6, x, LOBBY_CEILING - 0.1, z);
-  for (const [x, z] of [[-7.2, -5.1], [7.2, -5.1], [0, 1.8], [-7.2, 1.8], [7.2, 1.8]]) light(0xffe6c0, 15, 19, x, 3.1, z);
-  for (const x of [-7, 7]) light(0xffe6c0, 12, 14, x, 3.4, 10.2);
-  // walnut and brass up the walls and columns
-  for (const s of [-1, 1]) {
-    box(m.walnut, 0.06, 3.4, 11.6, s * 14.57, 1.7, 6.6);
-    box(m.brass, 0.08, 0.06, 11.6, s * 14.56, 3.42, 6.6);
-    for (const z of [-8.6, -1.6]) {
-      box(m.brass, 1.0, 0.16, 1.0, s * 6.6, 0.15, z);
-      box(m.brass, 1.0, 0.1, 1.0, s * 6.6, 3.9, z);
-    }
-  }
-  box(m.walnut, 29, 3.4, 0.06, 0, 1.7, 12.57);
-
   // reception: a fluted walnut desk, a stone top, a lamp, phone and guest book
   box(m.walnut, 1.0, 1.04, 5.5, 10, 0.55, -5);
   for (let i = 0; i < 19; i++) box(m.brass, 0.03, 0.86, 0.04, 9.49, 0.55, -7.6 + i * 0.29);
@@ -132,7 +168,6 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   cyl(m.brass, 0.03, 0.34, 10.1, 1.3, -6.6);
   cyl(m.amber, 0.14, 0.16, 10.1, 1.5, -6.6);
   box(m.walnut, 0.5, 2.1, 4.3, 13.95, 1.05, -5);
-  sign('HARBOR CREDIT', 'EST. 1911', 3.8, 1.1, 14.5, 3.0, -5, -E, BRONZE, m.brass);
 
   // turnstiles
   for (const x of [-3, -1, 1, 3]) {
@@ -154,8 +189,7 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
     ctx.font = 'bold 44px Georgia';
     ctx.fillText('DIRECTORY', w / 2, 58);
     ctx.font = 'bold 27px Arial';
-    const rows = [['R', 'HELIPAD'], ['10', 'EXECUTIVE FLOOR & TERRACE'], ['2-9', 'HARBOR CREDIT  STAFF ONLY'], ['1', 'LOBBY  MAIL  TELEPHONES']];
-    rows.forEach(([no, name], i) => {
+    DIRECTORY.forEach(([no, name], i) => {
       ctx.textAlign = 'left';
       ctx.fillText(no, 34, 130 + i * 62);
       ctx.fillText(name, 108, 130 + i * 62, w - 130);
@@ -170,24 +204,6 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
   for (const [x, z, a] of [[-10.4, -6.1, 0.3], [-9.9, -5.8, -0.5]]) box(m.cream, 0.3, 0.02, 0.4, x, 0.475, z).rotation.y = a;
   plant(-13.5, -11.4, 0.46);
   plant(13.5, -11.4, 0.46);
-
-  // the elevator bank: brass-framed doors of the two cars that only serve the staff floors
-  for (const s of [-1, 1]) {
-    const x = s * 4.3;
-    box(m.brass, 2.1, 2.9, 0.08, x, 1.45, 5.48);
-    for (const l of [-1, 1]) box(m.steel, 0.86, 2.56, 0.06, x + l * 0.44, 1.3, 5.43);
-    face((ctx, w, h) => {
-      ctx.fillStyle = '#14100d';
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#ffb648';
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 66px Arial';
-      ctx.fillText('2 - 9  STAFF', w / 2, h * 0.72, w - 40);
-    }, 1.6, 0.32, x, 3.12, 5.47, N, true);
-  }
-  box(std(0xcfc6b4, 0.82, 0.12), 1.6, LOBBY_CEILING - 2.6, 0.22, 0, (LOBBY_CEILING + 2.6) / 2, CAB.z - CAB.depth / 2);
-  sign('HARBOR CREDIT TOWER', '', 6.4, 0.66, 0, 4.2, 5.42, N, BRONZE, m.brass);
-
   // mail boxes and pay phones behind the elevators
   box(m.brass, 6, 1.9, 0.44, -7, 1.05, 12.3);
   for (let i = 0; i < 12; i++) for (let j = 0; j < 5; j++) box(m.dark, 0.42, 0.28, 0.02, -9.7 + i * 0.49, 0.42 + j * 0.34, 12.07);
@@ -196,39 +212,11 @@ export function dressCreditTower(group: THREE.Group, color: number, accent: numb
     box(m.steel, 0.34, 0.5, 0.14, x, 1.4, 12.1);
     box(m.black, 0.08, 0.26, 0.08, x - 0.12, 1.42, 12.0);
   }
-  sign('TELEPHONES', '', 2, 0.34, 7, 2.5, 12.5, N, BRONZE, m.brass);
-  sign('MAIL', '', 1.2, 0.34, -7, 2.5, 12.5, N, BRONZE, m.brass);
-  mergeStatic(group, m.glass);
 }
 
-export function dressCreditTowerTop(group: THREE.Group, color: number, accent: number): void {
-  const kit = createInteriorKit(group);
-  const { std, box, cyl, light, face, sign } = kit;
-  const m = materials(kit);
+function topBoxes(kit: Kit, m: Materials, group: THREE.Group, H: number): void {
+  const { std, box, cyl } = kit;
   const { sofa, plant, table, scope } = furniture(kit, m);
-  const wall = std(color, 0.84, 0.06);
-  const H = 6;
-
-  towerCrown(kit, m, CROWN_W, CROWN_D, color, accent);
-
-  /* ---------------- the executive floor ---------------- */
-  box(m.carpet, 6.4, 0.02, 9, -6.9, 0.075, -3);
-  box(m.carpet, 6.6, 0.02, 5.4, 5.8, 0.075, -4.7);
-  box(m.pale, CROWN_W - 0.6, 0.08, CROWN_D - 0.6, 0, TOP_CEILING, 0);
-  for (const x of [-6.9, 0, 6.6]) for (const z of [-4.6, 1.2]) box(m.lamp, 1.7, 0.04, 0.5, x, TOP_CEILING - 0.05, z);
-  for (const [x, z] of [[-6.9, -3], [6.2, -4], [6.2, 3.4], [-4.4, 5]]) light(0xffe4c0, 12, 15, x, 2.7, z);
-
-  box(std(0xcfc6b4, 0.82, 0.12), 1.6, TOP_CEILING - 2.6, 0.22, 0, (TOP_CEILING + 2.6) / 2, CAB.z - CAB.depth / 2);
-  for (const x of [-9, -3.4, 3.4, 9]) box(m.walnut, 0.24, 0.2, CROWN_D - 0.6, x, TOP_CEILING - 0.12, 0);
-  for (const z of [-7.2, -2, 3.6]) box(m.walnut, CROWN_W - 0.6, 0.2, 0.24, 0, TOP_CEILING - 0.12, z);
-  // a runner from the elevator to the terrace doors, with the bank's seal set in it
-  box(m.carpet, 2.6, 0.02, 12.4, 0, 0.076, -2.4);
-  for (const s of [-1, 1]) box(m.brass, 0.05, 0.022, 12.4, s * 1.3, 0.077, -2.4);
-  cyl(m.brass, 1.05, 0.02, 0, 0.086, -1.6, 'y', 32);
-  cyl(m.dark, 0.95, 0.03, 0, 0.09, -1.6, 'y', 32);
-  for (const [w, x] of [[0.14, -0.34], [0.14, 0], [0.14, 0.34]]) box(m.cream, w, 0.03, 0.72, x, 0.105, -1.6);
-  for (const z of [-2.06, -1.14]) box(m.cream, 1.1, 0.03, 0.12, 0, 0.105, z);
-
   // the boardroom
   table(1.7, 5.6, 0.78, -6.9, -3.2);
   for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
@@ -263,30 +251,7 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   box(m.leather, 0.8, 0.14, 0.8, 7.2, 0.5, 5.5);
   box(m.leather, 0.8, 0.85, 0.14, 7.2, 0.98, 5.88);
   for (const s of [-1, 1]) box(m.walnut, 0.08, 0.08, 0.6, 7.2 + s * 0.42, 0.76, 5.5);
-  // a walnut wall behind the books, with the founder's portrait over them
-  box(m.walnut, 5.6, TOP_CEILING, 0.12, 5.2, TOP_CEILING / 2, 8.5);
-  box(m.brass, 1.4, 1.5, 0.06, 5.2, 3.3, 8.42);
-  face((ctx, w, h) => {
-    ctx.fillStyle = '#2c3a33';
-    ctx.fillRect(0, 0, w, h);
-    const blob = (c: string, x: number, y: number, rx: number, ry: number) => {
-      ctx.fillStyle = c;
-      ctx.beginPath();
-      ctx.ellipse(x * w, y * h, rx * w, ry * h, 0, 0, 7);
-      ctx.fill();
-    };
-    blob('#1d1a1e', 0.5, 1.02, 0.4, 0.36);
-    blob('#e9e2d2', 0.5, 0.78, 0.1, 0.12);
-    blob('#d8a67e', 0.5, 0.44, 0.16, 0.22);
-    blob('#8d8a86', 0.5, 0.25, 0.18, 0.09);
-    blob('#8d8a86', 0.5, 0.53, 0.1, 0.03);
-    ctx.fillStyle = '#7a2028';
-    ctx.fillRect(w * 0.48, h * 0.78, w * 0.04, h * 0.22);
-  }, 1.24, 1.34, 5.2, 3.3, 8.38, N);
-  // the office round the desk: a rug, two visitors' chairs, a credenza, a globe, a standing lamp
-  box(m.carpet, 6.6, 0.02, 5.4, 7.0, 0.075, 4.2);
-  box(m.brass, 6.2, 0.022, 5.0, 7.0, 0.0755, 4.2);
-  box(m.carpet, 6.1, 0.024, 4.9, 7.0, 0.076, 4.2);
+  // two visitors' chairs, a credenza, a globe, a standing lamp and the books
   for (const x of [5.6, 8.8]) {
     box(m.leather, 0.72, 0.2, 0.7, x, 0.4, 2.0);
     box(m.leather, 0.72, 0.55, 0.14, x, 0.72, 1.7);
@@ -316,23 +281,165 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   for (const x of [2.72, 7.68]) box(m.walnut, 0.06, 2.3, 0.5, x, 1.15, 8.22);
   plant(-9.9, -7.9, 0.38);
   plant(9.9, -7.9, 0.38);
-  sign('EXECUTIVE FLOOR', '', 2.6, 0.34, 0, 3.5, CAB.z - CAB.depth / 2 - 0.15, N, BRONZE, m.brass);
-
-  /* ---------------- the terrace ---------------- */
-  towerTerrace(kit, m, W, D);
+  // the terrace and the roof
   for (const s of [-1, 1]) {
     box(m.steel, 3, 1.5, 1.8, s * 5, 0.78, 10.9);
     for (let i = 0; i < 7; i++) box(m.black, 2.6, 0.05, 0.02, s * 5, 0.4 + i * 0.16, 9.99);
   }
   scope(13.2, -11.2, -2.3, 0);
+  box(m.steel, 3, 1.3, 1.8, 6.5, H + 0.68, 7.2);
+  cyl(m.black, 0.6, 0.06, 6.5, H + 1.36, 7.2, 'y', 18);
+  scope(-9.8, -7.8, 2.4, H);
+}
+
+export function dressCreditTower(group: THREE.Group, color: number, accent: number): void {
+  const kit = createInteriorKit(group);
+  const { std, box, cyl, light, paint, face, sign } = kit;
+  const m = materials(kit);
+  towerBody(kit, group, m, W, D, TOP_Y, color, accent);
+  towerFront(kit, m, m.dark, W, D, 2.6, color, 0x8a7040);
+  sign('HARBOR CREDIT TOWER', '', 9, 1.05, 0, 6.1, -D / 2 - 0.12, N, BRONZE, m.brass);
+
+  /* ---------------- the lobby ---------------- */
+  const marble = paint(checker('#d8cfbd', '#b7a98f', 'rgba(70,55,40,0.35)'), 128, 128);
+  if (marble) {
+    marble.wrapS = marble.wrapT = THREE.RepeatWrapping;
+    marble.repeat.set(W / 2, D / 2);
+    marble.anisotropy = 8;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, D - 0.8), new THREE.MeshStandardMaterial({ map: marble, roughness: 0.38 }));
+    floor.rotation.x = -N / 2;
+    floor.position.y = 0.07;
+    floor.receiveShadow = true;
+    group.add(floor);
+  }
+  box(m.carpet, 3, 0.02, 12.6, 0, 0.085, -5.9);
+  for (const s of [-1, 1]) box(m.brass, 0.06, 0.025, 12.6, s * 1.5, 0.086, -5.9);
+  box(m.carpet, 6, 0.02, 6.6, -10.7, 0.085, -5.8);
+  // a coffered ceiling: beams over lit panels
+  patternedCeiling(kit, 'plaster', 0xe6dfcf, W - 0.8, D - 0.8, 0.06, LOBBY_CEILING - 0.05);
+  for (const x of [-10.8, -3.6, 3.6, 10.8]) box(m.walnut, 0.4, 0.3, D - 0.8, x, LOBBY_CEILING - 0.2, 0);
+  for (const z of [-8.6, -1.6, 5.2]) box(m.walnut, W - 0.8, 0.3, 0.4, 0, LOBBY_CEILING - 0.2, z);
+  for (const x of [-7.2, 0, 7.2]) for (const z of [-5.1, 1.8]) {
+    box(m.lamp, 2.6, 0.05, 2.6, x, LOBBY_CEILING - 0.1, z);
+    for (const s of [-1, 1]) {
+      box(m.brass, 0.1, 0.1, 2.8, x + s * 1.35, LOBBY_CEILING - 0.12, z);
+      box(m.brass, 2.6, 0.1, 0.1, x, LOBBY_CEILING - 0.12, z + s * 1.35);
+      for (const [w, d, dx, dz] of [[0.05, 2.6, s * 0.44, 0], [2.6, 0.05, 0, s * 0.44]]) box(m.brass, w, 0.05, d, x + dx, LOBBY_CEILING - 0.125, z + dz);
+    }
+  }
+  for (const [x, z] of [[-7.2, -5.1], [7.2, -5.1], [0, 1.8], [-7.2, 1.8], [7.2, 1.8]]) light(0xffe6c0, 15, 19, x, 3.1, z);
+  for (const x of [-7, 7]) light(0xffe6c0, 12, 14, x, 3.4, 10.2);
+  // walnut and brass up the walls and columns
+  for (const s of [-1, 1]) {
+    box(m.walnut, 0.06, 3.4, 11.6, s * 14.57, 1.7, 6.6);
+    box(m.brass, 0.08, 0.06, 11.6, s * 14.56, 3.42, 6.6);
+    for (const z of [-8.6, -1.6]) {
+      box(m.brass, 1.0, 0.16, 1.0, s * 6.6, 0.15, z);
+      box(m.brass, 1.0, 0.1, 1.0, s * 6.6, 3.9, z);
+    }
+  }
+  box(m.walnut, 29, 3.4, 0.06, 0, 1.7, 12.57);
+
+  fitOutTower(group, {
+    tones: TONES, W, D, ceiling: LOBBY_CEILING, cabZ: CAB.z, core: { half: 7, front: 1.4, back: 1.7 }, lobby: true, pieces: [], prints: ['portrait', 'city', 'yacht', 'certificate'],
+    columns: [-6.6, 6.6].flatMap((x) => [-8.6, -1.6].map((z): [number, number, number] => [x, z, 0.45])),
+    covered: [['back', -10.1, -3.9, 0, 2.75], ['back', 5.4, 8.6, 0, 2.75]], lamps: [-7.2, 0, 7.2].flatMap((x) => [-5.1, 1.8].map((z): [number, number] => [x, z])),
+  });
+
+  if (hasRoomArt()) lobbyFurniture(kit, group);
+  else lobbyBoxes(kit, m);
+  sign('HARBOR CREDIT', 'EST. 1911', 3.8, 1.1, 14.5, 3.0, -5, -E, BRONZE, m.brass);
+
+  // the elevator bank: brass-framed doors of the two cars that only serve the staff floors
+  for (const s of [-1, 1]) {
+    const x = s * 4.3;
+    box(m.brass, 2.1, 2.9, 0.08, x, 1.45, 5.48);
+    for (const l of [-1, 1]) box(m.steel, 0.86, 2.56, 0.06, x + l * 0.44, 1.3, 5.43);
+    face((ctx, w, h) => {
+      ctx.fillStyle = '#14100d';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ffb648';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 66px Arial';
+      ctx.fillText('2 - 9  STAFF', w / 2, h * 0.72, w - 40);
+    }, 1.6, 0.32, x, 3.12, 5.47, N, true);
+  }
+  box(std(0xcfc6b4, 0.82, 0.12), 1.6, LOBBY_CEILING - 2.6, 0.22, 0, (LOBBY_CEILING + 2.6) / 2, CAB.z - CAB.depth / 2);
+  sign('HARBOR CREDIT TOWER', '', 6.4, 0.66, 0, 4.2, 5.42, N, BRONZE, m.brass);
+
+  sign('TELEPHONES', '', 2, 0.34, 7, 2.5, 12.5, N, BRONZE, m.brass);
+  sign('MAIL', '', 1.2, 0.34, -7, 2.5, 12.5, N, BRONZE, m.brass);
+  mergeStatic(group, m.glass);
+}
+
+export function dressCreditTowerTop(group: THREE.Group, color: number, accent: number): void {
+  const kit = createInteriorKit(group);
+  const { std, box, cyl, light, face, sign } = kit;
+  const m = materials(kit);
+  const wall = std(color, 0.84, 0.06);
+  const H = 6;
+
+  towerCrown(kit, m, CROWN_W, CROWN_D, color, accent);
+
+  /* ---------------- the executive floor ---------------- */
+  box(m.carpet, 6.4, 0.02, 9, -6.9, 0.075, -3);
+  box(m.carpet, 6.6, 0.02, 5.4, 5.8, 0.075, -4.7);
+  box(m.pale, CROWN_W - 0.6, 0.08, CROWN_D - 0.6, 0, TOP_CEILING, 0);
+  for (const x of [-6.9, 0, 6.6]) for (const z of [-4.6, 1.2]) box(m.lamp, 1.7, 0.04, 0.5, x, TOP_CEILING - 0.05, z);
+  for (const [x, z] of [[-6.9, -3], [6.2, -4], [6.2, 3.4], [-4.4, 5]]) light(0xffe4c0, 12, 15, x, 2.7, z);
+
+  box(std(0xcfc6b4, 0.82, 0.12), 1.6, TOP_CEILING - 2.6, 0.22, 0, (TOP_CEILING + 2.6) / 2, CAB.z - CAB.depth / 2);
+  for (const x of [-9, -3.4, 3.4, 9]) box(m.walnut, 0.24, 0.2, CROWN_D - 0.6, x, TOP_CEILING - 0.12, 0);
+  for (const z of [-7.2, -2, 3.6]) box(m.walnut, CROWN_W - 0.6, 0.2, 0.24, 0, TOP_CEILING - 0.12, z);
+  // a runner from the elevator to the terrace doors, with the bank's seal set in it
+  box(m.carpet, 2.6, 0.02, 12.4, 0, 0.076, -2.4);
+  for (const s of [-1, 1]) box(m.brass, 0.05, 0.022, 12.4, s * 1.3, 0.077, -2.4);
+  cyl(m.brass, 1.05, 0.02, 0, 0.086, -1.6, 'y', 32);
+  cyl(m.dark, 0.95, 0.03, 0, 0.09, -1.6, 'y', 32);
+  for (const [w, x] of [[0.14, -0.34], [0.14, 0], [0.14, 0.34]]) box(m.cream, w, 0.03, 0.72, x, 0.105, -1.6);
+  for (const z of [-2.06, -1.14]) box(m.cream, 1.1, 0.03, 0.12, 0, 0.105, z);
+
+  fitOutTower(group, {
+    tones: TONES, W: CROWN_W, D: CROWN_D, ceiling: TOP_CEILING - 0.04, cabZ: CAB.z, core: { half: 1.6, front: 1.3, back: 1.4 }, lobby: false, pieces: [], prints: ['yacht', 'city', 'portrait'],
+    lamps: [-6.9, 0, 6.6].flatMap((x) => [-4.6, 1.2].map((z): [number, number] => [x, z])),
+  });
+
+  if (hasRoomArt()) topFurniture(kit, group, H);
+  else topBoxes(kit, m, group, H);
+  // a walnut wall behind the books, with the founder's portrait over them
+  box(m.walnut, 5.6, TOP_CEILING, 0.12, 5.2, TOP_CEILING / 2, 8.5);
+  box(m.brass, 1.4, 1.5, 0.06, 5.2, 3.3, 8.42);
+  face((ctx, w, h) => {
+    ctx.fillStyle = '#2c3a33';
+    ctx.fillRect(0, 0, w, h);
+    const blob = (c: string, x: number, y: number, rx: number, ry: number) => {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.ellipse(x * w, y * h, rx * w, ry * h, 0, 0, 7);
+      ctx.fill();
+    };
+    blob('#1d1a1e', 0.5, 1.02, 0.4, 0.36);
+    blob('#e9e2d2', 0.5, 0.78, 0.1, 0.12);
+    blob('#d8a67e', 0.5, 0.44, 0.16, 0.22);
+    blob('#8d8a86', 0.5, 0.25, 0.18, 0.09);
+    blob('#8d8a86', 0.5, 0.53, 0.1, 0.03);
+    ctx.fillStyle = '#7a2028';
+    ctx.fillRect(w * 0.48, h * 0.78, w * 0.04, h * 0.22);
+  }, 1.24, 1.34, 5.2, 3.3, 8.38, N);
+  // the rug under the chairman's desk
+  box(m.carpet, 6.6, 0.02, 5.4, 7.0, 0.075, 4.2);
+  box(m.brass, 6.2, 0.022, 5.0, 7.0, 0.0755, 4.2);
+  box(m.carpet, 6.1, 0.024, 4.9, 7.0, 0.076, 4.2);
+  sign('EXECUTIVE FLOOR', '', 2.6, 0.34, 0, 3.5, CAB.z - CAB.depth / 2 - 0.15, N, BRONZE, m.brass);
+
+  /* ---------------- the terrace ---------------- */
+  towerTerrace(kit, m, W, D);
 
   /* ---------------- the helipad ---------------- */
   const tar = std(0x4b4f52, 0.95);
   box(tar, CROWN_W - 0.6, 0.03, CROWN_D - 0.6, 0, H + 0.015, 0);
   towerHelipad(kit, group, accent, m.amber, -2.6, 5.5);
   towerRoofHouse(kit, m, wall, CAB.z - CAB.depth / 2);
-  box(m.steel, 3, 1.3, 1.8, 6.5, H + 0.68, 7.2);
-  cyl(m.black, 0.6, 0.06, 6.5, H + 1.36, 7.2, 'y', 18);
   const red = std(0xb8402f, 0.6);
   box(red, 2.4, 1.15, 0.9, -5, H + 0.6, 7.7);
   sign('FIRE EQUIPMENT', '', 1.8, 0.34, -5, H + 0.7, 7.22, N, { bg: '#b8402f', fg: '#ffffff', trim: '#ffffff' }, red);
@@ -342,6 +449,5 @@ export function dressCreditTowerTop(group: THREE.Group, color: number, accent: n
   sock.rotation.z = E - 0.2;
   sock.position.set(9.65, H + 2.75, -8.3);
   group.add(sock);
-  scope(-9.8, -7.8, 2.4, H);
   mergeStatic(group, m.glass);
 }

@@ -222,8 +222,8 @@ class PuffField {
     }
   }
 
-  /** Build the camera-facing instance matrices for the current lens. */
-  compose(camera: THREE.Camera): void {
+  /** Build the camera-facing instance matrices for the current lens. Puffs within `clear` metres of it aren't drawn. */
+  compose(camera: THREE.Camera, clear = 0): void {
     camera.getWorldQuaternion(this.q);
     const alpha = this.alpha.array as Float32Array;
     for (let i = 0; i < MAX_PUFFS; i++) {
@@ -243,6 +243,7 @@ class PuffField {
       const k = i * 3;
       this.roll.setFromAxisAngle(this.fwd, this.spin[i] + t * 0.8);
       this.p.set(this.pos[k], this.pos[k + 1], this.pos[k + 2]);
+      if (clear) alpha[i] *= THREE.MathUtils.clamp(this.p.distanceTo(camera.position) - size / 2 - clear, 0, 1);
       this.s.set(size, size, size);
       this.mesh.setMatrixAt(i, this.m.compose(this.p, this.roll.premultiply(this.q), this.s));
     }
@@ -376,6 +377,7 @@ export class FeedbackFx {
   private puffs = new PuffField();
   private layer: HTMLDivElement;
   private toastEl: HTMLDivElement;
+  private screenOpen = false;
   private toast: { t0: number; dur: number } | null = null;
   private walletDeltaEl: HTMLDivElement;
   private lastSimSec: number | null = null;
@@ -385,7 +387,7 @@ export class FeedbackFx {
   private bills: Bill[] = [];
   private items = new Map<string, ItemMemo>();
   private tweens = new Map<string, Tween>();
-  private vehMemo = new Map<string, { speed: number; grounded: boolean }>();
+  private vehMemo = new Map<string, { speed: number; grounded: boolean; fall: number }>();
   private rings: { mesh: THREE.Mesh; t0: number; life: number; peak: number }[] = [];
   private ringMat = new THREE.MeshBasicMaterial({ color: 0x4ff0b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   private slotMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, depthWrite: false, fog: false });
@@ -500,6 +502,7 @@ export class FeedbackFx {
   public update(snap: SimSnapshot, simSec: number, itemRigs: Map<string, ItemRig>, vehicleRigs: Map<string, VehicleRig>, camPos: THREE.Vector3): void {
     const dt = this.lastSimSec === null ? 0 : Math.min(0.3, Math.max(0, simSec - this.lastSimSec));
     this.lastSimSec = simSec;
+    this.screenOpen = snap.screen !== null && snap.screen !== undefined;
     this.syncCargo(snap, simSec, itemRigs, vehicleRigs);
     this.updateSlotPreview(snap, simSec, itemRigs, vehicleRigs);
     if (dt > 0) {
@@ -525,12 +528,12 @@ export class FeedbackFx {
   }
 
   /** Call after the camera has its final pose for the frame: puffs face the lens, toast/payout/speed pass. */
-  public updateOverlay(camera: THREE.Camera, simSec: number): void {
+  public updateOverlay(camera: THREE.Camera, simSec: number, insideCar = false): void {
     const host = this.layer.parentElement;
     const W = host?.clientWidth || window.innerWidth;
     const H = host?.clientHeight || window.innerHeight;
     camera.updateMatrixWorld();
-    this.puffs.compose(camera);
+    this.puffs.compose(camera, insideCar ? 1.6 : 0); // no smoke in the cabin
     this.updateRings(simSec);
     this.updateSpeedPass(camera, simSec, W / Math.max(1, H));
     this.updateToast(simSec);
@@ -567,9 +570,14 @@ export class FeedbackFx {
     const age = t ? simSec - t.t0 : -1;
     // Key moments get the stage: the other HUD panels step back while a cue is up (the wallet stays, bills land there).
     const moment = !!(t && age >= 0 && age <= t.dur); // ends with the headline, so the wallet's landing shows at full brightness
-    document.body.classList.toggle('hh-moment', moment);
+    document.body.classList.toggle('hh-moment', moment && !this.screenOpen);
     if (!t || age > t.dur || age < -0.01) {
       this.toast = null;
+      this.toastEl.style.display = 'none';
+      return;
+    }
+    // never over an open item screen, which would hide its text and buttons; the wallet still shows the gain
+    if (this.screenOpen) {
       this.toastEl.style.display = 'none';
       return;
     }
@@ -913,6 +921,23 @@ export class FeedbackFx {
       r.mesh.scale.set(s, 1, s);
       (r.mesh.material as THREE.MeshBasicMaterial).opacity = r.peak * (1 - t) * (1 - t);
       r.mesh.visible = true;
+    }
+  }
+
+  /** Tyre smoke punched out low to both sides of a car coming down hard, carried along with it (`thud` 0..1). */
+  private landingDust(v: VehicleState, thud: number): void {
+    for (let i = 0, n = Math.round(6 + 10 * thud); i < n; i++) {
+      const side = i % 2 ? 1 : -1;
+      const along = -1.3 + (Math.random() - 0.5) * 0.8; // at the rear tyres
+      const out = side * (0.8 + Math.random() * 0.3);
+      const throwOut = side * (1.5 + 3.5 * thud * Math.random());
+      const carry = 0.6 + Math.random() * 0.25;
+      const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+      this.puffs.emit(
+        v.pos.x + rx * out - rz * along, v.pos.y + 0.12, v.pos.z + rz * out + rx * along,
+        v.vel.x * carry + rx * throwOut, 0.3 + Math.random() * (0.5 + thud), v.vel.z * carry + rz * throwOut,
+        0.3 + Math.random() * 0.25, 0.15, 0.4 + 0.35 * thud, TYRE_SMOKE, 0.3 + 0.15 * thud
+      );
     }
   }
 
@@ -1289,10 +1314,12 @@ export class FeedbackFx {
   private emitVehiclePuffs(vehicles: VehicleState[], vehicleRigs: Map<string, VehicleRig>, dt: number, camPos: THREE.Vector3): void {
     for (const v of vehicles) {
       const rig = vehicleRigs.get(v.id);
-      const memo = this.vehMemo.get(v.id) ?? { speed: Math.abs(v.speed), grounded: v.grounded };
+      const memo = this.vehMemo.get(v.id) ?? { speed: Math.abs(v.speed), grounded: v.grounded, fall: 0 };
       const speed = Math.abs(v.speed);
       const accel = (speed - memo.speed) / dt;
       const landed = v.grounded && !memo.grounded;
+      const thud = landed ? THREE.MathUtils.clamp((memo.fall - 2) / 8, 0, 1) : 0;
+      memo.fall = -v.vel.y;
       memo.speed = speed;
       memo.grounded = v.grounded;
       this.vehMemo.set(v.id, memo);
@@ -1307,7 +1334,8 @@ export class FeedbackFx {
       const fz = Math.cos(v.yaw);
       const sk = vehicleSpeedK(v);
 
-      if (running) {
+      // on a ramp's lip and in the air the car leaves its own exhaust behind, where it would hang like balls in the sky
+      if (running && v.grounded && Math.abs(v.vel.y) < 2.5) {
         // Exhaust: a lazy idle trickle, a fat burst on hard throttle, a steady stream at speed.
         // At speed the puffs are dragged along in the car's slipstream, so they hang just off the
         // tailpipe instead of being left behind under the lens.
@@ -1336,6 +1364,7 @@ export class FeedbackFx {
       }
 
       if (!v.grounded) continue;
+      if (thud > 0) this.landingDust(v, thud);
       // Rear tyres: white smoke while drifting, and at speed a trail of road grit kicked up off the tread that
       // rides the slipstream for a car length or two, swelling and spreading as it falls behind; a burst on landing.
       let rate = 0;
@@ -1364,7 +1393,7 @@ export class FeedbackFx {
         carry = 0.55 + 0.2 * k;
         drag = 2.2;
       }
-      const n = emitCount(rate, dt) + (landed && speed > 5 ? 14 : 0);
+      const n = emitCount(rate, dt) + (landed && speed > 5 ? 4 : 0);
       for (let k = 0; k < n; k++) {
         const pre = Math.random() * dt;
         const wheel = rig.rearWheelLocal[k % rig.rearWheelLocal.length];

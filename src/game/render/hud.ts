@@ -6,10 +6,12 @@ import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
+import { crewMarkers } from './crewMarkers';
+import { clearOfPanels } from './edgeArrow';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
 import { ItemScreenUI } from './itemScreens';
-import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP, handLabel } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { gunAmmoText, GUNS, isGun } from '../data/gunConfig';
 import type {
@@ -26,6 +28,7 @@ import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { Vector3, type Camera } from 'three';
+import type { QualityPresetId } from './graphicsQuality';
 
 export interface HudCallbacks {
   onToggleCamera: () => void;
@@ -39,6 +42,7 @@ export interface HudCallbacks {
   onPayDebt: () => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
+  onSetQuality?: (id: QualityPresetId) => void;
 }
 
 /** Event-feed lines are shown for this long after they appear, fading out over the last EVENT_FADE_SEC. */
@@ -210,6 +214,9 @@ export class GameHUD {
   public phoneOpen = false;
   private helpVisible = false;
   private debugVisible = false;
+  private qualityTag = 'AUTO';
+  private lastFps = 0;
+  private gfxMetaEl: HTMLSpanElement | null = null;
   private latestSnap: SimSnapshot | null = null;
   private objSig = '';
   private lastHeat = -1;
@@ -359,6 +366,15 @@ export class GameHUD {
     this.helpModal.style.display = 'none';
     this.helpModal.innerHTML = `
       <div class="sr-modal-head"><span>HARBOR HEAT '86 // FIELD MANUAL</span><button class="sr-btn sr-btn-sm" id="sr-help-close">CLOSE [H]</button></div>
+      <div class="sr-help-gfx">
+        <span class="sr-help-gfx-lbl">GRAPHICS</span>
+        <div class="sr-help-gfx-btns">
+          <button class="sr-btn sr-btn-sm" data-quality="low">LOW</button>
+          <button class="sr-btn sr-btn-sm" data-quality="medium">MEDIUM</button>
+          <button class="sr-btn sr-btn-sm" data-quality="high">HIGH</button>
+        </div>
+        <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
+      </div>
       <div class="sr-help-grid">
         <div><b>W / S / A / D</b></div><div>Drive / Steer · On foot: Walk + Strafe, Mouse to look (click the game once to capture the mouse, on foot and driving; Esc to release)</div>
         <div><b>ALT (hold)</b></div><div>Driving: look around with the mouse; let go and the camera swings back behind the car</div>
@@ -372,11 +388,39 @@ export class GameHUD {
         <div><b>X</b></div><div>Hold to mask up for weapons and heists. Remove inside your hideout.</div>
         <div><b>P / M / B</b></div><div>Burner Phone [P] · GPS World Map [M] · Place hideout items [B]</div>
         <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
+        <div><b>, / .</b></div><div>In a vehicle: Previous / Next radio station. Volume is on the phone, under Radio</div>
       </div>
       <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (East Waterfront)!</div>
     `;
     this.root.appendChild(this.helpModal);
     this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
+    this.gfxMetaEl = this.helpModal.querySelector('#sr-help-gfx-meta');
+    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.quality as QualityPresetId | undefined;
+        if (id) callbacks.onSetQuality?.(id);
+      });
+    });
+  }
+
+  public setGraphicsQuality(id: QualityPresetId, tag?: string): void {
+    if (tag) this.qualityTag = tag;
+    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      btn.classList.toggle('sr-btn-active', btn.dataset.quality === id);
+    });
+    this.refreshGfxMeta(true);
+  }
+
+  public setFps(fps: number): void {
+    if (fps === this.lastFps) return;
+    this.lastFps = fps;
+    if (this.helpVisible) this.refreshGfxMeta(false);
+  }
+
+  private refreshGfxMeta(force: boolean): void {
+    if (!this.gfxMetaEl || (!force && !this.helpVisible)) return;
+    const fpsText = this.lastFps > 0 ? `${this.lastFps} FPS` : '-- FPS';
+    this.gfxMetaEl.textContent = `${fpsText} · ${this.qualityTag}`;
   }
 
   public isAnyModalBlockingPointer(): boolean {
@@ -403,6 +447,7 @@ export class GameHUD {
     }
     this.helpModal.style.display = this.helpVisible ? 'block' : 'none';
     this.keyHints.classList.toggle('sr-keyhints-help', this.helpVisible);
+    if (this.helpVisible) this.refreshGfxMeta(true);
   }
 
   public toggleDebugBar(): void {
@@ -451,6 +496,12 @@ export class GameHUD {
       distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
     }
 
+    // spots friends pinned (#398)
+    const crewPins = crewMarkers(snap.peers, wp).flatMap(({ pin, color }) => pin ? [{
+      color,
+      rel: (((Math.atan2(pin.x - snap.localAgent.pos.x, snap.localAgent.pos.z - pin.z) * 180) / Math.PI - deg + 540) % 360) - 180,
+    }] : []);
+
     setHtml(this.compassBar, `
       <div class="sr-cmp-row">
         <span class="sr-cardinal"><b>${cardinal}</b>${String(Math.round(deg) % 360).padStart(3, '0')}°</span>
@@ -458,7 +509,7 @@ export class GameHUD {
         <span class="sr-heat-wrap ${heat >= 3 ? 'sr-heat-hot' : ''} ${heatFlash ? 'sr-heat-flash' : ''}" title="${cooling ? `Police heat ${heat}/5: it cools down while you stay in the Safe Zone` : `Police heat ${heat}/5`}"><span class="sr-heat-lbl">${heatLabel}</span>${heatPips}</span>
         ${snap.inOutskirts ? '<span class="sr-zone sr-zone-safe">SAFE ZONE</span>' : '<span class="sr-zone sr-zone-city">CITY</span>'}
       </div>
-      ${this.renderTape(deg, relBearing)}
+      ${this.renderTape(deg, relBearing, crewPins)}
     `);
     const alerts: string[] = [];
     if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE: HEAT COOLS DOWN HERE</span>');
@@ -489,7 +540,7 @@ export class GameHUD {
       objKicker = 'SMUGGLING RUN';
       const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
       objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-      objSub = `${airborne ? 'Under 90 m &amp; 150 km/h · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
+      objSub = `${airborne ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
       objTone = 'job';
     } else if (fj) {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
@@ -666,7 +717,7 @@ export class GameHUD {
         let sub = 'EMPTY';
         if (it) {
           if (isGun(it.kind)) sub = !snap.localAgent.masked ? 'Hidden · Hold [X]' : `${snap.localAgent.reload?.gunId === it.id ? 'Reloading' : gunAmmoText(it)} · ${it.suppressor === 'fitted' ? 'Silent ' : ''}${GUNS[it.kind].shortLabel}`; // ammo first: the slot cuts off long names
-          else sub = it.label;
+          else sub = handLabel(it);
         }
         return `<div class="sr-slot ${active ? 'sr-slot-active' : ''} ${it ? '' : 'sr-slot-empty'}"><span class="sr-slot-num">${idx + 1}</span><span class="sr-slot-label">${esc(sub)}</span></div>`;
       })
@@ -722,7 +773,7 @@ export class GameHUD {
   }
 
   /** Heading tape: ±75° of ticks around the current heading, with the objective as a large chevron (clamped to the edge when outside the tape). */
-  private renderTape(deg: number, rel: number | null): string {
+  private renderTape(deg: number, rel: number | null, crewPins: { color: string; rel: number }[]): string {
     const span = 150;
     const half = span / 2;
     const names: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
@@ -734,6 +785,10 @@ export class GameHUD {
       parts.push(name
         ? `<span class="sr-tape-lbl ${name.length === 1 ? 'sr-tape-major' : ''}" style="left:${pct.toFixed(2)}%">${name}</span>`
         : `<span class="sr-tape-tick" style="left:${pct.toFixed(2)}%"></span>`);
+    }
+    for (const pin of crewPins) {
+      const at = Math.max(-half + 3, Math.min(half - 3, pin.rel));
+      parts.push(`<span class="sr-tape-crew" style="left:${(((at + half) / span) * 100).toFixed(2)}%;color:${pin.color}"><svg viewBox="0 0 10 14"><path d="M5 13 L1.2 7 A4.2 4.2 0 1 1 8.8 7 Z" fill="currentColor" stroke="#05020a" stroke-width="1"/></svg></span>`);
     }
     if (rel !== null) {
       const off = Math.abs(rel) > half - 6;
@@ -827,7 +882,8 @@ export class GameHUD {
     const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? bottom : top) - cy) / uy : Infinity;
     const t = Math.min(tx, ty);
     const px = cx + ux * t;
-    const py = cy + uy * t;
+    const map = host.querySelector('.sr-gps');
+    const py = map ? clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), map.getBoundingClientRect()) : cy + uy * t;
     const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
     const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
     this.edgeArrow.classList.remove('sr-edge-pin', 'sr-edge-side', 'sr-edge-pulse');
@@ -889,10 +945,21 @@ export class GameHUD {
       .sr-tape-major { color: var(--hh-ink); font-size: 13px; }
       .sr-tape-center { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; margin-left: -5px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 5px solid var(--hh-gold); }
       .sr-tape-obj { position: absolute; top: 1px; height: 16px; margin-left: -8px; color: var(--hh-pink); filter: drop-shadow(0 0 3px rgba(255,79,154,0.9)); }
+      .sr-tape-crew { position: absolute; top: 1px; margin-left: -6px; }
+      .sr-tape-crew svg { display: block; width: 12px; height: 16px; }
       .sr-tape-obj svg { display: block; width: 16px; height: 16px; flex: 0 0 16px; }
       .sr-tape-obj-off svg { animation: sr-blink 1s steps(2) infinite; }
       @keyframes sr-blink { 50% { opacity: 0.3; } }
       .sr-compass-alerts { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+      /* here the job card and wallet push the compass off centre: its alerts and the bridge banner stay under it, and the place name still fits */
+      @media (min-width: 961px) and (max-width: 1100px) {
+        .sr-compass-alerts, .sr-hud .sr-banner { left: calc(50% + 79px); }
+        .sr-hud .sr-banner { zoom: 0.8; top: 116px; }
+        .sr-cardinal { flex-basis: 58px; }
+        .sr-heat-lbl { letter-spacing: 0.02em; }
+        .sr-cmp-row { gap: 6px; }
+        .sr-district .sr-chrome { font-size: 11px; letter-spacing: 0; }
+      }
       .sr-banner { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); display: none; align-items: stretch; white-space: nowrap; pointer-events: none; box-shadow: 5px 5px 0 rgba(5,2,10,0.6); }
       .sr-banner::before, .sr-banner::after { content: ''; width: 18px; background: repeating-linear-gradient(-45deg, #160b24 0 5px, #ffd23f 5px 10px); }
       .sr-banner-head { padding: 7px 12px 6px; background: #e0173f; color: #fff; font: italic 900 17px/1 var(--hh-display); letter-spacing: 0.06em; text-shadow: 2px 2px 0 #5c0718; }
@@ -951,7 +1018,7 @@ export class GameHUD {
       .sr-lcd-sub { font: 700 12px/1 var(--hh-label); letter-spacing: 0.14em; color: #d6cae4; margin: 3px 0 1px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 3px; }
       .sr-cash { display: inline-flex; }
       .sr-cash-clean { color: var(--hh-mint); } .sr-cash-dirty { color: var(--hh-gold); }
-      .sr-fund-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: 5px; font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #e2d6f0; white-space: nowrap; }
+      .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 6px; margin-top: 5px; font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #e2d6f0; white-space: nowrap; }
       .sr-debt { color: #ff6b8a; }
       .sr-exposure.sr-curfew { background: #28264e; color: #a2edff; border-color: #9187ff; padding-bottom: 4px; }
       .sr-exposure { display: flex; justify-content: space-between; margin-top: 5px; padding: 4px 4px 0; border-top: 1px solid rgba(255,255,255,0.12); font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #ffb86b; } .sr-exposure-high { color: #fff1e6; background: rgba(255,112,48,0.32); border-top-color: #ff7a3d; padding-bottom: 3px; }
@@ -988,7 +1055,7 @@ export class GameHUD {
       .sr-catch span { color: var(--hh-gold); }
       .sr-slots { display: flex; gap: 5px; }
       .sr-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: var(--hh-ink); }
-      .sr-slot-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sr-slot-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.1; overflow: hidden; }
       .sr-slot-empty { color: rgba(253,243,231,0.75); letter-spacing: 0.12em; font-size: 12px; border-style: dashed; background: transparent; }
       .sr-slot-active { flex: 1.8; border-color: var(--hh-gold); background: rgba(255,210,63,0.14); color: #ffe9a8; font-weight: 700; }
       .sr-slot-num { flex: 0 0 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 12px/1 var(--hh-label); }
@@ -1013,6 +1080,10 @@ export class GameHUD {
       @media (min-width: 1100px) {
       }
       .sr-help { width: 490px; }
+      .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin-bottom: 10px; background: rgba(255,255,255,0.06); border-left: 3px solid var(--hh-cyan); }
+      .sr-help-gfx-lbl { font: 700 11px/1 var(--hh-label); letter-spacing: 0.12em; color: #ddd2ea; }
+      .sr-help-gfx-btns { display: flex; gap: 4px; }
+      .sr-help-gfx-meta { margin-left: auto; font: 700 11px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-cyan); white-space: nowrap; }
       .sr-help-grid { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 12.5px; color: var(--hh-ink); }
       .sr-help-tip { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: #fcd34d; line-height: 1.4; }
       .sr-debug-bar { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 6px; background: rgba(15, 20, 26, 0.92); border: 1px solid #26b5c4; padding: 6px 10px; }

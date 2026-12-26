@@ -1,10 +1,14 @@
 import { curfewLight } from '../data/curfew';
 import * as THREE from 'three';
+import { lampGlow as lampGlowU, setLamps } from './lampLight';
+import { nearInstances } from './nearDetail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import type { QualityPreset } from './graphicsQuality';
 import type { CityConfig } from '../data/types';
 import { streetLayout } from '../data/streetLayout';
 
@@ -44,6 +48,7 @@ function hash(n: number): number {
 type Glowable = { emissiveIntensity?: number; opacity?: number };
 const glowRegistry: { target: Glowable; key: 'emissiveIntensity' | 'opacity'; day: number; night: number }[] = [];
 const glowSignatures = new WeakMap<object, string>();
+const nightOnlyObjects: THREE.Object3D[] = [];
 /**
  * How a material's glow changes over the day ('' if it never changes). Two materials look the same at every
  * hour only if their current values and this signature both match; the static batcher keys on it.
@@ -51,6 +56,9 @@ const glowSignatures = new WeakMap<object, string>();
 export function nightGlowSignature(target: object): string {
   return glowSignatures.get(target) ?? '';
 }
+/** Every day/night track of a material */
+export const nightGlowOf = (target: object): readonly { key: string; day: number; night: number }[] =>
+  glowSignatures.has(target) ? glowRegistry.filter((g) => g.target === target) : [];
 /** Register a material so its glow follows the day/night cycle. */
 export function glowsAtNight<T extends Glowable>(target: T, key: 'emissiveIntensity' | 'opacity', day: number, night: number): T {
   glowRegistry.push({ target, key, day, night });
@@ -58,11 +66,42 @@ export function glowsAtNight<T extends Glowable>(target: T, key: 'emissiveIntens
   target[key] = day;
   return target;
 }
+/** Copy all day/night glow tracks from `source` onto a cloned material `target`. */
+export function copyNightGlow<T extends Glowable>(source: object, target: T): T {
+  for (const entry of glowRegistry) {
+    if (entry.target === source) {
+      glowsAtNight(target, entry.key, entry.day, entry.night);
+    }
+  }
+  return target;
+}
+/** Copy day/night glow tracks scaling `emissiveIntensity` tracks by `scale` (rounded to 0.05 buckets). */
+export function copyNightGlowScaled<T extends Glowable>(source: object, target: T, scale: number): T {
+  for (const entry of glowRegistry) {
+    if (entry.target !== source) continue;
+    const day = entry.key === 'emissiveIntensity' ? Math.round(entry.day * scale * 20) / 20 : entry.day;
+    const night = entry.key === 'emissiveIntensity' ? Math.round(entry.night * scale * 20) / 20 : entry.night;
+    glowsAtNight(target, entry.key, day, night);
+  }
+  return target;
+}
+/** Quantized signature string for a scaled `emissiveIntensity` glow track ('' if none). */
+export function scaledNightGlowSignature(target: object, scale: number): string {
+  let sig = '';
+  for (const entry of glowRegistry) {
+    if (entry.target !== target) continue;
+    const day = entry.key === 'emissiveIntensity' ? Math.round(entry.day * scale * 20) / 20 : entry.day;
+    const night = entry.key === 'emissiveIntensity' ? Math.round(entry.night * scale * 20) / 20 : entry.night;
+    sig += `${entry.key}:${day}>${night};`;
+  }
+  return sig;
+}
 
 /* ---------------- facades ---------------- */
 
 let windowTex: THREE.CanvasTexture | null = null;
 let facadeTex: THREE.CanvasTexture | null = null;
+let facadeRoughTex: THREE.CanvasTexture | null = null;
 const N = 8;
 const CS = 32;
 function windowRect(cx: number, cy: number): [number, number, number, number] {
@@ -102,72 +141,165 @@ export function getWindowTexture(): THREE.CanvasTexture {
   return windowTex;
 }
 
-/** Daytime facade albedo: light wall with framed glass windows, sills and a slight sky reflection. */
+/** Daytime facade albedo: stucco plaster grain, slab cornices, recessed sky-reflected glass windows, sills. */
 export function getFacadeTexture(): THREE.CanvasTexture {
   if (facadeTex) return facadeTex;
   const c = document.createElement('canvas');
   c.width = N * CS;
   c.height = N * CS;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#f4efe6';
+  g.fillStyle = '#f2ede3';
   g.fillRect(0, 0, c.width, c.height);
+  // Subtle stucco micro-grain on the plaster surround
+  const img = g.getImageData(0, 0, c.width, c.height);
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const n = (hash(x * 13.7 + y * 29.3 + 5.1) - 0.5) * 12;
+      const idx = (y * c.width + x) * 4;
+      img.data[idx] = Math.max(0, Math.min(255, img.data[idx] + n));
+      img.data[idx + 1] = Math.max(0, Math.min(255, img.data[idx + 1] + n));
+      img.data[idx + 2] = Math.max(0, Math.min(255, img.data[idx + 2] + n * 0.92));
+    }
+  }
+  g.putImageData(img, 0, 0);
   for (let cy = 0; cy < N; cy++) {
-    // horizontal floor band
-    g.fillStyle = 'rgba(120,100,90,0.18)';
+    // crisp horizontal floor-band shadow + top catch-light
+    g.fillStyle = 'rgba(75,65,58,0.28)';
     g.fillRect(0, cy * CS + CS - 4, c.width, 3);
+    g.fillStyle = 'rgba(255,252,245,0.40)';
+    g.fillRect(0, cy * CS + CS - 1, c.width, 1);
     for (let cx = 0; cx < N; cx++) {
       const [x, y, w, h] = windowRect(cx, cy);
-      g.fillStyle = '#cfc6b8'; // frame
+      g.fillStyle = '#d2c9ba'; // frame
       g.fillRect(x - 2, y - 2, w + 4, h + 4);
       const grad = g.createLinearGradient(0, y, 0, y + h);
-      grad.addColorStop(0, '#8fb3cf');
-      grad.addColorStop(1, '#3b4d63');
+      grad.addColorStop(0, '#a8cee8');
+      grad.addColorStop(0.55, '#547594');
+      grad.addColorStop(1, '#25364a');
       g.fillStyle = grad;
       g.fillRect(x, y, w, h);
-      g.fillStyle = 'rgba(255,255,255,0.22)'; // glint
-      g.fillRect(x + 2, y + 2, w * 0.35, 2);
-      g.fillStyle = '#e8e0d2'; // sill
+      // 2 px dark interior reveal shadow along top & left of recessed pane
+      g.fillStyle = 'rgba(15,20,28,0.48)';
+      g.fillRect(x, y, w, 2);
+      g.fillRect(x, y, 2, h);
+      // diagonal sky glint
+      g.fillStyle = 'rgba(255,255,255,0.26)';
+      g.fillRect(x + 2, y + 3, Math.max(2, w * 0.36), 2);
+      g.fillRect(x + 4, y + 5, Math.max(2, w * 0.22), 2);
+      // subtle mullion or half-drawn blind on select panes
+      const r = hash(cx * 17 + cy * 31 + 3);
+      if (r > 0.62) {
+        g.fillStyle = 'rgba(210,204,190,0.45)';
+        g.fillRect(x + Math.floor(w * 0.5), y, 1, h);
+      } else if (r < 0.22) {
+        g.fillStyle = 'rgba(220,210,192,0.42)';
+        g.fillRect(x + 1, y + 1, w - 2, Math.floor(h * 0.38));
+      }
+      g.fillStyle = '#ebe3d4'; // bright sill
       g.fillRect(x - 3, y + h + 1, w + 6, 2);
+      g.fillStyle = 'rgba(35,30,26,0.28)'; // under-sill shadow
+      g.fillRect(x - 2, y + h + 3, w + 4, 2);
     }
   }
   facadeTex = finishTex(c);
   return facadeTex;
 }
 
-function finishTex(c: HTMLCanvasElement): THREE.CanvasTexture {
+/** Facade roughness map: matte stucco plaster (~0.95), satin frame (~0.85), glossy glass panes (~0.11). */
+export function getFacadeRoughnessTexture(): THREE.CanvasTexture {
+  if (facadeRoughTex) return facadeRoughTex;
+  const c = document.createElement('canvas');
+  c.width = N * CS;
+  c.height = N * CS;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgb(242,242,242)';
+  g.fillRect(0, 0, c.width, c.height);
+  const img = g.getImageData(0, 0, c.width, c.height);
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const n = (hash(x * 11.3 + y * 19.7 + 7.2) - 0.5) * 12;
+      const v = Math.max(228, Math.min(252, Math.round(242 + n)));
+      const idx = (y * c.width + x) * 4;
+      img.data[idx] = img.data[idx + 1] = img.data[idx + 2] = v;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  for (let cy = 0; cy < N; cy++) {
+    for (let cx = 0; cx < N; cx++) {
+      const [x, y, w, h] = windowRect(cx, cy);
+      g.fillStyle = 'rgb(218,218,218)'; // frame & sill
+      g.fillRect(x - 2, y - 2, w + 4, h + 6);
+      g.fillStyle = 'rgb(28,28,28)'; // glossy glass pane
+      g.fillRect(x, y, w, h);
+    }
+  }
+  facadeRoughTex = finishTex(c, THREE.NoColorSpace);
+  return facadeRoughTex;
+}
+
+function finishTex(c: HTMLCanvasElement, colorSpace: THREE.ColorSpace = THREE.SRGBColorSpace): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
+  t.colorSpace = colorSpace;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.anisotropy = 8;
   return t;
 }
 
-/** Rescale BoxGeometry UVs to world metres so the window tile repeats at a constant size. Roof/floor sample a dark texel. */
+/** Rescale BoxGeometry UVs to world metres so the window tile repeats at a constant size. Works for 1+ height segments. */
 export function applyWindowUVs(geo: THREE.BoxGeometry, w: number, h: number, d: number): void {
   const uv = geo.attributes.uv as THREE.BufferAttribute;
-  const face = [
-    [d, h], [d, h], [0, 0], [0, 0], [w, h], [w, h],
-  ];
-  for (let f = 0; f < 6; f++) {
-    for (let i = 0; i < 4; i++) {
-      const idx = f * 4 + i;
-      if (face[f][0] === 0) uv.setXY(idx, 0.01, 0.01);
-      else uv.setXY(idx, (uv.getX(idx) * face[f][0]) / 24 + f * 0.37, (uv.getY(idx) * face[f][1]) / 28);
+  const normal = geo.attributes.normal as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    const nx = normal.getX(i);
+    const ny = normal.getY(i);
+    const nz = normal.getZ(i);
+    if (Math.abs(ny) > 0.5) {
+      uv.setXY(i, 0.01, 0.01);
+    } else if (Math.abs(nx) > 0.5) {
+      const f = nx > 0 ? 0 : 1;
+      uv.setXY(i, (uv.getX(i) * d) / 24 + f * 0.37, (uv.getY(i) * h) / 28);
+    } else {
+      const f = nz > 0 ? 4 : 5;
+      uv.setXY(i, (uv.getX(i) * w) / 24 + f * 0.37, (uv.getY(i) * h) / 28);
     }
   }
   uv.needsUpdate = true;
 }
 
+const sharedWindowMats = new Map<number, THREE.MeshStandardMaterial>();
+/** Shared vertex-colored facade material so all city towers batch together instead of 1 draw call per color. */
+export function getSharedWindowMaterial(glow = 1.25): THREE.MeshStandardMaterial {
+  const hit = sharedWindowMats.get(glow);
+  if (hit) return hit;
+  const roughMap = typeof document !== 'undefined' ? getFacadeRoughnessTexture() : null;
+  const m = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    map: typeof document !== 'undefined' ? getFacadeTexture() : null,
+    roughness: roughMap ? 1.0 : 0.82,
+    roughnessMap: roughMap,
+    metalness: 0.10,
+    emissive: 0xffffff,
+    emissiveMap: typeof document !== 'undefined' ? getWindowTexture() : null,
+    flatShading: true,
+  });
+  glowsAtNight(m, 'emissiveIntensity', 0.0, glow);
+  sharedWindowMats.set(glow, m);
+  return m;
+}
+
 export function createWindowMaterial(baseColor: number, glow = 1.5): THREE.MeshStandardMaterial {
+  const roughMap = typeof document !== 'undefined' ? getFacadeRoughnessTexture() : null;
   const m = new THREE.MeshStandardMaterial({
     color: eraGrade(baseColor),
-    map: getFacadeTexture(),
-    roughness: 0.82,
-    metalness: 0.05,
+    map: typeof document !== 'undefined' ? getFacadeTexture() : null,
+    roughness: roughMap ? 1.0 : 0.82,
+    roughnessMap: roughMap,
+    metalness: 0.10,
     emissive: 0xffffff,
-    emissiveMap: getWindowTexture(),
+    emissiveMap: typeof document !== 'undefined' ? getWindowTexture() : null,
     flatShading: true,
   });
   return glowsAtNight(m, 'emissiveIntensity', 0.0, glow);
@@ -201,9 +333,11 @@ export function createNeonSignTexture(text: string, colorHex: number): THREE.Can
   const hit = signCache.get(key);
   if (hit) return hit;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
+  // drawn at twice the size it is laid out at: the biggest boards are 14 m wide
+  c.width = 1024;
+  c.height = 256;
   const g = c.getContext('2d')!;
+  g.scale(2, 2);
   g.fillStyle = '#000';
   g.fillRect(0, 0, 512, 128);
   const col = '#' + colorHex.toString(16).padStart(6, '0');
@@ -230,15 +364,34 @@ export function createNeonSignTexture(text: string, colorHex: number): THREE.Can
   return t;
 }
 
+let neonHaloMat: THREE.MeshBasicMaterial | null = null;
+function getNeonHaloMaterial(): THREE.MeshBasicMaterial {
+  if (!neonHaloMat) {
+    neonHaloMat = new THREE.MeshBasicMaterial({
+      map: radialTexture(),
+      color: 0xffffff,
+      vertexColors: true,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    glowsAtNight(neonHaloMat, 'opacity', 0, 0.5);
+  }
+  return neonHaloMat;
+}
+
 export function createNeonSign(text: string, colorHex: number, width: number): THREE.Mesh {
   const tex = createNeonSignTexture(text, colorHex);
   const mat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, emissive: 0xffffff, emissiveMap: tex });
   // Bright enough to read as lit, but near the night bloom threshold: any hotter and the letters smear into a white blob.
   glowsAtNight(mat, 'emissiveIntensity', 0.6, 1.45);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), mat);
-  const haloMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: new THREE.Color(colorHex).multiplyScalar(0.9), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  glowsAtNight(haloMat, 'opacity', 0, 0.5);
-  const halo = new THREE.Mesh(new THREE.PlaneGeometry(width * 2.1, width * 0.95), haloMat);
+  const haloGeo = new THREE.PlaneGeometry(width * 2.1, width * 0.95);
+  const haloCol = new THREE.Color(colorHex).multiplyScalar(0.9);
+  const rgb = new Float32Array(haloGeo.attributes.position.count * 3);
+  for (let i = 0; i < rgb.length; i += 3) haloCol.toArray(rgb, i);
+  haloGeo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  const halo = new THREE.Mesh(haloGeo, getNeonHaloMaterial());
   // Behind the board, so the glow spills onto the wall around it and the board stays dark behind the letters.
   halo.position.z = -0.06;
   halo.renderOrder = 3;
@@ -276,6 +429,7 @@ export interface SkyUniforms {
   sunCol: { value: THREE.Color };
   night: { value: number };
   time: { value: number };
+  cloudDetail: { value: number };
 }
 
 /** Procedural sky: gradient, big soft 1980s sun with retro bands near the horizon, sunlit clouds, stars and moon at night. */
@@ -288,6 +442,7 @@ export function createSkyDome(): THREE.Mesh {
     sunCol: { value: new THREE.Color(0xfff4e0) },
     night: { value: 0 },
     time: atmoTime,
+    cloudDetail: { value: 1 },
   };
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -296,11 +451,12 @@ export function createSkyDome(): THREE.Mesh {
     uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-      varying vec3 vDir; uniform vec3 zenith, horizon, fogCol, sunDir, sunCol; uniform float night, time;
+      varying vec3 vDir; uniform vec3 zenith, horizon, fogCol, sunDir, sunCol; uniform float night, time, cloudDetail;
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
-      float fbm(vec2 p){ float a=.5, s=0.; for(int i=0;i<5;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.3); a*=.5; } return s; }
+      float fbm3(vec2 p){ float a=.5, s=0.; for(int i=0;i<3;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.3); a*=.5; } return s / 0.875; }
+      float fbm2(vec2 p){ float a=.5, s=0.; for(int i=0;i<2;i++){ s+=a*vn(p); p=p*2.03+vec2(17.1,9.3); a*=.5; } return s / 0.75; }
       void main(){
         vec3 d = normalize(vDir);
         float t = clamp(d.y, 0.0, 1.0);
@@ -311,7 +467,7 @@ export function createSkyDome(): THREE.Mesh {
         col += sunCol * (pow(sd, 6.0) * 0.35 + pow(sd, 48.0) * 0.6) * sunUp * (0.6 + 0.8 * exp(-t * 4.0));
         // sunlit clouds drifting slowly
         vec2 cuv = d.xz / (d.y + 0.25) + vec2(time * 0.004, 0.0);
-        float c = fbm(cuv * 0.8 + 3.0) * 0.7 + fbm(cuv * 2.6 - 4.0) * 0.35;
+        float c = cloudDetail > 0.5 ? (fbm3(cuv * 0.8 + 3.0) * 0.68 + fbm2(cuv * 2.4 - 4.0) * 0.34) : fbm2(cuv * 0.85 + 3.0);
         float cloud = smoothstep(0.5, 0.82, c) * smoothstep(0.02, 0.22, d.y);
         vec3 cloudCol = mix(mix(zenith, vec3(1.0), 0.55), sunCol * 1.15 + vec3(0.12, 0.05, 0.12), pow(sd, 3.0) * sunUp);
         cloudCol = mix(cloudCol, vec3(0.06, 0.06, 0.12), night * 0.85);
@@ -333,9 +489,11 @@ export function createSkyDome(): THREE.Mesh {
         // melt into the fog at the horizon line
         col = mix(fogCol, col, smoothstep(-0.02, 0.06, d.y));
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
-  const m = new THREE.Mesh(new THREE.SphereGeometry(620, 32, 16), mat);
+  const m = new THREE.Mesh(new THREE.SphereGeometry(280, 32, 16), mat);
   m.frustumCulled = false;
   m.renderOrder = -10;
   m.userData.sky = uniforms;
@@ -345,7 +503,13 @@ export function createSkyDome(): THREE.Mesh {
 /** Ring of distant skyline blocks beyond the bay, swallowed by haze for depth. */
 export function createDistantSkyline(city: CityConfig): THREE.Group {
   const g = new THREE.Group();
-  const mat = createWindowMaterial(0xb8b0a8, 1.1);
+  const sharedMat = getSharedWindowMaterial(1.1);
+  const paintGeo = (geo: THREE.BufferGeometry, hex: number) => {
+    const c = new THREE.Color(eraGrade(hex));
+    const rgb = new Float32Array(geo.attributes.position.count * 3);
+    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  };
   const n = 90;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + hash(i) * 0.05;
@@ -357,17 +521,21 @@ export function createDistantSkyline(city: CityConfig): THREE.Group {
     const h = 20 + hash(i + 11) * 80 * (0.4 + 0.6 * hash(i + 17));
     const geo = new THREE.BoxGeometry(w, h, d);
     applyWindowUVs(geo, w, h, d);
-    const m = new THREE.Mesh(geo, mat);
+    paintGeo(geo, 0xb8b0a8);
+    const m = new THREE.Mesh(geo, sharedMat);
     m.position.set(Math.cos(a) * rx, h * 0.5 - 4, Math.sin(a) * rz);
     m.rotation.y = hash(i + 23) * 3;
     g.add(m);
   }
   for (const tower of city.northSkyline ?? []) {
     const geometry = new THREE.BoxGeometry(tower.width, tower.height, tower.depth);
-    if (!tower.windowless) applyWindowUVs(geometry, tower.width, tower.height, tower.depth);
+    if (!tower.windowless) {
+      applyWindowUVs(geometry, tower.width, tower.height, tower.depth);
+      paintGeo(geometry, tower.color);
+    }
     const material = tower.windowless
       ? new THREE.MeshStandardMaterial({ color: eraGrade(tower.color), roughness: 0.9 })
-      : createWindowMaterial(tower.color, 1.1);
+      : sharedMat;
     const body = new THREE.Mesh(geometry, material);
     body.position.set(tower.x, tower.height / 2 - 0.35, tower.z);
     g.add(body);
@@ -411,17 +579,23 @@ export interface StreetLighting {
 }
 
 /** Sodium-vapour street lamps: dark by day, warm pools and soft cones after dusk. */
-export function createStreetLighting(city: CityConfig): StreetLighting {
+export function createStreetLighting(city: CityConfig, shape?: (model: string) => { geometry: THREE.BufferGeometry; material: THREE.Material } | undefined): StreetLighting {
   const group = new THREE.Group();
   // lamp positions are prop-library 'street_lamp' instances from the shared street layout
   const lamps = streetLayout(city).props.filter((p) => p.asset === 'street_lamp');
   const n = lamps.length;
+  const out = new Set<string>();
+  setLamps(lamps);
   const poleGeo = new THREE.CylinderGeometry(0.1, 0.14, 7, 6);
   poleGeo.translate(0, 3.5, 0);
-  const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x5a5d63, roughness: 0.55, metalness: 0.6 }), n);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, emissive: PALETTE.sodium });
+  // the Blender lamp (art/baku/street.js) is a post with both heads' housings, and the bowls under them, which glow
+  const [post, bowls] = [shape?.('st_lamp'), shape?.('st_lamp_lens')];
+  const poles = new THREE.InstancedMesh(post?.geometry ?? poleGeo, post?.material ?? new THREE.MeshStandardMaterial({ color: 0x5a5d63, roughness: 0.55, metalness: 0.6 }), n);
+  const headMat = new THREE.MeshStandardMaterial({ color: bowls ? 0xcfc4a4 : 0x2a2a2a, emissive: PALETTE.sodium });
   glowsAtNight(headMat, 'emissiveIntensity', 0, 4);
-  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.25, 0.5), headMat, n);
+  // a post is thinner than a pixel from here; its glow and light cone still show
+  const placePole = nearInstances(poles, 260);
+  const heads = new THREE.InstancedMesh(bowls?.geometry ?? new THREE.BoxGeometry(1.1, 0.25, 0.5), headMat, n);
   const poolGeo = new THREE.PlaneGeometry(1, 1);
   poolGeo.rotateX(-Math.PI / 2);
   const poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: PALETTE.sodium, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
@@ -437,7 +611,7 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
   const col = new THREE.Color(PALETTE.sodium);
   lamps.forEach((l, i) => {
     mtx.makeTranslation(l.x, 0, l.z);
-    poles.setMatrixAt(i, mtx);
+    placePole(i, mtx);
     mtx.makeTranslation(l.x, 7.1, l.z);
     heads.setMatrixAt(i, mtx);
     mtx.makeScale(26, 1, 26).setPosition(l.x, 0.12, l.z);
@@ -450,6 +624,7 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
   pools.renderOrder = 2;
   cones.renderOrder = 3;
   cones.frustumCulled = false;
+  nightOnlyObjects.push(pools, cones);
   group.add(poles, heads, pools, cones);
   const index = new Map(lamps.map((l, i) => [l.id, i]));
   const headOffset = new THREE.Matrix4().makeTranslation(0, 7.1, 0);
@@ -458,6 +633,7 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
   const deadHeads = new THREE.InstancedMesh(heads.geometry, new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6 }), n);
   for (let i = 0; i < n; i++) deadHeads.setMatrixAt(i, hidden);
   deadHeads.frustumCulled = false; // its bounds start as the hidden instances at the origin
+  deadHeads.visible = false;
   group.add(deadHeads);
   return {
     group,
@@ -465,13 +641,18 @@ export function createStreetLighting(city: CityConfig): StreetLighting {
       const i = index.get(id);
       if (i === undefined) return;
       const l = lamps[i];
-      poles.setMatrixAt(i, world);
+      if (lit === out.has(id)) {
+        if (lit) out.delete(id); else out.add(id);
+        setLamps(lamps.filter((o) => !out.has(o.id)));
+      }
+      deadHeads.visible = out.size > 0;
+      placePole(i, world);
       mtx.copy(world).multiply(headOffset);
       heads.setMatrixAt(i, lit ? mtx : hidden);
       deadHeads.setMatrixAt(i, lit ? hidden : mtx);
       pools.setMatrixAt(i, lit ? mtx.makeScale(26, 1, 26).setPosition(l.x, 0.12, l.z) : hidden);
       cones.setMatrixAt(i, lit ? mtx.makeTranslation(l.x, 0, l.z) : hidden);
-      for (const m of [poles, heads, deadHeads, pools, cones]) m.instanceMatrix.needsUpdate = true;
+      for (const m of [heads, deadHeads, pools, cones]) m.instanceMatrix.needsUpdate = true;
     },
   };
 }
@@ -513,13 +694,53 @@ function createLampCones(n: number): THREE.InstancedMesh {
 /** Shared animation clock for shader-driven atmosphere elements (seconds). */
 export const atmoTime = { value: 0 };
 
+/* ---------------- procedural sky IBL ---------------- */
+
+/** Bake a lightweight 1980s harbor sky/horizon/ground PMREM once at startup so cars, glass and metal reflect light. */
+export function createHarborEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const envScene = new THREE.Scene();
+  const geo = new THREE.SphereGeometry(10, 24, 12);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        vec3 zenith = vec3(0.06, 0.22, 0.62);
+        vec3 horizon = vec3(0.42, 0.34, 0.26);
+        vec3 ground = vec3(0.035, 0.03, 0.028);
+        vec3 col = d.y >= 0.0
+          ? mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.55))
+          : mix(horizon * 0.45, ground, smoothstep(0.0, -0.35, d.y));
+        vec3 sunDir = normalize(vec3(0.45, 0.72, 0.52));
+        float sun = pow(max(dot(d, sunDir), 0.0), 32.0);
+        col += vec3(1.15, 1.0, 0.82) * sun;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  envScene.add(new THREE.Mesh(geo, mat));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const rt = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  geo.dispose();
+  mat.dispose();
+  return rt;
+}
+
 /* ---------------- post pipeline ---------------- */
 
 export interface PostFx {
   render: () => void;
   setSize: (w: number, h: number) => void;
-  /** Adds a screen effect (e.g. speed blur) after bloom and before the film grade. */
-  addEffect: (pass: Pass) => void;
+  /**
+   * Adds a screen effect (e.g. speed blur) after bloom and before the film grade. Low quality has no passes: there, `overlay`
+   * (if given) is blended over the finished picture while the effect is on.
+   */
+  addEffect: (pass: Pass, overlay?: THREE.Material) => void;
+  setQuality: (preset: QualityPreset) => void;
+  getSceneRenderTarget: () => THREE.WebGLRenderTarget | null;
+  dispose: () => void;
 }
 
 const FS_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -615,61 +836,113 @@ class AtmospherePass extends Pass {
   }
 }
 
-/** Warm 1980s film grade: gentle S-curve, warm highlights / cool-violet night shadows, grain, soft vignette. */
+/** Warm 1980s film grade: gentle tint, subtle saturation and soft vignette (no pre-FXAA chromatic split or grain). */
 const GradeShader = {
   uniforms: { tDiffuse: { value: null as THREE.Texture | null }, time: atmoTime, night: nightU },
   vertexShader: FS_VERT,
   fragmentShader: `
     varying vec2 vUv; uniform sampler2D tDiffuse; uniform float time, night;
-    float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
     void main(){
       vec2 uv = vUv;
-      vec2 off = (uv - 0.5) * 0.0012;
-      vec3 col = vec3(texture2D(tDiffuse, uv + off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - off).b);
+      vec3 col = texture2D(tDiffuse, uv).rgb;
       float l = dot(col, vec3(.2126, .7152, .0722));
       vec3 shadowTint = mix(vec3(1.02, 0.98, 1.04), vec3(0.92, 0.9, 1.12), night);
       vec3 highTint = mix(vec3(1.06, 1.0, 0.9), vec3(1.08, 0.98, 0.92), night);
       col *= mix(shadowTint, highTint, smoothstep(0.05, 0.8, l));
       col = mix(vec3(l), col, 1.1);
-      col += vec3(0.012, 0.008, 0.02) * (1.0 - smoothstep(0.0, 0.25, l)); // lifted film blacks
+      col += vec3(0.003, 0.002, 0.006) * (1.0 - smoothstep(0.0, 0.25, l)); // subtle lifted film blacks
       float v = smoothstep(1.1, 0.4, length((uv - 0.5) * vec2(1.0, 0.85)));
-      col *= 0.72 + 0.28 * v;
-      col += (h21(uv * 913.0 + fract(time * 23.0)) - 0.5) * 0.018; // film grain
+      col *= 0.78 + 0.22 * v;
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
 
-/** HDR post pipeline: fog pass -> bloom (stronger at night) -> film grade -> tone-mapped output. */
+/** HDR post pipeline: fog pass -> bloom (stronger at night) -> film grade -> tone-mapped output -> FXAA. */
 export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): PostFx {
   const size = renderer.getSize(new THREE.Vector2());
-  const pr = renderer.getPixelRatio();
-  const target = new THREE.WebGLRenderTarget(size.x * pr, size.y * pr, { type: THREE.HalfFloatType });
+  const initPr = renderer.getPixelRatio();
+  const target = new THREE.WebGLRenderTarget(Math.max(1, Math.round(size.x * initPr)), Math.max(1, Math.round(size.y * initPr)), { type: THREE.HalfFloatType });
   const composer = new EffectComposer(renderer, target);
-  composer.setPixelRatio(pr);
-  const atmo = new AtmospherePass(scene, camera, size.x * pr, size.y * pr);
+  composer.setPixelRatio(initPr);
+  const atmo = new AtmospherePass(scene, camera, Math.max(1, Math.round(size.x * initPr)), Math.max(1, Math.round(size.y * initPr)));
   composer.addPass(atmo);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.35, 0.55, 0.9);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, size.x), Math.max(1, size.y)), 0.35, 0.42, 0.9);
   composer.addPass(bloom);
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
   composer.addPass(new OutputPass());
-  let last = performance.now();
-  const resize = (w: number, h: number) => {
-    composer.setSize(w, h);
-    atmo.setSize(w * pr, h * pr);
+  const CrispFXAAShader = {
+    ...FXAAShader,
+    fragmentShader: FXAAShader.fragmentShader
+      .replace('float _ContrastThreshold = 0.0312;', 'float _ContrastThreshold = 0.0625;')
+      .replace('float _RelativeThreshold = 0.063;', 'float _RelativeThreshold = 0.125;')
+      .replace('float _SubpixelBlending = 1.0;', 'float _SubpixelBlending = 0.25;'),
   };
-  resize(size.x, size.y);
+  const fxaa = new ShaderPass(CrispFXAAShader);
+  composer.addPass(fxaa);
+
+  const overlays: { pass: Pass; quad: FullScreenQuad }[] = [];
+  let mode: QualityPreset['postFxMode'] = 'high';
+  let bloomScale = 0.75;
+  let viewW = Math.max(1, size.x);
+  let viewH = Math.max(1, size.y);
+  let last = performance.now();
+
+  const resize = (w: number, h: number) => {
+    viewW = Math.max(1, w);
+    viewH = Math.max(1, h);
+    const pr = renderer.getPixelRatio();
+    composer.setPixelRatio(pr);
+    composer.setSize(viewW, viewH);
+    const rw = Math.max(1, Math.round(viewW * pr));
+    const rh = Math.max(1, Math.round(viewH * pr));
+    atmo.setSize(rw, rh);
+    if (bloomScale > 0) {
+      bloom.setSize(Math.max(1, Math.round(viewW * bloomScale)), Math.max(1, Math.round(viewH * bloomScale)));
+    }
+    fxaa.uniforms.resolution.value.set(1 / rw, 1 / rh);
+  };
+  const setQuality = (preset: QualityPreset) => {
+    mode = preset.postFxMode;
+    bloomScale = preset.bloomScale;
+    grade.enabled = mode === 'high';
+    bloom.enabled = mode !== 'direct';
+    fxaa.enabled = mode !== 'direct';
+    resize(viewW, viewH);
+  };
+  resize(viewW, viewH);
   return {
     render: () => {
       const now = performance.now();
       atmoTime.value += Math.min(0.1, (now - last) / 1000);
       last = now;
-      bloom.strength = 0.22 + 0.5 * nightU.value;
-      bloom.threshold = 0.95 - 0.12 * nightU.value;
+      if (mode === 'direct') {
+        renderer.setRenderTarget(null);
+        renderer.render(scene, camera);
+        const autoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        for (const { pass, quad } of overlays) if (pass.enabled) quad.render(renderer);
+        renderer.autoClear = autoClear;
+        return;
+      }
+      bloom.strength = 0.20 + 0.42 * nightU.value;
+      bloom.threshold = 0.98 - 0.10 * nightU.value;
       composer.render();
     },
     setSize: resize,
-    addEffect: (pass: Pass) => composer.insertPass(pass, composer.passes.indexOf(grade)),
+    addEffect: (pass: Pass, overlay?: THREE.Material) => {
+      composer.insertPass(pass, composer.passes.indexOf(grade));
+      if (overlay) overlays.push({ pass, quad: new FullScreenQuad(overlay) });
+    },
+    setQuality,
+    getSceneRenderTarget: () => (mode === 'direct' ? null : atmo.target),
+    dispose: () => {
+      atmo.target.depthTexture?.dispose();
+      atmo.target.dispose();
+      bloom.dispose();
+      composer.renderTarget1.dispose();
+      composer.renderTarget2.dispose();
+    },
   };
 }
 
@@ -703,7 +976,6 @@ const KEYS: Key[] = [
   { h: 20.6, zenith: 0x121845, horizon: 0x6c3a86, fog: 0x3a2a5c, sun: 0x8aa6ff, sunI: 0.35, hemiSky: 0x4a4a8a, hemiGround: 0x201838, hemiI: 0.5,  exposure: 1.0,  night: 0.92, fogDensity: 0.7 },
 ];
 
-const lampGlowU = { value: 0 };
 const tmpA = new THREE.Color();
 const tmpB = new THREE.Color();
 function lerpHex(a: number, b: number, t: number, out: THREE.Color): THREE.Color {
@@ -735,6 +1007,7 @@ export function sunDirection(hour: number, out = new THREE.Vector3()): THREE.Vec
 export interface TimeOfDayLighting {
   /** Set the clock (hours, 0-24) and the point the shadow frustum should follow. */
   update: (hour: number, focus: THREE.Vector3) => void;
+  applyQuality: (preset: QualityPreset) => void;
   sun: THREE.DirectionalLight;
 }
 
@@ -744,11 +1017,14 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff4e2, 2.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  let shadowD = 95;
+  let shadowMapSize = 2048;
+  let fogDensityScale = 1;
+  let isDirect = false;
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   sun.shadow.camera.near = 10;
   sun.shadow.camera.far = 420;
-  const d = 95;
-  Object.assign(sun.shadow.camera, { left: -d, right: d, top: d, bottom: -d });
+  Object.assign(sun.shadow.camera, { left: -shadowD, right: shadowD, top: shadowD, bottom: -shadowD });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0003;
   sun.shadow.normalBias = 0.04;
@@ -758,7 +1034,7 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
   scene.background = new THREE.Color(0xcbdcec);
   const dir = new THREE.Vector3();
   const c = new THREE.Color();
-  const texel = (2 * d) / 2048;
+  let texel = (2 * shadowD) / shadowMapSize;
 
   const watchBlue = new THREE.Color(0x36329c);
   const update = (hour: number, focus: THREE.Vector3) => {
@@ -774,10 +1050,11 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     sun.intensity = k.sunI * Math.min(1, Math.max(0.15, dir.y * 3));
     hemi.color.copy(lerpHex(a.hemiSky, b.hemiSky, t, c));
     hemi.groundColor.copy(lerpHex(a.hemiGround, b.hemiGround, t, c));
-    hemi.intensity = k.hemiI;
+    hemi.intensity = k.hemiI * (isDirect ? 0.94 + 0.55 * k.night : 0.94);
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.32, isDirect ? 0.08 : 0.02, k.night);
     renderer.toneMappingExposure = k.exposure;
     lerpHex(a.fog, b.fog, t, fog.color);
-    fog.density = 0.0009 * k.fogDensity;
+    fog.density = 0.0009 * k.fogDensity * fogDensityScale;
     (scene.background as THREE.Color).copy(fog.color);
     lerpHex(a.zenith, b.zenith, t, skyU.zenith.value);
     lerpHex(a.horizon, b.horizon, t, skyU.horizon.value);
@@ -794,8 +1071,47 @@ export function createTimeOfDayLighting(scene: THREE.Scene, renderer: THREE.WebG
     // lamps switch on through dusk; everything else glows with the night factor
     const glow = Math.min(1, Math.max(0, (k.night - 0.08) / 0.5));
     lampGlowU.value = glow;
+    const nightVisible = glow > 0.001;
+    for (const obj of nightOnlyObjects) obj.visible = nightVisible;
     for (const g of glowRegistry) g.target[g.key] = g.day + (g.night - g.day) * glow;
   };
+  const applyQuality = (preset: QualityPreset) => {
+    skyU.cloudDetail.value = preset.skyCloudDetail;
+    fogDensityScale = preset.fogDensityScale;
+    isDirect = preset.postFxMode === 'direct';
+    scene.fog = fog;
+    shadowD = preset.shadowFrustumHalf;
+    shadowMapSize = preset.shadowMapSize;
+    texel = (2 * shadowD) / shadowMapSize;
+    Object.assign(sun.shadow.camera, { left: -shadowD, right: shadowD, top: shadowD, bottom: -shadowD });
+    sun.shadow.camera.updateProjectionMatrix();
+    if (sun.shadow.mapSize.x !== shadowMapSize || sun.shadow.mapSize.y !== shadowMapSize) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    }
+    sun.shadow.bias = preset.shadowMapType === 'basic' ? -0.0004 : -0.0003;
+    sun.shadow.normalBias = preset.shadowMapType === 'basic' ? 0.05 : 0.04;
+    const targetType = preset.shadowMapType === 'basic' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    if (renderer.shadowMap.type !== targetType) {
+      renderer.shadowMap.type = targetType;
+      renderer.shadowMap.needsUpdate = true;
+      scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          if (
+            mat instanceof THREE.MeshStandardMaterial ||
+            mat instanceof THREE.MeshPhongMaterial ||
+            mat instanceof THREE.MeshLambertMaterial
+          ) {
+            mat.needsUpdate = true;
+          }
+        }
+      });
+    }
+  };
   update(12, new THREE.Vector3());
-  return { update, sun };
+  return { update, applyQuality, sun };
 }

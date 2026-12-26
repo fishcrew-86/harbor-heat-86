@@ -37,7 +37,7 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ## ADR-005: Automated Spatial Validation
 - **Status:** Locked (navigation is ADR-011)
-- **Decision:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`, and stunt ramps stay parameterized (`launchImpulse`). Add route or ramp config only together with the feature or check that reads it.
+- **Decision:** Every map/ramp/bridge/airstrip change must pass `npm run verify:spatial` with **0 errors**. Secret vertical routes follow `start -> connector -> payoff`, and stunt ramps stay parameterized (length, height and curve). Add route or ramp config only together with the feature or check that reads it.
 
 ---
 
@@ -238,15 +238,18 @@ This document records every locked design decision made for **Harbor Heat '86** 
 - **Status:** Proposed
 - **Decision:**
   - Vehicles fall at real gravity (9.8 m/s²). Nitro is removed: Shift does nothing in a car.
-  - A grounded car rides its surface. At a lip, a crest or a deck edge, the suspension soaks up the first 5 m/s of upward speed the ground would throw the car with, and half of any excess becomes air. Whether a car flies depends on the lip angle and its speed. A ramp has no extra "launch" boost.
-  - Driveable ramps (about 15° or less) keep cars planted at normal speed. A 35° lip catches some air, and big jumps need kickers that curve up to 45–55°.
-  - In the air, A/D turns a little and W/S tips the nose. Cars land on their wheels with one bounce of the springs, keep most of their speed, and only a very hard nose-down landing costs health.
+  - The car's body rides on four sprung wheels. It squats under power, dives under braking, leans in turns and drops its wheels in the air.
+  - Cars are quick off the line but modest at the top: 97 km/h for the coupe, 85 for the sedan. The tyres grip hard, and only the handbrake makes a car slide.
+  - A grounded car rides its surface. Where ordinary ground falls away (the top of a drive-up ramp, a crest, a deck edge), the car is held down while its wheels still reach the road, so only a fast car flies. A stunt ramp instead throws the car along its lip. No ramp has an extra "launch" boost.
+  - Driveable ramps (about 15° or less) keep cars planted at normal speed. Stunt ramps are kickers that curl up from an almost flat foot.
+  - In the air the nose follows the arc: up off the lip, then down towards the landing. A/D turns a little and W/S tips the nose. Cars land on their springs, keep most of their speed, and only a very hard nose-down landing costs health.
+  - A long jump cuts from the chase camera to a roadside camera that pans with the car, then cuts back after the landing.
   - AI drivers use the same physics.
   - Map design follows the rules in `docs/MAP_SPEC.md` ("Vehicle vertical movement").
 - **Rationale:** The driving should feel like GTA V (#132). With heavy gravity and a launch boost, cars felt sucked onto ramps and every ramp could fling them. Real gravity gives hang time, and tying take-off to the lip angle keeps garage ramps and hills drivable while jumps come from purpose-built kickers. Noah tuned the rule by driving it (#135).
 - **Considered Options:**
   - Real gravity with the old ramps' launch boost, kept so cars still reached the old landing zones (rejected: low, flat arcs that blind review rated worse than the old jumps).
-  - Real gravity where every ramp launches at its full angle (rejected after driving it: ordinary garage ramps threw cars into the air).
+  - Real gravity where every ramp, not only stunt ramps, launches at its full angle (rejected after driving it: ordinary garage ramps threw cars into the air).
 
 ---
 
@@ -431,15 +434,17 @@ This document records every locked design decision made for **Harbor Heat '86** 
 ## ADR-031: In-Game Radio From Offline-Generated Music
 - **Status:** Proposed
 - **Decision:**
-  - Vehicles get a radio. One control cycles stations and off; #404 picks the key, which must not be `[R]` (vehicle recover). Start with 2-3 stations of 6-10 tracks each; stations are instrumental-leaning unless a rough sung sound fits the genre.
+  - Vehicles get a radio. `[,]` and `[.]` step back and forward through the stations and off. Three stations to start: synthwave (6 songs), rock (6 songs), and a mix of synth-pop, funk and Italo disco (12 songs). One synthwave and one rock song have vocals, sung to our own lyrics; the rest are instrumental.
+  - The radio belongs to the vehicle: the driver or any passenger can tune it, and everyone aboard hears it. A player's own vehicles keep their setting between sessions; a vehicle nobody has tuned is on a random station.
+  - Volume is a control on the Burner Phone. It is per player and never affects others.
   - Music is generated offline with ACE-Step 1.5 (MIT code and MIT weights; its model card states commercial use is allowed). Nothing generates at runtime, and the game never depends on a GPU or a model.
-  - What is playing is a pure function of the host-authoritative day clock: `nowPlaying(station, clockSec)` returns a track and offset by looping the station's playlist. Everyone in a car hears the same song at the same moment. No audio is sent over the network.
-  - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (leaving the vehicle, phone calls, sirens) lives in one place. Stations load lazily on first tune.
-  - Track files are not committed. A manifest in the repo points to compressed ogg/mp3 hosted outside git. The generation script, prompts, model name and version for every track live in the repo so any track can be regenerated.
+  - What is playing is a pure function of the day clock: `nowPlaying(tracks, clockSec)` returns a track and offset by looping the station's playlist. The driver sends their setting and clock with their vehicle's state, so everyone in a car hears the same song at the same moment. No audio is sent between players.
+  - Playback streams an `<audio>` element through a second gain bus on the existing `sfxPlayer` AudioContext, so ducking (an open phone, a siren nearby, leaving the vehicle) lives in one place. Stations load lazily on first tune.
+  - Tracks are committed for now, in `public/radio`: 48 kbps Opus, about 2 minutes each, 20 MB in total at most, and only the final picks. They move to the game server's host later; `VITE_RADIO_URL` sets the address they stream from. The generation script, prompts, seeds, model name and version for every track live in `art/radio`, so any track can be regenerated.
   - A human picks the final tracks. Loudness is normalised across tracks and loop seams are checked before a station ships.
   - Out of scope for the first station set: DJ voice lines, ads, a Hideout station and in-world speakers.
-- **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. Keeping files out of git avoids repo bloat, matching the no-bloat rule for captures.
-- **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Committing audio files to the repo (rejected: bloat). Syncing playback position over the network (rejected: the clock already gives the same result).
+- **Rationale:** Radio adds a large share of the 1980s mood for little work, and the generated tracks need no licensing deals. Keeping generation offline avoids runtime cost and keeps builds reproducible. Deriving the playing track from the shared clock keeps friends in sync without extra netcode. A small, capped set of files in git keeps the first version simple: the game serves them itself, with no host to run and no cross-origin audio limits.
+- **Considered Options:** Generating music at runtime (rejected: needs a GPU and is not reproducible). Streaming from a GitHub release (rejected: it sends no CORS header, so the browser won't let the game mix the audio). Syncing playback position over the network (rejected: the clock already gives the same result).
 
 ---
 
