@@ -5,7 +5,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { StuntCamera } from './stuntCamera';
 import {
   castCameraBoom,
-  ceilingAbove,
+  ceilingOver,
   collectOccludingVehicles,
   nearestVehicleGap,
   sightBlockedByCity,
@@ -29,6 +29,8 @@ const FOOT_RAISE_STEPS = [0, 0.7, 1.4, 2.1] as const;
 const CHASE_RAISE_STEPS = [0, 1.3, 2.6] as const;
 /** How far below a garage deck or bridge the chase lens and its pivot stay (#30) */
 const CEILING_GAP = 0.55;
+/** How far ahead of the car (seconds) the chase lens looks for a low ceiling */
+const CEILING_AHEAD_SEC = 0.6;
 /** Camera targets further than this (squared metres) from the lens snap instead of easing. */
 const SNAP_DIST_SQ = 28 * 28;
 /** How far toward the camera-side shoulder the on-foot boom pivots (over-the-shoulder framing). */
@@ -1010,10 +1012,16 @@ export class CameraRig {
         let ceiling = Infinity;
         if (this.collisionWorld) {
           const above = localVehicle.pos.y + vehH * 0.5;
-          ceiling = Math.min(ceilingAbove(this.collisionWorld, localVehicle.pos.x, localVehicle.pos.z, above), ceilingAbove(this.collisionWorld, targetPos.x, targetPos.z, above));
+          // the whole line from the lens to a little ahead of the car: an edge beam hangs lower than its slab, and the
+          // lens has to be down before one comes between them, and to stay down until it is out from under it
+          const { pos, vel } = localVehicle;
+          const front = { x: pos.x + vel.x * CEILING_AHEAD_SEC, z: pos.z + vel.z * CEILING_AHEAD_SEC };
+          ceiling = ceilingOver(this.collisionWorld, targetPos, front, above);
+          if (prevFrame === 'chase' && this.currentPos.distanceToSquared(targetPos) < SNAP_DIST_SQ) ceiling = Math.min(ceiling, ceilingOver(this.collisionWorld, this.currentPos, pos, above));
           const maxLensY = ceiling - CEILING_GAP;
           if (targetPos.y > maxLensY) {
-            targetPos.y = Math.max(localVehicle.pos.y + vehH + 0.3, maxLensY);
+            // under a low slab a box truck's roof is out of reach: look at its back doors rather than into the concrete
+            targetPos.y = Math.max(localVehicle.pos.y + 1, maxLensY);
             // a low lens looks down less steeply: aim a little higher so the road ahead stays in frame
             targetLook.y += 0.4;
           }
