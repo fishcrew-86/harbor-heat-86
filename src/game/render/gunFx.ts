@@ -293,6 +293,8 @@ export class GunFx {
     this.flash.lookAt(to);
     this.flash.rotateZ(Math.random() * Math.PI);
     this.flashLight.position.copy(from);
+    // in first person the gun is right under the light: put it a metre down the shot, where it lights the scene, not the gun
+    if (this.flashScale < 1) this.flashLight.position.add(this.tmpS.copy(to).sub(from).normalize());
     this.flashT0 = ev.suppressed ? -Infinity : simSec; // a suppressor hides the flash
 
     for (const bullet of bullets) {
@@ -326,7 +328,7 @@ export class GunFx {
     const flashOn = fa >= 0 && fa < FLASH_SEC;
     this.flash.visible = flashOn;
     // a light under a metre from the lens would blow out the hands: dimmer in first person
-    this.flashLight.intensity = flashOn ? 11 * (this.flashScale < 1 ? 0.12 : 1) * (1 - fa / FLASH_SEC) : 0;
+    this.flashLight.intensity = flashOn ? 11 * (this.flashScale < 1 ? 0.3 : 1) * (1 - fa / FLASH_SEC) : 0;
     if (flashOn) {
       (this.flash.material as THREE.MeshBasicMaterial).opacity = 1 - fa / FLASH_SEC;
       this.flash.scale.setScalar((0.8 + fa * 8) * this.flashScale);
