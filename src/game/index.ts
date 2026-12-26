@@ -348,7 +348,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   scene.add(doorMeshes.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
-  const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors);
+  const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
   scene.add(heistFx.root);
   const scopeRim = document.createElement('div');
   scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';

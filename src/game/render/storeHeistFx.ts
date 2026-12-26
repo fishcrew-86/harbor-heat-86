@@ -5,7 +5,6 @@ import alarmUrl from '../../assets/models/alarmBox.glb?url';
 import bagUrl from '../../assets/models/jewelryBag.glb?url';
 import drillUrl from '../../assets/models/drill.glb?url';
 import safeUrl from '../../assets/models/safe.glb?url';
-import { playGameSfx } from '../audio/sfxPlayer';
 import { GEM, GEM_ID } from '../data/jewelryHeist';
 import type { AgentState, Vec3 } from '../data/types';
 import type { DoorState } from '../sim/doors';
@@ -157,7 +156,7 @@ export class StoreHeistFx {
   private readonly next = { drill: 0, bell: 0, beep: 0 };
   private hurts?: number;
 
-  constructor(private readonly store: StoreHeist, doors: readonly DoorState[]) {
+  constructor(private readonly store: StoreHeist, doors: readonly DoorState[], private readonly playSfx: (id: string, volume?: number) => void = () => {}) {
     const { places } = store;
     this.loot = new THREE.Mesh(join([
       ...Array.from({ length: 6 }, (_, i) => block(GOLD, 0.2, 0.07, 0.1, -0.2 + (i % 3) * 0.22, 0.19 + Math.floor(i / 3) * 0.075, 0.05)),
@@ -229,10 +228,10 @@ export class StoreHeistFx {
     const { store } = this, s = store.state, { places } = store;
     if (!places) return;
     const far = (p: Vec3) => Math.hypot(p.x - me.pos.x, (p.y - me.pos.y) * 1.5, p.z - me.pos.z);
-    const play = (id: string, at: Vec3, reach = 30, loud = 1) => { const v = 1 - far(at) / reach; if (v > 0) playGameSfx(id, v * v * loud); };
+    const play = (id: string, at: Vec3, reach = 30, loud = 1) => { const v = 1 - far(at) / reach; if (v > 0) this.playSfx(id, v * v * loud); };
     this.near = this.root.visible = far(places.cases[2]) < NEAR;
     this.sounds(time, play);
-    if (this.hurts !== undefined && (me.hurts ?? 0) > this.hurts) playGameSfx('gem_hit');
+    if (this.hurts !== undefined && (me.hurts ?? 0) > this.hurts) this.playSfx('gem_hit');
     this.hurts = me.hurts ?? 0;
     if (!this.near) return;
 
