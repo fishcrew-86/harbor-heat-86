@@ -66,6 +66,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.press('fire');
       h.wait(0.1);
       expect(person.state === 'dead' && h.sim.career.heat > 0, `the second should kill, for Heat (${person.state}, Heat ${h.sim.career.heat})`);
+      expect(person.ragdoll && person.fade === 1, `dead pedestrian should stay as a visible ragdoll (fade ${person.fade})`);
     },
   },
   {
@@ -131,8 +132,11 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.cheatTeleport(chop.x, chop.z);
       h.wait(0.3);
       const car = h.sim.getLocalVehicle()!;
+      car.isPersonalOwned = true;
       car.isStolen = false;
       expect(h.observe().prompt?.includes('Stolen cars only'), `it should say why: ${h.observe().prompt}`);
+      car.isPersonalOwned = false;
+      expect(h.observe().prompt?.includes('to the Chop Shop'), `a gang/non-personal car is welcome: ${h.observe().prompt}`);
       car.isStolen = true;
       expect(h.observe().prompt?.includes('to the Chop Shop'), `a stolen one is welcome: ${h.observe().prompt}`);
     },
