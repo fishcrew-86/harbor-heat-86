@@ -101,9 +101,9 @@ export const wordsScenarios: { name: string; run: (h: AgentHarness) => void }[] 
       me.slots[me.activeSlot] = null;
       const [spot] = s.fishing.spots;
       h.cheatTeleport(spot.x, spot.z, spot.y);
-      s.career.fish.butterfly = 2;
+      s.career.catches.push({ fish: 'butterfly', lb: 0.8 }, { fish: 'butterfly', lb: 0.8 });
       expect(prompt(h).includes('Sell all $1,500 Clean'), prompt(h));
-      s.fishing.step(me, s.career, 1 / 60, false, true, s.sandbox.pushEvent);
+      h.press('drop');
       expect(said(h, 'Catch sold · +$1,500 Clean Cash'), `said: ${said(h, 'Catch sold')}`);
     },
   },
