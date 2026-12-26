@@ -90,6 +90,7 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
+import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 
 export { receiveCareer } from './modes/economy';
@@ -482,6 +483,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const keys = new Set<string>();
   const edgePress = new Set<string>();
   let screenHadCursor = false;
+  let mapHadCursor = false;
   const drivingKeys = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
   let mouseLookX = 0;
   let mouseLookY = 0;
@@ -598,11 +600,12 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     }
     if (!keys.has(code)) {
       edgePress.add(code);
-      if (code === 'KeyC') cameraRig.togglePlayMode();
+      const inMenu = hud.isAnyModalBlockingPointer(); // these two act on the game behind it
+      if (code === 'KeyC' && !inMenu) cameraRig.togglePlayMode();
       if (code === 'KeyH') hud.toggleHelp();
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
-      if (code === 'KeyB') sim.hideoutTogglePlacementMode();
+      if (code === 'KeyB' && !inMenu) sim.hideoutTogglePlacementMode();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         // Esc closes what is open first; with nothing open it is the menu
@@ -1007,8 +1010,19 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
 
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
-    gps.canvas.hidden = !overlaysVisible;
-    if (overlaysVisible || gps.open) {
+    const insideHideout = Boolean(
+      snap.localAgent.insideBuildingId &&
+        sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId)?.interior?.role === 'hideout',
+    );
+    const showCornerMap = shouldShowCornerMinimap({
+      overlaysVisible,
+      insideHideout,
+      fleetScreenOpen: snap.screen?.id === 'fleet_screen',
+      placementActive: Boolean(sim.placementPreview?.active),
+      fullMapOpen: gps.open,
+    });
+    gps.canvas.hidden = !showCornerMap;
+    if (showCornerMap || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
@@ -1018,18 +1032,25 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
     cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);
 
+    hud.setMapOpen(gps.open);
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game
-    if (hud.screens.isOpen !== screenHadCursor) {
-      screenHadCursor = hud.screens.isOpen;
+    // (so do the phone and the controls)
+    if (hud.isAnyModalBlockingPointer() !== screenHadCursor) {
+      screenHadCursor = hud.isAnyModalBlockingPointer();
       if (screenHadCursor) {
         gps.toggleOverlay(false);
         releaseMouse();
       } else if (!menuOpen() && !gps.open) grabMouse();
+    }
+    // so does the big map, also when it's closed with its own button
+    if (gps.open !== mapHadCursor) {
+      mapHadCursor = gps.open;
+      if (!gps.open && !hud.isAnyModalBlockingPointer() && !pointerLocked()) renderer.domElement.requestPointerLock?.();
     }
   };
 
