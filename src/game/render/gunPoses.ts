@@ -77,3 +77,15 @@ export function holdPistol(rig: AgentRig, gun: THREE.Object3D): void {
   elbow.updateWorldMatrix(true, false);
   inHand.multiplyMatrices(elbow.matrixWorld, GUN_IN_HAND).decompose(gun.position, gun.quaternion, unscaled);
 }
+
+/** After a shot the gun stays raised this long (seconds) even without holding aim. */
+export const RAISED_AFTER_SHOT_SEC = 0.7;
+/** The slide snaps back, then runs forward more slowly (seconds from the shot) */
+const SLIDE_BACK_SEC = 0.03;
+const SLIDE_HOME_SEC = 0.15;
+
+/** `age` is the time since the shot. An empty magazine leaves the slide locked back. */
+export function cycleSlide(gun: GunModel, age: number, empty: boolean): void {
+  const back = age < SLIDE_BACK_SEC ? age / SLIDE_BACK_SEC : empty ? 1 : 1 - (age - SLIDE_BACK_SEC) / (SLIDE_HOME_SEC - SLIDE_BACK_SEC);
+  gun.cycle(THREE.MathUtils.clamp(back, 0, 1));
+}
