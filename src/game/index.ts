@@ -355,7 +355,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     if (far < 14) playGameSfx(e.kind === 'depart' ? 'elevator_ride' : 'elevator_chime', 1 - far / 16);
   };
   glassFx.register(doorMeshes.root);
-  const crowd = new PedestrianMeshes();
+  const crowd = new PedestrianMeshes(50 + 14); // the crowd, and the clerks and customers of the shops nearby
   const witnesses = new WitnessMarkers();
   scene.add(witnesses);
   scene.add(crowd.root);
@@ -386,7 +386,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       },
       onAcceptFreight: index => sim.hideoutAcceptFreightJob(index),
       onCancelJob: kind => sim.cancelJob(kind),
-      onPayDebt: () => sim.payDebt(),
       onTexts: action => (action === 'read' ? readTexts : stopTexts)(sim.career),
       onScreen: (action, key) => sim.screens.act(action, key),
       onSetQuality: (id) => applyQuality(id, true),
@@ -844,7 +843,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
-    witnesses.visible = overlaysVisible && snap.isHost;
+    witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
     if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;
 
@@ -939,6 +938,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         culledWorldItems.delete(item.id);
       }
       rig.syncCooler?.(coolerPowered(snap.career, item.placedHideoutItemId), dt);
+      rig.syncRats?.(snap.career.placedHideoutItems.find((p) => p.id === item.placedHideoutItemId)?.ratPen, dt);
       rig.syncLaptop?.(snap.laptop.near, dt);
       rig.syncStash?.(snap.screen?.id === 'cash_stash', dt);
       if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
@@ -1022,7 +1022,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
 
-    for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
+    cityScene.secretBeacons.forEach((b, i) => {
+      b.visible = sim.stashWaiting(sim.city.secretTriggers[i].id);
+      b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
+    });
 
     const insideHideout = Boolean(
       snap.localAgent.insideBuildingId &&

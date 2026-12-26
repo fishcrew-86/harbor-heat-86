@@ -4,8 +4,12 @@ import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
+import { DEBT_DAILY_GROWTH } from '../modes/economy';
 import { cashInFrontSafes, launderTimeLeft } from '../modes/frontSafe';
+import { CHOP_PIN, chopPay } from '../sim/carTheft';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
+import { cashAdvice, lootEntries } from '../sim/lootAdvice';
+import { stashTips } from '../sim/secretStash';
 import type { SimSnapshot } from '../sim/simulation';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
 import { packageCost, streetOrderQuote, type StreetOrder } from '../sim/streetOrders';
@@ -25,7 +29,7 @@ const apps = {
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
-type Actions = Pick<HudCallbacks, 'onAcceptFreight' | 'onPayDebt' | 'onPhoneMap'>;
+type Actions = Pick<HudCallbacks, 'onAcceptFreight' | 'onPhoneMap'>;
 const money = (n: number) => '$' + n.toLocaleString('en-US');
 const text = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
@@ -50,8 +54,15 @@ export class PhoneMenu {
   }
 }
 
-function journal(s: SimSnapshot, city: CityConfig) {
-  const entries: { title: string; detail: string; point: Point; cancel?: string; cost?: number }[] = [];
+/** Where the loan shark sits, and the shop you walk through to get there (#317) */
+export function loanSharkPoint(city: CityConfig): Point {
+  const { x, z } = resolveCityPlacementVec3(city, 'loan_shark');
+  return { label: 'Loan Shark', x, z };
+}
+const loanSharkShop = (city: CityConfig) => city.frontBusinesses.find((f) => f.buildingId === city.placements.loan_shark.siteId)?.name ?? 'the pawn shop';
+
+export function journal(s: SimSnapshot, city: CityConfig) {
+  const entries: { title: string; detail: string; point?: Point; tip?: boolean; cancel?: string; cost?: number }[] = [];
   const { activeFreightJob: job, activeSmuggleRun: run } = s.career;
   const heist = s.activeHeist;
   if (job) {
@@ -71,6 +82,11 @@ function journal(s: SimSnapshot, city: CityConfig) {
       cancel: 'smuggle',
     });
   }
+  const chop = city.freightNodes.find(n => n.kind === 'chop_shop');
+  if (chop && s.localVehicle?.isStolen) entries.push({
+    title: 'Stolen car', detail: 'The chop shop in the Outskirts pays ' + money(chopPay(s.localVehicle)) + ' Dirty Cash for the ' + s.localVehicle.label,
+    point: { label: CHOP_PIN, x: chop.x, z: chop.z },
+  });
   for (const o of s.career.streetOrders?.offers ?? []) {
     if (o.status !== 'accepted') continue;
     const site = resolveCityPlacementVec3(city, o.pickedUp ? o.dropId : o.supplierId);
@@ -88,6 +104,13 @@ function journal(s: SimSnapshot, city: CityConfig) {
       point: { label: node.name, x: node.x, z: node.z },
     });
   }
+  entries.push(...lootEntries(city, s.localAgent, s.vehicles, s.items));
+  const bundle = s.items.find(i => i.kind === 'cash_dirty' && !i.consumed && i.holderId === s.localAgent.id);
+  if (bundle) {
+    const { x, z } = resolveCityPlacementVec3(city, 'hideout');
+    entries.push({ title: 'Dirty Cash', detail: money(bundle.value) + ' in your hands. ' + cashAdvice(s.career), point: { label: 'Your Hideout', x, z } });
+  }
+  for (const tip of stashTips(s.career, city)) entries.push({ title: 'Tip', detail: tip.text, point: tip.point, tip: true });
   return entries;
 }
 
@@ -152,11 +175,11 @@ export class BurnerPhone {
         if (truck) this.menu.map({ label: TRUCK_PIN, x: truck.pos.x, z: truck.pos.z });
         return;
       }
+      else if (action === 'shark') return this.menu.map(loanSharkPoint(city));
       else if (action === 'volume-down' || action === 'volume-up') {
         stepRadioVolume(action === 'volume-up' ? 1 : -1);
         return this.update(this.current);
       }
-      else if (action === 'pay') this.actions.onPayDebt();
       else if (action === 'cancel-freight' || action === 'cancel-smuggle') {
         actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
         return close();
@@ -224,6 +247,7 @@ export class BurnerPhone {
     const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
+      c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(),
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
     if (!reset && sig === this.previous) {
       const time = this.root.querySelector('.bp-status span')!;
@@ -252,8 +276,8 @@ export class BurnerPhone {
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
         return `<button class="bp-load" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
-          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, townHours(s.townClock)))}</strong>
-          <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : `${o.deadline}s · ${o.routeMeters}m`}</em>
+          <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, townHours(s.townClock)))}${o.illegal ? ' dirty' : ''}</strong>
+          <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : o.illegal ? `Cold for ${o.deadline}s` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
       body = `<div class="bp-runs">
@@ -279,7 +303,7 @@ export class BurnerPhone {
       body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash], ['Hideout Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
         ['Loan Shark Debt', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
-        + (c.loanSharkDebt ? '<button data-action="pay">Pay loan shark</button>' : '<p>Debt paid in full.</p>');
+        + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
@@ -312,7 +336,7 @@ export class BurnerPhone {
       const entry = list[this.selected];
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
-        <div><small>ACTIVE / ${entry.title}</small><h2>${text(entry.detail)}</h2><button data-action="pin">Show on map</button>${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
+        <div><small>${entry.tip ? 'TEXT / NO NUMBER' : `ACTIVE / ${entry.title}`}</small><h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
         : '<h2>No active work</h2><p>Open Jobly to take a contract.</p>';
     }
     this.root.classList.toggle('bp-guide', app === 'Heat');

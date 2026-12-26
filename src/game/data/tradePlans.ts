@@ -21,6 +21,8 @@ const spread = (a: number, b: number, step: number): number[] => {
 };
 const grid = (hw: number, z0: number, z1: number): [number, number][] =>
   spread(-hw + 3, hw - 3, 6.5).flatMap((x) => spread(z0 + 2, z1 - 2, 6.5).map((z): [number, number] => [x, z]));
+/** Half its width, and how far its side walls come out from the back wall */
+export const LOAN_OFFICE = { half: 2.6, deep: 3.4 };
 const read = (text: string, action = 'Read the note') => ({ text, action });
 
 /** A small shop: goods along the back and one side, the till on the other */
@@ -32,6 +34,20 @@ const shop = (goods: PieceKind, extra?: PieceKind): Plan => (hw, hd, words) => {
       { kind: 'counter', x: hw - 1.7, z: 0, turn: 3, len: Math.min(2.6, hd * 1.1) }, ...(hd > 2.7 ? [{ kind: 'stool', x: hw - 0.6, z: 0, turn: 3 } as Piece] : []),
       ...spread(-hw + 1.6, hw - 3.9, 2.7).map((x) => w.back(goods, x, { len: 2.3 })), w.left(goods, 0, { len: Math.min(2.4, hd) }),
       w.front('plant', hw - 0.7), w.front('nightstand', -hw + 0.7, read(words, 'Read the sign')), ...(extra ? [w.front(extra, -hw + 1.9, { turn: 0 })] : []),
+    ],
+  };
+};
+
+/** A shop with the loan shark's office in the middle of its back wall, facing the street door (#317) */
+const pawnShop: Plan = (hw, hd, words) => {
+  const w = against(hw, hd);
+  const room = shop('shelf')(hw, hd, words);
+  return {
+    walls: [-LOAN_OFFICE.half, LOAN_OFFICE.half].map((at) => ({ along: 'z' as const, at, from: hd - LOAN_OFFICE.deep, to: hd })),
+    lamps: [...room.lamps, [0, hd - 3.4]],
+    pieces: [
+      ...room.pieces.filter((p) => !(p.kind === 'shelf' && Math.abs(p.x) < LOAN_OFFICE.half + 1.3)),
+      { kind: 'loan_desk', x: 0, z: hd - 2.3, turn: 2 }, w.back('safe', 1.85), w.back('files', -1.65, { len: 1.5 }),
     ],
   };
 };
@@ -266,7 +282,7 @@ export const TRADES: Record<string, [door: DoorSide, look: RoomLook, plan: Plan,
   link_newsstand: ['south', L.shop, shop('shelf'), 'HEADLINE: "MAYOR DENIES EVERYTHING, IN ORDER."'],
   link_camera_shop: ['south', L.shop, shop('shelf'), 'SIGN: "One hour photo. We do look at them."'],
   link_plant_shop: ['south', { ...L.shop, wall: 0xb9c7a4 }, shop('flowers', 'coffee'), 'SIGN: "Funeral wreaths: ask about our regulars\' discount."'],
-  bldg_front_pawn: ['east', L.shop, shop('shelf'), 'SIGN: "No refunds. No receipts. No eye contact."'],
+  bldg_front_pawn: ['east', L.shop, pawnShop, 'SIGN: "No refunds. No receipts. No eye contact."'],
   tideline_cafe: ['south', L.cafe, cafe, 'SONG LIST: "B4 is broken. B4 is always broken."'],
   exchange_telegraph: ['south', L.office, office, 'MEMO: "We sell news. We do not become it. See me, Dale."'],
   exchange_annex: ['north', L.office, office, 'MEMO: "Obituaries needs a volunteer. Not like that."'],

@@ -7,6 +7,7 @@ import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
 import { mendCareer, MOST } from './saveGuard';
 import { resetPrinterDay, tickPrinters } from './printers';
+import { tickRatPens } from './ratPens';
 import { FREIGHT_JOBS, REAL_ESTATE_TIERS, WORK_WEEK_RENT } from '../data/economyConfig';
 import { hiddenRoom, getHideoutListing, type HideoutListing } from '../data/hideoutCatalog';
 import { findPlacement } from '../data/sites';
@@ -531,6 +532,7 @@ export function tickCareerEconomy(
   }
 
   tickPrinters(state, dt, pushEvent);
+  tickRatPens(state, dt, pushEvent);
 
   // City Front Business Raid Countdown (Raids ONLY hit City Fronts—never Outskirts Hideout!)
   if (state.activeRaid && state.activeRaid.active) {
@@ -617,9 +619,9 @@ export function advanceWorkDay(
     pushEvent(`FRONT BUSINESS REVENUE: +$${frontIncome.toLocaleString()} Clean Cash to the Bank`, 'success');
   }
 
-  // Unpaid Loan Shark Debt compounds +15% each day
+  // Unpaid Loan Shark Debt compounds each day
   if (state.loanSharkDebt > 0) {
-    state.loanSharkDebt = Math.min(MOST, Math.round(state.loanSharkDebt * 1.15));
+    state.loanSharkDebt = debtTomorrow(state.loanSharkDebt);
     pushEvent(`UNPAID LOAN SHARK DEBT COMPOUNDED: $${state.loanSharkDebt.toLocaleString()}`, 'alert');
   }
 
@@ -682,11 +684,11 @@ function packHome(c: CareerEconomyState) {
   const origin = c.activeHideoutId;
   if (!origin) return;
   const moving = c.moving ??= [];
-  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || kind === 'power_cooler' || kind === 'tool_locker';
+  const bulky = (kind: typeof c.hiddenItems[number]['kind']) => isPrinter(kind) || kind === 'power_cooler' || kind === 'tool_locker' || kind === 'rat_pen';
   for (const kind of ['moving_box', 'moving_crate'] as const) {
     const large = kind === 'moving_crate';
     const furniture = c.placedHideoutItems.filter(i => bulky(i.kind) === large)
-      .map(({ id, kind, value, printer, trashCount }) => ({ id, kind, value, printer, trashCount }));
+      .map(({ id, kind, value, printer, ratPen, trashCount }) => ({ id, kind, value, printer, ratPen, trashCount }));
     const hidden = c.hiddenItems.filter(i => bulky(i.kind) === large);
     const gear = large ? [] : c.storedGear.filter(g => g.hidden);
     const cash = large ? 0 : c.safeDirtyCash;
@@ -867,13 +869,18 @@ export function startNextFreightJob(
     pickedUp: false,
   };
   const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
-  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
+  return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} ${tpl.illegal ? 'Dirty' : 'Clean'})` };
 }
 
+/** What Loan Shark Debt gains each day it goes unpaid */
+export const DEBT_DAILY_GROWTH = 0.15;
+export const debtTomorrow = (debt: number): number => Math.min(MOST, Math.round(debt * (1 + DEBT_DAILY_GROWTH)));
+
+/** Pay the loan shark in clean cash (Bank first, then Wallet): `amount`, or all of it. Never more than you owe or have. */
 export function payLoanSharkDebt(state: CareerEconomyState, amount?: number): { ok: boolean; msg: string } {
   if (state.loanSharkDebt <= 0) return { ok: false, msg: 'No Loan Shark Debt owed.' };
   const pay = Math.min(amount ?? state.loanSharkDebt, state.loanSharkDebt, cleanFunds(state));
-  if (pay <= 0) return { ok: false, msg: 'Need Clean Cash to pay Loan Shark Debt.' };
+  if (!(pay > 0)) return { ok: false, msg: 'Need Clean Cash to pay Loan Shark Debt.' };
   payClean(state, pay);
   state.loanSharkDebt -= pay;
   saveCareerToStorage(state);

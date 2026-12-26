@@ -28,6 +28,10 @@ _Avoid_: Washing, cleaning
 A business a player owns that is used for **Laundering**.
 _Avoid_: Front Shop, shell business
 
+**Loan Shark**:
+The lender in the back office of the Chrome Alley pawn shop, and the only person who takes payment of **Loan Shark Debt**.
+_Avoid_: Broker, lender
+
 **Loan Shark Debt**:
 Money a player owes the loan shark, which grows every day it goes unpaid.
 _Avoid_: Loan, debt balance
@@ -141,6 +145,10 @@ _Avoid_: Rack, Credit Printer, printer rack
 **Daily Max**:
 The most **Dirty Cash** a **Money Printer** can print in one in-game day.
 _Avoid_: Cap, yield
+
+**Rat Pen**:
+A **Hideout** rack that breeds rats to sell for **Clean Cash**. The feed decides whether it raises Feeder Rats or the dearer Fancy Rats.
+_Avoid_: Cage, breeder, farm
 
 **Power Limit**:
 How many printers and devices a **Hideout** can keep switched on at once.
