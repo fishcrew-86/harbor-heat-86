@@ -2352,10 +2352,8 @@ export class GameSimulation {
       trashCount = entity.trashCount;
     }
 
-    if (isEssential(p.kind)) {
-      const previous = activeEssential(this.career, isBed(p.kind));
-      if (previous) this.packEssential(previous.id);
-    }
+    const previous = isEssential(p.kind) ? activeEssential(this.career, isBed(p.kind)) : undefined;
+    if (previous) this.packEssential(previous.id);
     this.career.placedHideoutItems.push({
       id: pid,
       hideoutId: hideout.id,
@@ -2371,7 +2369,8 @@ export class GameSimulation {
     });
     this.savePrinters();
     this.sandbox.pushEvent(
-      `Placed ${p.label}${p.snappedSlotLabel ? ` on ${p.snappedSlotLabel}` : ''} in ${hideout.name}.`,
+      `Placed ${p.label}${p.snappedSlotLabel ? ` on ${p.snappedSlotLabel}` : ''} in ${hideout.name}.${
+        previous && isEssential(previous.kind) ? ` Your ${ESSENTIALS[previous.kind].label} is packed away: find it on the Laptop, under Hideout.` : ''}`,
       'success'
     );
     this.placementPreview = null;
