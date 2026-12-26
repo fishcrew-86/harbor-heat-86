@@ -3,6 +3,7 @@ import { migrateCareerSave } from '../modes/economy';
 import { FishFight, ROAM_M, TELL_SEC, WRAP_CLEAR_M, type FightInput, type FishMove } from '../sim/fishFight';
 import { saleValue } from '../sim/fishing';
 import type { AgentHarness } from './agentHarness';
+import { fishingGuideScenarios } from './fishingGuideScenarios';
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -84,6 +85,7 @@ function reelIn(h: AgentHarness) {
 }
 
 export const fishingScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  ...fishingGuideScenarios,
   {
     name: 'fishing (#556): each move has a right answer, and ignoring it costs you',
     run: () => {

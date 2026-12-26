@@ -2,11 +2,12 @@ import { ESSENTIALS, activeEssential, isEssential, stashRoom } from '../data/ess
 import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
-import { resolveCityPlacementVec3 } from '../data/sites';
+import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
+import { GUIDE_PRICE, GUIDE_SHOPS, GUIDE_TEXT_SEC } from '../data/fishingGuide';
 import type { AgentState, FleetContract, FrontBusinessDef, ItemEntity, PrinterKind } from '../data/types';
 import {
   BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
-  launderAtFront, payImpoundFee, saveCareerToStorage, withdrawFromBank,
+  launderAtFront, payClean, payImpoundFee, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
 import { cashInCarriedItems } from './itemSystem';
@@ -18,7 +19,7 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'bait_counter';
 
 export interface Station {
   id: StationId;
@@ -64,7 +65,7 @@ const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Clearing House Bank',
-  fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad',
+  fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad', bait_counter: 'Bait Shop',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -73,6 +74,8 @@ export class ItemScreens {
   public open: { id: StationId; ref: string; atSec: number } | null = null;
   /** You put something away since opening: [E] never takes it straight back out */
   private put = false;
+  /** The bait shop's text on its way, after you buy the guide (#647) */
+  private text: { atSec: number; shop: string } | null = null;
 
   constructor(private sim: GameSimulation) {}
 
@@ -130,6 +133,11 @@ export class ItemScreens {
       const at = resolveCityPlacementVec3(sim.city, 'bank_counter');
       if (flat(me.pos, at) < 3.5 && Math.abs(me.pos.y - at.y) < 2) add('bank', 'bank', at, false);
     }
+    const shop = GUIDE_SHOPS.find((id) => id === me.insideBuildingId);
+    if (shop) {
+      const at = findPlacement(sim.city.sites, { siteId: shop, nodeId: 'counter' })!.node;
+      if (flat(me.pos, at) < 3.5) add('bait_counter', shop, at, false, sim.city.buildings.find((b) => b.id === shop)!.name);
+    }
     if (inFenceBackRoom(sim.city, me.insideBuildingId, me.pos.x)) add('fence', 'fence', me.pos, false);
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
     return found.sort((a, b) => score(b) - score(a));
@@ -146,6 +154,10 @@ export class ItemScreens {
 
   /** Close when you've walked off, died, got in or out of a car, started placing something, or the thing is gone */
   public step(me: AgentState): void {
+    if (this.text && this.sim.elapsedSec >= this.text.atSec) {
+      this.sim.sandbox.pushEvent(`Text from ${this.text.shop}: the Fishing app is on your phone [P]`, 'gold');
+      this.text = null;
+    }
     const { open } = this;
     if (open && !this.stations(me).some((s) => s.id === open.id && s.ref === open.ref)) this.close();
   }
@@ -177,6 +189,7 @@ export class ItemScreens {
         return sim.whyNotForSale(s.ref) ?? `[E] For sale: ${listing?.name} · ${usd(listing?.costClean ?? 0)} Clean`;
       }
       case 'bank': return `[E] ${s.name} · teller`;
+      case 'bait_counter': return `[E] ${s.name}${c.fishingGuide ? '' : ` · Fishing Guide ${usd(GUIDE_PRICE)}`}`;
       case 'precinct': {
         const car = sim.vehicles.find((v) => v.impounded && v.ownerId === me.id);
         return `[E] ${s.name}${car ? ` · ${usd(IMPOUND_FEE)} for your ${car.label}` : ''}`;
@@ -264,6 +277,10 @@ export class ItemScreens {
       case 'bank':
         if (c.cleanCash > 0) main('deposit', `Deposit ${usd(c.cleanCash)}`);
         else if (!this.put) main('withdraw', `Withdraw ${usd(Math.min(BANK_WITHDRAWAL, c.bankCash))}`, c.bankCash <= 0 && 'Your account is empty', String(BANK_WITHDRAWAL));
+        break;
+      case 'bait_counter':
+        main('buy', c.fishingGuide ? 'Already on your phone' : `Buy guide · ${usd(GUIDE_PRICE)} Clean`,
+          c.fishingGuide ? 'Open the Fishing app' : !this.canPayClean(GUIDE_PRICE) && 'Not enough Clean Cash');
         break;
       case 'fence': {
         view.goods = this.goods(me).map((i) => ({ label: i.label, value: i.value }));
@@ -377,6 +394,14 @@ export class ItemScreens {
       }
 
       case 'keypad:buy': return sim.buyHideoutHere(open.ref);
+
+      case 'bait_counter:buy': {
+        if (c.fishingGuide || !payClean(c, GUIDE_PRICE)) return;
+        c.fishingGuide = true;
+        saveCareerToStorage(c);
+        this.text = { atSec: sim.elapsedSec + GUIDE_TEXT_SEC, shop: this.stationName('bait_counter', open.ref) };
+        return sim.sandbox.pushEvent(`Fishing Guide bought · -${usd(GUIDE_PRICE)}`, 'success');
+      }
     }
   }
 

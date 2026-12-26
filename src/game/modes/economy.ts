@@ -53,6 +53,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     placeableInventory: [],
     catches: [],
     fishRecords: {},
+    fishingGuide: false,
     storedGear: [],
     loosePrinters: [],
     guns: null,

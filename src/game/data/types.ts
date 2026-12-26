@@ -751,6 +751,8 @@ export interface CareerEconomyState {
   catches: CaughtFish[];
   /** Heaviest of each species, in pounds */
   fishRecords: Partial<Record<FishId, number>>;
+  /** Bought at a bait shop: the phone has the Fishing app (#647) */
+  fishingGuide: boolean;
   storedGear: StoredGear[];
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;

@@ -1,5 +1,6 @@
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { FLEET_ROUTES, hirePrice } from '../data/fleetConfig';
+import { GUIDE_PRICE } from '../data/fishingGuide';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
@@ -167,6 +168,7 @@ export class ItemScreenUI {
       case 'fence': return this.fence(s, v);
       case 'precinct': return this.impound(s, v);
       case 'keypad': return this.keypad(s, v);
+      case 'bait_counter': return this.baitCounter(s, v);
     }
   }
 
@@ -416,6 +418,12 @@ export class ItemScreenUI {
           ${i ? btn('pay', `Release<small>${usd(IMPOUND_FEE)} clean</small>`, { key: car.id }) : `<b>${usd(IMPOUND_FEE)}</b>`}</div>`).join('')
           || '<div class="is-line"><span>No vehicle of yours is held here.</span></div>'}
         <div class="is-stamp">${cars.length ? 'HELD' : 'CLEAR'}</div></div>${mainBtn(v)}${cashChips(s)}`;
+  }
+
+  private baitCounter(s: SimSnapshot, v: ScreenView): string {
+    return `<div class="is-booklet"><span>${esc(v.name)}</span><b>THE HARBOR<br>FISHING GUIDE</b>${icon('rod', MINT)}
+        <small>Casting, fighting, every fish and when it bites.</small><strong>${usd(GUIDE_PRICE)}</strong></div>
+      ${mainBtn(v)}${cashChips(s)}`;
   }
 
   private keypad(s: SimSnapshot, v: ScreenView): string {

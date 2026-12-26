@@ -9,6 +9,7 @@ import type { SimSnapshot } from '../sim/simulation';
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import type { HudCallbacks } from './hud';
 import { radioLabel } from './radioDisplay';
+import { GUIDE_TABS, guidePage } from '../data/fishingGuide';
 
 const apps = {
   Jobly: ['#ffd164', 'M3 9h18v11H3z M8 9V5h8v4 M3 13h18 M11 12v3h2v-3'],
@@ -17,6 +18,7 @@ const apps = {
   Journal: ['#c4a4ff', 'M6 3h14v18H6z M3 7h5 M3 12h5 M3 17h5 M11 8h6 M11 12h5'],
   Map: ['#6dceff', 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16'],
   Radio: ['#ffa36b', 'M3 9h18v11H3z M6 9l11-6 M6 13h6 M6 16h6 M18 14.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0'],
+  Fishing: ['#8bf5dc', 'M21 12q-6-9-13-1L3 7v10l5-4q7 8 13-1z M16 11h.2'],
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
@@ -90,6 +92,7 @@ export class BurnerPhone {
   private menu: PhoneMenu;
   private current!: SimSnapshot;
   private selected = 0;
+  private guideTab = 0;
   private previous = '';
   private homeFocus = 'Jobly';
 
@@ -117,6 +120,7 @@ export class BurnerPhone {
         return this.update(this.current);
       }
       else if (action === 'pay') this.actions.onPayDebt();
+      else if (action.startsWith('guide-')) this.guideTab = Number(action.slice(6));
       else if (action === 'cancel-freight' || action === 'cancel-smuggle') {
         actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
         return close();
@@ -176,7 +180,7 @@ export class BurnerPhone {
     const sig = [app, onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
-      Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
+      Math.round((s.activeHeist?.progress ?? 0) * 100), c.fishingGuide, this.guideTab, JSON.stringify(c.fishRecords)].join('|');
     if (!reset && sig === this.previous) {
       const time = this.root.querySelector('.bp-status span')!;
       if (time.textContent !== clock) time.textContent = clock;
@@ -189,7 +193,7 @@ export class BurnerPhone {
     let body = '';
     if (!app) {
       const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1 };
-      body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).map(name => {
+      body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).filter(name => name !== 'Fishing' || c.fishingGuide).map(name => {
         const [color, path] = apps[name];
         return `<button data-action="${name}" style="--ink:${color}"><span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>
@@ -240,6 +244,9 @@ export class BurnerPhone {
         <div class="bp-row">Volume<b>${'▮'.repeat(level)}${'▯'.repeat(10 - level)}</b></div>
         <div class="bp-volume"><button data-action="volume-down">Quieter</button><button data-action="volume-up">Louder</button></div>
         <p>Only changes what you hear.</p>`;
+    } else if (app === 'Fishing') {
+      body = `<div class="bp-tabs">${GUIDE_TABS.map((tab, i) => `<button data-action="guide-${i}" aria-current="${i === this.guideTab}">${tab}</button>`).join('')}</div>`
+        + guidePage(this.guideTab, c.fishRecords).map(([head, line]) => `<div class="bp-tip"><b>${text(head)}</b><p>${text(line)}</p></div>`).join('');
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));
