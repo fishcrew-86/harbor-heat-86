@@ -26,14 +26,17 @@ interface Hold {
   /** Aimed, the gun turns up this much (radians) about its front sight, so the front sight stays on the crosshair while
    * the back drops: you look along the top of the gun rather than at a flat block, as in most shooters */
   adsPitch: number;
+  /** Where the shooting hand holds the grip, when not the shared GRIP */
+  grip?: [number, number, number];
   /** Support hand on the gun: [x, y, z] in gun space */
   support: [number, number, number];
   /** The left shoulder moves in for a long gun so the hand reaches the fore-end */
   leftShoulder: [number, number, number];
 }
-const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.062, -0.56], adsPitch: 0.15, support: [0.035, -0.09, -0.1], leftShoulder: [-0.19, -0.38, -0.08] };
+// down the sights like Call of Duty: nearly head-on, close, both hands clasped high under the slide
+const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.42], adsPitch: 0, grip: [0, -0.03, -0.1], support: [0.03, -0.05, -0.095], leftShoulder: [-0.19, -0.38, -0.08] };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
-  smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.122, -0.34], adsPitch: 0.2, support: [-0.01, -0.02, 0.19], leftShoulder: [-0.1, -0.33, -0.2] },
+  smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.127, -0.26], adsPitch: -0.022, support: [0.03, -0.01, 0.16], leftShoulder: [-0.1, -0.33, -0.2] },
   bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], adsPitch: 0, support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12] },
   shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], adsPitch: 0.08, support: [0, -0.04, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
   assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], adsPitch: 0.045, support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12] },
@@ -138,6 +141,10 @@ export class FpsGun {
 
   private raise = 0;
   private ads = 0;
+  /** Fully aimed down iron sights (a scope keeps the crosshair as its reticle) */
+  public get onIronSights(): boolean {
+    return this.root.visible && this.ads > 0.85 && this.kind !== null && this.kind !== 'bolt_rifle';
+  }
   private sprint = 0;
   private bobPhase = 0;
   private bobAmp = 0;
@@ -387,7 +394,7 @@ export class FpsGun {
     const m = this.model!;
     this.view.updateMatrixWorld(true);
     const toView = (x: number, y: number, z: number, out: THREE.Vector3) => this.view.worldToLocal(m.root.localToWorld(out.set(x, y, z)));
-    reachWithArm(this.arms.right, toView(...GRIP, this.tmp), RIGHT_POLE);
+    reachWithArm(this.arms.right, toView(...(hold.grip ?? GRIP), this.tmp), RIGHT_POLE);
     const support = toView(...hold.support, new THREE.Vector3());
     if (reload > 0) support.copy(this.reloadHand(hold, reload, support, toView));
     // a pump stroke carries the fore-end hand with it

@@ -40,6 +40,8 @@ interface Spark {
  */
 export class GunFx {
   private readonly crosshair: HTMLDivElement;
+  /** Fully aimed down iron sights in first person: the gun's own sights are the aim, so the crosshair steps aside (hit markers still show) */
+  public sightsUp = false;
   private lastSeq = -1;
   private lastLocalShotSec = -Infinity;
   /** When each gun last fired, by item id */
@@ -96,6 +98,7 @@ export class GunFx {
       .hh-crosshair.hh-hit .hh-ch-x { display: block; }
       .hh-crosshair.hh-kill .hh-ch-x { color: #ff4d4d; }
       .hh-crosshair.hh-aim { --gap: 5px; }
+      .hh-crosshair.hh-sights i:not(.hh-ch-x) { display: none; }
       .hh-crosshair.hh-hip i:not(.hh-ch-x) { opacity: 0.75; }
     `;
     overlayRoot.appendChild(style);
@@ -171,6 +174,7 @@ export class GunFx {
       this.crosshair.classList.toggle('hh-kill', hit && this.hitMarkKill);
       this.crosshair.classList.toggle('hh-aim', Boolean(me.aiming));
       this.crosshair.classList.toggle('hh-hip', !me.aiming);
+      this.crosshair.classList.toggle('hh-sights', this.sightsUp && Boolean(me.aiming));
     }
   }
 

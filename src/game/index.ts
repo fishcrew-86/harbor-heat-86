@@ -440,6 +440,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       carryingBulk: cameraRig.carryingBulk, freeCamera: Boolean(cameraRig.debugPreset || cameraRig.freePose), gunPose: pose,
     }, me);
     fpsGun.update({ camera: cameraRig.camera, show, agent: me, gun: held, shotEvents: sim.shotEvents, simSec: sim.elapsedSec, dt, bay: sim.career.bayIndex });
+    gunFx.sightsUp = fpsGun.onIronSights;
   };
   const maskUpFx = new MaskUpFx(scene, container);
   postFx.addEffect(maskUpFx.dark, maskUpFx.darkOverlay);
