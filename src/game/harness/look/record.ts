@@ -17,6 +17,7 @@ import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
  *   npm run record -- freight           # -> agent-captures/video/freight.webm
  *   npm run record -- freight --headed
  *   npm run record -- jumps --fps60 --clip --gpu   # the crew sedan off each stunt ramp (jump feel)
+ *   npm run record -- jumps --fps60 --clip --only=ramp_plaza:chase   # one jump, one view
  *   npm run record -- doors --hour=8   # time of day at the start (the clock keeps running)
  *   npm run record -- freight --stills=agent-captures/stills   # also save PNG frames at the key beats
  *   npm run record -- freight --fps60      # true 60 fps: one rendered frame per 1/60 s of sim time (960x540 low-memory; --full for 1280x720)
@@ -36,6 +37,8 @@ let LITE = false;
 let GPU = false;
 /** --clip: capture 60 fps frames only around each loop's key moments; fast-forward the rest. */
 let CLIP = false;
+/** --only=ramp_plaza:chase: film one jump from one view, so several can be filmed side by side */
+let ONLY = '';
 
 async function launch(headed: boolean): Promise<Browser> {
   const lean = LITE
@@ -115,9 +118,9 @@ class Driver {
       if (!el) {
         el = document.createElement('div');
         el.id = 'agent-caption';
-        // A small chapter chip under the compass, clear of the game's own HUD (hotbar, prompt, controls strip)
+        // A small chapter chip under the compass, its alerts and the bridge banner
         el.style.cssText =
-          'position:fixed;left:50%;top:44px;transform:translateX(-50%);z-index:99;background:rgba(12,8,20,.6);color:rgba(253,230,138,.85);font:700 11px monospace;letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:3px;pointer-events:none';
+          'position:fixed;left:50%;top:130px;transform:translateX(-50%);z-index:99;background:rgba(12,8,20,.6);color:rgba(253,230,138,.85);font:700 11px monospace;letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:3px;pointer-events:none';
         document.body.appendChild(el);
       }
       el.textContent = t;
@@ -430,32 +433,41 @@ async function props(d: Driver): Promise<string[]> {
  */
 async function jumps(d: Driver): Promise<string[]> {
   const log: string[] = [];
-  // run-up (m) and when the sedan leaves the lip (s), measured in the sim
-  const runs: [string, string, number, number][] = [
-    ['ramp_rooftop_sky', 'Rooftop sky ramp', 30, 2.1],
-    ['ramp_canal_stunt', 'Canal crossing', 48, 2.8],
-    ['ramp_plaza', 'Plaza ramp', 60, 3.2],
-    ['ramp_alley', 'Alley ramp', 60, 3.1],
+  // run-up (m)
+  const runs: [string, string, number][] = [
+    ['ramp_rooftop_sky', 'Rooftop sky ramp', 15],
+    ['ramp_canal_stunt', 'Canal crossing', 48],
+    ['ramp_plaza', 'Plaza ramp', 44],
+    ['ramp_midtown_gap', 'Midtown gap ramp', 42],
   ];
   await d.hud(false); // judge the car, not the HUD
-  for (const [id, label, runUp, takeOff] of runs) {
+  // the player starts on foot in the hideout: put the sedan on the first run-up, stand beside it and get in
+  const first = HARBOR_CITY.ramps.find((ramp) => ramp.id === 'ramp_plaza')!;
+  const from = { x: first.x - first.dirX * 40, z: first.z - first.dirZ * 40 };
+  await d.placeCar(from.x, first.baseY, from.z, Math.atan2(first.dirX, first.dirZ));
+  await d.run({ cmd: 'cheat', teleport: { x: from.x + first.dirZ * 2.2, z: from.z - first.dirX * 2.2, y: first.baseY } });
+  if (!(await d.run({ cmd: 'press', button: 'enter_exit' })).obs?.vehicle) throw new Error('could not get into the sedan');
+  for (const [id, label, runUp] of runs) {
     const r = HARBOR_CITY.ramps.find((ramp) => ramp.id === id)!;
     const back = r.length / 2 + runUp;
-    // each jump twice: from the chase camera, then from the side. The side camera runs alongside the car at a
+    // each jump twice: as the player sees it (chase, then the stunt camera), then from the side. The side camera runs alongside the car at a
     // fixed height (it follows along the run, not up and down), so the rise, hang and drop read against the skyline.
     const sideCam = (p: { x: number; z: number }, y: number) => [p.x + r.dirZ * 16, r.topY + 1.5, p.z - r.dirX * 16, p.x + r.dirX * 2, y, p.z + r.dirZ * 2];
     for (const view of ['chase', 'side'] as const) {
+      if (ONLY && ONLY !== `${id}:${view}`) continue;
       d.rec(false);
       const sx = r.x - r.dirX * back;
       const sz = r.z - r.dirZ * back;
       await d.freeCam(view === 'side' ? sideCam({ x: sx, z: sz }, r.baseY) : null);
       await d.placeCar(sx, r.baseY, sz, Math.atan2(r.dirX, r.dirZ));
       await d.wait(0.4);
-      await d.caption(`${label} (${view})`);
+      await d.caption(ONLY ? '' : `${label} (${view})`);
       d.rec(true);
-      for (let t = 0; t < takeOff + 3.6; t += d.slice) {
-        const res = await d.run({ cmd: 'hold', input: { throttle: t < takeOff ? 1 : 0 }, seconds: d.slice });
+      let past = 0; // seconds since the car went over the lip
+      for (let t = 0; t < 9 && past < 4; t += d.slice) {
+        const res = await d.run({ cmd: 'hold', input: { throttle: past ? 0 : 1 }, seconds: d.slice });
         const p = res.obs?.player.pos;
+        if (past || (p && (p.x - r.x) * r.dirX + (p.z - r.z) * r.dirZ > r.length / 2)) past += d.slice;
         if (view === 'side' && p) await d.freeCam(sideCam(p, p.y + 0.6));
         await d.frame();
       }
@@ -635,6 +647,43 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   return log;
 }
 
+/** Police and gang drivers step out on foot (#461): a cop arrest at Heat 1, a cop shootout at Heat 3, a gang ambush. */
+async function crews(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  // Standing on the first police dispatch point; the summoned car parks 10 m ahead. Filmed side-on from the kerb
+  const sp = HARBOR_CITY.spawns.find((s) => s.id === 'spawn_police_1')!;
+  const yaw = sp.yaw ?? 0;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
+  const you = { x: sp.x, z: sp.z };
+  const mid = { x: you.x + fx * 5, z: you.z + fz * 5 };
+  await d.hud(false);
+  const takes = [
+    ['Heat 1: the cop gets out and arrests you', { summon: 'police', heat: 1 }, 6],
+    ['Heat 3: the cop gets out and shoots', { summon: 'police', heat: 3 }, 4],
+    ['A hostile gang jumps out and shoots', { summon: 'gang', heat: 0 }, 4],
+  ] as const;
+  for (const [label, cheat, sec] of takes) {
+    d.rec(false);
+    await d.run({ cmd: 'reset' });
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await d.run({ cmd: 'wait', seconds: 0.5 });
+    await d.run({ cmd: 'cheat', teleport: { x: you.x, z: you.z, y: sp.baseY, yaw: yaw + Math.PI }, dirty: 0 });
+    await d.run({ cmd: 'wait', seconds: 0.3 });
+    await d.freeCam([mid.x + rx * 7.5 - fx * 1.5, sp.baseY + 1.9, mid.z + rz * 7.5 - fz * 1.5, mid.x, sp.baseY + 1, mid.z]);
+    await d.caption(label);
+    d.rec(true);
+    await d.wait(0.4);
+    await d.run({ cmd: 'cheat', summon: cheat.summon, heat: cheat.heat });
+    await d.wait(sec);
+    await d.still(label.slice(0, 12).replace(/\W+/g, '_'));
+    const { obs } = await d.run({ cmd: 'observe' });
+    log.push(`${label}: heat ${obs!.heat}`);
+  }
+  await d.freeCam(null);
+  await d.hud(true);
+  return log;
+}
+
 /** Masking up (#545). Long: record one view at a time with maskup-street, -front, -first, -switch or -home. */
 async function maskup(d: Driver, only?: string): Promise<string[]> {
   const STILLS = [1, 2.2, 2.4, 2.55, 2.7, 2.8, 2.9, 3, 3.1, 3.2];
@@ -684,9 +733,91 @@ async function maskup(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom,
+/** The first-person gun (#650): each gun drawn, carried, walked, aimed, fired and reloaded, then indoors against a wall */
+async function fpsgun(d: Driver, only?: string): Promise<string[]> {
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.wait(1);
+  // the public airstrip: open ground in the Outskirts, where the police make no arrests to take the guns away
+  const strip = HARBOR_CITY.roads.find((r) => r.id === 'public_airstrip')!;
+  const start = { x: strip.x + 14, z: strip.z - 30 };
+  await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z, yaw: 0 }, dirty: 50_000 });
+  for (let t = 0; t < 2.6; t += d.slice) await d.run({ cmd: 'hold', input: { mask: true }, seconds: d.slice });
+  await d.wait(0.5);
+  await d.key('KeyC');
+  d.rec(true);
+  // the machine gun is filmed only on its own (fpsgun-machine_gun), to keep the full loop short
+  const guns = ['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun'] as const;
+  for (const [i, gun] of guns.entries()) {
+    if (gun === 'machine_gun' && only !== gun) continue;
+    if (only && only !== gun && only !== 'indoors') continue;
+    if (only === 'indoors' && gun !== 'sidearm') continue;
+    if (i > 0 && !only) await d.run({ cmd: 'press', button: 'drop' }); // one gun at a time, in the first slot
+    await d.run({ cmd: 'cheat', giveItem: gun });
+    // the gun just given is the one to hold: the first slot, or the next one when a single gun is recorded
+    const hands = ((await d.run({ cmd: 'observe' })).obs!.player as unknown as { hands: string[] }).hands;
+    const slot = Math.max(0, hands.filter((h) => !h.endsWith('empty')).length - 1);
+    await d.run({ cmd: 'press', button: (['slot_1', 'slot_2', 'slot_3'] as const)[slot] });
+    if (only === 'indoors') break;
+    await d.run({ cmd: 'cheat', heat: 0 }); // shots in town draw the police, who would take the guns
+    await d.caption(`${gun}: drawn`);
+    await d.wait(0.1);
+    await d.still(`${gun}_drawing`);
+    await d.wait(0.8);
+    await d.still(`${gun}_idle`);
+    await d.caption(`${gun}: walk, sprint, look round`);
+    await d.hold({ throttle: 1 }, 1.2);
+    await d.still(`${gun}_walk`);
+    await d.hold({ throttle: 1, sprint: true }, 1.2);
+    await d.still(`${gun}_sprint`);
+    await d.hold({ turnDeg: 6 }, 0.5);
+    await d.still(`${gun}_turning`);
+    await d.wait(0.6);
+    await d.caption(`${gun}: aim down the sights and fire`);
+    await d.hold({ aim: true }, 0.6);
+    await d.still(`${gun}_aim`);
+    for (let n = 0; n < 3; n++) {
+      await d.run({ cmd: 'hold', input: { aim: true, click: true }, seconds: 1 / 60 });
+      await d.frame();
+      await d.still(`${gun}_shot${n + 1}`);
+      await d.hold({ aim: true }, gun === 'bolt_rifle' ? 1.4 : gun === 'shotgun' ? 1 : 0.35);
+    }
+    await d.run({ cmd: 'cheat', heat: 0 });
+    await d.caption(`${gun}: hip fire, then reload`);
+    await d.run({ cmd: 'press', button: 'fire' });
+    await d.frame();
+    await d.still(`${gun}_hipshot`);
+    await d.wait(0.5);
+    await d.run({ cmd: 'press', button: 'recover' });
+    for (const at of [0.25, 0.45, 0.65, 0.9]) {
+      await d.wait(at * 0.6);
+      await d.still(`${gun}_reload`);
+    }
+    await d.run({ cmd: 'cheat', heat: 0 });
+    await d.wait(2.5);
+  }
+  if (!only || only === 'indoors') {
+    // the laundromat's back office: a small room, walked into each wall with the gun out
+    await d.caption('Indoors, face to the wall');
+    const counter = HARBOR_CITY.sites.find((st) => st.id === 'bldg_front_laundromat')!.nodes.counter;
+    const office = { x: counter.x + 1.4, z: counter.z + 1.8 };
+    await d.run({ cmd: 'cheat', teleport: { ...office, yaw: Math.PI }, heat: 0 });
+    await d.wait(1.5);
+    await d.still('indoors');
+    for (const yaw of [0, Math.PI / 2, -Math.PI / 2]) {
+      await d.run({ cmd: 'cheat', teleport: { ...office, yaw }, heat: 0 });
+      await d.hold({ throttle: 1 }, 1.5);
+      await d.still('indoors_wall');
+      await d.hold({ aim: true }, 0.5);
+      await d.still('indoors_wall_aim');
+    }
+  }
+  d.rec(false);
+  return [];
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
-  maskup, ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
+  maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -699,6 +830,7 @@ async function main(): Promise<void> {
   const defaultGpu = !process.env.CI && (process.platform === 'win32' || process.platform === 'darwin');
   GPU = argv.includes('--swiftshader') ? false : argv.includes('--gpu') || defaultGpu;
   CLIP = fps60 && argv.includes('--clip');
+  ONLY = argv.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? '';
   LITE = argv.includes('--lite') || (fps60 && !argv.includes('--full'));
   if (LITE) {
     W = 960;
@@ -709,7 +841,7 @@ async function main(): Promise<void> {
     SLICE_SEC = 1 / 60;
     const reviewDir = path.resolve('agent-captures', 'review-videos');
     mkdirSync(reviewDir, { recursive: true });
-    const file = path.join(reviewDir, `${name}-60fps.webm`);
+    const file = path.join(reviewDir, `${name}${ONLY && `-${ONLY.replace(':', '-')}`}-60fps.webm`);
     const proc = spawn(
       findFfmpeg(),
       ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-vcodec', LITE ? 'mjpeg' : 'png', '-framerate', '60', '-i', '-', '-c:v', 'libvpx-vp9', '-b:v', '4M', '-deadline', 'realtime', '-cpu-used', '6', '-pix_fmt', 'yuv420p', file],

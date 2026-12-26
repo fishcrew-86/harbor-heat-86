@@ -1,5 +1,6 @@
 import { housePlan } from './housePlans';
 import { TRADES } from './tradePlans';
+import { fillOut } from './walkInExtras';
 import { pieceProp, pieceUse, type Piece } from './furniture';
 import { ALL_TOWER_STATIONS } from './towers';
 import type { TowerStation } from './creditTower';
@@ -10,7 +11,9 @@ import type { BuildingDef, CityConfig, DoorSide, PropDef } from './types';
  * Ordinary buildings with a ground floor you can walk into (#241): the outside stays as it was, with a street door and
  * windows let into it. Local metres round the building's centre, street door in the middle of the -z wall.
  */
-export interface RoomLook { wall: number; floor: [string, string]; boards?: boolean; wood: number; trim: number; seat: number; top: number; light: number }
+/** What sort of place it is, which settles its finishes and fittings (render/walkInStyles.ts) */
+export type RoomKind = 'house' | 'shop' | 'cafe' | 'office' | 'flats' | 'motel' | 'arcade' | 'cinema' | 'works' | 'store' | 'phone' | 'bath' | 'light' | 'club';
+export interface RoomLook { kind: RoomKind; wall: number; floor: [string, string]; boards?: boolean; wood: number; trim: number; seat: number; top: number; light: number }
 /** An inner wall along x or z, with gaps to walk through given as [from, to] */
 export interface InnerWall { along: 'x' | 'z'; at: number; from: number; to: number; gaps?: [number, number][] }
 export interface WalkIn {
@@ -95,6 +98,7 @@ export function addWalkIns(city: CityConfig): CityConfig {
     const f = walkInFrame(door, b);
     const [hw, hd] = [f.W / 2 - WALL_T, f.D / 2 - WALL_T];
     const spec: WalkIn = { id: b.id, door, ...(b.houseRoof ? housePlan(b.id, hw, hd) : { look: trade[1], ...trade[2](hw, hd, trade[3]) }) };
+    spec.pieces = [...spec.pieces, ...fillOut(spec, hw, hd)];
     walkIns.set(b.id, spec);
     const made = furnish(spec, b, city);
     props.push(...made.props);

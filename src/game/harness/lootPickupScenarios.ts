@@ -71,7 +71,7 @@ export const lootPickupScenarios: LootPickupScenario[] = [
         car.trunkSlots.push(crate.id);
       }
       h.press('interact');
-      expect(h.observe().events.some((e) => e.includes('trunk loot on the ground')), `no word about the loot: ${h.observe().events[0]}`);
+      expect(h.observe().events.some((e) => e.includes('trunk loot on the ground') && !e.includes('+$')), `no word about the loot: ${h.observe().events[0]}`);
       expect(car.trunkSlots.length === 0, 'the car must not keep the loot');
       h.wait(1.5);
       for (const crate of crates) {

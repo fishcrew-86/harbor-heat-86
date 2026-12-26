@@ -4,6 +4,8 @@ import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { glowsAtNight } from './atmosphere';
 import type { VehicleRig } from './entityMeshes';
+import { packCity } from './cityPack';
+import { createFarCar } from './farCar';
 import { batchStaticMeshes } from './staticBatcher';
 import { mountVehicleModel } from './vehicleModels';
 
@@ -22,7 +24,7 @@ const shared = () => (sharedPaint ??= {
   plate: flat(0xf0ede2, 0.6, 0.05),
   white: flat(0xf0f0ec, 0.5, 0.1),
   mirror: flat(0x9fb4c4, 0.1, 0.4),
-  glass: new THREE.MeshStandardMaterial({ color: 0x1b2f40, roughness: 0.12, metalness: 0.45, flatShading: true, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x1b2f40, roughness: 0.12, metalness: 0.45, flatShading: true, transparent: true, opacity: 0.68, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }),
   head: lit(0xfff2d0, 0.35, 2.2),
   tail: lit(0xd02020, 0.45, 1.6),
   turnL: lit(0xff9a20, 0.3, 1.2),
@@ -74,6 +76,9 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const siren = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9 });
   const sirens = kind === 'police' ? { sirenL: siren(0xef4444), sirenR: siren(0x3b82f6) } : null;
 
+  const wheelGroup = new THREE.Group(); // tilts with the body, while each wheel rides on its own spring (#515)
+  root.add(wheelGroup);
+  const wheelPivots: THREE.Group[] = [];
   let glass: THREE.Object3D | undefined;
   const wheelMeshes: THREE.Object3D[] = [];
   const frontWheelPivots: THREE.Group[] = [];
@@ -84,8 +89,10 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       pivot.position.set(side * at.track, at.wheelR, z);
       const spin = new THREE.Group();
       const hub = new THREE.Group();
+      hub.userData.awaitsModel = true; // empty until the model loads: the static batcher clears away bare groups
       if (side < 0) hub.rotation.y = Math.PI; // the wheel's outer face is modelled towards +x
-      root.add(pivot.add(spin.add(hub)));
+      wheelGroup.add(pivot.add(spin.add(hub)));
+      wheelPivots.push(pivot);
       wheelMeshes.push(spin);
       hubs.push(hub);
       if (end) frontWheelPivots.push(pivot);
@@ -103,7 +110,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
       bodyGroup.add(door);
     }
 
-  const rig: { hatch?: THREE.Object3D } = {}; // filled in once the model has loaded
+  const rig: Pick<VehicleRig, 'hatch' | 'far'> = {}; // filled in once the model has loaded
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
   mountVehicleModel(kind, root, bodyGroup, { ...shared(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
@@ -111,7 +118,10 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     const cabinPart = part('cabin');
     for (const o of [cabinPart, dials.steer]) o.traverse((m) => { if (m instanceof THREE.Mesh) m.material = cabinPaint(m.material, o !== cabinPart); });
     // each part is rigid in itself, so its own pieces can still be merged (after painting: merging bakes the colours in)
-    for (const name of ['wheel', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) batchStaticMeshes(part(name), [chassisMat], { singleCell: true });
+    for (const name of ['wheel', 'trunk', 'door_l', 'door_r', 'cabin', 'steer', 'hatch']) {
+      batchStaticMeshes(part(name), [chassisMat], { singleCell: true });
+      packCity(part(name), [chassisMat], { singleCell: true, tag: 'car' }); // then into one mesh, whatever the finish
+    }
     const wheel = part('wheel');
     wheel.removeFromParent();
     for (const [i, hub] of hubs.entries()) {
@@ -126,6 +136,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     const hang = (hinge: THREE.Object3D, name: string) => {
       const o = part(name);
       hinge.position.copy(o.position);
+      hinge.matrixAutoUpdate = hinge.matrixWorldAutoUpdate = true; // a parked car's hinges were frozen with the city before the model arrived
       o.position.set(0, 0, 0);
       hinge.add(o);
     };
@@ -138,6 +149,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     cabin.addLevel(inside, 0);
     cabin.addLevel(new THREE.Object3D(), CABIN_RANGE);
     bodyGroup.add(cabin);
+    rig.far = createFarCar(root, bodyGroup, part('body').parent, [...hubs.map((h) => h.parent!.parent!), trunkPivot, ...rearDoors, ...(rig.hatch ? [rig.hatch] : [])], chassisMat);
   }, MOVING_PARTS);
   if (kind === 'van') bodyGroup.add(...liveryPanels(1.0, 1.56, -1.0, 2.6, 0.62, 0.028));
   if (kind === 'truck') bodyGroup.add(...liveryPanels(1.128, 2.1, -0.82, 3.4, 0.95));
@@ -159,7 +171,10 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   bodyGroup.add(cargoAnchor);
 
   return Object.assign(rig, {
-    root, bodyGroup, frontWheelPivots, wheelMeshes, smokeMesh, trunkPivot, rearDoors, ramBumperMesh,
+    root, bodyGroup,
+    // built rear left, rear right, front left, front right; `wheelTravel` runs front right, front left, rear right, rear left
+    sprungWheels: { group: wheelGroup, pivots: [3, 2, 1, 0].map((i) => wheelPivots[i]), restY: at.wheelR },
+    frontWheelPivots, wheelMeshes, smokeMesh, trunkPivot, rearDoors, ramBumperMesh,
     sirenBarL: sirens?.sirenL, sirenBarR: sirens?.sirenR,
     chassisMat, cargoAnchor, cargoStyle: at.cargoStyle,
     exhaustLocal: new THREE.Vector3(...at.exhaust),
