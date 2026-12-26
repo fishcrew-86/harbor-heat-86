@@ -3,7 +3,8 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, FleetContract, FrontBusinessDef, ItemEntity, PrinterKind } from '../data/types';
+import type { AgentState, FleetContract, FrontBusinessDef, ItemEntity, ItemKind, PrinterKind } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import {
   BANK_WITHDRAWAL, FIRST_FRONT_DIRTY_MULTIPLIER, FRONT_REFUSES_AT_HEAT, IMPOUND_FEE, buyFrontBusiness, depositWallet, hiddenCashCap,
   launderAtFront, payImpoundFee, saveCareerToStorage, withdrawFromBank,
@@ -18,7 +19,7 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'trunk';
 
 export interface Station {
   id: StationId;
@@ -56,6 +57,15 @@ export interface ScreenView {
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
   listing?: HideoutListing;
+  trunk?: {
+    vehicleId: string;
+    label: string;
+    archetype: string;
+    capacity: number;
+    canHoldBulk: boolean;
+    isCargoHold: boolean;
+    items: { id: string; kind: ItemKind; label: string; bulk: boolean; illicit: boolean; needsTruck?: boolean }[];
+  };
 }
 
 /** A second [E] this soon after opening is a double tap, not a decision */
@@ -63,8 +73,8 @@ export const OPEN_GUARD_SEC = 0.3;
 const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
-  fleet_screen: 'Fleet Screen', printer: 'Money Printer', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Clearing House Bank',
-  fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad',
+  fleet_screen: 'Fleet Screen', printer: 'Money Printer', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
+  fence: 'Fence', precinct: 'Impound desk', keypad: 'For Sale Keypad', trunk: 'Vehicle Trunk',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -140,6 +150,11 @@ export class ItemScreens {
     this.put = false;
   }
 
+  public openTrunk(vehicle: { id: string; label: string }): void {
+    this.open = { id: 'trunk', ref: vehicle.id, atSec: this.sim.elapsedSec };
+    this.put = false;
+  }
+
   public close(): void {
     this.open = null;
   }
@@ -147,7 +162,12 @@ export class ItemScreens {
   /** Close when you've walked off, died, got in or out of a car, started placing something, or the thing is gone */
   public step(me: AgentState): void {
     const { open } = this;
-    if (open && !this.stations(me).some((s) => s.id === open.id && s.ref === open.ref)) this.close();
+    if (!open) return;
+    if (open.id === 'trunk') {
+      if (!me.alive || me.vehicleId || this.sim.placementPreview?.active || !this.sim.nearTrunkVehicle(me, open.ref)) this.close();
+      return;
+    }
+    if (!this.stations(me).some((s) => s.id === open.id && s.ref === open.ref)) this.close();
   }
 
   /** [E] while a screen is open */
@@ -284,6 +304,47 @@ export class ItemScreens {
         if (listing) main('buy', `Buy · ${usd(listing.costClean)} Clean`, sim.whyNotForSale(open.ref) ?? (!this.canPayClean(listing.costClean) && 'Not enough Clean Cash'));
         break;
       }
+      case 'trunk': {
+        const v = sim.nearTrunkVehicle(me, open.ref);
+        if (!v) break;
+        const spec = VEHICLE_ARCHETYPES[v.archetype];
+        const isCargoHold = Boolean(spec.air || v.archetype === 'boat');
+        const trunkItems = v.trunkSlots
+          .map((id) => sim.items.find((i) => i.id === id && !i.consumed))
+          .filter((i): i is ItemEntity => Boolean(i))
+          .map((i) => ({
+            id: i.id,
+            kind: i.kind,
+            label: ITEM_TEMPLATES[i.kind]?.shortLabel ?? i.label,
+            bulk: i.category === 'bulk',
+            illicit: Boolean(ITEM_TEMPLATES[i.kind]?.illicit),
+            needsTruck: i.needsTruck,
+          }));
+        view.name = v.label;
+        view.trunk = {
+          vehicleId: v.id,
+          label: v.label,
+          archetype: v.archetype,
+          capacity: spec.trunkCapacity,
+          canHoldBulk: Boolean(spec.canHoldBulk),
+          isCargoHold,
+          items: trunkItems,
+        };
+        const activeId = me.slots[me.activeSlot];
+        const activeItem = activeId ? sim.items.find((i) => i.id === activeId && !i.consumed) : undefined;
+        const canLoad = activeItem
+          && trunkItems.length < spec.trunkCapacity
+          && !(activeItem.needsTruck && v.archetype !== 'truck')
+          && !(activeItem.category === 'bulk' && !spec.canHoldBulk);
+        if (canLoad) main('load', `Load ${ITEM_TEMPLATES[activeItem.kind]?.shortLabel ?? activeItem.label}`, false, activeItem.id);
+        else if (!this.put && trunkItems.length > 0) {
+          const last = trunkItems.at(-1)!;
+          main('unload', `Take ${last.label}`, !me.slots.includes(null) && 'Hands are full (3/3)', last.id);
+        } else {
+          main('close', isCargoHold ? 'Close Cargo Hold' : 'Close Trunk');
+        }
+        break;
+      }
     }
     return view;
   }
@@ -320,7 +381,7 @@ export class ItemScreens {
       case 'cash_stash:put': return sim.stashCashOnYou();
       case 'cash_stash:take': return sim.hideoutTakeStash();
 
-      case 'hidden_safe:hide_item': this.put = sim.hideHeldItem() || this.put; return;
+      case 'hidden_safe:hide_item': this.put = sim.hideHeldItem(key || undefined) || this.put; return;
       case 'hidden_safe:hide_cash': this.put = true; return sim.essentialAction('hide', '');
       case 'hidden_safe:take_cash': return sim.essentialAction('recover', '');
       case 'hidden_safe:take_item': return sim.hideoutTakeHidden(Number(key));
@@ -363,12 +424,26 @@ export class ItemScreens {
       case 'bank:withdraw': return say(withdrawFromBank(c, Number(key)));
 
       case 'fence:sell': {
+        if (key) {
+          const idx = me.slots.indexOf(key);
+          const item = idx >= 0 ? sim.items.find((i) => i.id === key && !i.consumed && (SELLABLE as readonly string[]).includes(i.kind)) : undefined;
+          if (!item) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');
+          me.slots[idx] = null;
+          item.holderId = null;
+          item.consumed = true;
+          c.dirtyCash += item.value;
+          saveCareerToStorage(c);
+          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} for +${usd(item.value)} Dirty Cash`, 'success');
+        }
         const res = cashInCarriedItems(me, sim.items, [...SELLABLE]);
         if (!res.total) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');
         c.dirtyCash += res.total;
         saveCareerToStorage(c);
         return sim.sandbox.pushEvent(`FENCE PAID: Sold ${res.cashedIn.length} item(s) for +${usd(res.total)} Dirty Cash`, 'success');
       }
+
+      case 'trunk:load': this.put = true; return sim.transferTrunkItem(open.ref, 'load', key);
+      case 'trunk:unload': return sim.transferTrunkItem(open.ref, 'unload', key);
 
       case 'precinct:pay': {
         const car = sim.vehicles.find((v) => v.id === key && v.impounded && v.ownerId === me.id);
@@ -383,6 +458,7 @@ export class ItemScreens {
   }
 
   private stationName(id: StationId, ref: string): string {
+    if (id === 'trunk') return this.sim.vehicles.find((v) => v.id === ref)?.label ?? NAMES.trunk;
     return this.stations(this.sim.getLocalAgent()).find((s) => s.id === id && s.ref === ref)?.name ?? NAMES[id];
   }
 

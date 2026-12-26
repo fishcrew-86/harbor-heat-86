@@ -276,15 +276,15 @@ export class BurnerPhone {
           + '<button data-action="cab-wanted">Wanted rider · bonus pay · +1 Heat</button>';
       }
     } else if (app === 'Wallet') {
-      body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
+      body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash], ['Hideout Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
-        ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
+        ['Loan Shark Debt', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? '<button data-action="pay">Pay loan shark</button>' : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
-        + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
+        + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even masked.</p>';
     } else if (app === 'Texts') {
       const hour = townHours(s.townClock);
       const thread = textThread(c, this.city, hour, hauling);

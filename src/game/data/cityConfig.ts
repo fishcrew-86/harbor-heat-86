@@ -778,7 +778,7 @@ export const CITY_CONFIG: CityConfig = {
     },
     {
       id: 'heist_bank_vault',
-      name: 'Clearing House Bank Vault',
+      name: 'Harbor Credit Bank Vault',
       district: 'Harbor Credit Row',
       tier: 3,
       kind: 'bank_vault',

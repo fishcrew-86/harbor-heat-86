@@ -38,10 +38,10 @@ export const UTILITY_TOOL_SHOP: Record<
     description: 'Cast at fishing spots marked on the map.',
   },
   mask: {
-    label: 'Cyber Mask [X]',
+    label: 'Ski Mask [X]',
     costDirty: 800,
     costClean: 1000,
-    description: 'Conceals identity during street jobs; flags you to Cyber-Precinct patrols in the City.',
+    description: 'Knit balaclava for heists and armed stickups; flags you to Metro Police patrols in the City.',
   },
   lockpick: {
     label: 'Lockpick Kit',
@@ -53,7 +53,7 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Cloned Keycard',
     costDirty: 3000,
     costClean: 3500,
-    description: 'Bypasses security doors at Synth-Chem Lab & locked stashes.',
+    description: 'Bypasses security doors at SynChem Lab & locked stashes.',
   },
   jammer: {
     label: 'Alarm Jammer',
@@ -88,7 +88,7 @@ export const isPrinter = (kind: ItemKind): kind is PrinterKind => kind in PRINTE
 const printerTemplate = (kind: PrinterKind): ItemTemplate => ({
   kind,
   category: 'bulk',
-  label: `Money ${PRINTER_CATALOG[kind].label} (BULK)`,
+  label: `${PRINTER_CATALOG[kind].label.replace('Printer', 'Money Printer')} (BULK)`,
   value: PRINTER_CATALOG[kind].costDirty,
   colorHex: 0x9a8f78,
   illicit: true,
@@ -126,7 +126,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   cyber_stash: {
     kind: 'cyber_stash',
     category: 'compact',
-    label: 'Cyber-Tech Stash Crate',
+    label: 'Tech Stash Crate',
     value: 9500,
     colorHex: 0x06b6d4,
     illicit: true,
@@ -166,7 +166,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   freight_pallet: {
     kind: 'freight_pallet',
     category: 'bulk',
-    label: 'Neon Freight Pallet (BULK)',
+    label: 'Freight Pallet (BULK)',
     value: 4500,
     colorHex: 0x8b6c42,
     shortLabel: 'Freight Pallet',
@@ -204,7 +204,7 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 0, colorHex: 0xb33829,
   },
   laptop: {
-    kind: 'laptop', category: 'bulk', label: 'Crusty Laptop', shortLabel: 'Laptop Desk',
+    kind: 'laptop', category: 'bulk', label: 'Portable Laptop', shortLabel: 'Laptop',
     value: 0, colorHex: 0xcdbf96, illicit: false,
   },
   tool_locker: {

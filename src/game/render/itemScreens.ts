@@ -4,7 +4,7 @@ import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
-import { IMPOUND_FEE, equippedTools, hiddenCashCap } from '../modes/economy';
+import { IMPOUND_FEE, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import type { ScreenView } from '../sim/itemScreens';
 import { formatTownClock } from '../sim/simClock';
@@ -44,6 +44,8 @@ function mainBtn({ main }: ScreenView): string {
 const bar = (part: number, color = 'var(--accent)') => `<div class="is-bar"><i style="width:${pct(part)}%;background:${color}"></i></div>`;
 const row = (label: string, value: string) => `<div class="is-row"><span>${label}</span><b>${value}</b></div>`;
 const tag = (label: string, color: string) => `<em class="is-tag" style="--ink:${color}">${label}</em>`;
+const SPLIT_IDS = new Set(['tool_locker', 'hidden_safe', 'fence', 'trunk']);
+const SELLABLE = new Set<ItemKind>(['cyber_stash', 'lab_sample']);
 const TOOL_ROLE: Record<UtilityToolId, string> = {
   mask: 'Hide ID · draw guns',
   rod: 'Dockside fishing',
@@ -123,6 +125,8 @@ export class ItemScreenUI {
         this.app = null;
         this.draw(true);
       } else this.onAction('close', '');
+    } else if (code === 'KeyI' && view.id === 'trunk') {
+      if (!repeat) this.onAction('close', '');
     } else if (code === 'KeyE') {
       if (repeat) return true;
       if (view.main) this.onAction('main', '');
@@ -150,13 +154,14 @@ export class ItemScreenUI {
     const focus = document.activeElement as HTMLElement | null;
     const [action, key] = [focus?.dataset.action, focus?.dataset.key];
     const scroll = this.root.querySelector('.is-scroll')?.scrollTop ?? 0;
-    this.root.className = `sr-modal is-screen is-${view.id}`;
+    this.root.className = `sr-modal is-screen is-${view.id}${SPLIT_IDS.has(view.id) ? ' is-split-modal' : ''}`;
     this.root.setAttribute('aria-label', view.name);
     this.root.innerHTML = html;
     this.tickClock();
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
     const same = buttons.find((b) => b.dataset.action === action && b.dataset.key === key);
-    (((!reset || action === 'tab') && same) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons[0])?.focus({ preventScroll: true });
+    const activeTab = reset && action === 'tab' ? this.root.querySelector<HTMLButtonElement>('.is-tabs button.is-on') : null;
+    (activeTab || ((!reset || action === 'tab') && same) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons[0])?.focus({ preventScroll: true });
     const list = this.root.querySelector('.is-scroll');
     if (!reset && list) list.scrollTop = scroll;
   }
@@ -164,7 +169,7 @@ export class ItemScreenUI {
   private body(s: SimSnapshot, v: ScreenView): string {
     switch (v.id) {
       case 'laptop': return this.laptop(s);
-      case 'tool_locker': return this.locker(s);
+      case 'tool_locker': return this.locker(s, v);
       case 'key_rack': return this.keyRack(s, v);
       case 'cash_stash': return this.cashStash(s, v);
       case 'hidden_safe': return this.hiddenSafe(s, v);
@@ -177,6 +182,7 @@ export class ItemScreenUI {
       case 'fence': return this.fence(s, v);
       case 'precinct': return this.impound(s, v);
       case 'keypad': return this.keypad(s, v);
+      case 'trunk': return this.trunk(s, v);
     }
   }
 
@@ -270,30 +276,97 @@ export class ItemScreenUI {
 
   // --- hideout furniture ------------------------------------------------------------------------------------------
 
-  private locker(s: SimSnapshot): string {
+  private playerTray(s: SimSnapshot, v: ScreenView): string {
     const { career: c, localAgent: me } = s;
+    const itemMap = new Map(s.items.filter((i) => !i.consumed).map((i) => [i.id, i]));
+    const safeFull = c.hiddenItems.length + c.storedGear.filter((g) => g.hidden).length >= s.locker.capacity;
+    const safeCashRoom = Math.max(0, hiddenCashCap(c) - c.safeDirtyCash - (c.moving ?? []).reduce((n, p) => n + p.cash, 0));
+
+    const handRows = me.slots.map((id, idx) => {
+      const it = id ? itemMap.get(id) : undefined;
+      const isAct = idx === me.activeSlot;
+      if (!it) {
+        return `<div class="is-tr-slot is-tr-empty ${isAct ? 'is-tr-active' : ''}"><span class="is-tr-num">${idx + 1}</span><span>Empty</span></div>`;
+      }
+      const label = nameOf(it.kind);
+      if (v.id === 'tool_locker') {
+        if (isGun(it.kind)) {
+          return btn('store', `<span class="is-tr-num">${idx + 1}</span>${icon(it.kind, RED)}<div class="is-tr-meta"><b>${esc(label)}</b><small>${gunAmmoText(it)}</small></div><em class="is-tr-act">Store</em>`,
+            { key: it.id, cls: `is-tr-slot ${isAct ? 'is-tr-active' : ''}` });
+        }
+        return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8a9e')}<div class="is-tr-meta"><b>${esc(label)}</b><small>Not locker gear</small></div></div>`;
+      }
+      if (v.id === 'hidden_safe') {
+        const hideable = isIllicit(it.kind) && it.kind !== 'cash_dirty' && !isGun(it.kind) && !it.freightJobId;
+        if (hideable) {
+          return btn('hide_item', `<span class="is-tr-num">${idx + 1}</span>${icon(it.kind, VIOLET)}<div class="is-tr-meta"><b>${esc(label)}</b><small>${safeFull ? 'Safe full' : 'Illicit'}</small></div><em class="is-tr-act">Hide</em>`,
+            { key: it.id, cls: `is-tr-slot ${isAct ? 'is-tr-active' : ''}`, off: safeFull });
+        }
+        const reason = isGun(it.kind) ? 'Tool Locker only' : it.kind === 'cash_dirty' ? 'Use button below' : it.freightJobId ? 'Job cargo' : 'Legal';
+        return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8a9e')}<div class="is-tr-meta"><b>${esc(label)}</b><small>${reason}</small></div></div>`;
+      }
+      if (v.id === 'fence') {
+        if (SELLABLE.has(it.kind)) {
+          return btn('sell', `<span class="is-tr-num">${idx + 1}</span>${icon('crate', GOLD)}<div class="is-tr-meta"><b>${esc(label)}</b><small class="is-dirty">+${usd(it.value)}</small></div><em class="is-tr-act is-tr-gold">Sell</em>`,
+            { key: it.id, cls: `is-tr-slot is-tr-sell ${isAct ? 'is-tr-active' : ''}` });
+        }
+        return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>We don't buy this</small></div></div>`;
+      }
+      // trunk
+      const t = v.trunk!;
+      const full = t.items.length >= t.capacity;
+      const blocked = full ? 'Full'
+        : it.needsTruck && t.archetype !== 'truck' ? 'Needs box truck'
+        : it.category === 'bulk' && !t.canHoldBulk ? 'Needs van/truck'
+        : '';
+      return btn('load', `<span class="is-tr-num">${idx + 1}</span>${icon(it.kind, it.category === 'bulk' ? GOLD : BLUE)}<div class="is-tr-meta"><b>${esc(label)}</b><small>${blocked || (it.category === 'bulk' ? 'Heavy Bulk' : 'Compact')}</small></div>${blocked ? '' : '<em class="is-tr-act">Load</em>'}`,
+        { key: it.id, cls: `is-tr-slot ${isAct ? 'is-tr-active' : ''}`, off: !!blocked });
+    }).join('');
+
+    let extra = '';
+    if (v.id === 'tool_locker') {
+      const tools = equippedTools(me.utilityBelt);
+      const beltButtons = tools.map((t: UtilityToolId) => {
+        const worn = t === 'mask' && me.masked;
+        return btn('store', `${icon(t, GOLD)}<div class="is-tr-meta"><b>${esc(UTILITY_TOOL_SHOP[t].label)}</b><small>${worn ? 'Remove mask first' : 'Belt tool'}</small></div>${worn ? '' : '<em class="is-tr-act">Store</em>'}`,
+          { key: t, cls: 'is-tr-slot', off: worn });
+      });
+      while (beltButtons.length < 3) beltButtons.push('<div class="is-tr-slot is-tr-empty"><span>Empty belt loop</span></div>');
+      extra = `<div class="is-tr-sub"><b>UTILITY BELT</b><div class="is-tr-list">${beltButtons.join('')}</div></div>`;
+    } else if (v.id === 'hidden_safe') {
+      const canHideCash = c.dirtyCash > 0 && safeCashRoom > 0;
+      extra = `<div class="is-tr-sub"><b>DIRTY CASH ON YOU</b><div class="is-tr-cash"><strong>${usd(c.dirtyCash)}</strong>${btn('hide_cash', safeCashRoom <= 0 ? 'Safe full' : 'Hide Dirty Cash', { off: !canHideCash })}</div></div>`;
+    } else if (v.id === 'fence') {
+      extra = `<div class="is-tr-sub"><b>DIRTY CASH</b><div class="is-tr-cash"><span>On you</span><strong class="is-dirty">${usd(c.dirtyCash)}</strong></div></div>`;
+    } else if (v.id === 'trunk') {
+      const t = v.trunk!;
+      extra = `<div class="is-tr-sub"><b>${t.isCargoHold ? 'CARGO RULES' : 'TRUNK RULES'}</b><p class="is-tr-note">${t.canHoldBulk ? 'Accepts Compact and Heavy Bulk loads.' : 'Compact items only. Heavy Bulk needs a pickup, van or truck.'}</p></div>`;
+    }
+
+    return `<aside class="is-inv-pane">
+      <div class="is-inv-head"><span>ON YOU</span><small>${me.slots.filter(Boolean).length}/3 HANDS</small></div>
+      <div class="is-tr-list">${handRows}</div>
+      ${extra}
+      <div class="is-inv-hint"><kbd>LMB</kbd> ${v.id === 'fence' ? 'Quick Sell' : 'Quick Transfer'}</div>
+    </aside>`;
+  }
+
+  private locker(s: SimSnapshot, v: ScreenView): string {
+    const c = s.career;
     const gear = c.storedGear.map((g, i) => {
       const [kind, label] = 'tool' in g ? [g.tool, UTILITY_TOOL_SHOP[g.tool].label] : [g.gun.kind, GUNS[g.gun.kind].shortLabel];
       return `<div class="is-slot ${g.hidden ? 'is-hid' : ''}">${btn('take', `${icon(kind, g.hidden ? VIOLET : BLUE)}<span>${esc(label)}</span>`, { key: String(i) })}
-        ${btn('protect', g.hidden ? 'In the safe · bring back' : 'Hide in the safe', { key: String(i), cls: 'is-quiet' })}</div>`;
+        ${btn('protect', g.hidden ? 'In safe · return' : 'Hide in safe', { key: String(i), cls: 'is-quiet' })}</div>`;
     });
     while (gear.length < 6) gear.push('<div class="is-slot is-none"></div>');
-    const belt = equippedTools(me.utilityBelt).map((t: UtilityToolId) =>
-      btn('store', `${icon(t, GOLD)}<span>${esc(UTILITY_TOOL_SHOP[t].label)}</span>`, { key: t }));
-    while (belt.length < 3) belt.push('<div class="is-loop"></div>');
-    const guns = s.items.filter((i) => !i.consumed && me.slots.includes(i.id) && isGun(i.kind)).map((i) =>
-      btn('store', `${icon(i.kind, RED)}<span>${isGun(i.kind) ? GUNS[i.kind].shortLabel : ''} · ${gunAmmoText(i)}</span>`, { key: i.id }));
-    return `<div class="is-doors"><div class="is-door is-left"><i></i></div>
+    const left = `<div class="is-doors"><div class="is-door is-left"><i></i></div>
       <div class="is-cabinet"><div class="is-plate">TOOL LOCKER</div>
         <div class="is-shelves is-scroll">${gear.join('')}</div>
-        <p class="is-dim">Click a shelf item to take it, or click Belt / Hands below to store it. Raids search shelves, not the safe.</p>
-        <div class="is-belt">
-          <div class="is-belt-group"><b>BELT</b><div class="is-belt-row">${belt.join('')}</div></div>
-          <div class="is-belt-group is-belt-hands"><b>HANDS</b><div class="is-belt-row">${guns.join('') || '<div class="is-loop is-loop-label">Empty</div>'}</div></div>
-        </div>
+        <p class="is-dim">Click a shelf item to take it, or click an item on the right to store it. Raids search shelves, not the safe.</p>
         ${btn('pack', 'Pack up the empty locker', { cls: 'is-quiet is-wide', off: c.storedGear.some((g) => !g.hidden) })}
       </div>
       <div class="is-door is-right"><i></i></div></div>`;
+    return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
   }
 
   private keyRack({ keyRack, career }: SimSnapshot, v: ScreenView): string {
@@ -331,13 +404,14 @@ export class ItemScreenUI {
     const cells = c.hiddenItems.map((h, i) => btn('take_item', `${icon(h.kind, VIOLET)}<span>${esc(nameOf(h.kind))}</span><small>Take out</small>`, { key: String(i), cls: 'is-cell' }));
     for (const g of c.storedGear) if (g.hidden) cells.push(`<div class="is-cell">${icon('tool' in g ? g.tool : g.gun.kind, BLUE)}<span>${esc('tool' in g ? UTILITY_TOOL_SHOP[g.tool].label : GUNS[g.gun.kind].shortLabel)}</span><small>From the locker</small></div>`);
     while (cells.length < s.locker.capacity) cells.push('<div class="is-cell is-none">Empty</div>');
-    return `<div class="is-vault"><div class="is-vaultdoor"><div class="is-dial"><i></i></div><div class="is-lever"></div></div>
+    const left = `<div class="is-split-left"><div class="is-vault"><div class="is-vaultdoor"><div class="is-dial"><i></i></div><div class="is-lever"></div></div>
       <div class="is-vaultbox"><div class="is-safe-head"><div class="is-plate">${esc(v.storageLabel ?? 'Hidden Safe')}</div><span class="is-safe-meta">${usedSlots}/${s.locker.capacity} raid-proof slots</span></div>
         <div class="is-cells is-scroll">${cells.join('')}</div>
         <div class="is-drawer">${icon('cash', GOLD)}<div><strong>${usd(c.safeDirtyCash)}</strong><span> of ${usd(cap)} Dirty Cash</span>${bar(c.safeDirtyCash / cap, GOLD)}</div>
           ${btn('take_cash', 'Take cash', { off: !c.safeDirtyCash })}</div>
       </div></div>${mainBtn(v) || '<p class="is-dim">Bring Dirty Cash or illicit goods to hide them here.</p>'}
-      <p class="is-dim">A police raid never finds what's in here.</p>`;
+      <p class="is-dim">A police raid never finds what's in here.</p></div>`;
+    return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
   }
 
   private bed(s: SimSnapshot, v: ScreenView): string {
@@ -429,12 +503,12 @@ export class ItemScreenUI {
     const c = s.career;
     const putAmounts = [500, 1000, 5000];
     const takeAmounts = [1000, 5000, 20000];
-    return `<div class="is-atm"><div class="is-marquee">CLEARING HOUSE <b>BANK</b></div>
+    return `<div class="is-atm"><div class="is-marquee">HARBOR CREDIT <b>BANK</b></div>
       <div class="is-atmrow">
         <div class="is-side"><small>PUT IN</small>${putAmounts.map((n) => btn('deposit', usd(n), { key: String(n), off: c.cleanCash < n })).join('')}
           ${btn('deposit', 'All', { key: '', off: !c.cleanCash })}</div>
         <div class="is-lcd"><div class="is-status">WELCOME <span data-clock></span></div>
-          <div class="is-content"><small>IN THE BANK</small><h2>${usd(c.bankCash)}</h2>${row('In your Wallet', usd(c.cleanCash))}<p class="is-dim">Bank money is safe from robbers and busts.</p></div></div>
+          <div class="is-content"><small>IN THE BANK</small><h2>${usd(c.bankCash)}</h2>${row('Clean Cash on you', usd(c.cleanCash))}<p class="is-dim">Bank money is safe from robbers and busts.</p></div></div>
         <div class="is-side"><small>TAKE OUT</small>${takeAmounts.map((n) => btn('withdraw', usd(n), { key: String(n), off: c.bankCash < n })).join('')}
           ${btn('withdraw', 'All', { key: String(c.bankCash), off: !c.bankCash })}</div></div>
       <div class="is-cashslot"><i></i></div>${mainBtn(v)}</div>`;
@@ -443,10 +517,30 @@ export class ItemScreenUI {
   private fence(s: SimSnapshot, v: ScreenView): string {
     const goods = v.goods ?? [];
     const total = goods.reduce((n, g) => n + g.value, 0);
-    return `<div class="is-lamp"></div><div class="is-mat"><div class="is-plate">THE FENCE</div>
+    const left = `<div class="is-split-left"><div class="is-lamp"></div><div class="is-mat"><div class="is-plate">THE FENCE</div>
         ${goods.map((g) => `<div class="is-good">${icon('crate', VIOLET)}<b>${esc(g.label)}</b><strong>${usd(g.value)}</strong></div>`).join('')
-          || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Carry them in.</small></div>'}</div>
-      <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Dirty Cash</span></div></div>${mainBtn(v)}${cashChips(s)}`;
+          || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Click items on the right to sell one, or sell all below.</small></div>'}</div>
+      <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Dirty Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
+    return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
+  }
+
+  private trunk(s: SimSnapshot, v: ScreenView): string {
+    const t = v.trunk;
+    if (!t) return '';
+    const handsFull = !s.localAgent.slots.includes(null);
+    const cells = t.items.map((it) =>
+      btn('unload', `${icon(it.kind, it.bulk ? GOLD : BLUE)}<div class="is-tr-meta"><b>${esc(it.label)}</b><small>${it.bulk ? 'Heavy Bulk' : 'Compact'}${it.illicit ? ' · Illicit' : ''}</small></div><em class="is-tr-act">Take</em>`,
+        { key: it.id, cls: 'is-trunk-item', off: handsFull }));
+    while (cells.length < t.capacity) cells.push('<div class="is-trunk-item is-trunk-empty"><span>Empty slot</span></div>');
+    const left = `<div class="is-trunk-bay">
+      <div class="is-trunk-head">${icon(t.archetype, MINT)}<div><div class="is-plate">${t.isCargoHold ? 'CARGO HOLD' : 'TRUNK'} · ${esc(t.label)}</div>
+        <div class="is-trunk-meta">${t.items.length}/${t.capacity} slots · ${tag(t.canHoldBulk ? 'BULK OK' : 'COMPACT ONLY', t.canHoldBulk ? MINT : GOLD)}</div></div></div>
+      ${bar(t.items.length / Math.max(1, t.capacity), t.items.length >= t.capacity ? GOLD : MINT)}
+      <div class="is-trunk-grid${t.capacity === 3 ? ' is-cols-3' : ''} is-scroll">${cells.join('')}</div>
+      <p class="is-dim">${handsFull ? 'Hands are full (3/3) — load or drop an item first.' : 'Click a cargo item to take it, or click an item on the right to load it.'}</p>
+      ${mainBtn(v)}
+    </div>`;
+    return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
   }
 
   private impound(s: SimSnapshot, v: ScreenView): string {

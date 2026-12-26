@@ -143,6 +143,50 @@ export function loadOrUnloadVehicleTrunk(
   return { ok: true, message: `Closed ${vehicle.label} trunk.` };
 }
 
+/** Load a specific item from the agent's hands into a vehicle trunk/hold (#648 two-pane transfer). */
+export function loadItemIntoVehicleTrunk(
+  agent: AgentState,
+  vehicle: VehicleState,
+  items: ItemEntity[],
+  itemId: string
+): { ok: boolean; message: string } {
+  const slotIdx = agent.slots.indexOf(itemId);
+  const item = slotIdx >= 0 ? items.find((i) => i.id === itemId && !i.consumed) : undefined;
+  if (!item) return { ok: false, message: 'That item is not in your hands.' };
+  const spec = VEHICLE_ARCHETYPES[vehicle.archetype];
+  if (vehicle.trunkSlots.length >= spec.trunkCapacity) {
+    return { ok: false, message: `${vehicle.label} is full (${spec.trunkCapacity}/${spec.trunkCapacity}).` };
+  }
+  if (item.needsTruck && vehicle.archetype !== 'truck') {
+    return { ok: false, message: 'Steel needs a box truck. Pin yours in Jobly [P].' };
+  }
+  if (item.category === 'bulk' && !spec.canHoldBulk) {
+    return { ok: false, message: `${item.label} is HEAVY BULK — requires a pickup, van or truck.` };
+  }
+  agent.slots[slotIdx] = null;
+  item.holderId = null;
+  item.inVehicleTrunkId = vehicle.id;
+  vehicle.trunkOpen = true;
+  vehicle.trunkSlots.push(item.id);
+  return { ok: true, message: `Loaded ${item.label} into ${vehicle.label} (${vehicle.trunkSlots.length}/${spec.trunkCapacity}).` };
+}
+
+/** Unload a specific item from a vehicle trunk/hold into the agent's hands (#648 two-pane transfer). */
+export function unloadItemFromVehicleTrunk(
+  agent: AgentState,
+  vehicle: VehicleState,
+  items: ItemEntity[],
+  itemId: string
+): { ok: boolean; message: string } {
+  const idx = vehicle.trunkSlots.indexOf(itemId);
+  const item = idx >= 0 ? items.find((i) => i.id === itemId && !i.consumed) : undefined;
+  if (!item) return { ok: false, message: 'That item is no longer in the trunk.' };
+  if (item.movingOwner && item.movingOwner !== agent.id) return { ok: false, message: 'Owner only.' };
+  if (!giveItemToAgent(agent, item)) return { ok: false, message: 'Hands are full (3/3).' };
+  vehicle.trunkSlots.splice(idx, 1);
+  return { ok: true, message: `Took ${item.label} from ${vehicle.label}.` };
+}
+
 export function handOffActiveItem(
   giver: AgentState,
   receiver: AgentState,
