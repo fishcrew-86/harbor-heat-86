@@ -649,7 +649,7 @@ export class GameSimulation {
   /** Reload the career save and respawn every world entity */
   public resetWorld(): void {
     this.sandbox.reset();
-    this.fishing.cast = null;
+    this.fishing.line = null;
     this.smuggleCratesGone = false;
     this.sleepRemaining = 0;
     this.screens.close();
@@ -2986,7 +2986,8 @@ export class GameSimulation {
       if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
-      const fishing = this.fishing.step(local, this.career, dt, input.interact && !onScreen, input.drop, this.sandbox.pushEvent);
+      const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent);
+      if (fishing) input = this.fishing.steer(local, input);
       if (input.drop && flying) {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
         this.tryKickOutCrate(local, flying);

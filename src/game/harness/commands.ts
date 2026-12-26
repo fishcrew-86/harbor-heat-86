@@ -18,7 +18,7 @@ export type HarnessCommand =
   | { cmd: 'menu'; action: MenuAction }
   | { cmd: 'screen'; action: string; key?: string }
   | { cmd: 'reset'; seed?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; station?: string };
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; station?: string; fish?: string };
 
 export interface CommandResponse {
   ok: boolean;
@@ -35,12 +35,12 @@ export const HELP = {
     pois: '{cmd:"pois"} — every named place you can goto (interiors, heists, freight/chop/recycling/taxi, fronts, secret stashes, bridges, bays)',
     goto: '{cmd:"goto", target, timeoutSec?:90, radius?, fast?:false, walkInside?:true} — autopilot along roads. target = POI id | alias (hideout, fence, bank, lab, laundromat, chop_shop, recycling) | job | waypoint | vehicle/item id | "x,z"',
     press: '{cmd:"press", button} — one-tick button: interact(E) hold_interact(hold E) enter_exit(F) drop(G) hand_off(T) toggle_mask(X) fire suppressor(Q) jump(Space) recover(R; on foot: reload) lock(K) radio_prev(,) radio_next(.) shift_up shift_down slot_1..3',
-    hold: '{cmd:"hold", input:{throttle?,steer?,strafe?,handbrake?,sprint?,aim?,fire?,turnDeg?}, seconds} — raw driving/walking. steer>0 turns RIGHT in a vehicle; turnDeg>0 turns right on foot',
+    hold: '{cmd:"hold", input:{throttle?,steer?,strafe?,handbrake?,sprint?,aim?,fire?,interact?,turnDeg?}, seconds} — raw driving/walking. steer>0 turns RIGHT in a vehicle; turnDeg>0 turns right on foot',
     wait: '{cmd:"wait", seconds} — let time pass (heists progress while you stay close, heat cools in Outskirts)',
     menu: '{cmd:"menu", action} — phone buttons: accept_freight freight:<0-5> pay_debt text:accept text:decline (the street order waiting under Texts; then goto waypoint)',
     screen: '{cmd:"screen", action, key?} — a button on the open item screen (press interact at a usable item or counter opens it; interact again presses obs.screen.main; close shuts it). laptop: order <product> | route | place <id|keys> | sell <id> | stow | pack. tool_locker: store/take/protect <key> | pack. key_rack: key <vehicle id> | pack. cash_stash: put | take | pack. hidden_safe: hide_item | hide_cash | take_cash | take_item <n>. bed: rest | pack. fleet_screen: job | hire | route <slot>:<east|pier|park> | pack. printer: collect | pick_up. front: buy | launder | repair | bumper. auto_bay: repair | bumper | exit. bank: deposit | withdraw <amount>. fence: sell. precinct: pay <vehicle id>. keypad: buy',
     reset: '{cmd:"reset", seed?} — fresh career & world',
-    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}, station?:<screen id or front id> (go there and open its screen)} — test setup only; do not use when judging normal play',
+    cheat: '{cmd:"cheat", teleport?:{x,z}, clean?, dirty?, heat?, exposure?, raidAtSec? (schedule a hideout raid at this day-clock second; 0 = now), giveItem?, giveTool?, giveVehicle?:coupe|sedan|van|truck|pickup|muscle|offroad|exotic, placeCivilian?:{x,z}, station?:<screen id or front id> (go there and open its screen), fish?:<id>:<lb> (what takes the line already in the water)} — test setup only; do not use when judging normal play',
   },
   tips: [
     'Bearings are compass degrees: 0 = North (toward the city core, -Z), 90 = East. dir = ahead/left/right/behind relative to you.',
@@ -123,6 +123,7 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
           h.cheatStation(c.station);
           done.push(`station:${c.station}`);
         }
+        if (c.fish) done.push(`fish:${h.cheatFish(c.fish)}`);
         result = done;
         break;
       }
@@ -181,6 +182,7 @@ export function parseWords(words: string[]): HarnessCommand {
           handbrake: bool(flags.handbrake),
           sprint: bool(flags.sprint),
           fire: bool(flags.fire),
+          interact: bool(flags.interact),
           aim: bool(flags.aim),
           mask: bool(flags.mask),
         },
@@ -215,6 +217,7 @@ export function parseWords(words: string[]): HarnessCommand {
         giveTool: typeof flags.tool === 'string' ? (flags.tool as UtilityToolId) : undefined,
         giveVehicle: typeof flags.vehicle === 'string' ? (flags.vehicle as VehicleArchetypeId) : undefined,
         placeCivilian: civ ? { x: civ[0], z: civ[1] } : undefined,
+        fish: typeof flags.fish === 'string' ? flags.fish : undefined,
         station: typeof flags.station === 'string' ? flags.station : undefined,
         placePreview: typeof flags.place_preview === 'string' ? (flags.place_preview as ItemKind) : undefined,
       };

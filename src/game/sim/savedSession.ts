@@ -1,3 +1,5 @@
+import { FISH } from '../data/fishConfig';
+import type { FishingLine } from './fishing';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { LAB_VAULT_DOOR } from '../data/synchemLab';
@@ -59,7 +61,8 @@ interface Session {
   chopCooldown: number;
   /** Civilians who already gave up their wallet */
   robbed: number[];
-  cast: { spot: string; age: number; bite: number } | null;
+  /** A line waiting for a bite. A fight doesn't survive a reload. */
+  cast: (Omit<FishingLine, 'spot' | 'fight' | 'phase'> & { spot: string }) | null;
   taxi: (Omit<TaxiShift, 'pickup' | 'destination'> & { pickup: string; destination: string }) | null;
 }
 
@@ -86,7 +89,7 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
 function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number[]): Session {
   const me = sim.getLocalAgent();
   const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver);
-  const { cast } = sim.fishing;
+  const cast = sim.fishing.line?.phase === 'wait' ? sim.fishing.line : null;
   const { taxi } = sim;
   return {
     v: VERSION, at, tab,
@@ -106,7 +109,7 @@ function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number
     heistCooldowns: [...sim['heistCooldowns']],
     chopCooldown: sim['chopShopCooldownSec'],
     robbed: [...robbedBefore, ...(sim.population?.people.filter((w) => w.robbed).map((w) => w.id) ?? [])],
-    cast: cast && { spot: cast.spot.id, age: cast.age, bite: cast.bite },
+    cast: cast && (({ spot, fight: _fight, phase: _phase, ...line }) => ({ spot: spot.id, ...line }))(cast),
     taxi: taxi && { ...taxi, pickup: taxi.pickup.id, destination: taxi.destination.id },
   };
 }
@@ -336,7 +339,11 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
   const { policeStop, cast } = session;
   sim.policeStop = policeStop && { ...policeStop, carId: carId(policeStop.carId), anchor: policeStop.anchor && { ...me.pos } };
   const spot = sim.fishing.spots.find((s) => s.id === cast?.spot);
-  sim.fishing.cast = cast && spot ? { spot, age: num(cast.age), bite: num(cast.bite) } : null;
+  sim.fishing.line = cast && spot ? {
+    phase: 'wait', spot, age: num(cast.age), charge: num(cast.charge), from: vec(cast.from), yaw: num(cast.yaw), distance: num(cast.distance),
+    fish: cast.fish && FISH[cast.fish.fish] ? { fish: cast.fish.fish, lb: num(cast.fish.lb) } : null,
+    nibbles: cast.nibbles.map(num), take: num(cast.take), fight: null, record: false,
+  } : null;
   const { search } = session;
   sim.perception.restore({
     ...search,

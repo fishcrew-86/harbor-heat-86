@@ -1,3 +1,4 @@
+import type { CaughtFish, FishId } from './fishConfig';
 import type { RadioSetting } from './radioStations';
 export interface Vec3 {
   x: number;
@@ -754,7 +755,10 @@ export interface CareerEconomyState {
   loosePrinters: { kind: ItemKind; value: number; printer?: PrinterState }[];
   /** Your guns in hands, in a trunk or on the ground, so they come back after a reload; null until the first save (#354) */
   guns: SavedGun[] | null;
-  fish: { mullet: number; bass: number; butterfly: number };
+  /** Fish kept but not sold yet */
+  catches: CaughtFish[];
+  /** Heaviest of each species, in pounds */
+  fishRecords: Partial<Record<FishId, number>>;
   storedGear: StoredGear[];
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
@@ -841,6 +845,8 @@ export interface PlayerInput {
    */
   aimOrigin: Vec3 | null;
   aimDir: Vec3 | null;
+  /** Mouse wheel notches since the last step: up is positive */
+  wheel?: number;
   recover: boolean;
   lockCar: boolean;
   /** Turn the radio's dial: -1 back, +1 on (#404) */

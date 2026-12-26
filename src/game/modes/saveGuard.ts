@@ -1,3 +1,4 @@
+import { FISH } from '../data/fishConfig';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { GUNS } from '../data/gunConfig';
 import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
@@ -110,6 +111,8 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
       return v === null && !guns.length ? null : guns; // null: a new career, which still gets its 9mm
     },
     fish: shape({ mullet: amount, bass: amount, butterfly: amount }),
+    catches: list(shape({ fish: oneOf(FISH), lb: amount })),
+    fishRecords: table(amount),
     launderedTodayByFront: table(amount),
     frontSafes: table(shape({ dirty: amount, loadSec: amount, paid: amount })),
     storedRoadCars: table((v, car) => owned(cargo, isKnown, `cargo:${car}`)(v, car)),

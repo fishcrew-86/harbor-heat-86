@@ -5,7 +5,7 @@ import { coolerPowered } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
 import { StreetOrderMeshes } from './render/streetOrders';
-import { createFishingRig } from './render/fishingRig';
+import { createFishingHud, createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
@@ -233,6 +233,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const syncDeadDrop = createDeadDrop(scene, sim.city);
   const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
+  const fishingHud = createFishingHud(container);
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
   let fleet: TrafficFleet | undefined;
@@ -486,6 +487,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const drivingKeys = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
   let mouseLookX = 0;
   let mouseLookY = 0;
+  /** Wheel notches since the last sim step: a reel's drag (#556) */
+  let wheel = 0;
   /** a plane's virtual control stick, driven by the mouse (#255) */
   let flightStick = 0;
   let fireRequested = false;
@@ -651,6 +654,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     if (e.button === 2) aimHeld = false;
     if (e.button === 0) fireHeld = false;
   };
+  const onWheel = (e: WheelEvent) => {
+    // 100 px is one notch; a trackpad sends many small steps, some browsers count lines
+    if (pointerLocked()) wheel -= Math.max(-1, Math.min(1, (e.deltaMode ? e.deltaY * 33 : e.deltaY) / 100));
+  };
   // Right mouse is aim: never pop the browser's context menu over the game.
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLockChange = () => {
@@ -672,6 +679,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   window.addEventListener('mousemove', onMouseMove);
   renderer.domElement.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
+  renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
   renderer.domElement.addEventListener('contextmenu', onContextMenu);
   // the city's geometry is only kept on the graphics card, so if that restarts it has to be built again
   const onCardBack = () => window.location.reload();
@@ -716,6 +724,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       inp.strafe = inp.steer;
       inp.lookDeltaX = mouseLookX;
       inp.lookDeltaY = mouseLookY;
+      inp.wheel = wheel;
       // Driving, the chase camera follows the car; hold Alt to swing it around with the mouse (#138)
       // A passenger has no wheel to hold, so their mouse always looks around (#238).
       cameraRig.setVehicleFreeLook(Boolean(sim.rideAlong.ride) || (Boolean(sim.getLocalVehicle()) && (keys.has('AltLeft') || keys.has('AltRight'))), mouseLookX, mouseLookY);
@@ -754,6 +763,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     inp.tuneRadio = Number(edgePress.has('Period')) - Number(edgePress.has('Comma'));
     mouseLookX = 0;
     mouseLookY = 0;
+    wheel = 0;
     fireRequested = false;
     updateCaptureHint();
     edgePress.clear();
@@ -874,7 +884,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
-      if (a.isLocal) fishingRig.sync(rig, sim.fishing.cast);
+      if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
       // an open boat has no cabin: its driver stands at the helm (#233)
@@ -999,6 +1009,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
 
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
 
+    fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
     const insideHideout = Boolean(
       snap.localAgent.insideBuildingId &&
         sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId)?.interior?.role === 'hideout',
@@ -1051,6 +1062,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const updateCameraFocus = () => {
     const wp = sim.career.pinnedWaypoint;
     cameraRig.focusPoint = wp ? camFocus.set(wp.x, 0, wp.z) : null;
+    cameraRig.waterPoint = fishingRig.watch;
+    cameraRig.showingCatch = fishingRig.showing;
   };
   // Cull against the final camera for this frame, including debug camera jumps.
   const updateTrafficMeshes = () => {
@@ -1232,7 +1245,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     const simVeh = sim.getLocalVehicle();
     const localVeh = simVeh ? poses.vehicle(simVeh) : rideView();
     const viewAgent =
-      !localVeh && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
+      !localVeh && sim.fishing.line?.phase !== 'fight' && (mouseLookX !== 0 || mouseLookY !== 0) && !(hud.phoneOpen || hud.screens.isOpen)
         ? { ...me, yaw: me.yaw - mouseLookX * LOOK_SENS_X, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, me.pitch - mouseLookY * LOOK_SENS_Y)) }
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
@@ -1312,6 +1325,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('mousemove', onMouseMove);
     renderer.domElement.removeEventListener('mousedown', onMouseDown);
+    renderer.domElement.removeEventListener('wheel', onWheel);
     window.removeEventListener('mouseup', onMouseUp);
     renderer.domElement.removeEventListener('contextmenu', onContextMenu);
     renderer.domElement.removeEventListener('webglcontextrestored', onCardBack);
@@ -1323,6 +1337,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     window.removeEventListener('resize', onResize);
     sim.dispose();
     fishingRig.dispose();
+    fishingHud.dispose();
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();

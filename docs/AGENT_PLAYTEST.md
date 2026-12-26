@@ -156,6 +156,13 @@ The first text comes 45 seconds in, or 45 seconds after Sal's first-job texts (#
 ### Laptop orders (#310)
 
 Use `observe` to locate `laptop.placed`. Walk within 2.5 m inside your own hideout. `press interact` to open the laptop, then use `screen order jammer`, `screen order printer_small` or `screen order tool_locker`. Orders charge once and arrive after 15 simulation seconds. Follow the GPS to Chrome Alley, press [E] to collect, then [E] at home to unpack. Use a van or box truck for bulky orders and return in that vehicle. On foot, unpack inside your home. Check `order` in the observation for time left, carrier and cargo.
-### Dockside fishing (#394)
+### Dockside fishing (#394, #556)
 
-Order it on the laptop with `screen order rod` and $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3`. Follow a Fishing diamond on the GPS. At the water, `press interact` to cast and again during the three-second bite window. Walk away to cancel. Observe the fish counts in `player.fish`. At a fishing spot with an empty hand and no active line, `press drop` sells all fish for Clean Cash.
+Order the rod on the laptop with `screen order rod`: $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3` and follow a Fishing diamond on the GPS.
+
+1. **Cast:** face the water. `press interact` casts 6 m; `hold --interact for=1` casts further, up to 22 m.
+2. **Wait** until `player.fishing.biting` is true, then `press interact` within 1.3 s. Pressing during a nibble spooks the fish.
+3. **Fight:** `player.fishing` shows `move`, `side`, `tension`, `drag` and `lineOut`. `hold --interact` reels, `throttle=1` / `throttle=-1` tightens or loosens the drag, `--turn` swings the rod, and `strafe` walks the dock. Answers: let a `run` go, swing against a `turn` (away from `side`), walk towards the `side` of a `wrap`, tighten up on a `dive`, stop reeling on a `headShake`.
+4. **Keep it:** `press interact`. Catches with their weights are in `player.fish`.
+
+With no line out, `press drop` at a fishing spot sells the catch for Clean Cash. For setup, `cheat fish=bass:42` puts a 42 lb bass on the line already in the water (`mullet`, `catfish`, `bass`, `butterfly`). `npm run record -- fishing` films three catches; `fishing-side` and `fishing-low` film one each from other angles.

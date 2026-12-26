@@ -1,3 +1,4 @@
+import { FISH, type FishId } from '../data/fishConfig';
 import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
@@ -56,6 +57,8 @@ export interface HoldInput {
   sprint?: boolean;
   /** Hold aim (right mouse) on foot */
   aim?: boolean;
+  /** Hold [E]: charges a cast, reels in a fish */
+  interact?: boolean;
   /** Hold the trigger: automatic guns keep firing */
   fire?: boolean;
   /** Hold [X] (#545): one mask-up a call, or carries on with the one that is running */
@@ -237,6 +240,16 @@ export class AgentHarness {
     this.wait(0.1);
   }
 
+  /** The line in the water: what a player reads off the rod, reel and float */
+  private describeFishing() {
+    const l = this.sim.fishing.line;
+    if (!l) return null;
+    const f = l.phase === 'fight' ? l.fight : null;
+    return { phase: l.phase, biting: this.sim.fishing.biting, ...(f && {
+      move: f.move?.kind ?? null, side: f.move?.side ?? 0, tension: round1(f.tension), drag: round1(f.drag), lineOut: round1(f.lineOut), slipping: f.slipping,
+    }) };
+  }
+
   /** Hold continuous input (driving / walking) for a duration */
   public hold(input: HoldInput, seconds: number): void {
     const ticks = Math.max(1, Math.round(seconds / TICK_DT));
@@ -250,6 +263,8 @@ export class AgentHarness {
       inp.sprint = Boolean(input.sprint);
       inp.aim = Boolean(input.aim);
       inp.fireHeld = Boolean(input.fire);
+      inp.interactHeld = Boolean(input.interact);
+      inp.interact = inp.interactHeld && i === 0; // the key going down
       inp.maskHeld = Boolean(input.mask);
       inp.toggleMask = inp.maskHeld && i === 0;
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
@@ -718,7 +733,8 @@ export class AgentHarness {
         zone: isInOutskirts(this.sim.city, me.pos.z) ? 'outskirts' : 'city',
         inside: me.insideBuildingId,
         health: me.health,
-        fish: { ...this.sim.career.fish },
+        fish: this.sim.career.catches.map((f) => ({ ...f })),
+        fishing: this.describeFishing(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
@@ -860,6 +876,15 @@ export class AgentHarness {
     const [dx, dz] = offsets.find(([ox, oz]) => clear(me.pos.x + ox, me.pos.z + oz)) ?? offsets[0];
     const car = this.sim.spawnPlayerVehicle(archetype, { x: me.pos.x + dx, z: me.pos.z + dz });
     return car.id;
+  }
+
+  /** Put this fish ("bass:42", in lb) on the line that is already in the water */
+  public cheatFish(spec: string): string {
+    const [id, lb] = spec.split(':');
+    const l = this.sim.fishing.line;
+    if (l?.phase !== 'wait' || !(id in FISH)) return 'needs a line in the water and a known fish';
+    l.fish = { fish: id as FishId, lb: Number(lb) || FISH[id as FishId].lb[1] };
+    return spec;
   }
 
   public cheatGiveTool(tool: UtilityToolId): void {

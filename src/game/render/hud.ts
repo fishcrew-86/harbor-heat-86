@@ -1,5 +1,6 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
+import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
@@ -768,7 +769,7 @@ export class GameHUD {
       })
       .join('');
 
-    const { mullet, bass, butterfly } = snap.career.fish;
+    const catches = snap.career.catches;
     const beltSvg = (k: UtilityToolId) => `<svg class="sr-belt-ico" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="${BELT_ICONS[k].path}"/></svg>`;
     const beltBadges = (Object.keys(snap.localAgent.utilityBelt) as UtilityToolId[])
       .filter((k) => k !== 'mask' && snap.localAgent.utilityBelt[k] && BELT_ICONS[k])
@@ -779,7 +780,7 @@ export class GameHUD {
     // Hands can't be used in a car or while placing hideout items
     this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle) || isPlacement);
     setHtml(this.bottomLeft, `
-      <div class="sr-hands-meta">${maskChip}${beltBadges ? `<span class="sr-belt">${beltBadges}</span>` : ''}${mullet + bass + butterfly ? `<span class="sr-catch">M ${mullet} · B ${bass} · ★ ${butterfly}</span>` : ''}</div>
+      <div class="sr-hands-meta">${maskChip}${beltBadges ? `<span class="sr-belt">${beltBadges}</span>` : ''}${catches.length ? `<span class="sr-catch">Catch ${catches.length} fish · $${saleValue(snap.career).toLocaleString()}</span>` : ''}</div>
       <div class="sr-slots">${slotHtml}</div>
     `);
 
