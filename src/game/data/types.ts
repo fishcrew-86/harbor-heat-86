@@ -1,4 +1,6 @@
 import type { RadioSetting } from './radioStations';
+import type { RatPenState } from './ratPen';
+
 export interface Vec3 {
   x: number;
   y: number;
@@ -35,8 +37,10 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
+  | 'rat_pen'
   | 'smuggle_crate'
   | 'lab_sample'
+  | 'organ_cooler'
   | 'street_package'
   | LockedCrateKind
   | 'decrypter_key';
@@ -315,6 +319,8 @@ export interface RoadGraphNode {
   zone: 'city' | 'outskirts' | 'bridge';
   bridgeId?: string;
   neighbors: string[];
+  /** On the road network, but not a stop on anyone's patrol round */
+  offPatrol?: boolean;
 }
 
 /** A sliding keycard door inside a building. Its normal points at the less secure side; leaving is always free. */
@@ -637,6 +643,10 @@ export interface PlacedHideoutItem {
   z: number;
   yaw: number;
   printer?: PrinterState;
+  /** For Rat Pens (#395) */
+  ratPen?: RatPenState;
+  /** Litter in a Community Service bag */
+  trashCount?: number;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -645,6 +655,9 @@ export interface PlaceableInventoryItem {
   kind: ItemKind;
   value: number;
   printer?: PrinterState;
+  ratPen?: RatPenState;
+  /** Litter in a Community Service bag */
+  trashCount?: number;
 }
 
 /** Live ghost preview state while the player is in Hideout Placement Mode (#220, ADR-022). */
@@ -666,7 +679,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'decrypter_key' | 'fleet_screen' | 'power_cooler' | 'tool_locker'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'decrypter_key' | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -692,6 +705,7 @@ export interface FleetContract {
 }
 
 export interface MovingPackage {
+  packedOn?: { week: number; day: number };
   origin: string;
   kind: 'moving_box' | 'moving_crate';
   furniture: PlaceableInventoryItem[];
@@ -714,6 +728,10 @@ export interface CareerEconomyState {
   takenSecretCrateIds?: string[];
   /** Locked crate spots (#15) still waiting to restock: seconds of play left, by Placement id. Saved, so a reload can't restock them early. */
   lockedCrateWaitSec?: Record<string, number>;
+  /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
+  secretEmptied?: Record<string, number>;
+  /** Quick Stop tills you know were emptied, and how long until each can be robbed again (#564) */
+  tills?: Record<string, { readyIn: number; visit: number; by?: string }>;
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;

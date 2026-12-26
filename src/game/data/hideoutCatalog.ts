@@ -224,6 +224,30 @@ export function hiddenRoom(b: BuildingDef) {
   return rooms.get(b) ?? null;
 }
 
+/**
+ * The built-in Item Bench and safe that `dressHideoutInterior` draws in every hideout, as boxes to walk around. They
+ * reach into the wall behind them, so nobody can be pushed into a gap at the back.
+ */
+export function hideoutFixtures(b: BuildingDef) {
+  const listing = getHideoutListing(b);
+  if (!listing) return [];
+  const side = b.interior!.doorSide;
+  const alongZ = side === 'north' || side === 'south';
+  const hw = (alongZ ? b.width : b.depth) / 2;
+  const hd = (alongZ ? b.depth : b.width) / 2;
+  const box = (name: string, x0: number, x1: number, z0: number, z1: number, height: number) => {
+    const p = hideoutLocalToWorld(b, x0, 0, z0), q = hideoutLocalToWorld(b, x1, 0, z1);
+    return { id: `${b.id}:${name}`, minX: Math.min(p.x, q.x), maxX: Math.max(p.x, q.x), minZ: Math.min(p.z, q.z),
+      maxZ: Math.max(p.z, q.z), minY: b.baseY, maxY: b.baseY + height };
+  };
+  const benchX = hw - b.interior!.wallThickness - 0.78;
+  const bench = box('bench', benchX - 0.66, hw, 0.8 - 2.18, 0.8 + 2.18, 0.98);
+  if (hiddenRoom(b)) return [bench]; // its safe stands inside the room, with the room's own walls
+  return [bench, listing.storageKind === 'wall_safe'
+    ? box('safe', -hw + 1.4, -hw + 3.6, hd - 1.47, hd, 2.35)
+    : box('safe', -hw + 2.7, -hw + 4.1, hd - 1.79, hd, 1.27)];
+}
+
 /** The former terminal desk, facing into the bay. */
 export function laptopSlot(b: BuildingDef) {
   const side = b.interior?.doorSide ?? 'north';

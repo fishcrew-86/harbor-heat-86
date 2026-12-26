@@ -42,12 +42,12 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [ ] Add a lightweight feature-module hook list so new features add only 1–2 lines to `simulation.ts`.
 3. **Hideout `[U]` cutover (`#313`):**
    - [x] Every usable item and counter opens its own `[E]` screen; the `[U]` Hideout Terminal is gone (`#542`).
-   - [ ] In-person Loan Shark payment (`#317`). Until then the phone's Wallet pays the debt.
+   - [x] In-person Loan Shark payment (`#317`), at the back of the pawn shop in Chrome Alley (ADR-033).
 4. **Wire combat & heat ladder (`#47`):**
    - [ ] Plug in `onFootAI.ts`, actual player health damage from cops/gangs, all 5 heat levels (#47, including the police helicopter and citywide lockdown), gangs shooting back, and hospital recovery (on top of existing bust/impound/raid code).
 5. **Wire heists & street orders (`#20`, `#365`, `#3`):**
    - [ ] Plug `heistEngine.ts` + Search Zone alarms into Harbor Credit Bank (the one full Big Score).
-   - [ ] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20).
+   - [x] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20, #564). Opening the back room for more is still to do.
    - [ ] Heist cut vote with Lock In (ADR-032).
    - [x] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
 6. **Connect client to Colyseus (`#25`, `#238`):**
@@ -109,7 +109,8 @@ Once the MVP Exit Gate is locked, expand each system in this order:
    - [ ] **Security Keycard Cloning (`#14`, `#24`):** Cyber Bench cloning for vault shortcuts, locked crates & black-market sale.
    - [ ] **CSGO-Style Locked Crates (`#15`):** Animated reel/reveal for rare loot, parts, cards, or scrap.
    - [ ] **Shady Trading Card Shop (`#16`):** Genuine vs. counterfeit/weighted packs, precision scale & UV check, bluffing.
-   - [ ] **Rat Ranching (`#395`) & Bio/Organ Transport (`#396`) & Hireable NPC Runners/Techs (`#5` remaining half).**
+   - [x] **Rat Ranching (`#395`):** Breed rats in a Rat Pen, box them up and sell them on the laptop.
+   - [ ] **Bio/Organ Transport (`#396`) & Hireable NPC Runners/Techs (`#5` remaining half).**
 2. **Engine & World Upgrades:**
    - [ ] **ADR-029:** Swap Mistreevous/Yuka AI behind the Phase 1 `onFootAI.ts` interface.
    - [ ] **ADR-030:** Jolt Physics (`#405`).
