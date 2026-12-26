@@ -25,10 +25,13 @@ export function fitsHideout(b: BuildingDef, kind: ItemKind, x: number, y: number
   }
 }
 
+/** Floor machines you can't walk through */
+const SOLID: ItemKind[] = ['printer_medium', 'printer_huge', 'rat_pen'];
+
 /** Resolve in printer-local axes so diagonal machines leave their corners walkable. */
 export function blockPrinters(a: AgentState, items: CareerEconomyState['placedHideoutItems']) {
   for (const p of items) {
-    if (p.hideoutId !== a.insideBuildingId || (p.kind !== 'printer_medium' && p.kind !== 'printer_huge') ||
+    if (p.hideoutId !== a.insideBuildingId || !SOLID.includes(p.kind) ||
         Math.abs(a.pos.y - p.y) > 1.5) continue;
     const [w, , d] = placementSize(p.kind);
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);

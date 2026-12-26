@@ -1,4 +1,5 @@
-import { saveCareerToStorage, saveTownClock } from '../modes/economy';
+import { saveCareerToStorage } from '../modes/economy';
+import { SavedSession } from '../sim/savedSession';
 import { PhoneMenu } from '../render/burnerPhone';
 import { formatTownClock, townWeekday } from '../sim/simClock';
 import { AgentHarness } from './agentHarness';
@@ -24,12 +25,15 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.wait(25);
       expect(h.sim.career.dayTimeSec < 1, 'the rent clock should be stopped in the Outskirts');
       const time = formatTownClock(h.sim.townClock);
-      h.sim.career.cleanCash += 1; // not saved: leaving the page only keeps the time
-      saveTownClock(h.sim.career);
+      h.sim.career.cleanCash += 1; // leaving the page saves the game as it stands (#565)
+      const session = new SavedSession(h.sim);
+      session.attach();
+      saveCareerToStorage(h.sim.career);
+      session.leave();
       const after = reload(h);
       expect(formatTownClock(after.sim.townClock) === time, `the clock went from ${time} to ${formatTownClock(after.sim.townClock)}`);
       expect(after.sim.townClock.day === 3 && townWeekday(after.sim.getSnapshot().townClock).weekday === 'WED', 'the day should be kept too');
-      expect(after.sim.career.cleanCash === cash, 'nothing else should be saved');
+      expect(after.sim.career.cleanCash === cash + 1, 'the money should be kept with it');
       after.dispose();
     }),
   },
@@ -39,7 +43,6 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       let closed = false;
       const menu = new PhoneMenu({
         onAcceptFreight: (index) => h.sim.hideoutAcceptFreightJob(index),
-        onPayDebt: () => h.sim.payDebt(),
         onPhoneMap: () => {},
       }, () => { closed = true; });
       menu.select('Jobly');

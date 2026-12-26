@@ -129,17 +129,16 @@ export function dressJewelryExchange(group: THREE.Group): void {
 
   // Showroom: polished marble with a carpet runner from the front door, gem vitrines on the display cases.
   box(marble, 18.6, 0.02, 17.2, -4.5, 0.07, 2.25);
-  box(carpet, 14, 0.02, 2.4, -7, 0.09, 0);
+  box(carpet, 13.4, 0.02, 2.4, -6.7, 0.09, 0); // stops short of the sliding doors
   for (const lx of [-8.5, -3.5, 1]) {
     for (const lz of [1.8, 5.2]) {
       box(velvet, 2.8, 0.04, 1, lx, 1.13, lz);
-      box(glass, 2.9, 0.5, 1.1, lx, 1.36, lz);
-      box(brass, 3.02, 0.04, 1.22, lx, 1.62, lz);
-      for (let i = 0; i < 10; i++) {
-        box(gems[(i + Math.round(lx + lz)) % gems.length], 0.09, 0.07, 0.09, lx - 1.2 + (i % 5) * 0.6, 1.18, lz + (i < 5 ? -0.25 : 0.25));
-        box(brass, 0.36, 0.015, 0.03, lx - 1.2 + (i % 5) * 0.6, 1.155, lz + (i < 5 ? -0.12 : 0.38));
+      // an open brass frame: the glass and what is under it can go (render/storeHeistFx.ts, #558)
+      for (const dz of [-0.58, 0.58]) box(brass, 3.02, 0.04, 0.05, lx, 1.62, lz + dz);
+      for (const dx of [-1.485, 1.485]) {
+        box(brass, 0.05, 0.04, 1.12, lx + dx, 1.62, lz);
+        for (const dz of [-0.58, 0.58]) box(brass, 0.05, 0.5, 0.05, lx + dx, 1.36, lz + dz);
       }
-      for (const dx of [-0.9, 0.9]) box(brass, 0.5, 0.25, 0.04, lx + dx, 1.27, lz + 0.42);
     }
   }
   for (const [x, z, w, d] of [[-13.6, -4.1, 0.05, 4.4], [-13.6, 6.4, 0.05, 9], [-6.3, 10.6, 14.6, 0.05], [4.55, 2.5625, 0.05, 16.125]] as const) {
@@ -407,23 +406,7 @@ export function dressJewelryExchange(group: THREE.Group): void {
   box(std(0x8c6b45, 0.9), 0.8, 0.6, 0.7, 12.7, 1.1, -10.2);
   box(steel, 0.08, 1.3, 0.5, 6.3, 0.65, -10.4);
   box(steel, 0.6, 0.06, 0.5, 6.6, 0.05, -10.4);
-  // Strongroom: the round door stands open against the wall; deposit-box faces, gold on the island.
-  const disk = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 0.75, 32), steel);
-  disk.rotation.x = Math.PI / 2;
-  disk.position.set(11.95, 1.6, -5.75);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.07, 8, 32), brass);
-  rim.position.set(11.95, 1.6, -5.36);
-  group.add(disk, rim);
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    box(brass, 0.16, 0.16, 0.5, 11.95 + Math.cos(a) * 1.45, 1.6 + Math.sin(a) * 1.45, -5.75);
-  }
-  for (const spoke of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
-    const bar = box(brass, 1.3, 0.08, 0.08, 11.95, 1.6, -5.33);
-    bar.rotation.z = spoke;
-  }
-  for (const dy of [-0.8, 0.8]) box(steel, 1.3, 0.22, 0.22, 10.9, 1.6 + dy, -5.75);
-  box(steel, 0.35, 2.4, 0.35, 10.45, 1.6, -6.15);
+  // Strongroom: deposit-box faces, gold on the island. Its vault door is a real one (data/jewelryExchange.ts).
   box(steel, 2.8, 0.35, 0.6, 9.2, 3.2, -6.5); // door frame header
   placard('STRONGROOM', 'TIME LOCK 0800-1800', 3, 9.2, 3.2, -6.85, Math.PI, '#20282a');
   for (const [x, z0, len, face] of [[13.0, -4, 14, -1], [6.8, 0, 9, 1]] as const) {
@@ -456,7 +439,7 @@ export function dressJewelryExchange(group: THREE.Group): void {
   box(stripe, 0.12, 0.012, 1.4, 8.2, 0.075, -6.6);
   box(stripe, 0.12, 0.012, 1.4, 10.2, 0.075, -6.6);
 
-  // Upstairs: the security room's monitor bank and the manager's desk and safe.
+  // Upstairs: the security room's monitor bank and the manager's desk (the safe is render/storeHeistFx.ts's).
   box(walnut, 1.3, 0.85, 3.4, 13.1, 4.43, -9);
   box(steel, 0.5, 1.35, 3.4, 13.5, 5.53, -9);
   for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) box(screen, 0.02, 0.48, 1.0, 13.24, 5.2 + r * 0.6, -10.1 + c * 1.1);
@@ -479,6 +462,11 @@ export function dressJewelryExchange(group: THREE.Group): void {
   for (const x of [6.6, 7.8]) box(steel, 0.06, 4.5, 0.06, x, 6.25, -10.5);
   for (let y = 4.3; y < 8.5; y += 0.35) box(steel, 1.2, 0.04, 0.05, 7.2, y, -10.5);
 
+  // a brass wall lamp over the safe, so the manager can read the dial and a robber the drill (#558)
+  box(brass, 0.05, 0.3, 0.34, 13.62, 6.26, 9.5);
+  box(brass, 0.34, 0.08, 0.5, 13.47, 6.3, 9.5);
+  box(opal, 0.26, 0.05, 0.44, 13.42, 6.24, 9.5);
+  light(0xffe0b0, 6, 8, 11.6, 6.4, 8);
   placard('ROOF HATCH', 'MAINTENANCE ACCESS', 2.2, 9.9, 6.6, -10.62, 0, '#20282a');
   // a white tube light and camera feeds on the monitors, so the room reads as security, not a green box
   box(steel, 1.6, 0.06, 0.24, 10.5, 7.95, -8.75);
@@ -490,7 +478,6 @@ export function dressJewelryExchange(group: THREE.Group): void {
     box(feed, 0.01, 0.08, 0.2, 13.22, 5.32 + r * 0.6, -9.85 + c * 1.1);
   }
   box(walnut, 2.6, 0.8, 1.3, 10.5, 4.4, 3);
-  box(steel, 0.9, 1.1, 0.9, 13.2, 4.55, 9.5);
   box(carpet, 7.6, 0.02, 9, 9.5, 4.03, 4);
   placard('SECURITY', 'MONITORING', 2.4, 9, 6.6, -6.33);
   for (const x of [-12, -8, 0.5]) {

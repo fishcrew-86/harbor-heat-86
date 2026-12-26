@@ -154,9 +154,10 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
   {
     name: 'shops: a double click on Repair or Fit it pays for one car, also with more cars outside that need it',
     run: (h) => {
-      const { sim } = h, me = sim.getLocalAgent(), van = car(h, 'van'), truck = car(h, 'truck');
+      const { sim } = h, me = sim.getLocalAgent(), truck = car(h, 'truck');
+      const van = sim.spawnPlayerVehicle('van', me.pos);
+      if (me.vehicleId) h.press('enter_exit');
       const open = () => {
-        h.screen('close');
         h.cheatStation('front_respray');
         for (const [v, away] of [[van, 7], [truck, 14]] as const) v.pos.x = me.pos.x + away, v.pos.z = me.pos.z;
       };

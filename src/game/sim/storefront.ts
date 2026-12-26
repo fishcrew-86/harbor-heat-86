@@ -1,13 +1,19 @@
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { GUNS, GUN_ITEM_KINDS, spareRounds } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
-import type { CareerEconomyState, ItemEntity, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
-import { equippedTools, payClean } from '../modes/economy';
+import type { CareerEconomyState, ItemEntity, ItemKind, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
+import { BELT_SLOTS, equippedTools, payClean } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
 
 // Only list Essentials registered by the active item catalog (#308, #309).
-const homeProducts = new Set<string>(['fleet_screen', 'power_cooler', 'tool_locker', 'bed_mid', 'bed_top', 'shoebox', 'lockbox', 'strongbox']);
+const homeProducts = new Set<string>(['fleet_screen', 'power_cooler', 'rat_pen', 'tool_locker', 'bed_mid', 'bed_top', 'shoebox', 'lockbox', 'strongbox']);
 export const furnishings = Object.values(ITEM_TEMPLATES).filter(item => homeProducts.has(item.kind));
+
+/** What it does, for things whose name alone doesn't say */
+const ABOUT: Partial<Record<ItemKind, string>> = {
+  power_cooler: '+25% within 3 m, 1 power',
+  rat_pen: 'breeds rats to sell, 1 power',
+};
 
 export const DELIVERY_SEC = 15;
 export const DROP_LABEL = 'DEAD-DROP · Chrome Alley';
@@ -16,6 +22,8 @@ export type Offer = Pick<StoreOrder, 'label' | 'product' | 'bulky' | 'illicit' |
   price: number;
   dirty: boolean;
   blocked?: string;
+  /** On the shop's card only */
+  about?: string;
 };
 
 /** One quote path for the storefront and simulation. Recheck eligibility at checkout. */
@@ -26,8 +34,8 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
     const dirty = product !== 'rod' && c.dirtyCash >= tool.costDirty;
     const owned = c.utilityBelt[product] || c.storedGear.some(g => 'tool' in g && g.tool === product);
     rows.push({ tab: 'Tools', product, label: tool.label, dirty, price: dirty ? tool.costDirty : tool.costClean,
-      illicit: product !== 'rod' && product !== 'mask' && product !== 'lockpick', bulky: false, refill: false,
-      blocked: owned ? 'Already owned' : !locker && equippedTools(c.utilityBelt).length >= 3 ? 'Place a Tool Locker first' : undefined });
+      illicit: !['rod', 'mask', 'lockpick', 'cutters'].includes(product), bulky: false, refill: false,
+      blocked: owned ? 'Already owned' : product !== 'mask' && !locker && equippedTools(c.utilityBelt).length >= BELT_SLOTS ? 'Place a Tool Locker first' : undefined });
   }
   for (const product of GUN_ITEM_KINDS) {
     const spec = GUNS[product];
@@ -51,7 +59,7 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
     // One of each is enough, also while it's packed for Moving Day (#484)
     const single = item.kind === 'fleet_screen' || item.kind === 'tool_locker';
     const owned = single && [...c.placedHideoutItems, ...c.placeableInventory, ...(c.moving ?? []).flatMap(p => p.furniture)].some(i => i.kind === item.kind);
-    rows.push({ tab: 'Hideout', product: item.kind as StoreProduct, label: item.kind === 'power_cooler' ? 'Power Cooler (+25% within 3 m, 1 power)' : item.shortLabel ?? item.label,
+    rows.push({ tab: 'Hideout', product: item.kind as StoreProduct, label: item.shortLabel ?? item.label, about: ABOUT[item.kind],
       price: item.value, dirty: false, illicit: false, bulky: !['shoebox', 'lockbox'].includes(item.kind),
       refill: false, blocked: owned ? 'Already owned' : undefined });
   }
@@ -63,7 +71,12 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
 }
 
 export function isDockHome(c: Pick<CareerEconomyState, 'activeHideoutId'>) {
-  return HIDEOUT_AREAS.some(a => a.dock && c.activeHideoutId?.startsWith(a.id + '_unit_'));
+  return !!homeDock(c);
+}
+
+/** The dock Site of a home that can only be reached by boat */
+export function homeDock(c: Pick<CareerEconomyState, 'activeHideoutId'>) {
+  return HIDEOUT_AREAS.find(a => a.dock && c.activeHideoutId?.startsWith(a.id + '_unit_'))?.dock;
 }
 
 export function checkout(c: CareerEconomyState, offer: Offer): string | null {

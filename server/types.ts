@@ -64,6 +64,11 @@ export interface CrewRoomSave {
   players: Record<string, PersistedPlayerRecord>;
 }
 
+/** The Gem Exchange robbery (#558). The game's host decides it (sim/storeHeist.ts); the server checks its shape, keeps the
+ *  newest one for whoever joins, and passes it on. */
+export type StoreWire = Record<string, unknown> & { epoch: number; visit: number; rev: number };
+export type StoreActWire = { do: string; i?: number; npc?: string; value?: number; pos?: { x: number; y: number; z: number } };
+
 export type ClientMessage =
   | { type: 'state'; payload: PeerStateWire }
   | { type: 'claim_hideout'; hideoutId: string }
@@ -72,6 +77,8 @@ export type ClientMessage =
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
+  | { type: 'store_act'; act: StoreActWire }
+  | { type: 'store'; state: StoreWire; forPeer?: string }
   | { type: 'save_career'; careerJson: string }
   | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
 
@@ -85,6 +92,7 @@ export type ServerMessage =
       dayNumber: number;
       blockedBridgeIds: string[];
       brokenGlassIds: string[];
+      store: StoreWire | null;
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
       onlinePeers: PeerStateWire[];
@@ -98,4 +106,6 @@ export type ServerMessage =
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'store_act'; peerId: string; act: StoreActWire }
+  | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
   | { type: 'error'; code: string; message: string };
