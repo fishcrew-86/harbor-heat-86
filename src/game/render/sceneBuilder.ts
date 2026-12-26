@@ -561,11 +561,11 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   return group;
 }
 
-/** Corner neon tubes, a facade sign and rooftop beacon: gives every tower its own neon identity. */
 /** Roofs from this height up carry an aviation lamp, on a mast this tall (m) */
 const BEACON_FROM = 15;
 const BEACON_MAST = 3.2;
 
+/** Corner neon tubes, a facade sign and rooftop beacon: gives every tower its own neon identity. */
 function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   const seed = Math.abs(Math.floor(b.x * 7 + b.z * 13));
   const col = b.accentColor ?? PALETTE.neon[seed % PALETTE.neon.length];
