@@ -857,7 +857,7 @@ export function startNextFreightJob(
 
 /** What Loan Shark Debt gains each day it goes unpaid */
 export const DEBT_DAILY_GROWTH = 0.15;
-export const debtTomorrow = (debt: number): number => Math.round(debt * (1 + DEBT_DAILY_GROWTH));
+export const debtTomorrow = (debt: number): number => Math.min(MOST, Math.round(debt * (1 + DEBT_DAILY_GROWTH)));
 
 /** Pay the loan shark in clean cash (Bank first, then Wallet): `amount`, or all of it. Never more than you owe or have. */
 export function payLoanSharkDebt(state: CareerEconomyState, amount?: number): { ok: boolean; msg: string } {
