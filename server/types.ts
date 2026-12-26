@@ -144,6 +144,9 @@ export interface LootSave {
   seen: string[];
 }
 
+/** Quick Stop tills by shop: seconds until each fills up again, how often it was robbed, and by whom last */
+export type TillsWire = Record<string, { readyIn: number; visit: number; by?: string }>;
+
 export type ClientMessage =
   | { type: 'state'; payload: PeerStateWire }
   | { type: 'claim_hideout'; hideoutId: string }
@@ -158,6 +161,9 @@ export type ClientMessage =
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
+  /** Emptied a till, for the player whose game decides who was first */
+  | { type: 'till_claim'; shopId: string; visit: number }
+  | { type: 'tills'; tills: TillsWire }
   | { type: 'loot_drop'; item: LootWire }
   /** Asking for it. Without `keep` it leaves the town. */
   | { type: 'loot_take'; id: string; keep: boolean }
@@ -194,6 +200,8 @@ export type ServerMessage =
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
+  | { type: 'tills'; peerId: string; tills: TillsWire }
   | { type: 'loot_added'; item: LootWire }
   /** `item` only for the player who gets it. `by` is empty when it just left the town. */
   | { type: 'loot_taken'; id: string; by: string; item?: LootWire }

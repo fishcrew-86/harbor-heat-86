@@ -1,5 +1,6 @@
 import { ESSENTIALS } from './essentials';
 import { GUNS } from './gunConfig';
+import { RAT_PEN } from './ratPen';
 import type { GangId, GunItemKind, ItemCategory, ItemKind, PrinterKind, UtilityToolId } from './types';
 
 export interface ItemTemplate {
@@ -143,6 +144,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 300,
     shortLabel: 'Sample Case',
   },
+  organ_cooler: {
+    kind: 'organ_cooler',
+    category: 'compact',
+    label: 'Organ Cooler',
+    value: 0, // worth something only to the people waiting for it
+    colorHex: 0xd9483b,
+    illicit: true,
+    bustFine: 1500,
+    shortLabel: 'Organ Cooler',
+  },
   street_package: {
     kind: 'street_package',
     category: 'compact',
@@ -220,6 +231,10 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 3200,
     colorHex: 0x38bdf8,
     shortLabel: 'Power Cooler',
+  },
+  rat_pen: {
+    kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',
+    value: RAT_PEN.costClean, colorHex: 0xa8753f, illicit: false,
   },
 };
 

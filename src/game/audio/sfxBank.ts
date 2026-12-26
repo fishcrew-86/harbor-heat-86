@@ -13,6 +13,7 @@
  * Live gameplay plays them through src/game/audio/sfxPlayer.ts (pickup, trunk load, payout).
  */
 
+import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { GUN_SFX } from './gunSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
@@ -266,6 +267,8 @@ export const SFX_BANK: Record<string, SfxDef> = {
   },
   ...GUN_SFX,
   ...MASK_SFX,
+  ...FOOTSTEP_SFX,
+  ...FOOTSTEP_PREVIEWS,
   hit_marker: {
     description: 'Hit confirmation tick when a shot lands on a person',
     durationSec: 0.12,

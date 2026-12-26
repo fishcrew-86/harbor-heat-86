@@ -202,6 +202,8 @@ export class CrewRoom {
         break;
       }
       case 'shot':
+      case 'till_claim':
+      case 'tills': // not only the host's: a newcomer may have just become host, and this tells them what was robbed
       case 'bridge_smashed': {
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;

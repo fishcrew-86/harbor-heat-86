@@ -16,6 +16,7 @@ import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
 import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
+import { createRatPen, type RatPenModel } from './ratPenMesh';
 import { loadParcel } from './deadDrop';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
@@ -98,6 +99,7 @@ export interface ItemRig {
   syncLocker?: (open: boolean, dt: number) => void;
   syncCooler?: (powered: boolean, dt: number) => void;
   syncPrinter?: PrinterModel['sync'];
+  syncRats?: RatPenModel['syncRats'];
   gun?: GunModel;
 }
 
@@ -167,8 +169,8 @@ function hashColor(n: number): number {
 
 /** Box with bevelled-looking proportions: a slightly tapered low-poly prism (wider at the top when taper > 1). */
 /** How far down the arm the elbow and the middle of the hand are */
-const ELBOW_DROP = 0.335;
-const HAND_DROP = 0.66;
+export const ELBOW_DROP = 0.335;
+export const HAND_DROP = 0.66;
 
 function taperedBox(w: number, h: number, d: number, taper: number): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -618,6 +620,7 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
   if (item.kind === 'key_rack') return createKeyRack();
   if (item.kind === 'power_cooler') return createCooler();
   if (item.kind === 'tool_locker') return createLocker();
+  if (item.kind === 'rat_pen') return createRatPen();
   // the shapes below stand in when the Blender models aren't loaded
   const art = createArtItem(item.kind, item.freightCargo);
   if (art) return art;
@@ -658,6 +661,34 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.04), flatMat(0x2b3033, 0.6));
       leg.position.set(x, 0.145, 0);
       root.add(leg);
+    }
+  } else if (item.kind === 'organ_cooler') {
+    // a 1980s picnic cooler doing the wrong job: red tub, white lid and swing handle, frost, and a taped-on label
+    const box = new THREE.Group();
+    box.scale.setScalar(0.7); // small enough to carry in one hand, like the sample case
+    box.name = 'hangs';
+    box.position.y = -0.045; // stands on the ground
+    root.add(box);
+    const part = (w: number, h: number, d: number, x: number, y: number, z: number, color: number, rough = 0.55) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flatMat(color, rough));
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      box.add(m);
+      return m;
+    };
+    part(0.56, 0.26, 0.34, 0, 0, 0, 0xc9392e);
+    part(0.6, 0.05, 0.38, 0, -0.11, 0, 0x9c2820);
+    part(0.62, 0.035, 0.4, 0, 0.145, 0, 0xcfe9f2, 0.3); // frost under the lid
+    part(0.61, 0.07, 0.39, 0, 0.195, 0, 0xf2f0e6);
+    part(0.46, 0.02, 0.24, 0, 0.24, 0, 0xdedbcd);
+    for (const x of [-0.325, 0.325]) part(0.03, 0.26, 0.05, x, 0.17, 0, 0xf2f0e6);
+    part(0.68, 0.035, 0.05, 0, 0.31, 0, 0xf2f0e6);
+    for (const side of [-1, 1]) {
+      part(0.3, 0.15, 0.012, 0, 0.01, side * 0.172, 0xf6f1e7);
+      part(0.3, 0.045, 0.014, 0, 0.05, side * 0.173, 0x1f6fb5);
+      part(0.2, 0.014, 0.014, 0, 0.005, side * 0.173, 0x2b3033);
+      part(0.14, 0.014, 0.014, -0.03, -0.028, side * 0.173, 0x2b3033);
+      part(0.05, 0.09, 0.03, 0, 0.165, side * 0.2, 0x9aa3a8, 0.35); // latch
     }
   } else if (item.kind === 'street_package') {
     // the dead-drop parcel at half size; an item rests 0.14 m above the ground
@@ -801,6 +832,9 @@ export function syncItemRig(rig: ItemRig, item: ItemEntity, _allItems?: ItemEnti
   rig.root.position.set(item.pos.x, item.pos.y, item.pos.z);
   rig.root.rotation.y = item.yaw;
   rig.syncPrinter?.(item.printer, Boolean(item.placedHideoutItemId));
+  const hangs = rig.root.getObjectByName('hangs');
+  // carried, its handle is in the fist, just past the wrist; put down, it stands on its base
+  if (hangs) hangs.position.set(0, item.holderId ? -0.172 : -0.045, item.holderId ? 0.05 : 0);
   const chute = rig.root.getObjectByName('chute');
   if (chute) chute.visible = Boolean(item.chute);
 }

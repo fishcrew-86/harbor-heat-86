@@ -228,7 +228,8 @@ export function findNearestVehicleRearTrunk(agent: AgentState, vehicles: Vehicle
     const rearX = v.pos.x - Math.sin(v.yaw) * (spec.length * 0.5 + 0.55);
     const rearZ = v.pos.z - Math.cos(v.yaw) * (spec.length * 0.5 + 0.55);
     const d = Math.hypot(agent.pos.x - rearX, agent.pos.z - rearZ);
-    if (d < bestD && Math.abs(agent.pos.y - v.pos.y) < 1.8) {
+    // like boarding, a boat's hold is reached from the dock above it
+    if (d < bestD && Math.abs(agent.pos.y - v.pos.y) < (spec.water ? 2.8 : 1.8)) {
       bestD = d;
       best = v;
     }

@@ -1,5 +1,6 @@
 import { isPrinter, PRINTER_CATALOG } from '../data/itemConfig';
 import type { CareerEconomyState, PrinterState, PrinterStatus } from '../data/types';
+import { poweredItems } from './coolerPower';
 
 /** Money printer rules (ADR-019, #287): what prints, how fast, and who gets power. */
 
@@ -26,16 +27,8 @@ const ALERTS: Partial<Record<PrinterStatus, string>> = {
  */
 export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: PushEvent): void {
   // Allocate in placement order, then apply powered coolers even to earlier machines.
-  let used = 0;
-  const powered = new Set<string>();
-  const coolers = [];
-  for (const p of state.placedHideoutItems) {
-    const draw = p.kind === 'power_cooler' ? 1 : isPrinter(p.kind) ? PRINTER_CATALOG[p.kind].power : 0;
-    if (!draw || used + draw > state.powerCapacity) continue;
-    used += draw;
-    powered.add(p.id);
-    if (p.kind === 'power_cooler') coolers.push(p);
-  }
+  const { powered, used } = poweredItems(state);
+  const coolers = state.placedHideoutItems.filter((p) => p.kind === 'power_cooler' && powered.has(p.id));
   for (const placed of state.placedHideoutItems) {
     if (!isPrinter(placed.kind)) continue;
     const { label, dailyMax: base } = PRINTER_CATALOG[placed.kind];

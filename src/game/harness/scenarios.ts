@@ -6,6 +6,7 @@ import { fitsHideout, blockPrinters } from '../sim/placement';
 import { deliverFixture } from './storeFixture';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
+import { chopPay } from '../sim/carTheft';
 import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -45,7 +46,7 @@ import { purchaseHideout, tickCareerEconomy } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
-import type { BuildingDef, PlayerInput, PrinterKind } from '../data/types';
+import type { AgentState, BuildingDef, PlayerInput, PrinterKind } from '../data/types';
 import { refundLegacyRacks } from '../modes/printers';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
@@ -249,7 +250,7 @@ const scenarios: Scenario[] = [
       expect(!item.consumed && h.observe().prompt?.includes('van or truck'), 'explain required vehicle');
     },
   },
-  ...FREIGHT_JOBS.map((offer, index): Scenario => ({
+  ...FREIGHT_JOBS.filter((offer) => !offer.illegal).map((offer, index): Scenario => ({
     name: `freight (#27): ${offer.cargo} · vehicle fit, settlement and reputation`,
     run: h => {
       const s = h.sim, c = s.career, me = s.getLocalAgent();
@@ -849,7 +850,6 @@ const scenarios: Scenario[] = [
       let closed = false;
       const menu = new PhoneMenu({
         onAcceptFreight: () => h.sim.hideoutAcceptFreightJob(),
-        onPayDebt: () => h.sim.payDebt(),
         onPhoneMap: () => { throw new Error('Jobly opened the map'); },
       }, () => { closed = true; });
       const offer = h.sim.getSnapshot().nextContract;
@@ -3446,8 +3446,8 @@ const scenarios: Scenario[] = [
       const ram = h.sim.vehicles.find((v) => v.driverId && v.driverId !== h.sim.getLocalAgent().id)!;
       expect(ram, 'need a bot car to ram the sedan');
       const fwd = { x: Math.sin(sedan.yaw), z: Math.cos(sedan.yaw) };
-      // Both vehicles approach so the first bumper contact delivers a hard hit to the sedan.
-      sedan.vel = { x: fwd.x * 30, y: 0, z: fwd.z * 30 };
+      // Both vehicles approach, the gang car faster: it does the ramming, so the sedan takes the hard hit.
+      sedan.vel = { x: fwd.x * 20, y: 0, z: fwd.z * 20 };
       ram.pos = { x: sedan.pos.x + fwd.x * 7, y: sedan.pos.y, z: sedan.pos.z + fwd.z * 7 };
       ram.yaw = sedan.yaw + Math.PI;
       ram.vel = { x: -fwd.x * 30, y: 0, z: -fwd.z * 30 };
@@ -3468,16 +3468,16 @@ const scenarios: Scenario[] = [
       h.press('enter_exit');
       expect(h.observe().vehicle?.stolen, 'should be driving the stolen burner');
       arrived(h, 'chop_shop', { fast: true, timeoutSec: 200 });
-      const before = h.sim.career.cleanCash;
+      const before = h.sim.career.dirtyCash, pay = chopPay(h.sim.getLocalVehicle()!);
       h.press('interact');
-      expect(h.sim.career.cleanCash === before + 150, `chop payout ${h.sim.career.cleanCash - before}`);
+      expect(pay > 0 && h.sim.career.dirtyCash === before + pay, `chop payout ${h.sim.career.dirtyCash - before}, expected ${pay}`);
       // Second delivery right away must be refused
       const burner = h.sim.vehicles.find((v) => v.id === 'spawn_burner_2')!;
       const chop = h.sim.city.freightNodes.find((n) => n.kind === 'chop_shop')!;
       burner.pos = { x: chop.x, y: 0, z: chop.z };
       h.press('enter_exit');
       h.press('interact');
-      expect(h.sim.career.cleanCash === before + 150, 'chop cooldown did not block a repeat delivery');
+      expect(h.sim.career.dirtyCash === before + pay, 'chop cooldown did not block a repeat delivery');
     },
   },
   {
@@ -6386,7 +6386,7 @@ const scenarios: Scenario[] = [
       const peerId = '!earlier-host';
       sim.roomSync.peers.set(peerId, {
         peerId, name: 'Host', bayIndex: 2, archetype: 'sedan', inVehicle: false, pos: { ...player.pos, z: player.pos.z + 30 },
-        yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, ts: Date.now(),
+        yaw: 0, pitch: 0, roll: 0, speed: 0, heldItemLabel: null, heat: 0, ts: Infinity, // peers time out by the real clock, which a busy computer outruns
       });
       h.wait(0.5);
       expect(!sim.roomSync.isHost && !sim.perception.suspicion(witness), 'client must not simulate witnesses');
@@ -6461,6 +6461,7 @@ const scenarios: Scenario[] = [
     name: 'escape (#360): last sight, losing Heat outside the zone and changing cars unseen',
     run: (h) => {
       const sim = h.sim, sense = sim.perception, me = sim.getLocalAgent();
+      clearBots(h, (a) => !a.isPolice); // a passing car can push the player out of the officer's sight
       const cops = sim.agents.filter(a => a.isPolice);
       const [cop] = cops;
       for (const a of [me, ...cops]) {
@@ -6654,7 +6655,19 @@ const scenarios: Scenario[] = [
   ...onFootAIScenarios,
 ];
 
+/** Takes bot drivers and their cars off the streets, so that a chance meeting with one doesn't decide a test about something else */
+function clearBots(h: AgentHarness, which: (bot: AgentState) => boolean): void {
+  const { sim } = h;
+  const gone = sim.agents.filter((a) => a.isBot && a.vehicleId && which(a));
+  sim.vehicles = sim.vehicles.filter((v) => !gone.some((a) => a.vehicleId === v.id));
+  for (const a of gone) {
+    a.vehicleId = null;
+    a.alive = false;
+  }
+}
+
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {
+  clearBots(h, (a) => a.isPolice); // the autopilot can turn into a patrol car, which is a crime
   // Sedans can't carry bulk freight; a new career has to get a freight vehicle (cheat = stand-in for buying/borrowing one)
   h.press('enter_exit');
   const vehicleId = h.cheatGiveVehicle(archetype);

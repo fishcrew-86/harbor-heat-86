@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, Vec3Wire } from './types';
+import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -13,6 +13,9 @@ const MAX_DOOR_HOLD_SEC = 60;
 const MAX_HEIST_HITS = 32;
 const MAX_LOCKDOWN_SEC = 600;
 const MAX_LOOT_VALUE = 100_000_000;
+const MAX_TILLS = 64;
+const MAX_TILL_SEC = 86_400;
+const MAX_TILL_VISIT = 1_000_000;
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isNonEmptyStr = (v: unknown, maxLen: number): v is string =>
@@ -172,6 +175,20 @@ function validateShot(raw: unknown): ShotWire | null {
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
 
+const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
+
+function validateTills(raw: unknown): TillsWire | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const all = Object.entries(raw as Record<string, Record<string, unknown> | null>);
+  if (all.length > MAX_TILLS) return null;
+  const tills: TillsWire = {};
+  for (const [id, t] of all) {
+    if (!isValidId(id) || !t || !isFiniteNum(t.readyIn) || t.readyIn < 0 || t.readyIn > MAX_TILL_SEC || !isVisit(t.visit)) return null;
+    tills[id] = { readyIn: t.readyIn, visit: t.visit, ...(isValidId(t.by) ? { by: t.by } : {}) };
+  }
+  return tills;
+}
+
 /** Strictly validates any untrusted client message before mutating room state. */
 export function validateClientMessage(
   raw: unknown,
@@ -223,6 +240,14 @@ export function validateClientMessage(
     case 'chat_event': {
       if (!isNonEmptyStr(m.text, MAX_CHAT_LEN)) return { ok: false, error: 'invalid_chat_text' };
       return { ok: true, msg: { type: 'chat_event', text: m.text.trim() } };
+    }
+    case 'till_claim': {
+      if (!isValidId(m.shopId) || !isVisit(m.visit)) return { ok: false, error: 'invalid_till' };
+      return { ok: true, msg: { type: 'till_claim', shopId: m.shopId, visit: m.visit } };
+    }
+    case 'tills': {
+      const tills = validateTills(m.tills);
+      return tills ? { ok: true, msg: { type: 'tills', tills } } : { ok: false, error: 'invalid_till' };
     }
     case 'save_career': {
       if (typeof m.careerJson !== 'string' || m.careerJson.length === 0 || m.careerJson.length > MAX_CAREER_BYTES) {

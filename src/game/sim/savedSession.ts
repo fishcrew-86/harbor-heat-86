@@ -87,7 +87,12 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
 
 function save(sim: GameSimulation, at: number, tab: string, robbedBefore: number[]): Session {
   const me = sim.getLocalAgent();
-  const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver);
+  // Resume dismounted crews in their own car so the pursuit can continue after reload.
+  const bots = sim.agents.filter((a) => a.isBot && !a.isFleetDriver).map((bot) => {
+    const carId = sim['crewOnFoot'].members.get(bot.id)?.carId;
+    return carId && bot.alive && !bot.vehicleId && sim.vehicles.some(v => v.id === carId && !v.driverId)
+      ? { ...bot, vehicleId: carId } : bot;
+  });
   const { cast } = sim.fishing;
   const { taxi } = sim;
   return {

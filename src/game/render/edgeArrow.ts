@@ -1,7 +1,7 @@
 type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
 
-/** Half the size of the screen-edge arrow with its distance under it, plus a little air */
-export const ARROW_HALF = { x: 34, y: 36 };
+/** Half the size of the screen-edge chevron arrow, plus a little breathing room */
+export const ARROW_HALF = { x: 24, y: 24 };
 
 /** Slides the screen-edge arrow up or down its edge until the wallet and the corner map no longer cover it. */
 export function clearOfPanels(x: number, y: number, wallet: Box, map: Box): number {
