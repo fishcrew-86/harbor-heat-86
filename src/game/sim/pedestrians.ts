@@ -38,6 +38,8 @@ export interface Pedestrian {
   fade: number;
   /** Already robbed (#380): they won't hand over a second wallet */
   robbed?: boolean;
+  /** Works or shops indoors (#564), away from the sun and street lamps */
+  indoors?: boolean;
 }
 
 export interface CivilianHit {
@@ -225,6 +227,22 @@ export class PedestrianPopulation {
     // once clear, they phone it in (ADR-027)
     w.call = { source: { ...from }, identifies: true, run: HOLD_UP.fleeSec / 2, remaining: 10 };
     return true;
+  }
+
+  /**
+   * Pulled out of their own car (#397): somebody out of everyone's range steps in as the driver. They stagger away from
+   * it, get off the road and phone it in once clear (ADR-027). Null if everyone in town is close by.
+   */
+  throwOut(door: Vec3, car: Vec3): number | null {
+    const far = this.walkers.filter((p) => !p.near && !p.call && !HIT_STATES.has(p.state) && p.state !== 'heldUp');
+    if (!far.length) return null;
+    const w = far.reduce((a, b) => (distance(b.pos, car) > distance(a.pos, car) ? b : a));
+    this.place(w.id, door, 0);
+    const d = Math.max(distance(door, car), 0.01);
+    const stumble = { x: ((door.x - car.x) / d) * 2, y: 0, z: ((door.z - car.z) / d) * 2 };
+    Object.assign(w, { state: 'stumbling', timer: TUNING.stumbleSec, stumble, yaw: Math.atan2(stumble.x, stumble.z), hitByPlayer: false,
+      fleeSec: HOLD_UP.fleeSec, call: { source: { ...car }, identifies: false, run: HOLD_UP.fleeSec / 2, remaining: 10 } });
+    return w.id;
   }
 
   /** The gun has gone: they run without paying */

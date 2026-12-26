@@ -1,0 +1,53 @@
+import { activeEssential } from '../data/essentials';
+import { resolveCityPlacementVec3 } from '../data/sites';
+import type { AgentState, CareerEconomyState, CityConfig, ItemEntity, ItemKind, VehicleState } from '../data/types';
+
+/** Where stolen goods turn into money. Nothing on the street says so, so the game tells you once you have some. */
+
+type Buyer = 'fence' | 'hideout';
+const BUYER: Partial<Record<ItemKind, Buyer>> = { cyber_stash: 'fence', lab_sample: 'fence', vault_duffel: 'hideout' };
+
+const WHERE: Record<Buyer, { pin: string; journal: string; told: string }> = {
+  fence: {
+    pin: 'The Fence', journal: "Sell it to the Fence, in the stockroom of Al's TV & Radio Repair",
+    told: "The Fence buys that, in the stockroom of Al's TV & Radio Repair",
+  },
+  hideout: {
+    pin: 'Your Hideout', journal: 'Bring it inside your Hideout to get paid', told: 'Bring that inside your Hideout to get paid',
+  },
+};
+
+/** What to do with a bundle of Dirty Cash. A new Hideout has no Cash Stash yet, and nothing else takes the bundle. */
+export const cashAdvice = (c: CareerEconomyState): string => (activeEssential(c, false)
+  ? 'Put it in your Cash Stash at home' : 'You need a Cash Stash at home for it: order a Shoebox on your laptop there');
+
+export interface LootEntry { title: string; detail: string; point: { label: string; x: number; z: number } }
+
+/** Journal entries for the goods in your hands and in your own vehicles, one for each place that pays for them */
+export function lootEntries(city: CityConfig, me: AgentState, vehicles: readonly VehicleState[], items: readonly ItemEntity[]): LootEntry[] {
+  const mine = items.filter((i) => !i.consumed && BUYER[i.kind] && (i.holderId === me.id
+    || vehicles.some((v) => v.id === i.inVehicleTrunkId && (v.ownerId === me.id || v.driverId === me.id))));
+  return (['fence', 'hideout'] as const).flatMap((buyer) => {
+    const goods = mine.filter((i) => BUYER[i.kind] === buyer);
+    if (!goods.length) return [];
+    const { x, z } = resolveCityPlacementVec3(city, buyer);
+    const worth = goods.reduce((sum, i) => sum + i.value, 0);
+    return [{ title: 'Loot', detail: `Worth $${worth.toLocaleString('en-US')} Dirty Cash. ${WHERE[buyer].journal}`, point: { label: WHERE[buyer].pin, x, z } }];
+  });
+}
+
+/** Says where the goods in your hands go, the first time you hold any for that buyer */
+export class LootAdvice {
+  private readonly told = new Set<Buyer>();
+
+  step(me: AgentState, items: readonly ItemEntity[], say: (text: string) => void): void {
+    if (this.told.size === 2) return;
+    for (const id of me.slots) {
+      const item = id ? items.find((i) => i.id === id) : undefined;
+      const buyer = item && !item.consumed ? BUYER[item.kind] : undefined;
+      if (!buyer || this.told.has(buyer)) continue;
+      this.told.add(buyer);
+      say(`${WHERE[buyer].told} · way there: phone [P], Journal`);
+    }
+  }
+}
