@@ -167,3 +167,11 @@ if (process.env.ART_STATS) {
     for (const [n, t] of [...list].sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log(`  ${Math.round(t)} ${n}`);
   }
 }
+
+// The Gem Exchange's guards (#558) get dressed on whatever body they have: a throw here stops the whole game from drawing
+const { createAgentRig, dressGuard } = await import('../render/entityMeshes');
+expect(hasArt('person_civ_torso'), 'the people should have their shaped bodies by now');
+const guard = createAgentRig(0xb9c4cc, 0xd5dce0);
+const before = guard.head.children.length;
+dressGuard(guard);
+expect(guard.head.children.length > before, 'a guard should wear a cap');
