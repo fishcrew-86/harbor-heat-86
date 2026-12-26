@@ -6,6 +6,7 @@ import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
 import { DEBT_DAILY_GROWTH } from '../modes/economy';
 import { cashInFrontSafes, launderTimeLeft } from '../modes/frontSafe';
+import { raidStatus } from '../modes/frontRaid';
 import { CHOP_PIN, chopPay } from '../sim/carTheft';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import { cashAdvice, lootEntries } from '../sim/lootAdvice';
@@ -244,7 +245,7 @@ export class BurnerPhone {
     const orders = c.streetOrders?.offers ?? [];
     const hauling = !!s.localVehicle && hauls(s.localVehicle);
     const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
-    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid && raidStatus(raid, c),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(),
@@ -305,7 +306,7 @@ export class BurnerPhone {
         ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
-      body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
+      body = (raid ? `<div class="bp-raid">${text(raidStatus(raid, c))}</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Laundering at a Front gets riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';

@@ -9,6 +9,7 @@ import {
   launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
+import { emptyRaidedSafe } from '../modes/frontRaid';
 import { cashInCarriedItems } from './itemSystem';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
@@ -51,7 +52,13 @@ export interface ScreenView {
   /** 0..1 while resting */
   rest: number | null;
   storageLabel?: string;
-  front?: { def: FrontBusinessDef; owned: boolean; left: number; inSafe: number; secLeft: number; refuses: boolean; raided: boolean; dirtyPrice: number | null };
+  front?: {
+    def: FrontBusinessDef; owned: boolean; left: number; inSafe: number; secLeft: number; refuses: boolean; raided: boolean; dirtyPrice: number | null;
+    /** A Front Raid here (#517): how far the police have got and the time the officer still needs at the safe */
+    raid?: { stage: 'coming' | 'inside' | 'at_safe'; secLeft: number; working: boolean; emptied: boolean };
+    /** What the police took from this safe in the last raid, until the next drop */
+    seized?: number;
+  };
   vehicle?: { label: string; archetype: string; health: number; disabled: boolean; cost: number; bumper: 'fitted' | 'fits' | 'none'; driving: boolean } | null;
   goods?: { label: string; value: number }[];
   impounded?: { id: string; label: string; archetype: string }[];
@@ -173,7 +180,7 @@ export class ItemScreens {
         const hide = sim.hideableInHands(me);
         return `[E] ${s.name}${hide ? ` · hide the ${ITEM_TEMPLATES[hide.kind]?.shortLabel ?? hide.label}` : ''}`;
       }
-      case 'front': return `[E] ${s.name}${c.ownedFrontIds.includes(s.ref) ? ' · launder' : ' · for sale'}`;
+      case 'front': return `[E] ${s.name}${c.activeRaid?.frontId === s.ref && cashInFrontSafe(c, s.ref) > 0 ? ' · empty the safe' : c.ownedFrontIds.includes(s.ref) ? ' · launder' : ' · for sale'}`;
       case 'auto_bay': return `[E] ${s.name} · repairs and bumpers`;
       case 'printer': {
         const card = this.printerView(s.ref);
@@ -263,8 +270,15 @@ export class ItemScreens {
           def, owned, left, refuses, dirtyPrice, inSafe: cashInFrontSafe(c, def.id), secLeft: launderSecLeft(c, def.id),
           raided: c.activeRaid?.frontId === def.id,
         };
+        const raid = c.activeRaid?.frontId === def.id ? c.activeRaid : null;
+        if (raid) view.front.raid = { stage: raid.stage ?? 'coming', secLeft: raid.timeRemainingSec, working: Boolean(raid.working), emptied: Boolean(raid.emptied) };
+        const seized = sim.frontRaid.seized.get(def.id);
+        if (seized && !view.front.inSafe) view.front.seized = seized;
         if (def.kind === 'auto_respray') view.vehicle = this.vehicleView();
-        if (owned) {
+        if (owned && raid) {
+          // a raid on: the one thing to do at the counter is get the cash out before the police do
+          main('empty', view.front.inSafe ? `Empty the safe · ${usd(view.front.inSafe)}` : 'Empty the safe', !view.front.inSafe && 'The safe is empty');
+        } else if (owned) {
           main('launder', amount ? `Launder ${usd(amount)}` : 'Launder',
             refuses ? 'Too hot. Lose the cops first' : !left ? 'Full for today. Come back tomorrow' : !amount && 'No Dirty Cash on you');
         } else {
@@ -380,8 +394,14 @@ export class ItemScreens {
       }
 
       case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref));
+      case 'front:empty': {
+        if (c.activeRaid?.frontId !== open.ref) return;
+        if (emptyRaidedSafe(c, (text, tone) => sim.sandbox.pushEvent(text, tone)) > 0) saveCareerToStorage(c);
+        return;
+      }
       case 'front:launder': {
         const res = launderAtFront(c, sim.city, open.ref, () => sim.rng.next());
+        if (res.ok) sim.frontRaid.seized.delete(open.ref);
         sim.sandbox.pushEvent(res.msg, res.raided ? 'alert' : res.ok ? 'success' : 'info');
         return;
       }

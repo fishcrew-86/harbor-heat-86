@@ -186,6 +186,28 @@ export function pressDoor(door: DoorState, holdSec = BUTTON_HOLD_SEC): void {
   door.hold = Math.max(door.hold, holdSec);
 }
 
+/** How far ahead of a swing door someone walking at it on purpose reaches out and pushes it */
+const REACH_AHEAD_M = 1.8;
+
+/**
+ * Someone walking through a swing door on purpose (a raiding officer, #517) pushes it open a step ahead, like a hand on
+ * the glass, instead of walking into the shut panel. Once it has swung, `stepDoors` holds it for them as for anyone.
+ */
+export function reachAhead(doors: readonly DoorState[], pos: Vec3, vel: { x: number; z: number }, dt: number): void {
+  for (const door of doors) {
+    const { def } = door;
+    if (def.kind !== 'swing' || !levelWith(def, pos)) continue;
+    const { out, along } = toDoor(def, pos);
+    const v = vel.x * def.nx + vel.z * def.nz;
+    if (Math.abs(along) > def.width / 2 + 0.2 || Math.abs(out) > REACH_AHEAD_M || Math.abs(v) < 0.5 || v * out > 0) continue;
+    const side = Math.sign(v);
+    if (door.open * side >= 0.3) continue;
+    door.open = Math.min(0.3, Math.max(0, door.open * side) + dt * 2) * side;
+    door.swing = Math.max((door.swing ?? 0) * side, 1.5) * side;
+    door.hold = Math.max(door.hold, SWING_LINGER_SEC);
+  }
+}
+
 /** How far ahead of its centre a moving body touches a door: a walker's hand or leading foot, a car's bumper */
 const touch = (b: DoorBody) => b.radius + (b.radius > 1 ? 0 : 0.2);
 

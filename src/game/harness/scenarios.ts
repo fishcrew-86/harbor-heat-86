@@ -4141,7 +4141,7 @@ const scenarios: Scenario[] = [
       Object.assign(live, { ownedFrontIds: ['front_laundromat'], launderedTodayByFront: {}, frontSafes: {}, activeRaid: null, dirtyCash: 4000, bankCash: 700, heat: 2 });
       const drop = launderAtFront(live, city, 'front_laundromat', () => 0);
       expect(drop.raided === true && live.frontSafes.front_laundromat.dirty === 4000, 'forced raid on a $4,000 drop');
-      h.wait(60); // far from the front (at the hideout), so nobody holds it
+      h.wait(220); // far from the front (at the hideout): the officers drive there, walk in and open the safe (#517)
       const bankAfter = () => live.bankCash;
       expect(live.activeRaid === null && !live.frontSafes.front_laundromat && bankAfter() === 700, `an unheld raid should empty the safe and leave the Bank alone, bank ${bankAfter()}`);
       expect(live.launderedTodayByFront.front_laundromat === FRONT_DAILY_LAUNDER_CAP, 'the counter should be shut for the day');

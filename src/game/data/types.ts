@@ -599,10 +599,17 @@ export interface ActiveRaidState {
   frontName: string;
   x: number;
   z: number;
+  /** Seconds an officer still needs at the safe (#517): it only runs while one is working on it */
   timeRemainingSec: number;
   active: boolean;
   /** Brought on by a laundering drop: if it succeeds, the counter also shuts for the day */
   fromDrop?: boolean;
+  /** How far the police have got (#517): driving there, walking in, or at the safe */
+  stage?: 'coming' | 'inside' | 'at_safe';
+  /** An officer is at the safe right now, so the time is running */
+  working?: boolean;
+  /** The player emptied the safe first: getting away with the cash beats the raid */
+  emptied?: boolean;
 }
 
 /** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */

@@ -74,7 +74,7 @@ A police search of a player's **Hideout** that confiscates **Illicit Goods** not
 _Avoid_: Raid (on its own)
 
 **Front Raid**:
-A police raid on one of a player's **Fronts**.
+A police raid on one of a player's **Fronts**: officers walk in and work on the safe to seize the Dirty Cash not yet laundered. Taking the officers down, or emptying the safe and getting away, beats it.
 _Avoid_: Raid (on its own)
 
 **Mask**:

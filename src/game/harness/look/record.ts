@@ -815,7 +815,103 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
+/**
+ * A Front Raid at the laundromat (#517): the cruiser pulls up, two officers walk in through the door, one works on the
+ * safe in the back office, and when the clock runs out they take the cash and leave. Ends on the register showing it.
+ */
+async function raid(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const site = HARBOR_CITY.sites.find((s) => s.id === 'bldg_front_laundromat')!;
+  const { raid_curb: curb, front_entry: door, raid_safe: safe, back_office: office } = site.nodes;
+  const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  const forecourt = [curb.x + 10, 5, curb.z - 12, (curb.x + door.x) / 2, 1.2, (curb.z + door.z) / 2];
+  const inside = [office.x, 2.5, office.z + 1.5, safe.x, 0.9, safe.z - 0.6];
+  if ((await obs()).vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  // the player waits round the corner, out of the shot, so the police drive up to an empty forecourt
+  await d.run({ cmd: 'cheat', teleport: { x: curb.x + 16, z: curb.z - 18, yaw: Math.PI } });
+  await d.freeCam(forecourt);
+  await d.wait(1);
+  await d.caption('Front Raid: police drive up to the laundromat');
+  await d.run({ cmd: 'cheat', frontRaid: { front: 'front_laundromat', safe: 5000 } });
+  let arrived = -1;
+  let atDoor = -1;
+  const near = (o: { x: number; z: number }, p: { x: number; z: number }, m: number) => Math.hypot(o.x - p.x, o.z - p.z) < m;
+  for (let t = 0; t < 70; t += d.slice) {
+    await d.wait(d.slice);
+    const o = await obs();
+    if (arrived < 0 && o.raid?.stage !== 'coming') {
+      arrived = t;
+      log.push(`cruiser parked after ${t.toFixed(1)} s`);
+      await d.still('parked');
+    }
+    // the first officer stepping through the open door, then both inside
+    if (arrived >= 0 && atDoor < 0 && o.raidTeam?.officers.some((a) => !a.inCar && near(a, door, 1.2))) {
+      atDoor = t;
+      await d.still('walking_in');
+    }
+    if (atDoor >= 0 && Math.abs(t - atDoor - 1.5) < d.slice / 2) await d.still('walking_in');
+    if (atDoor >= 0 && t > atDoor + 5) break;
+  }
+  await d.freeCam(inside);
+  await d.caption('An officer works on the safe in the back office');
+  for (let t = 0; t < 14; t += d.slice) {
+    await d.wait(d.slice);
+    if ((await obs()).raid?.working && t > 3) break;
+  }
+  await d.wait(4);
+  await d.still('at_safe');
+  const left = (await obs()).raid?.secondsLeft ?? 0;
+  log.push(`officer at the safe, ${left} s left`);
+  await d.run({ cmd: 'wait', seconds: Math.max(0, left - 4) }); // skip ahead, unrecorded, to the last seconds
+  await d.caption('Nobody stopped them: the safe is seized');
+  // the still once both officers have walked out of the office, so the emptied desk and safe are in plain view
+  let over = -1;
+  for (let t = 0; t < 20; t += d.slice) {
+    await d.wait(d.slice);
+    const o = await obs();
+    if (over < 0 && !o.raid) over = t;
+    const gone = (o.raidTeam?.officers ?? []).every((a) => a.inCar || !near(a, safe, 9));
+    if (over >= 0 && (gone || t > over + 8)) {
+      await d.still('seized');
+      break;
+    }
+  }
+  await d.freeCam(forecourt);
+  await d.caption('The officers walk out and drive off');
+  // closing in on the cruiser, the camera moves round to its front quarter on the street side, with the lit shop
+  // windows and the headlights on them; the still is both officers at its doors, about to get in
+  let shot = false, close = false;
+  for (let t = 0; t < 30; t += d.slice) {
+    await d.wait(d.slice);
+    const team = (await obs()).raidTeam;
+    const car = team?.car;
+    const walking = team?.officers.filter((a) => !a.inCar) ?? [];
+    if (!close && car && walking.some((a) => near(a, car, 6))) {
+      close = true;
+      await d.freeCam([car.x + 3.5, 3.4, car.z + 7, car.x - 0.4, 0.9, car.z - 0.3]);
+    }
+    const boarding = walking.length === 2 && walking.every((a) => near(a, car!, 2.2)) && walking.some((a) => near(a, car!, 1.8));
+    if (!shot && car && Math.abs(car.speed) < 0.5 && (boarding || (walking.length === 1 && near(walking[0], car, 1.8)))) {
+      shot = true;
+      await d.still('leaving');
+    }
+    if (!car || (shot && Math.abs(car.speed) > 3 && t > 6)) break;
+  }
+  if (!shot) await d.still('leaving');
+  await d.wait(2);
+  await d.freeCam(null);
+  const front = HARBOR_CITY.frontBusinesses.find((f) => f.id === 'front_laundromat')!;
+  await d.run({ cmd: 'cheat', teleport: { x: front.x + 1.2, z: front.z, yaw: -Math.PI / 2 } });
+  await d.caption('The register shows what was taken');
+  await d.wait(1);
+  await d.run({ cmd: 'press', button: 'interact' });
+  await d.wait(3);
+  await d.still('register');
+  log.push((await obs()).events.filter((e) => /RAID|POLICE|OFFICER/.test(e)).join(' / '));
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { raid, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
