@@ -626,10 +626,17 @@ export class GameSimulation {
     return best;
   }
 
-  /** The car the auto shop works on: one that needs a repair, then one a bumper still fits, then the nearest */
+  /** The car the auto shop works on: the one just done, one that needs a repair, one a bumper still fits, then the nearest */
   public shopCar(): VehicleState | null {
-    return this.getServiceVehicle((v) => v.health < v.maxHealth || v.disabled)
+    const done = this.screens.open?.carId;
+    return (done ? this.getServiceVehicle((v) => v.id === done) : null)
+      ?? this.getServiceVehicle((v) => v.health < v.maxHealth || v.disabled)
       ?? this.getServiceVehicle((v) => this.takesBumper(v) && !v.hasRamBumper) ?? this.getServiceVehicle();
+  }
+
+  /** The hand slot with a litter bag from City Hall in it, or -1: they give you one at a time */
+  private serviceBagSlot(a: AgentState): number {
+    return a.slots.findIndex((id) => id !== null && this.items.some((i) => i.id === id && i.kind === 'garbage_bag'));
   }
 
   /** Reload the career save and respawn every world entity */
@@ -1625,6 +1632,7 @@ export class GameSimulation {
     }
     v.health = v.maxHealth;
     v.disabled = false;
+    this.screens.workedOn(v);
     this.syncVehicleCondition();
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(`${v.label} repaired & resprayed for $${cost} (${paid})!`, 'success');
@@ -2329,6 +2337,7 @@ export class GameSimulation {
       return;
     }
     van.hasRamBumper = true;
+    this.screens.workedOn(van);
     this.syncVehicleCondition();
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(`Armored Ram Bumper installed on ${van.label}—can smash 1 Bridge Roadblock!`, 'gold');
@@ -3794,6 +3803,12 @@ export class GameSimulation {
         this.sandbox.pushEvent(`CITY HALL: Turned in ${count} ${count === 1 ? 'piece' : 'pieces'} of litter for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
       }
+      const bagSlot = local.vehicleId ? -1 : this.serviceBagSlot(local);
+      if (bagSlot >= 0) {
+        local.activeSlot = bagSlot;
+        this.sandbox.pushEvent('You already have a Community Service bag. Fill it with street litter first.', 'info');
+        return;
+      }
       if (!local.vehicleId && !local.slots.includes(null)) {
         // at a car, [E] still loads it or gets you in
         if (!findNearestVehicleRearTrunk(local, this.vehicles) && !this.nearVehicleCabDoor(local) && !this.nearFriendsDoor(local)) {
@@ -4552,6 +4567,7 @@ export class GameSimulation {
           ? `[E] Turn In Community Service Bag (+$${(held.trashCount * 600).toLocaleString()} Clean Cash & -1 Heat)`
           : 'Bag is empty · fill it with street litter';
       }
+      if (this.serviceBagSlot(local) >= 0) return '[E] Use your Community Service Bag';
       if (local.slots.includes(null)) return '[E] Take Community Service Bag';
       if (!findNearestVehicleRearTrunk(local, this.vehicles) && !this.nearVehicleCabDoor(local) && !this.nearFriendsDoor(local)) return 'Hands full · free one for a Community Service bag';
     }

@@ -581,8 +581,9 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const readInput = (): PlayerInput => {
     const inp = createEmptyPlayerInput();
     const modalBlocks = hud.isAnyModalBlockingPointer() || gps.open;
-    const drivingWithMap = gps.open && sim.getLocalVehicle() !== null;
-    if (!modalBlocks || drivingWithMap) {
+    // you can also drive off from the auto shop's panel, which closes it
+    const driving = (gps.open || sim.screens.open?.id === 'auto_bay') && sim.getLocalVehicle() !== null;
+    if (!modalBlocks || driving) {
       // in a plane (#255) the up/down arrows and the mouse pitch the nose; W/S stay on the throttle
       const lv = sim.getLocalVehicle();
       const flying = Boolean(lv && VEHICLE_ARCHETYPES[lv.archetype].air);

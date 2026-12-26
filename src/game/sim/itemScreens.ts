@@ -72,7 +72,8 @@ const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
 
 export class ItemScreens {
-  public open: { id: StationId; ref: string; atSec: number } | null = null;
+  /** `carId`: the car the shop worked on, which stays on the panel so a second press can't mean another one */
+  public open: { id: StationId; ref: string; atSec: number; carId?: string } | null = null;
   /** You put something away since opening: [E] never takes it straight back out */
   private put = false;
   /** The big button just turned from one thing into another */
@@ -144,6 +145,10 @@ export class ItemScreens {
     this.open = { id: s.id, ref: s.ref, atSec: this.sim.elapsedSec };
     this.put = false;
     this.turned = null;
+  }
+
+  public workedOn(car: { id: string }): void {
+    if (this.open) this.open.carId = car.id;
   }
 
   public close(): void {

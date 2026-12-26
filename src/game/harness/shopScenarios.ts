@@ -152,6 +152,32 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
+    name: 'shops: a double click on Repair or Fit it pays for one car, also with more cars outside that need it',
+    run: (h) => {
+      const { sim } = h, me = sim.getLocalAgent(), van = car(h, 'van'), truck = car(h, 'truck');
+      const open = () => {
+        h.screen('close');
+        h.cheatStation('front_respray');
+        for (const [v, away] of [[van, 7], [truck, 14]] as const) v.pos.x = me.pos.x + away, v.pos.z = me.pos.z;
+      };
+      for (const [action, cost, done] of [
+        ['repair', 400, () => [van, truck].filter((v) => v.health === v.maxHealth).length],
+        ['bumper', 2500, () => [van, truck].filter((v) => v.hasRamBumper).length],
+      ] as const) {
+        h.cheatCash(20000, 0);
+        if (action === 'repair') for (const v of [van, truck]) v.health = v.maxHealth / 2;
+        for (const cars of [1, 2]) {
+          open();
+          h.screen(action);
+          const shown = sim.getSnapshot().screen?.vehicle?.label;
+          h.screen(action);
+          expect(done() === cars && sim.career.cleanCash === 20000 - cost * cars, `${action}, time ${cars}: ${done()} done, $${sim.career.cleanCash} left`);
+          expect(lastEvent(h).includes(String(shown)), `the panel shows the ${shown}, but says "${lastEvent(h)}"`);
+        }
+      }
+    },
+  },
+  {
     name: 'shops: City Hall puts the litter bag in the hand you use, and a second press gives no second bag',
     run: (h) => {
       const { sim } = h, me = sim.getLocalAgent();
@@ -163,6 +189,11 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const bags = sim.items.filter((i) => i.kind === 'garbage_bag' && i.holderId === me.id);
       expect(bags.length === 1, `you hold ${bags.length} bags`);
       expect(me.slots[me.activeSlot] === bags[0].id, 'the bag should be the item in use, or [E] picks up no litter');
+      me.activeSlot = (me.activeSlot + 1) % me.slots.length;
+      expect(h.observe().prompt === '[E] Use your Community Service Bag', `prompt "${h.observe().prompt}"`);
+      h.press('interact');
+      expect(sim.items.filter((i) => i.kind === 'garbage_bag' && i.holderId === me.id).length === 1, 'an empty hand got a second bag');
+      expect(me.slots[me.activeSlot] === bags[0].id, 'it should put the bag you have in use');
     },
   },
 ];
