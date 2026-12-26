@@ -1,8 +1,18 @@
+import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { HeistNews } from '../sim/sharedHeists';
+import type { TownTimeNews } from '../sim/townTime';
+import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
-import type { MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import type { Tills } from '../sim/stickUp';
 
-export interface PeerStatePacket {
+/** How long after losing the relay to try it again (ms) */
+const RETRY_MS = 3000;
+
+/** The vehicle a friend got out of (sim/friendCars.ts) */
+export type ParkedCar = ParkedWire & { archetype: VehicleArchetypeId };
+
+export interface PeerStatePacket extends HeistNews {
   peerId: string;
   name: string;
   archetype: VehicleArchetypeId;
@@ -22,33 +32,79 @@ export interface PeerStatePacket {
   maskUp?: MaskUpState;
   aiming?: boolean;
   carryingBulk?: boolean;
+  /** What to draw in their hands (#581). Missing for empty hands, a gun under a coat and older games. */
+  heldKind?: ItemKind;
+  heldSuppressed?: boolean;
   /** What opens security doors for them (#513): a Cloned Keycard, or today's SynChem staff badge. Missing means neither. */
   keycard?: boolean;
   labBadge?: boolean;
+  /** The police cars after them (sim/sharedPolice.ts) */
+  police?: CruiserWire[];
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
+  parked?: ParkedCar;
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
   /** The radio in the vehicle they drive (#404). `sec` is their clock, so passengers hear the same moment of the song. */
   radio?: { setting: RadioSetting; sec: number };
+  /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
+  town?: TownTimeNews;
   ts: number;
 }
 
+/** Loot in town, to and from the crew server (sim/sharedLoot.ts) */
+export type LootMessage =
+  | { type: 'loot'; items: LootWire[] }
+  | Extract<ServerMessage, { type: 'loot_added' | 'loot_taken' | 'loot_refused' }>
+  | Extract<ClientMessage, { type: 'loot_drop' | 'loot_take' | 'loot_got' }>;
+
+/** Who owns which home, to and from the crew server (sim/crewHomes.ts) */
+export type HomeMessage =
+  | { type: 'homes'; owners: Record<string, string>; names: Record<string, string> }
+  | Extract<ServerMessage, { type: 'hideout_updated' }>
+  | Extract<ClientMessage, { type: 'claim_hideout' | 'release_hideout' }>;
+
 export type RoomSyncMessage =
-  | { type: 'state'; payload: PeerStatePacket }
+  | LootMessage
+  | HomeMessage
+  /** `town` travels beside what is said about the player: the crew server has its own clock and never gets it */
+  | { type: 'state'; payload: Omit<PeerStatePacket, 'town'>; town?: TownTimeNews }
+  | { type: 'town_time'; days: number }
+  | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
+  | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
   | { type: 'leave'; peerId: string };
 
+/** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
+export interface RoomTransport {
+  /** The server decides who you are */
+  readonly peerId: string;
+  readonly connected: boolean;
+  start(onMessage: (msg: RoomSyncMessage) => void): void;
+  send(msg: RoomSyncMessage): void;
+  /** Called every step */
+  poll(): void;
+  close(): void;
+}
+
 export interface RoomSyncCallbacks {
+  onLoot?: (msg: LootMessage) => void;
+  onHome?: (msg: HomeMessage) => void;
   onRemoteEvent: (text: string) => void;
+  /** The crew server's clock */
+  onTownTime?: (days: number) => void;
   onHostWorldSync?: (blockedBridgeIds: string[]) => void;
+  /** Another player rammed through a bridge's roadblock */
+  onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
+  onShot?: (peerId: string, shot: ShotWire) => void;
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
@@ -58,6 +114,12 @@ export interface RoomSyncCallbacks {
   onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
   /** A passenger tuned the radio in this player's vehicle (#404) */
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
+}
+
+/** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
+function usable(p: PeerStatePacket | undefined): p is PeerStatePacket {
+  return Boolean(p?.peerId && p.pos && Object.hasOwn(VEHICLE_ARCHETYPES, p.archetype)
+    && [p.pos.x, p.pos.y, p.pos.z, p.yaw, p.speed].every(Number.isFinite));
 }
 
 /**
@@ -72,38 +134,64 @@ export class RoomSyncAdapter {
 
   private channel: BroadcastChannel | null = null;
   private socket: WebSocket | null = null;
+  private retryAt = 0;
   private sendAccumulator = 0;
   private callbacks: RoomSyncCallbacks;
 
-  constructor(roomId: string, callbacks: RoomSyncCallbacks, wsUrl?: string) {
+  constructor(roomId: string, callbacks: RoomSyncCallbacks, private readonly wsUrl?: string, private readonly crew?: RoomTransport) {
     this.roomId = roomId;
     this.callbacks = callbacks;
-    this.peerId = `runner_${Math.random().toString(36).slice(2, 7)}`;
+    this.peerId = crew?.peerId ?? `runner_${Math.random().toString(36).slice(2, 7)}`;
+    if (crew) return; // see `open`
 
     if (typeof BroadcastChannel !== 'undefined') {
       this.channel = new BroadcastChannel(`harbor-heat-${roomId}`);
       this.channel.onmessage = (ev: MessageEvent<RoomSyncMessage>) => this.handleIncoming(ev.data);
     }
 
-    if (wsUrl && typeof WebSocket !== 'undefined') {
+    this.connect();
+  }
+
+  /** Once the town stands: the crew server may already have sent news about it, and that comes only once */
+  public open(): void {
+    this.crew?.start((msg) => {
       try {
-        this.socket = new WebSocket(wsUrl);
-        this.socket.onopen = () => {
-          this.wsConnected = true;
-        };
-        this.socket.onclose = () => {
-          this.wsConnected = false;
-        };
-        this.socket.onmessage = (ev) => {
-          try {
-            this.handleIncoming(JSON.parse(String(ev.data)) as RoomSyncMessage);
-          } catch {
-            // ignore
-          }
-        };
-      } catch {
-        this.wsConnected = false;
+        this.handleIncoming(msg);
+      } catch (error) {
+        console.error('Could not use a message from the crew', error);
       }
+    });
+  }
+
+  /** Opens the relay connection when there is none. A lost one is tried again every few seconds while the game runs. */
+  private connect(): void {
+    if (this.crew) {
+      this.crew.poll();
+      this.wsConnected = this.crew.connected;
+      return;
+    }
+    if (!this.wsUrl || this.socket || typeof WebSocket === 'undefined' || Date.now() < this.retryAt) return;
+    this.retryAt = Date.now() + RETRY_MS;
+    try {
+      const socket = new WebSocket(this.wsUrl);
+      this.socket = socket;
+      socket.onopen = () => {
+        this.wsConnected = true;
+      };
+      socket.onclose = () => {
+        this.wsConnected = false;
+        this.socket = null;
+        this.retryAt = Date.now() + RETRY_MS;
+      };
+      socket.onmessage = (ev) => {
+        try {
+          this.handleIncoming(JSON.parse(String(ev.data)) as RoomSyncMessage);
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      this.wsConnected = false;
     }
   }
 
@@ -122,7 +210,7 @@ export class RoomSyncAdapter {
   private handleIncoming(msg: RoomSyncMessage): void {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'state') {
-      if (msg.payload.peerId === this.peerId) return;
+      if (!usable(msg.payload) || msg.payload.peerId === this.peerId) return;
       // Send the existing room's history before election. A new arrival may become host.
       if (!this.peers.has(msg.payload.peerId) && this.isHost) {
         const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
@@ -130,22 +218,37 @@ export class RoomSyncAdapter {
         const tills = this.callbacks.tills?.() ?? {};
         if (Object.keys(tills).length) this.sendTills(tills);
       }
-      this.peers.set(msg.payload.peerId, { ...msg.payload, ts: Date.now() });
+      this.peers.set(msg.payload.peerId, { ...msg.payload, town: msg.town, ts: Date.now() });
+    } else if (msg.type === 'town_time') {
+      this.callbacks.onTownTime?.(msg.days);
     } else if (msg.type === 'host_world') {
       if (msg.hostId === this.peerId || this.isHost) return;
       this.callbacks.onHostWorldSync?.(msg.blockedBridgeIds);
     } else if (msg.type === 'glass') {
       if (msg.peerId === this.peerId || !Array.isArray(msg.ids)) return;
-      if (msg.forPeer !== undefined) {
-        if (msg.forPeer !== this.peerId) return;
-      } else if (msg.peerId !== [this.peerId, ...this.peers.keys()].sort()[0]) return;
-      this.callbacks.onGlass?.(msg.ids, msg.forPeer !== undefined);
+      const history = msg.forPeer !== undefined;
+      if (history && msg.forPeer !== this.peerId) return;
+      this.callbacks.onGlass?.(msg.ids, history);
+      if (history && this.crew) {
+        // what broke here while the line was down
+        const known = new Set(msg.ids);
+        this.sendGlassBreak(Array.from(this.callbacks.brokenPanes?.() ?? []).filter((id) => !known.has(id)));
+      }
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
+    } else if (msg.type === 'bridge_smashed') {
+      if (msg.peerId === this.peerId) return;
+      this.callbacks.onBridgeSmashed?.(msg.bridgeId);
+    } else if (msg.type === 'shot') {
+      if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
+    } else if (msg.type === 'loot' || msg.type === 'loot_added' || msg.type === 'loot_taken' || msg.type === 'loot_refused') {
+      this.callbacks.onLoot?.(msg);
+    } else if (msg.type === 'homes' || msg.type === 'hideout_updated') {
+      this.callbacks.onHome?.(msg);
     } else if (msg.type === 'till_claim') {
       if (msg.peerId === this.peerId || !this.isHost || !Number.isInteger(msg.visit)) return;
       this.callbacks.onTillClaim?.(msg.shopId, msg.visit, msg.peerId);
@@ -159,13 +262,15 @@ export class RoomSyncAdapter {
   }
 
   private transmit(msg: RoomSyncMessage): void {
+    this.crew?.send(msg);
     this.channel?.postMessage(msg);
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(msg));
     }
   }
 
-  public broadcastState(packet: Omit<PeerStatePacket, 'peerId' | 'ts'>, blockedBridgeIds: string[], dt: number): void {
+  public broadcastState({ town, ...packet }: Omit<PeerStatePacket, 'peerId' | 'ts'>, blockedBridgeIds: string[], dt: number): void {
+    this.connect();
     this.sendAccumulator += dt;
     const now = Date.now();
     for (const [id, p] of this.peers) {
@@ -177,14 +282,16 @@ export class RoomSyncAdapter {
     this.transmit({
       type: 'state',
       payload: { ...packet, peerId: this.peerId, ts: now },
+      town,
     });
     if (this.isHost) {
       this.transmit({ type: 'host_world', hostId: this.peerId, blockedBridgeIds });
     }
   }
 
-  sendGlassBreak(id: string): void {
-    if (this.isHost) this.transmit({ type: 'glass', peerId: this.peerId, ids: [id] });
+  /** Whoever breaks a window says so. Every game skips panes it already has broken, so two at once are still one. */
+  sendGlassBreak(ids: string[]): void {
+    if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, ids });
   }
 
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
@@ -205,8 +312,49 @@ export class RoomSyncAdapter {
     this.transmit({ type: 'radio', peerId: this.peerId, driverId, setting });
   }
 
-  public dispose(): void {
+  /** Loot is shared through the crew server only: without one nobody could say who was first */
+  public get lootLine(): 'open' | 'lost' | null {
+    return this.crew ? (this.crew.connected ? 'open' : 'lost') : null;
+  }
+
+  public sendLoot(msg: LootMessage): void {
+    this.crew?.send(msg);
+  }
+
+  /** Tabs and relays need no word of it: there the clock is the game's own */
+  public sendPause(on: boolean): void {
+    this.crew?.send({ type: 'pause', on });
+  }
+
+  /** A line of text for everyone else in town */
+  public sendNews(text: string): void {
+    this.transmit({ type: 'chat_event', peerId: this.peerId, text });
+  }
+
+  public sendHome(msg: HomeMessage): void {
+    this.crew?.send(msg);
+  }
+
+  public sendShot(shot: ShotWire): void {
+    this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  public sendBridgeSmashed(bridgeId: string): void {
+    this.transmit({ type: 'bridge_smashed', peerId: this.peerId, bridgeId });
+  }
+
+  /**
+   * Closing the page: friends see you go now, not when your last packet gets old. The browser may still draw a last
+   * frame, so nothing is sent for a second. Playing on brings you back.
+   */
+  public sendLeave(): void {
+    this.sendAccumulator = -1;
     this.transmit({ type: 'leave', peerId: this.peerId });
+  }
+
+  public dispose(): void {
+    this.sendLeave();
+    this.crew?.close();
     this.channel?.close();
     this.socket?.close();
   }

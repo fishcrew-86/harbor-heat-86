@@ -9,6 +9,7 @@ import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
+import { FriendTags } from './render/friendTags';
 import { createPopulation } from './sim/pedestrians';
 import { TRAFFIC_KINDS, TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
@@ -43,6 +44,7 @@ import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
 import { FeedbackFx } from './render/feedbackFx';
 import { GunFx } from './render/gunFx';
+import { FriendPolice } from './render/friendPolice';
 import { isGun } from './data/gunConfig';
 import { FpsGun } from './render/fpsGun';
 import { showsFpsGun } from './render/fpsGunView';
@@ -75,13 +77,14 @@ import { settleBody } from './sim/sprungBody';
 import { FREIGHT_JOBS } from './data/economyConfig';
 import { HARBOR_CITY } from './data/harborCity';
 import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer } from './modes/economy';
+import { SavedSession } from './sim/savedSession';
 import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
 import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
 import { reloadAndTake, type BayTab } from './net/bayTabs';
+import type { CrewLink } from './net/crewLink';
 import { JoinScreen } from './render/joinScreen';
 import { PauseMenu, type SettingRow } from './render/pauseMenu';
 import { TextToast } from './render/textToast';
-import { SavedSession } from './sim/savedSession';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -162,18 +165,19 @@ export const careerProfile = (params: URLSearchParams) => careerProfileForBay('n
 
 /**
  * With a `join` screen up, the player only enters the town (and friends only see them) once they press Start.
- * `bay` tells the game when another tab takes over its save (#574).
+ * `bay` tells the game when another tab takes over its save (#574). A crew server settles that itself.
  */
-export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, bay?: BayTab): () => void {
+export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, crew?: CrewLink, bay?: BayTab): () => void {
   const params = new URLSearchParams(window.location.search);
   const roomId = params.get('room') || 'harbor-heat-01';
   const wsUrl = params.get('ws') || undefined;
   const showDebug = params.get('debug') === '1';
 
   // 1. Initialize Simulation
-  const profile = careerProfile(params);
+  const preferredBay = crew ? crew.bayIndex : bayFromUrl(params);
+  const profile = crew ? careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays) : careerProfile(params);
   const newcomer = join !== undefined && !hasSavedCareer(profile);
-  const sim = new GameSimulation(roomId, wsUrl, undefined, profile, bayFromUrl(params));
+  const sim = new GameSimulation(roomId, crew ?? wsUrl, undefined, profile, preferredBay);
   if (newcomer) startWelcomeTexts(sim.career);
   const session = new SavedSession(sim);
   session.start();
@@ -201,7 +205,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         });
       }
       // Solo patrols still need junctions when civilian density is zero.
-      if (!wsUrl && !params.has('room') && !sim.traffic && !disposed)
+      if (!crew && !wsUrl && !params.has('room') && !sim.traffic && !disposed)
         sim.patrolFleet = new TrafficFleet(data.lanes, crossings, 0);
     })
     .catch((error) => console.error('Could not load pedestrian population', error));
@@ -258,6 +262,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   };
   window.addEventListener('pagehide', saveSession);
   document.addEventListener('visibilitychange', saveWhenHidden);
+  const sayGoodbye = () => sim.roomSync.sendLeave();
+  window.addEventListener('pagehide', sayGoodbye);
   const silenceRadio = () => radio?.silence();
   document.addEventListener('visibilitychange', silenceRadio);
   let disposed = false;
@@ -268,6 +274,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   // ?hour=19.5 (captures/debug) sets that clock to the hour instead of pinning the sky separately.
   const setClockHour = (hour: number) => {
     if (!Number.isFinite(hour)) return;
+    sim.townTime.detached = true; // or friends' time would undo it
     const frac = ((((hour - 6) % 24) + 24) % 24) / 24;
     sim.townClock.timeSec = frac * sim.townClock.dayLengthSec;
     sim.career.dayTimeSec = frac * sim.career.dayLengthSec;
@@ -359,6 +366,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const crowd = new PedestrianMeshes(50 + 14); // the crowd, and the clerks and customers of the shops nearby
   const witnesses = new WitnessMarkers();
   scene.add(witnesses);
+  const friendTags = new FriendTags();
+  scene.add(friendTags);
   scene.add(crowd.root);
   const taxiMeshes = new TaxiMeshes();
   scene.add(taxiMeshes.traveler.root);
@@ -786,6 +795,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
 
   // Cars and people are drawn between their last two sim poses, so motion is even at any refresh rate.
   const poses = new PoseInterpolator();
+  const friendPolice = new FriendPolice(scene);
   const civilianSounds = new CivilianSounds();
   const footsteps = new Footsteps(sim.city);
   const noInterp = params.get('interp') === '0';
@@ -849,14 +859,15 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;
 
     // Sync vehicles
-    const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
+    const drawnVehicles = [...snap.vehicles, ...sim.friendCars.cars];
+    const activeVehIds = new Set(drawnVehicles.map((v) => v.id));
     for (const [id, rig] of vehicleRigs) {
       if (!activeVehIds.has(id)) {
         scene.remove(rig.root);
         vehicleRigs.delete(id);
       }
     }
-    for (const v of snap.vehicles) {
+    for (const v of drawnVehicles) {
       let rig = vehicleRigs.get(v.id);
       if (!rig) {
         rig = createVehicleRig(v);
@@ -979,8 +990,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         peerMeshes.delete(id);
       }
     }
+    const firing = gunFx.friendsFiring();
     for (const peer of snap.peers) {
       let vis = peerMeshes.get(peer.peerId);
+      if (firing.has(peer.peerId)) vis?.hands.fired(sim.elapsedSec);
       if (!vis) {
         vis = createRemotePeerVisual(peer, (rig, bay) => {
           void dressCrew(rig, bay);
@@ -991,7 +1004,12 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
       }
     }
+    friendPolice.update(snap.peers, dt, sim.elapsedSec);
     seatBoatCrews(snap);
+    gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
+
+    friendTags.visible = overlaysVisible;
+    if (overlaysVisible) friendTags.update(snap.peers, (id) => peerMeshes.get(id)?.motion.pos, cameraRig.camera.position);
     // Footsteps (#593): yours, and friends' faded by distance
     const walkers = [localWalker(snap.localAgent, Boolean(sim.rideAlong.ride))];
     for (const p of snap.peers) {
@@ -1049,7 +1067,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     gps.canvas.hidden = !showCornerMap;
     if (showCornerMap || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
-        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
+        snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, sim.perception.zones,
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
         Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype]?.air && !snap.localVehicle.grounded),
         ownMarkers(sim.city, snap));
@@ -1251,6 +1269,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     renderer.info.reset();
     accumulator += frameDt;
     syncTraffic();
+    sim.townTime.pause(started && pauseMenu.isOpen && alone());
     if (held()) accumulator = 0;
     let steps = 0;
     while (accumulator >= FIXED_DT) {
@@ -1364,12 +1383,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     taxiMeshes.dispose();
     crowd.dispose();
     witnesses.dispose();
+    friendTags.dispose();
     glassFx.dispose();
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
     window.removeEventListener('pagehide', saveSession);
     document.removeEventListener('visibilitychange', saveWhenHidden);
+    window.removeEventListener('pagehide', sayGoodbye);
     document.removeEventListener('visibilitychange', silenceRadio);
     silenceRadio();
     silenceTraffic();

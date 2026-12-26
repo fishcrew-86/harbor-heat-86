@@ -1,11 +1,21 @@
-import type { ClientMessage, PeerStateWire } from './types';
+import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
+/** Parts of the map, such as the window `flip_side/front/1`. Only ever compared and passed on, never used as a file name. */
+const MAP_ID_RE = /^[a-zA-Z0-9_:./~-]{1,96}$/;
 const MAX_CHAT_LEN = 200;
 const MAX_CAREER_BYTES = 256_000;
-const MAX_GLASS_BATCH = 64;
+/** More than the map has panes. The server can't tell made-up ones from real ones, so it also remembers no more than this. */
+export const MAX_BROKEN_GLASS = 1000;
 const MAX_BRIDGE_IDS = 16;
+const MAX_DOOR_HOLD_SEC = 60;
+const MAX_HEIST_HITS = 32;
+const MAX_LOCKDOWN_SEC = 600;
+const MAX_LOOT_VALUE = 100_000_000;
+const MAX_TILLS = 64;
+const MAX_TILL_SEC = 86_400;
+const MAX_TILL_VISIT = 1_000_000;
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isNonEmptyStr = (v: unknown, maxLen: number): v is string =>
@@ -18,21 +28,41 @@ export function normalizeCrewCode(raw: string): string | null {
   return CREW_CODE_RE.test(trimmed) ? trimmed : null;
 }
 
-/** Validates an identifier used for player IDs, hideout IDs, door IDs, or glass pane IDs. */
+/** Validates an identifier used for player IDs and hideout IDs. */
 export function isValidId(raw: unknown): raw is string {
   return typeof raw === 'string' && SAFE_ID_RE.test(raw);
 }
 
-const FLAGS = ['masked', 'aiming', 'carryingBulk', 'keycard', 'labBadge'] as const;
+const isMapId = (raw: unknown): raw is string => typeof raw === 'string' && MAP_ID_RE.test(raw);
+
+const FLAGS = ['masked', 'aiming', 'carryingBulk', 'heldSuppressed', 'keycard', 'labBadge'] as const;
 const MAX_SEATS = 8;
 const MAX_MASK_UP_SEC = 4;
 const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffffff;
+
+const MAX_CRUISERS = 4;
+function validateCruiser(raw: unknown): CruiserWire | null {
+  const c = raw as Record<string, unknown> | null | undefined;
+  if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
+  if (!isFiniteNum(c.yaw) || !isFiniteNum(c.pitch) || !isFiniteNum(c.roll) || !isFiniteNum(c.speed) || Math.abs(c.speed) > 250) return null;
+  const { x, y, z } = c.pos;
+  return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true };
+}
+
+function validateParked(raw: unknown): PeerStateWire['parked'] | null {
+  const v = raw as Record<string, unknown> | null | undefined;
+  if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
+  if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
+  const { x, y, z } = v.pos;
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true };
+}
 
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
 function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const out: Partial<PeerStateWire> = {};
   for (const flag of FLAGS) if (typeof p[flag] === 'boolean') out[flag] = p[flag];
   if (p.activeHideoutId === null || isValidId(p.activeHideoutId)) out.activeHideoutId = p.activeHideoutId;
+  if (isValidId(p.heldKind)) out.heldKind = p.heldKind;
   const riding = p.riding as Record<string, unknown> | null | undefined;
   if (riding && isValidId(riding.driverId) && Number.isInteger(riding.seat) && (riding.seat as number) >= 0 && (riding.seat as number) < MAX_SEATS) {
     out.riding = { driverId: riding.driverId, seat: riding.seat as number };
@@ -45,8 +75,17 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
+  const parked = validateParked(p.parked);
+  if (parked) out.parked = parked;
   const maskUp = p.maskUp as Record<string, unknown> | null | undefined;
   if (maskUp && typeof maskUp.to === 'boolean' && isFiniteNum(maskUp.sec) && maskUp.sec >= 0 && maskUp.sec <= MAX_MASK_UP_SEC) out.maskUp = { to: maskUp.to, sec: maskUp.sec };
+  if (isValidId(p.heist)) out.heist = p.heist;
+  if (p.heistHits && typeof p.heistHits === 'object') {
+    const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
+    if (hits.length) out.heistHits = Object.fromEntries(hits);
+  }
+  const police = Array.isArray(p.police) ? p.police.slice(0, MAX_CRUISERS).flatMap((c) => validateCruiser(c) ?? []) : [];
+  if (police.length) out.police = police;
   return out;
 }
 
@@ -97,6 +136,59 @@ function validatePeerState(raw: unknown): { ok: true; payload: PeerStateWire } |
   };
 }
 
+const isVec = (v: unknown, most: number): v is Vec3Wire => {
+  const p = v as Vec3Wire | null | undefined;
+  return !!p && [p.x, p.y, p.z].every((n) => isFiniteNum(n) && Math.abs(n) <= most);
+};
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999;
+
+function validateLoot(raw: unknown): LootWire | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const i = raw as Record<string, unknown>;
+  if (!isValidId(i.id) || !isValidId(i.kind) || !isNonEmptyStr(i.label, 64)) return null;
+  if (!isFiniteNum(i.value) || i.value < 0 || i.value > MAX_LOOT_VALUE || !isFiniteNum(i.yaw)) return null;
+  if (!isVec(i.pos, 10_000) || !isVec(i.vel, 250)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return {
+    id: i.id, kind: i.kind, label: i.label, value: i.value, pos: vec(i.pos), vel: vec(i.vel), yaw: i.yaw,
+    ...(isCount(i.ammo) ? { ammo: i.ammo } : {}),
+    ...(isCount(i.spareAmmo) ? { spareAmmo: i.spareAmmo } : {}),
+    ...(i.suppressor === 'fitted' || i.suppressor === 'off' ? { suppressor: i.suppressor } : {}),
+    ...(isCount(i.trashCount) ? { trashCount: i.trashCount } : {}),
+  };
+}
+
+/** A shot that hits nothing ends beyond the edge of the map */
+const MAX_SHOT_REACH = 11_000;
+const MAX_PELLETS = 16;
+
+function validateShot(raw: unknown): ShotWire | null {
+  const s = raw as Record<string, unknown> | null | undefined;
+  if (!s || !isValidId(s.gun) || typeof s.suppressed !== 'boolean' || !isVec(s.from, 10_000)) return null;
+  if (!Array.isArray(s.hits) || !s.hits.length || s.hits.length > MAX_PELLETS) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  const hits: ShotWire['hits'] = [];
+  for (const hit of s.hits) {
+    if (!isVec(hit?.to, MAX_SHOT_REACH)) return null;
+    hits.push({ to: vec(hit.to), solid: hit.solid === true });
+  }
+  return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
+}
+
+const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
+
+function validateTills(raw: unknown): TillsWire | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const all = Object.entries(raw as Record<string, Record<string, unknown> | null>);
+  if (all.length > MAX_TILLS) return null;
+  const tills: TillsWire = {};
+  for (const [id, t] of all) {
+    if (!isValidId(id) || !t || !isFiniteNum(t.readyIn) || t.readyIn < 0 || t.readyIn > MAX_TILL_SEC || !isVisit(t.visit)) return null;
+    tills[id] = { readyIn: t.readyIn, visit: t.visit, ...(isValidId(t.by) ? { by: t.by } : {}) };
+  }
+  return tills;
+}
+
 /** Strictly validates any untrusted client message before mutating room state. */
 export function validateClientMessage(
   raw: unknown,
@@ -114,20 +206,33 @@ export function validateClientMessage(
       return { ok: true, msg: { type: m.type, hideoutId: m.hideoutId } };
     }
     case 'door': {
-      if (!isValidId(m.doorId)) return { ok: false, error: 'invalid_door_id' };
-      return { ok: true, msg: { type: 'door', doorId: m.doorId } };
+      if (!isMapId(m.doorId)) return { ok: false, error: 'invalid_door_id' };
+      const holds = isFiniteNum(m.holdSec) && m.holdSec >= 0 && m.holdSec <= MAX_DOOR_HOLD_SEC;
+      return { ok: true, msg: { type: 'door', doorId: m.doorId, ...(holds ? { holdSec: m.holdSec as number } : {}) } };
+    }
+    case 'away':
+      return { ok: true, msg: { type: 'away' } };
+    case 'pause':
+      return { ok: true, msg: { type: 'pause', on: m.on === true } };
+    case 'shot': {
+      const shot = validateShot(m.shot);
+      return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };
+    }
+    case 'bridge_smashed': {
+      if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };
+      return { ok: true, msg: { type: 'bridge_smashed', bridgeId: m.bridgeId } };
     }
     case 'radio': {
       if (!isValidId(m.driverId) || !isValidId(m.setting)) return { ok: false, error: 'invalid_radio' };
       return { ok: true, msg: { type: 'radio', driverId: m.driverId, setting: m.setting } };
     }
     case 'glass': {
-      if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_GLASS_BATCH) {
+      if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {
         return { ok: false, error: 'invalid_glass_ids' };
       }
       const ids: string[] = [];
       for (const id of m.ids) {
-        if (!isValidId(id)) return { ok: false, error: 'invalid_glass_id' };
+        if (!isMapId(id)) return { ok: false, error: 'invalid_glass_id' };
         ids.push(id);
       }
       return { ok: true, msg: { type: 'glass', ids } };
@@ -136,11 +241,31 @@ export function validateClientMessage(
       if (!isNonEmptyStr(m.text, MAX_CHAT_LEN)) return { ok: false, error: 'invalid_chat_text' };
       return { ok: true, msg: { type: 'chat_event', text: m.text.trim() } };
     }
+    case 'till_claim': {
+      if (!isValidId(m.shopId) || !isVisit(m.visit)) return { ok: false, error: 'invalid_till' };
+      return { ok: true, msg: { type: 'till_claim', shopId: m.shopId, visit: m.visit } };
+    }
+    case 'tills': {
+      const tills = validateTills(m.tills);
+      return tills ? { ok: true, msg: { type: 'tills', tills } } : { ok: false, error: 'invalid_till' };
+    }
     case 'save_career': {
       if (typeof m.careerJson !== 'string' || m.careerJson.length === 0 || m.careerJson.length > MAX_CAREER_BYTES) {
         return { ok: false, error: 'invalid_career_json' };
       }
       return { ok: true, msg: { type: 'save_career', careerJson: m.careerJson } };
+    }
+    case 'loot_drop': {
+      const item = validateLoot(m.item);
+      return item ? { ok: true, msg: { type: 'loot_drop', item } } : { ok: false, error: 'invalid_loot' };
+    }
+    case 'loot_take': {
+      if (!isValidId(m.id) || typeof m.keep !== 'boolean') return { ok: false, error: 'invalid_loot' };
+      return { ok: true, msg: { type: 'loot_take', id: m.id, keep: m.keep } };
+    }
+    case 'loot_got': {
+      if (!isValidId(m.id)) return { ok: false, error: 'invalid_loot' };
+      return { ok: true, msg: { type: 'loot_got', id: m.id } };
     }
     case 'set_blocked_bridges': {
       if (!Array.isArray(m.blockedBridgeIds) || m.blockedBridgeIds.length > MAX_BRIDGE_IDS) {

@@ -6,7 +6,9 @@ import type { RoomSyncMessage } from '../net/roomSync';
 import type { Pedestrian } from '../sim/pedestrians';
 import { shopVisit, type ShopVisit } from '../sim/stickUp';
 import { journal } from '../render/burnerPhone';
+import { validateClientMessage } from '../../../server/validators';
 import { AgentHarness } from './agentHarness';
+import { coop } from './coopRoom';
 import { withSavedCareer } from './saveFixture';
 import { deliverFixture } from './storeFixture';
 
@@ -383,6 +385,35 @@ export const stickUpScenarios: { name: string; run: (h: AgentHarness) => void }[
 
       [a, b].forEach((h) => h.dispose());
     },
+  },
+  {
+    name: 'stick-ups (#564): through the crew server a till pays once, and is empty for everyone, latecomers too (#25)',
+    run: coop('server', (room) => {
+      const b = room.join('b', { delayMs: 40 }), c = room.join('c', { delayMs: 40 });
+      room.tick(0.4);
+      const shop = shopsOf(c)[0];
+      armed(c);
+      const v = visitLike(c, shop, (x) => !x.customer);
+      visitLike(b, shop, (x) => !x.customer);
+      stand(c, shop, 'counter');
+      expect(b.sim.roomSync.isHost && !c.sim.roomSync.isHost, 'the robber is not the host');
+      holdTill(c, shop, CLERK_MOODS[v.mood].tillSec + 0.1);
+      room.tick(1);
+      expect(cashIn(c)[0]?.value === v.cash, `c should have $${v.cash}, has $${cashIn(c)[0]?.value ?? 0}`);
+      expect(!cashIn(b).length, 'and b nothing');
+      expect(till(b, shop)!.readyIn > 300 && till(b, shop)!.by === 'c', 'b knows it is empty, and who did it');
+      const a = room.join('a', { delayMs: 40 });
+      room.tick(0.6);
+      expect(a.sim.roomSync.isHost && (till(a, shop)?.readyIn ?? 0) > 300, 'a latecomer who becomes host knows too');
+      [b, c].forEach(room.recount);
+
+      const passes = (tills: unknown) => validateClientMessage({ type: 'tills', tills }).ok;
+      expect(passes({ [shop]: { readyIn: 5, visit: 1, by: 'c' } }), 'the server passes real tills on');
+      for (const bad of [null, [], 'x', { [shop]: null }, { [shop]: { readyIn: -1, visit: 1 } }, { [shop]: { readyIn: 5, visit: 0.5 } }, { '<b>': { readyIn: 5, visit: 1 } }]) {
+        expect(!passes(bad), `the server let through ${JSON.stringify(bad)}`);
+      }
+      expect(!validateClientMessage({ type: 'till_claim', shopId: shop, visit: -1 }).ok, 'and no claim that makes no sense');
+    }),
   },
   {
     name: 'stick-ups (#564): someone who joins later, even as host, knows which tills are empty',

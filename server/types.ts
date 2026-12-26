@@ -1,10 +1,34 @@
 export const SAVE_SCHEMA_VERSION = 2 as const;
 export const MAX_CREW_PLAYERS = 8 as const;
+/** Goes up when an older game could no longer play with this server */
+export const PROTOCOL = 1 as const;
 
 export interface Vec3Wire {
   x: number;
   y: number;
   z: number;
+}
+
+/** A police car chasing the player who tells of it */
+export interface CruiserWire {
+  id: string;
+  pos: Vec3Wire;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  speed: number;
+  siren: boolean;
+}
+
+export interface ParkedWire {
+  archetype: string;
+  pos: Vec3Wire;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  color: number;
+  accent: number;
+  ram: boolean;
 }
 
 export interface PeerStateWire {
@@ -24,6 +48,9 @@ export interface PeerStateWire {
   masked?: boolean;
   aiming?: boolean;
   carryingBulk?: boolean;
+  /** What they hold where others can see it */
+  heldKind?: string;
+  heldSuppressed?: boolean;
   keycard?: boolean;
   labBadge?: boolean;
   /** Whose vehicle they ride in, and which passenger seat they have */
@@ -34,9 +61,25 @@ export interface PeerStateWire {
   car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
   /** A spot they marked on the map for the crew */
   pin?: { x: number; z: number };
+  /** The vehicle they got out of, and where it stands */
+  parked?: ParkedWire;
   /** Putting the Mask on or taking it off, and the seconds since they started */
   maskUp?: { to: boolean; sec: number };
+  /** The place they are robbing, and those they finished with the seconds each stays shut */
+  heist?: string;
+  heistHits?: Record<string, number>;
+  /** The police cars after them */
+  police?: CruiserWire[];
   ts?: number;
+}
+
+/** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
+export interface ShotWire {
+  gun: string;
+  suppressed: boolean;
+  from: Vec3Wire;
+  /** The bullet, or every pellet */
+  hits: { to: Vec3Wire; solid: boolean }[];
 }
 
 export interface PersistedPlayerRecord {
@@ -53,6 +96,7 @@ export interface CrewRoomSave {
   crewCode: string;
   createdAtMs: number;
   updatedAtMs: number;
+  /** See TownTime */
   townClockSec: number;
   dayNumber: number;
   blockedBridgeIds: string[];
@@ -62,16 +106,69 @@ export interface CrewRoomSave {
   /** Hideout site ID -> playerId (persists even when player is offline, ADR-022 / #227) */
   hideoutReservations: Record<string, string>;
   players: Record<string, PersistedPlayerRecord>;
+  /** Missing in towns saved before loot was shared */
+  loot?: LootSave;
 }
+
+/** The first message of every connection. `key` is the browser's own secret: it is how a returning player gets their bay back. */
+export interface HelloMessage {
+  type: 'hello';
+  protocol: number;
+  code: string;
+  key: string;
+  name: string;
+}
+
+/** Errors that end the connection for good: trying again would only get the same answer */
+export const HELLO_ERRORS = ['wrong_code', 'old_version', 'bad_key', 'room_full', 'replaced'] as const;
+
+/** Something a player dropped in town. `pos` and `vel` are how it left their hands: every game works out where it lands. */
+export interface LootWire {
+  id: string;
+  kind: string;
+  label: string;
+  value: number;
+  pos: Vec3Wire;
+  vel: Vec3Wire;
+  yaw: number;
+  ammo?: number;
+  spareAmmo?: number;
+  suppressor?: 'fitted' | 'off';
+  trashCount?: number;
+}
+
+/** See TownLoot */
+export interface LootSave {
+  ground: LootWire[];
+  hands: { to: string; item: LootWire }[];
+  seen: string[];
+}
+
+/** Quick Stop tills by shop: seconds until each fills up again, how often it was robbed, and by whom last */
+export type TillsWire = Record<string, { readyIn: number; visit: number; by?: string }>;
 
 export type ClientMessage =
   | { type: 'state'; payload: PeerStateWire }
   | { type: 'claim_hideout'; hideoutId: string }
   | { type: 'release_hideout'; hideoutId: string }
-  | { type: 'door'; doorId: string }
+  | { type: 'door'; doorId: string; holdSec?: number }
+  /** Left the town but still connected, or about to go */
+  | { type: 'away' }
+  /** In the menu while alone in town, which stops its clock (ADR-034), or out of it again */
+  | { type: 'pause'; on: boolean }
+  | { type: 'bridge_smashed'; bridgeId: string }
+  | { type: 'shot'; shot: ShotWire }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
+  /** Emptied a till, for the player whose game decides who was first */
+  | { type: 'till_claim'; shopId: string; visit: number }
+  | { type: 'tills'; tills: TillsWire }
+  | { type: 'loot_drop'; item: LootWire }
+  /** Asking for it. Without `keep` it leaves the town. */
+  | { type: 'loot_take'; id: string; keep: boolean }
+  /** It arrived in the game */
+  | { type: 'loot_got'; id: string }
   | { type: 'save_career'; careerJson: string }
   | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
 
@@ -87,15 +184,27 @@ export type ServerMessage =
       brokenGlassIds: string[];
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
+      /** Names of the players in `hideoutReservations`, who may be away */
+      ownerNames?: Record<string, string>;
       onlinePeers: PeerStateWire[];
+      loot: LootWire[];
       careerJson: string | null;
     }
   | { type: 'peer_state'; payload: PeerStateWire }
   | { type: 'peer_leave'; peerId: string }
   | { type: 'world_sync'; townClockSec: number; dayNumber: number; blockedBridgeIds: string[] }
-  | { type: 'hideout_updated'; hideoutId: string; ownerId: string | null }
-  | { type: 'door'; peerId: string; doorId: string }
+  | { type: 'hideout_updated'; hideoutId: string; ownerId: string | null; ownerName?: string }
+  | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
+  | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
+  | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
+  | { type: 'tills'; peerId: string; tills: TillsWire }
+  | { type: 'loot_added'; item: LootWire }
+  /** `item` only for the player who gets it. `by` is empty when it just left the town. */
+  | { type: 'loot_taken'; id: string; by: string; item?: LootWire }
+  /** The ground is full: it stays with whoever dropped it */
+  | { type: 'loot_refused'; id: string }
   | { type: 'error'; code: string; message: string };

@@ -60,7 +60,7 @@ export const GUN_ITEM_KINDS = Object.keys(GUNS) as GunItemKind[];
 /** A fitted suppressor makes a shot silent and takes this much off its damage */
 export const SUPPRESSED_DAMAGE = 0.85;
 
-export const isGun = (kind: ItemKind): kind is GunItemKind => kind in GUNS;
+export const isGun = (kind: ItemKind): kind is GunItemKind => Object.hasOwn(GUNS, kind);
 export const spareRounds = (kind: GunItemKind): number => GUNS[kind].magazine * GUNS[kind].spareMagazines;
 /** "12/36": in the magazine / spare */
 export const gunAmmoText = ({ ammo = 0, spareAmmo = 0 }: Pick<ItemEntity, 'ammo' | 'spareAmmo'>): string => `${ammo}/${spareAmmo}`;

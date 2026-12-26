@@ -87,8 +87,17 @@ export class DiskSaveStore implements SaveStore {
     fs.mkdirSync(this.saveDir, { recursive: true });
     const fp = this.filePath(record.crewCode);
     const tmp = `${fp}.tmp-${process.pid}-${Date.now()}`;
-    fs.writeFileSync(tmp, JSON.stringify(record, null, 2), 'utf8');
-    fs.renameSync(tmp, fp);
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(record, null, 2), 'utf8');
+      fs.renameSync(tmp, fp);
+    } catch (error) {
+      try {
+        fs.rmSync(tmp, { force: true }); // half a file is no use, and they would pile up on a full disk
+      } catch {
+        // the folder itself is locked
+      }
+      throw error;
+    }
   }
 
   public listCrewCodes(): string[] {

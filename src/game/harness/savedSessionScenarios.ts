@@ -481,7 +481,7 @@ export const savedSessionScenarios = [
     p.reload();
     p.h.wait(1);
     expect(p.career.dirtyCash === cash + node.rewardValue && !p.sim.activeHeist, 'paid once');
-    expect((p.sim['heistCooldowns'].get(node.id) ?? 0) > 40, 'and still locked down');
+    expect(p.sim.sharedHeists.lockdown(node.id) > 40, 'and still locked down');
   }),
 
   scenario('every save holds each thing once, wherever you carry it', (p) => {

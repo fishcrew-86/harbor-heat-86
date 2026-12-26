@@ -375,7 +375,7 @@ function projectedRadius(body: ReturnType<typeof roadBody>, x: number, z: number
     + body.halfWidth * Math.abs(body.fz * x - body.fx * z);
 }
 
-function vehicleContact(a: VehicleState, b: VehicleState) {
+export function vehicleContact(a: VehicleState, b: VehicleState) {
   const sa = VEHICLE_ARCHETYPES[a.archetype];
   const sb = VEHICLE_ARCHETYPES[b.archetype];
   const dx = b.pos.x - a.pos.x;

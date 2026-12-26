@@ -112,6 +112,12 @@ export class CrewOnFoot {
     return this.members.has(agentId);
   }
 
+  /** Did someone get out of this car, and are they still on foot? */
+  public leftCar(carId: string): boolean {
+    for (const m of this.members.values()) if (m.carId === carId) return true;
+    return false;
+  }
+
   public clear(): void {
     this.members.clear();
   }

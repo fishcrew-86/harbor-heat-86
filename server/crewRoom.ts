@@ -5,7 +5,9 @@ import {
   type PeerStateWire,
   type ServerMessage,
 } from './types';
-import { isValidId, normalizeCrewCode, validateClientMessage } from './validators';
+import { emptyLoot, TownLoot } from './townLoot';
+import { TownTime } from './townTime';
+import { isValidId, MAX_BROKEN_GLASS, normalizeCrewCode, validateClientMessage } from './validators';
 
 export interface RoomClient {
   readonly sessionId: string;
@@ -18,7 +20,16 @@ interface OnlineSession {
   name: string;
   bayIndex: number;
   lastState: PeerStateWire | null;
+  /** In the menu, alone in town as far as their game knows */
+  paused?: boolean;
 }
+
+/** Games forget a silent player after this long too */
+const HOST_QUIET_MS = 4000;
+/** A town that couldn't be written to disk is tried again this often */
+const SAVE_RETRY_MS = 5000;
+/** While people play the town is written at least this often, so a crash hardly costs it any time */
+const SAVE_EVERY_MS = 60_000;
 
 export type JoinResult =
   | { ok: true; bayIndex: number }
@@ -34,7 +45,11 @@ export class CrewRoom {
   private readonly store: SaveStore;
   private readonly now: () => number;
   private saveState: CrewRoomSave;
+  private loot: TownLoot;
+  private time: TownTime;
   private readonly sessions = new Map<string, OnlineSession>();
+  /** When the last save failed, or null when the disk has everything */
+  private saveFailedAt: number | null = null;
 
   constructor(crewCode: string, store: SaveStore, now: () => number = () => Date.now()) {
     const normalized = normalizeCrewCode(crewCode);
@@ -43,6 +58,8 @@ export class CrewRoom {
     this.store = store;
     this.now = now;
     this.saveState = createEmptyCrewSave(this.crewCode, this.now());
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.time = new TownTime(this.saveState, this.now);
   }
 
   public onCreate(): void {
@@ -51,8 +68,10 @@ export class CrewRoom {
       this.saveState = existing;
     } else {
       this.saveState = createEmptyCrewSave(this.crewCode, this.now());
-      this.persist();
     }
+    this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.time = new TownTime(this.saveState, this.now);
+    if (!existing) this.persist();
   }
 
   public onJoin(client: RoomClient, playerId: string, name: string): JoinResult {
@@ -66,6 +85,7 @@ export class CrewRoom {
       return { ok: false, error: 'room_full' };
     }
 
+    this.advanceTime();
     const ts = this.now();
     const existingPlayer = this.saveState.players[playerId];
     this.saveState.players[playerId] = {
@@ -103,9 +123,13 @@ export class CrewRoom {
       brokenGlassIds: [...this.saveState.brokenGlassIds],
       bayOwners: { ...this.saveState.bayOwners },
       hideoutReservations: { ...this.saveState.hideoutReservations },
+      ownerNames: Object.fromEntries(Object.values(this.saveState.hideoutReservations).map((id) => [id, this.saveState.players[id]?.name ?? 'a friend'])),
       onlinePeers,
+      loot: [...this.loot.ground],
       careerJson: this.saveState.players[playerId].careerJson,
     });
+
+    for (const item of this.loot.onTheWay(playerId)) client.send({ type: 'loot_taken', id: item.id, by: playerId, item });
 
     this.persist();
     return { ok: true, bayIndex };
@@ -121,9 +145,12 @@ export class CrewRoom {
       return;
     }
 
+    this.advanceTime();
     const msg = parsed.msg;
     switch (msg.type) {
       case 'state': {
+        const since = this.now() - (this.saveFailedAt ?? this.saveState.updatedAtMs);
+        if (since >= (this.saveFailedAt === null ? SAVE_EVERY_MS : SAVE_RETRY_MS)) this.persist();
         const stamped: PeerStateWire = {
           ...msg.payload,
           peerId: session.playerId,
@@ -131,6 +158,12 @@ export class CrewRoom {
           ts: this.now(),
         };
         session.lastState = stamped;
+        if (stamped.name !== session.name) {
+          // an invite link lets them in before they have typed their name
+          session.name = stamped.name;
+          this.saveState.players[session.playerId].name = stamped.name;
+          this.persist();
+        }
         this.broadcast({ type: 'peer_state', payload: stamped }, client.sessionId);
         break;
       }
@@ -146,7 +179,7 @@ export class CrewRoom {
         }
         this.saveState.hideoutReservations[msg.hideoutId] = session.playerId;
         this.persist();
-        this.broadcast({ type: 'hideout_updated', hideoutId: msg.hideoutId, ownerId: session.playerId });
+        this.broadcast({ type: 'hideout_updated', hideoutId: msg.hideoutId, ownerId: session.playerId, ownerName: session.name });
         break;
       }
       case 'release_hideout': {
@@ -165,18 +198,34 @@ export class CrewRoom {
         break;
       }
       case 'door': {
-        this.broadcast({ type: 'door', peerId: session.playerId, doorId: msg.doorId }, client.sessionId);
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
+        break;
+      }
+      case 'shot':
+      case 'till_claim':
+      case 'tills': // not only the host's: a newcomer may have just become host, and this tells them what was robbed
+      case 'bridge_smashed': {
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
+        break;
+      }
+      case 'away': {
+        session.lastState = null;
+        this.broadcast({ type: 'peer_leave', peerId: session.playerId }, client.sessionId);
+        break;
+      }
+      case 'pause': {
+        session.paused = msg.on;
         break;
       }
       case 'radio': {
         this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
         break;
       }
-      case 'glass': {
+      case 'glass': { // anyone's: whoever is first breaks it, and a second time changes nothing
         const seen = new Set(this.saveState.brokenGlassIds);
         const added: string[] = [];
         for (const id of msg.ids) {
-          if (!seen.has(id)) {
+          if (!seen.has(id) && seen.size < MAX_BROKEN_GLASS) {
             seen.add(id);
             this.saveState.brokenGlassIds.push(id);
             added.push(id);
@@ -192,6 +241,35 @@ export class CrewRoom {
         this.broadcast({ type: 'chat_event', peerId: session.playerId, text: msg.text }, client.sessionId);
         break;
       }
+      case 'loot_drop': {
+        const { item } = msg;
+        const result = this.loot.drop(item);
+        if (result === 'full') client.send({ type: 'loot_refused', id: item.id });
+        else if (result === 'added') {
+          this.persist();
+          this.broadcast({ type: 'loot_added', item });
+        } else if (this.loot.has(item.id)) client.send({ type: 'loot_added', item });
+        else client.send({ type: 'loot_taken', id: item.id, by: '' });
+        break;
+      }
+      case 'loot_take': {
+        const { id, keep } = msg;
+        const me = session.playerId;
+        const item = this.loot.take(me, id, keep) ?? this.loot.onTheWay(me).find((i) => i.id === id);
+        if (!item) {
+          client.send({ type: 'loot_taken', id, by: '' });
+          return;
+        }
+        this.persist();
+        client.send({ type: 'loot_taken', id, by: keep ? me : '', ...(keep ? { item } : {}) });
+        this.broadcast({ type: 'loot_taken', id, by: keep ? me : '' }, client.sessionId);
+        break;
+      }
+      case 'loot_got': {
+        this.loot.got(session.playerId, msg.id);
+        this.persist();
+        break;
+      }
       case 'save_career': {
         const rec = this.saveState.players[session.playerId];
         if (rec) {
@@ -202,8 +280,10 @@ export class CrewRoom {
         break;
       }
       case 'set_blocked_bridges': {
+        if (!this.mayHost(session)) return;
+        const changed = msg.blockedBridgeIds.join() !== this.saveState.blockedBridgeIds.join();
         this.saveState.blockedBridgeIds = [...msg.blockedBridgeIds];
-        this.persist();
+        if (changed) this.persist();
         this.broadcast({
           type: 'world_sync',
           townClockSec: this.saveState.townClockSec,
@@ -218,12 +298,20 @@ export class CrewRoom {
   public onLeave(client: RoomClient): void {
     const session = this.sessions.get(client.sessionId);
     if (!session) return;
+    this.advanceTime();
     this.sessions.delete(client.sessionId);
     const rec = this.saveState.players[session.playerId];
     if (rec) rec.lastSeenMs = this.now();
     // Bay ownership and hideoutReservations deliberately stay persisted for offline crewmates (#227).
     this.persist();
     this.broadcast({ type: 'peer_leave', peerId: session.playerId });
+  }
+
+  /** The last player left: the town tidies up, so nobody comes back to old roadblocks and every window broken */
+  public onEmpty(): void {
+    this.saveState.brokenGlassIds = [];
+    this.saveState.blockedBridgeIds = [];
+    this.persist();
   }
 
   public onDispose(): void {
@@ -233,6 +321,24 @@ export class CrewRoom {
 
   public getSnapshot(): Readonly<CrewRoomSave> {
     return this.saveState;
+  }
+
+  /**
+   * Until the server runs the town itself, one player's game does: the lowest id of everyone heard from lately. The
+   * games pick theirs the same way (RoomSyncAdapter.isHost).
+   */
+  private mayHost(session: OnlineSession): boolean {
+    const since = this.now() - HOST_QUIET_MS;
+    const ids = [...this.sessions.values()].filter((s) => s === session || (s.lastState?.ts ?? 0) >= since).map((s) => s.playerId);
+    return ids.sort()[0] === session.playerId;
+  }
+
+  /** Call before anything changes who is in town: the time since the last call went by under the old situation */
+  private advanceTime(): void {
+    const since = this.now() - HOST_QUIET_MS;
+    const all = [...this.sessions.values()];
+    // ADR-034: the menu stops the town only for someone alone in it
+    this.time.advance(all.some((s) => s.paused) && !all.some((s) => !s.paused && (s.lastState?.ts ?? 0) >= since));
   }
 
   private assignOrFindBay(playerId: string): number | null {
@@ -252,8 +358,17 @@ export class CrewRoom {
     }
   }
 
+  /** A full disk, or a backup or virus scan holding the file, must not end the town for everyone in it */
   private persist(): void {
+    this.advanceTime();
     this.saveState.updatedAtMs = this.now();
-    this.store.save(this.saveState);
+    try {
+      this.store.save(this.saveState);
+      if (this.saveFailedAt !== null) console.log('The town is saved again.');
+      this.saveFailedAt = null;
+    } catch (error) {
+      if (this.saveFailedAt === null) console.error('Could not save the town. Everyone can play on; trying again every few seconds.', error);
+      this.saveFailedAt = this.now();
+    }
   }
 }

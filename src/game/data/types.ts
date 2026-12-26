@@ -476,6 +476,10 @@ export interface ItemEntity {
   chute?: boolean;
   /** True once the item is spent (sold, banked, delivered, confiscated); it leaves the world */
   consumed: boolean;
+  /** Lies in the town for anybody: the crew server's name for it (sim/sharedLoot.ts). It isn't this player's. */
+  townLootId?: string;
+  /** Dropped for the town under this name, and the crew server hasn't answered. A reload asks again with the same name. */
+  lootOffer?: string;
 }
 
 export interface VehicleState {
@@ -877,6 +881,8 @@ export interface ShotEvent {
   suppressed: boolean;
   /** Where a shotgun's other pellets went */
   pellets?: { to: Vec3; hit: ShotEvent['hit'] }[];
+  /** Fired in a friend's game, and when we heard of it (Date.now) */
+  friendAtMs?: number;
 }
 
 export type DebugTargetId =

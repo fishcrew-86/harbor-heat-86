@@ -84,7 +84,7 @@ export const PRINTER_SIZE: Record<PrinterKind, [number, number, number]> = {
   printer_huge: [2.2, 1.5, 1.1],
 };
 
-export const isPrinter = (kind: ItemKind): kind is PrinterKind => kind in PRINTER_CATALOG;
+export const isPrinter = (kind: ItemKind): kind is PrinterKind => Object.hasOwn(PRINTER_CATALOG, kind);
 
 const printerTemplate = (kind: PrinterKind): ItemTemplate => ({
   kind,

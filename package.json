@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "build:bundle": "vite build",
     "preview": "vite preview",
+    "crew": "npm run build && tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "bake:nav": "tsx src/game/harness/runNavBake.ts",
     "ensure:nav": "tsx src/game/harness/runNavBake.ts --if-stale",

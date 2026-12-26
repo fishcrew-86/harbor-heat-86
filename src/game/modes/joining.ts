@@ -44,3 +44,60 @@ export function hasPlayed(): boolean {
     return false;
   }
 }
+
+const CODE_KEY = 'hh-crew-code';
+const CREW_KEY = 'hh-crew-key';
+const CODE_MAX = 12;
+
+export const cleanCode = (raw: string): string => raw.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, CODE_MAX);
+
+const invitedCode = (hash: string): string => cleanCode(new URLSearchParams(hash.replace(/^#/, '')).get('code') ?? '');
+
+/** The crew code from an invite link (`#code=...`, which browsers never send to a server), or the one used last time */
+export const knownCode = (hash: string): string => invitedCode(hash) || savedCode();
+
+function savedCode(): string {
+  try {
+    return cleanCode(localStorage.getItem(CODE_KEY) ?? '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The other code to try once when the server didn't know `code`: an old invite link must not lock out a browser that
+ * still has the right one. Null when `code` isn't the link's, so a mistyped code is just wrong.
+ */
+export function spareCode(code: string, hash: string): string | null {
+  const saved = savedCode();
+  return code === invitedCode(hash) && saved.length >= 4 && saved !== code ? saved : null;
+}
+
+export function saveCode(code: string): void {
+  try {
+    localStorage.setItem(CODE_KEY, code);
+  } catch {
+    // they can type it again
+  }
+}
+
+/**
+ * How the crew server knows this browser again: a secret only it ever sees. `player` tells two players in one browser
+ * apart, for testing (`?bay=2`).
+ */
+export function crewKey(player = ''): string {
+  const name = player ? `${CREW_KEY}-${player}` : CREW_KEY;
+  try {
+    const kept = localStorage.getItem(name);
+    if (kept && /^[a-f0-9]{32}$/.test(kept)) return kept;
+  } catch {
+    // no storage: a new player on every visit
+  }
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  try {
+    localStorage.setItem(name, key);
+  } catch {
+    // as above
+  }
+  return key;
+}

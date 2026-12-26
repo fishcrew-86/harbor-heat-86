@@ -110,6 +110,13 @@ export class RideAlong {
     return true;
   }
 
+  /** Back from a reload: into the seat again, if that friend's vehicle still stands where the player was */
+  resume(driverId: string, local: AgentState, vehicles: readonly VehicleState[], items: ItemEntity[], colliders: SolidBox[]): boolean {
+    if (this.driverInReach(local, vehicles)?.peerId !== driverId) return false;
+    this.press(local, vehicles, items, colliders);
+    return this.ride !== null;
+  }
+
   private climbOut(local: AgentState, colliders: SolidBox[]): void {
     if (Math.abs(this.car!.speed) > STEP_SPEED) {
       this.say('Wait until you stop.', 'info');
