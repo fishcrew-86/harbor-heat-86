@@ -748,14 +748,14 @@ export class GameHUD {
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const kmhStr = String(kmh).padStart(3, '0');
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3; // the row below is full, so it takes the hold's place
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span><span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
+        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span>${stalling ? '<span class="sr-band-right sr-tag-red sr-stall">STALL</span>' : `<span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
         <div class="sr-speed-row">
           <span class="sr-speed">${sevenSeg(kmhStr, 30)}<span class="sr-vh">${kmh}</span></span>
           <span class="sr-unit">KM/H</span>
-          ${spec.air && v.disabled ? '' /* no room beside DISABLED, and it isn't going anywhere */ : spec.air
-            ? `<span class="sr-gear"><small>ALT</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>${
-              !v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : ''}`
+          ${v.disabled ? '' /* no room beside DISABLED, and it isn't going anywhere */ : spec.air
+            ? `<span class="sr-gear"><small>ALT</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>`
             : `<span class="sr-gear"><small>GEAR</small>${gearLabel}</span>`}
           ${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}
           ${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}

@@ -89,6 +89,7 @@ import {
   loadCareerFromStorage,
   markEphemeralCareer,
   migrateCareerForCity,
+  cleanFunds,
   payClean,
   payLoanSharkDebt,
   purchaseHideout,
@@ -4550,7 +4551,7 @@ export class GameSimulation {
       && (this.isHoldingKind(local, 'cyber_stash') || this.isHoldingKind(local, 'lab_sample'))) return 'AL: "Not out here! Stockroom, behind the parts shelf."';
     const lv = this.getLocalVehicle();
     if (lv) {
-      if (isWreckedPlane(lv)) return wreckedPlanePrompt(this.city, lv, REPAIR_FULL_COST);
+      if (isWreckedPlane(lv)) return wreckedPlanePrompt(this.city, lv, REPAIR_FULL_COST, cleanFunds(this.career));
       if (this.wreckedBoat()) {
         return findBoatLanding(this.city, lv)
           ? `${lv.label} is wrecked · [E] Step off · [R] Get a lift to the mainland`

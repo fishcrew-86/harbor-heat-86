@@ -16,8 +16,8 @@ function isHome(city: Spawns, v: VehicleState): boolean {
   return !home || distXZ(v.pos, { x: home.x, y: home.baseY ?? 0, z: home.z }) < 6;
 }
 
-export function wreckedPlanePrompt(city: Spawns, v: VehicleState, cost: number): string {
-  const offer = isHome(city, v) ? `Repair · $${cost}` : `Tow to its hangar · $${cost} repair`;
+export function wreckedPlanePrompt(city: Spawns, v: VehicleState, cost: number, funds: number): string {
+  const offer = isHome(city, v) ? (funds < cost ? `Repair · needs $${cost} Clean` : `Repair · $${cost}`) : `Tow to its hangar · $${cost} repair`;
   return `${v.label} is wrecked · [E] Climb out · [R] ${offer}`;
 }
 

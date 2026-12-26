@@ -71,6 +71,7 @@ export const wreckedPlaneScenarios: { name: string; run: (h: AgentHarness) => vo
       expect(plane.disabled && c.cleanCash === 10, 'no cash: no repair and no charge');
       expectHome(h, plane);
       h.press('enter_exit');
+      expect(h.observe().prompt?.includes(`needs $${REPAIR_FULL_COST} Clean`), `it should say you can't pay yet: ${h.observe().prompt}`);
       c.cleanCash = REPAIR_FULL_COST;
       expect(h.observe().prompt?.includes('[R] Repair'), `at the hangar it should offer the repair: ${h.observe().prompt}`);
       h.press('recover');
