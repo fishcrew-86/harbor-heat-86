@@ -174,6 +174,10 @@ export class TrafficFleet {
     }
   }
 
+  bodies() {
+    return this.cars.map(({ id, pos, yaw }) => ({ archetype: trafficKind(id), pos, yaw }));
+  }
+
   // Prune dead ends until every remaining lane has a way to stay local.
   // A nearby exit alone can force a long detour through the next district.
   private district(home: Point) {

@@ -116,6 +116,7 @@ import {
   findNearestVehicleRearTrunk,
   stepAgentOnFoot,
   pushAgentOutOfVehicles,
+  type CarBody,
   tryToggleEnterExitVehicle,
   findBoatLanding,
   liftAshore,
@@ -3290,7 +3291,7 @@ export class GameSimulation {
         a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
-        pushAgentOutOfVehicles(a, this.vehicles, footColliders);
+        pushAgentOutOfVehicles(a, this.solidCars(), footColliders);
         if (holdingBulk) {
           const carried = distXZ(before, a.pos);
           for (const sid of a.slots) {
@@ -3684,6 +3685,11 @@ export class GameSimulation {
     bot.activeSlot = slot;
   }
 
+  /** The cars that stop somebody on foot, the traffic included */
+  private solidCars(): CarBody[] {
+    return this.traffic ? [...this.vehicles, ...this.traffic.bodies()] : this.vehicles;
+  }
+
   /** Move a police or gang member who is out of their car, and fire if their brain says so (#461) */
   private stepCrewOnFoot(bot: AgentState, local: AgentState, colliders: SolidBox[], dt: number): void {
     const sight: RayWorld = {
@@ -3692,7 +3698,7 @@ export class GameSimulation {
     };
     const { input, decision } = this.crewOnFoot.step(bot, this.vehicles, this.crewContext(local), townHours(this.townClock), this.perception.zones, sight, dt);
     stepAgentOnFoot(bot, input, this.city, colliders, dt);
-    pushAgentOutOfVehicles(bot, this.vehicles);
+    pushAgentOutOfVehicles(bot, this.solidCars(), colliders);
     if (decision.fireAt && decision.damage > 0 && this.roomSync.isHost) this.crewShot(bot, local, decision.damage);
   }
 

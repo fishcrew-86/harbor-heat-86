@@ -167,12 +167,15 @@ export function stepAgentOnFoot(
   if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * 2.2;
 }
 
+/** What a body on foot bumps into: a player's or bot's car, or one in the traffic */
+export type CarBody = Pick<VehicleState, 'archetype' | 'pos' | 'yaw'>;
+
 /**
  * Keeps an on-foot agent outside every car body (oriented footprint inflated by the body radius): walking
  * into a van slides you along its side instead of through it, so you stand at the bumper, not inside it.
  * Agents standing on a roof (above the body) are left alone.
  */
-export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly VehicleState[], walls: SolidBox[] = []): void {
+export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly CarBody[], walls: SolidBox[] = []): void {
   if (agent.vehicleId || !agent.alive) return;
   const from = { ...agent.pos };
   const r = AGENT_RADIUS * 0.75;
