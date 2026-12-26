@@ -243,7 +243,7 @@ export function stepWorldItems(items: ItemEntity[], agents: AgentState[], city: 
       item.vel.z *= Math.max(0, 1 - dt * (chute ? 0.35 : 1.4));
 
       const surf = querySupportSurface(city, item.pos.x, item.pos.z, item.pos.y);
-      const restY = (surf.isWater ? 0 : surf.y) + (item.printer ? 0.02 : 0.14); // printers stand on their base
+      const restY = surf.y + (item.printer ? 0.02 : 0.14); // printers stand on their base
       if (item.pos.y <= restY) {
         item.pos.y = restY;
         if (chute) {

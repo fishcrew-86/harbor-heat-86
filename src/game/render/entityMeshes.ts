@@ -16,6 +16,7 @@ import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
 import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
+import { loadParcel } from './deadDrop';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -658,6 +659,13 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
       leg.position.set(x, 0.145, 0);
       root.add(leg);
     }
+  } else if (item.kind === 'street_package') {
+    // the dead-drop parcel at half size; an item rests 0.14 m above the ground
+    loadParcel().then((parcel) => {
+      parcel.scale.setScalar(0.5);
+      parcel.position.y = -0.14;
+      root.add(parcel);
+    }).catch((error) => console.warn('Street package model unavailable', error));
   } else if (item.kind === 'vault_duffel') {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.42), flatMat(0x1f2937, 0.85));
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));

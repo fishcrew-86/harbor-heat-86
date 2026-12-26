@@ -155,6 +155,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 300,
     shortLabel: 'Sample Case',
   },
+  street_package: {
+    kind: 'street_package',
+    category: 'compact',
+    label: 'Street Package',
+    value: 1000,
+    colorHex: 0xb47846,
+    illicit: true,
+    bustFine: 200,
+    shortLabel: 'Street Package',
+  },
   vault_duffel: {
     kind: 'vault_duffel',
     category: 'bulk',

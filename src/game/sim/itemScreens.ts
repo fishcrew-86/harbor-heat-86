@@ -203,7 +203,7 @@ export class ItemScreens {
       case 'key_rack': {
         const { cars } = sim.rackStatus();
         const hang = cars.find((v) => v.id === c.roadKey && !v.impounded && !v.fee);
-        const take = !c.roadKey && cars.find((v) => v.stored && !v.impounded);
+        const take = (!c.roadKey || c.impoundedVehicleIds.includes(c.roadKey)) && cars.find((v) => v.stored && !v.impounded);
         const car = hang ?? take;
         if (car && !this.put) main('key', hang ? 'Hang the key' : 'Take the key', false, car.id);
         break;
