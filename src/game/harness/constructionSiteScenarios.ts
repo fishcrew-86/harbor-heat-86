@@ -5,6 +5,8 @@ import { pedestrianCrossings, streetLayout } from '../data/streetLayout';
 import type { Bake } from '../sim/pedestrianNav';
 import { createPopulation } from '../sim/pedestrians';
 import { navFile } from './bakeNav';
+import { createCameraCollisionWorld } from '../render/cameraCollision';
+import { CameraRig } from '../render/cameraRig';
 import type { AgentHarness } from './agentHarness';
 
 /** The Ring Street building site (#643): its gates, floors, jump and the lane kept for the tunnel. Run by scenarios.ts. */
@@ -213,6 +215,32 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       }
       expect(nearest <= 30, `a cruiser should get to the yard (nearest ${nearest.toFixed(0)} m)`);
       expect(GATES.jump.z1 - GATES.jump.z0 > 8 && HAUL_RAMP.width >= 8, 'the ways in should take two cars abreast');
+    },
+  },
+  {
+    name: 'site: the camera keeps its distance when you drive under the podium and out again',
+    run: (h) => {
+      const z = (PODIUM.z0 + PODIUM.z1) / 2;
+      for (const kind of ['sedan', 'van', 'pickup', 'truck'] as const) for (const way of [1, -1]) {
+        const car = drive(h, kind, PODIUM.x0 - way * 16, z, (way * Math.PI) / 2);
+        const rig = new CameraRig(16 / 9);
+        rig.setCollisionWorld(createCameraCollisionWorld(h.sim.city, h.sim.staticColliders, () => h.sim.vehicles, () => []));
+        const see = () => {
+          rig.update(h.sim.getLocalAgent(), car, car, 1 / 60);
+          return Math.hypot(rig.camera.position.x - car.pos.x, rig.camera.position.y - car.pos.y, rig.camera.position.z - car.pos.z);
+        };
+        for (let i = 0; i < 60; i++) { h.hold({}, 1 / 60); see(); }
+        const far = see();
+        let nearest = far, at = '';
+        const done = () => (car.pos.x - PODIUM.x0) * way > 14;
+        for (let i = 0; i < 600 && !done(); i++) {
+          h.hold({ throttle: car.speed < 9 ? 1 : 0 }, 1 / 60);
+          const d = see();
+          if (d < nearest) { nearest = d; at = show(car.pos); }
+        }
+        expect(done(), `the ${kind} should get through (${show(car.pos)})`);
+        expect(nearest > far * 0.8, `${kind}: the camera closed in from ${far.toFixed(1)} to ${nearest.toFixed(1)} m at ${at}`);
+      }
     },
   },
 ];
