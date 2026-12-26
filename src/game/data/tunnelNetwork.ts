@@ -1,15 +1,18 @@
+import { PORTAL } from './constructionSite';
 import type { Site } from './sites';
 import { digTunnel } from './tunnelDig';
 import type { TunnelExit, TunnelFloor, TunnelLamp, TunnelRamp, TunnelRect } from './tunnels';
 import type { CityConfig, DeckSlabDef, PropDef, RoadGraphNode } from './types';
 
 /**
- * The tunnels under Harbor City (#643): a rail line the city stopped paying for, dug out again from the Ring Street
- * building site. One loop with four junctions north of the canal, a bay by the portal, and five ways out:
+ * The tunnels under Harbor City (#643): service tunnels the city stopped paying for, dug out again from the Ring Street
+ * building site. For people and smugglers, not for traffic. One loop north of the canal and five ways out:
  *
  *   Exchange ramp (north)
  *        |
- *   J1 --+---------------- J2        portal and bay: west of J1
+ *   J1 --+---------------- J2
+ *   |                       |
+ *   J5 -- bay and portal    |     (west of J5, under the building site's frame)
  *   |                       |
  *   J3 ---- alley stairs -- J4 ---- port ramp (east)
  *   |
@@ -24,28 +27,32 @@ export const TUNNELS_NAME = 'Harbor Tunnels';
 const DISTRICT = 'Ring Street Works';
 export const FLOOR = -7;
 export const ROOF = -1.6;
-/** Two box trucks side by side with room to spare */
-const WIDE = 10;
-const HALL = 15;
+/** Two cars can pass, a truck and a car only slowly */
+export const WIDE = 7.5;
+export const HALL = 12;
 const RAMP = 28; // 7 m over 28 m: 14 degrees
 /** The drain comes out just above the water; the boats lie at -2 */
 export const QUAY_Y = -1.1;
 
 /* ---------------- the lines ---------------- */
 const WEST = -138, EAST = -20, NORTH = -112, SOUTH = -44;
-const PORTAL_TOP = -198, PORTAL_FOOT = PORTAL_TOP + RAMP;
+/** The junctions that are wider than the lines */
+export const HALLS = [{ x: WEST, z: NORTH }, { x: EAST, z: NORTH }, { x: WEST, z: SOUTH }, { x: EAST, z: SOUTH }];
+/** The way in goes down inside the unfinished frame, between two rows of its columns */
+const WAY_IN = (PORTAL.z0 + PORTAL.z1) / 2, PORTAL_WIDE = 7;
+const PORTAL_TOP = -197, PORTAL_FOOT = PORTAL_TOP + RAMP;
 const EXCHANGE_FOOT = -146, EXCHANGE_TOP = EXCHANGE_FOOT - RAMP;
 const PORT_X = 205, PORT_FOOT = 8, PORT_TOP = PORT_FOOT + RAMP;
-const DRAIN_X = -238, DRAIN_Z = 65, DRAIN_FOOT = -233, DRAIN_RUN = 23;
+const DRAIN_X = -238, DRAIN_Z = 65, DRAIN_FOOT = DRAIN_X + WIDE / 2, DRAIN_RUN = 23;
 const BASIN = { x0: DRAIN_FOOT + DRAIN_RUN, x1: -200 }, DRAIN_TOP = BASIN.x1 + 5;
 /** The canal wall stands at z 72 and the bank falls away behind it */
 const WATERLINE = 72.6;
 export const GATE = { x0: -209.2, x1: -201.2, wall: DRAIN_Z + WIDE / 2, sluice: 71.4 };
 /** A side passage off the bay, just wide enough to walk */
-const PASSAGE = { z0: -135.2, z1: -131.6 };
+const PASSAGE = { z0: WAY_IN - 23.2, z1: WAY_IN - 19.6 };
 const STAIR = { x: -70, w: 2.6, foot: -24, run: 12 };
 /** The bay lies along the north side of the way in from the portal */
-export const BAY = { x0: -168, x1: -145, z0: -141, z1: NORTH - WIDE / 2 };
+export const BAY = { x0: -168, x1: -145, z0: WAY_IN - 29, z1: WAY_IN - WIDE / 2 };
 
 const box = (id: string, x0: number, x1: number, z0: number, z1: number): TunnelRect =>
   ({ id: `${ID}_${id}`, x: (x0 + x1) / 2, z: (z0 + z1) / 2, width: x1 - x0, depth: z1 - z0 });
@@ -55,7 +62,7 @@ const eastWest = (id: string, z: number, x0: number, x1: number, w = h) => room(
 const northSouth = (id: string, x: number, z0: number, z1: number, w = h) => room(id, x - w, x + w, z0, z1);
 const hall = (id: string, x: number, z: number) => room(id, x - HALL / 2, x + HALL / 2, z - HALL / 2, z + HALL / 2);
 const rooms = [
-  eastWest('way_in', NORTH, PORTAL_FOOT, WEST), room('bay', BAY.x0, BAY.x1, BAY.z0, BAY.z1),
+  eastWest('way_in', WAY_IN, PORTAL_FOOT, WEST), room('bay', BAY.x0, BAY.x1, BAY.z0, BAY.z1),
   eastWest('north_line', NORTH, WEST, EAST), eastWest('south_line', SOUTH, WEST, EAST),
   northSouth('west_line', WEST, NORTH, SOUTH), northSouth('east_line', EAST, NORTH, SOUTH),
   hall('hall_nw', WEST, NORTH), hall('hall_ne', EAST, NORTH), hall('hall_sw', WEST, SOUTH), hall('hall_se', EAST, SOUTH),
@@ -70,7 +77,7 @@ const rooms = [
 const ramp = (id: string, x: number, z: number, length: number, dirX: number, dirZ: number, baseY = FLOOR, topY = 0, width = WIDE): TunnelRamp =>
   ({ id: `${ID}_${id}`, x, z, length, width, dirX, dirZ, baseY, topY });
 const ramps: TunnelRamp[] = [
-  ramp('portal_ramp', (PORTAL_TOP + PORTAL_FOOT) / 2, NORTH, RAMP, -1, 0),
+  ramp('portal_ramp', (PORTAL_TOP + PORTAL_FOOT) / 2, WAY_IN, RAMP, -1, 0, FLOOR, 0, PORTAL_WIDE),
   ramp('exchange_ramp', WEST, (EXCHANGE_TOP + EXCHANGE_FOOT) / 2, RAMP, 0, -1),
   ramp('port_ramp', PORT_X, (PORT_FOOT + PORT_TOP) / 2, RAMP, 0, 1),
   ramp('drain_ramp', DRAIN_FOOT + DRAIN_RUN / 2, DRAIN_Z, DRAIN_RUN, 1, 0, FLOOR, QUAY_Y),
@@ -78,7 +85,7 @@ const ramps: TunnelRamp[] = [
   { ...ramp('alley_stairs', STAIR.x, STAIR.foot + STAIR.run / 2, STAIR.run, 0, 1, FLOOR, 0, STAIR.w), stairs: true },
 ];
 const openings: TunnelRect[] = [
-  box('portal_open', PORTAL_TOP, PORTAL_FOOT, NORTH - h, NORTH + h),
+  box('portal_open', PORTAL_TOP, PORTAL_FOOT, WAY_IN - PORTAL_WIDE / 2, WAY_IN + PORTAL_WIDE / 2),
   box('exchange_open', WEST - h, WEST + h, EXCHANGE_TOP, EXCHANGE_FOOT),
   box('port_open', PORT_X - h, PORT_X + h, PORT_FOOT, PORT_TOP),
   box('drain_open', DRAIN_FOOT, DRAIN_TOP, DRAIN_Z - h, DRAIN_Z + h),
@@ -87,8 +94,14 @@ const openings: TunnelRect[] = [
 ];
 
 /* ---------------- ways out, and the roads to them ---------------- */
+/** Bare walls that got sprayed: where, and the way they face */
+export const MURALS = [
+  { x: BAY.x0, z: WAY_IN - 11, nx: 1, nz: 0 }, { x: -156.6, z: BAY.z0, nx: 0, nz: 1, w: 5.4 }, { x: BAY.x1, z: WAY_IN - 22.5, nx: -1, nz: 0 }, { x: -96, z: NORTH + h, nx: 0, nz: -1 },
+  { x: EAST + h, z: -80, nx: -1, nz: 0 }, { x: 60, z: SOUTH + h, nx: 0, nz: -1, art: 0 }, { x: DRAIN_X - h, z: 6, nx: 1, nz: 0, art: 2 },
+];
+
 export type ExitKey = 'works' | 'drain' | 'port' | 'exchange' | 'alley';
-/** The board and the arrow colour each way out has down there */
+/** The word and the colour sprayed for each way out down there */
 export const EXIT_SIGNS: Record<ExitKey, { text: string; color: string }> = {
   works: { text: 'BUILDING SITE', color: '#e8862e' }, exchange: { text: 'EXCHANGE', color: '#f2c832' }, port: { text: 'PORT', color: '#58b878' },
   drain: { text: 'CANAL', color: '#4fa6dc' }, alley: { text: 'STAIRS', color: '#e2dccb' },
@@ -97,7 +110,7 @@ const node = (key: string) => `${ID}_${key}`;
 const exit = (key: ExitKey, name: string, x: number, z: number, fits: TunnelExit['fits'] = 'cars'): TunnelExit =>
   ({ id: `${ID}_exit_${key}`, name, x, z, y: 0, fits, roadNodeId: node(`${key}_top`) });
 export const exits: TunnelExit[] = [
-  exit('works', 'Building Site Portal', PORTAL_TOP, NORTH),
+  exit('works', 'Building Site Portal', PORTAL_TOP, WAY_IN),
   exit('exchange', 'Exchange Ramp', WEST, EXCHANGE_TOP),
   exit('port', 'Port Ramp', PORT_X, PORT_TOP),
   exit('drain', 'Canal Drain', DRAIN_TOP, DRAIN_Z),
@@ -107,7 +120,7 @@ export const exitKey = (e: TunnelExit) => e.id.slice(`${ID}_exit_`.length) as Ex
 
 /** Both ends of every stretch; the first name is looked up in the street graph where it isn't one of ours */
 const stretches: [string, string][] = [
-  ['works_top', 'works_foot'], ['works_foot', 'nw'], ['nw', 'ne'], ['ne', 'se'], ['nw', 'sw'], ['sw', 'stairs_turn'], ['stairs_turn', 'se'],
+  ['works_top', 'works_foot'], ['works_foot', 'w_mid'], ['nw', 'w_mid'], ['w_mid', 'sw'], ['nw', 'ne'], ['ne', 'se'], ['sw', 'stairs_turn'], ['stairs_turn', 'se'],
   ['nw', 'exchange_foot'], ['exchange_foot', 'exchange_top'], ['se', 'port_turn'], ['port_turn', 'port_foot'], ['port_foot', 'port_top'], ['port_top', 'port_road'],
   ['sw', 'drain_turn'], ['drain_turn', 'drain_corner'], ['drain_corner', 'drain_foot'], ['drain_foot', 'drain_basin'], ['drain_basin', 'drain_top'], ['drain_top', 'drain_road'],
   ['stairs_turn', 'alley_foot'], ['alley_foot', 'alley_top'],
@@ -118,7 +131,7 @@ const below = (x: number, z: number, baseY = FLOOR): Spot => ({ x, z, zone: 'tun
 /** Street nodes here are not 'city' ones, so patrols keep their usual rounds */
 const above = (x: number, z: number): Spot => ({ x, z, zone: 'outskirts' });
 const spots: Record<string, Spot> = {
-  works_top: above(PORTAL_TOP - 5, NORTH), works_foot: below(PORTAL_FOOT, NORTH),
+  works_top: above(PORTAL_TOP - 5, WAY_IN), works_foot: below(PORTAL_FOOT, WAY_IN), w_mid: below(WEST, WAY_IN),
   nw: below(WEST, NORTH), ne: below(EAST, NORTH), sw: below(WEST, SOUTH), se: below(EAST, SOUTH), stairs_turn: below(STAIR.x, SOUTH),
   exchange_foot: below(WEST, EXCHANGE_FOOT), exchange_top: above(WEST, EXCHANGE_TOP - 5),
   port_turn: below(PORT_X, SOUTH), port_foot: below(PORT_X, PORT_FOOT), port_top: above(PORT_X, PORT_TOP + 3), port_road: above(PORT_X, WATERFRONT),
@@ -127,7 +140,7 @@ const spots: Record<string, Spot> = {
   alley_foot: { ...below(STAIR.x, STAIR.foot), footOnly: true }, alley_top: { ...above(STAIR.x, STAIR.foot + STAIR.run + 2), footOnly: true },
 };
 /** Street nodes a way out joins, and streets that get a new junction on them */
-const joins: [string, string][] = [['works_top', 'ring_street_works_old_town_yard_gate_1'], ['exchange_top', 'alder_link'], ['alley_top', 'n_mw']];
+const joins: [string, string][] = [['works_top', 'ring_street_works_old_town_yard_gate_2'], ['exchange_top', 'alder_link'], ['alley_top', 'n_mw']];
 const splits: [string, string, string][] = [['port_road', 'n_we', 'port_gate'], ['drain_road', 'n_ww', 'tideline_east']];
 
 function withTunnelRoads(graph: readonly RoadGraphNode[]): RoadGraphNode[] {
@@ -160,27 +173,27 @@ const c = HALL / 2;
 row('x', NORTH, WEST + c, EAST - c); row('x', SOUTH, WEST + c, EAST - c); row('z', WEST, NORTH + c, SOUTH - c); row('z', EAST, NORTH + c, SOUTH - c);
 row('x', SOUTH, EAST + c, PORT_X - h); row('z', PORT_X, SOUTH, PORT_FOOT); row('x', SOUTH, DRAIN_X + h, WEST - c); row('z', DRAIN_X, SOUTH, DRAIN_Z);
 row('z', WEST, EXCHANGE_FOOT, NORTH - c);
-for (const [x, z] of [[WEST, NORTH], [EAST, NORTH], [WEST, SOUTH], [EAST, SOUTH]]) amber(x, z);
+for (const [x, z] of [[WEST, NORTH], [EAST, NORTH], [WEST, WAY_IN], [WEST, SOUTH], [EAST, SOUTH]]) amber(x, z);
 amber(STAIR.x + STAIR.w / 2 - 0.1, STAIR.foot - 6, -1, 0);
 // and one over every bend
 for (const [x, z] of [[PORT_X, SOUTH], [DRAIN_X, SOUTH], [DRAIN_X, DRAIN_Z]]) amber(x, z);
 // every way in: one inside the mouth, one over it on the street's side, and one on each of the ramp's walls
-amber(PORTAL_FOOT - 0.1, NORTH, -1, 0, -0.75); amber(WEST, EXCHANGE_FOOT - 0.1, 0, -1, -0.75); amber(PORT_X, PORT_FOOT + 0.1, 0, 1, -0.75); amber(DRAIN_FOOT + 0.1, DRAIN_Z, 1, 0, -0.75);
+amber(PORTAL_FOOT - 0.1, WAY_IN, -1, 0, -0.75); amber(WEST, EXCHANGE_FOOT - 0.1, 0, -1, -0.75); amber(PORT_X, PORT_FOOT + 0.1, 0, 1, -0.75); amber(DRAIN_FOOT + 0.1, DRAIN_Z, 1, 0, -0.75);
 for (const [up, side] of [[11, -1], [20, 1]]) {
   const y = up > 15 ? -0.45 : -1.6, off = side * (h - 0.1);
-  amber(PORTAL_FOOT - up, NORTH + off, 0, -side, y); amber(WEST + off, EXCHANGE_FOOT - up, -side, 0, y); amber(PORT_X + off, PORT_FOOT + up, -side, 0, y);
+  amber(PORTAL_FOOT - up, WAY_IN + side * (PORTAL_WIDE / 2 - 0.1), 0, -side, y); amber(WEST + off, EXCHANGE_FOOT - up, -side, 0, y); amber(PORT_X + off, PORT_FOOT + up, -side, 0, y);
 }
 amber(DRAIN_FOOT + 14, DRAIN_Z - h + 0.1, 0, 1, -0.9);
-for (const [x, z] of [[PORTAL_FOOT + 2.5, NORTH], [WEST, EXCHANGE_FOOT + 2.5], [PORT_X, PORT_FOOT - 2.5], [DRAIN_FOOT - 2.5, DRAIN_Z]]) amber(x, z);
+for (const [x, z] of [[PORTAL_FOOT + 2.5, WAY_IN], [WEST, EXCHANGE_FOOT + 2.5], [PORT_X, PORT_FOOT - 2.5], [DRAIN_FOOT - 2.5, DRAIN_Z]]) amber(x, z);
 // the bay: one on the north wall, one by the pipes, and the white light over the tables
-amber(-155.4, BAY.z0 + 0.1, 0, 1); amber(BAY.x1 - 0.1, -124, -1, 0); amber(BAY.x0 - 10.9, (PASSAGE.z0 + PASSAGE.z1) / 2, 1, 0);
-export const TRUCK = { x: -161.4, z: -138.4, length: 7.4, width: 2.7, height: 3.1 };
-export const WORK_LIGHT = { x: -163.4, z: -133.2 };
+amber(-155.4, BAY.z0 + 0.1, 0, 1); amber(BAY.x1 - 0.1, WAY_IN - 12, -1, 0); amber(BAY.x0 - 10.9, (PASSAGE.z0 + PASSAGE.z1) / 2, 1, 0);
+export const TRUCK = { x: -161.4, z: WAY_IN - 26.4, length: 7.4, width: 2.7, height: 3.1 };
+export const WORK_LIGHT = { x: -163.4, z: WAY_IN - 21.2 };
 lamps.push({ id: `${ID}_lamp_work`, x: WORK_LIGHT.x, y: FLOOR + 2.7, z: WORK_LIGHT.z, kind: 'work' });
 
-/** Painted parking places in the bay: one against the north wall, three against the west */
+/** Room to park in the bay: one place against the north wall, three against the west */
 export const PARK = { wide: 3.4, long: 5.8 };
-export const PARKING = [{ x: -153.4, z: BAY.z0 + 3.2, nose: 'north' }, { x: BAY.x0 + 3.2, z: -129.4, nose: 'west' }, { x: BAY.x0 + 3.2, z: -126, nose: 'west' }, { x: BAY.x0 + 3.2, z: -122.6, nose: 'west' }] as const;
+export const PARKING = [{ x: -153.4, z: BAY.z0 + 3.2, nose: 'north' }, { x: BAY.x0 + 3.2, z: WAY_IN - 17.4, nose: 'west' }, { x: BAY.x0 + 3.2, z: WAY_IN - 14, nose: 'west' }, { x: BAY.x0 + 3.2, z: WAY_IN - 10.6, nose: 'west' }] as const;
 
 /* ---------------- things standing about ---------------- */
 export type TunnelModel = 'truck' | 'table' | 'work_light' | 'cable_drum' | 'drum_flat' | 'pipe_stack' | 'pipe_elbow' | 'crates' | 'column' | 'jersey' | 'bollard' | 'parapet' | 'sluice' | 'stair_rail';
@@ -189,12 +202,12 @@ export const pieces: TunnelPiece[] = [];
 const put = (model: TunnelModel, x: number, z: number, [along, height, across]: readonly [number, number, number], turn = 0, y = FLOOR, solid = true) =>
   pieces.push({ id: `${ID}_${model}_${pieces.length}`, model, x, z, y, turn, width: turn % 2 ? across : along, depth: turn % 2 ? along : across, height, ...(solid ? {} : { solid: false as const }) });
 put('truck', TRUCK.x, TRUCK.z, [TRUCK.length, TRUCK.height, TRUCK.width]);
-put('table', -163.2, -135.7, [1.9, 0.78, 0.8]); put('table', -161.1, -135.6, [1.9, 0.78, 0.8]);
+put('table', -163.2, WAY_IN - 23.7, [1.9, 0.78, 0.8]); put('table', -161.1, WAY_IN - 23.6, [1.9, 0.78, 0.8]);
 put('work_light', WORK_LIGHT.x, WORK_LIGHT.z, [0.7, 2.8, 0.7]);
-put('crates', -166.8, -137.4, [1.4, 1.5, 1.2], 1);
-put('cable_drum', -146.6, -119.2, [1.9, 1.9, 1.2], 1); put('cable_drum', -146.7, -121.4, [1.9, 1.9, 1.2], 1); put('drum_flat', -151.7, -131.9, [1.9, 1.2, 1.9]);
-put('pipe_stack', -146.6, -128.4, [6, 1.5, 2.2], 1);
-put('pipe_elbow', -151.4, -134.1, [1.6, 5.4, 1.6]); put('pipe_elbow', -146, -139.9, [1.6, 5.4, 1.6]);
+put('crates', -166.8, WAY_IN - 25.4, [1.4, 1.5, 1.2], 1);
+put('cable_drum', -146.6, WAY_IN - 7.2, [1.9, 1.9, 1.2], 1); put('cable_drum', -146.7, WAY_IN - 9.4, [1.9, 1.9, 1.2], 1); put('drum_flat', -151.7, WAY_IN - 19.9, [1.9, 1.2, 1.9]);
+put('pipe_stack', -146.6, WAY_IN - 16.4, [6, 1.5, 2.2], 1);
+put('pipe_elbow', -151.4, WAY_IN - 22.1, [1.6, 5.4, 1.6]); put('pipe_elbow', -146, WAY_IN - 27.9, [1.6, 5.4, 1.6]);
 for (const x of [-161, -153]) put('column', x, BAY.z1 - 0.6, [0.9, ROOF - FLOOR, 0.9]);
 
 /** A low concrete wall round each hole in the street, open where you drive in */
@@ -240,13 +253,13 @@ const at = (x: number, z: number, facing: number, baseY = 0) => ({ x, z, baseY, 
 const site: Site = {
   id: ID, district: DISTRICT, tierHint: 'exterior',
   nodes: {
-    portal_foot: at(PORTAL_FOOT + 3, NORTH, yaw.east, FLOOR),
-    bay: at(-156, -128, yaw.north, FLOOR),
+    portal_foot: at(PORTAL_FOOT + 3, WAY_IN, yaw.east, FLOOR),
+    bay: at(-156, WAY_IN - 16, yaw.north, FLOOR),
     /** Where a buyer stands at the armoured truck's side hatch (#397) */
-    truck_counter: at(-162.2, -134.6, yaw.north, FLOOR),
-    truck_keeper: at(-162.2, -136.6, yaw.south, FLOOR),
+    truck_counter: at(-162.2, WAY_IN - 22.6, yaw.north, FLOOR),
+    truck_keeper: at(-162.2, WAY_IN - 24.6, yaw.south, FLOOR),
     ...Object.fromEntries(PARKING.map((p, i) => [`bay_parking_${i + 1}`, at(p.x, p.z, p.nose === 'north' ? yaw.north : yaw.west, FLOOR)])),
-    exit_works: at(PORTAL_TOP - 5, NORTH, yaw.west),
+    exit_works: at(PORTAL_TOP - 5, WAY_IN, yaw.west),
     exit_exchange: { ...at(WEST, EXCHANGE_TOP - 5, yaw.north), approach: { roadNodeId: 'alder_link', via: [{ x: WEST + 6, y: 0, z: EXCHANGE_TOP - 7 }] } },
     exit_port: { ...at(PORT_X, PORT_TOP + 3, yaw.south), approach: { roadNodeId: node('port_road'), via: [] } },
     exit_drain: { ...at(DRAIN_TOP + 3, DRAIN_Z, yaw.east), approach: { roadNodeId: node('drain_road'), via: [] } },
@@ -254,17 +267,6 @@ const site: Site = {
     quay: at((QUAY.x0 + QUAY.x1) / 2, QUAY.z0 + 2, yaw.north, QUAY_Y),
   },
 };
-
-/** A plate over the mouth of each ramp, and one by the stairs */
-const plate = (label: string, x: number, z: number, facing: number, width = 7, y = 2.9) =>
-  ({ label, sublabel: '', pos: { x, y, z }, baseY: 0, yaw: facing, width, color: '#0b2033' });
-const plates = [
-  plate('TUNNEL', PORTAL_FOOT + 0.2, NORTH, yaw.west),
-  plate('TUNNEL', WEST, EXCHANGE_FOOT + 0.2, yaw.north),
-  plate('TUNNEL', PORT_X, PORT_FOOT - 0.2, yaw.south),
-  plate('DRAIN', DRAIN_FOOT - 0.2, DRAIN_Z, yaw.east),
-  plate('STAIRS', STAIR.x, STAIR.foot - 0.2, yaw.south, 2.8, 2.3),
-];
 
 export function addTunnelNetwork(city: CityConfig): CityConfig {
   return {
@@ -284,6 +286,5 @@ export function addTunnelNetwork(city: CityConfig): CityConfig {
     },
     // lamps and bins stay out of the way where a ramp meets the road
     kerbGates: [...(city.kerbGates ?? []), { axis: 'x', at: 40, from: PORT_X - 6, to: PORT_X + 6 }, { axis: 'x', at: 57, from: -198, to: -185 }, { axis: 'z', at: -127, from: -186, to: -175 }],
-    wayfindingSigns: [...(city.wayfindingSigns ?? []), ...plates],
   };
 }

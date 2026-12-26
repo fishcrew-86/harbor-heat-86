@@ -6,19 +6,20 @@ import { sampleRampSurface } from '../sim/math';
 import { BELOW, lampField, lampsOf, litByTunnel, setTunnelLamps } from './tunnelLight';
 
 /**
- * Tunnels straight from their data (#643): raw concrete, poured a panel at a time, with the joints, stains, kerbs and lines
- * worked out per pixel from where it is. What has a ceiling over it takes no daylight, only the tunnel's own (tunnelLight.ts).
+ * Tunnels straight from their data (#643): raw concrete walls, poured a panel at a time, over a floor of dusty dirt like the
+ * building site's, all worked out per pixel from where it is. What has a ceiling over it takes no daylight, only the tunnel's own (tunnelLight.ts).
  */
 
-const FLOOR = new THREE.Color(0x5f5d59);
+/** The building site's sand, a little darker for the damp */
+const FLOOR = new THREE.Color(0xb39a6c);
+const RISER = new THREE.Color(0x5f5d59);
 const WALL = new THREE.Color(0x958f84);
-const KERB = new THREE.Color(0xaaa496);
+const TREAD = new THREE.Color(0xaaa496);
 const CEILING = new THREE.Color(0x7c776e);
 const TILE = 3;
 /** Chunks this big (m) are left out when the camera looks elsewhere */
 const CHUNK = 48;
-const KERB_W = 0.38, KERB_H = 0.17;
-/** Narrower than this is for people: no kerbs, no lines */
+/** Narrower than this is for people: no wheel tracks */
 const FOOT_WIDE = 4;
 
 /** What a face is, for the shader */
@@ -111,7 +112,7 @@ export function buildTunnels(tunnels: readonly TunnelDef[]): THREE.Group {
     }
   };
   /** The four sides of a box, only where they face the inside of a tunnel */
-  const sides = (r: TunnelRect, y0: number, y1: number, kerbs: boolean) => {
+  const sides = (r: TunnelRect, y0: number, y1: number) => {
     const x0 = r.x - r.width / 2, x1 = r.x + r.width / 2, z0 = r.z - r.depth / 2, z1 = r.z + r.depth / 2;
     for (const [alongX, fixed, out] of [[true, z0, -1], [true, z1, 1], [false, x0, -1], [false, x1, 1]] as const) {
       const ts = alongX ? cuts(x0, x1, edgeX) : cuts(z0, z1, edgeZ);
@@ -131,12 +132,6 @@ export function buildTunnels(tunnels: readonly TunnelDef[]): THREE.Group {
         const slope = (fb - fa) / (b - a);
         const wall = (p: THREE.Vector3): [number, number] => { const t = alongX ? p.x : p.z; return [t, p.y - (fa + slope * (t - a))]; };
         quad([at(a, fa), at(b, fb), at(b, y1), at(a, y1)], n, WALL, over, Kind.Wall, wall);
-        // no kerb where there is no room for a car beside it
-        const across = alongX ? { x: mid, z: fixed + out * FOOT_WIDE } : { x: fixed + out * FOOT_WIDE, z: mid };
-        if (!kerbs || !inside(across) || Math.min(y1 - fa, y1 - fb) < 0.4) continue;
-        const up = new THREE.Vector3(0, 1, 0);
-        quad([at(a, fa + KERB_H), at(b, fb + KERB_H), at(b, fb + KERB_H, KERB_W), at(a, fa + KERB_H, KERB_W)], up, KERB, over, Kind.Plain, wall);
-        quad([at(a, fa, KERB_W), at(b, fb, KERB_W), at(b, fb + KERB_H, KERB_W), at(a, fa + KERB_H, KERB_W)], n, KERB, over, Kind.Plain, wall);
       }
     }
   };
@@ -145,10 +140,10 @@ export function buildTunnels(tunnels: readonly TunnelDef[]): THREE.Group {
   const up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0);
   for (const t of tunnels) {
     for (const f of t.floors) flat(f, () => f.y, up, FLOOR);
-    for (const w of t.walls) sides(w, w.baseY, w.topY, true);
+    for (const w of t.walls) sides(w, w.baseY, w.topY);
     for (const c of t.ceilings) {
       flat(c, () => c.y, down, CEILING, Kind.Ceiling);
-      sides(c, c.y, 0, false); // the portals
+      sides(c, c.y, 0); // the portals
     }
   }
   for (const r of tunnelRamps(tunnels)) {
@@ -167,8 +162,8 @@ export function buildTunnels(tunnels: readonly TunnelDef[]): THREE.Group {
     const { grain } = lie(rect), face = new THREE.Vector3(-r.dirX, 0, -r.dirZ);
     for (let i = 0; i < steps; i++) {
       const mid = at(i + 0.5, i, 0);
-      quad([at(i, i, -1), at(i, i, 1), at(i, i + 1, 1), at(i, i + 1, -1)], face, FLOOR, mid, Kind.Plain, grain);
-      quad([at(i, i + 1, -1), at(i, i + 1, 1), at(i + 1, i + 1, 1), at(i + 1, i + 1, -1)], up, KERB, mid, Kind.Plain, grain);
+      quad([at(i, i, -1), at(i, i, 1), at(i, i + 1, 1), at(i, i + 1, -1)], face, RISER, mid, Kind.Plain, grain);
+      quad([at(i, i + 1, -1), at(i, i + 1, 1), at(i + 1, i + 1, 1), at(i + 1, i + 1, -1)], up, TREAD, mid, Kind.Plain, grain);
     }
   }
 
@@ -264,19 +259,11 @@ varying vec3 vGrain;
 varying vec4 vLampA;
 varying vec4 vLampB;
 varying float vDay;
-float tWet = 0.0;
 float tHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float tNoise(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-/** A lamp's glint on standing water */
-vec3 tGlint(vec4 lamp, vec3 color, vec3 p) {
-	if (tWet <= 0.0 || lamp.w <= 0.0) return vec3(0.0);
-	vec3 d = lamp.xyz - p;
-	vec3 seen = reflect(normalize(p - cameraPosition), vec3(0.0, 1.0, 0.0));
-	return color * tWet * pow(max(0.0, dot(seen, normalize(d))), 26.0) * 0.5 / (1.0 + dot(d, d) * 0.02);
 }
 /** 1 on a line every so many metres, thinning to nothing with distance instead of flickering */
 float tLine(float at, float every, float half_) {
@@ -293,27 +280,24 @@ const POURED = /* glsl */ `
 		float tone = 0.74 + 0.36 * broad + 0.16 * (spots - 0.5) + 0.1 * (fine - 0.5);
 		vec3 paint = diffuseColor.rgb;
 		if (kind < 1.5) {
-			tone *= 1.0 - 0.3 * tLine(vGrain.x, 6.0, 0.018);
-			float damp = smoothstep(0.6, 0.78, broad);
-			tone *= 1.0 - 0.34 * damp;
-			if (kind > 0.5) {
-				// parking floors: slabs relaid at different times, worn to the stone, and puddles where it has sunk
-				tone *= 1.05 + 0.4 * tHash(floor(vBelow.xz / vec2(6.0, 4.5)));
-				tone *= 1.0 - 0.3 * tLine(vGrain.y, 4.5, 0.018);
-				tone *= 1.0 + 0.3 * smoothstep(0.55, 0.75, spots) * (0.4 + fine);
-				tone *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.03, abs(tNoise(at * 0.55 + 20.0) - 0.5))) * step(0.45, broad);
-				float pool = tNoise(at * 0.6 + 31.0) + 0.22 * (spots - 0.5);
-				tone *= 1.0 - 0.3 * smoothstep(0.55, 0.62, pool);
-				tWet = smoothstep(0.56, 0.74, pool) * (0.45 + 0.55 * spots);
-				tone *= 1.0 - 0.3 * tWet;
-			}
+			// trodden earth: drifts of dry dust, darker where it stays damp, stones and clods in it
+			float dust = tNoise(at * 0.8 + 13.0), grit = tHash(floor(at * 16.0));
+			tone = 0.72 + 0.3 * broad + 0.2 * (dust - 0.5) + 0.22 * (fine - 0.5);
+			paint = mix(paint, vec3(0.26, 0.19, 0.115), smoothstep(0.5, 0.85, tNoise(at * 0.17 + 5.0)) * 0.6);
+			float close = 1.0 - smoothstep(0.02, 0.07, fwidth(at.x) + fwidth(at.y));
+			float stone = smoothstep(0.8, 0.88, tNoise(at * 5.5 + 3.0));
+			tone *= 1.0 + close * (step(0.93, grit) * 0.3 - step(grit, 0.06) * 0.25);
+			paint = mix(paint, vec3(0.42, 0.39, 0.34), stone * 0.55);
 			if (kind < 0.5) {
-				float off = abs(vGrain.y), w = fwidth(vGrain.y) + 0.01, worn = smoothstep(0.22, 0.6, spots * 0.7 + fine * 0.45);
-				tone *= 1.0 - 0.2 * smoothstep(0.55, 0.1, abs(abs(off - 2.3) - 0.85)) * (0.5 + 0.5 * broad);
-				float middle = (1.0 - smoothstep(0.07, 0.07 + w, off)) * step(0.5, fract(vGrain.x / 6.0));
-				float side = 1.0 - smoothstep(0.06, 0.06 + w, abs(off - 4.15));
-				paint = mix(paint, vec3(0.62, 0.6, 0.55), middle * worn * 0.85);
-				paint = mix(paint, vec3(0.62, 0.41, 0.08), side * worn * 0.75);
+				// two worn wheel tracks that wander, dug a little deeper than the dust between them
+				float wander = 0.5 * (tNoise(vec2(vGrain.x * 0.07, 2.0)) - 0.5) + 0.12 * (tNoise(vec2(vGrain.x * 0.6, 8.0)) - 0.5);
+				float rut = abs(abs(vGrain.y + wander) - 0.85);
+				float track = smoothstep(0.34, 0.12, rut);
+				tone *= 1.0 - 0.26 * track * (0.55 + 0.45 * dust);
+				tone *= 1.0 - 0.16 * track * tLine(vGrain.x + abs(vGrain.y) * 0.5, 0.32, 0.05);
+				tone *= 1.0 + 0.16 * smoothstep(0.1, 0.0, abs(rut - 0.42));
+				// and it lies thick along the walls
+				paint = mix(paint, paint * 1.22, smoothstep(2.5, 3.6, abs(vGrain.y) + 0.5 * (dust - 0.5)));
 			}
 		} else if (wall) {
 			float up = vGrain.y;
@@ -329,6 +313,8 @@ const POURED = /* glsl */ `
 			float streak = smoothstep(0.62, 0.86, run_) * smoothstep(0.42, 0.7, from);
 			paint = mix(paint, vec3(0.12, 0.075, 0.045), streak * 0.5);
 			tone *= 1.0 - 0.42 * (1.0 - smoothstep(0.0, 0.9 + 0.8 * broad, up));
+			// dust thrown up along its foot
+			paint = mix(paint, vec3(0.45, 0.35, 0.2), (1.0 - smoothstep(0.05, 0.3 + 0.7 * broad, up)) * 0.7);
 			// lime, where it has been wet for years
 			paint = mix(paint, vec3(0.62, 0.6, 0.54), smoothstep(0.74, 0.9, tNoise(vec2(vGrain.x * 1.3 + 40.0, up * 0.5))) * 0.35);
 		} else if (kind < 3.5) {
@@ -360,7 +346,6 @@ varying float vDay;`,
       'vGrain = grain; vLampA = lampA; vLampB = lampB; vDay = day;'],
     glsl: CONCRETE,
     color: POURED,
-    shine: 'tGlint(vLampA, vec3(1.0, 0.55, 0.2), vBelow) + tGlint(vLampB, vec3(1.0, 0.55, 0.2), vBelow) + tGlint(tunnelWork, vec3(0.5, 0.48, 0.42), vBelow)',
     light: open ? `(tunnelDarkest + ${lamps})` : `(tunnelDarkest + tunnelDay * vDay + ${lamps})`,
   });
 }

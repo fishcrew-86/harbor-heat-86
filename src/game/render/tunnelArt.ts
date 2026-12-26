@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  BAY, exitKey, EXIT_SIGNS, exits, FLOOR, GATE, HARBOR_TUNNELS, PARK, PARKING, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, type TunnelPiece,
+  exitKey, EXIT_SIGNS, exits, FLOOR, GATE, HALL, HALLS, HARBOR_TUNNELS, MURALS, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, WIDE, type TunnelPiece,
 } from '../data/tunnelNetwork';
-import { tunnelSigns, type TunnelSign } from '../data/tunnelSigns';
+import { MARK, tunnelSigns, type Arrow, type TunnelSign } from '../data/tunnelSigns';
 import type { CityConfig } from '../data/types';
 import { artMaterial, artParts, hasArt, type ArtPlacement } from './artModels';
 import { radialTexture } from './atmosphere';
@@ -12,7 +12,7 @@ import { litByTunnel } from './tunnelLight';
 
 /**
  * What stands and hangs in Harbor City's tunnels (#643): the models of art/baku/tunnels.js on the spots laid out in
- * data/tunnelNetwork.ts, boards and stencils that say which way each way out is, and the paint on the armoured truck.
+ * data/tunnelNetwork.ts, the words and arrows sprayed on the walls that say which way each way out is, and the paint on the armoured truck.
  */
 export const drawsTunnel = (id: string): boolean => id.startsWith(TUNNELS_ID) && hasArt('tn_truck');
 
@@ -94,15 +94,44 @@ function paint(parent: THREE.Object3D, decals: readonly Decal[], own = 0.012, H 
 }
 
 const FONT = '"Arial Narrow", "Helvetica Neue Condensed", Arial, sans-serif';
-const arrow = (g: Pen, way: 'left' | 'right' | 'ahead', x: number, y: number, r: number) => {
-  g.save();
-  g.translate(x, y);
-  g.rotate(way === 'ahead' ? 0 : way === 'right' ? Math.PI / 2 : -Math.PI / 2);
-  g.beginPath();
-  for (const [i, [u, v]] of ([[0, -1], [0.85, -0.1], [0.34, -0.1], [0.34, 0.95], [-0.34, 0.95], [-0.34, -0.1], [-0.85, -0.1]] as const).entries()) (i ? g.lineTo : g.moveTo).call(g, u * r, v * r);
-  g.closePath();
-  g.fill();
-  g.restore();
+/** One pull of a spray can: a soft edge, a solid middle */
+const spray = (g: Pen, color: string, width: number, path: () => void) => {
+  g.lineCap = g.lineJoin = 'round';
+  g.strokeStyle = color;
+  for (const [wide, alpha] of [[2.1, 0.14], [1.45, 0.28], [1, 0.95]]) { g.globalAlpha = alpha; g.lineWidth = width * wide; g.beginPath(); path(); g.stroke(); }
+  g.globalAlpha = 1;
+};
+/** An arrow by hand, `r` from its middle to its tip. One that goes 'in' runs along and then bends up, away from you. */
+const arrow = (g: Pen, way: Arrow, x: number, y: number, r: number, color: string) => {
+  const d = way.startsWith('left') ? -1 : 1, width = r * 0.24;
+  if (way.endsWith('_in')) {
+    const tip = x + d * r * 0.55;
+    spray(g, color, width, () => { g.moveTo(x - d * r, y + r * 0.62); g.quadraticCurveTo(tip, y + r * 0.72, tip, y - r * 0.75); });
+    spray(g, color, width, () => { g.moveTo(tip - r * 0.5, y - r * 0.22); g.lineTo(tip, y - r * 0.82); g.lineTo(tip + r * 0.46, y - r * 0.16); });
+    return;
+  }
+  spray(g, color, width, () => { g.moveTo(x - d * r, y + r * 0.1); g.quadraticCurveTo(x, y - r * 0.12, x + d * r * 0.9, y); });
+  spray(g, color, width, () => { g.moveTo(x + d * r * 0.36, y - r * 0.55); g.lineTo(x + d * r, y); g.lineTo(x + d * r * 0.3, y + r * 0.5); });
+};
+/** Capitals as a can draws them, on a box 1 wide and 1 high */
+const HAND: Record<string, number[][]> = {
+  A: [[0, 1, 0.5, 0, 1, 1], [0.2, 0.65, 0.82, 0.62]], B: [[0, 0, 0, 1, 0.8, 0.95, 0.9, 0.7, 0.6, 0.5, 0, 0.48], [0, 0, 0.7, 0.05, 0.8, 0.28, 0.6, 0.5]], C: [[0.95, 0.12, 0.5, 0, 0.08, 0.3, 0.05, 0.72, 0.5, 1, 0.98, 0.86]],
+  E: [[0.92, 0, 0.05, 0.03, 0, 1, 0.95, 0.97], [0.03, 0.5, 0.75, 0.47]], G: [[0.92, 0.1, 0.45, 0, 0.05, 0.4, 0.12, 0.85, 0.55, 1, 0.95, 0.85, 0.95, 0.55, 0.55, 0.56]], H: [[0, 0, 0.03, 1], [0.95, 0, 0.92, 1], [0, 0.52, 0.94, 0.48]],
+  I: [[0.5, 0, 0.48, 1]], L: [[0.05, 0, 0, 1, 0.9, 0.96]], N: [[0, 1, 0.04, 0, 0.92, 1, 0.96, 0]], O: [[0.5, 0, 0.08, 0.25, 0.05, 0.75, 0.5, 1, 0.92, 0.75, 0.95, 0.25, 0.5, 0]], P: [[0.03, 1, 0, 0, 0.75, 0.04, 0.92, 0.28, 0.7, 0.54, 0.02, 0.56]],
+  R: [[0.03, 1, 0, 0, 0.75, 0.04, 0.9, 0.26, 0.68, 0.5, 0.02, 0.52, 0.95, 1]], S: [[0.92, 0.1, 0.45, 0, 0.06, 0.22, 0.3, 0.46, 0.8, 0.6, 0.92, 0.82, 0.5, 1, 0.02, 0.88]], T: [[0, 0.02, 1, 0], [0.5, 0, 0.47, 1]], X: [[0, 0, 0.95, 1], [0.95, 0, 0, 1]],
+};
+/** Sprays a word; returns nothing, starts at `x`, as wide as `letterWidth` says for each letter */
+const LETTER = 0.62, GAP_L = 0.26;
+const wordWidth = (text: string, h: number) => text.length * h * (LETTER + GAP_L) - h * GAP_L;
+const sprayWord = (g: Pen, text: string, x: number, y: number, h: number, color: string, seed: number) => {
+  [...text].forEach((ch, i) => {
+    const wob = Math.sin(seed * 3.1 + i * 2.3), left = x + i * h * (LETTER + GAP_L), top = y - h / 2 + wob * h * 0.06, high = h * (1 + 0.07 * Math.cos(seed + i * 1.7));
+    for (const line of HAND[ch] ?? []) spray(g, color, h * 0.15, () => {
+      for (let k = 0; k < line.length; k += 2) (k ? g.lineTo : g.moveTo).call(g, left + (line[k] + wob * 0.05 * line[k + 1]) * h * LETTER, top + line[k + 1] * high);
+    });
+    // it ran where the can stood still
+    if ((i + Math.round(seed)) % 3 === 0) { const u = left + h * LETTER * (HAND[ch]?.[0][0] ?? 0.5); g.globalAlpha = 0.8; g.lineWidth = h * 0.045; g.strokeStyle = color; g.beginPath(); g.moveTo(u, top + high * 0.9); g.lineTo(u, top + high * (1.15 + 0.2 * Math.abs(wob))); g.stroke(); g.globalAlpha = 1; }
+  });
 };
 /** Paint that has been there since the digging stopped */
 const wear = (g: Pen, w: number, h: number, seed: number, much: number) => {
@@ -118,105 +147,31 @@ const wear = (g: Pen, w: number, h: number, seed: number, much: number) => {
 };
 const nameOf = new Map(exits.map((e) => [e.id, EXIT_SIGNS[exitKey(e)]]));
 
+const SPRAY_PX = 90;
 function signDecal(s: TunnelSign): Decal {
-  const key = s.kind + JSON.stringify(s.lines), yaw = yawOf(s.nx, s.nz);
-  if (s.kind === 'board') {
-    const order = { left: 0, ahead: 1, right: 2 };
-    const lines = [...s.lines].sort((a, b) => order[a.arrow] - order[b.arrow]);
-    return {
-      key, w: 8, h: 0.8, matrix: at(s.x + s.nx * 0.05, ROOF - 0.56, s.z + s.nz * 0.05, yaw), px: 128,
-      draw: (g, w, h) => {
-        g.fillStyle = '#12201b'; g.fillRect(0, 0, w, h);
-        g.strokeStyle = '#d8d2c0'; g.lineWidth = 3; g.strokeRect(6, 6, w - 12, h - 12);
-        const cell = w / lines.length;
-        lines.forEach((l, i) => {
-          const x0 = i * cell;
-          if (i) { g.fillStyle = '#d8d2c0'; g.fillRect(x0 - 1.5, 14, 3, h - 28); }
-          const right = l.arrow === 'right', ax = right ? x0 + cell - 48 : x0 + 48, room = cell - 104, tx = right ? x0 + 14 : x0 + 90;
-          const names = l.exits.map((e) => nameOf.get(e.id)!);
-          g.fillStyle = names[0].color;
-          arrow(g, l.arrow, ax, h / 2, 32);
-          // two to a line, each in its own colour
-          const rows = names.length > 2 ? [names.slice(0, 2), names.slice(2)] : names.length === 2 && cell < 440 ? [[names[0]], [names[1]]] : [names];
-          rows.forEach((row, r) => {
-            const gap = 16;
-            let size = rows.length > 1 ? 38 : 52;
-            const wide = () => { g.font = `700 ${size}px ${FONT}`; return row.reduce((sum, n) => sum + g.measureText(n.text).width + gap, -gap); };
-            while (wide() > room && size > 14) size--;
-            let x = right ? tx + room - wide() : tx;
-            g.textAlign = 'left'; g.textBaseline = 'middle';
-            for (const n of row) { g.fillStyle = n.color; g.fillText(n.text, x, rows.length > 1 ? h * (0.31 + r * 0.4) : h * 0.53); x += g.measureText(n.text).width + gap; }
-          });
-        });
-      },
-    };
-  }
-  if (s.kind === 'turn') {
-    return {
-      key, w: 6.4, h: 1.2, matrix: at(s.x + s.nx * 0.03, FLOOR + 1.75, s.z + s.nz * 0.03, yaw), px: 70,
-      draw: (g, w, h) => {
-        g.fillStyle = '#d9a829'; g.fillRect(0, 0, w, h);
-        g.fillStyle = '#16181a';
-        const left = s.lines[0].arrow === 'left';
-        for (let i = -1; i < 7; i++) {
-          const x = i * 76, d = left ? -1 : 1, m = x + 38;
-          g.beginPath(); g.moveTo(m - d * 26, 0); g.lineTo(m + d * 12, 0); g.lineTo(m + d * 46, h / 2); g.lineTo(m + d * 12, h); g.lineTo(m - d * 26, h); g.lineTo(m + d * 8, h / 2); g.closePath(); g.fill();
-        }
-        wear(g, w, h, 5, 1);
-      },
-    };
-  }
+  const yaw = yawOf(s.nx, s.nz), seed = Math.abs(Math.round(s.x * 7 + s.z)) % 97;
+  // a line for every way out, those going the same way under one another; the two ways apart
+  const rows = s.lines.flatMap((l) => l.exits.map((e) => ({ arrow: l.arrow, ...nameOf.get(e.id)! })));
+  const ROW = 0.62, w = s.kind === 'turn' ? 3.2 : MARK, h = s.kind === 'turn' ? 1.5 : rows.length * ROW + 0.35;
   return {
-    key, w: 4.6, h: 1.05, matrix: at(s.x + s.nx * 0.02, FLOOR + 2.15, s.z + s.nz * 0.02, yaw), px: 90,
-    draw: (g, w, h) => {
-      for (const l of s.lines) {
-        const right = l.arrow === 'right', { text, color } = nameOf.get(l.exits[0].id)!;
-        g.fillStyle = color;
-        arrow(g, l.arrow, right ? w - 26 : 26, h / 2, 22);
-        g.textAlign = right ? 'right' : 'left'; g.textBaseline = 'middle';
-        const tx = right ? w - 56 : 56;
-        let size = 34;
-        do g.font = `700 ${size--}px ${FONT}`; while (g.measureText(text).width > w / 2 - 66);
-        g.fillText(text, tx, h * 0.34);
-        g.font = `700 26px ${FONT}`;
-        g.fillText(`${Math.round(l.exits[0].metres / 10) * 10} M`, tx, h * 0.7);
-      }
-      wear(g, w, h, Math.round(s.x * 7 + s.z), 0.9);
+    key: `${s.kind}${seed}${JSON.stringify(s.lines)}`, w, h, matrix: at(s.x + s.nx * 0.02, FLOOR + 1.85, s.z + s.nz * 0.02, yaw), px: SPRAY_PX,
+    draw: (g, cw, ch) => {
+      if (s.kind === 'turn') { arrow(g, s.lines[0].arrow, cw / 2, ch / 2, ch * 0.62, '#e2dccb'); return wear(g, cw, ch, seed, 0.4); }
+      rows.forEach(({ arrow: way, text, color }, i) => {
+        const size = 0.4 * SPRAY_PX, y = (i + 0.5) * ROW * SPRAY_PX + 0.12 * SPRAY_PX, right = way.startsWith('right'), a = 0.36 * SPRAY_PX, room = cw - a * 2 - 40;
+        const tall = Math.min(size, size * room / wordWidth(text, size)), wide = wordWidth(text, tall);
+        arrow(g, way, right ? cw - a - 12 : a + 12, y, a, color);
+        sprayWord(g, text, right ? cw - a * 2 - 26 - wide : a * 2 + 26, y, tall, color, seed + i);
+      });
+      wear(g, cw, ch, seed, 0.35);
     },
   };
 }
-
-/** What you see of a board from behind */
-const backDecal = (s: TunnelSign): Decal => ({
-  key: 'board-back', w: 8, h: 0.8, matrix: at(s.x - s.nx * 0.05, ROOF - 0.56, s.z - s.nz * 0.05, yawOf(-s.nx, -s.nz)), px: 100,
-  draw: (g, w, h) => {
-    g.fillStyle = '#1b2422'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#a39d8b'; g.lineWidth = 4; g.strokeRect(5, 5, w - 10, h - 10);
-    g.fillStyle = '#b98c22';
-    for (const x0 of [14, w - 154]) { g.save(); g.beginPath(); g.rect(x0, 14, 140, h - 28); g.clip(); for (let i = -2; i < 6; i++) { g.beginPath(); g.moveTo(x0 + i * 36, h); g.lineTo(x0 + i * 36 + 18, h); g.lineTo(x0 + i * 36 + 62, 0); g.lineTo(x0 + i * 36 + 44, 0); g.fill(); } g.restore(); }
-    g.fillStyle = '#b8b2a0'; g.font = `700 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CLEARANCE 14 FT', w / 2, h * 0.53);
-  },
+/** The word for the way to the water, on the gate itself */
+const canalWord = (): Decal => ({
+  key: 'canal-gate', w: 4, h: 1.2, matrix: at((GATE.x0 + GATE.x1) / 2, QUAY_Y + 5.62, GATE.sluice - 0.16, Math.PI), px: 80,
+  draw: (g, w, h) => { const tall = h * 0.6; sprayWord(g, 'CANAL', (w - wordWidth('CANAL', tall)) / 2, h / 2, tall, EXIT_SIGNS.drain.color, 4); wear(g, w, h, 12, 0.3); },
 });
-/** The way to the water: one arrow on the gate's post, and the name on the gate itself */
-function canalSigns(): Decal[] {
-  const middle = (GATE.x0 + GATE.x1) / 2;
-  const word = (key: string, text: string, w: number, h: number, matrix: THREE.Matrix4, way?: 'left' | 'right'): Decal => ({
-    key, w, h, matrix, px: 100, draw: (g, cw, ch) => {
-      g.fillStyle = '#123247'; g.fillRect(0, 0, cw, ch);
-      g.strokeStyle = g.fillStyle = '#e2dccb'; g.lineWidth = 6; g.strokeRect(7, 7, cw - 14, ch - 14);
-      g.font = `700 ${Math.round(ch * 0.74)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(text, way ? cw * 0.42 : cw / 2, ch * 0.54, cw * (way ? 0.66 : 0.88));
-      if (way) arrow(g, way, cw * 0.87, ch / 2, ch * 0.28);
-    },
-  });
-  return [
-    // one sticking out from the gate's post, square to you as you drive up
-    word('canal-post', 'CANAL', 4, 1.2, at(GATE.x0 - 0.75, QUAY_Y + 5.3, GATE.sluice - 2.6, yawOf(-1, 0)), 'right'),
-    word('canal-post-back', 'CANAL', 4, 1.2, at(GATE.x0 - 0.7, QUAY_Y + 5.3, GATE.sluice - 2.6, yawOf(1, 0)), 'left'),
-    word('canal-gate', 'CANAL', 5, 1.2, at(middle, QUAY_Y + 5.62, GATE.sluice - 0.16, Math.PI)),
-    word('drain-gate', 'TUNNEL', 5, 1.2, at(middle, QUAY_Y + 5.62, GATE.sluice + 0.16, 0)),
-  ];
-}
 
 /** Spray paint: fat letters with a dark edge, a shine and a few runs */
 const tag = (g: Pen, text: string, x: number, y: number, size: number, fill: string, edge: string, tilt = -0.06) => {
@@ -263,19 +218,6 @@ function truckPaint(): Decal[] {
     } },
     { key: 'truck-cab', w: 1.0, h: 0.75, matrix: at(TRUCK.x - 1.95, FLOOR + 1.2, TRUCK.z + 1.14, 0), px: 130, draw: (g, w, h) => { tag(g, 'ZK', w * 0.5, h * 0.5, 58, '#c9b03c', '#20200f', 0.05); } },
   ];
-}
-
-function floorPaint(): Decal[] {
-  const line = (x0: number, x1: number, z0: number, z1: number): Decal => ({
-    key: `line${(x1 - x0).toFixed(1)}x${(z1 - z0).toFixed(1)}`, w: x1 - x0, h: z1 - z0, matrix: at((x0 + x1) / 2, FLOOR + 0.012, (z0 + z1) / 2, 0, true), px: 60,
-    draw: (g, w, h) => { g.fillStyle = '#d2cbb6'; g.fillRect(0, 0, w, h); wear(g, w, h, 3, 3); },
-  });
-  const T = 0.06, half = PARK.wide / 2;
-  const lines = PARKING.flatMap(({ x, z, nose }) => (nose === 'north'
-    ? [x - half, x + half].map((u) => line(u - T, u + T, BAY.z0 + 0.3, BAY.z0 + 0.3 + PARK.long))
-    : [z - half, z + half].map((v) => line(BAY.x0 + 0.3, BAY.x0 + 0.3 + PARK.long, v - T, v + T))));
-  // where neighbours share a line it is painted once
-  return lines.filter((d, i) => !lines.some((o, j) => j < i && o.key === d.key && Math.hypot(o.matrix.elements[12] - d.matrix.elements[12], o.matrix.elements[14] - d.matrix.elements[14]) < 0.1));
 }
 
 /** Soft dark patches where heavy things stand */
@@ -343,22 +285,17 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
     }
   }
 
-  const signs = tunnelSigns(city.roadGraph, HARBOR_TUNNELS, 15, 10);
-  for (const s of signs) if (s.kind === 'board') put('tn_board', s.x, ROOF - 0.96, s.z, yawOf(s.nx, s.nz));
-  for (const [i, s] of signs.filter((s) => s.kind === 'stencil').entries()) {
-    // a switch box a few steps from every other stencil, on the same wall
+  const signs = tunnelSigns(city.roadGraph, HARBOR_TUNNELS, HALLS, HALL, WIDE);
+  for (const [i, s] of signs.filter((s) => s.kind === 'between').entries()) {
+    // a switch box a few steps from every other mark, on the same wall
     if (i % 2) put('tn_cabinet', s.x - s.nz * 5, FLOOR + 0.5, s.z + s.nx * 5, yawOf(s.nx, s.nz));
   }
 
   merge(group, below);
   shadows(group, pieces);
-  paint(group, [
-    ...signs.filter((s) => s.kind === 'stencil').map(signDecal), ...truckPaint(), ...floorPaint(),
-    mural(0, BAY.x0, -123, 1, 0), mural(1, -156.6, BAY.z0, 0, 1, 5.4), mural(2, BAY.x1, -134.5, -1, 0), mural(3, -96, -107, 0, -1), mural(4, -15, -80, -1, 0), mural(0, 60, -39, 0, -1), mural(2, -243, 6, 1, 0),
-  ]);
-  // the boards are lit from inside and the chevrons are reflective, so both read from a dark stretch
-  const boards = signs.filter((s) => s.kind === 'board');
-  paint(group, [...signs.filter((s) => s.kind !== 'stencil').map(signDecal), ...boards.map(backDecal), ...canalSigns()], 0.42, 1024);
+  paint(group, [...truckPaint(), ...MURALS.map(({ x, z, nx, nz, w, art }, i) => mural(art ?? i, x, z, nx, nz, w))]);
+  // fresher than the rest, so you can still find your way between two lamps
+  paint(group, [...signs.map(signDecal), canalWord()], 0.09, 4096);
   tunnels.add(group);
   mergeStreetArt(root, above);
 }

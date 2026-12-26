@@ -1,4 +1,4 @@
-import { HARBOR_TUNNELS, type ExitKey } from '../data/tunnelNetwork';
+import { HALL, HALLS, HARBOR_TUNNELS, WIDE, type ExitKey } from '../data/tunnelNetwork';
 import { tunnelSigns } from '../data/tunnelSigns';
 import { showsTunnels } from '../render/gpsTunnels';
 import { gpsPlaces, gpsRoute } from '../render/gpsMinimap';
@@ -125,34 +125,41 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
     },
   },
   {
-    name: 'tunnels: every board and stencil points the way that gets there, and stencils send no car to the stairs',
+    name: 'tunnels: every sprayed arrow points the way that gets there, and a car is only sent to the stairs at their own junction',
     run: () => {
       const { city } = town().sim, { roadGraph } = city;
-      // the signs count metres underground, never over the street
+      // only the way underground counts, never over the street
       const ours = new Set(roadGraph.filter((n) => n.id.startsWith(HARBOR_TUNNELS.id)).map((n) => n.id));
       const under = { ...city, roadGraph: roadGraph.filter((n) => ours.has(n.id)).map((n) => ({ ...n, neighbors: n.neighbors.filter((to) => ours.has(to)) })) };
-      const signs = tunnelSigns(roadGraph, HARBOR_TUNNELS, 15, 10);
-      const below = roadGraph.filter((n) => n.zone === 'tunnel' && !n.footOnly);
-      const turned = { ahead: 0, right: 1, left: -1 };
-      expect(signs.filter((s) => s.kind === 'board').length >= 8 && signs.some((s) => s.kind === 'stencil'), 'there are hardly any signs');
-      for (const s of signs) for (const { arrow, exits } of s.lines) for (const { id, metres } of exits) {
-        const exit = HARBOR_TUNNELS.exits.find((e) => e.id === id)!, top = roadGraph.find((n) => n.id === exit.roadNodeId)!;
-        // you read it facing it, so ahead of you is behind the sign; a stencil you pass, and walk along its wall
-        const ahead = { x: -s.nx, z: -s.nz }, k = turned[arrow];
-        const go = k ? { x: -ahead.z * k, z: ahead.x * k } : ahead;
-        const junction = s.kind === 'board' ? { x: s.x + ahead.x * 9, z: s.z + ahead.z * 9 } : { x: s.x - ahead.x * 5, z: s.z - ahead.z * 5 };
-        const start = below.concat(roadGraph.filter((n) => n.id === top.id || n.footOnly))
-          .filter((n) => Math.abs((n.x - junction.x) * go.z - (n.z - junction.z) * go.x) < 3 && (n.x - junction.x) * go.x + (n.z - junction.z) * go.z > 3)
-          .sort((a, b) => Math.hypot(a.x - junction.x, a.z - junction.z) - Math.hypot(b.x - junction.x, b.z - junction.z))[0];
-        expect(start, `the ${s.kind} at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) points ${arrow} at a wall for ${id}`);
-        const pathLength = (from: { x: number; z: number }) => {
-          const path = findConnectedRoadPath(under, { x: from.x, y: -7, z: from.z }, { x: top.x, y: top.baseY ?? 0, z: top.z }, [], { onFoot: true });
-          expect(path, `no way to ${id}`);
-          return path.reduce((sum, n, i) => (i ? sum + Math.hypot(n.x - path[i - 1].x, n.z - path[i - 1].z) : 0), 0);
-        };
-        const real = Math.hypot(start.x - junction.x, start.z - junction.z) + pathLength(start);
-        expect(Math.abs(real - metres) < 12, `the ${s.kind} at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) says ${metres.toFixed(0)} m ${arrow} to ${id}, and it is ${real.toFixed(0)}`);
-        expect(s.kind !== 'stencil' || !top.footOnly, `a stencil sends cars to ${id}`);
+      const signs = tunnelSigns(roadGraph, HARBOR_TUNNELS, HALLS, HALL, WIDE);
+      const below = roadGraph.filter((n) => n.zone === 'tunnel');
+      expect(signs.filter((s) => s.kind === 'junction').length >= 14 && signs.some((s) => s.kind === 'between') && signs.some((s) => s.kind === 'turn'), 'there are hardly any marks');
+      for (const s of signs) {
+        expect(HARBOR_TUNNELS.walls.some((w) => Math.abs(s.x - s.nx * 0.3 - w.x) < w.width / 2 && Math.abs(s.z - s.nz * 0.3 - w.z) < w.depth / 2), `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) is not on a wall`);
+        for (const { arrow, exits } of s.lines) for (const { id, metres } of exits) {
+          const what = `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`;
+          const exit = HARBOR_TUNNELS.exits.find((e) => e.id === id)!, top = roadGraph.find((n) => n.id === exit.roadNodeId)!;
+          // you read it facing the wall
+          const wall = { x: -s.nx, z: -s.nz }, k = arrow.startsWith('right') ? 1 : -1, go = { x: -wall.z * k, z: wall.x * k };
+          const first = below.map((n) => ({ n, on: (n.x - s.x) * go.x + (n.z - s.z) * go.z, off: (n.x - s.x) * s.nx + (n.z - s.z) * s.nz }))
+            .filter(({ on, off }) => on > 3 && off > 1 && off < HALL / 2 + 1).sort((a, b) => a.on - b.on)[0];
+          expect(first, `${what} points ${arrow} at a wall for ${id}`);
+          const length = (from: typeof top) => {
+            const path = findConnectedRoadPath(under, { x: from.x, y: from.baseY ?? 0, z: from.z }, { x: top.x, y: top.baseY ?? 0, z: top.z }, [], { onFoot: true });
+            expect(path, `no way to ${id}`);
+            return path.reduce((sum, n, i) => (i ? sum + Math.hypot(n.x - path[i - 1].x, n.z - path[i - 1].z) : 0), 0);
+          };
+          let real = first.on + length(first.n);
+          if (s.kind === 'junction' && first.on < 12) {
+            // it is sprayed just before the junction: take the arm it means
+            const way = arrow.endsWith('_in') ? wall : go;
+            const arm = under.roadGraph.find((n) => n.neighbors.includes(first.n.id) && (n.x - first.n.x) * way.x + (n.z - first.n.z) * way.z > 1);
+            expect(arm, `${what} says ${arrow} for ${id}, and nothing goes that way`);
+            real = Math.hypot(arm.x - first.n.x, arm.z - first.n.z) + length(arm);
+          }
+          expect(Math.abs(real - metres) < 12, `${what} thinks ${metres.toFixed(0)} m ${arrow} to ${id}, and it is ${real.toFixed(0)}`);
+          expect(s.kind !== 'between' || !top.footOnly, `a mark between junctions sends cars to ${id}`);
+        }
       }
     },
   },
@@ -275,7 +282,7 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
     },
   },
   {
-    name: 'tunnels: police follow you down, one waits at another way out, and Heat stays',
+    name: 'tunnels: no police car or traffic drives down after you, they wait at the ways out, and Heat stays',
     run: () => {
       const h = town(false), { sim } = h, { city } = sim;
       const from = outside(h, 'works');
@@ -294,19 +301,18 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
       h.wait(0.2);
       const pinned = () => { sim.career.heat = Math.max(sim.career.heat, 1); sim.career.bustedTimer = 0; sim.getLocalAgent().health = 100; car.health = car.maxHealth; };
       const node = (key: string) => { const n = city.roadGraph.find(({ id }) => id === `harbor_tunnels_${key}`)!; return { x: n.x, y: n.baseY ?? 0, z: n.z }; };
-      let followed = 0, waiting = 0, lowest = Infinity;
-      const tops = HARBOR_TUNNELS.exits.filter((e) => e.fits === 'cars' && !e.id.endsWith('works'));
+      let waiting = 0, lowest = Infinity;
+      const tops = HARBOR_TUNNELS.exits.filter((e) => e.fits === 'cars');
       const look = () => {
         lowest = Math.min(lowest, sim.career.heat);
         pinned();
-        followed = Math.max(followed, cops.filter((c) => isBelowGround(city, c.pos)).length);
-        waiting = Math.max(waiting, cops.filter((c) => !isBelowGround(city, c.pos) && tops.some((e) => Math.hypot(e.x - c.pos.x, e.z - c.pos.z) < 16)).length);
+        for (const v of sim.vehicles) if (v !== car) expect(!isBelowGround(city, v.pos), `${v.id} drove down to ${show(v.pos)}`);
+        waiting = Math.max(waiting, cops.filter((c) => tops.some((e) => Math.hypot(e.x - c.pos.x, e.z - c.pos.z) < 16)).length);
       };
-      follow(h, car, ['works_foot', 'nw', 'ne', 'se'].map(node), 17, look);
-      expect(followed > 0, 'a cruiser should have come down the ramp');
+      follow(h, car, ['works_foot', 'w_mid', 'nw', 'ne', 'se'].map(node), 17, look);
       expect(lowest >= 3, `Heat should not drop for going under, fell to ${lowest}`);
-      for (let i = 0; i < 60 * 40 && !waiting; i++) { h.hold({ handbrake: true }, DT); look(); }
-      expect(waiting > 0, 'another should wait at a way out');
+      for (let i = 0; i < 60 * 60 && waiting < 2; i++) { h.hold({ handbrake: true }, DT); look(); }
+      expect(waiting === 2, `both should wait at a way out, ${waiting} do`);
       h.dispose();
     },
   },

@@ -166,12 +166,12 @@ function addTracks(root: THREE.Object3D): void {
   const map = new THREE.CanvasTexture(c);
   map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = 8;
-  const run = KICKER.z, lane = mid(PORTAL.z0, PORTAL.z1), gate = mid(GATES.south.x0, GATES.south.x1), round = PODIUM.z0 - 2.4;
+  const run = KICKER.z, lane = mid(PORTAL.z0, PORTAL.z1), yard = mid(GATES.portal.z0, GATES.portal.z1), gate = mid(GATES.south.x0, GATES.south.x1), round = PODIUM.z0 - 2.4;
   const lines: [number, number][][] = [
     [[-249, run], [KICKER.x - 5.5, run]], [[-249, run + 2.6], [-240, run + 1.2], [KICKER.x - 5.6, run + 0.9]], [[-249, run - 3], [-239, run - 1.4], [KICKER.x - 5.6, run - 1]],
     [[-248, run - 4], [-236, run - 6], [-224, run - 7.2], [-212, run - 5], [-203, run - 1], [-190, run]], [[-216, run], [-206, run], [-198, run + 1]],
-    [[-248, lane - 2], [-225, lane], [-196, lane], [-140, lane]], [[-248, lane - 4], [-222, lane - 1], [-212, lane + 4], [-209.5, -96], [-210, run], [-211, -74]],
-    [[-206, lane], [-208, -100], [-205, round], [-180, round], [-152, round], [-143, -88], [-128, run]], [[-128, run + 1.4], [HAUL_RAMP.x + 8.2, run + 0.4]], [[gate, -53], [gate, -66], [-147, -78], [-139, run], [-128, run - 1]], [[gate + 1.4, -53], [gate + 1, -78]],
+    [[-248, yard - 2], [-225, yard], [-213, yard + 3], [-209, -98], [-210, run], [-207, lane - 2.5], [-198, lane]], [[-248, yard - 4], [-222, yard - 1], [-212, yard + 4], [-209.5, -96], [-210, run], [-211, -74]],
+    [[-206, yard], [-208, -100], [-205, round], [-180, round], [-152, round], [-143, -88], [-128, run]], [[-128, run + 1.4], [HAUL_RAMP.x + 8.2, run + 0.4]], [[gate, -53], [gate, -66], [-147, -78], [-139, run], [-128, run - 1]], [[gate + 1.4, -53], [gate + 1, -78]],
   ];
   const position: number[] = [], uv: number[] = [];
   for (const line of lines) {

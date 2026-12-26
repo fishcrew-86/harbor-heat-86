@@ -140,13 +140,13 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const { city } = h.sim;
       for (const b of h.sim.staticColliders) {
         const hit = b.maxX > PORTAL.x0 && b.minX < PORTAL.x1 && b.maxZ > PORTAL.z0 && b.minZ < PORTAL.z1;
-        expect(!hit || b.minY > 6 || b.id.includes('barrier') || b.id.startsWith(TUNNELS_ID), `${b.id} stands in the lane`);
+        expect(!hit || b.minY > 2.9 || b.id.startsWith(TUNNELS_ID), `${b.id} stands in the lane`);
       }
-      for (const list of [city.decks, city.pillars, city.buildings]) for (const b of list) {
+      for (const b of [...city.pillars.filter((p) => p.baseY < 1), ...city.buildings]) {
         expect(b.x + b.width / 2 <= PORTAL.x0 || b.x - b.width / 2 >= PORTAL.x1 || b.z + b.depth / 2 <= PORTAL.z0 || b.z - b.depth / 2 >= PORTAL.z1, `${b.id} stands in the lane`);
       }
       const portal = node(h, 'portal');
-      const car = drive(h, 'truck', FENCE.x0 + 4, portal.z, portal.yaw);
+      const car = drive(h, 'truck', portal.x - 2, portal.z, portal.yaw);
       expect(roll(h, car, 1, 10, () => car.pos.x > PORTAL.x1 - 4) && car.health === car.maxHealth && car.pos.y < -5, `a truck should drive down the ramp to its foot (${show(car.pos)})`);
     },
   },

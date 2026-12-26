@@ -1,5 +1,6 @@
 import type { AgentState, BuildingDef, CityConfig, Vec3 } from '../data/types';
 import { getContainingInteriorBuilding, querySupportSurface } from '../sim/math';
+import { tunnelSupport } from '../sim/belowGround';
 import { stridePhase } from '../render/crewPose';
 
 /**
@@ -117,6 +118,8 @@ function deckSurface(id: string): FootSurface | 'interior' {
 export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
   const hit = querySupportSurface(city, pos.x, pos.z, pos.y);
   const inside = getContainingInteriorBuilding(city, pos);
+  const tunnel = city.tunnels && tunnelSupport(city.tunnels, pos.x, pos.z, pos.y, 0);
+  if (tunnel) return tunnel.ramp?.stairs ? 'pavement' : 'grass'; // dirt all the way down, concrete steps
   const indoors = (): FootSurface => (inside ? interiorFloor(inside) : 'tile');
   if (hit.ramp) {
     if (hit.ramp.stairs) return inside ? indoors() : 'metal'; // a grand stair indoors, a steel stair outside

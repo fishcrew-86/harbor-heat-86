@@ -190,6 +190,9 @@ function followRoadGraphToward(
   return backOff(vehicle, steerToward(vehicle, aimPast(vehicle, aimAlong(route, vehicle.pos), traffic), desiredSpeed, aggressive), traffic);
 }
 
+/** AI keeps to the street, also when who it is after went under it */
+const onStreet = (city: CityConfig, pos: Vec3): Vec3 => (isBelowGround(city, pos) ? { x: pos.x, y: 0, z: pos.z } : pos);
+
 /**
  * Street-following A* AI for Cyber-Precinct Police Cruisers, Autonomous Freight Vans,
  * and Hostile Street Crew Patrols.
@@ -232,7 +235,7 @@ export function computeBotVehicleInput(
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
       if (hunt?.wait && distXZ(vehicle.pos, hunt.pos) < 7) return IDLE_CMD;
-      return followRoadGraphToward(city, vehicle, hunt?.pos ?? lastSeen ?? localAgent.pos, chaseSpeed, heat >= HEAT.aggressive, [], traffic, TUNNEL_COST);
+      return followRoadGraphToward(city, vehicle, hunt?.pos ?? onStreet(city, lastSeen ?? localAgent.pos), chaseSpeed, heat >= HEAT.aggressive, [], traffic);
     }
     if (zones.length) {
       bot.botState = 'search';
@@ -241,11 +244,13 @@ export function computeBotVehicleInput(
       const sweep = Math.floor(elapsedSec/10);
       const zone = zones[(unit + Math.floor(sweep/2)) % zones.length];
       const deep = isBelowGround(city, zone.pos);
-      const nodes = city.roadGraph.filter(n => !n.footOnly && (n.zone === 'tunnel') === deep && Math.hypot(n.x-zone.pos.x, n.z-zone.pos.z) <= zone.radius);
+      // someone below is waited for at the ways out: nobody drives down there
+      const tops = new Set(deep ? city.tunnels!.flatMap((t) => t.exits.map((e) => e.roadNodeId)) : []);
+      const nodes = city.roadGraph.filter(n => !n.footOnly && n.zone !== 'tunnel' && (deep ? tops.has(n.id) : Math.hypot(n.x-zone.pos.x, n.z-zone.pos.z) <= zone.radius));
       // Keep a stable destination on approach. Sweep only inside the search area.
       const inside = distXZ(vehicle.pos, zone.pos) <= zone.radius;
       const node = nodes.length ? nodes[(unit + (inside ? sweep : 0)) % nodes.length] : undefined;
-      const goal = node ? { x: node.x, y: node.baseY ?? 0, z: node.z } : zone.pos;
+      const goal = node ? { x: node.x, y: node.baseY ?? 0, z: node.z } : onStreet(city, zone.pos);
       // The road can end just outside the circle. Cross the last few metres
       // at low speed and hold there rather than routing back onto the street.
       if (!node && distXZ(vehicle.pos, goal) <= zone.radius + 12) {

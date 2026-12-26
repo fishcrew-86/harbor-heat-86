@@ -8,6 +8,8 @@ import { buildSolidColliders, sampleRampSurface } from './math';
 import { findConnectedRoadPath } from './pathfinding';
 
 /** Earth over a ceiling, so that wheels and bodies on the street always find the street first */
+/** What starts this high over an opening is a floor above it, or stands on one: a truck gets under */
+const OVERHEAD = 2.9;
 const MIN_SLAB = 1.2;
 const FLUSH = 0.03;
 /** How far outside an edge its wall or its neighbour is looked for */
@@ -26,7 +28,7 @@ export function validateTunnels(city: CityConfig): SpatialIssue[] {
   const issues: SpatialIssue[] = [];
   const seen = new Set<string>();
   const solids = buildSolidColliders({ ...city, tunnels: undefined });
-  const props = streetLayout(city).props.flatMap((p) => propColliderBox(p) ?? []);
+  const props = streetLayout(city).props.flatMap((p) => propColliderBox(p) ?? []).filter((b) => b.minY < OVERHEAD);
   const roads = city.roads.map((r) => ({ id: r.id, minX: r.x - r.width / 2, maxX: r.x + r.width / 2, minZ: r.z - r.depth / 2, maxZ: r.z + r.depth / 2 }));
   const streetY = (x: number, z: number) => (city.terrain ? sampleHeightfield(city.terrain, x, z)?.y : 0) ?? -Infinity;
   for (const t of city.tunnels) check(t);
@@ -94,7 +96,7 @@ export function validateTunnels(city: CityConfig): SpatialIssue[] {
         const lowest = Math.min(0, ...heightsAt(x, z));
         if (streetY(x, z) > FLUSH || streetY(x, z) < lowest - FLUSH) report('TUNNEL_OPENING_UNEVEN', o.id, 'must lie in flat, dry ground at y 0');
       }
-      const over = [...solids.filter((b) => b.minY < TUNNEL_CLEAR_HEIGHT), ...props].find((b) => overlap(o, b)) ??
+      const over = [...solids.filter((b) => b.minY < OVERHEAD), ...props].find((b) => overlap(o, b)) ??
         roads.find((r) => overlap(o, r, SIDEWALK_W));
       if (over) report('TUNNEL_OPENING_BLOCKED', o.id, `has ${over.id} over it`);
     }
