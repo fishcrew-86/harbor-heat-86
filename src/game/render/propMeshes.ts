@@ -1,8 +1,13 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PropAssetId, PropInstance } from '../data/propLibrary';
+import { artParts, hasArt } from './artModels';
+import { nearInstances } from './nearDetail';
+import { streetMaterial, streetPropModels } from './streetArt';
 
 /**
- * How each prop-library asset looks: a list of parts (box, cylinder or bush) in the asset's own frame
+ * How each prop-library asset looks. The Blender models in streetArt.ts are drawn when they have loaded; these parts
+ * stand in when they haven't. A list of parts (box, cylinder or bush) in the asset's own frame
  * (+Z toward the kerb, y = 0 at its base). Every part of every asset is one InstancedMesh, so the whole
  * library costs a few dozen draw calls and any single prop can be moved or tipped over (`setPose`).
  *
@@ -100,6 +105,9 @@ function partGeometry(part: Part): THREE.BufferGeometry {
   return g;
 }
 
+/** A hydrant is a few pixels tall from here. The city has hundreds of props, so the rest are left out. */
+const PROP_RANGE = 180;
+
 export interface PropMeshes {
   group: THREE.Group;
   /** Place one prop's parts with this world matrix (its standing pose is translate(x, y, z) · rotateY(yaw)). */
@@ -112,37 +120,63 @@ export interface PropMeshes {
 export function buildPropMeshes(instances: readonly PropInstance[], materials: Record<PropMaterialKey, THREE.Material>): PropMeshes {
   const group = new THREE.Group();
   group.name = 'prop-library';
-  const slots = new Map<string, { mesh: THREE.InstancedMesh; index: number }[]>();
+  const slots = new Map<string, { place: (index: number, world: THREE.Matrix4) => void; index: number }[]>();
   const byId = new Map(instances.map((p) => [p.id, p]));
   const rest = (p: PropInstance, out: THREE.Matrix4) => out.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z);
   const mtx = new THREE.Matrix4();
+  const draw = (name: string, geometry: THREE.BufferGeometry, mat: THREE.Material, owners: readonly PropInstance[], casts: boolean) => {
+    const mesh = new THREE.InstancedMesh(geometry, mat, owners.length);
+    mesh.name = name;
+    mesh.castShadow = casts;
+    mesh.receiveShadow = true;
+    const place = nearInstances(mesh, PROP_RANGE);
+    owners.forEach((p, i) => {
+      place(i, rest(p, mtx));
+      let list = slots.get(p.id);
+      if (!list) slots.set(p.id, (list = []));
+      list.push({ place, index: i });
+    });
+    group.add(mesh);
+  };
+  const models = new Map<string, { owners: PropInstance[]; tint: ReturnType<typeof streetPropModels>[number]['tint'] }>();
+  for (const p of instances) for (const { model, tint } of streetPropModels(p)) {
+    if (!hasArt(model)) continue;
+    const m = models.get(model);
+    if (m) m.owners.push(p);
+    else models.set(model, { owners: [p], tint });
+  }
+  for (const [model, { owners, tint }] of models)
+    for (const { geometry, finish } of artParts(model, tint)) draw(`${owners[0].asset}:${finish}`, geometry, streetMaterial(finish), owners, finish !== 'glass' && finish !== 'glow');
+  const modelled = new Set(slots.keys());
   for (const [asset, parts] of Object.entries(PROP_PARTS) as [PropAssetId, Part[]][]) {
+    // Merge same-material parts with identical variant masks into a single InstancedMesh per asset
+    const buckets = new Map<string, { matKey: PropMaterialKey; variants: number[] | undefined; parts: Part[] }>();
     for (const part of parts) {
-      const owners = instances.filter((p) => p.asset === asset && (!part.variants || part.variants.includes(p.variant)));
+      const key = `${part.mat}|${part.variants ? part.variants.join(',') : '*'}`;
+      let b = buckets.get(key);
+      if (!b) buckets.set(key, (b = { matKey: part.mat, variants: part.variants, parts: [] }));
+      b.parts.push(part);
+    }
+    for (const bucket of buckets.values()) {
+      const owners = instances.filter((p) => p.asset === asset && !modelled.has(p.id) && (!bucket.variants || bucket.variants.includes(p.variant)));
       if (!owners.length) continue;
-      const mat = materials[part.mat];
-      const mesh = new THREE.InstancedMesh(partGeometry(part), mat, owners.length);
-      mesh.name = `${asset}:${part.mat}`;
-      mesh.castShadow = !(mat as THREE.MeshStandardMaterial).transparent;
-      mesh.receiveShadow = true;
-      owners.forEach((p, i) => {
-        mesh.setMatrixAt(i, rest(p, mtx));
-        let list = slots.get(p.id);
-        if (!list) slots.set(p.id, (list = []));
-        list.push({ mesh, index: i });
+      const mat = materials[bucket.matKey];
+      const geos = bucket.parts.map((part) => {
+        const g = partGeometry(part);
+        const nonIdx = g.index ? g.toNonIndexed() : g;
+        if (nonIdx !== g) g.dispose();
+        return nonIdx;
       });
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      group.add(mesh);
+      const mergedGeo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      if (geos.length > 1) for (const g of geos) g.dispose();
+      if (!mergedGeo) continue;
+      draw(`${asset}:${bucket.matKey}`, mergedGeo, mat, owners, !(mat as THREE.MeshStandardMaterial).transparent);
     }
   }
   return {
     group,
     setPose(id, world) {
-      for (const { mesh, index } of slots.get(id) ?? []) {
-        mesh.setMatrixAt(index, world);
-        mesh.instanceMatrix.needsUpdate = true;
-      }
+      for (const { place, index } of slots.get(id) ?? []) place(index, world);
     },
     restPose(id, out) {
       const p = byId.get(id);

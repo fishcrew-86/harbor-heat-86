@@ -56,6 +56,34 @@ export class Perception {
   private readonly reportedMask = new WeakSet<Witness>();
   private readonly events: Stimulus[] = [];
 
+  /** Calls that were being made when the page was reloaded: those callers are gone, but the police still hear about it */
+  private readonly calls: { source: Vec3; identifies: boolean; remaining: number }[] = [];
+
+  /** The search as it stands, for a saved session (#565). Everyone calling about one event counts as one call. */
+  save(people: readonly Pedestrian[] = []) {
+    const calls = this.calls.map((call) => ({ ...call }));
+    for (const { call } of people) {
+      if (!call) continue;
+      const remaining = call.run + call.remaining;
+      const same = calls.find((c) => c.source === call.source);
+      if (same) Object.assign(same, { identifies: same.identifies || call.identifies, remaining: Math.min(same.remaining, remaining) });
+      else calls.push({ source: call.source, identifies: call.identifies, remaining });
+    }
+    const index = (zone?: SearchZone) => zone ? this.zones.indexOf(zone) : -1;
+    return { calls, zones: this.zones, tracked: index(this.tracked), alarm: index(this.alarmZone), unseen: this.unseen, lastCar: this.lastCar, usedCars: [...this.usedCars] };
+  }
+
+  restore(saved: ReturnType<Perception['save']>) {
+    this.zones.splice(0, Infinity, ...saved.zones);
+    this.calls.splice(0, Infinity, ...saved.calls);
+    this.tracked = this.zones[saved.tracked];
+    this.alarmZone = this.zones[saved.alarm];
+    this.unseen = saved.unseen;
+    this.lastCar = saved.lastCar;
+    this.usedCars.clear();
+    for (const id of saved.usedCars) this.usedCars.add(id);
+  }
+
   suspicion(witness: Witness): number {
     return this.levels.get(witness) ?? 0;
   }
@@ -95,6 +123,11 @@ export class Perception {
         zone.radius -= 15;
       }
       if (!zone.level) this.zones.splice(i, 1);
+    }
+    for (const call of [...this.calls]) {
+      if ((call.remaining -= dt) > 0) continue;
+      this.calls.splice(this.calls.indexOf(call), 1);
+      this.report(call.source, call.identifies);
     }
     for (const a of agents) {
       if (a.isPolice) this.observe(a, a.alive, dt, hour, world);

@@ -1,3 +1,4 @@
+import { rampProfile } from '../sim/math';
 import { frontWindowHoles, wallWithOpenings } from './shopInteriorKit';
 import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
@@ -21,18 +22,25 @@ import { dressWalkIn } from './walkInInterior';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
+import { dressLoanShark } from './loanSharkOffice';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
+import { dressExteriors, exitBridgeParts, gantryParts, hasExteriorArt, serviceBridgeParts, type BuiltBuilding } from './exteriorArt';
 import { buildStorefrontSignage, buildExitBridgeGantry } from './signCharacter';
 import { onSidewalk, rectOf, SIDEWALK_TOP, streetLayout, pedestrianCrossings } from '../data/streetLayout';
 import { propPose, type PropFallState } from './propMeshes';
 import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { keepCockpitsDry } from './boatMesh';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
+import { lampPart, StreetArt } from './streetArt';
 import { buildAsciiBillboards } from './asciiBillboard';
-import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, createWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
+import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
+import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
+import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -55,11 +63,19 @@ export interface BuiltCityScene {
   hideoutBooms: HideoutDressing['booms'];
   updateHideoutBooms: HideoutDressing['updateBooms'];
   billboardGroup: THREE.Group;
-  updateBillboards: (elapsedSec: number) => void;
+  billboardScreens: THREE.Mesh[];
+  dynamicRoots: THREE.Object3D[];
+  /** Shown and hidden, or moved, as the game runs */
+  comeAndGo: THREE.Object3D[];
+  updateBillboards: (elapsedSec: number, cameraPos?: THREE.Vector3) => void;
   /** Draw knocked-over street props lying where they fell (and standing again once they respawn) */
   updateProps: (bodies: readonly PropFallState[]) => void;
   /** Hide street litter patches that have been scooped into a garbage bag */
   updateLitter: (collectedIds: readonly string[]) => void;
+  /** Cullable interior detail groups kept separate from outer static batching */
+  interiorGroups: THREE.Group[];
+  /** Toggle interior detail groups based on distance from the camera to each building AABB */
+  updateInteriors: (cameraPos: THREE.Vector3, maxDistance: number) => void;
 }
 
 function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshStandardMaterial {
@@ -69,6 +85,13 @@ function flatMat(color: number, roughness = 0.82, metalness = 0.08): THREE.MeshS
     metalness,
     flatShading: true,
   });
+}
+
+/** A `flatMat` with a ground texture over its colour; the mesh needs `applyWorldTopUVs(..., GROUND_UV)` */
+function groundMatOf(color: number, map: THREE.Texture | null): THREE.MeshStandardMaterial {
+  const m = flatMat(color, 0.94, 0.02);
+  m.map = map;
+  return m;
 }
 
 /**
@@ -102,7 +125,7 @@ function createSignTexture(title: string, subtitle?: string, bgHex = '#1e3a5f', 
   ctx.fillStyle = '#f8fafc';
   ctx.textAlign = 'center';
   ctx.font = `bold ${titleSize}px monospace`;
-  ctx.fillText(title, 256, subtitle ? 58 : 76, 472);
+  ctx.fillText(title, 256, subtitle ? 58 : 64 + titleSize * 0.36, 472);
 
   if (subtitle) {
     ctx.fillStyle = '#fcd34d';
@@ -156,23 +179,20 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
   const hw = ramp.width * 0.5;
   const hl = ramp.length * 0.5;
 
-  const L0 = [-hw, 0, -hl];
-  const R0 = [hw, 0, -hl];
-  const L1b = [-hw, 0, hl];
-  const R1b = [hw, 0, hl];
-  const L1t = [-hw, h, hl];
-  const R1t = [hw, h, hl];
+  const kicker = ramp.category === 'stunt' || ramp.category === 'canal_stunt';
+  const steps = kicker ? 16 : 1;
+  const at = (i: number) => ({ z: -hl + ramp.length * i / steps, y: rampProfile(ramp, i / steps).rise });
 
   const positions: number[] = [];
-  const pushTri = (a: number[], b: number[], c: number[]) => positions.push(...a, ...b, ...c);
-  pushTri(L0, L1t, R1t);
-  pushTri(L0, R1t, R0);
-  pushTri(L1b, R1b, R1t);
-  pushTri(L1b, R1t, L1t);
-  pushTri(L0, L1b, L1t);
-  pushTri(R0, R1t, R1b);
-  pushTri(L0, R0, R1b);
-  pushTri(L0, R1b, L1b);
+  const pushQuad = (a: number[], b: number[], c: number[], d: number[]) => positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (let i = 0; i < steps; i++) {
+    const p = at(i), q = at(i + 1);
+    pushQuad([-hw, p.y, p.z], [-hw, q.y, q.z], [hw, q.y, q.z], [hw, p.y, p.z]); // the slope
+    pushQuad([-hw, 0, p.z], [-hw, 0, q.z], [-hw, q.y, q.z], [-hw, p.y, p.z]); // both sides
+    pushQuad([hw, 0, p.z], [hw, p.y, p.z], [hw, q.y, q.z], [hw, 0, q.z]);
+  }
+  pushQuad([-hw, 0, hl], [hw, 0, hl], [hw, h, hl], [-hw, h, hl]); // the tall end
+  pushQuad([-hw, 0, -hl], [hw, 0, -hl], [hw, 0, hl], [-hw, 0, hl]); // underneath
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -183,29 +203,23 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
   wedge.receiveShadow = true;
   group.add(wedge);
 
-  const slopeLen = Math.hypot(ramp.length, h);
-  const slopeAngle = Math.atan2(h, ramp.length);
-  const stripeGroup = new THREE.Group();
-  stripeGroup.position.set(0, h * 0.5 + 0.02, 0);
-  stripeGroup.rotation.x = -slopeAngle;
-
-  const curbGeo = new THREE.BoxGeometry(0.28, 0.08, slopeLen);
   const curbMat = flatMat(ramp.stripeColor, 0.55, 0.15);
-  const leftCurb = new THREE.Mesh(curbGeo, curbMat);
-  leftCurb.position.set(-hw + 0.16, 0.03, 0);
-  const rightCurb = new THREE.Mesh(curbGeo, curbMat);
-  rightCurb.position.set(hw - 0.16, 0.03, 0);
-  stripeGroup.add(leftCurb, rightCurb);
-
-  const barCount = ramp.category === 'stunt' || ramp.category === 'canal_stunt' ? 4 : 3;
-  for (let i = 0; i < barCount; i++) {
-    const frac = -0.32 + (i / Math.max(1, barCount - 1)) * 0.72;
-    const barW = ramp.category === 'garage' || ramp.category === 'return' ? ramp.width * 0.38 : ramp.width * 0.62;
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(barW, 0.025, 0.55), curbMat);
-    bar.position.set(0, 0.015, frac * slopeLen);
-    stripeGroup.add(bar);
+  /** Lays a strip along the slope around `t`, lifted a little off it */
+  const lay = (width: number, thick: number, length: number, x: number, t: number, lift: number) => {
+    const { rise, slope } = rampProfile(ramp, t);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(width, thick, length), curbMat);
+    strip.position.set(x, rise + lift, -hl + ramp.length * t);
+    strip.rotation.x = -Math.atan(slope);
+    group.add(strip);
+  };
+  for (let i = 0; i < steps; i++) {
+    const p = at(i), q = at(i + 1);
+    const length = Math.hypot(q.z - p.z, q.y - p.y) + (kicker ? 0.02 : 0);
+    for (const x of [-hw + 0.16, hw - 0.16]) lay(0.28, 0.08, length, x, (i + 0.5) / steps, 0.05);
   }
-  group.add(stripeGroup);
+  const barCount = kicker ? 4 : 3;
+  const barW = ramp.width * (kicker ? 0.62 : 0.38);
+  for (let i = 0; i < barCount; i++) lay(barW, 0.025, 0.55, 0, 0.18 + (i / (barCount - 1)) * 0.72, 0.035);
 
   group.position.set(ramp.x, ramp.baseY, ramp.z);
   group.rotation.y = Math.atan2(ramp.dirX, ramp.dirZ);
@@ -215,7 +229,7 @@ function createSolidRampMesh(ramp: RampDef): THREE.Group {
 /**
  * Renders a hollow walkable Hero Interior building with open doorway, lintel, interior floor & landmark furniture.
  */
-function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.Group {
+function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interiorVolumes: InteriorCullVolume[]): THREE.Group {
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
   const intr = b.interior!;
@@ -284,7 +298,13 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
     const [run, thick] = turnC ? [sx, sz] : [sz, sx];
     const front = dressShop && v > 0 && thick === t ? wallWithOpenings([-run / 2, run / 2, -sy / 2, sy / 2], frontWindowHoles(b).map(([x0, x1, y0, y1]) => [x0 - u, x1 - u, y0 - cy, y1 - cy]), thick) : null;
     front?.rotateY(shopYaw);
-    const m = new THREE.Mesh(front ?? new THREE.BoxGeometry(sx, sy, sz), wallMat);
+    const geo = front ?? new THREE.BoxGeometry(sx, sy, sz);
+    if (cy - sy * 0.5 <= 0.1) {
+      const ao = { minY: -sy * 0.5, height: sy, bottomFactor: 0.74 };
+      if (front) bakeLinearAO(geo, ao);
+      else bakeVerticalAO(geo, { ...ao, aoHeight: Math.min(2.2, sy * 0.45) });
+    }
+    const m = new THREE.Mesh(geo, wallMat);
     m.position.set(cx, cy, cz);
     m.castShadow = true;
     m.receiveShadow = true;
@@ -349,12 +369,13 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
     }
   }
   // a hangar is lit by its own white striplights, not tinted by its trim colour (#234)
-  const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
+  const interiorLight = new THREE.PointLight(intr.role === 'hangar' ? 0xfff1dc : intr.role === 'hideout' ? new THREE.Color(b.accentColor ?? 0xffc878).lerp(new THREE.Color(0xfff1dc), 0.8) : b.accentColor ?? 0xffc878, detailed ? 4 : 18, 26, 1.6);
   interiorLight.position.set(0, Math.min(h - 0.8, 3.6), 0);
   // the laundromat, the fence and the lab light themselves, under ceilings that hang near this height
   if (intr.dressing !== 'laundromat' && intr.dressing !== 'fence' && intr.dressing !== 'synchem_lab' && !dressShop) group.add(interiorLight);
 
   // Role-specific interior landmarks
+  const shellCount = group.children.length;
   if (intr.role === 'quick_stop') {
     if (dressShop) {
       const room = new THREE.Group();
@@ -413,10 +434,12 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
       const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), dressShop && rotY === 0 ? clearGlass : glass);
       wg.add(pane);
       pane.userData.shopGlass = id;
+      pane.userData.glassPane = true;
       if (dressShop && rotY === 0) {
         const glow = new THREE.Mesh(new THREE.PlaneGeometry(w, h), nightGlow);
         glow.position.z = 0.05;
         glow.userData.shopGlass = id;
+        glow.userData.glassGlow = true;
         wg.add(glow);
         // brightest against the wall and fading outward: half of the round falloff, its centre on the wall
         const fan = new THREE.PlaneGeometry(w * 1.7, 3.6);
@@ -463,13 +486,22 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
         mul.position.set(mx, 0, 0.02);
         wg.add(mul);
       }
-      // Subtle angled glass reflection streaks so windows unmistakably read as glass in daylight
+      // Subtle angled glass reflection streaks merged into one mesh per window
+      const streakGeos: THREE.BufferGeometry[] = [];
+      const streakMat4 = new THREE.Matrix4();
+      const streakQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -0.35));
       for (const [sx, sw] of [[-w * 0.22, 0.22], [-w * 0.08, 0.09], [w * 0.2, 0.18]] as const) {
-        const streak = new THREE.Mesh(new THREE.PlaneGeometry(sw, h * 0.78), sheenMat);
-        streak.position.set(sx, 0, 0.055);
-        streak.rotation.z = -0.35;
-        wg.add(streak);
+        const sg = new THREE.PlaneGeometry(sw, h * 0.78);
+        streakMat4.compose(new THREE.Vector3(sx, 0, 0.055), streakQuat, new THREE.Vector3(1, 1, 1));
+        sg.applyMatrix4(streakMat4);
+        streakGeos.push(sg);
+      }
+      const mergedStreaks = mergeGeometries(streakGeos, false);
+      for (const sg of streakGeos) sg.dispose();
+      if (mergedStreaks) {
+        const streak = new THREE.Mesh(mergedStreaks, sheenMat);
         streak.userData.shopGlass = id;
+        wg.add(streak);
       }
       storefront.add(wg);
     }
@@ -522,6 +554,9 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig): THREE.G
     dressHideoutInterior(group, b);
   }
 
+  const vol = extractInteriorDetails(group, b, shellCount);
+  if (vol) interiorVolumes.push(vol);
+
   return group;
 }
 
@@ -539,14 +574,23 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
     }
   }
   // Facade sign on the south (+z) face and, for wide towers, the east face.
+  // Over the doors of a walk-in building it fits between the entrance canopy and the roof band.
+  const over = (side: DoorSide, w: number, y: number): [w: number, y: number] => {
+    const foot = b.height - (b.roofDriveable ? 0.75 : 1.3);
+    if (b.interior?.dressing !== 'walk_in' || b.interior.doorSide !== side || y - w / 8 > 3.4) return [w, y];
+    const h = Math.min(w / 4, foot - 3.4);
+    return [h * 4, Math.max(3.4 + h / 2, Math.min(y, foot - h / 2))];
+  };
   const signW = Math.min(b.width - 2, 14);
   if (signW >= 5 && b.height >= 6 && !b.noNeonSign) {
-    const sign = createNeonSign(b.name, col, signW);
-    sign.position.set(0, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4), b.depth / 2 + 0.15);
+    const [w, y] = over('south', signW, Math.min(b.height - 2.5, 5.2 + (seed % 3) * 2.4));
+    const sign = createNeonSign(b.name, col, w);
+    sign.position.set(0, y, b.depth / 2 + 0.15);
     group.add(sign);
     if (b.depth - 2 >= 5) {
-      const side = createNeonSign(b.name, col2, Math.min(b.depth - 2, 14));
-      side.position.set(b.width / 2 + 0.15, Math.min(b.height - 2.5, 4.6 + (seed % 4) * 2), 0);
+      const [sideW, sideY] = over('east', Math.min(b.depth - 2, 14), Math.min(b.height - 2.5, 4.6 + (seed % 4) * 2));
+      const side = createNeonSign(b.name, col2, sideW);
+      side.position.set(b.width / 2 + 0.15, sideY, 0);
       side.rotation.y = Math.PI / 2;
       group.add(side);
     }
@@ -576,9 +620,9 @@ function addGable(group: THREE.Group, b: BuildingDef): void {
   group.add(houseRoof);
 }
 
-function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
+function createBuildingMesh(b: BuildingDef, city: CityConfig, interiorVolumes: InteriorCullVolume[]): THREE.Group {
   const walkIn = b.interior?.dressing === 'walk_in' ? walkInOf(b.id) : undefined;
-  if (b.interior && !walkIn) return createHollowInteriorBuilding(b, city);
+  if (b.interior && !walkIn) return createHollowInteriorBuilding(b, city, interiorVolumes);
 
   const group = new THREE.Group();
   group.position.set(b.x, b.baseY, b.z);
@@ -589,13 +633,29 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
     dressWalkIn(group, b, walkIn);
     holdStill(group);
   }
-  const bodyGeo = new THREE.BoxGeometry(b.width, b.height - from, b.depth);
-  applyWindowUVs(bodyGeo, b.width, b.height - from, b.depth);
+  const bodyH = b.height - from;
+  const minY = -bodyH * 0.5 - from; // the street, so a walk-in's upper floors aren't shaded like a ground floor
+  const bodyGeo = new THREE.BoxGeometry(b.width, bodyH, b.depth, 1, !b.houseRoof && b.height > 8 ? 2 : 1, 1);
+  applyWindowUVs(bodyGeo, b.width, bodyH, b.depth);
   if (from) {
     const uv = bodyGeo.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < 24; i++) if (i < 8 || i > 15) uv.setY(i, uv.getY(i) + from / 28);
+    const normal = bodyGeo.attributes.normal;
+    for (let i = 0; i < uv.count; i++) if (Math.abs(normal.getY(i)) < 0.5) uv.setY(i, uv.getY(i) + from / 28);
   }
-  const bodyMat = b.houseRoof ? flatMat(b.color, 0.91) : createWindowMaterial(b.color, 1.25);
+  let bodyMat: THREE.MeshStandardMaterial;
+  if (b.houseRoof) {
+    bakeVerticalAO(bodyGeo, { minY, height: b.height, bottomFactor: 0.74, aoHeight: Math.min(2.4, b.height * 0.5) });
+    bodyMat = flatMat(b.color, 0.93, 0.02);
+  } else {
+    bakeVerticalAO(bodyGeo, {
+      minY,
+      height: b.height,
+      bottomFactor: 0.72,
+      aoHeight: Math.min(7.5, b.height * 0.45),
+      tint: new THREE.Color(eraGrade(b.color)),
+    });
+    bodyMat = getSharedWindowMaterial(1.25);
+  }
   const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.position.y = (b.height + from) * 0.5;
   body.castShadow = true;
@@ -604,7 +664,9 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
 
   if (!b.houseRoof && !walkIn) {
     const lobbyH = Math.min(3.2, b.height * 0.45);
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.width + 0.14, lobbyH, b.depth + 0.14), flatMat(0x3a3e45, 0.88, 0.1));
+    const plinthGeo = new THREE.BoxGeometry(b.width + 0.14, lobbyH, b.depth + 0.14);
+    bakeVerticalAO(plinthGeo, { minY: -lobbyH * 0.5, height: lobbyH, bottomFactor: 0.68, aoHeight: lobbyH * 0.7 });
+    const plinth = new THREE.Mesh(plinthGeo, flatMat(0x3a3e45, 0.92, 0.04));
     plinth.position.y = lobbyH * 0.5;
     plinth.receiveShadow = true;
     group.add(plinth);
@@ -701,7 +763,7 @@ function createBuildingMesh(b: BuildingDef, city: CityConfig): THREE.Group {
     pad.position.y = b.height + 0.02;
     pad.receiveShadow = true;
     group.add(pad);
-  } else if (b.hasRoofDetails && !b.crownHeight) {
+  } else if (b.hasRoofDetails && !b.crownHeight && !hasExteriorArt()) {
     const hvacMat = flatMat(0x6e747c, 0.75, 0.2);
     const box1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.6, 2.8), hvacMat);
     box1.position.set(-b.width * 0.22, b.height + 0.8, -b.depth * 0.15);
@@ -721,7 +783,7 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
   const steelMat = flatMat(0x475569, 0.55, 0.5);
   const hw = g.spanWidth * 0.5;
   const topY = g.height + 1.25;
-  for (const sx of [-hw, hw]) {
+  for (const sx of hasExteriorArt() ? [] : [-hw, hw]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, topY, 0.55), steelMat);
     leg.position.set(sx, topY * 0.5, 0);
     leg.castShadow = true;
@@ -732,7 +794,7 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
 
   const beam = new THREE.Mesh(new THREE.BoxGeometry(g.spanWidth + 0.6, 0.45, 0.45), steelMat);
   beam.position.set(0, topY, 0);
-  group.add(beam);
+  if (!hasExteriorArt()) group.add(beam);
 
   const hexStr = `#${g.color.toString(16).padStart(6, '0')}`;
   const tex = createSignTexture(g.label, g.sublabel, hexStr);
@@ -748,7 +810,7 @@ function createStreetGantryMesh(g: StreetGantryDef): THREE.Group {
 
   // Hanger brackets linking the suspended sign board cleanly up to the overhead beam
   const hangerH = topY - (boardY + 1.15);
-  for (const hx of [-boardW * 0.35, boardW * 0.35]) {
+  for (const hx of hasExteriorArt() ? [] : [-boardW * 0.35, boardW * 0.35]) {
     const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.18, Math.max(0.1, hangerH), 0.18), steelMat);
     hanger.position.set(hx, boardY + 1.15 + hangerH * 0.5, 0);
     group.add(hanger);
@@ -843,14 +905,15 @@ function createScaffoldingBridgeMesh(br: BridgeDef): THREE.Group {
  * Renders a City Exit Bridge spanning the Harbor Canal with towering Green/Red Status Light Gantry
  * and deployable Police Roadblock Barricades!
  */
-function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: BridgeVisualHandle } {
+function createCityExitBridgeMesh(br: BridgeDef, roadMat: THREE.MeshStandardMaterial): { group: THREE.Group; handle: BridgeVisualHandle } {
   const group = new THREE.Group();
-  const deckMat = flatMat(br.color, 0.9, 0.05);
   const concreteMat = flatMat(0x8a8f98, 0.88, 0.08);
   const steelMat = flatMat(0x374151, 0.55, 0.5);
 
   // Flush bridge road deck (top strictly at y = 0.015 matching roads!)
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(br.lengthX, br.thickness, br.widthZ), deckMat);
+  const deckGeo = new THREE.BoxGeometry(br.lengthX, br.thickness, br.widthZ);
+  applyWorldTopUVs(deckGeo, br.x, br.z, 8);
+  const deck = new THREE.Mesh(deckGeo, roadMat);
   deck.position.set(br.x, -br.thickness * 0.5 + 0.015, br.z);
   deck.receiveShadow = true;
   group.add(deck);
@@ -864,7 +927,7 @@ function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: 
   }
 
   // Concrete side jersey barriers
-  for (const side of [-1, 1]) {
+  for (const side of hasExteriorArt() ? [] : [-1, 1]) {
     const bx = br.x + side * (br.lengthX * 0.5 - 0.32);
     const barrier = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.05, br.widthZ), concreteMat);
     barrier.position.set(bx, 0.525, br.z);
@@ -911,21 +974,29 @@ function createCityExitBridgeMesh(br: BridgeDef): { group: THREE.Group; handle: 
 }
 
 function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig): void {
-  const positions: number[] = [];
-  const colors: number[] = [];
   const naturalDistricts = city.districts.filter((district) => district.naturalGround);
   const stone = new THREE.Color(eraGrade(0x9a9992));
   const grass = new THREE.Color(eraGrade(0x777b52));
   const mud = new THREE.Color(eraGrade(0x766953));
   const landColor = new THREE.Color();
-  const indices: number[] = [];
+
+  const vertCount = field.rows * field.columns;
+  const vx = new Float32Array(vertCount);
+  const vy = new Float32Array(vertCount);
+  const vz = new Float32Array(vertCount);
+  const cr = new Float32Array(vertCount);
+  const cg = new Float32Array(vertCount);
+  const cb = new Float32Array(vertCount);
+
   for (let row = 0; row < field.rows; row++) {
     for (let column = 0; column < field.columns; column++) {
       const cell = row * field.columns + column;
       const x = field.minX + column * field.cellSize;
       const y = field.heights[cell];
       const z = field.minZ + row * field.cellSize;
-      positions.push(x, y, z);
+      vx[cell] = x;
+      vy[cell] = y;
+      vz[cell] = z;
       const district = naturalDistricts.find((area) => x >= area.minX && x <= area.maxX && z >= area.minZ && z <= area.maxZ);
       landColor.copy(stone);
       if (district) {
@@ -933,24 +1004,112 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
         const blend = Math.min(1, distanceToEdge / 12);
         landColor.lerp(y < city.waterY + 1.3 ? mud : grass, blend);
       }
-      colors.push(landColor.r, landColor.g, landColor.b);
-      if (row + 1 < field.rows && column + 1 < field.columns) {
-        const below = cell + field.columns;
-        indices.push(cell, below, cell + 1, cell + 1, below, below + 1);
+      cr[cell] = landColor.r;
+      cg[cell] = landColor.g;
+      cb[cell] = landColor.b;
+    }
+  }
+
+  // paved yards show their slabs; natural districts show earth and grass
+  const [pavedMat, soilMat] = [getPavingMap(), getSoilMap()].map((map) => {
+    const m = groundMatOf(0xffffff, map);
+    m.color.set(0xffffff);
+    m.vertexColors = true;
+    return m;
+  });
+  const isNatural = (cell: number) => naturalDistricts.some((area) => vx[cell] >= area.minX && vx[cell] <= area.maxX && vz[cell] >= area.minZ && vz[cell] <= area.maxZ);
+
+  const CHUNK_QUADS = 30;
+  const BLOCK_QUADS = 10;
+  const maxRows = field.rows - 1;
+  const maxCols = field.columns - 1;
+
+  for (let cr0 = 0; cr0 < maxRows; cr0 += CHUNK_QUADS) {
+    const crEnd = Math.min(cr0 + CHUNK_QUADS, maxRows);
+    for (let cc0 = 0; cc0 < maxCols; cc0 += CHUNK_QUADS) {
+      const ccEnd = Math.min(cc0 + CHUNK_QUADS, maxCols);
+      const positions: number[] = [];
+      const colors: number[] = [];
+      const paved: number[] = [];
+      const natural: number[] = [];
+      const localIndex = new Map<number, number>();
+      const pushVert = (cell: number): number => {
+        const hit = localIndex.get(cell);
+        if (hit !== undefined) return hit;
+        const idx = positions.length / 3;
+        positions.push(vx[cell], vy[cell], vz[cell]);
+        colors.push(cr[cell], cg[cell], cb[cell]);
+        localIndex.set(cell, idx);
+        return idx;
+      };
+
+      for (let r0 = cr0; r0 < crEnd; r0 += BLOCK_QUADS) {
+        const r1 = Math.min(r0 + BLOCK_QUADS, crEnd);
+        for (let c0 = cc0; c0 < ccEnd; c0 += BLOCK_QUADS) {
+          const c1 = Math.min(c0 + BLOCK_QUADS, ccEnd);
+          const ref = r0 * field.columns + c0;
+          const y0 = vy[ref];
+          const rRef = cr[ref];
+          const gRef = cg[ref];
+          const bRef = cb[ref];
+          let flatUniform = true;
+          for (let r = r0; r <= r1 && flatUniform; r++) {
+            for (let c = c0; c <= c1; c++) {
+              const cell = r * field.columns + c;
+              if (
+                Math.abs(vy[cell] - y0) >= 1e-4 ||
+                Math.abs(cr[cell] - rRef) + Math.abs(cg[cell] - gRef) + Math.abs(cb[cell] - bRef) >= 1e-3
+              ) {
+                flatUniform = false;
+                break;
+              }
+            }
+          }
+          const indices = isNatural(ref) || isNatural(r1 * field.columns + c1) ? natural : paved;
+          if (flatUniform) {
+            const tl = pushVert(r0 * field.columns + c0);
+            const bl = pushVert(r1 * field.columns + c0);
+            const tr = pushVert(r0 * field.columns + c1);
+            const br = pushVert(r1 * field.columns + c1);
+            indices.push(tl, bl, tr, tr, bl, br);
+          } else {
+            for (let r = r0; r < r1; r++) {
+              for (let c = c0; c < c1; c++) {
+                const cell = r * field.columns + c;
+                const below = cell + field.columns;
+                const tl = pushVert(cell);
+                const bl = pushVert(below);
+                const tr = pushVert(cell + 1);
+                const br = pushVert(below + 1);
+                indices.push(tl, bl, tr, tr, bl, br);
+              }
+            }
+          }
+        }
+      }
+
+      if (!paved.length && !natural.length) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setIndex([...paved, ...natural]);
+      geometry.computeVertexNormals();
+      applyWorldTopUVs(geometry, 0, 0, GROUND_UV);
+      for (const [indices, material] of [[paved, pavedMat], [natural, soilMat]] as const) {
+        if (!indices.length) continue;
+        const part = paved.length && natural.length ? geometry.clone() : geometry;
+        part.setIndex(indices);
+        part.computeBoundingSphere();
+        part.computeBoundingBox();
+        const ground = new THREE.Mesh(part, material);
+        ground.receiveShadow = true;
+        ground.castShadow = false;
+        ground.matrixAutoUpdate = false;
+        ground.updateMatrix();
+        root.add(ground);
       }
     }
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const groundMat = flatMat(0xffffff, 0.94, 0.02);
-  groundMat.color.set(0xffffff);
-  groundMat.vertexColors = true;
-  const ground = new THREE.Mesh(geometry, groundMat);
-  ground.receiveShadow = true;
-  root.add(ground);
 }
 
 function createDrapedRoad(road: RoadDef, field: Heightfield, material: THREE.Material): THREE.Mesh {
@@ -975,6 +1134,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const root = new THREE.Group();
   const secretBeacons: THREE.Mesh[] = [];
   const bridgeHandles = new Map<string, BridgeVisualHandle>();
+  const interiorVolumes: InteriorCullVolume[] = [];
 
   const fullW = city.worldHalfX * 2 + 40;
 
@@ -994,11 +1154,24 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   // Harbor Canal Blue Water Plane (strictly tucked inside perimeter seawalls)
+  const waterMaps = getWaterMaps();
+  const canalZ = city.terrain ? 0 : (city.canalMinZ + city.canalMaxZ) * 0.5;
+  const waterGeo = new THREE.BoxGeometry(city.worldHalfX * 2, 0.6, city.terrain ? city.worldHalfZ * 2 : city.canalMaxZ - city.canalMinZ + 4);
+  applyWorldTopUVs(waterGeo, 0, canalZ, 18);
   const canalWater = new THREE.Mesh(
-    new THREE.BoxGeometry(city.worldHalfX * 2, 0.6, city.terrain ? city.worldHalfZ * 2 : city.canalMaxZ - city.canalMinZ + 4),
-    new THREE.MeshStandardMaterial({ color: 0x0b2a4a, roughness: 0.18, metalness: 0.6, emissive: 0x0a3a66, emissiveIntensity: 0.55 })
+    waterGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0x0b2a4a,
+      roughness: waterMaps ? 1.0 : 0.18,
+      roughnessMap: waterMaps?.roughnessMap ?? null,
+      bumpMap: waterMaps?.bumpMap ?? null,
+      bumpScale: 0.12,
+      metalness: 0.64,
+      emissive: 0x0a3a66,
+      emissiveIntensity: 0.40,
+    })
   );
-  canalWater.position.set(0, city.waterY - 0.3, city.terrain ? 0 : (city.canalMinZ + city.canalMaxZ) * 0.5);
+  canalWater.position.set(0, city.waterY - 0.3, canalZ);
   keepCockpitsDry(canalWater.material);
   root.add(canalWater);
 
@@ -1024,7 +1197,14 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   // 2. Asphalt road network + center dashed markings
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.88, metalness: 0.02 });
+  const asphalt = getAsphaltMaps();
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: asphalt ? 0xffffff : 0x3a3a3e,
+    map: asphalt?.map ?? null,
+    roughness: 0.96,
+    roughnessMap: asphalt?.roughnessMap ?? null,
+    metalness: 0.02,
+  });
   const lineMat = overlay(flatMat(0xd9be6c, 0.7, 0.05), 1);
   const dirtMat = flatMat(0x8e785c, 0.94);
   const crossings = pedestrianCrossings(city);
@@ -1039,6 +1219,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     const geometry = road.shape === 'circle'
       ? new THREE.CylinderGeometry(road.width / 2, road.width / 2, 0.025, 40)
       : new THREE.BoxGeometry(road.width, 0.025, road.depth);
+    if (road.surface !== 'dirt') applyWorldTopUVs(geometry, road.x, road.z, 8);
     const rMesh = new THREE.Mesh(geometry, road.surface === 'dirt' ? dirtMat : roadMat);
     rMesh.position.set(road.x, 0.0125, road.z);
     rMesh.receiveShadow = true;
@@ -1133,9 +1314,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   for (const g of city.gantries) {
     root.add(createStreetGantryMesh(g));
   }
+  const streetArt = new StreetArt();
   for (const sign of city.wayfindingSigns ?? []) {
     if (isReplacedByBakuWayfinding(sign.label)) continue;
-    const texture = createSignTexture(sign.label, sign.sublabel, sign.color);
+    // a plate with only a unit's number on it fills the board
+    const texture = createSignTexture(sign.label, sign.sublabel, sign.color, sign.sublabel ? 32 : 76);
     if (!texture) continue;
     const faceHeight = sign.width / 3.4;
     const group = new THREE.Group();
@@ -1146,6 +1329,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
       new THREE.MeshBasicMaterial({ map: texture }),
     );
     board.position.y = sign.pos.y - sign.baseY;
+    if (streetArt.sign(sign)) {
+      group.add(board);
+      root.add(group);
+      continue;
+    }
     const backing = new THREE.Mesh(new THREE.PlaneGeometry(sign.width, faceHeight), flatMat(0x465056, 0.7));
     backing.position.set(0, board.position.y, -0.025);
     backing.rotation.y = Math.PI;
@@ -1161,13 +1349,13 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   // 4. Buildings (solid towers + 5 hollow walkable Hero Interiors)
-  for (const b of city.buildings) {
-    root.add(createBuildingMesh(b, city));
-  }
+  const built: BuiltBuilding[] = city.buildings.map((b) => ({ b, group: createBuildingMesh(b, city, interiorVolumes) }));
+  root.add(...built.map(({ group }) => group));
 
   // 5. Garage Decks, Pillars, Parapets
   for (const d of city.decks) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), flatMat(d.color, 0.88, 0.05));
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), groundMatOf(d.color, d.id.endsWith('_lawn') ? getSoilMap() : getPavingMap()));
+    applyWorldTopUVs(slab.geometry, d.x, d.z, GROUND_UV);
     slab.position.set(d.x, d.topY - d.thickness * 0.5, d.z);
     slab.castShadow = true;
     slab.receiveShadow = true;
@@ -1199,7 +1387,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (br.kind === 'service') {
       root.add(createScaffoldingBridgeMesh(br));
     } else {
-      const built = createCityExitBridgeMesh(br);
+      const built = createCityExitBridgeMesh(br, roadMat);
       root.add(built.group);
       bridgeHandles.set(br.id, built.handle);
     }
@@ -1222,7 +1410,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (fn.kind === 'recycling') {
       // City Hall community-service signboard on two posts
       const postMat = flatMat(0x3f4650);
-      for (const side of [-1, 1]) {
+      if (!streetArt.serviceBoard(fn.x, fn.baseY, fn.z - 3.4)) for (const side of [-1, 1]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), postMat);
         post.position.set(fn.x + side * 2.6, fn.baseY + 2.1, fn.z - 3.4);
         post.castShadow = true;
@@ -1264,6 +1452,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
+    if (streetArt.prop(prop)) continue; // trees, fences, benches, containers and the like, modelled in Blender
     if (prop.kind === 'lamp') {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, prop.height, 6), flatMat(prop.color, 0.7, 0.4));
       pole.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1346,6 +1535,26 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
         shrub.castShadow = true;
         root.add(shrub);
       }
+    } else if (/_(paving|driveway)$/.test(prop.id)) {
+      // a yard's concrete, and the tarmac lane let into it between two concrete edges
+      const lane = prop.id.endsWith('_driveway') && asphalt;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), lane ? groundMatOf(0xffffff, asphalt.map) : groundMatOf(prop.color, getPavingMap()));
+      applyWorldTopUVs(slab.geometry, prop.x, prop.z, GROUND_UV);
+      slab.position.set(prop.x, prop.baseY + prop.height / 2, prop.z);
+      slab.receiveShadow = true;
+      root.add(slab);
+      if (!lane) continue;
+      const rim = 0.2;
+      const concrete = flatMat(0x9a978f, 0.94, 0.02);
+      for (const [w, d, dx, dz] of [
+        [rim, prop.depth, -prop.width / 2, 0], [rim, prop.depth, prop.width / 2, 0],
+        [prop.width + rim, rim, 0, -prop.depth / 2], [prop.width + rim, rim, 0, prop.depth / 2],
+      ]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(w, prop.height + 0.02, d), concrete);
+        edge.position.set(prop.x + dx, prop.baseY + (prop.height + 0.02) / 2, prop.z + dz);
+        edge.receiveShadow = true;
+        root.add(edge);
+      }
     } else {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(prop.width, prop.height, prop.depth), flatMat(prop.color, 0.82, 0.12));
       mesh.position.set(prop.x, prop.baseY + prop.height * 0.5, prop.z);
@@ -1356,10 +1565,12 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     }
   }
 
+  streetArt.build(root);
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
+  root.add(dressLoanShark(city)); // the loan shark's desk and signs (#317)
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
-  const lighting = createStreetLighting(city);
+  const lighting = createStreetLighting(city, lampPart);
   root.add(lighting.group);
   root.add(createDistantSkyline(city));
 
@@ -1390,6 +1601,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
       ring.visible =
         (!wp || Math.hypot(ring.position.x - wp.x, ring.position.z - wp.z) > 1.5) &&
         Math.hypot(ring.position.x - from.x, ring.position.z - from.z) > 4.5 &&
+        Math.hypot(ring.position.x - from.x, ring.position.z - from.z) <= 140 &&
         !vehicles.some((v) => Math.hypot(ring.position.x - v.pos.x, ring.position.z - v.pos.z) < 7);
 
     if (wp) {
@@ -1425,6 +1637,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   const asciiBillboards = buildAsciiBillboards(city.buildings);
   root.add(asciiBillboards.group);
   root.add(buildBakuWayfindingProps(city));
+  // last, so the parts go round everything that is already on a wall or a roof
+  if (hasExteriorArt()) root.add(dressExteriors(root, city, built, [
+    ...city.gantries.flatMap(gantryParts),
+    ...city.bridges.flatMap((br) => (br.kind === 'service' ? serviceBridgeParts(br) : exitBridgeParts(br, br.gantryZ ?? br.z, br.lengthX * 0.5 + 0.3, 14))),
+  ]));
 
   const updateLitter = (collectedIds: readonly string[]) => {
     const set = new Set(collectedIds);
@@ -1439,9 +1656,14 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     updateNodeRings,
     bridgeHandles,
     billboardGroup: asciiBillboards.group,
+    billboardScreens: asciiBillboards.screens,
+    dynamicRoots: [waypointPad],
+    comeAndGo: [waypointPad, ...nodeRings, ...dressing.litterGroups.values()],
     updateBillboards: asciiBillboards.update,
     updateProps,
     updateLitter,
+    interiorGroups: interiorVolumes.map((v) => v.group),
+    updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
     hideoutBooms: hideoutDressing.booms,
     updateHideoutBooms: hideoutDressing.updateBooms,
   };

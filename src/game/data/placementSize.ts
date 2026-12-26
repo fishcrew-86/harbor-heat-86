@@ -1,5 +1,6 @@
 import { ESSENTIALS, isEssential } from './essentials';
 import { isPrinter, PRINTER_SIZE } from './itemConfig';
+import { RAT_PEN } from './ratPen';
 import type { ItemKind } from './types';
 
 export function placementSize(kind: ItemKind): [number, number, number] {
@@ -12,9 +13,11 @@ export function placementSize(kind: ItemKind): [number, number, number] {
     case 'tool_locker': return [0.9, 1.65, 0.55];
     case 'power_cooler': return [0.58, 0.74, 0.46];
     case 'jewelry_bag': return [0.62, 0.36, 0.36];
+    case 'rat_pen': return RAT_PEN.size;
     case 'vault_duffel': return [0.64, 0.34, 0.34];
     case 'freight_pallet': return [1.1, 0.56, 0.9];
     case 'cyber_stash': return [0.46, 0.28, 0.36];
+    case 'organ_cooler': return [0.48, 0.33, 0.3];
     case 'lab_sample': return [0.4, 0.3, 0.26];
     default: return [0.44, 0.34, 0.36];
   }

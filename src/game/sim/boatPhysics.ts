@@ -26,6 +26,7 @@ export function stepBoatPhysics(
   city: CityConfig,
   colliders: SolidBox[],
   dt: number,
+  onMapEdge?: (v: VehicleState) => void,
 ): void {
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   const elapsed = (swellClock.get(v.id) ?? 0) + dt;
@@ -78,6 +79,7 @@ export function stepBoatPhysics(
     v.pos.x = next.x;
     v.pos.z = next.z;
   } else {
+    if (!inside) onMapEdge?.(v);
     const impact = Math.hypot(v.vel.x, v.vel.z);
     v.vel.x *= -0.15;
     v.vel.z *= -0.15;

@@ -20,10 +20,10 @@ export interface PrinterModel {
 
 const shared = new Map<string, THREE.MeshStandardMaterial>();
 /**
- * Paint shared by every printer. The hideout's lamps hang behind most machines, so a faint glow of the paint's own
+ * Paint shared by every hideout machine. The hideout's lamps hang behind most machines, so a faint glow of the paint's own
  * colour keeps the near side readable; it rises a little after dark.
  */
-function std(color: number, roughness = 0.7, metalness = 0.05): THREE.MeshStandardMaterial {
+export function paint(color: number, roughness = 0.7, metalness = 0.05): THREE.MeshStandardMaterial {
   const key = `${color}|${roughness}|${metalness}`;
   let mat = shared.get(key);
   if (!mat) {
@@ -87,7 +87,7 @@ function loadBody(kind: PrinterKind): Promise<THREE.Group> {
         return;
       }
       const { name, color, roughness } = mesh.material as THREE.MeshStandardMaterial;
-      mesh.material = std(color.getHex(), roughness, name === 'steel' ? 0.7 : 0.05);
+      mesh.material = paint(color.getHex(), roughness, name === 'steel' ? 0.7 : 0.05);
     });
     return scene;
   }));
@@ -102,8 +102,8 @@ const SPIN: Record<string, ['x' | 'z', number]> = { roller: ['x', 1], idler: ['x
 /** 1986 counterfeiting kit: a desktop press, a floor-standing press and a two-tower offset press (ADR-019, #287, #294). */
 export function createPrinterModel(kind: PrinterKind): PrinterModel {
   const root = new THREE.Group();
-  const bill = std(0x5f9c68, 0.85);
-  const band = std(0xf0e6b4, 0.8);
+  const bill = paint(0x5f9c68, 0.85);
+  const band = paint(0xf0e6b4, 0.8);
   const lamp = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.4 });
 
   const box = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
@@ -116,7 +116,7 @@ export function createPrinterModel(kind: PrinterKind): PrinterModel {
   const moving: { part: THREE.Object3D; axis: 'x' | 'z'; dir: number }[] = [];
   const webs: { uv: THREE.BufferAttribute; start: Float32Array }[] = [];
   const [w, h, d] = PRINTER_SIZE[kind];
-  const standIn = box(std(0xded5bb), w, h * 0.6, d * 0.8, 0, h * 0.3, -d * 0.1); // until the body loads, or if it can't
+  const standIn = box(paint(0xded5bb), w, h * 0.6, d * 0.8, 0, h * 0.3, -d * 0.1); // until the body loads, or if it can't
   loadBody(kind).then(
     (body) => {
       root.remove(standIn);

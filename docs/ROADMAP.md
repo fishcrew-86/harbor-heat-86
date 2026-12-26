@@ -42,14 +42,14 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [ ] Add a lightweight feature-module hook list so new features add only 1–2 lines to `simulation.ts`.
 3. **Hideout `[U]` cutover (`#313`):**
    - [x] Every usable item and counter opens its own `[E]` screen; the `[U]` Hideout Terminal is gone (`#542`).
-   - [ ] In-person Loan Shark payment (`#317`). Until then the phone's Wallet pays the debt.
+   - [x] In-person Loan Shark payment (`#317`), at the back of the pawn shop in Chrome Alley (ADR-033).
 4. **Wire combat & heat ladder (`#47`):**
    - [ ] Plug in `onFootAI.ts`, actual player health damage from cops/gangs, all 5 heat levels (#47, including the police helicopter and citywide lockdown), gangs shooting back, and hospital recovery (on top of existing bust/impound/raid code).
 5. **Wire heists & street orders (`#20`, `#365`, `#3`):**
    - [ ] Plug `heistEngine.ts` + Search Zone alarms into Harbor Credit Bank (the one full Big Score).
-   - [ ] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20).
+   - [x] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20, #564). Opening the back room for more is still to do.
    - [ ] Heist cut vote with Lock In (ADR-032).
-   - [ ] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
+   - [x] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
 6. **Connect client to Colyseus (`#25`, `#238`):**
    - [ ] Replace/delete `roomSync.ts` and connect the client to the persistent Colyseus server.
    - [ ] Wire minimal passenger enter/ride/exit (no turrets or mid-flight dropper roles yet).
@@ -62,15 +62,15 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [ ] **Map & Site placements:** Add **Hospital** & **Loan Shark** Site nodes (placeholders on existing buildings are fine until dedicated art lands), move `front_laundromat`'s `counter` inside the building, and add 4–6 district Alley Dead-Drop placements (beyond `drop_chrome`).
 - [ ] **Bank interior prep:** Add utilitarian ADR-020 interior mezzanine + missing Site nodes (`breach`, `getaway`, `guard_*`, `camera_*`) to `harborBank.ts` / `bankInterior.ts`. *(Do not over-polish firefight cover inside the `24×18 m` footprint — `#242` rescales it post-MVP.)*
 - [ ] **Continuous time (ADR-025):** remove the Outskirts clock pause, make a day about 24 minutes, freeze everything an offline player owns or owes. Touches `economy.ts`, `fleet.ts`, `hud.ts` and `simulation.ts`, so treat it as `core-hub`.
-- [ ] **Resume session (ADR-025):** reloading or reconnecting within two real hours puts the player back where they were, with their carried items and active jobs.
+- [x] **Resume session (ADR-025):** reloading or reconnecting within two real hours puts the player back where they were, with their carried items and active jobs.
 - [ ] **Smuggling hazards:** radar ceiling and Coast Guard patrol boats (`#452`, `#456`), then wire them into the game.
-- [ ] **First session:** join screen, pause/settings menu with a controls screen, and a skippable chain of welcome texts on the burner phone.
+- [x] **First session:** join screen, pause/settings menu with a controls screen, and a skippable chain of welcome texts on the burner phone.
 - [ ] **Performance:** hold the frame rate bar below; measure early, before police and multiplayer add load.
 - [ ] **Cargo weight scalar (`#7`):** Add `weightKg` in `itemConfig.ts`, `maxCargoKg` in `vehicleConfig.ts`, and a simple mass-ratio handling scalar in `vehiclePhysics.ts` & `planePhysics.ts` (accel/brake/turn/climb).
 - [ ] **Verify smuggler plane runs (`#6` / `#263`):** Verify existing offshore bush-plane runs end-to-end and fix any hard blockers.
 - [ ] **Standalone `src/game/sim/onFootAI.ts` (+ unit tests):** Stateless on-foot cop/guard loop (`patrol → LOS → Search Zone inspect / chase / shoot`) behind a thin interface so ADR-029 can replace it post-MVP. *(Note: `botAI.ts` is currently vehicle-only.)*
 - [ ] **Standalone `src/game/sim/heistEngine.ts` (+ unit tests):** Big Score state machine (2–3 randomized micro-nodes, fail-forward quiet → Search Zone → loud escalation, greed-curve extra loot bags) + lightweight Quick Stop template, bound strictly to ADR-020 Site nodes.
-- [ ] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
+- [x] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
 - [ ] **Colyseus `server/` scaffold (`#25`, `#227`):** Crew-code room, persistent disk save loader, 8-bay offline Hideout ownership, and message validators.
 - [ ] **Remote peer & passenger visuals (`#342`, `#238`):** Render remote friends on foot via `crewMeshes.ts` (replacing hardcoded sedan rig in `entityMeshes.ts`) + add passenger seat transforms to cars, vans, boats, and bush plane.
 - [ ] **Regression & co-op scenarios (`scenarios.ts`):** Play-Your-Way checks (Freight, Taxi, Fishing, AI Fleet, Dirty → Clean Laundering `#21`) + 2–3 client headless co-op smoke test + launcher/Docker updates.
@@ -109,7 +109,8 @@ Once the MVP Exit Gate is locked, expand each system in this order:
    - [ ] **Security Keycard Cloning (`#14`, `#24`):** Cyber Bench cloning for vault shortcuts, locked crates & black-market sale.
    - [ ] **CSGO-Style Locked Crates (`#15`):** Animated reel/reveal for rare loot, parts, cards, or scrap.
    - [ ] **Shady Trading Card Shop (`#16`):** Genuine vs. counterfeit/weighted packs, precision scale & UV check, bluffing.
-   - [ ] **Rat Ranching (`#395`) & Bio/Organ Transport (`#396`) & Hireable NPC Runners/Techs (`#5` remaining half).**
+   - [x] **Rat Ranching (`#395`):** Breed rats in a Rat Pen, box them up and sell them on the laptop.
+   - [ ] **Bio/Organ Transport (`#396`) & Hireable NPC Runners/Techs (`#5` remaining half).**
 2. **Engine & World Upgrades:**
    - [ ] **ADR-029:** Swap Mistreevous/Yuka AI behind the Phase 1 `onFootAI.ts` interface.
    - [ ] **ADR-030:** Jolt Physics (`#405`).

@@ -1,3 +1,6 @@
+import type { RadioSetting } from './radioStations';
+import type { RatPenState } from './ratPen';
+
 export interface Vec3 {
   x: number;
   y: number;
@@ -35,8 +38,11 @@ export type ItemKind =
   | 'moving_box'
   | 'moving_crate'
   | 'power_cooler'
+  | 'rat_pen'
   | 'smuggle_crate'
-  | 'lab_sample';
+  | 'lab_sample'
+  | 'organ_cooler'
+  | 'street_package';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters';
 
@@ -145,8 +151,6 @@ export interface RampDef {
   width: number;
   dirX: number;
   dirZ: number;
-  /** Launch multiplier tuning the arc vector off the ramp lip */
-  launchImpulse: number;
   solidBase: boolean;
   stairs?: boolean;
   color: number;
@@ -313,6 +317,8 @@ export interface RoadGraphNode {
   zone: 'city' | 'outskirts' | 'bridge';
   bridgeId?: string;
   neighbors: string[];
+  /** On the road network, but not a stop on anyone's patrol round */
+  offPatrol?: boolean;
 }
 
 /** A sliding keycard door inside a building. Its normal points at the less secure side; leaving is always free. */
@@ -502,9 +508,18 @@ export interface VehicleState {
   rpm: number;
   /** Air control: the player's W/S nose tilt while airborne (radians, + = nose down); 0 on the ground (#135) */
   airTilt: number;
-  /** Landing thump: suspension compression (m, + = body sunk) and its rate; visual only (#135) */
-  suspension: number;
-  suspensionVel: number;
+  /** The gas has been held since before take-off, so it doesn't tip the nose (#515) */
+  gasHeld?: boolean;
+  /** Bot drivers: seconds spent pushing against something without moving; below zero while backing away */
+  wedged?: number;
+  /** Seconds left of coming down from a jump, while the second axle follows the first (#515) */
+  landing?: number;
+  /** How fast the body is pitching, leaning and turning (radians a second, #515) */
+  pitchVel: number;
+  rollVel: number;
+  yawVel: number;
+  /** How far each wheel sits above (+) or hangs below its resting place in the body (m): front pair, then rear pair */
+  wheelTravel: number[];
   drifting: boolean;
   grounded: boolean;
   health: number;
@@ -519,6 +534,8 @@ export interface VehicleState {
   impactFlash: number;
   /** A plane's engine power setting, 0..1, which the throttle keys raise and lower (#255) */
   power?: number;
+  /** What its radio is tuned to; unset until someone gets in (#404) */
+  radio?: RadioSetting;
 }
 
 export interface AgentState {
@@ -633,6 +650,10 @@ export interface PlacedHideoutItem {
   z: number;
   yaw: number;
   printer?: PrinterState;
+  /** For Rat Pens (#395) */
+  ratPen?: RatPenState;
+  /** Litter in a Community Service bag */
+  trashCount?: number;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -641,6 +662,9 @@ export interface PlaceableInventoryItem {
   kind: ItemKind;
   value: number;
   printer?: PrinterState;
+  ratPen?: RatPenState;
+  /** Litter in a Community Service bag */
+  trashCount?: number;
 }
 
 /** Live ghost preview state while the player is in Hideout Placement Mode (#220, ADR-022). */
@@ -662,7 +686,7 @@ export interface PlacementPreviewState {
   rangeRadiusM: number | null;
 }
 
-export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker'
+export type StoreProduct = UtilityToolId | GunItemKind | PrinterKind | 'fleet_screen' | 'power_cooler' | 'tool_locker' | 'rat_pen'
   | Extract<ItemKind, 'bed_mid' | 'bed_top' | 'shoebox' | 'lockbox' | 'strongbox'> | `suppressor:${GunItemKind}`;
 
 export interface StoreOrder {
@@ -688,6 +712,7 @@ export interface FleetContract {
 }
 
 export interface MovingPackage {
+  packedOn?: { week: number; day: number };
   origin: string;
   kind: 'moving_box' | 'moving_crate';
   furniture: PlaceableInventoryItem[];
@@ -701,6 +726,8 @@ export interface CareerEconomyState {
   gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
   schemaVersion?: number;
   nextIdSeq?: number;
+  /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
+  kept?: Record<string, unknown[]>;
   moving?: MovingPackage[];
   order?: StoreOrder;
   laptopGranted?: boolean;
@@ -708,6 +735,10 @@ export interface CareerEconomyState {
   /** Secret stashes whose cash was paid, and whose crate was taken: each once per career (#476) */
   paidSecretIds?: string[];
   takenSecretCrateIds?: string[];
+  /** The work day each secret stash was last emptied, counted from the start of the career (#23) */
+  secretEmptied?: Record<string, number>;
+  /** Quick Stop tills you know were emptied, and how long until each can be robbed again (#564) */
+  tills?: Record<string, { readyIn: number; visit: number; by?: string }>;
   week: number;
   day: number; // 1..5
   lastWeekSummary: string | null;
@@ -756,6 +787,8 @@ export interface CareerEconomyState {
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
   vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
+  /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
+  radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];
   powerCapacity: number;
   powerUsed: number;
@@ -776,10 +809,14 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  /** The first-job texts on the phone (#563): phone opened yet, and the last one read. Missing means none are due. */
+  welcome?: { opened: boolean; read: number };
   freightCompleted: number;
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;
+  /** Texts and open street orders on the burner phone (#3) */
+  streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */
@@ -833,6 +870,8 @@ export interface PlayerInput {
   aimDir: Vec3 | null;
   recover: boolean;
   lockCar: boolean;
+  /** Turn the radio's dial: -1 back, +1 on (#404) */
+  tuneRadio?: number;
   selectSlot: number | null;
   /** A plane's pitch (#255): +1 pulls the nose up, -1 pushes it down (mouse up/down, or R/F) */
   flightPitch?: number;

@@ -40,6 +40,11 @@ interface Spark {
  */
 export class GunFx {
   private readonly crosshair: HTMLDivElement;
+  /** Fully aimed down iron sights in first person: the gun's own sights are the aim, so the crosshair steps aside (hit markers still show) */
+  public sightsUp = false;
+  /** Fully aimed through a scope in first person: the screen becomes the scope view (the crosshair is its reticle) */
+  public scopedUp = false;
+  private readonly scope: HTMLDivElement;
   private lastSeq = -1;
   private lastLocalShotSec = -Infinity;
   /** When each gun last fired, by item id */
@@ -50,6 +55,8 @@ export class GunFx {
   private lastSuppressor: { gunId: string; state: ItemEntity['suppressor'] } | undefined;
   private hitMarkSec = -Infinity;
   private hitMarkKill = false;
+  /** Where your own shots leave when the gun you see isn't the body's (the first-person gun, #650) */
+  public localMuzzle: ((out: THREE.Vector3) => THREE.Vector3 | null) | null = null;
 
   /** One per pellet, all sharing a material */
   private readonly tracers: THREE.Mesh[] = [];
@@ -58,6 +65,9 @@ export class GunFx {
   private readonly flash: THREE.Mesh;
   private readonly flashLight: THREE.PointLight;
   private flashT0 = -Infinity;
+  /** The flash is sized for a gun seen from the chase camera; the first-person gun is under a metre away */
+  private flashScale = 1;
+  private flashDrawnHere = true;
   private readonly sparks: Spark[] = [];
   private readonly sparkGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
   private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, fog: false });
@@ -77,6 +87,9 @@ export class GunFx {
     this.crosshair.className = 'hh-crosshair';
     this.crosshair.innerHTML = '<i class="hh-ch-dot"></i><i class="hh-ch-l"></i><i class="hh-ch-r"></i><i class="hh-ch-t"></i><i class="hh-ch-b"></i><i class="hh-ch-x"></i>';
     overlayRoot.appendChild(this.crosshair);
+    this.scope = document.createElement('div');
+    this.scope.className = 'hh-scope';
+    overlayRoot.prepend(this.scope); // first, so the HUD draws over the scope's dark surround
     const style = document.createElement('style');
     style.textContent = `
       .hh-crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 30; display: none; --gap: 9px; }
@@ -91,6 +104,11 @@ export class GunFx {
       .hh-crosshair.hh-hit .hh-ch-x { display: block; }
       .hh-crosshair.hh-kill .hh-ch-x { color: #ff4d4d; }
       .hh-crosshair.hh-aim { --gap: 5px; }
+      .hh-crosshair.hh-sights i:not(.hh-ch-x) { display: none; }
+      .hh-scope { position: absolute; inset: 0; pointer-events: none; display: none;
+        background: radial-gradient(circle at 50% 50%, transparent 0, transparent 41vh, #0b0d10 41.6vh, #0b0d10 43vh, rgba(4,5,7,0.96) 43.4vh); }
+      .hh-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 82vh; height: 82vh; transform: translate(-50%, -50%); border-radius: 50%;
+        box-shadow: inset 0 0 6vh rgba(0,0,0,0.55); }
       .hh-crosshair.hh-hip i:not(.hh-ch-x) { opacity: 0.75; }
     `;
     overlayRoot.appendChild(style);
@@ -123,7 +141,7 @@ export class GunFx {
   }
 
   /** How the agent's rig should hold its gun this frame. */
-  public gunPose(agent: AgentState, snap: SimSnapshot, simSec: number): 'none' | 'concealed' | 'low' | 'aim' {
+  public gunPose(agent: AgentState, snap: Pick<SimSnapshot, 'items' | 'shotEvents'>, simSec: number): 'none' | 'concealed' | 'low' | 'aim' {
     if (agent.vehicleId) return 'none';
     if (agent.storeCrew) return agent.aiming && !agent.pose ? 'aim' : 'none'; // holstered until they need it (#558)
     const heldId = agent.slots[agent.activeSlot];
@@ -160,6 +178,7 @@ export class GunFx {
     const pose = this.gunPose(me, snap, simSec);
     const visible = showCrosshair && !me.maskUp && pose !== 'none' && pose !== 'concealed' && me.alive;
     this.crosshair.style.display = visible ? 'block' : 'none';
+    this.scope.style.display = visible && this.scopedUp && me.aiming ? 'block' : 'none';
     if (visible) {
       const hitAge = simSec - this.hitMarkSec;
       const hit = hitAge >= 0 && hitAge < HIT_MARK_SEC;
@@ -167,11 +186,12 @@ export class GunFx {
       this.crosshair.classList.toggle('hh-kill', hit && this.hitMarkKill);
       this.crosshair.classList.toggle('hh-aim', Boolean(me.aiming));
       this.crosshair.classList.toggle('hh-hip', !me.aiming);
+      this.crosshair.classList.toggle('hh-sights', this.sightsUp && Boolean(me.aiming));
     }
   }
 
   public setVisible(visible: boolean): void {
-    if (!visible) this.crosshair.style.display = 'none';
+    if (!visible) this.crosshair.style.display = this.scope.style.display = 'none';
   }
 
   /**
@@ -281,7 +301,15 @@ export class GunFx {
     if (gun && local) this.cues = (ACTION_CUES[ev.gun] ?? []).map(([sec, sfx]) => ({ atSec: simSec + sec, sfx, gunId: gun.id, reload: false }));
     const rig = gun ? itemRigs.get(gun.id) : undefined;
     const mesh = rig?.root;
-    if (mesh?.visible) {
+    this.flashScale = 1;
+    // through the scope: no gun on screen, so no flash; the tracer starts well down range, clear of the scope view
+    const scopedShot = local && this.scopedUp;
+    if (scopedShot) {
+      this.flashScale = 0.5;
+    } else if (local && this.localMuzzle?.(from)) {
+      // first person: from the gun on screen, a flash to match; aimed, the gun hides its middle, so it is wider
+      this.flashScale = snap.localAgent.aiming ? 0.85 : 0.42;
+    } else if (mesh?.visible) {
       // The pose was set this frame, so refresh the world matrix before reading the muzzle from it.
       mesh.updateWorldMatrix(true, false);
       rig?.gun?.muzzle(from);
@@ -293,15 +321,21 @@ export class GunFx {
       tracer.userData.live = len > 0.05;
       if (!tracer.userData.live) return;
       tracer.position.copy(from);
+      // first person: start it clear of the gun on screen, which is drawn in front of everything
+      const lead = scopedShot ? Math.min(2, len / 2) : this.flashScale < 1 ? Math.min(0.25, len / 2) : 0;
       tracer.lookAt(this.tmpV2);
-      tracer.scale.set(1, 1, len);
+      tracer.translateZ(lead);
+      tracer.scale.set(1, 1, len - lead);
     });
     const to = this.tmpV2.copy(ev.to);
     this.flash.position.copy(from);
     this.flash.lookAt(to);
     this.flash.rotateZ(Math.random() * Math.PI);
     this.flashLight.position.copy(from);
+    // in first person the gun is right under the light: put it a metre down the shot, where it lights the scene, not the gun
+    if (this.flashScale < 1) this.flashLight.position.add(this.tmpS.copy(to).sub(from).normalize());
     this.flashT0 = ev.suppressed ? -Infinity : simSec; // a suppressor hides the flash
+    this.flashDrawnHere = this.flashScale === 1; // the first-person gun draws its own flash on its muzzle; only the light is ours
 
     for (const bullet of bullets) {
       if (bullet.hit === 'none') continue;
@@ -332,11 +366,12 @@ export class GunFx {
 
     const fa = simSec - this.flashT0;
     const flashOn = fa >= 0 && fa < FLASH_SEC;
-    this.flash.visible = flashOn;
-    this.flashLight.intensity = flashOn ? 11 * (1 - fa / FLASH_SEC) : 0;
+    this.flash.visible = flashOn && this.flashDrawnHere;
+    // a light under a metre from the lens would blow out the hands: dimmer in first person
+    this.flashLight.intensity = flashOn ? 11 * (this.flashScale < 1 ? 0.3 : 1) * (1 - fa / FLASH_SEC) : 0;
     if (flashOn) {
       (this.flash.material as THREE.MeshBasicMaterial).opacity = 1 - fa / FLASH_SEC;
-      this.flash.scale.setScalar(0.8 + fa * 8);
+      this.flash.scale.setScalar((0.8 + fa * 8) * this.flashScale);
     }
 
     for (let i = this.sparks.length - 1; i >= 0; i--) {
