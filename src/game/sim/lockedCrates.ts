@@ -28,8 +28,8 @@ export const RARITY_STYLE: Record<CrateRarity, { label: string; color: string }>
 /** Odds of each rarity, per crate tier. Each row sums to 1 (checked in a scenario). */
 export const CRATE_ODDS: Record<LockedCrateKind, Record<CrateRarity, number>> = {
   crate_dockside: { scrap: 0.55, street: 0.33, chrome: 0.1, prototype: 0.018, mythic: 0.002 },
-  crate_syndicate: { scrap: 0.3, street: 0.36, chrome: 0.24, prototype: 0.09, mythic: 0.01 },
-  crate_vault: { scrap: 0.12, street: 0.3, chrome: 0.34, prototype: 0.2, mythic: 0.04 },
+  crate_syndicate: { scrap: 0.53, street: 0.18, chrome: 0.17, prototype: 0.10, mythic: 0.02 },
+  crate_vault: { scrap: 0.51, street: 0.10, chrome: 0.14, prototype: 0.19, mythic: 0.06 },
 };
 
 export interface CrateLoot {

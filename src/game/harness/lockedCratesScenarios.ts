@@ -81,6 +81,12 @@ export const lockedCratesScenarios: LockedCrateScenario[] = [
       const key = DECRYPTER_KEY.costDirty;
       const rows: string[] = [];
       for (const tier of LOCKED_CRATE_KINDS) {
+        // Each item within a rarity is equally likely. A break-even roll is not a loss.
+        const lossChance = RARITIES.reduce((sum, rarity) => {
+          const pool = CRATE_LOOT[rarity];
+          return sum + CRATE_ODDS[tier][rarity] * pool.filter(item => item.value < key).length / pool.length;
+        }, 0);
+        expect(lossChance >= 0.51, tier + ' should lose the key cost more often than it breaks even or wins');
         const ev = expectedCrateValue(tier);
         const [lo, hi] = EV_BANDS[tier];
         rows.push(`${tier}: EV $${Math.round(ev).toLocaleString()} = ${(ev / key).toFixed(2)}x key ($${key}) · profit $${Math.round(ev - key).toLocaleString()}`);
