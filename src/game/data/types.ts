@@ -1,3 +1,4 @@
+import type { RadioSetting } from './radioStations';
 export interface Vec3 {
   x: number;
   y: number;
@@ -35,7 +36,8 @@ export type ItemKind =
   | 'moving_crate'
   | 'power_cooler'
   | 'smuggle_crate'
-  | 'lab_sample';
+  | 'lab_sample'
+  | 'street_package';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
@@ -142,8 +144,6 @@ export interface RampDef {
   width: number;
   dirX: number;
   dirZ: number;
-  /** Launch multiplier tuning the arc vector off the ramp lip */
-  launchImpulse: number;
   solidBase: boolean;
   stairs?: boolean;
   color: number;
@@ -499,9 +499,18 @@ export interface VehicleState {
   rpm: number;
   /** Air control: the player's W/S nose tilt while airborne (radians, + = nose down); 0 on the ground (#135) */
   airTilt: number;
-  /** Landing thump: suspension compression (m, + = body sunk) and its rate; visual only (#135) */
-  suspension: number;
-  suspensionVel: number;
+  /** The gas has been held since before take-off, so it doesn't tip the nose (#515) */
+  gasHeld?: boolean;
+  /** Bot drivers: seconds spent pushing against something without moving; below zero while backing away */
+  wedged?: number;
+  /** Seconds left of coming down from a jump, while the second axle follows the first (#515) */
+  landing?: number;
+  /** How fast the body is pitching, leaning and turning (radians a second, #515) */
+  pitchVel: number;
+  rollVel: number;
+  yawVel: number;
+  /** How far each wheel sits above (+) or hangs below its resting place in the body (m): front pair, then rear pair */
+  wheelTravel: number[];
   drifting: boolean;
   grounded: boolean;
   health: number;
@@ -516,6 +525,8 @@ export interface VehicleState {
   impactFlash: number;
   /** A plane's engine power setting, 0..1, which the throttle keys raise and lower (#255) */
   power?: number;
+  /** What its radio is tuned to; unset until someone gets in (#404) */
+  radio?: RadioSetting;
 }
 
 export interface AgentState {
@@ -687,6 +698,8 @@ export interface MovingPackage {
 export interface CareerEconomyState {
   schemaVersion?: number;
   nextIdSeq?: number;
+  /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
+  kept?: Record<string, unknown[]>;
   moving?: MovingPackage[];
   order?: StoreOrder;
   laptopGranted?: boolean;
@@ -742,6 +755,8 @@ export interface CareerEconomyState {
   storedRoadCars: Record<string, ItemEntity[]>;
   roadKey: string | null;
   vehicleCondition: Record<string, { health: number; hasRamBumper: boolean }>;
+  /** What your own vehicles' radios are tuned to, by vehicle id (#404) */
+  radioSettings?: Record<string, RadioSetting>;
   ownedFrontIds: string[];
   powerCapacity: number;
   powerUsed: number;
@@ -762,10 +777,14 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  /** The first-job texts on the phone (#563): phone opened yet, and the last one read. Missing means none are due. */
+  welcome?: { opened: boolean; read: number };
   freightCompleted: number;
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;
+  /** Texts and open street orders on the burner phone (#3) */
+  streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */
@@ -819,6 +838,8 @@ export interface PlayerInput {
   aimDir: Vec3 | null;
   recover: boolean;
   lockCar: boolean;
+  /** Turn the radio's dial: -1 back, +1 on (#404) */
+  tuneRadio?: number;
   selectSlot: number | null;
   /** A plane's pitch (#255): +1 pulls the nose up, -1 pushes it down (mouse up/down, or R/F) */
   flightPitch?: number;

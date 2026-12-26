@@ -203,7 +203,7 @@ export class ItemScreens {
       case 'key_rack': {
         const { cars } = sim.rackStatus();
         const hang = cars.find((v) => v.id === c.roadKey && !v.impounded && !v.fee);
-        const take = !c.roadKey && cars.find((v) => v.stored && !v.impounded);
+        const take = (!c.roadKey || c.impoundedVehicleIds.includes(c.roadKey)) && cars.find((v) => v.stored && !v.impounded);
         const car = hang ?? take;
         if (car && !this.put) main('key', hang ? 'Hang the key' : 'Take the key', false, car.id);
         break;
@@ -323,7 +323,12 @@ export class ItemScreens {
       case 'hidden_safe:take_cash': return sim.essentialAction('recover', '');
       case 'hidden_safe:take_item': return sim.hideoutTakeHidden(Number(key));
 
-      case 'fleet_screen:job': this.close(); return sim.dispatchAction('job');
+      case 'fleet_screen:job': {
+        const had = c.activeFreightJob?.id;
+        sim.dispatchAction('job');
+        if (c.activeFreightJob?.id !== had) this.close(); // otherwise it asks for a second press, or says why not
+        return;
+      }
       case 'fleet_screen:hire':
       case 'fleet_screen:pack': return sim.dispatchAction(action as 'hire' | 'pack');
       case 'fleet_screen:route': {

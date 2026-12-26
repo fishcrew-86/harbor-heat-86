@@ -143,6 +143,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 300,
     shortLabel: 'Sample Case',
   },
+  street_package: {
+    kind: 'street_package',
+    category: 'compact',
+    label: 'Street Package',
+    value: 1000,
+    colorHex: 0xb47846,
+    illicit: true,
+    bustFine: 200,
+    shortLabel: 'Street Package',
+  },
   vault_duffel: {
     kind: 'vault_duffel',
     category: 'bulk',
@@ -212,3 +222,9 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     shortLabel: 'Power Cooler',
   },
 };
+
+/** An item's name in a hand slot, which cuts off long ones. A label with an amount or a count in it stays as it is */
+export function handLabel(item: { kind: ItemKind; label: string }): string {
+  const usual = ITEM_TEMPLATES[item.kind];
+  return usual?.shortLabel && item.label === usual.label && !item.label.startsWith('$') ? usual.shortLabel : item.label;
+}

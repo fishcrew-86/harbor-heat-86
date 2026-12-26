@@ -30,7 +30,7 @@ export function setAsyncShaderPrewarmer(fn: ((object: THREE.Object3D) => Promise
 
 /**
  * Compiles shaders for an asynchronously loaded subtree before displaying it.
- * When `hide` is true, keeps the object hidden until `compileAsync` finishes.
+ * When `hide` is true, keeps the object hidden until they are ready.
  */
 export function prewarmAsyncSubtree(object: THREE.Object3D, hide = true, onReady?: () => void): void {
   if (!activePrewarmer) {
@@ -78,7 +78,12 @@ function primeSceneBuffers(
   getRenderTarget: () => THREE.WebGLRenderTarget | null,
 ): void {
   const saved: Array<[THREE.Object3D, boolean]> = [];
+  const far: THREE.Object3D[] = []; // small things hidden until you come near: sent now, not in the middle of a drive
   scene.traverse((obj) => {
+    if ((obj.userData.nearRange || obj.name === 'near-block') && !obj.visible) {
+      far.push(obj);
+      obj.visible = true;
+    }
     const anyObj = obj as THREE.Mesh;
     if (anyObj.isMesh || (obj as THREE.Points).isPoints || (obj as THREE.Line).isLine || (obj as THREE.Sprite).isSprite) {
       saved.push([obj, obj.frustumCulled]);
@@ -97,7 +102,30 @@ function primeSceneBuffers(
     renderer.setRenderTarget(prevRT);
     scratch?.dispose();
     for (const [obj, prevCulled] of saved) obj.frustumCulled = prevCulled;
+    for (const obj of far) obj.visible = false;
   }
+}
+
+/** A graphics driver slower than this is not worth waiting for: the rest compiles while you play */
+const PATIENCE_MS = 30_000;
+
+/**
+ * Waits until the graphics card has compiled these materials. three's own `compileAsync` never finishes when one of
+ * them is disposed meanwhile (a stand-in whose model has just loaded), and the game would hang on its first screen.
+ */
+export function shadersReady(renderer: Pick<THREE.WebGLRenderer, 'properties'>, materials: Set<THREE.Material>, patience = PATIENCE_MS): Promise<void> {
+  const started = performance.now();
+  return new Promise((resolve) => {
+    const check = (): void => {
+      for (const material of materials) {
+        const { currentProgram } = renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } };
+        if (!currentProgram || currentProgram.isReady()) materials.delete(material);
+      }
+      if (!materials.size || performance.now() - started > patience) resolve();
+      else setTimeout(check, 10);
+    };
+    check();
+  });
 }
 
 /**
@@ -117,17 +145,13 @@ export function createShaderWarmup(
     if (disposed) return Promise.resolve();
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(getRenderTarget());
-    let promise: Promise<unknown>;
     try {
-      promise = isRoot
-        ? renderer.compileAsync(scene, camera)
-        : renderer.compileAsync(target, camera, scene);
+      return shadersReady(renderer, isRoot ? renderer.compile(scene, camera) : renderer.compile(target, camera, scene));
     } catch {
-      renderer.setRenderTarget(prev);
       return Promise.resolve();
+    } finally {
+      renderer.setRenderTarget(prev);
     }
-    renderer.setRenderTarget(prev);
-    return promise.then(() => undefined).catch(() => undefined);
   };
 
   return {

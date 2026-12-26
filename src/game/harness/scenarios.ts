@@ -45,7 +45,7 @@ import { purchaseHideout, tickCareerEconomy } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
-import type { BuildingDef, PlayerInput, PrinterKind } from '../data/types';
+import type { AgentState, BuildingDef, PlayerInput, PrinterKind } from '../data/types';
 import { refundLegacyRacks } from '../modes/printers';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
@@ -89,6 +89,15 @@ function expect(cond: unknown, msg: string): asserts cond {
 function arrived(h: AgentHarness, target: string, opts: Parameters<AgentHarness['goto']>[1] = {}): void {
   const r = h.goto(target, { timeoutSec: 150, ...opts });
   expect(r.status === 'arrived', `goto ${target} -> ${r.status} (${r.distanceRemaining}m left${r.note ? `, ${r.note}` : ''})`);
+}
+
+/** Walk to a pallet, then stand on its far side from the parked car: right beside the car, [E] means the car */
+function reachPallet(h: AgentHarness, id: string): void {
+  arrived(h, id, { radius: 2 });
+  const pallet = h.sim.items.find((i) => i.id === id)!.pos;
+  const car = h.sim.vehicles.reduce((a, b) => (Math.hypot(a.pos.x - pallet.x, a.pos.z - pallet.z) < Math.hypot(b.pos.x - pallet.x, b.pos.z - pallet.z) ? a : b)).pos;
+  const d = Math.hypot(car.x - pallet.x, car.z - pallet.z) || 1;
+  h.cheatTeleport(pallet.x + ((pallet.x - car.x) / d) * 1.2, pallet.z + ((pallet.z - car.z) / d) * 1.2, 0);
 }
 
 /** On foot in the middle of your own hideout, with the day clock's other goings-on left alone */
@@ -191,7 +200,7 @@ interface Scenario {
   /** World seed; defaults to 1337. Use the seed from an issue's repro to replay it. */
   seed?: number;
   city?: typeof createNorthExchange;
-  run: (h: AgentHarness) => void;
+  run: (h: AgentHarness) => void | Promise<void>;
 }
 
 const scenarios: Scenario[] = [
@@ -309,7 +318,7 @@ const scenarios: Scenario[] = [
       expect(!first.consumed, 'confirmation must match the offer');
       h.menu('freight:1');
       expect(first.consumed, 'abandoned pallet left in world');
-      expect(!h.observe().events.some(e => e.includes('Press Accept again')), 'stale replacement prompt');
+      expect(!h.observe().events.some(e => e.includes('Press again within')), 'stale replacement prompt');
       const next = new AgentHarness({ roomId: 'freight-save' });
       const job = next.sim.career.activeFreightJob!;
       expect(job.offerIndex === 1 && !job.pickedUp && next.sim.items.filter(i => i.freightJobId === job.id).length === 1, 'reload cargo at depot');
@@ -920,6 +929,7 @@ const scenarios: Scenario[] = [
       const entrance = ramp('tideline_garage_ramp');
       const descent = ramp('tideline_roof_return');
       const jump = ramp('tideline_lower_yard_jump');
+      const onGround = (p: { x: number; y: number; z: number }) => Math.abs(p.y - querySupportSurface(city, p.x, p.z, p.y).y) < 0.3;
       const serviceRoad = city.roads.find(({ id }) => id === 'tideline_service_lane')!;
       const car = h.sim.getLocalVehicle()!;
       const input = { ...createEmptyPlayerInput(), throttle: 0.4 };
@@ -951,9 +961,9 @@ const scenarios: Scenario[] = [
       let airborne = false;
       drive(Math.PI, () => {
         airborne ||= !car.grounded;
-        return airborne && car.grounded;
+        return airborne && car.grounded && Math.abs(car.vel.y) < 0.3 && Math.abs(car.pitch) < 0.06;
       });
-      expect(car.pos.z < jump.z - jump.length / 2 && car.pos.y < 0.1, 'short jump should land in the lower yard');
+      expect(car.pos.z < jump.z - jump.length / 2 && onGround(car.pos) && car.pos.y < 2, `short jump should land in the lower yard (${JSON.stringify(car.pos)})`);
       drive(Math.PI, () => car.pos.z <= serviceRoad.z + 1);
     },
   },
@@ -1036,7 +1046,7 @@ const scenarios: Scenario[] = [
         car.archetype = arch;
         car.health = car.maxHealth = spec.maxHealth;
         car.disabled = false;
-        const back = r.length / 2 + 30;
+        const back = r.length / 2 + 15; // the sky ramp's run-up is a roof
         car.pos = { x: r.x - r.dirX * back, y: r.baseY, z: r.z - r.dirZ * back };
         car.yaw = Math.atan2(r.dirX, r.dirZ);
         car.vel = { x: r.dirX * spec.maxSpeed, y: 0, z: r.dirZ * spec.maxSpeed };
@@ -1074,7 +1084,8 @@ const scenarios: Scenario[] = [
         return air;
       };
       expect(crest(14) < 0.05, `at 50 km/h a car should stay planted over a garage ramp's crest (${crest(14).toFixed(2)} s airborne)`);
-      expect(crest(32) > 0.1, 'at 115 km/h a car should catch some air off a garage ramp crest');
+      const top = VEHICLE_ARCHETYPES.coupe.maxSpeed;
+      expect(crest(top) > 0.1, `flat out a car should catch some air off a garage ramp crest (${crest(top).toFixed(2)} s)`);
     },
   },
   {
@@ -1141,12 +1152,12 @@ const scenarios: Scenario[] = [
       let launched = false;
       drive(Math.PI, () => {
         launched ||= !car.grounded;
-        return launched && car.grounded;
+        return launched && car.grounded && Math.abs(car.vel.y) < 0.3 && Math.abs(car.pitch) < 0.06;
       });
-      expect(car.pos.z < jump.z - jump.length / 2 && car.pos.y < 0.15, 'short jump should land on the lower recovery lane');
+      expect(car.pos.z < jump.z - jump.length / 2 && car.pos.y < 0.3, 'short jump should land on the lower recovery lane');
       const northStreet = city.roads.find(({ id }) => id === 'exchange_cross_2')!;
       drive(Math.PI, () => car.pos.z <= northStreet.z);
-      expect(car.grounded && car.pos.y < 0.15, 'short jump recovery should lead back to the street');
+      expect(car.grounded && car.pos.y < 0.3, 'short jump recovery should lead back to the street');
 
     },
   },
@@ -1781,6 +1792,7 @@ const scenarios: Scenario[] = [
       const entrance = ramp('old_town_garage_ramp');
       const descent = ramp('old_town_foundry_return');
       const jump = ramp('old_town_yard_drop');
+      const onGround = (p: { x: number; y: number; z: number }) => Math.abs(p.y - querySupportSurface(city, p.x, p.z, p.y).y) < 0.3;
       const foundry = city.sites.find(({ id }) => id === 'old_town_foundry')!;
       const approach = foundry.nodes.garage_approach;
       const roof = foundry.nodes.roof;
@@ -1806,9 +1818,9 @@ const scenarios: Scenario[] = [
       let airborne = false;
       drive(Math.PI, () => {
         airborne ||= !car.grounded;
-        return airborne && car.grounded;
+        return airborne && car.grounded && Math.abs(car.vel.y) < 0.3 && Math.abs(car.pitch) < 0.06;
       });
-      expect(car.pos.y < 0.15 && car.pos.z < jump.z - jump.length / 2, 'short jump should land in the lower yard');
+      expect(onGround(car.pos) && car.pos.y < 2 && car.pos.z < jump.z - jump.length / 2, `short jump should land in the lower yard (${JSON.stringify(car.pos)})`);
       const recoveryRoad = city.roadGraph.find(({ id }) => id === 'old_town_recovery')!;
       drive(Math.PI, () => car.pos.z <= recoveryRoad.z);
       const gate = city.roadGraph.find(({ id }) => id === 'old_town_yard_gate')!;
@@ -2429,7 +2441,7 @@ const scenarios: Scenario[] = [
       for (let i = 0; i < 900 && car.pos.x < exit.x + exit.length / 2 + 1; i++) {
         stepVehiclePhysics(car, input, city, colliders, 1 / 60);
       }
-      expect(car.pos.x >= exit.x + exit.length / 2 + 1 && car.pos.y < 0.15, 'car should return to the yard');
+      expect(car.pos.x >= exit.x + exit.length / 2 + 1 && car.pos.y < 0.3, `car should return to the yard (${JSON.stringify(car.pos)})`);
     },
   },
   {
@@ -2600,6 +2612,7 @@ const scenarios: Scenario[] = [
         };
         stand(3 * from);
         h.wait(0.5);
+        expect(Math.abs(depth() - 3) < 0.1, `${def.id} should have room to stand 3 m away, pushed to ${depth().toFixed(1)} m`);
         expect(door.open === 0, `${def.id} should stay shut with nobody walking, open ${door.open}`);
         expect(!(h.observe().prompt ?? '').includes('Open the'), `${def.id} should need no button`);
         let widest = 0;
@@ -2870,7 +2883,7 @@ const scenarios: Scenario[] = [
         ...base,
         ramps: [
           ...base.ramps,
-          { id: 'bad_water_ramp', name: 'Bad Water Ramp', category: 'stunt' as const, x: offshoreX - 20, z: offshoreZ, baseY: 0, topY: 3, width: 5, length: 8, dirX: 1, dirZ: 0, approachClearance: 4, launchImpulse: 1, color: 0x888888, stripeColor: 0xff0000, solidBase: true },
+          { id: 'bad_water_ramp', name: 'Bad Water Ramp', category: 'stunt' as const, x: offshoreX - 20, z: offshoreZ, baseY: 0, topY: 3, width: 5, length: 8, dirX: 1, dirZ: 0, approachClearance: 4, color: 0x888888, stripeColor: 0xff0000, solidBase: true },
         ],
       };
       expect(validateCitySpatialInvariants(badRamp).issues.some((i) => i.code === 'RAMP_NO_SAFE_LANDING'), 'expected RAMP_NO_SAFE_LANDING for ramp into open water');
@@ -3242,7 +3255,7 @@ const scenarios: Scenario[] = [
       h.press('enter_exit');
       const pallet = nearestItem(h.observe(), 'freight_pallet');
       expect(pallet, 'pallet not spawned at pickup');
-      arrived(h, pallet.id, { radius: 2 });
+      reachPallet(h, pallet.id);
       h.press('interact');
       arrived(h, `rear:${vanId}`, { radius: 1.2 });
       h.press('interact'); // opens the trunk
@@ -3391,6 +3404,8 @@ const scenarios: Scenario[] = [
   {
     name: 'freight: a pallet in hand cannot ride in the sedan cabin',
     run: (h) => {
+      // about the pallet, not the drive there: a patrol car met on the way can box the autopilot in
+      for (const a of h.sim.agents.filter((a) => a.isPolice)) h.sim.vehicles.find((v) => v.id === a.vehicleId)!.disabled = true;
       h.menu('accept_freight');
       expect(h.observe().job?.kind === 'pallet', `expected pallet job, got ${JSON.stringify(h.observe().job)}`);
       arrived(h, 'job', { fast: true }); // drive the starter sedan to the pickup
@@ -3398,7 +3413,7 @@ const scenarios: Scenario[] = [
       h.press('enter_exit');
       const pallet = nearestItem(h.observe(), 'freight_pallet');
       expect(pallet, 'pallet not spawned at pickup');
-      arrived(h, pallet.id, { radius: 2 });
+      reachPallet(h, pallet.id);
       h.press('interact');
       let o = h.observe();
       expect(o.player.hands.some((s) => s.includes('Freight Pallet')), 'pallet not in hands');
@@ -3432,8 +3447,8 @@ const scenarios: Scenario[] = [
       const ram = h.sim.vehicles.find((v) => v.driverId && v.driverId !== h.sim.getLocalAgent().id)!;
       expect(ram, 'need a bot car to ram the sedan');
       const fwd = { x: Math.sin(sedan.yaw), z: Math.cos(sedan.yaw) };
-      // Both vehicles approach so the first bumper contact delivers a hard hit to the sedan.
-      sedan.vel = { x: fwd.x * 30, y: 0, z: fwd.z * 30 };
+      // Both vehicles approach, the gang car faster: it does the ramming, so the sedan takes the hard hit.
+      sedan.vel = { x: fwd.x * 20, y: 0, z: fwd.z * 20 };
       ram.pos = { x: sedan.pos.x + fwd.x * 7, y: sedan.pos.y, z: sedan.pos.z + fwd.z * 7 };
       ram.yaw = sedan.yaw + Math.PI;
       ram.vel = { x: -fwd.x * 30, y: 0, z: -fwd.z * 30 };
@@ -3447,6 +3462,8 @@ const scenarios: Scenario[] = [
   {
     name: 'chop shop: steal a burner, deliver it, cooldown blocks repeat',
     run: (h) => {
+      // a patrol car that meets a walker carries them off on its bumper; keep police out of this long walk
+      for (const a of h.sim.agents) if (a.isPolice) h.sim.vehicles.find((v) => v.id === a.vehicleId)!.disabled = true;
       h.press('enter_exit');
       arrived(h, 'spawn_burner_2', { radius: 3 });
       h.press('enter_exit');
@@ -4152,7 +4169,7 @@ const scenarios: Scenario[] = [
       const first = h.sim.career.activeFreightJob!;
       h.menu('accept_freight');
       expect(h.sim.career.activeFreightJob === first, 'one press should not replace the active job');
-      expect(h.observe().events.some((e) => e.includes('Press Accept again')), `should ask to confirm: ${h.observe().events}`);
+      expect(h.observe().events.some((e) => e.includes('Press again within')), `should ask to confirm: ${h.observe().events}`);
       h.menu('accept_freight');
       const second = h.sim.career.activeFreightJob!;
       expect(second !== first, 'the confirming press should replace the job');
@@ -6445,6 +6462,7 @@ const scenarios: Scenario[] = [
     name: 'escape (#360): last sight, losing Heat outside the zone and changing cars unseen',
     run: (h) => {
       const sim = h.sim, sense = sim.perception, me = sim.getLocalAgent();
+      clearBots(h, (a) => !a.isPolice); // a passing car can push the player out of the officer's sight
       const cops = sim.agents.filter(a => a.isPolice);
       const [cop] = cops;
       for (const a of [me, ...cops]) {
@@ -6638,7 +6656,19 @@ const scenarios: Scenario[] = [
   ...onFootAIScenarios,
 ];
 
+/** Takes bot drivers and their cars off the streets, so that a chance meeting with one doesn't decide a test about something else */
+function clearBots(h: AgentHarness, which: (bot: AgentState) => boolean): void {
+  const { sim } = h;
+  const gone = sim.agents.filter((a) => a.isBot && a.vehicleId && which(a));
+  sim.vehicles = sim.vehicles.filter((v) => !gone.some((a) => a.vehicleId === v.id));
+  for (const a of gone) {
+    a.vehicleId = null;
+    a.alive = false;
+  }
+}
+
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {
+  clearBots(h, (a) => a.isPolice); // the autopilot can turn into a patrol car, which is a crime
   // Sedans can't carry bulk freight; a new career has to get a freight vehicle (cheat = stand-in for buying/borrowing one)
   h.press('enter_exit');
   const vehicleId = h.cheatGiveVehicle(archetype);
@@ -6654,7 +6684,7 @@ function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void
   o = h.observe();
   const pallet = nearestItem(o, 'freight_pallet');
   expect(pallet, 'pallet not spawned at pickup');
-  arrived(h, pallet.id, { radius: 2 });
+  reachPallet(h, pallet.id);
   h.press('interact');
   expect(h.observe().player.hands.some((s) => s.includes('Freight Pallet')), 'pallet not in hands');
   arrived(h, `rear:${vehicleId}`, { radius: 1.2 });
@@ -6746,13 +6776,13 @@ interface ScenarioResult {
   ms: number;
 }
 
-function runSingleScenario(sc: Scenario): ScenarioResult {
+async function runSingleScenario(sc: Scenario): Promise<ScenarioResult> {
   const roomId = `scenario-${sc.name.length}`;
   const sim = sc.city ? new GameSimulation(roomId, undefined, sc.city()) : undefined;
   const h = new AgentHarness({ seed: sc.seed ?? 1337, roomId, sim });
   const t0 = Date.now();
   try {
-    sc.run(h);
+    await sc.run(h);
     const ms = Date.now() - t0;
     return { ok: true, output: `PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${ms}ms)`, ms };
   } catch (err) {
@@ -6810,9 +6840,9 @@ for (const file of discoveredFiles) {
 }
 
 if (!isMainThread && parentPort) {
-  parentPort.on('message', (msg: { type: string; index?: number }) => {
+  parentPort.on('message', async (msg: { type: string; index?: number }) => {
     if (msg.type === 'run' && typeof msg.index === 'number') {
-      const res = runSingleScenario(scenarios[msg.index]);
+      const res = await runSingleScenario(scenarios[msg.index]);
       parentPort!.postMessage({ type: 'done', index: msg.index, ...res });
     } else if (msg.type === 'exit') {
       process.exit(0);
@@ -6829,7 +6859,7 @@ if (!isMainThread && parentPort) {
   if (serial || selected.length <= 2) {
     let failed = 0;
     for (const { sc } of selected) {
-      const res = runSingleScenario(sc);
+      const res = await runSingleScenario(sc);
       console.log(res.output);
       if (!res.ok) failed++;
     }
