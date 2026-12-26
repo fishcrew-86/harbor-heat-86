@@ -98,6 +98,10 @@ _Avoid_: Hideout shop, terminal
 A hidden pickup spot in the city where orders and goods are left to be collected.
 _Avoid_: Drop point, mailbox
 
+**Street Order**:
+A customer's text on the burner phone asking for a package, collected at a **Dead-Drop** and handed over or left for them in time for **Dirty Cash**.
+_Avoid_: Drug deal, broker job
+
 **Item Screen**:
 The screen a usable item or counter opens with [E], drawn as that object.
 _Avoid_: Terminal, panel, popup

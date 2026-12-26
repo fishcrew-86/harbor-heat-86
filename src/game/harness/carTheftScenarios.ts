@@ -15,7 +15,7 @@ function expect(cond: unknown, msg: string): asserts cond {
 }
 
 /** On foot beside a car in traffic, which stops for you, on the driver's side and facing it */
-function besideTraffic(h: AgentHarness, speed = 0) {
+export function besideTraffic(h: AgentHarness, speed = 0) {
   if (h.sim.getLocalVehicle()) h.press('enter_exit');
   const data: Bake = JSON.parse(readFileSync(navFile, 'utf8')), crossings = pedestrianCrossings(h.sim.city);
   h.sim.population = createPopulation(data, crossings);

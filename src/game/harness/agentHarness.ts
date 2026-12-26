@@ -65,7 +65,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight';
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline';
 
 export interface PointOfInterest {
   id: string;
@@ -264,6 +264,11 @@ export class AgentHarness {
     const s = this.sim;
     if (action.startsWith('freight:')) s.hideoutAcceptFreightJob(Number(action.slice(8)));
     else if (action === 'accept_freight') s.hideoutAcceptFreightJob();
+    else if (action === 'text:accept' || action === 'text:decline') {
+      const text = s.streetOrders.inbox.offers.find((o) => o.status === 'pending');
+      if (!text) throw new Error('No unanswered text on the phone.');
+      s.dispatchCommand(s.localPlayerId, { type: 'street_order', payload: { action: action.slice(5), id: text.id } });
+    }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);
   }

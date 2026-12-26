@@ -40,7 +40,8 @@ export type ItemKind =
   | 'rat_pen'
   | 'smuggle_crate'
   | 'lab_sample'
-  | 'organ_cooler';
+  | 'organ_cooler'
+  | 'street_package';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
 
@@ -706,6 +707,8 @@ export interface MovingPackage {
 export interface CareerEconomyState {
   schemaVersion?: number;
   nextIdSeq?: number;
+  /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
+  kept?: Record<string, unknown[]>;
   moving?: MovingPackage[];
   order?: StoreOrder;
   laptopGranted?: boolean;
@@ -787,10 +790,14 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  /** The first-job texts on the phone (#563): phone opened yet, and the last one read. Missing means none are due. */
+  welcome?: { opened: boolean; read: number };
   freightCompleted: number;
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;
+  /** Texts and open street orders on the burner phone (#3) */
+  streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */

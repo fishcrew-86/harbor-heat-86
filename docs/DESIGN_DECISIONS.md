@@ -469,3 +469,18 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Your debt is yours:** a friend can't pay it for you.
 - **Rationale:** These are the smallest answers that make paying a debt a trip through town (ADR-014) without adding a new system. Refusing Dirty Cash keeps **Fronts** the only way to clean it.
 - **Considered Options:** borrowing, a debt limit, and collectors who seize items (left for later: each needs its own balance pass); an office of its own (not needed: the pawn shop had plenty of empty floor and is easy to find).
+
+---
+
+## ADR-034: Join Screen, Esc Menu & Welcome Texts
+- **Status:** Proposed
+- **Decision:**
+  - **Join screen:** a title, a name, Start and the first few controls, on screen before the town has loaded. Friends only see you once you press Start. Returning players press one key. There are no accounts: the name is kept in the browser.
+  - **Esc** closes whatever is open first. With nothing open it opens the menu: Resume, Settings and Controls.
+  - **Pausing:** alone in town, the menu stops the game, Town Clock included. With a friend in town it only covers your screen and the town keeps going. If a friend arrives while you are paused, the town starts again.
+  - **Settings** belong to the browser, not the career, and apply at once.
+  - **Welcome texts:** a new career gets five texts on the Burner Phone that lead to a first paid freight or taxi job. They follow what the player does, never block anything, and can be skipped. While they run, a player without a van or truck is pointed at the free Bayline box truck first, then at the pickup; a pin the player sets wins. Existing careers never get them.
+  - **One tab per garage:** a garage already open in another tab says so and doesn't start a second game on the same save. **Play here instead** makes the other tab save, stop and offer to bring the game back. Different garages run side by side.
+  - **Captures and tests** skip all of it, except one tab per garage.
+- **Rationale:** A new friend should find paid work without being told how. The town is shared, so one player can't stop it for the others, but stopping it for someone playing alone harms nobody.
+- **Considered Options:** never pausing (rejected: unfair to someone alone who answers the door); a scripted tutorial (rejected: it forces one way to play).

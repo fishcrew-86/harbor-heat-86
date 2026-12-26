@@ -4,6 +4,7 @@ import { ROOM_SLIDE } from './data/hideoutCatalog';
 import { coolerPowered } from './modes/coolerPower';
 import { createDockDressing } from './render/dockDressing';
 import { createDeadDrop } from './render/deadDrop';
+import { StreetOrderMeshes } from './render/streetOrders';
 import { createFishingRig } from './render/fishingRig';
 import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
@@ -46,7 +47,7 @@ import { MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { RadioDisplay } from './render/radioDisplay';
-import { bindAudioUnlock, createRadioPlayer, createTrafficAudio, playGameSfx } from './audio/sfxPlayer';
+import { bindAudioUnlock, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { buildCityScene } from './render/sceneBuilder';
 import { createDoorMeshes } from './render/doorMeshes';
@@ -69,7 +70,14 @@ import { createEmptyPlayerInput } from './sim/botAI';
 import { settleBody } from './sim/sprungBody';
 import { FREIGHT_JOBS } from './data/economyConfig';
 import { HARBOR_CITY } from './data/harborCity';
-import { careerProfileForBay, saveTownClock } from './modes/economy';
+import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer } from './modes/economy';
+import { loadSettings, MOUSE_SPEED, saveSettings } from './modes/settings';
+import { readTexts, startWelcomeTexts, stopTexts } from './sim/welcomeTexts';
+import { reloadAndTake, type BayTab } from './net/bayTabs';
+import { JoinScreen } from './render/joinScreen';
+import { PauseMenu, type SettingRow } from './render/pauseMenu';
+import { TextToast } from './render/textToast';
+import { SavedSession } from './sim/savedSession';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
@@ -84,7 +92,9 @@ import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 
-export type HudPanelId = 'phone' | 'screen' | 'map' | 'help' | 'debug';
+export { receiveCareer } from './modes/economy';
+
+export type HudPanelId = 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug';
 
 declare global {
   interface Window {
@@ -137,19 +147,32 @@ export interface FrameStat {
   cam: [number, number, number];
 }
 
-export function mountHarborHeatGame(container: HTMLElement): () => void {
+const bayFromUrl = (params: URLSearchParams) => (params.has('bay') ? Number(params.get('bay')) : undefined);
+
+/**
+ * The save this address plays on. Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it
+ * used as a preview, so preview progress carries over; careers from the old town aren't loaded.
+ */
+export const careerProfile = (params: URLSearchParams) => careerProfileForBay('north-exchange', bayFromUrl(params), HARBOR_CITY.garageBays);
+
+/**
+ * With a `join` screen up, the player only enters the town (and friends only see them) once they press Start.
+ * `bay` tells the game when another tab takes over its save (#574).
+ */
+export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, bay?: BayTab): () => void {
   const params = new URLSearchParams(window.location.search);
-  // Harbor City is the game's one map (#176). Careers live on the 'north-exchange' save it used as a preview, so
-  // preview progress carries over; careers from the old town aren't loaded.
   const roomId = params.get('room') || 'harbor-heat-01';
   const wsUrl = params.get('ws') || undefined;
   const showDebug = params.get('debug') === '1';
 
   // 1. Initialize Simulation
-  const preferredBay = params.has('bay') ? Number(params.get('bay')) : undefined;
-  const careerProfile = careerProfileForBay('north-exchange', preferredBay, HARBOR_CITY.garageBays);
-  const sim = new GameSimulation(roomId, wsUrl, undefined, careerProfile, preferredBay);
-  sim.wakeAtBed();
+  const profile = careerProfile(params);
+  const newcomer = join !== undefined && !hasSavedCareer(profile);
+  const sim = new GameSimulation(roomId, wsUrl, undefined, profile, bayFromUrl(params));
+  if (newcomer) startWelcomeTexts(sim.career);
+  const session = new SavedSession(sim);
+  session.start();
+  if (!join) session.entered();
   fetch(new URL('pedestrians.json', document.baseURI))
     .then((response) => {
       if (!response.ok) throw new Error(String(response.status));
@@ -207,6 +230,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const envRT = createHarborEnvironment(renderer);
   scene.environment = envRT.texture;
   const syncDeadDrop = createDeadDrop(scene, sim.city);
+  const streetOrderMeshes = new StreetOrderMeshes(scene, sim.city);
   const fishingRig = createFishingRig(scene, sim.city.waterY);
   let traffic: TrafficMeshes | undefined;
   let trafficReady = false;
@@ -222,10 +246,15 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   let radio: ReturnType<typeof createRadioPlayer>;
   const silenceTraffic = () => trafficAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
+  // Phones often drop a hidden page without another word, so hiding it saves too
+  const saveSession = () => session.leave();
+  const saveWhenHidden = () => {
+    if (document.hidden) session.leave();
+  };
+  window.addEventListener('pagehide', saveSession);
+  document.addEventListener('visibilitychange', saveWhenHidden);
   const silenceRadio = () => radio?.silence();
   document.addEventListener('visibilitychange', silenceRadio);
-  const keepTownClock = () => saveTownClock(sim.career);
-  window.addEventListener('pagehide', keepTownClock);
   let disposed = false;
   const skyDome = createSkyDome();
   scene.add(skyDome);
@@ -346,12 +375,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       onProvokeChase: () => sim.provokeBotChase(),
       onSetDebugCamera: (target, angle) => cameraRig.setVerificationView(target, angle),
       onTaxi: action => sim.taxiAction(action),
+      onStreetOrder: (action, id) => { sim.dispatchCommand(sim.localPlayerId, { type: 'street_order', payload: { action, id } }); },
       onPhoneMap: (point) => {
         if (point) sim.setPinnedWaypoint(point);
         gps.toggleOverlay(true);
       },
       onAcceptFreight: index => sim.hideoutAcceptFreightJob(index),
       onCancelJob: kind => sim.cancelJob(kind),
+      onTexts: action => (action === 'read' ? readTexts : stopTexts)(sim.career),
       onScreen: (action, key) => sim.screens.act(action, key),
       onSetQuality: (id) => applyQuality(id, true),
     },
@@ -396,6 +427,48 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const placementPreviewMesh = new PlacementPreviewRenderer(scene);
   let overlaysVisible = true;
   bindAudioUnlock();
+  const textToast = new TextToast(hud.root, sim.city, () => playGameSfx('elevator_chime', 0.6));
+
+  // The Esc menu (#563). Alone in town it stops the game; with friends around the shared town keeps going.
+  let started = !join;
+  const alone = () => sim.roomSync.peers.size === 0;
+  const settings = loadSettings();
+  const change = (edit: () => void) => {
+    edit();
+    setMasterVolume(settings.muted ? 0 : settings.volume);
+    saveSettings(settings);
+  };
+  setMasterVolume(settings.muted ? 0 : settings.volume);
+  const percent = (v: number) => `${Math.round(v * 100)}%`;
+  const onOff = [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }];
+  const settingRows: SettingRow[] = [
+    { section: 'Sound', label: 'Sound', kind: 'choice', options: onOff, get: () => (settings.muted ? 'off' : 'on'), set: (v) => change(() => { settings.muted = v === 'off'; }) },
+    { section: 'Sound', label: 'Volume', kind: 'range', min: 0, max: 1, step: 0.05, show: percent, get: () => settings.volume, set: (v) => change(() => { settings.volume = v; }) },
+    { section: 'Mouse', label: 'Speed', kind: 'range', min: -1, max: 1, step: 0.1, show: (v) => percent(MOUSE_SPEED.max ** v), get: () => Math.log(settings.mouseSpeed) / Math.log(MOUSE_SPEED.max), set: (v) => change(() => { settings.mouseSpeed = MOUSE_SPEED.max ** v; }) },
+    { section: 'Mouse', label: 'Invert mouse up/down', note: 'Also flips the nose when you fly with the mouse', kind: 'choice', options: onOff, get: () => (settings.invertY ? 'on' : 'off'), set: (v) => change(() => { settings.invertY = v === 'on'; }) },
+    { section: 'Picture', label: 'Full screen', kind: 'choice', options: onOff, get: () => (document.fullscreenElement ? 'on' : 'off'), set: (v) => { if ((v === 'on') !== Boolean(document.fullscreenElement)) toggleFullscreen(); } },
+  ];
+  const pauseMenu = new PauseMenu(container, {
+    settings: settingRows,
+    alone,
+    using: () => {
+      const v = sim.getLocalVehicle();
+      const kind = v && VEHICLE_ARCHETYPES[v.archetype];
+      return !kind ? 'foot' : kind.air ? 'plane' : kind.water ? 'boat' : 'car';
+    },
+    onResume: () => grabMouse(),
+  });
+  /** The game itself stands still: before Start, and in the menu when nobody else is in town */
+  const held = () => paused || !started || (pauseMenu.isOpen && alone());
+  const menuOpen = () => !started || pauseMenu.isOpen || hud.isAnyModalBlockingPointer();
+  const openPauseMenu = () => {
+    keys.clear();
+    edgePress.clear();
+    mouseLookX = mouseLookY = 0;
+    pauseMenu.open();
+    releaseMouse();
+    updateCaptureHint();
+  };
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
@@ -418,6 +491,19 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   /** The left button has been down since it fired: automatic guns keep going */
   let fireHeld = false;
   const pointerLocked = () => document.pointerLockElement === renderer.domElement;
+  /** The game let go of the mouse itself, to open something; otherwise it was the player, with Esc */
+  let releasedAt = -Infinity;
+  const releaseMouse = () => {
+    if (!pointerLocked()) return;
+    releasedAt = performance.now();
+    document.exitPointerLock();
+  };
+  /** Browsers refuse the mouse for about a second after Esc, so ask once more */
+  const grabMouse = (again = true) => {
+    void Promise.resolve(renderer.domElement.requestPointerLock?.()).catch(() => {
+      if (again) setTimeout(() => { if (!disposed && !menuOpen() && !gps.open && !pointerLocked()) grabMouse(false); }, 1300);
+    });
+  };
   /** Keys typed into a form field belong to the field, not the game. */
   const typingInto = (t: EventTarget | null) =>
     t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
@@ -439,11 +525,12 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     void document.documentElement.requestFullscreen?.().then(() => {
       const kb = (navigator as Navigator & { keyboard?: { lock?: () => Promise<void> } }).keyboard;
       void kb?.lock?.().catch(() => {});
-      renderer.domElement.requestPointerLock?.();
+      if (!menuOpen()) grabMouse();
     }).catch(() => {});
   };
   const onFullscreenChange = () => {
     if (!document.fullscreenElement) (navigator as Navigator & { keyboard?: { unlock?: () => void } }).keyboard?.unlock?.();
+    pauseMenu.refresh();
   };
   // Without a captured mouse there is no mouse-look: say how to get it (hidden in automated captures).
   const captureHint = document.createElement('div');
@@ -452,11 +539,18 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   container.appendChild(captureHint);
   const showCaptureHint = !navigator.webdriver;
   const updateCaptureHint = () => {
-    const show = showCaptureHint && !pointerLocked() && !gps.open && !hud.isAnyModalBlockingPointer();
+    const show = showCaptureHint && !pointerLocked() && !gps.open && !menuOpen();
     captureHint.style.display = show ? 'block' : 'none';
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (!started) return; // the join screen has the keyboard
+    if (pauseMenu.isOpen) {
+      if (e.code !== 'F11') return pauseMenu.key(e);
+      e.preventDefault();
+      if (!e.repeat) toggleFullscreen();
+      return;
+    }
     if (typingInto(e.target)) return;
     const code = e.code;
     keepFromBrowser(e);
@@ -476,14 +570,14 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       e.preventDefault();
       if (e.repeat) return;
       if (!gps.open) {
-        document.exitPointerLock?.();
+        releaseMouse();
         hud.togglePhone(false);
         sim.screens.close();
         hud.toggleHelp(false);
         gps.toggleOverlay(true);
       } else {
         gps.toggleOverlay(false);
-        renderer.domElement.requestPointerLock?.();
+        grabMouse();
       }
       return;
     }
@@ -491,7 +585,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (code === 'Escape') {
         e.preventDefault();
         gps.toggleOverlay(false);
-        renderer.domElement.requestPointerLock?.();
+        grabMouse();
       } else if (sim.getLocalVehicle() && drivingKeys.has(code)) {
         e.preventDefault();
         keys.add(code);
@@ -507,12 +601,17 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (code === 'KeyB') sim.hideoutTogglePlacementMode();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
-        sim.hideoutCancelPlacement();
-        hud.togglePhone(false);
-        hud.toggleHelp(false);
+        // Esc closes what is open first; with nothing open it is the menu
+        if (sim.placementPreview?.active || hud.isHelpOpen()) {
+          sim.hideoutCancelPlacement();
+          hud.toggleHelp(false);
+        } else {
+          if (!e.repeat) openPauseMenu();
+          return;
+        }
       }
       // A menu needs the cursor: release the mouse while one is open; the next click into the game recaptures it.
-      if (hud.isAnyModalBlockingPointer()) document.exitPointerLock?.();
+      if (menuOpen()) releaseMouse();
     }
     keys.add(code);
   };
@@ -526,18 +625,19 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     aimHeld = fireHeld = false;
   };
   const onMouseMove = (e: MouseEvent) => {
+    if (!started || pauseMenu.isOpen) return;
     if (pointerLocked() || (e.buttons & 2) !== 0) {
       const k = sim.tower.pose?.kind === 'scope' ? 0.22 : 1; // a telescope turns slowly
-      mouseLookX += e.movementX * k;
-      mouseLookY += e.movementY * k;
+      mouseLookX += e.movementX * k * settings.mouseSpeed;
+      mouseLookY += e.movementY * k * settings.mouseSpeed * (settings.invertY ? -1 : 1);
     }
   };
   const onMouseDown = (e: MouseEvent) => {
-    if (e.target !== renderer.domElement || hud.isAnyModalBlockingPointer()) return;
+    if (e.target !== renderer.domElement || menuOpen()) return;
     if (e.button === 0) {
       // One click captures the mouse, on foot or driving, and it stays captured in and out of cars until Esc (#138).
       // Once captured, left-click fires on foot.
-      if (!pointerLocked()) renderer.domElement.requestPointerLock?.();
+      if (!pointerLocked()) grabMouse();
       else if (!sim.getLocalVehicle()) fireRequested = fireHeld = true;
     } else if (e.button === 2 && pointerLocked()) {
       aimHeld = true;
@@ -550,7 +650,16 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // Right mouse is aim: never pop the browser's context menu over the game.
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const onPointerLockChange = () => {
-    if (!pointerLocked()) aimHeld = fireHeld = false;
+    if (!pointerLocked()) {
+      aimHeld = fireHeld = false;
+      // Esc with the mouse captured never reaches the game as a key: losing the mouse is the only sign of it
+      if (performance.now() - releasedAt > 1000 && document.hasFocus() && !menuOpen() && !gps.open) {
+        if (sim.placementPreview?.active) sim.hideoutCancelPlacement();
+        else openPauseMenu();
+      }
+    } else if (menuOpen() || gps.open) {
+      releaseMouse(); // granted late, when something had already opened
+    }
     updateCaptureHint();
   };
 
@@ -578,7 +687,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
 
   const readInput = (): PlayerInput => {
     const inp = createEmptyPlayerInput();
-    const modalBlocks = hud.isAnyModalBlockingPointer() || gps.open;
+    const modalBlocks = menuOpen() || gps.open;
     const drivingWithMap = gps.open && sim.getLocalVehicle() !== null;
     if (!modalBlocks || drivingWithMap) {
       // in a plane (#255) the up/down arrows and the mouse pitch the nose; W/S stay on the throttle
@@ -691,7 +800,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   // inside the HUD, whose fonts and colours it uses
   const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
   const updateRadio = () => {
-    const now = paused || document.hidden ? null : sim.carRadio.now();
+    const now = held() || document.hidden ? null : sim.carRadio.now();
     radio ??= createRadioPlayer();
     const ear = sim.getLocalAgent().pos;
     const siren = Boolean(now) && sim.vehicles.some((v) => v.sirenActive && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
@@ -702,6 +811,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const syncSceneMeshes = (dt = 0) => {
     const snap = sim.getSnapshot();
     syncDeadDrop(snap.career.order);
+    streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
@@ -830,7 +940,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     const inHandRig = inHand !== null && !bulkIds.has(inHand) && handsOnMask(snap.localAgent) ? itemRigs.get(inHand) : undefined;
     if (inHandRig) inHandRig.root.visible = false;
     // Crosshair, shot tracers/flash/sparks/sound
-    gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localAgent.vehicleId && !gps.open && !hud.isAnyModalBlockingPointer() && !cameraRig.debugPreset && !cameraRig.freePose);
+    gunFx.update(snap, sim.elapsedSec, itemRigs, overlaysVisible && !snap.localAgent.vehicleId && !gps.open && !menuOpen() && !cameraRig.debugPreset && !cameraRig.freePose);
 
     // Sync remote multiplayer peers (#342)
     const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
@@ -903,13 +1013,15 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
+    pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game
     if (hud.screens.isOpen !== screenHadCursor) {
       screenHadCursor = hud.screens.isOpen;
       if (screenHadCursor) {
         gps.toggleOverlay(false);
-        document.exitPointerLock?.();
-      } else if (!hud.isAnyModalBlockingPointer() && !gps.open) renderer.domElement.requestPointerLock?.();
+        releaseMouse();
+      } else if (!menuOpen() && !gps.open) grabMouse();
     }
   };
 
@@ -984,6 +1096,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     },
     resetWorld: () => {
       sim.resetWorld();
+      session.attach();
       renderOnce();
     },
     setHeat: (heat) => {
@@ -1039,6 +1152,8 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       return res;
     },
     openPanel: (panel) => {
+      if (panel === 'pause' || panel === 'settings' || panel === 'controls') pauseMenu.open(panel === 'pause' ? 'home' : panel);
+      else pauseMenu.close();
       hud.togglePhone(panel === 'phone');
       if (panel !== 'screen') sim.screens.close();
       gps.toggleOverlay(panel === 'map');
@@ -1081,7 +1196,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     renderer.info.reset();
     accumulator += frameDt;
     syncTraffic();
-    if (paused) accumulator = 0;
+    if (held()) accumulator = 0;
     let steps = 0;
     while (accumulator >= FIXED_DT) {
       poses.capture(sim.vehicles, sim.agents);
@@ -1090,7 +1205,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       steps++;
     }
     // ?interp=0 draws raw sim poses (A/B checks of frame smoothness)
-    poses.alpha = paused || noInterp ? 1 : accumulator / FIXED_DT;
+    poses.alpha = held() || noInterp ? 1 : accumulator / FIXED_DT;
     syncSceneMeshes(frameDt);
     updateCameraFocus();
     // Mouse movement since the last 60 Hz sim step is previewed on the camera right away, so looking around
@@ -1104,7 +1219,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
     updateTrafficMeshes();
-    if (sim.traffic && sim.roomSync.isHost && !paused && !document.hidden) {
+    if (sim.traffic && sim.roomSync.isHost && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
       const camera = cameraRig.camera;
       camera.updateMatrixWorld();
@@ -1134,8 +1249,22 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
   const initialWarmup = shaderWarmup.warmupScene();
   mounted = true;
 
+  const open = () => {
+    renderOnce();
+    lastTime = 0;
+    rafId = requestAnimationFrame(frame);
+    join?.ready((name) => {
+      sim.setPlayerName(name);
+      started = true;
+      session.entered();
+      grabMouse();
+    });
+  };
   let warmupVeil: HTMLDivElement | null = null;
-  if (!params.has('paused') && !navigator.webdriver) {
+  if (join && !navigator.webdriver) {
+    // the join screen covers the town meanwhile; a failed warm-up only costs a few stutters
+    void initialWarmup.catch(() => {}).then(() => disposed || open());
+  } else if (!params.has('paused') && !navigator.webdriver) {
     warmupVeil = document.createElement('div');
     warmupVeil.style.cssText =
       'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(12,8,24,0.92);color:#fdf3e7;font:700 14px/1.2 monospace;letter-spacing:0.18em;z-index:40;pointer-events:none';
@@ -1152,17 +1281,11 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
       if (disposed) return;
       warmupVeil?.remove();
       warmupVeil = null;
-      renderOnce();
-      lastTime = 0;
-      rafId = requestAnimationFrame(frame);
+      open();
     });
-  } else {
-    renderOnce();
-    lastTime = 0;
-    rafId = requestAnimationFrame(frame);
-  }
+  } else open();
 
-  return () => {
+  const dispose = () => {
     cancelAnimationFrame(rafId);
     warmupVeil?.remove();
     setAsyncShaderPrewarmer(null);
@@ -1178,6 +1301,7 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     window.removeEventListener('blur', onBlur);
     captureHint.remove();
+    pauseMenu.dispose();
     window.removeEventListener('resize', onResize);
     sim.dispose();
     fishingRig.dispose();
@@ -1188,13 +1312,24 @@ export function mountHarborHeatGame(container: HTMLElement): () => void {
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
+    window.removeEventListener('pagehide', saveSession);
+    document.removeEventListener('visibilitychange', saveWhenHidden);
     document.removeEventListener('visibilitychange', silenceRadio);
     silenceRadio();
-    window.removeEventListener('pagehide', keepTownClock);
     silenceTraffic();
     postFx.dispose();
     envRT.dispose();
     renderer.dispose();
     container.innerHTML = '';
   };
+  bay?.whenMoved((save) => {
+    const saved = save ? handOverCareer(sim.career) : null;
+    markEphemeralCareer(sim.career);
+    setMasterVolume(0);
+    dispose();
+    join?.close();
+    void new JoinScreen(document.body).ask('moved').then(reloadAndTake);
+    return saved;
+  });
+  return dispose;
 }
