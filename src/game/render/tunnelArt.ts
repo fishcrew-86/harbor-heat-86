@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  exitKey, EXIT_SIGNS, exits, FLOOR, GATE, HALL, HALLS, HARBOR_TUNNELS, MURALS, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, WIDE, type TunnelPiece,
+  exitKey, CABINETS, EXIT_SIGNS, exits, FLOOR, GATE, HALL, HALLS, HARBOR_TUNNELS, MURALS, pieces, QUAY_Y, ROOF, TRUCK, TUNNELS_ID, WIDE, type TunnelPiece,
 } from '../data/tunnelNetwork';
 import { MARK, tunnelSigns, type Arrow, type TunnelSign } from '../data/tunnelSigns';
 import type { CityConfig } from '../data/types';
@@ -53,8 +53,10 @@ interface Decal { w: number; h: number; matrix: THREE.Matrix4; draw: (g: Pen, w:
 const at = (x: number, y: number, z: number, yaw: number, flat = false) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(flat ? -Math.PI / 2 : 0, yaw, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
 
+/** A mark is for whoever comes straight at it: seen from the side, driving past, its arrow would send you wrong, so it fades out */
+const FACING = 'diffuseColor.a *= smoothstep(0.6, 0.8, abs(dot(normalize(vViewPosition), normalize(vNormal))));';
 /** All the paint on one sheet: a single mesh */
-function paint(parent: THREE.Object3D, decals: readonly Decal[], own = 0.012, H = 2048): void {
+function paint(parent: THREE.Object3D, decals: readonly Decal[], own = 0.012, H = 2048, facing = false): void {
   const W = 4096, GAP = 4;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -85,7 +87,7 @@ function paint(parent: THREE.Object3D, decals: readonly Decal[], own = 0.012, H 
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
   const material = litByTunnel(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    { key: `-paint${own}`, light: `(tunnelLit(vBelow, belowN) * 1.15 + ${own.toFixed(3)})` });
+    { key: `-paint${own}${facing}`, color: facing ? FACING : '', light: `(tunnelLit(vBelow, belowN) * 1.15 + ${own.toFixed(3)})` });
   material.userData.batchAsIs = true;
   const mesh = new THREE.Mesh(mergeGeometries(parts), material);
   mesh.name = 'tunnel-covered';
@@ -285,16 +287,15 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
   }
 
   const signs = tunnelSigns(city.roadGraph, HARBOR_TUNNELS, HALLS, HALL, WIDE);
-  for (const [i, s] of signs.filter((s) => s.kind === 'between').entries()) {
-    // a switch box a few steps from every other mark, on the same wall
-    if (i % 2) put('tn_cabinet', s.x - s.nz * 5, FLOOR + 0.5, s.z + s.nx * 5, yawOf(s.nx, s.nz));
-  }
+  for (const { x, z, nx, nz } of CABINETS) put('tn_cabinet', x, FLOOR + 0.5, z, yawOf(nx, nz));
 
   merge(group, below);
   shadows(group, pieces);
   paint(group, [...truckPaint(), ...MURALS.map(({ x, z, nx, nz, w, art }, i) => mural(art ?? i, x, z, nx, nz, w))]);
   // fresher than the rest, so you can still find your way between two lamps
-  paint(group, [...signs.map(signDecal), canalWord()], 0.34, 4096);
+  const beside = (s: TunnelSign) => s.kind === 'junction' && s.lines.length === 1;
+  paint(group, signs.filter((s) => !beside(s)).map(signDecal), 0.34, 4096, true);
+  paint(group, [...signs.filter(beside).map(signDecal), canalWord()], 0.34, 512);
   tunnels.add(group);
   mergeStreetArt(root, above);
 }

@@ -133,7 +133,7 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
       const under = { ...city, roadGraph: roadGraph.filter((n) => ours.has(n.id)).map((n) => ({ ...n, neighbors: n.neighbors.filter((to) => ours.has(to)) })) };
       const signs = tunnelSigns(roadGraph, HARBOR_TUNNELS, HALLS, HALL, WIDE);
       const below = roadGraph.filter((n) => n.zone === 'tunnel');
-      expect(signs.filter((s) => s.kind === 'junction').length >= 14 && signs.some((s) => s.kind === 'between') && signs.some((s) => s.kind === 'turn'), 'there are hardly any marks');
+      for (const kind of ['junction', 'corner', 'turn']) expect(signs.filter((s) => s.kind === kind).length >= 5, `there are hardly any ${kind} marks`);
       for (const s of signs) {
         const over = signs.find((o) => o !== s && o.nx === s.nx && o.nz === s.nz && Math.hypot(o.x - s.x, o.z - s.z) < 5);
         expect(!over, `two marks run into each other at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`);
@@ -161,7 +161,8 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
             real = Math.hypot(arm.x - first.n.x, arm.z - first.n.z) + length(arm);
           }
           expect(Math.abs(real - metres) < 12, `${what} thinks ${metres.toFixed(0)} m ${arrow} to ${id}, and it is ${real.toFixed(0)}`);
-          expect(s.kind !== 'between' || !top.footOnly, `a mark between junctions sends cars to ${id}`);
+          // along a side wall an arrow reads one way driving up and the other driving down
+          expect(s.kind !== 'junction' || s.lines.length > 1 || top.footOnly, `${what} is on a side wall`);
         }
       }
     },

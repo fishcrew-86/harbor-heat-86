@@ -99,6 +99,11 @@ export const MURALS = [
   { x: BAY.x0, z: WAY_IN - 11, nx: 1, nz: 0 }, { x: -156.6, z: BAY.z0, nx: 0, nz: 1, w: 5.4 }, { x: BAY.x1, z: WAY_IN - 22.5, nx: -1, nz: 0 }, { x: -96, z: NORTH + h, nx: 0, nz: -1 },
   { x: EAST + h, z: -80, nx: -1, nz: 0 }, { x: 60, z: SOUTH + h, nx: 0, nz: -1, art: 0 }, { x: DRAIN_X - h, z: 6, nx: 1, nz: 0, art: 2 },
 ];
+/** Old switch boxes on the walls: where, and the way they face */
+export const CABINETS = [
+  { x: -84, z: NORTH - h, nx: 0, nz: 1 }, { x: EAST - h, z: -100, nx: -1, nz: 0 }, { x: DRAIN_X - h, z: 42.8, nx: 1, nz: 0 }, { x: -218, z: SOUTH - h, nx: 0, nz: 1 },
+  ...[-40, 7.5, 97.5, 187.5].map((x) => ({ x, z: SOUTH + h, nx: 0, nz: -1 })),
+];
 
 export type ExitKey = 'works' | 'drain' | 'port' | 'exchange' | 'alley';
 /** The word and the colour sprayed for each way out down there */

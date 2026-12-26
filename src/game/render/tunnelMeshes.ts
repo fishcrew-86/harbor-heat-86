@@ -281,13 +281,17 @@ const POURED = /* glsl */ `
 		vec3 paint = diffuseColor.rgb;
 		if (kind < 1.5) {
 			// trodden earth: drifts of dry dust, darker where it stays damp, stones and clods in it
-			float dust = tNoise(at * 0.8 + 13.0), grit = tHash(floor(at * 16.0));
+			float dust = tNoise(at * 0.8 + 13.0);
+			vec2 cell = floor(at * 9.0);
+			float grit = tHash(cell), speck = 1.0 - smoothstep(0.12, 0.3, length(fract(at * 9.0) - 0.5 + 0.36 * (vec2(tHash(cell + 3.0), tHash(cell + 9.0)) - 0.5)));
 			tone = 0.72 + 0.3 * broad + 0.2 * (dust - 0.5) + 0.22 * (fine - 0.5);
 			paint = mix(paint, vec3(0.25, 0.205, 0.145), smoothstep(0.5, 0.85, tNoise(at * 0.17 + 5.0)) * 0.55);
 			float close = 1.0 - smoothstep(0.02, 0.07, fwidth(at.x) + fwidth(at.y));
 			float stone = smoothstep(0.8, 0.88, tNoise(at * 5.5 + 3.0));
-			tone *= 1.0 + close * (step(0.93, grit) * 0.3 - step(grit, 0.06) * 0.25);
+			tone *= 1.0 + close * speck * (step(0.8, grit) * 0.2 - step(grit, 0.2) * 0.22);
 			paint = mix(paint, vec3(0.42, 0.39, 0.34), stone * 0.55);
+			// dry and sandy up where the sun gets in, like the ground outside
+			paint = mix(paint, vec3(0.72, 0.55, 0.29), smoothstep(-6.0, -0.5, vBelow.y));
 			if (kind < 0.5) {
 				// two worn wheel tracks that wander, dug a little deeper than the dust between them
 				float wander = 0.5 * (tNoise(vec2(vGrain.x * 0.07, 2.0)) - 0.5) + 0.12 * (tNoise(vec2(vGrain.x * 0.6, 8.0)) - 0.5);
