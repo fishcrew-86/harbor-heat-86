@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import * as THREE from 'three';
+import type { ItemKind } from '../data/types';
 
 /**
  * Builds and batches the whole city with the real Blender models and fails if a painted mesh lost its colours,
@@ -22,6 +23,8 @@ const pen: unknown = new Proxy(() => {}, {
 });
 Object.assign(globalThis, { document: { createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => pen }) } });
 
+const { ITEM_TEMPLATES } = await import('../data/itemConfig');
+const { createArtItem } = await import('../render/itemMeshes');
 const { HARBOR_CITY } = await import('../data/harborCity');
 const { artMaterial, hasArt, registerArt } = await import('../render/artModels');
 const { buildCityScene } = await import('../render/sceneBuilder');
@@ -79,6 +82,7 @@ function models(file: string): THREE.Group {
 for (const file of readdirSync(DIR).filter((f) => f.endsWith('.glb'))) registerArt(models(file));
 expect(hasArt('st_bench'), 'the models should be registered');
 const { root } = buildCityScene(HARBOR_CITY);
+expect(root.getObjectByName('loan-shark'), 'the batcher threw away the empty seat the loan shark is put in once he has loaded');
 // painted windows run evenly up a wall however many bands it is split into, or they slide out of their frames
 let bandedWalls = 0;
 root.traverse((o) => {
@@ -141,6 +145,20 @@ root.traverse((o) => {
     expect(readsMarks(m), `${name} has metal or gloss parts that its material can't read: they would be drawn pink`);
   }
 });
+// crates and bags on the ground catch the street lamps, or they are black shapes at night
+let lit = 0;
+for (const kind of Object.keys(ITEM_TEMPLATES) as ItemKind[]) {
+  createArtItem(kind)?.root.traverse((o) => {
+    const m = (o as THREE.Mesh).material;
+    if (!(m instanceof THREE.MeshStandardMaterial)) return;
+    const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
+    const shader = { vertexShader, fragmentShader, uniforms: {} };
+    m.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
+    expect(shader.fragmentShader.includes('lampGlow') && readsMarks(m), `a ${kind} should catch the street lamps and keep its finish`);
+    lit++;
+  });
+}
+expect(lit >= 7, `expected every crate and bag to have a painted model, found ${lit} parts`);
 expect(painted > 100, `expected the city to use the painted models, found ${painted}`);
 expect(metal > 50, `expected plenty of metal and gloss parts, found ${metal}`);
 if (process.env.ART_STATS) {

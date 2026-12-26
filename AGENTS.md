@@ -84,6 +84,7 @@ src/
       agentPhysics.ts         # On-foot WASD + mouse-look + walkable hero interior detection
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
       itemScreens.ts          # Which item or counter [E] opens, its main action and its buttons (ADR-026)
+      ratRanch.ts             # Rat Pens (#395): feeding, boxing, packing and selling (breeding ticks in modes/ratPens.ts)
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
       pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements
       ragdoll.ts              # 15-joint limp body: ground, walls, cars and water (deterministic, no physics library)
@@ -104,6 +105,7 @@ src/
       economy.ts              # Clean/Dirty cash, bills, Loan Shark Debt, fronts, hideout upgrades, localStorage save
       sandbox.ts              # Unified Sandbox session: HUD event log + stunt-jump records (only mode)
     net/
+      bayTabs.ts              # One browser tab per save: claiming a garage and handing it to another tab (#574)
       roomSync.ts             # BroadcastChannel + optional ?ws= WebSocket host-authority sync
     render/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
