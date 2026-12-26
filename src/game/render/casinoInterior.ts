@@ -611,7 +611,15 @@ export function dressCasino(group: THREE.Group): void {
 
   // the count room: money counters and bagged cash on the table, a sign over the door
   for (const z of [-8.4, -7.7, -7]) box(black, 0.5, 0.25, 0.4, -16, 1.03, z);
-  for (let i = 0; i < 6; i++) box(cash, 0.32, 0.2, 0.18, -16.2 + (i % 2) * 0.4, 1.0 + Math.floor(i / 2) * 0.2, -6.45);
+  // piles of banded notes, two deep and of different heights
+  [3, 5, 2, 4, 5, 3].forEach((bundles, i) => {
+    const x = -16.2 + (i % 2) * 0.4, z = -6.62 + Math.floor(i / 2) * 0.17;
+    for (let n = 0; n < bundles; n++) {
+      const y = 0.93 + n * 0.055;
+      box(cash, 0.32, 0.05, 0.14, x, y, z);
+      box(white, 0.07, 0.053, 0.145, x, y, z);
+    }
+  });
   placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -2.8, -Math.PI / 2);
   light(0xf4f8ff, 6, 7, -14.5, 3.6, -5);
 
