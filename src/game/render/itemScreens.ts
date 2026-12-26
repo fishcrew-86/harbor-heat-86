@@ -52,13 +52,14 @@ const row = (label: string, value: string) => `<div class="is-row"><span>${label
 const tag = (label: string, color: string) => `<em class="is-tag" style="--ink:${color}">${label}</em>`;
 const SPLIT_IDS = new Set(['tool_locker', 'hidden_safe', 'fence', 'trunk']);
 const SELLABLE = new Set<ItemKind>(['cyber_stash', 'lab_sample']);
-const TOOL_ROLE: Record<UtilityToolId, string> = {
+const TOOL_ROLE: Record<string, string> = {
   mask: 'Hide ID · draw guns',
   rod: 'Dockside fishing',
   lockpick: 'Tier-1 breach',
   keycard: 'Lab airlock',
   jammer: 'Silence heist alarm',
   drill: 'Bank vault',
+  cutters: 'Disable store alarm',
 };
 
 const cashChips = ({ career: c }: SimSnapshot) =>
@@ -240,7 +241,7 @@ export class ItemScreenUI {
         specLine = '<small class="is-spec">+25% speed within 3m</small>';
         extraTags = tag('1 PWR', BLUE);
       } else if (o.tab === 'Tools' && o.product in TOOL_ROLE) {
-        specLine = `<small class="is-spec">${esc(TOOL_ROLE[o.product as UtilityToolId])}</small>`;
+        specLine = `<small class="is-spec">${esc(TOOL_ROLE[o.product])}</small>`;
       } else if (o.about) {
         specLine = `<small class="is-spec">${esc(o.about)}</small>`;
       }
