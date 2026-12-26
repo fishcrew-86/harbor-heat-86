@@ -270,3 +270,10 @@ export function stepWorldItems(items: ItemEntity[], agents: AgentState[], city: 
     }
   }
 }
+
+/** Put saved litter back into a Community Service bag. Anything but a whole count up to 5 is an empty bag. */
+export function fillTrashBag(bag: ItemEntity, count: unknown): void {
+  if (bag.kind !== 'garbage_bag' || !Number.isInteger(count) || (count as number) < 1) return;
+  bag.trashCount = Math.min(5, count as number);
+  bag.label = `Garbage Bag (${bag.trashCount}/5)`;
+}

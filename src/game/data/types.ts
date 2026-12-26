@@ -640,6 +640,8 @@ export interface PlacedHideoutItem {
   printer?: PrinterState;
   /** For Rat Pens (#395) */
   ratPen?: RatPenState;
+  /** Litter in a Community Service bag */
+  trashCount?: number;
 }
 
 /** Owned item stored in a Hideout's Placeable Inventory, ready to place via Placement Mode (#220, ADR-022). */
@@ -649,6 +651,8 @@ export interface PlaceableInventoryItem {
   value: number;
   printer?: PrinterState;
   ratPen?: RatPenState;
+  /** Litter in a Community Service bag */
+  trashCount?: number;
 }
 
 /** Live ghost preview state while the player is in Hideout Placement Mode (#220, ADR-022). */
@@ -696,6 +700,7 @@ export interface FleetContract {
 }
 
 export interface MovingPackage {
+  packedOn?: { week: number; day: number };
   origin: string;
   kind: 'moving_box' | 'moving_crate';
   furniture: PlaceableInventoryItem[];
