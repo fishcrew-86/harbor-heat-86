@@ -1,0 +1,23 @@
+# Runs the latest published release of the game. Setup: server/README.md, "Host it on a Raspberry Pi".
+name: harbor-heat-86
+services:
+  harbor-heat-86:
+    image: ghcr.io/fishcrew-86/harbor-heat-86:${GAME_VERSION:-latest}
+    container_name: harbor-heat-86
+    restart: unless-stopped
+    # Only this computer can reach it directly; friends come in through the tunnel
+    ports:
+      - "127.0.0.1:4186:4186"
+    environment:
+      # From the .env file beside this one. Left empty, the server makes a code up and keeps it.
+      CREW_CODE: ${CREW_CODE:-}
+    volumes:
+      - town:/app/data
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  # The crew's town. Survives updates.
+  town:

@@ -1,0 +1,57 @@
+# Publishing a GitHub release (tag v*) builds the game's server image and stores it on GitHub (GHCR).
+# The Raspberry Pi pulls `latest` from there by itself, so nothing on GitHub can reach the Pi:
+# this repo is public, and a self-hosted runner on it could be made to run a stranger's code.
+name: Release image
+
+on:
+  release:
+    types: [released] # not drafts or pre-releases
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build again and make the latest, e.g. v0.1.0
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: startsWith(github.event.release.tag_name || inputs.tag, 'v')
+    runs-on: ubuntu-24.04-arm # same processor type as the Pi
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: Build
+        run: >
+          docker build
+          --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.version=$TAG"
+          -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+
+      - name: Check that it starts
+        run: |
+          docker run -d --name game -p 4186:4186 "$IMAGE:$TAG"
+          for i in $(seq 1 30); do
+            if curl -fs localhost:4186/crew && curl -fs localhost:4186/ -o /dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "The server didn't answer within 30 s"; docker logs game; exit 1
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"

@@ -1,0 +1,14 @@
+.git
+.github
+.claude
+node_modules
+dist
+data
+agent-captures
+docs
+art
+.env
+.env.*
+*.log
+Dockerfile
+docker-compose.yml
