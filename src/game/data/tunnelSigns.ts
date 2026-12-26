@@ -104,13 +104,15 @@ export function tunnelSigns(graph: readonly RoadGraphNode[], tunnel: TunnelDef, 
       const along = ((i + 0.5) / count) * length, side = i % 2 ? 1 : -1;
       // facing the wall on that side, is `to` on your right?
       const wall = { x: -dir.z * side, z: dir.x * side };
+      const x = a.x + dir.x * along + wall.x * wide / 2, z = a.z + dir.z * along + wall.z * wide / 2;
+      if (signs.some((s) => Math.hypot(s.x - x, s.z - z) < MARK + 1)) continue; // a junction's mark is there already
       const right = turnOf(wall.x, wall.z, dir.x, dir.z) === 'right';
       const from = (start: string, closed: string, extra: number) => reach(start, closed).filter((e) => !onFoot.has(e.id)).map((e) => ({ ...e, metres: e.metres + extra }));
       const back = from(a.id, to, along), on = from(to, a.id, length - along);
       // the nearest exit each way, of those that way is the shorter one for
       const nearest = (these: typeof back, those: typeof back) => these.filter((e) => !those.some((o) => o.id === e.id && o.metres < e.metres)).sort((p, q) => p.metres - q.metres).slice(0, 1);
       signs.push({
-        kind: 'between', x: a.x + dir.x * along + wall.x * wide / 2, z: a.z + dir.z * along + wall.z * wide / 2, nx: -wall.x, nz: -wall.z,
+        kind: 'between', x, z, nx: -wall.x, nz: -wall.z,
         lines: [
           { arrow: right ? 'left' : 'right', exits: nearest(back, on) },
           { arrow: right ? 'right' : 'left', exits: nearest(on, back) },

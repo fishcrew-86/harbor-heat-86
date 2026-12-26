@@ -135,6 +135,8 @@ export const tunnelNetworkScenarios: { name: string; run: (h: AgentHarness) => v
       const below = roadGraph.filter((n) => n.zone === 'tunnel');
       expect(signs.filter((s) => s.kind === 'junction').length >= 14 && signs.some((s) => s.kind === 'between') && signs.some((s) => s.kind === 'turn'), 'there are hardly any marks');
       for (const s of signs) {
+        const over = signs.find((o) => o !== s && o.nx === s.nx && o.nz === s.nz && Math.hypot(o.x - s.x, o.z - s.z) < 5);
+        expect(!over, `two marks run into each other at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`);
         expect(HARBOR_TUNNELS.walls.some((w) => Math.abs(s.x - s.nx * 0.3 - w.x) < w.width / 2 && Math.abs(s.z - s.nz * 0.3 - w.z) < w.depth / 2), `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) is not on a wall`);
         expect(!HARBOR_TUNNELS.walls.some((w) => Math.abs(s.x + s.nx * 0.1 - w.x) < w.width / 2 && Math.abs(s.z + s.nz * 0.1 - w.z) < w.depth / 2), `the ${s.kind} mark at (${s.x.toFixed(0)}, ${s.z.toFixed(0)}) is behind a wall`);
         for (const { arrow, exits } of s.lines) for (const { id, metres } of exits) {
