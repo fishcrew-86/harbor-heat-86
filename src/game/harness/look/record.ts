@@ -7,6 +7,7 @@ import { createServer } from 'vite';
 import type { CommandResponse, HarnessCommand } from '../commands';
 import type { VehicleArchetypeId } from '../../data/types';
 import { HARBOR_CITY } from '../../data/harborCity';
+import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
 import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
@@ -69,7 +70,7 @@ class Driver {
   public frameN = 0;
   /** In --clip mode frames are only captured while this is on (loops switch it with rec()). */
   private capture = !CLIP;
-  constructor(private page: Page, private stillsDir: string | null = null, private videoPipe: VideoPipe | null = null) {}
+  constructor(public readonly page: Page, private stillsDir: string | null = null, private videoPipe: VideoPipe | null = null) {}
 
   /** Start/stop capturing frames (only matters with --clip; otherwise every frame is captured). */
   rec(on: boolean): void {
@@ -815,7 +816,120 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
+/**
+ * Night patrols (#435): can a curfew cruiser be seen popping in at its post or vanishing at dawn? The player's
+ * sedan sits on the straight East Avenue 95 m short of the police post. The night shift starts with the car
+ * facing the post, then facing away while the chase camera is swung back to the post (Alt free-look, rebuilt
+ * here as a fixed pose where the chase boom puts it), then with the camera behind the car again. At dawn the
+ * sedan is put about 106 m behind the patrol, facing away from it, with the camera swung back onto it.
+ */
+async function curfew(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const post = HARBOR_CITY.spawns.find((s) => s.kind === 'police_cruiser' && s.id === 'spawn_police_2')!;
+  const spec = VEHICLE_ARCHETYPES.sedan;
+  const roadAt = (x: number, z: number) => HARBOR_CITY.roads.find((r) => Math.abs(x - r.x) < r.width / 2 - 2 && Math.abs(z - r.z) < r.depth / 2 - 2);
+  const hour = (h: number) => d.page.evaluate((v) => window.__HARBOR_HEAT_DEBUG__!.setHour(v), h);
+  type Cop = { id: string; x: number; z: number; yaw: number };
+  const cops = async () => ((await d.page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.getStateSummary())) as { police?: Cop[] }).police ?? [];
+  const patrol = async () => (await cops()).find((c) => c.id === `curfew_${post.id}`) ?? null;
+  const note = async (what: string) => {
+    const p = await patrol();
+    const me = (await d.run({ cmd: 'observe' })).obs!.player;
+    const at = `player ${me.mode} at ${me.pos.x.toFixed(0)},${me.pos.z.toFixed(0)}`;
+    log.push(`${what}: ${p ? `patrol ${Math.hypot(p.x - me.pos.x, p.z - me.pos.z).toFixed(0)} m away` : 'no patrol'} (${at})`);
+  };
+  const car = { x: post.x, z: post.z, yaw: 0 };
+  /** The chase camera with Alt free-look swung all the way round (cameraRig: boom 3.6 + 0.95 L back, H + 1.95 + 0.2 L up). */
+  const lookBack = () => {
+    const fx = -Math.sin(car.yaw), fz = -Math.cos(car.yaw);
+    const back = 3.6 + spec.length * 0.95, up = spec.height + 1.95 + spec.length * 0.2, ahead = (12 + spec.length * 0.6) * 0.25;
+    return [car.x - fx * back, post.baseY + up, car.z - fz * back, car.x + fx * ahead, post.baseY - 0.5, car.z + fz * ahead];
+  };
+  const park = async (x: number, z: number, yaw: number) => {
+    Object.assign(car, { x, z, yaw });
+    await d.placeCar(x, post.baseY, z, yaw);
+  };
+  // straight up the avenue from the post, 95 m out (patrols spawn beyond 85 m)
+  const along = { x: -Math.sin(post.yaw ?? 0), z: -Math.cos(post.yaw ?? 0) };
+  const start = { x: post.x - along.x * 95, z: post.z - along.z * 95 };
+  const toPost = Math.atan2(post.x - start.x, post.z - start.z);
+  await d.hud(false);
+  await hour(13);
+  await park(start.x, start.z, toPost);
+  if (!(await d.run({ cmd: 'observe' })).obs!.vehicle) {
+    // the game opens on foot in the hideout: walk up to the parked sedan and get in
+    await d.run({ cmd: 'cheat', teleport: { x: start.x + 2.4 * Math.cos(toPost), z: start.z - 2.4 * Math.sin(toPost), yaw: toPost } });
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await park(start.x, start.z, toPost);
+  }
+  await d.wait(6); // the day cruiser drives off its post
+  await note('0 parked');
+  await d.caption('1 night falls: facing the post, 95 m ahead');
+  await hour(22.05);
+  await d.wait(4);
+  await d.still('curfew_1_facing');
+  await note('1 facing the post');
+
+  await d.caption('2 facing away, camera swung back onto the post');
+  car.yaw = toPost + Math.PI;
+  await d.freeCam(lookBack());
+  await park(start.x, start.z, toPost + Math.PI);
+  await d.wait(1.5);
+  await d.still('curfew_2a_lookback');
+  await d.wait(3);
+  await d.still('curfew_2b_lookback');
+  await note('2 camera on the post, car facing away');
+
+  await d.caption('3 camera back behind the car (post out of shot)');
+  await d.freeCam(null);
+  await d.wait(3);
+  await note('3 camera away from the post');
+  await d.caption('3 swing back to the post');
+  await d.freeCam(lookBack());
+  await d.wait(2);
+  await d.still('curfew_3_lookback_again');
+
+  // wait for the patrol to drive a straight stretch, then put dawn and the sedan behind it
+  await d.freeCam(null);
+  await d.caption('4 waiting for the patrol');
+  let p: Cop | null = null;
+  for (let t = 0; t < 45; t += d.slice) {
+    await d.wait(d.slice);
+    const c = await patrol();
+    // driving straight down a road, with the same road running on 106 m behind it (open sight line, room for the sedan)
+    if (c && (Math.abs(Math.sin(c.yaw)) > 0.998 || Math.abs(Math.cos(c.yaw)) > 0.998)) {
+      const road = roadAt(c.x, c.z);
+      const ns = Math.abs(Math.cos(c.yaw)) > 0.998;
+      if (road && road.orientation === (ns ? 'ns' : 'ew') && roadAt(c.x - Math.sin(c.yaw) * 106, c.z - Math.cos(c.yaw) * 106) === road) { p = c; break; }
+    }
+  }
+  if (!p) {
+    log.push('4 patrol never reached a straight stretch');
+    await d.hud(true);
+    return log;
+  }
+  log.push(`4 patrol on ${roadAt(p.x, p.z)!.id} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+  const fwd = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
+  await d.caption('4 dawn: patrol about 106 m away, camera swung back onto it');
+  car.yaw = p.yaw + Math.PI;
+  Object.assign(car, { x: p.x - fwd.x * 106, z: p.z - fwd.z * 106 });
+  await d.freeCam(lookBack());
+  await park(car.x, car.z, car.yaw);
+  await hour(5.02);
+  await d.wait(1.5);
+  await d.still('curfew_4a_dawn_lookback');
+  await d.wait(2.5);
+  await d.still('curfew_4b_dawn_lookback');
+  await note('4 dawn, camera on the patrol');
+  await d.caption('5 camera back behind the car (patrol out of shot)');
+  await d.freeCam(null);
+  await d.wait(3);
+  await note('5 dawn, camera away from the patrol');
+  await d.hud(true);
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { curfew, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
