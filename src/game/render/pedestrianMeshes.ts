@@ -87,6 +87,7 @@ const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const J = Object.fromEntries(JOINTS.map((j, i) => [j, i])) as Record<Joint, number>;
 const UPPER: readonly number[] = [J.head, J.neck, J.chest, J.shoulderL, J.shoulderR, J.elbowL, J.elbowR, J.handL, J.handR];
+const INDOORS = 0.16; // own light of people in a shop: its lamps barely reach them, and they would be silhouettes at night
 const BLEND_SEC = 0.2; // from the last drawn pose into a ragdoll or a stumble
 const NOD = Math.tan(0.21), TILT = 0.56; // radians: heads tilt up to 32 degrees round a neck nodded by 12
 /** Getting up goes over three moves that run into each other: shares of the time each starts and ends at */
@@ -137,7 +138,7 @@ interface Pose {
   hands: number;
 }
 
-/** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0. With `looks`, colours come from that palette. */
+/** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0; above 1 the rest is light of their own. With `looks`, colours come from that palette. */
 function ditherFade(material: THREE.Material, looks?: THREE.Texture): void {
   if (looks) material.customProgramCacheKey = () => 'crowd-palette';
   material.onBeforeCompile = (shader) => {
@@ -154,7 +155,8 @@ function ditherFade(material: THREE.Material, looks?: THREE.Texture): void {
 varying float vFade;
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }`)
       .replace('void main() {', `void main() {
-  if (vFade < 0.999 && bayer2(0.5 * gl_FragCoord.xy) * 0.25 + bayer2(gl_FragCoord.xy) >= vFade) discard;`);
+  if (vFade < 0.999 && bayer2(0.5 * gl_FragCoord.xy) * 0.25 + bayer2(gl_FragCoord.xy) >= vFade) discard;`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFade - 1.0);');
   };
 }
 
@@ -262,7 +264,7 @@ export class PedestrianMeshes {
       }
       const { pos } = pose;
       this.scale = p.scale;
-      this.fade = p.fade;
+      this.fade = p.indoors ? 1 + INDOORS : p.fade;
       // asphalt top
       const lift = p.pos.y === 0 ? 0.026 : 0;
       const limp = pose.limp, most = fresh ? 1 : dt / BLEND_SEC;

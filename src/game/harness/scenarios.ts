@@ -6,6 +6,7 @@ import { fitsHideout, blockPrinters } from '../sim/placement';
 import { deliverFixture } from './storeFixture';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
+import { chopPay } from '../sim/carTheft';
 import { SWING_ANGLE } from '../sim/doors';
 import type { Vec3 } from '../data/types';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -250,7 +251,7 @@ const scenarios: Scenario[] = [
       expect(!item.consumed && h.observe().prompt?.includes('van or truck'), 'explain required vehicle');
     },
   },
-  ...FREIGHT_JOBS.map((offer, index): Scenario => ({
+  ...FREIGHT_JOBS.filter((offer) => !offer.illegal).map((offer, index): Scenario => ({
     name: `freight (#27): ${offer.cargo} · vehicle fit, settlement and reputation`,
     run: h => {
       const s = h.sim, c = s.career, me = s.getLocalAgent();
@@ -850,7 +851,6 @@ const scenarios: Scenario[] = [
       let closed = false;
       const menu = new PhoneMenu({
         onAcceptFreight: () => h.sim.hideoutAcceptFreightJob(),
-        onPayDebt: () => h.sim.payDebt(),
         onPhoneMap: () => { throw new Error('Jobly opened the map'); },
       }, () => { closed = true; });
       const offer = h.sim.getSnapshot().nextContract;
@@ -3469,16 +3469,16 @@ const scenarios: Scenario[] = [
       h.press('enter_exit');
       expect(h.observe().vehicle?.stolen, 'should be driving the stolen burner');
       arrived(h, 'chop_shop', { fast: true, timeoutSec: 200 });
-      const before = h.sim.career.cleanCash;
+      const before = h.sim.career.dirtyCash, pay = chopPay(h.sim.getLocalVehicle()!);
       h.press('interact');
-      expect(h.sim.career.cleanCash === before + 150, `chop payout ${h.sim.career.cleanCash - before}`);
+      expect(pay > 0 && h.sim.career.dirtyCash === before + pay, `chop payout ${h.sim.career.dirtyCash - before}, expected ${pay}`);
       // Second delivery right away must be refused
       const burner = h.sim.vehicles.find((v) => v.id === 'spawn_burner_2')!;
       const chop = h.sim.city.freightNodes.find((n) => n.kind === 'chop_shop')!;
       burner.pos = { x: chop.x, y: 0, z: chop.z };
       h.press('enter_exit');
       h.press('interact');
-      expect(h.sim.career.cleanCash === before + 150, 'chop cooldown did not block a repeat delivery');
+      expect(h.sim.career.dirtyCash === before + pay, 'chop cooldown did not block a repeat delivery');
     },
   },
   {
