@@ -38,6 +38,7 @@ import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
@@ -158,13 +159,13 @@ function createServiceStairMesh(ramp: RampDef): THREE.Group {
     group.add(step, edge);
     if (i % 4 === 0) for (const side of [-1, 1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.95, 0.12), handrail);
-      post.position.set(side * (ramp.width / 2 - 0.1), y + 0.47, z);
+      post.position.set(side * (ramp.width / 2 - STAIR_RAIL_INSET), y + 0.47, z);
       group.add(post);
     }
   }
   for (const side of [-1, 1]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.13, Math.hypot(ramp.length, height)), handrail);
-    rail.position.set(side * (ramp.width / 2 - 0.1), 0.95 + height / 2, 0);
+    rail.position.set(side * (ramp.width / 2 - STAIR_RAIL_INSET), STAIR_RAIL_HEIGHT + height / 2, 0);
     rail.rotation.x = -Math.atan2(height, ramp.length);
     group.add(rail);
   }
@@ -561,6 +562,10 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
 }
 
 /** Corner neon tubes, a facade sign and rooftop beacon: gives every tower its own neon identity. */
+/** Roofs from this height up carry an aviation lamp, on a mast this tall (m) */
+const BEACON_FROM = 15;
+const BEACON_MAST = 3.2;
+
 function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   const seed = Math.abs(Math.floor(b.x * 7 + b.z * 13));
   const col = b.accentColor ?? PALETTE.neon[seed % PALETTE.neon.length];
@@ -595,10 +600,19 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
       group.add(side);
     }
   }
-  if (b.noRoofBeacon) return;
-  const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), neonMaterial(0xff2030, 4));
-  beacon.position.set(b.width * 0.3, b.height + (b.crownHeight ?? 0) + 0.4, b.depth * 0.3);
-  group.add(beacon);
+  if (b.noRoofBeacon || b.roofDriveable || b.height < BEACON_FROM) return;
+  // a red aviation lamp on a mast, on roofs tall enough to need one
+  const [x, z, roof] = [b.width * 0.3, b.depth * 0.3, b.height + (b.crownHeight ?? 0)];
+  const steel = flatMat(0x565e64, 0.6, 0.5);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.16, 0.6), steel);
+  foot.position.set(x, roof + 0.08, z);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, BEACON_MAST, 8), steel);
+  mast.position.set(x, roof + BEACON_MAST / 2, z);
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.3, 10), neonMaterial(0xff2030, 4));
+  lamp.position.set(x, roof + BEACON_MAST + 0.15, z);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.18, 0.08, 10), steel);
+  cap.position.set(x, roof + BEACON_MAST + 0.34, z);
+  group.add(foot, mast, lamp, cap);
 }
 
 function addGable(group: THREE.Group, b: BuildingDef): void {
