@@ -814,6 +814,8 @@ export class AgentHarness {
     if (!at) throw new Error(`Nothing to use: ${id}. Place it in your hideout first.`);
     if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
     this.cheatTeleport(at.x, at.z, at.y);
+    // the Item Bench and the safe are solid, so you end up in front of them: face what you came for
+    if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);
     if (!sim.screens.stations(me).length) this.wait(0.3);
     const station = sim.screens.stations(me).find((s) => s.id === id || s.ref === id);
     if (!station) throw new Error(`${id} is out of reach at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`);
@@ -835,6 +837,21 @@ export class AgentHarness {
   public cheatCash(clean?: number, dirty?: number): void {
     if (clean !== undefined) this.sim.career.cleanCash = clean;
     if (dirty !== undefined) this.sim.career.dirtyCash = dirty;
+  }
+
+  /** Park a police (or hostile gang) car, stopped, 10 m ahead of you: test setup for the on-foot crews (#461) */
+  public cheatSummonCrew(kind: 'police' | 'gang'): string | null {
+    const me = this.sim.getLocalAgent();
+    const bot = this.sim.agents.find((a) => a.isBot && !a.isFleetDriver && a.alive && a.vehicleId && (kind === 'police' ? a.isPolice : !!a.gang));
+    const car = bot && this.sim.vehicles.find((v) => v.id === bot.vehicleId);
+    if (!bot || !car) return null;
+    car.pos = { x: me.pos.x + Math.sin(me.yaw) * 10, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * 10 };
+    car.yaw = me.yaw + Math.PI / 2;
+    car.vel = { x: 0, y: 0, z: 0 };
+    car.speed = 0;
+    bot.pos = { ...car.pos };
+    if (kind === 'gang') bot.botHostileToLocal = true;
+    return bot.id;
   }
 
   public cheatHeat(heat: number): void {
