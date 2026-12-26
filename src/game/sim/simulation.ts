@@ -21,6 +21,7 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
+import { freightPin, pinRunInTheAir } from './jobCard';
 import { LabStations, labVisit } from './labStations';
 import { starterBayPlacementIds } from '../data/starterGarages';
 import { HARBOR_CITY } from '../data/harborCity';
@@ -134,7 +135,6 @@ import {
 } from './itemSystem';
 import {
   buildBridgeBarricadeColliders,
-  buildRampBaseColliders,
   buildSolidColliders,
   distXZ,
   footprintsOverlap,
@@ -324,7 +324,6 @@ export class GameSimulation {
   /** The SynChem lab's machines, drawers and freezers */
   public readonly lab = new LabStations();
   /** The static colliders and the doors together, rebuilt only when a door moves */
-  private readonly rampBases: SolidBox[];
   private solidColliders: SolidBox[];
   public readonly sandbox = new SandboxSession();
   public readonly roomSync: RoomSyncAdapter;
@@ -554,8 +553,7 @@ export class GameSimulation {
     });
     this.doorColliders = buildDoorColliders(this.doors);
     this.elevators = new Elevators(this.city);
-    this.rampBases = buildRampBaseColliders(this.city.ramps);
-    this.solidColliders = [...this.staticColliders, ...this.rampBases, ...this.doorColliders, ...this.elevators.colliders()];
+    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
 
     this.roomSync = new RoomSyncAdapter(
       roomId,
@@ -1375,7 +1373,7 @@ export class GameSimulation {
         this.sandbox.pushEvent(`AIR-DROPPED ONTO THE DROP (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
         if (run.delivered >= run.crates) {
           this.career.activeSmuggleRun = null;
-          if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = null;
+          if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = freightPin(this.city, this.career);
           this.sandbox.pushEvent(`SMUGGLING RUN COMPLETE: all ${run.crates} crates landed at the ${run.dropName}.`, 'success');
         }
         saveCareerToStorage(this.career);
@@ -1477,7 +1475,7 @@ export class GameSimulation {
     if (run.delivered >= run.crates) {
       this.career.activeSmuggleRun = null;
       // only clear the run's own pin, not one the player has set since
-      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = null;
+      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = freightPin(this.city, this.career);
       this.sandbox.pushEvent(`SMUGGLING RUN COMPLETE: all ${run.crates} crates landed at the ${run.dropName}. Fly home for another.`, 'success');
     }
     saveCareerToStorage(this.career);
@@ -1543,7 +1541,7 @@ export class GameSimulation {
     } else if (kind === 'smuggle' && run) {
       returnSmuggleCrates(this.career, this.items, (it) => this.removeFreight(it));
       this.career.activeSmuggleRun = null;
-      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = null;
+      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = freightPin(this.city, this.career);
       this.sandbox.pushEvent(`Smuggling run to the ${run.dropName} cancelled. Its crates went back.`, 'info');
     } else return;
     saveCareerToStorage(this.career);
@@ -1649,7 +1647,7 @@ export class GameSimulation {
     for (const e of lifts.events) this.onElevator?.(e);
     if (!doorsMoved && !lifts.moved) return;
     if (doorsMoved) this.doorColliders = buildDoorColliders(this.doors);
-    this.solidColliders = [...this.staticColliders, ...this.rampBases, ...this.doorColliders, ...this.elevators.colliders()];
+    this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
   }
 
   public isOwnedHideout(buildingId: string | null): boolean {
@@ -4332,6 +4330,8 @@ export class GameSimulation {
     }
 
     // A smuggling run (#256): each crate carried onto the island drop's pad is paid in Dirty Cash
+    const plane = this.getLocalVehicle();
+    if (plane && !plane.grounded && VEHICLE_ARCHETYPES[plane.archetype].air) pinRunInTheAir(this.city, this.career);
     this.tickSmuggleRun(local);
     this.tickAirDrops();
 

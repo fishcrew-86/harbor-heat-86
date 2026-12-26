@@ -1062,6 +1062,7 @@ export class GameHUD {
         .sr-keyhints { left: 14px; right: auto; gap: 6px; padding: 6px 6px 6px 4px; font-size: 11.5px; letter-spacing: 0; }
         .sr-prompt { left: 14px; bottom: 184px; transform: none; max-width: calc(100vw - 48px - max(112px, 17vw)); }
         .sr-printer-card { left: auto; right: 14px; }
+        .sr-radio { left: 14px !important; top: auto !important; bottom: 128px; transform: none !important; max-width: calc(100vw - 48px - max(112px, 17vw)); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
         .sr-modal.sr-help { width: min(490px, 96vw); max-height: 97vh; overflow: auto; z-index: 3; }
         .sr-modal .sr-help-grid { grid-template-columns: 100px 1fr; }
       }

@@ -1,4 +1,4 @@
-import { cardShowsSmuggleRun } from '../sim/jobCard';
+import { cardShowsSmuggleRun, freightPin } from '../sim/jobCard';
 import type { AgentHarness } from './agentHarness';
 
 /** Two jobs at once: the objective card and the waypoint are about the same one. */
@@ -34,7 +34,30 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const { drop } = site(c.activeSmuggleRun!.dropSiteId).nodes;
       sim.setPinnedWaypoint({ label: c.activeSmuggleRun!.dropName, x: drop.x, z: drop.z });
       expect(onRun(), 'pinning the run brings its card back');
+
+      // flying: the arrow turns to the island with the card, and back to the load once the run is over
+      const plane = sim.vehicles.find((v) => v.archetype === 'plane')!;
+      const fly = () => {
+        const me = sim.getLocalAgent();
+        plane.pos.y += 60;
+        plane.grounded = false;
+        plane.speed = 40;
+        plane.driverId = me.id;
+        me.vehicleId = plane.id;
+        h.wait(0.1);
+      };
+      const own = { label: 'MY PIN', x: office.x, z: office.z };
+      sim.setPinnedWaypoint(own);
+      fly();
+      expect(c.pinnedWaypoint?.label === 'MY PIN', 'a pin of your own stays');
+      sim.setPinnedWaypoint(freightPin(sim.city, c));
+      expect(c.pinnedWaypoint?.label.startsWith('DELIVER'), 'back on the load');
+      fly();
+      expect(c.pinnedWaypoint?.label.startsWith('AIR DROP') && onRun(true) && onRun(), `in the air the arrow should lead to the island, not to ${c.pinnedWaypoint?.label}`);
+      sim.cancelJob('smuggle');
+      expect(c.pinnedWaypoint?.label.startsWith('DELIVER'), `with the run over it should lead to the load again, not to ${c.pinnedWaypoint?.label}`);
       sim.cancelJob('freight');
+      c.activeSmuggleRun = { dropSiteId: 'smuggle_drop_cay', dropName: 'island', crates: 2, delivered: 0, payPerCrate: 1 };
       sim.setPinnedWaypoint(null);
       expect(onRun(), 'with only the run left the card shows it');
     },

@@ -18,6 +18,7 @@ export class RadioDisplay {
 
   constructor(container: HTMLElement) {
     this.el.style.cssText = 'position:absolute;left:50%;top:104px;transform:translateX(-50%);padding:7px 14px;background:var(--hh-panel,rgba(17,10,31,0.88));color:#fdf3e7;border-left:5px solid #66efd0;font:700 13.5px/1.25 var(--hh-label,sans-serif);letter-spacing:0.03em;white-space:nowrap;pointer-events:none;z-index:4;opacity:0;transition:opacity 0.25s;box-shadow:4px 4px 0 rgba(5,2,10,0.55)';
+    this.el.className = 'sr-radio';
     this.el.innerHTML = '<span style="color:#66efd0"></span><span style="margin-left:10px"></span>';
     container.appendChild(this.el);
   }
