@@ -3,6 +3,7 @@ import type { Vec3 } from '../data/types';
 /** What each engine is, and how its sound is computed: every firing is a pressure pulse through a ringing exhaust. */
 export interface EngineSpec {
   cylinders: number;
+  propBlades?: number;
   idle: number;
   redline: number;
   /** How far each cylinder fires off the beat, in firing intervals: this is a V8's burble */
@@ -35,7 +36,7 @@ export const ENGINES: Record<string, EngineSpec> = {
   van: { cylinders: 4, idle: 780, redline: 4400, uneven: [0, 0.07, -0.05, 0.04], hiss: 0.3, clatter: 0.35, level: 0.9, ring: [[78, 1.6, 1], [165, 2, 0.6], [420, 1.8, 0.32], [1300, 1.4, 0.14]] },
   truck: { cylinders: 6, idle: 600, redline: 2800, uneven: [0, 0.06, -0.05, 0.05, -0.04, 0.03], hiss: 0.34, clatter: 0.6, level: 1, ring: [[52, 1.5, 1], [105, 1.8, 0.85], [260, 1.8, 0.45], [1500, 1.5, 0.16]] },
   boat: { ...V8(640, 4800, 0.8, 1), hiss: 0.4 },
-  plane: { cylinders: 9, idle: 650, redline: 2500, uneven: [0, 0.05, -0.06, 0.04, 0.02, -0.05, 0.06, -0.03, 0.01], hiss: 0.36, level: 1.05, ring: [[58, 1.4, 1], [112, 1.8, 0.9], [230, 2, 0.6], [560, 1.6, 0.3], [1200, 1.2, 0.12]] },
+  plane: { propBlades: 2, cylinders: 9, idle: 650, redline: 2500, uneven: [0, 0.05, -0.06, 0.04, 0.02, -0.05, 0.06, -0.03, 0.01], hiss: 0.36, level: 1.05, ring: [[58, 1.4, 1], [112, 1.8, 0.9], [230, 2, 0.6], [560, 1.6, 0.3], [1200, 1.2, 0.12]] },
 };
 export const engineOf = (kind: string): EngineSpec => ENGINES[kind] ?? SEDAN;
 
@@ -84,6 +85,21 @@ export function engineLoop(spec: EngineSpec, rpm: number, sampleRate: number): F
   }
   let power = 0;
   for (let i = 0; i < n; i++) power += out[i] ** 2 / n;
+  if (spec.propBlades) {
+    // Two shaft turns per combustion cycle. Integer turns keep blade beats seamless.
+    const rms = Math.sqrt(power);
+    power = 0;
+    for (let i = 0; i < n; i++) {
+      const shaft = 4 * Math.PI * cycles * i / n;
+      const phase = shaft * spec.propBlades;
+      const sweep = ((1 + Math.cos(phase)) / 2) ** 5;
+      const blades = Math.sin(phase) + 0.72 * Math.sin(2 * phase) + 0.43 * Math.sin(3 * phase)
+        + 0.3 * Math.sin(5 * phase) + 0.18 * Math.sin(7 * phase);
+      const wash = sweep * (1.2 * rnd() + 0.65 * Math.sin(9 * phase));
+      out[i] = 0.48 * out[i] + rms * (blades + wash) * (1 + 0.15 * Math.cos(shaft));
+      power += out[i] ** 2 / n;
+    }
+  }
   const gain = 0.24 / Math.sqrt(power);
   for (let i = 0; i < n; i++) out[i] = Math.tanh(out[i] * gain * 1.3) / 1.3;
   return out;

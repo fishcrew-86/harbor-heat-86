@@ -11,6 +11,23 @@ const ears = { position: { x: 0, y: 0, z: 0 }, rightX: 1, rightZ: 0 };
 
 export const engineSoundScenarios: { name: string; run: () => void }[] = [
   {
+    name: 'engine sound (#238): the two-blade plane propeller follows shaft speed',
+    run: () => {
+      const spec = engineOf('plane');
+      for (const rpm of layerRpms(spec)) {
+        const samples = engineLoop(spec, rpm, 24000);
+        const turns = 2 * Math.round(samples.length / 24000 * rpm / 120);
+        let sin = 0, cos = 0;
+        for (let i = 0; i < samples.length; i++) {
+          const phase = 2 * Math.PI * i * turns * 2 / samples.length;
+          sin += samples[i] * Math.sin(phase);
+          cos += samples[i] * Math.cos(phase);
+        }
+        expect(2 * Math.hypot(sin, cos) / samples.length > 0.08, 'missing blade beat at ' + rpm + ' rpm');
+      }
+    },
+  },
+  {
     name: 'engine sound (#238): every engine loops without a click, fires at its own rate and stays at an even loudness',
     run: () => {
       const rate = 24000;

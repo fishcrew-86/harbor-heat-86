@@ -45,7 +45,7 @@ import { purchaseHideout, tickCareerEconomy } from '../modes/economy';
 import { GameSimulation } from '../sim/simulation';
 import { buildSolidColliders, querySupportSurface } from '../sim/math';
 import { createNorthExchange } from '../data/northExchange';
-import type { BuildingDef, PlayerInput, PrinterKind } from '../data/types';
+import type { AgentState, BuildingDef, PlayerInput, PrinterKind } from '../data/types';
 import { refundLegacyRacks } from '../modes/printers';
 import { QUICK_STOP_LOTS } from '../data/quickStops';
 import { FIRST_UNIT_BAY, HIDEOUT_AREAS } from '../data/hideoutAreas';
@@ -199,7 +199,7 @@ interface Scenario {
   /** World seed; defaults to 1337. Use the seed from an issue's repro to replay it. */
   seed?: number;
   city?: typeof createNorthExchange;
-  run: (h: AgentHarness) => void;
+  run: (h: AgentHarness) => void | Promise<void>;
 }
 
 const scenarios: Scenario[] = [
@@ -3446,8 +3446,8 @@ const scenarios: Scenario[] = [
       const ram = h.sim.vehicles.find((v) => v.driverId && v.driverId !== h.sim.getLocalAgent().id)!;
       expect(ram, 'need a bot car to ram the sedan');
       const fwd = { x: Math.sin(sedan.yaw), z: Math.cos(sedan.yaw) };
-      // Both vehicles approach so the first bumper contact delivers a hard hit to the sedan.
-      sedan.vel = { x: fwd.x * 30, y: 0, z: fwd.z * 30 };
+      // Both vehicles approach, the gang car faster: it does the ramming, so the sedan takes the hard hit.
+      sedan.vel = { x: fwd.x * 20, y: 0, z: fwd.z * 20 };
       ram.pos = { x: sedan.pos.x + fwd.x * 7, y: sedan.pos.y, z: sedan.pos.z + fwd.z * 7 };
       ram.yaw = sedan.yaw + Math.PI;
       ram.vel = { x: -fwd.x * 30, y: 0, z: -fwd.z * 30 };
@@ -6493,6 +6493,7 @@ const scenarios: Scenario[] = [
     name: 'escape (#360): last sight, losing Heat outside the zone and changing cars unseen',
     run: (h) => {
       const sim = h.sim, sense = sim.perception, me = sim.getLocalAgent();
+      clearBots(h, (a) => !a.isPolice); // a passing car can push the player out of the officer's sight
       const cops = sim.agents.filter(a => a.isPolice);
       const [cop] = cops;
       for (const a of [me, ...cops]) {
@@ -6686,7 +6687,19 @@ const scenarios: Scenario[] = [
   ...onFootAIScenarios,
 ];
 
+/** Takes bot drivers and their cars off the streets, so that a chance meeting with one doesn't decide a test about something else */
+function clearBots(h: AgentHarness, which: (bot: AgentState) => boolean): void {
+  const { sim } = h;
+  const gone = sim.agents.filter((a) => a.isBot && a.vehicleId && which(a));
+  sim.vehicles = sim.vehicles.filter((v) => !gone.some((a) => a.vehicleId === v.id));
+  for (const a of gone) {
+    a.vehicleId = null;
+    a.alive = false;
+  }
+}
+
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {
+  clearBots(h, (a) => a.isPolice); // the autopilot can turn into a patrol car, which is a crime
   // Sedans can't carry bulk freight; a new career has to get a freight vehicle (cheat = stand-in for buying/borrowing one)
   h.press('enter_exit');
   const vehicleId = h.cheatGiveVehicle(archetype);
@@ -6794,13 +6807,13 @@ interface ScenarioResult {
   ms: number;
 }
 
-function runSingleScenario(sc: Scenario): ScenarioResult {
+async function runSingleScenario(sc: Scenario): Promise<ScenarioResult> {
   const roomId = `scenario-${sc.name.length}`;
   const sim = sc.city ? new GameSimulation(roomId, undefined, sc.city()) : undefined;
   const h = new AgentHarness({ seed: sc.seed ?? 1337, roomId, sim });
   const t0 = Date.now();
   try {
-    sc.run(h);
+    await sc.run(h);
     const ms = Date.now() - t0;
     return { ok: true, output: `PASS  ${sc.name}  (${Math.round(h.sim.elapsedSec)}s sim, ${ms}ms)`, ms };
   } catch (err) {
@@ -6858,9 +6871,9 @@ for (const file of discoveredFiles) {
 }
 
 if (!isMainThread && parentPort) {
-  parentPort.on('message', (msg: { type: string; index?: number }) => {
+  parentPort.on('message', async (msg: { type: string; index?: number }) => {
     if (msg.type === 'run' && typeof msg.index === 'number') {
-      const res = runSingleScenario(scenarios[msg.index]);
+      const res = await runSingleScenario(scenarios[msg.index]);
       parentPort!.postMessage({ type: 'done', index: msg.index, ...res });
     } else if (msg.type === 'exit') {
       process.exit(0);
@@ -6877,7 +6890,7 @@ if (!isMainThread && parentPort) {
   if (serial || selected.length <= 2) {
     let failed = 0;
     for (const { sc } of selected) {
-      const res = runSingleScenario(sc);
+      const res = await runSingleScenario(sc);
       console.log(res.output);
       if (!res.ok) failed++;
     }
