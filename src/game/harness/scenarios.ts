@@ -2598,7 +2598,7 @@ const scenarios: Scenario[] = [
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
       const roles = new Set(['quick_stop', 'front_shop', 'lab']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === roles.has(b.interior!.role), `${b.id}: only shops, public buildings and the lab have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || b.id === 'bldg_jewelry_exchange'), `${b.id}: only shops, public buildings, the lab and the jeweller have swing doors`);
       }
       doors.forEach((door, i) => {
         const { def } = door;
@@ -6011,6 +6011,7 @@ const scenarios: Scenario[] = [
       expect(!c.placeableInventory.length, 'bought locker outside home');
       enterHideout(h);
       h.wait(0.1);
+      me.utilityBelt.keycard = true;
       deliverFixture(sim, 'jammer');
       const before = c.dirtyCash;
       deliverFixture(sim, 'drill');
@@ -6050,10 +6051,11 @@ const scenarios: Scenario[] = [
       sim.lockerAction('store', 'jammer');
       sim.lockerAction('store', 'mask');
       sim.lockerAction('store', 'lockpick');
-      expect(c.storedGear.length === 4 && !c.guns?.length, 'stored gear duplicated or lost');
+      expect(me.utilityBelt.mask, 'the mask is worn, so it stays out of the locker');
+      expect(c.storedGear.length === 3 && !c.guns?.length, 'stored gear duplicated or lost');
       const raid = () => (sim as unknown as { runHideoutRaid(): void }).runHideoutRaid();
       raid();
-      expect(c.storedGear.map(g => 'tool' in g ? g.tool : g.gun.kind).join() === 'sidearm,mask,lockpick', 'wrong seizure');
+      expect(c.storedGear.map(g => 'tool' in g ? g.tool : g.gun.kind).join() === 'sidearm,lockpick', 'wrong seizure');
       sim.resetWorld();
       enterHideout(h);
       h.wait(0.1);
@@ -6062,7 +6064,7 @@ const scenarios: Scenario[] = [
       expect(gun && gun.ammo === 3 && gun.suppressor === 'off', 'lost gun state');
       sim.lockerAction('store', gun.id);
       raid();
-      expect(sim.career.storedGear.every(g => 'tool' in g) && sim.career.storedGear.length === 2, 'raid left pistol or took legal tools');
+      expect(sim.career.storedGear.every(g => 'tool' in g) && sim.career.storedGear.length === 1, 'raid left pistol or took legal tools');
     }),
   },
   {
@@ -6073,7 +6075,7 @@ const scenarios: Scenario[] = [
       sim.resetWorld();
       const carried = Object.entries(sim.career.utilityBelt).filter(([, yes]) => yes).map(([t]) => t);
       const stored = sim.career.storedGear.map(g => 'tool' in g ? g.tool : '');
-      expect(carried.length === 3 && stored.length === 2 && new Set([...carried, ...stored]).size === 5, 'migration lost or duplicated tools');
+      expect(carried.length === 4 && stored.length === 1 && new Set([...carried, ...stored]).size === 5, 'migration lost or duplicated tools');
     }),
   },
   {

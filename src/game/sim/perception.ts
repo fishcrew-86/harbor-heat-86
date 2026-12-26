@@ -205,6 +205,11 @@ export class Perception {
     if (identifies && zone.level >= (this.identified?.level ?? 0)) this.identified = zone;
   }
 
+  /** A ringing alarm: police search around it, knowing nobody's face (#558) */
+  alarm(pos: Vec3) {
+    this.findZone({ ...pos });
+  }
+
   private findZone(source: Vec3) {
     const zone = this.zones.find(z => Math.hypot(z.pos.x-source.x, z.pos.z-source.z) <= z.radius);
     if (!zone) {

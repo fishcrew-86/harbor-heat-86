@@ -8,7 +8,8 @@ import type { SolidBox } from './math';
  * or hangar gets its door without extra data.
  *
  * Shops, public buildings and the lab have push-through swing doors (#280): two leaves on a spring that swing away from whoever
- * walks into them and fall shut behind. They give way to everyone, so they have no button and block nothing.
+ * walks into them and fall shut behind. They give way to everyone, so they have no button and block nothing,
+ * unless the shop is shut and has locked them (#558).
  */
 export interface DoorDef {
   id: string;
@@ -42,6 +43,12 @@ export interface DoorState {
   swing?: number;
   /** Seconds the door still wants to stay open */
   hold: number;
+  /** Shut for business (#558): nobody gets in, and whoever is inside can still push their way out */
+  locked?: boolean;
+  /** A locked door letting someone out right now */
+  leaving?: boolean;
+  /** Whether a locked door blocked the way when the colliders were last built */
+  blocking?: boolean;
   /** Which way it last moved, for sound and the button lamp */
   moving: -1 | 0 | 1;
 }
@@ -95,9 +102,10 @@ const PUBLIC_DOOR_COLORS: Record<string, number> = { police_station: 0x2f4a6b, c
 export function buildSwingDoors(city: CityConfig): DoorDef[] {
   return city.buildings.flatMap((b) => {
     const intr = b.interior;
-    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop' && intr.role !== 'lab')) return [];
+    if (!intr || (intr.role !== 'quick_stop' && intr.role !== 'front_shop' && intr.role !== 'lab' && intr.dressing !== 'jewelry_exchange')) return [];
     const sides = [intr.doorSide, intr.secondaryDoorSide, ...(intr.additionalDoorSides ?? [])].filter((s): s is DoorSide => s !== undefined && s !== intr.dockSide);
-    return sides.map((side): DoorDef => {
+    const hatches = (intr.roofDoors ?? []).map((d): DoorDef => ({ ...d, buildingId: b.id, kind: 'swing', label: 'roof door', accent: 0x4b5153, solid: true }));
+    return hatches.concat(sides.map((side): DoorDef => {
       const [nx, nz] = NORMAL[side];
       const off = intr.doorOffsets?.[side] ?? 0;
       const size = intr.doorSizes?.[side] ?? { width: intr.doorWidth, height: intr.doorHeight };
@@ -106,9 +114,9 @@ export function buildSwingDoors(city: CityConfig): DoorDef[] {
         id: `${b.id}_door_${side}`, buildingId: b.id, kind: 'swing', label: 'door',
         x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
         width: size.width, height: size.height, wallThickness: intr.wallThickness,
-        accent: b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower/.test(intr.dressing)),
+        accent: b.houseRoof ? HOME_DOOR_COLORS[b.id.length * 3 + b.id.charCodeAt(b.id.length - 1) & 3] : PUBLIC_DOOR_COLORS[intr.dressing ?? ''] ?? b.accentColor ?? b.color, home: Boolean(b.houseRoof), solid: intr.dressing !== undefined && (intr.dressing === 'walk_in' ? Boolean(b.houseRoof) : !/tower|jewelry/.test(intr.dressing)),
       };
-    });
+    }));
   });
 }
 
@@ -223,11 +231,20 @@ function shove(door: DoorState, b: DoorBody, side: number, dt: number): void {
   door.swing = Math.max((door.swing ?? 0) * side, rate) * side;
 }
 
+/** Whoever stands just inside a locked door, on their way out */
+function leaving(def: DoorDef, bodies: readonly DoorBody[]): boolean {
+  return bodies.some((b) => {
+    if (!b.vel || !levelWith(def, b.pos)) return false;
+    const { out, along } = toDoor(def, b.pos);
+    return out > -1.4 && out < 0.2 && Math.abs(along) < def.width / 2 + 0.3;
+  });
+}
+
 function stepSwing(door: DoorState, bodies: readonly DoorBody[], dt: number): void {
   let to = 0;
   for (const b of bodies) {
     const side = push(door, b);
-    if (!side || (to && side !== to)) continue;
+    if (!side || (to && side !== to) || (door.locked && (side < 0 || !door.leaving))) continue;
     to = side;
     shove(door, b, side, dt);
   }
@@ -243,13 +260,20 @@ function stepSwing(door: DoorState, bodies: readonly DoorBody[], dt: number): vo
   door.moving = settled ? 0 : to ? 1 : -1;
 }
 
+/** A swing door blocks nobody unless it is locked, and then not while someone leaves by it */
+const swingBlocks = (d: DoorState) => Boolean(d.locked && !d.leaving);
+
 /** Steps every door; true when any that can block something moved, so the caller knows to rebuild the colliders. */
 export function stepDoors(doors: readonly DoorState[], users: readonly DoorUser[], bodies: readonly DoorBody[], dt: number): boolean {
   let moved = false;
   for (const door of doors) {
     const { def } = door;
     if (def.kind === 'swing') {
+      door.leaving = Boolean(door.locked) && leaving(def, bodies);
       stepSwing(door, bodies, dt);
+      const blocking = swingBlocks(door);
+      moved ||= blocking !== Boolean(door.blocking);
+      door.blocking = blocking;
       continue;
     }
     door.hold = Math.max(0, door.hold - dt);
@@ -284,8 +308,9 @@ export const securityLeaves = (def: DoorDef, open: number): number[] => [-1, 1].
 
 /** What the doors block right now. A roll-up's box rises with its bottom edge; a sliding door's panels part. */
 export function buildDoorColliders(doors: readonly DoorState[]): SolidBox[] {
-  return doors.flatMap(({ def, open }) => {
-    if (def.kind === 'swing') return [];
+  return doors.flatMap((door) => {
+    const { def, open } = door;
+    if (def.kind === 'swing' && !swingBlocks(door)) return [];
     const box = (id: string, along: number, out: number, width: number, minY: number): SolidBox => {
       const cx = def.x + def.nx * out - def.nz * along;
       const cz = def.z + def.nz * out + def.nx * along;
@@ -295,6 +320,7 @@ export function buildDoorColliders(doors: readonly DoorState[]): SolidBox[] {
     };
     if (def.kind === 'slide') return slidePanels(def, open).map((p, i) => box(`${def.id}_${i}`, p.along, p.out, p.width, def.baseY));
     if (def.kind === 'security') return open >= 0.98 ? [] : securityLeaves(def, open).map((along, i) => box(`${def.id}_${i}`, along, 0, def.width / 2, def.baseY));
+    if (def.kind === 'swing') return [box(def.id, 0, 0, def.width, def.baseY)];
     return open >= 0.98 ? [] : [box(def.id, 0, 0, def.width, def.baseY + def.height * open)];
   });
 }

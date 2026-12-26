@@ -2,7 +2,7 @@ import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { GUNS, GUN_ITEM_KINDS, spareRounds } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type { CareerEconomyState, ItemEntity, ItemKind, PrinterKind, StoreOrder, StoreProduct, UtilityToolId } from '../data/types';
-import { equippedTools, payClean } from '../modes/economy';
+import { BELT_SLOTS, equippedTools, payClean } from '../modes/economy';
 import { DEAD_DROPS } from '../data/placements';
 
 // Only list Essentials registered by the active item catalog (#308, #309).
@@ -34,8 +34,8 @@ export function offers(c: CareerEconomyState, held: ItemEntity[], locker: boolea
     const dirty = product !== 'rod' && c.dirtyCash >= tool.costDirty;
     const owned = c.utilityBelt[product] || c.storedGear.some(g => 'tool' in g && g.tool === product);
     rows.push({ tab: 'Tools', product, label: tool.label, dirty, price: dirty ? tool.costDirty : tool.costClean,
-      illicit: product !== 'rod' && product !== 'mask' && product !== 'lockpick', bulky: false, refill: false,
-      blocked: owned ? 'Already owned' : !locker && equippedTools(c.utilityBelt).length >= 3 ? 'Place a Tool Locker first' : undefined });
+      illicit: !['rod', 'mask', 'lockpick', 'cutters'].includes(product), bulky: false, refill: false,
+      blocked: owned ? 'Already owned' : product !== 'mask' && !locker && equippedTools(c.utilityBelt).length >= BELT_SLOTS ? 'Place a Tool Locker first' : undefined });
   }
   for (const product of GUN_ITEM_KINDS) {
     const spec = GUNS[product];

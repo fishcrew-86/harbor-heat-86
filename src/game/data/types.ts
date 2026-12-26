@@ -28,6 +28,7 @@ export type ItemKind =
   | 'cash_dirty'
   | 'cyber_stash'
   | 'vault_duffel'
+  | 'jewelry_bag'
   | 'freight_pallet'
   | 'garbage_bag'
   | 'fleet_screen'
@@ -43,7 +44,7 @@ export type ItemKind =
   | 'organ_cooler'
   | 'street_package';
 
-export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
+export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters';
 
 export type DoorSide = 'north' | 'south' | 'east' | 'west';
 
@@ -56,6 +57,8 @@ export interface InteriorDef {
   doorOffsets?: Partial<Record<DoorSide, number>>;
   /** A side's own door size, e.g. a truck-sized loading dock; other sides use doorWidth x doorHeight */
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
+  /** Swing doors up on the roof, over a hatch */
+  roofDoors?: { id: string; x: number; z: number; baseY: number; nx: number; nz: number; width: number; height: number; wallThickness: number }[];
   /** A side whose opening is a loading dock: it gets a roll-up door that anyone can open with its button */
   dockSide?: DoorSide;
   detailedBank?: boolean;
@@ -575,6 +578,15 @@ export interface AgentState {
   botPath?: string[];
   botHostileToLocal?: boolean;
   walkPhase: number;
+  /** A guard or officer in the Gem Exchange (#558): surrendered, tied up or shot down */
+  pose?: 'handsUp' | 'tied' | 'down';
+  /** Belongs to the Gem Exchange's crew (sim/storeCrew.ts), not to the street police */
+  storeCrew?: 'guard' | 'officer';
+  /** Seconds left of an arm swing at a pane of glass */
+  swingSec?: number;
+  /** Times this player has been shot, and from where, for the flash and sound */
+  hurts?: number;
+  hurtFrom?: Vec3;
 }
 
 export interface MaskUpState {
@@ -710,6 +722,8 @@ export interface MovingPackage {
 }
 
 export interface CareerEconomyState {
+  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, and whether the drill on the safe is yours */
+  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
   schemaVersion?: number;
   nextIdSeq?: number;
   /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */

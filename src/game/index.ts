@@ -25,6 +25,7 @@ import {
   poseAtHelm,
   createItemRig,
   createVehicleRig,
+  dressGuard,
   syncAgentRig,
   itemHold,
   syncItemRig,
@@ -58,6 +59,7 @@ import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
 import { GlassFx } from './render/glassFx';
+import { StoreHeistFx } from './render/storeHeistFx';
 import { createInteriorLightPool } from './render/interiorLightPool';
 import { createHarborEnvironment, createPostFx, createSkyDome, createTimeOfDayLighting } from './render/atmosphere';
 import {
@@ -347,6 +349,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   scene.add(doorMeshes.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
+  const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
+  scene.add(heistFx.root);
   const scopeRim = document.createElement('div');
   scopeRim.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at center,transparent 0 41vmin,#050505 43vmin)';
   container.appendChild(scopeRim);
@@ -887,7 +891,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       let rig = agentRigs.get(a.id);
       if (!rig) {
         rig = createAgentRig(a.suitColor, a.tieColor);
-        dressForRole(rig, a);
+        if (a.storeCrew === 'guard') dressGuard(rig);
+        else dressForRole(rig, { isPolice: a.isPolice || a.storeCrew === 'officer', isLocal: a.isLocal });
         if (a.isLocal) {
           addOccludedSilhouette(rig);
           void dressCrew(rig, snap.career.bayIndex);
@@ -964,6 +969,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     scopeRim.style.display = cameraRig.viewPose === 'scope' ? 'block' : 'none';
     labFx.update(sim.lab, sim.career, sim.elapsedSec, snap.localAgent.pos);
     glassFx.update(sim.glass, sim.elapsedSec, snap.localAgent.pos, camPos);
+    heistFx.update(sim.elapsedSec, snap.localAgent);
     feedbackFx.update(drawnSnap, sim.elapsedSec, itemRigs, vehicleRigs, camPos);
     // what you carry is put away while both hands are on the mask
     const inHand = snap.localAgent.slots[snap.localAgent.activeSlot];

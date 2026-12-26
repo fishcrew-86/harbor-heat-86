@@ -84,6 +84,7 @@ import {
   isIllicit,
   payImpoundFee,
   hiddenSlotCap,
+  BELT_SLOTS,
   equippedTools,
   reservedHiddenSlots, hiddenCount,
   stashInTheOpen,
@@ -129,6 +130,8 @@ import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, 
 import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
+import { StoreRobbery } from './storeRobbery';
+import type { StoreState } from './storeHeist';
 import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
 import { closedTo, closedToCars, PoliceFleet, type PoliceWorld } from './policeFleet';
 import {
@@ -225,6 +228,10 @@ export interface SimSnapshot {
   screen: ScreenView | null;
   /** 0..1 while [E] is held to take a held-up person's wallet (#380); null otherwise */
   robProgress: number | null;
+  /** The Gem Exchange robbery (#558), its warning's countdown when you are near, and whether your drill is on the safe */
+  store: StoreState;
+  storeAlarmSec: number | null;
+  drillOut: boolean;
   roomId: string;
   peerCount: number;
   /** A smuggling run is on, but all its crates are lost */
@@ -331,6 +338,8 @@ export class GameSimulation {
   /** Prop-library props: rigid ones block, light ones get knocked over by fast vehicles */
   public readonly props: PropField;
   /** Static colliders plus deck and bridge floor slabs: everything a bullet can hit that never moves */
+  /** The Gem Exchange robbery (#558) */
+  public readonly robbery: StoreRobbery;
   private readonly shotColliders: SolidBox[];
   /** `shotColliders` with the see-through shop windows open: what stops a bullet, not what blocks sight (#514) */
   private readonly bulletColliders: SolidBox[];
@@ -595,6 +604,9 @@ export class GameSimulation {
         onRemoteEvent: (text) => this.sandbox.pushEvent(text, 'info'),
         brokenPanes: () => this.glass.broken.keys(),
         onGlass: (ids, historical) => this.glass.receive(ids, historical),
+        store: () => this.robbery.state,
+        onStore: (state) => this.robbery.onState(state),
+        onStoreAct: (from, act) => this.robbery.onAct(from, act),
         onHostWorldSync: (blockedBridgeIds) => {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
@@ -612,6 +624,14 @@ export class GameSimulation {
       },
       wsUrl
     );
+    const dice = createSimRng(seed); // its own, so a robbery never changes what the rest of the town rolls
+    this.robbery = new StoreRobbery({
+      city: this.city, net: () => this.roomSync, agents: () => this.agents, items: () => this.items, career: () => this.career,
+      doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
+      random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
+      bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'Suspect identified!'),
+      shotDown: (a) => this.triggerBusted(a), shot: (e) => this.pushShotEvent(e),
+    });
     this.stickUps = new StickUps(this.city, {
       peerId: () => this.roomSync.peerId,
       isHost: () => this.roomSync.isHost,
@@ -696,6 +716,7 @@ export class GameSimulation {
       this.career.pinnedWaypoint = { label: 'Your Hideout', x, z };
     }
     this.spawnWorldEntities();
+    this.robbery.reset();
     const ctx = this.getModuleContext();
     for (const mod of this.modules) mod.reset?.(ctx);
   }
@@ -891,7 +912,6 @@ export class GameSimulation {
     } else if (action === 'store') {
       const tool = equippedTools(me.utilityBelt).find(t => t === key);
       if (tool) {
-        if (tool === 'mask' && me.masked) return warn('Take off your mask first: hold [X].');
         me.utilityBelt[tool] = false;
         gear.push({ tool });
       } else {
@@ -910,7 +930,7 @@ export class GameSimulation {
         entry.hidden = !entry.hidden;
       } else {
         if ('tool' in entry) {
-          if (equippedTools(me.utilityBelt).length >= 3) return warn('Store a tool to free a belt slot.');
+          if (equippedTools(me.utilityBelt).length >= BELT_SLOTS) return warn('Store a tool to free a belt slot.');
           me.utilityBelt[entry.tool] = true;
         } else {
           const gun = Object.assign(createItem(entry.gun.kind, me.pos), entry.gun);
@@ -1038,7 +1058,7 @@ export class GameSimulation {
   /** Why a parcel can't be unpacked at home yet, or null when it can */
   private unpackBlocked(o: StoreOrder, me: AgentState): string | null {
     if (Object.hasOwn(UTILITY_TOOL_SHOP, o.product)) {
-      return equippedTools(me.utilityBelt).length >= 3 && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
+      return o.product !== 'mask' && equippedTools(me.utilityBelt).length >= BELT_SLOTS && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
     }
     const kind = this.orderGun(o);
     if (!kind || this.carriedGun(me, kind)) return null;
@@ -1055,7 +1075,7 @@ export class GameSimulation {
       c.placeableInventory.push({ id, kind: furniture.kind, value: furniture.value });
     } else if (Object.hasOwn(UTILITY_TOOL_SHOP, product)) {
       const tool = product as UtilityToolId;
-      if (equippedTools(me.utilityBelt).length >= 3) c.storedGear.push({ tool });
+      if (tool !== 'mask' && equippedTools(me.utilityBelt).length >= BELT_SLOTS) c.storedGear.push({ tool });
       else me.utilityBelt[tool] = true;
     } else if (Object.hasOwn(PRINTER_CATALOG, product)) {
       this.stowPrinter(createItem(product as PrinterKind, me.pos));
@@ -2497,7 +2517,7 @@ export class GameSimulation {
     this.career.storedGear = this.career.storedGear.filter(g => {
       if (lockerProtected || g.hidden) return true;
       if ('tool' in g) {
-        if (g.tool === 'mask' || g.tool === 'lockpick') return true;
+        if (g.tool === 'lockpick' || g.tool === 'cutters') return true;
         lostTools.push(UTILITY_TOOL_SHOP[g.tool].label);
       } else took.push(g.gun.kind);
       return false;
@@ -2594,7 +2614,7 @@ export class GameSimulation {
       vehicleId: car.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
+      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
       masked: false,
       insideBuildingId: null,
       health: 100,
@@ -2694,7 +2714,7 @@ export class GameSimulation {
       vehicleId: car.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
+      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
       masked: false,
       insideBuildingId: null,
       health: 100,
@@ -3055,11 +3075,14 @@ export class GameSimulation {
 
       if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
         const victim = this.victimInReach(local);
-        const atTill = this.stickUps.press(this.gunmen(local), this.tills);
-        if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
-        else if (atTill) this.robHold = null;
-        else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
-        else this.handleLocalInteract(local);
+        if (this.robbery.press(local)) { /* the store took it */ }
+        else {
+          const atTill = this.stickUps.press(this.gunmen(local), this.tills);
+          if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
+          else if (atTill) this.robHold = null;
+          else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
+          else this.handleLocalInteract(local);
+        }
       }
       this.stepHoldUp(local, input.interactHeld, dt);
       this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills });
@@ -3347,6 +3370,7 @@ export class GameSimulation {
 
     // 6. Step active timed Heist (Lockpick / Keycard / Bank Vault Drill)
     this.stepActiveHeist(local, dt);
+    this.robbery.step(local, input.interactHeld, dt);
 
     if (this.roomSync.isHost) {
       if (local.alive && local.masked) this.perception.notice('mask', { ...local.pos, y: local.pos.y + 1.5 });
@@ -3601,6 +3625,7 @@ export class GameSimulation {
       }
       for (const hit of hits) this.glass.shoot(muzzle, hit.point);
     }
+    this.robbery.fired(muzzle, hits.map((h) => h.point), suppressed);
   }
 
   private castBullet(world: RayWorld, local: AgentState, origin: Vec3, dir: Vec3, minDist: number, maxRange: number): RayHit {
@@ -3725,6 +3750,7 @@ export class GameSimulation {
 
   /** Returns true when it kills them */
   private shootAgent(target: AgentState, damage: number): boolean {
+    if (target.storeCrew) return this.robbery.hurtCrew(target, damage);
     target.health = Math.max(0, target.health - damage);
     target.botHostileToLocal = true;
     if (target.health > 0) {
@@ -4706,26 +4732,29 @@ export class GameSimulation {
     }
 
     // Bank Vault / Outskirts Hideout Bulk Gold Duffel dropoff!
-    if (local.insideBuildingId === this.city.placements.hideout?.siteId) {
+    const atHome = local.insideBuildingId !== null && this.isOwnedHideout(local.insideBuildingId);
+    if (atHome || local.insideBuildingId === this.city.placements.hideout?.siteId) {
       const lv = this.getLocalVehicle();
-      const duffelsInHand = local.slots.filter((sid) => sid && this.items.find((i) => i.id === sid)?.kind === 'vault_duffel');
+      const paysHere = (it?: ItemEntity) => it?.kind === 'vault_duffel' ? local.insideBuildingId === this.city.placements.hideout?.siteId : it?.kind === 'jewelry_bag' && atHome;
+      const loot = (it: ItemEntity) => (it.kind === 'jewelry_bag' ? 'JEWELRY BAG' : 'BANK VAULT DUFFEL');
+      const duffelsInHand = local.slots.filter((sid) => sid && paysHere(this.items.find((i) => i.id === sid)));
       for (const sid of duffelsInHand) {
         const it = this.items.find((i) => i.id === sid)!;
         local.slots[local.slots.indexOf(sid)] = null;
         it.consumed = true;
         this.career.dirtyCash += it.value;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`EXTRACTED BANK VAULT DUFFEL TO HIDEOUT! +$${it.value.toLocaleString()} Dirty Cash!`, 'success');
+        this.sandbox.pushEvent(`EXTRACTED ${loot(it)} TO HIDEOUT! +$${it.value.toLocaleString()} Dirty Cash!`, 'success');
       }
       if (lv) {
         for (let i = lv.trunkSlots.length - 1; i >= 0; i--) {
           const it = this.items.find((x) => x.id === lv.trunkSlots[i]);
-          if (it && it.kind === 'vault_duffel') {
+          if (it && paysHere(it)) {
             lv.trunkSlots.splice(i, 1);
             it.consumed = true;
             this.career.dirtyCash += it.value;
             saveCareerToStorage(this.career);
-            this.sandbox.pushEvent(`UNLOADED BANK VAULT DUFFEL AT HIDEOUT! +$${it.value.toLocaleString()} Dirty Cash!`, 'success');
+            this.sandbox.pushEvent(`UNLOADED ${loot(it)} AT HIDEOUT! +$${it.value.toLocaleString()} Dirty Cash!`, 'success');
           }
         }
       }
@@ -4915,6 +4944,8 @@ export class GameSimulation {
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
     if (this.population?.people.some((p) => p.state === 'heldUp' && distXZ(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
 
+    const store = this.robbery.prompt(local);
+    if (store) return store;
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) return `[E] Open the ${door.def.label}`;
     const tower = this.elevators.prompt(local, this.career.heat) ?? this.tower.prompt(local, this.elapsedSec);
@@ -5094,7 +5125,10 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : this.stickUps.progress,
+      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress),
+      store: this.robbery.state,
+      storeAlarmSec: this.robbery.countdown(local),
+      drillOut: this.robbery.drillOut,
       printerCard: this.printerCard(local),
       screen: this.screens.view(),
       roomId: this.roomSync.roomId,

@@ -1,0 +1,385 @@
+import { BOX_SPOTS, CASE_SIZE, GEM, GEM_ID, gemPlaces, type GemPlaces } from '../data/jewelryHeist';
+import type { CityConfig, Vec3 } from '../data/types';
+import { createBigScoreHeist, stepHeistEngine, triggerHeistDetection, type HeistRunState } from './heistEngine';
+import { newCrew, StoreCrew, type CrewMember, type CrewWorld } from './storeCrew';
+
+/**
+ * Robbing the Harbor Gem Exchange (#558). One plain `StoreState` holds the whole robbery. Only the host changes it:
+ * everyone, the host included, asks with a `StoreAct`, and whoever gets something is told by a numbered grant in the state,
+ * so two people can never take the same piece. The state is sent whole (net/roomSync.ts) and drawn as it is
+ * (render/storeHeistFx.ts).
+ */
+export interface StoreState {
+  /** Which session's robbery this is: grants are numbered within it */
+  epoch: number;
+  rev: number;
+  /** Counts restocks; everything picked at random for a visit comes from `seed` */
+  visit: number;
+  seed: number;
+  /** Which of BOX_SPOTS the alarm box hangs at */
+  box: number;
+  cases: { broken: boolean; small: boolean; tray: boolean }[];
+  safe: { open: boolean; loot: boolean; /** Seconds drilled */ drilled: number; /** Where the drill still jams */ jams: number[] };
+  drill: { by: string; jammed: boolean } | null;
+  alarm: { run: HeistRunState; cut: boolean; jammed: boolean; /** Seconds the bell has rung */ rung: number };
+  /** Loose loot inside or in the alley */
+  bags: { id: number; value: number; pos: Vec3 }[];
+  nextBag: number;
+  crew: CrewMember[];
+  /** Seconds until it reopens, or 0 while it is open */
+  closed: number;
+  /** Seconds with nobody inside */
+  empty: number;
+  grants: StoreGrant[];
+  nextGrant: number;
+}
+
+export type StoreGrant = { seq: number; to: string; value: number } & (
+  | { kind: 'cash' } | { kind: 'bag' } | { kind: 'hit'; from: Vec3 } | { kind: 'seen' }
+);
+
+export type StoreAct =
+  | { do: 'smash' | 'small' | 'tray'; i: number }
+  | { do: 'fit' | 'fix' | 'safe' | 'cut' | 'jam' }
+  | { do: 'drop'; pos: Vec3; value: number }
+  | { do: 'bag'; i: number }
+  | { do: 'cover' | 'tie'; npc: string }
+  | { do: 'hurt'; npc: string; value: number }
+  | { do: 'noise'; pos: Vec3 };
+
+/** A player as the store sees them */
+export interface StorePlayer {
+  id: string;
+  pos: Vec3;
+  masked: boolean;
+  heat: number;
+  /** On their feet and able to be shot at */
+  onFoot: boolean;
+}
+
+/** What [E] does here, for the prompt and the hold ring */
+export interface StoreJob {
+  key: string;
+  label: string;
+  sec: number;
+  act?: StoreAct;
+}
+
+const roll = (seed: number, salt: number) => {
+  let x = Math.imul((seed ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0, 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+};
+const KEEP_GRANTS = 24;
+
+export function newStore(seed: number, epoch = seed, visit = 0, lastBox = -1, rev = 0): StoreState {
+  // never the same spot twice running
+  const spots = BOX_SPOTS.map((_, i) => i).filter((i) => i !== lastBox);
+  const first = Math.floor(roll(seed, 2) * 6);
+  const second = (first + 1 + Math.floor(roll(seed, 3) * 5)) % 6;
+  const jams = [8 + roll(seed, 4) * 22, ...(roll(seed, 5) < 0.5 ? [36 + roll(seed, 6) * 18] : [])];
+  return {
+    epoch, rev, visit, seed, box: spots[Math.floor(roll(seed, 1) * spots.length)],
+    cases: Array.from({ length: 6 }, (_, i) => ({ broken: false, small: true, tray: i === first || i === second })),
+    safe: { open: false, loot: true, drilled: 0, jams },
+    drill: null,
+    alarm: { run: createBigScoreHeist({ siteId: GEM_ID, seed }), cut: false, jammed: false, rung: 0 },
+    bags: [], nextBag: 1, crew: [], closed: 0, empty: 0, grants: [], nextGrant: 1,
+  };
+}
+
+export class StoreHeist {
+  readonly places: GemPlaces | null;
+  state: StoreState;
+  readonly crew: StoreCrew;
+  /** Set whenever something other than a running clock changed: time to tell the others */
+  dirty = false;
+
+  constructor(city: CityConfig, private readonly random: () => number) {
+    this.places = gemPlaces(city);
+    this.state = newStore(Math.floor(random() * 2 ** 31));
+    this.crew = new StoreCrew(this);
+    if (this.places) this.state.crew = newCrew(this.state.seed, this.places);
+  }
+
+  /** Fresh stock, fresh guards, and a new place for the alarm box */
+  restock(): void {
+    const { state: s } = this;
+    this.state = { ...newStore(Math.floor(this.random() * 2 ** 31), s.epoch, s.visit + 1, s.box, s.rev), grants: s.grants, nextGrant: s.nextGrant };
+    if (this.places) this.state.crew = newCrew(this.state.seed, this.places);
+    this.crew.reset();
+    this.dirty = true;
+  }
+
+  /**
+   * Another player's store: the host's word, or the room's when joining. A different robbery (another `epoch`) is replaced.
+   * Within one, the newer state wins and whatever either side saw taken stays taken, so two halves of a dropped connection
+   * can't both leave the same tray for later. Returns false when ours is the newer and the sender should hear it.
+   */
+  receive(next: StoreState): boolean {
+    const old = this.state;
+    if (next.epoch !== old.epoch) {
+      this.crew.reset();
+      this.state = next;
+      return true;
+    }
+    if (next.visit !== old.visit) {
+      if (next.visit < old.visit) return false;
+      this.crew.reset();
+      this.state = next;
+      return true;
+    }
+    const newer = next.rev >= old.rev, [to, other] = newer ? [next, old] : [old, next];
+    to.cases.forEach((c, i) => {
+      const o = other.cases[i];
+      c.broken ||= o.broken;
+      c.small &&= o.small;
+      c.tray &&= o.tray;
+    });
+    to.safe.loot &&= other.safe.loot;
+    to.nextGrant = Math.max(to.nextGrant, other.nextGrant);
+    this.state = to;
+    return newer;
+  }
+
+  /** Picks a saved robbery up again after a reload. `mine` when the drill on the safe is the player's own. */
+  restore(saved: StoreState, me: string, mine: boolean): void {
+    this.state = structuredClone(saved);
+    this.state.grants = [];
+    if (this.state.drill && mine) this.state.drill.by = me;
+    this.crew.reset();
+  }
+
+  get stage() { return this.state.alarm.run.escalation; }
+  get ringing() { return this.stage === 'loud'; }
+  /** Anything a robber did, so the store has to close and restock */
+  get robbed(): boolean {
+    const s = this.state;
+    return s.cases.some((c) => c.broken) || s.drill !== null || s.safe.drilled > 0 || s.alarm.cut || this.stage !== 'quiet' || s.crew.some((n) => n.pose === 'tied' || n.pose === 'down');
+  }
+
+  inside(p: Vec3): boolean {
+    const b = this.places?.bounds;
+    return Boolean(b && p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ && p.y > -1 && p.y < 8);
+  }
+
+  /** Where loose bags belong to the store: inside, and in the alley behind it */
+  holdsBag(p: Vec3): boolean {
+    const b = this.places?.bounds;
+    return this.inside(p) || Boolean(b && p.x > b.minX && p.x < b.maxX && p.z <= b.minZ && p.z > b.minZ - 9 && p.y < 1.5);
+  }
+
+  nearby(p: Vec3, range = 90): boolean {
+    const b = this.places?.bounds;
+    return Boolean(b && Math.hypot(p.x - (b.minX + b.maxX) / 2, p.z - (b.minZ + b.maxZ) / 2) < range);
+  }
+
+  grant(to: string, g: { kind: 'cash' | 'bag' | 'seen'; value: number } | { kind: 'hit'; value: number; from: Vec3 }): void {
+    const s = this.state;
+    s.grants.push({ ...g, seq: s.nextGrant++, to } as StoreGrant);
+    if (s.grants.length > KEEP_GRANTS) s.grants.shift();
+    this.dirty = true;
+  }
+
+  /** Someone saw or heard the robbery: the warning starts, unless its wires are cut */
+  warn(): void {
+    const { alarm } = this.state;
+    if (alarm.cut || this.stage !== 'quiet') return;
+    triggerHeistDetection(alarm.run, 'spotted');
+    alarm.run.alarmGraceSec = GEM.warningSec;
+    this.dirty = true;
+  }
+
+  /** Host only: does what a player asked, if it can still be done. True when it was. */
+  act(from: string, act: StoreAct): boolean {
+    const s = this.state, places = this.places;
+    if (!places || (s.closed > 0 && act.do !== 'bag')) return false;
+    const done = this.apply(from, act, s, places);
+    this.dirty ||= done;
+    return done;
+  }
+
+  private apply(from: string, act: StoreAct, s: StoreState, places: GemPlaces): boolean {
+    switch (act.do) {
+      case 'smash': {
+        const c = s.cases[act.i];
+        if (!c || c.broken) return false;
+        c.broken = true;
+        this.warn();
+        this.crew.hear(places.cases[act.i]);
+        return true;
+      }
+      case 'small': {
+        const c = s.cases[act.i];
+        if (!c?.broken || !c.small) return false;
+        c.small = false;
+        this.grant(from, { kind: 'cash', value: GEM.smallPay });
+        return true;
+      }
+      case 'tray': {
+        const c = s.cases[act.i];
+        if (!c?.broken || !c.tray) return false;
+        c.tray = false;
+        this.grant(from, { kind: 'bag', value: GEM.trayPay });
+        return true;
+      }
+      case 'fit':
+        if (s.drill || s.safe.open) return false;
+        s.drill = { by: from, jammed: false };
+        return true;
+      case 'fix':
+        if (!s.drill?.jammed) return false;
+        s.drill.jammed = false;
+        return true;
+      case 'safe':
+        if (!s.safe.open || !s.safe.loot) return false;
+        s.safe.loot = false;
+        this.grant(from, { kind: 'bag', value: GEM.safePay });
+        return true;
+      case 'cut':
+        if (s.alarm.cut || this.ringing) return false;
+        s.alarm.cut = true;
+        s.alarm.run.escalation = 'quiet';
+        s.alarm.run.alarmGraceSec = 0;
+        return true;
+      case 'jam':
+        if (s.alarm.jammed || this.stage !== 'alarm_delay') return false;
+        s.alarm.jammed = true;
+        s.alarm.run.alarmGraceSec += GEM.jammerSec;
+        return true;
+      case 'drop':
+        s.bags.push({ id: s.nextBag++, value: act.value, pos: { ...act.pos } });
+        return true;
+      case 'bag': {
+        const i = s.bags.findIndex((b) => b.id === act.i);
+        if (i < 0) return false;
+        this.grant(from, { kind: 'bag', value: s.bags[i].value });
+        s.bags.splice(i, 1);
+        return true;
+      }
+      case 'cover': return this.crew.cover(act.npc, from);
+      case 'tie': return this.crew.tie(act.npc);
+      case 'hurt': return this.crew.hurt(act.npc, act.value, from);
+      case 'noise':
+        if (!this.nearby(act.pos, 30) || !this.crew.hear(act.pos)) return false;
+        this.warn();
+        return true;
+    }
+  }
+
+  /** The clocks everyone runs, so the drill's screen and the countdown stay smooth between messages */
+  private tick(dt: number): void {
+    const s = this.state;
+    if (s.drill && !s.drill.jammed) s.safe.drilled = Math.min(s.safe.jams[0] ?? GEM.drillSec, s.safe.drilled + dt);
+    if (this.ringing) s.alarm.rung += dt;
+    if (s.closed > 0) s.closed = Math.max(0.01, s.closed - dt);
+  }
+
+  /** A guest only runs the clocks; the host's messages decide what they lead to */
+  follow(dt: number): void {
+    this.tick(dt);
+    const { run } = this.state.alarm;
+    if (run.escalation === 'alarm_delay') run.alarmGraceSec = Math.max(0, run.alarmGraceSec - dt);
+  }
+
+  /** Host only. Returns true on the tick the bell starts. */
+  step(dt: number, world: CrewWorld): boolean {
+    if (!this.places) return false;
+    const s = this.state;
+    this.tick(dt);
+    if (s.closed > 0) {
+      if (s.closed <= 0.01) this.restock();
+      else this.crew.step(dt, world); // officers still on their way out
+      return false;
+    }
+    const { drill, safe } = s;
+    if (drill && !drill.jammed) {
+      if (safe.jams.length && safe.drilled >= safe.jams[0]) {
+        safe.jams.shift();
+        drill.jammed = true;
+        this.dirty = true;
+      } else if (safe.drilled >= GEM.drillSec) {
+        safe.open = true;
+        s.drill = null;
+        this.dirty = true;
+      }
+    }
+    const bell = stepHeistEngine(s.alarm.run, dt).openedSearchZone;
+    if (bell) this.dirty = true;
+    this.crew.step(dt, world);
+    s.empty = world.players.some((p) => this.inside(p.pos)) ? 0 : s.empty + dt;
+    // after a bell the police clear up first; the clock closes it if they were driven off or can't finish
+    const swept = this.ringing && this.crew.cleared || s.empty >= GEM.emptySec && !this.crew.policed || s.empty >= GEM.abandonedSec;
+    if (s.empty > 0 && this.robbed && swept) this.close();
+    return bell;
+  }
+
+  private close(): void {
+    const s = this.state;
+    s.closed = GEM.reopenSec;
+    s.bags = [];
+    s.drill = null;
+    s.alarm.run.escalation = 'quiet';
+    s.crew = s.crew.filter((n) => n.role === 'officer' && !n.pose);
+    this.dirty = true;
+  }
+
+  /** Whether it is time to send the state: on any change, and often enough for the crew to move smoothly */
+  takeUpdate(crewMoving: boolean): StoreState | null {
+    if (!this.dirty && !crewMoving) return null;
+    this.dirty = false;
+    this.state.rev++;
+    return this.state;
+  }
+
+  /** The case whose glass a point is on or in, for bullets */
+  caseAt(p: Vec3): number {
+    return this.places?.cases.findIndex((c) => Math.abs(p.x - c.x) < CASE_SIZE.width / 2 + 0.08 && Math.abs(p.z - c.z) < CASE_SIZE.depth / 2 + 0.08
+      && p.y > c.y + 0.55 && p.y < c.y + CASE_SIZE.height + 0.08) ?? -1;
+  }
+
+  /** What [E] does for someone standing here: the nearest thing they are looking at */
+  jobAt(me: { pos: Vec3; yaw: number; masked: boolean; belt: { drill: boolean; cutters: boolean }; handsFull: boolean }): StoreJob | null {
+    const places = this.places, s = this.state;
+    if (!places || !this.nearby(me.pos, 30)) return null;
+    let best: StoreJob | null = null, bestD = Infinity;
+    const offer = (at: Vec3, reach: number, job: () => StoreJob | null, half = { x: 0, z: 0 }) => {
+      const dx = at.x + Math.max(-half.x, Math.min(half.x, me.pos.x - at.x)) - me.pos.x;
+      const dz = at.z + Math.max(-half.z, Math.min(half.z, me.pos.z - at.z)) - me.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > reach || d >= bestD || Math.abs(at.y - me.pos.y) > 1.8) return;
+      if (d > 0.35 && (dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)) / d < 0.5) return;
+      const found = job();
+      if (found) [best, bestD] = [found, d];
+    };
+    for (const n of s.crew) if (n.pose === 'handsUp') offer(n.pos, 1.9, () => ({ key: `tie:${n.id}`, label: 'Hold to tie them up', sec: GEM.tieSec, act: { do: 'tie', npc: n.id } }));
+    for (const b of s.bags) offer(b.pos, 1.8, () => ({ key: `bag:${b.id}`, label: me.handsFull ? 'Your hands are full' : 'Pick up the Jewelry Bag', sec: 0, act: me.handsFull ? undefined : { do: 'bag', i: b.id } }));
+    if (s.closed > 0) return best;
+    const masked = (job: StoreJob): StoreJob => me.masked ? job : { key: 'mask', label: 'Put on your mask [X] to rob this place', sec: 0 };
+    places.cases.forEach((at, i) => offer(at, 1.2, () => {
+      const c = s.cases[i];
+      if (!c.broken) return masked({ key: `smash:${i}`, label: 'Smash the glass', sec: 0, act: { do: 'smash', i } });
+      if (c.small) return masked({ key: `small:${i}`, label: 'Take the small pieces', sec: 0, act: { do: 'small', i } });
+      if (!c.tray) return null;
+      return me.handsFull ? { key: 'full', label: 'Free your hands to bag the big tray', sec: 0 }
+        : masked({ key: `tray:${i}`, label: 'Hold to bag the big tray', sec: GEM.traySec, act: { do: 'tray', i } });
+    }, { x: CASE_SIZE.width / 2, z: CASE_SIZE.depth / 2 }));
+    offer(places.safe, 1.8, () => {
+      if (s.safe.open) {
+        if (!s.safe.loot) return null;
+        return me.handsFull ? { key: 'full', label: 'Free your hands to take the diamonds', sec: 0 } : masked({ key: 'safe', label: 'Take the bag of diamonds', sec: 0, act: { do: 'safe' } });
+      }
+      if (s.drill?.jammed) return masked({ key: 'fix', label: 'Hold to restart the drill', sec: GEM.fixSec, act: { do: 'fix' } });
+      if (s.drill) return { key: 'drilling', label: `Drilling: ${Math.ceil(GEM.drillSec - s.safe.drilled)} s left`, sec: 0 };
+      if (!me.belt.drill) return { key: 'nodrill', label: 'Locked safe: bring a Thermal Vault Drill', sec: 0 };
+      return masked({ key: 'fit', label: 'Hold to fix the drill to the safe', sec: GEM.fitSec, act: { do: 'fit' } });
+    });
+    offer({ ...places.boxes[s.box], y: places.boxes[s.box].y - 1.5 }, 1.8, () => {
+      if (s.alarm.cut) return null;
+      if (this.ringing) return { key: 'late', label: 'Too late: the alarm has gone out', sec: 0 };
+      if (!me.belt.cutters) return { key: 'nocut', label: 'Alarm box: bring Wire Cutters', sec: 0 };
+      return masked({ key: 'cut', label: 'Hold to cut the alarm wires', sec: GEM.cutSec, act: { do: 'cut' } });
+    });
+    return best;
+  }
+}

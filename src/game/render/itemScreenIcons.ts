@@ -15,6 +15,7 @@ export const ICONS: Record<string, string> = {
   keycard: 'M2 5h20v14H2z M2 9h20 M5 14h5 M16 13h3v3h-3z',
   jammer: 'M7 10h10v11H7z M12 10V3 M4 3a11 11 0 0 0 0 7 M20 3a11 11 0 0 1 0 7 M10 14h4 M10 17h4',
   drill: 'M3 5h12v6H3z M15 7h4l3 1-3 1h-4 M6 11l-1 9h5l1-9',
+  cutters: 'M7 2l5 9 5-9 M12 11l-4 10 M12 11l4 10 M12 11m-1.3 0a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0',
   rod: 'M3 21L20 3 M20 3c2 5 1 9 0 12 M20 15a1.6 1.6 0 1 0 1 2 M7 17a2 2 0 1 0 1 1',
   // guns
   sidearm: GUN, smg: 'M2 8h20v4h-8v8h-3v-8H8l-1 5H3l1-5H2z', shotgun: LONG_GUN, bolt_rifle: LONG_GUN + ' M8 8h5V6H8z',
