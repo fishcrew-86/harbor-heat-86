@@ -4,6 +4,7 @@ import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
+import type { StoreAct, StoreState } from '../sim/storeHeist';
 import type { Tills } from '../sim/stickUp';
 
 /** How long after losing the relay to try it again (ms) */
@@ -77,6 +78,9 @@ export type RoomSyncMessage =
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
+  /** The Gem Exchange (#558): a player asks the host to do something, and the host tells everyone how it stands */
+  | { type: 'store_act'; peerId: string; act: StoreAct }
+  | { type: 'store'; peerId: string; state: StoreState; forPeer?: string }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
@@ -105,6 +109,10 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  /** The robbery as this player knows it, for a newcomer */
+  store?: () => StoreState | null;
+  onStore?: (state: StoreState) => void;
+  onStoreAct?: (from: string, act: StoreAct) => void;
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
@@ -215,6 +223,8 @@ export class RoomSyncAdapter {
       if (!this.peers.has(msg.payload.peerId) && this.isHost) {
         const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
         if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, forPeer: msg.payload.peerId, ids });
+        const state = this.callbacks.store?.();
+        if (state) this.transmit({ type: 'store', peerId: this.peerId, forPeer: msg.payload.peerId, state });
         const tills = this.callbacks.tills?.() ?? {};
         if (Object.keys(tills).length) this.sendTills(tills);
       }
@@ -234,6 +244,13 @@ export class RoomSyncAdapter {
         const known = new Set(msg.ids);
         this.sendGlassBreak(Array.from(this.callbacks.brokenPanes?.() ?? []).filter((id) => !known.has(id)));
       }
+    } else if (msg.type === 'store') {
+      if (msg.peerId === this.peerId || !msg.state) return;
+      if (msg.forPeer !== undefined ? msg.forPeer !== this.peerId : this.isHost) return;
+      // a copy: on a shared channel in tests both games would otherwise change one object
+      this.callbacks.onStore?.(structuredClone(msg.state));
+    } else if (msg.type === 'store_act') {
+      if (msg.peerId !== this.peerId && msg.act) this.callbacks.onStoreAct?.(msg.peerId, msg.act);
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
@@ -292,6 +309,14 @@ export class RoomSyncAdapter {
   /** Whoever breaks a window says so. Every game skips panes it already has broken, so two at once are still one. */
   sendGlassBreak(ids: string[]): void {
     if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, ids });
+  }
+
+  sendStore(state: StoreState, forPeer?: string): void {
+    this.transmit({ type: 'store', peerId: this.peerId, state, forPeer });
+  }
+
+  sendStoreAct(act: StoreAct): void {
+    this.transmit({ type: 'store_act', peerId: this.peerId, act });
   }
 
   /** Doors that open by themselves need no message: every player works them out from where everyone is */

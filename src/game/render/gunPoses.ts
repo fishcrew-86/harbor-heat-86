@@ -63,7 +63,7 @@ export function foldBipod(gun: GunModel): void {
 }
 
 /** The pistol mesh's barrel points along its +Z with the grip below; in the arm's frame the hand points along -Y from the elbow. */
-const GUN_IN_HAND = new THREE.Matrix4().compose(
+export const GUN_IN_HAND = new THREE.Matrix4().compose(
   new THREE.Vector3(0, -0.398, 0.03),
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2),
   new THREE.Vector3(1, 1, 1)

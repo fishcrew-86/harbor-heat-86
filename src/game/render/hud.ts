@@ -163,6 +163,7 @@ const BELT_ICONS: Record<UtilityToolId, { name: string; path: string }> = {
   keycard: { name: 'CARD', path: 'M1 2.5 H11 V9.5 H1 Z M2 4 H10 V5 H2 Z M2 7 H5 V8.2 H2 Z' },
   jammer: { name: 'JAM', path: 'M2 6 H10 V11 H2 Z M5.4 1 H6.6 V6 H5.4 Z M3.5 2.5 Q6 0.3 8.5 2.5 L8 3 Q6 1.4 4 3 Z' },
   drill: { name: 'DRILL', path: 'M1 3 H7 V7 H1 Z M3 7 H5 L5.6 11 H2.4 Z M7 4.2 H9 V5.8 H7 Z M9 4.6 H11.5 V5.4 H9 Z' },
+  cutters: { name: 'CUT', path: 'M2 1 L6 5 L10 1 L10.6 2 L7 6.2 L9.6 11 L8 11.4 L6 7.4 L4 11.4 L2.4 11 L5 6.2 L1.4 2 Z' },
 };
 
 /**
@@ -223,6 +224,10 @@ export class GameHUD {
   private bottomRight: HTMLDivElement;
   private promptEl: HTMLDivElement;
   private printerCardEl = document.createElement('div');
+  /** Seconds until the Gem Exchange's bell (#558), and the flash and arrow of being shot */
+  private storeAlarmEl = document.createElement('div');
+  private hurtEl = document.createElement('div');
+  private hurts: number | undefined;
   private keyHints: HTMLDivElement;
   private helpModal: HTMLDivElement;
   public readonly phone: BurnerPhone;
@@ -322,6 +327,10 @@ export class GameHUD {
     this.promptEl.className = 'sr-prompt';
     this.printerCardEl.className = 'sr-printer-card';
     this.root.append(this.promptEl, this.printerCardEl);
+
+    this.storeAlarmEl.className = 'sr-store-alarm';
+    this.hurtEl.className = 'sr-hurt';
+    this.root.append(this.hurtEl, this.storeAlarmEl);
 
     // Bottom-Left: 3 Physical Hand Slots + Utility Belt
     this.bottomLeft = document.createElement('div');
@@ -759,6 +768,18 @@ export class GameHUD {
       this.promptEl.style.opacity = '0';
     }
 
+    const alarmSec = snap.storeAlarmSec;
+    this.storeAlarmEl.style.display = alarmSec === null ? 'none' : 'flex';
+    if (alarmSec !== null) setHtml(this.storeAlarmEl, `<span>ALARM IN</span><b>${Math.ceil(alarmSec)}</b>`);
+    const { hurts = 0, hurtFrom, pos, yaw } = snap.localAgent;
+    if (this.hurts !== undefined && hurts > this.hurts && hurtFrom) {
+      const turn = yaw - Math.atan2(hurtFrom.x - pos.x, hurtFrom.z - pos.z); // clockwise on screen from straight ahead
+      setHtml(this.hurtEl, `<i style="transform:rotate(${turn.toFixed(2)}rad)"></i>`);
+      this.hurtEl.getAnimations().forEach((a) => a.cancel());
+      this.hurtEl.animate([{ opacity: 1 }, { opacity: 0.85, offset: 0.35 }, { opacity: 0 }], { duration: 900 });
+    }
+    this.hurts = hurts;
+
     // Bottom-Left: single compact row with dedicated [X] MASK indicator and nowrap hand slots
     const itemMap = new Map<string, ItemEntity>(snap.items.map((i) => [i.id, i]));
     const slotHtml = snap.localAgent.slots
@@ -777,7 +798,7 @@ export class GameHUD {
     const { mullet, bass, butterfly } = snap.career.fish;
     const beltSvg = (k: UtilityToolId) => `<svg class="sr-belt-ico" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="${BELT_ICONS[k].path}"/></svg>`;
     const beltBadges = (Object.keys(snap.localAgent.utilityBelt) as UtilityToolId[])
-      .filter((k) => k !== 'mask' && snap.localAgent.utilityBelt[k] && BELT_ICONS[k])
+      .filter((k) => k !== 'mask' && snap.localAgent.utilityBelt[k] && BELT_ICONS[k] && !(k === 'drill' && snap.drillOut)) // it's on the safe (#558)
       .map((k) => `<span class="sr-belt-chip" title="${BELT_ICONS[k].name}">${beltSvg(k)}${BELT_ICONS[k].name}</span>`)
       .join('');
     const maskChip = `<span class="sr-mask-chip ${snap.localAgent.masked ? 'sr-mask-on' : ''}" title="Hold [X] to ${snap.localAgent.masked ? 'remove mask inside hideout' : 'mask up'}">${beltSvg('mask')}HOLD <kbd>X</kbd> MASK</span>`;
@@ -1151,6 +1172,11 @@ export class GameHUD {
       .sr-btn-active { background: #ffd23f; color: #1c1030; }
       .sr-btn-sm { padding: 4px 7px; font-size: 11px; }
       .sr-btn-gold { background: #ffd23f; color: #1c1030; }
+      .sr-store-alarm { position: absolute; top: 116px; left: 50%; transform: translateX(-50%); display: none; align-items: baseline; gap: 12px; background: #8f1712; border-left: 5px solid #ffd166; color: #fff3dd; padding: 5px 16px; font: 800 15px/1 var(--hh-label); letter-spacing: 0.08em; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
+      .sr-store-alarm b { font-size: 30px; min-width: 1.2em; text-align: center; font-variant-numeric: tabular-nums; }
+      .sr-hurt { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(190,20,16,0.55) 100%); }
+      .sr-hurt i { position: absolute; left: calc(50% - 60px); top: calc(50% - 170px); width: 120px; height: 340px; }
+      .sr-hurt i::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 44px; background: #ff2a1c; clip-path: polygon(50% 0, 100% 100%, 50% 55%, 0 100%); }
       .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 0 0 100vmax rgba(0,0,0,0.45); font-family: var(--hh-label); }
       .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; }
       @media (max-width: 960px) {

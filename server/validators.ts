@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -140,7 +140,7 @@ const isVec = (v: unknown, most: number): v is Vec3Wire => {
   const p = v as Vec3Wire | null | undefined;
   return !!p && [p.x, p.y, p.z].every((n) => isFiniteNum(n) && Math.abs(n) <= most);
 };
-const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999;
+const isRounds = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999;
 
 function validateLoot(raw: unknown): LootWire | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -151,10 +151,10 @@ function validateLoot(raw: unknown): LootWire | null {
   const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
   return {
     id: i.id, kind: i.kind, label: i.label, value: i.value, pos: vec(i.pos), vel: vec(i.vel), yaw: i.yaw,
-    ...(isCount(i.ammo) ? { ammo: i.ammo } : {}),
-    ...(isCount(i.spareAmmo) ? { spareAmmo: i.spareAmmo } : {}),
+    ...(isRounds(i.ammo) ? { ammo: i.ammo } : {}),
+    ...(isRounds(i.spareAmmo) ? { spareAmmo: i.spareAmmo } : {}),
     ...(i.suppressor === 'fitted' || i.suppressor === 'off' ? { suppressor: i.suppressor } : {}),
-    ...(isCount(i.trashCount) ? { trashCount: i.trashCount } : {}),
+    ...(isRounds(i.trashCount) ? { trashCount: i.trashCount } : {}),
   };
 }
 
@@ -187,6 +187,44 @@ function validateTills(raw: unknown): TillsWire | null {
     tills[id] = { readyIn: t.readyIn, visit: t.visit, ...(isValidId(t.by) ? { by: t.by } : {}) };
   }
   return tills;
+}
+
+const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'cut', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const MAX_STORE_BYTES = 16_000;
+const MAX_LOOT = 50_000;
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+
+function validateStoreAct(raw: unknown): StoreActWire | null {
+  const a = raw as Record<string, unknown> | null;
+  if (!a || typeof a !== 'object' || typeof a.do !== 'string' || !STORE_ACTS.has(a.do)) return null;
+  const out: StoreActWire = { do: a.do };
+  if (a.i !== undefined) {
+    if (!isCount(a.i)) return null;
+    out.i = a.i;
+  }
+  if (a.npc !== undefined) {
+    if (!isValidId(a.npc)) return null;
+    out.npc = a.npc;
+  }
+  if (a.value !== undefined) {
+    if (!isFiniteNum(a.value) || a.value < 0 || a.value > MAX_LOOT) return null;
+    out.value = a.value;
+  }
+  if (a.pos !== undefined) {
+    const p = a.pos as Record<string, unknown> | null;
+    if (!p || !isFiniteNum(p.x) || !isFiniteNum(p.y) || !isFiniteNum(p.z)) return null;
+    out.pos = { x: p.x, y: p.y, z: p.z };
+  }
+  return out;
+}
+
+/** The lists every game reads, so a bad state can't crash the friends it is passed on to */
+function isStoreState(raw: unknown): raw is StoreWire {
+  const s = raw as Record<string, unknown> | null;
+  if (!s || typeof s !== 'object' || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
+  const alarm = s.alarm as Record<string, unknown> | null, safe = s.safe as Record<string, unknown> | null;
+  return Array.isArray(s.cases) && s.cases.length === 6 && Array.isArray(s.bags) && Array.isArray(s.crew) && Array.isArray(s.grants)
+    && isCount(s.box) && s.box < 5 && Boolean(alarm?.run) && Array.isArray(safe?.jams) && JSON.stringify(s).length <= MAX_STORE_BYTES;
 }
 
 /** Strictly validates any untrusted client message before mutating room state. */
@@ -236,6 +274,15 @@ export function validateClientMessage(
         ids.push(id);
       }
       return { ok: true, msg: { type: 'glass', ids } };
+    }
+    case 'store_act': {
+      const act = validateStoreAct(m.act);
+      return act ? { ok: true, msg: { type: 'store_act', act } } : { ok: false, error: 'invalid_store_act' };
+    }
+    case 'store': {
+      if (!isStoreState(m.state)) return { ok: false, error: 'invalid_store' };
+      if (m.forPeer !== undefined && !isValidId(m.forPeer)) return { ok: false, error: 'invalid_peer_id' };
+      return { ok: true, msg: { type: 'store', state: m.state, ...(m.forPeer === undefined ? {} : { forPeer: m.forPeer }) } };
     }
     case 'chat_event': {
       if (!isNonEmptyStr(m.text, MAX_CHAT_LEN)) return { ok: false, error: 'invalid_chat_text' };

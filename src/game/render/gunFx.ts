@@ -8,8 +8,8 @@ import type { SimSnapshot } from '../sim/simulation';
 import type { AgentRig, ItemRig } from './entityMeshes';
 import { heard } from './hearing';
 import { ShotStreak } from './shotStreak';
-import { gunModelKind, type GunModel } from './gunMeshes';
-import { clearLongGunPose, foldBipod, holdPistol, poseLongGun } from './gunPoses';
+import { createGunModel, gunModelKind, type GunModel } from './gunMeshes';
+import { clearLongGunPose, foldBipod, GUN_IN_HAND, holdPistol, poseLongGun } from './gunPoses';
 
 /** After a shot the gun stays raised this long (seconds) even without holding aim. */
 export const RAISED_AFTER_SHOT_SEC = 0.7;
@@ -119,6 +119,7 @@ export class GunFx {
   /** How the agent's rig should hold its gun this frame. */
   public gunPose(agent: AgentState, snap: Pick<SimSnapshot, 'items' | 'shotEvents'>, simSec: number): 'none' | 'concealed' | 'low' | 'aim' {
     if (agent.vehicleId) return 'none';
+    if (agent.storeCrew) return agent.aiming && !agent.pose ? 'aim' : 'none'; // holstered until they need it (#558)
     const heldId = agent.slots[agent.activeSlot];
     if (!heldId) return 'none';
     const held = snap.items.find((i) => i.id === heldId);
@@ -174,6 +175,10 @@ export class GunFx {
     for (const a of snap.agents) {
       const holder = agentRigs.get(a.id);
       if (holder) clearLongGunPose(holder);
+      if (holder && a.storeCrew) {
+        const gun = this.crewGun(holder);
+        gun.visible = this.gunPose(a, snap, simSec) === 'aim';
+      }
       if (a.vehicleId) continue;
       const heldId = a.slots[a.activeSlot];
       if (!heldId) continue;
@@ -194,6 +199,16 @@ export class GunFx {
       }
       holdPistol(rig, itemRig.root);
     }
+  }
+
+  /** A guard's or officer's own pistol: part of them, not an item */
+  private crewGun(rig: AgentRig): THREE.Object3D {
+    const held = rig.root.userData.crewGun as THREE.Object3D | undefined;
+    if (held) return held;
+    const { root } = createGunModel('pistol');
+    GUN_IN_HAND.decompose(root.position, root.quaternion, root.scale);
+    (rig.rightArm.userData.elbow as THREE.Group).add(root);
+    return rig.root.userData.crewGun = root;
   }
 
   private consumeShots(snap: SimSnapshot, simSec: number, itemRigs: Map<string, ItemRig>): void {

@@ -15,6 +15,7 @@
 
 import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
 import { GUN_SFX } from './gunSounds';
+import { HEIST_SFX } from './heistSounds';
 import { MASK_SFX } from './maskSounds';
 import { horn, previewPass } from './trafficAudio';
 
@@ -266,6 +267,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
     },
   },
   ...GUN_SFX,
+  ...HEIST_SFX,
   ...MASK_SFX,
   ...FOOTSTEP_SFX,
   ...FOOTSTEP_PREVIEWS,
