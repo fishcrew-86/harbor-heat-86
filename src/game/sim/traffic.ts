@@ -11,6 +11,8 @@ const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
 const REQUEST_AFTER = 6;
 const REQUEST_SECONDS = 10;
+/** Nobody waits this long at a crossing or a junction: whoever does is stuck behind something */
+const JAM_SECONDS = 45;
 
 // Explicit counts retain the host-only test mode in shared rooms.
 export function trafficCount(params: URLSearchParams, peers: number): number {
@@ -137,6 +139,19 @@ export class TrafficFleet {
       pose(car);
       Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
       this.cars.push(car);
+    }
+  }
+
+  /**
+   * A car stuck behind something for good finds another way once nobody is looking: it starts again on a clear lane far
+   * from the jam. `seen` covers where it stands and where it turns up.
+   */
+  clearJams(dt: number, occupied: readonly Point[], seen: (p: Vec3) => boolean) {
+    for (const car of this.cars) {
+      car.stopped = car.speed < 0.1 ? (car.stopped ?? 0)+dt : 0;
+      if (car.stopped < JAM_SECONDS) continue;
+      const moved = !seen(car.pos) && this.replace(car, { ...car.pos }, occupied, seen);
+      car.stopped = moved ? 0 : JAM_SECONDS-2; // look again in two seconds
     }
   }
 
