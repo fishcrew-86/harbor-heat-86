@@ -4,7 +4,7 @@ import type { CareerEconomyState, PrinterState, PrinterStatus } from '../data/ty
 /** Money printer rules (ADR-019, #287): what prints, how fast, and who gets power. */
 
 /** Seconds of play a powered printer takes to fill its Daily Max: one in-game day */
-const FILL_SEC = 360;
+export const PRINTER_FILL_SEC = 360;
 const EPS = 1e-6;
 
 type PushEvent = (text: string, tone?: 'info' | 'gold' | 'alert' | 'success') => void;
@@ -45,7 +45,7 @@ export function tickPrinters(state: CareerEconomyState, dt: number, pushEvent: P
       Math.hypot(p.x - placed.x, p.z - placed.z, p.y - placed.y) <= 3);
     const dailyMax = printer.cooled ? base * 1.25 : base;
     if (powered.has(placed.id)) {
-      const made = Math.max(0, Math.min(dailyMax - Math.max(printer.stored, printer.printedToday), (dailyMax / FILL_SEC) * dt));
+      const made = Math.max(0, Math.min(dailyMax - Math.max(printer.stored, printer.printedToday), (dailyMax / PRINTER_FILL_SEC) * dt));
       printer.stored += made;
       printer.printedToday += made;
       status = printer.printedToday >= dailyMax - EPS ? 'daily_max' : printer.stored >= dailyMax - EPS ? 'full' : 'printing';

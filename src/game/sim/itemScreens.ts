@@ -251,7 +251,9 @@ export class ItemScreens {
         } else {
           const clean = c.cleanCash + c.bankCash >= def.costClean;
           const dirty = !clean && dirtyPrice !== null && c.dirtyCash >= dirtyPrice;
-          main('buy', dirty ? `Buy · ${usd(dirtyPrice!)} Dirty` : `Buy · ${usd(def.costClean)} Clean`, !clean && !dirty && 'Not enough cash');
+          main('buy', dirty ? `Buy · ${usd(dirtyPrice!)} Dirty` : `Buy · ${usd(def.costClean)} Clean`,
+            !clean && !dirty && (dirtyPrice !== null ? 'Not enough Clean or Dirty Cash' : 'Not enough Clean Cash'),
+            dirty ? 'dirty' : 'clean');
         }
         break;
       }
@@ -345,7 +347,7 @@ export class ItemScreens {
         return;
       }
 
-      case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref));
+      case 'front:buy': return say(buyFrontBusiness(c, sim.city, open.ref, key === 'dirty' ? 'dirty' : key === 'clean' ? 'clean' : undefined));
       case 'front:launder': {
         const res = launderAtFront(c, sim.city, open.ref, () => sim.rng.next());
         sim.sandbox.pushEvent(res.msg, res.raided ? 'alert' : res.ok ? 'success' : 'info');
@@ -357,7 +359,7 @@ export class ItemScreens {
       case 'auto_bay:bumper': return sim.hideoutEquipRamBumper();
       case 'auto_bay:exit': this.close(); return sim.toggleLocalEnterExit(me);
 
-      case 'bank:deposit': this.put = true; return say(depositWallet(c));
+      case 'bank:deposit': this.put = true; return say(depositWallet(c, key ? Number(key) : undefined));
       case 'bank:withdraw': return say(withdrawFromBank(c, Number(key)));
 
       case 'fence:sell': {

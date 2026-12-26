@@ -11,6 +11,7 @@ import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { offers, type Offer } from '../sim/storefront';
 import { icon } from './itemScreenIcons';
+import { printerEtaText, printerOfferSpecs } from './itemScreenDetails';
 import './itemScreens.css';
 
 /**
@@ -43,6 +44,15 @@ function mainBtn({ main }: ScreenView): string {
 const bar = (part: number, color = 'var(--accent)') => `<div class="is-bar"><i style="width:${pct(part)}%;background:${color}"></i></div>`;
 const row = (label: string, value: string) => `<div class="is-row"><span>${label}</span><b>${value}</b></div>`;
 const tag = (label: string, color: string) => `<em class="is-tag" style="--ink:${color}">${label}</em>`;
+const TOOL_ROLE: Record<UtilityToolId, string> = {
+  mask: 'Hide ID · draw guns',
+  rod: 'Dockside fishing',
+  lockpick: 'Tier-1 breach',
+  keycard: 'Lab airlock',
+  jammer: 'Silence heist alarm',
+  drill: 'Bank vault',
+};
+
 const cashChips = ({ career: c }: SimSnapshot) =>
   `<div class="is-cash"><span class="is-clean">CLEAN <b>${usd(c.cleanCash)}</b></span><span class="is-clean">BANK <b>${usd(c.bankCash)}</b></span><span class="is-dirty">DIRTY <b>${usd(c.dirtyCash)}</b></span></div>`;
 
@@ -203,13 +213,27 @@ export class ItemScreenUI {
     const cards = offers(c, held, !!s.locker.placed).filter((o) => o.tab === this.tab).map((o) => {
       const picture = o.product.startsWith('suppressor:') ? 'suppressor' : o.product;
       const short = (o.dirty ? c.dirtyCash : c.cleanCash + c.bankCash) < o.price;
-      const label = isPrinter(o.product as ItemKind) ? `${o.label} · ${usd(PRINTER_CATALOG[o.product as 'printer_small'].dailyMax)} a day` : o.label;
-      return btn('order', `${icon(picture, TAB_COLOR[o.tab])}<span class="is-name">${esc(label)}</span>
-        <span class="is-tags">${o.illicit ? tag('ILLICIT', RED) : tag('LEGAL', MINT)}${tag(o.bulky ? 'VAN' : 'HAND', '#a9b7c9')}</span>
+      let label = o.label;
+      let specLine = '';
+      let extraTags = '';
+      if (isPrinter(o.product as ItemKind)) {
+        const specs = printerOfferSpecs(o.product as 'printer_small');
+        specLine = `<small class="is-spec">${esc(specs.rateText)}</small>`;
+        extraTags = `${tag(specs.powerTag, GOLD)}${tag(specs.placementTag, '#a9b7c9')}`;
+      } else if (o.product === 'power_cooler') {
+        label = 'Power Cooler';
+        specLine = '<small class="is-spec">+25% speed within 3m</small>';
+        extraTags = tag('1 PWR', BLUE);
+      } else if (o.tab === 'Tools' && o.product in TOOL_ROLE) {
+        specLine = `<small class="is-spec">${esc(TOOL_ROLE[o.product as UtilityToolId])}</small>`;
+      }
+      return btn('order', `${icon(picture, TAB_COLOR[o.tab])}<span class="is-name">${esc(label)}</span>${specLine}
+        <span class="is-tags">${o.illicit ? tag('ILLICIT', RED) : tag('LEGAL', MINT)}${tag(o.bulky ? 'VAN' : 'HAND', '#a9b7c9')}${extraTags}</span>
         <strong class="${o.dirty ? 'is-dirty' : 'is-clean'}">${o.blocked ? esc(o.blocked) : `${usd(o.price)} ${o.dirty ? 'dirty' : 'clean'}`}</strong>`,
         { key: o.product, cls: `is-card ${short && !o.blocked ? 'is-short' : ''}`, off: !!c.order || !!o.blocked });
     }).join('');
     return `<div class="is-tabs">${tabs}</div>
+      <p class="is-legend"><b>HAND</b> carry home · <b>VAN</b> load into van or truck trunk</p>
       ${c.order ? `<p class="is-warn">One order at a time. Collect ${esc(c.order.label)} first.</p>` : ''}
       <div class="is-shelf">${cards}</div>`;
   }
@@ -235,8 +259,10 @@ export class ItemScreenUI {
       ? `<div class="is-spare">${icon('key_rack', MINT)}<b>Key Rack</b>${btn('place', 'Place · free', { key: 'keys' })}</div>` : '';
     const stow = held && (held.kind === 'power_cooler' || isPrinter(held.kind))
       ? btn('stow', `Put the ${esc(nameOf(held.kind))} you hold in storage`, { cls: 'is-wide' }) : '';
+    const safeSlots = c.hiddenItems.length + c.storedGear.filter((g) => g.hidden).length;
     return `<h2>${esc(REAL_ESTATE_TIERS[c.realEstateTier].name)}</h2>
       <div class="is-meter"><span>POWER <b>${c.powerUsed} / ${c.powerCapacity}</b></span>${bar(c.powerUsed / c.powerCapacity, c.powerUsed >= c.powerCapacity ? GOLD : MINT)}</div>
+      <div class="is-safe-summary"><span>HIDDEN SAFE</span><b>${usd(c.safeDirtyCash)} / ${usd(hiddenCashCap(c))} Dirty · ${safeSlots} / ${s.locker.capacity} raid-proof slots</b></div>
       <h3>Not placed yet</h3>
       ${spare + freeRack || '<p class="is-dim">Everything you own is placed. Buy more in Darkweb.</p>'}${stow}
       ${btn('pack', 'Pack up this laptop', { cls: 'is-quiet is-wide' })}`;
@@ -260,8 +286,11 @@ export class ItemScreenUI {
     return `<div class="is-doors"><div class="is-door is-left"><i></i></div>
       <div class="is-cabinet"><div class="is-plate">TOOL LOCKER</div>
         <div class="is-shelves is-scroll">${gear.join('')}</div>
-        <p class="is-dim">Click something to take it. Raids search the shelves, not the safe.</p>
-        <div class="is-belt"><b>ON YOU</b>${belt.join('')}${guns.join('')}</div>
+        <p class="is-dim">Click a shelf item to take it, or click Belt / Hands below to store it. Raids search shelves, not the safe.</p>
+        <div class="is-belt">
+          <div class="is-belt-group"><b>BELT</b><div class="is-belt-row">${belt.join('')}</div></div>
+          <div class="is-belt-group is-belt-hands"><b>HANDS</b><div class="is-belt-row">${guns.join('') || '<div class="is-loop is-loop-label">Empty</div>'}</div></div>
+        </div>
         ${btn('pack', 'Pack up the empty locker', { cls: 'is-quiet is-wide', off: c.storedGear.some((g) => !g.hidden) })}
       </div>
       <div class="is-door is-right"><i></i></div></div>`;
@@ -298,11 +327,12 @@ export class ItemScreenUI {
 
   private hiddenSafe(s: SimSnapshot, v: ScreenView): string {
     const c = s.career, cap = hiddenCashCap(c);
+    const usedSlots = c.hiddenItems.length + c.storedGear.filter((g) => g.hidden).length;
     const cells = c.hiddenItems.map((h, i) => btn('take_item', `${icon(h.kind, VIOLET)}<span>${esc(nameOf(h.kind))}</span><small>Take out</small>`, { key: String(i), cls: 'is-cell' }));
     for (const g of c.storedGear) if (g.hidden) cells.push(`<div class="is-cell">${icon('tool' in g ? g.tool : g.gun.kind, BLUE)}<span>${esc('tool' in g ? UTILITY_TOOL_SHOP[g.tool].label : GUNS[g.gun.kind].shortLabel)}</span><small>From the locker</small></div>`);
     while (cells.length < s.locker.capacity) cells.push('<div class="is-cell is-none">Empty</div>');
     return `<div class="is-vault"><div class="is-vaultdoor"><div class="is-dial"><i></i></div><div class="is-lever"></div></div>
-      <div class="is-vaultbox"><div class="is-plate">${esc(v.storageLabel ?? 'Hidden Safe')}</div>
+      <div class="is-vaultbox"><div class="is-safe-head"><div class="is-plate">${esc(v.storageLabel ?? 'Hidden Safe')}</div><span class="is-safe-meta">${usedSlots}/${s.locker.capacity} raid-proof slots</span></div>
         <div class="is-cells is-scroll">${cells.join('')}</div>
         <div class="is-drawer">${icon('cash', GOLD)}<div><strong>${usd(c.safeDirtyCash)}</strong><span> of ${usd(cap)} Dirty Cash</span>${bar(c.safeDirtyCash / cap, GOLD)}</div>
           ${btn('take_cash', 'Take cash', { off: !c.safeDirtyCash })}</div>
@@ -330,8 +360,8 @@ export class ItemScreenUI {
       <div class="is-switch">${(['east', 'pier', 'park'] as const).map((route) =>
         btn('route', route === 'park' ? 'Park' : FLEET_ROUTES[route].name, { key: `${r.slot}:${route}`, cls: r.contract.assignment === route ? 'is-on' : '' })).join('')}</div></div>`).join('');
     const routes = Object.values(FLEET_ROUTES).map((r) =>
-      `<div class="is-route"><b>${r.name}</b><strong>${usd(r.gross - r.upkeep)}</strong><small>a load, after ${usd(r.upkeep)} upkeep · ${pct(r.theft)}% theft</small></div>`).join('');
-    return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${c.aiFleetCount} / ${max} VANS</span> ${c.clockPausedInOutskirts ? 'PAUSED IN OUTSKIRTS' : 'LIVE'}</div>
+      `<div class="is-route"><b>${r.name}</b><strong>${usd(r.gross - r.upkeep)}</strong><small>net/load (${usd(r.upkeep)} upkeep) · ${pct(r.theft)}% theft</small></div>`).join('');
+    return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${c.aiFleetCount} / ${max} VANS</span> ${c.clockPausedInOutskirts ? 'PAUSED IN OUTSKIRTS · DRIVE INTO TOWN' : 'LIVE'}</div>
         <div class="is-content is-scroll"><div class="is-routes">${routes}</div>
           ${lanes || '<div class="is-empty">No vans yet<small>A hired van runs freight for you and pays into the Bank.</small></div>'}</div></div></div>
       <div class="is-panel">${btn('hire', `Hire a van<small>${c.aiFleetCount >= max ? 'Needs a bigger hideout' : `${usd(hirePrice(c.aiFleetCount))} clean`}</small>`, { off: c.aiFleetCount >= max })}
@@ -346,7 +376,9 @@ export class ItemScreenUI {
     const notes = Math.min(6, Math.ceil((p.stored / p.dailyMax) * 6));
     return `<div class="is-machine is-${p.kind}"><div class="is-hood"><b>${esc(p.name)}</b><i class="is-led" style="--ink:${color}"></i></div>
         <div class="is-face"><div class="is-lcd"><div class="is-status">STATUS <span>${state}</span></div>
-          <div class="is-content">${row('Printed today', `${usd(p.printedToday)} / ${usd(p.dailyMax)}`)}${bar(p.printedToday / p.dailyMax, color)}</div></div>
+          <div class="is-content">${row('Printed today', `${usd(p.printedToday)} / ${usd(p.dailyMax)}`)}${bar(p.printedToday / p.dailyMax, color)}
+            ${row('Power & output', `${PRINTER_CATALOG[p.kind].power} PWR · Dirty Cash${p.name.includes('+25%') ? ' (+25%)' : ''}`)}
+            ${row('ETA', esc(printerEtaText(p.printedToday, p.stored, p.dailyMax, p.status)))}</div></div>
           <div class="is-knobs"><i></i><i></i><i></i></div></div>
         <div class="is-tray"><div class="is-notes">${'<i></i>'.repeat(notes)}</div><strong>${usd(p.stored)}</strong><span>Dirty Cash in the tray</span></div></div>
       <div class="is-pair">${mainBtn(v)}${btn('pick_up', 'Pick it up')}</div>`;
@@ -362,14 +394,18 @@ export class ItemScreenUI {
     const washing = Math.min(s.career.dirtyCash, f.left);
     const display = !f.owned ? 'FOR SALE' : f.raided ? 'RAID' : f.inSafe > 0 ? usd(f.inSafe) : 'OPEN';
     const under = !f.owned ? `${usd(def.costClean)} clean` : f.raided ? 'Hold the safe!' : f.inSafe > 0 ? `being laundered · ${launderTimeLeft(f.secLeft)} left` : 'safe is empty';
+    const regKeys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'CLR', '0', 'TAX'].map((k) => `<i>${k}</i>`).join('');
+    const dirtyBuyBtn = !f.owned && f.dirtyPrice !== null && v.main?.key !== 'dirty'
+      ? btn('buy', `Or buy with Dirty Cash · ${usd(f.dirtyPrice)}`, { key: 'dirty', cls: 'is-quiet is-wide is-dirty-opt', off: s.career.dirtyCash < f.dirtyPrice })
+      : '';
     return `<div class="is-sign" style="--ink:${color}">${icon(def.kind, color)}<b>${esc(def.name)}</b></div>
       <div class="is-pole"></div>
       <div class="is-register"><div class="is-readout ${f.raided ? 'is-alarm' : ''}"><strong>${display}</strong><span>${under}</span></div>
-        <div class="is-regbody"><div class="is-regkeys"></div><div class="is-tape">
+        <div class="is-regbody"><div class="is-regkeys">${regKeys}</div><div class="is-tape">
           ${row('You get back', f.owned && washing ? `${rate}% · ${usd(Math.round(washing * def.launderRate))}` : `${rate}%`)}${row('Raid risk', `${pct(def.raidRiskPerDrop)}% per heat`)}
-          ${f.owned ? row('Room today', `${usd(f.left)} / ${usd(FRONT_DAILY_LAUNDER_CAP)}`) : row('Takes a day', usd(FRONT_DAILY_LAUNDER_CAP))}
+          ${f.owned ? row('Room today', `${usd(f.left)} / ${usd(FRONT_DAILY_LAUNDER_CAP)}`) : row('Daily limit', usd(FRONT_DAILY_LAUNDER_CAP))}
           ${!f.owned && f.dirtyPrice ? row('First Front', `or ${usd(f.dirtyPrice)} dirty`) : ''}</div></div>
-        <div class="is-till">${mainBtn(v)}</div></div>
+        <div class="is-till">${mainBtn(v)}${dirtyBuyBtn}</div></div>
       ${def.kind === 'auto_respray' ? this.bayLines(v) : ''}${cashChips(s)}`;
   }
 
@@ -391,12 +427,16 @@ export class ItemScreenUI {
 
   private teller(s: SimSnapshot, v: ScreenView): string {
     const c = s.career;
-    const amounts = [1000, 5000, 20000];
+    const putAmounts = [500, 1000, 5000];
+    const takeAmounts = [1000, 5000, 20000];
     return `<div class="is-atm"><div class="is-marquee">CLEARING HOUSE <b>BANK</b></div>
-      <div class="is-atmrow"><div class="is-lcd"><div class="is-status">WELCOME <span data-clock></span></div>
+      <div class="is-atmrow">
+        <div class="is-side"><small>PUT IN</small>${putAmounts.map((n) => btn('deposit', usd(n), { key: String(n), off: c.cleanCash < n })).join('')}
+          ${btn('deposit', 'All', { key: '', off: !c.cleanCash })}</div>
+        <div class="is-lcd"><div class="is-status">WELCOME <span data-clock></span></div>
           <div class="is-content"><small>IN THE BANK</small><h2>${usd(c.bankCash)}</h2>${row('In your Wallet', usd(c.cleanCash))}<p class="is-dim">Bank money is safe from robbers and busts.</p></div></div>
-        <div class="is-side"><small>TAKE OUT</small>${amounts.map((n) => btn('withdraw', usd(n), { key: String(n), off: c.bankCash < n })).join('')}
-          ${btn('withdraw', 'Everything', { key: String(c.bankCash), off: !c.bankCash })}</div></div>
+        <div class="is-side"><small>TAKE OUT</small>${takeAmounts.map((n) => btn('withdraw', usd(n), { key: String(n), off: c.bankCash < n })).join('')}
+          ${btn('withdraw', 'All', { key: String(c.bankCash), off: !c.bankCash })}</div></div>
       <div class="is-cashslot"><i></i></div>${mainBtn(v)}</div>`;
   }
 
@@ -425,9 +465,9 @@ export class ItemScreenUI {
     const compare = (label: string, theirs: number, ours: number, money = false) =>
       row(label, `${money ? usd(theirs) : theirs} <small class="${theirs > ours ? 'is-up' : theirs < ours ? 'is-down' : ''}">you have ${money ? usd(ours) : ours}</small>`);
     return `<div class="is-forsale"><span>FOR SALE</span><b>${esc(l.name)}</b><small>${esc(l.district)} · Tier ${l.tier}</small></div>
-      <div class="is-pad"><div class="is-lcd"><div class="is-status">${esc(l.storageLabel.toUpperCase())} <span>${usd(l.costClean)}</span></div>
-          <div class="is-content">${compare('Power', l.powerCap, s.career.powerCapacity)}${compare('Hidden slots', l.hiddenSlots, now.hiddenSlots)}
-            ${compare('Hidden cash', l.hiddenCash, now.hiddenCash, true)}${compare('Fleet vans', l.maxAiFleet, now.maxAiFleet)}</div></div>
+      <div class="is-pad"><div class="is-lcd"><div class="is-status">${esc(l.name.toUpperCase())} <span>${usd(l.costClean)}</span></div>
+          <div class="is-content">${row('Hidden safe', esc(l.storageLabel))}${compare('Power', l.powerCap, s.career.powerCapacity)}${compare('Hidden slots (raid-proof)', l.hiddenSlots, now.hiddenSlots)}
+            ${compare('Hidden cash', l.hiddenCash, now.hiddenCash, true)}${compare('Fleet vans (AI drivers)', l.maxAiFleet, now.maxAiFleet)}</div></div>
         <div class="is-digits">${'123456789*0#'.split('').map((n) => `<i>${n}</i>`).join('')}</div></div>
       ${mainBtn(v)}<p class="is-dim">It replaces your current hideout. Your things get packed for Moving Day.</p>${cashChips(s)}`;
   }
