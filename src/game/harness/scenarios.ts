@@ -4766,6 +4766,38 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'traffic (#238): a car close by shows its cabin and one driver through clear glass, and a far one neither',
+    run: (h) => {
+      const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));
+      const fleet = new TrafficFleet(data.lanes, pedestrianCrossings(h.sim.city), 2);
+      const part = (name: string, material: string) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(), Object.assign(new THREE.MeshStandardMaterial(), { name: material }));
+        return Object.assign(new THREE.Group(), { name }).add(mesh);
+      };
+      const scene = new THREE.Group().add(part('body', 'skin'), part('glass', 'glass'), part('cabin', 'vinyl'));
+      const load = () => ({ then: (use: (m: THREE.Group) => void) => (use(scene), Promise.resolve()) }) as unknown as Promise<THREE.Group>;
+      const [seats, clothes, clear] = [0, 1, 2].map(() => new THREE.MeshStandardMaterial());
+      const view = new TrafficMeshes(2, load, { range: 28, drivers: () => [new THREE.BoxGeometry(), new THREE.BoxGeometry()], driverMaterial: () => clothes, material: () => seats, glass: () => clear });
+      const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+      const shown = (want: (m: THREE.Material) => boolean) => view.root.children.reduce((n, o) => n + (o instanceof THREE.InstancedMesh && want(o.material) ? o.count : 0), 0);
+      const dark = (m: THREE.Material) => m instanceof THREE.MeshStandardMaterial && m.color.getHex() === 0x22323f;
+      try {
+        const [near, far] = fleet.cars;
+        for (const [car, z] of [[near, -10], [far, -60]] as const) {
+          Object.assign(car.pos, { x: 0, y: 0, z });
+          car.previous = { ...car.previous, x: 0, z };
+        }
+        camera.position.set(0, 1.5, 0);
+        view.update(fleet.cars, 1, 0, 12, camera);
+        expect(shown((m) => m === clear) === 1 && shown((m) => m === seats) === 1 && shown((m) => m === clothes) === 1, 'the near car needs clear glass, seats and one driver');
+        expect(shown(dark) === 1, `the far car alone should have dark glass, not ${shown(dark)}`);
+        camera.translateZ(60); // backs away from both
+        view.update(fleet.cars, 1, 0, 12, camera);
+        expect(!shown((m) => m === clear || m === seats || m === clothes) && shown(dark) === 2, 'from afar both should be dark');
+      } finally { view.dispose(); }
+    },
+  },
+  {
     name: 'traffic (#292): car instances interpolate between fixed steps and keep four wheels per driver',
     run: (h) => {
       const data: Bake = JSON.parse(readFileSync(navFile, 'utf8'));

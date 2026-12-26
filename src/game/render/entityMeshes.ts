@@ -1,3 +1,5 @@
+import { SMOKES_BELOW } from '../sim/vehiclePhysics';
+import { HELM_SEAT } from '../data/roadLayout';
 import { movingRig } from './movingMesh';
 import { createCooler } from './coolerMesh';
 import { createArtItem, type FreightCargo } from './itemMeshes';
@@ -57,6 +59,8 @@ export interface VehicleRig {
   rearWheelLocal: THREE.Vector3[];
   /** Seen from the driver's seat, or not */
   setInside?: (inside: boolean) => void;
+  /** Where a road vehicle's steering wheel is, in its body's space, once the model has loaded */
+  steering?: () => { hub: THREE.Vector3; radius: number; tilt: number } | undefined;
   /** Swaps in one plain mesh when the car is far off */
   far?: FarCar;
   /** Road vehicles: height of the roof, and half width and height at the doors (for the taxi sign and stripes) */
@@ -132,6 +136,11 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
     wheels.group.rotation.set(v.pitch, 0, v.roll);
     wheels.pivots.forEach((p, i) => { p.position.y = wheels.restY + (v.wheelTravel[i] ?? 0); });
   }
+  moveVehicleParts(rig, v, elapsed);
+}
+
+/** Everything about a vehicle that moves or changes on it, wherever it stands */
+export function moveVehicleParts(rig: VehicleRig, v: VehicleState, elapsed: number): void {
   rig.ramBumperMesh.visible = v.hasRamBumper;
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
@@ -145,7 +154,7 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   for (const p of rig.frontWheelPivots) p.rotation.y = -v.steerAngle * 0.45;
   for (const w of rig.wheelMeshes) w.rotation.x = v.wheelSpin;
   rig.animate?.(v, elapsed);
-  rig.smokeMesh.visible = v.health < v.maxHealth * 0.45 || v.disabled;
+  rig.smokeMesh.visible = v.health < v.maxHealth * SMOKES_BELOW || v.disabled;
   if (rig.smokeMesh.visible) {
     rig.smokeMesh.position.y = 1.2 + ((elapsed * 1.4) % 0.8);
     const s = 0.7 + ((elapsed * 1.4) % 0.8);
@@ -169,6 +178,8 @@ function hashColor(n: number): number {
 /** How far down the arm the elbow and the middle of the hand are */
 const ELBOW_DROP = 0.335;
 const HAND_DROP = 0.66;
+/** The furthest a hand gets from the shoulder, with the elbow still a little bent */
+export const ARM_REACH = HAND_DROP - 0.015;
 
 function taperedBox(w: number, h: number, d: number, taper: number): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -403,7 +414,7 @@ const BODY_INVERSE = new THREE.Matrix4();
 const ELBOW_BACK = new THREE.Vector3(-0.5, -1, -0.5);
 
 /** Sets the whole turn, so nothing is left over from a pose that reached for something */
-const bendElbow = (arm: THREE.Group, bend: number) => (arm.userData.elbow as THREE.Group).rotation.set(bend, 0, 0);
+export const bendElbow = (arm: THREE.Group, bend: number) => (arm.userData.elbow as THREE.Group).rotation.set(bend, 0, 0);
 
 /** Puts the ski mask on or off, with the hair tucked under it */
 export function setMasked(rig: AgentRig, masked: boolean): void {
@@ -437,6 +448,8 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   if (!rig.root.visible) return;
   rig.root.position.set(a.pos.x, a.pos.y, a.pos.z);
   rig.root.rotation.set(0, a.yaw, 0); // level again after a seat in a pitching boat
+  rig.root.scale.setScalar(1); // and full height again after a low car
+  rig.head.rotation.x = 0;
   setMasked(rig, a.masked);
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = true;
 
@@ -535,30 +548,36 @@ export function poseAsPassenger(rig: AgentRig, boat: VehicleRig, a: Pick<AgentSt
   bendElbow(rig.leftArm, -0.45);
 }
 
-const HELM_SEAT: Vec3 = { x: -0.4, y: 0.75, z: -1.28 };
 /** The seated hips are this far above the rig's origin (its hip joint is 0.86 up, the seat of the trousers below it) */
 const SEATED_HIP = 0.79;
 const SEAT_AT = new THREE.Matrix4();
+const SEAT_POS = new THREE.Vector3();
 const PARENT_INVERSE = new THREE.Matrix4();
 
-function sitInBoat(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, seat: Vec3): void {
+/** Puts a seated body in a vehicle, `at` in the space of its body, and clears what the walk left behind */
+export function placeInVehicle(rig: AgentRig, vehicle: VehicleRig, masked: boolean, at: THREE.Vector3, scale = 1): void {
   rig.root.visible = true;
-  setMasked(rig, a.masked);
-  // the seats and hull always hide the pilot's legs: don't outline them through the boat
+  setMasked(rig, masked);
+  // the seats and body always hide their legs: don't outline them through the vehicle
   if (rig.root.userData.hasSilhouette) OCCLUDED_SILHOUETTE_MAT.visible = false;
-  boat.bodyGroup.updateWorldMatrix(true, false);
+  vehicle.bodyGroup.updateWorldMatrix(true, false);
   // the rig may hang under another player's group, so the seat is worked out in its parent's space
-  SEAT_AT.makeTranslation(seat.x, seat.y - SEATED_HIP, seat.z).premultiply(boat.bodyGroup.matrixWorld);
+  SEAT_AT.makeTranslation(at).premultiply(vehicle.bodyGroup.matrixWorld);
   if (rig.root.parent) {
     rig.root.parent.updateWorldMatrix(true, false);
     SEAT_AT.premultiply(PARENT_INVERSE.copy(rig.root.parent.matrixWorld).invert());
   }
   rig.root.position.setFromMatrixPosition(SEAT_AT);
   rig.root.quaternion.setFromRotationMatrix(SEAT_AT);
+  rig.root.scale.setScalar(scale);
   rig.body.position.y = 0;
-  rig.body.rotation.set(0.04, 0, 0);
   poseTorso(rig.torso, { torsoYaw: 0, shoulders: 0, breath: 0 });
   rig.hips.rotation.y = 0;
+}
+
+function sitInBoat(rig: AgentRig, boat: VehicleRig, a: Pick<AgentState, 'masked'>, seat: Vec3): void {
+  placeInVehicle(rig, boat, a.masked, SEAT_POS.set(seat.x, seat.y - SEATED_HIP, seat.z));
+  rig.body.rotation.set(0.04, 0, 0);
   bendElbow(rig.leftArm, 0);
   bendElbow(rig.rightArm, 0);
   for (const leg of [rig.leftLeg, rig.rightLeg]) {

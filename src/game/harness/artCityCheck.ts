@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import * as THREE from 'three';
+import type { PeerStatePacket } from '../net/roomSync';
 import type { ItemKind } from '../data/types';
 
 /**
@@ -30,6 +31,10 @@ const { artMaterial, hasArt, registerArt } = await import('../render/artModels')
 const { buildCityScene } = await import('../render/sceneBuilder');
 const { batchStaticMeshes } = await import('../render/staticBatcher');
 const { getFacadeTexture } = await import('../render/atmosphere');
+const { trafficCabin } = await import('../render/trafficDrivers');
+const { createRemotePeerVisual } = await import('../render/remotePeerRig');
+const { moveVehicleParts } = await import('../render/entityMeshes');
+const { standIn } = await import('../sim/rideAlong');
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -124,6 +129,23 @@ const isMarked = (g: THREE.BufferGeometry): boolean => {
   }
   return is;
 };
+// the people at the wheel in traffic are copies of the art people, drawn with a cloth that doesn't read finishes
+for (const { attributes: { color } } of trafficCabin.drivers('sedan', new THREE.Group())) {
+  const paints = new Set(Array.from({ length: color.count }, (_, i) => [color.getX(i), color.getY(i), color.getZ(i)].map((c) => c.toFixed(2)).join()));
+  expect(paints.size >= 6, `a driver in traffic has only ${paints.size} colours`);
+  expect(Array.from({ length: color.count }, (_, i) => color.getX(i)).every((red) => red <= 1), 'a driver in traffic still carries finishes in their colours');
+}
+// on a slope a friend's car leans as one piece, wheels and all
+const friend = {
+  peerId: 'friend', name: 'Vinnie', bayIndex: 1, ts: 0, pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0.2, roll: 0.1, speed: 0,
+  inVehicle: true, archetype: 'sedan', vehicleId: 'v',
+} as unknown as PeerStatePacket;
+const seen = createRemotePeerVisual(friend);
+moveVehicleParts(seen.vehicleRig, standIn(friend, seen.motion), 0);
+seen.root.updateMatrixWorld(true);
+const lean = (o: THREE.Object3D) => o.getWorldQuaternion(new THREE.Quaternion());
+const apart = lean(seen.vehicleRig.bodyGroup).angleTo(lean(seen.vehicleRig.sprungWheels!.group));
+expect(apart < 0.001, `a friend's wheels lean ${apart.toFixed(2)} rad away from their car`);
 expect(readsMarks(artMaterial('metal').clone()), 'a copy of the art material should still read the finish');
 let metal = 0;
 const all = new Map<string, number>(), shadows = new Map<string, number>();
@@ -164,5 +186,23 @@ if (process.env.ART_STATS) {
   for (const [what, list] of [['all', all], ['shadows', shadows]] as const) {
     console.log(`${what}: ${Math.round([...list.values()].reduce((a, b) => a + b, 0))}`);
     for (const [n, t] of [...list].sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log(`  ${Math.round(t)} ${n}`);
+  }
+}
+
+// a driver's hands reach the wheel, straight on and turned, however far it is from the seat (#238)
+const { sitInCar } = await import('../render/carCrew');
+const { createAgentRig } = await import('../render/entityMeshes');
+const { carSeat } = await import('../sim/carSeats');
+for (const [kind, ahead] of [['sedan', 0.7], ['van', 0.75], ['exotic', 0.75], ['offroad', 0.45]] as const) {
+  const seat = carSeat(kind, 'driver')!;
+  const wheel = { hub: new THREE.Vector3(seat.x, seat.y + 0.32, seat.z + ahead), radius: 0.19, tilt: 0.36 };
+  const rig = createAgentRig(0, 0);
+  for (const steer of [-0.5, 0, 0.5]) {
+    sitInCar(rig, { bodyGroup: new THREE.Group(), steering: () => wheel } as never, kind, 'driver', false, steer);
+    rig.root.updateMatrixWorld(true);
+    for (const arm of [rig.leftArm, rig.rightArm]) {
+      const hand = (arm.userData.elbow as THREE.Group).localToWorld(new THREE.Vector3(0, -0.325, 0)).sub(wheel.hub);
+      expect(Math.abs(hand.length() - wheel.radius) < 0.03, `${kind}: steering ${steer}, a hand is ${hand.length().toFixed(2)} m from the hub of a wheel with a ${wheel.radius} m rim`);
+    }
   }
 }
