@@ -4,6 +4,7 @@ import { clamp, distXZ, lerp, querySupportSurface, resolveHorizontalCollisions, 
 import { resolveRampSides } from './rampSides';
 import { settleBody, stepSprungBody } from './sprungBody';
 import { stepBoatPhysics } from './boatPhysics';
+import { computeCargoLoadRatio, computeGroundCargoFactors } from './cargoWeight';
 import { recoverPlane, stepPlanePhysics } from './planePhysics';
 
 export interface VehicleCollisionEvent {
@@ -121,10 +122,10 @@ export function stepVehiclePhysics(
     v.gear = Math.max(1, Math.min(5, desired));
   }
 
-  // Trunk cargo slightly weighs down vans/trucks (subtle authentic feel)
-  const cargoWeightPenalty = 1 - Math.min(0.12, v.trunkSlots.length * 0.018);
+  // Physical cargo weight scales accel, top speed, braking and turn radius (#7, ADR-008)
+  const cargo = computeGroundCargoFactors(computeCargoLoadRatio(v));
   const healthFactor = v.disabled ? 0 : 0.72 + 0.28 * (v.health / v.maxHealth);
-  const maxSpeed = spec.maxSpeed * healthFactor * cargoWeightPenalty;
+  const maxSpeed = spec.maxSpeed * healthFactor * cargo.maxSpeedScale;
   const reverseMax = 11.0;
 
   const targetSteer = clamp(input.steer, -1, 1);
@@ -133,8 +134,8 @@ export function stepVehiclePhysics(
   v.drifting = v.grounded && effHandbrake && Math.abs(fwdSpeed) > 6.5;
 
   if (v.grounded) {
-    const accelForce = spec.accelForce * healthFactor * cargoWeightPenalty;
-    const brakeForce = 25.0;
+    const accelForce = spec.accelForce * healthFactor * cargo.accelScale;
+    const brakeForce = 25.0 * cargo.brakeScale;
 
     if (effThrottle > 0.05) {
       if (fwdSpeed < -0.5) fwdSpeed += brakeForce * dt;
@@ -157,12 +158,12 @@ export function stepVehiclePhysics(
     const driftTurnBoost = v.drifting ? 1.42 : 1.0;
     const turnDir = fwdSpeed >= -0.1 ? 1 : -1;
     // The front wheels ask for a turn, the body takes it up with some inertia, and the tyres can only bend the
-    // car's path so hard: past that it runs wide and slides instead of pivoting (#515).
+    // car's path so hard: past that it runs wide and slides instead of pivoting (#515). A load widens every turn (#7).
     const heavy = v.archetype === 'van' || v.archetype === 'truck';
     const grip = v.drifting ? GRIP_HANDBRAKE : tyres;
     const wanted = -v.steerAngle * 2.4 * agility * speedNorm * highSpeedDamp * driftTurnBoost * turnDir;
     const most = (tyres * (v.drifting ? 1.5 : 1.08)) / Math.max(1, Math.abs(fwdSpeed));
-    v.yawVel += (clamp(wanted, -most, most) - v.yawVel) * (1 - Math.exp(-(heavy ? TURN_IN_HEAVY : TURN_IN) * dt));
+    v.yawVel += (clamp(wanted, -most, most) * cargo.turnScale - v.yawVel) * (1 - Math.exp(-(heavy ? TURN_IN_HEAVY : TURN_IN) * dt));
     v.yaw += v.yawVel * dt;
 
     const nFwdX = Math.sin(v.yaw);

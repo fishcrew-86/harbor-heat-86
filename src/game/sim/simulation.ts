@@ -169,6 +169,7 @@ import {
   resolveVehicleToVehicleCollisions,
   stepVehiclePhysics,
 } from './vehiclePhysics';
+import { computeCargoMassKg } from './cargoWeight';
 
 export interface PrinterCard {
   name: string;
@@ -3139,6 +3140,7 @@ export class GameSimulation {
         !v.disabled && !v.impounded ? fleet : undefined;
       if (!patrol) fleet?.releasePatrol(v);
       if (this.roomSync.isHost && !v.impounded) this.glass.ram(v, dt);
+      v.cargoMassKg = computeCargoMassKg(v, this.items);
       if (v.driverId === local.id) {
         stepVehiclePhysics(v, input, this.city, activeColliders, dt, canFreeRecover, callbacks);
       } else if (v.driverId) {

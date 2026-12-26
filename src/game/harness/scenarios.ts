@@ -6669,6 +6669,8 @@ function clearBots(h: AgentHarness, which: (bot: AgentState) => boolean): void {
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {
   clearBots(h, (a) => a.isPolice); // the autopilot can turn into a patrol car, which is a crime
   // Sedans can't carry bulk freight; a new career has to get a freight vehicle (cheat = stand-in for buying/borrowing one)
+  // the autopilot doesn't look out for patrol cars, and ramming one ends the run in an arrest
+  for (const a of h.sim.agents) if (a.isPolice) a.alive = false;
   h.press('enter_exit');
   const vehicleId = h.cheatGiveVehicle(archetype);
   arrived(h, vehicleId, { radius: 3 });

@@ -26,6 +26,7 @@ import type {
   UtilityToolId,
   PrinterStatus,
 } from '../data/types';
+import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWeight';
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -796,7 +797,7 @@ export class GameHUD {
       const kmh = Math.round(Math.abs(v.speed) * 3.6);
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
-      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3;
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED * computePlaneCargoFactors(computeCargoLoadRatio(v)).stallSpeedScale + 3; // a load stalls sooner
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
