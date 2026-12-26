@@ -62,6 +62,7 @@ export class GunFx {
   private flashT0 = -Infinity;
   /** The flash is sized for a gun seen from the chase camera; the first-person gun is under a metre away */
   private flashScale = 1;
+  private flashDrawnHere = true;
   private readonly sparks: Spark[] = [];
   private readonly sparkGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
   private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, fog: false });
@@ -272,7 +273,8 @@ export class GunFx {
     const mesh = rig?.root;
     this.flashScale = 1;
     if (local && this.localMuzzle?.(from)) {
-      this.flashScale = 0.42; // first person: from the gun on screen, a flash to match (wide enough to show round the slide when aiming)
+      // first person: from the gun on screen, a flash to match; aimed, the gun hides its middle, so it is wider
+      this.flashScale = snap.localAgent.aiming ? 0.85 : 0.42;
     } else if (mesh?.visible) {
       // The pose was set this frame, so refresh the world matrix before reading the muzzle from it.
       mesh.updateWorldMatrix(true, false);
@@ -299,6 +301,7 @@ export class GunFx {
     // in first person the gun is right under the light: put it a metre down the shot, where it lights the scene, not the gun
     if (this.flashScale < 1) this.flashLight.position.add(this.tmpS.copy(to).sub(from).normalize());
     this.flashT0 = ev.suppressed ? -Infinity : simSec; // a suppressor hides the flash
+    this.flashDrawnHere = this.flashScale === 1; // the first-person gun draws its own flash on its muzzle; only the light is ours
 
     for (const bullet of bullets) {
       if (bullet.hit === 'none') continue;
@@ -329,7 +332,7 @@ export class GunFx {
 
     const fa = simSec - this.flashT0;
     const flashOn = fa >= 0 && fa < FLASH_SEC;
-    this.flash.visible = flashOn;
+    this.flash.visible = flashOn && this.flashDrawnHere;
     // a light under a metre from the lens would blow out the hands: dimmer in first person
     this.flashLight.intensity = flashOn ? 11 * (this.flashScale < 1 ? 0.3 : 1) * (1 - fa / FLASH_SEC) : 0;
     if (flashOn) {

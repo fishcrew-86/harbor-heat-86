@@ -28,9 +28,9 @@ interface Hold {
   /** The left shoulder moves in for a long gun so the hand reaches the fore-end */
   leftShoulder: [number, number, number];
 }
-const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.06, -0.66], support: [0.035, -0.07, -0.015], leftShoulder: [-0.19, -0.38, -0.08] };
+const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.062, -0.76], support: [0.035, -0.07, -0.015], leftShoulder: [-0.19, -0.38, -0.08] };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
-  smg: { hip: [0.15, -0.2, -0.42], ads: [0, -0.122, -0.36], support: [-0.01, -0.02, 0.19], leftShoulder: [-0.1, -0.33, -0.2] },
+  smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.122, -0.36], support: [-0.01, -0.02, 0.19], leftShoulder: [-0.1, -0.33, -0.2] },
   bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12] },
   shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], support: [0, -0.04, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
   assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12] },
@@ -55,6 +55,22 @@ const SLIDE_HOME_SEC = 0.15;
 const BOLT_TRAVEL = 0.07;
 const PUMP_TRAVEL = 0.09;
 const MAG_PULL = 0.3;
+const FLASH_SEC = 0.05;
+
+/** A star of three crossed quads pointing along -Z: the muzzle flash of the gun on screen */
+function makeFlash(): THREE.Mesh {
+  const quads: number[] = [];
+  for (const a of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
+    const c = Math.cos(a) * 0.05;
+    const s = Math.sin(a) * 0.05;
+    quads.push(-c, -s, 0, c, s, 0, c, s, -0.13, -c, -s, 0, c, s, -0.13, -c, -s, -0.13);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(quads, 3));
+  const flash = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, side: THREE.DoubleSide, fog: false, depthWrite: false, depthTest: false }));
+  flash.visible = false;
+  return flash;
+}
 /** Where the hand dips for each round fed into a shotgun or the rifle: low at the screen's edge, still in view */
 const ROUNDS = new THREE.Vector3(0.02, -0.36, -0.36);
 
@@ -123,6 +139,8 @@ export class FpsGun {
   private recoilRoll = 0;
   private lastSeq = -1;
   private firedSec = -Infinity;
+  private flashSec = -Infinity;
+  private readonly flash = makeFlash();
   private lookYaw = NaN;
   private lookPitch = 0;
   private swayYaw = 0;
@@ -140,6 +158,7 @@ export class FpsGun {
     this.arms = { right: makeArm(), left: makeArm() };
     this.view.add(this.arms.right, this.arms.left);
     this.arms.right.position.copy(RIGHT_SHOULDER);
+    this.view.add(this.flash);
   }
 
   /** Is it on screen (for tests and the muzzle flash) */
@@ -234,9 +253,9 @@ export class FpsGun {
     p.y -= this.swayPitch * 0.12;
     // recoil
     // aimed, the camera kicks too, so the gun has to jump further against it to read
-    p.z += this.recoil * (0.055 + 0.04 * a);
-    p.y += this.recoil * (0.012 + 0.02 * a);
-    rot.x += this.recoil * (0.13 + 0.16 * a);
+    p.z += this.recoil * (0.055 + 0.08 * a);
+    p.y += this.recoil * (0.012 + 0.03 * a);
+    rot.x += this.recoil * (0.13 + 0.3 * a);
     rot.z += this.recoilRoll;
     // drawing it: up from below, muzzle down and in
     p.y -= (1 - e) * 0.36;
@@ -260,6 +279,7 @@ export class FpsGun {
 
     this.animateParts(f, since, reload);
     this.placeHands(hold, reload, action);
+    this.placeFlash(f.simSec);
   }
 
   private consumeShots(f: FpsGunFrame): void {
@@ -276,6 +296,7 @@ export class FpsGun {
         continue;
       }
       this.firedSec = f.simSec;
+      if (!ev.suppressed) this.flashSec = f.simSec;
       const kick = 0.35 + GUNS[ev.gun].kick * 11;
       this.recoil = Math.min(this.recoil + kick, 1.8);
       this.recoilRoll += (ev.seq % 2 ? 1 : -1) * 0.025 * kick;
@@ -298,6 +319,20 @@ export class FpsGun {
     this.firedSec = -Infinity;
     this.recoil = 0;
     this.arms.left.position.set(...holdOf(kind).leftShoulder);
+  }
+
+  /** The flash rides the muzzle of the gun on screen, drawn in front of the world like the gun itself */
+  private placeFlash(simSec: number): void {
+    const age = simSec - this.flashSec;
+    this.flash.visible = age >= 0 && age < FLASH_SEC;
+    if (!this.flash.visible) return;
+    this.pose.updateMatrixWorld(true);
+    this.flash.position.copy(this.view.worldToLocal(this.model!.muzzle(this.tmp)));
+    this.flash.quaternion.copy(this.pose.quaternion);
+    this.flash.rotateZ((this.flashSec * 997) % Math.PI);
+    // aimed, the slide hides the middle of it: wider, so it shows round the sights
+    this.flash.scale.setScalar((1 + age * 14) * (1 + smooth(this.ads) * 0.8));
+    (this.flash.material as THREE.MeshBasicMaterial).opacity = 1 - age / FLASH_SEC;
   }
 
   /** Slide, hammer, bolt, pump, trigger and magazine */
@@ -400,7 +435,7 @@ export class FpsGun {
       mesh.userData.fpsSqueezed = mesh.material;
       mesh.castShadow = false;
       mesh.frustumCulled = false;
-      mesh.renderOrder = 10;
+      mesh.renderOrder = mesh === this.flash ? 11 : 10;
     });
   }
 }
