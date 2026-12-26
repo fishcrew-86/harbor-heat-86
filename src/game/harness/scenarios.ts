@@ -5019,7 +5019,7 @@ const scenarios: Scenario[] = [
             const { x, z } = car.pos;
             expect(speeds[car.id] - car.speed <= 1, 'no sudden stop in one tick');
             if (car.speed < 0.1) {
-              expect(++waits[car.id] < 30*60, 'no driver should wait for 30 seconds');
+              if (++waits[car.id] >= 30*60) throw new Error(`Driver ${car.id} waited 30 seconds at (${x}, ${z}) with ${count} walkers on tick ${tick}`);
               stopped++;
               if (crossings.some(({ strip: r }) => x > r.x0-car.radius && x < r.x1+car.radius &&
                   z > r.z0-car.radius && z < r.z1+car.radius)) obstructed++;
