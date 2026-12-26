@@ -177,6 +177,8 @@ function hashColor(n: number): number {
 /** How far down the arm the elbow and the middle of the hand are */
 const ELBOW_DROP = 0.335;
 const HAND_DROP = 0.66;
+/** The furthest a hand gets from the shoulder, with the elbow still a little bent */
+export const ARM_REACH = HAND_DROP - 0.015;
 
 function taperedBox(w: number, h: number, d: number, taper: number): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);

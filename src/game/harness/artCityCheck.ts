@@ -171,3 +171,21 @@ if (process.env.ART_STATS) {
     for (const [n, t] of [...list].sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log(`  ${Math.round(t)} ${n}`);
   }
 }
+
+// a driver's hands reach the wheel, straight on and turned, however far it is from the seat (#238)
+const { sitInCar } = await import('../render/carCrew');
+const { createAgentRig } = await import('../render/entityMeshes');
+const { carSeat } = await import('../sim/carSeats');
+for (const [kind, ahead] of [['sedan', 0.7], ['van', 0.75], ['exotic', 0.75], ['offroad', 0.45]] as const) {
+  const seat = carSeat(kind, 'driver')!;
+  const wheel = { hub: new THREE.Vector3(seat.x, seat.y + 0.32, seat.z + ahead), radius: 0.19, tilt: 0.36 };
+  const rig = createAgentRig(0, 0);
+  for (const steer of [-0.5, 0, 0.5]) {
+    sitInCar(rig, { bodyGroup: new THREE.Group(), steering: () => wheel } as never, kind, 'driver', false, steer);
+    rig.root.updateMatrixWorld(true);
+    for (const arm of [rig.leftArm, rig.rightArm]) {
+      const hand = (arm.userData.elbow as THREE.Group).localToWorld(new THREE.Vector3(0, -0.325, 0)).sub(wheel.hub);
+      expect(Math.abs(hand.length() - wheel.radius) < 0.03, `${kind}: steering ${steer}, a hand is ${hand.length().toFixed(2)} m from the hub of a wheel with a ${wheel.radius} m rim`);
+    }
+  }
+}

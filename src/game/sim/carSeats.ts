@@ -55,11 +55,18 @@ export interface SeatedPose extends SeatFit {
 
 const THIGH = -1.5;
 
-export function seatedPose(kind: VehicleArchetypeId, seat: number | 'driver'): SeatedPose | null {
+/** A driver sits up to the wheel, bent this far forward where the roof lets them */
+const DRIVER_LEAN = 0.12;
+
+/** `forward` slides the seat towards the wheel (m) */
+export function seatedPose(kind: VehicleArchetypeId, seat: number | 'driver', forward = 0): SeatedPose | null {
   const at = carSeat(kind, seat);
   if (!at) return null;
-  const { recline, scale } = fitSeat(at.y, at.roof);
-  const hipZ = at.z - BACKREST + HALF_BODY + 0.5 * scale * Math.sin(recline);
+  const fit = fitSeat(at.y, at.roof);
+  const { scale } = fit;
+  const upright = seat === 'driver' && TALL * scale * Math.cos(DRIVER_LEAN) <= at.roof - HEADROOM - at.y;
+  const recline = upright ? -DRIVER_LEAN : fit.recline;
+  const hipZ = at.z + forward - BACKREST + HALF_BODY + 0.5 * scale * Math.sin(Math.max(0, recline));
   // low cars leave no room to hang the shins, so the feet go forward
   const drop = (at.y + 0.07 * scale - ROAD_LAYOUT[kind as RoadKind].cabin.floor) / (SHIN * scale);
   return {
