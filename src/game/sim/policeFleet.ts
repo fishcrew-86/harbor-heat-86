@@ -90,7 +90,9 @@ export class PoliceFleet {
       const spawnId = (ownId ?? '').replace(/^curfew_/, '').replace(/~\d+$/, '');
       const spawn = w.city.spawns.find((s) => s.id === spawnId) ?? w.city.spawns.find((s) => s.archetype === 'police');
       if (!spawn) return;
-      car = w.spawnCruiser(spawn.id, `${spawn.id}~${++this.replacements}`);
+      // a resumed session already has some replacements in it
+      do this.replacements++; while (w.vehicles.some((v) => v.id === `${spawn.id}~${this.replacements}`));
+      car = w.spawnCruiser(spawn.id, `${spawn.id}~${this.replacements}`);
       this.own.set(cop.id, car.id);
     }
     const spot = this.freeSpot(car, w);

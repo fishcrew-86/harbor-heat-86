@@ -65,7 +65,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'pay_debt';
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'pay_debt' | 'text:accept' | 'text:decline';
 
 export interface PointOfInterest {
   id: string;
@@ -265,6 +265,11 @@ export class AgentHarness {
     if (action.startsWith('freight:')) s.hideoutAcceptFreightJob(Number(action.slice(8)));
     else if (action === 'accept_freight') s.hideoutAcceptFreightJob();
     else if (action === 'pay_debt') s.payDebt();
+    else if (action === 'text:accept' || action === 'text:decline') {
+      const text = s.streetOrders.inbox.offers.find((o) => o.status === 'pending');
+      if (!text) throw new Error('No unanswered text on the phone.');
+      s.dispatchCommand(s.localPlayerId, { type: 'street_order', payload: { action: action.slice(5), id: text.id } });
+    }
     else throw new Error(`Unknown menu action: ${action}`);
     this.wait(0.1);
   }
@@ -492,7 +497,7 @@ export class AgentHarness {
       if (ticks > 0 && ticks % 180 === 0) {
         if (dWpNow > bestWpDist - 1.0) {
           stuckChecks++;
-          unstickTicks = 70;
+          if (speed < 3) unstickTicks = 70; // already pulling away again: let it
           if (stuckChecks >= 4) {
             return { status: 'stuck', target: poi.id, simSeconds: round1(ticks * TICK_DT), distanceRemaining: round1(dFinal) };
           }
@@ -575,7 +580,7 @@ export class AgentHarness {
       return true;
     };
     // Obstacles to walk around: parked cars, and solid street props (benches, drums, bollards, ...)
-    const obstacles: { x: number; z: number; yaw: number; w: number; l: number }[] = [];
+    const obstacles: { x: number; z: number; yaw: number; w: number; l: number; big?: boolean }[] = [];
     for (const car of pad ? [] : this.sim.vehicles) {
       const spec = VEHICLE_ARCHETYPES[car.archetype];
       if (spec && !car.driverId) obstacles.push({ x: car.pos.x, z: car.pos.z, yaw: car.yaw, w: spec.width, l: spec.length });
@@ -585,11 +590,20 @@ export class AgentHarness {
       const z = (box.minZ + box.maxZ) / 2;
       if (box.maxY - box.minY > 0.5 && Math.hypot(x - pos.x, z - pos.z) < 12 + pad * 4) obstacles.push({ x, z, yaw: 0, w: box.maxX - box.minX + pad * 2, l: box.maxZ - box.minZ + pad * 2 });
     }
+    // ...and the sides of big ramps, unless the walker stands at the foot of the slope
+    for (const r of pad ? [] : this.sim.city.ramps) {
+      const along = (pos.x - r.x) * r.dirX + (pos.z - r.z) * r.dirZ;
+      const across = Math.abs((pos.z - r.z) * r.dirX - (pos.x - r.x) * r.dirZ);
+      const atFoot = across < r.width / 2 && along < 0;
+      if (r.solidBase && Math.abs(pos.y - r.baseY) < 0.5 && !atFoot && across < r.width / 2 + 12 && Math.abs(along) < r.length / 2 + 12) {
+        obstacles.push({ x: r.x, z: r.z, yaw: Math.atan2(r.dirX, r.dirZ), w: r.width, l: r.length, big: true });
+      }
+    }
     let best: { x: number; z: number } | null = null;
     let bestBlockDist = Infinity;
     for (const ob of obstacles) {
       const cd = Math.hypot(ob.x - pos.x, ob.z - pos.z);
-      if (cd > 12 + pad * 4 || cd > bestBlockDist) continue;
+      if ((cd > 12 + pad * 4 && !ob.big) || cd > bestBlockDist) continue;
       const fx = Math.sin(ob.yaw);
       const fz = Math.cos(ob.yaw);
       const rx = Math.cos(ob.yaw);

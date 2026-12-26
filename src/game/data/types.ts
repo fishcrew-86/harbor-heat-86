@@ -37,6 +37,7 @@ export type ItemKind =
   | 'power_cooler'
   | 'smuggle_crate'
   | 'lab_sample'
+  | 'street_package'
   | LockedCrateKind
   | 'decrypter_key';
 
@@ -148,8 +149,6 @@ export interface RampDef {
   width: number;
   dirX: number;
   dirZ: number;
-  /** Launch multiplier tuning the arc vector off the ramp lip */
-  launchImpulse: number;
   solidBase: boolean;
   stairs?: boolean;
   color: number;
@@ -505,9 +504,18 @@ export interface VehicleState {
   rpm: number;
   /** Air control: the player's W/S nose tilt while airborne (radians, + = nose down); 0 on the ground (#135) */
   airTilt: number;
-  /** Landing thump: suspension compression (m, + = body sunk) and its rate; visual only (#135) */
-  suspension: number;
-  suspensionVel: number;
+  /** The gas has been held since before take-off, so it doesn't tip the nose (#515) */
+  gasHeld?: boolean;
+  /** Bot drivers: seconds spent pushing against something without moving; below zero while backing away */
+  wedged?: number;
+  /** Seconds left of coming down from a jump, while the second axle follows the first (#515) */
+  landing?: number;
+  /** How fast the body is pitching, leaning and turning (radians a second, #515) */
+  pitchVel: number;
+  rollVel: number;
+  yawVel: number;
+  /** How far each wheel sits above (+) or hangs below its resting place in the body (m): front pair, then rear pair */
+  wheelTravel: number[];
   drifting: boolean;
   grounded: boolean;
   health: number;
@@ -695,6 +703,8 @@ export interface MovingPackage {
 export interface CareerEconomyState {
   schemaVersion?: number;
   nextIdSeq?: number;
+  /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
+  kept?: Record<string, unknown[]>;
   moving?: MovingPackage[];
   order?: StoreOrder;
   laptopGranted?: boolean;
@@ -774,10 +784,14 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  /** The first-job texts on the phone (#563): phone opened yet, and the last one read. Missing means none are due. */
+  welcome?: { opened: boolean; read: number };
   freightCompleted: number;
   activeFreightJob: FreightJobState | null;
   /** the smuggling run in progress, if any (#256) */
   activeSmuggleRun?: SmuggleRunState | null;
+  /** Texts and open street orders on the burner phone (#3) */
+  streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */

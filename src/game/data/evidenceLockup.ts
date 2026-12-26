@@ -143,7 +143,7 @@ const decks: DeckSlabDef[] = [
 ];
 
 const stair = { category: 'return', width: 3, length: 12, approachClearance: 3.2, color: 0x6c7173, stripeColor: 0x2f5fa0,
-  launchImpulse: 1, solidBase: false, stairs: true } as const;
+  solidBase: false, stairs: true } as const;
 const ramps: RampDef[] = [
   { ...stair, id: 'lck_squad_stair', name: 'Precinct stair', ...at(STAIR_X, -4.5), width: 2.4,
     baseY: 0, topY: UPPER, dirX: 0, dirZ: -1, solidBase: true, landingTargetId: 'lck_walkway' },

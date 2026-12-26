@@ -17,6 +17,7 @@ import { createFleetScreen } from './fleetScreenMesh';
 import { createKeyRack } from './keyRackMesh';
 import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
+import { loadParcel } from './deadDrop';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -32,6 +33,8 @@ import { createRoadRig } from './roadVehicles';
 export interface VehicleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  /** All four wheels, tilted with the body; pivots in the order of `VehicleState.wheelTravel` */
+  sprungWheels?: { group: THREE.Group; pivots: THREE.Group[]; restY: number };
   frontWheelPivots: THREE.Group[];
   wheelMeshes: THREE.Object3D[];
   smokeMesh: THREE.Mesh;
@@ -126,8 +129,12 @@ export function syncVehicleRig(rig: VehicleRig, v: VehicleState, elapsed: number
   rig.root.rotation.y = v.yaw;
   rig.bodyGroup.rotation.x = v.pitch;
   rig.bodyGroup.rotation.z = v.roll;
-  // landing thump (#135): the body sinks on its springs, wheels stay on the road
-  rig.bodyGroup.position.y = -v.suspension;
+  // the wheels sit in the tilted body and each rides up and down on its own spring (#515)
+  const wheels = rig.sprungWheels;
+  if (wheels) {
+    wheels.group.rotation.set(v.pitch, 0, v.roll);
+    wheels.pivots.forEach((p, i) => { p.position.y = wheels.restY + (v.wheelTravel[i] ?? 0); });
+  }
   rig.ramBumperMesh.visible = v.hasRamBumper;
   // Smooth hinged trunk animation
   const targetTrunkRot = v.trunkOpen ? (rig.trunkPivot.userData.open as number | undefined) ?? 0 : 0;
@@ -656,6 +663,13 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
       leg.position.set(x, 0.145, 0);
       root.add(leg);
     }
+  } else if (item.kind === 'street_package') {
+    // the dead-drop parcel at half size; an item rests 0.14 m above the ground
+    loadParcel().then((parcel) => {
+      parcel.scale.setScalar(0.5);
+      parcel.position.y = -0.14;
+      root.add(parcel);
+    }).catch((error) => console.warn('Street package model unavailable', error));
   } else if (item.kind === 'vault_duffel') {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.42), flatMat(0x1f2937, 0.85));
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));
