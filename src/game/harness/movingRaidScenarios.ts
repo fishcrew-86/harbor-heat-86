@@ -56,6 +56,21 @@ function unpack(h: AgentHarness, kind: ItemKind): void {
 
 export const movingRaidScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'moving raid: leaving storage packed past moving day no longer shelters cash or guns',
+    run: (h) => {
+      const c = h.sim.career;
+      c.placeableInventory.push({ id: 'box', kind: 'strongbox', value: 5000 }, { id: 'locker', kind: 'tool_locker', value: 600 });
+      place(h, 'strongbox');
+      place(h, 'tool_locker');
+      c.hideoutDirtyCash = 60000;
+      c.storedGear.push({ tool: 'drill' });
+      moveTo(h, 'motel_annex_unit_1');
+      c.day++;
+      raid(h);
+      expect(!c.hideoutDirtyCash && !c.storedGear.length, 'packed storage should be raidable the next day');
+    },
+  },
+  {
     name: 'moving raid: police at the new home cannot take cash and guns still packed at the old one',
     run: (h) => {
       const c = h.sim.career;
