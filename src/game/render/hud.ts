@@ -5,6 +5,9 @@ import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
+import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { streetOrderQuote } from '../sim/streetOrders';
+import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
 import { clearOfPanels } from './edgeArrow';
 import './burnerPhone.css';
@@ -26,6 +29,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
+import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
 import { Vector3, type Camera } from 'three';
 import type { QualityPresetId } from './graphicsQuality';
 import {
@@ -42,11 +46,14 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  onStreetOrder: (action: StreetOrderAction, id: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onPayDebt: () => void;
+  /** The Texts app (#563) */
+  onTexts: (action: 'read' | 'stop') => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
   onSetQuality?: (id: QualityPresetId) => void;
@@ -507,9 +514,10 @@ export class GameHUD {
     const wp = snap.career.pinnedWaypoint;
     let relBearing: number | null = null;
     let distStr = '';
-    if (wp) {
-      const dx = wp.x - snap.localAgent.pos.x;
-      const dz = wp.z - snap.localAgent.pos.z;
+    const goal = guidePoint(snap.career, this.city, snap.localAgent);
+    if (goal) {
+      const dx = goal.x - snap.localAgent.pos.x;
+      const dz = goal.z - snap.localAgent.pos.z;
       const dist = Math.hypot(dx, dz);
       const bearing = (Math.atan2(dx, -dz) * 180) / Math.PI;
       relBearing = ((bearing - deg + 540) % 360) - 180;
@@ -554,12 +562,29 @@ export class GameHUD {
     let objMain = '';
     let objSub = '';
     let objTone = 'idle';
+    // A new player's first card (#563)
+    if (hasNewText(snap.career)) {
+      objKicker = 'NEW TEXT';
+      objMain = 'Pick up your phone'; // the text itself says to press P
+      objTone = 'job';
+    }
     const run = snap.career.activeSmuggleRun;
-    if (run) {
+    const street = snap.streetOrder;
+    if (street) {
+      objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
+      objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
+        : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
+      objTone = 'job';
+    } else if (run) {
       objKicker = 'SMUGGLING';
       const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
       objMain = airborne ? `<kbd>G</kbd> Drop over <b>${esc(run.dropName)}</b>` : `Fly to <b>${esc(run.dropName)}</b>`;
       objSub = `${airborne ? '&lt;90 m · &lt;150 km/h · ' : ''}${run.delivered}/${run.crates} <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()}</span>`;
+      if (snap.smuggleCratesGone) {
+        objMain = 'Crates lost: get new ones at a <b>hangar office</b>';
+        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)}`;
+      }
       objTone = 'job';
     } else if (fj) {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
@@ -575,6 +600,11 @@ export class GameHUD {
       }
       objMain = `${verb} · <b>${esc(target || 'destination')}</b>`;
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
+      if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
+        objKicker = 'FIRST, A TRUCK';
+        objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
+        objSub = goal?.exit ? `Then get in the ${esc(TRUCK_PIN)}` : `Then pick up at ${esc(target)}`;
+      }
       objTone = 'job';
     } else if (this.deliveryBeat) {
       objKicker = 'FREIGHT';
@@ -607,6 +637,7 @@ export class GameHUD {
     // A changed objective flashes the card itself instead of repeating it in the feed
     const objSig = fj?.kind === 'pallet' && objTone === 'job'
       ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : street ? `${street.id}|${objMain}`
       : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
       const first = this.objSig === '';
@@ -756,13 +787,14 @@ export class GameHUD {
       const kmh = Math.round(Math.abs(v.speed) * 3.6);
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3;
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
-        <div class="sr-veh-head"><span>${esc(spec.name)}</span><span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
-        ${spec.air
-          ? `<div class="sr-speed-row"><span class="sr-speed">${kmh}</span><span class="sr-unit">km/h</span><span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>${!v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : ''}</div>`
-          : `<div class="sr-speed-row"><span class="sr-speed">${kmh}</span><span class="sr-unit">km/h</span><span class="sr-gear">G${gearLabel}</span>${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DOWN</span>' : ''}</div>`}
+        <div class="sr-veh-head"><span>${esc(spec.name)}</span>${stalling ? '<span class="sr-tag-red sr-stall">STALL</span>' : `<span class="sr-veh-cap">${spec.air ? 'CARGO' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
+        <div class="sr-speed-row"><span class="sr-speed">${kmh}</span><span class="sr-unit">km/h</span>${v.disabled ? '' : spec.air
+          ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
+          : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>
         <div class="sr-bar-row"><span>ARMOR</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${hpPct}%"></div></div></div>
       `);
     } else {
@@ -817,7 +849,7 @@ export class GameHUD {
    */
   public updateObjectiveMarker(camera: Camera): void {
     const snap = this.latestSnap;
-    const wp = snap?.career.pinnedWaypoint;
+    const wp = snap && guidePoint(snap.career, this.city, snap.localAgent);
     const host = this.root.parentElement;
     if (!snap || !wp || !host || this.root.style.display === 'none' || this.isAnyModalBlockingPointer() || this.mapOpen) {
       this.edgeArrow.style.display = 'none';

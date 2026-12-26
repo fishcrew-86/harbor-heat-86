@@ -12,7 +12,7 @@ import {
   type SolidBox,
 } from './math';
 
-const AGENT_RADIUS = 0.48;
+export const AGENT_RADIUS = 0.48;
 const AGENT_HEIGHT = 1.75;
 const WALK_SPEED = 5.4;
 const SPRINT_SPEED = 8.6;
@@ -228,7 +228,8 @@ export function findNearestVehicleRearTrunk(agent: AgentState, vehicles: Vehicle
     const rearX = v.pos.x - Math.sin(v.yaw) * (spec.length * 0.5 + 0.55);
     const rearZ = v.pos.z - Math.cos(v.yaw) * (spec.length * 0.5 + 0.55);
     const d = Math.hypot(agent.pos.x - rearX, agent.pos.z - rearZ);
-    if (d < bestD && Math.abs(agent.pos.y - v.pos.y) < 1.8) {
+    // like boarding, a boat's hold is reached from the dock above it
+    if (d < bestD && Math.abs(agent.pos.y - v.pos.y) < (spec.water ? 2.8 : 1.8)) {
       bestD = d;
       best = v;
     }
@@ -306,7 +307,7 @@ function besideVehicle(v: VehicleState, side: number, ahead: number): Vec3 {
   return { x: v.pos.x + cos * side + sin * ahead, y: v.pos.y, z: v.pos.z - sin * side + cos * ahead };
 }
 
-function bodyFits(spot: Vec3, radius: number, colliders: SolidBox[]): boolean {
+export function bodyFits(spot: Vec3, radius: number, colliders: SolidBox[]): boolean {
   return !resolveHorizontalCollisions({ ...spot }, radius, AGENT_HEIGHT, colliders).hit;
 }
 
@@ -344,7 +345,7 @@ function findExitSpot(city: CityConfig, v: VehicleState, colliders: SolidBox[]):
 }
 
 /** The closest dry spot with room to stand, searching outward from a point on the water (#475) */
-function nearestDryGround(city: CityConfig, from: Vec3, colliders: SolidBox[]): Vec3 | null {
+export function nearestDryGround(city: CityConfig, from: Vec3, colliders: SolidBox[]): Vec3 | null {
   for (let r = 0.5; r < Math.max(city.worldHalfX, city.worldHalfZ); r += r < 20 ? 0.5 : 4) {
     const n = Math.max(16, Math.ceil(r * 2));
     for (let k = 0; k < n; k++) {
