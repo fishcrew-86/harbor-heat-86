@@ -22,7 +22,12 @@
     "work:next": "node scripts/work.mjs next",
     "work:start": "node scripts/work.mjs start",
     "work:ready": "node scripts/work.mjs ready",
-    "work:release": "node scripts/work.mjs release"
+    "work:release": "node scripts/work.mjs release",
+    "playtest:check": "node scripts/discord-playtest.mjs check",
+    "playtest:fetch": "node scripts/discord-playtest.mjs fetch",
+    "playtest:react": "node scripts/discord-playtest.mjs react",
+    "playtest:report": "node scripts/discord-playtest.mjs report",
+    "playtest:ack": "node scripts/discord-playtest.mjs ack"
   },
   "dependencies": {
     "three": "^0.174.0"
