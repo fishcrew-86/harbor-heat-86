@@ -4030,7 +4030,7 @@ export class GameSimulation {
   private carComesFirst(local: AgentState, held: ItemEntity | null | undefined): boolean {
     if (local.vehicleId || (held?.kind === 'garbage_bag' && held.trashCount)) return false;
     if (local.slots.includes(null) && !this.isHoldingKind(local, 'garbage_bag')) return false;
-    return Boolean(findNearestVehicleRearTrunk(local, this.vehicles) || this.nearVehicleCabDoor(local) || this.nearFriendsDoor(local));
+    return Boolean(findNearestVehicleRearTrunk(local, this.carsInReach(local)) || this.nearVehicleCabDoor(local) || this.nearFriendsDoor(local));
   }
 
   private handleLocalInteract(local: AgentState): void {
@@ -4143,10 +4143,8 @@ export class GameSimulation {
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CITY HALL: Turned in ${count} ${count === 1 ? 'piece' : 'pieces'} of litter for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
         return;
-      }
-      const bagSlot = local.vehicleId ? -1 : this.serviceBagSlot(local);
-      if (bagSlot >= 0) {
-        local.activeSlot = bagSlot;
+      } else if (!local.vehicleId && this.serviceBagSlot(local) >= 0) {
+        local.activeSlot = this.serviceBagSlot(local);
         this.sandbox.pushEvent('You already have a Community Service bag. Fill it with street litter first.', 'info');
         return;
       } else if (!local.vehicleId && !local.slots.includes(null)) {
