@@ -216,9 +216,20 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   };
   const soft = ['house', 'flats', 'motel', 'light', 'club'].includes(kind);
   let hung = pick;
-  const nextPrint = () => style.prints[hung++ % style.prints.length];
+  const upAlready: [name: PrintName, x: number, z: number][] = [];
   /** Prints hang at eye height, or just clear of a tall lower wall */
   const picture = (f: Face, name: PrintName, q: number, slack: number) => art.picture(f, name, q, slack, style.framed, Math.max(1.74, lows.get(f)! + 0.16 + PRINTS[name].size[1] / 2 / (style.framed ? 0.86 : 1)));
+  /** Hangs the next print in turn, or the one whose copies are farthest off once they have all been used */
+  const nextPicture = (f: Face, q: number, slack: number): boolean => {
+    const [x, z] = art.spot(f, q, 0);
+    const away = (name: PrintName) => Math.min(...upAlready.map(([n, px, pz]) => (n === name ? Math.hypot(px - x, pz - z) : Infinity)));
+    const turn = style.prints.map((_, i) => style.prints[(hung + i) % style.prints.length]);
+    const name = turn.reduce((best, n) => (away(n) > away(best) ? n : best));
+    hung++;
+    if (!picture(f, name, q, slack)) return false;
+    upAlready.push([name, x, z]);
+    return true;
+  };
   const hang = (f: Face, name: string, q: number, slack: number, y?: number) => art.hang(f, name, q, slack, (y ?? hungAt(name)) < lows.get(f)! + 0.12 ? 0.042 : 0, y);
 
   // the name of the place, on the biggest wall that has room for it
@@ -286,7 +297,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       if (k > 0.8) art.add('rug_round', p.x, FLOOR, p.z, 0, [k, 1, k]);
     } else if (style.works && p.kind === 'workbench') art.add('mat_rubber', p.x + fx * (depth / 2 + 0.5), FLOOR, p.z + fz * (depth / 2 + 0.5), yaw, [0.9, 1, 0.62]);
     const f = backs.get(p);
-    if (f && ['sofa', 'bed', 'piano', 'files', 'desk'].includes(p.kind)) picture(f, nextPrint(), f.nz ? p.x : p.z, 0.35);
+    if (f && ['sofa', 'bed', 'piano', 'files', 'desk'].includes(p.kind)) nextPicture(f, f.nz ? p.x : p.z, 0.35);
   }
 
   // the rest in turn round the walls, no more than a few of each to a building
@@ -304,7 +315,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
       const q = f.q0 + ((i + 0.5) * (f.q1 - f.q0)) / n;
       for (let tries = 0; tries < 5; tries++) {
         const name = style.decor[turn++ % style.decor.length];
-        if (name === 'print') { if (picture(f, nextPrint(), q, style.step * 0.35)) break; continue; }
+        if (name === 'print') { if (nextPicture(f, q, style.step * 0.35)) break; continue; }
         if (name !== 'sconce' && (left.get(name) ?? 0) >= most) continue;
         if (!hang(f, name, q, style.step * 0.35)) continue;
         left.set(name, (left.get(name) ?? 0) + 1);
