@@ -11,7 +11,7 @@ import { BELOW, lampField, lampsOf, litByTunnel, setTunnelLamps } from './tunnel
  */
 
 /** The building site's sand, a little darker for the damp */
-const FLOOR = new THREE.Color(0xb39a6c);
+const FLOOR = new THREE.Color(0xb8aa8c);
 const RISER = new THREE.Color(0x5f5d59);
 const WALL = new THREE.Color(0x958f84);
 const TREAD = new THREE.Color(0xaaa496);
@@ -283,7 +283,7 @@ const POURED = /* glsl */ `
 			// trodden earth: drifts of dry dust, darker where it stays damp, stones and clods in it
 			float dust = tNoise(at * 0.8 + 13.0), grit = tHash(floor(at * 16.0));
 			tone = 0.72 + 0.3 * broad + 0.2 * (dust - 0.5) + 0.22 * (fine - 0.5);
-			paint = mix(paint, vec3(0.26, 0.19, 0.115), smoothstep(0.5, 0.85, tNoise(at * 0.17 + 5.0)) * 0.6);
+			paint = mix(paint, vec3(0.25, 0.205, 0.145), smoothstep(0.5, 0.85, tNoise(at * 0.17 + 5.0)) * 0.55);
 			float close = 1.0 - smoothstep(0.02, 0.07, fwidth(at.x) + fwidth(at.y));
 			float stone = smoothstep(0.8, 0.88, tNoise(at * 5.5 + 3.0));
 			tone *= 1.0 + close * (step(0.93, grit) * 0.3 - step(grit, 0.06) * 0.25);

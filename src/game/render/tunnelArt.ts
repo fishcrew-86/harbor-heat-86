@@ -116,11 +116,12 @@ const arrow = (g: Pen, way: Arrow, x: number, y: number, r: number, color: strin
 /** Capitals as a can draws them, on a box 1 wide and 1 high */
 const HAND: Record<string, number[][]> = {
   A: [[0, 1, 0.5, 0, 1, 1], [0.2, 0.65, 0.82, 0.62]], B: [[0, 0, 0, 1, 0.8, 0.95, 0.9, 0.7, 0.6, 0.5, 0, 0.48], [0, 0, 0.7, 0.05, 0.8, 0.28, 0.6, 0.5]], C: [[0.95, 0.12, 0.5, 0, 0.08, 0.3, 0.05, 0.72, 0.5, 1, 0.98, 0.86]],
+  D: [[0.03, 0, 0, 1, 0.6, 0.95, 0.94, 0.62, 0.9, 0.3, 0.55, 0.04, 0.03, 0]], U: [[0.02, 0, 0.04, 0.72, 0.45, 1, 0.9, 0.74, 0.95, 0]],
   E: [[0.92, 0, 0.05, 0.03, 0, 1, 0.95, 0.97], [0.03, 0.5, 0.75, 0.47]], G: [[0.92, 0.1, 0.45, 0, 0.05, 0.4, 0.12, 0.85, 0.55, 1, 0.95, 0.85, 0.95, 0.55, 0.55, 0.56]], H: [[0, 0, 0.03, 1], [0.95, 0, 0.92, 1], [0, 0.52, 0.94, 0.48]],
   I: [[0.5, 0, 0.48, 1]], L: [[0.05, 0, 0, 1, 0.9, 0.96]], N: [[0, 1, 0.04, 0, 0.92, 1, 0.96, 0]], O: [[0.5, 0, 0.08, 0.25, 0.05, 0.75, 0.5, 1, 0.92, 0.75, 0.95, 0.25, 0.5, 0]], P: [[0.03, 1, 0, 0, 0.75, 0.04, 0.92, 0.28, 0.7, 0.54, 0.02, 0.56]],
   R: [[0.03, 1, 0, 0, 0.75, 0.04, 0.9, 0.26, 0.68, 0.5, 0.02, 0.52, 0.95, 1]], S: [[0.92, 0.1, 0.45, 0, 0.06, 0.22, 0.3, 0.46, 0.8, 0.6, 0.92, 0.82, 0.5, 1, 0.02, 0.88]], T: [[0, 0.02, 1, 0], [0.5, 0, 0.47, 1]], X: [[0, 0, 0.95, 1], [0.95, 0, 0, 1]],
 };
-/** Sprays a word; returns nothing, starts at `x`, as wide as `letterWidth` says for each letter */
+/** How wide a letter and the gap after it are, for one 1 high */
 const LETTER = 0.62, GAP_L = 0.26;
 const wordWidth = (text: string, h: number) => text.length * h * (LETTER + GAP_L) - h * GAP_L;
 const sprayWord = (g: Pen, text: string, x: number, y: number, h: number, color: string, seed: number) => {
@@ -148,10 +149,12 @@ const wear = (g: Pen, w: number, h: number, seed: number, much: number) => {
 const nameOf = new Map(exits.map((e) => [e.id, EXIT_SIGNS[exitKey(e)]]));
 
 const SPRAY_PX = 90;
+/** Half white: the amber lamps swallow plain green and blue */
+const pale = (color: string) => `#${new THREE.Color(color).lerpColors(new THREE.Color(color), new THREE.Color(0xffffff), 0.5).getHexString()}`;
 function signDecal(s: TunnelSign): Decal {
   const yaw = yawOf(s.nx, s.nz), seed = Math.abs(Math.round(s.x * 7 + s.z)) % 97;
   // a line for every way out, those going the same way under one another; the two ways apart
-  const rows = s.lines.flatMap((l) => l.exits.map((e) => ({ arrow: l.arrow, ...nameOf.get(e.id)! })));
+  const rows = s.lines.flatMap((l) => l.exits.map((e) => ({ arrow: l.arrow, text: nameOf.get(e.id)!.text, color: pale(nameOf.get(e.id)!.color) })));
   const ROW = 0.62, w = s.kind === 'turn' ? 3.2 : MARK, h = s.kind === 'turn' ? 1.5 : rows.length * ROW + 0.35;
   return {
     key: `${s.kind}${seed}${JSON.stringify(s.lines)}`, w, h, matrix: at(s.x + s.nx * 0.02, FLOOR + 1.85, s.z + s.nz * 0.02, yaw), px: SPRAY_PX,
@@ -170,7 +173,7 @@ function signDecal(s: TunnelSign): Decal {
 /** The word for the way to the water, on the gate itself */
 const canalWord = (): Decal => ({
   key: 'canal-gate', w: 4, h: 1.2, matrix: at((GATE.x0 + GATE.x1) / 2, QUAY_Y + 5.62, GATE.sluice - 0.16, Math.PI), px: 80,
-  draw: (g, w, h) => { const tall = h * 0.6; sprayWord(g, 'CANAL', (w - wordWidth('CANAL', tall)) / 2, h / 2, tall, EXIT_SIGNS.drain.color, 4); wear(g, w, h, 12, 0.3); },
+  draw: (g, w, h) => { const tall = h * 0.6; sprayWord(g, 'CANAL', (w - wordWidth('CANAL', tall)) / 2, h / 2, tall, pale(EXIT_SIGNS.drain.color), 4); wear(g, w, h, 12, 0.3); },
 });
 
 /** Spray paint: fat letters with a dark edge, a shine and a few runs */
@@ -295,7 +298,7 @@ export function addTunnelArt(root: THREE.Object3D, tunnels: THREE.Group, city: C
   shadows(group, pieces);
   paint(group, [...truckPaint(), ...MURALS.map(({ x, z, nx, nz, w, art }, i) => mural(art ?? i, x, z, nx, nz, w))]);
   // fresher than the rest, so you can still find your way between two lamps
-  paint(group, [...signs.map(signDecal), canalWord()], 0.09, 4096);
+  paint(group, [...signs.map(signDecal), canalWord()], 0.34, 4096);
   tunnels.add(group);
   mergeStreetArt(root, above);
 }
