@@ -29,7 +29,7 @@ const FIGHT: [string, string][] = [
 const PERIODS: [string, number][] = [['Dawn and dusk', 6], ['Day', 12], ['Night', 23]];
 const SPOTS: [string, string][] = [['bank_fishing', 'best from the bank'], ['pier_fishing', 'best from the pier']];
 
-const howOften = (share: number) => (share >= 0.45 ? 'common' : share >= 0.2 ? 'often' : share >= 0.05 ? 'sometimes' : share > 0 ? 'rare' : 'never');
+const howOften = (share: number) => (share >= 0.35 ? 'common' : share >= 0.2 ? 'often' : share >= 0.05 ? 'sometimes' : share > 0 ? 'rare' : 'never');
 
 /** Read from the fish themselves, so the guide can't drift from the game */
 function fishRows(records: Partial<Record<string, number>>): [string, string][] {
@@ -42,7 +42,7 @@ function fishRows(records: Partial<Record<string, number>>): [string, string][] 
     const spot = SPOTS.find(([spotId]) => PERIODS.some(([, hour]) => fish.chance(hour, spotId) > fish.chance(hour, 'dock_fishing')));
     const best = records[id] ? ` Your best: ${records[id]!.toFixed(1)} lb.` : '';
     return [
-      `${fish.label} · $${fish.price}`,
+      `${fish.label} · about $${fish.price}`,
       `${when}${spot ? `, ${spot[1]}` : ''}. Usually ${fish.lb[1]} lb, up to ${fish.lb[2]} lb.${best}`,
     ];
   });
