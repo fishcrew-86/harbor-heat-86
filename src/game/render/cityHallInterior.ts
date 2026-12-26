@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SIDE_DOOR_Z } from '../data/cityHall';
 import { hasArt } from './artModels';
 import { eraGrade, glowsAtNight } from './atmosphere';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, pilasters, tileFloor, type WallStyle } from './landmarkArt';
@@ -71,7 +72,7 @@ export function dressCityHall(group: THREE.Group): void {
     yaw: number,
     bg = '#1b2e4b'
   ) => {
-    box(navy, w + 0.24, h + 0.2, 0.12, x, y, z);
+    box(navy, w + 0.24, h + 0.2, 0.12, x, y, z).rotation.y = yaw;
     if (typeof document === 'undefined') return;
     const canvas = document.createElement('canvas');
     canvas.width = 512;
@@ -98,15 +99,15 @@ export function dressCityHall(group: THREE.Group): void {
   };
 
   /* ---------------- Exterior: Classical Civic Portico, Cornice, Windows, Flagpoles ---------------- */
-  // Granite plinth split cleanly around north front entrance (x = -2..2) and east side entrance (z = -2..2)
+  // Granite plinth split cleanly around north front entrance (x = -2..2) and the east side entrance
   const plinthX = (x0: number, x1: number, z: number) => box(granite, x1 - x0, 0.65, 0.3, (x0 + x1) / 2, 0.325, z);
   const plinthZ = (z0: number, z1: number, x: number) => box(granite, 0.3, 0.65, z1 - z0, x, 0.325, (z0 + z1) / 2);
   plinthX(-15.15, -2.15, -11.12);
   plinthX(2.15, 15.15, -11.12);
   plinthX(-15.15, 15.15, 11.12);
   plinthZ(-11.15, 11.15, -15.12);
-  plinthZ(-11.15, -2.15, 15.12);
-  plinthZ(2.15, 11.15, 15.12);
+  plinthZ(-11.15, SIDE_DOOR_Z - 2.15, 15.12);
+  plinthZ(SIDE_DOOR_Z + 2.15, 11.15, 15.12);
 
   // Classical roof cornice & frieze all round
   for (const [w, d, x, z] of [
@@ -146,10 +147,10 @@ export function dressCityHall(group: THREE.Group): void {
   // Brass main entrance door frame (north) & staff door frame (east)
   for (const x of [-2.05, 2.05]) box(gold, 0.18, 3.55, 0.42, x, 1.77, -11.0);
   box(gold, 4.28, 0.2, 0.44, 0, 3.55, -11.0);
-  for (const z of [-2.05, 2.05]) box(steel, 0.42, 3.55, 0.18, 15.0, 1.77, z);
-  box(steel, 0.44, 0.2, 4.28, 15.0, 3.55, 0);
-  signFace('CITY CLERK', 'COMMUNITY SERVICE  ·  ENTRANCE', 4.0, 0.85, 15.22, 4.3, 0, Math.PI / 2);
-  light(0xffe0a8, 4, 9, 16.4, 3.4, 0);
+  for (const dz of [-2.05, 2.05]) box(steel, 0.42, 3.55, 0.18, 15.0, 1.77, SIDE_DOOR_Z + dz);
+  box(steel, 0.44, 0.2, 4.28, 15.0, 3.55, SIDE_DOOR_Z);
+  signFace('CITY CLERK', 'COMMUNITY SERVICE  ·  ENTRANCE', 4.0, 0.85, 15.22, 4.3, SIDE_DOOR_Z, Math.PI / 2);
+  light(0xffe0a8, 4, 9, 16.4, 3.4, SIDE_DOOR_Z);
 
   // Twin flagpoles flanking the portico
   for (const [x, flagCol] of [[-12.8, 0x2a4f8f], [12.8, 0xb83030]] as const) {
@@ -187,7 +188,7 @@ export function dressCityHall(group: THREE.Group): void {
     civicWindow(2.4, 3.2, x, 3.2, 11.04, 0);
   }
   for (const z of [-6.5, 0, 6.5]) civicWindow(2.4, 3.2, -15.04, 3.2, z, -Math.PI / 2);
-  for (const z of [-6.5, 6.5]) civicWindow(2.4, 3.2, 15.04, 3.2, z, Math.PI / 2);
+  for (const z of [0, 6.5]) civicWindow(2.4, 3.2, 15.04, 3.2, z, Math.PI / 2);
 
   /* ---------------- Interior: Public Rotunda Lobby (North) ---------------- */
   // Floors lie on the slab, whose top is at 0.06
@@ -255,11 +256,12 @@ export function dressCityHall(group: THREE.Group): void {
   pilasters(room, 'z', -1, 10.64, [-9.6, -4.4, 4.4, 9.6], top, PILASTER);
   lineWall(room, { axis: 'x', n: 1, at: -14.64, from: -10.64, to: -1.68, top }, lobbyLook);
   lineWall(room, { axis: 'x', n: 1, at: -14.64, from: -1.32, to: 10.64, top }, courtLook);
-  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: -10.64, to: -2.2, top }, lobbyLook);
-  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: 2.2, to: 10.64, top }, courtLook);
-  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: -2.2, to: 2.2, y0: 3.75, top }, courtLook);
+  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: -10.64, to: SIDE_DOOR_Z - 2.2, top }, lobbyLook);
+  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: SIDE_DOOR_Z + 2.2, to: -1.68, top }, lobbyLook);
+  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: SIDE_DOOR_Z - 2.2, to: SIDE_DOOR_Z + 2.2, y0: 3.75, top }, lobbyLook);
+  lineWall(room, { axis: 'x', n: -1, at: 14.64, from: -1.32, to: 10.64, top }, courtLook);
   pilasters(room, 'x', 1, -14.64, [-6.1, 1.2, 7.6], top, PILASTER);
-  pilasters(room, 'x', -1, 14.64, [-6.1, 4.2, 7.6], top, PILASTER);
+  pilasters(room, 'x', -1, 14.64, [1.2, 7.6], top, PILASTER);
   hangCeiling(room, 'coffers', 29.28, 8.96, 0, top, -6.16, 0xe9e0cc, 0xcdbfa2);
   hangCeiling(room, 'coffers', 29.28, 11.96, 0, top, 4.66, 0xe9e0cc, 0xcdbfa2);
   // Raised Judge's Bench + high-back leather chair + gavel + Superior Court emblem wall
@@ -270,7 +272,8 @@ export function dressCityHall(group: THREE.Group): void {
     judge.art('lm_judge_chair', { dy: 0.06, dz: 1.6, yaw: Math.PI });
     judge.art('lm_gavel', { dx: -0.7, dy, dz: -0.1, yaw: 2.6 });
     judge.art('lm_papers', { dx: 0.7, dy, dz: 0.1 });
-    for (const s of [-1, 1]) judge.art('lm_flag', { dx: s * 3.6, dy: 0.06, dz: 2.1, yaw: Math.PI, tint: s > 0 ? { paint: 0xb03a34 } : { paint: 0x34558a } });
+    at('ch_flag_w').art('lm_flag', { dy: 0.06, yaw: Math.PI, tint: { paint: 0x34558a } });
+    at('ch_flag_e').art('lm_flag', { dy: 0.06, yaw: Math.PI, tint: { paint: 0xb03a34 } });
     // the witness box and the jury's: panelled rails round their chairs
     const witness = at('ch_witness_box');
     witness.rail(0, 0.08 - witness.d / 2, witness.w, Math.PI, 0);
@@ -288,17 +291,21 @@ export function dressCityHall(group: THREE.Group): void {
     box(gold, 0.28, 0.08, 0.22, x, 1.49, z - 0.45); // gavel block
   }
   signFace('HARBOR COUNTY COURT', 'HON. PRESIDING JUSTICE', 6.8, 1.4, 0, 4.8, 10.55, Math.PI);
-  // Past mayors in the lobby, the county's founders in court
+  // A past mayor in the lobby, the county's founders in court
   const GILT = 0xc79f58;
-  for (const x of [7.6, 9.3, 11.0]) hangPrint(group, room, 'portrait', 0.95, 1.22, x, 2.8, -1.75, Math.PI, GILT);
+  hangPrint(group, room, 'sunset', 1.3, 0.91, 7.4, 2.8, -1.75, Math.PI, GILT);
+  hangPrint(group, room, 'portrait', 0.95, 1.22, 9.3, 2.8, -1.75, Math.PI, GILT);
+  hangPrint(group, room, 'certificate', 1.2, 0.91, 11.2, 2.8, -1.75, Math.PI, GILT);
   hangPrint(group, room, 'city', 2.6, 1.9, -14.55, 3.1, -8.4, Math.PI / 2, GILT);
-  hangPrint(group, room, 'yacht', 2.6, 1.8, 14.55, 3.1, -8.4, -Math.PI / 2, GILT);
+  hangPrint(group, room, 'yacht', 1.9, 1.33, 14.55, 3.1, -3, -Math.PI / 2, GILT);
   hangPrint(group, room, 'lighthouse', 1.3, 1.8, 11.2, 3.0, -10.55, 0, GILT);
   hangPrint(group, room, 'hills', 2.4, 1.7, -11.2, 3.0, -10.55, 0, GILT);
-  for (const x of [-12.2, -7, 7, 12.2]) hangPrint(group, room, 'portrait', 1.25, 1.6, x, 4.1, 10.55, Math.PI, GILT);
-  for (const z of [4.4, 9.2]) for (const s of [-1, 1]) hangPrint(group, room, s < 0 ? 'hills' : 'sunset', 2, 1.4, s * 14.55, 4.1, z === 4.4 && s > 0 ? 5.9 : z, (-s * Math.PI) / 2, GILT);
-  // Golden Scales of Justice emblem above the judge's bench
-  if (!room.art('lm_scales', 0, 2.65, 10.56, Math.PI)) {
+  for (const x of [-12.2, -7, 7, 12.2]) hangPrint(group, room, Math.abs(x) > 10 ? 'lighthouse' : 'portrait', 1.25, 1.6, x, 4.1, 10.55, Math.PI, GILT);
+  for (const z of [4.4, 9.2]) for (const s of [-1, 1]) hangPrint(group, room, s < 0 ? 'hills' : 'sunset', 2, 1.4, s * 14.55, 4.1, z, (-s * Math.PI) / 2, GILT);
+  // Golden Scales of Justice on a bracketed shelf above the judge's bench
+  box(mahogany, 1, 0.08, 0.36, 0, 2.61, 10.46);
+  for (const x of [-0.36, 0.36]) box(mahogany, 0.08, 0.26, 0.24, x, 2.44, 10.52);
+  if (!room.art('lm_scales', 0, 2.65, 10.42, Math.PI)) {
     cyl(gold, 0.06, 1.2, 0, 3.3, 10.5, 8);
     box(gold, 1.5, 0.07, 0.07, 0, 3.78, 10.5);
     for (const sx of [-0.68, 0.68]) {

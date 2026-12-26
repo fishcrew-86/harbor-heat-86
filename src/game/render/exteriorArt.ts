@@ -707,7 +707,7 @@ function dressLandmark(kind: Landmark, b: BuildingDef, walls: Map<DoorSide, Wall
     const stone = { trim: 0xe6dfcd };
     for (const w of all) {
       const ns = w.side === 'north' || w.side === 'south';
-      const cols = ns ? [-11.5, -5.8, 5.8, 11.5] : w.side === 'west' ? [-6.5, 0, 6.5] : [-6.5, 6.5];
+      const cols = ns ? [-11.5, -5.8, 5.8, 11.5] : w.side === 'west' ? [-6.5, 0, 6.5] : [-6.5, 0];
       const north = w.side === 'north';
       for (const u of cols) w.put('ex_civic_surround', u, 3.2, 'mid', stone);
       const edge = w.len / 2 - 0.5;
