@@ -472,7 +472,7 @@ const ARM_SPACE = new THREE.Matrix4();
 
 /**
  * `bulkCarry`: the active hand slot holds bulk cargo (a freight pallet, a crate, a duffel). Pass its `bulkHold`
- * so both hands take the sides of that load (#377); `true` holds a pallet-sized one. The stride shortens and the
+ * so both hands take the sides of that load (#377); `true` holds out the arms for a pallet, without a strap: a friend whose load isn't known here. The stride shortens and the
  * body leans back a little against the weight.
  */
 export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
@@ -512,7 +512,7 @@ export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = fals
   rig.body.rotation.z = bulkCarry ? Math.sin(phase) * 0.07 * moving : pose.sway;
   poseTorso(rig.torso, pose);
   rig.hips.rotation.y = pose.hipsYaw;
-  syncStrap(rig, holding && bulkCarry ? (bulkCarry === true ? PALLET_HOLD : bulkCarry) : null, walkBob(phase) * moving);
+  syncStrap(rig, holding && bulkCarry && bulkCarry !== true ? bulkCarry : null, walkBob(phase) * moving);
   bendElbow(rig.leftArm, pose.elbowL);
   bendElbow(rig.rightArm, pose.elbowR);
   // Arms hang along local -Y. rotation.x < 0 swings a hand forward; rotation.z spreads it outward, which is

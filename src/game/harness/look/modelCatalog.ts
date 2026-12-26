@@ -1,5 +1,5 @@
 import { artModel, artNames, hasArt } from '../../render/artModels';
-import { STRIDE_RATE } from '../../render/crewPose';
+import { PALLET_HOLD, STRIDE_RATE } from '../../render/crewPose';
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
 import { GUN_ITEM_KINDS } from '../../data/gunConfig';
@@ -106,7 +106,7 @@ async function crewMember(bay: number, pose?: string): Promise<THREE.Object3D> {
   const loaded = pose === 'light' || pose === 'bulk';
   const walking = loaded || pose === 'walk';
   const a = { ...me, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: pose === 'run' ? 7 : walking ? 2.5 : 0 }, yaw: 0, pitch: 0, vehicleId: null, masked: pose === 'masked', walkPhase: Math.PI / 2 / STRIDE_RATE, slots: loaded ? ['load', null, null] : [null, null, null], activeSlot: 0 };
-  syncAgentRig(rig, a as typeof me, false, pose === 'bulk', pose === 'aim' ? 'aim' : 'none');
+  syncAgentRig(rig, a as typeof me, false, pose === 'bulk' && PALLET_HOLD, pose === 'aim' ? 'aim' : 'none');
   return rig.root;
 }
 
