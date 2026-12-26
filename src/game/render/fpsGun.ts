@@ -23,19 +23,24 @@ interface Hold {
   hip: [number, number, number];
   /** Grip position when aiming: the sights on the screen's centre */
   ads: [number, number, number];
+  /** Aimed, the gun turns up this much (radians) about its front sight, so the front sight stays on the crosshair while
+   * the back drops: you look along the top of the gun rather than at a flat block, as in most shooters */
+  adsPitch: number;
   /** Support hand on the gun: [x, y, z] in gun space */
   support: [number, number, number];
   /** The left shoulder moves in for a long gun so the hand reaches the fore-end */
   leftShoulder: [number, number, number];
 }
-const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.062, -0.76], support: [0.035, -0.07, -0.015], leftShoulder: [-0.19, -0.38, -0.08] };
+const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.062, -0.56], adsPitch: 0.15, support: [0.035, -0.09, -0.1], leftShoulder: [-0.19, -0.38, -0.08] };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
-  smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.122, -0.36], support: [-0.01, -0.02, 0.19], leftShoulder: [-0.1, -0.33, -0.2] },
-  bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12] },
-  shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], support: [0, -0.04, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
-  assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12] },
-  machine_gun: { hip: [0.16, -0.21, -0.38], ads: [0, -0.15, -0.33], support: [-0.02, -0.03, 0.3], leftShoulder: [-0.1, -0.3, -0.14] },
+  smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.122, -0.34], adsPitch: 0.2, support: [-0.01, -0.02, 0.19], leftShoulder: [-0.1, -0.33, -0.2] },
+  bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], adsPitch: 0, support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12] },
+  shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], adsPitch: 0.08, support: [0, -0.04, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
+  assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], adsPitch: 0.045, support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12] },
+  machine_gun: { hip: [0.16, -0.21, -0.38], ads: [0, -0.15, -0.33], adsPitch: 0.045, support: [-0.02, -0.03, 0.3], leftShoulder: [-0.1, -0.3, -0.14] },
 };
+/** How far ahead of the grip each gun's muzzle (and so its front sight) is, from the models */
+const MUZZLE_Z: Record<GunKind, number> = { pistol: 0.203, smg: 0.206, shotgun: 0.666, bolt_rifle: 0.721, assault_rifle: 0.656, machine_gun: 0.782 };
 const holdOf = (kind: GunKind): Hold => (kind === 'pistol' ? PISTOL : LONG[kind]);
 
 const RIGHT_SHOULDER = new THREE.Vector3(0.2, -0.38, -0.08);
@@ -43,7 +48,8 @@ const RIGHT_SHOULDER = new THREE.Vector3(0.2, -0.38, -0.08);
 const RIGHT_POLE = new THREE.Vector3(1, -0.9, 0.3);
 const LEFT_POLE = new THREE.Vector3(-0.8, -1, 0.3);
 /** The right hand wraps the grip just behind the gun's origin */
-const GRIP: [number, number, number] = [0, -0.035, -0.05];
+// on the back strap, behind the grip, so the hand covers it from the eye as in other shooters
+const GRIP: [number, number, number] = [0, -0.06, -0.11];
 /** Where the left hand goes for a fresh magazine: down by the belt, off the bottom of the screen */
 const POUCH = new THREE.Vector3(-0.05, -0.55, -0.15);
 
@@ -233,6 +239,12 @@ export class FpsGun {
     const p = this.pose.position;
     p.set(...hold.hip).lerp(this.tmp.set(...hold.ads), a);
     const rot = new THREE.Euler(0, 0, 0, 'YXZ');
+    // aimed: turned up about the front sight, which stays on the crosshair (see Hold.adsPitch)
+    const th = hold.adsPitch * a;
+    const [dy, dz] = [hold.ads[1], MUZZLE_Z[this.kind!]];
+    p.y += dy * Math.cos(th) - dz * Math.sin(th) - dy;
+    p.z += dy * Math.sin(th) + dz * Math.cos(th) - dz;
+    rot.x += th;
     const still = 1 - a * 0.75;
     // breathing
     p.y += Math.sin(f.simSec * 1.4) * 0.0022 * still;
@@ -331,7 +343,9 @@ export class FpsGun {
     this.flash.quaternion.copy(this.pose.quaternion);
     this.flash.rotateZ((this.flashSec * 997) % Math.PI);
     // aimed, the slide hides the middle of it: wider, so it shows round the sights
-    this.flash.scale.setScalar((1 + age * 14) * (1 + smooth(this.ads) * 0.8));
+    // aimed, the same size on screen whichever gun: a muzzle nearer the eye gets a smaller flash
+    const near = THREE.MathUtils.lerp(1, THREE.MathUtils.clamp(this.flash.position.length() / 0.9, 0.3, 1) * 0.7, smooth(this.ads));
+    this.flash.scale.setScalar((1 + age * 14) * (1 + smooth(this.ads) * 0.3) * near);
     (this.flash.material as THREE.MeshBasicMaterial).opacity = 1 - age / FLASH_SEC;
   }
 
