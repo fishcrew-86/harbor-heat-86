@@ -40,7 +40,8 @@ const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
   bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], adsPitch: 0, support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12] },
   shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], adsPitch: 0.08, support: [0, -0.04, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
   assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], adsPitch: 0.045, support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12] },
-  machine_gun: { hip: [0.16, -0.21, -0.38], ads: [0, -0.15, -0.33], adsPitch: 0.045, support: [-0.02, -0.03, 0.3], leftShoulder: [-0.1, -0.3, -0.14] },
+  // heavy: carried higher and further out than the rifles so both hands show, the support hand under the barrel shroud
+  machine_gun: { hip: [0.15, -0.165, -0.46], ads: [0, -0.15, -0.4], adsPitch: 0, support: [0.045, -0.035, 0.26], leftShoulder: [-0.1, -0.3, -0.14] },
 };
 /** How far ahead of the grip each gun's muzzle (and so its front sight) is, from the models */
 const MUZZLE_Z: Record<GunKind, number> = { pistol: 0.203, smg: 0.206, shotgun: 0.666, bolt_rifle: 0.721, assault_rifle: 0.656, machine_gun: 0.782 };
@@ -145,6 +146,10 @@ export class FpsGun {
   public get onIronSights(): boolean {
     return this.root.visible && this.ads > 0.85 && this.kind !== null && this.kind !== 'bolt_rifle';
   }
+  /** Fully aimed through the rifle's scope: the gun steps aside and the screen becomes the scope view, so the target shows */
+  public get scoped(): boolean {
+    return this.root.visible && this.ads > 0.85 && this.kind === 'bolt_rifle';
+  }
   private sprint = 0;
   private bobPhase = 0;
   private bobAmp = 0;
@@ -176,7 +181,7 @@ export class FpsGun {
 
   /** Is it on screen (for tests and the muzzle flash) */
   get visible(): boolean {
-    return this.root.visible && this.raise > 0.5;
+    return this.root.visible && this.raise > 0.5 && !this.scoped;
   }
 
   /** Where the shot leaves the gun you see, in world space, or null when it isn't on screen */
@@ -299,6 +304,7 @@ export class FpsGun {
     this.animateParts(f, since, reload);
     this.placeHands(hold, reload, action);
     this.placeFlash(f.simSec);
+    this.view.visible = !this.scoped;
   }
 
   private consumeShots(f: FpsGunFrame): void {

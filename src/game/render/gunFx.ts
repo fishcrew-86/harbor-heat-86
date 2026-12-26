@@ -42,6 +42,9 @@ export class GunFx {
   private readonly crosshair: HTMLDivElement;
   /** Fully aimed down iron sights in first person: the gun's own sights are the aim, so the crosshair steps aside (hit markers still show) */
   public sightsUp = false;
+  /** Fully aimed through a scope in first person: the screen becomes the scope view (the crosshair is its reticle) */
+  public scopedUp = false;
+  private readonly scope: HTMLDivElement;
   private lastSeq = -1;
   private lastLocalShotSec = -Infinity;
   /** When each gun last fired, by item id */
@@ -84,6 +87,9 @@ export class GunFx {
     this.crosshair.className = 'hh-crosshair';
     this.crosshair.innerHTML = '<i class="hh-ch-dot"></i><i class="hh-ch-l"></i><i class="hh-ch-r"></i><i class="hh-ch-t"></i><i class="hh-ch-b"></i><i class="hh-ch-x"></i>';
     overlayRoot.appendChild(this.crosshair);
+    this.scope = document.createElement('div');
+    this.scope.className = 'hh-scope';
+    overlayRoot.prepend(this.scope); // first, so the HUD draws over the scope's dark surround
     const style = document.createElement('style');
     style.textContent = `
       .hh-crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 30; display: none; --gap: 9px; }
@@ -99,6 +105,10 @@ export class GunFx {
       .hh-crosshair.hh-kill .hh-ch-x { color: #ff4d4d; }
       .hh-crosshair.hh-aim { --gap: 5px; }
       .hh-crosshair.hh-sights i:not(.hh-ch-x) { display: none; }
+      .hh-scope { position: absolute; inset: 0; pointer-events: none; display: none;
+        background: radial-gradient(circle at 50% 50%, transparent 0, transparent 41vh, #0b0d10 41.6vh, #0b0d10 43vh, rgba(4,5,7,0.96) 43.4vh); }
+      .hh-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 82vh; height: 82vh; transform: translate(-50%, -50%); border-radius: 50%;
+        box-shadow: inset 0 0 6vh rgba(0,0,0,0.55); }
       .hh-crosshair.hh-hip i:not(.hh-ch-x) { opacity: 0.75; }
     `;
     overlayRoot.appendChild(style);
@@ -167,6 +177,7 @@ export class GunFx {
     const pose = this.gunPose(me, snap, simSec);
     const visible = showCrosshair && !me.maskUp && pose !== 'none' && pose !== 'concealed' && me.alive;
     this.crosshair.style.display = visible ? 'block' : 'none';
+    this.scope.style.display = visible && this.scopedUp && me.aiming ? 'block' : 'none';
     if (visible) {
       const hitAge = simSec - this.hitMarkSec;
       const hit = hitAge >= 0 && hitAge < HIT_MARK_SEC;
@@ -179,7 +190,7 @@ export class GunFx {
   }
 
   public setVisible(visible: boolean): void {
-    if (!visible) this.crosshair.style.display = 'none';
+    if (!visible) this.crosshair.style.display = this.scope.style.display = 'none';
   }
 
   /**
@@ -276,7 +287,11 @@ export class GunFx {
     const rig = gun ? itemRigs.get(gun.id) : undefined;
     const mesh = rig?.root;
     this.flashScale = 1;
-    if (local && this.localMuzzle?.(from)) {
+    // through the scope: no gun on screen, so no flash; the tracer starts well down range, clear of the scope view
+    const scopedShot = local && this.scopedUp;
+    if (scopedShot) {
+      this.flashScale = 0.5;
+    } else if (local && this.localMuzzle?.(from)) {
       // first person: from the gun on screen, a flash to match; aimed, the gun hides its middle, so it is wider
       this.flashScale = snap.localAgent.aiming ? 0.85 : 0.42;
     } else if (mesh?.visible) {
@@ -292,7 +307,7 @@ export class GunFx {
       if (!tracer.userData.live) return;
       tracer.position.copy(from);
       // first person: start it clear of the gun on screen, which is drawn in front of everything
-      const lead = this.flashScale < 1 ? Math.min(0.25, len / 2) : 0;
+      const lead = scopedShot ? Math.min(2, len / 2) : this.flashScale < 1 ? Math.min(0.25, len / 2) : 0;
       tracer.lookAt(this.tmpV2);
       tracer.translateZ(lead);
       tracer.scale.set(1, 1, len - lead);

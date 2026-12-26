@@ -708,8 +708,10 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   await d.wait(0.5);
   await d.key('KeyC');
   d.rec(true);
-  const guns = ['sidearm', 'smg', 'shotgun', 'bolt_rifle'] as const;
+  // the machine gun is filmed only on its own (fpsgun-machine_gun), to keep the full loop short
+  const guns = ['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun'] as const;
   for (const [i, gun] of guns.entries()) {
+    if (gun === 'machine_gun' && only !== gun) continue;
     if (only && only !== gun && only !== 'indoors') continue;
     if (only === 'indoors' && gun !== 'sidearm') continue;
     if (i > 0 && !only) await d.run({ cmd: 'press', button: 'drop' }); // one gun at a time, in the first slot
@@ -778,7 +780,7 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
 
 const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
-  maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
+  maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
