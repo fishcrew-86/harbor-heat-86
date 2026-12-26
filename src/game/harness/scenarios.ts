@@ -4895,14 +4895,17 @@ const scenarios: Scenario[] = [
       expect(sim.traffic.cars.length === 15, 'no duplicate civilian meshes for patrols');
       const gang = bots.find(a => a.gang)!;
       const police = bots.filter(a => a.isPolice);
-      h.cheatTeleport(starts[0].x, starts[0].z);
+      // well away from every car, or an officer is out on foot before the chase has begun
+      const room = (p: { x: number; z: number }) => Math.min(...patrols.map(v => Math.hypot(v.pos.x - p.x, v.pos.z - p.z)));
+      const quiet = starts.reduce((a, c) => (room(c) > room(a) ? c : a));
+      h.cheatTeleport(quiet.x, quiet.z);
       sim.career.heat = 2;
       gang.botHostileToLocal = true;
       h.hold({}, 0.1);
       expect(police.every(a => a.botState === 'police_pursuit'), 'both police units must pursue');
       expect(gang.botState === 'chase', 'hostile gang driver must pursue');
       sim.career.activeRaid = { active: true, frontId: 'test', frontName: 'Test',
-        x: starts[0].x, z: starts[0].z, timeRemainingSec: 30 };
+        x: quiet.x, z: quiet.z, timeRemainingSec: 30 };
       h.hold({}, 1/60);
       expect(police.every(a => a.botState === 'raid'), 'a raid takes priority over pursuit');
       sim.career.activeRaid = null;
@@ -4911,7 +4914,7 @@ const scenarios: Scenario[] = [
       h.hold({}, 0.1);
       expect(bots.every(a => a.botState === 'patrol'), 'resume patrol after pursuit');
       // step out of the gang car's way: bumping into it would rightly start the chase again
-      h.cheatTeleport(starts[0].x + 40, starts[0].z);
+      h.cheatTeleport(quiet.x + 40, quiet.z);
       // a cruiser caught mid-turn finishes it before it takes its place in a lane
       for (let i = 0; i < 20 && !patrols.every(v => sim.traffic!.patrolBody(v)); i++) h.hold({}, 0.5);
       expect(patrols.every(v => sim.traffic!.patrolBody(v)), 'rejoin lane traffic after pursuit');
