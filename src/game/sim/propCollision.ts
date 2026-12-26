@@ -2,7 +2,7 @@ import type { CityConfig } from '../data/types';
 import { PROP_ASSETS, propColliderBox, type PropAssetId } from '../data/propLibrary';
 import { streetLayout } from '../data/streetLayout';
 import { clamp, type SolidBox } from './math';
-import { corners, makeRigidProp, stepRigidProp, strike, type RigidProp } from './propPhysics';
+import { corners, makeRigidProp, stepRigidProp, strike, type Quat, type RigidProp, type V3 } from './propPhysics';
 
 /**
  * Collision for the prop library's placed props. Rigid props (phone booths, planters, dumpsters) always
@@ -35,6 +35,23 @@ export interface PropBody {
   rigid: RigidProp | null;
   /** where it stands, to break it loose from: base position, yaw, collider size */
   rest: { x: number; y: number; z: number; yaw: number; w: number; h: number; d: number };
+  /** This player's car moved it last, so this player tells the others how it lands (#141) */
+  mine?: boolean;
+}
+
+/**
+ * A knocked prop as the other players need it (#141): how long until it stands back up, and its rigid body's
+ * state. Sent when it is knocked or kicked (so every player plays the same tumble with the same solver) and
+ * again once it comes to rest (so float differences between machines can't leave it somewhere else).
+ */
+export interface PropSync {
+  id: string;
+  remainingSec: number;
+  pos: V3;
+  vel: V3;
+  q: Quat;
+  ang: V3;
+  asleep: boolean;
 }
 
 interface Mover {
@@ -56,6 +73,8 @@ export class PropField {
   /** Rigid props for the chase camera's collision world */
   readonly cameraBoxes: SolidBox[];
   private solidCache: SolidBox[] | null = null;
+  /** Props this player knocked, kicked or saw come to rest since the last `takeOutgoing` */
+  private outgoing = new Set<string>();
 
   constructor(city: CityConfig) {
     this.bodies = [];
@@ -128,6 +147,8 @@ export class PropField {
         }
         b.knockedUntil = now + RESPAWN_SEC;
         b.rigid.awakeFor = 0;
+        b.mine = true;
+        this.outgoing.add(b.id);
         // bumper bounce, less what goes into shearing a bolted prop off when it first breaks loose
         const transfer = BOUNCE * (knocked.includes(b.id) ? (PROP_ASSETS[b.asset].anchored ?? 1) : 1);
         // a bumper glances things off to the side they were hit on, so nothing rides along in front of the car
@@ -156,7 +177,61 @@ export class PropField {
       if (!b.rigid || b.rigid.asleep) continue;
       all ??= [...walls, ...this.rigid()];
       stepRigidProp(b.rigid, city, all, dt);
+      if (b.rigid.asleep && b.mine) this.outgoing.add(b.id);
     }
+  }
+
+  private sync(b: PropBody, now: number): PropSync {
+    const r = b.rigid!;
+    return {
+      id: b.id,
+      remainingSec: Math.max(0, b.knockedUntil - now),
+      pos: { ...r.pos }, vel: { ...r.vel }, q: { ...r.q }, ang: { ...r.ang },
+      asleep: r.asleep,
+    };
+  }
+
+  /** What changed here for the other players: knocks, kicks and props coming to rest (#141) */
+  takeOutgoing(now: number): PropSync[] {
+    const out: PropSync[] = [];
+    for (const id of this.outgoing) {
+      const b = this.bodies.find((x) => x.id === id);
+      if (b?.rigid && b.knockedUntil > 0) out.push(this.sync(b, now));
+    }
+    this.outgoing.clear();
+    return out;
+  }
+
+  /** Every prop down right now, for a player joining the room (#141) */
+  snapshot(now: number): PropSync[] {
+    return this.bodies.filter((b) => b.rigid && b.knockedUntil > 0).map((b) => this.sync(b, now));
+  }
+
+  /** Another player knocked, kicked or settled these props: take their state (#141) */
+  receive(list: readonly PropSync[], now: number): void {
+    for (const s of list) {
+      const b = this.bodies.find((x) => x.id === s.id);
+      if (!b || !b.knockable) continue;
+      const r = b.rest;
+      b.rigid ??= makeRigidProp(r.x, r.y, r.z, r.yaw, r.w, r.h, r.d, PROP_ASSETS[b.asset].mass ?? 40);
+      Object.assign(b.rigid, { pos: { ...s.pos }, vel: { ...s.vel }, q: { ...s.q }, ang: { ...s.ang }, asleep: s.asleep, calmFor: 0, awakeFor: 0, lastStruck: now });
+      b.knockedUntil = now + s.remainingSec;
+      b.mine = false;
+      this.outgoing.delete(b.id);
+    }
+    if (list.length) this.solidCache = null;
+  }
+
+  /** The host stood these props back up (#141) */
+  standUp(ids: readonly string[]): void {
+    for (const id of ids) {
+      const b = this.bodies.find((x) => x.id === id);
+      if (!b || b.knockedUntil === 0) continue;
+      b.knockedUntil = 0;
+      b.rigid = null;
+      b.mine = false;
+    }
+    if (ids.length) this.solidCache = null;
   }
 
   /** Debris still moving (renderers redraw these every frame) */
@@ -187,15 +262,23 @@ export class PropField {
     }
   }
 
-  /** Stand knocked props back up once their time is up and nothing stands in their footprint */
-  respawn(now: number, occupants: readonly Mover[], radius = 1.9): void {
+  /**
+   * Stand knocked props back up once their time is up and nothing stands in their footprint. Returns their ids.
+   * In a room only the host does this and tells the others (#141), so they all stand up together.
+   */
+  respawn(now: number, occupants: readonly Mover[], radius = 1.9): string[] {
+    const up: string[] = [];
     for (const b of this.bodies) {
       if (b.knockedUntil === 0 || now < b.knockedUntil) continue;
       if (occupants.some((o) => overlaps(b.box, o.pos.x, o.pos.y, o.pos.z, radius, 2))) continue;
       b.knockedUntil = 0;
       b.rigid = null;
+      b.mine = false;
+      this.outgoing.delete(b.id);
       this.solidCache = null;
+      up.push(b.id);
     }
+    return up;
   }
 }
 

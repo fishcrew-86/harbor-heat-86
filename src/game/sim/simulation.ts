@@ -587,6 +587,9 @@ export class GameSimulation {
         onHostWorldSync: (blockedBridgeIds) => {
           this.bridgeLockdown.acceptHostList(this.career, this.roomSync, blockedBridgeIds);
         },
+        knockedProps: () => this.props.snapshot(this.elapsedSec),
+        onProps: (props) => this.props.receive(props, this.elapsedSec),
+        onPropsUp: (ids) => this.props.standUp(ids),
         onDoorPressed: (doorId, holdSec) => {
           // a crewmate picking a floor: whoever shares the cab goes too
           const lift = /^(lift_\w+)-(\d+)-(\d+)$/.exec(doorId);
@@ -2912,7 +2915,8 @@ export class GameSimulation {
     // Combine static colliders with dynamic Bridge Roadblock Barricades
     const barricadeColliders = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
     // Prop-library props: stand knocked ones back up, then knock over what fast vehicles are about to hit
-    this.props.respawn(this.elapsedSec, [...this.vehicles, ...this.agents.filter((a) => !a.vehicleId)]);
+    // In a room only the host stands knocked props back up, so they rise together for everyone (#141)
+    if (this.roomSync.isHost) this.roomSync.sendPropsUp(this.props.respawn(this.elapsedSec, [...this.vehicles, ...this.agents.filter((a) => !a.vehicleId)]));
     const carBodies = this.vehicles.map((v) => {
       const spec = VEHICLE_ARCHETYPES[v.archetype];
       return { pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
@@ -3141,6 +3145,7 @@ export class GameSimulation {
 
     this.props.blockVehicles(this.vehicles.map((v, i) => ({ ...carBodies[i], yaw: v.yaw, pos: v.pos, vel: v.vel })));
     this.props.stepDebris(this.city, activeColliders, dt);
+    this.roomSync.sendProps(this.props.takeOutgoing(this.elapsedSec));
 
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
     const carHits = resolveVehicleToVehicleCollisions(this.vehicles);
