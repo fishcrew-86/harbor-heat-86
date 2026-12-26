@@ -1,4 +1,4 @@
-import type { AgentState, CityConfig, ItemEntity, VehicleState } from '../data/types';
+import type { AgentState, CityConfig, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { SMOKES_BELOW } from './vehiclePhysics';
 import { createRemotePeerMotion, PLAIN_CAR, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
@@ -31,6 +31,8 @@ const STEP_SPEED = 2;
 export class RideAlong {
   ride: Ride | null = null;
   car: VehicleState | null = null;
+  /** False when a wall is in the way */
+  canReach: (from: Vec3, to: Vec3) => boolean = () => true;
   private motion: RemotePeerMotion | null = null;
   private aboard = new Set<string>();
 
@@ -63,7 +65,7 @@ export class RideAlong {
     let reach = REACH;
     for (const v of vehicles) if (!v.driverId) reach = Math.min(reach, far(v.pos) + SAME_SPOT);
     for (const p of this.room.peers.values()) {
-      if (!p.inVehicle || far(p.pos) >= reach || Math.abs(p.pos.y - local.pos.y) > (VEHICLE_ARCHETYPES[p.archetype].water ? 2.8 : 2.2)) continue;
+      if (!p.inVehicle || far(p.pos) >= reach || Math.abs(p.pos.y - local.pos.y) > (VEHICLE_ARCHETYPES[p.archetype].water ? 2.8 : 2.2) || !this.canReach(local.pos, p.pos)) continue;
       best = p;
       reach = far(p.pos);
     }

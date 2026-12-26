@@ -144,7 +144,7 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
     buildingId: 'exchange_telegraph',
     theme: 'jellyfish',
     headline: 'NEON PULSE FM 86.4 · HARBOR CITY',
-    subline: 'SYNTHWAVE ALL NIGHT · LIVE FROM THE PIER',
+    subline: 'SYNTH-POP ALL NIGHT · LIVE FROM THE PIER',
     mount: 'roof_south',
     width: 15,
     height: 7.5,
