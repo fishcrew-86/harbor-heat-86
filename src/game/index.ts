@@ -90,6 +90,7 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
+import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 
 export { receiveCareer } from './modes/economy';
@@ -996,8 +997,19 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
 
     for (const b of cityScene.secretBeacons) b.scale.setScalar(1 + Math.sin(sim.elapsedSec * 3.5) * 0.08);
 
-    gps.canvas.hidden = !overlaysVisible;
-    if (overlaysVisible || gps.open) {
+    const insideHideout = Boolean(
+      snap.localAgent.insideBuildingId &&
+        sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId)?.interior?.role === 'hideout',
+    );
+    const showCornerMap = shouldShowCornerMinimap({
+      overlaysVisible,
+      insideHideout,
+      fleetScreenOpen: snap.screen?.id === 'fleet_screen',
+      placementActive: Boolean(sim.placementPreview?.active),
+      fullMapOpen: gps.open,
+    });
+    gps.canvas.hidden = !showCornerMap;
+    if (showCornerMap || gps.open) {
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
@@ -1007,6 +1019,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
     cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);
 
+    hud.setMapOpen(gps.open);
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
