@@ -182,6 +182,14 @@ function followRoadGraphToward(
 /** AI keeps to the street, also when who it is after went under it */
 const onStreet = (city: CityConfig, pos: Vec3): Vec3 => (isBelowGround(city, pos) ? { x: pos.x, y: 0, z: pos.z } : pos);
 
+/** Cruisers pull up beside a suspect who has stopped, close enough for the arrest (7.2 m), instead of ramming them (#639) */
+const ARREST = { suspectSpeed: 3.5, gap: 6.2, braking: 14 };
+
+function pullUp(vehicle: VehicleState, cmd: BotDriveCommand, distance: number): BotDriveCommand {
+  if (distance <= ARREST.gap) return vehicle.speed > 1 ? { ...cmd, throttle: -1, handbrake: true } : { ...IDLE_CMD, handbrake: true };
+  return vehicle.speed > Math.max(3, Math.sqrt(2 * ARREST.braking * (distance - ARREST.gap))) ? { ...cmd, throttle: -1 } : cmd;
+}
+
 /**
  * Street-following A* AI for Cyber-Precinct Police Cruisers, Autonomous Freight Vans,
  * and Hostile Street Crew Patrols.
@@ -199,6 +207,7 @@ export function computeBotVehicleInput(
   traffic: readonly TrafficBody[] = [],
   zones: readonly import('./perception').SearchZone[] = [],
   lastSeen?: Vec3,
+  suspectSpeed = Infinity,
   /** Where this car goes while the one they chase is in the tunnels (tunnelHunt.ts) */
   hunt?: HuntGoal
 ): BotDriveCommand {
@@ -224,7 +233,10 @@ export function computeBotVehicleInput(
       vehicle.sirenActive = true;
       const chaseSpeed = 20 + heat * 2.8;
       if (hunt?.wait && distXZ(vehicle.pos, hunt.pos) < 7) return IDLE_CMD;
-      return followRoadGraphToward(city, vehicle, hunt?.pos ?? onStreet(city, lastSeen ?? localAgent.pos), chaseSpeed, heat >= HEAT.aggressive, [], traffic);
+      const goal = hunt?.pos ?? onStreet(city, lastSeen ?? localAgent.pos);
+      const cmd = followRoadGraphToward(city, vehicle, goal, chaseSpeed, heat >= HEAT.aggressive, [], traffic);
+      return suspectSpeed < ARREST.suspectSpeed && Math.abs(localAgent.pos.y - vehicle.pos.y) < 2.5 && distXZ(goal, localAgent.pos) < 3
+        ? pullUp(vehicle, cmd, distXZ(vehicle.pos, goal)) : cmd;
     }
     if (zones.length) {
       bot.botState = 'search';
