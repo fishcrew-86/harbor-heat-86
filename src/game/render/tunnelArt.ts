@@ -157,10 +157,10 @@ function signDecal(s: TunnelSign): Decal {
       rows.forEach(({ arrow: way, text, color }, i) => {
         const size = 0.4 * SPRAY_PX, y = (i + 0.5) * ROW * SPRAY_PX + 0.12 * SPRAY_PX, right = way === 'right', a = 0.36 * SPRAY_PX, room = cw - a * 2 - 40;
         const tall = Math.min(size, size * room / wordWidth(text, size)), wide = wordWidth(text, tall);
-        // inside an opening the words start at its corner, which is what you see first
-        const blank = s.kind === 'corner' ? room - wide : 0, shift = right ? -blank : blank;
-        arrow(g, way, (right ? cw - a - 12 : a + 12) + shift, y, a, color);
-        sprayWord(g, text, (right ? cw - a * 2 - 26 - wide : a * 2 + 26) + shift, y, tall, color, seed + i);
+        // the arrow leads, except inside an opening: there it is at the corner, the end you see first
+        const atRight = right !== (s.kind === 'corner');
+        arrow(g, way, atRight ? cw - a - 12 : a + 12, y, a, color);
+        sprayWord(g, text, atRight ? cw - a * 2 - 26 - wide : a * 2 + 26, y, tall, color, seed + i);
       });
       wear(g, cw, ch, seed, 0.35);
     },
