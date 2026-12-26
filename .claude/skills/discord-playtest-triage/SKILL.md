@@ -138,3 +138,17 @@ npm run playtest:ack
 ```
 
 6. Clean up the temporary `origin/main` worktree (unlink `node_modules` junction first!) and report the filed issue links + skipped breakdown back to the developer.
+
+## Automatic zero-AI polling
+
+Instead of an idle AI cron, run `npm run playtest:poll` from a local OS scheduler (zero AI tokens while the channel is quiet):
+
+```bash
+npm run playtest:poll -- --settle-minutes 10 --max-wait-minutes 45 --mode auto
+```
+
+- Exits silently as `idle` when no new messages or thread replies exist.
+- Holds as `settling` while notes are still actively arriving (until the newest note is `--settle-minutes` old or the oldest has waited `--max-wait-minutes`).
+- Uses `agent-captures/discord-playtest/triage.lock` to prevent overlapping runs and automatically clears stale/dead-PID locks.
+- Wakes `agy --print --mode <mode>` only when a settled batch is ready, streaming output to `last-wake.log` and recording every poll in `poll.log` (capped at 500 lines).
+- Pass `--auto-approve` only when explicitly opting into unattended tool approvals.

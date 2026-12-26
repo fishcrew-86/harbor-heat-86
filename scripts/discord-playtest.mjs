@@ -10,6 +10,7 @@
  * Usage:
  *   node scripts/discord-playtest.mjs check [options]
  *   node scripts/discord-playtest.mjs fetch [--all] [--after <id>] [--limit <n>] [--include-bots] [--no-download] [--out <file>] [options]
+ *   node scripts/discord-playtest.mjs poll [--settle-minutes <n>] [--max-wait-minutes <n>] [--mode <mode>] [--model <model>] [--auto-approve] [--dry-run] [options]
  *   node scripts/discord-playtest.mjs react (--message <id> --emoji <emojiOrAlias> | --batch <file.json>) [--dry-run] [options]
  *   node scripts/discord-playtest.mjs report (--file <summary.json> | --text <msg>) [--dry-run] [options]
  *   node scripts/discord-playtest.mjs ack [--manifest <file>] [--last-id <id>] [options]
@@ -22,7 +23,7 @@
  *   --help, -h            Show this help message
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -895,6 +896,219 @@ export function buildReportPayload({
 }
 
 // ---------------------------------------------------------------------------
+// Zero-AI polling & wake launcher
+// ---------------------------------------------------------------------------
+
+const MAX_POLL_LOG_LINES = 500;
+const DEFAULT_AGY_WIN_PATH = 'C:\\Users\\Noah\\AppData\\Local\\agy\\bin\\agy.exe';
+
+function defaultIsPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+export function evaluatePollDecision(
+  manifest,
+  { nowMs = Date.now(), settleMinutes = 10, maxWaitMinutes = 45 } = {}
+) {
+  const timestamps = [];
+  let itemCount = 0;
+
+  const collect = (list) => {
+    for (const msg of list ?? []) {
+      itemCount += 1;
+      const ms = msg?.timestamp ? Date.parse(msg.timestamp) : NaN;
+      if (Number.isFinite(ms)) timestamps.push(ms);
+      if (Array.isArray(msg?.replies) && msg.replies.length > 0) collect(msg.replies);
+    }
+  };
+
+  collect(manifest?.messages);
+  for (const t of manifest?.threadUpdates ?? []) {
+    collect(t?.messages);
+  }
+
+  if (itemCount === 0) {
+    return { action: 'idle', itemCount: 0, newestAgeMin: null, oldestAgeMin: null };
+  }
+
+  if (timestamps.length === 0) {
+    return { action: 'wake', itemCount, newestAgeMin: null, oldestAgeMin: null };
+  }
+
+  const maxMs = Math.max(...timestamps);
+  const minMs = Math.min(...timestamps);
+  const newestAgeMin = (nowMs - maxMs) / 60_000;
+  const oldestAgeMin = (nowMs - minMs) / 60_000;
+
+  if (settleMinutes <= 0 || newestAgeMin >= settleMinutes || oldestAgeMin >= maxWaitMinutes) {
+    return { action: 'wake', itemCount, newestAgeMin, oldestAgeMin };
+  }
+
+  return { action: 'settling', itemCount, newestAgeMin, oldestAgeMin };
+}
+
+export async function pollAndWake({
+  client,
+  channelId,
+  stateDir,
+  outFile = null,
+  download = true,
+  settleMinutes = 10,
+  maxWaitMinutes = 45,
+  lockStaleMinutes = 45,
+  dryRun = false,
+  nowMs = Date.now(),
+  isPidAlive = defaultIsPidAlive,
+  wakeImpl,
+}) {
+  const lockPath = path.join(stateDir, 'triage.lock');
+  if (fs.existsSync(lockPath)) {
+    let isLive = false;
+    let existingPid = null;
+    try {
+      const raw = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+      existingPid = Number(raw?.pid);
+      const startedMs = raw?.startedAt ? Date.parse(raw.startedAt) : NaN;
+      const ageMs = Number.isFinite(startedMs) ? nowMs - startedMs : Infinity;
+      if (ageMs >= 0 && ageMs < lockStaleMinutes * 60_000 && isPidAlive(existingPid)) {
+        isLive = true;
+      }
+    } catch {
+      isLive = false;
+    }
+    if (isLive) {
+      return { status: 'locked', pid: existingPid, lockPath };
+    }
+    fs.rmSync(lockPath, { force: true });
+  }
+
+  const manifestPath = outFile ? path.resolve(outFile) : path.join(stateDir, 'latest-batch.json');
+  const manifest = await fetchBatch({
+    client,
+    channelId,
+    stateDir,
+    outFile: manifestPath,
+    download,
+    now: () => new Date(nowMs).toISOString(),
+  });
+
+  const decision = evaluatePollDecision(manifest, { nowMs, settleMinutes, maxWaitMinutes });
+  if (decision.action === 'idle') {
+    return { status: 'idle', decision, manifest, manifestPath };
+  }
+  if (decision.action === 'settling') {
+    return { status: 'settling', decision, manifest, manifestPath };
+  }
+  if (dryRun) {
+    return { status: 'would_wake', decision, manifest, manifestPath };
+  }
+
+  if (typeof wakeImpl !== 'function') {
+    throw new Error('pollAndWake requires wakeImpl when waking.');
+  }
+
+  fs.mkdirSync(stateDir, { recursive: true });
+  try {
+    fs.writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: process.pid, startedAt: new Date(nowMs).toISOString() }),
+      { flag: 'wx' }
+    );
+  } catch (err) {
+    if (err?.code === 'EEXIST') return { status: 'locked', lockPath };
+    throw err;
+  }
+
+  try {
+    const wakeResult = await wakeImpl({ manifest, manifestPath, stateDir, decision });
+    return { status: 'woke', decision, manifest, manifestPath, wakeResult };
+  } finally {
+    fs.rmSync(lockPath, { force: true });
+  }
+}
+
+function appendPollLog(stateDir, line) {
+  try {
+    fs.mkdirSync(stateDir, { recursive: true });
+    const logPath = path.join(stateDir, 'poll.log');
+    const entry = `${new Date().toISOString()} ${line}`;
+    let lines = [];
+    if (fs.existsSync(logPath)) {
+      lines = fs.readFileSync(logPath, 'utf8').split(/\r?\n/).filter(Boolean);
+    }
+    lines.push(entry);
+    if (lines.length > MAX_POLL_LOG_LINES) {
+      lines = lines.slice(-MAX_POLL_LOG_LINES);
+    }
+    fs.writeFileSync(logPath, `${lines.join('\n')}\n`, 'utf8');
+  } catch {
+    // Logging must never crash the poller.
+  }
+}
+
+function resolveAgyBin(explicit) {
+  if (explicit) return explicit;
+  if (process.env.AGY_BIN) return process.env.AGY_BIN;
+  if (process.platform === 'win32' && fs.existsSync(DEFAULT_AGY_WIN_PATH)) return DEFAULT_AGY_WIN_PATH;
+  return 'agy';
+}
+
+function buildWakePrompt({ manifestPath, repoRoot, decision }) {
+  return [
+    `New Harbor Heat '86 playtest feedback arrived in Discord (${decision.itemCount} item(s) already fetched to ${manifestPath}).`,
+    `Follow .claude/skills/discord-playtest-triage/SKILL.md in ${repoRoot} (or the active discord-playtest-bot worktree if not yet merged):`,
+    '1. Read the manifest and visually inspect every downloaded screenshot in media/.',
+    '2. Deduplicate against open GitHub issues/PRs and recent origin/main commits.',
+    '3. Verify reproducibility on a clean temporary detached origin/main worktree (unlink any node_modules junction via `cmd /c rmdir` before `git worktree remove --force`).',
+    '4. File area-batched GitHub issues with gist-hosted screenshots (`node scripts/pr-media.mjs gist`) for reproducible bugs, and focused enhancement issues for clear feature/art requests. Never commit media or paste local paths.',
+    '5. Post lightweight Discord reactions (`npm run playtest:react`) and one compact summary embed (`npm run playtest:report`).',
+    '6. Run `npm run playtest:ack` only after reactions and report succeed.',
+  ].join('\n');
+}
+
+function runAgyWake({ agyBin, mode, model, autoApprove, repoRoot, stateDir, prompt }) {
+  return new Promise((resolve, reject) => {
+    const args = [
+      '--print',
+      '--mode', mode,
+      '--add-dir', repoRoot,
+      '--log-file', path.join(stateDir, 'last-wake-agy.log'),
+    ];
+    if (model) args.push('--model', model);
+    if (autoApprove) args.push('--dangerously-skip-permissions');
+    args.push(prompt);
+
+    const logPath = path.join(stateDir, 'last-wake.log');
+    fs.mkdirSync(stateDir, { recursive: true });
+    const logStream = fs.createWriteStream(logPath, { flags: 'w' });
+    logStream.write(`[${new Date().toISOString()}] Spawning: ${agyBin} ${args.slice(0, -1).join(' ')} <prompt>\n`);
+
+    const child = spawn(agyBin, args, {
+      cwd: repoRoot,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stdout.pipe(logStream, { end: false });
+    child.stderr.pipe(logStream, { end: false });
+    child.on('error', (err) => {
+      logStream.end(`\n[error] ${err.message}\n`);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      logStream.end(`\n[${new Date().toISOString()}] Exited with code ${code}\n`);
+      if (code === 0) resolve({ exitCode: 0, logPath });
+      else reject(new Error(`agy wake exited with code ${code}. See ${logPath}`));
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
 
@@ -936,6 +1150,7 @@ function printHelp() {
 Commands:
   check                                   Validate bot token, channel access, and intent status
   fetch [options]                         Fetch new notes + threads + download screenshots
+  poll [options]                          Zero-AI check; wake agy only when settled notes arrive
   react --message <id> --emoji <alias>    Add a single status reaction
   react --batch <file.json> [--dry-run]   Add deduplicated status reactions from a JSON file
   report --file <summary.json>            Post a compact summary embed to the channel
@@ -950,6 +1165,15 @@ Fetch options:
   --include-bots     Include bot-authored messages
   --no-download      Skip downloading attachments and embed images
   --out <file>       Write manifest to a custom path
+
+Poll options:
+  --settle-minutes <n>     Wait until newest note is N min old (default: 10)
+  --max-wait-minutes <n>   Wake regardless once oldest note waited N min (default: 45)
+  --lock-stale-minutes <n> Treat lockfile older than N min as stale (default: 45)
+  --mode <mode>            agy execution mode (default: auto)
+  --model <model>          Optional agy model override
+  --agy <path>             Optional path to agy executable
+  --auto-approve           Pass --dangerously-skip-permissions to agy (opt-in)
 
 Common options:
   --channel <id|url> Override DISCORD_PLAYTEST_CHANNEL_ID
@@ -1050,6 +1274,55 @@ async function main() {
     console.log(`Manifest: ${manifestPath}`);
     console.log(`Next checkpoint (not yet acked): lastMessageId=${manifest.nextCheckpoint.lastMessageId ?? 'none'}`);
     for (const w of manifest.warnings) console.warn(`Warning: ${w}`);
+    return;
+  }
+
+  if (command === 'poll') {
+    const settleMinutes = flags['settle-minutes'] !== undefined ? Number(flags['settle-minutes']) : 10;
+    const maxWaitMinutes = flags['max-wait-minutes'] !== undefined ? Number(flags['max-wait-minutes']) : 45;
+    const lockStaleMinutes = flags['lock-stale-minutes'] !== undefined ? Number(flags['lock-stale-minutes']) : 45;
+    if (!Number.isFinite(settleMinutes) || settleMinutes < 0) {
+      throw new Error(`Invalid --settle-minutes value: ${flags['settle-minutes']}`);
+    }
+    if (!Number.isFinite(maxWaitMinutes) || maxWaitMinutes < 0) {
+      throw new Error(`Invalid --max-wait-minutes value: ${flags['max-wait-minutes']}`);
+    }
+    if (!Number.isFinite(lockStaleMinutes) || lockStaleMinutes <= 0) {
+      throw new Error(`Invalid --lock-stale-minutes value: ${flags['lock-stale-minutes']}`);
+    }
+
+    const mode = typeof flags.mode === 'string' ? flags.mode : 'auto';
+    const model = typeof flags.model === 'string' ? flags.model : null;
+    const agyBin = resolveAgyBin(typeof flags.agy === 'string' ? flags.agy : null);
+    const autoApprove = Boolean(flags['auto-approve']);
+    const dryRun = Boolean(flags['dry-run']);
+
+    try {
+      const { channelId, client } = requireChannelAndClient(runtime);
+      const res = await pollAndWake({
+        client,
+        channelId,
+        stateDir: runtime.stateDir,
+        download: !Boolean(flags['no-download']),
+        settleMinutes,
+        maxWaitMinutes,
+        lockStaleMinutes,
+        dryRun,
+        wakeImpl: async ({ manifestPath, decision }) => {
+          const prompt = buildWakePrompt({ manifestPath, repoRoot: runtime.repoRoot, decision });
+          return runAgyWake({ agyBin, mode, model, autoApprove, repoRoot: runtime.repoRoot, stateDir: runtime.stateDir, prompt });
+        },
+      });
+      const detail = res.decision
+        ? `items=${res.decision.itemCount} newestAgeMin=${res.decision.newestAgeMin?.toFixed(1) ?? 'n/a'} oldestAgeMin=${res.decision.oldestAgeMin?.toFixed(1) ?? 'n/a'}`
+        : `pid=${res.pid ?? 'n/a'}`;
+      appendPollLog(runtime.stateDir, `[${res.status}] ${detail}`);
+      console.log(`Poll status: ${res.status} (${detail})`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      appendPollLog(runtime.stateDir, `[error] ${msg}`);
+      throw err;
+    }
     return;
   }
 

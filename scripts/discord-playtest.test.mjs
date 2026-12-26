@@ -10,12 +10,14 @@ import {
   compareSnowflakes,
   createDiscordClient,
   encodeReactionEmoji,
+  evaluatePollDecision,
   fetchBatch,
   loadEnvConfig,
   maxSnowflake,
   minSnowflake,
   parseChannelId,
   parseDotEnv,
+  pollAndWake,
   reactMessages,
   resolveEmoji,
   sanitizeFilename,
@@ -623,4 +625,164 @@ test('buildReportPayload builds compact Discord embed and truncates safely withi
 
   const textPayload = buildReportPayload({ text: 'X'.repeat(2500) });
   assert.ok(textPayload.content.length <= 2000);
+});
+
+test('evaluatePollDecision handles idle, quiet settle window, max-wait override, and immediate wake', () => {
+  const nowMs = Date.parse('2026-12-26T10:00:00Z');
+
+  assert.equal(
+    evaluatePollDecision({ messages: [], threadUpdates: [] }, { nowMs, settleMinutes: 10, maxWaitMinutes: 45 }).action,
+    'idle'
+  );
+
+  // Newest message 3 minutes old, oldest 8 minutes old -> wait for quiet window
+  const settling = evaluatePollDecision(
+    {
+      messages: [
+        { id: '1', timestamp: '2026-12-26T09:52:00Z', replies: [] },
+        { id: '2', timestamp: '2026-12-26T09:57:00Z', replies: [] },
+      ],
+      threadUpdates: [],
+    },
+    { nowMs, settleMinutes: 10, maxWaitMinutes: 45 }
+  );
+  assert.equal(settling.action, 'settling');
+  assert.equal(settling.itemCount, 2);
+
+  // Newest message 12 minutes old -> channel went quiet -> wake
+  const quietWake = evaluatePollDecision(
+    {
+      messages: [{ id: '1', timestamp: '2026-12-26T09:48:00Z', replies: [] }],
+      threadUpdates: [],
+    },
+    { nowMs, settleMinutes: 10, maxWaitMinutes: 45 }
+  );
+  assert.equal(quietWake.action, 'wake');
+
+  // Continuous playtest stream: newest is 2m old, but oldest has waited 50m >= 45m -> wake
+  const maxWaitWake = evaluatePollDecision(
+    {
+      messages: [
+        { id: '1', timestamp: '2026-12-26T09:10:00Z', replies: [] },
+        { id: '2', timestamp: '2026-12-26T09:58:00Z', replies: [] },
+      ],
+      threadUpdates: [],
+    },
+    { nowMs, settleMinutes: 10, maxWaitMinutes: 45 }
+  );
+  assert.equal(maxWaitWake.action, 'wake');
+
+  // settleMinutes = 0 -> wake immediately even on threadUpdates alone
+  const immediate = evaluatePollDecision(
+    {
+      messages: [],
+      threadUpdates: [{ threadId: 't1', messages: [{ id: '3', timestamp: '2026-12-26T09:59:55Z' }] }],
+    },
+    { nowMs, settleMinutes: 0, maxWaitMinutes: 45 }
+  );
+  assert.equal(immediate.action, 'wake');
+  assert.equal(immediate.itemCount, 1);
+});
+
+test('pollAndWake skips on idle or active lock, clears stale lock, supports dryRun, and always releases lock', async (t) => {
+  const stateDir = makeTempDir('hh-poll-');
+  t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+
+  let rawMessages = [];
+  const fetchImpl = async (urlStr) => {
+    const url = new URL(urlStr);
+    if (url.pathname === '/api/v10/channels/200000000000000002') {
+      return jsonResponse({ id: '200000000000000002', guild_id: '100000000000000001', name: 'playtest-bs', type: 0 });
+    }
+    if (url.pathname === '/api/v10/guilds/100000000000000001/threads/active') {
+      return jsonResponse({ threads: [] });
+    }
+    return jsonResponse(rawMessages);
+  };
+  const client = createDiscordClient({ token: 'tok', fetchImpl, sleepImpl: async () => {} });
+  const wakeCalls = [];
+  const wakeImpl = async (ctx) => {
+    wakeCalls.push(ctx);
+    return { exitCode: 0 };
+  };
+
+  // 1. Idle: 0 messages -> zero wake calls
+  const idleRes = await pollAndWake({
+    client,
+    channelId: '200000000000000002',
+    stateDir,
+    download: false,
+    settleMinutes: 10,
+    nowMs: Date.parse('2026-12-26T10:00:00Z'),
+    wakeImpl,
+  });
+  assert.equal(idleRes.status, 'idle');
+  assert.equal(wakeCalls.length, 0);
+
+  // 2. Active live lock -> skipped without even fetching
+  const lockPath = path.join(stateDir, 'triage.lock');
+  fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: '2026-12-26T09:55:00Z' }));
+  const lockedRes = await pollAndWake({
+    client,
+    channelId: '200000000000000002',
+    stateDir,
+    download: false,
+    nowMs: Date.parse('2026-12-26T10:00:00Z'),
+    wakeImpl,
+    isPidAlive: () => true,
+  });
+  assert.equal(lockedRes.status, 'locked');
+  assert.equal(wakeCalls.length, 0);
+
+  // 3. Stale lock (or dead PID) -> cleared; dryRun reports would_wake without calling wakeImpl
+  rawMessages = [
+    { id: '500000000000000001', author: { id: '1', username: 'doodle' }, timestamp: '2026-12-26T09:40:00Z', content: 'bug note', attachments: [], embeds: [] },
+  ];
+  const dryRes = await pollAndWake({
+    client,
+    channelId: '200000000000000002',
+    stateDir,
+    download: false,
+    settleMinutes: 10,
+    dryRun: true,
+    nowMs: Date.parse('2026-12-26T10:00:00Z'),
+    wakeImpl,
+    isPidAlive: () => false,
+  });
+  assert.equal(dryRes.status, 'would_wake');
+  assert.equal(wakeCalls.length, 0);
+  assert.equal(fs.existsSync(lockPath), false);
+
+  // 4. Live wake runs wakeImpl and releases lock even if wakeImpl throws
+  await assert.rejects(
+    () =>
+      pollAndWake({
+        client,
+        channelId: '200000000000000002',
+        stateDir,
+        download: false,
+        settleMinutes: 10,
+        nowMs: Date.parse('2026-12-26T10:00:00Z'),
+        wakeImpl: async () => {
+          assert.equal(fs.existsSync(lockPath), true);
+          throw new Error('simulated agy failure');
+        },
+      }),
+    /simulated agy failure/
+  );
+  assert.equal(fs.existsSync(lockPath), false);
+
+  // 5. Normal live wake succeeds and cleans up lock
+  const okRes = await pollAndWake({
+    client,
+    channelId: '200000000000000002',
+    stateDir,
+    download: false,
+    settleMinutes: 10,
+    nowMs: Date.parse('2026-12-26T10:00:00Z'),
+    wakeImpl,
+  });
+  assert.equal(okRes.status, 'woke');
+  assert.equal(wakeCalls.length, 1);
+  assert.equal(fs.existsSync(lockPath), false);
 });

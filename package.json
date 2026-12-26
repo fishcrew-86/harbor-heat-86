@@ -25,6 +25,7 @@
     "work:release": "node scripts/work.mjs release",
     "playtest:check": "node scripts/discord-playtest.mjs check",
     "playtest:fetch": "node scripts/discord-playtest.mjs fetch",
+    "playtest:poll": "node scripts/discord-playtest.mjs poll",
     "playtest:react": "node scripts/discord-playtest.mjs react",
     "playtest:report": "node scripts/discord-playtest.mjs report",
     "playtest:ack": "node scripts/discord-playtest.mjs ack"
