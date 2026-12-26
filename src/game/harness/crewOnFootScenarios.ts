@@ -86,6 +86,8 @@ export const crewOnFootScenarios: { name: string; run: (h: AgentHarness) => void
     run: () => withSavedCareer(() => {
       const h = new AgentHarness({ seed: 11 });
       const { me, bot, car } = setUp(h, (a) => !!a.gang, 14);
+      // Keep the player in clear sight on the driver side of the parked car.
+      me.pos.x -= 4;
       h.sim.career.heat = 0;
       h.sim.career.dirtyCash = 750;
       h.sim.career.cleanCash = 300;
@@ -141,6 +143,14 @@ export const crewOnFootScenarios: { name: string; run: (h: AgentHarness) => void
       expect(!wantsOut(cop, parked(copCar), { local: me, localCar: yourCar, heat: 2, inOutskirts: false }), 'not while you are driving past');
       expect(!wantsOut(cop, { ...parked(copCar), speed: fastCar.speed }, { local: me, localCar: null, heat: 2, inOutskirts: false }), 'not from a moving car');
       const angry = { ...gang, botHostileToLocal: true };
+      me.vehicleId = null;
+      me.pos.z = h.sim.city.spawns.find(s => s.id === 'spawn_police_1')!.z;
+      h.sim.rideAlong.car = { ...yourCar, speed: 29 };
+      h.sim.career.heat = 2;
+      const passenger = h.sim['crewContext'](me);
+      expect(!passenger.inOutskirts && !wantsOut(cop, parked(copCar), passenger), 'police stay seated as a passenger rides past');
+      expect(!wantsOut(angry, parked(gangCar), passenger), 'gangs stay seated as a passenger rides past');
+      h.sim.rideAlong.car = null;
       expect(wantsOut(angry, parked(gangCar), { local: me, localCar: null, heat: 0, inOutskirts: false }), 'a hostile gang gets out when you are on foot');
       expect(!wantsOut({ ...gang, botHostileToLocal: false }, parked(gangCar), { local: me, localCar: null, heat: 0, inOutskirts: false }), 'a calm gang stays in the car');
       expect(!wantsOut(angry, parked(gangCar), { local: me, localCar: yourCar, heat: 0, inOutskirts: false }), 'gangs only get out when you are on foot');

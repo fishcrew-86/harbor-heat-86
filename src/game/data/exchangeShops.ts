@@ -86,7 +86,8 @@ export const isShopFurniture = (propId: string): boolean => FURNITURE.has(propId
 
 const DRAWN = new Set(Object.entries(SHOP_FIXTURES).flatMap(([id, list]) =>
   // the counter, stock shelf, stockroom wall and curtain every Quick Stop has are dressed here too
-  [...list.map((p) => p.id), 'counter', 'shelf', 'stockroom_-1', 'stockroom_1', 'stockroom_wall_-1', 'stockroom_wall_1', 'stock_curtain'].map((p) => `${id}_${p}`)));
+  [...list.map((p) => p.id), 'counter', 'shelf', 'stockroom_-1', 'stockroom_1', 'stockroom_wall_-1', 'stockroom_wall_1', 'stock_curtain'].map((p) => `${id}_${p}`))
+  .concat('lau_office_desk', 'lau_service_counter')); // the laundromat's, drawn by render/laundromatInterior.ts
 
 /** Props the shop dressing draws itself, so the scene must not add a plain box for them. */
 export const isDressedShopProp = (propId: string): boolean => DRAWN.has(propId);

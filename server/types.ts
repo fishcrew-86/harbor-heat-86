@@ -28,6 +28,8 @@ export interface PeerStateWire {
   labBadge?: boolean;
   /** Whose vehicle they ride in, and which passenger seat they have */
   riding?: { driverId: string; seat: number };
+  /** The radio in the vehicle they drive: its setting and their broadcast clock */
+  radio?: { setting: string; sec: number };
   /** How the vehicle they drive looks */
   car?: { color: number; accent: number; ram: boolean; steer: number; damaged: boolean };
   /** A spot they marked on the map for the crew */
@@ -67,6 +69,7 @@ export type ClientMessage =
   | { type: 'claim_hideout'; hideoutId: string }
   | { type: 'release_hideout'; hideoutId: string }
   | { type: 'door'; doorId: string }
+  | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   | { type: 'save_career'; careerJson: string }
@@ -92,6 +95,7 @@ export type ServerMessage =
   | { type: 'world_sync'; townClockSec: number; dayNumber: number; blockedBridgeIds: string[] }
   | { type: 'hideout_updated'; hideoutId: string; ownerId: string | null }
   | { type: 'door'; peerId: string; doorId: string }
+  | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'error'; code: string; message: string };

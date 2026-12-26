@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { catchesLamps } from './lampLight';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import crew1Url from '../../assets/models/crew_1.glb?url';
@@ -9,6 +10,7 @@ import crew5Url from '../../assets/models/crew_5.glb?url';
 import crew6Url from '../../assets/models/crew_6.glb?url';
 import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
 import { addOccludedSilhouette, setMasked, type AgentRig } from './entityMeshes';
+import { prewarmAsyncSubtree } from './shaderWarmup';
 
 /** The crew's Blender-built bodies (art/baku/crew.js, #341), fitted onto the joints of the box body. */
 const CREW_URL: Record<CrewModel, string> = { 1: crew1Url, 2: crew2Url, 3: crew3Url, 4: crew4Url, 5: crew5Url, 6: crew6Url };
@@ -17,7 +19,7 @@ type Parts = Map<string, THREE.BufferGeometry>;
 
 let cloth: THREE.MeshStandardMaterial | undefined;
 /** One material for every crew member: their colours are painted onto the corners */
-const crewMaterial = () => (cloth ??= new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 }));
+const crewMaterial = () => (cloth ??= catchesLamps(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 })));
 
 /** Joins a part's pieces into one mesh, so a whole character costs about a dozen draw calls */
 function paintPart(part: THREE.Object3D, look: CrewLook): THREE.BufferGeometry {
@@ -85,4 +87,5 @@ export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
   }
   setMasked(rig, masked);
   if (outlined) addOccludedSilhouette(rig);
+  prewarmAsyncSubtree(rig.root, false);
 }

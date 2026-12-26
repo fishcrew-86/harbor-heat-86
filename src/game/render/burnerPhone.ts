@@ -1,12 +1,18 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
+import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { cashInFrontSafes } from '../modes/frontSafe';
+import { cashInFrontSafes, launderTimeLeft } from '../modes/frontSafe';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { SimSnapshot } from '../sim/simulation';
+import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { packageCost, streetOrderQuote, type StreetOrder } from '../sim/streetOrders';
+import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
+import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import type { HudCallbacks } from './hud';
+import { radioLabel } from './radioDisplay';
 
 const apps = {
   Jobly: ['#ffd164', 'M3 9h18v11H3z M8 9V5h8v4 M3 13h18 M11 12v3h2v-3'],
@@ -14,6 +20,8 @@ const apps = {
   Heat: ['#ff7989', 'M6 16v-5a6 6 0 0 1 12 0v5 M4 16h16v4H4z M12 1v1 M3 4l2 2 M21 4l-2 2 M10 11v2'],
   Journal: ['#c4a4ff', 'M6 3h14v18H6z M3 7h5 M3 12h5 M3 17h5 M11 8h6 M11 12h5'],
   Map: ['#6dceff', 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16'],
+  Texts: ['#ff9fd0', 'M3 4h18v13H11l-5 4v-4H3z M7 8.5h10 M7 12.5h6'],
+  Radio: ['#ffa36b', 'M3 9h18v11H3z M6 9l11-6 M6 13h6 M6 16h6 M18 14.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0'],
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
@@ -43,7 +51,7 @@ export class PhoneMenu {
 }
 
 function journal(s: SimSnapshot, city: CityConfig) {
-  const entries: { title: string; detail: string; point: Point; cancel?: 'freight' | 'smuggle' }[] = [];
+  const entries: { title: string; detail: string; point: Point; cancel?: string; cost?: number }[] = [];
   const { activeFreightJob: job, activeSmuggleRun: run } = s.career;
   const heist = s.activeHeist;
   if (job) {
@@ -63,6 +71,16 @@ function journal(s: SimSnapshot, city: CityConfig) {
       cancel: 'smuggle',
     });
   }
+  for (const o of s.career.streetOrders?.offers ?? []) {
+    if (o.status !== 'accepted') continue;
+    const site = resolveCityPlacementVec3(city, o.pickedUp ? o.dropId : o.supplierId);
+    entries.push({
+      title: 'Order: ' + o.buyerName,
+      detail: (o.pickedUp ? `${o.itemLabel} to ${o.dropLabel}` : `Collect ${o.itemLabel} at the ${o.supplierLabel} dead-drop`) + ' · ' + money(streetOrderQuote(o, townHours(s.townClock))) + ' dirty',
+      point: { label: '', x: site.x, z: site.z },
+      cancel: 'street-' + o.id, cost: o.pickedUp ? packageCost(o) : 0,
+    });
+  }
   if (heist) {
     const node = city.heistNodes.find(n => n.id === heist.nodeId);
     if (node) entries.push({
@@ -71,6 +89,19 @@ function journal(s: SimSnapshot, city: CityConfig) {
     });
   }
   return entries;
+}
+
+/** One text: what they want, where, for how much, and how long is left */
+function textCard(o: StreetOrder, hour: number) {
+  const ask = o.handoff === 'meet' ? `Need some ${o.itemLabel}. Meet me at ${o.dropLabel}.` : `Need some ${o.itemLabel}. Leave the package at ${o.dropLabel}.`;
+  const open = o.status === 'accepted';
+  return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
+    <p>“${text(ask)}”</p>
+    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${launderTimeLeft(o.remainingSec)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
+    <p>${o.pickedUp ? 'Late or lost' : 'Late or lost after pickup'}: you pay the supplier ${money(packageCost(o))}.</p>
+    <div>${open
+      ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
+      : `<button data-action="street-accept-${o.id}">Accept</button><button data-action="street-decline-${o.id}">Decline</button>`}</div></div>`;
 }
 
 function risk(level: number) {
@@ -90,7 +121,7 @@ export class BurnerPhone {
   private previous = '';
   private homeFocus = 'Jobly';
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder' | 'onTexts'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -103,18 +134,39 @@ export class BurnerPhone {
         actions.onTaxi(action.slice(4) as TaxiAction);
         return close();
       }
+      else if (action.startsWith('street-')) {
+        const [, verb, id] = /^street-([a-z]+)-(.+)$/.exec(action)!;
+        actions.onStreetOrder(verb as StreetOrderAction, id);
+        if (verb === 'pin') return this.menu.map();
+        if (verb !== 'decline') return close();
+      }
       else if (action.startsWith('freight-')) return this.menu.accept(Number(action.slice(8)));
+      else if (action === 'open-jobly') this.menu.app = 'Jobly';
+      else if (action === 'job-pin') return this.menu.map(jobPin(this.current.career, city) ?? undefined);
+      else if (action === 'stop-texts') {
+        actions.onTexts('stop');
+        this.menu.app = undefined;
+      }
       else if (action === 'truck') {
-        const truck = this.current.vehicles.find(v => v.id === 'spawn_freight_truck');
-        if (truck) this.menu.map({ label: 'Bayline box truck', x: truck.pos.x, z: truck.pos.z });
+        const truck = this.current.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
+        if (truck) this.menu.map({ label: TRUCK_PIN, x: truck.pos.x, z: truck.pos.z });
         return;
+      }
+      else if (action === 'volume-down' || action === 'volume-up') {
+        stepRadioVolume(action === 'volume-up' ? 1 : -1);
+        return this.update(this.current);
       }
       else if (action === 'pay') this.actions.onPayDebt();
       else if (action === 'cancel-freight' || action === 'cancel-smuggle') {
         actions.onCancelJob(action === 'cancel-freight' ? 'freight' : 'smuggle');
         return close();
       }
-      else if (action === 'pin') return this.menu.map(journal(this.current, city)[this.selected]?.point);
+      else if (action === 'pin') {
+        const entry = journal(this.current, city)[this.selected];
+        if (!entry?.cancel?.startsWith('street-')) return this.menu.map(entry?.point);
+        actions.onStreetOrder('pin', entry.cancel.slice(7));
+        return this.menu.map();
+      }
       else if (action.startsWith('task')) this.selected = Number(action.slice(4));
       else {
         this.homeFocus = action;
@@ -127,8 +179,8 @@ export class BurnerPhone {
   }
 
   open(s: SimSnapshot) {
-    this.menu.app = undefined;
-    this.homeFocus = 'Jobly';
+    this.menu.app = hasNewText(s.career) ? 'Texts' : undefined;
+    this.homeFocus = s.career.streetOrders?.offers.some(o => o.status === 'pending') ? 'Texts' : 'Jobly';
     this.update(s, true);
   }
 
@@ -162,16 +214,24 @@ export class BurnerPhone {
     this.current = s;
     const c = s.career;
     const app = this.menu.app;
+    if (app === 'Texts' && (hasNewText(c) || c.welcome?.opened === false)) this.actions.onTexts('read');
     const clock = formatTownClock(s.townClock);
     const raid = c.activeRaid;
     const job = c.activeFreightJob;
-    const sig = [app, inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const orders = c.streetOrders?.offers ?? [];
+    const hauling = !!s.localVehicle && hauls(s.localVehicle);
+    const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
+    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       Math.round((s.activeHeist?.progress ?? 0) * 100)].join('|');
     if (!reset && sig === this.previous) {
       const time = this.root.querySelector('.bp-status span')!;
       if (time.textContent !== clock) time.textContent = clock;
+      for (const left of this.root.querySelectorAll<HTMLElement>('[data-left]')) {
+        const order = orders.find(o => o.id === left.dataset.left);
+        if (order) left.textContent = launderTimeLeft(order.remainingSec);
+      }
       return;
     }
     this.previous = sig;
@@ -180,7 +240,7 @@ export class BurnerPhone {
     const accent = app ? apps[app][0] : '#66efd0';
     let body = '';
     if (!app) {
-      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1 };
+      const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1, Texts: orders.filter(o => o.status === 'pending').length + (hasNewText(c) ? 1 : 0) };
       body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).map(name => {
         const [color, path] = apps[name];
         return `<button data-action="${name}" style="--ink:${color}"><span>
@@ -188,7 +248,7 @@ export class BurnerPhone {
           ${badges[name] ? `<b>${badges[name]}</b>` : ''}</span>${name}</button>`;
       }).join('') + '</div>';
     } else if (app === 'Jobly') {
-      const truck = s.vehicles.find(v => v.id === 'spawn_freight_truck');
+      const truck = s.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
         return `<button class="bp-load" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
@@ -225,13 +285,34 @@ export class BurnerPhone {
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + '<p>Dead-drops get riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
+    } else if (app === 'Texts') {
+      const hour = townHours(s.townClock);
+      const thread = textThread(c, this.city, hour, hauling);
+      if (thread.length) body = `<small>${text(TEXT_SENDER.toUpperCase())}</small>` + thread.map((t, i) => {
+        const newest = i === thread.length - 1;
+        return `<p class="bp-text" ${newest ? '' : 'data-old'}>${text(t.body)}</p>`
+          + (newest ? t.buttons.map(b => `<button data-action="${b.action}">${b.label}</button>`).join('') + (t.note ? `<p class="bp-note">${text(t.note)}</p>` : '') : '');
+      }).join('') + `<button class="bp-quiet" data-action="stop-texts">${textStage(c) === 5 ? 'Delete these texts' : 'Skip all of Sal’s texts'}</button>`;
+      if (orders.length) {
+        body += (thread.length ? '<small>CUSTOMERS</small>' : '') + orders.map(o => textCard(o, hour)).join('')
+          + `<p>The clock starts when you accept. You get Dirty Cash, ${CURFEW_BONUS}% more from 22:00 to 05:00${inCurfew(hour) ? ' (included now)' : ''}. Police take the package if they search you.</p>`;
+      } else if (!thread.length) {
+        body = '<h2>No new texts</h2><p>Customers text now and then while the police leave you alone. Collect the package at a dead-drop, bring it over in time, get Dirty Cash.</p>';
+      }
+    } else if (app === 'Radio') {
+      const level = Math.round(radioVolume() * 10);
+      body = `<small>${onAir ? 'ON AIR' : 'NO RADIO HERE'}</small><h2>${text(onAir ? onAir.station : 'Get in a vehicle')}</h2>
+        <p>${text(onAir?.track || 'Press , and . in a vehicle to change station.')}</p>
+        <div class="bp-row">Volume<b>${'▮'.repeat(level)}${'▯'.repeat(10 - level)}</b></div>
+        <div class="bp-volume"><button data-action="volume-down">Quieter</button><button data-action="volume-up">Louder</button></div>
+        <p>Only changes what you hear.</p>`;
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));
       const entry = list[this.selected];
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
-        <div><small>ACTIVE / ${entry.title}</small><h2>${text(entry.detail)}</h2><button data-action="pin">Show on map</button>${entry.cancel ? `<button data-action="cancel-${entry.cancel}">Cancel this job</button>` : ''}</div></div>`
+        <div><small>ACTIVE / ${entry.title}</small><h2>${text(entry.detail)}</h2><button data-action="pin">Show on map</button>${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
         : '<h2>No active work</h2><p>Open Jobly to take a contract.</p>';
     }
     this.root.classList.toggle('bp-guide', app === 'Heat');
@@ -244,7 +325,7 @@ export class BurnerPhone {
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;
     const buttons = this.buttons();
     const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? 'freight-0' : app ? '' : this.homeFocus) : focus;
-    (buttons.find(b => b.dataset.action === target) ?? buttons[0]).focus({ preventScroll: true });
+    (buttons.find(b => b.dataset.action === target) ?? buttons.find(b => !b.classList.contains('bp-quiet')) ?? buttons[0]).focus({ preventScroll: true });
     if (reset && app === 'Heat') this.root.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
     if (!reset) this.root.querySelector('.bp-content')!.scrollTop = scroll;
   }

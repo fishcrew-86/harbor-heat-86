@@ -3,11 +3,11 @@ import type { InnerWall, RoomLook, WalkIn } from './walkIns';
 
 /** Alder Point's seventeen homes from four floor plans (#241), each in its own colours, some mirrored, sized to the house. */
 const LOOKS: RoomLook[] = [
-  { wall: 0xd9c9a3, floor: ['#9a6b43', '#8a5d39'], boards: true, wood: 0x7a4f34, trim: 0xc9a45c, seat: 0x9a5a34, top: 0xe6dcc4, light: 0xffdfb0 },
-  { wall: 0xb9c7b0, floor: ['#a98258', '#99744c'], boards: true, wood: 0x8a6240, trim: 0xb98a4a, seat: 0x59714a, top: 0xe2ddca, light: 0xffe4bc },
-  { wall: 0xa9bcc6, floor: ['#7d5b40', '#6f4f37'], boards: true, wood: 0x5f4634, trim: 0xb8bcc0, seat: 0x3f6478, top: 0xe4e6e2, light: 0xfff0d6 },
-  { wall: 0xdcb9a4, floor: ['#a57748', '#96693d'], boards: true, wood: 0x6b3f2c, trim: 0xd0a868, seat: 0x8c4a48, top: 0xeee2d2, light: 0xffd9b0 },
-  { wall: 0xe0d6c2, floor: ['#6f5138', '#624630'], boards: true, wood: 0x4f3a2b, trim: 0xa8a294, seat: 0x6d5a7c, top: 0xdcd6c8, light: 0xffe8c8 },
+  { kind: 'house', wall: 0xd9c9a3, floor: ['#9a6b43', '#8a5d39'], boards: true, wood: 0x7a4f34, trim: 0xc9a45c, seat: 0x9a5a34, top: 0xe6dcc4, light: 0xffdfb0 },
+  { kind: 'house', wall: 0xb9c7b0, floor: ['#a98258', '#99744c'], boards: true, wood: 0x8a6240, trim: 0xb98a4a, seat: 0x59714a, top: 0xe2ddca, light: 0xffe4bc },
+  { kind: 'house', wall: 0xa9bcc6, floor: ['#7d5b40', '#6f4f37'], boards: true, wood: 0x5f4634, trim: 0xb8bcc0, seat: 0x3f6478, top: 0xe4e6e2, light: 0xfff0d6 },
+  { kind: 'house', wall: 0xdcb9a4, floor: ['#a57748', '#96693d'], boards: true, wood: 0x6b3f2c, trim: 0xd0a868, seat: 0x8c4a48, top: 0xeee2d2, light: 0xffd9b0 },
+  { kind: 'house', wall: 0xe0d6c2, floor: ['#6f5138', '#624630'], boards: true, wood: 0x4f3a2b, trim: 0xa8a294, seat: 0x6d5a7c, top: 0xdcd6c8, light: 0xffe8c8 },
 ];
 const NOTES = [
   'NOTE: "Rent is on the fridge. Do not feed the gulls."', 'POSTCARD: "Weather is here. Wish you were lovely."', 'LIST: "Milk, bulbs, new lock, stronger lock."',

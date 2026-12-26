@@ -104,6 +104,7 @@ src/
       economy.ts              # Clean/Dirty cash, bills, Loan Shark Debt, fronts, hideout upgrades, localStorage save
       sandbox.ts              # Unified Sandbox session: HUD event log + stunt-jump records (only mode)
     net/
+      bayTabs.ts              # One browser tab per save: claiming a garage and handing it to another tab (#574)
       roomSync.ts             # BroadcastChannel + optional ?ws= WebSocket host-authority sync
     render/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
@@ -112,6 +113,7 @@ src/
       hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone
       itemScreens.ts          # Item Screens: one [E] screen per usable item and counter, shaped like it (ADR-026)
       gpsMinimap.ts           # Corner GPS minimap + [M] full-city map: road route to the pinned waypoint (ADR-011)
+      ownMarkers.ts           # What's yours on that map: Hideout, vehicles, impound, fronts, job stops
 ```
 
 ---

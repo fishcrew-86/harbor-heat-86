@@ -5,11 +5,15 @@ import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
+import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { streetOrderQuote } from '../sim/streetOrders';
+import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
+import { clearOfPanels } from './edgeArrow';
 import './burnerPhone.css';
 import { BurnerPhone } from './burnerPhone';
 import { ItemScreenUI } from './itemScreens';
-import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP, handLabel } from '../data/itemConfig';
 import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { gunAmmoText, GUNS, isGun } from '../data/gunConfig';
 import type {
@@ -25,20 +29,26 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
+import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
 import { Vector3, type Camera } from 'three';
+import type { QualityPresetId } from './graphicsQuality';
 
 export interface HudCallbacks {
   onToggleCamera: () => void;
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  onStreetOrder: (action: StreetOrderAction, id: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
   onCancelJob: (kind: 'freight' | 'smuggle') => void;
   onPhoneMap: (point?: { label: string; x: number; z: number }) => void;
   onPayDebt: () => void;
+  /** The Texts app (#563) */
+  onTexts: (action: 'read' | 'stop') => void;
   /** A button on the open item screen (#542) */
   onScreen: (action: string, key: string) => void;
+  onSetQuality?: (id: QualityPresetId) => void;
 }
 
 /** Event-feed lines are shown for this long after they appear, fading out over the last EVENT_FADE_SEC. */
@@ -210,6 +220,9 @@ export class GameHUD {
   public phoneOpen = false;
   private helpVisible = false;
   private debugVisible = false;
+  private qualityTag = 'AUTO';
+  private lastFps = 0;
+  private gfxMetaEl: HTMLSpanElement | null = null;
   private latestSnap: SimSnapshot | null = null;
   private objSig = '';
   private lastHeat = -1;
@@ -359,6 +372,15 @@ export class GameHUD {
     this.helpModal.style.display = 'none';
     this.helpModal.innerHTML = `
       <div class="sr-modal-head"><span>HARBOR HEAT '86 // FIELD MANUAL</span><button class="sr-btn sr-btn-sm" id="sr-help-close">CLOSE [H]</button></div>
+      <div class="sr-help-gfx">
+        <span class="sr-help-gfx-lbl">GRAPHICS</span>
+        <div class="sr-help-gfx-btns">
+          <button class="sr-btn sr-btn-sm" data-quality="low">LOW</button>
+          <button class="sr-btn sr-btn-sm" data-quality="medium">MEDIUM</button>
+          <button class="sr-btn sr-btn-sm" data-quality="high">HIGH</button>
+        </div>
+        <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
+      </div>
       <div class="sr-help-grid">
         <div><b>W / S / A / D</b></div><div>Drive / Steer · On foot: Walk + Strafe, Mouse to look (click the game once to capture the mouse, on foot and driving; Esc to release)</div>
         <div><b>ALT (hold)</b></div><div>Driving: look around with the mouse; let go and the camera swings back behind the car</div>
@@ -372,11 +394,39 @@ export class GameHUD {
         <div><b>X</b></div><div>Hold to mask up for weapons and heists. Remove inside your hideout.</div>
         <div><b>P / M / B</b></div><div>Burner Phone [P] · GPS World Map [M] · Place hideout items [B]</div>
         <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
+        <div><b>, / .</b></div><div>In a vehicle: Previous / Next radio station. Volume is on the phone, under Radio</div>
       </div>
       <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (East Waterfront)!</div>
     `;
     this.root.appendChild(this.helpModal);
     this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
+    this.gfxMetaEl = this.helpModal.querySelector('#sr-help-gfx-meta');
+    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.quality as QualityPresetId | undefined;
+        if (id) callbacks.onSetQuality?.(id);
+      });
+    });
+  }
+
+  public setGraphicsQuality(id: QualityPresetId, tag?: string): void {
+    if (tag) this.qualityTag = tag;
+    this.helpModal.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
+      btn.classList.toggle('sr-btn-active', btn.dataset.quality === id);
+    });
+    this.refreshGfxMeta(true);
+  }
+
+  public setFps(fps: number): void {
+    if (fps === this.lastFps) return;
+    this.lastFps = fps;
+    if (this.helpVisible) this.refreshGfxMeta(false);
+  }
+
+  private refreshGfxMeta(force: boolean): void {
+    if (!this.gfxMetaEl || (!force && !this.helpVisible)) return;
+    const fpsText = this.lastFps > 0 ? `${this.lastFps} FPS` : '-- FPS';
+    this.gfxMetaEl.textContent = `${fpsText} · ${this.qualityTag}`;
   }
 
   public isAnyModalBlockingPointer(): boolean {
@@ -403,6 +453,7 @@ export class GameHUD {
     }
     this.helpModal.style.display = this.helpVisible ? 'block' : 'none';
     this.keyHints.classList.toggle('sr-keyhints-help', this.helpVisible);
+    if (this.helpVisible) this.refreshGfxMeta(true);
   }
 
   public toggleDebugBar(): void {
@@ -442,9 +493,10 @@ export class GameHUD {
     const wp = snap.career.pinnedWaypoint;
     let relBearing: number | null = null;
     let distStr = '';
-    if (wp) {
-      const dx = wp.x - snap.localAgent.pos.x;
-      const dz = wp.z - snap.localAgent.pos.z;
+    const goal = guidePoint(snap.career, this.city, snap.localAgent);
+    if (goal) {
+      const dx = goal.x - snap.localAgent.pos.x;
+      const dz = goal.z - snap.localAgent.pos.z;
       const dist = Math.hypot(dx, dz);
       const bearing = (Math.atan2(dx, -dz) * 180) / Math.PI;
       relBearing = ((bearing - deg + 540) % 360) - 180;
@@ -486,16 +538,32 @@ export class GameHUD {
     const fj = snap.career.activeFreightJob;
     const raid = snap.career.activeRaid;
     let objKicker = 'NO ACTIVE JOB';
-    let objMain = 'Press <kbd>P</kbd> to find work on the phone';
+    let objMain = this.phoneOpen ? 'Find work in <b>Jobly</b>' : 'Press <kbd>P</kbd> to find work on the phone';
     let objSub = '';
     let objTone = 'idle';
+    // A new player's first card (#563)
+    if (hasNewText(snap.career)) {
+      objKicker = 'NEW TEXT';
+      objMain = 'Pick up your phone'; // the text itself says to press P
+    }
     const run = snap.career.activeSmuggleRun;
-    if (run) {
+    const street = snap.streetOrder;
+    if (street) {
+      objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
+      objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
+        : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
+      objTone = 'job';
+    } else if (run) {
       // a smuggling run by air (#256)
       objKicker = 'SMUGGLING RUN';
       const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
       objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-      objSub = `${airborne ? 'Under 90 m &amp; 150 km/h · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
+      objSub = `${airborne ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
+      if (snap.smuggleCratesGone) {
+        objMain = 'Crates lost: get new ones at a <b>hangar office</b>';
+        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)}`;
+      }
       objTone = 'job';
     } else if (fj) {
       const stop = fj.pickedUp ? fj.dropoffNodeId : fj.pickupNodeId;
@@ -511,6 +579,11 @@ export class GameHUD {
       }
       objMain = `${verb} <b>${esc(target || 'destination')}</b>`;
       objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean, hour) : fj.payoutClean).toLocaleString()}</span>`;
+      if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
+        objKicker = 'FIRST, A TRUCK';
+        objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;
+        objSub = goal?.exit ? `Then get in the ${esc(TRUCK_PIN)}` : `Then pick up at ${esc(target)}`;
+      }
       objTone = 'job';
     } else if (this.deliveryBeat) {
       // the job stays on the card until its payout has landed
@@ -538,6 +611,7 @@ export class GameHUD {
     // A changed objective flashes the card itself instead of repeating it in the feed
     const objSig = fj?.kind === 'pallet' && objTone === 'job'
       ? `${fj.id}|${fj.pickedUp}|${objMain}`
+      : street ? `${street.id}|${objMain}`
       : `${objKicker}|${objMain}`;
     if (objSig !== this.objSig) {
       const first = this.objSig === '';
@@ -672,7 +746,7 @@ export class GameHUD {
         let sub = 'EMPTY';
         if (it) {
           if (isGun(it.kind)) sub = !snap.localAgent.masked ? 'Hidden · Hold [X]' : `${snap.localAgent.reload?.gunId === it.id ? 'Reloading' : gunAmmoText(it)} · ${it.suppressor === 'fitted' ? 'Silent ' : ''}${GUNS[it.kind].shortLabel}`; // ammo first: the slot cuts off long names
-          else sub = it.label;
+          else sub = handLabel(it);
         }
         return `<div class="sr-slot ${active ? 'sr-slot-active' : ''} ${it ? '' : 'sr-slot-empty'}"><span class="sr-slot-num">${idx + 1}</span><span class="sr-slot-label">${esc(sub)}</span></div>`;
       })
@@ -700,14 +774,14 @@ export class GameHUD {
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
       const kmhStr = String(kmh).padStart(3, '0');
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3; // the row below is full, so it takes the hold's place
       setHtml(this.bottomRight, `
-        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span><span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span></div>
+        <div class="sr-band"><span class="sr-band-title">${esc(spec.name.toUpperCase())}</span>${stalling ? '<span class="sr-band-right sr-tag-red sr-stall">STALL</span>' : `<span class="sr-band-right">${spec.air ? 'HOLD' : 'TRUNK'} ${v.trunkSlots.length}/${spec.trunkCapacity}</span>`}</div>
         <div class="sr-speed-row">
           <span class="sr-speed">${sevenSeg(kmhStr, 30)}<span class="sr-vh">${kmh}</span></span>
           <span class="sr-unit">KM/H</span>
-          ${spec.air
-            ? `<span class="sr-gear"><small>ALT M</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>${
-              !v.grounded && v.speed < STALL_SPEED + 3 ? '<span class="sr-tag-red sr-stall">STALL</span>' : ''}`
+          ${v.disabled ? '' /* no room beside DISABLED, and it isn't going anywhere */ : spec.air
+            ? `<span class="sr-gear"><small>ALT</small>${Math.max(0, Math.round(v.pos.y))}</span><span class="sr-gear"><small>PWR</small>${Math.round((v.power ?? 0) * 100)}</span>`
             : `<span class="sr-gear"><small>GEAR</small>${gearLabel}</span>`}
           ${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}
           ${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}
@@ -762,7 +836,7 @@ export class GameHUD {
    */
   public updateObjectiveMarker(camera: Camera): void {
     const snap = this.latestSnap;
-    const wp = snap?.career.pinnedWaypoint;
+    const wp = snap && guidePoint(snap.career, this.city, snap.localAgent);
     const host = this.root.parentElement;
     if (!snap || !wp || !host || this.root.style.display === 'none') {
       this.edgeArrow.style.display = 'none';
@@ -837,7 +911,8 @@ export class GameHUD {
     const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? bottom : top) - cy) / uy : Infinity;
     const t = Math.min(tx, ty);
     const px = cx + ux * t;
-    const py = cy + uy * t;
+    const map = host.querySelector('.sr-gps');
+    const py = map ? clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), map.getBoundingClientRect()) : cy + uy * t;
     const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
     const distStr = dist >= 1000 ? `${(dist / 1000).toFixed(1)} KM` : `${Math.round(dist)} M`;
     this.edgeArrow.classList.remove('sr-edge-pin', 'sr-edge-side', 'sr-edge-pulse');
@@ -905,6 +980,15 @@ export class GameHUD {
       .sr-tape-obj-off svg { animation: sr-blink 1s steps(2) infinite; }
       @keyframes sr-blink { 50% { opacity: 0.3; } }
       .sr-compass-alerts { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+      /* here the job card and wallet push the compass off centre: its alerts and the bridge banner stay under it, and the place name still fits */
+      @media (min-width: 961px) and (max-width: 1100px) {
+        .sr-compass-alerts, .sr-hud .sr-banner { left: calc(50% + 79px); }
+        .sr-hud .sr-banner { zoom: 0.8; top: 116px; }
+        .sr-cardinal { flex-basis: 58px; }
+        .sr-heat-lbl { letter-spacing: 0.02em; }
+        .sr-cmp-row { gap: 6px; }
+        .sr-district .sr-chrome { font-size: 11px; letter-spacing: 0; }
+      }
       .sr-banner { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); display: none; align-items: stretch; white-space: nowrap; pointer-events: none; box-shadow: 5px 5px 0 rgba(5,2,10,0.6); }
       .sr-banner::before, .sr-banner::after { content: ''; width: 18px; background: repeating-linear-gradient(-45deg, #160b24 0 5px, #ffd23f 5px 10px); }
       .sr-banner-head { padding: 7px 12px 6px; background: #e0173f; color: #fff; font: italic 900 17px/1 var(--hh-display); letter-spacing: 0.06em; text-shadow: 2px 2px 0 #5c0718; }
@@ -963,7 +1047,7 @@ export class GameHUD {
       .sr-lcd-sub { font: 700 12px/1 var(--hh-label); letter-spacing: 0.14em; color: #d6cae4; margin: 3px 0 1px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 3px; }
       .sr-cash { display: inline-flex; }
       .sr-cash-clean { color: var(--hh-mint); } .sr-cash-dirty { color: var(--hh-gold); }
-      .sr-fund-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: 5px; font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #e2d6f0; white-space: nowrap; }
+      .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 6px; margin-top: 5px; font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #e2d6f0; white-space: nowrap; }
       .sr-debt { color: #ff6b8a; }
       .sr-exposure.sr-curfew { background: #28264e; color: #a2edff; border-color: #9187ff; padding-bottom: 4px; }
       .sr-exposure { display: flex; justify-content: space-between; margin-top: 5px; padding: 4px 4px 0; border-top: 1px solid rgba(255,255,255,0.12); font: 700 12px/1 var(--hh-label); letter-spacing: 0.08em; color: #ffb86b; } .sr-exposure-high { color: #fff1e6; background: rgba(255,112,48,0.32); border-top-color: #ff7a3d; padding-bottom: 3px; }
@@ -1000,7 +1084,7 @@ export class GameHUD {
       .sr-catch span { color: var(--hh-gold); }
       .sr-slots { display: flex; gap: 5px; }
       .sr-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: var(--hh-ink); }
-      .sr-slot-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sr-slot-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.1; overflow: hidden; }
       .sr-slot-empty { color: rgba(253,243,231,0.75); letter-spacing: 0.12em; font-size: 12px; border-style: dashed; background: transparent; }
       .sr-slot-active { flex: 1.8; border-color: var(--hh-gold); background: rgba(255,210,63,0.14); color: #ffe9a8; font-weight: 700; }
       .sr-slot-num { flex: 0 0 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 12px/1 var(--hh-label); }
@@ -1025,6 +1109,10 @@ export class GameHUD {
       @media (min-width: 1100px) {
       }
       .sr-help { width: 490px; }
+      .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin-bottom: 10px; background: rgba(255,255,255,0.06); border-left: 3px solid var(--hh-cyan); }
+      .sr-help-gfx-lbl { font: 700 11px/1 var(--hh-label); letter-spacing: 0.12em; color: #ddd2ea; }
+      .sr-help-gfx-btns { display: flex; gap: 4px; }
+      .sr-help-gfx-meta { margin-left: auto; font: 700 11px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-cyan); white-space: nowrap; }
       .sr-help-grid { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 12.5px; color: var(--hh-ink); }
       .sr-help-tip { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: #fcd34d; line-height: 1.4; }
       .sr-debug-bar { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 6px; background: rgba(15, 20, 26, 0.92); border: 1px solid #26b5c4; padding: 6px 10px; }
