@@ -20,6 +20,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['Shift'], does: 'Sprint', codes: ['ShiftLeft', 'ShiftRight'] },
       { keys: ['Space'], does: 'Jump', codes: ['Space'] },
       { keys: ['E'], does: 'Use, pick up, open, get in', codes: ['KeyE'] },
+      { keys: ['I'], does: 'Open vehicle trunk / cargo transfer (behind vehicle)', codes: ['KeyI'] },
       { keys: ['Hold E'], does: 'Rob someone you hold at gunpoint' },
       { keys: ['G'], does: 'Drop what you hold', codes: ['KeyG'] },
       { keys: ['T'], does: 'Hand what you hold to someone close', codes: ['KeyT'] },

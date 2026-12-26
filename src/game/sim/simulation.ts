@@ -139,12 +139,14 @@ import {
   getActiveItem,
   giveItemToAgent,
   handOffActiveItem,
+  loadItemIntoVehicleTrunk,
   loadOrUnloadVehicleTrunk,
   cabinRefusal,
   whyNotInTrunk,
   spillOneItemOnImpact,
   stepWorldItems,
   tryPickupNearestItem,
+  unloadItemFromVehicleTrunk,
 } from './itemSystem';
 import {
   buildBridgeBarricadeColliders,
@@ -2062,11 +2064,17 @@ export class GameSimulation {
     return cap - hiddenCount(this.career) - reservedHiddenSlots(this.career);
   }
 
-  /** Puts the illicit item in your hands into Hidden Storage (#45, #217). True when it went in. */
-  public hideHeldItem(): boolean {
+  /** Puts an illicit item in your hands (or a specific carried `itemId`) into Hidden Storage (#45, #217, #648). */
+  public hideHeldItem(itemId?: string): boolean {
     const local = this.getLocalAgent(), c = this.career;
     const home = this.currentHideoutBuilding(local);
-    const hide = this.hideableInHands(local);
+    const hide = itemId
+      ? (() => {
+          if (!local.slots.includes(itemId)) return null;
+          const it = this.items.find((i) => i.id === itemId && !i.consumed);
+          return it && isIllicit(it.kind) && it.kind !== 'cash_dirty' && !isGun(it.kind) && !it.freightJobId ? it : null;
+        })()
+      : this.hideableInHands(local);
     if (!home || !hide || !this.isOwnedHideout(home.id) || !this.nearHideoutHiddenStorage(local, home)) return false;
     const storageLabel = getHideoutListing(home)?.storageLabel ?? 'hidden storage';
     if (this.hiddenSlotsFree() <= 0) {
@@ -2848,8 +2856,8 @@ export class GameSimulation {
       { spawnId: 'spawn_bot_pier_rats', id: 'bot_pier_rats', name: 'Pier Rats Driver', gang: 'pier_rats' },
       { spawnId: 'spawn_bot_scrapyard_kings', id: 'bot_scrapyard_kings', name: 'Scrapyard Kings Driver', gang: 'scrapyard_kings' },
       { spawnId: 'spawn_bot_chrome_alley', id: 'bot_chrome_alley', name: 'Chrome Alley Crew Driver', gang: 'chrome_alley_crew' },
-      { spawnId: 'spawn_police_1', id: 'bot_police_1', name: 'Cyber-Precinct Unit 01', gang: null, police: true },
-      { spawnId: 'spawn_police_2', id: 'bot_police_2', name: 'Cyber-Precinct Unit 02', gang: null, police: true },
+      { spawnId: 'spawn_police_1', id: 'bot_police_1', name: 'Metro Police Unit 01', gang: null, police: true },
+      { spawnId: 'spawn_police_2', id: 'bot_police_2', name: 'Metro Police Unit 02', gang: null, police: true },
     ];
 
     for (const bd of botDefs) this.spawnDriver(bd);
@@ -4424,8 +4432,8 @@ export class GameSimulation {
       const vaultDoor = this.doors.find((d) => d.def.id === LAB_VAULT_DOOR);
       if (vaultDoor && node.id === 'heist_synchem_lab') vaultDoor.hold = 45;
       this.sandbox.pushEvent(carried
-        ? 'LAB VAULT BREACHED! Acquired high-value Cyber-Tech Stash Crate!'
-        : 'LAB VAULT BREACHED! Your hands are full: the Cyber-Tech Stash Crate is at your feet.', 'success');
+        ? 'LAB VAULT BREACHED! Acquired high-value Tech Stash Crate!'
+        : 'LAB VAULT BREACHED! Your hands are full: the Tech Stash Crate is at your feet.', 'success');
     } else {
       this.career.dirtyCash += node.rewardValue;
       this.sandbox.pushEvent(`${node.name.toUpperCase()} COMPLETE! +$${node.rewardValue.toLocaleString()} Dirty Cash!`, 'success');
@@ -4861,6 +4869,33 @@ export class GameSimulation {
     return other?.startsWith('[E]') ? `${other} · ${street}` : street;
   }
 
+  public nearTrunkVehicle(local: AgentState, vehicleId?: string): VehicleState | null {
+    const v = findNearestVehicleRearTrunk(local, this.vehicles);
+    if (!v || v.impounded) return null;
+    if (vehicleId && v.id !== vehicleId) return null;
+    return v;
+  }
+
+  public openNearestTrunkScreen(): boolean {
+    const local = this.getLocalAgent();
+    if (!local.alive || local.vehicleId || this.placementPreview?.active) return false;
+    const v = this.nearTrunkVehicle(local);
+    if (!v) return false;
+    v.trunkOpen = true;
+    this.screens.openTrunk(v);
+    return true;
+  }
+
+  public transferTrunkItem(vehicleId: string, dir: 'load' | 'unload', itemId: string): void {
+    const local = this.getLocalAgent();
+    const v = this.nearTrunkVehicle(local, vehicleId);
+    if (!v) return;
+    const res = dir === 'load'
+      ? loadItemIntoVehicleTrunk(local, v, this.items, itemId)
+      : unloadItemFromVehicleTrunk(local, v, this.items, itemId);
+    this.sandbox.pushEvent(res.message, res.ok ? 'success' : 'info');
+  }
+
   private promptBesideOrders(local: AgentState): string | null {
     const delivery = this.orderAction(local);
     if (delivery && !delivery.blocked) return delivery.prompt;
@@ -4969,10 +5004,11 @@ export class GameSimulation {
             : trunkCar.trunkSlots.length > 0
               ? 'Unload'
               : `Close ${trunkCar.label} Trunk`;
+        const holdWord = spec.air || trunkCar.archetype === 'boat' ? 'Cargo' : 'Trunk';
         // loaded and hands free: step to the cab to drive, or press [E] at the rear doors to unload
         if (!inHand && trunkCar.trunkOpen && trunkCar.trunkSlots.length > 0 && !trunkCar.driverId)
-          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · step to cab [E] to drive`;
-        return `[E] ${action} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
+          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · [I] ${holdWord} · step to cab [E] to drive`;
+        return `[E] ${action} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · [I] ${holdWord}`;
       }
       if (this.nearFriendsDoor(local)) return ride;
       const cabCar = this.nearVehicleCabDoor(local);

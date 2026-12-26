@@ -798,6 +798,17 @@ export class AgentHarness {
   public cheatStation(id: string): void {
     const { sim } = this, { city, career: c } = sim, me = sim.getLocalAgent();
     sim.screens.close();
+    if (id === 'trunk') {
+      if (me.vehicleId) this.press('enter_exit');
+      const v = sim.vehicles.find((car) => car.ownerId === me.id && !car.impounded) ?? sim.vehicles.find((car) => !car.impounded);
+      if (!v) throw new Error('No vehicle available for trunk screen.');
+      const dist = (v.archetype === 'truck' ? 3.8 : 2.9);
+      this.cheatTeleport(v.pos.x - Math.sin(v.yaw) * dist, v.pos.z - Math.cos(v.yaw) * dist, v.pos.y);
+      v.trunkOpen = true;
+      sim.screens.openTrunk(v);
+      this.wait(OPEN_GUARD_SEC);
+      return;
+    }
     const home = city.buildings.find((b) => b.id === c.activeHideoutId)!;
     const kinds: Record<string, (kind: string) => boolean> = {
       bed: (k) => k.startsWith('bed_'), cash_stash: (k) => ['shoebox', 'lockbox', 'strongbox'].includes(k), printer: (k) => k.startsWith('printer_'),

@@ -103,8 +103,8 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
   {
     buildingId: 'bldg_lab_spire',
     theme: 'dragonfly',
-    headline: "CHROME ALLEY · SYNTH-TECH '86",
-    subline: 'OPTICAL CYBERWARE & NEURAL RIGS',
+    headline: "CHROME ALLEY · HI-FI & VIDEO '86",
+    subline: 'CAR STEREOS, VHS & CB RADIOS',
     mount: 'facade_south',
     width: 17.6,
     height: 23.4, // aligns cleanly to window piers/spandrels (7.25m..31.35m), covering cols 2-7 & rows 2-8 with zero half-covered windows

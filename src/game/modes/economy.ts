@@ -384,12 +384,14 @@ export function lowerExposure(state: CareerEconomyState, amount: number): number
 
 export const BANK_WITHDRAWAL = 1000;
 
-/** At the bank: the whole Wallet goes into the Bank */
-export function depositWallet(state: CareerEconomyState): { ok: boolean; msg: string } {
-  const amount = state.cleanCash;
+/** At the bank: deposits `wanted` from the Wallet (clamped to balance), or the whole Wallet when omitted */
+export function depositWallet(state: CareerEconomyState, wanted?: number): { ok: boolean; msg: string } {
+  const amount = wanted !== undefined && Number.isFinite(wanted) && wanted > 0
+    ? Math.min(Math.floor(wanted), state.cleanCash)
+    : state.cleanCash;
   if (amount <= 0) return { ok: false, msg: 'Your Wallet is empty.' };
   state.bankCash += amount;
-  state.cleanCash = 0;
+  state.cleanCash -= amount;
   saveCareerToStorage(state);
   return { ok: true, msg: `Deposited $${amount.toLocaleString()} into the Bank ($${state.bankCash.toLocaleString()} safe).` };
 }
@@ -709,13 +711,22 @@ export function hiddenCount(c: CareerEconomyState) {
   return c.hiddenItems.length + c.storedGear.filter(g => g.hidden).length;
 }
 
-export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, frontId: string): { ok: boolean; msg: string } {
+export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, frontId: string, payWith?: 'clean' | 'dirty'): { ok: boolean; msg: string } {
   if (state.ownedFrontIds.includes(frontId)) return { ok: false, msg: 'Already owned.' };
   const fb = city.frontBusinesses.find((f) => f.id === frontId);
   if (!fb) return { ok: false, msg: 'Front not found.' };
   const dirtyPrice = fb.costClean * FIRST_FRONT_DIRTY_MULTIPLIER;
-  // with no front yet there is no way to clean money, so the first one can be bought dirty at 3x (#21)
-  const paid = payClean(state, fb.costClean) ?? (state.ownedFrontIds.length === 0 && state.dirtyCash >= dirtyPrice ? 'Dirty Cash' : null);
+  let paid: ReturnType<typeof payClean> | 'Dirty Cash' = null;
+  if (payWith === 'dirty') {
+    if (state.ownedFrontIds.length > 0) return { ok: false, msg: 'Dirty Cash purchase is only available for your first front.' };
+    if (state.dirtyCash < dirtyPrice) return { ok: false, msg: `Need $${dirtyPrice.toLocaleString()} Dirty Cash for your first front.` };
+    paid = 'Dirty Cash';
+  } else if (payWith === 'clean') {
+    paid = payClean(state, fb.costClean);
+  } else {
+    // with no front yet there is no way to clean money, so the first one can be bought dirty at 3x (#21)
+    paid = payClean(state, fb.costClean) ?? (state.ownedFrontIds.length === 0 && state.dirtyCash >= dirtyPrice ? 'Dirty Cash' : null);
+  }
   if (!paid) {
     return {
       ok: false,

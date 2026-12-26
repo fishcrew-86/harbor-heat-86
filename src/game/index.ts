@@ -627,6 +627,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyB' && !inMenu) sim.hideoutTogglePlacementMode();
+      if (code === 'KeyI' && !inMenu) sim.openNearestTrunkScreen();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         // Esc closes what is open first; with nothing open it is the menu
