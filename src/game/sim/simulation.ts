@@ -630,7 +630,7 @@ export class GameSimulation {
       city: this.city, net: () => this.roomSync, agents: () => this.agents, items: () => this.items, career: () => this.career,
       doors: this.doors, shotBoxes: this.shotColliders, walls: this.staticColliders, doorBoxes: () => this.doorColliders,
       random: () => dice.next(), say: (text, tone) => this.sandbox.pushEvent(text, tone), armed: (a) => this.armedOnFoot(a),
-      bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'Suspect identified!'),
+      bell: (at) => this.perception.alarm(at), seen: () => this.addHeat(1, 'You were seen robbing the store'),
       shotDown: (a) => this.triggerBusted(a), shot: (e) => this.pushShotEvent(e),
     });
     this.stickUps = new StickUps(this.city, {
@@ -755,7 +755,7 @@ export class GameSimulation {
   public addCrimeHeat(amount: number, reason: string, response: 'alarm' | 'witness' = 'alarm'): void {
     if (this.roomSync.isHost) {
       const pos = this.getLocalAgent().pos;
-      this.perception.notice('crime', { ...pos, y: pos.y + 1.2 });
+      this.perception.notice('crime', { ...pos, y: pos.y + 1.2 }, response === 'witness' ? reason : undefined);
     }
     if (response === 'alarm') this.addHeat(amount, reason);
   }
@@ -3257,7 +3257,7 @@ export class GameSimulation {
       if (attacker && victim && hit.impactSpeed > 7.5) {
         if (attacker.isLocal && victim.isBot) {
           if (victim.isPolice) {
-            if (ram) this.addCrimeHeat(1, 'Rammed a police cruiser!', 'witness');
+            if (ram) this.addCrimeHeat(1, 'You were seen ramming a police cruiser', 'witness');
           } else if (!victim.isFleetDriver) {
             victim.botHostileToLocal = true;
           }
@@ -3389,7 +3389,7 @@ export class GameSimulation {
       };
       this.perception.step(dt, this.agents, this.population?.people ?? [], hour, world);
       const heat = this.perception.track(dt, local, this.agents, hour, world, this.career.heat, inOutskirts);
-      if (heat > this.career.heat) this.addHeat(heat - this.career.heat, 'Suspect identified!');
+      if (heat > this.career.heat) this.addHeat(heat - this.career.heat, this.perception.seenDoing);
       else if (heat < this.career.heat) {
         this.career.heat = heat;
         this.syncBridges();
@@ -4379,7 +4379,7 @@ export class GameSimulation {
     this.spawnVehicle({ id: stolenCarId(this.carsStolen), kind: 'street_car', archetype: kind, x: pos.x, z: pos.z, baseY: pos.y, yaw, label: `Stolen ${civilianCarName(kind)}` });
     const stolen = this.vehicles[this.vehicles.length - 1];
     Object.assign(stolen, { color: trafficPaint(car.id), isStolen: true, driverId: local.id, ownerId: local.id });
-    this.addCrimeHeat(1, 'Car theft!', 'witness');
+    this.addCrimeHeat(1, 'You were seen stealing a car', 'witness');
     // the driver's door is on the car's left, which is +x
     this.population?.throwOut({ x: pos.x + Math.cos(yaw) * 1.6, y: pos.y, z: pos.z - Math.sin(yaw) * 1.6 }, pos);
     Object.assign(local, { vehicleId: stolen.id, insideBuildingId: null, pos: { ...pos }, yaw, aiming: false });
