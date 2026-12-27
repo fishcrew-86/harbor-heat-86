@@ -1261,7 +1261,7 @@ export class GameHUD {
       .sr-help-does { font: 500 11px/1.2 var(--hh-ui); color: #f5eefb; }
       .sr-help-tip { margin-top: 7px; padding: 6px 10px; background: rgba(255,210,63,0.08); border-left: 3px solid var(--hh-gold); font: 500 11px/1.3 var(--hh-ui); color: #fde68a; }
       .sr-help-tip b { color: var(--hh-gold); letter-spacing: 0.08em; }
-      .sr-tip-toast { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: none; align-items: center; gap: 9px; max-width: min(460px, 90vw); padding: 6px 10px 6px 9px; background: rgba(17,10,31,0.94); border: 1px solid rgba(255,255,255,0.14); border-left: 3px solid var(--hh-cyan); box-shadow: 4px 4px 0 rgba(5,2,10,0.5); z-index: 2; }
+      .sr-tip-toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: none; align-items: center; gap: 9px; max-width: min(460px, 90vw); padding: 6px 10px 6px 9px; background: rgba(17,10,31,0.94); border: 1px solid rgba(255,255,255,0.14); border-left: 3px solid var(--hh-cyan); box-shadow: 4px 4px 0 rgba(5,2,10,0.5); z-index: 2; }
       .sr-tip-keys { display: flex; gap: 3px; flex: 0 0 auto; }
       .sr-tip-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding: 3px 6px; font: 700 11px/1 var(--hh-ui); color: #161820; background: var(--hh-gold); border: 1px solid #05020a; border-radius: 2px; white-space: nowrap; }
       .sr-tip-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
