@@ -97,5 +97,7 @@ ${LAMP_FRAGMENT(strength.toFixed(2))}
 	}`);
   };
   describeSurface(material, { lamps: strength }, before);
+  const prevClone = material.clone.bind(material);
+  material.clone = () => catchesLamps(prevClone() as T, strength);
   return material;
 }

@@ -156,4 +156,35 @@ export const crewOnFootScenarios: { name: string; run: (h: AgentHarness) => void
       expect(!wantsOut(angry, parked(gangCar), { local: me, localCar: yourCar, heat: 0, inOutskirts: false }), 'gangs only get out when you are on foot');
     },
   },
+  {
+    name: 'crew on foot (#675): a police officer paths cleanly around the cruiser both chasing and returning',
+    run: (h) => {
+      const { me, bot, car } = setUp(h, (a) => a.isPolice, 9);
+      // Put the player on the passenger side directly across the cruiser from the driver's door
+      const rx = Math.cos(car.yaw);
+      const rz = -Math.sin(car.yaw);
+      h.cheatTeleport(car.pos.x - rx * 3.2, car.pos.z - rz * 3.2, car.pos.y, car.yaw);
+      h.sim.career.heat = 2;
+      h.sim.career.dirtyCash = 0;
+
+      // 1. Officer dismounts on driver side and must route around the cruiser to reach arrest range
+      expect(until(h, 1, () => !bot.vehicleId) < Infinity, 'the cop should step out of the cruiser');
+      let closest = Infinity;
+      const reached = until(h, 10, () => {
+        const d = Math.hypot(bot.pos.x - me.pos.x, bot.pos.z - me.pos.z);
+        closest = Math.min(closest, d);
+        return d < 1.8;
+      });
+      expect(reached < Infinity, `the cop should walk around the cruiser to reach the player on the passenger side (closest ${closest.toFixed(2)} m)`);
+
+      // 2. Drop heat, move player away so the cop returns from the passenger side back around to the driver's door
+      h.wait(2.2);
+      h.sim.career.heat = 0;
+      bot.pos = { x: car.pos.x - rx * 2.5, y: car.pos.y, z: car.pos.z - rz * 2.5 };
+      bot.vel = { x: 0, y: 0, z: 0 };
+      h.cheatTeleport(car.pos.x + Math.sin(car.yaw) * 60, car.pos.z + Math.cos(car.yaw) * 60, car.pos.y, car.yaw);
+      const returned = until(h, 15, () => bot.vehicleId === car.id);
+      expect(returned < Infinity, 'the cop should walk around the cruiser from the passenger side and re-enter the driver seat');
+    },
+  },
 ];
