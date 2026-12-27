@@ -12,10 +12,11 @@ import { WitnessMarkers } from './render/witnessMarkers';
 import { createPopulation } from './sim/pedestrians';
 import { TRAFFIC_KINDS, TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
+import { trafficCabin } from './render/trafficDrivers';
 import { loadVehicleModel } from './render/vehicleModels';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
-import type { DebugAngleId, DebugTargetId, PlayerInput } from './data/types';
+import type { DebugAngleId, DebugTargetId, PlayerInput, VehicleArchetypeId } from './data/types';
 import { CameraRig } from './render/cameraRig';
 import { easeObjectFade, OCCLUDER_ALPHA } from './render/occlusionFade';
 import {
@@ -33,12 +34,15 @@ import {
   type AgentRig,
   type ItemRig,
   type VehicleRig,
+  moveVehicleParts,
 } from './render/entityMeshes';
+import { sitInCar } from './render/carCrew';
+import { CABIN_RANGE } from './render/roadVehicles';
 import { createRemotePeerVisual, updateRemotePeerVisual, type RemotePeerVisual } from './render/remotePeerRig';
 import { dressForRole } from './render/policeUniform';
 import { getSeatSpecs } from './sim/passengerSeats';
 import { standIn, type Ride } from './sim/rideAlong';
-import { dressCrew } from './render/crewMeshes';
+import { dressCrew, lightForCabin } from './render/crewMeshes';
 import { VEHICLE_ARCHETYPES } from './data/vehicleConfig';
 import { GameHUD } from './render/hud';
 import { PlacementPreviewRenderer } from './render/placementPreviewMesh';
@@ -50,11 +54,13 @@ import { showsFpsGun } from './render/fpsGunView';
 import { MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
+import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import { RadioDisplay } from './render/radioDisplay';
-import { bindAudioUnlock, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
+import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
+import { removeRig } from './render/disposeRig';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
@@ -191,7 +197,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       const count = trafficCount(params, 0);
       if (count && !disposed) {
         fleet = new TrafficFleet(data.lanes, crossings, count);
-        traffic = new TrafficMeshes(count, loadVehicleModel);
+        traffic = new TrafficMeshes(count, loadVehicleModel, trafficCabin);
         traffic.root.visible = false;
         scene.add(traffic.root);
         // the car models join the meshes as they load: wait for them, so their shaders are compiled too
@@ -251,9 +257,12 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     if (!sim.traffic) traffic.root.visible = false;
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
+  let engineAudio: ReturnType<typeof createEngineAudio>;
   let radio: ReturnType<typeof createRadioPlayer>;
   const silenceTraffic = () => trafficAudio?.stop();
+  const silenceEngines = () => engineAudio?.stop();
   document.addEventListener('visibilitychange', silenceTraffic);
+  document.addEventListener('visibilitychange', silenceEngines); // no frames run while hidden
   // Phones often drop a hidden page without another word, so hiding it saves too
   const saveSession = () => session.leave();
   const saveWhenHidden = () => {
@@ -729,8 +738,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const readInput = (): PlayerInput => {
     const inp = createEmptyPlayerInput();
     const modalBlocks = menuOpen() || gps.open;
-    const drivingWithMap = gps.open && sim.getLocalVehicle() !== null;
-    if (!modalBlocks || drivingWithMap) {
+    // you can also drive off from the auto shop's panel, which closes it
+    const driving = (gps.open || sim.screens.open?.id === 'auto_bay') && sim.getLocalVehicle() !== null;
+    if (!modalBlocks || driving) {
       // in a plane (#255) the up/down arrows and the mouse pitch the nose; W/S stay on the throttle
       const lv = sim.getLocalVehicle();
       const flying = Boolean(lv && VEHICLE_ARCHETYPES[lv.archetype].air);
@@ -814,31 +824,54 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     return { ...car, pos, yaw, pitch, roll };
   };
 
-  /** Everyone in an open boat shows in their seat (#238): friends at their own helm, and passengers wherever they ride */
-  const seatBoatCrews = (snap: ReturnType<typeof sim.getSnapshot>) => {
+  /** The engine the player drives or rides behind, and friends' (#238) */
+  const crewEngines = (): RunningEngine[] => {
+    const mine = sim.getLocalVehicle();
+    const engines: RunningEngine[] = mine && !mine.disabled ? [{ id: mine.id, kind: mine.archetype, pos: mine.pos, vel: mine.vel, speed: mine.speed, revs: mine.rpm, own: true }] : [];
+    for (const p of sim.roomSync.peers.values()) {
+      const vis = p.inVehicle && peerMeshes.get(p.peerId);
+      if (!vis) continue;
+      const { pos, yaw } = vis.motion;
+      engines.push({ id: p.peerId, kind: p.archetype, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, speed: p.speed, revs: revsAtSpeed(p.archetype, p.speed), own: sim.rideAlong.ride?.driverId === p.peerId });
+    }
+    return engines;
+  };
+
+  /** Everyone aboard shows in their seat (#238): drivers at the wheel or helm, and passengers wherever they ride */
+  const seatCrews = (snap: ReturnType<typeof sim.getSnapshot>) => {
+    cameraRig.riderSeat = sim.rideAlong.ride?.seat ?? null;
     const peers = new Map(snap.peers.map((p) => [p.peerId, p]));
-    const boatOf = (driverId: string) => {
-      if (driverId === sim.roomSync.peerId) return snap.localVehicle?.archetype === 'boat' ? vehicleRigs.get(snap.localVehicle.id) : undefined;
+    const ridden = (driverId: string): { rig: VehicleRig | undefined; kind: VehicleArchetypeId } | undefined => {
+      const own = snap.localVehicle;
+      if (driverId === sim.roomSync.peerId) return own ? { rig: vehicleRigs.get(own.id), kind: own.archetype } : undefined;
       const p = peers.get(driverId);
-      return p?.inVehicle && p.archetype === 'boat' ? peerMeshes.get(driverId)?.vehicleRig : undefined;
+      return p?.inVehicle ? { rig: peerMeshes.get(driverId)?.vehicleRig, kind: p.archetype } : undefined;
     };
     const seat = (rig: AgentRig | undefined, who: { masked: boolean }, ride: Ride) => {
-      const boat = boatOf(ride.driverId);
-      const spec = getSeatSpecs('boat')[ride.seat];
-      if (rig && boat && spec) poseAsPassenger(rig, boat, who, spec.localOffset);
+      const { rig: car, kind } = ridden(ride.driverId) ?? {};
+      if (!rig || !car || !kind) return;
+      const spec = getSeatSpecs(kind)[ride.seat];
+      if (kind === 'boat') {
+        if (spec) poseAsPassenger(rig, car, who, spec.localOffset);
+      } else if (cabinShows(car)) sitInCar(rig, car, kind, ride.seat, who.masked);
     };
     for (const p of snap.peers) {
       const vis = peerMeshes.get(p.peerId);
-      const rig = vis?.agentRig;
-      // a friend's boat runs its own animation too, which is also what keeps the sea out of its cockpit
-      if (vis && p.inVehicle && p.archetype === 'boat') vis.vehicleRig.animate?.(standIn(p, vis.motion), sim.elapsedSec);
+      if (!vis) continue;
       const who = { masked: Boolean(p.masked) };
-      const own = boatOf(p.peerId);
-      if (p.riding) seat(rig, who, p.riding);
-      else if (rig && own) poseAtHelm(rig, own, who, 0);
+      if (p.inVehicle) {
+        // a friend's vehicle runs its own animation too, which is also what keeps the sea out of a boat's cockpit
+        moveVehicleParts(vis.vehicleRig, standIn(p, vis.motion), sim.elapsedSec);
+        vis.vehicleRig.setInside?.(cameraRig.insideVehicleId === `ride_${p.peerId}`);
+        if (p.archetype === 'boat') poseAtHelm(vis.agentRig, vis.vehicleRig, who, 0);
+        else if (cabinShows(vis.vehicleRig)) sitInCar(vis.agentRig, vis.vehicleRig, p.archetype, 'driver', who.masked);
+      } else if (p.riding) seat(vis.agentRig, who, p.riding);
+      else lightForCabin(vis.agentRig, false);
     }
     if (sim.rideAlong.ride && !cameraRig.hidesLocalBody) seat(agentRigs.get(snap.localAgent.id), snap.localAgent, sim.rideAlong.ride);
   };
+  const cabinShows = (car: VehicleRig) => car.root.getWorldPosition(cabinAt).distanceTo(cameraRig.camera.position) < CABIN_RANGE;
+  const cabinAt = new THREE.Vector3();
 
   const SIREN_NEAR = 70;
   // inside the HUD, whose fonts and colours it uses
@@ -867,7 +900,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     const activeVehIds = new Set(snap.vehicles.map((v) => v.id));
     for (const [id, rig] of vehicleRigs) {
       if (!activeVehIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         vehicleRigs.delete(id);
       }
     }
@@ -892,7 +925,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     const activeAgentIds = new Set(snap.agents.map((a) => a.id));
     for (const [id, rig] of agentRigs) {
       if (!activeAgentIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         agentRigs.delete(id);
       }
     }
@@ -914,21 +947,25 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       if (a.isLocal) cameraRig.carryingBulk = held !== null && bulkIds.has(held);
       const heldRig = held !== null && bulkIds.has(held) ? itemRigs.get(held) : undefined;
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
+      if (!a.vehicleId && !sim.rideAlong.ride) lightForCabin(rig, false);
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
       if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
-      // an open boat has no cabin: its driver stands at the helm (#233)
-      const boat = a.vehicleId ? snap.vehicles.find((v) => v.id === a.vehicleId) : undefined;
-      const boatRig = boat && VEHICLE_ARCHETYPES[boat.archetype].water ? vehicleRigs.get(boat.id) : undefined;
-      if (boatRig && boat && a.alive && !(a.isLocal && cameraRig.hidesLocalBody)) poseAtHelm(rig, boatRig, a, boat.steerAngle);
+      // the driver shows at the wheel, or at an open boat's helm (#233)
+      const ridden = a.vehicleId && a.alive && !(a.isLocal && cameraRig.hidesLocalBody) ? snap.vehicles.find((v) => v.id === a.vehicleId) : undefined;
+      const riddenRig = ridden && vehicleRigs.get(ridden.id);
+      if (ridden && riddenRig) {
+        if (VEHICLE_ARCHETYPES[ridden.archetype].water) poseAtHelm(rig, riddenRig, a, ridden.steerAngle);
+        else if (cabinShows(riddenRig)) sitInCar(rig, riddenRig, ridden.archetype, 'driver', a.masked, ridden.steerAngle);
+      }
     }
 
     // Sync physical items
     const activeItemIds = new Set(snap.items.map((i) => i.id));
     for (const [id, rig] of itemRigs) {
       if (!activeItemIds.has(id)) {
-        scene.remove(rig.root);
+        removeRig(rig.root);
         itemRigs.delete(id);
         culledWorldItems.delete(id);
       }
@@ -992,7 +1029,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     const activePeerIds = new Set(snap.peers.map((p) => p.peerId));
     for (const [id, vis] of peerMeshes) {
       if (!activePeerIds.has(id)) {
-        scene.remove(vis.root);
+        removeRig(vis.root);
         peerMeshes.delete(id);
       }
     }
@@ -1008,7 +1045,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
       }
     }
-    seatBoatCrews(snap);
+    seatCrews(snap);
     // Footsteps (#593): yours, and friends' faded by distance
     const walkers = [localWalker(snap.localAgent, Boolean(sim.rideAlong.ride))];
     for (const p of snap.peers) {
@@ -1294,11 +1331,15 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         : me;
     cameraRig.update(viewAgent, localVeh, sim.vehicles[0] && poses.vehicle(sim.vehicles[0]), frameDt);
     updateTrafficMeshes();
+    const { camera } = cameraRig;
+    camera.updateMatrixWorld();
+    const axes = camera.matrixWorld.elements;
+    if (!held() && !document.hidden) {
+      engineAudio ??= createEngineAudio();
+      engineAudio?.update(crewEngines(), { position: camera.position, rightX: axes[0], rightZ: axes[2] }, cameraRig.playMode === 'driver');
+    } else silenceEngines();
     if (sim.traffic && sim.roomSync.isHost && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
-      const camera = cameraRig.camera;
-      camera.updateMatrixWorld();
-      const axes = camera.matrixWorld.elements;
       trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2] });
     } else silenceTraffic();
     updateRadio();
@@ -1390,11 +1431,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     disposed = true;
     traffic?.dispose();
     document.removeEventListener('visibilitychange', silenceTraffic);
+    document.removeEventListener('visibilitychange', silenceEngines);
     window.removeEventListener('pagehide', saveSession);
     document.removeEventListener('visibilitychange', saveWhenHidden);
     document.removeEventListener('visibilitychange', silenceRadio);
     silenceRadio();
     silenceTraffic();
+    silenceEngines();
     postFx.dispose();
     envRT.dispose();
     renderer.dispose();

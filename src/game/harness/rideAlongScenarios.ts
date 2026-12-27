@@ -1,7 +1,9 @@
 import type { VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createItem } from '../sim/itemSystem';
-import { createRemotePeerMotion, stepRemotePeerMotion } from '../net/remotePeerState';
+import { SMOKES_BELOW } from '../sim/vehiclePhysics';
+import { standIn } from '../sim/rideAlong';
+import { createRemotePeerMotion, PLAIN_CAR, stepRemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
 import { AgentHarness } from './agentHarness';
 
@@ -157,6 +159,42 @@ export const rideAlongScenarios: { name: string; run: () => void }[] = [
       b.wait(0.1);
       expect(!b.sim.rideAlong.ride && !me(b).vehicleId, 'the ride ends with its driver');
       expect(me(b).pos.y > b.sim.city.waterY + 1, 'the passenger should be on dry ground');
+    },
+  },
+  {
+    name: "passengers (#238): a friend's vehicle keeps its paint, ram bar and damage, rolls its wheels and turns the front ones",
+    run: () => {
+      const { hs: [a, b], tick } = room('a_driver', 'b_rider');
+      const car = drive(a, 'spawn_burner_1', 'van');
+      Object.assign(car, { color: 0x123456, accentColor: 0xabcdef, hasRamBumper: true });
+      tick(0.2);
+      const seen = () => b.sim.roomSync.peers.get('a_driver')!;
+      const motion = createRemotePeerMotion(seen());
+      const stepped = () => {
+        stepRemotePeerMotion(motion, seen(), 0.05);
+        return standIn(seen(), motion);
+      };
+      let there = stepped();
+      expect(there.color === 0x123456 && there.accentColor === 0xabcdef && there.hasRamBumper, 'the paint or ram bar got lost');
+      expect(there.health === there.maxHealth && !there.wheelSpin, 'a sound, parked van should not smoke or roll');
+      for (let k = 0; k < 24; k++) {
+        tick(0.05, { throttle: 1, steer: 1 });
+        there = stepped();
+      }
+      expect(there.wheelSpin > 5, `the wheels only rolled ${there.wheelSpin.toFixed(1)} rad`);
+      expect(Math.abs(car.steerAngle) > 0.1 && Math.abs(there.steerAngle - car.steerAngle) < 0.25, `steering ${there.steerAngle.toFixed(2)} for ${car.steerAngle.toFixed(2)}`);
+      car.health = car.maxHealth * 0.3;
+      tick(0.2);
+      there = stepped();
+      expect(there.health < there.maxHealth * SMOKES_BELOW, 'a wrecked van should smoke');
+      // a friend on an older version sends none of this
+      const old = { ...seen(), car: undefined };
+      expect(standIn(old, createRemotePeerMotion(old)).color === PLAIN_CAR.color, 'an older game should show a plain car');
+      b.sim.roomSync.peers.clear();
+      me(a).vehicleId = null;
+      car.driverId = null;
+      tick(0.2);
+      expect(!seen().car, 'on foot there is no car to describe');
     },
   },
   {

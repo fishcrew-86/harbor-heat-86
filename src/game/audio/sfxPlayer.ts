@@ -1,9 +1,18 @@
 import { playSfx, SFX_BANK } from './sfxBank';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { EngineAudio } from './engineAudio';
 import { RadioPlayer } from './radioPlayer';
 import { TrafficAudio } from './trafficAudio';
 
 export function createTrafficAudio() {
   return ctx?.state === 'running' && master ? new TrafficAudio(ctx, master) : undefined;
+}
+
+export function createEngineAudio() {
+  if (ctx?.state !== 'running' || !master) return undefined;
+  const audio = new EngineAudio(ctx, master);
+  audio.warm(Object.keys(VEHICLE_ARCHETYPES));
+  return audio;
 }
 
 export function createRadioPlayer() {
