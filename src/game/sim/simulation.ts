@@ -3135,6 +3135,7 @@ export class GameSimulation {
         }
       }
       this.stepHoldUp(local, input.interactHeld, dt);
+      this.stepAutoOpenTrunk(local);
       this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills });
     }
 
@@ -4245,6 +4246,13 @@ export class GameSimulation {
           local.pos.z = doorZ - Math.cos(trunkCar.yaw) * stand;
         }
         if (Math.hypot(doorX - local.pos.x, doorZ - local.pos.z) > 0.3) local.yaw = Math.atan2(doorX - local.pos.x, doorZ - local.pos.z);
+        if (trunkCar.trunkOpen) {
+          const inHand = getActiveItem(local, this.items);
+          if (!inHand && trunkCar.trunkSlots.length === 0 && local.slots.some((s) => s !== null)) {
+            this.screens.openTrunk(trunkCar);
+            return;
+          }
+        }
         const res = loadOrUnloadVehicleTrunk(local, trunkCar, this.items);
         this.sandbox.pushEvent(res.message, res.ok ? 'gold' : 'alert');
         return;
@@ -4990,6 +4998,16 @@ export class GameSimulation {
     return other?.startsWith('[E]') ? `${other} · ${street}` : street;
   }
 
+  private stepAutoOpenTrunk(local: AgentState): void {
+    if (!local.alive || local.vehicleId || this.placementPreview?.active || this.lootAtFeet(local)) return;
+    const rearCar = findNearestVehicleRearTrunk(local, this.carsInReach(local));
+    if (!rearCar || rearCar.trunkOpen || rearCar.impounded || rearCar.locked || rearCar.driverId || Math.abs(rearCar.speed) >= 0.5) return;
+    const active = getActiveItem(local, this.items);
+    const carrying = Boolean(active && !isGun(active.kind));
+    const moving = Math.hypot(local.vel.x, local.vel.z) > 0.25;
+    if (carrying || moving) rearCar.trunkOpen = true;
+  }
+
   public nearTrunkVehicle(local: AgentState, vehicleId?: string): VehicleState | null {
     const v = findNearestVehicleRearTrunk(local, this.vehicles);
     if (!v || v.impounded) return null;
@@ -5132,10 +5150,12 @@ export class GameSimulation {
               ? 'Unload'
               : `Close ${trunkCar.label} Trunk`;
         const holdWord = spec.air || trunkCar.archetype === 'boat' ? 'Cargo' : 'Trunk';
+        if (trunkCar.trunkOpen && !inHand && trunkCar.trunkSlots.length === 0 && local.slots.some((s) => s !== null))
+          return `[E] ${holdWord} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
         // loaded and hands free: step to the cab to drive, or press [E] at the rear doors to unload
         if (!inHand && trunkCar.trunkOpen && trunkCar.trunkSlots.length > 0 && !trunkCar.driverId)
-          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · [I] ${holdWord} · step to cab [E] to drive`;
-        return `[E] ${action} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · [I] ${holdWord}`;
+          return `[E] Unload (${trunkCar.trunkSlots.length}/${spec.trunkCapacity}) · step to cab [E] to drive`;
+        return `[E] ${action} (${trunkCar.trunkSlots.length}/${spec.trunkCapacity})`;
       }
       if (this.nearFriendsDoor(local)) return ride;
       const cabCar = this.nearVehicleCabDoor(local);
