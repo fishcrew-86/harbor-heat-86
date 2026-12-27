@@ -15,6 +15,8 @@ import { clamp, lerp, querySupportSurface, resolveHorizontalCollisions, type Sol
  */
 export const ROTATE_SPEED = 23;
 export const STALL_SPEED = 19;
+/** What a crash costs, in health points */
+export const CRASH_DAMAGE = 45;
 const GRAVITY = 9.8;
 const CEILING = 260;
 const DRAG = 13 / (62 * 62);
@@ -134,7 +136,7 @@ export function stepPlanePhysics(
   }
 
   const crash = (why: string) => {
-    v.health = Math.max(0, v.health - 45);
+    v.health = Math.max(0, v.health - CRASH_DAMAGE);
     v.impactFlash = 1;
     events?.onCrash?.(v, why);
     recoverPlane(v, city);

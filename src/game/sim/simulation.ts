@@ -168,6 +168,7 @@ import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
 import { ItemScreens, type ScreenView, type Station } from './itemScreens';
 import { isWreckedPlane, towPlaneHome, wreckedPlanePrompt } from './planeTow';
+import { CRASH_DAMAGE } from './planePhysics';
 import { validateCitySpatialInvariants } from './spatialValidator';
 import { CrewOnFoot, aimShot, type CrewContext } from './crewOnFoot';
 import {
@@ -3161,7 +3162,7 @@ export class GameSimulation {
         },
         onPlaneCrash: (veh: VehicleState, why: string) => {
           if (veh.id === local.vehicleId) {
-            this.sandbox.pushEvent(`CRASHED: the ${veh.label} ${why}. Recovered to your last safe ground (-45 airframe).`, 'alert');
+            this.sandbox.pushEvent(`CRASHED: the ${veh.label} ${why}. Back at your last safe ground (-${Math.round((CRASH_DAMAGE / veh.maxHealth) * 100)}% armor).`, 'alert');
             if (veh.health <= 0) this.sandbox.pushEvent(`${veh.label} is wrecked. Press [R] for a tow home.`, 'alert');
           }
         },
