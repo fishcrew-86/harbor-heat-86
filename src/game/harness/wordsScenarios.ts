@@ -82,15 +82,16 @@ export const wordsScenarios: { name: string; run: (h: AgentHarness) => void }[] 
       const s = h.sim, me = s.getLocalAgent();
       if (me.vehicleId) h.press('enter_exit');
       h.cheatGiveTool('mask');
-      const vault = s.city.heistNodes.find((n) => n.requiredTool === 'drill')!;
+      // the lab's keycard: the bank vault is a Big Score run now (#594), not a timed heist
+      const vault = s.city.heistNodes.find((n) => n.requiredTool === 'keycard')!;
       h.cheatTeleport(vault.x, vault.z, vault.baseY);
       me.masked = true;
-      expect(prompt(h).includes('Needs Thermal Vault Drill'), prompt(h));
+      expect(prompt(h).includes('Needs Cloned Keycard'), prompt(h));
       h.press('interact');
-      expect(said(h, 'You need a Thermal Vault Drill for this. Order one on your laptop.'), 'should send you to the laptop');
-      s.career.storedGear.push({ tool: 'drill' });
+      expect(said(h, 'You need a Cloned Keycard for this. Order one on your laptop.'), 'should send you to the laptop');
+      s.career.storedGear.push({ tool: 'keycard' });
       h.press('interact');
-      expect(said(h, 'You need a Thermal Vault Drill for this. Yours is in your Tool Locker.'), 'the laptop sells no second one');
+      expect(said(h, 'You need a Cloned Keycard for this. Yours is in your Tool Locker.'), 'the laptop sells no second one');
     },
   },
   {
