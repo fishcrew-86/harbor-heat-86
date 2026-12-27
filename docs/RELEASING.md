@@ -1,6 +1,16 @@
 # Releasing the game
 
-`main` keeps moving through pull requests. The crew server runs a **published release**, and changes only when its host updates it. Release when there is something worth playing, at most about once a week. By agreement, the server's host (@a1ex-w) publishes the releases.
+`main` keeps moving through pull requests. The crew server runs a **published release**, and changes only when its host updates it. Release when there is something worth playing, at most about once a week. By agreement, the server's host (@a1ex-w) publishes the releases. If someone else does, nothing is built until the host approves it.
+
+## Set up the approval (once)
+
+A repository admin does this before the first release. Without it, the workflow stops with an error.
+
+1. **Settings → Environments → New environment**, named exactly `pi4-production`.
+2. Tick **Required reviewers** and add @a1ex-w.
+3. Leave **Prevent self-review** off, or the host can't approve their own releases.
+4. Untick **Allow administrators to bypass configured protection rules**.
+5. Under **Deployment branches and tags**, choose **Selected branches and tags**. Add the branch `main` and the tag pattern `v*`.
 
 ## Publish a release
 
@@ -12,7 +22,8 @@
    gh release create v0.1.0 --target <full commit SHA> --generate-notes
    ```
 
-4. **Wait for the image:** the "Release image" workflow on the Actions tab has to finish.
+4. **Approve it.** GitHub notifies the host. On the Actions tab, open the "Release image" run, then **Review deployments → Approve and deploy**. Reject a release that shouldn't run: while one waits, later ones wait behind it.
+5. **Wait for the image:** the run has to finish. Approving builds the image; the Pi still changes only when you update it.
 
 ## Update the server
 

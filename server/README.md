@@ -25,7 +25,7 @@ It builds the game, starts the server and prints a crew code with an invite link
 
 ## Host it on a Raspberry Pi
 
-The Pi runs a **published release**, not `main`. Publishing a release with a tag like `v0.1.0` makes GitHub build the image (`.github/workflows/release-image.yml`). Drafts, pre-releases and other tags are ignored. The Pi changes version only when you update it. How to publish and update: [`docs/RELEASING.md`](../docs/RELEASING.md).
+The Pi runs a **published release**, not `main`. Publishing a release with a tag like `v0.1.0` makes GitHub build the image (`.github/workflows/release-image.yml`), once the server's host approves it. Drafts, pre-releases and other tags are ignored. The Pi changes version only when you update it. How to publish and update: [`docs/RELEASING.md`](../docs/RELEASING.md).
 
 You need Docker on a 64-bit system and a Cloudflare Tunnel with a fixed address.
 
@@ -41,7 +41,7 @@ You need Docker on a 64-bit system and a Cloudflare Tunnel with a fixed address.
 
 - **First release only:** GitHub may keep the new image private. An organization owner can make it public in the package's settings. Until then the Pi can't download it without signing in.
 - **An update restarts the server.** The town is kept and games rejoin by themselves, but update when nobody is in the middle of a heist.
-- **Optional: update by itself.** Leave `GAME_VERSION` out of `.env` and add the line below with `crontab -e`. Anyone who can publish a release then decides what runs on your Pi, and when it restarts.
+- **Optional: update by itself.** Leave `GAME_VERSION` out of `.env` and add the line below with `crontab -e`. Your approval of a release then also restarts your Pi's server.
 
   ```cron
   */5 * * * * cd "$HOME/harbor-heat-86" && docker compose pull -q && docker compose up -d
