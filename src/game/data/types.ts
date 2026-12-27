@@ -1,3 +1,4 @@
+import type { CaughtFish, FishId } from './fishConfig';
 import type { RadioSetting } from './radioStations';
 import type { RatPenState } from './ratPen';
 
@@ -28,6 +29,7 @@ export type ItemKind =
   | 'cash_dirty'
   | 'cyber_stash'
   | 'vault_duffel'
+  | 'jewelry_bag'
   | 'freight_pallet'
   | 'garbage_bag'
   | 'fleet_screen'
@@ -42,13 +44,15 @@ export type ItemKind =
   | 'lab_sample'
   | 'organ_cooler'
   | 'street_package'
+  | 'order_parcel'
+  | 'order_parcel_illicit'
   | LockedCrateKind
   | 'decrypter_key';
 
 /** Locked Smuggled Crates (#15): cracked with a Decrypter Key for a seeded roll */
 export type LockedCrateKind = 'crate_dockside' | 'crate_syndicate' | 'crate_vault';
 
-export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod';
+export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters';
 
 export type DoorSide = 'north' | 'south' | 'east' | 'west';
 
@@ -61,6 +65,8 @@ export interface InteriorDef {
   doorOffsets?: Partial<Record<DoorSide, number>>;
   /** A side's own door size, e.g. a truck-sized loading dock; other sides use doorWidth x doorHeight */
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
+  /** Swing doors up on the roof, over a hatch */
+  roofDoors?: { id: string; x: number; z: number; baseY: number; nx: number; nz: number; width: number; height: number; wallThickness: number }[];
   /** A side whose opening is a loading dock: it gets a roll-up door that anyone can open with its button */
   dockSide?: DoorSide;
   detailedBank?: boolean;
@@ -200,6 +206,8 @@ export interface StreetGantryDef {
 export interface DistrictDef {
   isolatedIsland?: boolean;
   naturalGround?: boolean;
+  /** Natural ground that is bare sand (#643) */
+  sand?: boolean;
   id: string;
   name: string;
   zone: 'city' | 'outskirts';
@@ -316,8 +324,12 @@ export interface RoadGraphNode {
   id: string;
   x: number;
   z: number;
-  zone: 'city' | 'outskirts' | 'bridge';
+  zone: 'city' | 'outskirts' | 'bridge' | 'tunnel';
   bridgeId?: string;
+  /** The road's height here, for a node down in a tunnel (street level when absent) */
+  baseY?: number;
+  /** A way for people only: a stair, a narrow passage */
+  footOnly?: true;
   neighbors: string[];
   /** On the road network, but not a stop on anyone's patrol round */
   offPatrol?: boolean;
@@ -391,8 +403,14 @@ export interface CityConfig {
   frontBusinesses: FrontBusinessDef[];
   secretTriggers: SecretTriggerDef[];
   props: PropDef[];
+  /** Solid boxes that aren't a prop, wall or pillar: beams and girders up in the air (#643) */
+  solids?: import('../sim/math').SolidBox[];
+  /** Openings in a kerb-side fence: lamps and street furniture slide along the kerb to clear them (#643) */
+  kerbGates?: { axis: 'x' | 'z'; at: number; from: number; to: number }[];
   spawns: SpawnPointDef[];
   roadGraph: RoadGraphNode[];
+  /** What lies below the street (#643) */
+  tunnels?: import('./tunnels').TunnelDef[];
   /** baseY: the bay's floor, for one up on a raised deck (#196) */
   garageBays: { bayIndex: number; x: number; z: number; yaw: number; baseY?: number }[];
 }
@@ -409,6 +427,8 @@ export interface VehicleArchetypeSpec {
   mass: number;
   maxHealth: number;
   trunkCapacity: number;
+  /** Rated payload capacity in kg for cargo weight physics (#7) */
+  maxCargoKg?: number;
   canHoldBulk: boolean;
   canEquipRamBumper: boolean;
   costClean: number;
@@ -448,6 +468,10 @@ export interface SavedGun {
 export interface ItemEntity {
   movingOwner?: string;
   movingOrigin?: string;
+  /** What it weighs, when that isn't up to its kind: a parcel is as heavy as what is in it */
+  weightKg?: number;
+  /** Whose laptop order is in this parcel (#672) */
+  orderOwner?: string;
   id: string;
   kind: ItemKind;
   category: ItemCategory;
@@ -481,6 +505,10 @@ export interface ItemEntity {
   chute?: boolean;
   /** True once the item is spent (sold, banked, delivered, confiscated); it leaves the world */
   consumed: boolean;
+  /** Lies in the town for anybody: the crew server's name for it (sim/sharedLoot.ts). It isn't this player's. */
+  townLootId?: string;
+  /** Dropped for the town under this name, and the crew server hasn't answered. A reload asks again with the same name. */
+  lootOffer?: string;
 }
 
 export interface VehicleState {
@@ -496,6 +524,8 @@ export interface VehicleState {
   locked: boolean;
   trunkOpen: boolean;
   trunkSlots: string[];
+  /** Active stowed cargo mass in kg (#7), synced from trunkSlots */
+  cargoMassKg?: number;
   color: number;
   accentColor: number;
   pos: Vec3;
@@ -578,8 +608,19 @@ export interface AgentState {
   lastGroundY?: number;
   botState?: 'patrol' | 'search' | 'chase' | 'flee' | 'return_safe' | 'police_pursuit' | 'freight_route' | 'raid';
   botPath?: string[];
+  /** Watching a way out of the tunnels: looks round, not only ahead */
+  lookout?: boolean;
   botHostileToLocal?: boolean;
   walkPhase: number;
+  /** A guard or officer in the Gem Exchange (#558): surrendered, tied up or shot down */
+  pose?: 'handsUp' | 'tied' | 'down';
+  /** Belongs to the Gem Exchange's crew (sim/storeCrew.ts), not to the street police */
+  storeCrew?: 'guard' | 'officer';
+  /** Seconds left of an arm swing at a pane of glass */
+  swingSec?: number;
+  /** Times this player has been shot, and from where, for the flash and sound */
+  hurts?: number;
+  hurtFrom?: Vec3;
 }
 
 export interface MaskUpState {
@@ -692,6 +733,7 @@ export interface StoreOrder {
   price?: number;
   dirty?: boolean;
   remaining: number;
+  /** Null until collected, then who holds the parcel, the vehicle it is in, or 'ground' (sim/storeParcel.ts) */
   carrier: string | null;
   drop: string;
 }
@@ -715,6 +757,8 @@ export interface MovingPackage {
 }
 
 export interface CareerEconomyState {
+  /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, and whether the drill on the safe is yours */
+  gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
   schemaVersion?: number;
   nextIdSeq?: number;
   /** What another version of the game saved and this one doesn't know, by where it was (modes/saveGuard.ts) */
@@ -774,7 +818,10 @@ export interface CareerEconomyState {
   loosePrinters: { kind: ItemKind; value: number; printer?: PrinterState }[];
   /** Your guns in hands, in a trunk or on the ground, so they come back after a reload; null until the first save (#354) */
   guns: SavedGun[] | null;
-  fish: { mullet: number; bass: number; butterfly: number };
+  /** Fish kept but not sold yet */
+  catches: CaughtFish[];
+  /** Heaviest of each species, in pounds */
+  fishRecords: Partial<Record<FishId, number>>;
   storedGear: StoredGear[];
   utilityBelt: Record<UtilityToolId, boolean>;
   storedRoadCars: Record<string, ItemEntity[]>;
@@ -861,6 +908,8 @@ export interface PlayerInput {
    */
   aimOrigin: Vec3 | null;
   aimDir: Vec3 | null;
+  /** Mouse wheel notches since the last step: up is positive */
+  wheel?: number;
   recover: boolean;
   lockCar: boolean;
   /** Turn the radio's dial: -1 back, +1 on (#404) */
@@ -884,6 +933,8 @@ export interface ShotEvent {
   suppressed: boolean;
   /** Where a shotgun's other pellets went */
   pellets?: { to: Vec3; hit: ShotEvent['hit'] }[];
+  /** Fired in a friend's game, and when we heard of it (Date.now) */
+  friendAtMs?: number;
 }
 
 export type DebugTargetId =
@@ -915,5 +966,6 @@ export interface SpatialValidationReport {
   checkedBridges: number;
   checkedGantries: number;
   checkedSpawns: number;
+  checkedTunnels: number;
   issues: SpatialIssue[];
 }

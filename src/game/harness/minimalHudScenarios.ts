@@ -68,8 +68,8 @@ export const minimalHudScenarios: { name: string; run: (h: AgentHarness) => void
         'printer prompt keeps $ when card is hidden',
       );
       expect(
-        formatMinimalPrompt('Fishing · Wait for the bite…', false) === 'Fishing · Wait for the bite… · [E] Reel · Move Cancel',
-        'fishing prompt adds reel and cancel cue',
+        formatMinimalPrompt('Fishing · Free a hand to cast', false) === 'Fishing · Free a hand to cast',
+        'no line out, so nothing about reeling in',
       );
       expect(
         formatMinimalPrompt('[E] Cast · Harbor Rod', false) === '[E] Cast · Harbor Rod',

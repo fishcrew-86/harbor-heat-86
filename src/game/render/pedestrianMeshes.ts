@@ -113,6 +113,9 @@ const PROP: Record<'up' | 'down', readonly (readonly [number, number, number])[]
     [0.24, 0.07, 0.52], [-0.24, 0.07, 0.52], [0.1, 0.47, 0], [-0.1, 0.47, 0], [0.12, 0.07, -0.1], [-0.12, 0.07, -0.1], [0.12, 0.09, -0.5], [-0.12, 0.09, -0.5]],
 };
 
+/** On flat ground a little above it, so soles don't flicker; in a tunnel as deep as they are (#643) */
+const heightOf = (y: number, lift: number) => (y < 0 ? y : Math.max(y, lift));
+
 const joints = () => JOINTS.map(() => new THREE.Vector3());
 
 interface Pose {
@@ -299,7 +302,7 @@ export class PedestrianMeshes {
         // a lying body darkens more ground
         const spread = 1 + 0.9 * pose.limp;
         this.matrix.makeScale(0.29 * p.scale * spread, 1, 0.39 * p.scale * spread);
-        this.matrix.setPosition(pos.x, Math.max(pos.y, lift) + 0.012, pos.z);
+        this.matrix.setPosition(pos.x, heightOf(pos.y, lift) + 0.012, pos.z);
         this.shade.setMatrixAt(this.shade.count++, this.matrix);
       }
     }
@@ -319,7 +322,7 @@ export class PedestrianMeshes {
   /** Sets one joint from person space: across, up, forward at scale 1 */
   private put(joint: number, pos: THREE.Vector3, yaw: number, x: number, y: number, z: number, lift: number): void {
     const s = Math.sin(yaw), c = Math.cos(yaw), k = this.scale;
-    this.goal[joint].set(pos.x + (x * c + z * s) * k, Math.max(pos.y, lift) + y * k, pos.z + (z * c - x * s) * k);
+    this.goal[joint].set(pos.x + (x * c + z * s) * k, heightOf(pos.y, lift) + y * k, pos.z + (z * c - x * s) * k);
   }
 
   private lying(p: Pedestrian, pose: Pose, alpha: number, lift: number): void {

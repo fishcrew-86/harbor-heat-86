@@ -41,6 +41,22 @@ function sell(h: AgentHarness, kind: ItemKind): void {
 
 export const sellStashScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'cash stash (#658): placing a bigger box says where the old one went, and keeps the cash',
+    run: (h) => {
+      const c = h.sim.career;
+      const told = () => h.sim.sandbox.eventLog[0].text;
+      const placed = () => c.placedHideoutItems.filter((p) => p.kind === 'shoebox' || p.kind === 'strongbox').map((p) => p.kind).join();
+      c.placeableInventory.push({ id: 'old', kind: 'shoebox', value: 250 }, { id: 'big', kind: 'strongbox', value: 5000 });
+      place(h, 'shoebox');
+      expect(placed() === 'shoebox' && !told().includes('packed'), `nothing was replaced: "${told()}"`);
+      c.hideoutDirtyCash = 4200;
+      place(h, 'strongbox');
+      expect(placed() === 'strongbox' && owns(h, 'shoebox'), `the Shoebox should be back in storage, not ${placed()}`);
+      expect(told().includes('Shoebox is packed away') && told().includes('Laptop'), `nothing says where the Shoebox went: "${told()}"`);
+      expect(c.hideoutDirtyCash === 4200, `the swap changed the cash to $${c.hideoutDirtyCash}`);
+    },
+  },
+  {
     name: 'sell stash: a Strongbox that moved with your cash cannot be sold until the cash has another box',
     run: (h) => {
       const c = h.sim.career;

@@ -12,7 +12,10 @@ const hulls = { value: Array.from({ length: AFLOAT }, ashore) };
 const slots: (THREE.Object3D | null)[] = Array(AFLOAT).fill(null);
 
 /** Leaves the sea out of every boat's cockpit and side decks, which dip below the waterline at speed and in turns (#306) */
-export function keepCockpitsDry(water: THREE.Material): void {
+export function keepCockpitsDry(water: THREE.Material, tunnels: readonly { x: number; z: number; width: number; depth: number }[] = []): void {
+  // the sea is one sheet under the whole map, and a tunnel runs right through it (#643)
+  const n = (v: number) => v.toFixed(3);
+  const dry = tunnels.map((t) => `  if (abs(vSea.x - ${n(t.x)}) < ${n(t.width / 2)} && abs(vSea.z - ${n(t.z)}) < ${n(t.depth / 2)}) discard;\n`).join('');
   water.onBeforeCompile = (shader) => {
     shader.uniforms.uHulls = hulls;
     shader.vertexShader = shader.vertexShader
@@ -21,7 +24,7 @@ export function keepCockpitsDry(water: THREE.Material): void {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vSea;\nuniform mat4 uHulls[${AFLOAT}];`)
       .replace('void main() {', `void main() {
-  for (int i = 0; i < ${AFLOAT}; i++) {
+${dry}  for (int i = 0; i < ${AFLOAT}; i++) {
     vec3 p = (uHulls[i] * vec4(vSea, 1.0)).xyz; // in the hull, whose sides flare from 0.95 m out at the chine to 1.04 at the deck
     if (abs(p.x) < 0.94 + 0.17 * min(p.y, 0.6) && p.y > 0.0 && p.y < 1.0 && p.z > -3.08 && p.z < 1.0) discard;
   }`);

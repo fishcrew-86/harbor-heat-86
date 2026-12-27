@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CHOP_ID } from '../data/chopShop';
 import { JAMB, LEAF_HEIGHT } from '../sim/shopGlass';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { playGameSfx } from '../audio/sfxPlayer';
@@ -191,6 +192,12 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
   // a shop door's bright metal catches a little light at night, so it still reads from the street
   const shopMetal = glowsAtNight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true, emissive: 0xc9d2d6 }), 'emissiveIntensity', 0, 0.12);
 
+  // the chop shop's shutter has a lamp strip over it (#668): its own colours come up at night, stripe and all
+  const lampLit = glowsAtNight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true, emissive: 0xffd9a6 }), 'emissiveIntensity', 0, 0.42);
+  lampLit.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;');
+  };
+
   const steelFrames: THREE.BufferGeometry[] = [];
   const shopFrames: THREE.BufferGeometry[] = [];
   const frameMtx = new THREE.Matrix4();
@@ -249,10 +256,11 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
     }
     // a curtain part of the way up is drawn on its own, as slats go missing from its top; shut, it joins the others
     const geometry = curtain(def);
-    const rolling = new THREE.Mesh(geometry, steel);
+    const face = def.buildingId === CHOP_ID ? lampLit : steel;
+    const rolling = new THREE.Mesh(geometry, face);
     rolling.receiveShadow = true;
     root.add(rolling);
-    return { group: g, lights, rolling, panels: [own(g, geometry, steel)], drawn: NaN, moving: 0, glass: [], parts: [] };
+    return { group: g, lights, rolling, panels: [own(g, geometry, face)], drawn: NaN, moving: 0, glass: [], parts: [] };
   });
   root.updateMatrixWorld(true);
   for (const surface of new Set(parts.map((p) => p.surface))) for (const castShadow of [false, true]) {

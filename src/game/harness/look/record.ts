@@ -9,6 +9,7 @@ import type { VehicleArchetypeId } from '../../data/types';
 import { HARBOR_CITY } from '../../data/harborCity';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
+import { fishingSpots } from '../../sim/fishing';
 import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
 
 /**
@@ -439,6 +440,7 @@ async function jumps(d: Driver): Promise<string[]> {
     ['ramp_canal_stunt', 'Canal crossing', 48],
     ['ramp_plaza', 'Plaza ramp', 44],
     ['ramp_midtown_gap', 'Midtown gap ramp', 42],
+    ['ring_street_works_kicker', 'Ring Street kicker', 39.5],
   ];
   await d.hud(false); // judge the car, not the HUD
   // the player starts on foot in the hideout: put the sedan on the first run-up, stand beside it and get in
@@ -647,31 +649,62 @@ async function civilians(d: Driver, only?: number): Promise<string[]> {
   return log;
 }
 
-/** Locked Smuggled Crates (#15): crack a Dockside Crate, then a Vault Crate (staged rolls), inside your own hideout */
-async function crates(d: Driver): Promise<string[]> {
-  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
-  // indoors, out of sight of patrols: carrying contraband on the street can draw a police search mid-reel
-  const home = HARBOR_CITY.buildings.find((b) => b.id === 'bldg_hideout_bay1')!;
+/** Fishing (#556): each fish from bite to photo, answering every move the way a careful player would. View: behind, side or low. */
+async function fishing(d: Driver, view: 'behind' | 'side' | 'low', catches: string[]): Promise<string[]> {
   const log: string[] = [];
-  for (const [crate, seed, label] of [['crate_dockside', 4, 'Dockside Crate'], ['crate_vault', 43, 'Black-Market Vault Crate']] as const) {
-    d.rec(false);
-    await d.run({ cmd: 'cheat', teleport: { x: home.x, z: home.z, y: home.baseY, yaw: 0 }, crateSeed: seed });
-    for (const slot of ['slot_1', 'slot_2', 'slot_3'] as const) { // empty hands
-      await d.run({ cmd: 'press', button: slot });
-      await d.run({ cmd: 'press', button: 'drop' });
-    }
-    await d.run({ cmd: 'cheat', giveItem: crate });
-    await d.run({ cmd: 'cheat', giveItem: 'decrypter_key' });
-    const hands = (await d.run({ cmd: 'observe' })).obs!.player.hands as string[];
-    await d.run({ cmd: 'press', button: `slot_${hands.findIndex((h) => h.includes('Decrypter')) + 1}` as 'slot_1' });
-    await d.caption(`Crack a ${label} with a Decrypter Key`);
-    await d.wait(0.5);
+  const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  if ((await obs()).vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  const spot = fishingSpots(HARBOR_CITY)[0];
+  await d.run({ cmd: 'cheat', teleport: { x: spot.x, z: spot.z, y: spot.y, yaw: 0 }, giveTool: 'rod' });
+  await d.run({ cmd: 'press', button: 'slot_2' });
+  const y = spot.y + 1.5;
+  if (view !== 'behind') await d.freeCam(view === 'side' ? [spot.x - 7, y + 0.6, spot.z + 3, spot.x, y - 0.4, spot.z + 3] : [spot.x - 1.6, y - 1.1, spot.z - 2.6, spot.x + 0.2, y, spot.z + 3]);
+  await d.wait(0.6);
+  for (const fish of catches) {
+    await d.caption(`Fishing: ${fish.split(':')[0]}`);
     d.rec(true);
-    await d.wait(0.6);
+    await d.hold({ interact: true }, 0.55);
+    await d.still(`${view}_charge`);
+    await d.wait(0.35);
+    await d.still(`${view}_cast`);
+    await d.run({ cmd: 'cheat', fish });
+    await d.wait(1);
+    await d.still(`${view}_float`);
+    d.rec(false);
+    let f = (await obs()).player.fishing;
+    while (f?.phase === 'wait' && !f.biting) { await d.wait(1 / 60); f = (await obs()).player.fishing; }
+    d.rec(true);
+    await d.wait(0.25);
+    await d.still(`${view}_take`);
     await d.run({ cmd: 'press', button: 'interact' });
-    await d.wait(8.2); // the whole reel: spin, hold and fade
-    log.push((await d.run({ cmd: 'observe' })).obs!.events.at(-1) ?? '');
+    const seen = new Set<string>();
+    let sec = 0, told = 0, walked = 0;
+    for (; sec < 90; sec += d.slice) {
+      f = (await obs()).player.fishing;
+      if (f?.phase !== 'fight') break;
+      const m = f.move ?? null;
+      told = m ? told + d.slice : 0;
+      if (m && told > 0.9 && !seen.has(m)) { seen.add(m); await d.still(`${view}_${m}`); }
+      if (!m && f.tension! > 0.4 && !seen.has('reel')) { seen.add('reel'); await d.still(`${view}_reel`); }
+      const answer = told > 0.35;
+      const want = m === 'run' ? 0.35 : m === 'dive' ? 0.7 : 0.6;
+      const strafe = answer && m === 'wrap' ? f.side! : 0;
+      walked += Math.abs(strafe);
+      await d.run({ cmd: 'hold', seconds: d.slice, input: {
+        interact: !(answer && (m === 'run' || m === 'headShake')) && f.tension! < 0.9,
+        throttle: Math.abs(want - f.drag!) > 0.06 ? Math.sign(want - f.drag!) : 0, strafe,
+        turnDeg: answer && m === 'turn' ? -f.side! * 60 * d.slice : 0,
+      } });
+      await d.frame();
+    }
+    await d.wait(0.9);
+    await d.still(`${view}_${fish.split(':')[0]}_end`);
+    log.push(`${fish}: ${f?.phase ?? 'lost'} after ${sec.toFixed(1)} s, saw ${[...seen].join(', ')}`);
+    await d.wait(1.2);
+    await d.run({ cmd: 'press', button: 'interact' });
+    await d.wait(0.3);
   }
+  await d.freeCam(null);
   return log;
 }
 
@@ -843,8 +876,77 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, crates,
+async function nightCheckpoint(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const bridge = HARBOR_CITY.bridges.find((b) => b.id === 'bridge_exit_central') ?? HARBOR_CITY.bridges[0]!;
+  const approachZ = bridge.z - bridge.widthZ * 0.5 - 16;
+  const stopZ = bridge.z - bridge.widthZ * 0.5 - 5;
+
+  await d.run({ cmd: 'reset', seed: 42 });
+  await d.hud(true);
+  await d.freeCam(null);
+  await d.caption('Night checkpoint: approaching exit gantry under Heat 2');
+  await d.run({ cmd: 'cheat', teleport: { x: bridge.x, z: approachZ, y: bridge.groundY, yaw: 0 }, heat: 2 });
+  await d.wait(0.6);
+  await d.still('approach_gantry');
+  const s1 = (await d.run({ cmd: 'observe' })).obs!;
+  log.push(`approach_gantry: heat=${s1.heat} dist=${Math.round(Math.hypot(s1.player.pos.x - bridge.x, s1.player.pos.z - bridge.z))}m`);
+
+  await d.caption('Night checkpoint: stopped at gantry with police cruiser');
+  await d.run({ cmd: 'cheat', teleport: { x: bridge.x, z: stopZ, y: bridge.groundY, yaw: 0 }, heat: 2 });
+  await d.run({ cmd: 'cheat', summon: 'police' });
+  await d.wait(1.0);
+  await d.still('checkpoint_stop');
+  const s2 = (await d.run({ cmd: 'observe' })).obs!;
+  log.push(`checkpoint_stop: heat=${s2.heat} vehicles=${s2.nearby.vehicles.length}`);
+
+  await d.caption('Night checkpoint: stepping out as officer dismounts');
+  await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.wait(2.2);
+  await d.still('police_dismount');
+  const s3 = (await d.run({ cmd: 'observe' })).obs!;
+  log.push(`police_dismount: mode=${s3.player.mode} agents=${s3.nearby.agents.length}`);
+
+  await d.caption('Night checkpoint: elevated overview of bridge and skyline');
+  await d.freeCam([bridge.x + 26, bridge.topY + 14, bridge.z - bridge.widthZ * 0.5 - 24, bridge.x, bridge.topY + 1.5, bridge.z]);
+  await d.wait(0.6);
+  await d.still('night_city_overview');
+  await d.freeCam(null);
+  log.push('night_city_overview: captured');
+  return log;
+}
+
+/** Locked Smuggled Crates (#15): crack a Dockside Crate, then a Vault Crate (staged rolls), inside your own hideout */
+async function crates(d: Driver): Promise<string[]> {
+  if ((await d.run({ cmd: 'observe' })).obs!.vehicle) await d.run({ cmd: 'press', button: 'enter_exit' });
+  // indoors, out of sight of patrols: carrying contraband on the street can draw a police search mid-reel
+  const home = HARBOR_CITY.buildings.find((b) => b.id === 'bldg_hideout_bay1')!;
+  const log: string[] = [];
+  for (const [crate, seed, label] of [['crate_dockside', 4, 'Dockside Crate'], ['crate_vault', 43, 'Black-Market Vault Crate']] as const) {
+    d.rec(false);
+    await d.run({ cmd: 'cheat', teleport: { x: home.x, z: home.z, y: home.baseY, yaw: 0 }, crateSeed: seed });
+    for (const slot of ['slot_1', 'slot_2', 'slot_3'] as const) { // empty hands
+      await d.run({ cmd: 'press', button: slot });
+      await d.run({ cmd: 'press', button: 'drop' });
+    }
+    await d.run({ cmd: 'cheat', giveItem: crate });
+    await d.run({ cmd: 'cheat', giveItem: 'decrypter_key' });
+    const hands = (await d.run({ cmd: 'observe' })).obs!.player.hands as string[];
+    await d.run({ cmd: 'press', button: `slot_${hands.findIndex((h) => h.includes('Decrypter')) + 1}` as 'slot_1' });
+    await d.caption(`Crack a ${label} with a Decrypter Key`);
+    await d.wait(0.5);
+    d.rec(true);
+    await d.wait(0.6);
+    await d.run({ cmd: 'press', button: 'interact' });
+    await d.wait(8.2); // the whole reel: spin, hold and fade
+    log.push((await d.run({ cmd: 'observe' })).obs!.events.at(-1) ?? '');
+  }
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { crates, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
+  fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
 
 async function main(): Promise<void> {
