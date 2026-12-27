@@ -6729,7 +6729,7 @@ function checkImpound(h: AgentHarness): void {
 
   // the fee is clean cash at the desk; with none, nothing happens
   h.cheatTeleport(desk.x, desk.z);
-  expect(h.observe().prompt?.includes('Impound desk'), `desk prompt: ${h.observe().prompt}`);
+  expect(h.observe().prompt?.includes('Impound window'), `desk prompt: ${h.observe().prompt}`);
   h.use();
   expect(car.impounded, 'no money, no release');
   c.bankCash = IMPOUND_FEE + 100;

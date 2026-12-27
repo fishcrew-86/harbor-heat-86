@@ -81,6 +81,7 @@ import {
   bustFine,
   chargeFine,
   IMPOUND_FEE,
+  IMPOUND_WHERE,
   isIllicit,
   payImpoundFee,
   hiddenSlotCap,
@@ -4412,7 +4413,7 @@ export class GameSimulation {
     } else if (res.action === 'locked') {
       this.sandbox.pushEvent('Vehicle is locked!', 'alert');
     } else if (res.action === 'impounded' && res.vehicle) {
-      this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk to get it back.`, 'alert');
+      this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} ${IMPOUND_WHERE} to get it back.`, 'alert');
     } else if (res.action === 'no_landing' && this.wreckedBoat()) {
       this.liftFromWreck(local);
     } else if (res.action === 'no_landing') {
@@ -4665,7 +4666,7 @@ export class GameSimulation {
     const took = [...(parcel ? [parcel] : []), ...tools.map(tool => UTILITY_TOOL_SHOP[tool].label), ...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
     const fineText = fine === 0 ? 'No fine' : `Fine $${fine.toLocaleString()}${toDebt > 0 ? ` ($${toDebt.toLocaleString()} to debt)` : ' paid'}`;
     this.sandbox.pushEvent(
-      `BUSTED · Seized: ${took.length > 0 ? took.join(', ') : 'nothing'} · ${fineText}${kept.length > 0 ? ` · Kept: ${names(kept).join(', ')}` : ''}${impounded ? ` · ${impounded.label} impounded: $${IMPOUND_FEE.toLocaleString()} at the precinct desk` : lv ? ' · Released at the precinct' : ` · Back at the hideout${boatHome ? ', with your boat at the dock' : ''}`}`,
+      `BUSTED · Seized: ${took.length > 0 ? took.join(', ') : 'nothing'} · ${fineText}${kept.length > 0 ? ` · Kept: ${names(kept).join(', ')}` : ''}${impounded ? ` · ${impounded.label} impounded: $${IMPOUND_FEE.toLocaleString()} ${IMPOUND_WHERE}` : lv ? ' · Released at the precinct' : ` · Back at the hideout${boatHome ? ', with your boat at the dock' : ''}`}`,
       'alert'
     );
   }
@@ -5043,7 +5044,7 @@ export class GameSimulation {
       const atFeet = this.lootAtFeet(local);
       const trunkCar = findNearestVehicleRearTrunk(local, this.vehicles);
       if (trunkCar && atFeet) return `[E] Pick up ${atFeet.label}`;
-      if (trunkCar?.impounded) return `${trunkCar.label}: IMPOUNDED · pay $${IMPOUND_FEE.toLocaleString()} at the precinct front desk`;
+      if (trunkCar?.impounded) return `${trunkCar.label}: IMPOUNDED · pay $${IMPOUND_FEE.toLocaleString()} ${IMPOUND_WHERE}`;
       if (trunkCar) {
         const spec = VEHICLE_ARCHETYPES[trunkCar.archetype];
         // name the action [E] will actually do: load what is in hand, take the last load out, or open the doors
