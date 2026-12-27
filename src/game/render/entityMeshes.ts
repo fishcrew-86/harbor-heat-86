@@ -20,7 +20,8 @@ import { createKeyRack } from './keyRackMesh';
 import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
 import { createRatPen, type RatPenModel } from './ratPenMesh';
-import { loadParcel } from './deadDrop';
+import { createParcel } from './deadDrop';
+import { isParcel } from '../sim/storeParcel';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -108,6 +109,8 @@ export interface ItemRig {
   syncPrinter?: PrinterModel['sync'];
   syncRats?: RatPenModel['syncRats'];
   gun?: GunModel;
+  /** Its paint is shared and lights itself a little: no extra glow in a trunk */
+  ownLight?: boolean;
 }
 
 function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshStandardMaterial {
@@ -833,7 +836,8 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { freightCargo?: FreightCargo }): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
+  if (item.kind === 'street_package' || isParcel(item)) return createParcel(item.category === 'bulk');
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
   if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
@@ -912,13 +916,6 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
       part(0.14, 0.014, 0.014, -0.03, -0.028, side * 0.173, 0x2b3033);
       part(0.05, 0.09, 0.03, 0, 0.165, side * 0.2, 0x9aa3a8, 0.35); // latch
     }
-  } else if (item.kind === 'street_package') {
-    // the dead-drop parcel at half size; an item rests 0.14 m above the ground
-    loadParcel().then((parcel) => {
-      parcel.scale.setScalar(0.5);
-      parcel.position.y = -0.14;
-      root.add(parcel);
-    }).catch((error) => console.warn('Street package model unavailable', error));
   } else if (item.kind === 'vault_duffel') {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.42), flatMat(0x1f2937, 0.85));
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));

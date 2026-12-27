@@ -7,6 +7,7 @@ import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
+import { isParcel, StoreParcel } from './storeParcel';
 import { checkout, homeDock, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
 import { FleetRun } from './fleet';
@@ -148,6 +149,7 @@ import {
   loadItemIntoVehicleTrunk,
   loadOrUnloadVehicleTrunk,
   cabinRefusal,
+  cargoOwner,
   whyNotInTrunk,
   spillOneItemOnImpact,
   stepWorldItems,
@@ -280,7 +282,6 @@ export function repairCost(v: { health: number; maxHealth: number; disabled: boo
 }
 
 /** A van this close to your hideout's walls can unload: it takes in both of the home's parking spaces */
-const HOME_UNLOAD_M = 9;
 
 /** Metres the on-foot camera sits behind the player (cameraRig.ts FOOT_BOOM_BACK) */
 const CHASE_CAMERA_BACK = 4.4;
@@ -554,6 +555,8 @@ export class GameSimulation {
   public taxi: TaxiShift | null = null;
   /** Customers texting the burner phone (#3) */
   public readonly streetOrders = new StreetOrderRuns(this);
+  /** The parcel of the laptop order, from the Dead-Drop to your home (#672) */
+  public readonly storeParcel = new StoreParcel(this);
 
   public taxiAction(action: TaxiAction) {
     this.dispatchCommand(this.localPlayerId, { type: 'taxi', payload: action });
@@ -1015,78 +1018,11 @@ export class GameSimulation {
   }
 
   public routeOrder(): void {
-    const o = this.career.order;
-    if (!o) return;
-    const { x, z } = resolveCityPlacementVec3(this.city, o.carrier ? 'hideout' : o.drop);
-    this.setPinnedWaypoint({ label: o.carrier ? 'DELIVERY · Hideout' : DROP_LABEL, x, z });
-  }
-
-  private stepOrder(dt: number): void {
-    const o = this.career.order;
-    // Recover orders already in transit when the buyer moves to an island.
-    if (o?.bulky && isDockHome(this.career)) {
-      o.bulky = false;
-      if (o.carrier) o.carrier = this.getLocalAgent().id;
-      this.routeOrder();
-    }
-    if (o?.bulky && o.carrier && !this.vehicles.some(v => v.id === o.carrier && !v.impounded && !v.disabled)) {
-      o.carrier = null;
-      this.routeOrder();
-      this.sandbox.pushEvent('Delivery vehicle unavailable. Collect the parcel again at the Dead-Drop.', 'info');
-    }
-    if (!o || o.remaining <= 0) return;
-    const before = Math.ceil(o.remaining);
-    o.remaining = Math.max(0, o.remaining - dt);
-    if (!o.remaining) this.sandbox.pushEvent(`${o.label} ready at ${DROP_LABEL}${o.bulky ? ' · bring a van' : ''}`, 'gold');
-    if (before !== Math.ceil(o.remaining)) saveCareerToStorage(this.career);
-  }
-
-  private orderAction(me: AgentState) {
-    const o = this.career.order;
-    if (!o) return null;
-    if (o.carrier) {
-      const home = this.city.buildings.find(b => b.id === this.career.activeHideoutId);
-      if (!home) return null;
-      if (o.bulky) {
-        if (me.vehicleId !== o.carrier || Math.hypot(me.pos.x - home.x, me.pos.z - home.z) > Math.max(home.width, home.depth) / 2 + HOME_UNLOAD_M) return null;
-      } else if (me.vehicleId || me.insideBuildingId !== home.id) return null;
-      return { prompt: `[E] Unpack ${o.label} at home`, allowed: true, blocked: this.unpackBlocked(o, me) };
-    }
-    const drop = resolveCityPlacementVec3(this.city, o.drop);
-    if (distXZ(me.pos, drop) > 5 || Math.abs(me.pos.y - drop.y) > 3) return null;
-    if (o.remaining > 0) return { prompt: `Dead-Drop · ${Math.ceil(o.remaining)}s until delivery`, allowed: false };
-    const car = this.getLocalVehicle();
-    if (o.bulky && (car?.disabled || !isHauler(car?.archetype))) return { prompt: 'Dead-Drop · bring a pickup, van or box truck', allowed: false };
-    return { prompt: `[E] Collect ${o.label} · ${o.illicit ? 'illicit' : 'legal'}`, allowed: true };
+    this.storeParcel.route();
   }
 
   public interactOrder(): boolean {
-    const me = this.getLocalAgent();
-    const o = this.career.order;
-    const action = this.orderAction(me);
-    if (!o || !action) return false;
-    if (action.blocked) {
-      // Let [E] through: what's in the way (moving cargo, the gun on the floor) is often sorted out with it (#479)
-      this.sandbox.pushEvent(action.blocked, 'info');
-      return false;
-    }
-    if (!action.allowed) {
-      this.sandbox.pushEvent(action.prompt, 'info');
-    } else if (!o.carrier) {
-      o.carrier = o.bulky ? me.vehicleId : me.id;
-      this.routeOrder();
-      saveCareerToStorage(this.career);
-      this.sandbox.pushEvent(`Collected ${o.label} · ${o.bulky ? 'drive this vehicle home' : 'step inside your hideout'} and press [E].`, 'gold');
-    } else {
-      this.unpackDelivery();
-    }
-    return true;
-  }
-
-  private clearOrder(): void {
-    delete this.career.order;
-    const label = this.career.pinnedWaypoint?.label;
-    if (label === DROP_LABEL || label === 'DELIVERY · Hideout') this.career.pinnedWaypoint = null;
+    return this.storeParcel.interact();
   }
 
   /** The gun an ammo or suppressor order is for */
@@ -1101,6 +1037,7 @@ export class GameSimulation {
       return o.product !== 'mask' && equippedTools(me.utilityBelt).length >= BELT_SLOTS && !this.lockerStatus().placed ? 'Place your Tool Locker to unpack this tool.' : null;
     }
     const kind = this.orderGun(o);
+    if (!kind && isGun(o.product as ItemKind) && !me.slots.some((id) => !id || this.items.some((i) => i.id === id && isParcel(i)))) return `Free a hand to unpack the ${o.label}.`;
     if (!kind || this.carriedGun(me, kind)) return null;
     const owned = this.career.guns?.some((g) => g.kind === kind) || this.career.storedGear.some((g) => 'gun' in g && g.gun.kind === kind);
     return owned ? `Carry your ${GUNS[kind].shortLabel} to unpack this order.` : null; // a lost gun gets a refund
@@ -1109,6 +1046,7 @@ export class GameSimulation {
   private unpackDelivery(): void {
     const c = this.career, me = this.getLocalAgent(), order = c.order!;
     const { product, label } = order;
+    this.storeParcel.remove(); // what comes out of it may need the hand
     let where = ' · [B] place from inventory';
     const furniture = furnishings.find(item => item.kind === product);
     if (furniture) {
@@ -1134,7 +1072,7 @@ export class GameSimulation {
           const refund = order.price ?? (accessory ? GUNS[kind].suppressorCost ?? 0 : GUNS[kind].ammoCost);
           if (order.dirty ?? true) c.dirtyCash += refund;
           else c.cleanCash += refund;
-          this.clearOrder();
+          this.storeParcel.clear();
           saveCareerToStorage(c);
           this.sandbox.pushEvent(`Sent back ${label}: you no longer own a ${GUNS[kind].shortLabel}. Refunded $${refund.toLocaleString()}.`, 'success');
           return;
@@ -1147,14 +1085,11 @@ export class GameSimulation {
       } else {
         const gun = createItem(kind, me.pos);
         this.items.push(gun);
-        if (!giveItemToAgent(me, gun)) {
-          Object.assign(gun, { pos: { ...me.pos, y: me.pos.y + .5 }, grounded: false });
-          where = ' · hands full, it fell at your feet';
-        }
+        giveItemToAgent(me, gun); // unpackBlocked sees to a free hand
       }
       this.syncGuns();
     }
-    this.clearOrder();
+    this.storeParcel.clear();
     saveCareerToStorage(c);
     this.sandbox.pushEvent(`Delivered ${label}${where}`, 'success');
   }
@@ -1736,7 +1671,7 @@ export class GameSimulation {
   private spawnContractCargo() {
     // The depot replaces all contract pallets on reload or replacement, including stored loads.
     for (const [id, cargo] of Object.entries(this.career.storedRoadCars)) {
-      this.career.storedRoadCars[id] = cargo.filter(item => !item.freightJobId);
+      this.career.storedRoadCars[id] = cargo.filter(item => !item.freightJobId || isParcel(item));
     }
     const job = this.career.activeFreightJob;
     if (!job || job.kind !== 'pallet') return;
@@ -2260,7 +2195,7 @@ export class GameSimulation {
     }
     const activeId = local.slots[local.activeSlot];
     const held = activeId ? this.items.find((i) => i.id === activeId && !i.consumed) : null;
-    if (held?.movingOwner) {
+    if (held?.movingOwner || isParcel(held)) {
       this.sandbox.pushEvent('Press [E] to unpack before placing items.', 'info');
       return false;
     }
@@ -2540,6 +2475,8 @@ export class GameSimulation {
     };
     const local = this.getLocalAgent();
     const took: ItemKind[] = [];
+    const lostTools: string[] = [];
+    let parcelTaken = false;
     const seize = (item: ItemEntity | undefined) => {
       if (!item || item.consumed || !isIllicit(item.kind)) return false;
       item.consumed = true;
@@ -2548,7 +2485,10 @@ export class GameSimulation {
       if (item.placedHideoutItemId) {
         this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.id !== item.placedHideoutItemId);
       }
-      took.push(item.kind);
+      if (isParcel(item)) {
+        parcelTaken = true;
+        lostTools.push(item.label);
+      } else took.push(item.kind);
       return true;
     };
     for (const item of this.items) if (!item.holderId && !item.inVehicleTrunkId && inRaidArea(item.pos)) seize(item);
@@ -2562,7 +2502,7 @@ export class GameSimulation {
       took.push(x.kind);
       return false;
     });
-    const lostTools: string[] = [];
+    if (parcelTaken) this.storeParcel.clear();
     this.career.storedGear = this.career.storedGear.filter(g => {
       if (lockerProtected || g.hidden) return true;
       if ('tool' in g) {
@@ -2578,7 +2518,7 @@ export class GameSimulation {
 
     const names = [...new Set(took)].map((k) => {
       const n = took.filter((x) => x === k).length;
-      return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? k}`;
+      return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? ITEM_TEMPLATES[k]?.label ?? k}`;
     });
     const lost = [...lostTools, ...names, ...(cash > 0 ? [`$${cash.toLocaleString()} dirty from the stash`] : [])];
     const kept = hiddenCount(this.career) > 0 || this.career.safeDirtyCash > 0 ? ' · Hidden storage untouched' : '';
@@ -2960,12 +2900,6 @@ export class GameSimulation {
       this.career.placedHideoutItems.push({ id: 'desk', hideoutId: home.id, kind: 'laptop', value: 0, ...laptopSlot(home) });
       this.career.laptopGranted = true;
     }
-    // Traffic vehicles do not persist. Return a stranded parcel to the same drop for free.
-    const order = this.career.order;
-    if (order?.carrier && order.bulky) {
-      order.carrier = null;
-      this.routeOrder();
-    }
     // Moving cargo comes back from career.moving. Older saves also listed it here, which left empty boxes (#477).
     // The same goes for freight pallets: the depot puts a job's load out again.
     this.career.placedHideoutItems = this.career.placedHideoutItems.filter((p) => p.kind !== 'moving_box' && p.kind !== 'moving_crate' && p.kind !== 'freight_pallet');
@@ -3000,6 +2934,7 @@ export class GameSimulation {
       this.items.push(gun);
       giveItemToAgent(localAgent, gun);
     }
+    this.storeParcel.recover(false);
     const scooped = this.career.scoopedLitter;
     this.collectedLitterIds = new Set(scooped?.week === this.career.week && scooped.day === this.career.day ? scooped.ids : []);
     this.lastLitterResetDay = this.career.day;
@@ -3453,7 +3388,8 @@ export class GameSimulation {
         const car = this.getLocalVehicle();
         const held = getActiveItem(local, this.items);
         const offence = car && !VEHICLE_ARCHETYPES[car.archetype].air && (car.isStolen || Math.abs(car.speed) > 22 || this.ramUntil > this.elapsedSec);
-        const loot = !car && held && isIllicit(held.kind) && !isGun(held.kind) && held.kind !== 'cash_dirty';
+        const loot = !car && held && isIllicit(held.kind) && !isParcel(held) && // a taped box: only a search finds what's in it
+          !isGun(held.kind) && held.kind !== 'cash_dirty';
         const chance = this.elapsedSec >= this.zoneRollAt && (!car || !VEHICLE_ARCHETYPES[car.archetype].air)
           ? inspectionChance(this.city, local.pos, hour, this.perception.zones.some(z => distXZ(local.pos, z.pos) <= z.radius))
           : 0;
@@ -3495,7 +3431,7 @@ export class GameSimulation {
     if (this.career.hideoutRaidAtSec !== null && this.career.dayTimeSec >= this.career.hideoutRaidAtSec) this.runHideoutRaid();
     this.printerSaveSec += dt;
     const printing = this.printerSaveSec >= PRINTER_SAVE_SEC && this.career.placedHideoutItems.some((p) => p.printer?.status === 'printing' || p.ratPen?.status === 'breeding');
-    this.stepOrder(dt);
+    this.storeParcel.step(dt);
     this.stepGunSave(dt);
     const fleetChanged = this.syncVehicleCondition();
     if (this.syncLoosePrinters() || printing || fleetChanged) {
@@ -3803,7 +3739,7 @@ export class GameSimulation {
     if (!local.vehicleId) {
       for (let i = 0; i < local.slots.length; i++) {
         const it = local.slots[i] ? this.items.find((x) => x.id === local.slots[i]) : undefined;
-        if (!it || !isIllicit(it.kind)) continue;
+        if (!it || !isIllicit(it.kind) || isParcel(it)) continue; // an order you paid for stays yours
         it.consumed = true;
         it.holderId = null;
         local.slots[i] = null;
@@ -4341,7 +4277,7 @@ export class GameSimulation {
   private nearestLoose(local: AgentState, reach = 3.6): ItemEntity | undefined {
     if (local.vehicleId) return undefined;
     return this.items
-      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && (!i.movingOwner || i.movingOwner === local.id) && !this.skipPickup(local, i) && distXZ(local.pos, i.pos) < reach && Math.abs(local.pos.y - i.pos.y) < 2.2 && !walledOff(local.pos, i.pos, this.solidColliders))
+      .filter((i) => !i.holderId && !i.inVehicleTrunkId && !i.consumed && (!cargoOwner(i) || cargoOwner(i) === local.id) && !this.skipPickup(local, i) && distXZ(local.pos, i.pos) < reach && Math.abs(local.pos.y - i.pos.y) < 2.2 && !walledOff(local.pos, i.pos, this.solidColliders))
       .sort((a, b) => distXZ(local.pos, a.pos) - distXZ(local.pos, b.pos))[0];
   }
 
@@ -4638,19 +4574,13 @@ export class GameSimulation {
     this.policeStop = null;
     this.nextStopCheck = this.elapsedSec + 20;
     const ids = [...local.slots, ...(car?.trunkSlots ?? [])];
-    if (this.carriedContraband(local) || this.career.dirtyCash > 0 || this.illegalTools(local).length || this.items.some(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind))) {
+    if (this.career.dirtyCash > 0 || this.illegalTools(local).length || this.items.some(i => ids.includes(i.id) && !i.consumed && isIllicit(i.kind))) {
       this.triggerBusted(local);
     } else this.sandbox.pushEvent('Search clear. Free to go.', 'success');
   }
 
-  private carriedContraband(me: AgentState): boolean {
-    const o = this.career.order;
-    return !!o?.illicit && !!o.carrier && (o.carrier === me.id || o.carrier === me.vehicleId);
-  }
-
   private triggerBusted(local: AgentState): void {
-    const parcel = this.carriedContraband(local) ? this.career.order?.label : null;
-    if (parcel) this.clearOrder();
+    let parcel: string | null = null;
     this.policeStop = null;
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
@@ -4661,6 +4591,10 @@ export class GameSimulation {
       it.consumed = true;
       it.holderId = null;
       it.inVehicleTrunkId = null;
+      if (isParcel(it)) {
+        parcel = it.label;
+        return true;
+      }
       seized.push(it.kind);
       if (it.kind === 'cash_dirty') seizedBundles += it.value;
       return true;
@@ -4708,6 +4642,7 @@ export class GameSimulation {
       boatHome = this.returnDockBoat();
     }
 
+    if (parcel) this.storeParcel.clear(); // seized with what was in it
     const seizedDirty = this.career.dirtyCash;
     this.career.dirtyCash = 0;
     const tools = this.illegalTools(local);
@@ -4732,7 +4667,7 @@ export class GameSimulation {
     const names = (kinds: ItemKind[]) =>
       [...new Set(kinds)].map((k) => {
         const n = kinds.filter((x) => x === k).length;
-        return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? k}`;
+        return `${n > 1 ? `${n}× ` : ''}${ITEM_TEMPLATES[k]?.shortLabel ?? ITEM_TEMPLATES[k]?.label ?? k}`;
       });
     const dirtyTaken = seizedDirty + seizedBundles;
     const took = [...(parcel ? [parcel] : []), ...tools.map(tool => UTILITY_TOOL_SHOP[tool].label), ...names(seized.filter((k) => k !== 'cash_dirty')), ...(dirtyTaken > 0 ? [`$${dirtyTaken.toLocaleString()} dirty`] : [])];
@@ -4983,7 +4918,7 @@ export class GameSimulation {
       return `PLACEMENT MODE: ${p.label} [${snapTxt}]${p.valid ? '' : ' · BLOCKED'} · [E]/Click Place · [R] Rotate · [G] Snap · [ / ] Cycle · [B]/Esc Cancel`;
     }
 
-    const street = this.streetOrders.prompt(local);
+    const street = this.streetOrders.prompt(local) ?? this.storeParcel.handsFull(local);
     if (!street || street.startsWith('[E]')) return street ?? this.promptBesideOrders(local);
     // no free hand for the package: [E] still does whatever else is here, so say that first
     const other = this.promptBesideOrders(local);
@@ -5018,7 +4953,7 @@ export class GameSimulation {
   }
 
   private promptBesideOrders(local: AgentState): string | null {
-    const delivery = this.orderAction(local);
+    const delivery = this.storeParcel.prompt(local);
     if (delivery && !delivery.blocked) return delivery.prompt;
     const ride = this.rideAlong.prompt(local, this.carsInReach(local), this.items);
     if (this.rideAlong.ride) return ride;
@@ -5182,7 +5117,7 @@ export class GameSimulation {
       if (a.id === local.id || !a.alive || a.isPolice || a.isFleetDriver || a.botHostileToLocal) continue;
       if (this.apart(local.pos, a.pos) < 6.0) {
         const held = getActiveItem(local, this.items);
-        if (held) return `[T] Hand off ${held.label} to ${a.name}`;
+        if (held && !cargoOwner(held)) return `[T] Hand off ${held.label} to ${a.name}`;
       }
     }
 
