@@ -3251,7 +3251,7 @@ const scenarios: Scenario[] = [
       reachPallet(h, pallet.id);
       h.press('interact');
       arrived(h, `rear:${vanId}`, { radius: 1.2 });
-      h.press('interact'); // opens the trunk
+      if (!h.sim.vehicles.find((v) => v.id === vanId)!.trunkOpen) h.press('interact'); // opens the trunk if not auto-opened
       h.press('interact'); // loads the held pallet
       arrived(h, vanId, { radius: 2.5 });
       h.press('enter_exit');
@@ -6723,7 +6723,7 @@ function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void
   h.press('interact');
   expect(h.observe().player.hands.some((s) => s.includes('Freight Pallet')), 'pallet not in hands');
   arrived(h, `rear:${vehicleId}`, { radius: 1.2 });
-  h.press('interact'); // opens the trunk
+  if (!h.sim.vehicles.find((v) => v.id === vehicleId)!.trunkOpen) h.press('interact'); // opens the trunk if not auto-opened
   h.press('interact'); // loads the held pallet
   expect(h.sim.vehicles.find((v) => v.id === vehicleId)!.trunkSlots.length === 1, `pallet not loaded in trunk: ${h.observe().events}`);
   arrived(h, vehicleId, { radius: 2.5 });
