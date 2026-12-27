@@ -126,7 +126,7 @@ export function interiorFloor(b: BuildingDef): FootSurface {
 function deckSurface(id: string): FootSurface | 'interior' {
   if (/_lawn$|_green$/.test(id)) return 'grass';
   if (/dock|boardwalk|slip_\d|promenade|harbor_walk|harbor_link/.test(id)) return 'boardwalk';
-  if (/catwalk|escape|stair|canopy|walkover|foundry_link|guard_tower/.test(id)) return 'metal';
+  if (/catwalk|escape|stair|works_landing|canopy|walkover|foundry_link|guard_tower/.test(id)) return 'metal';
   if (/upper|mezzanine|balcony|gallery|manager|wing/.test(id)) return 'interior';
   return 'pavement'; // sidewalks, parking decks, aprons, roofs and terraces
 }
@@ -147,7 +147,7 @@ export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
   const deck = city.decks.find((d) => d.id === hit.surfaceId);
   if (deck) {
     const s = deckSurface(deck.id);
-    return s === 'interior' ? indoors() : s;
+    return s === 'interior' || (inside && (s === 'grass' || s === 'pavement')) ? indoors() : s; // a lawn or a slab runs on under the house
   }
   if (inside) return indoors();
   if (hit.surfaceId === 'ground') {
