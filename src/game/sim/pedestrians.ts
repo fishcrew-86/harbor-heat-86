@@ -10,6 +10,7 @@ export interface TrafficBody {
   vel: Vec3;
   radius: number;
   reserved?: Crosswalk;
+  alsoReserved?: Crosswalk;
   vehicle?: { yaw: number; width: number };
 }
 
@@ -72,6 +73,8 @@ interface Walker extends Pedestrian {
   stalled: number;
   anchor: Vec3;
   trail: Vec3[];
+  /** The nearest they have been to the next point of their path, and for how long they have come no nearer */
+  closest?: { to: Vec3; gap: number; sec: number };
   path: Vec3[];
   search?: ReturnType<NavProvider['requestPath']>;
   pending: number;
@@ -142,9 +145,9 @@ const carComing = (p: Vec3, q: Vec3, cars: TrafficBody[], ahead = true) => cars.
 // Swept vehicle footprint against the entire crossing, including approaching traffic.
 export function crossingBusy(crossing: Crosswalk, cars: TrafficBody[], y: number) {
   const { strip } = crossing;
-  return cars.some(({ pos, vel, radius, reserved }) => {
+  return cars.some(({ pos, vel, radius, reserved, alsoReserved }) => {
     if (Math.abs(pos.y - y) > 2.5) return false;
-    if (reserved === crossing) return true;
+    if (reserved === crossing || alsoReserved === crossing) return true;
     let enter = 0, exit = 2.5;
     for (const axis of ['x', 'z'] as const) {
       const min = strip[`${axis}0`] - radius, max = strip[`${axis}1`] + radius;
@@ -664,6 +667,12 @@ export class PedestrianPopulation {
       return;
     }
     const goal = w.path[0], remaining = distance(p, goal);
+    // Two people can sidestep each other for ever without standing still: one that gets no nearer goes somewhere else
+    if (w.closest?.to !== goal || remaining < w.closest.gap - 0.3) w.closest = { to: goal, gap: remaining, sec: 0 };
+    else if (w.state !== 'waiting' && (w.closest.sec += dt) > 3) {
+      Object.assign(w, { path: [], closest: undefined, state: 'idle', speed: 0, stalled: 0, pause: this.random() });
+      return;
+    }
     let heading = Math.atan2(goal.x - p.x, goal.z - p.z);
     const crossing = this.nav.crossingAt(p.x, p.z);
     // Pick a passing line before contact. Keep opposite directions on opposite
