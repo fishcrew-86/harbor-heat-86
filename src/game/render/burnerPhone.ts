@@ -292,7 +292,7 @@ export class BurnerPhone {
         <p>Van or truck · Damage cuts pay. Curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(townHours(s.townClock)) ? " (included)" : ""}.</p>
         ${job ? '<p>Select twice to replace · Journal to repin.</p>' : ''}
         ${rows}
-        <p>Late or over budget? −10% each unless listed.</p>
+        <p>Late, or a longer drive than listed? −10% each unless listed.</p>
         </div>`;
       if (s.taxi) {
         body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'
@@ -313,7 +313,7 @@ export class BurnerPhone {
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
-        + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even masked.</p>';
+        + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. </p><p>Exposure: what the police know about you. Seized goods raise it, even masked. The higher it is, the likelier a hideout raid. A legal job or a quiet day takes 1 off.</p>';
     } else if (app === 'Texts') {
       const hour = townHours(s.townClock);
       const thread = textThread(c, this.city, hour, hauling);

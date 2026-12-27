@@ -111,3 +111,26 @@ export const FIRST_CONTROLS: ControlRow[] = [
   { keys: ['M'], does: 'City map' },
   { keys: ['Esc'], does: 'Menu and all controls' },
 ];
+
+/** The [H] card: every key above on one page, so a few rows hold more than one */
+export const QUICK_CARD: ControlRow[] = [
+  { keys: ['W', 'A', 'S', 'D'], does: 'Walk, drive and steer' },
+  { keys: ['Mouse'], does: 'Look around. Click the game once first, Esc lets the mouse go' },
+  { keys: ['Shift', 'Space'], does: 'On foot: Sprint / Jump. In a car: Space is the handbrake' },
+  { keys: ['E'], does: 'Use, pick up, open, get in and out, start a heist. In a screen: its main button. Hold it to rob someone at gunpoint' },
+  { keys: ['I'], does: 'Behind a vehicle: open its trunk' },
+  { keys: ['1', '2', '3'], does: 'Switch hand slot' },
+  { keys: ['G', 'T'], does: 'Drop what you hold / Hand it to someone close' },
+  { keys: ['X'], does: 'Hold to put your mask on, for guns and heists. It comes off inside your hideout' },
+  { keys: ['Left', 'Right click'], does: 'Mask on: Fire / Hold to aim' },
+  { keys: ['R', 'Q'], does: 'With a gun: Reload / Fit or remove the suppressor' },
+  { keys: ['R'], does: 'In a vehicle: back to your last safe spot (only at Heat 0)' },
+  { keys: ['K'], does: 'In a car: lock or unlock the doors' },
+  { keys: ['Alt'], does: 'In a vehicle: hold to look around' },
+  { keys: [',', '.'], does: 'In a vehicle: change radio station. Volume: phone, Radio' },
+  { keys: ['W', 'S', '↑', '↓'], does: 'Plane: engine power / Nose up and down. A, D turn, G drops a crate, Space brakes' },
+  { keys: ['W', 'S', 'Space'], does: 'Boat: throttle and reverse / Tighter turn. E steps off at a dock' },
+  { keys: ['B'], does: 'In your hideout: place items. [ and ] pick, R turns, G snaps, E puts it down' },
+  { keys: ['P', 'M', 'C'], does: 'Phone / City map / Camera' },
+  { keys: ['F11', 'Esc'], does: 'Full screen / Menu, with every key by vehicle' },
+];
