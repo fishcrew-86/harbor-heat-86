@@ -547,6 +547,8 @@ export class GameSimulation {
   private knownTips: string[] = [];
   private chopShopCooldownSec = 0;
   private carsStolen = 0;
+  /** Vehicle ID whose trunk was just manually closed with [E]; skips auto-open until leaving rear reach */
+  private suppressedAutoOpenTrunkId: string | null = null;
   /** Sim time until which a second Accept replaces the active contract (asked to confirm first) */
   private replaceContractUntil = 0;
   /** The screens that usable items open with [E] (#542) */
@@ -740,6 +742,7 @@ export class GameSimulation {
     this.policeStop = null;
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = this.shovedUntil = 0;
     this.activeHeist = null;
+    this.suppressedAutoOpenTrunkId = null;
     this.players.clear();
     const loaded = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(loaded, this.city);
@@ -4253,7 +4256,10 @@ export class GameSimulation {
             return;
           }
         }
+        const wasOpen = trunkCar.trunkOpen;
         const res = loadOrUnloadVehicleTrunk(local, trunkCar, this.items);
+        if (wasOpen && !trunkCar.trunkOpen) this.suppressedAutoOpenTrunkId = trunkCar.id;
+        else if (trunkCar.trunkOpen && this.suppressedAutoOpenTrunkId === trunkCar.id) this.suppressedAutoOpenTrunkId = null;
         this.sandbox.pushEvent(res.message, res.ok ? 'gold' : 'alert');
         return;
       }
@@ -4999,9 +5005,12 @@ export class GameSimulation {
   }
 
   private stepAutoOpenTrunk(local: AgentState): void {
-    if (!local.alive || local.vehicleId || this.placementPreview?.active || this.lootAtFeet(local)) return;
-    const rearCar = findNearestVehicleRearTrunk(local, this.carsInReach(local));
-    if (!rearCar || rearCar.trunkOpen || rearCar.impounded || rearCar.locked || rearCar.driverId || Math.abs(rearCar.speed) >= 0.5) return;
+    const rearCar = local.alive && !local.vehicleId ? findNearestVehicleRearTrunk(local, this.carsInReach(local)) : null;
+    if (this.suppressedAutoOpenTrunkId && rearCar?.id !== this.suppressedAutoOpenTrunkId) {
+      this.suppressedAutoOpenTrunkId = null;
+    }
+    if (!rearCar || rearCar.id === this.suppressedAutoOpenTrunkId || this.placementPreview?.active || this.lootAtFeet(local)) return;
+    if (rearCar.trunkOpen || rearCar.impounded || rearCar.locked || rearCar.driverId || Math.abs(rearCar.speed) >= 0.5) return;
     const active = getActiveItem(local, this.items);
     const carrying = Boolean(active && !isGun(active.kind));
     const moving = Math.hypot(local.vel.x, local.vel.z) > 0.25;
@@ -5021,6 +5030,7 @@ export class GameSimulation {
     const v = this.nearTrunkVehicle(local);
     if (!v) return false;
     v.trunkOpen = true;
+    if (this.suppressedAutoOpenTrunkId === v.id) this.suppressedAutoOpenTrunkId = null;
     this.screens.openTrunk(v);
     return true;
   }

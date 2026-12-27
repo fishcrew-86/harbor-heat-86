@@ -104,4 +104,32 @@ export const trunkAutoOpenScenarios: { name: string; run: (h: AgentHarness) => v
       expect(!van.trunkOpen, 'trunk must not auto-open through a wall');
     },
   },
+  {
+    name: 'trunk (#673): closing a trunk with [E] keeps it closed while walking away, then walking back up auto-opens it',
+    run: (h) => {
+      const me = h.sim.getLocalAgent();
+      if (me.vehicleId) h.press('enter_exit');
+      emptyHands(h);
+      const van = h.sim.vehicles.find((v) => (v.archetype === 'truck' || v.archetype === 'van') && !v.driverId && !v.impounded && !v.locked)!;
+      van.trunkOpen = true;
+      van.trunkSlots = [];
+      const spot = behindSpot(van, 1.0);
+      h.cheatTeleport(spot.x, spot.z, spot.y, van.yaw + Math.PI);
+
+      h.press('interact');
+      expect(!van.trunkOpen, 'pressing [E] behind an open empty trunk should close it');
+      expect(h.observe().events.some((e) => e.includes('Closed')), 'expected Closed trunk message after [E]');
+
+      h.hold({ turnDeg: 180 }, 0.05);
+      h.hold({ throttle: 1 }, 0.3);
+      expect(!van.trunkOpen, 'trunk must stay closed 0.3s after walking away');
+
+      h.hold({ throttle: 1 }, 2.0);
+      expect(!van.trunkOpen, 'trunk must stay closed 2s later after walking out of reach');
+
+      h.hold({ turnDeg: 180 }, 0.05);
+      h.hold({ throttle: 1 }, 2.3);
+      expect(van.trunkOpen, 'walking back up to the rear should auto-open the trunk again');
+    },
+  },
 ];
