@@ -70,6 +70,7 @@ import type {
   VehicleState,
 } from '../data/types';
 import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
+import { BotBodies, type BotBody } from './botBodies';
 import { strikeCivilians } from './civilianHits';
 import { StickUps, readTills, type Gunman, type Tills } from './stickUp';
 import { type CivilianEvent, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
@@ -206,6 +207,8 @@ export interface SimSnapshot {
   locker: ReturnType<GameSimulation['lockerStatus']>;
   pedestrians: readonly Pedestrian[];
   civilianEvents: readonly CivilianEvent[];
+  /** Killed officers, gang members and guards (#676) */
+  botBodies: readonly BotBody[];
   vehicles: VehicleState[];
   agents: AgentState[];
   items: ItemEntity[];
@@ -488,6 +491,7 @@ export class GameSimulation {
   }
   public agents: AgentState[] = [];
   public population?: PedestrianPopulation;
+  public readonly botBodies = new BotBodies();
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
   private setRolling = new Set<string>();
   /** Structures by area, for the many ground lookups of falling people */
@@ -2843,6 +2847,7 @@ export class GameSimulation {
   private spawnWorldEntities(): void {
     this.nextShiftCheck = 0;
     this.crewOnFoot.clear();
+    this.botBodies.clear();
     this.policeFleet.clear();
     this.policeRespawnTimers.clear();
     this.vehicles = [];
@@ -3382,7 +3387,8 @@ export class GameSimulation {
         // anyone off their feet in the road is something to stop for; a body on the pavement is not, nor is it waiting to cross
         const people = this.population.people.filter((p) => !p.ragdoll || !this.population!.onPavement(p.pos.x, p.pos.z));
         const fallen = people.filter((p) => p.ragdoll || p.state === 'returning' || p.state === 'stumbling')
-          .map((p) => ({ pos: p.pos, vel: { x: 0, y: 0, z: 0 }, radius: p.ragdoll ? 0.9 : 0.4 }));
+          .map((p) => ({ pos: p.pos, vel: { x: 0, y: 0, z: 0 }, radius: p.ragdoll ? 0.9 : 0.4 }))
+          .concat(this.botBodies.bodies.filter((b) => !this.population!.onPavement(b.pos.x, b.pos.z)).map((b) => ({ pos: b.pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.9 })));
         fleet.step(dt, people.map((p) => p.pos).concat(bodies), cars.concat(fallen, bodies.map(pos => ({
           pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
         }))));
@@ -3415,6 +3421,7 @@ export class GameSimulation {
       }
       this.stepCivilians(local, observers, bodies, cars, footColliders, dt);
     }
+    this.botBodies.step(dt, this.agents, () => this.ragdollWorld(footColliders), this.seenFrom([local.pos, ...[...this.roomSync.peers.values()].map((p) => p.pos)]));
 
     // 6. Step active timed Heist (Lockpick / Keycard / Bank Vault Drill)
     this.stepActiveHeist(local, dt);
@@ -3647,7 +3654,10 @@ export class GameSimulation {
     for (let i = 0; i < spec.pellets; i++) {
       const hit = this.castBullet(rayWorld, local, origin, strayed(dir, spread, i, spec.pellets, this.shotSeq), minDist, spec.range);
       hits.push(hit);
-      if (hit.kind === 'agent' && hit.agent) damage.set(hit.agent, (damage.get(hit.agent) ?? 0) + spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1));
+      if (hit.kind === 'agent' && hit.agent) {
+        damage.set(hit.agent, (damage.get(hit.agent) ?? 0) + spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1));
+        this.botBodies.struck(hit.agent.id, hit.point, dir);
+      }
       if (hit.civilian) {
         const wound = wounds.get(hit.civilian.id) ?? { damage: 0, point: hit.point };
         wound.damage += spec.damage * (suppressed ? SUPPRESSED_DAMAGE : 1);
@@ -3842,31 +3852,44 @@ export class GameSimulation {
       if (v.driverId === local.id) this.setRolling.add(v.id);
       else if (v.driverId || Math.hypot(v.vel.x, v.vel.z) < 0.3) this.setRolling.delete(v.id);
     }
-    const bodiesOfCars = this.vehicles.filter((v) => !v.impounded).map((v) => {
+    const world = this.ragdollWorld(boxes);
+    const strikers = this.carBodies().map((c) => ({ ...c, byPlayer: this.setRolling.has(c.id) })).filter((c) => c.byPlayer);
+    strikeCivilians(pop, strikers, dt);
+    pop.step(dt, observers, bodies, cars, world, this.seenFrom(observers));
+    for (const { byPlayer } of pop.takeDeaths()) if (byPlayer) this.addCrimeHeat(1, 'Civilian killed!');
+  }
+
+  private carBodies() {
+    return this.vehicles.filter((v) => !v.impounded).map((v) => {
       const spec = VEHICLE_ARCHETYPES[v.archetype];
-      return { id: v.id, byPlayer: this.setRolling.has(v.id), pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
+      return { id: v.id, pos: v.pos, vel: v.vel, yaw: v.yaw, width: spec.width, length: spec.length, height: spec.height, mass: spec.mass * VEHICLE_KG };
     });
-    strikeCivilians(pop, bodiesOfCars.filter((c) => c.byPlayer), dt);
+  }
+
+  /** What a limp body falls on and is hit by */
+  private ragdollWorld(boxes: SolidBox[]): RagdollWorld {
     const traffic = this.traffic?.cars.map((c) => ({ pos: c.pos, vel: c.vel, yaw: c.yaw, width: 1.9, length: 4.4, height: 1.4, mass: VEHICLE_KG })) ?? [];
-    const world: RagdollWorld = {
+    return {
       // the 0.9 keeps a body beside a deck from popping up onto it; the pavement stands a little above the street
       groundAt: (x, z, y) => {
         const { y: base, isWater } = querySupportSurface(structuresNear(this.city, x, z, this.areas), x, z, y - 0.9);
-        const pavement = pop.pavementAt(x, z, y);
+        const pavement = this.population?.pavementAt(x, z, y);
         return pavement !== undefined && pavement > base && pavement <= y + 0.35 ? { y: pavement, isWater: false } : { y: base, isWater };
       },
       boxes,
-      cars: [...bodiesOfCars, ...traffic],
+      cars: [...this.carBodies(), ...traffic],
     };
+  }
+
+  /** Whether any of these people could see a spot */
+  private seenFrom(observers: Vec3[]): (p: Vec3) => boolean {
     const rays = { colliders: this.staticColliders, vehicles: [], agents: [], ignoreAgentId: null };
-    const seen = (p: Vec3) => observers.some((o) => {
+    return (p) => observers.some((o) => {
       const eye = { x: o.x, y: o.y + 1.6, z: o.z };
       const dx = p.x - eye.x, dy = p.y + 0.5 - eye.y, dz = p.z - eye.z, far = Math.hypot(dx, dy, dz);
       if (far > CIVILIAN_TUNING.sightRange) return false;
       return far < 1 || castRay(rays, eye, { x: dx / far, y: dy / far, z: dz / far }, far).kind === 'none';
     });
-    pop.step(dt, observers, bodies, cars, world, seen);
-    for (const { byPlayer } of pop.takeDeaths()) if (byPlayer) this.addCrimeHeat(1, 'Civilian killed!');
   }
 
   /** Where a tossed item comes to rest. The live item keeps its own trajectory. */
@@ -5184,6 +5207,7 @@ export class GameSimulation {
     return {
       pedestrians: [...(this.population?.people ?? []), ...this.stickUps.people()],
       civilianEvents: this.population?.events ?? [],
+      botBodies: this.botBodies.bodies,
       vehicles: this.vehicles,
       agents: this.agents,
       items: this.items,

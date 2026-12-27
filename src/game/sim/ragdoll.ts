@@ -58,8 +58,10 @@ const MASS = [5, 2, 22, 4, 4, 2, 2, 1, 1, 10, 10, 4.5, 4.5, 1.5, 1.5];
 const TOTAL_MASS = MASS.reduce((a, b) => a + b, 0);
 const INV = MASS.map((m) => 1 / m);
 export const RADIUS: readonly number[] = [0.13, 0.12, 0.12, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07, 0.12, 0.12, 0.07, 0.07, 0.07, 0.07];
+/** Every joint, in JOINTS order: across, up, forward */
+export type Pose = readonly (readonly [number, number, number])[];
 /** Standing pose at scale 1: across (the person's left is +x), up, forward. Matches the drawn body. */
-const STANDING: readonly (readonly [number, number, number])[] = [
+const STANDING: Pose = [
   [0, 1.67, 0], [0, 1.51, 0], [0, 1.25, 0.03], [0.24, 1.4, 0], [-0.24, 1.4, 0], [0.24, 1.1, -0.02], [-0.24, 1.1, -0.02],
   [0.24, 0.79, 0.03], [-0.24, 0.79, 0.03], [0.1, 0.91, 0], [-0.1, 0.91, 0], [0.1, 0.49, 0.02], [-0.1, 0.49, 0.02],
   [0.1, 0.09, 0], [-0.1, 0.09, 0],
@@ -86,9 +88,9 @@ const MAX_AWAKE = 10;
 const FLOAT_SEC = 2;
 const SINK_DEPTH = 1.2;
 
-export function standingPoints(pos: Vec3, yaw: number, scale: number): Vec3[] {
+export function standingPoints(pos: Vec3, yaw: number, scale: number, pose = STANDING): Vec3[] {
   const s = Math.sin(yaw), c = Math.cos(yaw);
-  return STANDING.map(([x, y, z]) => ({
+  return pose.map(([x, y, z]) => ({
     x: pos.x + (x * c + z * s) * scale,
     y: pos.y + y * scale,
     z: pos.z + (z * c - x * s) * scale,

@@ -496,7 +496,7 @@ const ARM_SPACE = new THREE.Matrix4();
  * body leans back a little against the weight.
  */
 export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
-  rig.root.visible = (a.alive || a.pose === 'down') && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
+  rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) {
     rig.root.userData.standing = undefined;
     syncStrap(rig, null, 0); // a seat in a boat shows the body again without coming through here
@@ -614,29 +614,19 @@ function showZipTie(rig: AgentRig, on: boolean): void {
   tie.visible = on;
 }
 
-/** Out of the fight at the Gem Exchange (#558): hands up, on their knees with their hands tied behind them, or on the floor */
+/** Out of the fight at the Gem Exchange (#558): hands up, or on their knees with their hands tied behind them */
 function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void {
   for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
     if (pose === 'handsUp') {
       arm.rotation.set(-2.75, 0, side * 0.35);
       bendElbow(arm, -0.45);
-    } else if (pose === 'tied') {
+    } else {
       arm.rotation.set(0.62, 0, side * -0.3);
       bendElbow(arm, -0.25);
-    } else {
-      arm.rotation.set(-0.2, 0, side * 0.75);
-      bendElbow(arm, -0.3);
     }
   }
   if (pose === 'handsUp') return;
-  rig.leftLeg.rotation.x = rig.rightLeg.rotation.x = pose === 'tied' ? -1.25 : 0;
-  if (pose === 'down') {
-    rig.body.position.y = 0.22;
-    rig.body.rotation.x = -Math.PI / 2;
-    rig.leftLeg.rotation.z = 0.2;
-    rig.rightLeg.rotation.z = -0.12;
-    return;
-  }
+  rig.leftLeg.rotation.x = rig.rightLeg.rotation.x = -1.25;
   for (const leg of [rig.leftLeg, rig.rightLeg]) (leg.userData.knee as THREE.Group | undefined)?.rotation.set(2.5, 0, 0);
   rig.body.position.y = -0.5; // sat back on their heels
   rig.body.rotation.x = 0.12;
