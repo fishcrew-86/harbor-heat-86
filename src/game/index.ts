@@ -66,6 +66,7 @@ import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
 import { BotBodyMeshes } from './render/botBodyMeshes';
 import { removeRig } from './render/disposeRig';
+import { createTillCard } from './render/apexPawnArt';
 import { createChopLift } from './render/chopLiftMesh';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
@@ -379,6 +380,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(doorMeshes.root);
   const chopLift = createChopLift(sim.city);
   scene.add(chopLift.root);
+  const tillCard = createTillCard(sim.city);
+  scene.add(tillCard.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
   const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
@@ -1050,6 +1053,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos, camPos);
+    tillCard.update(sim.career.ownedFrontIds);
     chopLift.update(sim.chopLift, sim.chopBusySec, cameraRig.camera.position);
     lifts.update(snap.localAgent.pos);
     cameraRig.viewPose = sim.tower.pose?.kind ?? null;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import url from '../../assets/models/loanShark.glb?url';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import { LOAN_OFFICE } from '../data/tradePlans';
+import { LOAN_OFFICE } from '../data/apexPawn';
 import type { CityConfig } from '../data/types';
 import { DOOR_W } from '../data/walkIns';
 import { createNeonSign, eraGrade } from './atmosphere';
@@ -11,7 +11,7 @@ import { nearOnly } from './nearDetail';
 /**
  * The loan shark (#317): the Blender-built desk and character (art/baku/loanShark.js) in the pawn shop's back office,
  * a neon sign over them, and two more on the street. The walls and safe round them are ordinary walk-in furniture
- * (data/tradePlans.ts), and the desk stands where its collision box does.
+ * (data/apexPawn.ts), and the desk stands where its collision box does.
  */
 const RED = 0xff3b4e;
 const FLOOR = 0.08;
