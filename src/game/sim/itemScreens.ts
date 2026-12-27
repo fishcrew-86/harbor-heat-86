@@ -144,6 +144,12 @@ export class ItemScreens {
     if (impound) {
       const at = resolveCityPlacementVec3(sim.city, 'impound_counter');
       if (flat(me.pos, at) < 3.5 && Math.abs(me.pos.y - at.y) < 2) add('precinct', 'precinct', at, false);
+      else if (me.insideBuildingId === impound.siteId) {
+        const desk = sim.city.sites.find((s) => s.id === impound.siteId)?.nodes.booking_desk;
+        if (desk && flat(me.pos, desk) < 3.5 && Math.abs(me.pos.y - desk.baseY) < 2) {
+          add('precinct', 'precinct', { x: desk.x, z: desk.z }, false);
+        }
+      }
     }
     if (bank) {
       const at = resolveCityPlacementVec3(sim.city, 'bank_counter');
@@ -505,7 +511,12 @@ export class ItemScreens {
         const car = sim.vehicles.find((v) => v.id === key && v.impounded && v.ownerId === me.id);
         if (!car) return;
         const res = payImpoundFee(c, car);
-        if (res.ok) car.impounded = false;
+        if (res.ok) {
+          car.impounded = false;
+          if (!sim.vehicles.some((v) => v.impounded && v.ownerId === me.id) && c.pinnedWaypoint?.label.startsWith('IMPOUND ·')) {
+            c.pinnedWaypoint = null;
+          }
+        }
         return sim.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'alert');
       }
 
