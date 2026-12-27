@@ -30,14 +30,14 @@ export interface PlaneCargoFactors {
  */
 export function computeCargoMassKg(
   vehicle: Pick<VehicleState, 'trunkSlots' | 'cargoMassKg'>,
-  items?: readonly Pick<ItemEntity, 'id' | 'kind' | 'consumed'>[],
+  items?: readonly Pick<ItemEntity, 'id' | 'kind' | 'consumed' | 'weightKg'>[],
 ): number {
   if (vehicle.trunkSlots.length === 0) return 0;
   if (items) {
     let total = 0;
     for (const id of vehicle.trunkSlots) {
       const it = items.find((x) => x.id === id && !x.consumed);
-      total += it ? getItemWeightKg(it.kind) : FALLBACK_SLOT_WEIGHT_KG;
+      total += it ? it.weightKg ?? getItemWeightKg(it.kind) : FALLBACK_SLOT_WEIGHT_KG;
     }
     return total;
   }
@@ -53,7 +53,7 @@ export function computeCargoMassKg(
  */
 export function computeCargoLoadRatio(
   vehicle: Pick<VehicleState, 'archetype' | 'trunkSlots' | 'cargoMassKg'>,
-  items?: readonly Pick<ItemEntity, 'id' | 'kind' | 'consumed'>[],
+  items?: readonly Pick<ItemEntity, 'id' | 'kind' | 'consumed' | 'weightKg'>[],
 ): number {
   const spec = VEHICLE_ARCHETYPES[vehicle.archetype];
   const maxKg = Math.max(1, spec?.maxCargoKg ?? FALLBACK_MAX_CARGO_KG);
@@ -87,7 +87,7 @@ export function computePlaneCargoFactors(loadRatio: number): PlaneCargoFactors {
 /** Formats the trunk/hold weight gauge (e.g. `180 / 250 kg`). */
 export function formatCargoLoadGauge(
   vehicle: Pick<VehicleState, 'archetype' | 'trunkSlots' | 'cargoMassKg'>,
-  items?: readonly Pick<ItemEntity, 'id' | 'kind' | 'consumed'>[],
+  items?: readonly Pick<ItemEntity, 'id' | 'kind' | 'consumed' | 'weightKg'>[],
 ): string {
   const spec = VEHICLE_ARCHETYPES[vehicle.archetype];
   const maxKg = Math.round(spec?.maxCargoKg ?? FALLBACK_MAX_CARGO_KG);

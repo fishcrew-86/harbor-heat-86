@@ -12,6 +12,7 @@ import { distXZ, querySupportSurface } from '../sim/math';
 import { createPopulation } from '../sim/pedestrians';
 import { RESUME_WITHIN_MS, SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
+import { giveParcel } from './storeFixture';
 import { withSavedCareer } from './saveFixture';
 
 /** Reloading within two hours puts the player back where they were, and never makes a copy of anything (#565). */
@@ -591,7 +592,7 @@ export const savedSessionScenarios = [
 
     // a big parcel in the truck stays in the truck
     const truck = p.sim.vehicles.find((v) => v.id === 'spawn_freight_truck')!;
-    p.career.order = { product: 'printer_medium', label: 'Printer', refill: false, bulky: true, illicit: true, remaining: 0, carrier: truck.id, drop: 'drop_chrome' };
+    giveParcel(p.sim, { product: 'printer_medium', label: 'Printer', refill: false, bulky: true, illicit: true, drop: 'drop_chrome' }, truck.id);
     p.reload();
     expect(p.career.order?.carrier === truck.id, 'the parcel is still aboard');
   }),

@@ -12,6 +12,7 @@ import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
+import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { fitToWindow } from './fitToWindow';
 import { icon } from './itemScreenIcons';
@@ -254,7 +255,7 @@ export class ItemScreenUI {
     }).join('');
     return `<div class="is-tabs">${tabs}</div>
       <p class="is-legend"><b>HAND</b> carry home · <b>VAN</b> load into van or truck trunk</p>
-      ${c.order ? `<p class="is-warn">One order at a time. Collect ${esc(c.order.label)} first.</p>` : ''}
+      ${c.order ? `<p class="is-warn">One order at a time. ${c.order.carrier ? 'Bring home' : 'Collect'} the ${esc(parcelName(c.order))} first.</p>` : ''}
       <div class="is-shelf">${cards}</div>`;
   }
 
@@ -268,15 +269,21 @@ export class ItemScreenUI {
       : '<div class="is-empty">Nothing to sell yet<small>Raise rats in a Rat Pen and box them up. They sell here.</small></div>';
   }
 
-  private orders({ career: { order: o } }: SimSnapshot): string {
-    if (!o) return '<div class="is-empty">No order on the way<small>Pick something in Darkweb. Parcels reach Chrome Alley in 15 seconds.</small></div>';
-    const stage = o.carrier ? 2 : o.remaining > 0 ? 0 : 1;
-    const steps = ['On its way', 'At the Dead-Drop', 'In your hands'];
-    const next = [`${Math.ceil(o.remaining)}s until it lands`, o.bulky ? 'Collect it with a van or truck' : 'Collect it in Chrome Alley', 'Take it home and press E'];
+  private orders(snap: SimSnapshot): string {
+    const o = snap.career.order;
+    const now = parcelStep(snap);
+    if (!o || !now) return '<div class="is-empty">No order on the way<small>Pick something in Darkweb. Parcels reach Chrome Alley in 15 seconds.</small></div>';
+    // a small one can go home in your hands, so its trunk step only shows while it is in one
+    const steps: [ParcelAt[], string][] = [[['coming'], 'On its way'], [['drop'], 'At the Dead-Drop']];
+    if (now.at === 'ground') steps.push([['ground'], 'On the ground']);
+    else if (o.bulky || now.at === 'hands' || !o.carrier) steps.push([['hands'], 'In your hands']);
+    if (o.bulky || now.at === 'trunk' || now.at === 'rack') steps.push([['trunk', 'rack'], 'In your vehicle']);
+    steps.push([[], 'Home']);
+    const stage = steps.findIndex(([at]) => at.includes(now.at));
     return `<div class="is-parcel">${icon('Orders', GOLD)}<div><h2>${esc(o.label)}</h2>
         ${o.illicit ? tag('ILLICIT · police can seize it', RED) : tag('LEGAL', MINT)}</div></div>
-      <ol class="is-steps">${steps.map((t, i) => `<li class="${i < stage ? 'is-done' : i === stage ? 'is-now' : ''}">${t}</li>`).join('')}</ol>
-      <p class="is-big">${next[stage]}</p>${btn('route', 'Pin it on the GPS', { cls: 'is-wide' })}`;
+      <ol class="is-steps">${steps.map(([, t], i) => `<li class="${i < stage ? 'is-done' : i === stage ? 'is-now' : ''}">${t}</li>`).join('')}</ol>
+      <p class="is-big">${esc(`${now.text} ${now.spot}${now.car && !now.spot.includes(now.car) ? ` · it is in your ${now.car}` : ''}`)}</p>${btn('route', 'Pin it on the GPS', { cls: 'is-wide' })}`;
   }
 
   private home(s: SimSnapshot): string {

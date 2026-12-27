@@ -106,7 +106,7 @@
 .is-warn { color: #ffd164; }
 .is-parcel { display: flex; align-items: center; gap: 16px; }
 .is-parcel .is-tile { width: 76px; }
-.is-steps { display: grid; grid-template-columns: repeat(3, 1fr); margin: 22px 0 10px; padding: 0; list-style: none; text-align: center; font-size: 14px; color: #8fa9b1; }
+.is-steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 22px 0 10px; padding: 0; list-style: none; text-align: center; font-size: 14px; color: #8fa9b1; }
 .is-steps li { border-top: 6px solid #2a454e; padding-top: 8px; }
 .is-steps .is-done { border-color: #66efd0; }
 .is-steps .is-now { border-color: #ffd164; color: #fff; }

@@ -43,7 +43,9 @@ export type ItemKind =
   | 'smuggle_crate'
   | 'lab_sample'
   | 'organ_cooler'
-  | 'street_package';
+  | 'street_package'
+  | 'order_parcel'
+  | 'order_parcel_illicit';
 
 export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters';
 
@@ -461,6 +463,10 @@ export interface SavedGun {
 export interface ItemEntity {
   movingOwner?: string;
   movingOrigin?: string;
+  /** What it weighs, when that isn't up to its kind: a parcel is as heavy as what is in it */
+  weightKg?: number;
+  /** Whose laptop order is in this parcel (#672) */
+  orderOwner?: string;
   id: string;
   kind: ItemKind;
   category: ItemCategory;
@@ -722,6 +728,7 @@ export interface StoreOrder {
   price?: number;
   dirty?: boolean;
   remaining: number;
+  /** Null until collected, then who holds the parcel, the vehicle it is in, or 'ground' (sim/storeParcel.ts) */
   carrier: string | null;
   drop: string;
 }
