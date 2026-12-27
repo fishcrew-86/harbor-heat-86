@@ -3,7 +3,8 @@ import { createIdGen, createSimRng, createTownClock, formatTownClock, tickTownCl
 import { deliveryPay, curfewLight } from '../data/curfew';
 import { tickPrinters } from '../modes/printers';
 import { fitsHideout, blockPrinters } from '../sim/placement';
-import { deliverFixture } from './storeFixture';
+import { collectParcel, deliverFixture, loadParcel } from './storeFixture';
+import { whyNotInTrunk } from '../sim/itemSystem';
 import { actionRate, payRate } from '../data/essentials';
 import { PhoneMenu } from '../render/burnerPhone';
 import { chopPay } from '../sim/carTheft';
@@ -707,12 +708,12 @@ const scenarios: Scenario[] = [
       c.cleanCash = 10000;
       s.placeOrder('fleet_screen');
       expect(c.order?.product === 'fleet_screen' && c.cleanCash === 9200, 'screen checkout');
-      const drop = resolveCityPlacementVec3(s.city, 'drop_chrome');
-      me.vehicleId = h.cheatGiveVehicle('van');
-      s.getLocalVehicle()!.driverId = me.id;
-      h.cheatTeleport(drop.x, drop.z, drop.y);
       h.wait(16);
-      h.press('interact');
+      collectParcel(h);
+      const vanId = h.cheatGiveVehicle('van');
+      loadParcel(h, s.vehicles.find((v) => v.id === vanId)!);
+      me.vehicleId = vanId;
+      s.getLocalVehicle()!.driverId = me.id;
       const bay = resolveCityPlacementVec3(s.city, 'hideout');
       h.cheatTeleport(bay.x, bay.z, bay.y);
       h.press('interact');
@@ -3251,7 +3252,7 @@ const scenarios: Scenario[] = [
       reachPallet(h, pallet.id);
       h.press('interact');
       arrived(h, `rear:${vanId}`, { radius: 1.2 });
-      h.press('interact'); // opens the trunk
+      if (!h.sim.vehicles.find((v) => v.id === vanId)!.trunkOpen) h.press('interact'); // opens the trunk if not auto-opened
       h.press('interact'); // loads the held pallet
       arrived(h, vanId, { radius: 2.5 });
       h.press('enter_exit');
@@ -4951,14 +4952,16 @@ const scenarios: Scenario[] = [
     name: 'police driving (#371): a route never turns back for the junction the car just left',
     run: (h) => {
       const city = h.sim.city, nodes = new Map(city.roadGraph.map(n => [n.id, n]));
+      const high = (n: { baseY?: number }) => n.baseY ?? 0; // some of the roads are in the tunnels (#643)
       let checked = 0;
       for (const a of city.roadGraph) for (const id of a.neighbors) {
         const b = nodes.get(id)!;
-        for (const goal of city.roadGraph) {
-          if (findRoadPath(city, { ...a, y: 0 }, { ...goal, y: 0 })[1] !== b) continue;
+        for (const goal of city.roadGraph.filter(n => !n.footOnly)) { // no car goes to the stairs
+          if (findRoadPath(city, { ...a, y: high(a) }, { ...goal, y: high(goal) }, [],
+            { avoidTunnels: a.zone !== 'tunnel' && goal.zone !== 'tunnel' })[1] !== b) continue; // as a patrol does
           for (const t of [0.2, 0.45, 0.55, 0.8]) {
-            const car = { x: a.x + (b.x-a.x)*t, y: 0, z: a.z + (b.z-a.z)*t };
-            const next = roadRoute(city, car, { ...goal, y: 0 })[1];
+            const car = { x: a.x + (b.x-a.x)*t, y: high(a) + (high(b)-high(a))*t, z: a.z + (b.z-a.z)*t };
+            const next = roadRoute(city, car, { ...goal, y: high(goal) })[1];
             expect(Math.hypot(next.x-b.x, next.z-b.z) < 0.01, `from ${a.id} past ${t} of the way to ${id}, heading for ${goal.id}`);
             checked++;
           }
@@ -5962,15 +5965,19 @@ const scenarios: Scenario[] = [
       me.vehicleId = sedan.id;
       sedan.driverId = me.id;
       h.cheatTeleport(drop.x, drop.z, drop.y);
+      expect(h.observe().prompt?.includes('van'), 'a sedan should be told to come back with a van');
       h.press('interact');
-      expect(order() && !order()?.carrier && h.observe().prompt?.includes('van'), 'sedan must be refused');
+      expect(order() && !order()?.carrier && !me.vehicleId, 'from the wheel [E] only gets you out');
       sedan.driverId = null;
+      me.vehicleId = null;
+      collectParcel(h);
+      sedan.trunkOpen = true;
+      expect(whyNotInTrunk(sim.storeParcel.item()!, sedan), 'the printer should not fit the sedan');
       const vanId = h.cheatGiveVehicle('van');
+      const van = sim.vehicles.find(v => v.id === vanId)!;
+      loadParcel(h, van);
       me.vehicleId = vanId;
-      sim.getLocalVehicle()!.driverId = me.id;
-      h.cheatTeleport(drop.x, drop.z + 3.5, drop.y);
-      h.press('interact');
-      expect(order()?.carrier === vanId, 'van should load printer');
+      van.driverId = me.id;
       me.vehicleId = sedan.id;
       expect(!sim.interactOrder(), 'another car cannot claim the parcel');
       me.vehicleId = vanId;
@@ -5998,12 +6005,9 @@ const scenarios: Scenario[] = [
       const me = sim.getLocalAgent();
       sim.getLocalVehicle()!.driverId = null;
       const truck = sim.vehicles.find(v => v.archetype === 'truck')!;
-      truck.driverId = me.id;
-      me.vehicleId = truck.id;
-      const drop = resolveCityPlacementVec3(sim.city, c.order.drop);
-      h.cheatTeleport(drop.x, drop.z, drop.y);
-      h.press('interact');
-      expect(c.order.carrier === truck.id, 'truck can load a locker');
+      me.vehicleId = null;
+      collectParcel(h);
+      loadParcel(h, truck);
       truck.disabled = true;
       h.wait(.1);
       expect(!c.order.carrier && !c.order.remaining && c.cleanCash + c.bankCash === paid, 'parcel returns to drop at no charge');
@@ -6721,7 +6725,7 @@ function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void
   h.press('interact');
   expect(h.observe().player.hands.some((s) => s.includes('Freight Pallet')), 'pallet not in hands');
   arrived(h, `rear:${vehicleId}`, { radius: 1.2 });
-  h.press('interact'); // opens the trunk
+  if (!h.sim.vehicles.find((v) => v.id === vehicleId)!.trunkOpen) h.press('interact'); // opens the trunk if not auto-opened
   h.press('interact'); // loads the held pallet
   expect(h.sim.vehicles.find((v) => v.id === vehicleId)!.trunkSlots.length === 1, `pallet not loaded in trunk: ${h.observe().events}`);
   arrived(h, vehicleId, { radius: 2.5 });

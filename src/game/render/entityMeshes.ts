@@ -20,7 +20,8 @@ import { createKeyRack } from './keyRackMesh';
 import { dressNpc } from './npcMeshes';
 import { createLocker } from './lockerMesh';
 import { createRatPen, type RatPenModel } from './ratPenMesh';
-import { loadParcel } from './deadDrop';
+import { createParcel } from './deadDrop';
+import { isParcel } from '../sim/storeParcel';
 import { createPrinterModel, type PrinterModel } from './printerMeshes';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { Vec3, AgentState, ItemEntity, VehicleState } from '../data/types';
@@ -108,6 +109,8 @@ export interface ItemRig {
   syncPrinter?: PrinterModel['sync'];
   syncRats?: RatPenModel['syncRats'];
   gun?: GunModel;
+  /** Its paint is shared and lights itself a little: no extra glow in a trunk */
+  ownLight?: boolean;
 }
 
 function flatMat(color: number, roughness = 0.6, metalness = 0.2): THREE.MeshStandardMaterial {
@@ -183,7 +186,7 @@ function hashColor(n: number): number {
 /** How far down the arm the elbow and the middle of the hand are */
 export const ELBOW_DROP = 0.335;
 export const HAND_DROP = 0.66;
-const WRIST_DROP = 0.6;
+export const WRIST_DROP = 0.6;
 /** The furthest a hand gets from the shoulder, with the elbow still a little bent */
 export const ARM_REACH = HAND_DROP - 0.015;
 
@@ -496,7 +499,7 @@ const ARM_SPACE = new THREE.Matrix4();
  * body leans back a little against the weight.
  */
 export function syncAgentRig(rig: AgentRig, a: AgentState, hideLocalInFPS = false, bulkCarry: boolean | BulkHold = false, gun: 'none' | 'concealed' | 'low' | 'aim' = 'none', time = 0): void {
-  rig.root.visible = (a.alive || a.pose === 'down') && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
+  rig.root.visible = a.alive && a.vehicleId === null && !(a.isLocal && hideLocalInFPS);
   if (!rig.root.visible) {
     rig.root.userData.standing = undefined;
     syncStrap(rig, null, 0); // a seat in a boat shows the body again without coming through here
@@ -614,29 +617,19 @@ function showZipTie(rig: AgentRig, on: boolean): void {
   tie.visible = on;
 }
 
-/** Out of the fight at the Gem Exchange (#558): hands up, on their knees with their hands tied behind them, or on the floor */
+/** Out of the fight at the Gem Exchange (#558): hands up, or on their knees with their hands tied behind them */
 function poseBeaten(rig: AgentRig, pose: NonNullable<AgentState['pose']>): void {
   for (const [arm, side] of [[rig.leftArm, 1], [rig.rightArm, -1]] as const) {
     if (pose === 'handsUp') {
       arm.rotation.set(-2.75, 0, side * 0.35);
       bendElbow(arm, -0.45);
-    } else if (pose === 'tied') {
+    } else {
       arm.rotation.set(0.62, 0, side * -0.3);
       bendElbow(arm, -0.25);
-    } else {
-      arm.rotation.set(-0.2, 0, side * 0.75);
-      bendElbow(arm, -0.3);
     }
   }
   if (pose === 'handsUp') return;
-  rig.leftLeg.rotation.x = rig.rightLeg.rotation.x = pose === 'tied' ? -1.25 : 0;
-  if (pose === 'down') {
-    rig.body.position.y = 0.22;
-    rig.body.rotation.x = -Math.PI / 2;
-    rig.leftLeg.rotation.z = 0.2;
-    rig.rightLeg.rotation.z = -0.12;
-    return;
-  }
+  rig.leftLeg.rotation.x = rig.rightLeg.rotation.x = -1.25;
   for (const leg of [rig.leftLeg, rig.rightLeg]) (leg.userData.knee as THREE.Group | undefined)?.rotation.set(2.5, 0, 0);
   rig.body.position.y = -0.5; // sat back on their heels
   rig.body.rotation.x = 0.12;
@@ -833,7 +826,8 @@ export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THRE
   (arm.userData.elbow as THREE.Group).quaternion.setFromUnitVectors(down, fore.applyQuaternion(arm.quaternion.clone().invert()));
 }
 
-export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { freightCargo?: FreightCargo }): ItemRig {
+export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { category?: ItemEntity['category']; freightCargo?: FreightCargo }): ItemRig {
+  if (item.kind === 'street_package' || isParcel(item)) return createParcel(item.category === 'bulk');
   if (item.kind === 'laptop') return createLaptop();
   if (isEssential(item.kind)) return createEssential(item.kind);
   if (item.kind === 'moving_box' || item.kind === 'moving_crate') return movingRig(item.kind);
@@ -912,13 +906,6 @@ export function createItemRig(item: Pick<ItemEntity, 'kind' | 'suppressor'> & { 
       part(0.14, 0.014, 0.014, -0.03, -0.028, side * 0.173, 0x2b3033);
       part(0.05, 0.09, 0.03, 0, 0.165, side * 0.2, 0x9aa3a8, 0.35); // latch
     }
-  } else if (item.kind === 'street_package') {
-    // the dead-drop parcel at half size; an item rests 0.14 m above the ground
-    loadParcel().then((parcel) => {
-      parcel.scale.setScalar(0.5);
-      parcel.position.y = -0.14;
-      root.add(parcel);
-    }).catch((error) => console.warn('Street package model unavailable', error));
   } else if (item.kind === 'vault_duffel') {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.42), flatMat(0x1f2937, 0.85));
     const goldTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.28), flatMat(0xf5b700, 0.35, 0.7));

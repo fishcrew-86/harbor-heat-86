@@ -53,7 +53,7 @@ function withRoads(city: CityConfig): RoadGraphNode[] {
   ];
   const graph = city.roadGraph.map((n) => ({ ...n, neighbors: [...n.neighbors] }));
   for (const top of [line[0], line[3]]) {
-    const street = graph.reduce((a, b) => (Math.hypot(b.x - top.x, b.z - top.z) < Math.hypot(a.x - top.x, a.z - top.z) ? b : a));
+    const street = graph.filter((n) => n.zone !== 'tunnel').reduce((a, b) => (Math.hypot(b.x - top.x, b.z - top.z) < Math.hypot(a.x - top.x, a.z - top.z) ? b : a));
     street.neighbors.push(top.id);
     top.neighbors.push(street.id);
   }
@@ -62,6 +62,6 @@ function withRoads(city: CityConfig): RoadGraphNode[] {
 
 let made: CityConfig | undefined;
 /** Harbor City with the test tunnel under it */
-export const testTunnelCity = (): CityConfig => (made ??= { ...HARBOR_CITY, tunnels: [TEST_TUNNEL], roadGraph: withRoads(HARBOR_CITY) });
+export const testTunnelCity = (): CityConfig => (made ??= { ...HARBOR_CITY, tunnels: [TEST_TUNNEL, ...(HARBOR_CITY.tunnels ?? [])], roadGraph: withRoads(HARBOR_CITY) });
 /** The numbers scenarios measure from */
 export const TEST_TUNNEL_AT = { ...AT, floor: FLOOR, half: STRAIGHT / 2, ramp: RAMP, wide: WIDE };
