@@ -28,6 +28,23 @@ export function loadParcel(): Promise<THREE.Object3D> {
   return parcelModel.then(parcel => parcel.clone());
 }
 
+/** A big order fills the arms, a small one goes in one hand */
+export const parcelScale = (bulky: boolean): number => (bulky ? 1 : 0.5);
+
+/** The parcel as an item. Items rest 0.14 m above the ground. */
+export function createParcel(bulky: boolean): { root: THREE.Group; bounds: THREE.Box3; ownLight: true } {
+  const root = new THREE.Group();
+  const size = parcelScale(bulky);
+  loadParcel().then((parcel) => {
+    parcel.scale.setScalar(size);
+    parcel.position.y = -0.14;
+    root.add(parcel);
+  }).catch((error) => console.warn('Parcel model unavailable', error));
+  // known before the model has loaded, for the hands and the trunk it goes in
+  const bounds = new THREE.Box3(new THREE.Vector3(-0.43 * size, -0.14, -0.3 * size), new THREE.Vector3(0.43 * size, 0.545 * size - 0.14, 0.3 * size));
+  return { root, bounds, ownLight: true };
+}
+
 /** A ground marker at the delivery Site. The GPS handles long-range guidance. */
 export function createDeadDrop(scene: THREE.Scene, city: CityConfig) {
   const group = new THREE.Group();
@@ -35,16 +52,19 @@ export function createDeadDrop(scene: THREE.Scene, city: CityConfig) {
   group.visible = false;
   scene.add(group);
   let loading = false;
+  let parcel: THREE.Object3D | undefined;
   return (order?: StoreOrder) => {
     group.visible = !!order && !order.carrier && !order.remaining;
     if (!group.visible || !order) return;
     const pos = resolveCityPlacementVec3(city, order.drop);
     group.position.set(pos.x, pos.y, pos.z);
+    parcel?.scale.setScalar(parcelScale(order.bulky));
     if (loading) return;
     loading = true;
-    loadParcel().then(parcel => {
-      parcel.position.y = .04;
-      group.add(parcel);
+    loadParcel().then(model => {
+      parcel = model;
+      model.position.y = .04;
+      group.add(model);
     }).catch(error => console.warn('Dead-Drop model unavailable', error));
   };
 }

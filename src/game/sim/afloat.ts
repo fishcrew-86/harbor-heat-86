@@ -1,5 +1,6 @@
 import type { CityConfig, ItemEntity, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { cargoOwner } from './itemSystem';
 import { distXZ, querySupportSurface } from './math';
 
 /** How far over the side you can reach (m), and how slow the boat must be going (m/s) */
@@ -13,7 +14,7 @@ export function floatingInReach(boat: VehicleState | null, items: ItemEntity[], 
   let bestD = REACH;
   for (const it of items) {
     if (it.consumed || it.holderId || it.inVehicleTrunkId || !it.grounded || it.category === 'bulk') continue;
-    if (it.movingOwner && it.movingOwner !== localId) continue;
+    if (cargoOwner(it) && cargoOwner(it) !== localId) continue;
     const d = distXZ(boat.pos, it.pos);
     if (d >= bestD || !querySupportSurface(city, it.pos.x, it.pos.z, it.pos.y).isWater) continue;
     best = it;

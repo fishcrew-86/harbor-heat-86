@@ -12,6 +12,8 @@ export interface StrikingCar extends CarBody {
   byPlayer: boolean;
 }
 
+type Struck = Pick<Pedestrian, 'pos' | 'yaw' | 'speed' | 'ragdoll'>;
+
 const PERSON_RADIUS = 0.3;
 const BUMPER_Y = 0.55;
 const STILL = 0.3; // m/s: slower than this nothing happens
@@ -22,7 +24,7 @@ const BRUSH_PUSH = 1.5; // m/s sideways when a car slides past
 const lift = (closing: number) => Math.min(10, closing * 0.12 + Math.max(0, closing - 12));
 
 /** The touched side's direction (car to person) and how fast the car closes on the person along it */
-export function vehicleContact(car: CarBody, p: Pedestrian, dt: number): { normal: Vec3; closing: number; point: Vec3 } | null {
+export function vehicleContact(car: CarBody, p: Struck, dt: number): { normal: Vec3; closing: number; point: Vec3 } | null {
   const s = Math.sin(car.yaw), k = Math.cos(car.yaw);
   const low = p.ragdoll ? p.ragdoll.points : [p.pos];
   const pace = p.ragdoll ? hipSpeed(p) : { x: Math.sin(p.yaw) * p.speed, z: Math.cos(p.yaw) * p.speed };
@@ -54,7 +56,12 @@ export function vehicleContact(car: CarBody, p: Pedestrian, dt: number): { norma
   return null;
 }
 
-function hipSpeed(p: Pedestrian): { x: number; z: number } {
+/** The shove a car gives someone who is already lying down */
+export function runOver(normal: Vec3, closing: number): Vec3 {
+  return { x: normal.x * closing * 0.3, y: Math.min(1.5, closing * 0.08), z: normal.z * closing * 0.3 };
+}
+
+function hipSpeed(p: Struck): { x: number; z: number } {
   const { points, prev } = p.ragdoll!, i = 9; // a hip
   return { x: (points[i].x - prev[i].x) * 60, z: (points[i].z - prev[i].z) * 60 };
 }
@@ -74,7 +81,7 @@ export function strikeCivilians(pop: PedestrianPopulation, cars: readonly Striki
         // the solver handles the shoving about. One pass is one blow: the next counts once they have come to rest
         if (!knockdown || pop.strikingStill(p.id, car.id) || hipCentre(p.ragdoll).y > p.pos.y + 0.6) continue;
         pop.hit(p.id, { sourceId: car.id, byPlayer: car.byPlayer, point, damage: vehicleDamage(closing), knockdown, struck: closing,
-          dv: { x: normal.x * closing * 0.3, y: Math.min(1.5, closing * 0.08), z: normal.z * closing * 0.3 } });
+          dv: runOver(normal, closing) });
         continue;
       }
       const push = knockdown ? closing * THROW : Math.max(BRUSH_PUSH, closing * 1.2);

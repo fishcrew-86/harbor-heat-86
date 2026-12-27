@@ -1,3 +1,4 @@
+import { isParcel } from './storeParcel';
 import type { CareerEconomyState, ItemEntity } from '../data/types';
 import { chargeFine, isIllicit } from '../modes/economy';
 
@@ -37,7 +38,7 @@ export function takeHospitalLosses(career: CareerEconomyState, slots: (string | 
   let lost = 0;
   for (let i = 0; i < slots.length; i++) {
     const it = slots[i] ? items.find((x) => x.id === slots[i]) : undefined;
-    if (!it || !isIllicit(it.kind)) continue;
+    if (!it || !isIllicit(it.kind) || isParcel(it)) continue; // an order you paid for stays yours (#672)
     it.consumed = true;
     it.holderId = null;
     slots[i] = null;

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createBoatWake } from '../render/boatWake';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createDockDressing } from '../render/dockDressing';
+import { DRAFT } from '../sim/boatPhysics';
 import { AgentHarness } from './agentHarness';
 
 function expect(cond: unknown, msg: string): asserts cond {
@@ -55,8 +57,22 @@ export const boatDressingScenarios: { name: string; run: () => void }[] = [
       const boats = sim.vehicles.filter((v) => v.archetype === 'boat');
       update(sim.vehicles);
       expect(boats.length > 0 && lines.length === boats.length, `${lines.length} moorings for ${boats.length} boats`);
-      for (const l of lines) expect(l.visible && l.children.length === 4, // each line and its cleat
-         'a moored boat should have a bow line and a stern line');
+      for (const l of lines) expect(l.visible && l.children.length === 2, 'a moored boat should have a bow line and a stern line');
+      // both lines end on the hull however the swell lifts the boat, and the island docks are low enough to board from
+      for (const lift of [-0.1, 0.1]) {
+        const moored = boats.map((v) => ({ ...v, pos: { ...v.pos, y: sim.city.waterY + DRAFT + lift } }));
+        update(moored);
+        group.updateMatrixWorld(true);
+        lines.forEach((l, i) => l.children.forEach((c) => {
+          const at = ((c as THREE.Mesh<THREE.TubeGeometry>).geometry.parameters.path as THREE.QuadraticBezierCurve3).v2.clone().applyMatrix4(c.matrixWorld);
+          const { x, y, z } = moored[i].pos, gunwale = VEHICLE_ARCHETYPES.boat.width / 2;
+          expect(Math.abs(at.y - y - 0.65) < 0.1 && Math.hypot(at.x - x, at.z - z) < Math.hypot(gunwale, 2.8), `a line ends ${(at.y - y).toFixed(2)} m above the keel line of ${moored[i].id}`);
+        }));
+      }
+      for (const id of ['smugglers_cay_dock', 'rocky_island_dock']) {
+        const { topY } = sim.city.decks.find((d) => d.id === id)!;
+        expect(topY - sim.city.waterY < 1.2, `${id} stands ${(topY - sim.city.waterY).toFixed(2)} m over the water`);
+      }
       update(sim.vehicles.map((v) => (v === boats[0] ? { ...v, driverId: 'someone' } : v)));
       expect(lines.filter((l) => l.visible).length === boats.length - 1, 'only the boat in use should cast off');
     },

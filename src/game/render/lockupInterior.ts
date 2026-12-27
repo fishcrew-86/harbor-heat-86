@@ -25,6 +25,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   const opal = new THREE.MeshBasicMaterial({ color: 0xf4f8ff });
   const tubeGlow = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0xe8f0ff, roughness: 0.4 }), 'emissiveIntensity', 0.6, 1.6);
   const warmGlow = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0xe8e2c8), emissive: 0xffe2a8, roughness: 0.9 }), 'emissiveIntensity', 0.35, 1.1);
+  const deskLamp = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0xe8e2c8), emissive: 0xffd28a, roughness: 0.9 }), 'emissiveIntensity', 0.35, 0.6);
   const blueLamp = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0x7fb0ff, emissive: 0x3d7dff, roughness: 0.3 }), 'emissiveIntensity', 0.8, 2.8);
   const redLamp = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xff6a5a, emissive: 0xff2a1a, roughness: 0.3 }), 'emissiveIntensity', 0.8, 2.8);
   const beacon = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff2010, roughness: 0.4 }), 'emissiveIntensity', 0.8, 3);
@@ -101,8 +102,9 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     l.position.set(x, y, z);
     group.add(l);
   };
+  /** Paper takes the room's light, or white sheets glare at night; signs glow by themselves, and decals do so on whatever they are painted on */
   const canvasFace = (draw: (ctx: CanvasRenderingContext2D) => void, w: number, h: number, x: number, y: number, z: number, yaw: number,
-    transparent = false) => {
+    look: 'sign' | 'decal' | 'paper' = 'sign') => {
     if (typeof document === 'undefined') return;
     const canvas = document.createElement('canvas');
     canvas.width = 512;
@@ -110,7 +112,9 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     draw(canvas.getContext('2d')!);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent, depthWrite: !transparent }));
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), look === 'paper'
+      ? new THREE.MeshStandardMaterial({ map, roughness: 0.9, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.25 })
+      : new THREE.MeshBasicMaterial({ map, transparent: look === 'decal', depthWrite: look !== 'decal' }));
     face.position.set(x, y, z);
     face.rotation.y = yaw;
     group.add(face);
@@ -314,7 +318,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     ctx.font = `bold ${Math.round(h * 0.55)}px Arial`;
     ctx.textAlign = 'center';
     ctx.fillText('POLICE', 256, h * 0.72, 480);
-  }, 2.6, 0.5, 0, 3.5, 13.1, 0, true);
+  }, 2.6, 0.5, 0, 3.5, 13.1, 0, 'decal');
   // a flagpole and a notice case by the steps
   cyl(steel, 0.06, 9, 6.8, 4.5, 15.2, 'y', 8);
   box(std(0x2f5fa0, 0.8), 1.6, 1, 0.02, 7.6, 8.3, 15.2);
@@ -416,7 +420,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       ctx.font = `bold ${Math.round(h * 0.6)}px Arial`;
       ctx.textAlign = 'center';
       ctx.fillText('POLICE', 256, h * 0.72, 480);
-    }, 1.8, 0.4, PX + sx * 1.06, 0.72, PZ + 0.2, sx * Math.PI / 2, true);
+    }, 1.8, 0.4, PX + sx * 1.06, 0.72, PZ + 0.2, sx * Math.PI / 2, 'decal');
   }
   // the van spot by the back door, a floodlight pole, the dumpster
   box(std(0x46505a, 0.9), 4.2, 0.01, 7.2, -8, 0.072, -26);
@@ -613,7 +617,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       ctx.fillRect(130, h * 0.2 + 30, 252, 22);
       ctx.fillStyle = '#d6a24a';
       ctx.fillRect(240, h * 0.2 - 10, 32, 30);
-    }, 0.56, 0.76, 5.78, 2.1, 7.2 + i * 1.2, -Math.PI / 2);
+    }, 0.56, 0.76, 5.78, 2.1, 7.2 + i * 1.2, -Math.PI / 2, 'paper');
     box(gold, 0.03, 0.1, 0.4, 5.81, 1.55, 7.2 + i * 1.2);
   }
   box(std(0x3f6b34, 0.9), 0.6, 0.6, 0.6, 5.3, 0.3, 12.2);
@@ -630,7 +634,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       ctx.fillStyle = '#2a2a2a';
       ctx.font = 'bold 44px Arial';
       ctx.fillText(['$5,000', '$2,500', '$1,000'][i], 256, 480);
-    }, 0.7, 0.95, -5.83, 1.9, 7 + i * 1.6, Math.PI / 2);
+    }, 0.7, 0.95, -5.83, 1.9, 7 + i * 1.6, Math.PI / 2, 'paper');
   }
   for (const z of [7, 11]) {
     box(darkSteel, 0.24, 0.08, 2.0, 0, 8.6, z);
@@ -672,7 +676,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   }
   for (const dx of [-4.3, 0, 4.3]) box(steel, 0.06, 2.3, 0.6, -10.8 + dx, 1.15, -0.45);
   box(std(0x2a5a3a, 0.5), 0.2, 0.4, 0.2, -10.4, 1.06, 5.2);
-  box(warmGlow, 0.3, 0.12, 0.3, -10.4, 1.3, 5.2);
+  box(deskLamp, 0.3, 0.12, 0.3, -10.4, 1.3, 5.2);
   box(black, 0.45, 0.2, 0.35, -11.5, 0.95, 5);
   box(white, 0.3, 0.02, 0.4, -12.2, 0.87, 5);
   placard('RECORDS', 'CASE FILES  ·  1979 – 1986', 2.4, -10.82, 3.3, -0.83, 0);
@@ -692,7 +696,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     for (let k = 0; k < 3; k++) box(k % 2 ? white : kraft, 0.34, 0.04, 0.26, x - 1.15, 1.33 + k * 0.045, z + 0.1);
     box(std(0xe8e6de, 0.5), 0.1, 0.12, 0.1, x + 0.55, 1.37, z - 0.15);
     box(std(0x2f5fa0, 0.6), 0.3, 0.02, 0.22, x - 0.4, 1.32, z + 0.15);
-    box(warmGlow, 0.25, 0.3, 0.25, x + 1.2, 1.46, z);
+    box(deskLamp, 0.25, 0.3, 0.25, x + 1.2, 1.46, z);
     for (const s of [-1, 1]) {
       box(black, 0.5, 0.08, 0.5, x - s * 0.7, 0.5, z + s * 1.05);
       box(black, 0.5, 0.5, 0.08, x - s * 0.7, 0.8, z + s * 1.28);
@@ -738,7 +742,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       ctx.strokeRect(294, 92, 190, 120);
       ctx.fillStyle = '#c0281e';
       for (const [px, py] of [[330, 130], [390, 165], [445, 120]]) { ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill(); }
-    }, 1.9, 1.0, 4.4, 1.25, -0.6 + s * 0.11, s > 0 ? 0 : Math.PI);
+    }, 1.9, 1.0, 4.4, 1.25, -0.6 + s * 0.11, s > 0 ? 0 : Math.PI, 'paper');
   }
   for (const dx of [-0.95, 0.95]) for (const dz of [-0.25, 0.25]) cyl(rubber, 0.06, 0.05, 4.4 + dx, 0.06, -0.6 + dz, 'x', 8);
   for (let k = 0; k < 3; k++) box(tagged(0x9a7a52), 0.84, 0.32, 0.84, 11.8, 0.17 + k * 0.33, -3.2);
@@ -768,9 +772,9 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     ctx.font = 'bold 40px Arial';
     ctx.textAlign = 'center';
     ctx.fillText('HARBOR CITY  ·  OLD TOWN BEAT', 256, 45, 490);
-  }, 3.2, 1.8, 15.6, 6.6, -3, -Math.PI / 2);
+  }, 3.2, 1.8, 15.6, 6.6, -3, -Math.PI / 2, 'paper');
   box(gold, 0.6, 0.12, 0.05, -3.6, 1.24, 3.12);
-  // the case board on the north wall: photos, red string, a city map
+  // the case board on the north wall, clear of the back door: photos, red string, a city map
   canvasFace((ctx) => {
     const h = ctx.canvas.height;
     ctx.fillStyle = '#b08a5a';
@@ -797,7 +801,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     ctx.fillStyle = '#1c2c4a';
     ctx.font = 'bold 30px Arial';
     ctx.fillText('ACTIVE CASES', 20, h - 14);
-  }, 4.4, 1.9, 2.5, 2.1, -12.6, 0);
+  }, 4.4, 1.9, 4.9, 2.3, -12.6, 0, 'paper');
   sign('SQUAD ROOM', 'OLD TOWN DETECTIVES', 4, 0.8, 9.5, 3.4, -12.6, 0);
   sign('HCPD', 'TO PROTECT AND SERVE  ·  OLD TOWN', 7, 1.6, 4, 7.35, -12.6, 0);
   for (const x of [-2, 8, 12]) {
@@ -819,7 +823,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       ctx.fillText(t, 256, 52);
       ctx.fillStyle = '#555';
       for (let i = 0; i < 6; i++) ctx.fillRect(40, 100 + i * 50, 300 + (i % 3) * 40, 14);
-    }, 2.4, 1.6, x, t === 'DUTY ROSTER' ? 6.4 : 2.4, t === 'DUTY ROSTER' ? 6 : 9.6, -Math.PI / 2);
+    }, 2.4, 1.6, x, t === 'DUTY ROSTER' ? 6.4 : 2.4, t === 'DUTY ROSTER' ? 6 : 9.6, -Math.PI / 2, 'paper');
   }
   light(0xfff0d0, 6, 10, 4, 7.2, -11.6);
   box(std(0x7a1a1a, 0.5), 0.35, 0.4, 0.3, 3, 1.2, -11.6);

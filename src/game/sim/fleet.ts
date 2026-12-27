@@ -66,7 +66,7 @@ export class FleetRun {
         contract.deliveries++;
         contract.earnings += net;
         c.bankCash += net;
-        report(`Van ${slot} · ${job.name} +$${net} banked · $${job.upkeep + fees} costs`, 'success');
+        report(`Van ${slot} · ${job.name} +$${net.toLocaleString()} banked · $${(job.upkeep + fees).toLocaleString()} costs`, 'success');
         this.route = null;
         this.destination = this.yard;
         this.stop = null;

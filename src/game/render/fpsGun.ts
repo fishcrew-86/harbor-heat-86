@@ -3,7 +3,7 @@ import { GUNS } from '../data/gunConfig';
 import type { AgentState, GunItemKind, ItemEntity, ShotEvent } from '../data/types';
 import { copyNightGlow } from './atmosphere';
 import { crewArmParts, crewClothMaterial } from './crewMeshes';
-import { ELBOW_DROP, HAND_DROP, reachWithArm } from './entityMeshes';
+import { ELBOW_DROP, HAND_DROP, reachWithArm, WRIST_DROP } from './entityMeshes';
 import { createGunModel, gunModelKind, type GunKind, type GunModel } from './gunMeshes';
 
 /**
@@ -32,25 +32,39 @@ interface Hold {
   support: [number, number, number];
   /** The left shoulder moves in for a long gun so the hand reaches the fore-end */
   leftShoulder: [number, number, number];
+  /** Aimed, the support hand moves here: the machine gun's ammo box hides it under the barrel, so it steadies the box */
+  adsSupport?: [number, number, number];
+  /** Reloading: how far it comes up, how far it rolls (radians) to turn the magazine well to the other hand (#653), and
+   * how far it is held out */
+  reload?: { lift: number; roll: number; out?: number };
+  /** Where the other hand holds the magazine, from the magazine's own origin, when not just under it */
+  magHold?: [number, number, number];
+  /** Aimed, where the shoulders go instead: wide apart, so the forearms come in from both bottom corners (#653) */
+  adsShoulders?: { right: [number, number, number]; left: [number, number, number]; elbowsOut?: boolean };
 }
 // down the sights like Call of Duty: nearly head-on, close, both hands clasped high under the slide
-const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.42], adsPitch: 0, grip: [0, -0.03, -0.1], support: [0.03, -0.05, -0.095], leftShoulder: [-0.19, -0.38, -0.08] };
+const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.5], adsPitch: 0, grip: [-0.005, -0.045, -0.1], support: [0.032, -0.07, -0.08], leftShoulder: [-0.19, -0.38, -0.08],
+  adsShoulders: { right: [0.27, -0.46, -0.1], left: [-0.27, -0.46, -0.1], elbowsOut: true }, reload: { lift: 0.22, roll: -1.15 } };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
-  smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.127, -0.26], adsPitch: -0.022, support: [0.03, -0.01, 0.16], leftShoulder: [-0.1, -0.33, -0.2] },
-  bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], adsPitch: 0, support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12] },
-  shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], adsPitch: 0.08, support: [0, -0.04, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
-  assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], adsPitch: 0.045, support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12] },
+  smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.127, -0.42], adsPitch: 0, support: [0.03, -0.01, 0.16], leftShoulder: [-0.1, -0.33, -0.2], reload: { lift: 0.17, roll: -0.95 } },
+  bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], adsPitch: 0, support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12], reload: { lift: 0.11, roll: 0.85 } },
+  shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], adsPitch: 0.08, support: [0.03, -0.02, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
+  assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], adsPitch: 0.045, support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12], reload: { lift: 0.17, roll: -0.8, out: 0.2 }, magHold: [0.01, -0.2, 0.03] },
   // heavy: carried higher and further out than the rifles so both hands show, the support hand under the barrel shroud
-  machine_gun: { hip: [0.15, -0.165, -0.46], ads: [0, -0.15, -0.4], adsPitch: 0, support: [0.045, -0.035, 0.26], leftShoulder: [-0.1, -0.3, -0.14] },
+  machine_gun: { hip: [0.15, -0.165, -0.46], ads: [0, -0.15, -0.4], adsPitch: 0, support: [0.045, -0.035, 0.26], leftShoulder: [-0.1, -0.3, -0.14],
+    adsShoulders: { right: [0.2, -0.38, -0.08], left: [-0.34, -0.38, -0.14] }, adsSupport: [0.165, -0.03, 0.1], magHold: [0.015, -0.2, 0] },
 };
 /** How far ahead of the grip each gun's muzzle (and so its front sight) is, from the models */
 const MUZZLE_Z: Record<GunKind, number> = { pistol: 0.203, smg: 0.206, shotgun: 0.666, bolt_rifle: 0.721, assault_rifle: 0.656, machine_gun: 0.782 };
+const RELOAD: NonNullable<Hold['reload']> = { lift: 0.13, roll: -0.75 };
 const holdOf = (kind: GunKind): Hold => (kind === 'pistol' ? PISTOL : LONG[kind]);
 
-const RIGHT_SHOULDER = new THREE.Vector3(0.2, -0.38, -0.08);
+const RIGHT_SHOULDER: [number, number, number] = [0.2, -0.38, -0.08];
 /** Elbows point out and down */
 const RIGHT_POLE = new THREE.Vector3(1, -0.9, 0.3);
 const LEFT_POLE = new THREE.Vector3(-0.8, -1, 0.3);
+/** Aimed with both hands on a pistol the elbows go out sideways, so a forearm comes in from each bottom corner */
+const ADS_POLE = { right: new THREE.Vector3(1, -0.62, 0.1), left: new THREE.Vector3(-1, -0.62, 0.1) };
 /** The right hand wraps the grip just behind the gun's origin */
 // on the back strap, behind the grip, so the hand covers it from the eye as in other shooters
 const GRIP: [number, number, number] = [0, -0.06, -0.11];
@@ -114,6 +128,23 @@ function squeeze(source: THREE.Material): THREE.Material {
   return mat;
 }
 
+/** The shotgun's side saddle of red shells fills the view from behind the stock (#653): its left side is bare in first person */
+const SADDLE_X = 0.0245;
+function withoutShellHolder(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const { position } = source.attributes;
+  const index = source.index;
+  if (!index) return source;
+  const kept: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const corners = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    if (corners.every((c) => position.getX(c) <= SADDLE_X)) kept.push(...corners);
+  }
+  if (kept.length === index.count) return source;
+  const bare = source.clone();
+  bare.setIndex(kept);
+  return bare;
+}
+
 export interface FpsGunFrame {
   camera: THREE.PerspectiveCamera;
   /** First person on foot with an unconcealed gun out, alive, no mask being pulled on */
@@ -175,7 +206,6 @@ export class FpsGun {
     this.view.add(this.pose);
     this.arms = { right: makeArm(), left: makeArm() };
     this.view.add(this.arms.right, this.arms.left);
-    this.arms.right.position.copy(RIGHT_SHOULDER);
     this.view.add(this.flash);
   }
 
@@ -278,21 +308,22 @@ export class FpsGun {
     // recoil
     // aimed, the camera kicks too, so the gun has to jump further against it to read
     p.z += this.recoil * (0.055 + 0.08 * a);
-    p.y += this.recoil * (0.012 + 0.03 * a);
+    p.y += this.recoil * (0.012 + 0.045 * a);
     rot.x += this.recoil * (0.13 + 0.3 * a);
     rot.z += this.recoilRoll;
     // drawing it: up from below, muzzle down and in
     p.y -= (1 - e) * 0.36;
     rot.x -= (1 - e) * 1.15;
     rot.y += (1 - e) * 0.35;
-    // reloading: tip it up and over, then back
-    // reloading: brought up and in, tipped over so the magazine well and the other hand are in view
+    // reloading: brought up and in, tipped so the magazine well turns to the other hand (the bolt rifle is fed from the
+    // top, so it tips the other way)
+    const { lift, roll, out = 0 } = hold.reload ?? RELOAD;
     const tilt = hump(0, 0.2, 0.8, 1, reload);
-    p.y += tilt * 0.11;
+    p.y += tilt * lift;
     p.x -= tilt * 0.13;
-    p.z += tilt * 0.05;
+    p.z += tilt * (0.05 - out);
     rot.x += tilt * 0.35;
-    rot.z += tilt * 0.85;
+    rot.z += tilt * roll;
     // the rifle's bolt and the shotgun's pump are worked after each shot (not while reloading)
     const since = f.simSec - this.firedSec;
     const action = this.kind === 'bolt_rifle' ? hump(0.28, 0.5, 0.85, 1.1, since) : this.kind === 'shotgun' ? hump(0.2, 0.36, 0.5, 0.68, since) : 0;
@@ -343,7 +374,6 @@ export class FpsGun {
     this.gunId = gun.id;
     this.firedSec = -Infinity;
     this.recoil = 0;
-    this.arms.left.position.set(...holdOf(kind).leftShoulder);
   }
 
   /** The flash rides the muzzle of the gun on screen, drawn in front of the world like the gun itself */
@@ -392,6 +422,8 @@ export class FpsGun {
       const { drop, shown } = magDrop(reload);
       mag.position.y = (mag.userData.rest as THREE.Vector3).y - drop;
       mag.visible = shown;
+      const belt = m.part('belt');
+      if (belt) belt.visible = drop < 0.02; // it comes and goes with its box
     }
     // the shotgun loads shell by shell: the pump hand dips for each
   }
@@ -399,13 +431,19 @@ export class FpsGun {
   private placeHands(hold: Hold, reload: number, action: number): void {
     const m = this.model!;
     this.view.updateMatrixWorld(true);
+    const a = smooth(this.ads);
+    this.arms.right.position.set(...RIGHT_SHOULDER);
+    this.arms.left.position.set(...hold.leftShoulder);
+    if (hold.adsShoulders) for (const side of ['right', 'left'] as const) this.arms[side].position.lerp(this.tmp.set(...hold.adsShoulders[side]), a);
+    const out = hold.adsShoulders?.elbowsOut ? a : 0;
     const toView = (x: number, y: number, z: number, out: THREE.Vector3) => this.view.worldToLocal(m.root.localToWorld(out.set(x, y, z)));
-    reachWithArm(this.arms.right, toView(...(hold.grip ?? GRIP), this.tmp), RIGHT_POLE);
+    reachWithArm(this.arms.right, toView(...(hold.grip ?? GRIP), this.tmp), RIGHT_POLE.clone().lerp(ADS_POLE.right, out));
     const support = toView(...hold.support, new THREE.Vector3());
+    if (hold.adsSupport) support.lerp(toView(...hold.adsSupport, this.tmp), a);
     if (reload > 0) support.copy(this.reloadHand(hold, reload, support, toView));
     // a pump stroke carries the fore-end hand with it
     if (this.kind === 'shotgun') support.z += action * 0.06;
-    reachWithArm(this.arms.left, support, LEFT_POLE);
+    reachWithArm(this.arms.left, support, LEFT_POLE.clone().lerp(ADS_POLE.left, out));
   }
 
   /**
@@ -426,7 +464,8 @@ export class FpsGun {
       return support.clone().lerp(out, feeding);
     }
     const { drop } = magDrop(p);
-    const well = toView(mag.x, mag.y - 0.05 - drop, mag.z, new THREE.Vector3());
+    const [hx, hy, hz] = hold.magHold ?? [0, -0.05, 0];
+    const well = toView(mag.x + hx, mag.y + hy - drop, mag.z + hz, new THREE.Vector3());
     if (p < 0.2) return support.clone().lerp(well, step(0.08, 0.2, p));
     if (p < 0.38 || (p >= 0.62 && p < 0.78)) return well;
     if (p < 0.55) return well.clone().lerp(POUCH, p < 0.45 ? step(0.38, 0.45, p) : 1);
@@ -440,14 +479,15 @@ export class FpsGun {
     void crewArmParts(bay).then(
       (parts) => {
         if (this.armsBay !== bay) return;
-        const fill = (arm: THREE.Group, upper: THREE.BufferGeometry, fore: THREE.BufferGeometry) => {
-          const elbow = arm.userData.elbow as THREE.Group;
-          for (const joint of [arm, elbow]) for (const o of joint.children.filter((c) => (c as THREE.Mesh).isMesh)) joint.remove(o);
+        const fill = (arm: THREE.Group, upper: THREE.BufferGeometry, fore: THREE.BufferGeometry, hand: THREE.BufferGeometry) => {
+          const { elbow, wrist } = arm.userData as { elbow: THREE.Group; wrist: THREE.Group };
+          for (const joint of [arm, elbow, wrist]) for (const o of joint.children.filter((c) => (c as THREE.Mesh).isMesh)) joint.remove(o);
           arm.add(new THREE.Mesh(upper, crewClothMaterial()));
           elbow.add(new THREE.Mesh(fore, crewClothMaterial()));
+          wrist.add(new THREE.Mesh(hand, crewClothMaterial()));
         };
-        fill(this.arms.right, parts.upper_arm_r, parts.forearm_r);
-        fill(this.arms.left, parts.upper_arm_l, parts.forearm_l);
+        fill(this.arms.right, parts.upper_arm_r, parts.forearm_r, parts.hand_r);
+        fill(this.arms.left, parts.upper_arm_l, parts.forearm_l, parts.hand_l);
       },
       () => {}, // the stand-in arms stay
     );
@@ -458,6 +498,7 @@ export class FpsGun {
     this.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || mesh.userData.fpsSqueezed === mesh.material) return;
+      if (this.kind === 'shotgun' && mesh.parent?.name === 'body') mesh.geometry = withoutShellHolder(mesh.geometry);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(squeeze) : squeeze(mesh.material);
       mesh.userData.fpsSqueezed = mesh.material;
       mesh.castShadow = false;
@@ -467,7 +508,7 @@ export class FpsGun {
   }
 }
 
-/** A shoulder with an elbow, as on the third-person body, holding plain sleeves and a hand until the crew's load */
+/** A shoulder with an elbow and a wrist, as on the third-person body, holding plain sleeves and a hand until the crew's load */
 function makeArm(): THREE.Group {
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x3a4150, roughness: 0.8, flatShading: true });
   const skin = new THREE.MeshStandardMaterial({ color: 0xd9a27e, roughness: 0.8, flatShading: true });
@@ -479,9 +520,12 @@ function makeArm(): THREE.Group {
   const fore = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.3, 0.12), sleeve);
   fore.position.y = -0.15;
   const hand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.1, 0.095), skin);
-  hand.position.y = ELBOW_DROP - HAND_DROP;
-  elbow.add(fore, hand);
+  const wrist = new THREE.Group();
+  wrist.position.y = ELBOW_DROP - WRIST_DROP;
+  hand.position.y = WRIST_DROP - HAND_DROP;
+  wrist.add(hand);
+  elbow.add(fore, wrist);
   shoulder.add(upper, elbow);
-  shoulder.userData.elbow = elbow;
+  Object.assign(shoulder.userData, { elbow, wrist });
   return shoulder;
 }

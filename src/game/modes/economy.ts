@@ -1,4 +1,5 @@
 import { deliveryPay } from '../data/curfew';
+import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
 import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
@@ -87,11 +88,12 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     activeHideoutId: null,
     placedHideoutItems: [],
     placeableInventory: [],
-    fish: { mullet: 0, bass: 0, butterfly: 0 },
+    catches: [],
+    fishRecords: {},
     storedGear: [],
     loosePrinters: [],
     guns: null,
-    utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false, rod: false },
+    utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
     storedRoadCars: {},
     roadKey: 'spawn_player_sedan',
     vehicleCondition: {},
@@ -163,6 +165,12 @@ export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex
   if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
   delete parsed.syndicateDebt;
   delete parsed.ownedVehicleArchetypes; // removed unwired vehicle-buying field
+  // Fish were counts before they had weights (#556): each becomes one of the usual size, worth what it was
+  const counts = (parsed as { fish?: Partial<Record<FishId, number>> }).fish;
+  delete (parsed as { fish?: unknown }).fish;
+  if (!Array.isArray(parsed.catches)) {
+    parsed.catches = FISH_IDS.flatMap((fish) => Array.from({ length: Math.max(0, Math.floor(counts?.[fish] ?? 0)) }, () => ({ fish, lb: FISH[fish].lb[1] })));
+  }
   const validBay = typeof parsed.bayIndex === 'number' && Number.isFinite(parsed.bayIndex) && parsed.bayIndex >= 1
     ? Math.round(parsed.bayIndex)
     : fallbackBayIndex;
@@ -171,8 +179,13 @@ export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex
     const owned = parsed.utilityBelt?.[tool];
     if (typeof owned === 'boolean') defaults.utilityBelt[tool] = owned;
   }
-  const storedGear = Array.isArray(parsed.storedGear) ? [...parsed.storedGear] : [];
-  for (const tool of equippedTools(defaults.utilityBelt).slice(3)) {
+  // The mask is worn, not a tool: one left in a locker by an older save goes back on you (#558)
+  const storedGear = (Array.isArray(parsed.storedGear) ? parsed.storedGear : []).filter((g) => {
+    const mask = 'tool' in g && g.tool === 'mask';
+    if (mask) defaults.utilityBelt.mask = true;
+    return !mask;
+  });
+  for (const tool of equippedTools(defaults.utilityBelt).slice(BELT_SLOTS)) {
     defaults.utilityBelt[tool] = false;
     storedGear.push({ tool });
   }
@@ -357,6 +370,7 @@ export function chargeFine(state: CareerEconomyState, amount: number): { paid: n
 
 /** Impound fee (#44): pay it in clean cash at the precinct counter to get a busted car back */
 export const IMPOUND_FEE = 500;
+export const IMPOUND_WHERE = 'at the impound window, left of the precinct doors (or inside at the Booking Desk)';
 
 export function payImpoundFee(state: CareerEconomyState, car: { id: string; label: string }): { ok: boolean; msg: string } {
   const from = payClean(state, IMPOUND_FEE);
@@ -384,12 +398,14 @@ export function lowerExposure(state: CareerEconomyState, amount: number): number
 
 export const BANK_WITHDRAWAL = 1000;
 
-/** At the bank: the whole Wallet goes into the Bank */
-export function depositWallet(state: CareerEconomyState): { ok: boolean; msg: string } {
-  const amount = state.cleanCash;
+/** At the bank: deposits `wanted` from the Wallet (clamped to balance), or the whole Wallet when omitted */
+export function depositWallet(state: CareerEconomyState, wanted?: number): { ok: boolean; msg: string } {
+  const amount = wanted !== undefined && Number.isFinite(wanted) && wanted > 0
+    ? Math.min(Math.floor(wanted), state.cleanCash)
+    : state.cleanCash;
   if (amount <= 0) return { ok: false, msg: 'Your Wallet is empty.' };
   state.bankCash += amount;
-  state.cleanCash = 0;
+  state.cleanCash -= amount;
   saveCareerToStorage(state);
   return { ok: true, msg: `Deposited $${amount.toLocaleString()} into the Bank ($${state.bankCash.toLocaleString()} safe).` };
 }
@@ -595,6 +611,15 @@ export function hideoutRaidChance(state: CareerEconomyState): number {
   return Math.min(1, state.exposure * RAID_CHANCE_PER_EXPOSURE + (state.heat >= HEAT.hideoutRisk ? RAID_CHANCE_AT_HEAT_5 : 0));
 }
 
+/** All your cash, also while it's packed for a move, plus your Fronts, vans and hideout tier at their price, minus your debt */
+export function netWorth(state: CareerEconomyState, city: CityConfig): number {
+  const packed = (state.moving ?? []).reduce((sum, load) => sum + load.cash, 0);
+  const cash = cleanFunds(state) + state.dirtyCash + state.hideoutDirtyCash + state.safeDirtyCash + packed + cashInFrontSafes(state);
+  const fronts = city.frontBusinesses.reduce((sum, f) => sum + (state.ownedFrontIds.includes(f.id) ? f.costClean : 0), 0);
+  const vans = state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0);
+  return cash + fronts + vans + REAL_ESTATE_TIERS[state.realEstateTier].costClean - state.loanSharkDebt;
+}
+
 export function advanceWorkDay(
   state: CareerEconomyState,
   city: CityConfig,
@@ -642,15 +667,8 @@ export function advanceWorkDay(
   }
 
   if (state.day >= 5) {
-    const netWorth =
-      cleanFunds(state) +
-      state.dirtyCash +
-      state.hideoutDirtyCash + state.safeDirtyCash + cashInFrontSafes(state) +
-      state.ownedFrontIds.length * 9000 +
-      state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0) +
-      (state.realEstateTier - 1) * 18000 -
-      state.loanSharkDebt;
-    state.lastWeekSummary = `WEEK ${state.week} AUDIT COMPLETE — Net Worth: $${netWorth.toLocaleString()} · Fronts: ${state.ownedFrontIds.length} · AI Fleet: ${state.aiFleetCount} · Debt: $${state.loanSharkDebt.toLocaleString()}`;
+    const worth = netWorth(state, city);
+    state.lastWeekSummary = `WEEK ${state.week} AUDIT COMPLETE — Net Worth: ${worth < 0 ? '-' : ''}$${Math.abs(worth).toLocaleString()} · Fronts: ${state.ownedFrontIds.length} · AI Fleet: ${state.aiFleetCount} · Debt: $${state.loanSharkDebt.toLocaleString()}`;
     pushEvent(state.lastWeekSummary, 'gold');
     state.week++;
     state.day = 1;
@@ -669,8 +687,10 @@ export function advanceWorkDay(
   pushEvent(`WEEK ${state.week} · DAY ${state.day}/5 BEGINS — Next Clean Rent: $${state.dailyRent.toLocaleString()}`, 'gold');
 }
 
+export const BELT_SLOTS = 3;
+/** The tools taking up belt slots. The mask is worn and never takes one (#558). */
 export function equippedTools(belt: Record<UtilityToolId, boolean>) {
-  return (Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[]).filter(t => belt[t]);
+  return (Object.keys(UTILITY_TOOL_SHOP) as UtilityToolId[]).filter(t => t !== 'mask' && belt[t]);
 }
 
 export function reservedHiddenSlots(c: CareerEconomyState) {
@@ -714,13 +734,22 @@ export function hiddenCount(c: CareerEconomyState) {
   return c.hiddenItems.length + c.storedGear.filter(g => g.hidden).length;
 }
 
-export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, frontId: string): { ok: boolean; msg: string } {
+export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, frontId: string, payWith?: 'clean' | 'dirty'): { ok: boolean; msg: string } {
   if (state.ownedFrontIds.includes(frontId)) return { ok: false, msg: 'Already owned.' };
   const fb = city.frontBusinesses.find((f) => f.id === frontId);
   if (!fb) return { ok: false, msg: 'Front not found.' };
   const dirtyPrice = fb.costClean * FIRST_FRONT_DIRTY_MULTIPLIER;
-  // with no front yet there is no way to clean money, so the first one can be bought dirty at 3x (#21)
-  const paid = payClean(state, fb.costClean) ?? (state.ownedFrontIds.length === 0 && state.dirtyCash >= dirtyPrice ? 'Dirty Cash' : null);
+  let paid: ReturnType<typeof payClean> | 'Dirty Cash' = null;
+  if (payWith === 'dirty') {
+    if (state.ownedFrontIds.length > 0) return { ok: false, msg: 'Dirty Cash purchase is only available for your first front.' };
+    if (state.dirtyCash < dirtyPrice) return { ok: false, msg: `Need $${dirtyPrice.toLocaleString()} Dirty Cash for your first front.` };
+    paid = 'Dirty Cash';
+  } else if (payWith === 'clean') {
+    paid = payClean(state, fb.costClean);
+  } else {
+    // with no front yet there is no way to clean money, so the first one can be bought dirty at 3x (#21)
+    paid = payClean(state, fb.costClean) ?? (state.ownedFrontIds.length === 0 && state.dirtyCash >= dirtyPrice ? 'Dirty Cash' : null);
+  }
   if (!paid) {
     return {
       ok: false,

@@ -33,14 +33,21 @@ import { shopWindows } from '../sim/shopGlass';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { keepCockpitsDry } from './boatMesh';
+import { tunnelFootprints } from '../sim/belowGround';
+import { addTunnelArt, drawsTunnel } from './tunnelArt';
+import { buildTunnels, holesInPaint, openingEdges, roundOpenings } from './tunnelMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
+import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
+import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
 import { applyWorldTopUVs, getAsphaltMaps, getPavingMap, getSoilMap, getWaterMaps, GROUND_UV } from './surfaceTextures';
 import { bakeLinearAO, bakeVerticalAO } from './vertexAO';
 import { PALETTE, applyWindowUVs, createDistantSkyline, createNeonSign, createStreetLighting, getSharedWindowMaterial, glowsAtNight, neonMaterial, eraGrade, radialTexture } from './atmosphere';
+import { HALL_COLUMN_ID } from '../data/cityHall';
+import { ROOM_SOLID_ID } from '../data/roomSolids';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, RoadDef, StreetGantryDef } from '../data/types';
 
 export interface BridgeVisualHandle {
@@ -61,6 +68,8 @@ export interface BuiltCityScene {
   bridgeHandles: Map<string, BridgeVisualHandle>;
   /** the raised hideout compounds' ramp booms (#229), and their swing toward open while a vehicle is at the ramp */
   hideoutBooms: HideoutDressing['booms'];
+  /** Drawn from their own corners, so never batched; `cullTunnels` hides what earth is in front of */
+  tunnels?: THREE.Group;
   updateHideoutBooms: HideoutDressing['updateBooms'];
   billboardGroup: THREE.Group;
   billboardScreens: THREE.Mesh[];
@@ -158,13 +167,13 @@ function createServiceStairMesh(ramp: RampDef): THREE.Group {
     group.add(step, edge);
     if (i % 4 === 0) for (const side of [-1, 1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.95, 0.12), handrail);
-      post.position.set(side * (ramp.width / 2 - 0.1), y + 0.47, z);
+      post.position.set(side * (ramp.width / 2 - STAIR_RAIL_INSET), y + 0.47, z);
       group.add(post);
     }
   }
   for (const side of [-1, 1]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.13, Math.hypot(ramp.length, height)), handrail);
-    rail.position.set(side * (ramp.width / 2 - 0.1), 0.95 + height / 2, 0);
+    rail.position.set(side * (ramp.width / 2 - STAIR_RAIL_INSET), STAIR_RAIL_HEIGHT + height / 2, 0);
     rail.rotation.x = -Math.atan2(height, ramp.length);
     group.add(rail);
   }
@@ -560,6 +569,10 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   return group;
 }
 
+/** Roofs from this height up carry an aviation lamp, on a mast this tall (m) */
+const BEACON_FROM = 15;
+const BEACON_MAST = 3.2;
+
 /** Corner neon tubes, a facade sign and rooftop beacon: gives every tower its own neon identity. */
 function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   const seed = Math.abs(Math.floor(b.x * 7 + b.z * 13));
@@ -577,9 +590,11 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
   // Over the doors of a walk-in building it fits between the entrance canopy and the roof band.
   const over = (side: DoorSide, w: number, y: number): [w: number, y: number] => {
     const foot = b.height - (b.roofDriveable ? 0.75 : 1.3);
-    if (b.interior?.dressing !== 'walk_in' || b.interior.doorSide !== side || y - w / 8 > 3.4) return [w, y];
-    const h = Math.min(w / 4, foot - 3.4);
-    return [h * 4, Math.max(3.4 + h / 2, Math.min(y, foot - h / 2))];
+    if (b.interior?.dressing !== 'walk_in' || ![b.interior.doorSide, b.interior.dockSide].includes(side)) return [w, y];
+    const clear = Math.max(3.4, (b.interior.doorSizes?.[side]?.height ?? 0) + 0.4);
+    if (y - w / 8 > clear) return [w, y];
+    const h = Math.min(w / 4, foot - clear);
+    return [h * 4, Math.max(clear + h / 2, Math.min(y, foot - h / 2))];
   };
   const signW = Math.min(b.width - 2, 14);
   if (signW >= 5 && b.height >= 6 && !b.noNeonSign) {
@@ -595,10 +610,19 @@ function addNeonDressing(group: THREE.Group, b: BuildingDef): void {
       group.add(side);
     }
   }
-  if (b.noRoofBeacon) return;
-  const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), neonMaterial(0xff2030, 4));
-  beacon.position.set(b.width * 0.3, b.height + (b.crownHeight ?? 0) + 0.4, b.depth * 0.3);
-  group.add(beacon);
+  if (b.noRoofBeacon || b.roofDriveable || b.height < BEACON_FROM) return;
+  // a red aviation lamp on a mast, on roofs tall enough to need one
+  const [x, z, roof] = [b.width * 0.3, b.depth * 0.3, b.height + (b.crownHeight ?? 0)];
+  const steel = flatMat(0x565e64, 0.6, 0.5);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.16, 0.6), steel);
+  foot.position.set(x, roof + 0.08, z);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, BEACON_MAST, 8), steel);
+  mast.position.set(x, roof + BEACON_MAST / 2, z);
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.3, 10), neonMaterial(0xff2030, 4));
+  lamp.position.set(x, roof + BEACON_MAST + 0.15, z);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.18, 0.08, 10), steel);
+  cap.position.set(x, roof + BEACON_MAST + 0.34, z);
+  group.add(foot, mast, lamp, cap);
 }
 
 function addGable(group: THREE.Group, b: BuildingDef): void {
@@ -978,6 +1002,7 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
   const stone = new THREE.Color(eraGrade(0x9a9992));
   const grass = new THREE.Color(eraGrade(0x777b52));
   const mud = new THREE.Color(eraGrade(0x766953));
+  const sand = new THREE.Color(eraGrade(0xdcc592));
   const landColor = new THREE.Color();
 
   const vertCount = field.rows * field.columns;
@@ -1002,7 +1027,8 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
       if (district) {
         const distanceToEdge = Math.min(x - district.minX, district.maxX - x, z - district.minZ, district.maxZ - z);
         const blend = Math.min(1, distanceToEdge / 12);
-        landColor.lerp(y < city.waterY + 1.3 ? mud : grass, blend);
+        if (district.sand) landColor.lerp(sand, Math.min(1, distanceToEdge / 4));
+        else landColor.lerp(y < city.waterY + 1.3 ? mud : grass, blend);
       }
       cr[cell] = landColor.r;
       cg[cell] = landColor.g;
@@ -1019,6 +1045,10 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
   });
   const isNatural = (cell: number) => naturalDistricts.some((area) => vx[cell] >= area.minX && vx[cell] <= area.maxX && vz[cell] >= area.minZ && vz[cell] <= area.maxZ);
 
+  const holes = openingEdges(city.tunnels ?? []);
+  /** Does a hole reach into the squares between these two grid corners? */
+  const cutsInto = (h: (typeof holes)[number], from: number, to: number) => h.x1 > vx[from] && h.x0 < vx[to] && h.z1 > vz[from] && h.z0 < vz[to];
+
   const CHUNK_QUADS = 30;
   const BLOCK_QUADS = 10;
   const maxRows = field.rows - 1;
@@ -1033,6 +1063,8 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
       const paved: number[] = [];
       const natural: number[] = [];
       const localIndex = new Map<number, number>();
+      const holed = holes.filter((h) => h.x1 > vx[cr0 * field.columns + cc0] && h.x0 < vx[cr0 * field.columns + ccEnd] &&
+        h.z1 > vz[cr0 * field.columns + cc0] && h.z0 < vz[crEnd * field.columns + cc0]);
       const pushVert = (cell: number): number => {
         const hit = localIndex.get(cell);
         if (hit !== undefined) return hit;
@@ -1052,7 +1084,7 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
           const rRef = cr[ref];
           const gRef = cg[ref];
           const bRef = cb[ref];
-          let flatUniform = true;
+          let flatUniform = !holed.some((h) => cutsInto(h, ref, r1 * field.columns + c1));
           for (let r = r0; r <= r1 && flatUniform; r++) {
             for (let c = c0; c <= c1; c++) {
               const cell = r * field.columns + c;
@@ -1077,6 +1109,19 @@ function addHeightfield(root: THREE.Group, field: Heightfield, city: CityConfig)
               for (let c = c0; c < c1; c++) {
                 const cell = r * field.columns + c;
                 const below = cell + field.columns;
+                const cutting = holed.filter((h) => cutsInto(h, cell, below + 1));
+                if (cutting.length) {
+                  // the street stops exactly at a tunnel's opening
+                  for (const [x0, x1, z0, z1] of roundOpenings([vx[cell], vx[cell + 1], vz[cell], vz[below]], cutting)) {
+                    const at = positions.length / 3;
+                    for (const [x, z] of [[x0, z0], [x0, z1], [x1, z0], [x1, z1]]) {
+                      positions.push(x, sampleHeightfield(field, x, z)?.y ?? vy[cell], z);
+                      colors.push(cr[cell], cg[cell], cb[cell]);
+                    }
+                    indices.push(at, at + 1, at + 2, at + 2, at + 1, at + 3);
+                  }
+                  continue;
+                }
                 const tl = pushVert(cell);
                 const bl = pushVert(below);
                 const tr = pushVert(cell + 1);
@@ -1132,6 +1177,7 @@ function createDrapedRoad(road: RoadDef, field: Heightfield, material: THREE.Mat
 
 export function buildCityScene(city: CityConfig): BuiltCityScene {
   const root = new THREE.Group();
+  let tunnels: THREE.Group | undefined;
   const secretBeacons: THREE.Mesh[] = [];
   const bridgeHandles = new Map<string, BridgeVisualHandle>();
   const interiorVolumes: InteriorCullVolume[] = [];
@@ -1140,6 +1186,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   if (city.terrain) {
     addHeightfield(root, city.terrain, city);
+    if (city.tunnels) root.add((tunnels = buildTunnels(city.tunnels)));
   } else {
     const cityDepth = city.canalMinZ - (-city.worldHalfZ - 20);
     const cityGround = new THREE.Mesh(new THREE.BoxGeometry(fullW, 2.4, cityDepth), flatMat(0x9a9992, 0.94, 0.02));
@@ -1172,7 +1219,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     })
   );
   canalWater.position.set(0, city.waterY - 0.3, canalZ);
-  keepCockpitsDry(canalWater.material);
+  keepCockpitsDry(canalWater.material, tunnelFootprints(city.tunnels ?? []));
   root.add(canalWater);
 
   // Canal Landing Apron stripe on South Outskirts Shore opposite Secret Canal Stunt Crossing (x=62, z=104..116)
@@ -1354,6 +1401,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 5. Garage Decks, Pillars, Parapets
   for (const d of city.decks) {
+    if (drawsWorks(d.id)) continue;
     const slab = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.thickness, d.depth), groundMatOf(d.color, d.id.endsWith('_lawn') ? getSoilMap() : getPavingMap()));
     applyWorldTopUVs(slab.geometry, d.x, d.z, GROUND_UV);
     slab.position.set(d.x, d.topY - d.thickness * 0.5, d.z);
@@ -1362,6 +1410,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(slab);
   }
   for (const p of city.pillars) {
+    if (drawsWorks(p.id)) continue;
     const h = p.topY - p.baseY;
     const pil = new THREE.Mesh(new THREE.BoxGeometry(p.width, h, p.depth), flatMat(p.color, 0.85, 0.08));
     pil.position.set(p.x, p.baseY + h * 0.5, p.z);
@@ -1379,7 +1428,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   // 6. Ramps
   for (const r of city.ramps) {
-    root.add(r.stairs ? createServiceStairMesh(r) : createSolidRampMesh(r));
+    if (!drawsWorks(r.id)) root.add(r.stairs ? createServiceStairMesh(r) : createSolidRampMesh(r));
   }
 
   // 7. Bridges (Service Bridge + 3 City Exit Bridges)
@@ -1451,6 +1500,9 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     // the hideout compounds' cars, barriers, sandbags and fixtures are drawn shaped by their own dressing (#197)
     if (isDressedHideoutProp(prop.id) || isDressedHangarProp(prop.id) || isReplacedWayfindingProp(prop.id) || isDressedShopProp(prop.id)) continue;
     if (prop.id.startsWith('wi_')) continue; // drawn by walkInInterior.ts
+    if (prop.id.startsWith(HALL_COLUMN_ID)) continue; // drawn by cityHallInterior.ts
+    if (prop.id.startsWith(ROOM_SOLID_ID)) continue; // drawn by the room's own interior renderer
+    if (drawsWorks(prop.id) || drawsTunnel(prop.id)) continue;
     if (/^(ct|tw)_/.test(prop.id) && (prop.kind === 'counter' || prop.kind === 'table' || /_(booth|vault)_/.test(prop.id))) continue; // drawn by creditTowerInterior.ts and furnitureMeshes.ts
     if (streetArt.prop(prop)) continue; // trees, fences, benches, containers and the like, modelled in Blender
     if (prop.kind === 'lamp') {
@@ -1566,6 +1618,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   streetArt.build(root);
+  addConstructionSiteArt(root);
+  if (tunnels) {
+    addTunnelArt(root, tunnels, city);
+    holesInPaint(root, city.tunnels!, ['works-ground-light', 'works-tracks']);
+  }
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
   root.add(dressLoanShark(city)); // the loan shark's desk and signs (#317)
@@ -1665,6 +1722,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     interiorGroups: interiorVolumes.map((v) => v.group),
     updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
     hideoutBooms: hideoutDressing.booms,
+    tunnels,
     updateHideoutBooms: hideoutDressing.updateBooms,
   };
 }
