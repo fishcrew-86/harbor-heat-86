@@ -1,3 +1,4 @@
+import './gpsMinimap.css';
 import { QUICK_CARD } from '../data/controls';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
