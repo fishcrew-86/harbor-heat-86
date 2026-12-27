@@ -3,6 +3,7 @@ import { CIVILIAN_TUNING } from '../data/civilianConfig';
 import { GUNS } from '../data/gunConfig';
 import { pedestrianCrossings } from '../data/streetLayout';
 import type { GunItemKind } from '../data/types';
+import { chopPay } from '../sim/carTheft';
 import { createPopulation, type Pedestrian } from '../sim/pedestrians';
 import type { AgentHarness } from './agentHarness';
 import { navFile } from './bakeNav';
@@ -58,9 +59,12 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       armed(h, 'shotgun', 1);
       const [person] = h.sim.population!.people;
       lineUp(h, [person], 3);
+      const beforeZ = person.pos.z;
       h.press('fire');
       expect(person.ragdoll && person.health > 0, `one close blast should put them down alive (health ${person.health})`);
-      h.wait(8);
+      h.wait(0.3);
+      expect(person.pos.z - beforeZ > 0.5, `shotgun blast should knock them back noticeably (${(person.pos.z - beforeZ).toFixed(2)} m)`);
+      h.wait(7.7);
       lineUp(h, [person], 3);
       person.health = 50;
       h.press('fire');
@@ -135,9 +139,26 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       car.isPersonalOwned = true;
       car.isStolen = false;
       expect(h.observe().prompt?.includes('Stolen cars only'), `it should say why: ${h.observe().prompt}`);
+      // Exercise the non-stolen gang/non-personal car sale before touching isStolen
       car.isPersonalOwned = false;
+      car.health = car.maxHealth * 0.5;
       expect(h.observe().prompt?.includes('to the Chop Shop'), `a gang/non-personal car is welcome: ${h.observe().prompt}`);
-      car.isStolen = true;
+      const before = h.sim.career.dirtyCash, pay = chopPay(car);
+      const start = h.sim.city.spawns.find((s) => s.id === car.id)!;
+      h.press('interact');
+      expect(!h.sim.getLocalVehicle(), 'selling at the chop shop should eject the driver');
+      expect(pay > 0 && h.sim.career.dirtyCash === before + pay, `gang car payout ${h.sim.career.dirtyCash - before}, expected ${pay}`);
+      expect(h.observe().events.some((e) => e.includes('CHOP SHOP:')), 'chop shop sale event should fire');
+      expect(h.sim.vehicles.includes(car), 'non-traffic car should respawn rather than be deleted');
+      expect(Math.hypot(car.pos.x - start.x, car.pos.z - start.z) < 0.01, 'respawned car should return to its spawn point');
+      expect(!car.isStolen && !car.driverId && car.health === car.maxHealth && !car.disabled,
+        `respawned gang car state mismatch (stolen=${car.isStolen}, driver=${car.driverId}, health=${car.health}/${car.maxHealth}, disabled=${car.disabled})`);
+      // Stolen car is also accepted when off cooldown
+      h.reset(7);
+      h.cheatTeleport(chop.x, chop.z);
+      h.wait(0.3);
+      const stolen = h.sim.getLocalVehicle()!;
+      stolen.isStolen = true;
       expect(h.observe().prompt?.includes('to the Chop Shop'), `a stolen one is welcome: ${h.observe().prompt}`);
     },
   },
