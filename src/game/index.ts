@@ -64,6 +64,7 @@ import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
 import { BotBodyMeshes } from './render/botBodyMeshes';
 import { removeRig } from './render/disposeRig';
+import { createChopLift } from './render/chopLiftMesh';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
 import { createElevatorMeshes } from './render/elevatorMeshes';
@@ -369,6 +370,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   scene.add(coastGuard.group);
   const doorMeshes = createDoorMeshes(sim.doors);
   scene.add(doorMeshes.root);
+  const chopLift = createChopLift(sim.city);
+  scene.add(chopLift.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
   const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
@@ -1036,6 +1039,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos, camPos);
+    chopLift.update(sim.chopLift, sim.chopBusySec, cameraRig.camera.position);
     lifts.update(snap.localAgent.pos);
     cameraRig.viewPose = sim.tower.pose?.kind ?? null;
     scopeRim.style.display = cameraRig.viewPose === 'scope' ? 'block' : 'none';

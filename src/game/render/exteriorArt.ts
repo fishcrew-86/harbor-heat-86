@@ -1299,6 +1299,12 @@ export function dressExteriors(root: THREE.Object3D, city: CityConfig, built: re
         const u = px * nz - pz * nx;
         if (off > -0.3 && off < 1.1 && Math.abs(u) < w.len / 2) w.take([u - 0.9, u + 0.9, 0, 1.8]);
       }
+      const bay = b.interior?.dressing === 'walk_in' && b.interior.dockSide === w.side ? b.interior.doorSizes?.[w.side] : undefined;
+      if (bay) { // a walk-in's garage door, and room for its buttons
+        const [nx, nz] = NORMAL[w.side];
+        const u = (b.interior!.doorOffsets?.[w.side] ?? 0) * (nz - nx);
+        w.take([u - bay.width / 2 - 1.1, u + bay.width / 2 + 1.1, 0, bay.height + 0.4]);
+      }
       if (style === 'house' || style === 'unit' || landmark) continue;
       if (style === 'tower') w.take([-w.len / 2, w.len / 2, 0, 7]);
       else if (w.side === door && b.interior?.dressing === 'walk_in') w.take([-w.len / 2 + 0.68, w.len / 2 - 0.68, 0, 3.12]);

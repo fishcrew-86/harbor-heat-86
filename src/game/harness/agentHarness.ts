@@ -360,6 +360,12 @@ export class AgentHarness {
       if (hostPoi) {
         p.doorway = hostPoi.doorway;
         p.driveIn = hostPoi.driveIn;
+        // the chop shop's lift is behind its garage door, not its street door (#668)
+        const dock = p.id === 'chop_outskirts' ? this.sim.doors.find((d) => d.def.buildingId === hostPoi.id && d.def.kind === 'rollup')?.def : undefined;
+        if (dock) {
+          p.doorway = { x: dock.x + dock.nx * 7, z: dock.z + dock.nz * 7 };
+          p.driveIn = true;
+        }
         p.insideRoute = hostPoi.insideRoute;
       }
     }
