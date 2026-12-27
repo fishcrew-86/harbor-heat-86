@@ -796,7 +796,7 @@ export const CITY_CONFIG: CityConfig = {
     { id: 'freight_outskirts_yard', name: 'Outskirts Freight Yard', district: 'Outskirts Settlement', kind: 'pickup', ...resolvePlacementPosition('freight_outskirts_yard'), radius: 6.5 },
     { id: 'freight_east_depot', name: 'East Freight Loading Dock', district: 'Industrial & Lab Yard', kind: 'pickup', ...resolvePlacementPosition('freight_east_depot'), radius: 6.5 },
     { id: 'freight_dock_bay', name: 'Waterfront Cargo Apron', district: 'Neon Pier Docks', kind: 'dropoff', ...resolvePlacementPosition('freight_dock_bay'), radius: 6.5 },
-    { id: 'chop_outskirts', name: 'Rustvale Chop Shop Drop', district: 'Outskirts Settlement', kind: 'chop_shop', ...resolvePlacementPosition('chop_outskirts'), radius: 6.5 },
+    { id: 'chop_outskirts', name: 'Rustvale Chop Shop Drop', district: 'Outskirts Settlement', kind: 'chop_shop', ...resolvePlacementPosition('chop_outskirts'), radius: 1.5 },
     { id: 'recycle_outskirts', name: 'City Hall — Community Service', district: 'Outskirts Settlement', kind: 'recycling', ...resolvePlacementPosition('recycle_outskirts'), radius: 5.0 },
     { id: 'taxi_outskirts', name: 'Outskirts Cab Stand', district: 'Outskirts Settlement', kind: 'taxi_stand', ...resolvePlacementPosition('taxi_outskirts'), radius: 5.0 },
     { id: 'taxi_credit', name: 'Credit Plaza Curb', district: 'Harbor Credit Row', kind: 'taxi_stand', ...resolvePlacementPosition('taxi_credit'), radius: 5.5 },

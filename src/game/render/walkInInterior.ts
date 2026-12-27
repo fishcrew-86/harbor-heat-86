@@ -123,7 +123,9 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   const beside = DOOR_W / 2 + (house ? 0.2 : 0.5);
   const front: Hole[] = [[-edge, -beside, sill, head], [-DOOR_W / 2, DOOR_W / 2, 0, DOOR_H], [beside, edge, sill, head]];
   const [sides, rear] = house ? [windowsAlong(D), windowsAlong(W)] : [[], []];
-  const holes: [number, Hole[], number][] = [[W, front, D / 2], [D - WALL_T * 2, sides, W / 2], [W, rear, D / 2], [D - WALL_T * 2, sides, W / 2]];
+  const { bay } = spec;
+  const right: Hole[] = bay ? [[bay.at - bay.width / 2, bay.at + bay.width / 2, 0, bay.height]] : sides;
+  const holes: [number, Hole[], number][] = [[W, front, D / 2], [D - WALL_T * 2, sides, W / 2], [W, rear, D / 2], [D - WALL_T * 2, right, W / 2]];
   holes.forEach(([len, cut, out], i) => {
     const side = i as 0 | 1 | 2 | 3;
     wall(shell, outside, len, cut, WALL_T, top, out - WALL_T / 2, side, true);
@@ -174,7 +176,7 @@ export function dressWalkIn(outer: THREE.Group, b: BuildingDef, spec: WalkIn): v
   addFace(0, 1, -D / 2 + surf, -W / 2 + surf, W / 2 - surf, front);
   addFace(1, 0, -W / 2 + surf, -D / 2 + surf, D / 2 - surf, sides);
   addFace(0, -1, D / 2 - surf, -W / 2 + surf, W / 2 - surf, rear);
-  addFace(-1, 0, W / 2 - surf, -D / 2 + surf, D / 2 - surf, sides);
+  addFace(-1, 0, W / 2 - surf, -D / 2 + surf, D / 2 - surf, right);
   const outerFaces = faces.length;
   for (const w of spec.walls) for (const s of [-1, 1]) {
     const cuts = (w.gaps ?? []).map(([a, z]): Hole => [a, z, 0, GAP_H]);

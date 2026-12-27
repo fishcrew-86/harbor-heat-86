@@ -168,6 +168,8 @@ import {
   querySupportSurface, structuresNear,
 } from './math';
 import { sameLevel } from './belowGround';
+import { CHOP_ID } from '../data/chopShop';
+import { ChopLift } from './chopLift';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
 import { cashAdvice, LootAdvice } from './lootAdvice';
 import { emptyStash, restock, stashTips } from './secretStash';
@@ -549,6 +551,9 @@ export class GameSimulation {
   /** Stash tips already texted (#23) */
   private knownTips: string[] = [];
   private chopShopCooldownSec = 0;
+  /** The car the chop shop is working on (#668) */
+  public readonly chopLift = new ChopLift();
+  public get chopBusySec(): number { return this.chopShopCooldownSec; }
   private carsStolen = 0;
   /** Sim time until which a second Accept replaces the active contract (asked to confirm first) */
   private replaceContractUntil = 0;
@@ -1789,9 +1794,18 @@ export class GameSimulation {
     return b?.interior?.role === 'hideout' ? b : null;
   }
 
+  /** Out from between the lift's posts, facing the car as it goes up (#668) */
+  private standBack(me: AgentState): void {
+    const spot = findPlacement(this.city.sites, this.city.placements.chop_seller)?.node;
+    if (!spot) return;
+    me.pos = { x: spot.x, y: spot.baseY, z: spot.z };
+    me.vel = { x: 0, y: 0, z: 0 };
+    me.yaw = spot.yaw;
+  }
+
   private localDoorUser(local: AgentState): DoorUser {
     const lv = this.getLocalVehicle();
-    return { pos: local.pos, yaw: lv?.yaw ?? local.yaw, speed: lv?.speed ?? 0, driving: lv !== null,
+    return { pos: local.pos, yaw: lv?.yaw ?? local.yaw, speed: lv?.speed ?? 0, driving: lv !== null, expectedAt: lv?.isStolen ? CHOP_ID : null,
       ownsBuildingId: this.career.activeHideoutId ?? this.city.placements.hideout?.siteId ?? null,
       hasAccess: (id) => this.career.utilityBelt.keycard || (id === LAB_ID && labVisit(this.career).badge) };
   }
@@ -3477,6 +3491,7 @@ export class GameSimulation {
     }
 
     // 7. Chop shop cooldown
+    this.chopLift.step(dt, this.chopShopCooldownSec);
     if (this.chopShopCooldownSec > 0) this.chopShopCooldownSec = Math.max(0, this.chopShopCooldownSec - dt);
 
     // 8. Check police box-in inside City Limits
@@ -4121,9 +4136,11 @@ export class GameSimulation {
         }
         const pay = chopPay(lv);
         this.chopShopCooldownSec = CAR_THEFT.cooldownSec;
+        this.chopLift.take(lv);
         this.career.dirtyCash += pay;
         // Eject player right here at Outskirts Chop Shop FIRST
         this.exitOrEnter(local);
+        this.standBack(local);
         const unloaded = this.unloadOntoGround(lv);
         if (isTrafficTheft(lv)) this.vehicles = this.vehicles.filter((v) => v !== lv);
         // A marked burner goes back to where it started, still stolen (repeatable, gated by the cooldown)

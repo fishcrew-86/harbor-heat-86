@@ -81,6 +81,7 @@ const rows = (n: number, step: number, draw: (x: number, i: number) => void) => 
 };
 
 const DRAW: Record<PieceKind, (o: Pen) => void> = {
+  lift_post: () => {}, // moves: chopLiftMesh.ts
   loan_desk: () => {}, // a loaded model: loanSharkOffice.ts
   sofa: ({ box, m, p, w }) => {
     const seat = p.color ? m.tint(p.color) : m.seat;
