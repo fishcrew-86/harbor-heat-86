@@ -9,8 +9,8 @@ type SiteNode = Site['nodes'][string];
  * (east = +x, south = +z, north = -z facing Outskirts Highway).
  *
  * Ground floor: public rotunda lobby (north entrance) with the City Clerk / Community Service counter and
- * waiting benches, opening through a wide central archway into the Harbor County Courtroom (raised judge's
- * bench, witness stand, counsel tables, jury box, public gallery pews). Side entrance on the east face.
+ * waiting benches, and a side entrance on the east face, opening through a wide central archway into the Harbor County Courtroom (raised judge's
+ * bench, witness stand, counsel tables, jury box, public gallery pews).
  */
 const ID = 'bldg_city_hall';
 const CX = -96;
@@ -19,6 +19,8 @@ const W = 30;
 const D = 22;
 const H = 9;
 const ROAD = 'n_ow';
+/** The middle of the side door, along the east wall: it opens into the lobby, clear of the courtroom's wall */
+export const SIDE_DOOR_Z = -6.5;
 
 const at = (lx: number, lz: number) => ({ x: CX + lx, z: CZ + lz });
 const p3 = (lx: number, lz: number, y = 0) => ({ ...at(lx, lz), y });
@@ -37,6 +39,7 @@ const building: BuildingDef = {
   interior: {
     doorSide: 'north',
     secondaryDoorSide: 'east',
+    doorOffsets: { east: SIDE_DOOR_Z },
     doorWidth: 4.0,
     doorHeight: 3.4,
     wallThickness: 0.36,
@@ -63,7 +66,17 @@ const WALL = 0xdfd8c8;
 const MAHOGANY = 0x4c2b1c;
 const TO_ROOF = H - 0.34;
 
+/** The portico's six columns and the two flagpole bases (local x), all on one line; drawn by cityHallInterior.ts */
+export const HALL_COLUMNS = [-9.4, -6.0, -2.7, 2.7, 6.0, 9.4];
+export const HALL_FLAGPOLES = [-12.8, 12.8];
+export const HALL_COLUMN_LINE = -14.6;
+/** Props with this prefix only collide */
+export const HALL_COLUMN_ID = 'ch_column_';
+
 const props: PropDef[] = [
+  ...HALL_COLUMNS.map((lx, i) => solid(`column_${i}`, 'partition', lx, HALL_COLUMN_LINE, 0.8, 0.8, 7, 0xe4dccb)),
+  ...HALL_FLAGPOLES.map((lx, i) => solid(`column_flag_${i}`, 'partition', lx, HALL_COLUMN_LINE, 0.8, 0.8, 1, 0x3a3d42)),
+
   // Lobby | Courtroom dividing wall (lz -1.5) with a 5 m central archway (lx -2.5..2.5)
   solid('wall_court_w', 'partition', -8.57, -1.5, 12.14, 0.36, TO_ROOF, WALL),
   solid('wall_court_e', 'partition', 8.57, -1.5, 12.14, 0.36, TO_ROOF, WALL),
@@ -79,6 +92,7 @@ const props: PropDef[] = [
   solid('counsel_w', 'table', -4.2, 3.6, 3.2, 1.1, 0.85, MAHOGANY),
   solid('counsel_e', 'table', 4.2, 3.6, 3.2, 1.1, 0.85, MAHOGANY),
   solid('jury_box', 'counter', -12.4, 4.4, 2.2, 6.2, 1.05, MAHOGANY),
+  ...[-1, 1].map((s) => solid(`flag_${s < 0 ? 'w' : 'e'}`, 'partition', s * 3.6, 9.9, 0.3, 0.3, 2.2, s > 0 ? 0xb03a34 : 0x34558a)),
   solid('pew_w', 'counter', -5.8, 0.4, 4.6, 0.75, 0.9, MAHOGANY),
   solid('pew_e', 'counter', 5.8, 0.4, 4.6, 0.75, 0.9, MAHOGANY),
 
@@ -116,7 +130,7 @@ const site: Site = {
       roadNodeId: ROAD,
       via: [...frontApproach, p3(0, -13), p3(0, -1.5)],
     }),
-    side: node(17.5, -5.0, -Math.PI / 2, 0, {
+    side: node(17.5, SIDE_DOOR_Z, -Math.PI / 2, 0, {
       roadNodeId: ROAD,
       via: [p3(-24, -22), p3(17.5, -22)],
     }),

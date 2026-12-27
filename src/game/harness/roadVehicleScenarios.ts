@@ -19,7 +19,7 @@ interface Gltf {
 
 export const roadVehicleScenarios: { name: string; run: () => void }[] = [
   {
-    name: 'driver view: the camera sits in the seat, tilts with the car and lets go of it on the way out',
+    name: 'driver view: the camera sits in the seat, leans less than the car and lets go of it on the way out',
     run: () => {
       const { sim } = new AgentHarness();
       const me = sim.getLocalAgent();
@@ -40,8 +40,8 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
         const [x, y, z] = DRIVER_EYE[kind]!;
         expect(eye.distanceTo(new THREE.Vector3(x, y, z)) < 0.02, `${kind}: the eye is at ${eye.toArray().map((n) => n.toFixed(2))}`);
         expect(x > 0 && x < ROAD_LAYOUT[kind].side[0] && y < ROAD_LAYOUT[kind].roof, `${kind}: the eye is outside the driver's side of the cabin`);
-        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(rig.camera.quaternion).transformDirection(body.matrixWorld.clone().invert());
-        expect(Math.abs(up.x) < 0.02, `${kind}: the view doesn't roll with the body`);
+        const lean = Math.asin(new THREE.Vector3(1, 0, 0).applyQuaternion(rig.camera.quaternion).y);
+        expect(Math.abs(lean) > 0.02 && Math.abs(lean) < Math.abs(car.roll) / 2, `${kind}: the view leans ${lean.toFixed(3)} for a body lean of ${car.roll}`);
         expect(rig.insideVehicleId === car.id && rig.hidesLocalBody, `${kind}: the driver's own windows and body should be hidden`);
         rig.togglePlayMode();
         rig.update({ ...me, vehicleId: car.id }, car, car, 1 / 60);

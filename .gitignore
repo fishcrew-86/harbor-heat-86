@@ -17,6 +17,9 @@ graphify-out/
 *.log
 npm-debug.log*
 
+# The crew server's town and code (npm run crew)
+/data/
+
 # Environment & secrets
 .env
 .env.*

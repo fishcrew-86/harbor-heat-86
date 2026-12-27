@@ -1,9 +1,18 @@
 import { playSfx, SFX_BANK } from './sfxBank';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { EngineAudio } from './engineAudio';
 import { RadioPlayer } from './radioPlayer';
 import { TrafficAudio } from './trafficAudio';
 
 export function createTrafficAudio() {
   return ctx?.state === 'running' && master ? new TrafficAudio(ctx, master) : undefined;
+}
+
+export function createEngineAudio() {
+  if (ctx?.state !== 'running' || !master) return undefined;
+  const audio = new EngineAudio(ctx, master);
+  audio.warm(Object.keys(VEHICLE_ARCHETYPES));
+  return audio;
 }
 
 export function createRadioPlayer() {
@@ -66,15 +75,16 @@ export function bindAudioUnlock(): void {
   window.addEventListener('pointerdown', unlock, { once: true });
 }
 
-/** Play a registered sfx id now (no-op if audio is unavailable or still locked). `volume` fades distant sounds. */
-export function playGameSfx(id: string, volume = 1): void {
+/** Play a registered sfx id now (no-op if audio is unavailable or still locked). `volume` fades distant sounds, `pan` puts them left (-1) or right (1). */
+export function playGameSfx(id: string, volume = 1, pan = 0): void {
   // The context is only created by a user gesture, so nothing nags about autoplay before the player acts.
   const c = ctx;
   if (!c || !master || c.state !== 'running') return;
   try {
     const out = c.createGain();
     out.gain.value = volume;
-    out.connect(master);
+    if (pan) out.connect(new StereoPannerNode(c, { pan })).connect(master);
+    else out.connect(master);
     playSfx(c, id, out);
   } catch {
     /* unknown id or audio failure: never break gameplay over a sound */

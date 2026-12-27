@@ -115,6 +115,14 @@ export function journal(s: SimSnapshot, city: CityConfig) {
   return entries;
 }
 
+/** The run you're on, at the top of Jobly */
+export function jobCard(s: SimSnapshot, city: CityConfig) {
+  if (!s.career.activeFreightJob) return '';
+  const [job] = journal(s, city);
+  return `<div class="bp-text bp-order"><small>YOUR JOB</small><p>${text(job.detail)}</p>
+    <div><button data-action="job-pin">Map</button><button data-action="Journal">Journal</button><button data-action="cancel-freight">Cancel</button></div></div>`;
+}
+
 /** One text: what they want, where, for how much, and how long is left */
 function textCard(o: StreetOrder, hour: number) {
   const ask = o.handoff === 'meet' ? `Need some ${o.itemLabel}. Meet me at ${o.dropLabel}.` : `Need some ${o.itemLabel}. Leave the package at ${o.dropLabel}.`;
@@ -144,11 +152,15 @@ export class BurnerPhone {
   private selected = 0;
   private previous = '';
   private homeFocus = 'Jobly';
+  private pressing = false;
 
   constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder' | 'onTexts'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
+    // a redraw between press and release would swallow the click
+    root.addEventListener('pointerdown', () => { this.pressing = true; });
+    for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => { setTimeout(() => { this.pressing = false; }); });
     root.onclick = e => {
       const action = (e.target as Element).closest('button')?.dataset.action;
       if (!action) return;
@@ -235,6 +247,7 @@ export class BurnerPhone {
   }
 
   update(s: SimSnapshot, reset = false) {
+    if (this.pressing && !reset) return;
     this.current = s;
     const c = s.career;
     const app = this.menu.app;
@@ -276,19 +289,19 @@ export class BurnerPhone {
       const truck = s.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
       const rows = FREIGHT_JOBS.map((o, i) => {
         const locked = c.freightCompleted < o.unlock;
-        return `<button class="bp-load" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
+        return `<button class="bp-load" aria-current="${job?.offerIndex === i}" ${locked ? 'disabled' : `data-action="freight-${i}"`}>
           <b>${text(o.title.replace('->', '→'))}</b><strong>${money(deliveryPay(o.payoutClean, townHours(s.townClock)))}${o.illegal ? ' dirty' : ''}</strong>
           <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : o.illegal ? `Cold for ${o.deadline}s` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
-      body = `<div class="bp-runs">
+      body = jobCard(s, this.city) + `<div class="bp-runs">
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
         <p>Van or truck · Damage cuts pay. Curfew +${CURFEW_BONUS}% 22:00–05:00${inCurfew(townHours(s.townClock)) ? " (included)" : ""}.</p>
-        ${job ? '<p>Select twice to replace · Journal to repin.</p>' : ''}
+        ${job ? '<p>Select another run twice to replace yours.</p>' : ''}
         ${rows}
-        <p>Late or over budget? −10% each unless listed.</p>
+        <p>Late, or a longer drive than listed? −10% each unless listed.</p>
         </div>`;
       if (s.taxi) {
         body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'
@@ -301,15 +314,15 @@ export class BurnerPhone {
           + '<button data-action="cab-wanted">Wanted rider · bonus pay · +1 Heat</button>';
       }
     } else if (app === 'Wallet') {
-      body = [['Wallet', c.cleanCash], ['Bank', c.bankCash], ['Dirty cash', c.dirtyCash], ['Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
+      body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash], ['Hideout Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
         ...(cashInFrontSafes(c) > 0 ? [['Being laundered', cashInFrontSafes(c)]] : []),
-        ['Loan shark', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
+        ['Loan Shark Debt', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
       body = (raid ? `<div class="bp-raid">${text(raidStatus(raid, c))}</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
-        + '<p>Laundering at a Front gets riskier with Heat. Cool off in the Outskirts. Police seizures raise Exposure, even with a mask.</p>';
+        + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. </p><p>Exposure: what the police know about you. Seized goods raise it, even masked. The higher it is, the likelier a hideout raid. A legal job or a quiet day takes 1 off.</p>';
     } else if (app === 'Texts') {
       const hour = townHours(s.townClock);
       const thread = textThread(c, this.city, hour, hauling);
@@ -349,7 +362,7 @@ export class BurnerPhone {
       <div class="bp-content">${body}</div></div>
       <button class="bp-return" data-action="${app ? 'back' : 'close'}">${app ? '‹ Back' : 'Close'} <kbd>ESC</kbd></button>`;
     const buttons = this.buttons();
-    const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? 'freight-0' : app ? '' : this.homeFocus) : focus;
+    const target = reset ? (app === 'Journal' ? 'task' + this.selected : app === 'Jobly' ? (job ? 'job-pin' : 'freight-0') : app ? '' : this.homeFocus) : focus;
     (buttons.find(b => b.dataset.action === target) ?? buttons.find(b => !b.classList.contains('bp-quiet')) ?? buttons[0]).focus({ preventScroll: true });
     if (reset && app === 'Heat') this.root.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
     if (!reset) this.root.querySelector('.bp-content')!.scrollTop = scroll;

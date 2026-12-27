@@ -484,3 +484,19 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Captures and tests** skip all of it, except one tab per garage.
 - **Rationale:** A new friend should find paid work without being told how. The town is shared, so one player can't stop it for the others, but stopping it for someone playing alone harms nobody.
 - **Considered Options:** never pausing (rejected: unfair to someone alone who answers the door); a scripted tutorial (rejected: it forces one way to play).
+
+---
+
+## ADR-035: Tunnels Under the Street
+- **Status:** Proposed
+- **Decision:**
+  - **Tunnels are data:** floors, ramps, walls, ceilings, openings and exits in `src/game/data/`. The same data makes the ground, the colliders, the drawing and the `verify:spatial` checks. One connected network is one tunnel.
+  - **Levels:** the height you are at decides which ground you stand on. In an opening there is only the tunnel. Under a ceiling, the street belongs to whoever is above it.
+  - **Two levels don't meet:** people, cars and items above each other can't be used, hit, robbed or handed things through the street.
+  - **Harbor City's tunnels are utility tunnels, not roads:** about 7.5 m wide, with a dirt floor, no road lines and no signs. Hand-sprayed words and arrows on the walls say where the ways out are. The way in from the building site is under its frame.
+  - **No AI drives below.** Traffic, patrols and civilians stay on the street. When you go down, police cars wait at the ways out. Being below hides you from the street but doesn't clear Heat.
+  - **Ways out:** four for every road vehicle and one on foot. The GPS only uses the ones you fit through.
+  - **Light:** tunnels take no sun or sky. Lamps, headlights, a work light and muzzle flashes are worked out in the materials, not with real lights.
+  - **Reloading** below the street puts you back on the tunnel floor, like anywhere else (ADR-025).
+- **Rationale:** Tunnels can then be drawn and changed like roads, without code for each one. Reloading to your bed would make a tunnel a free way out of a chase.
+- **Considered Options:** a separate map that you load into (rejected: a chase would end at the door).
