@@ -157,6 +157,7 @@ function chainLink(): THREE.MeshStandardMaterial | null {
   return glowsAtNight(m, 'emissiveIntensity', 0, 0.12);
 }
 
+const BOAT_TRIM = 0xe6d8b4;
 /** Yards whose dressing lays its own trim over plain boxes: the depot, casino, lockup and jewellers' yards */
 const trimmedElsewhere = (id: string) => /^(dep|cas)_yard_|^dep_fence|^(lck_yard|gem_alley)_dumpster/.test(id);
 const HIDEOUT_YARD = new RegExp(`^(${HIDEOUT_AREAS.map((a) => a.id).join('|')})_`);
@@ -273,7 +274,8 @@ export class StreetArt {
         if (/_vent_stack$/.test(p.id) && HIDEOUT_YARD.test(p.id)) return this.put('st_vent_stack', x, y, z, 0, w / 2.2, h / 2.2, d / 2.2, shades('metal_paint', color, 1.12, 0.72));
         if (/_empties/.test(p.id)) return this.put('st_wood_crate', x, y, z, 0, w / 1.2, h / 0.8, d / 1.2);
         if (p.id === 'exchange_paper_pallet') return this.put('st_pallet_low', x, y, z, 0, w / 1.2, h / 0.6, d);
-        if (/_boat_\d+_hull$/.test(p.id)) return this.put('st_boat_hull', x, y, z, turn, len / 8, h / 1.75, wid / 2.6, { paint: color });
+        if (/_boat_\d+_hull$/.test(p.id)) return this.put('st_boat_hull', x, y, z, turn, len / 8, h / 1.75, wid / 2.6, { paint: color, paint_lo: shade(color, 0.55), paint_trim: BOAT_TRIM });
+        if (/_boat_\d+_cabin$/.test(p.id)) return true; // part of the hull's model
         return false;
       case 'partition':
         if (/_(yard|west)_fence$/.test(p.id)) return run('st_picket_bay', 1, h, 1, shades('board', color, 1.1, 0.75)) > 0;
