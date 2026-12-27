@@ -5,7 +5,7 @@ import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
 import type { PlayerSession } from './playerSession';
 import type { SavedSession } from './savedSession';
 import type { SimCommand, SimContext, SimFeatureModule } from './featureModule';
-import { deliveryPay, inCurfew } from '../data/curfew';
+import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
@@ -145,6 +145,7 @@ import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
 import { baitShopPrompt, pressBaitShop } from './baitShop';
+import { LITTER_BAG, LITTER_PAY, litterBagHint, nearestLitter } from './litter';
 import { StoreRobbery } from './storeRobbery';
 import type { StoreState } from './storeHeist';
 import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
@@ -1543,11 +1544,23 @@ export class GameSimulation {
     const run = this.career.activeSmuggleRun;
     if (!run) {
       const pay = SMUGGLE_CRATES * deliveryPay(SMUGGLE_PAY_PER_CRATE, townHours(this.townClock));
-      return `[E] Take a smuggling run · ${SMUGGLE_CRATES} crates · $${pay.toLocaleString()} Dirty`;
+      const night = inCurfew(townHours(this.townClock)) ? '' : ` · ${CURFEW_BONUS}% more 22:00–05:00`;
+      return `[E] Take a smuggling run · ${SMUGGLE_CRATES} crates · $${pay.toLocaleString()} Dirty${night}`;
     }
     const missing = this.missingSmuggleCrates(run);
     if (missing > 0) return `[E] Replace ${missing} lost crate${missing > 1 ? 's' : ''}`;
     return `Smuggling run · ${run.delivered}/${run.crates} delivered to the ${run.dropName}`;
+  }
+
+  /** Inside a private hangar, on foot or in the parked plane, with no run yet: where the work comes from (#648) */
+  private hangarHint(local: AgentState): string | null {
+    if (this.career.activeSmuggleRun) return null;
+    const plane = local.vehicleId ? this.getLocalVehicle() : null;
+    if (local.vehicleId && !(plane && VEHICLE_ARCHETYPES[plane.archetype].air && Math.abs(plane.speed) < 1)) return null;
+    const at = plane?.pos ?? local.pos;
+    const inside = this.city.buildings.some((b) => b.interior?.role === 'hangar'
+      && Math.abs(at.x - b.x) < b.width / 2 && Math.abs(at.z - b.z) < b.depth / 2 && Math.abs(at.y - b.baseY) < 2);
+    return inside ? `Smuggling flights · Take a run at the office in the back corner${plane ? ' first' : ''}` : null;
   }
 
   private tryTakeSmuggleRun(local: AgentState): boolean {
@@ -4250,12 +4263,12 @@ export class GameSimulation {
       } else if (held && held.kind === 'garbage_bag') {
         const count = held.trashCount ?? 0;
         if (count <= 0) {
-          this.sandbox.pushEvent('Bag is empty. Scoop litter around the city with [E], then bring it back to City Hall.', 'info');
+          this.sandbox.pushEvent(`Bag is empty. Pick up litter from the sidewalks with [E].${this.litterNear(local)}`, 'info');
           return;
         }
         local.slots[local.activeSlot] = null;
         held.consumed = true;
-        const pay = count * 600;
+        const pay = count * LITTER_PAY;
         this.career.cleanCash += pay;
         this.career.heat = Math.max(0, this.career.heat - 1);
         this.syncBridges();
@@ -4275,7 +4288,7 @@ export class GameSimulation {
         this.items.push(freeBag);
         if (giveItemToAgent(local, freeBag)) {
           local.activeSlot = local.slots.indexOf(freeBag.id); // litter only goes in the bag you hold
-          this.sandbox.pushEvent('City Hall issued you a Community Service bag (0/5). Scoop litter around the city and bring it back for Clean Cash.', 'success');
+          this.sandbox.pushEvent(`Fill the bag with litter from the sidewalks, up to ${LITTER_BAG} pieces, and bring it back.${this.litterNear(local)}`, 'success');
           return;
         }
       }
@@ -5258,11 +5271,11 @@ export class GameSimulation {
       const held = getActiveItem(local, this.items);
       if (held?.kind === 'garbage_bag') {
         return held.trashCount
-          ? `[E] Turn In Community Service Bag (+$${(held.trashCount * 600).toLocaleString()} Clean Cash & -1 Heat)`
-          : 'Bag is empty · fill it with street litter';
+          ? `[E] Turn In Community Service Bag (+$${(held.trashCount * LITTER_PAY).toLocaleString()} Clean Cash & -1 Heat)`
+          : litterBagHint(this.city, held, local.pos, this.collectedLitterIds) ?? 'Bag is empty · fill it with street litter';
       }
       if (this.serviceBagSlot(local) >= 0) return '[E] Use your Community Service Bag';
-      if (local.slots.includes(null)) return '[E] Take Community Service Bag';
+      if (local.slots.includes(null)) return `[E] Take Community Service Bag · $${LITTER_PAY} Clean for each piece of litter`;
       return 'Hands full · free one for a Community Service bag';
     }
 
@@ -5346,7 +5359,19 @@ export class GameSimulation {
       }
     }
 
-    return this.friendCars.prompt(local, this.roomSync.peers) ?? cabStandPrompt(this, local);
+    return this.friendCars.prompt(local, this.roomSync.peers) ?? this.idleHint(local);
+  }
+
+  /** Nothing here for [E]: what this place, or what you hold, is for (#648) */
+  private idleHint(local: AgentState): string | null {
+    const held = getActiveItem(local, this.items);
+    if (held?.kind === 'garbage_bag' && !local.vehicleId) return litterBagHint(this.city, held, local.pos, this.collectedLitterIds);
+    return this.hangarHint(local) ?? cabStandPrompt(this, local);
+  }
+
+  private litterNear(local: AgentState): string {
+    const near = nearestLitter(this.city, local.pos, this.collectedLitterIds);
+    return near ? ` Nearest: ${near}.` : '';
   }
 
   private isHoldingKind(agent: AgentState, kind: ItemEntity['kind']): boolean {

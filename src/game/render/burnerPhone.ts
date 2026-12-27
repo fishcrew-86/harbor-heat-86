@@ -354,7 +354,7 @@ export class BurnerPhone {
       body = entry ? `<div class="bp-tasks"><div>${list.map((task, i) =>
         `<button data-action="task${i}" aria-current="${this.selected === i}">${task.title}</button>`).join('')}</div>
         <div><small>${entry.tip ? 'TEXT / NO NUMBER' : `ACTIVE / ${entry.title}`}</small><h2>${text(entry.detail)}</h2>${entry.point ? '<button data-action="pin">Show on map</button>' : ''}${entry.cancel ? `<button data-action="${entry.cancel.startsWith('street-') ? entry.cancel.replace('street-', 'street-cancel-') : 'cancel-' + entry.cancel}">Cancel this job${entry.cost ? ` · pay ${money(entry.cost)}` : ''}</button>` : ''}</div></div>`
-        : '<h2>No active work</h2><p>Open Jobly to take a contract.</p>';
+        : '<h2>No active work</h2><p>Jobly has freight and cab work. The hangar offices at the County Airstrip hand out smuggling flights.</p>';
     }
     this.root.classList.toggle('bp-guide', app === 'Heat');
     this.root.classList.toggle('bp-wide', app === 'Journal');
