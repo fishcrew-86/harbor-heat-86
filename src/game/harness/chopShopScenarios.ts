@@ -76,10 +76,9 @@ export const chopShopScenarios: { name: string; run: (h: AgentHarness) => void }
       h.press('interact');
       expect(sim.career.dirtyCash > cash && !me.vehicleId, `sold: ${h.observe().prompt}`);
       expect(Math.hypot(me.pos.x - lift.x, me.pos.z - lift.z) > VEHICLE_ARCHETYPES.truck.length / 2 + 1, 'you stand clear of the car');
-      expect(sim.chopLift.car?.archetype === 'truck' && sim.chopLift.height(sim.chopBusySec) < 0.05, 'it starts on the floor');
+      expect(sim.chopLift.car?.archetype === 'truck' && sim.chopLift.raised(sim.chopBusySec) < 0.05, 'it starts on the floor');
       h.wait(6);
-      const up = sim.chopLift.height(sim.chopBusySec);
-      expect(up > 0.8 && up + VEHICLE_ARCHETYPES.truck.height < 3.9, `up, and under the ceiling: ${up}`);
+      expect(sim.chopLift.raised(sim.chopBusySec) === 1, 'then all the way up');
       const at = { ...me.pos };
       h.hold({ throttle: 1 }, 0.5);
       expect(Math.hypot(me.pos.x - at.x, me.pos.z - at.z) > 0.5, 'and you can walk off');

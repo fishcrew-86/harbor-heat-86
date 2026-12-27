@@ -8,6 +8,9 @@ import { createInteriorKit } from './interiorKit';
 /** The two-post lift in the chop shop's bay (#668): posts and a beam that stay, carriages and arms that ride up with the car */
 const HEIGHT = 3.7;
 const FLOOR = 0.1;
+/** How far a car goes up, unless its roof would meet the beam first */
+const MOST = 1.7;
+const UNDER_BEAM = HEIGHT - 0.14 - 0.1;
 /** Seen through the door from the yard, and no farther */
 const RANGE = 60;
 
@@ -54,18 +57,28 @@ export function createChopLift(city: CityConfig): { root: THREE.Group; update: (
 
   let shown: ChopLift['car'] = null;
   let rig: THREE.Group | null = null;
+  let most = 0;
   return {
     root,
     update(lift, busySec, viewer) {
       const { car } = lift;
       if (car !== shown) {
         if (rig) root.remove(rig);
-        rig = car ? createVehicleRig(car).root : null;
-        if (rig) root.add(rig);
+        rig = null;
+        most = 0;
+        if (car) {
+          const made = createVehicleRig(car);
+          made.ramBumperMesh.visible = car.hasRamBumper;
+          made.smokeMesh.visible = false;
+          rig = made.root;
+          root.add(rig);
+        }
         shown = car;
       }
       root.visible = viewer.distanceTo(root.position) < RANGE;
-      const up = lift.height(busySec);
+      // measured as the arms start to move: on its first frame a model isn't all there yet
+      if (rig && !most && lift.raised(busySec) > 0) most = Math.max(0.01, Math.min(MOST, UNDER_BEAM - (new THREE.Box3().setFromObject(rig).max.y - root.position.y)));
+      const up = lift.raised(busySec) * most;
       moving.position.y = up;
       if (!rig || !car) return;
       // it rolls square onto the arms first, nose whichever way it came in
