@@ -35,7 +35,7 @@ export const AGENT_STANDING: Pose = [
 ];
 const BLOW_SEC = 1; // a friend's kill reaches this game a little after the shot
 const CHECK_SEC = 0.5; // how often bodies look for a chance to go unseen
-const SLUMP = 0.9; // radians a driver already leans out of the door
+const SLUMP = 1.25; // radians a driver already hangs out of the door
 const TOPPLE = 1.5; // m/s
 const SETTLE_STEPS = 180;
 
