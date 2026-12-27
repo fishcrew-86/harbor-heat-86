@@ -190,9 +190,24 @@ if (process.env.ART_STATS) {
   }
 }
 
+// People's hands hang from their wrists, which are still empty when the arm is batched (#458)
+const { createAgentRig, syncAgentRig, dressGuard } = await import('../render/entityMeshes');
+const { PALLET_HOLD } = await import('../render/crewPose');
+const rig = createAgentRig(0x334155, 0x94a3b8);
+for (const arm of [rig.leftArm, rig.rightArm]) {
+  expect(arm.userData.wrist.parent === arm.userData.elbow, 'the wrist came off the arm, so the crew have no hands');
+}
+const carrier = {
+  id: 'a', isLocal: true, alive: true, vehicleId: null, masked: false, activeSlot: 0, slots: ['load', null, null], yaw: 0, pitch: 0, walkPhase: 0,
+  pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 },
+} as unknown as Parameters<typeof syncAgentRig>[1];
+syncAgentRig(rig, carrier, false, PALLET_HOLD);
+expect(rig.root.userData.strap.visible, 'a load you carry should hang in the lifting strap');
+syncAgentRig(rig, carrier, false, true);
+expect(!rig.root.userData.strap.visible, "a friend whose load isn't known here should not hold an empty strap");
+
 // a driver's hands reach the wheel, straight on and turned, however far it is from the seat (#238)
 const { sitInCar } = await import('../render/carCrew');
-const { createAgentRig } = await import('../render/entityMeshes');
 const { carSeat } = await import('../sim/carSeats');
 for (const [kind, ahead] of [['sedan', 0.7], ['van', 0.75], ['exotic', 0.75], ['offroad', 0.45]] as const) {
   const seat = carSeat(kind, 'driver')!;
@@ -209,7 +224,6 @@ for (const [kind, ahead] of [['sedan', 0.7], ['van', 0.75], ['exotic', 0.75], ['
 }
 
 // The Gem Exchange's guards (#558) get dressed on whatever body they have: a throw here stops the whole game from drawing
-const { dressGuard } = await import('../render/entityMeshes');
 expect(hasArt('person_civ_torso'), 'the people should have their shaped bodies by now');
 const guard = createAgentRig(0xb9c4cc, 0xd5dce0);
 const before = guard.head.children.length;

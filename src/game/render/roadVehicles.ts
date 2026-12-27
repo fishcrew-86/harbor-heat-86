@@ -211,7 +211,7 @@ function turnWheel(wheel: THREE.Object3D, tilt: number, angle: number): void {
 /** Dials sweep from 7 to 5 o'clock on a face that leans back like the binnacle does */
 const FACE = new THREE.Vector3(0, 0.05, -0.141).normalize();
 function setNeedle(needle: THREE.Object3D, k: number): void {
-  needle.quaternion.setFromAxisAngle(FACE, -2.2 + 4.4 * THREE.MathUtils.clamp(k, 0, 1));
+  needle.quaternion.setFromAxisAngle(FACE, 2.2 - 4.4 * THREE.MathUtils.clamp(k, 0, 1));
 }
 
 /** Shared side livery for the crew's freight vans and trucks: "HARBOR FREIGHT CO." over pastel 1980s stripes. */
