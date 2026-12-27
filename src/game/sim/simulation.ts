@@ -144,6 +144,7 @@ import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, 
 import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
+import { baitShopPrompt, pressBaitShop } from './baitShop';
 import { StoreRobbery } from './storeRobbery';
 import type { StoreState } from './storeHeist';
 import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
@@ -4183,6 +4184,7 @@ export class GameSimulation {
       return;
     }
     if (this.useTower(local) || this.useLabStation(local)) return;
+    if (!this.looseLoot(local) && pressBaitShop(this, local)) return;
     // 1. Outskirts Chop Shop Carjacking Delivery (eject player AT Outskirts BEFORE relocating burner!)
     const lv = this.getLocalVehicle();
     if (lv) {
@@ -5194,6 +5196,8 @@ export class GameSimulation {
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
     if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
+    const bait = !this.looseLoot(local) && baitShopPrompt(this, local);
+    if (bait) return bait;
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const station = !local.vehicleId && this.usableStation(local);
     if (station) return this.screens.prompt(station);
