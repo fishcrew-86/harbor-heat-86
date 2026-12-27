@@ -10,6 +10,8 @@ const ISLANDS = [
 ] as const;
 
 const WATER_BED = -8;
+/** The islands' docks run out level from partway down the shore, about a metre over the water */
+export const ISLAND_DOCK_Y = -0.75;
 const CELL = 4;
 
 function height(x: number, z: number, canalMinZ: number, canalMaxZ: number): number {
@@ -72,16 +74,16 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
     id: building.id, district: building.district, tierHint: 'exterior',
     nodes: { apron: { x: building.x, z: building.z + building.depth / 2 + 3, baseY: 0, yaw: Math.PI } },
   }));
-  // the island docks a boat ties up at (#233): a landing on the deck to step off onto, and a berth alongside
+  // the island docks a boat ties up at (#233), low enough to step down into one (#657): a landing on the deck to step off onto, and a berth alongside
   sites.push(
     { id: 'smugglers_cay_dock', district: 'smugglers_cay', tierHint: 'exterior', nodes: {
-      landing: { x: 626, z: 424, baseY: 0.35, yaw: Math.PI },
+      landing: { x: 626, z: 424, baseY: ISLAND_DOCK_Y, yaw: Math.PI },
       berth: { x: 632.6, z: 424, baseY: city.waterY + 0.05, yaw: Math.PI },
       // the other side of the dock, where the cay's own boat waits, leaving the berth free for arrivals (#109)
       mooring: { x: 619.4, z: 424, baseY: city.waterY + 0.05, yaw: Math.PI },
     } },
     { id: 'rocky_island_dock', district: 'rocky_island', tierHint: 'exterior', nodes: {
-      landing: { x: -572, z: -236, baseY: 0.35, yaw: -Math.PI / 2 },
+      landing: { x: -572, z: -236, baseY: ISLAND_DOCK_Y, yaw: -Math.PI / 2 },
       berth: { x: -572, z: -229.4, baseY: city.waterY + 0.05, yaw: -Math.PI / 2 },
       mooring: { x: -572, z: -242.6, baseY: city.waterY + 0.05, yaw: -Math.PI / 2 },
     } },
@@ -137,8 +139,8 @@ export function addExchangeTerrain(city: CityConfig): CityConfig {
       { id: 'county_airstrip_access', name: 'Airfield Access', x: 436, z: 154, width: 12, depth: 60, orientation: 'ns' },
     ],
     decks: [...city.decks,
-      { id: 'smugglers_cay_dock', label: 'Smugglers’ Cay Dock', x: 626, z: 418, width: 8, depth: 24, topY: 0.35, thickness: 0.25, color: 0x8e7453 },
-      { id: 'rocky_island_dock', label: 'Rocky Island Dock', x: -580, z: -236, width: 24, depth: 8, topY: 0.35, thickness: 0.25, color: 0x8e7453 },
+      { id: 'smugglers_cay_dock', label: 'Smugglers’ Cay Dock', x: 626, z: 421, width: 8, depth: 18, topY: ISLAND_DOCK_Y, thickness: 0.25, color: 0x8e7453 },
+      { id: 'rocky_island_dock', label: 'Rocky Island Dock', x: -577, z: -236, width: 18, depth: 8, topY: ISLAND_DOCK_Y, thickness: 0.25, color: 0x8e7453 },
       { id: 'port_crane_catwalk', label: 'Container Crane Catwalk', x: 280, z: 32, width: 52, depth: 9, topY: 5, thickness: 0.45, color: 0x777f83 },
       { id: 'port_buyer_berth', label: 'Freighter Berth', x: 341, z: 68, width: 54, depth: 14, topY: 0.4, thickness: 0.4, color: 0x8b8b83 },
     ],

@@ -18,6 +18,8 @@ import {
 /** From the driver's seat: the field of view, how far down the eyes rest, and a near plane short of the dashboard */
 const COCKPIT_FOV = 66;
 const COCKPIT_DOWN = 0.11;
+/** How much of a car's lean the driver's head follows: the rest stays level with the horizon (#657) */
+const COCKPIT_LEAN = 0.35;
 const COCKPIT_NEAR = 0.1;
 const NEAR = 0.25;
 
@@ -821,7 +823,7 @@ export class CameraRig {
     this.carLookPitch = Math.max(-0.3, Math.min(0.55, this.carLookPitch + dy * 0.0024));
   }
 
-  /** The view from the driver's seat: fixed to the body, so the cabin holds still and the world pitches and rolls */
+  /** The view from the driver's seat: it sits and pitches with the body, but only leans part of the way with a car */
   private updateCockpit(v: VehicleState, eye: DriverEye, dt: number, settled: boolean): void {
     this.frameKind = 'driver';
     this.insideVehicleId = v.id;
@@ -837,6 +839,10 @@ export class CameraRig {
     const [x, y, z, rest = COCKPIT_DOWN] = eye;
     const side = Math.max(-2.4, Math.min(2.4, this.carLookYaw)), down = rest + this.carLookPitch;
     this.currentPos.set(x, y, z).applyQuaternion(turn).add(v.pos);
+    if (!VEHICLE_ARCHETYPES[v.archetype].water) {
+      this.driverBodyRotation.z *= COCKPIT_LEAN;
+      turn.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw).multiply(this.scratchTurn.setFromEuler(this.driverBodyRotation));
+    }
     this.currentLook.set(Math.sin(side) * Math.cos(down), -Math.sin(down), Math.cos(side) * Math.cos(down)).applyQuaternion(turn).add(this.currentPos);
     this.boomFrac = 1;
     this.fovTarget = COCKPIT_FOV;
