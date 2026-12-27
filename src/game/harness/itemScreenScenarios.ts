@@ -164,15 +164,15 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       furnish(h, 'fleet_screen');
       const job = () => h.sim.career.activeFreightJob?.id;
       h.cheatStation('fleet_screen');
-      h.press('interact');
+      h.screen('job');
       const first = job();
-      expect(first && !screen(h), 'with no job yet, one [E] takes it and closes the screen');
+      expect(first && !screen(h), 'with no job yet, one press takes it and closes the screen');
       h.cheatStation('fleet_screen');
-      h.press('interact');
-      expect(job() === first && h.observe().events.some((e) => e.includes('Press again')), 'the first [E] only asks');
+      h.screen('job');
+      expect(job() === first && h.observe().events.some((e) => e.includes('Press again')), 'the first press only asks');
       expect(screen(h)?.id === 'fleet_screen', 'the screen should stay open for the answer');
-      h.press('interact');
-      expect(job() && job() !== first && !screen(h), 'the second [E] swaps the job and closes the screen');
+      h.screen('job');
+      expect(job() && job() !== first && !screen(h), 'the second press swaps the job and closes the screen');
     },
   },
 ];

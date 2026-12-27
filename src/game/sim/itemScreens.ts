@@ -1,5 +1,7 @@
 import { ESSENTIALS, activeEssential, isEssential, stashRoom } from '../data/essentials';
+import { hirePrice } from '../data/fleetConfig';
 import { inFenceBackRoom } from '../data/fenceShop';
+import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos, type HideoutListing } from '../data/hideoutCatalog';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { resolveCityPlacementVec3 } from '../data/sites';
@@ -273,9 +275,13 @@ export class ItemScreens {
         else if (last && !this.put) main('take_item', `Take the ${ITEM_TEMPLATES[last.kind]?.shortLabel ?? last.kind}`, false, String(c.hiddenItems.length - 1));
         break;
       }
-      case 'fleet_screen':
-        main('job', 'Drive the next job');
+      case 'fleet_screen': {
+        // the key counts the vans, so a double press never hires two
+        const price = hirePrice(c.aiFleetCount), full = c.aiFleetCount >= REAL_ESTATE_TIERS[c.realEstateTier].maxAiFleet;
+        main('hire', full ? 'Hire a van' : `Hire a van · ${usd(price)} Clean`,
+          full ? 'No room for more. A bigger hideout holds more vans' : !this.canPayClean(price) && 'Not enough Clean Cash', String(c.aiFleetCount));
         break;
+      }
       case 'printer': {
         view.printer = this.printerView(open.ref) ?? undefined;
         const stored = view.printer?.stored ?? 0;

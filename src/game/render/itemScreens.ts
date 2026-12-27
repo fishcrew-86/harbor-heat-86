@@ -471,8 +471,8 @@ export class ItemScreenUI {
     return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${c.aiFleetCount} / ${max} VANS</span> ${c.clockPausedInOutskirts ? 'PAUSED IN OUTSKIRTS · DRIVE INTO TOWN' : 'LIVE'}</div>
         <div class="is-content is-scroll"><div class="is-routes">${routes}</div>
           ${lanes || '<div class="is-empty">No vans yet<small>A hired van runs freight for you and pays into the Bank.</small></div>'}</div></div></div>
-      <div class="is-panel">${btn('hire', `Hire a van<small>${c.aiFleetCount >= max ? 'Needs a bigger hideout' : `${usd(hirePrice(c.aiFleetCount))} clean`}</small>`, { off: c.aiFleetCount >= max })}
-        ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small></span>`, { cls: 'is-main' })}
+      <div class="is-panel">${btn('job', `Drive a load yourself<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small>`)}
+        ${mainBtn(v)}
         ${btn('pack', 'Take it down', { cls: 'is-quiet' })}</div>`;
   }
 

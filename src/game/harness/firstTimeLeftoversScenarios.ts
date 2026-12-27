@@ -1,3 +1,4 @@
+import { getHideoutPlacementSlots } from '../data/hideoutCatalog';
 import { MEDALLION_PRICE } from '../sim/taxi';
 import type { AgentHarness } from './agentHarness';
 
@@ -72,6 +73,31 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         h.press('interact');
         expect(!me.utilityBelt.rod && c.cleanCash === 100 && events(h)[0].startsWith('Not enough Clean Cash'), 'no credit');
       }
+    },
+  },
+  {
+    name: 'first-time leftovers (#648): [E] on the Fleet Screen hires a van, one per press, and driving yourself is the other button',
+    run: (h) => {
+      const { sim } = h, c = sim.career, home = sim.city.buildings.find((b) => b.id === c.activeHideoutId)!;
+      onFoot(h);
+      const at = getHideoutPlacementSlots(home).find((s) => s.id === 'floor_3')!;
+      c.placedHideoutItems.push({ id: 't_fleet', kind: 'fleet_screen', value: 0, hideoutId: home.id, x: at.x, y: at.y, z: at.z, yaw: 0 });
+      c.realEstateTier = 2; // room for three vans
+      h.cheatCash(20000, 0);
+      h.cheatStation('fleet_screen');
+      h.press('interact');
+      h.press('interact');
+      expect(c.aiFleetCount === 1 && c.cleanCash === 16500, `a double press hires one van: ${c.aiFleetCount}, $${c.cleanCash}`);
+      expect(!c.activeFreightJob && sim.screens.open, 'no job for you, and the screen stays open to pick a route');
+      h.wait(1);
+      h.press('interact');
+      expect((c.aiFleetCount as number) === 2, 'a later press hires the next one');
+      h.wait(1);
+      h.press('interact');
+      expect((c.aiFleetCount as number) === 3 && (c.cleanCash as number) === 3500, `three vans: ${c.aiFleetCount}`);
+      expect(sim.screens.view()?.main?.blocked?.startsWith('No room for more'), 'full');
+      h.screen('job');
+      expect(c.activeFreightJob, 'the other button gives you a load to drive');
     },
   },
 ];

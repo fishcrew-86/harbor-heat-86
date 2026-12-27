@@ -858,14 +858,14 @@ export function purchaseHideout(
 export function hireAiFleetTruck(state: CareerEconomyState): { ok: boolean; msg: string } {
   const tier = REAL_ESTATE_TIERS[state.realEstateTier];
   if (state.aiFleetCount >= tier.maxAiFleet) {
-    return { ok: false, msg: `Fleet cap reached (${tier.maxAiFleet}). Upgrade Outskirts Real Estate!` };
+    return { ok: false, msg: `Your hideout holds ${tier.maxAiFleet} ${tier.maxAiFleet === 1 ? 'van' : 'vans'}. A bigger one holds more.` };
   }
   const cost = hirePrice(state.aiFleetCount);
-  if (!payClean(state, cost)) return { ok: false, msg: `Need $${cost.toLocaleString()} Clean Cash to dispatch an AI Freight Van.` };
+  if (!payClean(state, cost)) return { ok: false, msg: `Not enough Clean Cash. A van costs $${cost.toLocaleString()}.` };
   state.aiFleetCount++;
   state.fleetContracts.push(newContract());
   saveCareerToStorage(state);
-  return { ok: true, msg: `Dispatched AI Company Van #${state.aiFleetCount} across Harbor City!` };
+  return { ok: true, msg: `Hired van ${state.aiFleetCount}. Its driver pays into your Bank after every load.` };
 }
 
 export function startNextFreightJob(
