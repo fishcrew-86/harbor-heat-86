@@ -1,4 +1,5 @@
 import type { CityConfig } from './types';
+import * as garage from './parkingGarage';
 import { PLACEMENTS } from './placements';
 import { resolvePlacement, resolvePlacementPosition, SITES } from './sites';
 
@@ -468,100 +469,13 @@ export const CITY_CONFIG: CityConfig = {
     },
   ],
 
-  // === MULTI-LEVEL PARKING GARAGE (x in [22, 46], z in [-102, -62]) ===
-  decks: [
-    // Deck 1 (y = 4.0m, thickness = 0.4m, bottom = 3.6m)
-    { id: 'garage_d1_north', label: 'Garage Deck 1 North', x: 34, z: -96, topY: 4.0, thickness: 0.4, width: 24, depth: 12, color: 0x9b9994 },
-    { id: 'garage_d1_east', label: 'Garage Deck 1 East', x: 37.7, z: -76, topY: 4.0, thickness: 0.4, width: 16.6, depth: 28, color: 0x9b9994 },
-    // Deck 2 (Top Deck, y = 8.0m, thickness = 0.4m, bottom = 7.6m)
-    { id: 'garage_d2_south', label: 'Garage Deck 2 South', x: 34, z: -68, topY: 8.0, thickness: 0.4, width: 24, depth: 12, color: 0xa8a6a1 },
-    { id: 'garage_d2_west', label: 'Garage Deck 2 West', x: 30.3, z: -88, topY: 8.0, thickness: 0.4, width: 16.6, depth: 28, color: 0xa8a6a1 },
-    { id: 'garage_d2_ne', label: 'Garage Deck 2 Bridge Approach', x: 42.3, z: -96, topY: 8.0, thickness: 0.4, width: 7.4, depth: 12, color: 0xa8a6a1 },
-  ],
-
-  pillars: [
-    // Ground (0.0) -> Deck 1 bottom (3.6)
-    { id: 'pil_01', x: 22.45, z: -101.55, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_02', x: 34.0, z: -101.55, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_03', x: 45.55, z: -101.55, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_04', x: 22.45, z: -90.45, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_05', x: 45.55, z: -90.45, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_06', x: 33.8, z: -89.4, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_07', x: 33.8, z: -82.0, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_08', x: 33.8, z: -74.5, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_09', x: 45.55, z: -73.55, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_10', x: 45.55, z: -62.45, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_11', x: 33.8, z: -62.45, baseY: 0, topY: 3.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    // Tall West-side columns (Ground 0.0 -> Deck 2 bottom 7.6)
-    { id: 'pil_12', x: 22.45, z: -73.55, baseY: 0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    { id: 'pil_13', x: 22.45, z: -62.45, baseY: 0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x7c7b77 },
-    // Deck 1 top (4.0) -> Deck 2 bottom (7.6)
-    { id: 'pil_14', x: 22.45, z: -101.55, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_15', x: 34.0, z: -101.55, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_16', x: 45.55, z: -101.55, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_17', x: 22.45, z: -90.45, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_18', x: 45.55, z: -90.45, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_19', x: 33.8, z: -89.4, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_20', x: 33.8, z: -82.0, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_21', x: 33.8, z: -74.5, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_22', x: 45.55, z: -73.55, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_23', x: 45.55, z: -62.45, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-    { id: 'pil_24', x: 33.8, z: -62.45, baseY: 4.0, topY: 7.6, width: 0.9, depth: 0.9, color: 0x858480 },
-  ],
-
-  parapets: [
-    // Deck 1 parapets
-    { id: 'para_d1_n', x: 34, z: -101.75, baseY: 4.0, height: 0.85, width: 24, depth: 0.5, color: 0x8a8883 },
-    { id: 'para_d1_e', x: 45.75, z: -82, baseY: 4.0, height: 0.85, width: 0.5, depth: 40, color: 0x8a8883 },
-    { id: 'para_d1_s', x: 37.7, z: -62.25, baseY: 4.0, height: 0.85, width: 16.6, depth: 0.5, color: 0x8a8883 },
-    { id: 'para_d1_w_n', x: 22.25, z: -96, baseY: 4.0, height: 0.85, width: 0.5, depth: 12, color: 0x8a8883 },
-    // Deck 2 parapets (leaving bridge opening at z in [-98.2, -91.8])
-    { id: 'para_d2_n', x: 34, z: -101.75, baseY: 8.0, height: 0.9, width: 24, depth: 0.5, color: 0x96948e },
-    { id: 'para_d2_w', x: 22.25, z: -82, baseY: 8.0, height: 0.9, width: 0.5, depth: 40, color: 0x96948e },
-    { id: 'para_d2_s', x: 34, z: -62.25, baseY: 8.0, height: 0.9, width: 24, depth: 0.5, color: 0x96948e },
-    { id: 'para_d2_e_n', x: 45.75, z: -100.1, baseY: 8.0, height: 0.9, width: 0.5, depth: 3.8, color: 0x96948e },
-    { id: 'para_d2_e_m', x: 45.75, z: -90.9, baseY: 8.0, height: 0.9, width: 0.5, depth: 1.8, color: 0x96948e },
-    { id: 'para_d2_e_s', x: 45.75, z: -68.0, baseY: 8.0, height: 0.9, width: 0.5, depth: 12.0, color: 0x96948e },
-  ],
+  // === MULTI-LEVEL PARKING GARAGE (parkingGarage.ts) ===
+  decks: garage.decks,
+  pillars: garage.pillars,
+  parapets: garage.parapets,
 
   ramps: [
-    // Parking Garage Internal Drive Ramps
-    {
-      id: 'ramp_garage_1',
-      name: 'Garage Ramp Level 0 → 1',
-      category: 'garage',
-      x: 26.0,
-      z: -82.0,
-      baseY: 0.0,
-      topY: 4.0,
-      length: 16.0,
-      width: 6.4,
-      dirX: 0,
-      dirZ: -1,
-      solidBase: true,
-      color: 0x7c7a75,
-      stripeColor: 0xe6b43c,
-      landingTargetId: 'garage_d1_north',
-      approachClearance: 10,
-    },
-    {
-      id: 'ramp_garage_2',
-      name: 'Garage Ramp Level 1 → 2',
-      category: 'garage',
-      x: 42.0,
-      z: -82.0,
-      baseY: 4.0,
-      topY: 8.0,
-      length: 16.0,
-      width: 6.4,
-      dirX: 0,
-      dirZ: 1,
-      solidBase: true,
-      color: 0x7c7a75,
-      stripeColor: 0xe6b43c,
-      landingTargetId: 'garage_d2_south',
-      approachClearance: 10,
-    },
+    ...garage.ramps,
     // Rooftop Sky-Ramp launching South across Midtown Cross St onto the Sky-Landing Terrace!
     {
       id: 'ramp_rooftop_sky',
@@ -664,7 +578,7 @@ export const CITY_CONFIG: CityConfig = {
       name: 'Scaffolding Service Bridge',
       kind: 'service',
       x: 51.0,
-      z: -95.0,
+      z: garage.BRIDGE_Z,
       topY: 8.0,
       thickness: 0.36,
       lengthX: 10.4,
@@ -849,6 +763,7 @@ export const CITY_CONFIG: CityConfig = {
   ],
 
   props: [
+    ...garage.props,
     // Rooftop crate table
     { id: 'prop_crate_roof', kind: 'crate', x: 67.2, baseY: 8.0, z: -92, width: 1.6, height: 1.0, depth: 1.6, yaw: 0, color: 0x8b6c42, solid: true },
     // Recycling Dumpster at Outskirts Community Service node

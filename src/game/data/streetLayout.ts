@@ -238,9 +238,10 @@ function buildLayout(city: CityConfig): StreetLayout {
   const noKerb = (r: RoadDef) => r.shape === 'circle' || r.surface === 'dirt' || runwayIds.has(r.id);
   const buildingRects = city.buildings.map((bd) => rectOf(bd.x, bd.z, bd.width, bd.depth));
   const interiorRects = city.buildings.filter((bd) => bd.interior && bd.interior.dressing !== 'walk_in').map((bd) => rectOf(bd.x, bd.z, bd.width, bd.depth, 1.5));
+  const decks = city.decks.filter((d) => d.overStreet !== true), pillars = city.pillars.filter((p) => !p.overStreet);
   const blockers: Rect[] = [
-    ...city.decks.map((d) => rectOf(d.x, d.z, d.width, d.depth, 1)),
-    ...city.pillars.map((p) => rectOf(p.x, p.z, p.width, p.depth, 1)),
+    ...decks.map((d) => rectOf(d.x, d.z, d.width, d.depth, 1)),
+    ...pillars.map((p) => rectOf(p.x, p.z, p.width, p.depth, 1)),
     ...city.ramps.map((r) => {
       const len = Math.abs(r.dirX) > Math.abs(r.dirZ) ? [r.length, r.width] : [r.width, r.length];
       return rectOf(r.x, r.z, len[0], len[1], 2);
@@ -325,7 +326,7 @@ function buildLayout(city: CityConfig): StreetLayout {
           !inCanal(z, 1) &&
           inWorld(x, z, 1.5) &&
           !interiorRects.some((rc) => inRect(rc, x, z)) &&
-          !blockers.slice(0, city.decks.length + city.pillars.length + city.ramps.length).some((rc) => inRect(rc, x, z));
+          !blockers.slice(0, decks.length + pillars.length + city.ramps.length).some((rc) => inRect(rc, x, z));
         if (ok && start === null) start = t;
         if ((!ok || t + 1 > half + 0.001) && start !== null) {
           const end = ok ? t : t - 1;
@@ -530,6 +531,21 @@ function buildLayout(city: CityConfig): StreetLayout {
   if (holes.length) {
     blockers.push(...holes);
     props.splice(0, props.length, ...props.filter((p) => !holes.some((r) => inRect(r, p.x, p.z))));
+  }
+
+  // So does a slab built out over the street: its pavement goes too, and the rest of the city stays as it was
+  const over = city.decks.filter((d) => d.overStreet).map((d) => rectOf(d.x, d.z, d.width, d.depth, 0.3));
+  if (over.length) {
+    blockers.push(...over);
+    props.splice(0, props.length, ...props.filter((p) => !over.some((r) => inRect(r, p.x, p.z))));
+    for (const run of sidewalkRuns.splice(0)) {
+      const ns = run.road.orientation === 'ns', off = run.side * ((ns ? run.road.width : run.road.depth) + SIDEWALK_W) / 2;
+      const covered = (t: number) => over.some((r) => (ns ? inRect(r, run.road.x + off, run.road.z + t) : inRect(r, run.road.x + t, run.road.z + off)));
+      let { a, b } = run;
+      while (a < b && covered(a)) a++;
+      while (b > a && covered(b)) b--;
+      if (b - a >= 2) sidewalkRuns.push({ ...run, a, b });
+    }
   }
 
   const keep = { inRoad, inCanal, inWorld, buildingRects, blockers, circles };

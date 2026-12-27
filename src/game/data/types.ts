@@ -106,6 +106,8 @@ export interface BuildingDef {
 
 export interface DeckSlabDef {
   vehicleApron?: boolean;
+  /** Built out over pavement and lots: it takes away the street furniture under it, and moves nothing else in the city (#642). 'lamps': pavements already stop for it, and only what still stands under it goes. */
+  overStreet?: true | 'lamps';
   id: string;
   label: string;
   x: number;
@@ -118,6 +120,8 @@ export interface DeckSlabDef {
 }
 
 export interface PillarDef {
+  /** As on a deck */
+  overStreet?: true;
   id: string;
   x: number;
   z: number;
@@ -156,6 +160,10 @@ export interface RampDef {
   dirZ: number;
   solidBase: boolean;
   stairs?: boolean;
+  /** Metres at the foot and at the top where the slope eases in and out, so a car isn't thrown by a sharp crest (#642) */
+  ease?: number;
+  /** It has walls down both sides, so nothing stands right beside it (parkingGarage.ts) */
+  walled?: true;
   color: number;
   stripeColor: number;
   landingTargetId?: string;
