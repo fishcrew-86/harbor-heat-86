@@ -1,5 +1,6 @@
 import type { AgentState, PlayerInput, Vec3, VehicleState } from '../data/types';
 import { HEAT } from '../data/heatRules';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RayWorld } from './ballistics';
 import { canSee, type SearchZone } from './perception';
 import { createOnFootGuard, stepOnFootGuard, type OnFootDecision, type OnFootGuardState } from './onFootAI';
@@ -100,8 +101,150 @@ function turnToward(from: number, to: number, maxStep: number): number {
 
 /** Where the driver stands after stepping out: beside the driver's door */
 function doorSpot(car: VehicleState): Vec3 {
-  const side = 1.6;
+  const spec = VEHICLE_ARCHETYPES[car.archetype];
+  const side = (spec ? spec.width * 0.5 : 1.0) + 0.7;
   return { x: car.pos.x + Math.cos(car.yaw) * side, y: car.pos.y, z: car.pos.z - Math.sin(car.yaw) * side };
+}
+
+/** 2D slab ray/segment intersection against axis-aligned box [-hx, hx] x [-hz, hz]. Returns entry t in [0, maxT] or null. */
+function hitLocalBox(ox: number, oz: number, dx: number, dz: number, hx: number, hz: number, maxT: number): { enter: number; exit: number } | null {
+  let t0 = 0;
+  let t1 = maxT;
+  const o = [ox, oz];
+  const d = [dx, dz];
+  const e = [hx, hz];
+  for (let i = 0; i < 2; i++) {
+    if (Math.abs(d[i]) < 1e-9) {
+      if (Math.abs(o[i]) > e[i]) return null;
+      continue;
+    }
+    let ta = (-e[i] - o[i]) / d[i];
+    let tb = (e[i] - o[i]) / d[i];
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return null;
+  }
+  return { enter: t0, exit: t1 };
+}
+
+/**
+ * Steer an on-foot move direction cleanly around the nearest blocking vehicle OBB (#675).
+ * Returns the original `dir` when no vehicle blocks the short look-ahead toward `target`.
+ */
+export function steerAroundVehicles(
+  pos: Vec3,
+  dir: { x: number; z: number },
+  target: Vec3 | null,
+  vehicles: readonly VehicleState[],
+): { x: number; z: number } {
+  const len = Math.hypot(dir.x, dir.z);
+  if (len < 1e-6) return dir;
+  const ndx = dir.x / len;
+  const ndz = dir.z / len;
+  const maxDist = target ? Math.min(3.5, flat(pos, target)) : 3.5;
+  if (maxDist < 0.25) return dir;
+
+  let blocker: {
+    fx: number; fz: number; rx: number; rz: number;
+    lx: number; lz: number; ldx: number; ldz: number;
+    hx: number; hz: number; tEnter: number;
+  } | null = null;
+
+  for (const v of vehicles) {
+    const spec = VEHICLE_ARCHETYPES[v.archetype];
+    if (!spec) continue;
+    const dx = pos.x - v.pos.x;
+    const dz = pos.z - v.pos.z;
+    if (dx * dx + dz * dz > 100) continue;
+    if (pos.y > v.pos.y + spec.height - 0.2 || pos.y + 1.8 < v.pos.y) continue;
+
+    const fx = Math.sin(v.yaw);
+    const fz = Math.cos(v.yaw);
+    const rx = Math.cos(v.yaw);
+    const rz = -Math.sin(v.yaw);
+    const lx = dx * rx + dz * rz;
+    const lz = dx * fx + dz * fz;
+    const ldx = ndx * rx + ndz * rz;
+    const ldz = ndx * fx + ndz * fz;
+    const hx = spec.width * 0.5 + 0.55;
+    const hz = spec.length * 0.5 + 0.55;
+
+    const hit = hitLocalBox(lx, lz, ldx, ldz, hx, hz, maxDist);
+    if (!hit) continue;
+    // Ignore vehicles we are already moving away from when grazing the inflated box
+    if (hit.enter === 0 && lx * ldx + lz * ldz >= 0) continue;
+    if (!blocker || hit.enter < blocker.tEnter) {
+      blocker = { fx, fz, rx, rz, lx, lz, ldx, ldz, hx, hz, tEnter: hit.enter };
+    }
+  }
+
+  if (!blocker) return dir;
+
+  const { fx, fz, rx, rz, lx, lz, ldx, ldz, hx, hz } = blocker;
+  let tx: number;
+  let tz: number;
+  if (target) {
+    const tdx = target.x - (pos.x - (lx * rx + lz * fx));
+    const tdz = target.z - (pos.z - (lx * rz + lz * fz));
+    tx = tdx * rx + tdz * rz;
+    tz = tdx * fx + tdz * fz;
+  } else {
+    tx = lx + ldx * 4;
+    tz = lz + ldz * 4;
+  }
+
+  const cx = hx + 0.35;
+  const cz = hz + 0.35;
+  const corners: [number, number][] = [
+    [cx, cz],
+    [-cx, cz],
+    [cx, -cz],
+    [-cx, -cz],
+  ];
+  const innerX = hx - 0.15;
+  const innerZ = hz - 0.15;
+  const farEnough = corners.filter(([px, pz]) => Math.hypot(px - lx, pz - lz) >= 0.45);
+  const clearCorners = farEnough.filter(([px, pz]) => {
+    const sdx = px - lx;
+    const sdz = pz - lz;
+    return !hitLocalBox(lx, lz, sdx, sdz, innerX, innerZ, 1);
+  });
+  const candidates = clearCorners.length > 0 ? clearCorners : (farEnough.length > 0 ? farEnough : corners);
+
+  const remDist = (c: [number, number]): number => {
+    if (!hitLocalBox(c[0], c[1], tx - c[0], tz - c[1], innerX, innerZ, 1)) {
+      return Math.hypot(tx - c[0], tz - c[1]);
+    }
+    let bestHop = Infinity;
+    for (const c2 of corners) {
+      if (c2 === c) continue;
+      if (hitLocalBox(c[0], c[1], c2[0] - c[0], c2[1] - c[1], innerX, innerZ, 1)) continue;
+      const d = Math.hypot(c2[0] - c[0], c2[1] - c[1]) + Math.hypot(tx - c2[0], tz - c2[1]);
+      if (d < bestHop) bestHop = d;
+    }
+    return bestHop;
+  };
+
+  let best: [number, number] = candidates[0];
+  let bestScore = Infinity;
+  for (const c of candidates) {
+    // Tiny deterministic tie-breaker avoids front/rear oscillation on exact broadside cases
+    const tie = c[1] < 0 ? 0.05 : 0;
+    const score = Math.hypot(c[0] - lx, c[1] - lz) + remDist(c) + tie;
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+
+  const slx = best[0] - lx;
+  const slz = best[1] - lz;
+  const slen = Math.hypot(slx, slz);
+  if (slen < 1e-6) return dir;
+  const wx = (slx * rx + slz * fx) / slen;
+  const wz = (slx * rz + slz * fz) / slen;
+  return { x: wx, z: wz };
 }
 
 export class CrewOnFoot {
@@ -189,17 +332,25 @@ export class CrewOnFoot {
     const m = this.members.get(bot.id)!;
     const car = vehicles.find((v) => v.id === m.carId);
     let decision: OnFootDecision;
+    let steerTarget: Vec3 | null = null;
     const still: OnFootDecision = { mode: 'patrol', moveDir: { x: 0, z: 0 }, sprint: false, lookYaw: bot.yaw, fireAt: null, targetId: null, damage: 0 };
     if (m.returning && car && !car.disabled && !(car.driverId && car.driverId !== bot.id)) {
       // Head for the driver's door, not the middle of the car (the car body would hold them off its nose)
       const door = doorSpot(car);
+      steerTarget = door;
       const dx = door.x - bot.pos.x, dz = door.z - bot.pos.z, d = Math.hypot(dx, dz) || 1;
       decision = { ...still, mode: 'patrol', moveDir: { x: dx / d, z: dz / d }, sprint: d > 6, lookYaw: Math.atan2(dx, dz) };
     } else if (bot.isPolice && ctx.heat < HEAT.lockdown && !bot.botHostileToLocal) {
+      steerTarget = ctx.local.pos;
       decision = this.arrest(bot, m, ctx, hour, zones, sight, dt) ?? still;
     } else {
       const target = { id: ctx.local.id, pos: ctx.local.pos, alive: ctx.local.alive, hostile: !!bot.botHostileToLocal, heat: ctx.heat };
       decision = stepOnFootGuard(m.guard, bot, [target], zones, hour, sight, dt);
+      steerTarget = m.guard.lastSeenPos ?? ctx.local.pos;
+    }
+    if (decision.moveDir.x !== 0 || decision.moveDir.z !== 0) {
+      decision.moveDir = steerAroundVehicles(bot.pos, decision.moveDir, steerTarget, vehicles);
+      if (m.returning) decision.lookYaw = Math.atan2(decision.moveDir.x, decision.moveDir.z);
     }
     bot.yaw = turnToward(bot.yaw, decision.lookYaw, TURN_RATE * dt);
     return { input: moveInput(bot.yaw, decision.moveDir, decision.sprint, decision.mode === 'shoot'), decision };

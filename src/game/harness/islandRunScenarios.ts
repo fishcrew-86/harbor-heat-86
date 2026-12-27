@@ -153,7 +153,7 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
         // the deck closest to the stern
         const stern = VEHICLE_ARCHETYPES.boat.length / 2 + 0.55;
         const at = { x: boat.pos.x - Math.sin(boat.yaw) * stern, z: boat.pos.z - Math.cos(boat.yaw) * stern };
-        const decks = sim.city.decks.filter((d) => d.topY > 0 && d.topY < 1).map((d) => ({
+        const decks = sim.city.decks.filter((d) => d.topY > sim.city.waterY && d.topY < 1).map((d) => ({
           y: d.topY,
           x: Math.max(d.x - d.width / 2 + 0.2, Math.min(d.x + d.width / 2 - 0.2, at.x)),
           z: Math.max(d.z - d.depth / 2 + 0.2, Math.min(d.z + d.depth / 2 - 0.2, at.z)),

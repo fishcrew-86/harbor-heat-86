@@ -1,3 +1,4 @@
+import { sameLevel } from './belowGround';
 import type { AgentState, CityConfig, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { SMOKES_BELOW } from './vehiclePhysics';
@@ -63,7 +64,7 @@ export class RideAlong {
     const far = (pos: { x: number; z: number }) => Math.hypot(pos.x - local.pos.x, pos.z - local.pos.z);
     let best: PeerStatePacket | null = null;
     let reach = REACH;
-    for (const v of vehicles) if (!v.driverId) reach = Math.min(reach, far(v.pos) + SAME_SPOT);
+    for (const v of vehicles) if (!v.driverId && sameLevel(this.city, v.pos, local.pos)) reach = Math.min(reach, far(v.pos) + SAME_SPOT);
     for (const p of this.room.peers.values()) {
       if (!p.inVehicle || far(p.pos) >= reach || Math.abs(p.pos.y - local.pos.y) > (VEHICLE_ARCHETYPES[p.archetype].water ? 2.8 : 2.2) || !this.canReach(local.pos, p.pos)) continue;
       best = p;

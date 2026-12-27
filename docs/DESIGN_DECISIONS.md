@@ -484,3 +484,16 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Captures and tests** skip all of it, except one tab per garage.
 - **Rationale:** A new friend should find paid work without being told how. The town is shared, so one player can't stop it for the others, but stopping it for someone playing alone harms nobody.
 - **Considered Options:** never pausing (rejected: unfair to someone alone who answers the door); a scripted tutorial (rejected: it forces one way to play).
+
+---
+
+## ADR-035: Tunnels Under the Street
+- **Status:** Proposed
+- **Decision:**
+  - **Tunnels are data:** floors, ramps, walls, ceilings, openings and exits in `src/game/data/`. The same data makes the ground, the colliders, the drawing and the `verify:spatial` checks. One connected network is one tunnel.
+  - **Levels:** the height you are at decides which ground you stand on. In an opening there is only the tunnel. Under a ceiling, the street belongs to whoever is above it.
+  - **Two levels don't meet:** people, cars and items above each other can't be used, hit, robbed or handed things through the street.
+  - **Police** on the street don't route through a tunnel unless they or their target are below.
+  - **Reloading** below the street puts you back on the tunnel floor, like anywhere else (ADR-025).
+- **Rationale:** Tunnels can then be drawn and changed like roads, without code for each one. Reloading to your bed would make a tunnel a free way out of a chase.
+- **Considered Options:** a separate map that you load into (rejected: no chase could follow you in).

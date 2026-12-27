@@ -8,6 +8,7 @@ export type ControlGroupId = 'foot' | 'car' | 'boat' | 'plane' | 'place' | 'any'
 
 const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'];
 const LOOK_AROUND: ControlRow = { keys: ['Alt'], does: 'Hold to look around with the mouse', codes: ['AltLeft', 'AltRight'] };
+const RADIO: ControlRow = { keys: [',', '.'], does: 'Previous or next radio station', codes: ['Comma', 'Period'] };
 const RECOVER = 'Back to your last safe spot (only at Heat 0)';
 
 export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRow[] }[] = [
@@ -43,6 +44,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['Space'], does: 'Handbrake' },
       { keys: ['E'], does: 'Get out, or use the shop you stopped at' },
       LOOK_AROUND,
+      RADIO,
       { keys: ['K'], does: 'Lock or unlock the doors', codes: ['KeyK'] },
       { keys: ['R'], does: RECOVER },
     ],
@@ -56,6 +58,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['Space'], does: 'Hold for a tighter, sliding turn' },
       { keys: ['E'], does: 'Step off at a dock or the shore' },
       LOOK_AROUND,
+      RADIO,
       { keys: ['R'], does: `${RECOVER}, or a lift ashore from a wreck` },
     ],
   },
@@ -70,6 +73,7 @@ export const CONTROL_GROUPS: { id: ControlGroupId; name: string; rows: ControlRo
       { keys: ['G'], does: 'Drop a smuggling crate' },
       { keys: ['E'], does: 'Climb out, once you have landed' },
       LOOK_AROUND,
+      RADIO,
       { keys: ['R'], does: RECOVER },
     ],
   },

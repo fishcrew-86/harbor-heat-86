@@ -3,6 +3,7 @@ import { resolveRampSides } from './rampSides';
 import type { AgentState, CityConfig, ItemEntity, PlayerInput, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { handsOnMask } from './maskUp';
+import { duckUnderCeiling } from './belowGround';
 import {
   clamp,
   distXZ,
@@ -135,6 +136,7 @@ export function stepAgentOnFoot(
     }
   }
 
+  duckUnderCeiling(city, agent, AGENT_HEIGHT, 0);
   if (agent.grounded) agent.lastGroundY = agent.pos.y;
   const before = { x: agent.pos.x, z: agent.pos.z };
   // Walls are judged from the take-off height while airborne: a jump never clears anything (a bridge
@@ -167,12 +169,15 @@ export function stepAgentOnFoot(
   if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * 2.2;
 }
 
+/** What a body on foot bumps into: a player's or bot's car, or one in the traffic */
+export type CarBody = Pick<VehicleState, 'archetype' | 'pos' | 'yaw'>;
+
 /**
  * Keeps an on-foot agent outside every car body (oriented footprint inflated by the body radius): walking
  * into a van slides you along its side instead of through it, so you stand at the bumper, not inside it.
  * Agents standing on a roof (above the body) are left alone.
  */
-export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly VehicleState[], walls: SolidBox[] = []): void {
+export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly CarBody[], walls: SolidBox[] = []): void {
   if (agent.vehicleId || !agent.alive) return;
   const from = { ...agent.pos };
   const r = AGENT_RADIUS * 0.75;
@@ -428,7 +433,7 @@ export function findBoatLanding(city: CityConfig, v: VehicleState): { x: number;
       const x = v.pos.x + Math.sin(a) * r;
       const z = v.pos.z + Math.cos(a) * r;
       const s = querySupportSurface(city, x, z, 1.5);
-      if (s.isWater || s.y < city.waterY + 1.2 || s.isRamp) continue;
+      if (s.isWater || s.y < city.waterY + 1 || s.isRamp) continue;
       if (r < bestD) {
         bestD = r;
         best = { x, y: s.y, z };
