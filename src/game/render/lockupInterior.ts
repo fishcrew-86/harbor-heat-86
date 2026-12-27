@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { eraGrade, glowsAtNight } from './atmosphere';
+import { fitOutPrecinct } from './lockupRooms';
 
-/** Old Town Precinct & Evidence Lockup (#105) dressing, in the building's local metres (see data/evidenceLockup.ts). */
+/** Old Town Precinct & Evidence Lockup (#105) dressing, in the building's local metres (see data/evidenceLockup.ts). Its walls, floors, ceilings and furniture are in lockupRooms.ts. */
 export function dressEvidenceLockup(group: THREE.Group): void {
   const std = (color: number, roughness: number, metalness = 0) =>
     new THREE.MeshStandardMaterial({ color: eraGrade(color), roughness, metalness });
@@ -518,8 +519,8 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   for (const [w, d, x, z] of [[32, 0.5, 0, 12.85], [32, 0.5, 0, -12.85], [0.5, 26, -15.85, 0], [0.5, 17.8, 15.85, 4.1], [0.5, 4, 15.85, -11]] as const) box(stone, w, 0.08, d, x, 9.74, z);
 
   /* ---------------- inside: the lobby ---------------- */
-  // terrazzo floor with a gold star set in it, the front desk behind bulletproof glass, benches, wanted posters
-  box(std(0xd8d0bc, 0.7), 11.6, 0.02, 7.6, 0, 0.06, 9);
+  fitOutPrecinct(group);
+  // a gold star set in the floor, the front desk behind bulletproof glass, wanted posters
   if (typeof document !== 'undefined') {
     const c = document.createElement('canvas');
     c.width = 256;
@@ -553,14 +554,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     box(steel, 0.7, 0.06, 0.5, x, 1.2, 5.45);
     cyl(steel, 0.14, 0.03, x, 1.6, 5.13, 'z', 14);
   }
-  box(wood, 9.6, 0.08, 0.7, -1.2, 1.17, 5);
   sign('FRONT DESK', 'REPORTS  ·  PROPERTY  ·  BAIL', 5, 0.9, -1.2, 3.75, 5.1, 0);
-  box(std(0x3a3a3a, 0.5), 0.3, 0.12, 0.2, -3, 1.27, 4.8);
-  box(white, 0.45, 0.04, 0.32, -1.6, 1.23, 4.8);
-  box(std(0xcfc8b0, 0.6), 0.5, 0.4, 0.45, 1.6, 1.41, 4.85);
-  box(std(0x2a4a3a, 0.2), 0.36, 0.26, 0.02, 1.6, 1.45, 5.08);
-  box(black, 0.5, 0.08, 0.5, 0, 0.5, 4.2);
-  box(black, 0.5, 0.55, 0.08, 0, 0.8, 3.95);
   // the clerk's side: in-trays, files, a mug, a rolodex, a radio, a pigeonhole sorter, a stack of forms
   for (const [x, n] of [[-4.4, 3], [-3.75, 2], [0.7, 4]] as const) {
     for (let k = 0; k < n; k++) box(k % 2 ? white : kraft, 0.36, 0.03, 0.26, x, 1.24 + k * 0.035, 4.82);
@@ -571,8 +565,6 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   box(steel, 0.02, 0.4, 0.02, 2.72, 1.6, 4.82);
   box(wood, 0.9, 0.7, 0.3, -5.4, 1.56, 4.85);
   for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) if ((r + c) % 3) box(white, 0.18, 0.04, 0.2, -5.73 + c * 0.22, 1.32 + r * 0.22, 4.64);
-  box(std(0x7d8a8c, 0.6, 0.3), 0.7, 1.1, 0.6, -4.6, 0.55, 3.9);
-  for (let k = 0; k < 2; k++) box(steel, 0.4, 0.04, 0.02, -4.6, 0.4 + k * 0.45, 4.21);
   const gateLeaf = new THREE.Group();
   gateLeaf.position.set(3.65, 0, 5);
   gateLeaf.rotation.y = Math.PI / 2 + 0.25;
@@ -590,11 +582,6 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   reader(3.75, 1.4, 5.38, 0, 1);
   frame(darkSteel, true, 3.6, 6, 5, 0, 0.3);
   placard('AUTHORIZED PERSONNEL', 'KEYCARD  ·  SQUAD ROOM', 2.3, 4.8, 3.6, 5.2, 0);
-  for (const x of [-5.3, 5.3]) {
-    box(wood, 0.6, 0.08, 3, x, 0.48, 10.5);
-    box(wood, 0.08, 0.6, 3, x + (x < 0 ? -0.28 : 0.28), 0.8, 10.5);
-    for (const dz of [-1.3, 1.3]) box(darkSteel, 0.5, 0.45, 0.06, x, 0.22, 10.5 + dz);
-  }
   sign('SERVING OLD TOWN', 'IN MEMORY OF OFFICERS LOST IN THE LINE OF DUTY', 5.4, 0.9, 5.82, 3.6, 9, -Math.PI / 2);
   for (let i = 0; i < 4; i++) {
     box(gold, 0.05, 0.9, 0.7, 5.82, 2.1, 7.2 + i * 1.2);
@@ -620,7 +607,6 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     }, 0.56, 0.76, 5.78, 2.1, 7.2 + i * 1.2, -Math.PI / 2, 'paper');
     box(gold, 0.03, 0.1, 0.4, 5.81, 1.55, 7.2 + i * 1.2);
   }
-  box(std(0x3f6b34, 0.9), 0.6, 0.6, 0.6, 5.3, 0.3, 12.2);
   for (let i = 0; i < 3; i++) {
     canvasFace((ctx) => {
       ctx.fillStyle = '#efe6cf';
@@ -634,14 +620,10 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       ctx.fillStyle = '#2a2a2a';
       ctx.font = 'bold 44px Arial';
       ctx.fillText(['$5,000', '$2,500', '$1,000'][i], 256, 480);
-    }, 0.7, 0.95, -5.83, 1.9, 7 + i * 1.6, Math.PI / 2, 'paper');
+    }, 0.7, 0.95, -5.76, 1.95, 7.4 + i * 1.6, Math.PI / 2, 'paper');
   }
-  for (const z of [7, 11]) {
-    box(darkSteel, 0.24, 0.08, 2.0, 0, 8.6, z);
-    box(tubeGlow, 0.14, 0.04, 1.8, 0, 8.54, z);
-  }
-  light(0xfff6e0, 10, 11, 0, 3.6, 9);
-  light(0xfff6e0, 5, 7, -1, 3.2, 3.6);
+  light(0xfff0d4, 26, 15, 0, 4.2, 9);
+  light(0xfff0d4, 10, 9, -1, 3.4, 2.6);
 
   /* ---------------- the holding cells ---------------- */
   for (let i = 0; i < 58; i++) box(steel, 0.05, 3, 0.05, 6.15 + i * 0.165, 1.5, 5);
@@ -649,25 +631,10 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   for (const [x, n] of [[7.6, 1], [10.8, 2], [14, 3]] as const) {
     frame(darkSteel, true, x - 0.6, x + 0.6, 5, 0, 0.2);
     placard(`HOLDING ${n}`, 'NO CONTACT', 1.4, x, 3.35, 4.9, Math.PI);
-    box(std(0x5a6a7a, 0.9), 1.7, 0.12, 0.6, x, 0.56, 11.9);
-    box(steel, 0.5, 0.45, 0.5, x + 0.6, 0.23, 8.4);
-    box(steel, 0.45, 0.12, 0.4, x - 0.6, 0.9, 12.4);
   }
-  light(0xe8f0ff, 8, 10, 10.8, 3.2, 9);
-  for (const x of [7.6, 10.8, 14]) {
-    box(darkSteel, 0.6, 0.2, 0.15, x, 2.6, 12.55);
-    box(warmGlow, 0.5, 0.12, 0.06, x, 2.52, 12.47);
-  }
-  for (const x of [8, 12]) {
-    box(darkSteel, 0.24, 0.08, 2.0, x, 8.6, 9);
-    box(tubeGlow, 0.14, 0.04, 1.8, x, 8.54, 9);
-  }
+  light(0xe8f0ff, 18, 13, 10.8, 4.2, 8.6);
 
   /* ---------------- the records office ---------------- */
-  for (let i = 0; i < 10; i++) {
-    box(std(0x7d8a8c, 0.6, 0.3), 0.75, 1.9, 0.68, -15 + i * 0.8, 0.95, 12.2);
-    for (let k = 0; k < 4; k++) box(steel, 0.5, 0.04, 0.02, -15 + i * 0.8, 0.3 + k * 0.45, 11.85);
-  }
   for (let i = 0; i < 12; i++) box(cardboard, 0.5, 0.35, 0.4, -14.5 + (i % 4) * 0.55, 0.18 + Math.floor(i / 4) * 0.36, 7.2);
   // box shelving along the records office's north wall, a desk lamp and a typewriter on the sorting table
   for (let row = 0; row < 4; row++) {
@@ -675,45 +642,11 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     for (let i = 0; i < 12; i++) if ((i + row) % 5 !== 3) box(cardboard, 0.5, 0.36, 0.42, -14.65 + (i % 6) * 0.64 + (i < 6 ? 0 : 4.3), 0.56 + row * 0.55, -0.45);
   }
   for (const dx of [-4.3, 0, 4.3]) box(steel, 0.06, 2.3, 0.6, -10.8 + dx, 1.15, -0.45);
-  box(std(0x2a5a3a, 0.5), 0.2, 0.4, 0.2, -10.4, 1.06, 5.2);
-  box(deskLamp, 0.3, 0.12, 0.3, -10.4, 1.3, 5.2);
-  box(black, 0.45, 0.2, 0.35, -11.5, 0.95, 5);
-  box(white, 0.3, 0.02, 0.4, -12.2, 0.87, 5);
   placard('RECORDS', 'CASE FILES  ·  1979 – 1986', 2.4, -10.82, 3.3, -0.83, 0);
-  box(wood, 1.8, 0.06, 0.9, -8, 0.78, 9.5);
-  for (const dx of [-0.8, 0.8]) box(darkSteel, 0.06, 0.75, 0.8, -8 + dx, 0.38, 9.5);
-  box(std(0xcfc8b0, 0.6), 0.5, 0.4, 0.45, -8.3, 1.01, 9.4);
-  box(black, 0.5, 0.08, 0.5, -8, 0.5, 10.5);
-  box(black, 0.5, 0.55, 0.08, -8, 0.8, 10.75);
   for (let i = 0; i < 6; i++) box(cardboard, 0.5, 0.35, 0.4, -9.6 + (i % 3) * 0.55, 0.18 + Math.floor(i / 3) * 0.36, 11.4);
-  box(opal, 1.6, 0.03, 0.2, -11, 4.2, 6);
-  light(0xfff0d0, 6, 9, -11, 3.6, 6);
+  light(0xfff0d0, 20, 14, -11, 3.5, 6);
 
   /* ---------------- the squad room ---------------- */
-  box(std(0x5a5f62, 0.8), 21.4, 0.02, 17.4, 4.82, 0.06, -3.82);
-  for (const [x, z] of [[1, -4], [8.5, -1], [8.5, -5.5], [1, -8.5], [5, -8.5], [1.4, -1], [5.4, -5.6]] as const) {
-    box(wood, 2.9, 0.06, 1.5, x, 1.28, z);
-    for (let k = 0; k < 3; k++) box(k % 2 ? white : kraft, 0.34, 0.04, 0.26, x - 1.15, 1.33 + k * 0.045, z + 0.1);
-    box(std(0xe8e6de, 0.5), 0.1, 0.12, 0.1, x + 0.55, 1.37, z - 0.15);
-    box(std(0x2f5fa0, 0.6), 0.3, 0.02, 0.22, x - 0.4, 1.32, z + 0.15);
-    box(deskLamp, 0.25, 0.3, 0.25, x + 1.2, 1.46, z);
-    for (const s of [-1, 1]) {
-      box(black, 0.5, 0.08, 0.5, x - s * 0.7, 0.5, z + s * 1.05);
-      box(black, 0.5, 0.5, 0.08, x - s * 0.7, 0.8, z + s * 1.28);
-      box(steel, 0.06, 0.45, 0.06, x - s * 0.7, 0.24, z + s * 1.05);
-    }
-    box(std(0x8a9096, 0.7), 2.8, 0.56, 0.08, x, 1.59, z);
-    box(darkSteel, 2.86, 0.06, 0.11, x, 1.88, z); // crisp top trim cap on desk divider (#194)
-    for (const s of [-1, 1]) {
-      // CRT monitor with glowing green/cyan screen + keyboard + desk lamp (#194)
-      box(std(0xd6d2c6, 0.5), 0.46, 0.36, 0.38, x + s * 0.78, 1.49, z + s * 0.28);
-      box(glowsAtNight(new THREE.MeshStandardMaterial({ color: 0x3b6e6c, emissive: 0x52c4b0, roughness: 0.2 }), 'emissiveIntensity', 0.35, 1.1), 0.36, 0.26, 0.03, x + s * 0.78, 1.5, z + s * 0.475);
-      box(black, 0.42, 0.04, 0.16, x + s * 0.78, 1.33, z + s * 0.56);
-      box(black, 0.22, 0.12, 0.2, x - s * 0.9, 1.37, z - s * 0.4);
-      box(white, 0.3, 0.06, 0.22, x + s * 0.2, 1.34, z - s * 0.4);
-    }
-  }
-  box(wood, 2.3, 0.06, 1.1, -3.6, 1.13, 2.6);
   for (const s of [-1, 1]) {
     canvasFace((ctx) => {
       const h = ctx.canvas.height;
@@ -746,14 +679,6 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   }
   for (const dx of [-0.95, 0.95]) for (const dz of [-0.25, 0.25]) cyl(rubber, 0.06, 0.05, 4.4 + dx, 0.06, -0.6 + dz, 'x', 8);
   for (let k = 0; k < 3; k++) box(tagged(0x9a7a52), 0.84, 0.32, 0.84, 11.8, 0.17 + k * 0.33, -3.2);
-  box(std(0xd8d4c8, 0.6), 0.84, 0.3, 0.84, 12, 0.98, -6);
-  box(std(0x3a3a3a, 0.5), 0.6, 0.05, 0.5, 12, 1.15, -6);
-  box(white, 0.3, 0.04, 0.4, 11.5, 0.9, -6);
-  for (let k = 0; k < 3; k++) box(kraft, 0.36, 0.26, 0.26, 12, 0.14 + k * 0.27, -6.6);
-  box(darkSteel, 0.4, 0.5, 0.35, -5.5, 1.25, -4.2);
-  box(std(0x3a2a1a, 0.3, 0.2), 0.16, 0.18, 0.16, -5.5, 1.1, -4.0);
-  for (let i = 0; i < 4; i++) box(std([0xe8e6de, 0xc0281e, 0x2f5fa0, 0xe8e6de][i], 0.5), 0.1, 0.12, 0.1, -5.5, 1.06, -3.5 + i * 0.16);
-  cyl(std(0x9ad0ff, 0.1, 0.1), 0.16, 0.45, -5.5, 1.3, -2.8, 'y', 12);
   canvasFace((ctx) => {
     const h = ctx.canvas.height;
     ctx.fillStyle = '#e8e2cc';
@@ -772,8 +697,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     ctx.font = 'bold 40px Arial';
     ctx.textAlign = 'center';
     ctx.fillText('HARBOR CITY  ·  OLD TOWN BEAT', 256, 45, 490);
-  }, 3.2, 1.8, 15.6, 6.6, -3, -Math.PI / 2, 'paper');
-  box(gold, 0.6, 0.12, 0.05, -3.6, 1.24, 3.12);
+  }, 3.2, 1.8, 15.54, 6.6, -3, -Math.PI / 2, 'paper');
   // the case board on the north wall, clear of the back door: photos, red string, a city map
   canvasFace((ctx) => {
     const h = ctx.canvas.height;
@@ -801,16 +725,10 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     ctx.fillStyle = '#1c2c4a';
     ctx.font = 'bold 30px Arial';
     ctx.fillText('ACTIVE CASES', 20, h - 14);
-  }, 4.4, 1.9, 4.9, 2.3, -12.6, 0, 'paper');
+  }, 4.4, 1.9, 4.9, 2.3, -12.54, 0, 'paper');
   sign('SQUAD ROOM', 'OLD TOWN DETECTIVES', 4, 0.8, 9.5, 3.4, -12.6, 0);
   sign('HCPD', 'TO PROTECT AND SERVE  ·  OLD TOWN', 7, 1.6, 4, 7.35, -12.6, 0);
-  for (const x of [-2, 8, 12]) {
-    box(std(0x7d8a8c, 0.6, 0.3), 0.9, 1.3, 0.45, x, 5.15, -12.35);
-    box(steel, 0.5, 0.04, 0.02, x, 5.45, -12.12);
-  }
-  box(wood, 2.2, 0.08, 0.5, 3, 4.95, -12.3);
-  for (const x of [2.2, 3.8]) box(darkSteel, 0.06, 0.45, 0.4, x, 4.73, -12.3);
-  for (const [x, t] of [[15.55, 'DUTY ROSTER'], [15.55, 'MOST WANTED']] as const) {
+  for (const [x, t] of [[15.54, 'DUTY ROSTER'], [15.54, 'MOST WANTED']] as const) {
     canvasFace((ctx) => {
       const h = ctx.canvas.height;
       ctx.fillStyle = '#e8e2cc';
@@ -825,25 +743,18 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       for (let i = 0; i < 6; i++) ctx.fillRect(40, 100 + i * 50, 300 + (i % 3) * 40, 14);
     }, 2.4, 1.6, x, t === 'DUTY ROSTER' ? 6.4 : 2.4, t === 'DUTY ROSTER' ? 6 : 9.6, -Math.PI / 2, 'paper');
   }
-  light(0xfff0d0, 6, 10, 4, 7.2, -11.6);
-  box(std(0x7a1a1a, 0.5), 0.35, 0.4, 0.3, 3, 1.2, -11.6);
-  for (let i = 0; i < 4; i++) box(white, 0.1, 0.12, 0.1, 4 + i * 0.25, 1.06, -11.5);
+  light(0xfff0d0, 14, 12, 4, 7, -11);
   // the squad-room stair: steel stringers, rising north
   const stairLen = Math.hypot(12, UPPER_Y);
   for (const dx of [-1.28, 1.28]) {
     const stringer = box(darkSteel, 0.12, 0.4, stairLen, 14.2 + dx, UPPER_Y / 2, -4.5);
     stringer.rotation.x = Math.atan2(UPPER_Y, 12);
   }
-  for (const [x, z] of [[-1, -1], [5, -1], [11, -1], [-1, -8], [5, -8], [11, -8]] as const) {
-    box(darkSteel, 0.24, 0.08, 2.4, x, 8.4, z);
-    box(tubeGlow, 0.14, 0.04, 2.2, x, 8.34, z);
-  }
-  light(0xf4f8ff, 22, 18, 2, 7.6, -3);
-  light(0xf4f8ff, 18, 16, 10, 7.6, -6);
-  light(0xfff0d0, 8, 10, 2, 3.6, -9);
+  light(0xfff4e2, 48, 24, 1, 6.6, -2.5);
+  light(0xfff4e2, 48, 24, 9.5, 6.6, -3.5);
+  light(0xfff0d0, 16, 13, 3, 3.5, -10);
 
   /* ---------------- the evidence cage ---------------- */
-  box(std(0x6a6e70, 0.8), 9.6, 0.02, 11.6, -10.82, 0.06, -6.82);
   wirePanel(3.6, 4.2, -5.97, 2.1, -10.82, Math.PI / 2);
   wirePanel(5.5, 4.2, -5.97, 2.1, -3.8, Math.PI / 2);
   const cageDoor = new THREE.Group();
@@ -958,12 +869,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       box(std(0xc0281e, 0.6), 0.01, 0.12, 0.08, -15.31, 0.5, z);
     }
   }
-  for (const z of [-10, -3.6]) {
-    box(darkSteel, 2.4, 0.08, 0.24, -11, 4.15, z);
-    box(tubeGlow, 2.2, 0.04, 0.14, -11, 4.1, z);
-  }
-  box(opal, 2.4, 0.03, 0.2, -11, 4.2, -7);
-  light(0xf4f8ff, 16, 12, -11, 3.6, -7);
+  light(0xf4f8ff, 22, 14, -11, 3.5, -7);
   light(0xf4f8ff, 8, 8, -11, 3.4, -10.5);
   light(0xf4f8ff, 8, 8, -11, 3.4, -3.2);
 
@@ -971,7 +877,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   const feeds = ['LOBBY', 'DESK GATE', 'CELLS', 'CAGE DOOR', 'EVIDENCE', 'RECORDS', 'FRONT', 'ALLEY', 'SALLY PORT'];
   for (let n = 0; n < 9; n++) {
     const z = -9 + (n % 3) * 1.1;
-    const y = 5.8 + Math.floor(n / 3) * 0.72;
+    const y = 6.2 + Math.floor(n / 3) * 0.72;
     box(black, 0.2, 0.64, 1.0, -15.45, y, z);
     canvasFace((ctx) => {
       const h = ctx.canvas.height;
@@ -988,29 +894,16 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       ctx.fillText(`CAM ${n + 1} ${feeds[n]}`, 16, 52);
     }, 0.9, 0.55, -15.34, y, z, Math.PI / 2);
   }
-  box(std(0x2a2a2a, 0.5), 0.4, 0.05, 0.6, -14.7, 5.42, -7);
-  box(black, 0.6, 0.12, 0.6, -13.4, 5.05, -7);
-  box(black, 0.12, 0.7, 0.6, -13.75, 5.45, -7);
-  box(std(0x3a3a3a, 0.5), 0.3, 0.12, 0.2, -12, 5.36, -3.4);
-  box(white, 0.3, 0.02, 0.4, -12.7, 5.31, -3.4);
   for (const dx of [-0.4, 0.4]) box(steel, 0.06, 5.1, 0.06, HX + dx, 7.05, HZ - 1.15);
   for (let i = 0; i < 10; i++) box(steel, 0.8, 0.05, 0.05, HX, 4.9 + i * 0.5, HZ - 1.15);
-  placard('SECURITY', 'AUTHORIZED STAFF ONLY', 2.2, -5.83, 7.6, -6, Math.PI / 2, '#20282a');
-  box(new THREE.MeshBasicMaterial({ color: 0xa8c8d8 }), 0.04, 1.3, 2.8, -5.84, 6.3, -3.2);
-  for (let i = 0; i < 4; i++) box(std(0xd8d2c0, 0.7), 0.03, 0.05, 2.7, -5.81, 6.85 - i * 0.12, -3.2);
-  for (const [h, d, dy, dz] of [[0.12, 3.0, 0.7, 0], [0.12, 3.0, -0.7, 0], [1.5, 0.12, 0, -1.45], [1.5, 0.12, 0, 1.45]] as const) box(darkSteel, 0.1, h, d, -5.8, 6.3 + dy, -3.2 + dz);
+  placard('SECURITY', 'AUTHORIZED STAFF ONLY', 2.2, -5.79, 7.6, -6, Math.PI / 2, '#20282a');
+  box(new THREE.MeshBasicMaterial({ color: 0xa8c8d8 }), 0.04, 1.3, 2.8, -5.8, 6.3, -3.2);
+  for (let i = 0; i < 4; i++) box(std(0xd8d2c0, 0.7), 0.03, 0.05, 2.7, -5.77, 6.85 - i * 0.12, -3.2);
+  for (const [h, d, dy, dz] of [[0.12, 3.0, 0.7, 0], [0.12, 3.0, -0.7, 0], [1.5, 0.12, 0, -1.45], [1.5, 0.12, 0, 1.45]] as const) box(darkSteel, 0.1, h, d, -5.77, 6.3 + dy, -3.2 + dz);
   reader(-5.83, 5.9, -10.1, 1, 0);
-  box(opal, 0.2, 0.03, 1.5, -12, 8.2, -3);
-  light(0xf4f8ff, 9, 9, -12, 7.6, -4);
-  for (let i = 0; i < 9; i++) {
-    box(std(0x4a5a7a, 0.6, 0.2), 0.04, 1.9, 0.72, -14.88, 5.5, 2.85 + i * 0.75);
-    box(steel, 0.02, 0.12, 0.04, -14.86, 5.6, 3.05 + i * 0.75);
-  }
-  box(wood, 0.5, 0.45, 3, -13.6, 4.73, 6);
-  for (const dz of [-0.8, 0.8]) box(black, 0.5, 0.5, 0.5, -10.5, 4.75, 8 + dz);
+  light(0xe6f0ff, 22, 14, -11.5, 7.4, -5);
   box(std(0x30404a, 0.15, 0.4), 3, 1.4, 0.05, -10.5, 6.4, 12.58);
-  box(opal, 1.6, 0.03, 0.2, -11, 8.2, 6);
-  light(0xfff0d0, 6, 9, -11, 7.6, 6);
+  light(0xfff4e2, 24, 15, -11, 7.4, 6);
 
   /* ---------------- cameras (data/evidenceLockup.ts camera_* nodes) ---------------- */
   const camWhite = std(0xece8df, 0.45);
