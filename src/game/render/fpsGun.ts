@@ -40,11 +40,11 @@ interface Hold {
   /** Where the other hand holds the magazine, from the magazine's own origin, when not just under it */
   magHold?: [number, number, number];
   /** Aimed, where the shoulders go instead: wide apart, so the forearms come in from both bottom corners (#653) */
-  adsShoulders?: { right: [number, number, number]; left: [number, number, number] };
+  adsShoulders?: { right: [number, number, number]; left: [number, number, number]; elbowsOut?: boolean };
 }
 // down the sights like Call of Duty: nearly head-on, close, both hands clasped high under the slide
-const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.5], adsPitch: 0, grip: [0, -0.055, -0.1], support: [0.03, -0.085, -0.085], leftShoulder: [-0.19, -0.38, -0.08],
-  adsShoulders: { right: [0.36, -0.4, -0.12], left: [-0.36, -0.4, -0.12] }, reload: { lift: 0.22, roll: -1.15 } };
+const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.5], adsPitch: 0, grip: [-0.005, -0.045, -0.1], support: [0.032, -0.07, -0.08], leftShoulder: [-0.19, -0.38, -0.08],
+  adsShoulders: { right: [0.27, -0.46, -0.1], left: [-0.27, -0.46, -0.1], elbowsOut: true }, reload: { lift: 0.22, roll: -1.15 } };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
   smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.127, -0.42], adsPitch: 0, support: [0.03, -0.01, 0.16], leftShoulder: [-0.1, -0.33, -0.2], reload: { lift: 0.17, roll: -0.95 } },
   bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], adsPitch: 0, support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12], reload: { lift: 0.11, roll: 0.85 } },
@@ -63,6 +63,8 @@ const RIGHT_SHOULDER: [number, number, number] = [0.2, -0.38, -0.08];
 /** Elbows point out and down */
 const RIGHT_POLE = new THREE.Vector3(1, -0.9, 0.3);
 const LEFT_POLE = new THREE.Vector3(-0.8, -1, 0.3);
+/** Aimed with both hands on a pistol the elbows go out sideways, so a forearm comes in from each bottom corner */
+const ADS_POLE = { right: new THREE.Vector3(1, -0.62, 0.1), left: new THREE.Vector3(-1, -0.62, 0.1) };
 /** The right hand wraps the grip just behind the gun's origin */
 // on the back strap, behind the grip, so the hand covers it from the eye as in other shooters
 const GRIP: [number, number, number] = [0, -0.06, -0.11];
@@ -433,14 +435,15 @@ export class FpsGun {
     this.arms.right.position.set(...RIGHT_SHOULDER);
     this.arms.left.position.set(...hold.leftShoulder);
     if (hold.adsShoulders) for (const side of ['right', 'left'] as const) this.arms[side].position.lerp(this.tmp.set(...hold.adsShoulders[side]), a);
+    const out = hold.adsShoulders?.elbowsOut ? a : 0;
     const toView = (x: number, y: number, z: number, out: THREE.Vector3) => this.view.worldToLocal(m.root.localToWorld(out.set(x, y, z)));
-    reachWithArm(this.arms.right, toView(...(hold.grip ?? GRIP), this.tmp), RIGHT_POLE);
+    reachWithArm(this.arms.right, toView(...(hold.grip ?? GRIP), this.tmp), RIGHT_POLE.clone().lerp(ADS_POLE.right, out));
     const support = toView(...hold.support, new THREE.Vector3());
     if (hold.adsSupport) support.lerp(toView(...hold.adsSupport, this.tmp), a);
     if (reload > 0) support.copy(this.reloadHand(hold, reload, support, toView));
     // a pump stroke carries the fore-end hand with it
     if (this.kind === 'shotgun') support.z += action * 0.06;
-    reachWithArm(this.arms.left, support, LEFT_POLE);
+    reachWithArm(this.arms.left, support, LEFT_POLE.clone().lerp(ADS_POLE.left, out));
   }
 
   /**
