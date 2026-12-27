@@ -5,7 +5,7 @@ import type { AgentState, CareerEconomyState, CityConfig, ItemEntity, ItemKind, 
 /** Where stolen goods turn into money. Nothing on the street says so, so the game tells you once you have some. */
 
 type Buyer = 'fence' | 'hideout';
-const BUYER: Partial<Record<ItemKind, Buyer>> = { cyber_stash: 'fence', lab_sample: 'fence', vault_duffel: 'hideout' };
+const BUYER: Partial<Record<ItemKind, Buyer>> = { cyber_stash: 'fence', lab_sample: 'fence', vault_duffel: 'hideout', jewelry_bag: 'hideout' };
 
 const WHERE: Record<Buyer, { pin: string; journal: string; told: string }> = {
   fence: {
@@ -20,6 +20,9 @@ const WHERE: Record<Buyer, { pin: string; journal: string; told: string }> = {
 /** What to do with a bundle of Dirty Cash. A new Hideout has no Cash Stash yet, and nothing else takes the bundle. */
 export const cashAdvice = (c: CareerEconomyState): string => (activeEssential(c, false)
   ? 'Put it in your Cash Stash at home' : 'You need a Cash Stash at home for it: order a Shoebox on your laptop there');
+
+/** Loot the Fence turns down is paid for at home, and he says so */
+export const paidAtHideout = (kind: ItemKind): boolean => BUYER[kind] === 'hideout';
 
 export interface LootEntry { title: string; detail: string; point: { label: string; x: number; z: number } }
 
