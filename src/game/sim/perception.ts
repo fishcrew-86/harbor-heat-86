@@ -25,7 +25,8 @@ export function canHear(listener: Vec3, sound: Sound, source: Vec3): boolean {
 export function canSee(observer: Witness, target: Vec3, hour: number, world: RayWorld): boolean {
   const { pos, yaw } = observer;
   const dx = target.x-pos.x, dz = target.z-pos.z;
-  if (dx*Math.sin(yaw) + dz*Math.cos(yaw) <= 0) return false;
+  const lookout = 'lookout' in observer && observer.lookout;
+  if (!lookout && dx*Math.sin(yaw) + dz*Math.cos(yaw) <= 0) return false;
   const dayRange = 'isPolice' in observer && observer.isPolice ? SIGHT.police : SIGHT.civilian;
   const range = dayRange * (hour < 6 || hour >= 18 ? NIGHT_FACTOR : 1);
   const eye = pos.y + ('vehicleId' in observer && observer.vehicleId ? 1.2 : 1.6);

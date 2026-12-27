@@ -11,6 +11,7 @@ import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { parcelIsPinned, parcelStep } from '../sim/storeParcel';
 import { streetOrderQuote } from '../sim/streetOrders';
 import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
@@ -574,6 +575,7 @@ export class GameHUD {
     const run = snap.career.activeSmuggleRun;
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
+    const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
     if (street) {
       objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
@@ -618,6 +620,12 @@ export class GameHUD {
     } else if (this.deliveryBeat) {
       objKicker = 'FREIGHT';
       objMain = this.deliveryBeat === 'unloading' ? 'Unloading…' : '<b>Delivered</b>';
+      objTone = 'job';
+    } else if (parcel) {
+      // a laptop order on its way home (#672)
+      objKicker = `YOUR ORDER${parcel.car ? ` · IN YOUR ${parcel.car.toUpperCase()}` : ''}`;
+      objMain = `${esc(parcel.text)} <b>${esc(parcel.spot)}</b>`;
+      objSub = `${esc(parcel.name)}${snap.career.order?.illicit ? ' · illicit' : ''}`;
       objTone = 'job';
     } else if (wp) {
       objKicker = 'WAYPOINT';

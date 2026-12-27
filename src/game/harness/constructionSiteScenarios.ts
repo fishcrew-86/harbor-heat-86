@@ -1,3 +1,4 @@
+import { TUNNELS_ID } from '../data/tunnelNetwork';
 import { readFileSync } from 'node:fs';
 import type { Vec3, VehicleArchetypeId, VehicleState } from '../data/types';
 import { FENCE, fence, FLOOR, GATES, HAUL_RAMP, KICKER, pieces, PODIUM, PORTAL, stairs, WORKS_ID } from '../data/constructionSite';
@@ -36,6 +37,24 @@ function drive(h: AgentHarness, archetype: VehicleArchetypeId, x: number, z: num
   h.cheatTeleport(x, z, y, yaw);
   return car;
 }
+/** Drives straight on with the chase camera behind it: a low slab must not make the lens jump onto the car */
+function cameraStaysBack(h: AgentHarness, car: VehicleState, where: string, there: () => boolean) {
+  const rig = new CameraRig(16 / 9);
+  rig.setCollisionWorld(createCameraCollisionWorld(h.sim.city, h.sim.staticColliders, () => h.sim.vehicles, () => []));
+  const see = () => {
+    rig.update(h.sim.getLocalAgent(), car, car, 1 / 60);
+    return Math.hypot(rig.camera.position.x - car.pos.x, rig.camera.position.y - car.pos.y, rig.camera.position.z - car.pos.z);
+  };
+  for (let i = 0; i < 60; i++) { h.hold({}, 1 / 60); see(); }
+  const far = see();
+  for (let i = 0; i < 1200 && !there(); i++) {
+    h.hold({ throttle: car.speed < 9 ? 1 : 0 }, 1 / 60);
+    const near = see();
+    expect(near > far * 0.8, `${car.archetype} ${where}: the camera closed in from ${far.toFixed(1)} to ${near.toFixed(1)} m at ${show(car.pos)}`);
+  }
+  expect(there(), `the ${car.archetype} should get ${where} (${show(car.pos)})`);
+}
+
 /** Straight on (or straight back) until `there` */
 function roll(h: AgentHarness, car: VehicleState, throttle: number, cap: number, there: () => boolean): boolean {
   for (let i = 0; i < 1500; i++) {
@@ -136,19 +155,19 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'construction site (#643): the lane kept for the tunnel ramp is open sand from end to end',
+    name: 'construction site (#643): nothing but the tunnel ramp is in the lane kept for it, and a truck drives down it',
     run: (h) => {
       const { city } = h.sim;
       for (const b of h.sim.staticColliders) {
         const hit = b.maxX > PORTAL.x0 && b.minX < PORTAL.x1 && b.maxZ > PORTAL.z0 && b.minZ < PORTAL.z1;
-        expect(!hit || b.minY > 2.9, `${b.id} stands in the lane`);
+        expect(!hit || b.minY > 2.9 || b.id.startsWith(TUNNELS_ID), `${b.id} stands in the lane`);
       }
       for (const b of [...city.pillars.filter((p) => p.baseY < 1), ...city.buildings]) {
         expect(b.x + b.width / 2 <= PORTAL.x0 || b.x - b.width / 2 >= PORTAL.x1 || b.z + b.depth / 2 <= PORTAL.z0 || b.z - b.depth / 2 >= PORTAL.z1, `${b.id} stands in the lane`);
       }
       const portal = node(h, 'portal');
       const car = drive(h, 'truck', portal.x - 2, portal.z, portal.yaw);
-      expect(roll(h, car, 1, 10, () => car.pos.x > PORTAL.x1 - 4) && car.health === car.maxHealth && Math.abs(car.pos.y) < 0.1, `a truck should drive its length (${show(car.pos)})`);
+      expect(roll(h, car, 1, 10, () => car.pos.x > PORTAL.x1 - 4) && car.health === car.maxHealth && car.pos.y < -5, `a truck should drive down the ramp to its foot (${show(car.pos)})`);
     },
   },
   {
@@ -223,23 +242,19 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const z = (PODIUM.z0 + PODIUM.z1) / 2;
       for (const kind of ['sedan', 'van', 'pickup', 'truck'] as const) for (const way of [1, -1]) {
         const car = drive(h, kind, PODIUM.x0 - way * 16, z, (way * Math.PI) / 2);
-        const rig = new CameraRig(16 / 9);
-        rig.setCollisionWorld(createCameraCollisionWorld(h.sim.city, h.sim.staticColliders, () => h.sim.vehicles, () => []));
-        const see = () => {
-          rig.update(h.sim.getLocalAgent(), car, car, 1 / 60);
-          return Math.hypot(rig.camera.position.x - car.pos.x, rig.camera.position.y - car.pos.y, rig.camera.position.z - car.pos.z);
-        };
-        for (let i = 0; i < 60; i++) { h.hold({}, 1 / 60); see(); }
-        const far = see();
-        let nearest = far, at = '';
-        const done = () => (car.pos.x - PODIUM.x0) * way > 14;
-        for (let i = 0; i < 600 && !done(); i++) {
-          h.hold({ throttle: car.speed < 9 ? 1 : 0 }, 1 / 60);
-          const d = see();
-          if (d < nearest) { nearest = d; at = show(car.pos); }
-        }
-        expect(done(), `the ${kind} should get through (${show(car.pos)})`);
-        expect(nearest > far * 0.8, `${kind}: the camera closed in from ${far.toFixed(1)} to ${nearest.toFixed(1)} m at ${at}`);
+        cameraStaysBack(h, car, way > 0 ? 'under the podium' : 'out from under it', () => (car.pos.x - PODIUM.x0) * way > 14);
+      }
+    },
+  },
+  {
+    name: 'site: the camera keeps its distance on the way down to the tunnels and back out, in every kind of car',
+    run: (h) => {
+      const z = (PORTAL.z0 + PORTAL.z1) / 2, below = node(h, 'portal');
+      for (const kind of ['sedan', 'exotic', 'van', 'pickup', 'truck'] as const) {
+        const down = drive(h, kind, below.x - 16, z, Math.PI / 2);
+        cameraStaysBack(h, down, 'down', () => down.pos.x > PORTAL.x1);
+        const up = drive(h, kind, PORTAL.x1 + 6, z, -Math.PI / 2, -7);
+        cameraStaysBack(h, up, 'back out', () => up.pos.x < below.x - 6);
       }
     },
   },

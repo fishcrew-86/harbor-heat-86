@@ -58,6 +58,8 @@ import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import { RadioDisplay } from './render/radioDisplay';
 import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
+import { setHeadlights } from './render/tunnelLight';
+import { cullTunnels } from './render/tunnelMeshes';
 import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
 import { BotBodyMeshes } from './render/botBodyMeshes';
@@ -292,6 +294,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   if (params.get('hour') !== null) setClockHour(Number(params.get('hour')));
   const updateLighting = () => {
     const focus = sim.getLocalAgent().pos;
+    if (sim.city.tunnels && cityScene.tunnels) {
+      setHeadlights(sim.vehicles, cameraRig.camera.position);
+      cullTunnels(cityScene.tunnels, sim.city.tunnels, cameraRig.camera.position);
+    }
     lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), sim.city.tunnels && tunnelCover(sim.city.tunnels, cameraRig.camera.position));
   };
 
@@ -312,6 +318,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       cityScene.billboardScreens,
       cityScene.bridgeHandles,
       cityScene.hideoutBooms,
+      cityScene.tunnels,
       glassFx.panes,
     ];
     const sharedAtlases = buildCanvasAtlases(collectAtlasTextures(cityScene.root, keepHandles));
@@ -441,7 +448,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
 
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
-  const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
+  const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians), (pos) => throughEarth(pos));
   // the gun and hands you see in first person, where your own body is hidden (#650)
   const fpsGun = new FpsGun();
   scene.add(fpsGun.root);
@@ -649,7 +656,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
       if (code === 'KeyV' && showDebug) hud.toggleDebugBar();
       if (code === 'KeyP') hud.togglePhone();
       if (code === 'KeyB' && !inMenu) sim.hideoutTogglePlacementMode();
-      if (code === 'KeyI' && !inMenu) sim.openNearestTrunkScreen();
       if (code === 'BracketLeft' || code === 'BracketRight') sim.cyclePlacement(code === 'BracketRight' ? 1 : -1);
       if (code === 'Escape') {
         // Esc closes what is open first; with nothing open it is the menu
@@ -1126,7 +1132,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, snap.isHost ? sim.perception.zones : [],
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
         Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype]?.air && !snap.localVehicle.grounded),
-        ownMarkers(sim.city, snap));
+        ownMarkers(sim.city, snap), !snap.localVehicle);
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
     cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);
