@@ -226,6 +226,7 @@ export class GameHUD {
   private topLeft: HTMLDivElement;
   private topRight: HTMLDivElement;
   private bottomLeft: HTMLDivElement;
+  readonly gpsCorner = document.createElement('div');
   private bottomRight: HTMLDivElement;
   private promptEl: HTMLDivElement;
   private printerCardEl = document.createElement('div');
@@ -345,7 +346,9 @@ export class GameHUD {
     // Bottom-Right: Speedometer / Vehicle Class / Trunk / Chassis
     this.bottomRight = document.createElement('div');
     this.bottomRight.className = 'sr-panel sr-bottom-right';
-    this.root.appendChild(this.bottomRight);
+    this.gpsCorner.className = 'sr-gps-corner';
+    this.gpsCorner.appendChild(this.bottomRight);
+    this.root.appendChild(this.gpsCorner);
 
     // === 1980s BRICK PHONE [P] ===
     this.phoneModal = document.createElement('div');
@@ -1107,7 +1110,13 @@ export class GameHUD {
       .sr-slot-num { flex: 0 0 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; border-radius: 2px; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 9.5px/1 var(--hh-ui); }
       .sr-slot-active .sr-slot-num { background: var(--hh-gold); color: #161820; }
 
-      .sr-bottom-right { bottom: 12px; right: 14px; width: 196px; padding: 5px 8px; }
+      .sr-gps-corner {
+        position: absolute; bottom: 12px; right: 14px;
+        display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+        pointer-events: none;
+      }
+      .sr-gps-corner .sr-gps { pointer-events: auto; }
+      .sr-bottom-right { position: relative; width: clamp(196px, 17vw, 230px); padding: 5px 8px; }
       .sr-bottom-right.sr-hp-only { width: 156px; padding: 4px 8px; }
       .sr-veh-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 2px; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.06em; color: var(--hh-dim); text-transform: uppercase; white-space: nowrap; }
       .sr-veh-cap { color: var(--hh-cyan); }

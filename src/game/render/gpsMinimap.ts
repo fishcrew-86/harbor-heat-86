@@ -258,7 +258,8 @@ export class GpsMinimap {
   private drag?: { id: number; x: number; y: number; panX: number; panZ: number };
   private dragged = false;
 
-  constructor(container: HTMLElement, private readonly city: CityConfig, setWaypoint: (point: Waypoint | null) => void) {
+  constructor(container: HTMLElement, private readonly city: CityConfig, setWaypoint: (point: Waypoint | null) => void,
+    private readonly corner: HTMLElement) {
     this.terrainMask = drawTerrainMask(city);
     this.staticMapCanvas = buildStaticBasemap(city, this.terrainMask);
     this.places = gpsPlaces(city).filter(({ kind }) => kind !== 'hideout'); // yours can move: see ownMarkers
@@ -267,9 +268,6 @@ export class GpsMinimap {
     canvas.height = CORNER_SIZE.h;
     canvas.className = 'sr-gps';
     Object.assign(canvas.style, {
-      position: 'absolute',
-      right: '14px',
-      bottom: '92px',
       width: 'clamp(112px, 17vw, 230px)',
       height: 'auto',
       border: '2px solid #61f6fb',
@@ -282,7 +280,7 @@ export class GpsMinimap {
     canvas.setAttribute('aria-label', 'GPS map. Click a road or place to route there. Scroll to zoom. Right click to clear.');
     canvas.title = canvas.getAttribute('aria-label')!;
     this.context = canvas.getContext('2d')!;
-    container.appendChild(canvas);
+    corner.appendChild(canvas);
 
     // styled like the HUD's own modals (the .sr-hud palette and .sr-btn buttons)
     this.overlay.className = 'sr-hud sr-gps-overlay';
@@ -442,8 +440,8 @@ export class GpsMinimap {
       this.directory.reset();
       canvas.width = CORNER_SIZE.w;
       canvas.height = CORNER_SIZE.h;
-      Object.assign(canvas.style, { position: 'absolute', width: 'clamp(112px, 17vw, 230px)', display: '', touchAction: '' });
-      this.overlay.parentElement?.insertBefore(canvas, this.overlay);
+      Object.assign(canvas.style, { position: '', width: 'clamp(112px, 17vw, 230px)', display: '', touchAction: '' });
+      this.corner.appendChild(canvas);
     }
     if (open) fitToWindow(this.overlay);
   }
@@ -487,10 +485,14 @@ export class GpsMinimap {
       if (canvas.width !== size.w) {
         canvas.width = size.w;
         canvas.height = size.h;
+        // Dispatch uses the larger map beside the fleet screen, outside the corner stack.
+        if (vans) this.overlay.parentElement?.insertBefore(canvas, this.overlay);
+        else this.corner.appendChild(canvas);
+        canvas.style.position = vans ? 'absolute' : '';
+        canvas.style.right = vans ? '14px' : '';
         canvas.style.width = vans ? 'min(43vw, 66vh)' : 'clamp(112px, 17vw, 230px)';
+        canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '';
       }
-      // under the money panel at its tallest, over the health panel; the Fleet Screen sits to its left (itemScreens.css)
-      canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '92px';
     }
     const width = canvas.width;
     const height = canvas.height;
