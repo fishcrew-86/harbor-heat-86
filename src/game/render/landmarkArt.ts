@@ -65,12 +65,13 @@ export function createRoomArt(key?: string) {
     paint(g.translate(x, y, z), color, finish);
   };
   /** One copy of a Blender model. Nothing is drawn, and false comes back, when the models have not loaded. */
-  const art = (model: string, x: number, y: number, z: number, yaw = 0, scale: Vec3 | number = 1, tint?: Tint): boolean => {
+  const art = (model: string, x: number, y: number, z: number, yaw = 0, scale: Vec3 | number = 1, tint?: Tint): boolean =>
+    posed(model, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, yaw),
+      typeof scale === 'number' ? new THREE.Vector3(scale, scale, scale) : new THREE.Vector3(...scale)), tint);
+  /** The same, turned any way at all */
+  const posed = (model: string, m: THREE.Matrix4, tint?: Tint): boolean => {
     if (!hasArt(model)) return false;
-    if (ready) return true;
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, yaw),
-      typeof scale === 'number' ? new THREE.Vector3(scale, scale, scale) : new THREE.Vector3(...scale));
-    for (const { finish, geometry } of artParts(model, tint)) put(finish, geometry.clone().applyMatrix4(m));
+    if (!ready) for (const { finish, geometry } of artParts(model, tint)) put(finish, geometry.clone().applyMatrix4(m));
     return true;
   };
   /** A run of panelled counter `len` long: metre bays stretched to fit, closed at both ends. Its front faces +z at yaw 0. */
@@ -103,7 +104,7 @@ export function createRoomArt(key?: string) {
       group.add(mesh);
     }
   };
-  return { box, cyl, art, counter, paint, finish };
+  return { box, cyl, art, posed, counter, paint, finish };
 }
 export type RoomArt = ReturnType<typeof createRoomArt>;
 
@@ -302,6 +303,6 @@ export function hangPrint(parent: THREE.Object3D, room: RoomArt, name: PrintName
 }
 
 /* ---------------- props drawn here instead of as plain boxes ---------------- */
-const DRAWN = /^(ch_(clerk_counter|lobby_bench_[ns]|judge_bench|witness_box|counsel_[we]|flag_[we]|jury_box|pew_[we])|hq_(booking_counter|lobby_bench_[ns]|cell_bunk_\d|dispatch_console|detective_desk_[ns]|locker_bank)|lck_(front_desk|cell_bunk_[\d.]+|cage_cart|records_(files_s|table)|squad_(desk_\w[-\w.]*|bench|divider(_[we])?|files(_front)?|coffee|copier)|sergeant_desk|sec_(console|desk)|lockers|interview_table)|bank_(teller_counter|service_counter|lobby_bench_(west|east)|security_desk|record_cabinets)|fnc_(counter|desk|crate_[ab])|private_hangar_\d+_(workbench|tool_chest|fuel_drums|tug|tarp_load))$/;
+const DRAWN = /^(ch_(clerk_counter|lobby_bench_[ns]|judge_bench|witness_box|counsel_[we]|flag_[we]|jury_box|pew_[we])|hq_(booking_counter|lobby_bench_[ns]|cell_bunk_\d|dispatch_console|detective_desk_[ns]|locker_bank)|lck_(front_desk|cell_bunk_[\d.]+|cage_cart|records_(files_s|table)|squad_(desk_\w[-\w.]*|bench|divider(_[we])?|files(_front)?|coffee|copier)|sergeant_desk|sec_(console|desk)|lockers|interview_table)|cas_(cage_(counter|drawers)|blackjack_[-\d._]+|poker_[-\d.]+|craps|roulette(_2)?|slots_[-\w.]+|change_booth_[ns]|hotel_desk|count_(table|cart)|vault_(cart|rack_[-\d.]+)|hub_(console|desk)|suite_(bed|sofa)|highlimit_\d+)|bank_(teller_counter|service_counter|lobby_bench_(west|east)|security_desk|record_cabinets)|fnc_(counter|desk|crate_[ab])|private_hangar_\d+_(workbench|tool_chest|fuel_drums|tug|tarp_load))$/;
 /** True for the solid pieces of the landmarks that this file's models stand in for. Without the models the boxes show. */
 export const isDressedLandmarkProp = (id: string): boolean => DRAWN.test(id) && hasArt('lm_counter');

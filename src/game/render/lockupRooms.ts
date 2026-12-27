@@ -206,7 +206,7 @@ function squadRoom(room: Room, at: (id: string) => Prop): void {
   // the kitchen counter under the walkway, and the coffee stand on the cage wall
   const bench = at('squad_bench');
   bench.counter(0, [0, 0.03, 0.05], COUNTER);
-  bench.art('bench_crt', { dx: -1.5, dy: bench.h + 0.03, yaw: 0.2 });
+  bench.art('bench_crt', { dx: -1.5, dy: bench.h + 0.03 - 0.95, yaw: 0.2 });
   bench.art('leisure_bar_setting', { dx: 0.9, dy: bench.h + 0.03 });
   bench.art('lm_boombox', { dx: 0.2, dy: bench.h + 0.03, dz: -0.1 });
   bench.art('lm_papers', { dx: 1.5, dy: bench.h + 0.03, yaw: 0.4 });
