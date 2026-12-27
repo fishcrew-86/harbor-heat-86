@@ -117,7 +117,7 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
     expect(live(h).length === 1 && parcel.category === 'compact', 'one small parcel');
     expect(parcel.label === 'Drill parcel' && handLabel(parcel) === 'Drill parcel', `the hand slot says "${handLabel(parcel)}"`);
     expect(me.slots[me.activeSlot] === parcel.id, 'it should be the thing you hold out');
-    expect(said(h).includes('Got the Drill parcel. Take it home'), said(h));
+    expect(said(h).includes('Got the Drill parcel.'), said(h));
     expect(step(h)?.at === 'hands' && step(h)?.spot === 'Hideout', `next: ${JSON.stringify(step(h))}`);
     expect(pin(h)?.label === 'DELIVERY · Hideout', `GPS: ${pin(h)?.label}`);
     goInside(h);
@@ -138,6 +138,15 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
     h.wait(1);
     collectParcel(h);
     expect(me.slots.every(Boolean), 'and it takes the hand you freed');
+  }),
+  scenario('at home it says the parcel is still out in the van', (h) => {
+    emptyHands(h);
+    order(h, 'printer_medium');
+    collectParcel(h);
+    loadParcel(h, mine(h, 'van'));
+    expect(step(h)?.text === 'Drive it to your', `on the way: ${JSON.stringify(step(h))}`);
+    goInside(h);
+    expect(step(h)?.text === 'Bring it in from' && step(h)?.spot === 'your van', `at home: ${JSON.stringify(step(h))}`);
   }),
   scenario('it weighs as much as what is in it', (h) => {
     emptyHands(h);

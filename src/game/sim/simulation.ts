@@ -284,8 +284,6 @@ export function repairCost(v: { health: number; maxHealth: number; disabled: boo
   return Math.max(REPAIR_MIN_COST, Math.min(REPAIR_FULL_COST, Math.round((REPAIR_FULL_COST * damage) / 10) * 10));
 }
 
-/** A van this close to your hideout's walls can unload: it takes in both of the home's parking spaces */
-
 /** Metres the on-foot camera sits behind the player (cameraRig.ts FOOT_BOOM_BACK) */
 const CHASE_CAMERA_BACK = 4.4;
 

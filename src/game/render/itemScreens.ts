@@ -279,13 +279,13 @@ export class ItemScreenUI {
     const steps: [ParcelAt[], string][] = [[['coming'], 'On its way'], [['drop'], 'At the Dead-Drop']];
     if (now.at === 'ground') steps.push([['ground'], 'On the ground']);
     else if (o.bulky || now.at === 'hands' || !o.carrier) steps.push([['hands'], 'In your hands']);
-    if (o.bulky || now.at === 'trunk' || now.at === 'rack') steps.push([['trunk', 'rack'], 'In your trunk']);
+    if (o.bulky || now.at === 'trunk' || now.at === 'rack') steps.push([['trunk', 'rack'], 'In your vehicle']);
     steps.push([[], 'Home']);
     const stage = steps.findIndex(([at]) => at.includes(now.at));
     return `<div class="is-parcel">${icon('Orders', GOLD)}<div><h2>${esc(o.label)}</h2>
         ${o.illicit ? tag('ILLICIT · police can seize it', RED) : tag('LEGAL', MINT)}</div></div>
       <ol class="is-steps">${steps.map(([, t], i) => `<li class="${i < stage ? 'is-done' : i === stage ? 'is-now' : ''}">${t}</li>`).join('')}</ol>
-      <p class="is-big">${esc(`${now.text} ${now.spot}${now.car ? ` · it is in your ${now.car}` : ''}`)}</p>${btn('route', 'Pin it on the GPS', { cls: 'is-wide' })}`;
+      <p class="is-big">${esc(`${now.text} ${now.spot}${now.car && !now.spot.includes(now.car) ? ` · it is in your ${now.car}` : ''}`)}</p>${btn('route', 'Pin it on the GPS', { cls: 'is-wide' })}`;
   }
 
   private home(s: SimSnapshot): string {

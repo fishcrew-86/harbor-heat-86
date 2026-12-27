@@ -16,7 +16,7 @@ const PARCEL_JOB = 'laptop_order';
 const ON_THE_GROUND = 'ground';
 const HOME_PIN = 'DELIVERY · Hideout';
 export const PARCEL_PIN = 'YOUR PARCEL';
-/** How close to your home a vehicle has to be to unpack from it */
+/** How close to your home a vehicle has to be to unpack from it: it takes in both of the home's parking spaces */
 const HOME_UNLOAD_M = 9;
 const COLLECT_M = 5;
 /** A small parcel in the water can be pulled into a boat for as long as you are this close */
@@ -53,15 +53,17 @@ export function parcelStep({ career, items, vehicles, localAgent: me }: ParcelVi
   const step = (at: ParcelAt, text: string, spot: string) => ({ at, name: parcelName(o), text, spot });
   const drop = DEAD_DROP_NAMES[o.drop as keyof typeof DEAD_DROP_NAMES] ?? 'Chrome Alley';
   if (!o.carrier) return o.remaining > 0 ? step('coming', `Lands in ${Math.ceil(o.remaining)}s in`, drop) : step('drop', 'Collect it in', drop);
+  const home = Boolean(me.insideBuildingId) && me.insideBuildingId === career.activeHideoutId;
   const item = items.find((i) => isParcel(i) && !i.consumed);
   if (!item) return step('rack', 'Take the vehicle from your', 'Key Rack');
   if (item.inVehicleTrunkId) {
     const spec = VEHICLE_ARCHETYPES[vehicles.find((v) => v.id === item.inVehicleTrunkId)?.archetype ?? 'sedan'];
     const car = spec.air ? 'plane' : spec.water ? 'boat' : spec.id === 'van' || spec.id === 'pickup' || spec.id === 'truck' ? spec.id : 'car';
-    return { ...step('trunk', 'Drive it to your', 'Hideout'), car };
+    // home, but it is still out in the vehicle
+    return { ...(home ? step('trunk', 'Bring it in from', `your ${car}`) : step('trunk', 'Drive it to your', 'Hideout')), car };
   }
   if (!item.holderId) return step('ground', 'Pick it up', 'where it lies');
-  if (me.insideBuildingId && me.insideBuildingId === career.activeHideoutId) return step('hands', 'Unpack it with', '[E]');
+  if (home) return step('hands', 'Unpack it with', '[E]');
   return o.bulky ? step('hands', 'Load it into a', 'pickup, van or truck') : step('hands', 'Take it to your', 'Hideout');
 }
 
@@ -269,7 +271,7 @@ export class StoreParcel {
     o.carrier = me.id;
     this.route();
     saveCareerToStorage(sim.career);
-    sim.sandbox.pushEvent(`Got the ${item.label}. ${o.bulky ? 'Load it into a pickup, van or truck and drive it home' : 'Take it home and press [E] to unpack'}.`, 'gold');
+    sim.sandbox.pushEvent(`Got the ${item.label}.`, 'gold'); // the objective box says what is next, and keeps up
   }
 
   /** At the Dead-Drop with no free hand: [E] still does whatever else is here */
