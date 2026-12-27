@@ -36,9 +36,6 @@ export function formatBannerHeadline(rawHead: string): string {
 
 export function formatMinimalPrompt(rawPrompt: string, hasPrinterCard: boolean): string {
   if (hasPrinterCard) return rawPrompt.replace(/\s*·\s*\$[\d,]+\s+inside\b/, '');
-  if (rawPrompt.startsWith('Fishing') && !rawPrompt.includes('[E]')) {
-    return `${rawPrompt} · [E] Reel · Move Cancel`;
-  }
   return rawPrompt;
 }
 

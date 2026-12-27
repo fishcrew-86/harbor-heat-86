@@ -81,6 +81,7 @@ export function fitOutTower(group: THREE.Group, o: Floor): void {
   const foot = 0.08;
   const railAt = 1.19;
   let n = 0;
+  let print = 0;
   for (const f of all) {
     const top = ceiling - 0.06;
     art.run(f, 'skirting', foot);
@@ -113,7 +114,7 @@ export function fitOutTower(group: THREE.Group, o: Floor): void {
     for (let i = 0; i < slots; i++) for (let tries = 0; tries < 4; tries++) {
       const name = extras[n++ % extras.length];
       const q = f.q0 + ((i + 0.5) * len) / slots;
-      if (name === 'print' ? art.picture(f, o.prints[n % o.prints.length], q, 0.6, true, 2.15, 1.15) : art.hang(f, name, q, 0.6, 0.045)) break;
+      if (name === 'print' ? art.picture(f, o.prints[print++ % o.prints.length], q, 0.6, true, 2.15, 1.15) : art.hang(f, name, q, 0.6, 0.045)) break;
     }
     for (let q = f.q0 + 1; q < f.q1; q += 6) art.hang(f, 'socket', q, 0.8, 0.012, 0.2);
     if (len > 6) art.hang(f, 'grille', (f.q0 + f.q1) / 2, 3, 0, ceiling - 0.85);
