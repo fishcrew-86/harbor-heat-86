@@ -1,4 +1,5 @@
 import { handsOnMask } from '../sim/maskUp';
+import { BELOW, TUNNEL_UNIFORMS } from './tunnelLight';
 import * as THREE from 'three';
 import { ACTION_CUES, RELOAD_CUES, shotSfx } from '../audio/gunSounds';
 import { playGameSfx } from '../audio/sfxPlayer';
@@ -64,7 +65,7 @@ export class GunFx {
   constructor(
     private readonly scene: THREE.Scene,
     overlayRoot: HTMLElement,
-    private readonly onRecoil: (radians: number) => void
+    private readonly onRecoil: (radians: number) => void, private readonly through: (pos: { x: number; y: number; z: number }) => number = () => 1
   ) {
     this.crosshair = document.createElement('div');
     this.crosshair.className = 'hh-crosshair';
@@ -251,7 +252,10 @@ export class GunFx {
       this.lastLocalShotSec = simSec;
       this.onRecoil(GUNS[ev.gun].kick);
     }
-    playGameSfx(shotSfx(ev.gun, ev.suppressed));
+    const loud = this.through(ev.from), shot = shotSfx(ev.gun, ev.suppressed);
+    playGameSfx(shot, loud);
+    // a tunnel answers twice (#643)
+    if (ev.from.y < BELOW && !ev.suppressed) for (const [ms, volume] of [[130, 0.3], [290, 0.14]]) setTimeout(() => playGameSfx(shot, loud * volume), ms);
 
     // Use the rendered gun, including its position during the trunk transfer.
     const from = this.tmpV.set(ev.from.x, ev.from.y, ev.from.z);
@@ -323,6 +327,9 @@ export class GunFx {
 
   private animate(simSec: number): void {
     for (const streak of [this.streak, ...this.friendStreaks]) streak.animate(simSec);
+    // the concrete of a tunnel throws the flash back from much further off (#643)
+    const { x, y, z } = this.flashLight.position;
+    TUNNEL_UNIFORMS.tunnelFlash.value.set(x, y, z, y < BELOW ? this.flashLight.intensity * 0.18 : 0);
 
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const s = this.sparks[i];

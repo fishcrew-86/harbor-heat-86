@@ -8,6 +8,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { OPEN_GUARD_SEC } from '../sim/itemScreens';
+import { isBelowGround } from '../sim/belowGround';
 import { clamp, distXZ, getDistrictAt, isInOutskirts, normalizeAngle, querySupportSurface } from '../sim/math';
 import { findRoadPath } from '../sim/pathfinding';
 import { GameSimulation } from '../sim/simulation';
@@ -448,7 +449,7 @@ export class AgentHarness {
     }
     const approach = poi.doorway ? { x: poi.doorway.x, y: 0, z: poi.doorway.z } : finalPt;
     if (distXZ(local.pos, finalPt) > 40) {
-      for (const n of findRoadPath(this.sim.city, local.pos, approach, this.sim.career.blockedBridgeIds)) waypoints.push({ x: n.x, z: n.z });
+      for (const n of findRoadPath(this.sim.city, local.pos, approach, this.sim.career.blockedBridgeIds, { avoidTunnels: !isBelowGround(this.sim.city, local.pos) })) waypoints.push({ x: n.x, z: n.z });
     }
     if (poi.doorway && !parkAtDoor) {
       waypoints.push({ ...poi.doorway, must: true });

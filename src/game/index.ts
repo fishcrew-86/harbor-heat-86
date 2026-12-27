@@ -17,7 +17,7 @@ import { trafficCabin } from './render/trafficDrivers';
 import { loadVehicleModel } from './render/vehicleModels';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
-import type { DebugAngleId, DebugTargetId, PlayerInput, Vec3, VehicleArchetypeId } from './data/types';
+import type { AgentState, DebugAngleId, DebugTargetId, PlayerInput, Vec3, VehicleArchetypeId } from './data/types';
 import { CameraRig } from './render/cameraRig';
 import { easeObjectFade, OCCLUDER_ALPHA } from './render/occlusionFade';
 import {
@@ -60,8 +60,11 @@ import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import { RadioDisplay } from './render/radioDisplay';
 import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
+import { setHeadlights } from './render/tunnelLight';
+import { cullTunnels } from './render/tunnelMeshes';
 import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
+import { BotBodyMeshes } from './render/botBodyMeshes';
 import { removeRig } from './render/disposeRig';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
@@ -298,6 +301,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   if (params.get('hour') !== null) setClockHour(Number(params.get('hour')));
   const updateLighting = () => {
     const focus = sim.getLocalAgent().pos;
+    if (sim.city.tunnels && cityScene.tunnels) {
+      setHeadlights(sim.vehicles, cameraRig.camera.position);
+      cullTunnels(cityScene.tunnels, sim.city.tunnels, cameraRig.camera.position);
+    }
     lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), sim.city.tunnels && tunnelCover(sim.city.tunnels, cameraRig.camera.position));
   };
 
@@ -318,6 +325,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       cityScene.billboardScreens,
       cityScene.bridgeHandles,
       cityScene.hideoutBooms,
+      cityScene.tunnels,
       glassFx.panes,
     ];
     const sharedAtlases = buildCanvasAtlases(collectAtlasTextures(cityScene.root, keepHandles));
@@ -449,7 +457,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const feedbackFx = new FeedbackFx(scene, container);
   postFx.addEffect(feedbackFx.speedPass);
-  const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians));
+  const gunFx = new GunFx(scene, container, (radians) => cameraRig.kick(radians), (pos) => throughEarth(pos));
   // the gun and hands you see in first person, where your own body is hidden (#650)
   const fpsGun = new FpsGun();
   scene.add(fpsGun.root);
@@ -525,6 +533,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
+  const botBodyMeshes = new BotBodyMeshes(scene);
   const itemRigs = new Map<string, ItemRig>();
   const culledWorldItems = new Set<string>();
   const peerMeshes = new Map<string, RemotePeerVisual>();
@@ -938,6 +947,18 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
     taxiMeshes.update(snap, vehicleRigs, sim.elapsedSec);
 
+    const makeAgentRig = (a: AgentState): AgentRig => {
+      const rig = createAgentRig(a.suitColor, a.tieColor);
+      if (a.storeCrew === 'guard') dressGuard(rig);
+      else dressForRole(rig, { isPolice: a.isPolice || a.storeCrew === 'officer', isLocal: a.isLocal });
+      return rig;
+    };
+    botBodyMeshes.update(snap.botBodies, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha, (id) => {
+      const rig = agentRigs.get(id);
+      agentRigs.delete(id);
+      return rig;
+    }, makeAgentRig);
+
     // Sync agents
     const activeAgentIds = new Set(snap.agents.map((a) => a.id));
     for (const [id, rig] of agentRigs) {
@@ -950,9 +971,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     for (const a of snap.agents) {
       let rig = agentRigs.get(a.id);
       if (!rig) {
-        rig = createAgentRig(a.suitColor, a.tieColor);
-        if (a.storeCrew === 'guard') dressGuard(rig);
-        else dressForRole(rig, { isPolice: a.isPolice || a.storeCrew === 'officer', isLocal: a.isLocal });
+        if (!a.alive && !a.isLocal) continue; // their body has the rig
+        rig = makeAgentRig(a);
         if (a.isLocal) {
           addOccludedSilhouette(rig);
           void dressCrew(rig, snap.career.bayIndex);
@@ -1131,7 +1151,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, sim.perception.zones,
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
         Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype]?.air && !snap.localVehicle.grounded),
-        ownMarkers(sim.city, snap));
+        ownMarkers(sim.city, snap), !snap.localVehicle);
     }
     cityScene.updateNodeRings(snap.career.pinnedWaypoint, snap.localAgent.pos, snap.vehicles);
     cityScene.updateHideoutBooms(snap.vehicles, sim.elapsedSec);

@@ -11,6 +11,7 @@ const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
 const REQUEST_AFTER = 3; // Ask for a crossing gap when a blocked driver first tries another exit.
 const REQUEST_SECONDS = 10;
+const PATIENCE = 10; // s at the line, after which a driver asks for both crossings of a turn, without a break
 /** Nobody waits this long at a crossing or a junction: whoever does is stuck behind something */
 const JAM_SECONDS = 45;
 
@@ -351,6 +352,7 @@ export class TrafficFleet {
     this.requested.clear();
     for (const car of this.drivers) {
       if (car.reserved && (car.lineWait ?? 0) >= REQUEST_AFTER) this.requested.add(car.reserved);
+      if (car.alsoReserved) this.requested.add(car.alsoReserved);
     }
     this.busy.clear();
     this.crossings.forEach((crossing, i) => {
@@ -413,6 +415,13 @@ export class TrafficFleet {
         const entry = lane.stops.find(s => Math.abs(s.distance-car.s) < 0.01 && this.busy.has(s.crossing));
         const stop = entry ?? exit;
         if (stop) car.reserved = this.crossings[stop.crossing - 1];
+      }
+      // While it waited for people on one crossing of the turn, others kept stepping out onto the other
+      car.alsoReserved = undefined;
+      if ((car.lineWait ?? 0) >= PATIENCE) {
+        const entry = lane.stops.find(s => Math.abs(s.distance-car.s) < 0.01);
+        if (exit) car.reserved = this.crossings[exit.crossing - 1];
+        if (entry) car.alsoReserved = this.crossings[entry.crossing - 1];
       }
       // A walker can enter after the driver commits. The baked exit stop is
       // clamped to zero, so leave room for the nose before the lane mouth.
