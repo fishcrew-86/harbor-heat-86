@@ -35,9 +35,10 @@ export const isUnder = (a: Pick<RoadGraphNode, 'zone'>, b: Pick<RoadGraphNode, '
 export const showsTunnels = (city: CityConfig, pos: Vec3, was: boolean): boolean =>
   isBelowGround(city, pos) && (pos.y < (was ? -3 : -3.8) || tunnelCeiling(city.tunnels!, pos.x, pos.z, pos.y) !== null);
 
-export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number): boolean {
-  if (!city.tunnels?.length) return false;
+export function drawTunnels(ctx: CanvasRenderingContext2D, city: CityConfig, below: boolean, mapX: Map2D, mapZ: Map2D, scale: number, opacity = 1): boolean {
+  if (!city.tunnels?.length || opacity <= 0) return false;
   ctx.save();
+  ctx.globalAlpha = opacity;
   if (below) {
     ctx.fillStyle = 'rgba(12, 8, 20, 0.66)';
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -83,8 +84,7 @@ export function drawTunnelExits(ctx: CanvasRenderingContext2D, city: CityConfig,
 }
 
 /** Says which level you are on, along the top of the map */
-export function drawLevel(ctx: CanvasRenderingContext2D, width: number, open: boolean): void {
-  const text = 'IN THE TUNNELS';
+export function drawLevel(ctx: CanvasRenderingContext2D, width: number, open: boolean, text = 'IN THE TUNNELS'): void {
   ctx.save();
   ctx.font = `700 ${open ? 14 : 12}px system-ui, sans-serif`;
   ctx.textAlign = 'center';

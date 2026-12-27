@@ -341,7 +341,7 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(!sim.career.order && !live(h).length && !sedan.trunkSlots.length && !me.slots.some(Boolean), `the drill should be gone: ${said(h)}`);
       expect(said(h).includes('Seized: Drill parcel'), said(h));
       expect(money(h) <= cash && !me.utilityBelt.drill, 'nothing comes back');
-      expect(!pin(h), `GPS: ${pin(h)?.label}`);
+      expect(!pin(h) || (inTrunk && pin(h)!.label.startsWith('IMPOUND ·')), `GPS: ${pin(h)?.label}`);
     }
   }),
   scenario('an arrest leaves a legal one: in your hands, or at the Dead-Drop when its car is impounded', (h) => {

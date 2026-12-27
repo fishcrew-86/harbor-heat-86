@@ -4,12 +4,13 @@ import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, 
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
 import { sampleHeightfield } from '../data/terrain';
-import type { CityConfig, RoadGraphNode, Vec3 } from '../data/types';
+import type { BuildingDef, CityConfig, DoorSide, RoadGraphNode, Vec3 } from '../data/types';
 import { querySupportSurface } from '../sim/math';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { findConnectedRoadPath, findNearestRoadNode } from '../sim/pathfinding';
 import { drawLevel, drawTunnelExits, drawTunnels, isUnder, showsTunnels, TUNNEL_COLOR } from './gpsTunnels';
 import { fitToWindow } from './fitToWindow';
+import { InteriorFogMap, layerOpacities, shouldShowPlace, shouldShowPlaceLabel, type MapLayer } from './mapLayers';
 
 /**
  * Corner GPS minimap (ADR-011). North-up, centred on the player, with the road route to the pinned waypoint.
@@ -231,6 +232,13 @@ const PLACE_FONT = '600 11px system-ui, sans-serif';
 export class GpsMinimap {
   /** The map is showing the tunnels, not the street */
   private below = false;
+  readonly interiorFog = new InteriorFogMap();
+  private manualLayer: MapLayer | null = null;
+  private activeBuilding: BuildingDef | null = null;
+  private readonly layerButtons = new Map<MapLayer, HTMLButtonElement>();
+  private readonly legendItems: { el: HTMLElement; layers: readonly MapLayer[] }[] = [];
+  private readonly zoomButtons: HTMLButtonElement[] = [];
+  private readonly helpText: HTMLElement;
   private tunnelKey!: HTMLElement;
   private readonly terrainMask?: HTMLCanvasElement;
   private readonly staticMapCanvas?: HTMLCanvasElement;
@@ -300,12 +308,34 @@ export class GpsMinimap {
       font: '600 13px var(--hh-label)',
     });
     const toolbar = document.createElement('header');
-    Object.assign(toolbar.style, { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' });
+    Object.assign(toolbar.style, { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' });
     const title = document.createElement('strong');
     title.id = 'sr-gps-title';
     title.textContent = 'HARBOR CITY  /  GPS';
     Object.assign(title.style, { marginRight: 'auto', color: '#61f6fb', letterSpacing: '0.1em', font: '700 14px var(--hh-label)' });
     toolbar.append(title);
+    const layerGroup = document.createElement('div');
+    layerGroup.setAttribute('role', 'tablist');
+    layerGroup.setAttribute('aria-label', 'Map layer');
+    Object.assign(layerGroup.style, { display: 'flex', gap: '4px', marginRight: '6px' });
+    for (const [id, label] of [
+      ['surface', 'SURFACE'],
+      ['tunnels', 'TUNNELS'],
+      ['interior', 'INTERIOR'],
+    ] as const) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.className = 'sr-btn sr-btn-sm';
+      btn.dataset.layer = id;
+      btn.addEventListener('click', () => {
+        if (id === 'interior' && !this.activeBuilding) return;
+        this.manualLayer = id;
+      });
+      this.layerButtons.set(id, btn);
+      layerGroup.append(btn);
+    }
+    toolbar.append(layerGroup);
     for (const [label, action] of [
       ['City', () => { this.zoom = 1; this.panX = this.panZ = 0; }],
       ['Zoom out', () => this.zoomBy(-1)],
@@ -317,17 +347,34 @@ export class GpsMinimap {
       button.textContent = label.toUpperCase();
       button.className = 'sr-btn sr-btn-sm';
       button.addEventListener('click', action);
+      if (label.startsWith('Zoom')) this.zoomButtons.push(button);
       toolbar.append(button);
     }
     const help = document.createElement('p');
     help.textContent = 'Drag to pan · Scroll to zoom · Click a place or road to pin · Right-click to clear';
     Object.assign(help.style, { margin: '0 0 8px', color: 'var(--hh-dim)' });
+    this.helpText = help;
     const legend = document.createElement('p');
     Object.assign(legend.style, { margin: '8px 0 0', color: 'var(--hh-dim)', display: 'flex', gap: '4px 14px', flexWrap: 'wrap', fontSize: '12.5px' });
-    legend.innerHTML = '<span><b style="color:' + TUNNEL_COLOR + '">&#9549;</b> Tunnel and its ways in</span><span style="color:#8fbfaa">▬ Open bridge</span><span style="color:#ff968c">▬ Barricaded bridge</span>';
-    this.tunnelKey = legend.querySelector('b')!;
+    const entries: { color: string; symbol: string; text: string; layers: MapLayer[] }[] = [
+      { color: TUNNEL_COLOR, symbol: '▬', text: 'Tunnel and its ways in', layers: ['tunnels'] },
+      { color: '#8fbfaa', symbol: '▬', text: 'Open bridge', layers: ['surface', 'tunnels'] },
+      { color: '#ef705d', symbol: '▬', text: 'Barricaded bridge', layers: ['surface', 'tunnels'] },
+      { color: '#6ee7a8', symbol: '▮', text: 'Door / Exit', layers: ['interior'] },
+      { color: '#7a758c', symbol: '■', text: 'Revealed floor', layers: ['interior'] },
+      { color: '#1b1529', symbol: '<span style="display:inline-block;width:9px;height:9px;background:#1b1529;border:1px solid rgba(160,145,200,0.5);vertical-align:-1px"></span>', text: 'Fog of war (unexplored)', layers: ['interior'] },
+    ];
+    for (const entry of entries) {
+      const span = document.createElement('span');
+      span.dataset.layers = entry.layers.join(',');
+      span.innerHTML = `<b style="color:${entry.color}">${entry.symbol}</b> ${entry.text}`;
+      legend.append(span);
+      this.legendItems.push({ el: span, layers: entry.layers });
+    }
+    this.tunnelKey = [...legend.querySelectorAll('b')].find((b) => b.textContent === '▬' && b.parentElement?.dataset.layers === 'tunnels')!;
     this.body.className = 'gps-body';
     this.directory = new GpsDirectory(this.places, ({ label, x, z }) => {
+      this.manualLayer = 'surface';
       setWaypoint({ label, x, z });
       this.panX = x;
       this.panZ = z;
@@ -355,7 +402,7 @@ export class GpsMinimap {
     });
 
     canvas.addEventListener('click', (event) => {
-      if (this.dragged) return;
+      if (this.dragged || this.manualLayer === 'interior') return;
       const bounds = canvas.getBoundingClientRect();
       const px = (event.clientX - bounds.left) * canvas.width / bounds.width;
       const py = (event.clientY - bounds.top) * canvas.height / bounds.height;
@@ -368,11 +415,11 @@ export class GpsMinimap {
     });
     canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
-      setWaypoint(null);
+      if (this.manualLayer !== 'interior') setWaypoint(null);
     });
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
-      if (event.deltaY === 0) return;
+      if (this.manualLayer === 'interior' || event.deltaY === 0) return;
       const bounds = canvas.getBoundingClientRect();
       const cursor = {
         x: (event.clientX - bounds.left) * canvas.width / bounds.width - canvas.width / 2,
@@ -382,11 +429,12 @@ export class GpsMinimap {
     }, { passive: false });
     canvas.addEventListener('pointerdown', (event) => {
       this.dragged = false;
-      if (!this.open || event.button !== 0) return;
+      if (!this.open || this.manualLayer === 'interior' || event.button !== 0) return;
       this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, panX: this.panX, panZ: this.panZ };
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener('pointermove', (event) => {
+      if (this.manualLayer === 'interior') return;
       const drag = this.drag;
       if (this.open && !drag) {
         const bounds = canvas.getBoundingClientRect();
@@ -417,6 +465,58 @@ export class GpsMinimap {
     return this.overlay.open;
   }
 
+  /** Track the player inside walkable buildings so fog-of-war reveals as they explore. */
+  trackInterior(building: BuildingDef | null, playerPos: Vec3): void {
+    this.activeBuilding = building?.interior ? building : null;
+    if (this.activeBuilding) {
+      this.interiorFog.reveal(this.activeBuilding, playerPos.x, playerPos.z);
+    } else if (this.manualLayer === 'interior') {
+      this.manualLayer = null;
+    }
+  }
+
+  private resolveLayer(below: boolean): MapLayer {
+    if (!this.open) return below ? 'tunnels' : 'surface';
+    if (this.manualLayer === 'interior' && this.activeBuilding) return 'interior';
+    if (this.manualLayer === 'surface' || this.manualLayer === 'tunnels') return this.manualLayer;
+    return below ? 'tunnels' : 'surface';
+  }
+
+  private syncLayerUI(layer: MapLayer): void {
+    for (const [id, btn] of this.layerButtons) {
+      const active = id === layer;
+      const disabled = id === 'interior' && !this.activeBuilding;
+      btn.disabled = disabled;
+      btn.setAttribute('aria-selected', String(active));
+      btn.style.background = active ? 'var(--hh-gold)' : '';
+      btn.style.color = active ? '#120a1f' : disabled ? 'rgba(255,255,255,0.35)' : '';
+      btn.style.opacity = disabled ? '0.45' : '1';
+      btn.title = disabled ? 'Enter a building to view its interior' : '';
+    }
+    for (const item of this.legendItems) {
+      item.el.hidden = !item.layers.includes(layer);
+    }
+    if (this.body.dataset.layer !== layer) {
+      this.body.dataset.layer = layer;
+      this.canvas.title = layer === 'interior' ? 'Interior floor plan' : this.canvas.getAttribute('aria-label')!;
+      fitToWindow(this.overlay);
+    }
+    const isInterior = layer === 'interior';
+    this.helpText.textContent = isInterior
+      ? 'Walk through rooms to reveal the floor plan · Switch to SURFACE or TUNNELS to pin a route'
+      : layer === 'tunnels'
+        ? 'Underground routes highlighted · Drag to pan · Scroll to zoom · Click a tunnel entrance to pin'
+        : 'Drag to pan · Scroll to zoom · Click a place or road to pin · Right-click to clear · Zoom in for more places';
+    for (const zb of this.zoomButtons) {
+      zb.disabled = isInterior;
+      zb.style.opacity = isInterior ? '0.45' : '1';
+    }
+    if (isInterior || layer === 'tunnels') {
+      for (const row of this.ownKeys.values()) row.hidden = true;
+      if (isInterior) this.crewKey.hidden = true;
+    }
+  }
+
   toggleOverlay(open = !this.open): void {
     if (open === this.open) return;
     this.zoom = 1;
@@ -424,6 +524,7 @@ export class GpsMinimap {
     this.panZ = 0;
     this.drag = undefined;
     this.dragged = false;
+    this.manualLayer = open && this.activeBuilding ? 'interior' : null;
     const { canvas } = this;
     if (open) {
       canvas.width = FULL_SIZE.w;
@@ -478,7 +579,6 @@ export class GpsMinimap {
     this.crewKey.hidden = !crew.length;
     this.own = vans && !this.open ? [] : own;
     this.ownHits = [];
-    if (this.open) for (const [kind, row] of this.ownKeys) row.hidden = !own.some((m) => m.kind === kind);
     // Reuse the corner GPS and its world projection for dispatch.
     if (!this.open) {
       const size = vans ? FULL_SIZE : CORNER_SIZE;
@@ -496,6 +596,20 @@ export class GpsMinimap {
     }
     const width = canvas.width;
     const height = canvas.height;
+    const below = this.below = showsTunnels(city, player, this.below);
+    const layer = this.resolveLayer(below);
+    const opacities = layerOpacities(layer);
+    if (this.open) {
+      for (const [kind, row] of this.ownKeys) {
+        row.hidden = layer !== 'surface' || !own.some((m) => m.kind === kind);
+      }
+      this.syncLayerUI(layer);
+    }
+    if (this.open && layer === 'interior' && this.activeBuilding) {
+      this.drawInteriorMap(this.activeBuilding, player, yaw, width, height);
+      return;
+    }
+
     const overviewScale = Math.min(width / (2 * city.worldHalfX), height / (2 * city.worldHalfZ));
     const cornerBase = flightMinimapScale(0.85, overviewScale, player.y, airborne);
     const scale = vans && !this.open ? overviewScale : (this.open ? overviewScale : cornerBase) * this.zoom;
@@ -507,8 +621,10 @@ export class GpsMinimap {
     const box = (x: number, z: number, w: number, d: number) => ctx.fillRect(mapX(x - w / 2), mapZ(z - d / 2), w * scale, d * scale);
 
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#0b1838';
+    ctx.fillStyle = layer === 'tunnels' ? '#0e1120' : '#0b1838';
     ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    ctx.globalAlpha = opacities.surface;
     if (this.staticMapCanvas) {
       ctx.drawImage(
         this.staticMapCanvas,
@@ -544,10 +660,10 @@ export class GpsMinimap {
       ctx.fillStyle = closedBridges.includes(bridge.id) ? '#ef705d' : '#8fbfaa';
       box(bridge.x, bridge.z, bridge.lengthX, bridge.widthZ);
     }
+    ctx.restore();
 
-    const below = this.below = showsTunnels(city, player, this.below);
-    if (this.open) this.tunnelKey.textContent = below ? '▬' : '╍';
-    drawTunnels(ctx, city, below, mapX, mapZ, scale);
+    if (this.open) this.tunnelKey.textContent = layer === 'tunnels' ? '▬' : '╍';
+    drawTunnels(ctx, city, layer === 'tunnels', mapX, mapZ, scale, opacities.tunnels);
     if (!this.open) drawTunnelExits(ctx, city, mapX, mapZ, 5); // the full map marks them as places, by name
 
     for (const zone of zones) {
@@ -672,10 +788,12 @@ export class GpsMinimap {
 
     const px = mapX(player.x), py = mapZ(player.z);
     const taken: Rect[] = [{ left: px - 14, right: px + 14, top: py - 14, bottom: py + 14 }];
-    const shown = !this.open && vans ? [] : this.shownPlaces(mapX, mapZ, width, height, waypoint);
+    const shown = !this.open && vans ? [] : this.shownPlaces(mapX, mapZ, width, height, layer, waypoint);
     this.visiblePlaces = shown.map(s => s.place);
     const route = this.open && waypoint ? this.routeSpots(mapX, mapZ, player, waypoint) : [];
-    this.placeOwn(mapX, mapZ, width, height, [...shown.map(({ x, y }) => ({ x, y, r: 10 })), ...route], player, waypoint);
+    if (layer !== 'tunnels' || !this.open) {
+      this.placeOwn(mapX, mapZ, width, height, [...shown.map(({ x, y }) => ({ x, y, r: 10 })), ...route], player, waypoint);
+    }
     for (const { at: { x, y, r } } of this.ownHits) taken.push({ left: x - r, right: x + r, top: y - r, bottom: y + r });
     if (this.open) {
       const narrow = width < FULL_MAP_MIN_W;
@@ -751,12 +869,12 @@ export class GpsMinimap {
       }
       // place names keep off the route and your arrow
       for (const { x, y, r } of [...route, { x: mapX(player.x), y: mapZ(player.z), r: 7 }]) taken.push({ left: x - r, right: x + r, top: y - r, bottom: y + r });
-      this.drawPlaces(shown, width, taken, waypoint, wayNames);
+      this.drawPlaces(shown, width, taken, waypoint, wayNames, layer);
       ctx.font = narrow ? '600 11px system-ui, sans-serif' : '600 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.lineWidth = 3;
-      ctx.strokeStyle = '#141127';
-      ctx.fillStyle = '#faf5ff';
+      ctx.fillStyle = layer === 'tunnels' ? 'rgba(249,243,230,0.28)' : '#f9f3e6';
+      ctx.strokeStyle = layer === 'tunnels' ? 'rgba(18,12,28,0.4)' : '#202524';
       for (const { name, x, z } of districtNames) {
         ctx.strokeText(name, x, z);
         ctx.fillText(name, x, z);
@@ -764,10 +882,12 @@ export class GpsMinimap {
     } else {
       taken.push({ left: 0, right: 24, top: 0, bottom: 24 });
     }
-    if (!this.open) this.drawPlaces(shown, width, taken, waypoint, new Map());
-    if (!below && (this.open || (!vans && !airborne))) this.drawStreetNames(mapX, mapZ, taken);
+    if (!this.open) this.drawPlaces(shown, width, taken, waypoint, new Map(), layer);
+    if (layer === 'surface' && (this.open || (!vans && !airborne))) this.drawStreetNames(mapX, mapZ, taken);
 
-    if (below) drawLevel(ctx, width, this.open);
+    if (layer === 'tunnels' || (!this.open && below)) {
+      drawLevel(ctx, width, this.open, below ? 'IN THE TUNNELS' : 'TUNNEL LAYER');
+    }
     if (!this.open) {
       // north marker for the corner map
       ctx.font = '700 12px system-ui, sans-serif';
@@ -968,6 +1088,156 @@ export class GpsMinimap {
     }
   }
 
+  private drawInteriorMap(bldg: BuildingDef, player: Vec3, yaw: number, width: number, height: number): void {
+    const ctx = this.context;
+    const interior = bldg.interior!;
+    ctx.fillStyle = '#110c1c';
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle blueprint grid in background
+    ctx.strokeStyle = 'rgba(130, 110, 175, 0.08)';
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx < width; gx += 32) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, height); ctx.stroke();
+    }
+    for (let gy = 0; gy < height; gy += 32) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(width, gy); ctx.stroke();
+    }
+
+    const padX = 72;
+    const padTop = 76;
+    const padBottom = 56;
+    const scale = Math.min((width - padX * 2) / Math.max(1, bldg.width), (height - padTop - padBottom) / Math.max(1, bldg.depth));
+    const cx = width / 2;
+    const cy = padTop + (height - padTop - padBottom) / 2;
+    const mapX = (x: number) => cx + (x - bldg.x) * scale;
+    const mapZ = (z: number) => cy + (z - bldg.z) * scale;
+    const left = mapX(bldg.x - bldg.width / 2);
+    const top = mapZ(bldg.z - bldg.depth / 2);
+    const bw = bldg.width * scale;
+    const bh = bldg.depth * scale;
+
+    // Floor fill (derived from building interior floorColor)
+    ctx.fillStyle = `#${interior.floorColor.toString(16).padStart(6, '0')}`;
+    ctx.fillRect(left, top, bw, bh);
+    // Blueprint tint overlay so player arrow & POI icons always pop
+    ctx.fillStyle = 'rgba(28, 22, 42, 0.42)';
+    ctx.fillRect(left, top, bw, bh);
+
+    // Subtle 2 m room grid on revealed floor
+    const spec = this.interiorFog.gridSpec(bldg);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 1;
+    for (let col = 0; col <= spec.cols; col++) {
+      const gx = Math.min(left + bw, mapX(spec.minX + col * spec.cellSize));
+      ctx.beginPath(); ctx.moveTo(gx, top); ctx.lineTo(gx, top + bh); ctx.stroke();
+    }
+    for (let row = 0; row <= spec.rows; row++) {
+      const gz = Math.min(top + bh, mapZ(spec.minZ + row * spec.cellSize));
+      ctx.beginPath(); ctx.moveTo(left, gz); ctx.lineTo(left + bw, gz); ctx.stroke();
+    }
+
+    // Heist nodes inside the building footprint, revealed only once explored
+    for (const node of this.city.heistNodes) {
+      if (Math.abs(node.x - bldg.x) > bldg.width / 2 || Math.abs(node.z - bldg.z) > bldg.depth / 2) continue;
+      if (!this.interiorFog.isWorldPointRevealed(bldg, node.x, node.z)) continue;
+      const nx = mapX(node.x), ny = mapZ(node.z);
+      ctx.fillStyle = '#f08a3c';
+      ctx.strokeStyle = '#202524';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(nx, ny - 8);
+      ctx.lineTo(nx - 7, ny + 6);
+      ctx.lineTo(nx + 7, ny + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#f9f3e6';
+      ctx.strokeStyle = '#120a1f';
+      ctx.lineWidth = 3;
+      ctx.strokeText(node.name, nx, ny + 20);
+      ctx.fillText(node.name, nx, ny + 20);
+    }
+
+    // Fog-of-war shroud over unrevealed grid cells
+    ctx.fillStyle = 'rgba(11, 8, 20, 0.94)';
+    ctx.strokeStyle = 'rgba(120, 100, 160, 0.14)';
+    ctx.lineWidth = 1;
+    for (let row = 0; row < spec.rows; row++) {
+      const y0 = Math.max(top, mapZ(spec.minZ + row * spec.cellSize));
+      const y1 = Math.min(top + bh, mapZ(spec.minZ + (row + 1) * spec.cellSize));
+      for (let col = 0; col < spec.cols; col++) {
+        if (this.interiorFog.isRevealed(bldg, col, row)) continue;
+        const x0 = Math.max(left, mapX(spec.minX + col * spec.cellSize));
+        const x1 = Math.min(left + bw, mapX(spec.minX + (col + 1) * spec.cellSize));
+        ctx.fillRect(x0, y0, x1 - x0 + 0.5, y1 - y0 + 0.5);
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
+    }
+
+    // Perimeter walls with doorway openings
+    const doors = new Set<DoorSide>([interior.doorSide]);
+    if (interior.secondaryDoorSide) doors.add(interior.secondaryDoorSide);
+    if (interior.additionalDoorSides) for (const d of interior.additionalDoorSides) doors.add(d);
+    const wallPx = Math.max(5, Math.min(12, interior.wallThickness * scale));
+    const drawWall = (side: DoorSide) => {
+      const hasDoor = doors.has(side);
+      const offset = (interior.doorOffsets?.[side] ?? 0) * scale;
+      const doorW = (interior.doorSizes?.[side]?.width ?? interior.doorWidth) * scale;
+      ctx.fillStyle = '#d6cff0';
+      if (side === 'north' || side === 'south') {
+        const wy = side === 'north' ? top - wallPx / 2 : top + bh - wallPx / 2;
+        if (!hasDoor) { ctx.fillRect(left - wallPx / 2, wy, bw + wallPx, wallPx); return; }
+        const gapMid = left + bw / 2 + offset;
+        const g0 = Math.max(left, gapMid - doorW / 2);
+        const g1 = Math.min(left + bw, gapMid + doorW / 2);
+        if (g0 > left) ctx.fillRect(left - wallPx / 2, wy, g0 - left + wallPx / 2, wallPx);
+        if (g1 < left + bw) ctx.fillRect(g1, wy, left + bw - g1 + wallPx / 2, wallPx);
+        ctx.fillStyle = '#6ee7a8';
+        ctx.fillRect(g0, wy + wallPx * 0.2, g1 - g0, wallPx * 0.6);
+        ctx.font = '700 10px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('DOOR', (g0 + g1) / 2, side === 'north' ? wy - 8 : wy + wallPx + 14);
+      } else {
+        const wx = side === 'west' ? left - wallPx / 2 : left + bw - wallPx / 2;
+        if (!hasDoor) { ctx.fillRect(wx, top - wallPx / 2, wallPx, bh + wallPx); return; }
+        const gapMid = top + bh / 2 + offset;
+        const g0 = Math.max(top, gapMid - doorW / 2);
+        const g1 = Math.min(top + bh, gapMid + doorW / 2);
+        if (g0 > top) ctx.fillRect(wx, top - wallPx / 2, wallPx, g0 - top + wallPx / 2);
+        if (g1 < top + bh) ctx.fillRect(wx, g1, wallPx, top + bh - g1 + wallPx / 2);
+        ctx.fillStyle = '#6ee7a8';
+        ctx.fillRect(wx + wallPx * 0.2, g0, wallPx * 0.6, g1 - g0);
+        ctx.font = '700 10px system-ui, sans-serif';
+        ctx.textAlign = side === 'west' ? 'right' : 'left';
+        ctx.fillText('DOOR', side === 'west' ? wx - 8 : wx + wallPx + 8, (g0 + g1) / 2 + 4);
+      }
+    };
+    drawWall('north');
+    drawWall('south');
+    drawWall('west');
+    drawWall('east');
+
+    // Player arrow
+    this.drawArrow(mapX(player.x), mapZ(player.z), yaw, '#f9f3e6', 1.4);
+
+    // Header badge
+    const pct = Math.round(this.interiorFog.exploredFraction(bldg) * 100);
+    const title = `${bldg.name.toUpperCase()} — ${pct}% EXPLORED`;
+    ctx.save();
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(title).width + 24;
+    ctx.fillStyle = 'rgba(255, 209, 91, 0.94)';
+    ctx.fillRect(width / 2 - tw / 2, 16, tw, 28);
+    ctx.fillStyle = '#120a1f';
+    ctx.fillText(title, width / 2, 30);
+    ctx.restore();
+  }
+
   private drawStreetNames(mapX: (x: number) => number, mapZ: (z: number) => number, taken: Rect[]): void {
     if (this.open && this.zoom === 1) return;
     const ctx = this.context;
@@ -1014,7 +1284,7 @@ export class GpsMinimap {
     ctx.restore();
   }
 
-  private shownPlaces(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number, waypoint: Waypoint | null): ShownPlace[] {
+  private shownPlaces(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number, layer: MapLayer, waypoint: Waypoint | null): ShownPlace[] {
     const shown: ShownPlace[] = [];
     const level = this.open ? this.zoom : this.scale < 0.65 ? 1 : this.zoom + 1;
     for (const place of this.places) {
@@ -1023,7 +1293,8 @@ export class GpsMinimap {
       if (!this.open && place.kind === 'tunnel') continue; // already drawn with vehicle clearance on the corner map
       if (this.own.some(m => Math.hypot(m.x - place.x, m.z - place.z) < 1)) continue;
       if (isPinned(place, waypoint)) shown.unshift({ place, x, y });
-      else if (this.directory.show(place, level)) {
+      else if (this.open && layer === 'tunnels' ? place.kind === 'tunnel' :
+        this.directory.show(place, level) && (!this.open || shouldShowPlace(place.kind, this.zoom, layer, false))) {
         if (place.kind === 'tunnel') shown.unshift({ place, x, y });
         else shown.push({ place, x, y });
       }
@@ -1035,7 +1306,7 @@ export class GpsMinimap {
     return spaced;
   }
 
-  private drawPlaces(shown: ShownPlace[], width: number, taken: Rect[], waypoint: Waypoint | null, wayNames: ReadonlyMap<GpsPlace, Rect>): void {
+  private drawPlaces(shown: ShownPlace[], width: number, taken: Rect[], waypoint: Waypoint | null, wayNames: ReadonlyMap<GpsPlace, Rect>, layer: MapLayer): void {
     const ctx = this.context;
     for (const { place, x, y } of shown) {
       const r = this.open ? 10 : 8;
@@ -1051,7 +1322,7 @@ export class GpsMinimap {
     ctx.textBaseline = 'alphabetic';
     const names = [
       ...this.ownHits.map(({ marker, at }) => ({ place: marker, x: at.x, y: at.y, gap: at.r + (isPinned(marker, waypoint) ? 7 : 3) })),
-      ...shown.filter(s => this.zoom > 1 || wayNames.has(s.place) || isPinned(s.place, waypoint)).map((s) => ({ ...s, gap: 16 })),
+      ...shown.filter(s => shouldShowPlaceLabel(s.place.kind, this.zoom, layer, false) || wayNames.has(s.place) || isPinned(s.place, waypoint)).map((s) => ({ ...s, gap: 16 })),
     ];
     for (const { place, x, y, gap } of names) {
       const w = ctx.measureText(place.label).width;

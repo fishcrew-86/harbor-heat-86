@@ -1,5 +1,7 @@
 import type { PeerStatePacket } from '../net/roomSync';
 import { clampToEdge, crewMarkers } from '../render/crewMarkers';
+import { TAG_RANGE, tagHeight, tagStrength } from '../render/friendTags';
+import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { gpsPlaces, pickGpsPin } from '../render/gpsMinimap';
 import { AgentHarness } from './agentHarness';
 
@@ -8,6 +10,19 @@ function expect(cond: unknown, msg: string): asserts cond {
 }
 
 export const crewMapScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'friend names (#579): above the head or the roof, none for a passenger, and gone with distance',
+    run: () => {
+      const on = { inVehicle: false, archetype: 'sedan' as const };
+      expect(tagHeight(on)! > 1.9 && tagHeight(on)! < 2.5, 'just above the head');
+      for (const [archetype, { height }] of Object.entries(VEHICLE_ARCHETYPES)) {
+        expect(tagHeight({ inVehicle: true, archetype: archetype as keyof typeof VEHICLE_ARCHETYPES })! > height, `${archetype}: clear of the roof`);
+      }
+      expect(tagHeight({ ...on, riding: { driverId: 'a', seat: 0 } }) === null, 'a passenger is under the name of whoever drives');
+      expect(tagStrength(5) === 1 && tagStrength(40) === 1 && tagStrength(TAG_RANGE) === 0, 'clear nearby, gone far away');
+      expect(tagStrength(TAG_RANGE - 5) > 0 && tagStrength(TAG_RANGE - 5) < 1, 'it fades, and does not pop');
+    },
+  },
   {
     name: 'crew map (#398): friends see the spot you pin until you clear it or a job takes your waypoint',
     run: () => {

@@ -55,3 +55,6 @@
   .gps-directory .gps-search { margin: 0 0 6px; }
   .sr-gps-overlay header { justify-content: space-between; }
 }
+
+.sr-gps-overlay .gps-body[data-layer="interior"] { display: block; }
+.sr-gps-overlay .gps-body[data-layer="interior"] .gps-directory { display: none; }

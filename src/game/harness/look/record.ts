@@ -876,7 +876,47 @@ async function fpsgun(d: Driver, only?: string): Promise<string[]> {
   return [];
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews,
+async function nightCheckpoint(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const bridge = HARBOR_CITY.bridges.find((b) => b.id === 'bridge_exit_central') ?? HARBOR_CITY.bridges[0]!;
+  const approachZ = bridge.z - bridge.widthZ * 0.5 - 16;
+  const stopZ = bridge.z - bridge.widthZ * 0.5 - 5;
+
+  await d.run({ cmd: 'reset', seed: 42 });
+  await d.hud(true);
+  await d.freeCam(null);
+  await d.caption('Night checkpoint: approaching exit gantry under Heat 2');
+  await d.run({ cmd: 'cheat', teleport: { x: bridge.x, z: approachZ, y: bridge.groundY, yaw: 0 }, heat: 2 });
+  await d.wait(0.6);
+  await d.still('approach_gantry');
+  const s1 = (await d.run({ cmd: 'observe' })).obs!;
+  log.push(`approach_gantry: heat=${s1.heat} dist=${Math.round(Math.hypot(s1.player.pos.x - bridge.x, s1.player.pos.z - bridge.z))}m`);
+
+  await d.caption('Night checkpoint: stopped at gantry with police cruiser');
+  await d.run({ cmd: 'cheat', teleport: { x: bridge.x, z: stopZ, y: bridge.groundY, yaw: 0 }, heat: 2 });
+  await d.run({ cmd: 'cheat', summon: 'police' });
+  await d.wait(1.0);
+  await d.still('checkpoint_stop');
+  const s2 = (await d.run({ cmd: 'observe' })).obs!;
+  log.push(`checkpoint_stop: heat=${s2.heat} vehicles=${s2.nearby.vehicles.length}`);
+
+  await d.caption('Night checkpoint: stepping out as officer dismounts');
+  await d.run({ cmd: 'press', button: 'enter_exit' });
+  await d.wait(2.2);
+  await d.still('police_dismount');
+  const s3 = (await d.run({ cmd: 'observe' })).obs!;
+  log.push(`police_dismount: mode=${s3.player.mode} agents=${s3.nearby.agents.length}`);
+
+  await d.caption('Night checkpoint: elevated overview of bridge and skyline');
+  await d.freeCam([bridge.x + 26, bridge.topY + 14, bridge.z - bridge.widthZ * 0.5 - 24, bridge.x, bridge.topY + 1.5, bridge.z]);
+  await d.wait(0.6);
+  await d.still('night_city_overview');
+  await d.freeCam(null);
+  log.push('night_city_overview: captured');
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };

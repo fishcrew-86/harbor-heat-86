@@ -3481,7 +3481,7 @@ const scenarios: Scenario[] = [
       arrived(h, 'spawn_burner_2', { radius: 3 });
       h.press('enter_exit');
       expect(h.observe().vehicle?.stolen, 'should be driving the stolen burner');
-      arrived(h, 'chop_shop', { fast: true, timeoutSec: 200 });
+      arrived(h, 'chop_shop', { fast: true, timeoutSec: 200, radius: 2 }); // through the garage door, onto the lift (#668)
       const before = h.sim.career.dirtyCash, pay = chopPay(h.sim.getLocalVehicle()!);
       h.press('interact');
       expect(pay > 0 && h.sim.career.dirtyCash === before + pay, `chop payout ${h.sim.career.dirtyCash - before}, expected ${pay}`);
