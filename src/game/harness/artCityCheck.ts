@@ -229,3 +229,15 @@ const guard = createAgentRig(0xb9c4cc, 0xd5dce0);
 const before = guard.head.children.length;
 dressGuard(guard);
 expect(guard.head.children.length > before, 'a guard should wear a cap');
+
+// A save with a drawn weapon poses both first-person arms before the join screen can close.
+const { FpsGun } = await import('../render/fpsGun');
+const fps = new FpsGun();
+const frame: import('../render/fpsGun').FpsGunFrame = {
+  camera: new THREE.PerspectiveCamera(), show: true, bay: 0, shotEvents: [], simSec: 0, dt: 0,
+  agent: { id: 'player', vel: { x: 0, y: 0, z: 0 } } as import('../data/types').AgentState,
+  gun: { id: 'gun', kind: 'sidearm' } as import('../data/types').ItemEntity,
+};
+fps.update(frame);
+fps.update({ ...frame, dt: 0.5, simSec: 0.5 });
+expect(fps.visible, 'a drawn sidearm should rise into view after startup');

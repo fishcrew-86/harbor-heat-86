@@ -821,7 +821,8 @@ export function itemHold(rig: ItemRig): BulkHold {
 export function reachWithArm(arm: THREE.Group, target: THREE.Vector3, pole: THREE.Vector3, length = HAND_DROP): void {
   const down = new THREE.Vector3(0, -1, 0);
   const lower = length - ELBOW_DROP;
-  (arm.userData.wrist as THREE.Group).quaternion.identity();
+  // The first-person gun rig has the hand built into the forearm.
+  (arm.userData.wrist as THREE.Group | undefined)?.quaternion.identity();
   const to = target.clone().sub(arm.position);
   const dist = Math.min(to.length(), length - 0.001);
   const dir = to.normalize();
