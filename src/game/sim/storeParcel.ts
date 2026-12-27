@@ -1,8 +1,8 @@
 import { GUNS } from '../data/gunConfig';
-import { ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
+import { getItemWeightKg, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { DEAD_DROP_NAMES } from '../data/placements';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import type { AgentState, CareerEconomyState, GunItemKind, ItemEntity, StoreOrder, UtilityToolId, VehicleState } from '../data/types';
+import type { AgentState, CareerEconomyState, GunItemKind, ItemEntity, ItemKind, StoreOrder, UtilityToolId, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { saveCareerToStorage } from '../modes/economy';
 import { createItem, giveItemToAgent } from './itemSystem';
@@ -101,7 +101,8 @@ export class StoreParcel {
     const { sim } = this;
     const pos = resolveCityPlacementVec3(sim.city, o.drop);
     const item = createItem(o.illicit ? 'order_parcel_illicit' : 'order_parcel', { ...pos, y: pos.y + 0.14 });
-    Object.assign(item, { label: parcelName(o), category: o.bulky ? 'bulk' : 'compact', freightJobId: PARCEL_JOB, orderOwner: sim.getLocalAgent().id });
+    Object.assign(item, { label: parcelName(o), category: o.bulky ? 'bulk' : 'compact', freightJobId: PARCEL_JOB, orderOwner: sim.getLocalAgent().id,
+      weightKg: getItemWeightKg(o.product as ItemKind) });
     sim.items.push(item);
     return item;
   }

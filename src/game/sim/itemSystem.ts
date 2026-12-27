@@ -3,6 +3,7 @@ import { isPrinter, ITEM_TEMPLATES } from '../data/itemConfig';
 import { newPrinterState } from '../modes/printers';
 import type { AgentState, CityConfig, ItemEntity, ItemKind, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { computeCargoMassKg, formatCargoLoadGauge } from './cargoWeight';
 import { distXZ, querySupportSurface } from './math';
 
 /** Moving cargo and laptop parcels: nobody else can take these */
@@ -128,21 +129,24 @@ export function loadOrUnloadVehicleTrunk(
   const spec = VEHICLE_ARCHETYPES[vehicle.archetype];
   if (!vehicle.trunkOpen) {
     vehicle.trunkOpen = true;
+    vehicle.cargoMassKg = computeCargoMassKg(vehicle, items);
     return {
       ok: true,
-      message: `Opened ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity}${spec.canHoldBulk ? ', BULK OK' : ', COMPACT ONLY'}).`,
+      message: `Opened ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity} · ${formatCargoLoadGauge(vehicle, items)}${spec.canHoldBulk ? ', BULK OK' : ', COMPACT ONLY'}).`,
     };
   }
 
   const active = getActiveItem(agent, items);
   if (active) {
     const refused = whyNotInTrunk(active, vehicle);
-    if (refused) return { ok: false, message: `${refused}.` };
+    // a full trunk also says how heavy it is (#7)
+    if (refused) return { ok: false, message: refused.includes('trunk is full') ? `${refused.slice(0, -1)} · ${formatCargoLoadGauge(vehicle, items)}).` : `${refused}.` };
     agent.slots[agent.activeSlot] = null;
     active.holderId = null;
     active.inVehicleTrunkId = vehicle.id;
     vehicle.trunkSlots.push(active.id);
-    return { ok: true, message: `Loaded ${active.label} into ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity}).` };
+    vehicle.cargoMassKg = computeCargoMassKg(vehicle, items);
+    return { ok: true, message: `Loaded ${active.label} into ${vehicle.label} trunk (${vehicle.trunkSlots.length}/${spec.trunkCapacity} · ${formatCargoLoadGauge(vehicle, items)}).` };
   }
 
   // Empty hand -> unload top trunk item (or close trunk if empty)
@@ -152,7 +156,8 @@ export function loadOrUnloadVehicleTrunk(
     if (item && cargoOwner(item) && cargoOwner(item) !== agent.id) return { ok: false, message: 'Owner only.' };
     if (item && giveItemToAgent(agent, item)) {
       vehicle.trunkSlots.pop();
-      return { ok: true, message: `Unloaded ${item.label} from trunk.` };
+      vehicle.cargoMassKg = computeCargoMassKg(vehicle, items);
+      return { ok: true, message: `Unloaded ${item.label} from trunk (${formatCargoLoadGauge(vehicle, items)}).` };
     }
   }
   vehicle.trunkOpen = false;

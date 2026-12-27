@@ -2737,9 +2737,13 @@ const scenarios: Scenario[] = [
       const court = site.nodes.courtroom;
       expect(Math.hypot(local.pos.x - court.x, local.pos.z - court.z) < 0.6, 'should reach Harbor County Courtroom');
       // 2. East side entrance -> courtroom
-      place(17.5, 0);
-      walk('side to courtroom', [[12, 0], [10, 2.0], [0, 2.0]]);
-      expect(local.insideBuildingId === site.id, 'east side entrance should lead inside City Hall');
+      const doorZ = site.nodes.side.z - shell.z;
+      for (const dz of [-1.3, 0, 1.3]) {
+        place(17.5, doorZ + dz);
+        walk(`side door, ${dz} m from its middle`, [[13.4, doorZ + dz]]);
+        expect(local.insideBuildingId === site.id, 'east side entrance should lead inside City Hall');
+      }
+      walk('side to courtroom', [[12, doorZ], [4, -6], [0, -5.8], [0, 2.0]]);
     },
   },
   {
@@ -6699,6 +6703,8 @@ function clearBots(h: AgentHarness, which: (bot: AgentState) => boolean): void {
 function checkFreightDelivery(h: AgentHarness, archetype: 'van' | 'truck'): void {
   clearBots(h, (a) => a.isPolice); // the autopilot can turn into a patrol car, which is a crime
   // Sedans can't carry bulk freight; a new career has to get a freight vehicle (cheat = stand-in for buying/borrowing one)
+  // the autopilot doesn't look out for patrol cars, and ramming one ends the run in an arrest
+  for (const a of h.sim.agents) if (a.isPolice) a.alive = false;
   h.press('enter_exit');
   const vehicleId = h.cheatGiveVehicle(archetype);
   arrived(h, vehicleId, { radius: 3 });
@@ -6768,7 +6774,7 @@ function checkImpound(h: AgentHarness): void {
 
   // the fee is clean cash at the desk; with none, nothing happens
   h.cheatTeleport(desk.x, desk.z);
-  expect(h.observe().prompt?.includes('Impound desk'), `desk prompt: ${h.observe().prompt}`);
+  expect(h.observe().prompt?.includes('Impound window'), `desk prompt: ${h.observe().prompt}`);
   h.use();
   expect(car.impounded, 'no money, no release');
   c.bankCash = IMPOUND_FEE + 100;

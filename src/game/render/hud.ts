@@ -1,3 +1,4 @@
+import { QUICK_CARD } from '../data/controls';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
@@ -28,6 +29,7 @@ import type {
   UtilityToolId,
   PrinterStatus,
 } from '../data/types';
+import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWeight';
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -412,22 +414,9 @@ export class GameHUD {
         <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
       </div>
       <div class="sr-help-grid">
-        <div><b>W / S / A / D</b></div><div>Drive / Steer · On foot: Walk + Strafe, Mouse to look (click the game once to capture the mouse, on foot and driving; Esc to release)</div>
-        <div><b>ALT (hold)</b></div><div>Driving: look around with the mouse; let go and the camera swings back behind the car</div>
-        <div><b>F11</b></div><div>Full screen: keeps browser shortcuts (Ctrl+W, Alt, Tab) out of the game. Hold Esc to leave</div>
-        <div><b>SPACE / SHIFT</b></div><div>Handbrake Drift (Shift does nothing in a car) · On foot: Jump / Sprint</div>
-        <div><b>Left / Right Mouse</b></div><div>On foot: Fire the gun in hand, hold for automatics (draws it from another slot) / Hold to Aim over the shoulder</div>
-        <div><b>R / Q</b></div><div>On foot with a gun: Reload / Fit or remove its suppressor</div>
-                <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, and every item or counter you can use. Press [E] again for its main button, Esc to close</div>
-        <div><b>Flying a plane</b></div><div>W / S: Throttle · A / D: Bank · Up / Down arrows or Mouse: Pitch · G: Air-drop</div>
-        <div><b>G</b></div><div>Drop / Toss held item</div>
-        <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
-        <div><b>X</b></div><div>Hold to mask up for weapons and heists. Remove inside your hideout.</div>
-        <div><b>P / M / B</b></div><div>Burner Phone [P] · GPS World Map [M] · Place hideout items [B]</div>
-        <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
-        <div><b>, / .</b></div><div>In a vehicle: Previous / Next radio station. Volume is on the phone, under Radio</div>
+        ${QUICK_CARD.map((r) => `<div><b>${r.keys.join(' / ')}</b></div><div>${r.does}</div>`).join('')}
       </div>
-      <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (East Waterfront)!</div>
+      <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (Neon Pier Docks, the star on your map)!</div>
     `;
     this.root.appendChild(this.helpModal);
     this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
@@ -827,7 +816,7 @@ export class GameHUD {
       const kmh = Math.round(Math.abs(v.speed) * 3.6);
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
-      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3;
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED * computePlaneCargoFactors(computeCargoLoadRatio(v)).stallSpeedScale + 3; // a load stalls sooner
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `

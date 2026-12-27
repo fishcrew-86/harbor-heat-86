@@ -1,7 +1,8 @@
-import { handLabel } from '../data/itemConfig';
+import { getItemWeightKg, handLabel } from '../data/itemConfig';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import type { AgentState, ItemEntity, StoreOrder, StoreProduct, VehicleState } from '../data/types';
 import { ownMarkers } from '../render/ownMarkers';
+import { computeCargoMassKg } from '../sim/cargoWeight';
 import { createItem, giveItemToAgent, handOffActiveItem, tryPickupNearestItem, unloadItemFromVehicleTrunk } from '../sim/itemSystem';
 import { querySupportSurface } from '../sim/math';
 import { SavedSession } from '../sim/savedSession';
@@ -137,6 +138,11 @@ export const storeParcelScenarios: { name: string; run: (h: AgentHarness) => voi
     h.wait(1);
     collectParcel(h);
     expect(me.slots.every(Boolean), 'and it takes the hand you freed');
+  }),
+  scenario('it weighs as much as what is in it', (h) => {
+    emptyHands(h);
+    order(h, 'printer_medium');
+    expect(computeCargoMassKg({ trunkSlots: [collectParcel(h).id] }, h.sim.items) === getItemWeightKg('printer_medium'), 'as heavy as the printer');
   }),
   scenario('from the wheel [E] gets you out at the Dead-Drop and takes nothing', (h) => {
     emptyHands(h);

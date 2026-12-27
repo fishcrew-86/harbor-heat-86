@@ -370,6 +370,7 @@ export function chargeFine(state: CareerEconomyState, amount: number): { paid: n
 
 /** Impound fee (#44): pay it in clean cash at the precinct counter to get a busted car back */
 export const IMPOUND_FEE = 500;
+export const IMPOUND_WHERE = 'at the impound window, left of the precinct doors';
 
 export function payImpoundFee(state: CareerEconomyState, car: { id: string; label: string }): { ok: boolean; msg: string } {
   const from = payClean(state, IMPOUND_FEE);

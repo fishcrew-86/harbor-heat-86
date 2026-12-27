@@ -420,6 +420,8 @@ export interface VehicleArchetypeSpec {
   mass: number;
   maxHealth: number;
   trunkCapacity: number;
+  /** Rated payload capacity in kg for cargo weight physics (#7) */
+  maxCargoKg?: number;
   canHoldBulk: boolean;
   canEquipRamBumper: boolean;
   costClean: number;
@@ -459,6 +461,8 @@ export interface SavedGun {
 export interface ItemEntity {
   movingOwner?: string;
   movingOrigin?: string;
+  /** What it weighs, when that isn't up to its kind: a parcel is as heavy as what is in it */
+  weightKg?: number;
   /** Whose laptop order is in this parcel (#672) */
   orderOwner?: string;
   id: string;
@@ -509,6 +513,8 @@ export interface VehicleState {
   locked: boolean;
   trunkOpen: boolean;
   trunkSlots: string[];
+  /** Active stowed cargo mass in kg (#7), synced from trunkSlots */
+  cargoMassKg?: number;
   color: number;
   accentColor: number;
   pos: Vec3;
