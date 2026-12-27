@@ -1,6 +1,7 @@
 import { RADIO_DIAL, RADIO_STATIONS, type RadioSetting } from '../data/radioStations';
 import type { PeerStatePacket } from '../net/roomSync';
-import { JUMP_SEC, nowPlaying, playRate, turnDial } from '../sim/carRadio';
+import { radioFrom } from '../audio/radioNearby';
+import { HEARD_M, JUMP_SEC, nowPlaying, playRate, turnDial } from '../sim/carRadio';
 import { validateClientMessage } from '../../../server/validators';
 import { AgentHarness } from './agentHarness';
 import { withSavedCareer } from './saveFixture';
@@ -134,6 +135,59 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       driver.sim.carRadio.tunedBy('stranger', 'off');
       driver.sim.carRadio.tunedBy('runner_1', 'polka' as RadioSetting);
       expect(driver.sim.carRadio.now()!.setting === next, 'only someone aboard may tune it, and only to a real station');
+      driver.dispose();
+      rider.dispose();
+    },
+  },
+  {
+    name: 'radio: step out and it plays on from the car, until you walk out of earshot (#659)',
+    run: (h) => {
+      const car = drive(h, false);
+      const aboard = h.sim.carRadio.now()!;
+      expect(h.sim.carRadio.outside() === null, 'aboard, it is heard from inside only');
+      const me = h.sim.getLocalAgent();
+      const stand = (m: number) => { me.pos = { ...car.pos, x: car.pos.x + m }; return h.sim.carRadio.outside(); };
+      car.driverId = null;
+      me.vehicleId = null;
+      const out = stand(2)!;
+      expect(out && out.from === car.id && out.setting === aboard.setting && Math.abs(out.sec - aboard.sec) < 0.1, 'the same song should go on where it was');
+      car.radio = 'off';
+      expect(stand(2) === null, 'a radio that is off stays off');
+      car.radio = aboard.setting;
+      expect(stand(HEARD_M - 1), 'it should carry down the street');
+      expect(stand(HEARD_M + 1) === null && stand(2) === null, 'out of earshot it is over, and coming back does not start it again');
+    },
+  },
+  {
+    name: 'radio: outside it is fainter and duller with distance, and on the side the car is (#659)',
+    run: () => {
+      const from = (x: number, walled = false) => radioFrom({ x, y: 0, z: 0 }, { position: { x: 0, y: 0, z: 0 }, rightX: 1, rightZ: 0, walled });
+      const [near, mid, far] = [from(2), from(10), from(HEARD_M)];
+      expect(near.level < 1 && near.level > mid.level && mid.level > 0 && far.level === 0, `levels ${near.level}, ${mid.level}, ${far.level}`);
+      expect(near.cutoff > mid.cutoff && mid.cutoff < 20000, 'the bodywork and the distance take the treble');
+      expect(from(10).pan > 0.5 && from(-10).pan < -0.5, 'it should come from where the car is');
+      expect(from(5, true).level < from(5).level && from(5, true).cutoff < from(5).cutoff, 'a wall between takes more');
+    },
+  },
+  {
+    name: "radio: on foot you hear a friend's car go by, and your own dial leaves it alone (#659)",
+    run: () => {
+      const { driver, rider, tick } = crew();
+      const car = drive(driver, false);
+      const me = rider.sim.getLocalAgent();
+      const own = rider.sim.getLocalVehicle();
+      if (own) own.driverId = null;
+      me.vehicleId = null;
+      me.insideBuildingId = null;
+      me.pos = { ...car.pos, x: car.pos.x + 6 };
+      tick(0.2);
+      const heard = rider.sim.carRadio.outside();
+      expect(heard?.from === 'runner_0' && heard.setting === car.radio, `heard ${heard?.from} on ${heard?.setting}`);
+      rider.press('radio_next');
+      tick(0.2);
+      expect(rider.sim.carRadio.outside()?.setting === car.radio && driver.sim.carRadio.now()!.setting === heard.setting, 'the dial does nothing from the pavement');
+      me.pos = { ...me.pos, x: me.pos.x + HEARD_M };
+      expect(rider.sim.carRadio.outside() === null, 'and it is gone once they are');
       driver.dispose();
       rider.dispose();
     },
