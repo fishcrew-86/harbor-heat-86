@@ -128,6 +128,7 @@ import { buildShotFloorBoxes, castRay, strayed, type RayHit, type RayWorld } fro
 import { carWalledOff, walledOff } from './walls';
 import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
+import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
@@ -513,6 +514,7 @@ export class GameSimulation {
   /** another car just shoved yours: where that throws you is not your doing */
   private shovedUntil = 0;
   public readonly perception = new Perception();
+  private readonly tunnelHunt = new TunnelHunt();
   public readonly glass: ShopGlass;
   public traffic?: import('./traffic').TrafficFleet;
   public patrolFleet?: import('./traffic').TrafficFleet;
@@ -3234,6 +3236,8 @@ export class GameSimulation {
       } else if (v.driverId) {
         const bot = driver;
         if (bot && bot.isBot) {
+          const hunt = this.tunnelHunt.goal(this.city, bot, this.agents, this.perception.tracked?.pos, this.elapsedSec);
+          bot.lookout = !!hunt?.wait && distXZ(v.pos, hunt.pos) < 16;
           let cmd: ReturnType<typeof computeBotVehicleInput> | undefined = computeBotVehicleInput(
             bot,
             v,
@@ -3247,7 +3251,8 @@ export class GameSimulation {
             [...(fleet?.cars ?? []), ...bots.filter((b) => b.id !== v.id)],
             this.perception.zones,
             this.perception.tracked?.pos,
-            Math.abs(this.getLocalVehicle()?.speed ?? Math.hypot(local.vel.x, local.vel.z))
+            Math.abs(this.getLocalVehicle()?.speed ?? Math.hypot(local.vel.x, local.vel.z)),
+            hunt
           );
           if (patrol && bot.botState === 'patrol') {
             const home = bot.gang ? this.city.spawns.find(s => s.id === v.id) : undefined;
@@ -3424,6 +3429,7 @@ export class GameSimulation {
           const obstacle = cars.find(c => c.pos === v.pos);
           if (obstacle) {
             obstacle.reserved = body.reserved;
+            obstacle.alsoReserved = body.alsoReserved;
             if (obstacle.vehicle) obstacle.vehicle.yaw = v.yaw;
           }
         }
