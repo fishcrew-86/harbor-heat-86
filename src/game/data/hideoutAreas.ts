@@ -1,3 +1,4 @@
+import { ISLAND_DOCK_Y } from './exchangeTerrain';
 import type { Site } from './sites';
 import { starterBayPlacementIds } from './starterGarages';
 import type { BuildingDef, CityConfig, DeckSlabDef, DistrictDef, DoorSide, PillarDef, PropDef, RampDef, RoadDef } from './types';
@@ -193,7 +194,7 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
     // Smugglers' Cay (#109): weathered net sheds beside the dirt strip, reached by boat — a track runs up from the
     // dock at the cay's south tip to the gate, and the roof looks out over the strip
     id: 'cay_sheds', name: 'Cay Net Sheds', unitName: 'Cay Shed', district: "Smugglers' Cay", zone: 'city', x: 640, z: 340, road: 'west',
-    dock: 'smugglers_cay_dock', roadVia: [[626, 406.3, 0.35], [626, 405.7], [634.5, 397], [634.5, 354]], units: 3, unitW: 14, unitD: 16, unitH: 6,
+    dock: 'smugglers_cay_dock', roadVia: [[626, 413.1, ISLAND_DOCK_Y], [626, 412, -0.38], [626, 408], [634.5, 397], [634.5, 354]], units: 3, unitW: 14, unitD: 16, unitH: 6,
     yard: 22, gateU: -14, color: 0x9c7862, roofColor: 0x5e5a50, accents: [0xd9a03a, 0x3f9fb0, 0xb94a3a],
     cover: [
       ...car('jeep', -2, 9, true, 0x5a6b4a),
@@ -207,7 +208,7 @@ export const HIDEOUT_AREAS: HideoutArea[] = [
   {
     // Rocky Island (#109): concrete bunkers on the island's east shoulder, a short walk up from the new dock
     id: 'rocky_bunkers', name: 'Rocky Point Bunkers', unitName: 'Bunker', district: 'Rocky Island', zone: 'city', x: -615, z: -226, road: 'north',
-    dock: 'rocky_island_dock', roadVia: [[-591.7, -236, 0.35], [-592.3, -236], [-601, -236]], units: 3, unitW: 14, unitD: 16, unitH: 5.5,
+    dock: 'rocky_island_dock', roadVia: [[-585, -236, ISLAND_DOCK_Y], [-588, -236], [-601, -236]], units: 3, unitW: 14, unitD: 16, unitH: 5.5,
     yard: 22, gateU: 14, color: 0x919c9e, roofColor: 0x5d6266, accents: [0xc0392b, 0xd9b23c, 0x3f8fa8],
     cover: [
       ...car('car_a', -12, 8, true, 0x6a4a36),

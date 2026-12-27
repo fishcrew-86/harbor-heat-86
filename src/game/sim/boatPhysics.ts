@@ -11,7 +11,7 @@ const WATER_DRAG = 0.55;
 const COAST_DRAG = 4.5;
 const REVERSE_MAX = 7;
 /** where the boat's waterline origin rides relative to the sea's surface */
-const DRAFT = -0.22;
+export const DRAFT = -0.22;
 /** each boat's own clock for the swell it bobs on (deterministic: it advances with the sim's steps) */
 const swellClock = new Map<string, number>();
 
