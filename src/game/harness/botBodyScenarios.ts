@@ -1,6 +1,6 @@
 import { CIVILIAN_TUNING as TUNING } from '../data/civilianConfig';
 import type { AgentState, Vec3 } from '../data/types';
-import type { BotBody } from '../sim/botBodies';
+import { BotBodies, type BotBody } from '../sim/botBodies';
 import { distXZ, querySupportSurface } from '../sim/math';
 import { RADIUS } from '../sim/ragdoll';
 import type { AgentHarness } from './agentHarness';
@@ -223,6 +223,11 @@ export const botBodyScenarios: { name: string; run: (h: AgentHarness) => void }[
         expect(body, 'the guard should leave a body');
         expect(body.look.storeCrew === 'guard', 'still a guard to look at');
         expectLying(h, body, `at ${spot.y} m`, spot.y);
+
+        // a friend who comes by later finds the guard lying there, and an officer who died before that is not dug up
+        const late = new BotBodies(), dead = h.sim.agents.find((x) => x.id === n.id)!;
+        late.step(1 / 60, [dead, { ...dead, id: 'long_gone', storeCrew: undefined }], () => h.sim['ragdollWorld']([]), () => true);
+        expect(late.bodies.length === 1 && late.bodies[0].ragdoll.points.every((p) => p.y < spot.y + 1), 'already down for a newcomer');
       }
     },
   },
