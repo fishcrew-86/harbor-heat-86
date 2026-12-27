@@ -1,5 +1,6 @@
 import { ESSENTIALS } from './essentials';
 import { GUNS } from './gunConfig';
+import { RAT_PEN } from './ratPen';
 import type { GangId, GunItemKind, ItemCategory, ItemKind, PrinterKind, UtilityToolId } from './types';
 
 export interface ItemTemplate {
@@ -15,6 +16,8 @@ export interface ItemTemplate {
   illicit?: boolean;
   /** Extra fine per item seized in a bust, on top of the heat fine (#44) */
   bustFine?: number;
+  /** Physical mass in kg when carried or stowed in a vehicle trunk/hold (#7) */
+  weightKg?: number;
 }
 
 /** Placeholder rival gang identities (real names TBD) — named after ADR-003 districts */
@@ -38,10 +41,10 @@ export const UTILITY_TOOL_SHOP: Record<
     description: 'Cast at fishing spots marked on the map.',
   },
   mask: {
-    label: 'Cyber Mask [X]',
+    label: 'Ski Mask [X]',
     costDirty: 800,
     costClean: 1000,
-    description: 'Conceals identity during street jobs; flags you to Cyber-Precinct patrols in the City.',
+    description: 'Knit balaclava for heists and armed stickups; flags you to Metro Police patrols in the City.',
   },
   lockpick: {
     label: 'Lockpick Kit',
@@ -53,7 +56,7 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Cloned Keycard',
     costDirty: 3000,
     costClean: 3500,
-    description: 'Bypasses security doors at Synth-Chem Lab & locked stashes.',
+    description: 'Bypasses security doors at SynChem Lab & locked stashes.',
   },
   jammer: {
     label: 'Alarm Jammer',
@@ -66,6 +69,12 @@ export const UTILITY_TOOL_SHOP: Record<
     costDirty: 5500,
     costClean: 6500,
     description: 'Cracks the Harbor Credit Bank Vault for Heavy Gold Duffels.',
+  },
+  cutters: {
+    label: 'Wire Cutters',
+    costDirty: 700,
+    costClean: 900,
+    description: "Cuts a store's alarm wires at the alarm box, if you can find it.",
   },
 };
 
@@ -83,16 +92,23 @@ export const PRINTER_SIZE: Record<PrinterKind, [number, number, number]> = {
   printer_huge: [2.2, 1.5, 1.1],
 };
 
-export const isPrinter = (kind: ItemKind): kind is PrinterKind => kind in PRINTER_CATALOG;
+export const isPrinter = (kind: ItemKind): kind is PrinterKind => Object.hasOwn(PRINTER_CATALOG, kind);
+
+const PRINTER_WEIGHT_KG: Record<PrinterKind, number> = {
+  printer_small: 28,
+  printer_medium: 70,
+  printer_huge: 160,
+};
 
 const printerTemplate = (kind: PrinterKind): ItemTemplate => ({
   kind,
   category: 'bulk',
-  label: `Money ${PRINTER_CATALOG[kind].label} (BULK)`,
+  label: `${PRINTER_CATALOG[kind].label.replace('Printer', 'Money Printer')} (BULK)`,
   value: PRINTER_CATALOG[kind].costDirty,
   colorHex: 0x9a8f78,
   illicit: true,
   shortLabel: PRINTER_CATALOG[kind].label,
+  weightKg: PRINTER_WEIGHT_KG[kind],
 });
 
 const gunTemplate = (kind: GunItemKind): ItemTemplate => ({
@@ -105,11 +121,12 @@ const gunTemplate = (kind: GunItemKind): ItemTemplate => ({
   illicit: true,
   bustFine: GUNS[kind].bustFine,
   shortLabel: GUNS[kind].shortLabel,
+  weightKg: kind === 'sidearm' ? 3 : kind === 'smg' ? 5 : 8,
 });
 
 export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
   ...Object.fromEntries(Object.entries(ESSENTIALS).map(([kind, spec]) => [kind, {
-    kind, label: spec.label, shortLabel: spec.label, category: 'bulk', illicit: false, value: spec.cost, colorHex: 0x288887,
+    kind, label: spec.label, shortLabel: spec.label, category: 'bulk', illicit: false, value: spec.cost, colorHex: 0x288887, weightKg: 45,
   }])) as Record<keyof typeof ESSENTIALS, ItemTemplate>,
   printer_small: printerTemplate('printer_small'),
   printer_medium: printerTemplate('printer_medium'),
@@ -122,16 +139,18 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     colorHex: 0x2f855a,
     illicit: true,
     shortLabel: 'Dirty Cash',
+    weightKg: 6,
   },
   cyber_stash: {
     kind: 'cyber_stash',
     category: 'compact',
-    label: 'Cyber-Tech Stash Crate',
+    label: 'Tech Stash Crate',
     value: 9500,
     colorHex: 0x06b6d4,
     illicit: true,
     bustFine: 1000,
     shortLabel: 'Tech Crate',
+    weightKg: 22,
   },
   lab_sample: {
     kind: 'lab_sample',
@@ -143,6 +162,29 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     bustFine: 300,
     shortLabel: 'Sample Case',
   },
+  organ_cooler: {
+    kind: 'organ_cooler',
+    category: 'compact',
+    label: 'Organ Cooler',
+    value: 0, // worth something only to the people waiting for it
+    colorHex: 0xd9483b,
+    illicit: true,
+    bustFine: 1500,
+    shortLabel: 'Organ Cooler',
+  },
+  street_package: {
+    kind: 'street_package',
+    category: 'compact',
+    label: 'Street Package',
+    value: 1000,
+    colorHex: 0xb47846,
+    illicit: true,
+    bustFine: 200,
+    shortLabel: 'Street Package',
+  },
+  // a laptop order on its way home (#672): named after what is in it, and bulk when that is
+  order_parcel: { kind: 'order_parcel', category: 'compact', label: 'Parcel', value: 0, colorHex: 0xb47846 },
+  order_parcel_illicit: { kind: 'order_parcel_illicit', category: 'compact', label: 'Parcel', value: 0, colorHex: 0xb47846, illicit: true },
   vault_duffel: {
     kind: 'vault_duffel',
     category: 'bulk',
@@ -152,22 +194,36 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     illicit: true,
     bustFine: 2500,
     shortLabel: 'Gold Duffel',
+    weightKg: 85,
+  },
+  jewelry_bag: {
+    kind: 'jewelry_bag',
+    category: 'bulk',
+    label: 'Jewelry Bag (BULK)',
+    value: 4000,
+    colorHex: 0x1f2937,
+    illicit: true,
+    bustFine: 1000,
+    shortLabel: 'Jewelry Bag',
+    weightKg: 35,
   },
   freight_pallet: {
     kind: 'freight_pallet',
     category: 'bulk',
-    label: 'Neon Freight Pallet (BULK)',
+    label: 'Freight Pallet (BULK)',
     value: 4500,
     colorHex: 0x8b6c42,
     shortLabel: 'Freight Pallet',
+    weightKg: 140,
   },
   garbage_bag: {
     kind: 'garbage_bag',
     category: 'compact',
-    label: 'E-Waste Scrap Bag',
+    label: 'Community Service Bag',
     value: 600,
     colorHex: 0x1e293b,
-    shortLabel: 'E-Waste Bag',
+    shortLabel: 'Service Bag',
+    weightKg: 12,
   },
   sidearm: gunTemplate('sidearm'),
   smg: gunTemplate('smg'),
@@ -184,25 +240,26 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     illicit: true,
     bustFine: 1500,
     shortLabel: 'Air Crate',
+    weightKg: 75,
   },
   fleet_screen: {
     kind: 'fleet_screen', category: 'bulk', label: 'Fleet Screen', shortLabel: 'Fleet Screen',
-    value: 800, colorHex: 0xc8bda1,
+    value: 800, colorHex: 0xc8bda1, weightKg: 35,
   },
   key_rack: {
     kind: 'key_rack', category: 'bulk', label: 'Key Rack', shortLabel: 'Key Rack',
-    value: 0, colorHex: 0xb33829,
+    value: 0, colorHex: 0xb33829, weightKg: 12,
   },
   laptop: {
-    kind: 'laptop', category: 'bulk', label: 'Crusty Laptop', shortLabel: 'Laptop Desk',
-    value: 0, colorHex: 0xcdbf96, illicit: false,
+    kind: 'laptop', category: 'bulk', label: 'Portable Laptop', shortLabel: 'Laptop',
+    value: 0, colorHex: 0xcdbf96, illicit: false, weightKg: 10,
   },
   tool_locker: {
     kind: 'tool_locker', category: 'bulk', label: 'Tool Locker', shortLabel: 'Tool Locker',
-    value: 600, colorHex: 0x26766d,
+    value: 600, colorHex: 0x26766d, weightKg: 75,
   },
-  moving_box: { kind: 'moving_box', category: 'compact', label: 'Moving Box', value: 0, colorHex: 0xc48a4a },
-  moving_crate: { kind: 'moving_crate', category: 'bulk', label: 'Moving Crate', value: 0, colorHex: 0x176468 },
+  moving_box: { kind: 'moving_box', category: 'compact', label: 'Moving Box', value: 0, colorHex: 0xc48a4a, weightKg: 15 },
+  moving_crate: { kind: 'moving_crate', category: 'bulk', label: 'Moving Crate', value: 0, colorHex: 0x176468, weightKg: 65 },
   power_cooler: {
     kind: 'power_cooler',
     category: 'bulk',
@@ -210,11 +267,25 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     value: 3200,
     colorHex: 0x38bdf8,
     shortLabel: 'Power Cooler',
+    weightKg: 55,
+  },
+  rat_pen: {
+    kind: 'rat_pen', category: 'bulk', label: 'Rat Pen', shortLabel: 'Rat Pen',
+    value: RAT_PEN.costClean, colorHex: 0xa8753f, illicit: false,
   },
 };
 
-/** An item's name in a hand slot, which cuts off long ones. A label with an amount or a count in it stays as it is */
+/** Returns physical weight in kg for any item kind (#7). */
+export function getItemWeightKg(kind: ItemKind): number {
+  const tpl = ITEM_TEMPLATES[kind];
+  if (tpl?.weightKg !== undefined) return tpl.weightKg;
+  return tpl?.category === 'bulk' ? 60 : 8;
+}
+
+/** An item's name in a hand slot, which cuts off long ones. An amount stays as it is; a count stays behind the short name */
 export function handLabel(item: { kind: ItemKind; label: string }): string {
   const usual = ITEM_TEMPLATES[item.kind];
-  return usual?.shortLabel && item.label === usual.label && !item.label.startsWith('$') ? usual.shortLabel : item.label;
+  if (!usual?.shortLabel || item.label.startsWith('$')) return item.label;
+  if (item.kind === 'garbage_bag') return item.label.replace(usual.label, usual.shortLabel);
+  return item.label === usual.label ? usual.shortLabel : item.label;
 }

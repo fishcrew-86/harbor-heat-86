@@ -2,7 +2,7 @@ import type { CityConfig, DeckSlabDef, PropDef, RampDef } from './types';
 
 const BANK_ID = 'bldg_clearing_bank';
 const stairStyle = { category: 'return', width: 3.6, length: 24, approachClearance: 3.2,
-  color: 0x778184, stripeColor: 0xc3ad79, launchImpulse: 1, solidBase: false, stairs: true } as const;
+  color: 0x778184, stripeColor: 0xc3ad79, solidBase: false, stairs: true } as const;
 const stairs: RampDef[] = [
   { ...stairStyle, id: 'bank_stair_lower', name: 'Bank Service Stair', x: -64, z: -68,
     baseY: 0, topY: 7, dirX: 0, dirZ: -1, landingTargetId: 'bank_stair_landing' },

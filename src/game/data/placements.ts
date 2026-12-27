@@ -23,6 +23,15 @@ export const DEAD_DROPS = [
   'drop_outskirts',
 ] as const;
 
+export const DEAD_DROP_NAMES: Record<(typeof DEAD_DROPS)[number], string> = {
+  drop_chrome: 'Chrome Alley',
+  drop_credit: 'Credit Row',
+  drop_industrial: 'Industrial Yard',
+  drop_docks: 'Neon Pier',
+  drop_scrapyard: 'Scrapyard',
+  drop_outskirts: 'Outskirts',
+};
+
 export const PLACEMENTS = {
   drop_chrome: { siteId: 'chrome_alley_plaza', nodeId: 'dead_drop' },
   drop_credit: { siteId: 'credit_plaza', nodeId: 'dead_drop' },
@@ -84,6 +93,7 @@ export const PLACEMENTS = {
   freight_east_depot: { siteId: 'east_freight_depot', nodeId: 'loading_dock' },
   freight_dock_bay: { siteId: 'waterfront_cargo_apron', nodeId: 'dropoff' },
   chop_outskirts: { siteId: 'rustvale_chop_shop', nodeId: 'dropoff' },
+  chop_seller: { siteId: 'rustvale_chop_shop', nodeId: 'seller' },
   recycle_outskirts: { siteId: 'city_hall', nodeId: 'recycling' },
   taxi_outskirts: { siteId: 'outskirts_cab_stand', nodeId: 'cab_stand' },
   taxi_docks: { siteId: 'harbor_ferry_terminal', nodeId: 'cab_stand' },

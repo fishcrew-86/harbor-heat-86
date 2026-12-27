@@ -8,6 +8,8 @@ export interface CameraCollisionWorld {
   getVehicles(): readonly VehicleState[];
   /** Walkable surface height under (x, z) for a probe at height y. */
   groundAt(x: number, z: number, y: number): number;
+  /** Street lamps: too thin to stop the lens, but the jump camera picks a spot where they don't cross the shot (#515) */
+  posts?: readonly { x: number; y: number; z: number }[];
 }
 
 /**
@@ -38,7 +40,8 @@ export function createCameraCollisionWorld(
   getVehicles: () => readonly VehicleState[],
   getBlockedBridgeIds: () => readonly string[],
   /** Working doors (#273): a new array whenever one moves */
-  getDoors: () => readonly SolidBox[] = () => NO_DOORS
+  getDoors: () => readonly SolidBox[] = () => NO_DOORS,
+  posts: CameraCollisionWorld['posts'] = []
 ): CameraCollisionWorld {
   const base = [...staticColliders, ...buildCameraSlabColliders(city)];
   let key = '';
@@ -57,6 +60,7 @@ export function createCameraCollisionWorld(
       return colliders;
     },
     getVehicles,
+    posts,
     // Only surfaces at or just above the lens count as its ground. The sim's 1.25 m step-up would otherwise
     // "ground" a lens under a garage deck onto the deck's top, out of sight of the car below (#30).
     groundAt: (x, z, y) => querySupportSurface(city, x, z, y - 1.25 + LENS_GROUND_TOLERANCE).y,
@@ -66,11 +70,19 @@ export function createCameraCollisionWorld(
 /** How far below a surface the lens may already be and still be lifted back onto it (a sagging boom on a ramp) */
 const LENS_GROUND_TOLERANCE = 0.3;
 
-/** Underside of the lowest solid directly above (x, z) that starts higher than y, or Infinity in the open. */
-export function ceilingAbove(world: CameraCollisionWorld, x: number, z: number, y: number): number {
+/** Underside of the lowest solid over any part of the line between two points that starts higher than y, or Infinity. */
+export function ceilingOver(world: CameraCollisionWorld, from: { x: number; z: number }, to: { x: number; z: number }, y: number): number {
   let best = Infinity;
   for (const b of world.getColliders()) {
-    if (b.minY > y && b.minY < best && x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) best = b.minY;
+    if (b.minY <= y || b.minY >= best) continue;
+    let t0 = 0, t1 = 1;
+    for (const [a, d, lo, hi] of [[from.x, to.x - from.x, b.minX, b.maxX], [from.z, to.z - from.z, b.minZ, b.maxZ]]) {
+      if (Math.abs(d) < 1e-6) { if (a < lo || a > hi) t1 = -1; continue; }
+      const p = (lo - a) / d, q = (hi - a) / d;
+      t0 = Math.max(t0, Math.min(p, q));
+      t1 = Math.min(t1, Math.max(p, q));
+    }
+    if (t0 <= t1) best = b.minY;
   }
   return best;
 }

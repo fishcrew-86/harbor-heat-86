@@ -1,4 +1,4 @@
-import { bulkHold, PALLET_HOLD } from '../render/crewPose';
+import { bulkHold, PALLET_HOLD, STRAP, wristsAt } from '../render/crewPose';
 
 /** Hands on a carried load's sides (#377): the shared hold that places the load and the hands. */
 
@@ -26,6 +26,11 @@ export const carryGripScenarios = [
         expect(nearFace > 0.08, `${kind}: the load should ride clear of the belly, near face at ${nearFace}`);
         expect(hold.gripZ > nearFace && hold.gripZ < nearFace + 0.2, `${kind}: fingers should sit on the sides just past the near face`);
         expect(hold.gripY > hold.up + b.min.y && hold.gripY < hold.up + b.max.y, `${kind}: the hands should be on the load's sides, not above or below it`);
+        const wrist = wristsAt(hold);
+        const strap = hold.halfWidth - STRAP.inFromHand - STRAP.thick / 2;
+        if (kind !== 'too_wide') expect(strap > width && wrist.x > strap, `${kind}: the strap should lie outside the load and the wrists outside the strap (#458), got ${strap} and ${wrist.x}`);
+        expect(wrist.z < hold.gripZ && wrist.z > 0.1, `${kind}: the wrists should be behind the fists and in front of the body, got ${wrist.z}`);
+        expect(Math.abs(hold.bottom - (hold.up + b.min.y)) < 1e-9, `${kind}: the strap should pass right under the load`);
         expect(hold.gripY > 0.85 && hold.gripY < 1.05, `${kind}: the hands should be at a height near-straight arms reach, got ${hold.gripY}`);
       }
       expect(bulkHold(LOADS.too_wide).halfWidth <= 0.55, 'a load wider than arm span should stop the hands at arm length');

@@ -9,8 +9,11 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
-const REQUEST_AFTER = 6;
+const REQUEST_AFTER = 3; // Ask for a crossing gap when a blocked driver first tries another exit.
 const REQUEST_SECONDS = 10;
+const PATIENCE = 10; // s at the line, after which a driver asks for both crossings of a turn, without a break
+/** Nobody waits this long at a crossing or a junction: whoever does is stuck behind something */
+const JAM_SECONDS = 45;
 
 // Explicit counts retain the host-only test mode in shared rooms.
 export function trafficCount(params: URLSearchParams, peers: number): number {
@@ -107,6 +110,9 @@ export const TRAFFIC_KINDS = ['sedan', 'coupe', 'pickup', 'muscle', 'offroad'] a
 const MIX = ['coupe', 'sedan', 'pickup', 'sedan', 'offroad', 'sedan', 'coupe', 'pickup', 'muscle', 'sedan'] as const;
 export const trafficKind = (id: number): (typeof TRAFFIC_KINDS)[number] => MIX[id % MIX.length];
 
+const PAINTS = [0x982f31, 0x3b8291, 0xe5c898, 0x434e75, 0xce6829, 0x40725e, 0xb8c2ca, 0x693c53];
+export const trafficPaint = (id: number): number => PAINTS[id % PAINTS.length];
+
 /** Host-only lane simulation. Traffic never occupies an owned vehicle slot. */
 export class TrafficFleet {
   readonly cars: Driver[] = [];
@@ -134,6 +140,19 @@ export class TrafficFleet {
       pose(car);
       Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
       this.cars.push(car);
+    }
+  }
+
+  /**
+   * A car stuck behind something for good finds another way once nobody is looking: it starts again on a clear lane far
+   * from the jam. `seen` covers where it stands and where it turns up.
+   */
+  clearJams(dt: number, occupied: readonly Point[], seen: (p: Vec3) => boolean) {
+    for (const car of this.cars) {
+      car.stopped = car.speed < 0.1 ? (car.stopped ?? 0)+dt : 0;
+      if (car.stopped < JAM_SECONDS) continue;
+      const moved = !seen(car.pos) && this.replace(car, { ...car.pos }, occupied, seen);
+      car.stopped = moved ? 0 : JAM_SECONDS-2; // look again in two seconds
     }
   }
 
@@ -171,6 +190,10 @@ export class TrafficFleet {
     }
   }
 
+  bodies() {
+    return this.cars.map(({ id, pos, yaw }) => ({ archetype: trafficKind(id), pos, yaw }));
+  }
+
   // Prune dead ends until every remaining lane has a way to stay local.
   // A nearby exit alone can force a long detour through the next district.
   private district(home: Point) {
@@ -195,6 +218,30 @@ export class TrafficFleet {
       if (local.length) return local[Math.floor(this.random()*local.length)];
     }
     return choices[Math.floor(this.random()*choices.length)];
+  }
+
+  /**
+   * Somebody has taken this car (#397). Its place in traffic starts again on a clear lane as far off as there is one,
+   * out of `seen`. False if the town has no such lane just now.
+   */
+  replace(car: Driver, from: Point, occupied: readonly Point[], seen: (p: Vec3) => boolean): boolean {
+    let lane = -1, farthest = 100;
+    for (const [i, l] of this.lanes.entries()) {
+      const p = { ...mix(l.start, l.end, 0.4), y: 0 };
+      const d = distance(p, from);
+      if (d <= farthest || this.cars.some(o => o !== car && (o.lane === i || distance(o.pos, p) < 12)) ||
+          occupied.some(o => distance(o, p) < 12) || seen(p)) continue;
+      farthest = d;
+      lane = i;
+    }
+    if (lane < 0) return false;
+    for (const [key, owner] of this.owners) if (owner === car) this.owners.delete(key);
+    const path = this.choose(lane);
+    Object.assign(car, { lane, path, s: path.length*0.4, speed: 0, ticket: 0, change: undefined, reserved: undefined,
+      lineWait: 0, blockedSeconds: 0, obstructed: 0, braking: false });
+    pose(car);
+    Object.assign(car.previous, { x: car.pos.x, z: car.pos.z, yaw: car.yaw });
+    return true;
   }
 
   releasePatrol(v: VehicleState) {
@@ -239,7 +286,8 @@ export class TrafficFleet {
     if (lane < 0) return v.pos;
     const l = this.lanes[lane], length = this.paths[lane][0].length;
     const pos = { ...mix(l.start, l.end, s/length), y: 0 };
-    if (!initial && !distant && distance(v.pos,pos) > 1)
+    // never lifted onto the lane from a tunnel under it (#643)
+    if (!initial && !distant && (distance(v.pos,pos) > 1 || Math.abs(v.pos.y) >= 2))
       return mix(l.start,l.end,(s+6)/length);
     const path = this.choose(lane, district);
     const car: Driver = { id: -1, lane, path, district, s, speed: Math.max(0, Math.min(v.speed, 12)),
@@ -304,6 +352,7 @@ export class TrafficFleet {
     this.requested.clear();
     for (const car of this.drivers) {
       if (car.reserved && (car.lineWait ?? 0) >= REQUEST_AFTER) this.requested.add(car.reserved);
+      if (car.alsoReserved) this.requested.add(car.alsoReserved);
     }
     this.busy.clear();
     this.crossings.forEach((crossing, i) => {
@@ -321,16 +370,18 @@ export class TrafficFleet {
     const waiting: Driver[] = [];
     for (const car of this.drivers) {
       const remaining = car.path.length - car.s;
+      const lane = this.lanes[car.lane];
+      const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
+      // a crossing in the middle of a street counts too
+      const atCrossing = car.speed < 0.01 && lane.stops.some(s => Math.abs(s.distance-car.s) < 0.01);
+      car.lineWait = atLine || atCrossing ? (car.lineWait ?? 0) + dt : 0;
       if (remaining > 12 || remaining < 0) continue;
       if (!car.ticket) car.ticket = ++this.sequence;
-      const lane = this.lanes[car.lane];
       const crossing = lane.stops.some(s => s.distance >= car.s && this.busy.has(s.crossing));
       let blocked = crossing || !this.exitClear(car.path.next, obstacles);
       // Change intent only while stopped at the line, never mid-turn or for a pedestrian.
-      const atLine = Math.abs(junctionLine(lane, car.path.length) - car.s) < 0.01 && car.speed < 0.01;
-      car.lineWait = atLine ? (car.lineWait ?? 0) + dt : 0;
       car.blockedSeconds = blocked && !crossing && atLine ? (car.blockedSeconds ?? 0) + dt : 0;
-      if (car.blockedSeconds >= 3) {
+      if (car.blockedSeconds >= REQUEST_AFTER) {
         const alternate = this.paths[car.lane].find(path =>
           (!car.district?.has(car.lane) || car.district.has(path.next)) && this.exitClear(path.next, obstacles));
         if (alternate) {
@@ -358,11 +409,19 @@ export class TrafficFleet {
       car.reserved = owns && exit ? this.crossings[exit.crossing - 1] : undefined;
       // Give a long-waiting driver a gap between groups of walkers. A request
       // only affects new arrivals at the kerb. Occupied crossings still block.
-      const wait = car.lineWait ?? 0;
-      if (!owns && wait >= REQUEST_AFTER && wait < REQUEST_AFTER + REQUEST_SECONDS) {
+      // Still waiting after that, it asks again.
+      const wait = (car.lineWait ?? 0) % (REQUEST_AFTER + REQUEST_SECONDS);
+      if (!owns && wait >= REQUEST_AFTER) {
         const entry = lane.stops.find(s => Math.abs(s.distance-car.s) < 0.01 && this.busy.has(s.crossing));
         const stop = entry ?? exit;
         if (stop) car.reserved = this.crossings[stop.crossing - 1];
+      }
+      // While it waited for people on one crossing of the turn, others kept stepping out onto the other
+      car.alsoReserved = undefined;
+      if ((car.lineWait ?? 0) >= PATIENCE) {
+        const entry = lane.stops.find(s => Math.abs(s.distance-car.s) < 0.01);
+        if (exit) car.reserved = this.crossings[exit.crossing - 1];
+        if (entry) car.alsoReserved = this.crossings[entry.crossing - 1];
       }
       // A walker can enter after the driver commits. The baked exit stop is
       // clamped to zero, so leave room for the nose before the lane mouth.

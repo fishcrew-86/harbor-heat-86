@@ -29,7 +29,7 @@ import { parseWords } from '../commands';
 const ROOT = process.cwd();
 const VIEWER_PATH = '/src/game/harness/look/viewer.html';
 
-const UI_TARGETS: Record<string, { selector: string | null; panel?: 'phone' | 'screen' | 'map' | 'help' | 'debug' }> = {
+const UI_TARGETS: Record<string, { selector: string | null; panel?: 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug' }> = {
   hud: { selector: null },
   compass: { selector: '.sr-compass' },
   'top-left': { selector: '.sr-top-left' },
@@ -44,6 +44,12 @@ const UI_TARGETS: Record<string, { selector: string | null; panel?: 'phone' | 's
   gps: { selector: '.sr-gps' },
   help: { selector: '.sr-help', panel: 'help' },
   debug: { selector: '.sr-debug-bar', panel: 'debug' },
+  // the Esc menu and its pages (#563)
+  pause: { selector: '.fs-panel', panel: 'pause' },
+  settings: { selector: '.fs-panel', panel: 'settings' },
+  controls: { selector: '.fs-panel', panel: 'controls' },
+  // needs --query join=1: captures skip the join screen
+  join: { selector: '.fs-join' },
 };
 const SCENE_TARGETS = ['car', 'garage_bridge', 'plaza_ramp', 'canal_stunt', 'exit_bridges', 'outskirts_bays', 'rooftop_ramp', 'city'];
 const SCENE_ANGLES = ['approach', 'side', 'ground', 'overview'];

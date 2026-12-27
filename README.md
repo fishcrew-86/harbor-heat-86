@@ -26,7 +26,9 @@ npm install
 npm run dev
 ```
 
-The base URL loads Harbor City, the game's map (see [`docs/MAP_SPEC.md`](docs/MAP_SPEC.md)). Open two browser tabs to the local Vite URL to test local multiplayer room sync (`BroadcastChannel`), or pass `?ws=ws://your-relay:port` for online sync.
+The base URL loads Harbor City, the game's map (see [`docs/MAP_SPEC.md`](docs/MAP_SPEC.md)). To test two players on one computer, open a second tab with `?bay=2`: tabs talk over `BroadcastChannel`, and each bay has its own save, so without it both tabs play (and overwrite) the same career. `?ws=ws://your-relay:port` connects through a WebSocket relay that passes every message on to the others. The repo has no relay yet (#25).
+
+**Play with friends:** `npm run crew` serves the game and a shared town from one address, with a crew code to get in. See [`server/README.md`](server/README.md).
 
 Solo play starts with 15 civilian cars. Use `?traffic=0` to turn them off or choose `?traffic=5`, `?traffic=15` or `?traffic=25`. The default fleet pauses when another tab joins and stays off in named rooms and WebSocket sessions. Explicit counts in shared sessions are for host-only testing.
 
@@ -94,9 +96,9 @@ If you (or your AI coding agent) are jumping in to contribute, start here:
 |---|---|
 | `W A S D` | Move on foot / Drive |
 | `Mouse` | Look / Aim (click canvas for pointer lock on foot) |
-| `F` | Enter / Exit vehicle |
-| `E` | Interact: rear trunk load/unload, pick up, heists, chop shop, recycling. At a usable item or counter it opens that item's screen; `E` again does the main action, `Esc` closes it |
+| `E` | Enter / exit vehicle, and interact: rear trunk load/unload, pick up, heists, chop shop, recycling. At a usable item or counter it opens that item's screen; `E` again does the main action, `Esc` closes it |
 | `G` | Drop / toss held item |
+| `Esc` | Close what is open; with nothing open, the menu: settings and the full list of controls |
 | `M` | Toggle the full-city GPS map (scroll to zoom at the pointer, click to pin, right-click to clear). Throttle, steering, and handbrake still work while driving with the map open. |
 | `P` | Open Burner-Deck Phone (jobs, orders, cab, deliveries) |
 | `C` | Cycle camera (Chase / Driver / FPS Interior) |

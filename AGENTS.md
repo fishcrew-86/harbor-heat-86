@@ -82,8 +82,10 @@ src/
       simulation.ts           # Fixed-timestep (60 Hz) authoritative game simulation
       vehiclePhysics.ts       # Arcade car/truck physics + ramp/bridge grounding (+ weight & flight in M1)
       agentPhysics.ts         # On-foot WASD + mouse-look + walkable hero interior detection
+      fishing.ts, fishFight.ts # Fishing: cast, nibbles and strike, then the fight itself (#556); fish are in data/fishConfig.ts
       itemSystem.ts           # Hands/trunk carry, drop, handoff, crate loading
       itemScreens.ts          # Which item or counter [E] opens, its main action and its buttons (ADR-026)
+      ratRanch.ts             # Rat Pens (#395): feeding, boxing, packing and selling (breeding ticks in modes/ratPens.ts)
       botAI.ts                # Police patrols, roadblocks, raids, street NPCs
       pedestrians.ts          # The 50 civilians: walking, hits, falls, recovery, deaths and replacements
       ragdoll.ts              # 15-joint limp body: ground, walls, cars and water (deterministic, no physics library)
@@ -104,10 +106,12 @@ src/
       economy.ts              # Clean/Dirty cash, bills, Loan Shark Debt, fronts, hideout upgrades, localStorage save
       sandbox.ts              # Unified Sandbox session: HUD event log + stunt-jump records (only mode)
     net/
+      bayTabs.ts              # One browser tab per save: claiming a garage and handing it to another tab (#574)
       roomSync.ts             # BroadcastChannel + optional ?ws= WebSocket host-authority sync
     render/
       sceneBuilder.ts         # Procedural low-poly Three.js world & skyline gantries
       entityMeshes.ts         # Procedural vehicle, character, crate, and beacon meshes
+      fishingRig.ts           # Rod bend, line, float, splashes, held-up catch and the drag/catch panels
       cameraRig.ts            # Chase / Driver / FPS Interior camera + 4-angle verification hooks
       hud.ts                  # Top Compass Bar, objective marker, [P] Burner Phone
       itemScreens.ts          # Item Screens: one [E] screen per usable item and counter, shaped like it (ADR-026)

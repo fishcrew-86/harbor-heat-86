@@ -356,7 +356,13 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.1, `someone put down is drawn ${THREE.MathUtils.radToDeg(off).toFixed(0)} degrees off the way they face`);
       // a stumble ends by regaining balance, then walking on
       const q = p;
-      until(t, () => q.pos, () => q.state === 'walking' && q.speed > 0.5, 30, 'they should walk on', frame);
+      // walking straight on for a second, not halfway round a corner
+      let straight = 0, heading = q.yaw;
+      until(t, () => q.pos, () => straight >= 60, 60, 'they should walk on', () => {
+        frame();
+        straight = q.state === 'walking' && q.speed > 0.5 && Math.abs(q.yaw - heading) < 0.002 ? straight + 1 : 0;
+        heading = q.yaw;
+      });
       const back = { x: -Math.sin(q.yaw) * 2.6, y: 0, z: -Math.cos(q.yaw) * 2.6 };
       t.pop.hit(q.id, hitOn(q, { damage: 0, knockdown: false, dv: back }));
       let turn = 0, limb = 0;
@@ -366,7 +372,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
         turn = Math.max(turn, f.turn);
         limb = Math.max(limb, f.limb);
       }
-      expect(turn < 260 && limb < 2.6, `after a stumble they turn ${turn.toFixed(0)} degrees/s and move a limb at ${limb.toFixed(1)} m/s`);
+      expect(turn < 260 && limb < 2.6, `after a stumble they turn ${turn.toFixed(0)} degrees/s and move a limb at ${limb.toFixed(2)} m/s`);
       // getting up takes effort
       t.pop.hit(q.id, hitOn(q));
       until(t, () => q.pos, () => q.state === 'gettingUp', 20, 'they should get up', frame);
@@ -426,8 +432,10 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
     name: 'civilians: a stumble does no damage and keeps the trip',
     run: (h) => {
       const t = town(h), p = walker(t);
+      // shoved along the pavement: someone knocked off the kerb plans a new way back instead
+      const [dx, dz] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([x, z]) => [0.5, 1].every((m) => t.nav.isWalkable(p.pos.x + x * m, p.pos.z + z * m)))!;
       const goal = (p as unknown as { path: Vec3[] }).path.at(-1);
-      expect(t.pop.hit(p.id, hitOn(p, { damage: 0, knockdown: false, dv: { x: 1.5, y: 0, z: 0 } })) === 'stumbled' && p.state === 'stumbling', 'it should stumble them'); // synthetic fixture
+      expect(t.pop.hit(p.id, hitOn(p, { damage: 0, knockdown: false, dv: { x: dx * 1.5, y: 0, z: dz * 1.5 } })) === 'stumbled' && p.state === 'stumbling', 'it should stumble them'); // synthetic fixture
       const sec = until(t, () => p.pos, () => p.state !== 'stumbling', 2, 'the stumble should end');
       expect(sec > 0.5 && sec < 0.7, `it lasted ${sec.toFixed(2)} s`);
       expect(p.health === 150 && !p.ragdoll && (p as unknown as { path: Vec3[] }).path.at(-1) === goal, 'same health and the same trip');
@@ -798,7 +806,7 @@ export const civilianScenarios: { name: string; run: (h: AgentHarness) => void }
   {
     name: 'civilians: bailing out of a moving car does not make the kill free',
     run: (h) => {
-      const { car, person } = ahead(h, 8);
+      const { car, person } = ahead(h, 5); // close: an empty car slows down quickly
       h.cheatHeat(0);
       car.vel = { x: 0, y: 0, z: 30 }; // synthetic fixture
       h.press('enter_exit');

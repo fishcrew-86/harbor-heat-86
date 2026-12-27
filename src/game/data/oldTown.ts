@@ -30,16 +30,16 @@ const buildings: BuildingDef[] = [
     width: 13, depth: 13, height: 8, color: 0xb7a68d, accentColor: 0x78a899 },
 ];
 const rampStyle = {
-  width: 7, baseY: 0, topY: roofY, launchImpulse: 1, solidBase: true,
+  width: 7, baseY: 0, topY: roofY, solidBase: true,
   color: 0x857c73, stripeColor: 0xebbd5e, approachClearance: 7,
 };
 const ramps: RampDef[] = [
   { ...rampStyle, id: 'old_town_garage_ramp', name: 'Foundry Garage Approach', category: 'garage',
     x: -281, z: deckZ, length: 24, dirX: -1, dirZ: 0, landingTargetId: garage.id },
   { ...rampStyle, id: 'old_town_foundry_return', name: 'Foundry Street Descent', category: 'return',
-    x: foundry.x, z: -58, length: 26, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
+    x: foundry.x, z: -61, length: 20, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
   { ...rampStyle, id: 'old_town_yard_drop', name: 'Foundry Yard Drop', category: 'stunt',
-    x: -303, z: -92, length: 6, dirX: 0, dirZ: -1, baseY: roofY, topY: 6.75, launchImpulse: 1.05 },
+    x: -303, z: -91, length: 8, dirX: 0, dirZ: -1, baseY: roofY, topY: 6.75 },
 ];
 const exitRoadNode = 'old_town_foundry_exit';
 const roadNodes: RoadGraphNode[] = [
@@ -147,7 +147,7 @@ export function addOldTown(city: CityConfig): CityConfig {
       { id: 'old_town_foundry_north_rail', kind: 'partition', yaw: 0, solid: true, x: foundry.x, z: -94.75, baseY: roofY, height: 0.9, width: 30, depth: 0.45, color: 0x7d776a },
     ],
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'FOUNDRY GARAGE', sublabel: 'ROOF AND STREET EXIT', pos: { x: -269, y: 2.7, z: -84.8 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
+      { label: 'FOUNDRY GARAGE', sublabel: 'ROOF AND STREET EXIT', pos: { x: -269, y: 2.7, z: -89.4 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
       { label: 'FOUNDRY ROOF', sublabel: 'STRAIGHT ACROSS WALKOVER', pos: { x: -315, y: 7.6, z: -89 }, baseY: roofY, yaw: Math.PI / 2, width: 4.6, color: '#694732' },
       { label: 'YARD DROP', sublabel: 'LOWER RECOVERY LANE', pos: { x: -298, y: 7.4, z: -91.5 }, baseY: roofY, yaw: 0, width: 3.8, color: '#674a39' },
       { label: 'STREET EXIT', sublabel: 'TURN TOWARD FOUNDRY STREET', pos: { x: -343.5, y: 7.6, z: -74 }, baseY: roofY, yaw: Math.PI, width: 4.2, color: '#38534b' },

@@ -58,7 +58,7 @@ export class PoliceFleet {
     if (this.checkIn > 0) return;
     this.checkIn = CHECK_SEC;
     for (const cop of w.agents) {
-      if (!cop.isPolice || !cop.alive) continue;
+      if (!cop.isPolice || !cop.alive || cop.storeCrew) continue;
       const car = w.vehicles.find((v) => v.id === cop.vehicleId);
       if (car && !car.disabled && !car.impounded) {
         this.stranded.delete(cop.id);
@@ -90,7 +90,9 @@ export class PoliceFleet {
       const spawnId = (ownId ?? '').replace(/^curfew_/, '').replace(/~\d+$/, '');
       const spawn = w.city.spawns.find((s) => s.id === spawnId) ?? w.city.spawns.find((s) => s.archetype === 'police');
       if (!spawn) return;
-      car = w.spawnCruiser(spawn.id, `${spawn.id}~${++this.replacements}`);
+      // a resumed session already has some replacements in it
+      do this.replacements++; while (w.vehicles.some((v) => v.id === `${spawn.id}~${this.replacements}`));
+      car = w.spawnCruiser(spawn.id, `${spawn.id}~${this.replacements}`);
       this.own.set(cop.id, car.id);
     }
     const spot = this.freeSpot(car, w);
@@ -135,14 +137,29 @@ export class PoliceFleet {
   }
 }
 
-/** Walkable buildings are solid to police and gang cars: they park outside instead of driving in (#485) */
+/** How far down a tunnel ramp a police or gang car can put its nose, to turn round (m) */
+const NOSE_IN = 3;
+
+/** Walkable buildings are solid to police and gang cars: they park outside instead of driving in (#485). So are the ways down into the tunnels (#643) */
 export function closedToCars(city: CityConfig): SolidBox[] {
-  return city.buildings.filter((b) => b.interior).map((b) => ({
+  const ramps = (city.tunnels ?? []).flatMap((t) => t.ramps).filter((r) => !r.stairs).map((r) => {
+    const low = r.length / 2, high = low - NOSE_IN; // from the middle, down the ramp and up it
+    const ends = (dir: number) => [-dir * low, dir * high];
+    const [x0, x1] = ends(r.dirX), [z0, z1] = ends(r.dirZ);
+    const w = r.width / 2, across = { x: Math.abs(r.dirZ) * w, z: Math.abs(r.dirX) * w };
+    return {
+      id: `no_cars_${r.id}`,
+      minX: r.x + Math.min(x0, x1) - across.x, maxX: r.x + Math.max(x0, x1) + across.x,
+      minY: r.baseY, maxY: r.topY + 2,
+      minZ: r.z + Math.min(z0, z1) - across.z, maxZ: r.z + Math.max(z0, z1) + across.z,
+    };
+  });
+  return [...ramps, ...city.buildings.filter((b) => b.interior).map((b) => ({
     id: `no_cars_${b.id}`,
     minX: b.x - b.width / 2, maxX: b.x + b.width / 2,
     minY: b.baseY, maxY: b.baseY + b.height,
     minZ: b.z - b.depth / 2, maxZ: b.z + b.depth / 2,
-  }));
+  }))];
 }
 
 /** ...except one it is already in, so it can drive out again */

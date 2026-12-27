@@ -5,6 +5,8 @@ Project skills live in `.claude/skills/` so everyone who clones the repo gets th
 | Skill | Use it to | Source / licence |
 |---|---|---|
 | `playtest-harbor-heat` | Play the game headlessly, run scenario tests, look at models/UI/scenes, analyse sounds. See `docs/AGENT_PLAYTEST.md`. | This repo |
+| `autonomous-playtest` | Record scripted playtest tours (`npm run qa:playtest`) and hand key stills to a fresh-context blind reviewer to log QA notes. | This repo |
+| `discord-playtest-triage` | Pull playtest notes and screenshots from Discord, verify on `origin/main`, file area-batched GitHub issues, and post lightweight status updates. | This repo |
 | `baku-models` | Build, animate and load a 3D model made in headless Blender. Needs the `ba` CLI only to change a model. | This repo; [Baku](https://github.com/anomalyco/baku) is GPL-3.0-or-later |
 | `grill-me` | Get interviewed relentlessly to sharpen a plan or design. Manual only. | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | `grill-with-docs` | Same interview, but records decisions as ADRs (`docs/DESIGN_DECISIONS.md`) and terms in `GLOSSARY.md` as you go. Manual only. | mattpocock/skills |
@@ -17,6 +19,9 @@ Project skills live in `.claude/skills/` so everyone who clones the repo gets th
 `graphify` and `caveman` are installed per user (`~/.claude/skills`), not in this repo.
 
 ## How to use them
+
+### `discord-playtest-triage`
+Configure `DISCORD_BOT_TOKEN` and `DISCORD_PLAYTEST_CHANNEL_ID` in `.env` (see `.env.example`), verify with `npm run playtest:check`, then invoke the skill to pull new notes and screenshots (`npm run playtest:fetch`), reproduce candidates against a clean `origin/main` worktree, file area-batched GitHub issues with gist-hosted media, add status reactions (`npm run playtest:react`), post one summary (`npm run playtest:report`), and advance the checkpoint (`npm run playtest:ack`).
 
 ### `/grill-me` and `/grill-with-docs`
 ```

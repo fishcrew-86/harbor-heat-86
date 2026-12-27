@@ -1,5 +1,5 @@
 import { artModel, artNames, hasArt } from '../../render/artModels';
-import { STRIDE_RATE } from '../../render/crewPose';
+import { PALLET_HOLD, STRIDE_RATE } from '../../render/crewPose';
 import { PedestrianMeshes } from '../../render/pedestrianMeshes';
 import * as THREE from 'three';
 import { GUN_ITEM_KINDS } from '../../data/gunConfig';
@@ -8,7 +8,7 @@ import type { GangId, ItemKind, VehicleArchetypeId } from '../../data/types';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { CREW_LOOKS } from '../../render/crewLooks';
 import { dressCrew } from '../../render/crewMeshes';
-import { createAgentRig, createItemRig, createVehicleRig, reachWithArm, setMasked, syncAgentRig } from '../../render/entityMeshes';
+import { createAgentRig, createItemRig, createVehicleRig, reachWithArm, syncAgentRig } from '../../render/entityMeshes';
 import { createGunModel, GUN_KINDS, gunModelsSettled, SUPPRESSIBLE, type GunKind } from '../../render/gunMeshes';
 import { foldBipod, poseLongGun } from '../../render/gunPoses';
 import { createItem } from '../../sim/itemSystem';
@@ -51,7 +51,7 @@ export const CUSTOM_MODELS: Record<string, () => THREE.Object3D> = {
   ...Object.fromEntries(Array.from({ length: 24 }, (_, id) => [`pedestrian:${id}`, () => person({ id })])),
 };
 
-const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'vault_duffel', 'smuggle_crate', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge',
+const ITEM_KINDS: ItemKind[] = ['cash_dirty', 'cyber_stash', 'lab_sample', 'organ_cooler', 'street_package', 'order_parcel', 'vault_duffel', 'smuggle_crate', 'freight_pallet', 'garbage_bag', ...GUN_ITEM_KINDS, 'printer_small', 'printer_medium', 'printer_huge', 'rat_pen',
   'moving_box', 'moving_crate', 'power_cooler', 'tool_locker', 'laptop', 'fleet_screen', 'key_rack'];
 const AGENT_LOOKS = ['player', 'police', 'civilian', 'fleet_driver', 'fare', ...Object.keys(GANGS).map((g) => `gang:${g}`)];
 
@@ -101,14 +101,12 @@ async function crewMember(bay: number, pose?: string): Promise<THREE.Object3D> {
   if (pose && !CREW_POSES.includes(pose)) throw new Error(`Unknown crew pose "${pose}". Try: ${CREW_POSES.join(', ')}`);
   const rig = createAgentRig(0x334155, 0x94a3b8);
   await dressCrew(rig, bay);
-  if (pose === 'masked') setMasked(rig, true);
-  else if (pose) {
-    // mid-stride, with the pose the game would use
-    const me = sim().getLocalAgent();
-    const loaded = pose === 'light' || pose === 'bulk';
-    const a = { ...me, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: pose === 'run' ? 7 : pose === 'aim' ? 0 : 2.5 }, yaw: 0, pitch: 0, vehicleId: null, walkPhase: Math.PI / 2 / STRIDE_RATE, slots: loaded ? ['load', null, null] : [null, null, null], activeSlot: 0 };
-    syncAgentRig(rig, a as typeof me, false, pose === 'bulk', pose === 'aim' ? 'aim' : 'none');
-  }
+  // the pose the game would use: standing, or mid-stride
+  const me = sim().getLocalAgent();
+  const loaded = pose === 'light' || pose === 'bulk';
+  const walking = loaded || pose === 'walk';
+  const a = { ...me, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: pose === 'run' ? 7 : walking ? 2.5 : 0 }, yaw: 0, pitch: 0, vehicleId: null, masked: pose === 'masked', walkPhase: Math.PI / 2 / STRIDE_RATE, slots: loaded ? ['load', null, null] : [null, null, null], activeSlot: 0 };
+  syncAgentRig(rig, a as typeof me, false, pose === 'bulk' && PALLET_HOLD, pose === 'aim' ? 'aim' : 'none');
   return rig.root;
 }
 
@@ -169,6 +167,8 @@ export async function buildModel(id: string): Promise<THREE.Object3D> {
     const rig = itemRig.root;
     // a printer is shown working, with its tray part full
     if (isPrinter(rawArg as ItemKind)) itemRig.syncPrinter?.({ stored: 600, printedToday: 600, status: 'printing' }, true);
+    // and a pen with rats of both kinds, a litter, feed and a few boxes
+    itemRig.syncRats?.({ feedSec: 220, feed: 'premium', litterSec: 60, litterAteChow: false, grown: { feeder: 5, fancy: 4 }, boxed: { feeder: 6, fancy: 9 }, status: 'breeding' }, 1);
     await gunModelsSettled();
     const box = new THREE.Box3().setFromObject(rig, true);
     const holder = new THREE.Group();

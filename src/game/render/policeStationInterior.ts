@@ -193,6 +193,88 @@ export function dressPoliceStation(group: THREE.Group): void {
   }
   for (const z of [-8.2, 8.2]) hqWin(3.4, 2.2, 14.05, 2.2, z, Math.PI / 2);
 
+  // Exterior Walk-Up Impound Window (east facade, left/south of main doors, beside impound_counter at lx=17, lz=8)
+  const yellow = std(0xe5b832, 0.72);
+  const asphalt = std(0x282d35, 0.92);
+  const warmGlow = glowsAtNight(
+    new THREE.MeshStandardMaterial({ color: 0xffe4ad, emissive: 0xffc668, roughness: 0.35 }),
+    'emissiveIntensity',
+    0.3,
+    0.85
+  );
+  // Concrete walk pad connecting the impound window to the lot apron (sits cleanly above existing sidewalk at y=0.06)
+  box(concrete, 7.6, 0.05, 5.4, 17.8, 0.045, 8.2);
+  // Framed illuminated teller window + stainless steel transaction ledge + blue awning
+  box(darkSteel, 0.14, 1.85, 3.1, 14.12, 1.9, 8.2);
+  box(warmGlow, 0.06, 1.48, 2.68, 14.17, 1.92, 8.2);
+  box(steel, 0.56, 0.1, 3.3, 14.34, 1.05, 8.2);
+  box(navy, 1.15, 0.16, 3.6, 14.62, 2.95, 8.2);
+  box(blueBeacon, 0.08, 0.08, 3.65, 15.2, 2.95, 8.2);
+  signFace('IMPOUND WINDOW', 'PAY $500 CLEAN  ·  VEHICLE RELEASE', 3.4, 0.72, 14.22, 3.45, 8.2, Math.PI / 2, true);
+  light(0xffe7bd, 3.5, 10, 15.5, 2.6, 8.2);
+
+  // Marked HCPD Impound Lot (4 bays centered at lx=25, lz=-6, 0, +6, +12 -> world x=-137, z=-12..+6)
+  box(asphalt, 7.4, 0.05, 25.0, 25.0, 0.055, 3.0);
+  // Yellow border stripes (west & north/south edges, east side open to drive straight out)
+  box(yellow, 0.14, 0.015, 24.8, 21.4, 0.085, 3.0);
+  for (const lz of [-9.0, -3.0, 3.0, 9.0, 15.0]) {
+    box(yellow, 6.8, 0.015, 0.14, 25.0, 0.085, lz);
+  }
+  // Wheel-stops & painted bay numbers (1-4), oriented to read cleanly from the street
+  for (let i = 0; i < 4; i++) {
+    const lz = -6 + i * 6;
+    box(yellow, 0.24, 0.12, 2.1, 22.8, 0.12, lz);
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#282d35';
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = '#e5b832';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, 112, 112);
+      ctx.fillStyle = '#f5d061';
+      ctx.font = 'bold 72px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(i + 1), 64, 68);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mark = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.15, 1.15),
+        new THREE.MeshBasicMaterial({ map: tex })
+      );
+      mark.rotation.x = -Math.PI / 2;
+      mark.rotation.z = -Math.PI / 2;
+      mark.position.set(27.2, 0.09, lz);
+      group.add(mark);
+    }
+  }
+  // Low decorative steel perimeter fence on north & south ends only (west open to window, east open to road)
+  const meshMat = new THREE.MeshStandardMaterial({
+    color: eraGrade(0x707b88),
+    roughness: 0.6,
+    metalness: 0.4,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+  });
+  for (const lz of [-9.55, 15.55]) {
+    for (const lx of [21.4, 25.0, 28.6]) cyl(steel, 0.07, 1.65, lx, 0.825, lz, 8);
+    box(steel, 7.2, 0.08, 0.08, 25.0, 1.58, lz);
+    box(meshMat, 7.15, 1.4, 0.03, 25.0, 0.78, lz);
+  }
+  // Illuminated overhead HCPD IMPOUND LOT sign on two steel posts at the north edge
+  for (const lx of [21.8, 26.2]) cyl(steel, 0.09, 3.6, lx, 1.8, -9.4, 8);
+  signFace('HCPD IMPOUND LOT', 'PAY $500 CLEAN AT WINDOW OR BOOKING DESK', 5.2, 0.96, 24.0, 3.25, -9.4, 0, true);
+  // Warm floodlight pole at NW corner of lot for night readability
+  cyl(steel, 0.09, 5.2, 21.4, 2.6, -9.4, 8);
+  box(darkSteel, 0.55, 0.16, 0.36, 21.75, 5.15, -9.4);
+  box(warmGlow, 0.45, 0.08, 0.28, 21.75, 5.05, -9.4);
+  light(0xffe0a8, 6, 20, 23.0, 4.6, -4.5);
+  light(0xffe0a8, 5, 18, 23.0, 4.6, 8.0);
+
   // Roof helipad H-marking + communications mast
   const padRing = new THREE.Mesh(new THREE.RingGeometry(4.2, 4.7, 24), std(0xe0b64a, 0.6));
   padRing.rotation.x = -Math.PI / 2;
@@ -358,7 +440,7 @@ export function dressPoliceStation(group: THREE.Group): void {
   hangPrint(group, room, 'rota', 1.2, 0.95, -3, 2.4, -11.56, 0, 0x33475c);
   hangPrint(group, room, 'planner', 1.7, 1.1, -12.2, 2.6, -11.56, 0, 0x33475c);
   hangPrint(group, room, 'portrait', 0.8, 1.02, 4.2, 2.6, 11.56, Math.PI);
-  hangPrint(group, room, 'portrait', 0.8, 1.02, 5.3, 2.6, 11.56, Math.PI);
+  hangPrint(group, room, 'lighthouse', 0.73, 1.02, 5.3, 2.6, 11.56, Math.PI);
   hangPrint(group, room, 'staff', 1.1, 0.72, 5.6, 2.2, -11.56, 0, 0x33475c);
   hangPrint(group, room, 'safety', 0.9, 1.2, 9, 2.3, -11.56, 0, 0x33475c);
   room.art('room_noticeboard', 13.58, 1.5, -6.4, -Math.PI / 2, 1.3);

@@ -19,20 +19,20 @@ interface Gltf {
 
 export const roadVehicleScenarios: { name: string; run: () => void }[] = [
   {
-    name: 'driver view: the camera sits in the seat, tilts with the car and lets go of it on the way out',
+    name: 'driver view: the camera sits in the seat, leans less than the car and lets go of it on the way out',
     run: () => {
       const { sim } = new AgentHarness();
       const me = sim.getLocalAgent();
       for (const kind of Object.keys(ROAD_LAYOUT) as RoadKind[]) {
         const rig = new CameraRig(16 / 9);
-        const car = { ...sim.vehicles[0], archetype: kind, yaw: 0.8, pitch: 0.1, roll: -0.12, suspension: 0.05 };
+        const parked = sim.vehicles[0];
+        const car = { ...parked, archetype: kind, yaw: 0.8, pitch: 0.1, roll: -0.12, pos: { ...parked.pos, y: parked.pos.y - 0.05 } }; // sunk on its springs
         const chaseNear = rig.camera.near;
         rig.togglePlayMode();
         for (let i = 0; i < 60; i++) rig.update({ ...me, vehicleId: car.id }, car, car, 1 / 60);
         const root = new THREE.Object3D(), body = new THREE.Object3D();
         root.position.set(car.pos.x, car.pos.y, car.pos.z);
         root.rotation.y = car.yaw;
-        body.position.y = -car.suspension;
         body.rotation.set(car.pitch, 0, car.roll);
         root.add(body);
         root.updateMatrixWorld(true);
@@ -40,8 +40,8 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
         const [x, y, z] = DRIVER_EYE[kind]!;
         expect(eye.distanceTo(new THREE.Vector3(x, y, z)) < 0.02, `${kind}: the eye is at ${eye.toArray().map((n) => n.toFixed(2))}`);
         expect(x > 0 && x < ROAD_LAYOUT[kind].side[0] && y < ROAD_LAYOUT[kind].roof, `${kind}: the eye is outside the driver's side of the cabin`);
-        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(rig.camera.quaternion).transformDirection(body.matrixWorld.clone().invert());
-        expect(Math.abs(up.x) < 0.02, `${kind}: the view doesn't roll with the body`);
+        const lean = Math.asin(new THREE.Vector3(1, 0, 0).applyQuaternion(rig.camera.quaternion).y);
+        expect(Math.abs(lean) > 0.02 && Math.abs(lean) < Math.abs(car.roll) / 2, `${kind}: the view leans ${lean.toFixed(3)} for a body lean of ${car.roll}`);
         expect(rig.insideVehicleId === car.id && rig.hidesLocalBody, `${kind}: the driver's own windows and body should be hidden`);
         rig.togglePlayMode();
         rig.update({ ...me, vehicleId: car.id }, car, car, 1 / 60);

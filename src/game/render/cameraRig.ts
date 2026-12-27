@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { AgentState, DebugAngleId, DebugTargetId, VehicleState } from '../data/types';
 import { DRIVER_EYE, type DriverEye } from '../data/roadLayout';
+import { riderEye } from '../sim/carSeats';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { StuntCamera } from './stuntCamera';
 import {
   castCameraBoom,
-  ceilingAbove,
+  ceilingOver,
   collectOccludingVehicles,
   nearestVehicleGap,
   sightBlockedByCity,
@@ -16,6 +18,8 @@ import {
 /** From the driver's seat: the field of view, how far down the eyes rest, and a near plane short of the dashboard */
 const COCKPIT_FOV = 66;
 const COCKPIT_DOWN = 0.11;
+/** How much of a car's lean the driver's head follows: the rest stays level with the horizon (#657) */
+const COCKPIT_LEAN = 0.35;
 const COCKPIT_NEAR = 0.1;
 const NEAR = 0.25;
 
@@ -26,6 +30,8 @@ const FOOT_RAISE_STEPS = [0, 0.7, 1.4, 2.1] as const;
 const CHASE_RAISE_STEPS = [0, 1.3, 2.6] as const;
 /** How far below a garage deck or bridge the chase lens and its pivot stay (#30) */
 const CEILING_GAP = 0.55;
+/** How far ahead of the car (seconds) the chase lens looks for a low ceiling */
+const CEILING_AHEAD_SEC = 0.6;
 /** Camera targets further than this (squared metres) from the lens snap instead of easing. */
 const SNAP_DIST_SQ = 28 * 28;
 /** How far toward the camera-side shoulder the on-foot boom pivots (over-the-shoulder framing). */
@@ -61,6 +67,13 @@ const WALL_AIM = 2.3;
 const FOOT_BOOM_BACK = 4.4;
 const FOOT_BOOM_RIGHT = 0.45;
 const FOOT_BOOM_UP = 2.25;
+/** Fishing (#556): the lens climbs, steps aside and looks down, so the dock edge doesn't hide the float. */
+const FISH_RAISE = 2.1;
+const FISH_SHIFT = 0.95;
+const FISH_AIM = 0.62;
+/** Showing off a catch: the lens moves in and lowers. */
+const CATCH_CLOSER = 1.9;
+const CATCH_LOWER = 0.65;
 /** A wall-squeezed on-foot lens climbs until it is at least this far from the player's body centre. */
 const FOOT_MIN_FRAME_DIST = 4.3;
 /** Orbit offsets (radians, tried both ways) when a parked car hides the player from behind. */
@@ -113,7 +126,8 @@ export class CameraRig {
   public readonly occludingVehicleIds = new Set<string>();
 
   private collisionWorld: CameraCollisionWorld | null = null;
-  private frameKind: 'none' | 'chase' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
+  private readonly stuntCamera = new StuntCamera();
+  private frameKind: 'none' | 'chase' | 'stunt' | 'driver' | 'foot' | 'trunk' | 'fps' = 'none';
   /** True while the trunk-loading shot is framed (the renderer thins the player so the hold reads). */
   public get isTrunkShot(): boolean {
     return this.frameKind === 'trunk';
@@ -156,6 +170,8 @@ export class CameraRig {
   /** Alt free-look around the car (#138): yaw/pitch offset of the chase boom, eased back behind the car on release. */
   /** The vehicle the camera sits inside, whose windows then aren't drawn */
   public insideVehicleId: string | null = null;
+  /** The seat the player rides in as a passenger (#238), or null at the wheel */
+  public riderSeat: number | null = null;
   private readonly bodyTurn = new THREE.Quaternion();
   private readonly scratchTurn = new THREE.Quaternion();
   private carLookYaw = 0;
@@ -175,6 +191,12 @@ export class CameraRig {
   private focusPos = new THREE.Vector3();
   /** World-space interest point the on-foot lens frames beside the player (set per frame by the game, or null). */
   public focusPoint: THREE.Vector3 | null = null;
+  /** Where a fishing line meets the water, or null */
+  public waterPoint: THREE.Vector3 | null = null;
+  public showingCatch = false;
+  private catchK = 0;
+  private fishK = 0;
+  private fishPos = new THREE.Vector3();
   /** Smoothed 0..1 weight of the wall swing-out (the lens slides away from a wall right beside the player). */
   private wallK = 0;
   private footTargetPos = new THREE.Vector3();
@@ -505,8 +527,8 @@ export class CameraRig {
     const rz = Math.sin(yaw);
     // Carrying a pallet: from straight behind, the body hides the load, so the lens swings out to the shoulder side
     // for a three-quarter view of the load and the braced stance.
-    const freeRight = (FOOT_BOOM_RIGHT + this.focusK * FOCUS_SHIFT + this.carryK * CARRY_SHIFT - this.wallK * WALL_TUCK) * this.footShoulderK + this.nearCarShift;
-    const freeBack = FOOT_BOOM_BACK + this.focusK * FOCUS_BACK + this.carryK * CARRY_BACK + (this.nearCarRaise / NEAR_CAR_RAISE) * NEAR_CAR_BACK;
+    const freeRight = (FOOT_BOOM_RIGHT + this.focusK * FOCUS_SHIFT + this.carryK * CARRY_SHIFT - this.wallK * WALL_TUCK + this.fishK * FISH_SHIFT) * this.footShoulderK + this.nearCarShift;
+    const freeBack = FOOT_BOOM_BACK + this.focusK * FOCUS_BACK + this.carryK * CARRY_BACK + (this.nearCarRaise / NEAR_CAR_RAISE) * NEAR_CAR_BACK - this.catchK * CATCH_CLOSER;
     const right = freeRight + (AIM_BOOM_RIGHT - freeRight) * this.aimK;
     const back = freeBack + (AIM_BOOM_BACK - freeBack) * this.aimK;
     return out.set(agent.pos.x - fx * back + rx * right, agent.pos.y + height, agent.pos.z - fz * back + rz * right);
@@ -631,6 +653,10 @@ export class CameraRig {
     if (hasFocus) this.focusPos.lerp(this.scratch3, this.focusK > 0.02 && continuous ? ease(5, true) : 1);
     this.focusK = continuous ? this.focusK + (focusTarget - this.focusK) * ease(focusTarget > this.focusK ? 2.5 : 1.8, true) : focusTarget;
 
+    if (this.waterPoint) this.fishPos.lerp(this.waterPoint, this.fishK > 0.02 && continuous ? ease(4, true) : 1);
+    this.catchK = continuous ? this.catchK + ((this.showingCatch ? 1 : 0) - this.catchK) * ease(4, true) : this.showingCatch ? 1 : 0;
+    this.fishK = continuous ? this.fishK + ((this.waterPoint ? 1 : 0) - this.fishK) * ease(3, true) : this.waterPoint ? 1 : 0;
+
     // Track active player turning so automatic wall-orbit and shoulder swaps never fight mouse look on narrow stairs.
     if (continuous && this.lastFootYaw !== null) {
       let dyaw = agent.yaw - this.lastFootYaw;
@@ -669,7 +695,7 @@ export class CameraRig {
     this.wallK = continuous ? this.wallK + (wallTarget - this.wallK) * ease(3, true) : wallTarget;
     this.footShoulderK = continuous ? this.footShoulderK + (this.footShoulder - this.footShoulderK) * ease(4, true) : this.footShoulder;
 
-    const freeHeight = FOOT_BOOM_UP - agent.pitch * 1.3 + this.nearCarRaise + this.focusK * FOCUS_RAISE + this.wallK * 0.35 - this.carryK * CARRY_LOWER;
+    const freeHeight = FOOT_BOOM_UP - agent.pitch * 1.3 + this.nearCarRaise + this.focusK * FOCUS_RAISE + this.wallK * 0.35 - this.carryK * CARRY_LOWER + this.fishK * FISH_RAISE - this.catchK * CATCH_LOWER;
     const height = freeHeight + (AIM_BOOM_UP - agent.pitch * 0.7 - freeHeight) * aimK;
     let orbitTarget = 0;
     // Backed against a wall the straight-behind boom is mostly blocked: orbit along the wall instead of
@@ -728,6 +754,7 @@ export class CameraRig {
       this.scratch2.y = agent.pos.y + 0.9;
       targetLook.lerp(this.scratch2, FOCUS_AIM * this.focusK * freeK);
     }
+    if (this.fishK > 0.001) targetLook.lerp(this.fishPos, FISH_AIM * this.fishK);
     // Aiming follows the mouse tightly; free walking keeps its softer glide.
     const smooth = this.currentPos.distanceToSquared(targetPos) > SNAP_DIST_SQ ? 1 : ease(12 + 18 * aimK, continuous);
     this.currentPos.lerp(targetPos, smooth);
@@ -750,7 +777,8 @@ export class CameraRig {
     const hx = Math.hypot(this.resolvedPos.x - agent.pos.x, this.resolvedPos.z - agent.pos.z);
     const dy = this.resolvedPos.y - bodyY;
     // The aim framing sits close on purpose: only a lens squeezed closer than that climbs.
-    const minFrame = FOOT_MIN_FRAME_DIST + (2.2 - FOOT_MIN_FRAME_DIST) * this.aimK;
+    const freeFrame = FOOT_MIN_FRAME_DIST - this.catchK * (CATCH_CLOSER + 0.3);
+    const minFrame = freeFrame + (2.2 - freeFrame) * this.aimK;
     if (hx * hx + dy * dy < minFrame * minFrame) {
       lift = Math.max(0, bodyY + Math.sqrt(Math.max(0, minFrame * minFrame - hx * hx)) - this.resolvedPos.y);
     }
@@ -795,7 +823,7 @@ export class CameraRig {
     this.carLookPitch = Math.max(-0.3, Math.min(0.55, this.carLookPitch + dy * 0.0024));
   }
 
-  /** The view from the driver's seat: fixed to the body, so the cabin holds still and the world pitches and rolls */
+  /** The view from the driver's seat: it sits and pitches with the body, but only leans part of the way with a car */
   private updateCockpit(v: VehicleState, eye: DriverEye, dt: number, settled: boolean): void {
     this.frameKind = 'driver';
     this.insideVehicleId = v.id;
@@ -810,7 +838,11 @@ export class CameraRig {
     }
     const [x, y, z, rest = COCKPIT_DOWN] = eye;
     const side = Math.max(-2.4, Math.min(2.4, this.carLookYaw)), down = rest + this.carLookPitch;
-    this.currentPos.set(x, y, z).applyQuaternion(turn).add(this.scratch.set(v.pos.x, v.pos.y - v.suspension, v.pos.z));
+    this.currentPos.set(x, y, z).applyQuaternion(turn).add(v.pos);
+    if (!VEHICLE_ARCHETYPES[v.archetype].water) {
+      this.driverBodyRotation.z *= COCKPIT_LEAN;
+      turn.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, v.yaw).multiply(this.scratchTurn.setFromEuler(this.driverBodyRotation));
+    }
     this.currentLook.set(Math.sin(side) * Math.cos(down), -Math.sin(down), Math.cos(side) * Math.cos(down)).applyQuaternion(turn).add(this.currentPos);
     this.boomFrac = 1;
     this.fovTarget = COCKPIT_FOV;
@@ -865,11 +897,28 @@ export class CameraRig {
     const targetLook = new THREE.Vector3();
     const prevFrame = this.frameKind;
 
+    if (localVehicle && this.playMode === 'chase' && !VEHICLE_ARCHETYPES[localVehicle.archetype].air && this.stuntCamera.update(localVehicle, this.collisionWorld, dt)) {
+      // a hard cut to the roadside, and another back to the chase camera once the car is down
+      const shot = this.stuntCamera;
+      this.frameKind = 'stunt';
+      this.hidesLocalBody = false;
+      this.isFirstPersonInterior = false;
+      this.hasShown = false;
+      this.camera.fov = shot.fov;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.copy(shot.pos);
+      this.camera.lookAt(shot.look);
+      return;
+    }
+    if (prevFrame === 'stunt') {
+      this.camera.fov = this.fovTarget;
+      this.camera.updateProjectionMatrix();
+    }
     if (localVehicle) {
       this.isFirstPersonInterior = false;
       const vFwdX = Math.sin(localVehicle.yaw);
       const vFwdZ = Math.cos(localVehicle.yaw);
-      const eye = this.playMode === 'driver' ? DRIVER_EYE[localVehicle.archetype] : undefined;
+      const eye = this.playMode !== 'driver' ? undefined : this.riderSeat === null ? DRIVER_EYE[localVehicle.archetype] : riderEye(localVehicle.archetype, this.riderSeat);
       if (eye) {
         this.updateCockpit(localVehicle, eye, dt, wasInside === localVehicle.id);
         return;
@@ -966,10 +1015,16 @@ export class CameraRig {
         let ceiling = Infinity;
         if (this.collisionWorld) {
           const above = localVehicle.pos.y + vehH * 0.5;
-          ceiling = Math.min(ceilingAbove(this.collisionWorld, localVehicle.pos.x, localVehicle.pos.z, above), ceilingAbove(this.collisionWorld, targetPos.x, targetPos.z, above));
+          // the whole line from the lens to a little ahead of the car: an edge beam hangs lower than its slab, and the
+          // lens has to be down before one comes between them, and to stay down until it is out from under it
+          const { pos, vel } = localVehicle;
+          const front = { x: pos.x + vel.x * CEILING_AHEAD_SEC, z: pos.z + vel.z * CEILING_AHEAD_SEC };
+          ceiling = ceilingOver(this.collisionWorld, targetPos, front, above);
+          if (prevFrame === 'chase' && this.currentPos.distanceToSquared(targetPos) < SNAP_DIST_SQ) ceiling = Math.min(ceiling, ceilingOver(this.collisionWorld, this.currentPos, pos, above));
           const maxLensY = ceiling - CEILING_GAP;
           if (targetPos.y > maxLensY) {
-            targetPos.y = Math.max(localVehicle.pos.y + vehH + 0.3, maxLensY);
+            // under a low slab a box truck's roof is out of reach: look at its back doors rather than into the concrete
+            targetPos.y = Math.max(localVehicle.pos.y + 1, maxLensY);
             // a low lens looks down less steeply: aim a little higher so the road ahead stays in frame
             targetLook.y += 0.4;
           }
@@ -992,7 +1047,7 @@ export class CameraRig {
           collectOccludingVehicles(this.collisionWorld, this.resolvedPos, this.scratch, localVehicle.id, this.occludingVehicleIds);
         }
       }
-    } else if (localAgent.insideBuildingId !== null || this.viewPose || this.playMode === 'driver') {
+    } else if (localAgent.insideBuildingId !== null || this.viewPose || (this.playMode === 'driver' && !this.waterPoint && !this.showingCatch)) {
       // Crisp First-Person Interior / Aim Camera (zero wall/roof clipping!)
       this.frameKind = 'fps';
       this.isFirstPersonInterior = true;

@@ -1,7 +1,9 @@
 import { MAINLAND } from '../data/exchangeTerrain';
+import { resolveRampSides, resolveStairRails } from './rampSides';
 import type { AgentState, CityConfig, ItemEntity, PlayerInput, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { handsOnMask } from './maskUp';
+import { duckUnderCeiling } from './belowGround';
 import {
   clamp,
   distXZ,
@@ -11,7 +13,7 @@ import {
   type SolidBox,
 } from './math';
 
-const AGENT_RADIUS = 0.48;
+export const AGENT_RADIUS = 0.48;
 const AGENT_HEIGHT = 1.75;
 const WALK_SPEED = 5.4;
 const SPRINT_SPEED = 8.6;
@@ -134,6 +136,7 @@ export function stepAgentOnFoot(
     }
   }
 
+  duckUnderCeiling(city, agent, AGENT_HEIGHT, 0);
   if (agent.grounded) agent.lastGroundY = agent.pos.y;
   const before = { x: agent.pos.x, z: agent.pos.z };
   // Walls are judged from the take-off height while airborne: a jump never clears anything (a bridge
@@ -141,6 +144,8 @@ export function stepAgentOnFoot(
   // never lands them inside a box.
   const probe = { x: agent.pos.x, y: Math.min(agent.pos.y, agent.lastGroundY ?? agent.pos.y), z: agent.pos.z };
   resolveHorizontalCollisions(probe, AGENT_RADIUS, AGENT_HEIGHT, colliders);
+  resolveRampSides(probe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
+  resolveStairRails(probe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
   agent.pos.x = probe.x;
   agent.pos.z = probe.z;
   // Pushed back by a wall: drop the velocity into it so the player slides along instead of sticking.
@@ -165,12 +170,15 @@ export function stepAgentOnFoot(
   if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * 2.2;
 }
 
+/** What a body on foot bumps into: a player's or bot's car, or one in the traffic */
+export type CarBody = Pick<VehicleState, 'archetype' | 'pos' | 'yaw'>;
+
 /**
  * Keeps an on-foot agent outside every car body (oriented footprint inflated by the body radius): walking
  * into a van slides you along its side instead of through it, so you stand at the bumper, not inside it.
  * Agents standing on a roof (above the body) are left alone.
  */
-export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly VehicleState[], walls: SolidBox[] = []): void {
+export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly CarBody[], walls: SolidBox[] = []): void {
   if (agent.vehicleId || !agent.alive) return;
   const from = { ...agent.pos };
   const r = AGENT_RADIUS * 0.75;
@@ -226,7 +234,8 @@ export function findNearestVehicleRearTrunk(agent: AgentState, vehicles: Vehicle
     const rearX = v.pos.x - Math.sin(v.yaw) * (spec.length * 0.5 + 0.55);
     const rearZ = v.pos.z - Math.cos(v.yaw) * (spec.length * 0.5 + 0.55);
     const d = Math.hypot(agent.pos.x - rearX, agent.pos.z - rearZ);
-    if (d < bestD && Math.abs(agent.pos.y - v.pos.y) < 1.8) {
+    // like boarding, a boat's hold is reached from the dock above it
+    if (d < bestD && Math.abs(agent.pos.y - v.pos.y) < (spec.water ? 2.8 : 1.8)) {
       bestD = d;
       best = v;
     }
@@ -239,7 +248,8 @@ export function tryToggleEnterExitVehicle(
   vehicles: VehicleState[],
   items: ItemEntity[] = [],
   city?: CityConfig,
-  colliders: SolidBox[] = []
+  colliders: SolidBox[] = [],
+  rider?: Rider
 ): { action: 'entered' | 'exited' | 'locked' | 'impounded' | 'bulk' | 'no_landing' | 'none'; vehicle?: VehicleState; item?: ItemEntity } {
   if (agent.vehicleId) {
     const v = vehicles.find((c) => c.id === agent.vehicleId);
@@ -250,7 +260,7 @@ export function tryToggleEnterExitVehicle(
       const landing = VEHICLE_ARCHETYPES[v.archetype].water && city ? findBoatLanding(city, v) : null;
       if (VEHICLE_ARCHETYPES[v.archetype].water && city && !landing) return { action: 'no_landing', vehicle: v };
       v.driverId = null;
-      agent.pos = landing ?? (city && findExitSpot(city, v, colliders)) ?? besideVehicle(v, -EXIT_SIDE_M, 0);
+      agent.pos = (landing && city && roomBeside(city, landing, colliders, rider)) ?? (city && findExitSpot(city, v, colliders, rider)) ?? besideVehicle(v, -EXIT_SIDE_M, 0);
       agent.vel = { x: 0, y: 0, z: 0 };
       agent.yaw = v.yaw;
       agent.pitch = 0;
@@ -293,6 +303,27 @@ export function tryToggleEnterExitVehicle(
   return { action: 'entered', vehicle: best };
 }
 
+/** Somebody getting out of a friend's vehicle: which passenger seat they leave, and where others already stand */
+export interface Rider { seat: number; others: readonly Vec3[] }
+/** Two people this close stand inside each other (m) */
+const BODY_ROOM = 0.9;
+const isFree = (spot: Vec3, others: readonly Vec3[]) => others.every((o) => Math.abs(o.y - spot.y) > 1.5 || distXZ(o, spot) >= BODY_ROOM);
+
+/** On a dock everybody steps off at the same place, so a rider takes the nearest room beside it, each seat its own way */
+function roomBeside(city: CityConfig, landing: Vec3, colliders: SolidBox[], rider?: Rider): Vec3 {
+  if (!rider) return landing;
+  const others = [landing, ...rider.others];
+  for (const r of [1, 1.8, 2.6]) {
+    for (let k = 0; k < 12; k++) {
+      const a = ((k + rider.seat * 3) / 12) * Math.PI * 2;
+      const spot = { x: landing.x + Math.sin(a) * r, y: landing.y, z: landing.z + Math.cos(a) * r };
+      const s = querySupportSurface(city, spot.x, spot.z, landing.y);
+      if (!s.isWater && Math.abs(s.y - landing.y) < 0.3 && isFree(spot, others) && bodyFits(spot, AGENT_RADIUS, colliders)) return spot;
+    }
+  }
+  return landing;
+}
+
 /** How far from the middle of a car you step out, to the side (m) */
 const EXIT_SIDE_M = 2.2;
 /** You never step out onto ground this much lower than what the car stands on (m) */
@@ -304,15 +335,16 @@ function besideVehicle(v: VehicleState, side: number, ahead: number): Vec3 {
   return { x: v.pos.x + cos * side + sin * ahead, y: v.pos.y, z: v.pos.z - sin * side + cos * ahead };
 }
 
-function bodyFits(spot: Vec3, radius: number, colliders: SolidBox[]): boolean {
+export function bodyFits(spot: Vec3, radius: number, colliders: SolidBox[]): boolean {
   return !resolveHorizontalCollisions({ ...spot }, radius, AGENT_HEIGHT, colliders).hit;
 }
 
 /**
  * Where to stand after getting out (#475): the usual side, else the other side, behind, in front, then anywhere
  * close. The spot has to be dry, not a drop, and not on the far side of a wall or barrier. Null if there is none.
+ * A rider gets out on their own seat's side, and never where the driver or anyone else stands.
  */
-function findExitSpot(city: CityConfig, v: VehicleState, colliders: SolidBox[]): Vec3 | null {
+function findExitSpot(city: CityConfig, v: VehicleState, colliders: SolidBox[], rider?: Rider): Vec3 | null {
   const end = VEHICLE_ARCHETYPES[v.archetype].length * 0.5 + 0.9;
   const floor = querySupportSurface(city, v.pos.x, v.pos.z, v.pos.y).y;
   const near = colliders.filter((b) =>
@@ -324,7 +356,10 @@ function findExitSpot(city: CityConfig, v: VehicleState, colliders: SolidBox[]):
       spots.push(besideVehicle(v, Math.sin(a) * r, Math.cos(a) * r));
     }
   }
+  const others = rider ? [spots[0], ...rider.others] : [];
+  if (rider) spots.unshift(besideVehicle(v, rider.seat % 2 ? -EXIT_SIDE_M : EXIT_SIDE_M, -1.2 * Math.ceil(rider.seat / 2)));
   for (const spot of spots) {
+    if (!isFree(spot, others)) continue;
     const s = querySupportSurface(city, spot.x, spot.z, v.pos.y);
     if (s.isWater || s.y < floor - EXIT_MAX_DROP) continue;
     const stand = { x: spot.x, y: Math.max(v.pos.y, s.y), z: spot.z };
@@ -342,7 +377,7 @@ function findExitSpot(city: CityConfig, v: VehicleState, colliders: SolidBox[]):
 }
 
 /** The closest dry spot with room to stand, searching outward from a point on the water (#475) */
-function nearestDryGround(city: CityConfig, from: Vec3, colliders: SolidBox[]): Vec3 | null {
+export function nearestDryGround(city: CityConfig, from: Vec3, colliders: SolidBox[]): Vec3 | null {
   for (let r = 0.5; r < Math.max(city.worldHalfX, city.worldHalfZ); r += r < 20 ? 0.5 : 4) {
     const n = Math.max(16, Math.ceil(r * 2));
     for (let k = 0; k < n; k++) {
@@ -399,7 +434,8 @@ export function findBoatLanding(city: CityConfig, v: VehicleState): { x: number;
       const x = v.pos.x + Math.sin(a) * r;
       const z = v.pos.z + Math.cos(a) * r;
       const s = querySupportSurface(city, x, z, 1.5);
-      if (s.isWater || s.y < city.waterY + 1.2 || s.isRamp) continue;
+      // a quay may lie lower than the banks: built to stand on
+      if (s.isWater || s.y < city.waterY + (s.surfaceId === 'ground' ? 1 : 0.6) || s.isRamp) continue;
       if (r < bestD) {
         bestD = r;
         best = { x, y: s.y, z };

@@ -4,29 +4,32 @@ import type { VehicleArchetypeId } from '../data/types';
 import {
   buildSyntheticPeerAgent,
   createRemotePeerMotion,
+  PLAIN_CAR,
   stepRemotePeerMotion,
   type RemotePeerMotion,
 } from '../net/remotePeerState';
-import type { PeerStatePacket } from '../net/roomSync';
+import type { PeerCar, PeerStatePacket } from '../net/roomSync';
 import { createAgentRig, createVehicleRig, syncAgentRig, type AgentRig, type VehicleRig } from './entityMeshes';
+import { FriendHands } from './friendHands';
 
 export interface RemotePeerVisual {
   root: THREE.Group;
   agentRig: AgentRig;
   vehicleRig: VehicleRig;
   vehicleArchetype: VehicleArchetypeId;
+  /** Tells one vehicle's paint from another's */
+  vehicleLook: string;
   motion: RemotePeerMotion;
   bayIndex: number;
+  hands: FriendHands;
 }
 
-function makeVehicleForPeer(archetype: VehicleArchetypeId): VehicleRig {
-  return createVehicleRig({
-    archetype,
-    color: 0x3b4452,
-    accentColor: PLAYER_CREW_COLORS.primary,
-    hasRamBumper: false,
-  });
+function makeVehicleForPeer(archetype: VehicleArchetypeId, { color, accent, ram }: Omit<PeerCar, 'steer' | 'damaged'>): VehicleRig {
+  return createVehicleRig({ archetype, color, accentColor: accent, hasRamBumper: ram });
 }
+
+/** On foot they keep the last vehicle, so getting back in doesn't build it again */
+const lookOf = (peer: PeerStatePacket, was = '') => (peer.inVehicle ? `${peer.archetype} ${peer.car?.color} ${peer.car?.accent}` : was);
 
 /**
  * Creates a remote peer visual containing both their crew character (#341/#342)
@@ -41,7 +44,7 @@ export function createRemotePeerVisual(
   onDress?.(agentRig, peer.bayIndex);
 
   const motion = createRemotePeerMotion(peer);
-  const vehicleRig = makeVehicleForPeer(motion.vehicleArchetype);
+  const vehicleRig = makeVehicleForPeer(motion.vehicleArchetype, peer.car ?? PLAIN_CAR);
 
   root.add(agentRig.root);
   root.add(vehicleRig.root);
@@ -51,8 +54,10 @@ export function createRemotePeerVisual(
     agentRig,
     vehicleRig,
     vehicleArchetype: motion.vehicleArchetype,
+    vehicleLook: lookOf(peer),
     motion,
     bayIndex: peer.bayIndex,
+    hands: new FriendHands(root),
   };
 
   applyRemotePeerState(vis, peer, 0);
@@ -61,15 +66,18 @@ export function createRemotePeerVisual(
 
 function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time: number): void {
   const nextArchetype = vis.motion.vehicleArchetype;
-  if (vis.vehicleArchetype !== nextArchetype) {
+  const look = lookOf(peer, vis.vehicleLook);
+  if (peer.inVehicle && (vis.vehicleArchetype !== nextArchetype || vis.vehicleLook !== look)) {
     vis.root.remove(vis.vehicleRig.root);
-    vis.vehicleRig = makeVehicleForPeer(nextArchetype);
+    vis.vehicleRig = makeVehicleForPeer(nextArchetype, peer.car ?? PLAIN_CAR);
     vis.vehicleArchetype = nextArchetype;
+    vis.vehicleLook = look;
     vis.root.add(vis.vehicleRig.root);
   }
 
   vis.root.position.set(vis.motion.pos.x, vis.motion.pos.y, vis.motion.pos.z);
   vis.root.rotation.y = vis.motion.yaw;
+  if (peer.riding || peer.inVehicle) vis.hands.hide();
 
   if (peer.riding) {
     // their friend's vehicle carries them; an open boat seats them where you can see them (index.ts)
@@ -85,11 +93,7 @@ function applyRemotePeerState(vis: RemotePeerVisual, peer: PeerStatePacket, time
   } else {
     vis.vehicleRig.root.visible = false;
     vis.agentRig.root.visible = true;
-    const synth = buildSyntheticPeerAgent(vis.motion, peer);
-    const gun = peer.aiming ? 'aim' : 'none';
-    syncAgentRig(vis.agentRig, synth, false, Boolean(peer.carryingBulk), gun, time);
-    vis.agentRig.root.position.set(0, 0, 0);
-    vis.agentRig.root.rotation.set(0, 0, 0);
+    vis.hands.pose(vis.agentRig, buildSyntheticPeerAgent(vis.motion, peer), peer, time);
   }
 }
 

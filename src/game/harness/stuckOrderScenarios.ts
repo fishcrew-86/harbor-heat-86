@@ -2,6 +2,7 @@ import { resolveCityPlacementVec3 } from '../data/sites';
 import type { StoreProduct } from '../data/types';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import type { AgentHarness } from './agentHarness';
+import { giveParcel } from './storeFixture';
 
 /** A laptop order you can't unpack never blocks the shop or the Hideout (#478, #479). Discovered and run by scenarios.ts. */
 
@@ -112,9 +113,9 @@ export const stuckOrderScenarios: { name: string; run: (h: AgentHarness) => void
       const c = h.sim.career;
       c.dirtyCash = 50_000;
       const me = h.sim.getLocalAgent();
-      Object.assign(me.utilityBelt, { mask: true, lockpick: true, jammer: true });
+      Object.assign(me.utilityBelt, { keycard: true, lockpick: true, jammer: true });
       // ordered while a locker stood at home, which is now packed in the moving crate
-      c.order = { product: 'drill', label: 'Thermal Vault Drill', refill: false, bulky: false, illicit: true, remaining: 0, carrier: me.id, drop: 'drop_chrome' };
+      const order = { product: 'drill', label: 'Thermal Vault Drill', refill: false, bulky: false, illicit: true, drop: 'drop_chrome' } as const;
       c.moving = [{ kind: 'moving_crate', origin: 'old_home', furniture: [{ id: 'locker', kind: 'tool_locker', value: 600 }], hidden: [], gear: [], cash: 0 }];
       atHome(h);
       const crate = createItem('moving_crate', me.pos);
@@ -123,6 +124,7 @@ export const stuckOrderScenarios: { name: string; run: (h: AgentHarness) => void
       h.sim.items.push(crate);
       me.slots = [null, null, null];
       giveItemToAgent(me, crate);
+      giveParcel(h.sim, order);
       me.activeSlot = me.slots.indexOf(crate.id);
       h.press('interact');
       expect(!c.moving?.length && c.placeableInventory.some((i) => i.kind === 'tool_locker'), `the crate should be unpacked: ${h.observe().events}`);

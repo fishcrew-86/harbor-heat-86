@@ -1,3 +1,5 @@
+import { ROOM_SOLID_ID } from './roomSolids';
+import { WAYFINDING_POST_ID } from './wayfindingPosts';
 import type { BuildingDef, CityConfig, RoadDef } from './types';
 import { isShopFurniture } from './exchangeShops';
 import { propColliderBox, type PropAssetId, type PropInstance } from './propLibrary';
@@ -182,6 +184,7 @@ interface CachedStreetLayout {
   pillars: CityConfig['pillars'];
   ramps: CityConfig['ramps'];
   bridges: CityConfig['bridges'];
+  tunnels: CityConfig['tunnels'];
   layout: StreetLayout;
 }
 const cache = new WeakMap<CityConfig['buildings'], CachedStreetLayout>();
@@ -200,7 +203,8 @@ export function streetLayout(city: CityConfig): StreetLayout {
     hit.decks === city.decks &&
     hit.pillars === city.pillars &&
     hit.ramps === city.ramps &&
-    hit.bridges === city.bridges
+    hit.bridges === city.bridges &&
+    hit.tunnels === city.tunnels
   ) {
     return hit.layout;
   }
@@ -212,6 +216,7 @@ export function streetLayout(city: CityConfig): StreetLayout {
     pillars: city.pillars,
     ramps: city.ramps,
     bridges: city.bridges,
+    tunnels: city.tunnels,
     layout,
   });
   return layout;
@@ -241,7 +246,8 @@ function buildLayout(city: CityConfig): StreetLayout {
       return rectOf(r.x, r.z, len[0], len[1], 2);
     }),
     // a shop's own furniture stands behind its walls: it takes no pavement from the people outside
-    ...city.props.filter((p) => !isShopFurniture(p.id) && !p.id.startsWith('wi_')).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
+    // and collision-only props change nothing about where the street dressing goes
+    ...city.props.filter((p) => !isShopFurniture(p.id) && !p.id.startsWith('wi_') && !p.id.startsWith(ROOM_SOLID_ID) && !p.id.startsWith(WAYFINDING_POST_ID)).map((p) => rectOf(p.x, p.z, p.width, p.depth, 1.2)),
   ];
   const circles: { x: number; z: number; r: number }[] = [
     ...city.freightNodes.map((n) => ({ x: n.x, z: n.z, r: n.radius + 2.5 })),
@@ -412,7 +418,12 @@ function buildLayout(city: CityConfig): StreetLayout {
     const x0 = bd.x + nx * hw;
     return [{ x0: Math.min(x0, x0 + nx * reach), x1: Math.max(x0, x0 + nx * reach), z0: bd.z - hd - wing, z1: bd.z + hd + wing }];
   });
-  const inHardKeepOut = (x: number, z: number) => keepOut.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
+  // ...and off the ramps: a pole would come up through the slope
+  const slopes: Rect[] = city.ramps.map((r) => {
+    const alongX = Math.abs(r.dirX) > Math.abs(r.dirZ);
+    return rectOf(r.x, r.z, alongX ? r.length : r.width, alongX ? r.width : r.length, 1);
+  });
+  const inHardKeepOut = (x: number, z: number) => keepOut.some((c) => Math.hypot(x - c.x, z - c.z) < c.r) || slopes.some((r) => inRect(r, x, z));
   const inKeepOut = (x: number, z: number) => inHardKeepOut(x, z) || shopFronts.some((r) => inRect(r, x, z));
   for (let i = props.length - 1; i >= 0; i--) {
     const lamp = props[i];
@@ -502,6 +513,23 @@ function buildLayout(city: CityConfig): StreetLayout {
       put(asset, x, n.baseY, z, a + Math.PI / 2, asset === 'pallet_stack' && rand() < 0.6 ? 1 : 0);
       placed.push({ x, z });
     }
+  }
+
+  // Nothing stands in a gate's opening. Moved last, and never dropped, so every other prop keeps its id and spot.
+  for (const { axis, at, from, to } of city.kerbGates ?? []) {
+    const across = axis === 'x' ? 'z' : 'x';
+    for (const p of props) {
+      if (p.asset === 'litter' || Math.abs(p[across] - at) > SIDEWALK_W + 1 || p[axis] < from || p[axis] > to) continue;
+      const past = p.asset === 'street_lamp' ? 1 : 3;
+      p[axis] = p[axis] - from < to - p[axis] ? from - past : to + past;
+    }
+  }
+
+  // A tunnel's openings come last: they take away what would stand in the hole, and everything else stays where it was
+  const holes = (city.tunnels ?? []).flatMap((t) => t.openings.map((o) => rectOf(o.x, o.z, o.width, o.depth, 1)));
+  if (holes.length) {
+    blockers.push(...holes);
+    props.splice(0, props.length, ...props.filter((p) => !holes.some((r) => inRect(r, p.x, p.z))));
   }
 
   const keep = { inRoad, inCanal, inWorld, buildingRects, blockers, circles };
