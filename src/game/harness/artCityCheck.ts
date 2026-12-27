@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import * as THREE from 'three';
 import type { PeerStatePacket } from '../net/roomSync';
-import type { ItemKind } from '../data/types';
+import type { AgentState, ItemEntity, ItemKind } from '../data/types';
 
 /**
  * Builds and batches the whole city with the real Blender models and fails if a painted mesh lost its colours,
@@ -229,3 +229,15 @@ const guard = createAgentRig(0xb9c4cc, 0xd5dce0);
 const before = guard.head.children.length;
 dressGuard(guard);
 expect(guard.head.children.length > before, 'a guard should wear a cap');
+
+// The first-person gun reaches with arms of its own (#650): a throw there stops the game from drawing too
+const { FpsGun } = await import('../render/fpsGun');
+const { GUNS } = await import('../data/gunConfig');
+const camera = new THREE.PerspectiveCamera();
+for (const kind of Object.keys(GUNS) as (keyof typeof GUNS)[]) {
+  const fps = new FpsGun();
+  const agent = { id: 'a', vel: { x: 0, y: 0, z: 0 }, aiming: false } as unknown as AgentState;
+  const gun = { id: 'g', kind } as ItemEntity;
+  for (let i = 0; i < 40; i++) fps.update({ camera, show: true, agent, gun, shotEvents: [], simSec: i / 60, dt: 1 / 60, bay: 1 });
+  expect(fps.visible, `the ${kind} should be up in first person`);
+}

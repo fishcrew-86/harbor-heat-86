@@ -3,7 +3,7 @@ import { GUNS } from '../data/gunConfig';
 import type { AgentState, GunItemKind, ItemEntity, ShotEvent } from '../data/types';
 import { copyNightGlow } from './atmosphere';
 import { crewArmParts, crewClothMaterial } from './crewMeshes';
-import { ELBOW_DROP, HAND_DROP, reachWithArm } from './entityMeshes';
+import { ELBOW_DROP, HAND_DROP, reachWithArm, WRIST_DROP } from './entityMeshes';
 import { createGunModel, gunModelKind, type GunKind, type GunModel } from './gunMeshes';
 
 /**
@@ -440,14 +440,15 @@ export class FpsGun {
     void crewArmParts(bay).then(
       (parts) => {
         if (this.armsBay !== bay) return;
-        const fill = (arm: THREE.Group, upper: THREE.BufferGeometry, fore: THREE.BufferGeometry) => {
-          const elbow = arm.userData.elbow as THREE.Group;
-          for (const joint of [arm, elbow]) for (const o of joint.children.filter((c) => (c as THREE.Mesh).isMesh)) joint.remove(o);
+        const fill = (arm: THREE.Group, upper: THREE.BufferGeometry, fore: THREE.BufferGeometry, hand: THREE.BufferGeometry) => {
+          const { elbow, wrist } = arm.userData as { elbow: THREE.Group; wrist: THREE.Group };
+          for (const joint of [arm, elbow, wrist]) for (const o of joint.children.filter((c) => (c as THREE.Mesh).isMesh)) joint.remove(o);
           arm.add(new THREE.Mesh(upper, crewClothMaterial()));
           elbow.add(new THREE.Mesh(fore, crewClothMaterial()));
+          wrist.add(new THREE.Mesh(hand, crewClothMaterial()));
         };
-        fill(this.arms.right, parts.upper_arm_r, parts.forearm_r);
-        fill(this.arms.left, parts.upper_arm_l, parts.forearm_l);
+        fill(this.arms.right, parts.upper_arm_r, parts.forearm_r, parts.hand_r);
+        fill(this.arms.left, parts.upper_arm_l, parts.forearm_l, parts.hand_l);
       },
       () => {}, // the stand-in arms stay
     );
@@ -467,7 +468,7 @@ export class FpsGun {
   }
 }
 
-/** A shoulder with an elbow, as on the third-person body, holding plain sleeves and a hand until the crew's load */
+/** A shoulder with an elbow and a wrist, as on the third-person body, holding plain sleeves and a hand until the crew's load */
 function makeArm(): THREE.Group {
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x3a4150, roughness: 0.8, flatShading: true });
   const skin = new THREE.MeshStandardMaterial({ color: 0xd9a27e, roughness: 0.8, flatShading: true });
@@ -479,9 +480,12 @@ function makeArm(): THREE.Group {
   const fore = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.3, 0.12), sleeve);
   fore.position.y = -0.15;
   const hand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.1, 0.095), skin);
-  hand.position.y = ELBOW_DROP - HAND_DROP;
-  elbow.add(fore, hand);
+  const wrist = new THREE.Group();
+  wrist.position.y = ELBOW_DROP - WRIST_DROP;
+  hand.position.y = WRIST_DROP - HAND_DROP;
+  wrist.add(hand);
+  elbow.add(fore, wrist);
   shoulder.add(upper, elbow);
-  shoulder.userData.elbow = elbow;
+  Object.assign(shoulder.userData, { elbow, wrist });
   return shoulder;
 }
