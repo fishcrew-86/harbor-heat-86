@@ -347,7 +347,7 @@ export class GameSimulation {
   public readonly fishing: Fishing;
   public readonly city: CityConfig;
   public elevators: Elevators;
-  public readonly tower = new TowerStations();
+  public readonly tower = new TowerStations(() => this.solidColliders);
   public readonly staticColliders: SolidBox[];
   /** Prop-library props: rigid ones block, light ones get knocked over by fast vehicles */
   public readonly props: PropField;

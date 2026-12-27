@@ -2736,9 +2736,13 @@ const scenarios: Scenario[] = [
       const court = site.nodes.courtroom;
       expect(Math.hypot(local.pos.x - court.x, local.pos.z - court.z) < 0.6, 'should reach Harbor County Courtroom');
       // 2. East side entrance -> courtroom
-      place(17.5, 0);
-      walk('side to courtroom', [[12, 0], [10, 2.0], [0, 2.0]]);
-      expect(local.insideBuildingId === site.id, 'east side entrance should lead inside City Hall');
+      const doorZ = site.nodes.side.z - shell.z;
+      for (const dz of [-1.3, 0, 1.3]) {
+        place(17.5, doorZ + dz);
+        walk(`side door, ${dz} m from its middle`, [[13.4, doorZ + dz]]);
+        expect(local.insideBuildingId === site.id, 'east side entrance should lead inside City Hall');
+      }
+      walk('side to courtroom', [[12, doorZ], [4, -6], [0, -5.8], [0, 2.0]]);
     },
   },
   {
