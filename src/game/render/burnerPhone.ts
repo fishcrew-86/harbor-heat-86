@@ -1,5 +1,6 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
+import { ITEM_TEMPLATES } from '../data/itemConfig';
 import { MEDALLION_PRICE, WANTED_PAY, type TaxiAction } from '../sim/taxi';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
@@ -298,7 +299,10 @@ export class BurnerPhone {
       const cabs = c.taxiMedallion
         ? cab('start', 'Night cab', 'Start', 'Sedan or coupe · carry passengers') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, 'Sedan or coupe · +1 Heat')
         : cab('buy', 'Drive a cab', money(MEDALLION_PRICE), 'Buy the license once · any sedan or coupe');
-      body = jobCard(s, this.city) + `<div class="bp-runs">${cabs}
+      const fleet = c.aiFleetCount || [...c.placedHideoutItems, ...c.placeableInventory].some((i) => i.kind === 'fleet_screen')
+        ? 'Your vans: hire them and pick their routes on the Fleet Screen at home.'
+        : `Hire drivers: order a Fleet Screen on your laptop · ${money(ITEM_TEMPLATES.fleet_screen.value)}`;
+      body = jobCard(s, this.city) + `<div class="bp-runs">${cabs}<p class="bp-fleet">${fleet}</p>
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>

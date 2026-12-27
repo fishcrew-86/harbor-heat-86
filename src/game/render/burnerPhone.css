@@ -85,7 +85,7 @@
 .bp-load em, .bp-load strong { text-align: right; }
 .bp-runs .bp-cab { border-color: #66efd0; margin: 0 0 5px; }
 .bp-cab span { grid-column: 1 / -1; }
-.bp-cab + header { margin-top: 10px; }
+.bp-runs .bp-fleet { margin: 6px 2px 12px; }
 .bp-load:disabled strong { color: inherit; }
 .bp-runs header { display: flex; align-items: center; justify-content: space-between; }
 .bp-runs button[data-action=truck] { padding: 5px 9px; color: #82f0dd; background: #19343d; }
