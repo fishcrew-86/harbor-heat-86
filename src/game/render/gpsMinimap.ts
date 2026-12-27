@@ -1,4 +1,4 @@
-import { GpsDirectory, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
+import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
 import { clampToEdge, type CrewMarker } from './crewMarkers';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
 import { fishingSpots } from '../sim/fishing';
@@ -498,6 +498,7 @@ export class GpsMinimap {
     }
     if (this.body.dataset.layer !== layer) {
       this.body.dataset.layer = layer;
+      this.fitFullMap();
       this.canvas.title = layer === 'interior' ? 'Interior floor plan' : this.canvas.getAttribute('aria-label')!;
       fitToWindow(this.overlay);
     }
@@ -594,8 +595,6 @@ export class GpsMinimap {
         canvas.style.bottom = vans ? 'clamp(80px, 100vh - 345px - min(43vw, 66vh) * 0.65, 26vh)' : '';
       }
     }
-    const width = canvas.width;
-    const height = canvas.height;
     const below = this.below = showsTunnels(city, player, this.below);
     const layer = this.resolveLayer(below);
     const opacities = layerOpacities(layer);
@@ -605,6 +604,7 @@ export class GpsMinimap {
       }
       this.syncLayerUI(layer);
     }
+    const { width, height } = canvas;
     if (this.open && layer === 'interior' && this.activeBuilding) {
       this.drawInteriorMap(this.activeBuilding, player, yaw, width, height);
       return;
@@ -818,7 +818,15 @@ export class GpsMinimap {
         }
         ctx.restore();
       }
-      const gates = city.bridges.filter((b) => b.kind === 'city_exit').map((b) => ({ x: mapX(b.x), y: mapZ(b.z) + 4 }));
+      const gates = city.bridges.filter((b) => b.kind === 'city_exit').map(bridge => {
+        const x = mapX(bridge.x);
+        const y = mapZ(bridge.z) + 4;
+        // Keep the bridge status clear of closely grouped search results.
+        const offset = this.directory.filtered && [0, -24, 24, -48, 48].find(d =>
+          y + d >= 10 && y + d <= height - 4 &&
+          !shown.some(p => Math.abs(p.x - x) < 36 && Math.abs(p.y - (y + d - 3)) < 18));
+        return { bridge, x, y: y + (offset || 0) };
+      });
       // no icon or bridge status over it
       const clear = (l: Rect) => !shown.some((m) => m.x > l.left - 6 && m.x < l.right + 6 && m.y > l.top - 6 && m.y < l.bottom + 6)
         && !gates.some((g) => g.x + 24 > l.left && g.x - 24 < l.right && g.y + 3 > l.top && g.y - 9 < l.bottom);
@@ -853,11 +861,8 @@ export class GpsMinimap {
       // exit bridge status, as the paper map had it
       ctx.font = '700 10px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      for (const bridge of city.bridges) {
-        if (bridge.kind !== 'city_exit') continue;
+      for (const { bridge, x, y } of gates) {
         const closed = closedBridges.includes(bridge.id);
-        const x = mapX(bridge.x);
-        const y = mapZ(bridge.z) + 4;
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#141127';
         // the bridges are too close together for words on a narrow map: a cross on the blocked ones
@@ -1292,13 +1297,15 @@ export class GpsMinimap {
       if (x < 0 || x > width || y < 0 || y > height) continue;
       if (!this.open && place.kind === 'tunnel') continue; // already drawn with vehicle clearance on the corner map
       if (this.own.some(m => Math.hypot(m.x - place.x, m.z - place.z) < 1)) continue;
-      if (isPinned(place, waypoint)) shown.unshift({ place, x, y });
-      else if (this.open && layer === 'tunnels' ? place.kind === 'tunnel' :
-        this.directory.show(place, level) && (!this.open || shouldShowPlace(place.kind, this.zoom, layer, false))) {
-        if (place.kind === 'tunnel') shown.unshift({ place, x, y });
-        else shown.push({ place, x, y });
-      }
+      const pinned = isPinned(place, waypoint);
+      const match = this.directory.matchesFilter(place);
+      if (!pinned && match === undefined && detailLevel(place.kind) > level) continue;
+      if (this.open && !shouldShowPlace(place.kind, this.zoom, layer, pinned, match)) continue;
+      if (pinned || place.kind === 'tunnel') shown.unshift({ place, x, y });
+      else shown.push({ place, x, y });
     }
+    // Nearby search results (e.g. pier and bank fishing) must both remain selectable.
+    if (this.open && this.directory.filtered) return shown;
     const spaced: ShownPlace[] = [];
     for (const p of shown) {
       if (!spaced.some(q => Math.hypot(q.x - p.x, q.y - p.y) < (this.open ? 21 : 18))) spaced.push(p);

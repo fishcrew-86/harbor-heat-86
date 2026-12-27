@@ -122,8 +122,12 @@ export class GpsDirectory {
     if (this.destination.textContent !== text) this.destination.textContent = text;
   }
 
-  show(p: GpsPlace, level: number) {
-    return this.matches ? this.matches.has(p) : detailLevel(p.kind) <= level;
+  get filtered(): boolean {
+    return this.matches !== undefined;
+  }
+
+  matchesFilter(p: GpsPlace): boolean | undefined {
+    return this.matches?.has(p);
   }
 
   reset() {

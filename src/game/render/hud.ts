@@ -957,9 +957,8 @@ export class GameHUD {
     const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? bottom : top) - cy) / uy : Infinity;
     const t = Math.min(tx, ty);
     const px = cx + ux * t;
-    const map = host.querySelector('.sr-gps') as HTMLElement | null;
-    const mapRect = map && !map.hidden ? map.getBoundingClientRect() : new DOMRect(-1000, -1000, 0, 0);
-    const py = clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), mapRect);
+    const corner = this.gpsCorner.getBoundingClientRect();
+    const py = clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), corner);
     const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
     this.edgeArrow.classList.remove('sr-edge-pin', 'sr-edge-side', 'sr-edge-pulse');
     this.edgeArrow.style.removeProperty('--pin-scale');
