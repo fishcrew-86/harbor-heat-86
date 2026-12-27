@@ -419,6 +419,7 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
   const inner = [...st.slice(0, 8), [3.5, 0.44, 0, 2.4]]; // the deck and the inside of the bulwark stop short of the stem
   const strakes = [0.2, 0.34, 0.47, 0.6, 0.72, 0.84, 1];
   for (const s of [-1, 1]) {
+    skin('paint_lo', 0, 1, -0.012, -0.012, s); // behind the planks, so no light shows between them
     skin('red_lo', 0, 0.15, 0, 0, s); skin('white', 0.15, 0.2, 0.012, 0.012, s);
     // clinker planks: each laps over the one below, with its edge in shadow
     for (const k of range(6)) { const top = k === 5; skin(top ? 'paint_trim' : 'paint', strakes[k] + 0.012, strakes[k + 1], 0.045, 0.004, s); skin('paint_lo', strakes[k], strakes[k] + 0.012, 0, 0.045, s); }
@@ -427,7 +428,7 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
     for (const x of [-3.5, -2.9, -2.3, -1.7, -1.1, -0.5, 2.45, 2.85]) box(g, 'slat', 0.07, 0.3, 0.05, x, 1.89, s * (width(x) - 0.12));
     path(g, 'slat_hi', st.map(([x, w, , y]) => [x, y + 0.025, s * Math.max(0.02, w - 0.03)]), 0.17, 0.06, [0, 0, 1]);
     path(g, 'slat', st.slice(0, 9).map((_, i) => at(i, 0.835, s, 0.045)), 0.07, 0.08, [0, 1, 0]);
-    for (const x of [-3.3, -2, -0.8]) box(g, 'ink', 0.24, 0.07, 0.03, x, 1.79, s * (width(x) + 0.005)); // scuppers
+    for (const x of [-3.3, -2, -0.8]) box(g, 'ink', 0.22, 0.07, 0.07, x, 1.86, s * (width(x) + 0.012)); // scuppers
     // old tyres on ropes for fenders, open in the middle
     for (const x of [-3, -1.1, 0.9]) {
       const z = s * (width(x) + 0.03), y = 1.05;
@@ -489,7 +490,7 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
   path(g, 'rope', range(29).map((i) => [-0.16 - (i % 2) * 0.015, 2.42 + Math.sin(i * TAU / 9) * (0.17 + i * 0.002), 0.42 + Math.cos(i * TAU / 9) * (0.12 + i * 0.002)]), 0.032);
   // foredeck: hatch, anchor and bitts
   box(g, 'slat', 0.62, 0.16, 0.66, 2.62, 1.83, 0, 0.015); box(g, 'cream', 0.54, 0.05, 0.58, 2.62, 1.93, 0, 0.01); box(g, 'metal_steel', 0.05, 0.04, 0.16, 2.4, 1.97, 0);
-  rod(g, 'slat', [3.2, 1.75, 0], [3.2, 2.5, 0], 0.12); rod(g, 'slat', [3.2, 2.36, -0.17], [3.2, 2.36, 0.17], 0.07); rod(g, 'metal_dark', [3.1, 2.52, 0.12], [3.95, 2.6, 0.1], 0.05); path(g, 'metal_dark', [[3.86, 2.36, 0.32], [4.0, 2.53, 0.1], [3.86, 2.4, -0.14]], 0.05);
+  rod(g, 'slat', [3.2, 1.75, 0], [3.2, 2.5, 0], 0.12); rod(g, 'slat', [3.2, 2.36, -0.17], [3.2, 2.36, 0.17], 0.07); rod(g, 'metal_dark', [3.1, 2.52, 0.12], [3.95, 2.6, 0.1], 0.05); path(g, 'metal_dark', [[3.76, 2.64, 0.33], [3.98, 2.61, 0.1], [3.76, 2.64, -0.13]], 0.05);
   // net drum across the stern, wound with net, floats along its edge
   for (const s of [-1, 1]) { path(g, 'metal_hyd', [[-3.62, 1.75, s * 0.78], [-3.2, 2.36, s * 0.78], [-2.78, 1.75, s * 0.78]], 0.08, 0.08); turned(g, 'metal_hyd', 'z', [-3.2, 2.36, s * 0.68], [[0, 0.44], [s * 0.04, 0.44]], 14); turned(g, 'metal_dark', 'z', [-3.2, 2.36, s * 0.73], [[0, 0.1], [s * 0.13, 0.1]], 8); }
   turned(g, 'net', 'z', [-3.2, 2.36, -0.67], [[0, 0.3], [0.14, 0.37], [0.3, 0.33], [0.47, 0.39], [0.66, 0.35], [0.85, 0.4], [1.02, 0.34], [1.18, 0.37], [1.34, 0.3]], 12);
