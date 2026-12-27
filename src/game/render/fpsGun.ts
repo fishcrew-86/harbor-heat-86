@@ -34,26 +34,29 @@ interface Hold {
   leftShoulder: [number, number, number];
   /** Aimed, the support hand moves here: the machine gun's ammo box hides it under the barrel, so it steadies the box */
   adsSupport?: [number, number, number];
-  /** Reloading: how far it comes up, and how far it rolls (radians) to turn the magazine well to the other hand (#653) */
-  reload?: { lift: number; roll: number };
+  /** Reloading: how far it comes up, how far it rolls (radians) to turn the magazine well to the other hand (#653), and
+   * how far it is held out */
+  reload?: { lift: number; roll: number; out?: number };
+  /** Where the other hand holds the magazine, from the magazine's own origin, when not just under it */
+  magHold?: [number, number, number];
   /** Aimed, where the shoulders go instead: wide apart, so the forearms come in from both bottom corners (#653) */
   adsShoulders?: { right: [number, number, number]; left: [number, number, number] };
 }
 // down the sights like Call of Duty: nearly head-on, close, both hands clasped high under the slide
-const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.5], adsPitch: 0, grip: [0, -0.03, -0.1], support: [0.03, -0.05, -0.085], leftShoulder: [-0.19, -0.38, -0.08],
+const PISTOL: Hold = { hip: [0.18, -0.21, -0.6], ads: [0, -0.102, -0.5], adsPitch: 0, grip: [0, -0.055, -0.1], support: [0.03, -0.085, -0.085], leftShoulder: [-0.19, -0.38, -0.08],
   adsShoulders: { right: [0.36, -0.4, -0.12], left: [-0.36, -0.4, -0.12] }, reload: { lift: 0.22, roll: -1.15 } };
 const LONG: Record<Exclude<GunKind, 'pistol'>, Hold> = {
   smg: { hip: [0.12, -0.165, -0.45], ads: [0, -0.127, -0.42], adsPitch: 0, support: [0.03, -0.01, 0.16], leftShoulder: [-0.1, -0.33, -0.2], reload: { lift: 0.17, roll: -0.95 } },
   bolt_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.125, -0.33], adsPitch: 0, support: [-0.02, -0.03, 0.27], leftShoulder: [-0.1, -0.3, -0.12], reload: { lift: 0.11, roll: 0.85 } },
   shotgun: { hip: [0.15, -0.2, -0.38], ads: [0, -0.091, -0.43], adsPitch: 0.08, support: [0.03, -0.02, 0.33], leftShoulder: [-0.1, -0.3, -0.14] },
-  assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], adsPitch: 0.045, support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12] },
+  assault_rifle: { hip: [0.15, -0.2, -0.38], ads: [0, -0.14, -0.33], adsPitch: 0.045, support: [0.015, -0.03, 0.26], leftShoulder: [-0.1, -0.3, -0.12], reload: { lift: 0.17, roll: -0.8, out: 0.2 }, magHold: [0.01, -0.2, 0.03] },
   // heavy: carried higher and further out than the rifles so both hands show, the support hand under the barrel shroud
   machine_gun: { hip: [0.15, -0.165, -0.46], ads: [0, -0.15, -0.4], adsPitch: 0, support: [0.045, -0.035, 0.26], leftShoulder: [-0.1, -0.3, -0.14],
-    adsShoulders: { right: [0.2, -0.38, -0.08], left: [-0.34, -0.38, -0.14] }, adsSupport: [0.15, -0.03, 0.1] },
+    adsShoulders: { right: [0.2, -0.38, -0.08], left: [-0.34, -0.38, -0.14] }, adsSupport: [0.165, -0.03, 0.1], magHold: [0.015, -0.2, 0] },
 };
 /** How far ahead of the grip each gun's muzzle (and so its front sight) is, from the models */
 const MUZZLE_Z: Record<GunKind, number> = { pistol: 0.203, smg: 0.206, shotgun: 0.666, bolt_rifle: 0.721, assault_rifle: 0.656, machine_gun: 0.782 };
-const RELOAD = { lift: 0.13, roll: -0.75 };
+const RELOAD: NonNullable<Hold['reload']> = { lift: 0.13, roll: -0.75 };
 const holdOf = (kind: GunKind): Hold => (kind === 'pistol' ? PISTOL : LONG[kind]);
 
 const RIGHT_SHOULDER: [number, number, number] = [0.2, -0.38, -0.08];
@@ -312,11 +315,11 @@ export class FpsGun {
     rot.y += (1 - e) * 0.35;
     // reloading: brought up and in, tipped so the magazine well turns to the other hand (the bolt rifle is fed from the
     // top, so it tips the other way)
-    const { lift, roll } = hold.reload ?? RELOAD;
+    const { lift, roll, out = 0 } = hold.reload ?? RELOAD;
     const tilt = hump(0, 0.2, 0.8, 1, reload);
     p.y += tilt * lift;
     p.x -= tilt * 0.13;
-    p.z += tilt * 0.05;
+    p.z += tilt * (0.05 - out);
     rot.x += tilt * 0.35;
     rot.z += tilt * roll;
     // the rifle's bolt and the shotgun's pump are worked after each shot (not while reloading)
@@ -417,6 +420,8 @@ export class FpsGun {
       const { drop, shown } = magDrop(reload);
       mag.position.y = (mag.userData.rest as THREE.Vector3).y - drop;
       mag.visible = shown;
+      const belt = m.part('belt');
+      if (belt) belt.visible = drop < 0.02; // it comes and goes with its box
     }
     // the shotgun loads shell by shell: the pump hand dips for each
   }
@@ -456,7 +461,8 @@ export class FpsGun {
       return support.clone().lerp(out, feeding);
     }
     const { drop } = magDrop(p);
-    const well = toView(mag.x, mag.y - 0.05 - drop, mag.z, new THREE.Vector3());
+    const [hx, hy, hz] = hold.magHold ?? [0, -0.05, 0];
+    const well = toView(mag.x + hx, mag.y + hy - drop, mag.z + hz, new THREE.Vector3());
     if (p < 0.2) return support.clone().lerp(well, step(0.08, 0.2, p));
     if (p < 0.38 || (p >= 0.62 && p < 0.78)) return well;
     if (p < 0.55) return well.clone().lerp(POUCH, p < 0.45 ? step(0.38, 0.45, p) : 1);
