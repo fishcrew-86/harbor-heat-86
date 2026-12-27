@@ -84,6 +84,9 @@ interface OrderAction {
  * other cargo. The order says it exists and the item says where it is; `order.carrier` follows the item, for the save.
  */
 export class StoreParcel {
+  /** What was in your hand when you picked the parcel up */
+  private heldBefore: string | null = null;
+
   constructor(private readonly sim: GameSimulation) {}
 
   private get order(): StoreOrder | undefined {
@@ -109,9 +112,16 @@ export class StoreParcel {
     return item;
   }
 
-  /** Takes the parcel out of the world, wherever it is */
+  /** Takes the parcel out of the world, wherever it is. Out of your hand, you hold what you held before it. */
   remove(): void {
-    for (const item of this.sim.items) if (isParcel(item) && !item.consumed) this.sim.removeFreight(item);
+    const me = this.sim.getLocalAgent();
+    for (const item of this.sim.items) {
+      if (!isParcel(item) || item.consumed) continue;
+      const inHand = me.slots[me.activeSlot] === item.id;
+      this.sim.removeFreight(item);
+      const before = me.slots.indexOf(this.heldBefore);
+      if (inHand && this.heldBefore && before >= 0) me.activeSlot = before;
+    }
   }
 
   /** Ends the order: unpacked, refunded or seized */
@@ -266,6 +276,7 @@ export class StoreParcel {
   private collect(o: StoreOrder, me: AgentState): void {
     const { sim } = this;
     const item = this.create(o);
+    this.heldBefore = me.slots[me.activeSlot];
     giveItemToAgent(me, item);
     me.activeSlot = me.slots.indexOf(item.id);
     o.carrier = me.id;

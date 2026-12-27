@@ -54,7 +54,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'first-time QA (#648): on foot at a dead-drop, a bulky order says to drive up, not just to bring a van',
+    name: 'first-time QA (#648): on foot at a dead-drop, a bulky order can be collected beside a parked van, and not from its seat',
     run: (h) => {
       const me = onFoot(h);
       h.sim.career.order = { product: 'printer_small', label: 'Small Printer', price: 1500, dirty: true, bulky: true, illicit: true, drop: 'drop_chrome', remaining: 0, carrier: null } as never;
@@ -65,10 +65,10 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.cheatTeleport(drop.x, drop.z, drop.y);
       van.pos = { x: drop.x + 3.5, y: drop.y, z: drop.z };
       const prompt = h.observe().prompt;
-      expect(prompt?.includes('drive up in a pickup, van or box truck'), `beside a parked van: ${prompt}`);
+      expect(prompt?.startsWith('[E] Collect Small Printer parcel'), `beside a parked van: ${prompt}`);
       van.driverId = me.id;
       me.vehicleId = van.id;
-      expect(h.observe().prompt?.startsWith('[E] Collect Small Printer'), 'in the van it can be collected');
+      expect(!h.observe().prompt?.startsWith('[E] Collect'), `from the seat it takes stepping out first: ${h.observe().prompt}`);
     },
   },
   {

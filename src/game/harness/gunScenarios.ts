@@ -357,7 +357,6 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
 
       const pistol = buy(h, 'sidearm');
       deliverFixture(h.sim, `suppressor:sidearm`);
-      me.activeSlot = me.slots.indexOf(pistol.id); // the parcel was in your hand (#672)
       expect(pistol.suppressor === 'fitted' && cash - career.dirtyCash === GUNS.sidearm.cost + GUNS.sidearm.suppressorCost!, 'the suppressor should be bought and fitted');
       career.heat = 0;
       const exposure = career.exposure;
