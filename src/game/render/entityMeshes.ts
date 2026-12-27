@@ -183,7 +183,7 @@ function hashColor(n: number): number {
 /** How far down the arm the elbow and the middle of the hand are */
 export const ELBOW_DROP = 0.335;
 export const HAND_DROP = 0.66;
-const WRIST_DROP = 0.6;
+export const WRIST_DROP = 0.6;
 /** The furthest a hand gets from the shoulder, with the elbow still a little bent */
 export const ARM_REACH = HAND_DROP - 0.015;
 

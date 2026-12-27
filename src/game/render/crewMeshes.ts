@@ -95,10 +95,12 @@ function loadLook(index: number): Promise<Parts> {
 /** The material every crew body shares (colours are painted onto the corners) */
 export const crewClothMaterial = (): THREE.MeshStandardMaterial => crewMaterial();
 
-/** The upper arms and forearms of this bay's crew member, each around its own joint, for the first-person hands (#650) */
-export async function crewArmParts(bay: number): Promise<Record<'upper_arm_l' | 'forearm_l' | 'upper_arm_r' | 'forearm_r', THREE.BufferGeometry>> {
+const ARM_PARTS = ['upper_arm_l', 'forearm_l', 'hand_l', 'upper_arm_r', 'forearm_r', 'hand_r'] as const;
+
+/** The arms and hands of this bay's crew member, each part around its own joint, for the first-person hands (#650) */
+export async function crewArmParts(bay: number): Promise<Record<(typeof ARM_PARTS)[number], THREE.BufferGeometry>> {
   const parts = await loadLook(crewLookIndex(bay));
-  return { upper_arm_l: parts.get('upper_arm_l')!, forearm_l: parts.get('forearm_l')!, upper_arm_r: parts.get('upper_arm_r')!, forearm_r: parts.get('forearm_r')! };
+  return Object.fromEntries(ARM_PARTS.map((name) => [name, parts.get(name)!])) as Record<(typeof ARM_PARTS)[number], THREE.BufferGeometry>;
 }
 
 /** Resolves once every crew body asked for so far has loaded or failed (for captures) */
