@@ -6,6 +6,9 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { computeCargoMassKg, formatCargoLoadGauge } from './cargoWeight';
 import { distXZ, querySupportSurface } from './math';
 
+/** Moving cargo and laptop parcels: nobody else can take these */
+export const cargoOwner = (item: ItemEntity): string | undefined => item.movingOwner ?? item.orderOwner;
+
 let itemCounter = 1;
 const USED_ITEM_SEC = 5;
 
@@ -52,7 +55,7 @@ export function tryPickupNearestItem(agent: AgentState, items: ItemEntity[], max
   let best: ItemEntity | null = null;
   let bestDist = maxRange;
   for (const item of items) {
-    if (item.movingOwner && item.movingOwner !== agent.id) continue;
+    if (cargoOwner(item) && cargoOwner(item) !== agent.id) continue;
     if (item.holderId || item.inVehicleTrunkId || item.consumed || skip?.(item)) continue;
     const d = distXZ(agent.pos, item.pos);
     if (d < bestDist && Math.abs(agent.pos.y - item.pos.y) < 2.2) {
@@ -150,7 +153,7 @@ export function loadOrUnloadVehicleTrunk(
   if (vehicle.trunkSlots.length > 0) {
     const itemId = vehicle.trunkSlots.at(-1)!;
     const item = items.find((i) => i.id === itemId);
-    if (item?.movingOwner && item.movingOwner !== agent.id) return { ok: false, message: 'Owner only.' };
+    if (item && cargoOwner(item) && cargoOwner(item) !== agent.id) return { ok: false, message: 'Owner only.' };
     if (item && giveItemToAgent(agent, item)) {
       vehicle.trunkSlots.pop();
       vehicle.cargoMassKg = computeCargoMassKg(vehicle, items);
@@ -199,7 +202,7 @@ export function unloadItemFromVehicleTrunk(
   const idx = vehicle.trunkSlots.indexOf(itemId);
   const item = idx >= 0 ? items.find((i) => i.id === itemId && !i.consumed) : undefined;
   if (!item) return { ok: false, message: 'That item is no longer in the trunk.' };
-  if (item.movingOwner && item.movingOwner !== agent.id) return { ok: false, message: 'Owner only.' };
+  if (cargoOwner(item) && cargoOwner(item) !== agent.id) return { ok: false, message: 'Owner only.' };
   if (!giveItemToAgent(agent, item)) return { ok: false, message: 'Hands are full (3/3).' };
   vehicle.trunkSlots.splice(idx, 1);
   return { ok: true, message: `Took ${item.label} from ${vehicle.label}.` };
@@ -213,6 +216,7 @@ export function handOffActiveItem(
   const active = getActiveItem(giver, items);
   if (!active) return { ok: false, reason: 'Nothing held to hand off.' };
   if (active.movingOwner) return { ok: false, reason: 'Moving cargo stays with its owner.' };
+  if (active.orderOwner) return { ok: false, reason: `The ${active.label} is your order. Unpack it at home.` };
   const targetSlot = getFirstEmptySlot(receiver);
   if (targetSlot === -1) return { ok: false, reason: `${receiver.name} has full hands.` };
 

@@ -7,6 +7,7 @@ import { HARBOR_CITY } from '../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { cleanGainToShow, paidSoFar } from '../modes/frontSafe';
 import type { SimSnapshot } from '../sim/simulation';
+import { isParcel } from '../sim/storeParcel';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
 import { itemHold, type ItemRig, type VehicleRig } from './entityMeshes';
 
@@ -603,7 +604,13 @@ export class FeedbackFx {
       const rig = itemRigs.get(item.id);
       if (!rig) continue;
       seen.add(item.id);
-      const memo = this.items.get(item.id);
+      let memo = this.items.get(item.id);
+      const taker = !memo && !item.consumed && item.holderId === localId && simSec > 1 && isParcel(item) ? agents.get(localId) : undefined;
+      if (taker) {
+        // a laptop order is only an item once it is in your hands (#672): it comes up from the Dead-Drop at your feet
+        const at = new THREE.Vector3(taker.pos.x + Math.sin(taker.yaw) * 0.8, taker.pos.y + 0.2, taker.pos.z + Math.cos(taker.yaw) * 0.8);
+        this.items.set(item.id, memo = { holderId: null, trunkId: null, world: at, rig });
+      }
       if (item.consumed) {
         if (memo) this.noteConsumed(memo, localId, agents, vehicles);
         this.items.delete(item.id);
@@ -752,7 +759,7 @@ export class FeedbackFx {
 
   /** Warm emissive lift on a cargo model (per-item materials), only touched when it changes. */
   private setGlow(id: string, rig: ItemRig, glow: number): void {
-    if (rig.syncPrinter || rig.syncRats || rig.gun) return; // hideout machines and guns share their paint and light themselves (#287, #331)
+    if (rig.syncPrinter || rig.syncRats || rig.gun || rig.ownLight) return; // hideout machines and guns share their paint and light themselves (#287, #331)
     const prev = this.lit.get(id) ?? -1;
     if (Math.abs(prev - glow) < 0.01) return;
     this.lit.set(id, glow);

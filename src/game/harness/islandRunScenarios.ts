@@ -159,13 +159,13 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
           z: Math.max(d.z - d.depth / 2 + 0.2, Math.min(d.z + d.depth / 2 - 0.2, at.z)),
         }));
         const [deck] = decks.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z));
+        me.slots = [null, null, null];
         h.cheatTeleport(deck.x, deck.z, deck.y);
         h.wait(0.2);
         expect(h.observe().prompt?.includes(`Open ${boat.label} Trunk`), `${boat.label}: the dock should offer its hold: ${h.observe().prompt}`);
-        me.slots = [null, null, null];
         h.cheatGiveItem('cyber_stash');
         me.activeSlot = 0;
-        h.press('interact');
+        if (!boat.trunkOpen) h.press('interact');
         h.press('interact');
         expect(boat.trunkSlots.length === 1 && !me.slots[0], `${boat.label}: the crate should go in`);
         h.press('interact');
