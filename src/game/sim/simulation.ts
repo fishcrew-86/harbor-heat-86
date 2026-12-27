@@ -4696,6 +4696,13 @@ export class GameSimulation {
       local.pos = resolveCityPlacementVec3(this.city, 'impound_counter');
       // face the lot, so the first thing you see is where your car is waiting
       local.yaw = Math.atan2(lv.pos.x - local.pos.x, lv.pos.z - local.pos.z);
+      if (impounded) {
+        this.setPinnedWaypoint({
+          label: `IMPOUND · Pay $${IMPOUND_FEE.toLocaleString()} for ${impounded.label}`,
+          x: local.pos.x,
+          z: local.pos.z,
+        });
+      }
     } else {
       // On-foot bust: Police also search the trunk of any personal owned vehicle parked within 24m
       for (const v of this.vehicles) {
@@ -4966,6 +4973,10 @@ export class GameSimulation {
     let bay = 0;
     while (this.vehicles.some((v) => v !== car && Math.hypot(v.pos.x - lot.x, v.pos.z - bayZ(bay)) < IMPOUND_BAY_SPACING / 2)) bay++;
     car.pos = { x: lot.x, y: lot.y, z: bayZ(bay) };
+    car.vel = { x: 0, y: 0, z: 0 };
+    car.speed = 0;
+    car.trunkOpen = false;
+    car.driverId = null;
     car.yaw = findPlacement(this.city.sites, this.city.placements.impound_lot)?.node.yaw ?? 0;
     car.impounded = true;
   }
