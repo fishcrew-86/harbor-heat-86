@@ -358,7 +358,7 @@ export function dressPoliceStation(group: THREE.Group): void {
   hangPrint(group, room, 'rota', 1.2, 0.95, -3, 2.4, -11.56, 0, 0x33475c);
   hangPrint(group, room, 'planner', 1.7, 1.1, -12.2, 2.6, -11.56, 0, 0x33475c);
   hangPrint(group, room, 'portrait', 0.8, 1.02, 4.2, 2.6, 11.56, Math.PI);
-  hangPrint(group, room, 'portrait', 0.8, 1.02, 5.3, 2.6, 11.56, Math.PI);
+  hangPrint(group, room, 'lighthouse', 0.73, 1.02, 5.3, 2.6, 11.56, Math.PI);
   hangPrint(group, room, 'staff', 1.1, 0.72, 5.6, 2.2, -11.56, 0, 0x33475c);
   hangPrint(group, room, 'safety', 0.9, 1.2, 9, 2.3, -11.56, 0, 0x33475c);
   room.art('room_noticeboard', 13.58, 1.5, -6.4, -Math.PI / 2, 1.3);
