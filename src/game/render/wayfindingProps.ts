@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CityConfig } from '../data/types';
+import { airDropBeacons, gasTotem, marshTrailGate, WAYFINDING_POST_ID, type WayfindingSpot } from '../data/wayfindingPosts';
 import { glowsAtNight } from './atmosphere';
-import { batchStaticMeshes } from './staticBatcher';
+import { batchStaticMeshes, fillsLater } from './staticBatcher';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 import airDropBeaconUrl from '../../assets/models/airDropBeacon.glb?url';
 import gasTotemUrl from '../../assets/models/gasTotem.glb?url';
@@ -10,7 +11,6 @@ import atmKioskUrl from '../../assets/models/atmKiosk.glb?url';
 import marshTrailGateUrl from '../../assets/models/marshTrailGate.glb?url';
 
 const REPLACED_LABELS = new Set(['AIR DROP', 'SOUTH MARSH', 'ATM', 'GAS']);
-const DROP_SITE_IDS = ['smuggle_drop_lighthouse', 'smuggle_drop_cay', 'smuggle_drop_rocky'];
 const GLOW_MATERIALS: Record<string, { color: number; day: number; night: number }> = {
   amber_glow: { color: 0xffb336, day: 0.22, night: 1.0 },
   crt_glow: { color: 0x4ef59e, day: 0.35, night: 0.85 },
@@ -23,7 +23,7 @@ export function isReplacedByBakuWayfinding(label: string): boolean {
 }
 
 export function isReplacedWayfindingProp(propId: string): boolean {
-  return propId === 'night_owl_atm';
+  return propId === 'night_owl_atm' || propId.startsWith(WAYFINDING_POST_ID);
 }
 
 const loader = new GLTFLoader();
@@ -70,11 +70,12 @@ function applyMaterialTreatment(root: THREE.Object3D): void {
   });
 }
 
-function mountModel(parent: THREE.Group, url: string, x: number, y: number, z: number, yaw: number): void {
+function mountModel(parent: THREE.Group, url: string, { x, z, baseY, yaw, scale }: WayfindingSpot): void {
   const anchor = new THREE.Group();
-  anchor.position.set(x, y, z);
+  anchor.scale.setScalar(scale);
+  anchor.position.set(x, baseY, z);
   anchor.rotation.y = yaw;
-  parent.add(anchor);
+  parent.add(fillsLater(anchor));
   void loadTemplate(url).then((template) => {
     if (!template) return;
     const instance = template.clone(true);
@@ -97,30 +98,21 @@ export function buildBakuWayfindingProps(city: CityConfig): THREE.Group {
   group.name = 'baku_wayfinding_props';
 
   // 1. Air-drop beacons beside offshore island drop pads
-  for (const siteId of DROP_SITE_IDS) {
-    const site = city.sites.find((s) => s.id === siteId);
-    const drop = site?.nodes.drop;
-    if (!drop) continue;
-    mountModel(group, airDropBeaconUrl, drop.x - 3.6, drop.baseY, drop.z + 3.2, -Math.PI / 2);
-  }
+  for (const spot of airDropBeacons(city)) mountModel(group, airDropBeaconUrl, spot);
 
   // 2. Retro roadside gas station price totem beside Marsh Road Gas canopy
-  const canopy = city.decks.find((d) => d.id === 'marsh_gas_canopy');
-  if (canopy) {
-    mountModel(group, gasTotemUrl, canopy.x - 9.5, 0, canopy.z - 13.5, -Math.PI / 2);
-  }
+  const totem = gasTotem(city);
+  if (totem) mountModel(group, gasTotemUrl, totem);
 
   // 3. 1980s walk-up ATM kiosk replacing the plain grey Night Owl box
   const atmProp = city.props.find((p) => p.id === 'night_owl_atm');
   if (atmProp) {
-    mountModel(group, atmKioskUrl, atmProp.x, atmProp.baseY, atmProp.z, 0);
+    mountModel(group, atmKioskUrl, { id: atmProp.id, x: atmProp.x, z: atmProp.z, baseY: atmProp.baseY, yaw: 0, scale: 1 });
   }
 
-  // 4. Weathered timber trailhead gate centered over the primary South Marsh dirt track entry
-  const marshSign = (city.wayfindingSigns ?? []).find((s) => s.label.trim().toUpperCase() === 'SOUTH MARSH');
-  if (marshSign) {
-    mountModel(group, marshTrailGateUrl, marshSign.pos.x + 5.5, marshSign.baseY, marshSign.pos.z, marshSign.yaw);
-  }
+  // 4. Weathered timber trailhead gate over the South Marsh dirt track, a foot on either side of it
+  const gate = marshTrailGate(city);
+  if (gate) mountModel(group, marshTrailGateUrl, gate);
 
   return group;
 }

@@ -28,7 +28,7 @@ function makeObserver(pos: Vec3, yaw = 0, isPolice = true): AgentState {
     masked: false,
     slots: [null, null, null],
     activeSlot: 0,
-    utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false },
+    utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
   } as unknown as AgentState;
 }
 

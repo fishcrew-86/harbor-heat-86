@@ -61,3 +61,31 @@ export function clearLongGunPose(rig: AgentRig): void {
 export function foldBipod(gun: GunModel): void {
   for (const leg of ['bipod_l', 'bipod_r']) gun.root.getObjectByName(leg)?.rotation.set(Math.PI / 2, 0, 0);
 }
+
+/** The pistol mesh's barrel points along its +Z with the grip below; in the arm's frame the hand points along -Y from the elbow. */
+export const GUN_IN_HAND = new THREE.Matrix4().compose(
+  new THREE.Vector3(0, -0.398, 0.03),
+  new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2),
+  new THREE.Vector3(1, 1, 1)
+);
+const inHand = new THREE.Matrix4();
+const unscaled = new THREE.Vector3();
+
+/** Puts a pistol in the right hand. Call after the rig has its pose; `gun` is placed in world space. */
+export function holdPistol(rig: AgentRig, gun: THREE.Object3D): void {
+  const elbow = rig.rightArm.userData.elbow as THREE.Group;
+  elbow.updateWorldMatrix(true, false);
+  inHand.multiplyMatrices(elbow.matrixWorld, GUN_IN_HAND).decompose(gun.position, gun.quaternion, unscaled);
+}
+
+/** After a shot the gun stays raised this long (seconds) even without holding aim. */
+export const RAISED_AFTER_SHOT_SEC = 0.7;
+/** The slide snaps back, then runs forward more slowly (seconds from the shot) */
+const SLIDE_BACK_SEC = 0.03;
+const SLIDE_HOME_SEC = 0.15;
+
+/** `age` is the time since the shot. An empty magazine leaves the slide locked back. */
+export function cycleSlide(gun: GunModel, age: number, empty: boolean): void {
+  const back = age < SLIDE_BACK_SEC ? age / SLIDE_BACK_SEC : empty ? 1 : 1 - (age - SLIDE_BACK_SEC) / (SLIDE_HOME_SEC - SLIDE_BACK_SEC);
+  gun.cycle(THREE.MathUtils.clamp(back, 0, 1));
+}

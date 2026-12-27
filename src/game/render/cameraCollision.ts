@@ -70,11 +70,19 @@ export function createCameraCollisionWorld(
 /** How far below a surface the lens may already be and still be lifted back onto it (a sagging boom on a ramp) */
 const LENS_GROUND_TOLERANCE = 0.3;
 
-/** Underside of the lowest solid directly above (x, z) that starts higher than y, or Infinity in the open. */
-export function ceilingAbove(world: CameraCollisionWorld, x: number, z: number, y: number): number {
+/** Underside of the lowest solid over any part of the line between two points that starts higher than y, or Infinity. */
+export function ceilingOver(world: CameraCollisionWorld, from: { x: number; z: number }, to: { x: number; z: number }, y: number): number {
   let best = Infinity;
   for (const b of world.getColliders()) {
-    if (b.minY > y && b.minY < best && x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) best = b.minY;
+    if (b.minY <= y || b.minY >= best) continue;
+    let t0 = 0, t1 = 1;
+    for (const [a, d, lo, hi] of [[from.x, to.x - from.x, b.minX, b.maxX], [from.z, to.z - from.z, b.minZ, b.maxZ]]) {
+      if (Math.abs(d) < 1e-6) { if (a < lo || a > hi) t1 = -1; continue; }
+      const p = (lo - a) / d, q = (hi - a) / d;
+      t0 = Math.max(t0, Math.min(p, q));
+      t1 = Math.min(t1, Math.max(p, q));
+    }
+    if (t0 <= t1) best = b.minY;
   }
   return best;
 }

@@ -1,13 +1,16 @@
+import { QUICK_CARD } from '../data/controls';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
+import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { parcelIsPinned, parcelStep } from '../sim/storeParcel';
 import { streetOrderQuote } from '../sim/streetOrders';
 import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
@@ -26,6 +29,7 @@ import type {
   UtilityToolId,
   PrinterStatus,
 } from '../data/types';
+import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWeight';
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -163,6 +167,7 @@ const BELT_ICONS: Record<UtilityToolId, { name: string; path: string }> = {
   keycard: { name: 'CARD', path: 'M1 2.5 H11 V9.5 H1 Z M2 4 H10 V5 H2 Z M2 7 H5 V8.2 H2 Z' },
   jammer: { name: 'JAM', path: 'M2 6 H10 V11 H2 Z M5.4 1 H6.6 V6 H5.4 Z M3.5 2.5 Q6 0.3 8.5 2.5 L8 3 Q6 1.4 4 3 Z' },
   drill: { name: 'DRILL', path: 'M1 3 H7 V7 H1 Z M3 7 H5 L5.6 11 H2.4 Z M7 4.2 H9 V5.8 H7 Z M9 4.6 H11.5 V5.4 H9 Z' },
+  cutters: { name: 'CUT', path: 'M2 1 L6 5 L10 1 L10.6 2 L7 6.2 L9.6 11 L8 11.4 L6 7.4 L4 11.4 L2.4 11 L5 6.2 L1.4 2 Z' },
 };
 
 /**
@@ -223,6 +228,10 @@ export class GameHUD {
   private bottomRight: HTMLDivElement;
   private promptEl: HTMLDivElement;
   private printerCardEl = document.createElement('div');
+  /** Seconds until the Gem Exchange's bell (#558), and the flash and arrow of being shot */
+  private storeAlarmEl = document.createElement('div');
+  private hurtEl = document.createElement('div');
+  private hurts: number | undefined;
   private keyHints: HTMLDivElement;
   private helpModal: HTMLDivElement;
   public readonly phone: BurnerPhone;
@@ -323,6 +332,10 @@ export class GameHUD {
     this.printerCardEl.className = 'sr-printer-card';
     this.root.append(this.promptEl, this.printerCardEl);
 
+    this.storeAlarmEl.className = 'sr-store-alarm';
+    this.hurtEl.className = 'sr-hurt';
+    this.root.append(this.hurtEl, this.storeAlarmEl);
+
     // Bottom-Left: 3 Physical Hand Slots + Utility Belt
     this.bottomLeft = document.createElement('div');
     this.bottomLeft.className = 'sr-panel sr-bottom-left';
@@ -401,21 +414,9 @@ export class GameHUD {
         <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
       </div>
       <div class="sr-help-grid">
-        <div><b>W / S / A / D</b></div><div>Drive / Steer · On foot: Walk + Strafe, Mouse to look (click the game once to capture the mouse, on foot and driving; Esc to release)</div>
-        <div><b>ALT (hold)</b></div><div>Driving: look around with the mouse; let go and the camera swings back behind the car</div>
-        <div><b>F11</b></div><div>Full screen: keeps browser shortcuts (Ctrl+W, Alt, Tab) out of the game. Hold Esc to leave</div>
-        <div><b>SPACE / SHIFT</b></div><div>Handbrake Drift (Shift does nothing in a car) · On foot: Jump / Sprint</div>
-        <div><b>Left / Right Mouse</b></div><div>On foot: Fire the gun in hand, hold for automatics (draws it from another slot) / Hold to Aim over the shoulder</div>
-        <div><b>R / Q</b></div><div>On foot with a gun: Reload / Fit or remove its suppressor</div>
-                <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, and every item or counter you can use. Press [E] again for its main button, Esc to close</div>
-        <div><b>G</b></div><div>Drop / Toss held item</div>
-        <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
-        <div><b>X</b></div><div>Hold to mask up for weapons and heists. Remove inside your hideout.</div>
-        <div><b>P / M / B</b></div><div>Burner Phone [P] · GPS World Map [M] · Place hideout items [B]</div>
-        <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
-        <div><b>, / .</b></div><div>In a vehicle: Previous / Next radio station. Volume is on the phone, under Radio</div>
+        ${QUICK_CARD.map((r) => `<div><b>${r.keys.join(' / ')}</b></div><div>${r.does}</div>`).join('')}
       </div>
-      <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (East Waterfront)!</div>
+      <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (Neon Pier Docks, the star on your map)!</div>
     `;
     this.root.appendChild(this.helpModal);
     this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
@@ -573,6 +574,7 @@ export class GameHUD {
     const run = snap.career.activeSmuggleRun;
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
+    const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
     if (street) {
       objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
@@ -617,6 +619,12 @@ export class GameHUD {
     } else if (this.deliveryBeat) {
       objKicker = 'FREIGHT';
       objMain = this.deliveryBeat === 'unloading' ? 'Unloading…' : '<b>Delivered</b>';
+      objTone = 'job';
+    } else if (parcel) {
+      // a laptop order on its way home (#672)
+      objKicker = `YOUR ORDER${parcel.car ? ` · IN YOUR ${parcel.car.toUpperCase()}` : ''}`;
+      objMain = `${esc(parcel.text)} <b>${esc(parcel.spot)}</b>`;
+      objSub = `${esc(parcel.name)}${snap.career.order?.illicit ? ' · illicit' : ''}`;
       objTone = 'job';
     } else if (wp) {
       objKicker = 'WAYPOINT';
@@ -705,7 +713,7 @@ export class GameHUD {
     const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
     const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
-    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">SAFE $${hiddenStash.toLocaleString()}</span>`);
+    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">HIDDEN $${hiddenStash.toLocaleString()}</span>`);
 
     const walletKey = `${snap.career.cleanCash}|${snap.career.dirtyCash}|${snap.career.bankCash}|${hiddenStash}|${openStash}|${debt}`;
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
@@ -759,6 +767,18 @@ export class GameHUD {
       this.promptEl.style.opacity = '0';
     }
 
+    const alarmSec = snap.storeAlarmSec;
+    this.storeAlarmEl.style.display = alarmSec === null ? 'none' : 'flex';
+    if (alarmSec !== null) setHtml(this.storeAlarmEl, `<span>ALARM IN</span><b>${Math.ceil(alarmSec)}</b>`);
+    const { hurts = 0, hurtFrom, pos, yaw } = snap.localAgent;
+    if (this.hurts !== undefined && hurts > this.hurts && hurtFrom) {
+      const turn = yaw - Math.atan2(hurtFrom.x - pos.x, hurtFrom.z - pos.z); // clockwise on screen from straight ahead
+      setHtml(this.hurtEl, `<i style="transform:rotate(${turn.toFixed(2)}rad)"></i>`);
+      this.hurtEl.getAnimations().forEach((a) => a.cancel());
+      this.hurtEl.animate([{ opacity: 1 }, { opacity: 0.85, offset: 0.35 }, { opacity: 0 }], { duration: 900 });
+    }
+    this.hurts = hurts;
+
     // Bottom-Left: single compact row with dedicated [X] MASK indicator and nowrap hand slots
     const itemMap = new Map<string, ItemEntity>(snap.items.map((i) => [i.id, i]));
     const slotHtml = snap.localAgent.slots
@@ -774,10 +794,10 @@ export class GameHUD {
       })
       .join('');
 
-    const { mullet, bass, butterfly } = snap.career.fish;
+    const catches = snap.career.catches;
     const beltSvg = (k: UtilityToolId) => `<svg class="sr-belt-ico" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="${BELT_ICONS[k].path}"/></svg>`;
     const beltBadges = (Object.keys(snap.localAgent.utilityBelt) as UtilityToolId[])
-      .filter((k) => k !== 'mask' && snap.localAgent.utilityBelt[k] && BELT_ICONS[k])
+      .filter((k) => k !== 'mask' && snap.localAgent.utilityBelt[k] && BELT_ICONS[k] && !(k === 'drill' && snap.drillOut)) // it's on the safe (#558)
       .map((k) => `<span class="sr-belt-chip" title="${BELT_ICONS[k].name}">${beltSvg(k)}${BELT_ICONS[k].name}</span>`)
       .join('');
     const maskChip = `<span class="sr-mask-chip ${snap.localAgent.masked ? 'sr-mask-on' : ''}" title="Hold [X] to ${snap.localAgent.masked ? 'remove mask inside hideout' : 'mask up'}">${beltSvg('mask')}HOLD <kbd>X</kbd> MASK</span>`;
@@ -785,7 +805,7 @@ export class GameHUD {
     // Hands can't be used in a car or while placing hideout items
     this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle) || isPlacement);
     setHtml(this.bottomLeft, `
-      <div class="sr-hands-meta">${maskChip}${beltBadges ? `<span class="sr-belt">${beltBadges}</span>` : ''}${mullet + bass + butterfly ? `<span class="sr-catch">M ${mullet} · B ${bass} · ★ ${butterfly}</span>` : ''}</div>
+      <div class="sr-hands-meta">${maskChip}${beltBadges ? `<span class="sr-belt">${beltBadges}</span>` : ''}${catches.length ? `<span class="sr-catch">Catch ${catches.length} fish · $${saleValue(snap.career).toLocaleString()}</span>` : ''}</div>
       <div class="sr-slots">${slotHtml}</div>
     `);
 
@@ -796,7 +816,7 @@ export class GameHUD {
       const kmh = Math.round(Math.abs(v.speed) * 3.6);
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
-      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3;
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED * computePlaneCargoFactors(computeCargoLoadRatio(v)).stallSpeedScale + 3; // a load stalls sooner
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
@@ -1151,6 +1171,11 @@ export class GameHUD {
       .sr-btn-active { background: #ffd23f; color: #1c1030; }
       .sr-btn-sm { padding: 4px 7px; font-size: 11px; }
       .sr-btn-gold { background: #ffd23f; color: #1c1030; }
+      .sr-store-alarm { position: absolute; top: 116px; left: 50%; transform: translateX(-50%); display: none; align-items: baseline; gap: 12px; background: #8f1712; border-left: 5px solid #ffd166; color: #fff3dd; padding: 5px 16px; font: 800 15px/1 var(--hh-label); letter-spacing: 0.08em; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
+      .sr-store-alarm b { font-size: 30px; min-width: 1.2em; text-align: center; font-variant-numeric: tabular-nums; }
+      .sr-hurt { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(190,20,16,0.55) 100%); }
+      .sr-hurt i { position: absolute; left: calc(50% - 60px); top: calc(50% - 170px); width: 120px; height: 340px; }
+      .sr-hurt i::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 44px; background: #ff2a1c; clip-path: polygon(50% 0, 100% 100%, 50% 55%, 0 100%); }
       .sr-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(17, 10, 31, 0.97); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); border-radius: 0; padding: 14px 16px; box-shadow: 6px 6px 0 rgba(5,2,10,0.6), 0 0 0 100vmax rgba(0,0,0,0.45); font-family: var(--hh-label); }
       .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; }
       @media (max-width: 960px) {
