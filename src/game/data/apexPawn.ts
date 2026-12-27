@@ -19,7 +19,7 @@ export function pawnShop(hw: number, hd: number, words: string): Pick<WalkIn, 'p
   const office = LOAN_OFFICE.half;
   return {
     walls: [-office, office].map((at) => ({ along: 'z' as const, at, from: hd - LOAN_OFFICE.deep, to: hd })),
-    lamps: [[-5.4, -4.6], [5.4, -4.6], [-5.4, 2.4], [5.4, 2.4], [0, -1.4], [0, hd - 3.4]],
+    lamps: [[-5.4, -4.6], [5.4, -4.6], [-5.4, 2.4], [5.4, 2.4], [0, hd - 3.4]],
     pieces: [
       // the till, with a case either side of it and the staff side behind
       { kind: 'pawn_till', x: 6.6, z: 0, turn: 3 },
@@ -27,13 +27,15 @@ export function pawnShop(hw: number, hd: number, words: string): Pick<WalkIn, 'p
       { kind: 'stool', x: 7.55, z: 0.9, turn: 3 }, right('electronics', 0, { len: 4.8 }), right('safe', 3.6), right('files', -3.8, { len: 1.6 }),
       // televisions down the left wall, computers and cases on the floor
       left('electronics', -3.4, { len: 4.8 }), left('electronics', 2, { len: 4.8 }),
-      { kind: 'showcase', x: -4.82, z: -3, turn: 1 }, { kind: 'showcase', x: -5.58, z: -3, turn: 3 },
-      ...[-1, 1].flatMap((s): Piece[] => [1.2, 2.76].map((z): Piece => ({ kind: 'terminal', x: -5.2 + s * 0.44, z, turn: s > 0 ? 1 : 3 }))),
+      { kind: 'showcase', x: -4.02, z: -3, turn: 1 }, { kind: 'showcase', x: -4.78, z: -3, turn: 3 },
+      ...[-1, 1].flatMap((s): Piece[] => [1.2, 2.76].map((z): Piece => ({ kind: 'terminal', x: -4.4 + s * 0.44, z, turn: s > 0 ? 1 : 3 }))),
       // the back wall
       { kind: 'loan_desk', x: 0, z: hd - 2.3, turn: 2 }, back('safe', 1.85), back('files', -1.65, { len: 1.5 }),
       back('workbench', -4.7, { action: 'Look at the repairs', text: 'A stripped-down video recorder. The ticket says "Ready Tuesday". No year.' }), back('lockers', -7.8, { len: 2.4 }),
       back('amps', 5.2, { len: 3.6 }), back('keyboard', 8.3),
       shown('showcase', -5.4, { len: 3 }), shown('keyboard', -8.2), shown('bicycle', 4.6), shown('amps', 7.8, { len: 1.7, dep: 0.5 }),
+      // and what won't fit anywhere else
+      { kind: 'rack', x: 5.4, z: 5.5, turn: 2 }, left('cabinet', 5.8), { kind: 'showcase', x: 4.7, z: -5.3, turn: 2, len: 2 },
     ],
   };
 }

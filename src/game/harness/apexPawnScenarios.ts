@@ -19,7 +19,8 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const { city, career: c } = h.sim, front = frontOf(h);
       Object.assign(c, { ownedFrontIds: [], cleanCash: 0, bankCash: front.costClean, dirtyCash: 0, heat: 0 });
       if (h.sim.getLocalVehicle()) h.press('enter_exit');
-      const trip = h.goto(ID, { timeoutSec: 240 });
+      h.goto(front.buildingId, { timeoutSec: 240 }); // the autopilot knows a building's door, then the till is a straight walk
+      const trip = h.goto(ID, { timeoutSec: 30 });
       const me = h.sim.getLocalAgent();
       expect(trip.status === 'arrived' && me.insideBuildingId === front.buildingId, `should walk in to the till: ${JSON.stringify(trip)}, inside ${me.insideBuildingId}`);
       Object.assign(c, { cleanCash: 0, bankCash: front.costClean, dirtyCash: 2000, heat: 0 });

@@ -104,7 +104,7 @@ function shopfront(b: BuildingDef): THREE.Group {
     cyl(gold, 0.018, 5.05 - y, -2.75, (5.05 + y) / 2, z, 'y', 6);
   }
   // neon in the windows
-  for (const [text, color, w, x] of [['OPEN', 0x4ae0d0, 1.3, -7.6], ['WE BUY GOLD', 0xffb43c, 1.9, -4]] as const) {
+  for (const [text, color, w, x] of [['OPEN', 0x4ae0d0, 1.3, -6.54], ['WE BUY GOLD', 0xffb43c, 1.66, -4.76]] as const) {
     const sign = createNeonSign(text, color, w);
     sign.position.set(x, 2.32, -0.42);
     g.add(sign);
@@ -169,8 +169,8 @@ function paintedWall(b: BuildingDef): THREE.Group {
     // brushwork worn away by forty years of weather, the same every time
     ctx.fillStyle = 'rgba(190,181,168,0.32)';
     for (let i = 0; i < 260; i++) ctx.fillRect((i * 397) % w, (i * 151) % h, 2 + (i % 5) * 3, 1 + (i % 3));
-  }, 8.6, 2.5, 0, 2.25, 0.03, [0.05, 0.22]);
-  for (const x of [-2.8, 2.8]) {
+  }, 8.6, 2.5, -3.6, 2.25, 0.03, [0.05, 0.22]);
+  for (const x of [-6.4, -0.8]) { // clear of the fire escape
     kit.box(kit.std(0x24262a, 0.7), 0.05, 0.05, 0.5, x, 3.72, 0.25);
     kit.box(kit.glow(BULB, BULB, 0.4, 1.8), 0.34, 0.06, 0.14, x, 3.68, 0.5);
   }
