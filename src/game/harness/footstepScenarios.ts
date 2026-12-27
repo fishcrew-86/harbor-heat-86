@@ -1,6 +1,7 @@
 import type { CityConfig, Vec3 } from '../data/types';
 import { resolveCityPlacementVec3 } from '../data/sites';
-import { FootstepTracker, Footsteps, footSurfaceAt, gaitFor, heardAt, localWalker, peerWalker, type FootSurface } from '../audio/footsteps';
+import { FootstepTracker, Footsteps, FOOT_SURFACES, footSurfaceAt, gaitFor, heardAt, localWalker, peerWalker, type FootSurface } from '../audio/footsteps';
+import { finishStep } from '../audio/footstepCharacter';
 import { stridePhase } from '../render/crewPose';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { getContainingInteriorBuilding, querySupportSurface } from '../sim/math';
@@ -12,7 +13,7 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
-interface Heard { t: number; sfx: string; volume: number; phase: number }
+interface Heard { t: number; sfx: string; volume: number; phase: number; pan: number }
 
 /** Plays the real sim tick by tick and records what the footstep player would play */
 function listen(h: AgentHarness) {
@@ -21,7 +22,7 @@ function listen(h: AgentHarness) {
   let t = 0;
   const tick = () => {
     const me = h.sim.getLocalAgent();
-    feet.update([localWalker(me, Boolean(h.sim.rideAlong.ride))], me.pos, (sfx, volume) => heard.push({ t, sfx, volume, phase: stridePhase(me.walkPhase) }));
+    feet.update([localWalker(me, Boolean(h.sim.rideAlong.ride))], me.pos, (sfx, volume, pan = 0) => heard.push({ t, sfx, volume, pan, phase: stridePhase(me.walkPhase) }));
     t += TICK_DT;
   };
   return {
@@ -63,7 +64,8 @@ function checkGait(h: AgentHarness, input: HoldInput, gait: 'walk' | 'sprint', s
   const got = steps(ear.heard);
   const want = expectedRate(speed) * 3;
   expect(Math.abs(got.length - want) <= 1.5, `${gait}: ${got.length} steps in 3 s, the walk cycle makes ${want.toFixed(1)}`);
-  expect(got.every((e) => e.sfx === `step_pavement_${gait}`), `${gait} on the bridge deck should be step_pavement_${gait}: ${[...new Set(got.map((e) => e.sfx))].join(', ')}`);
+  expect(got.every((e, i) => e.sfx.startsWith(`step_pavement_${gait}_`) && (i === 0 || e.sfx !== got[i - 1].sfx)), `${gait} on the bridge deck should be step_pavement_${gait}, left and right in turn: ${[...new Set(got.map((e) => e.sfx))].join(', ')}`);
+  expect(got.every((e) => (e.sfx.endsWith('_left') ? e.pan < 0 : e.pan > 0)), `${gait}: the left foot should be heard on the left, the right on the right`);
   const gaps = got.slice(1).map((e, i) => e.t - got[i].t);
   const even = 1 / expectedRate(speed);
   expect(gaps.every((g) => Math.abs(g - even) < 0.03), `${gait}: steps should come every ${even.toFixed(3)} s, got ${gaps.map((g) => g.toFixed(3)).join(' ')}`);
@@ -145,20 +147,52 @@ export const footstepScenarios: { name: string; run: (h: AgentHarness) => void }
         ['the pawn shop floor', inside(city, 'bldg_front_pawn'), 'wood'],
         ["the fence's back room (Site bldg_fence)", resolveCityPlacementVec3(city, 'fence'), 'wood'],
         ['the bank counter (Site)', resolveCityPlacementVec3(city, 'bank_counter'), 'tile'],
+        ['the bait shop at the docks (boards)', inside(city, 'docks_bait'), 'wood'],
+        ['the docks diner (tiles)', inside(city, 'docks_diner'), 'tile'],
         ['the police precinct', inside(city, 'bldg_police_hq'), 'tile'],
         ['a hideout garage bay', inside(city, 'bldg_hideout_bay1'), 'pavement'],
         ['a private hangar', inside(city, 'private_hangar_1'), 'metal'],
       ];
       const stairs = city.ramps.find((r) => r.stairs && r.id.includes('escape'));
       if (stairs) want.push(['a fire escape stair', { x: stairs.x, y: (stairs.baseY + stairs.topY) / 2, z: stairs.z }, 'metal']);
-      const natural = city.districts.find((d) => d.naturalGround);
-      if (natural) {
+      const tunnel = city.tunnels![0], floor = tunnel.floors[0];
+      want.push(['a tunnel floor (sandy earth)', { x: floor.x, y: floor.y, z: floor.z }, 'sand']);
+      const steps = tunnel.ramps.find((r) => r.stairs)!;
+      want.push(['the concrete steps down to the tunnels', { x: steps.x, y: (steps.baseY + steps.topY) / 2, z: steps.z }, 'pavement']);
+      for (const natural of city.districts.filter((d) => d.naturalGround)) {
         const mid = { x: (natural.minX + natural.maxX) / 2, z: (natural.minZ + natural.maxZ) / 2 };
         const g = querySupportSurface(city, mid.x, mid.z, 50);
-        if (!g.isWater && g.surfaceId === 'ground') want.push(['the marsh', { x: mid.x, y: g.y, z: mid.z }, 'grass']);
+        if (!g.isWater && g.surfaceId === 'ground') want.push([natural.name, { x: mid.x, y: g.y, z: mid.z }, natural.sand ? 'sand' : 'grass']);
       }
       const wrong = want.filter(([, p, s]) => footSurfaceAt(city, p) !== s).map(([what, p, s]) => `${what}: ${footSurfaceAt(city, p)}, want ${s}`);
       expect(wrong.length === 0, `wrong surfaces:\n  ${wrong.join('\n  ')}`);
+    },
+  },
+  {
+    name: 'footsteps: every step is finished differently, equally loud, and dies away on its own',
+    run: () => {
+      // a plain knock stands in for a recording
+      const sr = 48000, knock = Float32Array.from({ length: 0.2 * sr }, (_, i) => Math.sin((2 * Math.PI * 420 * i) / sr) * Math.exp(-i / (0.012 * sr)));
+      const loudest = (x: Float32Array) => { // 100 ms
+        const n = 0.1 * sr;
+        let sum = 0, top = 0;
+        for (let i = 0; i < x.length; i++) {
+          sum += x[i] ** 2 - (i >= n ? x[i - n] ** 2 : 0);
+          top = Math.max(top, sum);
+        }
+        return 10 * Math.log10(top / n);
+      };
+      for (const surface of FOOT_SURFACES) {
+        const made = [0, 1, 2, 3].map((v) => finishStep(surface, knock, sr, v, v));
+        const again = finishStep(surface, knock, sr, 1, 1);
+        expect(again.length === made[1].length && again.every((s, i) => s === made[1][i]), `${surface}: the same step should come out the same every time`);
+        made.forEach((x, v) => {
+          expect(x.every((s) => Number.isFinite(s) && Math.abs(s) < 4), `${surface} ${v}: a broken sample`);
+          expect(made.every((y, k) => k === v || y.length !== x.length || y.some((s, i) => Math.abs(s - x[i]) > 0.01)), `${surface}: variations ${v} and another are the same`);
+          expect(Math.abs(loudest(x) + 17) < 6, `${surface} ${v}: ${loudest(x).toFixed(1)} dB, all steps should be near -17`);
+          expect(Math.abs(x[x.length - 1]) < 0.001, `${surface} ${v}: stops dead at ${x[x.length - 1]}`);
+        });
+      }
     },
   },
   {
@@ -191,7 +225,7 @@ export const footstepScenarios: { name: string; run: (h: AgentHarness) => void }
         ], ear, (sfx, volume) => {
           const who = volume === heardAt(4) ? 'near' : 'other';
           heard.set(who, [...(heard.get(who) ?? []), volume]);
-          expect(sfx === 'step_pavement_walk', `a friend walking on the bridge: ${sfx}`);
+          expect(sfx.startsWith('step_pavement_walk_'), `a friend walking on the bridge: ${sfx}`);
         });
       }
       expect((heard.get('near')?.length ?? 0) >= 5, `a friend 4 m away should be heard: ${heard.get('near')?.length ?? 0} steps`);

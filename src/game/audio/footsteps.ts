@@ -12,9 +12,11 @@ import { stridePhase } from '../render/crewPose';
  * second in a walk and 4 in a sprint.
  */
 
-export type FootSurface = 'pavement' | 'wood' | 'boardwalk' | 'tile' | 'metal' | 'grass';
+export type FootSurface = 'pavement' | 'wood' | 'boardwalk' | 'tile' | 'metal' | 'grass' | 'sand';
+export type Foot = 'left' | 'right';
 export type Gait = 'slow' | 'walk' | 'sprint';
-export const FOOT_SURFACES: readonly FootSurface[] = ['pavement', 'wood', 'boardwalk', 'tile', 'metal', 'grass'];
+export const FOOT_SURFACES: readonly FootSurface[] = ['pavement', 'wood', 'boardwalk', 'tile', 'metal', 'grass', 'sand'];
+export const FEET: readonly Foot[] = ['left', 'right'];
 export const GAITS: readonly Gait[] = ['slow', 'walk', 'sprint'];
 
 /** On-foot speeds (m/s) are 5.4 walking and 8.6 sprinting; aiming walks at about 3, a bulk load at about 4.2 */
@@ -26,7 +28,7 @@ const STILL = 0.3;
 const LAND_FROM = 3.5;
 
 export type FootEvent =
-  | { kind: 'step'; foot: 'left' | 'right'; gait: Gait }
+  | { kind: 'step'; foot: Foot; gait: Gait }
   | { kind: 'land'; strength: number };
 
 /** What the tracker needs from a walker each frame */
@@ -85,12 +87,16 @@ export class FootstepTracker {
 
 // ---------------------------------------------------------------- surfaces
 
+/** Quick stops with a floor of boards (their `shell` in render/*ShopInteriors.ts); the others have tiles */
+const BOARD_SHOPS = new Set(['docks_bait', 'docks_liquor', 'old_town_pawn', 'marsh_bait']);
+
 /** The floor inside a building, from what the building is (its interior's dressing and role) */
 export function interiorFloor(b: BuildingDef): FootSurface {
   const i = b.interior;
   if (!i) return 'pavement';
   if (i.role === 'hangar' || /hangar/.test(b.id)) return 'metal';
   if (i.role === 'hideout') return 'pavement'; // a garage's concrete
+  if (BOARD_SHOPS.has(b.id)) return 'wood';
   switch (i.dressing) {
     case 'armored_depot':
     case 'evidence_lockup':
@@ -119,7 +125,7 @@ export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
   const hit = querySupportSurface(city, pos.x, pos.z, pos.y);
   const inside = getContainingInteriorBuilding(city, pos);
   const tunnel = city.tunnels && tunnelSupport(city.tunnels, pos.x, pos.z, pos.y, 0);
-  if (tunnel) return tunnel.ramp?.stairs ? 'pavement' : 'grass'; // dirt all the way down, concrete steps
+  if (tunnel) return tunnel.ramp?.stairs ? 'pavement' : 'sand'; // sandy earth all the way down, concrete steps
   const indoors = (): FootSurface => (inside ? interiorFloor(inside) : 'tile');
   if (hit.ramp) {
     if (hit.ramp.stairs) return inside ? indoors() : 'metal'; // a grand stair indoors, a steel stair outside
@@ -134,8 +140,8 @@ export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
   }
   if (inside) return indoors();
   if (hit.surfaceId === 'ground') {
-    const natural = city.districts.some((d) => d.naturalGround && pos.x >= d.minX && pos.x <= d.maxX && pos.z >= d.minZ && pos.z <= d.maxZ);
-    if (natural) return 'grass';
+    const natural = city.districts.find((d) => d.naturalGround && pos.x >= d.minX && pos.x <= d.maxX && pos.z >= d.minZ && pos.z <= d.maxZ);
+    if (natural) return natural.sand ? 'sand' : 'grass';
   }
   return 'pavement';
 }
@@ -145,7 +151,9 @@ export function footSurfaceAt(city: CityConfig, pos: Vec3): FootSurface {
 /** How loud a friend's steps are `d` metres away (1 beside you, nothing past 30 m) */
 export const heardAt = (d: number): number => Math.max(0, 1 - d / 30) / (1 + (d / 7) ** 2);
 
-export const stepSfx = (surface: FootSurface, gait: Gait): string => `step_${surface}_${gait}`;
+export const stepSfx = (surface: FootSurface, gait: Gait, foot: Foot): string => `step_${surface}_${gait}_${foot}`;
+/** Your own feet are just to either side of you */
+export const footPan = (foot: Foot): number => (foot === 'left' ? -0.15 : 0.15);
 /** A landing carries its surface: steel rings, planks boom, grass gives */
 export const landSfx = (surface: FootSurface): string => `land_${surface}`;
 
@@ -162,7 +170,7 @@ export class Footsteps {
 
   constructor(private readonly city: CityConfig) {}
 
-  update(walkers: readonly Walker[], ear: Vec3, play: (sfx: string, volume: number) => void): void {
+  update(walkers: readonly Walker[], ear: Vec3, play: (sfx: string, volume: number, pan?: number) => void): void {
     const here = new Set(walkers.map((w) => w.id));
     for (const id of this.trackers.keys()) if (!here.has(id)) this.trackers.delete(id);
     for (const w of walkers) {
@@ -173,7 +181,7 @@ export class Footsteps {
       if (!events.length || volume <= 0.01) continue;
       const surface = footSurfaceAt(this.city, w.pos);
       for (const e of events) {
-        if (e.kind === 'step') play(stepSfx(surface, e.gait), volume);
+        if (e.kind === 'step') play(stepSfx(surface, e.gait, e.foot), volume, w.local ? footPan(e.foot) : 0);
         else play(landSfx(surface), volume * e.strength);
       }
     }
