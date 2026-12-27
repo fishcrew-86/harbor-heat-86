@@ -32,7 +32,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   const beacon = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff2010, roughness: 0.4 }), 'emissiveIntensity', 0.8, 3);
   const headlamp = glowsAtNight(new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xfff0c0, roughness: 0.3 }), 'emissiveIntensity', 0.3, 1.4);
   const glass = new THREE.MeshStandardMaterial({ color: 0xbfe3e8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false });
-  const deskGlass = new THREE.MeshStandardMaterial({ color: 0x7fb4c0, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.42, depthWrite: false });
+  const deskGlass = new THREE.MeshStandardMaterial({ color: 0x7fb4c0, roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.42, depthWrite: false });
   const glare = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.14, depthWrite: false });
   /** Night windows: warm rooms with blinds half down, cool fluorescent offices, and dim rooms */
   const winMat = (emissive: number, night: number, blinds: number) => {

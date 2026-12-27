@@ -68,7 +68,7 @@ function walls(room: Room): void {
   line('x', -1, X, 5.1, Z, 3.05, CELLS);
   line('x', 1, 6.15, 5.1, Z, 3.15, CELLS);
   for (const x of [9.2, 12.4]) for (const n of [1, -1] as const) line('x', n, x + n * 0.125, 5.1, Z, 2.98, CELLS);
-  line('z', -1, Z, 6.15, X, 3.15, CELLS);
+  line('z', -1, Z, 6.15, X, 3.22, CELLS);
   // records, west of the lobby, and the staff door
   line('z', -1, Z, -X, -6.15, LOW, HALL);
   line('x', 1, -X, 2.05, Z, LOW, HALL);
