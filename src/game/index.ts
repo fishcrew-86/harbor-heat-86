@@ -1137,10 +1137,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     });
 
     fishingHud.sync(sim.fishing, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
-    const insideHideout = Boolean(
-      snap.localAgent.insideBuildingId &&
-        sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId)?.interior?.role === 'hideout',
-    );
+    const insideBuilding = snap.localAgent.insideBuildingId
+      ? sim.city.buildings.find((b) => b.id === snap.localAgent.insideBuildingId) ?? null
+      : null;
+    gps.trackInterior(insideBuilding, snap.localAgent.pos);
+    const insideHideout = Boolean(insideBuilding?.interior?.role === 'hideout');
     const showCornerMap = shouldShowCornerMinimap({
       overlaysVisible,
       insideHideout,
