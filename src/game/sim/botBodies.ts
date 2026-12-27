@@ -33,9 +33,13 @@ export const AGENT_STANDING: Pose = [
   [0.261, 0.756, 0.02], [-0.261, 0.756, 0.02], [0.099, 0.774, 0], [-0.099, 0.774, 0], [0.099, 0.396, 0.02], [-0.099, 0.396, 0.02],
   [0.099, 0.07, 0], [-0.099, 0.07, 0],
 ];
+/** The same person sitting at the wheel */
+const AGENT_SEATED: Pose = AGENT_STANDING.map(([x, y, z], i) =>
+  i < 7 || i === 9 || i === 10 ? [x, y - 0.3, z] : i < 9 ? [x, 0.62, 0.22] : i < 13 ? [x, 0.45, 0.38] : [x, 0.13, 0.42]);
 const BLOW_SEC = 1; // a friend's kill reaches this game a little after the shot
 const CHECK_SEC = 0.5; // how often bodies look for a chance to go unseen
-const SLUMP = 1.25; // radians a driver already hangs out of the door
+const SLUMP = 0.5; // radians a driver already leans out of the door
+const DOOR_AHEAD = 0.4; // m from the middle of a car forward to its front seats
 const TOPPLE = 1.5; // m/s
 const SETTLE_STEPS = 180;
 
@@ -86,19 +90,20 @@ export class BotBodies {
     const car = world.cars.find((c) => aboard(c, a.pos));
     const side = car && freeSide(car, world);
     const pos = side ? side.pos : { ...a.pos };
-    const points = standingPoints(pos, a.yaw, 1, AGENT_STANDING);
+    const points = standingPoints(pos, a.yaw, 1, side ? AGENT_SEATED : AGENT_STANDING);
     if (side) for (const p of points) {
       const up = p.y - pos.y;
       p.x += side.out.x * up * Math.sin(SLUMP);
       p.z += side.out.z * up * Math.sin(SLUMP);
-      p.y = pos.y + up * Math.cos(SLUMP) + 0.12;
+      p.y = pos.y + up * Math.cos(SLUMP);
     }
     const ragdoll = makeRagdoll(points, a.vel);
     const blow = this.blows.get(a.id);
     this.blows.delete(a.id);
     // without a shot to go by they still topple backwards, instead of folding up on the spot
     const { point, dv } = blow ?? { point: points[0], dv: { x: -Math.sin(a.yaw) * TOPPLE, y: 0, z: -Math.cos(a.yaw) * TOPPLE } };
-    if (!side) pushRagdoll(ragdoll, point, dv, 0.5);
+    if (side) pushRagdoll(ragdoll, points[1], { x: side.out.x * TOPPLE, y: 0, z: side.out.z * TOPPLE }, 0.5);
+    else pushRagdoll(ragdoll, point, dv, 0.5);
     const body: BotBody = { id: `body_${++this.seq}`, agentId: a.id, look: { ...a }, pos, ragdoll, fromCar: Boolean(car), fade: 1, fading: false, age: 0 };
     for (let i = 0; i < settle; i++) this.move(body, world, dt);
     this.bodies.push(body);
@@ -148,7 +153,10 @@ function aboard(c: CarBody, p: Vec3): boolean {
 function freeSide(car: CarBody, world: RagdollWorld): { pos: Vec3; out: Vec3 } {
   const [left, right] = [1, -1].map((side) => {
     const out = { x: Math.cos(car.yaw) * side, y: 0, z: -Math.sin(car.yaw) * side };
-    const at = (far: number) => ({ x: car.pos.x + out.x * (car.width / 2 + far), y: car.pos.y, z: car.pos.z + out.z * (car.width / 2 + far) });
+    const at = (far: number) => ({
+      x: car.pos.x + out.x * (car.width / 2 + far) + Math.sin(car.yaw) * DOOR_AHEAD, y: car.pos.y,
+      z: car.pos.z + out.z * (car.width / 2 + far) + Math.cos(car.yaw) * DOOR_AHEAD,
+    });
     return { pos: at(0.25), out, reach: [0.3, 0.8, 1.3].map(at) };
   });
   const blocked = left.reach.some((p) => world.cars.some((c) => c !== car && aboard(c, p)) ||
