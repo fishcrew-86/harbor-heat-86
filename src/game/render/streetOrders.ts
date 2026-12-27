@@ -6,19 +6,41 @@ import { MAX_OPEN_ORDERS } from '../sim/streetOrders';
 import { glowsAtNight } from './atmosphere';
 import { dropRing } from './deadDrop';
 import { createAgentRig, type AgentRig } from './entityMeshes';
+import { lampGlow } from './lampLight';
 
 /** Customer coats and shirts, picked by their name so the same customer always looks the same */
 const LOOKS = [[0x7a3b52, 0xe8c26a], [0x35506b, 0xd9d2c0], [0x5d6b3a, 0xc9543f], [0x8a5a34, 0x2f3b52], [0x54406e, 0xe39a5b], [0x3d5f5a, 0xe6dcc6]] as const;
 
+const nightLifted = new WeakMap<THREE.Material, THREE.Material>();
+
 /** They stand still in the dark, so their own colours come up a little after sunset. By day nothing changes. */
-function easierToSeeAtNight(person: THREE.Object3D): void {
-  const seen = new Set<THREE.Material>();
+export function easierToSeeAtNight(person: THREE.Object3D): void {
   person.traverse((o) => {
-    const mat = o instanceof THREE.Mesh ? o.material : null;
-    if (!(mat instanceof THREE.MeshStandardMaterial) || seen.has(mat)) return;
-    seen.add(mat);
-    mat.emissive.copy(mat.color);
-    glowsAtNight(mat, 'emissiveIntensity', 0, 0.22);
+    if (!(o instanceof THREE.Mesh)) return;
+    const mat = o.material;
+    if (!(mat instanceof THREE.MeshStandardMaterial)) return;
+    let copy = nightLifted.get(mat);
+    if (!copy) {
+      const cloned = mat.clone();
+      if (cloned.vertexColors) {
+        const before = cloned.onBeforeCompile;
+        const key = cloned.customProgramCacheKey();
+        cloned.customProgramCacheKey = () => `${key}|customerNightLift`;
+        cloned.onBeforeCompile = (shader, renderer) => {
+          before.call(cloned, shader, renderer);
+          shader.uniforms.uCustomerLift = lampGlow;
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nuniform float uCustomerLift;')
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * 0.22 * uCustomerLift;');
+        };
+      } else {
+        cloned.emissive.copy(cloned.color);
+        glowsAtNight(cloned, 'emissiveIntensity', 0, 0.22);
+      }
+      nightLifted.set(mat, cloned);
+      copy = cloned;
+    }
+    o.material = copy;
   });
 }
 
