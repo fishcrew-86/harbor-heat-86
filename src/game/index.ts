@@ -60,6 +60,7 @@ import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import { RadioDisplay } from './render/radioDisplay';
+import { ABOARD, radioFrom } from './audio/radioNearby';
 import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { setHeadlights } from './render/tunnelLight';
@@ -908,12 +909,23 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const SIREN_NEAR = 70;
   // inside the HUD, whose fonts and colours it uses
   const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
+  /** The ears are the camera, and the walls those of the building you are in, unless the car is in there too */
+  const radioEar = (car: Vec3) => {
+    const axes = cameraRig.camera.matrixWorld.elements;
+    const inside = sim.city.buildings.find((b) => b.id === sim.getLocalAgent().insideBuildingId);
+    const walled = Boolean(inside) && (Math.abs(car.x - inside!.x) > inside!.width / 2 || Math.abs(car.z - inside!.z) > inside!.depth / 2);
+    return { position: cameraRig.camera.position, rightX: axes[0], rightZ: axes[2], walled, through: throughEarth };
+  };
   const updateRadio = () => {
-    const now = held() || document.hidden ? null : sim.carRadio.now();
+    const quiet = held() || document.hidden;
+    const now = quiet ? null : sim.carRadio.now();
+    const outside = quiet || now ? null : sim.carRadio.outside();
     radio ??= createRadioPlayer();
     const ear = sim.getLocalAgent().pos;
-    const siren = Boolean(now) && sim.vehicles.some((v) => v.sirenActive && sameLevel(sim.city, v.pos, ear) && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
-    radio?.update(now, hud.phoneOpen || siren);
+    const siren = Boolean(now ?? outside) && sim.vehicles.some((v) => v.sirenActive && sameLevel(sim.city, v.pos, ear) && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
+    const ducked = hud.phoneOpen || siren;
+    if (outside) radio?.update(outside, ducked, radioFrom(outside.pos, radioEar(outside.pos)), outside.from);
+    else radio?.update(now, ducked, ABOARD, sim.getLocalVehicle()?.id ?? sim.rideAlong.ride?.driverId);
     radioDisplay.update(now, radio?.noSignal ?? false, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
   };
 
