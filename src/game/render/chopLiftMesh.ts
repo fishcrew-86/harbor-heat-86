@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BAY_DOOR, CHOP_ID, LIFT } from '../data/chopShop';
 import type { CityConfig } from '../data/types';
 import type { ChopLift } from '../sim/chopLift';
+import { removeRig } from './disposeRig';
 import { createVehicleRig } from './entityMeshes';
 import { createInteriorKit } from './interiorKit';
 
@@ -63,7 +64,7 @@ export function createChopLift(city: CityConfig): { root: THREE.Group; update: (
     update(lift, busySec, viewer) {
       const { car } = lift;
       if (car !== shown) {
-        if (rig) root.remove(rig);
+        if (rig) removeRig(rig);
         rig = null;
         most = 0;
         if (car) {

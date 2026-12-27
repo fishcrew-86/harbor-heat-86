@@ -744,6 +744,8 @@ export class GameSimulation {
   public resetWorld(): void {
     this.sandbox.reset();
     this.fishing.line = null;
+    this.chopLift.car = null;
+    this.chopShopCooldownSec = 0;
     this.smuggleCratesGone = false;
     this.sleepRemaining = 0;
     this.screens.close();

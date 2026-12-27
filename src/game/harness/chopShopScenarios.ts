@@ -84,6 +84,9 @@ export const chopShopScenarios: { name: string; run: (h: AgentHarness) => void }
       expect(Math.hypot(me.pos.x - at.x, me.pos.z - at.z) > 0.5, 'and you can walk off');
       h.wait(CAR_THEFT.cooldownSec);
       expect(!sim.chopLift.car && sim.chopBusySec === 0, 'then it is gone, and the lift is free');
+      sim.chopLift.take(sim.vehicles[0]);
+      sim.resetWorld();
+      expect(!sim.chopLift.car, 'and a fresh start finds the lift empty');
     },
   },
 ];
