@@ -16,7 +16,7 @@ import { trafficCabin } from './render/trafficDrivers';
 import { loadVehicleModel } from './render/vehicleModels';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
-import type { DebugAngleId, DebugTargetId, PlayerInput, Vec3, VehicleArchetypeId } from './data/types';
+import type { AgentState, DebugAngleId, DebugTargetId, PlayerInput, Vec3, VehicleArchetypeId } from './data/types';
 import { CameraRig } from './render/cameraRig';
 import { easeObjectFade, OCCLUDER_ALPHA } from './render/occlusionFade';
 import {
@@ -60,6 +60,7 @@ import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAud
 import { CivilianSounds } from './audio/civilianSounds';
 import { Footsteps, localWalker, peerWalker } from './audio/footsteps';
 import { buildCityScene } from './render/sceneBuilder';
+import { BotBodyMeshes } from './render/botBodyMeshes';
 import { removeRig } from './render/disposeRig';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
@@ -516,6 +517,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
+  const botBodyMeshes = new BotBodyMeshes(scene);
   const itemRigs = new Map<string, ItemRig>();
   const culledWorldItems = new Set<string>();
   const peerMeshes = new Map<string, RemotePeerVisual>();
@@ -927,6 +929,18 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
 
     taxiMeshes.update(snap, vehicleRigs, sim.elapsedSec);
 
+    const makeAgentRig = (a: AgentState): AgentRig => {
+      const rig = createAgentRig(a.suitColor, a.tieColor);
+      if (a.storeCrew === 'guard') dressGuard(rig);
+      else dressForRole(rig, { isPolice: a.isPolice || a.storeCrew === 'officer', isLocal: a.isLocal });
+      return rig;
+    };
+    botBodyMeshes.update(snap.botBodies, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha, (id) => {
+      const rig = agentRigs.get(id);
+      agentRigs.delete(id);
+      return rig;
+    }, makeAgentRig);
+
     // Sync agents
     const activeAgentIds = new Set(snap.agents.map((a) => a.id));
     for (const [id, rig] of agentRigs) {
@@ -939,9 +953,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     for (const a of snap.agents) {
       let rig = agentRigs.get(a.id);
       if (!rig) {
-        rig = createAgentRig(a.suitColor, a.tieColor);
-        if (a.storeCrew === 'guard') dressGuard(rig);
-        else dressForRole(rig, { isPolice: a.isPolice || a.storeCrew === 'officer', isLocal: a.isLocal });
+        if (!a.alive && !a.isLocal) continue; // their body has the rig
+        rig = makeAgentRig(a);
         if (a.isLocal) {
           addOccludedSilhouette(rig);
           void dressCrew(rig, snap.career.bayIndex);
