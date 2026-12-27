@@ -1,7 +1,10 @@
 import type { AgentState, BuildingDef, CityConfig, Vec3 } from '../data/types';
 import { getContainingInteriorBuilding, querySupportSurface } from '../sim/math';
 import { tunnelSupport } from '../sim/belowGround';
+import { walkInOf } from '../data/walkIns';
 import { stridePhase } from '../render/crewPose';
+import type { FloorPattern } from '../render/roomPatterns';
+import { roomFloor } from '../render/walkInStyles';
 
 /**
  * Footsteps (#593): when a walker's feet come down, what they come down on, and how loud that is where you stand.
@@ -87,6 +90,12 @@ export class FootstepTracker {
 
 // ---------------------------------------------------------------- surfaces
 
+/** What the drawn floors of the walk-in rooms are made of. Carpet is laid on boards: dull, like wood */
+const PATTERN_FLOOR: Record<FloorPattern, FootSurface> = {
+  boards: 'wood', parquet: 'wood', blocks: 'wood', carpet: 'wood', rings: 'wood',
+  checker: 'tile', terrazzo: 'tile', cabochon: 'tile', concrete: 'pavement',
+};
+
 /** Quick stops with a floor of boards (their `shell` in render/*ShopInteriors.ts); the others have tiles */
 const BOARD_SHOPS = new Set(['docks_bait', 'docks_liquor', 'old_town_pawn', 'marsh_bait']);
 
@@ -94,9 +103,11 @@ const BOARD_SHOPS = new Set(['docks_bait', 'docks_liquor', 'old_town_pawn', 'mar
 export function interiorFloor(b: BuildingDef): FootSurface {
   const i = b.interior;
   if (!i) return 'pavement';
-  if (i.role === 'hangar' || /hangar/.test(b.id)) return 'metal';
+  if (i.role === 'hangar') return 'metal';
   if (i.role === 'hideout') return 'pavement'; // a garage's concrete
   if (BOARD_SHOPS.has(b.id)) return 'wood';
+  const walkIn = walkInOf(b.id);
+  if (walkIn) return PATTERN_FLOOR[roomFloor(b.id, walkIn.look.kind).pattern];
   switch (i.dressing) {
     case 'armored_depot':
     case 'evidence_lockup':
