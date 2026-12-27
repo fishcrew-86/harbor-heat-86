@@ -1018,7 +1018,7 @@ export class GameSimulation {
     if (distXZ(me.pos, drop) > 5 || Math.abs(me.pos.y - drop.y) > 3) return null;
     if (o.remaining > 0) return { prompt: `Dead-Drop · ${Math.ceil(o.remaining)}s until delivery`, allowed: false };
     const car = this.getLocalVehicle();
-    if (o.bulky && (car?.disabled || !isHauler(car?.archetype))) return { prompt: 'Dead-Drop · bring a pickup, van or box truck', allowed: false };
+    if (o.bulky && (car?.disabled || !isHauler(car?.archetype))) return { prompt: `Dead-Drop · too big to carry: ${car ? 'come back in' : 'drive up in'} a pickup, van or box truck`, allowed: false };
     return { prompt: `[E] Collect ${o.label} · ${o.illicit ? 'illicit' : 'legal'}`, allowed: true };
   }
 
@@ -3993,7 +3993,7 @@ export class GameSimulation {
           if (entity.placedHideoutItemId && packed.has(entity.placedHideoutItemId)) entity.consumed = true;
         }
         this.stageMovingCargo(local);
-        if (this.career.moving?.length) res.msg = 'Moving Day · Collect your cargo outside the old Hideout. Load a truck, then [E] inside your new home to unpack.';
+        if (this.career.moving?.length) res.msg = 'Moving Day · Collect your boxes outside the old Hideout. Bring them over, then [E] inside your new home to unpack.';
       }
       saveCareerToStorage(this.career);
     }
@@ -4033,7 +4033,7 @@ export class GameSimulation {
     const parcel = this.movingInReach(local);
     if (parcel) {
       const picked = tryPickupNearestItem(local, [parcel], 1.6);
-      this.sandbox.pushEvent(picked ? `${picked.label} · Load a truck or unpack inside your new Hideout` : 'Free a hand slot first.', 'info');
+      this.sandbox.pushEvent(picked ? `${picked.label} · Load it into ${picked.category === 'bulk' ? 'a pickup, van or truck' : 'any car or boat'}, or carry it to your new Hideout` : 'Free a hand slot first.', 'info');
       return;
     }
     const door = doorInReach(this.doors, this.localDoorUser(local));
@@ -4974,7 +4974,7 @@ export class GameSimulation {
     const lab = this.lab.prompt(local, this.career, this.elapsedSec);
     if (lab) return lab;
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
-    if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a Cloned Keycard or a staff badge`;
+    if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const station = !local.vehicleId && this.usableStation(local);

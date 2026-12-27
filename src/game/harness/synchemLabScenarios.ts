@@ -76,7 +76,7 @@ export const synchemLabScenarios: { name: string; run: (h: AgentHarness) => void
       go('front door', [[-10, 0], [-9, -1], [-9, -8.3]]);
       expect(me.insideBuildingId === LAB_ID, 'the front door should lead inside');
       expect(!walk([[-2.6, -8.3]]), 'the airlock should stay shut without a keycard');
-      expect(h.sim.getSnapshot().contextPrompt?.startsWith('LOCKED'), `the locked airlock should say so: ${h.sim.getSnapshot().contextPrompt}`);
+      expect(/^LOCKED.*Cloned Keycard, sold on your laptop/.test(h.sim.getSnapshot().contextPrompt ?? ''), `the locked airlock should say so: ${h.sim.getSnapshot().contextPrompt}`);
       h.cheatGiveTool('keycard');
       place(-17, 0);
       go('front', [[-10, 0], ...AIRLOCK, [3.7, -8]]);
