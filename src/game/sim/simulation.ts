@@ -3419,6 +3419,7 @@ export class GameSimulation {
           const obstacle = cars.find(c => c.pos === v.pos);
           if (obstacle) {
             obstacle.reserved = body.reserved;
+            obstacle.alsoReserved = body.alsoReserved;
             if (obstacle.vehicle) obstacle.vehicle.yaw = v.yaw;
           }
         }

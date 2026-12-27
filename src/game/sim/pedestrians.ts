@@ -10,6 +10,7 @@ export interface TrafficBody {
   vel: Vec3;
   radius: number;
   reserved?: Crosswalk;
+  alsoReserved?: Crosswalk;
   vehicle?: { yaw: number; width: number };
 }
 
@@ -144,9 +145,9 @@ const carComing = (p: Vec3, q: Vec3, cars: TrafficBody[], ahead = true) => cars.
 // Swept vehicle footprint against the entire crossing, including approaching traffic.
 export function crossingBusy(crossing: Crosswalk, cars: TrafficBody[], y: number) {
   const { strip } = crossing;
-  return cars.some(({ pos, vel, radius, reserved }) => {
+  return cars.some(({ pos, vel, radius, reserved, alsoReserved }) => {
     if (Math.abs(pos.y - y) > 2.5) return false;
-    if (reserved === crossing) return true;
+    if (reserved === crossing || alsoReserved === crossing) return true;
     let enter = 0, exit = 2.5;
     for (const axis of ['x', 'z'] as const) {
       const min = strip[`${axis}0`] - radius, max = strip[`${axis}1`] + radius;
