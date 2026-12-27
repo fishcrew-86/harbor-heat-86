@@ -427,7 +427,7 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
     sheet(g, 'cream', inner.flatMap(([x, w, , y]) => [[x, 1.72, s * (w - 0.17)], [x, y, s * (w - 0.07)]]), range(inner.length - 1).map((i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [0, 0, -s]);
     for (const x of [-3.5, -2.9, -2.3, -1.7, -1.1, -0.5, 2.45, 2.85]) box(g, 'slat', 0.07, 0.3, 0.05, x, 1.89, s * (width(x) - 0.12));
     path(g, 'slat_hi', st.map(([x, w, , y]) => [x, y + 0.025, s * Math.max(0.02, w - 0.03)]), 0.17, 0.06, [0, 0, 1]);
-    path(g, 'slat', st.slice(0, 9).map((_, i) => at(i, 0.835, s, 0.045)), 0.07, 0.08, [0, 1, 0]);
+    path(g, 'slat', st.map((_, i) => at(i, 0.835, s, i === 9 ? 0.02 : 0.045)), 0.07, 0.08, [0, 1, 0]);
     for (const x of [-3.3, -2, -0.8]) box(g, 'ink', 0.22, 0.07, 0.07, x, 1.86, s * (width(x) + 0.012)); // scuppers
     // old tyres on ropes for fenders, open in the middle
     for (const x of [-3, -1.1, 0.9]) {
@@ -443,7 +443,7 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
     for (const x of [-3.7, 2.95]) { const [y, z] = [x > 0 ? 2.4 : 2.1, s * (width(x) - 0.04)]; box(g, 'metal_steel', 0.08, 0.07, 0.05, x, y, z); box(g, 'metal_steel', 0.26, 0.04, 0.05, x, y + 0.05, z, 0.01); }
   }
   rod(g, 'slat', [3.26, 0, 0], [4, 2.52, 0], 0.09, 0.1); // the stem
-  for (const s of [-1, 1]) path(g, 'slat', [0.17, 0.4, 0.6, 0.8, 1].map((t) => { const [x, y, z] = at(0, t, s, 0.012); return [x - 0.005, y, z]; }), 0.085, 0.075, [0, 0, 1]); // corner posts close the ends of the planks
+  for (const s of [-1, 1]) path(g, 'slat', [0.1, 0.4, 0.6, 0.8, 1].map((t) => { const [x, y, z] = at(0, t, s, 0.012); return [x - 0.005, y, z]; }), 0.085, 0.075, [0, 0, 1]); // corner posts close the ends of the planks
   // transom: planked, with a name board, exhaust, ladder and rudder
   const tr = (t0, t1, mat, out) => sheet(g, mat, [at(0, t0, -1), at(0, t0, 1), at(0, t1, 1), at(0, t1, -1)].map(([x, y, z]) => [x - out, y, z]), [[0, 1, 2, 3]], () => [-1, 0, 0]);
   tr(0, 0.15, 'red_lo', 0); tr(0.15, 0.2, 'white', 0.01); tr(0.2, 0.84, 'paint', 0.01); tr(0.84, 1, 'paint_trim', 0.015);
@@ -454,7 +454,7 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
   [...'OSPREY'].forEach((ch, n) => LETTERS[ch].forEach((row, r) => { for (let c = 0; c < 3; c++) { let len = 0; while (c + len < 3 && row & (4 >> (c + len))) len++; if (!len) continue; box(g, 'bloom_b', 0.012, 0.034, 0.036 * len, -4.052, 1.568 - r * 0.034, -0.5 + n * 0.175 + 0.036 * (c + len / 2)); c += len; } }));
   box(g, 'slat', 0.16, 0.95, 0.06, -4.1, 0.42, 0, 0.015); for (const y of [0.25, 0.7]) box(g, 'metal_steel', 0.24, 0.05, 0.09, -4.07, y, 0);
   turned(g, 'iron', 'x', [-4.01, 0.6, -0.6], [[0, 0.08], [-0.09, 0.08], [-0.09, 0.055], [-0.02, 0.055]], 8);
-  for (const z of [0.52, 0.8]) rod(g, 'metal_steel', [-4.06, 0.12, z], [-4.06, 1.3, z], 0.03); for (const y of [0.2, 0.5, 0.8, 1.1]) rod(g, 'metal_steel', [-4.06, y, 0.52], [-4.06, y, 0.8], 0.028);
+  for (const z of [0.52, 0.8]) rod(g, 'metal_steel', [-4.06, 0.12, z], [-4.06, 1.3, z], 0.03); for (const y of [0.2, 0.5, 0.8, 1.1]) rod(g, 'metal_steel', [-4.06, y, 0.52], [-4.06, y, 0.8], 0.035, 0.035, [0, 1, 0]);
   // deck boards along the boat, cut to its shape
   const edge = (x, w) => w - (x > 1 ? 0.17 : 0.1);
   for (const k of range(14)) {
@@ -480,7 +480,7 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
   loft(g, 'paint', [-0.42, 2.12].map((x) => [[-0.96, 3.8], [-0.96, 3.88], [-0.5, 3.95], [0, 3.97], [0.5, 3.95], [0.96, 3.88], [0.96, 3.8]].map(([z, y]) => [x, y, z])));
   for (const s of [-1, 1]) box(g, 'slat_hi', 2.56, 0.05, 0.04, 0.85, 3.83, s * 0.97); for (const x of [-0.43, 2.13]) box(g, 'slat_hi', 0.04, 0.05, 1.96, x, 3.83, 0);
   // on the roof: mast with lights, radar, aerial, searchlight, horn; the stovepipe behind
-  rod(g, 'slat_hi', [0.35, 3.9, 0], [0.3, 5.7, 0], 0.085); rod(g, 'slat_hi', [0.32, 5.1, -0.55], [0.32, 5.1, 0.55], 0.055); turned(g, 'glow_lens', 'y', [0.3, 5.7, 0], [[0, 0.06], [0.1, 0.06], [0.13, 0.03]], 8); turned(g, 'glow_lens', 'x', [0.38, 4.75, 0], [[0, 0.07], [0.07, 0.06]], 8);
+  rod(g, 'slat_hi', [0.35, 3.9, 0], [0.3, 5.7, 0], 0.085); rod(g, 'slat_hi', [0.32, 5.1, -0.55], [0.32, 5.1, 0.55], 0.055, 0.055, [0, 1, 0]); turned(g, 'glow_lens', 'y', [0.3, 5.7, 0], [[0, 0.06], [0.1, 0.06], [0.13, 0.03]], 8); turned(g, 'glow_lens', 'x', [0.38, 4.75, 0], [[0, 0.07], [0.07, 0.06]], 8);
   for (const s of [-1, 1]) { rod(g, 'iron', [0.32, 5.12, s * 0.52], [0.9, 3.95, s * 0.8], 0.014); rod(g, 'iron', [0.31, 5.55, 0], [-3.7, 2.1, s * 1.0], 0.014); }
   rod(g, 'iron', [0.31, 5.5, 0], [3.8, 3.0, 0], 0.014);
   box(g, 'white', 0.3, 0.16, 0.3, 1.05, 4.04, 0, 0.03); box(g, 'white', 0.13, 0.11, 1.15, 1.05, 4.2, 0, 0.03, 0); rod(g, 'white', [0.0, 3.9, -0.7], [-0.1, 5.5, -0.75], 0.022);
@@ -490,7 +490,7 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
   path(g, 'rope', range(29).map((i) => [-0.16 - (i % 2) * 0.015, 2.42 + Math.sin(i * TAU / 9) * (0.17 + i * 0.002), 0.42 + Math.cos(i * TAU / 9) * (0.12 + i * 0.002)]), 0.032);
   // foredeck: hatch, anchor and bitts
   box(g, 'slat', 0.62, 0.16, 0.66, 2.62, 1.83, 0, 0.015); box(g, 'cream', 0.54, 0.05, 0.58, 2.62, 1.93, 0, 0.01); box(g, 'metal_steel', 0.05, 0.04, 0.16, 2.4, 1.97, 0);
-  rod(g, 'slat', [3.2, 1.75, 0], [3.2, 2.5, 0], 0.12); rod(g, 'slat', [3.2, 2.36, -0.17], [3.2, 2.36, 0.17], 0.07); rod(g, 'metal_dark', [3.1, 2.52, 0.12], [3.95, 2.6, 0.1], 0.05); path(g, 'metal_dark', [[3.76, 2.64, 0.33], [3.98, 2.61, 0.1], [3.76, 2.64, -0.13]], 0.05);
+  rod(g, 'slat', [3.2, 1.75, 0], [3.2, 2.5, 0], 0.12); rod(g, 'slat', [3.2, 2.36, -0.17], [3.2, 2.36, 0.17], 0.07, 0.07, [0, 1, 0]); rod(g, 'metal_dark', [3.1, 2.52, 0.12], [3.95, 2.6, 0.1], 0.05); path(g, 'metal_dark', [[3.76, 2.64, 0.33], [3.98, 2.61, 0.1], [3.76, 2.64, -0.13]], 0.05);
   // net drum across the stern, wound with net, floats along its edge
   for (const s of [-1, 1]) { path(g, 'metal_hyd', [[-3.62, 1.75, s * 0.78], [-3.2, 2.36, s * 0.78], [-2.78, 1.75, s * 0.78]], 0.08, 0.08); turned(g, 'metal_hyd', 'z', [-3.2, 2.36, s * 0.68], [[0, 0.44], [s * 0.04, 0.44]], 14); turned(g, 'metal_dark', 'z', [-3.2, 2.36, s * 0.73], [[0, 0.1], [s * 0.13, 0.1]], 8); }
   turned(g, 'net', 'z', [-3.2, 2.36, -0.67], [[0, 0.3], [0.14, 0.37], [0.3, 0.33], [0.47, 0.39], [0.66, 0.35], [0.85, 0.4], [1.02, 0.34], [1.18, 0.37], [1.34, 0.3]], 12);
