@@ -1327,10 +1327,10 @@ const scenarios: Scenario[] = [
           expect(isNavigableWater(city, boat!.pos.x, boat!.pos.z), `the boat left the water at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.z.toFixed(1)}`);
         }
       };
-      const stepOff = (where: string) => {
+      const stepOff = (where: string, y: number) => {
         boat!.vel = { x: 0, y: 0, z: 0 };
         const res = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
-        expect(res.action === 'exited' && Math.abs(agent.pos.y - 0.35) < 0.05, `the player should step off onto the ${where} dock (${res.action}, y ${agent.pos.y.toFixed(2)})`);
+        expect(res.action === 'exited' && Math.abs(agent.pos.y - y) < 0.05, `the player should step off onto the ${where} dock (${res.action}, y ${agent.pos.y.toFixed(2)})`);
         const back = tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city);
         expect(back.action === 'entered', `the player should get back aboard at the ${where} dock (${back.action}; boat at ${boat!.pos.x.toFixed(1)}, ${boat!.pos.y.toFixed(2)}, ${boat!.pos.z.toFixed(1)})`);
       };
@@ -1338,13 +1338,13 @@ const scenarios: Scenario[] = [
       sail([[530, boat!.pos.z], [560, 445]]);
       expect(tryToggleEnterExitVehicle(agent, h.sim.vehicles, [], city).action === 'no_landing', 'there is nowhere to step off in open water');
       // Smugglers' Cay
-      const cay = city.sites.find(({ id }) => id === 'smugglers_cay_dock')!.nodes.berth;
+      const { berth: cay, landing: cayDock } = city.sites.find(({ id }) => id === 'smugglers_cay_dock')!.nodes;
       sail([[cay.x, 445], [cay.x, cay.z]]);
-      stepOff('Smugglers\' Cay');
+      stepOff('Smugglers\' Cay', cayDock.baseY);
       // round the south of the mainland and up the west side to Rocky Island
-      const rocky = city.sites.find(({ id }) => id === 'rocky_island_dock')!.nodes.berth;
+      const { berth: rocky, landing: rockyDock } = city.sites.find(({ id }) => id === 'rocky_island_dock')!.nodes;
       sail([[cay.x, 445], [400, 410], [-530, 410], [-530, rocky.z], [rocky.x, rocky.z]]);
-      stepOff('Rocky Island');
+      stepOff('Rocky Island', rockyDock.baseY);
       // full throttle at a beach: the boat stops at the waterline instead of driving up it
       boat!.yaw = Math.PI / 2;
       for (let i = 0; i < 600; i++) stepVehiclePhysics(boat!, { ...createEmptyPlayerInput(), throttle: 1 }, city, colliders, 1 / 60);
@@ -5055,7 +5055,7 @@ const scenarios: Scenario[] = [
             const { x, z } = car.pos;
             expect(speeds[car.id] - car.speed <= 1, 'no sudden stop in one tick');
             if (car.speed < 0.1) {
-              expect(++waits[car.id] < 30*60, 'no driver should wait for 30 seconds');
+              if (++waits[car.id] >= 30*60) throw new Error(`Driver ${car.id} waited 30 seconds at (${x}, ${z}) with ${count} walkers on tick ${tick}`);
               stopped++;
               if (crossings.some(({ strip: r }) => x > r.x0-car.radius && x < r.x1+car.radius &&
                   z > r.z0-car.radius && z < r.z1+car.radius)) obstructed++;

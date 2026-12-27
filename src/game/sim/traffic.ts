@@ -9,7 +9,7 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
-const REQUEST_AFTER = 6;
+const REQUEST_AFTER = 3; // Ask for a crossing gap when a blocked driver first tries another exit.
 const REQUEST_SECONDS = 10;
 /** Nobody waits this long at a crossing or a junction: whoever does is stuck behind something */
 const JAM_SECONDS = 45;
@@ -187,6 +187,10 @@ export class TrafficFleet {
         player.speed = player.vel.x*ax + player.vel.z*az;
       }
     }
+  }
+
+  bodies() {
+    return this.cars.map(({ id, pos, yaw }) => ({ archetype: trafficKind(id), pos, yaw }));
   }
 
   // Prune dead ends until every remaining lane has a way to stay local.
@@ -375,7 +379,7 @@ export class TrafficFleet {
       let blocked = crossing || !this.exitClear(car.path.next, obstacles);
       // Change intent only while stopped at the line, never mid-turn or for a pedestrian.
       car.blockedSeconds = blocked && !crossing && atLine ? (car.blockedSeconds ?? 0) + dt : 0;
-      if (car.blockedSeconds >= 3) {
+      if (car.blockedSeconds >= REQUEST_AFTER) {
         const alternate = this.paths[car.lane].find(path =>
           (!car.district?.has(car.lane) || car.district.has(path.next)) && this.exitClear(path.next, obstacles));
         if (alternate) {

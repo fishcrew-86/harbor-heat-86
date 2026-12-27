@@ -302,8 +302,6 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
   const cityScene = buildCityScene(sim.city);
-  const coastGuard = createCoastGuardVisuals(sim.city);
-  cityScene.root.add(coastGuard.group);
   const roomPanels = new Map<string, { panel: THREE.Object3D; closed: number }>();
   cityScene.root.traverse(panel => {
     if (panel.userData.secretDoor) roomPanels.set(panel.userData.secretDoor, { panel, closed: panel.position.x });
@@ -333,7 +331,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     }
     // then join what is left by surface, whatever its colour or glow (?pack=0 skips it, for A/B checks)
     const packStats = params.get('pack') === '0' ? null : [
-      packCity(cityScene.root, keepHandles, { skip: [...cityScene.interiorGroups, ...cityScene.comeAndGo, coastGuard.group] }),
+      packCity(cityScene.root, keepHandles, { skip: [...cityScene.interiorGroups, ...cityScene.comeAndGo] }),
       ...cityScene.interiorGroups.map((ig) => packCity(ig, keepHandles, { singleCell: true })),
     ];
     uploadPictures(renderer);
@@ -366,6 +364,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   scene.add(cityScene.root);
   const docks = createDockDressing(sim.city);
   scene.add(docks.group);
+  const coastGuard = createCoastGuardVisuals(sim.city);
+  scene.add(coastGuard.group);
   const doorMeshes = createDoorMeshes(sim.doors);
   scene.add(doorMeshes.root);
   const labFx = createLabStationFx(sim.city);
