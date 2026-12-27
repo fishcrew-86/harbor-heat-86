@@ -12,6 +12,7 @@ import { distXZ, querySupportSurface } from '../sim/math';
 import { createPopulation } from '../sim/pedestrians';
 import { RESUME_WITHIN_MS, SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
+import { giveParcel } from './storeFixture';
 import { withSavedCareer } from './saveFixture';
 
 /** Reloading within two hours puts the player back where they were, and never makes a copy of anything (#565). */
@@ -460,13 +461,15 @@ export const savedSessionScenarios = [
     expect(p.career.cleanCash === cash + paid && p.events().includes('cab fare was cancelled'), 'no cost, and you are told');
 
     p.career.utilityBelt.rod = true;
-    p.walkTo(p.sim.fishing.spots[0]);
+    const spot = p.sim.fishing.spots[0];
+    p.walkTo(spot);
+    p.me.yaw = 0; // facing the water
     p.me.activeSlot = p.me.slots.indexOf(null);
     p.h.press('interact');
-    const bite = p.sim.fishing.cast!.bite;
     p.h.wait(1);
+    const take = p.sim.fishing.line!.take;
     p.reload();
-    expect(p.sim.fishing.cast?.bite === bite, 'the line is still out');
+    expect(p.sim.fishing.line?.take === take, 'the line is still out');
   }),
 
   scenario('a heist goes on where it was, and its cooldown is not reset', (p) => {
@@ -481,7 +484,7 @@ export const savedSessionScenarios = [
     p.reload();
     p.h.wait(1);
     expect(p.career.dirtyCash === cash + node.rewardValue && !p.sim.activeHeist, 'paid once');
-    expect((p.sim['heistCooldowns'].get(node.id) ?? 0) > 40, 'and still locked down');
+    expect(p.sim.sharedHeists.lockdown(node.id) > 40, 'and still locked down');
   }),
 
   scenario('every save holds each thing once, wherever you carry it', (p) => {
@@ -589,7 +592,7 @@ export const savedSessionScenarios = [
 
     // a big parcel in the truck stays in the truck
     const truck = p.sim.vehicles.find((v) => v.id === 'spawn_freight_truck')!;
-    p.career.order = { product: 'printer_medium', label: 'Printer', refill: false, bulky: true, illicit: true, remaining: 0, carrier: truck.id, drop: 'drop_chrome' };
+    giveParcel(p.sim, { product: 'printer_medium', label: 'Printer', refill: false, bulky: true, illicit: true, drop: 'drop_chrome' }, truck.id);
     p.reload();
     expect(p.career.order?.carrier === truck.id, 'the parcel is still aboard');
   }),

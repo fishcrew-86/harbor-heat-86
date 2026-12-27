@@ -1,10 +1,11 @@
 import { housePlan } from './housePlans';
 import { TRADES } from './tradePlans';
 import { fillOut } from './walkInExtras';
-import { pieceProp, pieceUse, type Piece } from './furniture';
+import { pieceProp, pieceSize, pieceUse, type Piece } from './furniture';
 import { ALL_TOWER_STATIONS } from './towers';
 import type { TowerStation } from './creditTower';
 import { querySupportSurface } from '../sim/math';
+import { CHOP_ID, withBay } from './chopShop';
 import type { BuildingDef, CityConfig, DoorSide, PropDef } from './types';
 
 /**
@@ -24,6 +25,8 @@ export interface WalkIn {
   walls: InnerWall[];
   /** A ceiling light each: at least one a room, or its walls go black */
   lamps: [number, number][];
+  /** A roll-up door for vehicles in the wall at local +x. Only for buildings with their street door to the north */
+  bay?: { side: DoorSide; at: number; width: number; height: number };
 }
 
 export const WALL_T = 0.3;
@@ -97,13 +100,16 @@ export function addWalkIns(city: CityConfig): CityConfig {
     const door = b.houseRoof?.front ?? trade[0];
     const f = walkInFrame(door, b);
     const [hw, hd] = [f.W / 2 - WALL_T, f.D / 2 - WALL_T];
-    const spec: WalkIn = { id: b.id, door, ...(b.houseRoof ? housePlan(b.id, hw, hd) : { look: trade[1], ...trade[2](hw, hd, trade[3]) }) };
+    let spec: WalkIn = { id: b.id, door, ...(b.houseRoof ? housePlan(b.id, hw, hd) : { look: trade[1], ...trade[2](hw, hd, trade[3]) }) };
     spec.pieces = [...spec.pieces, ...fillOut(spec, hw, hd)];
+    if (b.id === CHOP_ID) spec = withBay(spec, pieceSize);
+    const { bay } = spec;
     walkIns.set(b.id, spec);
     const made = furnish(spec, b, city);
     props.push(...made.props);
     for (const s of made.stations) if (!ALL_TOWER_STATIONS.some(({ id }) => id === s.id)) ALL_TOWER_STATIONS.push(s);
-    return { ...b, interior: { doorSide: spec.door, doorWidth: DOOR_W, doorHeight: DOOR_H, wallThickness: WALL_T, floorColor: 0x8b7355, role: 'front_shop', label: b.name.toUpperCase(), dressing: 'walk_in' } };
+    return { ...b, interior: { doorSide: spec.door, doorWidth: DOOR_W, doorHeight: DOOR_H, wallThickness: WALL_T, floorColor: 0x8b7355, role: 'front_shop', label: b.name.toUpperCase(), dressing: 'walk_in',
+      ...(bay ? { additionalDoorSides: [bay.side], dockSide: bay.side, doorOffsets: { [bay.side]: bay.at }, doorSizes: { [bay.side]: { width: bay.width, height: bay.height } } } : {}) } };
   });
   return { ...city, buildings, props: [...city.props, ...props] };
 }

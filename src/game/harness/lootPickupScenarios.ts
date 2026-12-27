@@ -94,11 +94,10 @@ export const lootPickupScenarios: LootPickupScenario[] = [
       const crate = drop(h, 'cyber_stash', me.pos.x, me.pos.z, me.pos.y);
       expect(h.observe().prompt?.startsWith('[E] Pick up'), `prompt: ${h.observe().prompt}`);
       h.press('interact');
-      expect(crate.holderId === me.id && !van.trunkOpen, 'the crate should be picked up first');
+      expect(crate.holderId === me.id, 'the crate should be picked up first');
+      expect(van.trunkOpen, 'trunk auto-opens once carrying behind the van');
       h.press('interact');
-      expect(van.trunkOpen, 'then [E] opens the trunk');
-      h.press('interact');
-      expect(crate.inVehicleTrunkId === van.id, 'then it loads the crate');
+      expect(crate.inVehicleTrunkId === van.id, 'then [E] loads the crate directly');
     },
   },
   {

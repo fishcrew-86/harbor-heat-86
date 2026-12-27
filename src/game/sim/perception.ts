@@ -8,6 +8,9 @@ const NIGHT_FACTOR = 0.65;
 const HEARING = { shot: 80, glass: 25, suppressed: 0 };
 const FILL_SECONDS = { mask: 2, body: 1, crime: 0 };
 const DRAIN_SECONDS = 2;
+const SEEN: Partial<Record<Sound | Sight, string>> = {
+  mask: 'You were seen in a mask', shot: 'You were seen firing a gun', suppressed: 'You were seen firing a gun', crime: 'You were seen breaking the law',
+};
 
 type Witness = AgentState | Pedestrian;
 type Sound = keyof typeof HEARING;
@@ -22,7 +25,8 @@ export function canHear(listener: Vec3, sound: Sound, source: Vec3): boolean {
 export function canSee(observer: Witness, target: Vec3, hour: number, world: RayWorld): boolean {
   const { pos, yaw } = observer;
   const dx = target.x-pos.x, dz = target.z-pos.z;
-  if (dx*Math.sin(yaw) + dz*Math.cos(yaw) <= 0) return false;
+  const lookout = 'lookout' in observer && observer.lookout;
+  if (!lookout && dx*Math.sin(yaw) + dz*Math.cos(yaw) <= 0) return false;
   const dayRange = 'isPolice' in observer && observer.isPolice ? SIGHT.police : SIGHT.civilian;
   const range = dayRange * (hour < 6 || hour >= 18 ? NIGHT_FACTOR : 1);
   const eye = pos.y + ('vehicleId' in observer && observer.vehicleId ? 1.2 : 1.6);
@@ -44,6 +48,9 @@ export class Perception {
   readonly zones: SearchZone[] = [];
   private readonly reported = new WeakMap<Vec3, SearchZone>();
   private identified?: SearchZone;
+  private readonly deeds = new WeakMap<Vec3, string>();
+  /** What the witness who just identified you saw, for the player */
+  seenDoing = '';
   tracked?: SearchZone;
   private alarmZone?: SearchZone;
   private unseen = 0;
@@ -107,8 +114,10 @@ export class Perception {
   }
 
   /** Positions are copied because the source can move before the end of the tick. */
-  notice(kind: Sound | Sight, pos: Vec3) {
-    this.events.push({ kind, pos: { ...pos } });
+  notice(kind: Sound | Sight, pos: Vec3, seenDoing = SEEN[kind]) {
+    const at = { ...pos };
+    if (seenDoing) this.deeds.set(at, seenDoing);
+    this.events.push({ kind, pos: at });
   }
 
   step(dt: number, agents: readonly AgentState[], people: readonly Pedestrian[], hour: number, world: RayWorld) {
@@ -202,7 +211,15 @@ export class Perception {
     // All witnesses of a single event share the same snapshot of its position.
     const zone = this.reported.get(source) ?? this.findZone(source);
     this.reported.set(source, zone);
-    if (identifies && zone.level >= (this.identified?.level ?? 0)) this.identified = zone;
+    if (identifies && zone.level >= (this.identified?.level ?? 0)) {
+      this.identified = zone;
+      this.seenDoing = this.deeds.get(source) ?? 'The police have your description'; // a call from before a reload
+    }
+  }
+
+  /** A ringing alarm: police search around it, knowing nobody's face (#558) */
+  alarm(pos: Vec3) {
+    this.findZone({ ...pos });
   }
 
   private findZone(source: Vec3) {

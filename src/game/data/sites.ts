@@ -172,7 +172,10 @@ export const SITES: Site[] = [
     district: 'Outskirts Settlement',
     tierHint: 'exterior',
     nodes: {
-      dropoff: { x: -136, baseY: 0, z: 144, yaw: 0 },
+      // on the lift inside, in line with the garage door (chopShop.ts)
+      dropoff: { x: -149.4, baseY: 0, z: 144, yaw: -Math.PI / 2 },
+      // where you watch it go up from, clear of the car's nose
+      seller: { x: -153.9, baseY: 0, z: 144, yaw: Math.PI / 2 },
     },
   },
   {

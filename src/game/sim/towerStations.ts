@@ -1,6 +1,8 @@
 import type { TowerStation } from '../data/creditTower';
 import { ALL_TOWER_STATIONS } from '../data/towers';
 import type { AgentState, PlayerInput } from '../data/types';
+import type { SolidBox } from './math';
+import { walledOff } from './walls';
 
 /** What [E] does at a tower's seats, telescopes, coffee machine and papers (#241). Nothing here pays or costs anything. */
 const REACH = 1.9;
@@ -10,6 +12,8 @@ export class TowerStations {
   public pose: { kind: 'sit' | 'scope'; id: string } | null = null;
   /** When each running machine stops, in simulation seconds */
   public readonly until: Record<string, number> = {};
+
+  constructor(private readonly walls: () => readonly SolidBox[]) {}
 
   public inReach(a: AgentState): TowerStation | null {
     if (a.vehicleId || !a.alive) return null;
@@ -23,7 +27,7 @@ export class TowerStations {
       const ahead = d < 0.05 ? 1 : (dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw)) / d;
       if (ahead < 0.55) continue;
       const score = d * (2 - ahead);
-      if (score < bestScore) [best, bestScore] = [s, score];
+      if (score < bestScore && !walledOff(a.pos, s.pos, this.walls())) [best, bestScore] = [s, score];
     }
     return best;
   }
