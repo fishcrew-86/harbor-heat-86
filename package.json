@@ -19,6 +19,7 @@
     "look": "tsx src/game/harness/look/look.ts",
     "look:ab": "node scripts/pr-media.mjs",
     "record": "tsx src/game/harness/look/record.ts",
+    "qa:playtest": "tsx src/game/harness/look/autonomousPlaytest.ts",
     "work:next": "node scripts/work.mjs next",
     "work:start": "node scripts/work.mjs start",
     "work:ready": "node scripts/work.mjs ready",
