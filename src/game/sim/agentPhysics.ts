@@ -3,6 +3,7 @@ import { resolveRampSides } from './rampSides';
 import type { AgentState, CityConfig, ItemEntity, PlayerInput, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { handsOnMask } from './maskUp';
+import { duckUnderCeiling } from './belowGround';
 import {
   clamp,
   distXZ,
@@ -135,6 +136,7 @@ export function stepAgentOnFoot(
     }
   }
 
+  duckUnderCeiling(city, agent, AGENT_HEIGHT, 0);
   if (agent.grounded) agent.lastGroundY = agent.pos.y;
   const before = { x: agent.pos.x, z: agent.pos.z };
   // Walls are judged from the take-off height while airborne: a jump never clears anything (a bridge

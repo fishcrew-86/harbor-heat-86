@@ -85,6 +85,7 @@ export function bakeNav(city: CityConfig): Bake {
   const clear = (box: Rect) => raster({ x0: box.x0 - 0.35, x1: box.x1 + 0.35,
     z0: box.z0 - 0.35, z1: box.z1 + 0.35 }, (id) => grid.delete(id));
   for (const box of [...keep.buildingRects, ...keep.blockers]) clear(box);
+  for (const t of city.tunnels ?? []) for (const o of t.openings) clear(rectOf(o.x, o.z, o.width, o.depth));
   for (const b of buildSolidColliders(city)) {
     // Cutting these out of the pavement held traffic up for over 30 s at the shared crossings (#290 scenario).
     if (b.id.includes(SIGN_LEG) || b.id.includes(WAYFINDING_POST_ID)) continue;

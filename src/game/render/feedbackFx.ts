@@ -827,7 +827,7 @@ export class FeedbackFx {
         const spec = VEHICLE_ARCHETYPES[v.archetype];
         if (!spec || v.trunkSlots.length >= spec.trunkCapacity || (held.category === 'bulk' && !spec.canHoldBulk)) continue;
         const d = Math.hypot(v.pos.x - me.pos.x, v.pos.z - me.pos.z);
-        if (d > (spec.length ?? 5) * 0.5 + 3.5) continue;
+        if (d > (spec.length ?? 5) * 0.5 + 3.5 || Math.abs(v.pos.y - me.pos.y) > 4) continue;
         frame = this.slotFrame(rig.bounds);
         this.placeFrame(frame, vrig, v.trunkSlots.length, v.trunkSlots.length + 1, rig.bounds);
         opacity = 0.45 + 0.35 * (0.5 + 0.5 * Math.sin(simSec * 6));

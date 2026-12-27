@@ -16,7 +16,7 @@ import { trafficCabin } from './render/trafficDrivers';
 import { loadVehicleModel } from './render/vehicleModels';
 import { pedestrianCrossings } from './data/streetLayout';
 import * as THREE from 'three';
-import type { DebugAngleId, DebugTargetId, PlayerInput, VehicleArchetypeId } from './data/types';
+import type { DebugAngleId, DebugTargetId, PlayerInput, Vec3, VehicleArchetypeId } from './data/types';
 import { CameraRig } from './render/cameraRig';
 import { easeObjectFade, OCCLUDER_ALPHA } from './render/occlusionFade';
 import {
@@ -80,6 +80,7 @@ import { createNearDetail } from './render/nearDetail';
 import { townHours } from './sim/simClock';
 import { createEmptyPlayerInput } from './sim/botAI';
 import { settleBody } from './sim/sprungBody';
+import { sameLevel, tunnelCover } from './sim/belowGround';
 import { FREIGHT_JOBS } from './data/economyConfig';
 import { HARBOR_CITY } from './data/harborCity';
 import { careerProfileForBay, handOverCareer, hasSavedCareer, markEphemeralCareer } from './modes/economy';
@@ -93,6 +94,7 @@ import { SavedSession } from './sim/savedSession';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
 import { AgentHarness } from './harness/agentHarness';
+import { testTunnelCity } from './harness/testTunnel';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
 import { PoseInterpolator } from './render/poseInterpolation';
 import { buildCanvasAtlases } from './render/canvasAtlas';
@@ -181,7 +183,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   // 1. Initialize Simulation
   const profile = careerProfile(params);
   const newcomer = join !== undefined && !hasSavedCareer(profile);
-  const sim = new GameSimulation(roomId, wsUrl, undefined, profile, bayFromUrl(params));
+  // captures only: ?testtunnel=1 on the dev server adds the scenarios' test tunnel (#643)
+  const testCity = import.meta.env.DEV && params.get('testtunnel') === '1' ? testTunnelCity() : undefined;
+  const sim = new GameSimulation(roomId, wsUrl, testCity, profile, bayFromUrl(params));
   if (newcomer) startWelcomeTexts(sim.career);
   const session = new SavedSession(sim);
   session.start();
@@ -287,7 +291,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   if (params.get('hour') !== null) setClockHour(Number(params.get('hour')));
   const updateLighting = () => {
     const focus = sim.getLocalAgent().pos;
-    lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z));
+    lighting.update(townHours(sim.townClock), new THREE.Vector3(focus.x, 0, focus.z), sim.city.tunnels && tunnelCover(sim.city.tunnels, cameraRig.camera.position));
   };
 
   // 3. Build Two-Zone Bay Map from declarative CityConfig
@@ -382,7 +386,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
   const shaderWarmup = createShaderWarmup(renderer, scene, cameraRig.camera, () => postFx.getSceneRenderTarget());
   setAsyncShaderPrewarmer((obj) => shaderWarmup.warmupSubtree(obj));
-  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => sim.vehicles, () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
+  cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => (sim.city.tunnels ? sim.vehicles.filter((v) => sameLevel(sim.city, v.pos, sim.getLocalAgent().pos)) : sim.vehicles), () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
   const hud = new GameHUD(
     container,
     sim.city,
@@ -812,6 +816,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
   // Cars and people are drawn between their last two sim poses, so motion is even at any refresh rate.
   const poses = new PoseInterpolator();
   const civilianSounds = new CivilianSounds();
+  /** The street is faint from a tunnel, and a tunnel from the street */
+  const throughEarth = (pos: Vec3) => (sameLevel(sim.city, pos, cameraRig.camera.position) ? 1 : 0.2);
   const footsteps = new Footsteps(sim.city);
   const noInterp = params.get('interp') === '0';
 
@@ -880,7 +886,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     const now = held() || document.hidden ? null : sim.carRadio.now();
     radio ??= createRadioPlayer();
     const ear = sim.getLocalAgent().pos;
-    const siren = Boolean(now) && sim.vehicles.some((v) => v.sirenActive && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
+    const siren = Boolean(now) && sim.vehicles.some((v) => v.sirenActive && sameLevel(sim.city, v.pos, ear) && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
     radio?.update(now, hud.phoneOpen || siren);
     radioDisplay.update(now, radio?.noSignal ?? false, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
   };
@@ -891,7 +897,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     streetOrderMeshes.update(snap);
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
-    for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position)) playGameSfx(sound.id, sound.volume);
+    for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
     witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
     if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;
@@ -1340,7 +1346,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, b
     } else silenceEngines();
     if (sim.traffic && sim.roomSync.isHost && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();
-      trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2] });
+      trafficAudio?.update(sim.traffic.cars, { position: camera.position, rightX: axes[0], rightZ: axes[2], through: throughEarth });
     } else silenceTraffic();
     updateRadio();
     skyDome.position.copy(cameraRig.camera.position);

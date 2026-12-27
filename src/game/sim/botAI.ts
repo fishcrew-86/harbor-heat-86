@@ -9,6 +9,7 @@ import type {
   VehicleState,
   Vec3,
 } from '../data/types';
+import { isBelowGround } from './belowGround';
 import { clamp, distXZ, isInOutskirts, normalizeAngle } from './math';
 import { findRoadPath } from './pathfinding';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -60,12 +61,13 @@ export function steerToward(vehicle: VehicleState, target: Pick<Vec3, 'x' | 'z'>
 }
 
 /** The nearest point on any street to `pos`, with the ends of that street (nearer one first) */
-export function nearestStreet(city: CityConfig, pos: Point) {
+export function nearestStreet(city: CityConfig, pos: Point & { y?: number }) {
+  const below = pos.y !== undefined && isBelowGround(city, pos as Vec3);
   const nodes = new Map(city.roadGraph.map((n) => [n.id, n]));
   let best: { point: Point; near: RoadGraphNode; far: RoadGraphNode } | undefined, bestD = Infinity;
   for (const a of city.roadGraph) for (const id of a.neighbors) {
     const b = nodes.get(id);
-    if (!b) continue;
+    if (!b || (a.zone === 'tunnel' || b.zone === 'tunnel') !== below) continue;
     const t = along(a, b, pos);
     if (t > 0.5) continue; // found again from the other end
     const point = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
@@ -86,7 +88,8 @@ export function roadRoute(city: CityConfig, from: Vec3, to: Vec3, avoidBridgeIds
   const start = nearestStreet(city, from), end = nearestStreet(city, to);
   if (!start || !end) return [to];
   if (start.near === end.near && start.far === end.far || start.near === end.far && start.far === end.near) return [start.point, end.point];
-  const nodes = findRoadPath(city, { ...start.near, y: 0 }, { ...end.near, y: 0 }, avoidBridgeIds);
+  const nodes = findRoadPath(city, { ...start.near, y: start.near.baseY ?? 0 }, { ...end.near, y: end.near.baseY ?? 0 }, avoidBridgeIds,
+    !isBelowGround(city, from) && !isBelowGround(city, to)); // nobody takes a tunnel to get around the streets (yet, #643)
   // No going back to the junction behind the car (#371), or past the goal to the junction after it
   if (nodes[1] === start.far) nodes.shift();
   if (nodes.length > 1 && nodes[nodes.length - 2] === end.far) nodes.pop();

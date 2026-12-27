@@ -317,8 +317,10 @@ export interface RoadGraphNode {
   id: string;
   x: number;
   z: number;
-  zone: 'city' | 'outskirts' | 'bridge';
+  zone: 'city' | 'outskirts' | 'bridge' | 'tunnel';
   bridgeId?: string;
+  /** The road's height here, for a node down in a tunnel (street level when absent) */
+  baseY?: number;
   neighbors: string[];
   /** On the road network, but not a stop on anyone's patrol round */
   offPatrol?: boolean;
@@ -398,6 +400,8 @@ export interface CityConfig {
   kerbGates?: { axis: 'x' | 'z'; at: number; from: number; to: number }[];
   spawns: SpawnPointDef[];
   roadGraph: RoadGraphNode[];
+  /** What lies below the street (#643) */
+  tunnels?: import('./tunnels').TunnelDef[];
   /** baseY: the bay's floor, for one up on a raised deck (#196) */
   garageBays: { bayIndex: number; x: number; z: number; yaw: number; baseY?: number }[];
 }
@@ -934,5 +938,6 @@ export interface SpatialValidationReport {
   checkedBridges: number;
   checkedGantries: number;
   checkedSpawns: number;
+  checkedTunnels: number;
   issues: SpatialIssue[];
 }
