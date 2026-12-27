@@ -433,7 +433,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     showDebug
   );
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
-  const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point));
+  const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
 
   const applyQuality = (id: QualityPresetId, persist = false) => {
     activeQuality = id;
