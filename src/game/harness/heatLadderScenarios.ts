@@ -242,7 +242,9 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       Object.assign(cruiser, { pos: { x: car.pos.x - 4, y: 0, z: car.pos.z + 20 }, yaw: Math.PI / 2, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
       const me = h.sim.getLocalAgent();
       const carHealth = car.health;
-      until(h, 10, () => me.health < 100, {}, () => (h.sim.career.heat = HEAT.citywide));
+      // held parked: police cars drive up and stop now, and an officer on foot would arrest you first
+      const spot = { ...cruiser.pos };
+      until(h, 10, () => me.health < 100, {}, () => { h.sim.career.heat = HEAT.citywide; Object.assign(cruiser, { pos: { ...spot }, vel: { x: 0, y: 0, z: 0 }, speed: 0 }); });
       expect(h.sim.shotEvents.some((e) => e.shooterId === cop.id), 'the officer fires from the cruiser');
       expect(car.health < carHealth && me.health < 100, `rounds dent your car (${carHealth} -> ${car.health}) and find you (${me.health} HP)`);
       const h4 = new AgentHarness({ seed: 5 });
@@ -300,7 +302,8 @@ export const heatLadderScenarios: { name: string; run: (h: AgentHarness) => void
       onlyCrew(h, [cop]);
       Object.assign(cruiser, { pos: { x: car.pos.x - 4, y: 0, z: car.pos.z + 20 }, yaw: Math.PI / 2, vel: { x: 0, y: 0, z: 0 }, speed: 0 });
       h.sim.getLocalAgent().health = 4;
-      expect(until(h, 20, () => !!h.sim.downed, {}, () => (h.sim.career.heat = HEAT.citywide)) < Infinity, 'shots through the car should put you down');
+      const spot = { ...cruiser.pos }; // held parked, as above
+      expect(until(h, 20, () => !!h.sim.downed, {}, () => { h.sim.career.heat = HEAT.citywide; Object.assign(cruiser, { pos: { ...spot }, vel: { x: 0, y: 0, z: 0 }, speed: 0 }); }) < Infinity, 'shots through the car should put you down');
       const me = h.sim.getLocalAgent();
       expect(!me.vehicleId && car.driverId !== me.id, 'out of the car, on the road');
       h.wait(3);

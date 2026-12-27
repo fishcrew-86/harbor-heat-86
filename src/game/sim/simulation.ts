@@ -179,7 +179,7 @@ import {
   type SolidBox,
   querySupportSurface, structuresNear,
 } from './math';
-import { sameLevel } from './belowGround';
+import { isBelowGround, sameLevel } from './belowGround';
 import { CHOP_ID } from '../data/chopShop';
 import { ChopLift } from './chopLift';
 import { buildDoorColliders, buildGarageDoors, buildSecurityDoors, buildSwingDoors, doorInReach, lockedDoorAhead, pressDoor, stepDoors, type DoorBody, type DoorState, type DoorUser } from './doors';
@@ -3250,7 +3250,7 @@ export class GameSimulation {
             !!patrol,
             [...(fleet?.cars ?? []), ...bots.filter((b) => b.id !== v.id)],
             this.perception.zones,
-            this.policeResponse.pursuitGoal(v, this.getLocalVehicle(), this.career.heat, this.elapsedSec) ?? this.perception.tracked?.pos,
+            (hunt ? null : this.policeResponse.pursuitGoal(v, this.getLocalVehicle(), this.career.heat, this.elapsedSec)) ?? this.perception.tracked?.pos, // no PIT while they hunt you in the tunnels
             Math.abs(this.getLocalVehicle()?.speed ?? Math.hypot(local.vel.x, local.vel.z)),
             hunt
           );
@@ -3819,10 +3819,11 @@ export class GameSimulation {
       shooterId: bot.id, kind: 'shot', from, to: hit.point, hit: hit.kind,
       targetId: hit.agent?.id ?? hit.vehicle?.id ?? null, killed: false, gun: 'sidearm', suppressed: false,
     });
-    if (hit.kind === 'agent' && hit.agent === local) this.hurtLocal(local, damage, bot);
-    // A round through your car dents it, and some of them find you through the glass (#47)
+    // A round through your car dents it, and some of them find you through the glass (#47),
+    // whether the ray meets the body first or you in your seat
     const car = this.getLocalVehicle();
-    if (hit.kind === 'vehicle' && car && hit.vehicle === car) {
+    if (hit.kind === 'agent' && hit.agent === local && !car) this.hurtLocal(local, damage, bot);
+    if (car && ((hit.kind === 'vehicle' && hit.vehicle === car) || (hit.kind === 'agent' && hit.agent === local))) {
       car.health = Math.max(0, car.health - POLICE_TACTICS.carShotDamage);
       if (car.health <= 0) car.disabled = true;
       this.hurtLocal(local, damage * 0.4, bot);
@@ -3901,7 +3902,9 @@ export class GameSimulation {
    */
   private stepHeatLadder(local: AgentState, dt: number): void {
     const car = this.getLocalVehicle();
-    for (const ev of this.policeResponse.step(this.city, this.career.heat, car, this.vehicles, this.elapsedSec, (this.traffic ?? this.patrolFleet)?.cars ?? [])) this.sandbox.pushEvent(ev.text, ev.tone);
+    // roadblocks go down ahead of you on the street, not above you while you drive the tunnels
+    const onStreet = car && !isBelowGround(this.city, car.pos) ? car : null;
+    for (const ev of this.policeResponse.step(this.city, this.career.heat, onStreet, this.vehicles, this.elapsedSec, (this.traffic ?? this.patrolFleet)?.cars ?? [])) this.sandbox.pushEvent(ev.text, ev.tone);
     if (this.career.heat < HEAT.citywide || !local.alive || isInOutskirts(this.city, local.pos.z)) return;
     const hour = townHours(this.townClock);
     const sight: RayWorld = { colliders: [...this.shotColliders, ...this.doorColliders], ramps: this.city.ramps, vehicles: [], agents: [], ignoreAgentId: null };
