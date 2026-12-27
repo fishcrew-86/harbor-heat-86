@@ -26,7 +26,7 @@ type Tread = (typeof TREAD)[Gait];
 /** Under a door, a reload or a car going by; a gunshot is far over all of it */
 const LAND_GAIN = 0.35;
 /** What is left to even out between the grounds once a gait's band has taken its share */
-const TRIM: Record<FootSurface, number> = { pavement: 1, wood: 1.1, boardwalk: 1, tile: 1, metal: 1, grass: 1.06, sand: 1 };
+const TRIM: Record<FootSurface, number> = { pavement: 1, wood: 1.1, boardwalk: 1, tile: 1.1, metal: 1, grass: 1.1, sand: 1 };
 
 /** A sound ready to play, and the recording it was made from */
 interface Take { buffer: AudioBuffer; from: number }
