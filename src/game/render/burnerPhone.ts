@@ -1,6 +1,6 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
-import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
+import { MEDALLION_PRICE, WANTED_PAY, type TaxiAction } from '../sim/taxi';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
@@ -293,7 +293,12 @@ export class BurnerPhone {
           <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : o.illegal ? `Cold for ${o.deadline}s` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
-      body = jobCard(s, this.city) + `<div class="bp-runs">
+      const cab = (action: string, title: string, side: string, about: string) =>
+        `<button class="bp-load bp-cab" data-action="cab-${action}"><b>${title}</b><strong>${side}</strong><span>${about}</span></button>`;
+      const cabs = c.taxiMedallion
+        ? cab('start', 'Night cab', 'Start', 'Sedan or coupe · carry passengers') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, 'Sedan or coupe · +1 Heat')
+        : cab('buy', 'Drive a cab', money(MEDALLION_PRICE), 'Buy the license once · any sedan or coupe');
+      body = jobCard(s, this.city) + `<div class="bp-runs">${cabs}
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
@@ -306,11 +311,6 @@ export class BurnerPhone {
         body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'
           + (!job?.pickedUp ? '<button data-action="cab-skip">Decline and find another</button>' : '')
           + '<button data-action="cab-stop">Go off duty and cancel</button>';
-      } else if (!c.taxiMedallion) {
-        body += '<button data-action="cab-buy">Lifetime taxi medallion · ' + money(MEDALLION_PRICE) + '</button>';
-      } else {
-        body += '<button data-action="cab-start">Go on duty · sedan or coupe</button>'
-          + '<button data-action="cab-wanted">Wanted rider · bonus pay · +1 Heat</button>';
       }
     } else if (app === 'Wallet') {
       body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash], ['Hideout Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],

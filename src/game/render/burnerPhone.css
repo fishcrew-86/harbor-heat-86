@@ -83,6 +83,9 @@
 .bp-runs .bp-load:disabled { border-color: #728992; background: #222b35; color: #a8b8bf; }
 .bp-load span, .bp-load em, .bp-runs p { font: 13px/1.25 var(--hh-label); }
 .bp-load em, .bp-load strong { text-align: right; }
+.bp-runs .bp-cab { border-color: #66efd0; margin: 0 0 5px; }
+.bp-cab span { grid-column: 1 / -1; }
+.bp-cab + header { margin-top: 10px; }
 .bp-load:disabled strong { color: inherit; }
 .bp-runs header { display: flex; align-items: center; justify-content: space-between; }
 .bp-runs button[data-action=truck] { padding: 5px 9px; color: #82f0dd; background: #19343d; }

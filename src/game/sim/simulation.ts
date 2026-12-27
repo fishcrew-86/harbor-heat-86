@@ -20,7 +20,7 @@ import { Fishing } from './fishing';
 import { ESSENTIALS, actionRate, activeEssential, isBed, isEssential, payRate, stashRoom } from '../data/essentials';
 import { StreetOrderRuns } from './streetOrderRuns';
 import type { StreetOrder } from './streetOrders';
-import { createTaxiModule, type TaxiAction, type TaxiShift } from './taxi';
+import { cabStandPrompt, createTaxiModule, pressCabStand, type TaxiAction, type TaxiShift } from './taxi';
 import { createWelcomeModule } from './welcomeTexts';
 import { FREIGHT_JOBS as dispatchJobs } from '../data/economyConfig';
 import { HEAT } from '../data/heatRules';
@@ -4229,6 +4229,7 @@ export class GameSimulation {
 
       const afloat = floatingInReach(lv, this.items, this.city, local.id);
       if (afloat && this.liftAboard(local, afloat)) return;
+      if (pressCabStand(this, local)) return;
 
       // Unified [E] interact: exit vehicle when not at a drive-in station
       this.toggleLocalEnterExit(local);
@@ -5243,6 +5244,8 @@ export class GameSimulation {
       if (chop && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2 && Math.abs(lv.speed) < 2) {
         return 'Chop shop: "Stolen cars only." · [E] Get out';
       }
+      const cab = cabStandPrompt(this, local);
+      if (cab) return cab;
     }
 
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
@@ -5339,7 +5342,7 @@ export class GameSimulation {
       }
     }
 
-    return this.friendCars.prompt(local, this.roomSync.peers);
+    return this.friendCars.prompt(local, this.roomSync.peers) ?? cabStandPrompt(this, local);
   }
 
   private isHoldingKind(agent: AgentState, kind: ItemEntity['kind']): boolean {

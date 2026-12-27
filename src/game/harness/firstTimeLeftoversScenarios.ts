@@ -1,0 +1,45 @@
+import { MEDALLION_PRICE } from '../sim/taxi';
+import type { AgentHarness } from './agentHarness';
+
+/** The last gaps a first-time player walked into (#648) */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+const onFoot = (h: AgentHarness) => {
+  if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
+  h.wait(0.2);
+  return h.sim.getLocalAgent();
+};
+const prompt = (h: AgentHarness) => h.sim.getSnapshot().contextPrompt ?? '';
+const events = (h: AgentHarness) => h.sim.sandbox.eventLog.map((e) => e.text);
+
+export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
+  {
+    name: 'first-time leftovers (#648): a cab stand says how to become a cabbie, and [E] in your car there starts a fare',
+    run: (h) => {
+      const { sim } = h, c = sim.career, car = sim.getLocalVehicle()!;
+      const stands = sim.city.freightNodes.filter((n) => n.kind === 'taxi_stand');
+      expect(stands.length === 4 && stands.every((n) => sim.city.wayfindingSigns!.some((s) => s.label === 'TAXI' && Math.hypot(s.pos.x - n.x, s.pos.z - n.z) < n.radius)), 'every stand needs its sign');
+      const stand = stands.find((n) => n.id === 'taxi_credit')!;
+      const park = () => { car.pos = { x: stand.x, y: stand.baseY, z: stand.z }; car.vel = { x: 0, y: 0, z: 0 }; car.speed = 0; h.wait(0.1); };
+      park();
+      expect(prompt(h).includes('Jobly') && prompt(h).includes(`$${MEDALLION_PRICE}`), `without a license: ${prompt(h)}`);
+      h.press('interact');
+      expect(!sim.taxi && !sim.getLocalAgent().vehicleId, 'without a license [E] still gets you out');
+      sim.taxiAction('buy');
+      h.cheatTeleport(stand.x + 3.5, stand.z + 3.5, stand.baseY);
+      const me = onFoot(h);
+      car.pos.x += 30;
+      expect(prompt(h).startsWith('Cab stand · Drive up'), `on foot: ${prompt(h)}`);
+      me.vehicleId = car.id;
+      car.driverId = me.id;
+      park();
+      expect(prompt(h) === '[E] Pick up a cab fare', `in the car: ${prompt(h)}`);
+      h.press('interact');
+      expect(sim.taxi && c.activeFreightJob?.kind === 'taxi' && me.vehicleId === car.id, 'the fare starts and you stay in the car');
+      expect(!prompt(h).includes('cab fare'), 'nothing more to start');
+    },
+  },
+];
