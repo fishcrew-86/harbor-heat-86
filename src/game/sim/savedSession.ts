@@ -335,6 +335,7 @@ function restore(sim: GameSimulation, saved: NonNullable<ReturnType<typeof readS
     if (item) item.pos = { ...me.pos };
   }
   recoverLostCargo(sim);
+  sim.storeParcel.recover(true); // saved before parcels were things you carry
 
   sim['airDroppedCrates'] = new Set(session.airDropped.flatMap((id) => items.get(id)?.id ?? []));
   sim['heistCooldowns'] = new Map(session.heistCooldowns.map(([id, sec]) => [id, num(sec)]));

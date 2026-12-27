@@ -1,8 +1,9 @@
-import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
+import { findPlacement } from '../data/sites';
 import type { StoreProduct, VehicleState } from '../data/types';
 import { SETTLE_SEC } from '../sim/itemScreens';
 import { isDockHome } from '../sim/storefront';
 import type { AgentHarness } from './agentHarness';
+import { collectParcel, loadParcel } from './storeFixture';
 
 /** Buying, selling and repairing, the way a hasty player does it. Discovered and run by scenarios.ts. */
 
@@ -34,11 +35,11 @@ function orderAndCollect(h: AgentHarness, product: StoreProduct): void {
   const order = h.sim.career.order;
   expect(order?.product === product, `${product} should be on order: ${lastEvent(h)}`);
   h.wait(16);
-  if (order.bulky) drive(h, car(h, 'truck'));
-  const drop = resolveCityPlacementVec3(h.sim.city, order.drop);
-  h.cheatTeleport(drop.x, drop.z, drop.y);
-  h.press('interact');
-  expect(order.carrier, `${product} should be collected: ${lastEvent(h)}`);
+  collectParcel(h);
+  if (order.bulky) {
+    loadParcel(h, car(h, 'truck'));
+    drive(h, car(h, 'truck'));
+  }
 }
 
 /** Step inside and unpack what you carry */
@@ -126,10 +127,9 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
 
       h.screen('close');
       h.cheatGiveItem('cyber_stash');
-      h.cheatGiveItem('cyber_stash');
       orderAndCollect(h, 'smg');
       unpackAtHome(h);
-      expect(lastEvent(h).includes('at your feet'), `with full hands the gun is on the floor: ${lastEvent(h)}`);
+      expect(h.sim.items.some((i) => i.kind === 'smg' && i.holderId === h.sim.getLocalAgent().id), `the gun takes the place of its parcel: ${lastEvent(h)}`);
 
       h.cheatStation('laptop');
       h.cheatCash(0, 0);
