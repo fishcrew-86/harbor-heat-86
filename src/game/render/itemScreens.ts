@@ -135,8 +135,6 @@ export class ItemScreenUI {
         this.app = null;
         this.draw(true);
       } else this.onAction('close', '');
-    } else if (code === 'KeyI' && view.id === 'trunk') {
-      if (!repeat) this.onAction('close', '');
     } else if (code === 'KeyE') {
       if (repeat) return true;
       if (view.main) this.onAction('main', '');
