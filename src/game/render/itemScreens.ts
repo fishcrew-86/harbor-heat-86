@@ -8,6 +8,7 @@ import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import type { ScreenView } from '../sim/itemScreens';
+import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
@@ -58,7 +59,7 @@ const TOOL_ROLE: Record<string, string> = {
   lockpick: 'Tier-1 breach',
   keycard: 'Lab airlock',
   jammer: 'Silence heist alarm',
-  drill: 'Bank vault',
+  drill: 'Bank vault · bring a van',
   cutters: 'Disable store alarm',
 };
 
@@ -332,7 +333,7 @@ export class ItemScreenUI {
           return btn('sell', `<span class="is-tr-num">${idx + 1}</span>${icon('crate', GOLD)}<div class="is-tr-meta"><b>${esc(label)}</b><small class="is-dirty">+${usd(it.value)}</small></div><em class="is-tr-act is-tr-gold">Sell</em>`,
             { key: it.id, cls: `is-tr-slot is-tr-sell ${isAct ? 'is-tr-active' : ''}` });
         }
-        return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>We don't buy this</small></div></div>`;
+        return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>${paidAtHideout(it.kind) ? 'Paid at your Hideout' : "We don't buy this"}</small></div></div>`;
       }
       // trunk
       const t = v.trunk!;
