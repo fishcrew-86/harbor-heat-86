@@ -1,5 +1,6 @@
 import type { VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { getPassengerCapacity } from '../sim/passengerSeats';
 import { createItem } from '../sim/itemSystem';
 import { SMOKES_BELOW } from '../sim/vehiclePhysics';
 import { standIn } from '../sim/rideAlong';
@@ -104,6 +105,33 @@ export const rideAlongScenarios: { name: string; run: () => void }[] = [
       expect(!b.sim.rideAlong.ride && !me(b).vehicleId, 'the passenger should be out');
       const off = gap(me(b).pos, car.pos);
       expect(off > 1 && off < 5, `stepped out ${off.toFixed(1)} m from the car`);
+    },
+  },
+  {
+    name: 'passengers (#238): whoever gets out first, everyone ends up with a spot of their own',
+    run: () => {
+      for (const kind of ['sedan', 'truck', 'van'] as const) {
+        const { hs, tick } = room('a_driver', 'b_rider', 'c_rider', 'd_rider');
+        const [a, ...riders] = hs;
+        const car = drive(a, 'spawn_burner_1', kind);
+        tick(0.2);
+        const aboard = riders.filter((h) => {
+          standBeside(h, car.pos);
+          tick(0.1);
+          h.press('interact');
+          tick(0.2);
+          return h.sim.rideAlong.ride;
+        });
+        expect(aboard.length === Math.min(3, getPassengerCapacity(kind)), `${aboard.length} aboard the ${kind}`);
+        a.press('enter_exit');
+        tick(0.5);
+        const out = [a, ...aboard];
+        expect(out.every((h) => !me(h).vehicleId), `the driver's exit ends every ride in the ${kind}`);
+        out.forEach((h, i) => out.slice(i + 1).forEach((other, j) => {
+          const d = gap(me(h).pos, me(other).pos);
+          expect(d > 0.8, `${kind}: ${i} and ${i + 1 + j} stand ${d.toFixed(2)} m apart`);
+        }));
+      }
     },
   },
   {

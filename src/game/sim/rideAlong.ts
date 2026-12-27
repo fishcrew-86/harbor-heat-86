@@ -4,7 +4,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { SMOKES_BELOW } from './vehiclePhysics';
 import { createRemotePeerMotion, PLAIN_CAR, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
-import { liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
+import { type Rider, liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
 import { getPassengerCapacity, getSeatSpecs } from './passengerSeats';
 import { querySupportSurface, type SolidBox } from './math';
 
@@ -114,12 +114,23 @@ export class RideAlong {
     return true;
   }
 
+  /** Back from a reload: into the seat again, if that friend's vehicle still stands where the player was */
+  resume(driverId: string, local: AgentState, vehicles: readonly VehicleState[], items: ItemEntity[], colliders: SolidBox[]): boolean {
+    if (this.driverInReach(local, vehicles)?.peerId !== driverId) return false;
+    this.press(local, vehicles, items, colliders);
+    return this.ride !== null;
+  }
+
+  private rider(): Rider {
+    return { seat: this.ride!.seat, others: [...this.room.peers.values()].filter((p) => !p.inVehicle && !p.riding).map((p) => p.pos) };
+  }
+
   private climbOut(local: AgentState, colliders: SolidBox[]): void {
     if (Math.abs(this.car!.speed) > STEP_SPEED) {
       this.say('Wait until you stop.', 'info');
       return;
     }
-    const res = tryToggleEnterExitVehicle(local, [this.car!], [], this.city, colliders);
+    const res = tryToggleEnterExitVehicle(local, [this.car!], [], this.city, colliders, this.rider());
     if (res.action === 'exited') this.end();
     else this.say(VEHICLE_ARCHETYPES[this.car!.archetype].air ? 'You can only climb out on the ground.' : 'Pull up alongside a dock or the shore to step off.', 'info');
   }
@@ -127,7 +138,7 @@ export class RideAlong {
   /** The driver got out, left or swapped vehicle: stand beside where it was, or on the nearest dry ground */
   private putOut(local: AgentState, colliders: SolidBox[]): void {
     const car = this.car!;
-    if (tryToggleEnterExitVehicle(local, [car], [], this.city, colliders).action !== 'exited') liftAshore(local, car, this.city, colliders);
+    if (tryToggleEnterExitVehicle(local, [car], [], this.city, colliders, this.rider()).action !== 'exited') liftAshore(local, car, this.city, colliders);
     local.vehicleId = null;
     this.end();
     this.say('The ride is over.', 'info');
