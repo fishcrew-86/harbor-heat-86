@@ -2,6 +2,7 @@ import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
+import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
 import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
@@ -418,6 +419,7 @@ export class GameHUD {
         <div><b>Left / Right Mouse</b></div><div>On foot: Fire the gun in hand, hold for automatics (draws it from another slot) / Hold to Aim over the shoulder</div>
         <div><b>R / Q</b></div><div>On foot with a gun: Reload / Fit or remove its suppressor</div>
                 <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, and every item or counter you can use. Press [E] again for its main button, Esc to close</div>
+        <div><b>Flying a plane</b></div><div>W / S: Throttle · A / D: Bank · Up / Down arrows or Mouse: Pitch · G: Air-drop</div>
         <div><b>G</b></div><div>Drop / Toss held item</div>
         <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
         <div><b>X</b></div><div>Hold to mask up for weapons and heists. Remove inside your hideout.</div>
@@ -715,7 +717,7 @@ export class GameHUD {
     const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
     const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
-    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">SAFE $${hiddenStash.toLocaleString()}</span>`);
+    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">HIDDEN $${hiddenStash.toLocaleString()}</span>`);
 
     const walletKey = `${snap.career.cleanCash}|${snap.career.dirtyCash}|${snap.career.bankCash}|${hiddenStash}|${openStash}|${debt}`;
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
@@ -796,7 +798,7 @@ export class GameHUD {
       })
       .join('');
 
-    const { mullet, bass, butterfly } = snap.career.fish;
+    const catches = snap.career.catches;
     const beltSvg = (k: UtilityToolId) => `<svg class="sr-belt-ico" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="${BELT_ICONS[k].path}"/></svg>`;
     const beltBadges = (Object.keys(snap.localAgent.utilityBelt) as UtilityToolId[])
       .filter((k) => k !== 'mask' && snap.localAgent.utilityBelt[k] && BELT_ICONS[k] && !(k === 'drill' && snap.drillOut)) // it's on the safe (#558)
@@ -807,7 +809,7 @@ export class GameHUD {
     // Hands can't be used in a car or while placing hideout items
     this.bottomLeft.classList.toggle('sr-drive-hide', Boolean(snap.localVehicle) || isPlacement);
     setHtml(this.bottomLeft, `
-      <div class="sr-hands-meta">${maskChip}${beltBadges ? `<span class="sr-belt">${beltBadges}</span>` : ''}${mullet + bass + butterfly ? `<span class="sr-catch">M ${mullet} · B ${bass} · ★ ${butterfly}</span>` : ''}</div>
+      <div class="sr-hands-meta">${maskChip}${beltBadges ? `<span class="sr-belt">${beltBadges}</span>` : ''}${catches.length ? `<span class="sr-catch">Catch ${catches.length} fish · $${saleValue(snap.career).toLocaleString()}</span>` : ''}</div>
       <div class="sr-slots">${slotHtml}</div>
     `);
 

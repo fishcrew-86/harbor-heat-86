@@ -7,6 +7,9 @@ import { stepBoatPhysics } from './boatPhysics';
 import { computeCargoLoadRatio, computeGroundCargoFactors } from './cargoWeight';
 import { recoverPlane, stepPlanePhysics } from './planePhysics';
 
+/** A vehicle with less than this share of its health left smokes */
+export const SMOKES_BELOW = 0.45;
+
 export interface VehicleCollisionEvent {
   attackerId: string;
   victimId: string;

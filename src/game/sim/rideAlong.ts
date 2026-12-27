@@ -1,6 +1,7 @@
-import type { AgentState, CityConfig, ItemEntity, VehicleState } from '../data/types';
+import type { AgentState, CityConfig, ItemEntity, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
+import { SMOKES_BELOW } from './vehiclePhysics';
+import { createRemotePeerMotion, PLAIN_CAR, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
 import { liftAshore, tryToggleEnterExitVehicle } from './agentPhysics';
 import { getPassengerCapacity, getSeatSpecs } from './passengerSeats';
@@ -30,6 +31,8 @@ const STEP_SPEED = 2;
 export class RideAlong {
   ride: Ride | null = null;
   car: VehicleState | null = null;
+  /** False when a wall is in the way */
+  canReach: (from: Vec3, to: Vec3) => boolean = () => true;
   private motion: RemotePeerMotion | null = null;
   private aboard = new Set<string>();
 
@@ -62,7 +65,7 @@ export class RideAlong {
     let reach = REACH;
     for (const v of vehicles) if (!v.driverId) reach = Math.min(reach, far(v.pos) + SAME_SPOT);
     for (const p of this.room.peers.values()) {
-      if (!p.inVehicle || far(p.pos) >= reach || Math.abs(p.pos.y - local.pos.y) > (VEHICLE_ARCHETYPES[p.archetype].water ? 2.8 : 2.2)) continue;
+      if (!p.inVehicle || far(p.pos) >= reach || Math.abs(p.pos.y - local.pos.y) > (VEHICLE_ARCHETYPES[p.archetype].water ? 2.8 : 2.2) || !this.canReach(local.pos, p.pos)) continue;
       best = p;
       reach = far(p.pos);
     }
@@ -175,15 +178,16 @@ export class RideAlong {
 /** A friend's vehicle as this player's game needs it: where it is and how it moves, never simulated */
 export function standIn(driver: PeerStatePacket, motion: RemotePeerMotion, city?: CityConfig): VehicleState {
   const spec = VEHICLE_ARCHETYPES[driver.archetype];
+  const { color, accent, ram } = driver.car ?? PLAIN_CAR;
   const pos = { ...motion.pos };
   return {
     id: `ride_${driver.peerId}`, archetype: driver.archetype, label: driver.archetype, ownerId: driver.peerId, driverId: driver.peerId,
-    isPersonalOwned: false, isStolen: false, hasRamBumper: false, locked: false, trunkOpen: false, trunkSlots: [], color: 0x3b4452, accentColor: 0,
+    isPersonalOwned: false, isStolen: false, hasRamBumper: ram, locked: false, trunkOpen: false, trunkSlots: [], color, accentColor: accent,
     pos, yaw: motion.yaw, pitch: motion.pitch, roll: motion.roll, speed: driver.speed,
     vel: { x: Math.sin(motion.yaw) * driver.speed, y: 0, z: Math.cos(motion.yaw) * driver.speed },
     grounded: !spec.air || !city || pos.y - querySupportSurface(city, pos.x, pos.z, pos.y).y < 0.6,
-    steerAngle: 0, wheelSpin: 0, gear: 1, rpm: 0.2, airTilt: 0, pitchVel: 0, rollVel: 0, yawVel: 0, wheelTravel: [0, 0, 0, 0], drifting: false,
-    health: spec.maxHealth, maxHealth: spec.maxHealth, disabled: false, sirenActive: false, airTime: 0, lastLaunchPos: null,
+    steerAngle: motion.steer, wheelSpin: motion.wheelSpin, gear: 1, rpm: 0.2, airTilt: 0, pitchVel: 0, rollVel: 0, yawVel: 0, wheelTravel: [0, 0, 0, 0], drifting: false,
+    health: spec.maxHealth * (driver.car?.damaged ? SMOKES_BELOW * 0.9 : 1), maxHealth: spec.maxHealth, disabled: false, sirenActive: false, airTime: 0, lastLaunchPos: null,
     lastSafePos: { ...pos }, lastSafeYaw: motion.yaw, impactFlash: 0,
   };
 }

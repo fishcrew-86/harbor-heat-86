@@ -1,4 +1,5 @@
 import { deliveryPay } from '../data/curfew';
+import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
 import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
@@ -87,7 +88,8 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     activeHideoutId: null,
     placedHideoutItems: [],
     placeableInventory: [],
-    fish: { mullet: 0, bass: 0, butterfly: 0 },
+    catches: [],
+    fishRecords: {},
     storedGear: [],
     loosePrinters: [],
     guns: null,
@@ -163,6 +165,12 @@ export function migrateCareerSave(raw: Record<string, unknown>, fallbackBayIndex
   if (parsed.loanSharkDebt === undefined && typeof parsed.syndicateDebt === 'number') parsed.loanSharkDebt = parsed.syndicateDebt;
   delete parsed.syndicateDebt;
   delete parsed.ownedVehicleArchetypes; // removed unwired vehicle-buying field
+  // Fish were counts before they had weights (#556): each becomes one of the usual size, worth what it was
+  const counts = (parsed as { fish?: Partial<Record<FishId, number>> }).fish;
+  delete (parsed as { fish?: unknown }).fish;
+  if (!Array.isArray(parsed.catches)) {
+    parsed.catches = FISH_IDS.flatMap((fish) => Array.from({ length: Math.max(0, Math.floor(counts?.[fish] ?? 0)) }, () => ({ fish, lb: FISH[fish].lb[1] })));
+  }
   const validBay = typeof parsed.bayIndex === 'number' && Number.isFinite(parsed.bayIndex) && parsed.bayIndex >= 1
     ? Math.round(parsed.bayIndex)
     : fallbackBayIndex;
@@ -597,6 +605,15 @@ export function hideoutRaidChance(state: CareerEconomyState): number {
   return Math.min(1, state.exposure * RAID_CHANCE_PER_EXPOSURE + (state.heat >= HEAT.hideoutRisk ? RAID_CHANCE_AT_HEAT_5 : 0));
 }
 
+/** All your cash, also while it's packed for a move, plus your Fronts, vans and hideout tier at their price, minus your debt */
+export function netWorth(state: CareerEconomyState, city: CityConfig): number {
+  const packed = (state.moving ?? []).reduce((sum, load) => sum + load.cash, 0);
+  const cash = cleanFunds(state) + state.dirtyCash + state.hideoutDirtyCash + state.safeDirtyCash + packed + cashInFrontSafes(state);
+  const fronts = city.frontBusinesses.reduce((sum, f) => sum + (state.ownedFrontIds.includes(f.id) ? f.costClean : 0), 0);
+  const vans = state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0);
+  return cash + fronts + vans + REAL_ESTATE_TIERS[state.realEstateTier].costClean - state.loanSharkDebt;
+}
+
 export function advanceWorkDay(
   state: CareerEconomyState,
   city: CityConfig,
@@ -644,15 +661,8 @@ export function advanceWorkDay(
   }
 
   if (state.day >= 5) {
-    const netWorth =
-      cleanFunds(state) +
-      state.dirtyCash +
-      state.hideoutDirtyCash + state.safeDirtyCash + cashInFrontSafes(state) +
-      state.ownedFrontIds.length * 9000 +
-      state.fleetContracts.reduce((sum, _, i) => sum + hirePrice(i), 0) +
-      (state.realEstateTier - 1) * 18000 -
-      state.loanSharkDebt;
-    state.lastWeekSummary = `WEEK ${state.week} AUDIT COMPLETE — Net Worth: $${netWorth.toLocaleString()} · Fronts: ${state.ownedFrontIds.length} · AI Fleet: ${state.aiFleetCount} · Debt: $${state.loanSharkDebt.toLocaleString()}`;
+    const worth = netWorth(state, city);
+    state.lastWeekSummary = `WEEK ${state.week} AUDIT COMPLETE — Net Worth: ${worth < 0 ? '-' : ''}$${Math.abs(worth).toLocaleString()} · Fronts: ${state.ownedFrontIds.length} · AI Fleet: ${state.aiFleetCount} · Debt: $${state.loanSharkDebt.toLocaleString()}`;
     pushEvent(state.lastWeekSummary, 'gold');
     state.week++;
     state.day = 1;
