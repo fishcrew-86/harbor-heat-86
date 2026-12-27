@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import * as THREE from 'three';
-import type { ItemKind } from '../data/types';
+import type { PeerStatePacket } from '../net/roomSync';
+import type { AgentState, ItemEntity, ItemKind } from '../data/types';
 
 /**
  * Builds and batches the whole city with the real Blender models and fails if a painted mesh lost its colours,
@@ -30,6 +31,10 @@ const { artMaterial, hasArt, registerArt } = await import('../render/artModels')
 const { buildCityScene } = await import('../render/sceneBuilder');
 const { batchStaticMeshes } = await import('../render/staticBatcher');
 const { getFacadeTexture } = await import('../render/atmosphere');
+const { trafficCabin } = await import('../render/trafficDrivers');
+const { createRemotePeerVisual } = await import('../render/remotePeerRig');
+const { moveVehicleParts } = await import('../render/entityMeshes');
+const { standIn } = await import('../sim/rideAlong');
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -82,6 +87,7 @@ function models(file: string): THREE.Group {
 for (const file of readdirSync(DIR).filter((f) => f.endsWith('.glb'))) registerArt(models(file));
 expect(hasArt('st_bench'), 'the models should be registered');
 const { root } = buildCityScene(HARBOR_CITY);
+expect(root.getObjectByName('loan-shark'), 'the batcher threw away the empty seat the loan shark is put in once he has loaded');
 // painted windows run evenly up a wall however many bands it is split into, or they slide out of their frames
 let bandedWalls = 0;
 root.traverse((o) => {
@@ -124,6 +130,23 @@ const isMarked = (g: THREE.BufferGeometry): boolean => {
   }
   return is;
 };
+// the people at the wheel in traffic are copies of the art people, drawn with a cloth that doesn't read finishes
+for (const { attributes: { color } } of trafficCabin.drivers('sedan', new THREE.Group())) {
+  const paints = new Set(Array.from({ length: color.count }, (_, i) => [color.getX(i), color.getY(i), color.getZ(i)].map((c) => c.toFixed(2)).join()));
+  expect(paints.size >= 6, `a driver in traffic has only ${paints.size} colours`);
+  expect(Array.from({ length: color.count }, (_, i) => color.getX(i)).every((red) => red <= 1), 'a driver in traffic still carries finishes in their colours');
+}
+// on a slope a friend's car leans as one piece, wheels and all
+const friend = {
+  peerId: 'friend', name: 'Vinnie', bayIndex: 1, ts: 0, pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0.2, roll: 0.1, speed: 0,
+  inVehicle: true, archetype: 'sedan', vehicleId: 'v',
+} as unknown as PeerStatePacket;
+const seen = createRemotePeerVisual(friend);
+moveVehicleParts(seen.vehicleRig, standIn(friend, seen.motion), 0);
+seen.root.updateMatrixWorld(true);
+const lean = (o: THREE.Object3D) => o.getWorldQuaternion(new THREE.Quaternion());
+const apart = lean(seen.vehicleRig.bodyGroup).angleTo(lean(seen.vehicleRig.sprungWheels!.group));
+expect(apart < 0.001, `a friend's wheels lean ${apart.toFixed(2)} rad away from their car`);
 expect(readsMarks(artMaterial('metal').clone()), 'a copy of the art material should still read the finish');
 let metal = 0;
 const all = new Map<string, number>(), shadows = new Map<string, number>();
@@ -165,4 +188,56 @@ if (process.env.ART_STATS) {
     console.log(`${what}: ${Math.round([...list.values()].reduce((a, b) => a + b, 0))}`);
     for (const [n, t] of [...list].sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log(`  ${Math.round(t)} ${n}`);
   }
+}
+
+// People's hands hang from their wrists, which are still empty when the arm is batched (#458)
+const { createAgentRig, syncAgentRig, dressGuard } = await import('../render/entityMeshes');
+const { PALLET_HOLD } = await import('../render/crewPose');
+const rig = createAgentRig(0x334155, 0x94a3b8);
+for (const arm of [rig.leftArm, rig.rightArm]) {
+  expect(arm.userData.wrist.parent === arm.userData.elbow, 'the wrist came off the arm, so the crew have no hands');
+}
+const carrier = {
+  id: 'a', isLocal: true, alive: true, vehicleId: null, masked: false, activeSlot: 0, slots: ['load', null, null], yaw: 0, pitch: 0, walkPhase: 0,
+  pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 },
+} as unknown as Parameters<typeof syncAgentRig>[1];
+syncAgentRig(rig, carrier, false, PALLET_HOLD);
+expect(rig.root.userData.strap.visible, 'a load you carry should hang in the lifting strap');
+syncAgentRig(rig, carrier, false, true);
+expect(!rig.root.userData.strap.visible, "a friend whose load isn't known here should not hold an empty strap");
+
+// a driver's hands reach the wheel, straight on and turned, however far it is from the seat (#238)
+const { sitInCar } = await import('../render/carCrew');
+const { carSeat } = await import('../sim/carSeats');
+for (const [kind, ahead] of [['sedan', 0.7], ['van', 0.75], ['exotic', 0.75], ['offroad', 0.45]] as const) {
+  const seat = carSeat(kind, 'driver')!;
+  const wheel = { hub: new THREE.Vector3(seat.x, seat.y + 0.32, seat.z + ahead), radius: 0.19, tilt: 0.36 };
+  const rig = createAgentRig(0, 0);
+  for (const steer of [-0.5, 0, 0.5]) {
+    sitInCar(rig, { bodyGroup: new THREE.Group(), steering: () => wheel } as never, kind, 'driver', false, steer);
+    rig.root.updateMatrixWorld(true);
+    for (const arm of [rig.leftArm, rig.rightArm]) {
+      const hand = (arm.userData.elbow as THREE.Group).localToWorld(new THREE.Vector3(0, -0.325, 0)).sub(wheel.hub);
+      expect(Math.abs(hand.length() - wheel.radius) < 0.03, `${kind}: steering ${steer}, a hand is ${hand.length().toFixed(2)} m from the hub of a wheel with a ${wheel.radius} m rim`);
+    }
+  }
+}
+
+// The Gem Exchange's guards (#558) get dressed on whatever body they have: a throw here stops the whole game from drawing
+expect(hasArt('person_civ_torso'), 'the people should have their shaped bodies by now');
+const guard = createAgentRig(0xb9c4cc, 0xd5dce0);
+const before = guard.head.children.length;
+dressGuard(guard);
+expect(guard.head.children.length > before, 'a guard should wear a cap');
+
+// The first-person gun reaches with arms of its own (#650): a throw there stops the game from drawing too
+const { FpsGun } = await import('../render/fpsGun');
+const { GUNS } = await import('../data/gunConfig');
+const camera = new THREE.PerspectiveCamera();
+for (const kind of Object.keys(GUNS) as (keyof typeof GUNS)[]) {
+  const fps = new FpsGun();
+  const agent = { id: 'a', vel: { x: 0, y: 0, z: 0 }, aiming: false } as unknown as AgentState;
+  const gun = { id: 'g', kind } as ItemEntity;
+  for (let i = 0; i < 40; i++) fps.update({ camera, show: true, agent, gun, shotEvents: [], simSec: i / 60, dt: 1 / 60, bay: 1 });
+  expect(fps.visible, `the ${kind} should be up in first person`);
 }

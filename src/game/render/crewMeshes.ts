@@ -8,7 +8,8 @@ import crew3Url from '../../assets/models/crew_3.glb?url';
 import crew4Url from '../../assets/models/crew_4.glb?url';
 import crew5Url from '../../assets/models/crew_5.glb?url';
 import crew6Url from '../../assets/models/crew_6.glb?url';
-import { CREW_JOINTS, CREW_LOOKS, crewColor, crewLookIndex, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
+import { glowsAtNight } from './atmosphere';
+import { CREW_JOINTS, CREW_LOOKS, CREW_STANCE, crewColor, crewLookIndex, nightLight, type CrewLook, type CrewModel, type CrewPaint } from './crewLooks';
 import { addOccludedSilhouette, setMasked, type AgentRig } from './entityMeshes';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 
@@ -18,8 +19,47 @@ const CREW_URL: Record<CrewModel, string> = { 1: crew1Url, 2: crew2Url, 3: crew3
 type Parts = Map<string, THREE.BufferGeometry>;
 
 let cloth: THREE.MeshStandardMaterial | undefined;
-/** One material for every crew member: their colours are painted onto the corners */
-const crewMaterial = () => (cloth ??= catchesLamps(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03 })));
+/** How strong the night light on a face is */
+const NIGHT_LIGHT = 0.23;
+/**
+ * One material for every crew member: their colours are painted onto the corners. After dark a soft light from
+ * the lens's side keeps faces readable on an unlit street (#551). It shades the facets like a lamp would, so nobody
+ * looks lit from inside; `nightLight` says how much each paint catches.
+ */
+function crewMaterial(): THREE.MeshStandardMaterial {
+  if (cloth) return cloth;
+  cloth = glowsAtNight(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.03, emissive: 0xffeedd }), 'emissiveIntensity', 0, NIGHT_LIGHT);
+  cloth.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float nightLight;\nvarying float vNightLight;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNightLight = nightLight;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vNightLight;')
+      .replace('#include <emissivemap_fragment>', 'float lamp = max(0.0, dot(normal, normalize(vec3(-0.55, 0.5, 0.67))));\ntotalEmissiveRadiance *= diffuseColor.rgb * vNightLight * (0.12 + 0.88 * lamp * lamp);\n#include <emissivemap_fragment>');
+  };
+  return catchesLamps(cloth); // after the night light, which only dims the glow above it
+}
+
+
+/** The crew's paint with the glow of the dashboard on it: seats catch it too, and people without it are black shapes at night */
+export function dashLit(day: number, night: number): THREE.MeshStandardMaterial {
+  const lit = crewMaterial().clone();
+  lit.emissive.set(0xffffff);
+  lit.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;');
+  };
+  return glowsAtNight(lit, 'emissiveIntensity', day, night);
+}
+let litCloth: THREE.MeshStandardMaterial | undefined;
+export const cabinMaterial = () => (litCloth ??= dashLit(0.04, 0.2));
+
+/** Lights a crew member for a seat in a closed car (#238), or for outdoors again */
+export function lightForCabin(rig: AgentRig, inside: boolean): void {
+  if (Boolean(rig.root.userData.cabinLit) === inside) return;
+  rig.root.userData.cabinLit = inside;
+  const [from, to] = inside ? [crewMaterial(), cabinMaterial()] : [cabinMaterial(), crewMaterial()];
+  rig.root.traverse((o) => { if (o instanceof THREE.Mesh && o.material === from) o.material = to; });
+}
 
 /** Joins a part's pieces into one mesh, so a whole character costs about a dozen draw calls */
 function paintPart(part: THREE.Object3D, look: CrewLook): THREE.BufferGeometry {
@@ -30,9 +70,11 @@ function paintPart(part: THREE.Object3D, look: CrewLook): THREE.BufferGeometry {
     const piece = new THREE.BufferGeometry();
     piece.setIndex(mesh.geometry.index);
     for (const key of ['position', 'normal']) piece.setAttribute(key, mesh.geometry.getAttribute(key));
-    const c = new THREE.Color(crewColor(look, (mesh.material as THREE.Material).name as CrewPaint));
+    const paint = (mesh.material as THREE.Material).name as CrewPaint;
+    const c = new THREE.Color(crewColor(look, paint));
     const n = piece.getAttribute('position').count;
     piece.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+    piece.setAttribute('nightLight', new THREE.BufferAttribute(new Float32Array(n).fill(nightLight(paint)), 1));
     pieces.push(piece);
   });
   return mergeGeometries(pieces);
@@ -48,6 +90,17 @@ function loadLook(index: number): Promise<Parts> {
     looks.set(index, parts);
   }
   return parts;
+}
+
+/** The material every crew body shares (colours are painted onto the corners) */
+export const crewClothMaterial = (): THREE.MeshStandardMaterial => crewMaterial();
+
+const ARM_PARTS = ['upper_arm_l', 'forearm_l', 'hand_l', 'upper_arm_r', 'forearm_r', 'hand_r'] as const;
+
+/** The arms and hands of this bay's crew member, each part around its own joint, for the first-person hands (#650) */
+export async function crewArmParts(bay: number): Promise<Record<(typeof ARM_PARTS)[number], THREE.BufferGeometry>> {
+  const parts = await loadLook(crewLookIndex(bay));
+  return Object.fromEntries(ARM_PARTS.map((name) => [name, parts.get(name)!])) as Record<(typeof ARM_PARTS)[number], THREE.BufferGeometry>;
 }
 
 /** Resolves once every crew body asked for so far has loaded or failed (for captures) */
@@ -69,7 +122,9 @@ export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
     pelvis: hips, torso, head, hair: head, mask: head,
     thigh_l: leftLeg, thigh_r: rightLeg, shin_l: leftLeg.userData.knee, shin_r: rightLeg.userData.knee,
     upper_arm_l: leftArm, upper_arm_r: rightArm, forearm_l: leftArm.userData.elbow, forearm_r: rightArm.userData.elbow,
+    hand_l: leftArm.userData.wrist, hand_r: rightArm.userData.wrist,
   };
+  rig.stance = CREW_STANCE[CREW_LOOKS[index].model];
   const masked = rig.maskMesh.visible;
   const outlined = Boolean(rig.maskMesh.userData.hasSilhouette);
   for (const joint of new Set(Object.values(joints))) {
@@ -85,6 +140,7 @@ export async function dressCrew(rig: AgentRig, bay: number): Promise<void> {
     if (name === 'mask') rig.maskMesh = mesh;
     if (name === 'hair') rig.hair = mesh;
   }
+  rig.root.userData.cabinLit = false; // new parts wear the outdoor paint
   setMasked(rig, masked);
   if (outlined) addOccludedSilhouette(rig);
   prewarmAsyncSubtree(rig.root, false);

@@ -1,18 +1,25 @@
 import type { AgentState, CityConfig, RampDef, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { TunnelDef } from '../data/tunnels';
+import { inOpening, tunnelFloorBoxes, tunnelRamps } from './belowGround';
 import { sampleRampSurface, type SolidBox } from './math';
+import type { Pedestrian } from './pedestrians';
 
 /** Upright cylinder used as a person's hitbox (metres). */
 export const AGENT_HIT_RADIUS = 0.38;
 export const AGENT_HIT_HEIGHT = 1.8;
+/** Around each joint of someone lying down */
+const LIMB_HIT_RADIUS = 0.2;
 
 export interface RayHit {
   /** Distance along the ray (metres) */
   t: number;
   point: Vec3;
   kind: 'agent' | 'vehicle' | 'world' | 'none';
+  /** The agent hit; null when it was a civilian */
   agent: AgentState | null;
   vehicle: VehicleState | null;
+  civilian?: Pedestrian;
 }
 
 export interface RayWorld {
@@ -20,8 +27,12 @@ export interface RayWorld {
   colliders: readonly SolidBox[];
   /** Sloped ramp surfaces, tested by sampling along the ray */
   ramps?: readonly RampDef[];
+  /** Below the street: their openings let a shot through the ground */
+  tunnels?: readonly TunnelDef[];
   vehicles: readonly VehicleState[];
   agents: readonly AgentState[];
+  /** Pedestrians who can be shot (#639). Left out of sight checks. */
+  civilians?: readonly Pedestrian[];
   /** Never hit this agent (the shooter) */
   ignoreAgentId: string | null;
 }
@@ -99,9 +110,9 @@ function rayCylinder(o: Vec3, d: Vec3, cx: number, cz: number, y0: number, y1: n
  */
 export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: number, minDist = 0): RayHit {
   let best: RayHit = { t: maxDist, point: at(origin, dir, maxDist), kind: 'none', agent: null, vehicle: null };
-  const consider = (t: number | null, kind: RayHit['kind'], agent: AgentState | null, vehicle: VehicleState | null) => {
+  const consider = (t: number | null, kind: RayHit['kind'], agent: AgentState | null, vehicle: VehicleState | null, civilian?: Pedestrian) => {
     if (t === null || t < minDist || t >= best.t || (t === best.t && best.kind !== 'none')) return;
-    best = { t, point: at(origin, dir, t), kind, agent, vehicle };
+    best = { t, point: at(origin, dir, t), kind, agent, vehicle, civilian };
   };
 
   for (const b of world.colliders) {
@@ -131,8 +142,26 @@ export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: numbe
     consider(rayCylinder(origin, dir, a.pos.x, a.pos.z, a.pos.y, a.pos.y + AGENT_HIT_HEIGHT, AGENT_HIT_RADIUS, best.t), 'agent', a, null);
   }
 
+  for (const p of world.civilians ?? []) {
+    if (!p.near || p.state === 'dead') continue;
+    if (!p.ragdoll) {
+      const height = AGENT_HIT_HEIGHT * p.scale;
+      consider(rayCylinder(origin, dir, p.pos.x, p.pos.z, p.pos.y, p.pos.y + height, AGENT_HIT_RADIUS, best.t), 'agent', null, null, p);
+      continue;
+    }
+    // knocked down: a small target around each joint
+    for (const q of p.ragdoll.points) {
+      consider(rayCylinder(origin, dir, q.x, q.z, q.y - LIMB_HIT_RADIUS, q.y + LIMB_HIT_RADIUS, LIMB_HIT_RADIUS, best.t), 'agent', null, null, p);
+    }
+  }
+
   // Ground plane (street level); raised decks and bridges are slabs in `colliders`, ramps are sampled.
-  if (dir.y < -1e-6) consider(-origin.y / dir.y, 'world', null, null);
+  // Below ground a shot meets the tunnel's own walls, slabs and ramps, and it goes through the street where that is open.
+  const street = dir.y < -1e-6 ? -origin.y / dir.y : -1;
+  if (street >= 0 && !(world.tunnels && inOpening(world.tunnels, origin.x + dir.x * street, origin.z + dir.z * street))) {
+    consider(street, 'world', null, null);
+  }
+  if (world.tunnels) for (const r of tunnelRamps(world.tunnels)) consider(rayRamp(origin, dir, r, Math.min(best.t, maxDist)), 'world', null, null);
   for (const r of world.ramps ?? []) consider(rayRamp(origin, dir, r, Math.min(best.t, maxDist)), 'world', null, null);
 
   return best;
@@ -192,6 +221,7 @@ export function buildShotFloorBoxes(city: CityConfig): SolidBox[] {
   for (const br of city.bridges) {
     out.push({ id: `${br.id}_floor`, minX: br.x - br.lengthX * 0.5, maxX: br.x + br.lengthX * 0.5, minY: br.topY - Math.max(0.15, br.thickness), maxY: br.topY, minZ: br.z - br.widthZ * 0.5, maxZ: br.z + br.widthZ * 0.5 });
   }
+  if (city.tunnels) out.push(...tunnelFloorBoxes(city.tunnels));
   return out;
 }
 

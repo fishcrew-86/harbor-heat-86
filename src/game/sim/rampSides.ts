@@ -48,3 +48,31 @@ export function resolveRampSides(pos: Vec3, radius: number, height: number, ramp
   }
   return result;
 }
+
+/** How far in from a stair's edges its handrails stand, and how high they are; drawn by sceneBuilder.ts */
+export const STAIR_RAIL_INSET = 0.1;
+export const STAIR_RAIL_HEIGHT = 0.95;
+const RAIL_HALF = 0.07;
+
+/** The handrails down both sides of a stair, for people on foot: open at the foot and the head, and underneath */
+export function resolveStairRails(pos: Vec3, radius: number, height: number, ramps: readonly RampDef[]): void {
+  const reach = radius + RAIL_HALF;
+  for (const r of ramps) {
+    if (!r.stairs) continue;
+    const dx = pos.x - r.x, dz = pos.z - r.z;
+    const along = dx * r.dirX + dz * r.dirZ;
+    const across = dz * r.dirX - dx * r.dirZ;
+    const halfL = r.length / 2;
+    if (Math.abs(along) >= halfL + reach || Math.abs(across) >= r.width / 2 + reach) continue;
+    const nearAlong = clamp(along, -halfL, halfL);
+    const tread = r.baseY + rampProfile(r, (nearAlong + halfL) / r.length).rise;
+    if (pos.y >= tread + STAIR_RAIL_HEIGHT || pos.y + height <= tread) continue;
+    const rail = (across < 0 ? -1 : 1) * (r.width / 2 - STAIR_RAIL_INSET);
+    const outAlong = along - nearAlong, outAcross = across - rail;
+    const dist = Math.hypot(outAlong, outAcross);
+    if (dist >= reach || dist < 1e-6) continue;
+    const push = (reach - dist) / dist;
+    pos.x += (outAlong * r.dirX - outAcross * r.dirZ) * push;
+    pos.z += (outAlong * r.dirZ + outAcross * r.dirX) * push;
+  }
+}

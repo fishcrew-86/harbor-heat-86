@@ -2,6 +2,7 @@ import type { ItemEntity, ItemKind } from '../data/types';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { offers } from '../sim/storefront';
 import { AgentHarness } from './agentHarness';
+import { giveParcel } from './storeFixture';
 import { withSavedCareer } from './saveFixture';
 
 /** Hideout items are never lost, stuck or doubled (#484). Discovered and run by scenarios.ts. */
@@ -97,16 +98,16 @@ export const hideoutItemScenarios: { name: string; run: (h: AgentHarness) => voi
     },
   },
   {
-    name: 'hideout items (#484): a gun unpacked with full hands lies on the floor',
+    name: 'hideout items (#484): a gun unpacked with full hands takes the place of its parcel',
     run: (h) => {
       const { me, home } = atHome(h);
-      for (let i = 0; i < 3; i++) hold(h, 'cyber_stash');
-      h.sim.career.order = { product: 'sidearm', label: '9mm', refill: false, bulky: false, illicit: true, remaining: 0, carrier: me.id, drop: 'x' };
+      me.slots = [null, null, null];
+      giveParcel(h.sim, { product: 'sidearm', label: '9mm', refill: false, bulky: false, illicit: true, drop: 'drop_chrome' });
+      for (let i = 0; i < 2; i++) hold(h, 'cyber_stash');
+      const had = h.sim.items.filter((i) => i.kind === 'sidearm').length;
       h.press('interact');
-      h.wait(1.5);
-      const gun = h.sim.items.find((i) => i.kind === 'sidearm' && !i.consumed && !i.holderId);
-      expect(gun, 'the gun should be unpacked onto the floor');
-      expect(gun.grounded && gun.pos.y - home.baseY < 0.3, `the gun floats ${(gun.pos.y - home.baseY).toFixed(2)} m up`);
+      const gun = h.sim.items.filter((i) => i.kind === 'sidearm')[had];
+      expect(gun?.holderId === me.id && !me.slots.includes(null), 'the gun should take the place of its parcel');
     },
   },
   {

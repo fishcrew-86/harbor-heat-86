@@ -81,10 +81,12 @@ export const vehicleExitScenarios: { name: string; run: (h: AgentHarness) => voi
       for (const id of ['bldg_clearing_bank', 'bldg_hideout_bay1', 'bldg_city_hall']) {
         const b = h.sim.city.buildings.find((x) => x.id === id);
         if (!b) continue;
-        // parked along each side wall, near its corner to stay clear of doorways, facing both ways
+        // parked along each side wall, at the corner away from its door, facing both ways
         for (const side of [-1, 1]) {
+          const door = b.interior?.doorOffsets?.[side < 0 ? 'west' : 'east'] ?? 0;
+          const end = door < 0 ? 1 : -1;
           for (const yaw of [0, Math.PI]) {
-            const pos = { x: b.x + side * (b.width / 2 + 1.4), y: b.baseY, z: b.z - b.depth / 2 + 3 };
+            const pos = { x: b.x + side * (b.width / 2 + 1.4), y: b.baseY, z: b.z + end * (b.depth / 2 - 3) };
             if (querySupportSurface(h.sim.city, pos.x, pos.z, pos.y).isWater) continue;
             if (h.sim.city.buildings.some((o) => o !== b && Math.abs(pos.x - o.x) < o.width / 2 + 1 && Math.abs(pos.z - o.z) < o.depth / 2 + 3)) continue;
             parkAt(h, pos, yaw);

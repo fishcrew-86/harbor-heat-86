@@ -39,10 +39,10 @@ Raw HTTP works too: `curl -s 127.0.0.1:4180 -d '{"cmd":"goto","target":"hideout"
 | `press` | `press <button>` | `interact` (E), `enter_exit` (F), `drop` (G), `hand_off` (T), `toggle_mask` (holds X until the mask is on or off, about 3 s), `fire`, `suppressor` (Q), `recover` (R, heat 0 only; on foot it reloads), `lock` (K), `shift_up`, `shift_down`, `slot_1..3` |
 | `hold` | `hold throttle=1 steer=0.3 for=2 [--handbrake] [--sprint] [--fire] [turn=90]` | Raw driving/walking. `steer>0` = right; `turn>0` = turn right on foot |
 | `wait` | `wait <seconds>` | Heists progress while you stay close; heat cools in the Outskirts |
-| `menu` | `menu <action>` | Phone buttons: `accept_freight`, `freight:<0-5>`, `text:accept`, `text:decline`, `pay_debt` |
+| `menu` | `menu <action>` | Phone buttons: `accept_freight`, `freight:<0-5>`, `text:accept`, `text:decline` |
 | `screen` | `screen <action> [key]` | A button on the open item screen. `press interact` at a usable item or counter opens it, a second `press interact` does `screen.main`, and `screen close` shuts it. `help` lists every screen's buttons, e.g. `screen order drill`, `screen take_item 0`, `screen route 1:pier` |
 | `reset` | `reset [seed]` | Fresh career and world |
-| `cheat` | `cheat teleport=x,z clean= dirty= heat= give=<item> tool=<tool> vehicle=<coupe|sedan|van|truck>` | **Test setup only** (new careers start with only the crew sedan; use `vehicle=` to add others) — don't use when judging normal play |
+| `cheat` | `cheat teleport=x,z clean= dirty= debt= heat= give=<item> tool=<tool> vehicle=<coupe|sedan|van|truck>` | **Test setup only** (new careers start with only the crew sedan; use `vehicle=` to add others) — don't use when judging normal play |
 
 Add `--full` to the CLI to keep empty/null fields in the output.
 
@@ -145,7 +145,7 @@ Open Jobly on the burner phone [P]. Use **Pin free truck** to locate the player'
 
 The automated driver used the starter box truck for a continuous Pier → Yard → East → Pier circuit. It completed 17 jobs before the first rollover, earning $12,348 gross ($9,348 after starter rent). That is $348 above the target for a near-perfect circuit with no return trips empty. The first 12 deliveries earned $8,693 after tuning, down from $19,762 during development. This measures the three starter offers, not a guarantee for every route mix.
 
-The short Yard → East run pays the same as one $600 recycling unit. A 100m standard daytime taxi fare pays $1,550. The chop shop pays $150 Clean and $350 Dirty with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
+The short Yard → East run pays the same as one $600 recycling unit. A 100m standard daytime taxi fare pays $1,550. The chop shop pays Dirty Cash by class and condition (about $480 for a clean Sedan, $760 for a Coupe) with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
 
 ### Street orders (#3)
 
@@ -156,6 +156,13 @@ The first text comes 45 seconds in, or 45 seconds after Sal's first-job texts (#
 ### Laptop orders (#310)
 
 Use `observe` to locate `laptop.placed`. Walk within 2.5 m inside your own hideout. `press interact` to open the laptop, then use `screen order jammer`, `screen order printer_small` or `screen order tool_locker`. Orders charge once and arrive after 15 simulation seconds. Follow the GPS to Chrome Alley, press [E] to collect, then [E] at home to unpack. Use a van or box truck for bulky orders and return in that vehicle. On foot, unpack inside your home. Check `order` in the observation for time left, carrier and cargo.
-### Dockside fishing (#394)
+### Dockside fishing (#394, #556)
 
-Order it on the laptop with `screen order rod` and $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3`. Follow a Fishing diamond on the GPS. At the water, `press interact` to cast and again during the three-second bite window. Walk away to cancel. Observe the fish counts in `player.fish`. At a fishing spot with an empty hand and no active line, `press drop` sells all fish for Clean Cash.
+Order the rod on the laptop with `screen order rod`: $600 Clean Cash and a free belt slot. On foot, select an empty hand with `press slot_2` or `press slot_3` and follow a Fishing diamond on the GPS.
+
+1. **Cast:** face the water. `press interact` casts 6 m; `hold --interact for=1` casts further, up to 22 m.
+2. **Wait** until `player.fishing.biting` is true, then `press interact` within 1.3 s. Pressing during a nibble spooks the fish.
+3. **Fight:** `player.fishing` shows `move`, `side`, `tension`, `drag` and `lineOut`. `hold --interact` reels, `throttle=1` / `throttle=-1` tightens or loosens the drag, `--turn` swings the rod, and `strafe` walks the dock. Answers: let a `run` go, swing against a `turn` (away from `side`), walk towards the `side` of a `wrap`, tighten up on a `dive`, stop reeling on a `headShake`.
+4. **Keep it:** `press interact`. Catches with their weights are in `player.fish`.
+
+With no line out, `press drop` at a fishing spot sells the catch for Clean Cash. For setup, `cheat fish=bass:42` puts a 42 lb bass on the line already in the water (`mullet`, `catfish`, `bass`, `butterfly`). `npm run record -- fishing` films three catches; `fishing-side` and `fishing-low` film one each from other angles.

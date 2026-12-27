@@ -87,6 +87,7 @@ const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const J = Object.fromEntries(JOINTS.map((j, i) => [j, i])) as Record<Joint, number>;
 const UPPER: readonly number[] = [J.head, J.neck, J.chest, J.shoulderL, J.shoulderR, J.elbowL, J.elbowR, J.handL, J.handR];
+const INDOORS = 0.16; // own light of people in a shop: its lamps barely reach them, and they would be silhouettes at night
 const BLEND_SEC = 0.2; // from the last drawn pose into a ragdoll or a stumble
 const NOD = Math.tan(0.21), TILT = 0.56; // radians: heads tilt up to 32 degrees round a neck nodded by 12
 /** Getting up goes over three moves that run into each other: shares of the time each starts and ends at */
@@ -111,6 +112,9 @@ const PROP: Record<'up' | 'down', readonly (readonly [number, number, number])[]
   down: [[0, 0.72, 0.71], [0, 0.62, 0.58], [0, 0.54, 0.32], [0.24, 0.58, 0.48], [-0.24, 0.58, 0.48], [0.26, 0.32, 0.41], [-0.26, 0.32, 0.41],
     [0.24, 0.07, 0.52], [-0.24, 0.07, 0.52], [0.1, 0.47, 0], [-0.1, 0.47, 0], [0.12, 0.07, -0.1], [-0.12, 0.07, -0.1], [0.12, 0.09, -0.5], [-0.12, 0.09, -0.5]],
 };
+
+/** On flat ground a little above it, so soles don't flicker; in a tunnel as deep as they are (#643) */
+const heightOf = (y: number, lift: number) => (y < 0 ? y : Math.max(y, lift));
 
 const joints = () => JOINTS.map(() => new THREE.Vector3());
 
@@ -137,7 +141,7 @@ interface Pose {
   hands: number;
 }
 
-/** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0. With `looks`, colours come from that palette. */
+/** Pixels of a 4x4 block drop out one by one as `fade` goes from 1 to 0; above 1 the rest is light of their own. With `looks`, colours come from that palette. */
 function ditherFade(material: THREE.Material, looks?: THREE.Texture): void {
   if (looks) material.customProgramCacheKey = () => 'crowd-palette';
   material.onBeforeCompile = (shader) => {
@@ -154,7 +158,8 @@ function ditherFade(material: THREE.Material, looks?: THREE.Texture): void {
 varying float vFade;
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }`)
       .replace('void main() {', `void main() {
-  if (vFade < 0.999 && bayer2(0.5 * gl_FragCoord.xy) * 0.25 + bayer2(gl_FragCoord.xy) >= vFade) discard;`);
+  if (vFade < 0.999 && bayer2(0.5 * gl_FragCoord.xy) * 0.25 + bayer2(gl_FragCoord.xy) >= vFade) discard;`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * max(0.0, vFade - 1.0);');
   };
 }
 
@@ -262,7 +267,7 @@ export class PedestrianMeshes {
       }
       const { pos } = pose;
       this.scale = p.scale;
-      this.fade = p.fade;
+      this.fade = p.indoors ? 1 + INDOORS : p.fade;
       // asphalt top
       const lift = p.pos.y === 0 ? 0.026 : 0;
       const limp = pose.limp, most = fresh ? 1 : dt / BLEND_SEC;
@@ -297,7 +302,7 @@ export class PedestrianMeshes {
         // a lying body darkens more ground
         const spread = 1 + 0.9 * pose.limp;
         this.matrix.makeScale(0.29 * p.scale * spread, 1, 0.39 * p.scale * spread);
-        this.matrix.setPosition(pos.x, Math.max(pos.y, lift) + 0.012, pos.z);
+        this.matrix.setPosition(pos.x, heightOf(pos.y, lift) + 0.012, pos.z);
         this.shade.setMatrixAt(this.shade.count++, this.matrix);
       }
     }
@@ -317,7 +322,7 @@ export class PedestrianMeshes {
   /** Sets one joint from person space: across, up, forward at scale 1 */
   private put(joint: number, pos: THREE.Vector3, yaw: number, x: number, y: number, z: number, lift: number): void {
     const s = Math.sin(yaw), c = Math.cos(yaw), k = this.scale;
-    this.goal[joint].set(pos.x + (x * c + z * s) * k, Math.max(pos.y, lift) + y * k, pos.z + (z * c - x * s) * k);
+    this.goal[joint].set(pos.x + (x * c + z * s) * k, heightOf(pos.y, lift) + y * k, pos.z + (z * c - x * s) * k);
   }
 
   private lying(p: Pedestrian, pose: Pose, alpha: number, lift: number): void {

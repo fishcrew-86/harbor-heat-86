@@ -4,6 +4,8 @@ import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
+import type { StoreAct, StoreState } from '../sim/storeHeist';
+import type { Tills } from '../sim/stickUp';
 
 /** How long after losing the relay to try it again (ms) */
 const RETRY_MS = 3000;
@@ -44,6 +46,8 @@ export interface PeerStatePacket extends HeistNews {
   parked?: ParkedCar;
   /** The player whose vehicle they ride in, and their passenger seat (#238). `pos` is then that vehicle's. */
   riding?: { driverId: string; seat: number };
+  /** How the vehicle they drive looks (#238). Older clients omit it and show a plain grey one. */
+  car?: PeerCar;
   /** The radio in the vehicle they drive (#404). `sec` is their clock, so passengers hear the same moment of the song. */
   radio?: { setting: RadioSetting; sec: number };
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
@@ -63,6 +67,16 @@ export type HomeMessage =
   | Extract<ServerMessage, { type: 'hideout_updated' }>
   | Extract<ClientMessage, { type: 'claim_hideout' | 'release_hideout' }>;
 
+export interface PeerCar {
+  color: number;
+  accent: number;
+  ram: boolean;
+  /** Steering angle, as VehicleState.steerAngle */
+  steer: number;
+  /** Badly enough hurt to smoke */
+  damaged: boolean;
+}
+
 export type RoomSyncMessage =
   | LootMessage
   | HomeMessage
@@ -76,6 +90,11 @@ export type RoomSyncMessage =
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
+  /** The Gem Exchange (#558): a player asks the host to do something, and the host tells everyone how it stands */
+  | { type: 'store_act'; peerId: string; act: StoreAct }
+  | { type: 'store'; peerId: string; state: StoreState; forPeer?: string }
+  | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
+  | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
   | { type: 'leave'; peerId: string };
 
@@ -102,9 +121,17 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  /** The robbery as this player knows it, for a newcomer */
+  store?: () => StoreState | null;
+  onStore?: (state: StoreState) => void;
+  onStoreAct?: (from: string, act: StoreAct) => void;
   onGlass?: (ids: string[], historical: boolean) => void;
   /** Another player pressed a door's button (#273), or released it to stay open for `holdSec` (#513) */
   onDoorPressed?: (doorId: string, holdSec?: number) => void;
+  /** Quick Stop tills (#564): this player's list, someone else's, and (host only) a player who has just emptied one */
+  tills?: () => Tills;
+  onTills?: (tills: unknown) => void;
+  onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
   /** A passenger tuned the radio in this player's vehicle (#404) */
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
 }
@@ -156,8 +183,8 @@ export class RoomSyncAdapter {
     });
   }
 
-  /** Opens the relay connection when there is none. A lost one is tried again every few seconds while the game runs. */
-  private connect(): void {
+  /** Opens the relay connection when there is none, and tries a lost one again every few seconds. Call it while the game is paused too. */
+  public connect(): void {
     if (this.crew) {
       this.crew.poll();
       this.wsConnected = this.crew.connected;
@@ -208,6 +235,10 @@ export class RoomSyncAdapter {
       if (!this.peers.has(msg.payload.peerId) && this.isHost) {
         const ids = Array.from(this.callbacks.brokenPanes?.() ?? []);
         if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, forPeer: msg.payload.peerId, ids });
+        const state = this.callbacks.store?.();
+        if (state) this.transmit({ type: 'store', peerId: this.peerId, forPeer: msg.payload.peerId, state });
+        const tills = this.callbacks.tills?.() ?? {};
+        if (Object.keys(tills).length) this.sendTills(tills);
       }
       this.peers.set(msg.payload.peerId, { ...msg.payload, town: msg.town, ts: Date.now() });
     } else if (msg.type === 'town_time') {
@@ -225,6 +256,13 @@ export class RoomSyncAdapter {
         const known = new Set(msg.ids);
         this.sendGlassBreak(Array.from(this.callbacks.brokenPanes?.() ?? []).filter((id) => !known.has(id)));
       }
+    } else if (msg.type === 'store') {
+      if (msg.peerId === this.peerId || !msg.state) return;
+      if (msg.forPeer !== undefined ? msg.forPeer !== this.peerId : this.isHost) return;
+      // a copy: on a shared channel in tests both games would otherwise change one object
+      this.callbacks.onStore?.(structuredClone(msg.state));
+    } else if (msg.type === 'store_act') {
+      if (msg.peerId !== this.peerId && msg.act) this.callbacks.onStoreAct?.(msg.peerId, msg.act);
     } else if (msg.type === 'chat_event') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onRemoteEvent(msg.text);
@@ -240,6 +278,11 @@ export class RoomSyncAdapter {
       this.callbacks.onLoot?.(msg);
     } else if (msg.type === 'homes' || msg.type === 'hideout_updated') {
       this.callbacks.onHome?.(msg);
+    } else if (msg.type === 'till_claim') {
+      if (msg.peerId === this.peerId || !this.isHost || !Number.isInteger(msg.visit)) return;
+      this.callbacks.onTillClaim?.(msg.shopId, msg.visit, msg.peerId);
+    } else if (msg.type === 'tills') {
+      if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
     } else if (msg.type === 'radio') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
     } else if (msg.type === 'leave') {
@@ -280,9 +323,26 @@ export class RoomSyncAdapter {
     if (ids.length) this.transmit({ type: 'glass', peerId: this.peerId, ids });
   }
 
+  sendStore(state: StoreState, forPeer?: string): void {
+    this.transmit({ type: 'store', peerId: this.peerId, state, forPeer });
+  }
+
+  sendStoreAct(act: StoreAct): void {
+    this.transmit({ type: 'store_act', peerId: this.peerId, act });
+  }
+
   /** Doors that open by themselves need no message: every player works them out from where everyone is */
   public sendDoorPressed(doorId: string, holdSec?: number): void {
     this.transmit({ type: 'door', peerId: this.peerId, doorId, holdSec });
+  }
+
+  /** Asks the host for a till; the host answers everyone with `sendTills` */
+  public sendTillClaim(shopId: string, visit: number): void {
+    this.transmit({ type: 'till_claim', peerId: this.peerId, shopId, visit });
+  }
+
+  public sendTills(tills: Tills): void {
+    this.transmit({ type: 'tills', peerId: this.peerId, tills });
   }
 
   public sendRadio(driverId: string, setting: RadioSetting): void {

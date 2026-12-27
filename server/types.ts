@@ -144,6 +144,13 @@ export interface LootSave {
   seen: string[];
 }
 
+/** Quick Stop tills by shop: seconds until each fills up again, how often it was robbed, and by whom last */
+export type TillsWire = Record<string, { readyIn: number; visit: number; by?: string }>;
+/** The Gem Exchange robbery (#558). The game's host decides it (sim/storeHeist.ts); the server checks its shape, keeps the
+ *  newest one for whoever joins, and passes it on. */
+export type StoreWire = Record<string, unknown> & { epoch: number; visit: number; rev: number };
+export type StoreActWire = { do: string; i?: number; npc?: string; value?: number; pos?: { x: number; y: number; z: number } };
+
 export type ClientMessage =
   | { type: 'state'; payload: PeerStateWire }
   | { type: 'claim_hideout'; hideoutId: string }
@@ -158,11 +165,16 @@ export type ClientMessage =
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
+  /** Emptied a till, for the player whose game decides who was first */
+  | { type: 'till_claim'; shopId: string; visit: number }
+  | { type: 'tills'; tills: TillsWire }
   | { type: 'loot_drop'; item: LootWire }
   /** Asking for it. Without `keep` it leaves the town. */
   | { type: 'loot_take'; id: string; keep: boolean }
   /** It arrived in the game */
   | { type: 'loot_got'; id: string }
+  | { type: 'store_act'; act: StoreActWire }
+  | { type: 'store'; state: StoreWire; forPeer?: string }
   | { type: 'save_career'; careerJson: string }
   | { type: 'set_blocked_bridges'; blockedBridgeIds: string[] };
 
@@ -176,6 +188,7 @@ export type ServerMessage =
       dayNumber: number;
       blockedBridgeIds: string[];
       brokenGlassIds: string[];
+      store: StoreWire | null;
       bayOwners: Record<number, string>;
       hideoutReservations: Record<string, string>;
       /** Names of the players in `hideoutReservations`, who may be away */
@@ -194,9 +207,13 @@ export type ServerMessage =
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
+  | { type: 'tills'; peerId: string; tills: TillsWire }
   | { type: 'loot_added'; item: LootWire }
   /** `item` only for the player who gets it. `by` is empty when it just left the town. */
   | { type: 'loot_taken'; id: string; by: string; item?: LootWire }
   /** The ground is full: it stays with whoever dropped it */
   | { type: 'loot_refused'; id: string }
+  | { type: 'store_act'; peerId: string; act: StoreActWire }
+  | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
   | { type: 'error'; code: string; message: string };

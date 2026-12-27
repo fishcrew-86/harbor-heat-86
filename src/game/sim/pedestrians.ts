@@ -10,6 +10,7 @@ export interface TrafficBody {
   vel: Vec3;
   radius: number;
   reserved?: Crosswalk;
+  alsoReserved?: Crosswalk;
   vehicle?: { yaw: number; width: number };
 }
 
@@ -38,6 +39,8 @@ export interface Pedestrian {
   fade: number;
   /** Already robbed (#380): they won't hand over a second wallet */
   robbed?: boolean;
+  /** Works or shops indoors (#564), away from the sun and street lamps */
+  indoors?: boolean;
 }
 
 export interface CivilianHit {
@@ -70,6 +73,8 @@ interface Walker extends Pedestrian {
   stalled: number;
   anchor: Vec3;
   trail: Vec3[];
+  /** The nearest they have been to the next point of their path, and for how long they have come no nearer */
+  closest?: { to: Vec3; gap: number; sec: number };
   path: Vec3[];
   search?: ReturnType<NavProvider['requestPath']>;
   pending: number;
@@ -140,9 +145,9 @@ const carComing = (p: Vec3, q: Vec3, cars: TrafficBody[], ahead = true) => cars.
 // Swept vehicle footprint against the entire crossing, including approaching traffic.
 export function crossingBusy(crossing: Crosswalk, cars: TrafficBody[], y: number) {
   const { strip } = crossing;
-  return cars.some(({ pos, vel, radius, reserved }) => {
+  return cars.some(({ pos, vel, radius, reserved, alsoReserved }) => {
     if (Math.abs(pos.y - y) > 2.5) return false;
-    if (reserved === crossing) return true;
+    if (reserved === crossing || alsoReserved === crossing) return true;
     let enter = 0, exit = 2.5;
     for (const axis of ['x', 'z'] as const) {
       const min = strip[`${axis}0`] - radius, max = strip[`${axis}1`] + radius;
@@ -225,6 +230,22 @@ export class PedestrianPopulation {
     // once clear, they phone it in (ADR-027)
     w.call = { source: { ...from }, identifies: true, run: HOLD_UP.fleeSec / 2, remaining: 10 };
     return true;
+  }
+
+  /**
+   * Pulled out of their own car (#397): somebody out of everyone's range steps in as the driver. They stagger away from
+   * it, get off the road and phone it in once clear (ADR-027). Null if everyone in town is close by.
+   */
+  throwOut(door: Vec3, car: Vec3): number | null {
+    const far = this.walkers.filter((p) => !p.near && !p.call && !HIT_STATES.has(p.state) && p.state !== 'heldUp');
+    if (!far.length) return null;
+    const w = far.reduce((a, b) => (distance(b.pos, car) > distance(a.pos, car) ? b : a));
+    this.place(w.id, door, 0);
+    const d = Math.max(distance(door, car), 0.01);
+    const stumble = { x: ((door.x - car.x) / d) * 2, y: 0, z: ((door.z - car.z) / d) * 2 };
+    Object.assign(w, { state: 'stumbling', timer: TUNING.stumbleSec, stumble, yaw: Math.atan2(stumble.x, stumble.z), hitByPlayer: false,
+      fleeSec: HOLD_UP.fleeSec, call: { source: { ...car }, identifies: false, run: HOLD_UP.fleeSec / 2, remaining: 10 } });
+    return w.id;
   }
 
   /** The gun has gone: they run without paying */
@@ -476,7 +497,7 @@ export class PedestrianPopulation {
     w.search = undefined;
     w.rise = 0;
     w.blocked = 0;
-    w.way = this.onPavement(pos.x, pos.z) && this.leadsOn(pos) ? { ...pos } : this.wayBack(pos, world, []);
+    w.way = this.onPavement(pos.x, pos.z, pos.y) && this.leadsOn(pos) ? { ...pos } : this.wayBack(pos, world, []);
     w.state = 'returning';
     if (!w.way) w.goneAt ??= this.now;
   }
@@ -492,8 +513,10 @@ export class PedestrianPopulation {
     return known;
   }
 
-  onPavement(x: number, z: number): boolean {
-    return this.nav.isWalkable(x, z) && this.nav.crossingAt(x, z) === null;
+  /** With a height, pavement a storey overhead doesn't count: someone in a tunnel under it isn't on it */
+  onPavement(x: number, z: number, y?: number): boolean {
+    return this.nav.isWalkable(x, z) && this.nav.crossingAt(x, z) === null &&
+      (y === undefined || (this.nav.nearestWalkable({ x, y, z }, 0.36)?.y ?? y) - y < 3);
   }
 
   /** The nearest pavement in a straight clear line, out of 16 directions: no walls, water, drops or `avoid` on the way */
@@ -513,7 +536,7 @@ export class PedestrianPopulation {
           continue;
         }
         way.y = ground.y;
-        if (!this.onPavement(x, z)) continue;
+        if (!this.onPavement(x, z, way.y)) continue;
         const goal = this.nav.nearestWalkable({ x, y: way.y, z }, 0.36);
         if (goal && this.leadsOn(goal)) return goal;
       }
@@ -644,6 +667,12 @@ export class PedestrianPopulation {
       return;
     }
     const goal = w.path[0], remaining = distance(p, goal);
+    // Two people can sidestep each other for ever without standing still: one that gets no nearer goes somewhere else
+    if (w.closest?.to !== goal || remaining < w.closest.gap - 0.3) w.closest = { to: goal, gap: remaining, sec: 0 };
+    else if (w.state !== 'waiting' && (w.closest.sec += dt) > 3) {
+      Object.assign(w, { path: [], closest: undefined, state: 'idle', speed: 0, stalled: 0, pause: this.random() });
+      return;
+    }
     let heading = Math.atan2(goal.x - p.x, goal.z - p.z);
     const crossing = this.nav.crossingAt(p.x, p.z);
     // Pick a passing line before contact. Keep opposite directions on opposite

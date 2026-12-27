@@ -1,3 +1,4 @@
+import { besideTraffic } from './carTheftScenarios';
 import { readFileSync } from 'node:fs';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { ItemEntity, ItemKind, Vec3 } from '../data/types';
@@ -11,6 +12,7 @@ import { distXZ, querySupportSurface } from '../sim/math';
 import { createPopulation } from '../sim/pedestrians';
 import { RESUME_WITHIN_MS, SavedSession } from '../sim/savedSession';
 import { AgentHarness } from './agentHarness';
+import { giveParcel } from './storeFixture';
 import { withSavedCareer } from './saveFixture';
 
 /** Reloading within two hours puts the player back where they were, and never makes a copy of anything (#565). */
@@ -155,6 +157,20 @@ export const savedSessionScenarios = [
     }
     p.h.wait(1);
     expect(near(p.me.pos, spot, 0.3), 'and you stay there');
+  }),
+
+  scenario('a stolen traffic car and a recently emptied till survive a reload', (p) => {
+    besideTraffic(p.h);
+    p.h.press('interact');
+    const car = p.sim.getLocalVehicle();
+    expect(car?.isStolen, 'expected to be driving a stolen car');
+    const shop = p.sim.city.buildings.find(b => b.interior?.role === 'quick_stop')!.id;
+    (p.career.tills ??= {})[shop] = { visit: 2, readyIn: 60 };
+    p.reload();
+    const restored = p.sim.getLocalVehicle();
+    expect(p.resumed && restored?.isStolen && restored.id === car.id, 'resume should keep the stolen car and driver');
+    const till = p.career.tills?.[shop];
+    expect(till?.visit === 2 && till.readyIn === 60, 'resume should preserve the till visit and cooldown');
   }),
 
   scenario('driving with cargo: the car is parked where it was, cargo aboard, you at the wheel', (p) => {
@@ -445,13 +461,15 @@ export const savedSessionScenarios = [
     expect(p.career.cleanCash === cash + paid && p.events().includes('cab fare was cancelled'), 'no cost, and you are told');
 
     p.career.utilityBelt.rod = true;
-    p.walkTo(p.sim.fishing.spots[0]);
+    const spot = p.sim.fishing.spots[0];
+    p.walkTo(spot);
+    p.me.yaw = 0; // facing the water
     p.me.activeSlot = p.me.slots.indexOf(null);
     p.h.press('interact');
-    const bite = p.sim.fishing.cast!.bite;
     p.h.wait(1);
+    const take = p.sim.fishing.line!.take;
     p.reload();
-    expect(p.sim.fishing.cast?.bite === bite, 'the line is still out');
+    expect(p.sim.fishing.line?.take === take, 'the line is still out');
   }),
 
   scenario('a heist goes on where it was, and its cooldown is not reset', (p) => {
@@ -574,7 +592,7 @@ export const savedSessionScenarios = [
 
     // a big parcel in the truck stays in the truck
     const truck = p.sim.vehicles.find((v) => v.id === 'spawn_freight_truck')!;
-    p.career.order = { product: 'printer_medium', label: 'Printer', refill: false, bulky: true, illicit: true, remaining: 0, carrier: truck.id, drop: 'drop_chrome' };
+    giveParcel(p.sim, { product: 'printer_medium', label: 'Printer', refill: false, bulky: true, illicit: true, drop: 'drop_chrome' }, truck.id);
     p.reload();
     expect(p.career.order?.carrier === truck.id, 'the parcel is still aboard');
   }),

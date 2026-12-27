@@ -133,3 +133,32 @@ export function dressPolice(rig: UniformRig): void {
   );
   rig.hips.add(duty);
 }
+
+/** Turns a fresh body into a security guard (#558): peaked cap, badge, tie, duty belt, uniform trousers and black shoes.
+ *  Recolours by mesh name so it works after createAgentRig batches child meshes. */
+export function dressGuard(rig: UniformRig): void {
+  const cloth = mat(0x23262e, 0.85, 0.02);
+  const black = mat(0x14151a, 0.45, 0.1);
+  const metal = mat(0xe0b23c, 0.3, 0.7);
+  const swaps: Record<string, THREE.Material> = {
+    trouser: cloth,
+    shoe: black,
+    sole: black,
+    belt: black,
+  };
+  rig.root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && swaps[m.name]) m.material = swaps[m.name];
+  });
+  rig.head.add(
+    box(0.34, 0.1, 0.36, cloth, 0, 0.43, -0.01),
+    box(0.3, 0.08, 0.31, cloth, 0, 0.35, -0.01),
+    box(0.27, 0.025, 0.13, black, 0, 0.32, 0.19),
+    box(0.07, 0.07, 0.02, metal, 0, 0.42, 0.175),
+  );
+  rig.torso.add(
+    box(0.065, 0.36, 0.02, black, 0, 1.36, 0.145),
+    box(0.075, 0.09, 0.02, metal, 0.17, 1.42, 0.15),
+  );
+  rig.hips.add(box(0.07, 0.17, 0.12, black, -0.23, 0.88, 0)); // the holster
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { dressForRole, dressPolice, POLICE_UNIFORM_PARTS, type UniformRig } from '../render/policeUniform';
+import { dressForRole, dressGuard, dressPolice, POLICE_UNIFORM_PARTS, type UniformRig } from '../render/policeUniform';
+import { batchStaticMeshes } from '../render/staticBatcher';
 
 class AssertionFailed extends Error {}
 function expect(cond: unknown, msg: string): asserts cond {
@@ -69,6 +70,33 @@ export const policeUniformScenarios: { name: string; run: () => void }[] = [
         expect(partsOf(rig).length === 0, 'a non-police rig must have no uniform parts');
         expect(colorOf(rig, 'trouser').getHex() === before, 'a non-police rig keeps its own clothes');
       }
+    },
+  },
+  {
+    name: 'security guard (#558): dressGuard works on batched rigs and recolours trousers, belt and shoes',
+    run: () => {
+      const rig = stubRig();
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x3a5f8f }));
+      belt.name = 'belt';
+      rig.hips.add(belt);
+      const knee = new THREE.Group();
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x3a5f8f }));
+      shin.name = 'trouser';
+      knee.add(shin);
+      rig.root.add(knee);
+      batchStaticMeshes(rig.hips, [], { singleCell: true, keepNames: true });
+      batchStaticMeshes(knee, [], { singleCell: true, keepNames: true });
+      const headBefore = rig.head.children.length;
+      const torsoBefore = rig.torso.children.length;
+      const hipsBefore = rig.hips.children.length;
+      dressGuard(rig);
+      expect(rig.head.children.length === headBefore + 4, 'guard cap parts should be added to head');
+      expect(rig.torso.children.length === torsoBefore + 2, 'guard tie and badge should be added to torso');
+      expect(rig.hips.children.length === hipsBefore + 1, 'guard holster should be added to hips');
+      expect(colorOf(rig, 'trouser').getHex() === 0x23262e, `guard trousers should be dark grey, got #${colorOf(rig, 'trouser').getHexString()}`);
+      expect(colorOf(rig, 'belt').getHex() === 0x14151a, `guard belt should be black, got #${colorOf(rig, 'belt').getHexString()}`);
+      expect(colorOf(rig, 'shoe').getHex() === 0x14151a, `guard shoes should be black, got #${colorOf(rig, 'shoe').getHexString()}`);
+      expect(colorOf(rig, 'sole').getHex() === 0x14151a, `guard soles should be black, got #${colorOf(rig, 'sole').getHexString()}`);
     },
   },
 ];

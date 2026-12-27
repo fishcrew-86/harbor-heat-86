@@ -48,6 +48,27 @@ export const sharedPoliceScenarios: { name: string; run: (h: AgentHarness) => vo
     }),
   })),
   {
+    name: 'shared police (#25): a cruiser stays in sight of friends while its officer is out on foot (#461)',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      const me = a.sim.getLocalAgent();
+      a.sim.getLocalVehicle()!.driverId = null;
+      me.vehicleId = null;
+      downtown(a, 60);
+      const cop = a.sim.agents.find((c) => c.isPolice && c.vehicleId)!;
+      const car = a.sim.vehicles.find((v) => v.id === cop.vehicleId)!;
+      Object.assign(car, { pos: { ...me.pos, x: me.pos.x + 10 }, speed: 0, vel: { x: 0, y: 0, z: 0 } });
+      a.cheatHeat(4);
+      for (let i = 0; i < 40 && (cop.vehicleId || car.driverId); i++) room.tick(0.05);
+      expect(!cop.vehicleId && !car.driverId, 'the officer should get out');
+      room.tick(0.3);
+      expect(!cop.vehicleId, 'and still be on foot');
+      expect(seen(b).some((c) => c.id === car.id && c.siren), 'b should still see the cruiser');
+      room.recount(a);
+    }),
+  },
+  {
     name: 'shared police (#25): a friend who leaves takes their chase along',
     run: coop('server', (room) => {
       const a = room.join('a'), b = room.join('b');

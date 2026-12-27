@@ -1,4 +1,5 @@
-import { HELLO_ERRORS, PROTOCOL, type ClientMessage, type HelloMessage, type PeerStateWire, type ServerMessage } from '../../../server/types';
+import { HELLO_ERRORS, PROTOCOL, type ClientMessage, type HelloMessage, type PeerStateWire, type ServerMessage, type StoreWire } from '../../../server/types';
+import type { StoreState } from '../sim/storeHeist';
 import type { PeerStatePacket, RoomSyncMessage, RoomTransport } from './roomSync';
 
 /**
@@ -137,6 +138,7 @@ export class CrewLink implements RoomTransport {
         for (const peer of msg.onlinePeers) tell({ type: 'state', payload: asPacket(peer) });
         tell({ type: 'glass', peerId: 'server', forPeer: this.peerId, ids: msg.brokenGlassIds });
         tell({ type: 'loot', items: msg.loot });
+        if (msg.store) tell({ type: 'store', peerId: 'server', forPeer: this.peerId, state: msg.store as unknown as StoreState });
         tell({ type: 'homes', owners: msg.hideoutReservations, names: msg.ownerNames ?? {} });
         if (this.lost) this.say('Back with the crew.');
         this.lost = false;
@@ -157,11 +159,15 @@ export class CrewLink implements RoomTransport {
       case 'chat_event':
       case 'bridge_smashed':
       case 'shot':
+      case 'till_claim':
+      case 'tills':
+      case 'store':
+      case 'store_act':
       case 'loot_added':
       case 'loot_taken':
       case 'loot_refused':
       case 'hideout_updated':
-        tell(msg as RoomSyncMessage);
+        tell(msg as unknown as RoomSyncMessage);
         break;
       case 'error':
         if (isRefusal(msg.code)) this.end(msg.message);
@@ -206,6 +212,14 @@ export class CrewLink implements RoomTransport {
         return { type: 'bridge_smashed', bridgeId: msg.bridgeId };
       case 'shot':
         return { type: 'shot', shot: msg.shot };
+      case 'till_claim':
+        return { type: 'till_claim', shopId: msg.shopId, visit: msg.visit };
+      case 'tills':
+        return { type: 'tills', tills: msg.tills };
+      case 'store':
+        return { type: 'store', state: msg.state as unknown as StoreWire, forPeer: msg.forPeer };
+      case 'store_act':
+        return { type: 'store_act', act: msg.act };
       case 'loot_drop':
       case 'loot_take':
       case 'loot_got':

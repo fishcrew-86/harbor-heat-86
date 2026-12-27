@@ -5,9 +5,8 @@ import type { PeerStatePacket } from '../net/roomSync';
 import { handsOnMask } from '../sim/maskUp';
 import { lightItemPos, stridePhase, walkBob } from './crewPose';
 import { createItemRig, itemHold, syncAgentRig, type AgentRig, type ItemRig } from './entityMeshes';
-import { cycleSlide, RAISED_AFTER_SHOT_SEC } from './gunFx';
 import { gunModelKind } from './gunMeshes';
-import { clearLongGunPose, foldBipod, holdPistol, poseLongGun } from './gunPoses';
+import { clearLongGunPose, cycleSlide, foldBipod, holdPistol, poseLongGun, RAISED_AFTER_SHOT_SEC } from './gunPoses';
 
 const UP = new THREE.Vector3(0, 1, 0);
 

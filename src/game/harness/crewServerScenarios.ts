@@ -3,7 +3,7 @@ import { validateClientMessage } from '../../../server/validators';
 import { FrameReader, MAX_MESSAGE_BYTES } from '../../../server/webSocket';
 import { HARBOR_CITY } from '../data/harborCity';
 import { saveCareerToStorage } from '../modes/economy';
-import { cleanCode, knownCode, saveCode, spareCode } from '../modes/joining';
+import { cleanCode, findCrewServer, knownCode, saveCode, spareCode } from '../modes/joining';
 import { JoinError } from '../net/crewLink';
 import { GameSimulation } from '../sim/simulation';
 import type { AgentHarness } from './agentHarness';
@@ -110,6 +110,29 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
     const back = room.join('b', { storage: room.leave(b) });
     expect(back.sim.career.activeHideoutId === home.id, `should live in ${home.id}, but lives in ${back.sim.career.activeHideoutId}`);
   }),
+  {
+    name: 'crew server (#25): a server that is slow to answer is asked again, and only a real no means you play alone',
+    run: async () => {
+      const says = (...answers: (Response | null)[]) => {
+        let asked = 0;
+        const found = findCrewServer(async () => {
+          const answer = answers[asked++];
+          if (!answer) throw new Error('no answer');
+          return answer;
+        }, 0);
+        return found.then((is) => `${is} after ${asked}`);
+      };
+      const yes = () => new Response('{"crew":1}');
+      const tries = [
+        [await says(yes()), 'true after 1', 'a crew server'],
+        [await says(null, new Response('', { status: 502 }), yes()), 'true after 3', 'one that is still starting'],
+        [await says(null, null, null), 'null after 3', 'one that never answers'],
+        [await says(new Response('<!doctype html>')), 'false after 1', 'only the game itself'],
+        [await says(new Response('', { status: 404 })), 'false after 1', 'nothing there'],
+      ];
+      for (const [got, want, what] of tries) expect(got === want, `${what}: expected ${want}, got ${got}`);
+    },
+  },
   scenario('the same browser in a second tab takes over, and the first one stops for good', (room) => {
     const a = room.join('a'), b = room.join('b');
     room.tick(0.3);
@@ -191,6 +214,21 @@ export const crewServerScenarios: { name: string; run: () => void }[] = [
     room.tick(11);
     expect(wires.every((w) => !w.isOpen()), 'who says nothing is sent away too');
     expect(seenBy(a) === 'b' && seenBy(b) === 'a', 'the friends never noticed');
+  }),
+  scenario('friends rob the Gem Exchange together, and who joins later finds it as they left it', (room) => {
+    const a = room.join('a');
+    const b = room.join('b');
+    room.tick(0.5);
+    const smash = (h: AgentHarness, i: number) => (h.sim.robbery as unknown as { ask(act: { do: 'smash'; i: number }): void }).ask({ do: 'smash', i });
+    const broken = (h: AgentHarness) => h.sim.robbery.state.cases.map((c) => (c.broken ? 'x' : '.')).join('');
+    smash(a, 1);
+    smash(b, 4);
+    room.tick(0.6);
+    expect(broken(a) === '.x..x.' && broken(b) === '.x..x.', `both cases for both: ${broken(a)}, ${broken(b)}`);
+    const c = room.join('c');
+    room.tick(0.6);
+    expect(broken(c) === '.x..x.', `the newcomer sees ${broken(c)}`);
+    expect(broken(a) === '.x..x.', `and nothing is undone: ${broken(a)}`);
   }),
   {
     name: 'crew server (#25): every window, door and bridge on the map gets past the checks',

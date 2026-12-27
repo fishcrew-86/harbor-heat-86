@@ -172,7 +172,10 @@ export const SITES: Site[] = [
     district: 'Outskirts Settlement',
     tierHint: 'exterior',
     nodes: {
-      dropoff: { x: -136, baseY: 0, z: 144, yaw: 0 },
+      // on the lift inside, in line with the garage door (chopShop.ts)
+      dropoff: { x: -149.4, baseY: 0, z: 144, yaw: -Math.PI / 2 },
+      // where you watch it go up from, clear of the car's nose
+      seller: { x: -153.9, baseY: 0, z: 144, yaw: Math.PI / 2 },
     },
   },
   {
@@ -243,7 +246,8 @@ export const SITES: Site[] = [
     tierHint: 'quick_stop',
     nodes: {
       shakedown: { x: -76, baseY: 0, z: 14, yaw: 0 },
-      loan_shark: { x: -76, baseY: 0, z: 18, yaw: 0 },
+      // indoors, on the customer's side of the desk in the pawn shop's back office (#317)
+      loan_shark: { x: -92.8, baseY: 0, z: 14, yaw: -Math.PI / 2 },
       counter: { x: -76, baseY: 0, z: 22, yaw: 0 },
     },
   },

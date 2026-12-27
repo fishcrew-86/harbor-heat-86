@@ -15,6 +15,7 @@ export const ICONS: Record<string, string> = {
   keycard: 'M2 5h20v14H2z M2 9h20 M5 14h5 M16 13h3v3h-3z',
   jammer: 'M7 10h10v11H7z M12 10V3 M4 3a11 11 0 0 0 0 7 M20 3a11 11 0 0 1 0 7 M10 14h4 M10 17h4',
   drill: 'M3 5h12v6H3z M15 7h4l3 1-3 1h-4 M6 11l-1 9h5l1-9',
+  cutters: 'M7 2l5 9 5-9 M12 11l-4 10 M12 11l4 10 M12 11m-1.3 0a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0',
   rod: 'M3 21L20 3 M20 3c2 5 1 9 0 12 M20 15a1.6 1.6 0 1 0 1 2 M7 17a2 2 0 1 0 1 1',
   // guns
   sidearm: GUN, smg: 'M2 8h20v4h-8v8h-3v-8H8l-1 5H3l1-5H2z', shotgun: LONG_GUN, bolt_rifle: LONG_GUN + ' M8 8h5V6H8z',
@@ -24,6 +25,8 @@ export const ICONS: Record<string, string> = {
   printer_small: PRINTER, printer_medium: PRINTER, printer_huge: PRINTER,
   fleet_screen: 'M2 4h20v13H2z M8 21h8 M12 17v4 M5 13l4-4 3 2 6-4',
   power_cooler: 'M4 3h16v18H4z M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M12 7v10 M7 12h10',
+  rat_pen: 'M3 16c0-6 5-9 10-8l3-3 1 3c2 1 4 3 5 5l-3 2c-1 2-3 3-5 3H6c-3 0-4 1-4 4 M18 11h.2 M8 18v2 M14 18v2',
+  Sell: 'M3 4h8l10 10-7 7L3 11z M7 8h.2',
   tool_locker: 'M5 2h14v20H5z M12 2v20 M7 5h3 M7 7h3 M14 5h3 M14 7h3 M10 13v2 M14 13v2',
   bed_mattress: BED, bed_mid: BED, bed_top: BED + ' M2 6h3',
   shoebox: 'M2 8h20v4H2z M4 12v8h16v-8 M9 15h6', lockbox: 'M3 9h18v11H3z M8 9V6h8v3 M12 13v3',

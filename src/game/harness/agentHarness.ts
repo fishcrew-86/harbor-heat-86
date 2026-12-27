@@ -1,3 +1,4 @@
+import { FISH, type FishId } from '../data/fishConfig';
 import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
 import { getHideoutKeypadWorldPos, getHideoutListing, getHideoutStorageWorldPos } from '../data/hideoutCatalog';
@@ -7,6 +8,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { OPEN_GUARD_SEC } from '../sim/itemScreens';
+import { isBelowGround } from '../sim/belowGround';
 import { clamp, distXZ, getDistrictAt, isInOutskirts, normalizeAngle, querySupportSurface } from '../sim/math';
 import { findRoadPath } from '../sim/pathfinding';
 import { GameSimulation } from '../sim/simulation';
@@ -56,8 +58,12 @@ export interface HoldInput {
   sprint?: boolean;
   /** Hold aim (right mouse) on foot */
   aim?: boolean;
+  /** Hold [E]: charges a cast, reels in a fish */
+  interact?: boolean;
   /** Hold the trigger: automatic guns keep firing */
   fire?: boolean;
+  /** Click the trigger once at the start (a single shot from any gun), e.g. while holding aim */
+  click?: boolean;
   /** Hold [X] (#545): one mask-up a call, or carries on with the one that is running */
   mask?: boolean;
   /** Turn on foot by this many degrees (positive = clockwise / to the right) */
@@ -65,7 +71,7 @@ export interface HoldInput {
 }
 
 /** Burner phone actions (the HUD buttons). Usable items and counters have screens: see use() and screen(). */
-export type MenuAction = `freight:${number}` | 'accept_freight' | 'pay_debt' | 'text:accept' | 'text:decline';
+export type MenuAction = `freight:${number}` | 'accept_freight' | 'text:accept' | 'text:decline';
 
 export interface PointOfInterest {
   id: string;
@@ -237,6 +243,16 @@ export class AgentHarness {
     this.wait(0.1);
   }
 
+  /** The line in the water: what a player reads off the rod, reel and float */
+  private describeFishing() {
+    const l = this.sim.fishing.line;
+    if (!l) return null;
+    const f = l.phase === 'fight' ? l.fight : null;
+    return { phase: l.phase, biting: this.sim.fishing.biting, ...(f && {
+      move: f.move?.kind ?? null, side: f.move?.side ?? 0, tension: round1(f.tension), drag: round1(f.drag), lineOut: round1(f.lineOut), slipping: f.slipping,
+    }) };
+  }
+
   /** Hold continuous input (driving / walking) for a duration */
   public hold(input: HoldInput, seconds: number): void {
     const ticks = Math.max(1, Math.round(seconds / TICK_DT));
@@ -250,6 +266,9 @@ export class AgentHarness {
       inp.sprint = Boolean(input.sprint);
       inp.aim = Boolean(input.aim);
       inp.fireHeld = Boolean(input.fire);
+      inp.interactHeld = Boolean(input.interact);
+      inp.interact = inp.interactHeld && i === 0; // the key going down
+      inp.fireSidearm = Boolean(input.click) && i === 0;
       inp.maskHeld = Boolean(input.mask);
       inp.toggleMask = inp.maskHeld && i === 0;
       if (input.pitch !== undefined) inp.flightPitch = input.pitch;
@@ -264,7 +283,6 @@ export class AgentHarness {
     const s = this.sim;
     if (action.startsWith('freight:')) s.hideoutAcceptFreightJob(Number(action.slice(8)));
     else if (action === 'accept_freight') s.hideoutAcceptFreightJob();
-    else if (action === 'pay_debt') s.payDebt();
     else if (action === 'text:accept' || action === 'text:decline') {
       const text = s.streetOrders.inbox.offers.find((o) => o.status === 'pending');
       if (!text) throw new Error('No unanswered text on the phone.');
@@ -329,6 +347,8 @@ export class AgentHarness {
     }
     for (const gb of city.garageBays) pois.push({ id: `bay_${gb.bayIndex}`, name: `Garage Bay ${gb.bayIndex} apron`, kind: 'garage_bay', x: gb.x, y: 0, z: gb.z });
 
+    if (city.placements.loan_shark) pois.push({ id: 'loan_shark', name: 'Loan Shark', kind: 'loan_shark', ...resolveCityPlacementVec3(city, 'loan_shark') });
+
     // Spots that sit inside a walk-in interior (e.g. bank vault / lab heists) inherit its doorway
     const interiors = pois.filter((p) => p.kind.startsWith('interior:'));
     for (const p of pois) {
@@ -340,6 +360,12 @@ export class AgentHarness {
       if (hostPoi) {
         p.doorway = hostPoi.doorway;
         p.driveIn = hostPoi.driveIn;
+        // the chop shop's lift is behind its garage door, not its street door (#668)
+        const dock = p.id === 'chop_outskirts' ? this.sim.doors.find((d) => d.def.buildingId === hostPoi.id && d.def.kind === 'rollup')?.def : undefined;
+        if (dock) {
+          p.doorway = { x: dock.x + dock.nx * 7, z: dock.z + dock.nz * 7 };
+          p.driveIn = true;
+        }
         p.insideRoute = hostPoi.insideRoute;
       }
     }
@@ -429,7 +455,7 @@ export class AgentHarness {
     }
     const approach = poi.doorway ? { x: poi.doorway.x, y: 0, z: poi.doorway.z } : finalPt;
     if (distXZ(local.pos, finalPt) > 40) {
-      for (const n of findRoadPath(this.sim.city, local.pos, approach, this.sim.career.blockedBridgeIds)) waypoints.push({ x: n.x, z: n.z });
+      for (const n of findRoadPath(this.sim.city, local.pos, approach, this.sim.career.blockedBridgeIds, { avoidTunnels: !isBelowGround(this.sim.city, local.pos) })) waypoints.push({ x: n.x, z: n.z });
     }
     if (poi.doorway && !parkAtDoor) {
       waypoints.push({ ...poi.doorway, must: true });
@@ -718,7 +744,8 @@ export class AgentHarness {
         zone: isInOutskirts(this.sim.city, me.pos.z) ? 'outskirts' : 'city',
         inside: me.insideBuildingId,
         health: me.health,
-        fish: { ...this.sim.career.fish },
+        fish: this.sim.career.catches.map((f) => ({ ...f })),
+        fishing: this.describeFishing(),
         masked: me.masked,
         maskPull: maskPull(me.maskUp) ?? undefined,
         hands: me.slots.map((s, i) => (i === me.activeSlot ? `*${itemLabel(s) ?? 'empty'}` : itemLabel(s) ?? 'empty')),
@@ -794,13 +821,24 @@ export class AgentHarness {
   public cheatStation(id: string): void {
     const { sim } = this, { city, career: c } = sim, me = sim.getLocalAgent();
     sim.screens.close();
+    if (id === 'trunk') {
+      if (me.vehicleId) this.press('enter_exit');
+      const v = sim.vehicles.find((car) => car.ownerId === me.id && !car.impounded) ?? sim.vehicles.find((car) => !car.impounded);
+      if (!v) throw new Error('No vehicle available for trunk screen.');
+      const dist = (v.archetype === 'truck' ? 3.8 : 2.9);
+      this.cheatTeleport(v.pos.x - Math.sin(v.yaw) * dist, v.pos.z - Math.cos(v.yaw) * dist, v.pos.y);
+      v.trunkOpen = true;
+      sim.screens.openTrunk(v);
+      this.wait(OPEN_GUARD_SEC);
+      return;
+    }
     const home = city.buildings.find((b) => b.id === c.activeHideoutId)!;
     const kinds: Record<string, (kind: string) => boolean> = {
       bed: (k) => k.startsWith('bed_'), cash_stash: (k) => ['shoebox', 'lockbox', 'strongbox'].includes(k), printer: (k) => k.startsWith('printer_'),
     };
     const placed = c.placedHideoutItems.find((p) => p.hideoutId === home.id && (kinds[id] ?? ((k) => k === id))(p.kind));
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
-    const counter = { bank: 'bank_counter', precinct: 'impound_counter' }[id];
+    const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
     const at = placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
@@ -836,6 +874,21 @@ export class AgentHarness {
     if (dirty !== undefined) this.sim.career.dirtyCash = dirty;
   }
 
+  /** Park a police (or hostile gang) car, stopped, 10 m ahead of you: test setup for the on-foot crews (#461) */
+  public cheatSummonCrew(kind: 'police' | 'gang'): string | null {
+    const me = this.sim.getLocalAgent();
+    const bot = this.sim.agents.find((a) => a.isBot && !a.isFleetDriver && a.alive && a.vehicleId && (kind === 'police' ? a.isPolice : !!a.gang));
+    const car = bot && this.sim.vehicles.find((v) => v.id === bot.vehicleId);
+    if (!bot || !car) return null;
+    car.pos = { x: me.pos.x + Math.sin(me.yaw) * 10, y: me.pos.y, z: me.pos.z + Math.cos(me.yaw) * 10 };
+    car.yaw = me.yaw + Math.PI / 2;
+    car.vel = { x: 0, y: 0, z: 0 };
+    car.speed = 0;
+    bot.pos = { ...car.pos };
+    if (kind === 'gang') bot.botHostileToLocal = true;
+    return bot.id;
+  }
+
   public cheatHeat(heat: number): void {
     this.sim.career.heat = 0;
     if (heat > 0) this.sim.addHeat(heat);
@@ -860,6 +913,15 @@ export class AgentHarness {
     const [dx, dz] = offsets.find(([ox, oz]) => clear(me.pos.x + ox, me.pos.z + oz)) ?? offsets[0];
     const car = this.sim.spawnPlayerVehicle(archetype, { x: me.pos.x + dx, z: me.pos.z + dz });
     return car.id;
+  }
+
+  /** Put this fish ("bass:42", in lb) on the line that is already in the water */
+  public cheatFish(spec: string): string {
+    const [id, lb] = spec.split(':');
+    const l = this.sim.fishing.line;
+    if (l?.phase !== 'wait' || !(id in FISH)) return 'needs a line in the water and a known fish';
+    l.fish = { fish: id as FishId, lb: Number(lb) || FISH[id as FishId].lb[1] };
+    return spec;
   }
 
   public cheatGiveTool(tool: UtilityToolId): void {
