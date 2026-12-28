@@ -130,7 +130,7 @@ export const townTimeScenarios: { name: string; run: () => void }[] = [
     const [order] = inbox.offers;
     expect(order?.status === 'accepted', 'the order is taken');
     const left = order.remainingSec;
-    const dirty = b.sim.career.dirtyCash;
+    const clean = b.sim.career.cleanCash;
     room.tick(3);
     same(m, b, 'joined');
     expect(inbox.offers.includes(order) && Math.abs(left - order.remainingSec - 3) < 0.2, `the deadline moved: ${left} to ${order.remainingSec}`);
@@ -143,7 +143,7 @@ export const townTimeScenarios: { name: string; run: () => void }[] = [
     }
     const pay = streetOrderQuote(order, 23.5);
     expect(pay > order.basePayDirty, 'curfew pays more');
-    expect(!inbox.offers.includes(order) && b.sim.career.dirtyCash === dirty + pay, `paid once, by the town's clock: ${b.sim.career.dirtyCash - dirty} of ${pay}`);
+    expect(!inbox.offers.includes(order) && b.sim.career.cleanCash === clean + pay, `paid once, by the town's clock: ${b.sim.career.cleanCash - clean} of ${pay}`);
     room.recount(b);
     room.tick(2);
   }),

@@ -90,7 +90,8 @@ export const roadVehicleScenarios: { name: string; run: () => void }[] = [
       for (const kind of ['pickup', 'muscle', 'offroad', 'exotic'] as const) {
         const h = new AgentHarness();
         const car = h.sim.vehicles.find((v) => v.archetype === kind);
-        expect(car && !car.locked && !car.driverId, `no ${kind} parked in town`);
+        expect(car && !car.driverId, `no ${kind} parked in town`);
+        car.locked = false; // parked street cars spawn locked (#723)
         h.press('enter_exit'); // out of the crew sedan
         h.wait(0.5);
         h.cheatTeleport(car.pos.x + 1.8, car.pos.z, car.pos.y);

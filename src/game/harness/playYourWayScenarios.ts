@@ -85,6 +85,7 @@ export const playYourWayScenarios: PlayYourWayScenario[] = [
       const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
       expect(crates.length === 2, `expected 2 smuggle crates spawned, got ${crates.length}`);
 
+      const beforeClean = sim.career.cleanCash;
       const beforeDirty = sim.career.dirtyCash;
       for (const crate of crates) {
         h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, crate.pos.y);
@@ -97,17 +98,18 @@ export const playYourWayScenarios: PlayYourWayScenario[] = [
       const expectedPay = 2 * deliveryPay(run!.payPerCrate, 23);
       const expectedImm = 2 * Math.round(deliveryPay(run!.payPerCrate, 23) * 0.6);
       expect(
-        sim.career.dirtyCash === beforeDirty + expectedImm,
-        `expected 60% curfew-scaled immediate payout $${expectedImm}, got $${sim.career.dirtyCash - beforeDirty}`,
+        sim.career.cleanCash === beforeClean + expectedImm,
+        `expected 60% curfew-scaled immediate Clean payout $${expectedImm}, got $${sim.career.cleanCash - beforeClean}`,
       );
       expect(sim.career.activeSmuggleRun?.delivered === 2, 'drops complete, escrow waits at County Airstrip');
       const strip = city.roads.find((r) => r.id === 'public_airstrip')!;
       sim.career.heat = 0;
       h.cheatTeleport(strip.x, strip.z, 0);
       h.wait(0.2);
+      const returnedDirty = sim.career.dirtyCash - beforeDirty;
       expect(
-        sim.career.dirtyCash === beforeDirty + expectedPay + 1500,
-        `expected full curfew-scaled payout $${expectedPay} + $1,500 damage deposit, got $${sim.career.dirtyCash - beforeDirty}`,
+        sim.career.cleanCash === beforeClean + expectedPay && returnedDirty === 1500,
+        `expected full Clean payout $${expectedPay} (got $${sim.career.cleanCash - beforeClean}) + $1,500 damage deposit returned (dirty delta $${returnedDirty})`,
       );
       expect(!sim.career.activeSmuggleRun, 'completed smuggling run must clear activeSmuggleRun');
     },

@@ -1149,6 +1149,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
+    const activeArmBin = snap.vehicles.find((v) => v.garbageArmBinId)?.garbageArmBinId;
+    cityScene.updateGarbageBins(snap.collectedBinIds, activeArmBin);
 
     cityScene.secretBeacons.forEach((b, i) => {
       b.visible = sim.stashWaiting(sim.city.secretTriggers[i].id);

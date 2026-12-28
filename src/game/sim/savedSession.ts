@@ -1,4 +1,5 @@
 import { FISH } from '../data/fishConfig';
+import { GARBAGE_TRUCK_CAPACITY } from '../data/garbageRoute';
 import type { FishingLine } from './fishing';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { ITEM_TEMPLATES } from '../data/itemConfig';
@@ -35,6 +36,7 @@ interface SavedCar extends Pick<VehicleState, 'id' | 'archetype' | 'label' | 'ow
   | 'trunkOpen' | 'trunkSlots' | 'color' | 'accentColor' | 'health' | 'disabled' | 'pos' | 'yaw' | 'grounded' | 'lastSafePos' | 'lastSafeYaw'> {
   /** The hire slot of an AI van: its id changes from one login to the next */
   hire?: string;
+  garbageLoad?: number;
   /** Impounded cars and AI vans at work only keep their cargo; login puts them where they belong */
   parked: boolean;
 }
@@ -85,7 +87,7 @@ function saveCars(sim: GameSimulation, bots: AgentState[]): SavedCar[] {
     const { id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
       health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw } = car;
     return [{ id, archetype, label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, trunkSlots, color, accentColor,
-      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, hire, parked: !car.impounded && (!hire || mine) }];
+      health, disabled, pos, yaw, grounded, lastSafePos, lastSafeYaw, garbageLoad: car.garbageLoad, hire, parked: !car.impounded && (!hire || mine) }];
   });
 }
 
@@ -198,6 +200,9 @@ function restoreCars(sim: GameSimulation, session: Session): Map<string, Vehicle
     const car = cars.get(s.id);
     if (!car) continue;
     waiting.delete(car);
+    if (car.archetype === 'garbage_truck') {
+      car.garbageLoad = clamp(Math.floor(num(s.garbageLoad ?? 0)), 0, GARBAGE_TRUCK_CAPACITY);
+    }
     const { label, ownerId, isPersonalOwned, isStolen, hasRamBumper, locked, trunkOpen, color, accentColor, disabled } = s;
     car.trunkSlots = [];
     if (!s.parked || car.impounded) continue;
