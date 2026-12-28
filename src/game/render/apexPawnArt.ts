@@ -184,7 +184,7 @@ export function dressApexPawn(city: CityConfig): THREE.Group {
   root.add(shopfront(b), flatsDoor(b), paintedWall(b));
   // inside, over the shelves: what each side of the shop is for
   const inside = nearOnly(new THREE.Group(), 50);
-  for (const [text, color, w, yaw, along] of [['TV · HI-FI · VIDEO', 0x4ae0d0, 3.4, 0, 0.8], ['WE BUY GOLD', 0xffb43c, 2.8, Math.PI, 0]] as const) {
+  for (const [text, color, w, yaw, along] of [['TV · HI-FI · VIDEO', 0x4ae0d0, 3.4, 0, 0.8], ['WE BUY GOLD', 0xffb43c, 2.8, Math.PI, -4.3]] as const) {
     const wall = wallFrame(b, yaw + Math.PI); // the wall behind the sign, seen from its far side
     const sign = createNeonSign(text, color, w);
     sign.position.set(along, 2.95, -0.42);
@@ -196,6 +196,54 @@ export function dressApexPawn(city: CityConfig): THREE.Group {
   return root;
 }
 
+/** A signwriter's board: gold lines with notched corners, the three gold balls, and painted lettering between two rules */
+const signboard = (bg: string, small: string, big: string, foot = ''): Draw => (ctx, w, h) => {
+  const gold = '#e3b54a', shade = 'rgba(0, 0, 0, 0.45)';
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = gold;
+  for (const [inset, line] of [[0.05, 0.016], [0.085, 0.006]]) {
+    const i = h * inset, cut = h * 0.1;
+    ctx.lineWidth = h * line;
+    ctx.beginPath();
+    ctx.moveTo(i + cut, i);
+    ctx.lineTo(w - i - cut, i);
+    ctx.arc(w - i, i, cut, Math.PI, Math.PI / 2, true);
+    ctx.lineTo(w - i, h - i - cut);
+    ctx.arc(w - i, h - i, cut, -Math.PI / 2, Math.PI, true);
+    ctx.lineTo(i + cut, h - i);
+    ctx.arc(i, h - i, cut, 0, -Math.PI / 2, true);
+    ctx.lineTo(i, i + cut);
+    ctx.arc(i, i, cut, Math.PI / 2, 0, true);
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.textAlign = 'center';
+  const write = (text: string, font: string, color: string, y: number, wide: number) => {
+    ctx.font = font;
+    ctx.fillStyle = shade;
+    ctx.fillText(text, w / 2 + h * 0.012, h * (y + 0.014), w * wide);
+    ctx.fillStyle = color;
+    ctx.fillText(text, w / 2, h * y, w * wide);
+    return Math.min(ctx.measureText(text).width, w * wide);
+  };
+  const top = foot ? 0.34 : 0.4;
+  const across = write(small, `italic ${Math.round(h * 0.2)}px Georgia`, '#f6ead0', top, 0.5);
+  for (const s of [-1, 1]) {
+    // a rule and the pawnbroker's three balls either side of the small line
+    const x = w / 2 + s * (across / 2 + h * 0.3);
+    ctx.fillStyle = gold;
+    for (const [dx, dy] of [[-0.055, -0.1], [0.055, -0.1], [0, -0.01]]) {
+      ctx.beginPath();
+      ctx.arc(x + h * dx, h * (top + dy), h * 0.045, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillRect(Math.min(x + s * h * 0.17, x + s * h * 0.5), h * (top - 0.065), h * 0.33, h * 0.014);
+  }
+  write(big, `bold ${Math.round(h * 0.33)}px Georgia`, gold, foot ? 0.65 : 0.76, 0.84);
+  if (foot) write(foot, `bold ${Math.round(h * 0.13)}px Georgia`, '#f6ead0', 0.84, 0.8);
+};
+
 /** The card that stands on the till: what the shop costs while it is for sale, and your name for it once it is yours */
 export function createTillCard(city: CityConfig): { root: THREE.Group; update: (ownedFrontIds: readonly string[]) => void } {
   const root = new THREE.Group();
@@ -206,24 +254,24 @@ export function createTillCard(city: CityConfig): { root: THREE.Group; update: (
   root.add(near);
   root.position.set(till.x, till.baseY + till.height, till.z);
   root.rotation.y = Math.atan2(front.x - till.x, front.z - till.z); // to whoever is buying
-  const card = (lines: Parameters<typeof words>[1], bg: string) => {
+  const card = (draw: Draw) => {
     const g = new THREE.Group();
     const kit = createInteriorKit(g);
-    const frame = kit.std(0x4a2c1c, 0.7);
+    const frame = kit.std(GOLD, 0.45, 0.3);
     // it hangs from two chains over the till, where you see it from the door
-    kit.box(frame, 1.9, 0.72, 0.06, 0, 1.35, 0);
-    for (const s of [-1, 1]) kit.cyl(kit.std(0xc9a45c, 0.5, 0.3), 0.012, 1.05, s * 0.8, 2.2, 0, 'y', 6);
+    kit.box(frame, 1.56, 0.51, 0.05, 0, 1.35, 0);
+    for (const s of [-1, 1]) kit.cyl(kit.std(0xc9a45c, 0.5, 0.3), 0.012, 1.15, s * 0.62, 2.15, 0, 'y', 6);
     for (const s of [-1, 1]) {
       const face = new THREE.Group();
       face.rotation.y = s > 0 ? 0 : Math.PI;
       g.add(face);
-      lettered(kit, face, words(bg, lines, 'Arial'), 1.78, 0.6, 0, 1.35, 0.036, [0.55, 0.8]);
+      lettered(kit, face, draw, 1.5, 0.45, 0, 1.35, 0.031, [0.45, 0.7]);
     }
     near.add(g);
     return g;
   };
-  const sale = card([['SHOP FOR SALE', '#fff3cf', 0.36, 0.46], [`$${front.costClean.toLocaleString('en-US')} · ASK AT THE TILL`, '#ffd24a', 0.2, 0.8]], '#9c2f24');
-  const yours = card([['UNDER NEW', '#ffe08a', 0.32, 0.42], ['MANAGEMENT', '#ffe08a', 0.32, 0.82]], '#1f4f47');
+  const sale = card(signboard('#7d2620', 'This shop is', 'FOR SALE', `$${front.costClean.toLocaleString('en-US')} · ask at the till`));
+  const yours = card(signboard('#1b463f', 'Under new', 'MANAGEMENT'));
   return {
     root,
     update: (owned) => {
