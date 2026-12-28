@@ -3008,6 +3008,8 @@ export class GameSimulation {
     }
     this.storeParcel.recover(false);
     const scooped = this.career.scoopedLitter;
+    const bins = this.career.emptiedBins;
+    this.collectedBinIds = new Set(bins?.week === this.career.week && bins.day === this.career.day ? bins.ids : []);
     this.collectedLitterIds = new Set(scooped?.week === this.career.week && scooped.day === this.career.day ? scooped.ids : []);
     this.lastLitterResetDay = this.career.day;
 
@@ -4264,6 +4266,7 @@ export class GameSimulation {
           const bin = findNearestGarbageBin(lv.pos, this.collectedBinIds, 6.5);
           if (bin) {
             this.collectedBinIds.add(bin.id);
+            this.career.emptiedBins = { week: this.career.week, day: this.career.day, ids: [...this.collectedBinIds] };
             lv.garbageArmSec = GARBAGE_ARM_DURATION_SEC;
             lv.garbageArmBinId = bin.id;
             lv.garbageLoad = Math.min(GARBAGE_TRUCK_CAPACITY, (lv.garbageLoad ?? 0) + bin.fillValue);
