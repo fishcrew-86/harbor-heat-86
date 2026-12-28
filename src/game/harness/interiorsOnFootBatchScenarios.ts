@@ -58,7 +58,7 @@ export const interiorsOnFootBatchScenarios: { name: string; run: (h: AgentHarnes
       me.grounded = false;
       me.lastGroundY = me.pos.y;
       me.pos.y = me.lastGroundY + 0.85;
-      me.vel.z = 5.5;
+      me.vel.z = 5.5; // synthetic fixture: forward jump velocity, not a world location
       me.vel.y = 2.0;
       const startZ = me.pos.z;
       const inp = { ...createEmptyPlayerInput(), throttle: 1 };
