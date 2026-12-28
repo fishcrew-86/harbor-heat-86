@@ -51,7 +51,9 @@ export class CarNoise {
 
     const was = this.last;
     // a car put somewhere (a recovery, a garage, a lift) has its speed reset too: only a car that moved as it was going hits
-    if (was && was.id === v.id && Math.hypot(v.pos.x - was.x, v.pos.z - was.z) < Math.hypot(was.vx, was.vz) * dt + PUT) {
+    // and one stopped dead by the game (parked, lifted, a screen opened) has a speed of exactly nothing, which no wall gives
+    const stopped = v.vel.x === 0 && v.vel.z === 0;
+    if (was && was.id === v.id && !stopped && Math.hypot(v.pos.x - was.x, v.pos.z - was.z) < Math.hypot(was.vx, was.vz) * dt + PUT) {
       const change = Math.hypot(v.vel.x - was.vx, v.vel.z - was.vz) - SMOOTH_CHANGE * dt;
       if (change > CRASH_FROM) {
         this.bumps = (this.bumps + 1) % MAX_BUMPS;

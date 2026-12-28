@@ -80,6 +80,10 @@ export const carNoiseScenarios: { name: string; run: (h: AgentHarness) => void }
       car.vel = { x: 0, y: 0, z: 0 };
       room.tick(0.2);
       expect(a.sim.carNoise.bumps === 0, 'a car lifted back to a spot did not crash');
+      drive(room, a, 1, { throttle: 1 });
+      car.vel = { x: 0, y: 0, z: 0 };
+      room.tick(0.1);
+      expect(a.sim.carNoise.bumps === 0, 'nor one the game stopped where it stood');
       expect(room.sent.some(({ from, msg }) => from === 'a' && msg.type === 'state' && (msg.payload as { car?: { bump?: unknown } }).car?.bump), 'the crash count goes out with the car');
     }),
   },
