@@ -2,16 +2,13 @@ import * as THREE from 'three';
 import type { Vec3 } from '../data/types';
 import type { Ragdoll } from '../sim/ragdoll';
 import { poseLimp } from './botBodyMeshes';
+import { RISE_SEC, smoothStep as smooth } from './downedTag';
 import type { AgentRig } from './entityMeshes';
-
-/** Getting up: from the limp pose into the standing one (s) */
-const RISE_SEC = 0.8;
 
 interface Pose { obj: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }
 interface Limp { standing: Pose[]; last: Pose[]; rise: number | null }
 
 const TO = new THREE.Quaternion();
-const smooth = (t: number) => t * t * (3 - 2 * t);
 
 function capture(rig: AgentRig, into?: Pose[]): Pose[] {
   const out = into ?? [];

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
-import type { VehicleArchetypeId } from '../data/types';
+import type { Vec3, VehicleArchetypeId } from '../data/types';
 import {
   buildSyntheticPeerAgent,
   createRemotePeerMotion,
@@ -11,6 +11,7 @@ import {
 import type { PeerCar, PeerStatePacket } from '../net/roomSync';
 import { createAgentRig, createVehicleRig, syncAgentRig, type AgentRig, type VehicleRig } from './entityMeshes';
 import { FriendHands } from './friendHands';
+import { DownedTag } from './downedTag';
 import { LimpRigs } from './limpRigs';
 import { ragdollFromPose } from '../sim/playerKnockdown';
 import type { Ragdoll } from '../sim/ragdoll';
@@ -28,6 +29,9 @@ export interface RemotePeerVisual {
   /** Thrown off their feet (#719), from their latest packet */
   limp: LimpRigs;
   fallen?: { from: readonly number[]; body: Ragdoll | null };
+  /** Where their name tag stands: their feet, or over their body while they lie there (#776) */
+  tag: DownedTag;
+  tagSpot: Vec3;
 }
 
 function makeVehicleForPeer(archetype: VehicleArchetypeId, { color, accent, ram }: Omit<PeerCar, 'steer' | 'damaged'>): VehicleRig {
@@ -65,6 +69,8 @@ export function createRemotePeerVisual(
     bayIndex: peer.bayIndex,
     hands: new FriendHands(root),
     limp: new LimpRigs(),
+    tag: new DownedTag(),
+    tagSpot: motion.pos,
   };
 
   applyRemotePeerState(vis, peer, 0);
@@ -118,4 +124,5 @@ export function updateRemotePeerVisual(
 ): void {
   stepRemotePeerMotion(vis.motion, peer, dt);
   applyRemotePeerState(vis, peer, time, dt);
+  vis.tagSpot = vis.tag.spot(vis.motion.pos, peer.inVehicle || peer.riding ? undefined : peer.fallen, dt);
 }
