@@ -297,7 +297,7 @@ function fittings(group: THREE.Group, room: Room): void {
   const art = (model: string, x: number, y: number, z: number, yaw: number, scale = 1) => room.art(`room_${model}`, x, y, z, yaw, scale);
   // lobby
   art('radiator', -4, 0.06, 12.54, N);
-  art('payphone', 5.78, 0.95, 6.2, -E);
+  art('payphone', 5.78, 0.95, 6.55, -E);
   art('clock', 0, 3.75, 12.54, N, 1.6);
   hangPrint(group, room, 'city', 1.5, 1.1, -3.9, 2.4, 12.57, N, OAK_DARK);
   hangPrint(group, room, 'hours', 0.8, 1, 3.7, 2.2, 12.57, N, OAK_DARK);

@@ -562,21 +562,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   box(steel, 0.02, 0.4, 0.02, 2.72, 1.6, 4.82);
   box(wood, 0.9, 0.7, 0.3, -5.4, 1.56, 4.85);
   for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) if ((r + c) % 3) box(white, 0.18, 0.04, 0.2, -5.73 + c * 0.22, 1.32 + r * 0.22, 4.64);
-  const gateLeaf = new THREE.Group();
-  gateLeaf.position.set(3.65, 0, 5);
-  gateLeaf.rotation.y = Math.PI / 2 + 0.25;
-  for (const y of [0.2, 1.05]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.06, 0.06), steel);
-    rail.position.set(1.1, y, 0);
-    gateLeaf.add(rail);
-  }
-  for (let i = 0; i <= 8; i++) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.85, 0.04), steel);
-    bar.position.set(0.05 + i * 0.27, 0.62, 0);
-    gateLeaf.add(bar);
-  }
-  group.add(gateLeaf);
-  reader(3.75, 1.4, 5.38, 0, 1);
+  reader(3.36, 1.4, 5.38, 0, 1);
   frame(darkSteel, true, 3.6, 6, 5, 0, 0.3);
   placard('AUTHORIZED PERSONNEL', 'KEYCARD  ·  SQUAD ROOM', 2.3, 4.8, 3.6, 5.2, 0);
   sign('SERVING OLD TOWN', 'IN MEMORY OF OFFICERS LOST IN THE LINE OF DUTY', 5.4, 0.9, 5.82, 3.6, 9, -Math.PI / 2);
