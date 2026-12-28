@@ -436,14 +436,14 @@ export const savedSessionScenarios = [
     expect(p.car?.id === plane.id && p.car.grounded && p.car.speed === 0 && near(p.car.pos, ground, 0.5), `the plane is at ${p.car && show(p.car.pos)}`);
     expect(p.live('smuggle_crate').length === 2 && p.car.trunkSlots.length === 1, 'one crate aboard, one still falling');
     expect(p.events().includes('your plane is back where it last stood') && !p.events().includes("where you left off"), `the message should say so (${p.events()})`);
-    const cash = p.career.dirtyCash;
+    const cash = p.career.cleanCash;
     p.h.wait(20);
-    const paid = p.career.dirtyCash - cash;
+    const paid = p.career.cleanCash - cash;
     expect(run()?.delivered === 1 && paid > 0, `the falling crate lands and pays (${p.events()})`);
     p.reload();
     expect(p.events().includes('where you left off'), `on the ground nothing has moved (${p.events()})`);
     p.h.wait(1);
-    expect(run()?.delivered === 1 && p.career.dirtyCash === cash + paid && p.live('smuggle_crate').length === 1, 'and never again');
+    expect(run()?.delivered === 1 && p.career.cleanCash === cash + paid && p.live('smuggle_crate').length === 1, 'and never again');
   }),
 
   scenario('a cab fare and a fishing line carry on; a fare without its cab is cancelled for free', (p) => {

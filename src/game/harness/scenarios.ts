@@ -1613,7 +1613,7 @@ const scenarios: Scenario[] = [
       fly(0.2, () => true);
       expect(inHold() === 2, 'a drop at 60 m/s should be refused');
       // low and slow, heading straight for the drop: kick a crate out just upwind and it drifts onto the pad
-      const before = sim.career.dirtyCash;
+      const before = sim.career.cleanCash;
       sim.career.dayTimeSec = 270; // Midnight. Only a successful landing earns the curfew bonus.
       sim.townClock.timeSec = 270;
       const nightPay = Math.round(run.payPerCrate * 1.4);
@@ -1621,13 +1621,13 @@ const scenarios: Scenario[] = [
       airborne(drop.x, drop.z + 120, Math.PI, 34);
       fly(14, () => plane.pos.z - drop.z <= 64);
       expect(inHold() === 1, 'one crate should have left the hold');
-      expect(run.delivered === 1 && sim.career.dirtyCash === before + nightImm,
-        `the crate should land on the drop and pay 60% immediate (delivered ${run.delivered}; got ${sim.career.dirtyCash - before}; expected ${nightImm}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
+      expect(run.delivered === 1 && sim.career.cleanCash === before + nightImm,
+        `the crate should land on the drop and pay 60% immediate (delivered ${run.delivered}; got ${sim.career.cleanCash - before}; expected ${nightImm}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
       // out over the sea: the second crate is lost and pays nothing
       airborne(drop.x + 400, drop.z, Math.PI / 2, 34);
       fly(14, () => true);
       const lost = sim.items.find((it) => it.kind === 'smuggle_crate' && it.consumed && !it.inVehicleTrunkId && it.pos.x > drop.x + 200);
-      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + nightImm, 'a crate dropped into the sea should be lost, unpaid');
+      expect(lost && run.delivered === 1 && sim.career.cleanCash === before + nightImm, 'a crate dropped into the sea should be lost, unpaid');
     },
   },
   {
