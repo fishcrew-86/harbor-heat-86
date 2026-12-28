@@ -742,7 +742,7 @@ export interface StoreOrder {
   drop: string;
 }
 
-export type FleetRoute = 'east' | 'pier';
+export type FleetRoute = 'east' | 'pier' | 'rats' | 'fronts';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
   deliveries: number;
@@ -861,6 +861,8 @@ export interface CareerEconomyState {
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
   /** Motor Town-style daily stocked supply hubs (#732) */
   townSupply?: import('../sim/townSupply').TownSupplyState;
+  /** Lightweight world memory & radio dispatch stings (#735) */
+  notoriety?: import('../sim/worldMemory').NotorietyLog;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */
