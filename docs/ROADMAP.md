@@ -68,7 +68,7 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [ ] **Performance:** hold the frame rate bar below; measure early, before police and multiplayer add load.
 - [x] **Cargo weight scalar (`#7`, `#441`):** Physical cargo weight handling & load gauge merged.
 - [ ] **Smuggling hazards wiring (`#6`):** Draft PR `#743` wires `smuggleHazards.ts` (deposits, radar ceiling, Coast Guard spotlights, 60/40 escrow).
-- [ ] **Active Loop & World-Memory Draft PRs:** `#769` (tactile skill atoms & fair-failure guardrails, `#734`), `#770` (*Motor Town* town supply boosts & return-load chains, `#732`), `#772` (co-op freight/smuggling & shared pier fishing, `#733`), and `#735` (notoriety records & reactive car radio dispatch stings).
+- [ ] **Active Loop & World-Memory Draft PRs:** `#769` (tactile skill atoms & fair-failure guardrails, `#734`), `#770` (*Motor Town* town supply boosts & return-load chains, `#732`), `#772` (co-op freight/smuggling & shared pier fishing, `#733`), and `#774` (notoriety records & reactive car radio dispatch stings, `#735`).
 - [ ] **Standalone `src/game/sim/onFootAI.ts` (+ unit tests):** Stateless on-foot cop/guard loop (`patrol → LOS → Search Zone inspect / chase / shoot`) behind a thin interface so ADR-029 can replace it post-MVP. *(Note: `botAI.ts` is currently vehicle-only.)*
 - [ ] **Standalone `src/game/sim/heistEngine.ts` (+ unit tests):** Big Score state machine (2–3 randomized micro-nodes, fail-forward quiet → Search Zone → loud escalation, greed-curve extra loot bags) + lightweight Quick Stop template, bound strictly to ADR-020 Site nodes.
 - [x] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
