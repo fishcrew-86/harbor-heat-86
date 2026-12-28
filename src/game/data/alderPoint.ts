@@ -74,7 +74,6 @@ const HIDEOUT_HOUSE_IDS = new Set([
   'alder_house_1',
   'alder_house_4',
   'alder_house_10',
-  'alder_house_14',
   'alder_house_16',
 ]);
 
@@ -195,12 +194,18 @@ export function addAlderPoint(city: CityConfig): CityConfig {
         east: { dx: b.width / 2 + 1.2, dz: 0, yaw: -Math.PI / 2 },
         west: { dx: -b.width / 2 - 1.2, dz: 0, yaw: Math.PI / 2 },
       }[door];
+      const lateral = (dx: number, dz: number, dist: number) => ({
+        x: b.x + offset.dx + (dx === 0 ? dist : 0),
+        z: b.z + offset.dz + (dz === 0 ? dist : 0),
+      });
       return {
         id: b.id, district: b.district, tierHint: 'full_interior' as const,
         nodes: {
           front_entry: { x: b.x + offset.dx, z: b.z + offset.dz, baseY: 0, yaw: offset.yaw },
           return_parking: { x: b.x + offset.dx * 1.35, z: b.z + offset.dz * 1.35, baseY: 0, yaw: offset.yaw },
           pickup_backup: { x: b.x + offset.dx * 1.35 + (offset.dx === 0 ? 3.5 : 0), z: b.z + offset.dz * 1.35 + (offset.dz === 0 ? 3.5 : 0), baseY: 0, yaw: offset.yaw },
+          packing_box: { ...lateral(offset.dx, offset.dz, 2.0), baseY: 0, yaw: offset.yaw },
+          packing_crate: { ...lateral(offset.dx, offset.dz, -2.0), baseY: 0, yaw: offset.yaw },
         },
       };
     }

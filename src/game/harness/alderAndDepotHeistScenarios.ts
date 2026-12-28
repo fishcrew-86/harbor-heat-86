@@ -16,7 +16,7 @@ function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
-const ALDER_HOME_IDS = ['alder_house_1', 'alder_house_4', 'alder_house_10', 'alder_house_14', 'alder_house_16'] as const;
+const ALDER_HOME_IDS = ['alder_house_1', 'alder_house_4', 'alder_house_10', 'alder_house_16'] as const;
 
 export const alderAndDepotHeistScenarios = [
   {
