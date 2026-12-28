@@ -7,6 +7,7 @@ import { REAL_ESTATE_TIERS } from '../data/economyConfig';
 import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
+import { CASINO_BETS } from '../modes/casinoGamble';
 import type { ScreenView } from '../sim/itemScreens';
 import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
@@ -191,6 +192,7 @@ export class ItemScreenUI {
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
+      case 'casino': return this.casino(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);
       case 'keypad': return this.keypad(s, v);
@@ -575,8 +577,21 @@ export class ItemScreenUI {
     const left = `<div class="is-split-left"><div class="is-lamp"></div><div class="is-mat"><div class="is-plate">THE FENCE</div>
         ${goods.map((g) => `<div class="is-good">${icon('crate', VIOLET)}<b>${esc(g.label)}</b><strong>${usd(g.value)}</strong></div>`).join('')
           || '<div class="is-empty">"Got something for me?"<small>The Fence buys Tech Crates and Sample Cases. Click items on the right to sell one, or sell all below.</small></div>'}</div>
-      <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Dirty Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
+      <div class="is-scale"><i></i><div><strong>${usd(total)}</strong><span>offer, in Clean Cash</span></div></div>${mainBtn(v)}${cashChips(s)}</div>`;
     return `<div class="is-split">${left}${this.playerTray(s, v)}</div>`;
+  }
+
+  private casino(s: SimSnapshot, v: ScreenView): string {
+    const dirty = s.career.dirtyCash;
+    const buttons = CASINO_BETS.map((bet) =>
+      btn('bet', `Bet ${usd(bet)} Dirty`, { key: String(bet), cls: dirty >= bet ? 'is-on' : '', off: dirty < bet }),
+    ).join('');
+    return `<div class="is-split-left" style="width:100%">
+      <div class="is-mat"><div class="is-plate">PIERLIGHT CASINO — DIRTY CASH TABLE</div>
+        <div class="is-empty">"Dirty chips go in. Clean winnings come out."<small>Wager Dirty Cash at the table (48% win 2× Clean · 8% push 80% Clean · 44% house wins).</small></div>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0">${buttons}</div>
+      </div>
+      ${mainBtn(v)}${cashChips(s)}</div>`;
   }
 
   private trunk(s: SimSnapshot, v: ScreenView): string {
