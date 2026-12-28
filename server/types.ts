@@ -70,8 +70,13 @@ export interface PeerStateWire {
   heistHits?: Record<string, number>;
   /** The police cars after them */
   police?: CruiserWire[];
+  /** Pallets of their freight job that a friend could load into their parked van now (#733) */
+  freightPallets?: Vec3Wire[];
   ts?: number;
 }
+
+/** Co-op freight (#733): a friend asks the job owner to load a pallet, and the owner sends each helper their cut once */
+export type FreightActWire = { do: 'load' } | { do: 'cut'; id: string; amount: number; dirty: boolean };
 
 /** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
 export interface ShotWire {
@@ -163,6 +168,8 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'radio'; driverId: string; setting: string }
+  /** For one player's game: `to` */
+  | { type: 'freight'; to: string; act: FreightActWire }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   /** Emptied a till, for the player whose game decides who was first */
@@ -205,6 +212,7 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
+  | { type: 'freight'; peerId: string; to: string; act: FreightActWire }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }

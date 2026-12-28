@@ -141,6 +141,7 @@ import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
+import { CoopFreight } from './coopFreight';
 import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
 import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
@@ -391,6 +392,8 @@ export class GameSimulation {
   public readonly roomSync: RoomSyncAdapter;
   /** Riding as a passenger with a friend (#238) */
   public readonly rideAlong: RideAlong;
+  /** Friends loading your freight and sharing its pay (#733) */
+  public readonly coopFreight: CoopFreight;
   public readonly carRadio = new CarRadio(this);
   private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
@@ -678,6 +681,7 @@ export class GameSimulation {
         onTills: (tills) => this.stickUps.merge(this.tills, tills),
         onTillClaim: (shopId, visit, peerId) => this.stickUps.grant(this.tills, shopId, visit, peerId),
         onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
+        onFreight: (peerId, act) => this.hearCoopFreight(peerId, act),
       },
       typeof link === 'string' ? link : undefined,
       crew
@@ -704,6 +708,7 @@ export class GameSimulation {
       say: (text, tone) => this.sandbox.pushEvent(text, tone),
     });
     this.rideAlong = new RideAlong(this.roomSync, this.city, (text, tone) => this.sandbox.pushEvent(text, tone));
+    this.coopFreight = new CoopFreight(this.roomSync, (text, tone) => this.sandbox.pushEvent(text, tone));
     this.townTime = new TownTime(this.roomSync);
 
     this.career = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -1679,6 +1684,7 @@ export class GameSimulation {
     }
     this.clearFreightPin();
     this.career.activeFreightJob = null;
+    this.coopFreight.forget(job.id);
     this.sandbox.pushEvent(`${why}: ${job.title}`, 'info');
   }
 
@@ -3357,6 +3363,7 @@ export class GameSimulation {
       }
     }
     this.rideAlong.step(local, dt, this.solidColliders);
+    this.coopFreight.step(dt);
     this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
     this.updatePlacementPreview(local);
 
@@ -3555,6 +3562,7 @@ export class GameSimulation {
         pin: this.crewPin && this.crewPin === this.career.pinnedWaypoint ? { x: this.crewPin.x, z: this.crewPin.z } : undefined,
         parked: this.friendCars.news(local, this.vehicles),
         riding: this.rideAlong.ride ?? undefined,
+        freightPallets: this.coopFreight.news(local, this.career.activeFreightJob, this.items, this.vehicles),
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id)),
         car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW } : undefined,
@@ -4177,6 +4185,7 @@ export class GameSimulation {
       this.sandbox.pushEvent(picked ? `${picked.label} · Load it into ${picked.category === 'bulk' ? 'a pickup, van or truck' : 'any car or boat'}, or carry it to your new Hideout` : 'Free a hand slot first.', 'info');
       return;
     }
+    if (this.coopFreight.press(local)) return;
     const door = doorInReach(this.doors, this.localDoorUser(local));
     if (door) {
       pressDoor(door);
@@ -4988,6 +4997,14 @@ export class GameSimulation {
   private readonly coolerKnocks = new KnockMeter();
   private readonly lootAdvice = new LootAdvice();
 
+  /** A friend asks to load your pallet, or sends a cut of their delivery (#733) */
+  private hearCoopFreight(peerId: string, act: unknown): void {
+    if ((act as { do?: unknown } | null)?.do === 'load') {
+      const text = this.coopFreight.hearLoad(peerId, this.getLocalAgent(), this.career.activeFreightJob, this.items, this.vehicles);
+      if (text) this.sandbox.pushEvent(text, 'success');
+    } else if (this.coopFreight.hearCut(peerId, act, this.career)) saveCareerToStorage(this.career);
+  }
+
   private stepFreight(local: AgentState, dt: number) {
     const job = this.career.activeFreightJob;
     if (!job || job.kind !== 'pallet') return;
@@ -5035,11 +5052,15 @@ export class GameSimulation {
     if (offer.cargo !== 'supply' && !offer.illegal && !isHauler(van?.archetype)) return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
     const quote = freightQuote(job, cargo);
-    const pay = deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock));
+    const earned = deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock));
+    // friends who helped and are here get an even cut, out of this pay (#733)
+    const split = this.coopFreight.split(earned, Boolean(offer.illegal), job, drop);
+    const pay = split.keep;
     for (const item of cargo) this.removeFreight(item);
     if (van) van.trunkOpen = true;
     if (offer.illegal) this.career.dirtyCash += pay;
     else this.career.cleanCash += pay;
+    const shared = split.cuts.length ? ` · split with ${split.cuts.map((c) => c.name).join(' and ')}` : '';
     this.career.freightCompleted++;
     this.clearFreightPin();
     this.career.activeFreightJob = null;
@@ -5047,10 +5068,10 @@ export class GameSimulation {
     const legit = offer.illegal ? '' : this.legitWorkLowersExposure();
     saveCareerToStorage(this.career);
     if (offer.illegal) {
-      this.sandbox.pushEvent(`ORGAN COOLER DELIVERED! +$${pay.toLocaleString()} Dirty Cash (${Math.round(quote.condition)}% intact${quote.late ? ' · warm' : ''})!`, 'success');
+      this.sandbox.pushEvent(`ORGAN COOLER DELIVERED! +$${pay.toLocaleString()} Dirty Cash (${Math.round(quote.condition)}% intact${quote.late ? ' · warm' : ''}${shared})!`, 'success');
       return;
     }
-    const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '');
+    const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '') + shared;
     this.sandbox.pushEvent(`FREIGHT PALLET DELIVERED! +$${pay.toLocaleString()} Clean Cash (${Math.round(quote.condition)}% cargo integrity${note})!${legit}`, 'success');
   }
 
@@ -5171,6 +5192,8 @@ export class GameSimulation {
     if (this.rideAlong.ride) return ride;
     const parcel = this.movingInReach(local);
     if (parcel) return `[E] Pick up ${parcel.label} · Take to your new Hideout`;
+    const friendsPallet = this.coopFreight.prompt(local);
+    if (friendsPallet) return friendsPallet;
 
     if (this.activeHeist) {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;

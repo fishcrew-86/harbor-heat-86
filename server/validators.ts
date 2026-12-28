@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CruiserWire, FreightActWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -16,6 +16,10 @@ const MAX_LOOT_VALUE = 100_000_000;
 const MAX_TILLS = 64;
 const MAX_TILL_SEC = 86_400;
 const MAX_TILL_VISIT = 1_000_000;
+/** More than any one delivery pays, night bonus and all */
+export const MAX_FREIGHT_CUT = 100_000;
+/** A heavy load is two pallets */
+const MAX_FREIGHT_PALLETS = 4;
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isNonEmptyStr = (v: unknown, maxLen: number): v is string =>
@@ -84,6 +88,9 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
     if (hits.length) out.heistHits = Object.fromEntries(hits);
   }
+  const pallets = Array.isArray(p.freightPallets) && p.freightPallets.length <= MAX_FREIGHT_PALLETS && p.freightPallets.every((v) => isVec(v, 10_000))
+    ? (p.freightPallets as Vec3Wire[]).map(({ x, y, z }) => ({ x, y, z })) : [];
+  if (pallets.length) out.freightPallets = pallets;
   const police = Array.isArray(p.police) ? p.police.slice(0, MAX_CRUISERS).flatMap((c) => validateCruiser(c) ?? []) : [];
   if (police.length) out.police = police;
   return out;
@@ -141,6 +148,16 @@ const isVec = (v: unknown, most: number): v is Vec3Wire => {
   return !!p && [p.x, p.y, p.z].every((n) => isFiniteNum(n) && Math.abs(n) <= most);
 };
 const isRounds = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999;
+
+/** What a co-op freight message asks for (#733), or null. The game checks with this too: tabs and relays have no server. */
+export function validateFreightAct(raw: unknown): FreightActWire | null {
+  const a = raw as Record<string, unknown> | null | undefined;
+  if (!a || typeof a !== 'object') return null;
+  if (a.do === 'load') return { do: 'load' };
+  if (a.do !== 'cut' || !isValidId(a.id) || typeof a.dirty !== 'boolean') return null;
+  if (!Number.isInteger(a.amount) || (a.amount as number) < 1 || (a.amount as number) > MAX_FREIGHT_CUT) return null;
+  return { do: 'cut', id: a.id, amount: a.amount as number, dirty: a.dirty };
+}
 
 function validateLoot(raw: unknown): LootWire | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -263,6 +280,11 @@ export function validateClientMessage(
     case 'radio': {
       if (!isValidId(m.driverId) || !isValidId(m.setting)) return { ok: false, error: 'invalid_radio' };
       return { ok: true, msg: { type: 'radio', driverId: m.driverId, setting: m.setting } };
+    }
+    case 'freight': {
+      const act = validateFreightAct(m.act);
+      if (!isValidId(m.to) || !act) return { ok: false, error: 'invalid_freight' };
+      return { ok: true, msg: { type: 'freight', to: m.to, act } };
     }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {

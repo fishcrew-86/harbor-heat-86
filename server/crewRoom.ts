@@ -221,6 +221,10 @@ export class CrewRoom {
         session.paused = msg.on;
         break;
       }
+      case 'freight': { // for one game only, but who sent it is the server's word
+        this.broadcast({ type: 'freight', peerId: session.playerId, to: msg.to, act: msg.act }, client.sessionId);
+        break;
+      }
       case 'radio': {
         this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
         break;

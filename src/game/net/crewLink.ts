@@ -180,6 +180,7 @@ export class CrewLink implements RoomTransport {
         break;
       case 'door':
       case 'radio':
+      case 'freight':
       case 'glass':
       case 'chat_event':
       case 'bridge_smashed':
@@ -231,6 +232,8 @@ export class CrewLink implements RoomTransport {
         return { type: 'door', doorId: msg.doorId, holdSec: msg.holdSec };
       case 'radio':
         return { type: 'radio', driverId: msg.driverId, setting: msg.setting };
+      case 'freight':
+        return { type: 'freight', to: msg.to, act: msg.act };
       case 'chat_event':
         return { type: 'chat_event', text: msg.text };
       case 'bridge_smashed':
