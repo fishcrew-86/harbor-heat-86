@@ -44,7 +44,7 @@ const building: BuildingDef = {
     innerDoors: [
       // the cage and the count room, then upstairs the staff floor off the mezzanine and the suite off the security hub
       { id: 'cas_door_cage', ...at(-6, -8.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, wallThickness: 0.3, accent: 0x5a2a36 },
-      { id: 'cas_door_count', ...at(-12, -2.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, wallThickness: 0.3, accent: 0x6d777a },
+      { id: 'cas_door_count', ...at(-12, -3.7), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, wallThickness: 0.3, accent: 0x6d777a },
       { id: 'cas_door_staff', ...at(-6, -9.5), baseY: UPPER, nx: 1, nz: 0, width: 2.2, height: 3, wallThickness: 0.3, accent: 0x5a2a36 },
       { id: 'cas_door_suite', ...at(-8, 1), baseY: UPPER, nx: 0, nz: 1, width: 2, height: 3, wallThickness: 0.3, accent: 0x7a4b28 },
     ],
@@ -66,8 +66,8 @@ const props: PropDef[] = [
   solid('wall_vault_e', 'partition', -6, 5.5, 0.45, 11, UNDER_DECK, STEEL),
   // cage | count room (lx -12, a door), deliveries vestibule + baffle (screens the vault completely from the service door),
   // count room and cage | vault (lz 1, the blast door off the count room)
-  solid('wall_count_n', 'partition', -12, -7.5, 0.3, 7, UNDER_DECK, WALL),
-  solid('wall_count_s', 'partition', -12, -0.3, 0.3, 2.6, UNDER_DECK, WALL),
+  solid('wall_count_n', 'partition', -12, -7.95, 0.3, 6.1, UNDER_DECK, WALL),
+  solid('wall_count_s', 'partition', -12, -0.75, 0.3, 3.5, UNDER_DECK, WALL),
   solid('wall_deliveries_vestibule', 'partition', -15.12, -5.2, 3.04, 0.3, UNDER_DECK, WALL),
   solid('wall_deliveries_baffle', 'partition', -13.1, -2.0, 2.2, 0.3, UNDER_DECK, WALL),
   solid('wall_vault_n_w', 'partition', -16.25, 1, 1.5, 0.45, UNDER_DECK, STEEL),

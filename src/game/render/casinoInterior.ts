@@ -433,7 +433,7 @@ export function dressCasino(group: THREE.Group): void {
   frame(brass, false, -10.6, -8.4, -6, 4.5);
   reader(-5.8, 5.9, -8.0, 1, 0);
   placard('PRIVATE', 'SECURITY  ·  HOTEL STAFF', 2.2, -5.78, 7.95, -9.5, Math.PI / 2);
-  placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -2.8, -Math.PI / 2);
+  placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -3.7, -Math.PI / 2);
   light(0xf4f8ff, 11, 11, -14.2, 2.7, -8.2);
 
   // the vault: a round blast door standing open off the count room, cash on the racks, a VAULT sign

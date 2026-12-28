@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SIDE_DOOR_Z } from '../data/evidenceLockup';
 import { eraGrade, glowsAtNight } from './atmosphere';
 import { fitOutPrecinct } from './lockupRooms';
 
@@ -253,7 +254,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   // a stone plinth (broken at the doorways), a stone band at the floor line, a cornice; darker brick pilasters
   for (const [w, d, x, z] of [
     [14.3, 0.3, -9.05, 13.12], [14.3, 0.3, 9.05, 13.12], [14.3, 0.3, -9.05, -13.12], [14.3, 0.3, 9.05, -13.12],
-    [0.3, 26.4, 16.12, 0], [0.3, 11.3, -16.12, -7.35], [0.3, 11.3, -16.12, 7.35],
+    [0.3, 26.4, 16.12, 0], [0.3, 11.3 + SIDE_DOOR_Z, -16.12, (SIDE_DOOR_Z - 14.7) / 2], [0.3, 11.3 - SIDE_DOOR_Z, -16.12, (SIDE_DOOR_Z + 14.7) / 2],
   ] as const) box(stone, w, 0.8, d, x, 0.4, z);
   for (const [w, d, x, z] of [[32.4, 0.3, 0, -13.12], [32.4, 0.3, 0, 13.12], [0.3, 26.4, -16.12, 0], [0.3, 26.4, 16.12, 0]] as const) {
     box(stone, w + 0.3, 0.45, d + 0.3, x, 8.85, z);
@@ -330,12 +331,12 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   decal('POLICE VEHICLES ONLY', '#e8e2cc', 5, 0.55, 9, 18, 0, 'bold 56px Arial');
 
   /* ---------------- the side door (west, the alley) and the back door (north, the sally port) ---------------- */
-  frame(darkSteel, false, -1.86, 1.86, -15.86);
-  reader(-16.25, 1.4, -2.4, -1, 0);
-  placard('PRECINCT STAFF', 'KEYCARD ONLY  ·  NO ENTRY', 3, -16.24, 3.7, 0, -Math.PI / 2);
-  box(darkSteel, 0.5, 0.1, 1.2, -16.45, 3.25, 0);
-  box(warmGlow, 0.3, 0.08, 0.5, -16.6, 3.17, 0);
-  light(0xffe0b0, 3, 7, -17, 3, 0);
+  frame(darkSteel, false, SIDE_DOOR_Z - 1.86, SIDE_DOOR_Z + 1.86, -15.86);
+  reader(-16.25, 1.4, SIDE_DOOR_Z - 2.4, -1, 0);
+  placard('PRECINCT STAFF', 'KEYCARD ONLY  ·  NO ENTRY', 3, -16.24, 3.7, SIDE_DOOR_Z, -Math.PI / 2);
+  box(darkSteel, 0.5, 0.1, 1.2, -16.45, 3.25, SIDE_DOOR_Z);
+  box(warmGlow, 0.3, 0.08, 0.5, -16.6, 3.17, SIDE_DOOR_Z);
+  light(0xffe0b0, 3, 7, -17, 3, SIDE_DOOR_Z);
   frame(darkSteel, true, -1.86, 1.86, -12.86);
   for (const x of [-1.86, 1.86]) for (let i = 0; i < 7; i++) box(hazard[i % 2], 0.16, 0.4, 0.04, x, 0.2 + i * 0.4, -13.14);
   reader(2.4, 1.4, -13.25, 0, -1);
@@ -867,7 +868,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   /* ---------------- cameras (data/evidenceLockup.ts camera_* nodes) ---------------- */
   const camWhite = std(0xece8df, 0.45);
   for (const [x, y, z, yaw] of [[5.4, 3.2, 12.3, -0.75], [1.9, 3.3, 5.5, 0.25], [-4.5, 3.4, -12.3, -0.25], [-15.3, 3.4, -12.3, 0.25],
-    [-15.3, 3.2, 12.3, 0.75], [4.8, 3.8, 13.4, 0], [-16.4, 3.4, 3.4, -0.5], [3.4, 3.6, -13.4, 1], [-21.6, 2.8, -39.6, 0.75]] as const) {
+    [-15.3, 3.2, 12.3, 0.75], [4.8, 3.8, 13.4, 0], [-16.4, 3.4, 5.6, -0.5], [3.4, 3.6, -13.4, 1], [-21.6, 2.8, -39.6, 0.75]] as const) {
     const outside = Math.abs(x) > 16 || Math.abs(z) > 13;
     // Only interior cameras positioned beneath the y = 4.5 upper deck hang from ceiling poles;
     // lobby/desk cameras (under the 9 m roof) and exterior wall cameras mount on horizontal wall brackets (#194).

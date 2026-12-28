@@ -2334,8 +2334,8 @@ const scenarios: Scenario[] = [
       expect(atLoot(), 'the front route should reach the evidence cage');
 
       // 2. Side door (quiet): the alley, the records office, the squad room
-      place(-22, 0);
-      walk('side', [[-14, 0]]);
+      place(-22, 1.9);
+      walk('side', [[-14, 1.9]]);
       expect(local.insideBuildingId === site.id, 'the side door should lead into the records office');
       walk('side', [[-5, 0], [-3, 0], ...squadToCage]);
       expect(atLoot(), 'the side route should reach the evidence cage');
@@ -2664,6 +2664,27 @@ const scenarios: Scenario[] = [
         h.wait(3.2);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
       });
+    },
+  },
+  {
+    name: 'doors: no swing door cuts through a wall or a piece of furniture, shut or open',
+    run: (h) => {
+      const { city } = h.sim;
+      const cuts = new Set<string>();
+      for (const { def: d } of h.sim.doors.filter((x) => x.def.kind === 'swing')) {
+        const near = city.props.filter((p) => p.solid && p.baseY < d.baseY + 1.5 && p.baseY + p.height > d.baseY + 0.3
+          && Math.hypot(p.x - d.x, p.z - d.z) < d.width + Math.max(p.width, p.depth));
+        for (const hinge of [-1, 1]) for (let open = -1; open <= 1; open += 0.05) for (let r = 0.3; r < d.width / 2; r += 0.1) {
+          const angle = open * SWING_ANGLE;
+          const along = hinge * (d.width / 2 - r * Math.cos(angle)), out = r * Math.sin(angle);
+          const x = d.x + d.nx * out - d.nz * along, z = d.z + d.nz * out + d.nx * along;
+          for (const p of near) {
+            const dx = x - p.x, dz = z - p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+            if (Math.abs(dx * c - dz * s) < p.width / 2 && Math.abs(dx * s + dz * c) < p.depth / 2) cuts.add(`${d.id} through ${p.id}`);
+          }
+        }
+      }
+      expect(!cuts.size, `doors cut through things: ${[...cuts].join(', ')}`);
     },
   },
   {

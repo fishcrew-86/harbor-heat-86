@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { SIDE_DOOR_Z } from '../data/evidenceLockup';
 import { hasArt, type Tint } from './artModels';
 import { createRoomArt, hangCeiling, hangPrint, lineWall, mapFurniture, shade, tileFloor, type RoomArt, type WallStyle } from './landmarkArt';
 
@@ -71,14 +72,14 @@ function walls(room: Room): void {
   line('z', -1, Z, 6.15, X, 3.22, CELLS);
   // records, west of the lobby, and the staff door
   line('z', -1, Z, -X, -6.15, LOW, HALL);
-  line('x', 1, -X, 2.05, Z, LOW, HALL);
-  line('x', 1, -X, -0.85, 2.05, LOW, HALL, 3.3);
+  line('x', 1, -X, SIDE_DOOR_Z + 2.05, Z, LOW, HALL);
+  line('x', 1, -X, -0.85, SIDE_DOOR_Z - 2.05, LOW, HALL);
+  line('x', 1, -X, SIDE_DOOR_Z - 2.05, SIDE_DOOR_Z + 2.05, LOW, HALL, 3.3);
   line('x', -1, -6.15, 5, Z, LOW, HALL);
   line('z', 1, -0.85, -X, -6, LOW, HALL);
   // the evidence cage: bare concrete with a hazard line
   line('z', 1, -Z, -X, -6.1, LOW, CAGE);
-  line('x', 1, -X, -Z, -2.05, LOW, CAGE);
-  line('x', 1, -X, -2.05, -1.15, LOW, CAGE, 3.3);
+  line('x', 1, -X, -Z, -1.15, LOW, CAGE);
   line('z', -1, -1.15, -X, -6.1, LOW, CAGE);
   // upstairs: security north of the partition, the locker room south of it
   line('z', 1, -Z, -X, -6, TOP, STAFF, UP);
@@ -317,8 +318,8 @@ function fittings(group: THREE.Group, room: Room): void {
   for (const s of [-1, 1]) room.art('lm_badge', s * 3.6, 5.8, 12.56, N, 1.3, { paint: 0x4a6480, paint_d: 0x223650 });
   hangPrint(group, room, 'sunset', 2, 1.4, 0, 6.4, 12.57, N, 0xa37a48);
   // records
-  hangPrint(group, room, 'planner', 1.7, 1.1, -15.57, 2.3, 4.4, E, OAK_DARK);
-  hangPrint(group, room, 'certificate', 0.9, 0.7, -15.57, 2.3, 6.4, E, OAK_DARK);
+  hangPrint(group, room, 'planner', 1.7, 1.1, -15.57, 2.3, 4.95, E, OAK_DARK);
+  hangPrint(group, room, 'certificate', 0.9, 0.7, -15.57, 2.3, 6.6, E, OAK_DARK);
   art('radiator', -15.58, 0.06, 9.6, E);
   art('clock', -11, 3, 12.54, N, 1.3);
   art('fusebox', -6.22, 1.1, 11.4, -E);

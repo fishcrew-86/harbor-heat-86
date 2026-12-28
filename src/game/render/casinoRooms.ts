@@ -86,12 +86,12 @@ function walls(room: RoomArt): void {
   // the cage and the count room
   line('z', 1, -Z, -11.85, -6.1, 0, LOW, STAFF);
   line('x', -1, -6.15, -7.45, -5.05, 0, LOW, STAFF);
-  line('x', 1, -11.85, -Z, -4.1, 0, LOW, STAFF);
-  line('x', 1, -11.85, -1.5, 0.75, 0, LOW, STAFF);
+  line('x', 1, -11.85, -Z, -5, 0, LOW, STAFF);
+  line('x', 1, -11.85, -2.4, 0.75, 0, LOW, STAFF);
   line('z', -1, 0.77, -11.85, -6.1, 0, LOW, STAFF);
   line('z', 1, -Z, -X, -12.15, 3.25, LOW, STAFF);
   line('x', 1, -X, -Z, 0.75, 0, LOW, STAFF);
-  line('x', -1, -12.15, -Z, -4.1, 0, LOW, STAFF);
+  line('x', -1, -12.15, -Z, -5, 0, LOW, STAFF);
   line('z', -1, -5.35, -X, -13.6, 0, LOW, STAFF);
   line('z', 1, -5.05, -X, -13.6, 0, LOW, STAFF);
   line('z', -1, -2.15, -14.2, -12.2, 0, LOW, STAFF);
