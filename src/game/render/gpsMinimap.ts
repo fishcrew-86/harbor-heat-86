@@ -1,6 +1,7 @@
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
 import { clampToEdge, type CrewMarker } from './crewMarkers';
 import { PING_SEC, type CrewPing } from '../sim/crewChat';
+import { CALL_TINT } from './crewChatHud';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
@@ -973,6 +974,11 @@ export class GpsMinimap {
       const at = clampToEdge(mapX(p.x), mapZ(p.z), width, height, inset);
       return this.open && at.off ? null : at;
     };
+    // name tags keep clear of the crew's quick calls
+    for (const { at: where } of this.crewPings) {
+      const at = spot(where, 14);
+      if (at) taken.push({ left: at.x - 11, top: at.y - 11, right: at.x + 11, bottom: at.y + 11 });
+    }
     ctx.strokeStyle = '#141127';
     ctx.lineWidth = 2;
     for (const { pos, yaw, label, color } of this.crew) {
@@ -1036,7 +1042,7 @@ export class GpsMinimap {
     for (const { at: where, call, color, age } of this.crewPings) {
       const at = spot(where, 14);
       if (!at) continue;
-      const tint = call === 'danger' ? '#ff5a6e' : call === 'ride' ? '#ffd23f' : '#5ad8ff';
+      const tint = CALL_TINT[call];
       const fade = Math.max(0, Math.min(1, (PING_SEC - age) / 1.5));
       ctx.save();
       ctx.globalAlpha = fade;

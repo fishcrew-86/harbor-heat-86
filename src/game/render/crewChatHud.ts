@@ -9,7 +9,8 @@ const PING_FADE_SEC = 1.5;
 const LINE_SHOW_SEC = 8;
 
 const CALL_ICON: Record<CrewCall, string> = { here: '\u25BC', danger: '!', ride: '\u00BB' };
-const CALL_TINT: Record<CrewCall, string> = { here: '#5ad8ff', danger: '#ff5a6e', ride: '#ffd23f' };
+/** Each call's colour: none is the player's own cyan arrow on the map */
+export const CALL_TINT: Record<CrewCall, string> = { here: '#ffffff', danger: '#ff5a6e', ride: '#ffd23f' };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
