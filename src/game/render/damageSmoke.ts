@@ -22,10 +22,13 @@ const shape = new THREE.IcosahedronGeometry(0.5, 1);
 
 /** Grey for a hurt car, charcoal for a badly hurt one, black for a wreck */
 const TIERS = [0xb4b9c0, 0x62666c, 0x232427];
+/** What each shade glows after dark: a dim grey even for the black, so it still shows over a dark street */
+const NIGHT_GLOW = [0xb4b9c0, 0x8a8f96, 0x6a6e75];
 let paints: THREE.MeshLambertMaterial[] | undefined;
 const paint = (tier: number) =>
   (paints ??= TIERS.map((c, i) =>
-    glowsAtNight(new THREE.MeshLambertMaterial({ color: c, emissive: c, transparent: true, opacity: 0.78 }), 'emissiveIntensity', 0.12, [0.55, 0.4, 0.6][i])
+    // dark smoke glows a dim grey after dark, or it would vanish into the night road
+    glowsAtNight(new THREE.MeshLambertMaterial({ color: c, emissive: NIGHT_GLOW[i], transparent: true, opacity: 0.78 }), 'emissiveIntensity', [0.12, 0.04, 0.03][i], [0.42, 0.36, 0.3][i])
   ))[tier];
 
 /** How bad it is, 0 (just smoking) to 1 (a wreck) */
