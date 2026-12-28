@@ -32,6 +32,12 @@ export function getHideoutListing(b: BuildingDef): HideoutListing | null {
   if (b.garageBayNumber !== undefined && b.garageBayNumber <= 8) {
     tier = 1;
     costClean = 8000;
+  } else if (b.id === 'alder_house_16') {
+    tier = 3;
+    costClean = 36000;
+  } else if (b.id.startsWith('alder_house_')) {
+    tier = 2;
+    costClean = 24000;
   } else if (b.id.startsWith('motel_annex_')) {
     tier = 2;
     costClean = REAL_ESTATE_TIERS[2].costClean;

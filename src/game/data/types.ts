@@ -11,7 +11,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'garbage_truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -43,11 +43,12 @@ export type ItemKind =
   | 'smuggle_crate'
   | 'lab_sample'
   | 'organ_cooler'
+  | 'bat'
   | 'street_package'
   | 'order_parcel'
   | 'order_parcel_illicit';
 
-export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters';
+export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters' | 'crowbar';
 
 export type DoorSide = 'north' | 'south' | 'east' | 'west';
 
@@ -525,7 +526,13 @@ export interface VehicleState {
   isStolen: boolean;
   hasRamBumper: boolean;
   locked: boolean;
+  /** Seconds remaining on flashing/honking car alarm (#723) */
+  alarmSec?: number;
   trunkOpen: boolean;
+  /** Municipal Garbage Truck load (0..8) and active hydraulic lifting arm timer (#725) */
+  garbageLoad?: number;
+  garbageArmSec?: number;
+  garbageArmBinId?: string;
   trunkSlots: string[];
   /** Active stowed cargo mass in kg (#7), synced from trunkSlots */
   cargoMassKg?: number;
@@ -741,7 +748,7 @@ export interface StoreOrder {
   drop: string;
 }
 
-export type FleetRoute = 'east' | 'pier';
+export type FleetRoute = 'east' | 'pier' | 'rats' | 'fronts';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
   deliveries: number;
@@ -858,10 +865,13 @@ export interface CareerEconomyState {
   activeSmuggleRun?: SmuggleRunState | null;
   /** Texts and open street orders on the burner phone (#3) */
   streetOrders?: import('../sim/streetOrders').StreetOrderInbox;
+  /** Lightweight world memory & radio dispatch stings (#735) */
+  notoriety?: import('../sim/worldMemory').NotorietyLog;
   /** which island drop the next smuggling run goes to, so runs keep taking turns across sessions (#256) */
   smuggleRunIdx?: number;
   /** Street litter already scooped today, so a reload doesn't put it back (#482) */
   scoopedLitter?: { week: number; day: number; ids: string[] };
+  emptiedBins?: { week: number; day: number; ids: string[] };
   pinnedWaypoint: { label: string; x: number; z: number } | null;
   bayIndex: number;
   /** Your cars held at the precinct impound lot (#44); saved so a reload doesn't release them for free (#82) */
