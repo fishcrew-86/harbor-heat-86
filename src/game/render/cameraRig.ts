@@ -202,6 +202,7 @@ export class CameraRig {
   private footTargetPos = new THREE.Vector3();
   private footTargetLook = new THREE.Vector3();
   private scratch3 = new THREE.Vector3();
+  private exitBlend = 1;
   /** Fraction of the desired boom length currently in use (pulls in instantly, eases back out). */
   private boomFrac = 1;
   /** Smoothed extra boom height used to crane over low obstacles. */
@@ -311,9 +312,10 @@ export class CameraRig {
     }
   }
 
-  /** Gun recoil: kick the view up by `radians`; it recovers within a fraction of a second. */
+  /** Gun recoil: kick the view up by `radians` with crisp punchy shake; recovers quickly (#711). */
   public kick(radians: number): void {
-    this.kickPitch = Math.min(0.12, this.kickPitch + radians);
+    this.kickPitch = Math.min(0.26, this.kickPitch + radians * 1.9);
+    this.shakeAmp = Math.max(this.shakeAmp, Math.min(0.06, radians * 1.1));
   }
 
   public setAspect(aspect: number): void {
@@ -796,6 +798,13 @@ export class CameraRig {
     const focus = this.scratch.set(agent.pos.x + Math.sin(agent.yaw) * 1.6, agent.pos.y + 0.9, agent.pos.z + Math.cos(agent.yaw) * 1.6);
     const aim = this.footTargetLook.copy(this.currentLook).lerp(focus, Math.max(squeezeK * freeK, orbitK));
 
+    // Ease out from the doorway along the collision-tested camera boom (#710).
+    if (!continuous) this.exitBlend = prevFrame === 'fps' ? 0 : 1;
+    if (this.exitBlend < 1) {
+      this.exitBlend = Math.min(1, this.exitBlend + dt / 0.48);
+      const t = this.exitBlend;
+      this.resolvedPos.lerp(this.pivot, 1 - t * t * (3 - 2 * t));
+    }
     const headDist = this.resolvedPos.distanceTo(this.pivot);
     this.hidesLocalBody = headDist < 0.95;
     if (world) {
@@ -808,7 +817,7 @@ export class CameraRig {
     // Recoil kick: tilt the lens up, then let it settle (applied after lookAt, so it never accumulates).
     if (this.kickPitch > 1e-4) {
       this.camera.rotateX(this.kickPitch);
-      this.kickPitch *= Math.exp(-14 * dt);
+      this.kickPitch *= Math.exp(-10 * dt);
     }
   }
 
