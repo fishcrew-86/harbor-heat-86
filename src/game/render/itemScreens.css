@@ -273,6 +273,9 @@
 .is-lane small { display: block; font-weight: 500; color: #b9cfd4; }
 .is-switch { display: flex; gap: 3px; }
 .is-screen .is-switch button { font-size: 13px; padding: 7px 9px; background: #19343d; }
+.is-orders { padding: 5px 9px; border-radius: 6px; background: #19343d; color: #ffd164; font-size: 14px; }
+.is-panel .is-note { margin: 0; align-self: center; font-weight: 500; font-size: 14px; color: #d7d3e0; }
+.is-panel .is-note b { display: block; color: #ffd164; }
 .is-panel { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 10px; margin: 0 30px; padding: 12px 16px; border: 3px solid #17161e; border-top: 0; border-radius: 0 0 16px 16px; background: linear-gradient(#45434f, #2b2937); }
 .is-screen .is-panel button.is-main { margin: 0; font-size: 16px; }
 

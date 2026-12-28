@@ -1,3 +1,5 @@
+import { COMMUNITY_SERVICE } from '../data/cityHall';
+import type { FleetOrder } from '../sim/fleetApp';
 import { FISH, type FishId } from '../data/fishConfig';
 import { maskPull } from '../sim/maskUp';
 import { formatGameClock } from '../modes/economy';
@@ -309,6 +311,14 @@ export class AgentHarness {
     this.wait(0.1);
   }
 
+  /** Give an order in the phone's Fleet app, downloading it first */
+  public fleet(order: FleetOrder): void {
+    const send = (payload: FleetOrder) => this.sim.dispatchCommand(this.sim.localPlayerId, { type: 'fleet', payload });
+    if (order.do !== 'download') send({ do: 'download' });
+    send(order);
+    this.wait(0.1);
+  }
+
   // ---------------------------------------------------------------------------
   // Points of interest & autopilot
   // ---------------------------------------------------------------------------
@@ -366,7 +376,10 @@ export class AgentHarness {
           p.doorway = { x: dock.x + dock.nx * 7, z: dock.z + dock.nz * 7 };
           p.driveIn = true;
         }
-        p.insideRoute = hostPoi.insideRoute;
+        // its own way in from the door, if the map gives it one
+        const spot = city.placements[p.id], way = spot && city.sites.find((s) => s.id === spot.siteId)?.nodes[spot.nodeId]?.approach?.via
+          ?.filter((v) => Math.abs(v.x - host!.x) < host!.width * 0.5 && Math.abs(v.z - host!.z) < host!.depth * 0.5);
+        p.insideRoute = way?.length && !hostPoi.insideRoute ? way : hostPoi.insideRoute;
       }
     }
     return pois;
@@ -377,8 +390,8 @@ export class AgentHarness {
     lab: 'bldg_synchem_lab',
     laundromat: 'bldg_front_laundromat',
     chop_shop: 'chop_outskirts',
-    recycling: 'recycle_outskirts',
-    city_hall: 'recycle_outskirts',
+    recycling: 'recycling_plant',
+    city_hall: COMMUNITY_SERVICE,
   };
 
   /**

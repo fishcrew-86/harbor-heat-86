@@ -7,8 +7,7 @@ import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { saleValue } from '../sim/fishing';
 import { offers, type Offer } from '../sim/storefront';
-import { hirePrice, FLEET_ROUTES } from '../data/fleetConfig';
-import type { FleetContract } from '../data/types';
+import type { FleetOrder } from '../sim/fleetApp';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
@@ -55,6 +54,8 @@ export interface HudCallbacks {
   onProvokeChase: () => void;
   onSetDebugCamera: (target: DebugTargetId | null, angle: DebugAngleId) => void;
   onTaxi: (action: TaxiAction) => void;
+  /** The Fleet app (#648) */
+  onFleet: (order: FleetOrder) => void;
   onStreetOrder: (action: StreetOrderAction, id: string) => void;
   /** False when the contract wasn't taken yet */
   onAcceptFreight: (index?: number) => boolean;
@@ -703,7 +704,7 @@ export class GameHUD {
         <div class="sr-obj-head"><span class="sr-obj-kicker">${objKicker}</span>${navHtml}</div>
         <div class="sr-obj-main">${objMain}</div>
         ${objSub ? `<div class="sr-obj-sub">${objSub}</div>` : ''}
-        ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Night cab' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
+        ${run && fj ? `<div class="sr-obj-sub">Also open: ${objKicker !== 'SMUGGLING RUN' ? 'Smuggling run' : fj.kind === 'taxi' ? 'Cab fare' : 'Freight'} · see Journal on <kbd>P</kbd></div>` : ''}
         ${raid ? `<div class="sr-obj-raid">RAID · ${esc(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : ''}
       `);
     }

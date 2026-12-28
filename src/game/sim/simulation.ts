@@ -15,7 +15,8 @@ import { isParcel, StoreParcel } from './storeParcel';
 import { checkout, homeDock, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
 import { FleetRun } from './fleet';
-import { fleetBay, newContract } from '../data/fleetConfig';
+import { createFleetAppModule } from './fleetApp';
+import { fleetBay, freeSlot } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { dropOverSide, floatingInReach } from './afloat';
 import { Fishing } from './fishing';
@@ -160,7 +161,8 @@ import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
 import { baitShopPrompt, pressBaitShop } from './baitShop';
-import { LITTER_BAG, LITTER_PAY, litterBagHint } from './litter';
+import { LITTER_BAG, LITTER_BAG_PAY } from '../data/litterConfig';
+import { isBagFull, litterBagHint, pressServiceDesk, serviceDeskPrompt } from './litter';
 import { StoreRobbery } from './storeRobbery';
 import type { StoreState } from './storeHeist';
 import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
@@ -750,6 +752,7 @@ export class GameSimulation {
     this.idGen = createIdGen(this.career.nextIdSeq ?? 0);
     this.townClock = restoreTownClock(this.career);
     this.registerModule(createTaxiModule(this));
+    this.registerModule(createFleetAppModule(this));
     this.registerModule(this.streetOrders);
     this.registerModule(createWelcomeModule(this));
     this.resetWorld();
@@ -867,6 +870,13 @@ export class GameSimulation {
         this.sandbox.pushEvent(`BRIDGES LOCKED ${locked}/${total} — FIND THE GREEN GANTRY`, 'alert');
       }
     }
+  }
+
+  /** Heat goes down for something good you did */
+  public coolDown(amount: number): void {
+    this.career.heat = Math.max(0, this.career.heat - amount);
+    if (this.career.heat === 0) this.peakHeat = 0;
+    this.syncBridges();
   }
 
   private syncBridges(): void {
@@ -1486,15 +1496,14 @@ export class GameSimulation {
     return { near, panel, vans: near ? this.fleetRuns.map(r => ({ slot: r.slot, pos: r.van.pos })) : [] };
   }
 
-  public dispatchAction(action: 'hire' | 'job' | 'pack' | FleetContract['assignment'], slot = 0): void {
+  /** What the Fleet Screen itself does. Hiring and routes are in the phone's Fleet app (fleetApp.ts). */
+  public dispatchAction(action: 'job' | 'pack'): void {
     const { near, panel } = this.dispatchStatus();
     if (!near || !panel) return;
-    if (action === 'hire') return this.hideoutHireAiFleet();
     if (action === 'job') {
       this.hideoutAcceptFreightJob();
       return;
     }
-    if (action !== 'pack') return this.assignFleet(slot, action);
     const c = this.career;
     this.items = this.items.filter(i => i.placedHideoutItemId !== panel.id);
     c.placedHideoutItems = c.placedHideoutItems.filter(p => p !== panel);
@@ -1505,18 +1514,33 @@ export class GameSimulation {
   public hideoutHireAiFleet(): void {
     const res = hireAiFleetTruck(this.career);
     this.sandbox.pushEvent(res.msg, res.ok ? 'success' : 'info');
-    if (res.ok) this.spawnAiFleetVan();
+    if (res.ok) this.spawnAiFleetVan(this.career.fleetContracts.at(-1)!);
   }
 
   public readonly fleetRuns: FleetRun[] = [];
   public fleetRoll: () => number;
 
   public assignFleet(slot: number, assignment: FleetContract['assignment']): void {
-    const run = this.fleetRuns[slot - 1];
-    if (!run || !['east', 'pier', 'rats', 'fronts', 'park'].includes(assignment)) return;
+    const run = this.fleetRuns.find((r) => r.slot === slot);
+    if (!run) return;
     run.contract.assignment = assignment;
     saveCareerToStorage(this.career);
-    this.sandbox.pushEvent(`Van ${slot} · new orders apply at the yard.`, 'info');
+    this.sandbox.pushEvent(assignment === 'park' ? `Van ${slot} · recalled. It finishes its load, then parks at the yard.` : `Van ${slot} · new orders apply at the yard.`, 'info');
+  }
+
+  /** Lets a driver go, and the van with them. The other vans keep their numbers and drive on. */
+  public dismissFleet(run: FleetRun): void {
+    const c = this.career, key = 'hire_' + run.slot;
+    c.fleetContracts = c.fleetContracts.filter((k) => k !== run.contract);
+    c.aiFleetCount = c.fleetContracts.length;
+    c.impoundedVehicleIds = c.impoundedVehicleIds.filter((id) => id !== run.van.id);
+    this.fleetRuns.splice(this.fleetRuns.indexOf(run), 1);
+    this.vehicles = this.vehicles.filter((v) => v !== run.van);
+    this.agents = this.agents.filter((a) => a !== run.driver);
+    this.savedFleet.delete(key);
+    delete c.vehicleCondition[key];
+    saveCareerToStorage(c);
+    this.sandbox.pushEvent(`Let driver ${run.slot} go. Your place for another van is free.`, 'info');
   }
 
   /** Test/dev helper: add a player-owned vehicle of any archetype next to a position. */
@@ -2729,7 +2753,8 @@ export class GameSimulation {
     this.crewPin = wp;
   }
 
-  private spawnAiFleetVan(slot = Math.max(1, this.career.aiFleetCount)): void {
+  private spawnAiFleetVan(contract: FleetContract): void {
+    const slot = contract.slot ??= freeSlot(this.career.fleetContracts);
     // by hire slot: the number of cars in town goes down again, and two vans must never share an id
     const id = `fleet_van_${slot}`;
     const spec = VEHICLE_ARCHETYPES.van;
@@ -2804,7 +2829,6 @@ export class GameSimulation {
       walkPhase: 0,
     };
     this.agents.push(driver);
-    const contract = this.career.fleetContracts[slot - 1] ?? newContract();
     this.fleetRuns.push(new FleetRun(slot, car, driver, contract, this.city));
   }
 
@@ -3067,8 +3091,8 @@ export class GameSimulation {
 
     this.spawnContractCargo();
     // Spawn any previously hired AI Freight Fleet Vans
-    for (let i = 0; i < this.career.aiFleetCount; i++) {
-      this.spawnAiFleetVan(i + 1);
+    for (const contract of this.career.fleetContracts) {
+      this.spawnAiFleetVan(contract);
     }
     this.syncVehicleCondition();
 
@@ -4344,13 +4368,6 @@ export class GameSimulation {
     this.sandbox.pushEvent(res.msg, res.ok ? 'gold' : 'alert');
   }
 
-  /** At a car by City Hall's bag desk, [E] loads it or gets you in once you have a bag or no hand for one, unless you have litter to hand in */
-  private carComesFirst(local: AgentState, held: ItemEntity | null | undefined): boolean {
-    if (local.vehicleId || (held?.kind === 'garbage_bag' && held.trashCount)) return false;
-    if (local.slots.includes(null) && !this.isHoldingKind(local, 'garbage_bag')) return false;
-    return Boolean(findNearestVehicleRearTrunk(local, this.carsInReach(local)) || this.nearVehicleCabDoor(local) || this.nearFriendsDoor(local));
-  }
-
   private handleLocalInteract(local: AgentState): void {
     if (this.sharedLoot.asking) return; // a hand is already out for something
     if (this.rideAlong.ride) {
@@ -4462,7 +4479,7 @@ export class GameSimulation {
             lv.garbageArmBinId = bin.id;
             lv.garbageLoad = Math.min(GARBAGE_TRUCK_CAPACITY, (lv.garbageLoad ?? 0) + bin.fillValue);
             this.sandbox.pushEvent(
-              `Emptying ${bin.name}… Load ${lv.garbageLoad}/${GARBAGE_TRUCK_CAPACITY}.`,
+              `Emptying ${bin.name}… Load ${lv.garbageLoad}/${GARBAGE_TRUCK_CAPACITY}.${lv.garbageLoad >= GARBAGE_TRUCK_CAPACITY ? ' Full: dump it at the Recycling Plant.' : ''}`,
               'success'
             );
             return;
@@ -4487,46 +4504,8 @@ export class GameSimulation {
       }
     }
 
-    // 3. Community Service Recycling (Requires trashCount > 0 to cash in; empty bag cannot be exploited!)
-    const recycle = this.litterDesk(local);
-    if (recycle && this.apart(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
-      const held = getActiveItem(local, this.items);
-      if (this.carComesFirst(local, held)) {
-        // on to the car below
-      } else if (held && held.kind === 'garbage_bag') {
-        const count = held.trashCount ?? 0;
-        if (count <= 0) {
-          this.sandbox.pushEvent(`Bag is empty. Pick up litter from the sidewalks with [E].`, 'info');
-          return;
-        }
-        local.slots[local.activeSlot] = null;
-        held.consumed = true;
-        const pay = count * LITTER_PAY;
-        this.career.cleanCash += pay;
-        this.career.heat = Math.max(0, this.career.heat - 1);
-        if (this.career.heat === 0) this.peakHeat = 0;
-        this.syncBridges();
-        saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`${recycle.id === 'recycling_plant' ? 'RECYCLING PLANT' : 'CITY HALL'}: Turned in ${count} ${count === 1 ? 'piece' : 'pieces'} of litter for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
-        return;
-      } else if (!local.vehicleId && this.serviceBagSlot(local) >= 0) {
-        local.activeSlot = this.serviceBagSlot(local);
-        this.sandbox.pushEvent('You already have a Community Service bag. Fill it with street litter first.', 'info');
-        return;
-      } else if (!local.vehicleId && !local.slots.includes(null)) {
-        this.sandbox.pushEvent('Your hands are full. Free one for a Community Service bag.', 'info');
-        return;
-      } else if (!local.vehicleId) {
-        const freeBag = createItem('garbage_bag', local.pos);
-        freeBag.trashCount = 0;
-        this.items.push(freeBag);
-        if (giveItemToAgent(local, freeBag)) {
-          local.activeSlot = local.slots.indexOf(freeBag.id); // litter only goes in the bag you hold
-          this.sandbox.pushEvent(`Fill the bag with litter from the sidewalks, up to ${LITTER_BAG} pieces, and bring it to City Hall or the Recycling Plant.`, 'success');
-          return;
-        }
-      }
-    }
+    // 3. Community Service counter in City Hall (#648)
+    if (!this.looseLoot(local) && pressServiceDesk(this, local)) return;
 
     // 3b. Scoop any visible ground litter (street + construction site) into a Garbage Bag (#725).
     //     Active garbage_bag scooping runs immediately; auto-bagging with empty/other hands yields
@@ -4562,19 +4541,19 @@ export class GameSimulation {
             bag = newBag;
           }
         }
-        if (bag && bag.kind === 'garbage_bag' && (bag.trashCount ?? 0) < 5) {
+        if (bag && bag.kind === 'garbage_bag' && !isBagFull(bag)) {
           this.collectedLitterIds.add(nearLitter.id);
           this.career.scoopedLitter = { week: this.career.week, day: this.career.day, ids: [...this.collectedLitterIds] };
           saveCareerToStorage(this.career);
-          bag.trashCount = Math.min(5, (bag.trashCount ?? 0) + 1);
-          bag.label = `${ITEM_TEMPLATES.garbage_bag.label} (${bag.trashCount}/5)`;
-          this.sandbox.pushEvent(`Collected city litter! Bag now ${bag.trashCount}/5—turn in at Recycling Plant or City Hall.`, 'success');
+          bag.trashCount = (bag.trashCount ?? 0) + 1;
+          bag.label = `${ITEM_TEMPLATES.garbage_bag.label} (${bag.trashCount}/${LITTER_BAG})`;
+          this.sandbox.pushEvent(`Collected city litter! Bag now ${bag.trashCount}/${LITTER_BAG}${isBagFull(bag) ? ` · Take it to Community Service in City Hall for $${LITTER_BAG_PAY} Clean` : ''}`, 'success');
           return;
         }
       }
-      // On-foot player holding a filled garbage bag can toss it into a nearby Garbage Truck hopper.
+      // On-foot player holding a filled garbage bag can toss a full one into a nearby Garbage Truck hopper.
       const heldBag = getActiveItem(local, this.items);
-      if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) > 0) {
+      if (heldBag?.kind === 'garbage_bag' && isBagFull(heldBag)) {
         const truck = this.vehicles.find(
           (v) => v.archetype === 'garbage_truck' && (v.garbageLoad ?? 0) < GARBAGE_TRUCK_CAPACITY && this.apart(local.pos, v.pos) < 5.0
         );
@@ -5629,19 +5608,8 @@ export class GameSimulation {
       if (cab) return cab;
     }
 
-    const recycle = this.litterDesk(local);
-    if (recycle && !local.vehicleId && this.apart(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2 &&
-        !this.carComesFirst(local, getActiveItem(local, this.items))) {
-      const held = getActiveItem(local, this.items);
-      if (held?.kind === 'garbage_bag') {
-        return held.trashCount
-          ? `[E] Turn In Community Service Bag (+$${(held.trashCount * LITTER_PAY).toLocaleString()} Clean Cash & -1 Heat)`
-          : litterBagHint(this.city, held, local.pos, this.collectedLitterIds) ?? 'Bag is empty · fill it with street litter';
-      }
-      if (this.serviceBagSlot(local) >= 0) return '[E] Use your Community Service Bag';
-      if (local.slots.includes(null)) return `[E] Take Community Service Bag · $${LITTER_PAY} Clean for each piece of litter`;
-      return 'Hands full · free one for a Community Service bag';
-    }
+    const desk = !this.looseLoot(local) && serviceDeskPrompt(this, local, this.collectedLitterIds);
+    if (desk) return desk;
 
     if (!local.vehicleId) {
       const atFeet = this.lootAtFeet(local);
@@ -5676,17 +5644,17 @@ export class GameSimulation {
       if (target) return `[E] Steal the ${civilianCarName(trafficKind(target.id))} · the driver is inside`;
       const heldBag = getActiveItem(local, this.items);
       const loot = this.looseLoot(local);
-      if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
+      if (heldBag?.kind === 'garbage_bag' && !isBagFull(heldBag)) {
         const nearLitter = allCollectableLitter(this.city).some(
           (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
         );
-        if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
+        if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/${LITTER_BAG})`;
       }
-      if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) > 0) {
+      if (heldBag?.kind === 'garbage_bag' && isBagFull(heldBag)) {
         const nearTruck = this.vehicles.find(
           (v) => v.archetype === 'garbage_truck' && (v.garbageLoad ?? 0) < GARBAGE_TRUCK_CAPACITY && this.apart(local.pos, v.pos) < 5.0
         );
-        if (nearTruck) return `[E] Toss bag into Garbage Truck (${nearTruck.garbageLoad ?? 0}/${GARBAGE_TRUCK_CAPACITY})`;
+        if (nearTruck) return `[E] Toss bag into Garbage Truck (${nearTruck.garbageLoad ?? 0}/${GARBAGE_TRUCK_CAPACITY}) · City Hall pays $${LITTER_BAG_PAY} for it`;
       }
       if (this.city.placements.recycling_plant_kiosk) {
         const kiosk = resolveCityPlacementVec3(this.city, 'recycling_plant_kiosk');
@@ -5699,7 +5667,8 @@ export class GameSimulation {
         const nearLitter = allCollectableLitter(this.city).some(
           (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
         );
-        if (nearLitter && (this.serviceBagSlot(local) >= 0 || local.slots.includes(null))) {
+        const bag = this.items.find((i) => i.id === local.slots[this.serviceBagSlot(local)]);
+        if (nearLitter && (bag ? !isBagFull(bag) : local.slots.includes(null))) {
           return '[E] Scoop litter (auto-bags)';
         }
       }
@@ -5751,12 +5720,6 @@ export class GameSimulation {
     const held = getActiveItem(local, this.items);
     if (held?.kind === 'garbage_bag' && !local.vehicleId) return litterBagHint(this.city, held, local.pos, this.collectedLitterIds);
     return this.hangarHint(local) ?? cabStandPrompt(this, local);
-  }
-
-  /** City Hall or the Recycling Plant, whichever is closer: both take a bag of litter */
-  private litterDesk(local: AgentState) {
-    const from = (n: { x: number; z: number }) => distXZ(local.pos, { x: n.x, y: 0, z: n.z });
-    return this.city.freightNodes.filter((n) => n.kind === 'recycling').sort((a, b) => from(a) - from(b))[0];
   }
 
   /** Pays riding friends a crew assist bonus while keeping the driver's full delivery payout (#733) */

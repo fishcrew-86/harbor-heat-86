@@ -2,6 +2,7 @@ import { ROOM_SOLID_ID } from './roomSolids';
 import { WAYFINDING_POST_ID } from './wayfindingPosts';
 import type { BuildingDef, CityConfig, RoadDef } from './types';
 import { isShopFurniture } from './exchangeShops';
+import { resolveCityPlacementVec3 } from './sites';
 import { propColliderBox, type PropAssetId, type PropInstance } from './propLibrary';
 import { querySupportSurface } from '../sim/math';
 import { findStreetLampPositions, isInsideRoad } from './streetLamps';
@@ -251,6 +252,8 @@ function buildLayout(city: CityConfig): StreetLayout {
   ];
   const circles: { x: number; z: number; r: number }[] = [
     ...city.freightNodes.map((n) => ({ x: n.x, z: n.z, r: n.radius + 2.5 })),
+    // nothing in front of City Hall's signboard
+    ...[resolveCityPlacementVec3(city, 'community_service_sign')].map((n) => ({ x: n.x, z: n.z, r: 7.5 })),
     ...city.frontBusinesses.map((f) => ({ x: f.x, z: f.z, r: 4 })),
     ...city.spawns.map((s) => ({ x: s.x, z: s.z, r: 4 })),
     ...city.heistNodes.map((h) => ({ x: h.x, z: h.z, r: 4 })),

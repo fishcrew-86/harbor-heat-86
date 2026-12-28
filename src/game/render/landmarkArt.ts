@@ -302,6 +302,6 @@ export function hangPrint(parent: THREE.Object3D, room: RoomArt, name: PrintName
 }
 
 /* ---------------- props drawn here instead of as plain boxes ---------------- */
-const DRAWN = /^(ch_(clerk_counter|lobby_bench_[ns]|judge_bench|witness_box|counsel_[we]|flag_[we]|jury_box|pew_[we])|hq_(booking_counter|lobby_bench_[ns]|cell_bunk_\d|dispatch_console|detective_desk_[ns]|locker_bank)|bank_(teller_counter|service_counter|lobby_bench_(west|east)|security_desk|record_cabinets)|fnc_(counter|desk|crate_[ab])|private_hangar_\d+_(workbench|tool_chest|fuel_drums|tug|tarp_load))$/;
+const DRAWN = /^(ch_(clerk_counter|service_counter|lobby_bench_[ns]|judge_bench|witness_box|counsel_[we]|flag_[we]|jury_box|pew_[we])|hq_(booking_counter|lobby_bench_[ns]|cell_bunk_\d|dispatch_console|detective_desk_[ns]|locker_bank)|bank_(teller_counter|service_counter|lobby_bench_(west|east)|security_desk|record_cabinets)|fnc_(counter|desk|crate_[ab])|private_hangar_\d+_(workbench|tool_chest|fuel_drums|tug|tarp_load))$/;
 /** True for the solid pieces of the landmarks that this file's models stand in for. Without the models the boxes show. */
 export const isDressedLandmarkProp = (id: string): boolean => DRAWN.test(id) && hasArt('lm_counter');

@@ -85,7 +85,26 @@
 .bp-load em, .bp-load strong { text-align: right; }
 .bp-runs .bp-cab { border-color: #66efd0; margin: 0 0 5px; }
 .bp-cab span { grid-column: 1 / -1; }
-.bp-runs .bp-fleet { margin: 6px 2px 12px; }
+/* an app you don't have yet */
+.bp-grid .bp-get span { background: none; border: 3px dashed var(--ink); box-shadow: none; }
+.bp-grid .bp-get svg { stroke: var(--ink); }
+.bp-grid .bp-get b { background: var(--ink); color: #142532; }
+/* the Fleet app: a card for each van, the open one with its routes */
+.bp-fleet { margin-top: 8px; }
+.bp-fleet > *, .bp-hire { margin-bottom: 8px; }
+.sr-phone-modal .bp-van { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left; background: #19343d; border-left: 3px solid var(--accent); padding: 7px 10px; }
+.bp-van b { color: var(--accent); }
+.bp-van span, .bp-van em { grid-column: 1 / -1; font: 14px/1.25 var(--hh-label); }
+.bp-van i { font: 13px var(--hh-label); color: #c3dee2; }
+.bp-van em { color: #c3dee2; }
+.bp-orders { padding: 6px; border-radius: 9px; background: #0b1a23; }
+.sr-phone-modal .bp-route { display: grid; grid-template-columns: 1fr auto; width: 100%; text-align: left; margin-top: 4px; padding: 4px 10px; background: #222b35; font: 15px var(--hh-label); }
+.bp-route strong { font-size: 16px; }
+.bp-route span { grid-column: 1 / -1; font: 13px/1.2 var(--hh-label); color: #c3dee2; }
+.sr-phone-modal .bp-orders button[aria-pressed=true] { background: var(--accent); color: #141529; }
+.bp-orders button[aria-pressed=true] :is(strong, span) { color: inherit; }
+.bp-orders > div { display: grid; grid-template-columns: repeat(3, auto); gap: 5px; margin-top: 6px; }
+.bp-orders > div button { padding: 7px 6px; }
 .bp-load:disabled strong { color: inherit; }
 .bp-runs header { display: flex; align-items: center; justify-content: space-between; }
 .bp-runs button[data-action=truck] { padding: 5px 9px; color: #82f0dd; background: #19343d; }

@@ -1,5 +1,6 @@
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
-import { FLEET_ROUTES, hirePrice } from '../data/fleetConfig';
+import { FLEET_ROUTES } from '../data/fleetConfig';
+import { hasFleetApp } from '../sim/fleetApp';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus } from '../data/ratPen';
@@ -467,15 +468,14 @@ export class ItemScreenUI {
     const c = s.career, max = REAL_ESTATE_TIERS[c.realEstateTier].maxAiFleet;
     const lanes = s.fleetRuns.map((r) => `<div class="is-lane">${icon('van', r.contract.assignment === 'park' ? '#a9b7c9' : GOLD)}
       <div><b>Van ${r.slot} · ${esc(r.status)}</b><small>${r.contract.deliveries} loads · ${usd(r.contract.earnings)} earned${r.contract.expenses ? ` · ${usd(r.contract.expenses)} owed` : ''}</small></div>
-      <div class="is-switch">${(['east', 'pier', 'rats', 'fronts', 'park'] as const).map((route) =>
-        btn('route', route === 'park' ? 'Park' : FLEET_ROUTES[route].name, { key: `${r.slot}:${route}`, cls: r.contract.assignment === route ? 'is-on' : '' })).join('')}</div></div>`).join('');
+      <div class="is-orders">${r.contract.assignment === 'park' ? 'Recalled' : FLEET_ROUTES[r.contract.assignment].name}</div></div>`).join('');
     const routes = Object.values(FLEET_ROUTES).map((r) =>
       `<div class="is-route"><b>${r.name}</b><strong>${usd(r.gross - r.upkeep)}</strong><small>net/load (${usd(r.upkeep)} upkeep) · ${pct(r.theft)}% theft</small></div>`).join('');
     return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${c.aiFleetCount} / ${max} VANS</span> ${c.clockPausedInOutskirts ? 'PAUSED IN OUTSKIRTS · DRIVE INTO TOWN' : 'LIVE'}</div>
         <div class="is-content is-scroll"><div class="is-routes">${routes}</div>
           ${lanes || '<div class="is-empty">No vans yet<small>A hired van runs freight for you and pays into the Bank.</small></div>'}</div></div></div>
-      <div class="is-panel">${btn('job', `Drive a load yourself<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small>`)}
-        ${mainBtn(v)}
+      <div class="is-panel"><p class="is-note"><b>Dispatch is on your phone</b>${hasFleetApp(c) ? 'Hire and route vans in the Fleet app' : 'Download the Fleet app to hire drivers'} · <kbd>P</kbd></p>
+        ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small></span>`, { cls: 'is-main' })}
         ${btn('pack', 'Take it down', { cls: 'is-quiet' })}</div>`;
   }
 

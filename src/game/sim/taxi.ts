@@ -29,6 +29,13 @@ export function isCab(v: VehicleState | null): v is VehicleState {
   return !!v && !v.disabled && (v.archetype === 'sedan' || v.archetype === 'coupe');
 }
 
+/** Nights pay 25% more and every stand has calls */
+export const isCabNight = (hour: number) => hour >= 19 || hour < 6;
+/** What a cab shift is called at this hour: you can drive one at any */
+export const cabShift = (hour: number) => (isCabNight(hour) ? 'Night cab' : 'Day cab');
+const NIGHT_PAY = 1.25;
+export const CAB_NIGHT_BONUS = Math.round((NIGHT_PAY - 1) * 100);
+
 const distance = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function endShift(sim: GameSimulation) {
@@ -63,7 +70,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   }
   if (c.activeSmuggleRun) return say('Finish your smuggling run first, or cancel it in the phone\'s Journal.');
   const hour = townHours(sim.townClock);
-  const night = hour >= 19 || hour < 6;
+  const night = isCabNight(hour);
   const stands = sim.city.freightNodes.filter(n => n.kind === 'taxi_stand');
   if (stands.length < 2) return say('No cab routes available.');
   // Daytime commuters favour Credit Row, nightlife favours Chrome Alley and the ferry.
@@ -82,7 +89,7 @@ export function taxiAction(sim: GameSimulation, action: TaxiAction) {
   const rider = action === 'wanted' ? 'Wanted' : count % 4 === 2 ? 'Rowdy' : 'Commuter';
   const meters = distance(pickup, destination);
   const budget = Math.ceil((60 + meters / 3) * (rider === 'Rowdy' ? 0.75 : 1));
-  const payoutClean = Math.round((650 + meters * 9) * (night ? 1.25 : 1) * (rider === 'Wanted' ? WANTED_PAY : 1));
+  const payoutClean = Math.round((650 + meters * 9) * (night ? NIGHT_PAY : 1) * (rider === 'Wanted' ? WANTED_PAY : 1));
   sim.taxi = {
     carId: car.id, pickup, destination, rider, hails: offers.length, patience: 150, budget,
     damage: 0, roughness: 0, lastHealth: car.health, lastSpeed: 0, police: false,

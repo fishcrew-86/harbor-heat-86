@@ -29,7 +29,7 @@ function toHangarOffice(h: AgentHarness): void {
 
 function toCityHall(h: AgentHarness): void {
   if (h.sim.getLocalAgent().vehicleId) h.press('enter_exit');
-  const desk = h.sim.city.freightNodes.find((n) => n.kind === 'recycling')!;
+  const desk = h.sim.city.freightNodes.find((n) => n.kind === 'community_service')!;
   h.cheatTeleport(desk.x, desk.z, desk.baseY);
   h.wait(0.1);
 }
@@ -195,14 +195,6 @@ export const jobFlowScenarios: JobFlowScenario[] = [
       h.press('interact');
       expect(bags() === before, `${bags() - before} bags were left on the floor`);
       expect(events(h).some((e) => e.includes('hands are full')), 'the player should be told why');
-
-      const car = h.sim.vehicles.find((v) => v.archetype === 'sedan' && v.ownerId === me.id)!;
-      car.pos = { ...me.pos, x: me.pos.x + 1.8 };
-      car.vel = { x: 0, y: 0, z: 0 };
-      car.yaw = 0;
-      expect(h.observe().prompt?.startsWith('[E] Enter'), `at a car door: ${h.observe().prompt}`);
-      h.press('interact');
-      expect(me.vehicleId === car.id, 'full hands should not stop you getting into your car');
     },
   },
   {

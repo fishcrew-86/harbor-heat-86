@@ -1,7 +1,7 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
-import { ITEM_TEMPLATES } from '../data/itemConfig';
-import { MEDALLION_PRICE, WANTED_PAY, type TaxiAction } from '../sim/taxi';
+import { hasFleetApp } from '../sim/fleetApp';
+import { CAB_NIGHT_BONUS, cabShift, isCabNight, MEDALLION_PRICE, WANTED_PAY, type TaxiAction } from '../sim/taxi';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
@@ -17,6 +17,7 @@ import type { StreetOrderAction } from '../sim/streetOrderRuns';
 import { packageCost, streetOrderQuote, type StreetOrder } from '../sim/streetOrders';
 import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
+import { FleetApp } from './fleetApp';
 import type { HudCallbacks } from './hud';
 import { radioLabel } from './radioDisplay';
 
@@ -28,6 +29,7 @@ const apps = {
   Map: ['#6dceff', 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16'],
   Texts: ['#ff9fd0', 'M3 4h18v13H11l-5 4v-4H3z M7 8.5h10 M7 12.5h6'],
   Radio: ['#ffa36b', 'M3 9h18v11H3z M6 9l11-6 M6 13h6 M6 16h6 M18 14.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0'],
+  Fleet: ['#9be36b', 'M2 6h12v10H2z M14 10h4l4 3v3h-8 M6 19a2 2 0 1 0 0-4a2 2 0 1 0 0 4 M17 19a2 2 0 1 0 0-4a2 2 0 1 0 0 4'],
 };
 type App = keyof typeof apps;
 type Point = { label: string; x: number; z: number };
@@ -70,7 +72,7 @@ export function journal(s: SimSnapshot, city: CityConfig) {
   if (job) {
     const node = city.freightNodes.find(n => n.id === (job.pickedUp ? job.dropoffNodeId : job.pickupNodeId));
     if (node) entries.push({
-      title: job.kind === 'taxi' ? 'Night cab' : 'Freight',
+      title: job.kind === 'taxi' ? 'Cab fare' : 'Freight',
       detail: (job.pickedUp ? 'Drop off at ' : 'Pick up at ') + node.name + ' · ' + money(job.kind === 'pallet' ? deliveryPay(job.payoutClean, townHours(s.townClock)) : job.payoutClean),
       point: { label: node.name, x: node.x, z: node.z },
       cancel: job.kind === 'pallet' ? 'freight' : undefined,
@@ -154,8 +156,9 @@ export class BurnerPhone {
   private previous = '';
   private homeFocus = 'Jobly';
   private pressing = false;
+  private readonly fleet = new FleetApp();
 
-  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onCancelJob' | 'onStreetOrder' | 'onTexts'>, close: () => void) {
+  constructor(private root: HTMLElement, private city: CityConfig, private actions: Actions & Pick<HudCallbacks, 'onTaxi' | 'onFleet' | 'onCancelJob' | 'onStreetOrder' | 'onTexts'>, close: () => void) {
     this.menu = new PhoneMenu(actions, close);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Burner phone');
@@ -170,6 +173,11 @@ export class BurnerPhone {
       else if (action.startsWith('cab-')) {
         actions.onTaxi(action.slice(4) as TaxiAction);
         return close();
+      }
+      else if (action.startsWith('fleet-')) {
+        const wish = this.fleet.press(action, this.current);
+        if (wish && 'map' in wish) return this.menu.map(wish.map);
+        if (wish) actions.onFleet(wish);
       }
       else if (action.startsWith('street-')) {
         const [, verb, id] = /^street-([a-z]+)-(.+)$/.exec(action)!;
@@ -207,6 +215,7 @@ export class BurnerPhone {
       else if (action.startsWith('task')) this.selected = Number(action.slice(4));
       else {
         this.homeFocus = action;
+        this.fleet.reset();
         this.selected = 0;
         this.menu.select(action as App);
         if (action === 'Map') return;
@@ -259,7 +268,7 @@ export class BurnerPhone {
     const orders = c.streetOrders?.offers ?? [];
     const hauling = !!s.localVehicle && hauls(s.localVehicle);
     const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
-    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, app === 'Fleet' ? this.fleet.sig(s) : hasFleetApp(c), isCabNight(townHours(s.townClock)), textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(),
@@ -267,6 +276,7 @@ export class BurnerPhone {
     if (!reset && sig === this.previous) {
       const time = this.root.querySelector('.bp-status span')!;
       if (time.textContent !== clock) time.textContent = clock;
+      if (app === 'Fleet') this.fleet.tick(this.root, s);
       for (const left of this.root.querySelectorAll<HTMLElement>('[data-left]')) {
         const order = orders.find(o => o.id === left.dataset.left);
         if (order) left.textContent = launderTimeLeft(order.remainingSec);
@@ -282,9 +292,10 @@ export class BurnerPhone {
       const badges: Partial<Record<App, number>> = { Heat: raid ? 1 : 0, Jobly: job ? 0 : 1, Texts: orders.filter(o => o.status === 'pending').length + (hasNewText(c) ? 1 : 0) };
       body = '<div class="bp-grid">' + (Object.keys(apps) as App[]).map(name => {
         const [color, path] = apps[name];
-        return `<button data-action="${name}" style="--ink:${color}"><span>
+        const get = name === 'Fleet' && !hasFleetApp(c);
+        return `<button data-action="${name}" ${get ? 'class="bp-get"' : ''} style="--ink:${color}"><span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>
-          ${badges[name] ? `<b>${badges[name]}</b>` : ''}</span>${name}</button>`;
+          ${get ? '<b>GET</b>' : badges[name] ? `<b>${badges[name]}</b>` : ''}</span>${name}</button>`;
       }).join('') + '</div>';
     } else if (app === 'Jobly') {
       const truck = s.vehicles.find(v => v.id === FREIGHT_TRUCK_ID);
@@ -295,15 +306,14 @@ export class BurnerPhone {
           <span>${text(o.requirement)}</span><em>${locked ? `After ${o.unlock} ${o.unlock === 1 ? 'run' : 'runs'}` : o.illegal ? `Cold for ${o.deadline}s` : `${o.deadline}s · ${o.routeMeters}m`}</em>
         </button>`;
       }).join('');
+      const hour = townHours(s.townClock);
       const cab = (action: string, title: string, side: string, about: string) =>
         `<button class="bp-load bp-cab" data-action="cab-${action}"><b>${title}</b><strong>${side}</strong><span>${about}</span></button>`;
       const cabs = c.taxiMedallion
-        ? cab('start', 'Night cab', 'Start', 'Sedan or coupe · carry passengers') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, 'Sedan or coupe · +1 Heat')
+        ? cab('start', cabShift(hour), 'Start', isCabNight(hour) ? `Sedan or coupe · fares pay ${CAB_NIGHT_BONUS}% more at night` : 'Sedan or coupe · carry passengers') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, 'Sedan or coupe · +1 Heat')
         : cab('buy', 'Drive a cab', `Buy ${money(MEDALLION_PRICE)}`, 'One license for good · any sedan or coupe');
-      const fleet = c.aiFleetCount || [...c.placedHideoutItems, ...c.placeableInventory].some((i) => i.kind === 'fleet_screen')
-        ? 'Your vans: hire them and pick their routes on the Fleet Screen at home.'
-        : `Hire drivers: order a Fleet Screen on your laptop · ${money(ITEM_TEMPLATES.fleet_screen.value)}`;
-      body = jobCard(s, this.city) + `<div class="bp-runs">${cabs}<p class="bp-fleet">${fleet}</p>
+      const fleet = `<button class="bp-load bp-cab" data-action="Fleet"><b>Hire drivers</b><strong>${hasFleetApp(c) ? 'Fleet app' : 'Get the app'}</strong><span>${c.aiFleetCount ? `${c.aiFleetCount} ${c.aiFleetCount === 1 ? 'van' : 'vans'} on the road for you` : 'They haul freight while you play'}</span></button>`;
+      body = jobCard(s, this.city) + `<div class="bp-runs">${cabs}${fleet}
         <header><small>${c.freightCompleted} DELIVERED</small>
           ${truck ? `<button data-action="truck">Pin ${truck.impounded ? 'impounded' : 'free'} truck</button>` : ''}
         </header>
@@ -351,6 +361,8 @@ export class BurnerPhone {
         <div class="bp-row">Volume<b>${'▮'.repeat(level)}${'▯'.repeat(10 - level)}</b></div>
         <div class="bp-volume"><button data-action="volume-down">Quieter</button><button data-action="volume-up">Louder</button></div>
         <p>Only changes what you hear.</p>`;
+    } else if (app === 'Fleet') {
+      body = this.fleet.page(s);
     } else if (app === 'Journal') {
       const list = journal(s, this.city);
       this.selected = Math.min(this.selected, Math.max(0, list.length - 1));
