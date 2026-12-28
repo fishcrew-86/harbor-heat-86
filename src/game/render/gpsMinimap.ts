@@ -977,7 +977,7 @@ export class GpsMinimap {
     // name tags keep clear of the crew's quick calls
     for (const { at: where } of this.crewPings) {
       const at = spot(where, 14);
-      if (at) taken.push({ left: at.x - 11, top: at.y - 11, right: at.x + 11, bottom: at.y + 11 });
+      if (at) taken.push({ left: at.x - 16, top: at.y - 16, right: at.x + 16, bottom: at.y + 16 });
     }
     ctx.strokeStyle = '#141127';
     ctx.lineWidth = 2;
@@ -1048,13 +1048,13 @@ export class GpsMinimap {
       ctx.globalAlpha = fade;
       const wave = (age * 1.2) % 1;
       ctx.beginPath();
-      ctx.arc(at.x, at.y, 7 + wave * 14, 0, Math.PI * 2);
+      ctx.arc(at.x, at.y, 12 + wave * 18, 0, Math.PI * 2);
       ctx.strokeStyle = tint;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 3.5;
       ctx.globalAlpha = fade * (1 - wave);
       ctx.stroke();
       ctx.globalAlpha = fade;
-      const r = 8;
+      const r = 13;
       ctx.beginPath();
       ctx.moveTo(at.x, at.y - r);
       ctx.lineTo(at.x + r, at.y);
@@ -1063,14 +1063,14 @@ export class GpsMinimap {
       ctx.closePath();
       ctx.fillStyle = tint;
       ctx.fill();
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 3.5;
       ctx.strokeStyle = color;
       ctx.stroke();
       ctx.fillStyle = '#141127';
-      ctx.font = '900 10px system-ui, sans-serif';
+      ctx.font = '900 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(call === 'danger' ? '!' : call === 'ride' ? 'R' : '', at.x, at.y + 0.5);
+      ctx.fillText(call === 'danger' ? '!' : call === 'ride' ? '\u00BB' : '\u25BC', at.x, at.y + 1);
       ctx.restore();
     }
   }
