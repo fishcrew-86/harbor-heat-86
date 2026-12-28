@@ -68,13 +68,23 @@ export const friendRadioScenarios: { name: string; run: () => void }[] = [
     room.tick(0.2);
     expect(heard(b) === null, 'out of earshot it is gone');
   }),
-  scenario('it stops when a turns it off, walks off or drives away', (room) => {
+  scenario('it plays on however far a walks, and stops when a turns it off, the car is off, or a drives away', (room) => {
     const [a, b] = ['a', 'b'].map((n) => room.join(n, { delayMs: 40 }));
     const car = drive(a);
     a.press('enter_exit');
     standBy(b, car.pos, 4);
     room.tick(0.5);
     expect(heard(b)?.from === 'parked_a', 'b hears it at first');
+    a.cheatTeleport(car.pos.x - 100, car.pos.z, 0, 0);
+    room.tick(1);
+    expect(heard(b)?.from === 'parked_a', `a is 100 m off, but b by the car still hears it, got ${heard(b)?.from}`);
+    expect(a.sim.carRadio.outside() === null, 'a is too far off to hear it');
+    a.cheatTeleport(car.pos.x - 2, car.pos.z, 0, 0);
+    room.tick(0.3);
+    expect(a.sim.carRadio.outside()?.from === car.id && heard(b)?.from === 'parked_a', 'back by the car a hears it too: it never stopped');
+
+    a.cheatTeleport(car.pos.x - 2.5, car.pos.z, 0, 0);
+    room.tick(0.2);
     a.press('enter_exit');
     room.tick(0.3);
     expect(me(a).vehicleId === car.id, 'a is back in');
@@ -89,13 +99,13 @@ export const friendRadioScenarios: { name: string; run: () => void }[] = [
     a.press('enter_exit');
     room.tick(0.5);
     expect(heard(b)?.from === 'parked_a', 'back on, b hears it again');
-    a.cheatTeleport(car.pos.x - HEARD_M - 10, car.pos.z, 0, 0);
+    car.disabled = true;
     room.tick(0.5);
-    expect(heard(b) === null && a.sim.carRadio.outside() === null, 'once a walks out of earshot of it, it is over for both');
+    expect(heard(b) === null && a.sim.carRadio.outside() === null, 'the car is off (wrecked): it is over for both');
+    car.disabled = false;
+    room.tick(0.5);
+    expect(heard(b) === null, 'and it does not start again by itself');
 
-    a.cheatTeleport(car.pos.x - 2, car.pos.z, 0, 0);
-    room.tick(0.3);
-    expect(heard(b) === null, 'and coming back does not start it again');
     a.cheatTeleport(car.pos.x - 2.5, car.pos.z, 0, 0);
     room.tick(0.2);
     a.press('enter_exit');

@@ -10,7 +10,7 @@ export interface RadioNow {
   sec: number;
 }
 
-/** Past this a car's radio is lost in the street, and the one you got out of is forgotten (#659) */
+/** Past this a car's radio is lost in the street (#659) */
 export const HEARD_M = 26;
 
 /** A radio heard from outside the vehicle (#659). `from` tells one vehicle from another. */
@@ -78,7 +78,7 @@ interface World {
  * anyone can tune it. Each player's own vehicles remember their setting in the career save.
  */
 export class CarRadio {
-  /** The vehicle this player was last in, until they walk out of earshot */
+  /** The vehicle this player was last in, while it is still on: its radio plays on however far they walk (#757) */
   private left: VehicleState | null = null;
   private pending: { driverId: string; setting: RadioSetting; until: number } | null = null;
 
@@ -111,15 +111,18 @@ export class CarRadio {
     return Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z);
   }
 
-  /** The vehicle just left, while it still plays for this player: forgotten once they walk out of earshot of it */
+  /**
+   * The vehicle just left, while it is still on. Walking away doesn't turn it off: only a wreck, the pound, or getting into
+   * another vehicle does (#757). The game has no ignition switch, so that is what "the car is off" means here.
+   */
   private stillLeft(): VehicleState | null {
     const { left } = this;
     if (this.world.getLocalVehicle() || this.world.rideAlong.ride) return null;
-    if (left && (!this.world.vehicles.includes(left) || left.disabled || left.impounded || this.away(left.pos) > HEARD_M)) this.left = null;
+    if (left && (!this.world.vehicles.includes(left) || left.disabled || left.impounded)) this.left = null;
     return this.left;
   }
 
-  /** What the vehicle this player left plays, for friends to hear from it too (#757). Null once it no longer plays or is off. */
+  /** What the vehicle this player left plays, for friends to hear from it too (#757). Null once its radio or the car is off. */
   playingIn(car: VehicleState): RadioNow | null {
     if (this.stillLeft() !== car) return null;
     const { townClock: clock } = this.world;
@@ -134,7 +137,7 @@ export class CarRadio {
     const away = (p: Vec3) => this.away(p);
     const left = this.stillLeft();
     const heard: RadioHeard[] = [];
-    if (left) heard.push({ setting: this.settingOf(left), sec: clock.day * clock.dayLengthSec + clock.timeSec, pos: left.pos, from: left.id });
+    if (left && away(left.pos) <= HEARD_M) heard.push({ setting: this.settingOf(left), sec: clock.day * clock.dayLengthSec + clock.timeSec, pos: left.pos, from: left.id });
     for (const [id, p] of roomSync.peers) {
       if (p.inVehicle && p.radio && isRadioSetting(p.radio.setting) && away(p.pos) <= HEARD_M) heard.push({ ...p.radio, pos: p.pos, from: id });
       const parked = p.inVehicle ? undefined : p.parked;
