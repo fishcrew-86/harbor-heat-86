@@ -1277,7 +1277,14 @@ export class GameSimulation {
     // Smash shop glass right in front of the player
     this.glass.shoot(eye, tip);
     // Smash locked parked car window if swinging next to one (#723)
-    const lockedCar = this.vehicles.find((v) => v.locked && !v.ownerId && distXZ(local.pos, v.pos) < 3.0 && Math.abs(local.pos.y - v.pos.y) < 2.0);
+    // Aim at the nearest window in the swing arc, allowing for the car's width.
+    let lockedCar: VehicleState | undefined;
+    let reach = 3;
+    for (const car of this.vehicles) {
+      if (!car.locked || car.ownerId || !inBatCone(local.pos, local.yaw, car.pos, reach)) continue;
+      lockedCar = car;
+      reach = distXZ(local.pos, car.pos);
+    }
     if (lockedCar) this.smashLockedCarWindow(local, lockedCar);
     // Hit street pedestrians in melee cone
     if (this.population) {

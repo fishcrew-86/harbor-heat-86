@@ -9,6 +9,24 @@ function expect(cond: unknown, msg: string): asserts cond {
 
 export const batAndLockpickScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
   {
+    name: 'baseball bat (#723): swinging away from a parked car leaves it locked and silent',
+    run: (h) => {
+      const me = h.sim.getLocalAgent();
+      if (me.vehicleId) h.press('enter_exit');
+      const car = h.sim.vehicles.find(v => v.id.startsWith('parked_') && v.locked);
+      expect(car, 'expected a locked parked car');
+      h.cheatTeleport(car.pos.x + 2, car.pos.z, car.pos.y, Math.PI / 2);
+      h.sim.takeSpareBat(me);
+      me.activeSlot = me.slots.findIndex(id => h.sim.items.some(i => i.id === id && i.kind === 'bat'));
+      h.press('fire');
+      expect(car.locked && !car.alarmSec && !me.vehicleId, 'a swing behind the car should miss when facing away');
+      h.wait(0.6);
+      me.yaw = Math.atan2(car.pos.x - me.pos.x, car.pos.z - me.pos.z);
+      h.press('fire');
+      expect(!car.locked && (car.alarmSec ?? 0) > 0, 'a swing toward the window should unlock it and trigger the alarm');
+    },
+  },
+  {
     name: 'baseball bat (#726): non-illicit fallback weapon, free locker spare, melee cone hit',
     run: (h) => {
       const tpl = ITEM_TEMPLATES.bat;
