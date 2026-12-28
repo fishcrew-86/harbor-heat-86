@@ -37,6 +37,13 @@ function joinCrew(join: JoinScreen, params: URLSearchParams): Promise<CrewLink> 
   });
 }
 
+/** Browsers turn 3D graphics off after a driver update or crash, and in some settings. Nothing can be drawn then. */
+function canDraw(): boolean {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  gl?.getExtension('WEBGL_lose_context')?.loseContext(); // browsers allow only a few at a time
+  return gl !== null;
+}
+
 async function boot(container: HTMLElement): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   let join = wantsJoinScreen(params, navigator.webdriver) ? new JoinScreen(document.body) : undefined;
@@ -44,6 +51,11 @@ async function boot(container: HTMLElement): Promise<void> {
     const takeBack = reloadedToTake();
     if (takeBack) join?.start();
     if (join) await drawn(); // building the town blocks the page for a while
+    // Before joining: a crew server would give this browser a garage it can't use
+    if (join && !canDraw()) {
+      join.fail('This browser’s 3D graphics are off. Close every browser window and open it again. If that doesn’t help, turn on hardware acceleration in its settings.');
+      return;
+    }
     const loading = import('./game');
     loading.catch(() => {}); // reported below; joining may take a while
     // The town is built from these. Any that won't load in time show their code-built shape instead.
