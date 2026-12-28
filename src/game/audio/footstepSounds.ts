@@ -53,7 +53,8 @@ function deal(name: string, all: Take[]): Take {
   const take = next.reduce((best, t) => (age(t) > age(best) ? t : best));
   next.splice(next.indexOf(take), 1);
   if (next.length < all.length / 2) bag.lately.push(take);
-  bag.last = [take.from, ...last].slice(0, new Set(all.map((t) => t.from)).size - 1);
+  // only half the recordings wait their turn: with all but one waiting, they would come round in the same order for ever
+  bag.last = [take.from, ...last].slice(0, Math.floor(new Set(all.map((t) => t.from)).size / 2));
   return take;
 }
 
