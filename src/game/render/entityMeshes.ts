@@ -30,6 +30,7 @@ import type { RoadLayout } from '../data/roadLayout';
 import type { PeerStatePacket } from '../net/roomSync';
 import { glowsAtNight } from './atmosphere';
 import { createBoatRig } from './boatMesh';
+import { createGarbageTruckRig } from './garbageTruckMesh';
 import { createPlaneRig } from './planeMesh';
 import type { FarCar } from './farCar';
 import { createRoadRig } from './roadVehicles';
@@ -130,6 +131,7 @@ export function createVehicleRig(v: Pick<VehicleState, 'archetype' | 'color' | '
   const spec = VEHICLE_ARCHETYPES[v.archetype];
   if (spec.water) return createBoatRig(v);
   if (spec.air) return createPlaneRig(v);
+  if (v.archetype === 'garbage_truck') return createGarbageTruckRig(v);
   return createRoadRig(v);
 }
 
