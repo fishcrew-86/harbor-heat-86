@@ -3,7 +3,7 @@
 A low-poly **1980s harbor crime town** co-op sandbox set in Harbor City, built for a small community of **<8 friends** (2–3 online at once), powered by Three.js + TypeScript + Vite.
 
 > **Internal Motto: *"Play Your Way"***
-> Haul freight, drive night-cab, fish the docks, breed rats, run money printers and fronts, fly a smuggler bush plane to offshore islands, or pull off armed robberies and bridge escapes. Every loop is accessible to start on its own while connecting into a **Motor Town-style interconnected town economy** of supply catalysts, district boosts, and crew synergies — with zero FOMO.
+> Haul freight, drive night-cab, fish the docks, breed rats, run money printers and fronts, fly a smuggler bush plane to offshore islands, or pull off armed robberies and bridge escapes. Each hustle can pay its own way. Team up with friends or run it solo.
 
 ---
 
@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-The base URL loads Harbor City, the game's map (see [`docs/MAP_SPEC.md`](docs/MAP_SPEC.md)). To test two players on one computer, open a second tab with `?bay=2`: tabs talk over `BroadcastChannel`, and each bay has its own save, so without it both tabs play (and overwrite) the same career.
+The base URL loads Harbor City, the game's map (see [`docs/MAP_SPEC.md`](docs/MAP_SPEC.md)). To test two players on one computer, open a second tab with `?bay=2` so each player has a separate save. Tabs share the town over BroadcastChannel. Opening the same save in another tab prompts a handoff.
 
 **Play with friends:** `npm run crew` serves the built game and one persistent shared Harbor City from a single address, with a crew code to get in (shared loot, heists, police, gunfire, passenger riding, and disk saves). See [`server/README.md`](server/README.md).
 
@@ -42,6 +42,14 @@ npm run test:scenarios  # Headless gameplay scenarios (all must pass)
 ```
 
 ---
+
+## A night in Harbor City
+
+| Take the wheel | Pick your next stop |
+|---|---|
+| ![Sedan on the street with speed and GPS in the lower right](https://gist.githubusercontent.com/a1ex-w/cbe44569a436626ad1b76e57d4e128db/raw/aee459bd53584206ff9b9c4f6cb45bcc4c315daf/neon-grid-gps_after-car.jpg) | ![Harbor City street map with the destination directory](https://gist.githubusercontent.com/a1ex-w/cbe44569a436626ad1b76e57d4e128db/raw/aee459bd53584206ff9b9c4f6cb45bcc4c315daf/neon-grid-gps_after-surface.jpg) |
+
+Press **M** to search for a fishing pier or the next job. Pin a destination, close the map and follow the route on your dashboard.
 
 ## Project Status
 
@@ -98,8 +106,7 @@ If you (or your AI coding agent) are jumping in to contribute, start here:
 |---|---|
 | `W A S D` | Move on foot / Drive |
 | `Mouse` | Look / Aim (click canvas for pointer lock on foot) |
-| `F` | Enter / exit vehicle (driver or passenger) |
-| `E` | Interact: open item & counter screens (`E` again runs main action), trunk load/unload, pick up, heists, fishing, chop shop, recycling |
+| `E` | Get in or out as driver or passenger, open item & counter screens (`E` again runs main action), trunk load/unload, pick up, heists, fishing, chop shop, recycling |
 | `X` *(hold)* | Mask up |
 | `1`–`3` | Quick-bar slots (weapons & tools) |
 | `G` | Drop / toss held item, or air-drop a smuggling crate mid-flight |
@@ -108,7 +115,7 @@ If you (or your AI coding agent) are jumping in to contribute, start here:
 | `,` / `.` | Tune car radio |
 | `P` | Open Burner-Deck Phone (jobs, orders, cab, deliveries) |
 | `M` | Toggle the full-city Neon Grid GPS map (search, tunnel layer, click to pin, right-click to clear) |
-| `C` | Cycle camera (Chase / Driver / FPS Interior) |
+| `C` | Switch camera |
 | `Shift` | Sprint on foot |
 | `Space` | Jump / Handbrake |
 | `H` | Controls help |
