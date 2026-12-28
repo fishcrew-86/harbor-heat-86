@@ -159,7 +159,11 @@ export class ItemScreens {
       const at = resolveCityPlacementVec3(sim.city, 'loan_shark');
       if (flat(me.pos, at) < 2.5) add('loan_shark', 'loan_shark', at, false);
     }
-    if (inFenceBackRoom(sim.city, me.insideBuildingId, me.pos.x)) add('fence', 'fence', me.pos, false);
+    if (inFenceBackRoom(sim.city, me.insideBuildingId, me.pos.x)) {
+      const fenceDesk = sim.city.props.find((p) => p.id === 'fnc_desk');
+      if (!fenceDesk) add('fence', 'fence', me.pos, false);
+      else if (flat(me.pos, fenceDesk) <= 4.6) add('fence', 'fence', { x: fenceDesk.x, z: fenceDesk.z }, false);
+    }
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
     return found.sort((a, b) => score(b) - score(a));
   }

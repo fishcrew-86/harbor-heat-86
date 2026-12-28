@@ -532,6 +532,7 @@ export class GameSimulation {
   public patrolFleet?: import('./traffic').TrafficFleet;
   private readonly initializedPatrols = new WeakSet<VehicleState>();
   public items: ItemEntity[] = [];
+  private policeRamCooldownSec = 0;
   public activeHeist: ActiveHeistProgress | null = null;
   /** Live ghost preview while the player is in Hideout Placement Mode (#220, ADR-022) */
   public placementPreview: PlacementPreviewState | null = null;
@@ -4679,6 +4680,32 @@ export class GameSimulation {
   }
 
   private stepPoliceDetectionAndBust(local: AgentState, inOutskirts: boolean, dt: number): void {
+    // Police cruiser ramming knockdown & damage against an on-foot fleeing player (#711)
+    this.policeRamCooldownSec = Math.max(0, (this.policeRamCooldownSec ?? 0) - dt);
+    if (!local.vehicleId && local.alive && this.policeRamCooldownSec <= 0 && this.career.heat >= HEAT.chase) {
+      for (const v of this.vehicles) {
+        if (v.archetype !== 'police' || !v.driverId || v.disabled) continue;
+        const speed = Math.abs(v.speed);
+        if (speed <= 5.5) continue;
+        if (Math.abs(v.pos.y - local.pos.y) >= 1.8) continue;
+        const d = distXZ(v.pos, local.pos);
+        if (d >= 2.2) continue;
+        const nx = d > 1e-4 ? (local.pos.x - v.pos.x) / d : Math.sin(v.yaw);
+        const nz = d > 1e-4 ? (local.pos.z - v.pos.z) / d : Math.cos(v.yaw);
+        const push = Math.min(14, 6 + speed * 0.6);
+        local.vel.x = nx * push;
+        local.vel.z = nz * push;
+        local.vel.y = 4.2;
+        local.grounded = false;
+        const dmg = Math.round(Math.min(22, Math.max(12, speed * 1.1)));
+        local.health = Math.max(0, local.health - dmg);
+        this.policeRamCooldownSec = 1.4;
+        this.sandbox.pushEvent(`RAMMED BY POLICE (-${dmg} HP)`, 'alert');
+        if (local.health <= 0) this.triggerBusted(local);
+        break;
+      }
+    }
+
     if (inOutskirts) {
       this.career.bustedTimer = 0;
       return;

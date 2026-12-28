@@ -311,9 +311,10 @@ export class CameraRig {
     }
   }
 
-  /** Gun recoil: kick the view up by `radians`; it recovers within a fraction of a second. */
+  /** Gun recoil: kick the view up by `radians` with crisp punchy shake; recovers quickly (#711). */
   public kick(radians: number): void {
-    this.kickPitch = Math.min(0.12, this.kickPitch + radians);
+    this.kickPitch = Math.min(0.26, this.kickPitch + radians * 1.9);
+    this.shakeAmp = Math.max(this.shakeAmp, Math.min(0.06, radians * 1.1));
   }
 
   public setAspect(aspect: number): void {
@@ -756,7 +757,9 @@ export class CameraRig {
     }
     if (this.fishK > 0.001) targetLook.lerp(this.fishPos, FISH_AIM * this.fishK);
     // Aiming follows the mouse tightly; free walking keeps its softer glide.
-    const smooth = this.currentPos.distanceToSquared(targetPos) > SNAP_DIST_SQ ? 1 : ease(12 + 18 * aimK, continuous);
+    // Snap cleanly when exiting a first-person interior so the camera never swings through the doorframe (#710)
+    const exitSnap = prevFrame === 'fps';
+    const smooth = exitSnap || this.currentPos.distanceToSquared(targetPos) > SNAP_DIST_SQ ? 1 : ease(12 + 18 * aimK, continuous);
     this.currentPos.lerp(targetPos, smooth);
     this.currentLook.lerp(targetLook, smooth);
 
@@ -808,7 +811,7 @@ export class CameraRig {
     // Recoil kick: tilt the lens up, then let it settle (applied after lookAt, so it never accumulates).
     if (this.kickPitch > 1e-4) {
       this.camera.rotateX(this.kickPitch);
-      this.kickPitch *= Math.exp(-14 * dt);
+      this.kickPitch *= Math.exp(-10 * dt);
     }
   }
 

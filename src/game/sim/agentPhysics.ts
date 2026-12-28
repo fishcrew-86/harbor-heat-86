@@ -30,7 +30,7 @@ const AIR_ACCEL = 9;
 /** Mouse-look sensitivity (radians per pixel). The renderer uses the same values to preview un-simulated look. */
 export const LOOK_SENS_X = 0.0026;
 export const LOOK_SENS_Y = 0.0024;
-export const PITCH_LIMIT = 0.65;
+export const PITCH_LIMIT = 1.22;
 
 /**
  * WASD + mouse-look on-foot locomotion: W/S walk forward/back, A/D strafe left/right relative to where the
@@ -139,15 +139,18 @@ export function stepAgentOnFoot(
   duckUnderCeiling(city, agent, AGENT_HEIGHT, 0);
   if (agent.grounded) agent.lastGroundY = agent.pos.y;
   const before = { x: agent.pos.x, z: agent.pos.z };
-  // Walls are judged from the take-off height while airborne: a jump never clears anything (a bridge
-  // barricade, a rail, a wall) that the player couldn't have stepped onto from where they jumped, and so
-  // never lands them inside a box.
-  const probe = { x: agent.pos.x, y: Math.min(agent.pos.y, agent.lastGroundY ?? agent.pos.y), z: agent.pos.z };
+  // While jumping above ground, allow clearing low obstacles (up to ~1.05 m) while keeping rail/barricade safety (#710)
+  const groundRef = agent.lastGroundY ?? agent.pos.y;
+  const jumpProbeY = !agent.grounded && agent.pos.y > groundRef + 0.08
+    ? Math.min(agent.pos.y, groundRef + 1.05)
+    : Math.min(agent.pos.y, groundRef);
+  const probe = { x: agent.pos.x, y: jumpProbeY, z: agent.pos.z };
   resolveHorizontalCollisions(probe, AGENT_RADIUS, AGENT_HEIGHT, colliders);
-  resolveRampSides(probe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
-  resolveStairRails(probe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
-  agent.pos.x = probe.x;
-  agent.pos.z = probe.z;
+  const railProbe = { x: probe.x, y: Math.min(agent.pos.y, groundRef), z: probe.z };
+  resolveRampSides(railProbe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
+  resolveStairRails(railProbe, AGENT_RADIUS, AGENT_HEIGHT, city.ramps);
+  agent.pos.x = railProbe.x;
+  agent.pos.z = railProbe.z;
   // Pushed back by a wall: drop the velocity into it so the player slides along instead of sticking.
   const px = agent.pos.x - before.x;
   const pz = agent.pos.z - before.z;
