@@ -1075,8 +1075,9 @@ export class CameraRig {
           // lens has to be down before one comes between them, and to stay down until it is out from under it
           const { pos, vel } = localVehicle;
           const front = { x: pos.x + vel.x * CEILING_AHEAD_SEC, z: pos.z + vel.z * CEILING_AHEAD_SEC };
-          ceiling = ceilingOver(this.collisionWorld, targetPos, front, above);
-          if (prevFrame === 'chase' && this.currentPos.distanceToSquared(targetPos) < SNAP_DIST_SQ) ceiling = Math.min(ceiling, ceilingOver(this.collisionWorld, this.currentPos, pos, above));
+          const road = this.collisionWorld.ownRoad?.(pos);
+          ceiling = ceilingOver(this.collisionWorld, targetPos, front, above, road);
+          if (prevFrame === 'chase' && this.currentPos.distanceToSquared(targetPos) < SNAP_DIST_SQ) ceiling = Math.min(ceiling, ceilingOver(this.collisionWorld, this.currentPos, pos, above, road));
           const maxLensY = ceiling - CEILING_GAP;
           if (targetPos.y > maxLensY) {
             // under a low slab a box truck's roof is out of reach: look at its back doors rather than into the concrete

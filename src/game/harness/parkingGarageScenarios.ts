@@ -2,8 +2,10 @@ import type { AgentHarness } from './agentHarness';
 import { bays, LANES } from '../data/parkingGarage';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { gpsRoute } from '../render/gpsMinimap';
+import { createCameraCollisionWorld, sightBlockedByCity } from '../render/cameraCollision';
+import { CameraRig } from '../render/cameraRig';
 import { rampProfile } from '../sim/math';
-import { driveLine, type LinePoint } from './driveLine';
+import { driveLine, lineDriver, startOnLine, type LinePoint } from './driveLine';
 import { garageLines } from './garageLines';
 
 /** Driving through the three car parks at speed (#642). Discovered and run by scenarios.ts. */
@@ -39,6 +41,30 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const lines = garageLines(h.sim.city);
       drivesClean(h, 'Exchange', lines.exchange, [40, 60], 0.94);
       drivesClean(h, 'Foundry', lines.foundry, [40, 60], 0.94);
+    },
+  },
+  {
+    name: 'parking garages (#642): the chase camera keeps the car in view all the way round',
+    run: (h) => {
+      const { sim } = h;
+      const world = createCameraCollisionWorld(sim.city, sim.staticColliders, () => [], () => []);
+      for (const [name, line] of Object.entries(garageLines(sim.city))) for (const archetype of ['sedan', 'van'] as const) {
+        driveLine(h, line.slice(0, 2), 50, archetype); // a fresh car, and nobody about
+        const car = sim.getLocalVehicle()!, rig = new CameraRig(16 / 9), driver = lineDriver(line, 50);
+        rig.setCollisionWorld(world);
+        startOnLine(car, line, 50);
+        let hidden = 0, worst = 0;
+        for (let input = driver.next(car); input; input = driver.next(car)) {
+          sim.step(input, 1 / 60);
+          rig.update(sim.getLocalAgent(), car, car, 1 / 60);
+          const lens = rig.camera.position, { x, y, z } = car.pos;
+          const near = Math.hypot(lens.x - x, lens.y - y, lens.z - z);
+          expect(near > 3, `${name}, ${archetype}: the lens is ${near.toFixed(1)} m from the car at ${JSON.stringify(car.pos)}`);
+          hidden = sightBlockedByCity(world, lens, { x, y: y + 1, z }) ? hidden + 1 / 60 : 0;
+          worst = Math.max(worst, hidden);
+        }
+        expect(worst < 0.25, `${name}, ${archetype}: something hid the car for ${worst.toFixed(2)} s`);
+      }
     },
   },
   {

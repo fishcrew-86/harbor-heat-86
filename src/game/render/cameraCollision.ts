@@ -9,6 +9,8 @@ export interface CameraCollisionWorld {
   getVehicles(): readonly VehicleState[];
   /** Walkable surface height under (x, z) for a probe at height y. */
   groundAt(x: number, z: number, y: number): number;
+  /** Slabs that are the road a car is on, up or down the slope from it: higher than the car, but never a ceiling over it (#642) */
+  ownRoad?(pos: { x: number; y: number; z: number }): (id: string) => boolean;
   /** Street lamps: too thin to stop the lens, but the jump camera picks a spot where they don't cross the shot (#515) */
   posts?: readonly { x: number; y: number; z: number }[];
 }
@@ -55,6 +57,7 @@ export function createCameraCollisionWorld(
   posts: CameraCollisionWorld['posts'] = []
 ): CameraCollisionWorld {
   const base = [...staticColliders, ...buildCameraSlabColliders(city)];
+  const overLanes = city.ramps.filter((r) => r.walled && !r.solidBase);
   let key = '';
   let doors: readonly SolidBox[] = NO_DOORS;
   let colliders: readonly SolidBox[] = base;
@@ -71,6 +74,16 @@ export function createCameraCollisionWorld(
       return colliders;
     },
     getVehicles,
+    ownRoad: ({ x, y, z }) => {
+      const on = querySupportSurface(city, x, z, y).surfaceId, ramp = city.ramps.find((r) => r.id === on);
+      const deck = ramp && `${ramp.landingTargetId}_slab`;
+      // a ramp whose nearest end is level with the car
+      const slopes = overLanes.filter((r) => {
+        const t = Math.max(0, Math.min(1, ((x - r.x) * r.dirX + (z - r.z) * r.dirZ) / r.length + 0.5));
+        return Math.abs(r.baseY + rampProfile(r, t).rise - y) < 1;
+      }).map((r) => `${r.id}_slab_`);
+      return (id) => id === deck || slopes.some((s) => id.startsWith(s));
+    },
     posts,
     // Only surfaces at or just above the lens count as its ground. The sim's 1.25 m step-up would otherwise
     // "ground" a lens under a garage deck onto the deck's top, out of sight of the car below (#30).
@@ -82,10 +95,10 @@ export function createCameraCollisionWorld(
 const LENS_GROUND_TOLERANCE = 0.3;
 
 /** Underside of the lowest solid over any part of the line between two points that starts higher than y, or Infinity. */
-export function ceilingOver(world: CameraCollisionWorld, from: { x: number; z: number }, to: { x: number; z: number }, y: number): number {
+export function ceilingOver(world: CameraCollisionWorld, from: { x: number; z: number }, to: { x: number; z: number }, y: number, skip?: (id: string) => boolean): number {
   let best = Infinity;
   for (const b of world.getColliders()) {
-    if (b.minY <= y || b.minY >= best) continue;
+    if (b.minY <= y || b.minY >= best || skip?.(b.id)) continue;
     let t0 = 0, t1 = 1;
     for (const [a, d, lo, hi] of [[from.x, to.x - from.x, b.minX, b.maxX], [from.z, to.z - from.z, b.minZ, b.maxZ]]) {
       if (Math.abs(d) < 1e-6) { if (a < lo || a > hi) t1 = -1; continue; }
