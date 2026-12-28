@@ -182,7 +182,7 @@ export type CarBody = Pick<VehicleState, 'archetype' | 'pos' | 'yaw'>;
  * into a van slides you along its side instead of through it, so you stand at the bumper, not inside it.
  * Agents standing on a roof (above the body) are left alone.
  */
-export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly CarBody[], walls: SolidBox[] = []): void {
+export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly CarBody[], walls: SolidBox[] = [], onContact?: (car: CarBody) => void): void {
   if (agent.vehicleId || !agent.alive) return;
   const from = { ...agent.pos };
   const r = AGENT_RADIUS * 0.75;
@@ -202,6 +202,7 @@ export function pushAgentOutOfVehicles(agent: AgentState, vehicles: readonly Car
     const penX = spec.width * 0.5 + r - Math.abs(lx);
     const penZ = spec.length * 0.5 + r - Math.abs(lz);
     if (penX <= 0 || penZ <= 0) continue;
+    onContact?.(v);
     // Shortest way out: across the side or past the bumper.
     if (penX < penZ) {
       const s = lx >= 0 ? 1 : -1;

@@ -202,6 +202,7 @@ export class CameraRig {
   private footTargetPos = new THREE.Vector3();
   private footTargetLook = new THREE.Vector3();
   private scratch3 = new THREE.Vector3();
+  private exitBlend = 1;
   /** Fraction of the desired boom length currently in use (pulls in instantly, eases back out). */
   private boomFrac = 1;
   /** Smoothed extra boom height used to crane over low obstacles. */
@@ -757,9 +758,7 @@ export class CameraRig {
     }
     if (this.fishK > 0.001) targetLook.lerp(this.fishPos, FISH_AIM * this.fishK);
     // Aiming follows the mouse tightly; free walking keeps its softer glide.
-    // Snap cleanly when exiting a first-person interior so the camera never swings through the doorframe (#710)
-    const exitSnap = prevFrame === 'fps';
-    const smooth = exitSnap || this.currentPos.distanceToSquared(targetPos) > SNAP_DIST_SQ ? 1 : ease(12 + 18 * aimK, continuous);
+    const smooth = this.currentPos.distanceToSquared(targetPos) > SNAP_DIST_SQ ? 1 : ease(12 + 18 * aimK, continuous);
     this.currentPos.lerp(targetPos, smooth);
     this.currentLook.lerp(targetLook, smooth);
 
@@ -799,6 +798,13 @@ export class CameraRig {
     const focus = this.scratch.set(agent.pos.x + Math.sin(agent.yaw) * 1.6, agent.pos.y + 0.9, agent.pos.z + Math.cos(agent.yaw) * 1.6);
     const aim = this.footTargetLook.copy(this.currentLook).lerp(focus, Math.max(squeezeK * freeK, orbitK));
 
+    // Ease out from the doorway along the collision-tested camera boom (#710).
+    if (!continuous) this.exitBlend = prevFrame === 'fps' ? 0 : 1;
+    if (this.exitBlend < 1) {
+      this.exitBlend = Math.min(1, this.exitBlend + dt / 0.48);
+      const t = this.exitBlend;
+      this.resolvedPos.lerp(this.pivot, 1 - t * t * (3 - 2 * t));
+    }
     const headDist = this.resolvedPos.distanceTo(this.pivot);
     this.hidesLocalBody = headDist < 0.95;
     if (world) {

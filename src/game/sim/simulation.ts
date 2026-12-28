@@ -3342,7 +3342,12 @@ export class GameSimulation {
         a.insideBuildingId ??= this.elevators.cabOf(a)?.e.def.buildingId ?? null; // a rooftop cab stands outside its building
         this.tower.step(a, input);
         if (a.insideBuildingId) blockPrinters(a, this.career.placedHideoutItems);
-        pushAgentOutOfVehicles(a, [...this.solidCars(), ...this.friendCars.cars], footColliders);
+        this.policeRamCooldownSec = Math.max(0, this.policeRamCooldownSec - dt);
+        pushAgentOutOfVehicles(a, [...this.solidCars(), ...this.friendCars.cars], footColliders, car => {
+          if (car.archetype !== 'police') return;
+          const cruiser = this.vehicles.find(v => v === car);
+          if (cruiser) this.policeRam(a, cruiser);
+        });
         if (holdingBulk) {
           const carried = distXZ(before, a.pos);
           for (const sid of a.slots) {
@@ -4680,33 +4685,26 @@ export class GameSimulation {
     this.activeHeist = null;
   }
 
-  private stepPoliceDetectionAndBust(local: AgentState, inOutskirts: boolean, dt: number): void {
-    // Police cruiser ramming knockdown & damage against an on-foot fleeing player (#711)
-    this.policeRamCooldownSec = Math.max(0, (this.policeRamCooldownSec ?? 0) - dt);
-    if (!local.vehicleId && local.alive && this.policeRamCooldownSec <= 0 && this.career.heat >= HEAT.chase) {
-      for (const v of this.vehicles) {
-        if (v.archetype !== 'police' || !v.driverId || v.disabled) continue;
-        const speed = Math.abs(v.speed);
-        if (speed <= 5.5) continue;
-        if (Math.abs(v.pos.y - local.pos.y) >= 1.8) continue;
-        const d = distXZ(v.pos, local.pos);
-        if (d >= 2.2) continue;
-        const nx = d > 1e-4 ? (local.pos.x - v.pos.x) / d : Math.sin(v.yaw);
-        const nz = d > 1e-4 ? (local.pos.z - v.pos.z) / d : Math.cos(v.yaw);
-        const push = Math.min(14, 6 + speed * 0.6);
-        local.vel.x = nx * push;
-        local.vel.z = nz * push;
-        local.vel.y = 4.2;
-        local.grounded = false;
-        const dmg = Math.round(Math.min(22, Math.max(12, speed * 1.1)));
-        local.health = Math.max(0, local.health - dmg);
-        this.policeRamCooldownSec = 1.4;
-        this.sandbox.pushEvent(`RAMMED BY POLICE (-${dmg} HP)`, 'alert');
-        if (local.health <= 0) this.triggerBusted(local);
-        break;
-      }
-    }
+  // Use the actual chassis contact before separation moves the player beyond the bumper.
+  private policeRam(local: AgentState, v: VehicleState): void {
+    const speed = Math.abs(v.speed);
+    if (this.policeRamCooldownSec > 0 || this.career.heat < HEAT.chase || !v.driverId || v.disabled || speed <= 5.5) return;
+    const d = distXZ(v.pos, local.pos);
+    const nx = d > 1e-4 ? (local.pos.x - v.pos.x) / d : Math.sin(v.yaw);
+    const nz = d > 1e-4 ? (local.pos.z - v.pos.z) / d : Math.cos(v.yaw);
+    const push = Math.min(14, 6 + speed * 0.6);
+    local.vel.x = nx * push;
+    local.vel.z = nz * push;
+    local.vel.y = 4.2;
+    local.grounded = false;
+    const dmg = Math.round(Math.min(22, Math.max(12, speed * 1.1)));
+    local.health = Math.max(0, local.health - dmg);
+    this.policeRamCooldownSec = 1.4;
+    this.sandbox.pushEvent(`RAMMED BY POLICE (-${dmg} HP)`, 'alert');
+    if (local.health <= 0) this.triggerBusted(local);
+  }
 
+  private stepPoliceDetectionAndBust(local: AgentState, inOutskirts: boolean, dt: number): void {
     if (inOutskirts) {
       this.career.bustedTimer = 0;
       return;

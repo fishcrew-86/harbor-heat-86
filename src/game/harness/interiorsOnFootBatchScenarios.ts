@@ -79,13 +79,14 @@ export const interiorsOnFootBatchScenarios: { name: string; run: (h: AgentHarnes
       sim.career.heat = 2;
       copCar!.driverId = 'cop_ram_test';
       copCar!.disabled = false;
+      copCar!.yaw = Math.PI; // head-on contact at the front bumper
       copCar!.speed = 12;
       copCar!.pos = { x: me.pos.x, y: me.pos.y, z: me.pos.z + 1.5 };
       const hpBefore = me.health;
       // Run one tick inside a non-outskirts area
       const bank = resolveCityPlacementVec3(sim.city, 'bank_counter');
       me.pos = { x: bank.x, y: bank.y, z: bank.z };
-      copCar!.pos = { x: bank.x, y: bank.y, z: bank.z + 1.2 };
+      copCar!.pos = { x: bank.x, y: bank.y, z: bank.z + 2.4 };
       h.wait(0.05);
       expect(me.health < hpBefore, `expected police ram to deal damage (before=${hpBefore}, after=${me.health})`);
       expect(Math.hypot(me.vel.x, me.vel.z) > 1 || me.vel.y > 0, 'expected police ram to impart knockback impulse');
