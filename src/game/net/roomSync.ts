@@ -75,6 +75,12 @@ export interface PeerCar {
   steer: number;
   /** Badly enough hurt to smoke */
   damaged: boolean;
+  /** How it sounds besides its speed (#782): sim/carNoise.ts. Older games leave these out. */
+  revs?: number;
+  throttle?: number;
+  skid?: number;
+  horn?: boolean;
+  bump?: { n: number; power: number };
 }
 
 export type RoomSyncMessage =

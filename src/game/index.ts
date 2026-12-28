@@ -57,9 +57,10 @@ import { MaskUpFx } from './render/maskUpFx';
 import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
+import type { NoisyCar } from './audio/carNoiseSound';
 import { RadioDisplay } from './render/radioDisplay';
 import { ABOARD, radioFrom } from './audio/radioNearby';
-import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
+import { bindAudioUnlock, createCarNoiseAudio, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { setHeadlights } from './render/tunnelLight';
 import { cullTunnels } from './render/tunnelMeshes';
@@ -271,9 +272,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   };
   let trafficAudio: ReturnType<typeof createTrafficAudio>;
   let engineAudio: ReturnType<typeof createEngineAudio>;
+  let carNoises: ReturnType<typeof createCarNoiseAudio>;
   let radio: ReturnType<typeof createRadioPlayer>;
   const silenceTraffic = () => trafficAudio?.stop();
-  const silenceEngines = () => engineAudio?.stop();
+  const silenceEngines = () => { engineAudio?.stop(); carNoises?.stop(); };
   document.addEventListener('visibilitychange', silenceTraffic);
   document.addEventListener('visibilitychange', silenceEngines); // no frames run while hidden
   // Phones often drop a hidden page without another word, so hiding it saves too
@@ -781,6 +783,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (keys.has('KeyA') || keys.has('ArrowLeft')) inp.steer -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) inp.steer += 1;
       inp.handbrake = keys.has('Space');
+      inp.horn = keys.has('KeyF');
       if (flying) {
         // the mouse is a stick that springs back to centre
         flightStick = Math.max(-1, Math.min(1, flightStick - mouseLookY * 0.012));
@@ -867,10 +870,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const vis = p.inVehicle && peerMeshes.get(p.peerId);
       if (!vis) continue;
       const { pos, yaw } = vis.motion;
-      engines.push({ id: p.peerId, kind: p.archetype, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, speed: p.speed, revs: revsAtSpeed(p.archetype, p.speed), own: sim.rideAlong.ride?.driverId === p.peerId });
+      engines.push({ id: p.peerId, kind: p.archetype, pos, vel: { x: Math.sin(yaw) * p.speed, y: 0, z: Math.cos(yaw) * p.speed }, speed: p.speed, revs: p.car?.revs ?? revsAtSpeed(p.archetype, p.speed), throttle: p.car?.throttle, own: sim.rideAlong.ride?.driverId === p.peerId });
     }
     return engines;
   };
+  /** Their horns, tyres and crashes (#782), from the same cars as their engines */
+  const crewCarNoises = (engines: RunningEngine[]): NoisyCar[] => engines.map(({ id, kind, pos, vel, own }) => {
+    const mine = sim.getLocalVehicle();
+    const noise = mine?.id === id ? sim.carNoise.news(mine) : sim.roomSync.peers.get(id)?.car;
+    return { id, kind, pos, vel, own, skid: noise?.skid ?? 0, horn: noise?.horn ?? false, bump: noise?.bump };
+  });
 
   /** Everyone aboard shows in their seat (#238): drivers at the wheel or helm, and passengers wherever they ride */
   const seatCrews = (snap: ReturnType<typeof sim.getSnapshot>) => {
@@ -1410,7 +1419,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     const axes = camera.matrixWorld.elements;
     if (!held() && !document.hidden) {
       engineAudio ??= createEngineAudio();
-      engineAudio?.update(crewEngines(), { position: camera.position, rightX: axes[0], rightZ: axes[2] }, cameraRig.playMode === 'driver');
+      const engines = crewEngines(), ear = { position: camera.position, rightX: axes[0], rightZ: axes[2] };
+      engineAudio?.update(engines, ear, cameraRig.playMode === 'driver');
+      carNoises ??= createCarNoiseAudio();
+      carNoises?.update(crewCarNoises(engines), ear);
     } else silenceEngines();
     if (sim.traffic && sim.roomSync.isHost && !held() && !document.hidden) {
       trafficAudio ??= createTrafficAudio();

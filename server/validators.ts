@@ -49,6 +49,20 @@ function validateCruiser(raw: unknown): CruiserWire | null {
   return { id: c.id, pos: { x, y, z }, yaw: c.yaw, pitch: c.pitch, roll: c.roll, speed: c.speed, siren: c.siren === true };
 }
 
+const MAX_BUMPS = 1_000_000;
+const within = (v: unknown, lo: number, hi: number): v is number => isFiniteNum(v) && v >= lo && v <= hi;
+/** How a friend's car sounds (#782). Each bad field is dropped on its own; the car still shows. */
+function carNoise(car: Record<string, unknown>): Partial<NonNullable<PeerStateWire['car']>> {
+  const out: Partial<NonNullable<PeerStateWire['car']>> = {};
+  if (within(car.revs, 0, 1)) out.revs = car.revs;
+  if (within(car.throttle, -1, 1)) out.throttle = car.throttle;
+  if (within(car.skid, 0, 1)) out.skid = car.skid;
+  if (typeof car.horn === 'boolean') out.horn = car.horn;
+  const bump = car.bump as Record<string, unknown> | null | undefined;
+  if (bump && Number.isInteger(bump.n) && within(bump.n, 0, MAX_BUMPS - 1) && within(bump.power, 0, 1)) out.bump = { n: bump.n, power: bump.power };
+  return out;
+}
+
 function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   const v = raw as Record<string, unknown> | null | undefined;
   if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
@@ -71,7 +85,7 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (radio && isValidId(radio.setting) && isFiniteNum(radio.sec) && radio.sec >= 0) out.radio = { setting: radio.setting, sec: radio.sec };
   const car = p.car as Record<string, unknown> | null | undefined;
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
-    out.car = { color: car.color, accent: car.accent, ram: car.ram === true, steer: car.steer, damaged: car.damaged === true };
+    out.car = { color: car.color, accent: car.accent, ram: car.ram === true, steer: car.steer, damaged: car.damaged === true, ...carNoise(car) };
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };
