@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, ElevatorCallWire, ElevatorLiftWire, ElevatorsWire, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -175,6 +175,38 @@ function validateShot(raw: unknown): ShotWire | null {
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
 
+/** OTIS elevators (#779). The server has no map, so it checks the shape: a lift id, and a stop index a tower could have. */
+const LIFT_ID_RE = /^lift_[a-z0-9_]{1,60}$/;
+const MAX_LIFTS = 32;
+const MAX_LIFT_STOPS = 16;
+const isStop = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < MAX_LIFT_STOPS;
+const isLiftId = (v: unknown): v is string => typeof v === 'string' && LIFT_ID_RE.test(v);
+
+function validateElevatorCall(raw: unknown): ElevatorCallWire | null {
+  const c = raw as Record<string, unknown> | null | undefined;
+  if (!c || !isLiftId(c.id) || !isStop(c.from) || !isStop(c.to) || c.from === c.to) return null;
+  return { id: c.id, from: c.from, to: c.to };
+}
+
+function validateElevators(raw: unknown): ElevatorsWire | null {
+  const w = raw as Record<string, unknown> | null | undefined;
+  if (!w || !isFiniteNum(w.age) || w.age < 0 || w.age > 1e9 || !Array.isArray(w.lifts) || w.lifts.length > MAX_LIFTS) return null;
+  const lifts: ElevatorLiftWire[] = [];
+  for (const raw of w.lifts as unknown[]) {
+    const l = raw as Record<string, unknown> | null | undefined;
+    if (!l || !isLiftId(l.id) || lifts.some((o) => o.id === l.id)) return null;
+    if (l.locked !== undefined && typeof l.locked !== 'boolean') return null;
+    const r = l.ride;
+    if (r !== undefined) {
+      if (!Array.isArray(r) || r.length !== 5 || !isStop(r[0]) || !isStop(r[1]) || r[0] === r[1]) return null;
+      if (!Number.isInteger(r[2]) || r[2] < 0 || r[2] > 2 || !Number.isInteger(r[3]) || r[3] < 0 || r[3] > 60_000) return null;
+      if (!Number.isInteger(r[4]) || r[4] < 1 || r[4] > 1e9) return null;
+    }
+    lifts.push({ id: l.id, ...(r ? { ride: [...r] as ElevatorLiftWire['ride'] } : {}), ...(l.locked ? { locked: true } : {}) });
+  }
+  return { age: w.age, lifts };
+}
+
 const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
 
 function validateTills(raw: unknown): TillsWire | null {
@@ -255,6 +287,14 @@ export function validateClientMessage(
     case 'shot': {
       const shot = validateShot(m.shot);
       return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };
+    }
+    case 'elevators': {
+      const lifts = validateElevators(m.lifts);
+      return lifts ? { ok: true, msg: { type: 'elevators', lifts } } : { ok: false, error: 'invalid_elevators' };
+    }
+    case 'elevator_call': {
+      const call = validateElevatorCall(m.call);
+      return call ? { ok: true, msg: { type: 'elevator_call', call } } : { ok: false, error: 'invalid_elevator_call' };
     }
     case 'bridge_smashed': {
       if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };

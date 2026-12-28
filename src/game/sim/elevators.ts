@@ -12,6 +12,8 @@ import type { SolidBox } from './math';
 const PICK_SEC = 1.3;
 const DOOR_SEC = 0.7;
 export const TRANSIT_SEC = 1.5;
+/** Nobody in the cab for this long, and the ride is off. Long enough for a friend's position to catch up with their press. */
+const EMPTY_SEC = 0.3;
 /** How near the doors someone has to be for them to open */
 const SENSE = 2.6;
 const DOOR_THICK = 0.12;
@@ -23,6 +25,10 @@ export interface ElevatorRide {
   to: number;
   phase: 'pick' | 'closing' | 'travel';
   t: number;
+  /** Which ride of this elevator it is, as its owner counts them (sim/sharedElevators.ts). Missing until the owner hears of it. */
+  n?: number;
+  /** How long nobody has stood in the cab (s) */
+  empty?: number;
 }
 
 export interface ElevatorState {
@@ -30,12 +36,17 @@ export interface ElevatorState {
   /** 0 shut .. 1 open, one per stop */
   open: number[];
   ride: ElevatorRide | null;
+  /** Rides started, and the last one finished, by the owner's count */
+  seq: number;
+  done: number;
+  /** Someone in the cab is at Heat 3+: down only, whoever presses */
+  locked: boolean;
 }
 
 export type ElevatorEvent = { kind: 'depart' | 'arrive'; id: string; from: number; to: number; pos: Vec3 };
 export type ElevatorPress = { id: string; from: number; to: number } | { refused: string };
 
-type Rider = Pick<AgentState, 'pos' | 'vel' | 'alive' | 'vehicleId'>;
+export type Rider = Pick<AgentState, 'pos' | 'vel' | 'alive' | 'vehicleId'>;
 
 /** Metres out through the doors and sideways, from the middle of the cab */
 const local = (def: ElevatorDef, p: Vec3) => {
@@ -62,11 +73,16 @@ export function counterText(e: ElevatorState, stop: number): string {
   return e.def.stops.find((s) => s.floor === floor)?.short ?? `${floor}`;
 }
 
+export const departs = ({ def, ride }: ElevatorState): ElevatorEvent =>
+  ({ kind: 'depart', id: def.id, from: ride!.from, to: ride!.to, pos: { x: def.x, y: def.stops[ride!.from].y, z: def.z } });
+
 export class Elevators {
   public readonly states: ElevatorState[];
+  /** Another game owns the rides: this one never calls one off by itself, the owner does (sim/sharedElevators.ts) */
+  public following = false;
 
   constructor(city: CityConfig) {
-    this.states = (city.elevators ?? []).map((def) => ({ def, open: def.stops.map(() => 0), ride: null }));
+    this.states = (city.elevators ?? []).map((def) => ({ def, open: def.stops.map(() => 0), ride: null, seq: 0, done: 0, locked: false }));
   }
 
   /** The elevator whose cab the player stands in */
@@ -79,7 +95,8 @@ export class Elevators {
   }
 
   private choices(e: ElevatorState, stop: number, heat: number): number[] {
-    return e.def.stops.map((_, i) => i).filter((i) => i !== stop && (heat < HEAT.lockdown || e.def.stops[i].y < e.def.stops[stop].y));
+    const down = heat >= HEAT.lockdown || e.locked;
+    return e.def.stops.map((_, i) => i).filter((i) => i !== stop && (!down || e.def.stops[i].y < e.def.stops[stop].y));
   }
 
   private next(e: ElevatorState, stop: number, heat: number): number | undefined {
@@ -115,7 +132,23 @@ export class Elevators {
   public start(id: string, from: number, to: number): void {
     const e = this.states.find((s) => s.def.id === id);
     if (!e || from === to || !e.def.stops[from] || !e.def.stops[to] || (e.ride && e.ride.phase !== 'pick')) return;
-    e.ride = { from, to, phase: 'pick', t: 0 };
+    // a new floor for the same ride keeps its number; the owner numbers a new one, a follower waits to be told it
+    const n = e.ride?.from === from ? e.ride.n : this.following ? undefined : ++e.seq;
+    e.ride = { from, to, phase: 'pick', t: 0, ...(n !== undefined ? { n } : {}) };
+  }
+
+  /** The ride ends at its floor: whoever is in the cab is there now */
+  public arrive(e: ElevatorState, rider: Rider, events: ElevatorEvent[]): void {
+    const r = e.ride;
+    if (!r) return;
+    const { def } = e;
+    if (rider.alive && !rider.vehicleId && cabAt(def, rider.pos) === r.from) {
+      rider.pos.y += def.stops[r.to].y - def.stops[r.from].y;
+      rider.vel.y = 0;
+    }
+    events.push({ kind: 'arrive', id: def.id, from: r.from, to: r.to, pos: { x: def.x, y: def.stops[r.to].y, z: def.z } });
+    if (r.n !== undefined) e.done = Math.max(e.done, r.n);
+    e.ride = null;
   }
 
   /** `near` is everyone who can open the doors or stand in their way. Returns whether any door moved, and what happened. */
@@ -127,20 +160,14 @@ export class Elevators {
       const r = e.ride;
       if (r) {
         r.t += dt;
-        const occupied = near.some((n) => cabAt(def, n.pos) === r.from);
-        if (!occupied) e.ride = null; // everyone walked out again
+        r.empty = near.some((n) => cabAt(def, n.pos) === r.from) ? 0 : (r.empty ?? 0) + dt;
+        if (r.empty > EMPTY_SEC && !this.following) e.ride = null; // everyone walked out again
         else if (r.phase === 'pick' && r.t >= PICK_SEC) Object.assign(r, { phase: 'closing', t: 0 });
-        else if (r.phase === 'closing' && e.open[r.from] === 0) {
+        // a follower's doors are its own: the owner's say when they are all shut and the car sets off
+        else if (r.phase === 'closing' && e.open[r.from] === 0 && !this.following) {
           Object.assign(r, { phase: 'travel', t: 0 });
-          events.push({ kind: 'depart', id: def.id, from: r.from, to: r.to, pos: { x: def.x, y: def.stops[r.from].y, z: def.z } });
-        } else if (r.phase === 'travel' && r.t >= TRANSIT_SEC) {
-          if (rider.alive && !rider.vehicleId && cabAt(def, rider.pos) === r.from) {
-            rider.pos.y += def.stops[r.to].y - def.stops[r.from].y;
-            rider.vel.y = 0;
-          }
-          events.push({ kind: 'arrive', id: def.id, from: r.from, to: r.to, pos: { x: def.x, y: def.stops[r.to].y, z: def.z } });
-          e.ride = null;
-        }
+          events.push(departs(e));
+        } else if (r.phase === 'travel' && r.t >= TRANSIT_SEC) this.arrive(e, rider, events);
       }
       for (let i = 0; i < def.stops.length; i++) {
         const shutting = e.ride?.from === i && e.ride.phase !== 'pick';

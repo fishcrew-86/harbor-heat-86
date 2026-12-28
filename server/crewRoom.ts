@@ -206,6 +206,8 @@ export class CrewRoom {
         break;
       }
       case 'shot':
+      case 'elevators':
+      case 'elevator_call':
       case 'till_claim':
       case 'tills': // not only the host's: a newcomer may have just become host, and this tells them what was robbed
       case 'bridge_smashed': {

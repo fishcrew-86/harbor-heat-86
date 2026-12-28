@@ -74,6 +74,30 @@ export interface PeerStateWire {
 }
 
 /** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
+/**
+ * The OTIS elevators as the game that owns them has them (#779). `age`: how long that game has run them (s). Only
+ * elevators with a ride under way, or locked down, are listed: the rest stand idle.
+ */
+export interface ElevatorsWire {
+  age: number;
+  lifts: ElevatorLiftWire[];
+}
+
+export interface ElevatorLiftWire {
+  id: string;
+  /** from, to (stop indexes, lowest first), phase (0 pick, 1 closing, 2 travel), ms into the phase, and the ride's number */
+  ride?: [number, number, number, number, number];
+  /** Someone in the cab is at Heat 3+: down only */
+  locked?: boolean;
+}
+
+/** A rider picked a floor in their own game, and asks the elevator's owner for it */
+export interface ElevatorCallWire {
+  id: string;
+  from: number;
+  to: number;
+}
+
 export interface ShotWire {
   gun: string;
   suppressed: boolean;
@@ -162,6 +186,8 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'elevators'; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; call: ElevatorCallWire }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
@@ -204,6 +230,8 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }

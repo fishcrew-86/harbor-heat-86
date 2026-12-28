@@ -32,6 +32,7 @@ import { KnockMeter, knockedCondition, LOWEST_CONDITION } from './organRun';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
+import { SharedElevators } from './sharedElevators';
 import { SharedLoot } from './sharedLoot';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
@@ -573,6 +574,8 @@ export class GameSimulation {
   private collectedBinIds: Set<string> = new Set();
   private lastLitterResetDay = 1;
   readonly sharedHeists: SharedHeists;
+  /** Who owns the elevators' rides in town (#779) */
+  readonly sharedLifts = new SharedElevators();
   readonly sharedLoot: SharedLoot;
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
@@ -681,11 +684,13 @@ export class GameSimulation {
         onLoot: (msg) => this.sharedLoot.hear(msg),
         onHome: (msg) => this.crewHomes.hear(msg),
         onShot: (peerId, shot) => this.hearFriendShot(peerId, shot),
+        onElevators: (peerId, lifts) => this.sharedLifts.hear(this.elevators, this.roomSync.peerId, peerId, lifts),
+        onElevatorCall: (peerId, call) => this.sharedLifts.call(this.elevators, this.roomSync.peers.get(peerId), call),
         onBridgeSmashed: (bridgeId) => this.bridgeLockdown.smash(this.career, bridgeId),
         onDoorPressed: (doorId, holdSec) => {
           // a crewmate picking a floor: whoever shares the cab goes too
           const lift = /^(lift_\w+)-(\d+)-(\d+)$/.exec(doorId);
-          if (lift) this.elevators.start(lift[1], Number(lift[2]), Number(lift[3]));
+          if (lift && !this.sharedLifts.following) this.elevators.start(lift[1], Number(lift[2]), Number(lift[3]));
           const door = this.doors.find(({ def }) => def.id === doorId);
           if (door) pressDoor(door, holdSec);
         },
@@ -1906,8 +1911,10 @@ export class GameSimulation {
       }
     }
     const doorsMoved = stepDoors(this.doors, users, bodies, dt);
+    const shared = this.sharedLifts.step(this.elevators, local, this.career.heat, this.roomSync.peers, dt);
+    if (shared.send) this.roomSync.sendElevators(shared.send);
     const lifts = this.elevators.step(local, users.filter((u) => !u.driving), dt);
-    for (const e of lifts.events) this.onElevator?.(e);
+    for (const e of [...shared.events, ...lifts.events]) this.onElevator?.(e);
     if (!doorsMoved && !lifts.moved) return;
     if (doorsMoved) this.doorColliders = buildDoorColliders(this.doors);
     this.solidColliders = [...this.staticColliders, ...this.doorColliders, ...this.elevators.colliders()];
@@ -1927,7 +1934,10 @@ export class GameSimulation {
     const ride = this.elevators.press(local, this.career.heat);
     if (ride) {
       if ('refused' in ride) this.sandbox.pushEvent(ride.refused, 'alert');
-      else this.roomSync.sendDoorPressed(`${ride.id}-${ride.from}-${ride.to}`);
+      else {
+        const call = this.sharedLifts.pressed(ride);
+        if (call) this.roomSync.sendElevatorCall(call);
+      }
       return true;
     }
     const used = this.tower.use(local, this.elapsedSec);

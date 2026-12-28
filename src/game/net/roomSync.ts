@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, ElevatorCallWire, ElevatorsWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -86,6 +86,9 @@ export type RoomSyncMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  /** The OTIS elevators (#779), from whichever game owns them, and a floor a rider picked */
+  | { type: 'elevators'; peerId: string; lifts: ElevatorsWire }
+  | { type: 'elevator_call'; peerId: string; call: ElevatorCallWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
@@ -121,6 +124,8 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  onElevators?: (peerId: string, lifts: ElevatorsWire) => void;
+  onElevatorCall?: (peerId: string, call: ElevatorCallWire) => void;
   /** The robbery as this player knows it, for a newcomer */
   store?: () => StoreState | null;
   onStore?: (state: StoreState) => void;
@@ -271,6 +276,11 @@ export class RoomSyncAdapter {
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'shot') {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
+    } else if (msg.type === 'elevators' || msg.type === 'elevator_call') {
+      // from a friend this game knows of: their position comes first
+      if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
+      if (msg.type === 'elevators' && msg.lifts) this.callbacks.onElevators?.(msg.peerId, msg.lifts);
+      else if (msg.type === 'elevator_call' && msg.call) this.callbacks.onElevatorCall?.(msg.peerId, msg.call);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
@@ -374,6 +384,14 @@ export class RoomSyncAdapter {
 
   public sendShot(shot: ShotWire): void {
     this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  public sendElevators(lifts: ElevatorsWire): void {
+    this.transmit({ type: 'elevators', peerId: this.peerId, lifts });
+  }
+
+  public sendElevatorCall(call: ElevatorCallWire): void {
+    this.transmit({ type: 'elevator_call', peerId: this.peerId, call });
   }
 
   public sendBridgeSmashed(bridgeId: string): void {
