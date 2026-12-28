@@ -51,6 +51,15 @@ import {
 } from '../data/hideoutCatalog';
 import { beaconFootBoxes } from '../data/wayfindingPosts';
 import { streetLayout } from '../data/streetLayout';
+import {
+  allCollectableLitter,
+  findNearestGarbageBin,
+  GARBAGE_ARM_DURATION_SEC,
+  GARBAGE_TRUCK_CAPACITY,
+  GARBAGE_TRUCK_COST_CLEAN,
+  garbageDumpPayout,
+  stepGarbageTrucks,
+} from './garbageHustle';
 import { GUNS, isGun, spareRounds, SUPPRESSED_DAMAGE } from '../data/gunConfig';
 import { GANGS, ITEM_TEMPLATES, isPrinter, PLAYER_CREW_COLORS, PRINTER_CATALOG, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import type {
@@ -268,6 +277,7 @@ export interface SimSnapshot {
   wsConnected: boolean;
   shotEvents: ShotEvent[];
   collectedLitterIds: string[];
+  collectedBinIds: string[];
 }
 
 const LOCAL_AGENT_ID = 'local_runner';
@@ -556,6 +566,7 @@ export class GameSimulation {
   private airDroppedCrates = new Set<string>();
   private readonly usedItems = new UsedItems();
   private collectedLitterIds: Set<string> = new Set();
+  private collectedBinIds: Set<string> = new Set();
   private lastLitterResetDay = 1;
   readonly sharedHeists: SharedHeists;
   readonly sharedLoot: SharedLoot;
@@ -3083,9 +3094,11 @@ export class GameSimulation {
 
     if (this.career.day !== this.lastLitterResetDay) {
       this.collectedLitterIds.clear();
+      this.collectedBinIds.clear();
       this.lastLitterResetDay = this.career.day;
       this.textStashTips();
     }
+    stepGarbageTrucks(this.vehicles, dt);
 
     if (input.enterExitVehicle) {
       this.toggleLocalEnterExit(local);
@@ -4231,6 +4244,38 @@ export class GameSimulation {
       const afloat = floatingInReach(lv, this.items, this.city, local.id);
       if (afloat && this.liftAboard(local, afloat)) return;
 
+      // Municipal Garbage Truck (#725): dump at Recycling Plant or run hydraulic lifter arm at city bins
+      if (lv.archetype === 'garbage_truck') {
+        const plantBay = this.city.freightNodes.find((n) => n.id === 'recycling_plant');
+        if (plantBay && this.apart(lv.pos, { x: plantBay.x, y: 0, z: plantBay.z }) < plantBay.radius + 2.5 && (lv.garbageLoad ?? 0) > 0) {
+          const load = lv.garbageLoad ?? 0;
+          const { total, bonus } = garbageDumpPayout(load);
+          lv.garbageLoad = 0;
+          this.career.cleanCash += total;
+          saveCareerToStorage(this.career);
+          this.sandbox.pushEvent(
+            `RECYCLING PLANT: Dumped ${load}/${GARBAGE_TRUCK_CAPACITY} load for +$${total.toLocaleString()} Clean Cash${bonus ? ' (FULL LOAD BONUS!)' : ''}!`,
+            'success'
+          );
+          return;
+        }
+        const speed = Math.hypot(lv.vel.x, lv.vel.z);
+        if (speed < 4.5 && (lv.garbageArmSec ?? 0) <= 0 && (lv.garbageLoad ?? 0) < GARBAGE_TRUCK_CAPACITY) {
+          const bin = findNearestGarbageBin(lv.pos, this.collectedBinIds, 6.5);
+          if (bin) {
+            this.collectedBinIds.add(bin.id);
+            lv.garbageArmSec = GARBAGE_ARM_DURATION_SEC;
+            lv.garbageArmBinId = bin.id;
+            lv.garbageLoad = Math.min(GARBAGE_TRUCK_CAPACITY, (lv.garbageLoad ?? 0) + bin.fillValue);
+            this.sandbox.pushEvent(
+              `Emptying ${bin.name}… Load ${lv.garbageLoad}/${GARBAGE_TRUCK_CAPACITY}.`,
+              'success'
+            );
+            return;
+          }
+        }
+      }
+
       // Unified [E] interact: exit vehicle when not at a drive-in station
       this.toggleLocalEnterExit(local);
       return;
@@ -4238,6 +4283,15 @@ export class GameSimulation {
 
     // 1b. A private hangar's office takes smuggling runs by air (#256)
     if (!local.vehicleId && this.tryTakeSmuggleRun(local)) return;
+
+    // 1c. Harbor Recycling Plant truck purchase kiosk (#725)
+    if (!local.vehicleId && this.city.placements.recycling_plant_kiosk) {
+      const kiosk = resolveCityPlacementVec3(this.city, 'recycling_plant_kiosk');
+      if (this.apart(local.pos, kiosk) < 3.6) {
+        this.buyGarbageTruck();
+        return;
+      }
+    }
 
     // 3. Community Service Recycling (Requires trashCount > 0 to cash in; empty bag cannot be exploited!)
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
@@ -4279,23 +4333,49 @@ export class GameSimulation {
       }
     }
 
-    // 3b. Scoop visible street litter into held Garbage Bag (up to 5 per bag!)
+    // 3b. Scoop any visible ground litter (street + construction site) into a Garbage Bag (#725).
+    //     Auto-issues a bag in an empty slot if the player isn't holding one yet.
     if (!local.vehicleId) {
-      const held = getActiveItem(local, this.items);
-      if (held && held.kind === 'garbage_bag' && (held.trashCount ?? 0) < 5) {
-        const streetLitter = streetLayout(this.city).props.find(
-          (p) =>
-            p.asset === 'litter' &&
-            !this.collectedLitterIds.has(p.id) &&
-            this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
-        );
-        if (streetLitter) {
-          this.collectedLitterIds.add(streetLitter.id);
+      const nearLitter = allCollectableLitter(this.city).find(
+        (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+      );
+      if (nearLitter) {
+        let bag = getActiveItem(local, this.items);
+        if (!bag || bag.kind !== 'garbage_bag') {
+          const slotIdx = this.serviceBagSlot(local);
+          if (slotIdx >= 0) {
+            local.activeSlot = slotIdx;
+            bag = getActiveItem(local, this.items);
+          } else if (local.slots.includes(null)) {
+            const newBag = createItem('garbage_bag', local.pos);
+            newBag.trashCount = 0;
+            this.items.push(newBag);
+            giveItemToAgent(local, newBag);
+            local.activeSlot = local.slots.indexOf(newBag.id);
+            bag = newBag;
+          }
+        }
+        if (bag && bag.kind === 'garbage_bag' && (bag.trashCount ?? 0) < 5) {
+          this.collectedLitterIds.add(nearLitter.id);
           this.career.scoopedLitter = { week: this.career.week, day: this.career.day, ids: [...this.collectedLitterIds] };
           saveCareerToStorage(this.career);
-          held.trashCount = Math.min(5, (held.trashCount ?? 0) + 1);
-          held.label = `${ITEM_TEMPLATES.garbage_bag.label} (${held.trashCount}/5)`;
-          this.sandbox.pushEvent(`Collected city litter! Bag now ${held.trashCount}/5—return to City Hall for Clean Cash.`, 'success');
+          bag.trashCount = Math.min(5, (bag.trashCount ?? 0) + 1);
+          bag.label = `${ITEM_TEMPLATES.garbage_bag.label} (${bag.trashCount}/5)`;
+          this.sandbox.pushEvent(`Collected city litter! Bag now ${bag.trashCount}/5—turn in at Recycling Plant or City Hall.`, 'success');
+          return;
+        }
+      }
+      // On-foot player holding a filled garbage bag can toss it into a nearby Garbage Truck hopper.
+      const heldBag = getActiveItem(local, this.items);
+      if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) > 0) {
+        const truck = this.vehicles.find(
+          (v) => v.archetype === 'garbage_truck' && (v.garbageLoad ?? 0) < GARBAGE_TRUCK_CAPACITY && this.apart(local.pos, v.pos) < 5.0
+        );
+        if (truck) {
+          local.slots[local.activeSlot] = null;
+          heldBag.consumed = true;
+          truck.garbageLoad = Math.min(GARBAGE_TRUCK_CAPACITY, (truck.garbageLoad ?? 0) + 1);
+          this.sandbox.pushEvent(`Tossed garbage bag into hopper! Truck load ${truck.garbageLoad}/${GARBAGE_TRUCK_CAPACITY}.`, 'success');
           return;
         }
       }
@@ -5244,6 +5324,22 @@ export class GameSimulation {
       if (chop && distXZ(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2 && Math.abs(lv.speed) < 2) {
         return 'Chop shop: "Stolen cars only." · [E] Get out';
       }
+      if (lv.archetype === 'garbage_truck') {
+        const plantBay = this.city.freightNodes.find((n) => n.id === 'recycling_plant');
+        if (plantBay && this.apart(lv.pos, { x: plantBay.x, y: 0, z: plantBay.z }) < plantBay.radius + 2.5 && (lv.garbageLoad ?? 0) > 0) {
+          const { total, bonus } = garbageDumpPayout(lv.garbageLoad ?? 0);
+          return `[E] Dump Garbage Load ${lv.garbageLoad}/${GARBAGE_TRUCK_CAPACITY} (+$${total.toLocaleString()} Clean${bonus ? ' + BONUS' : ''})`;
+        }
+        if ((lv.garbageArmSec ?? 0) > 0) {
+          return `Hydraulic arm emptying bin… (${lv.garbageLoad ?? 0}/${GARBAGE_TRUCK_CAPACITY})`;
+        }
+        if (Math.hypot(lv.vel.x, lv.vel.z) < 4.5 && (lv.garbageLoad ?? 0) < GARBAGE_TRUCK_CAPACITY) {
+          const bin = findNearestGarbageBin(lv.pos, this.collectedBinIds, 6.5);
+          if (bin) {
+            return `[E] Empty ${bin.name} (+${bin.fillValue} · ${lv.garbageLoad ?? 0}/${GARBAGE_TRUCK_CAPACITY})`;
+          }
+        }
+      }
     }
 
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
@@ -5292,11 +5388,28 @@ export class GameSimulation {
       const target = this.trafficToSteal(local);
       if (target) return `[E] Steal the ${civilianCarName(trafficKind(target.id))} · the driver is inside`;
       const heldBag = getActiveItem(local, this.items);
-      if (heldBag && heldBag.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
-        const nearLitter = streetLayout(this.city).props.some(
-          (p) => p.asset === 'litter' && !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+      const nearLitter = allCollectableLitter(this.city).some(
+        (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+      );
+      if (nearLitter) {
+        if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
+          return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
+        }
+        if (this.serviceBagSlot(local) >= 0 || local.slots.includes(null)) {
+          return '[E] Scoop litter (auto-bags)';
+        }
+      }
+      if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) > 0) {
+        const nearTruck = this.vehicles.find(
+          (v) => v.archetype === 'garbage_truck' && (v.garbageLoad ?? 0) < GARBAGE_TRUCK_CAPACITY && this.apart(local.pos, v.pos) < 5.0
         );
-        if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
+        if (nearTruck) return `[E] Toss bag into Garbage Truck (${nearTruck.garbageLoad ?? 0}/${GARBAGE_TRUCK_CAPACITY})`;
+      }
+      if (this.city.placements.recycling_plant_kiosk) {
+        const kiosk = resolveCityPlacementVec3(this.city, 'recycling_plant_kiosk');
+        if (this.apart(local.pos, kiosk) < 3.6) {
+          return `[E] Buy Municipal Garbage Truck ($${GARBAGE_TRUCK_COST_CLEAN.toLocaleString()} Clean)`;
+        }
       }
       const loot = this.looseLoot(local);
       if (loot) return `[E] Pick up ${loot.label}`;
@@ -5390,7 +5503,77 @@ export class GameSimulation {
       wsConnected: this.roomSync.wsConnected,
       shotEvents: this.shotEvents,
       collectedLitterIds: [...this.collectedLitterIds],
+      collectedBinIds: [...this.collectedBinIds],
     };
+  }
+
+  /** Purchase a personal Municipal Garbage Truck at Harbor Recycling Plant (#725). */
+  public buyGarbageTruck(): { ok: boolean; msg: string; vehicle?: VehicleState } {
+    const local = this.getLocalAgent();
+    if (this.career.cleanCash < GARBAGE_TRUCK_COST_CLEAN) {
+      const msg = `Need $${GARBAGE_TRUCK_COST_CLEAN.toLocaleString()} Clean Cash to buy a Garbage Truck.`;
+      this.sandbox.pushEvent(msg, 'info');
+      return { ok: false, msg };
+    }
+    const existing = this.vehicles.find((v) => v.archetype === 'garbage_truck' && v.isPersonalOwned && v.ownerId === local.id);
+    if (existing) {
+      const msg = 'You already own a Municipal Garbage Truck.';
+      this.sandbox.pushEvent(msg, 'info');
+      return { ok: false, msg, vehicle: existing };
+    }
+    this.career.cleanCash -= GARBAGE_TRUCK_COST_CLEAN;
+    saveCareerToStorage(this.career);
+    const spawnPos = this.city.placements.recycling_plant_spawn
+      ? resolveCityPlacementVec3(this.city, 'recycling_plant_spawn')
+      : { x: local.pos.x + 4, y: local.pos.y, z: local.pos.z };
+    const spec = VEHICLE_ARCHETYPES.garbage_truck;
+    const truck: VehicleState = {
+      id: `garbage_truck_${local.id}`,
+      label: spec.name,
+      archetype: 'garbage_truck',
+      color: 0x5c7a3d,
+      accentColor: 0xe8e6dc,
+      pos: { x: spawnPos.x, y: spawnPos.y, z: spawnPos.z },
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      steerAngle: 0,
+      wheelSpin: 0,
+      gear: 1,
+      rpm: 0.2,
+      airTilt: 0,
+      pitchVel: 0,
+      rollVel: 0,
+      yawVel: 0,
+      wheelTravel: [0, 0, 0, 0],
+      drifting: false,
+      grounded: true,
+      vel: { x: 0, y: 0, z: 0 },
+      health: spec.maxHealth,
+      maxHealth: spec.maxHealth,
+      disabled: false,
+      driverId: null,
+      sirenActive: false,
+      airTime: 0,
+      lastLaunchPos: null,
+      lastSafePos: { x: spawnPos.x, y: spawnPos.y, z: spawnPos.z },
+      lastSafeYaw: 0,
+      impactFlash: 0,
+      trunkOpen: false,
+      trunkSlots: [],
+      hasRamBumper: false,
+      isStolen: false,
+      isPersonalOwned: true,
+      ownerId: local.id,
+      locked: false,
+      garbageLoad: 0,
+      garbageArmSec: 0,
+    };
+    this.vehicles.push(truck);
+    const msg = `Purchased ${spec.name} for $${GARBAGE_TRUCK_COST_CLEAN.toLocaleString()} Clean Cash!`;
+    this.sandbox.pushEvent(msg, 'success');
+    return { ok: true, msg, vehicle: truck };
   }
 
   public dispose(): void {

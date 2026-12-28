@@ -11,7 +11,7 @@ export interface Vec3 {
 /** Placeholder rival street gangs (names/colors in itemConfig GANGS) */
 export type GangId = 'pier_rats' | 'scrapyard_kings' | 'chrome_alley_crew';
 
-export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
+export type VehicleArchetypeId = 'van' | 'sedan' | 'coupe' | 'truck' | 'garbage_truck' | 'police' | 'pickup' | 'muscle' | 'offroad' | 'exotic' | 'boat' | 'plane';
 
 export type ItemCategory = 'compact' | 'bulk';
 
@@ -518,6 +518,10 @@ export interface VehicleState {
   hasRamBumper: boolean;
   locked: boolean;
   trunkOpen: boolean;
+  /** Municipal Garbage Truck load (0..8) and active hydraulic lifting arm timer (#725) */
+  garbageLoad?: number;
+  garbageArmSec?: number;
+  garbageArmBinId?: string;
   trunkSlots: string[];
   /** Active stowed cargo mass in kg (#7), synced from trunkSlots */
   cargoMassKg?: number;
