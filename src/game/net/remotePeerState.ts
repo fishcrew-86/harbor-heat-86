@@ -3,7 +3,8 @@ import type { AgentState, MaskUpState, Vec3, VehicleArchetypeId } from '../data/
 import { followMaskUp } from '../sim/maskUp';
 import type { PeerStatePacket } from './roomSync';
 
-const SNAP_DISTANCE_SQ = 18 * 18;
+/** Further than this from where they should be by now, they are put there at once (m) */
+const SNAP_DISTANCE_SQ = 6 * 6;
 /** How fast the drawn pose closes in on where the latest packet puts them by now (1/s) */
 const POS_SMOOTH_RATE = 10;
 const YAW_SMOOTH_RATE = 14;
