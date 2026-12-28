@@ -653,13 +653,15 @@ export interface ActiveRaidState {
   fromDrop?: boolean;
 }
 
-/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
+/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Clean Cash per crate */
 export interface SmuggleRunState {
   dropSiteId: string;
   dropName: string;
   crates: number;
   delivered: number;
   payPerCrate: number;
+  /** Radar, spotlight, deposit and escrow hazard state (#6) */
+  hazards?: import('../sim/smuggleHazards').SmuggleHazardState;
 }
 
 export interface FreightJobState {
