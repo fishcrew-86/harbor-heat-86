@@ -457,7 +457,7 @@ function fittings(group: THREE.Group, room: RoomArt): void {
   room.art('room_clock', -11, 6.9, 0.8, N, 1.4);
   picture('rota', 1.1, 0.85, -7.4, 2.4, -Z + 0.05, 0);
   picture('safety', 0.75, 1, -7.5, 2.2, 0.72, N);
-  room.art('room_clock', -9.6, 2.9, 0.72, N, 1.3);
+  room.art('room_clock', -8.5, 2.95, 0.72, N, 1.3);
   room.art('lm_vent', -9, 3.2, -Z + 0.05, 0);
   room.art('lm_extinguisher', -16.58, 1, -1.8, E);
   picture('staff', 1.1, 0.72, -16.58, 2.3, -6.3, E);
