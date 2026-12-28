@@ -154,7 +154,7 @@ export function dressCityHall(group: THREE.Group): void {
   for (const dz of [-2.05, 2.05]) box(steel, 0.42, 3.55, 0.18, 15.0, 1.77, SIDE_DOOR_Z + dz);
   box(steel, 0.44, 0.2, 4.28, 15.0, 3.55, SIDE_DOOR_Z);
   // beside the front door: the litter counter is inside (#648)
-  signFace('LITTER BAGS', 'COMMUNITY SERVICE  ·  INSIDE', 2.1, 0.95, 3.4, 2.3, -11.1, Math.PI, SERVICE_GREEN);
+  signFace('LITTER BAGS', 'COMMUNITY SERVICE  ·  INSIDE', 1.55, 0.72, 3.14, 2.3, -11.1, Math.PI, SERVICE_GREEN);
   signFace('CITY CLERK', 'COMMUNITY SERVICE  ·  ENTRANCE', 4.0, 0.85, 15.22, 4.3, SIDE_DOOR_Z, Math.PI / 2);
   light(0xffe0a8, 4, 9, 16.4, 3.4, SIDE_DOOR_Z);
 
@@ -240,7 +240,7 @@ export function dressCityHall(group: THREE.Group): void {
     box(gold, 5.7, 0.06, 0.06, service.x, 1.24, service.z - 0.48);
   }
   signFace(`FULL BAG  $${LITTER_BAG_PAY}`, `${LITTER_BAG} PIECES OF LITTER`, 2.3, 0.8, service.x, 0.6, service.z - 0.66, Math.PI, SERVICE_GREEN);
-  signFace('COMMUNITY SERVICE', 'LITTER BAGS PAID HERE', 5.2, 0.95, service.x, 3.6, -1.72, Math.PI, SERVICE_GREEN);
+  signFace('COMMUNITY SERVICE', 'LITTER BAGS PAID HERE', 4.4, 0.95, service.x, 3.6, -1.72, Math.PI, SERVICE_GREEN);
   // bags already handed in
   for (const [dx, dz, y, yaw] of [[0, 0.1, 0.06, 0.4], [-0.55, -0.15, 0.06, 2], [-0.2, 0.05, 0.55, 1.2]] as const) {
     if (!room.art('item_scrap_bag', 12.3 + dx, y + 0.18, service.z + dz, yaw, 1.1)) box(navy, 0.6, 0.5, 0.6, 12.3 + dx, y + 0.25, service.z + dz);
