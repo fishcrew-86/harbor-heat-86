@@ -332,8 +332,6 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   /* ---------------- the side door (west, the alley) and the back door (north, the sally port) ---------------- */
   frame(darkSteel, false, -1.86, 1.86, -15.86);
   reader(-16.25, 1.4, -2.4, -1, 0);
-  const sideLeaf = box(std(0x56606a, 0.5, 0.5), 0.07, 2.9, 1.7, -15.1, 1.45, -1.0);
-  sideLeaf.rotation.y = 1.0;
   placard('PRECINCT STAFF', 'KEYCARD ONLY  ·  NO ENTRY', 3, -16.24, 3.7, 0, -Math.PI / 2);
   box(darkSteel, 0.5, 0.1, 1.2, -16.45, 3.25, 0);
   box(warmGlow, 0.3, 0.08, 0.5, -16.6, 3.17, 0);
@@ -341,8 +339,6 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   frame(darkSteel, true, -1.86, 1.86, -12.86);
   for (const x of [-1.86, 1.86]) for (let i = 0; i < 7; i++) box(hazard[i % 2], 0.16, 0.4, 0.04, x, 0.2 + i * 0.4, -13.14);
   reader(2.4, 1.4, -13.25, 0, -1);
-  const backLeaf = box(std(0x56606a, 0.5, 0.5), 1.7, 2.9, 0.07, 1.1, 1.45, -12.1);
-  backLeaf.rotation.y = -0.9;
   sign('SALLY PORT', 'PRISONER TRANSFER  ·  STAFF ONLY', 4.4, 0.85, 0, 4.15, -13.22, Math.PI);
   placard('CCTV IN OPERATION', 'THIS DOOR IS MONITORED', 1.9, -3.2, 2.2, -13.24, Math.PI, '#20282a');
   // steel canopy awning, yellow-black bollards, and bay traffic light at the sally port door (#194)
