@@ -44,7 +44,7 @@ export const jobPayoutScenarios: { name: string; run: (h: AgentHarness) => void 
       if (h.sim.getLocalVehicle()) h.press('enter_exit');
       h.wait(0.1);
       expect(!entry(h, 'Loot') && !said(h, 'The Fence buys'), 'nothing to sell yet');
-      const cash = h.sim.career.dirtyCash;
+      const cash = h.sim.career.cleanCash;
       h.cheatGiveItem('cyber_stash');
       h.wait(0.5);
       expect(said(h, 'The Fence buys') === 1, 'you should be told once who buys it');
@@ -55,7 +55,7 @@ export const jobPayoutScenarios: { name: string; run: (h: AgentHarness) => void 
       const { pos } = h.sim.getLocalAgent();
       expect(Math.hypot(pos.x - x, pos.z - z) < 3, 'the pin should lead to the Fence');
       h.press('interact');
-      expect(h.sim.career.dirtyCash === cash + 9500 && !entry(h, 'Loot'), 'and the entry goes once it is sold');
+      expect(h.sim.career.cleanCash === cash + 9500 && !entry(h, 'Loot'), 'and the entry goes once it is sold');
     },
   },
   {

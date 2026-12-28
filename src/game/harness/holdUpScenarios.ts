@@ -27,7 +27,7 @@ function armed(h: AgentHarness, { masked = true, count = 1 } = {}): AgentState {
   me.slots = [null, null, null];
   me.activeSlot = 0;
   me.pitch = 0;
-  h.sim.career.dirtyCash = 100_000;
+  h.sim.career.cleanCash = 100_000;
   h.sim.career.heat = 0;
   deliverFixture(h.sim, `sidearm`);
   me.activeSlot = me.slots.findIndex((id) => h.sim.items.find((i) => i.id === id)?.kind === 'sidearm');
@@ -91,10 +91,10 @@ export const holdUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       h.wait(0.1, AIM);
       expect(!wallets(h).length && stateOf(person) === 'heldUp', 'letting go early should take nothing and keep them held up');
 
+      const before = h.sim.career.cleanCash;
       takeWallet(h);
-      const [wallet] = wallets(h);
       const paid = walletCash(person.id);
-      expect(wallet?.value === paid, `a $${walletCash(person.id)} wallet should drop, got ${wallet?.value}`);
+      expect(h.sim.career.cleanCash === before + paid, `expected $${paid} Clean Cash from hold-up, got ${h.sim.career.cleanCash - before}`);
       expect(person.robbed && stateOf(person) !== 'heldUp', 'once robbed they should stop being held up');
       expect(h.sim.career.heat > 0, 'an armed robbery should add Heat');
       expect(person.call, 'they should phone it in once clear');
@@ -102,29 +102,6 @@ export const holdUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       const from = { ...person.pos };
       h.wait(1.5);
       expect(Math.hypot(person.pos.x - from.x, person.pos.z - from.z) > 3, 'they should run off');
-
-      // the wallet joins dirty cash already in your hands
-      const before = h.sim.career.dirtyCash;
-      h.press('interact');
-      const held = h.sim.items.find((i) => i.kind === 'cash_dirty' && i.holderId === me.id && !i.consumed);
-      expect(held?.value === paid, 'picking it up should put the wallet in your hands');
-      const second = { ...wallet, id: 'wallet_test', value: 90, holderId: null, consumed: false, pos: { ...me.pos } };
-      h.sim.items.push(second);
-      h.press('interact');
-      expect(held.value === paid + 90 && second.consumed, 'a second wallet should merge into the bundle in hand');
-      expect(me.slots.filter((id) => h.sim.items.find((i) => i.id === id)?.kind === 'cash_dirty').length === 1, 'one bundle, one slot');
-      expect(h.sim.career.dirtyCash === before, 'picked-up cash stays physical until stashed');
-
-      // with every slot taken (gun, cash, something else), a wallet still joins the cash in hand
-      const extra = { ...second, id: 'hands_full_test', kind: 'cyber_stash' as const, value: 1, holderId: me.id, consumed: false };
-      h.sim.items.push(extra);
-      me.slots[me.slots.indexOf(null)] = extra.id;
-      expect(!me.slots.includes(null), 'all three hand slots should be full');
-      const third = { ...second, id: 'wallet_full_hands', value: 120, holderId: null, consumed: false, pos: { x: me.pos.x + 0.8, y: me.pos.y, z: me.pos.z } };
-      h.sim.items.push(third);
-      const had = held.value;
-      h.press('interact');
-      expect(third.consumed && held.value === had + 120, 'with full hands the $120 wallet should merge into the bundle, which is now $' + held.value);
     },
   },
   {
@@ -143,16 +120,16 @@ export const holdUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
 
       me.activeSlot = me.slots.findIndex((id) => h.sim.items.find((i) => i.id === id)?.kind === 'sidearm');
       h.wait(0.2, AIM);
+      const beforeFirst = h.sim.career.cleanCash;
       takeWallet(h);
-      expect(wallets(h).length === 1 && person.robbed, 'the first robbery should pay');
+      expect(h.sim.career.cleanCash > beforeFirst && person.robbed, 'the first robbery should pay');
 
-      const made = () => h.sim.items.filter((i) => i.kind === 'cash_dirty').length;
-      const before = made();
+      const afterFirst = h.sim.career.cleanCash;
       standAhead(h, 2.5);
       h.wait(0.3, AIM);
       expect(stateOf(person) !== 'heldUp', 'someone already robbed should run, not freeze');
       takeWallet(h);
-      expect(made() === before, 'they should not hand over a second wallet');
+      expect(h.sim.career.cleanCash === afterFirst, 'they should not hand over a second wallet');
     },
   },
   {

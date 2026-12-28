@@ -126,7 +126,7 @@ export const SITES: Site[] = [
     nodes: {
       street_parking: { x: -14, baseY: 0, z: -102, yaw: Math.PI / 2 },
       hospital_dropoff: { x: -14, baseY: 0, z: -86, yaw: Math.PI / 2 },
-      dead_drop: { x: -11, baseY: 0, z: -80, yaw: 0 },
+      dead_drop: { x: -43, baseY: 0, z: -74, yaw: Math.PI },
       cab_stand: { x: -14, baseY: 0, z: -76, yaw: 0 },
     },
   },
@@ -146,7 +146,7 @@ export const SITES: Site[] = [
       sedan_parking: { x: 38, baseY: 0, z: -68, yaw: Math.PI },
       /** Street outside the ground-floor entrance, lined up with the ramp to deck 1 (review drives, #30) */
       drive_in: { x: 26, baseY: 0, z: -46, yaw: Math.PI },
-      dead_drop: { x: 35, baseY: 0, z: -54.5, yaw: 0 },
+      dead_drop: { x: 63, baseY: 0, z: -55, yaw: Math.PI },
     },
   },
   {
@@ -155,7 +155,7 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       loading_dock: { x: 144, baseY: 0, z: 12, yaw: 0 },
-      dead_drop: { x: 140, baseY: 0, z: 12, yaw: 0 },
+      dead_drop: { x: 181, baseY: 0, z: 16, yaw: Math.PI / 2 },
     },
   },
   {
@@ -192,7 +192,7 @@ export const SITES: Site[] = [
     tierHint: 'exterior',
     nodes: {
       bank_fishing: { x: 14, baseY: 0, z: 106, yaw: Math.PI },
-      dead_drop: { x: 14, baseY: 0, z: 110, yaw: 0 },
+      dead_drop: { x: 16, baseY: 0, z: 164, yaw: 0 },
       cab_stand: { x: 14, baseY: 0, z: 114, yaw: 0 },
     },
   },
@@ -203,7 +203,7 @@ export const SITES: Site[] = [
     nodes: {
       pier_fishing: { x: 24, baseY: 0, z: 70, yaw: 0 },
       cab_stand: { x: 24, baseY: 0, z: 62, yaw: 0 },
-      dead_drop: { x: 24, baseY: 0, z: 57.5, yaw: 0 },
+      dead_drop: { x: 34, baseY: 0, z: 29, yaw: 0 },
       freight_stop: { x: 24, baseY: 0, z: 48, yaw: 0 },
     },
   },
@@ -212,7 +212,7 @@ export const SITES: Site[] = [
     district: 'Chrome Alley',
     tierHint: 'exterior',
     nodes: {
-      dead_drop: { x: -49, baseY: 0, z: 13, yaw: Math.PI / 2 },
+      dead_drop: { x: -60, baseY: 0, z: 28, yaw: 0 },
       cab_stand: { x: -14, baseY: 0, z: 6, yaw: 0 },
     },
   },

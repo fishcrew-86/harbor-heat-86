@@ -23,7 +23,7 @@ const COLLECT_M = 5;
 const ADRIFT_M = 40;
 
 const TOOL_NAMES: Record<UtilityToolId, string> = {
-  rod: 'Fishing Rod', mask: 'Ski Mask', lockpick: 'Lockpick', keycard: 'Keycard', jammer: 'Jammer', drill: 'Drill', cutters: 'Wire Cutters',
+  rod: 'Fishing Rod', mask: 'Ski Mask', lockpick: 'Lockpick', keycard: 'Keycard', jammer: 'Jammer', drill: 'Drill', cutters: 'Wire Cutters', crowbar: 'Crowbar',
 };
 
 export const isParcel = (item: Pick<ItemEntity, 'kind'> | null | undefined): boolean =>

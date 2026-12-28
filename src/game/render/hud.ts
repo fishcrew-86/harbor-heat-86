@@ -1,3 +1,4 @@
+import './gpsMinimap.css';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
@@ -169,6 +170,7 @@ const BELT_ICONS: Record<UtilityToolId, { name: string; path: string }> = {
   jammer: { name: 'JAM', path: 'M2 6 H10 V11 H2 Z M5.4 1 H6.6 V6 H5.4 Z M3.5 2.5 Q6 0.3 8.5 2.5 L8 3 Q6 1.4 4 3 Z' },
   drill: { name: 'DRILL', path: 'M1 3 H7 V7 H1 Z M3 7 H5 L5.6 11 H2.4 Z M7 4.2 H9 V5.8 H7 Z M9 4.6 H11.5 V5.4 H9 Z' },
   cutters: { name: 'CUT', path: 'M2 1 L6 5 L10 1 L10.6 2 L7 6.2 L9.6 11 L8 11.4 L6 7.4 L4 11.4 L2.4 11 L5 6.2 L1.4 2 Z' },
+  crowbar: { name: 'CROW', path: 'M2 10 L8 4 Q9.5 2.5 11 4 L9.8 5.2 Q9.2 4.6 8.5 5.2 L3.2 10.5 Z M2 10 L1.2 11.2 L2.8 11 L3.2 10.5 Z' },
 };
 
 /**
@@ -226,11 +228,13 @@ export class GameHUD {
   private topLeft: HTMLDivElement;
   private topRight: HTMLDivElement;
   private bottomLeft: HTMLDivElement;
+  readonly gpsCorner = document.createElement('div');
   private bottomRight: HTMLDivElement;
   private promptEl: HTMLDivElement;
   private printerCardEl = document.createElement('div');
   /** Seconds until the Gem Exchange's bell (#558), and the flash and arrow of being shot */
   private storeAlarmEl = document.createElement('div');
+  private lockpickEl = document.createElement('div');
   private hurtEl = document.createElement('div');
   private hurts: number | undefined;
   private keyHints: HTMLDivElement;
@@ -340,6 +344,9 @@ export class GameHUD {
     this.storeAlarmEl.className = 'sr-store-alarm';
     this.hurtEl.className = 'sr-hurt';
     this.root.append(this.hurtEl, this.storeAlarmEl);
+    this.lockpickEl.className = 'sr-lockpick';
+    this.lockpickEl.style.display = 'none';
+    this.root.appendChild(this.lockpickEl);
 
     // Bottom-Left: 3 Physical Hand Slots + Utility Belt
     this.bottomLeft = document.createElement('div');
@@ -349,7 +356,9 @@ export class GameHUD {
     // Bottom-Right: Speedometer / Vehicle Class / Trunk / Chassis
     this.bottomRight = document.createElement('div');
     this.bottomRight.className = 'sr-panel sr-bottom-right';
-    this.root.appendChild(this.bottomRight);
+    this.gpsCorner.className = 'sr-gps-corner';
+    this.gpsCorner.appendChild(this.bottomRight);
+    this.root.appendChild(this.gpsCorner);
 
     // === 1980s BRICK PHONE [P] ===
     this.phoneModal = document.createElement('div');
@@ -589,7 +598,11 @@ export class GameHUD {
     if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE · HEAT COOLS</span>');
     if (snap.career.restedSec > 0) alerts.push(`<span class="sr-tag-neutral">RESTED ${Math.ceil(snap.career.restedSec)}s</span>`);
     if (snap.localAgent.masked) alerts.push('<span class="sr-tag-red">MASKED</span>');
-    if (snap.career.bustedTimer > 0.2) alerts.push(`<span class="sr-tag-red">BUSTED ${Math.round((snap.career.bustedTimer / 3.5) * 100)}%</span>`);
+    // Prominent arrest warning banner (#711)
+    if (snap.career.bustedTimer > 0.2) {
+      const pct = Math.min(100, Math.round((snap.career.bustedTimer / 3.5) * 100));
+      alerts.push(`<span class="sr-tag-red sr-arrest-banner">GETTING ARRESTED — BREAK FREE! ${pct}% <span class="sr-arrest-bar"><i style="width:${pct}%"></i></span></span>`);
+    }
     const stop = snap.policeStop;
     if (stop) {
       const label = stop.carId ? 'VEHICLE SEARCH' : 'POLICE SEARCH';
@@ -868,6 +881,7 @@ export class GameHUD {
           ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
           : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>
         <div class="sr-bar-row"><span>ARMOR</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${hpPct}%"></div></div></div>
+        ${snap.radioSting ? `<div class="sr-radio-sting" style="margin-top:4px;font:700 10px/1.2 var(--hh-ui);color:#fde68a">ON AIR · ${esc(snap.radioSting)}</div>` : ''}
       `);
     } else {
       const hp = Math.round(snap.localAgent.health);
@@ -879,6 +893,28 @@ export class GameHUD {
           <div class="sr-bar-row"><span>HP ${hp}%</span><div class="sr-bar"><div class="sr-bar-fill ${hp <= 35 ? 'sr-fill-red' : 'sr-fill-green'}" style="width:${Math.max(0, Math.min(100, hp))}%"></div></div></div>
         `);
       }
+    }
+
+    // 3-tumbler car lockpick minigame overlay (#723)
+    const lp = snap.carLockpick;
+    if (lp) {
+      this.lockpickEl.style.display = 'flex';
+      const pips = Array.from({ length: lp.totalTumblers }, (_, i) =>
+        `<span class="sr-lp-pip ${i < lp.tumbler ? 'is-done' : ''}"></span>`).join('');
+      const leftPct = Math.max(0, (lp.targetCenter - lp.targetHalf) * 100).toFixed(1);
+      const widthPct = Math.min(100, lp.targetHalf * 200).toFixed(1);
+      const cursorPct = Math.max(0, Math.min(100, lp.cursor * 100)).toFixed(1);
+      setHtml(this.lockpickEl, `
+        <div class="sr-lp-title">LOCKPICKING ${esc(lp.vehicleLabel.toUpperCase())}</div>
+        <div class="sr-lp-pips">${pips}<span class="sr-lp-count">${lp.tumbler}/${lp.totalTumblers}</span></div>
+        <div class="sr-lp-track">
+          <div class="sr-lp-sweet" style="left:${leftPct}%;width:${widthPct}%"></div>
+          <div class="sr-lp-pin" style="left:${cursorPct}%"></div>
+        </div>
+        <div class="sr-lp-help"><kbd>SPACE</kbd>/<kbd>E</kbd> Strike Pin · <kbd>G</kbd> Smash Window (30s Alarm)</div>
+      `);
+    } else {
+      this.lockpickEl.style.display = 'none';
     }
 
     // Live-refresh modals whenever state changes
@@ -1017,9 +1053,8 @@ export class GameHUD {
     const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? bottom : top) - cy) / uy : Infinity;
     const t = Math.min(tx, ty);
     const px = cx + ux * t;
-    const map = host.querySelector('.sr-gps') as HTMLElement | null;
-    const mapRect = map && !map.hidden ? map.getBoundingClientRect() : new DOMRect(-1000, -1000, 0, 0);
-    const py = clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), mapRect);
+    const corner = this.gpsCorner.getBoundingClientRect();
+    const py = clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), corner);
     const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
     this.edgeArrow.classList.remove('sr-edge-pin', 'sr-edge-side', 'sr-edge-pulse');
     this.edgeArrow.style.removeProperty('--pin-scale');
@@ -1170,7 +1205,13 @@ export class GameHUD {
       .sr-slot-num { flex: 0 0 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; border-radius: 2px; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 9.5px/1 var(--hh-ui); }
       .sr-slot-active .sr-slot-num { background: var(--hh-gold); color: #161820; }
 
-      .sr-bottom-right { bottom: 12px; right: 14px; width: 196px; padding: 5px 8px; }
+      .sr-gps-corner {
+        position: absolute; bottom: 12px; right: 14px;
+        display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+        pointer-events: none;
+      }
+      .sr-gps-corner .sr-gps { pointer-events: auto; }
+      .sr-bottom-right { position: relative; width: clamp(196px, 17vw, 230px); padding: 5px 8px; }
       .sr-bottom-right.sr-hp-only { width: 156px; padding: 4px 8px; }
       .sr-veh-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 2px; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.06em; color: var(--hh-dim); text-transform: uppercase; white-space: nowrap; }
       .sr-veh-cap { color: var(--hh-cyan); }
@@ -1179,10 +1220,14 @@ export class GameHUD {
       .sr-unit { font: 600 10px/1 var(--hh-ui); color: var(--hh-dim); }
       .sr-gear { margin-left: auto; font: 700 12px/1 var(--hh-ui); color: var(--hh-cyan); }
       .sr-air-stats { margin-left: auto; font: 600 10px/1 var(--hh-ui); color: var(--hh-cyan); }
-      .sr-bar-row { display: flex; align-items: center; gap: 7px; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-ink); }
+      .sr-bar-row { display: flex; align-items: center; gap: 8px; font: 800 12px/1 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-ink); }
       .sr-bar-row span { white-space: nowrap; }
-      .sr-bar { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14); overflow: hidden; }
+      .sr-bar { position: relative; flex: 1; height: 10px; border-radius: 3px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.18); overflow: hidden; }
       .sr-bar-fill { height: 100%; border-radius: 2px; transition: width 0.08s; }
+      .sr-hp-only { min-width: 178px; padding: 7px 11px; }
+      .sr-arrest-banner { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; font: 800 12px/1 var(--hh-label); letter-spacing: 0.07em; background: rgba(185, 22, 22, 0.96); border: 2px solid #ffd166; box-shadow: 0 3px 12px rgba(0,0,0,0.45); }
+      .sr-arrest-bar { display: inline-block; width: 72px; height: 8px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.45); overflow: hidden; }
+      .sr-arrest-bar i { display: block; height: 100%; background: #ffd166; }
       .sr-fill-green { background: var(--hh-mint); }
       .sr-fill-red { background: var(--hh-red); }
 
@@ -1236,6 +1281,16 @@ export class GameHUD {
       .sr-btn-sm { padding: 4px 7px; font-size: 11px; }
       .sr-btn-gold { background: #ffd23f; color: #1c1030; }
       .sr-store-alarm { position: absolute; top: 116px; left: 50%; transform: translateX(-50%); display: none; align-items: baseline; gap: 12px; background: #8f1712; border-left: 5px solid #ffd166; color: #fff3dd; padding: 5px 16px; font: 800 15px/1 var(--hh-label); letter-spacing: 0.08em; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
+      .sr-lockpick { position: absolute; top: 52%; left: 50%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; gap: 10px; min-width: 310px; padding: 14px 18px; background: rgba(17, 10, 31, 0.96); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); box-shadow: 6px 6px 0 rgba(5,2,10,0.65); z-index: 6; pointer-events: none; }
+      .sr-lp-title { font: 800 13px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-gold); }
+      .sr-lp-pips { display: flex; align-items: center; gap: 6px; }
+      .sr-lp-pip { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.08); }
+      .sr-lp-pip.is-done { background: #52f0b0; border-color: #52f0b0; }
+      .sr-lp-count { margin-left: 6px; font: 700 12px/1 var(--hh-ui); color: var(--hh-ink); }
+      .sr-lp-track { position: relative; width: 260px; height: 22px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.28); overflow: hidden; }
+      .sr-lp-sweet { position: absolute; top: 0; bottom: 0; background: rgba(82,240,176,0.45); border-left: 2px solid #52f0b0; border-right: 2px solid #52f0b0; }
+      .sr-lp-pin { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #ffd15b; box-shadow: 0 0 8px #ffd15b; }
+      .sr-lp-help { font: 600 11px/1.2 var(--hh-ui); color: var(--hh-dim); }
       .sr-store-alarm b { font-size: 30px; min-width: 1.2em; text-align: center; font-variant-numeric: tabular-nums; }
       .sr-hurt { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(190,20,16,0.55) 100%); }
       .sr-hurt i { position: absolute; left: calc(50% - 60px); top: calc(50% - 170px); width: 120px; height: 340px; }

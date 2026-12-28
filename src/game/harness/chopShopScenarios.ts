@@ -72,9 +72,9 @@ export const chopShopScenarios: { name: string; run: (h: AgentHarness) => void }
       const car = inTheYard(h, 'truck');
       const lift = resolveCityPlacementVec3(sim.city, 'chop_outskirts');
       car.pos = { ...lift };
-      const cash = sim.career.dirtyCash;
+      const cash = sim.career.cleanCash;
       h.press('interact');
-      expect(sim.career.dirtyCash > cash && !me.vehicleId, `sold: ${h.observe().prompt}`);
+      expect(sim.career.cleanCash > cash && !me.vehicleId, `sold: ${h.observe().prompt}`);
       expect(Math.hypot(me.pos.x - lift.x, me.pos.z - lift.z) > VEHICLE_ARCHETYPES.truck.length / 2 + 1, 'you stand clear of the car');
       expect(sim.chopLift.car?.archetype === 'truck' && sim.chopLift.raised(sim.chopBusySec) < 0.05, 'it starts on the floor');
       h.wait(6);
