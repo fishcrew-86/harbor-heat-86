@@ -200,10 +200,10 @@ export class StreetOrderRuns implements SimFeatureModule {
     this.remove(order);
     const supplyMult = supplyMultiplier(sim.career.townSupply, sim.career.day, 'street');
     const payout = supplyMult > 1 ? Math.round((paid.payoutDirty * supplyMult) / 10) * 10 : paid.payoutDirty;
-    sim.career.dirtyCash += payout;
+    sim.career.cleanCash += payout;
     this.repin();
     saveCareerToStorage(sim.career);
-    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}: +${money(payout)} Dirty Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}${supplyMult > 1 ? ' (supply boost)' : ''}`, 'success');
+    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}: +${money(payout)} Clean Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}${supplyMult > 1 ? ' (supply boost)' : ''}`, 'success');
   }
 
   /** What [E] does here for an order: hand over a package you have with you, or pick one up */

@@ -36,10 +36,12 @@ import { keepCockpitsDry } from './boatMesh';
 import { tunnelFootprints } from '../sim/belowGround';
 import { addTunnelArt, drawsTunnel } from './tunnelArt';
 import { buildTunnels, holesInPaint, openingEdges, roundOpenings } from './tunnelMeshes';
+import { createAgentRig } from './entityMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
 import { addConstructionSiteArt, drawsWorks } from './constructionSiteArt';
+import { buildGarbageBinGroups } from './garbageTruckMesh';
 import { buildAsciiBillboards } from './asciiBillboard';
 import { extractInteriorDetails, updateInteriorVisibility, type InteriorCullVolume } from './interiorCuller';
 import { STAIR_RAIL_HEIGHT, STAIR_RAIL_INSET } from '../sim/rampSides';
@@ -81,6 +83,8 @@ export interface BuiltCityScene {
   updateProps: (bodies: readonly PropFallState[]) => void;
   /** Hide street litter patches that have been scooped into a garbage bag */
   updateLitter: (collectedIds: readonly string[]) => void;
+  /** Toggle full-bag tops on city garbage containers emptied by the Garbage Truck (#725) */
+  updateGarbageBins: (collectedBinIds: readonly string[], activeBinId?: string) => void;
   /** Cullable interior detail groups kept separate from outer static batching */
   interiorGroups: THREE.Group[];
   /** Toggle interior detail groups based on distance from the camera to each building AABB */
@@ -1187,6 +1191,17 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   if (city.terrain) {
     addHeightfield(root, city.terrain, city);
     if (city.tunnels) root.add((tunnels = buildTunnels(city.tunnels)));
+    // Visible Fence buyer NPC stationed at the underground tunnel Fence truck (#712)
+    if (city.placements.tunnel_truck) {
+      const site = city.sites.find((s) => s.id === city.placements.tunnel_truck!.siteId);
+      const node = site?.nodes[city.placements.tunnel_truck!.nodeId];
+      if (node) {
+        const buyer = createAgentRig(0x2a2420, 0x8f2d26);
+        buyer.root.position.set(node.x, node.baseY, node.z);
+        buyer.root.rotation.y = node.yaw ?? 0;
+        root.add(buyer.root);
+      }
+    }
   } else {
     const cityDepth = city.canalMinZ - (-city.worldHalfZ - 20);
     const cityGround = new THREE.Mesh(new THREE.BoxGeometry(fullW, 2.4, cityDepth), flatMat(0x9a9992, 0.94, 0.02));
@@ -1456,7 +1471,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(ring);
     nodeRings.push(ring);
 
-    if (fn.kind === 'recycling') {
+    if (fn.kind === 'recycling' && fn.id === 'recycle_outskirts') {
       // City Hall community-service signboard on two posts
       const postMat = flatMat(0x3f4650);
       if (!streetArt.serviceBoard(fn.x, fn.baseY, fn.z - 3.4)) for (const side of [-1, 1]) {
@@ -1618,7 +1633,9 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   streetArt.build(root);
-  addConstructionSiteArt(root);
+  const csLitterGroups = addConstructionSiteArt(root);
+  const garbageBinGroups = buildGarbageBinGroups();
+  for (const g of garbageBinGroups.values()) root.add(g);
   if (tunnels) {
     addTunnelArt(root, tunnels, city);
     holesInPaint(root, city.tunnels!, ['works-ground-light', 'works-tracks']);
@@ -1705,6 +1722,16 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     for (const [id, g] of dressing.litterGroups) {
       g.visible = !set.has(id);
     }
+    for (const [id, g] of csLitterGroups) {
+      g.visible = !set.has(id);
+    }
+  };
+  const updateGarbageBins = (collectedBinIds: readonly string[], activeBinId?: string) => {
+    const set = new Set(collectedBinIds);
+    for (const [id, g] of garbageBinGroups) {
+      const fullBag = g.getObjectByName('full_bag');
+      if (fullBag) fullBag.visible = !set.has(id) && id !== activeBinId;
+    }
   };
 
   return {
@@ -1715,10 +1742,11 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     billboardGroup: asciiBillboards.group,
     billboardScreens: asciiBillboards.screens,
     dynamicRoots: [waypointPad],
-    comeAndGo: [waypointPad, ...nodeRings, ...dressing.litterGroups.values()],
+    comeAndGo: [waypointPad, ...nodeRings, ...dressing.litterGroups.values(), ...csLitterGroups.values(), ...garbageBinGroups.values()],
     updateBillboards: asciiBillboards.update,
     updateProps,
     updateLitter,
+    updateGarbageBins,
     interiorGroups: interiorVolumes.map((v) => v.group),
     updateInteriors: (cameraPos, maxDistance) => updateInteriorVisibility(interiorVolumes, cameraPos, maxDistance),
     hideoutBooms: hideoutDressing.booms,
