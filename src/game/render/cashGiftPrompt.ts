@@ -69,7 +69,7 @@ function body(v: CashPromptView): string {
   const chips = v.steps.map((s, i) =>
     `<button data-act="pick:${i}" class="cg-amt${i === v.step ? ' is-on' : ''}${s.affordable ? '' : ' is-short'}"><kbd>${i + 1}</kbd>${usd(s.amount)}</button>`).join('');
   return `<div class="cg-card${v.dirty ? ' is-dirty' : ''}">
-    <div class="cg-head"><span>GIVE CASH</span><b>${esc(v.friendName)}</b></div>
+    <div class="cg-head"><span>GIVE CASH TO</span><b>${esc(v.friendName)}</b></div>
     <div class="cg-kind">
       <button data-act="dirty:0" class="cg-clean${v.dirty ? '' : ' is-on'}">CLEAN <b>${usd(v.clean)}</b></button>
       <button data-act="dirty:1" class="cg-dirty${v.dirty ? ' is-on' : ''}">DIRTY <b>${usd(v.dirtyCash)}</b></button>
