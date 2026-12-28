@@ -318,9 +318,11 @@ export class BurnerPhone {
         ['Loan Shark Debt', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
+      const raidPct = Math.min(100, c.exposure * 6 + (c.heat >= 5 ? 30 : 0));
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
+        + `<p>Hideout raid chance today: <b>${raidPct}%</b> (Exposure ${c.exposure}).</p>`
         + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. </p><p>Exposure: what the police know about you. Seized goods raise it, even masked. The higher it is, the likelier a hideout raid. A legal job or a quiet day takes 1 off.</p>';
     } else if (app === 'Texts') {
       const hour = townHours(s.townClock);

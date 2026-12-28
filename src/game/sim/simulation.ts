@@ -789,6 +789,7 @@ export class GameSimulation {
     this.policeStop = null;
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = this.shovedUntil = 0;
     this.activeHeist = null;
+    this.freightLastIntegrity.clear();
     this.suppressedAutoOpenTrunkId = null;
     this.players.clear();
     const loaded = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
@@ -4987,6 +4988,7 @@ export class GameSimulation {
 
   private readonly coolerKnocks = new KnockMeter();
   private readonly lootAdvice = new LootAdvice();
+  private freightLastIntegrity: Map<string, number> = new Map();
 
   private stepFreight(local: AgentState, dt: number) {
     const job = this.career.activeFreightJob;
@@ -5024,6 +5026,20 @@ export class GameSimulation {
         cargo[0].freightIntegrity = left;
         const worst = left > LOWEST_CONDITION ? '' : '. More knocks won\'t cut the pay';
         if (left < before) this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(left)}% intact${worst}`, 'alert');
+      }
+    } else if (offer.cargo === 'fragile' || offer.cargo === 'hazard') {
+      for (const item of cargo) {
+        const integrity = Math.round(item.freightIntegrity ?? 100);
+        const prev = this.freightLastIntegrity.get(item.id) ?? 100;
+        if (integrity < prev) {
+          this.freightLastIntegrity.set(item.id, integrity);
+          this.sandbox.pushEvent(
+            offer.cargo === 'fragile'
+              ? `GLASS RATTLED! ${integrity}% intact — fragile cargo takes double damage.`
+              : `SOLVENTS SLOSHED! ${integrity}% intact${integrity < 75 ? ' — below 75% adds +1 Heat on delivery!' : ''}.`,
+            'alert'
+          );
+        }
       }
     }
     if (loaded) job.traveled = (job.traveled ?? 0) + Math.abs(vehicle.speed) * dt;

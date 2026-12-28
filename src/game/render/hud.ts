@@ -773,8 +773,9 @@ export class GameHUD {
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
 
     const exposure = snap.career.exposure;
+    const raidPct = Math.min(100, exposure * 6 + (heat >= 5 ? 30 : 0));
     const extraRows = [
-      exposure > 0 ? `<div class="sr-meta-row ${exposure >= 6 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>` : '',
+      exposure > 0 || heat >= 5 ? `<div class="sr-meta-row ${exposure >= 6 || raidPct >= 30 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX} · ${raidPct}% RAID</b></div>` : '',
       inCurfew(hour) ? `<div class="sr-meta-row sr-meta-curfew"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-meta-row sr-meta-hot"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
       openStash > 0 ? `<div class="sr-meta-row"><span>STASH OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
