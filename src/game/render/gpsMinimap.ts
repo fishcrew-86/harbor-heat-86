@@ -1,5 +1,5 @@
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
-import { clampToEdge, type CrewMarker } from './crewMarkers';
+import { clampToEdge, crewDestinations, type CrewMarker } from './crewMarkers';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
@@ -576,7 +576,10 @@ export class GpsMinimap {
     onFoot = false): void {
     const { canvas, context: ctx, city } = this;
     this.crew = crew;
-    if (this.open) this.directory.sync(waypoint);
+    if (this.open) {
+      this.directory.sync(waypoint);
+      this.directory.setCrew(crewDestinations(crew));
+    }
     this.crewKey.hidden = !crew.length;
     this.own = vans && !this.open ? [] : own;
     this.ownHits = [];
@@ -1008,9 +1011,31 @@ export class GpsMinimap {
       ctx.fillText(label, best.left + 5, best.top + 12.5);
     }
     // pins last, so nobody's arrow hides them
-    for (const { pin, color } of this.crew) {
+    for (const { pin, color, label } of this.crew) {
       const at = pin && spot(pin, 30);
       if (!at) continue;
+      // whose pin it is, above its head, or beside it where that is taken
+      ctx.font = `700 ${this.open ? 12 : 11}px system-ui, sans-serif`;
+      const w = ctx.measureText(label).width + 8, h = this.open ? 16 : 14;
+      const tag = (left: number, top: number): Rect => ({ left, top, right: left + w, bottom: top + h });
+      const around = [
+        tag(at.x - w / 2, at.y - 28 - h), tag(at.x + 10, at.y - 17 - h / 2), tag(at.x - 10 - w, at.y - 17 - h / 2), tag(at.x - w / 2, at.y + 3),
+      ].filter((t) => t.left >= 2 && t.top >= 2 && t.right <= width - 2 && t.bottom <= height - 2);
+      const best = around.find((t) => !overlaps(taken, t)) ?? around[0];
+      if (best) {
+        taken.push(best);
+        ctx.beginPath();
+        ctx.rect(best.left, best.top, w, h);
+        ctx.fillStyle = '#141127';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.stroke();
+        ctx.strokeStyle = '#141127';
+        ctx.fillStyle = color;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(label, best.left + 4, best.bottom - (this.open ? 3.5 : 3));
+      }
       // a map pin with its tip on the spot
       ctx.beginPath();
       ctx.arc(at.x, at.y - 17, 8.5, Math.PI * 0.85, Math.PI * 2.15);

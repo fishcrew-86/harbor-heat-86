@@ -39,3 +39,16 @@ export function clampToEdge(x: number, y: number, width: number, height: number,
   const t = Math.min(1, (cx - inset) / Math.max(1e-6, Math.abs(dx)), (cy - inset) / Math.max(1e-6, Math.abs(dy)));
   return { x: cx + dx * t, y: cy + dy * t, off: t < 1 };
 }
+
+/** A place the GPS directory offers for a friend: their pin, or where they are now (#398) */
+export interface CrewDestination extends Waypoint {
+  color: string;
+}
+
+/** What the GPS directory's Crew list offers: each friend's pin first, then where each friend stands right now. */
+export function crewDestinations(markers: readonly CrewMarker[]): CrewDestination[] {
+  return [
+    ...markers.flatMap(({ pin, color }) => pin ? [{ ...pin, color }] : []),
+    ...markers.map(({ label, pos, color }) => ({ label: `${label} (where they are)`, x: pos.x, z: pos.z, color })),
+  ];
+}
