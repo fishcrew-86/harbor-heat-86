@@ -52,6 +52,9 @@ export const VEHICLE_PASSENGER_SEATS: Record<VehicleArchetypeId, readonly Passen
     seat('front_right', 'Co-Driver', -0.5, 1.04, 1.72, -1.85, 0, 1.45),
     seat('rear_jump', 'Middle Seat', 0, 1.04, 1.72, -1.85, 0, 0.65),
   ],
+  garbage_truck: [
+    seat('front_right', 'Co-Driver', -0.5, 1.04, 1.72, -1.85, 0, 1.45),
+  ],
   pickup: [
     seat('front_right', 'Shotgun', -0.42, 0.76, -0.02, -1.7, 0, -0.1),
   ],

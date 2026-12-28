@@ -93,7 +93,7 @@ export function createInitialCareerState(bayIndex = 1): CareerEconomyState {
     storedGear: [],
     loosePrinters: [],
     guns: null,
-    utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
+    utilityBelt: { mask: true, lockpick: true, keycard: false, jammer: false, drill: false, rod: false, cutters: false, crowbar: false },
     storedRoadCars: {},
     roadKey: 'spawn_player_sedan',
     vehicleCondition: {},
@@ -733,27 +733,16 @@ export function buyFrontBusiness(state: CareerEconomyState, city: CityConfig, fr
   if (state.ownedFrontIds.includes(frontId)) return { ok: false, msg: 'Already owned.' };
   const fb = city.frontBusinesses.find((f) => f.id === frontId);
   if (!fb) return { ok: false, msg: 'Front not found.' };
-  const dirtyPrice = fb.costClean * FIRST_FRONT_DIRTY_MULTIPLIER;
-  let paid: ReturnType<typeof payClean> | 'Dirty Cash' = null;
   if (payWith === 'dirty') {
-    if (state.ownedFrontIds.length > 0) return { ok: false, msg: 'Dirty Cash purchase is only available for your first front.' };
-    if (state.dirtyCash < dirtyPrice) return { ok: false, msg: `Need $${dirtyPrice.toLocaleString()} Dirty Cash for your first front.` };
-    paid = 'Dirty Cash';
-  } else if (payWith === 'clean') {
-    paid = payClean(state, fb.costClean);
-  } else {
-    // with no front yet there is no way to clean money, so the first one can be bought dirty at 3x (#21)
-    paid = payClean(state, fb.costClean) ?? (state.ownedFrontIds.length === 0 && state.dirtyCash >= dirtyPrice ? 'Dirty Cash' : null);
+    return { ok: false, msg: 'Dirty Cash cannot be spent — clean it at the Casino or a Front first.' };
   }
+  const paid = payClean(state, fb.costClean);
   if (!paid) {
     return {
       ok: false,
-      msg: state.ownedFrontIds.length === 0
-        ? `Need $${fb.costClean.toLocaleString()} Clean Cash (or $${dirtyPrice.toLocaleString()} Dirty Cash for your first front).`
-        : `Need $${fb.costClean.toLocaleString()} Clean Cash.`,
+      msg: `Need $${fb.costClean.toLocaleString()} Clean Cash. Dirty Cash cannot be spent — clean it at the Casino or a Front.`,
     };
   }
-  if (paid === 'Dirty Cash') state.dirtyCash -= dirtyPrice;
   state.ownedFrontIds.push(fb.id);
   saveCareerToStorage(state);
   return { ok: true, msg: `Purchased ${fb.name} (paid from ${paid})! Launder Dirty Cash at ${Math.round(fb.launderRate * 100)}% efficiency.` };
