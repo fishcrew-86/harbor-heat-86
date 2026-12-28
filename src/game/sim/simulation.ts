@@ -157,7 +157,7 @@ import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
 import { baitShopPrompt, pressBaitShop } from './baitShop';
-import { LITTER_BAG, LITTER_PAY, litterBagHint, nearestLitter } from './litter';
+import { LITTER_BAG, LITTER_PAY, litterBagHint } from './litter';
 import { StoreRobbery } from './storeRobbery';
 import type { StoreState } from './storeHeist';
 import { computeBotVehicleInput, driveToLane, inspectionChance, unwedge } from './botAI';
@@ -4452,7 +4452,7 @@ export class GameSimulation {
       } else if (held && held.kind === 'garbage_bag') {
         const count = held.trashCount ?? 0;
         if (count <= 0) {
-          this.sandbox.pushEvent(`Bag is empty. Pick up litter from the sidewalks with [E].${this.litterNear(local)}`, 'info');
+          this.sandbox.pushEvent(`Bag is empty. Pick up litter from the sidewalks with [E].`, 'info');
           return;
         }
         local.slots[local.activeSlot] = null;
@@ -4477,7 +4477,7 @@ export class GameSimulation {
         this.items.push(freeBag);
         if (giveItemToAgent(local, freeBag)) {
           local.activeSlot = local.slots.indexOf(freeBag.id); // litter only goes in the bag you hold
-          this.sandbox.pushEvent(`Fill the bag with litter from the sidewalks, up to ${LITTER_BAG} pieces, and bring it back.${this.litterNear(local)}`, 'success');
+          this.sandbox.pushEvent(`Fill the bag with litter from the sidewalks, up to ${LITTER_BAG} pieces, and bring it to City Hall or the Recycling Plant.`, 'success');
           return;
         }
       }
@@ -5665,11 +5665,6 @@ export class GameSimulation {
   private litterDesk(local: AgentState) {
     const from = (n: { x: number; z: number }) => distXZ(local.pos, { x: n.x, y: 0, z: n.z });
     return this.city.freightNodes.filter((n) => n.kind === 'recycling').sort((a, b) => from(a) - from(b))[0];
-  }
-
-  private litterNear(local: AgentState): string {
-    const near = nearestLitter(this.city, local.pos, this.collectedLitterIds);
-    return near ? ` Nearest: ${near}.` : '';
   }
 
   private isHoldingKind(agent: AgentState, kind: ItemEntity['kind']): boolean {

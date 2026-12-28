@@ -298,7 +298,7 @@ export class BurnerPhone {
         `<button class="bp-load bp-cab" data-action="cab-${action}"><b>${title}</b><strong>${side}</strong><span>${about}</span></button>`;
       const cabs = c.taxiMedallion
         ? cab('start', 'Night cab', 'Start', 'Sedan or coupe · carry passengers') + cab('wanted', 'Wanted rider', `+${Math.round((WANTED_PAY - 1) * 100)}%`, 'Sedan or coupe · +1 Heat')
-        : cab('buy', 'Drive a cab', money(MEDALLION_PRICE), 'Buy the license once · any sedan or coupe');
+        : cab('buy', 'Drive a cab', `Buy ${money(MEDALLION_PRICE)}`, 'One license for good · any sedan or coupe');
       const fleet = c.aiFleetCount || [...c.placedHideoutItems, ...c.placeableInventory].some((i) => i.kind === 'fleet_screen')
         ? 'Your vans: hire them and pick their routes on the Fleet Screen at home.'
         : `Hire drivers: order a Fleet Screen on your laptop · ${money(ITEM_TEMPLATES.fleet_screen.value)}`;
