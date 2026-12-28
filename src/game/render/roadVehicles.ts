@@ -74,6 +74,17 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
+  if (kind === 'truck') {
+    // Solid rear chassis skirt backing behind tail lights, turn signals, and license plate (#704)
+    const rearSkirt = new THREE.Mesh(
+      new THREE.BoxGeometry(2.12, 0.36, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.78, metalness: 0.15 }),
+    );
+    rearSkirt.position.set(0, 0.84, -2.69);
+    rearSkirt.castShadow = true;
+    rearSkirt.receiveShadow = true;
+    bodyGroup.add(rearSkirt);
+  }
 
   // the cruiser is black and white whatever colour it was spawned with
   const chassisMat = flat(kind === 'police' ? 0x16181d : v.color, 0.38, 0.2);

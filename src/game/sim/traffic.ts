@@ -9,6 +9,7 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x-a.x)*t, z: a.z + (b.z-a.z)*t });
 const GAP = 6; // centre to centre for a stopped queue
 const BRAKE = 5;
+const EMERGENCY_BRAKE = 16;
 const REQUEST_AFTER = 3; // Ask for a crossing gap when a blocked driver first tries another exit.
 const REQUEST_SECONDS = 10;
 const PATIENCE = 10; // s at the line, after which a driver asks for both crossings of a turn, without a break
@@ -185,7 +186,21 @@ export class TrafficFleet {
       if (closing < 0) {
         player.vel.x -= closing*nx;
         player.vel.z -= closing*nz;
-        player.speed = player.vel.x*ax + player.vel.z*az;
+        // Off-center hard contacts deflect yaw, brake the struck ambient car, and flash impact (#704)
+        // Straight-on contacts preserve bumper speed matching (#296).
+        if (-closing > 2.5) {
+          const hitX = (player.pos.x + car.pos.x) * 0.5 - player.pos.x;
+          const hitZ = (player.pos.z + car.pos.z) * 0.5 - player.pos.z;
+          const cross = hitZ * (-closing * nx) - hitX * (-closing * nz);
+          if (Math.abs(cross) > 0.2) {
+            player.yaw += Math.max(-0.28, Math.min(0.28, cross * 0.014));
+          }
+          const carPush = (closing * nx) * Math.sin(car.yaw) + (closing * nz) * Math.cos(car.yaw);
+          car.speed = Math.max(0, car.speed + carPush * 0.55);
+          car.braking = true;
+        }
+        if (-closing > 4.5) player.impactFlash = Math.max(player.impactFlash, 0.6);
+        player.speed = player.vel.x*Math.sin(player.yaw) + player.vel.z*Math.cos(player.yaw);
       }
     }
   }
@@ -463,8 +478,13 @@ export class TrafficFleet {
       car.previous.z = car.pos.z;
       car.previous.yaw = car.yaw;
       car.braking = target < car.speed - 0.01 || gap < 0.1;
+      const prevSpeed = car.speed;
       car.speed += Math.max(-BRAKE*dt, Math.min(3*dt, target-car.speed));
-      car.speed = Math.min(car.speed, Math.max(0, gap)/dt);
+      // Bound sudden obstacle stops by emergency braking instead of snapping to zero in one tick (#707)
+      const gapLimit = Math.max(0, gap) / dt;
+      if (gapLimit < car.speed) {
+        car.speed = Math.max(gapLimit, Math.max(0, prevSpeed - EMERGENCY_BRAKE * dt));
+      }
       car.s += car.speed * dt;
       car.travel += car.speed * dt;
       if (car.change && car.s >= car.change.start + MERGE) {
