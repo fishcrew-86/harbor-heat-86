@@ -974,7 +974,8 @@ export class GpsMinimap {
       const at = clampToEdge(mapX(p.x), mapZ(p.z), width, height, inset);
       return this.open && at.off ? null : at;
     };
-    // name tags keep clear of the crew's quick calls
+    // the crew's quick calls first, so friends' arrows stay on top of them; name tags keep clear of them
+    this.drawPings(spot);
     for (const { at: where } of this.crewPings) {
       const at = spot(where, 14);
       if (at) taken.push({ left: at.x - 16, top: at.y - 16, right: at.x + 16, bottom: at.y + 16 });
@@ -1033,7 +1034,6 @@ export class GpsMinimap {
       ctx.fillStyle = '#141127';
       ctx.fill();
     }
-    this.drawPings(spot);
   }
 
   /** A quick call: a diamond in the call's colour, ringed in the sender's, with a ring that keeps spreading out from it */
