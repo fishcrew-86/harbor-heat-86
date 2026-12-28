@@ -82,6 +82,22 @@ export interface ShotWire {
   hits: { to: Vec3Wire; solid: boolean }[];
 }
 
+/**
+ * The town's civilian traffic as the game that runs it has it (#764). `age`: how long that traffic has been going (s).
+ * Each car is a row of whole numbers, see src/game/sim/traffic.ts (`TRAFFIC_ROW`).
+ */
+export interface TrafficWire {
+  age: number;
+  cars: number[][];
+}
+
+/** A friend's car ran into a traffic car, in their game: where their car was and how hard it closed (m/s) */
+export interface TrafficBumpWire {
+  id: number;
+  at: Vec3Wire;
+  speed: number;
+}
+
 export interface PersistedPlayerRecord {
   playerId: string;
   name: string;
@@ -162,6 +178,8 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'traffic'; traffic: TrafficWire }
+  | { type: 'traffic_bump'; bump: TrafficBumpWire }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
@@ -204,6 +222,8 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'traffic'; peerId: string; traffic: TrafficWire }
+  | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }

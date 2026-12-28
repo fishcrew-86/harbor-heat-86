@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, TrafficBumpWire, TrafficWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -175,6 +175,34 @@ function validateShot(raw: unknown): ShotWire | null {
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
 
+/** Civilian traffic (#764): 15 cars, 25 at the most a game is asked for, and room to spare */
+const MAX_TRAFFIC = 40;
+/** id, lane, exit, s, speed, flags, lane changed to (+1), where the change began, horn time, two crossings held (+1), room ahead */
+const TRAFFIC_ROW = 12;
+/** The largest each field may be: lanes and crossings by index, distances in cm, speed in cm/s, horn time in 0.1 s */
+const TRAFFIC_MOST = [9_999, 99_999, 63, 1_000_000, 5_000, 7, 99_999, 1_000_000, 99_999, 99_999, 99_999, 10_000];
+
+function validateTraffic(raw: unknown): TrafficWire | null {
+  const t = raw as Record<string, unknown> | null | undefined;
+  if (!t || !isFiniteNum(t.age) || t.age < 0 || t.age > 1e9 || !Array.isArray(t.cars) || t.cars.length > MAX_TRAFFIC) return null;
+  const ids = new Set<number>();
+  for (const row of t.cars) {
+    if (!Array.isArray(row) || row.length !== TRAFFIC_ROW) return null;
+    if (!row.every((n, i) => Number.isInteger(n) && n >= 0 && n <= TRAFFIC_MOST[i])) return null;
+    if (ids.has(row[0])) return null;
+    ids.add(row[0]);
+  }
+  return { age: t.age, cars: (t.cars as number[][]).map((row) => [...row]) };
+}
+
+function validateTrafficBump(raw: unknown): TrafficBumpWire | null {
+  const b = raw as Record<string, unknown> | null | undefined;
+  if (!b || !Number.isInteger(b.id) || (b.id as number) < 0 || (b.id as number) > TRAFFIC_MOST[0] || !isVec(b.at, 10_000)) return null;
+  if (!isFiniteNum(b.speed) || b.speed < 0 || b.speed > 100) return null;
+  const { x, y, z } = b.at;
+  return { id: b.id as number, at: { x, y, z }, speed: b.speed };
+}
+
 const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
 
 function validateTills(raw: unknown): TillsWire | null {
@@ -255,6 +283,14 @@ export function validateClientMessage(
     case 'shot': {
       const shot = validateShot(m.shot);
       return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };
+    }
+    case 'traffic': {
+      const traffic = validateTraffic(m.traffic);
+      return traffic ? { ok: true, msg: { type: 'traffic', traffic } } : { ok: false, error: 'invalid_traffic' };
+    }
+    case 'traffic_bump': {
+      const bump = validateTrafficBump(m.bump);
+      return bump ? { ok: true, msg: { type: 'traffic_bump', bump } } : { ok: false, error: 'invalid_traffic_bump' };
     }
     case 'bridge_smashed': {
       if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };
