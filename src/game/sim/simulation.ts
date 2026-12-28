@@ -4216,7 +4216,7 @@ export class GameSimulation {
         lv.disabled = false;
         lv.isStolen = true;
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Dirty Cash.`, 'success');
+        this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Clean Cash.`, 'success');
         // a line of its own: the screen shows a sale as the payout, not as text
         if (unloaded) this.sandbox.pushEvent('They left your trunk loot on the ground.', 'info');
         return;
@@ -4560,7 +4560,7 @@ export class GameSimulation {
     this.population?.throwOut({ x: pos.x + Math.cos(yaw) * 1.6, y: pos.y, z: pos.z - Math.sin(yaw) * 1.6 }, pos);
     Object.assign(local, { vehicleId: stolen.id, insideBuildingId: null, pos: { ...pos }, yaw, aiming: false });
     const way = this.pinChopShop() ? 'pinned on your map' : 'way there: phone [P], Journal';
-    this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop in the Outskirts pays $${chopPay(stolen).toLocaleString()} Dirty Cash for it · ${way}`, 'gold');
+    this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop in the Outskirts pays $${chopPay(stolen).toLocaleString()} Clean Cash for it · ${way}`, 'gold');
     return true;
   }
 
@@ -4581,7 +4581,7 @@ export class GameSimulation {
         this.sandbox.pushEvent('Bush Plane — [W/S] throttle, [A/D] bank, [↑/↓]/Mouse pitch, [G] air-drop', 'info');
       } else {
         const hot = res.vehicle.isStolen && !isTrafficTheft(res.vehicle);
-        this.sandbox.pushEvent(`Entered ${res.vehicle.label}${hot ? `. The chop shop in the Outskirts pays $${chopPay(res.vehicle).toLocaleString()} Dirty Cash for it` : ''}`, 'info');
+        this.sandbox.pushEvent(`Entered ${res.vehicle.label}${hot ? `. The chop shop in the Outskirts pays $${chopPay(res.vehicle).toLocaleString()} Clean Cash for it` : ''}`, 'info');
         if (res.vehicle.isStolen) this.pinChopShop();
       }
     } else if (res.action === 'exited') {
@@ -5232,7 +5232,7 @@ export class GameSimulation {
         return this.chopShopCooldownSec > 0
           ? `Chop shop busy (${Math.ceil(this.chopShopCooldownSec)}s)`
           : this.career.heat >= CAR_THEFT.refusesAtHeat ? 'Chop shop: too hot. Lose the cops first'
-            : `[E] Sell ${lv.label} to the Chop Shop (+$${chopPay(lv).toLocaleString()} Dirty Cash)`;
+            : `[E] Sell ${lv.label} to the Chop Shop (+$${chopPay(lv).toLocaleString()} Clean Cash)`;
       }
       const [bay] = this.screens.stations(local);
       if (bay) return this.screens.prompt(bay);

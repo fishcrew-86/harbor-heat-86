@@ -2,6 +2,7 @@ import { createInitialCareerState, buyFrontBusiness } from '../modes/economy';
 import { gambleDirtyCash } from '../modes/casinoGamble';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { HARBOR_CITY } from '../data/harborCity';
+import { checkout, offers } from '../sim/storefront';
 import type { AgentHarness } from './agentHarness';
 import { StickUps } from '../sim/stickUp';
 
@@ -20,6 +21,9 @@ export const economyAndShopsScenarios: { name: string; run: (h: AgentHarness) =>
       const frontId = HARBOR_CITY.frontBusinesses[0].id;
       expect(!buyFrontBusiness(c, HARBOR_CITY, frontId, 'dirty').ok, 'dirty cash must not buy a front');
       expect(!buyFrontBusiness(c, HARBOR_CITY, frontId).ok, 'auto payment must not fall back to dirty cash');
+      const medPrinter = offers(c, [], false).find((o) => o.product === 'printer_medium')!;
+      expect(!medPrinter.dirty && Boolean(checkout(c, medPrinter)?.includes('Clean Cash')) && !c.order && c.dirtyCash === 50000,
+        'dirty cash alone must not buy restricted storefront items (printer_medium)');
 
       const dirty = () => c.dirtyCash;
       const clean = () => c.cleanCash;
