@@ -10,6 +10,8 @@ export const MAX_CONNECTIONS = 32;
 export const WRONG_CODE_MS = 1000;
 /** Who connects and says nothing is sent away */
 export const HELLO_MS = 10_000;
+/** Every player hears from the server at least this often. The game gives up on a line that stays silent for longer (net/crewLink.ts). */
+export const BEAT_MS = 4000;
 const KEY_RE = /^[a-f0-9]{32}$/;
 
 export interface Wire {
@@ -104,6 +106,12 @@ export class CrewHost {
         playerId = id;
         state = 'in';
         this.playing.set(id, { client, wire });
+        const beat = () => {
+          if (this.playing.get(id)?.client !== client) return;
+          wire.send({ type: 'beat' });
+          this.later(beat, BEAT_MS);
+        };
+        this.later(beat, BEAT_MS);
       },
       gone: () => {
         if (state === 'gone') return;

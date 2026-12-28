@@ -7,6 +7,7 @@ import { createServer } from 'vite';
 import type { CommandResponse, HarnessCommand } from '../commands';
 import type { VehicleArchetypeId } from '../../data/types';
 import { HARBOR_CITY } from '../../data/harborCity';
+import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
 import { fishingSpots } from '../../sim/fishing';
@@ -18,6 +19,7 @@ import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
  *   npm run record -- freight           # -> agent-captures/video/freight.webm
  *   npm run record -- freight --headed
  *   npm run record -- jumps --fps60 --clip --gpu   # the crew sedan off each stunt ramp (jump feel)
+ *   npm run record -- camera --fps60 --clip --stills=<dir>   # camera framing beats (#30): pole, wall, pickup, trunk, drive
  *   npm run record -- jumps --fps60 --clip --only=ramp_plaza:chase   # one jump, one view
  *   npm run record -- doors --hour=8   # time of day at the start (the clock keeps running)
  *   npm run record -- freight --stills=agent-captures/stills   # also save PNG frames at the key beats
@@ -70,7 +72,7 @@ class Driver {
   public frameN = 0;
   /** In --clip mode frames are only captured while this is on (loops switch it with rec()). */
   private capture = !CLIP;
-  constructor(private page: Page, private stillsDir: string | null = null, private videoPipe: VideoPipe | null = null) {}
+  constructor(public readonly page: Page, private stillsDir: string | null = null, private videoPipe: VideoPipe | null = null) {}
 
   /** Start/stop capturing frames (only matters with --clip; otherwise every frame is captured). */
   rec(on: boolean): void {
@@ -916,7 +918,250 @@ async function nightCheckpoint(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
+/**
+ * Camera framing (#30), each beat staged the same way on any build so before/after captures match. pole: a
+ * street lamp on the lens-to-player line, standing and walking past it; wall: walking along a building face;
+ * pickup: walking up to a freight pallet and lifting it; trunk: loading it into the van's open doors; drive: the
+ * van from rest to speed down the longest straight road. Every spot comes from map data.
+ */
+async function camera(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const press = (button: 'interact' | 'enter_exit') => d.run({ cmd: 'press', button });
+  const obs = async () => (await d.run({ cmd: 'observe' })).obs!;
+  const tp = (x: number, z: number, yaw: number) => d.run({ cmd: 'cheat', teleport: { x, z, yaw } });
+  const city = HARBOR_CITY;
+  const road = city.roads.filter((r) => r.orientation === 'ns' && !r.surface && !r.shape).sort((a, b) => b.depth - a.depth)[0];
+  const kerbLamp = (p: { asset: string; x: number; z: number }) => p.asset === 'street_lamp' && Math.abs(Math.abs(p.x - road.x) - road.width / 2) < 2 && Math.abs(p.z - road.z) < road.depth / 2 - 30;
+  const lamp = streetLayout(city).props.find(kerbLamp)!;
+  const side = Math.sign(lamp.x - road.x); // the sidewalk side of the road
+  const walk = side > 0 ? 0 : Math.PI; // walking this way the lens rides over the shoulder on the lamp's side
+  const dirZ = Math.cos(walk);
+  if ((await obs()).vehicle) await press('enter_exit');
+  await d.wait(0.5);
+
+  // pole: standing just past the lamp (the pole on the sight line), then walking past it
+  await d.caption('Thin props: a lamp pole on the sight line');
+  await tp(lamp.x + side * 0.55, lamp.z + dirZ * 2.3, walk);
+  await d.wait(1.6);
+  d.rec(true);
+  await d.wait(0.5);
+  await d.still('pole_static');
+  d.rec(false);
+  await tp(lamp.x + side * 0.55, lamp.z - dirZ * 3.5, walk);
+  await d.wait(1.6);
+  d.rec(true);
+  await d.hold({ throttle: 1 }, 1.9);
+  await d.still('pole_walk');
+  await d.hold({ throttle: 1 }, 1.6);
+  d.rec(false);
+  log.push(`pole: ${lamp.id}`);
+
+  // wall: the nearest long building face on the lamp's side of the road, the player 0.8 m from it, walking along it
+  const faceX = (b: (typeof city.buildings)[number]) => b.x - side * b.width / 2;
+  const wall = city.buildings
+    .filter((b) => b.depth > 16 && b.baseY < 0.5 && (faceX(b) - lamp.x) * side > 1.5)
+    .sort((a, b) => Math.abs(faceX(a) - lamp.x) + Math.abs(a.z - lamp.z) * 0.2 - Math.abs(faceX(b) - lamp.x) - Math.abs(b.z - lamp.z) * 0.2)[0];
+  if (wall) {
+    await d.caption('Walking along a wall');
+    await tp(faceX(wall) - side * 0.8, wall.z - dirZ * (wall.depth / 2 - 3), walk);
+    await d.wait(1.6);
+    d.rec(true);
+    await d.wait(0.5);
+    await d.still('wall_static');
+    await d.hold({ throttle: 1 }, 2.5);
+    await d.still('wall_walk');
+    d.rec(false);
+    log.push(`wall: ${wall.id}`);
+  } else log.push('wall: none found');
+
+  // the van for the pickup and the drive: spawned on the open road, boarded there
+  await tp(road.x - side * 2, road.z, walk);
+  await d.wait(0.5);
+  const vanId = ((await d.run({ cmd: 'cheat', giveVehicle: 'van' })).result as string[])[0].replace('vehicle:', '');
+  const boarded = await d.goto(vanId, { radius: 3.6, maxSec: 20 });
+  await press('enter_exit');
+  await d.wait(0.6);
+  if ((await obs()).vehicle?.id !== vanId) throw new Error(`could not board the van (${boarded})`);
+
+  // pickup: the van parked 7 m from the pallet with its rear doors toward it, the player 4.5 m from the pallet
+  await d.run({ cmd: 'menu', action: 'accept_freight' });
+  const jobNext = (await obs()).job?.next;
+  const pickup = city.freightNodes.find((n) => n.id === jobNext);
+  if (pickup) {
+    const clear = (x: number, z: number) => !city.buildings.some((b) => Math.abs(x - b.x) < b.width / 2 + 2 && Math.abs(z - b.z) < b.depth / 2 + 2);
+    const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const [vx, vz] = dirs.find(([x, z]) => [4, 7, 10].every((k) => clear(pickup.x + x * k, pickup.z + z * k))) ?? dirs[0];
+    await d.placeCar(pickup.x + vx * 7.5, pickup.baseY, pickup.z + vz * 7.5, Math.atan2(vx, vz));
+    await d.wait(0.6);
+    await press('enter_exit');
+    await d.wait(0.4);
+    const [px, pz] = clear(pickup.x - vz * 4.5, pickup.z + vx * 4.5) ? [-vz, vx] : [vz, -vx];
+    await tp(pickup.x + px * 4.5, pickup.z + pz * 4.5, Math.atan2(-px, -pz));
+    await d.caption('Walking up to the pallet');
+    await d.wait(1.6);
+    d.rec(true);
+    await d.wait(0.4);
+    await d.still('pickup_approach');
+    const pallet = (await obs()).nearby.items.find((i) => i.kind === 'freight_pallet');
+    if (!pallet) throw new Error('pallet not found at pickup');
+    log.push(`walk to pallet: ${await d.goto(pallet.id, { radius: 1.3, maxSec: 10 })}`);
+    await d.still('pickup_reach');
+    await press('interact');
+    await d.wait(0.5);
+    await d.still('pickup_grab');
+    await d.wait(0.4);
+    d.rec(false);
+
+    // trunk: walk to the rear doors, open/preview, load
+    await d.caption('Loading the van');
+    log.push(`walk to rear: ${await d.goto(`rear:${vanId}`, { radius: 1.2, maxSec: 15 })}`);
+    d.rec(true);
+    await press('interact');
+    await d.wait(0.8);
+    await d.still('trunk_preview');
+    await press('interact');
+    await d.wait(1.0);
+    await d.still('trunk_loaded');
+    d.rec(false);
+    log.push(`walk back to van: ${await d.goto(vanId, { radius: 3.6, maxSec: 15 })}`);
+    await press('enter_exit');
+    await d.wait(0.6);
+  } else log.push('pickup: no freight job');
+
+  // drive: from rest to speed down the longest straight road
+  const startZ = road.z - dirZ * (road.depth / 2 - 12);
+  await d.placeCar(road.x - side * 2, 0, startZ, walk);
+  await d.caption('Driving at speed');
+  await d.wait(1.2);
+  d.rec(true);
+  const kmh = async () => `${(await obs()).vehicle?.speedKmh ?? 0} km/h`;
+  await d.hold({ throttle: 0.3 }, 2.5); // an ordinary cruise first
+  await d.still('drive_slow');
+  log.push(`drive slow: ${await kmh()}`);
+  await d.hold({ throttle: 1 }, 2.6);
+  await d.still('drive_fast_1');
+  log.push(`drive fast 1: ${await kmh()}`);
+  await d.hold({ throttle: 1 }, 1.0);
+  await d.still('drive_fast_2');
+  log.push(`drive fast 2: ${await kmh()}`);
+  d.rec(false);
+  return log;
+}
+
+/**
+ * Night patrols (#435): can a curfew cruiser be seen popping in at its post or vanishing at dawn? The player's
+ * sedan sits on the straight East Avenue 95 m short of the police post. The night shift starts with the car
+ * facing the post, then facing away while the chase camera is swung back to the post (Alt free-look, rebuilt
+ * here as a fixed pose where the chase boom puts it), then with the camera behind the car again. At dawn the
+ * sedan is put about 106 m behind the patrol, facing away from it, with the camera swung back onto it.
+ */
+async function curfew(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const post = HARBOR_CITY.spawns.find((s) => s.kind === 'police_cruiser' && s.id === 'spawn_police_2')!;
+  const spec = VEHICLE_ARCHETYPES.sedan;
+  const roadAt = (x: number, z: number) => HARBOR_CITY.roads.find((r) => Math.abs(x - r.x) < r.width / 2 - 2 && Math.abs(z - r.z) < r.depth / 2 - 2);
+  const hour = (h: number) => d.page.evaluate((v) => window.__HARBOR_HEAT_DEBUG__!.setHour(v), h);
+  type Cop = { id: string; x: number; z: number; yaw: number };
+  const cops = async () => ((await d.page.evaluate(() => window.__HARBOR_HEAT_DEBUG__!.getStateSummary())) as { police?: Cop[] }).police ?? [];
+  const patrol = async () => (await cops()).find((c) => c.id === `curfew_${post.id}`) ?? null;
+  const note = async (what: string) => {
+    const p = await patrol();
+    const me = (await d.run({ cmd: 'observe' })).obs!.player;
+    const at = `player ${me.mode} at ${me.pos.x.toFixed(0)},${me.pos.z.toFixed(0)}`;
+    log.push(`${what}: ${p ? `patrol ${Math.hypot(p.x - me.pos.x, p.z - me.pos.z).toFixed(0)} m away` : 'no patrol'} (${at})`);
+  };
+  const car = { x: post.x, z: post.z, yaw: 0 };
+  /** The chase camera with Alt free-look swung all the way round (cameraRig: boom 3.6 + 0.95 L back, H + 1.95 + 0.2 L up). */
+  const lookBack = () => {
+    const fx = -Math.sin(car.yaw), fz = -Math.cos(car.yaw);
+    const back = 3.6 + spec.length * 0.95, up = spec.height + 1.95 + spec.length * 0.2, ahead = (12 + spec.length * 0.6) * 0.25;
+    return [car.x - fx * back, post.baseY + up, car.z - fz * back, car.x + fx * ahead, post.baseY - 0.5, car.z + fz * ahead];
+  };
+  const park = async (x: number, z: number, yaw: number) => {
+    Object.assign(car, { x, z, yaw });
+    await d.placeCar(x, post.baseY, z, yaw);
+  };
+  // straight up the avenue from the post, 95 m out (patrols spawn beyond 85 m)
+  const along = { x: -Math.sin(post.yaw ?? 0), z: -Math.cos(post.yaw ?? 0) };
+  const start = { x: post.x - along.x * 95, z: post.z - along.z * 95 };
+  const toPost = Math.atan2(post.x - start.x, post.z - start.z);
+  await d.hud(false);
+  await hour(13);
+  await park(start.x, start.z, toPost);
+  if (!(await d.run({ cmd: 'observe' })).obs!.vehicle) {
+    // the game opens on foot in the hideout: walk up to the parked sedan and get in
+    await d.run({ cmd: 'cheat', teleport: { x: start.x + 2.4 * Math.cos(toPost), z: start.z - 2.4 * Math.sin(toPost), yaw: toPost } });
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await park(start.x, start.z, toPost);
+  }
+  await d.wait(6); // the day cruiser drives off its post
+  await note('0 parked');
+  await d.caption('1 night falls: facing the post, 95 m ahead');
+  await hour(22.05);
+  await d.wait(4);
+  await d.still('curfew_1_facing');
+  await note('1 facing the post');
+
+  await d.caption('2 facing away, camera swung back onto the post');
+  car.yaw = toPost + Math.PI;
+  await d.freeCam(lookBack());
+  await park(start.x, start.z, toPost + Math.PI);
+  await d.wait(1.5);
+  await d.still('curfew_2a_lookback');
+  await d.wait(3);
+  await d.still('curfew_2b_lookback');
+  await note('2 camera on the post, car facing away');
+
+  await d.caption('3 camera back behind the car (post out of shot)');
+  await d.freeCam(null);
+  await d.wait(3);
+  await note('3 camera away from the post');
+  await d.caption('3 swing back to the post');
+  await d.freeCam(lookBack());
+  await d.wait(2);
+  await d.still('curfew_3_lookback_again');
+
+  // wait for the patrol to drive a straight stretch, then put dawn and the sedan behind it
+  await d.freeCam(null);
+  await d.caption('4 waiting for the patrol');
+  let p: Cop | null = null;
+  for (let t = 0; t < 45; t += d.slice) {
+    await d.wait(d.slice);
+    const c = await patrol();
+    // driving straight down a road, with the same road running on 106 m behind it (open sight line, room for the sedan)
+    if (c && (Math.abs(Math.sin(c.yaw)) > 0.998 || Math.abs(Math.cos(c.yaw)) > 0.998)) {
+      const road = roadAt(c.x, c.z);
+      const ns = Math.abs(Math.cos(c.yaw)) > 0.998;
+      if (road && road.orientation === (ns ? 'ns' : 'ew') && roadAt(c.x - Math.sin(c.yaw) * 106, c.z - Math.cos(c.yaw) * 106) === road) { p = c; break; }
+    }
+  }
+  if (!p) {
+    log.push('4 patrol never reached a straight stretch');
+    await d.hud(true);
+    return log;
+  }
+  log.push(`4 patrol on ${roadAt(p.x, p.z)!.id} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+  const fwd = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
+  await d.caption('4 dawn: patrol about 106 m away, camera swung back onto it');
+  car.yaw = p.yaw + Math.PI;
+  Object.assign(car, { x: p.x - fwd.x * 106, z: p.z - fwd.z * 106 });
+  await d.freeCam(lookBack());
+  await park(car.x, car.z, car.yaw);
+  await hour(5.02);
+  await d.wait(1.5);
+  await d.still('curfew_4a_dawn_lookback');
+  await d.wait(2.5);
+  await d.still('curfew_4b_dawn_lookback');
+  await note('4 dawn, camera on the patrol');
+  await d.caption('5 camera back behind the car (patrol out of shot)');
+  await d.freeCam(null);
+  await d.wait(3);
+  await note('5 dawn, camera away from the patrol');
+  await d.hud(true);
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { camera, curfew, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };

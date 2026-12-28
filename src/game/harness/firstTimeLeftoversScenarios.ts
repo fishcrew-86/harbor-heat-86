@@ -1,5 +1,5 @@
 import { getHideoutPlacementSlots } from '../data/hideoutCatalog';
-import { streetLayout } from '../data/streetLayout';
+import { allCollectableLitter } from '../sim/garbageHustle';
 import { litterBagHint, nearestLitter } from '../sim/litter';
 import { MEDALLION_PRICE } from '../sim/taxi';
 import type { AgentHarness } from './agentHarness';
@@ -106,14 +106,14 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     name: 'first-time leftovers (#648): a hangar says where smuggling runs come from, on foot and in the parked plane',
     run: (h) => {
       const { sim } = h, me = onFoot(h);
-      const hangar = sim.city.buildings.find((b) => b.interior?.role === 'hangar')!;
+      const hangar = sim.city.buildings.find((b) => b.interior?.role === 'hangar' && sim.city.sites.some((s) => s.id === b.id && s.nodes.office))!;
       const nodes = sim.city.sites.find((s) => s.id === hangar.id)!.nodes;
       h.cheatTeleport(nodes.hangar_door.x - 1.5, nodes.hangar_door.z, 0);
       h.wait(0.2);
       expect(prompt(h).startsWith('Smuggling flights'), `inside the door: ${prompt(h)}`);
       h.cheatTeleport(nodes.office.x, nodes.office.z, 0);
       h.wait(0.2);
-      expect(/^\[E\] Take a smuggling run.*40% more 22:00–05:00$/.test(prompt(h)), `at the office by day: ${prompt(h)}`);
+      expect(prompt(h).startsWith('[E] Take a smuggling run'), `at the office: ${prompt(h)}`);
       const plane = sim.vehicles.find((v) => v.archetype === 'plane' && Math.hypot(v.pos.x - hangar.x, v.pos.z - hangar.z) < 10)!;
       me.vehicleId = plane.id;
       plane.driverId = me.id;
@@ -125,6 +125,11 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(sim.career.activeSmuggleRun, 'the office hands out the run');
       h.cheatTeleport(nodes.hangar_door.x - 1.5, nodes.hangar_door.z, 0);
       expect(!prompt(h).includes('Smuggling flights'), `with a run on, no more hint: ${prompt(h)}`);
+      sim.career.activeSmuggleRun = null;
+      const bare = sim.city.buildings.find((b) => b.interior?.role === 'hangar' && !sim.city.sites.some((s) => s.id === b.id && s.nodes.office))!;
+      h.cheatTeleport(bare.x, bare.z - bare.depth / 2 + 2, 0);
+      h.wait(0.2);
+      expect(prompt(h).endsWith('a County Airstrip hangar office'), `a hangar without an office: ${prompt(h)}`);
     },
   },
   {
@@ -136,7 +141,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(prompt(h).startsWith('[E] Take Community Service Bag · $600'), `before you take it: ${prompt(h)}`);
       h.press('interact');
       expect(/Nearest: \d+ m (north|south|east|west)/.test(events(h)[0]), events(h)[0]);
-      const litter = streetLayout(sim.city).props.filter((p) => p.asset === 'litter');
+      const litter = allCollectableLitter(sim.city);
       const one = litter.find((p) => litter.every((q) => q === p || Math.hypot(q.x - p.x, q.z - p.z) > 45))!;
       expect(nearestLitter(sim.city, { x: one.x + 20, y: 0, z: one.z }, new Set()) === '20 m west', 'west is towards smaller x');
       expect(nearestLitter(sim.city, { x: one.x, y: 0, z: one.z + 20 }, new Set()) === '20 m north', 'north is towards smaller z');
@@ -144,7 +149,16 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const bag = sim.items.find((i) => i.id === me.slots[me.activeSlot])!;
       expect(litterBagHint(sim.city, bag, me.pos, new Set())?.startsWith('Nearest litter ·'), 'with room left');
       bag.trashCount = 5;
-      expect(litterBagHint(sim.city, bag, me.pos, new Set()) === 'Bag full · City Hall pays $3,000 Clean', 'when full');
+      expect(litterBagHint(sim.city, bag, me.pos, new Set()) === 'Bag full · City Hall or the Recycling Plant pays $3,000 Clean', 'when full');
+      for (const node of sim.city.freightNodes.filter((n) => n.kind === 'recycling')) {
+        h.cheatTeleport(node.x, node.z, node.baseY);
+        const before = sim.career.cleanCash;
+        const id = h.cheatGiveItem('garbage_bag');
+        me.activeSlot = me.slots.indexOf(id);
+        sim.items.find((i) => i.id === id)!.trashCount = 2;
+        h.press('interact');
+        expect(sim.career.cleanCash === before + 1200, `${node.name} takes the bag`);
+      }
     },
   },
 ];

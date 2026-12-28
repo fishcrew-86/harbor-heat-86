@@ -21,7 +21,7 @@ function armed(h: AgentHarness, kind: GunItemKind, count: number): void {
   const me = h.sim.getLocalAgent();
   for (const it of h.sim.items) if (it.holderId === me.id) it.consumed = true;
   me.slots = [null, null, null];
-  h.sim.career.dirtyCash = 100_000;
+  h.sim.career.cleanCash = 100_000;
   deliverFixture(h.sim, kind);
   me.activeSlot = me.slots.findIndex((id) => h.sim.items.find((i) => i.id === id)?.kind === kind);
   me.masked = true;

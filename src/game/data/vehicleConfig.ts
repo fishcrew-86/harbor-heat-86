@@ -69,6 +69,23 @@ export const VEHICLE_ARCHETYPES: Record<VehicleArchetypeId, VehicleArchetypeSpec
     canEquipRamBumper: true,
     costClean: 14000,
   },
+  garbage_truck: {
+    id: 'garbage_truck',
+    name: 'Municipal Garbage Truck',
+    length: 6.4,
+    width: 2.24,
+    height: 2.65,
+    radius: 2.0,
+    maxSpeed: 18,
+    accelForce: 8.5,
+    mass: 3.1,
+    maxHealth: 240,
+    trunkCapacity: 6,
+    maxCargoKg: 1200,
+    canHoldBulk: true,
+    canEquipRamBumper: true,
+    costClean: 15000,
+  },
   police: {
     id: 'police',
     name: 'Metro Police Cruiser',
@@ -194,4 +211,4 @@ export const VEHICLE_ARCHETYPES: Record<VehicleArchetypeId, VehicleArchetypeSpec
 };
 
 /** Can haul bulky goods by road: a pickup's bed, a van or a box truck */
-export const isHauler = (a: VehicleArchetypeId | undefined): boolean => a === 'pickup' || a === 'van' || a === 'truck';
+export const isHauler = (a: VehicleArchetypeId | undefined): boolean => a === 'pickup' || a === 'van' || a === 'truck' || a === 'garbage_truck';
