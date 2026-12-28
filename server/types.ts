@@ -70,6 +70,8 @@ export interface PeerStateWire {
   heistHits?: Record<string, number>;
   /** The police cars after them */
   police?: CruiserWire[];
+  /** Lying limp: each joint from `pos`, in cm */
+  fallen?: number[];
   ts?: number;
 }
 

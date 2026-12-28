@@ -201,7 +201,38 @@ export class AgentHarness {
   public wait(seconds: number, input: Partial<PlayerInput> = {}): void {
     const ticks = Math.max(1, Math.round(seconds / TICK_DT));
     const inp = { ...createEmptyPlayerInput(), ...input };
-    for (let i = 0; i < ticks; i++) this.sim.step(inp, TICK_DT);
+    for (let i = 0; i < ticks; i++) {
+      this.keepRolling();
+      this.sim.step(inp, TICK_DT);
+    }
+  }
+
+  private rolling: { carId: string; speed: number; sec: number } | null = null;
+
+  /**
+   * Out of your vehicle, which then rolls at you from `gap` m behind at `speed` m/s until it reaches you (#719; tests
+   * and captures). An empty vehicle otherwise stands on its handbrake. Returns the vehicle's id.
+   */
+  public cheatRollCarAt(speed: number, gap = 12): string | null {
+    const me = this.sim.getLocalAgent(), car = this.sim.getLocalVehicle() ?? this.sim.vehicles.find((v) => v.ownerId === me.id);
+    if (!car) return null;
+    car.driverId = null;
+    me.vehicleId = null;
+    car.pos = { x: me.pos.x - Math.sin(me.yaw) * gap, y: me.pos.y, z: me.pos.z - Math.cos(me.yaw) * gap };
+    car.yaw = me.yaw;
+    me.health = 100;
+    this.rolling = { carId: car.id, speed, sec: (gap + 4) / Math.max(1, speed) };
+    return car.id;
+  }
+
+  private keepRolling(): void {
+    const r = this.rolling, car = r && this.sim.vehicles.find((v) => v.id === r.carId);
+    if (!r || !car || this.sim.knockdown.down || (r.sec -= TICK_DT) < 0) {
+      this.rolling = null;
+      return;
+    }
+    car.speed = r.speed;
+    car.vel = { x: Math.sin(car.yaw) * r.speed, y: 0, z: Math.cos(car.yaw) * r.speed };
   }
 
   /** Press a button for exactly one tick, then let the world settle briefly */
@@ -744,6 +775,8 @@ export class AgentHarness {
         zone: isInOutskirts(this.sim.city, me.pos.z) ? 'outskirts' : 'city',
         inside: me.insideBuildingId,
         health: me.health,
+        /** Thrown off your feet by a vehicle (#719) */
+        knockedDown: this.sim.knockdown.down,
         fish: this.sim.career.catches.map((f) => ({ ...f })),
         fishing: this.describeFishing(),
         masked: me.masked,
@@ -814,6 +847,7 @@ export class AgentHarness {
     }
     me.pos = { x, y, z };
     me.vel = { x: 0, y: 0, z: 0 };
+    this.sim.knockdown.stand();
     this.wait(0.1);
   }
 
