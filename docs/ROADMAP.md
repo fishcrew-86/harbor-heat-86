@@ -36,8 +36,8 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [ ] Trim & merge `#4` (Curfew)
 2. **Multiplayer-ready seam in `simulation.ts`:**
    - [ ] Key player state by `playerId` behind a shared command boundary.
-   - [ ] Split town clock vs. per-player offline-paused timers (ADR-025), wrapping `#4`'s curfew window into the town clock.
-   - [ ] Replace non-deterministic `Date.now()` / `Math.random` calls in sim logic with deterministic sim clock/RNG.
+   - [x] Shared town clock (`townTime.ts`, `server/townTime.ts`, `#635`) and curfew (`#4`).
+   - [ ] Replace remaining non-deterministic `Date.now()` / `Math.random` calls in sim logic with deterministic sim clock/RNG.
    - [ ] Freeze a versioned save schema (`localStorage` → server disk migration path).
    - [ ] Add a lightweight feature-module hook list so new features add only 1–2 lines to `simulation.ts`.
 3. **Hideout `[U]` cutover (`#313`):**
@@ -50,9 +50,9 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
    - [x] One clerk-at-gunpoint stick-up that works in all 16 Quick Stop shops (#20, #564). Opening the back room for more is still to do.
    - [ ] Heist cut vote with Lock In (ADR-032).
    - [x] Plug `streetOrders.ts` into `burnerPhone.ts` & `simulation.ts`.
-6. **Connect client to Colyseus (`#25`, `#238`):**
-   - [ ] Replace/delete `roomSync.ts` and connect the client to the persistent Colyseus server.
-   - [ ] Wire minimal passenger enter/ride/exit (no turrets or mid-flight dropper roles yet).
+6. **Connect client to crew server (`#25`, `#238`):**
+   - [x] Persistent internet crew server (`server/`, `#635`, `#654`) with shared loot, heists, police, gunfire, and disk saves.
+   - [x] Passenger riding in cars, vans, boats, and bush plane (`rideAlong.ts`, `passengerSeats.ts`, `#635`).
 
 ---
 
@@ -66,8 +66,9 @@ Before diving deeper into Phase 1/2 work, lock the remaining `Proposed` ADRs so 
 - [ ] **Smuggling hazards:** radar ceiling and Coast Guard patrol boats (`#452`, `#456`), then wire them into the game.
 - [x] **First session:** join screen, pause/settings menu with a controls screen, and a skippable chain of welcome texts on the burner phone.
 - [ ] **Performance:** hold the frame rate bar below; measure early, before police and multiplayer add load.
-- [ ] **Cargo weight scalar (`#7`):** Add `weightKg` in `itemConfig.ts`, `maxCargoKg` in `vehicleConfig.ts`, and a simple mass-ratio handling scalar in `vehiclePhysics.ts` & `planePhysics.ts` (accel/brake/turn/climb).
-- [ ] **Verify smuggler plane runs (`#6` / `#263`):** Verify existing offshore bush-plane runs end-to-end and fix any hard blockers.
+- [x] **Cargo weight scalar (`#7`, `#441`):** Physical cargo weight handling & load gauge merged.
+- [ ] **Smuggling hazards wiring (`#6`):** Draft PR `#743` wires `smuggleHazards.ts` (deposits, radar ceiling, Coast Guard spotlights, 60/40 escrow).
+- [ ] **Active Loop & World-Memory Draft PRs:** `#769` (tactile skill atoms & fair-failure guardrails, `#734`), `#770` (*Motor Town* town supply boosts & return-load chains, `#732`), `#772` (co-op freight/smuggling & shared pier fishing, `#733`), and `#735` (notoriety records & reactive car radio dispatch stings).
 - [ ] **Standalone `src/game/sim/onFootAI.ts` (+ unit tests):** Stateless on-foot cop/guard loop (`patrol → LOS → Search Zone inspect / chase / shoot`) behind a thin interface so ADR-029 can replace it post-MVP. *(Note: `botAI.ts` is currently vehicle-only.)*
 - [ ] **Standalone `src/game/sim/heistEngine.ts` (+ unit tests):** Big Score state machine (2–3 randomized micro-nodes, fail-forward quiet → Search Zone → loud escalation, greed-curve extra loot bags) + lightweight Quick Stop template, bound strictly to ADR-020 Site nodes.
 - [x] **Standalone `src/game/sim/streetOrders.ts` (+ unit tests):** Burner-Deck NPC order generator + shared curfew payout helper.
@@ -123,7 +124,10 @@ Once the MVP Exit Gate is locked, expand each system in this order:
 ## Already Landed on `main` (Baseline Reference)
 
 - [x] **Clean Cut:** Sub Rosa & MMO legacy code removed; unified Sandbox (`modes/sandbox.ts`).
-- [x] **Corner GPS Minimap (ADR-011):** Corner minimap with waypoint pinning & pathfinding route (`[M]` full-city map).
+- [x] **In-game radio (`#404`, `#659`, `#702`):** Synced car radio playing from the vehicle and fading on foot.
+- [x] **Underground tunnels (`#643`, `#646`, `#677`):** Utility tunnels with 5 exits, police exit blocking (`tunnelHunt.ts`), and Neon Grid GPS tunnel layer (`#701`).
+- [x] **Harbor Gem Exchange (`#558`), OTIS elevators & first-person gunplay (`#650`, `#653`), dismounting police/gang crews (`#461`).**
+- [x] **Neon Grid GPS Minimap (`#701`, ADR-011):** Corner minimap with searchable destinations, street names, waypoint pinning & pathfinding route (`[M]` full-city map).
 - [x] **Play-Your-Way Starter Loops:** Freight (`#27`), Taxi (`#26`), Fishing (`#394`), AI Fleet (`#22`), Money Washing (`#21`), Street Hold-ups (`#380`).
 - [x] **Weapons, Perception & Stakes Base:** Six guns + SFX (`#354`/`#369`), Suspicion 1–7 (`perception.ts`, breakable glass, bodies, masks), bust/fine/impound/raid plumbing.
 - [x] **Hideout & Offshore Base:** Hideout Essentials 1–3 (bed, cash stash, tool locker, Darkweb laptop + dead-drop `drop_chrome`), `placementPreview`, Bush Plane (`#258`), Speedboat (`#237`), Offshore Islands (`#246`), `crewMeshes.ts`.
