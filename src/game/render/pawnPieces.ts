@@ -23,7 +23,7 @@ const television = (o: Pen, x: number, y: number, z: number, w: number, on: numb
   const { box, cyl, m } = o;
   const h = w * 0.76;
   box(on % 2 ? m.tint(0x6e4a30) : m.black, w, h, 0.4, x, y + h / 2, z);
-  box([m.screen, m.amber, m.tint(0x46606a)][on % 3], w * 0.66, h * 0.74, 0.02, x - w * 0.11, y + h / 2, z + 0.205);
+  box([m.screen, m.tint(0x6b5a34), m.tint(0x46606a)][on % 3], w * 0.66, h * 0.74, 0.02, x - w * 0.11, y + h / 2, z + 0.205);
   for (const dy of [0.62, 0.38]) cyl(m.steel, w * 0.045, 0.03, x + w * 0.36, y + h * dy, z + 0.21, 'z', 10);
 };
 const boombox = ({ box, cyl, m }: Pen, x: number, y: number, z: number, body: number) => {
@@ -129,6 +129,7 @@ export const PAWN_PIECES: Pick<Record<PieceKind, (o: Pen) => void>, 'showcase' |
     box(m.black, 0.54, 0.22, 0.14, x, h + 0.47, -0.14);
     box(m.screen, 0.44, 0.13, 0.02, x, h + 0.47, -0.062);
     box(m.trim, 0.2, 0.03, 0.02, x, h + 0.06, 0.155);
+    for (let i = 0; i < 12; i++) box(i % 4 === 3 ? m.red : m.dark, 0.07, 0.045, 0.02, x + ((i % 4) - 1.5) * 0.1, h + 0.18 + Math.floor(i / 4) * 0.065, 0.085);
     // scales for gold
     const s = -w / 2 + 0.42;
     cyl(m.trim, 0.12, 0.03, s, h + 0.015, 0, 'y', 16);
