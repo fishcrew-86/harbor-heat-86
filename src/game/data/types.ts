@@ -740,7 +740,7 @@ export interface StoreOrder {
   drop: string;
 }
 
-export type FleetRoute = 'east' | 'pier';
+export type FleetRoute = 'east' | 'pier' | 'rats' | 'fronts';
 export interface FleetContract {
   assignment: FleetRoute | 'park';
   deliveries: number;
