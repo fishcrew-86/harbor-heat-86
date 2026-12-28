@@ -4334,13 +4334,25 @@ export class GameSimulation {
     }
 
     // 3b. Scoop any visible ground litter (street + construction site) into a Garbage Bag (#725).
-    //     Auto-issues a bag in an empty slot if the player isn't holding one yet.
+    //     Active garbage_bag scooping runs immediately; auto-bagging with empty/other hands yields
+    //     to nearby vehicles, friends' cars, trunks, and loose loot so [E] boarding/pickup stays intact.
     if (!local.vehicleId) {
-      const nearLitter = allCollectableLitter(this.city).find(
-        (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
-      );
+      const heldNow = getActiveItem(local, this.items);
+      const holdingBag = heldNow?.kind === 'garbage_bag';
+      const busyWithWorld =
+        Boolean(this.lootAtFeet(local)) ||
+        Boolean(this.looseLoot(local)) ||
+        Boolean(findNearestVehicleRearTrunk(local, this.carsInReach(local))) ||
+        Boolean(this.nearFriendsDoor(local)) ||
+        Boolean(this.nearVehicleCabDoor(local)) ||
+        Boolean(this.rideAlong.offer(local, this.carsInReach(local)));
+      const nearLitter = (holdingBag || !busyWithWorld)
+        ? allCollectableLitter(this.city).find(
+            (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+          )
+        : undefined;
       if (nearLitter) {
-        let bag = getActiveItem(local, this.items);
+        let bag = heldNow;
         if (!bag || bag.kind !== 'garbage_bag') {
           const slotIdx = this.serviceBagSlot(local);
           if (slotIdx >= 0) {
@@ -5388,16 +5400,12 @@ export class GameSimulation {
       const target = this.trafficToSteal(local);
       if (target) return `[E] Steal the ${civilianCarName(trafficKind(target.id))} · the driver is inside`;
       const heldBag = getActiveItem(local, this.items);
-      const nearLitter = allCollectableLitter(this.city).some(
-        (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
-      );
-      if (nearLitter) {
-        if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
-          return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
-        }
-        if (this.serviceBagSlot(local) >= 0 || local.slots.includes(null)) {
-          return '[E] Scoop litter (auto-bags)';
-        }
+      const loot = this.looseLoot(local);
+      if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) < 5) {
+        const nearLitter = allCollectableLitter(this.city).some(
+          (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+        );
+        if (nearLitter) return `[E] Scoop litter into bag (${heldBag.trashCount ?? 0}/5)`;
       }
       if (heldBag?.kind === 'garbage_bag' && (heldBag.trashCount ?? 0) > 0) {
         const nearTruck = this.vehicles.find(
@@ -5411,8 +5419,15 @@ export class GameSimulation {
           return `[E] Buy Municipal Garbage Truck ($${GARBAGE_TRUCK_COST_CLEAN.toLocaleString()} Clean)`;
         }
       }
-      const loot = this.looseLoot(local);
       if (loot) return `[E] Pick up ${loot.label}`;
+      if (!ride && !this.carsInReach(local).some((v) => !v.driverId && this.apart(local.pos, v.pos) < 4.2)) {
+        const nearLitter = allCollectableLitter(this.city).some(
+          (p) => !this.collectedLitterIds.has(p.id) && this.apart(local.pos, { x: p.x, y: 0, z: p.z }) < 3.6
+        );
+        if (nearLitter && (this.serviceBagSlot(local) >= 0 || local.slots.includes(null))) {
+          return '[E] Scoop litter (auto-bags)';
+        }
+      }
       for (const hn of this.city.heistNodes) {
         if (!this.activeHeist && Math.abs(local.pos.y - hn.baseY) < 2 && distXZ(local.pos, { x: hn.x, y: hn.baseY, z: hn.z }) < 4.5) {
           const robber = this.sharedHeists.robber(hn.id);

@@ -47,12 +47,14 @@ export const hangarsDeadDropsGarbageScenarios = [
       const csLitter = allLitter.find((l) => l.id === 'cs_litter_0');
       expect(csLitter, 'construction site litter cs_litter_0 must be collectable');
 
-      // Empty hands on foot: pressing [E] at construction site litter auto-issues a bag and scoops it
-      h.cheatTeleport(csLitter.x, csLitter.z, 0, 0);
+      // Empty hands on foot away from starter car: pressing [E] at construction site litter auto-issues a bag and scoops it
       if (h.sim.getLocalAgent().vehicleId) {
         h.press('enter_exit');
         h.wait(0.1);
       }
+      const localFoot = h.sim.getLocalAgent();
+      localFoot.pos = { x: csLitter.x, y: 0, z: csLitter.z };
+      localFoot.vel = { x: 0, y: 0, z: 0 };
       h.wait(0.1);
       h.press('interact');
       h.wait(0.1);
