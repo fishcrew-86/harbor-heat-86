@@ -442,6 +442,7 @@ export function dressCasino(group: THREE.Group): void {
   const hinge = new THREE.Group();
   hinge.position.set(-13.15, 1.6, 0.6);
   hinge.rotation.y = 1.45;
+  hinge.scale.setScalar(0.84); // as wide as fits between its hinge and the deliveries wall
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.45, 32), steel);
   disc.rotation.x = Math.PI / 2;
   disc.position.set(1.45, 0, 0.25);

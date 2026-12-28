@@ -210,7 +210,7 @@ const site: Site = {
     camera_cage_in: node(-15.3, -12.3, Math.PI * 0.25, 3.4),
     camera_records: node(-15.3, 12.3, Math.PI * 0.75, 3.2),
     camera_front: node(4.8, 13.4, 0, 3.8),
-    camera_side_door: node(-16.4, 5.6, -Math.PI * 0.5, 3.4),
+    camera_side_door: node(-16.85, 5.6, -Math.PI * 0.5, 3.4),
     camera_back_door: node(3.4, -13.4, Math.PI, 3.6),
     camera_yard: node(-21.6, -39.6, Math.PI * 0.75, 2.8),
   },
