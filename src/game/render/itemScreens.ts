@@ -466,7 +466,7 @@ export class ItemScreenUI {
     const c = s.career, max = REAL_ESTATE_TIERS[c.realEstateTier].maxAiFleet;
     const lanes = s.fleetRuns.map((r) => `<div class="is-lane">${icon('van', r.contract.assignment === 'park' ? '#a9b7c9' : GOLD)}
       <div><b>Van ${r.slot} · ${esc(r.status)}</b><small>${r.contract.deliveries} loads · ${usd(r.contract.earnings)} earned${r.contract.expenses ? ` · ${usd(r.contract.expenses)} owed` : ''}</small></div>
-      <div class="is-switch">${(['east', 'pier', 'park'] as const).map((route) =>
+      <div class="is-switch">${(['east', 'pier', 'rats', 'fronts', 'park'] as const).map((route) =>
         btn('route', route === 'park' ? 'Park' : FLEET_ROUTES[route].name, { key: `${r.slot}:${route}`, cls: r.contract.assignment === route ? 'is-on' : '' })).join('')}</div></div>`).join('');
     const routes = Object.values(FLEET_ROUTES).map((r) =>
       `<div class="is-route"><b>${r.name}</b><strong>${usd(r.gross - r.upkeep)}</strong><small>net/load (${usd(r.upkeep)} upkeep) · ${pct(r.theft)}% theft</small></div>`).join('');

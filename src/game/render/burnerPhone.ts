@@ -4,6 +4,7 @@ import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
+import { formatNotorietyLines } from '../sim/worldMemory';
 import { DEBT_DAILY_GROWTH, hideoutRaidChance } from '../modes/economy';
 import { cashInFrontSafes, launderTimeLeft } from '../modes/frontSafe';
 import { CHOP_PIN, chopPay } from '../sim/carTheft';
@@ -319,11 +320,14 @@ export class BurnerPhone {
         + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
       const raidPct = Math.round(hideoutRaidChance(c) * 100);
+      const memRows = formatNotorietyLines(c).map((l) => `<div class="bp-row">${text(l.label)}<b>${text(l.value)}</b></div>`).join('');
+      const lastDispatch = c.notoriety?.dispatches.at(-1);
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
         + `<p>Hideout raid chance today: <b>${raidPct}%</b> (Exposure ${c.exposure}).</p>`
-        + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. </p><p>Exposure: what the police know about you. Seized goods raise it, even masked. The higher it is, the likelier a hideout raid. A legal job or a quiet day takes 1 off.</p>';
+        + '<p>Front laundering gets riskier with Heat. Cool off in the Outskirts. </p><p>Exposure: what the police know about you. Seized goods raise it, even masked. The higher it is, the likelier a hideout raid. A legal job or a quiet day takes 1 off.</p>'
+        + `<small>NOTORIETY</small>${memRows}${lastDispatch ? `<p>${text(lastDispatch.text)}</p>` : ''}`;
     } else if (app === 'Texts') {
       const hour = townHours(s.townClock);
       const thread = textThread(c, this.city, hour, hauling);
