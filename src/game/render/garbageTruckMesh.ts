@@ -3,6 +3,7 @@ import { GARBAGE_ARM_DURATION_SEC, GARBAGE_BINS } from '../data/garbageRoute';
 import type { VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { VehicleRig } from './entityMeshes';
+import { createDamageSmoke } from './damageSmoke';
 
 const flat = (color: number, roughness = 0.72, metalness = 0.14) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
@@ -160,12 +161,8 @@ export function createGarbageTruckRig(
   const trunkPivot = new THREE.Group();
   bodyGroup.add(trunkPivot);
 
-  const smokeMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.45, 8, 6),
-    new THREE.MeshBasicMaterial({ color: 0x3f434a, transparent: true, opacity: 0.45, depthWrite: false }),
-  );
-  smokeMesh.position.set(0, 2.1, 2.35);
-  smokeMesh.visible = false;
+  const smoke = createDamageSmoke([2.1, 2.35], VEHICLE_ARCHETYPES.garbage_truck.height);
+  const smokeMesh = smoke.group;
   bodyGroup.add(smokeMesh);
 
   const cargoAnchor = new THREE.Group();
@@ -219,6 +216,7 @@ export function createGarbageTruckRig(
     wheelMeshes,
     frontWheelPivots,
     smokeMesh,
+    smoke: smoke.update,
     trunkPivot,
     rearDoors: [],
     sprungWheels: { group: wheelGroup, pivots: wheelPivots, restY: 0.46 },

@@ -126,6 +126,7 @@ class Driver {
         document.body.appendChild(el);
       }
       el.textContent = t;
+      el.style.display = t ? '' : 'none';
     }, text);
   }
 
@@ -1030,7 +1031,77 @@ async function curfew(d: Driver): Promise<string[]> {
   return log;
 }
 
-const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { curfew, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
+/**
+ * Damaged-car smoke (#771): a pickup, a van, a sedan and a box truck, each parked hurt on East Avenue and seen from
+ * the chase camera, the side, a friend's eye height at the front corner and from above. Then three sedans side by side,
+ * lightly hurt, badly hurt and wrecked, and a short drive in the badly hurt pickup. Pass --hour=13 or --hour=22.
+ */
+async function smoke(d: Driver): Promise<string[]> {
+  const log: string[] = [];
+  const post = HARBOR_CITY.spawns.find((s) => s.kind === 'police_cruiser' && s.id === 'spawn_police_2')!;
+  const along = { x: -Math.sin(post.yaw ?? 0), z: -Math.cos(post.yaw ?? 0) };
+  const at = (m: number) => ({ x: post.x - along.x * m, z: post.z - along.z * m });
+  const yaw = Math.atan2(along.x, along.z) + Math.PI; // facing the post
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = fz, rz = -fx;
+  const y = post.baseY;
+  await d.hud(false);
+  await d.caption('');
+  const getIn = async (arch: VehicleArchetypeId, spot: { x: number; z: number }, share: number) => {
+    if ((await d.run({ cmd: 'observe' })).obs!.vehicle) {
+      await d.run({ cmd: 'press', button: 'enter_exit' });
+      await d.wait(0.4);
+    }
+    const id = ((await d.run({ cmd: 'cheat', giveVehicle: arch })).result as string[])[0].replace('vehicle:', '');
+    await d.goto(id, { radius: 3.6, maxSec: 20, fast: true });
+    await d.run({ cmd: 'press', button: 'enter_exit' });
+    await d.wait(0.3);
+    await d.placeCar(spot.x, y, spot.z, yaw);
+    await d.run({ cmd: 'cheat', carHealth: share });
+    return id;
+  };
+  const shoot = async (name: string, pose: number[] | null) => {
+    await d.freeCam(pose);
+    await d.wait(pose ? 0.5 : 1.5);
+    await d.still(name);
+  };
+  const lineup: [VehicleArchetypeId, number, number][] = [['pickup', 0.3, 40], ['van', 0.3, 70], ['sedan', 0.1, 100], ['truck', 0.1, 130]];
+  for (const [arch, share, m] of lineup) {
+    if (ONLY && ONLY !== arch) continue;
+    const c = at(m);
+    await getIn(arch, c, share);
+    const L = VEHICLE_ARCHETYPES[arch].length;
+    await shoot(`${arch}_chase`, null);
+    await shoot(`${arch}_side`, [c.x + rx * (L + 5), y + 1.7, c.z + rz * (L + 5), c.x, y + 1.6, c.z]);
+    await shoot(`${arch}_friend`, [c.x + fx * (L + 3) + rx * 3.5, y + 1.65, c.z + fz * (L + 3) + rz * 3.5, c.x, y + 1.7, c.z]);
+    await shoot(`${arch}_elevated`, [c.x - fx * 12 + rx * 10, y + 13, c.z - fz * 12 + rz * 10, c.x, y + 1, c.z]);
+    log.push(`${arch} at ${Math.round(share * 100)}%`);
+  }
+  if (!ONLY || ONLY === 'ladder') {
+    const shares = [0.4, 0.15, 0];
+    for (const [i, share] of shares.entries()) {
+      const c = at(160);
+      await getIn('sedan', { x: c.x + rx * (i - 1) * 5, z: c.z + rz * (i - 1) * 5 }, share);
+    }
+    const c = at(160);
+    await shoot('ladder_front', [c.x + fx * 16, y + 3, c.z + fz * 16, c.x, y + 2, c.z]);
+    await shoot('ladder_close', [c.x + fx * 7 + rx * 5, y + 2, c.z + fz * 7 + rz * 5, c.x + rx * 5, y + 2.5, c.z + rz * 5]);
+    log.push('ladder: 40%, 15%, wrecked');
+  }
+  if (!ONLY || ONLY === 'drive') {
+    await getIn('pickup', at(40), 0.15);
+    await d.freeCam(null);
+    await d.caption('');
+    await d.hold({ throttle: 0.6 }, 2);
+    for (let f = 1; f <= 6; f++) {
+      await d.hold({ throttle: 0.6 }, 0.3);
+      await d.still(`pickup_driving_${f}`);
+    }
+    log.push('drive: done');
+  }
+  return log;
+}
+
+const LOOPS: Record<string, (d: Driver) => Promise<string[]>> = { curfew, smoke, freight, vehicles, streets, garage, props, jumps, doors, shopdoors, civilians, boom, crews, night_checkpoint: nightCheckpoint,
   'civilians-down': (d) => civilians(d, 12), 'civilians-killed': (d) => civilians(d, 20), 'civilians-nudged': (d) => civilians(d, 2),
   fishing: (d) => fishing(d, 'behind', ['bass:20', 'catfish:24', 'butterfly:0.8']), 'fishing-side': (d) => fishing(d, 'side', ['bass:14']), 'fishing-low': (d) => fishing(d, 'low', ['catfish:16']),
   maskup, fpsgun, ...Object.fromEntries(['sidearm', 'smg', 'shotgun', 'bolt_rifle', 'machine_gun', 'indoors'].map((g) => [`fpsgun-${g}`, (d: Driver) => fpsgun(d, g)])), ...Object.fromEntries(['street', 'front', 'first', 'switch', 'home'].map((view) => [`maskup-${view}`, (d: Driver) => maskup(d, view)])) };
