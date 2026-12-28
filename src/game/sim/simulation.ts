@@ -139,6 +139,7 @@ import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
 import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
+import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
 import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
@@ -678,6 +679,17 @@ export class GameSimulation {
         onTills: (tills) => this.stickUps.merge(this.tills, tills),
         onTillClaim: (shopId, visit, peerId) => this.stickUps.grant(this.tills, shopId, visit, peerId),
         onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
+        onCoopDrop: () => {
+          const me = this.getLocalAgent();
+          const lv = this.getLocalVehicle();
+          if (lv && VEHICLE_ARCHETYPES[lv.archetype].air && !lv.grounded) this.tryKickOutCrate(me, lv);
+        },
+        onCoopPayout: (amount, currency, label) => {
+          if (currency === 'dirty') this.career.dirtyCash += amount;
+          else this.career.cleanCash += amount;
+          saveCareerToStorage(this.career);
+          this.sandbox.pushEvent(`CREW ASSIST PAYOUT: +$${amount.toLocaleString()} ${currency === 'dirty' ? 'Dirty' : 'Clean'} Cash (${label})!`, 'gold');
+        },
       },
       typeof link === 'string' ? link : undefined,
       crew
@@ -1511,7 +1523,7 @@ export class GameSimulation {
       if (run && drop && this.apart(crate.pos, { x: drop.x, y: 0, z: drop.z }) <= AIR_DROP_ZONE) {
         crate.consumed = true;
         run.delivered++;
-        const pay = deliveryPay(run.payPerCrate, townHours(this.townClock));
+        const pay = this.payWithCrew(deliveryPay(run.payPerCrate, townHours(this.townClock)), 'dirty', run.dropName);
         this.career.dirtyCash += pay;
         this.sandbox.pushEvent(`AIR-DROPPED ONTO THE DROP (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
         if (run.delivered >= run.crates) {
@@ -1626,7 +1638,7 @@ export class GameSimulation {
       crate.consumed = true;
       run.delivered++;
       landed = true;
-      const pay = deliveryPay(run.payPerCrate, townHours(this.townClock));
+      const pay = this.payWithCrew(deliveryPay(run.payPerCrate, townHours(this.townClock)), 'dirty', run.dropName);
       this.career.dirtyCash += pay;
       this.sandbox.pushEvent(`AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
     }
@@ -3110,11 +3122,14 @@ export class GameSimulation {
       if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
-      const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent);
+      const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent, nearbyFishingBuddies(this.roomSync.peers, local.pos));
       if (fishing) input = this.fishing.steer(local, input);
       if (input.drop && flying) {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
         this.tryKickOutCrate(local, flying);
+      } else if (input.drop && this.rideAlong.ride && this.rideAlong.car && VEHICLE_ARCHETYPES[this.rideAlong.car.archetype].air && !this.rideAlong.car.grounded) {
+        this.roomSync.sendCoopDrop(this.rideAlong.ride.driverId);
+        this.sandbox.pushEvent('DROPPING CRATE! Signalled the pilot to release cargo.', 'gold');
       } else if (input.drop && !fishing) {
         this.setDownHeld(local, 'Dropped');
       }
@@ -5035,7 +5050,11 @@ export class GameSimulation {
     if (offer.cargo !== 'supply' && !offer.illegal && !isHauler(van?.archetype)) return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
     const quote = freightQuote(job, cargo);
-    const pay = deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock));
+    const pay = this.payWithCrew(
+      deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock)),
+      offer.illegal ? 'dirty' : 'clean',
+      drop.name
+    );
     for (const item of cargo) this.removeFreight(item);
     if (van) van.trunkOpen = true;
     if (offer.illegal) this.career.dirtyCash += pay;
@@ -5059,8 +5078,8 @@ export class GameSimulation {
     for (const it of this.items) {
       if (!this.isJobPalletInVan(it, dropoff.id)) continue;
       const v = this.vehicles.find((veh) => veh.id === it.inVehicleTrunkId);
-      // only your own van: a crewmate's parked van never unloads into your payout
-      if (!v || v.ownerId !== local.id || v.driverId || Math.abs(v.speed) >= 1.2) continue;
+      // your own van or a connected friend's parked van can unload at the drop-off (#733)
+      if (!v || (v.ownerId !== local.id && !(v.ownerId && this.roomSync.peers.has(v.ownerId))) || v.driverId || Math.abs(v.speed) >= 1.2) continue;
       if (this.apart(v.pos, { x: dropoff.x, y: 0, z: dropoff.z }) < dropoff.radius + GameSimulation.UNLOAD_REACH) return { pallet: it, vehicle: v };
     }
     return null;
@@ -5176,7 +5195,7 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
-    const fishing = this.fishing.prompt(local, this.career);
+    const fishing = this.fishing.prompt(local, this.career, nearbyFishingBuddies(this.roomSync.peers, local.pos));
     if (fishing) return fishing;
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)));
     if (till) return till;
@@ -5341,6 +5360,16 @@ export class GameSimulation {
     }
 
     return this.friendCars.prompt(local, this.roomSync.peers);
+  }
+
+  /** Splits a delivery payout with friends riding in your vehicle (+15% positive-sum crew bonus) (#733) */
+  private payWithCrew(basePay: number, currency: 'clean' | 'dirty', label: string): number {
+    const crew = passengersAboard(this.roomSync.peers, this.roomSync.peerId);
+    const split = coopDeliverySplit(basePay, crew.length);
+    for (const p of crew) {
+      this.roomSync.sendCoopPayout(p.peerId, split.crewEachPay, currency, label);
+    }
+    return split.driverPay;
   }
 
   private isHoldingKind(agent: AgentState, kind: ItemEntity['kind']): boolean {
