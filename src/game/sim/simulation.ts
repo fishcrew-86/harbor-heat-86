@@ -1490,7 +1490,7 @@ export class GameSimulation {
 
   public assignFleet(slot: number, assignment: FleetContract['assignment']): void {
     const run = this.fleetRuns[slot - 1];
-    if (!run || !['east', 'pier', 'park'].includes(assignment)) return;
+    if (!run || !['east', 'pier', 'rats', 'fronts', 'park'].includes(assignment)) return;
     run.contract.assignment = assignment;
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(`Van ${slot} · new orders apply at the yard.`, 'info');
