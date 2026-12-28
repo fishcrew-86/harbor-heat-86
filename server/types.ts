@@ -82,6 +82,33 @@ export interface ShotWire {
   hits: { to: Vec3Wire; solid: boolean }[];
 }
 
+/**
+ * The town's pedestrians as the game that runs them has them (#663). `age`: how long that crowd has been going (s).
+ * Each person is a row of whole numbers, see src/game/sim/sharedCrowd.ts; each event is type, person, x, y, z, speed.
+ */
+export interface CrowdWire {
+  age: number;
+  people: number[][];
+  events: number[][];
+}
+
+/** A friend's car or bullet struck someone, as it happened in their game: `at` is from where that person stood */
+export interface CrowdHitWire {
+  id: number;
+  source: string;
+  at: Vec3Wire;
+  dv: Vec3Wire;
+  damage: number;
+  knockdown: boolean;
+  struck?: number;
+}
+
+export interface CrowdActWire {
+  act: 'hold' | 'release' | 'rob';
+  id: number;
+  from: Vec3Wire;
+}
+
 export interface PersistedPlayerRecord {
   playerId: string;
   name: string;
@@ -162,6 +189,9 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'crowd'; crowd: CrowdWire }
+  | { type: 'crowd_hit'; hit: CrowdHitWire }
+  | { type: 'crowd_act'; act: CrowdActWire }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
@@ -204,6 +234,9 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'crowd'; peerId: string; crowd: CrowdWire }
+  | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
+  | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }

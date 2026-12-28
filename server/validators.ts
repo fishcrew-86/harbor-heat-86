@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -175,6 +175,43 @@ function validateShot(raw: unknown): ShotWire | null {
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
 
+/** The crowd (#663): 50 people, with room for the new ones who replace the dead */
+const MAX_CROWD = 120;
+const MAX_CROWD_EVENTS = 32;
+/** Person rows: 11 numbers, or 11 + 45 for a limp body (src/game/sim/sharedCrowd.ts) */
+const CROWD_ROW = [11, 56];
+const isWhole = (v: unknown, most: number): v is number => Number.isInteger(v) && Math.abs(v as number) <= most;
+const isRows = (v: unknown, max: number, ok: (row: unknown[]) => boolean): v is number[][] =>
+  Array.isArray(v) && v.length <= max && v.every((row) => Array.isArray(row) && ok(row));
+
+function validateCrowd(raw: unknown): CrowdWire | null {
+  const c = raw as Record<string, unknown> | null | undefined;
+  if (!c || !isFiniteNum(c.age) || c.age < 0 || c.age > 1e9) return null;
+  // cm across the map, and joints no farther than 4 m from their person
+  const person = (row: unknown[]) => CROWD_ROW.includes(row.length) && Number.isInteger(row[0]) && (row[0] as number) >= 0
+    && row.every((n, i) => isWhole(n, i < 11 ? 2_000_000 : 400));
+  const event = (row: unknown[]) => row.length === 6 && row.every((n) => isWhole(n, 2_000_000));
+  if (!isRows(c.people, MAX_CROWD, person) || !isRows(c.events, MAX_CROWD_EVENTS, event)) return null;
+  return { age: c.age, people: c.people, events: c.events };
+}
+
+function validateCrowdHit(raw: unknown): CrowdHitWire | null {
+  const h = raw as Record<string, unknown> | null | undefined;
+  if (!h || !isWhole(h.id, 1e9) || (h.id as number) < 0 || !isValidId(h.source) || !isVec(h.at, 10) || !isVec(h.dv, 60)) return null;
+  if (!isFiniteNum(h.damage) || h.damage < 0 || h.damage > 1000 || typeof h.knockdown !== 'boolean') return null;
+  if (h.struck !== undefined && (!isFiniteNum(h.struck) || h.struck < 0 || h.struck > 200)) return null;
+  const vec = ({ x, y, z }: Vec3Wire) => ({ x, y, z });
+  return { id: h.id as number, source: h.source, at: vec(h.at), dv: vec(h.dv), damage: h.damage, knockdown: h.knockdown,
+    ...(h.struck !== undefined ? { struck: h.struck as number } : {}) };
+}
+
+function validateCrowdAct(raw: unknown): CrowdActWire | null {
+  const a = raw as Record<string, unknown> | null | undefined;
+  if (!a || (a.act !== 'hold' && a.act !== 'release' && a.act !== 'rob') || !isWhole(a.id, 1e9) || (a.id as number) < 0 || !isVec(a.from, 10_000)) return null;
+  const { x, y, z } = a.from as Vec3Wire;
+  return { act: a.act, id: a.id as number, from: { x, y, z } };
+}
+
 const isVisit = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_TILL_VISIT;
 
 function validateTills(raw: unknown): TillsWire | null {
@@ -255,6 +292,18 @@ export function validateClientMessage(
     case 'shot': {
       const shot = validateShot(m.shot);
       return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };
+    }
+    case 'crowd': {
+      const crowd = validateCrowd(m.crowd);
+      return crowd ? { ok: true, msg: { type: 'crowd', crowd } } : { ok: false, error: 'invalid_crowd' };
+    }
+    case 'crowd_hit': {
+      const hit = validateCrowdHit(m.hit);
+      return hit ? { ok: true, msg: { type: 'crowd_hit', hit } } : { ok: false, error: 'invalid_crowd_hit' };
+    }
+    case 'crowd_act': {
+      const act = validateCrowdAct(m.act);
+      return act ? { ok: true, msg: { type: 'crowd_act', act } } : { ok: false, error: 'invalid_crowd_act' };
     }
     case 'bridge_smashed': {
       if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };

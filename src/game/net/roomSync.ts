@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, CrowdActWire, CrowdHitWire, CrowdWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -86,6 +86,10 @@ export type RoomSyncMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  /** The town's pedestrians (#663), from whichever game runs them, and what the others did to them */
+  | { type: 'crowd'; peerId: string; crowd: CrowdWire }
+  | { type: 'crowd_hit'; peerId: string; hit: CrowdHitWire }
+  | { type: 'crowd_act'; peerId: string; act: CrowdActWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
@@ -121,6 +125,9 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  onCrowd?: (peerId: string, crowd: CrowdWire) => void;
+  onCrowdHit?: (peerId: string, hit: CrowdHitWire) => void;
+  onCrowdAct?: (peerId: string, act: CrowdActWire) => void;
   /** The robbery as this player knows it, for a newcomer */
   store?: () => StoreState | null;
   onStore?: (state: StoreState) => void;
@@ -271,6 +278,12 @@ export class RoomSyncAdapter {
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'shot') {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
+    } else if (msg.type === 'crowd' || msg.type === 'crowd_hit' || msg.type === 'crowd_act') {
+      // from a friend this game knows of: their state comes first
+      if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
+      if (msg.type === 'crowd' && msg.crowd) this.callbacks.onCrowd?.(msg.peerId, msg.crowd);
+      else if (msg.type === 'crowd_hit' && msg.hit) this.callbacks.onCrowdHit?.(msg.peerId, msg.hit);
+      else if (msg.type === 'crowd_act' && msg.act) this.callbacks.onCrowdAct?.(msg.peerId, msg.act);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
@@ -374,6 +387,18 @@ export class RoomSyncAdapter {
 
   public sendShot(shot: ShotWire): void {
     this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  public sendCrowd(crowd: CrowdWire): void {
+    this.transmit({ type: 'crowd', peerId: this.peerId, crowd });
+  }
+
+  public sendCrowdHit(hit: CrowdHitWire): void {
+    this.transmit({ type: 'crowd_hit', peerId: this.peerId, hit });
+  }
+
+  public sendCrowdAct(act: CrowdActWire): void {
+    this.transmit({ type: 'crowd_act', peerId: this.peerId, act });
   }
 
   public sendBridgeSmashed(bridgeId: string): void {
