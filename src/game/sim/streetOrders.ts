@@ -1,4 +1,5 @@
 import { deliveryPay, inCurfew } from '../data/curfew';
+import { launderTimeLeft } from '../modes/frontSafe';
 
 /**
  * Street orders (#3): the customers who text the burner phone. This file is the bookkeeping only (offers, deadlines,
@@ -76,6 +77,18 @@ export function streetOrderQuote(order: Pick<StreetOrder, 'basePayDirty'> & Part
   const base = deliveryPay(order.basePayDirty, hour);
   const factor = streetOrderLateFactor({ remainingSec: order.remainingSec ?? 1, pickedUp: order.pickedUp ?? false });
   return factor === 1 ? base : Math.round((base * factor) / 10) * 10;
+}
+
+/** Formats remaining time on an open street order, switching to "LATE · 0:48" (grace left) once past the deadline. */
+export function streetOrderTimeText(order: Pick<StreetOrder, 'remainingSec'>): string {
+  if (order.remainingSec < 0) return `LATE · ${launderTimeLeft(Math.max(0, LATE_GRACE_SEC + order.remainingSec))}`;
+  return launderTimeLeft(order.remainingSec);
+}
+
+/** Job-card kicker for an active street order. */
+export function streetOrderJobKicker(order: Pick<StreetOrder, 'remainingSec'>): string {
+  const clock = streetOrderTimeText(order);
+  return order.remainingSec < 0 ? clock : `ORDER · ${clock}`;
 }
 
 /** What the supplier wants for a package you took and never delivered */

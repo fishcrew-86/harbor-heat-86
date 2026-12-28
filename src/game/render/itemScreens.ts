@@ -17,7 +17,7 @@ import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { fitToWindow } from './fitToWindow';
 import { icon } from './itemScreenIcons';
-import { printerEtaText, printerOfferSpecs } from './itemScreenDetails';
+import { printerEtaText, printerOfferSpecs, ratPenDisplay, ratSellOffers } from './itemScreenDetails';
 import './itemScreens.css';
 
 /**
@@ -263,10 +263,9 @@ export class ItemScreenUI {
 
   /** What buyers will take off you (#395) */
   private sell({ career: c }: SimSnapshot): string {
-    const boxed = boxedRats(c);
-    const cards = (Object.keys(RATS) as RatKind[]).filter((k) => boxed[k]).map((k) =>
-      btn('sell_rats', `${icon('rat_pen', GOLD)}<span class="is-name">${boxed[k]} ${boxed[k] === 1 ? RATS[k].label : RATS[k].plural}<small>${RATS[k].buyer} · ${usd(RATS[k].price)} each</small></span>
-        <strong class="is-clean">Sell for ${usd(boxed[k] * RATS[k].price)} clean</strong>`, { key: k, cls: 'is-card' })).join('');
+    const cards = ratSellOffers(boxedRats(c)).map((o) =>
+      btn('sell_rats', `${icon('rat_pen', GOLD)}<span class="is-name">${o.title}<small>${o.rateText}</small></span>
+        <strong class="is-clean">Sell for ${usd(o.payout)} clean</strong>`, { key: o.kind, cls: 'is-card' })).join('');
     return cards ? `<div class="is-shelf">${cards}</div><p class="is-dim">Buyers pay straight into your Bank.</p>`
       : '<div class="is-empty">Nothing to sell yet<small>Raise rats in a Rat Pen and box them up. They sell here.</small></div>';
   }
@@ -499,17 +498,16 @@ export class ItemScreenUI {
     if (!p) return '';
     const [state, color] = PEN_LIGHT[p.status];
     const rat = (kind: string) => `<i class="is-rat is-${kind}">${icon('rat_pen')}</i>`;
-    const grown = p.grown.feeder + p.grown.fancy, boxed = p.boxed.feeder + p.boxed.fancy;
-    const names = (n: typeof p.grown) => (Object.keys(RATS) as RatKind[]).filter((k) => n[k]).map((k) => `${n[k]} ${n[k] === 1 ? RATS[k].label : RATS[k].plural}`).join(' · ');
+    const { grownCount, grownText, boxedText } = ratPenDisplay(p);
     const next = { breeding: `${RAT_PEN.litter} ${RATS[p.raising].plural} in ${launderTimeLeft(p.litterSec)}`, full: 'Box them up to make room', no_feed: 'Fill the hopper to start', no_power: 'Your hideout is at its Power Limit' }[p.status];
     const feeds = (Object.keys(RAT_FEEDS) as RatFeed[]).map((k) => {
       const { label, raises } = RAT_FEEDS[k], cost = p.fills[k], swap = p.feed !== k && p.feedLeft > 0;
       return btn('feed', `${label} · ${cost ? usd(cost) : 'full'}<small>Raises ${RATS[raises].plural}, ${usd(RATS[raises].price)} each${swap ? '. Replaces what’s in there' : ''}</small>`, { key: k, off: !cost, cls: p.feed === k && p.feedLeft > 0 ? 'is-on' : '' });
     }).join('');
     return `<div class="is-rack"><div class="is-board7"><b>RATS</b><i class="is-led" style="--ink:${color}"></i></div>
-        <div class="is-cage">${rat('feeder').repeat(p.grown.feeder)}${rat('fancy').repeat(p.grown.fancy)}${'<i class="is-rat is-none"></i>'.repeat(Math.max(0, RAT_PEN.room - grown))}</div>
+        <div class="is-cage">${rat('feeder').repeat(p.grown.feeder)}${rat('fancy').repeat(p.grown.fancy)}${rat('show').repeat(p.grownShow)}${'<i class="is-rat is-none"></i>'.repeat(Math.max(0, RAT_PEN.room - grownCount))}</div>
         <div class="is-lcd"><div class="is-status">${state}<span>${next}</span></div>
-          <div class="is-content">${row('Grown', `${grown} / ${RAT_PEN.room}`)}${row('Feed and water', `${pct(p.feedLeft)}%`)}${bar(p.feedLeft, p.feedLeft > 0.2 ? MINT : GOLD)}${row('Boxed to sell', boxed ? names(p.boxed) : 'None')}</div></div></div>
+          <div class="is-content">${row('Grown', grownText)}${row('Feed and water', `${pct(p.feedLeft)}%`)}${bar(p.feedLeft, p.feedLeft > 0.2 ? MINT : GOLD)}${row('Boxed to sell', boxedText)}</div></div></div>
       ${mainBtn(v)}
       <div class="is-pair is-feeds">${feeds}</div>
       ${btn('pack', 'Pack up the pen', { cls: 'is-quiet is-wide' })}

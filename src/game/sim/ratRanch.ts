@@ -35,6 +35,7 @@ export function penView(placed: PlacedHideoutItem) {
   const pen = penOf(placed);
   return {
     status: pen.status, feed: pen.feed, grown: pen.grown, boxed: pen.boxed,
+    grownShow: pen.grownShow ?? 0, boxedShow: pen.boxedShow ?? 0,
     feedLeft: pen.feedSec / RAT_PEN.hopperSec,
     /** Until the litter in the nest is grown */
     litterSec: Math.ceil(RAT_PEN.litterSec - pen.litterSec),
@@ -79,21 +80,31 @@ export function packPen(c: Career, placed: PlacedHideoutItem): RanchResult {
 }
 
 /** Boxed rats in the pens standing in your Hideout */
-export function boxedRats(c: Career): RatCount {
-  const all: RatCount = { feeder: 0, fancy: 0 };
+export function boxedRats(c: Career): RatCount & { show: number } {
+  const all: RatCount & { show: number } = { feeder: 0, fancy: 0, show: 0 };
   for (const p of homePens(c)) {
     all.feeder += p.ratPen?.boxed.feeder ?? 0;
     all.fancy += p.ratPen?.boxed.fancy ?? 0;
+    all.show += p.ratPen?.boxedShow ?? 0;
   }
   return all;
+}
+
+export function ratBatchLabel(kind: RatKind, count: number, show = 0): string {
+  const { label, plural } = RATS[kind];
+  return [
+    count ? `${count} ${count === 1 ? label : plural}` : '',
+    show ? `${show} Show ${show === 1 ? 'Rat' : 'Rats'}` : '',
+  ].filter(Boolean).join(' + ');
 }
 
 /** Legal pay goes to the Bank (ADR-026) */
 export function sellRats(c: Career, kind: string): RanchResult | null {
   if (!Object.hasOwn(RATS, kind)) return null;
-  const { label, plural, price } = RATS[kind as RatKind];
-  const n = boxedRats(c)[kind as RatKind];
-  const show = kind === 'fancy' ? homePens(c).reduce((sum, p) => sum + (p.ratPen?.boxedShow ?? 0), 0) : 0;
+  const { plural, price } = RATS[kind as RatKind];
+  const boxed = boxedRats(c);
+  const n = boxed[kind as RatKind];
+  const show = kind === 'fancy' ? boxed.show : 0;
   if (!n && !show) return { ok: false, msg: `No boxed ${plural} to sell.` };
   for (const p of homePens(c)) {
     if (!p.ratPen) continue;
@@ -102,9 +113,5 @@ export function sellRats(c: Career, kind: string): RanchResult | null {
   }
   const earned = n * price + show * SHOW_RAT_PRICE;
   c.bankCash += earned;
-  const parts = [
-    n ? `${n} ${n === 1 ? label : plural}` : '',
-    show ? `${show} Show ${show === 1 ? 'Rat' : 'Rats'}` : '',
-  ].filter(Boolean).join(' + ');
-  return { ok: true, msg: `Sold ${parts}: +${usd(earned)} Clean Cash to the Bank` };
+  return { ok: true, msg: `Sold ${ratBatchLabel(kind as RatKind, n, show)}: +${usd(earned)} Clean Cash to the Bank` };
 }

@@ -4,7 +4,7 @@ import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
-import { DEBT_DAILY_GROWTH } from '../modes/economy';
+import { DEBT_DAILY_GROWTH, hideoutRaidChance } from '../modes/economy';
 import { cashInFrontSafes, launderTimeLeft } from '../modes/frontSafe';
 import { CHOP_PIN, chopPay } from '../sim/carTheft';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
@@ -12,7 +12,7 @@ import { cashAdvice, lootEntries } from '../sim/lootAdvice';
 import { stashTips } from '../sim/secretStash';
 import type { SimSnapshot } from '../sim/simulation';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
-import { packageCost, streetOrderQuote, type StreetOrder } from '../sim/streetOrders';
+import { packageCost, streetOrderQuote, streetOrderTimeText, type StreetOrder } from '../sim/streetOrders';
 import { FREIGHT_TRUCK_ID, hasNewText, hauls, jobPin, TEXT_SENDER, textStage, textThread, TRUCK_PIN } from '../sim/welcomeTexts';
 import { radioVolume, stepRadioVolume } from '../audio/radioVolume';
 import type { HudCallbacks } from './hud';
@@ -128,7 +128,7 @@ function textCard(o: StreetOrder, hour: number) {
   const open = o.status === 'accepted';
   return `<div class="bp-text bp-order"><header><b>${text(o.buyerName)}</b><strong>${money(streetOrderQuote(o, hour))}</strong></header>
     <p>“${text(ask)}”</p>
-    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${launderTimeLeft(o.remainingSec)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
+    <small>${o.pickedUp ? 'YOU HAVE IT' : `PICKUP: ${text(o.supplierLabel.toUpperCase())}`} · ${open ? `<i data-left="${o.id}">${streetOrderTimeText(o)}</i> LEFT` : `${launderTimeLeft(o.deadlineSec)} LIMIT`}</small>
     <p>${o.pickedUp ? 'Late or lost' : 'Late or lost after pickup'}: you pay the supplier ${money(packageCost(o))}.</p>
     <div>${open
       ? `<button data-action="street-pin-${o.id}">Show on map</button><button data-action="street-cancel-${o.id}">Cancel${o.pickedUp ? ` · pay ${money(packageCost(o))}` : ''}</button>`
@@ -267,7 +267,7 @@ export class BurnerPhone {
       if (time.textContent !== clock) time.textContent = clock;
       for (const left of this.root.querySelectorAll<HTMLElement>('[data-left]')) {
         const order = orders.find(o => o.id === left.dataset.left);
-        if (order) left.textContent = launderTimeLeft(order.remainingSec);
+        if (order) left.textContent = streetOrderTimeText(order);
       }
       return;
     }
@@ -318,7 +318,7 @@ export class BurnerPhone {
         ['Loan Shark Debt', c.loanSharkDebt]].map(([label, n]) => `<div class="bp-row">${label}<b>${money(Number(n))}</b></div>`).join('')
         + (c.loanSharkDebt ? `<p>Debt grows ${Math.round(DEBT_DAILY_GROWTH * 100)}% a day. Pay the loan shark in person, at the back of ${text(loanSharkShop(this.city))}.</p><button data-action="shark">Show on map</button>` : '<p>Debt paid in full.</p>');
     } else if (app === 'Heat') {
-      const raidPct = Math.min(100, c.exposure * 6 + (c.heat >= 5 ? 30 : 0));
+      const raidPct = Math.round(hideoutRaidChance(c) * 100);
       body = (raid ? `<div class="bp-raid">RAID · ${text(raid.frontName)} · ${Math.ceil(raid.timeRemainingSec)}s</div>` : '')
         + Array.from({ length: HEAT.max + 1 }, (_, i) =>
           `<div class="bp-risk" aria-current="${i === c.heat}"><b>${i}</b>${risk(i)}</div>`).join('')
