@@ -1,4 +1,5 @@
-import type { Listener } from './engineSound';
+import { revsAtSpeed, type Listener } from './engineSound';
+import { EngineAudio } from './engineAudio';
 import { audibleCarNoises, BumpEar, unit, type HeardCar, type NoisyCar } from './carNoiseSound';
 
 
@@ -137,15 +138,19 @@ export function previewOwn(what: 'horn' | 'skid' | 'crash') {
 }
 
 /**
- * A friend's sedan drives past 6 m away at 20 m/s: it honks coming in, slides across in front and hits a wall
- * 30 m off, while the listener stands still.
+ * A friend's sedan drives past `lane` m away at 20 m/s with its engine running: it honks coming in, slides across in
+ * front and hits a wall 30 m off, while the listener stands still. `noises: false` is how it sounded before #782.
  */
-export function previewFriendPass(ctx: BaseAudioContext, out: AudioNode, t: number) {
-  const audio = new CarNoiseAudio(ctx, out);
-  for (let i = 0; i <= 7 * 60; i++) {
-    const s = i / 60, x = -60 + 20 * Math.min(s, 4.5);
-    audio.update([{ id: 'friend', kind: 'sedan', pos: { x, y: 0, z: 6 }, vel: { x: s < 4.5 ? 20 : 0, y: 0, z: 0 }, skid: s > 2.6 && s < 4.4 ? 0.9 : 0,
-      horn: (s > 1 && s < 1.25) || (s > 1.45 && s < 2.1), bump: { n: s >= 4.5 ? 1 : 0, power: 1 }, own: false }], EAR, t + s);
-  }
-  audio.stop(t + 7);
+export function previewFriendPass(lane = 6, noises = true) {
+  return (ctx: BaseAudioContext, out: AudioNode, t: number) => {
+    const audio = new CarNoiseAudio(ctx, out), engine = new EngineAudio(ctx, out);
+    for (let i = 0; i <= 7 * 60; i++) {
+      const s = i / 60, x = -60 + 20 * Math.min(s, 4.5), speed = s < 2.6 ? Math.min(20, 8 + 6 * s) : s < 4.5 ? 20 - 4 * (s - 2.6) : 0;
+      const car = { id: 'friend', kind: 'sedan', pos: { x, y: 0, z: lane }, vel: { x: s < 4.5 ? 20 : 0, y: 0, z: 0 }, own: false };
+      engine.update([{ ...car, speed, revs: revsAtSpeed('sedan', speed), throttle: s < 2.6 ? 1 : 0 }], EAR, false, t + s);
+      if (noises) audio.update([{ ...car, skid: s > 2.6 && s < 4.4 ? 0.9 : 0, horn: (s > 1 && s < 1.25) || (s > 1.45 && s < 2.1), bump: { n: s >= 4.5 ? 1 : 0, power: 1 } }], EAR, t + s);
+    }
+    audio.stop(t + 7);
+    engine.stop(t + 7);
+  };
 }

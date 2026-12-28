@@ -143,7 +143,8 @@ export const SFX_BANK: Record<string, SfxDef> = {
   car_skid: { description: 'Your tyres sliding, from a hard slide dying away (#782)', durationSec: 2.0, load: loadCarSounds, render: previewOwn('skid') },
   car_crash: { description: 'A hard crash into a wall: thump, crumpling metal, bits falling (#782)', durationSec: 1.6, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.9) },
   car_crash_light: { description: 'A light knock into a wall (#782)', durationSec: 0.9, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.2) },
-  friend_car_pass: { description: "A friend's car 6 m away: honks coming in, slides past and hits a wall 30 m off (#782)", durationSec: 7.4, load: loadCarSounds, render: previewFriendPass },
+  friend_car_pass: { description: "A friend's car 6 m away: honks coming in, slides past and hits a wall 30 m off (#782)", durationSec: 7.6, load: loadCarSounds, render: previewFriendPass() },
+  friend_car_pass_far: { description: 'The same friend, 40 m away (#782)', durationSec: 7.6, load: loadCarSounds, render: previewFriendPass(40) },
   ui_click: {
     description: 'Short neon UI blip for HUD buttons and phone menus',
     durationSec: 0.12,
