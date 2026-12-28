@@ -1,7 +1,7 @@
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
 import { clampToEdge, type CrewMarker } from './crewMarkers';
 import { PING_SEC, type CrewPing } from '../sim/crewChat';
-import { CALL_TINT } from './crewChatHud';
+import { drawCrewPing, pingSpot } from './crewPingMark';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
@@ -941,7 +941,7 @@ export class GpsMinimap {
       }
       ctx.restore();
     }
-    this.drawCrew(mapX, mapZ, width, height, taken);
+    this.drawCrew(mapX, mapZ, width, height, taken, { x: mapX(player.x), y: mapZ(player.z) });
     // player arrow: points where you face. Forward is (sin yaw, cos yaw) in x/z, so yaw 0 faces +z (south, down
     // the map); the arrow is drawn pointing down and turned by -yaw.
     this.drawArrow(mapX(player.x), mapZ(player.z), yaw, '#61f6fb', 1.45);
@@ -968,18 +968,19 @@ export class GpsMinimap {
   }
 
   /** Friends as arrows in their own colour, and the spots they pinned. The corner map keeps far ones at its edge. */
-  private drawCrew(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number, taken: Rect[]): void {
+  private drawCrew(mapX: (x: number) => number, mapZ: (z: number) => number, width: number, height: number, taken: Rect[],
+    me: { x: number; y: number }): void {
     const ctx = this.context;
     const spot = (p: { x: number; z: number }, inset: number) => {
       const at = clampToEdge(mapX(p.x), mapZ(p.z), width, height, inset);
       return this.open && at.off ? null : at;
     };
-    // the crew's quick calls first, so friends' arrows stay on top of them; name tags keep clear of them
-    this.drawPings(spot);
-    for (const { at: where } of this.crewPings) {
-      const at = spot(where, 14);
-      if (at) taken.push({ left: at.x - 16, top: at.y - 16, right: at.x + 16, bottom: at.y + 16 });
-    }
+    // the crew's quick calls stand off any arrow, so neither hides the other; name tags keep clear of them and of your arrow (#775)
+    const size = this.open ? 0.9 : 0.85;
+    const friends = this.crew.flatMap(({ pos }) => spot(pos, 16) ?? []);
+    const pings = this.placePings(spot, me, size, friends);
+    for (const { mark } of pings) taken.push({ left: mark.x - 16 * size, top: mark.y - 16 * size, right: mark.x + 16 * size, bottom: mark.y + 16 * size });
+    taken.push({ left: me.x - 11, top: me.y - 11, right: me.x + 11, bottom: me.y + 11 });
     ctx.strokeStyle = '#141127';
     ctx.lineWidth = 2;
     for (const { pos, yaw, label, color } of this.crew) {
@@ -1017,6 +1018,10 @@ export class GpsMinimap {
       ctx.textBaseline = 'alphabetic';
       ctx.fillText(label, best.left + 5, best.top + 12.5);
     }
+    for (const { ping, at, mark } of pings) {
+      const fade = Math.max(0, Math.min(1, (PING_SEC - ping.age) / 1.5));
+      drawCrewPing(ctx, ping.call, ping.color, mark.x, mark.y, ping.age, fade, size, mark.lifted ? at : undefined);
+    }
     // pins last, so nobody's arrow hides them
     for (const { pin, color } of this.crew) {
       const at = pin && spot(pin, 30);
@@ -1036,43 +1041,15 @@ export class GpsMinimap {
     }
   }
 
-  /** A quick call: a diamond in the call's colour, ringed in the sender's, with a ring that keeps spreading out from it */
-  private drawPings(spot: (p: { x: number; z: number }, inset: number) => { x: number; y: number } | null): void {
-    const ctx = this.context;
-    for (const { at: where, call, color, age } of this.crewPings) {
-      const at = spot(where, 14);
-      if (!at) continue;
-      const tint = CALL_TINT[call];
-      const fade = Math.max(0, Math.min(1, (PING_SEC - age) / 1.5));
-      ctx.save();
-      ctx.globalAlpha = fade;
-      const wave = (age * 1.2) % 1;
-      ctx.beginPath();
-      ctx.arc(at.x, at.y, 12 + wave * 18, 0, Math.PI * 2);
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 3.5;
-      ctx.globalAlpha = fade * (1 - wave);
-      ctx.stroke();
-      ctx.globalAlpha = fade;
-      const r = 13;
-      ctx.beginPath();
-      ctx.moveTo(at.x, at.y - r);
-      ctx.lineTo(at.x + r, at.y);
-      ctx.lineTo(at.x, at.y + r);
-      ctx.lineTo(at.x - r, at.y);
-      ctx.closePath();
-      ctx.fillStyle = tint;
-      ctx.fill();
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = color;
-      ctx.stroke();
-      ctx.fillStyle = '#141127';
-      ctx.font = '900 13px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(call === 'danger' ? '!' : call === 'ride' ? '\u00BB' : '\u25BC', at.x, at.y + 1);
-      ctx.restore();
+  /** Where each of the crew's quick calls goes on the map (#775): on its spot, unless that would cover your own arrow, a friend's arrow or another call */
+  private placePings(spot: (p: { x: number; z: number }, inset: number) => { x: number; y: number } | null, me: { x: number; y: number },
+    size: number, friends: readonly { x: number; y: number }[]): { ping: CrewPing; at: { x: number; y: number }; mark: ReturnType<typeof pingSpot> }[] {
+    const out: { ping: CrewPing; at: { x: number; y: number }; mark: ReturnType<typeof pingSpot> }[] = [];
+    for (const ping of this.crewPings) {
+      const at = spot(ping.at, 18);
+      if (at) out.push({ ping, at, mark: pingSpot(at, me, size, [...friends, ...out.map((o) => o.mark)]) });
     }
+    return out;
   }
 
   /** Points along the route, so badges and names leave it clear to follow. */
