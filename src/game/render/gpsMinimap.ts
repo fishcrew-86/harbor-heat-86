@@ -1018,12 +1018,26 @@ export class GpsMinimap {
       ctx.font = `700 ${this.open ? 12 : 11}px system-ui, sans-serif`;
       const w = ctx.measureText(label).width + 8, h = this.open ? 16 : 14;
       const tag = (left: number, top: number): Rect => ({ left, top, right: left + w, bottom: top + h });
+      const head = at.y - 17;
       const around = [
-        tag(at.x - w / 2, at.y - 28 - h), tag(at.x + 10, at.y - 17 - h / 2), tag(at.x - 10 - w, at.y - 17 - h / 2), tag(at.x - w / 2, at.y + 3),
+        tag(at.x - w / 2, head - 11 - h), tag(at.x + 10, head - h / 2), tag(at.x - 10 - w, head - h / 2), tag(at.x - w / 2, at.y + 3),
+        tag(at.x + 10, head - 12 - h), tag(at.x - 10 - w, head - 12 - h), tag(at.x + 10, at.y + 3), tag(at.x - 10 - w, at.y + 3),
+        // no room beside it: further out, on a line to the pin
+        tag(at.x - w / 2, head - 30 - h), tag(at.x - w / 2, at.y + 22), tag(at.x + 30, head - h / 2), tag(at.x - 30 - w, head - h / 2),
+        tag(at.x - w / 2, head - 50 - h), tag(at.x - w / 2, at.y + 42),
       ].filter((t) => t.left >= 2 && t.top >= 2 && t.right <= width - 2 && t.bottom <= height - 2);
       const best = around.find((t) => !overlaps(taken, t)) ?? around[0];
+      taken.push({ left: at.x - 9, right: at.x + 9, top: head - 9, bottom: at.y });
       if (best) {
         taken.push(best);
+        const cx = (best.left + best.right) / 2, cy = (best.top + best.bottom) / 2;
+        if (Math.hypot(cx - at.x, cy - head) > w / 2 + 16) {
+          ctx.beginPath();
+          ctx.moveTo(at.x, head);
+          ctx.lineTo(cx, cy);
+          ctx.strokeStyle = color;
+          ctx.stroke();
+        }
         ctx.beginPath();
         ctx.rect(best.left, best.top, w, h);
         ctx.fillStyle = '#141127';
