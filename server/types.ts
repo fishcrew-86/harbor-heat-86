@@ -216,4 +216,6 @@ export type ServerMessage =
   | { type: 'loot_refused'; id: string }
   | { type: 'store_act'; peerId: string; act: StoreActWire }
   | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
+  /** Still here: a page can't see the server's pings, and a dead line looks just like a quiet town (#715) */
+  | { type: 'beat' }
   | { type: 'error'; code: string; message: string };

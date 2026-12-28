@@ -311,6 +311,15 @@ export class CoopRoom {
     for (let i = Math.max(1, Math.round(sec / TICK_DT)); i > 0; i--) this.step(inputs, TICK_DT);
   }
 
+  /** One frame with this player's game held, as in the menu while alone: it only keeps the connection up */
+  idle(h: AgentHarness): void {
+    const p = this.player(h), was = p.asleep;
+    p.asleep = true;
+    this.tick(TICK_DT);
+    p.asleep = was;
+    this.as(p, () => h.sim.roomSync.connect());
+  }
+
   /** The players press at the very same moment */
   together(presses: [AgentHarness, Partial<PlayerInput>][]): void {
     this.tick(TICK_DT, presses);
