@@ -234,6 +234,7 @@ export class GameHUD {
   private printerCardEl = document.createElement('div');
   /** Seconds until the Gem Exchange's bell (#558), and the flash and arrow of being shot */
   private storeAlarmEl = document.createElement('div');
+  private lockpickEl = document.createElement('div');
   private hurtEl = document.createElement('div');
   private hurts: number | undefined;
   private keyHints: HTMLDivElement;
@@ -343,6 +344,9 @@ export class GameHUD {
     this.storeAlarmEl.className = 'sr-store-alarm';
     this.hurtEl.className = 'sr-hurt';
     this.root.append(this.hurtEl, this.storeAlarmEl);
+    this.lockpickEl.className = 'sr-lockpick';
+    this.lockpickEl.style.display = 'none';
+    this.root.appendChild(this.lockpickEl);
 
     // Bottom-Left: 3 Physical Hand Slots + Utility Belt
     this.bottomLeft = document.createElement('div');
@@ -886,6 +890,28 @@ export class GameHUD {
       }
     }
 
+    // 3-tumbler car lockpick minigame overlay (#723)
+    const lp = snap.carLockpick;
+    if (lp) {
+      this.lockpickEl.style.display = 'flex';
+      const pips = Array.from({ length: lp.totalTumblers }, (_, i) =>
+        `<span class="sr-lp-pip ${i < lp.tumbler ? 'is-done' : ''}"></span>`).join('');
+      const leftPct = Math.max(0, (lp.targetCenter - lp.targetHalf) * 100).toFixed(1);
+      const widthPct = Math.min(100, lp.targetHalf * 200).toFixed(1);
+      const cursorPct = Math.max(0, Math.min(100, lp.cursor * 100)).toFixed(1);
+      setHtml(this.lockpickEl, `
+        <div class="sr-lp-title">LOCKPICKING ${esc(lp.vehicleLabel.toUpperCase())}</div>
+        <div class="sr-lp-pips">${pips}<span class="sr-lp-count">${lp.tumbler}/${lp.totalTumblers}</span></div>
+        <div class="sr-lp-track">
+          <div class="sr-lp-sweet" style="left:${leftPct}%;width:${widthPct}%"></div>
+          <div class="sr-lp-pin" style="left:${cursorPct}%"></div>
+        </div>
+        <div class="sr-lp-help"><kbd>SPACE</kbd>/<kbd>E</kbd> Strike Pin · <kbd>G</kbd> Smash Window (30s Alarm)</div>
+      `);
+    } else {
+      this.lockpickEl.style.display = 'none';
+    }
+
     // Live-refresh modals whenever state changes
     if (this.phoneOpen) this.phone.update(snap);
     this.screens.update(snap);
@@ -1246,6 +1272,16 @@ export class GameHUD {
       .sr-btn-sm { padding: 4px 7px; font-size: 11px; }
       .sr-btn-gold { background: #ffd23f; color: #1c1030; }
       .sr-store-alarm { position: absolute; top: 116px; left: 50%; transform: translateX(-50%); display: none; align-items: baseline; gap: 12px; background: #8f1712; border-left: 5px solid #ffd166; color: #fff3dd; padding: 5px 16px; font: 800 15px/1 var(--hh-label); letter-spacing: 0.08em; box-shadow: 4px 4px 0 rgba(5,2,10,0.55); }
+      .sr-lockpick { position: absolute; top: 52%; left: 50%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; gap: 10px; min-width: 310px; padding: 14px 18px; background: rgba(17, 10, 31, 0.96); border: 1px solid #05020a; border-top: 4px solid var(--hh-gold); box-shadow: 6px 6px 0 rgba(5,2,10,0.65); z-index: 6; pointer-events: none; }
+      .sr-lp-title { font: 800 13px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-gold); }
+      .sr-lp-pips { display: flex; align-items: center; gap: 6px; }
+      .sr-lp-pip { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.08); }
+      .sr-lp-pip.is-done { background: #52f0b0; border-color: #52f0b0; }
+      .sr-lp-count { margin-left: 6px; font: 700 12px/1 var(--hh-ui); color: var(--hh-ink); }
+      .sr-lp-track { position: relative; width: 260px; height: 22px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.28); overflow: hidden; }
+      .sr-lp-sweet { position: absolute; top: 0; bottom: 0; background: rgba(82,240,176,0.45); border-left: 2px solid #52f0b0; border-right: 2px solid #52f0b0; }
+      .sr-lp-pin { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #ffd15b; box-shadow: 0 0 8px #ffd15b; }
+      .sr-lp-help { font: 600 11px/1.2 var(--hh-ui); color: var(--hh-dim); }
       .sr-store-alarm b { font-size: 30px; min-width: 1.2em; text-align: center; font-variant-numeric: tabular-nums; }
       .sr-hurt { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(190,20,16,0.55) 100%); }
       .sr-hurt i { position: absolute; left: calc(50% - 60px); top: calc(50% - 170px); width: 120px; height: 340px; }

@@ -1,4 +1,6 @@
 import { createIdGen, createSimRng, createTownClock, restoreTownClock, townHours, type SimIdGen, type SimRng, type TownClock } from './simClock';
+import { BAT_COOLDOWN, BAT_DAMAGE, BAT_RANGE, inBatCone, isBat } from './meleeBat';
+import { CAR_ALARM_SEC, startCarLockpick, stepCarLockpick, strikeCarLockpick, type CarLockpickState } from './carLockpick';
 import { TownTime } from './townTime';
 import type { ShotWire } from '../../../server/types';
 import { RACK_CARS, wreckedCarPrompt } from './wreckedCar';
@@ -269,6 +271,7 @@ export interface SimSnapshot {
   store: StoreState;
   storeAlarmSec: number | null;
   drillOut: boolean;
+  carLockpick: CarLockpickState | null;
   roomId: string;
   peerCount: number;
   /** A smuggling run is on, but all its crates are lost */
@@ -543,6 +546,7 @@ export class GameSimulation {
   private readonly initializedPatrols = new WeakSet<VehicleState>();
   public items: ItemEntity[] = [];
   public activeHeist: ActiveHeistProgress | null = null;
+  public carLockpick: CarLockpickState | null = null;
   /** Live ghost preview while the player is in Hideout Placement Mode (#220, ADR-022) */
   public placementPreview: PlacementPreviewState | null = null;
   private placementYawOffset = 0;
@@ -1236,6 +1240,88 @@ export class GameSimulation {
     return local.alive && !local.vehicleId && Boolean(gun && isGun(gun.kind));
   }
 
+  private holdingBat(local: AgentState): boolean {
+    const active = getActiveItem(local, this.items);
+    return local.alive && !local.vehicleId && isBat(active?.kind);
+  }
+
+  /** Free spare Baseball Bat from the Hideout Tool Locker so players are never helpless after confiscation (#726) */
+  public takeSpareBat(local: AgentState): void {
+    const hasBat = local.slots.some((sid) => sid && this.items.find((i) => i.id === sid && !i.consumed)?.kind === 'bat');
+    if (hasBat) {
+      this.sandbox.pushEvent('You already have a Baseball Bat.', 'info');
+      return;
+    }
+    const bat = createItem('bat', { ...local.pos });
+    if (!giveItemToAgent(local, bat)) {
+      this.sandbox.pushEvent('Your hands are full. Put something down first.', 'info');
+      return;
+    }
+    this.items.push(bat);
+    this.sandbox.pushEvent('Took spare Baseball Bat from Tool Locker.', 'success');
+  }
+
+  private triggerCarAlarm(v: VehicleState): void {
+    v.alarmSec = CAR_ALARM_SEC;
+    this.perception.notice('glass', v.pos);
+    this.addCrimeHeat(1, `Car alarm triggered on ${v.label}!`);
+    this.sandbox.pushEvent(`CAR ALARM! ${v.label} alarm will sound for ${CAR_ALARM_SEC}s!`, 'alert');
+  }
+
+  private smashLockedCarWindow(local: AgentState, v: VehicleState): void {
+    v.locked = false;
+    this.carLockpick = null;
+    this.glass.shoot({ x: local.pos.x, y: local.pos.y + 1.3, z: local.pos.z }, v.pos);
+    this.triggerCarAlarm(v);
+    if (!local.vehicleId) {
+      this.exitOrEnter(local);
+    }
+  }
+
+  private handleSwingBat(local: AgentState): void {
+    local.swingSec = 0.4;
+    local.shootCooldown = BAT_COOLDOWN;
+    const fx = Math.sin(local.yaw);
+    const fz = Math.cos(local.yaw);
+    const eye = { x: local.pos.x, y: local.pos.y + 1.3, z: local.pos.z };
+    const tip = { x: eye.x + fx * BAT_RANGE, y: eye.y, z: eye.z + fz * BAT_RANGE };
+    // Smash shop glass right in front of the player
+    this.glass.shoot(eye, tip);
+    // Smash locked parked car window if swinging next to one (#723)
+    // Aim at the nearest window in the swing arc, allowing for the car's width.
+    let lockedCar: VehicleState | undefined;
+    let reach = 3;
+    for (const car of this.vehicles) {
+      if (!car.locked || car.ownerId || !inBatCone(local.pos, local.yaw, car.pos, reach)) continue;
+      lockedCar = car;
+      reach = distXZ(local.pos, car.pos);
+    }
+    if (lockedCar) this.smashLockedCarWindow(local, lockedCar);
+    // Hit street pedestrians in melee cone
+    if (this.population) {
+      for (const p of this.population.people) {
+        if (p.state === 'dead' || !inBatCone(local.pos, local.yaw, p.pos)) continue;
+        this.population.hit(p.id, {
+          sourceId: `bat_${local.id}_${this.shotSeq++}`,
+          byPlayer: true,
+          point: { ...p.pos },
+          damage: BAT_DAMAGE,
+          knockdown: true,
+          dv: { x: fx * 5.5, y: 0, z: fz * 5.5 },
+        });
+        this.addCrimeHeat(1, 'Assaulted a pedestrian with a bat!');
+        break;
+      }
+    }
+    // Hit hostile/police agents in melee cone
+    for (const a of this.agents) {
+      if (a.id === local.id || !a.alive || !inBatCone(local.pos, local.yaw, a.pos)) continue;
+      this.shootAgent(a, BAT_DAMAGE);
+      if (a.isPolice) this.addCrimeHeat(2, 'Assaulted an officer with a bat!');
+      break;
+    }
+  }
+
   /** The pedestrian your aim is on: in range, in the cone in front of you, nothing between (#380) */
   private aimedPedestrian(local: AgentState): Pedestrian | null {
     const pop = this.population;
@@ -1260,18 +1346,18 @@ export class GameSimulation {
 
   /** Someone you are holding up, close enough to take from */
   private victimInReach(local: AgentState): Pedestrian | null {
-    if (!this.armedOnFoot(local) || !local.masked) return null;
+    if ((!this.armedOnFoot(local) && !this.holdingBat(local)) || !local.masked) return null;
     return this.population?.people.find((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.reach) ?? null;
   }
 
   /**
-   * Street hold-ups (#380). Masked, with a gun out, aiming at someone holds them up. Standing over them with the gun
+   * Street hold-ups (#380). Masked, with a gun or bat out, aiming at someone holds them up. Standing over them
    * keeps them covered, and [E] held takes their wallet. Walk off and they run.
    */
   private stepHoldUp(local: AgentState, interactHeld: boolean, dt: number): void {
     const pop = this.population;
     if (!pop) return;
-    const armed = this.armedOnFoot(local);
+    const armed = this.armedOnFoot(local) || this.holdingBat(local);
     const target = armed && local.aiming ? this.aimedPedestrian(local) : null;
     if (target && local.masked) pop.holdUp(target.id, local.pos);
     for (const p of pop.people) {
@@ -1422,6 +1508,7 @@ export class GameSimulation {
       isStolen: false,
       hasRamBumper: false,
       locked: false,
+      alarmSec: 0,
       trunkOpen: false,
       trunkSlots: [],
       color: 0xc8c2b4,
@@ -2713,7 +2800,8 @@ export class GameSimulation {
       isPersonalOwned: isPlayerFleet,
       isStolen: sp.id.startsWith('spawn_burner_'),
       hasRamBumper: sp.archetype === 'police',
-      locked: false,
+      locked: sp.id.startsWith('parked_') || sp.id.startsWith('alder_'),
+      alarmSec: 0,
       trunkOpen: false,
       trunkSlots: [],
       color: carColor,
@@ -3151,9 +3239,44 @@ export class GameSimulation {
       this.handleLocalHandOff(local);
     }
 
+    // Step car alarm countdowns (#723)
+    for (const v of this.vehicles) {
+      if (v.alarmSec && v.alarmSec > 0) v.alarmSec = Math.max(0, v.alarmSec - dt);
+    }
+    // Step active 3-tumbler car lockpick minigame (#723)
+    if (this.carLockpick) {
+      const lp = this.carLockpick;
+      const targetCar = this.vehicles.find((v) => v.id === lp.vehicleId);
+      if (!targetCar || local.vehicleId || distXZ(local.pos, targetCar.pos) > 4.6) {
+        this.carLockpick = null;
+      } else {
+        stepCarLockpick(lp, dt);
+        if (input.drop) {
+          this.smashLockedCarWindow(local, targetCar);
+        } else if (input.interact || input.jump) {
+          const outcome = strikeCarLockpick(lp);
+          if (outcome === 'unlocked') {
+            targetCar.locked = false;
+            this.carLockpick = null;
+            this.sandbox.pushEvent(`Unlocked ${targetCar.label} silently!`, 'success');
+            this.exitOrEnter(local);
+          } else if (outcome === 'alarm') {
+            this.carLockpick = null;
+            this.triggerCarAlarm(targetCar);
+          } else {
+            this.sandbox.pushEvent(`Tumbler ${lp.tumbler}/${lp.totalTumblers} set!`, 'info');
+          }
+        }
+        return;
+      }
+    }
+
     if (input.toggleSuppressor && local.masked && !local.vehicleId && !handsOnMask(local)) this.toggleSuppressor(local);
     this.stepReload(local, dt);
     const inHand = getActiveItem(local, this.items);
+    if (input.fireSidearm && inHand && isBat(inHand.kind) && !local.vehicleId && !this.placementPreview?.active && local.shootCooldown <= 0) {
+      this.handleSwingBat(local);
+    }
     const holdingFire = Boolean(input.fireHeld && inHand?.ammo && isGun(inHand.kind) && GUNS[inHand.kind].fire === 'auto');
     if (!local.masked || handsOnMask(local) || local.vehicleId || this.placementPreview?.active || local.reload) {
       this.fireBufferSec = 0;
@@ -4682,7 +4805,17 @@ export class GameSimulation {
     } else if (res.action === 'exited') {
       this.sandbox.pushEvent('On foot — [E] interact/car/trunk/heist, [G] drop, hold [X] mask', 'info');
     } else if (res.action === 'locked') {
-      this.sandbox.pushEvent('Vehicle is locked!', 'alert');
+      const car = res.vehicle;
+      if (car && !car.ownerId) {
+        if (local.utilityBelt.lockpick) {
+          this.carLockpick = startCarLockpick(car);
+          this.sandbox.pushEvent(`Lockpicking ${car.label} — [SPACE]/[E] strike pin · [G] smash window (30s alarm)`, 'info');
+        } else {
+          this.sandbox.pushEvent(`${car.label} is locked — get a Lockpick or smash the window with a Baseball Bat.`, 'alert');
+        }
+      } else {
+        this.sandbox.pushEvent('Vehicle is locked!', 'alert');
+      }
     } else if (res.action === 'impounded' && res.vehicle) {
       this.sandbox.pushEvent(`${res.vehicle.label} is impounded. Pay $${IMPOUND_FEE.toLocaleString()} ${IMPOUND_WHERE} to get it back.`, 'alert');
     } else if (res.action === 'no_landing' && this.wreckedBoat()) {
@@ -5513,6 +5646,7 @@ export class GameSimulation {
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
       drillOut: this.robbery.drillOut,
+      carLockpick: this.carLockpick,
       printerCard: this.printerCard(local),
       screen: this.screens.view(),
       roomId: this.roomSync.roomId,

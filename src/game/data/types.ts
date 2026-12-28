@@ -43,6 +43,7 @@ export type ItemKind =
   | 'smuggle_crate'
   | 'lab_sample'
   | 'organ_cooler'
+  | 'bat'
   | 'street_package'
   | 'order_parcel'
   | 'order_parcel_illicit';
@@ -517,6 +518,8 @@ export interface VehicleState {
   isStolen: boolean;
   hasRamBumper: boolean;
   locked: boolean;
+  /** Seconds remaining on flashing/honking car alarm (#723) */
+  alarmSec?: number;
   trunkOpen: boolean;
   /** Municipal Garbage Truck load (0..8) and active hydraulic lifting arm timer (#725) */
   garbageLoad?: number;

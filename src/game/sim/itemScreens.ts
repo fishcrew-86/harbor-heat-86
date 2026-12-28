@@ -440,6 +440,7 @@ export class ItemScreens {
       case 'tool_locker:take':
       case 'tool_locker:protect':
       case 'tool_locker:pack': return sim.lockerAction(action as 'store', key);
+      case 'tool_locker:bat': return sim.takeSpareBat(me);
 
       case 'key_rack:key': this.put = true; return sim.rackAction(key);
       case 'key_rack:pack': return sim.rackAction('pack');
