@@ -371,7 +371,8 @@ function createHollowInteriorBuilding(b: BuildingDef, city: CityConfig, interior
   if (openings.includes('east')) addDoorWallEW(hw - t * 0.5, doorOff('east'), doorW('east'), doorH('east'));
   else addWall(hw - t * 0.5, h * 0.5, 0, t, h, b.depth);
 
-  if (intr.role !== 'quick_stop' && intr.role !== 'hangar' && !intr.dressing) addNeonDressing(group, b);
+  if (intr.role !== 'quick_stop' && intr.role !== 'hangar' && !intr.dressing && !b.houseRoof) addNeonDressing(group, b);
+  if (b.houseRoof) addGable(group, b);
   if (b.garageBayNumber !== undefined) {
     const texture = createSignTexture(`BAY ${b.garageBayNumber}`, undefined, '#302e29', 58);
     if (texture) {
