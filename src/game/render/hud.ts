@@ -650,16 +650,16 @@ export class GameHUD {
         objMain = hz?.airstripHot && heat > 0
           ? 'Shake your Heat, then land at the <b>County Airstrip</b>'
           : 'Return to the <b>County Airstrip</b> to collect escrow';
-        objSub = `All ${run.crates} delivered · <span class="sr-obj-pay">ESCROW $${(hz?.escrowDirtyCash ?? 0).toLocaleString()} DIRTY</span>`;
+        objSub = `All ${run.crates} delivered · <span class="sr-obj-pay">ESCROW $${(hz?.escrowCleanCash ?? 0).toLocaleString()} CLEAN</span>`;
       } else {
         objMain = airborne ? `<kbd class="sr-kbd-big">G</kbd> drops a crate over the <b>${esc(run.dropName)}</b>` : `Fly the crates to the <b>${esc(run.dropName)}</b>`;
-        const escrowTxt = hz && hz.escrowDirtyCash > 0 ? ` · ESCROW $${hz.escrowDirtyCash.toLocaleString()}` : '';
+        const escrowTxt = hz && hz.escrowCleanCash > 0 ? ` · ESCROW $${hz.escrowCleanCash.toLocaleString()}` : '';
         const radarTxt = hz?.radarLocked ? `<strong style="color:#f87171">DIVE &lt;${hz.ceilingM}m!</strong> · ` : '';
-        objSub = `${radarTxt}${airborne && !hz?.radarLocked ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered${escrowTxt} <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} DIRTY / CRATE</span>`;
+        objSub = `${radarTxt}${airborne && !hz?.radarLocked ? '<strong style="color:#fde68a;font-size:1.05em">Under 90 m &amp; 150 km/h</strong> · ' : ''}${run.delivered}/${run.crates} delivered${escrowTxt} <span class="sr-obj-pay">$${deliveryPay(run.payPerCrate, hour).toLocaleString()} CLEAN / CRATE</span>`;
       }
       if (snap.smuggleCratesGone && !doneDrops) {
         objMain = 'Crates lost: re-buy at a <b>hangar office</b>';
-        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)} · $1,000 / crate`;
+        objSub = `${run.delivered}/${run.crates} delivered to the ${esc(run.dropName)} · $1,000 Clean / crate`;
       }
       objTone = hz?.radarLocked || (doneDrops && hz?.airstripHot && heat > 0) ? 'alert' : 'job';
     } else if (fj) {

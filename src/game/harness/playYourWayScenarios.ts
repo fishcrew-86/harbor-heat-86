@@ -62,7 +62,7 @@ export const playYourWayScenarios: PlayYourWayScenario[] = [
     },
   },
   {
-    name: 'play your way (#6): hangar smuggling run stocks crates, pins island air-drop and pays curfew-scaled Dirty Cash',
+    name: 'play your way (#6): hangar smuggling run stocks crates, pins island air-drop and pays curfew-scaled Clean Cash',
     run: (h) => {
       const sim = h.sim;
       const city = sim.city;
@@ -86,7 +86,6 @@ export const playYourWayScenarios: PlayYourWayScenario[] = [
       expect(crates.length === 2, `expected 2 smuggle crates spawned, got ${crates.length}`);
 
       const beforeClean = sim.career.cleanCash;
-      const beforeDirty = sim.career.dirtyCash;
       for (const crate of crates) {
         h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, crate.pos.y);
         h.press('interact');
@@ -106,10 +105,9 @@ export const playYourWayScenarios: PlayYourWayScenario[] = [
       sim.career.heat = 0;
       h.cheatTeleport(strip.x, strip.z, 0);
       h.wait(0.2);
-      const returnedDirty = sim.career.dirtyCash - beforeDirty;
       expect(
-        sim.career.cleanCash === beforeClean + expectedPay && returnedDirty === 1500,
-        `expected full Clean payout $${expectedPay} (got $${sim.career.cleanCash - beforeClean}) + $1,500 damage deposit returned (dirty delta $${returnedDirty})`,
+        sim.career.cleanCash === beforeClean + expectedPay + 1500,
+        `expected full Clean payout $${expectedPay} + $1,500 Clean damage deposit returned (got $${sim.career.cleanCash - beforeClean})`,
       );
       expect(!sim.career.activeSmuggleRun, 'completed smuggling run must clear activeSmuggleRun');
     },

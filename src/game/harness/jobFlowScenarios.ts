@@ -82,7 +82,7 @@ export const jobFlowScenarios: JobFlowScenario[] = [
       h.press('interact');
       const gang = h.sim.agents.find((a) => a.isBot && !a.isPolice)!;
       crates(h)[0].holderId = gang.id;
-      expect(h.observe().prompt === '[E] Re-buy 1 lost crate · $1,000', `prompt should offer the replacement: ${h.observe().prompt}`);
+      expect(h.observe().prompt === '[E] Re-buy 1 lost crate · $1,000 Clean', `prompt should offer the replacement: ${h.observe().prompt}`);
       h.press('interact');
       expect(crates(h).filter((c) => !c.holderId).length === 2, 'the office should replace the crate');
     },
@@ -125,17 +125,17 @@ export const jobFlowScenarios: JobFlowScenario[] = [
       expect(!c.activeFreightJob && pallets() === 0 && !c.pinnedWaypoint, 'cancelling freight clears the job, its pallet and its pin');
 
       toHangarOffice(h);
-      c.dirtyCash = Math.max(c.dirtyCash, 5000);
+      c.cleanCash = Math.max(c.cleanCash, 5000);
       h.press('interact');
       crates(h)[0].consumed = true;
       c.hiddenItems.push({ kind: 'smuggle_crate', value: 0 });
-      const cash = c.dirtyCash;
+      const cash = c.cleanCash;
       sim.cancelJob('smuggle');
       expect(!c.activeSmuggleRun && !crates(h).length && !c.hiddenItems.length && !c.pinnedWaypoint, 'cancelling a run takes every crate back');
-      expect(c.dirtyCash === cash + 1500, 'cancelling returns only the $1,500 damage deposit (crate deposit forfeited)');
+      expect(c.cleanCash === cash + 1500, 'cancelling returns only the $1,500 Clean damage deposit (crate deposit forfeited)');
 
       toHangarOffice(h);
-      c.dirtyCash = Math.max(c.dirtyCash, 5000);
+      c.cleanCash = Math.max(c.cleanCash, 5000);
       h.press('interact');
       c.placedHideoutItems.push({ id: 'crate-at-home', hideoutId: c.activeHideoutId!, kind: 'smuggle_crate', value: 0, x: 0, y: 0, z: 0, yaw: 0 });
       sim.cancelJob('smuggle');

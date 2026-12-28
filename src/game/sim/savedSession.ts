@@ -475,8 +475,7 @@ export class SavedSession {
           const run = this.sim.career.activeSmuggleRun;
           if (run.hazards) {
             const c = cancelSmuggleRun(run.hazards);
-            this.sim.career.dirtyCash += c.returnedDirty;
-            this.sim.career.cleanCash += c.returnedClean;
+            this.sim.career.cleanCash += c.returnedDeposit;
           }
           this.sim.career.activeSmuggleRun = null;
           saveCareerToStorage(this.sim.career);

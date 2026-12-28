@@ -110,6 +110,7 @@ export const islandRunScenarios: { name: string; run: (h: AgentHarness) => void 
     name: 'island run: with every crate lost, the run sends you back to a hangar office for new ones',
     run: (h) => withSavedCareer(() => {
       const { sim } = h;
+      sim.career.cleanCash = Math.max(sim.career.cleanCash, 10_000);
       const pin = () => sim.career.pinnedWaypoint!;
       const pinnedToOffice = () => sim.city.sites.some(({ nodes }) => nodes.office && Math.hypot(nodes.office.x - pin().x, nodes.office.z - pin().z) < 1);
       atOffice(h);

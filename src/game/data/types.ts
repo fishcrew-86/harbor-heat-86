@@ -653,7 +653,7 @@ export interface ActiveRaidState {
   fromDrop?: boolean;
 }
 
-/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Dirty Cash per crate */
+/** A smuggling run by air (#256): crates flown from a private hangar to an island drop, paid in Clean Cash per crate */
 export interface SmuggleRunState {
   dropSiteId: string;
   dropName: string;
