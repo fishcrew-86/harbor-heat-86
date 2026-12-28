@@ -500,3 +500,15 @@ This document records every locked design decision made for **Harbor Heat '86** 
   - **Reloading** below the street puts you back on the tunnel floor, like anywhere else (ADR-025).
 - **Rationale:** Tunnels can then be drawn and changed like roads, without code for each one. Reloading to your bed would make a tunnel a free way out of a chase.
 - **Considered Options:** a separate map that you load into (rejected: a chase would end at the door).
+
+---
+
+## ADR-036: Hideout Furniture and Decor
+
+- **Status:** Proposed (#322)
+- **Decision:** Start with a couch you can sit on, a walkable rug, a freestanding neon sign and a working floor radio. Sitting is voluntary and leaves the town clock running. The radio tunes existing stations under ADR-031. The starter laptop, table and chair stay together.
+  - Owners arrange decor in floor Placement Mode (ADR-022). A rug may lie beneath furniture. Wall and ceiling mounts wait for a later decision.
+  - Buy ordinary decor. Earn a cosmetic trophy once for each qualifying Big Score or personal record. Improving the same record updates its trophy. No trophy grants a bonus or gates progress.
+  - Start with a provisional limit of 12 displayed decor pieces per Hideout, including displayed trophies. Essentials, work equipment and packed items do not count. Review the limit after profiling furnished homes.
+- **Rationale:** A player can make a place to unwind and show friends what happened in town without taking space from the equipment their hustle depends on. Floor placement keeps the first set compatible with Moving Day.
+- **Considered Options:** A playable arcade cabinet would need its own game. A purely decorative set would leave players unable to sit together or choose music.

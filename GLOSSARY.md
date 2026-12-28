@@ -82,6 +82,12 @@ A face covering that turns a player from a civilian into a criminal: it allows g
 
 ## Places & Hideout
 
+**Hideout Decor**:
+Optional furnishings that personalize a **Hideout**. They include seating, rugs, signs, radios and displayed **Trophies**.
+
+**Trophy**:
+A cosmetic keepsake earned from a Big Score or a personal record. Its owner can display it as **Hideout Decor**.
+
 **Hideout**:
 A player's personal base, starting as a garage bay, where they store goods and place hideout items.
 _Avoid_: Garage Bay, base, Hideout Terminal
