@@ -394,6 +394,7 @@ export class ItemScreenUI {
       <div class="is-cabinet"><div class="is-plate">TOOL LOCKER</div>
         <div class="is-shelves is-scroll">${gear.join('')}</div>
         <p class="is-dim">Click a shelf item to take it, or click an item on the right to store it. Raids search shelves, not the safe.</p>
+        ${btn('bat', 'Take spare Baseball Bat (free)', { cls: 'is-wide' })}
         ${btn('pack', 'Pack up the empty locker', { cls: 'is-quiet is-wide', off: c.storedGear.some((g) => !g.hidden) })}
       </div>
       <div class="is-door is-right"><i></i></div></div>`;

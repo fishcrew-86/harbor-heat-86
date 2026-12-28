@@ -141,6 +141,16 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     shortLabel: 'Dirty Cash',
     weightKg: 6,
   },
+  bat: {
+    kind: 'bat',
+    category: 'compact',
+    label: 'Baseball Bat',
+    shortLabel: 'Bat',
+    value: 50,
+    colorHex: 0xc2935a,
+    illicit: false,
+    weightKg: 1.5,
+  },
   cyber_stash: {
     kind: 'cyber_stash',
     category: 'compact',
