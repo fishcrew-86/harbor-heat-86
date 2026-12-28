@@ -159,7 +159,7 @@ function floorsAndCeilings(room: RoomArt): void {
   carpet(room, -X, -6, 1, Z, UP + 0.012, 0x35586e, 0xb99a5c, 0x8c3f45);
 
   const ceil = (kind: 'coffers' | 'tiles', x0: number, x1: number, z0: number, z1: number, y: number) =>
-    hangCeiling(room, kind, x1 - x0, z1 - z0, (x0 + x1) / 2, y, (z0 + z1) / 2, kind === 'tiles' ? 0xd9d8cc : 0xe8d9b6, kind === 'tiles' ? 0x9aa1a3 : 0x8a4a34);
+    hangCeiling(room, kind, x1 - x0, z1 - z0, (x0 + x1) / 2, y, (z0 + z1) / 2, kind === 'tiles' ? 0xadaca3 : 0xb9ac8c, kind === 'tiles' ? 0x7d8486 : 0x8a4a34);
   ceil('coffers', -5.9, X, -Z, Z, TOP);
   ceil('coffers', -5.8, X, -Z, -7.5, LOW);
   ceil('coffers', -5.8, -2.5, -7.5, Z, LOW);
@@ -233,9 +233,11 @@ function slots(group: THREE.Group, room: RoomArt): void {
     const { x, z, w, d, h } = at(p.id);
     const look = BANKS[b % BANKS.length];
     const n = Math.round(w);
+    // no board on the bank by the craps table: it would hide the STAFF ONLY sign over the cage's door
+    const named = p.id !== 'cas_slots_centre_mid_s';
     for (const s of [-1, 1]) {
       for (let i = 0; i < n; i++) room.art('slot_machine', x + (i - (n - 1) / 2) * (w / n), 0.06, z, s > 0 ? 0 : N, [w / n, (h - 0.06) / 1.9, d / 0.9], look.tint);
-      if (!sheet) continue;
+      if (!sheet || !named) continue;
       const g = new THREE.PlaneGeometry(1.9, 0.44);
       const uv = g.getAttribute('uv');
       for (let q = 0; q < uv.count; q++) uv.setY(q, 1 - (b % BANKS.length + 1 - uv.getY(q)) / BANKS.length);
@@ -244,6 +246,7 @@ function slots(group: THREE.Group, room: RoomArt): void {
       board.rotation.y = s > 0 ? 0 : N;
       group.add(board);
     }
+    if (!named) return;
     room.box(0x1a0f16, 2.0, 0.52, 0.2, x, h + 0.29, z);
     for (const y of [0.03, 0.55]) room.box(BRASS, 2.06, 0.04, 0.25, x, h + y, z, { finish: 'metal' });
     for (const s of [-1, 1]) for (let i = 0; i < 9; i++) room.box(0xffe2a0, 0.05, 0.05, 0.05, x + (i - 4) * 0.235, h + 0.55, z + s * 0.13, { finish: 'glow' });

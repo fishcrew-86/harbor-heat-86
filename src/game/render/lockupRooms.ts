@@ -110,7 +110,7 @@ function floorsAndCeilings(room: Room): void {
   tileFloor(room, 12.55, X, -Z, -10.5, 1.2, 0xa8774c, 0x966741, UP + 0.012);
 
   const ceil = (kind: 'coffers' | 'tiles', x0: number, x1: number, z0: number, z1: number, y: number) =>
-    hangCeiling(room, kind, x1 - x0, z1 - z0, (x0 + x1) / 2, y, (z0 + z1) / 2, kind === 'tiles' ? 0xd9d8cc : 0xe6dec9, kind === 'tiles' ? 0x9aa1a3 : 0xc4b591);
+    hangCeiling(room, kind, x1 - x0, z1 - z0, (x0 + x1) / 2, y, (z0 + z1) / 2, kind === 'tiles' ? 0xadaca3 : 0xb8b1a0, kind === 'tiles' ? 0x7d8486 : 0x9f9276);
   ceil('coffers', -6, X, -Z, Z, TOP);
   // the roof hatch and its ladder stay open over the security room
   ceil('tiles', -X, -6, -Z, -8.4, TOP);
@@ -152,7 +152,8 @@ function lobby(room: Room, at: (id: string) => Prop): void {
   for (const s of [-1, 1]) room.art('lm_pew', s * 5.42, 0.06, 10.5, -s * E, [0.93, 0.95, 1], { wood: OAK, wood_d: OAK_DARK, wood_l: shade(OAK, 1.2) });
   room.art('leisure_plant_rubber', 5.3, 0.06, 12.1);
   room.art('leisure_plant_fern', -5.2, 0.06, 6.0, 1);
-  for (const s of [-1, 1]) room.art('lm_flag', s * 2.7, 0.06, 12.2, N, 1, s > 0 ? { paint: 0xb03a34 } : { paint: 0x34558a });
+  // the blue one stands in the corner, clear of the street door from inside the lobby
+  for (const [x, paint] of [[2.7, 0xb03a34], [-5.35, 0x34558a]] as const) room.art('lm_flag', x, 0.06, 12.25, N, 1, { paint });
   room.art('room_doormat', 0, 0.066, 12, 0, [1.7, 1, 1.2]);
 }
 

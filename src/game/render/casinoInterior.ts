@@ -439,7 +439,7 @@ export function dressCasino(group: THREE.Group): void {
 
   /* ---------------- the casino floor ---------------- */
   fitOutCasino(group);
-  for (const [x, z] of [[4, 0], [12, 0], [8, 6.5]] as const) light(0xffe2b4, 40, 19, x, 5.6, z);
+  for (const [x, z] of [[4, 0], [12, 0], [8, 6.5]] as const) light(0xffe2b4, 32, 19, x, 4.8, z);
   // the hotel desk's sign
   placard('HOTEL', 'RECEPTION  ·  ROOMS UPSTAIRS', 2.6, 14.5, 3.4, -10.55);
 
@@ -447,7 +447,7 @@ export function dressCasino(group: THREE.Group): void {
   for (let i = 0; i < 13; i++) box(steel, 0.05, 1.9, 0.05, -5.95, 2.1, -4.9 + i * 0.4);
   box(steel, 0.12, 0.08, 5.1, -5.95, 3.06, -2.5);
   sign('CASHIER', 'CHIPS  ·  CASH  ·  MARKERS', 4.6, 0.9, -5.8, 3.7, -2.5, Math.PI / 2);
-  light(0xfff0d0, 16, 12, -8.8, 2.9, -3.6);
+  for (const z of [-7.6, -2]) light(0xfff0d0, 8, 11, -8.4, 2.7, z);
   // the staff door into the cage (keycard), and its twin upstairs off the mezzanine
   frame(brass, false, -10, -7.6, -6);
   reader(-5.8, 1.4, -7.1, 1, 0);
@@ -456,7 +456,7 @@ export function dressCasino(group: THREE.Group): void {
   reader(-5.8, 5.9, -8.0, 1, 0);
   placard('PRIVATE', 'SECURITY  ·  HOTEL STAFF', 2.2, -5.78, 7.95, -9.5, Math.PI / 2);
   placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -2.8, -Math.PI / 2);
-  light(0xf4f8ff, 13, 11, -14.2, 2.9, -8.2);
+  light(0xf4f8ff, 11, 11, -14.2, 2.7, -8.2);
 
   // the vault: a round blast door standing open off the count room, cash on the racks, a VAULT sign
   // the blast door: a round steel door a foot thick, swung open on its hinge into the vault, its locking wheel
@@ -539,7 +539,7 @@ export function dressCasino(group: THREE.Group): void {
   placard('DAY GATE', 'CLOSE AND LOCK AT ALL TIMES', 2.2, -12, 2.9, 1.24, 0, '#20282a');
   box(walnut, 1.3, 0.14, 1.1, -9.8, 0.07, 3.4);
   for (let i = 0; i < 4; i++) box(std(0xcfc4a6, 0.9), 0.5, 0.5, 0.45, -10.1 + (i % 2) * 0.6, 0.4 + Math.floor(i / 2) * 0.5, 3.4);
-  light(0xf4f8ff, 20, 13, -12, 2.9, 6);
+  for (const z of [3.8, 8.2]) light(0xf4f8ff, 10, 13, -12, 2.7, z);
 
   // the grand stair: dark stringers and a stepped base, brass newel posts
   const stairLen = Math.hypot(12, UPPER_Y);
@@ -550,7 +550,7 @@ export function dressCasino(group: THREE.Group): void {
   for (const dz of [-1.28, 1.28]) box(brass, 0.2, 1.3, 0.2, 9.4, 0.65, 9.2 + dz);
   // the mezzanine: HIGH LIMIT over the lounge, gold-shaded lamps
   sign('High Limit', 'SALON PRIVÉ', 4.4, 1, 5, 7.6, -10.55, 0);
-  light(0xffd9a0, 14, 11, 7, 7.2, -9);
+  light(0xffd9a0, 11, 11, 7, 6.7, -8.9);
   light(0xffe0b8, 9, 7, 13.8, 3.1, -8.6);
   for (const [x, z] of [[3, -9], [11, -9], [-4.3, -2], [-4.3, 5], [-1, -9], [-4.3, -7.5]] as const) light(0xffe0b8, 12, 9, x, 3.3, z);
   light(0xffd9a0, 12, 11, 15, 6.6, -9.2);
@@ -604,8 +604,8 @@ export function dressCasino(group: THREE.Group): void {
   for (const dx of [-0.4, 0.4]) box(steel, 0.06, 5.6, 0.06, -9.75 + dx, 7.3, -9.4);
   box(steel, 0.86, 0.06, 0.06, -9.75, 10.1, -9.4);
   for (let i = 0; i < 9; i++) box(steel, 0.8, 0.05, 0.05, -9.75, 4.9 + i * 0.5, -9.4);
-  light(0xe8f1ff, 20, 14, -12, 6.9, -4.4);
-  light(0xffe0b0, 20, 14, -11.5, 6.9, 6);
+  for (const [x, z] of [[-13.4, -7], [-10, -2.4]] as const) light(0xe8f1ff, 10.5, 13, x, 6.8, z);
+  for (const x of [-14, -9]) light(0xffe0b0, 10.5, 13, x, 6.8, 5.6);
 
   /* ---------------- cameras ---------------- */
   const camWhite = std(0xece8df, 0.45);
