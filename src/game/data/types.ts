@@ -47,7 +47,7 @@ export type ItemKind =
   | 'order_parcel'
   | 'order_parcel_illicit';
 
-export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters';
+export type UtilityToolId = 'mask' | 'lockpick' | 'keycard' | 'jammer' | 'drill' | 'rod' | 'cutters' | 'crowbar';
 
 export type DoorSide = 'north' | 'south' | 'east' | 'west';
 

@@ -4107,7 +4107,7 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'launder: first front bought dirty at 3x, then drops at its counter go in the safe, capped per day',
+    name: 'launder: fronts require clean cash (#729), then drops at its counter go in the safe, capped per day',
     run: (h) => {
       const c = h.sim.career;
       const dirty = () => c.dirtyCash;
@@ -4116,11 +4116,14 @@ const scenarios: Scenario[] = [
       h.cheatCash(0, front.costClean * 3 + 7500);
       h.press('enter_exit');
       h.cheatTeleport(front.x, front.z + 1);
+      // Dirty cash cannot buy fronts anymore (#729)
+      expect(!buyFrontBusiness(c, h.sim.city, front.id).ok, 'dirty cash must not buy a front');
+      h.cheatCash(front.costClean, 7500);
       h.use();
-      expect(c.ownedFrontIds.includes(front.id) && dirty() === 7500, `first front should cost $${front.costClean * 3} dirty, dirty left ${dirty()}`);
+      expect(c.ownedFrontIds.includes(front.id) && dirty() === 7500, `first front should be bought with clean cash, dirty left ${dirty()}`);
       // a second front can't be bought dirty
       const pawn = h.sim.city.frontBusinesses.find((f) => f.id === 'front_pawn')!;
-      expect(!buyFrontBusiness({ ...c, dirtyCash: 10 ** 6, cleanCash: 0, bankCash: 0 }, h.sim.city, pawn.id).ok, 'only the first front can be bought with dirty cash');
+      expect(!buyFrontBusiness({ ...c, dirtyCash: 10 ** 6, cleanCash: 0, bankCash: 0 }, h.sim.city, pawn.id).ok, 'fronts cannot be bought with dirty cash');
 
       expect(h.observe().screen?.main?.label === 'Launder $7,500', `the Front should offer to launder: ${JSON.stringify(h.observe().screen)}`);
       h.wait(SETTLE_SEC); // a press right after buying counts as a double press

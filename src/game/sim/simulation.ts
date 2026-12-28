@@ -1282,11 +1282,8 @@ export class GameSimulation {
     if (!pop.rob(victim.id, local.pos)) return;
     // the wallet lands between you, clear of their feet as they run
     const cash = walletCash(victim.id);
-    const wallet = createItem('cash_dirty', { x: at.x + (local.pos.x - at.x) * 0.4, y: at.y + 0.6, z: at.z + (local.pos.z - at.z) * 0.4 });
-    wallet.value = cash;
-    wallet.label = `$${cash.toLocaleString()} Dirty Cash`;
-    this.items.push(wallet);
-    this.sandbox.pushEvent(`They dropped their wallet: $${cash.toLocaleString()} Dirty Cash. [E] to pick it up`, 'gold');
+    this.career.cleanCash += cash;
+    this.sandbox.pushEvent(`They handed over their wallet: $${cash.toLocaleString()} Clean Cash.`, 'gold');
     this.addCrimeHeat(HOLD_UP.heat, 'Armed robbery!');
   }
 
@@ -1627,8 +1624,8 @@ export class GameSimulation {
       run.delivered++;
       landed = true;
       const pay = deliveryPay(run.payPerCrate, townHours(this.townClock));
-      this.career.dirtyCash += pay;
-      this.sandbox.pushEvent(`AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
+      this.career.cleanCash += pay;
+      this.sandbox.pushEvent(`AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Clean Cash.`, 'gold');
     }
     if (!landed) return;
     if (run.delivered >= run.crates) {
@@ -2662,7 +2659,7 @@ export class GameSimulation {
       vehicleId: car.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
+      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false, crowbar: false },
       masked: false,
       insideBuildingId: null,
       health: 100,
@@ -2762,7 +2759,7 @@ export class GameSimulation {
       vehicleId: car.id,
       slots: [null, null, null],
       activeSlot: 0,
-      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false },
+      utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false, crowbar: false },
       masked: false,
       insideBuildingId: null,
       health: 100,
@@ -3123,7 +3120,7 @@ export class GameSimulation {
         const victim = this.victimInReach(local);
         if (this.robbery.press(local)) { /* the store took it */ }
         else {
-          const atTill = this.stickUps.press(this.gunmen(local), this.tills);
+          const atTill = this.stickUps.press(this.gunmen(local), this.tills, { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
           if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
           else if (atTill) this.robHold = null;
           else if (this.atRoomPanel(local)) this.roomDoor.until = this.elapsedSec + 10;
@@ -3132,7 +3129,7 @@ export class GameSimulation {
       }
       this.stepHoldUp(local, input.interactHeld, dt);
       this.stepAutoOpenTrunk(local);
-      this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills });
+      this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills, tools: { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar } });
     }
 
     if (input.trade) {
@@ -3657,7 +3654,7 @@ export class GameSimulation {
       vehicles: this.vehicles,
       agents: this.agents,
       ignoreAgentId: local.id,
-      civilians: this.roomSync.isHost ? this.population?.people : undefined,
+      civilians: this.roomSync.isHost ? [...(this.population?.people ?? []), ...this.stickUps.people()] : this.stickUps.people(),
     };
 
     let origin = aimOrigin;
@@ -3694,11 +3691,15 @@ export class GameSimulation {
     let killed = false;
     // Each shot is its own source, so automatic fire isn't held to one wound a second as a car is
     for (const [id, wound] of wounds) {
-      killed = this.population!.hit(id, {
-        sourceId: `shot_${local.id}_${this.shotSeq}`, byPlayer: true, point: wound.point, damage: wound.damage,
-        knockdown: wound.damage >= CIVILIAN_TUNING.shotKnockdown,
-        dv: { x: dir.x * CIVILIAN_TUNING.shotPush, y: 0, z: dir.z * CIVILIAN_TUNING.shotPush },
-      }) === 'killed' || killed;
+      if (this.stickUps.isShopPerson(id)) {
+        killed = this.stickUps.hitPerson(id, wound.damage) || killed;
+      } else {
+        killed = this.population!.hit(id, {
+          sourceId: `shot_${local.id}_${this.shotSeq}`, byPlayer: true, point: wound.point, damage: wound.damage,
+          knockdown: wound.damage >= CIVILIAN_TUNING.shotKnockdown,
+          dv: { x: dir.x * CIVILIAN_TUNING.shotPush, y: 0, z: dir.z * CIVILIAN_TUNING.shotPush },
+        }) === 'killed' || killed;
+      }
     }
     for (const [target, hp] of damage) killed = this.shootAgent(target, hp) || killed;
 
@@ -4200,7 +4201,7 @@ export class GameSimulation {
         const pay = chopPay(lv);
         this.chopShopCooldownSec = CAR_THEFT.cooldownSec;
         this.chopLift.take(lv);
-        this.career.dirtyCash += pay;
+        this.career.cleanCash += pay;
         // Eject player right here at Outskirts Chop Shop FIRST
         this.exitOrEnter(local);
         this.standBack(local);
@@ -5038,7 +5039,7 @@ export class GameSimulation {
     const pay = deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock));
     for (const item of cargo) this.removeFreight(item);
     if (van) van.trunkOpen = true;
-    if (offer.illegal) this.career.dirtyCash += pay;
+    if (offer.illegal) this.career.cleanCash += pay;
     else this.career.cleanCash += pay;
     this.career.freightCompleted++;
     this.clearFreightPin();
@@ -5178,7 +5179,7 @@ export class GameSimulation {
 
     const fishing = this.fishing.prompt(local, this.career);
     if (fishing) return fishing;
-    const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)));
+    const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)), { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
     if (till) return till;
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
     if (this.population?.people.some((p) => p.state === 'heldUp' && this.apart(p.pos, local.pos) <= HOLD_UP.releaseRange)) return 'Keep them covered · get close and hold [E] for the wallet';
