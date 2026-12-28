@@ -645,7 +645,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   for (const dx of [-4.3, 0, 4.3]) box(steel, 0.06, 2.3, 0.6, -10.8 + dx, 1.15, -0.45);
   placard('RECORDS', 'CASE FILES  ·  1979 – 1986', 2.4, -10.82, 3.3, -0.83, 0);
   for (let i = 0; i < 6; i++) box(cardboard, 0.5, 0.35, 0.4, -9.6 + (i % 3) * 0.55, 0.18 + Math.floor(i / 3) * 0.36, 11.4);
-  for (const z of [3.6, 9.4]) light(0xfff0d0, 11, 11, -11, 2.9, z);
+  for (const z of [3.6, 9.4]) light(0xfff0d0, 10, 11, -11, 2.7, z);
 
   /* ---------------- the squad room ---------------- */
   for (const s of [-1, 1]) {
@@ -870,9 +870,8 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       box(std(0xc0281e, 0.6), 0.01, 0.12, 0.08, -15.31, 0.5, z);
     }
   }
-  light(0xf4f8ff, 9, 13, -11, 2.7, -7);
-  light(0xf4f8ff, 7, 11, -14, 2.7, -7.6);
-  light(0xf4f8ff, 7, 11, -8, 2.7, -6.2);
+  light(0xf4f8ff, 10, 13, -13.4, 2.7, -7.2);
+  light(0xf4f8ff, 10, 13, -8.6, 2.7, -6.8);
 
   /* ---------------- upstairs: the security room and the locker room ---------------- */
   const feeds = ['LOBBY', 'DESK GATE', 'CELLS', 'CAGE DOOR', 'EVIDENCE', 'RECORDS', 'FRONT', 'ALLEY', 'SALLY PORT'];
@@ -902,9 +901,9 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   for (let i = 0; i < 4; i++) box(std(0xd8d2c0, 0.7), 0.03, 0.05, 2.7, -5.77, 6.85 - i * 0.12, -3.2);
   for (const [h, d, dy, dz] of [[0.12, 3.0, 0.7, 0], [0.12, 3.0, -0.7, 0], [1.5, 0.12, 0, -1.45], [1.5, 0.12, 0, 1.45]] as const) box(darkSteel, 0.1, h, d, -5.77, 6.3 + dy, -3.2 + dz);
   reader(-5.83, 5.9, -10.1, 1, 0);
-  for (const [x, z] of [[-13, -9], [-9.6, -3.4]] as const) light(0xe6f0ff, 10, 13, x, 6.8, z);
+  light(0xe6f0ff, 16, 14, -11.5, 6.5, -5);
   box(std(0x30404a, 0.15, 0.4), 3, 1.4, 0.05, -10.5, 6.4, 12.58);
-  for (const z of [2.6, 9.2]) light(0xfff4e2, 10.5, 13, -11, 6.8, z);
+  light(0xfff4e2, 17, 15, -11, 6.5, 6);
 
   /* ---------------- cameras (data/evidenceLockup.ts camera_* nodes) ---------------- */
   const camWhite = std(0xece8df, 0.45);
