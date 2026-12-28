@@ -29,6 +29,7 @@ import { HEAT } from '../data/heatRules';
 import { PropField, VEHICLE_KG } from './propCollision';
 import { findPlacement, resolveCityPlacementVec3 } from '../data/sites';
 import { KnockMeter, knockedCondition, LOWEST_CONDITION } from './organRun';
+import { SPOTTER_PIN_PREFIX, stabilizeCargoLoss, stabilizePalletDamage } from './passengerSupport';
 import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
@@ -3425,10 +3426,12 @@ export class GameSimulation {
       // Damage Freight Pallets in trunk on hard crash!
       for (const car of [attackerCar, victimCar]) {
         if (!car || hit.impactSpeed < 8.5) continue;
+        const rawDmg = Math.round(hit.impactSpeed * 1.4);
+        const dmg = car.driverId === local.id ? stabilizePalletDamage(rawDmg, this.rideAlong.passengerCount()) : rawDmg;
         for (const tid of car.trunkSlots) {
           const it = this.items.find((i) => i.id === tid);
           if (it && it.kind === 'freight_pallet' && it.freightIntegrity !== undefined) {
-            it.freightIntegrity = Math.max(25, it.freightIntegrity - Math.round(hit.impactSpeed * 1.4));
+            it.freightIntegrity = Math.max(25, it.freightIntegrity - dmg);
           }
         }
       }
@@ -3498,6 +3501,7 @@ export class GameSimulation {
       }
     }
     this.rideAlong.step(local, dt, this.solidColliders);
+    this.stepSpotterPin(local);
     this.friendCars.step(this.roomSync.peers.values(), this.vehicles);
     this.updatePlacementPreview(local);
 
@@ -5241,6 +5245,27 @@ export class GameSimulation {
 
   private readonly coolerKnocks = new KnockMeter();
   private readonly lootAdvice = new LootAdvice();
+  private lastSpotterPinKey = '';
+
+  /** Syncs a riding passenger's active map pin onto the driver's GPS without clobbering job pins. */
+  private stepSpotterPin(local: AgentState): void {
+    const wp = this.career.pinnedWaypoint;
+    const isSpotterWp = Boolean(wp?.label.startsWith(SPOTTER_PIN_PREFIX));
+    const driving = Boolean(local.vehicleId && local.vehicleId !== this.rideAlong.car?.id);
+    const pin = driving ? this.rideAlong.spotterPin() : null;
+    if (!pin) {
+      if (isSpotterWp) this.career.pinnedWaypoint = null;
+      this.lastSpotterPinKey = '';
+      return;
+    }
+    const key = `${pin.peerId}:${Math.round(pin.x)},${Math.round(pin.z)}`;
+    if (key === this.lastSpotterPinKey) return;
+    this.lastSpotterPinKey = key;
+    if (!wp || isSpotterWp) {
+      this.career.pinnedWaypoint = { label: `${SPOTTER_PIN_PREFIX}${pin.name})`, x: pin.x, z: pin.z };
+      this.sandbox.pushEvent(`${pin.name} pinned a spotter waypoint on your GPS`, 'info');
+    }
+  }
 
   private stepFreight(local: AgentState, dt: number) {
     const job = this.career.activeFreightJob;
@@ -5272,12 +5297,15 @@ export class GameSimulation {
     }
     job.transitSec = (job.transitSec ?? 0) + dt;
     if (offer.illegal) {
-      const knock = this.coolerKnocks.step(loaded || (inHand && vehicle) ? vehicle : null, dt);
-      if (knock) {
+      const rawKnock = this.coolerKnocks.step(loaded || (inHand && vehicle) ? vehicle : null, dt);
+      if (rawKnock) {
+        const passengers = this.rideAlong.passengerCount();
+        const knock = stabilizeCargoLoss(rawKnock, passengers);
         const before = cargo[0].freightIntegrity ?? 100, left = knockedCondition(before, knock);
         cargo[0].freightIntegrity = left;
         const worst = left > LOWEST_CONDITION ? '' : '. More knocks won\'t cut the pay';
-        if (left < before) this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(left)}% intact${worst}`, 'alert');
+        const steady = passengers > 0 ? ' (passenger steadied)' : '';
+        if (left < before) this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(left)}% intact${steady}${worst}`, 'alert');
       }
     }
     if (loaded) job.traveled = (job.traveled ?? 0) + Math.abs(vehicle.speed) * dt;
