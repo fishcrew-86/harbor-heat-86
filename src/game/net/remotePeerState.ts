@@ -117,7 +117,8 @@ export function stepRemotePeerMotion(
   const step = Math.max(0, dt);
   const late = Math.max(0, peer.lag ?? 0) + motion.age;
   const lead = Math.min(late, MAX_COAST);
-  const before = Math.min(Math.max(0, late - step), MAX_COAST);
+  // a whole step's worth of going, even for news that arrived just now
+  const before = Math.min(late - step, MAX_COAST);
   motion.age += step;
   const { course } = motion;
   const yawRate = peer.inVehicle ? motion.yawRate : 0;
