@@ -36,16 +36,19 @@ function capture(rig: AgentRig, into?: Pose[]): Pose[] {
 export class LimpRigs {
   private readonly limp = new WeakMap<AgentRig, Limp>();
 
-  /** Back on their feet: give back what the standing pose doesn't set itself, such as the head's turn */
+  /**
+   * Getting up: give back what the standing pose doesn't set itself, such as the head's turn, every frame of it, or
+   * the blend in between would build up there
+   */
   before(rig: AgentRig, ragdoll: Ragdoll | null): void {
     const l = this.limp.get(rig);
-    if (!l || ragdoll || l.rise !== null) return;
+    if (!l || ragdoll) return;
     for (const p of l.standing) {
       p.obj.position.copy(p.pos);
       p.obj.quaternion.copy(p.quat);
       p.obj.scale.copy(p.scale);
     }
-    l.rise = 0;
+    l.rise ??= 0;
   }
 
   /** `pos` is the ground under their hips, which only says whether that is the asphalt */
@@ -62,7 +65,8 @@ export class LimpRigs {
     const t = smooth(l.rise);
     for (const p of l.last) {
       p.obj.position.lerpVectors(p.pos, p.obj.position, t);
-      p.obj.quaternion.copy(p.quat).slerp(TO.copy(p.obj.quaternion), t);
+      TO.copy(p.obj.quaternion); // the standing pose: read before it is overwritten
+      p.obj.quaternion.copy(p.quat).slerp(TO, t);
       p.obj.scale.lerpVectors(p.scale, p.obj.scale, t);
     }
     if (l.rise >= 1) this.limp.delete(rig);
