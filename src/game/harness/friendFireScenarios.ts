@@ -70,7 +70,8 @@ export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void
       room.tick(0.3);
       expect(a.sim.shotEvents.length > shots && you.health === 0, 'someone lying there is not shot again');
       for (let t = 0; t < KNOCKDOWN.maxSec + 2 && b.sim.knockdown.down; t += 0.25) room.tick(0.25);
-      expect(!b.sim.knockdown.down && you.health === KNOCKDOWN.wakeHealth, `b gets up on ${KNOCKDOWN.wakeHealth} HP, not ${you.health}`);
+      const hp: number = you.health;
+      expect(!b.sim.knockdown.down && hp === KNOCKDOWN.wakeHealth, `b gets up on ${KNOCKDOWN.wakeHealth} HP, not ${hp}`);
       expect(b.sim.career.cleanCash === cash && b.sim.career.dirtyCash === dirty && you.slots.join() === slots, 'nothing is lost');
     }),
   },
