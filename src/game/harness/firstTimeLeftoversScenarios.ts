@@ -145,7 +145,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.cheatTeleport(desk.x, desk.z, desk.baseY);
       expect(prompt(h).startsWith('[E] Take Community Service Bag · $600'), `before you take it: ${prompt(h)}`);
       h.press('interact');
-      expect(/Nearest: \d+ m (north|south|east|west)/.test(events(h)[0]), events(h)[0]);
+      expect(events(h)[0].endsWith('bring it to City Hall or the Recycling Plant.'), events(h)[0]);
       const litter = allCollectableLitter(sim.city);
       const one = litter.find((p) => litter.every((q) => q === p || Math.hypot(q.x - p.x, q.z - p.z) > 45))!;
       expect(nearestLitter(sim.city, { x: one.x + 20, y: 0, z: one.z }, new Set()) === '20 m west', 'west is towards smaller x');
