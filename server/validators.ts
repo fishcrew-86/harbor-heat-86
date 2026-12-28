@@ -71,7 +71,14 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   if (radio && isValidId(radio.setting) && isFiniteNum(radio.sec) && radio.sec >= 0) out.radio = { setting: radio.setting, sec: radio.sec };
   const car = p.car as Record<string, unknown> | null | undefined;
   if (car && isColor(car.color) && isColor(car.accent) && isFiniteNum(car.steer) && Math.abs(car.steer) <= 2) {
-    out.car = { color: car.color, accent: car.accent, ram: car.ram === true, steer: car.steer, damaged: car.damaged === true };
+    out.car = {
+      color: car.color,
+      accent: car.accent,
+      ram: car.ram === true,
+      steer: car.steer,
+      damaged: car.damaged === true,
+      ...(car.hasCrate === true ? { hasCrate: true } : {}),
+    };
   }
   const pin = p.pin as Record<string, unknown> | null | undefined;
   if (pin && isFiniteNum(pin.x) && isFiniteNum(pin.z) && Math.abs(pin.x) <= 10_000 && Math.abs(pin.z) <= 10_000) out.pin = { x: pin.x, z: pin.z };

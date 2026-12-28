@@ -75,6 +75,8 @@ export interface PeerCar {
   steer: number;
   /** Badly enough hurt to smoke */
   damaged: boolean;
+  /** True while a plane holds at least one unconsumed smuggling crate (#733) */
+  hasCrate?: boolean;
 }
 
 export type RoomSyncMessage =
@@ -139,7 +141,7 @@ export interface RoomSyncCallbacks {
   /** A passenger in this pilot's plane pressed [G] to drop a crate (#733) */
   onCoopDrop?: (peerId: string) => void;
   /** A driver shared a delivery assist payout with this riding passenger (#733) */
-  onCoopPayout?: (amount: number, currency: 'clean' | 'dirty', label: string) => void;
+  onCoopPayout?: (peerId: string, amount: number, currency: 'clean' | 'dirty', label: string) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -294,8 +296,19 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'coop_drop') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onCoopDrop?.(msg.peerId);
     } else if (msg.type === 'coop_payout') {
-      if (msg.peerId !== this.peerId && msg.toPeerId === this.peerId && Number.isFinite(msg.amount) && msg.amount > 0) {
-        this.callbacks.onCoopPayout?.(msg.amount, msg.currency, msg.label);
+      if (
+        msg.peerId !== this.peerId &&
+        msg.toPeerId === this.peerId &&
+        Number.isFinite(msg.amount) &&
+        msg.amount > 0 &&
+        msg.amount <= 50000 &&
+        (msg.currency === 'clean' || msg.currency === 'dirty')
+      ) {
+        const amount = Math.round(msg.amount);
+        if (amount > 0) {
+          const label = typeof msg.label === 'string' ? msg.label.slice(0, 80) : 'crew assist';
+          this.callbacks.onCoopPayout?.(msg.peerId, amount, msg.currency, label);
+        }
       }
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);

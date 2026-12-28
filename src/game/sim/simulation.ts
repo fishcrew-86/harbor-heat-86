@@ -694,12 +694,15 @@ export class GameSimulation {
         onTills: (tills) => this.stickUps.merge(this.tills, tills),
         onTillClaim: (shopId, visit, peerId) => this.stickUps.grant(this.tills, shopId, visit, peerId),
         onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
-        onCoopDrop: () => {
+        onCoopDrop: (peerId) => {
+          const aboard = this.roomSync.peers.get(peerId)?.riding?.driverId === this.roomSync.peerId;
           const me = this.getLocalAgent();
           const lv = this.getLocalVehicle();
-          if (lv && VEHICLE_ARCHETYPES[lv.archetype].air && !lv.grounded) this.tryKickOutCrate(me, lv);
+          if (aboard && lv && VEHICLE_ARCHETYPES[lv.archetype].air && !lv.grounded) this.tryKickOutCrate(me, lv);
         },
-        onCoopPayout: (amount, currency, label) => {
+        onCoopPayout: (peerId, amount, currency, label) => {
+          if (this.rideAlong.ride?.driverId !== peerId) return;
+          if (currency !== 'clean' && currency !== 'dirty') return;
           if (currency === 'dirty') this.career.dirtyCash += amount;
           else this.career.cleanCash += amount;
           saveCareerToStorage(this.career);
@@ -3228,8 +3231,12 @@ export class GameSimulation {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
         this.tryKickOutCrate(local, flying);
       } else if (input.drop && this.rideAlong.ride && this.rideAlong.car && VEHICLE_ARCHETYPES[this.rideAlong.car.archetype].air && !this.rideAlong.car.grounded) {
-        this.roomSync.sendCoopDrop(this.rideAlong.ride.driverId);
-        this.sandbox.pushEvent('DROPPING CRATE! Signalled the pilot to release cargo.', 'gold');
+        if (this.roomSync.peers.get(this.rideAlong.ride.driverId)?.car?.hasCrate) {
+          this.roomSync.sendCoopDrop(this.rideAlong.ride.driverId);
+          this.sandbox.pushEvent('DROPPING CRATE! Signalled the pilot to release cargo.', 'gold');
+        } else {
+          this.sandbox.pushEvent('The hold is empty: no crates left to drop.', 'info');
+        }
       } else if (input.drop && !fishing) {
         this.setDownHeld(local, 'Dropped');
       }
@@ -3680,6 +3687,12 @@ export class GameSimulation {
     const lv = this.getLocalVehicle();
     // a gun stays under the coat until the mask is on
     const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
+    const hasCrate = Boolean(
+      lv &&
+        VEHICLE_ARCHETYPES[lv.archetype].air &&
+        this.career.activeSmuggleRun &&
+        lv.trunkSlots.some((id) => this.items.some((it) => it.id === id && it.kind === 'smuggle_crate' && !it.consumed))
+    );
     this.roomSync.broadcastState(
       {
         name: local.name,
@@ -3707,7 +3720,7 @@ export class GameSimulation {
         riding: this.rideAlong.ride ?? undefined,
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id)),
-        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW } : undefined,
+        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
       },
@@ -5281,13 +5294,12 @@ export class GameSimulation {
     const quote = freightQuote(job, cargo);
     const pay = this.payWithCrew(
       deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock)),
-      offer.illegal ? 'dirty' : 'clean',
+      'clean',
       drop.name
     );
     for (const item of cargo) this.removeFreight(item);
     if (van) van.trunkOpen = true;
-    if (offer.illegal) this.career.cleanCash += pay;
-    else this.career.cleanCash += pay;
+    this.career.cleanCash += pay;
     this.career.freightCompleted++;
     this.clearFreightPin();
     this.career.activeFreightJob = null;
@@ -5627,7 +5639,7 @@ export class GameSimulation {
     return this.friendCars.prompt(local, this.roomSync.peers);
   }
 
-  /** Splits a delivery payout with friends riding in your vehicle (+15% positive-sum crew bonus) (#733) */
+  /** Pays riding friends a crew assist bonus while keeping the driver's full delivery payout (#733) */
   private payWithCrew(basePay: number, currency: 'clean' | 'dirty', label: string): number {
     const crew = passengersAboard(this.roomSync.peers, this.roomSync.peerId);
     const split = coopDeliverySplit(basePay, crew.length);

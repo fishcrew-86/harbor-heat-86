@@ -21,8 +21,10 @@ export function passengersAboard(peers: ReadonlyMap<string, PeerStatePacket>, dr
 /**
  * Positive-sum crew assist split:
  * - Solo (`crewCount <= 0`): driver receives 100% of `basePay`.
- * - With riding friends: total pool scales up by `COOP_CREW_BONUS` (+15%), each rider earns an equal assist cut,
- *   and the driver always keeps at least `basePay`.
+ * - With riding friends: because `CREW_CUT_SHARE` (35%) exceeds the +15% `COOP_CREW_BONUS` pool expansion,
+ *   `Math.round(basePay * COOP_CREW_BONUS) - crewEachPay * crewCount` is always less than `basePay`, so
+ *   `driverPay` floors at `basePay` (no +15% driver bonus) while each rider earns an equal share of the 35%
+ *   `CREW_CUT_SHARE` assist bonus (rounded to the nearest $10, min $10 each).
  */
 export function coopDeliverySplit(basePay: number, crewCount: number): { driverPay: number; crewEachPay: number } {
   const safe = Math.max(0, Math.round(basePay));
