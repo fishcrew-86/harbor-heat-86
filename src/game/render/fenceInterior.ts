@@ -3,6 +3,7 @@ import { FENCE_CEILING as CEIL } from '../data/fenceShop';
 import { hasArt } from './artModels';
 import type { Draw } from './interiorKit';
 import { createRoomArt, hangCeiling, mapFurniture, tileFloor } from './landmarkArt';
+import { createAgentRig } from './entityMeshes';
 import { face as wallFace } from './roomArt';
 import { mapToMetres, shadeMap, SHADES } from './roomPatterns';
 import { createShopArt, hangAll } from './shopArt';
@@ -291,7 +292,8 @@ export function dressFenceShop(group: THREE.Group): void {
     box(paper, 0.165, 0.095, 0.06, x, y, z);
   };
   const desk = at('fnc_desk');
-  if (shaped) desk.counter(Math.PI, [0.2, 0.065, 0.15], { wood: 0x6a4630, trim: 0x422c20, top: 0x8a5f40 });
+  // Flip desk so the Fence faces south (+z) toward customers entering from the hidden doorway (#705)
+  if (shaped) desk.counter(0, [0.2, 0.065, 0.15], { wood: 0x6a4630, trim: 0x422c20, top: 0x8a5f40 });
   else box(darkWood, 4.4, 0.07, 1.05, desk.x, 1.03, desk.z);
   for (let i = 0; i < 8; i++) brick(desk.x + 1 + (i % 4) * 0.22, 1.12 + Math.floor(i / 4) * 0.095, desk.z + 0.1);
   cyl(brass, 0.02, 0.4, desk.x - 0.2, 1.27, desk.z);
@@ -308,8 +310,15 @@ export function dressFenceShop(group: THREE.Group): void {
     cyl(chrome, 0.04, 0.4, x, 0.28, z);
     for (const a of [0, Math.PI / 3, -Math.PI / 3]) box(dark, 0.62, 0.05, 0.07, x, 0.1, z).rotation.y = a;
   };
-  chair(desk.x, desk.z + 1.1, 0);
+  chair(desk.x, desk.z - 1.05, Math.PI);
   chair(6.5, 3.4, -Math.PI / 2);
+  // Visible Fence NPC stationed behind the desk facing the doorway (#705)
+  const fenceNpc = createAgentRig(0x2a2420, 0x8f2d26);
+  fenceNpc.root.position.set(desk.x, 0.07, desk.z - 0.92);
+  fenceNpc.root.rotation.y = 0;
+  fenceNpc.leftArm.rotation.x = -0.35;
+  fenceNpc.rightArm.rotation.x = -0.35;
+  group.add(fenceNpc.root);
   // the bench: a piece on felt, a lamp, and three cameras' worth of shop and street
   box(std(0x2f5a48, 0.9), 0.8, 0.02, 1.3, 7.55, 0.92, 3.1);
   cyl(brass, 0.14, 0.05, 7.5, 0.95, 3.1, 'y', 8);

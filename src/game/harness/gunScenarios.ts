@@ -27,7 +27,7 @@ function standReady(h: AgentHarness): AgentState {
   for (const it of h.sim.items) if (it.holderId === me.id) it.consumed = true;
   me.slots = [null, null, null];
   me.activeSlot = 0;
-  h.sim.career.dirtyCash = 100_000;
+  h.sim.career.cleanCash = 100_000;
   return me;
 }
 
@@ -233,22 +233,23 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       const me = standReady(h);
       for (const kind of GUN_ITEM_KINDS) {
         me.slots = [null, null, null];
-        const cash = h.sim.career.dirtyCash;
+        const cash = h.sim.career.cleanCash;
         const gun = buy(h, kind);
-        expect(cash - h.sim.career.dirtyCash === GUNS[kind].cost, `${kind} should cost $${GUNS[kind].cost}`);
+        expect(cash - h.sim.career.cleanCash === GUNS[kind].cost, `${kind} should cost $${GUNS[kind].cost}`);
         expect(gun.ammo === GUNS[kind].magazine && gun.spareAmmo === spareRounds(kind), `${kind} should come loaded with spares`);
         gun.spareAmmo = 0;
         deliverFixture(h.sim, `${kind}`);
-        expect(cash - h.sim.career.dirtyCash === GUNS[kind].cost + GUNS[kind].ammoCost && gun.spareAmmo === spareRounds(kind), `buying the ${kind} again should refill its ammo`);
+        expect(cash - h.sim.career.cleanCash === GUNS[kind].cost + GUNS[kind].ammoCost && gun.spareAmmo === spareRounds(kind), `buying the ${kind} again should refill its ammo`);
         gun.consumed = true;
       }
       me.slots = [null, null, null];
-      h.sim.career.dirtyCash = 100_000;
+      h.sim.career.cleanCash = 100_000;
       for (const kind of ['smg', 'shotgun', 'bolt_rifle'] as const) buy(h, kind);
       expect(me.slots.every(Boolean), 'three guns should fill three hands');
-      h.sim.career.dirtyCash = 10;
+      h.sim.career.bankCash = 0;
+      h.sim.career.cleanCash = 10;
       deliverFixture(h.sim, `machine_gun`);
-      expect(h.sim.career.dirtyCash === 10 && !h.sim.items.some((i) => i.kind === 'machine_gun' && !i.consumed), 'no cash, no gun');
+      expect(h.sim.career.cleanCash === 10 && !h.sim.items.some((i) => i.kind === 'machine_gun' && !i.consumed), 'no cash, no gun');
     },
   },
   {
@@ -351,13 +352,13 @@ export const gunScenarios: { name: string; run: (h: AgentHarness) => void }[] = 
       const career = h.sim.career;
       const heat = () => career.heat;
       const rifle = buy(h, 'assault_rifle');
-      const cash = career.dirtyCash;
+      const cash = career.cleanCash;
       deliverFixture(h.sim, `suppressor:assault_rifle`);
-      expect(!rifle.suppressor && career.dirtyCash === cash, 'the assault rifle takes no suppressor');
+      expect(!rifle.suppressor && career.cleanCash === cash, 'the assault rifle takes no suppressor');
 
       const pistol = buy(h, 'sidearm');
       deliverFixture(h.sim, `suppressor:sidearm`);
-      expect(pistol.suppressor === 'fitted' && cash - career.dirtyCash === GUNS.sidearm.cost + GUNS.sidearm.suppressorCost!, 'the suppressor should be bought and fitted');
+      expect(pistol.suppressor === 'fitted' && cash - career.cleanCash === GUNS.sidearm.cost + GUNS.sidearm.suppressorCost!, 'the suppressor should be bought and fitted');
       career.heat = 0;
       const exposure = career.exposure;
       let bot = target(h, 4);

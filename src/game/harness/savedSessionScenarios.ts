@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { ItemEntity, ItemKind, Vec3 } from '../data/types';
 import { FREIGHT_JOBS } from '../data/economyConfig';
+import { GARBAGE_BINS, GARBAGE_TRUCK_COST_CLEAN } from '../data/garbageRoute';
 import { pedestrianCrossings } from '../data/streetLayout';
 import { LAB_ID } from '../data/synchemLab';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -137,6 +138,19 @@ const scenario = (name: string, play: (p: Page) => void) => ({
 });
 
 export const savedSessionScenarios = [
+  scenario('garbage route keeps its load and emptied bins after a reload', (p) => {
+    p.career.cleanCash = GARBAGE_TRUCK_COST_CLEAN;
+    const truck = p.sim.buyGarbageTruck().vehicle;
+    expect(truck, 'truck purchase should succeed');
+    const bin = GARBAGE_BINS[0];
+    p.drive(truck.id);
+    p.h.cheatTeleport(bin.x + 2.5, bin.z, 0);
+    p.h.press('interact');
+    expect(truck.garbageLoad === bin.fillValue, 'the bin should fill the hopper');
+    p.reload();
+    expect(p.resumed && p.car?.garbageLoad === bin.fillValue, 'the load should survive a reload');
+    expect(p.sim.getSnapshot().collectedBinIds.includes(bin.id), 'the bin should stay empty until tomorrow');
+  }),
   scenario('on foot with goods in hand: same spot, same hands, nothing twice', (p) => {
     expect(!p.resumed && atBed(p), 'a new player wakes up in bed');
     p.walkTo(p.site('fence'));
@@ -554,15 +568,15 @@ export const savedSessionScenarios = [
     p.walkTo(p.site('fence'));
     p.hold('cyber_stash', 2000);
     p.h.wait(6);
-    const before = p.career.dirtyCash;
+    const before = p.career.cleanCash;
     p.h.cheatStation('fence');
     p.h.wait(0.1);
     p.sim.screens.pressMain();
     p.h.wait(0.1);
-    const sold = p.career.dirtyCash;
+    const sold = p.career.cleanCash;
     expect(sold > before, `the fence should buy it (${p.events()})`);
     p.reload({ killed: true });
-    expect(p.career.dirtyCash === sold && !p.inHands().includes('cyber_stash'), 'sold means sold, even if the browser dies at once');
+    expect(p.career.cleanCash === sold && !p.inHands().includes('cyber_stash'), 'sold means sold, even if the browser dies at once');
 
     // a secret crate, taken and left in the street
     const secret = p.live('cyber_stash').find((i) => i.secretStashId)!;

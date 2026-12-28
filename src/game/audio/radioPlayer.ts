@@ -1,5 +1,6 @@
 import { RADIO_STATIONS } from '../data/radioStations';
 import { JUMP_SEC, nowPlaying, playRate, type RadioNow } from '../sim/carRadio';
+import { ABOARD, type RadioPlace } from './radioNearby';
 import { radioVolume } from './radioVolume';
 
 /**
@@ -14,15 +15,18 @@ const DUCKED = 0.28;
 const RETRY_SEC = 5;
 const STATIC_SEC = 0.45;
 
-/** Plays the radio of the vehicle you sit in: one streamed <audio>, so only the song on air is ever downloaded. */
+/** Plays the radio of the vehicle you sit in, or stand near (#659): one streamed <audio>, so only the song on air is ever downloaded. */
 export class RadioPlayer {
   private readonly el = new Audio();
   private readonly music: GainNode;
   private readonly duck: GainNode;
   private readonly volume: GainNode;
+  /** Heard from outside the vehicle: which side it is on, how far, and through its bodywork */
+  private readonly place: { filter: BiquadFilterNode; level: GainNode; pan: StereoPannerNode };
   private readonly noise: AudioBuffer;
   private file = '';
   private setting = '';
+  private from = '';
   private seekPending = false;
   private nextSeek = 0;
   private retryAt = 0;
@@ -41,24 +45,32 @@ export class RadioPlayer {
     this.music = ctx.createGain();
     this.duck = ctx.createGain();
     this.volume = ctx.createGain();
+    this.place = { filter: ctx.createBiquadFilter(), level: ctx.createGain(), pan: ctx.createStereoPanner() };
+    this.place.filter.type = 'lowpass';
+    this.place.filter.frequency.value = ABOARD.cutoff;
     this.music.gain.value = this.volume.gain.value = 0;
-    ctx.createMediaElementSource(this.el).connect(this.music).connect(this.duck).connect(this.volume).connect(ctx.destination);
+    ctx.createMediaElementSource(this.el).connect(this.music).connect(this.duck).connect(this.place.filter).connect(this.place.level).connect(this.place.pan).connect(this.volume).connect(ctx.destination);
     this.noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * STATIC_SEC), ctx.sampleRate);
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   }
 
-  /** Once a frame. `now` is null away from a vehicle; `ducked` keeps the music under a phone or a siren. */
-  update(now: RadioNow | null, ducked: boolean): void {
+  /**
+   * Once a frame. `now` is null with no radio in earshot; `ducked` keeps the music under a phone or a siren. `place` is
+   * how it sounds from here, and `from` whose radio it is, so walking from one car to another isn't a turn of the dial.
+   */
+  update(now: RadioNow | null, ducked: boolean, place = ABOARD, from = ''): void {
     const t = this.ctx.currentTime;
     const level = radioVolume();
     this.volume.gain.setTargetAtTime(level * level * FULL_GAIN, t, 0.04);
     this.duck.gain.setTargetAtTime(ducked ? DUCKED : 1, t, 0.15);
+    if (now) this.settle(place, t);
     const setting = now?.setting ?? '';
     if (setting !== this.setting) {
-      if (this.setting && setting) this.hiss(t);
+      if (this.setting && setting && from === this.from) this.hiss(t);
       this.setting = setting;
     }
+    if (now) this.from = from;
     const onAir = now && now.setting !== 'off' ? nowPlaying(RADIO_STATIONS[now.setting].tracks, now.sec) : null;
     if (!onAir) {
       this.noSignal = Boolean(now && now.setting !== 'off');
@@ -90,6 +102,12 @@ export class RadioPlayer {
     if (!this.seekPending) this.music.gain.setTargetAtTime(1, t, 0.12);
   }
 
+  private settle({ level, pan, cutoff }: RadioPlace, t: number): void {
+    this.place.level.gain.setTargetAtTime(level, t, 0.12);
+    this.place.pan.pan.setTargetAtTime(pan, t, 0.08);
+    this.place.filter.frequency.setTargetAtTime(cutoff, t, 0.1);
+  }
+
   /** The static between stations */
   private hiss(t: number): void {
     const src = this.ctx.createBufferSource();
@@ -103,7 +121,7 @@ export class RadioPlayer {
     gain.gain.setValueAtTime(0.35, t);
     gain.gain.setValueAtTime(0.35, t + STATIC_SEC * 0.5);
     gain.gain.linearRampToValueAtTime(0, t + STATIC_SEC);
-    src.connect(band).connect(gain).connect(this.volume);
+    src.connect(band).connect(gain).connect(this.place.filter);
     src.start(t);
   }
 
