@@ -141,6 +141,7 @@ export const skillAtomsScenarios: { name: string; run: (h: AgentHarness) => void
 
       phone.update(h.sim.getSnapshot(), true);
       expect(html().includes('LATE · 0:48') && html().includes('LEFT') && !html().includes('-1:-12'), `expected LATE · 0:48 LEFT in phone HTML, got ${html()}`);
+      expect(html().includes('60s grace') && html().includes('owe the supplier') && !html().includes('Late or lost:'), `expected updated late/grace copy in phone HTML, got ${html()}`);
 
       // Also sanity check shared hideoutRaidChance percentage rounding (exposure 7 -> 42%)
       h.sim.career.exposure = 7;

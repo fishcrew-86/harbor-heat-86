@@ -784,7 +784,7 @@ export class GameHUD {
     const exposure = snap.career.exposure;
     const raidPct = Math.round(hideoutRaidChance(snap.career) * 100);
     const extraRows = [
-      exposure > 0 || heat >= 5 ? `<div class="sr-meta-row ${exposure >= 6 || raidPct >= 30 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX} · ${raidPct}% RAID</b></div>` : '',
+      exposure > 0 || heat >= 5 ? `<div class="sr-meta-row ${exposure >= 6 || raidPct >= 30 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX} · ${raidPct}%</b></div>` : '',
       inCurfew(hour) ? `<div class="sr-meta-row sr-meta-curfew"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-meta-row sr-meta-hot"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
       openStash > 0 ? `<div class="sr-meta-row"><span>STASH OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
@@ -1184,7 +1184,7 @@ export class GameHUD {
       .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-top: 3px; font: 600 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-dim); white-space: nowrap; }
       .sr-clk-stop { color: var(--hh-mint); font-weight: 700; }
       .sr-debt { color: var(--hh-red); font-weight: 700; }
-      .sr-meta-row { display: flex; justify-content: space-between; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
+      .sr-meta-row { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
       .sr-meta-curfew { color: #b4dcff; }
       .sr-meta-hot { color: #ff7b8a; }
 
