@@ -139,10 +139,11 @@ export function stepAgentOnFoot(
   duckUnderCeiling(city, agent, AGENT_HEIGHT, 0);
   if (agent.grounded) agent.lastGroundY = agent.pos.y;
   const before = { x: agent.pos.x, z: agent.pos.z };
-  // While jumping above ground, allow clearing low obstacles (up to ~1.05 m) while keeping rail/barricade safety (#710)
+  // Horizontal resolution already allows a 0.50 m step. Only count the extra
+  // clearance earned in the air, capped below the bridge and rooftop railings.
   const groundRef = agent.lastGroundY ?? agent.pos.y;
-  const jumpProbeY = !agent.grounded && agent.pos.y > groundRef + 0.08
-    ? Math.min(agent.pos.y, groundRef + 1.05)
+  const jumpProbeY = !agent.grounded && agent.pos.y > groundRef + 0.5
+    ? Math.min(agent.pos.y - 0.5, groundRef + 0.3)
     : Math.min(agent.pos.y, groundRef);
   const probe = { x: agent.pos.x, y: jumpProbeY, z: agent.pos.z };
   resolveHorizontalCollisions(probe, AGENT_RADIUS, AGENT_HEIGHT, colliders);
