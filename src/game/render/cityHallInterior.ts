@@ -319,7 +319,6 @@ export function dressCityHall(group: THREE.Group): void {
   const GILT = 0xc79f58;
   hangPrint(group, room, 'sunset', 1.3, 0.91, 5.8, 2.8, -10.55, 0, GILT);
   hangPrint(group, room, 'portrait', 0.95, 1.22, -5.8, 2.8, -10.55, 0, GILT);
-  hangPrint(group, room, 'certificate', 1.2, 0.91, 12.3, 2.8, -1.75, Math.PI, GILT);
   hangPrint(group, room, 'city', 2.6, 1.9, -14.55, 3.1, -8.4, Math.PI / 2, GILT);
   hangPrint(group, room, 'yacht', 1.9, 1.33, 14.55, 3.1, -3, -Math.PI / 2, GILT);
   hangPrint(group, room, 'lighthouse', 1.3, 1.8, 11.2, 3.0, -10.55, 0, GILT);
