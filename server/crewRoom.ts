@@ -7,6 +7,7 @@ import {
   type ServerMessage,
 } from './types';
 import { emptyLoot, TownLoot } from './townLoot';
+import { emptyCash, TownCash } from './cashGifts';
 import { TownTime } from './townTime';
 import { isValidId, MAX_BROKEN_GLASS, normalizeCrewCode, validateClientMessage } from './validators';
 
@@ -47,6 +48,7 @@ export class CrewRoom {
   private readonly now: () => number;
   private saveState: CrewRoomSave;
   private loot: TownLoot;
+  private cash: TownCash;
   private time: TownTime;
   private readonly sessions = new Map<string, OnlineSession>();
   /** When the last save failed, or null when the disk has everything */
@@ -62,6 +64,7 @@ export class CrewRoom {
     this.now = now;
     this.saveState = createEmptyCrewSave(this.crewCode, this.now());
     this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.cash = new TownCash(this.saveState.cash ??= emptyCash());
     this.time = new TownTime(this.saveState, this.now);
   }
 
@@ -73,6 +76,7 @@ export class CrewRoom {
       this.saveState = createEmptyCrewSave(this.crewCode, this.now());
     }
     this.loot = new TownLoot(this.saveState.loot ??= emptyLoot());
+    this.cash = new TownCash(this.saveState.cash ??= emptyCash());
     this.time = new TownTime(this.saveState, this.now);
     if (!existing) this.persist();
   }
@@ -134,6 +138,7 @@ export class CrewRoom {
     });
 
     for (const item of this.loot.onTheWay(playerId)) client.send({ type: 'loot_taken', id: item.id, by: playerId, item });
+    for (const gift of this.cash.onTheWay(playerId)) client.send({ type: 'cash_gift', gift });
 
     this.persist();
     return { ok: true, bayIndex };
@@ -283,6 +288,26 @@ export class CrewRoom {
       }
       case 'loot_got': {
         this.loot.got(session.playerId, msg.id);
+        this.persist();
+        break;
+      }
+      case 'cash_give': {
+        const { gift } = msg;
+        const friend = [...this.sessions.values()].find((s) => s.playerId === gift.to && s.lastState);
+        const result = this.cash.give(session.playerId, session.name, gift, session.lastState, friend?.lastState ?? null);
+        this.persist();
+        if (result !== 'ok') {
+          client.send({ type: 'cash_refused', id: gift.id, reason: result });
+          return;
+        }
+        client.send({ type: 'cash_sent', id: gift.id });
+        // still on its way: every game of theirs hears it, and the one that keeps it says so
+        const arrival = this.cash.onTheWay(gift.to).find((a) => a.id === gift.id);
+        if (arrival) for (const s of this.sessions.values()) if (s.playerId === gift.to) s.client.send({ type: 'cash_gift', gift: arrival });
+        break;
+      }
+      case 'cash_got': {
+        this.cash.got(session.playerId, msg.id);
         this.persist();
         break;
       }

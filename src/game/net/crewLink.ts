@@ -191,6 +191,9 @@ export class CrewLink implements RoomTransport {
       case 'loot_added':
       case 'loot_taken':
       case 'loot_refused':
+      case 'cash_sent':
+      case 'cash_refused':
+      case 'cash_gift':
       case 'hideout_updated':
         tell(msg as unknown as RoomSyncMessage);
         break;
@@ -248,6 +251,8 @@ export class CrewLink implements RoomTransport {
       case 'loot_drop':
       case 'loot_take':
       case 'loot_got':
+      case 'cash_give':
+      case 'cash_got':
       case 'claim_hideout':
       case 'release_hideout':
         return msg;

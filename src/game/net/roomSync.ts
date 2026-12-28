@@ -61,6 +61,11 @@ export type LootMessage =
   | Extract<ServerMessage, { type: 'loot_added' | 'loot_taken' | 'loot_refused' }>
   | Extract<ClientMessage, { type: 'loot_drop' | 'loot_take' | 'loot_got' }>;
 
+/** Cash friends give each other, to and from the crew server (sim/cashGifts.ts, #778) */
+export type CashMessage =
+  | Extract<ServerMessage, { type: 'cash_sent' | 'cash_refused' | 'cash_gift' }>
+  | Extract<ClientMessage, { type: 'cash_give' | 'cash_got' }>;
+
 /** Who owns which home, to and from the crew server (sim/crewHomes.ts) */
 export type HomeMessage =
   | { type: 'homes'; owners: Record<string, string>; names: Record<string, string> }
@@ -79,6 +84,7 @@ export interface PeerCar {
 
 export type RoomSyncMessage =
   | LootMessage
+  | CashMessage
   | HomeMessage
   /** `town` travels beside what is said about the player: the crew server has its own clock and never gets it */
   | { type: 'state'; payload: Omit<PeerStatePacket, 'town'>; town?: TownTimeNews }
@@ -112,6 +118,7 @@ export interface RoomTransport {
 
 export interface RoomSyncCallbacks {
   onLoot?: (msg: LootMessage) => void;
+  onCash?: (msg: CashMessage) => void;
   onHome?: (msg: HomeMessage) => void;
   onRemoteEvent: (text: string) => void;
   /** The crew server's clock */
@@ -276,6 +283,8 @@ export class RoomSyncAdapter {
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
     } else if (msg.type === 'loot' || msg.type === 'loot_added' || msg.type === 'loot_taken' || msg.type === 'loot_refused') {
       this.callbacks.onLoot?.(msg);
+    } else if (msg.type === 'cash_sent' || msg.type === 'cash_refused' || msg.type === 'cash_gift') {
+      this.callbacks.onCash?.(msg);
     } else if (msg.type === 'homes' || msg.type === 'hideout_updated') {
       this.callbacks.onHome?.(msg);
     } else if (msg.type === 'till_claim') {
@@ -355,6 +364,11 @@ export class RoomSyncAdapter {
   }
 
   public sendLoot(msg: LootMessage): void {
+    this.crew?.send(msg);
+  }
+
+  /** Like loot, cash goes through the crew server only: it is the one that decides */
+  public sendCash(msg: CashMessage): void {
     this.crew?.send(msg);
   }
 

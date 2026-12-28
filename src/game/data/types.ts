@@ -758,6 +758,15 @@ export interface MovingPackage {
   cash: number;
 }
 
+/** Cash on its way to a friend: out of the wallet, not yet theirs (#778) */
+export interface CashGiftOut {
+  id: string;
+  to: string;
+  toName: string;
+  amount: number;
+  dirty: boolean;
+}
+
 export interface CareerEconomyState {
   /** The Gem Exchange robbery as it stood (#558), so a reload can't restock it, and whether the drill on the safe is yours */
   gemExchange?: { state: import('../sim/storeHeist').StoreState; drill: boolean };
@@ -792,6 +801,8 @@ export interface CareerEconomyState {
   dirtyCash: number;
   /** Dirty cash left at your hideout */
   hideoutDirtyCash: number;
+  /** Cash given to friends that the crew server hasn't answered yet, and the gifts received lately (#778) */
+  cashGifts?: { out: CashGiftOut[]; got: string[] };
   safeDirtyCash: number;
   starterBedGranted: boolean;
   restedSec: number;

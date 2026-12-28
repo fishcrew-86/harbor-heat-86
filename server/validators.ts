@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import { MAX_CASH_GIFT, type ClientMessage, type CruiserWire, type LootWire, type PeerStateWire, type ShotWire, type StoreActWire, type StoreWire, type TillsWire, type Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -313,6 +313,16 @@ export function validateClientMessage(
     case 'loot_got': {
       if (!isValidId(m.id)) return { ok: false, error: 'invalid_loot' };
       return { ok: true, msg: { type: 'loot_got', id: m.id } };
+    }
+    case 'cash_give': {
+      const g = m.gift as Record<string, unknown> | null;
+      if (!g || typeof g !== 'object' || !isValidId(g.id) || !isValidId(g.to) || typeof g.dirty !== 'boolean') return { ok: false, error: 'invalid_cash' };
+      if (typeof g.amount !== 'number' || !Number.isInteger(g.amount) || g.amount < 1 || g.amount > MAX_CASH_GIFT) return { ok: false, error: 'invalid_cash' };
+      return { ok: true, msg: { type: 'cash_give', gift: { id: g.id, to: g.to, amount: g.amount, dirty: g.dirty } } };
+    }
+    case 'cash_got': {
+      if (!isValidId(m.id)) return { ok: false, error: 'invalid_cash' };
+      return { ok: true, msg: { type: 'cash_got', id: m.id } };
     }
     case 'set_blocked_bridges': {
       if (!Array.isArray(m.blockedBridgeIds) || m.blockedBridgeIds.length > MAX_BRIDGE_IDS) {

@@ -108,6 +108,8 @@ export interface CrewRoomSave {
   players: Record<string, PersistedPlayerRecord>;
   /** Missing in towns saved before loot was shared */
   loot?: LootSave;
+  /** Missing in towns saved before friends could give each other cash */
+  cash?: CashGiftSave;
 }
 
 /** The first message of every connection. `key` is the browser's own secret: it is how a returning player gets their bay back. */
@@ -144,6 +146,32 @@ export interface LootSave {
   seen: string[];
 }
 
+/** The most one gift of cash can be (#778) */
+export const MAX_CASH_GIFT = 5000;
+/** Why the server didn't pass a gift of cash on: the friend is too far away, not in town, or is the giver */
+export type CashRefusal = 'far' | 'gone' | 'self';
+/** Cash one player gives another (#778). `id` is the giver's, so a gift sent twice is still one gift. */
+export interface CashGiftWire {
+  id: string;
+  to: string;
+  amount: number;
+  dirty: boolean;
+}
+/** A gift as it reaches the friend */
+export interface CashArrivalWire {
+  id: string;
+  from: string;
+  fromName: string;
+  amount: number;
+  dirty: boolean;
+}
+/** See CashGifts */
+export interface CashGiftSave {
+  hands: { to: string; gift: CashArrivalWire }[];
+  /** Every gift decided lately, and how: a gift asked about again gets the same answer */
+  decided: [string, 'ok' | CashRefusal][];
+}
+
 /** Quick Stop tills by shop: seconds until each fills up again, how often it was robbed, and by whom last */
 export type TillsWire = Record<string, { readyIn: number; visit: number; by?: string }>;
 /** The Gem Exchange robbery (#558). The game's host decides it (sim/storeHeist.ts); the server checks its shape, keeps the
@@ -173,6 +201,9 @@ export type ClientMessage =
   | { type: 'loot_take'; id: string; keep: boolean }
   /** It arrived in the game */
   | { type: 'loot_got'; id: string }
+  | { type: 'cash_give'; gift: CashGiftWire }
+  /** The friend has the cash safe in their save */
+  | { type: 'cash_got'; id: string }
   | { type: 'store_act'; act: StoreActWire }
   | { type: 'store'; state: StoreWire; forPeer?: string }
   | { type: 'save_career'; careerJson: string }
@@ -214,6 +245,11 @@ export type ServerMessage =
   | { type: 'loot_taken'; id: string; by: string; item?: LootWire }
   /** The ground is full: it stays with whoever dropped it */
   | { type: 'loot_refused'; id: string }
+  /** To the giver: it is on its way to the friend, or it went back */
+  | { type: 'cash_sent'; id: string }
+  | { type: 'cash_refused'; id: string; reason: CashRefusal }
+  /** To the friend */
+  | { type: 'cash_gift'; gift: CashArrivalWire }
   | { type: 'store_act'; peerId: string; act: StoreActWire }
   | { type: 'store'; peerId: string; state: StoreWire; forPeer?: string }
   /** Still here: a page can't see the server's pings, and a dead line looks just like a quiet town (#715) */

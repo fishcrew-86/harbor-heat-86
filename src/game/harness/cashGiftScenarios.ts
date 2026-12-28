@@ -1,0 +1,219 @@
+import { validateClientMessage } from '../../../server/validators';
+import { MAX_CASH_GIFT } from '../../../server/types';
+import { HARBOR_CITY } from '../data/harborCity';
+import { GIFT_STEPS } from '../sim/cashGifts';
+import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { SavedSession } from '../sim/savedSession';
+import type { AgentHarness } from './agentHarness';
+import { coop, type CoopRoom, type Link } from './coopRoom';
+
+/** Handing a friend cash (#778), through the crew server. `coop` counts both players' money at the end. */
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+type Earned = (h: AgentHarness, money: number, goods?: string[]) => void;
+const STREET = HARBOR_CITY.spawns.find((s) => s.id === 'spawn_player_sedan')!;
+const me = (h: AgentHarness) => h.sim.getLocalAgent();
+const said = (h: AgentHarness, text: string) => h.sim.sandbox.eventLog.some((e) => e.text.includes(text));
+const wallet = (h: AgentHarness) => ({ clean: h.sim.career.cleanCash, dirty: h.sim.career.dirtyCash });
+const cashSent = (room: CoopRoom, from: string) => room.sent.filter((m) => m.from === from && m.msg.type === 'cash_give');
+const onServer = (room: CoopRoom) => room.server!.room.getSnapshot().cash!;
+
+/** Friends with their sessions saved, as in the browser, side by side in the street with empty hands and some cash */
+class Crew {
+  private readonly sessions = new Map<AgentHarness, SavedSession>();
+  constructor(readonly room: CoopRoom) {}
+
+  open(name: string, storage?: Map<string, string>): AgentHarness {
+    const h = this.room.join(name, { delayMs: 40, storage });
+    const session = this.room.click(h, (sim) => new SavedSession(sim));
+    this.room.click(h, () => session.start());
+    this.sessions.set(h, session);
+    if (storage) return h;
+    this.room.click(h, (sim) => sim.setPlayerName(name));
+    this.room.tick(0.3);
+    const a = me(h);
+    const car = h.sim.getLocalVehicle();
+    if (car) Object.assign(car, { driverId: null, speed: 0, vel: { x: 0, y: 0, z: 0 } });
+    a.vehicleId = null;
+    h.cheatTeleport(STREET.x + this.sessions.size * 1.2, STREET.z - 14, 0, 0);
+    for (const i of h.sim.items) if (a.slots.includes(i.id)) i.consumed = true;
+    a.slots = [null, null, null];
+    a.activeSlot = 0;
+    Object.assign(h.sim.career, { cleanCash: 2000, dirtyCash: 3000 });
+    this.room.tick(0.3);
+    this.room.recount(h);
+    return h;
+  }
+
+  /** `crashed`: the page never got to save or to say goodbye. Money already counted stays counted. */
+  reload(h: AgentHarness, crashed: boolean): AgentHarness {
+    const { name } = this.room.player(h);
+    if (!crashed) this.room.click(h, () => this.sessions.get(h)!.leave());
+    const storage = crashed ? this.room.crash(h) : this.room.leave(h);
+    this.room.tick(3);
+    const again = this.open(name, storage);
+    return again;
+  }
+
+  /** [T] beside the friend, then the prompt's own keys: an amount, Clean or Dirty, and [T] again */
+  give(h: AgentHarness, step: number, dirty: boolean): boolean {
+    h.press('hand_off');
+    expect(h.sim.cashGifts.prompt, `[T] should open the cash prompt: "${h.sim.sandbox.eventLog[0]?.text}"`);
+    return this.room.click(h, (sim) => {
+      sim.cashGifts.pick(step);
+      sim.cashGifts.setDirty(dirty);
+      return sim.cashGifts.give();
+    });
+  }
+}
+
+const scenario = (name: string, run: (c: Crew, earned: Earned) => void, link: Link = 'server') => ({
+  name: `cash gifts (#778): ${name}`,
+  run: coop(link, (room, earned) => run(new Crew(room), earned)) as () => void,
+});
+
+export const cashGiftScenarios: { name: string; run: () => void }[] = [
+  scenario('[T] beside a friend gives them Clean Cash, and both of you are told', (c, earned) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    expect(a.observe().prompt?.includes('[T] Give cash to'), `the prompt says "${a.observe().prompt}"`);
+    expect(c.give(a, 1, false), 'it should leave the wallet');
+    expect(wallet(a).clean === 2000 - GIFT_STEPS[1] && !a.sim.cashGifts.prompt, 'out of a\'s wallet at once, and the prompt shuts');
+    c.room.tick(1);
+    expect(wallet(b).clean === 2000 + GIFT_STEPS[1] && wallet(b).dirty === 3000, `b should have $${2000 + GIFT_STEPS[1]} Clean, has ${JSON.stringify(wallet(b))}`);
+    expect(said(a, `You gave b $500 Clean Cash`) && said(b, 'a gave you $500 Clean Cash'), 'both see a line');
+    expect(a.sim.cashGifts.inFlight === 0 && onServer(c.room).hands.length === 0, 'nothing left on the way');
+    earned(a, -500);
+    earned(b, 500);
+  }),
+  scenario('Dirty Cash arrives dirty: friends are no laundry', (c, earned) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    expect(c.give(a, 2, true), 'it should leave the wallet');
+    c.room.tick(1);
+    expect(wallet(a).dirty === 2000 && wallet(a).clean === 2000, `a: ${JSON.stringify(wallet(a))}`);
+    expect(wallet(b).dirty === 4000 && wallet(b).clean === 2000, `b's Dirty Cash should grow, not the Wallet: ${JSON.stringify(wallet(b))}`);
+    expect(said(b, 'a gave you $1,000 Dirty Cash'), `b is told it is dirty: ${b.sim.sandbox.eventLog.map((e) => e.text).join(' | ')}`);
+    earned(a, -1000);
+    earned(b, 1000);
+  }),
+  scenario('not enough money, or a bad amount, is refused before anything is sent', (c) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    expect(!c.give(a, 3, false), '$5,000 is more than a has');
+    expect(said(a, 'Not enough Clean Cash'), 'a is told why');
+    for (const bad of [0, -100, 2.5, MAX_CASH_GIFT + 1, Number.NaN]) {
+      expect(!c.room.click(a, (sim) => sim.cashGifts.give(bad)), `$${bad} should not go`);
+    }
+    c.room.tick(1);
+    expect(cashSent(c.room, 'a').length === 0, 'nothing went to the server');
+    expect(wallet(a).clean === 2000 && wallet(b).clean === 2000, 'nobody\'s money moved');
+  }),
+  scenario('the server refuses a friend too far away, or gone, and the cash comes back', (c) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    // a's game still thinks b is beside them: the server knows better
+    a.press('hand_off');
+    const prompt = { ...a.sim.cashGifts.prompt! };
+    b.cheatTeleport(me(a).pos.x + 30, me(a).pos.z, 0, 0);
+    c.room.tick(0.5);
+    a.sim.cashGifts.prompt = { ...prompt };
+    expect(c.room.click(a, (sim) => sim.cashGifts.give()), 'it leaves the wallet while the server decides');
+    c.room.tick(1);
+    expect(wallet(a).clean === 2000 && wallet(b).clean === 2000, `a should have it back: ${JSON.stringify(wallet(a))}, b ${JSON.stringify(wallet(b))}`);
+    expect(said(a, "b wasn't close enough"), `a is told why: ${a.sim.sandbox.eventLog.map((e) => e.text).join(' | ')}`);
+    c.room.leave(b);
+    c.room.tick(1);
+    a.sim.cashGifts.prompt = { ...prompt };
+    expect(c.room.click(a, (sim) => sim.cashGifts.give()), 'sent');
+    c.room.tick(1);
+    expect(wallet(a).clean === 2000 && said(a, "b isn't in town"), 'nobody to give it to');
+  }),
+  scenario('the server checks every gift message strictly', (c) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    const ok = { id: 'a-x-1', to: 'b', amount: 100, dirty: false };
+    expect(validateClientMessage({ type: 'cash_give', gift: ok }).ok, 'a good gift passes');
+    for (const gift of [
+      { ...ok, amount: -100 }, { ...ok, amount: 0 }, { ...ok, amount: 10.5 }, { ...ok, amount: MAX_CASH_GIFT + 1 }, { ...ok, amount: '100' },
+      { ...ok, dirty: 'yes' }, { ...ok, to: '../b' }, { ...ok, id: '' }, null, 'cash',
+    ]) expect(!validateClientMessage({ type: 'cash_give', gift }).ok, `should be refused: ${JSON.stringify(gift)}`);
+    expect(!validateClientMessage({ type: 'cash_got', id: 7 }).ok, 'a bad receipt is refused');
+    // straight to the server, past the game's own checks
+    c.room.click(a, (sim) => sim.roomSync.sendCash({ type: 'cash_give', gift: { ...ok, amount: -5000 } }));
+    c.room.click(a, (sim) => sim.roomSync.sendCash({ type: 'cash_give', gift: { ...ok, id: 'a-x-2', to: 'a' } }));
+    c.room.tick(1);
+    expect(wallet(b).clean === 2000 && wallet(a).clean === 2000 && onServer(c.room).hands.length === 0, 'nobody got anything');
+  }),
+  scenario('a gift message heard twice is still one gift', (c, earned) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    c.give(a, 0, false);
+    c.room.tick(1);
+    const [ask] = cashSent(c.room, 'a');
+    // the giver's game asks again, as after a lost connection, and the friend hears the gift again
+    c.room.click(a, (sim) => sim.roomSync.sendCash(structuredClone(ask.msg) as never));
+    c.room.tick(1);
+    const gift = { id: (ask.msg as unknown as { gift: { id: string } }).gift.id, from: 'a', fromName: 'a', amount: 100, dirty: false };
+    c.room.click(b, (sim) => sim.cashGifts.hear({ type: 'cash_gift', gift }));
+    c.room.tick(1);
+    expect(wallet(b).clean === 2100 && wallet(a).clean === 1900, `one $100 gift: a ${wallet(a).clean}, b ${wallet(b).clean}`);
+    earned(a, -100);
+    earned(b, 100);
+  }),
+  scenario('the friend crashes as the gift goes out: they get it once when they come back', (c, earned) => {
+    const a = c.open('a');
+    let b = c.open('b');
+    c.give(a, 1, true);
+    c.room.tick(1 / 60); // sent at the end of a's step, before b's game heard of it
+    b = c.reload(b, true);
+    c.room.tick(2);
+    expect(wallet(b).dirty === 3500, `b should have it, once: ${JSON.stringify(wallet(b))}`);
+    expect(onServer(c.room).hands.length === 0, 'and the server let go of it');
+    earned(a, -500);
+    earned(b, 500);
+    b = c.reload(b, true);
+    c.room.tick(2);
+    expect(wallet(b).dirty === 3500, `still once after another reload: ${JSON.stringify(wallet(b))}`);
+  }),
+  scenario('the giver crashes before the server answers: one gift, and no refund', (c, earned) => {
+    let a = c.open('a');
+    const b = c.open('b');
+    c.room.player(a).delayMs = 400;
+    c.give(a, 1, false);
+    c.room.tick(0.6); // the server has it; a has not heard back
+    expect(a.sim.cashGifts.inFlight === 500, 'a waits for the answer');
+    earned(a, -500);
+    a = c.reload(a, true);
+    c.room.tick(2);
+    expect(wallet(a).clean === 1500 && a.sim.cashGifts.inFlight === 0, `a should not get it back: ${JSON.stringify(wallet(a))}, ${a.sim.cashGifts.inFlight} in flight`);
+    expect(wallet(b).clean === 2500, `b has it once: ${JSON.stringify(wallet(b))}`);
+    earned(b, 500);
+  }),
+  scenario('the giver crashes before it was sent: it goes when they are back', (c, earned) => {
+    let a = c.open('a');
+    const b = c.open('b');
+    expect(c.give(a, 0, false), 'out of the wallet');
+    earned(a, -100);
+    a = c.reload(a, true); // the page died before its next step said a word
+    c.room.tick(2);
+    expect(wallet(a).clean === 1900 && wallet(b).clean === 2100, `a ${wallet(a).clean}, b ${wallet(b).clean}`);
+    earned(b, 100);
+  }),
+  scenario('with things in your hands [T] still hands those over, not cash', (c) => {
+    const [a] = [c.open('a'), c.open('b')];
+    const crate = createItem('cyber_stash', me(a).pos);
+    giveItemToAgent(me(a), crate);
+    me(a).activeSlot = me(a).slots.indexOf(crate.id);
+    a.sim.items.push(crate);
+    c.room.tick(0.1);
+    expect(a.observe().prompt?.includes('Give') && !a.observe().prompt?.includes('cash'), `the prompt says "${a.observe().prompt}"`);
+    a.press('hand_off');
+    expect(!a.sim.cashGifts.prompt, 'no cash prompt');
+    c.room.tick(1);
+    c.room.players.forEach((p) => c.room.recount(p.h));
+  }),
+  scenario('without a crew server nobody gives anybody cash', (c) => {
+    const [a, b] = [c.open('a'), c.open('b')];
+    a.press('hand_off');
+    expect(!a.sim.cashGifts.prompt && said(a, "crew server's town"), `a is told why: "${a.sim.sandbox.eventLog[0]?.text}"`);
+    expect(wallet(a).clean === 2000 && wallet(b).clean === 2000, 'nothing moved');
+  }, 'tabs'),
+];

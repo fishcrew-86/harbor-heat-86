@@ -112,6 +112,7 @@ import { batchStaticMeshes, collectAtlasTextures, freezeStaticSubtree } from './
 import { crewMarkers } from './render/crewMarkers';
 import { ownMarkers } from './render/ownMarkers';
 import { GpsMinimap } from './render/gpsMinimap';
+import { CashGiftPromptUI } from './render/cashGiftPrompt';
 import { shouldShowCornerMinimap } from './render/hudMinimal';
 import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarmup';
 
@@ -439,6 +440,14 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     },
     showDebug
   );
+  // [T] beside a friend with empty hands: give them cash (#778)
+  const cashPrompt = new CashGiftPromptUI(hud.root, (a) => {
+    if (a.kind === 'pick') sim.cashGifts.pick(a.step);
+    else if (a.kind === 'dirty') sim.cashGifts.setDirty(a.dirty);
+    else if (a.kind === 'give') sim.cashGifts.give();
+    else sim.cashGifts.close();
+    cashPrompt.update(sim.cashGifts.view());
+  });
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
 
@@ -639,6 +648,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       return;
     }
     if (hud.screens.isOpen && hud.screens.key(code, e.repeat)) {
+      e.preventDefault();
+      return;
+    }
+    if (cashPrompt.isOpen && cashPrompt.key(code, e.repeat)) {
       e.preventDefault();
       return;
     }
@@ -1185,6 +1198,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    cashPrompt.update(sim.cashGifts.view());
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game

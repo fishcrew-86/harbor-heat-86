@@ -1,0 +1,37 @@
+/* Give cash to a friend (#778): a small card above the context prompt, in the item screens' plastic and accents. */
+.cg-prompt { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 4; pointer-events: auto; }
+.cg-prompt[hidden] { display: none; }
+.cg-card {
+  --accent: #66efd0;
+  box-sizing: border-box; width: min(340px, 92vw); padding: 12px 14px 10px; border-radius: 12px;
+  background: linear-gradient(#262534, #191823); border: 3px solid #13131b;
+  box-shadow: inset 0 1px #55536a, 0 4px #0b0c12, 0 14px 26px #060214aa;
+  color: #f2eff7; font: 700 14px/1.25 var(--hh-label, sans-serif);
+}
+.cg-card.is-dirty { --accent: #ffd164; }
+.cg-card * { box-sizing: border-box; }
+.cg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-bottom: 7px; border-bottom: 2px solid #ffffff1a; }
+.cg-head span { font: bold 12px var(--hh-mono, monospace); letter-spacing: 1.5px; color: var(--accent); }
+.cg-head b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-card button {
+  border: 0; cursor: pointer; font: inherit; color: #f2eff7; background: #363649; border-radius: 7px;
+  box-shadow: inset 0 1px #6b697c, 0 3px #11111b;
+}
+.cg-card kbd { display: inline-block; font: bold 11px var(--hh-mono, monospace); color: #cac5d6; background: #13131b; border-radius: 4px; padding: 1px 5px; }
+.cg-kind { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
+.cg-kind button { padding: 7px 8px; font: bold 12px var(--hh-mono, monospace); letter-spacing: 1px; background: #1d1c28; color: #8e8aa0; box-shadow: inset 0 0 0 1px #3c3a4b; }
+.cg-kind button b { display: block; margin-top: 2px; font-size: 14px; letter-spacing: 0; }
+.cg-kind .cg-clean.is-on { background: #12352f; color: #66efd0; box-shadow: inset 0 0 0 2px #66efd0, 0 3px #11111b; }
+.cg-kind .cg-dirty.is-on { background: #3e3016; color: #ffd164; box-shadow: inset 0 0 0 2px #ffd164, 0 3px #11111b; }
+.cg-amts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 9px; }
+.cg-amt { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; font: bold 14px var(--hh-mono, monospace); }
+.cg-amt.is-on { background: var(--accent); color: #141529; box-shadow: inset 0 2px #fff6, 0 3px #0b1924; }
+.cg-card .cg-amt.is-on kbd { background: #141529; color: var(--accent); }
+.cg-amt.is-short { color: #6f6b80; background: #23222e; text-decoration: line-through; }
+.cg-amt.is-short.is-on { background: #4a4757; color: #b4b0c2; }
+.cg-give { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-top: 10px; padding: 9px 12px; background: var(--accent) !important; color: #141529 !important; font-size: 16px !important; box-shadow: inset 0 2px #fff6, 0 4px #0b1924 !important; }
+.cg-card .cg-give kbd { background: #141529; color: var(--accent); font-size: 13px; padding: 2px 7px; }
+.cg-give:disabled { cursor: not-allowed; background: #2b323d !important; color: #8e98a6 !important; box-shadow: inset 0 0 0 1px #3c3a4b !important; }
+.cg-card .cg-give:disabled kbd { opacity: .5; }
+.cg-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: 9px; color: #b9b5c8; font: 600 11px var(--hh-label, sans-serif); }
+.cg-foot kbd { padding: 0 4px; }
