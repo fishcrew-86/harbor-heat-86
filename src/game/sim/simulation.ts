@@ -4413,24 +4413,7 @@ export class GameSimulation {
     // 1b. A private hangar's office takes smuggling runs by air (#256)
     if (!local.vehicleId && this.tryTakeSmuggleRun(local)) return;
 
-    // 1c. Chain a return freight load directly at the drop-off bay (#732)
-    if (this.pendingReturnLoad && !this.career.activeFreightJob && this.elapsedSec <= this.pendingReturnLoad.expiresAtSec) {
-      const node = this.city.freightNodes.find((n) => n.id === this.pendingReturnLoad!.dropNodeId);
-      if (node && this.apart(local.pos, { x: node.x, y: 0, z: node.z }) < node.radius + 14) {
-        const idx = this.pendingReturnLoad.offerIndex;
-        this.pendingReturnLoad = null;
-        const accepted = this.hideoutAcceptFreightJob(idx);
-        const chained = this.career.activeFreightJob as import('../data/types').FreightJobState | null;
-        if (accepted && chained) {
-          chained.returnLoadBonus = RETURN_LOAD_BONUS;
-          saveCareerToStorage(this.career);
-          this.sandbox.pushEvent(`RETURN LOAD CHAINED (+15%): ${dispatchJobs[idx].title}`, 'gold');
-        }
-        return;
-      }
-    }
-
-    // 1d. Harbor Recycling Plant truck purchase kiosk (#725)
+    // 1c. Harbor Recycling Plant truck purchase kiosk (#725)
     if (!local.vehicleId && this.city.placements.recycling_plant_kiosk) {
       const kiosk = resolveCityPlacementVec3(this.city, 'recycling_plant_kiosk');
       if (this.apart(local.pos, kiosk) < 3.6) {
@@ -4658,6 +4641,13 @@ export class GameSimulation {
 
     if (nearestLoose && !this.rideAlong.offer(local, this.carsInReach(local)) && !this.carsInReach(local).some((v) => !v.driverId && this.apart(local.pos, v.pos) < 4.2)) {
       this.sandbox.pushEvent(`Your hands are full. Drop something [G] to pick up the ${nearestLoose.label}.`, 'info');
+      return;
+    }
+
+    // 7b. Chain a return freight load at the drop-off bay once not beside a vehicle (#732)
+    const ret = this.activeReturnLoad(local);
+    if (ret && !this.nearBoardableVehicle(local)) {
+      this.claimReturnLoad(ret);
       return;
     }
 
@@ -5237,6 +5227,38 @@ export class GameSimulation {
   private readonly lootAdvice = new LootAdvice();
   private pendingReturnLoad: { offerIndex: number; dropNodeId: string; expiresAtSec: number } | null = null;
 
+  private activeReturnLoad(local: AgentState): { offerIndex: number; dropNodeId: string; expiresAtSec: number } | null {
+    if (local.vehicleId || !this.pendingReturnLoad || this.career.activeFreightJob) return null;
+    if (this.elapsedSec > this.pendingReturnLoad.expiresAtSec) return null;
+    const node = this.city.freightNodes.find((n) => n.id === this.pendingReturnLoad!.dropNodeId);
+    if (!node || this.apart(local.pos, { x: node.x, y: node.baseY, z: node.z }) >= node.radius + 14) return null;
+    return this.pendingReturnLoad;
+  }
+
+  private nearBoardableVehicle(local: AgentState): boolean {
+    if (local.vehicleId) return true;
+    return Boolean(
+      findNearestVehicleRearTrunk(local, this.carsInReach(local)) ||
+      this.nearVehicleCabDoor(local) ||
+      this.nearFriendsDoor(local) ||
+      this.rideAlong.offer(local, this.carsInReach(local)) ||
+      this.carsInReach(local).some((v) => !v.driverId && this.apart(local.pos, v.pos) < 4.4)
+    );
+  }
+
+  private claimReturnLoad(ret: { offerIndex: number; dropNodeId: string; expiresAtSec: number }): void {
+    const idx = ret.offerIndex;
+    const offer = dispatchJobs[idx];
+    this.pendingReturnLoad = null;
+    const accepted = this.hideoutAcceptFreightJob(idx);
+    const chained = this.career.activeFreightJob as import('../data/types').FreightJobState | null;
+    if (accepted && chained && offer && !offer.illegal) {
+      chained.returnLoadBonus = RETURN_LOAD_BONUS;
+      saveCareerToStorage(this.career);
+      this.sandbox.pushEvent(`RETURN LOAD CHAINED (+15%): ${offer.title}`, 'gold');
+    }
+  }
+
   private stepFreight(local: AgentState, dt: number) {
     const job = this.career.activeFreightJob;
     if (!job || job.kind !== 'pallet') return;
@@ -5437,12 +5459,6 @@ export class GameSimulation {
 
     const fishing = this.fishing.prompt(local, this.career);
     if (fishing) return fishing;
-    if (this.pendingReturnLoad && !this.career.activeFreightJob && this.elapsedSec <= this.pendingReturnLoad.expiresAtSec) {
-      const node = this.city.freightNodes.find((n) => n.id === this.pendingReturnLoad!.dropNodeId);
-      if (node && this.apart(local.pos, { x: node.x, y: 0, z: node.z }) < node.radius + 14) {
-        return `[E] Take Return Load (+15%): ${dispatchJobs[this.pendingReturnLoad.offerIndex].title}`;
-      }
-    }
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)), { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
     if (till) return till;
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';
@@ -5625,6 +5641,10 @@ export class GameSimulation {
       }
       const tooMany = this.nearestLoose(local);
       if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
+      const ret = this.activeReturnLoad(local);
+      if (ret && !this.nearBoardableVehicle(local)) {
+        return `[E] Take Return Load (+15%): ${dispatchJobs[ret.offerIndex].title}`;
+      }
       const gunSlot = local.slots.findIndex((id) => this.items.some((i) => i.id === id && isGun(i.kind))) + 1;
       const tillHint = this.stickUps.hint({ pos: local.pos, masked: local.masked, hasMask: local.utilityBelt.mask, gunOut: this.armedOnFoot(local), gunSlot }, this.tills);
       if (tillHint) return tillHint;

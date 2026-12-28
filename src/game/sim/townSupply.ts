@@ -23,6 +23,24 @@ const HUB_LABELS: Record<SupplyHubId, string> = {
   fish_market: 'Pier Fish Market',
 };
 
+const SHORT_HUB_LABELS: Record<SupplyHubId, string> = {
+  freight_east_depot: 'East',
+  freight_dock_bay: 'Pier',
+  freight_outskirts_yard: 'Yard',
+  fish_market: 'Fish',
+};
+
+export type SupplyJobContext =
+  | { kind: 'street' }
+  | { kind: 'taxi' }
+  | { kind: 'freight'; illegal?: boolean };
+
+export interface SupplyHudReadout {
+  label: string;
+  value: string;
+  title: string;
+}
+
 const FREIGHT_HUBS = new Set<string>(['freight_east_depot', 'freight_dock_bay', 'freight_outskirts_yard']);
 
 export function activeHubs(supply: TownSupplyState | undefined, day: number): SupplyHubId[] {
@@ -91,14 +109,35 @@ export function supplyMultiplier(
   return 1 + (hasYard ? 0.1 : 0) + (hasFish ? 0.05 : 0);
 }
 
-/** First unlocked outbound contract leaving this depot (prefers legal loads, falls back to any unlocked offer). */
+/** HUD readout for supplied hubs: shows active job's real boost when on a job, or supplied hub names otherwise. */
+export function formatSupplyHud(
+  supply: TownSupplyState | undefined,
+  day: number,
+  job: SupplyJobContext | null = null
+): SupplyHudReadout | null {
+  const hubs = activeHubs(supply, day);
+  if (!hubs.length) return null;
+  const names = hubs.map((h) => HUB_LABELS[h]).join(', ');
+  const frontPct = Math.round((supplyMultiplier(supply, day, 'front') - 1) * 100);
+  const taxiPct = Math.round((supplyMultiplier(supply, day, 'taxi') - 1) * 100);
+  const streetPct = Math.round((supplyMultiplier(supply, day, 'street') - 1) * 100);
+  const freightPct = Math.round((supplyMultiplier(supply, day, 'freight') - 1) * 100);
+  const title = `Supplied: ${names} · Front +${frontPct}%, Taxi +${taxiPct}%, Street +${streetPct}%, Freight +${freightPct}%`;
+
+  if (job) {
+    const pct = job.kind === 'freight' && job.illegal ? 0 : Math.round((supplyMultiplier(supply, day, job.kind) - 1) * 100);
+    const label = job.kind === 'taxi' ? 'TAXI SUPPLY' : job.kind === 'street' ? 'STREET SUPPLY' : 'FREIGHT SUPPLY';
+    return { label, value: `+${pct}%`, title };
+  }
+
+  const value = hubs.length === 1 ? HUB_LABELS[hubs[0]] : hubs.map((h) => SHORT_HUB_LABELS[h]).join(', ');
+  return { label: 'TOWN SUPPLY', value, title };
+}
+
+/** First unlocked legal outbound contract leaving this depot (illegal jobs never receive return-load bonuses). */
 export function findReturnLoadOffer(dropoffNodeId: string, freightCompleted: number): number | null {
   const legalIdx = FREIGHT_JOBS.findIndex(
     (offer) => offer.unlock <= freightCompleted && offer.pickupNodeId === dropoffNodeId && !offer.illegal
   );
-  if (legalIdx >= 0) return legalIdx;
-  const anyIdx = FREIGHT_JOBS.findIndex(
-    (offer) => offer.unlock <= freightCompleted && offer.pickupNodeId === dropoffNodeId
-  );
-  return anyIdx >= 0 ? anyIdx : null;
+  return legalIdx >= 0 ? legalIdx : null;
 }
