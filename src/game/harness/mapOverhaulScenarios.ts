@@ -55,6 +55,13 @@ export const mapOverhaulScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(shouldShowPlace('tunnel', 1, 'tunnels', false) && shouldShowPlaceLabel('tunnel', 1, 'tunnels', false),
         'tunnel entrances should show and label on tunnels layer');
       expect(!shouldShowPlace('heist', 1, 'tunnels', false), 'heist targets should be hidden on tunnels layer');
+      for (const kind of ['stunt', 'fishing', 'tunnel'] as const) {
+        expect(shouldShowPlace(kind, 1, 'surface', false, true), 'matching ' + kind + ' should show at overview zoom');
+      }
+      expect(!shouldShowPlace('tunnel', 1, 'tunnels', false, false), 'exclude nonmatching tunnel entrances');
+      expect(shouldShowPlace('tunnel', 1, 'tunnels', false, true), 'show matching entrances');
+      expect(!shouldShowPlace('stunt', 1, 'tunnels', false, true), 'keep surface results off the tunnel layer');
+      expect(shouldShowPlace('heist', 1, 'surface', true, false), 'a filter must not hide a pin');
       // Interior layer hides all city POIs
       expect(!shouldShowPlace('heist', 2, 'interior', false), 'city POIs should be hidden on interior layer');
     },

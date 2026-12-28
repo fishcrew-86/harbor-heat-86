@@ -2461,6 +2461,25 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'gps: the directory pins scores at public counters and covers airfields, cab stands and local stops',
+    run: (h) => {
+      const city = h.sim.city;
+      const places = gpsPlaces(city);
+      for (const id of ['jewelry', 'gallery', 'casino', 'depot', 'lockup']) {
+        const { x, z } = resolveCityPlacementVec3(city, id + '_counter');
+        const place = places.find(p => p.kind === 'heist' && p.x === x && p.z === z);
+        expect(!!place && pickGpsPin(city, places, x, z, 1, 1)?.label === place.label, id + ' counter should be selectable');
+      }
+      for (const strip of city.landingStrips ?? []) {
+        expect(places.some(p => p.kind === 'air' && p.label === strip.name), strip.name + ' missing from GPS');
+      }
+      expect(places.filter(p => p.kind === 'taxi').length === city.freightNodes.filter(n => n.kind === 'taxi_stand').length, 'missing taxi stops');
+      for (const label of ['Sunrise Diner', 'Ring Street Kicker', 'Marsh Point Boathouses', 'High Score Arcade']) {
+        expect(places.some(p => p.label === label), label + ' missing from GPS');
+      }
+    },
+  },
+  {
     name: 'gps: cursor zoom keeps the same world point after panning and zooming back out',
     run: () => {
       const center = { x: 0, z: 0 };

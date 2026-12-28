@@ -406,6 +406,13 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
+  // curfew patrols spawn and retire only where this camera can't see them (#435)
+  const viewDir = new THREE.Vector3();
+  sim.viewProbe = () => {
+    const cam = cameraRig.camera;
+    cam.getWorldDirection(viewDir);
+    return { origin: { x: cam.position.x, y: cam.position.y, z: cam.position.z }, dir: { x: viewDir.x, y: viewDir.y, z: viewDir.z } };
+  };
   const shaderWarmup = createShaderWarmup(renderer, scene, cameraRig.camera, () => postFx.getSceneRenderTarget());
   setAsyncShaderPrewarmer((obj) => shaderWarmup.warmupSubtree(obj));
   cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => (sim.city.tunnels ? sim.vehicles.filter((v) => sameLevel(sim.city, v.pos, sim.getLocalAgent().pos)) : sim.vehicles), () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
@@ -435,7 +442,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     showDebug
   );
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
-  const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point));
+  const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
 
   const applyQuality = (id: QualityPresetId, persist = false) => {
     activeQuality = id;
@@ -1312,6 +1319,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         district: s.currentDistrict,
         heat: s.career.heat,
         blockedBridges: s.career.blockedBridgeIds,
+        police: s.vehicles.filter((v) => v.archetype === 'police').map(({ id, pos, yaw }) => ({ id, x: pos.x, z: pos.z, yaw })),
       };
     },
     renderNow: renderOnce,
