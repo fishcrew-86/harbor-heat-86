@@ -653,6 +653,8 @@ export interface SmuggleRunState {
   crates: number;
   delivered: number;
   payPerCrate: number;
+  /** Radar, spotlight, deposit and escrow hazard state (#6) */
+  hazards?: import('../sim/smuggleHazards').SmuggleHazardState;
 }
 
 export interface FreightJobState {

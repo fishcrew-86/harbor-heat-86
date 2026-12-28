@@ -144,6 +144,21 @@ import { RideAlong } from './rideAlong';
 import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
 import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
+import {
+  applySmuggleCrashPenalty,
+  cancelSmuggleRun,
+  chargeSmuggleDeposit,
+  createSmuggleHazardState,
+  DAMAGE_DEPOSIT,
+  evaluateDropSpotlight,
+  getRadarCeilingM,
+  recordDropEscrow,
+  settleAirstripTouchdown,
+  SMUGGLE_DEPOSIT,
+  SMUGGLE_REBUY_CRATE_COST,
+  stepRadarCeiling,
+} from './smuggleHazards';
+import { createPatrolClock, patrolPose, patrolRoute, stepPatrolClock, type PatrolClock } from './coastGuardPatrol';
 import { openShopFronts, ShopGlass } from './shopGlass';
 import { StoreRobbery } from './storeRobbery';
 import type { StoreState } from './storeHeist';
@@ -264,6 +279,15 @@ export interface SimSnapshot {
   peerCount: number;
   /** A smuggling run is on, but all its crates are lost */
   smuggleCratesGone: boolean;
+  /** Live smuggling radar/spotlight/escrow state (#6) */
+  smuggleHazard: {
+    radarLocked: boolean;
+    radarGraceLeft: number;
+    ceilingM: number;
+    airstripHot: boolean;
+    escrowDirtyCash: number;
+    heldDeposit: number;
+  } | null;
   isHost: boolean;
   wsConnected: boolean;
   shotEvents: ShotEvent[];
@@ -550,6 +574,10 @@ export class GameSimulation {
 
   /** the run is still on, but none of its crates are: lost at sea, seized, or left behind by a reload */
   private smuggleCratesGone = false;
+  /** ensures the "airstrip hot" alert fires once per wait */
+  private smuggleHotNotified = false;
+  /** shared Coast Guard patrol clock so visuals and spotlight detection stay frame-identical (#6) */
+  public readonly patrolClock: PatrolClock = createPatrolClock();
   /** holding the throttle at the edge of the map says so once, not every bounce */
   private mapEdgeQuietUntil = 0;
   /** crates kicked out of a plane and still falling, or just landed (#257) */
@@ -782,6 +810,11 @@ export class GameSimulation {
     this.chopLift.car = null;
     this.chopShopCooldownSec = 0;
     this.smuggleCratesGone = false;
+    this.smuggleHotNotified = false;
+    const freshClock = createPatrolClock();
+    this.patrolClock.patrolAngle = freshClock.patrolAngle;
+    this.patrolClock.sweepAngle = freshClock.sweepAngle;
+    this.patrolClock.alert = freshClock.alert;
     this.sleepRemaining = 0;
     this.screens.close();
     this.taxi = null;
@@ -1512,12 +1545,20 @@ export class GameSimulation {
         crate.consumed = true;
         run.delivered++;
         const pay = deliveryPay(run.payPerCrate, townHours(this.townClock));
-        this.career.dirtyCash += pay;
-        this.sandbox.pushEvent(`AIR-DROPPED ONTO THE DROP (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
+        run.hazards ??= createSmuggleHazardState(true);
+        const split = recordDropEscrow(run.hazards, pay);
+        run.hazards = split.state;
+        this.career.dirtyCash += split.immediate;
+        this.sandbox.pushEvent(
+          `AIR-DROPPED ONTO THE DROP (${run.delivered}/${run.crates}): +$${split.immediate.toLocaleString()} Dirty now ($${split.escrow.toLocaleString()} held in escrow).`,
+          'gold'
+        );
         if (run.delivered >= run.crates) {
-          this.career.activeSmuggleRun = null;
-          if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = freightPin(this.city, this.career);
-          this.sandbox.pushEvent(`SMUGGLING RUN COMPLETE: all ${run.crates} crates landed at the ${run.dropName}.`, 'success');
+          this.pinAirstripEscrow(run.hazards.escrowDirtyCash);
+          this.sandbox.pushEvent(
+            `ALL ${run.crates} CRATES LANDED! Return to the County Airstrip to collect $${run.hazards.escrowDirtyCash.toLocaleString()} escrow + damage deposit.`,
+            'success'
+          );
         }
         saveCareerToStorage(this.career);
       } else {
@@ -1539,14 +1580,24 @@ export class GameSimulation {
     return Math.max(0, run.crates - run.delivered - live);
   }
 
+  private pinAirstripEscrow(escrow: number): void {
+    const strip = this.city.roads.find((r) => r.id === 'public_airstrip');
+    if (strip && (!this.career.pinnedWaypoint || this.career.pinnedWaypoint.label.startsWith('AIR DROP'))) {
+      this.career.pinnedWaypoint = { label: `AIRSTRIP ESCROW: $${escrow.toLocaleString()}`, x: strip.x, z: strip.z };
+    }
+  }
+
   private hangarOfficePrompt(): string {
     const run = this.career.activeSmuggleRun;
     if (!run) {
       const pay = SMUGGLE_CRATES * deliveryPay(SMUGGLE_PAY_PER_CRATE, townHours(this.townClock));
-      return `[E] Take a smuggling run · ${SMUGGLE_CRATES} crates · $${pay.toLocaleString()} Dirty`;
+      return `[E] Take a smuggling run · ${SMUGGLE_CRATES} crates · $${pay.toLocaleString()} Dirty ($${(SMUGGLE_DEPOSIT + DAMAGE_DEPOSIT).toLocaleString()} deposit)`;
+    }
+    if (run.delivered >= run.crates) {
+      return `Return to the County Airstrip to collect $${(run.hazards?.escrowDirtyCash ?? 0).toLocaleString()} escrow`;
     }
     const missing = this.missingSmuggleCrates(run);
-    if (missing > 0) return `[E] Replace ${missing} lost crate${missing > 1 ? 's' : ''}`;
+    if (missing > 0) return `[E] Re-buy ${missing} lost crate${missing > 1 ? 's' : ''} · $${(missing * SMUGGLE_REBUY_CRATE_COST).toLocaleString()}`;
     return `Smuggling run · ${run.delivered}/${run.crates} delivered to the ${run.dropName}`;
   }
 
@@ -1563,15 +1614,26 @@ export class GameSimulation {
     };
     const run = this.career.activeSmuggleRun;
     if (run) {
-      // crates lost to a reload, a bust or a raid are replaced, so a run can always be finished; delivered ones are
-      // already paid and never come back
+      if (run.delivered >= run.crates) {
+        this.sandbox.pushEvent(`All crates delivered! Land at the County Airstrip to collect $${(run.hazards?.escrowDirtyCash ?? 0).toLocaleString()} escrow.`, 'info');
+        return true;
+      }
       const missing = this.missingSmuggleCrates(run);
       if (missing > 0) {
-        stock(missing);
+        const affordable = Math.min(missing, Math.floor((Math.max(0, this.career.dirtyCash) + Math.max(0, this.career.cleanCash)) / SMUGGLE_REBUY_CRATE_COST));
+        if (affordable <= 0) {
+          this.sandbox.pushEvent(`Need $${SMUGGLE_REBUY_CRATE_COST.toLocaleString()} to re-buy a lost crate, or cancel in Jobly [P] to recover your $${DAMAGE_DEPOSIT.toLocaleString()} damage deposit.`, 'alert');
+          return true;
+        }
+        const cost = affordable * SMUGGLE_REBUY_CRATE_COST;
+        const dirtySpent = Math.min(Math.max(0, this.career.dirtyCash), cost);
+        this.career.dirtyCash -= dirtySpent;
+        this.career.cleanCash -= cost - dirtySpent;
+        stock(affordable);
         const drop = this.city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
         if (drop) this.career.pinnedWaypoint = { label: `AIR DROP: ${run.dropName}`, x: drop.x, z: drop.z };
         saveCareerToStorage(this.career);
-        this.sandbox.pushEvent(`The office restocks ${missing} crate${missing > 1 ? 's' : ''} for your run to the ${run.dropName} (${run.delivered}/${run.crates} delivered).`, 'gold');
+        this.sandbox.pushEvent(`Bought ${affordable} replacement crate${affordable > 1 ? 's' : ''} for $${cost.toLocaleString()} (${run.delivered}/${run.crates} delivered).`, 'gold');
       } else {
         this.sandbox.pushEvent(`Smuggling run in progress: ${run.delivered}/${run.crates} crates delivered to the ${run.dropName}.`, 'info');
       }
@@ -1579,6 +1641,13 @@ export class GameSimulation {
     }
     const drops = this.city.sites.filter(({ id }) => id.startsWith('smuggle_drop_'));
     if (!drops.length) return false;
+    const dep = chargeSmuggleDeposit(this.career.dirtyCash, this.career.cleanCash);
+    if (!dep.ok) {
+      this.sandbox.pushEvent(dep.reason ?? 'Cannot afford smuggling deposit.', 'alert');
+      return true;
+    }
+    this.career.dirtyCash = dep.nextDirty;
+    this.career.cleanCash = dep.nextClean;
     const idx = this.career.smuggleRunIdx ?? 0;
     this.career.smuggleRunIdx = idx + 1;
     const drop = drops[idx % drops.length];
@@ -1586,11 +1655,19 @@ export class GameSimulation {
     const dropName = SMUGGLE_DROP_NAMES[drop.id] ?? 'island drop';
     // a crate still out there from an earlier run is used first
     stock(this.missingSmuggleCrates({ crates: SMUGGLE_CRATES, delivered: 0 }));
-    this.career.activeSmuggleRun = { dropSiteId: drop.id, dropName, crates: SMUGGLE_CRATES, delivered: 0, payPerCrate: SMUGGLE_PAY_PER_CRATE };
+    this.smuggleHotNotified = false;
+    this.career.activeSmuggleRun = {
+      dropSiteId: drop.id,
+      dropName,
+      crates: SMUGGLE_CRATES,
+      delivered: 0,
+      payPerCrate: SMUGGLE_PAY_PER_CRATE,
+      hazards: createSmuggleHazardState(true, { heldDirty: dep.heldDirty, heldClean: dep.heldClean }),
+    };
     this.career.pinnedWaypoint = { label: `AIR DROP: ${dropName}`, x: dropNode.x, z: dropNode.z };
     saveCareerToStorage(this.career);
     this.sandbox.pushEvent(
-      `SMUGGLING RUN: load the ${SMUGGLE_CRATES} crates into the plane's hold [E at its tail], fly to the ${dropName} and carry them onto the pad. $${deliveryPay(SMUGGLE_PAY_PER_CRATE, townHours(this.townClock)).toLocaleString()} Dirty each.`,
+      `SMUGGLING RUN ($${(SMUGGLE_DEPOSIT + DAMAGE_DEPOSIT).toLocaleString()} deposit paid): load ${SMUGGLE_CRATES} crates [E at tail], fly low (<65m) to the ${dropName}. 60% on drop, 40% escrow at County Airstrip.`,
       'gold'
     );
     return true;
@@ -1627,17 +1704,100 @@ export class GameSimulation {
       run.delivered++;
       landed = true;
       const pay = deliveryPay(run.payPerCrate, townHours(this.townClock));
-      this.career.dirtyCash += pay;
-      this.sandbox.pushEvent(`AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
+      run.hazards ??= createSmuggleHazardState(true);
+      const split = recordDropEscrow(run.hazards, pay);
+      run.hazards = split.state;
+      this.career.dirtyCash += split.immediate;
+      this.sandbox.pushEvent(
+        `AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${split.immediate.toLocaleString()} Dirty now ($${split.escrow.toLocaleString()} held in escrow).`,
+        'gold'
+      );
     }
     if (!landed) return;
     if (run.delivered >= run.crates) {
-      this.career.activeSmuggleRun = null;
-      // only clear the run's own pin, not one the player has set since
-      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = freightPin(this.city, this.career);
-      this.sandbox.pushEvent(`SMUGGLING RUN COMPLETE: all ${run.crates} crates landed at the ${run.dropName}. Fly home for another.`, 'success');
+      const escrow = run.hazards?.escrowDirtyCash ?? 0;
+      this.pinAirstripEscrow(escrow);
+      this.sandbox.pushEvent(
+        `ALL ${run.crates} CRATES DELIVERED! Return to the County Airstrip to collect $${escrow.toLocaleString()} escrow + damage deposit.`,
+        'success'
+      );
     }
     saveCareerToStorage(this.career);
+  }
+
+  private tickSmuggleHazards(local: AgentState, dt: number): void {
+    stepPatrolClock(this.patrolClock, dt, inCurfew(townHours(this.townClock)));
+    const run = this.career.activeSmuggleRun;
+    if (!run) return;
+    run.hazards ??= createSmuggleHazardState(true);
+
+    // 1. Radar ceiling while airborne with contraband
+    const veh = this.getLocalVehicle();
+    const planeContraband = Boolean(
+      veh &&
+      VEHICLE_ARCHETYPES[veh.archetype].air &&
+      !veh.grounded &&
+      veh.trunkSlots.some((id) => this.items.some((it) => it.id === id && it.kind === 'smuggle_crate' && !it.consumed))
+    );
+    const altAgl = planeContraband ? Math.max(0, veh!.pos.y - querySupportSurface(this.city, veh!.pos.x, veh!.pos.z, veh!.pos.y).y) : 0;
+    const radar = stepRadarCeiling(run.hazards, altAgl, planeContraband, false, dt);
+    run.hazards = radar.state;
+    if (radar.heatAdded > 0) {
+      this.addHeat(radar.heatAdded, 'RADAR TAGGED! Police alerted at the County Airstrip.');
+      saveCareerToStorage(this.career);
+    }
+
+    // 2. Coast Guard searchlight sweep near the active drop island
+    const route = patrolRoute(this.city, run.dropSiteId);
+    if (route) {
+      const pose = patrolPose(route, this.patrolClock);
+      const carryingCrate =
+        local.slots.some((id) => id !== null && this.items.some((it) => it.id === id && it.kind === 'smuggle_crate' && !it.consumed)) ||
+        (!!veh && veh.trunkSlots.some((id) => this.items.some((it) => it.id === id && it.kind === 'smuggle_crate' && !it.consumed)));
+      let checkPos: { x: number; z: number } | null = carryingCrate ? local.pos : null;
+      if (!checkPos && this.airDroppedCrates.size) {
+        const falling = this.items.find((it) => this.airDroppedCrates.has(it.id) && !it.consumed);
+        if (falling) checkPos = falling.pos;
+      }
+      const spot = evaluateDropSpotlight(run.hazards, checkPos ?? { x: pose.lightX + 10_000, z: pose.lightZ }, pose, dt);
+      run.hazards = spot.state;
+      if (spot.heatAdded > 0) {
+        this.addHeat(spot.heatAdded, 'COAST GUARD SPOTLIGHT! Tail tagged — airstrip is hot.');
+        if (spot.exposureTick) raiseExposure(this.career, 1);
+        saveCareerToStorage(this.career);
+      }
+    }
+
+    // 3. Settle escrow & damage deposit upon safe touchdown at the County Airstrip
+    if (run.delivered >= run.crates) {
+      const strip = this.city.roads.find((r) => r.id === 'public_airstrip');
+      const onStrip =
+        !!strip &&
+        Math.abs(local.pos.x - strip.x) <= strip.width * 0.5 + 15 &&
+        Math.abs(local.pos.z - strip.z) <= strip.depth * 0.5 + 15 &&
+        (!veh || (veh.grounded && Math.abs(veh.speed) < 4));
+      if (onStrip) {
+        const res = settleAirstripTouchdown(run.hazards, this.career.heat);
+        if (res.settled) {
+          this.career.dirtyCash += res.releasedDirtyCash + res.returnedDirty;
+          this.career.cleanCash += res.returnedClean;
+          this.career.activeSmuggleRun = null;
+          this.smuggleHotNotified = false;
+          if (this.career.pinnedWaypoint?.label.startsWith('AIRSTRIP ESCROW') || this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) {
+            this.career.pinnedWaypoint = freightPin(this.city, this.career);
+          }
+          const refund = res.returnedDirty + res.returnedClean;
+          this.sandbox.pushEvent(
+            `SMUGGLING RUN COMPLETE! +$${res.releasedDirtyCash.toLocaleString()} Dirty escrow released${refund > 0 ? ` + $${refund.toLocaleString()} damage deposit returned` : ''}.`,
+            'success'
+          );
+          saveCareerToStorage(this.career);
+        } else if (!this.smuggleHotNotified) {
+          this.smuggleHotNotified = true;
+          this.sandbox.pushEvent('AIRSTRIP HOT! Shake your Heat before settling escrow.', 'alert');
+        }
+      }
+    }
   }
 
   /** False when the contract wasn't taken, including the first of the two presses that replace a job */
@@ -1699,9 +1859,19 @@ export class GameSimulation {
       this.spawnContractCargo(); // clears its pallets out of stored cars too
     } else if (kind === 'smuggle' && run) {
       returnSmuggleCrates(this.career, this.items, (it) => this.removeFreight(it));
+      const c = run.hazards ? cancelSmuggleRun(run.hazards) : { returnedDirty: 0, returnedClean: 0, escrowForfeited: 0 };
+      this.career.dirtyCash += c.returnedDirty;
+      this.career.cleanCash += c.returnedClean;
       this.career.activeSmuggleRun = null;
-      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP')) this.career.pinnedWaypoint = freightPin(this.city, this.career);
-      this.sandbox.pushEvent(`Smuggling run to the ${run.dropName} cancelled. Its crates went back.`, 'info');
+      this.smuggleHotNotified = false;
+      if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP') || this.career.pinnedWaypoint?.label.startsWith('AIRSTRIP ESCROW')) {
+        this.career.pinnedWaypoint = freightPin(this.city, this.career);
+      }
+      const back = c.returnedDirty + c.returnedClean;
+      this.sandbox.pushEvent(
+        `Smuggling run to the ${run.dropName} cancelled.${back > 0 ? ` $${back.toLocaleString()} damage deposit returned;` : ''}${c.escrowForfeited > 0 ? ` $${c.escrowForfeited.toLocaleString()} escrow forfeited.` : ' Crate deposit forfeited.'}`,
+        'info'
+      );
     } else return;
     saveCareerToStorage(this.career);
   }
@@ -3208,7 +3378,23 @@ export class GameSimulation {
         onPlaneCrash: (veh: VehicleState, why: string) => {
           if (veh.id === local.vehicleId) {
             this.sandbox.pushEvent(`CRASHED: the ${veh.label} ${why}. Back at your last safe ground (-${Math.round((CRASH_DAMAGE / veh.maxHealth) * 100)}% armor).`, 'alert');
-            if (veh.health <= 0) this.sandbox.pushEvent(`${veh.label} is wrecked. Press [R] for a tow home.`, 'alert');
+            if (veh.health <= 0) {
+              this.sandbox.pushEvent(`${veh.label} is wrecked. Press [R] for a tow home.`, 'alert');
+              const run = this.career.activeSmuggleRun;
+              if (run) {
+                const pen = applySmuggleCrashPenalty(run.hazards ?? createSmuggleHazardState(true));
+                this.career.activeSmuggleRun = null;
+                this.smuggleHotNotified = false;
+                if (this.career.pinnedWaypoint?.label.startsWith('AIR DROP') || this.career.pinnedWaypoint?.label.startsWith('AIRSTRIP ESCROW')) {
+                  this.career.pinnedWaypoint = freightPin(this.city, this.career);
+                }
+                this.sandbox.pushEvent(
+                  `RECOVERY FINE: $${pen.finePaid.toLocaleString()} damage deposit taken${pen.escrowForfeited > 0 ? ` and $${pen.escrowForfeited.toLocaleString()} escrow forfeited` : ''}.`,
+                  'alert'
+                );
+                saveCareerToStorage(this.career);
+              }
+            }
           }
         },
       };
@@ -4931,6 +5117,7 @@ export class GameSimulation {
     if (plane && !plane.grounded && VEHICLE_ARCHETYPES[plane.archetype].air) pinRunInTheAir(this.city, this.career);
     this.tickSmuggleRun(local);
     this.tickAirDrops();
+    this.tickSmuggleHazards(local, dt);
 
     this.stepFreight(local, dt);
     if (chopPinDone(this.career.pinnedWaypoint, local, this.vehicles)) this.career.pinnedWaypoint = null;
@@ -5386,6 +5573,16 @@ export class GameSimulation {
       roomId: this.roomSync.roomId,
       peerCount: this.roomSync.peers.size + 1,
       smuggleCratesGone: this.smuggleCratesGone,
+      smuggleHazard: this.career.activeSmuggleRun?.hazards
+        ? {
+            radarLocked: this.career.activeSmuggleRun.hazards.radarLocked,
+            radarGraceLeft: this.career.activeSmuggleRun.hazards.radarGraceLeft,
+            ceilingM: getRadarCeilingM(false),
+            airstripHot: this.career.activeSmuggleRun.hazards.airstripHot,
+            escrowDirtyCash: this.career.activeSmuggleRun.hazards.escrowDirtyCash,
+            heldDeposit: this.career.activeSmuggleRun.hazards.heldDirty + this.career.activeSmuggleRun.hazards.heldClean,
+          }
+        : null,
       isHost: this.roomSync.isHost,
       wsConnected: this.roomSync.wsConnected,
       shotEvents: this.shotEvents,

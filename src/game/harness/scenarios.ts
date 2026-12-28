@@ -1497,9 +1497,12 @@ const scenarios: Scenario[] = [
       h.cheatTeleport(office.x, office.z, office.baseY);
       h.wait(0.2);
       expect(agent.insideBuildingId === 'private_hangar_2', `the pilot should be inside the hangar (${agent.insideBuildingId})`);
+      sim.career.dirtyCash = Math.max(sim.career.dirtyCash, 10_000);
+      const depositStart = sim.career.dirtyCash;
       h.press('interact');
       const run = sim.career.activeSmuggleRun;
       expect(run && run.crates === 2 && run.delivered === 0, 'the hangar office should hand out a smuggling run');
+      expect(sim.career.dirtyCash === depositStart - 3500, `taking a smuggling run should charge $3,500 deposit (charged ${depositStart - sim.career.dirtyCash})`);
       const drop = city.sites.find(({ id }) => id === run!.dropSiteId)!.nodes.drop;
       expect(sim.career.pinnedWaypoint?.label.startsWith('AIR DROP'), 'the drop should be pinned on the GPS');
       const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
@@ -1538,7 +1541,20 @@ const scenarios: Scenario[] = [
         h.cheatTeleport(drop.x, drop.z, drop.baseY);
         h.wait(0.1);
       }
-      expect(sim.career.dirtyCash === before + 2 * 6000, `two delivered crates should pay $12,000 Dirty (got ${sim.career.dirtyCash - before})`);
+      // 60% immediate on drop, 40% escrow held until safe touchdown at the County Airstrip
+      const immTotal = 2 * Math.round(6000 * 0.6);
+      const escTotal = 2 * (6000 - Math.round(6000 * 0.6));
+      expect(sim.career.dirtyCash === before + immTotal, `two delivered crates should pay $${immTotal} immediate Dirty (got ${sim.career.dirtyCash - before})`);
+      const activeRun = () => sim.career.activeSmuggleRun;
+      const dirty = () => sim.career.dirtyCash;
+      expect(activeRun()?.delivered === 2 && activeRun()?.hazards?.escrowDirtyCash === escTotal, 'remaining 40% should be held in escrow');
+      expect(sim.career.pinnedWaypoint?.label.startsWith('AIRSTRIP ESCROW'), 'airstrip escrow should be pinned on the GPS');
+      // land back at the County Airstrip with heat 0 to release escrow + $1,500 damage deposit
+      const strip = city.roads.find((r) => r.id === 'public_airstrip')!;
+      sim.career.heat = 0;
+      h.cheatTeleport(strip.x, strip.z, 0);
+      h.wait(0.2);
+      expect(dirty() === before + immTotal + escTotal + 1500, `airstrip return should release escrow + $1,500 damage deposit (got ${dirty() - before})`);
       expect(!sim.career.activeSmuggleRun && !sim.career.pinnedWaypoint, 'the run should be complete and the pin cleared');
       // the next run goes to a different island
       h.cheatTeleport(office.x, office.z, office.baseY);
@@ -1558,6 +1574,7 @@ const scenarios: Scenario[] = [
       const office = city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
       h.cheatTeleport(office.x, office.z, office.baseY);
       h.wait(0.2);
+      sim.career.dirtyCash = Math.max(sim.career.dirtyCash, 10_000);
       h.press('interact');
       const run = sim.career.activeSmuggleRun!;
       expect(run, 'the hangar office should hand out a smuggling run');
@@ -1598,16 +1615,17 @@ const scenarios: Scenario[] = [
       sim.career.dayTimeSec = 270; // Midnight. Only a successful landing earns the curfew bonus.
       sim.townClock.timeSec = 270;
       const nightPay = Math.round(run.payPerCrate * 1.4);
+      const nightImm = Math.round(nightPay * 0.6);
       airborne(drop.x, drop.z + 120, Math.PI, 34);
       fly(14, () => plane.pos.z - drop.z <= 64);
       expect(inHold() === 1, 'one crate should have left the hold');
-      expect(run.delivered === 1 && sim.career.dirtyCash === before + nightPay,
-        `the crate should land on the drop and pay (delivered ${run.delivered}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
+      expect(run.delivered === 1 && sim.career.dirtyCash === before + nightImm,
+        `the crate should land on the drop and pay 60% immediate (delivered ${run.delivered}; got ${sim.career.dirtyCash - before}; expected ${nightImm}; landed at ${dropped()[0] ? `${dropped()[0].pos.x.toFixed(0)}, ${dropped()[0].pos.z.toFixed(0)}` : 'n/a'})`);
       // out over the sea: the second crate is lost and pays nothing
       airborne(drop.x + 400, drop.z, Math.PI / 2, 34);
       fly(14, () => true);
       const lost = sim.items.find((it) => it.kind === 'smuggle_crate' && it.consumed && !it.inVehicleTrunkId && it.pos.x > drop.x + 200);
-      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + nightPay, 'a crate dropped into the sea should be lost, unpaid');
+      expect(lost && run.delivered === 1 && sim.career.dirtyCash === before + nightImm, 'a crate dropped into the sea should be lost, unpaid');
     },
   },
   {
@@ -1649,39 +1667,113 @@ const scenarios: Scenario[] = [
           h.cheatTeleport(drop.x, drop.z, drop.baseY);
           h.wait(0.1);
         };
+        sim.career.dirtyCash = 20_000;
         atOffice();
         expect(run()?.delivered === 0 && live().length === 2, 'the office should hand out a run with two crates');
+        const immEach = Math.round(6000 * 0.6);
+        const escEach = 6000 - immEach;
         const start = sim.career.dirtyCash;
-        // reload at 0/2: the run is saved but the crates are not; the office puts both back
+        // reload at 0/2: the run is saved but the crates are not; the office sells both back ($1,000 each)
         reload();
         expect(run()?.delivered === 0 && live().length === 0, `after a reload the run should still be on with no crates (${live().length})`);
         atOffice();
-        expect(live().length === 2, `the office should restock both crates (${live().length})`);
-        // deliver one, then reload at 1/2: only the undelivered crate comes back
+        expect(live().length === 2 && sim.career.dirtyCash === start - 2000, `the office should re-buy both crates for $2,000 (${live().length}, delta ${sim.career.dirtyCash - start})`);
+        // deliver one, then reload at 1/2: only the undelivered crate is re-bought
         pickUp();
         deliver();
-        expect(run()?.delivered === 1 && sim.career.dirtyCash === start + 6000, 'one crate should be delivered and paid');
+        expect(run()?.delivered === 1 && sim.career.dirtyCash === start - 2000 + immEach, 'one crate should be delivered and pay 60% immediate');
         reload();
         atOffice();
-        expect(live().length === 1 && run()?.delivered === 1, `after a reload at 1/2 only one crate should be restocked (${live().length})`);
-        expect(sim.career.dirtyCash === start + 6000, 'a reload and a restock should not pay the delivered crate again');
-        // busted holding it: the crate is seized, and the office replaces it
+        expect(live().length === 1 && run()?.delivered === 1, `after a reload at 1/2 only one crate should be re-bought (${live().length})`);
+        expect(sim.career.dirtyCash === start - 3000 + immEach, 'a reload and a re-buy should not pay the delivered crate again');
+        // busted holding it: the crate is seized, and the office re-buys it for $1,000
         const seized = pickUp();
         (sim as unknown as { triggerBusted(a: unknown): void }).triggerBusted(sim.getLocalAgent());
         expect(seized.consumed && live().length === 0, 'a bust should seize the crate');
         atOffice();
         expect(live().length === 1, `the office should replace the seized crate (${live().length})`);
-        // finish the run: a pin the player set since is left alone
+        // finish the run: a pin the player set since is left alone; escrow waits at County Airstrip
         sim.career.pinnedWaypoint = { label: 'MY PIN', x: 0, z: 0 };
         pickUp();
         const beforeLast = sim.career.dirtyCash;
         deliver();
-        expect(!run() && sim.career.dirtyCash === beforeLast + 6000, `the last crate should pay $6,000 and finish the run (got ${sim.career.dirtyCash - beforeLast})`);
-        expect(sim.career.pinnedWaypoint?.label === 'MY PIN', 'finishing the run should not clear a pin the player set');
+        expect(run()?.delivered === 2 && sim.career.dirtyCash === beforeLast + immEach, `the last crate should pay $${immEach} immediate (got ${sim.career.dirtyCash - beforeLast})`);
+        expect(run()?.hazards?.escrowDirtyCash === 2 * escEach, 'both escrow halves should be held until airstrip return');
+        expect(sim.career.pinnedWaypoint?.label === 'MY PIN', 'finishing the drops should not clear a pin the player set');
+        // return to County Airstrip to settle escrow + $1,500 damage deposit
+        const strip = sim.city.roads.find((r) => r.id === 'public_airstrip')!;
+        sim.career.heat = 0;
+        const preSettle = sim.career.dirtyCash;
+        h.cheatTeleport(strip.x, strip.z, 0);
+        h.wait(0.2);
+        expect(!run() && sim.career.dirtyCash === preSettle + 2 * escEach + 1500, 'returning to airstrip should release escrow + damage deposit');
       } finally {
         if (real) Object.defineProperty(globalThis, 'localStorage', real);
         else delete (globalThis as { localStorage?: unknown }).localStorage;
       }
+    },
+  },
+  {
+    name: 'smuggle hazards (#6): deposit refusal, radar ceiling tag, airstrip-hot block, escrow settlement and cancel refund',
+    run: (h) => {
+      const sim = h.sim;
+      const city = sim.city;
+      const agent = sim.getLocalAgent();
+      if (agent.vehicleId) h.press('enter_exit');
+      const office = city.sites.find(({ id }) => id === 'private_hangar_2')!.nodes.office;
+      const strip = city.roads.find((r) => r.id === 'public_airstrip')!;
+      // insufficient funds: refused without starting a run
+      sim.career.dirtyCash = 0;
+      sim.career.cleanCash = 1000;
+      h.cheatTeleport(office.x, office.z, office.baseY);
+      h.wait(0.2);
+      h.press('interact');
+      expect(!sim.career.activeSmuggleRun && sim.career.cleanCash === 1000, 'should refuse run when below $3,500 deposit');
+      // fund deposit and start run
+      sim.career.dirtyCash = 5000;
+      sim.career.cleanCash = 0;
+      h.press('interact');
+      const run = sim.career.activeSmuggleRun!;
+      expect(run && sim.career.dirtyCash === 1500 && run.hazards?.heldDirty === 1500, 'should deduct $3,500 and hold $1,500 damage deposit');
+      const dirtyNow = () => sim.career.dirtyCash;
+      const curRun = () => sim.career.activeSmuggleRun;
+      // cancel refunds $1,500 damage deposit and forfeits $2,000 crate deposit
+      sim.cancelJob('smuggle');
+      expect(!curRun() && dirtyNow() === 3000, 'cancel should return $1,500 damage deposit');
+      // start another run and trigger radar ceiling above 65 m AGL with contraband
+      sim.career.dirtyCash = 5000;
+      h.press('interact');
+      const r2 = sim.career.activeSmuggleRun!;
+      const plane = sim.vehicles.find(({ id }) => id === 'spawn_private_hangar_2_plane')!;
+      const crate = sim.items.find((it) => it.kind === 'smuggle_crate' && !it.consumed)!;
+      crate.inVehicleTrunkId = plane.id;
+      plane.trunkSlots.push(crate.id);
+      h.cheatTeleport(plane.pos.x, plane.pos.z + 1.5, plane.pos.y);
+      h.press('enter_exit');
+      sim.career.heat = 0;
+      plane.grounded = false;
+      plane.pos = { x: strip.x, y: 120, z: strip.z };
+      plane.speed = 35;
+      plane.pitch = 0;
+      plane.roll = 0;
+      // step >4 s to exhaust grace window and get radar-tagged
+      for (let i = 0; i < 300; i++) {
+        plane.pos.y = 120;
+        sim.step(createEmptyPlayerInput(), 1 / 60);
+      }
+      expect(r2.hazards?.tailTagged && r2.hazards.airstripHot && sim.career.heat >= 1, 'staying above 65 m AGL with contraband should radar-tag and add Heat');
+      // mark both crates delivered and verify hot airstrip blocks settlement until Heat == 0
+      r2.delivered = r2.crates;
+      r2.hazards!.escrowDirtyCash = 4800;
+      plane.grounded = true;
+      plane.speed = 0;
+      plane.pos = { x: strip.x, y: 0, z: strip.z };
+      sim.step(createEmptyPlayerInput(), 1 / 60);
+      expect(curRun() === r2, 'hot airstrip with Heat > 0 should block escrow settlement');
+      sim.career.heat = 0;
+      const before = dirtyNow();
+      sim.step(createEmptyPlayerInput(), 1 / 60);
+      expect(!curRun() && dirtyNow() === before + 4800 + 1500, 'clearing Heat at the airstrip should release escrow + damage deposit');
     },
   },
   {
