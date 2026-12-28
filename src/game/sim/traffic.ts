@@ -193,7 +193,7 @@ export class TrafficFleet {
           const hitZ = (player.pos.z + car.pos.z) * 0.5 - player.pos.z;
           const cross = hitZ * (-closing * nx) - hitX * (-closing * nz);
           if (Math.abs(cross) > 0.2) {
-            player.yaw += Math.max(-0.28, Math.min(0.28, cross * 0.014));
+            player.yaw += Math.max(-0.08, Math.min(0.08, cross * 0.005));
           }
           const carPush = (closing * nx) * Math.sin(car.yaw) + (closing * nz) * Math.cos(car.yaw);
           car.speed = Math.max(0, car.speed + carPush * 0.55);
