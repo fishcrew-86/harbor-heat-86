@@ -881,6 +881,7 @@ export class GameHUD {
           ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
           : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>
         <div class="sr-bar-row"><span>ARMOR</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${hpPct}%"></div></div></div>
+        ${snap.radioSting ? `<div class="sr-radio-sting" style="margin-top:4px;font:700 10px/1.2 var(--hh-ui);color:#fde68a">ON AIR · ${esc(snap.radioSting)}</div>` : ''}
       `);
     } else {
       const hp = Math.round(snap.localAgent.health);
