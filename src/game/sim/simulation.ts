@@ -2785,7 +2785,7 @@ export class GameSimulation {
       isPersonalOwned: isPlayerFleet,
       isStolen: sp.id.startsWith('spawn_burner_'),
       hasRamBumper: sp.archetype === 'police',
-      locked: sp.kind === 'street_car',
+      locked: sp.id.startsWith('parked_') || sp.id.startsWith('alder_'),
       alarmSec: 0,
       trunkOpen: false,
       trunkSlots: [],
