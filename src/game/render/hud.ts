@@ -598,7 +598,11 @@ export class GameHUD {
     if (now < this.coolingNoteUntil) alerts.push('<span class="sr-tag-mint">SAFE ZONE · HEAT COOLS</span>');
     if (snap.career.restedSec > 0) alerts.push(`<span class="sr-tag-neutral">RESTED ${Math.ceil(snap.career.restedSec)}s</span>`);
     if (snap.localAgent.masked) alerts.push('<span class="sr-tag-red">MASKED</span>');
-    if (snap.career.bustedTimer > 0.2) alerts.push(`<span class="sr-tag-red">BUSTED ${Math.round((snap.career.bustedTimer / 3.5) * 100)}%</span>`);
+    // Prominent arrest warning banner (#711)
+    if (snap.career.bustedTimer > 0.2) {
+      const pct = Math.min(100, Math.round((snap.career.bustedTimer / 3.5) * 100));
+      alerts.push(`<span class="sr-tag-red sr-arrest-banner">GETTING ARRESTED — BREAK FREE! ${pct}% <span class="sr-arrest-bar"><i style="width:${pct}%"></i></span></span>`);
+    }
     const stop = snap.policeStop;
     if (stop) {
       const label = stop.carId ? 'VEHICLE SEARCH' : 'POLICE SEARCH';
@@ -877,6 +881,7 @@ export class GameHUD {
           ? `<span class="sr-air-stats">ALT ${Math.max(0, Math.round(v.pos.y))}m · PWR ${Math.round((v.power ?? 0) * 100)}%</span>`
           : `<span class="sr-gear">G${gearLabel}</span>`}${v.hasRamBumper ? '<span class="sr-tag-gold">RAM</span>' : ''}${v.disabled ? '<span class="sr-tag-red">DISABLED</span>' : ''}</div>
         <div class="sr-bar-row"><span>ARMOR</span><div class="sr-bar"><div class="sr-bar-fill sr-fill-green" style="width:${hpPct}%"></div></div></div>
+        ${snap.radioSting ? `<div class="sr-radio-sting" style="margin-top:4px;font:700 10px/1.2 var(--hh-ui);color:#fde68a">ON AIR · ${esc(snap.radioSting)}</div>` : ''}
       `);
     } else {
       const hp = Math.round(snap.localAgent.health);
@@ -1215,10 +1220,14 @@ export class GameHUD {
       .sr-unit { font: 600 10px/1 var(--hh-ui); color: var(--hh-dim); }
       .sr-gear { margin-left: auto; font: 700 12px/1 var(--hh-ui); color: var(--hh-cyan); }
       .sr-air-stats { margin-left: auto; font: 600 10px/1 var(--hh-ui); color: var(--hh-cyan); }
-      .sr-bar-row { display: flex; align-items: center; gap: 7px; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-ink); }
+      .sr-bar-row { display: flex; align-items: center; gap: 8px; font: 800 12px/1 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-ink); }
       .sr-bar-row span { white-space: nowrap; }
-      .sr-bar { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14); overflow: hidden; }
+      .sr-bar { position: relative; flex: 1; height: 10px; border-radius: 3px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.18); overflow: hidden; }
       .sr-bar-fill { height: 100%; border-radius: 2px; transition: width 0.08s; }
+      .sr-hp-only { min-width: 178px; padding: 7px 11px; }
+      .sr-arrest-banner { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; font: 800 12px/1 var(--hh-label); letter-spacing: 0.07em; background: rgba(185, 22, 22, 0.96); border: 2px solid #ffd166; box-shadow: 0 3px 12px rgba(0,0,0,0.45); }
+      .sr-arrest-bar { display: inline-block; width: 72px; height: 8px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.45); overflow: hidden; }
+      .sr-arrest-bar i { display: block; height: 100%; background: #ffd166; }
       .sr-fill-green { background: var(--hh-mint); }
       .sr-fill-red { background: var(--hh-red); }
 
