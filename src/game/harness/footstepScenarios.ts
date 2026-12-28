@@ -150,7 +150,7 @@ export const footstepScenarios: { name: string; run: (h: AgentHarness) => void }
         ['the east freight store (concrete)', inside(city, 'bldg_east_freight'), 'pavement'],
         ['the bathhouse (checkered tiles)', inside(city, 'tideline_bathhouse'), 'tile'],
         ['a house in Alder Point (boards)', inside(city, 'alder_house_2'), 'wood'],
-        ['a home you can buy in Alder Point', inside(city, 'alder_house_1'), 'wood'],
+        ['a home for sale in Alder Point (a garage floor)', inside(city, 'alder_house_1'), 'pavement'],
         ['the bait shop at the docks (boards)', inside(city, 'docks_bait'), 'wood'],
         ['the docks diner (tiles)', inside(city, 'docks_diner'), 'tile'],
         ['the police precinct', inside(city, 'bldg_police_hq'), 'tile'],

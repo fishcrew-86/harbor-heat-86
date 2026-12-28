@@ -104,7 +104,7 @@ export function interiorFloor(b: BuildingDef): FootSurface {
   const i = b.interior;
   if (!i) return 'pavement';
   if (i.role === 'hangar') return 'metal';
-  if (i.role === 'hideout') return b.houseRoof ? 'wood' : 'pavement'; // a home's boards or a garage's concrete
+  if (i.role === 'hideout') return 'pavement'; // a garage's concrete, in the Alder Point homes too
   if (BOARD_SHOPS.has(b.id)) return 'wood';
   const walkIn = walkInOf(b.id);
   if (walkIn) return PATTERN_FLOOR[roomFloor(b.id, walkIn.look.kind).pattern];
