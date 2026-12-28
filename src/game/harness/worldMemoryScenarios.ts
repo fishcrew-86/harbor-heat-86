@@ -64,4 +64,84 @@ export const worldMemoryScenarios: { name: string; run: (h: AgentHarness) => voi
       expect(sim.carRadio.activeSting() === null, 'sting should expire after duration');
     },
   },
+  {
+    name: 'world memory (#735): Heat 2+ bust clears peakHeat and does not record escape or getaway sting',
+    run: (h) => {
+      const { sim } = h;
+      if (sim.getLocalVehicle()) h.press('enter_exit');
+      const sp = sim.city.spawns.find((s) => s.id === 'spawn_police_1')!;
+      h.cheatTeleport(sp.x, sp.z, sp.baseY, sp.yaw ?? 0);
+      const copId = h.cheatSummonCrew('police');
+      expect(copId !== null, 'police crew should spawn nearby');
+
+      const heat = () => sim.career.heat;
+      h.cheatHeat(2);
+      h.wait(0.2);
+      expect(heat() === 2, `heat should be 2 before bust, got ${heat()}`);
+
+      let busted = false;
+      for (let t = 0; t < 15; t += 0.1) {
+        h.wait(0.1);
+        if (heat() === 0) {
+          busted = true;
+          break;
+        }
+      }
+      expect(busted, 'standing still next to police at Heat 2 should end in a bust');
+      expect(sim.sandbox.eventLog.some((e) => e.text.includes('BUSTED')), 'BUSTED event should be logged');
+
+      // Step past the following ticks where the stale peakHeat bug previously triggered an escape.
+      h.wait(0.5);
+      const car = sim.vehicles.find((v) => !v.impounded) ?? sim.vehicles[0]!;
+      const me = sim.getLocalAgent();
+      me.vehicleId = car.id;
+      car.driverId = me.id;
+      car.radio = 'synthwave';
+
+      expect((sim.career.notoriety?.highestHeatEscaped ?? 0) === 0, 'bust must not award highestHeatEscaped');
+      expect((sim.career.notoriety?.dispatches ?? []).length === 0, 'bust must not log getaway scanner dispatch');
+      expect(sim.carRadio.activeSting() === null, 'bust must not queue getaway radio sting');
+    },
+  },
+  {
+    name: 'world memory (#735): genuine Heat 2+ escape records highestHeatEscaped and queues getaway sting',
+    run: (h) => {
+      const { sim } = h;
+      const car = sim.getLocalVehicle() ?? sim.vehicles[0]!;
+      const me = sim.getLocalAgent();
+      me.vehicleId = car.id;
+      car.driverId = me.id;
+      car.radio = 'synthwave';
+
+      expect(h.observe().player.zone === 'outskirts', 'player should start in outskirts');
+      const outskirtsPos = { ...car.pos };
+
+      const heat = () => sim.career.heat;
+      const sp = sim.city.spawns.find((s) => s.id === 'spawn_police_1')!;
+      h.cheatTeleport(sp.x, sp.z, sp.baseY);
+      h.cheatHeat(3);
+      h.wait(0.2);
+      expect(heat() === 3, `heat should be 3 in city, got ${heat()}`);
+      expect((sim.career.notoriety?.highestHeatEscaped ?? 0) === 0, 'escape should not record while still wanted');
+
+      h.cheatTeleport(outskirtsPos.x, outskirtsPos.z, outskirtsPos.y);
+      let escaped = false;
+      for (let t = 0; t < 20; t += 0.25) {
+        h.wait(0.25);
+        if (heat() === 0) {
+          escaped = true;
+          break;
+        }
+      }
+      expect(escaped, `heat should cool to 0 in outskirts, left at ${heat()}`);
+      h.wait(0.1);
+
+      expect(sim.career.notoriety?.highestHeatEscaped === 3, `expected highestHeatEscaped=3, got ${sim.career.notoriety?.highestHeatEscaped}`);
+      expect(
+        sim.career.notoriety?.dispatches.some((d) => d.text.includes('Heat 3') && d.text.includes('stand down')),
+        'genuine escape should record scanner stand-down dispatch'
+      );
+      expect(sim.carRadio.activeSting()?.includes('Heat 3'), 'genuine escape should queue getaway radio sting');
+    },
+  },
 ];

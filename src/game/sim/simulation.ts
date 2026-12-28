@@ -4264,6 +4264,7 @@ export class GameSimulation {
         const pay = count * 600;
         this.career.cleanCash += pay;
         this.career.heat = Math.max(0, this.career.heat - 1);
+        if (this.career.heat === 0) this.peakHeat = 0;
         this.syncBridges();
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CITY HALL: Turned in ${count} ${count === 1 ? 'piece' : 'pieces'} of litter for +$${pay.toLocaleString()} Clean Cash (-1 Heat)!`, 'success');
@@ -4691,12 +4692,14 @@ export class GameSimulation {
 
   private stepPoliceDetectionAndBust(local: AgentState, inOutskirts: boolean, dt: number): void {
     if (this.career.heat > this.peakHeat) this.peakHeat = this.career.heat;
-    else if (this.career.heat === 0 && this.peakHeat >= 2) {
-      const mem = recordHeatEscape(this.career.notoriety, this.peakHeat, this.career.day);
-      this.career.notoriety = mem.next;
-      if (mem.dispatch) this.carRadio.queueSting(mem.dispatch);
+    else if (this.career.heat === 0) {
+      if (this.peakHeat >= 2) {
+        const mem = recordHeatEscape(this.career.notoriety, this.peakHeat, this.career.day);
+        this.career.notoriety = mem.next;
+        if (mem.dispatch) this.carRadio.queueSting(mem.dispatch);
+        saveCareerToStorage(this.career);
+      }
       this.peakHeat = 0;
-      saveCareerToStorage(this.career);
     }
     if (inOutskirts) {
       this.career.bustedTimer = 0;
@@ -4854,6 +4857,7 @@ export class GameSimulation {
     const fine = bustFine(this.career.heat, seized);
     const { toDebt } = chargeFine(this.career, fine);
     this.career.heat = 0;
+    this.peakHeat = 0;
     this.career.bustedTimer = 0;
     this.syncBridges();
     local.masked = false;
