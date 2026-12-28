@@ -1,4 +1,4 @@
-import type { ClientMessage, CopHitWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, CopHitWire, CruiserWire, LootWire, OfficerHitWire, OfficerWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -41,6 +41,8 @@ export interface PeerStatePacket extends HeistNews {
   labBadge?: boolean;
   /** The police cars after them (sim/sharedPolice.ts) */
   police?: CruiserWire[];
+  /** Their officers on foot (sim/friendOfficers.ts) */
+  officers?: OfficerWire[];
   /** A spot they marked on the map for the crew (#398) */
   pin?: { x: number; z: number };
   parked?: ParkedCar;
@@ -88,6 +90,8 @@ export type RoomSyncMessage =
   | { type: 'shot'; peerId: string; shot: ShotWire }
   /** A friend rammed or shot one of the cruisers after `hit.owner` (#763) */
   | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
+  /** A friend shot one of the officers on foot after `hit.owner` (#768) */
+  | { type: 'officer_hit'; peerId: string; hit: OfficerHitWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
@@ -124,6 +128,7 @@ export interface RoomSyncCallbacks {
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
   onCopHit?: (peerId: string, hit: CopHitWire) => void;
+  onOfficerHit?: (peerId: string, hit: OfficerHitWire) => void;
   /** The robbery as this player knows it, for a newcomer */
   store?: () => StoreState | null;
   onStore?: (state: StoreState) => void;
@@ -277,6 +282,8 @@ export class RoomSyncAdapter {
     } else if (msg.type === 'cop_hit') {
       // only the game whose police they are applies it
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId) && msg.hit?.owner === this.peerId) this.callbacks.onCopHit?.(msg.peerId, msg.hit);
+    } else if (msg.type === 'officer_hit') {
+      if (msg.peerId !== this.peerId && this.peers.has(msg.peerId) && msg.hit?.owner === this.peerId) this.callbacks.onOfficerHit?.(msg.peerId, msg.hit);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
@@ -384,6 +391,10 @@ export class RoomSyncAdapter {
 
   public sendCopHit(hit: CopHitWire): void {
     this.transmit({ type: 'cop_hit', peerId: this.peerId, hit });
+  }
+
+  public sendOfficerHit(hit: OfficerHitWire): void {
+    this.transmit({ type: 'officer_hit', peerId: this.peerId, hit });
   }
 
   public sendBridgeSmashed(bridgeId: string): void {

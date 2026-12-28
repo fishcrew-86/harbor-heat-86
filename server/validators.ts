@@ -1,4 +1,4 @@
-import type { ClientMessage, CopHitWire, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CopHitWire, CruiserWire, LootWire, OfficerHitWire, OfficerWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -61,6 +61,27 @@ function validateCopHit(raw: unknown): CopHitWire | null {
   return { owner: h.owner, car: h.car, kind: h.kind, damage: h.damage, at: vec(h.at), dv: vec(h.dv) };
 }
 
+export const MAX_OFFICERS = 4;
+/** Faster than anyone runs (m/s) */
+const MAX_OFFICER_SPEED = 30;
+function validateOfficer(raw: unknown): OfficerWire | null {
+  const o = raw as Record<string, unknown> | null | undefined;
+  if (!o || !isValidId(o.id) || !isVec(o.pos, 10_000) || !isFiniteNum(o.yaw)) return null;
+  if (!isFiniteNum(o.vx) || !isFiniteNum(o.vz) || Math.hypot(o.vx, o.vz) > MAX_OFFICER_SPEED) return null;
+  const { x, y, z } = o.pos;
+  return { id: o.id, pos: { x, y, z }, yaw: o.yaw, vx: o.vx, vz: o.vz, ...(o.down === true ? { down: true } : {}) };
+}
+
+/** More than a full shotgun blast does */
+export const MAX_OFFICER_HIT_DAMAGE = 200;
+function validateOfficerHit(raw: unknown): OfficerHitWire | null {
+  const h = raw as Record<string, unknown> | null | undefined;
+  if (!h || !isValidId(h.owner) || !isValidId(h.officer) || !isVec(h.at, 10_000)) return null;
+  if (!isFiniteNum(h.damage) || h.damage <= 0 || h.damage > MAX_OFFICER_HIT_DAMAGE) return null;
+  const { x, y, z } = h.at;
+  return { owner: h.owner, officer: h.officer, damage: h.damage, at: { x, y, z } };
+}
+
 function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   const v = raw as Record<string, unknown> | null | undefined;
   if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
@@ -98,6 +119,14 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   }
   const police = Array.isArray(p.police) ? p.police.slice(0, MAX_CRUISERS).flatMap((c) => validateCruiser(c) ?? []) : [];
   if (police.length) out.police = police;
+  const ids = new Set<string>();
+  const officers = Array.isArray(p.officers) ? p.officers.slice(0, MAX_OFFICERS).flatMap((o) => {
+    const ok = validateOfficer(o);
+    if (!ok || ids.has(ok.id)) return [];
+    ids.add(ok.id);
+    return [ok];
+  }) : [];
+  if (officers.length) out.officers = officers;
   return out;
 }
 
@@ -271,6 +300,10 @@ export function validateClientMessage(
     case 'cop_hit': {
       const hit = validateCopHit(m.hit);
       return hit ? { ok: true, msg: { type: 'cop_hit', hit } } : { ok: false, error: 'invalid_cop_hit' };
+    }
+    case 'officer_hit': {
+      const hit = validateOfficerHit(m.hit);
+      return hit ? { ok: true, msg: { type: 'officer_hit', hit } } : { ok: false, error: 'invalid_officer_hit' };
     }
     case 'bridge_smashed': {
       if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };

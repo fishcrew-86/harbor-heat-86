@@ -36,6 +36,24 @@ export interface CopHitWire {
   dv: Vec3Wire;
 }
 
+/** An officer on foot after a player (#768): where they stand, which way they face, how fast they go, and whether they are down */
+export interface OfficerWire {
+  id: string;
+  pos: Vec3Wire;
+  yaw: number;
+  vx: number;
+  vz: number;
+  down?: boolean;
+}
+
+/** A friend's bullets struck one of the officers on foot after `owner` (#768), as it happened in the friend's game */
+export interface OfficerHitWire {
+  owner: string;
+  officer: string;
+  damage: number;
+  at: Vec3Wire;
+}
+
 export interface ParkedWire {
   archetype: string;
   pos: Vec3Wire;
@@ -86,6 +104,8 @@ export interface PeerStateWire {
   heistHits?: Record<string, number>;
   /** The police cars after them */
   police?: CruiserWire[];
+  /** Their officers on foot */
+  officers?: OfficerWire[];
   ts?: number;
 }
 
@@ -179,6 +199,7 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'cop_hit'; hit: CopHitWire }
+  | { type: 'officer_hit'; hit: OfficerHitWire }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
@@ -222,6 +243,7 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'cop_hit'; peerId: string; hit: CopHitWire }
+  | { type: 'officer_hit'; peerId: string; hit: OfficerHitWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
