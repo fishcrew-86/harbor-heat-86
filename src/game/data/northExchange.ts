@@ -236,7 +236,7 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
     },
     wayfindingSigns: [
       ...(city.wayfindingSigns ?? []),
-      { label: 'LOOKOUT  →', sublabel: 'TURN RIGHT AT THE CREST', pos: { x: 51, y: 6.3, z: SOUTH - 141 }, baseY: 4, yaw: 0, width: 4.8, color: '#20434b' },
+      { label: 'LOOKOUT  →', sublabel: 'TURN RIGHT AT THE CREST', pos: { x: 51, y: 6.3, z: SOUTH - 145.2 }, baseY: 4, yaw: 0, width: 4.8, color: '#20434b' },
       { label: 'HARBOR LOOKOUT', sublabel: 'ROOFTOP TERRACE', pos: { x: 59.5, y: 6.4, z: SOUTH - 141 }, baseY: 4, yaw: -Math.PI / 2, width: 5.2, color: '#20434b' },
       { label: 'STUNT DROP', sublabel: 'RECOVERY LANE BELOW', pos: { x: 36, y: 5.65, z: SOUTH - 144 }, baseY: 4, yaw: 0, width: 3.25, color: '#664121' },
       // against the far rail, facing the cars that come across: at the ramp's mouth it hid them from the chase camera (#642)
