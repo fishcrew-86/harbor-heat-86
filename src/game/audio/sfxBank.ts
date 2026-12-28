@@ -139,7 +139,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   ...FISHING_SFX,
   traffic_pass: { description: 'Civilian sedan accelerating past the listener', durationSec: 8.2, render: previewPass },
   traffic_horn: { description: 'Short two-tone civilian horn', durationSec: 0.3, render: horn },
-  car_horn: { description: 'Your own car horn held at [F]: a short toot, then a long one (#782)', durationSec: 1.8, render: previewOwn('horn') },
+  car_horn: { description: 'Your own car horn held at [F]: a short toot, then a long one (#782)', durationSec: 1.8, load: loadCarSounds, render: previewOwn('horn') },
   car_skid: { description: 'Your tyres sliding, from a hard slide dying away (#782)', durationSec: 2.0, load: loadCarSounds, render: previewOwn('skid') },
   car_crash: { description: 'A hard crash into a wall: thump, crumpling metal, bits falling (#782)', durationSec: 1.6, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.9) },
   car_crash_light: { description: 'A light knock into a wall (#782)', durationSec: 0.9, load: loadCarSounds, render: (ctx, out, t0) => crash(ctx, out, t0, 0.2) },

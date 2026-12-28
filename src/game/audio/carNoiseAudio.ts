@@ -3,13 +3,12 @@ import { EngineAudio } from './engineAudio';
 import { audibleCarNoises, BumpEar, unit, type HeardCar, type NoisyCar } from './carNoiseSound';
 
 
-/** Notes of each kind's horn: a pickup's or a van's is lower, a truck's an air horn */
-const HORNS: Record<string, [number, number]> = { truck: [196, 247], van: [330, 415], pickup: [349, 440], boat: [147, 185], coupe: [440, 554], exotic: [466, 587] };
-const hornNotes = (kind: string): [number, number] => HORNS[kind] ?? [392, 494];
+/** Each kind's horn against a car's: a truck's and a boat's are lower, a sports car's higher */
+const HORN_PITCH: Record<string, number> = { truck: 0.6, boat: 0.5, van: 0.85, pickup: 0.9, coupe: 1.1, exotic: 1.18 };
 
 /**
- * The tyres and crashes are files made with earshot from public-domain recordings (art/sounds/cars.py): a skid that
- * loops, three hard crashes and two light knocks. The game loads them once (SfxDef.load); until then they are silent.
+ * The tyres and crashes are files made with earshot from public-domain recordings (art/sounds/cars.py): a skid and a horn that
+ * loops and three crashes. The game loads them once (SfxDef.load); until then they are silent.
  */
 const FILES = import.meta.glob<string>('../../assets/sounds/cars/*.ogg', { eager: true, query: '?url', import: 'default' });
 const sounds = new Map<string, AudioBuffer>();
@@ -22,17 +21,19 @@ export function loadCarSounds(ctx: BaseAudioContext): Promise<void> {
 }
 const takes = (stem: string) => [...sounds.keys()].filter((k) => k.startsWith(stem)).sort().map((k) => sounds.get(k)!);
 
-/** One crash, `power` 0..1: a light knock below 0.45, a hard crash above. `seed` picks the take. */
+/** One crash, `power` 0..1: a hard one in full, a lighter one duller, quieter and cut short. `seed` picks the take. */
 export function crash(ctx: BaseAudioContext, out: AudioNode, time: number, power: number, seed = 0) {
   const p = unit(power), light = p < 0.45;
-  const all = takes(light ? 'car_bump_' : 'car_crash_');
+  const all = takes('car_crash_');
   if (!all.length) return;
   const src = ctx.createBufferSource(), tone = ctx.createBiquadFilter(), gain = ctx.createGain();
   src.buffer = all[Math.abs(Math.round(seed)) % all.length];
-  src.playbackRate.value = 0.94 + 0.12 * ((Math.abs(seed) * 0.618) % 1);
+  src.playbackRate.value = (light ? 1.04 : 0.94) + 0.12 * ((Math.abs(seed) * 0.618) % 1);
   tone.type = 'lowpass';
-  tone.frequency.value = light ? 1800 + 6000 * p : 9000;
-  gain.gain.value = light ? 0.28 + 0.8 * p : 0.38 + 0.4 * p;
+  tone.frequency.value = light ? 2200 + 8000 * p : 9000;
+  const level = light ? 0.22 + 0.7 * p : 0.38 + 0.4 * p;
+  gain.gain.setValueAtTime(level, time);
+  if (light) gain.gain.setTargetAtTime(0, time + 0.18, 0.08); // a knock is over before the glass would fall
   src.connect(tone).connect(gain).connect(out);
   src.start(time);
 }
@@ -41,20 +42,12 @@ function voice(ctx: BaseAudioContext, out: AudioNode, kind: string, t: number) {
   const pan = ctx.createStereoPanner(), volume = ctx.createGain();
   volume.gain.value = 1;
   volume.connect(pan).connect(out);
-  // the horn: two reeds, always running, opened by its own gain
-  const horn = ctx.createGain(), hornTone = ctx.createBiquadFilter();
+  // the horn: a recorded one held, started the first time it sounds, then opened and shut by its gain
+  const horn = ctx.createGain();
   horn.gain.value = 0;
-  hornTone.type = 'lowpass';
-  hornTone.frequency.value = 2600;
-  hornTone.connect(horn).connect(volume);
-  const reeds = hornNotes(kind).map((hz) => {
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.value = hz;
-    o.connect(hornTone);
-    o.start(t);
-    return { o, hz };
-  });
+  horn.connect(volume);
+  const hornPitch = HORN_PITCH[kind] ?? 1;
+  let honk: AudioBufferSourceNode | null = null;
   // the tyres: started the first time they slide, then looped and opened by their gain
   const tyres = ctx.createGain(), tyreTone = ctx.createBiquadFilter();
   tyres.gain.value = 0;
@@ -67,8 +60,18 @@ function voice(ctx: BaseAudioContext, out: AudioNode, kind: string, t: number) {
     update({ car, level, pan: side, doppler }: HeardCar, time: number) {
       volume.gain.setTargetAtTime(level, time, 0.04);
       pan.pan.setTargetAtTime(side, time, 0.04);
-      horn.gain.setTargetAtTime(car.horn ? 0.085 : 0, time, car.horn ? 0.012 : 0.03);
-      for (const { o, hz } of reeds) o.frequency.setTargetAtTime(hz * doppler, time, 0.05);
+      if (car.horn && !honk) {
+        const held = sounds.get('car_horn');
+        if (held) {
+          honk = ctx.createBufferSource();
+          honk.buffer = held;
+          honk.loop = true;
+          honk.connect(horn);
+          honk.start(time);
+        }
+      }
+      horn.gain.setTargetAtTime(car.horn ? 0.35 : 0, time, car.horn ? 0.01 : 0.03);
+      honk?.playbackRate.setTargetAtTime(hornPitch * doppler, time, 0.05);
       const slide = unit(car.skid);
       if (slide > 0.02 && !skid) {
         const loop = sounds.get('car_skid');
@@ -88,7 +91,7 @@ function voice(ctx: BaseAudioContext, out: AudioNode, kind: string, t: number) {
     },
     stop(time: number) {
       volume.gain.setTargetAtTime(0, time, 0.03);
-      for (const { o } of reeds) o.stop(time + 0.3);
+      honk?.stop(time + 0.3);
       skid?.stop(time + 0.3);
     },
   };

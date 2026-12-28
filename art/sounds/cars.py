@@ -1,9 +1,9 @@
-"""Builds the car sounds in src/assets/sounds/cars with earshot (#782): tyres sliding, and crashes hard and light.
+"""Builds the car sounds in src/assets/sounds/cars with earshot (#782): the horn, tyres sliding, and crashes (a light one is a hard one played duller and cut short).
 
     python art/sounds/cars.py [<out>]      # needs earshot (github.com/Leonxlnx/earshot), numpy, soundfile and ffmpeg
 
 earshot renders new takes of its public-domain recordings: free to use, without credit. The crashes are a car door
-slammed lower, sheet metal scraping, a thud and a little glass; the skid is its tyre screech, made into a loop here.
+slammed lower, sheet metal scraping, a thud and a little glass; the skid and the horn are its tyre screech and car horn, made into loops here.
 """
 import os, subprocess, sys, tempfile
 import numpy as np, soundfile as sf
@@ -19,12 +19,6 @@ def crash(seed):
         {'sound': 'gate/metal', 'stretch': 0.83, 'gain': -11.5, 'seed': seed, 'cut': [0, 1.2], 'fade_out': 0.3},
         {'sound': 'dart/hit', 'dur': 1.2, 'gain': -8, 'seed': seed, 'fade_out': 0.4},
         {'sound': 'glass/break', 'at': 0.05, 'gain': -14, 'seed': seed}]}
-
-
-def bump(seed):
-    return {'name': 'car_bump', 'says': 'a car bumping into a wall', 'space': 'dry', 'dur': 0.8, 'layers': [
-        {'sound': 'car_door/slam', 'pitch': -2, 'seed': seed},
-        {'sound': 'gate/metal', 'stretch': 0.83, 'gain': -18, 'seed': seed, 'cut': [0, 0.5], 'fade_out': 0.2}]}
 
 
 def ogg(name, x, sr, peak):
@@ -43,13 +37,18 @@ def render(name, **make):
 os.makedirs(out, exist_ok=True)
 for i, seed in enumerate([0, 1, 2], 1):
     ogg(f'car_crash_{i}', *render(f'crash{i}', want='a car crashing into a wall', recipe=crash(seed)), 0.9)
-for i, seed in enumerate([1, 2], 1):
-    ogg(f'car_bump_{i}', *render(f'bump{i}', want='a car bumping into a wall', recipe=bump(seed)), 0.7)
 
-# the screech, its end laid over its start so it repeats without a seam
+def loop(x, sr, fade):
+    """Its end laid over its start, so it repeats without a seam"""
+    f = int(fade * sr)
+    t = np.linspace(0, np.pi / 2, f)
+    y = x[:-f].copy()
+    y[:f] = x[-f:] * np.cos(t) + x[:f] * np.sin(t)
+    return y
+
+
 x, sr = render('skid', want='car tyres screeching', sound='tyres/screech', dur=3, seed=0)
-f = int(0.4 * sr)
-t = np.linspace(0, np.pi / 2, f)
-loop = x[:-f].copy()
-loop[:f] = x[-f:] * np.cos(t) + x[:f] * np.sin(t)
-ogg('car_skid', loop, sr, 0.8)
+ogg('car_skid', loop(x, sr, 0.4), sr, 0.8)
+# the horn held: the steady middle of one long honk
+x, sr = render('horn', want='a car horn honking', sound='car_horn/honk', dur=3)
+ogg('car_horn', loop(x[int(0.15 * sr):int(1.2 * sr)], sr, 0.25), sr, 0.8)
