@@ -14,7 +14,7 @@ const X = 15.64;
 const Z = 12.64;
 /** Ceilings: under the upper floors, and under the roof */
 const LOW = 4.2;
-const TOP = 8.6;
+const TOP = 8.45;
 
 const OAK = 0x7a5233;
 const OAK_DARK = 0x4d3322;
@@ -218,6 +218,7 @@ function squadRoom(room: Room, at: (id: string) => Prop): void {
   sergeant.art('lm_terminal', { dx: -0.6, dy, dz: 0.05 });
   sergeant.art('lm_papers', { dx: 0.5, dy });
   sergeant.art('chair_office', { dy: 0.06, dz: 1.1, yaw: N, tint: { seat: 0x3b4a3e } });
+  room.art('files_bay', -4.6, 0.06, 3.9, N, [1.15, 0.8, 1], FILES);
   // the photocopier: a cabinet with paper trays, a lid ajar and a stack of copies
   const { x, z, h, w, d } = at('squad_copier');
   room.box(0xcfcabb, w, h - 0.2, d, x, 0.06 + (h - 0.2) / 2, z);

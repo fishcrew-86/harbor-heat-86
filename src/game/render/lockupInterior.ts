@@ -12,6 +12,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   const gold = std(0xd6a24a, 0.35, 0.65);
   const steel = std(0x6a767c, 0.4, 0.55);
   const darkSteel = std(0x3b4246, 0.45, 0.5);
+  const shelf = std(0x6a767c, 0.85, 0.15);
   const wood = std(0x5a3f2e, 0.7);
   const gunmetal = std(0x2b2f33, 0.35, 0.7);
   const black = std(0x16161a, 0.5);
@@ -644,7 +645,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   for (const dx of [-4.3, 0, 4.3]) box(steel, 0.06, 2.3, 0.6, -10.8 + dx, 1.15, -0.45);
   placard('RECORDS', 'CASE FILES  ·  1979 – 1986', 2.4, -10.82, 3.3, -0.83, 0);
   for (let i = 0; i < 6; i++) box(cardboard, 0.5, 0.35, 0.4, -9.6 + (i % 3) * 0.55, 0.18 + Math.floor(i / 3) * 0.36, 11.4);
-  light(0xfff0d0, 20, 14, -11, 3.5, 6);
+  for (const z of [3.6, 9.4]) light(0xfff0d0, 11, 11, -11, 2.9, z);
 
   /* ---------------- the squad room ---------------- */
   for (const s of [-1, 1]) {
@@ -743,16 +744,16 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       for (let i = 0; i < 6; i++) ctx.fillRect(40, 100 + i * 50, 300 + (i % 3) * 40, 14);
     }, 2.4, 1.6, x, t === 'DUTY ROSTER' ? 6.4 : 2.4, t === 'DUTY ROSTER' ? 6 : 9.6, -Math.PI / 2, 'paper');
   }
-  light(0xfff0d0, 14, 12, 4, 7, -11);
+  light(0xfff0d0, 9, 12, 4, 6.7, -10);
   // the squad-room stair: steel stringers, rising north
   const stairLen = Math.hypot(12, UPPER_Y);
   for (const dx of [-1.28, 1.28]) {
     const stringer = box(darkSteel, 0.12, 0.4, stairLen, 14.2 + dx, UPPER_Y / 2, -4.5);
     stringer.rotation.x = Math.atan2(UPPER_Y, 12);
   }
-  light(0xfff4e2, 48, 24, 1, 6.6, -2.5);
-  light(0xfff4e2, 48, 24, 9.5, 6.6, -3.5);
-  light(0xfff0d0, 16, 13, 3, 3.5, -10);
+  light(0xfff4e2, 38, 24, 0, 6.2, -2.5);
+  light(0xfff4e2, 38, 24, 9.5, 6.2, -3.5);
+  light(0xfff0d0, 13, 13, 3, 2.9, -10);
 
   /* ---------------- the evidence cage ---------------- */
   wirePanel(3.6, 4.2, -5.97, 2.1, -10.82, Math.PI / 2);
@@ -793,7 +794,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   for (const z of [-11.6, -2.2]) {
     const face = z < -6 ? 1 : -1;
     for (let row = 0; row < 4; row++) {
-      box(steel, 7, 0.05, 0.95, -11.4, 0.33 + row * 0.6, z);
+      box(shelf, 7, 0.05, 0.95, -11.4, 0.33 + row * 0.6, z);
       for (let i = 0; i < 9; i++) {
         const x = -14.3 + i * 0.72;
         const kind = (i + row) % 4;
@@ -811,7 +812,7 @@ export function dressEvidenceLockup(group: THREE.Group): void {
         }
       }
     }
-    for (const dx of [-3.45, 3.45]) box(steel, 0.06, 2.4, 0.95, -11.4 + dx, 1.2, z);
+    for (const dx of [-3.45, 3.45]) box(shelf, 0.06, 2.4, 0.95, -11.4 + dx, 1.2, z);
   }
   box(kraft, 0.6, 0.4, 0.5, -15, 1.25, -6.6);
   box(tagged(0x9a7a52), 0.5, 0.36, 0.45, -15, 1.25, -7.2);
@@ -869,9 +870,9 @@ export function dressEvidenceLockup(group: THREE.Group): void {
       box(std(0xc0281e, 0.6), 0.01, 0.12, 0.08, -15.31, 0.5, z);
     }
   }
-  light(0xf4f8ff, 22, 14, -11, 3.5, -7);
-  light(0xf4f8ff, 8, 8, -11, 3.4, -10.5);
-  light(0xf4f8ff, 8, 8, -11, 3.4, -3.2);
+  light(0xf4f8ff, 14, 14, -11, 2.9, -7);
+  light(0xf4f8ff, 6, 9, -13.6, 2.9, -8.6);
+  light(0xf4f8ff, 6, 9, -8.4, 2.9, -5.2);
 
   /* ---------------- upstairs: the security room and the locker room ---------------- */
   const feeds = ['LOBBY', 'DESK GATE', 'CELLS', 'CAGE DOOR', 'EVIDENCE', 'RECORDS', 'FRONT', 'ALLEY', 'SALLY PORT'];
@@ -901,9 +902,9 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   for (let i = 0; i < 4; i++) box(std(0xd8d2c0, 0.7), 0.03, 0.05, 2.7, -5.77, 6.85 - i * 0.12, -3.2);
   for (const [h, d, dy, dz] of [[0.12, 3.0, 0.7, 0], [0.12, 3.0, -0.7, 0], [1.5, 0.12, 0, -1.45], [1.5, 0.12, 0, 1.45]] as const) box(darkSteel, 0.1, h, d, -5.77, 6.3 + dy, -3.2 + dz);
   reader(-5.83, 5.9, -10.1, 1, 0);
-  light(0xe6f0ff, 22, 14, -11.5, 7.4, -5);
+  light(0xe6f0ff, 19, 14, -11.5, 6.9, -5);
   box(std(0x30404a, 0.15, 0.4), 3, 1.4, 0.05, -10.5, 6.4, 12.58);
-  light(0xfff4e2, 24, 15, -11, 7.4, 6);
+  light(0xfff4e2, 20, 15, -11, 6.9, 6);
 
   /* ---------------- cameras (data/evidenceLockup.ts camera_* nodes) ---------------- */
   const camWhite = std(0xece8df, 0.45);

@@ -11,6 +11,8 @@ export function dressCasino(group: THREE.Group): void {
   const granite = std(0x2e2b2a, 0.45, 0.1);
   const steel = std(0x6a767c, 0.4, 0.55);
   const brass = std(0xd6a24a, 0.35, 0.65);
+  /** Dull enough that the lamps indoors don't glint on it through the wall */
+  const windowBrass = std(0x9a6f34, 0.95);
   const felt = std(0x1d6a45, 0.95);
   const carpet = std(0x6a1630, 0.95);
   const black = std(0x16121a, 0.5);
@@ -162,8 +164,8 @@ export function dressCasino(group: THREE.Group): void {
   const slotGlass = glowsAtNight(new THREE.MeshStandardMaterial({ color: eraGrade(0x3a2236), emissive: 0xff5fa8, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.4, depthWrite: false }), 'emissiveIntensity', 0.05, 0.5);
   for (const z of [-7.4, 7.4]) {
     box(slotGlass, 0.06, 2.2, 4.2, 17.04, 1.75, z);
-    for (const dz of [-2.15, 0, 2.15]) box(brass, 0.14, 2.4, 0.12, 17.1, 1.75, z + dz);
-    box(brass, 0.3, 0.12, 4.5, 17.15, 2.9, z);
+    for (const dz of [-2.15, 0, 2.15]) box(windowBrass, 0.14, 2.4, 0.12, 17.1, 1.75, z + dz);
+    box(windowBrass, 0.3, 0.12, 4.5, 17.15, 2.9, z);
     for (let i = 0; i < 3; i++) box(slotScreens[i], 0.04, 0.5, 0.6, 16.95, 1.5, z - 1.2 + i * 1.2);
   }
   for (const z of [-8.6, 8.6]) {
@@ -445,7 +447,7 @@ export function dressCasino(group: THREE.Group): void {
   for (let i = 0; i < 13; i++) box(steel, 0.05, 1.9, 0.05, -5.95, 2.1, -4.9 + i * 0.4);
   box(steel, 0.12, 0.08, 5.1, -5.95, 3.06, -2.5);
   sign('CASHIER', 'CHIPS  ·  CASH  ·  MARKERS', 4.6, 0.9, -5.8, 3.7, -2.5, Math.PI / 2);
-  light(0xfff0d0, 18, 12, -8.8, 3.4, -4);
+  light(0xfff0d0, 16, 12, -8.8, 2.9, -3.6);
   // the staff door into the cage (keycard), and its twin upstairs off the mezzanine
   frame(brass, false, -10, -7.6, -6);
   reader(-5.8, 1.4, -7.1, 1, 0);
@@ -454,7 +456,7 @@ export function dressCasino(group: THREE.Group): void {
   reader(-5.8, 5.9, -8.0, 1, 0);
   placard('PRIVATE', 'SECURITY  ·  HOTEL STAFF', 2.2, -5.78, 7.95, -9.5, Math.PI / 2);
   placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -2.8, -Math.PI / 2);
-  light(0xf4f8ff, 18, 11, -14.2, 3.5, -5.6);
+  light(0xf4f8ff, 13, 11, -14.2, 2.9, -8.2);
 
   // the vault: a round blast door standing open off the count room, cash on the racks, a VAULT sign
   // the blast door: a round steel door a foot thick, swung open on its hinge into the vault, its locking wheel
@@ -537,7 +539,7 @@ export function dressCasino(group: THREE.Group): void {
   placard('DAY GATE', 'CLOSE AND LOCK AT ALL TIMES', 2.2, -12, 2.9, 1.24, 0, '#20282a');
   box(walnut, 1.3, 0.14, 1.1, -9.8, 0.07, 3.4);
   for (let i = 0; i < 4; i++) box(std(0xcfc4a6, 0.9), 0.5, 0.5, 0.45, -10.1 + (i % 2) * 0.6, 0.4 + Math.floor(i / 2) * 0.5, 3.4);
-  light(0xf4f8ff, 24, 13, -12, 3.5, 6);
+  light(0xf4f8ff, 20, 13, -12, 2.9, 6);
 
   // the grand stair: dark stringers and a stepped base, brass newel posts
   const stairLen = Math.hypot(12, UPPER_Y);
@@ -549,7 +551,8 @@ export function dressCasino(group: THREE.Group): void {
   // the mezzanine: HIGH LIMIT over the lounge, gold-shaded lamps
   sign('High Limit', 'SALON PRIVÉ', 4.4, 1, 5, 7.6, -10.55, 0);
   light(0xffd9a0, 14, 11, 7, 7.2, -9);
-  for (const [x, z] of [[3, -9], [11, -9], [-4.3, -2], [-4.3, 5], [15.5, -9], [-1, -9], [-4.3, -7.5]] as const) light(0xffe0b8, 12, 9, x, 3.3, z);
+  light(0xffe0b8, 9, 7, 13.8, 3.1, -8.6);
+  for (const [x, z] of [[3, -9], [11, -9], [-4.3, -2], [-4.3, 5], [-1, -9], [-4.3, -7.5]] as const) light(0xffe0b8, 12, 9, x, 3.3, z);
   light(0xffd9a0, 12, 11, 15, 6.6, -9.2);
   light(0xffd9a0, 12, 11, -4, 6.6, -9.2);
   light(0xffd9a0, 12, 11, -4.1, 6.6, 2);
@@ -601,8 +604,8 @@ export function dressCasino(group: THREE.Group): void {
   for (const dx of [-0.4, 0.4]) box(steel, 0.06, 5.6, 0.06, -9.75 + dx, 7.3, -9.4);
   box(steel, 0.86, 0.06, 0.06, -9.75, 10.1, -9.4);
   for (let i = 0; i < 9; i++) box(steel, 0.8, 0.05, 0.05, -9.75, 4.9 + i * 0.5, -9.4);
-  light(0xe8f1ff, 24, 14, -12, 7.3, -4.4);
-  light(0xffe0b0, 24, 14, -11.5, 7.2, 6);
+  light(0xe8f1ff, 20, 14, -12, 6.9, -4.4);
+  light(0xffe0b0, 20, 14, -11.5, 6.9, 6);
 
   /* ---------------- cameras ---------------- */
   const camWhite = std(0xece8df, 0.45);

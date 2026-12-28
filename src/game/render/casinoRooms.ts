@@ -17,7 +17,7 @@ const X = 16.64;
 const Z = 10.64;
 /** Ceilings: under the upper floors, and under the roof */
 const LOW = 4.2;
-const TOP = 8.6;
+const TOP = 8.45;
 
 const WALNUT = 0x6b3f28;
 const WALNUT_DARK = 0x3d2418;
@@ -415,7 +415,8 @@ function lamps(room: RoomArt): void {
   for (const [x, z] of [[4, 0], [12, 0], [8, 6.5]] as const) room.art('lm_chandelier', x, 5.9, z, 0.3, [1.9, 1.1, 1.9]);
   const globe = (x: number, y: number, z: number) => room.art('room_lamp_globe', x, y, z, 0, 1, { glow_warm: 0xf0d6a0 });
   for (const x of [-1, 3, 7, 11, 15]) globe(x, LOW, -9.1);
-  for (const z of [-5.5, -1, 3, 7]) globe(-4.2, LOW, z);
+  // clear of the CASHIER sign as seen from the doors
+  for (const z of [-5.8, 0.9, 3.9, 7]) globe(-4.2, LOW, z);
   for (const x of [-1, 4, 10, 15]) globe(x, TOP, -9.1);
   for (const z of [-3, 3, 9]) globe(-4.2, TOP, z);
   for (const [x, z] of [[-13.6, 6], [-9.2, 6]] as const) globe(x, TOP, z);
@@ -459,6 +460,6 @@ function fittings(group: THREE.Group, room: RoomArt): void {
   room.art('room_clock', -9.6, 2.9, 0.72, N, 1.3);
   room.art('lm_vent', -9, 3.2, -Z + 0.05, 0);
   room.art('lm_extinguisher', -16.58, 1, -1.8, E);
-  picture('staff', 1.1, 0.72, -16.58, 2.3, -7.4, E);
+  picture('staff', 1.1, 0.72, -16.58, 2.3, -6.3, E);
   room.art('lm_vent', -9, 3.2, Z - 0.05, N);
 }
