@@ -1,5 +1,6 @@
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
 import { clampToEdge, type CrewMarker } from './crewMarkers';
+import { PING_SEC, type CrewPing } from '../sim/crewChat';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
@@ -247,6 +248,8 @@ export class GpsMinimap {
   private readonly context: CanvasRenderingContext2D;
   private readonly places: GpsPlace[];
   private crew: readonly CrewMarker[] = [];
+  /** Quick calls from the crew (#760), drawn over their markers until they run out */
+  crewPings: readonly CrewPing[] = [];
   private readonly crewKey = document.createElement('span');
   private own: readonly OwnMarker[] = [];
   private readonly ownKeys = new Map<OwnMarkerKind, HTMLElement>();
@@ -1023,6 +1026,46 @@ export class GpsMinimap {
       ctx.arc(at.x, at.y - 17, 3.2, 0, Math.PI * 2);
       ctx.fillStyle = '#141127';
       ctx.fill();
+    }
+    this.drawPings(spot);
+  }
+
+  /** A quick call: a diamond in the call's colour, ringed in the sender's, with a ring that keeps spreading out from it */
+  private drawPings(spot: (p: { x: number; z: number }, inset: number) => { x: number; y: number } | null): void {
+    const ctx = this.context;
+    for (const { at: where, call, color, age } of this.crewPings) {
+      const at = spot(where, 14);
+      if (!at) continue;
+      const tint = call === 'danger' ? '#ff5a6e' : call === 'ride' ? '#ffd23f' : '#5ad8ff';
+      const fade = Math.max(0, Math.min(1, (PING_SEC - age) / 1.5));
+      ctx.save();
+      ctx.globalAlpha = fade;
+      const wave = (age * 1.2) % 1;
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, 7 + wave * 14, 0, Math.PI * 2);
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = fade * (1 - wave);
+      ctx.stroke();
+      ctx.globalAlpha = fade;
+      const r = 8;
+      ctx.beginPath();
+      ctx.moveTo(at.x, at.y - r);
+      ctx.lineTo(at.x + r, at.y);
+      ctx.lineTo(at.x, at.y + r);
+      ctx.lineTo(at.x - r, at.y);
+      ctx.closePath();
+      ctx.fillStyle = tint;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      ctx.fillStyle = '#141127';
+      ctx.font = '900 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(call === 'danger' ? '!' : call === 'ride' ? 'R' : '', at.x, at.y + 0.5);
+      ctx.restore();
     }
   }
 

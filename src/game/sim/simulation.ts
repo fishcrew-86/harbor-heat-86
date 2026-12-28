@@ -141,6 +141,7 @@ import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
+import { CrewChat } from './crewChat';
 import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, isTrafficTheft, stolenCarId, trafficInReach } from './carTheft';
 import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
@@ -391,6 +392,8 @@ export class GameSimulation {
   public readonly roomSync: RoomSyncAdapter;
   /** Riding as a passenger with a friend (#238) */
   public readonly rideAlong: RideAlong;
+  /** Crew chat and quick calls (#760) */
+  public readonly crewChat: CrewChat;
   public readonly carRadio = new CarRadio(this);
   private readonly bridgeLockdown = new BridgeLockdown();
   public readonly localPlayerId = 'local';
@@ -678,6 +681,8 @@ export class GameSimulation {
         onTills: (tills) => this.stickUps.merge(this.tills, tills),
         onTillClaim: (shopId, visit, peerId) => this.stickUps.grant(this.tills, shopId, visit, peerId),
         onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
+        onCrewSay: (peerId, text, n) => this.crewChat.hearSay(peerId, text, n),
+        onCrewPing: (peerId, call, at, n) => this.crewChat.hearPing(peerId, call, at, n),
       },
       typeof link === 'string' ? link : undefined,
       crew
@@ -714,6 +719,7 @@ export class GameSimulation {
     this.registerModule(createTaxiModule(this));
     this.registerModule(this.streetOrders);
     this.registerModule(createWelcomeModule(this));
+    this.registerModule(this.crewChat = new CrewChat(() => this.roomSync, () => this.career.bayIndex, (text, tone) => this.sandbox.pushEvent(text, tone)));
     this.resetWorld();
     this.roomSync.open();
   }
