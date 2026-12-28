@@ -1372,7 +1372,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
     root.add(markings);
   }
 
-  addParkingGarageArt(root, (color) => flatMat(color, 0.9, 0.04), createSignTexture);
+  addParkingGarageArt(root, city, (color) => flatMat(color, 0.9, 0.04), createSignTexture);
 
   // 3. Street Gantries
   for (const g of city.gantries) {

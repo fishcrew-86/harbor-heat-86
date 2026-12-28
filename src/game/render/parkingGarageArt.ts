@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BAY, bays, BOOTH, COLUMN_X, HALL, LANE, LANES, MIDDLE, RAMPS, STOREY, THICK, WALL } from '../data/parkingGarage';
+import type { CityConfig } from '../data/types';
 import { glowsAtNight, neonMaterial, radialTexture } from './atmosphere';
 
 /** What the car park has besides its floors, posts and walls (#642): paint, lights and signs. All of it stands still. */
@@ -91,7 +92,27 @@ function lights(): { tubes: Spot[]; lamps: Spot[]; pools: Spot[] } {
   return { tubes, lamps, pools };
 }
 
-export function addParkingGarageArt(root: THREE.Object3D, flat: (color: number) => THREE.MeshStandardMaterial, signOf: (title: string, sub: string, color: string, size: number) => THREE.Texture | null): void {
+/** Lamps on the walls round the Exchange and Foundry decks, each lighting the deck in front of it */
+function deckLamps(city: CityConfig): { lamps: Spot[]; pools: Spot[] } {
+  const lamps: Spot[] = [], pools: Spot[] = [];
+  for (const deck of city.decks) {
+    if (deck.id !== 'exchange_garage_deck' && deck.id !== 'old_town_garage_deck') continue;
+    for (const w of city.parapets) {
+      if (Math.abs(w.baseY - deck.topY) > 0.1 || Math.abs(w.x - deck.x) > deck.width / 2 || Math.abs(w.z - deck.z) > deck.depth / 2) continue;
+      const alongX = w.width > w.depth, long = Math.max(w.width, w.depth);
+      if (long < 5) continue;
+      const count = Math.ceil(long / 16), y = w.baseY + w.height;
+      for (let i = 0; i < count; i++) {
+        const off = long * ((i + 0.5) / count - 0.5), x = w.x + (alongX ? off : 0), z = w.z + (alongX ? 0 : off);
+        lamps.push({ x, y: y + 0.08, z, w: alongX ? 0.6 : 0.3, d: alongX ? 0.3 : 0.6 });
+        pools.push({ x: x + (alongX ? 0 : Math.sign(deck.x - x) * 5), y: w.baseY + 0.05, z: z + (alongX ? Math.sign(deck.z - z) * 5 : 0), w: 14, d: 14 });
+      }
+    }
+  }
+  return { lamps, pools };
+}
+
+export function addParkingGarageArt(root: THREE.Object3D, city: CityConfig, flat: (color: number) => THREE.MeshStandardMaterial, signOf: (title: string, sub: string, color: string, size: number) => THREE.Texture | null): void {
   const pad = new THREE.Mesh(new THREE.BoxGeometry(HALL.x1 - HALL.x0, 0.03, HALL.z1 - HALL.z0), flat(0x7c7b76));
   pad.position.set(mid(HALL.x0, HALL.x1), 0.015, mid(HALL.z0, HALL.z1));
   pad.receiveShadow = true;
@@ -100,7 +121,8 @@ export function addParkingGarageArt(root: THREE.Object3D, flat: (color: number) 
   copies(root, 'garage-bays', plane(), liesFlat(flat(0xe4e0d2), 3), bayLines());
   copies(root, 'garage-arrows', arrowShape(), liesFlat(flat(0xf5b700), 3), arrows());
 
-  const { tubes, lamps, pools } = lights();
+  const { tubes, ...own } = lights(), decks = deckLamps(city);
+  const lamps = [...own.lamps, ...decks.lamps], pools = [...own.pools, ...decks.pools];
   const lit = glowsAtNight(neonMaterial(0xfff0cf, 1), 'emissiveIntensity', 0.9, 2.2);
   copies(root, 'garage-tubes', new THREE.BoxGeometry(1, 0.1, 1), lit, tubes);
   copies(root, 'garage-lamps', new THREE.BoxGeometry(1, 0.16, 1), lit, lamps);

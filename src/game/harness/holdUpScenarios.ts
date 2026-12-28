@@ -92,6 +92,7 @@ export const holdUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       expect(!wallets(h).length && stateOf(person) === 'heldUp', 'letting go early should take nothing and keep them held up');
 
       const before = h.sim.career.cleanCash;
+      const from = { ...person.pos }; // where they were held up: they may stop at a crossing on the way
       takeWallet(h);
       const paid = walletCash(person.id);
       expect(h.sim.career.cleanCash === before + paid, `expected $${paid} Clean Cash from hold-up, got ${h.sim.career.cleanCash - before}`);
@@ -99,7 +100,6 @@ export const holdUpScenarios: { name: string; run: (h: AgentHarness) => void }[]
       expect(h.sim.career.heat > 0, 'an armed robbery should add Heat');
       expect(person.call, 'they should phone it in once clear');
 
-      const from = { ...person.pos };
       h.wait(1.5);
       expect(Math.hypot(person.pos.x - from.x, person.pos.z - from.z) > 3, 'they should run off');
     },
