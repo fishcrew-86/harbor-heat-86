@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, PlacedWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -41,6 +41,8 @@ const MAX_MASK_UP_SEC = 4;
 const isColor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 0xffffff;
 
 const MAX_CRUISERS = 4;
+/** More than any Hideout holds */
+const MAX_PLACED = 80;
 function validateCruiser(raw: unknown): CruiserWire | null {
   const c = raw as Record<string, unknown> | null | undefined;
   if (!c || !isMapId(c.id) || !isVec(c.pos, 10_000)) return null;
@@ -252,6 +254,15 @@ export function validateClientMessage(
       return { ok: true, msg: { type: 'away' } };
     case 'pause':
       return { ok: true, msg: { type: 'pause', on: m.on === true } };
+    case 'placed': {
+      if (!Array.isArray(m.items) || m.items.length > MAX_PLACED) return { ok: false, error: 'invalid_placed' };
+      const items: PlacedWire[] = [];
+      for (const p of m.items as Record<string, unknown>[]) {
+        if (!p || !isValidId(p.id) || !isValidId(p.hideoutId) || !isValidId(p.kind) || !isVec(p, 10_000) || !isFiniteNum(p.yaw)) return { ok: false, error: 'invalid_placed' };
+        items.push({ id: p.id, hideoutId: p.hideoutId, kind: p.kind, x: p.x as number, y: p.y as number, z: p.z as number, yaw: p.yaw });
+      }
+      return { ok: true, msg: { type: 'placed', items } };
+    }
     case 'shot': {
       const shot = validateShot(m.shot);
       return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };

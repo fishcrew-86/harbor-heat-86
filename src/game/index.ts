@@ -544,6 +544,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
+  const friendItemRigs = new Map<string, ReturnType<typeof createItemRig>>();
   const botBodyMeshes = new BotBodyMeshes(scene);
   const itemRigs = new Map<string, ItemRig>();
   const culledWorldItems = new Set<string>();
@@ -1056,6 +1057,23 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       if (rig.syncDispatch && snap.localAgent.insideBuildingId === snap.career.activeHideoutId) rig.syncDispatch(snap.fleetRuns.map(r => `#${r.slot}  ${r.status}`));
       rig.syncKeys?.(snap.career.roadKey);
       rig.syncLocker?.(snap.screen?.id === 'tool_locker' && snap.screen.ref === item.placedHideoutItemId, dt);
+    }
+    // What friends placed in their Hideouts (#721): drawn where they put it, and nothing more
+    const friendIds = new Set(snap.friendPlaced.map((i) => i.id));
+    for (const [id, rig] of friendItemRigs) {
+      if (friendIds.has(id)) continue;
+      removeRig(rig.root);
+      friendItemRigs.delete(id);
+    }
+    for (const item of snap.friendPlaced) {
+      let rig = friendItemRigs.get(item.id);
+      if (!rig) {
+        rig = createItemRig(item);
+        scene.add(rig.root);
+        friendItemRigs.set(item.id, rig);
+        syncItemRig(rig, item, [item]);
+      }
+      rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs

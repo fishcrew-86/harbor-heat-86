@@ -221,6 +221,10 @@ export class CrewRoom {
         session.paused = msg.on;
         break;
       }
+      case 'placed': {
+        this.broadcast({ type: 'placed', peerId: session.playerId, items: msg.items }, client.sessionId);
+        break;
+      }
       case 'radio': {
         this.broadcast({ type: 'radio', peerId: session.playerId, driverId: msg.driverId, setting: msg.setting }, client.sessionId);
         break;

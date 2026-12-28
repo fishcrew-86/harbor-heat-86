@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, CruiserWire, LootWire, ParkedWire, PlacedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -96,6 +96,7 @@ export type RoomSyncMessage =
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
+  | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -134,6 +135,8 @@ export interface RoomSyncCallbacks {
   onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
   /** A passenger tuned the radio in this player's vehicle (#404) */
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
+  /** What a friend placed in their Hideouts (#721) */
+  onPlaced?: (peerId: string, items: unknown) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -285,6 +288,8 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
     } else if (msg.type === 'radio') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
+    } else if (msg.type === 'placed') {
+      if (msg.peerId !== this.peerId) this.callbacks.onPlaced?.(msg.peerId, msg.items);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -370,6 +375,15 @@ export class RoomSyncAdapter {
 
   public sendHome(msg: HomeMessage): void {
     this.crew?.send(msg);
+  }
+
+  /** Messages sent now reach the others: no crew server, or one that has let this player in */
+  get canSend(): boolean {
+    return !this.crew || this.crew.connected;
+  }
+
+  public sendPlaced(items: PlacedWire[]): void {
+    this.transmit({ type: 'placed', peerId: this.peerId, items });
   }
 
   public sendShot(shot: ShotWire): void {

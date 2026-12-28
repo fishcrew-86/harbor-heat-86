@@ -74,6 +74,17 @@ export interface PeerStateWire {
 }
 
 /** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
+/** One thing a player placed in their Hideout */
+export interface PlacedWire {
+  id: string;
+  hideoutId: string;
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 export interface ShotWire {
   gun: string;
   suppressed: boolean;
@@ -162,6 +173,8 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  /** Everything in this player's Hideouts, when it changes and when someone arrives */
+  | { type: 'placed'; items: PlacedWire[] }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
@@ -204,6 +217,7 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'placed'; peerId: string; items: PlacedWire[] }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
