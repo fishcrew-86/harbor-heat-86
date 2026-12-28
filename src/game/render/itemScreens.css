@@ -307,6 +307,7 @@
 .is-rat:nth-child(n + 7) { height: 46px; padding-bottom: 1px; }
 .is-screen .is-rat svg { width: 44px; stroke: #33292b; stroke-width: 1.4; fill: #a38c79; }
 .is-screen .is-rat.is-fancy svg { fill: #fffaf0; stroke: #1e1d2a; }
+.is-screen .is-rat.is-show svg { fill: #ffd164; stroke: #5a3c0c; }
 .is-rack .is-lcd { margin-top: 10px; }
 .is-rack .is-content { padding-top: 4px; }
 .is-screen .is-feeds button.is-on { box-shadow: inset 0 0 0 2px var(--accent), 0 3px #11111b; }

@@ -8,6 +8,7 @@ import type { GameSimulation } from './simulation';
 export const MEDALLION_PRICE = 900;
 /** A wanted rider pays this much of the usual fare */
 export const WANTED_PAY = 1.6;
+export const TAXI_EXIT_GRACE_SEC = 5;
 export type TaxiAction = 'buy' | 'start' | 'wanted' | 'skip' | 'stop';
 
 export interface TaxiShift {
@@ -23,6 +24,10 @@ export interface TaxiShift {
   lastHealth: number;
   lastSpeed: number;
   police: boolean;
+  exitGraceSec?: number;
+  roughWarnCooldown?: number;
+  smoothSec?: number;
+  smoothPraised?: boolean;
 }
 
 export function isCab(v: VehicleState | null): v is VehicleState {
@@ -131,12 +136,26 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
   const c = sim.career;
   const job = c.activeFreightJob;
   const car = sim.getLocalVehicle();
+  const ownedCab = sim.vehicles.find((v) => v.id === ride.carId) ?? null;
   ride.patience -= dt;
-  if (!job || job.kind !== 'taxi' || !isCab(car) || car.id !== ride.carId || ride.patience <= 0) {
+  if (!job || job.kind !== 'taxi' || !isCab(ownedCab) || ride.patience <= 0) {
     endShift(sim);
     sim.sandbox.pushEvent(ride.patience <= 0 ? 'Passenger ran out of patience.' : 'Cab unavailable. Fare cancelled.', 'alert');
     return;
   }
+  if (!car || car.id !== ride.carId) {
+    if (ride.exitGraceSec === undefined) {
+      ride.exitGraceSec = TAXI_EXIT_GRACE_SEC;
+      sim.sandbox.pushEvent(`Stepped out of your cab! Get back in within ${TAXI_EXIT_GRACE_SEC}s or the fare cancels.`, 'alert');
+    }
+    ride.exitGraceSec -= dt;
+    if (ride.exitGraceSec <= 0) {
+      endShift(sim);
+      sim.sandbox.pushEvent('Left the cab too long. Fare cancelled.', 'alert');
+    }
+    return;
+  }
+  ride.exitGraceSec = undefined;
   const speed = Math.hypot(car.vel.x, car.vel.z);
   if (!job.pickedUp) {
     if (speed > 1.5 || distance(car.pos, ride.pickup) > ride.pickup.radius + 2 || Math.abs(car.pos.y - ride.pickup.baseY) > 2) return;
@@ -150,10 +169,24 @@ export function stepTaxi(sim: GameSimulation, dt: number) {
     sim.sandbox.pushEvent(ride.rider + ' aboard. Take me to ' + name + '!', 'success');
     return;
   }
-  ride.damage += Math.max(0, ride.lastHealth - car.health);
+  const dmgDelta = Math.max(0, ride.lastHealth - car.health);
+  ride.damage += dmgDelta;
   ride.lastHealth = car.health;
-  ride.roughness += Math.max(0, ride.lastSpeed - speed - 11 * dt) + Math.max(0, Math.abs(car.steerAngle) * speed - 10) * dt;
+  const roughDelta = Math.max(0, ride.lastSpeed - speed - 11 * dt) + Math.max(0, Math.abs(car.steerAngle) * speed - 10) * dt;
+  ride.roughness += roughDelta;
   ride.lastSpeed = speed;
+  ride.roughWarnCooldown = Math.max(0, (ride.roughWarnCooldown ?? 0) - dt);
+  if ((dmgDelta >= 4 || roughDelta >= 2.2) && ride.roughWarnCooldown <= 0) {
+    ride.roughWarnCooldown = 6;
+    ride.smoothSec = 0;
+    sim.sandbox.pushEvent(dmgDelta >= 4 ? 'Watch the paint! Passenger is shaken.' : 'Easy on the corners! Ride quality dropping.', 'alert');
+  } else if (speed >= 10 && dmgDelta === 0 && roughDelta < 0.05) {
+    ride.smoothSec = (ride.smoothSec ?? 0) + dt;
+    if (!ride.smoothPraised && ride.smoothSec >= 10) {
+      ride.smoothPraised = true;
+      sim.sandbox.pushEvent('Smooth driving — passenger is happy (tip pace).', 'success');
+    }
+  }
   if (c.heat > 0) ride.police = true;
   const dest = ride.destination;
   if (speed > 1.5 || distance(car.pos, dest) > dest.radius + 2 || Math.abs(car.pos.y - dest.baseY) > 2) return;

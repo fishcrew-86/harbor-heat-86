@@ -12,7 +12,7 @@ import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
 import { parcelIsPinned, parcelStep } from '../sim/storeParcel';
-import { streetOrderQuote } from '../sim/streetOrders';
+import { streetOrderJobKicker, streetOrderQuote } from '../sim/streetOrders';
 import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
 import { clearOfPanels } from './edgeArrow';
@@ -34,7 +34,7 @@ import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWei
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, stashInTheOpen } from '../modes/economy';
+import { EXPOSURE_MAX, hiddenCashCap, equippedTools, hiddenCount, hideoutRaidChance, stashInTheOpen } from '../modes/economy';
 import { formatTownClock, townHours, townWeekday } from '../sim/simClock';
 import type { LockerAction, SimSnapshot } from '../sim/simulation';
 import { guidePoint, hasNewText, TRUCK_PIN } from '../sim/welcomeTexts';
@@ -633,7 +633,7 @@ export class GameHUD {
     const street = snap.streetOrder;
     const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
     if (street) {
-      objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
+      objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
       objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} DIRTY</span>`;
@@ -783,8 +783,9 @@ export class GameHUD {
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
 
     const exposure = snap.career.exposure;
+    const raidPct = Math.round(hideoutRaidChance(snap.career) * 100);
     const extraRows = [
-      exposure > 0 ? `<div class="sr-meta-row ${exposure >= 6 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>` : '',
+      exposure > 0 || heat >= 5 ? `<div class="sr-meta-row ${exposure >= 6 || raidPct >= 30 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX} · ${raidPct}%</b></div>` : '',
       inCurfew(hour) ? `<div class="sr-meta-row sr-meta-curfew"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-meta-row sr-meta-hot"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
       openStash > 0 ? `<div class="sr-meta-row"><span>STASH OPEN</span><b>$${openStash.toLocaleString()}</b></div>` : '',
@@ -1184,7 +1185,7 @@ export class GameHUD {
       .sr-fund-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-top: 3px; font: 600 10px/1.2 var(--hh-ui); letter-spacing: 0.04em; color: var(--hh-dim); white-space: nowrap; }
       .sr-clk-stop { color: var(--hh-mint); font-weight: 700; }
       .sr-debt { color: var(--hh-red); font-weight: 700; }
-      .sr-meta-row { display: flex; justify-content: space-between; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
+      .sr-meta-row { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; margin-top: 3px; padding-top: 3px; border-top: 1px solid rgba(255,255,255,0.09); font: 700 10px/1.15 var(--hh-ui); letter-spacing: 0.05em; color: #ffca80; }
       .sr-meta-curfew { color: #b4dcff; }
       .sr-meta-hot { color: #ff7b8a; }
 
