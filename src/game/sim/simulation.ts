@@ -152,6 +152,7 @@ import { BridgeLockdown } from './bridgeLockdown';
 import { canSee, Perception } from './perception';
 import { TunnelHunt } from './tunnelHunt';
 import { CarRadio, type RadioNow } from './carRadio';
+import { coopDeliverySplit, nearbyFishingBuddies, passengersAboard } from './coopLoops';
 import { recordHeatEscape, recordScoreMemory, recordStuntMemory } from './worldMemory';
 import { handsOnMask, startMaskUp, stepMaskUp } from './maskUp';
 import { RideAlong } from './rideAlong';
@@ -700,6 +701,20 @@ export class GameSimulation {
         onTills: (tills) => this.stickUps.merge(this.tills, tills),
         onTillClaim: (shopId, visit, peerId) => this.stickUps.grant(this.tills, shopId, visit, peerId),
         onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
+        onCoopDrop: (peerId) => {
+          const aboard = this.roomSync.peers.get(peerId)?.riding?.driverId === this.roomSync.peerId;
+          const me = this.getLocalAgent();
+          const lv = this.getLocalVehicle();
+          if (aboard && lv && VEHICLE_ARCHETYPES[lv.archetype].air && !lv.grounded) this.tryKickOutCrate(me, lv);
+        },
+        onCoopPayout: (peerId, amount, currency, label) => {
+          if (this.rideAlong.ride?.driverId !== peerId) return;
+          if (currency !== 'clean' && currency !== 'dirty') return;
+          if (currency === 'dirty') this.career.dirtyCash += amount;
+          else this.career.cleanCash += amount;
+          saveCareerToStorage(this.career);
+          this.sandbox.pushEvent(`CREW ASSIST PAYOUT: +$${amount.toLocaleString()} ${currency === 'dirty' ? 'Dirty' : 'Clean'} Cash (${label})!`, 'gold');
+        },
       },
       typeof link === 'string' ? link : undefined,
       crew
@@ -1615,7 +1630,7 @@ export class GameSimulation {
       if (run && drop && this.apart(crate.pos, { x: drop.x, y: 0, z: drop.z }) <= AIR_DROP_ZONE) {
         crate.consumed = true;
         run.delivered++;
-        const pay = deliveryPay(run.payPerCrate, townHours(this.townClock));
+        const pay = this.payWithCrew(deliveryPay(run.payPerCrate, townHours(this.townClock)), 'dirty', run.dropName);
         this.career.dirtyCash += pay;
         this.sandbox.pushEvent(`AIR-DROPPED ONTO THE DROP (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Dirty Cash.`, 'gold');
         if (run.delivered >= run.crates) {
@@ -1730,7 +1745,7 @@ export class GameSimulation {
       crate.consumed = true;
       run.delivered++;
       landed = true;
-      const pay = deliveryPay(run.payPerCrate, townHours(this.townClock));
+      const pay = this.payWithCrew(deliveryPay(run.payPerCrate, townHours(this.townClock)), 'clean', run.dropName);
       this.career.cleanCash += pay;
       this.sandbox.pushEvent(`AIR CRATE DELIVERED (${run.delivered}/${run.crates}): +$${pay.toLocaleString()} Clean Cash.`, 'gold');
     }
@@ -3219,11 +3234,18 @@ export class GameSimulation {
       if (input.recover) this.towWreckedPlane();
       const flying = local.vehicleId ? this.vehicles.find((v) => v.id === local.vehicleId && VEHICLE_ARCHETYPES[v.archetype].air) : undefined;
       const onScreen = this.screens.open !== null;
-      const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent);
+      const fishing = this.fishing.step(local, this.career, townHours(this.townClock), dt, onScreen ? { ...input, interact: false } : input, this.sandbox.pushEvent, nearbyFishingBuddies(this.roomSync.peers, local.pos));
       if (fishing) input = this.fishing.steer(local, input);
       if (input.drop && flying) {
         // in a plane, [G] kicks a smuggling crate out of the hold (#257)
         this.tryKickOutCrate(local, flying);
+      } else if (input.drop && this.rideAlong.ride && this.rideAlong.car && VEHICLE_ARCHETYPES[this.rideAlong.car.archetype].air && !this.rideAlong.car.grounded) {
+        if (this.roomSync.peers.get(this.rideAlong.ride.driverId)?.car?.hasCrate) {
+          this.roomSync.sendCoopDrop(this.rideAlong.ride.driverId);
+          this.sandbox.pushEvent('DROPPING CRATE! Signalled the pilot to release cargo.', 'gold');
+        } else {
+          this.sandbox.pushEvent('The hold is empty: no crates left to drop.', 'info');
+        }
       } else if (input.drop && !fishing) {
         this.setDownHeld(local, 'Dropped');
       }
@@ -3685,6 +3707,12 @@ export class GameSimulation {
     const lv = this.getLocalVehicle();
     // a gun stays under the coat until the mask is on
     const shown = activeItem && (local.masked || !isGun(activeItem.kind)) ? activeItem : null;
+    const hasCrate = Boolean(
+      lv &&
+        VEHICLE_ARCHETYPES[lv.archetype].air &&
+        this.career.activeSmuggleRun &&
+        lv.trunkSlots.some((id) => this.items.some((it) => it.id === id && it.kind === 'smuggle_crate' && !it.consumed))
+    );
     this.roomSync.broadcastState(
       {
         name: local.name,
@@ -3712,7 +3740,7 @@ export class GameSimulation {
         riding: this.rideAlong.ride ?? undefined,
         ...this.sharedHeists.news(this.activeHeist?.nodeId),
         ...this.sharedPolice.news(local, this.agents, this.vehicles, this.elapsedSec, (id) => this.crewOnFoot.leftCar(id)),
-        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW } : undefined,
+        car: lv ? { color: lv.color, accent: lv.accentColor, ram: lv.hasRamBumper, steer: Math.round(lv.steerAngle * 100) / 100, damaged: lv.disabled || lv.health < lv.maxHealth * SMOKES_BELOW, ...(hasCrate ? { hasCrate: true } : {}) } : undefined,
         radio: lv ? this.carRadio.now() ?? undefined : undefined,
         town: this.townTime.news(this.townClock),
       },
@@ -3852,10 +3880,14 @@ export class GameSimulation {
       if (this.stickUps.isShopPerson(id)) {
         killed = this.stickUps.hitPerson(id, wound.damage) || killed;
       } else {
+        const knockdown = wound.damage >= CIVILIAN_TUNING.shotKnockdown;
+        const push = knockdown ? CIVILIAN_TUNING.shotKnockdownPush : CIVILIAN_TUNING.pedestrianShotPush;
+        const lift = knockdown ? CIVILIAN_TUNING.shotKnockdownLift : 0;
         killed = this.population!.hit(id, {
           sourceId: `shot_${local.id}_${this.shotSeq}`, byPlayer: true, point: wound.point, damage: wound.damage,
-          knockdown: wound.damage >= CIVILIAN_TUNING.shotKnockdown,
-          dv: { x: dir.x * CIVILIAN_TUNING.shotPush, y: 0, z: dir.z * CIVILIAN_TUNING.shotPush },
+          knockdown,
+          radius: CIVILIAN_TUNING.shotPushRadius,
+          dv: { x: dir.x * push, y: lift, z: dir.z * push },
         }) === 'killed' || killed;
       }
     }
@@ -4347,7 +4379,7 @@ export class GameSimulation {
     const lv = this.getLocalVehicle();
     if (lv) {
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
-      if (chop && lv.isStolen && this.apart(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
+      if (chop && this.canChop(lv) && this.apart(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         if (this.chopShopCooldownSec > 0) {
           this.sandbox.pushEvent(`Chop shop is busy stripping the last car—come back in ${Math.ceil(this.chopShopCooldownSec)}s.`, 'info');
           return;
@@ -4372,7 +4404,7 @@ export class GameSimulation {
         lv.vel = { x: 0, y: 0, z: 0 };
         lv.health = lv.maxHealth;
         lv.disabled = false;
-        lv.isStolen = true;
+        lv.isStolen = lv.id.startsWith('spawn_burner_');
         saveCareerToStorage(this.career);
         this.sandbox.pushEvent(`CHOP SHOP: ${lv.label} for +$${pay.toLocaleString()} Clean Cash.`, 'success');
         // a line of its own: the screen shows a sale as the payout, not as text
@@ -4808,6 +4840,12 @@ export class GameSimulation {
     const way = this.pinChopShop() ? 'pinned on your map' : 'way there: phone [P], Journal';
     this.sandbox.pushEvent(`You took the ${civilianCarName(kind)}. The chop shop in the Outskirts pays $${chopPay(stolen).toLocaleString()} Clean Cash for it · ${way}`, 'gold');
     return true;
+  }
+
+  /** Any non-personal (or stolen) road vehicle can be stripped at the chop shop */
+  private canChop(v: VehicleState): boolean {
+    const spec = VEHICLE_ARCHETYPES[v.archetype];
+    return (v.isStolen || !v.isPersonalOwned) && !spec.air && !spec.water;
   }
 
   /** Points the way to the chop shop, unless a job's pin or one of your own is up */
@@ -5385,11 +5423,14 @@ export class GameSimulation {
     const quote = freightQuote(job, cargo);
     const chainMult = offer.illegal ? 1 : job.returnLoadBonus ?? 1;
     const supplyMult = offer.illegal ? 1 : supplyMultiplier(this.career.townSupply, this.career.day, 'freight');
-    const pay = deliveryPay(quote.amount * payRate(this.career) * chainMult * supplyMult, townHours(this.townClock));
+    const pay = this.payWithCrew(
+      deliveryPay(quote.amount * payRate(this.career) * chainMult * supplyMult, townHours(this.townClock)),
+      'clean',
+      drop.name
+    );
     for (const item of cargo) this.removeFreight(item);
     if (van) van.trunkOpen = true;
-    if (offer.illegal) this.career.cleanCash += pay;
-    else this.career.cleanCash += pay;
+    this.career.cleanCash += pay;
     this.career.freightCompleted++;
     this.clearFreightPin();
     this.career.activeFreightJob = null;
@@ -5417,8 +5458,8 @@ export class GameSimulation {
     for (const it of this.items) {
       if (!this.isJobPalletInVan(it, dropoff.id)) continue;
       const v = this.vehicles.find((veh) => veh.id === it.inVehicleTrunkId);
-      // only your own van: a crewmate's parked van never unloads into your payout
-      if (!v || v.ownerId !== local.id || v.driverId || Math.abs(v.speed) >= 1.2) continue;
+      // your own van or a connected friend's parked van can unload at the drop-off (#733)
+      if (!v || (v.ownerId !== local.id && !(v.ownerId && this.roomSync.peers.has(v.ownerId))) || v.driverId || Math.abs(v.speed) >= 1.2) continue;
       if (this.apart(v.pos, { x: dropoff.x, y: 0, z: dropoff.z }) < dropoff.radius + GameSimulation.UNLOAD_REACH) return { pallet: it, vehicle: v };
     }
     return null;
@@ -5534,7 +5575,7 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
-    const fishing = this.fishing.prompt(local, this.career);
+    const fishing = this.fishing.prompt(local, this.career, nearbyFishingBuddies(this.roomSync.peers, local.pos));
     if (fishing) return fishing;
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)), { hasLockpick: local.utilityBelt.lockpick, hasCrowbar: local.utilityBelt.crowbar });
     if (till) return till;
@@ -5585,7 +5626,7 @@ export class GameSimulation {
           : `${lv.label} is wrecked · [E] Get a lift to the mainland`;
       }
       const chop = this.city.freightNodes.find((n) => n.kind === 'chop_shop');
-      if (chop && lv.isStolen && this.apart(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
+      if (chop && this.canChop(lv) && this.apart(lv.pos, { x: chop.x, y: 0, z: chop.z }) < chop.radius + 2) {
         return this.chopShopCooldownSec > 0
           ? `Chop shop busy (${Math.ceil(this.chopShopCooldownSec)}s)`
           : this.career.heat >= CAR_THEFT.refusesAtHeat ? 'Chop shop: too hot. Lose the cops first'
@@ -5739,6 +5780,16 @@ export class GameSimulation {
     }
 
     return this.friendCars.prompt(local, this.roomSync.peers);
+  }
+
+  /** Pays riding friends a crew assist bonus while keeping the driver's full delivery payout (#733) */
+  private payWithCrew(basePay: number, currency: 'clean' | 'dirty', label: string): number {
+    const crew = passengersAboard(this.roomSync.peers, this.roomSync.peerId);
+    const split = coopDeliverySplit(basePay, crew.length);
+    for (const p of crew) {
+      this.roomSync.sendCoopPayout(p.peerId, split.crewEachPay, currency, label);
+    }
+    return split.driverPay;
   }
 
   private isHoldingKind(agent: AgentState, kind: ItemEntity['kind']): boolean {
