@@ -1,0 +1,94 @@
+import type { GunItemKind } from '../data/types';
+import { GUNS } from '../data/gunConfig';
+import { KNOCKDOWN } from '../sim/playerKnockdown';
+import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { validateClientMessage } from '../../../server/validators';
+import type { AgentHarness } from './agentHarness';
+import { coop, type CoopRoom } from './coopRoom';
+
+function expect(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+
+/** Both on foot on an open road, `a` holding a loaded gun and facing `b` `gap` m away */
+function faceOff(room: CoopRoom, a: AgentHarness, b: AgentHarness, kind: GunItemKind, gap = 6): void {
+  const road = a.sim.city.roads.find((q) => q.id === 'road_central_blvd_n')!;
+  for (const [h, ahead] of [[a, 0], [b, gap]] as const) {
+    const car = h.sim.getLocalVehicle();
+    if (car) Object.assign(car, { driverId: null, pos: { ...car.pos, x: car.pos.x + 30 } });
+    h.sim.getLocalAgent().vehicleId = null;
+    h.cheatTeleport(road.x + 4, road.z + ahead, 0, ahead ? Math.PI : 0);
+  }
+  const me = a.sim.getLocalAgent();
+  me.masked = true;
+  me.pitch = 0;
+  me.slots = [null, null, null];
+  me.activeSlot = 0;
+  const gun = createItem(kind, me.pos);
+  gun.ammo = GUNS[kind].magazine;
+  a.sim.items.push(gun);
+  giveItemToAgent(me, gun);
+  room.tick(0.5);
+  room.recount(a);
+}
+
+const LINKS = ['server', 'relay'] as const;
+
+export const friendFireScenarios: { name: string; run: (h: AgentHarness) => void }[] = [
+  ...LINKS.map((link) => ({
+    name: `friend fire (#720): a friend's bullet hurts you as much as the gun does, and they see the hit (${link})`,
+    run: coop(link, (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      faceOff(room, a, b, 'sidearm');
+      const you = b.sim.getLocalAgent(), before = you.health;
+      a.press('fire');
+      room.tick(0.5);
+      expect(a.sim.shotEvents.at(-1)?.hit === 'agent', `a should see a hit, not ${a.sim.shotEvents.at(-1)?.hit}`);
+      expect(you.health === before - GUNS.sidearm.damage, `b should lose ${GUNS.sidearm.damage}, has ${you.health}`);
+      expect(b.sim.sandbox.eventLog.some((e) => e.text.startsWith(`HIT by ${a.sim.getLocalAgent().name}`)), 'b is told who shot them');
+      expect(a.sim.getLocalAgent().health === 100 && !b.sim.knockdown.down, 'nobody else is hurt, and one shot does not knock you down');
+    }),
+  })),
+  {
+    name: 'friend fire (#720): at 0 HP you are knocked down, lose nothing, and get up on low health',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      faceOff(room, a, b, 'shotgun', 4);
+      const you = b.sim.getLocalAgent(), cash = b.sim.career.cleanCash, dirty = b.sim.career.dirtyCash, slots = you.slots.join();
+      you.health = 10;
+      a.press('fire');
+      room.tick(0.5);
+      expect(you.health === 0 && b.sim.knockdown.down, `b should be down (${you.health} HP)`);
+      expect(b.sim.sandbox.eventLog.some((e) => e.text.startsWith('Knocked down by')), 'b is told');
+      const seen = a.sim.getSnapshot().peers.find((p) => p.name === you.name);
+      expect(seen?.fallen?.length, 'a sees them lying there');
+      const shots = a.sim.shotEvents.length;
+      a.sim.getLocalAgent().shootCooldown = 0;
+      a.press('fire');
+      room.tick(0.3);
+      expect(a.sim.shotEvents.length > shots && you.health === 0, 'someone lying there is not shot again');
+      for (let t = 0; t < KNOCKDOWN.maxSec + 2 && b.sim.knockdown.down; t += 0.25) room.tick(0.25);
+      expect(!b.sim.knockdown.down && you.health === KNOCKDOWN.wakeHealth, `b gets up on ${KNOCKDOWN.wakeHealth} HP, not ${you.health}`);
+      expect(b.sim.career.cleanCash === cash && b.sim.career.dirtyCash === dirty && you.slots.join() === slots, 'nothing is lost');
+    }),
+  },
+  {
+    name: 'friend fire (#720): a shot that claims a hit from out of reach, or lands far away, does nothing; the server keeps who was hit',
+    run: coop('relay', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      room.tick(0.5);
+      faceOff(room, a, b, 'sidearm');
+      const you = b.sim.getLocalAgent(), peer = b.sim.roomSync.peerId, shooter = a.sim.roomSync.peerId;
+      const hear = (shot: object) => (b.sim as unknown as { hearFriendShot(id: string, s: object): void }).hearFriendShot(shooter, shot);
+      const from = { ...a.sim.getLocalAgent().pos, y: 1.4 };
+      hear({ gun: 'sidearm', suppressed: false, from: { ...from, z: from.z - 400 }, hits: [{ to: { ...you.pos, y: 1 }, solid: false, peer }] }); // synthetic fixture
+      hear({ gun: 'sidearm', suppressed: false, from, hits: [{ to: { ...you.pos, x: you.pos.x + 20, y: 1 }, solid: false, peer }] }); // synthetic fixture
+      hear({ gun: 'sidearm', suppressed: false, from, hits: Array.from({ length: 8 }, () => ({ to: { ...you.pos, y: 1 }, solid: false, peer })) }); // synthetic fixture
+      expect(you.health === 100 - GUNS.sidearm.damage, `only one pistol bullet counts, of the three forged shots (${you.health} HP)`);
+      const m = validateClientMessage({ type: 'shot', shot: { gun: 'sidearm', suppressed: false, from, hits: [{ to: from, solid: false, peer }] } });
+      expect(m.ok && m.msg.type === 'shot' && m.msg.shot.hits[0].peer === peer, 'the crew server passes on who was hit');
+    }),
+  },
+];

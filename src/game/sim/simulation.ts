@@ -363,6 +363,16 @@ function getCityColliders(city: CityConfig): Pick<CachedCityColliders, 'staticCo
   return entry;
 }
 
+/** Friends shooting friends (#720). Metres. */
+const FRIEND_FIRE = {
+  /** How far from where their game last put them a shot may start, and past the gun's reach it may still land */
+  fromSlack: 4,
+  /** How far from you a bullet that hit you in their game may land in yours: they see you a moment late */
+  hitSlack: 3,
+  /** The last bullet's shove, in civilians' shot pushes */
+  downPush: 1.5,
+} as const;
+
 export class GameSimulation {
   public readonly fishing: Fishing;
   public readonly city: CityConfig;
@@ -3671,6 +3681,7 @@ export class GameSimulation {
       agents: this.agents,
       ignoreAgentId: local.id,
       civilians: this.roomSync.isHost ? this.population?.people : undefined,
+      friends: this.friendTargets(),
     };
 
     let origin = aimOrigin;
@@ -3729,7 +3740,7 @@ export class GameSimulation {
       suppressed,
       pellets: hits.length > 1 ? hits.filter((h) => h !== main).map((h) => ({ to: h.point, hit: h.kind })) : undefined,
     });
-    this.roomSync.sendShot({ gun, suppressed, from: muzzle, hits: hits.map((h) => ({ to: h.point, solid: h.kind === 'world' })) });
+    this.roomSync.sendShot({ gun, suppressed, from: muzzle, hits: hits.map((h) => ({ to: h.point, solid: h.kind === 'world', ...(h.friend ? { peer: h.friend } : {}) })) });
 
     // One audible find per second of automatic fire, independent of projectile damage.
     if (this.roomSync.isHost) {
@@ -4072,6 +4083,38 @@ export class GameSimulation {
       shooterId, kind: 'shot', from: shot.from, ...main, targetId: null, killed: false, gun: shot.gun as GunItemKind,
       suppressed: Boolean(shot.suppressed), pellets, friendAtMs: Date.now(),
     });
+    this.takeFriendFire(shooterId, shot);
+  }
+
+  /** Friends on foot a bullet can hit (#720), where their game last said they were */
+  private friendTargets(): { id: string; pos: Vec3 }[] {
+    return [...this.roomSync.peers.values()].filter((p) => !p.inVehicle && !p.riding && !p.fallen).map((p) => ({ id: p.peerId, pos: p.pos }));
+  }
+
+  /**
+   * A friend's shot that their game says hit you (#720). Friendly fire is always on. How much it hurts comes from the
+   * gun, and it only counts from where they stand, within the gun's reach, and landing on you, with room for the delay.
+   * At 0 HP you are knocked down and get up on low health: nothing else is lost.
+   */
+  private takeFriendFire(shooterId: string, shot: ShotWire): void {
+    const me = this.getLocalAgent(), shooter = this.roomSync.peers.get(shooterId);
+    if (!shooter || me.vehicleId || this.rideAlong.ride || this.knockdown.down || !me.alive) return;
+    const spec = GUNS[shot.gun as GunItemKind];
+    if (distXZ(shot.from, shooter.pos) > FRIEND_FIRE.fromSlack || distXZ(shot.from, me.pos) > spec.range + FRIEND_FIRE.fromSlack) return;
+    const struck = shot.hits.slice(0, spec.pellets).filter((h) =>
+      h.peer === this.roomSync.peerId && distXZ(h.to, me.pos) < FRIEND_FIRE.hitSlack && h.to.y > me.pos.y - 0.5 && h.to.y < me.pos.y + 2.5);
+    if (!struck.length) return;
+    me.health = Math.max(0, me.health - struck.length * spec.damage * (shot.suppressed ? SUPPRESSED_DAMAGE : 1));
+    me.hurts = (me.hurts ?? 0) + 1;
+    me.hurtFrom = { ...shot.from };
+    if (me.health > 0) {
+      this.sandbox.pushEvent(`HIT by ${shooter.name}! (${Math.round(me.health)} HP)`, 'alert');
+      return;
+    }
+    const to = struck[0].to, far = Math.hypot(to.x - shot.from.x, to.z - shot.from.z) || 1;
+    const push = CIVILIAN_TUNING.shotPush * FRIEND_FIRE.downPush;
+    this.knockdown.knock(me, to, { x: ((to.x - shot.from.x) / far) * push, y: 0.5, z: ((to.z - shot.from.z) / far) * push }, true);
+    this.sandbox.pushEvent(`Knocked down by ${shooter.name}!`, 'alert');
   }
 
   private pushShotEvent(ev: Omit<ShotEvent, 'seq'>): void {
