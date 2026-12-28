@@ -70,11 +70,31 @@ const houseLots: HouseLot[] = [
   [-163, -359, 14, 14, 0x9ca9ae, 0x435063, 'x', 'south'],
 ];
 
-const houses: BuildingDef[] = houseLots.map(([x, z, width, depth, color, roof, axis, front], index) => ({
-  id: `alder_house_${index + 1}`, name: `Alder Point House ${index + 1}`, district: NEIGHBORHOOD,
-  x, z, width, depth, baseY: 0, height: index % 4 === 1 ? 5.3 : 3.8, color,
-  houseRoof: { color: roof, rise: axis === 'x' ? 2 : 2.75, axis, front },
-}));
+const HIDEOUT_HOUSE_IDS = new Set([
+  'alder_house_1',
+  'alder_house_4',
+  'alder_house_10',
+  'alder_house_14',
+  'alder_house_16',
+]);
+
+const houses: BuildingDef[] = houseLots.map(([x, z, width, depth, color, roof, axis, front], index) => {
+  const id = `alder_house_${index + 1}`;
+  const isHome = HIDEOUT_HOUSE_IDS.has(id);
+  return {
+    id, name: `Alder Point House ${index + 1}`, district: NEIGHBORHOOD,
+    x, z, width, depth, baseY: 0, height: index % 4 === 1 ? 5.3 : 3.8, color,
+    houseRoof: { color: roof, rise: axis === 'x' ? 2 : 2.75, axis, front },
+    ...(isHome ? {
+      noNeonSign: true,
+      noRoofBeacon: true,
+      interior: {
+        doorSide: front, doorWidth: 3.2, doorHeight: 2.8, wallThickness: 0.45,
+        floorColor: 0x7c6e5d, role: 'hideout' as const, label: 'ALDER POINT HOME',
+      },
+    } : {}),
+  };
+});
 
 const frontYards = [3.5, 4.5, 2.8, 4, 3.5, 5, 4, 2.5, 3, 3.4, 6, 5.5, 5, 5.5, 5.2, 7, 4.8];
 const lawns: DeckSlabDef[] = houses.map(({ id, x, z, width, depth, houseRoof }, index) => {
@@ -166,7 +186,26 @@ const parkedCars: SpawnPointDef[] = [
 
 export function addAlderPoint(city: CityConfig): CityConfig {
   const buildings = [...houses, ...infill];
-  const sites: Site[] = buildings.map(({ id, district }) => ({ id, district, tierHint: 'exterior', nodes: {} }));
+  const sites: Site[] = buildings.map((b): Site => {
+    if (b.interior?.role === 'hideout') {
+      const door = b.interior.doorSide;
+      const offset = {
+        north: { dx: 0, dz: -b.depth / 2 - 1.2, yaw: 0 },
+        south: { dx: 0, dz: b.depth / 2 + 1.2, yaw: Math.PI },
+        east: { dx: b.width / 2 + 1.2, dz: 0, yaw: -Math.PI / 2 },
+        west: { dx: -b.width / 2 - 1.2, dz: 0, yaw: Math.PI / 2 },
+      }[door];
+      return {
+        id: b.id, district: b.district, tierHint: 'full_interior' as const,
+        nodes: {
+          front_entry: { x: b.x + offset.dx, z: b.z + offset.dz, baseY: 0, yaw: offset.yaw },
+          return_parking: { x: b.x + offset.dx * 1.35, z: b.z + offset.dz * 1.35, baseY: 0, yaw: offset.yaw },
+          pickup_backup: { x: b.x + offset.dx * 1.35 + (offset.dx === 0 ? 3.5 : 0), z: b.z + offset.dz * 1.35 + (offset.dz === 0 ? 3.5 : 0), baseY: 0, yaw: offset.yaw },
+        },
+      };
+    }
+    return { id: b.id, district: b.district, tierHint: 'exterior' as const, nodes: {} };
+  });
   return {
     ...city,
     buildings: [...city.buildings, ...buildings],

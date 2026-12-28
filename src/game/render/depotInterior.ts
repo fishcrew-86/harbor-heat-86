@@ -550,13 +550,22 @@ export function dressArmoredDepot(group: THREE.Group): void {
   for (const dz of [-0.25, 0.25]) box(steel, 0.05, 4.1, 0.05, 20.6, 2.05, TZ + dz);
   for (let i = 0; i < 12; i++) box(steel, 0.05, 0.04, 0.55, 20.6, 0.3 + i * 0.33, TZ);
   light(0xfff0d0, 4, 8, TX, 5.6, TZ);
-  // the yard trucks, painted bays round them, wheel chocks
+  // the yard trucks, painted bays round them, wheel chocks (#727 expanded east bay)
   truck(-13, 23);
   truck(-8, 23);
-  for (const x of [-15.5, -10.5, -5.5]) box(white, 0.12, 0.012, 8, x, 0.08, 23);
+  truck(16.5, 23);
+  for (const x of [-15.5, -10.5, -5.5, 14, 19]) box(white, 0.12, 0.012, 8, x, 0.08, 23);
   decal('BAY 2', '#f1efe8', 2, 0.6, -13, 28.2, Math.PI);
   decal('BAY 3', '#f1efe8', 2, 0.6, -8, 28.2, Math.PI);
-  for (const x of [-13, -8]) for (const s of [-1, 1]) box(hazard[0], 0.25, 0.18, 0.3, x + s * 1.22, 0.09, 25.75);
+  decal('BAY 4', '#f1efe8', 2, 0.6, 16.5, 28.2, Math.PI);
+  for (const x of [-13, -8, 16.5]) for (const s of [-1, 1]) box(hazard[0], 0.25, 0.18, 0.3, x + s * 1.22, 0.09, 25.75);
+  // dressed security gatehouse booth over dep_gatehouse (7.5, 33.8)
+  box(darkSteel, 3.85, 0.22, 3.45, 7.5, 2.98, 33.8); // roof overhang
+  box(std(0x1f3644, 0.14, 0.45), 3.28, 0.92, 2.88, 7.5, 1.98, 33.8); // wrap-around tinted window glass
+  box(steel, 3.34, 0.1, 2.94, 7.5, 1.5, 33.8); // window sill trim
+  box(steel, 3.34, 0.1, 2.94, 7.5, 2.46, 33.8); // window header trim
+  box(std(0xf59e0b, 0.25, 0.1), 0.34, 0.22, 0.34, 7.5, 3.2, 33.8); // amber roof beacon
+  decal('SECURITY', '#f1efe8', 2.4, 0.45, 7.5, 35.22, Math.PI);
   // the dumpster by the dock: a lid, ribs and wheels
   box(std(0x2d5a76, 0.6, 0.2), 3.3, 0.1, 1.7, 8, 1.56, 13.2);
   for (const x of [6.8, 8, 9.2]) box(std(0x2d5a76, 0.6, 0.2), 0.1, 1.3, 1.65, x, 0.8, 13.2);
