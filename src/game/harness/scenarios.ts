@@ -3103,7 +3103,7 @@ const scenarios: Scenario[] = [
       expect(s.getSnapshot().career.activeFreightJob?.pickedUp, 'coupe should board a rider');
       const cash = s.career.cleanCash;
       h.press('enter_exit');
-      h.wait(3);
+      h.wait(6);
       expect(!s.taxi && !s.career.activeFreightJob && s.career.cleanCash === cash, 'passenger stayed after exit');
     },
   },

@@ -15,10 +15,17 @@ export interface RatPenState {
   litterAteChow: boolean;
   /** Grown rats in the cages. The breeding pair is extra, and always stays. */
   grown: RatCount;
+  /** Rare Show Rats grown/boxed from every SHOW_RAT_EVERY-th Premium Mix litter (#734) */
+  grownShow?: number;
+  boxedShow?: number;
+  fancyLitters?: number;
   /** Rats in boxes on the bottom shelf, ready to sell */
   boxed: RatCount;
   status: RatPenStatus;
 }
+
+export const SHOW_RAT_PRICE = 280;
+export const SHOW_RAT_EVERY = 4;
 
 export const RAT_PEN = {
   costClean: 1500,
