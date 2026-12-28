@@ -165,7 +165,7 @@ export const streetOrderPlayScenarios = [
 
       const late = takeOrder(h);
       collect(h, late);
-      late.remainingSec = 0.05;
+      late.remainingSec = -59.95;
       h.wait(0.2);
       expect(c.dirtyCash === cash - packageCost(late) && packageCost(late) < late.basePayDirty / 4, `owes the supplier ${packageCost(late)}`);
       expect(!h.sim.getLocalAgent().slots.includes(parcel(h, late)?.id ?? 'none') && log(h).includes('Too late'), 'told why');

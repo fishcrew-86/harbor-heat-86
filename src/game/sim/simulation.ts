@@ -825,6 +825,7 @@ export class GameSimulation {
     this.policeStop = null;
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = this.shovedUntil = 0;
     this.activeHeist = null;
+    this.freightLastIntegrity.clear();
     this.peakHeat = 0;
     this.suppressedAutoOpenTrunkId = null;
     this.players.clear();
@@ -5310,6 +5311,7 @@ export class GameSimulation {
   private readonly coolerKnocks = new KnockMeter();
   private readonly lootAdvice = new LootAdvice();
   private pendingSfx: string[] = [];
+  private freightLastIntegrity: Map<string, number> = new Map();
   private lastSpotterPinKey = '';
 
   /** Drain one-shot SFX ids queued during simulation steps (played by the render loop). */
@@ -5381,6 +5383,20 @@ export class GameSimulation {
         if (left < before) {
           this.pendingSfx.push('glass_rattle');
           this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(left)}% intact${steady}${worst}`, 'alert');
+        }
+      }
+    } else if (offer.cargo === 'fragile' || offer.cargo === 'hazard') {
+      for (const item of cargo) {
+        const integrity = Math.round(item.freightIntegrity ?? 100);
+        const prev = this.freightLastIntegrity.get(item.id) ?? 100;
+        if (integrity < prev) {
+          this.freightLastIntegrity.set(item.id, integrity);
+          this.sandbox.pushEvent(
+            offer.cargo === 'fragile'
+              ? `GLASS RATTLED! ${integrity}% intact — fragile cargo takes double damage.`
+              : `SOLVENTS SLOSHED! ${integrity}% intact${integrity < 75 ? ' — below 75% adds +1 Heat on delivery!' : ''}.`,
+            'alert'
+          );
         }
       }
     }
