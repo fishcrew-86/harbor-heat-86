@@ -85,7 +85,7 @@ export const playYourWayScenarios: PlayYourWayScenario[] = [
       const crates = sim.items.filter((it) => it.kind === 'smuggle_crate' && !it.consumed);
       expect(crates.length === 2, `expected 2 smuggle crates spawned, got ${crates.length}`);
 
-      const beforeDirty = sim.career.dirtyCash;
+      const beforeClean = sim.career.cleanCash;
       for (const crate of crates) {
         h.cheatTeleport(crate.pos.x + 0.8, crate.pos.z, crate.pos.y);
         h.press('interact');
@@ -96,8 +96,8 @@ export const playYourWayScenarios: PlayYourWayScenario[] = [
 
       const expectedPay = 2 * deliveryPay(run!.payPerCrate, 23);
       expect(
-        sim.career.dirtyCash === beforeDirty + expectedPay,
-        `expected curfew-scaled payout $${expectedPay}, got $${sim.career.dirtyCash - beforeDirty}`,
+        sim.career.cleanCash === beforeClean + expectedPay,
+        `expected curfew-scaled payout $${expectedPay}, got $${sim.career.cleanCash - beforeClean}`,
       );
       expect(!sim.career.activeSmuggleRun, 'completed smuggling run must clear activeSmuggleRun');
     },

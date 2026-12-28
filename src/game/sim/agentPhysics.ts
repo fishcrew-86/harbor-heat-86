@@ -287,7 +287,7 @@ export function tryToggleEnterExitVehicle(
 
   if (!best) return { action: 'none' };
   if (best.impounded) return { action: 'impounded', vehicle: best };
-  if (best.locked && best.ownerId && best.ownerId !== agent.id) {
+  if (best.locked && best.ownerId !== agent.id) {
     return { action: 'locked', vehicle: best };
   }
   // Bulk freight never rides in the cabin: it has to go in a van or truck trunk

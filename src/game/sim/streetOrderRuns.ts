@@ -205,10 +205,10 @@ export class StreetOrderRuns implements SimFeatureModule {
     if (!paid.ok) return;
     this.lateWarned.delete(order.id);
     this.remove(order);
-    sim.career.dirtyCash += paid.payoutDirty;
+    sim.career.cleanCash += paid.payoutDirty;
     this.repin();
     saveCareerToStorage(sim.career);
-    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}${late ? ' (late)' : ''}: +${money(paid.payoutDirty)} Dirty Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}`, 'success');
+    sim.sandbox.pushEvent(`${order.itemLabel} delivered to ${order.buyerName}${late ? ' (late)' : ''}: +${money(paid.payoutDirty)} Clean Cash${paid.curfewBonus ? ` (${CURFEW_BONUS}% curfew bonus included)` : ''}`, 'success');
   }
 
   /** What [E] does here for an order: hand over a package you have with you, or pick one up */
