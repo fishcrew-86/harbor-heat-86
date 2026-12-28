@@ -36,6 +36,7 @@ import { keepCockpitsDry } from './boatMesh';
 import { tunnelFootprints } from '../sim/belowGround';
 import { addTunnelArt, drawsTunnel } from './tunnelArt';
 import { buildTunnels, holesInPaint, openingEdges, roundOpenings } from './tunnelMeshes';
+import { createAgentRig } from './entityMeshes';
 import { sampleHeightfield, type Heightfield } from '../data/terrain';
 import { buildStreetDressing } from './streetDressing';
 import { lampPart, StreetArt } from './streetArt';
@@ -1187,6 +1188,17 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   if (city.terrain) {
     addHeightfield(root, city.terrain, city);
     if (city.tunnels) root.add((tunnels = buildTunnels(city.tunnels)));
+    // Visible Fence buyer NPC stationed at the underground tunnel Fence truck (#712)
+    if (city.placements.tunnel_truck) {
+      const site = city.sites.find((s) => s.id === city.placements.tunnel_truck!.siteId);
+      const node = site?.nodes[city.placements.tunnel_truck!.nodeId];
+      if (node) {
+        const buyer = createAgentRig(0x2a2420, 0x8f2d26);
+        buyer.root.position.set(node.x, node.baseY, node.z);
+        buyer.root.rotation.y = node.yaw ?? 0;
+        root.add(buyer.root);
+      }
+    }
   } else {
     const cityDepth = city.canalMinZ - (-city.worldHalfZ - 20);
     const cityGround = new THREE.Mesh(new THREE.BoxGeometry(fullW, 2.4, cityDepth), flatMat(0x9a9992, 0.94, 0.02));

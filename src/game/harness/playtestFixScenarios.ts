@@ -22,7 +22,7 @@ function armed(h: AgentHarness, kind: GunItemKind, count: number): void {
   const me = h.sim.getLocalAgent();
   for (const it of h.sim.items) if (it.holderId === me.id) it.consumed = true;
   me.slots = [null, null, null];
-  h.sim.career.dirtyCash = 100_000;
+  h.sim.career.cleanCash = 100_000;
   deliverFixture(h.sim, kind);
   me.activeSlot = me.slots.findIndex((id) => h.sim.items.find((i) => i.id === id)?.kind === kind);
   me.masked = true;
@@ -143,11 +143,12 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       car.isPersonalOwned = false;
       car.health = car.maxHealth * 0.5;
       expect(h.observe().prompt?.includes('to the Chop Shop'), `a gang/non-personal car is welcome: ${h.observe().prompt}`);
-      const before = h.sim.career.dirtyCash, pay = chopPay(car);
+      const { cleanCash, dirtyCash } = h.sim.career, pay = chopPay(car);
       const start = h.sim.city.spawns.find((s) => s.id === car.id)!;
       h.press('interact');
       expect(!h.sim.getLocalVehicle(), 'selling at the chop shop should eject the driver');
-      expect(pay > 0 && h.sim.career.dirtyCash === before + pay, `gang car payout ${h.sim.career.dirtyCash - before}, expected ${pay}`);
+      expect(pay > 0 && h.sim.career.cleanCash === cleanCash + pay, `gang car payout ${h.sim.career.cleanCash - cleanCash}, expected ${pay}`);
+      expect(h.sim.career.dirtyCash === dirtyCash, 'gang car sale should leave Dirty Cash unchanged');
       expect(h.observe().events.some((e) => e.includes('CHOP SHOP:')), 'chop shop sale event should fire');
       expect(h.sim.vehicles.includes(car), 'non-traffic car should respawn rather than be deleted');
       expect(Math.hypot(car.pos.x - start.x, car.pos.z - start.z) < 0.01, 'respawned car should return to its spawn point');

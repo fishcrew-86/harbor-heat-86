@@ -554,15 +554,15 @@ export const savedSessionScenarios = [
     p.walkTo(p.site('fence'));
     p.hold('cyber_stash', 2000);
     p.h.wait(6);
-    const before = p.career.dirtyCash;
+    const before = p.career.cleanCash;
     p.h.cheatStation('fence');
     p.h.wait(0.1);
     p.sim.screens.pressMain();
     p.h.wait(0.1);
-    const sold = p.career.dirtyCash;
+    const sold = p.career.cleanCash;
     expect(sold > before, `the fence should buy it (${p.events()})`);
     p.reload({ killed: true });
-    expect(p.career.dirtyCash === sold && !p.inHands().includes('cyber_stash'), 'sold means sold, even if the browser dies at once');
+    expect(p.career.cleanCash === sold && !p.inHands().includes('cyber_stash'), 'sold means sold, even if the browser dies at once');
 
     // a secret crate, taken and left in the street
     const secret = p.live('cyber_stash').find((i) => i.secretStashId)!;
