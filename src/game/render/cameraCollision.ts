@@ -1,6 +1,7 @@
 import type { CityConfig, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
-import { buildBridgeBarricadeColliders, querySupportSurface, type SolidBox } from '../sim/math';
+import { THICK } from '../data/parkingGarage';
+import { buildBridgeBarricadeColliders, querySupportSurface, rampProfile, type SolidBox } from '../sim/math';
 
 /** What the camera boom can collide with: static city solids, live vehicles and the ground height. */
 export interface CameraCollisionWorld {
@@ -20,6 +21,16 @@ export function buildCameraSlabColliders(city: CityConfig): SolidBox[] {
   const out: SolidBox[] = [];
   for (const d of city.decks) {
     out.push({ id: `${d.id}_slab`, minX: d.x - d.width / 2, maxX: d.x + d.width / 2, minY: d.topY - d.thickness, maxY: d.topY, minZ: d.z - d.depth / 2, maxZ: d.z + d.depth / 2 });
+  }
+  // a ramp with a lane under it, in level pieces: none of them reaches over the slope the car is on (#642)
+  for (const r of city.ramps) {
+    if (r.solidBase || !r.walled) continue;
+    const PIECES = 24, long = r.length / PIECES;
+    for (let i = 0; i < PIECES; i++) {
+      const along = (i + 0.5) * long - r.length / 2, x = r.x + r.dirX * along, z = r.z + r.dirZ * along;
+      const hx = (r.dirX ? long : r.width) / 2, hz = (r.dirX ? r.width : long) / 2, y = r.baseY + rampProfile(r, i / PIECES).rise;
+      out.push({ id: `${r.id}_slab_${i}`, minX: x - hx, maxX: x + hx, minY: y - THICK, maxY: y, minZ: z - hz, maxZ: z + hz });
+    }
   }
   for (const br of city.bridges) {
     if (br.topY - br.thickness <= br.groundY + 0.5) continue; // flush with the ground: nothing to be under

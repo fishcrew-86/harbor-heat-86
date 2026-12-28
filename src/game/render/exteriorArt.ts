@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BridgeDef, BuildingDef, CityConfig, DoorSide, RampDef, StreetGantryDef } from '../data/types';
+import { rampProfile } from '../sim/math';
 import { HIDEOUT_AREAS } from '../data/hideoutAreas';
 import { streetLayout } from '../data/streetLayout';
 import { ceilingOf } from '../data/walkIns';
@@ -1103,14 +1104,15 @@ function dressRamp(r: RampDef, out: Put[]): void {
     /** `t` metres up the ramp from its foot, `y` above its base */
     const put = (model: string, t: number, y: number, layer: Layer, tint?: Tint, scale?: [number, number, number], roll = 0) =>
       out.push({ model, layer, tint, matrix: at(cx + r.dirX * (t - r.length / 2), r.baseY + y, cz + r.dirZ * (t - r.length / 2), yaw, scale, roll) });
-    put('ex_ramp_side', 0, 0, 'far', wall, [r.length * rise, h, 1]);
-    put('ex_fascia', r.length / 2 + 0.2, h / 2 - 0.23, 'mid', { trim: mixed(r.color, 0xfff6e2, 0.7) }, [Math.hypot(r.length, h) - 1.2, 1, 2], slope * rise);
+    // these two are straight from end to end, so a ramp that eases in and out goes without
+    if (!r.ease) put('ex_ramp_side', 0, 0, 'far', wall, [r.length * rise, h, 1]);
+    if (!r.ease) put('ex_fascia', r.length / 2 + 0.2, h / 2 - 0.23, 'mid', { trim: mixed(r.color, 0xfff6e2, 0.7) }, [Math.hypot(r.length, h) - 1.2, 1, 2], slope * rise);
     const foot = (0.95 / h) * r.length;
     if (h > 1.6) put('ex_panel', (foot + r.length) / 2, 0, 'mid', { wall: 0x5b5a56 }, [r.length - foot, 0.6, 1]);
     const n = Math.max(1, Math.round((r.length - foot) / 3.6));
     for (let i = 0; i <= n; i++) {
       const t = Math.min(r.length - 0.3, foot + 0.6 + (i * (r.length - foot - 0.9)) / n);
-      const top = ((t - 0.25) / r.length) * h - 0.2;
+      const top = rampProfile(r, (t - 0.25) / r.length).rise - 0.2;
       put('ex_pier', t, 0, 'mid', pierTint, [1, top, 1]);
       if (top > 1.3) put('ex_pier_foot', t, 0, 'mid');
       if (i < n && top > 1.8) {
