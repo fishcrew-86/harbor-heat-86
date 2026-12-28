@@ -69,7 +69,9 @@ const spots: [number, number][] = [
   ...COLUMN_X.map((x): [number, number] => [x, HALL.z0 + EDGE]),
   // none in the middle, where a fast car runs wide
   ...COLUMN_X.filter((_, i) => i !== 2).map((x): [number, number] => [x, BAY_ROW]),
-  ...[RAMPS.north, mid(RAMPS.north, RAMPS.south), RAMPS.south].flatMap((z) => [MIDDLE.x0, MIDDLE.x1].map((x): [number, number] => [x, z])),
+  // at the ends of the ramps they stand back from the lane
+  ...[RAMPS.north, RAMPS.south].flatMap((z) => [MIDDLE.x0 + 1, MIDDLE.x1 - 1].map((x): [number, number] => [x, z])),
+  ...[MIDDLE.x0, MIDDLE.x1].map((x): [number, number] => [x, mid(RAMPS.north, RAMPS.south)]),
   ...COLUMN_X.map((x): [number, number] => [x, HALL.z1 - EDGE]),
 ];
 export const pillars: PillarDef[] = [0, 1].flatMap((floor) => spots.map(([x, z], i) => ({

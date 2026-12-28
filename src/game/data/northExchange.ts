@@ -239,7 +239,8 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
       { label: 'LOOKOUT  →', sublabel: 'TURN RIGHT AT THE CREST', pos: { x: 51, y: 6.3, z: SOUTH - 141 }, baseY: 4, yaw: 0, width: 4.8, color: '#20434b' },
       { label: 'HARBOR LOOKOUT', sublabel: 'ROOFTOP TERRACE', pos: { x: 59.5, y: 6.4, z: SOUTH - 141 }, baseY: 4, yaw: -Math.PI / 2, width: 5.2, color: '#20434b' },
       { label: 'STUNT DROP', sublabel: 'RECOVERY LANE BELOW', pos: { x: 36, y: 5.65, z: SOUTH - 144 }, baseY: 4, yaw: 0, width: 3.25, color: '#664121' },
-      { label: '↓  STREET EXIT', sublabel: 'EXCHANGE CROSS STREET', pos: { x: 68.9, y: 5.8, z: SOUTH - 124.7 }, baseY: 4, yaw: Math.PI, width: 4.2, color: '#20434b' },
+      // against the far rail, facing the cars that come across: at the ramp's mouth it hid them from the chase camera (#642)
+      { label: 'STREET EXIT  →', sublabel: 'EXCHANGE CROSS STREET', pos: { x: 71.3, y: 5.8, z: SOUTH - 130 }, baseY: 4, yaw: -Math.PI / 2, width: 4.2, color: '#20434b' },
       { label: 'ATM', sublabel: '24 HOUR CASH', pos: { x: 143.1, y: 2.75, z: SOUTH - 102.2 }, baseY: 0, yaw: 0, width: 1.5, color: '#1f5a3c' },
       { label: 'HARBOR LOOKOUT', sublabel: 'EXCHANGE ROOF TERRACE', pos: { x: 65, y: 5.65, z: SOUTH - 143.1 }, baseY: 4, yaw: 0, width: 4.4, color: '#5f462a' },
     ],
@@ -259,7 +260,7 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
       { id: 'exchange_green_west_bench', kind: 'table', x: 200, z: SOUTH - 102, baseY: 0.06, width: 2.8, depth: 0.65, height: 0.58, yaw: Math.PI / 2, color: 0x9d6541, solid: true },
       { id: 'exchange_green_east_bench', kind: 'table', x: 214, z: SOUTH - 102, baseY: 0.06, width: 2.8, depth: 0.65, height: 0.58, yaw: Math.PI / 2, color: 0x9d6541, solid: true },
       { id: 'exchange_connector_north_edge', kind: 'partition', x: 56, z: SOUTH - 139.8, baseY: 4, width: 4, depth: 0.14, height: 0.025, yaw: 0, color: 0xe7b849, solid: false },
-      { id: 'exchange_connector_south_edge', kind: 'partition', x: 56, z: SOUTH - 124.7, baseY: 4, width: 4, depth: 0.14, height: 0.025, yaw: 0, color: 0xe7b849, solid: false },
+      { id: 'exchange_roof_south_rail', kind: 'partition', x: 59.1, z: SOUTH - 124.25, baseY: 4, width: 2.2, depth: 0.5, height: 0.85, yaw: 0, color: 0x8a8883, solid: true },
       { id: 'exchange_cinema_planter', kind: 'planter', x: 66, z: SOUTH - 51.6, baseY: 0, width: 4.8, depth: 1.2, height: 1.1, yaw: 0, color: 0x9b695b, solid: true },
       { id: 'exchange_diner_planter', kind: 'planter', x: 20.5, z: SOUTH - 25, baseY: 0, width: 3.6, depth: 1.4, height: 1.05, yaw: 0, color: 0xa98563, solid: true },
       { id: 'exchange_roof_planter_west', kind: 'planter', x: 60.7, z: SOUTH - 141.5, baseY: 4, width: 4.2, depth: 1.2, height: 1.05, yaw: 0, color: 0x957965, solid: true },
@@ -274,6 +275,8 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
       // the lane swings wide from the ramp, over the connector and back to the street: walls only outside it (#642)
       { id: 'exchange_deck_sw', x: 33.5, z: SOUTH - 122.25, baseY: 4, height: 0.85, width: 7, depth: 0.5, color: 0x8a8883 },
       { id: 'exchange_deck_se', x: 50.5, z: SOUTH - 122.25, baseY: 4, height: 0.85, width: 7, depth: 0.5, color: 0x8a8883 },
+      { id: 'exchange_deck_se_end', x: 53.75, z: SOUTH - 123, baseY: 4, height: 0.85, width: 0.5, depth: 2, color: 0x8a8883 },
+      { id: 'exchange_connector_s', x: 56, z: SOUTH - 124.25, baseY: 4, height: 0.85, width: 4, depth: 0.5, color: 0x8a8883 },
       { id: 'exchange_deck_east', x: 53.75, z: SOUTH - 143, baseY: 4, height: 0.85, width: 0.5, depth: 5, color: 0x8a8883 },
       { id: 'exchange_deck_ne', x: 50, z: SOUTH - 145.75, baseY: 4, height: 0.85, width: 8, depth: 0.5, color: 0x8a8883 },
     ],

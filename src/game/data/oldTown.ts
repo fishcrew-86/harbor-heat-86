@@ -51,6 +51,9 @@ const south = deckZ + 12 - 0.2, north = deckZ - 12 + 0.2;
 const walls: ParapetDef[] = [
   wall('deck_s', garage.x - 12, garage.x + 12, south),
   wall('deck_nw', garage.x - 12, -306.5, north), wall('deck_ne', -299.5, garage.x + 12, north),
+  // the short sides beside the walkover, where the deck is wider than it
+  ...([['link_se', south, connector.z + 9], ['link_ne', connector.z - 9, north]] as const).map(([id, to, from]): ParapetDef => ({
+    ...wall(id, 0, 0, (from + to) / 2), x: garage.x - 12 + 0.2, width: 0.4, depth: Math.abs(to - from) + 0.4 })),
   wall('link_s', connector.x - 3, connector.x + 3, connector.z + 8.8), wall('link_n', connector.x - 3, connector.x + 3, connector.z - 8.8),
 ];
 const exitRoadNode = 'old_town_foundry_exit';
@@ -161,6 +164,8 @@ export function addOldTown(city: CityConfig): CityConfig {
         x: foundry.x + side * (laneWidth + 30) / 4, z: -71.25, baseY: roofY, height: 0.9, width: (30 - laneWidth) / 2, depth: 0.45, color: 0x7d776a })),
       { id: 'old_town_foundry_north_rail', kind: 'partition', yaw: 0, solid: true, x: foundry.x, z: -94.75, baseY: roofY, height: 0.9, width: 30, depth: 0.45, color: 0x7d776a },
     ],
+    // the ramp's mouth on Casting Street
+    kerbGates: [...(city.kerbGates ?? []), { axis: 'z', at: -263, from: laneZ - laneWidth / 2 - 1, to: laneZ + laneWidth / 2 + 1 }],
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
       { label: 'FOUNDRY GARAGE', sublabel: 'ROOF AND STREET EXIT', pos: { x: -267, y: 2.7, z: -89.6 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
       { label: 'FOUNDRY ROOF', sublabel: 'STRAIGHT ACROSS WALKOVER', pos: { x: -315, y: 7.45, z: -92.4 }, baseY: roofY, yaw: Math.PI / 2, width: 4.6, color: '#694732' },
