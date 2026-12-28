@@ -154,6 +154,15 @@ const NAME_SHIFTS = [0, -8, 8, -16, 16, -24, 24]
   .sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 type Rect = { left: number; right: number; top: number; bottom: number };
 const overlaps = (taken: Rect[], r: Rect) => taken.some((t) => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top);
+/** Whether the line from (x1, y1) to (x2, y2) crosses the box, sampled every 3 px */
+function segmentHitsRect(x1: number, y1: number, x2: number, y2: number, r: Rect): boolean {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
+  for (let i = 0; i <= steps; i++) {
+    const x = x1 + (x2 - x1) * i / steps, y = y1 + (y2 - y1) * i / steps;
+    if (x > r.left && x < r.right && y > r.top && y < r.bottom) return true;
+  }
+  return false;
+}
 
 const CORNER_SIZE = { w: 256, h: 216 };
 const CORNER_CSS_MAX = 230;
@@ -1026,12 +1035,16 @@ export class GpsMinimap {
         tag(at.x - w / 2, head - 30 - h), tag(at.x - w / 2, at.y + 22), tag(at.x + 30, head - h / 2), tag(at.x - 30 - w, head - h / 2),
         tag(at.x - w / 2, head - 50 - h), tag(at.x - w / 2, at.y + 42),
       ].filter((t) => t.left >= 2 && t.top >= 2 && t.right <= width - 2 && t.bottom <= height - 2);
-      const best = around.find((t) => !overlaps(taken, t)) ?? around[0];
+      // a tag further out has a line to its pin, and that line should not run through other text either
+      // (text the pin itself already sits on can't be helped)
+      const far = (t: Rect) => Math.hypot((t.left + t.right) / 2 - at.x, (t.top + t.bottom) / 2 - head) > w / 2 + 16;
+      const lineClear = (t: Rect) => !far(t) || !taken.some((r) => !(at.x > r.left && at.x < r.right && head > r.top && head < r.bottom) && segmentHitsRect(at.x, head, (t.left + t.right) / 2, (t.top + t.bottom) / 2, r));
+      const best = around.find((t) => !overlaps(taken, t) && lineClear(t)) ?? around.find((t) => !overlaps(taken, t)) ?? around[0];
       taken.push({ left: at.x - 9, right: at.x + 9, top: head - 9, bottom: at.y });
       if (best) {
         taken.push(best);
         const cx = (best.left + best.right) / 2, cy = (best.top + best.bottom) / 2;
-        if (Math.hypot(cx - at.x, cy - head) > w / 2 + 16) {
+        if (far(best)) {
           ctx.beginPath();
           ctx.moveTo(at.x, head);
           ctx.lineTo(cx, cy);
