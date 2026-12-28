@@ -76,6 +76,12 @@ export const UTILITY_TOOL_SHOP: Record<
     costClean: 900,
     description: "Cuts a store's alarm wires at the alarm box, if you can find it.",
   },
+  crowbar: {
+    label: 'Crowbar',
+    costDirty: 90,
+    costClean: 90,
+    description: 'Pries open locked cash registers fast — loud enough for bystanders outside to hear and sets off alarms.',
+  },
 };
 
 /** Money printers (ADR-019), all priced in Dirty Cash. `floorOnly` ones are too big for the workbench. */

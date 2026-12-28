@@ -13,6 +13,7 @@ import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../mod
 import { cashInCarriedItems } from './itemSystem';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
+import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
 
 /**
  * Item screens (#542): every usable thing in the world opens its own screen with [E]. [E] again does the screen's
@@ -20,7 +21,7 @@ import { repairCost, type GameSimulation, type PrinterCard } from './simulation'
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk';
 
 export interface Station {
   id: StationId;
@@ -78,7 +79,7 @@ const SELLABLE = ['cyber_stash', 'lab_sample'] as const;
 const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
-  fence: 'Fence', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
+  fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -163,6 +164,18 @@ export class ItemScreens {
       const fenceDesk = sim.city.props.find((p) => p.id === 'fnc_desk');
       if (!fenceDesk) add('fence', 'fence', me.pos, false);
       else if (flat(me.pos, fenceDesk) <= 4.6) add('fence', 'fence', { x: fenceDesk.x, z: fenceDesk.z }, false);
+    }
+    if (sim.city.placements.tunnel_truck) {
+      const at = resolveCityPlacementVec3(sim.city, 'tunnel_truck');
+      if (flat(me.pos, at) < 4.2 && Math.abs(me.pos.y - at.y) < 2.5) {
+        add('fence', 'tunnel_truck', at, false, 'Tunnel Fence Truck');
+      }
+    }
+    if (sim.city.placements.casino_counter) {
+      const at = resolveCityPlacementVec3(sim.city, 'casino_counter');
+      if (me.insideBuildingId === sim.city.placements.casino_counter.siteId && flat(me.pos, at) < 4.5 && Math.abs(me.pos.y - at.y) < 2.5) {
+        add('casino', 'casino', at, false, 'Pierlight Casino Table');
+      }
     }
     const score = (s: Station) => s.aim * 1.5 - s.d / 3;
     return found.sort((a, b) => score(b) - score(a));
@@ -299,7 +312,7 @@ export class ItemScreens {
         const left = Math.max(0, FRONT_DAILY_LAUNDER_CAP - (c.launderedTodayByFront[def.id] ?? 0));
         const refuses = c.heat >= FRONT_REFUSES_AT_HEAT;
         const amount = Math.min(c.dirtyCash, left);
-        const dirtyPrice = c.ownedFrontIds.length ? null : def.costClean * FIRST_FRONT_DIRTY_MULTIPLIER;
+        const dirtyPrice = null;
         view.front = {
           def, owned, left, refuses, dirtyPrice, inSafe: cashInFrontSafe(c, def.id), secLeft: launderSecLeft(c, def.id),
           raided: c.activeRaid?.frontId === def.id,
@@ -310,10 +323,8 @@ export class ItemScreens {
             refuses ? 'Too hot. Lose the cops first' : !left ? 'Full for today. Come back tomorrow' : !amount && 'No Dirty Cash on you');
         } else {
           const clean = c.cleanCash + c.bankCash >= def.costClean;
-          const dirty = !clean && dirtyPrice !== null && c.dirtyCash >= dirtyPrice;
-          main('buy', dirty ? `Buy · ${usd(dirtyPrice!)} Dirty` : `Buy · ${usd(def.costClean)} Clean`,
-            !clean && !dirty && (dirtyPrice !== null ? 'Not enough Clean or Dirty Cash' : 'Not enough Clean Cash'),
-            dirty ? 'dirty' : 'clean');
+          main('buy', `Buy · ${usd(def.costClean)} Clean`,
+            !clean && 'Not enough Clean Cash — clean Dirty Cash at the Casino first', 'clean');
         }
         break;
       }
@@ -330,7 +341,12 @@ export class ItemScreens {
       case 'fence': {
         view.goods = this.goods(me).map((i) => ({ label: i.label, value: i.value }));
         const total = view.goods.reduce((n, g) => n + g.value, 0);
-        main('sell', total ? `Sell for ${usd(total)}` : 'Sell', !total && 'Nothing to sell in your hands');
+        main('sell', total ? `Sell for ${usd(total)} Clean` : 'Sell', !total && 'Nothing to sell in your hands');
+        break;
+      }
+      case 'casino': {
+        const defaultBet = CASINO_BETS[0];
+        main('bet', `Bet ${usd(defaultBet)} Dirty`, c.dirtyCash < defaultBet && `Need ${usd(defaultBet)} Dirty Cash`, String(defaultBet));
         break;
       }
       case 'precinct': {
@@ -497,15 +513,19 @@ export class ItemScreens {
           me.slots[idx] = null;
           item.holderId = null;
           item.consumed = true;
-          c.dirtyCash += item.value;
+          c.cleanCash += item.value;
           saveCareerToStorage(c);
-          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} for +${usd(item.value)} Dirty Cash`, 'success');
+          return sim.sandbox.pushEvent(`FENCE PAID: Sold ${ITEM_TEMPLATES[item.kind]?.shortLabel ?? item.label} for +${usd(item.value)} Clean Cash`, 'success');
         }
         const res = cashInCarriedItems(me, sim.items, [...SELLABLE]);
         if (!res.total) return sim.sandbox.pushEvent('The Fence buys Tech Crates and Sample Cases. Bring some.', 'info');
-        c.dirtyCash += res.total;
+        c.cleanCash += res.total;
         saveCareerToStorage(c);
-        return sim.sandbox.pushEvent(`FENCE PAID: Sold ${res.cashedIn.length} item(s) for +${usd(res.total)} Dirty Cash`, 'success');
+        return sim.sandbox.pushEvent(`FENCE PAID: Sold ${res.cashedIn.length} item(s) for +${usd(res.total)} Clean Cash`, 'success');
+      }
+      case 'casino:bet': {
+        const res = gambleDirtyCash(c, Number(key));
+        return sim.sandbox.pushEvent(res.msg, !res.ok ? 'alert' : res.won ? 'gold' : 'info');
       }
 
       case 'trunk:load': this.put = true; return sim.transferTrunkItem(open.ref, 'load', key);
