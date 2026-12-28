@@ -17,6 +17,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { PREVIEW_SEC, previewEngine } from './engineAudio';
 import { FISHING_SFX } from './fishingSounds';
 import { FOOTSTEP_PREVIEWS, FOOTSTEP_SFX } from './footstepSounds';
+import { FRIEND_STEP_PREVIEWS } from './friendStepPreviews';
 import { GUN_SFX } from './gunSounds';
 import { HEIST_SFX } from './heistSounds';
 import { MASK_SFX } from './maskSounds';
@@ -283,6 +284,7 @@ export const SFX_BANK: Record<string, SfxDef> = {
   ...MASK_SFX,
   ...FOOTSTEP_SFX,
   ...FOOTSTEP_PREVIEWS,
+  ...FRIEND_STEP_PREVIEWS,
   hit_marker: {
     description: 'Hit confirmation tick when a shot lands on a person',
     durationSec: 0.12,

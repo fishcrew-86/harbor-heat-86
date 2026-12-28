@@ -1,5 +1,6 @@
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
 import type { AgentState, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import { WALK_PHASE_PER_M } from '../sim/agentPhysics';
 import { followMaskUp } from '../sim/maskUp';
 import type { PeerStatePacket } from './roomSync';
 
@@ -115,7 +116,9 @@ export function stepRemotePeerMotion(
     motion.yaw = lerpAngle(motion.yaw, target.yaw, yawT);
     motion.pitch += (peer.pitch - motion.pitch) * yawT;
     motion.roll += (peer.roll - motion.roll) * yawT;
-    const stepSpeed = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
+    // what the smoothing moved them this frame: the gap still to go is about a packet's travel, and over one frame it
+    // read as 15 m/s at 60 fps and 30 at 144, a sprinting walk cycle and a burst of steps (#755)
+    const stepSpeed = (Math.hypot(dx, dz) * posT) / Math.max(dt, 1e-4);
     const targetSpeed = Math.max(Math.abs(peer.speed), stepSpeed * 0.5);
     motion.smoothedSpeed += (targetSpeed - motion.smoothedSpeed) * posT;
   }
@@ -127,7 +130,7 @@ export function stepRemotePeerMotion(
   }
   motion.maskUp = followMaskUp(motion.maskUp, peer.maskUp, dt);
   if (dt > 0 && !peer.inVehicle && motion.smoothedSpeed > 0.25) {
-    motion.walkPhase += dt * motion.smoothedSpeed * 1.6;
+    motion.walkPhase += dt * motion.smoothedSpeed * WALK_PHASE_PER_M; // as their own game runs it
   }
 }
 
