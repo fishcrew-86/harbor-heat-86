@@ -565,7 +565,7 @@ export function dressArmoredDepot(group: THREE.Group): void {
   box(steel, 3.34, 0.1, 2.94, 7.5, 1.5, 33.8); // window sill trim
   box(steel, 3.34, 0.1, 2.94, 7.5, 2.46, 33.8); // window header trim
   box(std(0xf59e0b, 0.25, 0.1), 0.34, 0.22, 0.34, 7.5, 3.2, 33.8); // amber roof beacon
-  decal('SECURITY', '#f1efe8', 2.4, 0.45, 7.5, 35.22, Math.PI);
+  sign('SECURITY', 'HARBORLINE', 2.9, 0.62, 7.5, 2.78, 35.57, 0);
   // the dumpster by the dock: a lid, ribs and wheels
   box(std(0x2d5a76, 0.6, 0.2), 3.3, 0.1, 1.7, 8, 1.56, 13.2);
   for (const x of [6.8, 8, 9.2]) box(std(0x2d5a76, 0.6, 0.2), 0.1, 1.3, 1.65, x, 0.8, 13.2);
