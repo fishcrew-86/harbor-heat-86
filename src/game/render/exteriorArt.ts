@@ -707,7 +707,7 @@ function dressLandmark(kind: Landmark, b: BuildingDef, walls: Map<DoorSide, Wall
     const stone = { trim: 0xe6dfcd };
     for (const w of all) {
       const ns = w.side === 'north' || w.side === 'south';
-      const cols = ns ? [-11.5, -5.8, 5.8, 11.5] : w.side === 'west' ? [-6.5, 0, 6.5] : [-6.5, 6.5];
+      const cols = ns ? [-11.5, -5.8, 5.8, 11.5] : w.side === 'west' ? [-6.5, 0, 6.5] : [-6.5, 0];
       const north = w.side === 'north';
       for (const u of cols) w.put('ex_civic_surround', u, 3.2, 'mid', stone);
       const edge = w.len / 2 - 0.5;
@@ -1298,6 +1298,12 @@ export function dressExteriors(root: THREE.Object3D, city: CityConfig, built: re
         const off = px * nx + pz * nz;
         const u = px * nz - pz * nx;
         if (off > -0.3 && off < 1.1 && Math.abs(u) < w.len / 2) w.take([u - 0.9, u + 0.9, 0, 1.8]);
+      }
+      const bay = b.interior?.dressing === 'walk_in' && b.interior.dockSide === w.side ? b.interior.doorSizes?.[w.side] : undefined;
+      if (bay) { // a walk-in's garage door, and room for its buttons
+        const [nx, nz] = NORMAL[w.side];
+        const u = (b.interior!.doorOffsets?.[w.side] ?? 0) * (nz - nx);
+        w.take([u - bay.width / 2 - 1.1, u + bay.width / 2 + 1.1, 0, bay.height + 0.4]);
       }
       if (style === 'house' || style === 'unit' || landmark) continue;
       if (style === 'tower') w.take([-w.len / 2, w.len / 2, 0, 7]);

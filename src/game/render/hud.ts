@@ -1,3 +1,6 @@
+import './gpsMinimap.css';
+import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
+import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
@@ -9,6 +12,7 @@ import type { FleetContract } from '../data/types';
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
 import { type TaxiAction } from '../sim/taxi';
 import type { StreetOrderAction } from '../sim/streetOrderRuns';
+import { parcelIsPinned, parcelStep } from '../sim/storeParcel';
 import { streetOrderQuote } from '../sim/streetOrders';
 import { launderTimeLeft } from '../modes/frontSafe';
 import { crewMarkers } from './crewMarkers';
@@ -27,6 +31,7 @@ import type {
   UtilityToolId,
   PrinterStatus,
 } from '../data/types';
+import { computeCargoLoadRatio, computePlaneCargoFactors } from '../sim/cargoWeight';
 import { cardShowsSmuggleRun } from '../sim/jobCard';
 import { STALL_SPEED } from '../sim/planePhysics';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
@@ -222,6 +227,7 @@ export class GameHUD {
   private topLeft: HTMLDivElement;
   private topRight: HTMLDivElement;
   private bottomLeft: HTMLDivElement;
+  readonly gpsCorner = document.createElement('div');
   private bottomRight: HTMLDivElement;
   private promptEl: HTMLDivElement;
   private printerCardEl = document.createElement('div');
@@ -231,6 +237,10 @@ export class GameHUD {
   private hurts: number | undefined;
   private keyHints: HTMLDivElement;
   private helpModal: HTMLDivElement;
+  private tipToastEl: HTMLDivElement;
+  private tooltips = new ControlTooltipTracker();
+  private lastTipSig = '';
+  private hudStartMs = performance.now();
   public readonly phone: BurnerPhone;
   private phoneModal: HTMLDivElement;
   /** What a usable item opens with [E] (#542) */
@@ -341,7 +351,9 @@ export class GameHUD {
     // Bottom-Right: Speedometer / Vehicle Class / Trunk / Chassis
     this.bottomRight = document.createElement('div');
     this.bottomRight.className = 'sr-panel sr-bottom-right';
-    this.root.appendChild(this.bottomRight);
+    this.gpsCorner.className = 'sr-gps-corner';
+    this.gpsCorner.appendChild(this.bottomRight);
+    this.root.appendChild(this.gpsCorner);
 
     // === 1980s BRICK PHONE [P] ===
     this.phoneModal = document.createElement('div');
@@ -396,11 +408,29 @@ export class GameHUD {
     this.root.appendChild(this.debugBar);
 
     // === CONTROLS HELP [H] ===
+    const groupById = (id: string) => CONTROL_GROUPS.find((g) => g.id === id)?.rows ?? [];
+    const renderKeys = (keys: string[]) => keys.map((k) => `<kbd class="sr-help-kbd">${esc(k)}</kbd>`).join('');
+    const renderRows = (rows: readonly ControlRow[]) =>
+      rows.map((r) => `<div class="sr-help-row"><span class="sr-help-keys">${renderKeys(r.keys)}</span><span class="sr-help-does">${esc(r.does)}</span></div>`).join('');
+    const card = (title: string, accent: string, rows: readonly ControlRow[], extra = '') =>
+      `<section class="sr-help-card" style="--card-accent:${accent}"><div class="sr-help-card-title">${title}</div>${renderRows(rows)}${extra}</section>`;
+    const vehicleExtras = `
+      <div class="sr-help-sub">BOAT &amp; PLANE</div>
+      ${renderRows([
+        { keys: ['W', 'S'], does: 'Boat throttle/reverse · Plane engine power' },
+        { keys: ['↑', '↓'], does: 'Plane pitch (or move mouse)' },
+        { keys: ['Space'], does: 'Boat tight turn · Plane wheel brakes' },
+        { keys: ['G'], does: 'Plane: drop smuggling crate' },
+      ])}
+    `;
     this.helpModal = document.createElement('div');
     this.helpModal.className = 'sr-modal sr-help';
     this.helpModal.style.display = 'none';
     this.helpModal.innerHTML = `
-      <div class="sr-modal-head"><span>HARBOR HEAT '86 // FIELD MANUAL</span><button class="sr-btn sr-btn-sm" id="sr-help-close">CLOSE [H]</button></div>
+      <div class="sr-modal-head">
+        <span class="sr-help-title"><span>HARBOR HEAT '86 // FIELD MANUAL</span><span class="sr-help-tag">CONTROLS</span></span>
+        <button class="sr-btn sr-btn-sm" id="sr-help-close">CLOSE [H]</button>
+      </div>
       <div class="sr-help-gfx">
         <span class="sr-help-gfx-lbl">GRAPHICS</span>
         <div class="sr-help-gfx-btns">
@@ -410,23 +440,17 @@ export class GameHUD {
         </div>
         <span class="sr-help-gfx-meta" id="sr-help-gfx-meta">-- FPS · AUTO</span>
       </div>
-      <div class="sr-help-grid">
-        <div><b>W / S / A / D</b></div><div>Drive / Steer · On foot: Walk + Strafe, Mouse to look (click the game once to capture the mouse, on foot and driving; Esc to release)</div>
-        <div><b>ALT (hold)</b></div><div>Driving: look around with the mouse; let go and the camera swings back behind the car</div>
-        <div><b>F11</b></div><div>Full screen: keeps browser shortcuts (Ctrl+W, Alt, Tab) out of the game. Hold Esc to leave</div>
-        <div><b>SPACE / SHIFT</b></div><div>Handbrake Drift (Shift does nothing in a car) · On foot: Jump / Sprint</div>
-        <div><b>Left / Right Mouse</b></div><div>On foot: Fire the gun in hand, hold for automatics (draws it from another slot) / Hold to Aim over the shoulder</div>
-        <div><b>R / Q</b></div><div>On foot with a gun: Reload / Fit or remove its suppressor</div>
-                <div><b>E</b></div><div>Interact: Enter / Exit Vehicle, Rear Trunk, Pick Up, Heist, Chop Shop, Recycling, and every item or counter you can use. Press [E] again for its main button, Esc to close</div>
-        <div><b>Flying a plane</b></div><div>W / S: Throttle · A / D: Bank · Up / Down arrows or Mouse: Pitch · G: Air-drop</div>
-        <div><b>G</b></div><div>Drop / Toss held item</div>
-        <div><b>T</b></div><div>Hand Off held item to a nearby driver</div>
-        <div><b>X</b></div><div>Hold to mask up for weapons and heists. Remove inside your hideout.</div>
-        <div><b>P / M / B</b></div><div>Burner Phone [P] · GPS World Map [M] · Place hideout items [B]</div>
-        <div><b>1 / 2 / 3 · C / R</b></div><div>Switch Hand Slots · Camera Mode · Recover (when Heat = 0)</div>
-        <div><b>, / .</b></div><div>In a vehicle: Previous / Next radio station. Volume is on the phone, under Radio</div>
+      <div class="sr-help-cards">
+        <div class="sr-help-col">
+          ${card('ON FOOT', '#ffd23f', groupById('foot'))}
+          ${card('HIDEOUT &amp; PLACING', '#5be9c8', groupById('place'))}
+        </div>
+        <div class="sr-help-col">
+          ${card('DRIVING &amp; VEHICLES', '#5ad8ff', groupById('car'), vehicleExtras)}
+          ${card('MENUS &amp; CAMERA', '#f9a8d4', groupById('any'))}
+        </div>
       </div>
-      <div class="sr-help-tip">TIP: Cross any GREEN-gantry City Exit Bridge back into Outskirts to clear Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (East Waterfront)!</div>
+      <div class="sr-help-tip"><b>FIELD TIP:</b> Cross any GREEN-gantry City Exit Bridge into the Outskirts to cool off Heat, or launch a fast Coupe off the Secret Canal Stunt Crossing (Neon Pier Docks, the star on your map).</div>
     `;
     this.root.appendChild(this.helpModal);
     this.helpModal.querySelector('#sr-help-close')?.addEventListener('click', () => this.toggleHelp());
@@ -437,6 +461,12 @@ export class GameHUD {
         if (id) callbacks.onSetQuality?.(id);
       });
     });
+
+    // === FIRST-TIME CONTEXTUAL CONTROL TOOLTIP ===
+    this.tipToastEl = document.createElement('div');
+    this.tipToastEl.className = 'sr-tip-toast';
+    this.tipToastEl.style.display = 'none';
+    this.root.appendChild(this.tipToastEl);
   }
 
   public setGraphicsQuality(id: QualityPresetId, tag?: string): void {
@@ -465,6 +495,11 @@ export class GameHUD {
 
   public setMapOpen(open: boolean): void {
     this.mapOpen = open;
+    if (open) this.tooltips.markSeen('map');
+  }
+
+  public markControlTipSeen(id: ControlTipId): void {
+    this.tooltips.markSeen(id);
   }
 
   public setVisible(visible: boolean): void {
@@ -482,6 +517,7 @@ export class GameHUD {
   public toggleHelp(force?: boolean): void {
     this.helpVisible = force ?? !this.helpVisible;
     if (this.helpVisible) {
+      this.tooltips.markSeen('help');
       this.togglePhone(false);
       this.callbacks.onScreen('close', '');
     }
@@ -499,6 +535,7 @@ export class GameHUD {
   public togglePhone(force?: boolean): void {
     this.phoneOpen = force !== undefined ? force : !this.phoneOpen;
     if (this.phoneOpen) {
+      this.tooltips.markSeen('phone');
       this.toggleHelp(false);
       this.callbacks.onScreen('close', '');
     }
@@ -584,6 +621,7 @@ export class GameHUD {
     const run = snap.career.activeSmuggleRun;
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
+    const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
     if (street) {
       objKicker = `ORDER · ${launderTimeLeft(street.remainingSec)}`;
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
@@ -628,6 +666,12 @@ export class GameHUD {
     } else if (this.deliveryBeat) {
       objKicker = 'FREIGHT';
       objMain = this.deliveryBeat === 'unloading' ? 'Unloading…' : '<b>Delivered</b>';
+      objTone = 'job';
+    } else if (parcel) {
+      // a laptop order on its way home (#672)
+      objKicker = `YOUR ORDER${parcel.car ? ` · IN YOUR ${parcel.car.toUpperCase()}` : ''}`;
+      objMain = `${esc(parcel.text)} <b>${esc(parcel.spot)}</b>`;
+      objSub = `${esc(parcel.name)}${snap.career.order?.illicit ? ' · illicit' : ''}`;
       objTone = 'job';
     } else if (wp) {
       objKicker = 'WAYPOINT';
@@ -716,7 +760,7 @@ export class GameHUD {
     const safe = [`<span class="sr-safe-clean">BANK $${snap.career.bankCash.toLocaleString()}</span>`];
     const openStash = stashInTheOpen(snap.career, this.city);
     const hiddenStash = snap.career.safeDirtyCash;
-    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">SAFE $${hiddenStash.toLocaleString()}</span>`);
+    if (hiddenStash > 0) safe.push(`<span class="sr-safe-dirty">HIDDEN $${hiddenStash.toLocaleString()}</span>`);
 
     const walletKey = `${snap.career.cleanCash}|${snap.career.dirtyCash}|${snap.career.bankCash}|${hiddenStash}|${openStash}|${debt}`;
     if (this.walletKey && (this.walletKey !== walletKey || this.cashDisplayHold.clean || this.cashDisplayHold.dirty)) this.walletOpenUntil = now + 4000;
@@ -819,7 +863,7 @@ export class GameHUD {
       const kmh = Math.round(Math.abs(v.speed) * 3.6);
       const gearLabel = v.gear === -1 ? 'R' : String(v.gear);
       const hpPct = Math.round((v.health / v.maxHealth) * 100);
-      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED + 3;
+      const stalling = spec.air && !v.disabled && !v.grounded && v.speed < STALL_SPEED * computePlaneCargoFactors(computeCargoLoadRatio(v)).stallSpeedScale + 3; // a load stalls sooner
       this.bottomRight.style.display = 'block';
       this.bottomRight.className = 'sr-panel sr-bottom-right';
       setHtml(this.bottomRight, `
@@ -844,6 +888,27 @@ export class GameHUD {
     // Live-refresh modals whenever state changes
     if (this.phoneOpen) this.phone.update(snap);
     this.screens.update(snap);
+
+    // First-time contextual control tooltip (never overlaps modals/map/screens)
+    const tipBlocked = this.helpVisible || this.phoneOpen || this.mapOpen || Boolean(snap.screen) || !snap.localAgent.alive || Boolean(snap.contextPrompt?.startsWith('PLACEMENT MODE:'));
+    const nowSec = Math.max(0, (now - this.hudStartMs) / 1000);
+    const tip = this.tooltips.update(snap, nowSec, tipBlocked);
+    const tipSig = tip ? tip.id : '';
+    if (tipSig !== this.lastTipSig) {
+      this.lastTipSig = tipSig;
+      if (tip) {
+        const keyHtml = tip.keys.map((k) => `<kbd class="sr-tip-kbd">${esc(k)}</kbd>`).join('');
+        this.tipToastEl.innerHTML = `<span class="sr-tip-keys">${keyHtml}</span><span class="sr-tip-body"><b>${esc(tip.title)}</b><small>${esc(tip.detail)}</small></span><button type="button" class="sr-tip-close" aria-label="Dismiss tip">&times;</button>`;
+        this.tipToastEl.querySelector('.sr-tip-close')?.addEventListener('click', () => {
+          this.tooltips.dismissActive(Math.max(0, (performance.now() - this.hudStartMs) / 1000));
+          this.lastTipSig = '';
+          this.tipToastEl.style.display = 'none';
+        });
+        this.tipToastEl.style.display = 'flex';
+      } else {
+        this.tipToastEl.style.display = 'none';
+      }
+    }
   }
 
   /** Heading tape: ±75° of ticks around the current heading, with the objective as a large chevron (clamped to the edge when outside the tape). */
@@ -956,9 +1021,8 @@ export class GameHUD {
     const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? bottom : top) - cy) / uy : Infinity;
     const t = Math.min(tx, ty);
     const px = cx + ux * t;
-    const map = host.querySelector('.sr-gps') as HTMLElement | null;
-    const mapRect = map && !map.hidden ? map.getBoundingClientRect() : new DOMRect(-1000, -1000, 0, 0);
-    const py = clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), mapRect);
+    const corner = this.gpsCorner.getBoundingClientRect();
+    const py = clearOfPanels(px, cy + uy * t, this.topRight.getBoundingClientRect(), corner);
     const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
     this.edgeArrow.classList.remove('sr-edge-pin', 'sr-edge-side', 'sr-edge-pulse');
     this.edgeArrow.style.removeProperty('--pin-scale');
@@ -1109,7 +1173,13 @@ export class GameHUD {
       .sr-slot-num { flex: 0 0 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; border-radius: 2px; background: rgba(255,255,255,0.12); color: var(--hh-ink); font: 700 9.5px/1 var(--hh-ui); }
       .sr-slot-active .sr-slot-num { background: var(--hh-gold); color: #161820; }
 
-      .sr-bottom-right { bottom: 12px; right: 14px; width: 196px; padding: 5px 8px; }
+      .sr-gps-corner {
+        position: absolute; bottom: 12px; right: 14px;
+        display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+        pointer-events: none;
+      }
+      .sr-gps-corner .sr-gps { pointer-events: auto; }
+      .sr-bottom-right { position: relative; width: clamp(196px, 17vw, 230px); padding: 5px 8px; }
       .sr-bottom-right.sr-hp-only { width: 156px; padding: 4px 8px; }
       .sr-veh-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 2px; font: 700 10px/1 var(--hh-ui); letter-spacing: 0.06em; color: var(--hh-dim); text-transform: uppercase; white-space: nowrap; }
       .sr-veh-cap { color: var(--hh-cyan); }
@@ -1183,17 +1253,39 @@ export class GameHUD {
       .sr-kbd-big { font-size: 15px !important; min-width: 24px !important; padding: 3px 7px 4px !important; margin-right: 6px !important; }
       @media (max-width: 960px) {
         .sr-radio { left: 14px !important; top: auto !important; bottom: 128px; transform: none !important; max-width: calc(100vw - 48px - max(112px, 17vw)); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
-        .sr-modal.sr-help { width: min(490px, 96vw); max-height: 97vh; overflow: auto; z-index: 3; }
-        .sr-modal .sr-help-grid { grid-template-columns: 100px 1fr; }
+        .sr-modal.sr-help { width: min(760px, 96vw); max-height: 95vh; overflow: auto; z-index: 3; }
       }
-      .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 10px; letter-spacing: 0.1em; }
-      .sr-help { width: 490px; }
-      .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin-bottom: 10px; background: rgba(255,255,255,0.06); border-left: 3px solid var(--hh-cyan); }
-      .sr-help-gfx-lbl { font: 700 11px/1 var(--hh-label); letter-spacing: 0.12em; color: #ddd2ea; }
+      @media (max-width: 760px) {
+        .sr-help-cards { grid-template-columns: 1fr !important; }
+      }
+      .sr-modal-head { display: flex; justify-content: space-between; align-items: center; font: 700 13px/1.2 var(--hh-label); color: var(--hh-gold); margin-bottom: 6px; letter-spacing: 0.1em; }
+      .sr-help { width: min(880px, 95vw); max-height: calc(100vh - 20px); overflow-y: auto; padding: 11px 15px; }
+      .sr-help-title { display: inline-flex; align-items: center; gap: 8px; }
+      .sr-help-tag { font: 700 9.5px/1 var(--hh-label); letter-spacing: 0.14em; color: #161820; background: var(--hh-gold); padding: 2px 5px; }
+      .sr-help-gfx { display: flex; align-items: center; gap: 8px; padding: 5px 9px; margin-bottom: 7px; background: rgba(255,255,255,0.05); border-left: 3px solid var(--hh-cyan); }
+      .sr-help-gfx-lbl { font: 700 10.5px/1 var(--hh-label); letter-spacing: 0.12em; color: #ddd2ea; }
       .sr-help-gfx-btns { display: flex; gap: 4px; }
-      .sr-help-gfx-meta { margin-left: auto; font: 700 11px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-cyan); white-space: nowrap; }
-      .sr-help-grid { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 12.5px; color: #fdf3e7; }
-      .sr-help-tip { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.12); font-size: 12px; color: #fcd34d; line-height: 1.4; }
+      .sr-help-gfx-meta { margin-left: auto; font: 700 10.5px/1 var(--hh-label); letter-spacing: 0.08em; color: var(--hh-cyan); white-space: nowrap; }
+      .sr-help-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .sr-help-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+      .sr-help-card { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.09); border-top: 2px solid var(--card-accent, var(--hh-gold)); padding: 6px 10px; }
+      .sr-help-card-title { font: 700 10px/1 var(--hh-label); letter-spacing: 0.15em; color: var(--card-accent, var(--hh-gold)); margin-bottom: 4px; }
+      .sr-help-sub { font: 700 9.5px/1 var(--hh-label); letter-spacing: 0.13em; color: rgba(255,255,255,0.62); margin: 6px 0 3px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.08); }
+      .sr-help-row { display: grid; grid-template-columns: 102px 1fr; align-items: center; gap: 8px; padding: 1.5px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+      .sr-help-row:last-child { border-bottom: 0; }
+      .sr-help-keys { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+      .sr-help-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 19px; padding: 1px 4.5px; font: 700 9.5px/1.1 var(--hh-ui); color: #fff4cc; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.24); border-bottom: 2px solid rgba(0,0,0,0.55); border-radius: 2px; white-space: nowrap; }
+      .sr-help-does { font: 500 11px/1.2 var(--hh-ui); color: #f5eefb; }
+      .sr-help-tip { margin-top: 7px; padding: 6px 10px; background: rgba(255,210,63,0.08); border-left: 3px solid var(--hh-gold); font: 500 11px/1.3 var(--hh-ui); color: #fde68a; }
+      .sr-help-tip b { color: var(--hh-gold); letter-spacing: 0.08em; }
+      .sr-tip-toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: none; align-items: center; gap: 9px; max-width: min(460px, 90vw); padding: 6px 10px 6px 9px; background: rgba(17,10,31,0.94); border: 1px solid rgba(255,255,255,0.14); border-left: 3px solid var(--hh-cyan); box-shadow: 4px 4px 0 rgba(5,2,10,0.5); z-index: 2; }
+      .sr-tip-keys { display: flex; gap: 3px; flex: 0 0 auto; }
+      .sr-tip-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding: 3px 6px; font: 700 11px/1 var(--hh-ui); color: #161820; background: var(--hh-gold); border: 1px solid #05020a; border-radius: 2px; white-space: nowrap; }
+      .sr-tip-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+      .sr-tip-body b { font: 700 11.5px/1.15 var(--hh-label); letter-spacing: 0.06em; color: #fdf3e7; }
+      .sr-tip-body small { font: 500 11px/1.2 var(--hh-ui); color: rgba(245,238,251,0.82); }
+      .sr-tip-close { flex: 0 0 auto; width: 20px; height: 20px; margin-left: 2px; border: 0; background: rgba(255,255,255,0.08); color: #fdf3e7; font: 700 14px/1 sans-serif; cursor: pointer; }
+      .sr-tip-close:hover { background: rgba(255,255,255,0.2); }
       .sr-debug-bar { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 6px; background: rgba(15, 20, 26, 0.92); border: 1px solid #26b5c4; padding: 6px 10px; }
       .sr-dbg-label { font-size: 10px; font-weight: 800; color: #67e8f9; }
       .sr-select { background: #1e293b; color: #f8fafc; border: 1px solid rgba(255,255,255,0.2); font-size: 11px; padding: 3px 6px; }

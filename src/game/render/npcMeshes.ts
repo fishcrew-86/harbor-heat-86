@@ -45,6 +45,9 @@ const BY_JACKET = new Map<number, Outfit>([
   [0x1e3a8a, 'cop'], [0x1e3a5f, 'driver'], [0xffb322, 'fare'],
   [GANGS.pier_rats.suit, 'rat'], [GANGS.scrapyard_kings.suit, 'king'], [GANGS.chrome_alley_crew.suit, 'chrome'],
 ]);
+/** The Gem Exchange's guards (#558): pale shirt, uniform trousers and black leather. dressGuard adds the cap, badge and tie. */
+const GUARD_SHIRT = 0xb9c4cc;
+const GUARD: Tint = { trousers: 0x23262e, shoe: 0x14151a, sole: 0x14151a, belt: 0x14151a };
 let officers = 0;
 /** No two officers in a row look like the same person */
 const OFFICERS: readonly Tint[] = [{}, { skin: 0x8a5a3c, hair: 0x17120f, iris: 0x3a2616 }, { skin: 0xefc3a2, hair: 0xa8682e }, { skin: 0xb97a52, hair: 0x1f1712, iris: 0x3a2616 }];
@@ -55,7 +58,7 @@ function lookFor(jacket: number, shirt: number): Look {
   if (outfit === 'cop') own = OFFICERS[officers++ % OFFICERS.length];
   if (outfit === 'civ') {
     const seed = (jacket * 31 + shirt) % 9973;
-    own = { top: jacket, shirt, skin: SKINS[seed % 5], hair: HAIRS[(seed >> 3) % 6], trousers: TROUSERS[seed % 4] };
+    own = { top: jacket, shirt, skin: SKINS[seed % 5], hair: HAIRS[(seed >> 3) % 6], trousers: TROUSERS[seed % 4], ...(jacket === GUARD_SHIRT ? GUARD : {}) };
   }
   const paint: Record<string, number> = { ...LOOKS[outfit], ...own };
   for (const [name, [from, k]] of Object.entries(SHADES)) paint[name] ??= shade(paint[from], k);

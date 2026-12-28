@@ -62,9 +62,9 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const beforeZ = person.pos.z;
       h.press('fire');
       expect(person.ragdoll && person.health > 0, `one close blast should put them down alive (health ${person.health})`);
-      h.wait(0.3);
+      h.wait(0.5);
       expect(person.pos.z - beforeZ > 0.5, `shotgun blast should knock them back noticeably (${(person.pos.z - beforeZ).toFixed(2)} m)`);
-      h.wait(7.7);
+      h.wait(7.5);
       lineUp(h, [person], 3);
       person.health = 50;
       h.press('fire');

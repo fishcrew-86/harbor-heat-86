@@ -144,7 +144,7 @@ export const HARBOR_ASCII_BILLBOARDS: AsciiBillboardSpec[] = [
     buildingId: 'exchange_telegraph',
     theme: 'jellyfish',
     headline: 'NEON PULSE FM 86.4 · HARBOR CITY',
-    subline: 'SYNTHWAVE ALL NIGHT · LIVE FROM THE PIER',
+    subline: 'SYNTH-POP ALL NIGHT · LIVE FROM THE PIER',
     mount: 'roof_south',
     width: 15,
     height: 7.5,
@@ -225,6 +225,26 @@ function drawAdBars(g: CanvasRenderingContext2D, w: number, h: number, scale: nu
   g.fillText(spec.subline, w / 2, h - 12 * scale);
 }
 
+/** Without mipmaps the glyphs and lettering break up from the street */
+function smoothWhenShrunk(texture: THREE.CanvasTexture): void {
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 8;
+}
+
+/** Cells a jellyfish has risen by `t` s: a steady drift, and more with each pulse of its bell */
+export function jellyfishRise(t: number, speed: number, phase: number): number {
+  const pulse = t * 2.1 * speed + phase;
+  const into = pulse % (Math.PI * 2);
+  const pulsed = 2 * Math.floor(pulse / (Math.PI * 2)) + 1 - Math.cos(Math.min(into, Math.PI)); // max(0, sin) added up
+  return t * 1.2 * speed + (0.35 / 2.1) * pulsed;
+}
+
+/** Cells a dragonfly has flown by `t` s: a steady course that darts ahead and hangs back */
+export function dragonflyRun(t: number, speed: number, phase: number): number {
+  return t * 2.6 * speed - (1.1 / 1.4) * Math.cos(t * 1.4 * speed + phase);
+}
+
 /**
  * Supersampled ASCII cell-grid canvas animator for one billboard.
  * Runs at ~12 Hz for authentic 1980s retro LED/CRT cadence and negligible CPU cost.
@@ -240,7 +260,7 @@ class AsciiBillboardAnimator implements BillboardAnimator {
   private readonly topMargin = AD_TOP;
   private readonly trail: Float32Array;
   private readonly flock: FlockMember[] = [];
-  private lastStepSec = -1;
+  private lastStepSec: number | null = null;
   private readonly pal: ThemePalette;
 
   constructor(private readonly spec: AsciiBillboardSpec, seedOffset: number) {
@@ -274,13 +294,13 @@ class AsciiBillboardAnimator implements BillboardAnimator {
 
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.minFilter = THREE.LinearFilter;
-    this.texture.magFilter = THREE.LinearFilter;
+    smoothWhenShrunk(this.texture);
     this.renderFrame(0.8 + seedOffset * 0.35);
   }
 
   public update(elapsedSec: number): void {
-    if (this.lastStepSec >= 0 && elapsedSec - this.lastStepSec < 1 / BOARD_FPS) return;
+    const since = this.lastStepSec === null ? Infinity : elapsedSec - this.lastStepSec;
+    if (since >= 0 && since < 1 / BOARD_FPS) return; // a clock that went back (session reset) starts over from here
     this.lastStepSec = elapsedSec;
     this.renderFrame(elapsedSec);
   }
@@ -376,7 +396,7 @@ class AsciiBillboardAnimator implements BillboardAnimator {
       const pulseCycle = t * 2.1 * m.speed + m.phase;
       const surge = Math.max(0, Math.sin(pulseCycle));
       cx = ((m.x + t * 0.65 * m.speed + Math.sin(t * 0.7 + m.phase) * 1.4) % (cols + 8) + (cols + 8)) % (cols + 8) - 4;
-      cy = ((m.y - t * (1.2 + surge * 0.35) * m.speed) % (rows + 8) + (rows + 8)) % (rows + 8) - 4;
+      cy = ((m.y - jellyfishRise(t, m.speed, m.phase)) % (rows + 8) + (rows + 8)) % (rows + 8) - 4;
       heading = -Math.PI / 2 + Math.sin(t * 0.8 + m.phase) * 0.16;
       this.depositTrail(cx, cy + span * 0.45, 0.38 * fade);
       this.drawSupersampled(g, cx, cy, heading, span * 0.72, fade, m, (u, v) => {
@@ -491,8 +511,7 @@ class AsciiBillboardAnimator implements BillboardAnimator {
     }
 
     // Dragonfly: emerald hawkers hovering and darting with veined clear wings
-    const dart = Math.sin(t * 1.4 * m.speed + m.phase);
-    cx = ((m.x + t * (2.6 + dart * 1.1) * m.speed) % (cols + 12) + (cols + 12)) % (cols + 12) - 6;
+    cx = ((m.x + dragonflyRun(t, m.speed, m.phase)) % (cols + 12) + (cols + 12)) % (cols + 12) - 6;
     cy = m.y + Math.sin(t * 2.2 * m.speed + m.phase) * 1.6;
     heading = Math.atan2(Math.cos(t * 2.2 * m.speed + m.phase) * 0.3, 1);
     const shimmer = 0.65 + 0.35 * Math.sin(t * 14 + m.phase);
@@ -596,9 +615,7 @@ class KoiPondAnimator implements BillboardAnimator {
     this.pond = new KoiPond(this.pondCanvas, KOI_POND_WIDTH, pondH / dpr, dpr);
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.minFilter = THREE.LinearMipmapLinearFilter; // smooth when shrunk, or the lettering breaks up from the street
-    this.texture.anisotropy = 8;
-    this.texture.magFilter = THREE.LinearFilter;
+    smoothWhenShrunk(this.texture);
     this.draw();
   }
 

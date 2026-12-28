@@ -8,10 +8,13 @@ import type { ItemKind, PrinterStatus, UtilityToolId } from '../data/types';
 import { DEBT_DAILY_GROWTH, IMPOUND_FEE, debtTomorrow, equippedTools, hiddenCashCap, isIllicit } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, launderTimeLeft } from '../modes/frontSafe';
 import type { ScreenView } from '../sim/itemScreens';
+import { paidAtHideout } from '../sim/lootAdvice';
 import { boxedRats } from '../sim/ratRanch';
 import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
+import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
+import { fitToWindow } from './fitToWindow';
 import { icon } from './itemScreenIcons';
 import { printerEtaText, printerOfferSpecs } from './itemScreenDetails';
 import './itemScreens.css';
@@ -58,7 +61,7 @@ const TOOL_ROLE: Record<string, string> = {
   lockpick: 'Tier-1 breach',
   keycard: 'Lab airlock',
   jammer: 'Silence heist alarm',
-  drill: 'Bank vault',
+  drill: 'Bank vault · bring a van',
   cutters: 'Disable store alarm',
 };
 
@@ -81,6 +84,7 @@ export class ItemScreenUI {
     // a redraw between press and release would swallow the click
     root.addEventListener('pointerdown', () => { this.pointerDown = true; });
     window.addEventListener('pointerup', () => { setTimeout(() => { this.pointerDown = false; }); });
+    window.addEventListener('resize', () => { if (this.isOpen) fitToWindow(root); });
     root.onclick = (e) => {
       const el = (e.target as Element).closest('button');
       const action = el?.dataset.action;
@@ -132,8 +136,6 @@ export class ItemScreenUI {
         this.app = null;
         this.draw(true);
       } else this.onAction('close', '');
-    } else if (code === 'KeyI' && view.id === 'trunk') {
-      if (!repeat) this.onAction('close', '');
     } else if (code === 'KeyE') {
       if (repeat) return true;
       if (view.main) this.onAction('main', '');
@@ -164,6 +166,7 @@ export class ItemScreenUI {
     this.root.className = `sr-modal is-screen is-${view.id}${SPLIT_IDS.has(view.id) ? ' is-split-modal' : ''}`;
     this.root.setAttribute('aria-label', view.name);
     this.root.innerHTML = html;
+    fitToWindow(this.root);
     this.tickClock();
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
     const same = buttons.find((b) => b.dataset.action === action && b.dataset.key === key);
@@ -252,7 +255,7 @@ export class ItemScreenUI {
     }).join('');
     return `<div class="is-tabs">${tabs}</div>
       <p class="is-legend"><b>HAND</b> carry home · <b>VAN</b> load into van or truck trunk</p>
-      ${c.order ? `<p class="is-warn">One order at a time. Collect ${esc(c.order.label)} first.</p>` : ''}
+      ${c.order ? `<p class="is-warn">One order at a time. ${c.order.carrier ? 'Bring home' : 'Collect'} the ${esc(parcelName(c.order))} first.</p>` : ''}
       <div class="is-shelf">${cards}</div>`;
   }
 
@@ -266,15 +269,21 @@ export class ItemScreenUI {
       : '<div class="is-empty">Nothing to sell yet<small>Raise rats in a Rat Pen and box them up. They sell here.</small></div>';
   }
 
-  private orders({ career: { order: o } }: SimSnapshot): string {
-    if (!o) return '<div class="is-empty">No order on the way<small>Pick something in Darkweb. Parcels reach Chrome Alley in 15 seconds.</small></div>';
-    const stage = o.carrier ? 2 : o.remaining > 0 ? 0 : 1;
-    const steps = ['On its way', 'At the Dead-Drop', 'In your hands'];
-    const next = [`${Math.ceil(o.remaining)}s until it lands`, o.bulky ? 'Collect it with a van or truck' : 'Collect it in Chrome Alley', 'Take it home and press E'];
+  private orders(snap: SimSnapshot): string {
+    const o = snap.career.order;
+    const now = parcelStep(snap);
+    if (!o || !now) return '<div class="is-empty">No order on the way<small>Pick something in Darkweb. Parcels reach Chrome Alley in 15 seconds.</small></div>';
+    // a small one can go home in your hands, so its trunk step only shows while it is in one
+    const steps: [ParcelAt[], string][] = [[['coming'], 'On its way'], [['drop'], 'At the Dead-Drop']];
+    if (now.at === 'ground') steps.push([['ground'], 'On the ground']);
+    else if (o.bulky || now.at === 'hands' || !o.carrier) steps.push([['hands'], 'In your hands']);
+    if (o.bulky || now.at === 'trunk' || now.at === 'rack') steps.push([['trunk', 'rack'], 'In your vehicle']);
+    steps.push([[], 'Home']);
+    const stage = steps.findIndex(([at]) => at.includes(now.at));
     return `<div class="is-parcel">${icon('Orders', GOLD)}<div><h2>${esc(o.label)}</h2>
         ${o.illicit ? tag('ILLICIT · police can seize it', RED) : tag('LEGAL', MINT)}</div></div>
-      <ol class="is-steps">${steps.map((t, i) => `<li class="${i < stage ? 'is-done' : i === stage ? 'is-now' : ''}">${t}</li>`).join('')}</ol>
-      <p class="is-big">${next[stage]}</p>${btn('route', 'Pin it on the GPS', { cls: 'is-wide' })}`;
+      <ol class="is-steps">${steps.map(([, t], i) => `<li class="${i < stage ? 'is-done' : i === stage ? 'is-now' : ''}">${t}</li>`).join('')}</ol>
+      <p class="is-big">${esc(`${now.text} ${now.spot}${now.car && !now.spot.includes(now.car) ? ` · it is in your ${now.car}` : ''}`)}</p>${btn('route', 'Pin it on the GPS', { cls: 'is-wide' })}`;
   }
 
   private home(s: SimSnapshot): string {
@@ -332,7 +341,7 @@ export class ItemScreenUI {
           return btn('sell', `<span class="is-tr-num">${idx + 1}</span>${icon('crate', GOLD)}<div class="is-tr-meta"><b>${esc(label)}</b><small class="is-dirty">+${usd(it.value)}</small></div><em class="is-tr-act is-tr-gold">Sell</em>`,
             { key: it.id, cls: `is-tr-slot is-tr-sell ${isAct ? 'is-tr-active' : ''}` });
         }
-        return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>We don't buy this</small></div></div>`;
+        return `<div class="is-tr-slot is-tr-muted"><span class="is-tr-num">${idx + 1}</span>${icon(it.kind, '#8c8fa3')}<div class="is-tr-meta"><b>${esc(label)}</b><small>${paidAtHideout(it.kind) ? 'Paid at your Hideout' : "We don't buy this"}</small></div></div>`;
       }
       // trunk
       const t = v.trunk!;
@@ -397,10 +406,12 @@ export class ItemScreenUI {
       const inHand = car.id === career.roadKey;
       const [state, color] = car.impounded ? ['IMPOUNDED', RED] : car.stored ? ['PARKED AWAY', MINT] : inHand ? ['KEY IN HAND', GOLD] : ['OUT IN TOWN', BLUE];
       const action = car.impounded ? 'Pay at the precinct' : car.stored ? 'Take the key' : car.tow ? 'Tow it home' : 'Hang the key';
+      const notes = car.impounded ? [] : car.illicit ? ['unload illicit goods first'] : [
+        ...(car.repair ? ['repair included'] : []), ...(car.fee ? [`${usd(car.fee)} clean`] : []), ...(car.tow && car.cargo ? ['cargo stays there'] : [])];
       return `<div class="is-hook ${car.stored ? '' : 'is-gone'}"><i class="is-peg"></i>
         <svg class="is-key" viewBox="0 0 40 74" aria-hidden="true"><circle cx="20" cy="17" r="13"/><circle cx="20" cy="11" r="4"/><path d="M17 29h6v38l-3 4-3-4zM23 50h6v5h-6zM23 59h5v4h-5z"/></svg>
         <div class="is-keytag">${icon(kind, color)}<b>${esc(car.label)}</b>${tag(state, color)}</div>
-        ${v.main?.key === car.id ? mainBtn(v) : btn('key', `${action}${car.fee ? `<small>${car.repair ? 'repair included · ' : ''}${usd(car.fee)} clean</small>` : car.tow && !car.impounded ? '<small>cargo stays behind</small>' : ''}`, { key: car.id, off: car.impounded })}</div>`;
+        ${v.main?.key === car.id ? mainBtn(v) : btn('key', `${action}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`, { key: car.id, off: car.impounded })}</div>`;
     }).join('');
     return `<div class="is-board"><div class="is-plate">KEYS</div><div class="is-hooks">${keys || '<p>No vehicles of yours to hang up.</p>'}</div>
       ${btn('pack', 'Take the rack down', { cls: 'is-quiet' })}</div>`;
@@ -461,7 +472,7 @@ export class ItemScreenUI {
         <div class="is-content is-scroll"><div class="is-routes">${routes}</div>
           ${lanes || '<div class="is-empty">No vans yet<small>A hired van runs freight for you and pays into the Bank.</small></div>'}</div></div></div>
       <div class="is-panel">${btn('hire', `Hire a van<small>${c.aiFleetCount >= max ? 'Needs a bigger hideout' : `${usd(hirePrice(c.aiFleetCount))} clean`}</small>`, { off: c.aiFleetCount >= max })}
-        ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContract.payoutClean)}</small></span>`, { cls: 'is-main' })}
+        ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small></span>`, { cls: 'is-main' })}
         ${btn('pack', 'Take it down', { cls: 'is-quiet' })}</div>`;
   }
 
@@ -532,7 +543,7 @@ export class ItemScreenUI {
     const car = v.vehicle;
     if (!car) return '<div class="is-bay"><p class="is-dim">Park your own car outside for repairs.</p></div>';
     const fine = car.health >= 1 && !car.disabled;
-    const bumper = car.bumper === 'fits' ? btn('bumper', `Fit it<small>${usd(RAM_BUMPER_COST)} clean</small>`) : `<b>${car.bumper === 'fitted' ? 'Fitted' : 'Vans and trucks only'}</b>`;
+    const bumper = car.bumper === 'fits' ? btn('bumper', `Fit it<small>${usd(RAM_BUMPER_COST)} clean</small>`) : `<b>${car.bumper === 'fitted' ? 'Fitted' : 'Pickups, 4x4s, vans and trucks only'}</b>`;
     return `<div class="is-bay"><div class="is-car">${icon(car.archetype, car.disabled ? RED : MINT)}<div><b>${esc(car.label)}</b><small>${car.disabled ? 'WRECKED' : `${pct(car.health)}% condition`}</small>${bar(car.health, car.health > 0.5 ? MINT : RED)}</div></div>
       <div class="is-line"><span>Repair and respray</span>${fine ? '<b>Perfect shape</b>' : v.main?.action === 'repair' ? `<b>${usd(car.cost)}</b>` : btn('repair', `Repair<small>${usd(car.cost)} clean</small>`)}</div>
       <div class="is-line"><span>Armored ram bumper<small>Smashes one bridge roadblock</small></span>${bumper}</div></div>`;

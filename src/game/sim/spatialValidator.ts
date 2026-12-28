@@ -7,6 +7,7 @@ import { buildSolidColliders, querySupportSurface, sampleRampSurface, type Solid
 import { streetLayout } from '../data/streetLayout';
 import { propColliderBox } from '../data/propLibrary';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import { validateTunnels } from './tunnelValidator';
 
 const TOLERANCE = 0.025;
 
@@ -61,6 +62,7 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
       checkedPillars: 0,
       checkedGantries: 0,
       checkedSpawns: 0,
+      checkedTunnels: 0,
     };
   }
 
@@ -414,6 +416,8 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
     }
   }
 
+  issues.push(...validateTunnels(city));
+
   return {
     passed: issues.filter((i) => i.severity === 'error').length === 0,
     checkedBuildings: city.buildings.length,
@@ -424,6 +428,7 @@ export function validateCitySpatialInvariants(city: CityConfig): SpatialValidati
     checkedBridges: city.bridges.length,
     checkedGantries: city.gantries.length,
     checkedSpawns: city.spawns.length,
+    checkedTunnels: city.tunnels?.length ?? 0,
     issues,
   };
 }

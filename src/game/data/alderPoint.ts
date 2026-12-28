@@ -134,10 +134,9 @@ const yardPavement: DeckSlabDef[] = [
 
 const yardProps: PropDef[] = [
   { id: 'alder_lane_low_wall_west', kind: 'partition', x: -217.3, z: -237.5, width: 8, depth: 0.26, baseY: 0, height: 0.76, yaw: 0, color: 0xad9b85, solid: true },
-  { id: 'alder_lane_gate_wall', kind: 'partition', x: -208.35, z: -237.5, width: 4, depth: 0.26, baseY: 0, height: 0.76, yaw: 0, color: 0xad9b85, solid: true },
+  { id: 'alder_lane_gate_wall', kind: 'partition', x: -208.675, z: -237.5, width: 3.35, depth: 0.26, baseY: 0, height: 0.76, yaw: 0, color: 0xad9b85, solid: true },
   { id: 'alder_wren_gate_post', kind: 'bollard', x: -213.25, z: -237.52, width: 0.19, depth: 0.19, baseY: 0, height: 1.55, yaw: 0, color: 0x615b4d, solid: true },
   { id: 'alder_wren_open_gate', kind: 'partition', x: -213.25, z: -238.05, width: 0.12, depth: 0.95, baseY: 0, height: 1.22, yaw: 0, color: 0x796959, solid: true },
-  { id: 'alder_lane_low_wall_east', kind: 'partition', x: -199.5, z: -237.5, width: 11.5, depth: 0.26, baseY: 0, height: 0.76, yaw: 0, color: 0xad9b85, solid: true },
   { id: 'alder_wren_yard_fence', kind: 'partition', x: -220, z: -250.2, width: 13.2, depth: 0.23, baseY: 0, height: 1.28, yaw: 0, color: 0x75644e, solid: true },
   { id: 'alder_court_west_fence', kind: 'partition', x: -209.7, z: -334, width: 0.18, depth: 7.1, baseY: 0, height: 1.08, yaw: 0, color: 0x928069, solid: true },
   { id: 'alder_court_gate_post', kind: 'bollard', x: -206.2, z: -317.46, width: 0.22, depth: 0.22, baseY: 0, height: 1.36, yaw: 0, color: 0x6a5d4a, solid: true },
@@ -199,7 +198,7 @@ export function addAlderPoint(city: CityConfig): CityConfig {
     spawns: [...city.spawns, ...parkedCars],
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
       { label: 'ALDER POINT', sublabel: 'LINDEN ST  •  ALDER CT', pos: { x: -113.4, y: 2.75, z: -194.0 }, baseY: 0, yaw: 0, width: 3.4, color: '#38554c' },
-      { label: 'WREN PASSAGE', sublabel: 'PEDESTRIAN CUT-THROUGH', pos: { x: -225.8, y: 1.85, z: -234.4 }, baseY: 0.05, yaw: -Math.PI / 2, width: 1.8, color: '#53634d' },
+      { label: 'WREN PASSAGE', sublabel: 'PEDESTRIAN CUT-THROUGH', pos: { x: -225.8, y: 1.85, z: -238.2 }, baseY: 0.05, yaw: -Math.PI / 2, width: 1.8, color: '#53634d' },
     ],
   };
 }

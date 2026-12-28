@@ -156,7 +156,7 @@ const cinema: Plan = (hw, hd, words) => {
     walls: [{ along: 'x', at: z, from: -hw, to: hw, gaps: [[-hw + 1, -hw + 2.6], [hw - 2.6, hw - 1]] }],
     lamps: [[-hw / 2, -hd + 3], [0, -hd + 3], [hw / 2, -hd + 3], [-hw / 2, z + 5], [hw / 2, z + 5]],
     pieces: [
-      { kind: 'counter', x: 0, z: z - 1.7, turn: 2, len: 5, ...read(words, 'Read the programme') }, { kind: 'coffee', x: 0, z: z - 0.45, turn: 2 }, w.front('sofa', -hw + 2.4), w.front('sofa', hw - 2.4), w.front('plant', -hw + 5), w.front('plant', hw - 5),
+      { kind: 'counter', x: 0, z: z - 1.7, turn: 2, len: 5, ...read(words, 'Read the programme') }, { kind: 'coffee', x: 3.6, z: z - 0.45, turn: 2 }, w.front('sofa', -hw + 2.4), w.front('sofa', hw - 2.4), w.front('plant', -hw + 5), w.front('plant', hw - 5),
       w.back('screen', 0, { len: Math.min(12, hw * 1.3) }),
       ...spread(z + 1.8, hd - 4.4, 1.6).flatMap((sz): Piece[] => [-1, 1].map((s): Piece => ({ kind: 'seats', x: s * (hw * 0.36 + 0.5), z: sz, len: Math.round(hw * 0.62) }))),
     ],

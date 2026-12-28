@@ -57,7 +57,7 @@ export const CITY_CONFIG: CityConfig = {
   gantries: [
     // Bold skyline-readable street & district overhead gantries
     { id: 'gantry_central_city', label: 'CHROME BLVD', sublabel: 'HARBOR CREDIT ROW ↑  |  NEON PIER ↓', x: 0, baseY: 0, z: -26, spanWidth: 20, height: 7.5, yaw: 0, color: 0x1e3a5f },
-    { id: 'gantry_midtown_west', label: 'CHROME ALLEY', sublabel: 'LAUNDROMAT ROW & FENCE', x: -64, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x7c2d12 },
+    { id: 'gantry_midtown_west', label: 'CHROME ALLEY', sublabel: 'LAUNDROMAT ROW & FENCE', x: -69, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x7c2d12 },
     { id: 'gantry_midtown_east', label: 'INDUSTRIAL LABS', sublabel: 'SYNCHEM & FREIGHT DOCK', x: 64, baseY: 0, z: -44, spanWidth: 20, height: 7.5, yaw: Math.PI / 2, color: 0x164e63 },
     { id: 'gantry_outskirts_hq', label: 'OUTSKIRTS SETTLEMENT', sublabel: 'GARAGE BAYS 1-4  ·  CHOP SHOP  ·  FREIGHT YARD', x: 0, baseY: 0, z: 112, spanWidth: 22, height: 8.5, yaw: 0, color: 0x065f46 },
   ],
@@ -796,7 +796,7 @@ export const CITY_CONFIG: CityConfig = {
     { id: 'freight_outskirts_yard', name: 'Outskirts Freight Yard', district: 'Outskirts Settlement', kind: 'pickup', ...resolvePlacementPosition('freight_outskirts_yard'), radius: 6.5 },
     { id: 'freight_east_depot', name: 'East Freight Loading Dock', district: 'Industrial & Lab Yard', kind: 'pickup', ...resolvePlacementPosition('freight_east_depot'), radius: 6.5 },
     { id: 'freight_dock_bay', name: 'Waterfront Cargo Apron', district: 'Neon Pier Docks', kind: 'dropoff', ...resolvePlacementPosition('freight_dock_bay'), radius: 6.5 },
-    { id: 'chop_outskirts', name: 'Rustvale Chop Shop Drop', district: 'Outskirts Settlement', kind: 'chop_shop', ...resolvePlacementPosition('chop_outskirts'), radius: 6.5 },
+    { id: 'chop_outskirts', name: 'Rustvale Chop Shop Drop', district: 'Outskirts Settlement', kind: 'chop_shop', ...resolvePlacementPosition('chop_outskirts'), radius: 1.5 },
     { id: 'recycle_outskirts', name: 'City Hall — Community Service', district: 'Outskirts Settlement', kind: 'recycling', ...resolvePlacementPosition('recycle_outskirts'), radius: 5.0 },
     { id: 'taxi_outskirts', name: 'Outskirts Cab Stand', district: 'Outskirts Settlement', kind: 'taxi_stand', ...resolvePlacementPosition('taxi_outskirts'), radius: 5.0 },
     { id: 'taxi_credit', name: 'Credit Plaza Curb', district: 'Harbor Credit Row', kind: 'taxi_stand', ...resolvePlacementPosition('taxi_credit'), radius: 5.5 },

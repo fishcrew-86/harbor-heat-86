@@ -61,6 +61,8 @@ export interface DoorUser {
   driving: boolean;
   /** Doors of this building open by themselves as the user arrives */
   ownsBuildingId: string | null;
+  /** Another building whose garage door opens for the car being driven */
+  expectedAt?: string | null;
   /** Carries something the building's security doors accept */
   hasAccess?: (buildingId: string) => boolean;
 }
@@ -132,7 +134,7 @@ export function buildGarageDoors(city: CityConfig): DoorDef[] {
     // a roll-up door runs in the middle of the wall, so its slats disappear up into the lintel
     const out = (nx ? b.width : b.depth) / 2 - (kind === 'rollup' ? intr.wallThickness / 2 : 0);
     return [{
-      id: `${b.id}_door`, buildingId: b.id, kind, label: intr.dockSide ? 'loading dock' : kind === 'slide' ? 'hangar door' : 'garage door',
+      id: `${b.id}_door`, buildingId: b.id, kind, label: intr.dockSide && intr.dressing !== 'walk_in' ? 'loading dock' : kind === 'slide' ? 'hangar door' : 'garage door',
       x: b.x + nx * out + (nz ? off : 0), z: b.z + nz * out + (nx ? off : 0), baseY: b.baseY, nx, nz,
       width: size.width, height: size.height, wallThickness: intr.wallThickness, accent: b.accentColor ?? b.color,
     }];
@@ -175,7 +177,7 @@ function sensed(d: DoorDef, u: DoorUser): boolean {
   if (Math.abs(along) > d.width / 2 + (u.driving ? 2.5 : 1)) return false;
   if (d.kind === 'security') return !u.driving && (out < 0 ? out > -2.4 : out < 2.6 && !d.vault && Boolean(u.hasAccess?.(d.buildingId)));
   if (out < 0) return u.driving ? out > -11 && facing(d, u, out) : out > -3.2;
-  if (u.ownsBuildingId !== d.buildingId) return false;
+  if (u.ownsBuildingId !== d.buildingId && u.expectedAt !== d.buildingId) return false;
   return u.driving ? out < 14 + Math.abs(u.speed) * 0.9 && facing(d, u, out) : out < 5;
 }
 

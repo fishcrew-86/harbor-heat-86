@@ -1,6 +1,7 @@
 import type { CityConfig } from '../data/types';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import { DROP_LABEL } from '../sim/storefront';
+import { isParcel, PARCEL_PIN } from '../sim/storeParcel';
 import type { SimSnapshot } from '../sim/simulation';
 import type { Waypoint } from './gpsMinimap';
 
@@ -44,11 +45,13 @@ export function ownMarkers(city: CityConfig, { career, vehicles, localAgent, fle
   const run = career.activeSmuggleRun;
   const pad = run && city.sites.find(({ id }) => id === run.dropSiteId)?.nodes.drop;
   if (run && pad) out.push({ kind: 'dropoff', label: `AIR DROP: ${run.dropName}`, x: pad.x, z: pad.z });
-  // once you have the parcel it goes to your Hideout, which is marked already
+  // once you have the parcel it goes to your Hideout, which is marked already, unless you left it lying somewhere
   if (career.order && !career.order.carrier) {
     const { x, z } = resolveCityPlacementVec3(city, career.order.drop);
     out.push({ kind: 'pickup', label: DROP_LABEL, x, z });
   }
+  const parcel = career.order?.carrier ? items.find((i) => isParcel(i) && !i.consumed && !i.holderId && !i.inVehicleTrunkId) : undefined;
+  if (parcel) out.push({ kind: 'pickup', label: PARCEL_PIN, x: parcel.pos.x, z: parcel.pos.z });
   if (career.moving?.length) {
     // boxes still waiting at the old place, one marker for the pile
     const box = items.find((i) => i.movingOwner === localAgent.id && !i.consumed && !i.holderId && !i.inVehicleTrunkId);

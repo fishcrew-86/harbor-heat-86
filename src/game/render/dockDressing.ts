@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import type { CityConfig, VehicleState } from '../data/types';
+import { DRAFT } from '../sim/boatPhysics';
 
 type DeckDef = CityConfig['decks'][number];
 
 const POST_GAP = 4;
-/** Where the lines are made fast on the speedboat: how far along the hull from its middle, out to the side, and up */
-const CLEATS = [{ along: 1.7, out: 0.82, up: 0.78 }, { along: -2.5, out: 0.92, up: 0.74 }];
+/** The hull's own cleats (art/baku/boat.js), from the boat's origin: along it, out to the side, and up; and how much further along each line meets the dock */
+const CLEATS = [{ along: 0.75, out: 1.02, up: 0.71, lead: 1.3 }, { along: -2.75, out: 0.97, up: 0.67, lead: -0.7 }];
 
 const box = (deck: DeckDef) => ({ x0: deck.x - deck.width / 2, x1: deck.x + deck.width / 2, z0: deck.z - deck.depth / 2, z1: deck.z + deck.depth / 2 });
 const clampTo = (deck: DeckDef, x: number, z: number, inset = 0) => {
@@ -49,8 +50,13 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
     group.add(mesh);
   }
 
+  const hull = new THREE.Euler(0, 0, 0, 'YXZ'), hold = new THREE.Vector3();
+  const cleatAt = (v: Pick<VehicleState, 'pos' | 'yaw' | 'pitch' | 'roll'>, side: number, { along, out, up }: (typeof CLEATS)[number]) =>
+    hold.set(side * out, up, along).applyEuler(hull.set(v.pitch, v.yaw, v.roll)).add(v.pos);
+
   const moorings = city.spawns.filter((s) => s.kind === 'vehicle' && s.archetype === 'boat').map((spawn) => {
     const lines = new THREE.Group();
+    const ropes: { mesh: THREE.Mesh; cleat: (typeof CLEATS)[number]; side: number; reach: number; drop: number }[] = [];
     const near = (deck: DeckDef) => {
       const c = clampTo(deck, spawn.x, spawn.z);
       return Math.hypot(c.x - spawn.x, c.z - spawn.z);
@@ -59,11 +65,11 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
     if (near(deck) < 4) {
       const sin = Math.sin(spawn.yaw), cos = Math.cos(spawn.yaw), to = clampTo(deck, spawn.x, spawn.z);
       const side = Math.sign((to.x - spawn.x) * cos - (to.z - spawn.z) * sin) || 1; // the dock is on the boat's +x or -x side
-      for (const { along, out, up } of CLEATS) {
-        const hold = new THREE.Vector3(spawn.x + sin * along + cos * side * out, (spawn.baseY ?? 0) + up, spawn.z + cos * along - sin * side * out);
+      const berth = { pos: { x: spawn.x, y: city.waterY + DRAFT, z: spawn.z }, yaw: spawn.yaw, pitch: 0, roll: 0 };
+      for (const cleat of CLEATS) {
+        cleatAt(berth, side, cleat);
         // made fast a little further along the dock than on the boat, as far as the dock reaches
-        const spread = Math.sign(along) * 0.7;
-        const foot = clampTo(deck, hold.x + sin * spread, hold.z + cos * spread, 0.12);
+        const foot = clampTo(deck, hold.x + sin * cleat.lead, hold.z + cos * cleat.lead, 0.12);
         const bitt = new THREE.Vector3(foot.x, deck.topY, foot.z);
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.3, 7), iron);
         post.position.copy(bitt).y += 0.15;
@@ -73,23 +79,34 @@ export function createDockDressing(city: CityConfig): { group: THREE.Group; upda
         for (const mesh of [post, bar]) mesh.castShadow = true;
         group.add(post, bar);
         bitt.y += 0.2;
-        const slack = bitt.clone().lerp(hold, 0.5);
-        slack.y -= 0.12;
-        const line = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(bitt, slack, hold), 10, 0.028, 5), rope);
-        line.castShadow = true;
-        const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.24), iron);
-        cleat.position.copy(hold);
-        cleat.rotation.y = spawn.yaw;
-        lines.add(line, cleat);
+        // drawn from the bitt out along +z, so a slant of its matrix keeps the far end on the bobbing boat
+        const reach = Math.hypot(hold.x - bitt.x, hold.z - bitt.z), drop = hold.y - bitt.y;
+        const end = new THREE.Vector3(0, drop, reach);
+        const slack = new THREE.Vector3(0, drop / 2 - 0.12, reach / 2);
+        const mesh = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(), slack, end), 10, 0.028, 5), rope);
+        mesh.castShadow = true;
+        mesh.position.copy(bitt);
+        mesh.rotation.y = Math.atan2(hold.x - bitt.x, hold.z - bitt.z);
+        mesh.updateMatrix();
+        mesh.matrixAutoUpdate = false;
+        lines.add(mesh);
+        ropes.push({ mesh, cleat, side, reach, drop });
       }
     }
     group.add(lines);
-    return { spawn, lines };
+    return { spawn, lines, ropes };
   });
 
   const update = (vehicles: readonly VehicleState[]) => {
-    for (const { spawn, lines } of moorings)
-      lines.visible = vehicles.some((v) => v.archetype === 'boat' && !v.driverId && Math.abs(v.pos.x - spawn.x) < 0.25 && Math.abs(v.pos.z - spawn.z) < 0.25 && Math.cos(v.yaw - spawn.yaw) > 0.99);
+    for (const { spawn, lines, ropes } of moorings) {
+      const boat = vehicles.find((v) => v.archetype === 'boat' && !v.driverId && Math.abs(v.pos.x - spawn.x) < 0.25 && Math.abs(v.pos.z - spawn.z) < 0.25 && Math.cos(v.yaw - spawn.yaw) > 0.99);
+      lines.visible = Boolean(boat);
+      if (!boat) continue;
+      for (const { mesh, cleat, side, reach, drop } of ropes) {
+        mesh.matrix.elements[9] = (cleatAt(boat, side, cleat).y - mesh.position.y - drop) / reach;
+        mesh.matrixWorldNeedsUpdate = true;
+      }
+    }
   };
   return { group, update };
 }

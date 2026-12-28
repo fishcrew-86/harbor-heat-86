@@ -1,6 +1,6 @@
 import './firstSession.css';
 import { FIRST_CONTROLS } from '../data/controls';
-import { cleanName, hasPlayed, NAME_MAX, NO_NAME, saveName, savedName } from '../modes/joining';
+import { cleanCode, cleanName, hasPlayed, NAME_MAX, NO_NAME, saveName, savedName } from '../modes/joining';
 import { keycaps } from './keycaps';
 
 /** What the card says when this garage is, or was, open in another tab (#574) */
@@ -20,6 +20,11 @@ export class JoinScreen {
   private readonly status: HTMLElement;
   /** Set once the town is ready */
   private enter: ((name: string) => void) | null = null;
+  private readonly code: HTMLInputElement;
+  private readonly codeRow: HTMLElement;
+  private readonly startLabel: string;
+  /** On a crew server: tries the typed code */
+  private knock: (() => void) | null = null;
   /** Start was pressed before the town was ready */
   private waiting = false;
   /** Set while the card asks about another tab */
@@ -28,6 +33,7 @@ export class JoinScreen {
   constructor(host: HTMLElement) {
     const back = hasPlayed();
     const name = savedName();
+    this.startLabel = `${back ? 'Keep playing' : 'Start'} <kbd>Enter</kbd>`;
     this.root.className = 'fs-join';
     this.root.innerHTML = `
       ${SCENE}
@@ -38,30 +44,90 @@ export class JoinScreen {
           <label for="fs-name">Your name</label>
           <input id="fs-name" maxlength="${NAME_MAX}" placeholder="${NO_NAME}" aria-describedby="fs-no-name" autocomplete="off" spellcheck="false">
           <p id="fs-no-name" class="fs-hint">Leave it empty and you’ll be called ${NO_NAME}.</p>
-          <button type="submit" class="fs-start">${back ? 'Keep playing' : 'Start'} <kbd>Enter</kbd></button>
+          <div class="fs-code" hidden>
+            <label for="fs-code">Crew code</label>
+            <input id="fs-code" maxlength="12" aria-describedby="fs-code-hint" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <p id="fs-code-hint" class="fs-hint">Ask the friend who runs your town.</p>
+          </div>
+          <button type="submit" class="fs-start">${this.startLabel}</button>
           <p class="fs-status" role="status">Building Harbor City…</p>
           <div class="fs-bar"><i></i></div>
         </form>
       </div>
       <dl class="fs-first">${FIRST_CONTROLS.map((c) => `<div><dt>${keycaps(c.keys)}</dt><dd>${c.does}</dd></div>`).join('')}</dl>`;
-    this.input = this.root.querySelector('input')!;
+    this.input = this.root.querySelector('#fs-name')!;
+    this.code = this.root.querySelector('#fs-code')!;
+    this.codeRow = this.root.querySelector('.fs-code')!;
     this.button = this.root.querySelector('button')!;
     this.status = this.root.querySelector('.fs-status')!;
     this.input.value = name;
     this.root.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
-      this.root.classList.remove('fs-asking');
-      this.start();
-      this.answered?.();
-      this.answered = null;
+      if (this.answered) {
+        this.root.classList.remove('fs-moving');
+        this.start();
+        this.answered();
+        this.answered = null;
+      } else if (this.knock) {
+        this.waiting = true;
+        this.knock();
+      } else this.start();
     });
     host.appendChild(this.root);
     // One key gets a returning player in; a new one can type a name first
     (back && name ? this.button : this.input).focus();
   }
 
+  /**
+   * This address has a crew server, so nobody gets in without the crew's code. Tries `known` at once; `join` throws with
+   * a sentence for the player when it doesn't work. The town is only built after that, because the server picks your bay.
+   */
+  joinCrew<T>(known: string, join: (code: string, name: string) => Promise<T>): Promise<T> {
+    this.codeRow.hidden = false;
+    this.code.value = known;
+    return new Promise((resolve) => {
+      let busy = false;
+      const ask = (message: string) => {
+        this.waiting = false;
+        this.code.disabled = this.button.disabled = false;
+        this.button.innerHTML = this.startLabel;
+        this.root.classList.add('fs-asking');
+        this.status.textContent = message;
+      };
+      this.knock = () => {
+        const code = cleanCode(this.code.value);
+        if (busy) return;
+        if (code.length < 4) {
+          ask('Type your crew code to join.');
+          this.code.focus();
+          return;
+        }
+        busy = true;
+        this.code.value = code;
+        this.code.disabled = true;
+        this.root.classList.remove('fs-asking');
+        this.status.textContent = 'Joining your crew…';
+        join(code, cleanName(this.input.value) || NO_NAME).then((joined) => {
+          this.knock = null;
+          this.codeRow.hidden = true;
+          this.status.textContent = 'You’re in. Building Harbor City…';
+          if (this.waiting) this.go();
+          resolve(joined);
+        }, (error: Error) => {
+          busy = false;
+          ask(error.message);
+          this.code.focus();
+          this.code.select();
+        });
+      };
+      if (known) this.knock();
+      else ask('Type your crew code to join.');
+    });
+  }
+
   /** How much of the town's models has arrived, 0 to 1 */
   loading(share: number): void {
+    if (this.knock) return; // the line is about your crew code
     this.status.textContent = share < 1 ? `Loading Harbor City… ${Math.round(share * 100)}%` : 'Building Harbor City…';
   }
 
@@ -85,7 +151,7 @@ export class JoinScreen {
     this.waiting = this.button.disabled = this.input.disabled = false;
     this.root.querySelector('.fs-notice')!.innerHTML = `<h2>${title}</h2><p>${body}</p>`;
     this.button.innerHTML = `${button} <kbd>Enter</kbd>`;
-    this.root.classList.add('fs-asking');
+    this.root.classList.add('fs-moving');
     this.button.focus();
     return new Promise((done) => { this.answered = done; });
   }
@@ -95,7 +161,7 @@ export class JoinScreen {
   }
 
   fail(): void {
-    this.root.classList.remove('fs-asking');
+    this.root.classList.remove('fs-asking', 'fs-moving');
     this.root.classList.add('fs-failed');
     this.button.disabled = true;
     this.status.textContent = 'The game could not start. Reload the page, or try another browser.';
@@ -114,6 +180,28 @@ export class JoinScreen {
     this.enter(name || NO_NAME);
     this.enter = null;
   }
+}
+
+/** The game stopped for a reason a reload can fix, such as playing on in another tab */
+export function showEnded(host: HTMLElement, message: string): void {
+  const root = document.createElement('div');
+  root.className = 'fs-join fs-ready';
+  root.innerHTML = `
+    ${SCENE}
+    <div class="fs-join-col">
+      <h1 class="fs-logo"><span>HARBOR</span><span>HEAT <i>’86</i></span></h1>
+      <form class="fs-join-card">
+        <p class="fs-status" role="alert"></p>
+        <button type="submit" class="fs-start">Play here <kbd>Enter</kbd></button>
+      </form>
+    </div>`;
+  root.querySelector('.fs-status')!.textContent = message;
+  root.querySelector('form')!.addEventListener('submit', (e) => {
+    e.preventDefault();
+    window.location.reload();
+  });
+  host.appendChild(root);
+  root.querySelector('button')!.focus();
 }
 
 /** Windows lit at dusk: a fixed pattern, so the skyline is the same every time */

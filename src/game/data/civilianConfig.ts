@@ -9,8 +9,9 @@ export const CIVILIAN_TUNING = {
   maxCarDamage: 140,
   /** A single shot this strong knocks someone down; a weaker one makes them stumble */
   shotKnockdown: 60,
-  /** How hard a bullet shoves them (m/s) */
-  shotPush: 5.5,
+  /** Bot bodies retain their original impulse while pedestrians react more strongly (m/s). */
+  shotPush: 2.5,
+  pedestrianShotPush: 5.5,
   /** One source hurts the same person at most this often */
   hitCooldownSec: 1,
   /** Below this health people limp, at this share of their pace */

@@ -1,5 +1,7 @@
 import type { AgentState, CityConfig, RampDef, Vec3, VehicleState } from '../data/types';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
+import type { TunnelDef } from '../data/tunnels';
+import { inOpening, tunnelFloorBoxes, tunnelRamps } from './belowGround';
 import { sampleRampSurface, type SolidBox } from './math';
 import type { Pedestrian } from './pedestrians';
 
@@ -25,6 +27,8 @@ export interface RayWorld {
   colliders: readonly SolidBox[];
   /** Sloped ramp surfaces, tested by sampling along the ray */
   ramps?: readonly RampDef[];
+  /** Below the street: their openings let a shot through the ground */
+  tunnels?: readonly TunnelDef[];
   vehicles: readonly VehicleState[];
   agents: readonly AgentState[];
   /** Pedestrians who can be shot (#639). Left out of sight checks. */
@@ -152,7 +156,12 @@ export function castRay(world: RayWorld, origin: Vec3, dir: Vec3, maxDist: numbe
   }
 
   // Ground plane (street level); raised decks and bridges are slabs in `colliders`, ramps are sampled.
-  if (dir.y < -1e-6) consider(-origin.y / dir.y, 'world', null, null);
+  // Below ground a shot meets the tunnel's own walls, slabs and ramps, and it goes through the street where that is open.
+  const street = dir.y < -1e-6 ? -origin.y / dir.y : -1;
+  if (street >= 0 && !(world.tunnels && inOpening(world.tunnels, origin.x + dir.x * street, origin.z + dir.z * street))) {
+    consider(street, 'world', null, null);
+  }
+  if (world.tunnels) for (const r of tunnelRamps(world.tunnels)) consider(rayRamp(origin, dir, r, Math.min(best.t, maxDist)), 'world', null, null);
   for (const r of world.ramps ?? []) consider(rayRamp(origin, dir, r, Math.min(best.t, maxDist)), 'world', null, null);
 
   return best;
@@ -212,6 +221,7 @@ export function buildShotFloorBoxes(city: CityConfig): SolidBox[] {
   for (const br of city.bridges) {
     out.push({ id: `${br.id}_floor`, minX: br.x - br.lengthX * 0.5, maxX: br.x + br.lengthX * 0.5, minY: br.topY - Math.max(0.15, br.thickness), maxY: br.topY, minZ: br.z - br.widthZ * 0.5, maxZ: br.z + br.widthZ * 0.5 });
   }
+  if (city.tunnels) out.push(...tunnelFloorBoxes(city.tunnels));
   return out;
 }
 
