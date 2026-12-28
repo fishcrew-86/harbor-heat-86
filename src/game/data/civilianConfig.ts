@@ -12,6 +12,10 @@ export const CIVILIAN_TUNING = {
   /** Bot bodies retain their original impulse while pedestrians react more strongly (m/s). */
   shotPush: 2.5,
   pedestrianShotPush: 5.5,
+  /** Knockdown shot impulse (m/s) and falloff radius (m) so torso leads hips cleanly */
+  shotKnockdownPush: 4.1,
+  shotKnockdownLift: 1.7,
+  shotPushRadius: 1.15,
   /** One source hurts the same person at most this often */
   hitCooldownSec: 1,
   /** Below this health people limp, at this share of their pace */

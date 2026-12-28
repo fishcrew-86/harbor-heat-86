@@ -3694,10 +3694,14 @@ export class GameSimulation {
       if (this.stickUps.isShopPerson(id)) {
         killed = this.stickUps.hitPerson(id, wound.damage) || killed;
       } else {
+        const knockdown = wound.damage >= CIVILIAN_TUNING.shotKnockdown;
+        const push = knockdown ? CIVILIAN_TUNING.shotKnockdownPush : CIVILIAN_TUNING.pedestrianShotPush;
+        const lift = knockdown ? CIVILIAN_TUNING.shotKnockdownLift : 0;
         killed = this.population!.hit(id, {
           sourceId: `shot_${local.id}_${this.shotSeq}`, byPlayer: true, point: wound.point, damage: wound.damage,
-          knockdown: wound.damage >= CIVILIAN_TUNING.shotKnockdown,
-          dv: { x: dir.x * CIVILIAN_TUNING.pedestrianShotPush, y: wound.damage >= CIVILIAN_TUNING.shotKnockdown ? 0.6 : 0, z: dir.z * CIVILIAN_TUNING.pedestrianShotPush },
+          knockdown,
+          radius: CIVILIAN_TUNING.shotPushRadius,
+          dv: { x: dir.x * push, y: lift, z: dir.z * push },
         }) === 'killed' || killed;
       }
     }
