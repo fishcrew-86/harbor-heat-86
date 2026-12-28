@@ -141,7 +141,7 @@ function flatsDoor(b: BuildingDef): THREE.Group {
   box(brass, 2.74, 0.05, 0.03, x, 3.24, 0.96);
   box(glow(BULB, BULB, 0.6, 2), 0.7, 0.05, 0.2, x, 3.16, 0.5);
   kit.light(BULB, 4, 7, x, 2.7, 1);
-  lettered(kit, g, words('#12282c', [['TECH FLATS', '#8ff0e4', 0.52, 0.52], ['RESIDENTS 1 TO 12', '#ffd976', 0.2, 0.84]], 'Arial'), 2.6, 0.72, x, 3.94, 0.09, [0.5, 1.1]);
+  lettered(kit, g, words('#12282c', [['TECH FLATS', '#8ff0e4', 0.56, 0.6]], 'Arial'), 2.6, 0.72, x, 3.94, 0.09, [0.5, 1.1]);
   box(dark, 2.72, 0.84, 0.06, x, 3.94, 0.045); // high enough to read over the canopy
   // bells on one side, letterboxes on the other
   box(steel, 0.36, 0.62, 0.06, x + 1.5, 1.5, 0.03);
