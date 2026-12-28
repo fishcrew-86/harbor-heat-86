@@ -11,11 +11,11 @@ This document records every locked design decision made for **Harbor Heat '86** 
 
 ---
 
-## ADR-002: Internal Development Motto — *"Play Your Way"* & Interconnected Town Economy
+## ADR-002: Internal Development Motto — *"Play Your Way"*
 - **Status:** Locked
-- **Decision:** Every side hustle, logistics job, and criminal loop must be **fun, viable to start on its own, and deeply interactive**, while connecting into a **Motor Town-style regional town economy** of supply-chain catalysts, district multipliers, and soft cross-loop synergies.
-- **Design Rule:** Keep entry into each hustle accessible without tedious mandatory prerequisites, while rewarding cross-loop chains and crew specialization (e.g., Freight deliveries boosting district Front revenue, Taxi fares, or Street Order payouts; closed-loop return loads; Fishing, Aquaculture, Water Purity, and Chemistry feeding higher-tier goods and crew trades; friends hauling or flying each other's cargo).
-- **Rationale:** Strict zero-dependency silos isolated every loop and weakened the shared-town economy for 2–8 friends. Allowing soft dependencies and Motor Town-style supply catalysts makes each player's chosen hustle visibly lift the town for everyone online.
+- **Decision:** Every side hustle, logistics job, and criminal loop must be **self-contained, deeply immersive, and independently profitable throughout on its own**.
+- **Design Rule:** Never lock a player's progression in Hustle A behind grinding Hustle B. Optional cross-hustle synergy, Motor Town-style supply-chain catalysts, district multipliers, return loads, and player-to-player trading (e.g., Freight deliveries optionally boosting district payouts, buying high-purity water from a friend, or paying a friend to fly your crates past a lockdown) are encouraged as optional social and economic bonuses, never as a hard blocker or mandatory dependency.
+- **Rationale:** Keeping every loop independently profitable throughout prevents forced chores and FOMO for solo or single-hustle players, while optional supply catalysts and crew bonuses still let each player's chosen hustle visibly lift the shared town for 2–8 friends.
 
 ---
 
