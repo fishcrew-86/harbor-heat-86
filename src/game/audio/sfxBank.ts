@@ -391,14 +391,14 @@ export const SFX_BANK: Record<string, SfxDef> = {
   },
   smooth_chime: {
     description: 'Warm two-note chime confirming a clean, undamaged, on-time delivery',
-    durationSec: 0.45,
-    render: (ctx, out, t0) => {
+    durationSec: 0.65,
+    ...sampleOrFallback('smooth_chime', (ctx, out, t0) => {
       // C5 -> E5 major third with soft electric-piano harmonic
       for (const [at, f, g, tail] of [[0, 523.25, 0.2, 0.28], [0.11, 659.25, 0.22, 0.32]]) {
         tone(ctx, out, 'sine', f, t0 + at, 0.004, g, tail);
         tone(ctx, out, 'triangle', f * 2, t0 + at, 0.003, g * 0.28, tail * 0.6);
       }
-    },
+    }, 0.8),
   },
 };
 
