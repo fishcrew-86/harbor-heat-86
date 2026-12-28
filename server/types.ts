@@ -29,6 +29,8 @@ export interface ParkedWire {
   color: number;
   accent: number;
   ram: boolean;
+  /** Smoking: shot or rammed (#750) */
+  damaged?: boolean;
 }
 
 export interface PeerStateWire {
@@ -81,7 +83,15 @@ export interface ShotWire {
   suppressed: boolean;
   from: Vec3Wire;
   /** The bullet, or every pellet */
-  hits: { to: Vec3Wire; solid: boolean; peer?: string }[];
+  /** `peer`: the friend hit (#720); `car`: in their car, or the one they left (#750) */
+  hits: { to: Vec3Wire; solid: boolean; peer?: string; car?: boolean }[];
+}
+
+/** A friend's car rammed (#750): whose, how fast the two closed (m/s), and where they met */
+export interface CarRamWire {
+  peer: string;
+  speed: number;
+  at: Vec3Wire;
 }
 
 export interface PersistedPlayerRecord {
@@ -164,6 +174,7 @@ export type ClientMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
+  | { type: 'car_ram'; ram: CarRamWire }
   | { type: 'radio'; driverId: string; setting: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
@@ -206,6 +217,7 @@ export type ServerMessage =
   | { type: 'door'; peerId: string; doorId: string; holdSec?: number }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'car_ram'; peerId: string; ram: CarRamWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }

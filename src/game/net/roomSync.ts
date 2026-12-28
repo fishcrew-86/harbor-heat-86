@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { CarRamWire, ClientMessage, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -88,6 +88,7 @@ export type RoomSyncMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  | { type: 'car_ram'; peerId: string; ram: CarRamWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
@@ -123,6 +124,8 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  /** A friend rammed your car (#750) */
+  onCarRam?: (peerId: string, ram: CarRamWire) => void;
   /** The robbery as this player knows it, for a newcomer */
   store?: () => StoreState | null;
   onStore?: (state: StoreState) => void;
@@ -273,6 +276,8 @@ export class RoomSyncAdapter {
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'shot') {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
+    } else if (msg.type === 'car_ram') {
+      if (msg.peerId !== this.peerId && msg.ram?.peer === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onCarRam?.(msg.peerId, msg.ram);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
@@ -376,6 +381,11 @@ export class RoomSyncAdapter {
 
   public sendShot(shot: ShotWire): void {
     this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  /** You rammed a friend's car (#750): their game decides what it costs */
+  public sendCarRam(ram: CarRamWire): void {
+    this.transmit({ type: 'car_ram', peerId: this.peerId, ram });
   }
 
   public sendBridgeSmashed(bridgeId: string): void {

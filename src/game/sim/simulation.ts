@@ -33,6 +33,7 @@ import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { SharedLoot } from './sharedLoot';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
+import { driverAfter, FriendCarDamage, type CarHurt } from './friendCarDamage';
 import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
 import { Elevators, type ElevatorEvent } from './elevators';
 import { TowerStations } from './towerStations';
@@ -576,6 +577,8 @@ export class GameSimulation {
   readonly sharedLoot: SharedLoot;
   readonly crewHomes: CrewHomes;
   readonly friendCars = new FriendCars();
+  /** Friends' cars shot and rammed (#750) */
+  private readonly friendCarHits = new FriendCarDamage();
   private policeRespawnTimers: Map<string, number> = new Map();
   /** Police and gang drivers out of their cars on foot (#461) */
   private crewOnFoot = new CrewOnFoot();
@@ -681,6 +684,7 @@ export class GameSimulation {
         onLoot: (msg) => this.sharedLoot.hear(msg),
         onHome: (msg) => this.crewHomes.hear(msg),
         onShot: (peerId, shot) => this.hearFriendShot(peerId, shot),
+        onCarRam: (peerId, ram) => this.carHurt(peerId, 'rammed', this.friendCarHits.ram(this.roomSync.peers.get(peerId), ram, this.ownCar(), this.drivingOwnCar(), this.elapsedSec)),
         onBridgeSmashed: (bridgeId) => this.bridgeLockdown.smash(this.career, bridgeId),
         onDoorPressed: (doorId, holdSec) => {
           // a crewmate picking a floor: whoever shares the cab goes too
@@ -2869,6 +2873,7 @@ export class GameSimulation {
     this.crewOnFoot.clear();
     this.botBodies.clear();
     this.knockdown.clear();
+    this.friendCarHits.clear();
     this.policeFleet.clear();
     this.policeRespawnTimers.clear();
     this.vehicles = [];
@@ -3297,6 +3302,7 @@ export class GameSimulation {
 
     // 3. Vehicle-to-vehicle collisions (ram damage, item spill, freight integrity)
     const carHits = resolveVehicleToVehicleCollisions(this.vehicles);
+    for (const ram of this.friendCarHits.rams(this.getLocalVehicle(), this.friendCarTargets(), this.elapsedSec)) this.roomSync.sendCarRam(ram);
     this.friendCars.block(this.getLocalVehicle(), input.throttle, dt);
     for (const hit of carHits) {
       const attackerCar = this.vehicles.find((v) => v.id === hit.attackerId);
@@ -3674,10 +3680,11 @@ export class GameSimulation {
     local.shootCooldown = spec.interval;
 
     const barricades = buildBridgeBarricadeColliders(this.city, this.career.blockedBridgeIds);
+    const friendCars = this.friendCarTargets();
     const rayWorld: RayWorld = {
       colliders: [...this.bulletColliders, ...this.doorColliders, ...barricades],
       ramps: this.city.ramps, tunnels: this.city.tunnels,
-      vehicles: this.vehicles,
+      vehicles: [...this.vehicles, ...friendCars],
       agents: this.agents,
       ignoreAgentId: local.id,
       civilians: this.roomSync.isHost ? this.population?.people : undefined,
@@ -3740,7 +3747,8 @@ export class GameSimulation {
       suppressed,
       pellets: hits.length > 1 ? hits.filter((h) => h !== main).map((h) => ({ to: h.point, hit: h.kind })) : undefined,
     });
-    this.roomSync.sendShot({ gun, suppressed, from: muzzle, hits: hits.map((h) => ({ to: h.point, solid: h.kind === 'world', ...(h.friend ? { peer: h.friend } : {}) })) });
+    const whose = (h: RayHit) => (h.friend ? { peer: h.friend } : h.vehicle?.ownerId && friendCars.includes(h.vehicle) ? { peer: h.vehicle.ownerId, car: true } : {});
+    this.roomSync.sendShot({ gun, suppressed, from: muzzle, hits: hits.map((h) => ({ to: h.point, solid: h.kind === 'world', ...whose(h) })) });
 
     // One audible find per second of automatic fire, independent of projectile damage.
     if (this.roomSync.isHost) {
@@ -4084,6 +4092,33 @@ export class GameSimulation {
       suppressed: Boolean(shot.suppressed), pellets, friendAtMs: Date.now(),
     });
     this.takeFriendFire(shooterId, shot);
+    this.carHurt(shooterId, 'shot', this.friendCarHits.shot(this.roomSync.peers.get(shooterId), shot, this.roomSync.peerId, this.ownCar(), this.drivingOwnCar()));
+  }
+
+  /** Friends' cars your bullets and bumper can hit (#750) */
+  private friendCarTargets(): VehicleState[] {
+    return this.friendCarHits.targets(this.roomSync.peers.values(), this.friendCars.cars, this.rideAlong.ride?.driverId ?? null);
+  }
+
+  /** Your car as friends see it: the one you drive, or the one you got out of */
+  private ownCar(): VehicleState | null {
+    return this.getLocalVehicle() ?? this.vehicles.find((v) => v.id === this.friendCars.left && !v.driverId && !v.impounded) ?? null;
+  }
+
+  private drivingOwnCar(): boolean {
+    return Boolean(this.getLocalVehicle());
+  }
+
+  /** A friend's bullets or bumper hurt your car (#750), and you a little if you sit in it */
+  private carHurt(peerId: string, how: 'shot' | 'rammed', hurt: CarHurt | null): void {
+    const friend = this.roomSync.peers.get(peerId);
+    if (!hurt || !friend) return;
+    const me = this.getLocalAgent(), left = Math.round((hurt.car.health / hurt.car.maxHealth) * 100);
+    this.sandbox.pushEvent(`${friend.name} ${how} your ${hurt.car.label}! (${hurt.car.disabled ? 'wrecked' : `${left}%`})`, 'alert');
+    if (!hurt.driverDamage) return;
+    me.health = driverAfter(me.health, hurt.driverDamage);
+    me.hurts = (me.hurts ?? 0) + 1;
+    me.hurtFrom = { ...friend.pos };
   }
 
   /** Friends on foot a bullet can hit (#720), where their game last said they were */
@@ -4102,7 +4137,7 @@ export class GameSimulation {
     const spec = GUNS[shot.gun as GunItemKind];
     if (distXZ(shot.from, shooter.pos) > FRIEND_FIRE.fromSlack || distXZ(shot.from, me.pos) > spec.range + FRIEND_FIRE.fromSlack) return;
     const struck = shot.hits.slice(0, spec.pellets).filter((h) =>
-      h.peer === this.roomSync.peerId && distXZ(h.to, me.pos) < FRIEND_FIRE.hitSlack && h.to.y > me.pos.y - 0.5 && h.to.y < me.pos.y + 2.5);
+      h.peer === this.roomSync.peerId && !h.car && distXZ(h.to, me.pos) < FRIEND_FIRE.hitSlack && h.to.y > me.pos.y - 0.5 && h.to.y < me.pos.y + 2.5);
     if (!struck.length) return;
     me.health = Math.max(0, me.health - struck.length * spec.damage * (shot.suppressed ? SUPPRESSED_DAMAGE : 1));
     me.hurts = (me.hurts ?? 0) + 1;

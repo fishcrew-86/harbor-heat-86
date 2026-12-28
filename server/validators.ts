@@ -1,4 +1,4 @@
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { CarRamWire, ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -57,7 +57,7 @@ function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   if (!v || !isValidId(v.archetype) || !isVec(v.pos, 10_000) || !isColor(v.color) || !isColor(v.accent)) return null;
   if (!isFiniteNum(v.yaw) || !isFiniteNum(v.pitch) || !isFiniteNum(v.roll)) return null;
   const { x, y, z } = v.pos;
-  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true };
+  return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true, ...(v.damaged === true ? { damaged: true } : {}) };
 }
 
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
@@ -176,7 +176,8 @@ function validateShot(raw: unknown): ShotWire | null {
   const hits: ShotWire['hits'] = [];
   for (const hit of s.hits) {
     if (!isVec(hit?.to, MAX_SHOT_REACH)) return null;
-    hits.push({ to: vec(hit.to), solid: hit.solid === true, ...(isValidId(hit.peer) ? { peer: hit.peer } : {}) });
+    const peer = isValidId(hit.peer) ? { peer: hit.peer, ...(hit.car === true ? { car: true } : {}) } : {};
+    hits.push({ to: vec(hit.to), solid: hit.solid === true, ...peer });
   }
   return { gun: s.gun, suppressed: s.suppressed, from: vec(s.from), hits };
 }
@@ -196,6 +197,16 @@ function validateTills(raw: unknown): TillsWire | null {
 }
 
 const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'cut', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+/** Faster than any vehicle closes on another (m/s) */
+export const MAX_RAM_SPEED = 150;
+
+function validateCarRam(raw: unknown): CarRamWire | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  if (!r || !isValidId(r.peer) || !isFiniteNum(r.speed) || r.speed <= 0 || r.speed > MAX_RAM_SPEED || !isVec(r.at, 10_000)) return null;
+  const { x, y, z } = r.at;
+  return { peer: r.peer, speed: r.speed, at: { x, y, z } };
+}
+
 const MAX_STORE_BYTES = 16_000;
 const MAX_LOOT = 50_000;
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
@@ -261,6 +272,10 @@ export function validateClientMessage(
     case 'shot': {
       const shot = validateShot(m.shot);
       return shot ? { ok: true, msg: { type: 'shot', shot } } : { ok: false, error: 'invalid_shot' };
+    }
+    case 'car_ram': {
+      const ram = validateCarRam(m.ram);
+      return ram ? { ok: true, msg: { type: 'car_ram', ram } } : { ok: false, error: 'invalid_car_ram' };
     }
     case 'bridge_smashed': {
       if (!isValidId(m.bridgeId)) return { ok: false, error: 'invalid_bridge_id' };
