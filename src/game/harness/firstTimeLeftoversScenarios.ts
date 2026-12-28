@@ -74,6 +74,11 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
         c.cleanCash = 100;
         h.press('interact');
         expect(!me.utilityBelt.rod && c.cleanCash === 100 && events(h)[0].startsWith('Not enough Clean Cash'), 'no credit');
+        c.cleanCash = 1000;
+        const clerk = sim.stickUps.people().filter((q) => Math.hypot(q.pos.x - till.x, q.pos.z - till.z) < 5).sort((p, q) => p.id - q.id)[0];
+        sim.stickUps.hitPerson(clerk.id, 100);
+        h.press('interact');
+        expect(!me.utilityBelt.rod && !prompt(h).includes('Harbor Rod'), `nobody left to sell it: ${prompt(h)}`);
       }
     },
   },

@@ -11,6 +11,7 @@ const REACH = 2.8;
 
 function atCounter(sim: GameSimulation, me: AgentState): boolean {
   if (!me.alive || me.vehicleId || me.masked || !me.insideBuildingId || !BAIT_SHOPS.includes(me.insideBuildingId)) return false;
+  if (!sim.stickUps.clerkAlive(me.insideBuildingId)) return false;
   const till = sim.city.sites.find((s) => s.id === me.insideBuildingId)?.nodes.till;
   return !!till && Math.hypot(me.pos.x - till.x, me.pos.z - till.z) < REACH;
 }
