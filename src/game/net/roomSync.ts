@@ -11,7 +11,7 @@ import type { Tills } from '../sim/stickUp';
 const RETRY_MS = 3000;
 
 /** The vehicle a friend got out of (sim/friendCars.ts) */
-export type ParkedCar = ParkedWire & { archetype: VehicleArchetypeId };
+export type ParkedCar = Omit<ParkedWire, 'radio'> & { archetype: VehicleArchetypeId; radio?: { setting: RadioSetting; sec: number } };
 
 export interface PeerStatePacket extends HeistNews {
   peerId: string;

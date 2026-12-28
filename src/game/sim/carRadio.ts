@@ -106,18 +106,39 @@ export class CarRadio {
     return { setting: pending?.setting ?? heard.setting, sec: heard.sec };
   }
 
-  /** On foot: the nearest radio in earshot, of the vehicle just left or one a friend drives (#659). Null aboard a vehicle. */
-  outside(): RadioHeard | null {
-    const { townClock: clock, roomSync, vehicles } = this.world;
-    if (this.now() || this.world.rideAlong.ride) return null;
+  private away(p: Vec3): number {
     const me = this.world.getLocalAgent().pos;
-    const away = (p: Vec3) => Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z);
+    return Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z);
+  }
+
+  /** The vehicle just left, while it still plays for this player: forgotten once they walk out of earshot of it */
+  private stillLeft(): VehicleState | null {
     const { left } = this;
-    if (left && (!vehicles.includes(left) || left.disabled || left.impounded || away(left.pos) > HEARD_M)) this.left = null;
+    if (this.world.getLocalVehicle() || this.world.rideAlong.ride) return null;
+    if (left && (!this.world.vehicles.includes(left) || left.disabled || left.impounded || this.away(left.pos) > HEARD_M)) this.left = null;
+    return this.left;
+  }
+
+  /** What the vehicle this player left plays, for friends to hear from it too (#757). Null once it no longer plays or is off. */
+  playingIn(car: VehicleState): RadioNow | null {
+    if (this.stillLeft() !== car) return null;
+    const { townClock: clock } = this.world;
+    const setting = this.settingOf(car);
+    return setting === 'off' ? null : { setting, sec: clock.day * clock.dayLengthSec + clock.timeSec };
+  }
+
+  /** On foot: the nearest radio in earshot, of the vehicle just left, one a friend drives (#659) or one a friend left (#757). Null aboard a vehicle. */
+  outside(): RadioHeard | null {
+    const { townClock: clock, roomSync } = this.world;
+    if (this.now() || this.world.rideAlong.ride) return null;
+    const away = (p: Vec3) => this.away(p);
+    const left = this.stillLeft();
     const heard: RadioHeard[] = [];
-    if (this.left) heard.push({ setting: this.settingOf(this.left), sec: clock.day * clock.dayLengthSec + clock.timeSec, pos: this.left.pos, from: this.left.id });
+    if (left) heard.push({ setting: this.settingOf(left), sec: clock.day * clock.dayLengthSec + clock.timeSec, pos: left.pos, from: left.id });
     for (const [id, p] of roomSync.peers) {
       if (p.inVehicle && p.radio && isRadioSetting(p.radio.setting) && away(p.pos) <= HEARD_M) heard.push({ ...p.radio, pos: p.pos, from: id });
+      const parked = p.inVehicle ? undefined : p.parked;
+      if (parked?.radio && isRadioSetting(parked.radio.setting) && away(parked.pos) <= HEARD_M) heard.push({ ...parked.radio, pos: parked.pos, from: `parked_${id}` });
     }
     return heard.filter((h) => h.setting !== 'off').sort((a, b) => away(a.pos) - away(b.pos))[0] ?? null;
   }
