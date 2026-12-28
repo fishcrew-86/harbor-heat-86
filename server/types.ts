@@ -165,6 +165,8 @@ export type ClientMessage =
   | { type: 'bridge_smashed'; bridgeId: string }
   | { type: 'shot'; shot: ShotWire }
   | { type: 'radio'; driverId: string; setting: string }
+  /** Helped the friend `to` up off the ground: their game decides whether it counts */
+  | { type: 'help_up'; to: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
   /** Emptied a till, for the player whose game decides who was first */
@@ -207,6 +209,7 @@ export type ServerMessage =
   | { type: 'bridge_smashed'; peerId: string; bridgeId: string }
   | { type: 'shot'; peerId: string; shot: ShotWire }
   | { type: 'radio'; peerId: string; driverId: string; setting: string }
+  | { type: 'help_up'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }

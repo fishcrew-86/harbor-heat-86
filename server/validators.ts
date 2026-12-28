@@ -270,6 +270,10 @@ export function validateClientMessage(
       if (!isValidId(m.driverId) || !isValidId(m.setting)) return { ok: false, error: 'invalid_radio' };
       return { ok: true, msg: { type: 'radio', driverId: m.driverId, setting: m.setting } };
     }
+    case 'help_up': {
+      if (!isValidId(m.to)) return { ok: false, error: 'invalid_help_up' };
+      return { ok: true, msg: { type: 'help_up', to: m.to } };
+    }
     case 'glass': {
       if (!Array.isArray(m.ids) || m.ids.length === 0 || m.ids.length > MAX_BROKEN_GLASS) {
         return { ok: false, error: 'invalid_glass_ids' };

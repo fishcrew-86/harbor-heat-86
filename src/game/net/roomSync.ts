@@ -98,6 +98,8 @@ export type RoomSyncMessage =
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
+  /** Helped the friend `to` up off the ground (#753) */
+  | { type: 'help_up'; peerId: string; to: string }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -136,6 +138,8 @@ export interface RoomSyncCallbacks {
   onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
   /** A passenger tuned the radio in this player's vehicle (#404) */
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
+  /** A friend held [E] over this player lying on the ground (#753) */
+  onHelpUp?: (peerId: string) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -287,6 +291,8 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
     } else if (msg.type === 'radio') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
+    } else if (msg.type === 'help_up') {
+      if (msg.peerId !== this.peerId && msg.to === this.peerId && this.peers.has(msg.peerId)) this.callbacks.onHelpUp?.(msg.peerId);
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
     }
@@ -349,6 +355,10 @@ export class RoomSyncAdapter {
 
   public sendRadio(driverId: string, setting: RadioSetting): void {
     this.transmit({ type: 'radio', peerId: this.peerId, driverId, setting });
+  }
+
+  public sendHelpUp(to: string): void {
+    this.transmit({ type: 'help_up', peerId: this.peerId, to });
   }
 
   /** Loot is shared through the crew server only: without one nobody could say who was first */

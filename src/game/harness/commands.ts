@@ -18,7 +18,7 @@ export type HarnessCommand =
   | { cmd: 'menu'; action: MenuAction }
   | { cmd: 'screen'; action: string; key?: string }
   | { cmd: 'reset'; seed?: number }
-  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; station?: string; summon?: 'police' | 'gang'; fish?: string };
+  | { cmd: 'cheat'; teleport?: { x: number; z: number; y?: number; yaw?: number }; clean?: number; dirty?: number; debt?: number; heat?: number; exposure?: number; raidAtSec?: number; giveItem?: ItemKind; giveTool?: UtilityToolId; giveVehicle?: VehicleArchetypeId; placePreview?: ItemKind; placeCivilian?: { x: number; z: number }; rollCar?: number; downedFriend?: string; station?: string; summon?: 'police' | 'gang'; fish?: string };
 
 export interface CommandResponse {
   ok: boolean;
@@ -117,6 +117,7 @@ export function runCommand(h: AgentHarness, c: HarnessCommand): CommandResponse 
           done.push(`tool:${c.giveTool}`);
         }
         if (c.summon) done.push(`summon:${h.cheatSummonCrew(c.summon) ?? 'none'}`);
+        if (c.downedFriend) done.push(`downedFriend:${h.cheatDownedFriend(c.downedFriend)}`);
         if (c.rollCar !== undefined) done.push(`rollCar:${h.cheatRollCarAt(Number(c.rollCar)) ?? 'no car'}`);
         if (c.placeCivilian) done.push(`civilian:${h.cheatPlaceCivilian(Number(c.placeCivilian.x), Number(c.placeCivilian.z))}`);
         if (c.placePreview) {
@@ -226,6 +227,7 @@ export function parseWords(words: string[]): HarnessCommand {
         giveVehicle: typeof flags.vehicle === 'string' ? (flags.vehicle as VehicleArchetypeId) : undefined,
         placeCivilian: civ ? { x: civ[0], z: civ[1] } : undefined,
         rollCar: num(flags.roll_car),
+        downedFriend: typeof flags.downed_friend === 'string' ? flags.downed_friend : undefined,
         fish: typeof flags.fish === 'string' ? flags.fish : undefined,
         station: typeof flags.station === 'string' ? flags.station : undefined,
         placePreview: typeof flags.place_preview === 'string' ? (flags.place_preview as ItemKind) : undefined,

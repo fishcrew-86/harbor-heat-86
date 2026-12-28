@@ -81,6 +81,7 @@ import { CIVILIAN_TUNING, HOLD_UP, walletCash } from '../data/civilianConfig';
 import { BotBodies, type BotBody } from './botBodies';
 import { strikeCivilians } from './civilianHits';
 import { fallenPose, onTheGround, PlayerKnockdown, type Knockdown } from './playerKnockdown';
+import { downedFriendInReach, HelpUpHold, takeHelpUp } from './helpUp';
 import { StickUps, readTills, type Gunman, type Tills } from './stickUp';
 import { type CivilianEvent, type Pedestrian, type PedestrianPopulation, type TrafficBody } from './pedestrians';
 import type { RagdollWorld } from './ragdoll';
@@ -528,6 +529,8 @@ export class GameSimulation {
   public readonly botBodies = new BotBodies();
   /** Thrown off your feet by a vehicle (#719) */
   public readonly knockdown = new PlayerKnockdown();
+  /** Holding [E] over a friend on the ground (#753) */
+  private readonly helpUp = new HelpUpHold();
   /** Cars the local player is driving, or jumped out of and that haven't stopped since */
   private setRolling = new Set<string>();
   /** Structures by area, for the many ground lookups of falling people */
@@ -693,6 +696,10 @@ export class GameSimulation {
         onTills: (tills) => this.stickUps.merge(this.tills, tills),
         onTillClaim: (shopId, visit, peerId) => this.stickUps.grant(this.tills, shopId, visit, peerId),
         onRadioTuned: (peerId, setting) => this.carRadio.tunedBy(peerId, setting),
+        onHelpUp: (peerId) => {
+          const helper = this.roomSync.peers.get(peerId);
+          if (takeHelpUp(this.knockdown, this.getLocalAgent(), helper)) this.sandbox.pushEvent(`${helper!.name} helped you up. (${Math.round(this.getLocalAgent().health)} HP)`, 'success');
+        },
       },
       typeof link === 'string' ? link : undefined,
       crew
@@ -2869,6 +2876,7 @@ export class GameSimulation {
     this.crewOnFoot.clear();
     this.botBodies.clear();
     this.knockdown.clear();
+    this.helpUp.clear();
     this.policeFleet.clear();
     this.policeRespawnTimers.clear();
     this.vehicles = [];
@@ -3139,7 +3147,8 @@ export class GameSimulation {
 
       if (input.interact && !onScreen && !fishing && !this.streetOrders.interact(local) && !this.interactOrder()) {
         const victim = this.victimInReach(local);
-        if (this.robbery.press(local)) { /* the store took it */ }
+        if (this.helpUp.press(this.downedFriend(local))) { /* helping a friend up */ }
+        else if (this.robbery.press(local)) { /* the store took it */ }
         else {
           const atTill = this.stickUps.press(this.gunmen(local), this.tills);
           if (victim && !atTill) this.robHold = { id: victim.id, sec: 0 };
@@ -3149,6 +3158,11 @@ export class GameSimulation {
         }
       }
       this.stepHoldUp(local, input.interactHeld, dt);
+      const helped = this.helpUp.step(this.downedFriend(local), input.interactHeld, dt);
+      if (helped) {
+        this.roomSync.sendHelpUp(helped.peerId);
+        this.sandbox.pushEvent(`You helped ${helped.name} up.`, 'success');
+      }
       this.stepAutoOpenTrunk(local);
       this.stickUps.step(dt, { pos: local.pos, gunmen: this.gunmen(local), interactHeld: input.interactHeld, walls: this.staticColliders, tills: this.tills });
     }
@@ -4935,6 +4949,10 @@ export class GameSimulation {
     );
   }
 
+  private downedFriend(local: AgentState): PeerStatePacket | null {
+    return downedFriendInReach(local, this.roomSync.peers.values(), (p) => this.sameRoom(local, p.pos));
+  }
+
   private friendBeside(local: AgentState): PeerStatePacket | null {
     return friendInReach(local, this.roomSync.peers.values(), (p) => this.sameRoom(local, p.pos));
   }
@@ -5251,6 +5269,8 @@ export class GameSimulation {
       return `EXECUTING ${this.activeHeist.label}: ${Math.round(this.activeHeist.progress * 100)}%${this.activeHeist.jammed ? ' [JAMMED]' : ''}`;
     }
 
+    const helping = this.helpUp.prompt(this.downedFriend(local));
+    if (helping) return helping;
     const fishing = this.fishing.prompt(local, this.career);
     if (fishing) return fishing;
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)));
@@ -5453,7 +5473,7 @@ export class GameSimulation {
       currentDistrict: getDistrictAt(this.city, local.pos.x, local.pos.z),
       inOutskirts: isInOutskirts(this.city, local.pos.z),
       contextPrompt: this.computeContextPrompt(local),
-      robProgress: this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress),
+      robProgress: this.helpUp.progress ?? (this.robHold ? Math.min(1, this.robHold.sec / HOLD_UP.takeSec) : (this.robbery.progress ?? this.stickUps.progress)),
       store: this.robbery.state,
       storeAlarmSec: this.robbery.countdown(local),
       drillOut: this.robbery.drillOut,
