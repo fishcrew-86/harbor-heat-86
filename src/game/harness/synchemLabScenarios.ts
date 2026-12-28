@@ -252,12 +252,12 @@ export const synchemLabScenarios: { name: string; run: (h: AgentHarness) => void
       h.wait(50);
       place(8, -8);
       go('leaving the vault', [[3.7, -8]]);
-      const paid = career.dirtyCash;
+      const paid = career.cleanCash;
       const fence = h.sim.city.sites.find((s) => s.id === h.sim.city.placements.fence.siteId)!.nodes[h.sim.city.placements.fence.nodeId];
       me.pos = { x: fence.x, y: fence.baseY, z: fence.z };
       h.wait(0.1);
       h.use();
-      expect(career.dirtyCash === paid + 16000 + 3000, `the fence should buy the crate and both cases: ${career.dirtyCash - paid}`);
+      expect(career.cleanCash === paid + 16000 + 3000, `the fence should buy the crate and both cases: ${career.cleanCash - paid}`);
       expect(shell.interior?.dressing === 'synchem_lab', 'the lab should be hand-dressed');
     },
   },

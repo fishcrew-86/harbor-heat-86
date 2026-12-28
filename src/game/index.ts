@@ -58,6 +58,7 @@ import { handsOnMask } from './sim/maskUp';
 import { LOOK_SENS_X, LOOK_SENS_Y, PITCH_LIMIT } from './sim/agentPhysics';
 import { revsAtSpeed, type RunningEngine } from './audio/engineSound';
 import { RadioDisplay } from './render/radioDisplay';
+import { ABOARD, radioFrom } from './audio/radioNearby';
 import { bindAudioUnlock, createEngineAudio, createRadioPlayer, createTrafficAudio, playGameSfx, setMasterVolume } from './audio/sfxPlayer';
 import { CivilianSounds } from './audio/civilianSounds';
 import { setHeadlights } from './render/tunnelLight';
@@ -101,6 +102,7 @@ import { PauseMenu, type SettingRow } from './render/pauseMenu';
 import { TextToast } from './render/textToast';
 import { GameSimulation } from './sim/simulation';
 import { createCameraCollisionWorld } from './render/cameraCollision';
+import { buildThinOccluders } from './render/cameraThinProps';
 import { AgentHarness } from './harness/agentHarness';
 import { testTunnelCity } from './harness/testTunnel';
 import { runCommand, type CommandResponse, type HarnessCommand } from './harness/commands';
@@ -407,9 +409,17 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   // 4. Camera Rig & Diegetic HUD
   const cameraRig = new CameraRig((container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight));
   const postFx = createPostFx(renderer, scene, cameraRig.camera);
+  // curfew patrols spawn and retire only where this camera can't see them (#435)
+  const viewDir = new THREE.Vector3();
+  sim.viewProbe = () => {
+    const cam = cameraRig.camera;
+    cam.getWorldDirection(viewDir);
+    return { origin: { x: cam.position.x, y: cam.position.y, z: cam.position.z }, dir: { x: viewDir.x, y: viewDir.y, z: viewDir.z } };
+  };
   const shaderWarmup = createShaderWarmup(renderer, scene, cameraRig.camera, () => postFx.getSceneRenderTarget());
   setAsyncShaderPrewarmer((obj) => shaderWarmup.warmupSubtree(obj));
   cameraRig.setCollisionWorld(createCameraCollisionWorld(sim.city, [...sim.staticColliders, ...sim.props.cameraBoxes], () => (sim.city.tunnels ? sim.vehicles.filter((v) => sameLevel(sim.city, v.pos, sim.getLocalAgent().pos)) : sim.vehicles), () => sim.career.blockedBridgeIds, () => sim.doorColliders, sim.props.bodies.filter((b) => b.asset === 'street_lamp').map((b) => b.rest)));
+  cameraRig.setThinOccluders(buildThinOccluders(sim.city), (id) => sim.props.isKnocked(id));
   const hud = new GameHUD(
     container,
     sim.city,
@@ -435,7 +445,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     showDebug
   );
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
-  const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point));
+  const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
 
   const applyQuality = (id: QualityPresetId, persist = false) => {
     activeQuality = id;
@@ -906,12 +916,23 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const SIREN_NEAR = 70;
   // inside the HUD, whose fonts and colours it uses
   const radioDisplay = new RadioDisplay(container.querySelector<HTMLElement>('.sr-hud') ?? container);
+  /** The ears are the camera, and the walls those of the building you are in, unless the car is in there too */
+  const radioEar = (car: Vec3) => {
+    const axes = cameraRig.camera.matrixWorld.elements;
+    const inside = sim.city.buildings.find((b) => b.id === sim.getLocalAgent().insideBuildingId);
+    const walled = Boolean(inside) && (Math.abs(car.x - inside!.x) > inside!.width / 2 || Math.abs(car.z - inside!.z) > inside!.depth / 2);
+    return { position: cameraRig.camera.position, rightX: axes[0], rightZ: axes[2], walled, through: throughEarth };
+  };
   const updateRadio = () => {
-    const now = held() || document.hidden ? null : sim.carRadio.now();
+    const quiet = held() || document.hidden;
+    const now = quiet ? null : sim.carRadio.now();
+    const outside = quiet || now ? null : sim.carRadio.outside();
     radio ??= createRadioPlayer();
     const ear = sim.getLocalAgent().pos;
-    const siren = Boolean(now) && sim.vehicles.some((v) => v.sirenActive && sameLevel(sim.city, v.pos, ear) && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
-    radio?.update(now, hud.phoneOpen || siren);
+    const siren = Boolean(now ?? outside) && sim.vehicles.some((v) => v.sirenActive && sameLevel(sim.city, v.pos, ear) && Math.hypot(v.pos.x - ear.x, v.pos.z - ear.z) < SIREN_NEAR);
+    const ducked = hud.phoneOpen || siren;
+    if (outside) radio?.update(outside, ducked, radioFrom(outside.pos, radioEar(outside.pos)), outside.from);
+    else radio?.update(now, ducked, ABOARD, sim.getLocalVehicle()?.id ?? sim.rideAlong.ride?.driverId);
     radioDisplay.update(now, radio?.noSignal ?? false, overlaysVisible && !gps.open && !hud.isAnyModalBlockingPointer());
   };
 
@@ -991,6 +1012,16 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       const bulk = held !== null && bulkIds.has(held) && (heldRig ? itemHold(heldRig) : true);
       if (!a.vehicleId && !sim.rideAlong.ride) lightForCabin(rig, false);
       syncAgentRig(rig, poses.agent(a, a.isLocal), cameraRig.hidesLocalBody, bulk, gunFx.gunPose(a, snap, sim.elapsedSec), sim.elapsedSec);
+      // Apply visible seated posture when using Inn / tower sit furniture (#713)
+      if (a.isLocal && sim.tower.pose?.kind === 'sit' && !a.vehicleId && !cameraRig.hidesLocalBody) {
+        rig.body.position.y = -0.38;
+        rig.leftLeg.rotation.x = -Math.PI / 2;
+        rig.rightLeg.rotation.x = -Math.PI / 2;
+        (rig.leftLeg.userData.knee as THREE.Object3D | undefined)?.rotation.set(Math.PI / 2, 0, 0);
+        (rig.rightLeg.userData.knee as THREE.Object3D | undefined)?.rotation.set(Math.PI / 2, 0, 0);
+        rig.leftArm.rotation.x = -0.6;
+        rig.rightArm.rotation.x = -0.6;
+      }
       if (a.isLocal) fishingRig.sync(rig, sim.fishing, dt || Math.min(0.25, Math.max(0, sim.elapsedSec - lastRenderSimSec)));
       // In the loading shot, once the load is in, the player steps out of the picture so the hold reads clearly.
       if (a.isLocal && cameraRig.isTrunkShot && !held) rig.root.visible = false;
@@ -1134,6 +1165,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     cityScene.updateProps(sim.props.bodies);
     placementPreviewMesh.update(sim.placementPreview);
     cityScene.updateLitter(snap.collectedLitterIds);
+    const activeArmBin = snap.vehicles.find((v) => v.garbageArmBinId)?.garbageArmBinId;
+    cityScene.updateGarbageBins(snap.collectedBinIds, activeArmBin);
 
     cityScene.secretBeacons.forEach((b, i) => {
       b.visible = sim.stashWaiting(sim.city.secretTriggers[i].id);
@@ -1302,6 +1335,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         district: s.currentDistrict,
         heat: s.career.heat,
         blockedBridges: s.career.blockedBridgeIds,
+        police: s.vehicles.filter((v) => v.archetype === 'police').map(({ id, pos, yaw }) => ({ id, x: pos.x, z: pos.z, yaw })),
       };
     },
     renderNow: renderOnce,

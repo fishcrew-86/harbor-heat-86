@@ -4,7 +4,7 @@
 // pieces are 1 m long and get stretched to fit; `leaf*`, `paint*`, `bed*` and `board*` are recoloured by the game.
 import { kit } from './kit.js';
 await ba.session.reset({});
-const { box, prism, turned, rod, path, loft, sheet, mesh, finish } = kit({
+const { pivot, box, prism, turned, rod, path, loft, sheet, mesh, finish } = kit({
   leaf: 0x587348, leaf_hi: 0x7f9a58, leaf_lo: 0x3b5238, bark: 0x6b5848, bark_lo: 0x4c3f35, bloom_a: 0xd9533f, bloom_b: 0xe8b84a, bloom_c: 0xe9dfd0,
   grass: 0x9ab860, grass_hi: 0xb8cc78, reed: 0x8f8550, reed_lo: 0x6b683c, cattail: 0x5a3b26, soil: 0x4a3a2c,
   concrete: 0xa39e93, concrete_hi: 0xb9b4a7, concrete_lo: 0x7d786e, iron: 0x41474d, iron_hi: 0x646c73, rubber: 0x232325,
@@ -409,19 +409,113 @@ for (const [g, L, H, W, n] of [['st_container', 6.4, 2.6, 2.8, 14], ['st_contain
   for (const s of [-1, 1]) { box(g, 'paint_lo', 0.62, 1.08, 0.04, s * 0.33, 0.8, 0.57, 0.012); box(g, 'gloss_glass', 0.46, 0.5, 0.012, s * 0.33, 1.0, 0.593); box(g, 'metal_chrome', 0.03, 0.34, 0.04, s * 0.06, 0.78, 0.6); box(g, 'paint_trim', 0.02, 0.6, 0.9, s * 0.703, 0.95, -0.02); }
   for (const i of range(4)) box(g, 'iron', 0.9, 0.025, 0.02, 0, 0.17 + i * 0.045, 0.562);
 }
-{ const g = 'st_boat_hull'; // a moored fishing boat, 8 m along x, bow at +x, deck at 1.75
-  const ring = (x, w, k, y) => [[x, y, -w], [x + k, 0.15, -w * 0.45], [x + k, 0.02, 0], [x + k, 0.15, w * 0.45], [x, y, w]];
-  const st = [[-4, 1.08, 0.05, 1.5], [-2.4, 1.26, 0, 1.48], [0, 1.3, 0, 1.52], [2, 1.12, 0, 1.6], [3.3, 0.6, -0.25, 1.7], [4, 0.06, -0.7, 1.75]];
-  loft(g, 'paint', st.map(([x, w, k, y]) => ring(x, w, k, y)));
+{ const g = 'st_boat_hull', h = 'st_boat_house'; // a moored wooden fishing boat, 8 m along x, bow at +x, slip on its +z side. Deck at 1.75, wheelhouse roof at 3.95
+  pivot(h, 1, 0, 0); // the wheelhouse with its mast and the working deck's gear: its prop stands a metre forward
+  // stations: [x at the rail, half width at the rail, half width at the water, rail height, how far the stem rakes back]
+  const st = [[-4, 1.12, 0.94, 2.06, 0], [-3, 1.22, 1.06, 2.03, 0], [-1.8, 1.28, 1.13, 2.03, 0], [-0.5, 1.3, 1.13, 2.06, 0], [0.8, 1.26, 1.03, 2.12, 0], [1.8, 1.12, 0.82, 2.2, 0.06], [2.6, 0.89, 0.54, 2.29, 0.16], [3.2, 0.62, 0.3, 2.37, 0.32], [3.65, 0.34, 0.12, 2.43, 0.5], [3.96, 0.05, 0.03, 2.48, 0.72]];
+  /** the skin at station i, height t (0 water, 1 rail), pushed `out` */
+  const at = (i, t, s, out = 0) => { const [x, w, b, top, k] = st[i]; return [x - k * (1 - t), top * t, s * (b + (w - b) * t ** 0.75 + out)]; };
+  const width = (x) => { const i = Math.max(1, st.findIndex((q) => q[0] >= x)), [a, b] = [st[i - 1], st[i]]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); };
+  const skin = (mat, t0, t1, o0, o1, s) => sheet(g, mat, st.flatMap((_, i) => [at(i, t0, s, o0), at(i, t1, s, o1)]), range(st.length - 1).map((i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), ([x]) => [x > 2 ? 0.6 : 0, t0 === t1 ? -1 : 0, s]);
+  const inner = [...st.slice(0, 8), [3.5, 0.44, 0, 2.4]]; // the deck and the inside of the bulwark stop short of the stem
+  /** a rail through points, `w` across the boat and `t` high */
+  const strip = (mat, pts, w, t) => loft(g, mat, pts.map(([x, y, z]) => [[x, y - t / 2, z - w / 2], [x, y - t / 2, z + w / 2], [x, y + t / 2, z + w / 2], [x, y + t / 2, z - w / 2]]));
+  /** a flat patch */
+  const patch = (grp, mat, pts, dir) => sheet(grp, mat, pts, [range(pts.length)], () => dir);
+  const strakes = [0.2, 0.34, 0.47, 0.6, 0.72, 0.84, 1];
   for (const s of [-1, 1]) {
-    path(g, 'paint_trim', st.map(([x, w, , y]) => [x, y - 0.1, s * (w + 0.0)]), 0.16, 0.05, [0, 1, 0]); path(g, 'slat', st.map(([x, w, , y]) => [x, y + 0.03, s * w]), 0.12, 0.06, [0, 0, 1]);
-    for (const x of [-2.8, -0.9, 1]) { turned(g, 'rubber', 'z', [x, 0.98, s * 1.22], [[s * -0.02, 0.2], [s * 0.1, 0.2]], 8); rod(g, 'rope', [x, 1.18, s * 1.29], [x, 1.5, s * 1.29], 0.025); }
-    for (const x of [1.9, 2.8, 3.6]) rod(g, 'metal_chrome', [x, 1.6, s * (1.15 - (x - 1.9) * 0.52)], [x, 2.15, s * (1.1 - (x - 1.9) * 0.52)], 0.035);
-    rod(g, 'metal_chrome', [1.9, 2.15, s * 1.1], [3.75, 2.2, s * 0.12], 0.035);
+    skin('paint_lo', 0, 1, -0.012, -0.012, s); // behind the planks, so no light shows between them
+    skin('red_lo', 0, 0.15, 0, 0, s); skin('white', 0.15, 0.2, 0.012, 0.012, s);
+    // clinker planks: each laps over the one below, with its edge in shadow
+    for (const k of range(6)) { const top = k === 5; skin(top ? 'paint_trim' : 'paint', strakes[k] + 0.012, strakes[k + 1], 0.045, 0.004, s); skin('paint_lo', strakes[k], strakes[k] + 0.012, 0, 0.045, s); }
+    // inside of the bulwark, its ribs, the cap rail and the rubbing rails
+    sheet(g, 'cream', inner.flatMap(([x, w, , y]) => [[x, 1.72, s * (w - 0.17)], [x, y, s * (w - 0.07)]]), range(inner.length - 1).map((i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [0, 0, -s]);
+    for (const x of [-3.4, -2.6, -1.8, -1, 2.45]) box(g, 'slat', 0.07, 0.3, 0.05, x, 1.89, s * (width(x) - 0.12));
+    strip('slat_hi', st.map(([x, w, , y]) => [x, y + 0.025, s * Math.max(0.02, w - 0.03)]), 0.17, 0.06);
+    strip('slat', st.map((_, i) => at(i, 0.835, s, i === 9 ? 0.02 : 0.045)), 0.08, 0.07);
+    for (const x of [-3.3, -2, -0.8]) box(g, 'ink', 0.22, 0.07, 0.07, x, 1.86, s * (width(x) + 0.012)); // scuppers
+    // old tyres on ropes for fenders, open in the middle
+    for (const x of [-3, -1.1, 0.9]) {
+      const z = s * (width(x) + 0.03), y = 1.05;
+      turned(g, 'rubber', 'z', [x, y, z], [[0, 0.2], [s * 0.03, 0.27], [s * 0.13, 0.27], [s * 0.16, 0.2]], 9); turned(g, 'ink', 'z', [x, y, z + s * 0.16], [[0, 0.13], [s * 0.004, 0.13]], 7);
+      rod(g, 'rope', [x, y + 0.24, z + s * 0.08], [x, 2.09, s * (width(x) + 0.03)], 0.035);
+    }
+    // pulpit rail round the bow
+    const rail = [[1.75, 0.86], [2.5, 0.68], [3.1, 0.46], [3.6, 0.2]].map(([x, d]) => [x, 2.86 + (x - 1.75) * 0.07, s * (width(x) - 0.08), d]);
+    path(g, 'metal_chrome', [...rail.map((p) => p.slice(0, 3)), [3.85, 3.02, 0]], 0.04);
+    for (const [x, y, z] of rail) rod(g, 'metal_chrome', [x, y, z], [x, 2.2 + (x - 1.75) * 0.11, z], 0.035);
+    // cleats
+    for (const x of [-3.7, 2.95]) { const [y, z] = [x > 0 ? 2.4 : 2.1, s * (width(x) - 0.04)]; box(g, 'metal_steel', 0.08, 0.07, 0.05, x, y, z); box(g, 'metal_steel', 0.26, 0.04, 0.05, x, y + 0.05, z); }
   }
-  sheet(g, 'slat_hi', st.flatMap(([x, w, , y]) => [[x, y + 0.012, -w], [x, y + 0.012, w]]), range(5).map((i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [0, 1, 0]);
-  box(g, 'slat', 1.3, 0.3, 1, -2.4, 1.66, 0, 0.02); foliage(g, [[-3.3, 1.68, 0.4, 0.42, 0.25]], ['net', 'net', 'net'], 0.2, 1.5); for (const [x, z] of [[-3.2, 0.6], [-3.5, 0.3]]) turned(g, 'float', 'y', [x, 1.85, z], [[0, 0.05], [0.06, 0.09], [0.12, 0.05]], 6);
+  rod(g, 'slat', [3.26, 0, 0], [4, 2.52, 0], 0.09, 0.1); // the stem
+  for (const s of [-1, 1]) path(g, 'slat', [0.1, 0.4, 0.6, 0.8, 1].map((t) => { const [x, y, z] = at(0, t, s, 0.012); return [x - 0.005, y, z]; }), 0.085, 0.075, [0, 0, 1]); // corner posts close the ends of the planks
+  // transom: planked, with a name board, exhaust, ladder and rudder
+  const tr = (t0, t1, mat, out) => sheet(g, mat, [at(0, t0, -1), at(0, t0, 1), at(0, t1, 1), at(0, t1, -1)].map(([x, y, z]) => [x - out, y, z]), [[0, 1, 2, 3]], () => [-1, 0, 0]);
+  tr(0, 0.15, 'red_lo', 0); tr(0.15, 0.2, 'white', 0.01); tr(0.2, 0.84, 'paint', 0.01); tr(0.84, 1, 'paint_trim', 0.015);
+  for (const t of strakes.slice(1, 6)) box(g, 'paint_lo', 0.02, 0.018, 2 * (0.94 + 0.18 * t ** 0.75) - 0.02, -4.012, 2.06 * t, 0);
+  box(g, 'slat_hi', 0.07, 0.07, 2.36, -4.02, 2.085, 0); sheet(g, 'cream', [[-3.97, 1.72, -1.05], [-3.97, 1.72, 1.05], [-3.97, 2.06, 1.07], [-3.97, 2.06, -1.07]], [[0, 1, 2, 3]], () => [1, 0, 0]);
+  box(g, 'slat', 0.035, 0.27, 1.2, -4.03, 1.5, 0);
+  const LETTERS = { O: [7, 5, 5, 5, 7], S: [7, 4, 7, 1, 7], P: [7, 5, 7, 4, 4], R: [7, 5, 6, 5, 5], E: [7, 4, 6, 4, 7], Y: [5, 5, 7, 2, 2] };
+  [...'OSPREY'].forEach((ch, n) => LETTERS[ch].forEach((row, r) => { for (let c = 0; c < 3; c++) { let len = 0; while (c + len < 3 && row & (4 >> (c + len))) len++; if (!len) continue; const z = -0.5 + n * 0.175 + 0.036 * c, y = 1.585 - r * 0.034; patch(g, 'bloom_b', [[-4.052, y, z], [-4.052, y - 0.034, z], [-4.052, y - 0.034, z + 0.036 * len], [-4.052, y, z + 0.036 * len]], [-1, 0, 0]); c += len; } }));
+  box(g, 'slat', 0.16, 0.95, 0.06, -4.1, 0.42, 0); for (const y of [0.25, 0.7]) box(g, 'metal_steel', 0.24, 0.05, 0.09, -4.07, y, 0);
+  turned(g, 'iron', 'x', [-4.01, 0.6, -0.6], [[0, 0.08], [-0.09, 0.08], [-0.09, 0.055], [-0.02, 0.055]], 6);
+  for (const z of [0.52, 0.8]) rod(g, 'metal_steel', [-4.06, 0.12, z], [-4.06, 1.3, z], 0.03); for (const y of [0.2, 0.5, 0.8, 1.1]) rod(g, 'metal_steel', [-4.06, y, 0.52], [-4.06, y, 0.8], 0.035, 0.035, [0, 1, 0]);
+  // deck boards along the boat, cut to its shape
+  const edge = (x, w) => w - (x > 1 ? 0.17 : 0.1);
+  for (const k of range(14)) {
+    const [z0, z1] = [-1.26 + k * 0.18, -1.26 + (k + 1) * 0.18 - 0.012], q = inner.flatMap(([x, w]) => { const e = edge(x, w), c = (z) => Math.max(-e, Math.min(e, z)); return [[x, 1.752, c(z0)], [x, 1.752, c(z1)]]; });
+    sheet(g, ['wood', 'slat_hi', 'wood'][(k * 2) % 3], q, range(inner.length - 1).filter((i) => [i, i + 1].some((j) => q[2 * j + 1][2] - q[2 * j][2] > 0.005)).map((i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [0, 1, 0]);
+  }
+  sheet(g, 'slat', inner.flatMap(([x, w]) => [[x, 1.742, -edge(x, w)], [x, 1.742, edge(x, w)]]), range(inner.length - 1).map((i) => [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]), () => [0, 1, 0]);
+  // wheelhouse: tongued boards below, windows all round, a raked front and a door aft
+  const F = (y) => 2.14 - Math.max(0, y - 2.6) * 0.2, W = 0.8;
+  loft(h, 'cream', [-W, W].map((z) => [[-0.1, 1.75], [-0.1, 3.82], [F(3.82), 3.82], [F(2.6), 2.6], [2.14, 1.75]].map(([x, y]) => [x, y, z])));
+  const pane = (pts, dir, lift) => { sheet(h, 'gloss_glass', pts.map((p) => p.map((c, i) => c + dir[i] * lift)), [range(pts.length)], () => dir); pts.forEach((p, i) => rod(h, 'slat', p.map((c, j) => c + dir[j] * 0.012), pts[(i + 1) % pts.length].map((c, j) => c + dir[j] * 0.012), 0.055, 0.045, dir)); };
+  for (const s of [-1, 1]) {
+    pane([[0.08, 2.74, s * W], [0.9, 2.74, s * W], [0.9, 3.56, s * W], [0.08, 3.56, s * W]], [0, 0, s], 0.012);
+    pane([[1.04, 2.74, s * W], [F(2.74) - 0.12, 2.74, s * W], [F(3.56) - 0.12, 3.56, s * W], [1.04, 3.56, s * W]], [0, 0, s], 0.012);
+    for (const i of range(10)) { const x = 0.1 + i * 0.21; patch(h, 'paint_lo', [[x, 1.8, s * (W + 0.006)], [x + 0.016, 1.8, s * (W + 0.006)], [x + 0.016, 2.6, s * (W + 0.006)], [x, 2.6, s * (W + 0.006)]], [0, 0, s]); } box(h, 'paint', 2.26, 0.09, 0.03, 1.02, 2.63, s * (W + 0.01)); box(h, 'slat', 2.28, 0.07, 0.04, 1.02, 1.79, s * (W + 0.012));
+    pane([[F(2.76), 2.76, s * 0.05], [F(2.76), 2.76, s * 0.7], [F(3.56), 3.56, s * 0.7], [F(3.56), 3.56, s * 0.05]], [0.98, 0.196, 0], 0.012);
+    box(h, s > 0 ? 'bloom_a' : 'green', 0.16, 0.1, 0.06, 1.55, 4.02, s * 0.86); box(h, 'ink', 0.2, 0.16, 0.02, 1.55, 4.03, s * 0.82);
+  }
+  box(h, 'paint', 0.03, 0.09, 1.62, 2.15, 2.63, 0); rod(h, 'iron', [F(3.5) + 0.03, 3.54, -0.3], [F(3.0) + 0.04, 3.0, -0.45], 0.02);
+  box(h, 'slat', 0.05, 1.72, 0.66, -0.125, 2.64, -0.3); box(h, 'gloss_glass', 0.02, 0.5, 0.42, -0.155, 3.12, -0.3); for (const y of [2.05, 2.5]) box(h, 'slat_hi', 0.02, 0.34, 0.46, -0.155, y, -0.3); box(h, 'metal_mark', 0.05, 0.04, 0.12, -0.17, 2.68, -0.08);
+  pane([[-0.1, 2.8, 0.16], [-0.1, 2.8, 0.66], [-0.1, 3.5, 0.66], [-0.1, 3.5, 0.16]], [-1, 0, 0], 0.012);
+  loft(h, 'paint', [-0.42, 2.12].map((x) => [[-0.96, 3.8], [-0.96, 3.88], [-0.5, 3.95], [0, 3.97], [0.5, 3.95], [0.96, 3.88], [0.96, 3.8]].map(([z, y]) => [x, y, z])));
+  for (const s of [-1, 1]) box(h, 'slat_hi', 2.56, 0.05, 0.04, 0.85, 3.83, s * 0.97); for (const x of [-0.43, 2.13]) box(h, 'slat_hi', 0.04, 0.05, 1.96, x, 3.83, 0);
+  // on the roof: mast with lights, radar, aerial, searchlight, horn; the stovepipe behind
+  rod(h, 'slat_hi', [0.35, 3.9, 0], [0.3, 5.7, 0], 0.085); rod(h, 'slat_hi', [0.32, 5.1, -0.55], [0.32, 5.1, 0.55], 0.055, 0.055, [0, 1, 0]); turned(h, 'glow_lens', 'y', [0.3, 5.7, 0], [[0, 0.06], [0.1, 0.06], [0.13, 0.03]], 6); turned(h, 'glow_lens', 'x', [0.38, 4.75, 0], [[0, 0.07], [0.07, 0.06]], 6);
+  for (const s of [-1, 1]) { rod(h, 'iron', [0.32, 5.12, s * 0.52], [0.9, 3.95, s * 0.8], 0.014); rod(h, 'iron', [0.31, 5.55, 0], [-3.7, 2.1, s * 1.0], 0.014); }
+  rod(h, 'iron', [0.31, 5.5, 0], [3.8, 3.0, 0], 0.014);
+  box(h, 'white', 0.3, 0.16, 0.3, 1.05, 4.04, 0); box(h, 'white', 0.13, 0.11, 1.15, 1.05, 4.2, 0); rod(h, 'white', [0.0, 3.9, -0.7], [-0.1, 5.5, -0.75], 0.022);
+  rod(h, 'iron', [1.8, 3.92, 0.45], [1.8, 4.06, 0.45], 0.05); turned(h, 'metal_chrome', 'x', [1.7, 4.15, 0.45], [[0, 0.06], [0.04, 0.12], [0.2, 0.13]], 8); turned(h, 'glow_lens', 'x', [1.9, 4.15, 0.45], [[0, 0.11], [0.015, 0.09]], 8); turned(h, 'metal_mark', 'x', [1.65, 4.02, -0.4], [[0, 0.03], [0.22, 0.04], [0.34, 0.09]], 6);
+  // life ring on the slip side, coiled rope and an oilskin hook on the after wall
+  { const c = [1.02, 2.2, W + 0.05]; for (const i of range(8)) { const p = (j) => [c[0] + Math.cos(j * TAU / 8) * 0.25, c[1] + Math.sin(j * TAU / 8) * 0.25, c[2]]; rod(h, i % 2 ? 'float' : 'white', p(i), p(i + 1.12), 0.1, 0.07, [0, 0, 1]); } }
+  path(h, 'rope', range(9).map((i) => [-0.16, 2.42 + Math.sin(i * TAU / 8) * 0.19, 0.42 + Math.cos(i * TAU / 8) * 0.14]), 0.075, 0.05, [1, 0, 0]);
+  // foredeck: hatch, anchor and bitts
+  box(g, 'slat', 0.62, 0.16, 0.66, 2.62, 1.83, 0); box(g, 'cream', 0.54, 0.05, 0.58, 2.62, 1.93, 0); box(g, 'metal_steel', 0.05, 0.04, 0.16, 2.4, 1.97, 0);
+  rod(g, 'slat', [3.2, 1.75, 0], [3.2, 2.5, 0], 0.12); rod(g, 'slat', [3.2, 2.36, -0.17], [3.2, 2.36, 0.17], 0.07, 0.07, [0, 1, 0]); rod(g, 'metal_dark', [3.1, 2.52, 0.12], [3.95, 2.6, 0.1], 0.05); path(g, 'metal_dark', [[3.76, 2.64, 0.33], [3.98, 2.61, 0.1], [3.76, 2.64, -0.13]], 0.05);
+  // net drum across the stern, wound with net, floats along its edge
+  for (const s of [-1, 1]) { path(h, 'metal_hyd', [[-3.62, 1.75, s * 0.78], [-3.2, 2.36, s * 0.78], [-2.78, 1.75, s * 0.78]], 0.08, 0.08); turned(h, 'metal_hyd', 'z', [-3.2, 2.36, s * 0.68], [[0, 0.44], [s * 0.04, 0.44]], 12); turned(h, 'metal_dark', 'z', [-3.2, 2.36, s * 0.73], [[0, 0.1], [s * 0.13, 0.1]], 6); }
+  turned(h, 'net', 'z', [-3.2, 2.36, -0.67], [[0, 0.3], [0.14, 0.37], [0.3, 0.33], [0.47, 0.39], [0.66, 0.35], [0.85, 0.4], [1.02, 0.34], [1.18, 0.37], [1.34, 0.3]], 10);
+  for (const i of range(7)) turned(h, 'float', 'z', [-3.2 + Math.cos(0.6 + i * 0.16) * 0.41, 2.36 + Math.sin(0.6 + i * 0.16) * 0.41, -0.58 + i * 0.17], [[0, 0.03], [0.05, 0.06], [0.1, 0.03]], 5);
+  for (const i of range(4)) turned(h, 'reed_lo', 'z', [-3.2, 2.36, -0.47 + i * 0.3], [[0, 0.385], [0.02, 0.385]], 10);
+  // engine box, fish crates and lobster pots on the working deck
+  box(h, 'slat', 1.0, 0.42, 0.8, -1.15, 1.96, -0.52); box(h, 'cream', 1.08, 0.05, 0.88, -1.15, 2.19, -0.52); for (const x of [-1.45, -0.85]) box(h, 'metal_steel', 0.12, 0.02, 0.05, x, 2.22, -0.12); for (const i of range(3)) box(h, 'ink', 0.09, 0.2, 0.012, -1.4 + i * 0.22, 1.97, -0.115);
+  for (const [y, mat, a] of [[1.76, 'blue', 0], [2.02, 'bloom_b', 0.05]]) { for (const s of [-1, 1]) { box(h, mat, 0.72, 0.24, 0.03, -2.12 + a, y + 0.12, -0.62 + s * 0.22); box(h, mat, 0.03, 0.24, 0.44, -2.12 + a + s * 0.345, y + 0.12, -0.62); } box(h, mat, 0.7, 0.03, 0.42, -2.12 + a, y + 0.02, -0.62); }
+  for (const [i, x] of [-2.3, -2.12, -1.95, -1.82].entries()) { const z = -0.72 + (i % 2) * 0.17; turned(h, 'metal_steel', 'x', [x - 0.16, 2.2, z], [[0, 0.01], [0.08, 0.05], [0.2, 0.045], [0.28, 0.015], [0.34, 0.05]], 4, 0.7); }
+  for (const [x, y, z] of [[-0.62, 1.76, 0.62], [-1.5, 1.76, 0.62], [-1.05, 2.18, 0.62]]) {
+    const hoop = (dx) => [[-0.25, 0], [-0.25, 0.22], [-0.15, 0.38], [0.15, 0.38], [0.25, 0.22], [0.25, 0]].map(([dz, dy]) => [x + dx, y + dy + 0.02, z + dz]);
+    box(h, 'slat', 0.8, 0.035, 0.52, x, y + 0.02, z); for (const dx of [-0.38, 0.38]) path(h, 'wood', hoop(dx), 0.04, 0.04, [1, 0, 0]); for (const j of [1, 2, 3, 4]) rod(h, 'wood', hoop(-0.4)[j], hoop(0.4)[j], 0.04, 0.025);
+    loft(h, 'net', [-0.33, 0.33].map((dx) => hoop(dx).map(([p, q, r]) => [p, y + 0.04 + (q - y - 0.02) * 0.82, z + (r - z) * 0.84])));
+  }
+  for (const [x, z, a] of [[-0.3, 0.98, 'float'], [-0.3, -1.0, 'bloom_b']]) { turned(h, a, 'y', [x, 2.12, z * 0.98], [[0, 0.05], [0.07, 0.11], [0.2, 0.11]], 6); turned(h, 'white', 'y', [x, 2.32, z * 0.98], [[0, 0.11], [0.1, 0.11], [0.17, 0.04]], 6); rod(h, 'slat', [x, 2.45, z * 0.98], [x, 2.75, z * 0.98], 0.03); }
+  // mooring lines to the slip: a bollard-high loop at its end and a cleat on its edge
+  const line = (a, b, sag) => path(g, 'rope', range(5).map((i) => { const t = i / 4; return a.map((c, j) => c + (b[j] - c) * t - (j === 1 ? sag * 4 * t * (1 - t) : 0)); }), 0.045);
+  line([2.95, 2.46, 0.72], [3.7, 2.2, 2.12], 0.16); line([-3.7, 2.16, 1.12], [-3.2, 2.2, 2.12], 0.12);
+  for (const x of [-3.2, 3.7]) { box(g, 'iron', 0.2, 0.03, 0.12, x, 2.165, 2.12); box(g, 'iron', 0.07, 0.08, 0.06, x, 2.2, 2.12); box(g, 'iron', 0.3, 0.05, 0.06, x, 2.25, 2.12); }
 }
+seed = 1109299028; // the wear below was drawn from here on
 { const g = 'st_boat_door'; // a braced sliding door 1 x 1, thin along z; stretched to its opening
   box(g, 'paint_lo', 1, 1, 0.5, 0, 0.5, 0);
   for (const s of [-1, 1]) { for (const i of range(9)) box(g, 'paint', 0.1, 0.9, 0.3, -0.445 + i * 0.111, 0.5, s * 0.3); for (const y of [0.04, 0.5, 0.96]) box(g, 'paint_trim', 1, 0.05, 0.4, 0, y, s * 0.4); for (const x of [-0.488, 0, 0.488]) box(g, 'paint_trim', 0.024, 1, 0.4, x, 0.5, s * 0.4); }

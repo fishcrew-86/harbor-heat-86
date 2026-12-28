@@ -13,7 +13,7 @@ import { mergeStreetArt, shade, StreetArt, streetMaterial, streetPlace } from '.
  * unit, a guard booth and boom at a raised compound's ramp, a gate leaf at the
  * side gate, each unit's colour carried up onto its own stretch of roof, and pools of light under the lamps.
  */
-const DRESSED = /_(body|cabin|barrier(_mid|_w|_m)?_\d+|sandbags_\d+_-?1|roof_unit|tyres|van|pallets|drums|trailer|booth|gate_leaf)$/;
+const DRESSED = /(?<!_boat_\d+)_(body|cabin|barrier(_mid|_w|_m)?_\d+|sandbags_\d+_-?1|roof_unit|tyres|van|pallets|drums|trailer|booth|gate_leaf)$/;
 
 export function isDressedHideoutProp(id: string): boolean {
   return DRESSED.test(id) && HIDEOUT_AREAS.some((area) => id.startsWith(`${area.id}_`));
