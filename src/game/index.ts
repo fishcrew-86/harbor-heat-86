@@ -510,9 +510,11 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   const change = (edit: () => void) => {
     edit();
     setMasterVolume(settings.muted ? 0 : settings.volume);
+    cameraRig.shakeIntensity = settings.screenShake;
     saveSettings(settings);
   };
   setMasterVolume(settings.muted ? 0 : settings.volume);
+  cameraRig.shakeIntensity = settings.screenShake;
   const percent = (v: number) => `${Math.round(v * 100)}%`;
   const onOff = [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }];
   const settingRows: SettingRow[] = [
@@ -520,6 +522,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     { section: 'Sound', label: 'Volume', kind: 'range', min: 0, max: 1, step: 0.05, show: percent, get: () => settings.volume, set: (v) => change(() => { settings.volume = v; }) },
     { section: 'Mouse', label: 'Speed', kind: 'range', min: -1, max: 1, step: 0.1, show: (v) => percent(MOUSE_SPEED.max ** v), get: () => Math.log(settings.mouseSpeed) / Math.log(MOUSE_SPEED.max), set: (v) => change(() => { settings.mouseSpeed = MOUSE_SPEED.max ** v; }) },
     { section: 'Mouse', label: 'Invert mouse up/down', note: 'Also flips the nose when you fly with the mouse', kind: 'choice', options: onOff, get: () => (settings.invertY ? 'on' : 'off'), set: (v) => change(() => { settings.invertY = v === 'on'; }) },
+    { section: 'Camera', label: 'Screen shake', kind: 'range', min: 0, max: 1, step: 0.1, show: percent, get: () => settings.screenShake, set: (v) => change(() => { settings.screenShake = v; }) },
     { section: 'Picture', label: 'Full screen', kind: 'choice', options: onOff, get: () => (document.fullscreenElement ? 'on' : 'off'), set: (v) => { if ((v === 'on') !== Boolean(document.fullscreenElement)) toggleFullscreen(); } },
   ];
   const pauseMenu = new PauseMenu(container, {
@@ -940,6 +943,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     docks.update(snap.vehicles);
     crowd.update(snap.pedestrians, cameraRig.camera.position, sim.elapsedSec + (poses.alpha - 1) * FIXED_DT, poses.alpha);
     for (const sound of civilianSounds.next(snap.civilianEvents, cameraRig.camera.position, throughEarth)) playGameSfx(sound.id, sound.volume);
+    for (const id of sim.drainSfx()) playGameSfx(id, 0.75);
     witnesses.visible = overlaysVisible;
     if (witnesses.visible) witnesses.update(sim.perception, snap.pedestrians, snap.agents, cameraRig.camera.position);
     if (traffic && sim.traffic) traffic.root.visible = snap.isHost && trafficReady;

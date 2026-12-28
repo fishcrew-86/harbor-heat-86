@@ -183,6 +183,8 @@ export class CameraRig {
   /** Speed / impact camera shake: running phase and the current amplitude (metres), applied after the pose. */
   private shakeTime = 0;
   private shakeAmp = 0;
+  /** Player preference scaling camera shake (0 = off, 1 = full). */
+  public shakeIntensity = 1;
   /** Smoothed -1..1 turn lean of the chase lens (swing to the outside of a bend + horizon roll). */
   private chaseLean = 0;
   private lastChaseYaw = 0;
@@ -1126,10 +1128,10 @@ export class CameraRig {
       this.scratch.copy(this.currentLook);
       this.scratch.y += (1 - this.boomFrac) * 2.2;
       this.applyPose(this.resolvedPos, this.scratch, this.pivot, dt, prevFrame !== 'chase');
-      if (this.shakeAmp > 0.002) {
+      const a = this.shakeAmp * Math.max(0, Math.min(1, this.shakeIntensity));
+      if (a > 0.002) {
         // Layered sines (not random) so the shake is smooth and identical between live play and captures
         const t = this.shakeTime;
-        const a = this.shakeAmp;
         // offset in the lens's own right/up axes so the horizon jitters, not the world
         this.camera.translateX((Math.sin(t * 23.1) * 0.6 + Math.sin(t * 37.7 + 1.3) * 0.4) * a);
         this.camera.translateY((Math.sin(t * 29.3 + 0.7) * 0.6 + Math.sin(t * 47.9 + 2.1) * 0.4) * a);

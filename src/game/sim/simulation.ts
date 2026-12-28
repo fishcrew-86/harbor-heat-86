@@ -3647,12 +3647,15 @@ export class GameSimulation {
         if (!car || hit.impactSpeed < 8.5) continue;
         const rawDmg = Math.round(hit.impactSpeed * 1.4);
         const dmg = car.driverId === local.id ? stabilizePalletDamage(rawDmg, this.rideAlong.passengerCount()) : rawDmg;
+        let damagedPallet = false;
         for (const tid of car.trunkSlots) {
           const it = this.items.find((i) => i.id === tid);
           if (it && it.kind === 'freight_pallet' && it.freightIntegrity !== undefined) {
             it.freightIntegrity = Math.max(25, it.freightIntegrity - dmg);
+            damagedPallet = true;
           }
         }
+        if (damagedPallet && car.driverId === local.id) this.pendingSfx.push('cargo_thud');
       }
 
       // Collision impulses can push a stopped driver. Use speed before the impulse for police attribution.
@@ -5496,8 +5499,17 @@ export class GameSimulation {
 
   private readonly coolerKnocks = new KnockMeter();
   private readonly lootAdvice = new LootAdvice();
+  private pendingSfx: string[] = [];
   private freightLastIntegrity: Map<string, number> = new Map();
   private lastSpotterPinKey = '';
+
+  /** Drain one-shot SFX ids queued during simulation steps (played by the render loop). */
+  public drainSfx(): string[] {
+    if (!this.pendingSfx.length) return [];
+    const out = this.pendingSfx;
+    this.pendingSfx = [];
+    return out;
+  }
 
   /** Syncs a riding passenger's active map pin onto the driver's GPS without clobbering job pins. */
   private stepSpotterPin(local: AgentState): void {
@@ -5557,7 +5569,10 @@ export class GameSimulation {
         cargo[0].freightIntegrity = left;
         const worst = left > LOWEST_CONDITION ? '' : '. More knocks won\'t cut the pay';
         const steady = passengers > 0 ? ' (passenger steadied)' : '';
-        if (left < before) this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(left)}% intact${steady}${worst}`, 'alert');
+        if (left < before) {
+          this.pendingSfx.push('glass_rattle');
+          this.sandbox.pushEvent(`The cooler took a knock · ${Math.round(left)}% intact${steady}${worst}`, 'alert');
+        }
       }
     } else if (offer.cargo === 'fragile' || offer.cargo === 'hazard') {
       for (const item of cargo) {
@@ -5595,6 +5610,7 @@ export class GameSimulation {
     this.clearFreightPin();
     this.career.activeFreightJob = null;
     if (quote.spill) this.addHeat(1, 'Solvent spill reported at the depot.');
+    if (quote.condition >= 95 && !quote.late) this.pendingSfx.push('smooth_chime');
     const legit = offer.illegal ? '' : this.legitWorkLowersExposure();
     saveCareerToStorage(this.career);
     if (offer.illegal) {
