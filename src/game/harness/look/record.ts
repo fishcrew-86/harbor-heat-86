@@ -10,6 +10,7 @@ import { HARBOR_CITY } from '../../data/harborCity';
 import { VEHICLE_ARCHETYPES } from '../../data/vehicleConfig';
 import { resolveCityPlacementVec3 } from '../../data/sites';
 import { streetLayout } from '../../data/streetLayout';
+import { garageLines } from '../garageLines';
 import { fishingSpots } from '../../sim/fishing';
 import { buildGarageDoors, buildSwingDoors } from '../../sim/doors';
 
@@ -382,7 +383,7 @@ async function streets(d: Driver): Promise<string[]> {
   return log;
 }
 
-/** Chase camera through the multi-level parking garage: ground floor, up both ramps to the top deck and out (#30). */
+/** Chase camera through the multi-level parking garage: up to the roof, back down and out the far side (#30, #642). */
 async function garage(d: Driver): Promise<string[]> {
   const log: string[] = [];
   d.rec(false);
@@ -390,19 +391,14 @@ async function garage(d: Driver): Promise<string[]> {
   await d.run({ cmd: 'cheat', teleport: { x: start.x, z: start.z } });
   await d.wait(0.5);
   d.rec(true);
-  const route: [string, string][] = [
-    ['26,-70', 'Into the parking garage, ground floor'],
-    ['26,-95', 'Up the ramp to deck 1'],
-    ['40,-95', 'Deck 1'],
-    ['42,-86', 'Up the ramp to the top deck'],
-    ['42,-68', 'Up the ramp to the top deck'],
-    ['34,-66', 'Top deck'],
-  ];
-  for (const [wp, label] of route) {
-    await d.caption(label);
-    const st = await d.goto(wp, { radius: 2.5, maxSec: 20 });
-    log.push(`${wp}: ${st}`);
-    await d.still(`garage_${wp.replace(/[,-]/g, '_')}`);
+  const floor = (y: number) => (y < 1 ? 'Ground floor' : y < 5 ? 'First floor' : 'Roof');
+  // the sharp ends of the line are bends: every other point is plenty for the autopilot
+  const line = garageLines(HARBOR_CITY).central.filter((_, i, all) => i % 2 === 0 || i === all.length - 1);
+  for (const [i, [x, y, z]] of line.entries()) {
+    await d.caption(floor(y));
+    const st = await d.goto(`${x.toFixed(1)},${z.toFixed(1)}`, { radius: 3, maxSec: 12 });
+    log.push(`${x.toFixed(1)},${z.toFixed(1)}: ${st}`);
+    if (i % 4 === 0) await d.still(`garage_${i}`);
   }
   await d.wait(0.8);
   d.rec(false);

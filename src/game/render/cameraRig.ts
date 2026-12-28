@@ -381,10 +381,10 @@ export class CameraRig {
     }
 
     if (target === 'garage_bridge') {
-      if (angle === 'approach') return { pos: new THREE.Vector3(35.5, 10.1, -95.0), lookAt: new THREE.Vector3(60.0, 8.6, -94.0) };
-      if (angle === 'side') return { pos: new THREE.Vector3(51.0, 8.2, -74.5), lookAt: new THREE.Vector3(51.0, 6.2, -95.0) };
-      if (angle === 'ground') return { pos: new THREE.Vector3(51.0, 1.0, -81.5), lookAt: new THREE.Vector3(51.0, 2.2, -95.0) };
-      return { pos: new THREE.Vector3(16.0, 34.0, -58.0), lookAt: new THREE.Vector3(48.0, 6.5, -86.0) };
+      if (angle === 'approach') return { pos: new THREE.Vector3(35.5, 10.1, -96.8), lookAt: new THREE.Vector3(60.0, 8.6, -96.4) };
+      if (angle === 'side') return { pos: new THREE.Vector3(51.5, 8.2, -76.5), lookAt: new THREE.Vector3(51.5, 6.2, -97.0) };
+      if (angle === 'ground') return { pos: new THREE.Vector3(51.5, 1.0, -83.0), lookAt: new THREE.Vector3(51.5, 2.2, -97.0) };
+      return { pos: new THREE.Vector3(8.0, 36.0, -46.0), lookAt: new THREE.Vector3(38.0, 4.0, -88.0) };
     }
 
     if (target === 'plaza_ramp') {

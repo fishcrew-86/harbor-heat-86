@@ -1068,7 +1068,7 @@ const scenarios: Scenario[] = [
       const sky = jump('ramp_rooftop_sky', 'coupe');
       expect(sky.air > 0.3, `a coupe at full speed should catch some air off the sky ramp (${sky.air.toFixed(2)} s)`);
       expect(sky.hp === 1, 'a level landing should do no damage');
-      // A garage ramp (~14 deg) keeps a car planted over its crest at a normal speed, and only throws it at a high one.
+      // A garage ramp eases into the deck, so a car stays on its wheels over the top at any speed (#642).
       const garage = city.ramps.find(({ category }) => category === 'garage')!;
       const crest = (speed: number) => {
         car.archetype = 'coupe';
@@ -1086,7 +1086,7 @@ const scenarios: Scenario[] = [
       };
       expect(crest(14) < 0.05, `at 50 km/h a car should stay planted over a garage ramp's crest (${crest(14).toFixed(2)} s airborne)`);
       const top = VEHICLE_ARCHETYPES.coupe.maxSpeed;
-      expect(crest(top) > 0.1, `flat out a car should catch some air off a garage ramp crest (${crest(top).toFixed(2)} s)`);
+      expect(crest(top) < 0.05, `and flat out (${crest(top).toFixed(2)} s airborne)`);
     },
   },
   {
