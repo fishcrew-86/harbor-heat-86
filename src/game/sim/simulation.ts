@@ -9,6 +9,7 @@ import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
+import { findReturnLoadOffer, recordFreightSupply, RETURN_LOAD_BONUS, RETURN_LOAD_WINDOW_SEC, supplyMultiplier } from './townSupply';
 import { isParcel, StoreParcel } from './storeParcel';
 import { checkout, homeDock, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
@@ -790,6 +791,7 @@ export class GameSimulation {
     this.nextStopCheck = this.zoneRollAt = this.ramUntil = this.shovedUntil = 0;
     this.activeHeist = null;
     this.suppressedAutoOpenTrunkId = null;
+    this.pendingReturnLoad = null;
     this.players.clear();
     const loaded = loadCareerFromStorage(this.starterBayIndex ?? this.roomSync.assignedBayIndex, this.careerProfile);
     migrateCareerForCity(loaded, this.city);
@@ -4239,6 +4241,23 @@ export class GameSimulation {
     // 1b. A private hangar's office takes smuggling runs by air (#256)
     if (!local.vehicleId && this.tryTakeSmuggleRun(local)) return;
 
+    // 1c. Chain a return freight load directly at the drop-off bay (#732)
+    if (this.pendingReturnLoad && !this.career.activeFreightJob && this.elapsedSec <= this.pendingReturnLoad.expiresAtSec) {
+      const node = this.city.freightNodes.find((n) => n.id === this.pendingReturnLoad!.dropNodeId);
+      if (node && this.apart(local.pos, { x: node.x, y: 0, z: node.z }) < node.radius + 14) {
+        const idx = this.pendingReturnLoad.offerIndex;
+        this.pendingReturnLoad = null;
+        const accepted = this.hideoutAcceptFreightJob(idx);
+        const chained = this.career.activeFreightJob as import('../data/types').FreightJobState | null;
+        if (accepted && chained) {
+          chained.returnLoadBonus = RETURN_LOAD_BONUS;
+          saveCareerToStorage(this.career);
+          this.sandbox.pushEvent(`RETURN LOAD CHAINED (+15%): ${dispatchJobs[idx].title}`, 'gold');
+        }
+        return;
+      }
+    }
+
     // 3. Community Service Recycling (Requires trashCount > 0 to cash in; empty bag cannot be exploited!)
     const recycle = this.city.freightNodes.find((n) => n.kind === 'recycling');
     if (recycle && this.apart(local.pos, { x: recycle.x, y: 0, z: recycle.z }) < recycle.radius + 2) {
@@ -4987,6 +5006,7 @@ export class GameSimulation {
 
   private readonly coolerKnocks = new KnockMeter();
   private readonly lootAdvice = new LootAdvice();
+  private pendingReturnLoad: { offerIndex: number; dropNodeId: string; expiresAtSec: number } | null = null;
 
   private stepFreight(local: AgentState, dt: number) {
     const job = this.career.activeFreightJob;
@@ -5035,7 +5055,9 @@ export class GameSimulation {
     if (offer.cargo !== 'supply' && !offer.illegal && !isHauler(van?.archetype)) return;
     if (offer.cargo === 'heavy' && van?.archetype !== 'truck') return;
     const quote = freightQuote(job, cargo);
-    const pay = deliveryPay(quote.amount * payRate(this.career), townHours(this.townClock));
+    const chainMult = offer.illegal ? 1 : job.returnLoadBonus ?? 1;
+    const supplyMult = offer.illegal ? 1 : supplyMultiplier(this.career.townSupply, this.career.day, 'freight');
+    const pay = deliveryPay(quote.amount * payRate(this.career) * chainMult * supplyMult, townHours(this.townClock));
     for (const item of cargo) this.removeFreight(item);
     if (van) van.trunkOpen = true;
     if (offer.illegal) this.career.dirtyCash += pay;
@@ -5045,13 +5067,21 @@ export class GameSimulation {
     this.career.activeFreightJob = null;
     if (quote.spill) this.addHeat(1, 'Solvent spill reported at the depot.');
     const legit = offer.illegal ? '' : this.legitWorkLowersExposure();
+    const sup = offer.illegal ? null : recordFreightSupply(this.career.townSupply, drop.id, this.career.day);
+    if (sup) this.career.townSupply = sup.next;
     saveCareerToStorage(this.career);
     if (offer.illegal) {
       this.sandbox.pushEvent(`ORGAN COOLER DELIVERED! +$${pay.toLocaleString()} Dirty Cash (${Math.round(quote.condition)}% intact${quote.late ? ' · warm' : ''})!`, 'success');
       return;
     }
-    const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '');
+    const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '') + (chainMult > 1 ? ' · return +15%' : '') + (supplyMult > 1 ? ' · supply boost' : '');
     this.sandbox.pushEvent(`FREIGHT PALLET DELIVERED! +$${pay.toLocaleString()} Clean Cash (${Math.round(quote.condition)}% cargo integrity${note})!${legit}`, 'success');
+    if (sup?.newlyStocked && sup.message) this.sandbox.pushEvent(sup.message, 'gold');
+    const returnIdx = findReturnLoadOffer(drop.id, this.career.freightCompleted);
+    if (returnIdx !== null) {
+      this.pendingReturnLoad = { offerIndex: returnIdx, dropNodeId: drop.id, expiresAtSec: this.elapsedSec + RETURN_LOAD_WINDOW_SEC };
+      this.sandbox.pushEvent(`RETURN LOAD READY (+15%): ${dispatchJobs[returnIdx].title} — press [E] within ${RETURN_LOAD_WINDOW_SEC}s to chain!`, 'gold');
+    }
   }
 
   /** This job's pallet (bound for this drop-off) in the hold of your own vehicle, stopped within reach of it (#72) */
@@ -5178,6 +5208,12 @@ export class GameSimulation {
 
     const fishing = this.fishing.prompt(local, this.career);
     if (fishing) return fishing;
+    if (this.pendingReturnLoad && !this.career.activeFreightJob && this.elapsedSec <= this.pendingReturnLoad.expiresAtSec) {
+      const node = this.city.freightNodes.find((n) => n.id === this.pendingReturnLoad!.dropNodeId);
+      if (node && this.apart(local.pos, { x: node.x, y: 0, z: node.z }) < node.radius + 14) {
+        return `[E] Take Return Load (+15%): ${dispatchJobs[this.pendingReturnLoad.offerIndex].title}`;
+      }
+    }
     const till = this.stickUps.prompt(this.gunmen(local), this.tills, Boolean(this.nearestLoose(local)));
     if (till) return till;
     if (this.victimInReach(local)) return this.robHold ? 'Taking the wallet… keep holding [E]' : '[E] Hold to take their wallet';

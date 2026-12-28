@@ -2,6 +2,7 @@ import './gpsMinimap.css';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
+import { activeHubs } from '../sim/townSupply';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
@@ -773,7 +774,9 @@ export class GameHUD {
     if (snap.peerCount > 1) foot.push(`<span>${snap.peerCount} CREW</span>`);
 
     const exposure = snap.career.exposure;
+    const hubs = activeHubs(snap.career.townSupply, snap.career.day);
     const extraRows = [
+      hubs.length > 0 ? `<div class="sr-meta-row"><span>TOWN SUPPLY</span><b>+${Math.min(25, hubs.length * 10)}% BOOST</b></div>` : '',
       exposure > 0 ? `<div class="sr-meta-row ${exposure >= 6 ? 'sr-meta-hot' : ''}"><span>EXPOSURE</span><b>${exposure}/${EXPOSURE_MAX}</b></div>` : '',
       inCurfew(hour) ? `<div class="sr-meta-row sr-meta-curfew"><span>CURFEW</span><b>+${CURFEW_BONUS}% CARGO</b></div>` : '',
       snap.career.hideoutRaidAtSec !== null ? `<div class="sr-meta-row sr-meta-hot"><span>RAID TODAY</span><b>HIDE IT</b></div>` : '',
