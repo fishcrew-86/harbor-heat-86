@@ -1,10 +1,13 @@
-import type { BuildingDef, CityConfig, DeckSlabDef, InteriorDef, PropDef, RampDef, RoadGraphNode } from './types';
+import type { BuildingDef, CityConfig, DeckSlabDef, InteriorDef, ParapetDef, PropDef, RampDef, RoadGraphNode } from './types';
 import type { Site } from './sites';
 import { dressedShopProps } from './exchangeShops';
 
 const DISTRICT = 'Old Town';
-const roofY = 5.5;
+const roofY = 5.35;
 const deckZ = -83;
+/** The ramp and the walkover are wide enough to swing round onto the way down without braking hard (#642) */
+const laneZ = -81;
+const laneWidth = 11;
 const returnRoad = -44;
 const yardRoad = -116;
 const garage: DeckSlabDef = {
@@ -13,7 +16,7 @@ const garage: DeckSlabDef = {
 };
 const connector: DeckSlabDef = {
   id: 'old_town_foundry_link', label: 'Foundry Walkover', x: -320, z: deckZ,
-  topY: roofY, thickness: 0.45, width: 6, depth: 7, color: 0x7c8580,
+  topY: roofY, thickness: 0.45, width: 6, depth: 18, color: 0x7c8580,
 };
 const foundry: BuildingDef = {
   id: 'old_town_foundry', name: 'West Foundry', district: DISTRICT, x: -338, z: deckZ,
@@ -30,16 +33,25 @@ const buildings: BuildingDef[] = [
     width: 13, depth: 13, height: 8, color: 0xb7a68d, accentColor: 0x78a899 },
 ];
 const rampStyle = {
-  width: 7, baseY: 0, topY: roofY, solidBase: true,
+  width: laneWidth, baseY: 0, topY: roofY, solidBase: true,
   color: 0x857c73, stripeColor: 0xebbd5e, approachClearance: 7,
 };
 const ramps: RampDef[] = [
   { ...rampStyle, id: 'old_town_garage_ramp', name: 'Foundry Garage Approach', category: 'garage',
-    x: -281, z: deckZ, length: 24, dirX: -1, dirZ: 0, landingTargetId: garage.id },
+    x: -280, z: laneZ, length: 26, ease: 4, dirX: -1, dirZ: 0, landingTargetId: garage.id },
   { ...rampStyle, id: 'old_town_foundry_return', name: 'Foundry Street Descent', category: 'return',
     x: foundry.x, z: -61, length: 20, dirX: 0, dirZ: -1, landingTargetId: foundry.id },
   { ...rampStyle, id: 'old_town_yard_drop', name: 'Foundry Yard Drop', category: 'stunt',
-    x: -303, z: -91, length: 8, dirX: 0, dirZ: -1, baseY: roofY, topY: 6.75 },
+    x: -303, z: -91, length: 8, width: 7, dirX: 0, dirZ: -1, baseY: roofY, topY: roofY + 1.25 },
+];
+/** Low walls along the open edges, outside the lane */
+const wall = (id: string, minX: number, maxX: number, z: number): ParapetDef => (
+  { id: `old_town_garage_wall_${id}`, x: (minX + maxX) / 2, z, baseY: roofY, height: 0.85, width: maxX - minX, depth: 0.4, color: 0x8d8272 });
+const south = deckZ + 12 - 0.2, north = deckZ - 12 + 0.2;
+const walls: ParapetDef[] = [
+  wall('deck_s', garage.x - 12, garage.x + 12, south),
+  wall('deck_nw', garage.x - 12, -306.5, north), wall('deck_ne', -299.5, garage.x + 12, north),
+  wall('link_s', connector.x - 3, connector.x + 3, connector.z + 8.8), wall('link_n', connector.x - 3, connector.x + 3, connector.z - 8.8),
 ];
 const exitRoadNode = 'old_town_foundry_exit';
 const roadNodes: RoadGraphNode[] = [
@@ -54,7 +66,7 @@ const foundrySite: Site = {
   id: foundry.id, district: DISTRICT, tierHint: 'exterior',
   nodes: {
     roof: { x: foundry.x, z: deckZ, baseY: roofY, yaw: 0 },
-    garage_approach: { x: -262, z: deckZ, baseY: 0, yaw: -Math.PI / 2 },
+    garage_approach: { x: -262, z: laneZ, baseY: 0, yaw: -Math.PI / 2 },
     recovery_yard: { x: -303, z: -109, baseY: 0.025, yaw: Math.PI },
   },
 };
@@ -142,15 +154,18 @@ export function addOldTown(city: CityConfig): CityConfig {
       id: `old_town_garage_pier_${x}_${z}`, x, z, baseY: 0, topY: roofY - garage.thickness,
       width: 1.1, depth: 1.1, color: 0x827669,
     })))],
+    parapets: [...city.parapets, ...walls],
     props: [...city.props, ...shopFixtures, ...liquorShelves,
       { id: 'old_town_foundry_west_rail', kind: 'partition', yaw: 0, solid: true, x: -352.7, z: deckZ, baseY: roofY, height: 0.9, width: 0.45, depth: 24, color: 0x7d776a },
+      ...[-1, 1].map((side): PropDef => ({ id: `old_town_foundry_south_rail_${side}`, kind: 'partition', yaw: 0, solid: true,
+        x: foundry.x + side * (laneWidth + 30) / 4, z: -71.25, baseY: roofY, height: 0.9, width: (30 - laneWidth) / 2, depth: 0.45, color: 0x7d776a })),
       { id: 'old_town_foundry_north_rail', kind: 'partition', yaw: 0, solid: true, x: foundry.x, z: -94.75, baseY: roofY, height: 0.9, width: 30, depth: 0.45, color: 0x7d776a },
     ],
     wayfindingSigns: [...(city.wayfindingSigns ?? []),
-      { label: 'FOUNDRY GARAGE', sublabel: 'ROOF AND STREET EXIT', pos: { x: -269, y: 2.7, z: -89.4 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
-      { label: 'FOUNDRY ROOF', sublabel: 'STRAIGHT ACROSS WALKOVER', pos: { x: -315, y: 7.6, z: -89 }, baseY: roofY, yaw: Math.PI / 2, width: 4.6, color: '#694732' },
-      { label: 'YARD DROP', sublabel: 'LOWER RECOVERY LANE', pos: { x: -298, y: 7.4, z: -91.5 }, baseY: roofY, yaw: 0, width: 3.8, color: '#674a39' },
-      { label: 'STREET EXIT', sublabel: 'TURN TOWARD FOUNDRY STREET', pos: { x: -343.5, y: 7.6, z: -74 }, baseY: roofY, yaw: Math.PI, width: 4.2, color: '#38534b' },
+      { label: 'FOUNDRY GARAGE', sublabel: 'ROOF AND STREET EXIT', pos: { x: -267, y: 2.7, z: -89.6 }, baseY: 0, yaw: Math.PI / 2, width: 4.4, color: '#694732' },
+      { label: 'FOUNDRY ROOF', sublabel: 'STRAIGHT ACROSS WALKOVER', pos: { x: -315, y: 7.45, z: -92.4 }, baseY: roofY, yaw: Math.PI / 2, width: 4.6, color: '#694732' },
+      { label: 'YARD DROP', sublabel: 'LOWER RECOVERY LANE', pos: { x: -297, y: 7.25, z: -92.5 }, baseY: roofY, yaw: 0, width: 3.8, color: '#674a39' },
+      { label: 'STREET EXIT', sublabel: 'TURN TOWARD FOUNDRY STREET', pos: { x: -347, y: 7.45, z: -74 }, baseY: roofY, yaw: Math.PI, width: 4.2, color: '#38534b' },
     ],
     gpsExits: {
       ...city.gpsExits,

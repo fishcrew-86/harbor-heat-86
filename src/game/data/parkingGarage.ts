@@ -67,7 +67,8 @@ export const BAY = { depth: 5.2, width: 2.46 } as const;
 const BAY_ROW = HALL.z0 + WALL.thick + BAY.depth;
 const spots: [number, number][] = [
   ...COLUMN_X.map((x): [number, number] => [x, HALL.z0 + EDGE]),
-  ...COLUMN_X.map((x): [number, number] => [x, BAY_ROW]),
+  // none in the middle, where a fast car runs wide
+  ...COLUMN_X.filter((_, i) => i !== 2).map((x): [number, number] => [x, BAY_ROW]),
   ...[RAMPS.north, mid(RAMPS.north, RAMPS.south), RAMPS.south].flatMap((z) => [MIDDLE.x0, MIDDLE.x1].map((x): [number, number] => [x, z])),
   ...COLUMN_X.map((x): [number, number] => [x, HALL.z1 - EDGE]),
 ];
@@ -116,14 +117,14 @@ export const solids: SolidBox[] = ramps.flatMap((r) => [-1, 1].flatMap((side) =>
 /* ---------------- parking ---------------- */
 /** A painted bay: its middle, and which way a parked car's nose points */
 export interface ParkingBay { x: number; z: number; floor: 0 | 1 | 2; yaw: number }
-const across = (n: number, i: number, from: number, to: number) => from + ((to - from) * (i + 0.5)) / n;
+const spread = (n: number, i: number, from: number, to: number) => from + ((to - from) * (i + 0.5)) / n;
 /** Three bays between each two columns along the north end */
 const northBays = (floor: 0 | 1 | 2, from: number, to: number): ParkingBay[] => [0, 1, 2, 3].slice(from, to).flatMap((k) =>
-  [0, 1, 2].map((i) => ({ x: across(3, i, COLUMN_X[k] + 0.3, COLUMN_X[k + 1] - 0.3), z: HALL.z0 + WALL.thick + BAY.depth / 2, floor, yaw: Math.PI })));
+  [0, 1, 2].map((i) => ({ x: spread(3, i, COLUMN_X[k] + 0.3, COLUMN_X[k + 1] - 0.3), z: HALL.z0 + WALL.thick + BAY.depth / 2, floor, yaw: Math.PI })));
 const MIDDLE_BAYS = 9;
 const middleBays = (floor: 0 | 1 | 2, side: 'west' | 'east'): ParkingBay[] => Array.from({ length: MIDDLE_BAYS }, (_, i) => ({
   x: side === 'west' ? MIDDLE.x0 + WALL.thick / 2 + BAY.depth / 2 : MIDDLE.x1 - WALL.thick / 2 - BAY.depth / 2,
-  z: across(MIDDLE_BAYS, i, RAMPS.north + 0.4, RAMPS.south - 0.4), floor, yaw: side === 'west' ? -Math.PI / 2 : Math.PI / 2,
+  z: spread(MIDDLE_BAYS, i, RAMPS.north + 0.4, RAMPS.south - 0.4), floor, yaw: side === 'west' ? -Math.PI / 2 : Math.PI / 2,
 }));
 export const bays: ParkingBay[] = [
   ...northBays(0, 0, 3), ...middleBays(0, 'west'), ...middleBays(0, 'east'),
@@ -148,25 +149,32 @@ const bend = (y: number, from: number, to: number, at: number, deep: number): St
   return [mid(from, to) + ((from - to) / 2) * Math.cos(a), y, at + deep * Math.sin(a)];
 });
 /** Across the roof the lane swings from one side of the middle to the other, so both bends stay wide */
-const SWING = { in: MIDDLE.x0 + 2.8, out: MIDDLE.x1 - 2.6 } as const;
+const SWING = { in: MIDDLE.x0 + 4, out: MIDDLE.x1 - 2.6 } as const;
+const ACROSS = { from: RAMPS.south + 1, to: RAMPS.north - 3 } as const;
+const across: Stop[] = Array.from({ length: 9 }, (_, i) => [
+  mid(SWING.in, SWING.out) - ((SWING.out - SWING.in) / 2) * Math.cos((Math.PI * i) / 8), two, ACROSS.from + ((ACROSS.to - ACROSS.from) * i) / 8]);
+/** Off the roof: a quarter turn that has the car straight again before the narrow scaffold bridge */
+const TURN = 9;
+const toBridge: Stop[] = Array.from({ length: 6 }, (_, i) => {
+  const a = (Math.PI * i) / 10;
+  return [SWING.in + TURN * (1 - Math.cos(a)), two, BRIDGE_Z + TURN * (1 - Math.sin(a))];
+});
 /**
- * The middle of the lanes, for whoever steers by itself (garageWays.ts) and for the GPS: from the street up to the
+ * The middle of the lanes, for whoever wants to drive the whole way round and for the GPS: from the street up to the
  * roof, then down and out.
  */
 export const LANES = {
   up: [
-    [LANE.west, 0, -50], [LANE.west, 0, RAMPS.south], ...bend(one, LANE.west, LANE.east, RAMPS.north - 2, -10),
-    ...bend(two, LANE.east, SWING.in, RAMPS.south + 2.5, 8.8),
+    [LANE.west, 0, -46], [LANE.west, 0, RAMPS.south], ...bend(one, LANE.west, LANE.east, RAMPS.north, -12),
+    [LANE.east, two, RAMPS.south], ...bend(two, LANE.east, SWING.in, ACROSS.from, 8.6),
   ] as Stop[],
   down: [
-    [SWING.in, two, RAMPS.south + 2.5], [SWING.out - 1, two, RAMPS.north], ...bend(two, SWING.out, LANE.west, RAMPS.north - 4, -8.8), [LANE.west, two, RAMPS.north],
-    ...bend(one, LANE.west, LANE.east, RAMPS.south + 1.5, 10.8),
+    ...across, ...bend(two, SWING.out, LANE.west, ACROSS.to, -8.7).slice(1), [LANE.west, two, RAMPS.north],
+    ...bend(one, LANE.west, LANE.east, RAMPS.south, 11),
     [LANE.east, 0, RAMPS.north], [LANE.east, 0, HALL.z0], [LANE.east, 0, -128],
   ] as Stop[],
   /** Off the roof, over the scaffold bridge */
-  bridge: [[SWING.in, two, RAMPS.south + 2.5], [mid(MIDDLE.x0, MIDDLE.x1), two, RAMPS.north + 4], [LANE.east - 5, two, mid(BRIDGE.z0, BRIDGE.z1) - 0.6], [HALL.x1 + 5, two, mid(BRIDGE.z0, BRIDGE.z1)], [63, two, -92]] as Stop[],
-  /** Through the middle of the first floor, from the way up to the way down */
-  through: [[30, one, RAMPS.north - 12], [30, one, RAMPS.north], [30, one, RAMPS.south], [30, one, RAMPS.south + 13]] as Stop[],
+  bridge: [[SWING.in, two, ACROSS.from], ...toBridge, [HALL.x1, two, BRIDGE_Z], [HALL.x1 + 14, two, BRIDGE_Z]] as Stop[],
 };
 const roofOut = LANES.down.slice(1, -1).map(([x, y, z]) => ({ x, y, z }));
 /** Where the way down reaches the first floor */

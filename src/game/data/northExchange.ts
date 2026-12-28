@@ -151,8 +151,8 @@ const storefrontProps: PropDef[] = [
 
 const rampStyle = { width: 7, dirX: 0, dirZ: -1, baseY: 0, topY: 4, solidBase: true, color: 0x908981, stripeColor: 0xe7b849, approachClearance: 7 };
 const ramps: RampDef[] = [
-  { ...rampStyle, id: 'exchange_garage_ramp', name: 'Exchange Garage entrance', category: 'garage', x: 42, z: SOUTH - 112, length: 20, landingTargetId: 'exchange_garage_deck' },
-  { ...rampStyle, id: 'exchange_terrace_return', name: 'Exchange Terrace street descent', category: 'return', x: 65, z: SOUTH - 109, length: 30, landingTargetId: 'exchange_roof' },
+  { ...rampStyle, id: 'exchange_garage_ramp', name: 'Exchange Garage entrance', category: 'garage', x: 42, z: SOUTH - 111, length: 22, width: 10, ease: 4, landingTargetId: 'exchange_garage_deck' },
+  { ...rampStyle, id: 'exchange_terrace_return', name: 'Exchange Terrace street descent', category: 'return', x: 65, z: SOUTH - 109, length: 30, width: 9, landingTargetId: 'exchange_roof' },
   { ...rampStyle, id: 'exchange_drop_ramp', name: 'Exchange Garage alley jump', category: 'stunt', x: 42, z: SOUTH - 141, baseY: 4, topY: 5.15, length: 10, approachClearance: 5 },
 ];
 const arrivalSite: Site = {
@@ -258,8 +258,8 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
       { id: 'exchange_green_south_bed', kind: 'planter', x: 207, z: SOUTH - 87, baseY: 0, width: 14, depth: 2.8, height: 1.6, yaw: 0, color: 0xaaa18c, solid: true },
       { id: 'exchange_green_west_bench', kind: 'table', x: 200, z: SOUTH - 102, baseY: 0.06, width: 2.8, depth: 0.65, height: 0.58, yaw: Math.PI / 2, color: 0x9d6541, solid: true },
       { id: 'exchange_green_east_bench', kind: 'table', x: 214, z: SOUTH - 102, baseY: 0.06, width: 2.8, depth: 0.65, height: 0.58, yaw: Math.PI / 2, color: 0x9d6541, solid: true },
-      { id: 'exchange_connector_north_edge', kind: 'partition', x: 56, z: SOUTH - 137.3, baseY: 4, width: 4, depth: 0.14, height: 0.025, yaw: 0, color: 0xe7b849, solid: false },
-      { id: 'exchange_connector_south_edge', kind: 'partition', x: 56, z: SOUTH - 130.7, baseY: 4, width: 4, depth: 0.14, height: 0.025, yaw: 0, color: 0xe7b849, solid: false },
+      { id: 'exchange_connector_north_edge', kind: 'partition', x: 56, z: SOUTH - 139.8, baseY: 4, width: 4, depth: 0.14, height: 0.025, yaw: 0, color: 0xe7b849, solid: false },
+      { id: 'exchange_connector_south_edge', kind: 'partition', x: 56, z: SOUTH - 124.7, baseY: 4, width: 4, depth: 0.14, height: 0.025, yaw: 0, color: 0xe7b849, solid: false },
       { id: 'exchange_cinema_planter', kind: 'planter', x: 66, z: SOUTH - 51.6, baseY: 0, width: 4.8, depth: 1.2, height: 1.1, yaw: 0, color: 0x9b695b, solid: true },
       { id: 'exchange_diner_planter', kind: 'planter', x: 20.5, z: SOUTH - 25, baseY: 0, width: 3.6, depth: 1.4, height: 1.05, yaw: 0, color: 0xa98563, solid: true },
       { id: 'exchange_roof_planter_west', kind: 'planter', x: 60.7, z: SOUTH - 141.5, baseY: 4, width: 4.2, depth: 1.2, height: 1.05, yaw: 0, color: 0x957965, solid: true },
@@ -271,6 +271,10 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
     parapets: [...city.parapets,
       { id: 'exchange_deck_west', x: 30.25, z: SOUTH - 134, baseY: 4, height: 0.85, width: 0.5, depth: 24, color: 0x8a8883 },
       { id: 'exchange_deck_nw', x: 34, z: SOUTH - 145.75, baseY: 4, height: 0.85, width: 8, depth: 0.5, color: 0x8a8883 },
+      // the lane swings wide from the ramp, over the connector and back to the street: walls only outside it (#642)
+      { id: 'exchange_deck_sw', x: 33.5, z: SOUTH - 122.25, baseY: 4, height: 0.85, width: 7, depth: 0.5, color: 0x8a8883 },
+      { id: 'exchange_deck_se', x: 50.5, z: SOUTH - 122.25, baseY: 4, height: 0.85, width: 7, depth: 0.5, color: 0x8a8883 },
+      { id: 'exchange_deck_east', x: 53.75, z: SOUTH - 143, baseY: 4, height: 0.85, width: 0.5, depth: 5, color: 0x8a8883 },
       { id: 'exchange_deck_ne', x: 50, z: SOUTH - 145.75, baseY: 4, height: 0.85, width: 8, depth: 0.5, color: 0x8a8883 },
     ],
     decks: [...city.decks, ...sidewalks,
@@ -280,7 +284,7 @@ export function createNorthExchange(city: CityConfig = CITY_CONFIG): CityConfig 
       { id: 'exchange_green', label: 'Telegraph Green', x: 207, z: SOUTH - 101, topY: 0.04, thickness: 0.04, width: 24, depth: 24, color: 0x939d79 },
       { id: 'exchange_green_walk', label: 'Telegraph Green Walk', x: 186.5, z: SOUTH - 101, topY: 0.04, thickness: 0.04, width: 17, depth: 3, color: 0xc3b7a3 },
       { id: 'exchange_garage_deck', label: 'Exchange Garage', x: 42, z: SOUTH - 134, topY: 4, thickness: 0.45, width: 24, depth: 24, color: 0x9c968c },
-      { id: 'exchange_walkover', label: 'Exchange Roof Connector', x: 56, z: SOUTH - 134, topY: 4, thickness: 0.45, width: 4, depth: 7, color: 0x858981 },
+      { id: 'exchange_walkover', label: 'Exchange Roof Connector', x: 56, z: SOUTH - 132, topY: 4, thickness: 0.45, width: 4, depth: 16, color: 0x858981 },
     ],
     pillars: [...city.pillars,
       { id: 'exchange_garage_nw', x: 31, z: SOUTH - 145, baseY: 0, topY: 3.55, width: 1, depth: 1, color: 0x89847d },
