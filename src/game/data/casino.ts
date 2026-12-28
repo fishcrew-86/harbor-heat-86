@@ -41,6 +41,13 @@ const building: BuildingDef = {
     doorSide: 'east', secondaryDoorSide: 'north', additionalDoorSides: ['south'],
     doorOffsets: { north: SERVICE_DOOR_X, south: SIDE_DOOR_X }, doorWidth: 3.6, doorHeight: 3, wallThickness: 0.36,
     floorColor: 0x3a1f2a, role: 'big_score', label: 'CASINO & VAULT', dressing: 'casino',
+    innerDoors: [
+      // the cage and the count room, then upstairs the staff floor off the mezzanine and the suite off the security hub
+      { id: 'cas_door_cage', ...at(-6, -8.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, wallThickness: 0.3, accent: 0x5a2a36 },
+      { id: 'cas_door_count', ...at(-12, -2.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, wallThickness: 0.3, accent: 0x6d777a },
+      { id: 'cas_door_staff', ...at(-6, -9.5), baseY: UPPER, nx: 1, nz: 0, width: 2.2, height: 3, wallThickness: 0.3, accent: 0x5a2a36 },
+      { id: 'cas_door_suite', ...at(-8, 1), baseY: UPPER, nx: 0, nz: 1, width: 2, height: 3, wallThickness: 0.3, accent: 0x7a4b28 },
+    ],
   },
 };
 

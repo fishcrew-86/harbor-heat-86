@@ -37,6 +37,12 @@ const building: BuildingDef = {
   interior: {
     doorSide: 'south', secondaryDoorSide: 'north', additionalDoorSides: ['west'], doorWidth: 3.6, doorHeight: 3,
     wallThickness: 0.36, floorColor: 0x55585a, role: 'big_score', label: 'PRECINCT & EVIDENCE', dressing: 'evidence_lockup',
+    innerDoors: [
+      // past the front desk, the evidence cage, and the security room upstairs
+      { id: 'lck_door_desk', ...at(4.8, 5), baseY: 0, nx: 0, nz: 1, width: 2.4, height: 3, wallThickness: 0.3, accent: 0x2f4a6b },
+      { id: 'lck_door_cage', ...at(-6, -7.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, wallThickness: 0.12, accent: 0x5b6266 },
+      { id: 'lck_door_security', ...at(-9.05, -1), baseY: UPPER, nx: 0, nz: 1, width: 3.1, height: 3, wallThickness: 0.3, accent: 0x2f4a6b },
+    ],
   },
 };
 

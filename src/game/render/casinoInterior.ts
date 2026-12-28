@@ -103,27 +103,6 @@ export function dressCasino(group: THREE.Group): void {
     box(mat, alongX ? b - a + 0.14 : depth, 0.14, alongX ? depth : b - a + 0.14, alongX ? (a + b) / 2 : at, base + 3, alongX ? at : (a + b) / 2);
   };
 
-  const doorGlass = new THREE.MeshStandardMaterial({ color: 0xbfe3e8, roughness: 0.08, transparent: true, opacity: 0.35, depthWrite: false });
-  /** A pair of glass doors standing open outward, hinged at the gap's ends; along x for north/south walls */
-  const openDoors = (alongX: boolean, a: number, b: number, at: number, out: number) => {
-    for (const [hingeAt, dir] of [[a, 1], [b, -1]] as const) {
-      const leaf = new THREE.Group();
-      leaf.position.set(alongX ? hingeAt : at + out * 0.2, 0, alongX ? at + out * 0.2 : hingeAt);
-      // open about 70 degrees outward: the leaf's local +x runs from the hinge out past the wall
-      const closed = alongX ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? -Math.PI / 2 : Math.PI / 2);
-      const swing = alongX ? -dir * out * 1.22 : dir * out * 1.22;
-      leaf.rotation.y = closed + swing;
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.7, 0.06), doorGlass);
-      pane.position.set(0.85, 1.4, 0);
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 0.08), brass);
-      rim.position.set(0.85, 2.76, 0);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 0.1), brass);
-      bar.position.set(0.85, 1.1, 0.05);
-      leaf.add(pane, rim, bar);
-      group.add(leaf);
-    }
-  };
-
   /* ---------------- outside ---------------- */
   // cornice all round, and stone base split around every exterior doorway (front, hotel side, deliveries north)
   for (const [w, d, x, z] of [[34.4, 0.3, 0, -11.12], [34.4, 0.3, 0, 11.12], [0.3, 22.4, -17.12, 0], [0.3, 22.4, 17.12, 0]] as const) {
@@ -156,7 +135,6 @@ export function dressCasino(group: THREE.Group): void {
   for (let i = 0; i < 16; i++) box(bulbs, 0.14, 0.14, 0.14, 19.42, 3.3, -3.75 + i * 0.5);
   for (const z of [-3.8, 3.8]) box(brass, 0.16, 3.4, 0.16, 19.2, 1.7, z);
   frame(brass, false, -1.86, 1.86, 16.86);
-  openDoors(false, -1.86, 1.86, 17, 1);
   sign('Pierlight', 'CASINO  ·  HOTEL  ·  SINCE 1958', 12, 2.2, 17.2, 5.8, 0, Math.PI / 2);
   for (const dy of [-1.2, 1.2]) box(goldNeon, 0.08, 0.08, 12.4, 17.36, 5.8 + dy, 0);
   light(0xffd9a0, 6, 10, 19.5, 2.6, 0);

@@ -758,29 +758,6 @@ export function dressEvidenceLockup(group: THREE.Group): void {
   /* ---------------- the evidence cage ---------------- */
   wirePanel(3.6, 4.2, -5.97, 2.1, -10.82, Math.PI / 2);
   wirePanel(5.5, 4.2, -5.97, 2.1, -3.8, Math.PI / 2);
-  const cageDoor = new THREE.Group();
-  cageDoor.position.set(-6, 0, -9.05);
-  cageDoor.rotation.y = 0.9;
-  const doorPanel = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.8), wire(2.3, 2.8));
-  doorPanel.position.set(1.15, 1.45, 0);
-  const doorRails = [0.05, 1.45, 2.85].map((y) => {
-    const r = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.06, 0.06), steel);
-    r.position.set(1.15, y, 0);
-    return r;
-  });
-  const doorStile = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.85, 0.06), steel);
-  doorStile.position.set(2.3, 1.45, 0);
-  const lock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.12), gold);
-  lock.position.set(2.2, 1.2, 0.06);
-  const hingeStile = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.85, 0.08), steel);
-  hingeStile.position.set(0.04, 1.45, 0);
-  const kick = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.7, 0.03), darkSteel);
-  kick.position.set(1.15, 0.4, 0);
-  const pull = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.06), hazard[0]);
-  pull.position.set(2.05, 1.2, 0.1);
-  cageDoor.add(doorPanel, ...doorRails, doorStile, lock, hingeStile, kick, pull);
-  for (const y of [0.5, 2.4]) cyl(darkSteel, 0.06, 0.25, -6, y, -9.05, 'y', 10);
-  group.add(cageDoor);
   for (const z of [-12.6, -9.05, -6.55, -1]) box(steel, 0.1, 4.2, 0.1, -6, 2.1, z);
   box(steel, 0.12, 0.12, 11.6, -6, 4.2, -6.82);
   frame(hazard[0], false, -9.05, -6.55, -6, 0, 0.3);
