@@ -34,8 +34,6 @@ export interface RobberyWorld {
 /** Hurt players recover on their own after a while out of the fire */
 const RECOVER_AFTER_SEC = 6, RECOVER_PER_SEC = 12;
 const STRIDE_PER_M = 2.2;
-/** With friends this long, the robbery is the room's; alone this long, it is your own again */
-const TOGETHER_SEC = 3;
 
 /** Joins the Gem Exchange's robbery (storeHeist.ts) to the local player, their items and the other players (#558) */
 export class StoreRobbery {
@@ -47,6 +45,8 @@ export class StoreRobbery {
   private askSec = 0;
   private sendSec = 0;
   private behindSec = 0;
+  /** With friends this long, the robbery is the room's; alone this long, it is your own again */
+  private static readonly TOGETHER_SEC = 3;
   /** Seconds since friends came or the last one left */
   private withSec = 0;
   private saveSec = 0;
@@ -194,7 +194,7 @@ export class StoreRobbery {
     this.behindSec -= dt;
     const together = net.peers.size > 0;
     this.withSec = Boolean(this.state.shared) === together ? 0 : this.withSec + dt;
-    if (this.withSec > TOGETHER_SEC && net.isHost) {
+    if (this.withSec > StoreRobbery.TOGETHER_SEC && net.isHost) {
       this.state.shared = together;
       this.store.dirty = true;
     }
