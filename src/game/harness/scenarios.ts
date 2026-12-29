@@ -4821,14 +4821,13 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'traffic (#344): solo default, explicit overrides and local peer transitions',
+    name: 'traffic (#344, #764): the same default solo and shared, and explicit overrides',
     run: () => {
-      const count = (query = '', peers = 0) => trafficCount(new URLSearchParams(query), peers);
+      const count = (query = '') => trafficCount(new URLSearchParams(query));
       expect(count() === 15 && count('hour=12') === 15, 'default traffic in solo play');
-      expect(count('', 1) === 0 && count() === 15, 'suspend while sharing the default room');
-      expect(count('room=crew') === 0 && count('ws=relay') === 0, 'no implicit shared fleet');
+      expect(count('room=crew') === 15 && count('ws=relay') === 15, 'a shared town has traffic too: one game runs it (#764)');
       for (const n of [0, 5, 15, 25]) expect(count('traffic='+n) === n, 'density override');
-      expect(count('traffic=40') === 0 && count('room=crew&traffic=5', 1) === 5, 'explicit host test mode');
+      expect(count('traffic=40') === 0 && count('room=crew&traffic=5') === 5, 'explicit counts');
     },
   },
   {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CruiserWire } from '../../../server/types';
+import type { CityConfig } from '../data/types';
 import { createRemotePeerMotion, stepRemotePeerMotion, type RemotePeerMotion } from '../net/remotePeerState';
 import type { PeerStatePacket } from '../net/roomSync';
 import { standIn } from '../sim/rideAlong';
@@ -29,7 +30,7 @@ export class FriendPolice {
 
   constructor(private readonly scene: THREE.Scene) {}
 
-  public update(peers: readonly PeerStatePacket[], dt: number, time: number): void {
+  public update(peers: readonly PeerStatePacket[], dt: number, time: number, city?: CityConfig): void {
     const now = new Set<string>();
     for (const peer of peers) {
       for (const c of cruisersAfter(peer)) {
@@ -54,7 +55,7 @@ export class FriendPolice {
         this.cruisers.delete(key);
         continue;
       }
-      stepRemotePeerMotion(car.motion, car.packet, dt);
+      stepRemotePeerMotion(car.motion, car.packet, dt, city);
       car.wheelSpin += (car.packet.speed / WHEEL_RADIUS) * dt;
       syncVehicleRig(car.rig, { ...standIn(car.packet, car.motion), wheelSpin: car.wheelSpin, hasRamBumper: true, sirenActive: car.heard.siren }, time);
     }
