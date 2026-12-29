@@ -267,6 +267,11 @@ export class CrewRoom {
         this.broadcast({ type: 'chat_event', peerId: session.playerId, text: msg.text }, client.sessionId);
         break;
       }
+      case 'crew_say':
+      case 'crew_ping':
+        // who said it is the server's to say
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
+        break;
       case 'loot_drop': {
         const { item } = msg;
         const result = this.loot.drop(item);
