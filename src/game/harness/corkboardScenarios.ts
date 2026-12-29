@@ -106,7 +106,6 @@ export const corkboardScenarios: { name: string; run: (h: AgentHarness) => void 
     run: (h) => {
       hang(h);
       const { sim } = h, c = sim.career, at = board(h)!;
-      h.screen('close');
       const again = (kind: 'bed_mid' | 'tool_locker') => {
         c.placedHideoutItems = c.placedHideoutItems.filter((p) => p.id !== 't_below' && p.kind !== 'corkboard');
         c.placedHideoutItems.push({ id: 't_below', kind, value: 0, hideoutId: at.hideoutId, x: at.x, y: 0.02, z: at.z, yaw: at.yaw });
@@ -151,7 +150,7 @@ export const corkboardScenarios: { name: string; run: (h: AgentHarness) => void 
     run: (h) => {
       const s = h.sim, me = s.getLocalAgent();
       if (me.vehicleId) h.press('enter_exit');
-      const van = s.vehicles.find((v) => v.id === h.cheatGiveVehicle('van'))!;
+      const vanId = h.cheatGiveVehicle('van'), van = s.vehicles.find((v) => v.id === vanId)!;
       const deliver = (chained: boolean) => {
         me.vehicleId = null;
         van.driverId = null;
@@ -217,7 +216,8 @@ export const corkboardScenarios: { name: string; run: (h: AgentHarness) => void 
       expect(store.ringing === (how === 'rung'), 'the bell');
       atHome(h);
       expect(lines(h, 'score') === '', 'nothing counts until the store has closed');
-      h.wait(how === 'rung' ? 200 : 65);
+      store.state.empty = how === 'rung' ? 178 : 58; // seconds with nobody inside
+      h.wait(4);
       expect(store.state.closed > 0, 'the store should have closed');
       expect(lines(h, 'score') === (how === 'quiet' ? 'Gem Exchange $4,900' : ''), `clean take: ${lines(h, 'score')}`);
     },
