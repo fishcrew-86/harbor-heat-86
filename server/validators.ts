@@ -58,6 +58,22 @@ function validateParked(raw: unknown): PeerStateWire['parked'] | null {
   return { archetype: v.archetype, pos: { x, y, z }, yaw: v.yaw, pitch: v.pitch, roll: v.roll, color: v.color, accent: v.accent, ram: v.ram === true };
 }
 
+/** A browser's clock in ms, and how long one may sit on a friend's clock before echoing it */
+const isClock = (v: unknown): v is number => isFiniteNum(v) && v >= 0 && v <= 1e15;
+const MAX_ECHO_HELD_MS = 60_000;
+const MAX_ECHOES = 8;
+function validateEcho(raw: unknown): PeerStateWire['echo'] | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entries = Object.entries(raw);
+  if (entries.length > MAX_ECHOES) return null;
+  const out: NonNullable<PeerStateWire['echo']> = {};
+  for (const [id, v] of entries) {
+    if (!isValidId(id) || !Array.isArray(v) || v.length !== 2 || !isClock(v[0]) || !isFiniteNum(v[1]) || v[1] < 0 || v[1] > MAX_ECHO_HELD_MS) return null;
+    out[id] = [v[0], v[1]];
+  }
+  return out;
+}
+
 /** The fields a game may leave out. A bad one is dropped on its own: it only costs a detail, never the player's position. */
 function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
   const out: Partial<PeerStateWire> = {};
@@ -92,6 +108,9 @@ function optionalPeerState(p: Record<string, unknown>): Partial<PeerStateWire> {
     const hits = Object.entries(p.heistHits).slice(0, MAX_HEIST_HITS).filter(([id, sec]) => isValidId(id) && isFiniteNum(sec) && sec > 0 && sec <= MAX_LOCKDOWN_SEC);
     if (hits.length) out.heistHits = Object.fromEntries(hits);
   }
+  if (isClock(p.sent)) out.sent = p.sent;
+  const echo = validateEcho(p.echo);
+  if (echo) out.echo = echo;
   const police = Array.isArray(p.police) ? p.police.slice(0, MAX_CRUISERS).flatMap((c) => validateCruiser(c) ?? []) : [];
   if (police.length) out.police = police;
   return out;

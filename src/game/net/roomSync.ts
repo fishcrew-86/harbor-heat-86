@@ -6,6 +6,7 @@ import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import type { RadioSetting } from '../data/radioStations';
 import type { StoreAct, StoreState } from '../sim/storeHeist';
 import type { Tills } from '../sim/stickUp';
+import { PeerClock, type Echoes } from './peerClock';
 
 /** How long after losing the relay to try it again (ms) */
 const RETRY_MS = 3000;
@@ -52,6 +53,11 @@ export interface PeerStatePacket extends HeistNews {
   radio?: { setting: RadioSetting; sec: number };
   /** What time it is in their game (sim/townTime.ts). Missing through a crew server, which has its own clock. */
   town?: TownTimeNews;
+  /** Their clock when they sent it, and the last clock they heard from each friend with how long ago (net/peerClock.ts) */
+  sent?: number;
+  echo?: Echoes;
+  /** Not sent: how old its news already was when it arrived (s), once the delay is known */
+  lag?: number;
   ts: number;
 }
 
@@ -171,6 +177,7 @@ export class RoomSyncAdapter {
   private retryAt = 0;
   private sendAccumulator = 0;
   private callbacks: RoomSyncCallbacks;
+  private readonly clock = new PeerClock();
 
   constructor(roomId: string, callbacks: RoomSyncCallbacks, private readonly wsUrl?: string, private readonly crew?: RoomTransport) {
     this.roomId = roomId;
@@ -254,7 +261,9 @@ export class RoomSyncAdapter {
         const tills = this.callbacks.tills?.() ?? {};
         if (Object.keys(tills).length) this.sendTills(tills);
       }
-      this.peers.set(msg.payload.peerId, { ...msg.payload, town: msg.town, ts: Date.now() });
+      const { peerId, sent, echo } = msg.payload;
+      const lag = this.clock.hear(peerId, this.peerId, sent, echo, Date.now());
+      this.peers.set(peerId, { ...msg.payload, town: msg.town, ts: Date.now(), lag });
     } else if (msg.type === 'town_time') {
       this.callbacks.onTownTime?.(msg.days);
     } else if (msg.type === 'host_world') {
@@ -322,6 +331,7 @@ export class RoomSyncAdapter {
       }
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
+      this.clock.forget(msg.peerId);
     }
   }
 
@@ -338,14 +348,17 @@ export class RoomSyncAdapter {
     this.sendAccumulator += dt;
     const now = Date.now();
     for (const [id, p] of this.peers) {
-      if (now - p.ts > 4000) this.peers.delete(id);
+      if (now - p.ts > 4000) {
+        this.peers.delete(id);
+        this.clock.forget(id);
+      }
     }
     if (this.sendAccumulator < 0.065) return;
     this.sendAccumulator = 0;
 
     this.transmit({
       type: 'state',
-      payload: { ...packet, peerId: this.peerId, ts: now },
+      payload: { ...packet, ...this.clock.stamp(now), peerId: this.peerId, ts: now },
       town,
     });
     if (this.isHost) {
