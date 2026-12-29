@@ -16,9 +16,11 @@ import { formatTownClock } from '../sim/simClock';
 import { RAM_BUMPER_COST, type SimSnapshot } from '../sim/simulation';
 import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
+import { baitShopScreen } from './baitShopScreen';
 import { fitToWindow } from './fitToWindow';
 import { icon } from './itemScreenIcons';
 import { printerEtaText, printerOfferSpecs, ratPenDisplay, ratSellOffers } from './itemScreenDetails';
+import { btn, cashChips, esc, mainBtn, usd } from './itemScreenParts';
 import './itemScreens.css';
 
 /**
@@ -26,8 +28,6 @@ import './itemScreens.css';
  * colours, icons and buttons. The sim owns which screen is open and what its buttons do (sim/itemScreens.ts).
  */
 const GOLD = '#ffd164', MINT = '#66efd0', RED = '#ff7989', VIOLET = '#c4a4ff', BLUE = '#6dceff';
-const usd = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const pct = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 100);
 const nameOf = (kind: ItemKind) => ITEM_TEMPLATES[kind]?.shortLabel ?? ITEM_TEMPLATES[kind]?.label ?? kind;
 
@@ -42,16 +42,6 @@ const PEN_LIGHT: Record<RatPenStatus, [string, string]> = {
   breeding: ['BREEDING', MINT], full: ['FULL', GOLD], no_feed: ['NO FEED', GOLD], no_power: ['NO POWER', RED],
 };
 
-function btn(action: string, label: string, { key = '', cls = '', off = false }: { key?: string; cls?: string; off?: boolean } = {}): string {
-  return `<button data-action="${action}" data-key="${esc(key)}" class="${cls}" ${off ? 'disabled' : ''}>${label}</button>`;
-}
-
-/** The screen's main action: the big button that [E] presses */
-function mainBtn({ main }: ScreenView): string {
-  if (!main) return '';
-  return btn(main.action, `<kbd>E</kbd><span>${esc(main.label)}${main.blocked ? `<small>${esc(main.blocked)}</small>` : ''}</span>`,
-    { key: main.key, cls: 'is-main', off: !!main.blocked });
-}
 const bar = (part: number, color = 'var(--accent)') => `<div class="is-bar"><i style="width:${pct(part)}%;background:${color}"></i></div>`;
 const row = (label: string, value: string) => `<div class="is-row"><span>${label}</span><b>${value}</b></div>`;
 const tag = (label: string, color: string) => `<em class="is-tag" style="--ink:${color}">${label}</em>`;
@@ -66,9 +56,6 @@ const TOOL_ROLE: Record<string, string> = {
   drill: 'Bank vault · bring a van',
   cutters: 'Disable store alarm',
 };
-
-const cashChips = ({ career: c }: SimSnapshot) =>
-  `<div class="is-cash"><span class="is-clean">CLEAN <b>${usd(c.cleanCash)}</b></span><span class="is-clean">BANK <b>${usd(c.bankCash)}</b></span><span class="is-dirty">DIRTY <b>${usd(c.dirtyCash)}</b></span></div>`;
 
 export class ItemScreenUI {
   private snap?: SimSnapshot;
@@ -173,7 +160,9 @@ export class ItemScreenUI {
     const buttons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'));
     const same = buttons.find((b) => b.dataset.action === action && b.dataset.key === key);
     const activeTab = reset && action === 'tab' ? this.root.querySelector<HTMLButtonElement>('.is-tabs button.is-on') : null;
-    (activeTab || ((!reset || action === 'tab') && same) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons[0])?.focus({ preventScroll: true });
+    // the thing you just sold or took is gone: the next one like it is under your thumb
+    const next = same ?? (reset ? undefined : buttons.find((b) => b.dataset.action === action));
+    (activeTab || ((!reset || action === 'tab') && next) || (reset && buttons.find((b) => b.classList.contains('is-main'))) || buttons[0])?.focus({ preventScroll: true });
     const list = this.root.querySelector('.is-scroll');
     if (!reset && list) list.scrollTop = scroll;
   }
@@ -193,6 +182,7 @@ export class ItemScreenUI {
       case 'auto_bay': return this.workOrder(s, v);
       case 'bank': return this.teller(s, v);
       case 'fence': return this.fence(s, v);
+      case 'bait_shop': return baitShopScreen(s, v);
       case 'casino': return this.casino(s, v);
       case 'precinct': return this.impound(s, v);
       case 'loan_shark': return this.loanShark(s, v);

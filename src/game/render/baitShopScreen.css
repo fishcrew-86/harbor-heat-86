@@ -1,0 +1,63 @@
+/* The bait shop's counter (#648): a hanging sign, a pegboard with the wares and a tray of ice with your catch. */
+.sr-modal.is-bait_shop { --accent: #6dceff; width: min(800px, 96vw); }
+.is-shopsign { position: relative; width: max-content; max-width: 90%; margin: 0 auto; padding: 7px 30px 8px; border: 4px solid #f6f1e4; border-radius: 8px; background: #1f6076; text-align: center; box-shadow: 0 3px #0008; }
+.is-shopsign > i { position: absolute; top: 50%; width: 8px; aspect-ratio: 1; border-radius: 50%; background: #f6f1e4; }
+.is-shopsign > i:first-child { left: 9px; }
+.is-shopsign > i:nth-child(2) { right: 9px; }
+.is-shopsign b { display: block; font-size: 22px; line-height: 1.15; }
+.is-shopsign span { font: bold 12px var(--hh-mono); letter-spacing: 1.5px; color: #ffe0a0; }
+.is-baitcounter { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 12px; margin-top: 10px; padding: 12px; border: 4px solid #17161e; border-radius: 12px; background: repeating-linear-gradient(90deg, #0000 0 78px, #0004 78px 81px), linear-gradient(#7a4d2c, #55331d); box-shadow: inset 0 2px #b98455; }
+.is-baitcounter > section { display: flex; flex-direction: column; min-width: 0; padding: 10px 12px 12px; border-radius: 8px; border: 3px solid #17161e; }
+.is-baitcounter h3 { display: flex; justify-content: space-between; margin: 0 0 8px; }
+.is-screen .is-pic { flex: none; width: 100%; stroke: none; }
+.is-screen .is-pic [stroke] { fill: none; }
+.is-screen .is-pic circle[stroke] { fill: #484653; }
+
+.is-pegs { background: radial-gradient(circle, #0007 0 1.5px, #0000 2px) 0 0 / 16px 16px, #2f4650; }
+.is-ware { display: flex; flex-direction: column; flex: 1; padding: 10px 12px 12px; border-radius: 8px; background: #101c24f2; }
+.is-warehead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 6px; font-size: 18px; }
+.is-warehead strong { font: bold 20px var(--hh-mono); }
+.is-toomuch { color: #ff9fa5; }
+.is-ware p { margin: 4px 0 0; font-size: 14px; color: #cfdde2; }
+.is-screen .is-ware button { width: 100%; margin-top: auto; }
+.is-ware > .is-pic { margin-bottom: 2px; }
+.is-ware > p { padding-bottom: 12px; }
+.is-screen button.is-buy { background: #1f6076; font-size: 16px; }
+.is-screen .is-ware button:disabled small { color: #ffb3b8; opacity: 1; font-size: 14px; font-weight: 700; }
+.is-owned { margin-top: auto; padding: 8px 10px; border: 2px solid #66efd0; border-radius: 7px; text-align: center; color: #66efd0; }
+.is-owned b { font: bold 15px var(--hh-mono); }
+.is-owned small { display: block; margin-top: 2px; font: 500 13px var(--hh-label); color: #e2eef0; }
+.is-ware .is-fix { padding: 8px 0 0; text-align: center; font-size: 13px; }
+
+.is-ice { background: linear-gradient(160deg, #fff2, #0000 45%), linear-gradient(#234452, #122833); }
+.is-ice h3 span { color: #cfdde2; }
+.is-fishes { display: grid; gap: 7px; }
+.is-fish { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 10px; border-radius: 8px; background: #0b1924cc; }
+.is-fish .is-pic { width: 92px; }
+.is-fishname { flex: 1; min-width: 0; }
+.is-fishname b { display: block; font-size: 16px; }
+.is-fishname small { font: 500 13px var(--hh-label); color: #b9cfd4; }
+.is-screen button.is-sellone { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 124px; background: #1c5a52; }
+.is-sellone strong { font: bold 16px var(--hh-mono); color: #66efd0; }
+.is-total { display: flex; justify-content: space-between; align-items: baseline; margin-top: auto; padding: 10px 4px 0; }
+.is-total strong { font: bold 20px var(--hh-mono); color: #66efd0; }
+.is-nofish { padding: 4px 0 10px; }
+.is-nofish b { font-size: 19px; }
+.is-nofish > small { display: block; margin-top: 3px; font: 500 14px/1.4 var(--hh-label); color: #dbe7ea; }
+.is-nofish kbd { padding: 0 5px; border-radius: 4px; background: #f2eff7; color: #141529; font: bold 12px var(--hh-mono); }
+.is-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; }
+.is-prices > small { grid-column: 1 / -1; font: bold 12px var(--hh-mono); letter-spacing: 1px; color: #ffd164; }
+.is-prices > div { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; background: #0b1924aa; }
+.is-prices .is-pic { width: 46px; }
+.is-prices span { flex: 1; min-width: 0; font-size: 13px; line-height: 1.2; }
+.is-prices span small { display: block; font: 500 12px var(--hh-label); color: #b9cfd4; }
+.is-prices b { font: bold 15px var(--hh-mono); color: #66efd0; }
+.is-heavier { font-size: 13px; color: #b9cfd4; }
+@media (max-width: 760px) {
+  .is-baitcounter { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .is-prices { grid-template-columns: 1fr; }
+  .is-fish .is-pic { width: 62px; }
+  .is-screen button.is-sellone { min-width: 104px; }
+}

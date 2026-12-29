@@ -160,7 +160,6 @@ import { CAR_THEFT, CHOP_PIN, carsToTow, chopPay, chopPinDone, civilianCarName, 
 import { trafficKind, trafficPaint } from './traffic';
 import { liveSmuggleCrates, returnSmuggleCrates, slideOffRoof } from './smuggleCrates';
 import { openShopFronts, ShopGlass } from './shopGlass';
-import { baitShopPrompt, pressBaitShop } from './baitShop';
 import { LITTER_BAG, LITTER_BAG_PAY } from '../data/litterConfig';
 import { isBagFull, litterBagHint, pressServiceDesk, serviceDeskPrompt } from './litter';
 import { StoreRobbery } from './storeRobbery';
@@ -4311,7 +4310,8 @@ export class GameSimulation {
     const [station] = this.screens.stations(local);
     if (!station || this.lootAtFeet(local)) return null;
     if (station.id === 'fence' && !this.isHoldingKind(local, 'cyber_stash') && !this.isHoldingKind(local, 'lab_sample') && this.looseLoot(local)) return null;
-    if (station.id === 'loan_shark' && this.looseLoot(local)) return null; // paying takes no goods, so loot by the desk always comes first
+    // these counters take no goods from your hands, so loot by the desk always comes first
+    if ((station.id === 'loan_shark' || station.id === 'bait_shop') && this.looseLoot(local)) return null;
     const car = (findNearestVehicleRearTrunk(local, this.carsInReach(local)) ?? this.nearVehicleCabDoor(local))?.pos
       ?? (this.nearFriendsDoor(local) ? this.rideAlong.offer(local, this.carsInReach(local)) : null);
     // at home a car is often parked right beside the furniture: whatever you look at wins
@@ -4406,7 +4406,9 @@ export class GameSimulation {
       return;
     }
     if (this.useTower(local) || this.useLabStation(local)) return;
-    if (!this.looseLoot(local) && pressBaitShop(this, local)) return;
+    // the bait shop's counter comes before litter lying within reach through its wall (#648)
+    const counter = this.usableStation(local);
+    if (counter?.id === 'bait_shop') return this.screens.openStation(counter);
     // 1. Outskirts Chop Shop Carjacking Delivery (eject player AT Outskirts BEFORE relocating burner!)
     const lv = this.getLocalVehicle();
     if (lv) {
@@ -5552,8 +5554,6 @@ export class GameSimulation {
     const locked = lockedDoorAhead(this.doors, this.localDoorUser(local));
     if (locked && !locked.def.vault) return `LOCKED: the ${locked.def.label} needs a staff badge or a Cloned Keycard, sold on your laptop`;
 
-    const bait = !this.looseLoot(local) && baitShopPrompt(this, local);
-    if (bait) return bait;
     if (this.atRoomPanel(local)) return '[E] Open secret panel · closes in 10s';
     const station = !local.vehicleId && this.usableStation(local);
     if (station) return this.screens.prompt(station);

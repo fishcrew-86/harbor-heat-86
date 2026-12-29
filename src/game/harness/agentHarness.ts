@@ -9,6 +9,7 @@ import type { AgentState, ItemKind, PlayerInput, UtilityToolId, Vec3, VehicleArc
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
+import { BAIT_SHOPS } from '../sim/baitShop';
 import { OPEN_GUARD_SEC } from '../sim/itemScreens';
 import { isBelowGround } from '../sim/belowGround';
 import { clamp, distXZ, getDistrictAt, isInOutskirts, normalizeAngle, querySupportSurface } from '../sim/math';
@@ -830,7 +831,7 @@ export class AgentHarness {
     this.wait(0.1);
   }
 
-  /** Stand at a usable item or counter, facing it, and open its screen (#542). `id` is a StationId, or a Front's id. */
+  /** Stand at a usable item or counter, facing it, and open its screen (#542). `id` is a StationId, or a Front's or bait shop's id. */
   public cheatStation(id: string): void {
     const { sim } = this, { city, career: c } = sim, me = sim.getLocalAgent();
     sim.screens.close();
@@ -853,7 +854,9 @@ export class AgentHarness {
     const front = city.frontBusinesses.find((f) => f.id === (id === 'front' ? 'front_laundromat' : id === 'auto_bay' ? 'front_respray' : id));
     const counter = { bank: 'bank_counter', precinct: 'impound_counter', loan_shark: 'loan_shark' }[id];
     const sale = city.buildings.find((b) => b.id !== home.id && sim.whyNotForSale(b.id) === null && getHideoutListing(b));
-    const at = placed ? { x: placed.x, y: placed.y, z: placed.z }
+    const till = city.sites.find((s) => s.id === (id === 'bait_shop' ? BAIT_SHOPS[0] : BAIT_SHOPS.find((b) => b === id)))?.nodes;
+    const at = till ? { x: (till.till.x * 2 + till.customer.x) / 3, y: till.till.baseY, z: (till.till.z * 2 + till.customer.z) / 3 }
+      : placed ? { x: placed.x, y: placed.y, z: placed.z }
       : id === 'hidden_safe' ? getHideoutStorageWorldPos(home)
       : id === 'keypad' && sale ? getHideoutKeypadWorldPos(sale)
       : id === 'fence' ? resolveCityPlacementVec3(city, 'fence')
@@ -863,7 +866,8 @@ export class AgentHarness {
     if (id !== 'auto_bay' && me.vehicleId) this.press('enter_exit');
     this.cheatTeleport(at.x, at.z, at.y);
     // the Item Bench and the safe are solid, so you end up in front of them: face what you came for
-    if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);
+    if (till) me.yaw = Math.atan2(till.till.x - me.pos.x, till.till.z - me.pos.z);
+    else if (Math.hypot(at.x - me.pos.x, at.z - me.pos.z) > 0.1) me.yaw = Math.atan2(at.x - me.pos.x, at.z - me.pos.z);
     if (!sim.screens.stations(me).length) this.wait(0.3);
     const station = sim.screens.stations(me).find((s) => s.id === id || s.ref === id);
     if (!station) throw new Error(`${id} is out of reach at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`);

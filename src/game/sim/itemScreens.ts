@@ -10,6 +10,7 @@ import {
   launderAtFront, payImpoundFee, payLoanSharkDebt, saveCareerToStorage, withdrawFromBank,
 } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
+import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
 import { cashInCarriedItems } from './itemSystem';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
@@ -21,7 +22,7 @@ import { CASINO_BETS, gambleDirtyCash } from '../modes/casinoGamble';
  */
 export type StationId =
   | 'laptop' | 'tool_locker' | 'key_rack' | 'cash_stash' | 'hidden_safe' | 'bed' | 'fleet_screen' | 'printer' | 'rat_pen'
-  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk';
+  | 'front' | 'auto_bay' | 'bank' | 'fence' | 'casino' | 'precinct' | 'keypad' | 'loan_shark' | 'trunk' | 'bait_shop';
 
 export interface Station {
   id: StationId;
@@ -59,6 +60,7 @@ export interface ScreenView {
   impounded?: { id: string; label: string; archetype: string }[];
   printer?: PrinterCard & { kind: PrinterKind };
   ratPen?: RatPenView;
+  baitShop?: BaitShopView;
   listing?: HideoutListing;
   trunk?: {
     vehicleId: string;
@@ -80,6 +82,7 @@ const NAMES: Record<StationId, string> = {
   laptop: 'Laptop', tool_locker: 'Tool Locker', key_rack: 'Key Rack', cash_stash: 'Cash Stash', hidden_safe: 'Hidden Safe', bed: 'Bed',
   fleet_screen: 'Fleet Screen', printer: 'Money Printer', rat_pen: 'Rat Pen', front: 'Front', auto_bay: 'Quick-Spray Auto Bay', bank: 'Harbor Credit Bank',
   fence: 'Fence', casino: 'Casino Table', precinct: 'Impound window', keypad: 'For Sale Keypad', loan_shark: 'Loan Shark', trunk: 'Vehicle Trunk',
+  bait_shop: 'Bait Shop',
 };
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -160,6 +163,8 @@ export class ItemScreens {
       const at = resolveCityPlacementVec3(sim.city, 'loan_shark');
       if (flat(me.pos, at) < 2.5) add('loan_shark', 'loan_shark', at, false);
     }
+    const bait = baitCounter(sim, me);
+    if (bait) add('bait_shop', bait.id, bait, false, bait.name);
     if (inFenceBackRoom(sim.city, me.insideBuildingId, me.pos.x)) {
       const fenceDesk = sim.city.props.find((p) => p.id === 'fnc_desk');
       if (!fenceDesk) add('fence', 'fence', me.pos, false);
@@ -247,6 +252,7 @@ export class ItemScreens {
         return `[E] ${s.name}${car ? ` · ${usd(IMPOUND_FEE)} for your ${car.label}` : ''}`;
       }
       case 'loan_shark': return `[E] ${s.name}${c.loanSharkDebt > 0 ? ` · you owe ${usd(c.loanSharkDebt)}` : ''}`;
+      case 'bait_shop': return `[E] ${s.name}${baitShopNote(sim, me)}`;
       case 'fence': return this.goods(me).length ? '[E] Show the Fence your goods' : '[E] Talk to the Fence';
       default: return `[E] ${s.name}`;
     }
@@ -344,6 +350,10 @@ export class ItemScreens {
         main('sell', total ? `Sell for ${usd(total)} Clean` : 'Sell', !total && 'Nothing to sell in your hands');
         break;
       }
+      case 'bait_shop':
+        view.baitShop = baitShopView(sim, me);
+        view.main = baitShopMain(view.baitShop);
+        break;
       case 'casino': {
         const defaultBet = CASINO_BETS[0];
         main('bet', `Bet ${usd(defaultBet)} Dirty`, c.dirtyCash < defaultBet && `Need ${usd(defaultBet)} Dirty Cash`, String(defaultBet));
@@ -519,6 +529,8 @@ export class ItemScreens {
         saveCareerToStorage(c);
         return sim.sandbox.pushEvent(`FENCE PAID: Sold ${res.cashedIn.length} item(s) for +${usd(res.total)} Clean Cash`, 'success');
       }
+      case 'bait_shop:buy': return buyRod(sim, me);
+      case 'bait_shop:sell': return sellCatch(sim, key);
       case 'casino:bet': {
         const res = gambleDirtyCash(c, Number(key));
         return sim.sandbox.pushEvent(res.msg, !res.ok ? 'alert' : res.won ? 'gold' : 'info');

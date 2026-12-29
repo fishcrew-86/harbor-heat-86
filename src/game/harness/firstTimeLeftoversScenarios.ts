@@ -45,43 +45,6 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
     },
   },
   {
-    name: 'first-time leftovers (#648): both bait shops sell the rod and buy the catch, once each, and not from a masked robber',
-    run: (h) => {
-      const { sim } = h, c = sim.career, me = onFoot(h);
-      h.cheatCash(1000, 0);
-      for (const id of ['docks_bait', 'marsh_bait']) {
-        me.utilityBelt.rod = false;
-        c.cleanCash = 1000;
-        c.bankCash = 0;
-        const { till, customer } = sim.city.sites.find((s) => s.id === id)!.nodes;
-        const d = Math.hypot(customer.x - till.x, customer.z - till.z);
-        h.cheatTeleport(till.x + ((customer.x - till.x) / d) * 1.8, till.z + ((customer.z - till.z) / d) * 1.8, till.baseY);
-        h.wait(0.2);
-        expect(me.insideBuildingId === id && prompt(h) === '[E] Buy a Harbor Rod · $600 Clean', `${id}: ${prompt(h)}`);
-        h.press('interact');
-        expect(me.utilityBelt.rod && c.cleanCash === 400, `${id}: the rod is yours for $600: ${c.cleanCash}`);
-        h.press('interact');
-        expect(c.cleanCash === 400 && !prompt(h).includes('Harbor Rod'), 'one rod is enough');
-        c.catches.push({ fish: 'mullet', lb: 2 }, { fish: 'bass', lb: 9 });
-        expect(prompt(h) === '[E] Sell 2 fish · $270 Clean', `${id}: ${prompt(h)}`);
-        h.press('interact');
-        expect((c.cleanCash as number) === 670 && !c.catches.length, 'paid once');
-        me.utilityBelt.rod = false;
-        me.masked = true;
-        expect(!prompt(h).includes('Harbor Rod'), `no shopping in a mask: ${prompt(h)}`);
-        me.masked = false;
-        c.cleanCash = 100;
-        h.press('interact');
-        expect(!me.utilityBelt.rod && c.cleanCash === 100 && events(h)[0].startsWith('Not enough Clean Cash'), 'no credit');
-        c.cleanCash = 1000;
-        const clerk = sim.stickUps.people().filter((q) => Math.hypot(q.pos.x - till.x, q.pos.z - till.z) < 5).sort((p, q) => p.id - q.id)[0];
-        sim.stickUps.hitPerson(clerk.id, 100);
-        h.press('interact');
-        expect(!me.utilityBelt.rod && !prompt(h).includes('Harbor Rod'), `nobody left to sell it: ${prompt(h)}`);
-      }
-    },
-  },
-  {
     name: 'first-time leftovers (#648): a hangar says where smuggling runs come from, on foot and in the parked plane',
     run: (h) => {
       const { sim } = h, me = onFoot(h);
