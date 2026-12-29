@@ -1,4 +1,4 @@
-import type { ClientMessage, CrewCallWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire } from '../../../server/types';
+import type { ClientMessage, CrewCallWire, CruiserWire, LootWire, ParkedWire, ServerMessage, ShotWire, TrafficBumpWire, TrafficWire } from '../../../server/types';
 import type { HeistNews } from '../sim/sharedHeists';
 import type { TownTimeNews } from '../sim/townTime';
 import type { ItemKind, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
@@ -94,6 +94,9 @@ export type RoomSyncMessage =
   | { type: 'pause'; on: boolean }
   | { type: 'host_world'; hostId: string; blockedBridgeIds: string[] }
   | { type: 'shot'; peerId: string; shot: ShotWire }
+  /** The town's traffic (#764), from whichever game runs it, and a friend's car running into it */
+  | { type: 'traffic'; peerId: string; traffic: TrafficWire }
+  | { type: 'traffic_bump'; peerId: string; bump: TrafficBumpWire }
   | { type: 'glass'; peerId: string; ids: string[]; forPeer?: string }
   | { type: 'chat_event'; peerId: string; text: string }
   /** Crew chat (#760): a typed line, and a quick call at a spot */
@@ -137,6 +140,8 @@ export interface RoomSyncCallbacks {
   onBridgeSmashed?: (bridgeId: string) => void;
   brokenPanes?: () => Iterable<string>;
   onShot?: (peerId: string, shot: ShotWire) => void;
+  onTraffic?: (peerId: string, traffic: TrafficWire) => void;
+  onTrafficBump?: (peerId: string, bump: TrafficBumpWire) => void;
   /** The robbery as this player knows it, for a newcomer */
   store?: () => StoreState | null;
   onStore?: (state: StoreState) => void;
@@ -298,6 +303,11 @@ export class RoomSyncAdapter {
       this.callbacks.onBridgeSmashed?.(msg.bridgeId);
     } else if (msg.type === 'shot') {
       if (msg.peerId !== this.peerId && this.peers.has(msg.peerId)) this.callbacks.onShot?.(msg.peerId, msg.shot);
+    } else if (msg.type === 'traffic' || msg.type === 'traffic_bump') {
+      // from a friend this game knows of: their state comes first
+      if (msg.peerId === this.peerId || !this.peers.has(msg.peerId)) return;
+      if (msg.type === 'traffic' && msg.traffic) this.callbacks.onTraffic?.(msg.peerId, msg.traffic);
+      else if (msg.type === 'traffic_bump' && msg.bump) this.callbacks.onTrafficBump?.(msg.peerId, msg.bump);
     } else if (msg.type === 'door') {
       if (msg.peerId === this.peerId) return;
       this.callbacks.onDoorPressed?.(msg.doorId, msg.holdSec);
@@ -438,6 +448,14 @@ export class RoomSyncAdapter {
 
   public sendShot(shot: ShotWire): void {
     this.transmit({ type: 'shot', peerId: this.peerId, shot });
+  }
+
+  public sendTraffic(traffic: TrafficWire): void {
+    this.transmit({ type: 'traffic', peerId: this.peerId, traffic });
+  }
+
+  public sendTrafficBump(bump: TrafficBumpWire): void {
+    this.transmit({ type: 'traffic_bump', peerId: this.peerId, bump });
   }
 
   public sendBridgeSmashed(bridgeId: string): void {

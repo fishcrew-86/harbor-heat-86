@@ -35,6 +35,7 @@ import { inFenceBackRoom } from '../data/fenceShop';
 import { LAB_ID, LAB_VAULT_DOOR } from '../data/synchemLab';
 import { HEIST_LOCKDOWN_SEC, SharedHeists } from './sharedHeists';
 import { SharedLoot } from './sharedLoot';
+import { SharedTraffic } from './sharedTraffic';
 import { CrewHomes } from './crewHomes';
 import { FriendCars } from './friendCars';
 import { friendInReach, handOver, handOverPrompt } from './friendHandOver';
@@ -720,6 +721,8 @@ export class GameSimulation {
         onLoot: (msg) => this.sharedLoot.hear(msg),
         onHome: (msg) => this.crewHomes.hear(msg),
         onShot: (peerId, shot) => this.hearFriendShot(peerId, shot),
+        onTraffic: (peerId, wire) => this.traffic && this.sharedTraffic.hear(this.traffic, this.roomSync.peerId, peerId, wire),
+        onTrafficBump: (peerId, bump) => this.traffic && this.sharedTraffic.applyBump(this.traffic, this.roomSync.peers.get(peerId)?.pos, bump),
         onBridgeSmashed: (bridgeId) => this.bridgeLockdown.smash(this.career, bridgeId),
         onDoorPressed: (doorId, holdSec) => {
           // a crewmate picking a floor: whoever shares the cab goes too
@@ -1273,6 +1276,8 @@ export class GameSimulation {
   private robHold: { id: number; sec: number } | null = null;
   /** Quick Stop stick-ups (#564) */
   public readonly stickUps: StickUps;
+  /** One traffic for the whole town (#764) */
+  public readonly sharedTraffic = new SharedTraffic();
   private maskHintSec = -Infinity;
 
   /** The placed printer you're looking most directly at, close enough to use; the nearer of two in line. World items in your hideout are only ever yours. */
@@ -3779,13 +3784,15 @@ export class GameSimulation {
         const fallen = people.filter((p) => p.ragdoll || p.state === 'returning' || p.state === 'stumbling')
           .map((p) => ({ pos: p.pos, vel: { x: 0, y: 0, z: 0 }, radius: p.ragdoll ? 0.9 : 0.4 }))
           .concat(this.botBodies.bodies.filter((b) => !this.population!.onPavement(b.pos.x, b.pos.z)).map((b) => ({ pos: b.pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.9 })));
-        fleet.step(dt, people.map((p) => p.pos).concat(bodies), cars.concat(fallen, bodies.map(pos => ({
+        // one game runs the traffic and the others show it as it tells them (#764)
+        if (fleet === this.traffic && this.sharedTraffic.following) this.traffic.stepFollowing(dt);
+        else fleet.step(dt, people.map((p) => p.pos).concat(bodies), cars.concat(fallen, bodies.map(pos => ({
           pos, vel: { x: 0, y: 0, z: 0 }, radius: 0.4,
         }))));
-        if (this.traffic) {
-          const near = local.vehicleId ? 120 : 30;
+        if (this.traffic && !this.sharedTraffic.following) {
+          const near = local.vehicleId ? 120 : 30, friendSees = this.friendSees();
           this.traffic.clearJams(dt, [...cars.map((c) => c.pos), ...people.map((p) => p.pos), ...bodies],
-            (p) => observers.some((o) => distXZ(o, p) < near) || this.inPlayerView(local, p));
+            (p) => observers.some((o) => distXZ(o, p) < near) || this.inPlayerView(local, p) || friendSees(p));
         }
         // Lane motion runs after normal physics. Publish final poses and
         // exit-crossing reservations before pedestrians make their decisions.
@@ -3806,7 +3813,9 @@ export class GameSimulation {
           }
         }
         for (const v of this.vehicles) {
-          if (v.driverId && !v.impounded && !fleet.patrolBody(v)) fleet.resolveContact(v);
+          if (!v.driverId || v.impounded || fleet.patrolBody(v)) continue;
+          const contacts = fleet.resolveContact(v);
+          if (v.driverId === local.id) for (const bump of this.sharedTraffic.bumpWires(contacts, v.pos)) this.roomSync.sendTrafficBump(bump);
         }
         cars.push(...fleet.cars);
       }
@@ -3903,6 +3912,10 @@ export class GameSimulation {
     this.lootAdvice.step(local, this.items, (text) => this.sandbox.pushEvent(text, 'info'));
 
     // 11. Broadcast state via Host-Authority RoomSync
+    if (this.traffic) {
+      const traffic = this.sharedTraffic.step(this.traffic, new Set(this.roomSync.peers.keys()), this.roomSync.lootLine !== 'lost', dt);
+      if (traffic) this.roomSync.sendTraffic(traffic);
+    }
     const activeItem = getActiveItem(local, this.items);
     const lv = this.getLocalVehicle();
     // a gun stays under the coat until the mask is on
@@ -4314,6 +4327,12 @@ export class GameSimulation {
       if (far > CIVILIAN_TUNING.sightRange) return false;
       return far < 1 || castRay(rays, eye, { x: dx / far, y: dy / far, z: dz / far }, far).kind === 'none';
     });
+  }
+
+  /** Whether a friend would see a traffic car come or go at a spot (#764) */
+  private friendSees(): (p: Vec3) => boolean {
+    const friends = [...this.roomSync.peers.values()].map((p) => p.pos), inSight = this.seenFrom(friends);
+    return (p) => friends.some((o) => distXZ(o, p) < 30) || inSight(p);
   }
 
   /** Where a tossed item comes to rest. The live item keeps its own trajectory. */
@@ -5014,7 +5033,8 @@ export class GameSimulation {
 
   /** A car in traffic you could take right now (#397). Freight in your arms rules it out, as with any cab. */
   private trafficToSteal(local: AgentState) {
-    if (!this.traffic || !this.roomSync.isHost || this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))) return null;
+    // only the game that runs the traffic can take a car out of it, for now (#764)
+    if (!this.traffic || this.sharedTraffic.following || this.items.some((it) => it.category === 'bulk' && local.slots.includes(it.id))) return null;
     return trafficInReach(local, this.traffic.cars);
   }
 
@@ -5024,8 +5044,8 @@ export class GameSimulation {
     if (!car) return false;
     const kind = trafficKind(car.id), pos = { ...car.pos }, { yaw } = car;
     const people = this.population?.people.map((p) => p.pos) ?? [];
-    const seen = (p: Vec3) => this.inPlayerView(local, p);
-    if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], seen)) return false;
+    const seen = (p: Vec3) => this.inPlayerView(local, p), friendSees = this.friendSees();
+    if (!this.traffic!.replace(car, pos, [...this.vehicles.map((v) => v.pos), ...people], (p) => seen(p) || friendSees(p))) return false;
     const towed = carsToTow(this.vehicles, this.items, local.pos, seen);
     this.vehicles = this.vehicles.filter((v) => !towed.includes(v));
     // a resumed session (#565) can bring back stolen cars from before the count started
