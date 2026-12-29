@@ -78,7 +78,6 @@ export interface PeerStateWire {
   ts?: number;
 }
 
-/** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
 /**
  * The OTIS elevators as the game that owns them has them (#779). `age`: how long that game has run them (s). Only
  * elevators with a ride under way, or locked down, are listed: the rest stand idle.
@@ -92,8 +91,8 @@ export interface ElevatorLiftWire {
   id: string;
   /** from, to (stop indexes, lowest first), phase (0 pick, 1 closing, 2 travel), ms into the phase, and the ride's number */
   ride?: [number, number, number, number, number];
-  /** Someone in the cab is at Heat 3+: down only */
-  locked?: boolean;
+  /** The stops where someone in the cab is at Heat 3+: down only from there */
+  locked?: number[];
 }
 
 /** A rider picked a floor in their own game, and asks the elevator's owner for it */
@@ -103,6 +102,7 @@ export interface ElevatorCallWire {
   to: number;
 }
 
+/** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
 export interface ShotWire {
   gun: string;
   suppressed: boolean;

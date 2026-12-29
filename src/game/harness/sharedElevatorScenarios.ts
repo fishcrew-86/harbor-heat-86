@@ -140,7 +140,7 @@ export const sharedElevatorScenarios: { name: string; run: (h: AgentHarness) => 
       inCab(room, b, 0, 0.4);
       a.sim.career.heat = HEAT.lockdown;
       room.tick(0.6);
-      expect(lift(a).locked && lift(b).locked, `both should see the cab locked: ${lift(a).locked} | ${lift(b).locked}`);
+      expect(lift(a).locked.includes(0) && lift(b).locked.includes(0), `both should see the cab locked: ${lift(a).locked} | ${lift(b).locked}`);
       const said = String(b.observe().prompt ?? '');
       expect(said.includes('DOWN ONLY'), `b, at Heat ${b.sim.career.heat}, should be told it only goes down, said "${said}"`);
       press(room, b);
@@ -165,6 +165,54 @@ export const sharedElevatorScenarios: { name: string; run: (h: AgentHarness) => 
     }),
   },
   {
+    name: 'shared elevators (#779): a friend at Heat 3+ in the cab upstairs locks nobody out in the lobby',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      inCab(room, a, 1, 0);
+      inCab(room, b, 0, 0);
+      a.sim.career.heat = HEAT.lockdown;
+      room.tick(0.6);
+      const said = String(b.observe().prompt ?? '');
+      expect(said.includes('[E] Elevator'), `b, alone in the lobby cab, should be offered a floor, said "${said}"`);
+      press(room, b);
+      room.tick(4.5);
+      expect(near(b.sim.getLocalAgent().pos.y, TOP), `b should be up, at y ${b.sim.getLocalAgent().pos.y}`);
+    }),
+  },
+  {
+    name: 'shared elevators (#779): a friend at Heat 3+ who steps in after the floor was picked stops the ride up, but not the ride down',
+    run: coop('server', (room) => {
+      const a = room.join('a'), b = room.join('b');
+      inCab(room, a, 0, -0.4);
+      inCab(room, b, 0, 0.4);
+      away(b);
+      room.tick(0.6);
+      press(room, a);
+      room.tick(0.3);
+      b.sim.career.heat = HEAT.lockdown;
+      inCab(room, b, 0, 0.4);
+      room.tick(4.5);
+      expect(near(a.sim.getLocalAgent().pos.y, LOBBY) && near(b.sim.getLocalAgent().pos.y, LOBBY), `nobody goes up: a at ${a.sim.getLocalAgent().pos.y}, b at ${b.sim.getLocalAgent().pos.y}`);
+      expect(view(a) === 'idle' && view(b) === 'idle', `the ride should be off for both: ${view(a)} | ${view(b)}`);
+      inCab(room, a, 1, -0.4);
+      inCab(room, b, 1, 0.4);
+      room.tick(0.5);
+      press(room, b);
+      room.tick(4.5);
+      expect(near(b.sim.getLocalAgent().pos.y, LOBBY) && near(a.sim.getLocalAgent().pos.y, LOBBY), 'down still works for both');
+    }),
+  },
+  {
+    name: 'shared elevators (#779): two games about a second apart in age settle on one owner, on a slow line too',
+    run: coop('server', (room) => {
+      const a = room.join('a', { delayMs: 60 }), b = room.join('b', { delayMs: 60 });
+      a.sim.sharedLifts.age = 100;
+      b.sim.sharedLifts.age = 101;
+      room.tick(4);
+      expect([leaderOf(a), leaderOf(b)].filter((l) => l === null).length === 1, `one of them owns the elevators, but a follows ${leaderOf(a)} and b ${leaderOf(b)}`);
+    }),
+  },
+  {
     name: 'shared elevators (#779): the crew server refuses a bad elevator id or floor, and the friend never hears it',
     run: coop('server', (room) => {
       const ok = (msg: unknown) => validateClientMessage(msg).ok;
@@ -175,10 +223,10 @@ export const sharedElevatorScenarios: { name: string; run: (h: AgentHarness) => 
         { id: DEF.id, from: -1, to: 1 }, { id: DEF.id, from: 0, to: 16 }, { id: DEF.id, from: 0.5, to: 1 }, { id: DEF.id, from: '0', to: 1 }, null]) {
         expect(!call(bad as object), `the call ${JSON.stringify(bad)} should be refused`);
       }
-      expect(lifts([{ id: DEF.id, ride: [0, 1, 2, 800, 4], locked: true }]), 'a good snapshot should pass');
+      expect(lifts([{ id: DEF.id, ride: [0, 1, 2, 800, 4], locked: [1] }]), 'a good snapshot should pass');
       for (const bad of [[{ id: 'x', ride: [0, 1, 0, 0, 1] }], [{ id: DEF.id, ride: [0, 99, 0, 0, 1] }], [{ id: DEF.id, ride: [0, 1, 3, 0, 1] }],
         [{ id: DEF.id, ride: [0, 1, 0, -5, 1] }], [{ id: DEF.id, ride: [0, 1, 0, 0, 0] }], [{ id: DEF.id, ride: [0, 1, 0] }],
-        [{ id: DEF.id }, { id: DEF.id }], [{ id: DEF.id, locked: 'yes' }], Array.from({ length: 33 }, (_, i) => ({ id: `lift_${i}` }))]) {
+        [{ id: DEF.id }, { id: DEF.id }], [{ id: DEF.id, locked: true }], [{ id: DEF.id, locked: [16] }], Array.from({ length: 33 }, (_, i) => ({ id: `lift_${i}` }))]) {
         expect(!lifts(bad), `the snapshot ${JSON.stringify(bad).slice(0, 80)} should be refused`);
       }
       expect(!lifts([], -1) && !lifts([], Number.NaN), 'a bad age should be refused');

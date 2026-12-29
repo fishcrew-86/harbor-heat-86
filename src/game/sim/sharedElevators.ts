@@ -41,6 +41,8 @@ export class SharedElevators {
   private clock = 0;
   private heardAt = 0;
   private sendIn = 0;
+  /** A friend before this player by id who owns elevators too, though they hear of this one: since when, and last heard */
+  private rival: { id: string; since: number; at: number } | null = null;
   private told: ElevatorsWire | null = null;
   /** Rides and floors this player picked that the owner hasn't confirmed yet */
   private readonly pending = new Map<string, { to: number; at: number }>();
@@ -79,9 +81,15 @@ export class SharedElevators {
       return { send: null, events };
     }
     const riders = [{ pos: me.pos, heat, inVehicle: !!me.vehicleId || !me.alive }, ...friends.values()];
-    for (const e of lifts.states) e.locked = riders.some((r) => !r.inVehicle && r.heat >= HEAT.lockdown && cabAt(e.def, r.pos) >= 0);
+    const hot = riders.filter((r) => !r.inVehicle && r.heat >= HEAT.lockdown);
+    for (const e of lifts.states) {
+      e.locked = hot.map((r) => cabAt(e.def, r.pos)).filter((stop) => stop >= 0);
+      // someone hot stepped in after the floor was picked: no way up for them either
+      const r = e.ride;
+      if (r && r.phase !== 'travel' && e.def.stops[r.to].y > e.def.stops[r.from].y && e.locked.includes(r.from)) e.ride = null;
+    }
     if (!friends.size || (this.sendIn -= dt) > 0) return { send: null, events };
-    const busy = lifts.states.filter((e) => e.ride || e.locked);
+    const busy = lifts.states.filter((e) => e.ride || e.locked.length);
     for (const e of busy) if (e.ride) e.ride.n ??= ++e.seq;
     this.sendIn = busy.length ? SEND_SEC : IDLE_SEND_SEC;
     return {
@@ -90,7 +98,7 @@ export class SharedElevators {
         lifts: busy.map((e): ElevatorLiftWire => ({
           id: e.def.id,
           ...(e.ride ? { ride: [e.ride.from, e.ride.to, PHASES.indexOf(e.ride.phase), Math.round(e.ride.t * 1000), e.ride.n!] } : {}),
-          ...(e.locked ? { locked: true } : {}),
+          ...(e.locked.length ? { locked: [...e.locked] } : {}),
         })),
       },
       events,
@@ -103,7 +111,7 @@ export class SharedElevators {
     if (!Number.isFinite(wire?.age) || !Array.isArray(wire.lifts)) return;
     if (from !== this.leader) {
       const us = this.leader ?? me;
-      if (!(wire.age > this.age + SAME_AGE_SEC || (Math.abs(wire.age - this.age) <= SAME_AGE_SEC && from < us))) return;
+      if (!(wire.age > this.age + SAME_AGE_SEC || (Math.abs(wire.age - this.age) <= SAME_AGE_SEC && from < us)) && !this.stuckWith(me, from)) return;
       // a new owner counts rides its own way: what this game has under way waits for its word
       for (const e of lifts.states) {
         e.seq = 0;
@@ -115,9 +123,21 @@ export class SharedElevators {
       }
     }
     this.leader = from;
+    this.rival = null;
     this.heardAt = this.clock;
     this.age = wire.age;
     this.told = wire;
+  }
+
+  /**
+   * Each game hears the other's age a little late, so with about SAME_AGE_SEC between them neither may take the other's
+   * elevators. If that lasts, the first by id has them.
+   */
+  private stuckWith(me: string, from: string): boolean {
+    if (this.leader || from > me) return false;
+    if (this.rival?.id !== from || this.clock - this.rival.at > LOST_SEC) this.rival = { id: from, since: this.clock, at: this.clock };
+    this.rival.at = this.clock;
+    return this.clock - this.rival.since > LOST_SEC;
   }
 
   /** This player picked a floor. Returns what to ask the owner, or null when this game owns the elevators. */
@@ -136,17 +156,17 @@ export class SharedElevators {
     if (!at || !to || call.from === call.to) return;
     const off = Math.hypot(friend.pos.x - def.x, friend.pos.z - def.z);
     if (Math.abs(friend.pos.y - at.y) > 1.5 || off > Math.hypot(def.width, def.depth) / 2 + PRESS_SLACK_M) return;
-    if (to.y > at.y && (friend.heat >= HEAT.lockdown || e.locked)) return;
+    if (to.y > at.y && (friend.heat >= HEAT.lockdown || e.locked.includes(call.from))) return;
     lifts.start(call.id, call.from, call.to);
   }
 
   private apply(lifts: Elevators, me: Rider, wire: ElevatorsWire, events: ElevatorEvent[]): void {
     for (const e of lifts.states) {
       const w = wire.lifts.find((l) => l?.id === e.def.id);
-      e.locked = w?.locked === true;
+      e.locked = Array.isArray(w?.locked) ? w.locked : [];
       const local = e.ride;
       const r = w?.ride;
-      if (!Array.isArray(r) || !r.every(Number.isFinite) || !e.def.stops[r[0]] || !e.def.stops[r[1]] || !PHASES[r[2]]) {
+      if (!Array.isArray(r) || r.length !== 5 || !r.every(Number.isFinite) || !e.def.stops[r[0]] || !e.def.stops[r[1]] || !PHASES[r[2]]) {
         // the owner has no ride here: it got there first, or it was called off
         if (!local || (local.n === undefined && this.pending.has(e.def.id))) continue;
         if (local.phase === 'travel') lifts.arrive(e, me, events);

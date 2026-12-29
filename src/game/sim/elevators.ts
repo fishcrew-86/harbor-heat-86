@@ -39,8 +39,8 @@ export interface ElevatorState {
   /** Rides started, and the last one finished, by the owner's count */
   seq: number;
   done: number;
-  /** Someone in the cab is at Heat 3+: down only, whoever presses */
-  locked: boolean;
+  /** The stops where someone in the cab is at Heat 3+: down only from there, whoever presses */
+  locked: readonly number[];
 }
 
 export type ElevatorEvent = { kind: 'depart' | 'arrive'; id: string; from: number; to: number; pos: Vec3 };
@@ -82,7 +82,7 @@ export class Elevators {
   public following = false;
 
   constructor(city: CityConfig) {
-    this.states = (city.elevators ?? []).map((def) => ({ def, open: def.stops.map(() => 0), ride: null, seq: 0, done: 0, locked: false }));
+    this.states = (city.elevators ?? []).map((def) => ({ def, open: def.stops.map(() => 0), ride: null, seq: 0, done: 0, locked: [] }));
   }
 
   /** The elevator whose cab the player stands in */
@@ -95,7 +95,7 @@ export class Elevators {
   }
 
   private choices(e: ElevatorState, stop: number, heat: number): number[] {
-    const down = heat >= HEAT.lockdown || e.locked;
+    const down = heat >= HEAT.lockdown || e.locked.includes(stop);
     return e.def.stops.map((_, i) => i).filter((i) => i !== stop && (!down || e.def.stops[i].y < e.def.stops[stop].y));
   }
 

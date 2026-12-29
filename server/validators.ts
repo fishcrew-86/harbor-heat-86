@@ -203,14 +203,15 @@ function validateElevators(raw: unknown): ElevatorsWire | null {
   for (const raw of w.lifts as unknown[]) {
     const l = raw as Record<string, unknown> | null | undefined;
     if (!l || !isLiftId(l.id) || lifts.some((o) => o.id === l.id)) return null;
-    if (l.locked !== undefined && typeof l.locked !== 'boolean') return null;
+    const { locked } = l;
+    if (locked !== undefined && (!Array.isArray(locked) || locked.length > MAX_LIFT_STOPS || !locked.every(isStop))) return null;
     const r = l.ride;
     if (r !== undefined) {
       if (!Array.isArray(r) || r.length !== 5 || !isStop(r[0]) || !isStop(r[1]) || r[0] === r[1]) return null;
       if (!Number.isInteger(r[2]) || r[2] < 0 || r[2] > 2 || !Number.isInteger(r[3]) || r[3] < 0 || r[3] > 60_000) return null;
       if (!Number.isInteger(r[4]) || r[4] < 1 || r[4] > 1e9) return null;
     }
-    lifts.push({ id: l.id, ...(r ? { ride: [...r] as ElevatorLiftWire['ride'] } : {}), ...(l.locked ? { locked: true } : {}) });
+    lifts.push({ id: l.id, ...(r ? { ride: [...r] as ElevatorLiftWire['ride'] } : {}), ...(locked ? { locked: [...locked] as number[] } : {}) });
   }
   return { age: w.age, lifts };
 }
