@@ -3732,7 +3732,7 @@ export class GameSimulation {
           const cruiser = this.vehicles.find(v => v === car);
           if (cruiser) this.policeRam(a, cruiser);
         });
-        this.friendOfficers.block(a);
+        this.friendOfficers.block(a, footColliders);
         if (holdingBulk) {
           const carried = distXZ(before, a.pos);
           for (const sid of a.slots) {

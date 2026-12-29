@@ -4,7 +4,7 @@ import { GUNS } from '../data/gunConfig';
 import type { AgentState, Vec3 } from '../data/types';
 import { createItem, giveItemToAgent } from '../sim/itemSystem';
 import { FriendOfficers } from '../sim/friendOfficers';
-import { normalizeAngle } from '../sim/math';
+import { normalizeAngle, type SolidBox } from '../sim/math';
 import type { AgentHarness } from './agentHarness';
 import { coop, type CoopRoom } from './coopRoom';
 
@@ -118,6 +118,36 @@ export const friendOfficerScenarios: { name: string; run: () => void }[] = [
       room.recount(a); // the officer may bust a, and carries a pistol
       room.recount(b);
       room.recount(c);
+    }),
+  },
+  {
+    name: "friend's police (#768): an officer who runs into you against a wall never pushes you through it",
+    run: coop('server', (room) => {
+      const b = room.join('b');
+      room.tick(0.5);
+      outOfCar(b);
+      const walls = (b.sim as unknown as { solidColliders: SolidBox[] }).solidColliders;
+      const near = (x: number, z: number, box: SolidBox) => x > box.minX - 2 && x < box.maxX + 2 && z > box.minZ - 2 && z < box.maxZ + 2;
+      const wall = walls.find((w) => w.maxX - w.minX < 0.45 && w.maxZ - w.minZ > 4 && w.minY < 0.1 && w.maxY > 2
+        && !walls.some((o) => o !== w && o.maxY > 0.2 && o.minY < 2 && near(w.maxX + 1, (w.minZ + w.maxZ) / 2, o)))!;
+      expect(wall, 'there should be a thin wall with room beside it');
+      const z = (wall.minZ + wall.maxZ) / 2, y = Math.max(0, wall.minY);
+      b.cheatTeleport(wall.maxX + 0.5, z, y);
+      room.tick(0.2);
+      const side = me(b).pos.x - wall.maxX;
+      expect(side > 0, 'b should stand beside the wall');
+      // a friend's officer runs at the wall, right where b stands
+      const from = wall.maxX + 3;
+      for (let i = 0; i <= 60; i++) {
+        const x = Math.max(wall.maxX + 0.45, from - i * 0.1);
+        b.sim.roomSync.peers.set('friend', {
+          peerId: 'friend', name: 'Friend', bayIndex: 8, archetype: 'sedan', inVehicle: false, pos: { ...me(b).pos, z: z + 30 }, yaw: 0, pitch: 0, roll: 0, speed: 0,
+          heldItemLabel: null, heat: 4, ts: Number.MAX_SAFE_INTEGER, officers: [{ id: 'cop', pos: { x, y: me(b).pos.y, z }, yaw: -Math.PI / 2, vx: -5, vz: 0 }],
+        });
+        room.tick(0.05);
+        expect(me(b).pos.x > wall.maxX, `pushed into the wall: ${(me(b).pos.x - wall.maxX).toFixed(2)} m from its face`);
+      }
+      room.recount(b);
     }),
   },
   {

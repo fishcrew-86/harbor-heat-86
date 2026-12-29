@@ -1,9 +1,9 @@
 import type { OfficerHitWire, OfficerWire } from '../../../server/types';
 import type { AgentState, Vec3 } from '../data/types';
 import type { PeerStatePacket } from '../net/roomSync';
-import { AGENT_RADIUS } from './agentPhysics';
+import { AGENT_RADIUS, stopAtWalls } from './agentPhysics';
 import type { RayHit } from './ballistics';
-import { distXZ, normalizeAngle } from './math';
+import { distXZ, normalizeAngle, type SolidBox } from './math';
 
 /** The nearest few are plenty: more than that rarely leave their cars after one player */
 export const MAX_OFFICERS = 4;
@@ -161,9 +161,10 @@ export class FriendOfficers {
     }
   }
 
-  /** You walk into one as into anybody: slid round them, never through */
-  block(a: AgentState): void {
+  /** You walk into one as into anybody: slid round them, never through, and never into a wall */
+  block(a: AgentState, walls: SolidBox[]): void {
     if (a.vehicleId || !a.alive) return;
+    const from = { ...a.pos };
     for (const p of this.people) {
       if (!p.alive || Math.abs(p.pos.y - a.pos.y) > 1.5) continue;
       const dx = a.pos.x - p.pos.x, dz = a.pos.z - p.pos.z, d = Math.hypot(dx, dz);
@@ -178,6 +179,7 @@ export class FriendOfficers {
         a.vel.z -= into * nz;
       }
     }
+    stopAtWalls(a, from, AGENT_RADIUS * 0.75, walls);
   }
 
   /** The bullets that struck an officer of a friend's, one report each. `damage`: what each one does. */
