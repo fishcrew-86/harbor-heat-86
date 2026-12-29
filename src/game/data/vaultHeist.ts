@@ -105,7 +105,7 @@ export const VAULTS: Record<VaultId, VaultDef> = {
       ['behind_desk gate_n squad_e squad_n', 'squad_sw squad_nw squad_ne gate_n', 'lobby gate_n squad_sw cage_front'],
       ['records records_s squad_w', 'walkway sec sec_s lockers_s', 'squad_nw back_in yard_s squad_w', 'records_s side_in squad_w squad_nw'],
     ),
-    loot: [...bags(3, 'Seized cash', 4700), { name: 'Seized guns', value: 5400, heavy: true }, { name: 'Drug bust money', value: 6500, heavy: true, best: true }],
+    loot: [...bags(3, 'Seized cash', 4700), { name: 'Guns and gold', value: 5400, heavy: true }, { name: 'Drug bust gold', value: 6500, heavy: true, best: true }],
     shelves: 6, officersFrom: ['street', 'alley'], sweep: 'squad_w',
     open: [{ minX: -6, maxX: 6, minZ: 4.9, maxZ: 13, maxY: 3.5 }],
     yard: { minX: -22, maxX: 18, minZ: -40, maxZ: -13 },

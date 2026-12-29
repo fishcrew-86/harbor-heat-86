@@ -489,6 +489,29 @@ vaultHeistScenarios.push(
     },
   },
   {
+    name: 'vault heist: the card on screen helps outside too, and speaks of the nearest place',
+    run: (h) => {
+      const { sim } = h, me = sim.getLocalAgent(), step = () => sim.getSnapshot().heistStep;
+      const [casino, lockup] = ['casino', 'lockup'].map((id) => sim.vaults.all.find((v) => v.id === id)!);
+      me.vehicleId = null;
+      for (const v of [casino, lockup]) {
+        v.state.crew = [];
+        v.state.chainOff = false;
+        v.state.plan.chained = 'back';
+        const at = v.store.places!.chains.back;
+        me.pos = { x: at.x + Math.sin(at.yaw) * 2, y: at.y, z: at.z + Math.cos(at.yaw) * 2 };
+        expect(step()?.title === v.store.def.name.toUpperCase() && step()!.main.includes('chained'), `${v.id}: a chained door says so: ${step()?.main}`);
+        me.pos = { ...v.store.places!.walk.nodes.street };
+        expect(step() === null, `${v.id}: nothing to say in the street before a robbery`);
+      }
+      for (const v of [casino, lockup]) v.state.taken[0] = true;
+      for (const v of [casino, lockup]) {
+        me.pos = { ...v.store.places!.walk.nodes.street };
+        expect(step()?.title === v.store.def.name.toUpperCase() && step()!.sub.includes('4 bags'), `${v.id}: the nearest robbery is the one spoken of: ${step()?.title}`);
+      }
+    },
+  },
+  {
     name: 'vault heist: guards know an open vault or a running drill when they come near it',
     run: (h) => {
       for (const what of ['open', 'drill'] as const) {

@@ -64,9 +64,9 @@ const grilleShape = (z0: number, z1: number) => join([
 const EXTRAS: Record<string, () => THREE.BufferGeometry> = {
   'Gold bars': () => join([-1, 0, 1].map((i) => block(GOLD, 0.1, 0.06, 0.22, 0.4, 0.03, i * 0.25 * 0.6))),
   'High roller gold': () => join([...Array.from({ length: 6 }, (_, i) => block(GOLD, 0.1, 0.06, 0.2, (i % 2 ? 1 : -1) * 0.38, 0.03 + (i >> 1) * 0.062, (i >> 1) % 2 ? 0.03 : 0)),
-    ...[0xff3b6b, 0x4fd8ff, 0x7dff9b].map((c, i) => tinted(new THREE.OctahedronGeometry(0.045).translate(-0.1 + i * 0.1, 0.385, 0.02), c))]),
-  'Seized guns': () => join([-0.07, 0.07].flatMap((z) => [block(0x23282c, 0.66, 0.035, 0.03, 0.02, 0.37, z), block(0x6b3f24, 0.2, 0.07, 0.035, -0.26, 0.355, z), block(0x23282c, 0.05, 0.05, 0.03, 0.02, 0.35, z)])),
-  'Drug bust money': () => join(Array.from({ length: 8 }, (_, i) => [
+    ...[0xff3b6b, 0x4fd8ff, 0x7dff9b].map((c, i) => tinted(new THREE.OctahedronGeometry(0.045).translate(-0.1 + i * 0.1, 0.335, 0.05), c))]),
+  'Guns and gold': () => join([-0.07, 0.07].flatMap((z) => [block(0x23282c, 0.66, 0.035, 0.03, 0.02, 0.37, z), block(0x6b3f24, 0.2, 0.07, 0.035, -0.26, 0.355, z), block(0x23282c, 0.05, 0.05, 0.03, 0.02, 0.35, z)])),
+  'Drug bust gold': () => join(Array.from({ length: 8 }, (_, i) => [
     block(CASH, 0.1, 0.055, 0.2, (i % 2 ? 1 : -1) * 0.38, 0.03 + (i >> 1) * 0.058, 0), block(PAPER, 0.102, 0.057, 0.05, (i % 2 ? 1 : -1) * 0.38, 0.03 + (i >> 1) * 0.058, 0)]).flat()),
 };
 
@@ -103,6 +103,8 @@ export class VaultHeistFx {
     this.signs = closedSigns(doors, def.buildingId).filter(({ door }) => door.def.id.startsWith(`${def.buildingId}_door_`));
     for (const { sign } of this.signs) this.root.add(sign);
     this.shelf = def.loot.map((_, i) => this.bagModel(i));
+    // the wall's painted stripe stands proud of it, so the box sits on a plate of its own
+    this.alarm.root.add(mesh(block(DARK, 0.42, 0.56, 0.05, 0, 0, -0.025)));
     this.root.add(this.card, this.alarm.root, this.chain, this.grille, this.drill.root, this.clock.mesh, this.lamp, ...this.shelf);
     if (places && vaultDoor) {
       const { x, z } = vaultDoor.def, y = vaultDoor.def.baseY;
@@ -197,20 +199,23 @@ export class VaultHeistFx {
     this.card.visible = !s.card && !shut;
     this.glow.emissiveIntensity = 0.3 + 0.25 * Math.sin(time * 3);
     const holder = plan.holder ? agents.find((a) => a.id === plan.holder) : undefined;
+    this.card.scale.setScalar(1);
     if (plan.card >= 0) {
       const at = places.cards[plan.card];
       this.card.position.set(at.x, at.y, at.z);
       this.card.rotation.set(0, at.yaw + 0.4, 0);
     } else if (!holder) this.card.visible = false;
-    else if (holder.alive && holder.pose !== 'tied') { // hanging at the hip, a little behind
+    else if (holder.alive && holder.pose !== 'tied') { // hanging from the belt, a little behind
+      this.card.scale.setScalar(0.75);
       const [sin, cos] = [Math.sin(holder.yaw), Math.cos(holder.yaw)];
-      this.card.position.set(holder.pos.x - cos * 0.27 - sin * 0.1, holder.pos.y + 0.98, holder.pos.z + sin * 0.27 - cos * 0.1);
+      this.card.position.set(holder.pos.x - cos * 0.25 - sin * 0.06, holder.pos.y + 0.74, holder.pos.z + sin * 0.25 - cos * 0.06);
       this.card.rotation.set(0, holder.yaw - Math.PI / 2, Math.PI / 2, 'YXZ');
     } else {
       this.card.position.set(holder.pos.x + Math.sin(holder.yaw) * 0.55, holder.pos.y + 0.07, holder.pos.z + Math.cos(holder.yaw) * 0.55);
       this.card.rotation.set(0, holder.yaw, 0);
     }
-    this.alarm.update(time, ease, places.alarms[plan.alarm], s.alarm.cut, store.ringing || store.stage === 'alarm_delay');
+    const box = places.alarms[plan.alarm];
+    this.alarm.update(time, ease, { ...box, x: box.x + Math.sin(box.yaw) * 0.04, z: box.z + Math.cos(box.yaw) * 0.04 }, s.alarm.cut, store.ringing || store.stage === 'alarm_delay');
 
     const chained = store.def.chains[plan.chained].doorId, outer = chained && this.signs.find((d) => d.door.def.id === chained)?.door;
     this.chain.visible = Boolean(store.chainOn && outer && Math.abs(outer.open) < 0.2);

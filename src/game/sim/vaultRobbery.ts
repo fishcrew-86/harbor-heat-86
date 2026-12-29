@@ -271,7 +271,11 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
   /** The next step, for whoever is in there or in its yard */
   objective(me: AgentState): HeistStep | null {
     const { store, state: s } = this, { def, places } = store;
-    if (!places || !me.alive || !store.holdsBag(me.pos)) return null;
+    if (!places || !me.alive) return null;
+    if (!store.inside(me.pos) && !store.robbed && this.atChain(me)) {
+      return { title: def.name.toUpperCase(), main: `The ${def.chains[s.plan.chained].name} is chained shut tonight`, sub: 'Try another way in, or cut the chain with Wire Cutters', alert: false };
+    }
+    if (!store.holdsBag(me.pos)) return this.outside(me);
     const { door, plan } = s, title = def.name.toUpperCase();
     const step = (main: string, sub = '', alert = store.ringing): HeistStep => ({ title, main, sub, alert });
     if (s.closed > 0) return step(`Closed. Opens again in ${clock(s.closed)}`, '', false);
@@ -281,11 +285,28 @@ export class VaultRobbery extends RobberyBase<VaultState, VaultAct, VaultHeist> 
     if (door.open && store.left) return step(`Take what you can carry: ${bags}`, store.ringing ? 'The door shuts soon. One bag is enough to go.' : 'One bag is enough to go');
     if (!store.left) return step(s.bags.length ? 'Pick up the loose bags' : 'All bags are out: get to your Hideout');
     if (s.drill) return step(s.drill.jammed ? 'Restart the drill' : `Keep the drill running: ${Math.ceil(VAULT.drillSec - door.drilled)} s`, 'Guards and police will try to stop it');
-    if (door.sealed || (!s.card && me.utilityBelt.drill && (store.ringing || door.drilled > 0))) return step(`Fix a Thermal Vault Drill to the ${def.room} door`);
+    if (door.sealed || (!s.card && me.utilityBelt.drill && (store.ringing || door.drilled > 0))) return step(`Fix a Thermal Vault Drill to the ${def.room} door`, me.utilityBelt.drill ? '' : 'You have none with you. Order one on your laptop.');
     if (s.card) return step(`Open the ${def.room} with the keycard`, !s.alarm.cut && !store.ringing ? `Quieter: cut the alarm first, in the ${def.alarms.map((a) => a.where).join(' or the ')}` : '');
     const where = [...def.cards.map((c) => c.where), "a guard's belt"];
     if (!me.masked && !store.robbed) return step(`Look around for the ${def.room} keycard`, `It is in the ${where.slice(0, -1).join(', ')} or on ${where[where.length - 1]}. No mask needed to look.`, false);
     return step(`Find the ${def.room} keycard, or drill the door`, `Keycard: ${where.join(', ')}`);
+  }
+
+  private atChain(me: AgentState): boolean {
+    const at = this.store.places!.chains[this.state.plan.chained];
+    return this.store.chainOn && Math.hypot(at.x - me.pos.x, at.z - me.pos.z) < 6 && Math.abs(at.y - me.pos.y) < 2;
+  }
+
+  /** Out in the street with a robbery still going on */
+  private outside(me: AgentState): HeistStep | null {
+    const { store, state: s } = this, title = store.def.name.toUpperCase();
+    if (s.closed > 0 || !store.nearby(me.pos, 60)) return null;
+    const step = (main: string, sub: string): HeistStep => ({ title, main, sub, alert: store.ringing });
+    if (this.w.items().some((it) => this.mine(it) && me.slots.includes(it.id))) return step('Get the bag to your Hideout', 'It pays when you bring it there');
+    if (!store.robbed) return null;
+    const left = `${store.left} ${store.left === 1 ? 'bag' : 'bags'} left inside`;
+    if (!store.left) return step('All bags are out: get to your Hideout', '');
+    return store.ringing ? step('Get away from the police, or go back in', left) : step('Go back in and finish the job', left);
   }
 }
 
@@ -307,15 +328,17 @@ export class VaultRobberies {
   press(me: AgentState): boolean { return this.all.some((v) => v.press(me)); }
   prompt(me: AgentState): string | null { return this.first((v) => v.prompt(me)); }
   get progress(): number | null { return this.first((v) => v.progress); }
-  timer(me: AgentState) { return this.first((v) => v.timer(me)); }
-  objective(me: AgentState): HeistStep | null { return this.first((v) => v.objective(me)); }
+  timer(me: AgentState) { return this.first((v) => v.timer(me), me); }
+  objective(me: AgentState): HeistStep | null { return this.first((v) => v.objective(me), me); }
   get drillOut(): boolean { return this.all.some((v) => v.drillOut); }
   fired(muzzle: Vec3, suppressed: boolean): void { for (const v of this.all) v.fired(muzzle, suppressed); }
   hurtCrew(target: AgentState, damage: number): boolean { return this.all.some((v) => v.hurtCrew(target, damage)); }
   step(me: AgentState, cars: readonly VehicleState[], interactHeld: boolean, dt: number): void { for (const v of this.all) v.step(me, cars, interactHeld, dt); }
 
-  private first<T>(of: (v: VaultRobbery) => T | null): T | null {
-    for (const v of this.all) { const found = of(v); if (found !== null) return found; }
+  /** `near`: the place closest to this player answers first, so two robberies at once don't mix up */
+  private first<T>(of: (v: VaultRobbery) => T | null, near?: AgentState): T | null {
+    const far = ({ store: { places } }: VaultRobbery) => (places && near ? Math.hypot(places.center.x - near.pos.x, places.center.z - near.pos.z) : 0);
+    for (const v of near ? [...this.all].sort((a, b) => far(a) - far(b)) : this.all) { const found = of(v); if (found !== null) return found; }
     return null;
   }
 

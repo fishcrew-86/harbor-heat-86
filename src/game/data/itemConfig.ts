@@ -62,19 +62,19 @@ export const UTILITY_TOOL_SHOP: Record<
     label: 'Alarm Jammer',
     costDirty: 3800,
     costClean: 4500,
-    description: 'Silences Harbor Credit Bank & Lab police alarms during drills.',
+    description: 'Holds back police alarms at the bank, the lab, the casino and the precinct.',
   },
   drill: {
     label: 'Thermal Vault Drill',
     costDirty: 5500,
     costClean: 6500,
-    description: 'Cracks the Harbor Credit Bank Vault for Heavy Gold Duffels.',
+    description: "Opens the vaults at the bank, the Gem Exchange and the casino, and the precinct's evidence cage.",
   },
   cutters: {
     label: 'Wire Cutters',
     costDirty: 700,
     costClean: 900,
-    description: "Cuts a store's alarm wires at the alarm box, if you can find it.",
+    description: "Cuts alarm wires at the alarm box, if you can find it, and chains on doors.",
   },
   crowbar: {
     label: 'Crowbar',
