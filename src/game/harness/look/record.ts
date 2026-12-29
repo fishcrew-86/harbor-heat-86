@@ -669,7 +669,7 @@ async function knockdown(d: Driver, view: 'chase' | 'side' | 'low' | 'close' | '
     await d.wait(0.5);
     const rolled = await d.run({ cmd: 'cheat', rollCar: pace });
     log.push(`${label} ${view}: ${JSON.stringify(rolled.result)} at ${JSON.stringify(rolled.obs?.player.pos)}`);
-    await d.caption(`${label} (${view})`);
+    if (view !== 'close' && view !== 'overview') await d.caption(`${label} (${view})`); // those go to a blind reviewer
     d.rec(true);
     let hit = -1;
     for (let t = 0; t < 14; t += d.slice) {
