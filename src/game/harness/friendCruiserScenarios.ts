@@ -139,7 +139,7 @@ export const friendCruiserScenarios: { name: string; run: () => void }[] = [
       let was = car.health;
       const losses: number[] = [];
       for (let i = 0; i < 100; i++) {
-        if (!losses.length) Object.assign(real, { speed: -18, yaw: 0, vel: { x: 0, y: 0, z: -18 } });
+        if (!losses.length) Object.assign(real, { speed: -18, yaw: 0, vel: { x: 0, y: 0, z: -18 } }); // synthetic fixture
         room.tick(1 / 60);
         if (car.health < was) losses.push(was - car.health);
         was = car.health;
@@ -166,7 +166,7 @@ export const friendCruiserScenarios: { name: string; run: () => void }[] = [
       const { health } = real;
       b.cheatTeleport(real.pos.x - 6, real.pos.z, real.pos.y);
       room.tick(0.3);
-      b.sim.roomSync.sendCopHit({ owner: 'a', car: real.id, kind: 'ram', damage: 10, at: { ...real.pos }, dv: { x: 0, y: 0, z: 2 } });
+      b.sim.roomSync.sendCopHit({ owner: 'a', car: real.id, kind: 'ram', damage: 10, at: { ...real.pos }, dv: { x: 0, y: 0, z: 2 } }); // synthetic fixture
       room.tick(0.2);
       expect(real.health === health, 'nor can b ram it as one');
       room.recount(a); // the officer on foot carries a pistol
