@@ -1,4 +1,4 @@
-import { rampProfile } from '../sim/math';
+import { getContainingInteriorBuilding, rampProfile } from '../sim/math';
 import { frontWindowHoles, wallWithOpenings } from './shopInteriorKit';
 import { SHOP_INTERIORS } from './shopInteriors';
 import { isDressedShopProp } from '../data/exchangeShops';
@@ -22,6 +22,7 @@ import { dressWalkIn } from './walkInInterior';
 import { dressTower, dressTowerTop } from './towerInterior';
 import { holdStill } from './nearDetail';
 import { dressHideoutAreas, isDressedHideoutProp, type HideoutDressing } from './hideoutAreaDressing';
+import { dressApexPawn } from './apexPawnArt';
 import { dressLoanShark } from './loanSharkOffice';
 import { dressHangars, isDressedHangarProp } from './hangarDressing';
 import { buildBakuWayfindingProps, isReplacedByBakuWayfinding, isReplacedWayfindingProp } from './wayfindingProps';
@@ -1490,6 +1491,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
 
   for (const fb of city.frontBusinesses) {
+    if (getContainingInteriorBuilding(city, { x: fb.x, y: fb.baseY, z: fb.z })) continue; // you deal at its till, which needs no ring (#661)
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(2.2, 2.8, 20),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
@@ -1643,6 +1645,7 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
   }
   const hideoutDressing = dressHideoutAreas(city);
   root.add(hideoutDressing.group);
+  root.add(dressApexPawn(city)); // the pawn shop's front, flats door and signs (#661)
   root.add(dressLoanShark(city)); // the loan shark's desk and signs (#317)
   root.add(dressHangars(city)); // the private hangars' roofs, doors, markings and bowsers (#234)
   const lighting = createStreetLighting(city, lampPart);
