@@ -39,8 +39,8 @@ function arrive(h: AgentHarness): number {
 
 /** On and off the gas along the Outskirts Highway: `slam` stamps on both pedals, otherwise the car rolls to a stop */
 function drive(h: AgentHarness, slam: boolean): void {
-  const car = h.sim.getLocalVehicle()!;
-  Object.assign(car.pos, { x: -120, y: 0, z: 128 });
+  const car = h.sim.getLocalVehicle()!, road = h.sim.city.roadGraph.find((n) => n.id === 'n_ow')!;
+  Object.assign(car.pos, { x: road.x, y: 0, z: road.z + 4 });
   car.yaw = Math.PI / 2;
   for (let i = 0; i < 3; i++) {
     h.hold({ throttle: slam ? 1 : 0.5 }, 1.2);
