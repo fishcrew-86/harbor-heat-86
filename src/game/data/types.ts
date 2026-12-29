@@ -62,7 +62,9 @@ export interface InteriorDef {
   /** A side's own door size, e.g. a truck-sized loading dock; other sides use doorWidth x doorHeight */
   doorSizes?: Partial<Record<DoorSide, { width: number; height: number }>>;
   /** Swing doors up on the roof, over a hatch */
-  roofDoors?: { id: string; x: number; z: number; baseY: number; nx: number; nz: number; width: number; height: number; wallThickness: number }[];
+  roofDoors?: IndoorDoorDef[];
+  /** Push-through staff doors between rooms, in their own paint (#660) */
+  innerDoors?: (IndoorDoorDef & { accent: number })[];
   /** A side whose opening is a loading dock: it gets a roll-up door that anyone can open with its button */
   dockSide?: DoorSide;
   detailedBank?: boolean;
@@ -75,6 +77,9 @@ export interface InteriorDef {
   role: 'hideout' | 'bank_vault' | 'fence' | 'lab' | 'front_shop' | 'quick_stop' | 'big_score' | 'hangar';
   label: string;
 }
+
+/** A door that is not in an outside wall: its centre at floor level, and the way it faces */
+export interface IndoorDoorDef { id: string; x: number; z: number; baseY: number; nx: number; nz: number; width: number; height: number; wallThickness: number }
 
 export interface BuildingDef {
   id: string;
@@ -855,6 +860,8 @@ export interface CareerEconomyState {
   activeRaid: ActiveRaidState | null;
   taxiMedallion?: boolean;
   taxiFares?: number;
+  /** Good fares behind you, which is what VIPs go by (fareModes.ts) */
+  taxiStanding?: number;
   /** The first-job texts on the phone (#563): phone opened yet, and the last one read. Missing means none are due. */
   welcome?: { opened: boolean; read: number };
   freightCompleted: number;
