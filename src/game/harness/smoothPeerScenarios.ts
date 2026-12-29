@@ -5,6 +5,7 @@ import { createRemotePeerMotion, lerpAngle, stepRemotePeerMotion, type RemotePee
 import { PeerClock } from '../net/peerClock';
 import type { AgentHarness } from './agentHarness';
 import { TICK_DT } from './agentHarness';
+import { querySupportSurface } from '../sim/math';
 import { coop, type CoopRoom, type Link } from './coopRoom';
 import { createEmptyPlayerInput } from '../sim/botAI';
 
@@ -130,6 +131,24 @@ function pair(room: CoopRoom): [AgentHarness, AgentHarness] {
   return [a, b];
 }
 
+/** `act` moves `a` each step for `sec`; how far `b` draws them under the ground, and their longest move in one frame (m) */
+function airborne(room: CoopRoom, a: AgentHarness, b: AgentHarness, sec: number, act: (t: number) => ReturnType<typeof createEmptyPlayerInput> | null): { under: number; step: number } {
+  room.tick(1.5);
+  const packet = () => b.sim.roomSync.peers.get('a')!;
+  const motion = createRemotePeerMotion(packet());
+  let under = 0, step = 0;
+  for (let t = 0; t < sec; t += TICK_DT) {
+    const input = act(t);
+    room.tick(TICK_DT, input ? [[a, input]] : []);
+    const was = { ...motion.pos };
+    stepRemotePeerMotion(motion, packet(), TICK_DT, b.sim.city);
+    if (t < 0.5) continue;
+    under = Math.max(under, querySupportSurface(b.sim.city, motion.pos.x, motion.pos.z, packet().pos.y).y - motion.pos.y);
+    step = Math.max(step, Math.hypot(motion.pos.x - was.x, motion.pos.y - was.y, motion.pos.z - was.z));
+  }
+  return { under, step };
+}
+
 const lagged = (link: Link, name: string, run: (room: CoopRoom) => void) => ({
   name: `smooth friends (#762): ${name} (${DELAY_MS} ms + ${JITTER_MS} ms jitter, ${link})`,
   run: coop(link, run) as () => void,
@@ -217,5 +236,46 @@ export const smoothPeerScenarios: { name: string; run: () => void }[] = [
     expect(b.sim.rideAlong.ride?.driverId === 'a' && you.vehicleId === b.sim.rideAlong.car?.id, 'b should still be aboard');
     expect(apart < 1e-6, `b sits ${apart.toFixed(2)} m from the car they ride in`);
     expect(worst < NEAR_M * 1.5, `b is ${worst.toFixed(2)} m from where a's car really is (${say(t)})`);
+  }),
+  lagged('relay', 'a friend who lands from a jump, on foot or in a car, is not drawn sinking into the ground', (room) => {
+    const [a, b] = pair(room);
+    walk(a);
+    const feet = airborne(room, a, b, 4, (t) => ({ ...createEmptyPlayerInput(), throttle: 1, sprint: true, jump: t % 1 > 0.9 }));
+    expect(feet.under < 0.15, `a jumping friend is drawn ${feet.under.toFixed(2)} m under the ground`);
+    drive(a);
+    let hopped = false;
+    const wheels = airborne(room, a, b, 4, (t) => {
+      const car = a.sim.getLocalVehicle()!;
+      const speed = 20;
+      Object.assign(car, { yaw: 0, vel: { x: 0, y: car.vel.y, z: speed }, speed });
+      if (t > 1 && !hopped) {
+        hopped = true;
+        car.vel.y = 9;
+        car.pos.y += 0.3;
+        car.grounded = false;
+      }
+      return null;
+    });
+    expect(wheels.under < 0.15, `a friend's car is drawn ${wheels.under.toFixed(2)} m under the ground`);
+  }),
+  lagged('relay', 'a friend who falls 15 m, or skids sideways, moves smoothly all the way', (room) => {
+    const [a, b] = pair(room);
+    walk(a);
+    let dropped = false;
+    const fall = airborne(room, a, b, 4, (t) => {
+      if (t > 0.2 && !dropped) {
+        dropped = true;
+        a.sim.getLocalAgent().pos.y += 15;
+      }
+      return null;
+    });
+    expect(fall.step < 1, `a falling friend jumps ${fall.step.toFixed(2)} m in a frame`);
+    drive(a);
+    const skid = airborne(room, a, b, 3, (t) => {
+      const car = a.sim.getLocalVehicle()!;
+      Object.assign(car, { yaw: Math.PI / 2, speed: 0, vel: { x: 0, y: 0, z: 0 }, pos: { ...car.pos, x: START.x, z: START.z + 15 * t } });
+      return null;
+    });
+    expect(skid.step < 1, `a skidding friend jumps ${skid.step.toFixed(2)} m in a frame`);
   }),
 ];

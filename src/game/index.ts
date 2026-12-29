@@ -1152,10 +1152,10 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
         scene.add(vis.root);
         peerMeshes.set(peer.peerId, vis);
       } else {
-        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec);
+        updateRemotePeerVisual(vis, peer, dt, sim.elapsedSec, sim.city);
       }
     }
-    friendPolice.update(snap.peers, dt, sim.elapsedSec);
+    friendPolice.update(snap.peers, dt, sim.elapsedSec, sim.city);
     seatCrews(snap);
     gunFx.playFriendShots(sim.elapsedSec, cameraRig.camera, (id) => peerMeshes.get(id)?.hands.held ?? null);
 

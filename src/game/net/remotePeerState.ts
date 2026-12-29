@@ -1,5 +1,7 @@
 import { PLAYER_CREW_COLORS } from '../data/itemConfig';
-import type { AgentState, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import type { AgentState, CityConfig, MaskUpState, Vec3, VehicleArchetypeId } from '../data/types';
+import { WALK_PHASE_PER_M } from '../sim/agentPhysics';
+import { querySupportSurface } from '../sim/math';
 import { followMaskUp } from '../sim/maskUp';
 import type { PeerStatePacket } from './roomSync';
 
@@ -13,6 +15,8 @@ const MAX_COAST = 0.5;
 /** Fastest the drawn pose is pulled back to the packet's, beyond how fast they go, as a share of that (m/s) */
 const MOST_PULL = 3;
 const PULL_PER_SPEED = 0.25;
+/** But always fast enough to keep up with a fall or a skid */
+const PULL_PER_PACE = 1.25;
 /** Quickest a vehicle is believed to turn (rad/s) */
 const MAX_YAW_RATE = 3;
 
@@ -36,6 +40,8 @@ export interface RemotePeerMotion {
   age: number;
   course: Vec3;
   yawRate: number;
+  /** How fast the last two packets show them moving any way at all: a fall or a skid is not in their own speed (m/s) */
+  pace: number;
   /** Their vehicle's wheels: how far they have rolled and which way the front ones point */
   wheelSpin: number;
   steer: number;
@@ -61,6 +67,7 @@ export function createRemotePeerMotion(peer: PeerStatePacket): RemotePeerMotion 
     age: 0,
     course: { x: Math.sin(peer.yaw) * peer.speed, y: 0, z: Math.cos(peer.yaw) * peer.speed },
     yawRate: 0,
+    pace: 0,
     wheelSpin: 0,
     steer: peer.car?.steer ?? 0,
   };
@@ -96,6 +103,7 @@ function hear(motion: RemotePeerMotion, peer: PeerStatePacket): void {
   const gap = peer.sent !== undefined && was.sent !== undefined && peer.sent > was.sent ? (peer.sent - was.sent) / 1000 : motion.age;
   const turned = lerpAngle(was.yaw, peer.yaw, 1) - was.yaw;
   motion.yawRate = peer.inVehicle && was.inVehicle && gap > 0.02 ? Math.max(-MAX_YAW_RATE, Math.min(MAX_YAW_RATE, turned / gap)) : 0;
+  motion.pace = far < 18 && gap > 0.02 ? far / gap : 0;
   motion.packet = peer;
   motion.age = 0;
 }
@@ -105,12 +113,14 @@ function hear(motion: RemotePeerMotion, peer: PeerStatePacket): void {
  * step the friend moves as fast and turns as fast as their game last said, then closes in on where the latest packet
  * puts them by now: its position carried on along its course for its age, the delay included. So a fast car neither
  * trails nor surges between packets, and nor does anyone on foot. People on foot face where the packet says: they turn
- * too sharply to carry on. A teleport or a lift ride snaps.
+ * too sharply to carry on. A teleport or a lift ride snaps. With the `city`, nobody coming down from a jump is carried
+ * on into the ground.
  */
 export function stepRemotePeerMotion(
   motion: RemotePeerMotion,
   peer: PeerStatePacket,
   dt: number,
+  city?: CityConfig,
 ): void {
   if (peer !== motion.packet) hear(motion, peer);
   // drawn after this step, so as old as it was on arrival, plus the steps since the one it came in
@@ -124,6 +134,8 @@ export function stepRemotePeerMotion(
   const yawRate = peer.inVehicle ? motion.yawRate : 0;
   const ahead = along(course, yawRate, lead);
   const target = { x: peer.pos.x + ahead.x, y: peer.pos.y + ahead.y, z: peer.pos.z + ahead.z };
+  const floor = city && course.y < 0 ? Math.min(peer.pos.y, querySupportSurface(city, target.x, target.z, peer.pos.y).y) : -Infinity;
+  target.y = Math.max(target.y, floor);
   const targetYaw = peer.inVehicle ? peer.yaw + yawRate * lead : peer.yaw;
   const dx = target.x - motion.pos.x;
   const dy = target.y - motion.pos.y;
@@ -144,15 +156,16 @@ export function stepRemotePeerMotion(
     const from = { x: motion.pos.x + ahead.x - was.x, y: motion.pos.y + ahead.y - was.y, z: motion.pos.z + ahead.z - was.z };
     // never so fast that it shows: one who stopped dead slides back to where they stopped, not snaps
     const off = Math.hypot(target.x - from.x, target.y - from.y, target.z - from.z);
-    const pull = Math.min(off * posT, (MOST_PULL + PULL_PER_SPEED * Math.abs(peer.speed)) * dt) / Math.max(off, 1e-9);
+    const pull = Math.min(off * posT, Math.max(MOST_PULL + PULL_PER_SPEED * Math.abs(peer.speed), motion.pace * PULL_PER_PACE) * dt) / Math.max(off, 1e-9);
     motion.pos = {
       x: from.x + (target.x - from.x) * pull,
-      y: from.y + (target.y - from.y) * pull,
+      y: Math.max(floor, from.y + (target.y - from.y) * pull),
       z: from.z + (target.z - from.z) * pull,
     };
     motion.yaw = lerpAngle(motion.yaw + yawRate * (lead - before), targetYaw, yawT);
     motion.pitch += (peer.pitch - motion.pitch) * yawT;
     motion.roll += (peer.roll - motion.roll) * yawT;
+    // the speed they told, not the gap still to go over one frame: that read as a sprint and a burst of steps (#755)
     motion.smoothedSpeed += (Math.abs(peer.speed) - motion.smoothedSpeed) * posT;
   }
 
@@ -163,7 +176,7 @@ export function stepRemotePeerMotion(
   }
   motion.maskUp = followMaskUp(motion.maskUp, peer.maskUp, dt);
   if (dt > 0 && !peer.inVehicle && motion.smoothedSpeed > 0.25) {
-    motion.walkPhase += dt * motion.smoothedSpeed * 1.6;
+    motion.walkPhase += dt * motion.smoothedSpeed * WALK_PHASE_PER_M; // as their own game runs it
   }
 }
 
