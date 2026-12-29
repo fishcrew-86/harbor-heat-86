@@ -949,6 +949,15 @@ export class AgentHarness {
     return car.id;
   }
 
+  /** Test setup: a car's health as a share of its most, 0 to 1; at 0 it is a wreck. Returns the car's id */
+  public cheatCarHealth(share: number, id?: string): string | null {
+    const v = id ? this.sim.vehicles.find((c) => c.id === id) : this.sim.getLocalVehicle();
+    if (!v) return null;
+    v.health = v.maxHealth * Math.max(0, Math.min(1, share));
+    v.disabled = v.health <= 0;
+    return v.id;
+  }
+
   /** Put this fish ("bass:42", in lb) on the line that is already in the water */
   public cheatFish(spec: string): string {
     const [id, lb] = spec.split(':');

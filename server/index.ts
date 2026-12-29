@@ -7,13 +7,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CrewHost, type Caller } from './crewHost';
 import { DiskSaveStore } from './diskStore';
+import { answerNote, garagesCommand } from './garages';
 import { PROTOCOL } from './types';
 import { normalizeCrewCode } from './validators';
 import { acceptKey, closeFrame, FrameReader, pingFrame, textFrame } from './webSocket';
 
 /**
  * `npm run crew`: one address that serves the built game and the town friends share (ADR-013). See server/README.md.
- * CREW_CODE, PORT and DATA_DIR can be set; `--lan` also lets in computers on the same network.
+ * CREW_CODE, PORT and DATA_DIR can be set; `--lan` also lets in computers on the same network. `garages` lists the garages
+ * of a town that may be running, and `garages free 3` frees one (garages.ts).
  */
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -22,6 +24,7 @@ const PORT = Number(process.env.PORT ?? 4186);
 const LAN = process.argv.includes('--lan');
 /** Proxies hang up on quiet connections, and a computer that lost its network never says so */
 const PING_MS = 20_000;
+const NOTE_MS = 1000;
 /** A friend whose network can't keep up misses positions, and is dropped when even that doesn't help */
 const SLOW_BYTES = 256 * 1024;
 const STUCK_BYTES = 4 * 1024 * 1024;
@@ -135,12 +138,17 @@ function upgrade(host: CrewHost, req: http.IncomingMessage, socket: Duplex, earl
   if (early.length) reader.push(early);
 }
 
+const store = new DiskSaveStore(path.join(DATA, 'crews'));
+if (process.argv[2] === 'garages') {
+  console.log((await garagesCommand(process.argv.slice(3), DATA, store, crewCode())).join('\n'));
+  process.exit(0);
+}
 if (!fs.existsSync(path.join(DIST, 'index.html'))) {
   console.error('The game is not built yet. Run "npm run crew", which builds it first.');
   process.exit(1);
 }
 const code = crewCode();
-const host = new CrewHost(code, new DiskSaveStore(path.join(DATA, 'crews')));
+const host = new CrewHost(code, store);
 const server = http.createServer(serve);
 server.on('upgrade', (req, socket, early) => {
   (socket as import('node:net').Socket).setNoDelay?.(true);
@@ -157,6 +165,13 @@ server.listen(PORT, LAN ? '0.0.0.0' : '127.0.0.1', () => {
   if (lan) console.log(`  Friends on your network: http://${lan}:${PORT}/#code=${code}`);
   else console.log('  Friends elsewhere: see server/README.md');
   console.log('Press Ctrl+C to stop.');
+  setInterval(() => {
+    try {
+      answerNote(DATA, host.room);
+    } catch (error) {
+      console.error('Could not free a garage', error);
+    }
+  }, NOTE_MS).unref();
 });
 const stop = () => {
   host.close();
