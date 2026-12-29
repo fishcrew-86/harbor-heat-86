@@ -147,6 +147,16 @@ The automated driver used the starter box truck for a continuous Pier → Yard �
 
 The short Yard → East run pays the same as one $600 recycling unit. A 100m standard daytime taxi fare pays $1,550. The chop shop pays Dirty Cash by class and condition (about $480 for a clean Sedan, $760 for a Coupe) with a 90s cooldown. Even the riskiest freight load pays less than the $9,500 face value of one illicit tech crate. Longer routes, a second loading cycle, strict deadlines and police attention justify the higher quotes. Run `npm run test:scenarios -- freight` to check the economy and drive the free truck through a full two-pallet delivery.
 
+### Casino vault and precinct evidence cage
+
+Both are one robbery system: `sim/vaultHeist.ts` (rules and shared state), `sim/vaultRobbery.ts` (the local player, items, doors, saves), `render/vaultHeistFx.ts` (what is drawn and heard) and `data/vaultHeist.ts` (each building's guards' rounds, loot and hiding places; positions are Site nodes in `data/casino.ts` and `data/evidenceLockup.ts`).
+
+- The keycard, the alarm box, the chained way in, the guards' rounds and the bags' shelves change on every visit. In the browser `__sim.vaults.all[0].state.plan` (0 casino, 1 precinct) shows tonight's.
+- Quiet: find the card (no mask needed), cut the alarm, open the door with the card. Loud: fix a Thermal Vault Drill to the door and restart it when it jams.
+- Once the bell has rung and the door is open, it shuts after 75 s. From inside it always opens. A drill can open it again.
+- Bags are paid at your Hideout as Dirty Cash. Each pays 20% more if it is cashed in before any alarm has rung on that visit.
+- Scenarios: `npm run test:scenarios -- "vault heist"`.
+
 ### Street orders (#3)
 
 The first text comes 45 seconds in, or 45 seconds after Sal's first-job texts (#563) end or are skipped. Later ones come 3 to 4 minutes after the last, or 75 seconds after you accept one. At most two are open, and none come while you have Heat. `menu text:accept` or `menu text:decline` answers the oldest one waiting. Follow `goto waypoint` to the supplier's dead-drop, `press interact`, then `goto waypoint` and `press interact` again at the customer. On foot, by car or out of a parked car's trunk all work. The autopilot can cut corners off bridges and buildings; sidestep and try again.

@@ -232,6 +232,18 @@ _Avoid_: Spawn point (for anything that isn't a spawn), tag
 A **Site** with a full walkable interior in three zones (public, staff and secure), front, side, rear and roof access, and a secure room such as a vault or strongroom. See ADR-020.
 _Avoid_: Heist building, big job
 
+**Vault Keycard**:
+The one card that opens tonight's vault or evidence cage quietly. It is in a different place on every visit, sometimes on a guard's belt.
+_Avoid_: Key, access card
+
+**Time Lock**:
+The clock that shuts an open vault door once the alarm has rung. The door always opens from inside.
+_Avoid_: Lockdown (that is the bridges), door timer
+
+**Clean Job**:
+A vault robbery whose alarm has never rung. Its bags pay 20% more when they are cashed in.
+_Avoid_: Stealth bonus, perfect run
+
 **Quick Stop**:
 A small **Site** that can be robbed quickly: a counter, a back room, and a front and back door.
 _Avoid_: Small job, minor heist

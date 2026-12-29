@@ -187,7 +187,7 @@ const roofPath = [
 const node = (lx: number, lz: number, yaw: number, baseY = 0, approach?: SiteNode['approach']): SiteNode =>
   ({ ...at(lx, lz), baseY, yaw, ...(approach ? { approach } : {}) });
 /** The vault racks' gaps, where tonight's bags stand (lz, and which shelf from the floor): both racks alike */
-export const VAULT_GAPS = [{ lz: 5.8, row: 2 }, { lz: 7, row: 1 }, { lz: 8.2, row: 2 }];
+export const VAULT_GAPS = [{ lz: 5.8, row: 2 }, { lz: 6.5, row: 1 }, { lz: 8.2, row: 2 }];
 /** What the vault heist needs to know the place of (data/vaultHeist.ts): `walk_*` is where guards and officers walk */
 const heistNodes: Record<string, SiteNode> = {
   // the keycard lies in one of these rooms, or hangs on a guard's belt
