@@ -10,7 +10,7 @@ const paint = (color: number, glow = 0): THREE.MeshStandardMaterial =>
   catchesLamps(new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, emissive: color, emissiveIntensity: glow }));
 
 /** The bag stands on the ground: loose items rest this far above it */
-const REST = 0.14;
+const REST = 0.16;
 
 /** A plump canvas sports bag with yellow evidence tape round it and a white tag */
 export function createSeizedDuffel(): ItemRig {
@@ -23,7 +23,7 @@ export function createSeizedDuffel(): ItemRig {
     root.add(mesh);
     return mesh;
   };
-  const canvas = paint(0x3d5a94, 0.12), trim = paint(0x1b2030), tape = paint(0xffd21f, 0.35), tag = paint(0xf6f1e3, 0.25);
+  const canvas = paint(0x4f78c4, 0.22), trim = paint(0x1b2030), tape = paint(0xffd21f, 0.35), tag = paint(0xf6f1e3, 0.25);
   const body = add(new THREE.CapsuleGeometry(0.21, 0.5, 4, 10), canvas, 0, 0.19, 0, 0, Math.PI / 2);
   body.scale.set(0.92, 1, 1.08);
   for (const x of [-0.3, 0.3]) add(new THREE.CylinderGeometry(0.2, 0.2, 0.035, 12), trim, x, 0.19, 0, 0, Math.PI / 2).scale.set(1, 1, 1.1);
@@ -32,6 +32,14 @@ export function createSeizedDuffel(): ItemRig {
   for (const z of [-0.1, 0.1]) add(new THREE.TorusGeometry(0.13, 0.016, 5, 10, Math.PI), trim, 0, 0.36, z, z * 3);
   add(new THREE.BoxGeometry(0.15, 0.1, 0.012), tag, 0.02, 0.17, 0.25, -0.12, 0.12);
   add(new THREE.BoxGeometry(0.11, 0.018, 0.014), paint(0xc43a2f), 0.02, 0.185, 0.252, -0.12, 0.12);
+  // the sun's shadow map is too coarse for something this small: a soft dark patch sits it on the pavement
+  for (const [r, opacity] of [[0.3, 0.3], [0.36, 0.22], [0.42, 0.14]]) {
+    const patch = new THREE.Mesh(new THREE.CircleGeometry(r, 20), new THREE.MeshBasicMaterial({ color: 0x05060a, transparent: true, opacity, depthWrite: false }));
+    patch.rotation.x = -Math.PI / 2;
+    patch.scale.set(1.35, 0.85, 1);
+    patch.position.y = 0.035 - REST;
+    root.add(patch);
+  }
   return { root, bounds: new THREE.Box3(new THREE.Vector3(-0.46, -REST, -0.24), new THREE.Vector3(0.46, 0.36, 0.26)) };
 }
 

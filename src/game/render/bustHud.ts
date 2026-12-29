@@ -41,9 +41,9 @@ export class BustHud {
     const style = document.createElement('style');
     style.textContent = `
       .bh-root { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
-      .bh-card { position: absolute; top: 124px; left: 50%; transform: translateX(-50%); width: min(430px, 88vw); box-sizing: border-box; padding: 12px 16px 13px; background: rgba(14, 12, 22, 0.93); border: 1px solid rgba(255, 90, 110, 0.6); border-top: 4px solid var(--hh-red); border-radius: 5px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
+      .bh-card { position: absolute; top: 172px; right: 12px; width: min(372px, 88vw); box-sizing: border-box; padding: 12px 16px 13px; background: rgba(14, 12, 22, 0.93); border: 1px solid rgba(255, 90, 110, 0.6); border-top: 4px solid var(--hh-red); border-radius: 5px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
       .bh-title { font: 900 25px/1 var(--hh-display); letter-spacing: 0.07em; color: var(--hh-red); margin-bottom: 9px; }
-      .bh-row { display: grid; grid-template-columns: 116px 1fr; gap: 10px; padding: 4px 0; font: 600 13px/1.35 var(--hh-ui); color: var(--hh-ink); }
+      .bh-row { display: grid; grid-template-columns: 104px 1fr; gap: 10px; padding: 4px 0; font: 600 13px/1.35 var(--hh-ui); color: var(--hh-ink); }
       .bh-row b { font: 700 11.5px/1.5 var(--hh-ui); letter-spacing: 0.03em; color: var(--hh-dim); }
       .bh-lost b { color: #ff8a98; }
       .bh-kept b { color: var(--hh-mint); }
