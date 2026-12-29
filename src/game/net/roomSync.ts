@@ -81,6 +81,8 @@ export interface PeerCar {
   steer: number;
   /** Badly enough hurt to smoke */
   damaged: boolean;
+  /** True while a plane holds at least one unconsumed smuggling crate (#733) */
+  hasCrate?: boolean;
 }
 
 export type RoomSyncMessage =
@@ -102,6 +104,8 @@ export type RoomSyncMessage =
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: Tills }
   | { type: 'radio'; peerId: string; driverId: string; setting: RadioSetting }
+  | { type: 'coop_drop'; peerId: string; driverId: string }
+  | { type: 'coop_payout'; peerId: string; toPeerId: string; amount: number; currency: 'clean' | 'dirty'; label: string }
   | { type: 'leave'; peerId: string };
 
 /** Carries messages to friends some other way than tabs or a relay: the crew server (net/crewLink.ts) */
@@ -140,6 +144,10 @@ export interface RoomSyncCallbacks {
   onTillClaim?: (shopId: string, visit: number, peerId: string) => void;
   /** A passenger tuned the radio in this player's vehicle (#404) */
   onRadioTuned?: (peerId: string, setting: RadioSetting) => void;
+  /** A passenger in this pilot's plane pressed [G] to drop a crate (#733) */
+  onCoopDrop?: (peerId: string) => void;
+  /** A driver shared a delivery assist payout with this riding passenger (#733) */
+  onCoopPayout?: (peerId: string, amount: number, currency: 'clean' | 'dirty', label: string) => void;
 }
 
 /** False for a packet this game can't show, such as a vehicle only a newer version has: using it would stop the game */
@@ -294,6 +302,23 @@ export class RoomSyncAdapter {
       if (msg.peerId !== this.peerId) this.callbacks.onTills?.(msg.tills);
     } else if (msg.type === 'radio') {
       if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onRadioTuned?.(msg.peerId, msg.setting);
+    } else if (msg.type === 'coop_drop') {
+      if (msg.peerId !== this.peerId && msg.driverId === this.peerId) this.callbacks.onCoopDrop?.(msg.peerId);
+    } else if (msg.type === 'coop_payout') {
+      if (
+        msg.peerId !== this.peerId &&
+        msg.toPeerId === this.peerId &&
+        Number.isFinite(msg.amount) &&
+        msg.amount > 0 &&
+        msg.amount <= 50000 &&
+        (msg.currency === 'clean' || msg.currency === 'dirty')
+      ) {
+        const amount = Math.round(msg.amount);
+        if (amount > 0) {
+          const label = typeof msg.label === 'string' ? msg.label.slice(0, 80) : 'crew assist';
+          this.callbacks.onCoopPayout?.(msg.peerId, amount, msg.currency, label);
+        }
+      }
     } else if (msg.type === 'leave') {
       this.peers.delete(msg.peerId);
       this.clock.forget(msg.peerId);
@@ -360,6 +385,14 @@ export class RoomSyncAdapter {
 
   public sendRadio(driverId: string, setting: RadioSetting): void {
     this.transmit({ type: 'radio', peerId: this.peerId, driverId, setting });
+  }
+
+  public sendCoopDrop(driverId: string): void {
+    this.transmit({ type: 'coop_drop', peerId: this.peerId, driverId });
+  }
+
+  public sendCoopPayout(toPeerId: string, amount: number, currency: 'clean' | 'dirty', label: string): void {
+    this.transmit({ type: 'coop_payout', peerId: this.peerId, toPeerId, amount, currency, label });
   }
 
   /** Loot is shared through the crew server only: without one nobody could say who was first */
