@@ -14,6 +14,8 @@ import {
 } from './math';
 
 export const AGENT_RADIUS = 0.48;
+/** How far the walk cycle (`walkPhase`) runs a metre walked; a friend's drawn walk and footsteps run at the same rate */
+export const WALK_PHASE_PER_M = 2.2;
 const AGENT_HEIGHT = 1.75;
 const WALK_SPEED = 5.4;
 const SPRINT_SPEED = 8.6;
@@ -171,7 +173,7 @@ export function stepAgentOnFoot(
   agent.insideBuildingId = inside ? inside.id : null;
 
   const horiz = Math.hypot(agent.vel.x, agent.vel.z);
-  if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * 2.2;
+  if (horiz > 0.3 && agent.grounded) agent.walkPhase += horiz * dt * WALK_PHASE_PER_M;
 }
 
 /** What a body on foot bumps into: a player's or bot's car, or one in the traffic */
