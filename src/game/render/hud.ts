@@ -2,7 +2,7 @@ import './gpsMinimap.css';
 import { CONTROL_GROUPS, type ControlRow } from '../data/controls';
 import { ControlTooltipTracker, type ControlTipId } from './controlTooltips';
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
-import { formatSupplyHud } from '../sim/townSupply';
+import { formatSupplyHud, freightRate, suppliedOrderPay } from '../sim/townSupply';
 import { civilianCarName, isTrafficTheft } from '../sim/carTheft';
 import { coolerPayLeft } from '../sim/freight';
 import { FREIGHT_JOBS } from '../data/economyConfig';
@@ -636,7 +636,7 @@ export class GameHUD {
       objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
-      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${streetOrderQuote(street, hour).toLocaleString()} CLEAN</span>`;
+      objSub = `${esc(street.itemLabel)} <span class="sr-obj-pay">$${suppliedOrderPay(streetOrderQuote(street, hour), snap.career).toLocaleString()} CLEAN</span>`;
       objTone = 'job';
     } else if (run && cardShowsSmuggleRun(this.city, snap.career, airborne)) {
       // a smuggling run by air (#256, #6 hazards)
@@ -681,7 +681,7 @@ export class GameHUD {
       }
       const coldShare = coolerPayLeft(fj, snap.items); // watch the pay melt away, by warmth and knocks
       objMain = `${verb} · <b>${esc(target || 'destination')}</b>`;
-      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare, hour) : fj.payoutClean).toLocaleString()}</span>${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
+      objSub = `${esc(prettyRoute(fj.title))} <span class="sr-obj-pay">$${(fj.kind === 'pallet' ? deliveryPay(fj.payoutClean * coldShare * freightRate(fj, snap.career.townSupply, snap.career.day), hour) : fj.payoutClean).toLocaleString()}</span>${fj.returnLoadBonus ? ' return +15%' : ''}${coldShare < 1 ? ` <s>$${deliveryPay(fj.payoutClean, hour).toLocaleString()}</s>` : ''}`;
       if (!fj.pickedUp && fj.kind === 'pallet' && wp?.label === TRUCK_PIN) {
         objKicker = 'FIRST, A TRUCK';
         objMain = goal?.exit ? 'Way out: <b>the garage door</b>' : `Get in the <b>${esc(TRUCK_PIN)}</b>`;

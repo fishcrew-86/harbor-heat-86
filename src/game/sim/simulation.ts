@@ -11,7 +11,7 @@ import { deliveryPay, inCurfew } from '../data/curfew';
 import { placementSize } from '../data/placementSize';
 import { fitsHideout, blockPrinters } from './placement';
 import { freightQuote } from './freight';
-import { findReturnLoadOffer, recordFreightSupply, RETURN_LOAD_BONUS, RETURN_LOAD_WINDOW_SEC, supplyMultiplier } from './townSupply';
+import { findReturnLoadOffer, recordFreightSupply, RETURN_LOAD_BONUS, RETURN_LOAD_WINDOW_SEC, restBuffSec, supplyMultiplier } from './townSupply';
 import { isParcel, StoreParcel } from './storeParcel';
 import { checkout, homeDock, isDockHome, DROP_LABEL, furnishings, offers } from './storefront';
 import { laptopSlot } from '../data/hideoutCatalog';
@@ -276,6 +276,8 @@ export interface SimSnapshot {
   /** The street order the job card shows (#3) */
   streetOrder: StreetOrder | null;
   nextContract: typeof dispatchJobs[number];
+  /** The run on offer as a return load at the bay you're at (index in FREIGHT_JOBS) */
+  returnLoadIndex: number | null;
   /** What it would pay right now, curfew bonus included */
   nextContractPay: number;
   policeStop: PoliceStop | null;
@@ -1954,8 +1956,11 @@ export class GameSimulation {
     }
     if (current) this.dropFreightContract();
     this.replacementOffer = -1;
-    const res = startNextFreightJob(this.career, index, (prefix) => this.nextId(prefix), townHours(this.townClock));
-    this.sandbox.pushEvent(res.msg, 'success');
+    // the run on offer at this bay pays its return bonus however you take it: [E] on foot, or Jobly from the driver's seat
+    const chained = this.returnLoadHere(this.getLocalAgent())?.offerIndex === index;
+    this.pendingReturnLoad = null;
+    const res = startNextFreightJob(this.career, index, (prefix) => this.nextId(prefix), townHours(this.townClock), chained ? RETURN_LOAD_BONUS : undefined);
+    this.sandbox.pushEvent(chained ? `RETURN LOAD (+15%): ${res.msg}` : res.msg, chained ? 'gold' : 'success');
     this.spawnContractCargo();
     saveCareerToStorage(this.career);
     return true;
@@ -2392,9 +2397,9 @@ export class GameSimulation {
     const bed = activeEssential(c, true);
     if (!bed || !isEssential(bed.kind)) return;
     c.restedTier = ESSENTIALS[bed.kind].tier;
-    c.restedSec = 600;
+    c.restedSec = restBuffSec(c.townSupply, c.day);
     local.health = 120;
-    this.sandbox.pushEvent('Well Rested · 120 HP for 10 minutes', 'success');
+    this.sandbox.pushEvent(`Well Rested · 120 HP for ${c.restedSec / 60} minutes`, 'success');
     saveCareerToStorage(c);
   }
 
@@ -4896,9 +4901,9 @@ export class GameSimulation {
     }
 
     // 7b. Chain a return freight load at the drop-off bay once not beside a vehicle (#732)
-    const ret = this.activeReturnLoad(local);
+    const ret = this.returnLoadHere(local);
     if (ret && !this.nearBoardableVehicle(local)) {
-      this.claimReturnLoad(ret);
+      this.hideoutAcceptFreightJob(ret.offerIndex);
       return;
     }
 
@@ -5535,8 +5540,9 @@ export class GameSimulation {
   private readonly lootAdvice = new LootAdvice();
   private pendingReturnLoad: { offerIndex: number; dropNodeId: string; expiresAtSec: number } | null = null;
 
-  private activeReturnLoad(local: AgentState): { offerIndex: number; dropNodeId: string; expiresAtSec: number } | null {
-    if (local.vehicleId || !this.pendingReturnLoad || this.career.activeFreightJob) return null;
+  /** The return load on offer while you're still at the bay you delivered to, on foot or at the wheel */
+  private returnLoadHere(local: AgentState): { offerIndex: number; dropNodeId: string; expiresAtSec: number } | null {
+    if (!this.pendingReturnLoad || this.career.activeFreightJob) return null;
     if (this.elapsedSec > this.pendingReturnLoad.expiresAtSec) return null;
     const node = this.city.freightNodes.find((n) => n.id === this.pendingReturnLoad!.dropNodeId);
     if (!node || this.apart(local.pos, { x: node.x, y: node.baseY, z: node.z }) >= node.radius + 14) return null;
@@ -5552,19 +5558,6 @@ export class GameSimulation {
       this.rideAlong.offer(local, this.carsInReach(local)) ||
       this.carsInReach(local).some((v) => !v.driverId && this.apart(local.pos, v.pos) < 4.4)
     );
-  }
-
-  private claimReturnLoad(ret: { offerIndex: number; dropNodeId: string; expiresAtSec: number }): void {
-    const idx = ret.offerIndex;
-    const offer = dispatchJobs[idx];
-    this.pendingReturnLoad = null;
-    const accepted = this.hideoutAcceptFreightJob(idx);
-    const chained = this.career.activeFreightJob as import('../data/types').FreightJobState | null;
-    if (accepted && chained && offer && !offer.illegal) {
-      chained.returnLoadBonus = RETURN_LOAD_BONUS;
-      saveCareerToStorage(this.career);
-      this.sandbox.pushEvent(`RETURN LOAD CHAINED (+15%): ${offer.title}`, 'gold');
-    }
   }
 
   private pendingSfx: string[] = [];
@@ -5692,10 +5685,12 @@ export class GameSimulation {
     const note = (quote.late ? ' · late' : '') + (quote.detour ? ' · detour' : '') + (chainMult > 1 ? ' · return +15%' : '') + (supplyMult > 1 ? ' · supply boost' : '');
     this.sandbox.pushEvent(`FREIGHT PALLET DELIVERED! +$${pay.toLocaleString()} Clean Cash (${Math.round(quote.condition)}% cargo integrity${note})!${legit}`, 'success');
     if (sup?.newlyStocked && sup.message) this.sandbox.pushEvent(sup.message, 'gold');
-    const returnIdx = findReturnLoadOffer(drop.id, this.career.freightCompleted);
+    const hauler = van?.archetype;
+    const returnIdx = findReturnLoadOffer(drop.id, this.career.freightCompleted, (cargo) =>
+      cargo === 'heavy' ? hauler === 'truck' : cargo === 'supply' || isHauler(hauler));
     if (returnIdx !== null) {
       this.pendingReturnLoad = { offerIndex: returnIdx, dropNodeId: drop.id, expiresAtSec: this.elapsedSec + RETURN_LOAD_WINDOW_SEC };
-      this.sandbox.pushEvent(`RETURN LOAD READY (+15%): ${dispatchJobs[returnIdx].title} — press [E] within ${RETURN_LOAD_WINDOW_SEC}s to chain!`, 'gold');
+      this.sandbox.pushEvent(`RETURN LOAD READY (+15%): ${dispatchJobs[returnIdx].title} — take it here with [E], or in Jobly [P]`, 'gold');
     }
   }
 
@@ -6005,7 +6000,7 @@ export class GameSimulation {
       }
       const tooMany = this.nearestLoose(local);
       if (tooMany) return `Hands full · drop something [G] to pick up the ${tooMany.label}`;
-      const ret = this.activeReturnLoad(local);
+      const ret = this.returnLoadHere(local);
       if (ret && !this.nearBoardableVehicle(local)) {
         return `[E] Take Return Load (+15%): ${dispatchJobs[ret.offerIndex].title}`;
       }
@@ -6060,6 +6055,7 @@ export class GameSimulation {
       taxi: this.taxi,
       streetOrder: this.streetOrders.current(),
       nextContract: dispatchJobs[0],
+      returnLoadIndex: this.returnLoadHere(local)?.offerIndex ?? null,
       nextContractPay: deliveryPay(dispatchJobs[0].payoutClean, townHours(this.townClock)),
       policeStop: this.policeStop,
       radio: this.carRadio.now(),

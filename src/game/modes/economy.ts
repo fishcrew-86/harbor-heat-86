@@ -3,7 +3,7 @@ import { FISH, FISH_IDS, type FishId } from '../data/fishConfig';
 import { activeEssential, isBed, isEssential, stashRoom } from '../data/essentials';
 import { hirePrice, newContract } from '../data/fleetConfig';
 import { HEAT } from '../data/heatRules';
-import { supplyMultiplier } from '../sim/townSupply';
+import { freightRate, supplyMultiplier } from '../sim/townSupply';
 import { isGun } from '../data/gunConfig';
 import { isPrinter, ITEM_TEMPLATES, UTILITY_TOOL_SHOP } from '../data/itemConfig';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, cashInFrontSafes, launderSecLeft, launderTimeLeft, putInFrontSafe, returnLostFrontSafes, seizeFrontSafe, tickFrontSafes } from './frontSafe';
@@ -867,7 +867,8 @@ export function startNextFreightJob(
   state: CareerEconomyState,
   index: number,
   nextId: (prefix: string) => string = (prefix) => `${prefix}_${Date.now()}`,
-  hour: number = gameHours(state)
+  hour: number = gameHours(state),
+  returnLoadBonus?: number
 ): { ok: boolean; msg: string } {
   const tpl = FREIGHT_JOBS[index];
   if (!tpl || state.freightCompleted < tpl.unlock) return { ok: false, msg: 'Finish more freight runs to unlock this route.' };
@@ -880,8 +881,10 @@ export function startNextFreightJob(
     dropoffNodeId: tpl.dropoffNodeId,
     payoutClean: tpl.payoutClean,
     pickedUp: false,
+    returnLoadBonus,
   };
-  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean, hour) : tpl.payoutClean;
+  const rate = freightRate(state.activeFreightJob, state.townSupply, state.day);
+  const quote = tpl.kind === 'pallet' ? deliveryPay(tpl.payoutClean * rate, hour) : tpl.payoutClean;
   return { ok: true, msg: `ACCEPTED CONTRACT: ${tpl.title} (+$${quote.toLocaleString()} Clean)` };
 }
 
