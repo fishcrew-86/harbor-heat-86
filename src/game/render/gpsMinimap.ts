@@ -1,5 +1,5 @@
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
-import { clampToEdge, type CrewMarker } from './crewMarkers';
+import { clampToEdge, crewDestinations, type CrewMarker } from './crewMarkers';
 import { PING_SEC, type CrewPing } from '../sim/crewChat';
 import { CALL_TINT } from './crewChatHud';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
@@ -156,6 +156,15 @@ const NAME_SHIFTS = [0, -8, 8, -16, 16, -24, 24]
   .sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 type Rect = { left: number; right: number; top: number; bottom: number };
 const overlaps = (taken: Rect[], r: Rect) => taken.some((t) => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top);
+/** Whether the line from (x1, y1) to (x2, y2) crosses the box, sampled every 3 px */
+function segmentHitsRect(x1: number, y1: number, x2: number, y2: number, r: Rect): boolean {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
+  for (let i = 0; i <= steps; i++) {
+    const x = x1 + (x2 - x1) * i / steps, y = y1 + (y2 - y1) * i / steps;
+    if (x > r.left && x < r.right && y > r.top && y < r.bottom) return true;
+  }
+  return false;
+}
 
 const CORNER_SIZE = { w: 256, h: 216 };
 const CORNER_CSS_MAX = 230;
@@ -580,7 +589,10 @@ export class GpsMinimap {
     onFoot = false): void {
     const { canvas, context: ctx, city } = this;
     this.crew = crew;
-    if (this.open) this.directory.sync(waypoint);
+    if (this.open) {
+      this.directory.sync(waypoint);
+      this.directory.setCrew(crewDestinations(crew));
+    }
     this.crewKey.hidden = !crew.length;
     this.own = vans && !this.open ? [] : own;
     this.ownHits = [];
@@ -1018,9 +1030,49 @@ export class GpsMinimap {
       ctx.fillText(label, best.left + 5, best.top + 12.5);
     }
     // pins last, so nobody's arrow hides them
-    for (const { pin, color } of this.crew) {
+    for (const { pin, color, label } of this.crew) {
       const at = pin && spot(pin, 30);
       if (!at) continue;
+      // whose pin it is, above its head, or beside it where that is taken
+      ctx.font = `700 ${this.open ? 12 : 11}px system-ui, sans-serif`;
+      const w = ctx.measureText(label).width + 8, h = this.open ? 16 : 14;
+      const tag = (left: number, top: number): Rect => ({ left, top, right: left + w, bottom: top + h });
+      const head = at.y - 17;
+      const around = [
+        tag(at.x - w / 2, head - 11 - h), tag(at.x + 10, head - h / 2), tag(at.x - 10 - w, head - h / 2), tag(at.x - w / 2, at.y + 3),
+        tag(at.x + 10, head - 12 - h), tag(at.x - 10 - w, head - 12 - h), tag(at.x + 10, at.y + 3), tag(at.x - 10 - w, at.y + 3),
+        // no room beside it: further out, on a line to the pin
+        tag(at.x - w / 2, head - 30 - h), tag(at.x - w / 2, at.y + 22), tag(at.x + 30, head - h / 2), tag(at.x - 30 - w, head - h / 2),
+        tag(at.x - w / 2, head - 50 - h), tag(at.x - w / 2, at.y + 42),
+      ].filter((t) => t.left >= 2 && t.top >= 2 && t.right <= width - 2 && t.bottom <= height - 2);
+      // a tag further out has a line to its pin, and that line should not run through other text either
+      // (text the pin itself already sits on can't be helped)
+      const far = (t: Rect) => Math.hypot((t.left + t.right) / 2 - at.x, (t.top + t.bottom) / 2 - head) > w / 2 + 16;
+      const lineClear = (t: Rect) => !far(t) || !taken.some((r) => !(at.x > r.left && at.x < r.right && head > r.top && head < r.bottom) && segmentHitsRect(at.x, head, (t.left + t.right) / 2, (t.top + t.bottom) / 2, r));
+      const best = around.find((t) => !overlaps(taken, t) && lineClear(t)) ?? around.find((t) => !overlaps(taken, t)) ?? around[0];
+      taken.push({ left: at.x - 9, right: at.x + 9, top: head - 9, bottom: at.y });
+      if (best) {
+        taken.push(best);
+        const cx = (best.left + best.right) / 2, cy = (best.top + best.bottom) / 2;
+        if (far(best)) {
+          ctx.beginPath();
+          ctx.moveTo(at.x, head);
+          ctx.lineTo(cx, cy);
+          ctx.strokeStyle = color;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.rect(best.left, best.top, w, h);
+        ctx.fillStyle = '#141127';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.stroke();
+        ctx.strokeStyle = '#141127';
+        ctx.fillStyle = color;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(label, best.left + 4, best.bottom - (this.open ? 3.5 : 3));
+      }
       // a map pin with its tip on the spot
       ctx.beginPath();
       ctx.arc(at.x, at.y - 17, 8.5, Math.PI * 0.85, Math.PI * 2.15);

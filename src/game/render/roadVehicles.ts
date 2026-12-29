@@ -6,6 +6,7 @@ import { glowsAtNight } from './atmosphere';
 import type { VehicleRig } from './entityMeshes';
 import { packCity } from './cityPack';
 import { createFarCar } from './farCar';
+import { createDamageSmoke, SMOKE_ENGINE } from './damageSmoke';
 import { batchStaticMeshes } from './staticBatcher';
 import { mountVehicleModel } from './vehicleModels';
 
@@ -167,9 +168,8 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
   ramBumperMesh.visible = v.hasRamBumper;
   bodyGroup.add(ramBumperMesh);
 
-  const smokeMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 0), new THREE.MeshBasicMaterial({ color: 0x4b5563, transparent: true, opacity: 0.65 }));
-  smokeMesh.position.set(0, 1.2, length * 0.35);
-  smokeMesh.visible = false;
+  const smoke = createDamageSmoke(SMOKE_ENGINE[kind], at.roof);
+  const smokeMesh = smoke.group;
   bodyGroup.add(smokeMesh);
 
   const cargoAnchor = new THREE.Group();
@@ -180,7 +180,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
     root, bodyGroup,
     // built rear left, rear right, front left, front right; `wheelTravel` runs front right, front left, rear right, rear left
     sprungWheels: { group: wheelGroup, pivots: [3, 2, 1, 0].map((i) => wheelPivots[i]), restY: at.wheelR },
-    frontWheelPivots, wheelMeshes, smokeMesh, trunkPivot, rearDoors, ramBumperMesh,
+    frontWheelPivots, wheelMeshes, smokeMesh, smoke: smoke.update, trunkPivot, rearDoors, ramBumperMesh,
     sirenBarL: sirens?.sirenL, sirenBarR: sirens?.sirenR,
     chassisMat, cargoAnchor, cargoStyle: at.cargoStyle,
     exhaustLocal: new THREE.Vector3(...at.exhaust),

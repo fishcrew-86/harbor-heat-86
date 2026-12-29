@@ -69,8 +69,9 @@ export class PlayerKnockdown {
     this.hurtAt.clear();
   }
 
-  /** On their feet at once, as when they are put somewhere else */
-  stand(): void {
+  /** On their feet at once, as when they are put somewhere else. Knocked out, that is still on low health. */
+  stand(a: AgentState): void {
+    if (this.state?.out) a.health = Math.max(a.health, KNOCKDOWN.wakeHealth);
     this.state = null;
   }
 
@@ -80,6 +81,7 @@ export class PlayerKnockdown {
       const ragdoll = makeRagdoll(standingPoints(a.pos, a.yaw, 1, AGENT_STANDING), a.vel);
       this.state = { ragdoll, sec: 0, still: 0, out, rise: 0 };
     }
+    a.aiming = false;
     this.state.out ||= out;
     this.state.still = 0;
     pushRagdoll(this.state.ragdoll, point, dv, 0.5);

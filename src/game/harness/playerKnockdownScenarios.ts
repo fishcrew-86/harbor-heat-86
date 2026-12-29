@@ -109,6 +109,50 @@ export const playerKnockdownScenarios: { name: string; run: (h: AgentHarness) =>
     },
   },
   {
+    name: 'knockdown (#719): arrested while knocked out, you are not left on 0 HP',
+    run: (h) => {
+      const car = rollAt(h, 22, 14), me = h.sim.getLocalAgent();
+      until(h, () => h.sim.knockdown.down, 3, 'the car should knock you down', car, 22);
+      expect(me.health === 0, `22 m/s takes all your health (${me.health} HP)`);
+      (h.sim as unknown as { triggerBusted(a: typeof me): void }).triggerBusted(me);
+      h.wait(0.5);
+      const hp: number = me.health;
+      expect(hp === KNOCKDOWN.wakeHealth, `you are at the Hideout on ${KNOCKDOWN.wakeHealth} HP, not ${hp}`);
+    },
+  },
+  {
+    name: 'knockdown (#719): on the ground you no longer aim, and no [E] prompt is offered',
+    run: (h) => {
+      const car = rollAt(h, 10), me = h.sim.getLocalAgent();
+      me.masked = true;
+      for (let t = 0; t < 3 && !h.sim.knockdown.down; t += DT) {
+        Object.assign(car, { vel: { x: 0, y: 0, z: 10 }, speed: 10 }); // synthetic fixture
+        h.wait(DT, { aim: true });
+      }
+      expect(h.sim.knockdown.down, 'the car should knock you down');
+      h.wait(0.1, { aim: true });
+      expect(!me.aiming, 'the aim is dropped');
+      for (let t = 0; t < 1; t += DT) {
+        h.wait(DT);
+        const prompt = h.sim.getSnapshot().contextPrompt;
+        expect(prompt === null, `nothing can be pressed, so nothing is offered: "${prompt}"`);
+      }
+    },
+  },
+  {
+    name: 'knockdown (#719): thrown by a car during a police stop on foot is not running from it',
+    run: (h) => {
+      const car = rollAt(h, 12), me = h.sim.getLocalAgent(), sim = h.sim as unknown as { policeStop: object | null };
+      h.sim.career.heat = 0;
+      sim.policeStop = { carId: null, anchor: { ...me.pos }, pullOverSec: 4, progress: 0, rate: 0 }; // synthetic fixture
+      until(h, () => h.sim.knockdown.down, 3, 'the car should knock you down', car, 12);
+      const from = { ...me.pos };
+      h.wait(1.5);
+      expect(Math.hypot(me.pos.x - from.x, me.pos.z - from.z) > 2, 'you were thrown clear of the spot');
+      expect(h.sim.career.heat === 0 && sim.policeStop, `the stop goes on and brings no Heat (${h.sim.career.heat})`);
+    },
+  },
+  {
     name: 'knockdown (#719): friends see you lying there, the crew server passes it on, and see you get up',
     run: coop('server', (room) => {
       const a = room.join('a'), b = room.join('b');
