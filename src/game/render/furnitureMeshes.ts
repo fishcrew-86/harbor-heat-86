@@ -5,6 +5,7 @@ import { artModel, hasArt, placeArt, type ArtPlacement } from './artModels';
 import { artForPiece, type FurnitureTones } from './furnitureArt';
 import { nearOnly } from './nearDetail';
 import { createInteriorKit, type Draw } from './interiorKit';
+import { PAWN_PIECES } from './pawnPieces';
 
 /** How each piece in data/furniture.ts looks. A piece is drawn in its own frame: middle at the floor, front to +z. */
 type Kit = ReturnType<typeof createInteriorKit>;
@@ -23,7 +24,7 @@ export interface Palette {
 }
 
 const N = Math.PI;
-type Pen = Kit & { m: Palette; p: Piece; w: number; d: number; h: number; group: THREE.Group };
+export type Pen = Kit & { m: Palette; p: Piece; w: number; d: number; h: number; group: THREE.Group };
 
 const boardFace = (m: Palette): Draw => (ctx, w, h) => {
   ctx.fillStyle = '#14100d';
@@ -82,6 +83,7 @@ const rows = (n: number, step: number, draw: (x: number, i: number) => void) => 
 
 const DRAW: Record<PieceKind, (o: Pen) => void> = {
   lift_post: () => {}, // moves: chopLiftMesh.ts
+  ...PAWN_PIECES,
   loan_desk: () => {}, // a loaded model: loanSharkOffice.ts
   sofa: ({ box, m, p, w }) => {
     const seat = p.color ? m.tint(p.color) : m.seat;
