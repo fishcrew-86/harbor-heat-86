@@ -308,7 +308,7 @@ function restoreFare(sim: GameSimulation, session: Session, cars: Map<string, Ve
   const destination = taxi && stand(taxi.destination);
   if (!car || !pickup || !destination || sim.getLocalAgent().vehicleId !== car.id) return false;
   // the cab comes back at a standstill: that is not hard braking
-  sim.taxi = { ...taxi, pickup, destination, carId: car.id, lastHealth: car.health, lastSpeed: 0 };
+  sim.taxi = { ...taxi, pickup, destination, carId: car.id, lastHealth: car.health, lastVel: undefined, push: 0 };
   return true;
 }
 

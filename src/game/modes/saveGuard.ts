@@ -119,6 +119,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     vehicleCondition: table(shape({ health: between(0, 1e5), hasRamBumper: flag })),
     fleetContracts: list(shape({ assignment: oneOf({ east: 1, pier: 1, park: 1 }), deliveries: amount, earnings: amount, expenses: amount })),
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
+    taxiStanding: whole(0, 5),
     welcome: shape({ opened: flag, read: amount }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
     emptiedBins: shape({ week: amount, day: amount, ids: list(text) }),
@@ -186,7 +187,7 @@ const SESSION = shape({
   policeStop: maybe(shape({ carId: maybe(text), anchor: maybe(vec), pullOverSec: amount, progress: amount, rate: amount })),
   heist: maybe(shape({ nodeId: text, label: text, progress: between(0, 1), durationSec: between(0.1, 1e4), jammed: (v) => (typeof v === 'boolean' ? v : undefined) })),
   chopCooldown: amount,
-  taxi: maybe(shape({ carId: text, pickup: text, destination: text, rider: oneOf({ Commuter: 1, Rowdy: 1, Wanted: 1 }), hails: amount, patience: amount, budget: amount, damage: amount, roughness: amount })),
+  taxi: maybe(shape({ carId: text, pickup: text, destination: text, rider: oneOf({ Commuter: 1, Rowdy: 1, Rush: 1, VIP: 1, Wanted: 1 }), mode: maybe(oneOf({ comfort: 1, urgent: 1, vip: 1 })), hails: amount, patience: between(-60, 1e4), budget: amount, damage: amount, roughness: amount })),
 });
 
 /** Whether a session (savedSession.ts) can be resumed as it is. One that needs mending can't be trusted: it may hold things twice. */

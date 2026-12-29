@@ -1,6 +1,8 @@
 import { CURFEW_BONUS, deliveryPay, inCurfew } from '../data/curfew';
 import { FREIGHT_JOBS } from '../data/economyConfig';
 import { MEDALLION_PRICE, type TaxiAction } from '../sim/taxi';
+import { vipRefusal } from '../sim/fareModes';
+import { cabJobs, cabOnDuty } from './cabCard';
 import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CityConfig } from '../data/types';
 import { HEAT } from '../data/heatRules';
@@ -258,7 +260,7 @@ export class BurnerPhone {
     const orders = c.streetOrders?.offers ?? [];
     const hauling = !!s.localVehicle && hauls(s.localVehicle);
     const onAir = app === 'Radio' && s.radio ? radioLabel(s.radio) : null;
-    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
+    const sig = [app, textStage(c), hauling, ...orders.map(o => o.id + o.status + o.pickedUp), onAir?.station, onAir?.track, radioVolume(), inCurfew(townHours(s.townClock)), c.taxiMedallion, c.taxiMedallion && vipRefusal(c, s.localVehicle), s.townClock.day, c.heat, raid?.frontName, Math.ceil(raid?.timeRemainingSec ?? 0),
       c.cleanCash, c.dirtyCash, c.bankCash, c.hideoutDirtyCash, c.safeDirtyCash, cashInFrontSafes(c), c.loanSharkDebt, job?.id, job?.pickedUp,
       c.activeSmuggleRun?.dropSiteId, c.activeSmuggleRun?.delivered, s.activeHeist?.nodeId,
       c.week, c.day, c.paidSecretIds?.length, Object.values(c.secretEmptied ?? {}).join(),
@@ -304,14 +306,13 @@ export class BurnerPhone {
         <p>Late, or a longer drive than listed? −10% each unless listed.</p>
         </div>`;
       if (s.taxi) {
-        body = '<small>TAXI / ON DUTY</small><h2>' + text(s.taxi.destination.name) + '</h2>'
+        body = cabOnDuty(s.taxi, job)
           + (!job?.pickedUp ? '<button data-action="cab-skip">Decline and find another</button>' : '')
           + '<button data-action="cab-stop">Go off duty and cancel</button>';
       } else if (!c.taxiMedallion) {
         body += '<button data-action="cab-buy">Lifetime taxi medallion · ' + money(MEDALLION_PRICE) + '</button>';
       } else {
-        body += '<button data-action="cab-start">Go on duty · sedan or coupe</button>'
-          + '<button data-action="cab-wanted">Wanted rider · bonus pay · +1 Heat</button>';
+        body += cabJobs(vipRefusal(c, s.localVehicle));
       }
     } else if (app === 'Wallet') {
       body = [['Clean Cash', c.cleanCash], ['Bank', c.bankCash], ['Dirty Cash', c.dirtyCash], ['Hideout Stash', c.hideoutDirtyCash], ['Hidden Safe', c.safeDirtyCash],
