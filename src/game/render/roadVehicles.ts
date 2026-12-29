@@ -14,7 +14,7 @@ const lit = (color: number, day: number, night: number) => glowsAtNight(new THRE
 
 let sharedPaint: Record<string, THREE.Material> | undefined;
 /** Everything that is the same on every car. Cabin trim that isn't listed keeps the model's own colours. */
-const shared = () => (sharedPaint ??= {
+export const roadPaint = () => (sharedPaint ??= {
   trim: flat(0x24272e, 0.75, 0.1),
   chrome: flat(0xf2f5f8, 0.22, 0.25), // low metal, so it reads as chrome without an environment map
   rim: flat(0xaeb4bc, 0.35, 0.3),
@@ -43,7 +43,7 @@ const cabinPaints = new Map<THREE.Material, THREE.Material>(), wheelPaints = new
 /**
  * Trim inside the cabin catches a little light of its own, so the dashboard reads in shade and after dark; the
  * dark steering wheel needs more to stand out from the dash behind it */
-function cabinPaint(m: THREE.Material, wheel: boolean): THREE.Material {
+export function cabinPaint(m: THREE.Material, wheel: boolean): THREE.Material {
   if (!(m instanceof THREE.MeshStandardMaterial) || m.emissive.getHex()) return m;
   const paints = wheel ? wheelPaints : cabinPaints;
   let own = paints.get(m) as THREE.MeshStandardMaterial | undefined;
@@ -58,7 +58,7 @@ function cabinPaint(m: THREE.Material, wheel: boolean): THREE.Material {
 }
 
 /** Tinted, but you can see who is inside */
-export const cabinGlass = () => shared().glass;
+export const cabinGlass = () => roadPaint().glass;
 
 /** Where a driver's hands go */
 export const wheelOf = (kind: VehicleArchetypeId, wheel: THREE.Object3D) => ({ hub: wheel.position, radius: 0.185, tilt: STEER_TILT[kind as RoadKind] ?? 0.36 });
@@ -118,7 +118,7 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
 
   const rig: Pick<VehicleRig, 'hatch' | 'far'> = {}; // filled in once the model has loaded
   let dials: Record<'steer' | 'needle_speed' | 'needle_rpm', THREE.Object3D> | undefined;
-  mountVehicleModel(kind, root, bodyGroup, { ...shared(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
+  mountVehicleModel(kind, root, bodyGroup, { ...roadPaint(), skin: chassisMat, accent: flat(v.accentColor, 0.4, 0.2), ...sirens }, [width, height * 0.6, length], (part) => {
     dials = { steer: part('steer'), needle_speed: part('needle_speed'), needle_rpm: part('needle_rpm') };
     glass = part('glass');
     const cabinPart = part('cabin');
@@ -205,12 +205,12 @@ export function createRoadRig(v: Pick<VehicleState, 'archetype' | 'color' | 'acc
 const STEER_TILT: Partial<Record<RoadKind, number>> = { truck: 0.75, van: 0.55 };
 const axis = new THREE.Vector3();
 /** Turns the steering wheel about its column; `angle` > 0 is to the right */
-function turnWheel(wheel: THREE.Object3D, tilt: number, angle: number): void {
+export function turnWheel(wheel: THREE.Object3D, tilt: number, angle: number): void {
   wheel.quaternion.setFromAxisAngle(axis.set(0, Math.sin(tilt), -Math.cos(tilt)), -angle);
 }
 /** Dials sweep from 7 to 5 o'clock on a face that leans back like the binnacle does */
 const FACE = new THREE.Vector3(0, 0.05, -0.141).normalize();
-function setNeedle(needle: THREE.Object3D, k: number): void {
+export function setNeedle(needle: THREE.Object3D, k: number): void {
   needle.quaternion.setFromAxisAngle(FACE, 2.2 - 4.4 * THREE.MathUtils.clamp(k, 0, 1));
 }
 

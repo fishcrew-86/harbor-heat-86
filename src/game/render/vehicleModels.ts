@@ -8,6 +8,7 @@ import sedanUrl from '../../assets/models/car_sedan.glb?url';
 import policeUrl from '../../assets/models/car_police.glb?url';
 import vanUrl from '../../assets/models/car_van.glb?url';
 import truckUrl from '../../assets/models/car_truck.glb?url';
+import garbageTruckUrl from '../../assets/models/garbageTruck.glb?url';
 import pickupUrl from '../../assets/models/car_pickup.glb?url';
 import muscleUrl from '../../assets/models/car_muscle.glb?url';
 import offroadUrl from '../../assets/models/car_offroad.glb?url';
@@ -18,13 +19,13 @@ import { packCity } from './cityPack';
 import { batchStaticMeshes } from './staticBatcher';
 import { prewarmAsyncSubtree } from './shaderWarmup';
 
-/** Blender-built vehicle bodies (art/baku/plane.js, boat.js and cars.js): loading, paint and the named moving parts. */
+/** Blender-built vehicle bodies (art/baku/plane.js, boat.js, cars.js and garbageTruck.js): loading, paint and the named moving parts. */
 export type VehicleModelKind = VehicleArchetypeId;
 type Paint = Record<string, THREE.Material>;
 
 const MODEL_URL: Record<VehicleModelKind, string> = {
   plane: planeUrl, boat: boatUrl,
-  coupe: coupeUrl, sedan: sedanUrl, police: policeUrl, van: vanUrl, truck: truckUrl, garbage_truck: truckUrl,
+  coupe: coupeUrl, sedan: sedanUrl, police: policeUrl, van: vanUrl, truck: truckUrl, garbage_truck: garbageTruckUrl,
   pickup: pickupUrl, muscle: muscleUrl, offroad: offroadUrl, exotic: exoticUrl,
 };
 const models: Partial<Record<VehicleModelKind, Promise<THREE.Group>>> = {};
