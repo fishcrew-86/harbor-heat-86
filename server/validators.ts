@@ -1,5 +1,5 @@
 import { CREW_CALLS, CREW_SAY_MAX } from './types';
-import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, Vec3Wire } from './types';
+import type { ClientMessage, CruiserWire, LootWire, PeerStateWire, ShotWire, StoreActWire, StoreWire, TillsWire, VaultWire, Vec3Wire } from './types';
 
 const CREW_CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,11}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_:-]{1,64}$/;
@@ -200,13 +200,15 @@ function validateTills(raw: unknown): TillsWire | null {
 }
 
 const STORE_ACTS = new Set(['smash', 'small', 'tray', 'fit', 'fix', 'safe', 'cut', 'jam', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const VAULT_ACTS = new Set(['card', 'lift', 'open', 'fit', 'fix', 'cut', 'jam', 'chain', 'take', 'drop', 'bag', 'cover', 'tie', 'hurt', 'noise']);
+const VAULTS = new Set(['casino', 'lockup']);
 const MAX_STORE_BYTES = 16_000;
 const MAX_LOOT = 50_000;
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 
-function validateStoreAct(raw: unknown): StoreActWire | null {
+function validateStoreAct(raw: unknown, known = STORE_ACTS): StoreActWire | null {
   const a = raw as Record<string, unknown> | null;
-  if (!a || typeof a !== 'object' || typeof a.do !== 'string' || !STORE_ACTS.has(a.do)) return null;
+  if (!a || typeof a !== 'object' || typeof a.do !== 'string' || !known.has(a.do)) return null;
   const out: StoreActWire = { do: a.do };
   if (a.i !== undefined) {
     if (!isCount(a.i)) return null;
@@ -229,6 +231,14 @@ function validateStoreAct(raw: unknown): StoreActWire | null {
 }
 
 /** The lists every game reads, so a bad state can't crash the friends it is passed on to */
+function isVaultState(raw: unknown): raw is VaultWire {
+  const s = raw as Record<string, unknown> | null;
+  if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !VAULTS.has(s.id) || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
+  const alarm = s.alarm as Record<string, unknown> | null, door = s.door as Record<string, unknown> | null, plan = s.plan as Record<string, unknown> | null;
+  return Array.isArray(s.taken) && s.taken.length === 5 && Array.isArray(plan?.shelves) && Array.isArray(s.bags) && Array.isArray(s.crew) && Array.isArray(s.grants)
+    && Boolean(alarm?.run) && Array.isArray(door?.jams) && JSON.stringify(s).length <= MAX_STORE_BYTES;
+}
+
 function isStoreState(raw: unknown): raw is StoreWire {
   const s = raw as Record<string, unknown> | null;
   if (!s || typeof s !== 'object' || !isCount(s.epoch) || !isCount(s.visit) || !isCount(s.rev) || !isFiniteNum(s.closed)) return false;
@@ -300,6 +310,15 @@ export function validateClientMessage(
     case 'store_act': {
       const act = validateStoreAct(m.act);
       return act ? { ok: true, msg: { type: 'store_act', act } } : { ok: false, error: 'invalid_store_act' };
+    }
+    case 'vault_act': {
+      const act = validateStoreAct(m.act, VAULT_ACTS);
+      return act && typeof m.heist === 'string' && VAULTS.has(m.heist) ? { ok: true, msg: { type: 'vault_act', heist: m.heist, act } } : { ok: false, error: 'invalid_vault_act' };
+    }
+    case 'vault': {
+      if (!isVaultState(m.state)) return { ok: false, error: 'invalid_vault' };
+      if (m.forPeer !== undefined && !isValidId(m.forPeer)) return { ok: false, error: 'invalid_peer_id' };
+      return { ok: true, msg: { type: 'vault', state: m.state, ...(m.forPeer === undefined ? {} : { forPeer: m.forPeer }) } };
     }
     case 'store': {
       if (!isStoreState(m.state)) return { ok: false, error: 'invalid_store' };

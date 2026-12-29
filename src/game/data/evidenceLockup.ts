@@ -1,5 +1,5 @@
 import type { Site } from './sites';
-import type { BuildingDef, CityConfig, DeckSlabDef, PillarDef, PropDef, RampDef, RoadDef } from './types';
+import type { BuildingDef, CityConfig, DeckSlabDef, PillarDef, PropDef, RampDef, RoadDef, SecurityDoorDef } from './types';
 
 type SiteNode = Site['nodes'][string];
 
@@ -40,9 +40,8 @@ const building: BuildingDef = {
     doorSide: 'south', secondaryDoorSide: 'north', additionalDoorSides: ['west'], doorOffsets: { west: SIDE_DOOR_Z }, doorWidth: 3.6, doorHeight: 3,
     wallThickness: 0.36, floorColor: 0x55585a, role: 'big_score', label: 'PRECINCT & EVIDENCE', dressing: 'evidence_lockup',
     innerDoors: [
-      // past the front desk, the evidence cage, and the security room upstairs
+      // past the front desk, and the security room upstairs
       { id: 'lck_door_desk', ...at(4.72, 5), baseY: 0, nx: 0, nz: 1, width: 2.24, height: 3, wallThickness: 0.3, accent: 0x2f4a6b },
-      { id: 'lck_door_cage', ...at(-6, -7.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, wallThickness: 0.12, accent: 0x5b6266 },
       { id: 'lck_door_security', ...at(-9.05, -1), baseY: UPPER, nx: 0, nz: 1, width: 3.1, height: 3, wallThickness: 0.3, accent: 0x2f4a6b },
     ],
   },
@@ -182,6 +181,36 @@ const roofPath = [
 ];
 const node = (lx: number, lz: number, yaw: number, baseY = 0, approach?: SiteNode['approach']): SiteNode =>
   ({ ...at(lx, lz), baseY, yaw, ...(approach ? { approach } : {}) });
+/** The evidence racks' gaps, where tonight's bags stand (which of the nine places along it, and which shelf from the floor) */
+export const EVIDENCE_GAPS = [{ place: 2, row: 1 }, { place: 4, row: 2 }, { place: 6, row: 1 }];
+export const EVIDENCE_PLACE = (i: number) => -14.3 + i * 0.72;
+/** What the evidence heist needs to know the place of (data/vaultHeist.ts): `walk_*` is where guards and officers walk */
+const heistNodes: Record<string, SiteNode> = {
+  card_desk: node(1.6, 4.95, Math.PI, 1.17),
+  card_records: node(-12.6, 4.9, Math.PI, 0.87),
+  card_security: node(-11.6, -3.4, Math.PI, UPPER + 0.82),
+  alarm_security: node(-13.4, -1.17, Math.PI, UPPER + 1.5),
+  alarm_back: node(-3.4, -12.62, 0, 1.5),
+  chain_side: node(-16, SIDE_DOOR_Z, -Math.PI / 2),
+  chain_back: node(0, -13, Math.PI),
+  chain_roof: node(-11, -7, Math.PI, H),
+  vault_lock: node(-5.8, -7.8, Math.PI / 2),
+  /** Where the desk officer walks a visitor to */
+  shown_out: node(0, 9, Math.PI),
+  ...Object.fromEntries([-11.6, -2.2].flatMap((lz, i) => EVIDENCE_GAPS.map(({ place, row }, k) =>
+    [`shelf_${i * 3 + k}`, node(EVIDENCE_PLACE(place), lz, lz < -6 ? 0 : Math.PI, 0.355 + row * 0.6)]))),
+  ...Object.fromEntries(Object.entries({
+    street: [0, 17], front: [0, 13.4], lobby: [0, 9], gate_s: [4.72, 7], gate_n: [4.72, 3.2], behind_desk: [-0.4, 3.6],
+    squad_s: [6.4, 0.3], squad_se: [10.65, 0.2], squad_e: [10.65, -6], squad_ne: [9.6, -10.2], squad_n: [3.2, -10.2], squad_nw: [-3, -10.2],
+    cage_front: [-3, -7.8], squad_w: [-3, -4], squad_sw: [-3, 1], cage_in: [-8, -7.4], cage: [-11.4, -6.8],
+    back_in: [0, -11.4], back: [0, -13.2], yard_s: [0, -16], yard: [0, -20], getaway: [-8, -25], gate: [-17, -28], alley: [-26, -28],
+    records_e: [-6.8, 1], records: [-9, 2], side_in: [-14, 1.9], side_out: [-18.5, 1.9], records_s: [-9, 7.6], stair_foot: [14.2, 3.2],
+  }).map(([id, [lx, lz]]) => [`walk_${id}`, node(lx, lz, 0)])),
+  ...Object.fromEntries(Object.entries({
+    stair_top: [14.2, -11.5], walkway: [9, -10.6], walkway_w: [-3, -10.6], sec_gap: [-6, -11.6], sec_n: [-7.6, -11.4], sec: [-8.6, -8.8],
+    sec_s: [-8.6, -2.4], sec_door: [-9.05, -1], lockers: [-8.6, 2], lockers_s: [-7.8, 8],
+  }).map(([id, [lx, lz]]) => [`walk_${id}`, node(lx, lz, 0, UPPER)])),
+};
 const site: Site = {
   id: ID, district: 'Old Town', tierHint: 'full_interior',
   nodes: {
@@ -213,7 +242,13 @@ const site: Site = {
     camera_side_door: node(-16.85, 5.6, -Math.PI * 0.5, 3.4),
     camera_back_door: node(3.4, -13.4, Math.PI, 3.6),
     camera_yard: node(-21.6, -39.6, Math.PI * 0.75, 2.8),
+    ...heistNodes,
   },
+};
+
+/** The evidence cage's sliding gate: shut until a robbery opens it, and never shut on anyone inside */
+const cageGate: SecurityDoorDef = {
+  id: 'lck_cage_gate', buildingId: ID, label: 'evidence cage', ...at(-6, -7.8), baseY: 0, nx: 1, nz: 0, width: 2.4, height: 3, vault: true, drawnBy: 'vaultHeistFx',
 };
 
 export function addEvidenceLockup(city: CityConfig): CityConfig {
@@ -232,6 +267,7 @@ export function addEvidenceLockup(city: CityConfig): CityConfig {
     roads: [...city.roads, street],
     // Old Town reaches west to take in the precinct and its alley
     districts: city.districts.map((d) => (d.id === 'old_town' ? { ...d, minX: -450 } : d)),
+    securityDoors: [...(city.securityDoors ?? []), cageGate],
     props: [...city.props, ...props],
     decks: [...city.decks, ...decks],
     ramps: [...city.ramps, ...ramps],

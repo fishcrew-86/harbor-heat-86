@@ -17,6 +17,9 @@ import type { StorePlayer } from './storeHeist';
 export interface CrewMember {
   id: string;
   role: 'guard' | 'officer';
+  name?: string;
+  /** A guard in police uniform */
+  cop?: true;
   pos: Vec3;
   yaw: number;
   speed: number;
@@ -92,12 +95,13 @@ export const member = (id: string, role: CrewMember['role'], at: Vec3, yaw = 0):
 
 /** The body the shared walking, seeing and drawing code works on */
 export function crewBody(n: CrewMember): AgentState {
+  const police = n.role === 'officer' || n.cop;
   return {
-    id: n.id, name: n.role === 'guard' ? 'Security Guard' : 'Police Officer', isLocal: false, isBot: true, isPolice: n.role === 'officer', isFleetDriver: false, gang: null,
-    suitColor: n.role === 'guard' ? 0xb9c4cc : 0x2b4a80, tieColor: n.role === 'guard' ? 0xd5dce0 : 0x35568f,
+    id: n.id, name: n.name ?? (n.role === 'guard' ? 'Security Guard' : 'Police Officer'), isLocal: false, isBot: true, isPolice: n.role === 'officer', isFleetDriver: false, gang: null,
+    suitColor: police ? 0x2b4a80 : 0xb9c4cc, tieColor: police ? 0x35568f : 0xd5dce0,
     botHostileToLocal: true, pos: { ...n.pos }, vel: { x: 0, y: 0, z: 0 }, yaw: n.yaw, pitch: 0, vehicleId: null, slots: [null, null, null], activeSlot: 0,
     utilityBelt: { mask: false, lockpick: false, keycard: false, jammer: false, drill: false, rod: false, cutters: false, crowbar: false },
-    masked: false, insideBuildingId: null, health: n.health, alive: true, shootCooldown: 0, walkPhase: 0, storeCrew: n.role,
+    masked: false, insideBuildingId: null, health: n.health, alive: true, shootCooldown: 0, walkPhase: 0, storeCrew: police ? 'officer' : 'guard',
   };
 }
 

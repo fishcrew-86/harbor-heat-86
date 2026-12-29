@@ -628,11 +628,17 @@ export class GameHUD {
       objMain = 'Pick up your phone'; // the text itself says to press P
       objTone = 'job';
     }
+    const heistStep = snap.heistStep;
     const run = snap.career.activeSmuggleRun;
     const airborne = Boolean(snap.localVehicle && VEHICLE_ARCHETYPES[snap.localVehicle.archetype].air && !snap.localVehicle.grounded);
     const street = snap.streetOrder;
     const parcel = parcelIsPinned(snap.career) ? parcelStep(snap) : null;
-    if (street) {
+    if (heistStep) {
+      objKicker = esc(heistStep.title);
+      objMain = esc(heistStep.main);
+      objSub = esc(heistStep.sub);
+      objTone = heistStep.alert ? 'alert' : 'job';
+    } else if (street) {
       objKicker = streetOrderJobKicker(street);
       objMain = !street.pickedUp ? `Collect at the <b>${esc(street.supplierLabel)} dead-drop</b>`
         : `${street.handoff === 'meet' ? `Meet ${esc(street.buyerName)} at` : `Leave ${esc(street.buyerName)}'s package at`} <b>${esc(street.dropLabel)}</b>`;
@@ -710,7 +716,7 @@ export class GameHUD {
     this.lastHudMs = now;
     const showBrief = objTone !== 'idle' || Boolean(raid) || (!modalOpen && shouldShowIdleObjective(this.idleVisibleSec, this.sessionCount));
     briefEl.style.display = showBrief ? '' : 'none';
-    const navHtml = relBearing !== null && objTone !== 'idle' ? `<span class="sr-obj-nav">${distStr}</span>` : '';
+    const navHtml = relBearing !== null && !heistStep && objTone !== 'idle' ? `<span class="sr-obj-nav">${distStr}</span>` : '';
     briefEl.className = `sr-brief sr-obj-${objTone}`;
     if (objTone === 'idle' && !raid) {
       setHtml(briefEl, `<div class="sr-obj-idle-line"><kbd>P</kbd> Find work</div>`);
@@ -849,9 +855,9 @@ export class GameHUD {
       this.promptEl.style.opacity = '0';
     }
 
-    const alarmSec = snap.storeAlarmSec;
-    this.storeAlarmEl.style.display = alarmSec === null ? 'none' : 'flex';
-    if (alarmSec !== null) setHtml(this.storeAlarmEl, `<span>ALARM IN</span><b>${Math.ceil(alarmSec)}</b>`);
+    const timer = snap.storeAlarmSec !== null ? { label: 'ALARM IN', sec: snap.storeAlarmSec } : snap.heistTimer;
+    this.storeAlarmEl.style.display = timer ? 'flex' : 'none';
+    if (timer) setHtml(this.storeAlarmEl, `<span>${esc(timer.label)}</span><b>${Math.ceil(timer.sec)}</b>`);
     const { hurts = 0, hurtFrom, pos, yaw } = snap.localAgent;
     if (this.hurts !== undefined && hurts > this.hurts && hurtFrom) {
       const turn = yaw - Math.atan2(hurtFrom.x - pos.x, hurtFrom.z - pos.z); // clockwise on screen from straight ahead

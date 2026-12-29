@@ -436,58 +436,7 @@ export function dressCasino(group: THREE.Group): void {
   placard('COUNT ROOM', 'TWO-PERSON RULE', 2.2, -12.17, 3.2, -3.7, -Math.PI / 2);
   light(0xf4f8ff, 11, 11, -14.2, 2.7, -8.2);
 
-  // the vault: a round blast door standing open off the count room, cash on the racks, a VAULT sign
-  // the blast door: a round steel door a foot thick, swung open on its hinge into the vault, its locking wheel
-  // and bolts on show; a heavy square frame round the opening
-  const hinge = new THREE.Group();
-  hinge.position.set(-13.15, 1.6, 0.6);
-  hinge.rotation.y = 1.45;
-  hinge.scale.setScalar(0.84); // as wide as fits between its hinge and the deliveries wall
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.45, 32), steel);
-  disc.rotation.x = Math.PI / 2;
-  disc.position.set(1.45, 0, 0.25);
-  const wheelV = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.06, 8, 20), brass);
-  wheelV.position.set(1.45, 0, 0.5);
-  hinge.add(disc, wheelV);
-  for (let i = 0; i < 4; i++) {
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.06, 0.06), brass);
-    spoke.position.set(1.45, 0, 0.5);
-    spoke.rotation.z = (i * Math.PI) / 4;
-    hinge.add(spoke);
-  }
-  for (let i = 0; i < 8; i++) {
-    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.3, 8), brass);
-    const a = (i * Math.PI) / 4;
-    bolt.position.set(1.45 + Math.cos(a) * 1.3, Math.sin(a) * 1.3, 0.25);
-    bolt.rotation.z = a + Math.PI / 2;
-    hinge.add(bolt);
-  }
-  // the door's back (the side seen when it stands open): a centre boss and the bars that throw the bolts
-  const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 16), brass);
-  boss.rotation.x = Math.PI / 2;
-  boss.position.set(1.45, 0, -0.02);
-  hinge.add(boss);
-  for (let i = 0; i < 4; i++) {
-    const throwBar = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.1, 0.08), steel);
-    throwBar.position.set(1.45, 0, -0.03);
-    throwBar.rotation.z = (i * Math.PI) / 4;
-    hinge.add(throwBar);
-  }
-  const backRing = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.05, 6, 28), brass);
-  backRing.position.set(1.45, 0, -0.01);
-  hinge.add(backRing);
-  group.add(hinge);
-  // the hinge: a thick barrel outside the frame's corner, two heavy knuckle plates bolted to the jamb and two
-  // arms out to the door, so it reads as swung open on its hinge clear of the frame
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.7, 14), brass);
-  barrel.position.set(-13.08, 1.6, 0.55);
-  group.add(barrel);
-  for (const dy of [-0.85, 0.85]) {
-    box(steel, 0.42, 0.34, 0.12, -13.3, 1.6 + dy, 0.62);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.26, 0.14), steel);
-    arm.position.set(0.28, dy, 0.1);
-    hinge.add(arm);
-  }
+  // the vault: a heavy square frame round the opening. Its blast door swings with the robbery (vaultHeistFx.ts)
   for (const x of [-15.65, -13.35]) box(steel, 0.3, 3.2, 0.6, x, 1.6, 1);
   box(steel, 2.6, 0.35, 0.6, -14.5, 3.2, 1);
   for (let i = 0; i < 8; i++) box(hazard[i % 2], 0.22, 0.42, 0.16, -15.65, 0.21 + i * 0.42, 0.7);

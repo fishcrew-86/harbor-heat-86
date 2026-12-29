@@ -76,7 +76,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
     if (!me.alive || me.vehicleId || !this.store.nearby(me.pos, 30)) return null;
     const { drill, cutters } = me.utilityBelt;
     // the drill is on the safe, not on your belt, until it comes off
-    return this.store.jobAt({ pos: me.pos, yaw: me.yaw, masked: me.masked, belt: { drill: drill && !this.drillOut, cutters }, handsFull: this.handsFull(me) });
+    return this.store.jobAt({ pos: me.pos, yaw: me.yaw, masked: me.masked, belt: { drill: drill && !this.drillOut && !this.w.drillInUse?.(), cutters }, handsFull: this.handsFull(me) });
   }
 
   /** Your drill is on the safe */
@@ -125,7 +125,7 @@ export class StoreRobbery extends RobberyBase<StoreState, StoreAct, StoreHeist> 
   /** A bag set down in the store or the alley becomes everyone's */
   private shareLooseBags(): void {
     for (const it of this.w.items()) {
-      if (it.kind !== 'jewelry_bag' || it.consumed || it.holderId || it.inVehicleTrunkId || !it.grounded || !this.store.holdsBag(it.pos)) continue;
+      if (it.kind !== 'jewelry_bag' || it.heistLoot || it.consumed || it.holderId || it.inVehicleTrunkId || !it.grounded || !this.store.holdsBag(it.pos)) continue;
       it.consumed = true;
       this.ask({ do: 'drop', pos: { ...it.pos }, value: it.value });
     }

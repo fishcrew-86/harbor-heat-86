@@ -27,6 +27,8 @@ export interface RobberyWorld {
   seen: () => void;
   shotDown: (a: AgentState) => void;
   shot: (e: Omit<ShotEvent, 'seq'>) => void;
+  /** Your one drill is already on a door or a safe somewhere */
+  drillInUse?: () => boolean;
 }
 
 /** Hurt players recover on their own after a while out of the fire */

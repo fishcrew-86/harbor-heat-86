@@ -4,6 +4,7 @@ import {
   type CrewRoomSave,
   type PeerStateWire,
   type StoreWire,
+  type VaultWire,
   type ServerMessage,
 } from './types';
 import { emptyLoot, TownLoot } from './townLoot';
@@ -53,6 +54,8 @@ export class CrewRoom {
   private saveFailedAt: number | null = null;
   /** The newest word on the Gem Exchange robbery (#558). Not saved: a restarted server starts with a fresh store. */
   private robbery: StoreWire | null = null;
+  /** The same for the casino and the precinct, by their id */
+  private readonly vaults = new Map<string, VaultWire>();
 
   constructor(crewCode: string, store: SaveStore, now: () => number = () => Date.now()) {
     const normalized = normalizeCrewCode(crewCode);
@@ -125,6 +128,7 @@ export class CrewRoom {
       blockedBridgeIds: [...this.saveState.blockedBridgeIds],
       brokenGlassIds: [...this.saveState.brokenGlassIds],
       store: this.robbery,
+      vaults: [...this.vaults.values()],
       bayOwners: { ...this.saveState.bayOwners },
       hideoutReservations: { ...this.saveState.hideoutReservations },
       ownerNames: Object.fromEntries(Object.values(this.saveState.hideoutReservations).map((id) => [id, this.saveState.players[id]?.name ?? 'a friend'])),
@@ -258,6 +262,17 @@ export class CrewRoom {
         const kept = this.robbery;
         if (kept && this.sessions.size > 1 && (msg.state.epoch !== kept.epoch || msg.state.rev <= kept.rev)) break;
         this.robbery = msg.state;
+        this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
+        break;
+      }
+      case 'vault_act': {
+        this.broadcast({ type: 'vault_act', peerId: session.playerId, heist: msg.heist, act: msg.act }, client.sessionId);
+        break;
+      }
+      case 'vault': {
+        const kept = this.vaults.get(msg.state.id);
+        if (kept && this.sessions.size > 1 && (msg.state.epoch !== kept.epoch || msg.state.rev <= kept.rev)) break;
+        this.vaults.set(msg.state.id, msg.state);
         this.broadcast({ ...msg, peerId: session.playerId }, client.sessionId);
         break;
       }

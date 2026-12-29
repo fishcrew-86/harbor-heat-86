@@ -1,5 +1,5 @@
 import type { Site } from './sites';
-import type { BuildingDef, CityConfig, DeckSlabDef, PillarDef, PropDef, RampDef } from './types';
+import type { BuildingDef, CityConfig, DeckSlabDef, PillarDef, PropDef, RampDef, SecurityDoorDef } from './types';
 
 type SiteNode = Site['nodes'][string];
 
@@ -186,6 +186,38 @@ const roofPath = [
 ];
 const node = (lx: number, lz: number, yaw: number, baseY = 0, approach?: SiteNode['approach']): SiteNode =>
   ({ ...at(lx, lz), baseY, yaw, ...(approach ? { approach } : {}) });
+/** The vault racks' gaps, where tonight's bags stand (lz, and which shelf from the floor): both racks alike */
+export const VAULT_GAPS = [{ lz: 5.8, row: 2 }, { lz: 7, row: 1 }, { lz: 8.2, row: 2 }];
+/** What the vault heist needs to know the place of (data/vaultHeist.ts): `walk_*` is where guards and officers walk */
+const heistNodes: Record<string, SiteNode> = {
+  // the keycard lies in one of these rooms, or hangs on a guard's belt
+  card_cage: node(-9.3, -6.75, Math.PI / 2, 1.13),
+  card_security: node(-11.8, -2.2, Math.PI, UPPER + 0.82),
+  card_suite: node(-12.54, 7.85, Math.PI, UPPER + 0.55),
+  // the alarm panel, on the wall of the security hub or just inside the service door
+  alarm_security: node(-10.2, 0.83, Math.PI, UPPER + 1.5),
+  alarm_back: node(-16.62, -9.7, Math.PI / 2, 1.5),
+  // the way in that is chained tonight
+  chain_side: node(SIDE_DOOR_X, 11, 0),
+  chain_back: node(SERVICE_DOOR_X, -11, Math.PI),
+  chain_roof: node(-9.75, -8.25, 0, H),
+  vault_lock: node(-14.5, 0.35, Math.PI),
+  /** Where security walks a visitor to */
+  shown_out: node(13.4, 0, -Math.PI / 2),
+  ...Object.fromEntries([-15.3, -8.7].flatMap((lx, i) => VAULT_GAPS.map(({ lz, row }, k) =>
+    [`shelf_${i * 3 + k}`, node(lx, lz, lx < -12 ? Math.PI / 2 : -Math.PI / 2, 0.225 + row * 0.54)]))),
+  ...Object.fromEntries(Object.entries({
+    street: [21, 0], front: [16.2, 0], lobby: [14.6, 0], aisle_e: [10, 0], aisle_m: [4, 0], aisle_w: [-1, 0], floor_nw: [-1, -8.8],
+    floor_n: [5, -8.9], floor_ne: [11.6, -8.8], desk: [14.6, -7.6], stair_foot: [10.6, 9.2], side_in: [14.6, 8.6], side_out: [14.6, 14],
+    cage_door: [-6, -8.8], cage_n: [-7.7, -8.8], cage_s: [-7.7, -3.2], count_door: [-12, -3.2], count_e: [-13.2, -3.4], count: [-14.9, -3.4],
+    vault_front: [-14.7, -0.9], vault_in: [-14.2, 3.4], vault_m: [-12, 5.2], vault_s: [-12, 7.8],
+    pass: [-12.9, -5.2], deliver: [-13.4, -7.4], service: [-14.5, -10], yard_s: [-14.5, -14], yard: [-14.5, -18], getaway: [-7, -18], gate: [0, -22], lane: [0, -28],
+  }).map(([id, [lx, lz]]) => [`walk_${id}`, node(lx, lz, 0)])),
+  ...Object.fromEntries(Object.entries({
+    stair_top: [-4.25, 9.2], gallery: [-4.25, 0], mezz_w: [-4.25, -9.4], mezz_m: [7, -8.5], mezz_e: [14.6, -8.6], staff_door: [-6, -9.5],
+    hub_n: [-7.4, -9.5], hub: [-8, -5.2], hub_w: [-13.2, -5.2], hub_s: [-8, -1], suite_n: [-8, 3], suite: [-10.6, 6],
+  }).map(([id, [lx, lz]]) => [`walk_${id}`, node(lx, lz, 0, UPPER)])),
+};
 const site: Site = {
   id: ID, district: 'Tideline Boardwalk', tierHint: 'full_interior',
   nodes: {
@@ -214,7 +246,13 @@ const site: Site = {
     camera_side_door: node(12.3, 11.35, Math.PI * 0.25, 3.6),
     camera_front: node(17.3, -5.7, Math.PI * 0.25, 3.7),
     camera_service: node(-11.6, -11.3, -Math.PI * 0.75, 3.4),
+    ...heistNodes,
   },
+};
+
+/** The blast door between the count room and the vault: shut until a robbery opens it, and never shut on anyone inside */
+const vaultDoor: SecurityDoorDef = {
+  id: 'cas_vault_door', buildingId: ID, label: 'vault door', ...at(-14.5, 1), baseY: 0, nx: 0, nz: -1, width: 2, height: 3, vault: true, drawnBy: 'vaultHeistFx',
 };
 
 export function addCasino(city: CityConfig): CityConfig {
@@ -232,6 +270,7 @@ export function addCasino(city: CityConfig): CityConfig {
       casino_getaway: { siteId: ID, nodeId: 'getaway' },
       casino_roof_entry: { siteId: ID, nodeId: 'roof_entry' },
     },
+    securityDoors: [...(city.securityDoors ?? []), vaultDoor],
     props: [...city.props, ...props],
     decks: [...city.decks, ...decks],
     ramps: [...city.ramps, ...ramps],

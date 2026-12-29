@@ -33,6 +33,8 @@ export interface DoorDef {
   home?: boolean;
   /** A security door only a heist opens; other security doors open for a keycard */
   vault?: boolean;
+  /** Drawn with its heist (render/vaultHeistFx.ts) */
+  drawnBy?: string;
 }
 
 export interface DoorState {

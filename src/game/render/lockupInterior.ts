@@ -1,3 +1,4 @@
+import { EVIDENCE_GAPS, EVIDENCE_PLACE } from '../data/evidenceLockup';
 import * as THREE from 'three';
 import { SIDE_DOOR_Z } from '../data/evidenceLockup';
 import { eraGrade, glowsAtNight } from './atmosphere';
@@ -756,7 +757,8 @@ export function dressEvidenceLockup(group: THREE.Group): void {
     for (let row = 0; row < 4; row++) {
       box(shelf, 7, 0.05, 0.95, -11.4, 0.33 + row * 0.6, z);
       for (let i = 0; i < 9; i++) {
-        const x = -14.3 + i * 0.72;
+        if (EVIDENCE_GAPS.some((gap) => gap.row === row && gap.place === i)) continue; // where tonight's bags stand
+        const x = EVIDENCE_PLACE(i);
         const kind = (i + row) % 4;
         if (kind === 0) box(tagged(0x9a7a52), 0.5, 0.36, 0.45, x, 0.55 + row * 0.6, z);
         else if (kind === 1) box(tagged(0xb08a5a), 0.42, 0.3, 0.12, x, 0.51 + row * 0.6, z + face * 0.2);
