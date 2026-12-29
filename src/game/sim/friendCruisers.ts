@@ -7,7 +7,7 @@ import type { RayHit } from './ballistics';
 import { distXZ } from './math';
 import { standIn } from './rideAlong';
 import { cruisersAfter } from './sharedPolice';
-import { resolveVehicleToVehicleCollisions, SMOKES_BELOW, vehicleContact } from './vehiclePhysics';
+import { resolveVehicleToVehicleCollisions, SMOKES_BELOW, vehicleContact, type VehicleCollisionEvent } from './vehiclePhysics';
 
 /** The driver of every stand-in: nobody in this game, so a bullet stops at the car instead of hitting someone here */
 export const FRIEND_COP = 'friend_cop';
@@ -89,14 +89,15 @@ export class FriendCruisers {
 
   /**
    * Your vehicle meets a friend's cruiser as it would one of your own: the same shove and the same damage. The cruiser
-   * isn't moved here (its own game does that), so your vehicle takes all the give. Returns the rams to report.
+   * isn't moved here (its own game does that), so your vehicle takes all the give. Returns the rams: `hit` for this game,
+   * `news` for the cruiser's owner.
    */
-  ram(v: VehicleState | null): CopHitWire[] {
-    const out: CopHitWire[] = [];
+  ram(v: VehicleState | null): { hit: VehicleCollisionEvent; news: CopHitWire }[] {
+    const out: { hit: VehicleCollisionEvent; news: CopHitWire }[] = [];
     if (!v || v.disabled) return out;
     for (const cop of this.cars) {
       if (Math.abs(v.pos.y - cop.pos.y) > 2.2 || !vehicleContact(v, cop)) continue;
-      const health = cop.health, vel = { ...cop.vel };
+      const health = cop.health, vel = { ...cop.vel }, before = { health: v.health, disabled: v.disabled };
       const [hit] = resolveVehicleToVehicleCollisions([v, cop]);
       const left = vehicleContact(v, cop);
       if (left) {
@@ -104,12 +105,20 @@ export class FriendCruisers {
         v.pos.z -= left.nz * left.overlap;
       }
       v.speed = v.vel.x * Math.sin(v.yaw) + v.vel.z * Math.cos(v.yaw);
-      if (!hit || this.rammedAt.has(cop.id)) continue;
+      if (!hit) continue;
+      if (this.rammedAt.has(cop.id)) {
+        // still the same ram: the cruiser only gives way once its owner's game has heard of it
+        Object.assign(v, before);
+        continue;
+      }
       this.rammedAt.set(cop.id, this.clock);
       const f = this.followed.get(cop.id)!;
       out.push({
-        owner: f.owner, car: f.id, kind: 'ram', damage: round(health - cop.health),
-        at: vec(hit.midpoint), dv: vec({ x: cop.vel.x - vel.x, y: 0, z: cop.vel.z - vel.z }),
+        hit,
+        news: {
+          owner: f.owner, car: f.id, kind: 'ram', damage: round(health - cop.health),
+          at: vec(hit.midpoint), dv: vec({ x: cop.vel.x - vel.x, y: 0, z: cop.vel.z - vel.z }),
+        },
       });
     }
     return out;

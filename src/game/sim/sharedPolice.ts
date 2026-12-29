@@ -29,7 +29,12 @@ export class SharedPolice {
     for (const car of vehicles) {
       if (car.archetype !== 'police') continue;
       const cop = car.driverId ? agents.find((a) => a.id === car.driverId) : undefined;
-      const onDuty = !car.disabled && (car.driverId ? cop?.isPolice && cop.alive : leftBy(car.id));
+      // one a player drives off in is their own vehicle, which friends see anyway
+      if (car.driverId && !cop?.isPolice) {
+        this.chasedAt.delete(car.id);
+        continue;
+      }
+      const onDuty = !car.disabled && (car.driverId ? cop?.alive : leftBy(car.id));
       // one wrecked or left without its officer stays in sight a while too, so friends see what they did (#763)
       if (!onDuty && !this.chasedAt.has(car.id)) continue;
       if (onDuty && car.sirenActive) this.chasedAt.set(car.id, now);
