@@ -5,6 +5,7 @@ import { riderEye } from '../sim/carSeats';
 import { VEHICLE_ARCHETYPES } from '../data/vehicleConfig';
 import { thinPropShift, type ThinOccluder } from './cameraThinProps';
 import { StuntCamera } from './stuntCamera';
+import { WallGlide } from './cameraWallGlide';
 import {
   castCameraBoom,
   ceilingOver,
@@ -77,6 +78,8 @@ const CATCH_CLOSER = 1.9;
 const CATCH_LOWER = 0.65;
 /** A wall-squeezed on-foot lens climbs until it is at least this far from the player's body centre. */
 const FOOT_MIN_FRAME_DIST = 4.3;
+/** How quickly (1/s) that climb starts: gently, so turning your back to a wall doesn't throw the view upward (#547) */
+const SQUEEZE_RISE = 5;
 /** Orbit offsets (radians, tried both ways) when a parked car hides the player from behind. */
 const FOOT_ORBIT_STEPS = [0.45, 0.8, 1.15, 1.6, 2.1] as const;
 /** A car this close (metres, body gap) beside the player swings the lens off its flank. */
@@ -164,6 +167,7 @@ export class CameraRig {
   /** Smoothed sideways boom shift (metres, + = right) that slides the lens away from a car beside the player. */
   private nearCarShift = 0;
   private squeezeLift = 0;
+  private readonly wallGlide = new WallGlide();
   /** Which shoulder the on-foot lens rides over (+1 right, -1 left) and its smoothed blend in [-1, 1]. */
   private footShoulder = 1;
   private footShoulderK = 1;
@@ -806,13 +810,16 @@ export class CameraRig {
     if (hx * hx + dy * dy < minFrame * minFrame) {
       lift = Math.max(0, bodyY + Math.sqrt(Math.max(0, minFrame * minFrame - hx * hx)) - this.resolvedPos.y);
     }
-    this.squeezeLift = !continuous || lift > this.squeezeLift ? lift : this.squeezeLift + (lift - this.squeezeLift) * ease(3, true);
+    this.squeezeLift += (lift - this.squeezeLift) * ease(lift > this.squeezeLift ? SQUEEZE_RISE : 3, continuous);
     if (world && this.squeezeLift > 0.01) {
       this.scratch.copy(this.resolvedPos);
       this.scratch.y += this.squeezeLift;
       const up = castCameraBoom(world, this.resolvedPos, this.scratch);
       this.resolvedPos.y += up.len > 1e-3 ? this.squeezeLift * (up.dist / up.len) : 0;
     }
+
+    // A wall that suddenly blocks the boom moves the lens in a short glide, never a snap.
+    if (world) this.wallGlide.apply(world, this.scratch.set(agent.pos.x, agent.pos.y + 1.65, agent.pos.z), this.currentPos, this.resolvedPos, dt, continuous);
 
     // Aim: a climbing or orbiting camera turns its look onto the player so the whole body stays framed.
     const squeezeK = Math.min(1, this.squeezeLift / 1.6);
