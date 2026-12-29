@@ -1,5 +1,7 @@
 import { GpsDirectory, detailLevel, drawBadge, morePlaces, type PlaceKind } from './gpsDirectory';
 import { clampToEdge, type CrewMarker } from './crewMarkers';
+import { PING_SEC, type CrewPing } from '../sim/crewChat';
+import { CALL_TINT } from './crewChatHud';
 import { drawOwnIcon, freeSpot, OWN_LEGEND, type OwnMarker, type OwnMarkerKind, type Spot } from './ownMarkers';
 import { fishingSpots } from '../sim/fishing';
 import { isInsideRoad } from '../data/streetLamps';
@@ -247,6 +249,8 @@ export class GpsMinimap {
   private readonly context: CanvasRenderingContext2D;
   private readonly places: GpsPlace[];
   private crew: readonly CrewMarker[] = [];
+  /** Quick calls from the crew (#760), drawn over their markers until they run out */
+  crewPings: readonly CrewPing[] = [];
   private readonly crewKey = document.createElement('span');
   private own: readonly OwnMarker[] = [];
   private readonly ownKeys = new Map<OwnMarkerKind, HTMLElement>();
@@ -970,6 +974,12 @@ export class GpsMinimap {
       const at = clampToEdge(mapX(p.x), mapZ(p.z), width, height, inset);
       return this.open && at.off ? null : at;
     };
+    // the crew's quick calls first, so friends' arrows stay on top of them; name tags keep clear of them
+    this.drawPings(spot);
+    for (const { at: where } of this.crewPings) {
+      const at = spot(where, 14);
+      if (at) taken.push({ left: at.x - 16, top: at.y - 16, right: at.x + 16, bottom: at.y + 16 });
+    }
     ctx.strokeStyle = '#141127';
     ctx.lineWidth = 2;
     for (const { pos, yaw, label, color } of this.crew) {
@@ -1023,6 +1033,45 @@ export class GpsMinimap {
       ctx.arc(at.x, at.y - 17, 3.2, 0, Math.PI * 2);
       ctx.fillStyle = '#141127';
       ctx.fill();
+    }
+  }
+
+  /** A quick call: a diamond in the call's colour, ringed in the sender's, with a ring that keeps spreading out from it */
+  private drawPings(spot: (p: { x: number; z: number }, inset: number) => { x: number; y: number } | null): void {
+    const ctx = this.context;
+    for (const { at: where, call, color, age } of this.crewPings) {
+      const at = spot(where, 14);
+      if (!at) continue;
+      const tint = CALL_TINT[call];
+      const fade = Math.max(0, Math.min(1, (PING_SEC - age) / 1.5));
+      ctx.save();
+      ctx.globalAlpha = fade;
+      const wave = (age * 1.2) % 1;
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, 12 + wave * 18, 0, Math.PI * 2);
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 3.5;
+      ctx.globalAlpha = fade * (1 - wave);
+      ctx.stroke();
+      ctx.globalAlpha = fade;
+      const r = 13;
+      ctx.beginPath();
+      ctx.moveTo(at.x, at.y - r);
+      ctx.lineTo(at.x + r, at.y);
+      ctx.lineTo(at.x, at.y + r);
+      ctx.lineTo(at.x - r, at.y);
+      ctx.closePath();
+      ctx.fillStyle = tint;
+      ctx.fill();
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      ctx.fillStyle = '#141127';
+      ctx.font = '900 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(call === 'danger' ? '!' : call === 'ride' ? '\u00BB' : '\u25BC', at.x, at.y + 1);
+      ctx.restore();
     }
   }
 
