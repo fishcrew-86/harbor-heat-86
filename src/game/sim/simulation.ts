@@ -17,7 +17,7 @@ import { checkout, homeDock, isDockHome, DROP_LABEL, furnishings, offers } from 
 import { laptopSlot } from '../data/hideoutCatalog';
 import { FleetRun } from './fleet';
 import { createFleetAppModule } from './fleetApp';
-import { fleetBay, freeSlot } from '../data/fleetConfig';
+import { fleetBay, fleetDriver, freeSlot } from '../data/fleetConfig';
 import type { FleetContract } from '../data/types';
 import { dropOverSide, floatingInReach } from './afloat';
 import { Fishing } from './fishing';
@@ -2991,8 +2991,8 @@ export class GameSimulation {
       isPolice: false,
       isFleetDriver: true,
       gang: null,
-      suitColor: 0x1e3a5f,
-      tieColor: 0x22c55e,
+      suitColor: fleetDriver(slot).suit,
+      tieColor: fleetDriver(slot).tie,
       pos: { ...car.pos },
       vel: { x: 0, y: 0, z: 0 },
       yaw: car.yaw,

@@ -11,6 +11,7 @@ import {
 } from '../modes/economy';
 import { FRONT_DAILY_LAUNDER_CAP, cashInFrontSafe, launderSecLeft } from '../modes/frontSafe';
 import { baitCounter, baitShopMain, baitShopNote, baitShopView, buyRod, sellCatch, type BaitShopView } from './baitShop';
+import { fleetDesk } from './fleetApp';
 import { cashInCarriedItems } from './itemSystem';
 import { boxPen, feedPen, packPen, penById, penMain, penNote, pensInReach, penView, sellRats, type RanchResult, type RatPenView } from './ratRanch';
 import { repairCost, type GameSimulation, type PrinterCard } from './simulation';
@@ -448,6 +449,10 @@ export class ItemScreens {
       case 'laptop:place': return void sim.hideoutStartPlacementFromInventory(key);
       case 'laptop:sell': return sim.essentialAction('sell', key);
       case 'laptop:sell_rats': return this.ranch(sellRats(c, key));
+      case 'laptop:fleet_hire':
+      case 'laptop:fleet_route':
+      case 'laptop:fleet_find':
+      case 'laptop:fleet_dismiss': return fleetDesk(sim, action, key);
       case 'laptop:stow': return void sim.hideoutStowHeldItem();
 
       case 'tool_locker:store':

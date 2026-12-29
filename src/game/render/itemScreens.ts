@@ -1,6 +1,4 @@
 import { ESSENTIALS, activeEssential, isEssential } from '../data/essentials';
-import { FLEET_ROUTES } from '../data/fleetConfig';
-import { hasFleetApp } from '../sim/fleetApp';
 import { GUNS, gunAmmoText, isGun } from '../data/gunConfig';
 import { ITEM_TEMPLATES, PRINTER_CATALOG, UTILITY_TOOL_SHOP, isPrinter } from '../data/itemConfig';
 import { RAT_FEEDS, RAT_PEN, RATS, type RatFeed, type RatKind, type RatPenStatus } from '../data/ratPen';
@@ -18,11 +16,14 @@ import { parcelName, parcelStep, type ParcelAt } from '../sim/storeParcel';
 import { offers, type Offer } from '../sim/storefront';
 import { baitShopScreen } from './baitShopScreen';
 import { fitToWindow } from './fitToWindow';
+import { FleetBoard } from './fleetBoard';
 import { icon } from './itemScreenIcons';
 import { printerEtaText, printerOfferSpecs, ratPenDisplay, ratSellOffers } from './itemScreenDetails';
 import { btn, cashChips, esc, mainBtn, usd } from './itemScreenParts';
 import './itemScreens.css';
+import { facePicture, vehiclePicture } from './portraits';
 import './baitShopScreen.css';
+import './fleetBoard.css';
 
 /**
  * The pictures behind [E] (#542, ADR-026). Each usable item's screen is shaped like the item, with the Burner Phone's
@@ -32,8 +33,8 @@ const GOLD = '#ffd164', MINT = '#66efd0', RED = '#ff7989', VIOLET = '#c4a4ff', B
 const pct = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 100);
 const nameOf = (kind: ItemKind) => ITEM_TEMPLATES[kind]?.shortLabel ?? ITEM_TEMPLATES[kind]?.label ?? kind;
 
-type LaptopApp = 'Darkweb' | 'Orders' | 'Hideout';
-const APPS: Record<LaptopApp, string> = { Darkweb: VIOLET, Orders: GOLD, Hideout: MINT };
+type LaptopApp = 'Darkweb' | 'Orders' | 'Fleet' | 'Hideout';
+const APPS: Record<LaptopApp, string> = { Darkweb: VIOLET, Orders: GOLD, Fleet: '#9be36b', Hideout: MINT };
 type ShopTab = Offer['tab'] | 'Sell';
 const TAB_COLOR: Record<ShopTab, string> = { Tools: BLUE, Weapons: RED, Hideout: MINT, Sell: GOLD };
 const PRINTER_LIGHT: Record<PrinterStatus, [string, string]> = {
@@ -67,6 +68,7 @@ export class ItemScreenUI {
   private app: LaptopApp | null = null;
   private tab: ShopTab = 'Tools';
   private pointerDown = false;
+  private readonly board = new FleetBoard({ van: (r) => vehiclePicture(r.van), driver: (r) => facePicture(r.driver.suitColor, r.driver.tieColor) });
 
   constructor(private root: HTMLElement, private onAction: (action: string, key: string) => void) {
     root.style.display = 'none';
@@ -82,6 +84,10 @@ export class ItemScreenUI {
       const key = el.dataset.key ?? '';
       if (action === 'app') this.app = (key as LaptopApp) || null;
       else if (action === 'tab') this.tab = key as ShopTab;
+      else if (action.startsWith('fleet_') && !this.board.press(action, key)) {
+        this.pointerDown = false;
+        return this.draw(false);
+      }
       else return this.onAction(action, key);
       this.pointerDown = false;
       this.draw(true);
@@ -99,13 +105,16 @@ export class ItemScreenUI {
       this.shown = id;
       this.seenEvent = snap.hud.eventLog[0]?.id ?? -1;
       this.app = null;
+      this.board.reset();
       this.html = '';
       this.pointerDown = false;
       this.root.style.display = id ? 'block' : 'none';
       if (id) this.draw(true);
       else this.root.innerHTML = '';
     } else if (id && !this.pointerDown) this.draw(false);
-    if (id) this.tickClock();
+    if (!id) return;
+    this.tickClock();
+    this.board.tick(this.root, snap);
   }
 
   /** On its own: a town minute is a quarter second, too often to rebuild the buttons under the mouse */
@@ -198,11 +207,12 @@ export class ItemScreenUI {
     const c = s.career, app = this.app;
     let body: string;
     if (!app) {
-      const badges: Record<LaptopApp, number> = { Darkweb: 0, Orders: c.order ? 1 : 0, Hideout: c.placeableInventory.length };
+      const badges: Record<LaptopApp, number> = { Darkweb: 0, Orders: c.order ? 1 : 0, Fleet: 0, Hideout: c.placeableInventory.length };
       body = `<div class="is-desktop">${(Object.keys(APPS) as LaptopApp[]).map((name) =>
         btn('app', `${icon(name, APPS[name])}${badges[name] ? `<b class="is-badge">${badges[name]}</b>` : ''}<span>${name}</span>`, { key: name })).join('')}</div>`;
     } else if (app === 'Darkweb') body = this.shop(s);
     else if (app === 'Orders') body = this.orders(s);
+    else if (app === 'Fleet') body = this.board.view(s, true);
     else body = this.home(s);
     return `<div class="is-lid" style="--accent:${app ? APPS[app] : MINT}">
         <div class="is-lcd">
@@ -455,16 +465,9 @@ export class ItemScreenUI {
   }
 
   private fleet(s: SimSnapshot, v: ScreenView): string {
-    const c = s.career, max = REAL_ESTATE_TIERS[c.realEstateTier].maxAiFleet;
-    const lanes = s.fleetRuns.map((r) => `<div class="is-lane">${icon('van', r.contract.assignment === 'park' ? '#a9b7c9' : GOLD)}
-      <div><b>Van ${r.slot} · ${esc(r.status)}</b><small>${r.contract.deliveries} loads · ${usd(r.contract.earnings)} earned${r.contract.expenses ? ` · ${usd(r.contract.expenses)} owed` : ''}</small></div>
-      <div class="is-orders">${r.contract.assignment === 'park' ? 'Recalled' : FLEET_ROUTES[r.contract.assignment].name}</div></div>`).join('');
-    const routes = Object.values(FLEET_ROUTES).map((r) =>
-      `<div class="is-route"><b>${r.name}</b><strong>${usd(r.gross - r.upkeep)}</strong><small>net/load (${usd(r.upkeep)} upkeep) · ${pct(r.theft)}% theft</small></div>`).join('');
-    return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${c.aiFleetCount} / ${max} VANS</span> ${c.clockPausedInOutskirts ? 'PAUSED IN OUTSKIRTS · DRIVE INTO TOWN' : 'LIVE'}</div>
-        <div class="is-content is-scroll"><div class="is-routes">${routes}</div>
-          ${lanes || '<div class="is-empty">No vans yet<small>A hired van runs freight for you and pays into the Bank.</small></div>'}</div></div></div>
-      <div class="is-panel"><p class="is-note"><b>Dispatch is on your phone</b>${hasFleetApp(c) ? 'Hire and route vans in the Fleet app' : 'Download the Fleet app to hire drivers'} · <kbd>P</kbd></p>
+    return `<div class="is-crt"><div class="is-lcd"><div class="is-status">FREIGHT DISPATCH <span>${s.career.clockPausedInOutskirts ? 'PAUSED' : 'LIVE'}</span></div>
+        <div class="is-content is-scroll">${this.board.view(s, false)}</div></div></div>
+      <div class="is-panel"><p class="is-note"><b>Hire and route vans</b>Fleet app, on laptop or phone</p>
         ${btn('job', `<kbd>E</kbd><span>${esc(v.main?.label ?? '')}<small>${esc(s.nextContract.title.replace('->', '→'))} · ${usd(s.nextContractPay)}</small></span>`, { cls: 'is-main' })}
         ${btn('pack', 'Take it down', { cls: 'is-quiet' })}</div>`;
   }

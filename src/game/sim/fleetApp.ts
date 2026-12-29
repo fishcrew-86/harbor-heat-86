@@ -47,6 +47,17 @@ export function fleetOrder(sim: GameSimulation, order: FleetOrder): void {
   sim.dismissFleet(run);
 }
 
+/** The laptop's Fleet page gives the same orders, and puts the app on your phone too. `key`: vans you have, a van, or van:route */
+export function fleetDesk(sim: GameSimulation, action: string, key: string): void {
+  const c = sim.career, [slot, to] = key.split(':');
+  if (!hasFleetApp(c)) c.phoneApps.push(FLEET_APP);
+  if (action === 'fleet_hire') return fleetOrder(sim, { do: 'hire', count: Number(key) });
+  if (action === 'fleet_route') return fleetOrder(sim, { do: 'route', slot: Number(slot), to: to as FleetContract['assignment'] });
+  if (action === 'fleet_dismiss') return fleetOrder(sim, { do: 'dismiss', slot: Number(slot) });
+  const run = sim.fleetRuns.find((r) => r.slot === Number(slot));
+  if (run) sim.setPinnedWaypoint({ label: `VAN ${slot}`, x: run.van.pos.x, z: run.van.pos.z });
+}
+
 export function createFleetAppModule(sim: GameSimulation): SimFeatureModule {
   return {
     id: 'fleet_app',

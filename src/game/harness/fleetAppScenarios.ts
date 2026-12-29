@@ -1,8 +1,10 @@
 import { FLEET_ROUTES, newContract } from '../data/fleetConfig';
 import { getHideoutPlacementSlots } from '../data/hideoutCatalog';
+import { resolveCityPlacementVec3 } from '../data/sites';
 import type { CareerEconomyState, FleetContract } from '../data/types';
 import { createInitialCareerState, saveCareerToStorage } from '../modes/economy';
-import { FleetApp } from '../render/fleetApp';
+import { FleetApp, fleetState } from '../render/fleetApp';
+import { FleetBoard } from '../render/fleetBoard';
 import { journal } from '../render/burnerPhone';
 import { hasFleetApp } from '../sim/fleetApp';
 import { cabShift, taxiAction } from '../sim/taxi';
@@ -45,7 +47,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       const twice = app.press('fleet-hire-0');
       sim.dispatchCommand(sim.localPlayerId, { type: 'fleet', payload: twice });
       expect(c.aiFleetCount === 1 && c.cleanCash === cash - 3500, `a double press hires one van: ${c.aiFleetCount}`);
-      expect(app.page().includes('Your hideout holds 1 van.'), 'a full hideout says so');
+      expect(app.page().includes('A bigger hideout holds more vans.'), 'a full hideout says so');
       for (const route of Object.keys(FLEET_ROUTES)) {
         app.press(`fleet-route-1-${route}`);
         expect(c.fleetContracts[0].assignment === route, `route ${route}`);
@@ -137,6 +139,47 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       expect(sim.dispatchStatus().vans.length === 1, 'the screen still tracks the vans');
       h.press('interact');
       expect(c.activeFreightJob && c.aiFleetCount === 1, '[E] is a load for you, and hires nobody');
+    },
+  },
+  {
+    name: 'fleet board (#648): the laptop hires, routes, finds and lets go of drivers, and puts the app on the phone',
+    run: (h) => {
+      const { sim } = h, c = sim.career, board = new FleetBoard();
+      h.cheatStation('laptop');
+      const press = (action: string, key: string) => {
+        const page = board.view(sim.getSnapshot(), true);
+        expect(page.includes(`data-action="${action}" data-key="${key}"`), `no ${action} ${key} in: ${page}`);
+        if (board.press(action, key)) sim.screens.act(action, key);
+      };
+      press('fleet_hire', '0');
+      sim.screens.act('fleet_hire', '0');
+      expect(c.aiFleetCount === 1 && hasFleetApp(c), `a double press hires one van: ${c.aiFleetCount}`);
+      expect(!board.view(sim.getSnapshot(), true).includes('fleet_hire'), 'the starter garage is full');
+      press('fleet_route', '1:pier');
+      expect(c.fleetContracts[0].assignment === 'pier', 'the van gets its route');
+      press('fleet_find', '1');
+      expect(c.pinnedWaypoint?.label === 'VAN 1' && c.pinnedWaypoint.x === sim.fleetRuns[0].van.pos.x, 'the GPS shows the van');
+      expect(!board.view(sim.getSnapshot(), false).includes('<button'), 'the Fleet Screen only shows the vans');
+      press('fleet_dismiss', '1');
+      expect(c.aiFleetCount === 1 && board.view(sim.getSnapshot(), true).includes('Sure? No refund'), 'the first press asks');
+      press('fleet_dismiss', '1');
+      expect((c.aiFleetCount as number) === 0 && !sim.fleetRuns.length, 'the second lets the driver go');
+    },
+  },
+  {
+    name: 'fleet board (#648): the picture of the trip follows the van from the yard to its delivery, and the badge says how it is',
+    run: (h) => {
+      h.fleet({ do: 'hire', count: 0 });
+      const [run] = h.sim.fleetRuns, far = resolveCityPlacementVec3(h.sim.city, FLEET_ROUTES.east.stop);
+      expect(run.along === 0 && fleetState(run).kind === 'dock', `it starts loading at the yard: ${run.along} ${fleetState(run).label}`);
+      h.sim.career.clockPausedInOutskirts = false;
+      for (let i = 0; i < 100 && !run.route; i++) run.step(h.sim.career, 0.1, () => 0.99, () => {});
+      expect(run.along < 0.1 && fleetState(run).label === 'To East Freight', `setting off: ${run.along} ${fleetState(run).label}`);
+      Object.assign(run.van.pos, far);
+      expect(run.along > 0.99, `at the dock: ${run.along}`);
+      run.van.disabled = true;
+      run.step(h.sim.career, 0.1, () => 0.99, () => {});
+      expect(fleetState(run).kind === 'broken', fleetState(run).label);
     },
   },
   {
