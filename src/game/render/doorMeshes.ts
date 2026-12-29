@@ -7,6 +7,7 @@ import type { Vec3 } from '../data/types';
 import { SLIDE_PANEL_OFFSETS, SWING_ANGLE, securityLeaves, slidePanels, type DoorDef, type DoorState } from '../sim/doors';
 import { eraGrade, glowsAtNight } from './atmosphere';
 import { DrawnTogether } from './drawTogether';
+import { catchesLamps } from './lampLight';
 import { holdStill } from './nearDetail';
 
 /**
@@ -182,7 +183,7 @@ export function createDoorMeshes(doors: readonly DoorState[]): { root: THREE.Gro
   places.visible = false;
   holdStill(places);
   root.add(places);
-  const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true });
+  const steel = catchesLamps(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true }), 0.5); // or a shutter is a black hole in a lit wall
   const lamp = (color: number) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1 });
   const shut = lamp(0xd8432f);
   const opened = lamp(0x4fc06a);
