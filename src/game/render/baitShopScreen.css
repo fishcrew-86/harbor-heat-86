@@ -22,7 +22,9 @@
 .is-screen .is-ware button { width: 100%; margin-top: auto; }
 .is-ware > .is-pic { margin-bottom: 2px; }
 .is-ware > p { padding-bottom: 12px; }
-.is-screen button.is-buy { background: #1f6076; font-size: 16px; }
+/* the game's own key style is pale, which gets lost on this blue */
+.is-bait_shop button.is-main:not(:disabled) kbd { background: #141529; color: var(--accent); }
+.is-screen button.is-buy:not(:disabled) { background: #1f6076; font-size: 16px; }
 .is-screen .is-ware button:disabled small { color: #ffb3b8; opacity: 1; font-size: 14px; font-weight: 700; }
 .is-owned { margin-top: auto; padding: 8px 10px; border: 2px solid #66efd0; border-radius: 7px; text-align: center; color: #66efd0; }
 .is-owned b { font: bold 15px var(--hh-mono); }
@@ -55,6 +57,7 @@
 .is-heavier { font-size: 13px; color: #b9cfd4; }
 @media (max-width: 760px) {
   .is-baitcounter { grid-template-columns: 1fr; }
+  .is-ware > .is-pic { align-self: center; max-width: 210px; }
 }
 @media (max-width: 480px) {
   .is-prices { grid-template-columns: 1fr; }

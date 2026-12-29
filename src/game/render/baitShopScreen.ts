@@ -61,7 +61,7 @@ function catchPane(v: ScreenView, { rod, rows, count }: BaitShopView): string {
   if (!count) {
     const how = rod.state === 'for_sale' ? 'Buy the rod first. Then stand' : rod.state === 'belt' ? 'Stand' : 'Get your rod. Then stand';
     return `<section class="is-ice"><h3>YOUR CATCH</h3>
-      <div class="is-nofish"><b>No fish yet</b><small>${how} by the water at a Fishing mark on your map and hold <kbd>E</kbd> to cast. When the float goes under, press <kbd>E</kbd>. Bring your fish here to sell.</small></div>
+      <div class="is-nofish"><b>No fish to sell yet</b><small>${how} by the water at a Fishing mark on your map and hold <kbd>E</kbd> to cast. When the float goes under, press <kbd>E</kbd>. Bring your fish here to sell.</small></div>
       ${priceList()}<p class="is-heavier">Heavier fish pay more.</p></section>`;
   }
   const list = rows.map((r) => `<div class="is-fish">${fishPic(r.fish)}
