@@ -78,7 +78,6 @@ export interface PeerStateWire {
   ts?: number;
 }
 
-/** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
 /** One thing a player placed in their Hideout */
 export interface PlacedWire {
   id: string;
@@ -90,6 +89,7 @@ export interface PlacedWire {
   yaw: number;
 }
 
+/** One shot, for the others to see and hear. `solid`: it struck something, rather than flying off or hitting one of the shooter's own townspeople. */
 export interface ShotWire {
   gun: string;
   suppressed: boolean;

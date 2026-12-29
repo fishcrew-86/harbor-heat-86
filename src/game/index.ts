@@ -566,7 +566,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
 
   const vehicleRigs = new Map<string, VehicleRig>();
   const agentRigs = new Map<string, AgentRig>();
-  const friendItemRigs = new Map<string, ReturnType<typeof createItemRig>>();
+  const friendItemRigs = new Map<string, { rig: ItemRig; item: Parameters<typeof createItemRig>[0] }>();
   const botBodyMeshes = new BotBodyMeshes(scene);
   const itemRigs = new Map<string, ItemRig>();
   const culledWorldItems = new Set<string>();
@@ -1108,20 +1108,23 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     }
     // What friends placed in their Hideouts (#721): drawn where they put it, and nothing more
     const friendIds = new Set(snap.friendPlaced.map((i) => i.id));
-    for (const [id, rig] of friendItemRigs) {
+    for (const [id, had] of friendItemRigs) {
       if (friendIds.has(id)) continue;
-      removeRig(rig.root);
+      removeRig(had.rig.root);
       friendItemRigs.delete(id);
     }
     for (const item of snap.friendPlaced) {
-      let rig = friendItemRigs.get(item.id);
-      if (!rig) {
-        rig = createItemRig(item);
-        scene.add(rig.root);
-        friendItemRigs.set(item.id, rig);
-        syncItemRig(rig, item, [item]);
+      let had = friendItemRigs.get(item.id);
+      if (!had) {
+        had = { rig: createItemRig(item), item };
+        scene.add(had.rig.root);
+        friendItemRigs.set(item.id, had);
+        syncItemRig(had.rig, item, [item]);
+      } else if (had.item !== item) {
+        had.item = item; // their list changed: it may stand somewhere else now
+        syncItemRig(had.rig, item, [item]);
       }
-      rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
+      had.rig.root.visible = Math.hypot(item.pos.x - camPos.x, item.pos.y - camPos.y, item.pos.z - camPos.z) <= 130;
     }
     gunFx.placeHeldGuns(snap, sim.elapsedSec, itemRigs, agentRigs);
     // Carry / trunk placement, pickup + load cues, payout popup, exhaust and tyre puffs
