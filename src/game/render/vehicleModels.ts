@@ -24,7 +24,7 @@ type Paint = Record<string, THREE.Material>;
 
 const MODEL_URL: Record<VehicleModelKind, string> = {
   plane: planeUrl, boat: boatUrl,
-  coupe: coupeUrl, sedan: sedanUrl, police: policeUrl, van: vanUrl, truck: truckUrl,
+  coupe: coupeUrl, sedan: sedanUrl, police: policeUrl, van: vanUrl, truck: truckUrl, garbage_truck: truckUrl,
   pickup: pickupUrl, muscle: muscleUrl, offroad: offroadUrl, exotic: exoticUrl,
 };
 const models: Partial<Record<VehicleModelKind, Promise<THREE.Group>>> = {};
