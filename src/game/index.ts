@@ -10,6 +10,7 @@ import { TaxiMeshes } from './render/taxi';
 import { PedestrianMeshes } from './render/pedestrianMeshes';
 import { WitnessMarkers } from './render/witnessMarkers';
 import { FriendTags } from './render/friendTags';
+import { CrewChatHud } from './render/crewChatHud';
 import { createPopulation } from './sim/pedestrians';
 import { TRAFFIC_KINDS, TrafficFleet, trafficCount } from './sim/traffic';
 import { TrafficMeshes } from './render/trafficMeshes';
@@ -68,6 +69,7 @@ import { buildCityScene } from './render/sceneBuilder';
 import { BotBodyMeshes } from './render/botBodyMeshes';
 import { LimpRigs } from './render/limpRigs';
 import { removeRig } from './render/disposeRig';
+import { createTillCard } from './render/apexPawnArt';
 import { createChopLift } from './render/chopLiftMesh';
 import { createDoorMeshes } from './render/doorMeshes';
 import { createLabStationFx } from './render/labStationFx';
@@ -119,7 +121,7 @@ import { createShaderWarmup, setAsyncShaderPrewarmer } from './render/shaderWarm
 
 export { receiveCareer } from './modes/economy';
 
-export type HudPanelId = 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug';
+export type HudPanelId = 'pause' | 'settings' | 'controls' | 'phone' | 'screen' | 'map' | 'help' | 'debug' | 'chat' | 'calls';
 
 declare global {
   interface Window {
@@ -382,6 +384,8 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   scene.add(doorMeshes.root);
   const chopLift = createChopLift(sim.city);
   scene.add(chopLift.root);
+  const tillCard = createTillCard(sim.city);
+  scene.add(tillCard.root);
   const labFx = createLabStationFx(sim.city);
   scene.add(labFx.root);
   const heistFx = new StoreHeistFx(sim.robbery.store, sim.doors, playGameSfx);
@@ -444,6 +448,19 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
   );
   // Corner GPS minimap with the road route to the pinned waypoint; [M] expands it to the full city (ADR-011)
   const gps = new GpsMinimap(container, sim.city, (point) => sim.pinOnMap(point), hud.gpsCorner);
+  // Crew chat [Enter] and quick calls [Y] (#760): the box has the keyboard while it is open
+  const crewHud = new CrewChatHud(container, (text) => sim.crewChat.say(text), () => {
+    if (!menuOpen() && !gps.open) grabMouse();
+  });
+  /** The ground where the camera looks, near enough to point at; else where the player is */
+  const lookDir = new THREE.Vector3();
+  const pingSpot = (): Vec3 => {
+    const me = sim.getLocalVehicle()?.pos ?? sim.getLocalAgent().pos;
+    const cam = cameraRig.camera;
+    cam.getWorldDirection(lookDir);
+    const t = lookDir.y < -0.01 ? (me.y - cam.position.y) / lookDir.y : -1;
+    return t > 0 && t < 150 ? { x: cam.position.x + lookDir.x * t, y: me.y, z: cam.position.z + lookDir.z * t } : { x: me.x, y: me.y, z: me.z };
+  };
 
   const applyQuality = (id: QualityPresetId, persist = false) => {
     activeQuality = id;
@@ -675,6 +692,21 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       }
       return;
     }
+    // the quick-call row takes its number keys before the hand slots do
+    const call = crewHud.callKey(code);
+    if (call) {
+      e.preventDefault();
+      if (call !== 'close' && !e.repeat) sim.crewChat.ping(call, pingSpot());
+      return;
+    }
+    if (!e.repeat && !hud.isAnyModalBlockingPointer() && (code === 'Enter' || code === 'NumpadEnter')) {
+      e.preventDefault();
+      keys.clear(); // nothing stays held while typing: a held W would drive off
+      releaseMouse();
+      crewHud.open();
+      return;
+    }
+    if (code === 'KeyY' && !e.repeat && !hud.isAnyModalBlockingPointer()) crewHud.toggleCalls();
     if (!keys.has(code)) {
       edgePress.add(code);
       const inMenu = hud.isAnyModalBlockingPointer(); // these two act on the game behind it
@@ -1090,6 +1122,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       localVehicle: snap.localVehicle && poses.vehicle(snap.localVehicle),
     };
     doorMeshes.update(sim.doors, snap.localAgent.pos, camPos);
+    tillCard.update(sim.career.ownedFrontIds);
     chopLift.update(sim.chopLift, sim.chopBusySec, cameraRig.camera.position);
     lifts.update(snap.localAgent.pos);
     cameraRig.viewPose = sim.tower.pose?.kind ?? null;
@@ -1193,6 +1226,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     });
     gps.canvas.hidden = !showCornerMap;
     if (showCornerMap || gps.open) {
+      gps.crewPings = sim.crewChat.pings;
       gps.draw(snap.localVehicle?.pos ?? snap.localAgent.pos, snap.localVehicle?.yaw ?? snap.localAgent.yaw,
         snap.career.pinnedWaypoint, snap.career.blockedBridgeIds, sim.perception.zones,
         snap.screen?.id === 'fleet_screen' ? snap.dispatch.vans : null, crewMarkers(snap.peers, snap.career.pinnedWaypoint),
@@ -1206,6 +1240,7 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
     hud.cashDisplayHold = feedbackFx.pendingCash(sim.elapsedSec);
     hud.deliveryBeat = feedbackFx.deliveryBeat(sim.elapsedSec);
     hud.update(snap);
+    crewHud.update(dt, sim.crewChat.lines, sim.crewChat.pings, cameraRig.camera, snap.localVehicle?.pos ?? snap.localAgent.pos, overlaysVisible && !gps.open);
     textToast.update(snap, sim.elapsedSec, hud.phoneOpen);
     pauseMenu.update();
     // An item screen needs the cursor; closing it gives the mouse back to the game
@@ -1362,6 +1397,9 @@ export function mountHarborHeatGame(container: HTMLElement, join?: JoinScreen, c
       gps.toggleOverlay(panel === 'map');
       if (hud.isHelpOpen() !== (panel === 'help')) hud.toggleHelp();
       if (hud.isDebugBarOpen() !== (panel === 'debug')) hud.toggleDebugBar();
+      if (panel === 'chat') crewHud.open();
+      else crewHud.close();
+      crewHud.toggleCalls(panel === 'calls');
       renderOnce();
     },
     setQuality: (id) => applyQuality(id, false),
