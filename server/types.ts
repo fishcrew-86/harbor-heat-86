@@ -3,6 +3,11 @@ export const MAX_CREW_PLAYERS = 8 as const;
 /** Goes up when an older game could no longer play with this server */
 export const PROTOCOL = 1 as const;
 
+/** Crew chat (#760): the longest line a player can send, and the quick calls they can ping a spot with */
+export const CREW_SAY_MAX = 120;
+export const CREW_CALLS = ['here', 'danger', 'ride'] as const;
+export type CrewCallWire = typeof CREW_CALLS[number];
+
 export interface Vec3Wire {
   x: number;
   y: number;
@@ -171,6 +176,9 @@ export type ClientMessage =
   | { type: 'help_up'; to: string }
   | { type: 'glass'; ids: string[] }
   | { type: 'chat_event'; text: string }
+  /** A line typed to the crew, and a quick call at a spot (#760). `n` tells repeats of one message apart. */
+  | { type: 'crew_say'; text: string; n: number }
+  | { type: 'crew_ping'; call: CrewCallWire; at: Vec3Wire; n: number }
   /** Emptied a till, for the player whose game decides who was first */
   | { type: 'till_claim'; shopId: string; visit: number }
   | { type: 'tills'; tills: TillsWire }
@@ -216,6 +224,8 @@ export type ServerMessage =
   | { type: 'help_up'; peerId: string; to: string }
   | { type: 'glass'; peerId: string; ids: string[] }
   | { type: 'chat_event'; peerId: string; text: string }
+  | { type: 'crew_say'; peerId: string; text: string; n: number }
+  | { type: 'crew_ping'; peerId: string; call: CrewCallWire; at: Vec3Wire; n: number }
   | { type: 'till_claim'; peerId: string; shopId: string; visit: number }
   | { type: 'tills'; peerId: string; tills: TillsWire }
   | { type: 'loot_added'; item: LootWire }
