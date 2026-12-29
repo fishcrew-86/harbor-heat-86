@@ -2428,8 +2428,8 @@ const scenarios: Scenario[] = [
       expect(atLoot(), 'the front route should reach the evidence cage');
 
       // 2. Side door (quiet): the alley, the records office, the squad room
-      place(-22, 0);
-      walk('side', [[-14, 0]]);
+      place(-22, 1.9);
+      walk('side', [[-14, 1.9]]);
       expect(local.insideBuildingId === site.id, 'the side door should lead into the records office');
       walk('side', [[-5, 0], [-3, 0], ...squadToCage]);
       expect(atLoot(), 'the side route should reach the evidence cage');
@@ -2712,10 +2712,13 @@ const scenarios: Scenario[] = [
       me.vehicleId = null;
       const doors = sim.doors.filter((d) => d.def.kind === 'swing');
       const roles = new Set(['quick_stop', 'front_shop', 'lab']);
+      const open = new Set(['bldg_jewelry_exchange', 'bldg_pierlight_casino', 'bldg_evidence_lockup']);
       for (const b of sim.city.buildings.filter((x) => x.interior)) {
-        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || b.id === 'bldg_jewelry_exchange'), `${b.id}: only shops, public buildings, the lab and the jeweller have swing doors`);
+        expect(doors.some((d) => d.def.buildingId === b.id) === (roles.has(b.interior!.role) || open.has(b.id)), `${b.id}: only shops, public buildings, the lab, the jeweller, the casino and the precinct have swing doors`);
       }
-      doors.forEach((door, i) => {
+      // the casino and the precinct last, so the other doors keep the side they have room on
+      const late = (d: (typeof doors)[number]) => Number(/casino|lockup/.test(d.def.buildingId));
+      [...doors].sort((a, b) => late(a) - late(b)).forEach((door, i) => {
         const { def } = door;
         const from = i % 2 ? -1 : 1; // in from the street at one door, out at the next
         const depth = () => ((me.pos.x - def.x) * def.nx + (me.pos.z - def.z) * def.nz) * from;
@@ -2745,16 +2748,37 @@ const scenarios: Scenario[] = [
         expect(widest * from < -0.9, `${def.id} should swing away from the walker, swung ${widest.toFixed(2)} from side ${from}`);
         expect(early === 0, `${def.id} should stay shut until it is touched, open ${early.toFixed(2)} before that`);
         expect(clipped <= 0, `${def.id} should keep ahead of the walker, cut ${clipped.toFixed(2)} m into them`);
-        // stopping just outside: it waits, open, for the camera behind the player, then shuts once they walk on
+        // stopping just outside: it waits, open, for the camera behind the player (indoors the view is first person), then shuts once they walk on
         const passed = -2.6 * from;
         me.pos = { x: def.x + def.nx * passed, y: def.baseY, z: def.z + def.nz * passed };
         me.vel = { x: 0, y: 0, z: 0 };
         h.wait(1.5);
-        if (from < 0) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
+        if (from < 0 && !me.insideBuildingId) expect(Math.abs(door.open) > 0.9, `${def.id} should not close across the camera, open ${door.open}`);
         stand(9); // out in the street: 9 m inside can be the far doorway
         h.wait(3.2);
         expect(door.open === 0 && door.moving === 0, `${def.id} should settle shut, open ${door.open}`);
       });
+    },
+  },
+  {
+    name: 'doors: no swing door cuts through a wall or a piece of furniture, shut or open',
+    run: (h) => {
+      const { city } = h.sim;
+      const cuts = new Set<string>();
+      for (const { def: d } of h.sim.doors.filter((x) => x.def.kind === 'swing')) {
+        const near = city.props.filter((p) => p.solid && p.baseY < d.baseY + 1.5 && p.baseY + p.height > d.baseY + 0.3
+          && Math.hypot(p.x - d.x, p.z - d.z) < d.width + Math.max(p.width, p.depth));
+        for (const hinge of [-1, 1]) for (let open = -1; open <= 1; open += 0.05) for (let r = 0.3; r < d.width / 2; r += 0.1) {
+          const angle = open * SWING_ANGLE;
+          const along = hinge * (d.width / 2 - r * Math.cos(angle)), out = r * Math.sin(angle);
+          const x = d.x + d.nx * out - d.nz * along, z = d.z + d.nz * out + d.nx * along;
+          for (const p of near) {
+            const dx = x - p.x, dz = z - p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+            if (Math.abs(dx * c - dz * s) < p.width / 2 && Math.abs(dx * s + dz * c) < p.depth / 2) cuts.add(`${d.id} through ${p.id}`);
+          }
+        }
+      }
+      expect(!cuts.size, `doors cut through things: ${[...cuts].join(', ')}`);
     },
   },
   {
