@@ -160,7 +160,7 @@ function makeBeamShaderMaterial(): THREE.ShaderMaterial {
  */
 export function createCoastGuardVisuals(city: CityConfig): {
   group: THREE.Group;
-  update(elapsedSec: number, inCurfew: boolean, nightFactor: number): void;
+  update(elapsedSec: number, inCurfew: boolean, nightFactor: number, sharedClock?: ReturnType<typeof createPatrolClock>): void;
 } {
   const group = new THREE.Group();
   group.name = 'coast_guard_patrol_boats';
@@ -254,11 +254,12 @@ export function createCoastGuardVisuals(city: CityConfig): {
   }
 
   const targetVec = new THREE.Vector3();
-  const clock = createPatrolClock();
+  const localClock = createPatrolClock();
   let lastSec = 0;
-  const update = (elapsedSec: number, inCurfew: boolean, nightFactor: number) => {
+  const update = (elapsedSec: number, inCurfew: boolean, nightFactor: number, sharedClock?: ReturnType<typeof createPatrolClock>) => {
     const clampedNight = Math.max(0, Math.min(1, nightFactor));
-    stepPatrolClock(clock, elapsedSec - lastSec, inCurfew);
+    const clock = sharedClock ?? localClock;
+    if (!sharedClock) stepPatrolClock(clock, elapsedSec - lastSec, inCurfew);
     lastSec = elapsedSec;
     const ease = (day: number, curfew: number) => patrolEase(clock, day, curfew);
 

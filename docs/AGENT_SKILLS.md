@@ -30,6 +30,10 @@ Configure `DISCORD_BOT_TOKEN` and `DISCORD_PLAYTEST_CHANNEL_ID` in `.env` (see `
 ```
 You get numbered questions with a recommended answer each; answer "yes" to accept. Use `grill-with-docs` when decisions should land in `docs/DESIGN_DECISIONS.md` (numbering rules in `AGENTS.md` section 5) and `GLOSSARY.md`. Repo rules in `AGENTS.md` section 5 override the skills' default ADR layout: one ADR file, no `docs/adr/`.
 
+For gameplay loops, co-op, side hustles and game feel, both interviews ask **how will this be fun?** The [shared interview prompts](../.claude/skills/grilling/SKILL.md#how-will-this-be-fun) use the eight principles in [Fun Is Not a Feature](research/fun-is-not-a-feature-game-science.md). Expect questions about the intended feeling, advance choices and live control, shared play, recoverable mistakes, proportional feedback, frustration, memorable events and reasons to return without pressure.
+
+For example, a freight interview might ask “Should a rough landing shift the cargo and give the driver a chance to resecure it?” In a playtest, watch whether the driver spots the shift and adjusts the next turn. If they blame a random penalty, use the diagnostic matrix to check whether the cargo movement and warning came early enough.
+
 ### `/gauntlet-loop`
 ```
 /gauntlet-loop a HUD redesign for the hideout terminal
