@@ -95,6 +95,20 @@ export const playerKnockdownScenarios: { name: string; run: (h: AgentHarness) =>
     },
   },
   {
+    name: 'knockdown (#719): arrested on the ground, you are taken to the Hideout and stay there on your feet',
+    run: (h) => {
+      const car = rollAt(h, 12), me = h.sim.getLocalAgent();
+      until(h, () => h.sim.knockdown.down, 3, 'the car should knock you down', car, 12);
+      h.wait(0.5);
+      (h.sim as unknown as { triggerBusted(a: typeof me): void }).triggerBusted(me);
+      const home = { ...me.pos };
+      expect(!h.sim.knockdown.down, 'an arrest ends the knockdown');
+      h.wait(1);
+      const off = Math.hypot(me.pos.x - home.x, me.pos.z - home.z);
+      expect(off < 1, `you should stay where the arrest left you, not ${off.toFixed(0)} m off with the body`);
+    },
+  },
+  {
     name: 'knockdown (#719): friends see you lying there, the crew server passes it on, and see you get up',
     run: coop('server', (room) => {
       const a = room.join('a'), b = room.join('b');
