@@ -1638,7 +1638,8 @@ export function buildCityScene(city: CityConfig): BuiltCityScene {
 
   streetArt.build(root);
   const csLitterGroups = addConstructionSiteArt(root);
-  const garbageBinGroups = buildGarbageBinGroups();
+  const { groups: garbageBinGroups, staticGroup: garbageBinsStatic } = buildGarbageBinGroups();
+  root.add(garbageBinsStatic);
   for (const g of garbageBinGroups.values()) root.add(g);
   if (tunnels) {
     addTunnelArt(root, tunnels, city);
