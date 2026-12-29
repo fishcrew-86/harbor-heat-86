@@ -134,7 +134,7 @@ export const SCENARIOS: { name: string; run: (h: AgentHarness) => void }[] = [
       h.cheatStation('laptop');
       h.cheatCash(0, 0);
       h.screen('order', 'printer_huge');
-      expect(lastEvent(h) === 'Need $36,000 Dirty Cash.', `wrong message: ${lastEvent(h)}`);
+      expect(lastEvent(h) === 'Need $36,000 Clean Cash. Dirty Cash cannot be spent — clean it at the Casino or a Front.', `wrong message: ${lastEvent(h)}`);
     },
   },
   {

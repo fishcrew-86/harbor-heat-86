@@ -121,6 +121,7 @@ export function mendCareer(raw: Plain, fresh: object): Plain {
     labVisit: shape({ day: amount, taken: list(text), badge: flag }),
     welcome: shape({ opened: flag, read: amount }),
     scoopedLitter: shape({ week: amount, day: amount, ids: list(text) }),
+    emptiedBins: shape({ week: amount, day: amount, ids: list(text) }),
     // the first jobs had no kind, and called their pay something else
     activeFreightJob: maybe(shape({ id: text, kind: (v) => (v === 'taxi' ? v : 'pallet'), title: text, pickupNodeId: text, dropoffNodeId: text,
       payoutClean: (v) => (v === undefined ? FREIGHT_JOBS[0].payoutClean : amount(v, '')),
