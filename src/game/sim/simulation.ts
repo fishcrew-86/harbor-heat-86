@@ -5357,6 +5357,7 @@ export class GameSimulation {
   private triggerBusted(local: AgentState): void {
     let parcel: string | null = null;
     this.policeStop = null;
+    this.knockdown.stand(); // or the body on the road would pull you back to it (#719)
     // #44 (ADR-015): confiscate only Illicit Goods on you and in your car; legit job cargo stays and the job carries on
     const seized: ItemKind[] = [];
     let seizedBundles = 0;
