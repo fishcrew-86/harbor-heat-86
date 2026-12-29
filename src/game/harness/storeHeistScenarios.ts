@@ -5,7 +5,7 @@ import { equippedTools, migrateCareerSave } from '../modes/economy';
 import { createEmptyPlayerInput } from '../sim/botAI';
 import { GameSimulation } from '../sim/simulation';
 import { member } from '../sim/storeCrew';
-import { newStore, type StoreAct } from '../sim/storeHeist';
+import { newStore, type StoreAct, type StoreState } from '../sim/storeHeist';
 import { CrewRoom } from '../../../server/crewRoom';
 import type { ServerMessage } from '../../../server/types';
 import { validateClientMessage } from '../../../server/validators';
@@ -717,6 +717,21 @@ storeHeistScenarios.push({
     crew.onJoin(c, 'cy', 'Cy');
     crew.onMessage(c, { type: 'store', state: { ...newStore(9), rev: 900 } });
     expect(!a.sent.some((m) => m.type === 'store' && m.state.rev === 900) && kept() === 7, "a newcomer's does not replace the room's");
+    for (const gone of [b, c]) crew.onLeave(gone);
+    crew.onJoin(b, 'ben', 'Ben');
+    expect(b.sent.some((m) => m.type === 'welcome' && m.store?.epoch === 7 && m.store.shared === false), 'once one player is left it is theirs, not the room\'s');
+  },
+});
+
+storeHeistScenarios.push({
+  name: 'jewelry robbery: robberies from saves made before they could be told apart get their own number',
+  run: (h: AgentHarness) => {
+    const { store } = h.sim.robbery, { shared: _, ...old } = structuredClone(store.state);
+    const epochs = [1, 2].map(() => { store.restore({ ...old, epoch: 970581365 } as StoreState, 'me', false); return store.state.epoch; });
+    expect(!epochs.includes(970581365) && epochs[0] !== epochs[1], `${epochs}`);
+    const now = structuredClone(store.state);
+    store.restore(now, 'me', false);
+    expect(store.state.epoch === epochs[1] && !store.state.shared, 'and keep it from then on');
   },
 });
 
